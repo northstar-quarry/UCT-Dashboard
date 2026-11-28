@@ -387,6 +387,19 @@ describe('BarStore D/W/M split: tail from the origin, deep sealed history from t
     stop()
   })
 
+  it('a cut key that came to hold MORE than EDGE_TAIL_BARS rows another way (a saved copy, its cover unanswered) is no cut short', async () => {
+    const { EDGE_FALLBACK_MS, EDGE_TAIL_BARS } = await import('./network')
+    const w = world({ history: 'hang', pin: false })
+    w.net.fetchOnce(w.key, { depth: w.depth, cover: 1400, warm: true })
+    await vi.advanceTimersByTimeAsync(EDGE_FALLBACK_MS * 2)
+    expect(w.net.cutShort(w.key), 'non-vacuity: cut, its cover never asked').toBe(true)
+    const gen = w.registry.getSnapshot(w.key).gen
+    w.registry.dispatch(w.key, { type: 'rest-full', key: w.key, gen, payload: { ticker: 'SIM', tf: 'D', bars: weekdays(350, '2026-11-10').map((t) => bar(t)) } })
+    expect(w.registry.peek(w.key).bars.length, 'non-vacuity: more than the cut').toBeGreaterThan(EDGE_TAIL_BARS)
+    expect(w.net.deepPending(w.key), 'non-vacuity: the depth still due').toBe(true)
+    expect(w.net.cutShort(w.key), 'rows above the cut are a chart').toBe(false)
+  })
+
   // ⛔ (review of #3034; the owner: a short chart must be impossible) THE HANG GUARD'S LAST LOOK
   it('coverNow: a cut D key still at EDGE_TAIL_BARS whose cover never went out asks it at once, and only once', async () => {
     const { EDGE_FALLBACK_MS, EDGE_TAIL_BARS } = await import('./network')

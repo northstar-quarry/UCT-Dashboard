@@ -69,3 +69,16 @@ def test_a_malformed_date_is_rejected_before_it_reaches_the_store(client):
     c, _ = client
     assert c.get("/api/breadth-monitor/session-path/not-a-date").status_code == 400
     assert c.get("/api/breadth-monitor/session-path/2026-8-1").status_code == 400
+
+
+def test_new_highs_and_new_lows_both_come_back_through_the_session(client):
+    """The Terminal's NHNL panel draws both counts through the day (2026-11-28): the sample row
+    already holds new_52w_lows (record keeps every metric), so the path must serve it beside the highs."""
+    c, bi = client
+    assert "new_52w_highs" in bi.PATH_METRICS and "new_52w_lows" in bi.PATH_METRICS
+    assert bi.record(SESSION, {"new_52w_highs": 41, "new_52w_lows": 12}, now=1_700_000_000)
+    assert bi.record(SESSION, {"new_52w_highs": 55, "new_52w_lows": 9}, now=1_700_000_600)
+    out = c.get(f"/api/breadth-monitor/session-path/{SESSION}").json()
+    assert out["path"]["new_52w_highs"] == [[1_700_000_000, 41], [1_700_000_600, 55]]
+    assert out["path"]["new_52w_lows"] == [[1_700_000_000, 12], [1_700_000_600, 9]]
+    assert out["open"]["new_52w_lows"] == 12
