@@ -3,7 +3,7 @@
 // Peer layer to PatternOverlay: an SVG inside the StockChart wrapper, sized to the chart container, pointer-events off at the
 // root so the chart pans and drawings work underneath (a marker opts back in only to show its reason on hover). Coordinates
 // come from the chart itself (timeScale().timeToCoordinate / series.priceToCoordinate) and reproject on every scroll / zoom.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 
 const DASH = { dashed: '6 4', dotted: '2 3', solid: null }
 const FONT = 10
@@ -94,15 +94,27 @@ function Marker({ m, x, y, stack, width, label }) {
 
 export default function ChartIqOverlay({ chart, series, containerRef, plan, candles }) {
   const size = useRedraw(chart, containerRef)
+  const clipId = `ciq-pane-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
   if (!chart || !series || !plan || !size.width) return null
   const tx = (t) => { try { return chart.timeScale().timeToCoordinate(t) } catch { return null } }
-  const py = (p) => { try { return series.priceToCoordinate(p) } catch { return null } }
+  // ⭐ (live site 2026-11-28) THE PRICE PANE ONLY. The SVG spans the whole container, volume pane included, so a price below
+  // (or above) the visible range converts to a y on another pane; a level, segment or marker there is drawn on nothing it
+  // belongs to. `py` answers null off the price pane, exactly as it does for a price the scale cannot place. The pane's own
+  // height when the candles are the top pane (the chart's case); otherwise the container, as before.
+  const paneH = (() => {
+    try { const pn = series.getPane && series.getPane(); const h = pn && pn.getHeight && pn.getHeight()
+      return pn && pn.paneIndex && pn.paneIndex() === 0 && h > 0 ? h : size.height } catch { return size.height }
+  })()
+  const pyRaw = (p) => { try { return series.priceToCoordinate(p) } catch { return null } }
+  const py = (p) => { const y = pyRaw(p); return y == null || y < 0 || y > paneH ? null : y }
   const bar = new Map((candles || []).map((c) => [c.time, c]))
   // Positions first, then ONE label layout over all of them (priority: watch lines, then levels / bases, then markers).
   const W = size.width
   const segs = plan.segments.map((s) => {
-    const x1 = tx(s.t1), x2 = tx(s.t2), y1 = py(s.p1), y2 = py(s.p2)
-    return x1 == null || x2 == null || y1 == null || y2 == null ? null : { s, x1, x2, y1, y2 }
+    const x1 = tx(s.t1), x2 = tx(s.t2), y1 = pyRaw(s.p1), y2 = pyRaw(s.p2)
+    if (x1 == null || x2 == null || y1 == null || y2 == null) return null
+    if ((y1 < 0 && y2 < 0) || (y1 > paneH && y2 > paneH)) return null   // wholly off the price pane
+    return { s, x1, x2, y1, y2 }
   })
   const hls = plan.hlines.map((h) => { const y = py(h.price); return y == null ? null : { h, y } })
   const stacks = new Map()
@@ -120,18 +132,19 @@ export default function ChartIqOverlay({ chart, series, containerRef, plan, cand
   marks.forEach((o, k) => {
     if (o && o.m.text) want.push({ id: `m${k}`, text: o.m.text, x: Math.max(4, Math.min(W - 4, o.x)), y: markerTextY(o.m, o.y, o.stack), anchor: markerAnchor(o.x, W) })
   })
-  const laid = layoutLabels(want, W, size.height)
+  const laid = layoutLabels(want, W, paneH)
   const L = new Map(want.map((w, i) => [w.id, laid[i]]))
   return (
     <svg data-testid="chart-iq-overlay" width={size.width} height={size.height}
       style={{ position: 'absolute', top: 0, left: 0, pointerEvents: 'none', zIndex: 5, overflow: 'hidden' }}>
+      <defs><clipPath id={clipId}><rect x={0} y={0} width={size.width} height={paneH} /></clipPath></defs>
       {segs.map((o, k) => {
         if (!o) return null
         const { s, x1, x2, y1, y2 } = o
         const lab = L.get(`s${k}`)
         return (
           <g key={`s${k}`} data-chart-iq-seg={s.kind}>
-            <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={s.color} strokeWidth={s.width || 2} strokeDasharray={DASH[s.dash] || null} opacity={0.95} />
+            <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={s.color} strokeWidth={s.width || 2} strokeDasharray={DASH[s.dash] || null} opacity={0.95} clipPath={`url(#${clipId})`} />
             {s.label && lab && !lab.hidden ? (
               <text x={Math.min(x2, size.width - 4)} y={lab.y} fill={s.color} fontSize={FONT} textAnchor="end"
                 style={{ paintOrder: 'stroke', stroke: 'rgba(0,0,0,0.65)', strokeWidth: 3 }}>{s.label}</text>

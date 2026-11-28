@@ -1,14 +1,16 @@
 // ⛔⛔ (2026-11-28) A PARTIAL /api/bars-history ANSWER IS NOT THE DEEP HISTORY. When the worker's deep origin does not
 // answer, the route serves the web's own shallow store marked sealed: true AND partial: true. Its rows are joined for
-// display, but the key is not settled as joined: the deep history is asked again after 5 s, 15 s, then every 60 s, until
-// a sealed, non-partial answer comes, so a worker outage cannot leave a member on a short D/W/M chart for the key's life.
+// display, but the key is not settled as joined: the deep history is asked again after 5 s, 15 s, then 60 s, 2 min and every
+// 5 min (jittered), until a sealed, non-partial answer comes, so a worker outage cannot leave a member on a short D/W/M
+// chart for the key's life; a key shown or pressed again goes back to the 5 s step.
 //   P1 a partial answer's rows are shown; the history is asked again on the backoff; the sealed answer then joins and
 //      ends the asks
-//   P2 a deep origin that stays down: the asks keep coming, 60 s apart, never faster
+//   P2 a deep origin that stays down: the asks back off 60 s -> 2 min -> 5 min and stay at the 5 min cap
+//   P12 a key shown (another chart starts it) or pressed (a waiting display primes it) again asks within 5 s
 //   P3 control: a sealed, non-partial first answer is asked once (no retry)
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
-import { createNetwork, PARTIAL_RETRY_MS } from './network'
+import { createNetwork, PARTIAL_RETRY_MS, PARTIAL_JITTER_FROM } from './network'
 import { keyOf } from './types'
 import { fullBarsFor } from '../../utils/barsBackfill'
 
@@ -65,19 +67,44 @@ describe('a partial deep D/W/M answer', () => {
     expect(w.hist.length).toBe(3)                                         // settled: no more asks
   })
 
-  it('P2 a deep origin that stays down is asked every 60 s after the backoff, never faster', async () => {
+  it('P2 a deep origin that stays down: the asks back off 60 s -> 2 min -> 5 min, and stay at the 5 min cap', async () => {
+    expect(PARTIAL_RETRY_MS).toEqual([5000, 15000, 60000, 120000, 300000])
     const w = world([partial])
     w.net.fetchOnce(w.key, { depth: fullBarsFor('D') })
     await vi.advanceTimersByTimeAsync(200)
-    await vi.advanceTimersByTimeAsync(PARTIAL_RETRY_MS[0] + PARTIAL_RETRY_MS[1] + 200)
-    expect(w.hist.length).toBe(3)
-    await vi.advanceTimersByTimeAsync(4 * 60_000)
-    // the 60 s step is jittered (+-15%): 3 to 4 more asks in 4 minutes, none sooner than 51 s apart
-    expect(w.hist.length).toBeGreaterThanOrEqual(6)
-    expect(w.hist.length).toBeLessThanOrEqual(7)
+    await vi.advanceTimersByTimeAsync(60 * 60_000)                   // an hour of a deep origin down
     const gaps = w.hist.slice(1).map((t, i) => t - w.hist[i])
-    expect(gaps.every((g) => g >= PARTIAL_RETRY_MS[0])).toBe(true)
-    expect(gaps.slice(2).every((g) => g >= 0.85 * PARTIAL_RETRY_MS[2])).toBe(true)
+    // step n waits PARTIAL_RETRY_MS[n] (the last repeating), exact before PARTIAL_JITTER_FROM, +-15% from it on
+    gaps.forEach((g, n) => {
+      const base = PARTIAL_RETRY_MS[Math.min(n, PARTIAL_RETRY_MS.length - 1)]
+      const tol = n >= PARTIAL_JITTER_FROM ? 0.15 * base : 0
+      expect(g, `ask ${n + 1}: ${g} ms after the last, the step is ${base} ms`).toBeGreaterThanOrEqual(base - tol - 50)
+      expect(g, `ask ${n + 1}: ${g} ms after the last, the step is ${base} ms`).toBeLessThanOrEqual(base + tol + 250)
+    })
+    // the cap: an hour asks ~15 times (5 s, 15 s, 60 s, 2 min, then every ~5 min), never the ~60 a fixed 60 s step asked
+    expect(w.hist.length).toBeGreaterThanOrEqual(13)
+    expect(w.hist.length).toBeLessThanOrEqual(18)
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(1.15 * 300000 + 250)
+  })
+
+  it('P12 a key backed off to the cap, shown or pressed again, asks within 5 s; idle again, it backs off again', async () => {
+    const w = world([partial])
+    w.net.fetchOnce(w.key, { depth: fullBarsFor('D') })
+    await vi.advanceTimersByTimeAsync(200)
+    await vi.advanceTimersByTimeAsync(5000 + 15000 + 69000 + 138000 + 1000)   // past the 2 min step: the next wait is ~5 min
+    const n0 = w.hist.length
+    expect(n0).toBe(5)
+    const stop = w.net.start(w.key)                                   // another chart shows the key
+    await vi.advanceTimersByTimeAsync(PARTIAL_RETRY_MS[0] + 100)
+    expect(w.hist.length, 'a key shown again waited out the backed-off step').toBe(n0 + 1)
+    await vi.advanceTimersByTimeAsync(PARTIAL_RETRY_MS[1] + 100)
+    expect(w.hist.length).toBe(n0 + 2)                                // and backs off from the start again
+    await vi.advanceTimersByTimeAsync(69000 + 138000 + 1000)
+    const n1 = w.hist.length
+    w.net.deepPrime(w.key, { priority: 'visible', want: true })      // a press: the display waits on the key
+    await vi.advanceTimersByTimeAsync(PARTIAL_RETRY_MS[0] + 100)
+    expect(w.hist.length, 'a key pressed again waited out the backed-off step').toBe(n1 + 1)
+    stop()
   })
 
   it('P3 control: a sealed, non-partial first answer is asked once', async () => {
