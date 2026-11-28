@@ -1,7 +1,7 @@
 // Lane T2 — the board model, pure. The shell-level behaviour is TerminalBoards.test.jsx.
 import { describe, it, expect } from 'vitest'
 import {
-  BOARD_ADDRESS_RE, CLOSED_MAX, DEFAULT_LAYOUT, MAX_CHANNELS, MAX_VISIBLE, addChannel, applyChannelSym,
+  BOARD_ADDRESS_RE, CLOSED_MAX, DEFAULT_LAYOUT, MAX_CHANNELS, AUTO_VISIBLE, MAX_VISIBLE, addChannel, applyChannelSym,
   boardAddress, channelSyms, closePanel, decodePopout, decodeShare, deleteBoard, duplicatePanel, encodeShare,
   findBoard, groupLetter, isGuardedStatus, migrateV1, normalizeLayout, openBoard, panelBeside, panelSym, popoutHref, presetFor,
   readLayout, readLibrary, recentBoards, markOpened, saveBoard, serializeLayout, setCount, setPanelChannel,
@@ -156,7 +156,11 @@ describe('the panel lifecycle', () => {
     expect(r.layout.panels[1]).toMatchObject({ code: 'GP', channel: 'A' })
     expect(r.layout.panels[1].id).not.toBe(r.layout.panels[0].id)
     expect(duplicatePanel(four, 0)).toMatchObject({ ok: false, reason: 'full' })
-    expect(four.count).toBe(MAX_VISIBLE)
+    expect(four.count).toBe(AUTO_VISIBLE)
+    expect(duplicatePanel(setCount(four, 6), 0)).toMatchObject({ ok: true })   // C7: past four, up to eight
+    const eight = setCount(four, MAX_VISIBLE)
+    expect(eight.count).toBe(MAX_VISIBLE)
+    expect(duplicatePanel(eight, 0)).toMatchObject({ ok: false, reason: 'full' })
   })
 
   it('a panel that becomes visible unlinked and empty joins the active channel (late-added inherits context)', () => {
@@ -287,9 +291,9 @@ describe('panelBeside: an "open X" link in a list panel lands beside the list', 
   })
 
   it('on a full board, reuses the next visible panel and wraps from the last', () => {
-    const l = board(MAX_VISIBLE, ['GP', 'FA', 'DES', 'RRG'])
+    const l = board(AUTO_VISIBLE, ['GP', 'FA', 'DES', 'RRG'])
     expect(panelBeside(l, 1, 'MOVE')).toMatchObject({ index: 2, added: false })
-    expect(panelBeside(l, MAX_VISIBLE - 1, 'GP')).toMatchObject({ index: 0, added: false })
+    expect(panelBeside(l, AUTO_VISIBLE - 1, 'GP')).toMatchObject({ index: 0, added: false })
   })
 })
 

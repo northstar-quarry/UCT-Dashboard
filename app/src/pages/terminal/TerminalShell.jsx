@@ -1,6 +1,7 @@
 // UCT Terminal — the shell (TERMINAL-NEXT, owner rulings 2026-10-02).
 //
-// ONE command line (`TICKER FUNC`), a linked 1–4 panel grid, and a left rail whose first
+// ONE command line (`TICKER FUNC`), a linked panel grid (1 to 8 panels in named arrangements,
+// resizable splits: boardLayout.js, BoardDividers.jsx), and a left rail whose first
 // section is the Calendar. Every panel renders an EXISTING component (panels.jsx); every
 // function code comes from ONE registry (functions.js). Reached only through `TerminalRoute`
 // in App.jsx, which renders this for a member the `terminal-next` cohort admits and sends
@@ -34,6 +35,7 @@ import Sheet from '../../components/mobile/Sheet'
 import FreshnessBadge from '../../components/provenance/FreshnessBadge'
 import Provenance from '../../components/provenance/Provenance'
 import { PanelFreshnessContext, PanelLinkContext, PanelListContext, PanelSkeleton, PanelState, PanelViewContext, SecurityHeadline, TerminalPanelContext } from '../../components/terminal'
+import Select from '../../components/ui/Select'
 import UIcon from '../../components/ui/UIcon'
 import { useIsPhone } from '../../hooks/useBreakpoint'
 import useDoorParam from '../../hooks/useDoorParam'
@@ -51,7 +53,7 @@ import { watchPanelFit } from './panelFit'
 import useTerminalLayout from './useTerminalLayout'
 import useCommandHistory from './commandHistory'
 import {
-  BOARD_ADDRESS_RE, CLOSED_MAX, DENSITIES, DENSITY_LABELS, MAX_VISIBLE, PANEL_COUNTS, activeChannelOf, addChannel, applyChannelSym,
+  BOARD_ADDRESS_RE, CLOSED_MAX, DENSITIES, DENSITY_LABELS, PANEL_COUNTS, growCap, activeChannelOf, addChannel, applyChannelSym,
   closePanel, decodePopout, decodeShare, deleteBoard, duplicatePanel, encodeShare, findBoard, isCompatChannel, presetsOfBoard, restoreBoard,
   isLinkable, markOpened, movePanel, nextLinkChannel, reorderPanel, openBoard, panelBeside, panelChannel, panelSym, popoutHref, presetFor,
   rowLinkPlan,
@@ -64,6 +66,8 @@ import { TERMINAL_CALENDAR_PATH, TERMINAL_PATH } from './terminalGate'
 import L0Strip from './L0Strip'
 import FirstRunCard from './FirstRunCard'
 import BoardTabsChrome, { BOX_PLACEHOLDER, ToolsList } from './BoardTabsChrome'
+import BoardDividers from './BoardDividers'
+import { arrangementOf, arrangementsFor, gridVars, setArrangement, setTrackSizes, trackSizes } from './boardLayout'
 import tabStyles from './BoardTabsChrome.module.css'
 import PanelShare from './share/PanelShare'
 import { shareDecision } from './share/shareRule'
@@ -563,6 +567,7 @@ export default function TerminalShell() {
   const addBlockRef = useRef(null)   // the sheet it opens hands focus back to it
   const [boardEditing, setBoardEditing] = useState(false)
   const inputRef = useRef(null)
+  const gridRef = useRef(null)
   const layoutRef = useRef(layout)
   layoutRef.current = layout
   const symsRef = useRef(syms)
@@ -1471,7 +1476,7 @@ export default function TerminalShell() {
     // Round 3: on a full board the re-opened panel pushes the last one OFF the board (it stays
     // in the layout, unseen). That used to happen in silence — say where each one went.
     const back = res.layout.panels[res.layout.focus]
-    const parked = cur.count >= MAX_VISIBLE ? cur.panels[cur.count - 1] : null
+    const parked = cur.count >= growCap(cur) ? cur.panels[cur.count - 1] : null
     setNotice({ kind: 'info', text: `Re-opened ${back.code} in panel ${res.layout.focus + 1}.${parked
       ? ` ${parked.code} moved off the board to make room; close a panel to bring it back.` : ''}` })
   }
@@ -1486,7 +1491,7 @@ export default function TerminalShell() {
   const onPanelViewGet = useCallback((panelId) => layoutRef.current.panels.find((p) => p.id === panelId)?.view, [])
   const onDuplicate = (i) => {
     const res = duplicatePanel(layout, i)
-    if (!res.ok) { setNotice({ kind: 'error', text: `This board already shows ${MAX_VISIBLE} panels. Close one to make room.` }); return }
+    if (!res.ok) { setNotice({ kind: 'error', text: `This board already shows ${layout.count} panels. Close one to make room.` }); return }
     save(res.layout)
   }
   const onPopout = (i) => {
@@ -1525,6 +1530,14 @@ export default function TerminalShell() {
   }
 
   const setCount = (n) => save(countTo(layout, n))
+  // C7: the arrangement for this count, and a resized split (saved once, on release).
+  const onArrangement = (id) => save(setArrangement(layoutRef.current, id))
+  const onTracks = useCallback((axis, tracks) => {
+    const cur = layoutRef.current
+    const next = setTrackSizes(cur, arrangementOf(cur).id, axis, tracks)
+    layoutRef.current = next
+    save(next)
+  }, [save])
   const setFocus = (i) => { if (i !== layout.focus) save({ ...layout, focus: i }) }
 
   // ── the library ──
@@ -1867,6 +1880,12 @@ export default function TerminalShell() {
 
   const visible = layout.panels.slice(0, count)
   const zoom = zoomed && !isPhone && count > 1
+  // C7: the arrangement and its tracks, as CSS variables on the grid (desktop tier only: the
+  // stylesheet reads them at >= 1025px; a phone and a maximised panel show one panel as before).
+  const arranged = !isPhone && !zoom
+  const arrangement = arrangementOf(layout)
+  const tracks = trackSizes(layout, arrangement)
+  const arrangements = arrangementsFor(count)
   const panelDomId = (p) => `terminal-panel-body-${p.id}`
   // ARIA tabs: ←/→ (and Home/End) move between panel tabs, with ONE Tab stop (roving tabindex).
   const onSwitcherKey = (e) => {
@@ -1938,7 +1957,7 @@ export default function TerminalShell() {
           onAddBlock={() => setSheet('functions')}
           onOpenStarter={openStarter} onOpenStock={openStock} onOpenSaved={openNamed}
           onNotice={setNotice} onCurrent={onTabCurrent}
-          onCount={setCount} onDensity={(d) => save(setDensity(layout, d))} onUndoClose={onUndoClose}
+          onCount={setCount} onArrangement={onArrangement} onDensity={(d) => save(setDensity(layout, d))} onUndoClose={onUndoClose}
           hasRevert={hasRevert} onRevert={revertLayout}
           onVersions={() => { setBoardsOpenToVersions(true); setSheet('boards') }}
           onBoards={() => setSheet('boards')} onRecents={() => setSheet('recents')}
@@ -1999,12 +2018,18 @@ export default function TerminalShell() {
                 aria-pressed={count === n}
                 onClick={() => setCount(n)}
                 aria-label={`Show ${n} panel${n === 1 ? '' : 's'}`}
-                aria-keyshortcuts={`Alt+Shift+${n}`}
-                title={`Show ${n} panel${n === 1 ? '' : 's'} (Alt+Shift+${n})`}
+                aria-keyshortcuts={n <= 4 ? `Alt+Shift+${n}` : undefined}
+                title={`Show ${n} panel${n === 1 ? '' : 's'}${n <= 4 ? ` (Alt+Shift+${n})` : ''}`}
                 data-testid={`terminal-count-${n}`}
               >{n}</button>
             ))}
           </div>
+        )}
+        {!isPhone && arrangements.length > 1 && (
+          <Select className={styles.arrSelect} value={arrangement.id} aria-label="Arrangement"
+            title="How the panels are arranged" data-testid="terminal-arrangement"
+            options={arrangements.map((a) => ({ value: a.id, label: a.label }))}
+            onChange={(e) => onArrangement(e.target.value)} />
         )}
       </div>
       )}
@@ -2036,8 +2061,10 @@ export default function TerminalShell() {
               aria-label={`Undo close: re-open ${layout.closed[0].panel.code}`}
               title={`Re-open ${layout.closed[0].panel.code}`}>Undo</button>
           )}
+          {/* C7: a phone keeps the 1-4 buttons (its bar has no room for six); a board set to show
+              more on a desktop adds its own count, pressed, so the bar still says what it shows. */}
           <div className={styles.counts} role="group" aria-label={`Panels: this board shows ${count}`} data-count={count}>
-            {PANEL_COUNTS.map((n) => (
+            {PANEL_COUNTS.filter((n) => n <= 4 || n === count).map((n) => (
               <button
                 key={n}
                 type="button"
@@ -2045,8 +2072,8 @@ export default function TerminalShell() {
                 aria-pressed={count === n}
                 onClick={() => setCount(n)}
                 aria-label={`Show ${n} panel${n === 1 ? '' : 's'}`}
-                aria-keyshortcuts={`Alt+Shift+${n}`}
-                title={`Show ${n} panel${n === 1 ? '' : 's'} (Alt+Shift+${n})`}
+                aria-keyshortcuts={n <= 4 ? `Alt+Shift+${n}` : undefined}
+                title={`Show ${n} panel${n === 1 ? '' : 's'}${n <= 4 ? ` (Alt+Shift+${n})` : ''}`}
                 data-testid={`terminal-phone-count-${n}`}
               >{n}</button>
             ))}
@@ -2095,7 +2122,8 @@ export default function TerminalShell() {
           </nav>
         )}
         <div className={styles.grid} data-count={isPhone || zoom ? 1 : count} data-maximised={zoom ? 'true' : 'false'}
-          data-testid="terminal-grid">
+          data-arr={arranged ? arrangement.id : undefined} style={arranged ? gridVars(arrangement, tracks) : undefined}
+          ref={gridRef} data-testid="terminal-grid">
           {/* Phone shows one panel at a time, but the others stay MOUNTED and hidden, so
               switching back does not refetch or reset them. Their SWR polling keeps running. */}
           {visible.map((p, i) => (
@@ -2138,6 +2166,9 @@ export default function TerminalShell() {
                 onViewGet={onPanelViewGet}
               />
           ))}
+          {arranged && count > 1 && (
+            <BoardDividers gridRef={gridRef} arrangement={arrangement} tracks={tracks} onCommit={onTracks} />
+          )}
         </div>
       </div>
       <ContextPopover

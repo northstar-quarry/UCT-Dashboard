@@ -29,7 +29,7 @@
 // changed; a load that finds them set, with the stored board STILL the outgoing one, opens the
 // selected tab's copy again (`needsHeal`). The incoming tab keeps its `copy` until it is next
 // parked, so the board is never only in flight.
-import { boardSnapshot, defaultLayout, firstVisitLayout, isCompatChannel, panelChannel, sameBoardName } from './boardModel'
+import { boardSnapshot, defaultLayout, firstVisitLayout, isCompatChannel, panelChannel, sameBoardName, shownCount } from './boardModel'
 import { STARTER_BOARDS, buildStarterBoard, findStarterBoard } from './starterBoards'
 import { findStockBoard } from './stockBoards'
 import { buildStockBoard, stockTicker } from './stockBoardModel'
@@ -112,7 +112,7 @@ export function newTabId(doc, now = Date.now()) {
  * its arguments, the group it follows and, for a panel that follows no group, the ticker pinned
  * on it. The ticker a GROUP holds is not part of it: picking a name in a list moves a group all
  * day, and that is using a board, not changing it. Panel ids, focus, density and the undo list
- * are not part of it either. WHICH group letter a panel follows is not part of it: groups are
+ * are not part of it either, nor is the arrangement or a resized split (geometry, like density). WHICH group letter a panel follows is not part of it: groups are
  * numbered in the order the panels first use them, so four panels on B are the same board as
  * four panels on A (a ready-made board opens on whichever group is active). `own` is the exact
  * form the two-key gap check uses: the real group ids, plus the tickers of the board's own
@@ -120,7 +120,7 @@ export function newTabId(doc, now = Date.now()) {
  */
 export function boardSignature(snapshot, { own = false } = {}) {
   if (!isObj(snapshot) || !Array.isArray(snapshot.panels)) return ''
-  const count = Math.max(1, Math.min(Number(snapshot.count) || 1, snapshot.panels.length))
+  const count = Math.max(1, Math.min(shownCount(snapshot), snapshot.panels.length))
   const order = []
   const groupOf = (ch) => {
     if (!ch) return ''
