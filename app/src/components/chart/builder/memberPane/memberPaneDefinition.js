@@ -92,6 +92,7 @@ import { hiddenAtLeafDefaults, knobTestAtLeafDefaults } from '../../engine/knobB
 import { paramInputKey } from '../../engine/paramInputs.js'
 // ⭐ RS RATING L3 — the substituted-value disclosure (`syminfo.industry` / `sector` from UCT data).
 import { substitutionNotesFor, otherSymbolSourceNotesFor } from '../../engine/ast/symbolSubstitution'
+import { intradayHtfAdmitted } from '../../engine/intradayHtfGate.js'
 
 // ─── ⭐⭐ SERVE OR REFUSE BY NAME (owner ruling 2026-11-17, delegated): A STRATEGY DRAWN WITHOUT ITS BACKTEST ─────
 //
@@ -658,6 +659,9 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       // validation as it does on TradingView — `builderInputs.withGuardInputs`.
       t = memberInputTranslation(translatePine, source, {
         paramManifest: true, strict: true, colourInputs: true, guardInputs: true,
+        // ⭐⭐ E105 — an intraday higher timeframe a script requests (`"60"`), read on each chart above it
+        // (`pine.js::chartAgnosticIntradayRead`), only while the capability is admitted (`intradayHtfGate.js`)
+        intradayHtfReads: intradayHtfAdmitted(),
         // ⭐⭐ `input.string(…, options = [...])` as a LIVE dropdown knob
         // (`pine.js::enumCompare`), not welded to the author's default.
         // (`enumInputs: false` is the pre-enum door, kept for the saved-document rail.)

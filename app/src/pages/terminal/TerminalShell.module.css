@@ -367,6 +367,18 @@
   grid-template-rows: 1fr 1fr;
 }
 
+.arrSelect {
+  min-height: 30px;
+  padding: 0 var(--space-xs);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
 .panel {
   display: flex;
   flex-direction: column;
@@ -1047,6 +1059,33 @@
   }
 }
 
+/* C7: the arrangement (boardLayout.js) — the grid's tracks and areas come from its CSS variables,
+   and panel N takes area N (a..h). Desktop tier only; the touch tier below stacks every panel.
+   A board nobody resized draws `1fr` tracks: exactly the grids above. */
+@media (min-width: 1025px) {
+  .grid[data-arr] {
+    position: relative;
+    grid-template-columns: var(--bl-cols);
+    grid-template-rows: var(--bl-rows);
+    grid-template-areas: var(--bl-areas);
+  }
+
+  .grid[data-arr] > .panel:nth-child(1) { grid-area: a; }
+  .grid[data-arr] > .panel:nth-child(2) { grid-area: b; }
+  .grid[data-arr] > .panel:nth-child(3) { grid-area: c; }
+  .grid[data-arr] > .panel:nth-child(4) { grid-area: d; }
+  .grid[data-arr] > .panel:nth-child(5) { grid-area: e; }
+  .grid[data-arr] > .panel:nth-child(6) { grid-area: f; }
+  .grid[data-arr] > .panel:nth-child(7) { grid-area: g; }
+  .grid[data-arr] > .panel:nth-child(8) { grid-area: h; }
+
+  /* While a split is dragged, a panel's own content (a chart, a frame) never takes the pointer. */
+  .grid[data-resizing] > .panel {
+    pointer-events: none;
+    user-select: none;
+  }
+}
+
 /* ── TOUCH TIER (phone + tablet): the 44px floor on every control, and the grid stacks ── */
 @media (max-width: 1024px) {
   /* The panel form-control floor (above) is a finger target on touch: same zero specificity. */
@@ -1061,6 +1100,7 @@
 
   .cmdGo,
   .barBtn,
+  .arrSelect,
   .suggestRow,
   .chip,
   .noticeClose,
@@ -1128,7 +1168,11 @@
 
   .grid[data-count='2'],
   .grid[data-count='3'],
-  .grid[data-count='4'] {
+  .grid[data-count='4'],
+  .grid[data-count='5'],
+  .grid[data-count='6'],
+  .grid[data-count='7'],
+  .grid[data-count='8'] {
     grid-template-columns: 1fr;
     grid-template-rows: none;
     grid-auto-rows: minmax(70vh, auto);

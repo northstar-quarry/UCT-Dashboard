@@ -27,6 +27,22 @@
  *   LK14 (red first, F2) a layer switch to a board that is not kept marks the NEW grid (charts-switching: no item
  *        transition on its first layout passes), never the hidden one, and the mark clears; a return to a kept board
  *        marks nothing
+ * Lane G (2026-11-28, plan PR 2.3):
+ *   LK16 (red first) K = 2 (`uct.boardKeepAlive.k`): two boards are kept behind the one in front, and a return to
+ *        either is the same instance; a board past the K-th drops the LEAST RECENTLY SHOWN one, never a newer one
+ *   LK17 (red first) THE FLIP: a return to a kept board renders NEITHER board's grid (the shown one's kept element, the
+ *        hidden one's last element), and the workspace attributes move to the board in front on the DOM
+ *   LK18 (red first) the kept element's handlers are the slot's gate: a hidden board's grid writes nothing; the same
+ *        board shown again writes through the workspace's CURRENT handlers
+ * Board pre-mount (2026-11-28, boardPremount.js; real timers: the quiet spell is PREMOUNT_QUIET_MS):
+ *   PM1 (red first) after a quiet spell the nearest dock boards are mounted hidden, one per spell, up to K; the first show
+ *        of one is the same instance and renders neither grid
+ *   PM3 (red first) a member's switch past K drops a PRE-MOUNTED board before the board the member just left
+ *   PM4 (red first) a pre-mounted board's handle is kept-current (its feeds catch up while hidden: boardVisibility KC1, B5)
+ *   PM5 the switch off ('0') and the server under pressure (a 503 just now) pre-mount nothing
+ *   LK19 (board tabs, 2026-11-28) NO LEAK across many switches: K = 2, three rounds over four boards; after every
+ *        switch exactly the front board and the K most recently shown boards are mounted (widget instances, board slots
+ *        in the DOM), and every board dropped ran its teardowns
  * Review of #2923:
  *   LK15 (red first, F2-a) two layer switches to new boards in one frame, then back to the first: its grid carries no
  *        mark (the second switch's mark took it off), and after the frames no grid does
@@ -37,7 +53,7 @@ import { vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
 // every WidgetHost INSTANCE: its mount (a state initialiser), its effect runs and cleanups, and what each render read
-const hosts = vi.hoisted(() => ({ created: {}, effects: {}, cleanups: {}, renders: [], ws: {}, swr: {}, vis: {}, swrKey: null, fetches: 0, menuFor: null, swrFor: {}, byKey: {} }))
+const hosts = vi.hoisted(() => ({ created: {}, effects: {}, cleanups: {}, renders: [], ws: {}, swr: {}, vis: {}, swrKey: null, fetches: 0, menuFor: null, swrFor: {}, byKey: {}, grids: [], gridProps: {} }))
 vi.mock('./WidgetHost', async () => {
   const { useState, useEffect, useContext } = await import('react')
   const { createPortal } = await import('react-dom')
@@ -90,7 +106,13 @@ vi.mock('./mobile/MobileChartsApp', () => ({ default: () => <div data-testid="mo
 vi.mock('./grid/MultiChartGrid', () => ({ default: () => <div data-testid="multichart-grid">GRID</div> }))
 vi.mock('./grid/MultiChartMenu', () => ({ default: () => <div data-testid="multichart-menu">MC MENU</div> }))
 vi.mock('react-grid-layout', async () => ({
-  Responsive: ({ children, className }) => <div data-testid="rgl-responsive" className={`react-grid-layout ${className || ''}`}>{children}</div>,
+  // every grid render, by the widget ids it lays out (LK17), and each grid's latest handlers (LK18)
+  Responsive: (props) => {
+    const ids = (Array.isArray(props.children) ? props.children : [props.children]).filter(Boolean).map((c) => String(c.key)).sort().join(',')
+    hosts.grids.push(ids)
+    hosts.gridProps[ids] = props
+    return <div data-testid="rgl-responsive" className={`react-grid-layout ${props.className || ''}`}>{props.children}</div>
+  },
   WidthProvider: (C) => C,
 }))
 vi.mock('../journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
@@ -131,16 +153,27 @@ const TWO = { id: 2, name: 'Two Charts', scope: 'user', groups: null, layout: { 
 const INTRA = { id: 3, name: 'Intraday Pair', scope: 'user', groups: null, layout: { widgets: [
   { id: 'chart-5a', type: 'chart', color: 'A', x: 0, y: 0, w: 12, h: 20, opts: { tf: '5' } },
 ], cols: 24 } }
+const FOUR = { id: 4, name: 'Fourth Board', scope: 'user', groups: null, layout: { widgets: [
+  { id: 'chart-4a', type: 'chart', color: 'C', x: 0, y: 0, w: 12, h: 20, opts: { tf: '15' } },
+], cols: 24 } }
+// (review of #3055, F2) the pre-mount's first reads are a background `&warm=1` warm: recorded, answered per test
+const warms = vi.hoisted(() => ({ calls: [], answer: (keys) => (keys || []).map(() => ({ gen: 1 })) }))
+vi.mock('../../data/barStore/prefetch', async (importOriginal) => {
+  const orig = await importOriginal()
+  return { ...orig, prefetch: (keys, opts) => { warms.calls.push({ keys: [...(keys || [])], opts: { ...(opts || {}) } }); return Promise.resolve(warms.answer(keys, opts)) } }
+})
 vi.mock('../../hooks/useChartLayouts', () => ({
-  default: () => ({ global: [], mine: [MAIN, TWO, INTRA], isLoading: false, saveLayout: async () => ({}), deleteLayout: async () => {}, refresh: () => {} }),
+  default: () => ({ global: [], mine: [MAIN, TWO, INTRA, FOUR], isLoading: false, saveLayout: async () => ({}), deleteLayout: async () => {}, refresh: () => {} }),
 }))
 
 import ChartsWorkspace from './ChartsWorkspace'
 
 let swrSeq = 0
 beforeEach(() => {
-  Object.assign(hosts, { created: {}, effects: {}, cleanups: {}, renders: [], ws: {}, swr: {}, vis: {}, swrKey: null, fetches: 0, menuFor: null, swrFor: {}, byKey: {} })
+  Object.assign(hosts, { created: {}, effects: {}, cleanups: {}, renders: [], ws: {}, swr: {}, vis: {}, swrKey: null, fetches: 0, menuFor: null, swrFor: {}, byKey: {}, grids: [], gridProps: {} })
   try { localStorage.clear() } catch { /* */ }
+  warms.calls.length = 0
+  warms.answer = (keys) => (keys || []).map(() => ({ gen: 1 }))
   globalThis.fetch = vi.fn(async (url) => {
     const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { 'content-type': 'application/json' } })
     if (String(url).startsWith('/api/watchlists')) return json([])
@@ -150,8 +183,11 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); delete globalThis.fetch })
 
-function mount(mode = '2') {
+function mount(mode = '2', { premount = false } = {}) {
   localStorage.setItem('uct.boardKeepAlive', mode)
+  // (board pre-mount) off unless a test asks: the LK rails count mounts a background pre-mount would add to
+  if (!premount) localStorage.setItem('uct.boardPremount', '0')
+  else vi.spyOn(Math, 'random').mockReturnValue(0)   // (F2) the first step's jitter: none in a rail
   prefStore.set({
     charts_workspace_layout: JSON.stringify(MAIN.layout),
     charts_active_template: JSON.stringify({ id: MAIN.id, name: MAIN.name, scope: MAIN.scope }),
@@ -439,3 +475,302 @@ test('LK15 (red first; review of #2923, F2-a) two layer switches to new boards i
   }
   await settle()
 })
+
+test('LK16 (red first; Lane G) K = 2 keeps two boards behind the front one; past K the least recently shown goes', async () => {
+  localStorage.setItem('uct.boardKeepAlive.k', '2')
+  mount()
+  await settle()
+  await go('Two Charts')
+  await go('Intraday Pair')
+  expect(host('watchlist-1'), 'MAIN (two boards back) was not kept with K = 2').toBeTruthy()
+  expect(hosts.cleanups['watchlist-1'] || 0).toBe(0)
+  await go('Main Trading')
+  expect(hosts.created['watchlist-1'], 'the return to MAIN mounted it again').toBe(1)
+  expect(hosts.effects['watchlist-1']).toBe(1)
+  expect(slotOf(host('watchlist-1'))?.hasAttribute('inert')).toBe(false)
+  // kept now: INTRA (just left), TWO (least recently shown). A fourth board drops TWO, never INTRA.
+  await go('Fourth Board')
+  expect(hosts.cleanups['chart-1'], 'the least recently shown board (TWO) was not dropped').toBe(1)
+  expect(hosts.cleanups['chart-5a'] || 0, 'a more recently shown board (INTRA) was dropped').toBe(0)
+  expect(hosts.cleanups['watchlist-1'] || 0, 'MAIN (just left) was dropped').toBe(0)
+  await go('Intraday Pair')
+  expect(hosts.created['chart-5a'], 'INTRA came back fresh').toBe(1)
+  // the widget attributes are on the board in front only
+  expect(document.querySelectorAll('[data-widget-id="chart-5a"]').length).toBe(1)
+  expect(document.querySelectorAll('[data-widget-id="watchlist-1"]').length, 'a kept board carries data-widget-id').toBe(0)
+})
+
+test('LK17 (red first; Lane G) a return to a kept board renders neither grid; the attributes follow the board in front', async () => {
+  mount()
+  await settle()
+  await go('Two Charts')
+  await go('Main Trading')
+  await go('Two Charts')
+  await settle()
+  hosts.grids.length = 0
+  await go('Main Trading')
+  expect(hosts.grids.filter((g) => g === 'chart-1,chart-2').length, "the hide re-rendered the leaving board's grid").toBe(0)
+  expect(hosts.grids.filter((g) => g === 'watchlist-1').length, "the show re-rendered the shown board's grid").toBe(0)
+  expect(document.querySelectorAll('[data-widget-id="watchlist-1"]').length).toBe(1)
+  expect(document.querySelector('[data-widget-id="watchlist-1"]')?.getAttribute('data-widget-type')).toBe('watchlist')
+  expect(document.querySelectorAll('[data-widget-id="chart-1"]').length, 'the kept board kept its data-widget-id').toBe(0)
+  expect(document.querySelectorAll('[data-widget-type="chart"]').length, 'the kept board kept its data-widget-type').toBe(0)
+  hosts.grids.length = 0
+  await go('Two Charts')
+  expect(hosts.grids.length, 'the second return rendered a grid').toBe(0)
+  expect(document.querySelectorAll('[data-widget-id="chart-1"]').length).toBe(1)
+  expect(document.querySelectorAll('[data-widget-id="watchlist-1"]').length).toBe(0)
+})
+
+test("LK18 (red first; Lane G) a hidden board's grid writes nothing; shown again it writes through the current handlers", async () => {
+  mount()
+  await settle()
+  await go('Two Charts')
+  const hiddenGrid = hosts.gridProps['watchlist-1']
+  expect(typeof hiddenGrid?.onLayoutChange, 'NON-VACUITY: the kept grid has a layout handler').toBe('function')
+  const moved = (x) => [{ i: 'watchlist-1', x, y: 0, w: 6, h: 8 }]
+  setPref.mockClear()
+  await act(async () => { hiddenGrid.onLayoutChange(moved(3), { lg: moved(3) }) })
+  await act(async () => { await new Promise((r) => setTimeout(r, 700)) })
+  const wrote = () => setPref.mock.calls.filter(([k, v]) => k === 'charts_workspace_layout' && String(v).includes('"x":3'))
+  expect(wrote().length, "a hidden board's grid wrote the board").toBe(0)
+  // ...not even a call that names the FRONT board's widgets (the gate, not the ids, is what stops it)
+  const movedFront = [{ i: 'chart-1', x: 9, y: 0, w: 8, h: 20 }, { i: 'chart-2', x: 0, y: 0, w: 8, h: 20 }]
+  await act(async () => { hiddenGrid.onLayoutChange(movedFront, { lg: movedFront }) })
+  await act(async () => { await new Promise((r) => setTimeout(r, 700)) })
+  expect(setPref.mock.calls.filter(([k, v]) => k === 'charts_workspace_layout' && String(v).includes('"x":9')).length,
+    "a hidden board's grid moved the board in front").toBe(0)
+  await go('Main Trading')
+  setPref.mockClear()
+  // the very handler object the grid was last rendered with (the flip renders it no more): it reaches the workspace now
+  await act(async () => { hosts.gridProps['watchlist-1'].onLayoutChange(moved(3), { lg: moved(3) }) })
+  await act(async () => { await new Promise((r) => setTimeout(r, 700)) })
+  expect(wrote().length, 'the board in front, shown again, did not write through its grid').toBeGreaterThan(0)
+})
+
+test('LK19 (board tabs) many switches over four boards with K = 2: only the front and the K most recent stay mounted', async () => {
+  localStorage.setItem('uct.boardKeepAlive.k', '2')
+  mount()
+  await settle()
+  const BOARDS = { 'Main Trading': MAIN, 'Two Charts': TWO, 'Intraday Pair': INTRA, 'Fourth Board': FOUR }
+  const order = ['Two Charts', 'Intraday Pair', 'Fourth Board', 'Main Trading']
+  const seen = ['Main Trading']
+  for (let round = 0; round < 3; round++) {
+    for (const name of order) {
+      await go(name)
+      seen.unshift(name)
+      const recent = [...new Set(seen)].slice(0, 3)   // the front and the K = 2 most recently shown
+      const want = new Set()
+      for (const n of recent) for (const w of BOARDS[n].layout.widgets) want.add(w.id)
+      const live = Object.keys(hosts.created).filter((id) => (hosts.created[id] || 0) - (hosts.cleanups[id] || 0) > 0)
+      expect(new Set(live), `round ${round}, after ${name}: the mounted widgets`).toEqual(want)
+      for (const id of Object.keys(hosts.created)) {
+        expect((hosts.created[id] || 0) - (hosts.cleanups[id] || 0), `${id} mounted twice (a leak)`).toBeLessThanOrEqual(1)
+      }
+      expect(document.querySelectorAll('[data-board-slot]').length, `round ${round}, after ${name}: board slots in the DOM`).toBe(recent.length)
+    }
+  }
+  expect(hosts.created['chart-1'], 'NON-VACUITY: a dropped board was mounted again later').toBeGreaterThan(1)
+})
+
+const QUIET = async (ms) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)) }) }
+// (review of #3055, F2) one board = two quiet spells: its keys' warm, then its mount
+const SPELLS = async (n) => { for (let i = 0; i < n; i++) await QUIET(1650) }
+
+test('PM1 (red first) the nearest dock boards are pre-mounted hidden, one per quiet spell, up to K; the first show is a flip', async () => {
+  localStorage.setItem('uct.boardKeepAlive.k', '2')
+  mount('2', { premount: true })
+  await settle()
+  expect(dockButton('Two Charts'), 'NON-VACUITY: the dock shows the boards').toBeTruthy()
+  await SPELLS(2)
+  expect(hosts.created['chart-1'], 'the nearest board (TWO) was not pre-mounted after a quiet spell').toBe(1)
+  expect(hosts.created['chart-5a'] || 0, 'two boards in one quiet spell').toBe(0)
+  await SPELLS(2)
+  expect(hosts.created['chart-5a'], 'the next nearest (INTRA) was not pre-mounted').toBe(1)
+  await SPELLS(2)
+  expect(hosts.created['chart-4a'] || 0, 'a pre-mount past K').toBe(0)
+  expect(document.querySelectorAll('[data-widget-id="chart-1"]').length, 'a pre-mounted board carries data-widget-id').toBe(0)
+  hosts.grids.length = 0
+  await go('Two Charts')
+  expect(hosts.created['chart-1'], 'the first show of a pre-mounted board mounted it again').toBe(1)
+  expect(hosts.grids.filter((g) => g === 'chart-1,chart-2').length, 'the first show rendered its grid').toBe(0)
+  expect(slotOf(host('chart-1'))?.hasAttribute('inert')).toBe(false)
+  expect(document.querySelectorAll('[data-widget-id="chart-1"]').length).toBe(1)
+}, 40000)
+
+test("PM3 (red first) a member's switch past K drops a pre-mounted board before the board just left", async () => {
+  localStorage.setItem('uct.boardKeepAlive.k', '2')
+  mount('2', { premount: true })
+  await settle()
+  await SPELLS(2)
+  await SPELLS(2)
+  expect(hosts.created['chart-5a'], 'NON-VACUITY: TWO and INTRA pre-mounted').toBe(1)
+  await go('Fourth Board')
+  expect(hosts.cleanups['watchlist-1'] || 0, 'the board the member just left was dropped for a pre-mount').toBe(0)
+  expect((hosts.cleanups['chart-1'] || 0) + (hosts.cleanups['chart-5a'] || 0), 'nothing was dropped past K').toBe(1)
+}, 40000)
+
+test('PM4 (red first) a pre-mounted board is kept-current', async () => {
+  const { keptCurrentNow } = await import('../../components/chart/boardVisibility')
+  mount('2', { premount: true })
+  await settle()
+  await SPELLS(2)
+  const vis = hosts.vis['chart-1']
+  expect(vis, 'NON-VACUITY: TWO pre-mounted').toBeTruthy()
+  expect(keptCurrentNow(vis), 'a pre-mounted board is not kept-current (its feeds would wait for the show)').toBe(true)
+}, 40000)
+
+test('PM5 the off switch and a server under pressure pre-mount nothing', async () => {
+  const { notePressure, __resetPressureForTests } = await import('../../data/barStore/serverPressure')
+  mount('2', { premount: false })
+  await settle()
+  await SPELLS(2)
+  expect(hosts.created['chart-1'] || 0, "'0' pre-mounted a board").toBe(0)
+  cleanup()
+  Object.assign(hosts, { created: {}, effects: {}, cleanups: {} })
+  localStorage.removeItem('uct.boardPremount')
+  notePressure(503)
+  try {
+    mount('2', { premount: true })
+    await settle()
+    await SPELLS(2)
+    expect(hosts.created['chart-1'] || 0, 'a pre-mount while the server sheds').toBe(0)
+  } finally { __resetPressureForTests() }
+}, 40000)
+
+test('PM3b (red first) a pre-mount made after a visit is evicted before the visited board', async () => {
+  localStorage.setItem('uct.boardKeepAlive.k', '2')
+  mount('2', { premount: true })
+  await settle()
+  await go('Two Charts')   // MAIN is kept (visited)
+  // (TWO's second chart is admitted by the staggered mount's safety timer here: the mock host reports no panel ready)
+  await waitFor(() => expect(hosts.created['chart-5a'], 'NON-VACUITY: INTRA (nearest to TWO) pre-mounted into the free slot').toBe(1), { timeout: 12000, interval: 200 })
+  await go('Fourth Board')   // TWO left: three candidates for K = 2
+  expect(hosts.cleanups['watchlist-1'] || 0, 'the VISITED board (MAIN) was evicted before a pre-mount').toBe(0)
+  expect(hosts.cleanups['chart-5a'] || 0, 'the pre-mounted board (INTRA) was not the one evicted').toBe(1)
+}, 40000)
+
+test('PM10 (red first; review of #3055, F2) a pre-mount warms its chart keys first, as a background warm=1 ask, then mounts', async () => {
+  mount('2', { premount: true })
+  await settle()
+  await QUIET(1650)
+  expect(warms.calls.length, 'the pre-mount did not warm the board first').toBe(1)
+  expect(warms.calls[0].opts, 'the first reads are not a sheddable background warm').toMatchObject({ priority: 'background', warm: true })
+  expect(warms.calls[0].keys.length, 'NON-VACUITY: the two charts of TWO named their keys').toBeGreaterThan(0)
+  expect(hosts.created['chart-1'] || 0, 'the board mounted before its warm answered').toBe(0)
+  await QUIET(1650)
+  expect(hosts.created['chart-1'], 'the warmed board was not mounted on the next spell').toBe(1)
+}, 40000)
+
+test('PM11 (red first; F2) a shed warm leaves the board alone: its first show is a normal mount', async () => {
+  warms.answer = (keys) => (keys || []).map(() => ({ error: 'warming' }))
+  localStorage.setItem('uct.boardKeepAlive.k', '2')
+  mount('2', { premount: true })
+  await settle()
+  await SPELLS(5)
+  expect(warms.calls.length, 'NON-VACUITY: the pre-mount asked').toBeGreaterThan(0)
+  expect(hosts.created['chart-1'] || 0, 'a board whose warm was shed was pre-mounted').toBe(0)
+  expect(warms.calls.filter((c) => c.keys.some((k) => /AAPL|MSFT/.test(k))).length >= 1).toBe(true)
+  await go('Two Charts')
+  expect(hosts.created['chart-1'], 'the first show did not mount the board').toBe(1)
+}, 40000)
+
+test('PM9 (red first; review of #3055, F1) a board let go for its age is not pre-mounted again until the member moves', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  try {
+    const adv = async (ms) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+    localStorage.setItem('uct.boardKeepAlive.k', '3')
+    mount('2', { premount: true })
+    await adv(10)
+    await adv(1700); await adv(1700)
+    expect(hosts.created['chart-1'], 'NON-VACUITY: TWO pre-mounted').toBe(1)
+    localStorage.setItem('uct.boardKeepAlive.k', '3')
+    await adv(31 * 60_000)   // past KEPT_BOARD_MAX_HIDDEN_MS: let go for its age
+    expect(hosts.cleanups['chart-1'], 'NON-VACUITY: dropped for its age').toBe(1)
+    for (let i = 0; i < 10; i++) await adv(1700)
+    expect(hosts.created['chart-1'], 'a board let go for its age was pre-mounted again').toBe(1)
+    // the member moves (a visit): pre-mount may look again
+    await act(async () => { dockButton('Intraday Pair').click() })
+    for (let i = 0; i < 12; i++) await adv(1700)
+    expect(hosts.created['chart-1'], 'after a visit the board was never pre-mounted again').toBe(2)
+  } finally { vi.useRealTimers() }
+}, 40000)
+
+test('PM12 (red first; follow-up of #3055, review of #3089) a hung warm REQUEST is aborted at its deadline: the board fails, the rest go on', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  const { getBarStore } = await import('../../data/barStore')
+  const net = getBarStore().network
+  const realInflight = net.inflight
+  const hung = new Set()
+  // the hang is a request HELD IN FLIGHT on the page's network (inflight() > 0 holds every pre-mount step) until aborted
+  net.inflight = (...a) => hung.size + (realInflight ? realInflight.apply(net, a) : 0)
+  const aborted = []
+  try {
+    const adv = async (ms) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+    warms.answer = (keys, opts) => {
+      if (!(keys || []).some((k) => /_D$/.test(k))) return (keys || []).map(() => ({ gen: 1 }))
+      const token = {}
+      hung.add(token)
+      return new Promise((res) => {
+        opts?.signal?.addEventListener('abort', () => { hung.delete(token); aborted.push(keys); res((keys || []).map(() => ({ error: 'aborted' }))) })
+      })
+    }
+    localStorage.setItem('uct.boardKeepAlive.k', '3')
+    mount('2', { premount: true })
+    await adv(10)
+    for (let i = 0; i < 4; i++) await adv(1700)
+    expect(hung.size, 'NON-VACUITY: the D warm is a request in flight').toBe(1)
+    expect(hosts.created['chart-1'] || 0, 'a board whose warm never answered was mounted').toBe(0)
+    await adv(16_000)
+    expect(aborted.length, 'the hung warm was not aborted at its deadline').toBe(1)
+    expect(hung.size, 'the hung request is still in flight').toBe(0)
+    for (let i = 0; i < 8; i++) await adv(1700)
+    expect(hosts.created['chart-5a'], 'the pre-mount stayed stalled behind the hung warm').toBe(1)
+    expect(hosts.created['chart-1'] || 0, 'a failed board was mounted').toBe(0)
+    expect(warms.calls.filter((c) => c.keys.some((k) => /_D$/.test(k))).length, 'a failed board was warmed again').toBe(1)
+  } finally { net.inflight = realInflight; vi.useRealTimers() }
+}, 40000)
+
+test('PM13 (red first; follow-up of #3055) the warm names the keys the charts read: the session the canvas draws with', async () => {
+  for (const [ext, want] of [[false, 'rth'], [true, 'eth']]) {
+    cleanup()
+    warms.calls.length = 0
+    Object.assign(hosts, { created: {}, effects: {}, cleanups: {} })
+    localStorage.setItem('uct.boardKeepAlive.k', '3')
+    mount('2', { premount: true })
+    prefStore.write('chart_settings', JSON.stringify({ extendedHoursShading: ext }))
+    await settle()
+    await SPELLS(4)
+    const intra = warms.calls.find((c) => c.keys.includes('AAPL_5'))
+    expect(intra, 'NON-VACUITY: the 5m board was warmed').toBeTruthy()
+    expect(intra.opts.session, `extendedHoursShading ${ext}: the session the 5m chart reads in`).toBe(want)
+  }
+}, 60000)
+
+test('PM14 (red first; follow-up of #3055) a board whose chart keys do not resolve is neither warmed nor mounted', async () => {
+  localStorage.setItem('uct.boardKeepAlive.k', '4')
+  mount('2', { premount: true })
+  await settle()
+  await SPELLS(8)
+  expect(hosts.created['chart-5a'], 'NON-VACUITY: a board with resolvable keys was pre-mounted').toBe(1)
+  // FOUR's chart sits on colour C, which holds no symbol
+  expect(warms.calls.some((c) => c.keys.length === 0), 'a board was warmed with no keys').toBe(false)
+  expect(hosts.created['chart-4a'] || 0, 'a board with an unresolved chart key was mounted').toBe(0)
+}, 60000)
+
+test('PM16 (red first; review of #3089) a warm still pending with nothing in flight (a cache or lake wait) is passed over: the next board goes before its deadline', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  try {
+    const adv = async (ms) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+    // TWO's D warm waits (no request out: inflight() stays 0); INTRA's 5m warm answers
+    warms.answer = (keys) => ((keys || []).some((k) => /_D$/.test(k)) ? new Promise(() => {}) : (keys || []).map(() => ({ gen: 1 })))
+    localStorage.setItem('uct.boardKeepAlive.k', '3')
+    mount('2', { premount: true })
+    await adv(10)
+    for (let i = 0; i < 6; i++) await adv(1700)   // ~10 s: inside the 15 s deadline
+    expect(warms.calls.some((c) => c.keys.some((k) => /_D$/.test(k))), 'NON-VACUITY: TWO was asked first').toBe(true)
+    expect(hosts.created['chart-5a'], 'a pending warm held the next board').toBe(1)
+    expect(hosts.created['chart-1'] || 0).toBe(0)
+  } finally { vi.useRealTimers() }
+}, 40000)
+

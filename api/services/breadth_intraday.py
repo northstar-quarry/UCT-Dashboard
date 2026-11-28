@@ -55,6 +55,9 @@ PATH_METRICS = (
     "up_4pct_today",
     "down_4pct_today",
     "new_52w_highs",
+    # The Terminal's NHNL panel (2026-11-28) draws highs AND lows through the session. The sample row
+    # already holds the count (`record` keeps every metric), so serving it here adds no write.
+    "new_52w_lows",
 )
 
 _lock = threading.Lock()

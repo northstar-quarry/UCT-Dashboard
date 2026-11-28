@@ -46,7 +46,10 @@ import re
 import sys
 from datetime import datetime, timedelta, timezone
 
-ORDER = ['WRONG_CHART', 'BLANK', 'SHORT_PAINT', 'VISIBLE_CHANGE', 'LONE_CHART', 'STALE', 'CLOSE_MISMATCH', 'OVER_30MS']
+ORDER = ['INVALID', 'EARLIEST_BARS', 'NO_DATA', 'PROFILED', 'NO_MOVE', 'WRONG_CHART', 'BLANK', 'SHORT_PAINT', 'VISIBLE_CHANGE', 'LONE_CHART', 'STALE', 'CLOSE_MISMATCH', 'OVER_30MS']
+#: (2026-11-28) NO_MOVE: an arrow press whose selected row is the previous press's: the board never moved (A/B 46185601354:
+#: a click on a hidden board's list left 12 presses on one symbol, graded fast). A failure: nothing was switched.
+ARROW_DIRS = ('ArrowDown', 'ArrowUp')
 #: (2026-11-28) CLOSE_MISMATCH: the board's charts that end on the switch's symbol disagree on its developing close by more
 #: than this fraction. Every developing bar (D, W, M, intraday) closes at the symbol's last price, so they must agree; on the
 #: 11-28 sweep the W+M board's M closed two weeks behind its W on every press (NTRS 169.35 vs 177.67) and nothing flagged it.
@@ -448,11 +451,22 @@ def grade_dir(d: str, opts: dict, root: str = '.', exp: dict | None = None, cold
         if cold_runs is not None and n not in cold_runs:
             planned = set()   # an A/B run after the pass's first (ABBA, the same tickers): revisit/fixed, never cold
         reused = {str(x).upper() for x in (ft.get('reused') or [])}
+        wide = {str(x).upper() for x in (ft.get('wide') or [])}
         first = set()
+        prev_sym = None
         for p in sorted(raw, key=lambda q: q.get('key') or 0):
             r = grade_switch(p, rec, tfs, exp)
+            if p.get('dir') in ARROW_DIRS:
+                cur = str(p.get('sym') or '').upper() or None
+                if cur is not None and cur == prev_sym:
+                    r['flags'] = sorted(set(r.get('flags') or []) | {'NO_MOVE'}, key=lambda f: ORDER.index(f) if f in ORDER else 99)
+                prev_sym = cur
+            mark_pass(r, rec, p)
             r['pass'] = run_base(n)   # an A/B run's '<pass>@<k>' grades as its pass
             r['tickers'] = ticker_class(r.get('sym'), planned, reused, first)
+            # (2026-11-28, the lead) a switch to a name from outside the cap universe is its OWN population: it counts only
+            # in rows suffixed ' outside-cap' (its pass, board and ticker rows), never in the cap-universe numbers
+            r['outside'] = str(r.get('sym') or '').upper() in wide
             results.append(r)
         for k in ('labels', 'labelsEnd'):
             lb = rec.get(k) or {}
@@ -461,6 +475,9 @@ def grade_dir(d: str, opts: dict, root: str = '.', exp: dict | None = None, cold
                     labels.setdefault(f, set()).add(str(lb[f]))
         if rec.get('inconclusive'):
             problems.append(f"{n}: INCONCLUSIVE ({str(rec.get('error') or '')[:160]})")
+        # (2026-11-28) a date pass whose view never reached its date measured some other view under a date's name
+        if not date_landed(rec):
+            problems.append(f"{n}: INVALID: asked to go to {rec['goToDate'].get('asked')} and the view never reached it ({json.dumps((rec['goToDate'].get('view') or {}))[:120]})")
     # every pass record, even one without a jump file (a pass stopped before its first switch)
     for p in glob.glob(os.path.join(d, 'COV-*.json')):
         n = os.path.basename(p)[:-5]
@@ -483,7 +500,10 @@ def grade_dir(d: str, opts: dict, root: str = '.', exp: dict | None = None, cold
             problems.append(f"{n}: {h['429']} API answer(s) 429 from production's rate limiter (the bench account's budget: the INSTRUMENT, not the product)")
     for r in results:
         tk = [] if r.get('tickers') is None else ['TICKERS ' + r['tickers']]
-        for key in (r['pass'], 'BOARD ' + board_of(r['pass']), *tk):
+        keys = [r['pass'], 'BOARD ' + board_of(r['pass']), *tk]
+        if r.get('outside'):
+            keys = [k + ' outside-cap' for k in keys]
+        for key in keys:
             g = by.setdefault(key, new_row())
             g['n'] += 1
             g['fail'] += 1 if r['flags'] else 0
@@ -491,6 +511,8 @@ def grade_dir(d: str, opts: dict, root: str = '.', exp: dict | None = None, cold
                 g['flags'][fl] = g['flags'].get(fl, 0) + 1
             if r.get('full') is not None:
                 g['full'].append(r['full'])
+            if r.get('earliestFull') is not None:
+                g.setdefault('earliest', []).append(r['earliestFull'])
             if r.get('warm'):
                 g['warm'][r['warm']] = g['warm'].get(r['warm'], 0) + 1
             if r.get('focus') is False:
@@ -519,7 +541,9 @@ def grade_dir(d: str, opts: dict, root: str = '.', exp: dict | None = None, cold
             if h.get('exit') not in (0, None):
                 problems.append(f"{h['pass']}: exit {h.get('exit')}")
     rows = {k: {'switches': g['n'], 'failed': g['fail'], 'flags': g['flags'], 'p50': pct(g['full'], 0.5), 'p100': pct(g['full'], 1),
-                'warm': g['warm'], 'focusFail': g['focusFail'], 'http429': g['h429'] if g['hKnown'] else None, 'http503': g['h503'] if g['hKnown'] else None} for k, g in by.items()}
+                'warm': g['warm'], 'focusFail': g['focusFail'], 'http429': g['h429'] if g['hKnown'] else None, 'http503': g['h503'] if g['hKnown'] else None,
+                'earliest': {'n': len(g['earliest']), 'p50': pct(g['earliest'], 0.5), 'p100': pct(g['earliest'], 1)} if g.get('earliest') else None}
+            for k, g in by.items()}
     order = sorted((h.get('position', 0), h['pass'], h.get('side')) for h in hs if h.get('side'))
     return {'dir': d, 'run': run, 'order': order, 'passes': len(passes), 'switches': len(results), 'failedSwitches': sum(1 for r in results if r['flags']),
             'expect': exp, 'labels': {k: sorted(v) for k, v in labels.items()}, 'rows': rows, 'problems': problems, 'results': results}
@@ -557,6 +581,14 @@ def table(g: dict, cmp: dict | None = None, title: str = 'sweep') -> str:
             c = cmp['rows'].get(k)
             line += f" {c['p50'] if c else '-'} | {c['p100'] if c else '-'} | {c['failed'] if c else '-'} |"
         out.append(line)
+    nd = [(k, r['flags'].get('NO_DATA')) for k, r in sorted(g['rows'].items()) if r['flags'].get('NO_DATA')]
+    if nd:
+        out += ['', "NO_DATA (a timeframe press at a date where nothing exists for it: the server's no-data answer, a deep source after the date, the note on screen, no candles; never a pass, never timed):"]
+        out += [f"- {k}: {n} switches" for k, n in nd]
+    ea = [(k, r['earliest']) for k, r in sorted(g['rows'].items()) if r.get('earliest')]
+    if ea:
+        out += ['', "EARLIEST_BARS (a date before the symbol listed: its earliest bars, verified; kept OUT of the p50 / p100 above):"]
+        out += [f"- {k}: {e['n']} switches, p50 {e['p50']} p100 {e['p100']}" for k, e in ea]
     if g['problems']:
         out += ['', 'Problems:'] + [f'- {p}' for p in g['problems']]
     return '\n'.join(out)
@@ -638,9 +670,172 @@ def ab_table(ga: dict, gb: dict) -> str:
     return '\n'.join(out)
 
 
+_TF_BASE = {'45': '15', '120': '60', '240': '60'}
+_TF_LABEL = {'1': '1m', '5': '5m', '15': '15m', '30': '30m', '45': '45m', '60': '1h', '120': '2h', '240': '4h'}
+
+
+def _no_data_note(txt: str, sym: str, tf: str) -> bool:
+    """The chart's own no-data note for THIS press: it names the symbol (and, in the 'No <tf> bars for <sym>' form, the
+    pressed timeframe's label). A note naming another symbol or timeframe is another press's."""
+    s, lab = re.escape(sym), re.escape(_TF_LABEL.get(tf, tf))
+    return bool(re.search(r'No chart data available for ' + s + r'\b', txt) or re.search(r'No ' + lab + r' bars for ' + s + r'\b', txt))
+
+
+def no_data_press(rec: dict, p: dict) -> bool:
+    """(lead's ruling, 2026-11-28) A timeframe press at a date where NOTHING EXISTS for that timeframe (a window before the
+    symbol listed): its own class, NO_DATA (never a pass, never timed), only when ALL four hold, each from the run's own
+    record, never inferred:
+      (1) the press's own request for the pressed key (its native base, at the date: `to=`) answered the server's
+          `bars(to-no-data)` (its Server-Timing, recorded per request);
+      (2) an INDEPENDENT deep source says nothing exists there: the rig's per-press deep earliest for that symbol and
+          timeframe (rig_dates.deepEarliest: the lake index, or a sealed non-partial /api/bars-history) is AFTER the date;
+      (3) the chart's no-data note was on screen after the key (the rig's DOM capture);
+      (4) no frame after that answer shows candles (nothing of the old timeframe left on screen).
+    Any one missing: the press keeps its BLANK / WRONG_CHART."""
+    g = rec.get('goToDate') or {}
+    if p.get('dir') != 'tf' or not g.get('asked'):
+        return False
+    fl = next((f for f in rec.get('flips') or [] if f.get('i') == p.get('i') and f.get('dir') == 'tf'), None)
+    if not fl:
+        return False
+    key = fl.get('key') if fl.get('key') is not None else p.get('key')
+    sym = str(fl.get('sym') or p.get('sym') or '').upper()
+    tf = str(fl.get('tf') or p.get('tf') or '')
+    if key is None or not sym or not tf:
+        return False
+    base = _TF_BASE.get(tf, tf)
+    # (1) the press's own answer: the server's no-data word for the pressed key at the date
+    tf_re = re.compile(r'[?&]tf=' + re.escape(base) + r'(&|$)')
+    ans = next((q for q in fl.get('res') or [] if f'/api/bars/{sym}?' in str(q.get('u'))
+                and tf_re.search(str(q.get('u'))) and 'to=' in str(q.get('u')) and (q.get('s') or 0) >= key - 5
+                and 'to-no-data' in str(q.get('st') or '')), None)
+    if ans is None:
+        return False
+    # (2) the independent deep source: its earliest for this symbol and timeframe is after the date AND after the day the
+    # press's own request asked to (`to=`: after an earliest-bars landing the presses ask around the view, not the date)
+    mt = re.search(r'[?&]to=(\d{4}-\d{2}-\d{2})', str(ans.get('u')))
+    to_day = mt.group(1) if mt else None
+    want = g.get('wantDay')
+    if not want:
+        m = re.match(r'^(\d{1,2})/(\d{1,2})/(\d{4})$', str(g.get('asked') or ''))
+        want = f"{m.group(3)}-{int(m.group(1)):02d}-{int(m.group(2)):02d}" if m else None
+    deep = fl.get('deep') or {}
+    e = deep.get('earliest') or {}
+    first = _day_of(e.get('t')) if e.get('t') is not None else None
+    if not want or not to_day or str(deep.get('tf')) != tf or not first or not first > want or not first > to_day:
+        return False
+    # (3) the chart's no-data note on screen after the key
+    if not any(_no_data_note(str(d.get('txt') or ''), sym, tf) for d in fl.get('dom') or []
+               if (d.get('t') or 0) >= key and d.get('w', 'flip-chart') in ('flip-chart', None)):
+        return False
+    # (4) no candles after the answer
+    end = ans.get('e') or key
+    if any(((f.get('c') or {}).get('flip-chart') or {}).get('nb') for f in p.get('frames') or [] if (f.get('t') or 0) > end + 2):
+        return False
+    return True
+
+
+def mark_pass(r: dict, rec: dict, p: dict) -> dict:
+    """A switch's marks from its PASS: INVALID (asked a date the view never reached; never timed), EARLIEST_BARS (the date
+    was before the symbol listed: its earliest bars, verified by the rig; its own class, never a plain pass), PROFILED (a
+    CPU-profiled switch: 100 us sampling and the alignment loop inflate it; never timed)."""
+    if not date_landed(rec):
+        r['flags'] = sorted(set(r['flags']) | {'INVALID'})
+        r['full'] = None
+    elif (rec.get('goToDate') or {}).get('landedAs') == 'earliest-bars':
+        # its own class: kept out of the p50 / p100 (another frame than the date's), its time reported apart
+        r['flags'] = sorted(set(r['flags']) | {'EARLIEST_BARS'})
+        r['earliestFull'], r['full'] = r.get('full'), None
+    if no_data_press(rec, p):
+        # its own class (like EARLIEST_BARS): never a pass, never timed; the BLANK / WRONG_CHART of an empty frame drop
+        r['flags'] = sorted((set(r['flags']) - {'BLANK', 'WRONG_CHART', 'OVER_30MS'}) | {'NO_DATA'})
+        r['full'] = None
+    if p.get('i') in set(rec.get('profiled') or []):
+        r['flags'] = sorted(set(r['flags']) | {'PROFILED'})
+        r['full'] = None
+    return r
+
+
+def _day_of(t):
+    """A chart time ('YYYY-MM-DD', {year, month, day} or epoch seconds) as a day string, or None."""
+    if isinstance(t, str):
+        return t[:10] if re.match(r'^\d{4}-\d{2}-\d{2}', t) else None
+    if isinstance(t, dict) and t.get('year'):
+        return f"{int(t['year'])}-{int(t.get('month', 1)):02d}-{int(t.get('day', 1)):02d}"
+    if isinstance(t, (int, float)):
+        return datetime.fromtimestamp(t - 5 * 3600, tz=timezone.utc).strftime('%Y-%m-%d')
+    return None
+
+
+def date_landed(rec: dict) -> bool:
+    """False for a pass that was asked to go to a date and whose record does not say the view reached it. A record from
+    before the rig checked this has no `landed`: its recorded view is judged against the asked day (both ends needed)."""
+    g = rec.get('goToDate')
+    if not g:
+        return True
+    if 'landed' in g:
+        return g['landed'] is True
+    m = re.match(r'^(\d{1,2})/(\d{1,2})/(\d{4})$', str(g.get('asked') or ''))
+    v = g.get('view') or {}
+    if not m or v.get('from') is None or v.get('to') is None:
+        return False
+    day = f"{m.group(3)}-{int(m.group(1)):02d}-{int(m.group(2)):02d}"
+    if isinstance(v['from'], (int, float)) and isinstance(v['to'], (int, float)):
+        s = datetime(int(m.group(3)), int(m.group(1)), int(m.group(2)), tzinfo=timezone.utc).timestamp()
+        return v['from'] < s + 86400 + 6 * 3600 and v['to'] >= s
+    a, z = _day_of(v['from']), _day_of(v['to'])
+    return bool(a and z and a <= day <= z)
+
+
 def self_check() -> None:
     """Synthetic switches the rules must tell apart: a clean one-paint switch, a late one, and a switch whose chart
     rescales after its first paint. A grader that passed (or failed) all three would hold nothing."""
+    # a date pass: INVALID unless its view reached the date (the 2026-11-28 cloud passes sat at the present)
+    assert date_landed({}) and date_landed({'goToDate': {'asked': '1/3/2006', 'landed': True}})
+    assert not date_landed({'goToDate': {'asked': '1/3/2006', 'landed': False}})
+    assert not date_landed({'goToDate': {'asked': '1/3/2006', 'view': {'from': '2026-05-29', 'to': '2026-12-08'}}})
+    assert date_landed({'goToDate': {'asked': '1/3/2006', 'view': {'from': '2005-08-01', 'to': '2006-01-03'}}})
+    assert not date_landed({'goToDate': {'asked': '1/3/2006', 'view': {'from': 1795438800, 'to': 1795788000}}})
+    assert date_landed({'goToDate': {'asked': '1/3/2006', 'view': {'from': 1136210400, 'to': 1136320000}}})
+    assert not date_landed({'goToDate': {'asked': '1/3/2006', 'view': {'from': '2005-08-01'}}})   # no 'to': never vacuous
+    mk = lambda rec, i=0: mark_pass({'flags': [], 'full': 40}, rec, {'i': i})  # noqa: E731
+    assert mk({'goToDate': {'asked': '1/3/2006', 'landed': False}}) == {'flags': ['INVALID'], 'full': None}
+    assert mk({'goToDate': {'asked': '1/3/2006', 'landed': True, 'landedAs': 'earliest-bars'}}) == {'flags': ['EARLIEST_BARS'], 'full': None, 'earliestFull': 40}
+    assert mk({'goToDate': {'asked': '1/3/2006', 'landed': True, 'landedAs': 'covers'}}) == {'flags': [], 'full': 40}
+    assert mk({'profiled': [3, 4, 5]}, 4) == {'flags': ['PROFILED'], 'full': None} and mk({'profiled': [3, 4, 5]}, 2) == {'flags': [], 'full': 40}
+    # NO_DATA: all four conditions, each from the run's record; any one missing keeps BLANK / WRONG_CHART
+    def nd_rec(st='bars(to-no-data)=1', deep_t='2021-02-01', deep_tf='1', note='No chart data available for CDRO.', u='/api/bars/CDRO?tf=1&bars=1200&session=rth&to=2016-06-14'):
+        return {'goToDate': {'asked': '6/14/2016', 'landed': True, 'wantDay': '2016-06-14'},
+                'flips': [{'i': 10, 'dir': 'tf', 'sym': 'CDRO', 'tf': '1', 'key': 1000,
+                           'res': [{'u': u, 's': 1018, 'e': 1117, 'st': st}],
+                           'dom': [{'t': 1016, 'txt': note}],
+                           'deep': {'tf': deep_tf, 'earliest': {'t': deep_t, 'source': 'lake'}}}]}
+    nd_p = lambda frames=None: {'i': 10, 'dir': 'tf', 'sym': 'CDRO', 'tf': '1', 'key': 1000, 'frames': frames if frames is not None else [{'t': 1200, 'c': {'flip-chart': {}}}]}  # noqa: E731
+    blank = lambda: {'flags': ['BLANK', 'OVER_30MS', 'WRONG_CHART'], 'full': None}  # noqa: E731
+    assert mark_pass(blank(), nd_rec(), nd_p()) == {'flags': ['NO_DATA'], 'full': None}
+    assert no_data_press(nd_rec(note='No 1m bars for CDRO at this date. Pick a later date or another timeframe.'), nd_p())
+    assert not no_data_press(nd_rec(st='bars(to)=1'), nd_p()), '(1) the press answered with rows: no NO_DATA'
+    assert not no_data_press(nd_rec(u='/api/bars/CDRO?tf=5&bars=1200&session=rth&to=2016-06-14'), nd_p()), '(1) another key answered no-data'
+    assert not no_data_press(nd_rec(deep_t='2015-03-02'), nd_p()), '(2) the deep source holds bars before the date'
+    assert not no_data_press(nd_rec(deep_t=None), nd_p()), '(2) no independent deep source: no NO_DATA'
+    assert not no_data_press(nd_rec(deep_tf='60'), nd_p()), '(2) the deep source of another timeframe'
+    assert not no_data_press(nd_rec(note='Loading CDRO...'), nd_p()), '(3) no note on screen'
+    assert not no_data_press(nd_rec(), nd_p([{'t': 1200, 'c': {'flip-chart': {'nb': ['2026-11-01', 8.08]}}}])), '(4) candles after the answer'
+    assert not no_data_press({**nd_rec(), 'goToDate': {}}, nd_p()), 'not a date pass'
+    assert mark_pass(blank(), nd_rec(deep_t='2015-03-02'), nd_p()) == blank(), "any condition missing keeps the flags"
+    # (review of #3068) after an earliest-bars landing the press asks `to=` around the view: a deep earliest before THAT day
+    # means bars exist there, whatever the asked date (a wrong server to-no-data must not pass)
+    assert not no_data_press(nd_rec(u='/api/bars/CDRO?tf=1&bars=1200&session=rth&to=2021-08-02'), nd_p()), '(2) the press asked to= after the deep earliest'
+    assert not no_data_press(nd_rec(u='/api/bars/CDRO?tf=1&bars=1200&session=rth'), nd_p()), '(1/2) no to= day on the request'
+    assert not no_data_press(nd_rec(u='/api/bars/CDRO?tf=1&bars=1200&session=rth&to=2016-01-04', deep_t='2016-03-01'), nd_p()), '(2) the deep earliest is before the ASKED date (bars exist there)'
+    early = nd_rec(); early['flips'][0]['dom'] = [{'t': 990, 'txt': 'No chart data available for CDRO.'}]
+    assert not no_data_press(early, nd_p()), '(3) a note from before the key (an earlier press)'
+    assert not no_data_press(nd_rec(note='No chart data available for CGC.'), nd_p()), '(3) a note naming another symbol'
+    assert not no_data_press(nd_rec(note='No 1h bars for CDRO at this date. Pick a later date'), nd_p()), '(3) a note naming another timeframe'
+    other = nd_rec(); other['flips'][0]['dom'] = [{'t': 1016, 'txt': 'No chart data available for CDRO.', 'w': 'list-1'}]
+    assert not no_data_press(other, nd_p()), "(3) another widget's note"
+    assert date_landed({'goToDate': {'asked': '1/3/2006', 'view': {'from': {'year': 2005, 'month': 8, 'day': 1}, 'to': {'year': 2006, 'month': 1, 'day': 3}}}})
+    assert not date_landed({'goToDate': {'asked': '1/3/2006', 'view': {'from': {'year': 2026, 'month': 5, 'day': 29}, 'to': {'year': 2026, 'month': 12, 'day': 8}}}})
     def fr(t, sym, close, ni=999, lr=(899, 999), y0=100.0):
         return {'t': t, 'c': {'flip-chart': {'hs': sym, 'lr': list(lr), 'nb': ['2026-11-27', close], 'ni': ni, 'y0': y0, 'y1': y0 - 3, 'r': [0, 0, 400, 300]}}}
     exp = {'day': '2026-11-27', 'week': '2026-11-23', 'month': '2026-11-01', 'intraday': {}, 'dayHow': 'given', 'intradayHow': 'given'}
@@ -766,6 +961,27 @@ def self_check() -> None:
         ru, nu, rv = (gd['rows'].get('TICKERS ' + k) for k in ('reused', 'never-used', 'revisit/fixed'))
         assert ru and nu and rv and ru['switches'] == 1 and ru['p100'] == 12 and nu['switches'] == 1 and rv['switches'] == 2, gd['rows']
         assert table(gd).index('TICKERS never-used') < table(gd).index('BOARD def dd'), 'the ticker split is not at the top of the table'
+        assert 'TICKERS never-used outside-cap' not in gd['rows'] and 'TICKERS reused outside-cap' not in gd['rows'], 'a row for names nobody tagged'
+    # (2026-11-28) NO_MOVE: an arrow press whose selected row is the previous press's (the board never moved) fails; a
+    # press that moved does not
+    with tempfile.TemporaryDirectory() as td:
+        stuck = {**clean, 'i': 1, 'key': 3000, 'frames': [{**f, 't': f['t'] + 2000} for f in clean['frames']]}
+        moved2 = {**stuck, 'i': 2, 'key': 5000, 'sym': 'CCC', 'frames': [fr(4990, 'BBB', 20), fr(5012, 'CCC', 30), fr(5029, 'CCC', 30)]}
+        json.dump({'flips': [], 'freshTickers': {}, 'tf': 'D'}, open(os.path.join(td, 'COV-def-dd-arrows.json'), 'w'))
+        json.dump([clean, stuck, moved2], open(os.path.join(td, 'COV-def-dd-arrows.jump.json'), 'w'))
+        gm = grade_dir(td, {'expect-day': '2026-11-27'})
+        flags_by_press = [r['flags'] for r in sorted(gm['results'], key=lambda r: r.get('press', 0))]
+        assert 'NO_MOVE' not in flags_by_press[0] and 'NO_MOVE' in flags_by_press[1] and 'NO_MOVE' not in flags_by_press[2], flags_by_press
+        assert gm['rows']['BOARD def dd']['failed'] >= 1, gm['rows']['BOARD def dd']
+    # a name from outside the cap universe (the ledger's wide pool) counts in its own row too, beside its never-used row
+    with tempfile.TemporaryDirectory() as td:
+        json.dump({'flips': [], 'freshTickers': {'list': ['BBB'], 'reused': [], 'wide': ['BBB']}, 'tf': 'D'}, open(os.path.join(td, 'COV-def-dd-arrows.json'), 'w'))
+        json.dump([clean], open(os.path.join(td, 'COV-def-dd-arrows.jump.json'), 'w'))
+        gw = grade_dir(td, {'expect-day': '2026-11-27'})
+        rw = gw['rows']
+        assert rw.get('TICKERS never-used outside-cap', {}).get('switches') == 1 and 'TICKERS never-used' not in rw, rw
+        assert rw.get('COV-def-dd-arrows outside-cap', {}).get('switches') == 1 and rw.get('BOARD def dd outside-cap', {}).get('switches') == 1, rw
+        assert rw.get('COV-def-dd-arrows', {}).get('switches', 0) == 0, 'an outside-cap switch was counted in the cap-universe row' 
     # an A/B pass runs ABBA on the SAME tickers: only its first run (lowest position over both sides) counts as cold
     with tempfile.TemporaryDirectory() as td:
         for side, k, pos in (('A', 1, 0), ('B', 1, 1), ('B', 2, 2), ('A', 2, 3)):
@@ -788,7 +1004,7 @@ def self_check() -> None:
         json.dump(hb, open(os.path.join(td, 'P.health.json'), 'w'))
         tb = table(grade_dir(td, {'expect-day': '2026-11-27'}))
         assert '- P: API 93b68df463 | FRONT 271b53f2d2 -> 7ddc3190ad (assets/index-A.js -> assets/index-B.js) | A DEPLOY LANDED (front)' in tb, tb
-    print('grade self-check: ok (http 429/503 counted; A/B table; only the first run of an A/B pass cold; API + FRONT builds per pass; reused / never-used split; clean / late / visible change / stale / old-chart tick / late header / no pre-key frame / prefix pair / timeframe presses told apart)')
+    print('grade self-check: ok (NO_MOVE; http 429/503 counted; A/B table; only the first run of an A/B pass cold; API + FRONT builds per pass; reused / never-used split; clean / late / visible change / stale / old-chart tick / late header / no pre-key frame / prefix pair / timeframe presses told apart)')
 
 
 def main() -> int:

@@ -25,11 +25,12 @@
 // body and docs/architecture/barstore.md §P3-S1.
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react'
 import { useBarSnapshot } from '../../data/barStore/useBarSnapshot'
+import { rowsLeftOfDate } from './paintLog'
 import { forwardWhileShown, useLayerBoard } from './boardVisibility'
 import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf } from '../../data/barStore/adapter'
-import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, deviceRefusalOf } from '../../data/barStore/prefetch'
+import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, deviceRefusalOf, devWrittenStale } from '../../data/barStore/prefetch'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
 import { keyOf, parseKey, STATUS, isDateTf, dateLabelToUnix } from '../../data/barStore/types'
@@ -41,6 +42,7 @@ import { dailyCachePaintVerdict, isDailyTodayBarStaleForPaint, expectedFormingBa
 import { createTailPollState, TAIL_CATCHUP_MAX_TRIES } from '../../utils/intradayTailPoll'
 import { timingMark } from '../../utils/intradayTiming'
 import { PREFETCH_WINDOWS, prefetchTargetBars } from '../../utils/historyPrepend'
+import { HANDOFF_HANG_MS } from '../../hooks/handoffBudget'
 
 /** How long a member rests on a symbol (after the background warm starts) before its other intraday
  *  timeframes' lake depth loads: a scan past a row never pays for it. */
@@ -49,6 +51,8 @@ export const LAKE_WARM_DWELL_MS = 2500
 const INTRADAY = new Set(['1', '5', '15', '30', '60'])
 const PRIOR_SESSION_S = 8 * 3600
 const PAINTS = new Set([STATUS.CONTEXT, STATUS.CURRENT, STATUS.UPDATING])
+/** (#3034) How long a chart shows a cut short D/W/M key as loading before it says the full history could not be loaded. */
+export const CUT_SHORT_GIVE_UP_MS = 15000
 /** How long a chart must rest on (symbol, timeframe) before its older history starts loading. */
 export const DEEP_ARM_MS = 250
 /** How often one older-history window is asked again after an error / a `filling` answer. */
@@ -118,13 +122,35 @@ function lastDailyBarInsane(arr) {
   return Math.abs(o - c) / c > 0.5
 }
 
+/** (2026-11-28) How long a timeframe press keeps the frame on screen while the new key holds no rows at all: the symbol
+ *  hand-off's own budget (HANDOFF_HANG_MS, hooks/handoffBudget.js), one number for both. */
+export const TF_SWITCH_EMPTY_HOLD_MS = HANDOFF_HANG_MS
+
+/** (review of #3081) A dated D/W/M key holds fewer rows at or before the date (`dateUnix`: its day, unix seconds) than the
+ *  dated frame draws there (paintLog rowsLeftOfDate: the frame's width and the lookback; the date is the right edge) while
+ *  its deep history is still due (store.deepPending): short of the date, more coming. Never throws. */
+function _datedShort(store, key, dateUnix, width) {
+  if (!Number.isFinite(dateUnix)) return false
+  try {
+    const bars = store.peek?.(key)?.bars
+    if (!bars?.length) return false
+    const end = dateUnix + 43200
+    let lo = 0, hi = bars.length                                  // rows at or before the date: the first index after it
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (bars[mid].t <= end) lo = mid + 1; else hi = mid }
+    if (lo >= rowsLeftOfDate(width)) return false
+    return !!store.deepPending?.(key)
+  } catch { return false }
+}
+
 export function useBarSnapshotBars({
   sym, resolvedTf, _barsTf, _econId, showExtended, isIntraday, breadthSeries, replayCutoff, viewWindow = null,
+  // (review of #3081) the date box's anchor ('YYYY-MM-DD'): a D/W/M chart at a date is never painted short of it
+  anchorDate = null, anchorWidth = null,
   compareSymbol, backgroundWarm, deepWarm, barsOverride, barsOverridePending, _liveSane,
   // (`_intradayDeepArmed` / `_setIntradayDeepArmed` are the legacy source's; this one arms by deadline, below)
   _gridQ, instFetcher, _pinnedFull, _overlayActive, barCount,
   axisWidthRatchetRef, barsMutateRef, _timingIdRef, activeTfRef,
-  _onScreenSrcRef, tfSwitchHoldRef, _developingBarISO, _effLivePrice,
+  _onScreenSrcRef, _shownTfRef = null, tfSwitchHoldRef, _developingBarISO, _effLivePrice,
   _intradayDeepBackfillEnabled, _intradaySmoothSwitchEnabled,
   // P3-S1 review fix 1 — the developing bar's OWN channel (StockChart's refs; the legacy hook
   // ignores them): `_storeDevRef` holds the newest developing bar (legacy shape), and
@@ -223,13 +249,35 @@ export function useBarSnapshotBars({
     && _devicePaintedRef.current !== _deviceView
     // eslint-disable-next-line react-hooks/purity
     && !!deviceRefusalOf(snap, { extended: !!showExtended, through: store.persist?.deviceThroughOf?.(key) ?? null, nowMs: serverNow(), killed: deviceStoreKillSeen() })
+  // ⛔⛔ (review of #3034, the owner's decision: a short chart must be impossible) A CUT SHORT IS NEVER PAINTED. A D/W/M key
+  // whose tail was cut to EDGE_TAIL_BARS while its deep history (and the cover page that stands in for it) is still out
+  // (network.cutShort) shows the chart's loading state, never 30 rows; it paints the moment the rows land. Still short
+  // CUT_SHORT_GIVE_UP_MS later, the chart says so honestly (`error.historyShort`: "couldn't load the full history", retry).
+  // ⛔⛔ (review of #3081, the same decision) ...AND A DATED D/W/M CHART SHORT OF ITS DATE IS NEVER PAINTED AS COMPLETE: the
+  // date box's anchor on a series whose held rows start AFTER the date while its deep history is still due (more is
+  // coming) shows the same loading state and the same honest note; a young listing (nothing more coming: deepPending
+  // false) paints its earliest bars with the chart's own "No D bars at ..." note, the moment its join settles.
+  const _dateUnix = anchorDate && isDateTf(resolvedTf) ? dateLabelToUnix(String(anchorDate).slice(0, 10)) : null
+  const _cutShortNow = useSyncExternalStore(
+    useCallback((cb) => (key && isDateTf(resolvedTf) && store.network?.subscribeSettled ? store.network.subscribeSettled(key, cb) : () => {}), [store, key, resolvedTf]),
+    () => (key && isDateTf(resolvedTf) ? (!!store.cutShort?.(key) || _datedShort(store, key, _dateUnix, anchorWidth)) : false),
+    () => false,
+  )
+  const _cutShort = _cutShortNow && !_hasOverride && !replayCutoff
+  const [_cutGaveUpKey, _setCutGaveUpKey] = useState(null)
+  useEffect(() => {
+    if (!_cutShort) return undefined
+    const id = setTimeout(() => _setCutGaveUpKey(key), CUT_SHORT_GIVE_UP_MS)
+    return () => clearTimeout(id)
+  }, [_cutShort, key])
+  const _cutGaveUp = _cutShort && _cutGaveUpKey === key
   let chosen = null
   if (_overrideArr) chosen = barsOverride
   else if (barsOverridePending || _econId) chosen = null
   else if (_deviceRefused) chosen = null
   else if (_isCustomTf) chosen = _customBars
   else if (all?.length) {
-    if (isDateTf(resolvedTf)) chosen = _dailyLocalRefused ? null : all
+    if (isDateTf(resolvedTf)) chosen = (_dailyLocalRefused || _cutShort) ? null : all
     else if (status === STATUS.PROVISIONAL) chosen = _staleContext
     else if (PAINTS.has(status)) chosen = all
   } else if (_aggBars?.length) chosen = _aggBars
@@ -262,8 +310,16 @@ export function useBarSnapshotBars({
   // nothing else (`_tfSwitchHold` below), yet its subscription re-rendered the whole chart when the new key's first
   // answer landed on EVERY symbol switch, a render that changed nothing on screen (`StockChart.switchStateRenders.test`).
   // Off a timeframe switch the hook reads the store's value as it renders and is not woken by it.
+  // (the empty-switch hold's condition, below: computed here because it subscribes `_answered` too)
+  // ⭐ (B3, 2026-11-28) EVERY timeframe press of one symbol, not only D / W / M -> intraday: intraday -> D on a cold D
+  // key, intraday -> W / M, and a CUSTOM timeframe (`_customBars` is null until its native base key loads) handed the
+  // chart nothing too, and the empty arm cleared it (StockChart.tfSwitchFromDaily C4-C7).
+  const _shown = _shownTfRef?.current || null
+  const _fromOtherTf = !_hasOverride && !replayCutoff && !!key
+    && !!_shown && _shown.sym === sym && String(_shown.tf) !== String(resolvedTf)
   const _answered = useSyncExternalStore(
-    useCallback((cb) => (key && _isTfSwitch ? store.network.subscribeAnswered(key, cb) : () => {}), [store, key, _isTfSwitch]),
+    useCallback((cb) => (key && (_isTfSwitch || _fromOtherTf) ? store.network.subscribeAnswered(key, cb) : () => {}),
+      [store, key, _isTfSwitch, _fromOtherTf]),
     () => (key ? store.network.answered(key) : false),
     () => false,
   )
@@ -277,6 +333,7 @@ export function useBarSnapshotBars({
   // timeframe stays on screen for at most LAKE_JOIN_WAIT_MS from the switch; then whatever is held
   // paints. A key the lake does not carry, or one already deep, never waits.
   const _lakeSwitchRef = useRef({ key: null, t0: 0 })
+  const _emptySwitchRef = useRef({ key: null, t0: 0, done: false })   // (below) the daily-to-intraday empty hold
   if (!_isTfSwitch) {
     // a later switch to the same key is a new switch with its own bound (review of #1795)
     if (_lakeSwitchRef.current.key !== null) _lakeSwitchRef.current = { key: null, t0: 0, done: false }
@@ -304,9 +361,71 @@ export function useBarSnapshotBars({
     Promise.resolve().then(() => store.lakeSeed?.(key, { awaited: true })).catch(() => {}).then(wake)
     return () => { alive = false; clearTimeout(id) }
   }, [_lakeHold, key, store])
-  const _tfSwitchHold = _isTfSwitch && !!snap && ((!_answered && _edgeProvisional) || _lakeHold)
+  // ⭐⭐ (2026-11-28, production: a D -> 1m press showed an EMPTY chart for ~100 ms, the cloud rig 2 of 8 presses) A
+  // TIMEFRAME PRESS NEVER PAINTS AN EMPTY CHART. `_isTfSwitch` reads the intraday series last on screen
+  // (`_onScreenSrcRef`, which a DAILY chart never writes), so a press from D / W / M onto an intraday key with no rows yet
+  // handed the chart nothing and updateChart's empty arm cleared every series. While the new key has no rows the frame on
+  // screen (the same symbol at another timeframe, `_shownTfRef`) stays, for TF_SWITCH_EMPTY_HOLD_MS at most (the symbol
+  // hand-off's HANDOFF_HANG_MS); after it the chart's own loading state shows, as before.
+  if (!_fromOtherTf) {
+    if (_emptySwitchRef.current.key !== null) _emptySwitchRef.current = { key: null, t0: 0, done: false }
+  } else if (_emptySwitchRef.current.key !== key) {
+    // ⭐ (cloud A/B 46156420212, COV-tf-date: four presses 4.8 s apart onto empty past-date windows kept the old D frame
+    // ~19 s under four new labels, WRONG_CHART) THE BOUND IS THE HOLD CHAIN'S, not each key's: a press while the same
+    // shown frame is still held keeps the first press's start, so the old timeframe is never on screen past the bound.
+    const prev = _emptySwitchRef.current
+    const chain = prev.key !== null && prev.shownSym === _shown.sym && String(prev.shownTf) === String(_shown.tf)
+    // eslint-disable-next-line react-hooks/purity
+    _emptySwitchRef.current = chain ? { ...prev, key } : { key, t0: Date.now(), done: false, shownSym: _shown.sym, shownTf: _shown.tf }
+  }
+  // A TERMINAL empty answer (the server said no data: the key is UNAVAILABLE) releases the hold at once: the chart shows
+  // that answer, never the old timeframe's candles over it for the whole bound. ⛔ ONLY a terminal one (re-review of
+  // #3033): an EARLY empty answer that fills later is not settled. A 503 `warming` (REST_ERROR, answered, no rows), a
+  // window answered `filling` with no rows, a transient network error the loop retries: each would drop the held frame
+  // for an empty canvas (the 150 ms skeleton timer, then rows). Those hold, inside the bound.
+  // ...and an ANSWERED EMPTY 200 is settled too (cloud A/B 46156420212: a past-date window before the listing answered
+  // no rows in ~50 ms, and the hold kept the old frame over it): answered, no rows, no developing bar, no error (a 503
+  // `warming` or a retried error sets one: still loading) and not `filling` (a window the server is still fetching).
+  const _answeredEmpty = _answered && !!snap && !(snap.bars?.length) && !snap.developing && !snap.error
+    && !(key && store.network.filling?.(key))
+  const _settledEmpty = snap?.error === 'no_data' || status === STATUS.UNAVAILABLE || _answeredEmpty
+  // (the released state of an answered-empty press is the honest note under the NEW timeframe: `data.reason`
+  // 'empty_window', StockChart's no-data note; never a blank canvas, never the old timeframe)
+  const _emptyWindowNote = _fromOtherTf && _answeredEmpty && snap?.error !== 'no_data'
+  // ⛔ ONE bound: the timer below sets `done` at TF_SWITCH_EMPTY_HOLD_MS (no second age check beside it, review of #3033).
+  // ⛔ (P2, the lead's rule for a KEPT key) A COPY BEHIND THE CLOCK IS NOT A FRAME TO PAINT ON A PRESS: its newest bucket
+  // is older than the one forming now (a key the dwell kept, an entry the LRU held: nothing fed it since its last answer,
+  // and its stored status, derived then, still read 'current'), so until this key answers the press holds the shown
+  // frame (the same bounded hold) instead of painting the gapped rows and then the jump. Within the forming bucket, it
+  // paints at once.
+  // (review of #3063) a 503 `warming` is not an answer for this rule: it keeps holding (the store marks the key answered
+  // and keeps the copy chosen, so without this the gapped copy painted on the warming answer: lakeHoldAwaited H8)
+  const _answeredRows = _answered && snap?.error !== 'warming'
+  const _behindForming = _fromOtherTf && isIntraday && !_isCustomTf && !!snap && !_answeredRows && (() => {
+    const tail = snap.developing?.t ?? (snap.bars.length ? snap.bars[snap.bars.length - 1].t : null)
+    const f = expectedFormingBar(resolvedTf, serverNow(), { session: showExtended ? 'extended' : 'rth' })
+    if (f != null && typeof tail === 'number' && tail < f) return true
+    // ⛔ (review of #3063) ...and a forming bar of the CURRENT bucket last written more than DEV_STALE_MS ago (a kept 60m
+    // copy read at 10:35, pressed at 11:20): the bucket as it was then, not now. ⛔ No "the stream is live" exemption: the
+    // stream's PAIR status says nothing about THIS key (a D chart streams sym:1 for its own fold and the frames go to the
+    // D key only); a key the stream really feeds has a forming bar written seconds ago, which this rule already passes.
+    return f != null && !!snap.developing && snap.developing.t >= f && devWrittenStale(snap.developing, snap, serverNow())
+  })()
+  const _emptyHold = _fromOtherTf && _emptySwitchRef.current.key === key && !_emptySwitchRef.current.done
+    && (!(Array.isArray(chosen) && chosen.length > 0) || _behindForming) && !_settledEmpty
+  useEffect(() => {
+    if (!_emptyHold) return undefined
+    const sw = _emptySwitchRef.current
+    const left = Math.max(0, TF_SWITCH_EMPTY_HOLD_MS - (Date.now() - sw.t0))
+    const id = setTimeout(() => { sw.done = true; _setLakeTick((n) => n + 1) }, left + 1)
+    return () => clearTimeout(id)
+  }, [_emptyHold, key])
+  const _tfSwitchHold = (_isTfSwitch && !!snap && ((!_answered && _edgeProvisional) || _lakeHold)) || _emptyHold
   tfSwitchHoldRef.current = _tfSwitchHold
-  const bars = _tfSwitchHold ? null : chosen
+  // ⛔ (review of #3063) PAST THE BOUND, STILL BEHIND AND UNANSWERED: the honest loading state (no bars: the skeleton), never
+  // the gapped copy the hold was keeping off the screen
+  const _behindExpired = _behindForming && _emptySwitchRef.current.key === key && _emptySwitchRef.current.done
+  const bars = (_tfSwitchHold || _behindExpired) ? null : chosen
   // (what this chart has SHOWN of a device copy, per key and view: see `_deviceRefused`). ⛔ Written after the commit, never
   // during the render (review of #2558, P4-L1): a render React throws away (a transition something else suspends, an
   // interrupted render) would otherwise mark a view as shown that never was, and the next render, possibly after the bucket
@@ -318,8 +437,19 @@ export function useBarSnapshotBars({
   const data = useMemo(() => {
     if (!snap) return undefined
     if (snap.error === 'no_data' && !snap.bars.length && !snap.developing) {
-      return { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true }
+      // (confirm A/B 46169544941) a terminal no_data for a key AT A DATE (a window before the listing) says so: the symbol
+      // IS carried, so the provider sentence ("doesn't carry this symbol") would be untrue there
+      // (review of #3074) `dated` is the KEY's own (a window key), never the props': a replay of an uncarried symbol at
+      // D / W / M is not a date before a listing. The server's reason passes through, and 'timeframe_not_carried'
+      // (BTCUSD intraday: charted on D / W / M only) wins over the date wording.
+      const why = snap.noDataReason || null
+      if (why === 'timeframe_not_carried') return { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true, reason: why }
+      return parseKey(key)?.window
+        ? { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true, reason: 'empty_window', dated: true }
+        : { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true, ...(why ? { reason: why } : {}) }
     }
+    // (`dated`: a window the member went to; else a live chart whose key has no rows yet: the note says which)
+    if (_emptyWindowNote) return { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true, reason: 'empty_window', dated: !!parseKey(key)?.window }
     if (!snap.restSeen) return undefined
     const rows = legacyBars(snap)
     const dev = snap.developing ? rows[rows.length - 1] : null
@@ -337,8 +467,8 @@ export function useBarSnapshotBars({
       // this source told its strategies "unknown" at every hour, so a closed newest bar was read as forming.
       newest_bar_is_forming: newestBarIsFormingOf(snap),
     }
-  }, [snap])  // eslint-disable-line react-hooks/exhaustive-deps
-  const error = useMemo(() => {
+  }, [snap, _emptyWindowNote])  // eslint-disable-line react-hooks/exhaustive-deps
+  const _snapError = useMemo(() => {
     const e = snap?.error
     if (!e || e === 'no_data') return undefined
     const err = new Error(String(e))
@@ -346,12 +476,19 @@ export function useBarSnapshotBars({
     err.status = /^\d{3}$/.test(String(e)) ? Number(e) : null
     return err
   }, [snap?.error])
+  const error = useMemo(() => {
+    if (!_cutGaveUp) return _snapError
+    const err = new Error('history_short')
+    err.historyShort = true
+    return err
+  }, [_cutGaveUp, _snapError])
 
   // ── mutate / isValidating: the store's own loop ────────────────────────────────
   // A revalidate is a KICK of the key's single slot (≤ 1 request per key). A payload handed in
   // (the frozen-chart watchdog's own full fetch) is NOT merged here: the store's next answer
   // is the one merge path (reducer), so the kick is what heals it.
   const mutate = useLatestCallback(() => {
+    _setCutGaveUpKey(null)   // (#3034) a retry of a cut short waits its own CUT_SHORT_GIVE_UP_MS again
     if (key) { try { store.network.kick(key) } catch { /* not subscribed yet */ } }
     return Promise.resolve(undefined)
   })
@@ -440,7 +577,8 @@ export function useBarSnapshotBars({
       _storeDevRef.current = viewDevelopingOf(s, base, _devViewRef.current)
       try { _storeDevPaintRef?.current?.() } catch { /* a paint failure never breaks the feed */ }
     }
-    const f = forwardWhileShown(_layerBoard, onDev, () => { const s = store.getSnapshot(key); if (s) onDev(s) })
+    // (Lane G) a KEPT current board paints its developing bar in an idle task about once a second
+    const f = forwardWhileShown(_layerBoard, onDev, () => { const s = store.getSnapshot(key); if (s) onDev(s) }, { idle: true })
     const off = store.subscribeDeveloping(key, f.cb)
     return () => { f.stop(); off() }
   }, [key, store, _layerBoard])  // eslint-disable-line react-hooks/exhaustive-deps

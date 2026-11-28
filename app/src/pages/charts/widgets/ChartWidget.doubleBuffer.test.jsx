@@ -21,6 +21,8 @@
 //   W12 (the cold-ticker measurement, 2026-11-28: every arrow dropped the date and the zoom; 16 of 16 refused for a view
 //      lock) at the date the member zooms and pans the front: the date and the span follow its view, both layers carry
 //      them, the next press flips and opens there; a pan or zoom with no date set never sets one
+//   W14 (lane C, PR 2.1) no list: the hidden layer's CHART is the front's symbol at the habitual next timeframe, and a
+//      press of that timeframe on the widget shows that very layer, its chart not rendered for it
 import { render, screen, act, fireEvent, within } from '@testing-library/react'
 import { Profiler, useMemo, useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
@@ -49,12 +51,13 @@ vi.mock('../../../utils/prefetchBars', () => ({
 
 // Every identity-bearing child reports the symbol IT was given, so a mixed
 // state is directly observable rather than inferred.
-const renders = vi.hoisted(() => ({ bySym: {}, props: {}, storeBars: {}, unmounts: 0, mounts: 0, meta: null }))
+const renders = vi.hoisted(() => ({ bySym: {}, props: {}, storeBars: {}, unmounts: 0, mounts: 0, meta: null, feed: new Set(), reports: [] }))
 // The chart: shows its symbol, and like StockChart REPORTS each committed pass to its layer (chart/layerPaint.js) with the
 // bars the store gives its key at that commit, and publishes a date-nav API (a frame at the right edge, default zoom)
 vi.mock('../../../components/StockChart', async () => {
-  const { useContext, useLayoutEffect, useEffect, useRef } = await import('react')
+  const { useContext, useLayoutEffect, useEffect, useRef, useReducer } = await import('react')
   const { LayerPaintContext } = await import('../../../components/chart/layerPaint')
+  const { BoardVisibilityContext: BVC, forwardWhileCurrent } = await import('../../../components/chart/boardVisibility')
   return {
     default: (props) => {
       const { sym, tf, onDateNavApi, replayCutoff, anchorDate, anchorWidth } = props
@@ -63,7 +66,20 @@ vi.mock('../../../components/StockChart', async () => {
       const report = useContext(LayerPaintContext)
       const latest = useRef(props)
       latest.current = props
-      useLayoutEffect(() => { report?.({ sym, tf, ext: false, bars: renders.storeBars[sym], cutoff: replayCutoff || null, anchor: anchorWidth ? `${anchorDate}|${anchorWidth}` : null }) })
+      // like StockChart's base feed (useBarSnapshot on a CURRENT layer): the store's change re-renders the chart, in idle
+      // time while its layer is hidden (forwardWhileCurrent)
+      const vis = useContext(BVC)
+      const [, bump] = useReducer((x) => x + 1, 0)
+      useEffect(() => {
+        const f = forwardWhileCurrent(vis, () => bump())
+        renders.feed.add(f.cb)
+        return () => { renders.feed.delete(f.cb); f.stop() }
+      }, [vis])
+      useLayoutEffect(() => {
+        const bars = renders.storeBars[`${sym}@${tf}`] ?? renders.storeBars[sym]
+        renders.reports.push({ sym, bars })
+        report?.({ sym, tf, ext: false, bars, cutoff: replayCutoff || null, anchor: anchorWidth ? `${anchorDate}|${anchorWidth}` : null })
+      })
       useLayoutEffect(() => { renders.mounts += 1; return () => { renders.unmounts += 1 } }, [])
       useEffect(() => {
         if (typeof onDateNavApi !== 'function') return undefined
@@ -131,6 +147,7 @@ vi.mock('../../../components/chart/useDateWindowWarm', () => ({ useDateWindowWar
 
 
 import ChartWidget from './ChartWidget'
+import { beginGroupSwitch, chartGroupKey } from '../../../hooks/handoffGroups'
 import { createGroupSymsStore } from '../groupSymsStore'
 import * as nf from '../../../components/chart/neighborFrames'
 import * as dbm from '../../../components/chart/doubleBuffer'
@@ -141,8 +158,10 @@ import { BoardVisibilityContext, createBoardVisibility } from '../../../componen
 const NOW = new Date('2026-09-16T15:55:00-04:00').getTime()
 
 let setGroup = null
-function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff = null }) {
+let wrapStore = null
+function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff = null, second = false }) {
   const [store] = useState(() => createGroupSymsStore({ A: initial, B: null, C: null, D: null }))
+  wrapStore = store
   const [groupSyms, setGroupSyms] = useState({ A: initial, B: null, C: null, D: null })
   setGroup = scoped ? (s) => store.set((p) => ({ ...p, A: s })) : (s) => setGroupSyms((p) => ({ ...p, A: s }))
   const value = useMemo(() => ({
@@ -164,7 +183,7 @@ function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff
               <ChartWidget color="A" opts={{ tf: 'D' }} />
             </Profiler>
           </BoardVisibilityContext.Provider>
-        ) : <ChartWidget color="A" opts={{ tf: 'D' }} />}
+        ) : (<><ChartWidget color="A" opts={{ tf: 'D' }} />{second ? <ChartWidget color="A" opts={{ tf: 'W' }} /> : null}</>)}
       </WorkspaceContext.Provider>
     </MemoryRouter>
   )
@@ -177,7 +196,7 @@ const symIn = (el) => el?.querySelector('[data-testid="chart-sym"]')?.textConten
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(NOW)
   vi.stubGlobal('requestIdleCallback', undefined)
-  for (const s of ['AAA', 'BBB', 'CCC']) renders.storeBars[s] = Object.freeze([s, 1])
+  for (const s of ['AAA', 'BBB', 'CCC']) { renders.storeBars[s] = Object.freeze([s, 1]); renders.storeBars[`${s}@W`] = Object.freeze([s, 'W', 1]) }
   dbm.__setDoubleBufferForTests(true)
   __setDoubleBufferStoreForTests(true)
   dbm.__resetDoubleBufferStatsForTests()
@@ -185,6 +204,7 @@ beforeEach(() => {
     for (const sym of ['AAA', 'BBB', 'CCC']) {
       for (const ext of [false, true]) {
         if (chartKeyFor({ sym, resolvedTf: 'D', showExtended: ext, replayCutoff: null, hasOverride: false }) === key) return renders.storeBars[sym]
+        if (chartKeyFor({ sym, resolvedTf: 'W', showExtended: ext, replayCutoff: null, hasOverride: false }) === key) return renders.storeBars[`${sym}@W`]
       }
     }
     return null
@@ -195,6 +215,7 @@ beforeEach(() => {
   for (const k of Object.keys(renders.bySym)) delete renders.bySym[k]
   for (const k of Object.keys(renders.props)) delete renders.props[k]
   renders.meta = null
+  renders.reports.length = 0
 })
 afterEach(() => {
   vi.useRealTimers(); vi.unstubAllGlobals()
@@ -217,6 +238,28 @@ test('W1 the slot: a front layer and, after idle time, a shadow on the row ahead
   await settle()
   expect(document.querySelector('[data-double-buffer]')).toBe(null)
   expect(screen.getByTestId('chart-sym').textContent).toBe('AAA')
+})
+
+// (2026-11-28, the zoomed-out flip's ~50 ms frame) a flip changes a layer's visibility, never its layout: the hidden
+// layer carries every class of the shown one (so the same `display`) plus the hidden-layer class. A hidden layer that
+// dropped the shown layer's class was `display: block` against the front's `display: flex`, and every flip rebuilt
+// the layout tree of both panes.
+const classesOf = (el) => new Set(String(el.className).split(/\s+/).filter(Boolean))
+test('W1b the hidden layer keeps the layout class of the shown one, before and after a flip', async () => {
+  render(<Wrap />)
+  await settle()
+  const check = (when) => {
+    const front = classesOf(layer('front')), shadow = classesOf(layer('shadow'))
+    expect(front.size, when).toBeGreaterThan(0)
+    for (const c of front) expect(shadow.has(c), `${when}: the hidden layer dropped the shown layer's class ${c}`).toBe(true)
+    expect(shadow.size, `${when}: the hidden layer carries the hidden-layer class too`).toBe(front.size + 1)
+  }
+  check('before the flip')
+  act(() => { setGroup('BBB') })
+  await settle(200)
+  expect(dbm.doubleBufferStats().flips).toBe(1)
+  await settle()
+  check('after the flip')
 })
 
 test('W2 THE FLIP: the layer that held the row is shown, every surface agrees, no chart rendered for it', async () => {
@@ -246,6 +289,106 @@ test('W3 STALE: the row moved on after the shadow was set -> the front pane swit
   expect(symIn(frontEl)).toBe('BBB')
   expect(dbm.doubleBufferStats().flips).toBe(0)
   expect(dbm.doubleBufferStats().why.stale).toBe(1)
+})
+
+// ⭐ (2026-11-28, the cloud sweep's 'stale' refusals: MEM50 NXJ 137 ms, ASH 45 ms)
+//   W3b (red first) STALE, BROUGHT CURRENT IN THE PRESS: the store moved on for the shadow's row and its hidden re-render
+//       is waiting for idle time; the press (beginGroupSwitch) runs it in its own task, and the press FLIPS: the very
+//       layer that held the row is shown, and the bars its chart drew are, bar for bar, the store's current bars, the
+//       array the normal switch draws
+//   W3c a stale shadow with NO waiting re-render (nothing re-renders it) keeps the normal switch
+test('W3b (red first) stale, brought current in the press: it flips, and the shown bars are the store current bars', async () => {
+  render(<Wrap />)
+  await settle()
+  const shadowEl = layer('shadow')
+  expect(symIn(shadowEl), 'NON-VACUITY: the shadow holds the row ahead').toBe('BBB')
+  renders.storeBars.BBB = Object.freeze(['BBB', 2])   // the store moved on (a tick, a history page)...
+  for (const cb of [...renders.feed]) cb()          // ...and told its readers: the hidden chart's re-render waits for idle
+  let reportedInPress = null
+  act(() => {
+    beginGroupSwitch(wrapStore, chartGroupKey('A'), 'BBB')
+    // committed and reported IN the press, before the decision and before the symbol is written (flushSync)
+    reportedInPress = [...renders.reports].reverse().find((r) => r.sym === 'BBB')?.bars ?? null
+    setGroup('BBB')
+  })
+  expect(reportedInPress, 'the shadow was not brought current inside the press').toBe(renders.storeBars.BBB)
+  await settle(200)
+  expect(dbm.doubleBufferStats().why.stale || 0, 'the press was refused stale').toBe(0)
+  expect(dbm.doubleBufferStats().flips, 'the press did not flip').toBe(1)
+  expect(layer('front')).toBe(shadowEl)
+  expect(symIn(layer('front'))).toBe('BBB')
+  const lastBBB = [...renders.reports].reverse().find((r) => r.sym === 'BBB')
+  expect(lastBBB?.bars, 'the flipped chart drew other bars than the store gives the row now').toBe(renders.storeBars.BBB)
+  expect(dbm.doubleBufferStats().freshened).toBe(1)
+})
+
+//   W3d (red first; review of #3082) a stale shadow that would STILL be refused once current (here its view differs: the
+//       zoom) is not brought current: the press pays no re-render for a switch it takes anyway
+//   W3e (red first; review of #3082) a linked group: one chart's stale shadow would flip once current, the other chart
+//       would not flip at all (its shadow's view differs): NEITHER is brought current (the decision is all-or-nothing)
+const wideView = { frame: { fromRight: 40, toRight: -5, locked: false }, activeRange: null, priceAuto: true, replay: { on: false } }
+test('W3d (red first) a stale shadow that would still be refused once current is not brought current', async () => {
+  render(<Wrap />)
+  await settle()
+  renders.meta = (p) => (p.sym === 'BBB' ? wideView : null)   // the shadow's zoom differs from the front's
+  renders.storeBars.BBB = Object.freeze(['BBB', 4])
+  for (const cb of [...renders.feed]) cb()
+  const before = renders.bySym.BBB
+  act(() => {
+    beginGroupSwitch(wrapStore, chartGroupKey('A'), 'BBB')
+    setGroup('BBB')
+  })
+  await settle(200)
+  expect(dbm.doubleBufferStats().freshened, 'a shadow that the view refuses anyway was brought current').toBe(0)
+  expect(dbm.doubleBufferStats().flips).toBe(0)
+  expect(renders.bySym.BBB - before, 'NON-VACUITY: the normal switch rendered the row').toBeGreaterThan(0)
+})
+
+test('W3e (red first) a linked group freshens only when every member would flip', async () => {
+  render(<Wrap second />)
+  await settle(); await settle(1500)
+  const shadows = [...document.querySelectorAll('[data-db-layer="shadow"]')].map(symIn)
+  expect(shadows, 'NON-VACUITY: both charts hold BBB behind').toEqual(['BBB', 'BBB'])
+  // the D chart's shadow is stale and would flip once current; the W chart's shadow view differs: it would not flip
+  renders.meta = (p) => (p.sym === 'BBB' && p.tf === 'W' ? wideView : null)
+  renders.storeBars.BBB = Object.freeze(['BBB', 5])
+  for (const cb of [...renders.feed]) cb()
+  act(() => {
+    beginGroupSwitch(wrapStore, chartGroupKey('A'), 'BBB')
+    setGroup('BBB')
+  })
+  await settle(200)
+  expect(dbm.doubleBufferStats().freshened, 'a member was brought current though the group cannot flip').toBe(0)
+})
+
+test('W3f (control for W3e) a linked group whose every member would flip: the stale one is brought current, both flip', async () => {
+  render(<Wrap second />)
+  await settle(); await settle(1500)
+  renders.storeBars.BBB = Object.freeze(['BBB', 6])   // the D chart's row moved on; the W chart's did not
+  for (const cb of [...renders.feed]) cb()
+  act(() => {
+    beginGroupSwitch(wrapStore, chartGroupKey('A'), 'BBB')
+    setGroup('BBB')
+  })
+  await settle(200)
+  expect(dbm.doubleBufferStats().freshened, 'the stale member was not brought current').toBe(1)
+  expect(dbm.doubleBufferStats().flips, 'the group did not flip').toBe(2)
+  expect(dbm.doubleBufferStats().freshenRefused || 0).toBe(0)
+})
+
+test('W3c a stale shadow with no waiting re-render keeps the normal switch', async () => {
+  render(<Wrap />)
+  await settle()
+  const frontEl = layer('front')
+  renders.storeBars.BBB = Object.freeze(['BBB', 3])   // moved on, but nothing told the hidden chart
+  act(() => {
+    beginGroupSwitch(wrapStore, chartGroupKey('A'), 'BBB')
+    setGroup('BBB')
+  })
+  await settle(200)
+  expect(layer('front')).toBe(frontEl)
+  expect(dbm.doubleBufferStats().why.stale).toBe(1)
+  expect(dbm.doubleBufferStats().flips).toBe(0)
 })
 
 test('W4 FALLBACK: a press to another row switches the front pane', async () => {
@@ -485,4 +628,40 @@ test('W11 (owner) Enter on an empty date field clears the date; entering replay 
   view.rerender(<Wrap initial="S0" cutoff="2006-06-30" />)
   await settle()
   expect(lastProps('S0').anchorDate ?? null).toBe(null)
+})
+
+// (lane C, PR 2.1) a widget whose timeframe the test can press (the bar's setTf writes opts.tf as this does)
+let setWidgetTf = null
+function WrapTf() {
+  const [store] = useState(() => createGroupSymsStore({ A: 'AAA', B: null, C: null, D: null }))
+  const [opts, setOpts] = useState({ tf: 'D', settings: { header: { timeframes: ['60', 'D', 'W'] } } })
+  setWidgetTf = (tf) => setOpts((o) => ({ ...o, tf }))
+  const value = useMemo(() => ({
+    groupSyms: store.get(), groupSymsStore: store, setGroupSym: (c, sv) => store.set((p) => ({ ...p, [c]: sv })),
+    chartsTheme: 'default', crosshairBus: { emit: () => {}, subscribe: () => () => {} },
+    aiSearchBus: { subscribe: () => () => {}, request: () => false }, activeChartRef: { current: null }, replayCutoff: null,
+  }), [store])
+  return (
+    <MemoryRouter>
+      <WorkspaceContext.Provider value={value}>
+        <ChartWidget color="A" opts={opts} onOptsChange={(o) => setOpts(o)} />
+      </WorkspaceContext.Provider>
+    </MemoryRouter>
+  )
+}
+
+test('W14 (lane C, PR 2.1) no list: the hidden layer is AAA at W; pressing W shows that very layer, no chart rendered for it', async () => {
+  nf.__resetScanForTests()   // no list publishes rows around AAA
+  render(<WrapTf />)
+  await settle()
+  const shadowEl = layer('shadow')
+  expect(symIn(shadowEl)).toBe('AAA')
+  const tfsOf = () => (renders.props.AAA || []).map((p) => p.tf)
+  expect(tfsOf()).toContain('W')                            // the hidden layer's chart was given W
+  const wRenders = tfsOf().filter((t) => t === 'W').length
+  act(() => { setWidgetTf('W') })
+  await settle(200)
+  expect(layer('front')).toBe(shadowEl)                     // the very layer, now shown
+  expect(dbm.doubleBufferStats().flips, JSON.stringify(dbm.doubleBufferStats().why)).toBe(1)
+  expect(tfsOf().filter((t) => t === 'W').length, 'the flip rendered the W chart again').toBe(wRenders)
 })

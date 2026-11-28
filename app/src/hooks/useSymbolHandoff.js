@@ -45,12 +45,13 @@ import { inRegularSession } from '../data/deviceStore/fresh'
 import { onChartPaint, viewNeed, VIEW_LOOKBACK_ROWS } from '../components/chart/paintLog'
 import { memberViewDate } from '../components/chart/viewDate'
 import { viewWindowOfMemberDate } from '../components/chart/viewWindow'
-import { flipReadyFor } from '../components/chart/flipReady'
+import { flipReadyFor, freshenWould, freshenForFlip } from '../components/chart/flipReady'
 import { switchObserver, chartPainted, noteSwitchRoute, setSwitchEnv, ROUTE_NOW, ROUTE_DEFERRED, ROUTE_DAILY_HOLD, ROUTE_PREPARE } from '../lib/switchSpeed'
+import { HANDOFF_HANG_MS } from './handoffBudget'
 
 const INTRADAY = new Set(['1', '5', '15', '30', '60'])
-/** The longest a switch waits for its panes' server columns before it commits anyway. */
-export const COLUMNS_WAIT_MS = 300
+import { HANG_COVER_GRACE_MS, COLUMNS_WAIT_MS } from './handoffBudget'
+export { HANG_COVER_GRACE_MS, COLUMNS_WAIT_MS }
 
 // ⭐ P3-S1: the handoff prepares through the SAME source the chart reads (chart/barStoreSwitch.js,
 // read once at module load). Under BARSTORE: the store's facade (data/barStore/prefetch) — its
@@ -95,6 +96,8 @@ export { COVER_ROWS }
 // (the rows a member's first paint needs: chart/paintLog viewNeed, one rule for the switch and the double buffer's flip)
 export { VIEW_LOOKBACK_ROWS, viewNeed }
 // (`upTo`: heldRows counts a regular-hours view's rows from the newest back only as far as the question needs)
+// (#3034) the hang guard's last look (prefetch.coverIfCut); never throws (a source without it: false)
+const coverIfCut = (sym, tf, opts) => { if (!BARSTORE) return false; try { return !!storePrefetch.coverIfCut?.(sym, tf, opts) } catch { return false } }
 const covers = (sym, tf, opts = {}, need = COVER_ROWS) => BARSTORE && (storePrefetch.heldRows?.(sym, tf, { ...opts, upTo: need }) ?? 0) >= need
 
 // ⭐⭐ ONE FRAME FOR THE WHOLE GROUP (owner, hard rule, 2026-11-20). WHEN a member of a linked group shows a
@@ -387,8 +390,11 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       key: member,
       tf: () => viewRef.current.tf,
       prime: (sym) => primeRef.current(sym),
+      // (2026-11-28, the 'stale' refusal) this chart's double buffer: would a stale shadow flip once current; bring it current
+      freshenWould: (sym) => freshenWould(member, sym),
+      freshen: (sym) => freshenForFlip(member, sym),
       canShowNow: (sym, settleNow) => {
-        const gate = decisionGateFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), settleRef.current, settleNow, viewNeed(member), member)
+        const gate = decisionGateFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), settleRef.current, settleNow, viewNeed(member, viewRef.current.tf), member)
         gateRef.current = { sym, gate }
         return gate === null
       },
@@ -505,8 +511,10 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         }
         const unwatch = watchEntry(requestedSym, fetchTf(tf), sess, wake)
         const poll = unwatch ? null : setInterval(wake, POLL_MS)
-        const guard = setTimeout(() => {
+        let guard = setTimeout(function onGuard(late) {
           if (!holdStop || genRef.current !== gen) return
+          // (review of #3034, LOW) the same last look as the other guards: a cut D/W/M tail's cover, then the grace once
+          if (late !== true && coverIfCut(requestedSym, fetchTf(tf), sess)) { guard = setTimeout(() => onGuard(true), HANG_COVER_GRACE_MS); return }
           stopHold()
           forced = true
           lastOutcomeRef.current = 'hang'
@@ -544,7 +552,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // ⛔ AN ECONOMIC SERIES (`ECON:USCPI`) IS NOT A BARS SYMBOL: nothing to prepare
       // or prefetch through the bars lane (it would 404) — the chart loads it from
       // /api/econ itself, so the request commits straight through.
-      const need = viewNeed(member)   // the rows the view this member shows will draw (read at the switch)
+      const need = viewNeed(member, tf)   // the rows the view this member shows will draw, back through a member date (D/W/M)
       const route = sameTaskRoute(requestedSym, tf, sess, need, member)
       const rv = routeView(tf, need)   // the key and rows the intraday prepare below waits on (a custom code: its base)
       if (scoped) noteSwitchRoute(group, requestedSym, route === 'prepare' ? ROUTE_PREPARE : route === 'daily-hold' ? ROUTE_DAILY_HOLD : ROUTE_NOW)
@@ -582,7 +590,13 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         const landWhole = (outcome) => { if (outcome === 'error' || outcome === 'nodata' || whole()) land(outcome) }
         P.prepareDailyForDisplay(requestedSym, tf, { signal: ctl.signal, cover: need }).then(landWhole, () => land('error'))
         const bound = setTimeout(() => landWhole('hold-timeout'), DAILY_HOLD_MAX_MS)
-        const hang = setTimeout(() => land('hang'), hangIn())
+        // ⛔ (2026-11-28, #3034) NEVER A 30-ROW CUT AS THE CHART: at the guard, a cut tail still short of its cover asks it
+        // (or finds it still out) and the hold waits for it (the watcher lands it), bounded by HANG_COVER_GRACE_MS; past
+        // that the NEW symbol is committed and its chart shows its loading state (useBarSnapshotBars refuses a cut short)
+        let hang = setTimeout(function onHang() {
+          hang = coverIfCut(requestedSym, tf, {}) ? setTimeout(() => land('hang'), HANG_COVER_GRACE_MS) : null
+          if (!hang) land('hang')
+        }, hangIn())
         // the device's copy lands in ~1 ms (one worker read): paint it the moment it does; and the tail ANSWER's
         // rows the moment they cover the view (COVER_ROWS), whatever the deep join is still doing. ⛔ An answer
         // of this key's life, never a saved copy alone: a copy from an earlier day is behind, and the chart
@@ -688,8 +702,10 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // never settles at all. Committing is still the least-bad answer — a member
       // staring at the previous symbol forever is worse than a chart that says it
       // is loading — but it is recorded as degraded, exactly like 'error'.
-      const deadline = setTimeout(() => {
+      let deadline = setTimeout(function onDeadline(late) {
         if (!alive || genRef.current !== gen || forced) return
+        // (#3034) a cut D/W/M tail whose cover never went out: asked now, and the guard waits for it once more
+        if (late !== true && coverIfCut(requestedSym, fetchTf(tf), sess)) { deadline = setTimeout(() => onDeadline(true), HANG_COVER_GRACE_MS); return }
         lastOutcomeRef.current = 'hang'
         forced = true      // (a hold's own guard fires at the same bound: never a second hold after it)
         stopHold()
@@ -719,8 +735,5 @@ export function lastHandoffOutcome(ref) { return ref?.current ?? null }
 const POLL_MS = 25
 // How long a daily symbol not yet in memory may hold the previous chart.
 export const DAILY_HOLD_MAX_MS = 400
-// ⚠️ A HANG GUARD, NOT A LATENCY BUDGET. `prepareForDisplay` settles on success
-// and on failure, so this only fires when a request never settles at all.
-// Deliberately generous: firing it early would race a slow-but-healthy prepare
-// and reintroduce the blind commit it exists to prevent.
-const HANDOFF_HANG_MS = 4000
+// The hang guard's number lives in a leaf module (handoffBudget.js), shared with the timeframe hold.
+export { HANDOFF_HANG_MS }

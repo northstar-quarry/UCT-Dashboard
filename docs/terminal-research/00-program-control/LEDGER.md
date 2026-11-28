@@ -5322,3 +5322,117 @@ the unchanged full path. There are 2 deleted `api/` lines, both the rewritten ro
 - **What changed.** The Agent's routes let a paid member in while `UCT_AGENT_MEMBERS_ENABLED=1` (admin-only otherwise, the budget page always), `/api/auth/me` and `/api/agent/config` tell the browser, and the four browser doors follow (`agentFlag.useAgentAccess`). The production kind pins move to the armed list (generated from `kinds.py`). The three `api/services/uct_agent/*` files change docstrings only.
 - **Flow-worker.** Reaches `routers.auth` only through its function-level flag readout and `routers.uct_agent` only through it (`members_enabled`, a pure env read); flow-worker mounts only its debug-dump and build-vouch routers and never serves `/api/auth/me` or an Agent route. The docstring-only files change no code (`tools/flow_worker_watch_coverage.py` `verdict()` on this change: those five offenders, nothing else).
 - **No marker bump.** A restart drops the OPRA socket for zero behavioural difference.
+
+## Terminal data reach pass 1 (public share classes with their notices; market FEED and dilution forms; INS sales and window; market FTD; market OIC) · `feat/terminal-data-reach-pass1` · 2026-11-27
+
+| | |
+|---|---|
+| classification | **flow-worker stranded: NOT EXERCISED, safe; NO marker bump** |
+| stranded files | `api/services/filings_feed.py`, `api/services/fmp_client.py`, `api/services/insider.py` |
+
+- **What changed.** The market filings feed reads S-3, S-3ASR, 424B1-5, 424B7 and S-8 beside S-1 (a DILUTION form group, 100 rows kept per form); INS gains a held, background-built market list of buys and / or sales over 7, 30 or 90 days (`insider.get_market_insider_trades`), reading a new additive `fmp_client.search_insider_sales`; new held market lists for fails to deliver (`ftd_dataset.market_list`) and open-interest change (`options_analytics/oi_market.py`); the panels, arguments and share classes in `app/src/pages/terminal`.
+- **Flow-worker.** It mounts only its flow routers, the debug dump and the build vouch (`api/flow_worker_main.py`), and its schedulers run the flow jobs only: it never serves the filings feed, an insider list or the research routes, and never runs the filings poll. `filings_feed.py` and `insider.py` are in its closure only through function-level imports in `routers.auth`'s flag readout and the Compass / voice tools; `fmp_client.py` gains one function and changes none it calls (`tools/flow_worker_watch_coverage.py` `verdict()` on this change: those three offenders, nothing else).
+- **No marker bump.** A restart drops the OPRA socket for zero behavioural difference.
+
+
+## PEER from licensed related companies, held nightly (gap audit D7) · `feat/terminal-peer-nightly` · 2026-11-28
+
+| | |
+|---|---|
+| classification | **flow-worker stranded: NOT EXERCISED, safe; NO marker bump** |
+| stranded files | `api/services/groups.py`, `api/services/related_peers.py` (new) |
+
+- **What changed.** A rolling nightly build of Massive's related-companies list for every stock in
+  `api/data/cap_universe.json` (`api/services/related_peers.py`, held in `<DATA_DIR>/related_peers/peers_v1.json`),
+  registered on the WEB scheduler in `api/main.py` (weekdays 21:15 ET) only when `PEER_RELATED_NIGHTLY_ENABLED=1`
+  (dark). `groups.resolve_peers` gained `prefer_licensed` (default False): the held list first, today's peer engine
+  unchanged as the fallback. Only `GET /api/groups/peers?prefer=licensed` sets it, and only the Terminal's `PEER` sends it.
+- **Flow-worker.** Reaches `groups.py` only through `flow_gap_autofill -> flow_admin_auth -> auth_service -> auth_db ->
+  journal_two.db -> journal_two.notes -> ticker_meta -> groups` (ticker_meta's primary-theme read, unchanged), and
+  `related_peers.py` only through the function-level import inside `groups._licensed_peers_payload`, which runs only
+  when `prefer_licensed` is True. Flow-worker mounts no groups router and runs no web scheduler: it never builds or
+  reads the held set. `api/main.py` and `api/routers/groups.py` are not in its closure
+  (`tools/flow_worker_watch_coverage.py` `verdict()` on this change: those two offenders, nothing else).
+- **No marker bump.** A restart drops the OPRA socket for zero behavioural difference.
+
+
+## UCT Agent data wave 14 (gap audit A1-A3: OHIS, POS, FEED, CONG, MNA / IDXC, SETH, PCHG as seven dark, model-isolated Agent kinds) · `feat/agent-reach-options-filings` · 2026-11-28
+
+| | |
+|---|---|
+| classification | **flow-worker stranded: NOT EXERCISED, safe; NO marker bump** |
+| stranded files | `api/services/uct_agent/turn.py` |
+
+- **What changed.** Seven new Agent data kinds (`options.straddleHistory`, `options.positioning`, `filings.feed`, `congress.trades`, `market.deals`, `market.setupStudy`, `market.periodChange`), each a held-only reader, all default OFF and model-isolated (MD-1 v1.20 §4.23); in `turn.py` only the `LOCAL_ONLY_ACTIONS` set gains the seven capability names (and a comment).
+- **Flow-worker.** Reaches `turn.py` only through `api/routers/uct_agent.py`'s function-level imports; flow-worker serves no Agent turn, so the larger set is never read there. The new reader modules are imported only by `kinds.py` (outside its closure). `tools/flow_worker_watch_coverage.py` `verdict()` on this change: that one offender, nothing else.
+- **No marker bump.** A restart drops the OPRA socket for zero behavioural difference.
+
+
+
+## Terminal speed pass 4 (PCHG / GRP ranges survive a restart; DILU / PUBR kept on disk and pre-warmed nightly, dark; ETF look-through, dark) · `feat/terminal-speed-etf` · 2026-11-28
+
+| | |
+|---|---|
+| classification | **flow-worker stranded: NOT EXERCISED, safe; NO marker bump** |
+| stranded files | `api/services/scan_period.py`, `api/services/fmp_client.py`, `api/services/fmp_response_cache.py`, `api/services/member_interest.py` |
+
+- **What changed.** R4: the seven one-click period ranges were already kept built by the web loop
+  (`scan_period.warm_presets`, #1768); what a deploy cost was every range reading `computing` until the loop's first
+  pass. The loop now keeps each range's last good answer on disk (`<DATA_DIR>/scan_period_presets/`, at most every 30
+  minutes, only today's keys) and `restore_presets` serves them as past answers (`refreshing`, their own `as_of`) at
+  start. No provider read added. R6: `dilution_watch` keeps each good answer on disk (`<DATA_DIR>/dilution_watch/`,
+  served only inside its memory windows) and `public_records` keeps each section through `held_reads.KeyedHeld`'s new
+  optional `disk_dir`; a new nightly pre-warm (`api/services/records_prewarm.py`, 01:40 ET + boot catch-up + 05:50 retry,
+  quiet span only, resumable) registered on the web scheduler and DARK behind `RECORDS_PREWARM_ENABLED`; its stock list
+  reads `member_interest.followed_symbol_counts` (new). D5: `GET /api/etf/exposure/{sym}` (paid) over three new
+  `fmp_client` functions (`get_etf_asset_exposure`, `get_etf_sector_weightings`, `get_etf_country_weightings`, with
+  one-day `fmp_response_cache` lifetimes), DARK behind `ETF_EXPOSURE_ENABLED` (the paths are not confirmed on the plan);
+  the ETF panel body shows "which ETFs hold it" for a stock and sector / country weights for an ETF.
+- **Flow-worker.** Reaches `scan_period.py` through the static chains earlier Screener and period units recorded; it never
+  starts the preset loop (`start_preset_warmer` returns at once off the `web` service), so it never writes or restores a
+  copy. It reaches `fmp_client.py` and `fmp_response_cache.py` as before and never calls the three new functions (their
+  only caller is `etf_exposure.py`, not in its closure); the three new TTL entries name only those paths. It reaches
+  `member_interest.py` as before and never calls `followed_symbol_counts` (its only caller is `records_prewarm.py`, not
+  in its closure). `api/main.py`, `api/routers/etf.py`, `dilution_watch.py`, `public_records.py`, `held_reads.py`,
+  `etf_exposure.py` and `records_prewarm.py` are not stranded (`tools/flow_worker_watch_coverage.py` `verdict()` on this
+  change: the four offenders above, nothing else).
+- **No marker bump.** A restart drops the OPRA socket for zero behavioural difference.
+
+
+
+## Terminal new panels batch (CAP, CIQ, NHNL, DLST, ECOS; gap audit D6, D8, D9, D10, P3) · `feat/terminal-new-panels-batch` · 2026-11-28
+
+| | |
+|---|---|
+| classification | **flow-worker stranded: NOT EXERCISED, safe; NO marker bump** |
+| stranded files | `api/services/breadth_intraday.py` |
+
+- **What changed.** `breadth_intraday.PATH_METRICS` gains `new_52w_lows`, so `GET /api/breadth-monitor/session-path/{day}`
+  (and the live payload's `path` / `open`) serve the session's new-lows samples beside the new highs for the Terminal's
+  NHNL panel. The sample rows already hold the count (`record` keeps every metric): no write changes. The rest is
+  five Terminal panels, their argument kinds and share classes in `app/src/pages/terminal`.
+- **Flow-worker.** Its closure reaches `breadth_intraday.py` only through the function-level import in
+  `breadth_daily_ohlc.backfill_from_intraday`, which reads the raw sample rows and never `PATH_METRICS`
+  (`breadth_live.py` and `breadth_symbols.py` name it in comments only). `api/routers/breadth_monitor.py` and
+  `api/main.py` are not in its closure, so it never serves the session path (`tools/flow_worker_watch_coverage.py`
+  `verdict()` on this change: that one offender, nothing else).
+- **No marker bump.** A restart drops the OPRA socket for zero behavioural difference.
+
+
+## Terminal polish pass 2 (sortable headers on the list panels, share classes, chip state, market-list boot warms; gap audit N-C1, N-C4, N-C3, N-R1 + N-R2) · `feat/terminal-polish-pass2` · 2026-11-28
+
+| | |
+|---|---|
+| classification | **flow-worker stranded: NOT EXERCISED, safe; NO marker bump** |
+| stranded files | `api/services/insider.py` |
+
+- **What changed.** `insider.py` gains `WARM_BOOT_DELAY_S` and `warm()` (builds the default market `INS` list once when it
+  is not held); no existing function changes. `ftd_dataset.market_list` no longer builds on the request (one background
+  build, `computing` / `refreshing` / `unavailable`, `warm()`), `oi_market.py` gains `warm()`, and `api/main.py`'s
+  `terminal-warms` block schedules the three as DATE jobs (780 s, 840 s, 960 s after boot). The rest is the Terminal's
+  panels and share table in `app/src/pages/terminal`.
+- **Flow-worker.** Its closure reaches `insider.py` (it is not on the watch list), but nothing in that closure calls the
+  new `warm()`; `api/main.py`, `ftd_dataset.py` and `oi_market.py` are not in its closure (`tools/flow_worker_watch_coverage.py`
+  `verdict()` on this change: that one offender, nothing else).
+- **No marker bump.** A restart drops the OPRA socket for zero behavioural difference.
+

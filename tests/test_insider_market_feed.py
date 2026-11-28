@@ -303,3 +303,23 @@ class TestRoute:
         app.include_router(insider_router.router)
         r = TestClient(app).get("/api/insider/feed?scope=market")
         assert r.status_code in (401, 402, 403)
+
+
+# ── the boot warm (polish pass 2, 2026-11-28) ──────────────────────────
+
+class TestBootWarm:
+    def test_it_builds_the_default_list_once_with_the_same_bounded_pages_and_is_a_no_op_when_held(self, monkeypatch):
+        pages = _Pages([_ok([_row()])])
+        monkeypatch.setattr(fmp_client, "search_insider_purchases", pages)
+        sells = MagicMock(side_effect=AssertionError("the warm never pages sales"))
+        monkeypatch.setattr(fmp_client, "search_insider_sales", sells)
+        held_before = dict(insider._held)
+        assert insider.warm() == "built 1 rows"
+        assert len(pages.calls) == 1 and len(pages.calls) <= insider._MARKET_MAX_PAGES
+        assert [r["symbol"] for r in insider.get_market_insider_buys()] == ["ZBUY"]     # the first open: held
+        assert insider.warm() == "held" and len(pages.calls) == 1
+        assert insider._held == held_before and insider._held_building["key"] is None   # no side / window build
+
+    def test_a_failure_is_said_and_never_raises(self, monkeypatch):
+        monkeypatch.setattr(insider, "get_market_insider_buys", MagicMock(side_effect=RuntimeError("down")))
+        assert insider.warm() == "failed"

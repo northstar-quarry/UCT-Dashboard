@@ -873,7 +873,10 @@ def _offset_seconds(node, life, src_tree) -> "int | None":
 
 
 def test_the_three_warms_are_date_jobs_on_offsets_of_their_own_under_their_own_boot_mark():
+    # Polish pass 2 (2026-11-28) adds three more under the same mark: the FTD, OIC and INS market lists.
     from api.routers import rs_ranking as rsl_route
+    from api.services import ftd_dataset as ftd_w, insider as ins_w
+    from api.services.options_analytics import oi_market as oim_w
     from tests.test_fund_holders_nport import _boot_level_calls
     from tests.test_insider_clusters_sec import _add_jobs, _kw, _lifespan, _lit
     src, life = _lifespan()
@@ -882,7 +885,10 @@ def test_the_three_warms_are_date_jobs_on_offsets_of_their_own_under_their_own_b
     defs = {n.name: n for n in ast.walk(life) if isinstance(n, ast.FunctionDef)}
     want = {"iv_history_warm_boot": ("_tw_ivh", IVH.WARM_BOOT_DELAY_S, "_ivh_w.warm_mirror()"),
             "fed_watch_warm_boot": ("_tw_fed", fw.WARM_BOOT_DELAY_S, "_fed_w.warm()"),
-            "rs_rankings_body_warm_boot": ("_tw_rsl", rsl_route.WARM_BOOT_DELAY_S, "_rsl_w.warm_body()")}
+            "rs_rankings_body_warm_boot": ("_tw_rsl", rsl_route.WARM_BOOT_DELAY_S, "_rsl_w.warm_body()"),
+            "ftd_market_warm_boot": ("_tw_ftd", ftd_w.WARM_BOOT_DELAY_S, "_ftd_w.warm()"),
+            "oi_market_warm_boot": ("_tw_oim", oim_w.WARM_BOOT_DELAY_S, "_oim_w.warm()"),
+            "insider_market_warm_boot": ("_tw_ins", ins_w.WARM_BOOT_DELAY_S, "_ins_w.warm()")}
     for jid, (alias, delay, call) in want.items():
         job = jobs[jid]
         assert _lit(job, "trigger") == "date" and (_lit(job, "max_instances"), _lit(job, "misfire_grace_time")) == (1, 3600)

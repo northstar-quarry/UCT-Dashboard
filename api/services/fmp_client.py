@@ -565,6 +565,19 @@ def search_insider_purchases(page: int, limit: int = 100, *, timeout: Optional[i
                    not_found_if=_empty_list, freshness="end_of_day", timeout=timeout)
 
 
+def search_insider_sales(page: int, limit: int = 100, *, timeout: Optional[int] = None) -> _pe.ProviderResult:
+    """Open-market SALES (Form 4 code S) MARKET-WIDE, newest filing first, one page at a time: the
+    same endpoint and paging as `search_insider_purchases`, `transactionType=S-Sale` (2026-11-27, the
+    Terminal's `INS SELLS`; read only by `insider.py`'s held market build, never on a request).
+    ⚠️ NOT live-verified: the parameter value follows the purchases call's own `P-Purchase` and the
+    row's `transactionType` codes the classifier already reads ("S-Sale"); every row is still
+    classified by `_classify_txn_fmp`, so a row that is not an open-market sale is dropped."""
+    return _fetch("/stable/insider-trading/search",
+                   {"transactionType": "S-Sale", "page": int(page), "limit": int(limit)},
+                   source_activity="fmp_client.search_insider_sales", data_class="insider",
+                   not_found_if=_empty_list, freshness="end_of_day", timeout=timeout)
+
+
 # ── Congressional trades (COV-12 / FT-067, owner approval 2026-10-12) ───────
 # STOCK Act periodic transaction reports as FMP serves them, one endpoint per
 # chamber (`/stable/senate-trades`, `/stable/house-trades`), plus each chamber's
@@ -976,6 +989,37 @@ def get_etf_holdings(ticker: str, *, timeout: Optional[int] = None) -> _pe.Provi
     between them will reach for the wrong field."""
     return _fetch("/stable/etf/holdings", {"symbol": ticker.upper()},
                    source_activity="fmp_client.get_etf_holdings", data_class="etf_holdings",
+                   not_found_if=_empty_list, freshness="end_of_day", timeout=timeout)
+
+
+# ── 2026-11-28: the ETF look-through (the Terminal's ETF panel, gap audit D5) ─────────────────────
+# ⚠️ NOT CONFIRMED ON OUR PLAN. None of these three paths had a caller before this, the repo holds no
+# recorded answer from any of them, and FMP's docs and pricing pages refuse automated reading (403,
+# 2026-11-28, as for every earlier reader). The paths are FMP's stable names as its docs index them
+# ("ETF Asset Exposure API", "ETF Sector Weighting API", "ETF Country Weighting API"); the fields are
+# read defensively by `api/services/etf_exposure.py`, which lists each one it reads. A refusal
+# (401/402/403/404, or the adapter's 24-hour refused window) is classed `not_in_plan` there and the
+# panel says so. `data_class="etf_holdings"`: the class the register's T-39 row ("Member display — ETF
+# holdings") already covers; these are the same fund-holdings data read from the other side.
+
+def get_etf_asset_exposure(ticker: str, *, timeout: Optional[int] = None) -> _pe.ProviderResult:
+    """The ETFs that hold one stock (`/stable/etf/asset-exposure?symbol=`), one row per fund."""
+    return _fetch("/stable/etf/asset-exposure", {"symbol": ticker.upper()},
+                   source_activity="fmp_client.get_etf_asset_exposure", data_class="etf_holdings",
+                   not_found_if=_empty_list, freshness="end_of_day", timeout=timeout)
+
+
+def get_etf_sector_weightings(ticker: str, *, timeout: Optional[int] = None) -> _pe.ProviderResult:
+    """One ETF's weight in each sector (`/stable/etf/sector-weightings?symbol=`)."""
+    return _fetch("/stable/etf/sector-weightings", {"symbol": ticker.upper()},
+                   source_activity="fmp_client.get_etf_sector_weightings", data_class="etf_holdings",
+                   not_found_if=_empty_list, freshness="end_of_day", timeout=timeout)
+
+
+def get_etf_country_weightings(ticker: str, *, timeout: Optional[int] = None) -> _pe.ProviderResult:
+    """One ETF's weight in each country (`/stable/etf/country-weightings?symbol=`)."""
+    return _fetch("/stable/etf/country-weightings", {"symbol": ticker.upper()},
+                   source_activity="fmp_client.get_etf_country_weightings", data_class="etf_holdings",
                    not_found_if=_empty_list, freshness="end_of_day", timeout=timeout)
 
 

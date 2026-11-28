@@ -237,6 +237,20 @@ export const LAKE_BEHIND_MAX_MS = 1200
  *  550, not 350 (2026-11-18): on production, never-opened 5m tickers' lake loads landed 441-458 ms
  *  after the key (4/4), so a held copy painted alone at ~370 ms and the depth redrew the averages
  *  ~80 ms later. A lake already in the browser joins in tens of ms; only a cold load waits. */
+/** ⛔ (review of #3063) A DEVELOPING BAR NOTHING FEEDS IS NOT THE FRONTIER FOR LONG: a copy whose forming bar no stream
+ *  keeps live and that was last written (its `rev`, ms) more than this ago shows the bucket as it was then (a 60m bar read
+ *  at 10:35, pressed at 11:20: 45 minutes of trades missing). The press then holds for its own answer (the timeframe
+ *  hold, useBarSnapshotBars). ⛔ NOT the symbol switch: its rules for a saved / warmed copy at the frontier (prefetch
+ *  typedStale, scanWarmTrace, useSymbolHandoff.deviceNoKey) paint it and let the answer update it; a symbol-path change
+ *  is its own decision (review of #3063). */
+export const DEV_STALE_MS = 10_000
+/** Was `dev` (a snapshot's developing bar) last written more than DEV_STALE_MS before `nowMs`? (no rev: its answer's
+ *  verified-through time; neither: stale) */
+export function devWrittenStale(dev, s, nowMs) {
+  if (!dev) return false
+  const at = Number.isFinite(dev.rev) ? dev.rev : (Number.isFinite(s?.verifiedThrough) ? s.verifiedThrough * 1000 : null)
+  return at == null || nowMs - at > DEV_STALE_MS
+}
 export const LAKE_JOIN_WAIT_MS = 550
 /** D/W/M: the longest the daily handoff's prepare waits, from Enter, for the deep history to join
  *  the tail answer (prepareDailyForDisplay). Just under the handoff's own bound (useSymbolHandoff
@@ -386,8 +400,22 @@ export function createPrefetch(o = {}) {
   const preparing = new Map()
   /** Deferred prefetch batch: key → {priority, depth} (flushed on a microtask). */
   let batch = null
-  /** key → AbortController of the latest urgent prefetchBars call. */
+  /** key → { c: AbortController, owners: Set } of the latest urgent prefetchBars calls that asked it. ⛔ (review of #3024)
+   *  OWNED PER CALLER: six embedded <Watchlists> (WatchlistWidget, the scanner's results, a list subscription, the period
+   *  sort, ETF holdings, a breadth drill) share this one map, so one list dropping a family (or passing a row) aborted
+   *  another list's in-flight urgent rows. A key is aborted only when the LAST owner that asked it gives it up. */
   const urgentCtl = new Map()
+  /** The owner of an urgent call that names none (the screener, the neighbour warm): they share one, as before. */
+  const URGENT_ANON = Symbol('urgent-anon')
+  /** `owner` gives up `k` (its row passed, its family dropped): aborted when nobody else still wants it. ⛔ THE ONE GUARD:
+   *  a caller that never asked `k` gives up nothing (deleting an absent owner leaves the set as it was); no pre-check
+   *  repeats it (review of #3064: two copies, and mutants O1/O2 could not tell them apart). */
+  const _giveUpUrgent = (k, e, owner) => {
+    e.owners.delete(owner)
+    if (e.owners.size) return false
+    e.c.abort(); urgentCtl.delete(k)
+    return true
+  }
   /** key → the bucket a next row was asked again in after a roll (_reaskNext: once per row per bucket). */
   const nextReasked = new Map()
   /** The opt-in scan-warm trace's urgent call counter (utils/prefetchBars scanTrace; 0: not traced). */
@@ -1092,7 +1120,7 @@ export function createPrefetch(o = {}) {
     // ⭐ (review of #2935, D-1) pinned for the whole prepare (ensure's own pin ends when ITS answer settles, before this
     // reports) and then handed to the hold that lasts until the chart subscribes (finally, below)
     const reg = S().registry
-    try { reg?.acquire?.(key) } catch { /* no registry: nothing to pin */ }
+    try { reg?.acquire?.(key, { display: true }) } catch { /* no registry: nothing to pin */ }
     try {
       const date = isDateTf(normTf(tf) ?? fetchTf(String(tf)))
       // ⭐ THE CACHE READ IS RACED, NOT AWAITED (2026-11-16). The IDB read can take 400-900 ms
@@ -1455,7 +1483,7 @@ export function createPrefetch(o = {}) {
     // (review of #2935, D2-b) pinned for the whole prepare and handed to the hold that lasts until the chart subscribes,
     // exactly as prepareForDisplay's (below, finally)
     const reg = S().registry
-    try { reg?.acquire?.(key) } catch { /* no registry: nothing to pin */ }
+    try { reg?.acquire?.(key, { display: true }) } catch { /* no registry: nothing to pin */ }
     try {
       // ⭐⭐ ONE PAINT, THE WHOLE DAILY CHART (2026-11-19, owner: "about 200 bars instantly and then
       // the rest shortly after, definitely in 2 phases. I want that all to load perfectly and
@@ -1492,9 +1520,30 @@ export function createPrefetch(o = {}) {
 
   /** D/W/M: is the deep sealed history still due for the chart `sym` / `tf` would show? The handoff
    *  then prepares instead of painting a held shallow set at once (see prepareDailyForDisplay). */
+  /** (2026-11-28) Is the key's whole history here, proved (store historyComplete: a sealed deep join, or a lake load that
+   *  took every older piece)? Keyed as heldRows keys it (a custom timeframe: its native base key). */
+  function historyComplete(sym, tf, { showExtended } = {}) {
+    const key = keyFor(sym, tf, { showExtended })
+    return !!key && !!S().historyComplete?.(key)
+  }
+
   function deepPending(sym, tf, { showExtended, viewWindow = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     return !!key && !!S().deepPending?.(key)
+  }
+
+  /** (review of #3093) D/W/M: resolves once the deep sealed history of `sym` / `tf` joined or settled (nothing more is
+   *  coming), or after `ms`; true at once when nothing is due. Never rejects. */
+  function deepJoinedFor(sym, tf, { showExtended, ms = DEEP_JOIN_WAIT_MS } = {}) {
+    const key = keyFor(sym, tf, { showExtended })
+    if (!key || !S().deepPending?.(key)) return Promise.resolve(true)
+    return Promise.resolve(S().deepJoined?.(key, ms)).then(() => true, () => true)
+  }
+
+  /** (#3034) The hang guard's last look: true when a cut D/W/M tail's cover was asked just now (network.coverNow). */
+  function coverIfCut(sym, tf, { showExtended, viewWindow = null } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    try { return !!key && !!S().coverNow?.(key) } catch { return false }
   }
 
   // ── the legacy warmers, as store prefetches ────────────────────────────────
@@ -1504,7 +1553,7 @@ export function createPrefetch(o = {}) {
 
   // `viewWindow` (zero-network PR 1.3): the urgent next rows are warmed on the window the group's charts read at the
   // member's date; the rows further out are left to the date's own window warm (chart/useDateWindowWarm)
-  function prefetchBars(tickers, tf = 'D', { priority = false, urgent = false, viewWindow = null } = {}) {
+  function prefetchBars(tickers, tf = 'D', { priority = false, urgent = false, viewWindow = null, owner = URGENT_ANON } = {}) {
     const wOpts = viewWindow && Number.isFinite(viewWindow.to) ? { window: { to: viewWindow.to } } : null
     if (!tickers?.length) return
     const syms = tickers.filter(Boolean)
@@ -1521,18 +1570,19 @@ export function createPrefetch(o = {}) {
       // (review of #3020) PER KEY FAMILY: a list warms one timeframe's plain AND window rows when charts on the colour read
       // both, and one call must not abort the other's rows
       const callTo = parseKey([...keep][0] || '')?.window?.to ?? null
-      for (const [k, c] of urgentCtl) {
+      for (const [k, e] of [...urgentCtl]) {
         if (!keep.has(k) && parseKey(k)?.tf === callTf && (parseKey(k)?.window?.to ?? null) === callTo) {
-          c.abort(); urgentCtl.delete(k)
-          if (call) scanTrace({ ev: 'warm-abort', key: k, by: call })
+          if (_giveUpUrgent(k, e, owner) && call) scanTrace({ ev: 'warm-abort', key: k, by: call })
         }
       }
       for (const sym of syms.slice(0, nUrgent)) {
         const k = keyFor(sym, tf, wOpts || {})
         if (!k) continue
-        if (!urgentCtl.has(k)) urgentCtl.set(k, new AbortController())
-        const c = urgentCtl.get(k)
-        const done = () => { if (urgentCtl.get(k) === c) urgentCtl.delete(k) }
+        if (!urgentCtl.has(k)) urgentCtl.set(k, { c: new AbortController(), owners: new Set() })
+        const e = urgentCtl.get(k)
+        e.owners.add(owner)
+        const c = e.c
+        const done = () => { if (urgentCtl.get(k) === e) urgentCtl.delete(k) }
         const held = S().peek(k)
         const reask = _reaskNext(k, held)
         if (call) scanTrace({ ev: 'warm', call, key: k, path: reask ? 'reask' : 'warm', reg: _traceCopy(k, held) })
@@ -1552,16 +1602,16 @@ export function createPrefetch(o = {}) {
   /** (review of #3020, follow-up) Abort the in-flight urgent next rows of ONE key family: `tf` plain, or `tf` at the window
    *  `viewWindow`. A list whose colour stops reading that family (Latest, a date change, a chart leaving the tf) gives
    *  up those rows at once instead of letting at most URGENT_MAX_PER_CALL requests per family run on for nothing.
-   *  Returns how many it aborted. */
-  function abortUrgentFamily(tf, viewWindow = null) {
+   *  Returns how many it aborted. ⛔ (review of #3024) Only `owner`'s rows: another list's are its own to give up. */
+  function abortUrgentFamily(tf, viewWindow = null, owner = URGENT_ANON) {
     const probe = keyFor('X', tf, viewWindow && Number.isFinite(viewWindow.to) ? { window: { to: viewWindow.to } } : {})
     const pp = probe ? parseKey(probe) : null
     if (!pp) return 0
     const to = pp.window?.to ?? null
     let n = 0
-    for (const [k, c] of [...urgentCtl]) {
+    for (const [k, e] of [...urgentCtl]) {
       const p = parseKey(k)
-      if (p?.tf === pp.tf && (p.window?.to ?? null) === to) { c.abort(); urgentCtl.delete(k); n++ }
+      if (p?.tf === pp.tf && (p.window?.to ?? null) === to && _giveUpUrgent(k, e, owner)) n++
     }
     return n
   }
@@ -2576,7 +2626,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, peekDisplayable, peekBars, holdsBars, heldRows, prepareForDisplay, prepareDailyForDisplay, lakePending, lakeJoined, deepPending, devicePaints, deviceVerdict, deviceWarm, watch,
+    keyFor, peek, ensure, prefetch, peekDisplayable, peekBars, holdsBars, heldRows, prepareForDisplay, prepareDailyForDisplay, lakePending, lakeJoined, deepPending, deepJoinedFor, coverIfCut, historyComplete, devicePaints, deviceVerdict, deviceWarm, watch,
     deviceHold, askForDisplay,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -2602,6 +2652,9 @@ export function prepareForDisplay(sym, tf, opts = {}) { return _f().prepareForDi
 export function lakePending(sym, tf, opts = {}) { return _f().lakePending(sym, tf, opts) }
 export function lakeJoined(sym, tf, opts = {}) { return _f().lakeJoined(sym, tf, opts) }
 export function deepPending(sym, tf, opts = {}) { return _f().deepPending(sym, tf, opts) }
+export function coverIfCut(sym, tf, opts = {}) { return _f().coverIfCut(sym, tf, opts) }
+export function deepJoinedFor(sym, tf, opts = {}) { return _f().deepJoinedFor(sym, tf, opts) }
+export function historyComplete(sym, tf, opts = {}) { return _f().historyComplete(sym, tf, opts) }
 export function devicePaints(sym, tf, opts = {}) { return _f().devicePaints(sym, tf, opts) }
 export function deviceVerdict(sym, tf, opts = {}) { return _f().deviceVerdict(sym, tf, opts) }
 export function deviceWarm(sym, tf, opts = {}) { return _f().deviceWarm(sym, tf, opts) }
@@ -2624,7 +2677,7 @@ export function prefetchBarOnIntent(sym, tf = 'D', opts = {}) { return _f().pref
 export function warmTypedSymbol(sym, tf = 'D', opts = {}) { return _f().warmTypedSymbol(sym, tf, opts) }
 export function warmTypedCandidates(syms, tf = 'D', opts = {}) { return _f().warmTypedCandidates(syms, tf, opts) }
 export function createNeighborHold() { return _f().createNeighborHold() }
-export function abortUrgentFamily(tf, viewWindow) { return _f().abortUrgentFamily(tf, viewWindow) }
+export function abortUrgentFamily(tf, viewWindow, owner) { return _f().abortUrgentFamily(tf, viewWindow, owner) }
 export function edgeWarmList(tickers, opts = {}) { return _f().edgeWarmList(tickers, opts) }
 
 // ⭐ THE WARMERS' REGISTRY (2026-11-17, utils/barsWarm.js). Under BARSTORE the store's warmers

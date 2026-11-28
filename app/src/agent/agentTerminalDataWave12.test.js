@@ -432,10 +432,11 @@ const TERMINAL_KEYWORDS = {
   RTG: {}, ANR: {}, MNA: {}, IDXC: {},
   EEH: { estimates: ['estimate revisions'] },
   SEG: { segments: ['revenue by segment', 'segment revenue', 'product revenue', 'revenue by product', 'revenue by region', 'geographic revenue', 'revenue mix'] },
-  FTD: { ftd: ['fails to deliver'] },
+  FTD: { ftd: ['fails to deliver', 'failures to deliver'] },          // #2983 added 'failures to deliver', which these words always named
 }
 const NOT_NAMED = { RTG: ['rating', 'score'], ANR: ['analysts', 'upgrades', 'downgrades', 'price target'], SEG: ['segments', 'business segments'],
-  MNA: ['mergers', 'acquisitions', 'm&a', 'takeover', 'acquired'], IDXC: ['index changes', 'added to the s&p', 'index history'], EEH: ['revisions'] }
+  MNA: ['mergers', 'acquisitions', 'm&a', 'takeover', 'acquired'], IDXC: ['index changes', 'added to the s&p', 'index history'], EEH: ['revisions'],
+  FTD: ['ftd', 'biggest fails', 'settlement fails'] }                 // bare FTD's market list (#2983) stays with the panel
 
 describe('routing words', () => {
   const realFetch = globalThis.fetch
@@ -446,7 +447,7 @@ describe('routing words', () => {
     const g = ownGroup()
     expect(g.wordsOnly && g.fillLast).toBe(true)
     expect(g.words).toEqual([])                                      // server-armed: empty until a capability registers
-    expect([...g.actions].sort()).toEqual([...ALL].sort())
+    expect([...g.actions].sort()).toEqual([...ALL, 'stock.edgarFeed', 'stock.congressTrades'].sort())   // wave 14 (2026-11-28) joined this group by action
     expect(g.domains).toEqual([])
     expect(g.id).toMatch(/^[a-z][a-zA-Z]{1,23}$/)
     expect(g.title.length).toBeLessThanOrEqual(160)                  // the server cuts a group title at 160 characters (turn.py validate_routing)

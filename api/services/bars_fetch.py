@@ -1509,7 +1509,9 @@ def _wm_derived_periods(ticker_up: str, tf: str, wm_last: int):
     # ⛔⛔ (delta review of #3001) a daily with a hole in the span derives NOTHING: deriving rewrote an EARLIER, completed
     # week/month from the holed daily over a correct stored row (`_wm_ahead_of_daily` checks only the last period)
     if not _wm_daily_contiguous(rows, start):
-        return None
+        _ls = _wm_listing_start(ticker_up, tf)
+        if not (_ls and _ls > start and _wm_daily_contiguous(rows, _ls)):
+            return None
     daily = _fmt_sqlite_bars(rows, "D", ticker_up)
     periods = _resample_weekly_iso(daily, ticker_up) if tf == "W" else _resample_monthly_iso(daily, ticker_up)
     return [p for p in periods if int(p["t"].replace("-", "")) >= int(wm_last)] or None
@@ -1557,8 +1559,14 @@ def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D
         if not periods or int(periods[-1]["t"].replace("-", "")) != _wm_key_of(tf, int(d_last)):
             return None
         by = {int(r[0]): tuple(r) for r in stored_rows}
-        if source == "stored" and _wm_ahead_of_daily(by.get(int(periods[-1]["t"].replace("-", ""))), periods[-1]):
+        # (review of #3023) on BOTH sources: a stored row holding trading the daily lacks is never served over or
+        # written over with the daily's partial bar
+        if _wm_ahead_of_daily(by.get(int(periods[-1]["t"].replace("-", ""))), periods[-1]):
             return None
+        _held0 = by.get(int(periods[0]["t"].replace("-", "")))
+        if _held0 is not None and not _wm_same_basis(
+                periods[0]["o"], _held0[1], ticker_up, _wm_period_start(tf, int(periods[0]["t"].replace("-", "")))):
+            return None                    # (follow-up to #3001) the daily is on another price basis than the W/M table
         todo = [p for p in periods if _wm_differs(by.get(int(p["t"].replace("-", ""))), p)]
         for p in periods:
             k = int(p["t"].replace("-", ""))
@@ -1572,6 +1580,44 @@ def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D
     if bars and len(rows) > max(int(bars), len(stored_rows)):
         rows = rows[-max(int(bars), len(stored_rows)):]
     return rows, rows[-1][0]
+
+
+#: one repair of a (ticker, hole) per this many seconds: the provider's answer for a past session does not change
+_DAILY_HOLE_REPAIR_TTL = 6 * 3600
+
+
+def _kick_daily_hole_repair(ticker_up: str, missing: list) -> bool:
+    """Fetch the stored daily's MISSING sessions (`missing`, YYYYMMDD) once, in the background, deduped, so the next
+    read derives W/M from a complete daily.
+    ⛔⛔ (follow-up to #3001) `_delta_daily` only fetches AFTER the daily's last bar, so nothing healed an INTERIOR hole:
+    after one whole-market poll-outage day every uncovered name's M first-miss paid the bounded synchronous provider
+    delta (`_wm_cold_behind`) for the rest of the month. Returns whether a repair was asked for."""
+    if not missing:
+        return False
+    lo, hi = min(missing), max(missing)
+    marker = f"dhole_{ticker_up}_{lo}_{hi}"
+    if cache.get(marker) is not None:
+        return False
+
+    def _repair(_t=ticker_up, _lo=lo, _hi=hi, _want=set(missing), _m=marker):
+        from api.services import massive, provider_fault_scope
+        f = f"{str(_lo)[:4]}-{str(_lo)[4:6]}-{str(_lo)[6:]}"
+        t = f"{str(_hi)[:4]}-{str(_hi)[4:6]}-{str(_hi)[6:]}"
+        with provider_fault_scope.scope() as sc:
+            raw = massive.get_agg_bars(_t, f, t)
+        got = [b for b in _massive_raw_to_iso(raw, _t) if int(b["t"].replace("-", "")) in _want]
+        if got:
+            _sqlite.put_bars(_t, "D", got, date_tf=True)
+        if got or sc.clean:                # answered (a fault is retried by a later read)
+            cache.set(_m, 1, ttl=_DAILY_HOLE_REPAIR_TTL)
+    try:
+        # never waited on (deadline 0); no free slot = nothing starts, a later read asks again
+        # ⛔ (review) the WARM share: the interactive `_date_delta_sem` is what this same request's synchronous delta
+        # (`_bounded_date_delta`) waits on
+        _bounded_job(f"dhole::{ticker_up}::{lo}::{hi}", _repair, 0.0, sem=_date_delta_warm_sem, slot_wait=0.0)
+    except Exception:                      # noqa: BLE001 — a repair never breaks a read
+        return False
+    return True
 
 
 def _wm_cold_behind(ticker_up: str, tf: str, tail, d_last) -> bool:
@@ -1590,6 +1636,16 @@ def _wm_cold_behind(ticker_up: str, tf: str, tail, d_last) -> bool:
             return False
         in_p = [r for r in drows if _wm_key_of(tf, int(r[0])) == key_d]
         complete = _wm_period_rows_complete(tf, key_d, in_p, int(d_last))
+        listing = None
+        if not complete:
+            # (review) a listing inside the period: its pre-listing sessions are not missing
+            listing = _wm_listing_start(ticker_up, tf)
+            if listing:
+                complete = _wm_period_rows_complete(tf, key_d, in_p, int(d_last), listing)
+        if not complete:
+            _have = {int(r[0]) for r in in_p}
+            _kick_daily_hole_repair(ticker_up, [d for d in _wm_period_sessions(tf, key_d, int(d_last), listing)
+                                                if d not in _have])
         if k == key_d:
             return (not complete) and float(tail[4]) != float(drows[-1][4])
         return not (complete and key_d == _wm_next_key(tf, k))
@@ -2469,12 +2525,13 @@ def _wm_period_end_ymd(tf: str, key: int) -> int:
     return int((nxt - timedelta(days=1)).strftime("%Y%m%d"))
 
 
-def _wm_period_rows_complete(tf: str, key: int, rows, d_last: int) -> bool:
-    """`rows` (the stored daily rows of the period `key`) are exactly the NYSE sessions from the period's start
-    through its end or the daily's tail, whichever is first: no hole at its start, inside, or at its end."""
+def _wm_period_sessions(tf: str, key: int, d_last: int, first=None) -> list:
+    """The NYSE sessions (YYYYMMDD) of the period `key` from its start (or the series' first session `first`, when it
+    is inside the period) through its end or `d_last`, whichever is first."""
     start = _wm_period_start(tf, key)
+    if first and start < int(first) <= _wm_period_end_ymd(tf, key):
+        start = int(first)
     end = min(_wm_period_end_ymd(tf, key), int(d_last))
-    have = sorted(int(r[0]) for r in rows)
     want = []
     s, e = str(start), str(end)
     d, last = datetime(int(s[:4]), int(s[4:6]), int(s[6:])), datetime(int(e[:4]), int(e[4:6]), int(e[6:]))
@@ -2482,7 +2539,110 @@ def _wm_period_rows_complete(tf: str, key: int, rows, d_last: int) -> bool:
         if _is_trading_day_ymd(d):
             want.append(int(d.strftime("%Y%m%d")))
         d += timedelta(days=1)
-    return bool(want) and have == want
+    return want
+
+
+def _wm_period_rows_complete(tf: str, key: int, rows, d_last: int, first=None) -> bool:
+    """`rows` (the stored daily rows of the period `key`) are exactly the NYSE sessions from the period's start (the
+    listing, `first`, when inside it) through its end or the daily's tail, whichever is first: no hole at its start,
+    inside, or at its end."""
+    want = _wm_period_sessions(tf, key, d_last, first)
+    return bool(want) and sorted(int(r[0]) for r in rows) == want
+
+
+#: (follow-up to #3001) two prices on the SAME basis are within this SPLIT-SIZED band of each other: a split or
+#: reverse split moves one side by its ratio (2x, 3x, 10x ...), while two opens of one period can differ by an ordinary
+#: move when one of them is a later session's (⛔ review: 41 of 2,408 stored W rows in a local store open >2% off the
+#: week's first daily open, the "held one early-week session" class; TSLA W 2026-09-18 = Friday's bar alone). A 2%
+#: tolerance kept those corrupt rows; this band only refuses what a split could have made.
+_WM_BASIS_MIN_RATIO = 0.6
+_WM_BASIS_MAX_RATIO = 1.6
+
+
+#: a price ratio this close to a declared split's ratio (or its inverse) is that split, not a move
+_WM_SPLIT_MATCH_TOL = 0.05
+
+
+def _wm_same_basis(a_price, b_price, ticker: str = None, since_ymd=None) -> bool:
+    """`a_price` and `b_price` are on the same price basis: their ratio is inside the split-sized band, and (with a
+    `ticker` and the compared period's first day `since_ymd`) not within `_WM_SPLIT_MATCH_TOL` of a split DECLARED in
+    that span: dated after `since_ymd` and on or before today (`bars_sanitize`'s cached corporate-action metadata, dated
+    the way `bars_sanitize._declared_after` dates it; never fetched on the serve path: a cold miss schedules its warm and
+    reads as "no split declared").
+    ⛔ (review of #3023) a 3:2 split is 1.5x, inside the band. ⛔⛔ (review of #3070) ONLY A SPLIT IN THE SPAN: the
+    metadata holds up to 40 HISTORICAL splits, and an old 3:2 (or 4:3, 5:4, a ~1.1 stock dividend) read as "another
+    basis" kept a partial-period tail that had merely moved by that ratio. Unknown (a zero or missing price) reads as the
+    same basis."""
+    try:
+        a, b = float(a_price), float(b_price)
+    except (TypeError, ValueError):
+        return True
+    if a <= 0 or b <= 0:
+        return True
+    ratio = a / b
+    if not (_WM_BASIS_MIN_RATIO <= ratio <= _WM_BASIS_MAX_RATIO):
+        return False
+    if ticker and since_ymd:
+        try:
+            from api.services import bars_sanitize
+            meta = bars_sanitize._meta_cached(ticker) or {}
+            s0 = str(int(since_ymd))
+            today = _wm_now_et().date().isoformat()
+            in_span = [(d, r) for d, r in bars_sanitize._declared_after(meta.get("splits") or (),
+                                                                        f"{s0[:4]}-{s0[4:6]}-{s0[6:]}")
+                       if str(d)[:10] <= today]
+            for _d, r in in_span:
+                r = float(r)
+                if r > 0 and abs(r - 1.0) > _WM_SPLIT_MATCH_TOL and (
+                        abs(ratio / r - 1.0) <= _WM_SPLIT_MATCH_TOL or abs(ratio * r - 1.0) <= _WM_SPLIT_MATCH_TOL):
+                    return False
+        except Exception:                  # noqa: BLE001 — the metadata unreadable: the band alone, as before
+            pass
+    return True
+
+
+def _wm_same_ohlc(a: dict, b: dict) -> bool:
+    try:
+        return all(abs(float(a[k]) - float(b[k])) <= 1e-9 for k in ("o", "h", "l", "c"))
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+#: how long the provider's answer "nothing traded before the stored daily's first bar" (or "it did") is held
+_WM_LISTING_PROOF_TTL = 24 * 3600
+
+
+def _wm_listing_start(ticker_up: str, tf: str = None):
+    """The series' first session (YYYYMMDD) when the PROVIDER'S daily proves nothing traded before the stored daily's
+    first bar (`_daily_traded_through`, #3011's fact): a listing, so the sessions before it are not expected in its
+    first period. None when it traded before (a shallow daily store), when the provider faulted, or while the proof
+    is not in yet: the answer is cached per (ticker, first bar) for `_WM_LISTING_PROOF_TTL`, and a miss starts ONE
+    background proof (deduped, the warm share) and reads as None now, so the serve chokepoint never waits on a provider.
+    ⛔ (review of #3023) the two stores' start dates were the earlier proof: a shallow daily beside an equally shallow
+    W/M table read as a listing."""
+    try:
+        first_d = _sqlite.get_first_ts(ticker_up, "D")
+    except Exception:                      # noqa: BLE001
+        return None
+    if not first_d:
+        return None
+    first_d = int(first_d)
+    key = f"wmlisting_{ticker_up}_{first_d}"
+    hit = cache.get(key)
+    if hit is not None:
+        return first_d if hit else None
+
+    def _prove(_t=ticker_up, _first=first_d, _key=key):
+        s0 = str(_first)
+        through = (datetime(int(s0[:4]), int(s0[4:6]), int(s0[6:])) - timedelta(days=1)).strftime("%Y-%m-%d")
+        traded = _daily_traded_through(_t, through)
+        if traded is not None:             # a fault proves nothing: no cache, a later read asks again
+            cache.set(_key, not traded, ttl=_WM_LISTING_PROOF_TTL)
+    try:
+        _bounded_job(f"wmlisting::{ticker_up}::{first_d}", _prove, 0.0, sem=_date_delta_warm_sem, slot_wait=0.0)
+    except Exception:                      # noqa: BLE001
+        pass
+    return None
 
 
 def _wm_next_key(tf: str, key: int) -> int:
@@ -2519,6 +2679,7 @@ def _reconcile_developing_period(ticker: str, tf: str, out_rows: list[dict]) -> 
     try:
         d_last = int(kept[-1][0])
         out = list(out_rows)
+        listing = None                     # read only when a period is incomplete (`_wm_listing_start`)
         for p in derived:
             k = int(p["t"].replace("-", ""))
             tail = int(out[-1]["t"].replace("-", ""))
@@ -2526,12 +2687,30 @@ def _reconcile_developing_period(ticker: str, tf: str, out_rows: list[dict]) -> 
                 continue
             in_p = [r for r in kept if _wm_key_of(tf, int(r[0])) == k]
             complete = _wm_period_rows_complete(tf, k, in_p, d_last)
+            if not complete and listing is None:
+                listing = _wm_listing_start(ticker, tf) or 0
+            if not complete and listing:
+                complete = _wm_period_rows_complete(tf, k, in_p, d_last, listing)
             if k == tail:
-                if complete and (p.get("v") or 0) > (out[-1].get("v") or 0):
+                # ⛔ (follow-up to #3001) MORE VOLUME IS NEWER, with two exceptions. (a) The stored bar IS the
+                # daily-derived bar but for volume: a vendor correction with LESS volume; it is kept. (b) Another price
+                # basis (outside the split-sized band): a reverse split adjusts the W/M side and leaves the unadjusted
+                # daily with more volume; replacing it is a scale jump. ⛔⛔ (review) NOT "the same close": a tail
+                # written from a PARTIAL period ends on the same last session, and it must be replaced.
+                if (complete and (p.get("v") or 0) > (out[-1].get("v") or 0)
+                        and not _wm_same_ohlc(p, out[-1])
+                        and _wm_same_basis(p.get("o"), out[-1].get("o"), ticker, _wm_period_start(tf, k))):
                     out[-1] = p
                 continue
             if k != _wm_next_key(tf, tail) or not complete:
                 break
+            # ⛔ (review of #3023) the series' last close against the DAILY's own close before the new period, not
+            # the new period's open: a genuine >60% gap on a new month's first session (a buyout, a biotech) is the
+            # same basis by construction and appends; a daily on another basis than the table (a split) does not
+            _prev = [r for r in kept if int(r[0]) < _wm_period_start(tf, k)]
+            _ref = _prev[-1][4] if _prev else p.get("o")
+            if not _wm_same_basis(_ref, out[-1].get("c"), ticker, _wm_period_start(tf, tail)):
+                break                      # the daily on another price basis than the series: never appended
             out.append(p)
         return out
     except Exception:                      # noqa: BLE001 — the store as it is
@@ -5084,6 +5263,62 @@ def warm_ticker_daily_deep(ticker: str, need_before_ymd: int | None = None) -> b
         return False
 
 
+def _record_history_complete_if_proven(ticker_up: str, tf: str, written: int, clean: bool = False) -> bool:
+    """After a deep warm wrote `written` rows: when that FULL deep answer held fewer rows than the deep target and the
+    series is not pinned to the vendor's floor (a refused graft looks the same as a short answer there), the series
+    starts at its first stored bar. Persist it (`history_complete`), so a young listing reads complete after a restart.
+    ⛔ (review of #3053, M2b) ONLY on a CLEAN answer (`clean`: no provider fault noted during the warm,
+    `provider_fault_scope`): a faulted call returns short or empty and would prove a shallow store whole. And never
+    against a cached listing date: a first bar more than a week after the listing is a shallow store."""
+    try:
+        from api.services import deep_history_warm as _dhw, history_complete as _hc
+        tfu = (tf or "D").upper()
+        if not clean or written <= 0 or tfu not in _dhw._DEEP_TARGET or _dhw._already_deep(ticker_up, tfu):
+            return False
+        if _dhw._floor_pinned(ticker_up, tfu) or written >= _dhw._DEEP_TARGET[tfu]:
+            return False
+        first = _sqlite.get_first_ts(ticker_up, tfu)
+        if not first:
+            return False
+        from api.services import bars_sanitize as _bsan
+        ipo = str((_bsan._META_CACHE.get(_bsan._META_KEY.format(ticker_up)) or {}).get("ipo") or "")[:10]
+        if len(ipo) == 10:
+            s0 = str(int(first))
+            first_d = datetime(int(s0[:4]), int(s0[4:6]), int(s0[6:])).date()
+            if first_d > datetime.strptime(ipo, "%Y-%m-%d").date() + timedelta(days=7):
+                return False
+        _hc.record(ticker_up, tfu, int(first), source="warm")
+        return True
+    except Exception:                      # noqa: BLE001 — no proof is the safe answer
+        return False
+
+
+def kick_history_deep_warm(ticker: str, tf: str) -> bool:
+    """The `/api/bars-history` backfill for a series not known complete: `warm_ticker_deep(T, tf)` for D, W AND M, once
+    per (ticker, tf) per `_DEEPFILL_TTL`, on the deep-fill semaphore, deduped while in flight, never waited on.
+    ⛔⛔ (review of #3053, M1) THE MARKER IS SET ONLY ONCE A SLOT IS HELD: `kick_snapshot_warm` sets its 6 h marker
+    before taking `_deepfill_sem`, so a warm dropped for want of a slot blocked the next six hours of asks (the #2962 F1
+    pattern); and it warmed the DAILY alone, so W/M never converged. After the warm, the persisted proof
+    (`_record_history_complete_if_proven`). Returns whether a warm was asked for."""
+    tu, tfu = (ticker or "").strip().upper(), (tf or "D").upper()
+    if not tu or tfu not in ("D", "W", "M"):
+        return False
+    marker = f"histwarm_{tu}_{tfu}"
+    if cache.get(marker) is not None:
+        return False
+
+    def _warm(_t=tu, _tf=tfu, _m=marker):
+        cache.set(_m, 1, ttl=_DEEPFILL_TTL)          # the slot is held: from here the warm runs
+        with _provider_fault_scope.scope() as sc:
+            written = warm_ticker_deep(_t, _tf)
+        _record_history_complete_if_proven(_t, _tf, written, clean=sc.clean)
+    try:
+        _bounded_job(f"histwarm::{tu}::{tfu}", _warm, 0.0, sem=_deepfill_sem, slot_wait=0.0)
+    except Exception:                      # noqa: BLE001
+        return False
+    return True
+
+
 def warm_ticker_deep(ticker: str, tf: str) -> int:
     """Fetch + persist a ticker's FULL D/W/M history (deep: Massive + the yfinance
     pre-2003 graft) into SQLite, SYNCHRONOUSLY. Returns the row count written, 0 on
@@ -5287,6 +5522,39 @@ _cold_bg_pool = _BarsWarmExecutor(max_workers=_COLD_FETCH_CONCURRENCY,
 _cold_bg_inflight: set[str] = _roles.LeaderOnlySet(what="cold bg fetch")
 _cold_bg_lock = _threading.Lock()
 _COLD_BG_QUEUE_MAX = _COLD_FETCH_CONCURRENCY * 4   # running + a small queue; drop beyond
+#: key -> the in-flight cold job's done-Event, so a second asker of the same key waits on the SAME job.
+_cold_bg_done: dict = {}
+#: at most this many request threads wait on a cold job at once (`BARS_COLD_WAITERS_MAX`, default 8): past it a cold
+#: ask answers the warming 503 at once, as before, so a scan of obscure tickers cannot park the request pool.
+_cold_waiters = _threading.BoundedSemaphore(max(1, int(_os.environ.get("BARS_COLD_WAITERS_MAX", "8"))))
+
+
+def _empty_is_suspect(ticker: str, tf: str) -> bool:
+    """During RTH, is an EMPTY provider answer for (ticker, tf) implausible? True when the store already holds rows for
+    it or it is in `bars_prewarm._LIQUID_SAMPLE`: such a symbol has bars now, so "nothing" is the provider failing."""
+    try:
+        if not _is_market_open():
+            return False
+        from api.services import bars_prewarm as _bp
+        if (ticker or "").upper() in _bp._LIQUID_SAMPLE:
+            return True
+        return _sqlite.get_last_ts((ticker or "").upper(), tf) is not None
+    except Exception:                      # noqa: BLE001 — unknown: not a failure
+        return False
+
+
+def _cold_first_wait_s() -> float:
+    """How long a cold request waits for its own background fetch before answering the warming 503 (2026-11-28).
+
+    ⛔⛔ MEASURED (zo A/B 46185652784 + a pod probe): a cold small cap's whole provider fetch + validation takes
+    40-110 ms, yet the cold path answered EVERY first ask with a 503 and a 3 s re-poll, so the first chart came on
+    the second ask at the earliest (p50 2.8 s on the shown tf). The request now waits up to this long (default
+    0.9 s, `BARS_COLD_FIRST_WAIT_S`; 0 = the old never-wait) and serves the rows the job just wrote. Bounded: the job
+    is the same bounded, deduped pool job; a slow provider still sheds at the deadline and lands for the re-poll."""
+    try:
+        return max(0.0, float(_os.environ.get("BARS_COLD_FIRST_WAIT_S", "0.9")))
+    except ValueError:
+        return 0.9
 
 
 from api.services.provider_fault_scope import note as _note_provider_fault  # noqa: E402
@@ -5384,19 +5652,24 @@ def _do_cold_fetch(ticker_up: str, tf: str, bars: int, date_tf: bool) -> None:
         _lg.warning("[bars] cold bg fetch failed %s tf=%s: %s", ticker_up, tf, e)
 
 
-def _kick_cold_fetch(ticker_up: str, tf: str, bars: int, date_tf: bool) -> None:
+def _kick_cold_fetch(ticker_up: str, tf: str, bars: int, date_tf: bool):
     """Submit a deduped cold fetch to the bounded bg pool (drop past the queue cap so a
     fresh-browser scan of obscure tickers can't pile up unbounded work). A key every
-    provider already answered "nothing" for is not re-asked until its TTL lapses."""
+    provider already answered "nothing" for is not re-asked until its TTL lapses.
+    Returns the job's done-Event (the in-flight one for a deduped ask), or None when no job runs for this ask."""
     if cold_negative(ticker_up, tf):
-        return
+        return None
     if _roles.defer_to_leader("cold-fetch", f"{ticker_up}_{tf}"):
-        return                             # a follower: the leader fetches; this request sheds as before
+        return None                        # a follower: the leader fetches; this request sheds as before
     key = f"{ticker_up}_{tf}"
     with _cold_bg_lock:
-        if key in _cold_bg_inflight or len(_cold_bg_inflight) >= _COLD_BG_QUEUE_MAX:
-            return
+        if key in _cold_bg_inflight:
+            return _cold_bg_done.get(key)
+        if len(_cold_bg_inflight) >= _COLD_BG_QUEUE_MAX:
+            return None
         _cold_bg_inflight.add(key)
+        done = _threading.Event()
+        _cold_bg_done[key] = done
 
     def _job():
         try:
@@ -5404,11 +5677,16 @@ def _kick_cold_fetch(ticker_up: str, tf: str, bars: int, date_tf: bool) -> None:
         finally:
             with _cold_bg_lock:
                 _cold_bg_inflight.discard(key)
+                _cold_bg_done.pop(key, None)
+            done.set()
     try:
         _cold_bg_pool.submit(_job)
     except Exception:
         with _cold_bg_lock:
             _cold_bg_inflight.discard(key)
+            _cold_bg_done.pop(key, None)
+        return None
+    return done
 
 
 # ── The one place a REQUEST thread may wait on a provider ────────────────────
@@ -6702,9 +6980,22 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
             # fetch lands. After the Phase-3 universe warm, cold misses are rare (a
             # brand-new listing); this keeps even those off the request thread entirely.
             _mark_serve("cold-bg")
-            _kick_cold_fetch(ticker_up, tf, bars, date_tf)
+            _cold_done = _kick_cold_fetch(ticker_up, tf, bars, date_tf)
             _cold_shed = True   # reuse the warming-503 return path below
             raw = None
+            # ⭐ (2026-11-28) WAIT BRIEFLY FOR THE JOB ITSELF (`_cold_first_wait_s`): a cold provider fetch is
+            # usually ~0.1 s, so the rows it writes ARE the first answer; past the wait, the warming 503 as before.
+            _cw = _cold_first_wait_s()
+            if _cold_done is not None and _cw > 0 and _cold_waiters.acquire(blocking=False):
+                try:
+                    _landed = _cold_done.wait(timeout=_bounded_wait(_cw))
+                finally:
+                    _cold_waiters.release()
+                if _landed:
+                    _cold_rows = read_newest(ticker_up, tf, bars)
+                    if _cold_rows:
+                        _mark_serve("cold-wait")
+                        result_bars = _fmt_sqlite_bars(_cold_rows, tf, ticker_up)
 
             try:
                 if raw:
@@ -6718,7 +7009,7 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
                 # Slice to the requested count for the response. We stored ALL
                 # fetched bars in SQLite above (so future larger requests don't
                 # have to refetch), but the caller only needs `bars` count back.
-                result_bars = raw[-bars:] if raw else []
+                result_bars = raw[-bars:] if raw else result_bars    # the cold wait's rows, or []
                 # First-fetch path serves `raw` directly (not via _fmt_sqlite_bars),
                 # so normalize D/W/M here too — this is the deep-history load where
                 # recycled-ticker / split-gap issues first surface.
@@ -6944,13 +7235,30 @@ def fetch_with_validation(
             best_stale = (sess, payload, source)
         return None
 
+    def _ask(fn):
+        """(payload, clean): the source's answer and whether it faulted while answering. ⛔⛔ (2026-11-28) A CLEAN
+        EMPTY answer is "this symbol has no bars here", NOT a source failure: counted as one, every no-data symbol a
+        scan opened (warrants, units, preferreds) pushed Massive under the breaker's 95% and turned it off for EVERY
+        cold intraday fetch (measured: `all sources failed validation` for every cold small cap on bars-api)."""
+        with _provider_fault_scope.scope() as _sc:
+            out = fn()
+        return out, _sc.clean
+
+    def _record(source, payload, clean, valid):
+        if payload or not clean:
+            _scb.record_attempt(source, success=valid)
+        elif _empty_is_suspect(ticker, tf):
+            # (review of #3111) during RTH a clean EMPTY answer for a symbol that HAS stored rows here, or is in the
+            # always-liquid sample, is not "no bars": it is how a provider answering empty-for-everything looks.
+            _scb.record_attempt(source, success=False)
+
     # Primary: Massive
-    if _scb.is_ok("massive"):
+    if _scb.try_probe("massive"):
         try:
-            payload = _fetch_intraday_massive(ticker, tf, bars)
+            payload, _clean = _ask(lambda: _fetch_intraday_massive(ticker, tf, bars))
             valid = (validate_for(payload) if validate_for
                      else _payload_passes_validation(payload, prior_close))
-            _scb.record_attempt("massive", success=valid)
+            _record("massive", payload, _clean, valid)
             if valid:
                 chosen = _accept(payload)
                 if chosen is not None:
@@ -6964,12 +7272,12 @@ def fetch_with_validation(
         _note_provider_fault()       # breaker open: the source was never asked
 
     # FMP — intraday timeframes only
-    if tf in ("1", "5", "15", "30", "60") and _scb.is_ok("fmp"):
+    if tf in ("1", "5", "15", "30", "60") and _scb.try_probe("fmp"):
         try:
-            payload = _fetch_intraday_fmp(ticker, tf, bars)
+            payload, _clean = _ask(lambda: _fetch_intraday_fmp(ticker, tf, bars))
             valid = (validate_for(payload) if validate_for
                      else _payload_passes_validation(payload, prior_close))
-            _scb.record_attempt("fmp", success=valid)
+            _record("fmp", payload, _clean, valid)
             if valid and not _payload_has_extended_hours(payload):
                 fmp_rth = payload          # RTH-only: yfinance first, this only if it fails
             elif valid:
@@ -6985,12 +7293,12 @@ def fetch_with_validation(
         _note_provider_fault()       # breaker open: the source was never asked
 
     # yfinance fallback (split-adjusted, includes premarket)
-    if _scb.is_ok("yfinance"):
+    if _scb.try_probe("yfinance"):
         try:
-            payload = _fetch_intraday_yfinance(ticker, tf, bars)
+            payload, _clean = _ask(lambda: _fetch_intraday_yfinance(ticker, tf, bars))
             valid = (validate_for(payload) if validate_for
                      else _payload_passes_validation(payload, prior_close))
-            _scb.record_attempt("yfinance", success=valid)
+            _record("yfinance", payload, _clean, valid)
             if valid:
                 chosen = _accept(payload, "yfinance")
                 if chosen is not None:

@@ -134,6 +134,27 @@ describe('F5 the view MODE (owner, 2026-11-27: instant scanning zoomed out 2014-
     expect(viewParity(locked({ fromRight: 2900, toRight: -100 }), locked(atLock), D)).toBe('ok')   // the lock frames the switch, not the front's frame
     expect(viewParity(locked(atLock), locked({ fromRight: 2850.4, toRight: -149.6 }), D)).toBe('ok')
   })
+  // (2026-11-28, zo-m1-arrows: 23 of 24 presses had one chart refuse 'view-frame') A LOCK WIDER THAN AN AXIS HOLDS: the
+  // library clamps a range to plotWidthPx / 0.1 - 1 bars keeping its right edge, and the hidden chart's axis is its own
+  // symbol's (its price labels: 402 px against the front's 406). The production case, from the sweep's view log: the lock
+  // is 4,059 bars (the front's 406 px axis holds exactly that), the hidden chart on 402 px holds 4,019.
+  const zl = { anchorFrac: 4023.44 / 4059, width: 4059, tf: '1', top: null, bottom: null }
+  const zo = (fromRight, plotWidthPx) => locked({ fromRight, toRight: -35.56 }, { plotWidthPx, rows: 40000 }, zl)
+  const M1 = { tf: '1' }
+  it('A1 flips a zoomed-out lock drawn on a narrower axis: exactly the frame the normal switch draws on that axis', () => {
+    expect(viewParity(zo(4023.44, 406), zo(3983.44, 402), M1)).toBe('ok')
+    expect(viewParity(zo(4023.44, 406), zo(4023.44, 406), M1)).toBe('ok')                 // the same axis: unchanged
+  })
+  it.each([
+    ['the shadow framed for the OLD (front) plot width on its narrower axis', zo(4023.44, 406), zo(4023.44, 402)],
+    ['a frame short of the clamp by more than half a bar', zo(4023.44, 406), zo(3982.8, 402)],
+    ['a frame on a narrower axis past the right edge the lock gives', zo(4023.44, 406), locked({ fromRight: 3983.44, toRight: -34.9 }, { plotWidthPx: 402, rows: 40000 }, zl)],
+    ['a narrower frame on an axis that holds the whole lock', zo(4023.44, 406), zo(3983.44, 410)],
+  ])('A2 refuses view-frame: %s', (_n, f, sh) => { expect(viewParity(f, sh, M1)).toBe('view-frame') })
+  it.each([
+    ['view-lock', zo(4023.44, 406), meta({ fromRight: 3983.44, toRight: -35.56 }, { plotWidthPx: 402, rows: 40000 })],               // unlocked
+    ['view-lock', zo(4023.44, 406), locked({ fromRight: 3983.44, toRight: -35.56 }, { plotWidthPx: 402, rows: 40000 }, { ...zl, width: 4019 })],   // another lock
+  ])('A3 the axis rule never opens another pair: %s', (why, f, sh) => { expect(viewParity(f, sh, M1)).toBe(why) })
   it.each([
     ['view-lock', locked(atLock), meta(atLock)],                                                     // the hidden chart holds no lock
     ['view-lock', locked(atLock), locked(atLock, {}, { ...lock, anchorFrac: 0.9 })],                 // another lock
@@ -143,6 +164,14 @@ describe('F5 the view MODE (owner, 2026-11-27: instant scanning zoomed out 2014-
     ['view-short', locked(atLock), locked(atLock, { rows: 2000 })],                                  // its history does not reach the frame's left edge
     ['replay', locked(atLock), locked(atLock, { replay: { mode: true } })],                          // a bar-by-bar replay is running
   ])('refuses %s', (why, f, sh) => { expect(viewParity(f, sh, D)).toBe(why) })
+  // ⭐ (2026-11-28) 'view-short' IS THE LAST CHECK: a short hidden chart that differs in anything else answers THAT
+  // difference, so a 'view-short' means shortness was the only one (useDoubleBuffer flips a proved-whole short shadow on it)
+  it.each([
+    ['view-frame', locked(atLock), locked({ fromRight: 2800, toRight: -200 }, { rows: 2000 })],
+    ['view-lock', locked(atLock), meta(atLock, { rows: 2000 })],
+    ['view-lock', locked(atLock), locked(atLock, { rows: 2000 }, { ...lock, anchorFrac: 0.9 })],
+    ['replay', locked(atLock), locked(atLock, { rows: 2000, replay: { mode: true } })],
+  ])('a short hidden chart that also differs answers %s, never view-short', (why, f, sh) => { expect(viewParity(f, sh, D)).toBe(why) })
   it('a lock captured on another timeframe does not frame the switch (the pin does), but the hidden chart must still hold it', () => {
     const wk = { ...lock, tf: 'W' }
     expect(viewParity(locked({ fromRight: 152, toRight: -8 }, {}, wk), locked({ fromRight: 152, toRight: -8 }, {}, wk), D)).toBe('ok')

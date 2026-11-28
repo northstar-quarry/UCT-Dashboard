@@ -27,6 +27,7 @@ import MarketDividendsPanel from './MarketDividendsPanel'
 import DividendCalendarPanel from './DividendCalendarPanel'
 import { DVD_MARKET_SOURCE, DVD_MARKET_URL } from './marketDividendsModel'
 import { colourLiteralsIn } from '../__tests__/themeScope'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -58,11 +59,12 @@ function serve(body) {
     return hit instanceof Error ? Promise.reject(hit) : Promise.resolve(hit)
   })
 }
-function renderPanel(el = <MarketDividendsPanel />, { code = null, rerun = vi.fn(), run = vi.fn(), setFreshness = vi.fn() } = {}) {
+function renderPanel(el0 = <MarketDividendsPanel />, { code = null, rerun = vi.fn(), run = vi.fn(), setFreshness = vi.fn(), saved = null, publishRows = vi.fn() } = {}) {
+  const el = saved ? <ViewHost saved={saved}>{el0}</ViewHost> : el0
   const view = render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <PanelFreshnessContext.Provider value={setFreshness}>
-        <PanelListContext.Provider value={{ open: vi.fn(), run, rerun, publish: vi.fn(), publishRows: vi.fn() }}>
+        <PanelListContext.Provider value={{ open: vi.fn(), run, rerun, publish: vi.fn(), publishRows }}>
           {code ? <TerminalPanelContext.Provider value={{ code, density: 'comfortable', inset: true }}>{el}</TerminalPanelContext.Provider> : el}
         </PanelListContext.Provider>
       </PanelFreshnessContext.Provider>
@@ -289,5 +291,35 @@ describe('DVD MARKET accessibility', () => {
     const failed = renderPanel()
     await screen.findByTestId('terminal-dvd-market-error')
     await expectNoAxeViolations(failed.container)
+  })
+})
+
+describe('DVD MARKET sorts and picks columns, kept with the board (polish pass 2)', () => {
+  const firstCells = () => within(screen.getByTestId('terminal-dvd-market-this')).getAllByTestId('terminal-dvd-market-row').map((tr) => cells(tr)[0])
+  it('days stay soonest first; a header sorts within each day; sort and hidden columns survive a remount', async () => {
+    serve(BODY())
+    const saved = savedView()
+    const publishRows = vi.fn()
+    renderPanel(<MarketDividendsPanel />, { saved, publishRows })
+    await screen.findByTestId('terminal-dvd-market-this')
+    expect(firstCells()).toEqual(['QQZAA Quarry Works', 'QQZC', 'QQZFF Quarry Works'])
+    expect(saved.view).toBeNull()
+    const sortStock = () => fireEvent.click(screen.getAllByTestId('terminal-dvd-market-sort-stock')[0])
+    sortStock()
+    sortStock()
+    expect(firstCells()).toEqual(['QQZC', 'QQZAA Quarry Works', 'QQZFF Quarry Works'])
+    expect(publishRows).toHaveBeenLastCalledWith(['$QQZC', '$QQZA', '$QQZF', '$QQZB', '$QQZE', '$QQZD'])
+    fireEvent.click(screen.getByTestId('terminal-dvd-market-columns'))
+    expect(screen.getByTestId('terminal-dvd-market-columns-col-stock').disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('terminal-dvd-market-columns-col-paid'))
+    cleanup()
+    serve(BODY())
+    renderPanel(<MarketDividendsPanel />, { saved })
+    await screen.findByTestId('terminal-dvd-market-this')
+    expect(firstCells()).toEqual(['QQZC', 'QQZAA Quarry Works', 'QQZFF Quarry Works'])
+    const thisWeek = screen.getByTestId('terminal-dvd-market-this')
+    expect([...thisWeek.querySelectorAll('thead th')].map((th) => th.textContent)).toEqual(['Stock▼', 'Cash'])
+    expect(thisWeek.getAttribute('aria-label')).toContain('each day sorted by the column header')
+    expect(within(screen.getByTestId('terminal-dvd-market-splits')).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Stock', 'Split'])
   })
 })

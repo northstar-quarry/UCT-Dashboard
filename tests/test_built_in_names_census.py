@@ -437,7 +437,9 @@ def test_a_drawing_word_does_not_take_a_held_name_past_its_refusal(conv, clean_e
     for e in plain:
         for words in (f"draw {e['name']} with a label on the last bar", f"{e['name']} as a table",
                       f"plot the {e['name']} and draw a line at zero"):
-            assert sc.wants_script(words), words
+            # ⭐ E105 (2026-11-28): "table" takes the formula turn first now (a formula holds a chart table), so it is no
+            # script word; the held name is refused by name on that turn too, which is what this rail holds
+            assert sc.wants_script(words) is ("table" not in words), words
             assert conv.door_answers_by_name(words, CHART) is True, words
             client = model([])
             r = conv.converse(words, user_id="u1", view=empty_view(0), chart=CHART, accepts=OFFERS + ["script"])

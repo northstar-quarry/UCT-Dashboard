@@ -24,6 +24,7 @@ import jsonFetcher from '../../../utils/jsonFetcher'
 import { PanelFreshnessContext, PanelListContext, TerminalPanelContext } from '../../../components/terminal'
 import CorporateActionsPanel, { CACT_CODE, CACT_ROWS_SHOWN, CACT_SOURCE, cactNamesUrl, cactUrl, heldAtWords } from './CorporateActionsPanel'
 import { colourLiteralsIn } from '../__tests__/themeScope'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
 const URL = '/api/research/corporate-actions/ZZA'
@@ -68,8 +69,9 @@ function serve(routes) {
 }
 const asked = () => [...new Set(jsonFetcher.mock.calls.map(([url]) => url))]
 
-function tree(props, { open, run, setFreshness, code }) {
-  const panel = <CorporateActionsPanel {...props} />
+function tree(props, { open, run, setFreshness, code, saved = null }) {
+  const bare = <CorporateActionsPanel {...props} />
+  const panel = saved ? <ViewHost saved={saved}>{bare}</ViewHost> : bare
   return (
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <PanelFreshnessContext.Provider value={setFreshness}>
@@ -80,8 +82,8 @@ function tree(props, { open, run, setFreshness, code }) {
     </SWRConfig>
   )
 }
-function renderPanel(props = { sym: 'zza' }, { open = vi.fn(), run = vi.fn(), setFreshness = vi.fn(), code = null } = {}) {
-  const ctx = { open, run, setFreshness, code }
+function renderPanel(props = { sym: 'zza' }, { open = vi.fn(), run = vi.fn(), setFreshness = vi.fn(), code = null, saved = null } = {}) {
+  const ctx = { open, run, setFreshness, code, saved }
   const view = render(tree(props, ctx))
   return { ...ctx, rerender: (next) => view.rerender(tree(next, ctx)) }
 }
@@ -464,5 +466,31 @@ describe('CACT accessibility', () => {
     renderPanel()
     await screen.findByTestId('terminal-cact-error')
     await expectNoAxeViolations(document.body.firstElementChild)
+  })
+})
+
+describe('CACT dividends sort, kept with the board (polish pass 2)', () => {
+  const dates = () => bodyRows('terminal-cact-dividends').map((c) => c[0])
+  it('newest ex-date first is the default; a header sorts; the sort survives a remount; both columns stay', async () => {
+    serve({ [URL]: held(), [NAMES]: { status: 'none' } })
+    const saved = savedView()
+    renderPanel({ sym: 'zza' }, { saved })
+    await screen.findByTestId('terminal-cact-dividends')
+    const newestFirst = dates()
+    expect(saved.view).toBeNull()
+    fireEvent.click(screen.getByTestId('terminal-cact-dividends-sort-amount'))
+    expect(bodyRows('terminal-cact-dividends').map((c) => c[1])[0]).toContain('0.25')
+    const sorted = dates()
+    expect(sorted).toEqual([newestFirst[2], newestFirst[0], newestFirst[1]])
+    expect(screen.queryByTestId('terminal-cact-columns')).toBeNull()
+    expect(bodyRows('terminal-cact-splits')).toHaveLength(2)
+    cleanup()
+    serve({ [URL]: held(), [NAMES]: { status: 'none' } })
+    renderPanel({ sym: 'zza' }, { saved })
+    await screen.findByTestId('terminal-cact-dividends')
+    expect(dates()).toEqual(sorted)
+    expect(screen.getByTestId('terminal-cact-dividends').getAttribute('aria-label')).toContain('sorted by the column header')
+    expect(within(screen.getByTestId('terminal-cact-dividends')).getAllByRole('columnheader').map((h) => h.textContent))
+      .toEqual(['Ex-date', 'Per share, split-adjusted▼'])
   })
 })

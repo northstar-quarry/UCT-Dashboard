@@ -23,7 +23,7 @@ import { ABSENT, BY_CODE, RETIRED, isCode } from './functions'
 import { RESERVED_WORDS } from './grammar'
 import { URL_OWNING_PANELS, panelNameFor } from './panels'
 import {
-  MAX_CHANNELS, MAX_VISIBLE, activeChannelOf, addChannel, applyChannelSym, isCompatChannel, isLinkable, newPanelId,
+  MAX_CHANNELS, AUTO_VISIBLE, activeChannelOf, addChannel, applyChannelSym, isCompatChannel, isLinkable, newPanelId,
   normalizeLayout, panelSym, sameBoardName,
 } from './boardModel'
 import { STARTER_ABOUT_MAX, STARTER_BOARDS } from './starterBoards'
@@ -107,8 +107,8 @@ export function stockBoardProblems(board, others = [], starters = STARTER_BOARDS
     if (name && sameBoardName(s?.name, name)) out.push(`${label}: the name is a market board's`)
   }
   const codes = Array.isArray(board.codes) ? board.codes : []
-  if (codes.length < 1 || codes.length > MAX_VISIBLE) {
-    out.push(`${label}: a board holds 1 to ${MAX_VISIBLE} panels, this one names ${codes.length}`)
+  if (codes.length < 1 || codes.length > AUTO_VISIBLE) {
+    out.push(`${label}: a board holds 1 to ${AUTO_VISIBLE} panels, this one names ${codes.length}`)
   }
   const seen = new Set()
   for (const code of codes) {

@@ -177,7 +177,7 @@ FAMILIES: dict[str, Family] = {
         ("/api/bars", "/api/bars-history", "/api/bars-today-pack", "/api/barspack",
          "/api/intradaypack", "/api/intraday-update", "/api/live-prices",
          "/api/snapshot", "/api/movers", "/api/extended-movers", "/api/chart",
-         "/api/chart-markers", "/api/ticker-search", "/api/ticker-meta",
+         "/api/chart-markers", "/api/ticker-search", "/api/ticker-universe", "/api/ticker-meta",
          "/api/ticker-logo", "/api/ticker-ipo", "/api/ticker-types", "/api/logos",
          "/api/quote-of-the-day", "/api/market-calendar", "/api/massive",
          "/api/provenance", "/api/etf", "/api/single-stock-etfs", "/api/delisted",

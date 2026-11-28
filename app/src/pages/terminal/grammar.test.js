@@ -122,7 +122,7 @@ describe('V6b / V16 / V18 rules', () => {
     expect(echo.text).toContain('(leaves Terminal)')
     // A sampled GROUP of the other newly-flagged doors — each is a `door` with no panel/surface
     // alternative, so it is unconditionally "leaves Terminal" once a security is or isn't present.
-    for (const code of ['GEX', 'LIVE', 'DASH', 'CHRT', 'FORM', 'DESK', 'JRNL', 'NB', 'COMM']) {
+    for (const code of ['LIVE', 'DASH', 'CHRT', 'FORM', 'DESK', 'JRNL', 'NB', 'COMM']) {
       const variant = BY_CODE[code].market
       expect(variant?.door, code).toBeTruthy()
       expect(variant.leavesTerminal, code).toBe(true)

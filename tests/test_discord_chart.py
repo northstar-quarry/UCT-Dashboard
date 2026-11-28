@@ -1490,7 +1490,7 @@ def test_fetch_ticker_choices_uses_the_dashboards_search_and_never_raises(monkey
     real = inspect.signature(ts.ticker_search)
     seen = {}
 
-    def fake(q, limit, type, uct_session=None):
+    def fake(q, limit, type, uct_session=None, response=None):
         seen.update(q=q, limit=limit, type=type)
         return {"results": [{"ticker": "NVDA", "name": "NVIDIA Corp"}, {"ticker": "NVAX", "name": None}]}
     # The stand-in carries the REAL signature. The old `lambda q, limit` matched the call site
@@ -1505,11 +1505,12 @@ def test_fetch_ticker_choices_uses_the_dashboards_search_and_never_raises(monkey
     # signatures instead of arguments. An in-process caller (this one) passes no
     # cookie and therefore sees no breadth rows, which is correct: those symbol
     # names are the enumeration half of paid data.
+    # ⚠️ (8ebfd5bd4c) and `response`: the route names the universe version on it; an in-process caller passes none.
     assert set(inspect.signature(fake).parameters) == set(real.parameters)
     monkeypatch.setattr(ts, "ticker_search", fake)
     assert rt.fetch_ticker_choices("NV") == [{"name": "NVDA - NVIDIA Corp", "value": "NVDA"}, {"name": "NVAX", "value": "NVAX"}]
     assert all(not hasattr(v, "default") for v in seen.values()), "a Query() object reached the search"
-    def boom(q, limit, type, uct_session=None):
+    def boom(q, limit, type, uct_session=None, response=None):
         raise RuntimeError("universe missing")
     monkeypatch.setattr(ts, "ticker_search", boom)
     assert rt.fetch_ticker_choices("NV") == []

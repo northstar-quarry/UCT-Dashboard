@@ -18,7 +18,7 @@
 // The two blocks fail apart: one is drawn while the other says why it is missing.
 //
 // WIDTH. Two two-column tables, which fit a 340px panel with nothing folded.
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import {
   PanelCommand, PanelSkeleton, PanelState, PanelSymbol, panelAsOf, useInTerminalPanel, usePanelFreshness,
 } from '../../../components/terminal'
@@ -27,6 +27,8 @@ import {
   CACT_CODE, CACT_NAMES_WHAT, CACT_ROWS_SHOWN, CACT_SOURCE, CACT_WHAT, amountWords, cactNamesUrl, cactRead, cactUrl, cutLine,
   NO_TICKER_NOW, dateWords, formerlyLine, heldLine, namesRead, previousLead, splitWords,
 } from './corporateActionsModel'
+import usePanelView from '../../../components/terminal/usePanelView'
+import { PanelTableHead, usePanelTable } from '../../../components/terminal/PanelTable'
 import styles from './marketPanels.module.css'
 
 export {
@@ -41,14 +43,28 @@ export function heldAtWords(iso) {
   return `${d.toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })} ET`
 }
 
-function ActionTable({ sym, kind, rows, shown, total }) {
+/** Polish pass 2: the cash dividends table sorts (components/terminal/PanelTable). Newest ex-date
+ *  first, the held record's own order, is the default and stays it; a header click sorts the rows
+ *  shown (the largest payment first, say), a third click puts the dates back. Both columns are the
+ *  whole record, so neither can be hidden and there is no Columns menu. The splits table keeps its
+ *  date order: a stock has a handful of splits at most. */
+export const CACT_DIVIDEND_COLUMNS = Object.freeze([
+  { key: 'date', label: 'Ex-date', type: 'text', firstDir: 'desc', sort: (r) => r.date, required: true,
+    title: 'The first day the stock traded without the dividend' },
+  { key: 'amount', label: 'Per share, split-adjusted', sort: (r) => r.amount ?? null, required: true, thClass: styles.phoneWrap,
+    title: 'Cash per share, adjusted for every later split, as the chart draws it' },
+])
+
+function ActionTable({ sym, kind, rows, shown, total, table = null }) {
   const splits = kind === 'splits'
+  const sorted = !splits && table
+    ? { head: <PanelTableHead table={table} testId="terminal-cact-dividends" />, rows: table.apply(rows.slice(0, shown)) } : null
   return (
     <div className={styles.tableBox}>
       <table className={styles.table} data-testid={`terminal-cact-${kind}`}
-        aria-label={splits ? `${sym} splits, newest first, ${shown} of ${total} held` : `${sym} cash dividends by ex-date, newest first, ${shown} of ${total} held`}>
+        aria-label={splits ? `${sym} splits, newest first, ${shown} of ${total} held` : `${sym} cash dividends ${table?.sort ? 'sorted by the column header' : 'by ex-date, newest first'}, ${shown} of ${total} held`}>
         <caption className={styles.caption}>{splits ? 'Splits' : 'Cash dividends'}</caption>
-        <thead>
+        {sorted ? sorted.head : <thead>
           <tr>
             <th scope="col" title={splits ? 'The day the split took effect' : 'The first day the stock traded without the dividend'}>{splits ? 'Date' : 'Ex-date'}</th>
             <th scope="col" className={styles.phoneWrap}
@@ -56,9 +72,9 @@ function ActionTable({ sym, kind, rows, shown, total }) {
               {splits ? 'Split' : 'Per share, split-adjusted'}
             </th>
           </tr>
-        </thead>
+        </thead>}
         <tbody>
-          {rows.slice(0, shown).map((r) => (
+          {(sorted ? sorted.rows : rows.slice(0, shown)).map((r) => (
             <tr key={r.date} data-testid={`terminal-cact-${splits ? 'split' : 'dividend'}-${r.date}`}>
               <td>{dateWords(r.date)}</td>
               <td className={styles.phoneWrap}>{splits ? splitWords(r.ratio) : amountWords(r.amount)}</td>
@@ -70,8 +86,17 @@ function ActionTable({ sym, kind, rows, shown, total }) {
   )
 }
 
+// Settings pass (2026-11-28): a "show more" switch is kept in the panel's VIEW (usePanelView), so a reload, a
+// saved board and a share link reopen the panel the way the member left it. Off (today's panel) stores nothing.
+function useKeptSwitch(name) {
+  const [pv, setPv] = usePanelView({ filters: { [name]: false } })
+  const on = pv.filters[name] === true
+  return [on, (next) => setPv({ filters: { [name]: !!(typeof next === 'function' ? next(on) : next) } })]
+}
+
 function ActionBlock({ sym, kind, view }) {
-  const [all, setAll] = useState(false)
+  const [all, setAll] = useKeptSwitch(kind === 'splits' ? 'allSplits' : 'allDividends')
+  const table = usePanelTable({ columns: CACT_DIVIDEND_COLUMNS })
   const noun = kind === 'splits' ? 'splits' : 'dividends'
   if (!view.rows.length) {
     return <p className={styles.muted} data-testid={`terminal-cact-${kind}-none`}>No {kind === 'splits' ? 'split' : 'cash dividend'} is in the held record for {sym}.</p>
@@ -80,7 +105,7 @@ function ActionBlock({ sym, kind, view }) {
   const cut = cutLine(view, shown, noun)
   return (
     <>
-      <ActionTable sym={sym} kind={kind} rows={view.rows} shown={shown} total={view.total} />
+      <ActionTable sym={sym} kind={kind} rows={view.rows} shown={shown} total={view.total} table={kind === 'splits' ? null : table} />
       {view.rows.length > CACT_ROWS_SHOWN || cut ? (
         <div className={styles.toolbar}>
           {view.rows.length > CACT_ROWS_SHOWN ? (

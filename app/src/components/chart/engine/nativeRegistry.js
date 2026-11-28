@@ -73,6 +73,7 @@
 // Task 3's migrator maps `cs.indicators[key]` onto a definition. Keeping
 // defId == settings key makes all three an identity rather than a lookup table.
 
+import { inputsAsRead } from './legacyInputs'
 import {
   validateDefinition,
   validateSourceReferents,
@@ -3222,6 +3223,9 @@ function runHalfGateSignature(def) {
 //   `PARAM_SETTING_GUARD`, `SYMBOL_SETTING_GUARD` (re-exported above).
 
 export function computeFor(def, bars, inputs, ctx) {
+  // ⭐ (owner, 2026-11-28) every lane computes the inputs AS READ (`legacyInputs.inputsAsRead`: a legacy key as its
+  // successor, an untouched house copy as UCT's values), the same reading the settings form shows. Idempotent.
+  inputs = inputsAsRead(def, inputs)
   // ⭐⭐ HEADLESS (R6) — THE LANE IS DECIDED BY ONE ROUTER (`computeLane.js::computeLaneOf`), the
   // function the headless export (`headlessCompute.js`) asks too, so a definition is never computed
   // down one lane on the chart and another one headless.

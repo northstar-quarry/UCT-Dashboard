@@ -20,6 +20,7 @@ import jsonFetcher from '../../../utils/jsonFetcher'
 import { PanelFreshnessContext, PanelListContext, TerminalPanelContext } from '../../../components/terminal'
 import TideHistoryPanel, { TIDE_HISTORY_CODE, TIDE_HISTORY_POLL_MS, TIDE_HISTORY_SOURCE, TIDE_ROWS_SHOWN, tideHistoryUrl } from './TideHistoryPanel'
 import { colourLiteralsIn } from '../__tests__/themeScope'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
 const URL = '/api/options/market-tide/history?scope=all&sessions=250'
@@ -76,14 +77,15 @@ function Revalidator() {
   return null
 }
 
-function renderPanel(props = {}, { rerun = vi.fn(), setFreshness = vi.fn(), code = null } = {}) {
+function renderPanel(props = {}, { rerun = vi.fn(), setFreshness = vi.fn(), code = null, saved = null } = {}) {
+  const hosted = (el) => (saved ? <ViewHost saved={saved}>{el}</ViewHost> : el)
   const tree = (p) => (
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <Revalidator />
       <PanelFreshnessContext.Provider value={setFreshness}>
         <PanelListContext.Provider value={{ open: vi.fn(), run: vi.fn(), rerun, publish: vi.fn(), publishRows: vi.fn() }}>
-          {code ? <TerminalPanelContext.Provider value={{ code, density: 'comfortable', inset: true }}><TideHistoryPanel {...p} /></TerminalPanelContext.Provider>
-            : <TideHistoryPanel {...p} />}
+          {hosted(code ? <TerminalPanelContext.Provider value={{ code, density: 'comfortable', inset: true }}><TideHistoryPanel {...p} /></TerminalPanelContext.Provider>
+            : <TideHistoryPanel {...p} />)}
         </PanelListContext.Provider>
       </PanelFreshnessContext.Provider>
     </SWRConfig>
@@ -302,6 +304,33 @@ describe('TIDEH the answer', () => {
     expect(five.textContent).toBe('Not summed: no tide was stored for Mon Nov 16, inside these 5 sessions.')
   })
 
+  it('a session recovered later says so under its day and in a plain note; one missing for good is named apart', async () => {
+    serve({ [URL]: answer([WED, { ...TUE, source: 'catchup' }, MON, FRI], {
+      missing_sessions: ['2026-11-12'], recovered_sessions: ['2026-11-17'],
+      missing_for_good: [{ session: '2026-11-12', reason: 'The tape holds no stocks prints for 2026-11-12.' }],
+    }) })
+    renderPanel()
+    await screen.findByTestId('terminal-tideh-table')
+    expect(screen.getAllByTestId('terminal-tideh-prints').map((el) => el.textContent)).toEqual(
+      ['2,040 prints', '1,200 prints, recovered later', '1,200 prints', '1,200 prints'])
+    expect(screen.getAllByTestId('terminal-tideh-recovered-row')).toHaveLength(1)
+    const note = screen.getByTestId('terminal-tideh-recovered')
+    expect(note.textContent).toBe('Tue Nov 17 was missed after its close and recovered later from the tape, which still held all of that day.')
+    expect(note.className).not.toContain('note')                         // a plain muted line, not an alert
+    expect(screen.getByTestId('terminal-tideh-for-good').textContent).toBe(
+      'Thu Nov 12 is missing for good: the tape was read again later and did not hold all of that day.')
+    expect(screen.getByTestId('terminal-tideh-missing').textContent).toContain('No tide was stored for Thu Nov 12.')
+    expect(document.body.textContent).not.toContain('The tape holds no stocks prints')   // the server's reason stays on the server
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+    cleanup()
+    serve({ [URL]: answer(FIVE) })
+    renderPanel()
+    await screen.findByTestId('terminal-tideh-table')
+    expect(screen.queryByTestId('terminal-tideh-recovered')).toBeNull()
+    expect(screen.queryByTestId('terminal-tideh-for-good')).toBeNull()
+    expect(document.body.textContent).not.toContain('recovered later')
+  })
+
   it('a day that left unreadable prints out says how many under the day, and the note says what that means', async () => {
     const LEFT_OUT = 'Prints marked left out had no usable time, premium or call/put on the tape, so they are not in that day\u2019s figures.'
     serve({ [URL]: answer([{ ...WED, prints_unreadable: 3 }, { ...TUE, prints_unreadable: 0 }, MON]) })
@@ -492,6 +521,12 @@ describe('TIDEH accessibility', () => {
     await screen.findByTestId('terminal-tideh-missing')
     await expectNoAxeViolations(document.body.firstElementChild)
     cleanup()
+    serve({ [URL]: answer([WED, { ...TUE, source: 'catchup' }, FRI], { missing_sessions: ['2026-11-16'], recovered_sessions: ['2026-11-17'],
+      missing_for_good: [{ session: '2026-11-16', reason: 'r' }] }) })
+    renderPanel()
+    await screen.findByTestId('terminal-tideh-recovered')
+    await expectNoAxeViolations(document.body.firstElementChild)
+    cleanup()
     serve({ [URL]: many(28) })
     renderPanel()
     await screen.findByTestId('terminal-tideh-cut')
@@ -511,5 +546,31 @@ describe('TIDEH accessibility', () => {
     renderPanel()
     await screen.findByTestId('terminal-tideh-error')
     await expectNoAxeViolations(document.body.firstElementChild)
+  })
+})
+
+describe('TIDEH sorts and picks columns, kept with the board (polish pass 2)', () => {
+  const days = () => rows().map((r) => r.getAttribute('data-session'))
+  const heads = () => within(screen.getByTestId('terminal-tideh-table')).getAllByRole('columnheader').map((h) => h.textContent)
+  it('newest first is the default; a header sorts; sort and hidden columns survive a remount', async () => {
+    serve({ [URL]: answer(FIVE) })
+    const saved = savedView()
+    renderPanel({}, { saved })
+    await screen.findByTestId('terminal-tideh-table')
+    expect(days()).toEqual(['2026-11-18', '2026-11-17', '2026-11-16', '2026-11-13', '2026-11-12'])
+    expect(saved.view).toBeNull()
+    fireEvent.click(screen.getByTestId('terminal-tideh-sort-net'))
+    expect(days()).toEqual(['2026-11-18', '2026-11-13', '2026-11-12', '2026-11-16', '2026-11-17'])
+    fireEvent.click(screen.getByTestId('terminal-tideh-columns'))
+    expect(screen.getByTestId('terminal-tideh-columns-col-session').disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('terminal-tideh-columns-col-put'))
+    expect(heads()).toEqual(['Session', 'Net call', 'Net▼'])
+    cleanup()
+    serve({ [URL]: answer(FIVE) })
+    renderPanel({}, { saved })
+    await screen.findByTestId('terminal-tideh-table')
+    expect(days()).toEqual(['2026-11-18', '2026-11-13', '2026-11-12', '2026-11-16', '2026-11-17'])
+    expect(heads()).toEqual(['Session', 'Net call', 'Net▼'])
+    expect(screen.getByTestId('terminal-tideh-table').getAttribute('aria-label')).toContain('sorted by the column header')
   })
 })

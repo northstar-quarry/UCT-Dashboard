@@ -30,8 +30,26 @@ def _sessions(n):
     return out[::-1]
 
 
+def _assert_delta_pools_free(timeout=10.0):
+    """Both bounded-delta pools hold every permit: no thread from an earlier test (here or in another file) still owns a
+    slot. Waits up to `timeout` for a straggler to finish, then FAILS naming the pool (a leak elsewhere, never this test)."""
+    for name, size in (("_date_delta_sem", bars_fetch._DATE_DELTA_MAX), ("_date_delta_warm_sem", bars_fetch._DATE_DELTA_WARM_MAX)):
+        sem, got, deadline = getattr(bars_fetch, name), 0, time.monotonic() + timeout
+        while got < size and sem.acquire(timeout=max(0.0, deadline - time.monotonic())):
+            got += 1
+        for _ in range(got):
+            sem.release()
+        assert got == size, f"bars_fetch.{name}: {size - got} of {size} slots still held by an earlier test's thread"
+
+
 @pytest.fixture
 def store(monkeypatch, tmp_path):
+    # ⛔ ISOLATION (2026-11-28: the merge queue's bars rails, ONE process of ~2,290 tests on a slower runner, went red
+    # here only in company). The request budget is THREAD-local, so a file that starts one and never ends it hands this
+    # test an EXPIRED budget and the bounded W/M delta gives up at once ('delta-deadline'); and a slot another test's
+    # thread still holds does the same. Every rail here starts with no budget and both delta pools free.
+    bars_fetch.end_request_budget()
+    _assert_delta_pools_free()
     monkeypatch.setenv("BARS_LIVE_COVERAGE_ENABLED", "1")
     monkeypatch.setattr(bars_sqlite, "_DB_PATH", str(tmp_path / "bars.db"))
     bars_sqlite._drop_local_conn()
@@ -43,8 +61,19 @@ def store(monkeypatch, tmp_path):
     for name in ("_recent_daily_iso", "_delta_weekly", "_delta_monthly", "_fetch_daily_full"):
         if hasattr(bars_fetch, name):
             monkeypatch.setattr(bars_fetch, name, _no_provider)
-    bars_fetch.cache.delete_prefix("bars_AAA_")
+    for _p in ("bars_AAA_", "dhole_", "towin_", "towinfail_", "wmlisting_"):   # no marker (nor a listing proof) leaks
+        bars_fetch.cache.delete_prefix(_p)
+    # the provider's DAILY: by default the series traded long before (a listing rail says otherwise)
+    from api.services import massive as _m
+    monkeypatch.setattr(_m, "get_agg_bars", lambda *a, **k: [{"t": 0, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}])
     yield
+    # this test's background jobs (a hole repair, a listing proof) finish under ITS stubs, never a later test's
+    _deadline = time.monotonic() + 5
+    while time.monotonic() < _deadline and any(k.startswith(("dhole::", "wmlisting::")) for k in list(bars_fetch._inflight)):
+        time.sleep(0.02)
+    bars_fetch.cache.delete_prefix("dhole_")
+    bars_fetch.cache.delete_prefix("wmlisting_")
+    bars_fetch.end_request_budget()
     bars_sqlite._drop_local_conn()
     bls._reset_for_tests()
 
@@ -142,7 +171,7 @@ def _slow_wm_writes(monkeypatch, gate):
 
     def put(ticker, tf, bars, *a, **k):
         if tf in ("W", "M"):
-            gate.wait(5)
+            gate.wait(30)
         return real(ticker, tf, bars, *a, **k)
     monkeypatch.setattr(bars_sqlite, "put_bars", put)
 
@@ -157,7 +186,7 @@ def test_the_answer_never_waits_for_the_write(store, monkeypatch, tf):
         resp = bars_fetch._get_bars_inner("AAA", tf, len(periods))
         took = time.monotonic() - t0
         body = json.loads(resp.body)
-        assert took < 0.5, f"the read waited {took:.2f} s for the W/M write"
+        assert took < 5.0, f"the read waited {took:.2f} s for the W/M write (it blocks 30 s)"
         assert body["bars"][-1]["c"] == daily[-1]["c"]
         assert bars_fetch.get_serve_layer() == "sqlite"
         assert "wm_drv" in [m[0] for m in bars_fetch.get_serve_marks()], "the derive cost is not on Server-Timing"
@@ -583,10 +612,15 @@ def test_a_stored_wm_behind_a_holed_daily_is_answered_from_the_provider_first(st
     calls = []
     monkeypatch.setattr(bars_fetch, "_delta_weekly" if tf == "W" else "_delta_monthly",
                         lambda t, last: calls.append(last) or [provider])
-    t0 = time.monotonic()
+    # DETERMINISTIC on any runner: the synchronous delta's slot wait and ceilings are pinned well past what an instant
+    # stub needs, so only a wrong PATH (stale-while-revalidate) can fail this rail, never a slow machine
+    monkeypatch.setattr(bars_fetch, "_DATE_DELTA_SLOT_WAIT_S", 10.0)
+    monkeypatch.setattr(bars_fetch, "_DATE_DELTA_INPROC_CEILING_S", 30.0)
+    monkeypatch.setattr(bars_fetch, "_DATE_DELTA_DEADLINE_SECONDS", 30.0)
     body = json.loads(bars_fetch._get_bars_inner("AAA", tf, len(stored)).body)
     assert calls, "a stored W/M behind a holed daily was served stale-while-revalidate"
-    assert body["bars"][-1]["c"] == provider["c"] and time.monotonic() - t0 < 5
+    assert bars_fetch.get_serve_layer() == "fetch", bars_fetch.get_serve_layer()
+    assert body["bars"][-1]["c"] == provider["c"]
 
 
 @pytest.mark.parametrize("tf", ["W", "M"])
@@ -596,13 +630,13 @@ def test_a_slow_provider_answers_the_store_at_the_deadline(store, monkeypatch, c
     full, stored = _seed_old_tail(tf, WED, monkeypatch, hole=hole, old_sessions=2 if tf == "W" else 10)
     gate = threading.Event()
     monkeypatch.setattr(bars_fetch, "_delta_weekly" if tf == "W" else "_delta_monthly",
-                        lambda t, last: gate.wait(5) and [])
+                        lambda t, last: gate.wait(30) and [])
     monkeypatch.setattr(bars_fetch, "_DATE_DELTA_INPROC_CEILING_S", 0.3)
     try:
         t0 = time.monotonic()
         body = json.loads(bars_fetch._get_bars_inner("AAA", tf, len(stored)).body)
         took = time.monotonic() - t0
-        assert took < 2.0, f"the first answer waited {took:.2f} s for the provider"
+        assert took < 10.0, f"the first answer waited {took:.2f} s for the provider (it blocks 30 s)"
         assert body["bars"][-1]["c"] == stored[-1]["c"]
         assert bars_fetch.get_serve_layer() == "delta-deadline", bars_fetch.get_serve_layer()
     finally:
@@ -635,3 +669,378 @@ def test_a_poll_that_succeeded_after_the_close_lets_the_stored_path_derive(store
     monkeypatch.setitem(bls._state, "daily_last_ok_wall", at.replace(hour=16, minute=1).timestamp())
     assert bars_fetch._wm_live_daily("AAA") is True
     assert _overlay(tf) is not None
+
+
+# ── follow-up to #3001: the interior daily hole is repaired; "more volume = newer" needs the same close and basis ────
+from api.services import massive as _massive
+
+
+def _hole_calls(aggs):
+    """The provider daily calls a hole repair made: its span is the hole's own (the listing proof asks for an older one)."""
+    return [a for a in aggs if a[0] >= "2026-11-01"]
+
+
+def _agg_raw(b):
+    """A provider daily aggregate (`t` = the session's 00:00 ET in unix ms) for one stored-daily dict."""
+    d = date.fromisoformat(b["t"])
+    return {"t": int(_real_dt(d.year, d.month, d.day, tzinfo=_ET).timestamp() * 1000),
+            "o": b["o"], "h": b["h"], "l": b["l"], "c": b["c"], "v": b["v"]}
+
+
+def test_an_interior_daily_hole_is_repaired_once_so_the_next_read_derives(store, monkeypatch, clock):
+    clock(2026, 11, 18, 11, 0)
+    hole = date(2026, 11, 10)
+    full, stored = _seed_old_tail("M", WED, monkeypatch, hole=hole)
+    provider = dict(bars_fetch._resample_monthly_iso(full)[-1])
+    provider["c"] = provider["h"]
+    deltas, aggs = [], []
+    monkeypatch.setattr(bars_fetch, "_delta_monthly", lambda t, last: deltas.append(last) or [provider])
+    missing = [b for b in full if b["t"] == hole.isoformat()]
+    monkeypatch.setattr(_massive, "get_agg_bars", lambda t, f, to: aggs.append((f, to)) or [_agg_raw(b) for b in missing])
+    bars_fetch._get_bars_inner("AAA", "M", len(stored))
+    assert len(deltas) == 1 and bars_fetch.get_serve_layer() == "fetch", "the first answer did not take the provider path"
+    def _hole_filled():
+        r = bars_sqlite.get_bars_before("AAA", "D", 1, 20261110)
+        return bool(r) and int(r[-1][0]) == 20261110
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not _hole_filled():
+        time.sleep(0.05)
+    assert _hole_filled(), "the interior hole was never repaired"
+    assert _hole_calls(aggs) == [("2026-11-10", "2026-11-10")], aggs
+    # after the repair the reads answer from the store (the background revalidation may still call the provider's
+    # delta; what must not happen again is the SYNCHRONOUS provider path before the first answer)
+    for _ in range(2):
+        bars_fetch.cache.delete_prefix("bars_AAA_")
+        bars_fetch._get_bars_inner("AAA", "M", len(stored))
+        assert bars_fetch.get_serve_layer() not in ("fetch", "delta-deadline"), bars_fetch.get_serve_layer()
+    assert len(_hole_calls(aggs)) == 1, "the repair ran more than once"
+
+
+def test_a_vendor_correction_with_less_volume_is_kept(store, monkeypatch):
+    # the stored week is the provider's CORRECTED bar: the same OHLC, less volume than the uncorrected daily sums to
+    days = _sessions_through(date(2026, 11, 20))
+    daily = [{"t": d.isoformat(), "o": 100 + i, "h": 101 + i, "l": 99 + i, "c": 100.5 + i, "v": 1000 + i}
+             for i, d in enumerate(days)]
+    bars_sqlite.put_bars("AAA", "D", daily, date_tf=True)
+    weeks = [dict(w) for w in bars_fetch._resample_weekly_iso(daily)]
+    weeks[-1]["v"] = int(weeks[-1]["v"]) - 500
+    bars_sqlite.put_bars("AAA", "W", weeks, date_tf=True)
+    out = bars_fetch._fmt_sqlite_bars(bars_sqlite.get_bars("AAA", "W", 400), "W", "AAA")
+    assert out[-1]["v"] == weeks[-1]["v"], "a corrected bar was replaced by the uncorrected daily (more volume)"
+
+
+def _seed_split(tf, last, drop, factor=10):
+    """An UNADJUSTED stored daily through `last`, and a W/M table on the ADJUSTED basis of a 1:`factor` reverse split
+    (prices x factor, volume / factor), built from the daily without its last `drop` sessions."""
+    days = _sessions_through(last)
+    daily = [{"t": d.isoformat(), "o": 100 + i, "h": 101 + i, "l": 99 + i, "c": 100.5 + i, "v": 10000 + i}
+             for i, d in enumerate(days)]
+    bars_sqlite.put_bars("AAA", "D", daily, date_tf=True)
+    rs = bars_fetch._resample_weekly_iso if tf == "W" else bars_fetch._resample_monthly_iso
+    adj = [{**p, "o": p["o"] * factor, "h": p["h"] * factor, "l": p["l"] * factor, "c": p["c"] * factor,
+            "v": int(p["v"]) // factor} for p in rs(daily[:-drop] if drop else daily)]
+    bars_sqlite.put_bars("AAA", tf, adj, date_tf=True)
+    return daily, adj
+
+
+def _no_scale_jump(out):
+    return all(0.5 <= float(b["o"]) / float(a["c"]) <= 2.0 for a, b in zip(out, out[1:]))
+
+
+@pytest.mark.parametrize("tf", ["W", "M"])
+def test_a_reverse_split_never_replaces_the_adjusted_tail_with_the_unadjusted_daily(store, monkeypatch, tf):
+    daily, adj = _seed_split(tf, date(2026, 11, 18), drop=2)        # the tail lacks Mon/Tue's later sessions
+    out = bars_fetch._fmt_sqlite_bars(bars_sqlite.get_bars("AAA", tf, 400), tf, "AAA")
+    assert out[-1]["o"] == adj[-1]["o"] and _no_scale_jump(out), "the unadjusted daily replaced the adjusted tail"
+
+
+def test_a_reverse_split_never_appends_an_unadjusted_next_week(store, monkeypatch):
+    daily, adj = _seed_split("W", date(2026, 11, 16), drop=1)       # the table ends last week; the daily runs into Monday
+    out = bars_fetch._fmt_sqlite_bars(bars_sqlite.get_bars("AAA", "W", 400), "W", "AAA")
+    assert len(out) == len(adj) and _no_scale_jump(out), "an unadjusted week was appended to the adjusted table"
+
+
+@pytest.mark.parametrize("tf", ["W", "M"])
+def test_the_overlay_never_derives_over_a_table_on_another_basis(store, monkeypatch, clock, tf):
+    # the LIVE path (a covered daily): on the stored path the ahead guard already refuses a split table (the adjusted
+    # side has a higher high, or more volume), so only the basis check stands between a live daily and a scale jump
+    clock(2026, 11, 18, 11, 0)
+    _seed_split(tf, date(2026, 11, 18), drop=2)
+    monkeypatch.setattr(bls, "covered", lambda t, k: k == "D")
+    assert _overlay(tf) is None, "W/M were derived from a daily on another price basis"
+
+
+def test_control_an_ordinary_further_along_daily_still_wins(store, monkeypatch):
+    # the same basis, a later session in the daily (another close, more volume): the reconcile still rebuilds it
+    days = _sessions_through(date(2026, 11, 18))
+    daily = [{"t": d.isoformat(), "o": 100 + i, "h": 101 + i, "l": 99 + i, "c": 100.5 + i, "v": 1000 + i}
+             for i, d in enumerate(days)]
+    bars_sqlite.put_bars("AAA", "D", daily, date_tf=True)
+    weeks = bars_fetch._resample_weekly_iso(daily[:-1])
+    bars_sqlite.put_bars("AAA", "W", weeks, date_tf=True)
+    out = bars_fetch._fmt_sqlite_bars(bars_sqlite.get_bars("AAA", "W", 400), "W", "AAA")
+    assert out[-1]["c"] == daily[-1]["c"]
+
+
+def _holed_month_with_provider(monkeypatch, clock):
+    clock(2026, 11, 18, 11, 0)
+    full, stored = _seed_old_tail("M", WED, monkeypatch, hole=date(2026, 11, 10))
+    provider = dict(bars_fetch._resample_monthly_iso(full)[-1])
+    provider["c"] = provider["h"]
+    monkeypatch.setattr(bars_fetch, "_delta_monthly", lambda t, last: [provider])
+    return stored
+
+
+def _wait_jobs(prefix="dhole::"):
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and any(k.startswith(prefix) for k in list(bars_fetch._inflight)):
+        time.sleep(0.05)
+
+
+def test_a_hole_the_provider_cleanly_has_no_bar_for_is_asked_once(store, monkeypatch, clock):
+    # a genuine halt: the provider ANSWERS, with nothing for the session; the hole stays, and is not re-asked per read
+    stored = _holed_month_with_provider(monkeypatch, clock)
+    aggs = []
+    monkeypatch.setattr(_massive, "get_agg_bars", lambda t, f, to: aggs.append((f, to)) or [])
+    for _ in range(3):
+        bars_fetch.cache.delete_prefix("bars_AAA_")
+        bars_fetch._get_bars_inner("AAA", "M", len(stored))
+        _wait_jobs()
+    assert _hole_calls(aggs) == [("2026-11-10", "2026-11-10")], aggs
+
+
+def test_a_hole_repair_the_provider_faulted_on_is_asked_again(store, monkeypatch, clock):
+    stored = _holed_month_with_provider(monkeypatch, clock)
+    aggs = []
+
+    def faulted(t, f, to):
+        aggs.append((f, to))
+        from api.services import provider_fault_scope
+        provider_fault_scope.note(RuntimeError("daily agg 503"))
+        return []
+    monkeypatch.setattr(_massive, "get_agg_bars", faulted)
+    for _ in range(2):
+        bars_fetch.cache.delete_prefix("bars_AAA_")
+        bars_fetch._get_bars_inner("AAA", "M", len(stored))
+        _wait_jobs()
+    assert len(_hole_calls(aggs)) == 2, "a faulted repair was marked done and never retried"
+
+
+# ── review of #3023: a tail written from a PARTIAL period is replaced; a listing's first month; the warm share ───────
+def _seed_partial_week_tail(monkeypatch, sym="AAA"):
+    """A stored daily whose last week (Mon 11-16 .. Fri 11-20) moves +12%, and a stored W tail that is FRIDAY'S BAR
+    ALONE (the "held one early-week session" class: TSLA W 2026-09-18 = o 369.00, v 51.9M, exactly Friday's daily):
+    the same close as the full week, a later session's open, less volume."""
+    days = _sessions_through(date(2026, 11, 13), 60)
+    daily = [{"t": d.isoformat(), "o": 100.0, "h": 101.0, "l": 99.0, "c": 100.0, "v": 1000} for d in days]
+    week = [("2026-11-16", 100.0), ("2026-11-17", 103.0), ("2026-11-18", 106.0), ("2026-11-19", 109.0),
+            ("2026-11-20", 112.0)]
+    daily += [{"t": t, "o": o, "h": o + 2.0, "l": o - 1.0, "c": o + 1.0, "v": 1000} for t, o in week]
+    bars_sqlite.put_bars(sym, "D", daily, date_tf=True)
+    weeks = [dict(w) for w in bars_fetch._resample_weekly_iso(daily)]
+    fri = daily[-1]
+    weeks[-1] = {"t": "2026-11-20", "o": fri["o"], "h": fri["h"], "l": fri["l"], "c": fri["c"], "v": fri["v"]}
+    bars_sqlite.put_bars(sym, "W", weeks, date_tf=True)
+    monkeypatch.setattr(bls, "covered", lambda t, k: False)
+    for name in ("_recent_daily_iso", "_delta_weekly", "_delta_monthly", "_delta_daily"):
+        monkeypatch.setattr(bars_fetch, name, lambda *a, **k: [])
+    return daily, weeks
+
+
+def test_a_stored_week_written_from_a_partial_period_is_replaced_by_the_full_daily_week(store, monkeypatch):
+    daily, weeks = _seed_partial_week_tail(monkeypatch)
+    out = bars_fetch._fmt_sqlite_bars(bars_sqlite.get_bars("AAA", "W", 400), "W", "AAA")
+    assert out[-1]["o"] == 100.0 and out[-1]["h"] == 114.0 and out[-1]["v"] == 5000, out[-1]
+
+
+def test_the_overlay_replaces_a_partial_period_tail_too(store, monkeypatch, clock):
+    clock(2026, 11, 21, 12, 0)                     # Saturday: the stored path derives
+    daily, weeks = _seed_partial_week_tail(monkeypatch)
+    ov = _overlay("W")
+    assert ov is not None, "the overlay refused a corrupt partial-period tail"
+    assert float(ov[0][-1][1]) == 100.0
+
+
+def _seed_listing_month(monkeypatch, old_months=False, sym="AAA"):
+    """A series LISTED Tue 2026-11-10: the stored daily starts there and runs through Wed 11-18; the stored M table's
+    current row is from 11-13. `old_months`: the M table also holds older months (a shallow daily beside a deeper
+    table: NOT a listing)."""
+    days = [d for d in _sessions_through(WED, 40) if d >= date(2026, 11, 10)]
+    daily = [{"t": d.isoformat(), "o": 50 + i, "h": 51 + i, "l": 49 + i, "c": 50.5 + i, "v": 2000 + i}
+             for i, d in enumerate(days)]
+    bars_sqlite.put_bars(sym, "D", daily, date_tf=True)
+    months = [dict(m) for m in bars_fetch._resample_monthly_iso([b for b in daily if b["t"] <= "2026-11-13"])]
+    if old_months:
+        months = [{"t": "2026-09-01", "o": 40.0, "h": 45.0, "l": 39.0, "c": 44.0, "v": 9000},
+                  {"t": "2026-10-01", "o": 44.0, "h": 50.0, "l": 43.0, "c": 49.0, "v": 9000}] + months
+    bars_sqlite.put_bars(sym, "M", months, date_tf=True)
+    monkeypatch.setattr(bls, "covered", lambda t, k: False)
+    return daily, months
+
+
+def test_a_listings_first_month_is_derived_from_its_daily_once_the_provider_proves_the_listing(store, monkeypatch, clock):
+    # (review of #3023) the proof is the PROVIDER'S daily (nothing before the stored daily's first bar), proven in the
+    # background on the first miss; the reads after it derive the month from the daily, with no provider path
+    clock(2026, 11, 18, 11, 0)
+    daily, months = _seed_listing_month(monkeypatch)
+    for name in ("_recent_daily_iso", "_delta_weekly", "_delta_monthly", "_delta_daily"):
+        monkeypatch.setattr(bars_fetch, name, lambda *a, **k: [])
+    aggs = []
+    monkeypatch.setattr(_massive, "get_agg_bars", lambda t, f, to: aggs.append((f, to)) or [])
+    bars_fetch._get_bars_inner("AAA", "M", len(months))
+    _wait_jobs("wmlisting::")
+    _wait_jobs()
+    n = len(aggs)
+    for _ in range(2):
+        bars_fetch.cache.delete_prefix("bars_AAA_")
+        body = json.loads(bars_fetch._get_bars_inner("AAA", "M", len(months)).body)
+        assert bars_fetch.get_serve_layer() not in ("fetch", "delta-deadline"), bars_fetch.get_serve_layer()
+        assert body["bars"][-1]["c"] == daily[-1]["c"] and body["bars"][-1]["v"] == sum(b["v"] for b in daily)
+    _wait_jobs()
+    assert len(aggs) == n, "a proven listing kept asking the provider"
+
+
+def test_a_listing_is_not_proven_while_the_provider_daily_faults(store, monkeypatch, clock):
+    clock(2026, 11, 18, 11, 0)
+    daily, months = _seed_listing_month(monkeypatch)
+
+    def faulted(*a, **k):
+        from api.services import provider_fault_scope
+        provider_fault_scope.note(RuntimeError("daily agg 503"))
+        return []
+    monkeypatch.setattr(_massive, "get_agg_bars", faulted)
+    assert bars_fetch._wm_listing_start("AAA", "M") is None
+    _wait_jobs("wmlisting::")
+    assert bars_fetch._wm_listing_start("AAA", "M") is None
+
+
+@pytest.mark.parametrize("old_months", [True, False])
+def test_control_a_shallow_daily_the_provider_shows_trading_before_is_not_a_listing(store, monkeypatch, clock, old_months):
+    # the store fixture's provider daily has bars before the stored daily's first one: a SHALLOW daily store, whatever
+    # the W/M table holds (review of #3023: an equally shallow table read as a listing by the two stores' starts)
+    clock(2026, 11, 18, 11, 0)
+    daily, months = _seed_listing_month(monkeypatch, old_months=old_months)
+    for _ in range(2):
+        out = bars_fetch._fmt_sqlite_bars(bars_sqlite.get_bars("AAA", "M", 400), "M", "AAA")
+        assert out[-1]["c"] == months[-1]["c"], "a month was rebuilt from a daily missing its first sessions"
+        _wait_jobs("wmlisting::")
+
+
+def test_the_hole_repair_runs_while_the_interactive_delta_pool_is_full(store, monkeypatch, clock):
+    stored = _holed_month_with_provider(monkeypatch, clock)
+    aggs = []
+    monkeypatch.setattr(_massive, "get_agg_bars", lambda t, f, to: aggs.append((f, to)) or [])
+    monkeypatch.setattr(bars_fetch, "_DATE_DELTA_SLOT_WAIT_S", 0.05)
+    held = 0
+    while bars_fetch._date_delta_sem.acquire(blocking=False):
+        held += 1
+    try:
+        bars_fetch._get_bars_inner("AAA", "M", len(stored))
+        _wait_jobs()
+    finally:
+        for _ in range(held):
+            bars_fetch._date_delta_sem.release()
+    assert _hole_calls(aggs) == [("2026-11-10", "2026-11-10")], "the repair took (and lacked) a slot of the interactive pool"
+
+
+# ── review of #3023, round 2: the live overlay's ahead check; a genuine gap on a new month; a declared 3:2 split ─────
+def test_the_live_overlay_never_writes_a_partial_daily_bar_over_a_row_ahead_of_it(store, monkeypatch, clock):
+    clock(2026, 11, 18, 11, 0)
+    days = _sessions_through(WED)
+    daily = [{"t": d.isoformat(), "o": 100.0, "h": 101.0, "l": 99.0, "c": 100.0, "v": 1000} for d in days]
+    bars_sqlite.put_bars("AAA", "D", daily, date_tf=True)
+    weeks = [dict(w) for w in bars_fetch._resample_weekly_iso(daily)]
+    weeks[-1] = {**weeks[-1], "h": 109.0}            # the provider's week holds a high the live daily does not
+    bars_sqlite.put_bars("AAA", "W", weeks, date_tf=True)
+    monkeypatch.setattr(bls, "covered", lambda t, k: k == "D")
+    writes = []
+    real = bars_sqlite.put_bars
+
+    def spy(t, k, b, *a, **kw):
+        if k in ("W", "M"):
+            writes.append(k)
+        return real(t, k, b, *a, **kw)
+    monkeypatch.setattr(bars_sqlite, "put_bars", spy)
+    assert _overlay("W") is None, "the live overlay derived over a stored row ahead of the daily"
+    time.sleep(0.3)
+    assert writes == []
+
+
+def test_a_new_month_opening_on_a_genuine_gap_is_appended(store, monkeypatch):
+    # a buyout: the new month's first session opens +80% over the prior close; the daily itself shows that open, so it is
+    # the same basis by construction (the daily's own close before the month agrees with the table's last close)
+    oct_days = [d for d in _sessions_through(date(2026, 10, 30), 40) if d >= date(2026, 10, 1)]
+    nov_days = [d for d in _sessions_through(date(2026, 11, 6), 10) if d >= date(2026, 11, 1)]
+    daily = ([{"t": d.isoformat(), "o": 100.0, "h": 101.0, "l": 99.0, "c": 100.0, "v": 1000} for d in oct_days]
+             + [{"t": d.isoformat(), "o": 180.0, "h": 182.0, "l": 179.0, "c": 181.0, "v": 5000} for d in nov_days])
+    bars_sqlite.put_bars("AAA", "D", daily, date_tf=True)
+    months = bars_fetch._resample_monthly_iso([b for b in daily if b["t"] < "2026-11-01"])
+    bars_sqlite.put_bars("AAA", "M", months, date_tf=True)
+    out = bars_fetch._fmt_sqlite_bars(bars_sqlite.get_bars("AAA", "M", 400), "M", "AAA")
+    assert out[-1]["t"] == "2026-11-01" and out[-1]["o"] == 180.0, "a genuine gap on a new month was refused"
+
+
+def _seed_three_for_two(monkeypatch, declared):
+    """An UNADJUSTED daily and a W table on the ADJUSTED basis of a 3:2 split (x1.5, volume / 1.5): 1.5x is INSIDE the
+    split-sized band. `declared`: the split is in `bars_sanitize`'s cached corporate-action metadata."""
+    from api.services import bars_sanitize
+    days = _sessions_through(WED)
+    daily = [{"t": d.isoformat(), "o": 100.0 + i * 0.01, "h": 101.0 + i * 0.01, "l": 99.0 + i * 0.01,
+              "c": 100.5 + i * 0.01, "v": 3000} for i, d in enumerate(days)]
+    bars_sqlite.put_bars("AAA", "D", daily, date_tf=True)
+    adj = [{**w, "o": w["o"] * 1.5, "h": w["h"] * 1.5, "l": w["l"] * 1.5, "c": w["c"] * 1.5, "v": int(w["v"] // 1.5)}
+           for w in bars_fetch._resample_weekly_iso(daily[:-2])]
+    bars_sqlite.put_bars("AAA", "W", adj, date_tf=True)
+    meta = {"ipo": None, "splits": [("2026-11-18", 1.5)]} if declared else {"ipo": None, "splits": []}
+    monkeypatch.setattr(bars_sanitize, "_meta_cached", lambda t: meta)
+    return daily, adj
+
+
+def test_a_declared_3_for_2_split_never_replaces_the_adjusted_tail(store, monkeypatch):
+    daily, adj = _seed_three_for_two(monkeypatch, declared=True)
+    out = bars_fetch._fmt_sqlite_bars(bars_sqlite.get_bars("AAA", "W", 400), "W", "AAA")
+    assert out[-1]["o"] == adj[-1]["o"], "the unadjusted daily replaced a tail adjusted for a declared 3:2 split"
+
+
+def test_control_an_undeclared_ratio_inside_the_band_reads_as_the_same_basis(store, monkeypatch):
+    daily, adj = _seed_three_for_two(monkeypatch, declared=False)
+    out = bars_fetch._fmt_sqlite_bars(bars_sqlite.get_bars("AAA", "W", 400), "W", "AAA")
+    assert out[-1]["o"] != adj[-1]["o"]                # the band alone cannot tell a 3:2 split (documented)
+
+
+# ── review of #3070: a declared split counts only inside the compared period's span (dated after its first day, on or
+# before today); the metadata holds up to 40 HISTORICAL splits, and an old in-band one kept a partial tail that moved ──
+def _seed_moved_week(monkeypatch, splits):
+    """A week that genuinely moved +50% (Mon open 100 .. Fri open 150) and a stored W tail that is FRIDAY'S BAR ALONE
+    (open 150): the opens differ by exactly 1/1.5, a 3:2's ratio. `splits`: the declared splits in the metadata."""
+    from api.services import bars_sanitize
+    days = _sessions_through(date(2026, 11, 13), 60)
+    daily = [{"t": d.isoformat(), "o": 100.0, "h": 101.0, "l": 99.0, "c": 100.0, "v": 1000} for d in days]
+    week = [("2026-11-16", 100.0), ("2026-11-17", 112.5), ("2026-11-18", 125.0), ("2026-11-19", 137.5),
+            ("2026-11-20", 150.0)]
+    daily += [{"t": t, "o": o, "h": o + 2.0, "l": o - 1.0, "c": o + 1.0, "v": 1000} for t, o in week]
+    bars_sqlite.put_bars("AAA", "D", daily, date_tf=True)
+    weeks = [dict(w) for w in bars_fetch._resample_weekly_iso(daily)]
+    fri = daily[-1]
+    weeks[-1] = {"t": "2026-11-20", "o": fri["o"], "h": fri["h"], "l": fri["l"], "c": fri["c"], "v": fri["v"]}
+    bars_sqlite.put_bars("AAA", "W", weeks, date_tf=True)
+    monkeypatch.setattr(bars_sanitize, "_meta_cached", lambda t: {"ipo": None, "splits": splits})
+    return bars_fetch._fmt_sqlite_bars(bars_sqlite.get_bars("AAA", "W", 400), "W", "AAA")
+
+
+def test_an_old_declared_3_for_2_never_keeps_a_partial_tail_that_moved_by_its_ratio(store, monkeypatch, clock):
+    clock(2026, 11, 21, 12, 0)
+    out = _seed_moved_week(monkeypatch, [("2019-06-03", 1.5), ("2014-02-10", 4 / 3)])
+    assert out[-1]["o"] == 100.0 and out[-1]["v"] == 5000, "an OLD split kept a corrupt partial-period tail"
+
+
+def test_a_split_declared_for_a_future_date_is_not_in_the_span(store, monkeypatch, clock):
+    clock(2026, 11, 21, 12, 0)
+    out = _seed_moved_week(monkeypatch, [("2026-12-15", 1.5)])
+    assert out[-1]["o"] == 100.0
+
+
+def test_a_3_for_2_dated_inside_the_period_is_still_another_basis(store, monkeypatch, clock):
+    clock(2026, 11, 21, 12, 0)
+    out = _seed_moved_week(monkeypatch, [("2026-11-18", 1.5)])
+    assert out[-1]["o"] == 150.0, "a split inside the period was read as the same basis"

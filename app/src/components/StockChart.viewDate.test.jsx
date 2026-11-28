@@ -181,6 +181,25 @@ describe('StockChart: the date the member went to (the date box anchor, owner 20
     expect(note.textContent).toMatch(/1\/4\/2010/)
     view.unmount()
   })
+  // ⛔⛔ (2026-11-28, cloud A/B 46156650194 B runs 7-8: VISIBLE_CHANGE on 12 dated typed switches, a -3,208-bar time shift
+  // 96 ms after shown) FROM A CLAMPED FRAME TO A SERIES THAT HOLDS THE DATE: the previous symbol had no bar at the date (its
+  // earliest bars framed), the next one has rows there. Its FIRST frame is the date's frame on the NEW series, never the
+  // previous view's bars-from-right re-anchored a frame later.
+  it('V3b from a clamped (earliest) frame, the next symbol that holds the date opens AT the date, in its first frame', async () => {
+    const view = render(<Chart sym="LATE" bars={LATE} />)
+    await waitFor(() => { expect(lw.last?.from).toBeCloseTo(-0.5, 6) })   // LATE: its earliest bars (no bar at 2006)
+    const mark = lw.ranges.length
+    view.rerender(<Chart sym="BBB" bars={BBB} />)
+    await framedAt(BBB, '2006-01-03', 120)
+    const to = idxOn(BBB, '2006-01-03') + 0.5
+    const after = lw.ranges.slice(mark)
+    expect(after.length, 'non-vacuity: the switch framed').toBeGreaterThan(0)
+    for (const r of after) {
+      expect(r.to, `every frame of the switch ends at the date (frames: ${JSON.stringify(after)})`).toBeCloseTo(to, 6)
+      expect(r.from).toBeCloseTo(to - 120, 6)
+    }
+    view.unmount()
+  })
   it('V4 cleared (no date): the next frame is the present again', async () => {
     const view = render(<Chart sym="AAA" bars={AAA} />)
     await framedAt(AAA, '2006-01-03', 120)

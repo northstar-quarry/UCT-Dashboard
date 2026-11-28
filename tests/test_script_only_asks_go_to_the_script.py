@@ -44,4 +44,5 @@ def test_a_formula_request_keeps_the_formula_turn(words):
 
 
 def test_the_old_script_words_still_route():
-    assert sc.wants_script("show a table of the last 5 closes") and sc.wants_script("label the swing highs")
+    # ⭐ E105: "table" left the list (a formula holds a chart table); a label still routes
+    assert sc.wants_script("draw a box on the last 5 closes") and sc.wants_script("label the swing highs")

@@ -1799,7 +1799,17 @@ def _serve_bars_impl(
 # self-healing cache header. v1 scope: D/W/M with date-string timestamps (the deep-history
 # payloads that benefit most). Anything else (intraday, unix-ts index series, or a
 # non-200) falls back to `no-store` so it is never edge-cached — safe by construction.
-_HISTORY_LOGIC_VERSION = "1"   # bump to invalidate every cached history URL at once
+#: the body's `version` logic id. ⛔⛔ (review of #3053, H1) "1" stays the answer while the partial rule is OFF: an
+#: unconditional bump changed every sealed answer's body at deploy for a rule that was not running. With
+#: BARS_HISTORY_PARTIAL_UNTIL_DEEP_ENABLED=1 (read per request) the version is `_HISTORY_LOGIC_VERSION_PARTIAL` and
+#: carries the served FIRST bar (`2.<first>.<last_sealed>`), so a store that later reaches deeper answers a new version.
+#: ⚠️ `version` is a BODY field: the edge keys on the URL (tf, bars, d), so a cached copy rolls with `d`.
+_HISTORY_LOGIC_VERSION = "1"
+_HISTORY_LOGIC_VERSION_PARTIAL = "2"
+
+
+def _partial_rule_on() -> bool:
+    return os.environ.get("BARS_HISTORY_PARTIAL_UNTIL_DEEP_ENABLED") == "1"
 
 
 def _period_start_iso(tf: str) -> str:
@@ -1842,6 +1852,49 @@ def calendar_last_sealed_day() -> str:
 
 def _is_iso_date(t) -> bool:
     return isinstance(t, str) and len(t) == 10 and t[4] == "-" and t[7] == "-"
+
+
+def _history_known_complete(sym: str, tf: str) -> bool:
+    """Is the STORED (sym, tf) history known to reach the series' start, so a sealed answer may be cached as whole?
+    True when the deep graft has landed (`deep_history_warm._already_deep`: a bar before the vendor's floor, or a
+    post-floor series holding the full deep target), when the worker's deep warm PERSISTED that the series starts at
+    (or before) its stored first bar (`history_complete`: "complete but short", a young listing; survives a restart),
+    or when the stored first bar is the listing itself: within a week of the listing date in `bars_sanitize`'s CACHED
+    corporate-action metadata (read only; a cold miss schedules its warm and reads as unknown). Anything else,
+    including a series pinned to the vendor's floor (never grafted), is NOT known complete. A failed read is not known
+    complete either."""
+    try:
+        from datetime import timedelta
+        from api.services import deep_history_warm as _dhw
+        if _dhw._already_deep(sym, tf):
+            return True
+        first = _bars_fetch._sqlite.get_first_ts(sym, tf)
+        if first is None or _dhw._floor_pinned(sym, tf):
+            return False
+        from api.services import bars_sanitize as _bsan, history_complete as _hc
+        s0 = str(int(first))
+        first_d = datetime(int(s0[:4]), int(s0[4:6]), int(s0[6:])).date()
+        ipo = str((_bsan._meta_cached(sym) or {}).get("ipo") or "")[:10]
+        if _is_iso_date(ipo):
+            # ⛔ (review of #3053, M2b) a known listing date OUTRANKS a proof: a store whose first bar is more than a week
+            # after the listing is shallow, whatever a (clean but empty) vendor answer once proved.
+            return first_d <= (datetime.strptime(ipo, "%Y-%m-%d").date() + timedelta(days=7))
+        proven = _hc.proven_first(sym, tf)            # None when absent or past its TTL
+        return proven is not None and int(first) <= proven
+    except Exception:                      # noqa: BLE001 — unknown is not complete
+        return False
+
+
+def _kick_history_backfill(sym: str, tf: str) -> None:
+    """Start the bounded, deduped deep warm for (sym, tf), on the WORKER only: the web pod never warms bars (the
+    2026-08-31 OOM class). `kick_history_deep_warm`: the deep-fill semaphore, its marker set only once a slot is held,
+    `warm_ticker_deep` for D, W AND M, and the persisted proof when the provider's answer proves the series' start."""
+    if os.environ.get("WORKER_ENABLED") != "1":
+        return
+    try:
+        _bars_fetch.kick_history_deep_warm(sym, tf)
+    except Exception:                      # noqa: BLE001 — a warm never breaks a read
+        pass
 
 
 def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
@@ -1904,6 +1957,15 @@ def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
             # PURE read — no fetch, no write; cut at an unproven gap like /api/bars (`read_newest`)
             rows = _bars_fetch.read_newest(sym, tfu, bars)
             all_bars = _fmt_sqlite_bars(rows, tfu, sym) if rows else []
+            # ⛔⛔ (2026-11-28) A SHALLOW STORE IS NOT A WHOLE HISTORY. An un-warmed symbol "serves whatever depth is
+            # stored", and that answer was stamped sealed + immutable for a year: the client held a short D/W/M
+            # history as the complete one (a short chart; `historyComplete` read complete). Until the store is KNOWN
+            # to reach the series' start the answer is `partial` (no-store, marked), and the worker starts its backfill.
+            # ⛔ (review of #3053) BEHIND A FLAG until the proof backfill (`history_proof_backfill`) has proven >= 99% of
+            # the stored series: unproven, a young listing would answer partial (and be re-asked) until its own warm.
+            if not partial and _partial_rule_on() and not _history_known_complete(sym, tfu):
+                partial = True
+                _kick_history_backfill(sym, tfu)
     except Exception:
         return _no_store(JSONResponse(content={"ticker": sym, "tf": tfu, "bars": [], "sealed": False}))
 
@@ -1915,7 +1977,10 @@ def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
     cutoff = _period_start_iso(tfu)
     sealed = [b for b in all_bars if _is_iso_date(b.get("t")) and b["t"] < cutoff]
     last_sealed = sealed[-1]["t"] if sealed else ""
-    version = f"{_HISTORY_LOGIC_VERSION}.{last_sealed}"
+    if _partial_rule_on():
+        version = f"{_HISTORY_LOGIC_VERSION_PARTIAL}.{sealed[0]['t'] if sealed else ''}.{last_sealed}"
+    else:
+        version = f"{_HISTORY_LOGIC_VERSION}.{last_sealed}"
 
     payload = {
         "ticker": sym,
@@ -1982,6 +2047,79 @@ def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
 # Created on the first proxied cache MISS (rare — the edge serves the HITs). See the spec:
 # docs/superpowers/specs/2026-08-31-edge-deep-history.
 _bars_history_proxy_client = None
+
+
+#: ⛔⛔ (2026-11-28) THE DEEP-HISTORY PROXY'S CIRCUIT BREAKER. With a hung worker every /api/bars-history request held a
+#: web connection for up to httpx's 15 s read on the one shared AsyncClient (100-connection pool) before falling back
+#: to the shallow store on the route's 8-thread limiter; at 500 members' retries (~17 req/s) the pool saturates. After a
+#: proxy failure or timeout the proxy is SKIPPED for this many seconds: requests answer the shallow store at once
+#: (still `partial`, never cached). Then ONE request probes (half-open): success closes it, failure re-opens it.
+HISTORY_PROXY_BREAKER_SECONDS = float(os.environ.get("BARS_HISTORY_PROXY_BREAKER_SECONDS", "20"))
+#: (review of #3067) CONSECUTIVE failures that open the breaker: one 15 s outlier must not shallow every member for the
+#: whole window. A failed half-open probe re-opens it at once.
+HISTORY_PROXY_BREAKER_FAILS = max(1, int(os.environ.get("BARS_HISTORY_PROXY_BREAKER_FAILS", "2")))
+_history_breaker = {"open_until": 0.0, "probing": False, "fails": 0}
+_history_breaker_lock = _threading.Lock()
+
+
+def _history_proxy_allowed() -> bool:
+    """May this request try the worker? Closed: yes. Open (inside the window): no. Half-open (the window over): only
+    the ONE request that claims the probe; the others skip until its answer lands."""
+    now = _time.monotonic()
+    with _history_breaker_lock:
+        until = _history_breaker["open_until"]
+        if until <= 0.0:
+            return True
+        if now < until or _history_breaker["probing"]:
+            return False
+        _history_breaker["probing"] = True
+        return True
+
+
+def _history_proxy_succeeded() -> None:
+    with _history_breaker_lock:
+        _history_breaker["open_until"] = 0.0
+        _history_breaker["probing"] = False
+        _history_breaker["fails"] = 0
+
+
+def _history_proxy_failed() -> None:
+    """One more consecutive failure: the breaker opens at `HISTORY_PROXY_BREAKER_FAILS`, or at once when it was the
+    half-open probe that failed. Always releases the probe."""
+    with _history_breaker_lock:
+        was_probe = _history_breaker["probing"]
+        _history_breaker["probing"] = False
+        _history_breaker["fails"] += 1
+        if was_probe or _history_breaker["fails"] >= HISTORY_PROXY_BREAKER_FAILS:
+            _history_breaker["open_until"] = _time.monotonic() + max(0.0, HISTORY_PROXY_BREAKER_SECONDS)
+
+
+async def _history_via_proxy(ticker, tf, bars, v, d, origin):
+    """The worker's answer through the breaker, or None (the caller serves the shallow store, marked partial): the
+    breaker is open, the proxy raised or timed out, or the worker answered 5xx (a failure too, review of #3067).
+    ⛔⛔ (review of #3067, H1) THE BOOKKEEPING IS IN `finally`. A probe claimed by `_history_proxy_allowed` and ended by
+    a BaseException (asyncio.CancelledError when the client disconnects, likely: the edge aborts at 8 s while httpx waits
+    15 s on a hung worker) left `probing` True forever, and every request skipped the worker for the process's life."""
+    if not _history_proxy_allowed():
+        return None
+    ok = False
+    try:
+        resp = await _proxy_bars_history_to_worker(ticker, tf, bars, v, d, origin)
+        if int(getattr(resp, "status_code", 200) or 200) >= 500:
+            return None
+        ok = True
+        return resp
+    except Exception:                      # noqa: BLE001 — worker unreachable/slow: the caller falls back
+        return None
+    finally:
+        if ok:
+            _history_proxy_succeeded()
+        else:
+            _history_proxy_failed()        # also on a BaseException, which then propagates
+
+
+def _history_breaker_reset_for_tests() -> None:
+    _history_proxy_succeeded()
 
 
 async def _proxy_bars_history_to_worker(ticker, tf, bars, v, d, origin):
@@ -2221,11 +2359,11 @@ async def get_bars_history(
         # ⛔ BREADTH TOO, for the same reason: a breadth pseudo-ticker's sealed history is
         # composed on the web pod (collector rows + the OHLC store + the breadth authority
         # seam), none of which the worker has. `/api/bars` already keeps breadth local.
-        try:
-            resp = await _proxy_bars_history_to_worker(ticker, tf, bars, v, d, origin)
+        resp = await _history_via_proxy(ticker, tf, bars, v, d, origin)
+        if resp is None:
+            fell_back = True  # breaker open / worker failed: the web's own history at once, marked partial, never cached
+        else:
             return await _history_thread(gzip_with_length, resp, request.headers.get("accept-encoding", ""))
-        except Exception:
-            fell_back = True  # worker unreachable/slow → the web's own history, marked partial and never cached
     # ⛔ (2026-10-10) OFF THE EVENT LOOP. This handler is `async`, and `serve_bars_history` is
     # synchronous: a breadth / market-indicator build here (seconds, cold) froze every request
     # on the single web pod for its whole duration. Same threadpool `/api/bars` uses.

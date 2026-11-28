@@ -181,7 +181,9 @@ def test_an_econ_fault_never_breaks_search(client, as_caller, econ_on, monkeypat
 def test_the_signature_gained_no_parameter():
     """The Discord autocomplete's double pins this signature (tests/test_discord_chart.py)."""
     import inspect
-    assert set(inspect.signature(ts.ticker_search).parameters) == {"q", "limit", "type", "uct_session"}
+    # (8ebfd5bd4c) `response` joined it: the route sets the universe-version header on it; an in-process caller
+    # passes none (default None)
+    assert set(inspect.signature(ts.ticker_search).parameters) == {"q", "limit", "type", "uct_session", "response"}
 
 
 def test_in_process_caller_with_Query_defaults_is_unaffected(econ_on):
