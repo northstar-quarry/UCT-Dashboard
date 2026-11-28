@@ -78,11 +78,14 @@ def tf_code(tf):
     return _TF_ALIAS.get(t, t)
 
 
-def frame_paints(tf, c, from_tf=None, pre=None):
+def frame_paints(tf, c, from_tf=None, pre=None, sym=None):
     """Does the chart frame `c` (one rig.mjs sample of a chart) show timeframe `tf`?
     ⭐ (2026-11-28, review of #3115) BY THE SERIES' OWN IDENTITY: `dt` is the timeframe of the series the chart's last pass
     drew (StockChart's debug handle `drawnSeries`, what its paint log records). Bar gaps cannot say it: a thin ticker's
-    15m bars 2700 s apart are exactly 45m bars. Only a frame without `dt` (an older build) falls back to the gaps."""
+    15m bars 2700 s apart are exactly 45m bars. Only a frame without `dt` (an older build) falls back to the gaps.
+    (review of #3115) and by its SYMBOL when the frame names it (`ds`): the pressed timeframe of another symbol fails."""
+    if sym and c.get('ds') and str(c['ds']).strip().upper() != str(sym).strip().upper():
+        return False
     if c.get('dt') is not None and tf is not None:
         return tf_code(c['dt']) == tf_code(tf)
     return tf_paints(tf, c.get('sp'), from_tf, pre, c.get('ni'))
@@ -307,7 +310,7 @@ def grade_switch(p: dict, rec: dict, tfs: dict, exp: dict) -> dict:
             # (F6/F8) a timeframe press keeps its header: the new chart is the first frame AT THE TIMEFRAME PRESSED (a tick on
             # the old timeframe's chart, or the old chart itself still on screen, is not it); _skip_old_ticks reads headers
             pre_tf = pre[-1] if pre else None
-            paints = lambda c: frame_paints(p['tf'], c, p.get('fromTf'), pre_tf)  # noqa: E731
+            paints = lambda c: frame_paints(p['tf'], c, p.get('fromTf'), pre_tf, p.get('sym'))  # noqa: E731
             k0 = next((k for k, f in enumerate(post) if f['c'][cid].get('nb') and paints(f['c'][cid])), None)
             if k0 is None:
                 flags.add('WRONG_CHART')   # the pressed timeframe never painted within the probe
@@ -973,9 +976,12 @@ def self_check() -> None:
         return f
     idok = {'i': 23, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [tfd(990, 10, 300, '5'), tfd(1015, 10, 300, '5'), tfd(1040, 11, 2700, '15', ni=600)]}
     idbad = {'i': 24, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [tfd(990, 10, 300, '5'), tfd(1015, 10, 900, '5', ni=600), tfd(1040, 10, 900, '5', ni=600)]}
-    ti = [grade_switch(x, {'flips': []}, tfs, {**exp, 'intraday': {'5': 0, '15': 0}}) for x in (idok, idbad)]
+    idsym = {'i': 25, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [tfd(990, 10, 300, '5'), tfd(1015, 10, 300, '5'), tfd(1040, 11, 900, '15', ni=600)]}
+    idsym['frames'][2]['c']['flip-chart']['ds'] = 'BBB'
+    ti = [grade_switch(x, {'flips': []}, tfs, {**exp, 'intraday': {'5': 0, '15': 0}}) for x in (idok, idbad, idsym)]
     assert ti[0]['charts']['flip-chart']['shown'] == 40 and 'WRONG_CHART' not in ti[0]['flags'], ti[0]
     assert 'WRONG_CHART' in ti[1]['flags'], ti[1]
+    assert 'WRONG_CHART' in ti[2]['flags'], ti[2]
     assert tf_paints('240', 14400) and not tf_paints('240', 3600) and tf_paints('M', 30 * 86400) and tf_paints('5', None) is None
     # (2026-11-28) a thin ticker: ACGLN M -> 1m drawn at 180 s (below the old interval), IMRN 5m -> 15m at 2700 s (the series
     # swapped: the old gap 300 is no multiple of 900, the rows moved); an old thin 5m chart still on screen is not 15m
@@ -990,6 +996,9 @@ def self_check() -> None:
     # the series' identity decides when the frame carries it, whatever the gaps say
     assert frame_paints('15', {'dt': '15', 'sp': 2700}) and not frame_paints('15', {'dt': '5', 'sp': 900}) and frame_paints('60', {'dt': '1h'})
     assert frame_paints('15', {'sp': 900}) and frame_paints('15', {'sp': None}) is None
+    # (review of #3115) the right timeframe of the WRONG symbol is not the press; the right one (any case) is
+    assert not frame_paints('15', {'dt': '15', 'ds': 'BBB'}, sym='AAA') and frame_paints('15', {'dt': '15', 'ds': 'aaa'}, sym='AAA')
+    assert not frame_paints('15', {'sp': 900, 'ds': 'BBB'}, sym='AAA')
     # (F7) STALE on a timeframe press is judged at its own timeframe
     e7 = expectations([('x', {}, [{'dir': 'tf', 'tf': '45', 'frames': [{'c': {'flip-chart': {'nb': [5000, 1]}}}]}], {'flip-chart': 'D'})], {})
     assert '45' in e7['intraday'], e7

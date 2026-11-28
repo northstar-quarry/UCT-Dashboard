@@ -12382,7 +12382,6 @@ function StockChartBody({
     // the chart on screen, and a flip records its own (chart/useDoubleBuffer.js)
     recordPaint(sym, resolvedTf, __heavy.committed.displayBars?.length ?? 0, _noop ? 'noop' : _incr ? 'incr' : 'full',
       boardHiddenNow(boardVisibilityRef.current) ? null : paintMember)
-    drawnSeriesRef.current = { sym, tf: String(resolvedTf) }
     // ⭐⭐ (2026-11-27, owner on production: a new header over the OLD chart for a frame) the host learns the symbol this
     // pass DREW, so its header, logo and day change follow the candles, never run ahead of them (ChartPane `shownSym`).
     // Called inside this pass: from the layout effect on a switch, so the header's re-render lands in the same frame.
@@ -12403,12 +12402,13 @@ function StockChartBody({
         '| mode:', _incr ? 'incremental' : 'full')
       paintSymRef.current = `${sym}_${resolvedTf}`
     }
+    // (returns whether the series now holds `data`: false when there was nothing to apply or setData threw)
     const _applyData = (series, data) => {
-      if (!series || !data) return
+      if (!series || !data) return false
       // Nothing changed since the last paint — don't touch the series (see _noop).
       // A redundant setData here is what wiped the developing bar every tick in
       // extended hours; leaving the series as-is preserves the live-writer bar.
-      if (_noop) return
+      if (_noop) return true
       // A trailing WHITESPACE point means this series has nothing ON the newest
       // bar — Ichimoku's chikou is the real case: it plots each close 26 bars
       // BACK, so its head value sits 26 bars from the right and `update()` with
@@ -12416,9 +12416,9 @@ function StockChartBody({
       // paint. Fall through to setData for those; every other series still takes
       // the incremental path, which is the 30s-full-repaint fix.
       if (_incr && data.length && !isWhitespacePoint(data[data.length - 1])) {
-        try { series.update(data[data.length - 1]); return } catch { /* fall through to full setData */ }
+        try { series.update(data[data.length - 1]); return true } catch { /* fall through to full setData */ }
       }
-      try { series.setData(data) } catch {}
+      try { series.setData(data); return true } catch { return false }
     }
 
     let chart = chartRef.current
@@ -13078,7 +13078,11 @@ function StockChartBody({
     // as a dep), so we keep plain data here — pulling highlightTimeSet into THIS
     // effect's deps would re-run the whole updateChart (incl. the visible-range /
     // zoom logic) on every focus change and fight the setup focus zoom.
-    _applyData(candleSeriesRef.current, isOhlcType(cs.chartType) ? __heavy.committed._big.ohlcData : __heavy.committed._big.closeData)
+    // (the debug handle's drawnSeries: the identity moves only once the candle series really holds this pass's rows; a
+    // setData that threw leaves the series, and so the identity, as they were)
+    if (_applyData(candleSeriesRef.current, isOhlcType(cs.chartType) ? __heavy.committed._big.ohlcData : __heavy.committed._big.closeData)) {
+      drawnSeriesRef.current = { sym, tf: String(resolvedTf) }
+    }
     // ⭐ THE HEADLINE METRIC. Candles are now on the canvas for this (sym, tf) — the
     // moment a scanning member stops seeing the previous chart and starts seeing this
     // one. Marked HERE rather than at a React state change because `loading === false`
