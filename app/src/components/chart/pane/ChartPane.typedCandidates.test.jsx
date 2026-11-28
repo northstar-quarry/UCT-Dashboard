@@ -19,6 +19,8 @@ const poolWarm = vi.fn()
 vi.mock('../../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), warmTypedSymbol: (...a) => storeWarm(...a), warmTypedCandidates: (...a) => poolWarm(...a), lakeJoined: (...a) => lakeJoined(...a), heldRows: (...a) => heldRows(...a) }))
 vi.mock('../../../utils/prefetchBars', async (orig) => ({ ...(await orig()), warmTypedSymbol: (...a) => legacyWarm(...a) }))
 vi.mock('../barStoreSwitch', () => ({ BARSTORE: true }))
+const published = vi.hoisted(() => [])
+vi.mock('../neighborFrames', async (orig) => ({ ...(await orig()), publishTypedNext: (c, t) => { published.push([c, t]) } }))
 vi.mock('../../StockChart', () => ({ default: () => <div data-testid="chart" /> }))
 vi.mock('../ChartSettingsModal', () => ({ default: () => null }))
 vi.mock('../../../pages/charts/widgets/ChartMarketClock', () => ({ default: () => <span /> }))
@@ -145,5 +147,29 @@ test('at a member date the typed warm asks the dated need (rows back through the
   const cover = storeWarm.mock.calls.at(-1)[2].cover
   expect(cover, 'the dated need').toBe(viewNeed(member, 'D'))
   expect(cover).toBeGreaterThan(COVER_ROWS * 5)
+})
+
+// (item 3) ...and the hidden pane is told the typed symbol only on rows that cover the DATED view: a cover page (1,100 rows,
+// enough for the view's span) does not reach 1/3/2006, so the pane waits (for the join) instead of preparing a short shadow
+test('at a member date the hidden pane is not told the typed symbol on a cover page short of the date; without a date it is', async () => {
+  const { PaintMemberContext, noteMemberView } = await import('../paintLog')
+  const { noteMemberDate } = await import('../viewDate')
+  heldRows.mockImplementation(() => 1100)
+  lakeJoined.mockImplementation(() => new Promise(() => {}))   // the join still out
+  storeWarm.mockImplementation(() => Promise.resolve('warm'))
+  const run = async (dated) => {
+    published.length = 0
+    const member = {}
+    noteMemberView(member, 131)
+    if (dated) noteMemberDate(member, { rightMs: Date.parse('2006-01-03T12:00:00Z'), offset: 0.5, width: 131, tf: 'D' })
+    const v = render(<PaintMemberContext.Provider value={member}><ChartPane sym="NVDA" tf="D" onTfChange={() => {}} onSymbolChange={vi.fn()} /></PaintMemberContext.Provider>)
+    chartSearch().onTypedCandidates(['SBGI'])
+    for (let i = 0; i < 10; i++) await Promise.resolve()
+    v.unmount()
+    return published.some(([c, t]) => c === 'NVDA' && t === 'SBGI')
+  }
+  expect(await run(true), 'told on a page short of the date').toBe(false)
+  expect(await run(false), 'CONTROL: no date, the page covers the view').toBe(true)
+  heldRows.mockImplementation(() => 0); lakeJoined.mockImplementation(() => Promise.resolve(false))
 })
 
