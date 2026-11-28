@@ -215,8 +215,16 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify()) {
     if (!boardHiddenNow(vis)) { notify(...args); return }
     if (cancel) return
     if (keptCurrentNow(vis)) { cancel = queueKeptCatchUp(vis, keptRun); return }
-    const idleCancel = idleTask(() => { cancel = null; pending().delete(runNow); if (vis.state !== 'disposed') notify() })
-    cancel = () => { idleCancel(); pending().delete(runNow) }
+    // ⭐ (lane C, typed Enter 'shadow-unreported') A HIDDEN LAYER'S FIRST PASS OF A NEW ROW IS NOT LEFT FOR IDLE TIME. The
+    // double buffer sets `vis.promptUntil` when it retargets the layer (a new symbol or timeframe) and clears it when that
+    // layer's chart reports: until then, the feed re-renders in its OWN task (setTimeout 0: never inside a key or input
+    // task), so the chart has drawn the row by the next key; a member typing leaves no idle period for 500 ms. Every later
+    // update stays idle-deferred, as before. Either way it is registered as pending, so flushCurrentNow can run it now.
+    const prompt = Number.isFinite(vis.promptUntil) && (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) < vis.promptUntil
+    const run = () => { cancel = null; pending().delete(runNow); if (vis.state !== 'disposed') notify() }
+    let taskCancel
+    if (prompt) { const t = setTimeout(run, 0); taskCancel = () => clearTimeout(t) } else taskCancel = idleTask(run)
+    cancel = () => { taskCancel(); pending().delete(runNow) }
     pending().add(runNow)
   }
   const unVis = vis.subscribe(() => {
