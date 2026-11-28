@@ -1414,11 +1414,13 @@ function applyError(state, action, ctx) {
   // after the build): those rows go with the answer. Kept, they read as answered (`restSeen`: every device rule off),
   // painted, and persist wrote them as a server-backed copy. Only an entry holding device rows and no answer yet: never
   // with the store off, where the held rows stay exactly as before.
+  // (the server's reason for a no-data answer, e.g. 'timeframe_not_carried': the chart's note says which)
+  const noDataReason = error === 'no_data' && typeof p.reason === 'string' ? p.reason : null
   if (error === 'no_data' && state.deviceRows && !state.restSeen) {
-    return finalize(state, { error, restSeen: true, bars: EMPTY_BARS, developing: null, deviceRows: false, deviceThrough: null }, ctx)
+    return finalize(state, { error, restSeen: true, bars: EMPTY_BARS, developing: null, deviceRows: false, deviceThrough: null, noDataReason }, ctx)
   }
   // A terminal no-data answer IS a server answer (the entry never returns to local-only).
-  return finalize(state, error === 'no_data' ? { error, restSeen: true } : { error }, ctx)
+  return finalize(state, error === 'no_data' ? { error, restSeen: true, noDataReason } : { error }, ctx)
 }
 
 // ── the reducer ──────────────────────────────────────────────────────────────

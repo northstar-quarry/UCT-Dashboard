@@ -15,7 +15,8 @@ import { BY_CODE, flagOn } from '../functions'
 describe('HELP says which codes leave the terminal (audit 2026-10-08)', () => {
   it('a door that leaves the terminal is marked; an embedded panel is not', () => {
     expect(scopeLabel(BY_CODE.JRNL)).toBe('market (opens a page)')
-    expect(scopeLabel(BY_CODE.GEX)).toBe('security (opens a page) · market (opens a page)')
+    expect(scopeLabel(BY_CODE.CMP)).toBe('security (opens a page)')
+    expect(scopeLabel(BY_CODE.GEX)).toBe('security · market')
     expect(scopeLabel(BY_CODE.MB)).toBe('security · market (opens a page)')
     expect(scopeLabel(BY_CODE.FA)).toBe('security')
     expect(scopeLabel(BY_CODE.MOST)).toBe('market')
