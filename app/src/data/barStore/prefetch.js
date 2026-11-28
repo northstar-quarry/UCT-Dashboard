@@ -245,13 +245,13 @@ export const LAKE_BEHIND_MAX_MS = 1200
  *  is its own decision (review of #3063). */
 export const DEV_STALE_MS = 10_000
 /** Was `dev` (a snapshot's developing bar) last written more than DEV_STALE_MS before `nowMs`? (no rev: its answer's
- *  verified-through time; neither: unknown, NOT stale: a rule that cannot tell never holds) */
+ *  verified-through time; neither: stale, the safe side) */
 export function devWrittenStale(dev, s, nowMs) {
   if (!dev) return false
   // (a rev in SECONDS, as some answers carry it, is read as such: below 1e11 it cannot be milliseconds of this era)
   const rev = Number.isFinite(dev.rev) ? (dev.rev < 1e11 ? dev.rev * 1000 : dev.rev) : null
   const at = rev != null ? rev : (Number.isFinite(s?.verifiedThrough) ? s.verifiedThrough * 1000 : null)
-  return at != null && nowMs - at > DEV_STALE_MS
+  return at == null || nowMs - at > DEV_STALE_MS
 }
 export const LAKE_JOIN_WAIT_MS = 550
 /** D/W/M: the longest the daily handoff's prepare waits, from Enter, for the deep history to join
