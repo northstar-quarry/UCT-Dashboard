@@ -6,6 +6,8 @@
 //   * the registry: `RSL` resolves to this panel, market-only.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
+import { proveColumnsMenu } from '../__tests__/columnsMenuProbe'
 import { SWRConfig } from 'swr'
 
 vi.mock('../../../utils/jsonFetcher', () => ({ default: vi.fn() }))
@@ -21,11 +23,11 @@ const RANKS = [
   { ticker: 'XYZ', rs_score: -10, rs_rank: 2, returns: { '1w': -1, '1m': -5, '3m': -20, '6m': null } },
 ]
 
-function renderPanel({ open = vi.fn(), run = vi.fn(), publishRows = vi.fn() } = {}) {
+function renderPanel({ open = vi.fn(), run = vi.fn(), publishRows = vi.fn(), saved = null } = {}) {
   render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <PanelListContext.Provider value={{ open, run, publish: vi.fn(), publishRows }}>
-        <RsLeadersPanel />
+        {saved ? <ViewHost saved={saved}><RsLeadersPanel /></ViewHost> : <RsLeadersPanel />}
       </PanelListContext.Provider>
     </SWRConfig>,
   )
@@ -115,5 +117,13 @@ describe('RSL in the registry', () => {
     expect(variantFor('RSL', false).variant.panel).toBe('RsLeaders')
     expect(BY_CODE.RSL.ticker).toBeUndefined()
     expect((await PANEL_IMPORTERS.RsLeaders()).default).toBe(RsLeadersPanel)
+  })
+})
+
+// Polish pass 3: the shared Columns menu over this panel's own sort, end to end (__tests__/columnsMenuProbe).
+describe('RSL Columns menu (polish pass 3)', () => {
+  it('the stock cannot be hidden; a hidden column leaves the header and every row and survives a remount', async () => {
+    await proveColumnsMenu({ mount: async (saved) => { jsonFetcher.mockResolvedValue(RANKS); renderPanel({ saved }) }, prefix: 'terminal-rsl', tableId: 'terminal-rsl-table',
+      required: 'sym', hide: 'score', hideLabel: 'Score', sortClick: 'terminal-rsl-sort-rank', expectView: { sort: { key: 'rank', dir: 'desc' }, cols: { hidden: ['score'] } } })
   })
 })

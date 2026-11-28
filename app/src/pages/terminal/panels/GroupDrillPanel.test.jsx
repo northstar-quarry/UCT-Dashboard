@@ -17,6 +17,8 @@
 // confluence_screen.py, theme_performance.py), with made-up tickers.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, within, waitFor } from '@testing-library/react'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
+import { proveColumnsMenu } from '../__tests__/columnsMenuProbe'
 import { SWRConfig } from 'swr'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -107,8 +109,8 @@ function serve(routes) {
 }
 const asked = () => [...new Set(jsonFetcher.mock.calls.map(([url]) => url))]
 
-function renderPanel(props = {}, { run = vi.fn(), rerun = vi.fn(), open = vi.fn(), publishRows = vi.fn(), setFreshness = vi.fn(), code = null } = {}) {
-  const body = <GroupDrillPanel {...props} />
+function renderPanel(props = {}, { run = vi.fn(), rerun = vi.fn(), open = vi.fn(), publishRows = vi.fn(), setFreshness = vi.fn(), code = null, saved = null } = {}) {
+  const body = saved ? <ViewHost saved={saved}><GroupDrillPanel {...props} /></ViewHost> : <GroupDrillPanel {...props} />
   render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <PanelFreshnessContext.Provider value={setFreshness}>
@@ -733,4 +735,12 @@ describe('GRP accessibility', () => {
       await expectNoAxeViolations(document.body.firstElementChild)
     }
   }, 90_000)
+})
+
+// Polish pass 3: the shared Columns menu over this panel's own sort, end to end (__tests__/columnsMenuProbe).
+describe('GRP Columns menu (polish pass 3)', () => {
+  it('the stock cannot be hidden; a hidden column leaves the header and every row and survives a remount', async () => {
+    await proveColumnsMenu({ mount: async (saved) => { serve(ALL); renderPanel({ group: 'SEMICONDUCTORS' }, { saved }) }, prefix: 'terminal-grp', tableId: 'terminal-grp-table',
+      required: 'sym', hide: 'flow', hideLabel: 'Flow', expectView: { cols: { hidden: ['flow'] } } })
+  })
 })

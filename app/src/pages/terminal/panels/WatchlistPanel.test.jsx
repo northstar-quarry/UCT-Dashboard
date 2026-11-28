@@ -3,6 +3,8 @@
 // for (they poll a 2 s store and a 60 s clock).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, within, cleanup, act } from '@testing-library/react'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
+import { proveColumnsMenu } from '../__tests__/columnsMenuProbe'
 import { MemoryRouter } from 'react-router-dom'
 import useSWR, { SWRConfig } from 'swr'
 
@@ -41,11 +43,11 @@ const ok = (over = {}) => serve({
   [PERF_URL]: { NVDA: { '1w': 4.2, '1m': -2.1 }, AMD: { '1w': -1, '1m': 12 } }, ...over,
 })
 
-function renderPanel(props = {}) {
+function renderPanel(props = {}, saved = null) {
   return render(
     <MemoryRouter>
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-        <WatchlistPanel {...props} />
+        {saved ? <ViewHost saved={saved}><WatchlistPanel {...props} /></ViewHost> : <WatchlistPanel {...props} />}
       </SWRConfig>
     </MemoryRouter>,
   )
@@ -299,5 +301,13 @@ describe('MON: Entity Master UC-2 (renamed / delisted rows)', () => {
     expect(delisted.textContent).toBe('delisted')
     expect(delisted.className).toMatch(/down/)
     expect(renamed.className).not.toMatch(/down/)
+  })
+})
+
+// Polish pass 3: the shared Columns menu over this panel's own sort, end to end (__tests__/columnsMenuProbe).
+describe('MON Columns menu (polish pass 3)', () => {
+  it('the stock cannot be hidden; a hidden column leaves the header and every row and survives a remount', async () => {
+    await proveColumnsMenu({ mount: async (saved) => { ok(); renderPanel({}, saved) }, prefix: 'terminal-watchlist', tableId: 'terminal-watchlist-table',
+      required: 'sym', hide: 'volume', hideLabel: 'Volume', sortClick: 'terminal-watchlist-sort-pct', expectView: { sort: { key: 'pct', dir: 'desc' }, cols: { hidden: ['volume'] } } })
   })
 })

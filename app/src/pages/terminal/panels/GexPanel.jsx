@@ -2,13 +2,20 @@
 //
 //   NVDA GEX          every expiry in the next 180 days (the Options Flow page's own default)
 //   NVDA GEX 0DTE     options expiring today (also WEEK, MONTH, ALL)
+//   NVDA GEX AWARE    the trade-aware basis (polish pass 3; also NAIVE, the default)
 //
-// ⭐ NO NEW ROUTE, AND NOT THE PARTNER COMPONENT. The read is `GET /api/gex/data` with the page's
-// own default basis (naive), the same request the Options Flow page's GEX view sends
-// (OptionsFlow.jsx `fetchGex`); nothing of that page is imported but the one sentence that names
-// the basis (optionsFlow/gexAssumption.js, the copy the page's own label reads). The pure half is
-// gexModel.js, re-exported below. The page stays one click away ("Open the full page"), for the
-// trade-aware basis, the chart and the other expiry windows.
+// ⭐ NO NEW ROUTE, AND NOT THE PARTNER COMPONENT. The read is `GET /api/gex/data` on the page's own two
+// bases, naive (the default) or trade-aware (`adjusted=true`), the same request the Options Flow page's
+// GEX view sends (OptionsFlow.jsx `fetchGex`); nothing of that page is imported but the sentences that
+// name each basis (optionsFlow/gexAssumption.js, the copy the page's own label reads). The pure half is
+// gexModel.js, re-exported below. The page stays one click away ("Open the full page"), for the chart
+// and the game plan.
+//
+// ⛔ TRADE-AWARE IS NEVER SILENTLY NAIVE. A contract with no flow estimate is counted the naive way on the
+// server, so the panel says how far the flow reached (`flowCoverageWords`): none (these ARE the naive
+// numbers), low (under 30%, the page's own line: mostly naive, the flip tentative) or the share it reached.
+// ⛔ NUMBERS OF ONE BASIS ARE NEVER DRAWN UNDER THE OTHER: the server echoes `adjusted`, and while the
+// answer for the basis just picked has not arrived the panel shows its loading state, not the old numbers.
 //
 // ⛔ WHAT THIS PANEL NEVER DOES
 //   * It never draws a failed read, a switched-off chain or a stock with no options as "no gamma".
@@ -28,15 +35,16 @@ import { gexAssumptionFor } from '../../optionsFlow/gexAssumption'
 import { canRetry, failureKind, failureText, useMarketRead } from './marketRead'
 import { usePanelWriteBack } from './commandWriteBack'
 import {
-  GEX_CODE, GEX_DTES, GEX_MARKET_SYM, GEX_NEAR_PCT, GEX_SOURCE, GEX_WHAT, barPct, distanceWords, gammaSide, gexCommandArgs,
-  gexPageHref, gexRead, gexUrl, maxAbsNet, normGexDte, wallWords,
+  GEX_BASES, GEX_CODE, GEX_DTES, GEX_MARKET_SYM, GEX_NEAR_PCT, GEX_SOURCE, GEX_WHAT, barPct, distanceWords, flowCoverageWords,
+  gammaSide, gexCommandArgs, gexPageHref, gexRead, gexUrl, maxAbsNet, normGexBasis, normGexDte, wallWords,
 } from './gexModel'
 import styles from './marketPanels.module.css'
 import bars from './barCells.module.css'
 
 export {
-  DEFAULT_GEX_DTE, GEX_CODE, GEX_DTES, GEX_DTE_ARG_WORDS, GEX_MARKET_SYM, GEX_NEAR_PCT, GEX_SOURCE, GEX_WHAT, barPct, distanceWords,
-  gammaSide, gexCommandArgs, gexErrorState, gexPageHref, gexRead, gexUrl, maxAbsNet, normGexDte, parseGexDte, wallWords,
+  DEFAULT_GEX_BASIS, DEFAULT_GEX_DTE, GEX_BASES, GEX_BASIS_ARG_WORDS, GEX_CODE, GEX_DTES, GEX_DTE_ARG_WORDS, GEX_MARKET_SYM, GEX_NEAR_PCT,
+  GEX_SOURCE, GEX_WHAT, barPct, distanceWords, flowCoverage, flowCoverageWords, gammaSide, gexCommandArgs, gexErrorState, gexPageHref,
+  gexRead, gexUrl, maxAbsNet, normGexBasis, normGexDte, parseGexBasis, parseGexDte, wallWords,
 } from './gexModel'
 
 /** While the market is open the server walks the chain again at most once a minute; the panel asks
@@ -107,37 +115,75 @@ function FullPage({ sym }) {
   )
 }
 
-function GexBody({ sym: s, code, dte: dteProp, market }) {
+function GexBody({ sym: s, code, dte: dteProp, basis: basisProp, market }) {
   const inPanel = useInTerminalPanel()
   const writeBack = usePanelWriteBack()
   const { isOpen } = useMarketOpen()
   const [dte, setDte] = useState(() => normGexDte(dteProp))
+  const [basis, setBasis] = useState(() => normGexBasis(basisProp))
   const [showAll, setShowAll] = useState(false)
-  const read = useMarketRead(gexUrl(s, dte), { refreshInterval: isOpen ? OPEN_POLL_MS : 0 })
+  const read = useMarketRead(gexUrl(s, dte, basis), { refreshInterval: isOpen ? OPEN_POLL_MS : 0 })
   const view = useMemo(() => gexRead(read.body), [read.body])
   const table = usePanelTable({ columns: GEX_COLUMNS })
   const ok = !read.loading && !!read.body && view.state === 'ok'
   usePanelFreshness(ok ? panelAsOf(GEX_SOURCE, read.receivedAt) : null)
 
+  // A pick writes itself into the command (`NVDA GEX WEEK AWARE`), so a reload keeps it; outside the shell it is
+  // plain component state (commandWriteBack.js).
   const pick = (next) => {
     if (next === dte) return
     setDte(next)
     setShowAll(false)
-    writeBack(gexCommandArgs({ dte: next }), market ? null : s)
+    writeBack(gexCommandArgs({ dte: next, basis }), market ? null : s)
+  }
+  const pickBasis = (next) => {
+    if (next === basis) return
+    setBasis(next)
+    writeBack(gexCommandArgs({ dte, basis: next }), market ? null : s)
   }
   const wrap = (state, body) => (
     <div className={`${styles.wrap} ${inPanel ? styles.inPanel : ''}`} data-testid="terminal-gex" data-state={state} data-sym={s} data-dte={dte}>{body}</div>
   )
   const chips = (
-    <div className={styles.group} role="group" aria-label="Which expiries">
-      {Object.entries(GEX_DTES).map(([key, d]) => (
-        <button key={key} type="button" className={styles.chip} aria-pressed={key === dte} onClick={() => pick(key)}
-          data-testid={`terminal-gex-dte-${key}`}>{d.chip}</button>
-      ))}
-    </div>
+    <>
+      <div className={styles.group} role="group" aria-label="Which expiries">
+        {Object.entries(GEX_DTES).map(([key, d]) => (
+          <button key={key} type="button" className={styles.chip} aria-pressed={key === dte} onClick={() => pick(key)}
+            data-testid={`terminal-gex-dte-${key}`}>{d.chip}</button>
+        ))}
+      </div>
+      <div className={styles.group} role="group" aria-label="What the numbers assume about dealers">
+        {Object.entries(GEX_BASES).map(([key, b]) => (
+          <button key={key} type="button" className={styles.chip} aria-pressed={key === basis} onClick={() => pickBasis(key)}
+            title={gexAssumptionFor(b.adjusted)} data-testid={`terminal-gex-basis-${key}`}>{b.chip}</button>
+        ))}
+      </div>
+    </>
   )
+  const aware = GEX_BASES[basis].adjusted
 
   if (read.loading) return <PanelSkeleton label={`Loading gamma exposure for ${s}`} testId="terminal-gex-loading" />
+  // The answer still on hand is the other basis's (the read keeps it while the new one loads): never drawn under this one.
+  if (view.state === 'ok' && view.basis !== basis) {
+    if (!read.error) {
+      return wrap('loading', (
+        <>
+          <div className={styles.toolbar} role="toolbar" aria-label="Gamma exposure controls">{chips}</div>
+          <PanelSkeleton label={`Loading the ${GEX_BASES[basis].chip.toLowerCase()} numbers for ${s}`} testId="terminal-gex-basis-loading" />
+        </>
+      ))
+    }
+    const locked = !canRetry(read.error)
+    return wrap('error', (
+      <>
+        <div className={styles.toolbar} role="toolbar" aria-label="Gamma exposure controls">{chips}</div>
+        <PanelState kind={failureKind(read.error)} testId="terminal-gex-error" title={failureText(read.error, `${GEX_BASES[basis].chip} ${GEX_WHAT.toLowerCase()}`)}
+          action={locked ? null : <button type="button" className={styles.chip} onClick={read.retry}>Retry</button>}>
+          {locked ? null : 'The other basis\'s numbers are not shown in its place. Retry, or pick the other basis.'}
+        </PanelState>
+      </>
+    ))
+  }
   if (!read.body || view.state === 'failed' || view.state === 'error') {
     const err = read.body ? null : read.error
     const locked = err ? !canRetry(err) : false
@@ -192,7 +238,13 @@ function GexBody({ sym: s, code, dte: dteProp, market }) {
       ) : null}
       <p className={styles.lede} data-testid="terminal-gex-scope">
         {s}{market ? ' (the S&P 500 fund; type a ticker first for a stock, e.g. NVDA GEX)' : ''}, {GEX_DTES[dte].words}, at a price of {price(view.spot)}.
+        {' '}<span data-testid="terminal-gex-basis">{GEX_BASES[basis].chip} basis: {gexAssumptionFor(aware)}</span>
       </p>
+      {view.flow ? (
+        <p className={view.flow.level === 'ok' ? styles.muted : styles.note} role="status" data-testid="terminal-gex-flow" data-level={view.flow.level}>
+          {flowCoverageWords(view.flow, s)}
+        </p>
+      ) : null}
       <div className={styles.toolbar} role="toolbar" aria-label="Gamma exposure controls">
         {chips}
         <PanelColumns table={table} testId="terminal-gex-columns" />
@@ -248,8 +300,15 @@ function GexBody({ sym: s, code, dte: dteProp, market }) {
       ) : null}
       <p className={styles.muted} data-testid="terminal-gex-method">
         Gamma exposure is worked out by UCT from the Massive options chain: each contract&apos;s gamma times its open
-        interest, in dollars per 1% move in the stock, calls positive and puts negative. {gexAssumptionFor(false)} That
-        is the usual convention, and it can be wrong for a stock where traders mostly sell options. The server reads
+        interest, in dollars per 1% move in the stock, calls positive and puts negative.{' '}
+        {aware
+          ? <>Trade-aware: {gexAssumptionFor(true)} Each contract&apos;s count is scaled by the customers&apos; net bought or
+            sold contracts over its open interest, estimated from the options flow tape (the dealer positioning UCT keeps),
+            so a call customers mostly sold can count against the ceiling; a contract with no estimate is counted the naive
+            way. The walls are the strikes with the largest gamma either way.</>
+          : <>{gexAssumptionFor(false)} That is the usual convention, and it can be wrong for a stock where traders mostly
+            sell options; Trade-aware signs each strike from bought and sold flow instead.</>}
+        {' '}The server reads
         strikes within 15% of the price and picks the walls from strikes within {view.wallBandPct ?? 15}% of it. The
         flip is where the running total of gamma changes sign. A word and a sign (+/-) mark every number, so color is
         never the only signal. This is a reading of positioning, not a forecast or a recommendation.
@@ -265,10 +324,10 @@ function GexBody({ sym: s, code, dte: dteProp, market }) {
   ))
 }
 
-export default function GexPanel({ sym, dte }) {
+export default function GexPanel({ sym, dte, basis }) {
   const code = useInTerminalPanel()?.code || GEX_CODE
   const typed = String(sym || '').trim().toUpperCase()
   const s = typed || GEX_MARKET_SYM
   // Keyed by ticker: a new ticker is a new read, so one stock's strikes are never drawn under another's name.
-  return <GexBody key={s} sym={s} code={code} dte={dte} market={!typed} />
+  return <GexBody key={s} sym={s} code={code} dte={dte} basis={basis} market={!typed} />
 }

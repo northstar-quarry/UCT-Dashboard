@@ -14,6 +14,8 @@
 import { useEffect } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, within, waitFor, act } from '@testing-library/react'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
+import { proveColumnsMenu } from '../__tests__/columnsMenuProbe'
 import { SWRConfig, useSWRConfig } from 'swr'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -76,8 +78,8 @@ function Grab() {
   return null
 }
 
-function renderPanel(props = {}, { run = vi.fn(), open = vi.fn(), rerun = vi.fn(), publishRows = vi.fn(), setFreshness = vi.fn(), code = null } = {}) {
-  const body = <TopFlowPanel {...props} />
+function renderPanel(props = {}, { run = vi.fn(), open = vi.fn(), rerun = vi.fn(), publishRows = vi.fn(), setFreshness = vi.fn(), code = null, saved = null } = {}) {
+  const body = saved ? <ViewHost saved={saved}><TopFlowPanel {...props} /></ViewHost> : <TopFlowPanel {...props} />
   const view = render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <Grab />
@@ -504,4 +506,12 @@ describe('TOPF accessibility', () => {
     await screen.findByTestId('terminal-topf-empty')
     await expectNoAxeViolations(document.body.firstElementChild)
   }, 60_000)
+})
+
+// Polish pass 3: the shared Columns menu over this panel's own sort, end to end (__tests__/columnsMenuProbe).
+describe('TOPF Columns menu (polish pass 3)', () => {
+  it('the stock cannot be hidden; a hidden column leaves the header and every row and survives a remount', async () => {
+    await proveColumnsMenu({ mount: async (saved) => { serve(STORE); renderPanel({}, { saved }) }, prefix: 'terminal-topf', tableId: 'terminal-topf-table',
+      required: 'sym', hide: 'grade', hideLabel: 'Grade', expectView: { cols: { hidden: ['grade'] } } })
+  })
 })

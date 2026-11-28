@@ -3,6 +3,7 @@
 // a 2 s store and a 60 s clock, neither of which a test should wait on).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, within, cleanup } from '@testing-library/react'
+import { proveColumnsMenu } from '../__tests__/columnsMenuProbe'
 import { SWRConfig } from 'swr'
 
 const clock = vi.hoisted(() => ({ state: { isOpen: true, isPremarket: false, isExtended: false, isHalfDay: false } }))
@@ -317,5 +318,13 @@ describe('MOST keeps its sort and floors with the board (customization pass 1)',
     await screen.findByTestId('terminal-movers-table')
     expect(screen.getByTestId('terminal-movers-min-price').value).toBe('0')
     expect(symsInTable()).toContain('CCC')   // $3.20: a $7 floor that is not a choice filters nothing
+  })
+})
+
+// Polish pass 3: the shared Columns menu over this panel's own sort, end to end (__tests__/columnsMenuProbe).
+describe('MOST Columns menu (polish pass 3)', () => {
+  it('the stock cannot be hidden; a hidden column leaves the header and every row and survives a remount', async () => {
+    await proveColumnsMenu({ mount: async (saved) => { ok(); render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><ViewHost saved={saved}><MoversPanel lens="up" /></ViewHost></SWRConfig>) }, prefix: 'terminal-movers', tableId: 'terminal-movers-table',
+      required: 'sym', hide: 'volume', hideLabel: 'Volume', sortClick: 'terminal-movers-sort-pct', expectView: { sort: { key: 'pct', dir: 'asc' }, cols: { hidden: ['volume'] } } })
   })
 })
