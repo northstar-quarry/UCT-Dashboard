@@ -18,15 +18,16 @@
 //
 // Dark by construction: each is registered only while the server serves its own kind (UCT_AGENT_DATA_KINDS, fail closed; an
 // isolated kind also needs its own UCT_AGENT_ISOLATED_KINDS entry). Nothing here arms anything.
-// ROUTING: no new group (all 56 of turn.MAX_GROUPS are in use). Each capability joins an EXISTING words-only group by
-// action (routing.js): the two options answers join wave 3's `marketBoards` (beside the gamma walls), the filings and the
-// congressional disclosures join wave 12's `stockResearch`, the three market lists join wave 4's `marketViews`. Each
-// capability's own words (WAVE14_ROUTE_WORDS) are added to its group only while it is registered, so on a dark server
-// those groups' words are unchanged and routing is byte-identical to the base.
+// ROUTING: no new group (all 56 of turn.MAX_GROUPS are in use). Each capability is a GUEST of an EXISTING words-only group
+// (routing.js setGuestAction): the two options answers join wave 3's `marketBoards` (beside the gamma walls), the filings and
+// the congressional disclosures join wave 12's `stockResearch`, the three market lists join wave 4's `marketViews`. ONLY
+// WHILE IT IS REGISTERED is it listed there, are its own words (WAVE14_ROUTE_WORDS) armed there, and does the group's title
+// name it (HOST_TITLES); with none of its guests the group is exactly routing.js's (its actions, its words, its title), so
+// each host keeps the size its own wave pins and a dark server routes and sends what it did before (AUDIT of #3066).
 import { registerCapability } from '../capabilities'
 import { readData } from '../marketdata/client'
 import { currentTurnId } from '../trace'
-import { GROUPS } from '../routing'
+import { GROUPS, setGuestAction } from '../routing'
 import { stampET } from './marketDataFacts'
 import { kindServed, usable, noRead, plural, dayText, money, NO_TURN } from './terminalDataFormat'
 import { formatNumber } from '../../lib/presentation/presentationPrimitives'
@@ -459,15 +460,36 @@ export const WAVE14_ROUTE_WORDS = Object.freeze({
     new RegExp(`${OURS}.*\\b(?:between|from) ${DATE} (?:and|to|through|until|-) ${DATE}\\b.*\\b(?:gainers|losers|best|worst|top|biggest|leaders|laggards|performers|movers)\\b`),
   ],
 })
-/** Adds (or takes back) ONE capability's words on its own existing group. */
+/** (AUDIT of #3066, c) A host group's title while any of this wave's guests is on it: its own members, shortened, then each
+ *  guest that is there, in this order (the server cuts a title at 160 characters: pinned for every mix). With no guest the
+ *  title is routing.js's own, unchanged. */
+export const HOST_TITLES = Object.freeze({
+  marketBoards: { lead: 'A stock\'s gamma walls, UCT\'s Top Flow picks, Flow Record win rates, how earnings reporters moved',
+    guests: { straddle: '; straddle history', maxPain: '; max pain and options positioning' } },
+  stockResearch: { lead: 'One stock: UCT rating, estimates, analyst ratings and targets, revenue by segment, fails to deliver, deals and index changes',
+    guests: { filings: '; SEC filings', congress: '; congressional trades' } },
+  marketViews: { lead: 'Earnings season by day, phrases rising on calls, stocks in a sector, industry or theme',
+    guests: { deals: '; M&A and index changes', study: '; how setups acted', period: '; top movers between two dates' } },
+})
+const BASE_TITLES = Object.fromEntries(Object.keys(HOST_TITLES).map(id => [id, GROUPS.find(g => g.id === id)?.title ?? null]))
+/** The title `id` carries with this wave's guests `keys` (capability keys) on it. */
+export function hostTitle(id, keys) {
+  const t = HOST_TITLES[id]
+  const on = Object.keys(t?.guests || {}).filter(k => keys.includes(k))
+  return on.length ? t.lead + on.map(k => t.guests[k]).join('') : BASE_TITLES[id]
+}
+/** Adds (or takes back) ONE capability on its own existing group: listed by action, its words, and the group's title. */
 function armRoutes(key, on) {
   const g = GROUPS.find(x => x.id === ROUTE_GROUPS[key])
   if (!g) return
+  setGuestAction(g.id, CAPABILITIES[key], on)
   for (const re of WAVE14_ROUTE_WORDS[key]) {
     const i = g.words.indexOf(re)
     if (on && i < 0) g.words.push(re)
     if (!on && i >= 0) g.words.splice(i, 1)
   }
+  const title = hostTitle(g.id, Object.keys(CAPABILITIES).filter(k => ROUTE_GROUPS[k] === g.id && g.actions.includes(CAPABILITIES[k])))
+  if (title) g.title = title
 }
 
 // ── registration: each capability only while the server serves ITS kind ───────────────────────────────────────────────
