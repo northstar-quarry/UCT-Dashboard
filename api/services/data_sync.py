@@ -1942,6 +1942,24 @@ def _bump_merged_rev(conn, ticker: str, tf: str, history: bool = False) -> None:
     bump_series_revs(conn, [(ticker, tf)], history=[(ticker, tf)] if history else ())
 
 
+def _merge_history_proofs(conn) -> None:
+    """(#3053, M2a) Adopt the shipped `history_proof` rows (`history_complete`): the worker's proofs that a stored
+    series reaches its start, which bars-api serves `/api/bars-history` by. The newer proof wins; a source without the
+    table (an older snapshot / delta) changes nothing. One short transaction after the merge."""
+    from api.services import history_complete as _hc
+    if not conn.execute("SELECT 1 FROM snap.sqlite_master WHERE type = 'table' AND name = ?",
+                        (_hc.TABLE,)).fetchone():
+        return
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute(_hc.DDL.replace("IF NOT EXISTS ", "IF NOT EXISTS main.", 1))
+        conn.execute(_hc.MERGE_SQL)
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+
+
 def _merge_ohlcv_from(src_db: str, local_db: Optional[str] = None, *,
                       pairs: Optional[list] = None,
                       deadline: Optional[float] = None,
@@ -2064,6 +2082,7 @@ def _merge_ohlcv_from(src_db: str, local_db: Optional[str] = None, *,
                 except BaseException:
                     conn.execute("ROLLBACK")
                     raise
+            _merge_history_proofs(conn)
             logger.info(
                 f"[data_sync] merge end: {len(pairs)} pairs, {added} added, "
                 f"{corrected} corrected, {chunks} chunks, lock max "
@@ -2150,6 +2169,19 @@ def sync_if_newer_merge() -> Optional[str]:
 
 # ── Delta export / upload (worker side) ─────────────────────────────────────
 
+def _export_history_proofs(src, out) -> int:
+    """(#3053, M2a) Ship the WHOLE `history_proof` table in every delta (one row per proven series, a few thousand at
+    most): a proof is not a bar, so no ohlcv cutoff selects it, and the serving tier must see it within a delta."""
+    from api.services import history_complete as _hc
+    try:
+        rows = src.execute(f"SELECT ticker, tf, first_ts, proven_at, source FROM {_hc.TABLE}").fetchall()
+    except sqlite3.OperationalError:       # the worker has proven nothing yet
+        return 0
+    out.execute(_hc.DDL)
+    out.executemany(f"INSERT OR REPLACE INTO {_hc.TABLE} VALUES (?,?,?,?,?)", rows)
+    return len(rows)
+
+
 def _export_delta_db(out_path: str, now: Optional[int] = None) -> int:
     """Build a small SQLite at out_path holding only the ohlcv rows newer
     than the per-tf cutoff. Returns ohlcv rows exported. Reads the
@@ -2195,6 +2227,7 @@ def _export_delta_db(out_path: str, now: Optional[int] = None) -> int:
             out.executemany(f"INSERT OR REPLACE INTO {SHIP_META_TABLE} VALUES (?,?,?)",
                             [x for x in ((t, tf, int(series_meta(t, tf)["history_rev"])) for t, tf in shipped)
                              if x[2] > 0])                      # 0 = the worker never wrote it: nothing to adopt
+            _export_history_proofs(src, out)
             out.commit()
             return total
         finally:

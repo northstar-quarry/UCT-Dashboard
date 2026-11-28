@@ -1799,7 +1799,17 @@ def _serve_bars_impl(
 # self-healing cache header. v1 scope: D/W/M with date-string timestamps (the deep-history
 # payloads that benefit most). Anything else (intraday, unix-ts index series, or a
 # non-200) falls back to `no-store` so it is never edge-cached — safe by construction.
-_HISTORY_LOGIC_VERSION = "1"   # bump to invalidate every cached history URL at once
+#: the body's `version` logic id. ⛔⛔ (review of #3053, H1) "1" stays the answer while the partial rule is OFF: an
+#: unconditional bump changed every sealed answer's body at deploy for a rule that was not running. With
+#: BARS_HISTORY_PARTIAL_UNTIL_DEEP_ENABLED=1 (read per request) the version is `_HISTORY_LOGIC_VERSION_PARTIAL` and
+#: carries the served FIRST bar (`2.<first>.<last_sealed>`), so a store that later reaches deeper answers a new version.
+#: ⚠️ `version` is a BODY field: the edge keys on the URL (tf, bars, d), so a cached copy rolls with `d`.
+_HISTORY_LOGIC_VERSION = "1"
+_HISTORY_LOGIC_VERSION_PARTIAL = "2"
+
+
+def _partial_rule_on() -> bool:
+    return os.environ.get("BARS_HISTORY_PARTIAL_UNTIL_DEEP_ENABLED") == "1"
 
 
 def _period_start_iso(tf: str) -> str:
@@ -1842,6 +1852,49 @@ def calendar_last_sealed_day() -> str:
 
 def _is_iso_date(t) -> bool:
     return isinstance(t, str) and len(t) == 10 and t[4] == "-" and t[7] == "-"
+
+
+def _history_known_complete(sym: str, tf: str) -> bool:
+    """Is the STORED (sym, tf) history known to reach the series' start, so a sealed answer may be cached as whole?
+    True when the deep graft has landed (`deep_history_warm._already_deep`: a bar before the vendor's floor, or a
+    post-floor series holding the full deep target), when the worker's deep warm PERSISTED that the series starts at
+    (or before) its stored first bar (`history_complete`: "complete but short", a young listing; survives a restart),
+    or when the stored first bar is the listing itself: within a week of the listing date in `bars_sanitize`'s CACHED
+    corporate-action metadata (read only; a cold miss schedules its warm and reads as unknown). Anything else,
+    including a series pinned to the vendor's floor (never grafted), is NOT known complete. A failed read is not known
+    complete either."""
+    try:
+        from datetime import timedelta
+        from api.services import deep_history_warm as _dhw
+        if _dhw._already_deep(sym, tf):
+            return True
+        first = _bars_fetch._sqlite.get_first_ts(sym, tf)
+        if first is None or _dhw._floor_pinned(sym, tf):
+            return False
+        from api.services import bars_sanitize as _bsan, history_complete as _hc
+        s0 = str(int(first))
+        first_d = datetime(int(s0[:4]), int(s0[4:6]), int(s0[6:])).date()
+        ipo = str((_bsan._meta_cached(sym) or {}).get("ipo") or "")[:10]
+        if _is_iso_date(ipo):
+            # ⛔ (review of #3053, M2b) a known listing date OUTRANKS a proof: a store whose first bar is more than a week
+            # after the listing is shallow, whatever a (clean but empty) vendor answer once proved.
+            return first_d <= (datetime.strptime(ipo, "%Y-%m-%d").date() + timedelta(days=7))
+        proven = _hc.proven_first(sym, tf)            # None when absent or past its TTL
+        return proven is not None and int(first) <= proven
+    except Exception:                      # noqa: BLE001 — unknown is not complete
+        return False
+
+
+def _kick_history_backfill(sym: str, tf: str) -> None:
+    """Start the bounded, deduped deep warm for (sym, tf), on the WORKER only: the web pod never warms bars (the
+    2026-08-31 OOM class). `kick_history_deep_warm`: the deep-fill semaphore, its marker set only once a slot is held,
+    `warm_ticker_deep` for D, W AND M, and the persisted proof when the provider's answer proves the series' start."""
+    if os.environ.get("WORKER_ENABLED") != "1":
+        return
+    try:
+        _bars_fetch.kick_history_deep_warm(sym, tf)
+    except Exception:                      # noqa: BLE001 — a warm never breaks a read
+        pass
 
 
 def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
@@ -1904,6 +1957,15 @@ def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
             # PURE read — no fetch, no write; cut at an unproven gap like /api/bars (`read_newest`)
             rows = _bars_fetch.read_newest(sym, tfu, bars)
             all_bars = _fmt_sqlite_bars(rows, tfu, sym) if rows else []
+            # ⛔⛔ (2026-11-28) A SHALLOW STORE IS NOT A WHOLE HISTORY. An un-warmed symbol "serves whatever depth is
+            # stored", and that answer was stamped sealed + immutable for a year: the client held a short D/W/M
+            # history as the complete one (a short chart; `historyComplete` read complete). Until the store is KNOWN
+            # to reach the series' start the answer is `partial` (no-store, marked), and the worker starts its backfill.
+            # ⛔ (review of #3053) BEHIND A FLAG until the proof backfill (`history_proof_backfill`) has proven >= 99% of
+            # the stored series: unproven, a young listing would answer partial (and be re-asked) until its own warm.
+            if not partial and _partial_rule_on() and not _history_known_complete(sym, tfu):
+                partial = True
+                _kick_history_backfill(sym, tfu)
     except Exception:
         return _no_store(JSONResponse(content={"ticker": sym, "tf": tfu, "bars": [], "sealed": False}))
 
@@ -1915,7 +1977,10 @@ def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
     cutoff = _period_start_iso(tfu)
     sealed = [b for b in all_bars if _is_iso_date(b.get("t")) and b["t"] < cutoff]
     last_sealed = sealed[-1]["t"] if sealed else ""
-    version = f"{_HISTORY_LOGIC_VERSION}.{last_sealed}"
+    if _partial_rule_on():
+        version = f"{_HISTORY_LOGIC_VERSION_PARTIAL}.{sealed[0]['t'] if sealed else ''}.{last_sealed}"
+    else:
+        version = f"{_HISTORY_LOGIC_VERSION}.{last_sealed}"
 
     payload = {
         "ticker": sym,
