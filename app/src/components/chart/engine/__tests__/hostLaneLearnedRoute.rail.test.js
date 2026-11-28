@@ -451,11 +451,16 @@ const runtimeOn = () => {
 let fredId = null
 function fredDef() {
   const stored = JSON.parse(JSON.stringify(memberPaneDefinition({ source: RS, name: 'RS Rating', id: 'u_fred-route-rail' }).definition))
+  // the INSTALLED copy runs at the script's own values (the binder reads the registry's copy, not the one returned below)
+  stored.meta = { ...stored.meta, createInputs: {}, untouchedReadsCreateInputs: false }
   const { installed, errors } = registry.installUserDefinitions([stored])
   expect(installed.length, errors.join(' | ')).toBe(1)
   fredId = installed[0].id
   expect(installed[0].compute.kind).toBe('ast')
-  return installed[0]
+  // ⭐ (2026-11-28) the run at the SCRIPT'S OWN values: an untouched house copy otherwise reads the owner's TradingView
+  // values (`legacyInputs.inputsAsRead`, railed in houseUntouchedInputs.test.js); this rail's minimal run-half evidence
+  // admits only the script's own (production admits the owner's through the committed allowlist)
+  return { ...installed[0], meta: { ...installed[0].meta, untouchedReadsCreateInputs: false } }
 }
 afterEach(() => { if (fredId) registry.uninstallUserDefinition(fredId); fredId = null })
 
