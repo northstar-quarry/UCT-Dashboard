@@ -1140,7 +1140,9 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   // (review of #2926, F-D) every board replacement, counted: a Save As that awaited the server adopts the copy it made
   // only when the board it saved is still the one on screen
   const boardSwitchSeqRef = useRef(0)
-  const switchLayout = useCallback((next, { user = false, key } = {}) => {
+  // `fresh` (review of #3117): an explicit open of a PREBUILT layout (menu, reset) shows it pristine: no kept board of it is
+  // reused; the kept one is disposed and the board mounts fresh
+  const switchLayout = useCallback((next, { user = false, key, fresh = false } = {}) => {
     boardSwitchSeqRef.current += 1
     const body = bodyRef.current
     const grid = body?.querySelector?.('[data-board-current] .react-grid-layout') || body?.querySelector?.('.react-grid-layout')
@@ -1152,7 +1154,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
       const prevKey = cur.key ?? dockActiveIdRef.current
       if (prevKey != null && String(prevKey) !== String(key)) {
         const all = keptBoardsRef.current
-        const kept = keptBoardFor(all, key, next)
+        const kept = fresh ? null : keptBoardFor(all, key, next)
         const reuse = !!kept
         // a slot's record carries what is its for life (the handle; in the layer mode its views, made at its first render)
         const leaving = { ...cur, key: prevKey, layout: layoutRef.current }
@@ -2785,7 +2787,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   // Apply a saved/prebuilt layout: restore the arrangement (+ its color-group
   // tickers) and persist so it sticks across refreshes. Runs through parseLayout
   // so any older-shaped template is normalized to the current grid.
-  const applyTemplate = useCallback((tpl, { skipFlush = false } = {}) => {
+  const applyTemplate = useCallback((tpl, { skipFlush = false, fromTab = false } = {}) => {
     if (!tpl?.layout?.widgets) return
     // TERM-001: a saved layout larger than the bound may not replace a smaller board (the
     // server refuses the same write). The saved layout itself is untouched in its store.
@@ -2812,11 +2814,13 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     // charts_workspace_layout arrangement blob.
     const { chartSettings, watchlistSettings, themeTrackerSettings, fundamentalsSettings, breadthSettings, watchlistColumns, ...boardLayout } = parseLayout(tpl.layout) || tpl.layout
     commitBoard({
-      applyLocal: () => { boardOriginRef.current = tpl.id; switchLayout(boardLayout, { user: true, key: tpl.id }); setOpenMenuOpen(false) },
+      // (review of #3117) a dock TAB return shows a board as it was left; an explicit open of a PREBUILT (locked, scope
+      // 'global') layout from the menu shows it PRISTINE (a fresh mount of the template)
+      applyLocal: () => { boardOriginRef.current = tpl.id; switchLayout(boardLayout, { user: true, key: tpl.id, fresh: isPrebuilt && !fromTab }); setOpenMenuOpen(false) },
       onCommitted: () => { setOpenMenuOpen(false); flashSaved() },
       build: (setPref, setWatchlistColumns) => {
         // (2026-11-28) a return to a kept board shows the board as it was left: the stored board is that one
-        const reused = keepAliveOnRef.current ? keptBoardFor(keptBoardsRef.current, tpl.id, boardLayout) : null
+        const reused = keepAliveOnRef.current && !(isPrebuilt && !fromTab) ? keptBoardFor(keptBoardsRef.current, tpl.id, boardLayout) : null
         setPref('charts_workspace_layout', serializeLayout(reused ? reused.layout : boardLayout))
         // Restore the template's WIDGET appearance blobs (or defaults for a prebuilt/older
         // template that carries none) so a locked/prebuilt template never inherits the
@@ -2954,7 +2958,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   // the board as it is — it is already the blank DEFAULT_LAYOUT, or holds the one widget a
   // legacy ?ensure= door just seeded, which a blank replace would wipe (the clobber the ensure
   // effect's ⛔ note describes; UCT_DEFAULT_LAYOUT only hid it by containing those types).
-  const applyUctDefault = useCallback(({ quiet = false, keepBoard = false } = {}) => {
+  const applyUctDefault = useCallback(({ quiet = false, keepBoard = false, fromTab = false } = {}) => {
     flushNamedSaveRef.current?.()
     userRemovedRef.current = false
     suppressAutoSave()
@@ -2973,7 +2977,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
       applyLocal: () => {
         // the pointer this apply writes (below): the default's sentinel, or none
         boardOriginRef.current = UCT_DEFAULT_OFFERED ? UCT_DEFAULT_ID : null
-        if (!keepBoard) switchLayout(normalized, { user: !quiet, key: UCT_DEFAULT_ID })
+        if (!keepBoard) switchLayout(normalized, { user: !quiet, key: UCT_DEFAULT_ID, fresh: !fromTab })   // the default is prebuilt: a reset is pristine
       },
       onCommitted: () => { if (!quiet) { setOpenMenuOpen(false); flashSaved() } },
       build: (setPref, setWatchlistColumns) => {
@@ -4015,9 +4019,10 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   // Same contract as Open Layout: opening a workspace layout leaves grid mode.
   const handleDockOpen = useCallback((entry) => {
     if (gridMode) mc.exitGrid()
-    if (entry.id === UCT_DEFAULT_ID) { applyUctDefault(); return }
+    // (review of #3117) a dock tab: a return shows the board as it was left (prebuilt ones too)
+    if (entry.id === UCT_DEFAULT_ID) { applyUctDefault({ fromTab: true }); return }
     const tpl = globalLayouts.find(t => t.id === entry.id) || myLayouts.find(t => t.id === entry.id)
-    if (tpl) applyTemplate(tpl)
+    if (tpl) applyTemplate(tpl, { fromTab: true })
   }, [gridMode, mc, applyUctDefault, applyTemplate, globalLayouts, myLayouts])
 
   // ⭐ A1.3b (owner Q7) — "Switched to “Day” · Undo" for a MEMBER's layout open (the Dock and the

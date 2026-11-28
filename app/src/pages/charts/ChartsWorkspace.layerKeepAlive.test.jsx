@@ -810,3 +810,35 @@ test('LK21 a board whose layout was saved elsewhere meanwhile mounts fresh', asy
   } finally { TWO.layout = original }
 })
 
+// (review of #3117) LK22 (red first) a PREBUILT (locked, scope 'global') layout: a dock TAB return shows it as it was left
+// (LK20), but an explicit open from the Layouts menu shows it PRISTINE (a fresh mount of the template)
+test('LK22 (red first) a menu open of a moved prebuilt layout is pristine; a tab return keeps it', async () => {
+  const scope0 = TWO.scope
+  TWO.scope = 'global'
+  try {
+    mount()
+    await settle()
+    await go('Two Charts')
+    const moved = [{ i: 'chart-1', x: 2, y: 0, w: 8, h: 20 }, { i: 'chart-2', x: 10, y: 0, w: 8, h: 20 }]
+    await act(async () => { hosts.gridProps['chart-1,chart-2'].onLayoutChange(moved, { lg: moved }) })
+    await settle()
+    await go('Main Trading')
+    await go('Two Charts')   // a TAB return: kept
+    expect(hosts.created['chart-1'], 'NON-VACUITY: a tab return of a prebuilt keeps the board as left').toBe(1)
+    await go('Main Trading')
+    // the Layouts menu: Open layout > Two Charts
+    const menuBtn = [...document.querySelectorAll('button[aria-haspopup="menu"]')].find((b) => /^Layouts/.test(b.getAttribute('aria-label') || ''))
+    expect(menuBtn, 'NON-VACUITY: the Layouts menu').toBeTruthy()
+    await act(async () => { menuBtn.click() })
+    await act(async () => { document.querySelector('[data-guide="workspace.openLayout"]').click() })
+    const item = [...document.querySelectorAll('[data-guide="workspace.layoutsMenu"] button')].find((b) => b.textContent.trim().startsWith('Two Charts'))
+    expect(item, 'NON-VACUITY: the menu lists the layout').toBeTruthy()
+    setPref.mockClear()
+    await act(async () => { item.click() })
+    await settle()
+    expect(hosts.created['chart-1'], 'a menu open of a prebuilt reused the moved kept board').toBe(2)
+    const stored = setPref.mock.calls.filter(([k]) => k === 'charts_workspace_layout').map(([, v]) => String(v)).pop() || ''
+    expect(stored.includes('"x":2'), 'the stored board kept the moved widget (not pristine)').toBe(false)
+  } finally { TWO.scope = scope0 }
+})
+
