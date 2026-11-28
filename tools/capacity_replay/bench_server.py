@@ -533,6 +533,8 @@ def main():
                         "PORT": str(BARS_PORT),                  # bars-api on its own port; $PORT is the health server's
                         "TMPDIR": os.path.join(BENCH, "tmp"),
                         "BENCH_STACKS_DIR": os.path.join(BENCH, "stacks"),
+                        # the thread-level pin (#3120 + #3126): serving threads on one CPU each, background on the rest
+                        "BARS_API_PIN_CPUS_ENABLED": os.environ.get("BARS_API_PIN_CPUS_ENABLED", "1"),
                         # run_topology's dead proxies, here too: a client the socket guard cannot see (yfinance's
                         # curl_cffi) must fail at once, never reach the internet (Railway has egress; the GitHub
                         # runs had these and were clean)
