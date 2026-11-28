@@ -5466,6 +5466,25 @@ _cold_bg_pool = _BarsWarmExecutor(max_workers=_COLD_FETCH_CONCURRENCY,
 _cold_bg_inflight: set[str] = _roles.LeaderOnlySet(what="cold bg fetch")
 _cold_bg_lock = _threading.Lock()
 _COLD_BG_QUEUE_MAX = _COLD_FETCH_CONCURRENCY * 4   # running + a small queue; drop beyond
+#: key -> the in-flight cold job's done-Event, so a second asker of the same key waits on the SAME job.
+_cold_bg_done: dict = {}
+#: at most this many request threads wait on a cold job at once (`BARS_COLD_WAITERS_MAX`, default 8): past it a cold
+#: ask answers the warming 503 at once, as before, so a scan of obscure tickers cannot park the request pool.
+_cold_waiters = _threading.BoundedSemaphore(max(1, int(_os.environ.get("BARS_COLD_WAITERS_MAX", "8"))))
+
+
+def _cold_first_wait_s() -> float:
+    """How long a cold request waits for its own background fetch before answering the warming 503 (2026-11-28).
+
+    ⛔⛔ MEASURED (zo A/B 46185652784 + a pod probe): a cold small cap's whole provider fetch + validation takes
+    40-110 ms, yet the cold path answered EVERY first ask with a 503 and a 3 s re-poll, so the first chart came on
+    the second ask at the earliest (p50 2.8 s on the shown tf). The request now waits up to this long (default
+    0.9 s, `BARS_COLD_FIRST_WAIT_S`; 0 = the old never-wait) and serves the rows the job just wrote. Bounded: the job
+    is the same bounded, deduped pool job; a slow provider still sheds at the deadline and lands for the re-poll."""
+    try:
+        return max(0.0, float(_os.environ.get("BARS_COLD_FIRST_WAIT_S", "0.9")))
+    except ValueError:
+        return 0.9
 
 
 from api.services.provider_fault_scope import note as _note_provider_fault  # noqa: E402
@@ -5563,19 +5582,24 @@ def _do_cold_fetch(ticker_up: str, tf: str, bars: int, date_tf: bool) -> None:
         _lg.warning("[bars] cold bg fetch failed %s tf=%s: %s", ticker_up, tf, e)
 
 
-def _kick_cold_fetch(ticker_up: str, tf: str, bars: int, date_tf: bool) -> None:
+def _kick_cold_fetch(ticker_up: str, tf: str, bars: int, date_tf: bool):
     """Submit a deduped cold fetch to the bounded bg pool (drop past the queue cap so a
     fresh-browser scan of obscure tickers can't pile up unbounded work). A key every
-    provider already answered "nothing" for is not re-asked until its TTL lapses."""
+    provider already answered "nothing" for is not re-asked until its TTL lapses.
+    Returns the job's done-Event (the in-flight one for a deduped ask), or None when no job runs for this ask."""
     if cold_negative(ticker_up, tf):
-        return
+        return None
     if _roles.defer_to_leader("cold-fetch", f"{ticker_up}_{tf}"):
-        return                             # a follower: the leader fetches; this request sheds as before
+        return None                        # a follower: the leader fetches; this request sheds as before
     key = f"{ticker_up}_{tf}"
     with _cold_bg_lock:
-        if key in _cold_bg_inflight or len(_cold_bg_inflight) >= _COLD_BG_QUEUE_MAX:
-            return
+        if key in _cold_bg_inflight:
+            return _cold_bg_done.get(key)
+        if len(_cold_bg_inflight) >= _COLD_BG_QUEUE_MAX:
+            return None
         _cold_bg_inflight.add(key)
+        done = _threading.Event()
+        _cold_bg_done[key] = done
 
     def _job():
         try:
@@ -5583,11 +5607,16 @@ def _kick_cold_fetch(ticker_up: str, tf: str, bars: int, date_tf: bool) -> None:
         finally:
             with _cold_bg_lock:
                 _cold_bg_inflight.discard(key)
+                _cold_bg_done.pop(key, None)
+            done.set()
     try:
         _cold_bg_pool.submit(_job)
     except Exception:
         with _cold_bg_lock:
             _cold_bg_inflight.discard(key)
+            _cold_bg_done.pop(key, None)
+        return None
+    return done
 
 
 # ── The one place a REQUEST thread may wait on a provider ────────────────────
@@ -6881,9 +6910,22 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
             # fetch lands. After the Phase-3 universe warm, cold misses are rare (a
             # brand-new listing); this keeps even those off the request thread entirely.
             _mark_serve("cold-bg")
-            _kick_cold_fetch(ticker_up, tf, bars, date_tf)
+            _cold_done = _kick_cold_fetch(ticker_up, tf, bars, date_tf)
             _cold_shed = True   # reuse the warming-503 return path below
             raw = None
+            # ⭐ (2026-11-28) WAIT BRIEFLY FOR THE JOB ITSELF (`_cold_first_wait_s`): a cold provider fetch is
+            # usually ~0.1 s, so the rows it writes ARE the first answer; past the wait, the warming 503 as before.
+            _cw = _cold_first_wait_s()
+            if _cold_done is not None and _cw > 0 and _cold_waiters.acquire(blocking=False):
+                try:
+                    _landed = _cold_done.wait(timeout=_bounded_wait(_cw))
+                finally:
+                    _cold_waiters.release()
+                if _landed:
+                    _cold_rows = read_newest(ticker_up, tf, bars)
+                    if _cold_rows:
+                        _mark_serve("cold-wait")
+                        result_bars = _fmt_sqlite_bars(_cold_rows, tf, ticker_up)
 
             try:
                 if raw:
@@ -6897,7 +6939,7 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
                 # Slice to the requested count for the response. We stored ALL
                 # fetched bars in SQLite above (so future larger requests don't
                 # have to refetch), but the caller only needs `bars` count back.
-                result_bars = raw[-bars:] if raw else []
+                result_bars = raw[-bars:] if raw else result_bars    # the cold wait's rows, or []
                 # First-fetch path serves `raw` directly (not via _fmt_sqlite_bars),
                 # so normalize D/W/M here too — this is the deep-history load where
                 # recycled-ticker / split-gap issues first surface.
@@ -7123,13 +7165,26 @@ def fetch_with_validation(
             best_stale = (sess, payload, source)
         return None
 
+    def _ask(fn):
+        """(payload, clean): the source's answer and whether it faulted while answering. ⛔⛔ (2026-11-28) A CLEAN
+        EMPTY answer is "this symbol has no bars here", NOT a source failure: counted as one, every no-data symbol a
+        scan opened (warrants, units, preferreds) pushed Massive under the breaker's 95% and turned it off for EVERY
+        cold intraday fetch (measured: `all sources failed validation` for every cold small cap on bars-api)."""
+        with _provider_fault_scope.scope() as _sc:
+            out = fn()
+        return out, _sc.clean
+
+    def _record(source, payload, clean, valid):
+        if payload or not clean:
+            _scb.record_attempt(source, success=valid)
+
     # Primary: Massive
     if _scb.is_ok("massive"):
         try:
-            payload = _fetch_intraday_massive(ticker, tf, bars)
+            payload, _clean = _ask(lambda: _fetch_intraday_massive(ticker, tf, bars))
             valid = (validate_for(payload) if validate_for
                      else _payload_passes_validation(payload, prior_close))
-            _scb.record_attempt("massive", success=valid)
+            _record("massive", payload, _clean, valid)
             if valid:
                 chosen = _accept(payload)
                 if chosen is not None:
@@ -7145,10 +7200,10 @@ def fetch_with_validation(
     # FMP — intraday timeframes only
     if tf in ("1", "5", "15", "30", "60") and _scb.is_ok("fmp"):
         try:
-            payload = _fetch_intraday_fmp(ticker, tf, bars)
+            payload, _clean = _ask(lambda: _fetch_intraday_fmp(ticker, tf, bars))
             valid = (validate_for(payload) if validate_for
                      else _payload_passes_validation(payload, prior_close))
-            _scb.record_attempt("fmp", success=valid)
+            _record("fmp", payload, _clean, valid)
             if valid and not _payload_has_extended_hours(payload):
                 fmp_rth = payload          # RTH-only: yfinance first, this only if it fails
             elif valid:
@@ -7166,10 +7221,10 @@ def fetch_with_validation(
     # yfinance fallback (split-adjusted, includes premarket)
     if _scb.is_ok("yfinance"):
         try:
-            payload = _fetch_intraday_yfinance(ticker, tf, bars)
+            payload, _clean = _ask(lambda: _fetch_intraday_yfinance(ticker, tf, bars))
             valid = (validate_for(payload) if validate_for
                      else _payload_passes_validation(payload, prior_close))
-            _scb.record_attempt("yfinance", success=valid)
+            _record("yfinance", payload, _clean, valid)
             if valid:
                 chosen = _accept(payload, "yfinance")
                 if chosen is not None:

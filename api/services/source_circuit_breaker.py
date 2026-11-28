@@ -23,6 +23,7 @@ def _reset():
     with _lock:
         _attempts.clear()
         _last_state.clear()
+        _last_probe.clear()
 
 
 def _reset_source(source: str):
@@ -39,12 +40,25 @@ def _prune(source: str, now: int):
         dq.popleft()
 
 
+#: (2026-11-28) a DEGRADED source is asked again at most once per this many seconds (a half-open probe). Without it a
+#: degraded source was never asked, so nothing new was recorded and it could only recover when its failures aged out
+#: of the 1-hour window: up to an hour of every cold intraday fetch skipping the primary provider.
+_PROBE_INTERVAL_SEC = 30
+_last_probe: dict[str, int] = {}
+
+
 def record_attempt(source: str, success: bool, now: int | None = None):
     if now is None:
         now = int(time.time())
     with _lock:
         if source not in _attempts:
             _attempts[source] = deque()
+        if success and _last_state.get(source) == "degraded":
+            # a probe answered: the source is back. Start a fresh window (the old failures would hold it degraded
+            # for up to an hour while it answers).
+            _attempts[source].clear()
+            _last_state[source] = "ok"
+            _last_probe.pop(source, None)
         _attempts[source].append((now, success))
         _prune(source, now)
 
@@ -88,7 +102,17 @@ def state(source: str, now: int | None = None) -> str:
 
 
 def is_ok(source: str, now: int | None = None) -> bool:
-    return state(source, now) == "ok"
+    """Ask the source? Yes when ok; when degraded, yes for ONE probe per `_PROBE_INTERVAL_SEC` (its answer, recorded
+    by the caller, heals or keeps the state)."""
+    if now is None:
+        now = int(time.time())
+    if state(source, now) == "ok":
+        return True
+    with _lock:
+        if now - _last_probe.get(source, -10**9) >= _PROBE_INTERVAL_SEC:
+            _last_probe[source] = now
+            return True
+    return False
 
 
 def all_states(now: int | None = None) -> dict[str, dict]:

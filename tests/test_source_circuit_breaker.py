@@ -30,6 +30,8 @@ def test_transitions_to_degraded_below_95_pct():
         scb.record_attempt("massive", success=False)
     # 20/22 = 90.9% < 95%
     assert scb.state("massive") == "degraded"
+    # (2026-11-28) a degraded source gets ONE half-open probe per `_PROBE_INTERVAL_SEC`, then is skipped
+    assert scb.is_ok("massive") is True
     assert scb.is_ok("massive") is False
 
 

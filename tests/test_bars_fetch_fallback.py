@@ -86,6 +86,7 @@ def test_breaker_skips_degraded_source(fresh_quarantine):
         for _ in range(25):
             scb.record_attempt("massive", success=False)
         assert scb.state("massive") == "degraded"
+        assert scb.is_ok("massive")          # (2026-11-28) the half-open probe, spent here: skipped from now on
 
         fmp_clean = [{"t": 1715080800, "o": 700, "h": 705, "l": 698, "c": 702, "v": 1500000}]
         massive_called = []
