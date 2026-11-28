@@ -23,6 +23,7 @@ import IpoLockupPanel from './IpoLockupPanel'
 import IpoCalendarPanel from './IpoCalendarPanel'
 import { IPO_LOCKUP_URL } from './ipoLockupModel'
 import { colourLiteralsIn } from '../__tests__/themeScope'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
 const BASIS = 'estimated: 180 days after listing; the prospectus sets the actual date'
@@ -240,5 +241,35 @@ describe('IPO LOCKUP follows the theme and is reachable', () => {
     renderEl(<IpoLockupPanel />)
     await screen.findByTestId('terminal-ipo-lockup-error')
     await expectNoAxeViolations(document.body.firstElementChild)
+  })
+})
+
+describe('IPO LOCKUP sorts within each group and picks columns, kept with the board (polish pass 2)', () => {
+  const ids = () => bodyRows().map((tr) => tr.getAttribute('data-testid').replace('terminal-ipo-lockup-row-', ''))
+  const headers = () => within(screen.getByTestId('terminal-ipo-lockup-table')).getAllByRole('columnheader').map((h) => h.textContent)
+  it('the groups never move; a header sorts inside each; sort and hidden columns survive a remount', async () => {
+    serve({ [IPO_LOCKUP_URL]: answer(OK) })
+    const saved = savedView()
+    const el = () => <ViewHost saved={saved}><IpoLockupPanel /></ViewHost>
+    const { publishRows } = renderEl(el(), { code: 'IPO' })
+    await screen.findByTestId('terminal-ipo-lockup-table')
+    expect(ids()).toEqual(['BQXB', 'AQXA', 'GQXG'])
+    expect(saved.view).toBeNull()
+    fireEvent.click(screen.getByTestId('terminal-ipo-lockup-sort-change'))
+    expect(ids()).toEqual(['BQXB', 'AQXA', 'GQXG'])   // +25% above -12.5% inside "ahead"
+    fireEvent.click(screen.getByTestId('terminal-ipo-lockup-sort-change'))
+    expect(ids()).toEqual(['BQXB', 'GQXG', 'AQXA'])
+    expect(publishRows).toHaveBeenLastCalledWith(['$BQXB', '$GQXG', '$AQXA'])
+    fireEvent.click(screen.getByTestId('terminal-ipo-lockup-columns'))
+    expect(screen.getByTestId('terminal-ipo-lockup-columns-col-sym').disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('terminal-ipo-lockup-columns-col-expiry'))
+    cleanup()
+    serve({ [IPO_LOCKUP_URL]: answer(OK) })
+    renderEl(el(), { code: 'IPO' })
+    await screen.findByTestId('terminal-ipo-lockup-table')
+    expect(ids()).toEqual(['BQXB', 'GQXG', 'AQXA'])
+    expect(headers()).toEqual(['Stock', 'Since listing▲'])
+    const groups = [...screen.getByTestId('terminal-ipo-lockup-table').querySelectorAll('th[scope="rowgroup"]')]
+    expect(groups.every((th) => th.getAttribute('colspan') === '2')).toBe(true)
   })
 })

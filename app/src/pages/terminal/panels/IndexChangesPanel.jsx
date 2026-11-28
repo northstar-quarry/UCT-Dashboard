@@ -18,6 +18,7 @@
 // between words.
 import { useMemo, useState } from 'react'
 import { PanelSkeleton, PanelState, PanelSymbol, panelAsOf, useInTerminalPanel, usePanelFreshness, usePanelSymbolRows } from '../../../components/terminal'
+import { PanelColumns, PanelTableHead, usePanelTable } from '../../../components/terminal/PanelTable'
 import { formatTimeEt } from '../../../lib/presentation/presentationPrimitives'
 import { usePanelWriteBack } from './commandWriteBack'
 import { WARMING_TITLE, canRetry, failureKind, failureText, useMarketRead } from './marketRead'
@@ -41,21 +42,28 @@ function Side({ verb, side }) {
   )
 }
 
-function ChangesTable({ view }) {
-  const n = view.changes.length
+/** Polish pass 2: the table's columns (components/terminal/PanelTable). The provider's order (newest change
+ *  first, by the day it took effect) is the default and stays it; a header click sorts the changes shown, a
+ *  third click puts newest-first back. Both columns are the change itself, so neither can be hidden. */
+export const idxcColumns = (many) => [
+  { key: 'day', label: 'Day', type: 'text', firstDir: 'desc', sort: (c) => c.date || null, required: true,
+    title: many ? 'The day the change took effect, and the index' : 'The day the change took effect' },
+  { key: 'change', label: 'Change', type: 'text', sort: (c) => c.added?.sym || c.removed?.sym || null, required: true,
+    thClass: styles.wrapCell, title: "The stock added, the stock it replaced, and the provider's reason" },
+]
+/** The covered symbols of the changes, in the order shown (the board's row numbers follow it). */
+export const changeSymbols = (changes) => [...new Set(changes.flatMap((c) => [c.added, c.removed]).filter((s) => s?.covered).map((s) => s.sym))]
+
+function ChangesTable({ view, changes, table }) {
+  const n = changes.length
   const many = view.index === 'all'
   return (
     <div className={styles.tableBox}>
       <table className={styles.table} data-testid="terminal-idxc-changes"
-        aria-label={`Index changes${view.sym ? ` for ${view.sym}` : ''}, newest first, ${n} ${n === 1 ? 'change' : 'changes'}`}>
-        <thead>
-          <tr>
-            <th scope="col" title={many ? 'The day the change took effect, and the index' : 'The day the change took effect'}>Day</th>
-            <th scope="col" className={styles.wrapCell} title="The stock added, the stock it replaced, and the provider's reason">Change</th>
-          </tr>
-        </thead>
+        aria-label={`Index changes${view.sym ? ` for ${view.sym}` : ''}, ${table.sort ? 'sorted by the column header' : 'newest first'}, ${n} ${n === 1 ? 'change' : 'changes'}`}>
+        <PanelTableHead table={table} testId="terminal-idxc" />
         <tbody>
-          {view.changes.map((c, i) => (
+          {changes.map((c, i) => (
             <tr key={`${c.index} ${c.date} ${i}`} data-testid="terminal-idxc-row" data-index={c.index}>
               <td className={styles.wrapCell}>
                 {changeDayWords(c.date)}
@@ -79,8 +87,12 @@ function Changes({ sym, stock, index, code, inPanel, onPick, onScope }) {
   const read = useMarketRead(idxcUrl({ index, sym }), { refreshInterval: (latest) => idxcPollMs(latest?.body) })
   const view = useMemo(() => idxcRead(read.body), [read.body])
   const answered = !read.loading && !!read.body && (view.state === 'ok' || view.state === 'none')
+  const many = view.index === 'all'
+  const columns = useMemo(() => idxcColumns(many), [many])
+  const table = usePanelTable({ columns })
+  const changes = useMemo(() => table.apply(view.state === 'ok' ? view.changes : []), [view, table.apply])
   usePanelFreshness(answered ? panelAsOf(IDXC_SOURCE, view.readAt) : null)
-  usePanelSymbolRows(view.state === 'ok' ? view.symbols : [], sym ? `${sym}'s index changes` : 'index changes')
+  usePanelSymbolRows(view.state === 'ok' ? changeSymbols(changes) : [], sym ? `${sym}'s index changes` : 'index changes')
   const run = sym ? `${sym} ${code}` : stock ? `${stock} ${code} MARKET` : code
 
   const scope = stock ? (
@@ -171,7 +183,8 @@ function Changes({ sym, stock, index, code, inPanel, onPick, onScope }) {
     <>
       {notes}
       <p className={styles.lede} data-testid="terminal-idxc-count">{idxcCountLine(view)}</p>
-      <ChangesTable view={view} />
+      <PanelColumns table={table} testId="terminal-idxc-columns" />
+      <ChangesTable view={view} changes={changes} table={table} />
       {dropped ? <p className={styles.note} role="status" data-testid="terminal-idxc-dropped">{dropped}</p> : null}
       {method}
     </>

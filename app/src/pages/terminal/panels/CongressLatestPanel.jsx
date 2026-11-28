@@ -8,11 +8,11 @@
 // A ticker opens its DES beside the list; typing a row number loads the name into the linked group.
 // ⛔ A failed read is an error with Retry, never "no disclosures". One chamber failing says which.
 // ⛔ The amount is the disclosed RANGE; it sorts by the range's lower bound and is shown as filed.
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import {
   PanelSkeleton, PanelSymbol, PanelState, panelAsOf, useInTerminalPanel, usePanelFreshness, usePanelSymbolRows,
 } from '../../../components/terminal'
-import { ariaSortFor, nextSort, sortCaretFor, sortRows } from '../../../lib/presentation/dataGrid'
+import { PanelColumns, PanelTableHead, usePanelTable } from '../../../components/terminal/PanelTable'
 import { memberSentence } from '../../../lib/presentation/memberCopy'
 import { canRetry, failureText, useMarketRead } from './marketRead'
 import styles from './marketPanels.module.css'
@@ -42,20 +42,19 @@ export function congressRows(body) {
     }))
 }
 
-const COLUMNS = [
-  { key: 'sym', label: 'Symbol', title: 'Click a symbol to open its DES' },
-  { key: 'member', label: 'Member' },
-  { key: 'chamber', label: 'Chamber', phoneHide: true },
-  { key: 'type', label: 'Type' },
-  { key: 'amount', label: 'Amount', title: 'The disclosed range, as filed' },
-  { key: 'traded', label: 'Traded', phoneHide: true },
-  { key: 'disclosed', label: 'Disclosed' },
-]
-const TEXT_KEYS = new Set(['sym', 'member', 'chamber', 'type', 'traded', 'disclosed'])
-const valueOf = (key, r) => (key === 'amount' ? r.amountLow : r[key])
-const isNumeric = (key) => !TEXT_KEYS.has(key)
-const firstDirFor = (key) => (['sym', 'member', 'chamber', 'type'].includes(key) ? 'asc' : 'desc')
-const byOrder = (a, b) => a.order - b.order
+// Polish pass 2: the shared table header (components/terminal/PanelTable), so the sort and the hidden columns are
+// kept with the board. Newest disclosure first stays the default (the order the server sends); a sort on the amount
+// uses the range's lower bound; equal values keep the server's order.
+export const CONGRESS_COLUMNS = Object.freeze([
+  { key: 'sym', label: 'Symbol', type: 'text', sort: (r) => r.sym, required: true, title: 'Click a symbol to open its DES' },
+  { key: 'member', label: 'Member', type: 'text', sort: (r) => r.member },
+  { key: 'chamber', label: 'Chamber', type: 'text', sort: (r) => r.chamber, phoneHide: true },
+  { key: 'type', label: 'Type', type: 'text', sort: (r) => r.type },
+  { key: 'amount', label: 'Amount', sort: (r) => r.amountLow, title: 'The disclosed range, as filed' },
+  { key: 'traded', label: 'Traded', type: 'text', firstDir: 'desc', sort: (r) => r.traded, phoneHide: true },
+  { key: 'disclosed', label: 'Disclosed', type: 'text', firstDir: 'desc', sort: (r) => r.disclosed },
+])
+export const CONGRESS_DEFAULT_SORT = Object.freeze({ key: 'disclosed', dir: 'desc' })
 const sideClass = (side) => (side === 'buy' ? styles.up : side === 'sell' ? styles.down : undefined)
 
 export default function CongressLatestPanel() {
@@ -63,8 +62,10 @@ export default function CongressLatestPanel() {
   const read = useMarketRead(CONGRESS_LATEST_URL, { refreshInterval: POLL_MS })
   const body = read.body
   const base = useMemo(() => congressRows(body), [body])
-  const [sort, setSort] = useState({ key: 'disclosed', dir: 'desc' })
-  const rows = useMemo(() => sortRows(base, sort, { valueOf, isNumeric, tiebreak: byOrder }), [base, sort])
+  const table = usePanelTable({ columns: CONGRESS_COLUMNS, defaultSort: CONGRESS_DEFAULT_SORT })
+  const rows = useMemo(() => table.apply(base), [base, table.apply])
+  const shows = table.shows
+  const onDefault = table.sort?.key === CONGRESS_DEFAULT_SORT.key && table.sort?.dir === CONGRESS_DEFAULT_SORT.dir
   const asOf = body?.newest_disclosure || null
   usePanelFreshness(base.length ? panelAsOf('STOCK Act disclosures (FMP)', asOf) : null)
   usePanelSymbolRows(rows.map((r) => r.sym), 'congressional trades')
@@ -102,22 +103,11 @@ export default function CongressLatestPanel() {
       {body?.state === 'partial' && (
         <p className={styles.note} role="status" data-testid="terminal-congress-partial">{memberSentence(body.reason)}</p>
       )}
+      <PanelColumns table={table} testId="terminal-congress-columns" />
       <div className={styles.tableBox}>
-        <table className={styles.table} data-testid="terminal-congress-table" aria-label="Congressional trade disclosures, newest first, sortable">
-          <thead>
-            <tr>
-              {COLUMNS.map((c) => (
-                <th scope="col" key={c.key} title={c.title} aria-sort={ariaSortFor(sort, c.key, 'none')}
-                  className={c.phoneHide ? styles.phoneHide : undefined}>
-                  <button type="button" className={styles.sortBtn} onClick={() => setSort((s) => nextSort(s, c.key, firstDirFor))}
-                    data-testid={`terminal-congress-sort-${c.key}`}>
-                    {c.label}
-                    {sortCaretFor(sort, c.key) ? <span aria-hidden="true">{` ${sortCaretFor(sort, c.key)}`}</span> : null}
-                  </button>
-                </th>
-              ))}
-            </tr>
-          </thead>
+        <table className={styles.table} data-testid="terminal-congress-table"
+          aria-label={`Congressional trade disclosures, ${onDefault ? 'newest first' : 'sorted by the column header'}, sortable`}>
+          <PanelTableHead table={table} testId="terminal-congress" />
           <tbody>
             {rows.map((r, i) => (
               <tr key={r.key} data-testid={`terminal-congress-row-${r.sym}`}>
@@ -125,12 +115,12 @@ export default function CongressLatestPanel() {
                   <span className={styles.rowNum} aria-hidden="true">{i + 1}</span>
                   <PanelSymbol sym={r.sym} className={styles.sym} />
                 </td>
-                <td className={styles.wrapCell}>{r.member}</td>
-                <td className={styles.phoneHide}>{r.chamber}</td>
-                <td className={sideClass(r.side)}>{r.type}</td>
-                <td>{r.amount}</td>
-                <td className={styles.phoneHide}>{r.traded || 'not given'}</td>
-                <td>{r.disclosed || 'not given'}</td>
+                {shows('member') && <td className={styles.wrapCell}>{r.member}</td>}
+                {shows('chamber') && <td className={styles.phoneHide}>{r.chamber}</td>}
+                {shows('type') && <td className={sideClass(r.side)}>{r.type}</td>}
+                {shows('amount') && <td>{r.amount}</td>}
+                {shows('traded') && <td className={styles.phoneHide}>{r.traded || 'not given'}</td>}
+                {shows('disclosed') && <td>{r.disclosed || 'not given'}</td>}
               </tr>
             ))}
           </tbody>

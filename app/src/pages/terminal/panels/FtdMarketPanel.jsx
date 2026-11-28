@@ -9,18 +9,19 @@
 //    the period, never a sum of days, and says so. The price is the SEC file's own price for that day.
 // ⛔ The SEC posts each half-month weeks after it ends: the period is named in every view.
 // ⛔ "Nothing ingested yet", "no fails in the period" and a failed read are three different sentences.
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   PanelSkeleton, PanelState, PanelSymbol, panelAsOf, useInTerminalPanel, usePanelFreshness, usePanelSymbolRows,
 } from '../../../components/terminal'
+import { PanelColumns, PanelTableHead, usePanelTable } from '../../../components/terminal/PanelTable'
 import Select from '../../../components/ui/Select'
 import { formatCompactTerminal, formatCurrency } from '../../../lib/presentation/presentationPrimitives'
-import { canRetry, failureText, useMarketRead } from './marketRead'
+import { WARMING_TITLE, canRetry, failureText, useMarketRead } from './marketRead'
 import { usePanelWriteBack } from './commandWriteBack'
 import form from './panelForm.module.css'
 import styles from './marketPanels.module.css'
 import {
-  FTD_MARKET_SOURCE, FTD_RANKS, ftdCommandArgs, ftdCutNote, ftdMarketRead, ftdMarketUrl, normFtdRank,
+  FTD_COMPUTING_POLL_MS, FTD_MARKET_SOURCE, FTD_RANKS, ftdCommandArgs, ftdCutNote, ftdMarketRead, ftdMarketUrl, normFtdRank,
 } from './ftdMarketModel'
 
 export { FTD_MARKET_CODE, FTD_MARKET_URL, ftdMarketRead, ftdMarketUrl } from './ftdMarketModel'
@@ -31,16 +32,37 @@ const WHAT = 'The fails-to-deliver list'
 const NA = 'not given'
 const shares = (n) => (n == null ? NA : formatCompactTerminal(n))
 const money = (n) => (n == null ? 'no price' : formatCompactTerminal(n, { money: true }))
+const peakOf = (r, rank) => (rank === 'value' ? r.peakValue : r.peak)
+
+/** Polish pass 2: the table's columns (components/terminal/PanelTable). The SEC list's own rank (by
+ *  shares, or by value for FTD VALUE) is the default order and stays it; a header click sorts the
+ *  rows shown, a third click puts the rank back. */
+export const ftdMarketColumns = (rank) => [
+  { key: 'sym', label: 'Symbol', type: 'text', sort: (r) => r.sym, required: true, title: 'Click a symbol to open its DES' },
+  { key: 'peak', label: 'Largest fail', sort: (r) => peakOf(r, rank)?.shares ?? null, title: 'The largest single-day fail balance in the period, and its settlement date' },
+  { key: 'value', label: 'Value', sort: (r) => peakOf(r, rank)?.value ?? null, title: "That balance times the SEC file's own price that day" },
+  { key: 'latest', label: 'Newest', sort: (r) => r.latest?.shares ?? null, phoneHide: true, title: 'The newest balance in the period, and its date' },
+  { key: 'days', label: 'Days listed', sort: (r) => r.days ?? null, title: "On how many of the period's settlement dates it was listed" },
+]
 
 export default function FtdMarketPanel({ rank: rankProp }) {
   const inPanel = useInTerminalPanel()
   const writeBack = usePanelWriteBack()
   const [rank, setRank] = useState(() => normFtdRank(rankProp))
   const choose = (next) => { if (!writeBack(ftdCommandArgs(next))) setRank(normFtdRank(next)) }
-  const read = useMarketRead(ftdMarketUrl(rank), { refreshInterval: POLL_MS })
+  // Polish pass 2: the server builds the list off the request (`computing` until then): ask again every 5 s
+  // while it works, hourly once it is held.
+  const [pace, setPace] = useState(POLL_MS)
+  const read = useMarketRead(ftdMarketUrl(rank), { refreshInterval: pace })
   const view = useMemo(() => ftdMarketRead(read.body), [read.body])
+  const wantPace = view.state === 'computing' || view.refreshing ? FTD_COMPUTING_POLL_MS : POLL_MS
+  useEffect(() => { setPace(wantPace) }, [wantPace])
+  const columns = useMemo(() => ftdMarketColumns(rank), [rank])
+  const table = usePanelTable({ columns })
+  const shown = useMemo(() => table.apply(view.rows), [view.rows, table.apply])
+  const shows = table.shows
   usePanelFreshness(view.state === 'ok' && view.period ? panelAsOf(FTD_MARKET_SOURCE, view.period.through) : null)
-  usePanelSymbolRows(view.rows.map((r) => r.sym), 'fails to deliver')
+  usePanelSymbolRows(shown.map((r) => r.sym), 'fails to deliver')
 
   const picker = (
     <div className={form.form} data-testid="terminal-ftdm-form">
@@ -49,6 +71,7 @@ export default function FtdMarketPanel({ rank: rankProp }) {
         <Select value={rank} onChange={(e) => choose(e.target.value)} data-testid="terminal-ftdm-rank"
           options={Object.entries(FTD_RANKS).map(([value, r]) => ({ value, label: r.label }))} />
       </label>
+      {view.rows.length ? <PanelColumns table={table} testId="terminal-ftdm-columns" /> : null}
     </div>
   )
   const framed = (body, state) => (
@@ -63,6 +86,19 @@ export default function FtdMarketPanel({ rank: rankProp }) {
         action={locked ? null : <button type="button" className={styles.chip} onClick={read.retry}>Retry</button>}>
         {locked ? null : 'That is not the same as no fails. Retry, or run FTD again.'}
       </PanelState>, 'error')
+  }
+  if (view.state === 'computing') {
+    return framed(
+      <PanelState kind="empty" role="status" title={WARMING_TITLE} testId="terminal-ftdm-computing">
+        The server is ranking every security in the newest SEC file. This panel asks again every 5 seconds.
+      </PanelState>, 'computing')
+  }
+  if (view.state === 'unavailable') {
+    return framed(
+      <PanelState kind="error" title="The fails-to-deliver list could not be worked out just now." testId="terminal-ftdm-unavailable"
+        action={<button type="button" className={styles.chip} onClick={read.retry}>Retry</button>}>
+        That is not the same as no fails. The server tries again after a minute.
+      </PanelState>, 'unavailable')
   }
   if (view.state === 'not_ingested' || view.state === 'unknown') {
     return framed(
@@ -81,22 +117,19 @@ export default function FtdMarketPanel({ rank: rankProp }) {
   return framed(
     <>
       {read.error && <p className={styles.note} role="status">{failureText(read.error, WHAT)} Showing the last read.</p>}
+      {view.refreshing && (
+        <p className={styles.note} role="status" data-testid="terminal-ftdm-refreshing">
+          A newer SEC file is being worked out; this is the list for the period named below until it is ready.
+        </p>
+      )}
       {cut && <p className={styles.note} data-testid="terminal-ftdm-cut">{cut}</p>}
       <div className={styles.tableBox}>
         <table className={styles.table} data-testid="terminal-ftdm-table"
-          aria-label={`Biggest fails to deliver ${FTD_RANKS[rank].what}, ${view.period ? `${view.period.from} to ${view.period.through}` : 'newest period'}`}>
-          <thead>
-            <tr>
-              <th scope="col" title="Click a symbol to open its DES">Symbol</th>
-              <th scope="col" title="The largest single-day fail balance in the period, and its settlement date">Largest fail</th>
-              <th scope="col" title="That balance times the SEC file's own price that day">Value</th>
-              <th scope="col" className={styles.phoneHide} title="The newest balance in the period, and its date">Newest</th>
-              <th scope="col" title="On how many of the period's settlement dates it was listed">Days listed</th>
-            </tr>
-          </thead>
+          aria-label={`Biggest fails to deliver ${table.sort ? 'sorted by the column header' : FTD_RANKS[rank].what}, ${view.period ? `${view.period.from} to ${view.period.through}` : 'newest period'}`}>
+          <PanelTableHead table={table} testId="terminal-ftdm" />
           <tbody>
-            {view.rows.map((r, i) => {
-              const v = rank === 'value' ? r.peakValue : r.peak
+            {shown.map((r, i) => {
+              const v = peakOf(r, rank)
               return (
                 <tr key={r.key} data-testid={`terminal-ftdm-row-${r.sym}`}>
                   <td className={styles.wrapCell}>
@@ -104,22 +137,22 @@ export default function FtdMarketPanel({ rank: rankProp }) {
                     <PanelSymbol sym={r.sym} className={styles.sym} />
                     {r.name ? <><br /><span className={styles.muted}>{r.name}</span></> : null}
                   </td>
-                  <td>
+                  {shows('peak') && <td>
                     {shares(v?.shares)}
                     <br />
                     <span className={styles.muted}>{v?.date || NA}</span>
-                  </td>
-                  <td>
+                  </td>}
+                  {shows('value') && <td>
                     {money(v?.value)}
                     <br />
                     <span className={styles.muted}>{v?.price == null ? 'no price in the file' : `at ${formatCurrency(v.price)}`}</span>
-                  </td>
-                  <td className={styles.phoneHide}>
+                  </td>}
+                  {shows('latest') && <td className={styles.phoneHide}>
                     {shares(r.latest?.shares)}
                     <br />
                     <span className={styles.muted}>{r.latest?.date || NA}</span>
-                  </td>
-                  <td>{r.days == null ? NA : `${r.days}${view.settleDates ? ` of ${view.settleDates}` : ''}`}</td>
+                  </td>}
+                  {shows('days') && <td>{r.days == null ? NA : `${r.days}${view.settleDates ? ` of ${view.settleDates}` : ''}`}</td>}
                 </tr>
               )
             })}

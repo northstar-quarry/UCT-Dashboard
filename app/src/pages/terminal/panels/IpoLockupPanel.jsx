@@ -15,6 +15,7 @@ import { useMemo } from 'react'
 import {
   PanelSkeleton, PanelState, PanelSymbol, panelAsOf, useInTerminalPanel, usePanelFreshness, usePanelSymbolRows,
 } from '../../../components/terminal'
+import { PanelColumns, PanelTableHead, usePanelTable } from '../../../components/terminal/PanelTable'
 import { canRetry, failureText, useMarketRead } from './marketRead'
 import { usePanelWriteBack } from './commandWriteBack'
 import {
@@ -28,11 +29,21 @@ const tone = (v) => (v > 0 ? styles.up : v < 0 ? styles.down : undefined)
 // block they could escape the scrolling box and widen the panel body.
 const BOX_STYLE = { position: 'relative' }
 
-function Rows({ rows, caption }) {
+/** Polish pass 2: the columns (components/terminal/PanelTable). The two groups (ended, then today and
+ *  ahead) and the soonest-first order inside each are the list's meaning and the default; a header click
+ *  sorts the stocks WITHIN each group, a third click puts the dates' order back. */
+export const lockupColumns = (basisWords) => [
+  { key: 'sym', label: 'Stock', type: 'text', sort: (r) => r.sym, required: true },
+  { key: 'expiry', label: 'Lockup ends', sort: (r) => r.days, firstDir: 'asc', thClass: styles.wrapCell, title: basisWords },
+  { key: 'change', label: 'Since listing', sort: (r) => r.change?.pct ?? null, thClass: styles.wrapCell, title: "The latest close the site holds against the first day's close" },
+]
+
+function Rows({ rows, caption, table }) {
+  const shows = table.shows
   return (
     <tbody>
       <tr>
-        <th scope="rowgroup" colSpan={3}>{caption}</th>
+        <th scope="rowgroup" colSpan={table.visible.length}>{caption}</th>
       </tr>
       {rows.map((r) => (
         <tr key={r.key} data-testid={`terminal-ipo-lockup-row-${r.sym}`} data-basis={r.basis}>
@@ -41,19 +52,19 @@ function Rows({ rows, caption }) {
             {r.company ? <><br /><span className={styles.muted}>{r.company}</span></> : null}
             <br /><span className={styles.muted} title={r.listingSource ? `Listing date: ${r.listingSource}` : undefined}>{`Listed ${dateText(r.listing)}`}</span>
           </td>
-          <td className={`${styles.wrapCell} ${styles.snugTight} ${styles.phoneTight}`} title={r.basisWords}>
+          {shows('expiry') && <td className={`${styles.wrapCell} ${styles.snugTight} ${styles.phoneTight}`} title={r.basisWords}>
             <span data-testid={`terminal-ipo-lockup-expiry-${r.sym}`}>{dateText(r.expiry)}</span>
             <br /><span className={styles.muted}>{daysText(r.days)}</span>
             <br /><span className={styles.muted} data-testid={`terminal-ipo-lockup-basis-${r.sym}`}>
               {r.basis === 'stated' ? 'stated in a filing' : 'estimated: 180 days after listing'}
               {r.basis === 'stated' ? null : <span className="sr-only">; the prospectus sets the actual date</span>}
             </span>
-          </td>
-          <td className={`${styles.wrapCell} ${styles.snugTight} ${styles.phoneTight}`}>
+          </td>}
+          {shows('change') && <td className={`${styles.wrapCell} ${styles.snugTight} ${styles.phoneTight}`}>
             {changeText(r.change)
               ? <><span className={tone(r.change.pct)}>{changeText(r.change)}</span><br /><span className={`${styles.muted} ${styles.snugWrap} ${styles.phoneWrap}`}>{changeWhy(r.change)}</span></>
               : <span className={`${styles.muted} ${styles.snugWrap} ${styles.phoneWrap}`}>{changeWhy(r.change)}</span>}
-          </td>
+          </td>}
         </tr>
       ))}
     </tbody>
@@ -66,8 +77,13 @@ export default function IpoLockupPanel({ onView = null }) {
   const read = useMarketRead(IPO_LOCKUP_URL, { refreshInterval: (latest) => lockupPollMs(latest?.body) })
   const view = useMemo(() => lockupRead(read.body), [read.body])
   const rows = useMemo(() => (view.state === 'ok' ? view.rows : []), [view])
+  const columns = useMemo(() => lockupColumns(view.basisWords), [view.basisWords])
+  const table = usePanelTable({ columns })
+  const behind = useMemo(() => table.apply(view.state === 'ok' ? view.behind : []), [view, table.apply])
+  const ahead = useMemo(() => table.apply(view.state === 'ok' ? view.ahead : []), [view, table.apply])
   usePanelFreshness(view.state === 'ok' && view.listingsAsOf ? panelAsOf(IPO_LOCKUP_SOURCE, view.listingsAsOf) : null)
-  usePanelSymbolRows(rows.map((r) => r.sym), 'IPO lockups ending')
+  // The rows in the order shown (ended first, then ahead, each in the table's sort): a row number loads that row.
+  usePanelSymbolRows([...behind, ...ahead].map((r) => r.sym), 'IPO lockups ending')
 
   const toCalendar = () => {
     if (!writeBack(ipoViewCommandArgs({ view: 'calendar' })) && onView) onView('calendar')
@@ -144,18 +160,13 @@ export default function IpoLockupPanel({ onView = null }) {
       {read.error && <p className={styles.note} role="status">{failureText(read.error, IPO_LOCKUP_WHAT)} Showing the last read.</p>}
       <p className={styles.lede} data-testid="terminal-ipo-lockup-count">{countLine(view)}</p>
       <p className={styles.note} data-testid="terminal-ipo-lockup-basis">{`Every date is ${view.basisWords}.`}</p>
+      <div className={styles.toolbar}><PanelColumns table={table} testId="terminal-ipo-lockup-columns" /></div>
       <div className={styles.tableBox} style={BOX_STYLE}>
         <table className={styles.table} data-testid="terminal-ipo-lockup-table"
-          aria-label={`IPO lockups ending, estimated, soonest first, ${rows.length} stocks`}>
-          <thead>
-            <tr>
-              <th scope="col">Stock</th>
-              <th scope="col" className={styles.wrapCell} title={view.basisWords}>Lockup ends</th>
-              <th scope="col" className={styles.wrapCell} title="The latest close the site holds against the first day's close">Since listing</th>
-            </tr>
-          </thead>
-          {view.behind.length ? <Rows rows={view.behind} caption={`Ended in the past ${view.behindDays} days`} /> : null}
-          {view.ahead.length ? <Rows rows={view.ahead} caption={`Today and the next ${view.aheadDays} days`} /> : null}
+          aria-label={`IPO lockups ending, estimated, ${table.sort ? 'each group sorted by the column header' : 'soonest first'}, ${rows.length} stocks`}>
+          <PanelTableHead table={table} testId="terminal-ipo-lockup" />
+          {behind.length ? <Rows rows={behind} table={table} caption={`Ended in the past ${view.behindDays} days`} /> : null}
+          {ahead.length ? <Rows rows={ahead} table={table} caption={`Today and the next ${view.aheadDays} days`} /> : null}
         </table>
       </div>
       {view.dropped ? (

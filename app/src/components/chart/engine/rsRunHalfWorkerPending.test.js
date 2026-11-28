@@ -102,7 +102,9 @@ function libraryDef() {
   const { installed, errors } = registry.installUserDefinitions([stored])
   expect(installed.length, errors.join(' | ')).toBe(1)
   defId = installed[0].id
-  return installed[0]
+  // ⭐ (2026-11-28) the run at the SCRIPT'S OWN values: an untouched house copy otherwise reads the owner's TradingView
+  // values (`legacyInputs.inputsAsRead`, railed in houseUntouchedInputs.test.js); this rail measures the run itself
+  return { ...installed[0], meta: { ...installed[0].meta, untouchedReadsCreateInputs: false } }
 }
 const ctxWith = (secondary) => ({ tf: 'D', symbol: SYMBOL, newestBarIsForming: true, historyFromListing: true, secondary,
   exchangeOf: (t) => (t === 'SPX' ? 'SP' : null) })

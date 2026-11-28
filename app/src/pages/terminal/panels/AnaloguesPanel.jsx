@@ -18,6 +18,7 @@ import { useMemo, useState } from 'react'
 import {
   PanelCommand, PanelSkeleton, PanelState, panelAsOf, useInTerminalPanel, usePanelFreshness,
 } from '../../../components/terminal'
+import { PanelColumns, PanelTableHead, usePanelTable } from '../../../components/terminal/PanelTable'
 import Select from '../../../components/ui/Select'
 import { canRetry, failureKind, failureText, useMarketRead } from './marketRead'
 import { usePanelWriteBack } from './commandWriteBack'
@@ -34,6 +35,17 @@ const COUNT_OPTIONS = Array.from({ length: ANLG_COUNT_MAX - ANLG_COUNT_MIN + 1 }
 })
 
 const signClass = (sign) => (sign === 'up' ? styles.up : sign === 'down' ? styles.down : undefined)
+
+/** Polish pass 2: the table's columns (components/terminal/PanelTable). The server's order, closest
+ *  match first, is the default and stays it; a header click sorts the sessions shown (a window not yet
+ *  reached, or with no stored close, sinks to the bottom both ways), a third click puts it back. */
+export const ANLG_COLUMNS = Object.freeze([
+  { key: 'session', label: 'Session', type: 'text', firstDir: 'desc', required: true, sort: (r) => r.date || null },
+  ...ANLG_WINDOWS.map((w) => ({
+    key: w.key, label: `${w.days} days`, sort: (r) => r.returns[w.key] ?? null, phoneHide: w.days === 10,
+    title: `S&P 500 close, ${w.days} trading days after the session`,
+  })),
+])
 
 function ReturnCell({ row, win, hide }) {
   const cell = cellFor(row, win.key)
@@ -60,6 +72,8 @@ function AnaloguesRead({ code, count, pick }) {
   const inPanel = useInTerminalPanel()
   const read = useMarketRead(anlgUrl(count), { refreshInterval: ANLG_POLL_MS })
   const view = useMemo(() => anlgRead(read.body), [read.body])
+  const table = usePanelTable({ columns: ANLG_COLUMNS })
+  const shown = useMemo(() => table.apply(view.rows || []), [view.rows, table.apply])
   const dated = !read.loading && !!read.body && (view.state === 'ok' || view.state === 'nomatch')
   usePanelFreshness(dated ? panelAsOf(ANLG_SOURCE, view.reference) : null)
 
@@ -73,6 +87,7 @@ function AnaloguesRead({ code, count, pick }) {
         <Select value={String(count)} onChange={(e) => pick(e.target.value)} options={COUNT_OPTIONS}
           className={styles.chip} data-testid="terminal-anlg-count" />
       </label>
+      {view.state === 'ok' ? <PanelColumns table={table} testId="terminal-anlg-columns" /> : null}
     </div>
   )
 
@@ -127,25 +142,17 @@ function AnaloguesRead({ code, count, pick }) {
       </dl>
       <div className={styles.tableBox}>
         <table className={styles.table} data-testid="terminal-anlg-table"
-          aria-label={`The ${view.rows.length} sessions most like ${dayWords(view.reference)}, closest first, with the S&P 500 return after each`}>
-          <thead>
-            <tr>
-              <th scope="col">Session</th>
-              {ANLG_WINDOWS.map((w) => (
-                <th key={w.key} scope="col" className={w.days === 10 ? styles.phoneHide : undefined}
-                  title={`S&P 500 close, ${w.days} trading days after the session`}>{w.days} days</th>
-              ))}
-            </tr>
-          </thead>
+          aria-label={`The ${view.rows.length} sessions most like ${dayWords(view.reference)}, ${table.sort ? 'sorted by the column header' : 'closest first'}, with the S&P 500 return after each`}>
+          <PanelTableHead table={table} testId="terminal-anlg" />
           <tbody>
-            {view.rows.map((r) => (
+            {shown.map((r) => (
               <tr key={r.date} data-testid="terminal-anlg-row" data-date={r.date}>
                 <td className={styles.phoneWrap}>
                   {dayWithYear(r.date)}
                   <br />
                   <span className={styles.muted} data-testid="terminal-anlg-match">{matchText(r.similarity)}</span>
                 </td>
-                {ANLG_WINDOWS.map((w) => <ReturnCell key={w.key} row={r} win={w} hide={w.days === 10} />)}
+                {ANLG_WINDOWS.map((w) => (table.shows(w.key) ? <ReturnCell key={w.key} row={r} win={w} hide={w.days === 10} /> : null))}
               </tr>
             ))}
           </tbody>

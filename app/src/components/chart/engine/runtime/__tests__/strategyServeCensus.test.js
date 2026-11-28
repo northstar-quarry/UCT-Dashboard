@@ -147,7 +147,8 @@ const REQUEST_OTHER_ADMITS = Object.freeze({
   // killed on the runtime lane by source hash; drawn by the host lane, its backtest refused by name (the kill named)
   'pmax-explorer__jN9HBNhynF': { at: 'no-backtest', guard: null, says: /runtime kill list/ },
   // runtime lane: `runtime:strategy-repaint` (a higher-timeframe value in a strategy whose trades the broker computes)
-  'take-profit-multi-timeframe__8c16588ae9': { at: 'door', guard: 'pine:request' },
+  // ⭐ E105 (2026-11-28): its request of minutes now resolves (the per-chart minute read), so the strategy call refuses it
+  'take-profit-multi-timeframe__8c16588ae9': { at: 'door', guard: 'pine:strategy-call' },
 })
 
 /** the server's kill-list read payload, from the committed lists (Railway's variables are not in the repo) */

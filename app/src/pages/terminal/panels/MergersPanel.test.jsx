@@ -22,6 +22,7 @@ import { PanelFreshnessContext, PanelListContext, TerminalPanelContext } from '.
 import MergersPanel from './MergersPanel'
 import { MNA_SOURCE, mnaUrl } from './mergersModel'
 import { colourLiteralsIn } from '../__tests__/themeScope'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -45,13 +46,14 @@ function serve(routes) {
     return hit instanceof Error ? Promise.reject(hit) : Promise.resolve(hit)
   })
 }
-function renderPanel(props = {}, { code = null, run = vi.fn(), setFreshness = vi.fn() } = {}) {
+function renderPanel(props = {}, { code = null, run = vi.fn(), setFreshness = vi.fn(), saved = null, publishRows = vi.fn() } = {}) {
+  const inner = code ? <TerminalPanelContext.Provider value={{ code, density: 'comfortable', inset: true }}><MergersPanel {...props} /></TerminalPanelContext.Provider>
+    : <MergersPanel {...props} />
   const view = render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <PanelFreshnessContext.Provider value={setFreshness}>
-        <PanelListContext.Provider value={{ open: vi.fn(), run, rerun: vi.fn(), publish: vi.fn(), publishRows: vi.fn() }}>
-          {code ? <TerminalPanelContext.Provider value={{ code, density: 'comfortable', inset: true }}><MergersPanel {...props} /></TerminalPanelContext.Provider>
-            : <MergersPanel {...props} />}
+        <PanelListContext.Provider value={{ open: vi.fn(), run, rerun: vi.fn(), publish: vi.fn(), publishRows }}>
+          {saved ? <ViewHost saved={saved}>{inner}</ViewHost> : inner}
         </PanelListContext.Provider>
       </PanelFreshnessContext.Provider>
     </SWRConfig>,
@@ -240,5 +242,33 @@ describe('MNA accessibility', () => {
     const failed = renderPanel()
     await screen.findByTestId('terminal-mna-error')
     await expectNoAxeViolations(failed.container)
+  })
+})
+
+describe('MNA sorts and picks columns, kept with the board (polish pass 2)', () => {
+  const firstCells = () => screen.getAllByTestId('terminal-mna-row').map((tr) => tr.querySelector('td').textContent)
+  const headers = () => within(screen.getByTestId('terminal-mna-deals')).getAllByRole('columnheader').map((h) => h.textContent)
+  it('newest first is the default; a header sorts; sort and hidden columns survive a remount', async () => {
+    serve({ [MARKET]: LATEST() })
+    const saved = savedView()
+    const publishRows = vi.fn()
+    renderPanel({}, { saved, publishRows })
+    await screen.findByTestId('terminal-mna-deals')
+    expect(firstCells()[0]).toContain('QQZA')
+    expect(headers()).toEqual(['Acquirer', 'Target', 'Filed'])
+    expect(saved.view).toBeNull()
+    fireEvent.click(screen.getByTestId('terminal-mna-sort-target'))
+    expect(firstCells()[0]).toContain('QQZX')
+    expect(publishRows).toHaveBeenLastCalledWith(['$QQZB', '$QQZA'])
+    fireEvent.click(screen.getByTestId('terminal-mna-columns'))
+    expect(screen.getByTestId('terminal-mna-columns-col-acquirer').disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('terminal-mna-columns-col-filed'))
+    cleanup()
+    serve({ [MARKET]: LATEST() })
+    renderPanel({}, { saved })
+    await screen.findByTestId('terminal-mna-deals')
+    expect(firstCells()[0]).toContain('QQZX')
+    expect(headers()).toEqual(['Acquirer', 'Target▲'])
+    expect(screen.getByTestId('terminal-mna-deals').getAttribute('aria-label')).toContain('sorted by the column header')
   })
 })

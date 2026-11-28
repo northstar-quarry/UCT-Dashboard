@@ -147,6 +147,29 @@ describe('useDoubleBuffer', () => {
     expect(db.doubleBufferStats().flips).toBe(0)
   })
 
+  // ⛔ (review of #3081) AT A MEMBER DATE THE SHADOW'S NEED IS DATED TOO (paintLog.viewNeed with the timeframe, the switch's
+  // one authority): a D shadow holding a cover page (1,100 rows: more than the view's span, not back to 1/3/2006) with
+  // the deep history still due is short at the date, so the press takes the normal switch (which holds for the rows)
+  it('H12e at a member date a D shadow on a cover page that does not reach the date is refused: the normal switch', async () => {
+    const { noteMemberDate } = await import('./viewDate')
+    const { COVER_ROWS } = await import('../../data/barStore/coverRows')
+    held.rows = 1100
+    expect(1100, 'non-vacuity: the cover page covers the undated view').toBeGreaterThan(COVER_ROWS)
+    noteMemberDate(member, { rightMs: Date.parse('2006-01-03T12:00:00Z'), offset: 0.5, width: 131, tf: 'D' })
+    try {
+      const h = await ready()
+      press(h, 'BBB')
+      expect(h.result.current.front, JSON.stringify(db.doubleBufferStats().why)).toBe(0)
+      expect(db.doubleBufferStats().why['shadow-short']).toBe(1)
+    } finally { noteMemberDate(member, null) }
+  })
+  it('H12f CONTROL: the same cover page with no member date flips', async () => {
+    held.rows = 1100
+    const h = await ready()
+    press(h, 'BBB')
+    expect(h.result.current.front).toBe(1)
+  })
+
   // (review of #2934, L3) ...unless nothing more is coming for it: a young listing's whole history is shorter than the
   // view, the switch paints it at once (its own exemption), and so the shadow flips
   it('H12c a short shadow whose history is whole (nothing more coming) flips', async () => {
