@@ -16346,7 +16346,7 @@ export class Resolver {
     // `tf_live` of minutes is evaluated on EACH chart from that chart's own bars on its own grid, and placed by the
     // evaluator (`interpret.js`: blank where the chart is not said, refused by name on a daily chart or one whose minutes
     // do not divide it). It is no statement about a daily chart, so it carries no daily gate.
-    const ihAgnostic = this.chartAgnostic && this.intradayHtfReads && !other && target.lower !== true
+    const ihAgnostic = !this.objectPass && this.chartAgnostic && this.intradayHtfReads && !other && target.lower !== true
       && !!code && isIntradayHtfCode(code)
     const gateBase = ihAgnostic ? null : (target.below === true || target.above === true) ? 'D'
       : this.strict ? (target.folded || (code ? this.basePeriod : null)) : null
@@ -16674,6 +16674,11 @@ export class Resolver {
    *  the lower-timeframe reading would refuse it anyway (`lowerTfDeclineOf`): a request the lower-timeframe lane serves
    *  keeps that reading, so this adds service and changes none. */
   chartAgnosticIntradayRead(node, code, own, other) {
+    // ⛔ NOT IN THE OBJECT PASS: a drawing's request below a daily chart's timeframe whose value is never shown keeps
+    // the reading TradingView answers there (C10, artemis-oscillator-pro: `— n/a` cell for cell); a minute read placed
+    // per chart would be refused by name on that daily chart and take the whole table with it. A table a member asks
+    // for is a formula's (`set_table`), which reads minutes per chart already.
+    if (this.objectPass) return false
     if (!this.chartAgnostic || !this.intradayHtfReads || !isIntradayHtfCode(code)) return false
     if (other !== null || own === null) return false
     return this.lowerTfDeclineOf(node) !== null
