@@ -101,16 +101,22 @@ def test_deep_and_floor_pinned_series_are_never_probed_or_proven(store):
     assert history_complete.proven_first("FLOOR", "D") is None
 
 
-def test_the_backfill_resumes_from_its_cursor_and_never_re_probes(store):
+def test_the_backfill_resumes_from_its_cursor_and_never_re_probes(store, monkeypatch):
     meta, calls = store
     for i, sym in enumerate(("AAA", "BBB", "CCC")):
         _daily(sym, date(2020 + i, 2, 3))
+
+    def provider(t, f, to):                       # BBB traded before its stored first bar: probed, NOT proven
+        calls.append((t, f, to))
+        return [{"t": 1, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}] if t == "BBB" else []
+    monkeypatch.setattr(massive, "get_agg_bars", provider)
     slept = []
     st = hpb.run(limit=2, rate=5, sleep=slept.append)
     assert st["cursor"] == "BBB" and not st.get("done") and len(calls) == 2
     assert slept == [0.2, 0.2], slept                                   # rate-limited: 1 / rate per probe
     st = hpb.run(rate=5, sleep=slept.append)                            # a restart: from the cursor
-    assert st["cursor"] == "CCC" and st.get("done") and [c[0] for c in calls] == ["AAA", "BBB", "CCC"]
+    # only CCC is new: an unproven BBB behind the cursor is never probed again
+    assert st["cursor"] == "CCC" and st.get("done") and [c[0] for c in calls] == ["AAA", "BBB", "CCC"], calls
 
 
 def test_coverage_counts_the_series_known_complete(store):
