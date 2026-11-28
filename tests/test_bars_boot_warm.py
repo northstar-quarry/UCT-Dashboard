@@ -29,7 +29,8 @@ def reads(monkeypatch):
     from api.services import bars_sqlite
     from api.routers import bars as bars_router
     got = {"bars": [], "meta": [], "serve": []}
-    monkeypatch.setattr(bars_sqlite, "get_bars", lambda t, tf, n: got["bars"].append((t, tf, n)) or [(1,)] * 3)
+    from api.services import bars_fetch
+    monkeypatch.setattr(bars_fetch, "read_newest", lambda t, tf, n: got["bars"].append((t, tf, n)) or [(1,)] * 3)
     monkeypatch.setattr(bars_sqlite, "series_meta", lambda t, tf: got["meta"].append((t, tf)) or {})
     monkeypatch.setattr(bars_router, "serve_bars", lambda t, tf, n, warm=0: got["serve"].append((t, tf, warm)))
     return got
@@ -95,11 +96,11 @@ def test_no_recorded_hot_set_warms_the_liquid_list(reads, tmp_path):
 
 
 def test_a_failing_store_still_ends_ready(monkeypatch, reads):
-    from api.services import bars_sqlite
+    from api.services import bars_fetch
 
     def boom(*a, **k):
         raise RuntimeError("no such table")
-    monkeypatch.setattr(bars_sqlite, "get_bars", boom)
+    monkeypatch.setattr(bars_fetch, "read_newest", boom)
     st = bw.run(None)
     assert st["done"] is True and st["pairs"] == 0
 

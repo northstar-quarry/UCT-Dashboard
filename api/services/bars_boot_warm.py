@@ -5,8 +5,8 @@
 first one included". So from PROCESS START, in the background, this:
   1. serves the top few hot tickers x D/5/W once through the real serve path (code paths + the memory cache), then
   2. pre-reads the HOT SET (the tickers members viewed most recently, persisted on the volume every few minutes by the
-     leader, `persist_hotset`; else a fixed liquid list) through the real `bars_sqlite` reads (`get_bars` +
-     `series_meta`): every ticker x D/5 FIRST (what members open first), then every ticker x the other first-paint tfs.
+     leader, `persist_hotset`; else a fixed liquid list) through the real reads (`bars_fetch.read_newest`, the
+     serve path's own row read, + `bars_sqlite.series_meta`): every ticker x D/5 FIRST (what members open first), then every ticker x the other first-paint tfs.
      The pages land in the OS page cache, which every process on the volume shares.
 ⛔⛔ It NEVER gates `/api/health` (review of #3105, H1): bars-api has a volume, so Railway stops the old container
 before the new one is healthy, and a not-ready health answer hard-downs every deploy. The state is only REPORTED (the
@@ -112,6 +112,7 @@ def run(install_thread: Optional[threading.Thread] = None, clock=time.monotonic)
                 STATE["skipped"] = "store install still running after %.0f s" % WARM_WAIT_INSTALL_S
                 return STATE
         from api.services import bars_sqlite
+        from api.services.bars_fetch import read_newest      # THE chart read (get_bars + its gap cut): rows only counted
         tickers, source = hot_tickers(WARM_TICKERS)
         STATE["source"] = source
         deadline = clock() + WARM_BUDGET_S
@@ -141,7 +142,7 @@ def run(install_thread: Optional[threading.Thread] = None, clock=time.monotonic)
                     return STATE
                 for tf, n in tfs:
                     try:
-                        rows = bars_sqlite.get_bars(t, tf, n)
+                        rows = read_newest(t, tf, n)
                         bars_sqlite.series_meta(t, tf)
                         STATE["rows"] += len(rows or ())
                         STATE["pairs"] += 1
