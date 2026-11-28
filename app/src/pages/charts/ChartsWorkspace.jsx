@@ -2,7 +2,7 @@ import { Activity, lazy, startTransition, Suspense, useCallback, useDeferredValu
 import { BoardVisibilityContext, boardHiddenNow, createBoardVisibility } from '../../components/chart/boardVisibility'
 import { boardLayerProps } from '../../components/chart/boardLayer'
 import { boardKeepAliveMode, keptBoardLimit, sameBoard, KEPT_BOARD_HIDDEN_DISPOSE_MS, KEPT_BOARD_MAX_HIDDEN_MS } from './boardKeepAlive'
-import { boardPremountEnabled, createPremountScheduler, premountOrder, premountChartKeys, premountWarmOk, PREMOUNT_JITTER_MS } from './boardPremount'
+import { boardPremountEnabled, createPremountScheduler, premountOrder, premountChartKeys, premountWarmOk, PREMOUNT_JITTER_MS, PREMOUNT_WARM_DEADLINE_MS } from './boardPremount'
 import { prefetch as storePrefetch } from '../../data/barStore/prefetch'
 import { registerShortcuts } from '../command/shortcutRegistry'
 import { readDockPref, DOCK_PREF } from './layoutDockPins'
@@ -3550,18 +3550,28 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
         // background `&warm=1` ask (the server may skip or shed it under load, and it is not the member's visible
         // budget); the board mounts on a LATER step, once every key answered. A shed or failed warm: the board is left
         // alone (its first show is a normal mount and fetches as one).
-        const w = warmsRef.current.get(id)
+        let w = warmsRef.current.get(id)
+        // (follow-up of #3055) a warm past its deadline is a failed one: that board alone is left alone
+        if (w && w.state === 'warming' && Date.now() - w.at > PREMOUNT_WARM_DEADLINE_MS) w.state = 'failed'
+        if (w && w.state === 'failed') { warmsRef.current.delete(id); blocked.add(id); continue }
+        // (follow-up of #3055) a board still warming is passed over, never waited on: the next board may go meanwhile
+        if (w && w.state === 'warming') continue
         if (!w) {
-          const keys = premountChartKeys(boardLayout, groupSymsStore.get())
-          const rec = { state: 'warming' }
+          const { keys, unknown } = premountChartKeys(boardLayout, groupSymsStore.get(), src.prefs?.chart_settings ?? null)
+          // (follow-up of #3055) a board whose charts' keys do not all resolve is never warmed blind nor mounted with
+          // visible reads: left alone (its first show mounts normally)
+          if (unknown || !keys.length) { blocked.add(id); continue }
+          const rec = { state: 'warming', at: Date.now() }
           warmsRef.current.set(id, rec)
-          Promise.resolve(keys.length ? storePrefetch(keys, { priority: 'background', warm: true }) : [])
-            .then((res) => { rec.state = (res || []).every(premountWarmOk) ? 'ready' : 'failed' })
+          // one warm per session the board's charts draw in (the key names the timeframe; the session rides the ask)
+          const bySession = new Map()
+          for (const { key, session } of keys) { if (!bySession.has(session)) bySession.set(session, []); bySession.get(session).push(key) }
+          Promise.all([...bySession].map(([session, ks]) => Promise.resolve(storePrefetch(ks, { priority: 'background', warm: true, session }))
+            .then((res) => (res || []).length === ks.length && (res || []).every(premountWarmOk))))
+            .then((oks) => { if (rec.state === 'warming') rec.state = oks.every(Boolean) ? 'ready' : 'failed' })
             .catch(() => { rec.state = 'failed' })
-          return true   // a step spent: the mount waits for the next quiet spell
+          return true   // a step spent: the mount waits for a later quiet spell
         }
-        if (w.state === 'warming') return true
-        if (w.state === 'failed') { warmsRef.current.delete(id); blocked.add(id); continue }
         warmsRef.current.delete(id)
         const vis = createBoardVisibility({ layer: true, current: true, kept: true })
         vis.set('hidden')

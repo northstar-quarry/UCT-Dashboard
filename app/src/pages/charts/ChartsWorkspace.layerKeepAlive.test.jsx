@@ -157,7 +157,7 @@ const FOUR = { id: 4, name: 'Fourth Board', scope: 'user', groups: null, layout:
   { id: 'chart-4a', type: 'chart', color: 'C', x: 0, y: 0, w: 12, h: 20, opts: { tf: '15' } },
 ], cols: 24 } }
 // (review of #3055, F2) the pre-mount's first reads are a background `&warm=1` warm: recorded, answered per test
-const warms = vi.hoisted(() => ({ calls: [], answer: () => [{ gen: 1 }] }))
+const warms = vi.hoisted(() => ({ calls: [], answer: (keys) => (keys || []).map(() => ({ gen: 1 })) }))
 vi.mock('../../data/barStore/prefetch', async (importOriginal) => {
   const orig = await importOriginal()
   return { ...orig, prefetch: (keys, opts) => { warms.calls.push({ keys: [...(keys || [])], opts: { ...(opts || {}) } }); return Promise.resolve(warms.answer(keys)) } }
@@ -173,7 +173,7 @@ beforeEach(() => {
   Object.assign(hosts, { created: {}, effects: {}, cleanups: {}, renders: [], ws: {}, swr: {}, vis: {}, swrKey: null, fetches: 0, menuFor: null, swrFor: {}, byKey: {}, grids: [], gridProps: {} })
   try { localStorage.clear() } catch { /* */ }
   warms.calls.length = 0
-  warms.answer = () => [{ gen: 1 }]
+  warms.answer = (keys) => (keys || []).map(() => ({ gen: 1 }))
   globalThis.fetch = vi.fn(async (url) => {
     const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { 'content-type': 'application/json' } })
     if (String(url).startsWith('/api/watchlists')) return json([])
@@ -695,4 +695,51 @@ test('PM9 (red first; review of #3055, F1) a board let go for its age is not pre
     expect(hosts.created['chart-1'], 'after a visit the board was never pre-mounted again').toBe(2)
   } finally { vi.useRealTimers() }
 }, 40000)
+
+test('PM12 (red first; follow-up of #3055) a hung warm is passed over (the next board goes) and fails at its deadline', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  try {
+    const adv = async (ms) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+    // TWO's keys (AAPL / MSFT at D) never answer; INTRA's (AAPL at 5m) do
+    warms.answer = (keys) => ((keys || []).some((k) => /_D$/.test(k)) ? new Promise(() => {}) : (keys || []).map(() => ({ gen: 1 })))
+    localStorage.setItem('uct.boardKeepAlive.k', '3')
+    mount('2', { premount: true })
+    await adv(10)
+    for (let i = 0; i < 6; i++) await adv(1700)
+    expect(warms.calls.some((c) => c.keys.some((k) => /_D$/.test(k))), 'NON-VACUITY: TWO was asked').toBe(true)
+    expect(hosts.created['chart-5a'], 'a hung warm stalled every other pre-mount').toBe(1)
+    expect(hosts.created['chart-1'] || 0, 'a board whose warm never answered was mounted').toBe(0)
+    await adv(16_000)
+    for (let i = 0; i < 6; i++) await adv(1700)
+    expect(hosts.created['chart-1'] || 0, 'a warm past its deadline mounted the board').toBe(0)
+    expect(warms.calls.filter((c) => c.keys.some((k) => /_D$/.test(k))).length, 'a failed board was warmed again').toBe(1)
+  } finally { vi.useRealTimers() }
+}, 40000)
+
+test('PM13 (red first; follow-up of #3055) the warm names the keys the charts read: the session the canvas draws with', async () => {
+  for (const [ext, want] of [[false, 'rth'], [true, 'eth']]) {
+    cleanup()
+    warms.calls.length = 0
+    Object.assign(hosts, { created: {}, effects: {}, cleanups: {} })
+    localStorage.setItem('uct.boardKeepAlive.k', '3')
+    mount('2', { premount: true })
+    prefStore.write('chart_settings', JSON.stringify({ extendedHoursShading: ext }))
+    await settle()
+    await SPELLS(4)
+    const intra = warms.calls.find((c) => c.keys.includes('AAPL_5'))
+    expect(intra, 'NON-VACUITY: the 5m board was warmed').toBeTruthy()
+    expect(intra.opts.session, `extendedHoursShading ${ext}: the session the 5m chart reads in`).toBe(want)
+  }
+}, 60000)
+
+test('PM14 (red first; follow-up of #3055) a board whose chart keys do not resolve is neither warmed nor mounted', async () => {
+  localStorage.setItem('uct.boardKeepAlive.k', '4')
+  mount('2', { premount: true })
+  await settle()
+  await SPELLS(8)
+  expect(hosts.created['chart-5a'], 'NON-VACUITY: a board with resolvable keys was pre-mounted').toBe(1)
+  // FOUR's chart sits on colour C, which holds no symbol
+  expect(warms.calls.some((c) => c.keys.length === 0), 'a board was warmed with no keys').toBe(false)
+  expect(hosts.created['chart-4a'] || 0, 'a board with an unresolved chart key was mounted').toBe(0)
+}, 60000)
 
