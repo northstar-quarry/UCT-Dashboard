@@ -1799,9 +1799,17 @@ def _serve_bars_impl(
 # self-healing cache header. v1 scope: D/W/M with date-string timestamps (the deep-history
 # payloads that benefit most). Anything else (intraday, unix-ts index series, or a
 # non-200) falls back to `no-store` so it is never edge-cached — safe by construction.
-#: bump to invalidate every cached history URL at once. ⛔ "2" (2026-11-28, #3053): before it a SHALLOW store was
-#: answered sealed and `immutable` for a year; those copies must never be read again.
-_HISTORY_LOGIC_VERSION = "2"
+#: the body's `version` logic id. ⛔⛔ (review of #3053, H1) "1" stays the answer while the partial rule is OFF: an
+#: unconditional bump changed every sealed answer's body at deploy for a rule that was not running. With
+#: BARS_HISTORY_PARTIAL_UNTIL_DEEP_ENABLED=1 (read per request) the version is `_HISTORY_LOGIC_VERSION_PARTIAL` and
+#: carries the served FIRST bar (`2.<first>.<last_sealed>`), so a store that later reaches deeper answers a new version.
+#: ⚠️ `version` is a BODY field: the edge keys on the URL (tf, bars, d), so a cached copy rolls with `d`.
+_HISTORY_LOGIC_VERSION = "1"
+_HISTORY_LOGIC_VERSION_PARTIAL = "2"
+
+
+def _partial_rule_on() -> bool:
+    return os.environ.get("BARS_HISTORY_PARTIAL_UNTIL_DEEP_ENABLED") == "1"
 
 
 def _period_start_iso(tf: str) -> str:
@@ -1863,17 +1871,16 @@ def _history_known_complete(sym: str, tf: str) -> bool:
         first = _bars_fetch._sqlite.get_first_ts(sym, tf)
         if first is None or _dhw._floor_pinned(sym, tf):
             return False
-        from api.services import history_complete as _hc
-        proven = _hc.proven_first(sym, tf)
-        if proven is not None and int(first) <= proven:
-            return True
-        from api.services import bars_sanitize as _bsan
-        ipo = str((_bsan._meta_cached(sym) or {}).get("ipo") or "")[:10]
-        if not _is_iso_date(ipo):
-            return False
+        from api.services import bars_sanitize as _bsan, history_complete as _hc
         s0 = str(int(first))
         first_d = datetime(int(s0[:4]), int(s0[4:6]), int(s0[6:])).date()
-        return first_d <= (datetime.strptime(ipo, "%Y-%m-%d").date() + timedelta(days=7))
+        ipo = str((_bsan._meta_cached(sym) or {}).get("ipo") or "")[:10]
+        if _is_iso_date(ipo):
+            # ⛔ (review of #3053, M2b) a known listing date OUTRANKS a proof: a store whose first bar is more than a week
+            # after the listing is shallow, whatever a (clean but empty) vendor answer once proved.
+            return first_d <= (datetime.strptime(ipo, "%Y-%m-%d").date() + timedelta(days=7))
+        proven = _hc.proven_first(sym, tf)            # None when absent or past its TTL
+        return proven is not None and int(first) <= proven
     except Exception:                      # noqa: BLE001 — unknown is not complete
         return False
 
@@ -1956,8 +1963,7 @@ def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
             # to reach the series' start the answer is `partial` (no-store, marked), and the worker starts its backfill.
             # ⛔ (review of #3053) BEHIND A FLAG until the proof backfill (`history_proof_backfill`) has proven >= 99% of
             # the stored series: unproven, a young listing would answer partial (and be re-asked) until its own warm.
-            if (not partial and os.environ.get("BARS_HISTORY_PARTIAL_UNTIL_DEEP_ENABLED") == "1"
-                    and not _history_known_complete(sym, tfu)):
+            if not partial and _partial_rule_on() and not _history_known_complete(sym, tfu):
                 partial = True
                 _kick_history_backfill(sym, tfu)
     except Exception:
@@ -1971,7 +1977,10 @@ def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
     cutoff = _period_start_iso(tfu)
     sealed = [b for b in all_bars if _is_iso_date(b.get("t")) and b["t"] < cutoff]
     last_sealed = sealed[-1]["t"] if sealed else ""
-    version = f"{_HISTORY_LOGIC_VERSION}.{last_sealed}"
+    if _partial_rule_on():
+        version = f"{_HISTORY_LOGIC_VERSION_PARTIAL}.{sealed[0]['t'] if sealed else ''}.{last_sealed}"
+    else:
+        version = f"{_HISTORY_LOGIC_VERSION}.{last_sealed}"
 
     payload = {
         "ticker": sym,

@@ -26,7 +26,7 @@ _REAL_KICK = getattr(bars_fetch, "kick_history_deep_warm", None)
 
 @pytest.fixture
 def store(monkeypatch, tmp_path):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))               # the persisted proof lives beside the store
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("BARS_HISTORY_PARTIAL_UNTIL_DEEP_ENABLED", "1")    # the rule is on (behind its flag until the backfill)
     monkeypatch.setattr(bars_sqlite, "_DB_PATH", str(tmp_path / "bars.db"))
     bars_sqlite._drop_local_conn()
@@ -160,8 +160,29 @@ def test_a_proof_for_a_later_start_than_the_store_holds_is_not_trusted_backwards
 
 def test_the_proof_survives_a_fresh_process_read(store):
     history_complete.record("FILE", "W", 20200103)
-    history_complete._cache.update(path=None, mtime=None, data={})     # a restart: nothing in memory
+    bars_sqlite._drop_local_conn()                                     # a restart: a fresh connection
     assert history_complete.proven_first("FILE", "W") == 20200103
+
+
+def test_an_expired_proof_no_longer_makes_the_series_whole(store, monkeypatch):
+    # (review of #3053, M2b) a clean-but-empty vendor answer must not prove a series complete FOREVER
+    import time
+    monkeypatch.setenv("BARS_HISTORY_PROOF_TTL_DAYS", "30")
+    rows = _daily("AGED", date(2024, 3, 5))
+    history_complete.record("AGED", "D", 20240305, now=time.time() - 31 * 86400)
+    _assert_partial(*_history("AGED", "D", d=rows[-1]["t"]))
+    history_complete.record("AGED", "D", 20240305, now=time.time() - 29 * 86400)
+    r, body = _history("AGED", "D", d=rows[-1]["t"])
+    assert not body.get("partial")
+
+
+def test_a_cached_listing_date_before_the_store_outranks_a_proof(store):
+    # (review of #3053, M2b) the listing says 2001, the store starts 2015 and a proof says 2015: the store is shallow
+    meta, kicks = store
+    meta["CROSS"] = {"ipo": "2001-02-01", "splits": []}
+    _daily("CROSS", date(2015, 1, 2))
+    history_complete.record("CROSS", "D", 20150102)
+    _assert_partial(*_history("CROSS"))
 
 
 @pytest.mark.parametrize("tf", ["D", "W", "M"])
@@ -193,18 +214,66 @@ def test_the_kick_sets_its_marker_only_once_a_slot_is_held_and_warms_the_tf_aske
 
 def test_a_short_full_deep_answer_records_the_proof_and_a_floor_pinned_one_does_not(store):
     _daily("SHORTD", date(2015, 6, 1))
-    assert bars_fetch._record_history_complete_if_proven("SHORTD", "D", 2800) is True
+    assert bars_fetch._record_history_complete_if_proven("SHORTD", "D", 2800, clean=True) is True
     assert history_complete.proven_first("SHORTD", "D") == 20150601
     _daily("PINNED", date(2003, 9, 10))
-    assert bars_fetch._record_history_complete_if_proven("PINNED", "D", 5800) is False
+    assert bars_fetch._record_history_complete_if_proven("PINNED", "D", 5800, clean=True) is False
     assert history_complete.proven_first("PINNED", "D") is None
-    assert bars_fetch._record_history_complete_if_proven("NOROWS", "D", 0) is False     # no answer proves nothing
+    assert bars_fetch._record_history_complete_if_proven("NOROWS", "D", 0, clean=True) is False   # no answer, no proof
 
 
-def test_the_history_version_is_bumped_past_the_shallow_immutable_era(store):
-    _daily("VER", date(1999, 1, 4))
+def test_a_faulted_warm_proves_nothing(store):
+    # (review of #3053, M2b) a provider fault returns short or empty: never a proof
+    _daily("FAULTY", date(2015, 6, 1))
+    assert bars_fetch._record_history_complete_if_proven("FAULTY", "D", 2800, clean=False) is False
+    assert history_complete.proven_first("FAULTY", "D") is None
+
+
+def test_a_warm_never_proves_a_store_that_starts_after_its_cached_listing(store, monkeypatch):
+    monkeypatch.setattr(bars_sanitize, "_META_CACHE", {bars_sanitize._META_KEY.format("LATE"): {"ipo": "2001-02-01"}})
+    _daily("LATE", date(2015, 6, 1))
+    assert bars_fetch._record_history_complete_if_proven("LATE", "D", 2800, clean=True) is False
+    assert history_complete.proven_first("LATE", "D") is None
+
+
+@pytest.mark.parametrize("fault", [False, True])
+def test_the_kicked_warm_records_its_proof_only_when_the_provider_answered_clean(store, monkeypatch, fault):
+    import time
+    monkeypatch.setattr(bars_fetch, "kick_history_deep_warm", _REAL_KICK)
+    monkeypatch.setattr(bars_fetch, "_deepfill_sem", __import__("threading").Semaphore(1))
+    _daily("KWARM", date(2016, 2, 1))
+    done = []
+
+    def warm(t, k):
+        if fault:
+            from api.services import provider_fault_scope
+            provider_fault_scope.note(RuntimeError("daily agg 503"))
+        done.append(t)
+        return 2700
+    monkeypatch.setattr(bars_fetch, "warm_ticker_deep", warm)
+    bars_fetch.cache.delete_prefix("histwarm_")
+    bars_fetch.kick_history_deep_warm("KWARM", "D")
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and history_complete.proven_first("KWARM", "D") is None and not (fault and done):
+        time.sleep(0.05)
+    time.sleep(0.2)
+    assert done == ["KWARM"]
+    assert history_complete.proven_first("KWARM", "D") == (None if fault else 20160201)
+    bars_fetch.cache.delete_prefix("histwarm_")
+
+
+def test_with_the_rule_on_the_version_carries_the_served_first_bar(store):
+    rows = _daily("VER", date(1999, 1, 4))
     r, body = _history("VER", "D")
-    assert body["version"].startswith("2."), body["version"]
+    assert body["version"] == f"2.{rows[0]['t']}.{body['last_sealed']}", body["version"]
+
+
+def test_with_the_flag_off_the_version_is_the_one_served_before(store, monkeypatch):
+    # (review of #3053, H1) a version bump with the rule OFF changes every sealed answer at deploy for nothing
+    monkeypatch.delenv("BARS_HISTORY_PARTIAL_UNTIL_DEEP_ENABLED")
+    _daily("VOFF", date(1999, 1, 4))
+    r, body = _history("VOFF", "D")
+    assert body["version"] == f"1.{body['last_sealed']}", body["version"]
 
 
 def test_with_the_flag_off_a_shallow_store_answers_as_before_and_kicks_nothing(store, monkeypatch):

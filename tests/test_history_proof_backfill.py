@@ -1,4 +1,4 @@
-"""The one-time, bounded proof backfill for `/api/bars-history`'s "known complete" rule (#3053's review), 2026-11-28.
+"""The bounded, repeating proof backfill for `/api/bars-history`'s "known complete" rule (#3053's review), 2026-11-28.
 
 Before the partial rule is switched on it proves what it can: a cached listing date with no provider call, else ONE
 rate-limited provider daily probe per ticker (nothing traded before the stored first bar; a fault proves nothing), and
@@ -141,3 +141,60 @@ def test_the_background_job_runs_on_the_worker_only_and_only_when_enabled(store,
     assert hpb.start_background() is False
     monkeypatch.setenv("WORKER_ENABLED", "1")
     assert hpb.start_background() is True and started == ["history-proof-backfill"]
+
+
+# ── review of #3053, M2b: faulted tickers are retried, proofs are re-proved before they lapse, a listing outranks ────
+def test_a_faulted_ticker_is_kept_for_retry_and_retried_until_a_probe_answers(store, monkeypatch):
+    meta, calls = store
+    _daily("FLAKY", date(2021, 4, 1))
+    _daily("GOOD", date(2022, 4, 1))
+    answers = {"FLAKY": ["fault", "fault", "clean"]}
+
+    def provider(t, f, to):
+        calls.append(t)
+        if t in answers and answers[t].pop(0) == "fault":
+            from api.services import provider_fault_scope
+            provider_fault_scope.note(RuntimeError("daily agg 503"))
+        return []
+    monkeypatch.setattr(massive, "get_agg_bars", provider)
+    st = hpb.run(rate=0)
+    # the walk faulted FLAKY, its retry round faulted it again: still on the list, not proven
+    assert st["done"] and st["retry"] == ["FLAKY"] and calls == ["FLAKY", "GOOD", "FLAKY"], (st, calls)
+    assert history_complete.proven_first("FLAKY", "D") is None
+    st = hpb.run(rate=0)                                                # the next pass: answered clean
+    assert st["retry"] == [] and history_complete.proven_first("FLAKY", "D") == 20210401
+    assert calls.count("GOOD") == 1, "a fresh proof was probed again"
+
+
+def test_a_proof_due_for_refresh_is_re_proved_by_the_next_pass(store, monkeypatch):
+    import time
+    meta, calls = store
+    monkeypatch.setenv("BARS_HISTORY_PROOF_TTL_DAYS", "30")
+    _daily("AGING", date(2021, 4, 1))
+    old = time.time() - 25 * 86400                                      # past 80% of the TTL, still valid
+    history_complete.record("AGING", "D", 20210401, now=old)
+    assert hpb.classify("AGING", "D", 20210401) == "refresh"
+    assert hpb.coverage()["by"].get("D:refresh") == 1                   # still counted known
+    hpb.run(rate=0)
+    assert calls and calls[0][0] == "AGING"
+    assert history_complete.proof("AGING", "D")[1] > old + 86400        # re-proved now
+    history_complete.record("AGING", "D", 20210401, now=time.time() - 31 * 86400)
+    assert hpb.classify("AGING", "D", 20210401) == "open"               # expired: not known
+
+
+def test_a_listing_before_the_stored_first_bar_is_shallow_never_probed_never_proven(store):
+    meta, calls = store
+    _daily("SHALLOW", date(2015, 1, 2))
+    meta[bars_sanitize._META_KEY.format("SHALLOW")] = {"ipo": "2001-02-01", "splits": []}
+    history_complete.record("SHALLOW", "D", 20150102)                   # a proof the listing contradicts
+    res = hpb.prove_ticker("SHALLOW", hpb._series()["SHALLOW"])
+    assert res["kinds"]["D"] == "shallow" and not res["probed"] and calls == []
+    assert hpb.coverage()["known"] == 0
+
+
+def test_a_finished_pass_starts_a_new_one(store):
+    _daily("ONE", date(2021, 4, 1))
+    st = hpb.run(rate=0)
+    assert st["done"] and st.get("cycle", 0) == 0
+    st = hpb.run(rate=0)
+    assert st["done"] and st["cycle"] == 1 and st["cursor"] == "ONE"

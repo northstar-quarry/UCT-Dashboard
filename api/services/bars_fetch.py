@@ -5080,21 +5080,31 @@ def warm_ticker_daily_deep(ticker: str, need_before_ymd: int | None = None) -> b
         return False
 
 
-def _record_history_complete_if_proven(ticker_up: str, tf: str, written: int) -> bool:
+def _record_history_complete_if_proven(ticker_up: str, tf: str, written: int, clean: bool = False) -> bool:
     """After a deep warm wrote `written` rows: when that FULL deep answer held fewer rows than the deep target and the
     series is not pinned to the vendor's floor (a refused graft looks the same as a short answer there), the series
-    starts at its first stored bar. Persist it (`history_complete`), so a young listing reads complete after a restart."""
+    starts at its first stored bar. Persist it (`history_complete`), so a young listing reads complete after a restart.
+    ⛔ (review of #3053, M2b) ONLY on a CLEAN answer (`clean`: no provider fault noted during the warm,
+    `provider_fault_scope`): a faulted call returns short or empty and would prove a shallow store whole. And never
+    against a cached listing date: a first bar more than a week after the listing is a shallow store."""
     try:
         from api.services import deep_history_warm as _dhw, history_complete as _hc
         tfu = (tf or "D").upper()
-        if written <= 0 or tfu not in _dhw._DEEP_TARGET or _dhw._already_deep(ticker_up, tfu):
+        if not clean or written <= 0 or tfu not in _dhw._DEEP_TARGET or _dhw._already_deep(ticker_up, tfu):
             return False
         if _dhw._floor_pinned(ticker_up, tfu) or written >= _dhw._DEEP_TARGET[tfu]:
             return False
         first = _sqlite.get_first_ts(ticker_up, tfu)
         if not first:
             return False
-        _hc.record(ticker_up, tfu, int(first))
+        from api.services import bars_sanitize as _bsan
+        ipo = str((_bsan._META_CACHE.get(_bsan._META_KEY.format(ticker_up)) or {}).get("ipo") or "")[:10]
+        if len(ipo) == 10:
+            s0 = str(int(first))
+            first_d = datetime(int(s0[:4]), int(s0[4:6]), int(s0[6:])).date()
+            if first_d > datetime.strptime(ipo, "%Y-%m-%d").date() + timedelta(days=7):
+                return False
+        _hc.record(ticker_up, tfu, int(first), source="warm")
         return True
     except Exception:                      # noqa: BLE001 — no proof is the safe answer
         return False
@@ -5116,7 +5126,9 @@ def kick_history_deep_warm(ticker: str, tf: str) -> bool:
 
     def _warm(_t=tu, _tf=tfu, _m=marker):
         cache.set(_m, 1, ttl=_DEEPFILL_TTL)          # the slot is held: from here the warm runs
-        _record_history_complete_if_proven(_t, _tf, warm_ticker_deep(_t, _tf))
+        with _provider_fault_scope.scope() as sc:
+            written = warm_ticker_deep(_t, _tf)
+        _record_history_complete_if_proven(_t, _tf, written, clean=sc.clean)
     try:
         _bounded_job(f"histwarm::{tu}::{tfu}", _warm, 0.0, sem=_deepfill_sem, slot_wait=0.0)
     except Exception:                      # noqa: BLE001
