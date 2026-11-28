@@ -1,5 +1,5 @@
 {
-  "fingerprint": "tests:nightly NEW failures=run 45066472928 found 4 NEW failures against the previous valid master run|tests:nightly full suite=no VALID master run for over 36 h (newest valid is run 45066472928)",
-  "posted_at": "2026-11-28T19:30:19.702032+00:00",
-  "reason": "morning summary"
+  "fingerprint": "service:web-front=its newest deploy FAILED 9 min ago; still running older 74654e27d4 and missing 30 changed files|tests:nightly NEW failures=run 45066472928 found 4 NEW failures against the previous valid master run|tests:nightly full suite=no VALID master run for over 36 h (newest valid is run 45066472928)",
+  "posted_at": "2026-11-28T20:56:49.897432+00:00",
+  "reason": "new stuck item"
 }
