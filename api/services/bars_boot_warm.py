@@ -11,7 +11,7 @@ first one included". So from PROCESS START, in the background, this:
 ⛔⛔ It NEVER gates `/api/health` (review of #3105, H1): bars-api has a volume, so Railway stops the old container
 before the new one is healthy, and a not-ready health answer hard-downs every deploy. The state is only REPORTED (the
 health and /api/ready bodies). Bounded: install wait <= WARM_WAIT_INSTALL_S (60 s), reads <= WARM_BUDGET_S (45 s);
-with BARS_API_WORKERS > 1 it yields between tickers so serving workers keep the CPU. Off with BARS_API_WARMUP=0.
+it yields between tickers (3 ms solo, 20 ms with BARS_API_WORKERS > 1) so members' requests always go first. Off with BARS_API_WARMUP=0.
 Never raises; a failure ends the pass and logs why.
 """
 from __future__ import annotations
@@ -43,17 +43,19 @@ STATE = {"done": not WARM_ENABLED, "skipped": None if WARM_ENABLED else "disable
 _lock = threading.Lock()
 
 
-#: With several serving processes, the warm pass sleeps this long between tickers (it holds the GIL only for a few
-#: ms per ticker): a small CPU share, so the workers serving members are not slowed.
+#: Members' requests always first: the warm pass sleeps between tickers. With several serving processes, 20 ms (a
+#: small CPU share of the box); in the single process 3 ms, because the warm thread shares the GIL with the request
+#: threads (0.5 ms switch interval) and full speed would make a first paint in the first ~45 s up to ~2x slower.
 WARM_YIELD_S = 0.02
+WARM_YIELD_SOLO_S = 0.003
 
 
 def _yield_s() -> float:
     try:
         from api.services import bars_api_roles
-        return WARM_YIELD_S if (bars_api_roles.workers() or 1) > 1 else 0.0
+        return WARM_YIELD_S if (bars_api_roles.workers() or 1) > 1 else WARM_YIELD_SOLO_S
     except Exception:  # noqa: BLE001
-        return 0.0
+        return WARM_YIELD_SOLO_S
 
 
 def ready() -> bool:

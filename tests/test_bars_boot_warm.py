@@ -57,18 +57,19 @@ def test_hottest_tickers_on_d_and_5_come_before_any_other_tf(reads):
     assert reads["bars"][0][0] == "AAA" and reads["serve"][0][0] == "AAA", "the hottest ticker first"
 
 
-def test_several_workers_yield_between_tickers(monkeypatch, reads):
+def test_the_pass_always_yields_between_tickers_longer_with_several_workers(monkeypatch, reads):
     from api.services import bars_api_roles
     slept = []
-    monkeypatch.setattr(bars_api_roles, "workers", lambda: 4)
     monkeypatch.setattr(bw.time, "sleep", lambda s: slept.append(s))
+    monkeypatch.setattr(bars_api_roles, "workers", lambda: 4)
     bw.run(None)
-    assert slept and all(x == bw.WARM_YIELD_S for x in slept) and len(slept) == 2 * len(bw.DEFAULT_HOT)
+    assert slept == [bw.WARM_YIELD_S] * (2 * len(bw.DEFAULT_HOT))
     slept.clear()
     monkeypatch.setattr(bars_api_roles, "workers", lambda: 1)
     bw._reset_for_tests(enabled=True)
     bw.run(None)
-    assert slept == [], "the single process warms at full speed"
+    assert slept == [bw.WARM_YIELD_SOLO_S] * (2 * len(bw.DEFAULT_HOT)), "solo shares the GIL with requests: it yields"
+    assert 0 < bw.WARM_YIELD_SOLO_S < bw.WARM_YIELD_S
 
 
 def test_liveness_is_never_gated():
