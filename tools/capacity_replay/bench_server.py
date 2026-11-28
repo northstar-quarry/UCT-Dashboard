@@ -41,12 +41,21 @@ def _health_server():
             pass
 
         def do_GET(self):
-            body = json.dumps({"bench": "up", **SELF}).encode()
-            self.send_response(200 if self.path.split("?")[0] == "/bench/health" else 404)
+            from urllib.parse import parse_qs, urlsplit
+            u = urlsplit(self.path)
+            q = {k: v[-1] for k, v in parse_qs(u.query).items()}
+            try:
+                code, obj = CONTROL.get(u.path, _not_found)(q)
+            except Exception as e:  # noqa: BLE001
+                code, obj = 500, {"error": "%s: %s" % (type(e).__name__, e)}
+            body = json.dumps(obj).encode()
+            self.send_response(code)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
+        do_POST = do_GET
 
     class S6(ThreadingHTTPServer):
         address_family = socket.AF_INET6
@@ -59,6 +68,100 @@ def _health_server():
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True, name="bench-health").start()
     print("[bench] health server on [::]:%d (/bench/health)" % HEALTH_PORT, flush=True)
+
+
+# ── PLAN B control (no ssh): bench-loadgen drives the sweep through these, over the private network ───────────────────
+# Bench-only, on the health server's port; the whole process refuses to start outside capacity-bench (main()).
+_JOBS = {"night": None, "night_out": None, "streams": {}}
+
+
+def _not_found(q):
+    return 404, {"error": "not found"}
+
+
+def _health(q):
+    return 200, {"bench": "up", **SELF}
+
+
+def _workers(q):
+    n = int(q.get("n", "0"))
+    if not 1 <= n <= 14:
+        return 400, {"error": "n must be 1..14"}
+    with open(CTL, "w") as f:
+        f.write(str(n))
+    return 200, {"ok": True, "workers": n}
+
+
+def _peaks(q):
+    """Container memory / anon / file / pids peaks from the 2 s samples, optionally since unix time `since`."""
+    since = float(q.get("since", "0") or 0)
+    peak = {"mem": 0, "anon": 0, "file": 0, "pids": 0, "n": 0}
+    try:
+        with open(os.path.join(BENCH, "samples.txt")) as f:
+            for ln in f:
+                parts = ln.split()
+                if not parts or float(parts[0]) < since:
+                    continue
+                kv = dict(x.split("=", 1) for x in parts[1:] if "=" in x)
+                for k in ("mem", "anon", "file", "pids"):
+                    try:
+                        peak[k] = max(peak[k], int(kv.get(k) or 0))
+                    except ValueError:
+                        pass
+                peak["n"] += 1
+    except OSError:
+        pass
+    return 200, peak
+
+
+def _night_start(q):
+    if _JOBS["night"] is not None and _JOBS["night"].poll() is None:
+        return 409, {"error": "already running"}
+    out = open(os.path.join(BENCH, "night.log"), "w")
+    _JOBS["night"] = subprocess.Popen([sys.executable, os.path.join(HERE, "bench_night.py")], cwd=REPO,
+                                      stdout=out, stderr=subprocess.STDOUT)
+    _JOBS["night_out"] = out
+    return 200, {"ok": True, "started": int(time.time())}
+
+
+def _night_status(q):
+    pr = _JOBS["night"]
+    tail = ""
+    try:
+        with open(os.path.join(BENCH, "night.log")) as f:
+            tail = f.read()[-2000:]
+    except OSError:
+        pass
+    return 200, {"running": pr is not None and pr.poll() is None, "rc": None if pr is None else pr.poll(), "tail": tail}
+
+
+def _stream_start(q):
+    port, cap = int(q["port"]), int(q["cap"])
+    if port not in (8090, 8091) or not 1 <= cap <= 5000:
+        return 400, {"error": "port must be 8090/8091, cap 1..5000"}
+    env = dict(os.environ, STREAM_MAX_SUBSCRIBERS=str(cap))
+    try:
+        import resource
+        resource.setrlimit(resource.RLIMIT_NOFILE, (65535, 65535))
+    except Exception:  # noqa: BLE001
+        pass
+    log = open(os.path.join(BENCH, "sse_%d.log" % port), "w")
+    _JOBS["streams"][port] = subprocess.Popen(
+        [sys.executable, os.path.join(HERE, "bench_stream_server.py"), "--port", str(port), "--symbols", "300",
+         "--trades-per-s", "2"], cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT)
+    return 200, {"ok": True, "port": port, "cap": cap}
+
+
+def _stream_stop(q):
+    pr = _JOBS["streams"].pop(int(q.get("port", "0")), None)
+    if pr is not None and pr.poll() is None:
+        pr.terminate()
+    return 200, {"ok": True}
+
+
+CONTROL = {"/bench/health": _health, "/bench/workers": _workers, "/bench/peaks": _peaks,
+           "/bench/night/start": _night_start, "/bench/night/status": _night_status,
+           "/bench/stream/start": _stream_start, "/bench/stream/stop": _stream_stop}
 
 
 def _self_check():

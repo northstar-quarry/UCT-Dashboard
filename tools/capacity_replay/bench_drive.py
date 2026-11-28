@@ -84,9 +84,128 @@ def run_case(members, shards, duration, ramp, mode):
     return res
 
 
+# ── PLAN B: the whole sweep from this service's start command (no ssh) ────────────────────────────────────────────────
+CONTROL = os.environ.get("BENCH_CONTROL", "http://bench-bars.railway.internal:8080")
+LEVELS = (1, 4, 8, 12, 14)
+_KEEP = ("members", "offered_rps", "ok_rps", "p50", "p95", "p99", "timeouts", "sheds_503", "errors", "n",
+         "handed_to_leader_pct")
+
+
+def ctl(path, timeout=10):
+    import urllib.error
+    try:
+        return json.loads(urllib.request.urlopen(CONTROL + path, timeout=timeout).read())
+    except urllib.error.HTTPError as e:
+        return json.loads(e.read() or b"{}")
+
+
+def emit(obj):
+    """One RESULT line per measurement, compact (Railway's log lines are the transport)."""
+    print("RESULT " + json.dumps(obj, separators=(",", ":")), flush=True)
+
+
+def health_workers():
+    import urllib.error
+    try:
+        body = urllib.request.urlopen(target() + "/api/health", timeout=3).read()
+    except urllib.error.HTTPError as e:
+        body = e.read()
+    except Exception:  # noqa: BLE001
+        return None
+    try:
+        return json.loads(body or b"{}").get("workers")
+    except ValueError:
+        return None
+
+
+def set_workers(n):
+    r = ctl("/bench/workers?n=%d" % n)
+    if not r.get("ok"):
+        raise RuntimeError("bench-bars refused %d workers: %s" % (n, r))
+    for _ in range(120):
+        if health_workers() == n:
+            time.sleep(20)                              # every worker up and elected
+            return
+        time.sleep(5)
+    raise RuntimeError("bench-bars never came up with %d workers" % n)
+
+
+def lightest_ok(case):
+    ok, off = case.get("ok_rps") or 0, case.get("offered_rps") or 0
+    return ok > 0 and off > 0 and ok >= 0.5 * off
+
+
+def sweep():
+    for _ in range(180):                                # bench-bars builds its store first
+        if (ctl("/bench/health").get("stage") or "").startswith("bars-api"):
+            break
+        time.sleep(10)
+    for n in LEVELS:
+        set_workers(n)
+        t0 = time.time()
+        cases = []
+        for m in (50 * n, 80 * n, 110 * n):
+            r = run_case(m, 16, 45, 15, "edge")
+            hl = r.get("health_under_load") or {}
+            cases.append({**{k: r.get(k) for k in _KEEP},
+                          "threads": sorted(v.get("threads") or 0 for k, v in hl.items() if isinstance(v, dict)),
+                          "rss_mb": sorted(v.get("rss_mb") or 0 for k, v in hl.items() if isinstance(v, dict)),
+                          "roles": sorted(v.get("role") or "" for k, v in hl.items() if isinstance(v, dict))})
+        emit({"phase": "level", "workers": n, "cases": cases, "container_peak": ctl("/bench/peaks?since=%d" % t0)})
+        if not lightest_ok(cases[0]):
+            raise RuntimeError("level %d: the lightest case is broken: %s" % (n, cases[0]))
+    # the night-style job with 12 resident under load
+    set_workers(12)
+    t0 = time.time()
+    st = ctl("/bench/night/start")
+    if not st.get("ok"):
+        raise RuntimeError("the night job did not start: %s" % st)
+    load = run_case(960, 16, 240, 15, "edge")
+    for _ in range(360):
+        ns = ctl("/bench/night/status")
+        if not ns.get("running"):
+            break
+        time.sleep(10)
+    if ns.get("rc") != 0 or "[night] done" not in (ns.get("tail") or ""):
+        raise RuntimeError("the night job failed: rc %s, %s" % (ns.get("rc"), (ns.get("tail") or "")[-400:]))
+    emit({"phase": "night", "load": {k: load.get(k) for k in _KEEP}, "job_tail": (ns.get("tail") or "")[-600:],
+          "container_peak": ctl("/bench/peaks?since=%d" % t0)})
+    if not lightest_ok(load):
+        raise RuntimeError("the night phase's load run is broken: %s" % {k: load.get(k) for k in _KEEP})
+    # the live-chart SSE phase
+    set_workers(1)
+    for label, port, cap, conns in (("loop", 8090, 1200, "300,650,1000"), ("cap300", 8091, 300, "350")):
+        r = ctl("/bench/stream/start?port=%d&cap=%d" % (port, cap))
+        if not r.get("ok"):
+            raise RuntimeError("the stream server (%s) did not start: %s" % (label, r))
+        tgt = CONTROL.rsplit(":", 1)[0] + ":%d" % port
+        for _ in range(30):
+            try:
+                urllib.request.urlopen(tgt + "/bench/proc", timeout=3).read()
+                break
+            except Exception:  # noqa: BLE001
+                time.sleep(5)
+        out = subprocess.run([sys.executable, os.path.join(HERE, "bench_stream_load.py"), "--target", tgt, "--conns",
+                              conns, "--pairs", "6", "--symbols", "300", "--hold", "60"],
+                             capture_output=True, text=True, timeout=1800)
+        ctl("/bench/stream/stop?port=%d" % port)
+        m = [ln for ln in out.stdout.splitlines() if ln.startswith("RESULT ")]
+        if out.returncode != 0 or not m:
+            raise RuntimeError("the SSE load (%s) failed rc %s: %s" % (label, out.returncode, out.stdout[-600:]))
+        res = json.loads(m[-1][7:])
+        for lv in res.get("levels", []):
+            lv.pop("server_mid", None)
+        emit({"phase": "stream", "label": label, "ulimit_n": res.get("ulimit_n"), "levels": res.get("levels")})
+        if label == "cap300":
+            lv = res["levels"][0]
+            if not (lv["held"] <= 300 and lv["refused"] > 0):
+                raise RuntimeError("the cap-300 case held %s and refused %s" % (lv["held"], lv["refused"]))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--idle", action="store_true")
+    ap.add_argument("--sweep", action="store_true", help="PLAN B: run the whole sweep, RESULT lines, then BENCH DONE")
     ap.add_argument("--health", action="store_true", help="print bars-api's `workers` (its JSON even on a non-200)")
     ap.add_argument("--members", default="")
     ap.add_argument("--shards", type=int, default=12)
@@ -114,6 +233,17 @@ def main():
         return
     os.makedirs(BENCH, exist_ok=True)
     prepare()
+    if a.sweep:
+        print("[bench-loadgen] ready (plan B: running the sweep)", flush=True)
+        status = "ok"
+        try:
+            sweep()
+        except Exception as e:  # noqa: BLE001 - fail closed, loudly, and still say DONE so the script stops waiting
+            status = "failed"
+            print("BENCH FAILED: %s: %s" % (type(e).__name__, e), flush=True)
+        print("BENCH DONE %s" % status, flush=True)
+        while True:                                     # stay up: the logs are the results' transport
+            time.sleep(3600)
     if a.idle:
         print("[bench-loadgen] ready", flush=True)
         while True:
