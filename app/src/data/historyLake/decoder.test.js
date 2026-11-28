@@ -408,6 +408,17 @@ describe('a deadline after a freeze, and the jobs of a dead worker (D3, D4)', ()
     st.timers.shift()()
     expect(dec.stats()).toMatchObject({ dead: true, deadline: 1 })
   })
+  it('D3b two freezes in a row: the grace is ONCE, so the second late timer dies', () => {
+    const { st, w, dec } = rig(() => ({}))
+    dec.decode(pieces[0].headerJson, pieces[0].body).catch(() => {})
+    st.clock += 5000
+    st.timers.shift()()                                                 // the first freeze: re-armed
+    expect(dec.stats()).toMatchObject({ dead: false, graced: 1 })
+    st.clock += 5000                                                    // frozen again, still no answer: dies
+    st.timers.shift()()
+    expect(dec.stats()).toMatchObject({ dead: true, graced: 1, deadline: 1 })
+    expect(w.terminated).toBe(true)
+  })
   it('D3 CONTROL: a deadline on time (no freeze) dies at once', () => {
     const { st, dec } = rig(() => ({}))
     dec.decode(pieces[0].headerJson, pieces[0].body).catch(() => {})
