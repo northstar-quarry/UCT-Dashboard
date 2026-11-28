@@ -17,16 +17,23 @@ import pytest
 from api.routers import bars as bars_router
 from api.services import bars_fetch, bars_sanitize, bars_sqlite
 
+try:                                       # absent before #3053's review round (the red check runs these rails there)
+    from api.services import history_complete
+except ImportError:                        # pragma: no cover
+    history_complete = None
+_REAL_KICK = getattr(bars_fetch, "kick_history_deep_warm", None)
+
 
 @pytest.fixture
 def store(monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))               # the persisted proof lives beside the store
     monkeypatch.setattr(bars_sqlite, "_DB_PATH", str(tmp_path / "bars.db"))
     bars_sqlite._drop_local_conn()
     bars_sqlite.init_db()
     meta = {}
     monkeypatch.setattr(bars_sanitize, "_meta_cached", lambda t: meta.get(t))
     kicks = []
-    monkeypatch.setattr(bars_fetch, "kick_snapshot_warm", lambda t, tf, need_before_ymd=None: kicks.append((t, tf)) or True)
+    monkeypatch.setattr(bars_fetch, "kick_history_deep_warm", lambda t, tf: kicks.append((t, tf)) or True, raising=False)
     monkeypatch.delenv("WORKER_ENABLED", raising=False)
     yield meta, kicks
     bars_sqlite._drop_local_conn()
@@ -131,3 +138,69 @@ def test_stale_metadata_naming_an_earlier_listing_keeps_a_later_store_partial(st
     meta["STALE"] = {"ipo": "2001-02-01", "splits": []}
     _daily("STALE", date(2015, 1, 2))
     _assert_partial(*_history("STALE"))
+
+
+# ── review of #3053: "complete but short" is PROVABLE and persisted; the backfill kick; the cache-busting version ────
+def test_a_persisted_proof_makes_a_young_listing_whole_without_any_metadata(store):
+    # a post-floor listing shorter than the deep target, no listing date cached (a restart): the worker's deep warm
+    # persisted that the series starts at its first bar
+    rows = _daily("YOUNG", date(2024, 3, 5))
+    history_complete.record("YOUNG", "D", 20240305)
+    r, body = _history("YOUNG", "D", d=rows[-1]["t"])
+    assert not body.get("partial") and body["sealed"] is True and "no-store" not in r.headers.get("cache-control", "")
+
+
+def test_a_proof_for_a_later_start_than_the_store_holds_is_not_trusted_backwards(store):
+    # the proof says the series starts 2024-03-05; the store now starts LATER (rows lost): not whole
+    _daily("LOST", date(2025, 1, 2))
+    history_complete.record("LOST", "D", 20240305)
+    _assert_partial(*_history("LOST"))
+
+
+def test_the_proof_survives_a_fresh_process_read(store):
+    history_complete.record("FILE", "W", 20200103)
+    history_complete._cache.update(path=None, mtime=None, data={})     # a restart: nothing in memory
+    assert history_complete.proven_first("FILE", "W") == 20200103
+
+
+@pytest.mark.parametrize("tf", ["D", "W", "M"])
+def test_the_kick_sets_its_marker_only_once_a_slot_is_held_and_warms_the_tf_asked(store, monkeypatch, tf):
+    import threading
+    import time
+    monkeypatch.setattr(bars_fetch, "kick_history_deep_warm", _REAL_KICK)   # the real kick, not the fixture's stub
+    sem = threading.Semaphore(1)
+    monkeypatch.setattr(bars_fetch, "_deepfill_sem", sem)
+    warmed = []
+    monkeypatch.setattr(bars_fetch, "warm_ticker_deep", lambda t, k: warmed.append((t, k)) or 0)
+    bars_fetch.cache.delete_prefix("histwarm_")
+    assert sem.acquire(blocking=False)                                 # the pool is full
+    try:
+        bars_fetch.kick_history_deep_warm("SLOT", tf)
+        time.sleep(0.2)
+        assert warmed == [] and bars_fetch.cache.get(f"histwarm_SLOT_{tf}") is None, \
+            "a dropped warm was marked: the next 6 h of asks would never warm it"
+    finally:
+        sem.release()
+    bars_fetch.kick_history_deep_warm("SLOT", tf)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not warmed:
+        time.sleep(0.05)
+    assert warmed == [("SLOT", tf)], warmed                            # W and M warm THEIR tf, not the daily
+    assert bars_fetch.cache.get(f"histwarm_SLOT_{tf}") is not None
+    bars_fetch.cache.delete_prefix("histwarm_")
+
+
+def test_a_short_full_deep_answer_records_the_proof_and_a_floor_pinned_one_does_not(store):
+    _daily("SHORTD", date(2015, 6, 1))
+    assert bars_fetch._record_history_complete_if_proven("SHORTD", "D", 2800) is True
+    assert history_complete.proven_first("SHORTD", "D") == 20150601
+    _daily("PINNED", date(2003, 9, 10))
+    assert bars_fetch._record_history_complete_if_proven("PINNED", "D", 5800) is False
+    assert history_complete.proven_first("PINNED", "D") is None
+    assert bars_fetch._record_history_complete_if_proven("NOROWS", "D", 0) is False     # no answer proves nothing
+
+
+def test_the_history_version_is_bumped_past_the_shallow_immutable_era(store):
+    _daily("VER", date(1999, 1, 4))
+    r, body = _history("VER", "D")
+    assert body["version"].startswith("2."), body["version"]
