@@ -26,6 +26,10 @@ REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, REPO)
 
 
+#: push_aggregate failures (a bench whose feed fails measures nothing: the load generator fails on any)
+PUSH_ERRORS = [0]
+
+
 def publisher(symbols, rate):
     from api.services.bar_broadcaster import get_broadcaster
     bb = get_broadcaster()
@@ -46,7 +50,7 @@ def publisher(symbols, rate):
             try:
                 bb.push_aggregate(s, dict(b), "AM")
             except Exception:  # noqa: BLE001
-                pass
+                PUSH_ERRORS[0] += 1
         time.sleep(max(0.0, step - (time.time() - t0)))
 
 
@@ -88,7 +92,7 @@ def main():
         cpu = (ru.ru_utime + ru.ru_stime) if ru else time.process_time()
         return {"cpu_s": round(cpu, 3), "rss_mb": rss, "threads": threading.active_count(),
                 "bars_streams": sr.subscriber_count("bars"), "max_subscribers": sr.MAX_SUBSCRIBERS,
-                "since_cpu_s": round(time.process_time() - t0c, 3)}
+                "since_cpu_s": round(time.process_time() - t0c, 3), "push_errors": PUSH_ERRORS[0]}
     syms = ["S%04d" % (i + 1) for i in range(a.symbols)]
     threading.Thread(target=publisher, args=(syms, a.trades_per_s), daemon=True, name="bench-publisher").start()
     uvicorn.run(app, host=os.environ.get("BARS_API_LISTEN_HOST", "::"), port=a.port, log_level="warning",

@@ -110,6 +110,13 @@ def main():
     a = ap.parse_args()
     _guard(a.target)
     out = {"target_cap": proc(a.target).get("max_subscribers"), "levels": []}
+    try:
+        import resource
+        out["ulimit_n"] = resource.getrlimit(resource.RLIMIT_NOFILE)        # S3: the effective fd limit, in the log
+    except Exception:  # noqa: BLE001
+        out["ulimit_n"] = None
+    print("ulimit -n (soft, hard): %s" % (out["ulimit_n"],), flush=True)
+    first = True
     for c in [int(x) for x in a.conns.split(",") if x]:
         r = asyncio.run(level(a.target, c, a.pairs, a.symbols, a.hold))
         out["levels"].append(r)
@@ -118,6 +125,15 @@ def main():
         if not r["held"]:
             print("BENCH FAILED: no connection was held at %d" % c, flush=True)
             sys.exit(2)
+        if first and (not r["frames"] or r["frames_per_conn_s"] < 1):
+            print("BENCH FAILED: the lightest level delivered %s frames (%s a connection a second): no feed"
+                  % (r["frames"], r["frames_per_conn_s"]), flush=True)
+            sys.exit(2)
+        errs = (r.get("server_after") or {}).get("push_errors")
+        if errs is None or errs > 0:
+            print("BENCH FAILED: the publisher's pushes failed (%s) or the server did not report them" % errs, flush=True)
+            sys.exit(2)
+        first = False
     if a.out:
         with open(a.out, "w") as f:
             json.dump(out, f, indent=1)
