@@ -56,6 +56,13 @@ _n = [0]
 
 
 @pytest.fixture(autouse=True)
+def _kept_copies_in_a_temp_dir(monkeypatch, tmp_path):
+    """The module keeps good answers on disk under DATA_DIR (R6, 2026-11-28): every test gets its own empty
+    one, so no copy outlives the test that wrote it, and nothing lands in this PC's or a pod's data directory."""
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+
+
+@pytest.fixture(autouse=True)
 def _log_only_inside_the_blocks():
     """Records are captured only inside a `caplog.at_level` block, whatever ran before this file.
     A test that imports the whole app first configures logging at INFO, and a build's log line

@@ -58,6 +58,9 @@ TTL = {
     "/stable/governance-executive-compensation": 7 * 86400,
     "/stable/revenue-product-segmentation": 24 * 3600,
     "/stable/revenue-geographic-segmentation": 24 * 3600,
+    "/stable/etf/asset-exposure": 24 * 3600,       # fund holdings are published monthly at most
+    "/stable/etf/sector-weightings": 24 * 3600,
+    "/stable/etf/country-weightings": 24 * 3600,
     "/stable/earnings-calendar": 15 * 60,         # a range that ended before today: PAST_RANGE_TTL
 }
 PAST_RANGE_TTL = 24 * 3600     # a calendar range wholly before today does not change
