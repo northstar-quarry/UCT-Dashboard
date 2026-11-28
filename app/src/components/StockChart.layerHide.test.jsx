@@ -285,6 +285,18 @@ describe('StockChart on a layer keep-alive board', () => {
     view.unmount()
   })
 
+  // (2026-11-28, review of #3115) the speed rig grades a timeframe press on the series the chart DREW, never on bar gaps
+  it('S10b the debug handle names the series its last pass drew (drawnSeries): symbol and timeframe', async () => {
+    const vis = createBoardVisibility({ layer: true })
+    const view = await mounted(vis)
+    await waitFor(() => expect(lw.setData).toBeGreaterThan(0))
+    const h = window.__uctChartDebug?.['layer-hide']
+    expect(h, 'NON-VACUITY: the chart registers its handle').toBeTruthy()
+    expect(h.drawnSeries()).toEqual({ sym: 'AAPL', tf: 'D' })
+    act(() => { vis.dispose(); view.unmount() })
+    delete window.__uctChartDebug['layer-hide']
+  })
+
   it('S11 (owner, 2026-11-27) the mode a hidden chart is prepared in: its cutoff reported, its rows and replay lock read, a replay lock restored', async () => {
     const { LayerPaintContext } = await import('./chart/layerPaint')
     const seen = []

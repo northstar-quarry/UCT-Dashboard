@@ -1482,7 +1482,7 @@ function drawnBindingsReader(engineRef) {
 // refs they read and nothing else. Rail: StockChart.closureChains.test.jsx.
 function chartDebugHandle({
   chartRef, candleSeriesRef, plotWindowRef, engineRef, priceManualRangeRef, priceManualRef,
-  userLockedViewRef, userViewLockedRef, vertMarginsRef,
+  userLockedViewRef, userViewLockedRef, vertMarginsRef, drawnSeriesRef,
 }) {
   // StockChart's `mainPriceScale`, off the same refs (the price pane's scale, via the candle series)
   const mainPriceScale = () => candleSeriesRef.current?.priceScale?.() ?? chartRef.current?.priceScale('right') ?? null
@@ -1534,6 +1534,10 @@ function chartDebugHandle({
     visibleTimeRange: () => {
       try { return chartRef.current?.timeScale().getVisibleRange() || null } catch { return null }
     },
+    // (2026-11-28, the speed rig's timeframe presses) the series the chart's last pass DREW: its symbol and timeframe,
+    // as that pass's paint log records them (a held frame is not a pass). A thin ticker's bars are not one interval
+    // apart, so the rig grades the press on this identity, never on the gaps between bars.
+    drawnSeries: () => (drawnSeriesRef?.current ? { ...drawnSeriesRef.current } : null),
     // (economic acceptance) the PRIMARY series' own type — never candles on ECON:*
     primarySeriesType: () => {
       try { return candleSeriesRef.current?.seriesType?.() || null } catch { return null }
@@ -6290,6 +6294,7 @@ function StockChartBody({
   const tfSwitchHoldRef = useRef(false)  // render → updateChart: a tf-switch hold is active (keep the old series)
   const liveBarSeriesRef = useRef(null) // `${sym}|${tf}` the held liveBarRef was seeded for (see the updateChart seed)
   const _onScreenSrcRef = useRef(null)   // { sym, tf, ext, bars } — the intraday series last on screen
+  const drawnSeriesRef = useRef(null)    // { sym, tf } — the series the last chart pass drew (the debug handle's drawnSeries)
   const _shownTfRef = useRef(null)       // { sym, tf } — what the chart last painted, ANY timeframe (the empty-switch hold)
   const _switchSrcRef = useRef(null)     // the outgoing tf's series captured at a tf switch (see _switchSourceFor)
   const lastServerCloseRef = useRef(null)  // Last close from CLEAN server bars — poison-proof live-tick baseline
@@ -12377,6 +12382,7 @@ function StockChartBody({
     // the chart on screen, and a flip records its own (chart/useDoubleBuffer.js)
     recordPaint(sym, resolvedTf, __heavy.committed.displayBars?.length ?? 0, _noop ? 'noop' : _incr ? 'incr' : 'full',
       boardHiddenNow(boardVisibilityRef.current) ? null : paintMember)
+    drawnSeriesRef.current = { sym, tf: String(resolvedTf) }
     // ⭐⭐ (2026-11-27, owner on production: a new header over the OLD chart for a frame) the host learns the symbol this
     // pass DREW, so its header, logo and day change follow the candles, never run ahead of them (ChartPane `shownSym`).
     // Called inside this pass: from the layout effect on a switch, so the header's re-render lands in the same frame.
@@ -12651,7 +12657,7 @@ function StockChartBody({
         window.__uctChartDebug = window.__uctChartDebug || {}
         const _dbg = chartDebugHandle({
           chartRef, candleSeriesRef, plotWindowRef, engineRef, priceManualRangeRef, priceManualRef,
-          userLockedViewRef, userViewLockedRef, vertMarginsRef,
+          userLockedViewRef, userViewLockedRef, vertMarginsRef, drawnSeriesRef,
         })
         chartDebugHandleRef.current = _dbg
         // ⭐ (2026-11-27, the double-buffered next row) a chart CREATED on a hidden layer (a shadow pane, a board laid
