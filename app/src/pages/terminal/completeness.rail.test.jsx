@@ -153,6 +153,7 @@ const ARG_SAMPLE = {
   ernscSeason: 'YEARAGO', ernscMetric: 'REVENUE',
   chartSpan: '10Y', econSymbol: 'USUNRATE',
   feedForm: 'DILUTION', insSide: 'SELLS', insWindow: '30D', ftdRank: 'VALUE', oicView: 'CONTRACTS',
+  lineRange: '5Y',
 }
 
 afterEach(cleanup)
