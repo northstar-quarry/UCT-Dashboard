@@ -413,9 +413,14 @@ export function useBarSnapshotBars({
   const data = useMemo(() => {
     if (!snap) return undefined
     if (snap.error === 'no_data' && !snap.bars.length && !snap.developing) {
-      return { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true }
+      // (confirm A/B 46169544941) a terminal no_data for a key AT A DATE (a window before the listing) says so: the symbol
+      // IS carried, so the provider sentence ("doesn't carry this symbol") would be untrue there
+      return (viewWindow || replayCutoff)
+        ? { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true, reason: 'empty_window', dated: true }
+        : { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true }
     }
-    if (_emptyWindowNote) return { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true, reason: 'empty_window' }
+    // (`dated`: a window the member went to; else a live chart whose key has no rows yet: the note says which)
+    if (_emptyWindowNote) return { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true, reason: 'empty_window', dated: !!(viewWindow || replayCutoff) }
     if (!snap.restSeen) return undefined
     const rows = legacyBars(snap)
     const dev = snap.developing ? rows[rows.length - 1] : null
