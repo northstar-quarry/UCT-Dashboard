@@ -21235,7 +21235,9 @@ function StockChartBody({
             {data?.reason === 'empty_window' ? (
               // (#3033) a timeframe press answered with no rows at this date (a window before the listing, a quiet
               // session): the symbol IS carried, so the provider sentence below would be untrue
-              <span data-testid="chart-empty-window">No {tfLabel(resolvedTf)} bars for {sym} at this date. Pick a later date or another timeframe.</span>
+              <span data-testid="chart-empty-window">{data?.dated
+                ? <>No {tfLabel(resolvedTf)} bars for {sym} at this date. Pick a later date or another timeframe.</>
+                : <>No {tfLabel(resolvedTf)} bars for {sym} yet.</>}</span>
             ) : data?.reason === 'timeframe_not_carried' ? (
               // A currency pair (BTCUSD): the server answers this for a timeframe it does not
               // serve. The symbol IS carried, so the sentence below would be untrue.
