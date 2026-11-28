@@ -14408,6 +14408,46 @@
     "NEWTG",
     "LNSR"
    ]
+  },
+  {
+   "id": "cloud/46199740407-1/COV-def-tabs",
+   "at": "2026-11-28T23:27:45+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PBK",
+    "AMPG",
+    "NSAI"
+   ]
+  },
+  {
+   "id": "cloud/46199740407-1/COV-zo-tabs",
+   "at": "2026-11-28T23:27:45+00:00",
+   "source": "cloud",
+   "tickers": [
+    "UCL",
+    "ADAML",
+    "BSP"
+   ]
+  },
+  {
+   "id": "cloud/46199740407-1/COV-def-kept-arrows",
+   "at": "2026-11-28T23:27:45+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MODD",
+    "STKE",
+    "VIDA",
+    "JAKK",
+    "ARTV",
+    "INTZ",
+    "FLL",
+    "QUMS",
+    "PAVM",
+    "ARBE",
+    "EUDA",
+    "BGMS",
+    "VATE"
+   ]
   }
  ]
 }
