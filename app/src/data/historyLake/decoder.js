@@ -61,6 +61,8 @@ export function createLakeDecoder({
   disabled = workerOff,
   deadlineMs = WORKER_JOB_DEADLINE_MS,
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h),
+  now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()),
+  yieldTask = (fn) => setTimeout(fn, 0),
 } = {}) {
   let worker = null
   let ready = false
@@ -68,7 +70,7 @@ export function createLakeDecoder({
   let nextId = 1
   const pending = new Map()   // id -> job, posted to the worker
   const queue = []            // jobs not yet posted (oldest first)
-  const stats = { inline: 0, worker: 0, fallback: 0, urgentInline: 0, dropped: 0, deadline: 0 }
+  const stats = { inline: 0, worker: 0, fallback: 0, urgentInline: 0, dropped: 0, deadline: 0, graced: 0 }
   const disarm = (job) => { if (job.timer != null) { try { clearTimer(job.timer) } catch { /* gone */ } job.timer = null } }
 
   const unlisten = (job) => { if (job.signal && job.onAbort) job.signal.removeEventListener('abort', job.onAbort) }
@@ -80,6 +82,9 @@ export function createLakeDecoder({
     stats.fallback += 1
     try { p.resolve(decodePieceColumns(p.headerJson, p.body)) } catch (err) { p.reject(err) }
   }
+  // (review of #3071, b) A DEAD WORKER'S JOBS NEVER STALL THE PAGE IN ONE TASK: a paint-awaited job (`isUrgent()`)
+  // decodes at once; every background piece decodes inline in a task of its own (`yieldTask`), each settled once
+  const _urgent = (p) => { try { return !!p.isUrgent?.() } catch { return false } }
   function die() {
     dead = true
     ready = false
@@ -87,7 +92,14 @@ export function createLakeDecoder({
     pending.clear()
     if (worker) { try { worker.terminate() } catch { /* gone */ } }
     worker = null
-    for (const p of jobs) settleInline(p)
+    const later = []
+    for (const p of jobs) { disarm(p); if (_urgent(p)) settleInline(p); else later.push(p) }
+    const drain = () => {
+      const p = later.shift()
+      if (p) settleInline(p)
+      if (later.length) yieldTask(drain)
+    }
+    if (later.length) yieldTask(drain)
   }
   function post(job) {
     const id = nextId++
@@ -96,7 +108,25 @@ export function createLakeDecoder({
     pending.set(id, job)
     stats.worker += 1
     // (the deadline: a worker that never answers this job dies, and every job it held settles inline)
-    job.timer = setTimer(() => { job.timer = null; if (pending.get(id) === job) { stats.deadline += 1; die() } }, deadlineMs)
+    // (review of #3071, a) ...MEASURED ON A MONOTONIC CLOCK: a deadline timer that fires far past its time (the tab was
+    // frozen or backgrounded: the worker was frozen too, and is healthy) re-arms ONCE from now instead of killing the worker
+    // for the page's life; a second miss, or one on time, dies
+    job.postedAt = now()
+    const fire = () => {
+      job.timer = null
+      if (pending.get(id) !== job) return
+      const late = now() - job.postedAt - deadlineMs
+      if (late > deadlineMs && !job.graced) {
+        job.graced = true
+        stats.graced += 1
+        job.postedAt = now()
+        job.timer = setTimer(fire, deadlineMs)
+        return
+      }
+      stats.deadline += 1
+      die()
+    }
+    job.timer = setTimer(fire, deadlineMs)
     try {
       worker.postMessage({ id, headerJson: job.headerJson, body: copy }, [copy.buffer])
     } catch { pending.delete(id); stats.worker -= 1; settleInline(job) }
