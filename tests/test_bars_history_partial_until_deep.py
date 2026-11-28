@@ -27,7 +27,7 @@ _REAL_KICK = getattr(bars_fetch, "kick_history_deep_warm", None)
 @pytest.fixture
 def store(monkeypatch, tmp_path):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))               # the persisted proof lives beside the store
-    monkeypatch.setenv("BARS_HISTORY_PARTIAL_UNTIL_DEEP", "1")    # the rule is on (behind its flag until the backfill)
+    monkeypatch.setenv("BARS_HISTORY_PARTIAL_UNTIL_DEEP_ENABLED", "1")    # the rule is on (behind its flag until the backfill)
     monkeypatch.setattr(bars_sqlite, "_DB_PATH", str(tmp_path / "bars.db"))
     bars_sqlite._drop_local_conn()
     bars_sqlite.init_db()
@@ -211,7 +211,7 @@ def test_with_the_flag_off_a_shallow_store_answers_as_before_and_kicks_nothing(s
     # (review of #3053) the partial rule ships OFF until the proof backfill has proven >= 99% of the stored series
     meta, kicks = store
     monkeypatch.setenv("WORKER_ENABLED", "1")
-    monkeypatch.delenv("BARS_HISTORY_PARTIAL_UNTIL_DEEP")
+    monkeypatch.delenv("BARS_HISTORY_PARTIAL_UNTIL_DEEP_ENABLED")
     rows = _daily("OFF", date(2003, 9, 10))
     r, body = _history("OFF", "D", d=rows[-1]["t"])
     assert not body.get("partial") and body["sealed"] is True

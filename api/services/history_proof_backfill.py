@@ -3,7 +3,7 @@
 #3053 answers `partial` for a stored D/W/M series until it is KNOWN to reach its start. A read-only dry pass over a real
 store found 3,911 of 5,944 (ticker, tf) series that no held fact proved (3,821 post-floor series shorter than the deep
 target, 90 floor-pinned); with two deep-fill slots, warming each on demand would leave most young series partial for a
-long time. This job proves what it can BEFORE the partial rule is switched on (`BARS_HISTORY_PARTIAL_UNTIL_DEEP`):
+long time. This job proves what it can BEFORE the partial rule is switched on (`BARS_HISTORY_PARTIAL_UNTIL_DEEP_ENABLED`):
 
   * a series with the deep graft (`deep_history_warm._already_deep`) needs no proof;
   * a series pinned to the vendor's floor is counted as such and never proven (it needs the graft);
