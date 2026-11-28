@@ -13926,6 +13926,36 @@
     "RCMT",
     "MYSE"
    ]
+  },
+  {
+   "id": "cloud/46189826558-1/COV-def-dd-arrows",
+   "at": "2026-11-28T21:06:28+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PDC",
+    "HOVR",
+    "ITP",
+    "STIM",
+    "SRI",
+    "BEEM",
+    "JSPR",
+    "AAC",
+    "GP",
+    "RREV",
+    "ULBI",
+    "PACH",
+    "STFS"
+   ]
+  },
+  {
+   "id": "cloud/46189826558-1/COV-def-tabs",
+   "at": "2026-11-28T21:06:28+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GOTU",
+    "BRRK",
+    "SOS"
+   ]
   }
  ]
 }
