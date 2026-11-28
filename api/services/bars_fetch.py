@@ -1564,7 +1564,8 @@ def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D
         if _wm_ahead_of_daily(by.get(int(periods[-1]["t"].replace("-", ""))), periods[-1]):
             return None
         _held0 = by.get(int(periods[0]["t"].replace("-", "")))
-        if _held0 is not None and not _wm_same_basis(periods[0]["o"], _held0[1], ticker_up):
+        if _held0 is not None and not _wm_same_basis(
+                periods[0]["o"], _held0[1], ticker_up, _wm_period_start(tf, int(periods[0]["t"].replace("-", "")))):
             return None                    # (follow-up to #3001) the daily is on another price basis than the W/M table
         todo = [p for p in periods if _wm_differs(by.get(int(p["t"].replace("-", ""))), p)]
         for p in periods:
@@ -2562,11 +2563,16 @@ _WM_BASIS_MAX_RATIO = 1.6
 _WM_SPLIT_MATCH_TOL = 0.05
 
 
-def _wm_same_basis(a_price, b_price, ticker: str = None) -> bool:
+def _wm_same_basis(a_price, b_price, ticker: str = None, since_ymd=None) -> bool:
     """`a_price` and `b_price` are on the same price basis: their ratio is inside the split-sized band, and (with a
-    `ticker`) not within `_WM_SPLIT_MATCH_TOL` of one of its DECLARED splits (`bars_sanitize`'s cached corporate-action
-    metadata; never fetched on the serve path: a cold miss schedules its warm and reads as "no split declared").
-    ⛔ (review of #3023) a 3:2 split is 1.5x, inside the band. Unknown (a zero or missing price) reads as the same basis."""
+    `ticker` and the compared period's first day `since_ymd`) not within `_WM_SPLIT_MATCH_TOL` of a split DECLARED in
+    that span: dated after `since_ymd` and on or before today (`bars_sanitize`'s cached corporate-action metadata, dated
+    the way `bars_sanitize._declared_after` dates it; never fetched on the serve path: a cold miss schedules its warm and
+    reads as "no split declared").
+    ⛔ (review of #3023) a 3:2 split is 1.5x, inside the band. ⛔⛔ (review of #3070) ONLY A SPLIT IN THE SPAN: the
+    metadata holds up to 40 HISTORICAL splits, and an old 3:2 (or 4:3, 5:4, a ~1.1 stock dividend) read as "another
+    basis" kept a partial-period tail that had merely moved by that ratio. Unknown (a zero or missing price) reads as the
+    same basis."""
     try:
         a, b = float(a_price), float(b_price)
     except (TypeError, ValueError):
@@ -2576,11 +2582,16 @@ def _wm_same_basis(a_price, b_price, ticker: str = None) -> bool:
     ratio = a / b
     if not (_WM_BASIS_MIN_RATIO <= ratio <= _WM_BASIS_MAX_RATIO):
         return False
-    if ticker:
+    if ticker and since_ymd:
         try:
             from api.services import bars_sanitize
             meta = bars_sanitize._meta_cached(ticker) or {}
-            for _d, r in meta.get("splits") or ():
+            s0 = str(int(since_ymd))
+            today = _wm_now_et().date().isoformat()
+            in_span = [(d, r) for d, r in bars_sanitize._declared_after(meta.get("splits") or (),
+                                                                        f"{s0[:4]}-{s0[4:6]}-{s0[6:]}")
+                       if str(d)[:10] <= today]
+            for _d, r in in_span:
                 r = float(r)
                 if r > 0 and abs(r - 1.0) > _WM_SPLIT_MATCH_TOL and (
                         abs(ratio / r - 1.0) <= _WM_SPLIT_MATCH_TOL or abs(ratio * r - 1.0) <= _WM_SPLIT_MATCH_TOL):
@@ -2687,7 +2698,8 @@ def _reconcile_developing_period(ticker: str, tf: str, out_rows: list[dict]) -> 
                 # daily with more volume; replacing it is a scale jump. ⛔⛔ (review) NOT "the same close": a tail
                 # written from a PARTIAL period ends on the same last session, and it must be replaced.
                 if (complete and (p.get("v") or 0) > (out[-1].get("v") or 0)
-                        and not _wm_same_ohlc(p, out[-1]) and _wm_same_basis(p.get("o"), out[-1].get("o"), ticker)):
+                        and not _wm_same_ohlc(p, out[-1])
+                        and _wm_same_basis(p.get("o"), out[-1].get("o"), ticker, _wm_period_start(tf, k))):
                     out[-1] = p
                 continue
             if k != _wm_next_key(tf, tail) or not complete:
@@ -2697,7 +2709,7 @@ def _reconcile_developing_period(ticker: str, tf: str, out_rows: list[dict]) -> 
             # same basis by construction and appends; a daily on another basis than the table (a split) does not
             _prev = [r for r in kept if int(r[0]) < _wm_period_start(tf, k)]
             _ref = _prev[-1][4] if _prev else p.get("o")
-            if not _wm_same_basis(_ref, out[-1].get("c"), ticker):
+            if not _wm_same_basis(_ref, out[-1].get("c"), ticker, _wm_period_start(tf, tail)):
                 break                      # the daily on another price basis than the series: never appended
             out.append(p)
         return out
