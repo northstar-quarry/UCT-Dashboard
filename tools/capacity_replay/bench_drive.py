@@ -178,53 +178,139 @@ def smoke():
 
 
 RAMP = (1, 2, 4, 8, 16, 32)
+#: Diagnosis of run 3's collapse (throughput FALLS as concurrency rises, the sqlite read itself 5 -> 297 ms): the same
+#: ramp with bars-api pinned to fewer CPUs and/or the GIL switch interval back at CPython's 5 ms. A GIL convoy spread
+#: over 32 cores answers to both; a page-cache / volume problem answers to neither.
+VARIANTS = (("0-1", ""), ("0", ""), ("", "5"), ("0-1", "5"))
+VARIANT_LEVELS = (1, 4, 16, 32)
 
 
-def ramp_phase(step=20):
-    """FIRST sweep step: the concurrency ramp, from here (private network) and from inside bench-bars (127.0.0.1),
-    with bars-api's thread stacks sampled mid-step at 8+ concurrent. One RESULT per side; the knee is read off it."""
+def _ctl_safe(path, timeout=30):
+    try:
+        return ctl(path, timeout=timeout)
+    except Exception as e:  # noqa: BLE001 - a diagnostic never stops the sweep
+        return {"error": "%s: %s" % (type(e).__name__, e)}
+
+
+def _delta(a, b, secs):
+    """Counters between two /bench/diag snapshots: cores used by bars-api, context switches/s, disk MB read, and the
+    box's iowait / steal / busy shares."""
+    out = {}
+    try:
+        pa, pb = a.get("procs") or {}, b.get("procs") or {}
+        keys = [k for k in pb if k in pa]
+        cpu = sum((pb[k].get("cpu_s") or 0) - (pa[k].get("cpu_s") or 0) for k in keys)
+        vol = sum((pb[k].get("voluntary_ctxt_switches") or 0) - (pa[k].get("voluntary_ctxt_switches") or 0) for k in keys)
+        inv = sum((pb[k].get("nonvoluntary_ctxt_switches") or 0) - (pa[k].get("nonvoluntary_ctxt_switches") or 0)
+                  for k in keys)
+        rd = sum((pb[k].get("read_bytes") or 0) - (pa[k].get("read_bytes") or 0) for k in keys)
+        out.update({"bars_cores": round(cpu / secs, 2), "ctx_vol_s": round(vol / secs), "ctx_invol_s": round(inv / secs),
+                    "disk_read_mb": round(rd / 1e6, 2), "threads": [pb[k].get("Threads") for k in keys]})
+        ja, jb = a.get("cpu_jiffies") or {}, b.get("cpu_jiffies") or {}
+        d = {k: jb.get(k, 0) - ja.get(k, 0) for k in jb}
+        tot = max(1, sum(d.values()))
+        out.update({"box_busy_pct": round(100.0 * (d.get("user", 0) + d.get("system", 0) + d.get("nice", 0)) / tot, 1),
+                    "iowait_pct": round(100.0 * d.get("iowait", 0) / tot, 2),
+                    "steal_pct": round(100.0 * d.get("steal", 0) / tot, 2)})
+    except Exception as e:  # noqa: BLE001
+        out["error"] = "%s: %s" % (type(e).__name__, e)
+    return out
+
+
+def _compact(lv):
+    srv = lv.get("server") or {}
+    return {"conc": lv.get("conc"), "fresh": lv.get("fresh"), "ok_rps": lv.get("ok_rps"), "p50": lv.get("p50"),
+            "p99": lv.get("p99"), "server_p50": {k: v.get("p50") for k, v in srv.items()},
+            "codes": lv.get("codes"), "errors": lv.get("errors"), "diag": lv.get("diag")}
+
+
+def _emit_stacks(label, conc, snap):
+    """Thread stacks as their OWN short RESULT lines (run 3: folded into the ramp line they never reported)."""
+    st = (snap or {}).get("stacks")
+    if not st:
+        emit({"phase": "stacks", "label": label, "conc": conc, "error": (snap or {}).get("error") or "no stacks",
+              "pids": (snap or {}).get("pids")})
+        return
+    for pid, v in st.items():
+        emit({"phase": "stacks", "label": label, "conc": conc, "pid": pid, "threads": v.get("threads"),
+              "innermost": [[f[:140], n] for f, n in (v.get("innermost") or [])[:8]],
+              "in_stack": [[f[:140], n] for f, n in (v.get("in_stack") or [])[:10]]})
+
+
+def _ramp_levels(paths, levels, step, label, stacks_at=(8, 16, 32), fresh8=False):
     import threading
     import bench_ramp
-    paths = bench_ramp.asks(os.path.join(HERE, "universe.json"))
-    remote = {"side": "remote", "target": target(), "dns": bench_ramp.dns_probe(target()), "levels": []}
-    for c in RAMP + ("fresh8",):
+    rows = []
+    for c in tuple(levels) + (("fresh8",) if fresh8 else ()):
         fresh = c == "fresh8"
         conc = 8 if fresh else c
         snap = {}
-        if conc >= 8:
+        th = None
+        if conc in stacks_at and not fresh:
             def _snap():
                 time.sleep(step / 2)
-                snap["s"] = ctl("/bench/stacks", timeout=30)
+                snap["s"] = _ctl_safe("/bench/stacks", timeout=30)
             th = threading.Thread(target=_snap, daemon=True)
             th.start()
+        d0 = _ctl_safe("/bench/diag")
         lv = bench_ramp.level(target(), paths, conc, step, fresh=fresh)
-        if conc >= 8:
+        d1 = _ctl_safe("/bench/diag")
+        lv["diag"] = _delta(d0, d1, lv.get("secs") or step)
+        if th is not None:
             th.join(40)
-            lv["stacks"] = (snap.get("s") or {}).get("stacks")
-        remote["levels"].append(lv)
-        print("RAMP remote %s" % json.dumps({k: v for k, v in lv.items() if k != "stacks"}, separators=(",", ":")),
-              flush=True)
-    emit({"phase": "ramp", **remote})
-    st = ctl("/bench/local/start?levels=%s&step=%d" % (",".join(map(str, RAMP)), step), timeout=600)
+            _emit_stacks(label, conc, snap.get("s"))
+        rows.append(lv)
+        print("RAMP %s %s" % (label, json.dumps(_compact(lv), separators=(",", ":"))), flush=True)
+    return rows
+
+
+def _wait_restarted(n=1):
+    time.sleep(5)
+    for _ in range(120):
+        if health_workers() == n:
+            time.sleep(10)
+            return True
+        time.sleep(2)
+    return False
+
+
+def ramp_phase(step=20):
+    """FIRST sweep step: the concurrency ramp from here (private network) and from inside bench-bars (loopback), per
+    level the client latency, every Server-Timing entry and bars-api's own counters (cores, context switches, disk
+    reads, iowait); thread stacks at 8+ concurrent; then the same ramp under the diagnosis variants."""
+    import bench_ramp
+    paths = bench_ramp.asks(os.path.join(HERE, "universe.json"))
+    box = _ctl_safe("/bench/diag")
+    emit({"phase": "box", **{k: box.get(k) for k in ("ncpu", "affinity_n", "memory.max", "memory.current", "cpu.max",
+                                                      "page_cache", "store_bytes", "store_mount", "sqlite_settings")}})
+    emit({"phase": "dns", **bench_ramp.dns_probe(target())})
+    remote = _ramp_levels(paths, RAMP, step, "remote", fresh8=True)
+    emit({"phase": "ramp_compare", "side": "remote", "rows": [_compact(x) for x in remote]})
+    st = _ctl_safe("/bench/local/start?levels=%s&step=%d" % (",".join(map(str, RAMP)), step), timeout=600)
     local = None
     if st.get("ok"):
         for _ in range(120):
-            ls = ctl("/bench/local/status")
+            ls = _ctl_safe("/bench/local/status")
             if not ls.get("running"):
-                local = ls.get("result") or {"error": "no result", "rc": ls.get("rc"), "tail": ls.get("tail")}
+                local = ls.get("result") or {"error": "no result", "rc": ls.get("rc"), "tail": (ls.get("tail") or "")[-600:]}
+                local["probes"] = ls.get("probes")
                 break
             time.sleep(5)
     else:
         local = {"error": st}
-    emit({"phase": "ramp", **(local or {"side": "local", "error": "timed out"})})
-    # one line to read the knee from: client p50 vs the server's own serve time, per level, both sides
-    def _row(lv):
-        srv = lv.get("server") or {}
-        return [lv.get("conc"), lv.get("fresh"), lv.get("ok_rps"), lv.get("p50"), lv.get("p99"),
-                {k: v.get("p50") for k, v in srv.items()}]
-    emit({"phase": "ramp_compare", "cols": ["conc", "fresh", "ok_rps", "client_p50", "client_p99", "server_p50"],
-          "remote": [_row(x) for x in remote["levels"]],
-          "local": [_row(x) for x in (local or {}).get("levels") or []]})
+    emit({"phase": "ramp_compare", "side": "local", "probes": (local or {}).get("probes"),
+          "error": (local or {}).get("error"), "tail": (local or {}).get("tail"),
+          "rows": [_compact(x) for x in (local or {}).get("levels") or []]})
+    for cpus, sw in VARIANTS:
+        label = "cpus=%s,switch=%s" % (cpus or "all", sw or "0.5")
+        r = _ctl_safe("/bench/variant?cpus=%s&switch=%s" % (cpus, sw))
+        if not r.get("ok") or not _wait_restarted(1):
+            emit({"phase": "variant", "label": label, "error": r.get("error") or "bars-api did not come back"})
+            continue
+        rows = _ramp_levels(paths, VARIANT_LEVELS, 15, label, stacks_at=(32,))
+        emit({"phase": "variant", "label": label, "rows": [_compact(x) for x in rows]})
+    _ctl_safe("/bench/variant?cpus=&switch=")
+    _wait_restarted(1)
 
 
 def sweep():

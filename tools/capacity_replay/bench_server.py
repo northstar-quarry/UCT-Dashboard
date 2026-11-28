@@ -25,6 +25,7 @@ BENCH = "/tmp/bench"
 STORE_DIR = os.path.join(BENCH, "store")
 DATA = os.path.join(BENCH, "data")
 CTL = os.path.join(BENCH, "workers")
+VARIANT = os.path.join(BENCH, "variant")        # diagnosis only: "cpus=0-1;switch=5" (affinity, GIL switch ms)
 HEALTH_PORT = int(os.environ.get("PORT", "8080") or 8080)
 BARS_PORT = int(os.environ.get("BENCH_BARS_PORT", "8081") or 8081)
 SELF = {"bars_v4": None, "bars_v6": None, "at": None, "stage": "starting"}
@@ -91,6 +92,102 @@ def _workers(q):
     with open(CTL, "w") as f:
         f.write(str(n))
     return 200, {"ok": True, "workers": n}
+
+
+def _variant(q):
+    """Diagnosis (run 4): restart bars-api pinned to `cpus` (Linux affinity, every thread inherits it) and/or with
+    PY_SWITCH_INTERVAL_MS=`switch`. Empty = the default (all CPUs, the code's 0.5 ms)."""
+    cpus, sw = q.get("cpus", ""), q.get("switch", "")
+    if cpus and not all(p.isdigit() for p in cpus.replace("-", ",").split(",")):
+        return 400, {"error": "cpus like 0-1 or 0,2"}
+    if sw and not sw.replace(".", "", 1).isdigit():
+        return 400, {"error": "switch in ms"}
+    with open(VARIANT, "w") as f:
+        f.write("cpus=%s;switch=%s" % (cpus, sw))
+    return 200, {"ok": True, "cpus": cpus, "switch": sw}
+
+
+def _read_variant():
+    try:
+        kv = dict(x.split("=", 1) for x in open(VARIANT).read().strip().split(";") if "=" in x)
+    except OSError:
+        kv = {}
+    return kv.get("cpus", ""), kv.get("switch", "")
+
+
+def _cpuset(spec):
+    out = set()
+    for part in spec.split(","):
+        if "-" in part:
+            a, b = part.split("-", 1)
+            out.update(range(int(a), int(b) + 1))
+        elif part:
+            out.add(int(part))
+    return out
+
+
+def _proc_stats(pid):
+    """utime+stime (s), threads, voluntary/nonvoluntary context switches, read bytes of one process."""
+    st = {}
+    try:
+        with open("/proc/%d/stat" % pid) as f:
+            parts = f.read().rsplit(")", 1)[1].split()
+        st["cpu_s"] = (int(parts[11]) + int(parts[12])) / float(os.sysconf("SC_CLK_TCK"))
+        with open("/proc/%d/status" % pid) as f:
+            for ln in f:
+                k, _, v = ln.partition(":")
+                if k in ("Threads", "voluntary_ctxt_switches", "nonvoluntary_ctxt_switches", "VmRSS"):
+                    st[k] = int(v.split()[0])
+        with open("/proc/%d/io" % pid) as f:
+            for ln in f:
+                k, _, v = ln.partition(":")
+                if k in ("read_bytes", "write_bytes", "rchar", "syscr"):
+                    st[k] = int(v)
+    except (OSError, ValueError, IndexError) as e:
+        st["error"] = "%s: %s" % (type(e).__name__, e)
+    return st
+
+
+def _diag(q):
+    """Point-in-time counters; the drive diffs two of them around a ramp level. Per bars-api process: CPU seconds,
+    context switches, disk read bytes; the box: /proc/stat cpu jiffies (user, system, idle, iowait, steal), cgroup
+    memory limit and page cache; the store's size; the settings that decide a read."""
+    out = {"t": time.time(), "procs": {str(p): _proc_stats(p) for p in _bars_pids()}}
+    try:
+        with open("/proc/stat") as f:
+            cpu = f.readline().split()[1:]
+        out["cpu_jiffies"] = {"user": int(cpu[0]), "nice": int(cpu[1]), "system": int(cpu[2]), "idle": int(cpu[3]),
+                              "iowait": int(cpu[4]), "steal": int(cpu[7]) if len(cpu) > 7 else 0}
+    except (OSError, ValueError, IndexError):
+        pass
+    out["ncpu"] = os.cpu_count()
+    try:
+        out["affinity_n"] = len(os.sched_getaffinity(_JOBS.get("bars_pid") or 0))
+    except (OSError, AttributeError):
+        pass
+    for name in ("memory.max", "memory.current", "cpu.max"):
+        try:
+            out[name] = open("/sys/fs/cgroup/" + name).read().strip()
+        except OSError:
+            pass
+    try:
+        ms = dict(ln.split() for ln in open("/sys/fs/cgroup/memory.stat") if len(ln.split()) == 2)
+        out["page_cache"] = {k: int(ms[k]) for k in ("file", "active_file", "inactive_file", "anon") if k in ms}
+    except (OSError, ValueError):
+        pass
+    try:
+        out["store_bytes"] = os.path.getsize(os.path.join(STORE_DIR, "bars.db"))
+        mnt = [ln.split() for ln in open("/proc/mounts")]
+        best = max((m for m in mnt if STORE_DIR.startswith(m[1].rstrip("/") + "/") or m[1] == "/"),
+                   key=lambda m: len(m[1]))
+        out["store_mount"] = {"mount": best[1], "fstype": best[2]}
+    except (OSError, ValueError, IndexError):
+        pass
+    out["variant"] = dict(zip(("cpus", "switch"), _read_variant()))
+    out["sqlite_settings"] = {"connection": "one per thread (bars_sqlite._conn, threading.local)",
+                              "cache_size_kib": 8192, "mmap_size": 268435456, "busy_timeout_ms": 30000,
+                              "sandbox_open": "file:...?mode=ro&immutable=1"}
+    return 200, out
 
 
 def _peaks(q):
@@ -180,12 +277,25 @@ def _local_start(q):
         subprocess.run([sys.executable, os.path.join(HERE, "build_universe.py"), os.path.join(STORE_DIR, "bars.db")],
                        check=True, cwd=BENCH)
         os.replace(os.path.join(HERE, "universe.json"), uni)
+    import urllib.request
+    tgt, probes = None, {}
+    for u in ("http://127.0.0.1:%d" % BARS_PORT, "http://[::1]:%d" % BARS_PORT):
+        try:                                    # run 3: the local ramp got 0 ok at every level; take what answers
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(u + "/api/health", timeout=5) as r:
+                probes[u] = r.status
+                tgt = tgt or u
+        except Exception as e:  # noqa: BLE001
+            probes[u] = "%s: %s" % (type(e).__name__, e)
+    if tgt is None:
+        return 503, {"error": "bars-api answers on no loopback address", "probes": probes}
+    _JOBS["local_probes"] = probes
     log = open(os.path.join(BENCH, "local_ramp.log"), "w")
+    env = {k: v for k, v in os.environ.items() if k.lower() not in ("http_proxy", "https_proxy", "all_proxy")}
     _JOBS["local"] = subprocess.Popen(
-        [sys.executable, os.path.join(HERE, "bench_ramp.py"), "--target", "http://127.0.0.1:%d" % BARS_PORT,
+        [sys.executable, os.path.join(HERE, "bench_ramp.py"), "--target", tgt,
          "--universe", uni, "--levels", levels, "--step", str(step), "--side", "local"],
-        cwd=HERE, stdout=log, stderr=subprocess.STDOUT)
-    return 200, {"ok": True}
+        cwd=HERE, stdout=log, stderr=subprocess.STDOUT, env=env)
+    return 200, {"ok": True, "target": tgt, "probes": probes}
 
 
 def _local_status(q):
@@ -198,7 +308,8 @@ def _local_status(q):
         pass
     done = [ln[9:] for ln in txt.splitlines() if ln.startswith("RAMPDONE ")]
     return 200, {"running": pr is not None and pr.poll() is None, "rc": None if pr is None else pr.poll(),
-                 "result": json.loads(done[-1]) if done else None, "tail": txt[-1500:]}
+                 "result": json.loads(done[-1]) if done else None, "tail": txt[-1500:],
+                 "probes": _JOBS.get("local_probes")}
 
 
 def _bars_pids():
@@ -265,7 +376,7 @@ def _stacks(q):
 
 
 CONTROL = {"/bench/health": _health, "/bench/local/start": _local_start, "/bench/local/status": _local_status,
-           "/bench/stacks": _stacks, "/bench/workers": _workers, "/bench/peaks": _peaks,
+           "/bench/stacks": _stacks, "/bench/diag": _diag, "/bench/variant": _variant, "/bench/workers": _workers, "/bench/peaks": _peaks,
            "/bench/night/start": _night_start, "/bench/night/status": _night_status,
            "/bench/stream/start": _stream_start, "/bench/stream/stop": _stream_stop}
 
@@ -376,7 +487,9 @@ def main():
              "TOKEN", "API_KEY", "PASSWORD", "RESEND", "TWITTER", "PERPLEXITY", "LOGODEV", "CLOUDFLARE")
     proc, cur = None, None
     while True:
-        want = (open(CTL).read().strip() or "1")
+        workers = (open(CTL).read().strip() or "1")
+        vcpus, vswitch = _read_variant()
+        want = "%s|%s|%s" % (workers, vcpus, vswitch)
         if want != cur or proc is None or proc.poll() is not None:
             if proc is not None and proc.poll() is None:
                 proc.send_signal(signal.SIGTERM)
@@ -393,7 +506,7 @@ def main():
             env = {k: v for k, v in os.environ.items() if not any(t in k.upper() for t in strip)}
             env.update({"REPLAY_SANDBOX": "1", "REPLAY_STORE": os.path.join(STORE_DIR, "bars.db"),
                         "PYTHONPATH": os.path.join(HERE, "sandbox") + os.pathsep + REPO, "DATA_DIR": DATA,
-                        "BARS_API_ENABLED": "1", "BARS_API_WORKERS": want, "BARS_OFFGRID_SWEEP": "0",
+                        "BARS_API_ENABLED": "1", "BARS_API_WORKERS": workers, "BARS_OFFGRID_SWEEP": "0",
                         "BARS_API_LISTEN_HOST": os.environ.get("BARS_API_LISTEN_HOST", "::"),
                         "PORT": str(BARS_PORT),                  # bars-api on its own port; $PORT is the health server's
                         "TMPDIR": os.path.join(BENCH, "tmp"),
@@ -407,9 +520,14 @@ def main():
                         "no_proxy": "127.0.0.1,localhost,::1"})
             os.makedirs(env["TMPDIR"], exist_ok=True)
             os.makedirs(env["BENCH_STACKS_DIR"], exist_ok=True)
-            SELF["stage"] = "bars-api workers=%s" % want
-            print("[bench] starting bars-api with BARS_API_WORKERS=%s on :%d" % (want, BARS_PORT), flush=True)
-            proc = subprocess.Popen([sys.executable, "-m", "api.bars_api_main"], cwd=REPO, env=env)
+            if vswitch:
+                env["PY_SWITCH_INTERVAL_MS"] = vswitch
+            pin = _cpuset(vcpus) if vcpus else None
+            SELF["stage"] = "bars-api workers=%s" % workers
+            print("[bench] starting bars-api with BARS_API_WORKERS=%s on :%d (cpus=%s switch=%s)"
+                  % (workers, BARS_PORT, vcpus or "all", vswitch or "default"), flush=True)
+            proc = subprocess.Popen([sys.executable, "-m", "api.bars_api_main"], cwd=REPO, env=env,
+                                    preexec_fn=(lambda: os.sched_setaffinity(0, pin)) if pin else None)
             _JOBS["bars_pid"] = proc.pid
             cur = want
         time.sleep(1)
