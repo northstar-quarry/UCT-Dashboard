@@ -15,6 +15,7 @@ it yields between tickers (3 ms solo, 20 ms with BARS_API_WORKERS > 1) so member
 Never raises; a failure ends the pass and logs why.
 """
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import json
 import logging
@@ -169,7 +170,7 @@ def start(install_thread: Optional[threading.Thread] = None) -> None:
         if STATE.get("_started"):
             return
         STATE["_started"] = True
-    threading.Thread(target=run, args=(install_thread,), daemon=True, name="bars-api-boot-warm").start()
+    _cpu_pin.BackgroundThread(target=run, args=(install_thread,), daemon=True, name="bars-api-boot-warm").start()
 
 
 def start_hotset_persist(every_s: float = 300.0) -> None:
@@ -184,7 +185,7 @@ def start_hotset_persist(every_s: float = 300.0) -> None:
             except Exception as e:  # noqa: BLE001
                 _log.warning("[bars-api] hot-set persist error (non-fatal): %s", e)
 
-    threading.Thread(target=_loop, daemon=True, name="bars-api-hotset-persist").start()
+    _cpu_pin.BackgroundThread(target=_loop, daemon=True, name="bars-api-hotset-persist").start()
 
 
 def _reset_for_tests(enabled: bool = True) -> None:

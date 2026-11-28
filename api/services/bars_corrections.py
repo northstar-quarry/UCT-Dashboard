@@ -29,6 +29,7 @@ KILL SWITCH: BARS_CORRECTIONS_SERVE=0 (docs/feature_flags.json). With no manifes
 Never raises: any failure serves the bars exactly as they came in.
 """
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import contextlib
 import contextvars
@@ -191,7 +192,7 @@ def start_background_sync() -> None:
             sync()
             time.sleep(SYNC_EVERY_S)
 
-    _thread = threading.Thread(target=_loop, name="bars-corrections-sync", daemon=True)
+    _thread = _cpu_pin.BackgroundThread(target=_loop, name="bars-corrections-sync", daemon=True)
     _thread.start()
 
 
