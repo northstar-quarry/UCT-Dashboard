@@ -89,7 +89,9 @@ const CLASS_CODES = {
     'SCTR', 'H52', 'RSS', 'PCHG', 'TROT', 'IDAY', 'UNVOL',
     // GRP is PCHG's changes joined with the RS rank and the confluence board for one group: UCT's
     // own analytics over licensed prices (and flow), so it is not shared by default.
-    'GRP'],
+    'GRP',
+    // GEX (C8): UCT's gamma arithmetic over the licensed Massive options chain (register rows T-77, N-10).
+    'GEX'],
   // Vendor or third-party values shown as they came, or a list that mixes them in (a live price
   // beside the member's own alert, a quote beside a watchlist name).
   vendor: ['CAL', 'ERN', 'EMOV', 'DES', 'GP', 'CN', 'CATS', 'MOVE', 'FA', 'EE', 'EEH', 'ANR', 'OWN', 'PPL', 'TRAN', 'MB',
@@ -99,7 +101,9 @@ const CLASS_CODES = {
     // ERNS: a vendor's earnings calendar and results beside UCT's priced and past moves. CEOS: phrases
     // taken from third-party earnings-call transcripts. SHINT, SHRTS: FINRA short interest and short
     // volume licensed through the market-data vendor for display to members (register rows T-93, T-94).
-    'ERNS', 'CEOS', 'SHINT', 'SHRTS'],
+    'ERNS', 'CEOS', 'SHINT', 'SHRTS',
+    // DP (C8): off-exchange prints from the SIP through Massive, shown as stored (register rows T-30, T-31: R / LA).
+    'DP'],
 }
 
 /** `code -> class`, for every function whose panel has been read and classed. */
