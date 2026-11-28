@@ -5091,6 +5091,11 @@ async def lifespan(app: FastAPI):
               f"{sorted(logging_redaction.REDACTED_QUERY_PATHS)}")
     except Exception as e:
         print(f"[startup] access-log redaction failed to install (non-fatal): {e}")
+    try:   # one boot line: can THIS process's environment import numpy/pandas/curl_cffi/yfinance (child process)
+        from api.services import native_import_check
+        native_import_check.start_once("web")
+    except Exception as e:
+        print(f"[startup] native import check did not start (non-fatal): {e}")
 
     # Bump the anyio/starlette thread pool so sync endpoints don't queue
     try:
