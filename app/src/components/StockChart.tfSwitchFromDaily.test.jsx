@@ -13,6 +13,12 @@
 //      never a blank canvas without it and never the old timeframe's candles past the bound
 //   C3 (re-review of #3033) the 1m key first answers 503 `warming`, then rows: still no empty set and no blank frame
 //      and the held frame is not dropped for the cold-load skeleton (red under the early-answer release, measured)
+// (follow-up of #3033)
+//   C8 the pressed timeframe reports PENDING (onTfHold) from the press while the previous frame is held, and not once
+//      the new rows paint; ChartTfBar marks only the active button (ChartTfBar.pending.test)
+//   C9 a transient (retried) 500 during the hold: no failed-load card and no blank frame before the rows land
+//   C10 a symbol change during an active hold counts the empty frame ONCE (timingMarkEmpty)
+//   C11 an error that never clears: held to the bound, then the terminal failed-load card, the old candles gone
 // Runs with the bar store on (the hold lives in its hook, and production builds run it). All prices are synthetic.
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { render, cleanup, act, screen } from '@testing-library/react'
@@ -121,6 +127,10 @@ vi.mock('lightweight-charts', async (importOriginal) => {
   }
   return { ...real, createChart: (_el, o) => { if (o?.timeScale) Object.assign(ts.opts, o.timeScale); return chart }, createSeriesMarkers: () => ({ setMarkers: () => {} }) }
 })
+vi.mock('../utils/intradayTiming', async (orig) => {
+  const real = await orig()
+  return { ...real, timingMarkEmpty: (...a) => { T.markEmpty = (T.markEmpty || 0) + 1; return real.timingMarkEmpty(...a) } }
+})
 vi.mock('../utils/barsIDB', async (orig) => {
   const real = await orig()
   return { ...real, idbGet: async () => null, idbPut: async () => {} }
@@ -184,8 +194,9 @@ const rowsOf = (tf) => (tf === '1' ? minutes() : tf === '60' ? hours() : tf === 
 const wait = (ms) => act(() => new Promise((r) => setTimeout(r, ms)))
 // the server: every key answers at once except `slow` (default the 1m key), which answers after `minuteLatency`
 // (Infinity = never). D / W / M / the 60m base each answer rows of their own shape.
-function serve({ minuteLatency, warmingFirst = false, slow = '1' }) {
+function serve({ minuteLatency, warmingFirst = false, slow = '1', failFirst = 0, failAll = false }) {
   let warm = warmingFirst ? 1 : 0
+  let fail = failFirst ? (failAll ? Infinity : 1) : 0
   vi.stubGlobal('fetch', vi.fn((url) => {
     const u = String(url)
     const ok = (body) => { const r = { ok: true, status: 200, headers: { get: () => null }, json: async () => body }; r.clone = () => r; return r }
@@ -194,6 +205,12 @@ function serve({ minuteLatency, warmingFirst = false, slow = '1' }) {
     const m = u.match(/\/api\/bars\/([^?]+)\?tf=([^&]+)/)
     if (!m) return Promise.resolve(ok({}))
     if (m[2] !== slow) return Promise.resolve(ok({ ticker: 'SYN', tf: m[2], bars: rowsOf(m[2]) }))
+    if (fail > 0) {
+      fail--
+      const r = { ok: false, status: failFirst, headers: { get: () => null }, json: async () => ({ error: 'boom' }) }
+      r.clone = () => r
+      return new Promise((res) => setTimeout(() => res(r), 60))
+    }
     if (warm > 0) {
       warm--
       const r = { ok: false, status: 503, headers: { get: () => '1' }, json: async () => ({ ticker: 'SYN', tf: '1', bars: [], error: 'warming' }) }
@@ -220,9 +237,9 @@ beforeEach(async () => {
   try { localStorage.setItem('barspack.version', '2026-11-10') } catch { /* */ }
 })
 
-async function dailyThenPress1m({ minuteLatency, warmingFirst = false }) {
-  serve({ minuteLatency, warmingFirst })
-  const view = render(<StockChart sym="SYN" tf="D" backgroundWarm={false} forceExtendedHours={false} />)
+async function dailyThenPress1m({ minuteLatency, warmingFirst = false, failFirst = 0, failAll = false, onTfHold = undefined }) {
+  serve({ minuteLatency, warmingFirst, failFirst, failAll })
+  const view = render(<StockChart sym="SYN" tf="D" backgroundWarm={false} forceExtendedHours={false} onTfHold={onTfHold} />)
   await wait(500)
   expect(BARSTORE_ON).toBe(true)
   expect(realCandles().length, 'the daily chart painted').toBeGreaterThan(0)
@@ -235,7 +252,7 @@ async function dailyThenPress1m({ minuteLatency, warmingFirst = false }) {
     const c = document.querySelector('[aria-busy="true"]') ? 'skeleton' : /Failed to load/.test(document.body.textContent || '') ? 'failed' : null
     if (c) covers.push({ c, at: Date.now() - t0 })
   }, 2)
-  view.rerender(<StockChart sym="SYN" tf="1" backgroundWarm={false} forceExtendedHours={false} />)
+  view.rerender(<StockChart sym="SYN" tf="1" backgroundWarm={false} forceExtendedHours={false} onTfHold={onTfHold} />)
   return { view, blanks, covers, t0, stop: () => clearInterval(id) }
 }
 
@@ -323,4 +340,52 @@ describe('a timeframe press from a daily chart never empties the chart (real Sto
       expect(blanks.every((t) => t >= T.empties[0]), 'a blank frame before the release').toBe(true)
     }, 15_000)
   }
+
+  it('C8 the pressed timeframe reports pending while the previous frame is held, and not once the rows paint', async () => {
+    const calls = []
+    const onTfHold = (v) => calls.push({ v, at: Date.now() })
+    const { stop } = await dailyThenPress1m({ minuteLatency: 400, onTfHold })
+    await wait(100)
+    expect(calls.at(-1)?.v, 'pending while held').toBe(true)
+    await wait(900)
+    stop()
+    expect(realCandles().at(-1)?.time, 'the 1m rows painted').toBe(toChartTime(minutes().at(-1).t))
+    expect(calls.at(-1)?.v, 'not pending once the rows painted').toBe(false)
+  })
+
+  it('C9 a retried 500 during the hold: no failed-load card and no blank frame before the rows land', async () => {
+    const { blanks, covers, stop } = await dailyThenPress1m({ minuteLatency: 50, failFirst: 500 })
+    let landed = false
+    for (let i = 0; i < 380 && !landed; i++) {
+      await wait(10)
+      landed = realCandles().at(-1)?.time === toChartTime(minutes().at(-1).t)
+    }
+    stop()
+    const asks = fetch.mock.calls.map(([u]) => String(u)).filter((u) => /\/api\/bars\/SYN\?tf=1(&|$)/.test(u))
+    expect(asks.length, 'the 1m key was asked again after the 500').toBeGreaterThanOrEqual(2)
+    expect(landed, 'the 1m rows landed inside the bound').toBe(true)
+    expect(covers.filter((x) => x.c === 'failed'), 'the failed-load card over the held frame').toEqual([])
+    expect(T.empties, 'an empty candle set before the rows').toEqual([])
+    expect(blanks, 'a blank frame before the rows').toEqual([])
+  }, 15_000)
+
+  it('C10 a symbol change during an active hold counts the empty frame once', async () => {
+    const { view, stop } = await dailyThenPress1m({ minuteLatency: Infinity })
+    await wait(150)
+    T.markEmpty = 0
+    view.rerender(<StockChart sym="SYM2" tf="1" backgroundWarm={false} forceExtendedHours={false} />)
+    await wait(300)
+    stop()
+    expect(T.markEmpty, 'empty frames counted for one symbol change').toBe(1)
+  })
+
+  it('C11 an error that never clears: held to the bound, then the failed-load card and none of the old candles', async () => {
+    const { covers, stop } = await dailyThenPress1m({ minuteLatency: 50, failFirst: 500, failAll: true })
+    await wait(TF_SWITCH_EMPTY_HOLD_MS - 500)
+    expect(covers.filter((x) => x.c === 'failed'), 'the failed-load card before the bound').toEqual([])
+    await wait(1200)
+    stop()
+    expect(/Failed to load/.test(document.body.textContent || ''), 'the failed-load card after the bound').toBe(true)
+    expect(realCandles().length, 'the old daily candles past the bound').toBe(0)
+  }, 15_000)
 })
