@@ -468,7 +468,7 @@ export function createNetwork({
     const viaLake = _windowFromLake(r, p) ? { fetch: (signal, rec) => _windowRead(r, url, bars, priority, signal, { warm, front, rec }), viaLake: true } : null
     return _send(r, 'tail', url, priority, async (json) => {
       if (json?.no_data) {
-        registry.dispatch(r.key, { type: ACTION.REST_ERROR, key: r.key, gen, payload: { error: 'no_data', terminal: true } })
+        registry.dispatch(r.key, { type: ACTION.REST_ERROR, key: r.key, gen, payload: { error: 'no_data', terminal: true, reason: typeof json.reason === 'string' ? json.reason : null } })
         return { noData: true }
       }
       if (!json || !Array.isArray(json.bars) || json.error) {
