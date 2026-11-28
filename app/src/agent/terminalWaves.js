@@ -1,4 +1,4 @@
-// The UCT Agent's TERMINAL DATA WAVES: wave 1's four local-only answers (terminalDataLocal.js) and waves 2-14.
+// The UCT Agent's TERMINAL DATA WAVES: wave 1's four local-only answers (terminalDataLocal.js) and waves 2-15.
 // Every one is SERVER-GATED and registers nothing unless /api/agent/config serves its own isolated kind (each
 // register function is idempotent and returns the names IT registered), so calling this again after the config
 // changes registers only what became served.
@@ -32,6 +32,7 @@ import { registerTerminalWave11Capabilities } from './capabilities/terminalDataW
 import { registerTerminalWave12Capabilities } from './capabilities/terminalDataWave12'
 import { registerTerminalWave13Capabilities } from './capabilities/terminalDataWave13'
 import { registerTerminalWave14Capabilities } from './capabilities/terminalDataWave14'
+import { registerTerminalWave15Capabilities } from './capabilities/terminalDataWave15'
 
 /** Registers every Terminal data wave whose kind the server serves. Idempotent. Returns the names registered by this call. */
 export function registerTerminalWaves() {
@@ -50,6 +51,7 @@ export function registerTerminalWaves() {
     ...registerTerminalWave12Capabilities(),  // Terminal data wave 12: six local-only answers (UCT rating, estimate history, analyst ratings, revenue by segment, fails to deliver, deals and index changes)
     ...registerTerminalWave13Capabilities(),  // Terminal data wave 13: six local-only answers (insider buying, market history, the economy board, liquidity, the weekly oil report, days like the newest session)
     ...registerTerminalWave14Capabilities(),  // Terminal data wave 14: seven local-only answers (straddle history, max pain, SEC filings, congressional trades, the market's deals, how setups acted, the change between two dates)
+    ...registerTerminalWave15Capabilities(),  // Terminal data wave 15: three local-only answers (the market's fails to deliver, the market's open-interest changes, a stock's licensed peers)
   ]
 }
 

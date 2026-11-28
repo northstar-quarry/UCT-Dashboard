@@ -171,7 +171,12 @@ export const GROUPS = [
       // "go back 5 bars", "nudge it forward a bar", "auto scale", "fit the price axis"
       /\b(?:step|go|move|scroll|nudge|shift|pan)\b.*\b(?:back|backwards?|forwards?|ahead|left|right)\b.*\bbars?\b|\b(?:back|forwards?|ahead)\b.*\b(?:a|one|\d{1,3}|two|three|four|five|ten) (?:more )?bars?\b/,
       /\bauto[- ]?scal\w*\b|\b(?:re-?)?fit\b.*\bprice (?:scale|axis)\b|\bprice (?:scale|axis)\b.*\b(?:fit|auto)\b/] },
+  // gap audit N-A1 (2026-11-28): the UCT Terminal board's own capabilities (capabilities/terminalBoard.js, surfaces ['terminal'])
+  // join this group BY ACTION NAME, never a group of their own (all 56 of turn.MAX_GROUPS are in use). They are offered on
+  // the Terminal only, so on /charts this group's manifest, title and words are exactly as before; on the Terminal its
+  // words are TERMINAL_WORDS below, read only while the page host is the Terminal's (namedGroups, `names.terminal`).
   { id: 'workspace', title: 'Widgets on the board (add, remove, move, resize, arrange, link, widget tabs)', domains: ['widget'],
+    actions: ['terminal.board', 'terminal.runCommand', 'terminal.buildBoard', 'terminal.setPanelView'],
     // CG-14 / CG-16 (corpus #769): "get rid of the AMD chart", "give me new charts for AAPL and MSFT" (widget.addCharts — the
     // existing charts stay; chartGrid.set only with a count, grid or equal-size words, or a replace)
     words: [/\bwidgets?\b/, /\bworkspaces?\b/, /\bboard\b/, /\b(another|new|one more|second|extra) charts?\b/, /\b(add|open|close|remove|delete|get rid of|ditch|kill|lose|drop)\b.*\bcharts?\b/, /\b(move|resize|arrange|rearrange|swap|wider|narrower|taller|shorter|bigger|smaller|fill|side by side|grid of|left|right|top|bottom)\b/,
@@ -689,8 +694,12 @@ export const GROUPS = [
   // agentTerminalDataWave11.test.js). This is the 53rd of the 56 groups the server keeps (turn.MAX_GROUPS); the cap is not
   // changed here.
   { id: 'marketTables', title: 'Sector and industry weekly rank and crowding, earnings season by sector, estimate revisions by sector, IV rank leaders, IPO lockups, COT by trader type',
+    // Terminal data wave 15 (2026-11-28, gap audit N-A4 / N-A5): stock.ftdMarket / stock.oiChangeMarket / stock.relatedPeers join
+    // this words-only group by action (no group is free); their words are armed only while each is registered
+    // (capabilities/terminalDataWave15.js), so a dark server routes as before. The title is unchanged.
     domains: [], actions: ['stock.groupRank', 'stock.groupOwnership', 'stock.sectorEarnings', 'stock.estimatesBreadth', 'stock.ivRankLeaders',
-      'stock.ipoUnlock', 'stock.positionTypes'], fillLast: true, wordsOnly: true,
+      'stock.ipoUnlock', 'stock.positionTypes',
+      'stock.ftdMarket', 'stock.oiChangeMarket', 'stock.relatedPeers'], fillLast: true, wordsOnly: true,
     words: [] },
   // Terminal data wave 12 (stock.uctRating / stock.estimatesHistory / stock.consensusRating / stock.revenueSplit /
   // stock.failsToDeliver / stock.companyDeals): one stock's UCT composite rating, its estimate history, its analyst ratings
@@ -738,6 +747,8 @@ export const GROUPS = [
     wordsOnly: true, ridesAlong: true,
     words: [...EVENT_STUDY_WORDS] },
 ]
+// gap audit N-A1: the UCT Terminal board's words (read only on the Terminal: namedGroups, `names.terminal`)
+export const TERMINAL_WORDS = /\b(?:panels?|boards?|arrange\w*|arrangement|layout|sort\w*|columns?|split|beside|next to|side by side|open|put|run|load|show|swap|code|function)\b/
 // chartReplay: the replay bar's bare playback words, which route there ONLY while a chart's bar replay is on (namedGroups)
 const REPLAY_ON_WORDS = /^(?:please )?(?:play|pause|resume|unpause|stop)\b|\b(?:play|pause|resume) (?:it|playback|playing)\b|\b(?:next|previous|prev|last) bar\b|\bstep (?:it )?(?:forward|back(?:ward)?)\b|\b(?:forward|back) (?:\d+|one|a|ten) bars?\b|\b(?:speed (?:it )?up|slow (?:it )?down|faster|slower)\b|\b(?:1|5|20) ?x\b|\b(?:to )?the (?:start|end|beginning)\b/
 
@@ -856,6 +867,9 @@ function namedGroups(q, names) {
   if (names?.widgetItems?.length && itemNamedTypes(q, names.widgetItems).length) out.add('boardEdit')
   // chartReplay: while a chart's bar replay is on, its bare playback words ("next bar", "pause", "5x") mean the replay
   if (names?.replayOn === true && REPLAY_ON_WORDS.test(q)) out.add('chartReplay')
+  // gap audit N-A1: on the UCT Terminal (its page host is the one asking), the board's words bring `workspace`, where the
+  // terminal.* actions live. Never on another page: `names.terminal` is set only from a host carrying `terminalBoard`.
+  if (names?.terminal === true && TERMINAL_WORDS.test(q)) out.add('workspace')
   return out
 }
 
@@ -875,6 +889,8 @@ export function routingNames(host) {
     })),
     // chartReplay: is any chart's bar replay (the Replay / Time Machine button) on right now
     replayOn: (() => { try { return !!host?.charts?.list?.()?.some(s => s?.view?.replay?.mode === true) } catch { return false } })(),
+    // gap audit N-A1: the page host is the UCT Terminal's (absent on every other page, so their names are unchanged)
+    ...(host?.terminalBoard ? { terminal: true } : {}),
     indicatorTemplates: read(() => {
       const raw = host?.prefs?.read?.()?.indicator_templates
       const list = typeof raw === 'string' ? JSON.parse(raw) : raw
