@@ -14242,6 +14242,16 @@
     "BMGL",
     "TNYA"
    ]
+  },
+  {
+   "id": "cloud/46192868190-1/COV-def-tabs",
+   "at": "2026-11-28T22:46:36+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MZYX",
+    "CVR",
+    "FRD"
+   ]
   }
  ]
 }
