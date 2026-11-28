@@ -18,10 +18,9 @@
 //
 // WIDTH. Three- and four-column tables of two- and three-line cells that wrap between words; on a phone the trials'
 // enrollment and the lobbying issue areas fold (phoneHide) and each row keeps its words.
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { PanelSkeleton, PanelState, panelAsOf, useInTerminalPanel, usePanelFreshness } from '../../../components/terminal'
-import { PanelColumns, PanelTableHead, applySort, cycleSort, usePanelView } from '../../../components/terminal/PanelTable'
-import { ariaSortFor } from '../../../lib/presentation/dataGrid'
+import { PanelColumns, PanelTableHead, readTableSlot, usePanelTable, writeTableSlot } from '../../../components/terminal/PanelTable'
 import { usePanelWriteBack } from './commandWriteBack'
 import { WARMING_TITLE, canRetry, failureKind, failureText, useMarketRead } from './marketRead'
 import {
@@ -92,59 +91,13 @@ function SourceLine({ s }) {
 
 // ── Polish pass 2: each of PUBR's five tables sorts and picks its columns on its own ──────────────────────────────
 // One panel view holds ONE `sort`, and PUBR draws up to five different tables at once (the all-sections view), so each
-// table keeps its sort and its hidden columns under its own name in the view's filters: `t.` plus the table's name = `key|dir;a,b`
-// (`t.trials` = `date|asc;phase`). The table object it returns is the one PanelTableHead / PanelColumns draw
-// (components/terminal/PanelTable `usePanelTable`), so the header, the carets and the Columns menu are the shared ones.
-// Each table's own order (newest first; the next primary completion first; the newest quarter first) is its default
-// and stays it: a header click sorts the rows shown, a third click puts the agency's order back.
-const SLOT_DIRS = ['asc', 'desc']
-const SLOT_KEY = /^[A-Za-z][A-Za-z0-9_-]{0,29}$/
-/** Pure: `key|dir;a,b` back to `{ sort, hidden }` (a malformed part reads as the default). */
-export function readTableSlot(text) {
-  const [s = '', h = ''] = typeof text === 'string' ? text.split(';') : []
-  const [key, dir] = s.split('|')
-  const sort = SLOT_KEY.test(key || '') && SLOT_DIRS.includes(dir) ? { key, dir } : null
-  return { sort, hidden: h.split(',').filter((k) => SLOT_KEY.test(k)) }
-}
-/** Pure: the inverse; the default (no sort, nothing hidden) is ''. */
-export function writeTableSlot(sort, hidden) {
-  const hid = [...new Set(hidden || [])].filter((k) => SLOT_KEY.test(k)).sort()
-  if (!sort && !hid.length) return ''
-  return `${sort ? `${sort.key}|${sort.dir}` : ''}${hid.length ? `;${hid.join(',')}` : ''}`
-}
-const isSortable = (c) => typeof c?.sort === 'function'
-
-export function usePanelSlotTable(slot, columns) {
-  const name = `t.${slot}`
-  const [view, setView] = usePanelView({ filters: { [name]: '' } })
-  const known = useMemo(() => new Set(columns.map((c) => c.key)), [columns])
-  const required = useMemo(() => new Set(columns.filter((c) => c.required).map((c) => c.key)), [columns])
-  const stored = readTableSlot(view.filters[name])
-  const sort = stored.sort && known.has(stored.sort.key) && isSortable(columns.find((c) => c.key === stored.sort.key)) ? stored.sort : null
-  const hiddenKey = stored.hidden.filter((k) => known.has(k) && !required.has(k)).join(',')
-  const hidden = useMemo(() => new Set(hiddenKey ? hiddenKey.split(',') : []), [hiddenKey])
-  const visible = columns.filter((c) => c.available !== false && !hidden.has(c.key))
-  const absent = new Set(columns.filter((c) => c.available === false).map((c) => c.key))
-  const write = useCallback((fn) => setView((cur) => {
-    const next = fn(readTableSlot(cur.filters[name]))
-    return { ...cur, filters: { ...cur.filters, [name]: writeTableSlot(next.sort, next.hidden) } }
-  }), [setView, name])
-  const sortKey = sort ? `${sort.key}:${sort.dir}` : ''
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const apply = useCallback((rows) => applySort(rows, sort, columns), [sortKey, columns])
-  return {
-    columns, visible, sort, hidden, apply,
-    requestSort: (key) => write((now) => ({ ...now, sort: cycleSort(now.sort, columns.find((c) => c.key === key), null) })),
-    toggleColumn: (key) => {
-      if (required.has(key)) return
-      write((now) => ({ ...now, hidden: now.hidden.includes(key) ? now.hidden.filter((k) => k !== key) : [...now.hidden, key] }))
-    },
-    reset: () => write(() => ({ sort: null, hidden: [] })),
-    isDefault: !sort && !hidden.size,
-    shows: (key) => !hidden.has(key) && !absent.has(key),
-    ariaSort: (key) => ariaSortFor(sort, key, isSortable(columns.find((c) => c.key === key)) ? 'none' : undefined),
-  }
-}
+// table keeps its sort and its hidden columns under its own name in the view's filters (`t.trials` = `date|asc;phase`):
+// the kit's `usePanelTable({ columns, slot })` (components/terminal/PanelTable; moved there in polish pass 3), so the
+// header, the carets and the Columns menu are the shared ones. Each table's own order (newest first; the next primary
+// completion first; the newest quarter first) is its default and stays it: a header click sorts the rows shown, a third
+// click puts the agency's order back.
+export { readTableSlot, writeTableSlot }
+const useSlotTable = (slot, columns) => usePanelTable({ columns, slot })
 
 const sortedWords = (table, order) => (table.sort ? 'sorted by the column header' : order)
 
@@ -156,7 +109,7 @@ const CONTRACT_COLUMNS = [
 ]
 
 function Contracts({ rows: all, sym }) {
-  const table = usePanelSlotTable('contracts', CONTRACT_COLUMNS)
+  const table = useSlotTable('contracts', CONTRACT_COLUMNS)
   const rows = useMemo(() => table.apply(all), [all, table.apply])
   const shows = table.shows
   return (
@@ -197,7 +150,7 @@ const TRIAL_COLUMNS = trialColumns(false)
 const CLOSED_COLUMNS = trialColumns(true)
 
 function Trials({ rows: all, sym, closed = false }) {
-  const table = usePanelSlotTable(closed ? 'closed' : 'trials', closed ? CLOSED_COLUMNS : TRIAL_COLUMNS)
+  const table = useSlotTable(closed ? 'closed' : 'trials', closed ? CLOSED_COLUMNS : TRIAL_COLUMNS)
   const rows = useMemo(() => table.apply(all), [all, table.apply])
   const shows = table.shows
   return (
@@ -241,7 +194,7 @@ const FDA_COLUMNS = [
 ]
 
 function Fda({ rows: all, sym }) {
-  const table = usePanelSlotTable('fda', FDA_COLUMNS)
+  const table = useSlotTable('fda', FDA_COLUMNS)
   const rows = useMemo(() => table.apply(all), [all, table.apply])
   const shows = table.shows
   return (
@@ -279,7 +232,7 @@ const LOBBYING_COLUMNS = [
 ]
 
 function Lobbying({ rows: all, sym }) {
-  const table = usePanelSlotTable('lobbying', LOBBYING_COLUMNS)
+  const table = useSlotTable('lobbying', LOBBYING_COLUMNS)
   const rows = useMemo(() => table.apply(all), [all, table.apply])
   const shows = table.shows
   return (
