@@ -456,12 +456,1020 @@
    "script": "Multi MA Signals",
    "symbol": "NYSE:RDDT",
    "timeframe": "1D",
-   "plots": [],
-   "notCompared": [],
+   "plots": [
+    {
+     "id": "plot_0",
+     "title": "MA 01",
+     "ours": "value",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "our side produced no column for this plot — computeFor returned no column for value (interpret:timeframe)"
+    },
+    {
+     "id": "plot_2",
+     "title": "MA 02",
+     "ours": "out2",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "values agree, but the capture records per-bar colour and our side's colour could not be resolved (the binder bound no series for this row)",
+     "drawing": "ours hides it; TradingView draws it",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 960,
+     "color": "unresolvable on our side",
+     "stats": {
+      "bars": 666,
+      "compared": 666,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 666,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 647,
+      "valued": 647,
+      "maxAbs": 8.526512829121202e-14,
+      "maxRel": 4.4126659081467997e-16,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 666,
+       "compared": 666,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_4",
+     "title": "MA 03",
+     "ours": "out3",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "values agree, but the capture records per-bar colour and our side's colour could not be resolved (the binder bound no series for this row)",
+     "drawing": "ours hides it; TradingView draws it",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 960,
+     "color": "unresolvable on our side",
+     "stats": {
+      "bars": 666,
+      "compared": 666,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 666,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 617,
+      "valued": 617,
+      "maxAbs": 1.9895196601282805e-13,
+      "maxRel": 1.2752315692870874e-15,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 666,
+       "compared": 666,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_6",
+     "title": "MA 04",
+     "ours": "out4",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "values agree, but the capture records per-bar colour and our side's colour could not be resolved (the binder bound no series for this row)",
+     "drawing": "ours hides it; TradingView draws it",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 4805,
+     "color": "unresolvable on our side",
+     "stats": {
+      "bars": 666,
+      "compared": 666,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 666,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 431,
+      "valued": 431,
+      "maxAbs": 1.1368683772161603e-13,
+      "maxRel": 7.311635340451888e-16,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 666,
+       "compared": 666,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_8",
+     "title": "MA 05",
+     "ours": "out5",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "values agree, but the capture records per-bar colour and our side's colour could not be resolved (the binder bound no series for this row)",
+     "drawing": "ours hides it; TradingView draws it",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 4805,
+     "color": "unresolvable on our side",
+     "stats": {
+      "bars": 666,
+      "compared": 666,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 666,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 190,
+      "valued": 190,
+      "maxAbs": 8.526512829121202e-14,
+      "maxRel": 5.905940705563475e-16,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 666,
+       "compared": 666,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_10",
+     "title": "Sig1 Golden",
+     "ours": "out6",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "our side produced no column for this plot — computeFor returned no column for out6 (interpret:timeframe)"
+    },
+    {
+     "id": "plot_11",
+     "title": "Sig1 Death",
+     "ours": "out7",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "our side produced no column for this plot — computeFor returned no column for out7 (interpret:timeframe)"
+    },
+    {
+     "id": "plot_12",
+     "title": "Sig2 Golden",
+     "ours": "out8",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "our side produced no column for this plot — computeFor returned no column for out8 (interpret:timeframe)"
+    },
+    {
+     "id": "plot_13",
+     "title": "Sig2 Death",
+     "ours": "out9",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "our side produced no column for this plot — computeFor returned no column for out9 (interpret:timeframe)"
+    },
+    {
+     "id": "plot_14",
+     "title": "Sig3 Golden",
+     "ours": "out10",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "666 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 4806,
+     "color": "nothing drawn on any bar — no colour to compare",
+     "stats": {
+      "bars": 666,
+      "compared": 666,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 666,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 0,
+      "valued": 0,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 666,
+       "compared": 666,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_15",
+     "title": "Sig3 Death",
+     "ours": "out11",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "666 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 4806,
+     "color": "nothing drawn on any bar — no colour to compare",
+     "stats": {
+      "bars": 666,
+      "compared": 666,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 666,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 0,
+      "valued": 0,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 666,
+       "compared": 666,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_16",
+     "title": "Ribbon Short",
+     "ours": "out12",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "our side produced no column for this plot — computeFor returned no column for out12 (interpret:timeframe)"
+    },
+    {
+     "id": "plot_17",
+     "title": "Ribbon Long",
+     "ours": "out13",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "666 steady-state bars agree",
+     "drawing": "both hide it",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 4805,
+     "color": "not graded — hidden on TradingView (display none)",
+     "stats": {
+      "bars": 666,
+      "compared": 666,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 666,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 0,
+      "valued": 617,
+      "maxAbs": 1.9895196601282805e-13,
+      "maxRel": 1.2752315692870874e-15,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 666,
+       "compared": 666,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_23",
+     "title": "Custom Candle open",
+     "ours": "out14",
+     "rule": "C1-candle-order (plotcandle_0.open)",
+     "verdict": "MATCH",
+     "reason": "666 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 0,
+     "color": "not compared on this part — a candle's body colour is graded once, on its close",
+     "stats": {
+      "bars": 666,
+      "compared": 666,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 666,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 0,
+      "valued": 666,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 666,
+       "compared": 666,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_24",
+     "title": "Custom Candle high",
+     "ours": "out15",
+     "rule": "C1-candle-order (plotcandle_0.high)",
+     "verdict": "MATCH",
+     "reason": "666 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 0,
+     "color": "not compared on this part — a candle's body colour is graded once, on its close",
+     "stats": {
+      "bars": 666,
+      "compared": 666,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 666,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 0,
+      "valued": 666,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 666,
+       "compared": 666,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_25",
+     "title": "Custom Candle low",
+     "ours": "out16",
+     "rule": "C1-candle-order (plotcandle_0.low)",
+     "verdict": "MATCH",
+     "reason": "666 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 0,
+     "color": "not compared on this part — a candle's body colour is graded once, on its close",
+     "stats": {
+      "bars": 666,
+      "compared": 666,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 666,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 0,
+      "valued": 666,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 666,
+       "compared": 666,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_26",
+     "title": "Custom Candle close",
+     "ours": "out17",
+     "rule": "C1-candle-order (plotcandle_0.close)",
+     "verdict": "INCONCLUSIVE",
+     "reason": "666 steady-state bars agree, but the candle is withheld by name on our side (`Custom Candle`): this door could not carry its `color =` (its colour is an expression this door cannot read yet): TradingView draws it and our side draws nothing, so its body colour is not compared",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 0,
+     "color": "not compared — our door withholds this candle by name, so no body is drawn",
+     "stats": {
+      "bars": 666,
+      "compared": 666,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 666,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 0,
+      "valued": 666,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 666,
+       "compared": 666,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    }
+   ],
+   "notCompared": [
+    {
+     "id": "plot_30",
+     "title": "Signal 1 Golden Cross",
+     "type": "alertcondition",
+     "why": "alertcondition — draws nothing on TradingView either; not a visual claim"
+    },
+    {
+     "id": "plot_31",
+     "title": "Signal 1 Death Cross",
+     "type": "alertcondition",
+     "why": "alertcondition — draws nothing on TradingView either; not a visual claim"
+    },
+    {
+     "id": "plot_32",
+     "title": "Signal 2 Golden Cross",
+     "type": "alertcondition",
+     "why": "alertcondition — draws nothing on TradingView either; not a visual claim"
+    },
+    {
+     "id": "plot_33",
+     "title": "Signal 2 Death Cross",
+     "type": "alertcondition",
+     "why": "alertcondition — draws nothing on TradingView either; not a visual claim"
+    },
+    {
+     "id": "plot_34",
+     "title": "Signal 3 Golden Cross",
+     "type": "alertcondition",
+     "why": "alertcondition — draws nothing on TradingView either; not a visual claim"
+    },
+    {
+     "id": "plot_35",
+     "title": "Signal 3 Death Cross",
+     "type": "alertcondition",
+     "why": "alertcondition — draws nothing on TradingView either; not a visual claim"
+    },
+    {
+     "id": "plot_36",
+     "title": "Any Golden Cross",
+     "type": "alertcondition",
+     "why": "alertcondition — draws nothing on TradingView either; not a visual claim"
+    },
+    {
+     "id": "plot_37",
+     "title": "Any Death Cross",
+     "type": "alertcondition",
+     "why": "alertcondition — draws nothing on TradingView either; not a visual claim"
+    },
+    {
+     "id": "plot_18",
+     "title": null,
+     "type": "data",
+     "why": "plot type data is not compared by v1"
+    },
+    {
+     "id": "plot_19",
+     "title": null,
+     "type": "data",
+     "why": "plot type data is not compared by v1"
+    },
+    {
+     "id": "plot_20",
+     "title": null,
+     "type": "colorer",
+     "why": "plot type colorer is not compared by v1"
+    },
+    {
+     "id": "plot_21",
+     "title": null,
+     "type": "colorer",
+     "why": "plot type colorer is not compared by v1"
+    },
+    {
+     "id": "plot_22",
+     "title": "Bar Color",
+     "type": "bar_colorer",
+     "why": "plot type bar_colorer is not compared by v1"
+    },
+    {
+     "id": "plot_28",
+     "title": null,
+     "type": "wick_colorer",
+     "why": "candle wick colour (plotcandle_0) — not compared (phase B grades the body colour only)"
+    },
+    {
+     "id": "plot_29",
+     "title": null,
+     "type": "border_colorer",
+     "why": "candle border colour (plotcandle_0) — not compared (phase B grades the body colour only)"
+    }
+   ],
    "notMeasured": [],
-   "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `240` is not one of them. Below the chart's own timeframe: lower-tf:store-unmeasured: `240` is below this chart's timeframe, so it reads intraday bars — and our intraday bars have not been measured against TradingView's. TradingView's answer is known (the day's last regular-session bar, `vw-lower-tf-spy-1d-2026-09-30`); it is not served until a stored `/api/bars/<ticker>?tf=15` payload has been compared with TradingView's 15-minute bars for the same sessions (`storeIntradayAgreement`). ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.",
-   "ourNotes": []
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "DIVERGE",
+    "verdictWithoutColour": "DIVERGE",
+    "reason": "3 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1",
+    "counts": [
+     {
+      "family": "lines",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "labels",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "boxes",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "tables",
+      "vendor": 1,
+      "ours": 0,
+      "agree": false
+     },
+     {
+      "family": "tableCells",
+      "vendor": 14,
+      "ours": 0,
+      "agree": false
+     }
+    ],
+    "texts": [
+     {
+      "family": "labels text",
+      "agree": true,
+      "onlyVendor": [],
+      "onlyOurs": []
+     },
+     {
+      "family": "tableCells text",
+      "agree": false,
+      "onlyVendor": [
+       "",
+       "33.82",
+       "34.35",
+       "39.94",
+       "BEAR",
+       "BEAR",
+       "BEAR",
+       "Market Status",
+       "RSI (1D)",
+       "RSI (1W)"
+      ],
+      "onlyOurs": []
+     }
+    ],
+    "colours": [],
+    "colourUnpaired": {
+     "ours": 0,
+     "vendor": 15
+    }
+   },
+   "paints": {
+    "verdict": "MATCH",
+    "reason": "1 paint agree bar for bar",
+    "agreeing": 1,
+    "differing": 0,
+    "withheld": 0,
+    "undrawn": 0,
+    "undecodable": 0,
+    "unpaired": [],
+    "rows": [
+     {
+      "id": "plot_22",
+      "kind": "barcolor",
+      "state": "agree",
+      "line": 283,
+      "title": "Bar Color",
+      "differs": false
+     }
+    ]
+   },
+   "verdict": "DIVERGE",
+   "reason": "1 of 19 compared items diverge",
+   "verdictWithoutPaints": "DIVERGE",
+   "verdictWithoutColour": "DIVERGE",
+   "ourNotes": [
+    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0",
+    "paints: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
+   ],
+   "ourDoor": "host",
+   "objectsV2": {
+    "verdict": "DIVERGE",
+    "verdictWithoutX": "DIVERGE",
+    "v1": "DIVERGE",
+    "pairedNothing": false,
+    "differsOnlyByCreationOrder": false,
+    "reason": "no field of a paired record was graded; x: 0 graded, 0 differ (exact bar); v1: 3 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
+    "first": {
+     "family": "tables",
+     "field": "count",
+     "vendor": 1,
+     "ours": 0,
+     "where": "tables held"
+    },
+    "firstWithoutX": {
+     "family": "tables",
+     "field": "count",
+     "vendor": 1,
+     "ours": 0,
+     "where": "tables held"
+    },
+    "x": {
+     "graded": 0,
+     "agreeing": 0,
+     "differing": 0,
+     "missing": 0,
+     "missingWhy": {},
+     "incompleteFamilies": []
+    },
+    "families": [
+     {
+      "family": "lines",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "labels",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "boxes",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tables",
+      "paired": 0,
+      "unpairedVendor": 1,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": {
+       "field": "count",
+       "vendor": 1,
+       "ours": 0,
+       "where": "tables held"
+      },
+      "firstWithoutX": {
+       "field": "count",
+       "vendor": 1,
+       "ours": 0,
+       "where": "tables held"
+      },
+      "agree": false,
+      "agreeWithoutX": false,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tableCells",
+      "paired": 0,
+      "unpairedVendor": 14,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": {
+       "field": "count",
+       "vendor": 14,
+       "ours": 0,
+       "where": "tableCells held"
+      },
+      "firstWithoutX": {
+       "field": "count",
+       "vendor": 14,
+       "ours": 0,
+       "where": "tableCells held"
+      },
+      "agree": false,
+      "agreeWithoutX": false,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "linefills",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     }
+    ],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": []
+    }
+   }
   },
   {
    "file": "tests/fixtures/vendor/harness/advanced-custom-multi-ma-signals-emasmavwmavwap-spy-1d-2026-11-15.json",
@@ -470,12 +1478,1020 @@
    "script": "Multi MA Signals",
    "symbol": "AMEX:SPY",
    "timeframe": "1D",
-   "plots": [],
-   "notCompared": [],
+   "plots": [
+    {
+     "id": "plot_0",
+     "title": "MA 01",
+     "ours": "value",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "our side produced no column for this plot — computeFor returned no column for value (interpret:timeframe)"
+    },
+    {
+     "id": "plot_2",
+     "title": "MA 02",
+     "ours": "out2",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "values agree, but the capture records per-bar colour and our side's colour could not be resolved (the binder bound no series for this row)",
+     "drawing": "ours hides it; TradingView draws it",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 960,
+     "color": "unresolvable on our side",
+     "stats": {
+      "bars": 8507,
+      "compared": 8507,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8507,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 8488,
+      "valued": 8488,
+      "maxAbs": 3.410605131648481e-13,
+      "maxRel": 6.469167341188992e-16,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8507,
+       "compared": 8507,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_4",
+     "title": "MA 03",
+     "ours": "out3",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "values agree, but the capture records per-bar colour and our side's colour could not be resolved (the binder bound no series for this row)",
+     "drawing": "ours hides it; TradingView draws it",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 960,
+     "color": "unresolvable on our side",
+     "stats": {
+      "bars": 8507,
+      "compared": 8507,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8507,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 8458,
+      "valued": 8458,
+      "maxAbs": 7.958078640513122e-13,
+      "maxRel": 1.7681688286344578e-15,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8507,
+       "compared": 8507,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_6",
+     "title": "MA 04",
+     "ours": "out4",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "values agree, but the capture records per-bar colour and our side's colour could not be resolved (the binder bound no series for this row)",
+     "drawing": "ours hides it; TradingView draws it",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 4805,
+     "color": "unresolvable on our side",
+     "stats": {
+      "bars": 8507,
+      "compared": 8507,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8507,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 8269,
+      "valued": 8269,
+      "maxAbs": 6.252776074688882e-13,
+      "maxRel": 1.6608286429990514e-15,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8507,
+       "compared": 8507,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_8",
+     "title": "MA 05",
+     "ours": "out5",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "values agree, but the capture records per-bar colour and our side's colour could not be resolved (the binder bound no series for this row)",
+     "drawing": "ours hides it; TradingView draws it",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 4805,
+     "color": "unresolvable on our side",
+     "stats": {
+      "bars": 8507,
+      "compared": 8507,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8507,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 8026,
+      "valued": 8026,
+      "maxAbs": 9.094947017729282e-13,
+      "maxRel": 2.2618082184987203e-15,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8507,
+       "compared": 8507,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_10",
+     "title": "Sig1 Golden",
+     "ours": "out6",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "our side produced no column for this plot — computeFor returned no column for out6 (interpret:timeframe)"
+    },
+    {
+     "id": "plot_11",
+     "title": "Sig1 Death",
+     "ours": "out7",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "our side produced no column for this plot — computeFor returned no column for out7 (interpret:timeframe)"
+    },
+    {
+     "id": "plot_12",
+     "title": "Sig2 Golden",
+     "ours": "out8",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "our side produced no column for this plot — computeFor returned no column for out8 (interpret:timeframe)"
+    },
+    {
+     "id": "plot_13",
+     "title": "Sig2 Death",
+     "ours": "out9",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "our side produced no column for this plot — computeFor returned no column for out9 (interpret:timeframe)"
+    },
+    {
+     "id": "plot_14",
+     "title": "Sig3 Golden",
+     "ours": "out10",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "8507 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 4806,
+     "color": "nothing drawn on any bar — no colour to compare",
+     "stats": {
+      "bars": 8507,
+      "compared": 8507,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8507,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 0,
+      "valued": 0,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8507,
+       "compared": 8507,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_15",
+     "title": "Sig3 Death",
+     "ours": "out11",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "8507 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 4806,
+     "color": "nothing drawn on any bar — no colour to compare",
+     "stats": {
+      "bars": 8507,
+      "compared": 8507,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8507,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 0,
+      "valued": 0,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8507,
+       "compared": 8507,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_16",
+     "title": "Ribbon Short",
+     "ours": "out12",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "our side produced no column for this plot — computeFor returned no column for out12 (interpret:timeframe)"
+    },
+    {
+     "id": "plot_17",
+     "title": "Ribbon Long",
+     "ours": "out13",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "8507 steady-state bars agree",
+     "drawing": "both hide it",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 4805,
+     "color": "not graded — hidden on TradingView (display none)",
+     "stats": {
+      "bars": 8507,
+      "compared": 8507,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8507,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 0,
+      "valued": 8458,
+      "maxAbs": 7.958078640513122e-13,
+      "maxRel": 1.7681688286344578e-15,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8507,
+       "compared": 8507,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_23",
+     "title": "Custom Candle open",
+     "ours": "out14",
+     "rule": "C1-candle-order (plotcandle_0.open)",
+     "verdict": "MATCH",
+     "reason": "8507 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 0,
+     "color": "not compared on this part — a candle's body colour is graded once, on its close",
+     "stats": {
+      "bars": 8507,
+      "compared": 8507,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8507,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 0,
+      "valued": 8507,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8507,
+       "compared": 8507,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_24",
+     "title": "Custom Candle high",
+     "ours": "out15",
+     "rule": "C1-candle-order (plotcandle_0.high)",
+     "verdict": "MATCH",
+     "reason": "8507 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 0,
+     "color": "not compared on this part — a candle's body colour is graded once, on its close",
+     "stats": {
+      "bars": 8507,
+      "compared": 8507,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8507,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 0,
+      "valued": 8507,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8507,
+       "compared": 8507,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_25",
+     "title": "Custom Candle low",
+     "ours": "out16",
+     "rule": "C1-candle-order (plotcandle_0.low)",
+     "verdict": "MATCH",
+     "reason": "8507 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 0,
+     "color": "not compared on this part — a candle's body colour is graded once, on its close",
+     "stats": {
+      "bars": 8507,
+      "compared": 8507,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8507,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 0,
+      "valued": 8507,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8507,
+       "compared": 8507,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_26",
+     "title": "Custom Candle close",
+     "ours": "out17",
+     "rule": "C1-candle-order (plotcandle_0.close)",
+     "verdict": "INCONCLUSIVE",
+     "reason": "8507 steady-state bars agree, but the candle is withheld by name on our side (`Custom Candle`): this door could not carry its `color =` (its colour is an expression this door cannot read yet): TradingView draws it and our side draws nothing, so its body colour is not compared",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 0,
+     "color": "not compared — our door withholds this candle by name, so no body is drawn",
+     "stats": {
+      "bars": 8507,
+      "compared": 8507,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8507,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 0,
+      "valued": 8507,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8507,
+       "compared": 8507,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    }
+   ],
+   "notCompared": [
+    {
+     "id": "plot_30",
+     "title": "Signal 1 Golden Cross",
+     "type": "alertcondition",
+     "why": "alertcondition — draws nothing on TradingView either; not a visual claim"
+    },
+    {
+     "id": "plot_31",
+     "title": "Signal 1 Death Cross",
+     "type": "alertcondition",
+     "why": "alertcondition — draws nothing on TradingView either; not a visual claim"
+    },
+    {
+     "id": "plot_32",
+     "title": "Signal 2 Golden Cross",
+     "type": "alertcondition",
+     "why": "alertcondition — draws nothing on TradingView either; not a visual claim"
+    },
+    {
+     "id": "plot_33",
+     "title": "Signal 2 Death Cross",
+     "type": "alertcondition",
+     "why": "alertcondition — draws nothing on TradingView either; not a visual claim"
+    },
+    {
+     "id": "plot_34",
+     "title": "Signal 3 Golden Cross",
+     "type": "alertcondition",
+     "why": "alertcondition — draws nothing on TradingView either; not a visual claim"
+    },
+    {
+     "id": "plot_35",
+     "title": "Signal 3 Death Cross",
+     "type": "alertcondition",
+     "why": "alertcondition — draws nothing on TradingView either; not a visual claim"
+    },
+    {
+     "id": "plot_36",
+     "title": "Any Golden Cross",
+     "type": "alertcondition",
+     "why": "alertcondition — draws nothing on TradingView either; not a visual claim"
+    },
+    {
+     "id": "plot_37",
+     "title": "Any Death Cross",
+     "type": "alertcondition",
+     "why": "alertcondition — draws nothing on TradingView either; not a visual claim"
+    },
+    {
+     "id": "plot_18",
+     "title": null,
+     "type": "data",
+     "why": "plot type data is not compared by v1"
+    },
+    {
+     "id": "plot_19",
+     "title": null,
+     "type": "data",
+     "why": "plot type data is not compared by v1"
+    },
+    {
+     "id": "plot_20",
+     "title": null,
+     "type": "colorer",
+     "why": "plot type colorer is not compared by v1"
+    },
+    {
+     "id": "plot_21",
+     "title": null,
+     "type": "colorer",
+     "why": "plot type colorer is not compared by v1"
+    },
+    {
+     "id": "plot_22",
+     "title": "Bar Color",
+     "type": "bar_colorer",
+     "why": "plot type bar_colorer is not compared by v1"
+    },
+    {
+     "id": "plot_28",
+     "title": null,
+     "type": "wick_colorer",
+     "why": "candle wick colour (plotcandle_0) — not compared (phase B grades the body colour only)"
+    },
+    {
+     "id": "plot_29",
+     "title": null,
+     "type": "border_colorer",
+     "why": "candle border colour (plotcandle_0) — not compared (phase B grades the body colour only)"
+    }
+   ],
    "notMeasured": [],
-   "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `240` is not one of them. Below the chart's own timeframe: lower-tf:store-unmeasured: `240` is below this chart's timeframe, so it reads intraday bars — and our intraday bars have not been measured against TradingView's. TradingView's answer is known (the day's last regular-session bar, `vw-lower-tf-spy-1d-2026-09-30`); it is not served until a stored `/api/bars/<ticker>?tf=15` payload has been compared with TradingView's 15-minute bars for the same sessions (`storeIntradayAgreement`). ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.",
-   "ourNotes": []
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "DIVERGE",
+    "verdictWithoutColour": "DIVERGE",
+    "reason": "3 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1",
+    "counts": [
+     {
+      "family": "lines",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "labels",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "boxes",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "tables",
+      "vendor": 1,
+      "ours": 0,
+      "agree": false
+     },
+     {
+      "family": "tableCells",
+      "vendor": 14,
+      "ours": 0,
+      "agree": false
+     }
+    ],
+    "texts": [
+     {
+      "family": "labels text",
+      "agree": true,
+      "onlyVendor": [],
+      "onlyOurs": []
+     },
+     {
+      "family": "tableCells text",
+      "agree": false,
+      "onlyVendor": [
+       "",
+       "47.08",
+       "47.16",
+       "52.61",
+       "BEAR",
+       "BULL",
+       "BULL",
+       "Market Status",
+       "RSI (1D)",
+       "RSI (1W)"
+      ],
+      "onlyOurs": []
+     }
+    ],
+    "colours": [],
+    "colourUnpaired": {
+     "ours": 0,
+     "vendor": 15
+    }
+   },
+   "paints": {
+    "verdict": "MATCH",
+    "reason": "1 paint agree bar for bar",
+    "agreeing": 1,
+    "differing": 0,
+    "withheld": 0,
+    "undrawn": 0,
+    "undecodable": 0,
+    "unpaired": [],
+    "rows": [
+     {
+      "id": "plot_22",
+      "kind": "barcolor",
+      "state": "agree",
+      "line": 283,
+      "title": "Bar Color",
+      "differs": false
+     }
+    ]
+   },
+   "verdict": "DIVERGE",
+   "reason": "1 of 19 compared items diverge",
+   "verdictWithoutPaints": "DIVERGE",
+   "verdictWithoutColour": "DIVERGE",
+   "ourNotes": [
+    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0",
+    "paints: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
+   ],
+   "ourDoor": "host",
+   "objectsV2": {
+    "verdict": "DIVERGE",
+    "verdictWithoutX": "DIVERGE",
+    "v1": "DIVERGE",
+    "pairedNothing": false,
+    "differsOnlyByCreationOrder": false,
+    "reason": "no field of a paired record was graded; x: 0 graded, 0 differ (exact bar); v1: 3 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
+    "first": {
+     "family": "tables",
+     "field": "count",
+     "vendor": 1,
+     "ours": 0,
+     "where": "tables held"
+    },
+    "firstWithoutX": {
+     "family": "tables",
+     "field": "count",
+     "vendor": 1,
+     "ours": 0,
+     "where": "tables held"
+    },
+    "x": {
+     "graded": 0,
+     "agreeing": 0,
+     "differing": 0,
+     "missing": 0,
+     "missingWhy": {},
+     "incompleteFamilies": []
+    },
+    "families": [
+     {
+      "family": "lines",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "labels",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "boxes",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tables",
+      "paired": 0,
+      "unpairedVendor": 1,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": {
+       "field": "count",
+       "vendor": 1,
+       "ours": 0,
+       "where": "tables held"
+      },
+      "firstWithoutX": {
+       "field": "count",
+       "vendor": 1,
+       "ours": 0,
+       "where": "tables held"
+      },
+      "agree": false,
+      "agreeWithoutX": false,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tableCells",
+      "paired": 0,
+      "unpairedVendor": 14,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": {
+       "field": "count",
+       "vendor": 14,
+       "ours": 0,
+       "where": "tableCells held"
+      },
+      "firstWithoutX": {
+       "field": "count",
+       "vendor": 14,
+       "ours": 0,
+       "where": "tableCells held"
+      },
+      "agree": false,
+      "agreeWithoutX": false,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "linefills",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     }
+    ],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": []
+    }
+   }
   },
   {
    "file": "tests/fixtures/vendor/harness/adx-and-di-for-v4-rddt-1d-2026-09-27.json",
@@ -227690,12 +229706,720 @@
    "script": "UCTPROBE_VW_REQ_HTF_ALIGN",
    "symbol": "AMEX:SPY",
    "timeframe": "1D",
-   "plots": [],
+   "plots": [
+    {
+     "id": "plot_0",
+     "title": "A00_bar_index_CONTROL",
+     "ours": "value",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "1800 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "our side replayed 6677 bars of proved prehistory (vw-object-gc-b-spy-1d-2026-09-28.json) before the window against a maxLookback of 0",
+     "derivedLookback": 0,
+     "color": "compared",
+     "stats": {
+      "bars": 1800,
+      "compared": 1800,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 1800,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 1800,
+      "colorWithheld": 0,
+      "colorComparable": 1800,
+      "valued": 1800,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 1800,
+       "compared": 1800,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_1",
+     "title": "A01_close_W_lookahead_ON",
+     "ours": "out2",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "1800 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "our side replayed 6677 bars of proved prehistory (vw-object-gc-b-spy-1d-2026-09-28.json) before the window against a maxLookback of 1",
+     "derivedLookback": 1,
+     "color": "compared",
+     "stats": {
+      "bars": 1800,
+      "compared": 1800,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 1800,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 1800,
+      "colorWithheld": 0,
+      "colorComparable": 1800,
+      "valued": 1800,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 1800,
+       "compared": 1800,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_2",
+     "title": "A02_close_W_lookahead_OFF",
+     "ours": "out3",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "1800 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "our side replayed 6677 bars of proved prehistory (vw-object-gc-b-spy-1d-2026-09-28.json) before the window against a maxLookback of 5",
+     "derivedLookback": 5,
+     "color": "compared",
+     "stats": {
+      "bars": 1800,
+      "compared": 1800,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 1800,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 1800,
+      "colorWithheld": 0,
+      "colorComparable": 1800,
+      "valued": 1800,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 1800,
+       "compared": 1800,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_3",
+     "title": "A03_close_W_default",
+     "ours": "out4",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "1800 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "our side replayed 6677 bars of proved prehistory (vw-object-gc-b-spy-1d-2026-09-28.json) before the window against a maxLookback of 5",
+     "derivedLookback": 5,
+     "color": "compared",
+     "stats": {
+      "bars": 1800,
+      "compared": 1800,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 1800,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 1800,
+      "colorWithheld": 0,
+      "colorComparable": 1800,
+      "valued": 1800,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 1800,
+       "compared": 1800,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_4",
+     "title": "A04_close_M_lookahead_ON",
+     "ours": "out5",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "1800 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "our side replayed 6677 bars of proved prehistory (vw-object-gc-b-spy-1d-2026-09-28.json) before the window against a maxLookback of 1",
+     "derivedLookback": 1,
+     "color": "compared",
+     "stats": {
+      "bars": 1800,
+      "compared": 1800,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 1800,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 1800,
+      "colorWithheld": 0,
+      "colorComparable": 1800,
+      "valued": 1800,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 1800,
+       "compared": 1800,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_5",
+     "title": "A05_close_M_lookahead_OFF",
+     "ours": "out6",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "1799 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "our side replayed 6677 bars of proved prehistory (vw-object-gc-b-spy-1d-2026-09-28.json) before the window against a maxLookback of 21",
+     "derivedLookback": 21,
+     "withheldNewest": "request:htf-newest-unconfirmed",
+     "withheldNewestNote": "the newest bar is withheld by name on our side (a finished bar whose week or month end is the date of the next session) and is not compared",
+     "color": "compared",
+     "stats": {
+      "bars": 1800,
+      "compared": 1799,
+      "oursUnread": 1,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 1799,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 1799,
+      "colorWithheld": 0,
+      "colorComparable": 1799,
+      "valued": 1799,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 1800,
+       "compared": 1799,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_6",
+     "title": "A06_prev_W_close_ON",
+     "ours": "out7",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "1800 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "our side replayed 6677 bars of proved prehistory (vw-object-gc-b-spy-1d-2026-09-28.json) before the window against a maxLookback of 5",
+     "derivedLookback": 5,
+     "color": "compared",
+     "stats": {
+      "bars": 1800,
+      "compared": 1800,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 1800,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 1800,
+      "colorWithheld": 0,
+      "colorComparable": 1800,
+      "valued": 1800,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 1800,
+       "compared": 1800,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_7",
+     "title": "A07_high_W_lookahead_OFF",
+     "ours": "out8",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "1800 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "our side replayed 6677 bars of proved prehistory (vw-object-gc-b-spy-1d-2026-09-28.json) before the window against a maxLookback of 5",
+     "derivedLookback": 5,
+     "color": "compared",
+     "stats": {
+      "bars": 1800,
+      "compared": 1800,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 1800,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 1800,
+      "colorWithheld": 0,
+      "colorComparable": 1800,
+      "valued": 1800,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 1800,
+       "compared": 1800,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_8",
+     "title": "A08_close_D_default",
+     "ours": "out9",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "1800 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "our side replayed 6677 bars of proved prehistory (vw-object-gc-b-spy-1d-2026-09-28.json) before the window against a maxLookback of 0",
+     "derivedLookback": 0,
+     "color": "compared",
+     "stats": {
+      "bars": 1800,
+      "compared": 1800,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 1800,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 1800,
+      "colorWithheld": 0,
+      "colorComparable": 1800,
+      "valued": 1800,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 1800,
+       "compared": 1800,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_9",
+     "title": "A09_close_60_default",
+     "ours": "out10",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "our side produced no column for this plot — computeFor returned no column for out10 (interpret:timeframe)"
+    },
+    {
+     "id": "plot_10",
+     "title": "A10_chart_close",
+     "ours": "out11",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "1800 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "our side replayed 6677 bars of proved prehistory (vw-object-gc-b-spy-1d-2026-09-28.json) before the window against a maxLookback of 0",
+     "derivedLookback": 0,
+     "color": "compared",
+     "stats": {
+      "bars": 1800,
+      "compared": 1800,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 1800,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 1800,
+      "colorWithheld": 0,
+      "colorComparable": 1800,
+      "valued": 1800,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 1800,
+       "compared": 1800,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_11",
+     "title": "A11_isrealtime",
+     "ours": "out12",
+     "rule": "M1-title",
+     "verdict": "DIVERGE",
+     "reason": "1 steady-state bars disagree; first at bar 1799 (value: vendor 1 vs ours 0) — persistent, last at bar 1799",
+     "warmupBars": 0,
+     "warmupSource": "our side replayed 6677 bars of proved prehistory (vw-object-gc-b-spy-1d-2026-09-28.json) before the window against a maxLookback of 0",
+     "derivedLookback": 0,
+     "color": "compared",
+     "stats": {
+      "bars": 1800,
+      "compared": 1800,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 1799,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 1,
+      "colorMismatches": 0,
+      "colorCompared": 1799,
+      "colorWithheld": 0,
+      "colorComparable": 1800,
+      "valued": 1800,
+      "maxAbs": 1,
+      "maxRel": 1,
+      "firstDivergence": {
+       "bar": 1799,
+       "time": 1790947800,
+       "kind": "value",
+       "vendor": 1,
+       "ours": 0
+      },
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 1800,
+       "compared": 1800,
+       "divergent": 1,
+       "first": {
+        "bar": 1799,
+        "time": 1790947800,
+        "kind": "value",
+        "vendor": 1,
+        "ours": 0
+       },
+       "last": {
+        "bar": 1799,
+        "time": 1790947800,
+        "kind": "value",
+        "vendor": 1,
+        "ours": 0
+       },
+       "pattern": {
+        "kind": "persistent",
+        "lastDivergentBar": 1799
+       }
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_12",
+     "title": "A12_dayofweek",
+     "ours": "out13",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "1800 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "our side replayed 6677 bars of proved prehistory (vw-object-gc-b-spy-1d-2026-09-28.json) before the window against a maxLookback of 0",
+     "derivedLookback": 0,
+     "color": "compared",
+     "stats": {
+      "bars": 1800,
+      "compared": 1800,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 1800,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 1800,
+      "colorWithheld": 0,
+      "colorComparable": 1800,
+      "valued": 1800,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 1800,
+       "compared": 1800,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_13",
+     "title": "A13_newWeek",
+     "ours": "out14",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "1800 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "our side replayed 6677 bars of proved prehistory (vw-object-gc-b-spy-1d-2026-09-28.json) before the window against a maxLookback of 2",
+     "derivedLookback": 2,
+     "color": "compared",
+     "stats": {
+      "bars": 1800,
+      "compared": 1800,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 1800,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 1800,
+      "colorWithheld": 0,
+      "colorComparable": 1800,
+      "valued": 1800,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 1800,
+       "compared": 1800,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    }
+   ],
    "notCompared": [],
    "notMeasured": [],
-   "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `60` is not one of them. Below the chart's own timeframe: lower-tf:store-unmeasured: `60` is below this chart's timeframe, so it reads intraday bars — and our intraday bars have not been measured against TradingView's. TradingView's answer is known (the day's last regular-session bar, `vw-lower-tf-spy-1d-2026-09-30`); it is not served until a stored `/api/bars/<ticker>?tf=15` payload has been compared with TradingView's 15-minute bars for the same sessions (`storeIntradayAgreement`). ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.",
-   "ourNotes": []
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "MATCH",
+    "reason": "neither side draws an object"
+   },
+   "verdict": "DIVERGE",
+   "reason": "1 of 15 compared items diverge",
+   "ourNotes": [
+    "plots/objects: replayed: 6677 bars of prehistory from vw-object-gc-b-spy-1d-2026-09-28.json (which starts at the listing: historyFromListing on), every overlapping window bar equal on time/open/high/low/close/volume; graded as the STANDALONE daily chart computes it (8477 of at most 12500 bars; a grid cell first-paints shallow, and W / M stay cold)",
+    "`request.security` withheld (request:htf-newest-unconfirmed) on 1 plot(s) — This indicator reads a higher-timeframe value (a week, a month, or a longer intraday bar) with `request.security` (look-ahead off). TradingView shows that value on the bar that completes the period, and the still-forming period's value on a bar that is still forming (measured bar for bar on RDDT and SPY daily charts, captures `support-and-resistance-multi-time-frame-{rddt,spy}-1d-2026-10-02`). This chart's newest bar is not known to be still forming, and whether it completes its period depends on the next bar, which has not arrived yet, so this indicator's value on that one bar is withheld rather than guessed; every earlier bar is drawn. What would settle it: the next bar, or a capture taken after the close of a bar that does not end its period.",
+    "out6: 1 bar(s) withheld by name (request:htf-newest-unconfirmed) — not compared"
+   ],
+   "ourDoor": "host",
+   "objectsV2": {
+    "verdict": "MATCH",
+    "verdictWithoutX": "MATCH",
+    "v1": "MATCH",
+    "pairedNothing": true,
+    "x": null,
+    "reason": "no record was paired; v1: neither side draws an object",
+    "families": [],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": []
+    }
+   }
   },
   {
    "file": "tests/fixtures/vendor/harness/vw-request-htf-alignment-spy-1d-2026-11-18.json",
@@ -227718,12 +230442,419 @@
    "script": "UCTPROBE_VW_REQ_HTF_ALIGN",
    "symbol": "AMEX:SPY",
    "timeframe": "5",
-   "plots": [],
+   "plots": [
+    {
+     "id": "plot_0",
+     "title": "A00_bar_index_CONTROL",
+     "ours": "value",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "withheld": "bar-index:window",
+     "reason": "our side produced no column for this plot — withheld on this chart on every bar, by name (bar-index:window) — nothing is drawn for it"
+    },
+    {
+     "id": "plot_1",
+     "title": "A01_close_W_lookahead_ON",
+     "ours": "out2",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "withheld": "request:other-timeframe",
+     "reason": "our side produced no column for this plot — withheld on this chart on every bar, by name (request:other-timeframe) — nothing is drawn for it"
+    },
+    {
+     "id": "plot_2",
+     "title": "A02_close_W_lookahead_OFF",
+     "ours": "out3",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "withheld": "request:other-timeframe",
+     "reason": "our side produced no column for this plot — withheld on this chart on every bar, by name (request:other-timeframe) — nothing is drawn for it"
+    },
+    {
+     "id": "plot_3",
+     "title": "A03_close_W_default",
+     "ours": "out4",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "withheld": "request:other-timeframe",
+     "reason": "our side produced no column for this plot — withheld on this chart on every bar, by name (request:other-timeframe) — nothing is drawn for it"
+    },
+    {
+     "id": "plot_4",
+     "title": "A04_close_M_lookahead_ON",
+     "ours": "out5",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "withheld": "request:other-timeframe",
+     "reason": "our side produced no column for this plot — withheld on this chart on every bar, by name (request:other-timeframe) — nothing is drawn for it"
+    },
+    {
+     "id": "plot_5",
+     "title": "A05_close_M_lookahead_OFF",
+     "ours": "out6",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "withheld": "request:other-timeframe",
+     "reason": "our side produced no column for this plot — withheld on this chart on every bar, by name (request:other-timeframe) — nothing is drawn for it"
+    },
+    {
+     "id": "plot_6",
+     "title": "A06_prev_W_close_ON",
+     "ours": "out7",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "withheld": "request:other-timeframe",
+     "reason": "our side produced no column for this plot — withheld on this chart on every bar, by name (request:other-timeframe) — nothing is drawn for it"
+    },
+    {
+     "id": "plot_7",
+     "title": "A07_high_W_lookahead_OFF",
+     "ours": "out8",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "withheld": "request:other-timeframe",
+     "reason": "our side produced no column for this plot — withheld on this chart on every bar, by name (request:other-timeframe) — nothing is drawn for it"
+    },
+    {
+     "id": "plot_8",
+     "title": "A08_close_D_default",
+     "ours": "out9",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "withheld": "request:other-timeframe",
+     "reason": "our side produced no column for this plot — withheld on this chart on every bar, by name (request:other-timeframe) — nothing is drawn for it"
+    },
+    {
+     "id": "plot_9",
+     "title": "A09_close_60_default",
+     "ours": "out10",
+     "rule": "M1-title",
+     "verdict": "DIVERGE",
+     "reason": "7 steady-state bars disagree; first at bar 2 (na: vendor 772.435 vs ours na) — scattered, last at bar 8",
+     "warmupBars": 2,
+     "warmupSource": "derived: our evaluator's maxLookback for this plot",
+     "derivedLookback": 2,
+     "withheldNewest": "request:htf-newest-unconfirmed",
+     "withheldNewestNote": "the newest bar is withheld by name on our side (a finished bar whose week or month end is the date of the next session) and is not compared",
+     "color": "compared",
+     "stats": {
+      "bars": 1600,
+      "compared": 1599,
+      "oursUnread": 1,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 1590,
+      "vendorRowsMissing": 0,
+      "naMismatches": 9,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 1590,
+      "colorWithheld": 0,
+      "colorComparable": 1599,
+      "valued": 1599,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": {
+       "bar": 0,
+       "time": 1788453600,
+       "kind": "na",
+       "vendor": 772.435,
+       "ours": null
+      },
+      "warmup": {
+       "bars": 2,
+       "compared": 2,
+       "divergent": 2,
+       "first": {
+        "bar": 0,
+        "time": 1788453600,
+        "kind": "na",
+        "vendor": 772.435,
+        "ours": null
+       }
+      },
+      "steady": {
+       "bars": 1598,
+       "compared": 1597,
+       "divergent": 7,
+       "first": {
+        "bar": 2,
+        "time": 1788454200,
+        "kind": "na",
+        "vendor": 772.435,
+        "ours": null
+       },
+       "last": {
+        "bar": 8,
+        "time": 1788456000,
+        "kind": "na",
+        "vendor": 772.435,
+        "ours": null
+       },
+       "pattern": {
+        "kind": "scattered",
+        "lastDivergentBar": 8
+       }
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_10",
+     "title": "A10_chart_close",
+     "ours": "out11",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "1600 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "derived: our evaluator's maxLookback for this plot",
+     "derivedLookback": 0,
+     "color": "compared",
+     "stats": {
+      "bars": 1600,
+      "compared": 1600,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 1600,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 1600,
+      "colorWithheld": 0,
+      "colorComparable": 1600,
+      "valued": 1600,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 1600,
+       "compared": 1600,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_11",
+     "title": "A11_isrealtime",
+     "ours": "out12",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "1600 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "derived: our evaluator's maxLookback for this plot",
+     "derivedLookback": 0,
+     "color": "compared",
+     "stats": {
+      "bars": 1600,
+      "compared": 1600,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 1600,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 1600,
+      "colorWithheld": 0,
+      "colorComparable": 1600,
+      "valued": 1600,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 1600,
+       "compared": 1600,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_12",
+     "title": "A12_dayofweek",
+     "ours": "out13",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "1600 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "derived: our evaluator's maxLookback for this plot",
+     "derivedLookback": 0,
+     "color": "compared",
+     "stats": {
+      "bars": 1600,
+      "compared": 1600,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 1600,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 1600,
+      "colorWithheld": 0,
+      "colorComparable": 1600,
+      "valued": 1600,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 1600,
+       "compared": 1600,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_13",
+     "title": "A13_newWeek",
+     "ours": "out14",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "1598 steady-state bars agree",
+     "warmupBars": 2,
+     "warmupSource": "derived: our evaluator's maxLookback for this plot",
+     "derivedLookback": 2,
+     "color": "compared",
+     "stats": {
+      "bars": 1600,
+      "compared": 1599,
+      "oursUnread": 0,
+      "withheldBars": 1,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 1,
+      "floatOrderFloorUsed": 0,
+      "matching": 1599,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 1598,
+      "colorWithheld": 0,
+      "colorComparable": 1599,
+      "valued": 1599,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 2,
+       "compared": 1,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 1598,
+       "compared": 1598,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    }
+   ],
    "notCompared": [],
    "notMeasured": [],
-   "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `60` is not one of them. Below the chart's own timeframe: lower-tf:store-unmeasured: `60` is below this chart's timeframe, so it reads intraday bars — and our intraday bars have not been measured against TradingView's. TradingView's answer is known (the day's last regular-session bar, `vw-lower-tf-spy-1d-2026-09-30`); it is not served until a stored `/api/bars/<ticker>?tf=15` payload has been compared with TradingView's 15-minute bars for the same sessions (`storeIntradayAgreement`). ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.",
-   "ourNotes": []
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "MATCH",
+    "reason": "neither side draws an object"
+   },
+   "verdict": "DIVERGE",
+   "reason": "1 of 15 compared items diverge",
+   "ourNotes": [
+    "plots/objects: cold: a proved supplier exists (vw-time-tf-spy-5-2026-10-01.json) but a 5 chart first-paints a shallow window and deepens only on a pan, so it does not compute from the supplier's first bar (not a daily chart), cold replay",
+    "`bar_index` withheld (bar-index:window) on 1 plot(s) — `bar_index` counts bars from the first bar of the symbol's history on TradingView. This chart's loaded bars start later, so its count is lower by a number of bars it cannot know (measured: capture `vw-offset-na-spy-1d-2026-09-30` reads 8175 on the bar a 300-bar window calls 0). A value that depends on the count itself — a plotted `bar_index`, `bar_index % n`, a test against one exact bar — would not be TradingView's, so everything this indicator draws from such a value is withheld on this chart rather than drawn wrong. What only measures a distance between bars (`bar_index - bar_index[5]`) or places a drawing on a bar is drawn. On a daily chart whose bars start at the symbol's listing it draws. What would settle it: nothing to capture — bars reaching the listing.",
+    "`request.security` withheld (request:other-timeframe) on 8 plot(s) — This indicator reads another timeframe of its own symbol with `request.security`. Here that read is built for a 1D chart: a daily request is the chart's own bars, and a weekly or monthly one is made from them. This chart's timeframe is `5`, where the bars in hand are not daily bars — measured on AMEX:SPY 5 minutes (capture `request-realtime-alignment-spy-5-2026-10-01`), TradingView answers the DAILY bar there: the day's own close with look-ahead on, the previous day's with it off, and a close that is the daily bar's, not the last 5-minute bar's. This chart holds no daily bars beside its own, so everything this indicator draws from that request is withheld on this chart rather than drawn from the wrong bars. On a 1D chart it draws. What would settle it: this chart reading the symbol's daily bars beside its own.",
+    "`request.security` withheld (request:htf-newest-unconfirmed) on 1 plot(s) — This indicator reads a higher-timeframe value (a week, a month, or a longer intraday bar) with `request.security` (look-ahead off). TradingView shows that value on the bar that completes the period, and the still-forming period's value on a bar that is still forming (measured bar for bar on RDDT and SPY daily charts, captures `support-and-resistance-multi-time-frame-{rddt,spy}-1d-2026-10-02`). This chart's newest bar is not known to be still forming, and whether it completes its period depends on the next bar, which has not arrived yet, so this indicator's value on that one bar is withheld rather than guessed; every earlier bar is drawn. What would settle it: the next bar, or a capture taken after the close of a bar that does not end its period.",
+    "time(<timeframe>) withheld (history:before-chart) on 1 plot(s) — This indicator reads a bar before the one it is drawn on — `close[1]`, a value from a few bars back, a window over the last bars (an average such as `ta.sma(close, 20)` on its first 19 bars, a pivot, the bars since a condition was last true), or a weekly or monthly value of the week or month before. On the first bars this chart holds, that bar is one it does not hold: TradingView's history of the symbol begins at its listing and reads a value there (measured: capture `vw-mbb-auto-spy-1d-2026-09-30`, where 225 of 300 reads land before the capture's first bar and none is `na`), where this chart has only `na`. What this indicator draws from such a read — `nz(close[1])`, a test such as `x != x[1]`, `na(x[1])` or `close > ta.sma(close, 20)`, a colour chosen by one — is withheld on those bars rather than drawn from `na`; every later bar is drawn. On a chart whose bars start at the symbol's listing it draws: TradingView reads `na` there too. What would settle it: nothing to capture — bars reaching the listing.",
+    "out10: 1 bar(s) withheld by name (request:htf-newest-unconfirmed) — not compared",
+    "out14: 1 bar(s) withheld by name (history:before-chart) — not compared"
+   ],
+   "ourDoor": "host",
+   "objectsV2": {
+    "verdict": "MATCH",
+    "verdictWithoutX": "MATCH",
+    "v1": "MATCH",
+    "pairedNothing": true,
+    "x": null,
+    "reason": "no record was paired; v1: neither side draws an object",
+    "families": [],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": []
+    }
+   }
   },
   {
    "file": "tests/fixtures/vendor/harness/vw-request-htf-alignment-spy-60-2026-10-02.json",

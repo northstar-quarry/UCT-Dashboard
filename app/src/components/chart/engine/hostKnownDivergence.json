@@ -14,6 +14,34 @@
  ],
  "scripts": [
   {
+   "slug": "advanced-custom-multi-ma-signals-emasmavwmavwap",
+   "sha256": "d8504953783816d4008864a5ae376302412761ca0ab22561ed84f4be4c0f6404",
+   "title": "Multi MA Signals",
+   "source": "corpus/committed/advanced-custom-multi-ma-signals-emasmavwmavwap__1bca3565a4.pine",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture advanced-custom-multi-ma-signals-emasmavwmavwap-rddt-1d-2026-11-15) it draws something that differs from TradingView: tables count of tables held: TradingView 1, ours 0",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "advanced-custom-multi-ma-signals-emasmavwmavwap-rddt-1d-2026-11-15",
+      "symbol": "NYSE:RDDT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "tables count of tables held: TradingView 1, ours 0"
+     },
+     {
+      "capture": "advanced-custom-multi-ma-signals-emasmavwmavwap-spy-1d-2026-11-15",
+      "symbol": "AMEX:SPY",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "tables count of tables held: TradingView 1, ours 0"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of advanced-custom-multi-ma-signals-emasmavwmavwap-rddt-1d-2026-11-15, advanced-custom-multi-ma-signals-emasmavwmavwap-spy-1d-2026-11-15 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
    "slug": "artemis-oscillator-pro",
    "sha256": "7375c4d95c5820eb9dce153a30b21d12a1bfd6fe823685cc36a950faf6bac656",
    "title": "AOP PRO",
@@ -667,6 +695,38 @@
     ]
    },
    "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of vw-req-w-closure-day-eurusd-1d-2026-11-20 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "vw-request-htf-alignment",
+   "sha256": "f86750cb21ff472a92f86e6090a74047c6399715adabf3e02faf1d2a8b9a6e97",
+   "title": "UCTPROBE_VW_REQ_HTF_ALIGN",
+   "source": "tools/visual_conformance/probes/vw-request-htf-alignment.pine",
+   "reason": "on a captured AMEX:SPY 1D chart (capture vw-request-htf-alignment-spy-1d-2026-10-02) it draws something that differs from TradingView: plot `A11_isrealtime`: 1 steady-state bars disagree; first at bar 1799 (value: vendor 1 vs ours 0); persistent, last at bar 1799",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "vw-request-htf-alignment-spy-1d-2026-10-02",
+      "symbol": "AMEX:SPY",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "plot `A11_isrealtime`: 1 steady-state bars disagree; first at bar 1799 (value: vendor 1 vs ours 0) — persistent, last at bar 1799"
+     },
+     {
+      "capture": "vw-request-htf-alignment-spy-5-2026-10-02",
+      "symbol": "AMEX:SPY",
+      "timeframe": "5",
+      "kind": "drawn",
+      "firstDiverging": "plot `A09_close_60_default`: 7 steady-state bars disagree; first at bar 2 (na: vendor 772.435 vs ours na) — scattered, last at bar 8"
+     }
+    ],
+    "match": [],
+    "inconclusive": [
+     "vw-request-htf-alignment-qqq-1d-2026-11-18",
+     "vw-request-htf-alignment-spy-1d-2026-11-18",
+     "vw-request-htf-alignment-spy-60-2026-10-02"
+    ]
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of vw-request-htf-alignment-spy-1d-2026-10-02, vw-request-htf-alignment-spy-5-2026-10-02 DIVERGE (MATCH, or INCONCLUSIVE by name)"
   },
   {
    "slug": "vw-tf-format-date-rare",
