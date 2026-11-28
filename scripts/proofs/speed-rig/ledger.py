@@ -12,6 +12,13 @@ THE POOL (`repool`, 2026-11-28): the app's whole listed universe (/api/ticker-un
 /api/ticker-types/etf-index-symbols, signed in as the bench member, plus api/data/prebuilt_etfs.json: a fund's chart
 is not a stock's), the delisted names (api/data/delisted_tickers*.json) and the rig's own fixed tickers (RIG_FIXED:
 the board's start symbol). It was the liquid subset of that universe ($5 and $5M a day: 2,269).
+THE WIDE POOL (2026-11-28, evening: 330 runs had used 3,409 of that 3,412-name pool and every sweep was refused):
+repool also takes every US COMMON STOCK the app's own symbol index serves (/api/ticker-search?type=stock, the chart
+symbol search's rows, enumerated by prefix: `fetch_search_stocks`), on NYSE, NASDAQ or NYSE American only (an Arca
+"stock" is nearly always an exchange-traded product), without units, warrants and rights. Those names follow the cap
+universe's in the pool (most liquid first stays true for the cap universe; the rest A-Z). A cap-universe name the index
+does not type as a common stock is left out with the funds. ⛔ COLD STAYS COLD: a repool keeps every run, so a ticker
+any run used stays used; only names no run ever opened are new. `--cap-only` builds the old pool.
 
 WHERE IT LIVES: one commit on the ref `refs/speed-rig/ledger` of this repository (NOT a branch: no workflow runs on
 it, nothing deploys, branch rules do not apply), holding `ledger.json`:
@@ -48,6 +55,8 @@ import subprocess
 import urllib.request
 import sys
 import tempfile
+import time
+import urllib.parse
 from datetime import datetime, timezone
 
 REF = "refs/speed-rig/ledger"
@@ -240,19 +249,65 @@ def repo_excluded() -> tuple[set[str], set[str], set[str]]:
     return etfs, dl - {""}, boards
 
 
-def fetch_pool(base: str, etf_file: str | None) -> dict:
+#: exchanges whose `type=stock` rows are operating companies (NYSE Arca's are nearly all exchange-traded products)
+STOCK_EXCHANGES = {"NYSE", "NASDAQ", "NYSE American", "NYSE MKT", "AMEX"}
+#: a unit, warrant or right of a SPAC or an offering (not the common share)
+NOT_COMMON = re.compile(r"-(U|UN|WS|W|WT|R|RT)$")
+_ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def common_stock_row(row: dict, prefix: str) -> str | None:
+    """The row's symbol when it is a common stock on a stock exchange whose symbol starts with `prefix`, else None."""
+    sym = str(row.get("ticker") or "").upper()
+    if not sym.startswith(prefix) or not SYMBOL.fullmatch(sym) or NOT_COMMON.search(sym):
+        return None
+    if row.get("type") != "stock" or row.get("delisted") or row.get("breadth"):
+        return None
+    return sym if row.get("exchange") in STOCK_EXCHANGES else None
+
+
+def fetch_search_stocks(opener, base: str, pace_s: float = 0.2, limit: int = 50) -> tuple[set[str], int]:
+    """(every common stock of the symbol index, the requests it took): /api/ticker-search?type=stock by symbol prefix,
+    two letters first, one more letter wherever a prefix filled the answer (`limit` prefix rows: there may be more).
+    ⛔ PRODUCTION: at most 1/pace_s requests a second (5), anonymous (the public search; no cookie is sent before it)."""
+    out, n = set(), 0
+    todo = [a + b for a in _ALPHA for b in _ALPHA]
+    while todo:
+        q = todo.pop(0)
+        st, j = _http(opener, base, f"/api/ticker-search?{urllib.parse.urlencode({'q': q, 'limit': limit, 'type': 'stock'})}")
+        n += 1
+        if st != 200:
+            raise SystemExit(f"/api/ticker-search answered {st} for {q!r}: refusing a pool built from part of the index")
+        rows = j if isinstance(j, list) else (j or {}).get("results") or []
+        pre = [r for r in rows if str(r.get("ticker") or "").upper().startswith(q)]
+        for r in pre:
+            sym = common_stock_row(r, q)
+            if sym:
+                out.add(sym)
+        if len(pre) >= limit and len(q) < 5:
+            todo[0:0] = [q + c for c in _ALPHA]
+        time.sleep(pace_s)
+    return out, n
+
+
+def fetch_pool(base: str, etf_file: str | None, wide: bool = True) -> dict:
     """The new pool from production's own lists (THE POOL above); credentials from the environment, never printed."""
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     st, uni = _http(opener, base, "/api/ticker-universe")
     if st != 200 or not isinstance(uni, dict) or not uni.get("symbols"):
         raise SystemExit(f"/api/ticker-universe answered {st}")
+    etf, etf_src, email, pw = set(), "the symbol index's types", None, None
+    stocks, n_req = (fetch_search_stocks(opener, base) if wide else (None, 0))
     if etf_file:
         etf = {str(x).upper() for x in json.load(open(etf_file, encoding="utf-8"))}
         etf_src = f"file {os.path.basename(etf_file)}"
     else:
         email, pw = os.environ.get("BENCH_EMAIL"), os.environ.get("BENCH_PASSWORD")
-        if not (email and pw):
+        if not (email and pw) and wide:
+            email = None
+        elif not (email and pw):
             raise SystemExit("repool needs BENCH_EMAIL / BENCH_PASSWORD (the ETF list is signed-in) or --etf-file")
+    if not etf_file and email:
         st, _ = _http(opener, base, "/api/auth/login", {"email": email, "password": pw})
         if st != 200:
             raise SystemExit(f"sign-in refused ({st})")
@@ -267,11 +322,30 @@ def fetch_pool(base: str, etf_file: str | None) -> dict:
             raise SystemExit(f"/api/ticker-types/etf-index-symbols answered {st}: refusing a pool that cannot leave the funds out")
         etf = {str(x).upper() for x in j["symbols"]}
         etf_src = f"/api/ticker-types/etf-index-symbols ({len(etf)})"
+    if wide and not etf_file and not email and not stocks:
+        raise SystemExit("repool: no ETF list and an empty symbol index: refusing a pool that cannot leave the funds out")
     prebuilt, delisted, boards = repo_excluded()
-    tickers, dropped = build_pool(uni["symbols"], uni.get("pop") or [], etf | prebuilt, delisted, RIG_FIXED | boards)
-    return {"built": now(), "tickers": tickers, "universe": {"v": uni.get("v"), "symbols": len(uni["symbols"])}, "excluded": dropped,
-            "rule": f"/api/ticker-universe (cap_universe, $300M+) by liquidity rank, without ETFs and indexes ({etf_src} + "
-                    f"prebuilt_etfs.json), delisted names (delisted_tickers*.json) and the rig's fixed tickers"}
+    return assemble_pool(uni, stocks, etf | prebuilt, delisted, RIG_FIXED | boards, etf_src, n_req)
+
+
+def assemble_pool(uni: dict, stocks: set[str] | None, etf: set[str], delisted: set[str], fixed: set[str], etf_src: str, n_req: int = 0) -> dict:
+    """The pool: the cap universe (liquid first), then (wide) the symbol index's other common stocks A-Z. With `stocks`
+    given, a cap-universe name the index does not type as a common stock is left out with the funds. `wide` lists the
+    names that came from the index only (below the cap universe's $300M: the sweep report reads their p100s apart)."""
+    cap = [str(x).upper() for x in uni["symbols"]]
+    not_stock = set(cap) - stocks if stocks is not None else set()
+    tickers, dropped = build_pool(cap, uni.get("pop") or [], etf | not_stock, delisted, fixed)
+    extra = []
+    if stocks is not None:
+        have = set(cap)
+        more, d2 = build_pool(sorted(stocks - have), [], etf, delisted, fixed)
+        extra = more
+        dropped = {k: dropped[k] + d2[k] for k in dropped}
+    rule = (f"/api/ticker-universe (cap_universe, $300M+) by liquidity rank" + (", then every other common stock of /api/ticker-search "
+            f"(type=stock on NYSE/NASDAQ/NYSE American, no units/warrants/rights; {n_req} requests) A-Z" if stocks is not None else "")
+            + f", without ETFs and indexes ({etf_src} + prebuilt_etfs.json), delisted names (delisted_tickers*.json) and the rig's fixed tickers")
+    return {"built": now(), "tickers": tickers + extra, "wide": extra, "universe": {"v": uni.get("v"), "symbols": len(cap)},
+            "excluded": dropped, "rule": rule}
 
 
 def self_check() -> None:
@@ -297,6 +371,16 @@ def self_check() -> None:
     pool, dropped = build_pool(["ZZ", "AA", "SPY", "QQQ", "DEAD", "BB", "bad sym"], [0, 2, 1, 3, 9, 1, 0], {"QQQ"}, {"DEAD"}, {"SPY"})
     assert pool == ["BB", "AA", "ZZ"], pool
     assert dropped == {"etfOrIndex": 1, "delisted": 1, "rigFixed": 1, "notASymbol": 1}, dropped
+    # the wide pool: the cap universe first, then the index's other common stocks A-Z; a cap name the index does not type
+    # as a common stock leaves with the funds; units, warrants, Arca "stocks" and other prefixes never count
+    rows = [{"ticker": "ABC", "type": "stock", "exchange": "NASDAQ"}, {"ticker": "ABCD-WS", "type": "stock", "exchange": "NYSE"},
+            {"ticker": "ABYY", "type": "stock", "exchange": "NYSE Arca"}, {"ticker": "ABE", "type": "etf", "exchange": "NYSE"},
+            {"ticker": "XAB", "type": "stock", "exchange": "NYSE"}, {"ticker": "ABQ", "type": "stock", "exchange": "NYSE American"}]
+    assert [common_stock_row(r, "AB") for r in rows] == ["ABC", None, None, None, None, "ABQ"]
+    wp = assemble_pool({"symbols": ["BB", "AA", "FUND"], "pop": [1, 2, 3]}, {"AA", "BB", "ZZ", "CC", "SPY", "DEAD"}, set(), {"DEAD"}, {"SPY"}, "t")
+    assert wp["tickers"] == ["BB", "AA", "CC", "ZZ"] and wp["wide"] == ["CC", "ZZ"], wp
+    assert wp["excluded"]["etfOrIndex"] == 1 and wp["excluded"]["delisted"] == 1 and wp["excluded"]["rigFixed"] == 1, wp["excluded"]
+    assert assemble_pool({"symbols": ["AA"], "pop": [1]}, None, set(), set(), set(), "t")["wide"] == []
     print("ledger self-check: ok")
 
 
@@ -305,6 +389,7 @@ def main() -> int:
     ap.add_argument("cmd", nargs="?", choices=["show", "sync", "seed", "repool"])
     ap.add_argument("--dry", action="store_true", help="repool: print the new pool's counts, write nothing")
     ap.add_argument("--etf-file", default=None, help="repool: the ETF/index symbols as a JSON list (instead of signing in)")
+    ap.add_argument("--cap-only", action="store_true", help="repool: the cap universe alone (no symbol-index stocks)")
     ap.add_argument("--git-dir", default=None)
     ap.add_argument("--remote", default="origin")
     ap.add_argument("--local", default=None, help="the PC rig's used_tickers.json")
@@ -323,10 +408,10 @@ def main() -> int:
                               "free": len([t for t in pool if t.upper() not in u]), "poolBuilt": led.get("pool", {}).get("built")}))
             return 0
         if a.cmd == "repool":
-            pool = fetch_pool(os.environ.get("UCT_PROOF_BASE", "https://uctintelligence.com"), a.etf_file)
+            pool = fetch_pool(os.environ.get("UCT_PROOF_BASE", "https://uctintelligence.com"), a.etf_file, wide=not a.cap_only)
             sha, led = read(a.git_dir, a.remote)
             u = used(led)
-            summary = {"pool": len(pool["tickers"]), "excluded": pool["excluded"], "neverUsed": len([t for t in pool["tickers"] if t not in u]),
+            summary = {"pool": len(pool["tickers"]), "wide": len(pool.get("wide") or []), "excluded": pool["excluded"], "neverUsed": len([t for t in pool["tickers"] if t not in u]),
                        "previousPool": len((led.get("pool") or {}).get("tickers", [])), "runs": len(led.get("runs", []))}
             print(json.dumps(summary))
             if a.dry:

@@ -101,6 +101,7 @@ def allocate(sel: list[dict], led: dict, sweep: str, reuse_after_days=REUSE_AFTE
     same sweep against the same ledger draws the same names. NEVER-USED tickers first; then (reuse_after_days not
     None) tickers whose every run is older than that; refuses rather than reuse a recent one. Each pass's pick names
     its reused tickers (`reused`), and so does its ledger run."""
+    wide_pool = {str(x).upper() for x in ((led.get("pool") or {}).get("wide") or [])}
     ever = L.used(led, None)
     recent = ever if reuse_after_days is None else L.used(led, reuse_after_days)
     pool = [t.upper() for t in dict.fromkeys((led.get("pool") or {}).get("tickers", []))]
@@ -120,7 +121,9 @@ def allocate(sel: list[dict], led: dict, sweep: str, reuse_after_days=REUSE_AFTE
         lst, typed = free[k:k + p["list"]], free[k + p["list"]:k + p["list"] + p["typed"]]
         k += p["list"] + p["typed"]
         reused = [t for t in lst + typed if t in ever]
-        picks[p["name"]] = {"list": lst, "typed": typed, "reused": reused}
+        # (2026-11-28, the wide pool) the names below the cap universe's $300M (ledger `pool.wide`): graded apart too
+        wide = [t for t in lst + typed if t in wide_pool]
+        picks[p["name"]] = {"list": lst, "typed": typed, "reused": reused, **({"wide": wide} if wide else {})}
         run = {"id": f"cloud/{sweep}/{p['name']}", "at": at, "source": "cloud", "tickers": lst + typed}
         if reused:
             run["reused"] = reused
@@ -169,6 +172,8 @@ def build(args, led: dict) -> tuple[dict, dict]:
             extra.append("--typed=" + ",".join(seq))
         if pk.get("reused"):
             extra.append("--reused=" + ",".join(pk["reused"]))   # the rig records them; grade.py grades them apart
+        if pk.get("wide"):
+            extra.append("--wide-pool=" + ",".join(pk["wide"]))   # sub-$300M names: grade.py's '<$300M' rows
         if p["kind"] == "tabs":
             extra.append(f"--tab-suffix={re.sub(r'[^0-9A-Za-z]', '', args.sweep_id)[-10:]}{p['zoom']}")
         # --cpu-profile=i,j: a CPU profile of those switches, written beside the record as <name>.flip<i>.cpuprofile and
@@ -256,6 +261,19 @@ def self_check() -> None:
         raise AssertionError("an exhausted pool was not refused")
     except SystemExit as e:
         assert "REFUSED" in str(e)
+    # THE WIDE POOL: a pick names its sub-$300M names (the ledger's pool.wide) and the rig is told them
+    ledw = L.empty()
+    ledw["pool"]["tickers"] = [f"W{i:04d}" for i in range(900)]
+    ledw["pool"]["wide"] = [f"W{i:04d}" for i in range(450, 900)]
+    A.sweep_id = "w1"
+    planw, _ = build(A, ledw)
+    wset = set(ledw["pool"]["wide"])
+    for p in planw["passes"].values():
+        picked = p["tickers"]["list"] + p["tickers"]["typed"]
+        assert p["tickers"].get("wide", []) == [t for t in picked if t in wset], p["tickers"]
+        if p["tickers"].get("wide"):
+            assert any(a == "--wide-pool=" + ",".join(p["tickers"]["wide"]) for a in p["args"]), "the rig is not told the sub-$300M names"
+    assert any(p["tickers"].get("wide") for p in planw["passes"].values()), "no pass drew a sub-$300M name from a pool half of them"
     # THE REUSE RULE: never-used names first; then names whose every run is older than the window, each pass naming
     # the ones it reuses (and its ledger run too); a name used inside the window is never handed out
     old = "2026-01-01T00:00:00+00:00"
