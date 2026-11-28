@@ -1241,6 +1241,11 @@ def main():
     except Exception as e:
         log.warning(f"chart-iq pack backup did not start (non-fatal): {e}")
     _start_deep_history_warm()
+    try:
+        from api.services import history_proof_backfill as _hpb   # #3053: flag-gated, worker-only, resumable
+        _hpb.start_background()
+    except Exception as e:
+        log.warning(f"history proof backfill did not start (non-fatal): {e}")
     _start_massive_ws()
     _start_keepwarm()
     # Global history pre-warm (instant-charts Phase 5): sweep every symbol's sealed D/W/M

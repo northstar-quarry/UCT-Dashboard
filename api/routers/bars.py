@@ -1954,7 +1954,10 @@ def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
             # stored", and that answer was stamped sealed + immutable for a year: the client held a short D/W/M
             # history as the complete one (a short chart; `historyComplete` read complete). Until the store is KNOWN
             # to reach the series' start the answer is `partial` (no-store, marked), and the worker starts its backfill.
-            if not partial and not _history_known_complete(sym, tfu):
+            # ⛔ (review of #3053) BEHIND A FLAG until the proof backfill (`history_proof_backfill`) has proven >= 99% of
+            # the stored series: unproven, a young listing would answer partial (and be re-asked) until its own warm.
+            if (not partial and os.environ.get("BARS_HISTORY_PARTIAL_UNTIL_DEEP") == "1"
+                    and not _history_known_complete(sym, tfu)):
                 partial = True
                 _kick_history_backfill(sym, tfu)
     except Exception:
