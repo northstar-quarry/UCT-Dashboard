@@ -11,7 +11,7 @@ from api.services import bars_cpu_pin as pin
 
 @pytest.fixture
 def box(monkeypatch, tmp_path):
-    """A fake 4-CPU box (cores 0/2 and 1/3 are hyperthread siblings), fake locks, recorded affinity calls."""
+    """A fake 4-CPU box (cpus 0/1 and 2/3 are hyperthread siblings of one core each), fake locks, recorded calls."""
     held = set()
     calls = []
 
@@ -28,7 +28,7 @@ def box(monkeypatch, tmp_path):
         held.add(path)
         return _Fh(path)
 
-    sib = {0: [0, 2], 2: [0, 2], 1: [1, 3], 3: [1, 3]}
+    sib = {0: [0, 1], 1: [0, 1], 2: [2, 3], 3: [2, 3]}
     monkeypatch.setenv("BARS_API_ENABLED", "1")
     monkeypatch.delenv("BARS_API_PIN_CPUS", raising=False)
     monkeypatch.setattr(pin, "_try_lock", try_lock)
@@ -53,7 +53,7 @@ def test_each_process_gets_its_own_cpu_physical_cores_first(box):
     for _ in range(4):
         _new_process()
         got.append(pin.pin_this_process(box["dir"])["cpu"])
-    assert got == [0, 1, 2, 3], "first threads of cores 0 and 1, then their siblings 2 and 3"
+    assert got == [0, 2, 1, 3], "the first thread of each core (0, 2), then their siblings (1, 3)"
     assert len(set(got)) == 4 and not pin.STATE["shared"]
 
 
