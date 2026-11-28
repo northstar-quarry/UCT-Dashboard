@@ -13,7 +13,8 @@ its own environment, once at boot, and logs one line:
 
 The imports run in a CHILD process (`sys.executable`, this process's environment) on a daemon thread, so the boot
 neither waits for them nor pays their memory (pandas + yfinance are ~100 MB) in a process that may never use them.
-`NATIVE_IMPORT_CHECK_DISABLED=1` skips it.
+`NATIVE_IMPORT_CHECK_DISABLED=1` skips it. Started by worker and bars-api only (the yfinance users); never by web,
+whose memory is tight and which does not run the provider fallback chain for the bars tier.
 """
 from __future__ import annotations
 

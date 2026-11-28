@@ -50,7 +50,10 @@ def test_it_starts_once_per_process_and_can_be_switched_off(monkeypatch, capsys)
     assert "[native-imports] ok: json [service=t]" in out, out
 
 
-def test_every_service_boot_starts_it():
+def test_the_bars_services_boot_starts_it_and_web_does_not():
+    # worker + bars-api are the yfinance users (the deep graft, the intraday fallback); web is not, and its memory is
+    # tight (review of #3116): it never spawns the check
     root = pathlib.Path(__file__).resolve().parents[1]
-    for rel, svc in (("api/worker_main.py", "worker"), ("api/bars_api_main.py", "bars-api"), ("api/main.py", "web")):
+    for rel, svc in (("api/worker_main.py", "worker"), ("api/bars_api_main.py", "bars-api")):
         assert f'native_import_check.start_once("{svc}")' in (root / rel).read_text(encoding="utf-8"), rel
+    assert "native_import_check" not in (root / "api/main.py").read_text(encoding="utf-8")
