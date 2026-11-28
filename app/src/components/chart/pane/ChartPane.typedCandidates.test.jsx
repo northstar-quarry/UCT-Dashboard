@@ -16,7 +16,9 @@ const legacyWarm = vi.fn()
 const lakeJoined = vi.fn(() => Promise.resolve(false))
 const heldRows = vi.fn(() => 0)
 const poolWarm = vi.fn()
-vi.mock('../../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), warmTypedSymbol: (...a) => storeWarm(...a), warmTypedCandidates: (...a) => poolWarm(...a), lakeJoined: (...a) => lakeJoined(...a), heldRows: (...a) => heldRows(...a) }))
+const deepJoined = vi.fn(() => Promise.resolve(true))
+const deepPending = vi.fn(() => false)
+vi.mock('../../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), warmTypedSymbol: (...a) => storeWarm(...a), warmTypedCandidates: (...a) => poolWarm(...a), lakeJoined: (...a) => lakeJoined(...a), heldRows: (...a) => heldRows(...a), deepJoinedFor: (...a) => deepJoined(...a), deepPending: (...a) => deepPending(...a) }))
 vi.mock('../../../utils/prefetchBars', async (orig) => ({ ...(await orig()), warmTypedSymbol: (...a) => legacyWarm(...a) }))
 vi.mock('../barStoreSwitch', () => ({ BARSTORE: true }))
 const published = vi.hoisted(() => [])
@@ -149,14 +151,45 @@ test('at a member date the typed warm asks the dated need (rows back through the
   expect(cover).toBeGreaterThan(COVER_ROWS * 5)
 })
 
-// (item 3) ...and the hidden pane is told the typed symbol only on rows that cover the DATED view: a cover page (1,100 rows,
-// enough for the view's span) does not reach 1/3/2006, so the pane waits (for the join) instead of preparing a short shadow
-test('at a member date the hidden pane is not told the typed symbol on a cover page short of the date; without a date it is', async () => {
+// (item 3; review of #3093) ...and the hidden pane is told the typed symbol only on rows that cover the DATED view. On D the
+// lake carries nothing (lakeJoined resolves false AT ONCE, as in production): the pane waits for the DEEP join, then tells
+// it when the rows cover the view or nothing more is coming; a join that timed out still short tells nothing
+test('at a member date on D the hidden pane is told only after the deep join lands with covering rows (lakeJoined resolves at once)', async () => {
+  const { PaintMemberContext, noteMemberView } = await import('../paintLog')
+  const { noteMemberDate } = await import('../viewDate')
+  let rows = 1100, more = true, landDeep = null
+  heldRows.mockImplementation(() => rows)
+  lakeJoined.mockImplementation(() => Promise.resolve(false))                 // production on D: no lake, resolves at once
+  deepJoined.mockImplementation(() => new Promise((r) => { landDeep = r }))
+  deepPending.mockImplementation(() => more)
+  storeWarm.mockImplementation(() => Promise.resolve('warm'))
+  const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve() }
+  const member = {}
+  noteMemberView(member, 131)
+  noteMemberDate(member, { rightMs: Date.parse('2006-01-03T12:00:00Z'), offset: 0.5, width: 131, tf: 'D' })
+  published.length = 0
+  render(<PaintMemberContext.Provider value={member}><ChartPane sym="NVDA" tf="D" onTfChange={() => {}} onSymbolChange={vi.fn()} /></PaintMemberContext.Provider>)
+  chartSearch().onTypedCandidates(['SBGI'])
+  await flush()
+  const told = () => published.some(([c, t]) => c === 'NVDA' && t === 'SBGI')
+  expect(told(), 'told on the cover page before the deep join').toBe(false)
+  expect(landDeep, 'non-vacuity: the pane waits on the deep join').toBeTypeOf('function')
+  rows = 7922; more = false                                                   // the deep join lands: back through 2006
+  landDeep(true)
+  await flush()
+  expect(told()).toBe(true)
+  heldRows.mockImplementation(() => 0); lakeJoined.mockImplementation(() => Promise.resolve(false))
+  deepJoined.mockImplementation(() => Promise.resolve(true)); deepPending.mockImplementation(() => false)
+})
+test('...a deep join that timed out still short of the date tells nothing; CONTROL without a date the cover page is told at once', async () => {
   const { PaintMemberContext, noteMemberView } = await import('../paintLog')
   const { noteMemberDate } = await import('../viewDate')
   heldRows.mockImplementation(() => 1100)
-  lakeJoined.mockImplementation(() => new Promise(() => {}))   // the join still out
+  lakeJoined.mockImplementation(() => Promise.resolve(false))
+  deepJoined.mockImplementation(() => Promise.resolve(false))                 // timed out
+  deepPending.mockImplementation(() => true)                                  // still due
   storeWarm.mockImplementation(() => Promise.resolve('warm'))
+  const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve() }
   const run = async (dated) => {
     published.length = 0
     const member = {}
@@ -164,12 +197,11 @@ test('at a member date the hidden pane is not told the typed symbol on a cover p
     if (dated) noteMemberDate(member, { rightMs: Date.parse('2006-01-03T12:00:00Z'), offset: 0.5, width: 131, tf: 'D' })
     const v = render(<PaintMemberContext.Provider value={member}><ChartPane sym="NVDA" tf="D" onTfChange={() => {}} onSymbolChange={vi.fn()} /></PaintMemberContext.Provider>)
     chartSearch().onTypedCandidates(['SBGI'])
-    for (let i = 0; i < 10; i++) await Promise.resolve()
+    await flush()
     v.unmount()
     return published.some(([c, t]) => c === 'NVDA' && t === 'SBGI')
   }
-  expect(await run(true), 'told on a page short of the date').toBe(false)
+  expect(await run(true), 'told on a page short of the date after a timed-out join').toBe(false)
   expect(await run(false), 'CONTROL: no date, the page covers the view').toBe(true)
-  heldRows.mockImplementation(() => 0); lakeJoined.mockImplementation(() => Promise.resolve(false))
+  heldRows.mockImplementation(() => 0); deepJoined.mockImplementation(() => Promise.resolve(true)); deepPending.mockImplementation(() => false)
 })
-

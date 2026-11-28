@@ -432,7 +432,9 @@ export function createNetwork({
     const wanted = barsCountFor(r.key, { depth: Math.max(r.depth, s.depthFloor || 0), session, cover: r.cover })
     const split = _splitFor(r, p)
     let bars = split ? Math.min(wanted, dateCoverFor(p.tf, r.cover)) : wanted
-    if (split && coverPage) bars = Math.min(wanted, Math.max(dateCoverFor(p.tf, r.cover), r.cover || 0, dateCoverMaxFor(p.tf)))
+    // ⛔ (review of #3093) THE COVER PAGE IS ONE ORIGIN PAGE, NEVER MORE THAN DATE_COVER_MAX: a dated view's need (every row
+    // back to its date: up to the full depth on an edge miss) is brought by the deep join, which the dated hold waits for
+    if (split && coverPage) bars = Math.min(wanted, dateCoverMaxFor(p.tf))
     // ⭐⭐ (2026-11-27, approved: the server-tail numbers) THE COVERING DAILY PAGE COMES FROM THE EDGE. A view's cover asked
     // of the origin is a 2,000-row sqlite read and JSON build: 18-275 ms of server work on a cold name (bars-api
     // Server-Timing, production), behind a 76-96 ms network floor. The deep sealed history is edge-cached (br, HIT in
@@ -1614,7 +1616,9 @@ export function createNetwork({
       if (signal?.aborted) return Promise.resolve({ aborted: true })
       const r = _rec(key)
       r.depth = Math.max(r.depth, depth || 0)
-      r.cover = Math.max(r.cover || 0, Number.isFinite(cover) ? cover : 0)
+      // (review of #3093) a D/W/M key's cover never sticks beyond one page (the deep join brings the rest of a dated need)
+      const _c = Number.isFinite(cover) ? cover : 0
+      r.cover = Math.max(r.cover || 0, isDateTf(parseKey(key)?.tf) ? Math.min(_c, dateCoverMaxFor(parseKey(key).tf)) : _c)
       if (!r.sessions.size) r.sessions.set(session, 0)
       // A key a chart is subscribed to is LIVE: a one-shot ask of it rides the chart's rank and
       // never goes out as a shed-able `&warm=1` warm.

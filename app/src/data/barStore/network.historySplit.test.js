@@ -400,6 +400,20 @@ describe('BarStore D/W/M split: tail from the origin, deep sealed history from t
     expect(w.net.cutShort(w.key), 'rows above the cut are a chart').toBe(false)
   })
 
+  // (review of #3093) A DATED NEED NEVER WIDENS THE COVER PAGE: a typed warm at a member date asks a cover of every row
+  // back to the date (5,700 rows on D for 1/3/2006); the cover page stays one origin page (DATE_COVER_MAX), the deep join
+  // brings the rest
+  it('a dated cover (5,700 rows) asks one cover page of DATE_COVER_MAX rows, never the dated need', async () => {
+    const { EDGE_FALLBACK_MS, EDGE_HOLD_LOOK_MS } = await import('./network')
+    const w = world({ history: 'hang', pin: false })
+    w.net.fetchOnce(w.key, { depth: w.depth, cover: 5700, warm: true })
+    await vi.advanceTimersByTimeAsync(EDGE_FALLBACK_MS * 2)
+    w.registry.acquire(w.key, { display: true })
+    await vi.advanceTimersByTimeAsync(EDGE_HOLD_LOOK_MS + 20)
+    expect(coverTails(w), 'non-vacuity: the cover page went out').toHaveLength(1)
+    expect(Math.max(...tailBars(w)), JSON.stringify(tailBars(w))).toBeLessThanOrEqual(dateCoverMaxFor('D'))
+  })
+
   // ⛔ (review of #3034; the owner: a short chart must be impossible) THE HANG GUARD'S LAST LOOK
   it('coverNow: a cut D key still at EDGE_TAIL_BARS whose cover never went out asks it at once, and only once', async () => {
     const { EDGE_FALLBACK_MS, EDGE_TAIL_BARS } = await import('./network')
