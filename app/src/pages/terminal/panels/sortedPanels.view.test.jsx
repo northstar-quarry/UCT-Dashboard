@@ -14,6 +14,7 @@ import jsonFetcher from '../../../utils/jsonFetcher'
 import { PanelListContext } from '../../../components/terminal'
 import InsiderPanel from './InsiderPanel'
 import { ViewHost, savedView } from '../__tests__/panelViewHarness'
+import { proveColumnsMenu } from '../__tests__/columnsMenuProbe'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const SORTED = ['BreakoutPanel', 'EarningsReactionsPanel', 'GroupDrillPanel', 'InsiderClustersPanel', 'InsiderPanel',
@@ -24,6 +25,13 @@ describe('the panels that sort keep the sort in their view', () => {
     const src = fs.readFileSync(path.join(HERE, `${name}.jsx`), 'utf8')
     expect(src).toMatch(/usePanelSort\(|usePanelSortSlot\(|usePanelView\(/)
     expect(src).not.toMatch(/\[sort, setSort\] = useState\(/)
+  })
+  // Polish pass 3: every one of them (and TOPF, whose order is a command argument) also carries the shared
+  // Columns menu over its own sort.
+  it.each([...SORTED, 'TopFlowPanel'])('%s carries the shared Columns menu', (name) => {
+    const src = fs.readFileSync(path.join(HERE, `${name}.jsx`), 'utf8')
+    expect(src).toMatch(/usePanelColumns\(/)
+    expect(src).toMatch(/<PanelColumns /)
   })
 })
 
@@ -59,6 +67,12 @@ describe('INS keeps its sort with the board', () => {
     renderIns(saved)
     await screen.findByTestId('terminal-insider-table')
     expect(syms()).toEqual(['AMD', 'NVDA'])
+    expect(screen.getByTestId('terminal-insider-sort-date').closest('th').getAttribute('aria-sort')).toBe('descending')
+  })
+  it('the Columns menu (polish pass 3): a hidden column and the sort survive a remount', async () => {
+    await proveColumnsMenu({ mount: (saved) => renderIns(saved), prefix: 'terminal-insider', tableId: 'terminal-insider-table',
+      required: 'sym', hide: 'shares', hideLabel: 'Shares', sortClick: 'terminal-insider-sort-date',
+      expectView: { sort: { key: 'date', dir: 'desc' }, cols: { hidden: ['shares'] } } })
     expect(screen.getByTestId('terminal-insider-sort-date').closest('th').getAttribute('aria-sort')).toBe('descending')
   })
 })

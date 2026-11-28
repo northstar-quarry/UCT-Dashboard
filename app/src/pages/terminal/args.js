@@ -150,6 +150,11 @@ export const GEX_DTE_WORDS = Object.freeze({
   WEEK: 'week', WEEKLY: 'week', '7D': 'week',
   MONTH: 'month', MONTHLY: 'month', '30D': 'month',
 })
+// Polish pass 3 (2026-11-28): a copy of panels/gexModel.js GEX_BASIS_ARG_WORDS (args.flowPanels.test.js pins it)
+export const GEX_BASIS_WORDS = Object.freeze({
+  NAIVE: 'naive',
+  AWARE: 'aware', TRADEAWARE: 'aware', 'TRADE-AWARE': 'aware', ADJUSTED: 'aware',
+})
 export const DP_VIEW_WORDS = Object.freeze({
   LAST: 'last', '1D': 'last', YESTERDAY: 'last',
   '5D': 'week', WEEK: 'week',
@@ -707,6 +712,16 @@ export const ARG_KINDS = {
     },
     describe: (v) => ({ '0dte': 'options expiring today', week: 'the next 7 days of expiries', month: 'the next 30 days of expiries',
       all: 'the next 180 days of expiries' })[v] || v,
+  },
+  /** GEX's basis (panels/gexModel.js GEX_BASIS_ARG_WORDS; pinned by args.flowPanels.test.js): naive, the default, or
+   *  trade-aware (each strike signed from bought and sold flow). */
+  gexBasis: {
+    takes: 'a basis (NAIVE or AWARE)',
+    parse: (tok) => {
+      const key = String(tok ?? '').trim().toUpperCase()
+      return Object.prototype.hasOwnProperty.call(GEX_BASIS_WORDS, key) ? GEX_BASIS_WORDS[key] : null
+    },
+    describe: (v) => ({ naive: 'the naive basis (dealers short all open interest)', aware: 'the trade-aware basis (signed from bought and sold flow)' })[v] || v,
   },
   /** DP's sessions (panels/darkPoolModel.js DP_VIEW_ARG_WORDS; pinned by args.flowPanels.test.js). */
   dpView: {

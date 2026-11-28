@@ -50,6 +50,7 @@ _LABELS: dict[str, tuple[str, str]] = {
     "fetch":            ("cold",     "this request is the designated upstream fetcher"),
     "inflight-wait":    ("cold",     "waited on another request's in-flight fetch"),
     "cold-bg":          ("cold",     "cold symbol: background fetch spawned, empty/no_data answered"),
+    "cold-wait":        ("cold",     "cold symbol: waited briefly on its own background fetch and served the rows it wrote"),
     # ── api/routers/bars.py ────────────────────────────────────────────────────
     "entry":            ("miss",     "router entry default"),
     "breadth":          ("route",    "breadth series routed through /api/bars"),
