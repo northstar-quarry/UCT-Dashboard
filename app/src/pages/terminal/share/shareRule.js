@@ -81,7 +81,10 @@ const CLASS_CODES = {
     // public domain"; FRED is refused there and in the register's FRED section). Several agencies
     // REQUIRE their notice wherever the data is shown: each panel marks its credit lines
     // `data-share-notice`, and shareRead carries them, whole, into every picture and file.
-    'ECON', 'LIQ', 'OIL'],
+    'ECON', 'LIQ', 'OIL',
+    // ECOS (2026-11-28): any one of the same econ service's series, charted, with its agency's notice marked
+    // `data-share-notice` like ECON, LIQ and OIL (same registry rows, same class).
+    'ECOS'],
   // The trading team's archive, or numbers worked out from its calls.
   team: ['WHO', 'HIS', 'CHK'],
   // UCT's own analytics over licensed prices: ranks, returns over a window, breadth, regime.
@@ -89,7 +92,16 @@ const CLASS_CODES = {
     'SCTR', 'H52', 'RSS', 'PCHG', 'TROT', 'IDAY', 'UNVOL',
     // GRP is PCHG's changes joined with the RS rank and the confluence board for one group: UCT's
     // own analytics over licensed prices (and flow), so it is not shared by default.
-    'GRP'],
+    'GRP',
+    // GEX (C8): UCT's gamma arithmetic over the licensed Massive options chain (register rows T-77, N-10).
+    'GEX',
+    // CAP: SEC share counts valued at UCT's stored (licensed) closes, a UCT calculation. CIQ: UCT's pattern engine
+    // over licensed daily bars. NHNL: breadth counts over licensed prices, like H52 (2026-11-28).
+    'CAP', 'CIQ', 'NHNL',
+    // Polish pass 2 (2026-11-28), each read off its panel's own source line: worked out by UCT from its stored
+    // (licensed) daily prices and volumes (STAT, VFP, FCTX, SETH, MKTH, SEASB, EVST), from the breadth history built
+    // over them (ANLG), or, like GRP and CAP, SEC figures beside breadth and valuation from those closes (GRPS).
+    'STAT', 'VFP', 'FCTX', 'SETH', 'MKTH', 'SEASB', 'EVST', 'ANLG', 'GRPS'],
   // Vendor or third-party values shown as they came, or a list that mixes them in (a live price
   // beside the member's own alert, a quote beside a watchlist name).
   vendor: ['CAL', 'ERN', 'EMOV', 'DES', 'GP', 'CN', 'CATS', 'MOVE', 'FA', 'EE', 'EEH', 'ANR', 'OWN', 'PPL', 'TRAN', 'MB',
@@ -99,7 +111,24 @@ const CLASS_CODES = {
     // ERNS: a vendor's earnings calendar and results beside UCT's priced and past moves. CEOS: phrases
     // taken from third-party earnings-call transcripts. SHINT, SHRTS: FINRA short interest and short
     // volume licensed through the market-data vendor for display to members (register rows T-93, T-94).
-    'ERNS', 'CEOS', 'SHINT', 'SHRTS'],
+    'ERNS', 'CEOS', 'SHINT', 'SHRTS',
+    // DP (C8): off-exchange prints from the SIP through Massive, shown as stored (register rows T-30, T-31: R / LA).
+    'DP',
+    // DLST: the delisted registry, the market-data provider's reference data (names, dates, sectors) as it came
+    // (2026-11-28).
+    'DLST',
+    // Polish pass 2 (2026-11-28), each read off its panel's own source line: Financial Modeling Prep as it came (MNA,
+    // IDXC, SEG), Finnhub and FMP IPO calendars (IPO), Massive reference data (DVD, CACT), the FMP consensus as UCT
+    // snapshots it (EEHSC) and the FMP / Finnhub earnings results UCT holds (ERNSC), shown with their raises, cuts,
+    // beats and misses; TIDEH, the flow tape's licensed prints by day (TIDE's class).
+    'MNA', 'IDXC', 'SEG', 'IPO', 'DVD', 'CACT', 'EEHSC', 'ERNSC', 'TIDEH'],
+  // ⛔ LEFT UNREVIEWED ON PURPOSE (not shared; shareRule.test.js pins them), each mixing a public source with
+  // a licensed, unknown or third-party one, or waiting on the register: PUBR (USAspending is U, T-100;
+  // ClinicalTrials.gov is LA, T-101; only its FDA and lobbying sections are A, T-102 and T-103), FUND (SEC
+  // figures, but its valuation rows divide by UCT's licensed closes), FED (the Board's and the New York Fed's
+  // pages are A, T-97 and T-98, beside headlines from the licensed news wire and the economic calendar CAL shows, vendor class),
+  // MKTS (Treasury yields beside third-party quotes), OIC (the vendor's open interest), UNEWS and UCN (the
+  // licensed news wire, left with the rule that kept UNEWS out).
 }
 
 /** `code -> class`, for every function whose panel has been read and classed. */

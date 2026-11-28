@@ -31,6 +31,7 @@ from api.services import held_build
 
 _STATUS = re.compile(r"\bstatus (\d{3})\b")
 _REFUSED = (401, 402, 403, 404)
+_DISK_KEY = re.compile(r"^[A-Z0-9][A-Z0-9.\-]{0,11}$")
 _UNIVERSE_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "cap_universe.json")
 
 
@@ -58,25 +59,99 @@ def held_name(sym: str) -> Optional[str]:
     return name.strip() if isinstance(name, str) and name.strip() else None
 
 
+def kept_path(dirname: str, name: str) -> Optional[str]:
+    """`<DATA_DIR>/<dirname>/<name>`, or None when the data directory is not there (a laptop, a test without one)."""
+    base = os.environ.get("DATA_DIR", "/data")
+    return os.path.join(base, dirname, name) if os.path.isdir(base) else None
+
+
+def keep_json(dirname: str, name: str, doc: dict) -> bool:
+    """Write `doc` to `kept_path(dirname, name)` atomically. False when it could not be written; never raises."""
+    path = kept_path(dirname, name)
+    if not path:
+        return False
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+        os.replace(tmp, path)
+        return True
+    except Exception:  # noqa: BLE001 -- a copy not kept costs a re-read, never a wrong answer
+        return False
+
+
+def read_kept_json(dirname: str, name: str) -> Optional[dict]:
+    """The kept document, or None (absent, unreadable, not an object)."""
+    path = kept_path(dirname, name)
+    if not path or not os.path.exists(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def prune_kept(dirname: str, max_age_s: float, now: Optional[float] = None, *, everything: bool = False) -> int:
+    """Delete the `.json` copies in `<DATA_DIR>/<dirname>` last written more than `max_age_s` ago (all of them
+    with `everything`, for tests). Returns how many; never raises."""
+    import time as _t
+    now = _t.time() if now is None else now
+    base = os.environ.get("DATA_DIR", "/data")
+    d = os.path.join(base, dirname)
+    try:
+        entries = os.listdir(d)
+    except OSError:
+        return 0
+    gone = 0
+    for f in entries:
+        path = os.path.join(d, f)
+        try:
+            if f.endswith(".json") and (everything or now - os.path.getmtime(path) > max_age_s):
+                os.remove(path)
+                gone += 1
+        except OSError:
+            pass
+    return gone
+
+
 class KeyedHeld:
     def __init__(self, name: str, build_for: Callable[[Any], Callable[[Optional[dict]], tuple[dict, str]]],
                  due: Callable[[dict, float], bool], *, max_keys: int = 64, wait_s: float = held_build.WAIT_S,
-                 valid: Optional[Callable[[dict], bool]] = None):
+                 valid: Optional[Callable[[dict], bool]] = None, disk_dir: Optional[str] = None):
+        """`disk_dir` (optional): each key's answer is also kept on this server's disk at
+        `<DATA_DIR>/<disk_dir>/<key>.json` (`held_build.HeldBuild`'s own copy, looked for once per process),
+        so a restart serves it at once and refreshes it as `due` says. Only a key made of capitals, digits,
+        dots and hyphens (a ticker) is kept; any other key is held in memory only."""
         self.name = name
         self._build_for = build_for
         self._due = due
         self._max = max(1, int(max_keys))
         self._wait_s = wait_s
         self._valid = valid
+        self._disk_dir = disk_dir
         self._lock = threading.Lock()
         self._held: "OrderedDict[Any, held_build.HeldBuild]" = OrderedDict()
+
+    def _disk_for(self, key) -> Optional[tuple[str, str]]:
+        if not self._disk_dir or not isinstance(key, str) or not _DISK_KEY.match(key):
+            return None
+        return (self._disk_dir, f"{key}.json")
+
+    def disk_path(self, key) -> Optional[str]:
+        """Where `key`'s copy is kept, or None (no disk for this key, or no data directory)."""
+        d = self._disk_for(key)
+        base = os.environ.get("DATA_DIR", "/data")
+        return os.path.join(base, d[0], d[1]) if d and os.path.isdir(base) else None
 
     def _one(self, key) -> held_build.HeldBuild:
         with self._lock:
             hb = self._held.get(key)
             if hb is None:
                 hb = held_build.HeldBuild(f"{self.name}-{key}", self._build_for(key), self._due,
-                                          wait_s=self._wait_s, valid=self._valid)
+                                          wait_s=self._wait_s, valid=self._valid, disk=self._disk_for(key))
                 self._held[key] = hb
                 while len(self._held) > self._max:
                     self._held.popitem(last=False)
@@ -99,6 +174,13 @@ class KeyedHeld:
     def reset(self) -> None:
         with self._lock:
             self._held.clear()
+
+    def drain_key(self, key, timeout: float) -> None:
+        """Wait (at most `timeout`) for the build of `key` in flight, if any. Starts nothing."""
+        with self._lock:
+            hb = self._held.get(key)
+        if hb is not None:
+            hb.drain(timeout)
 
     def drain(self, timeout: float = 5.0) -> None:
         with self._lock:

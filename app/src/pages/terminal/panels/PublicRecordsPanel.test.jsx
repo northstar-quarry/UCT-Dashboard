@@ -24,6 +24,8 @@ import jsonFetcher from '../../../utils/jsonFetcher'
 import { PanelFreshnessContext, PanelListContext, TerminalPanelContext } from '../../../components/terminal'
 import PublicRecordsPanel from './PublicRecordsPanel'
 import { pubrUrl } from './publicRecordsModel'
+import { readTableSlot, writeTableSlot } from './PublicRecordsPanel'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
 import { colourLiteralsIn } from '../__tests__/themeScope'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
@@ -80,13 +82,14 @@ function serve(routes) {
     return hit instanceof Error ? Promise.reject(hit) : Promise.resolve(hit)
   })
 }
-function renderPanel(props = { sym: 'QQZA' }, { code = null, rerun = vi.fn(), setFreshness = vi.fn() } = {}) {
+function renderPanel(props = { sym: 'QQZA' }, { code = null, rerun = vi.fn(), setFreshness = vi.fn(), saved = null } = {}) {
+  const panel = saved ? <ViewHost saved={saved}><PublicRecordsPanel {...props} /></ViewHost> : <PublicRecordsPanel {...props} />
   const view = render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <PanelFreshnessContext.Provider value={setFreshness}>
         <PanelListContext.Provider value={{ open: vi.fn(), run: vi.fn(), rerun, publish: vi.fn(), publishRows: vi.fn() }}>
-          {code ? <TerminalPanelContext.Provider value={{ code, density: 'comfortable', inset: true }}><PublicRecordsPanel {...props} /></TerminalPanelContext.Provider>
-            : <PublicRecordsPanel {...props} />}
+          {code ? <TerminalPanelContext.Provider value={{ code, density: 'comfortable', inset: true }}>{panel}</TerminalPanelContext.Provider>
+            : panel}
         </PanelListContext.Provider>
       </PanelFreshnessContext.Provider>
     </SWRConfig>,
@@ -347,5 +350,42 @@ describe('PUBR accessibility', () => {
     const failed = renderPanel()
     await screen.findByTestId('terminal-pubr-error')
     await expectNoAxeViolations(failed.container)
+  })
+})
+
+describe('PUBR tables sort and pick columns, each on its own, kept with the board (polish pass 2)', () => {
+  const titles = (id) => within(screen.getByTestId(id)).getAllByTestId('terminal-pubr-trial').map((r) => r.querySelector('a').textContent)
+  const heads = (id) => within(screen.getByTestId(id)).getAllByRole('columnheader').map((h) => h.textContent)
+  it('the slot text reads back; a malformed one reads as the default', () => {
+    expect(writeTableSlot({ key: 'date', dir: 'asc' }, ['phase'])).toBe('date|asc;phase')
+    expect(writeTableSlot(null, [])).toBe('')
+    expect(readTableSlot('date|asc;phase')).toEqual({ sort: { key: 'date', dir: 'asc' }, hidden: ['phase'] })
+    expect(readTableSlot(';enrollment')).toEqual({ sort: null, hidden: ['enrollment'] })
+    expect(readTableSlot('date|sideways')).toEqual({ sort: null, hidden: [] })
+  })
+
+  it("each table's own order is the default; a sort and a hidden column survive a remount and touch only that table", async () => {
+    serve({ [URL]: BODY() })
+    const saved = savedView()
+    renderPanel({ sym: 'QQZA', view: 'trials' }, { saved })
+    await screen.findByTestId('terminal-pubr-trials-table')
+    expect(titles('terminal-pubr-trials-table')).toEqual(['Lantern oil study 1', 'Lantern oil study 2', 'Lantern oil study 3', 'Lantern oil study 4'])
+    expect(saved.view).toBeNull()
+    fireEvent.click(screen.getByTestId('terminal-pubr-trials-sort-trial'))
+    fireEvent.click(screen.getByTestId('terminal-pubr-trials-sort-trial'))
+    expect(titles('terminal-pubr-trials-table')).toEqual(['Lantern oil study 4', 'Lantern oil study 3', 'Lantern oil study 2', 'Lantern oil study 1'])
+    fireEvent.click(screen.getByTestId('terminal-pubr-trials-columns'))
+    expect(screen.getByTestId('terminal-pubr-trials-columns-col-trial').disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('terminal-pubr-trials-columns-col-phase'))
+    expect(saved.view).toEqual({ filters: { 't.trials': 'trial|desc;phase' } })
+    expect(heads('terminal-pubr-closed-table')).toEqual(['Trial', 'Phase and status', 'Updated'])   // the closed trials keep theirs
+    cleanup()
+    serve({ [URL]: BODY() })
+    renderPanel({ sym: 'QQZA', view: 'trials' }, { saved })
+    await screen.findByTestId('terminal-pubr-trials-table')
+    expect(titles('terminal-pubr-trials-table')).toEqual(['Lantern oil study 4', 'Lantern oil study 3', 'Lantern oil study 2', 'Lantern oil study 1'])
+    expect(heads('terminal-pubr-trials-table')).toEqual(['Trial▼', 'Primary completion', 'Enrollment'])
+    expect(screen.getByTestId('terminal-pubr-trials-table').getAttribute('aria-label')).toContain('sorted by the column header')
+    expect(screen.getByTestId('terminal-pubr-closed-table').getAttribute('aria-label')).toContain('latest update first')
   })
 })

@@ -143,6 +143,19 @@ export const OI_SIDE_WORDS = Object.freeze({
   P: 'put', PUT: 'put', PUTS: 'put',
 })
 
+// C8 (2026-11-28): copies of panels/gexModel.js GEX_DTE_ARG_WORDS and panels/darkPoolModel.js
+// DP_VIEW_ARG_WORDS (args.flowPanels.test.js pins each to its owner)
+export const GEX_DTE_WORDS = Object.freeze({
+  '0DTE': '0dte', TODAY: '0dte',
+  WEEK: 'week', WEEKLY: 'week', '7D': 'week',
+  MONTH: 'month', MONTHLY: 'month', '30D': 'month',
+})
+export const DP_VIEW_WORDS = Object.freeze({
+  LAST: 'last', '1D': 'last', YESTERDAY: 'last',
+  '5D': 'week', WEEK: 'week',
+  TODAY: 'today',
+})
+
 // Market Tide by day: a copy of the panel model's words (args.tideHistory.test.js pins it to its owner)
 export const TIDE_SCOPE_WORDS = Object.freeze({ STOCKS: 'stocks', STOCK: 'stocks', ETFS: 'etfs' })
 // the seasonality board: a copy of the panel model's words (args.seasonalityBoard.test.js pins it to its owner)
@@ -201,6 +214,9 @@ export const SEG_PERIOD_WORDS = Object.freeze({ ANNUAL: 'annual', YEARLY: 'annua
 // IDXC: a copy of the panel model's words (functions.indexChanges.test.js pins it to its owner). SP500, SPX, NDX, DOW
 // and DJIA are COT's own market words, so they are not IDXC's.
 export const IDXC_INDEX_WORDS = Object.freeze({ 'S&P500': 'sp500', NASDAQ100: 'nasdaq100', DOW30: 'dow' })
+// LIQ / OIL (settings pass, 2026-11-28): a copy of the line span words both panel models own (liquidityModel.js and
+// oilModel.js LINE_RANGE_ARG_WORDS; args.lineRange.test.js pins it to both)
+export const LINE_RANGE_WORDS = Object.freeze({ '1Y': '1y', '2Y': '2y', '5Y': '5y' })
 // EEHSC (2026-11-21): copies of the panel model's words (functions.revisionBreadth.test.js pins each to its owner)
 export const EEHSC_WINDOW_WORDS = Object.freeze({ '7D': 7, '1W': 7, '30D': 30, '1M': 30 })
 export const EEHSC_METRIC_WORDS = Object.freeze({ EPS: 'eps', REVENUE: 'revenue', REV: 'revenue', SALES: 'revenue' })
@@ -209,6 +225,12 @@ export const EEHSC_METRIC_WORDS = Object.freeze({ EPS: 'eps', REVENUE: 'revenue'
 export const ERNSC_SEASON_WORDS = Object.freeze({ PRIOR: 'previous', PREVIOUS: 'previous', YEARAGO: 'year_ago', LASTYEAR: 'year_ago' })
 export const ERNSC_METRIC_WORDS = Object.freeze({ EPS: 'eps', REVENUE: 'revenue', REV: 'revenue', SALES: 'revenue' })
 const ERNSC_SEASON_DESCRIBE = Object.freeze({ previous: 'the season before', year_ago: 'the same season a year earlier' })
+// CAP and ECOS (2026-11-28): copies of the chart span words (panels/seriesLineModel.js SPAN_YEARS / SPAN_LABELS;
+// functions.newPanels.test.js pins them to their owner). ALL and MAX are listed stocks, so the whole history is HISTORY.
+export const CHART_SPAN_WORDS = Object.freeze({ '1Y': '1Y', '2Y': '2Y', '5Y': '5Y', '10Y': '10Y', '20Y': '20Y', HISTORY: 'HISTORY' })
+const CHART_SPAN_DESCRIBE = Object.freeze({ '1Y': '1 year', '2Y': '2 years', '5Y': '5 years', '10Y': '10 years', '20Y': '20 years', HISTORY: 'all history' })
+// ECOS: a copy of the series-symbol shape (panels/econSeriesModel.js ECOS_SYMBOL_RE; pinned by the same test).
+export const ECON_SYMBOL_RE = /^US(?:[A-Z0-9]{3,30}|[A-Z]\d|\d[A-Z0-9])$/
 // PUBR: a copy of the panel model's section words (functions.publicRecords.test.js pins it to its owner). ALL is a stock
 // (Allstate), so the all-sections view is the bare command.
 export const PUBR_VIEW_WORDS = Object.freeze({
@@ -675,6 +697,26 @@ export const ARG_KINDS = {
     },
     describe: (v) => ({ call: 'calls only', put: 'puts only' })[v] || v,
   },
+  // ── C8: GEX and DP as panels (2026-11-28) ──
+  /** GEX's expiry window (panels/gexModel.js GEX_DTE_ARG_WORDS; pinned by args.flowPanels.test.js). */
+  gexDte: {
+    takes: 'an expiry window (0DTE, WEEK or MONTH)',
+    parse: (tok) => {
+      const key = String(tok ?? '').trim().toUpperCase()
+      return Object.prototype.hasOwnProperty.call(GEX_DTE_WORDS, key) ? GEX_DTE_WORDS[key] : null
+    },
+    describe: (v) => ({ '0dte': 'options expiring today', week: 'the next 7 days of expiries', month: 'the next 30 days of expiries',
+      all: 'the next 180 days of expiries' })[v] || v,
+  },
+  /** DP's sessions (panels/darkPoolModel.js DP_VIEW_ARG_WORDS; pinned by args.flowPanels.test.js). */
+  dpView: {
+    takes: 'LAST, 5D or TODAY',
+    parse: (tok) => {
+      const key = String(tok ?? '').trim().toUpperCase()
+      return Object.prototype.hasOwnProperty.call(DP_VIEW_WORDS, key) ? DP_VIEW_WORDS[key] : null
+    },
+    describe: (v) => ({ last: 'the last full session', week: 'the last five sessions', today: 'today so far' })[v] || v,
+  },
   // ── Market Tide by day (2026-11-19) ──
   /** TIDEH's scope (panels/tideHistoryModel.js TIDE_SCOPE_ARG_WORDS; pinned by args.tideHistory.test.js). */
   tideScope: {
@@ -944,6 +986,16 @@ export const ARG_KINDS = {
     },
     describe: (v) => (v === 'revenue' ? 'revenue estimates' : 'EPS estimates'),
   },
+  // ── LIQ / OIL (settings pass, 2026-11-28): the line's span (pinned by args.lineRange.test.js) ──
+  /** How far back the LIQ / OIL line reaches; bare `LIQ` / `OIL` is two years. */
+  lineRange: {
+    takes: 'a span for the line (1Y, 2Y or 5Y)',
+    parse: (tok) => {
+      const key = String(tok ?? '').trim().toUpperCase()
+      return Object.prototype.hasOwnProperty.call(LINE_RANGE_WORDS, key) ? LINE_RANGE_WORDS[key] : null
+    },
+    describe: (v) => ({ '1y': 'a line of 1 year', '2y': 'a line of 2 years', '5y': 'a line of 5 years' })[v] || v,
+  },
   // ── ERNSC (2026-11-22): the panel model's words (panels/sectorEarningsModel.js; pinned by functions.sectorEarnings.test.js) ──
   /** ERNSC's season: the one before, or the same one a year earlier (bare `ERNSC` is the season that holds today). */
   ernscSeason: {
@@ -962,6 +1014,25 @@ export const ARG_KINDS = {
       return Object.prototype.hasOwnProperty.call(ERNSC_METRIC_WORDS, key) ? ERNSC_METRIC_WORDS[key] : null
     },
     describe: (v) => (v === 'revenue' ? 'revenue against the consensus' : 'EPS against the consensus'),
+  },
+  // ── CAP and ECOS (2026-11-28): the chart span, and ECOS's series (pinned by functions.newPanels.test.js) ──
+  /** How far back a chart reads: 1Y, 2Y, 5Y, 10Y, 20Y or HISTORY. */
+  chartSpan: {
+    takes: 'a span (1Y, 2Y, 5Y, 10Y, 20Y or HISTORY)',
+    parse: (tok) => {
+      const key = String(tok ?? '').trim().toUpperCase()
+      return Object.prototype.hasOwnProperty.call(CHART_SPAN_WORDS, key) ? CHART_SPAN_WORDS[key] : null
+    },
+    describe: (v) => CHART_SPAN_DESCRIBE[v] || v,
+  },
+  /** ECOS's economic series symbol (USCPIYOY, USUNRATE): the econ registry's own symbols all start US. */
+  econSymbol: {
+    takes: 'an economic series (like USUNRATE)',
+    parse: (tok) => {
+      const key = String(tok ?? '').trim().toUpperCase()
+      return ECON_SYMBOL_RE.test(key) ? key : null
+    },
+    describe: (v) => `the series ${v}`,
   },
 }
 

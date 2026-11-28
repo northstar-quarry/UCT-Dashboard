@@ -22,6 +22,7 @@ import { Fragment, useMemo, useState } from 'react'
 import {
   PanelSkeleton, PanelState, PanelSymbol, panelAsOf, useInTerminalPanel, usePanelFreshness, usePanelSymbolRows,
 } from '../../../components/terminal'
+import { PanelColumns, PanelTableHead, usePanelTable } from '../../../components/terminal/PanelTable'
 import Select from '../../../components/ui/Select'
 import { canRetry, failureKind, failureText, useMarketRead } from './marketRead'
 import { usePanelWriteBack } from './commandWriteBack'
@@ -98,7 +99,17 @@ function Top({ sector }) {
   )
 }
 
-function SectorTable({ view, metric, win }) {
+/** Polish pass 2: the columns (components/terminal/PanelTable). The server's order, net breadth highest
+ *  first, is the list's meaning and the default; a header click sorts the sectors, a third click puts it back. */
+export const EEHSC_COLUMNS = Object.freeze([
+  { key: 'sector', label: 'Sector', type: 'text', sort: (s) => s.name, required: true, title: 'Open a sector to see its stocks' },
+  { key: 'net', label: 'Net breadth', sort: (s) => s.net, thClass: styles.phoneWrap, title: 'Stocks raised minus stocks cut, as a share of the stocks counted' },
+  { key: 'counts', label: 'Raised / cut / held', sort: (s) => s.counted, thClass: styles.phoneWrap, title: 'Stocks whose estimate rose, fell, or held within the tolerance. Sorts by the stocks counted.' },
+  { key: 'top', label: 'Largest raise / cut', sort: (s) => s.raises[0]?.pct ?? null, phoneHide: true, title: 'The largest raise and the largest cut, by percent. Sorts by the largest raise.' },
+])
+
+function SectorTable({ view, sectors, metric, win, table }) {
+  const shows = table.shows
   const [open, setOpen] = useState(() => new Set())
   const toggle = (name) => setOpen((prev) => {
     const next = new Set(prev)
@@ -106,20 +117,13 @@ function SectorTable({ view, metric, win }) {
     else next.add(name)
     return next
   })
-  const label = `Every sector, ${EEHSC_METRICS[metric].what} revisions over ${EEHSC_WINDOWS[win].label}, net breadth highest first`
+  const label = `Every sector, ${EEHSC_METRICS[metric].what} revisions over ${EEHSC_WINDOWS[win].label}, ${table.sort ? 'sorted by the column header' : 'net breadth highest first'}`
   return (
     <div className={styles.tableBox}>
       <table className={styles.table} data-testid="terminal-eehsc-table" aria-label={label}>
-        <thead>
-          <tr>
-            <th scope="col" title="Open a sector to see its stocks">Sector</th>
-            <th scope="col" className={styles.phoneWrap} title="Stocks raised minus stocks cut, as a share of the stocks counted">Net breadth</th>
-            <th scope="col" className={styles.phoneWrap} title="Stocks whose estimate rose, fell, or held within the tolerance">Raised / cut / held</th>
-            <th scope="col" className={styles.phoneHide} title="The largest raise and the largest cut, by percent">Largest raise / cut</th>
-          </tr>
-        </thead>
+        <PanelTableHead table={table} testId="terminal-eehsc" />
         <tbody>
-          {view.sectors.map((s, i) => {
+          {sectors.map((s, i) => {
             const shown = open.has(s.name)
             const detailId = `eehsc-sector-${i}`
             return (
@@ -134,17 +138,17 @@ function SectorTable({ view, metric, win }) {
                     <br />
                     <span className={styles.muted}>{countedText(s)}</span>
                   </td>
-                  <td title={netWords(s, view.minCounted)}>
+                  {shows('net') && <td title={netWords(s, view.minCounted)}>
                     {s.net === null
                       ? <span className={styles.muted} data-testid={`terminal-eehsc-few-${s.name}`}>too few</span>
                       : <span className={toneClass(s.net)} data-testid={`terminal-eehsc-net-${s.name}`}>{netText(s.net)}</span>}
-                  </td>
-                  <td title={countsWords(s)}>{countsText(s)}</td>
-                  <td className={styles.phoneHide}><Top sector={s} /></td>
+                  </td>}
+                  {shows('counts') && <td title={countsWords(s)}>{countsText(s)}</td>}
+                  {shows('top') && <td className={styles.phoneHide}><Top sector={s} /></td>}
                 </tr>
                 {shown ? (
                   <tr data-testid={`terminal-eehsc-open-row-${s.name}`}>
-                    <td colSpan={4} className={styles.wrapCell}>
+                    <td colSpan={table.visible.length} className={styles.wrapCell}>
                       <SectorDetail sector={s} metric={metric} id={detailId} />
                     </td>
                   </tr>
@@ -171,7 +175,10 @@ export default function RevisionBreadthPanel({ window: windowProp = null, metric
   // Only an answer for THIS window and estimate is drawn (the previous one is kept while this one loads).
   const mine = held ? view.metric === metric && view.window === win : true
   usePanelFreshness(held && mine && view.asof ? panelAsOf(REVISION_BREADTH_SOURCE, view.asof) : null)
-  usePanelSymbolRows(view.state === 'ok' && mine ? countedSymbols(view) : [], 'estimate revisions by sector')
+  const table = usePanelTable({ columns: EEHSC_COLUMNS })
+  const sectors = useMemo(() => table.apply(view.sectors || []), [view.sectors, table.apply])
+  // The counted stocks in the order the sectors are shown: a row number loads that stock.
+  usePanelSymbolRows(view.state === 'ok' && mine ? countedSymbols({ sectors }) : [], 'estimate revisions by sector')
 
   const pickWindow = (next) => { const w = normEehscWindow(next); setWin(w); writeBack(eehscCommandArgs({ metric, window: w })) }
   const pickMetric = (next) => { const m = normEehscMetric(next); setMetric(m); writeBack(eehscCommandArgs({ metric: m, window: win })) }
@@ -283,7 +290,8 @@ export default function RevisionBreadthPanel({ window: windowProp = null, metric
       <p className={styles.muted} data-testid="terminal-eehsc-coverage">
         {coverageLine(view.total)} {totalLine(view)}
       </p>
-      <SectorTable view={view} metric={metric} win={win} />
+      <div className={styles.toolbar}><PanelColumns table={table} testId="terminal-eehsc-columns" /></div>
+      <SectorTable view={view} sectors={sectors} metric={metric} win={win} table={table} />
       {method}
     </>
   ))

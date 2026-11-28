@@ -34,6 +34,8 @@ import {
   DILUTION_CODE, ROWS_SHOWN, SHELVES_SHOWN, SOURCE, dayText, dilutionRead, dilutionUrl, etDayOf, failedWords,
   horizonWords, minorCount, notesFor, rowDetail, rowsFor, shelfSentence, summarySentences, unavailableWords,
 } from './dilutionModel'
+import usePanelView from '../../../components/terminal/usePanelView'
+import { PanelColumns, PanelTableHead, usePanelTable } from '../../../components/terminal/PanelTable'
 import styles from './marketPanels.module.css'
 
 export {
@@ -87,19 +89,26 @@ function FilingLink({ form, url, date }) {
   )
 }
 
-function Timeline({ sym, rows }) {
+/** Polish pass 2: the timeline's columns (components/terminal/PanelTable). Newest filing first, the
+ *  SEC index's own order, is the default and stays it (it is a timeline); a header click sorts the
+ *  filings shown (by form, say), a third click puts the dates back. The day and the form (the link
+ *  to the document) are always shown. */
+export const DILU_COLUMNS = Object.freeze([
+  { key: 'date', label: 'Filed', type: 'text', firstDir: 'desc', sort: (r) => r.date || null, required: true, title: 'The day the filing was made with the SEC' },
+  { key: 'form', label: 'Form', type: 'text', sort: (r) => r.form || null, required: true, thProps: { style: LEFT },
+    title: "The SEC's form type. The link opens the filing on sec.gov." },
+  { key: 'what', label: 'What it is', type: 'text', sort: (r) => r.what || null, thClass: styles.wrapCell,
+    title: 'What the form is, and the registration it was filed under where the index says' },
+])
+
+function Timeline({ sym, rows, table }) {
+  const sorted = !!table.sort
   return (
     <div className={styles.tableBox}>
       <table className={styles.table} data-testid="terminal-dilution-table"
-        aria-label={`${sym} share-issuance filings with the SEC, newest first, ${rows.length} ${plural(rows.length, 'filing', 'filings')}`}>
-        <caption className={styles.caption}>Filings, newest first</caption>
-        <thead>
-          <tr>
-            <th scope="col" title="The day the filing was made with the SEC">Filed</th>
-            <th scope="col" style={LEFT} title="The SEC's form type. The link opens the filing on sec.gov.">Form</th>
-            <th scope="col" className={styles.wrapCell} title="What the form is, and the registration it was filed under where the index says">What it is</th>
-          </tr>
-        </thead>
+        aria-label={`${sym} share-issuance filings with the SEC, ${sorted ? 'sorted by the column header' : 'newest first'}, ${rows.length} ${plural(rows.length, 'filing', 'filings')}`}>
+        <caption className={styles.caption}>{sorted ? 'Filings, sorted by the column header' : 'Filings, newest first'}</caption>
+        <PanelTableHead table={table} testId="terminal-dilution" />
         <tbody>
           {rows.map((r) => {
             const detail = rowDetail(r)
@@ -107,10 +116,10 @@ function Timeline({ sym, rows }) {
               <tr key={r.accession || `${r.date}-${r.form}`} data-testid="terminal-dilution-row" data-kind={r.kind} data-date={r.date}>
                 <td>{day(r.date)}</td>
                 <td style={LEFT}><FilingLink form={r.form} url={r.url} date={r.date} /></td>
-                <td className={styles.wrapCell}>
+                {table.shows('what') && <td className={styles.wrapCell}>
                   {r.what}
                   {detail ? (<><br /><span className={styles.muted}>{detail}</span></>) : null}
-                </td>
+                </td>}
               </tr>
             )
           })}
@@ -142,14 +151,23 @@ function Notes({ sym, view, today }) {
   )
 }
 
+// Settings pass (2026-11-28): a "show more" switch is kept in the panel's VIEW (usePanelView), so a reload, a
+// saved board and a share link reopen the panel the way the member left it. Off (today's panel) stores nothing.
+function useKeptSwitch(name) {
+  const [pv, setPv] = usePanelView({ filters: { [name]: false } })
+  const on = pv.filters[name] === true
+  return [on, (next) => setPv({ filters: { [name]: !!(typeof next === 'function' ? next(on) : next) } })]
+}
+
 function DilutionBody({ sym: s, code }) {
   const inPanel = useInTerminalPanel()
   const [today] = useState(todayIso)
-  const [allRows, setAllRows] = useState(false)
-  const [withMinor, setWithMinor] = useState(false)
+  const [allRows, setAllRows] = useKeptSwitch('allRows')
+  const [withMinor, setWithMinor] = useKeptSwitch('withMinor')
   const [pace, setPace] = useState(HELD_POLL_MS)
   const read = useMarketRead(dilutionUrl(s), { refreshInterval: pace })
   const view = useMemo(() => dilutionRead(read.body), [read.body])
+  const table = usePanelTable({ columns: DILU_COLUMNS })
   // The pace follows the server's own word: still working, replacing an old answer, waiting out a
   // refusal, or holding an answer (adjusted during render from the last answer).
   const blocked = view.state === 'unavailable' || (view.state === 'failed' && view.reason === 'rate_limited')
@@ -221,7 +239,8 @@ function DilutionBody({ sym: s, code }) {
 
   const minors = minorCount(view.rows)
   const listed = rowsFor(view.rows, withMinor)
-  const rows = listed.slice(0, allRows ? listed.length : ROWS_SHOWN)
+  // The newest filings (or all of them) are the rows; a sort orders those rows, never past the cut.
+  const rows = table.apply(listed.slice(0, allRows ? listed.length : ROWS_SHOWN))
   const shelves = view.shelves.slice(0, SHELVES_SHOWN)
   const notes = notesFor(rows)
   const { offerings, unregistered } = view.summary
@@ -278,7 +297,7 @@ function DilutionBody({ sym: s, code }) {
           ) : null}
         </ul>
       ) : null}
-      {rows.length ? <Timeline sym={s} rows={rows} /> : (
+      {rows.length ? <Timeline sym={s} rows={rows} table={table} /> : (
         <p className={styles.muted} data-testid="terminal-dilution-no-rows">
           {view.rows.length
             ? 'Nothing to list but employee plan registrations and material agreements, which are listed apart.'
@@ -286,6 +305,7 @@ function DilutionBody({ sym: s, code }) {
         </p>
       )}
       <div className={styles.toolbar}>
+        {rows.length ? <PanelColumns table={table} testId="terminal-dilution-columns" /> : null}
         {listed.length > ROWS_SHOWN ? (
           <button type="button" className={styles.chip} aria-pressed={allRows} onClick={() => setAllRows((v) => !v)} data-testid="terminal-dilution-more">
             {allRows ? `Show ${count(ROWS_SHOWN)}` : `Show all ${count(listed.length)}`}

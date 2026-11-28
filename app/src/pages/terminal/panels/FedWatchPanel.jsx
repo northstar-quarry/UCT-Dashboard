@@ -18,6 +18,7 @@
 // WIDTH. Lists and two- or three-column tables, which fit a 340px phone with nothing folded.
 import { Fragment, useMemo, useState } from 'react'
 import { PanelSkeleton, PanelState, PanelSymbol, panelAsOf, useInTerminalPanel, usePanelFreshness } from '../../../components/terminal'
+import { PanelColumns, PanelTableHead, usePanelTable } from '../../../components/terminal/PanelTable'
 import { formatTimeEt } from '../../../lib/presentation/presentationPrimitives'
 import { WARMING_TITLE, canRetry, failureKind, failureText, useMarketRead } from './marketRead'
 import {
@@ -245,7 +246,19 @@ function ThisWeek({ cal }) {
   )
 }
 
+/** Polish pass 2: the survey's rate path is the one list in FED with columns worth choosing
+ *  (components/terminal/PanelTable). The meetings in calendar order are the default and stay it
+ *  (the meeting column has no sort of its own: a third click on a figure puts the calendar back).
+ *  The probability tables keep the ladder of target ranges in order; they do not sort. */
+export const FED_PATH_COLUMNS = Object.freeze([
+  { key: 'meeting', label: 'Meeting', required: true },
+  { key: 'median', label: 'Median', sort: (p) => p.median ?? null, title: "The median of the respondents' most likely target" },
+  { key: 'range', label: 'Middle half', sort: (p) => p.p25 ?? null, title: "The 25th to the 75th percentile of the respondents' answers" },
+])
+
 function Survey({ sv, upper }) {
+  const table = usePanelTable({ columns: FED_PATH_COLUMNS })
+  const path = useMemo(() => table.apply(sv.path || []), [sv.path, table.apply])
   let body
   if (sv.state === 'computing') body = <p className={styles.muted} role="status" data-testid="terminal-fed-survey-missing">Reading the survey from the New York Fed&apos;s website. This fills in on its own.</p>
   else if (sv.state !== 'ok') {
@@ -260,28 +273,25 @@ function Survey({ sv, upper }) {
       <>
         <p className={styles.lede} data-testid="terminal-fed-survey-line">{surveyLine(sv)}</p>
         {sv.path.length ? (
+          <>
+          <PanelColumns table={table} testId="terminal-fed-survey-path-columns" />
           <div className={styles.tableBox}>
             <table className={styles.table} data-testid="terminal-fed-survey-path"
-              aria-label="The survey respondents' most likely target rate after each coming meeting: the median, and the middle half of answers">
+              aria-label={`The survey respondents' most likely target rate after each coming meeting${table.sort ? ', sorted by the column header' : ''}: the median, and the middle half of answers`}>
               <caption className={styles.caption}>Most likely target after each meeting (midpoint of the range)</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Meeting</th>
-                  <th scope="col" title="The median of the respondents' most likely target">Median</th>
-                  <th scope="col" title="The 25th to the 75th percentile of the respondents' answers">Middle half</th>
-                </tr>
-              </thead>
+              <PanelTableHead table={table} testId="terminal-fed-survey-path" />
               <tbody>
-                {sv.path.map((p) => (
+                {path.map((p) => (
                   <tr key={p.label} data-testid="terminal-fed-survey-path-row">
                     <td>{p.label}</td>
-                    <td>{surveyRate(p.median)}</td>
-                    <td>{p.p25 != null && p.p75 != null ? `${surveyRate(p.p25)} to ${surveyRate(p.p75)}` : 'No figure'}</td>
+                    {table.shows('median') && <td>{surveyRate(p.median)}</td>}
+                    {table.shows('range') && <td>{p.p25 != null && p.p75 != null ? `${surveyRate(p.p25)} to ${surveyRate(p.p75)}` : 'No figure'}</td>}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          </>
         ) : null}
         {sv.distributions.map((d) => {
           const { shown, hidden } = shownBuckets(d)

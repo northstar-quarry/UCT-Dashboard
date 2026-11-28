@@ -120,6 +120,21 @@ describe('useDoubleBuffer: three layers', () => {
     expect(db.doubleBufferStats().flips).toBe(1)
   })
 
+  it('L10 (merge of #3052/#3104 lane) a re-target that moves BOTH hidden panes holds the page lane until both reported', async () => {
+    db.__resetRetargetLaneForTests()
+    nf.publishScanNeighbors('AAA', ['BBB'], ['ZZZ'])
+    const h = mount()
+    const r = (i) => act(() => { const c = h.result.current; c.reporters[i]({ sym: c.syms[i], tf: c.tfs[i], ext: false, bars: bars.get(keyOf(c.syms[i], c.tfs[i])), cutoff: null }) })
+    r(0)   // the front's first pass: the mount's re-target runs (afterPaint is immediate here)
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(h.result.current.syms).toEqual(['AAA', 'BBB', 'AAA'])
+    expect(db.retargetLaneState().busy).not.toBe(null)
+    r(1)   // one of the two re-targeted panes reported: the lane is still held
+    expect(db.retargetLaneState().busy).not.toBe(null)
+    r(2)   // both: released
+    expect(db.retargetLaneState().busy).toBe(null)
+  })
+
   it('L4 planRetarget: a pane holding a target keeps it, an empty pane is filled first', () => {
     const b = { syms: ['AAA', 'XXX', null], tfs: ['D', 'D', null], front: 0 }
     expect(planRetarget(b, [{ sym: 'BBB', tf: 'D' }])).toEqual([[2, { sym: 'BBB', tf: 'D' }]])

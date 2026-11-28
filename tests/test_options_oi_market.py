@@ -171,3 +171,27 @@ class TestTheRoute:
         assert body["status"] == "ok" and body["rows"][0]["symbol"] == "BBB"
         assert client.get(URL + "?view=tickers").status_code == 422
         assert client.get(URL + "/AAA").json()["status"] in ("computing", "ok")      # the per-stock route is unchanged
+
+
+class TestTheBootWarm:
+    """Polish pass 2 (2026-11-28): a DATE job after boot (api/main.py `terminal-warms`) starts the list build, so the
+    first bare OIC after a deploy is an answer. It reads only what the build reads; no vendor, no request."""
+
+    def test_off_with_the_switch_and_with_no_pair_to_compare(self, seed, monkeypatch):
+        monkeypatch.delenv(FLAG, raising=False)
+        assert oim.warm(wait_s=0) == "off" and oim.builds_started == 0 and oic.builds_started == 0
+        monkeypatch.setenv(FLAG, "1")
+        assert oim.warm(wait_s=10) == "no_sessions" and oim.builds_started == 0
+
+    def test_it_waits_for_the_pair_then_starts_one_build_and_the_first_ask_is_an_answer(self, seed, monkeypatch):
+        monkeypatch.setenv(FLAG, "1")
+        two_days(seed)
+        assert oim.warm(wait_s=10) == "started" and oim.builds_started == 1
+        for _ in range(200):
+            with oim._lock:
+                if oim._held is not None:
+                    break
+            time.sleep(0.02)
+        out = oim.market_change()
+        assert out["status"] == "ok" and [r["symbol"] for r in out["rows"]] == ["BBB", "AAA"]
+        assert oim.warm(wait_s=10) == "held" and oim.builds_started == 1      # a no-op when warm

@@ -71,7 +71,7 @@ import { chordById, matchesChord } from '../../../pages/command/chords.js'
 import { isEconomicId } from '../engine/econMark'
 import useEconomicCatalog from '../engine/useEconomicCatalog'
 import { warmTypedSymbol as legacyWarmTypedSymbol } from '../../../utils/prefetchBars'
-import { warmTypedSymbol as storeWarmTypedSymbol, warmTypedCandidates as storeWarmTypedCandidates, lakeJoined as storeLakeJoined, heldRows as storeHeldRows } from '../../../data/barStore/prefetch'
+import { warmTypedSymbol as storeWarmTypedSymbol, warmTypedCandidates as storeWarmTypedCandidates, lakeJoined as storeLakeJoined, heldRows as storeHeldRows, deepJoinedFor as storeDeepJoined, deepPending as storeDeepPending } from '../../../data/barStore/prefetch'
 import { PaintMemberContext, viewNeed } from '../paintLog'
 import { memberViewDate } from '../viewDate'
 import { viewWindowOfMemberDate } from '../viewWindow'
@@ -1144,6 +1144,8 @@ function ChartPane({
   // behaviors key off whether an onTfChange exists at all, and a surface that
   // omits it is saying "this chart's timeframe is not the user's to change".
   const handleTf = useCallback((code) => { onTfChange?.(code) }, [onTfChange])
+  // (follow-up of #3033) the chart holds the previous frame after a press: the pressed button shows it is pending
+  const [tfPending, setTfPending] = useState(false)
 
   // Single ticker-change handler — every path (search dropdown pick, typed
   // submit, StockChart's own onSymbolChange, a host control routed through
@@ -1209,7 +1211,9 @@ function ChartPane({
     if (cur && cur.s === typedU && cur.tf === effectiveTf && cur.center === symRef.current && Date.now() - cur.at < TYPED_INTENT_SAME_MS) return
     // (review of #2934, B1) the typed key and its linked keys ask the rows this chart's view will draw (D/W/M: a cover page)
     let cover = 0
-    try { cover = viewNeed(paintMemberRef.current) } catch { cover = 0 }
+    // (date-flip item 3) at a member date a D/W/M view needs the rows back through the date (paintLog viewNeed with the
+    // timeframe): the typed warm asks that depth, so the deep history is joining while the member still types
+    try { cover = viewNeed(paintMemberRef.current, effectiveTf) } catch { cover = 0 }
     const warm = BARSTORE
       ? storeWarmTypedSymbol(s, effectiveTf, { alsoTfs: typedTfsRef.current, cover, viewWindow: _typedViewWindow(paintMemberRef.current, effectiveTf), showExtended: extOnRef.current })
       : legacyWarmTypedSymbol(s, effectiveTf, { alsoTfs: typedTfsRef.current })
@@ -1219,16 +1223,28 @@ function ChartPane({
     const mine = { s: typedU, tf: effectiveTf, center, at: Date.now() }
     typedNextRef.current = mine
     const live = () => typedNextRef.current === mine && symRef.current === center   // no newer text; same chart symbol
+    // (item 3) the hidden pane is told only on rows that cover the view's need (dated at a member date)
+    const covers = () => {
+      try {
+        const need = viewNeed(paintMemberRef.current, effectiveTf)
+        return (storeHeldRows(s, effectiveTf, { showExtended: extOnRef.current, upTo: need }) || 0) >= need
+      } catch { return false }
+    }
+    const dateTf = effectiveTf === 'D' || effectiveTf === 'W' || effectiveTf === 'M'
     Promise.resolve(warm).then((r) => {
       if (!live()) return
       if (r === 'unknown' || r === 'superseded') { publishTypedNext(center, null); return }
-      if (r) {
-        let covers = false
-        try {
-          const need = viewNeed(paintMemberRef.current)
-          covers = (storeHeldRows(s, effectiveTf, { showExtended: extOnRef.current, upTo: need }) || 0) >= need
-        } catch { covers = false }
-        if (covers) publishTypedNext(center, s)
+      if (r && covers()) { publishTypedNext(center, s); return }
+      // ⛔ (review of #3093) D/W/M: THE LAKE CARRIES INTRADAY ONLY, so its join resolves at once there. The deep sealed
+      // history's join is what brings a D/W/M view's rows: the pane is told once it landed and the rows cover the view, or
+      // nothing more is coming (a young listing's whole history); a join that timed out still short tells nothing
+      if (dateTf) {
+        return storeDeepJoined(s, effectiveTf, { showExtended: extOnRef.current }).then(() => {
+          if (!live()) return
+          let more = true
+          try { more = !!storeDeepPending(s, effectiveTf, { showExtended: extOnRef.current }) } catch { more = true }
+          if (covers() || !more) publishTypedNext(center, s)
+        })
       }
       return storeLakeJoined(s, effectiveTf).then(() => { if (live()) publishTypedNext(center, s) })
     }).catch(() => {})
@@ -1409,6 +1425,7 @@ function ChartPane({
       tf={(isBreadthLike || isEcon || isPair) ? breadthTf : tf}
       visibleTfs={responsiveTfs}
       onTf={handleTf}
+      pending={tfPending}
       /* An explicit tfCodes set is a LOCK, so the overflow menu goes away
          with it — otherwise the host restricts the row and the user reaches
          right past it into the full TF_MENU. */
@@ -1663,6 +1680,7 @@ function ChartPane({
           breadthLine={breadthLineActive}
           onSymbolChange={onSymbolChange ? handleSymbolChange : undefined}
           onTfChange={onTfChange}
+          onTfHold={setTfPending}
           /* Share the same saved-color swatches with the drawing color picker. */
           savedColors={savedColors}
           onSaveColor={saveColor}

@@ -27,7 +27,8 @@
 // (its handle is no layer), the store off, the touch tier: never double-buffered (`eligible` false), one pane as before.
 
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { createBoardVisibility } from './boardVisibility'
+import { createBoardVisibility, flushCurrentNow, hasPendingCurrent } from './boardVisibility'
+import { flushSync } from 'react-dom'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars } from '../../data/barStore/adapter'
 import { keyOf } from '../../data/barStore/types'
@@ -37,11 +38,12 @@ import { BARSTORE } from './barStoreSwitch'
 import { chartKeyFor, viewWindowOfDate } from './useBarSnapshotBars'
 import { subscribeScanNeighbors, typedNextFor } from './neighborFrames'
 import { recordPaint, viewNeed } from './paintLog'
-import { setFlipProbe } from './flipReady'
+import { setFlipProbe, setFlipFreshener } from './flipReady'
 import { heldRows, lakePending, deepPending, historyComplete } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
-  doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, viewParity, tfViewParity, viewDetail, mirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
+  noteFreshen, doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, viewParity, tfViewParity, viewDetail, mirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
+  requestRetarget, retargetSettled, cancelRetarget,
 } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
 
@@ -180,6 +182,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
   const timesRef = useRef({ set: IDX.map(() => null), report: IDX.map(() => null) })   // when each layer was last set to a row / last reported
   const waitFrontRef = useRef(null)         // the mount's retarget, waiting for the front chart's first report (LOW-2)
   const firstRetargetRef = useRef(false)    // the widget's first retarget has been scheduled
+  const retargetWantRef = useRef(null)      // [{s, sym, tf}]: the layers of the re-target holding the lane (doubleBuffer `requestRetarget`)
 
   // ── (F2) the budget: the board SLOT's, given back while the board is not shown ──
   // ⛔ (delta review of #2922, N1) A BOARD SWITCH RE-RENDERS NOTHING HERE. The workspace hides and shows boards in its
@@ -237,7 +240,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
   panesNowRef.current = panes
   // (lane C, PR 2.1) `wantTf`: a TIMEFRAME press (the same symbol at the code pressed); null: a symbol press, asked at the
   // front chart's resolved timeframe. Both carry the date the member went to (#2947's anchor).
-  const decide = (want_sym, b, okSlot, set, cut, anch, wantTf = null) => {
+  // `asIfCurrent` (2026-11-28, review of #3082): decide as if the shadow's last pass held the store's CURRENT bars (the
+  // freshener's probe: "would it flip once current?"); every other check runs as it would
+  const decide = (want_sym, b, okSlot, set, cut, anch, wantTf = null, { asIfCurrent = false } = {}) => {
     const f = b.front
     const fr = reportsRef.current[f]
     const tfPress = wantTf != null
@@ -261,7 +266,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       if (v !== 'ok') { try { detail = viewDetail(fm, sm, { tf: vtf }) } catch { detail = null } }
       return v
     }
-    let d = flipDecision(want, report, barsNowFor, view)
+    let d = flipDecision(want, report, asIfCurrent ? (r) => r?.bars ?? null : barsNowFor, view)
     // ⭐ (2026-11-28, zoomed-out boards: 52 of 330 arrow presses refused 'view-short', p50 ~110 ms vs a flip's ~50) A
     // SHADOW SHORT OF ITS FRAME BECAUSE ITS SYMBOL HAS NO MORE HISTORY FLIPS. FVAV holds 828 1m rows under a 4,019-bar
     // zoomed lock: the normal switch frames the same lock on the same rows (from = lastIdx - anchorFrac x width, before
@@ -288,7 +293,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     if (d.flip && BARSTORE && report) {
       // (2026-11-28) counted in the rows of the KEY the store holds: a custom timeframe's (4h, 2h) are its native base's
       // (heldRows reads that key), so the view's need is asked in base rows too (timeframes.baseBarsFor; native: unchanged)
-      const need = baseBarsFor(String(report.tf), viewNeed(member))
+      const need = baseBarsFor(String(report.tf), viewNeed(member, report.tf))   // (review of #3081) back through a member date (D/W/M)
       let rows = 0
       try { rows = heldRows(report.sym, report.tf, { showExtended: !!report.ext, viewWindow: reportWindow(report), upTo: need }) || 0 } catch { rows = 0 }
       // ...unless nothing more is coming for it (review of #2934, L3: the switch's own exemption, paintsWholeNow /
@@ -324,6 +329,47 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       try { return decideRef.current(s, b, slotOkRef.current, settingsRef.current, cutoffRef.current, anchorRef.current).d.flip === true } catch { return false }
     })
     return () => setFlipProbe(member, null)
+  }, [member])   // eslint-disable-line react-hooks/exhaustive-deps -- decide reads refs only
+  // ⭐ (2026-11-28, the 'stale' refusal: MEM50 NXJ 137 ms) the press's own task, BEFORE it is decided (handoffGroups
+  // beginGroupSwitch): a shadow that holds the row and is refused ONLY because the store moved on since its last pass
+  // runs its waiting hidden re-render now (flushSync: committed, and reported, before this returns). The decision is
+  // then the unchanged flipDecision: it flips only when the shadow's report holds the very bars array the store gives
+  // the key now (what the normal switch would draw), and every other check still applies.
+  // (review of #3082) TWO PHASES, so a freshen is never a loss: `would(sym)` answers, touching nothing, whether the press
+  // is refused 'stale' now AND would flip were the shadow current (the same decision with the shadow's own bars taken as
+  // current: a view or a short refusal after it says no); `run(sym)` freshens. The group freshens only when EVERY
+  // member would (handoffGroups.freshenGroup): the group's decision is all-or-nothing.
+  useLayoutEffect(() => {
+    if (!member) return undefined
+    const ask = (s, opts) => {
+      const b = bufRef.current
+      if (!eligibleRef.current || !s || s === b.syms[b.front]) return null
+      try { return decideRef.current(s, b, slotOkRef.current, settingsRef.current, cutoffRef.current, anchorRef.current, null, opts).d } catch { return null }
+    }
+    // (P1) the hidden layer the press's decision reads (decide's own pick among the hidden layers), not "the other one"
+    const shadowOf = (s) => {
+      const b = bufRef.current
+      try { return decideRef.current(s, b, slotOkRef.current, settingsRef.current, cutoffRef.current, anchorRef.current, null).s } catch { return hiddenOf(b)[0] }
+    }
+    setFlipFreshener(member, {
+      // 'flip': it flips as it is; 'freshen': refused 'stale', a re-render is waiting, and it flips once current; false
+      would: (s) => {
+        const d = ask(s)
+        if (d && d.flip) return 'flip'
+        if (!d || d.why !== 'stale' || !hasPendingCurrent(handles[shadowOf(s)])) return false
+        const c = ask(s, { asIfCurrent: true })
+        return c && c.flip ? 'freshen' : false
+      },
+      run: (s) => {
+        const shadow = handles[shadowOf(s)]
+        let ran = 0
+        flushSync(() => { ran = flushCurrentNow(shadow) })
+        const after = ran > 0 ? ask(s) : null
+        noteFreshen(ran > 0, !!(after && after.flip))
+        return ran > 0
+      },
+    })
+    return () => setFlipFreshener(member, null)
   }, [member])   // eslint-disable-line react-hooks/exhaustive-deps -- decide reads refs only
   const symPress = !!(eligible && sym && sym !== buf.syms[buf.front])
   // (lane C, PR 2.1) a TIMEFRAME press: the same symbol, another timeframe
@@ -419,6 +465,17 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     reportsRef.current[i] = { sym: r.sym, tf: r.tf, ext: !!r.ext, bars: r.bars, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }
     timesRef.current.report[i] = _now()
     handles[i].promptUntil = 0   // (lane C) its first pass of the row is drawn: later updates go back to idle time
+    // the re-target that holds the lane is done once ITS layers report ITS rows (a pass of the row a layer held before is
+    // not). (P1) one re-target can move more than one hidden layer: the lane is held until every one of them reported.
+    const want = retargetWantRef.current
+    if (want) {
+      const left = want.filter((w) => !(w.s === i && String(r.sym || '').toUpperCase() === String(w.sym).toUpperCase()
+        && (w.tf == null || String(r.tf) === String(w.tf))))
+      if (left.length !== want.length) {
+        retargetWantRef.current = left.length ? left : null
+        if (!left.length) retargetSettled(owner)
+      }
+    }
     // (review of #2930, LOW-2) the mount's retarget waits for the FRONT's first pass: the shadow does not compete with
     // the board's first paint, and is still set long before the first press
     if (i === bufRef.current.front && waitFrontRef.current) { const w = waitFrontRef.current; waitFrontRef.current = null; w() }
@@ -449,8 +506,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     if (!eligible || !slotOk || !frontSym) return undefined
     let alive = true
     let pending = null
+    // (returns true when it issued a re-target: it then holds the page's re-target lane until its layers report)
     const run = (urgent = false) => {
-      if (!alive) return
+      if (!alive) return false
       const b = bufRef.current
       const f = b.syms[b.front]
       const ftf = b.tfs[b.front]
@@ -498,10 +556,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
         }
       }
       const targets = urgent ? full.slice(0, 1) : full
-      if (!targets.length) return
+      if (!targets.length) return false
       const avoid = urgent && N > 2 ? lastTypedRef.current : null
       const plan = planRetarget(b, targets, avoid, full)
-      if (!plan.length) return
+      if (!plan.length) return false
       if (urgent) lastTypedRef.current = targets[0].sym
       for (const [i] of plan) {
         reportsRef.current[i] = null
@@ -509,6 +567,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
         // (lane C) the layer's FIRST pass of its new row is rendered in its own task, not left for idle time
         handles[i].promptUntil = _now() + RETARGET_PROMPT_MS
       }
+      retargetWantRef.current = plan.map(([i, tg]) => ({ s: i, sym: tg.sym, tf: tg.tf }))
       noteRetarget()
       const set = () => setBuf((x) => {
         if (x.front !== b.front) return x
@@ -524,11 +583,13 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       // candidate published again holds already (no restart); only a new candidate moves the layer.
       if (urgent) set()
       else startTransition(set)
+      return true
     }
+    // ⭐ (2026-11-28) through the page's re-target lane: two widgets of a group never re-target in the same task
     const schedule = () => {
       if (!alive) return
       if (pending) pending()
-      pending = afterPaint(() => { pending = null; run() })
+      pending = afterPaint(() => { pending = null; requestRetarget(owner, run) })
     }
     retargetKickRef.current = schedule
     if (!firstRetargetRef.current && !reportsRef.current[bufRef.current.front]) waitFrontRef.current = schedule
@@ -536,16 +597,19 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     firstRetargetRef.current = true
     const offScan = subscribeScanNeighbors((c) => {
       if (c !== String(frontSym).toUpperCase()) return
-      // a typed next symbol (publishTypedNext, each keystroke's top candidate): at once, in this task; a list's rows:
-      // after the frame, in a transition, as before
+      // a typed next symbol (publishTypedNext, each keystroke's top candidate): at once, in this task (outside the lane:
+      // one layer, the press the member is typing); a list's rows: after the frame, through the lane, as before
       if (typedNextFor(c) && firstRetargetRef.current && reportsRef.current[bufRef.current.front]) {
         if (pending) pending()
         pending = null
         run(true)
       } else schedule()
     })
-    return () => { alive = false; if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; offScan() }
-  }, [eligible, slotOk, frontSym, frontTf, cutoff, N])   // (F4) entering or leaving change-date mode retargets
+    return () => {
+      alive = false; if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; offScan()
+      retargetWantRef.current = null; cancelRetarget(owner)
+    }
+  }, [eligible, slotOk, frontSym, frontTf, cutoff, N, owner])   // (F4) entering or leaving change-date mode retargets
 
   // (review of #2930, LOW-4) a layer's `set` time is when its new row COMMITS (the retarget's transition), not when the
   // retarget asked for it

@@ -22,12 +22,12 @@
 //   * the A to D groups' securities are NOT carried in the snapshot, so opening it never moves
 //     the /charts groups. No new preference key, no server route.
 //
-// ⛔ THE PANEL LIMIT IS boardModel's (`MAX_VISIBLE`), never restated here.
+// ⛔ THE PANEL LIMIT IS boardModel's (`AUTO_VISIBLE`), never restated here.
 import parseCommand from './parseCommand'
 import { BY_CODE, variantFor } from './functions'
 import { applyArgs } from './args'
 import { URL_OWNING_PANELS, panelNameFor } from './panels'
-import { MAX_VISIBLE, isCompatChannel, newPanelId, normalizeLayout, sameBoardName } from './boardModel'
+import { AUTO_VISIBLE, isCompatChannel, newPanelId, normalizeLayout, sameBoardName } from './boardModel'
 
 /** The longest sentence the Boards menu shows under a board's name (it wraps on a phone). */
 export const STARTER_ABOUT_MAX = 180
@@ -139,8 +139,8 @@ export function starterBoardProblems(board, others = []) {
     if (name && sameBoardName(o?.name, name)) out.push(`${label}: the name is used twice`)
   }
   const commands = Array.isArray(board.commands) ? board.commands : []
-  if (commands.length < 1 || commands.length > MAX_VISIBLE) {
-    out.push(`${label}: a board holds 1 to ${MAX_VISIBLE} panels, this one names ${commands.length}`)
+  if (commands.length < 1 || commands.length > AUTO_VISIBLE) {
+    out.push(`${label}: a board holds 1 to ${AUTO_VISIBLE} panels, this one names ${commands.length}`)
   }
   const seen = new Set()
   let urlOwners = 0

@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   PanelSkeleton, PanelState, PanelSymbol, panelAsOf, useInTerminalPanel, usePanelFreshness, usePanelSymbolRows,
 } from '../../../components/terminal'
+import { PanelColumns, PanelTableHead, usePanelTable } from '../../../components/terminal/PanelTable'
 import Select from '../../../components/ui/Select'
 import { WARMING_TITLE, canRetry, failureText, useMarketRead } from './marketRead'
 import { usePanelWriteBack } from './commandWriteBack'
@@ -31,6 +32,22 @@ export const HELD_POLL_MS = 10 * 60 * 1000
 const WHAT = 'Open interest changes'
 const signClass = (n) => (signOf(n) === 'up' ? styles.up : signOf(n) === 'down' ? styles.down : undefined)
 
+/** Polish pass 2: the table's columns (components/terminal/PanelTable), one set per view. The server's order
+ *  (biggest change either way first) is the default and stays it; a header click sorts the rows shown, a
+ *  third click puts the server's order back. The two views keep their own column keys. */
+export const oiMarketColumns = (byStock) => (byStock ? [
+  { key: 'sym', label: 'Symbol', type: 'text', sort: (r) => r.sym, required: true },
+  { key: 'change', label: 'Change', sort: (r) => r.change ?? null, title: 'Net change in open interest over the contracts in both records' },
+  { key: 'oi', label: 'Open interest', sort: (r) => r.oi ?? null, title: 'Open interest now, and what it was' },
+  { key: 'sides', label: 'Calls, puts', sort: (r) => r.callChange ?? null, phoneHide: true, title: "The calls' and the puts' own net change" },
+  { key: 'contracts', label: 'Contracts', sort: (r) => r.contracts ?? null, phoneHide: true, title: 'Contracts in both records' },
+] : [
+  { key: 'contract', label: 'Contract', type: 'text', sort: (r) => r.sym, required: true },
+  { key: 'change', label: 'Change', sort: (r) => r.change ?? null, title: 'Change in open interest' },
+  { key: 'oi', label: 'Open interest', sort: (r) => r.oi ?? null, title: 'Open interest now, and what it was' },
+  { key: 'volume', label: 'Volume', sort: (r) => r.volume ?? null, phoneHide: true, title: 'Contracts traded on the earlier recorded day' },
+])
+
 export default function OiMarketPanel({ view: viewProp, side: sideProp }) {
   const inPanel = useInTerminalPanel()
   const writeBack = usePanelWriteBack()
@@ -44,8 +61,13 @@ export default function OiMarketPanel({ view: viewProp, side: sideProp }) {
   const view = useMemo(() => oiMarketRead(read.body), [read.body])
   const wantPace = view.state === 'computing' ? COMPUTING_POLL_MS : HELD_POLL_MS
   useEffect(() => { setPace(wantPace) }, [wantPace])
+  const byStock = view.view === 'stocks'
+  const columns = useMemo(() => oiMarketColumns(byStock), [byStock])
+  const table = usePanelTable({ columns })
+  const shown = useMemo(() => table.apply(view.rows), [view.rows, table.apply])
+  const shows = table.shows
   usePanelFreshness(view.state === 'ok' && view.session ? panelAsOf(OI_MARKET_SOURCE, view.session) : null)
-  usePanelSymbolRows(view.rows.map((r) => r.sym), 'open interest changes')
+  usePanelSymbolRows(shown.map((r) => r.sym), 'open interest changes')
 
   const picker = (
     <div className={form.form} data-testid="terminal-oim-form">
@@ -59,6 +81,7 @@ export default function OiMarketPanel({ view: viewProp, side: sideProp }) {
         <Select value={pick.side} onChange={(e) => choose({ side: e.target.value })} data-testid="terminal-oim-side"
           options={Object.entries(OI_SIDES).map(([value, s]) => ({ value, label: s.label }))} />
       </label>
+      {view.rows.length ? <PanelColumns table={table} testId="terminal-oim-columns" /> : null}
     </div>
   )
   const framed = (body, state) => (
@@ -96,7 +119,6 @@ export default function OiMarketPanel({ view: viewProp, side: sideProp }) {
 
   const cut = oiMarketCutNote(view)
   const notes = oiMarketNotes(view)
-  const byStock = view.view === 'stocks'
   return framed(
     <>
       {read.error && <p className={styles.note} role="status">{failureText(read.error, WHAT)} Showing the last read.</p>}
@@ -104,27 +126,10 @@ export default function OiMarketPanel({ view: viewProp, side: sideProp }) {
       {cut && <p className={styles.note} data-testid="terminal-oim-cut">{cut}</p>}
       <div className={styles.tableBox}>
         <table className={styles.table} data-testid="terminal-oim-table"
-          aria-label={`Biggest open interest changes ${byStock ? 'by stock' : 'by contract'}${view.side === 'any' ? '' : `, ${OI_SIDES[view.side].label.toLowerCase()} only`}`}>
-          <thead>
-            {byStock ? (
-              <tr>
-                <th scope="col">Symbol</th>
-                <th scope="col" title="Net change in open interest over the contracts in both records">Change</th>
-                <th scope="col" title="Open interest now, and what it was">Open interest</th>
-                <th scope="col" className={styles.phoneHide} title="The calls' and the puts' own net change">Calls, puts</th>
-                <th scope="col" className={styles.phoneHide} title="Contracts in both records">Contracts</th>
-              </tr>
-            ) : (
-              <tr>
-                <th scope="col">Contract</th>
-                <th scope="col" title="Change in open interest">Change</th>
-                <th scope="col" title="Open interest now, and what it was">Open interest</th>
-                <th scope="col" className={styles.phoneHide} title="Contracts traded on the earlier recorded day">Volume</th>
-              </tr>
-            )}
-          </thead>
+          aria-label={`Biggest open interest changes ${byStock ? 'by stock' : 'by contract'}${view.side === 'any' ? '' : `, ${OI_SIDES[view.side].label.toLowerCase()} only`}${table.sort ? ', sorted by the column header' : ''}`}>
+          <PanelTableHead table={table} testId="terminal-oim" />
           <tbody>
-            {view.rows.map((r, i) => (
+            {shown.map((r, i) => (
               <tr key={r.key} data-testid={`terminal-oim-row-${i}`}>
                 <td className={styles.wrapCell}>
                   <span className={styles.rowNum} aria-hidden="true">{i + 1}</span>
@@ -133,23 +138,23 @@ export default function OiMarketPanel({ view: viewProp, side: sideProp }) {
                     <><br /><span className={styles.muted}>{`${contractText(r)}, ${expiryText(r.expiration, view.session)}`}</span></>
                   )}
                 </td>
-                <td className={signClass(r.change)}>{changeText(r)}</td>
-                <td>
+                {shows('change') && <td className={signClass(r.change)}>{changeText(r)}</td>}
+                {shows('oi') && <td>
                   {countText(r.oi)}
                   <br />
                   <span className={styles.muted}>{`was ${countText(r.priorOi)}`}</span>
-                </td>
+                </td>}
                 {byStock ? (
                   <>
-                    <td className={styles.phoneHide}>
+                    {shows('sides') && <td className={styles.phoneHide}>
                       {`${signedText(r.callChange)} calls`}
                       <br />
                       <span className={styles.muted}>{`${signedText(r.putChange)} puts`}</span>
-                    </td>
-                    <td className={styles.phoneHide}>{countText(r.contracts)}</td>
+                    </td>}
+                    {shows('contracts') && <td className={styles.phoneHide}>{countText(r.contracts)}</td>}
                   </>
                 ) : (
-                  <td className={styles.phoneHide}>{view.volumePresent ? countText(r.volume) : 'not in the log'}</td>
+                  shows('volume') && <td className={styles.phoneHide}>{view.volumePresent ? countText(r.volume) : 'not in the log'}</td>
                 )}
               </tr>
             ))}

@@ -21,6 +21,7 @@ vi.mock('../../calendar/earningsModalRow', async (orig) => ({ ...(await orig()),
 import { PanelFreshnessContext, PanelListContext, TerminalPanelContext } from '../../../components/terminal'
 import DividendCalendarPanel, { DVD_CODE, DVD_SOURCE, dvdUrl } from './DividendCalendarPanel'
 import { colourLiteralsIn } from '../__tests__/themeScope'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
 const TODAY = '2026-11-18'
@@ -47,8 +48,8 @@ function serve(routes) {
 }
 const asked = () => [...new Set(globalThis.fetch.mock.calls.map(([url]) => url))]
 
-function tree(props, { open, run, setFreshness, code }) {
-  const panel = <DividendCalendarPanel {...props} />
+function tree(props, { open, run, setFreshness, code, saved }) {
+  const panel = saved ? <ViewHost saved={saved}><DividendCalendarPanel {...props} /></ViewHost> : <DividendCalendarPanel {...props} />
   return (
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <PanelFreshnessContext.Provider value={setFreshness}>
@@ -59,8 +60,8 @@ function tree(props, { open, run, setFreshness, code }) {
     </SWRConfig>
   )
 }
-function renderPanel(props = {}, { open = vi.fn(), run = vi.fn(), setFreshness = vi.fn(), code = null } = {}) {
-  const ctx = { open, run, setFreshness, code }
+function renderPanel(props = {}, { open = vi.fn(), run = vi.fn(), setFreshness = vi.fn(), code = null, saved = null } = {}) {
+  const ctx = { open, run, setFreshness, code, saved }
   const view = render(tree(props, ctx))
   return { ...ctx, rerender: (next) => view.rerender(tree(next, ctx)) }
 }
@@ -385,5 +386,30 @@ describe('DVD accessibility', () => {
     renderPanel()
     await screen.findByTestId('terminal-dvd-error')
     await expectNoAxeViolations(document.body.firstElementChild)
+  })
+})
+
+describe('DVD sorts and picks columns, kept with the board (polish pass 2)', () => {
+  it('days stay soonest first; a header sorts within each day; sort and hidden columns survive a remount', async () => {
+    serve({ [MINE]: answer(BOOK) })
+    const saved = savedView()
+    renderPanel({}, { saved })
+    await screen.findByTestId('terminal-dvd-this')
+    expect(rowsIn('terminal-dvd-this').map((tr) => cells(tr)[0])).toEqual(['MSFT', 'AAPL', 'KO'])
+    expect(saved.view).toBeNull()
+    fireEvent.click(screen.getAllByTestId('terminal-dvd-sort-detail')[0])
+    expect(rowsIn('terminal-dvd-this').map((tr) => cells(tr)[0])).toEqual(['MSFT', 'KO', 'AAPL'])
+    expect(days('terminal-dvd-this')).toEqual(['Wed Nov 18 (today)', 'Fri Nov 20'])
+    fireEvent.click(screen.getByTestId('terminal-dvd-columns'))
+    expect(screen.getByTestId('terminal-dvd-columns-col-sym').disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('terminal-dvd-columns-col-event'))
+    cleanup()
+    serve({ [MINE]: answer(BOOK) })
+    renderPanel({}, { saved })
+    await screen.findByTestId('terminal-dvd-this')
+    expect(rowsIn('terminal-dvd-this').map(cells)).toEqual([['MSFT', '$0.83 a share'], ['KO', '$0.51 a share'], ['AAPL', '$0.26 a share']])
+    expect([...screen.getByTestId('terminal-dvd-this').querySelectorAll('thead th')].map((th) => th.textContent)).toEqual(['Symbol', 'Detail▼'])
+    expect(screen.getByTestId('terminal-dvd-this').querySelector('th[scope="rowgroup"]').getAttribute('colspan')).toBe('2')
+    expect(screen.getByTestId('terminal-dvd-this').getAttribute('aria-label')).toContain('each day sorted by the column header')
   })
 })

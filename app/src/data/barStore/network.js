@@ -50,6 +50,7 @@ import { ACTION, parseKey, isIntradayTf, isDateTf, PERIOD_SEC, unixToDateLabel, 
 import { barsHistorySplitEnabled, historySealedDate } from '../../utils/barsHistorySplit'
 import { nextTask } from '../historyLake/source'
 import { lakeCopyAddsNothing } from './reducer'
+import { notePressure } from './serverPressure'
 import { _closeMismatch } from '../../utils/barsMerge'
 
 /** (review of #2947, N1) A window answered `filling` is asked again after this many seconds (the server's Retry-After),
@@ -128,6 +129,8 @@ export const DEEP_PRIME_MAX = 16
 export const EDGE_TAIL_BARS = 30
 /** (review of #2938, T1) A cover's edge history not landed this long after the ask: the origin is asked the cover too. */
 export const EDGE_FALLBACK_MS = 600
+/** (2026-11-28, #3034) a cut key gaining a hold is looked at this long after the hold, at the soonest (_onHold). */
+export const EDGE_HOLD_LOOK_MS = 150
 
 /** A display waiting on a key's deep join (`deepPrime({ want: true })`) sends its history job at
  *  `visible` rank (never queued) for this long. */
@@ -231,8 +234,14 @@ export function idleLand(fn, { timeout = DEEPEN_IDLE_TIMEOUT_MS, now = () => Dat
  * @param {(url:string, opts:{priority:string, signal:AbortSignal}) => Promise<object>} [o.request]
  */
 /** (2026-11-28) a PARTIAL /api/bars-history answer (the web's shallow fallback) is asked again after these waits; the
- *  last repeats until a sealed, non-partial answer comes or the key goes */
-export const PARTIAL_RETRY_MS = Object.freeze([5000, 15000, 60000])
+ *  last repeats until a sealed, non-partial answer comes or the key goes.
+ *  ⭐ (2026-11-28, server cost) from the 60 s step on the wait backs off, 60 s -> 2 min -> 5 min (the cap), each jittered
+ *  +-15% (PARTIAL_JITTER_FROM): every partial answer is a no-store origin build of the whole key, and a fixed 60 s step
+ *  over many keys left partial by a worker outage was ~170 req/s at 500 members. A key a member shows or presses again
+ *  goes back to the first step (`_partialPoke`): someone looking at it still recovers in seconds. */
+export const PARTIAL_RETRY_MS = Object.freeze([5000, 15000, 60000, 120000, 300000])
+/** The first PARTIAL_RETRY_MS step that is jittered (the 60 s one and every step after it). */
+export const PARTIAL_JITTER_FROM = 2
 
 export function createNetwork({
   registry, request = barsLaneRequest, promote = promoteLaneRequest,
@@ -423,6 +432,8 @@ export function createNetwork({
     const wanted = barsCountFor(r.key, { depth: Math.max(r.depth, s.depthFloor || 0), session, cover: r.cover })
     const split = _splitFor(r, p)
     let bars = split ? Math.min(wanted, dateCoverFor(p.tf, r.cover)) : wanted
+    // (review of #3093) the cover page is at most DATE_COVER_MAX: `r.cover` is clamped to one page where it is written
+    // (fetchOnce), the one guard; a dated view's deeper need is brought by the deep join, which the dated hold waits for
     if (split && coverPage) bars = Math.min(wanted, Math.max(dateCoverFor(p.tf, r.cover), r.cover || 0, dateCoverMaxFor(p.tf)))
     // ⭐⭐ (2026-11-27, approved: the server-tail numbers) THE COVERING DAILY PAGE COMES FROM THE EDGE. A view's cover asked
     // of the origin is a 2,000-row sqlite read and JSON build: 18-275 ms of server work on a cold name (bars-api
@@ -441,6 +452,7 @@ export function createNetwork({
     // work on production (sqlite get_bars of 2,000 weeks 32-71 ms cold, the W-from-D overlay, the JSON build).
     if (split && isDateTf(p.tf) && r.cover > 0 && wanted > bars && !r.histAsked && !r.edgeFallback && api.deepPending(r.key)) {
       bars = Math.min(bars, EDGE_TAIL_BARS)
+      r.edgeCutAt = now()
       _armEdgeFallback(r)
     } else if (split && r.cover > 0 && wanted > bars && _whole(r.key)) {
       // (zero-network PR 3.2) the entry already holds every older row (a whole device copy): the newest rows are all the
@@ -458,7 +470,7 @@ export function createNetwork({
     const viaLake = _windowFromLake(r, p) ? { fetch: (signal, rec) => _windowRead(r, url, bars, priority, signal, { warm, front, rec }), viaLake: true } : null
     return _send(r, 'tail', url, priority, async (json) => {
       if (json?.no_data) {
-        registry.dispatch(r.key, { type: ACTION.REST_ERROR, key: r.key, gen, payload: { error: 'no_data', terminal: true } })
+        registry.dispatch(r.key, { type: ACTION.REST_ERROR, key: r.key, gen, payload: { error: 'no_data', terminal: true, reason: typeof json.reason === 'string' ? json.reason : null } })
         return { noData: true }
       }
       if (!json || !Array.isArray(json.bars) || json.error) {
@@ -470,6 +482,10 @@ export function createNetwork({
       // (persist.flushJoins)
       try { beforeAnswer?.(r.key, json) } catch { /* a device copy is optional */ }
       const after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : json })
+      // (#3034) the view's page from the origin landed (the cover, or ANY tail asked deeper than the cut: a retry's): no
+      // longer a cut short, whatever it held (a 20-row listing IS its 20 rows; review 3 of #3034, a1). The settle is told
+      // (a2): an answer the reducer leaves identical moves no entry, and the chart must read cutShort again.
+      if (r.edgeCutAt != null && !r.coverAnswered && (coverPage || bars > EDGE_TAIL_BARS)) { r.coverAnswered = true; _noteSettled(r.key) }
       // only when more was wanted than the capped tail asked for (today's bar is the developing one,
       // never a row, so `depth` alone would read a full first-paint answer as one bar short).
       // ⭐ WANTED AT ANSWER TIME (2026-11-19): a caller that JOINED this request asking for more
@@ -736,7 +752,7 @@ export function createNetwork({
 
   /** The deep sealed history of a D/W/M key from the edge (see `_splitFor`). */
   /** (review of #2938, T1) The cover's fallback: the origin is asked the view's cover when the edge history has not landed. */
-  function _armEdgeFallback(r) {
+  function _armEdgeFallback(r, ms = EDGE_FALLBACK_MS) {
     if (r.edgeTimer != null) return
     r.edgeTimer = setTimer(() => {
       r.edgeTimer = null
@@ -745,17 +761,40 @@ export function createNetwork({
       // stuck history job is in flight, so a held arrow through a W/M list during an edge miss sent one 2,000-row origin
       // tail per row passed, the prepares long aborted. A chart on it (refs), a pin (the handoff's holdUntilShown, a
       // prepare's acquire) or a waiting display whose ask was not given up (deepWanted) is what makes the cover worth it.
+      // ⛔⛔ (2026-11-28, cloud COV-date-D-typed: 5 of 6 cold typed D switches committed the 30-row cut at the 4 s hang
+      // guard) ...AND NOTHING HOLDING IT YET IS NOT "NEVER": the typed warm cuts the tail while the member is still
+      // typing, so this look finds nothing holding the key. The hold that comes later (the Enter prepare's pin, the
+      // handoff's holdUntilShown, a chart's start; seconds later, or a re-typed symbol whose history is still due) arms
+      // the look again THEN (_onHold), so a cut tail whose cover never went out gets it the moment it is held.
       if (!(r.refs > 0 || (registry.refs?.(r.key) ?? 0) > 0 || _wantedNow(r.key))) return
-      r.edgeFallback = true
-      r.coverPage = true
-      // ⛔ NEVER QUEUED BEHIND THE STUCK EDGE. A key sends one request at a time (`r.inflight`), and the history it waits
-      // on IS that request: a cover tail queued behind it ran only once the edge answered, which is the wait this exists
-      // to end. With the slot busy, the cover is asked BESIDE it (`r.side`, the only second request a key ever sends).
-      if (r.inflight?.kind === 'scroll' && !r.side) { _tailJob(r, r.priority, { side: true }); return }
-      _queueTail(r, r.priority)
-      _drain(r)
-    }, EDGE_FALLBACK_MS)
+      _fireEdgeFallback(r)
+    }, ms)
   }
+
+  /** The cover fallback's ask: the view's whole page from the origin, beside the stuck edge request. */
+  function _fireEdgeFallback(r) {
+    if (r.edgeTimer != null) { clearTimer(r.edgeTimer); r.edgeTimer = null }
+    r.edgeFallback = true
+    r.coverPage = true
+    // ⛔ NEVER QUEUED BEHIND THE STUCK EDGE. A key sends one request at a time (`r.inflight`), and the history it waits
+    // on IS that request: a cover tail queued behind it ran only once the edge answered, which is the wait this exists
+    // to end. With the slot busy, the cover is asked BESIDE it (`r.side`, the only second request a key ever sends).
+    if (r.inflight?.kind === 'scroll' && !r.side) { _tailJob(r, r.priority, { side: true }); return }
+    _queueTail(r, r.priority)
+    _drain(r)
+  }
+
+  /**
+   * ⭐ (2026-11-28, review of #3034) EVENT-DRIVEN: a key whose tail was cut (`edgeCutAt`) and whose cover never went out
+   * gains a hold (a DISPLAY pin: a prepare's or the handoff's, never a kept-ahead one; a chart's start): its look is armed now, never earlier than EDGE_HOLD_LOOK_MS (a row a
+   * held arrow passes is released by then and asks nothing) nor earlier than EDGE_FALLBACK_MS after the cut.
+   */
+  function _onHold(key) {
+    const r = keys.get(key)
+    if (!r || r.edgeCutAt == null || r.edgeFallback || r.edgeTimer != null || !api.deepPending(key)) return
+    _armEdgeFallback(r, Math.max(EDGE_HOLD_LOOK_MS, r.edgeCutAt + EDGE_FALLBACK_MS - now()))
+  }
+  const offAcquire = registry.onAcquire?.(_onHold)
 
   /** Does the entry already hold its symbol's whole series (`wholeHistory`)? Never throws. */
   function _whole(key) {
@@ -845,9 +884,9 @@ export function createNetwork({
   function _retryPartial(r) {
     if (r.partialTimer != null) return
     const i = r.partialTries = (r.partialTries || 0) + 1
-    const last = i - 1 >= PARTIAL_RETRY_MS.length - 1
-    const base = PARTIAL_RETRY_MS[Math.min(i - 1, PARTIAL_RETRY_MS.length - 1)]
-    const ms = last ? Math.round(base * (0.85 + Math.random() * 0.3)) : base
+    const step = Math.min(i - 1, PARTIAL_RETRY_MS.length - 1)
+    const base = PARTIAL_RETRY_MS[step]
+    const ms = step >= PARTIAL_JITTER_FROM ? Math.round(base * (0.85 + Math.random() * 0.3)) : base
     r.partialTimer = setTimer(() => {
       r.partialTimer = null
       if (keys.get(r.key) !== r) return
@@ -868,6 +907,15 @@ export function createNetwork({
     r.partialTries = 0
   }
   const _dropPartial = _forgetPartial
+  /** A key left partial that a member shows (a chart starts it) or presses (a waiting display primes it) again: a retry
+   *  already backed off past its first step is re-armed at PARTIAL_RETRY_MS[0], so whoever is looking recovers fast. */
+  const _partialPoke = (key) => {
+    const r = keys.get(key)
+    if (!r || !r.partialSettled || r.partialTimer == null || (r.partialTries || 0) <= 1) return
+    clearTimer(r.partialTimer); r.partialTimer = null
+    r.partialTries = 0
+    _retryPartial(r)
+  }
 
   /** Does the lake carry `key` (intraday, not a replay window, the lake on, not exhausted for it)? */
   function lakeCarriesKey(key) {
@@ -1039,6 +1087,7 @@ export function createNetwork({
       } catch (e) {
         if (_isAbort(e) || ac?.signal.aborted) return { aborted: true }
         if (!registry.has(r.key)) return { aborted: true, evicted: true }   // (E1: never an error entry for a dropped key)
+        notePressure(e?.status)   // (board pre-mount) a 429 / 503 tells speculative work to back off (serverPressure.js)
         if (quiet()) { if (fullRead) r.fullDue = false; return { error: true, warmShed: true, retryAfterMs: e?.retryAfterMs ?? null } }
         // ⛔⛔ (2026-11-28, the cloud sweep: COV-def-m1-typed LNG, /api/bars/LNG?tf=15 answered 429 three times, and the chart
         // showed the lake copy WITHOUT its tail, a 2-day-stale newest bar, then the fresh tail 100 ms later) A RATE-LIMITED
@@ -1211,10 +1260,12 @@ export function createNetwork({
     start(key, { session = 'rth', priority = 'visible', depth = 0 } = {}) {
       const r = _rec(key)
       r.refs++
+      _partialPoke(key)
       r.sessions.set(session, (r.sessions.get(session) || 0) + 1)
       r.priority = _best(r.priority, priority)
       r.depth = Math.max(r.depth, depth || 0)
       if (r.refs === 1) {
+        _onHold(key)
         _schedule(r, 0)
         // the lake's first window, fetched IN PARALLEL with this first request (historyFeed `prime`)
         if (history?.prime && _lakeCarries(r)) { try { history.prime(key) } catch { /* a warm only */ } }
@@ -1394,6 +1445,28 @@ export function createNetwork({
      * had its history joined), and its join has not settled on this page at the depth it holds now.
      */
     /**
+     * ⛔ (2026-11-28, #3034; the owner: a short chart must be impossible) THE HANG GUARD'S LAST LOOK. A D/W/M key whose tail
+     * was cut to EDGE_TAIL_BARS, still holding no more rows than that, its deep history still due and its cover never
+     * asked: the cover is asked NOW and this answers true (the guard then waits for it, bounded); otherwise false.
+     */
+    coverNow(key) {
+      if (!api.cutShort(key)) return false
+      const r = keys.get(key)
+      if (!r.edgeFallback) _fireEdgeFallback(r)
+      return true                                   // asked now, or still out (in flight beside the edge, or queued)
+    },
+    /**
+     * ⛔⛔ (review of #3034, the owner's decision) A CUT SHORT IS NEVER A COMPLETE CHART: a D/W/M key whose tail was cut to
+     * EDGE_TAIL_BARS, still holding no more rows than that, its deep history still due and its cover page not answered.
+     * The chart refuses to paint it (useBarSnapshotBars: its loading state, then the honest "full history" note) and the
+     * hang guard waits on it (coverNow).
+     */
+    cutShort(key) {
+      const r = keys.get(key)
+      if (!r || r.edgeCutAt == null || r.coverAnswered || !api.deepPending(key)) return false
+      return (registry.peek?.(key)?.bars?.length ?? 0) <= EDGE_TAIL_BARS
+    },
+    /**
      * ⭐ (2026-11-28, zoomed-out short shadows) IS `key`'s WHOLE HISTORY HERE, honestly? Not "nothing is due" (a failed,
      * partial or pending read can leave that), but proved: D/W/M, the deep SEALED history joined at the depth held (the
      * split on; a partial or unsealed answer never settles it); intraday, a lake load that read the index and took every
@@ -1438,6 +1511,7 @@ export function createNetwork({
      * (the history job then asks for itself, as for a prime that failed).
      */
     deepPrime(key, { priority = 'urgent', want = false, signal = null, wantSignal = null } = {}) {
+      if (!signal?.aborted) _partialPoke(key)
       if (signal?.aborted || !api.deepPending(key)) return Promise.resolve(false)
       // `wantSignal` (review of #3012, F-D): the waiting display's own ask; when every such waiter has given up, the key
       // is no longer wanted (its cover fallback then sends nothing)
@@ -1524,6 +1598,9 @@ export function createNetwork({
       const r = keys.get(key)
       if (!r || r.refs <= 0) return
       if (abort && r.inflight) { r.inflight.ac?.abort(); r.inflight = null }   // its answer is dropped
+      // (#3034 a1) a retry of a cut short needs no mark of its own: the tail it asks is deeper than EDGE_TAIL_BARS, and
+      // ANY such answer ends the cut short (_tailJob). One guard, not two: a mark here was a second copy (mutant S13
+      // survived it) that hid the one that matters (mutant S2 survived that).
       // An explicit kick (stream reconnect, invalidate) still never sends two requests
       // inside the repair dedupe window — unless it aborted the one in flight.
       _schedule(r, abort ? 0 : Math.max(0, REPAIR_DEDUP_MS - (now() - r.lastStart)))
@@ -1539,7 +1616,10 @@ export function createNetwork({
       if (signal?.aborted) return Promise.resolve({ aborted: true })
       const r = _rec(key)
       r.depth = Math.max(r.depth, depth || 0)
-      r.cover = Math.max(r.cover || 0, Number.isFinite(cover) ? cover : 0)
+      // ⛔ (review of #3093) THE ONE GUARD: a D/W/M key's cover never sticks beyond one page (DATE_COVER_MAX); the cover page
+      // and every tail read it from here, and the deep join brings the rest of a dated need
+      const _c = Number.isFinite(cover) ? cover : 0
+      r.cover = Math.max(r.cover || 0, isDateTf(parseKey(key)?.tf) ? Math.min(_c, dateCoverMaxFor(parseKey(key).tf)) : _c)
       if (!r.sessions.size) r.sessions.set(session, 0)
       // A key a chart is subscribed to is LIVE: a one-shot ask of it rides the chart's rank and
       // never goes out as a shed-able `&warm=1` warm.
@@ -1627,6 +1707,7 @@ export function createNetwork({
     stats() { return { keys: keys.size, requests, inflight: api.inflight() } },
     dispose() {
       offVisible?.()
+      offAcquire?.()
       offEvict?.()
       for (const k of [...keys.keys()]) { const r = keys.get(k); r.refs = 1; api.stop(k) }
     },

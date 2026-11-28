@@ -24,6 +24,7 @@
 import { chartSpeedKilled } from '../../lib/chartSpeed'
 import { scanNeighborsFor } from './neighborFrames'
 import { lastCandlePos } from './rightMargin'
+import { MIN_BAR_SPACING } from './zoomOutLimit'
 
 export const DOUBLE_BUFFER_KEY = 'uct.doubleBuffer'
 /** The touch tier: one chart, a phone's memory. No shadow there (owner ruling, 2026-11-27). */
@@ -46,7 +47,7 @@ export function doubleBufferOn() {
   return (_flag = true)
 }
 /** Tests: force the switch (null re-reads it). */
-export function __setDoubleBufferForTests(v) { _flag = v === null || v === undefined ? null : !!v }
+export function __setDoubleBufferForTests(v) { _flag = v === null || v === undefined ? null : !!v; __resetRetargetLaneForTests() }
 
 // ─── the board's shadow budget ─────────────────────────────────────────────────────────────────────────────────
 const _held = new WeakMap()   // scope (an object: the board's group store) -> Set of owners holding a shadow
@@ -226,6 +227,20 @@ function lockFrameFor(front, tf) {
   }
   return null
 }
+/**
+ * (2026-11-28, zo-m1-arrows: 23 of 24 presses had one chart refuse 'view-frame') THE LOCK'S FRAME ON A GIVEN AXIS. A
+ * zoomed-out lock can be wider than an axis holds: the library clamps a range to `plotWidthPx / minBarSpacing - 1` bars
+ * and keeps its right edge (StockChart zoomLimitsOf). The hidden chart's axis is its OWN symbol's (its price labels set
+ * the plot width: 402 px against the front's 406 on the production cell), so the normal switch, which redraws the front
+ * on the new symbol's axis, frames the lock CLAMPED to that axis. This is that frame, exactly: the right edge of the lock,
+ * the lock's width or the axis's most bars, whichever is less. Unchanged when the axis width is unknown or holds the lock.
+ */
+function lockFrameOnAxis(lf, plotWidthPx) {
+  if (!lf || lf.refuse || !(plotWidthPx > 0)) return lf
+  const most = plotWidthPx / MIN_BAR_SPACING - 1
+  const w = lf.fromRight - lf.toRight
+  return w > most ? { fromRight: lf.toRight + most, toRight: lf.toRight } : lf
+}
 const sameAnchor = (a, b) => (!a && !b) || (!!a && !!b && a.date === b.date && _same(a.width, b.width))
 /** The hidden chart's history does not reach its frame's left edge (the switch would wait for the rows that cover it). */
 const shortOf = (m) => Number.isFinite(m.rows) && m.frame.fromRight > m.rows - 1 + 0.5
@@ -254,7 +269,9 @@ export function viewParity(front, shadow, ctx = {}) {
   const lf = lockFrameFor(front, ctx.tf)
   if (lf && lf.refuse) return lf.refuse
   if (lf) {
-    if (!near(shadow.frame.fromRight, lf.fromRight) || !near(shadow.frame.toRight, lf.toRight)) return 'view-frame'
+    // the frame the normal switch draws on the hidden chart's own axis (lockFrameOnAxis), bar for bar
+    const want = lockFrameOnAxis(lf, shadow.plotWidthPx)
+    if (!near(shadow.frame.fromRight, want.fromRight) || !near(shadow.frame.toRight, want.toRight)) return 'view-frame'
   } else if (!near(spanOf(front.frame), spanOf(shadow.frame))) return 'view-zoom'
   if (shortOf(shadow)) return 'view-short'
   return 'ok'
@@ -340,7 +357,7 @@ export function mirrorStillFits(frame, front) {
 }
 
 // ─── what happened (diagnostics: window.__uctDoubleBuffer, the flip proof's peek) ────────────────────────────────
-const _stats = { flips: 0, switches: 0, why: {}, retargets: 0, last: [], log: [] }
+const _stats = { flips: 0, switches: 0, why: {}, retargets: 0, freshened: 0, freshenMissed: 0, freshenRefused: 0, last: [], log: [] }
 export function doubleBufferStats() { return _stats }
 /** One press's decision: `extra.sinceSet` / `extra.sinceReport`: ms since the hidden pane was set to its row / since its
  *  chart last reported (null: never), so a live A/B can tell a slow retarget from a slow chart. */
@@ -356,5 +373,70 @@ export function noteDecision(d, sym, extra = {}) {
 }
 export function noteRetarget() { _stats.retargets += 1 }
 export function __resetDoubleBufferStatsForTests() {
-  _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.last.length = 0; _stats.log.length = 0
+  _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.freshened = 0; _stats.freshenMissed = 0; _stats.freshenRefused = 0; _stats.last.length = 0; _stats.log.length = 0
+}
+/** (2026-11-28) a press brought a 'stale' shadow current in its own task (useDoubleBuffer's freshener); `ran`: a waiting
+ *  re-render ran (false: none was waiting, the press keeps the normal switch). */
+/** `flips`: the decision after the freshen would flip (false: freshened, then refused anyway; a loss the rig must see) */
+export function noteFreshen(ran, flips = true) {
+  if (!ran) { _stats.freshenMissed += 1; return }
+  _stats.freshened += 1
+  if (!flips) _stats.freshenRefused += 1
+}
+
+// ─── the re-target lane: ONE hidden layer re-targets at a time, page-wide (2026-11-28) ───────────────────────────
+// MEASURED (cloud rig, zo-m1-arrows, 2026-11-28 profiles): after a flip on a board with two charts in the group, BOTH
+// widgets' hidden layers took the row ahead in the SAME transition (each widget's retarget is scheduled after the same
+// paint), so React rendered and committed both panes together: one chart's render (~30 ms) and its data pass (candles,
+// volume, every indicator's `setData` over a zoomed-out view, ~35 ms) twice over, in tasks of 65-90 ms at about
+// key+100 and key+170 ms. A press in that window waited for them.
+// The lane starts one widget's re-target, then holds every other until that layer's chart has REPORTED the row (its
+// whole pass committed: chart/layerPaint.js) or RETARGET_SETTLE_MAX_MS passed, and starts the next in a later task.
+// ⛔⛔ NO FLIP EVER LANDS ON A HALF-RETARGETED LAYER, lane or not: a retarget clears the layer's report first, and
+// flipDecision flips only to a layer whose chart reported the pressed row after its pass (useDoubleBuffer `decide`).
+// A layer still waiting in the lane holds its old row (`shadow-other-row`): the press takes the normal path.
+/** The most a re-target holds the lane while its chart has not reported (no bars yet for the row, a failed pass). */
+export const RETARGET_SETTLE_MAX_MS = 400
+const _lane = { busy: null, q: [], armed: false }
+/** Ask the lane to run `start` for `owner` (a widget). `start()` returns true when it issued a re-target; it then
+ *  holds the lane until `retargetSettled(owner)`. A newer request from the same owner replaces a queued one. */
+export function requestRetarget(owner, start) {
+  _lane.q = _lane.q.filter((e) => e.owner !== owner)
+  _lane.q.push({ owner, start })
+  if (!_lane.busy) _pumpLane()
+}
+/** The owner's re-targeted layer reported its row: the lane goes to the next widget (in a later task). */
+export function retargetSettled(owner) {
+  if (_lane.busy && _lane.busy.owner === owner) _releaseLane()
+}
+/** The owner is gone or re-scheduling: its queued request is dropped, and the lane it holds is released. */
+export function cancelRetarget(owner) {
+  _lane.q = _lane.q.filter((e) => e.owner !== owner)
+  if (_lane.busy && _lane.busy.owner === owner) _releaseLane()
+}
+/** (rails) who holds the lane, and who waits */
+export function retargetLaneState() { return { busy: _lane.busy ? _lane.busy.owner : null, queued: _lane.q.map((e) => e.owner) } }
+function _releaseLane() {
+  clearTimeout(_lane.busy.timer)
+  _lane.busy = null
+  if (_lane.q.length && !_lane.armed) {
+    _lane.armed = true
+    // the next widget's re-target in a LATER task: never in the commit that reported the last one
+    setTimeout(() => { _lane.armed = false; if (!_lane.busy) _pumpLane() }, 0)
+  }
+}
+function _pumpLane() {
+  while (!_lane.busy && _lane.q.length) {
+    const e = _lane.q.shift()
+    let issued = false
+    try { issued = e.start() === true } catch { issued = false }
+    if (!issued) continue
+    const held = { owner: e.owner, timer: 0 }
+    held.timer = setTimeout(() => { if (_lane.busy === held) _releaseLane() }, RETARGET_SETTLE_MAX_MS)
+    _lane.busy = held
+  }
+}
+export function __resetRetargetLaneForTests() {
+  if (_lane.busy) clearTimeout(_lane.busy.timer)
+  _lane.busy = null; _lane.q = []; _lane.armed = false
 }

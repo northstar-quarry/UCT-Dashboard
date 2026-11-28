@@ -7,7 +7,10 @@
 // GET /api/research/ftd-market?rank=shares|value (api/routers/research_depth.py over
 // api/services/ftd_dataset.py `market_list`): FTD_DATASET_ENABLED (404 off), paid (402). Read from the
 // server's local store of the SEC's twice-monthly cnsfails files; worked out once per ingested file.
-// States: `ok`, `not_ingested` (no file read yet), `none_reported` (a period with no fails).
+// States: `ok`, `not_ingested` (no file read yet), `none_reported` (a period with no fails), and (polish pass 2,
+// 2026-11-28: the list is built on one background thread, never on the request) `computing` (ask again in a few
+// seconds) and `unavailable` (that build failed; the server tries again after a minute). `refreshing`: the list
+// shown is the last file's while the newest file's is worked out.
 
 export const FTD_MARKET_CODE = 'FTD'
 export const FTD_MARKET_URL = '/api/research/ftd-market'
@@ -18,6 +21,8 @@ export const FTD_RANKS = Object.freeze({
   value: Object.freeze({ label: 'Dollar value', token: 'VALUE', what: 'by dollar value' }),
 })
 export const DEFAULT_FTD_RANK = 'shares'
+/** While the server works the list out: ask again this often (the OIC market list's pace). */
+export const FTD_COMPUTING_POLL_MS = 5 * 1000
 
 /** The words a member types (upper case: the shell upper-cases typed tokens). */
 export const FTD_RANK_ARG_WORDS = Object.freeze({
@@ -55,7 +60,7 @@ export function ftdMarketRead(body) {
       latest: point(r.latest),
       days: num(r.days_listed),
     }))
-  const state = ['ok', 'not_ingested', 'none_reported'].includes(body.state) ? body.state : 'unknown'
+  const state = ['ok', 'not_ingested', 'none_reported', 'computing', 'unavailable'].includes(body.state) ? body.state : 'unknown'
   return {
     state,
     rows,
@@ -70,6 +75,7 @@ export function ftdMarketRead(body) {
     mismatch: body.count_mismatch === true,
     file: typeof body.file === 'string' ? body.file : null,
     reason: typeof body.reason === 'string' ? body.reason : null,
+    refreshing: body.refreshing === true,
   }
 }
 

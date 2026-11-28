@@ -13,7 +13,7 @@ import TimeframeMenu from '../../../pages/charts/widgets/TimeframeMenu'
 // menu — exactly as before; its gap is the bar's own.
 const TF_GROUP = { display: 'flex', alignItems: 'center', gap: 'inherit', flex: '0 0 auto' }
 
-export default function ChartTfBar({ tf, visibleTfs, onTf, menu = {}, showMenu = true, styles, children, rootRef = null }) {
+export default function ChartTfBar({ tf, visibleTfs, onTf, menu = {}, showMenu = true, styles, children, rootRef = null, pending = false }) {
   const [open, setOpen] = useState(false)
   const [anchor, setAnchor] = useState(null)
   return (
@@ -24,14 +24,19 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, menu = {}, showMenu =
           <button
             key={code}
             type="button"
-            className={`${styles.tfBtn} ${tf === code ? styles.tfBtnActive : ''}`}
+            className={`${styles.tfBtn} ${tf === code ? styles.tfBtnActive : ''} ${tf === code && pending ? (styles.tfBtnPending || '') : ''}`}
+            // (follow-up of #3033) the pressed timeframe whose chart still shows the previous frame: pending, not painted
+            data-pending={tf === code && pending ? 'true' : undefined}
+            aria-busy={tf === code && pending ? 'true' : undefined}
             onClick={() => onTf(code)}
           >{label}</button>
         ))}
         {showMenu && (
           <button
             type="button"
-            className={styles.tfBtn}
+            className={`${styles.tfBtn} ${pending && !visibleTfs.some(([c]) => c === tf) ? (styles.tfBtnPending || '') : ''}`}
+            // (review of #3074) a pending CUSTOM timeframe (not on the bar) marks the menu trigger it was picked from
+            data-pending={pending && !visibleTfs.some(([c]) => c === tf) ? 'true' : undefined}
             // Flex-center the chevron: the old "⌄" text glyph rendered low in its
             // line-box (owner: "arrow sits near the bottom"). An inline SVG centered by
             // flex sits dead-center regardless of which host's styles module is passed.

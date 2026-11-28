@@ -16,6 +16,7 @@
 // switch's controller (docs/charts/imperative-switch-design.md) paints the chart itself and answers 'applied'.
 //
 // ⛔ ZERO IMPORTS: the board imports this to decide, so it must cost the board nothing but this file.
+//    (The one exception: handoffBudget.js, a leaf of constants with no imports of its own: the switch's time bounds.)
 // ⛔ A DECISION NEVER GUESSES. One member that cannot show the symbol now (or that throws while answering)
 // means no decision at all, and every member takes the round. A strict all-or-nothing test is what keeps the
 // group in one frame: a partial decision would show the ready ones now and the rest a round later.
@@ -51,6 +52,29 @@ export function registerMember(scope, group, id, member) {
     const cur = _groupsOf(scope).get(group)
     if (cur && cur.get(id) === member) { cur.delete(id); if (!cur.size) _groupsOf(scope).delete(group) }
   }
+}
+
+/**
+ * (2026-11-28, the 'stale' refusal; review of #3082) BEFORE A PRESS IS DECIDED, bring the members' stale shadows
+ * current, ALL OR NONE: every member is asked first (`member.freshenWould(sym)`: refused 'stale' now, and a flip once
+ * current: 'freshen'; a flip as it is: 'flip'), and only when EVERY member flips (as it is or once current) does each
+ * stale one run `member.freshen(sym)` (its shadow's
+ * waiting re-render, in this task). The group's decision is all-or-nothing, so freshening some members and not others
+ * would pay for re-renders and still take the round. A member without the methods answers no. Returns whether it ran.
+ */
+export function freshenGroup(scope, group, sym) {
+  if (!scope || !group || !sym) return false
+  const members = _groupsOf(scope).get(group)
+  if (!members || !members.size) return false
+  const need = []
+  for (const m of members.values()) {
+    let w = false
+    try { w = typeof m.freshenWould === 'function' ? m.freshenWould(sym) : false } catch { w = false }
+    if (w !== 'flip' && w !== 'freshen') return false   // one member would not flip: freshen none
+    if (w === 'freshen') need.push(m)
+  }
+  for (const m of need) { try { m.freshen(sym) } catch { /* the decision below refuses what is still stale */ } }
+  return need.length > 0
 }
 
 /**
@@ -100,10 +124,14 @@ export function observeGroupSwitches(observer) { _observer = observer || null }
 /** THE KEY PRESS, in the order it must run (the board's setGroupSym calls this one function): every member's
  *  device read starts (primeGroup), THEN the group decides (decideGroupShow), so a copy the device already holds
  *  can be shown in this task. Returns the decision's answer. */
-export function beginGroupSwitch(scope, group, sym) {
+// `freshen` false: a write that is not a press (a deep link applied from an effect): no stale shadow is brought current
+export function beginGroupSwitch(scope, group, sym, { freshen = true } = {}) {
   const o = scope && group && sym ? _observer : null
   if (o) { try { o.press(scope, group, sym, _groupsOf(scope).get(group) || null) } catch { /* a measurement only */ } }
   primeGroup(scope, group, sym)
+  // (2026-11-28, the 'stale' refusal) the members' stale shadows are brought current first, all or none (freshenGroup),
+  // so the decision below (and the render's) sees the passes they just reported
+  if (freshen) freshenGroup(scope, group, sym)
   const decided = decideGroupShow(scope, group, sym)
   if (o && decided) { try { o.decided(group, sym) } catch { /* a measurement only */ } }
   return decided
@@ -217,8 +245,10 @@ export function subscribeDecisions(fn) { _subs.add(fn); return () => { _subs.del
  *  - `show` is called with { sym, tf }: the symbol and the timeframe the member had when it became ready.
  */
 export const GROUP_SYNC_MS = 150   // (kept: the name the tests and the decision docs cite; no longer a split point)
-/** The round's ONLY bound: past every member's own (HANDOFF_HANG_MS 4000 + COLUMNS_WAIT_MS 300 is the longest). */
-export const GROUP_HANG_MS = 4500
+// ⛔ (review of #3034) THE SWITCH'S TIME BOUNDS LIVE IN ONE LEAF (handoffBudget.js, constants only): the round's bound is
+// DERIVED there from the members' own (hang guard + cover grace + panes' columns + margin), re-exported here.
+import { GROUP_HANG_MS } from './handoffBudget'
+export { HANDOFF_HANG_MS, HANG_COVER_GRACE_MS, COLUMNS_WAIT_MS, GROUP_HANG_MARGIN_MS, GROUP_HANG_MS } from './handoffBudget'
 const _rounds = new Map()   // group -> { sym, members: Map<id, {ready, show, tf, holds}>, timer, expired }
 /** Does a member hold (its `holds()`, asked now)? A member with none never holds; one that throws does not either. */
 const _holding = (holds) => {

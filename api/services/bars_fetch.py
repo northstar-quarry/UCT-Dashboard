@@ -1559,10 +1559,13 @@ def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D
         if not periods or int(periods[-1]["t"].replace("-", "")) != _wm_key_of(tf, int(d_last)):
             return None
         by = {int(r[0]): tuple(r) for r in stored_rows}
-        if source == "stored" and _wm_ahead_of_daily(by.get(int(periods[-1]["t"].replace("-", ""))), periods[-1]):
+        # (review of #3023) on BOTH sources: a stored row holding trading the daily lacks is never served over or
+        # written over with the daily's partial bar
+        if _wm_ahead_of_daily(by.get(int(periods[-1]["t"].replace("-", ""))), periods[-1]):
             return None
         _held0 = by.get(int(periods[0]["t"].replace("-", "")))
-        if _held0 is not None and not _wm_same_basis(periods[0]["o"], _held0[1]):
+        if _held0 is not None and not _wm_same_basis(
+                periods[0]["o"], _held0[1], ticker_up, _wm_period_start(tf, int(periods[0]["t"].replace("-", "")))):
             return None                    # (follow-up to #3001) the daily is on another price basis than the W/M table
         todo = [p for p in periods if _wm_differs(by.get(int(p["t"].replace("-", ""))), p)]
         for p in periods:
@@ -2556,16 +2559,46 @@ _WM_BASIS_MIN_RATIO = 0.6
 _WM_BASIS_MAX_RATIO = 1.6
 
 
-def _wm_same_basis(a_price, b_price) -> bool:
-    """`a_price` and `b_price` are on the same price basis: their ratio is inside the split-sized band. Unknown (a
-    zero or missing price) reads as the same basis, as before."""
+#: a price ratio this close to a declared split's ratio (or its inverse) is that split, not a move
+_WM_SPLIT_MATCH_TOL = 0.05
+
+
+def _wm_same_basis(a_price, b_price, ticker: str = None, since_ymd=None) -> bool:
+    """`a_price` and `b_price` are on the same price basis: their ratio is inside the split-sized band, and (with a
+    `ticker` and the compared period's first day `since_ymd`) not within `_WM_SPLIT_MATCH_TOL` of a split DECLARED in
+    that span: dated after `since_ymd` and on or before today (`bars_sanitize`'s cached corporate-action metadata, dated
+    the way `bars_sanitize._declared_after` dates it; never fetched on the serve path: a cold miss schedules its warm and
+    reads as "no split declared").
+    ⛔ (review of #3023) a 3:2 split is 1.5x, inside the band. ⛔⛔ (review of #3070) ONLY A SPLIT IN THE SPAN: the
+    metadata holds up to 40 HISTORICAL splits, and an old 3:2 (or 4:3, 5:4, a ~1.1 stock dividend) read as "another
+    basis" kept a partial-period tail that had merely moved by that ratio. Unknown (a zero or missing price) reads as the
+    same basis."""
     try:
         a, b = float(a_price), float(b_price)
     except (TypeError, ValueError):
         return True
     if a <= 0 or b <= 0:
         return True
-    return _WM_BASIS_MIN_RATIO <= a / b <= _WM_BASIS_MAX_RATIO
+    ratio = a / b
+    if not (_WM_BASIS_MIN_RATIO <= ratio <= _WM_BASIS_MAX_RATIO):
+        return False
+    if ticker and since_ymd:
+        try:
+            from api.services import bars_sanitize
+            meta = bars_sanitize._meta_cached(ticker) or {}
+            s0 = str(int(since_ymd))
+            today = _wm_now_et().date().isoformat()
+            in_span = [(d, r) for d, r in bars_sanitize._declared_after(meta.get("splits") or (),
+                                                                        f"{s0[:4]}-{s0[4:6]}-{s0[6:]}")
+                       if str(d)[:10] <= today]
+            for _d, r in in_span:
+                r = float(r)
+                if r > 0 and abs(r - 1.0) > _WM_SPLIT_MATCH_TOL and (
+                        abs(ratio / r - 1.0) <= _WM_SPLIT_MATCH_TOL or abs(ratio * r - 1.0) <= _WM_SPLIT_MATCH_TOL):
+                    return False
+        except Exception:                  # noqa: BLE001 — the metadata unreadable: the band alone, as before
+            pass
+    return True
 
 
 def _wm_same_ohlc(a: dict, b: dict) -> bool:
@@ -2575,15 +2608,38 @@ def _wm_same_ohlc(a: dict, b: dict) -> bool:
         return False
 
 
-def _wm_listing_start(ticker_up: str, tf: str):
-    """The series' first session (YYYYMMDD) when the stored daily AND the stored W/M table both START in the same
-    period: a listing inside that period, so its earlier sessions are not expected. None otherwise (a shallow daily
-    store beside a deeper W/M table is not a listing, and its period stays incomplete)."""
+#: how long the provider's answer "nothing traded before the stored daily's first bar" (or "it did") is held
+_WM_LISTING_PROOF_TTL = 24 * 3600
+
+
+def _wm_listing_start(ticker_up: str, tf: str = None):
+    """The series' first session (YYYYMMDD) when the PROVIDER'S daily proves nothing traded before the stored daily's
+    first bar (`_daily_traded_through`, #3011's fact): a listing, so the sessions before it are not expected in its
+    first period. None when it traded before (a shallow daily store), when the provider faulted, or while the proof
+    is not in yet: the answer is cached per (ticker, first bar) for `_WM_LISTING_PROOF_TTL`, and a miss starts ONE
+    background proof (deduped, the warm share) and reads as None now, so the serve chokepoint never waits on a provider.
+    ⛔ (review of #3023) the two stores' start dates were the earlier proof: a shallow daily beside an equally shallow
+    W/M table read as a listing."""
     try:
         first_d = _sqlite.get_first_ts(ticker_up, "D")
-        first_wm = _sqlite.get_first_ts(ticker_up, tf)
-        if first_d and first_wm and _wm_key_of(tf, int(first_d)) == int(first_wm):
-            return int(first_d)
+    except Exception:                      # noqa: BLE001
+        return None
+    if not first_d:
+        return None
+    first_d = int(first_d)
+    key = f"wmlisting_{ticker_up}_{first_d}"
+    hit = cache.get(key)
+    if hit is not None:
+        return first_d if hit else None
+
+    def _prove(_t=ticker_up, _first=first_d, _key=key):
+        s0 = str(_first)
+        through = (datetime(int(s0[:4]), int(s0[4:6]), int(s0[6:])) - timedelta(days=1)).strftime("%Y-%m-%d")
+        traded = _daily_traded_through(_t, through)
+        if traded is not None:             # a fault proves nothing: no cache, a later read asks again
+            cache.set(_key, not traded, ttl=_WM_LISTING_PROOF_TTL)
+    try:
+        _bounded_job(f"wmlisting::{ticker_up}::{first_d}", _prove, 0.0, sem=_date_delta_warm_sem, slot_wait=0.0)
     except Exception:                      # noqa: BLE001
         pass
     return None
@@ -2642,13 +2698,19 @@ def _reconcile_developing_period(ticker: str, tf: str, out_rows: list[dict]) -> 
                 # daily with more volume; replacing it is a scale jump. ⛔⛔ (review) NOT "the same close": a tail
                 # written from a PARTIAL period ends on the same last session, and it must be replaced.
                 if (complete and (p.get("v") or 0) > (out[-1].get("v") or 0)
-                        and not _wm_same_ohlc(p, out[-1]) and _wm_same_basis(p.get("o"), out[-1].get("o"))):
+                        and not _wm_same_ohlc(p, out[-1])
+                        and _wm_same_basis(p.get("o"), out[-1].get("o"), ticker, _wm_period_start(tf, k))):
                     out[-1] = p
                 continue
             if k != _wm_next_key(tf, tail) or not complete:
                 break
-            if not _wm_same_basis(p.get("o"), out[-1].get("c")):
-                break                      # the next period on another price basis than the series: never appended
+            # ⛔ (review of #3023) the series' last close against the DAILY's own close before the new period, not
+            # the new period's open: a genuine >60% gap on a new month's first session (a buyout, a biotech) is the
+            # same basis by construction and appends; a daily on another basis than the table (a split) does not
+            _prev = [r for r in kept if int(r[0]) < _wm_period_start(tf, k)]
+            _ref = _prev[-1][4] if _prev else p.get("o")
+            if not _wm_same_basis(_ref, out[-1].get("c"), ticker, _wm_period_start(tf, tail)):
+                break                      # the daily on another price basis than the series: never appended
             out.append(p)
         return out
     except Exception:                      # noqa: BLE001 — the store as it is
@@ -5199,6 +5261,62 @@ def warm_ticker_daily_deep(ticker: str, need_before_ymd: int | None = None) -> b
         return True
     except Exception:
         return False
+
+
+def _record_history_complete_if_proven(ticker_up: str, tf: str, written: int, clean: bool = False) -> bool:
+    """After a deep warm wrote `written` rows: when that FULL deep answer held fewer rows than the deep target and the
+    series is not pinned to the vendor's floor (a refused graft looks the same as a short answer there), the series
+    starts at its first stored bar. Persist it (`history_complete`), so a young listing reads complete after a restart.
+    ⛔ (review of #3053, M2b) ONLY on a CLEAN answer (`clean`: no provider fault noted during the warm,
+    `provider_fault_scope`): a faulted call returns short or empty and would prove a shallow store whole. And never
+    against a cached listing date: a first bar more than a week after the listing is a shallow store."""
+    try:
+        from api.services import deep_history_warm as _dhw, history_complete as _hc
+        tfu = (tf or "D").upper()
+        if not clean or written <= 0 or tfu not in _dhw._DEEP_TARGET or _dhw._already_deep(ticker_up, tfu):
+            return False
+        if _dhw._floor_pinned(ticker_up, tfu) or written >= _dhw._DEEP_TARGET[tfu]:
+            return False
+        first = _sqlite.get_first_ts(ticker_up, tfu)
+        if not first:
+            return False
+        from api.services import bars_sanitize as _bsan
+        ipo = str((_bsan._META_CACHE.get(_bsan._META_KEY.format(ticker_up)) or {}).get("ipo") or "")[:10]
+        if len(ipo) == 10:
+            s0 = str(int(first))
+            first_d = datetime(int(s0[:4]), int(s0[4:6]), int(s0[6:])).date()
+            if first_d > datetime.strptime(ipo, "%Y-%m-%d").date() + timedelta(days=7):
+                return False
+        _hc.record(ticker_up, tfu, int(first), source="warm")
+        return True
+    except Exception:                      # noqa: BLE001 — no proof is the safe answer
+        return False
+
+
+def kick_history_deep_warm(ticker: str, tf: str) -> bool:
+    """The `/api/bars-history` backfill for a series not known complete: `warm_ticker_deep(T, tf)` for D, W AND M, once
+    per (ticker, tf) per `_DEEPFILL_TTL`, on the deep-fill semaphore, deduped while in flight, never waited on.
+    ⛔⛔ (review of #3053, M1) THE MARKER IS SET ONLY ONCE A SLOT IS HELD: `kick_snapshot_warm` sets its 6 h marker
+    before taking `_deepfill_sem`, so a warm dropped for want of a slot blocked the next six hours of asks (the #2962 F1
+    pattern); and it warmed the DAILY alone, so W/M never converged. After the warm, the persisted proof
+    (`_record_history_complete_if_proven`). Returns whether a warm was asked for."""
+    tu, tfu = (ticker or "").strip().upper(), (tf or "D").upper()
+    if not tu or tfu not in ("D", "W", "M"):
+        return False
+    marker = f"histwarm_{tu}_{tfu}"
+    if cache.get(marker) is not None:
+        return False
+
+    def _warm(_t=tu, _tf=tfu, _m=marker):
+        cache.set(_m, 1, ttl=_DEEPFILL_TTL)          # the slot is held: from here the warm runs
+        with _provider_fault_scope.scope() as sc:
+            written = warm_ticker_deep(_t, _tf)
+        _record_history_complete_if_proven(_t, _tf, written, clean=sc.clean)
+    try:
+        _bounded_job(f"histwarm::{tu}::{tfu}", _warm, 0.0, sem=_deepfill_sem, slot_wait=0.0)
+    except Exception:                      # noqa: BLE001
+        return False
+    return True
 
 
 def warm_ticker_deep(ticker: str, tf: str) -> int:

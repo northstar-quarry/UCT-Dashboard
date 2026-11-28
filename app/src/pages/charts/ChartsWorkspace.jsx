@@ -1,7 +1,13 @@
-import { Activity, lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Activity, lazy, startTransition, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { BoardVisibilityContext, boardHiddenNow, createBoardVisibility } from '../../components/chart/boardVisibility'
 import { boardLayerProps } from '../../components/chart/boardLayer'
-import { boardKeepAliveMode, sameBoard, KEPT_BOARD_HIDDEN_DISPOSE_MS, KEPT_BOARD_MAX_HIDDEN_MS } from './boardKeepAlive'
+import { boardKeepAliveMode, keptBoardLimit, sameBoard, KEPT_BOARD_HIDDEN_DISPOSE_MS, KEPT_BOARD_MAX_HIDDEN_MS } from './boardKeepAlive'
+import { boardPremountEnabled, createPremountScheduler, premountOrder, premountChartKeys, premountWarmOk, PREMOUNT_JITTER_MS, PREMOUNT_WARM_DEADLINE_MS } from './boardPremount'
+import { prefetch as storePrefetch } from '../../data/barStore/prefetch'
+import { registerShortcuts } from '../command/shortcutRegistry'
+import { readDockPref, DOCK_PREF } from './layoutDockPins'
+import { msSincePressure } from '../../data/barStore/serverPressure'
+import { getBarStore } from '../../data/barStore'
 import { createGroupTfRegistry } from './groupTfRegistry'
 import { dropAverages } from '../../components/chart/maAdoption'
 import { Responsive, WidthProvider } from 'react-grid-layout'
@@ -733,6 +739,51 @@ function pickWidgetColor(widgets, groupSyms, extraGroupsOn = false) {
 // A kept board's grid (board keep-alive): nothing it does writes a board (it is hidden; this is the guard that holds if
 // it were not). One module object, so the kept board's widget hosts see the same handlers at every render.
 const NO_GRID_OP = () => {}
+const NO_KEPT_BOARDS = []
+// the ids of the board in front that the staggered mount must admit (popped and floating widgets live elsewhere)
+function visibleWidgetIdsForPremount(layout, popped, floating) {
+  return (layout?.widgets || []).filter((w) => !popped.includes(w.id) && !floating.includes(w.id)).map((w) => w.id)
+}
+// ⭐ (2026-11-28, Lane G) THE LAYER MODE'S FLIP: a board's grid ELEMENT is made once per slot and kept while nothing it
+// reads changed (`slotGridSig`), in front and hidden alike, so a hide and a show give React the very same element and
+// it re-renders nothing under the slot: the click's commit changes the slots' classes and attributes, and the catch-ups
+// the visibility handle runs (boardVisibility.js). What would differ between a hidden and a shown board's element is
+// not in it: the grid handlers are the slot's GATE (they act only while the slot is the board in front, reading the
+// workspace's handlers at call time, so a kept element never calls a stale closure), and `data-widget-id` /
+// `data-widget-type` are set and taken away on the DOM by the switch (from `data-slot-widget-id` / `-type`, always
+// rendered), as the hide already took them away (D7).
+const GRID_HANDLER_KEYS = ['onLayoutChange', 'onDragStart', 'onDragStop', 'onStartResize', 'onRemove', 'onColorChange',
+  'onOptsChange', 'onReplaceWidget', 'onPopOut', 'onFloat']
+function slotGridGate(isFront, handlersRef) {
+  const gate = {}
+  for (const k of GRID_HANDLER_KEYS) gate[k] = (...a) => (isFront() ? handlersRef.current?.[k]?.(...a) : undefined)
+  return gate
+}
+const layoutIds = new WeakMap()
+let layoutIdSeq = 0
+function layoutIdentity(l) {
+  if (!l || typeof l !== 'object') return 0
+  let id = layoutIds.get(l)
+  if (!id) { id = ++layoutIdSeq; layoutIds.set(l, id) }
+  return id
+}
+/** The workspace attributes of a slot's widget cells, put on (`on`) or taken off the DOM: the board in front alone
+ *  carries them (agent/guide/targets.js, MergedSeamOverlay, useWidgetMenuPlacement find a widget by them). */
+export function setSlotWidgetAttrs(slotEl, on) {
+  if (!slotEl) return
+  try {
+    for (const el of slotEl.querySelectorAll('[data-slot-widget-id]')) {
+      if (on) {
+        el.setAttribute('data-widget-id', el.getAttribute('data-slot-widget-id'))
+        const t = el.getAttribute('data-slot-widget-type')
+        if (t != null) el.setAttribute('data-widget-type', t)
+      } else {
+        el.removeAttribute('data-widget-id')
+        el.removeAttribute('data-widget-type')
+      }
+    }
+  } catch { /* no DOM */ }
+}
 const HIDDEN_GRID_HANDLERS = {
   onLayoutChange: NO_GRID_OP, onDragStart: NO_GRID_OP, onRemove: NO_GRID_OP, onColorChange: NO_GRID_OP,
   onOptsChange: NO_GRID_OP, onReplaceWidget: NO_GRID_OP,
@@ -757,7 +808,8 @@ function plainData(v) {
 }
 // (review of #2901, D8) only these fields are compared by value: each is arrays / objects of primitives. Every other
 // field must be the same object, so a future field holding functions or a Map can never compare equal while it differs.
-const SLOT_VALUE_DATA_FIELDS = new Set(['groupTfs', 'groupTfSets', 'widgetCanvasById', 'widgetCanvasByType'])
+// (Lane G) `matchChart` too: { on, chartId }, remade whenever the board in front changes, the same content for a slot's own board
+const SLOT_VALUE_DATA_FIELDS = new Set(['groupTfs', 'groupTfSets', 'widgetCanvasById', 'widgetCanvasByType', 'matchChart'])
 function sameSlotValue(a, b) {
   for (const k of Object.keys(b)) {
     if (k === 'groupSyms') continue   // read through the slot's view, the same object in both
@@ -1037,14 +1089,36 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   const keepAliveOn = keepAliveMode !== 'off'
   const layerMode = keepAliveMode === 'layer'
   const keepAliveOnRef = useRef(keepAliveOn)
+  // ⭐ (2026-11-28, Lane G) how many boards are kept behind the one in front: K by device memory in the layer mode
+  // (boardKeepAlive.js keptBoardLimit), one in the <Activity> mode. Read once per workspace.
+  const keepLimit = useMemo(() => (keepAliveMode === 'layer' ? keptBoardLimit() : 1), [keepAliveMode])
+  const keepLimitRef = useRef(keepLimit)
+  keepLimitRef.current = keepLimit
+  // (review of #3055, F1) boards the pre-mount leaves alone until the member moves: let go for their age or a hidden page
+  const premountBlockedRef = useRef(new Set())
+  // the layer flip: the workspace's grid handlers as of its last render (a slot's gate calls them)
+  const mainGridHandlersRef = useRef(null)
   // what a layer hide resets that lives further down this component (set there: the active chart / watchlist refs)
   const onLayerHideRef = useRef(null)
   const boardSlotSeqRef = useRef(0)
   const currentBoardRef = useRef(null)   // { slot, key, vis } of the board in front
-  if (!currentBoardRef.current) currentBoardRef.current = { slot: 0, key: null, vis: createBoardVisibility({ layer: layerMode }) }
-  const [keptBoard, setKeptBoard] = useState(null)   // { slot, key, vis, layout } of the hidden board
-  const keptBoardRef = useRef(null)
-  keptBoardRef.current = keptBoard
+  // (Lane G) a LAYER board's handle is CURRENT: kept, its base bars stay forwarded and its opted-in feeds are caught up
+  // in idle time (boardVisibility.js keptCurrentNow), so a show has (almost) nothing left to catch up
+  if (!currentBoardRef.current) currentBoardRef.current = { slot: 0, key: null, vis: createBoardVisibility({ layer: layerMode, current: layerMode, kept: layerMode }) }
+  // { slot, key, vis, layout, hiddenAt } of each hidden board, the most recently shown first (an LRU of keepLimit)
+  const [keptBoards, setKeptBoards] = useState(NO_KEPT_BOARDS)
+  const keptBoardsRef = useRef(NO_KEPT_BOARDS)
+  keptBoardsRef.current = keptBoards
+  // every kept board goes: its handle disposed (its charts' teardowns run), then the unmount
+  const dropKeptBoards = useCallback((which = () => true) => {
+    const all = keptBoardsRef.current
+    const going = all.filter(which)
+    if (!going.length) return
+    for (const k of going) k.vis.dispose()
+    const left = all.filter((k) => !going.includes(k))
+    keptBoardsRef.current = left.length ? left : NO_KEPT_BOARDS
+    setKeptBoards(keptBoardsRef.current)
+  }, [])
   // `user`: a member's switch to the board `key` names (a dock tab, Open Layout, the UCT Default, a failed switch put
   // back). Every other switch (the prefs load, a version restore, the agent) replaces the board in front, in its slot.
   // (review of #2926, F-D) every board replacement, counted: a Save As that awaited the server adopts the copy it made
@@ -1056,20 +1130,20 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     const grid = body?.querySelector?.('[data-board-current] .react-grid-layout') || body?.querySelector?.('.react-grid-layout')
     let shown = next
     let layerSwitch = false
+    if (user) premountBlockedRef.current.clear()   // (review of #3055, F1) the member moved: pre-mount may look again
     if (keepAliveOnRef.current && user && key != null) {
       const cur = currentBoardRef.current
       const prevKey = cur.key ?? dockActiveIdRef.current
       if (prevKey != null && String(prevKey) !== String(key)) {
-        const kept = keptBoardRef.current
-        const reuse = !!kept && String(kept.key) === String(key) && sameBoard(kept.layout, next, serializeLayout)
+        const all = keptBoardsRef.current
+        const kept = all.find((k) => String(k.key) === String(key)) || null
+        const reuse = !!kept && sameBoard(kept.layout, next, serializeLayout)
         // a slot's record carries what is its for life (the handle; in the layer mode its views, made at its first render)
         const leaving = { ...cur, key: prevKey, layout: layoutRef.current }
         layerSwitch = !!leaving.vis.layer
         leaving.vis.set('hidden')
-        if (leaving.vis.layer) {
-          leaving.hiddenAt = Date.now()
-          onLayerHideRef.current?.()
-        }
+        leaving.hiddenAt = Date.now()
+        if (leaving.vis.layer) onLayerHideRef.current?.()
         if (reuse) {
           kept.vis.set('visible')
           // M3: a kept layer board hidden long enough revalidates its SWR reads after the show's first paint
@@ -1077,16 +1151,21 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
             const { swrHooks, swrFetchedAt } = kept
             afterFirstPaint(() => { revalidateSlotReads(swrHooks, swrFetchedAt) })
           }
-          const { layout: _shownLayout, ...slotRec } = kept
+          const { layout: shownLayout, ...slotRec } = kept   // its grid element, gate and views come with it
           currentBoardRef.current = { ...slotRec, key }
-          shown = kept.layout
+          shown = shownLayout
+          if (kept.vis.layer) setSlotWidgetAttrs(bodyRef.current?.querySelector?.(`[data-board-slot="${kept.slot}"]`), true)
         } else {
           if (kept) kept.vis.dispose()   // its charts' teardowns run (a hidden board runs no cleanup when deleted)
           markShownGridRef.current = !!leaving.vis.layer
-          currentBoardRef.current = { slot: ++boardSlotSeqRef.current, key, vis: createBoardVisibility({ layer: cur.vis.layer }) }
+          currentBoardRef.current = { slot: ++boardSlotSeqRef.current, key, vis: createBoardVisibility({ layer: cur.vis.layer, current: cur.vis.layer, kept: cur.vis.layer }) }
         }
-        keptBoardRef.current = leaving
-        setKeptBoard(leaving)
+        // the LRU: the board just left first; the shown (or replaced) one out; past keepLimit the least recently shown go
+        const rest = all.filter((k) => k !== kept)
+        const list = [leaving, ...rest]
+        for (const old of list.splice(Math.max(1, keepLimitRef.current))) old.vis.dispose()
+        keptBoardsRef.current = list
+        setKeptBoards(list)
       } else {
         cur.key = key
       }
@@ -1216,7 +1295,9 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   const groupsScanTimerRef = useRef(null)     // armed by each change; a change while armed is a scan
   const groupsScanningRef = useRef(false)     // how the pending save was scheduled
   const groupsLastSetRef = useRef({})         // color -> the symbol last announced for it
-  const setGroupSym = useCallback((color, sym) => {
+  // `fromEffect` (review of #3082): a write made from an effect (a deep link), not a press: the group's stale shadows are
+  // not freshened (a flushSync inside an effect is refused by React and would only cost)
+  const setGroupSym = useCallback((color, sym, { fromEffect = false } = {}) => {
     const repeat = groupsLastSetRef.current[color] === sym
     groupsLastSetRef.current[color] = sym
     // ⭐⭐ ONE SYNCHRONOUS PASS FROM THE KEYDOWN (2026-11-21): before the symbol is written, the group's charts are
@@ -1225,7 +1306,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     // commit, one frame. Otherwise each chart takes today's path (its handoff, then the group round).
     // ⭐ (2026-11-21, the cold switch) and first, every chart's device read starts here, in the press
     // (beginGroupSwitch: primeGroup, then decideGroupShow)
-    if (!repeat && groupSymsStore.get()[color] !== sym) beginGroupSwitch(groupSymsStore, chartGroupKey(color), sym)
+    if (!repeat && groupSymsStore.get()[color] !== sym) beginGroupSwitch(groupSymsStore, chartGroupKey(color), sym, { freshen: !fromEffect })
     if (!repeat) {
       groupsScanningRef.current = groupsScanTimerRef.current != null
       if (groupsScanTimerRef.current) clearTimeout(groupsScanTimerRef.current)
@@ -1418,13 +1499,18 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
       .filter(w => !poppedWidgetIds.includes(w.id) && !floatingWidgetIds.includes(w.id))
       .map(w => w.id)
     // the kept (hidden) board's widgets stay admitted: they are mounted, and its show must not gate them again
-    const extra = keptBoard
-      ? keptBoard.layout.widgets.map(w => w.id).filter(id => !cur.includes(id) && !poppedWidgetIds.includes(id) && !floatingWidgetIds.includes(id))
-      : []
+    const extra = []
+    for (const kb of keptBoards) {
+      for (const w of kb.layout.widgets) {
+        const id = w.id
+        if (!cur.includes(id) && !extra.includes(id) && !poppedWidgetIds.includes(id) && !floatingWidgetIds.includes(id)) extra.push(id)
+      }
+    }
     return extra.length ? [...cur, ...extra] : cur
-  }, [layout.widgets, poppedWidgetIds, floatingWidgetIds, keptBoard])
+  }, [layout.widgets, poppedWidgetIds, floatingWidgetIds, keptBoards])
   // Hidden, nothing is on the main board: an empty list purges the mounted set, so the return staggers
   // the widgets back in through the same cap instead of mounting them all at once.
+  const releaseMainBoardSlotRef = useRef(null)
   const { mountedIds: mainBoardMountedIds, release: releaseMainBoardSlot } = useStaggeredMount(boardHidden ? NO_MAIN_BOARD_WIDGETS : mainBoardWidgetIds, {
     limit: PANEL_MOUNT_CAP,
     minAdmitIntervalMs: PANEL_ADMIT_INTERVAL_MS,
@@ -1433,6 +1519,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
       return w && resolveActiveTab(w).type !== 'chart' ? NON_CHART_SLOT_MS : undefined
     },
   })
+  releaseMainBoardSlotRef.current = releaseMainBoardSlot
 
   const widgetCanvasByType = useMemo(() => {
     // Resolve like the widgets themselves (resolveGlobalPrefSettings) so the FRAME
@@ -1546,8 +1633,18 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   // shell mounts no panel and ignores the event). A chart widget reads it and
   // offers a readout row's "Open the rotation map" only where it is true.
   // `groupSyms` reads the store when it is read; `useWorkspace()` replaces it with a subscribed snapshot.
+  // (Lane G) the workspace's ref-delegating doors, made ONCE: a recompute of the value below keeps their identity, so a
+  // kept board's slot value compares equal at its show (sameSlotValue) and its widgets are not re-rendered by it
+  const stableWorkspaceDoors = useMemo(() => ({
+    floatNewWidget: (type, at) => floatNewWidgetRef.current?.(type, at),
+    applyThemeToAllCharts: (theme) => applyThemeAllRef.current?.(theme),
+    applyThemeToAllWidgets: (theme) => applyThemeAllWidgetsRef.current?.(theme),
+    countOtherCharts: (source) => countOtherCharts(layoutRef.current?.widgets, source),
+    applyAppearanceToOtherCharts: (source, settings) => applyAppearanceAllRef.current?.(source, settings) ?? 0,
+    setMatchChart: (on, chartId) => setMatchChartRef.current?.(on, chartId),
+  }), [])   // eslint-disable-line react-hooks/exhaustive-deps
   const workspaceValue = useMemo(
-    () => ({ groupSymsStore, get groupSyms() { return groupSymsStore.get() }, setGroupSym, groupTfs, setGroupTf, groupTfSets, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, crosshairBus: crosshairBusRef.current, aiSearchBus: aiSearchBusRef.current, activeChartRef, chartApiById: chartApiByIdRef, activeWatchlistRef, periodSortMode, onPeriodSelected: handlePeriodSelected, onPeriodCancel: handlePeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: handleReplayCutoffPicked, onReplayPickCancel: cancelReplayPick, floatNewWidget: (type, at) => floatNewWidgetRef.current?.(type, at), applyThemeToAllCharts: (theme) => applyThemeAllRef.current?.(theme), applyThemeToAllWidgets: (theme) => applyThemeAllWidgetsRef.current?.(theme), countOtherCharts: (source) => countOtherCharts(layoutRef.current?.widgets, source), applyAppearanceToOtherCharts: (source, settings) => applyAppearanceAllRef.current?.(source, settings) ?? 0, canOpenCompare: !isMobile, matchChart: matchChartState, setMatchChart: (on, chartId) => setMatchChartRef.current?.(on, chartId) }),
+    () => ({ groupSymsStore, get groupSyms() { return groupSymsStore.get() }, setGroupSym, groupTfs, setGroupTf, groupTfSets, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, crosshairBus: crosshairBusRef.current, aiSearchBus: aiSearchBusRef.current, activeChartRef, chartApiById: chartApiByIdRef, activeWatchlistRef, periodSortMode, onPeriodSelected: handlePeriodSelected, onPeriodCancel: handlePeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: handleReplayCutoffPicked, onReplayPickCancel: cancelReplayPick, ...stableWorkspaceDoors, canOpenCompare: !isMobile, matchChart: matchChartState }),
     [matchChartState, groupSymsStore, setGroupSym, groupTfs, setGroupTf, groupTfSets, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, periodSortMode, handlePeriodSelected, handlePeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, handleReplayCutoffPicked, cancelReplayPick, isMobile],
   )
 
@@ -2155,7 +2252,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     const link = readChartsLink(typeof window !== 'undefined' ? window.location.search : '')
     deepLinkAppliedRef.current = true
     if (!link) return
-    if (link.symbol) setGroupSym('A', link.symbol)
+    if (link.symbol) setGroupSym('A', link.symbol, { fromEffect: true })
     if (link.tf) applyTfToCharts(link.tf)
     try {
       const rest = stripChartsLink(window.location.search)
@@ -3095,12 +3192,8 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   // The keep-alive keeps no board of a layout that no longer exists (nothing can switch back to it): every door that
   // deletes a layout (the menu's delete, the Agent's remove) drops a kept board of it.
   const dropKeptBoardOf = useCallback((id) => {
-    const kept = keptBoardRef.current
-    if (!kept || String(kept.key) !== String(id)) return
-    kept.vis.dispose()
-    keptBoardRef.current = null
-    setKeptBoard(null)
-  }, [])
+    dropKeptBoards((k) => String(k.key) === String(id))
+  }, [dropKeptBoards])
 
   const handleDeleteTemplate = useCallback(async (id) => {
     // Fall back BEFORE awaiting the delete: if the layout you just deleted was
@@ -3387,36 +3480,30 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   // Grid mode and a hidden workspace render no board: the kept one goes (its charts are destroyed with it).
   useEffect(() => {
     if (!(gridMode || boardHidden)) return
-    const kept = keptBoardRef.current
-    if (!kept) return
-    kept.vis.dispose()
-    keptBoardRef.current = null
-    setKeptBoard(null)
-  }, [gridMode, boardHidden])
+    dropKeptBoards()
+  }, [gridMode, boardHidden, dropKeptBoards])
   // A board kept for KEPT_BOARD_MAX_HIDDEN_MS without a show lets go too, page visible or not (its feeds stay live while
   // it is kept: review of #2901, D3). The timer belongs to the kept board it was started for.
+  // Each kept board's own clock, from its hide: a board that stays kept keeps its timer through later switches.
   useEffect(() => {
-    if (!keptBoard) return undefined
-    const t = setTimeout(() => {
-      const kept = keptBoardRef.current
-      if (kept !== keptBoard) return
-      kept.vis.dispose()
-      keptBoardRef.current = null
-      setKeptBoard(null)
-    }, KEPT_BOARD_MAX_HIDDEN_MS)
-    return () => clearTimeout(t)
-  }, [keptBoard])
+    if (!keptBoards.length) return undefined
+    const now = Date.now()
+    const timers = keptBoards.map((kb) => setTimeout(() => {
+      // (review of #3055, F1) a board let go for its age is not pre-mounted again until the member moves (a visit, a dock edit)
+      premountBlockedRef.current.add(String(kb.key))
+      dropKeptBoards((k) => k === kb)
+    }, Math.max(0, (kb.hiddenAt || now) + KEPT_BOARD_MAX_HIDDEN_MS - now)))
+    return () => { for (const t of timers) clearTimeout(t) }
+  }, [keptBoards, dropKeptBoards])
   // A page hidden for KEPT_BOARD_HIDDEN_DISPOSE_MS lets the kept board go (memory); the workspace leaving disposes it.
   useEffect(() => {
     if (!keepAliveOn) return undefined
     let t = null
     const drop = () => {
       t = null
-      const kept = keptBoardRef.current
-      if (!kept) return
-      kept.vis.dispose()
-      keptBoardRef.current = null
-      setKeptBoard(null)
+      // (review of #3055, F1) nor a board let go while the page was hidden
+      for (const k of keptBoardsRef.current) premountBlockedRef.current.add(String(k.key))
+      dropKeptBoards()
     }
     const onVisibility = () => {
       if (document.hidden) { if (t == null) t = setTimeout(drop, KEPT_BOARD_HIDDEN_DISPOSE_MS) }
@@ -3426,9 +3513,128 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     return () => {
       document.removeEventListener('visibilitychange', onVisibility)
       if (t != null) clearTimeout(t)
-      keptBoardRef.current?.vis.dispose()
+      for (const k of keptBoardsRef.current) k.vis.dispose()
     }
-  }, [keepAliveOn])
+  }, [keepAliveOn, dropKeptBoards])
+
+  // ⭐ BOARD PRE-MOUNT (2026-11-28, boardPremount.js): once the board in front is quiet, the member's other dock boards are
+  // mounted HIDDEN as kept boards, nearest tab first, one per step, into the FREE kept slots only (a visited board is never
+  // evicted for one), so a first show is a kept show (a flip) instead of a mount. Never during a press, never while the
+  // board in front still has bars requests out, never while the server sheds (a 429 / 503 in the last minute backs off).
+  const premountOn = useMemo(() => layerMode && boardPremountEnabled(), [layerMode])
+  const premountSrcRef = useRef(null)
+  premountSrcRef.current = { prefs, myLayouts, globalLayouts, frontIds: visibleWidgetIdsForPremount(layout, poppedWidgetIds, floatingWidgetIds), mounted: mainBoardMountedIds }
+  const premountRef = useRef(null)
+  const warmsRef = useRef(new Map())   // (F2) dock id -> { state: 'warming' | 'ready' | 'failed' }
+  useEffect(() => {
+    if (!premountOn || gridMode || boardHidden) return undefined
+    const keyOf = (tpl) => String(tpl.id)
+    const step = () => {
+      const src = premountSrcRef.current
+      if (!src) return false
+      const kept = keptBoardsRef.current
+      if (kept.length >= keepLimitRef.current) return false
+      const cur = currentBoardRef.current
+      const activeKey = cur.key ?? dockActiveIdRef.current
+      const keptKeys = new Set(kept.map((k) => String(k.key)))
+      const byId = new Map()
+      for (const t of [...(src.globalLayouts || []), ...(src.myLayouts || [])]) if (t && t.id != null && t.layout?.widgets) byId.set(String(t.id), t)
+      const pins = readDockPref(src.prefs?.[DOCK_PREF])?.pins || []
+      const blocked = premountBlockedRef.current
+      const order = premountOrder(pins, activeKey, (id) => keptKeys.has(id) || id === UCT_DEFAULT_ID || !byId.has(id) || blocked.has(id))
+      for (const id of order) {
+        const tpl = byId.get(id)
+        // the arrangement a dock open would show (applyTemplate's parse): what switchLayout's sameBoard compares
+        const { chartSettings: _cs, watchlistSettings: _ws, themeTrackerSettings: _tt, fundamentalsSettings: _fs, breadthSettings: _bs, watchlistColumns: _wc, ...boardLayout } = parseLayout(tpl.layout) || tpl.layout
+        if (!boardLayout?.widgets?.length) continue
+        if (!boardMayBecome(boardWidgetCount(boardLayout), boardWidgetCount(layoutRef.current))) continue
+        // ⭐ (review of #3055, F2) ITS FIRST READS ARE A SHEDDABLE WARM: the board's chart keys are warmed first as a
+        // background `&warm=1` ask (the server may skip or shed it under load, and it is not the member's visible
+        // budget); the board mounts on a LATER step, once every key answered. A shed or failed warm: the board is left
+        // alone (its first show is a normal mount and fetches as one).
+        let w = warmsRef.current.get(id)
+        // (follow-up of #3055) a failed warm (its own deadline timer, below, or a shed answer): that board alone is left alone
+        if (w && w.state === 'failed') { warmsRef.current.delete(id); blocked.add(id); continue }
+        // (follow-up of #3055) a board still warming is passed over, never waited on: the next board may go meanwhile
+        if (w && w.state === 'warming') continue
+        if (!w) {
+          const { keys, unknown } = premountChartKeys(boardLayout, groupSymsStore.get(), src.prefs?.chart_settings ?? null)
+          // (follow-up of #3055) a board whose charts' keys do not all resolve is never warmed blind nor mounted with
+          // visible reads: left alone (its first show mounts normally)
+          if (unknown || !keys.length) { blocked.add(id); continue }
+          // (review of #3089, F-A) a REAL deadline: its own timer aborts the asks (so a hung request leaves the network's
+          // in-flight count, which holds every pre-mount step) and fails the board; cleared when the warm settles
+          const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
+          const rec = { state: 'warming', at: Date.now(), ac, timer: null }
+          rec.timer = setTimeout(() => {
+            rec.timer = null
+            if (rec.state !== 'warming') return
+            rec.state = 'failed'
+            try { ac?.abort() } catch { /* gone */ }
+            premountRef.current?.poke()
+          }, PREMOUNT_WARM_DEADLINE_MS)
+          warmsRef.current.set(id, rec)
+          const settle = (state) => {
+            if (rec.timer != null) { clearTimeout(rec.timer); rec.timer = null }
+            if (rec.state === 'warming') rec.state = state
+          }
+          // one warm per session the board's charts draw in (the key names the timeframe; the session rides the ask)
+          const bySession = new Map()
+          for (const { key, session } of keys) { if (!bySession.has(session)) bySession.set(session, []); bySession.get(session).push(key) }
+          Promise.all([...bySession].map(([session, ks]) => Promise.resolve(storePrefetch(ks, { priority: 'background', warm: true, session, signal: ac?.signal ?? null }))
+            .then((res) => (res || []).length === ks.length && (res || []).every(premountWarmOk))))
+            .then((oks) => settle(oks.every(Boolean) ? 'ready' : 'failed'))
+            .catch(() => settle('failed'))
+          return true   // a step spent: the mount waits for a later quiet spell
+        }
+        warmsRef.current.delete(id)
+        const vis = createBoardVisibility({ layer: true, current: true, kept: true })
+        vis.set('hidden')
+        const rec = { slot: ++boardSlotSeqRef.current, key: keyOf(tpl), vis, layout: boardLayout, hiddenAt: Date.now(), premounted: true }
+        const list = [...keptBoardsRef.current, rec]   // the LRU's oldest end: any visited board outranks it
+        keptBoardsRef.current = list
+        startTransition(() => { setKeptBoards(list) })
+        return true
+      }
+      return false
+    }
+    const net = (() => { try { return getBarStore().network } catch { return null } })()
+    const sch = createPremountScheduler({
+      step,
+      // the board in front first: every widget of it admitted by the staggered mount
+      ready: () => { const src = premountSrcRef.current; return !!src && src.frontIds.every((id) => src.mounted.has(id)) },
+      inflight: () => { try { return net?.inflight?.() || 0 } catch { return 0 } },
+      pressureAge: () => msSincePressure(),
+      pageHidden: () => (typeof document !== 'undefined' && document.hidden),
+      // (review of #3055, F2) 500 members opening at once do not pre-mount in the same second
+      firstJitterMs: Math.random() * PREMOUNT_JITTER_MS,
+    })
+    premountRef.current = sch
+    const onInput = () => sch.noteInput()
+    const opts = { capture: true, passive: true }
+    // keys through the shortcut registry (a declared every-key observer: TERM-063 counts raw key listeners)
+    let unKeys = null
+    try { unKeys = registerShortcuts({ 'board.premountQuietClock': onInput }) } catch { unKeys = null }
+    window.addEventListener('pointerdown', onInput, opts)
+    window.addEventListener('wheel', onInput, opts)
+    return () => {
+      sch.stop()
+      premountRef.current = null
+      // (review of #3089) a warm the effect leaves behind is aborted and forgotten (its timer with it)
+      for (const [wid, w] of warmsRef.current) {
+        if (w.timer != null) clearTimeout(w.timer)
+        if (w.state === 'warming') { try { w.ac?.abort() } catch { /* gone */ } warmsRef.current.delete(wid) }
+      }
+      if (unKeys) unKeys()
+      window.removeEventListener('pointerdown', onInput, opts)
+      window.removeEventListener('wheel', onInput, opts)
+    }
+  }, [premountOn, gridMode, boardHidden])
+  // a switch, a closed tab or a new pin may leave room or a new nearest board: look again after the next quiet spell
+  // (the active tab moves with `keptBoards`: every member switch rewrites the kept list)
+  useEffect(() => { premountRef.current?.poke() }, [keptBoards, prefs?.[DOCK_PREF], myLayouts])
+  // (review of #3055, F1) a dock edit is the member moving too: pre-mount may look again at every board
+  useEffect(() => { premountBlockedRef.current.clear() }, [prefs?.[DOCK_PREF]])
 
   // Ctrl+Alt+J with NO hovered chart: every ChartWidget declines (capture
   // demands an explicit owner — see the widget's own listener) and the press
@@ -4306,7 +4512,9 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   // RGL configuration (viewport lock, 24 columns, computed row height) is
   // defined once here so a board on another monitor can't drift out of sync with
   // the workspace it came from.
-  const renderGrid = (widgets, h, rowHeightOverride, widthOverride, { hidden = false } = {}) => {
+  // `slot`: a layer board slot's grid (the flip, above `slotGridGate`): its cells always carry `data-slot-widget-*`, and
+  // the UCT Agent's "this chart" press is read only while the slot is in front (`slot.isFront()`)
+  const renderGrid = (widgets, h, rowHeightOverride, widthOverride, { hidden = false, slot = null } = {}) => {
     // A popped-out board passes an explicit width (measured against its OWN
     // window); the main board leaves it undefined and uses WidthProvider's
     // auto-measurement.
@@ -4409,9 +4617,11 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
             data-widget-id={hidden ? undefined : w.id}
             // UCT Agent's product guide finds a board's watchlist / chart by its type (agent/guide/targets.js)
             data-widget-type={hidden ? undefined : w.type}
+            data-slot-widget-id={slot ? w.id : undefined}
+            data-slot-widget-type={slot ? w.type : undefined}
             // main board charts only (a popped-out board's renderGrid passes no onPopOut): the
             // UCT Agent's "this chart". Capture phase, so a chart that stops propagation still counts.
-            onPointerDownCapture={!hidden && w.type === 'chart' && h.onPopOut ? () => { selectedChartRef.current = { widgetId: w.id, layoutId: dockActiveIdRef.current } } : undefined}
+            onPointerDownCapture={(slot || !hidden) && w.type === 'chart' && h.onPopOut ? () => { if (!slot || slot.isFront()) selectedChartRef.current = { widgetId: w.id, layoutId: dockActiveIdRef.current } } : undefined}
           >
             <WidgetHost
               widget={w}
@@ -4423,7 +4633,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
               // `mainGridHandlers` — a popped-out board's `renderGrid` call omits
               // both, so `isMainBoard` never mis-caps a secondary monitor's board.
               mounted={h.onPopOut ? mainBoardMountedIds.has(w.id) : true}
-              onPanelReady={h.onPopOut ? releaseMainBoardSlot : undefined}
+              onPanelReady={h.onPopOut ? (slot ? slot.onPanelReady : releaseMainBoardSlot) : undefined}
               onRemove={() => h.onRemove(w.id)}
               onColorChange={(c) => h.onColorChange(w.id, c)}
               onOptsChange={(opts) => h.onOptsChange(w.id, opts)}
@@ -4478,12 +4688,11 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   // The board in front and, keep-alive on, the kept one: each in its SLOT (a stable React key, ordered by slot so a
   // switch back moves no DOM node), under its visibility handle, in an <Activity>. Keep-alive off: the board alone.
   const renderMainBoards = () => {
-    const front = renderGrid(visibleWidgets, mainGridHandlers)
-    if (!keepAliveOn) return front
+    if (!keepAliveOn) return renderGrid(visibleWidgets, mainGridHandlers)
     const cur = currentBoardRef.current
-    const keptGrid = () => renderGrid(
+    const keptGrid = (kb) => renderGrid(
       // a popped or floating widget exists once: never again on the kept board
-      keptBoard.layout.widgets.filter(w => !poppedWidgetIds.includes(w.id) && !floatingWidgetIds.includes(w.id)),
+      kb.layout.widgets.filter(w => !poppedWidgetIds.includes(w.id) && !floatingWidgetIds.includes(w.id)),
       HIDDEN_GRID_HANDLERS, undefined, undefined, { hidden: true },
     )
     if (layerMode) {
@@ -4491,10 +4700,19 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
       // views hold the groups' symbols and pause its SWR polls while its handle says hidden. A switch back changes
       // classes and attributes only.
       const recs = [{ rec: cur, front: true }]
-      if (keptBoard && keptBoard.slot !== cur.slot) recs.push({ rec: keptBoard, front: false })
+      for (const kb of keptBoards) if (kb.slot !== cur.slot) recs.push({ rec: kb, front: false })
       recs.sort((a, z) => a.rec.slot - z.rec.slot)
       return recs.map(({ rec, front: isFront }) => {
         if (!rec.groupView) rec.groupView = createBoardGroupSymsView(groupSymsStore, rec.vis)
+        if (!rec.gridSlot) {
+          const { slot, vis } = rec
+          const isSlotFront = () => currentBoardRef.current?.slot === slot && !boardHiddenNow(vis)
+          rec.gridSlot = {
+            isFront: isSlotFront,
+            gate: slotGridGate(isSlotFront, mainGridHandlersRef),
+            onPanelReady: (...a) => releaseMainBoardSlotRef.current?.(...a),
+          }
+        }
         if (!rec.swr) {
           // ⛔ (review of #2901, H2) NOT isPaused: SWR hands a key's mutate() and its error retry to the FIRST hook
           // mounted for it, which after a switch is often the kept board's; a paused hook drops them for the board in
@@ -4504,22 +4722,27 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
           rec.swrFetchedAt = new Map()
           rec.swr = { isVisible: () => !boardHiddenNow(vis) && isAppVisible(), use: [slotSwrMiddleware(rec.swrHooks, rec.swrFetchedAt)] }
         }
-        // the hidden board's element is made once per hide (a later render of the workspace re-renders nothing of it)
-        let content = front
-        if (!isFront) {
-          const sig = `${poppedWidgetIds.join(',')}|${floatingWidgetIds.join(',')}|${merged ? 1 : 0}|${rowHeight}`
-          if (!rec.hiddenEl || rec.hiddenSig !== sig) { rec.hiddenEl = keptGrid(); rec.hiddenSig = sig }
-          content = rec.hiddenEl
-        } else {
-          rec.hiddenEl = null
+        // ⭐ THE FLIP (Lane G): the slot's grid element is kept while nothing it reads changed (`sig`), in front and
+        // hidden alike: a hide and a show re-render nothing under the slot (its attributes move on the DOM), and neither
+        // does a later render of the workspace (the effects a switch sets off). Everything else the element holds is the
+        // slot's for life (its gate, its panel release) or read through a ref when it fires.
+        const slotLayout = isFront ? layout : rec.layout
+        const slotWidgets = (slotLayout?.widgets || []).filter(w => !poppedWidgetIds.includes(w.id) && !floatingWidgetIds.includes(w.id))
+        const sig = `${layoutIdentity(slotLayout)}|${poppedWidgetIds.join(',')}|${floatingWidgetIds.join(',')}|${merged ? 1 : 0}|${rowHeight}|${gridGap}|${resizingId ?? ''}|${slotWidgets.map(w => (mainBoardMountedIds.has(w.id) ? 1 : 0)).join('')}`
+        const reuse = !!rec.gridEl && rec.gridSig === sig
+        if (!reuse) {
+          rec.gridEl = renderGrid(slotWidgets, rec.gridSlot.gate, undefined, undefined, { hidden: !isFront, slot: rec.gridSlot })
+          rec.gridSig = sig
         }
+        const content = rec.gridEl
         return (
           <BoardVisibilityContext.Provider key={`board-slot-${rec.slot}`} value={rec.vis}>
             <BoardSlotWorkspace base={workspaceValue} view={rec.groupView} vis={rec.vis}>
               <SWRConfig value={rec.swr}>
                 <div
-                  {...boardLayerProps(!isFront, styles.boardSlot)}
+                  {...boardLayerProps(!isFront, styles.boardSlotPinned)}
                   data-board-current={isFront ? '' : undefined}
+                  data-board-slot={rec.slot}
                 >
                   <SlotBoard el={content} hidden={!isFront} />
                 </div>
@@ -4530,20 +4753,20 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
       })
     }
     const boards = [{ slot: cur.slot, vis: cur.vis, front: true }]
-    if (keptBoard && keptBoard.slot !== cur.slot) boards.push({ slot: keptBoard.slot, vis: keptBoard.vis, front: false })
+    for (const kb of keptBoards) if (kb.slot !== cur.slot) boards.push({ slot: kb.slot, vis: kb.vis, front: false, kb })
     boards.sort((a, z) => a.slot - z.slot)
     return boards.map((bd) => (
       <BoardVisibilityContext.Provider key={`board-slot-${bd.slot}`} value={bd.vis}>
         <Activity mode={bd.front ? 'visible' : 'hidden'}>
           <div className={styles.boardSlot} data-board-current={bd.front ? '' : undefined}>
-            {bd.front ? front : keptGrid()}
+            {bd.front ? renderGrid(visibleWidgets, mainGridHandlers) : keptGrid(bd.kb)}
           </div>
         </Activity>
       </BoardVisibilityContext.Provider>
     ))
   }
 
-  const mainGridHandlers = {
+  const mainGridHandlers = mainGridHandlersRef.current = {
     onLayoutChange: handleLayoutChange,
     onDragStart: handleDragStart,
     onDragStop: handleDragStop,

@@ -4180,6 +4180,7 @@ function StockChartBody({
   onDrawnBarCount = null,   // optional (n) => void — the number of candles currently handed to the chart, fired whenever it changes. `onBarsReady` says the bars question SETTLED (it fires on a fatal error too, deliberately, so a dead ticker never starves the grid mount queue); this says whether the answer had any DATA in it. The export page publishes it as `window.__chartBarCount` and the Discord renderer probes it, because a screenshot of an empty chart is indistinguishable from a drawn one by pixel variance alone (2026-08-31: three candle-less charts posted publicly).
   onComparisonsReady = null, // optional (syms) => void — fired each time the comparison overlays (cs.comparisonSymbols) are drawn for the current set, once their bars have arrived (an unknown symbol counts as done). The Discord render page gates its readiness on it: measured 2026-08-25, a `?compare=` render captured before the overlay bars landed showed the % scale and no lines.
   onTfChange = null,        // optional callback(tf) — called when keyboard TF shortcut fires
+  onTfHold = null,          // optional callback(pending) — a timeframe press is holding the previous frame (the toolbar's pending marker)
   hotkeysActive = true,     // boolean | () => boolean — gates this instance's document-level keydown shortcuts at dispatch time (read via latest-ref: neither form re-subscribes, the callback form never re-renders). Multi-chart surfaces pass a callback reading the container's active-cell ref so one keypress doesn't retime every mounted chart. Absent/true = today's always-active behavior.
   // ⭐ P2 Track B — Create Indicator's RIGHT WORKSPACE DOCK (owner review 2026-10-06).
   // `studioDockHost` is the element ChartPane reserves beside the whole chart
@@ -9567,6 +9568,8 @@ function StockChartBody({
     // (owner, 2026-11-27) the date box's anchor: an intraday chart reads the window ending at the date (the key the
     // switch's range-at-date request prepared: chart/viewDate.js)
     viewWindow: _anchorViewWindow,
+    // (review of #3081) ...and on D/W/M the date itself: a chart at a date is never painted short of it (useBarSnapshotBars)
+    anchorDate: anchorWidth > 0 && !replayCutoff ? anchorDate : null, anchorWidth: anchorWidth > 0 ? anchorWidth : null,
     compareSymbol, backgroundWarm, deepWarm, barsOverride, barsOverridePending, _liveSane, _sessQ,
     _gridQ, instFetcher, fetchDepth, _fpBars, _fullTarget, _pinnedFull, _deepFirstPaint,
     _overlayActive, barCount, _depthKey, _fpDwellReady, _setFpDwellReady, _intradayDeepArmed,
@@ -9609,7 +9612,10 @@ function StockChartBody({
   const _warming = _warmingRaw && !warmingGaveUp
   const _warmingTimedOut = _warmingRaw && warmingGaveUp
   const _serverNoData = !!(data && data.no_data) && !bars?.length && !error
-  const loading = (!bars && !error && !_serverNoData) || _warming
+  // ⭐ (follow-up of #3033) A TIMEFRAME HOLD OUTLASTS A RETRYING ERROR. While a press holds the previous frame, an error
+  // the loop retries (a 5xx, a network drop) is still LOADING: the skeleton keeps its timer and the failed-load card
+  // waits for the hold's release (the bound), so a transient error never puts the terminal UI over the held frame.
+  const loading = (!bars && (!error || _tfSwitchHold) && !_serverNoData) || _warming
   // Delay the loading skeleton: a fast cache hit (pack / IDB / mem — ~tens of
   // ms) swaps chart→chart before this fires, so there's NO grey flash between
   // symbols. The skeleton appears only if a load genuinely drags (a cold
@@ -9663,7 +9669,7 @@ function StockChartBody({
   // recover silently. Otherwise a transient backend 5xx pins the chart at
   // a hard-fail state for the user even though usable history is sitting
   // in IndexedDB. The retry button below still mutate()'s on click.
-  const showFatalError = !!error && !bars?.length && !_warming && !_warmingTimedOut
+  const showFatalError = !!error && !bars?.length && !_warming && !_warmingTimedOut && !_tfSwitchHold
   // Honest settled empty-state for a symbol the provider genuinely doesn't carry
   // (a real 200 no_data), so it reads "no data" rather than spinning forever.
   const showNoData = _serverNoData && !showFatalError
@@ -15404,6 +15410,12 @@ function StockChartBody({
     _holdWasRef.current = { on: !!_tfSwitchHold, sym, tf: resolvedTf }
     if (was.on && !_tfSwitchHold && was.sym === sym && was.tf === resolvedTf && !__heavy.committed.filteredBars?.length) updateChart()
   }, [_tfSwitchHold, sym, resolvedTf, updateChart])  // eslint-disable-line react-hooks/exhaustive-deps
+  // (follow-up of #3033) THE PRESSED BUTTON SAYS IT IS PENDING: from the press while the previous frame is held, until the
+  // new timeframe paints or the skeleton covers the chart, so old candles never sit silently under the new label.
+  const onTfHoldRef = useRef(onTfHold)
+  onTfHoldRef.current = onTfHold
+  const _tfPending = !!_tfSwitchHold && !showSkeleton
+  useEffect(() => { try { onTfHoldRef.current?.(_tfPending) } catch { /* a host callback never breaks the chart */ } }, [_tfPending])
 
   // ⭐ THE STORE'S DEVELOPING-BAR PAINT (P3-S2) — under BARSTORE the ONLY candle / volume update()
   // (the legacy writers are not mounted: chart/legacyLiveWriters.js; railed by
@@ -21220,7 +21232,7 @@ function StockChartBody({
       {showSkeleton && <ChartSkeleton label={_study ? 'Loading chart…' : `Loading ${sym}…`} />}
       {showFatalError && (
         <div className={styles.error} {...RENDER_UNAVAILABLE}>
-          <span>{_study ? 'Failed to load the chart' : `Failed to load chart for ${sym}`}</span>
+          <span>{error?.historyShort ? `Couldn't load the full price history for ${sym}.` : _study ? 'Failed to load the chart' : `Failed to load chart for ${sym}`}</span>
           <button className="btn btn-secondary btn-sm" onClick={() => mutate()}>Retry</button>
         </div>
       )}
@@ -21231,7 +21243,9 @@ function StockChartBody({
             {data?.reason === 'empty_window' ? (
               // (#3033) a timeframe press answered with no rows at this date (a window before the listing, a quiet
               // session): the symbol IS carried, so the provider sentence below would be untrue
-              <span data-testid="chart-empty-window">No {tfLabel(resolvedTf)} bars for {sym} at this date. Pick a later date or another timeframe.</span>
+              <span data-testid="chart-empty-window">{data?.dated
+                ? <>No {tfLabel(resolvedTf)} bars for {sym} at this date. Pick a later date or another timeframe.</>
+                : <>No {tfLabel(resolvedTf)} bars for {sym} yet.</>}</span>
             ) : data?.reason === 'timeframe_not_carried' ? (
               // A currency pair (BTCUSD): the server answers this for a timeframe it does not
               // serve. The symbol IS carried, so the sentence below would be untrue.

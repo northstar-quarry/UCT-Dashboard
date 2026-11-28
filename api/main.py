@@ -11324,6 +11324,43 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[startup] fund holders (N-PORT) catch-up registration failed (non-fatal): {e}")
 
+        # DILU / PUBR nightly pre-warm (gap audit R6, 2026-11-28; api/services/records_prewarm.py): the UCT 20 and
+        # the stocks members follow, read from the SEC and the four agencies once a night so a member's first open
+        # is a held answer. DARK: every entry returns at once unless RECORDS_PREWARM_ENABLED=1. Daily at 01:40 ET,
+        # inside scan_period's quiet span, stopping when it ends; its place is kept on disk so a run a restart kills
+        # resumes, and the catch-up (a boot job after FTD's 2,400 s, and a 05:50 retry) starts it when behind.
+        _boot_mark("records-prewarm")
+        try:
+            def _records_prewarm_job(source):
+                from api.services import records_prewarm as _rp
+                fn = _rp.run_scheduled if source == "daily" else _rp.catch_up
+                print(f"[scheduler] records pre-warm ({source}): {fn()}")
+
+            from datetime import datetime as _rp_dt, timedelta as _rp_td
+            from api.services import records_prewarm as _rp_mod
+            _scheduler.add_job(
+                _records_prewarm_job, kwargs={"source": "daily"},
+                trigger=CronTrigger(hour=_rp_mod.RUN_AT_ET[0], minute=_rp_mod.RUN_AT_ET[1], timezone=_ET),
+                id="records_prewarm_daily", max_instances=1, replace_existing=True, coalesce=True,
+                misfire_grace_time=1800,
+            )
+            _scheduler.add_job(
+                _records_prewarm_job, kwargs={"source": "boot"}, trigger="date",
+                run_date=_rp_dt.now(_ET) + _rp_td(seconds=_rp_mod.CATCHUP_BOOT_DELAY_S),
+                id="records_prewarm_catchup_boot", max_instances=1, replace_existing=True,
+                misfire_grace_time=3600,
+            )
+            _scheduler.add_job(
+                _records_prewarm_job, kwargs={"source": "retry"},
+                trigger=CronTrigger(hour=_rp_mod.CATCHUP_AT_ET[0], minute=_rp_mod.CATCHUP_AT_ET[1], timezone=_ET),
+                id="records_prewarm_catchup", max_instances=1, replace_existing=True, coalesce=True,
+                misfire_grace_time=1800,
+            )
+            print(f"[startup] records pre-warm scheduled -- daily 01:40 ET, catch-up {_rp_mod.CATCHUP_BOOT_DELAY_S}s "
+                  f"after boot and 05:50 ET (dark unless {_rp_mod.FLAG}=1)")
+        except Exception as e:
+            print(f"[startup] records pre-warm registration failed (non-fatal): {e}")
+
         # OSCR RICH / OSCR CHEAP (2026-11-22): the highest and lowest IV rank across the options log, built once
         # an evening from the summary files the IVH store already mirrors (api/services/research/iv_rank_leaders.py).
         # Daily at 20:45 ET: after the 16:30 log and its screen build, inside scan_period's quiet span (from 20:15
@@ -11398,10 +11435,30 @@ async def lifespan(app: FastAPI):
                 from api.routers import rs_ranking as _rsl_w
                 print(f"[scheduler] RS list bytes warm: {_rsl_w.warm_body()}")
 
+            # Polish pass 2 (2026-11-28): the three market lists that started cold after a deploy. FTD's list from the
+            # local SEC store (`ftd_dataset.warm`, 780 s), OIC's from the options log's two screen files
+            # (`oi_market.warm`, 840 s; it waits on the scheduler's thread, bounded, for the pair build it needs), and
+            # the default INS list (`insider.warm`, 960 s; at most the bounded vendor pages its first open would ask
+            # for, never the 30- / 90-day or sales builds). Each a no-op when switched off or already held.
+            def _ftd_market_warm_job():
+                from api.services import ftd_dataset as _ftd_w
+                print(f"[scheduler] FTD market list warm: {_ftd_w.warm()}")
+
+            def _oi_market_warm_job():
+                from api.services.options_analytics import oi_market as _oim_w
+                print(f"[scheduler] OIC market list warm: {_oim_w.warm()}")
+
+            def _insider_market_warm_job():
+                from api.services import insider as _ins_w
+                print(f"[scheduler] INS market list warm: {_ins_w.warm()}")
+
             from datetime import datetime as _tw_dt, timedelta as _tw_td
             from api.services.research import iv_history as _tw_ivh
             from api.services import fed_watch as _tw_fed
             from api.routers import rs_ranking as _tw_rsl
+            from api.services import ftd_dataset as _tw_ftd
+            from api.services.options_analytics import oi_market as _tw_oim
+            from api.services import insider as _tw_ins
             _scheduler.add_job(
                 _iv_history_warm_job, trigger="date",
                 run_date=_tw_dt.now(_ET) + _tw_td(seconds=_tw_ivh.WARM_BOOT_DELAY_S),
@@ -11417,8 +11474,24 @@ async def lifespan(app: FastAPI):
                 run_date=_tw_dt.now(_ET) + _tw_td(seconds=_tw_rsl.WARM_BOOT_DELAY_S),
                 id="rs_rankings_body_warm_boot", max_instances=1, replace_existing=True, misfire_grace_time=3600,
             )
+            _scheduler.add_job(
+                _ftd_market_warm_job, trigger="date",
+                run_date=_tw_dt.now(_ET) + _tw_td(seconds=_tw_ftd.WARM_BOOT_DELAY_S),
+                id="ftd_market_warm_boot", max_instances=1, replace_existing=True, misfire_grace_time=3600,
+            )
+            _scheduler.add_job(
+                _oi_market_warm_job, trigger="date",
+                run_date=_tw_dt.now(_ET) + _tw_td(seconds=_tw_oim.WARM_BOOT_DELAY_S),
+                id="oi_market_warm_boot", max_instances=1, replace_existing=True, misfire_grace_time=3600,
+            )
+            _scheduler.add_job(
+                _insider_market_warm_job, trigger="date",
+                run_date=_tw_dt.now(_ET) + _tw_td(seconds=_tw_ins.WARM_BOOT_DELAY_S),
+                id="insider_market_warm_boot", max_instances=1, replace_existing=True, misfire_grace_time=3600,
+            )
             print(f"[startup] terminal warms scheduled -- IVH {_tw_ivh.WARM_BOOT_DELAY_S}s, FED "
-                  f"{_tw_fed.WARM_BOOT_DELAY_S}s, RSL {_tw_rsl.WARM_BOOT_DELAY_S}s after boot")
+                  f"{_tw_fed.WARM_BOOT_DELAY_S}s, RSL {_tw_rsl.WARM_BOOT_DELAY_S}s, FTD {_tw_ftd.WARM_BOOT_DELAY_S}s, "
+                  f"OIC {_tw_oim.WARM_BOOT_DELAY_S}s, INS {_tw_ins.WARM_BOOT_DELAY_S}s after boot")
         except Exception as e:
             print(f"[startup] terminal warm registration failed (non-fatal): {e}")
 

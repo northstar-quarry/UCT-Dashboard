@@ -610,6 +610,12 @@
   },
   {
    "method": "GET",
+   "path": "/api/ticker-universe/common-stocks",
+   "kind": "public",
+   "reason": "Every symbol of the search index Massive types as a common share (raw CS / ADRC), with its exchange label: listed ticker symbols and exchanges only, no names, no UCT rows, nothing member-specific, built from the index already in memory (no vendor or database read per call), sent Cache-Control public max-age=3600 once ready (no-store before). Same class as /api/ticker-universe. The speed rig's ticker pool reads it (scripts/proofs/speed-rig/ledger.py; added in b416e23952)."
+  },
+  {
+   "method": "GET",
    "path": "/api/wire-feedback/recent-internal",
    "kind": "inline",
    "marker": "PUSH_SECRET",
