@@ -14212,6 +14212,36 @@
     "BNC",
     "NUAI"
    ]
+  },
+  {
+   "id": "cloud/46193627599-1/COV-def-dd-arrows",
+   "at": "2026-11-28T21:51:22+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TZOO",
+    "GAME",
+    "RILY",
+    "BGL",
+    "ZJK",
+    "HKPD",
+    "CEPL",
+    "IPWR",
+    "NXTS",
+    "DLNG",
+    "HIHO",
+    "ZBAO",
+    "ANPA"
+   ]
+  },
+  {
+   "id": "cloud/46193627599-1/COV-def-tabs",
+   "at": "2026-11-28T21:51:22+00:00",
+   "source": "cloud",
+   "tickers": [
+    "UCAR",
+    "BMGL",
+    "TNYA"
+   ]
   }
  ]
 }
