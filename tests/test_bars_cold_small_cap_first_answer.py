@@ -97,7 +97,7 @@ def cold(monkeypatch):
     pool = ThreadPoolExecutor(max_workers=2)
     monkeypatch.setattr(bars_fetch, "_cold_bg_pool", pool)
     monkeypatch.setattr(bars_fetch, "_cold_bg_inflight", set())
-    monkeypatch.setattr(bars_fetch, "_cold_bg_done", {})
+    monkeypatch.setattr(bars_fetch, "_cold_bg_done", {}, raising=False)   # tolerant: the red run is the old tree
     monkeypatch.setattr(bars_fetch, "_cold_negative", {}, raising=False)
     monkeypatch.setattr(bars_fetch._sqlite, "get_last_ts", lambda t, tf: None)
     monkeypatch.setattr(bars_fetch._sqlite, "get_bars", lambda *a, **k: [])
@@ -173,7 +173,7 @@ def test_a_second_asker_of_the_same_cold_key_waits_on_the_same_job(cold, monkeyp
 
 def test_past_the_waiter_cap_a_cold_ask_sheds_at_once(cold, monkeypatch):
     monkeypatch.delenv("BARS_COLD_FIRST_WAIT_S", raising=False)
-    monkeypatch.setattr(bars_fetch, "_cold_waiters", threading.BoundedSemaphore(1))
+    monkeypatch.setattr(bars_fetch, "_cold_waiters", threading.BoundedSemaphore(1), raising=False)
     assert bars_fetch._cold_waiters.acquire(blocking=False)          # the one waiter slot is taken
     cold["delay"] = 0.3
     t0 = time.monotonic()
