@@ -57,6 +57,7 @@ const expectBars = (got) => {
 /** A worker double that runs decode.worker.js's handler for real, a task later, through a structured clone with the
  *  transfer list (so a transferred buffer is detached on the sending side, as in a browser). */
 function fakeWorkerFactory({ ready = true, failOn = null, delay = 0 } = {}) {
+  const held = { gate: null }
   const made = []
   const make = () => {
     const w = {
@@ -64,12 +65,16 @@ function fakeWorkerFactory({ ready = true, failOn = null, delay = 0 } = {}) {
       postMessage(data, transfer = []) {
         const n = (w.posted += 1)
         const sent = structuredClone(data, { transfer })
-        setTimeout(() => {
+        const answer = () => {
           if (w.terminated) return
           if (failOn && failOn(n)) { w.onerror?.({ preventDefault() {} }); return }
           const { msg, transfer: back } = decodeReply(sent)
           w.onmessage?.({ data: structuredClone(msg, { transfer: back }) })
-        }, delay)
+        }
+        // (a held worker: `held.gate`, set by a test, keeps every answer until it resolves; the race-free "busy" worker)
+        const gate = held.gate
+        if (gate) gate.then(() => setTimeout(answer, delay))
+        else setTimeout(answer, delay)
       },
       terminate() { w.terminated = true },
       sayReady() { w.onmessage?.({ data: { ready: true } }) },
@@ -78,7 +83,7 @@ function fakeWorkerFactory({ ready = true, failOn = null, delay = 0 } = {}) {
     if (ready) setTimeout(() => w.sayReady(), 0)
     return w
   }
-  return { make, made }
+  return { make, made, held }
 }
 const tick = () => new Promise((r) => setTimeout(r, 0))
 /** A background load's yield (network.js: `nextTask()` unless a paint awaits the load). */
@@ -241,14 +246,20 @@ describe('lake pieces decode off the main thread', () => {
     // already aborted: rejected without queueing
     await expect(dec.decode(pieces[0].headerJson, pieces[0].body, { signal: ac.signal })).rejects.toMatchObject({ name: 'AbortError' })
     // through the source: a background load aborted while its pieces wait rejects AbortError, its waiting pieces undecoded
+    // (the busy worker is HELD until the load is aborted: its two jobs cannot answer first and let B's pieces through, the
+    // race a fixed setImmediate count lost on a loaded runner; the wait is a bounded poll on the condition itself)
+    let release
+    f.held.gate = new Promise((r) => { release = r })
     const busy = Array.from({ length: WORKER_IN_FLIGHT }, () => dec.decode(pieces[0].headerJson, pieces[0].body))
     const ac2 = new AbortController()
     const src = createHistorySource({ fetch: edge(), decoder: dec, yieldTask: background })
     const load = src.loadBars('MU-LT', '5', { signal: ac2.signal })
     const before = f.made[0].posted
-    for (let i = 0; i < 50 && dec.stats().queued < 3; i++) await new Promise((r) => setImmediate(r))
+    for (let t0 = Date.now(); dec.stats().queued < 3 && Date.now() - t0 < 5000;) await new Promise((r) => setTimeout(r, 2))
     expect(dec.stats().queued).toBe(3)                   // B's three pieces wait behind the busy worker
     ac2.abort()
+    f.held.gate = null
+    release()
     await expect(load).rejects.toMatchObject({ name: 'AbortError' })
     await Promise.all(busy)
     await tick(); await tick()
