@@ -245,7 +245,9 @@ def _formula_data_reads():
         path = (_Path(__file__).resolve().parents[2] / "app" / "src" / "components" / "chart" / "engine" / "ast"
                 / "formulaDataReads.json")
         # the file is committed beside the browser bundle that reads it (no `try`: this module catches nothing)
-        _FORMULA_DATA_READS = {r["ticker"]: r for r in _json.loads(path.read_text(encoding="utf-8")).get("reads") or []}
+        _FORMULA_DATA_READS = {}
+        for p in (path, path.with_name("formulaDataReadsUct.json")):   # ⭐ Unit 2: and UCT's own breadth series
+            _FORMULA_DATA_READS.update({r["ticker"]: r for r in _json.loads(p.read_text(encoding="utf-8")).get("reads") or []})
     return _FORMULA_DATA_READS
 
 def is_daily_read(node: Any) -> bool:
@@ -303,7 +305,7 @@ INTRADAY_HTF_MIN_SPAN = 2
 TF_LIVE_BASE_BARS = dict(TF_BASE_BARS, **{"3M": 63})
 
 
-def _assert_sym_placement(root: Any) -> None:
+def _assert_sym_placement(root: Any, evaluating: bool = False) -> None:
     """Refuse a `sym` that sits UNDER a `tf` — THE ONE PLACE THAT DECIDES.
 
     ⛔⛔ THE DANGEROUS ORDERING IS THE ONE THAT ALMOST WORKS. `tf` hands its child
@@ -366,7 +368,7 @@ def _assert_sym_placement(root: Any) -> None:
                     "— a `%s` read cannot sit inside a lower-timeframe read "
                     "(`ltf`): its child runs on intraday bars, and a request made "
                     "from those is not one this engine reads" % kind)
-        if kind == "sym" and str(node.get("value")) in _formula_data_reads():
+        if evaluating and kind == "sym" and str(node.get("value")) in _formula_data_reads():
             # ⭐⭐ E106 (2026-11-28) -- A UCT DATA READ (`formulaDataReads.json`: financials, earnings, dividends, splits,
             # breadth) is placed point in time by the CHART's evaluator from its own supplies; this lane (alerts, scans,
             # backtests, the server's runs) is handed none of them, so it refuses by name rather than answer nothing as a
@@ -5442,7 +5444,7 @@ def _with_daily_leaves(tree: Any, reads: List[Tuple[Any, str]], named: Optional[
 
 
 def _interpret_daily_reads(ast, bars, inputs, budget, scalars, opts) -> List[MaybeNum]:
-    _assert_sym_placement(ast)
+    _assert_sym_placement(ast, evaluating=True)   # ⭐⭐ E106: a data read is refused where it is COMPUTED
     n = len(bars) if isinstance(bars, list) else 0
     base = (opts or {}).get("tf")
     stated = base is not None and str(base) != ""
@@ -8722,7 +8724,7 @@ def _interpret_column(ast: Any, bars: List[dict],
     # ⛔ THE TREE-SHAPE RULE FOR `sym`, asked once per tree rather than per bar.
     # Same helper `max_lookback` calls, so the gate that runs before the sweep and
     # the gate that answers inside it cannot disagree.
-    _assert_sym_placement(ast)
+    _assert_sym_placement(ast, evaluating=True)   # ⭐⭐ E106: a data read is refused where it is COMPUTED
     length = len(bars)
 
     # ⛔ A PLAIN DICT, AND EVERY LOOKUP IS `name in scope`. Python has no prototype
