@@ -432,6 +432,8 @@ export function createNetwork({
     const wanted = barsCountFor(r.key, { depth: Math.max(r.depth, s.depthFloor || 0), session, cover: r.cover })
     const split = _splitFor(r, p)
     let bars = split ? Math.min(wanted, dateCoverFor(p.tf, r.cover)) : wanted
+    // (review of #3093) the cover page is at most DATE_COVER_MAX: `r.cover` is clamped to one page where it is written
+    // (fetchOnce), the one guard; a dated view's deeper need is brought by the deep join, which the dated hold waits for
     if (split && coverPage) bars = Math.min(wanted, Math.max(dateCoverFor(p.tf, r.cover), r.cover || 0, dateCoverMaxFor(p.tf)))
     // ⭐⭐ (2026-11-27, approved: the server-tail numbers) THE COVERING DAILY PAGE COMES FROM THE EDGE. A view's cover asked
     // of the origin is a 2,000-row sqlite read and JSON build: 18-275 ms of server work on a cold name (bars-api
@@ -1614,7 +1616,10 @@ export function createNetwork({
       if (signal?.aborted) return Promise.resolve({ aborted: true })
       const r = _rec(key)
       r.depth = Math.max(r.depth, depth || 0)
-      r.cover = Math.max(r.cover || 0, Number.isFinite(cover) ? cover : 0)
+      // ⛔ (review of #3093) THE ONE GUARD: a D/W/M key's cover never sticks beyond one page (DATE_COVER_MAX); the cover page
+      // and every tail read it from here, and the deep join brings the rest of a dated need
+      const _c = Number.isFinite(cover) ? cover : 0
+      r.cover = Math.max(r.cover || 0, isDateTf(parseKey(key)?.tf) ? Math.min(_c, dateCoverMaxFor(parseKey(key).tf)) : _c)
       if (!r.sessions.size) r.sessions.set(session, 0)
       // A key a chart is subscribed to is LIVE: a one-shot ask of it rides the chart's rank and
       // never goes out as a shed-able `&warm=1` warm.

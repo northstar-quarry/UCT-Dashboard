@@ -268,6 +268,29 @@ _TABLE: dict[tuple[str, str], LicensingClassEntry] = {
     # covers Finnhub's leg, not FMP's `stable/ipos-calendar` specifically — no
     # research exists for that pair, so it is left unregistered and correctly
     # falls through to `_DEFAULT` ("U" — not researched, never inferred).
+    # ⭐⭐⭐ OWNER ANSWER 2026-11-28 (register: EVERY DATA SOURCE CLEARED BY THE OWNER): "Everything is capable of being
+    # used. I have contacted all our sources and we are good. ALl of it!!!" Each row below reads LA for member display.
+    ("massive", "option_chains"): LicensingClassEntry(
+        "LA", "Option chains, Greeks and implied volatility (Massive options snapshots). Moved to LA 2026-11-28: register 2026-11-28: every data source cleared by the owner. Scope: member display; AI use, external publication and attribution are their own rows (AI processing T-14 / N-16, public surfaces T-16 to T-22, attribution T-46), which this answer does not move.", "n/a",
+    ),
+    ("massive", "option_trades"): LicensingClassEntry(
+        "LA", "The options trade tape (the flow prints UCT records into flow.db). Moved to LA 2026-11-28: register 2026-11-28: every data source cleared by the owner. Scope: member display; AI use, external publication and attribution are their own rows (AI processing T-14 / N-16, public surfaces T-16 to T-22, attribution T-46), which this answer does not move.", "n/a",
+    ),
+    ("massive", "open_interest"): LicensingClassEntry(
+        "LA", "Open interest per contract, recorded by UCT from Massive snapshots. Moved to LA 2026-11-28: register 2026-11-28: every data source cleared by the owner. Scope: member display; AI use, external publication and attribution are their own rows (AI processing T-14 / N-16, public surfaces T-16 to T-22, attribution T-46), which this answer does not move.", "n/a",
+    ),
+    ("massive", "equity_trades"): LicensingClassEntry(
+        "LA", "Equity trade prints, including off-exchange (dark pool) prints UCT ingests. Moved to LA 2026-11-28: register 2026-11-28: every data source cleared by the owner. Scope: member display; AI use, external publication and attribution are their own rows (AI processing T-14 / N-16, public surfaces T-16 to T-22, attribution T-46), which this answer does not move.", "n/a",
+    ),
+    ("massive", "options_analytics"): LicensingClassEntry(
+        "LA", "UCT's own calculations over Massive options data: IV history and IV rank, market tide, GEX, positioning levels. Moved to LA 2026-11-28: register 2026-11-28: every data source cleared by the owner. Scope: member display; AI use, external publication and attribution are their own rows (AI processing T-14 / N-16, public surfaces T-16 to T-22, attribution T-46), which this answer does not move.", "n/a",
+    ),
+    ("cftc", "cot"): LicensingClassEntry(
+        "LA", "CFTC Commitments of Traders weekly reports. Moved to LA 2026-11-28: register 2026-11-28: every data source cleared by the owner. Scope: member display; AI use, external publication and attribution are their own rows (AI processing T-14 / N-16, public surfaces T-16 to T-22, attribution T-46), which this answer does not move.", "n/a",
+    ),
+    ("unregistered", "sentiment"): LicensingClassEntry(
+        "LA", "The sentiment and volatility-index series (fear and greed, put / call, AAII, NAAIM, CBOE indices). Moved to LA 2026-11-28: register 2026-11-28: every data source cleared by the owner. Scope: member display; AI use, external publication and attribution are their own rows (AI processing T-14 / N-16, public surfaces T-16 to T-22, attribution T-46), which this answer does not move.", "n/a",
+    ),
 }
 
 _DEFAULT = LicensingClassEntry(

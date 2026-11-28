@@ -311,7 +311,7 @@
       "vendor": "cftc",
       "dataClass": "cot",
       "licence": {
-        "class": "U",
+        "class": "LA",
         "registerRow": "n/a"
       },
       "disclosure": "Commitments of Traders series are UCT market data.",
@@ -332,11 +332,6 @@
         "class": "LA",
         "registerRow": "T-93"
       },
-      "hold": {
-        "code": "pine-data:owner-hold",
-        "item": "O7",
-        "reason": "The short interest feed has not yet been observed answering in production, and the origin's own terms have not been read (owner item O7)."
-      },
       "disclosure": "Short interest is UCT market data.",
       "definition": "Shares sold short and days to cover per report, as of the report's publication, never its settlement date.",
       "history": "from 2017-12-29, twice a month",
@@ -353,11 +348,6 @@
       "licence": {
         "class": "LA",
         "registerRow": "T-94"
-      },
-      "hold": {
-        "code": "pine-data:owner-hold",
-        "item": "O7",
-        "reason": "The daily short volume feed has not yet been observed answering in production, and the origin's own terms have not been read (owner item O7)."
       },
       "disclosure": "Daily short volume is UCT market data.",
       "definition": "The day's short share of off-exchange volume, from the next bar after its publication.",
@@ -378,13 +368,8 @@
       "vendor": "unregistered",
       "dataClass": "sentiment",
       "licence": {
-        "class": "U",
+        "class": "LA",
         "registerRow": "n/a"
-      },
-      "hold": {
-        "code": "pine-data:owner-hold",
-        "item": "O4",
-        "reason": "The sentiment and volatility-index series have no licensing register row, so they stay excluded until the owner registers them (owner item O4)."
       },
       "disclosure": "Sentiment series are UCT market data.",
       "definition": "Survey and index series charted as UCT symbols.",
