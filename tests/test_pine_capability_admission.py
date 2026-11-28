@@ -1172,7 +1172,9 @@ DRAW1_KILLED_SLUGS = {"heat-map-seasons", "htf-candle-footprint-cartel-console",
                       # engine 92 follow-up (coordinator ruling 2026-11-21, C): the probes the engine-92 regrade names
                       "vw-lastbar-forming", "vw-tf-format-date-rare", "vw-tf-format-date-styles",
                       "vw-tf-format-number-patterns", "vw-tf-tick-format-idiom", "vw-tf-tick-format-idiom-v4",
-                      "vw-tf-tostring-built-fmt"}
+                      "vw-tf-tostring-built-fmt",
+                      # E105 (2026-11-28): a table script its minute request no longer refuses at the door
+                      "advanced-custom-multi-ma-signals-emasmavwmavwap"}
 
 
 #: The contraction-box-doji-lines kill (DRAW-1: SPY daily held one line more than TradingView, 205 vs 204 and 201 vs
@@ -1322,7 +1324,9 @@ REQUEST_OTHER_KILLED_SLUGS = {"artemis-oscillator-pro", "average-day-range-adr-p
                               "htf-liquidity-dashboard-tfo", "pmax-explorer", "position-size-calc",
                               "request-realtime-alignment", "rs-seed-rsrating", "vw-other-symbol",
                               # engine 92 follow-up (coordinator ruling 2026-11-21, C)
-                              "vw-req-w-closure-day"}
+                              "vw-req-w-closure-day",
+                              # E105 (2026-11-28): the per-chart minute read lets these through the door; each grades DIVERGE
+                              "advanced-custom-multi-ma-signals-emasmavwmavwap", "vw-request-htf-alignment"}
 #: ⭐ T4 B2 (engine 95, e95): `vold-market-breadth` left this set, not the kill list. It reads a `USI:` spelling, so the
 #: detector (v4) declares `request-breadth` beside `request-other`, and `request-breadth` is pending: `request-other` alone no
 #: longer admits it, so the scan above cannot name it. Its kill stays (api/data/pine_runtime_killlist.json): the day
