@@ -244,10 +244,8 @@ def _formula_data_reads():
         from pathlib import Path as _Path
         path = (_Path(__file__).resolve().parents[2] / "app" / "src" / "components" / "chart" / "engine" / "ast"
                 / "formulaDataReads.json")
-        try:
-            _FORMULA_DATA_READS = {r["ticker"]: r for r in _json.loads(path.read_text(encoding="utf-8")).get("reads") or []}
-        except OSError:
-            _FORMULA_DATA_READS = {}
+        # the file is committed beside the browser bundle that reads it (no `try`: this module catches nothing)
+        _FORMULA_DATA_READS = {r["ticker"]: r for r in _json.loads(path.read_text(encoding="utf-8")).get("reads") or []}
     return _FORMULA_DATA_READS
 
 def is_daily_read(node: Any) -> bool:
