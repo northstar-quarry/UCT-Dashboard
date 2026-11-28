@@ -291,3 +291,19 @@ def test_the_recent_cutoff_is_five_sessions_back():
         n += bars_fetch._is_trading_day_ymd(d)
         d -= _dt.timedelta(days=1)
     assert n == 5 and bars_fetch._is_trading_day_ymd(cut)
+
+
+def test_a_series_whose_last_bar_is_three_sessions_back_is_still_live(monkeypatch):
+    # a thin name that last traded three sessions ago is still trading: inside the 5-session window
+    import datetime as _dt
+    from zoneinfo import ZoneInfo
+    d, n = _dt.datetime.now(ZoneInfo("America/New_York")).date(), 0
+    while True:
+        n += bars_fetch._is_trading_day_ymd(d)
+        if n >= 3 and bars_fetch._is_trading_day_ymd(d):
+            break
+        d -= _dt.timedelta(days=1)
+    monkeypatch.setattr(bars_fetch, "_is_market_open", lambda: True)
+    monkeypatch.setattr(bars_fetch._sqlite, "get_last_ts", lambda t, tf: int(d.strftime("%Y%m%d")))
+    assert bars_fetch._empty_is_suspect("THIN", "D") is True
+    assert bars_fetch._recent_session_cutoff() == bars_fetch._recent_session_cutoff(5)
