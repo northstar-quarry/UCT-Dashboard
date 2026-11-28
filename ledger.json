@@ -13866,6 +13866,66 @@
     "ERJ",
     "ISOU"
    ]
+  },
+  {
+   "id": "cloud/46185601354-1/COV-def-dd-arrows",
+   "at": "2026-11-28T20:23:01+00:00",
+   "source": "cloud",
+   "tickers": [
+    "LGL",
+    "BOXL",
+    "NXH",
+    "PETZ",
+    "ADAMG",
+    "NANO",
+    "VHC",
+    "IOND",
+    "PBLS",
+    "OPRX",
+    "ABOS",
+    "BMR",
+    "EVI"
+   ]
+  },
+  {
+   "id": "cloud/46185601354-1/COV-def-tabs",
+   "at": "2026-11-28T20:23:01+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PUSA",
+    "FLSC",
+    "HERE"
+   ]
+  },
+  {
+   "id": "cloud/46185601354-1/COV-zo-tabs",
+   "at": "2026-11-28T20:23:01+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AEYE",
+    "XSLL",
+    "PMN"
+   ]
+  },
+  {
+   "id": "cloud/46185601354-1/COV-def-kept-arrows",
+   "at": "2026-11-28T20:23:01+00:00",
+   "source": "cloud",
+   "tickers": [
+    "OPI",
+    "AWRE",
+    "LGPS",
+    "DYOR",
+    "QXL",
+    "BON",
+    "ACOG",
+    "PRHI",
+    "EDHL",
+    "USBC",
+    "NCT",
+    "RCMT",
+    "MYSE"
+   ]
   }
  ]
 }
