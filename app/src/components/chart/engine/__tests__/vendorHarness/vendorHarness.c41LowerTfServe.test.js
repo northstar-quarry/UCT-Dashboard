@@ -347,11 +347,14 @@ describe('C41 — what stays refused, by name', () => {
     expect(refusal('plot(request.security(syminfo.tickerid, "60", close))', {}).message).toContain(R.SCREEN)
   })
 
-  it('⛔ the whole probe is still refused at the door — its look-ahead row names why', () => {
+  it('⛔ the whole probe is still refused at the door — by the next wall it holds', () => {
+    // ⭐⭐ E105 (2026-11-28): its look-ahead row of minutes is now the intraday higher-timeframe read the door places per
+    // chart (`pine.js::chartAgnosticIntradayRead`: refused by name on this daily chart when evaluated, drawn above an
+    // intraday one), so the door names the next thing the probe holds: an array nothing in it creates
     let door
     try { door = enterMemberDoor(SPY_1D.source.text) } finally { registry.uninstallUserDefinition(HARNESS_DEF_ID) }
     expect(door.def).toBe(null)
-    expect(door.refusal).toContain(R.LOOKAHEAD)
+    expect(door.refusal).toContain('pine:collection')
   })
 
   it('⛔ a chart whose symbol has no intraday bars in hand: not computable, named, an object withheld', () => {
