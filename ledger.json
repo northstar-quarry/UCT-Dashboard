@@ -14282,6 +14282,42 @@
     "KPET",
     "STRR"
    ]
+  },
+  {
+   "id": "cloud/46197881658-1/COV-date-D-typed",
+   "at": "2026-11-28T23:03:24+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AVX",
+    "OBMT",
+    "RENT",
+    "PDYN",
+    "SRG",
+    "RYM",
+    "HTLM",
+    "ATHR",
+    "VNTG"
+   ]
+  },
+  {
+   "id": "cloud/46197881658-1/COV-date-15-arrows",
+   "at": "2026-11-28T23:03:24+00:00",
+   "source": "cloud",
+   "tickers": [
+    "UAC",
+    "HMH",
+    "HCHL",
+    "REBN",
+    "DAVA",
+    "CZZL",
+    "AEC",
+    "RIBB",
+    "HAVA",
+    "TDIC",
+    "NSYS",
+    "TENX",
+    "MRT"
+   ]
   }
  ]
 }
