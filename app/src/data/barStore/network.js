@@ -233,8 +233,14 @@ export function idleLand(fn, { timeout = DEEPEN_IDLE_TIMEOUT_MS, now = () => Dat
  * @param {(url:string, opts:{priority:string, signal:AbortSignal}) => Promise<object>} [o.request]
  */
 /** (2026-11-28) a PARTIAL /api/bars-history answer (the web's shallow fallback) is asked again after these waits; the
- *  last repeats until a sealed, non-partial answer comes or the key goes */
-export const PARTIAL_RETRY_MS = Object.freeze([5000, 15000, 60000])
+ *  last repeats until a sealed, non-partial answer comes or the key goes.
+ *  ⭐ (2026-11-28, server cost) from the 60 s step on the wait backs off, 60 s -> 2 min -> 5 min (the cap), each jittered
+ *  +-15% (PARTIAL_JITTER_FROM): every partial answer is a no-store origin build of the whole key, and a fixed 60 s step
+ *  over many keys left partial by a worker outage was ~170 req/s at 500 members. A key a member shows or presses again
+ *  goes back to the first step (`_partialPoke`): someone looking at it still recovers in seconds. */
+export const PARTIAL_RETRY_MS = Object.freeze([5000, 15000, 60000, 120000, 300000])
+/** The first PARTIAL_RETRY_MS step that is jittered (the 60 s one and every step after it). */
+export const PARTIAL_JITTER_FROM = 2
 
 export function createNetwork({
   registry, request = barsLaneRequest, promote = promoteLaneRequest,
@@ -875,9 +881,9 @@ export function createNetwork({
   function _retryPartial(r) {
     if (r.partialTimer != null) return
     const i = r.partialTries = (r.partialTries || 0) + 1
-    const last = i - 1 >= PARTIAL_RETRY_MS.length - 1
-    const base = PARTIAL_RETRY_MS[Math.min(i - 1, PARTIAL_RETRY_MS.length - 1)]
-    const ms = last ? Math.round(base * (0.85 + Math.random() * 0.3)) : base
+    const step = Math.min(i - 1, PARTIAL_RETRY_MS.length - 1)
+    const base = PARTIAL_RETRY_MS[step]
+    const ms = step >= PARTIAL_JITTER_FROM ? Math.round(base * (0.85 + Math.random() * 0.3)) : base
     r.partialTimer = setTimer(() => {
       r.partialTimer = null
       if (keys.get(r.key) !== r) return
@@ -898,6 +904,15 @@ export function createNetwork({
     r.partialTries = 0
   }
   const _dropPartial = _forgetPartial
+  /** A key left partial that a member shows (a chart starts it) or presses (a waiting display primes it) again: a retry
+   *  already backed off past its first step is re-armed at PARTIAL_RETRY_MS[0], so whoever is looking recovers fast. */
+  const _partialPoke = (key) => {
+    const r = keys.get(key)
+    if (!r || !r.partialSettled || r.partialTimer == null || (r.partialTries || 0) <= 1) return
+    clearTimer(r.partialTimer); r.partialTimer = null
+    r.partialTries = 0
+    _retryPartial(r)
+  }
 
   /** Does the lake carry `key` (intraday, not a replay window, the lake on, not exhausted for it)? */
   function lakeCarriesKey(key) {
@@ -1241,6 +1256,7 @@ export function createNetwork({
     start(key, { session = 'rth', priority = 'visible', depth = 0 } = {}) {
       const r = _rec(key)
       r.refs++
+      _partialPoke(key)
       r.sessions.set(session, (r.sessions.get(session) || 0) + 1)
       r.priority = _best(r.priority, priority)
       r.depth = Math.max(r.depth, depth || 0)
@@ -1491,6 +1507,7 @@ export function createNetwork({
      * (the history job then asks for itself, as for a prime that failed).
      */
     deepPrime(key, { priority = 'urgent', want = false, signal = null, wantSignal = null } = {}) {
+      if (!signal?.aborted) _partialPoke(key)
       if (signal?.aborted || !api.deepPending(key)) return Promise.resolve(false)
       // `wantSignal` (review of #3012, F-D): the waiting display's own ask; when every such waiter has given up, the key
       // is no longer wanted (its cover fallback then sends nothing)
