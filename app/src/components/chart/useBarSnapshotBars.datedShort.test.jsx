@@ -61,7 +61,7 @@ describe('a dated D chart and the rows it holds', () => {
     vi.spyOn(st.network, 'subscribeSettled').mockImplementation((k, cb) => { settleCbs.add(cb); return () => settleCbs.delete(cb) })
     return state
   }
-  const dated = (over = {}) => params({ anchorDate: '2006-01-03', ...over })
+  const dated = (over = {}) => params({ anchorDate: '2006-01-03', anchorWidth: 131, ...over })
   it('S1 short of its date with the deep history due: loading, the honest note at the bound, and the deep rows paint', async () => {
     vi.useFakeTimers()
     const state = arm(true)
@@ -75,6 +75,25 @@ describe('a dated D chart and the rows it holds', () => {
     land(7922)                                                        // the deep join: back to 1995
     expect(result.current.bars?.length).toBe(7922)
     vi.useRealTimers()
+  })
+  // ⛔ (re-review of #3081, finding 1) THE DATE IS THE RIGHT EDGE: the frame reaches `width` bars to its left plus the
+  // indicators' lookback (paintLog viewNeed's rule). A held page that reaches the date but not that far left paints short
+  // on the left and shifts when the deep rows land
+  it('S1b the date just inside the held page (100 rows at or before it): short of width + lookback, loading', () => {
+    arm(true)
+    const first = END - 1099 * 86400                                   // rows(1100): one per day back from END
+    const date = new Date((first + 100 * 86400) * 1000).toISOString().slice(0, 10)
+    const { result } = renderHook((p) => useBarSnapshotBars(p), { initialProps: dated({ anchorDate: date, anchorWidth: 131 }) })
+    land(1100)
+    expect(result.current.bars, `painted with ~100 rows left of the date ${date}`).toBeNull()
+  })
+  it('S1c CONTROL: the date far inside the held page (900 rows before it): paints', () => {
+    arm(true)
+    const first = END - 1099 * 86400
+    const date = new Date((first + 900 * 86400) * 1000).toISOString().slice(0, 10)
+    const { result } = renderHook((p) => useBarSnapshotBars(p), { initialProps: dated({ anchorDate: date, anchorWidth: 131 }) })
+    land(1100)
+    expect(result.current.bars?.length).toBe(1100)
   })
   it('S2 a young listing at that date, nothing more coming: paints at once', () => {
     arm(false)
