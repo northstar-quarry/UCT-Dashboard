@@ -51,3 +51,16 @@ describe('the vouch', () => {
     expect(d.meta).toEqual({ other: 1 })
   })
 })
+
+describe('Unit 2 — UCT\'s own breadth, regime and sentiment series', () => {
+  it('⭐ the UCT Breadth Health Score is admitted on a daily chart, in its own words, and refused on a weekly one', () => {
+    const score = DATA('UCTHS')
+    const g = gateTree(O('>', score, { type: 'num', value: 60 }), {}, 'value', { tf: 'D' })
+    expect(g.readback).toContain('UCT Breadth Health Score')
+    expect(codeOf(() => gateTree(score, {}, 'value', { tf: 'W' }))).toBe('tree:data-read')
+  })
+  it('⭐ a six-letter UCT symbol (`UCTA50`) passes the gate, though no plain ticker of that shape would', () => {
+    expect(codeOf(() => gateTree(DATA('UCTA50'), {}, 'value', { tf: 'D' }))).toBe(null)
+    expect(codeOf(() => gateTree({ type: 'sym', value: 'ABCD50', args: [S('close')] }, {}, 'value', { tf: 'D' }))).toBe('tree:symbol-spelling')
+  })
+})
