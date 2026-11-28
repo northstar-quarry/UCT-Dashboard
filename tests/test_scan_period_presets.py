@@ -34,10 +34,14 @@ def _reset():
     sp._period_inflight.clear()
     sp._preset_warm_last.clear()
     sp._preset_warm_started.clear()
+    sp._preset_saved_at.clear()
+    sp._preset_restored.clear()
 
 
 @pytest.fixture(autouse=True)
-def _clean():
+def _clean(monkeypatch, tmp_path):
+    # the preset copies are written under DATA_DIR: never the PC's own C:\data or a pod's /data
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     _reset()
     yield
     _reset()
@@ -273,3 +277,83 @@ def test_main_starts_the_loop_behind_the_light_mode_guard():
     src = (Path(__file__).resolve().parents[1] / "api" / "main.py").read_text(encoding="utf-8")
     assert 'if not _light_skip("period-preset-warm"):' in src
     assert src.count("_scan_period.start_preset_warmer()") == 1
+
+
+# ── the kept answers survive a restart (R4, gap audit 2026-11-27) ───────────
+
+def _restart():
+    """What a deploy does to this module: every answer held in memory is gone."""
+    cache.delete_prefix("scan_period_")
+    sp._period_done.clear()
+    sp._period_old.clear()
+    sp._period_last.clear()
+    sp._period_inflight.clear()
+    sp._preset_saved_at.clear()
+
+
+def test_a_warmed_range_is_served_at_once_after_a_restart_with_no_provider_read(monkeypatch, tmp_path):
+    calls = []
+    _market(monkeypatch, calls)
+    today = date(2026, 11, 17)
+    assert set(sp.warm_presets(today).values()) == {"ok"}
+    files = sorted(p.name for p in (tmp_path / sp._PRESET_DISK_DIR).iterdir())
+    assert len(files) == len(KEYS), files
+    built_as_of = sp._period_answer("scan_period_20251231_20261117")["as_of"]
+    _restart()
+    monkeypatch.setattr(sp, "_now_et", lambda: __import__("datetime").datetime(2026, 11, 17, 9, 0))
+    said = sp.restore_presets(today)
+    assert set(said.values()) == {"restored"}, said
+    n = len(calls)
+    # a member's request reads the kept copy at once (marked refreshing), and starts ONE build
+    monkeypatch.setattr(sp, "_build_period_change", lambda ck, s, e: None)
+    out = sp.get_period_change(20251231, 20261117)
+    assert out["status"] == "ok" and out["refreshing"] is True
+    assert out["as_of"] == built_as_of                      # it says when its rows were built
+    assert [r["sym"] for r in out["results"]] == ["AAA", "BBB"]
+    assert len(calls) == n                                  # no whole-market read to answer it
+
+
+def test_yesterdays_copies_are_never_restored_and_are_deleted_on_the_next_write(monkeypatch, tmp_path):
+    calls = []
+    _market(monkeypatch, calls)
+    assert set(sp.warm_presets(date(2026, 11, 16)).values()) == {"ok"}
+    _restart()
+    said = sp.restore_presets(date(2026, 11, 17))
+    assert set(said.values()) == {"no copy"}, said
+    assert sp._period_old == {}
+    sp.warm_presets(date(2026, 11, 17))
+    names = {p.name[:-5] for p in (tmp_path / sp._PRESET_DISK_DIR).iterdir() if p.name.endswith(".json")}
+    assert names == set(sp._preset_keys(date(2026, 11, 17)))
+
+
+def test_a_copy_is_written_at_most_every_thirty_minutes_and_never_for_a_bad_answer(monkeypatch, tmp_path):
+    ck, keep = "scan_period_20251231_20261117", {"scan_period_20251231_20261117"}
+    sp._period_remember(ck, {"status": "ok", "results": [{"sym": "AAA"}], "count": 1}, 300)
+    assert sp._save_preset(ck, keep, now=1e9) == "saved"
+    assert sp._save_preset(ck, keep, now=1e9 + sp._PRESET_SAVE_EVERY_S - 1) == "kept the earlier copy"
+    assert sp._save_preset(ck, keep, now=1e9 + sp._PRESET_SAVE_EVERY_S) == "saved"
+    other = "scan_period_20251130_20261117"
+    sp._period_remember(other, {"status": "error", "results": [], "count": 0}, 15)
+    assert sp._save_preset(other, keep | {other}, now=2e9) == "nothing good to keep"
+    assert not (tmp_path / sp._PRESET_DISK_DIR / f"{other}.json").exists()
+
+
+def test_restore_respects_the_switch_that_turns_past_answers_off(monkeypatch, tmp_path):
+    ck = "scan_period_20251231_20261117"
+    sp._period_remember(ck, {"status": "ok", "results": [{"sym": "AAA"}], "count": 1}, 300)
+    sp._save_preset(ck, {ck}, now=1e9)
+    _restart()
+    monkeypatch.setattr(sp, "_PERIOD_STALE_S", 0.0)
+    assert sp.restore_presets(date(2026, 11, 17)) == {}
+    assert sp._period_old == {}
+
+
+def test_a_restored_copy_never_replaces_an_answer_already_held(monkeypatch, tmp_path):
+    ck = "scan_period_20251231_20261117"
+    sp._period_remember(ck, {"status": "ok", "results": [{"sym": "OLD"}], "count": 1}, 300)
+    sp._save_preset(ck, {ck}, now=1e9)
+    _restart()
+    sp._period_remember(ck, {"status": "ok", "results": [{"sym": "NEW"}], "count": 1}, 300)
+    said = sp.restore_presets(date(2026, 11, 17))
+    assert said[ck] == "already held"
+    assert sp.get_period_change(20251231, 20261117)["results"][0]["sym"] == "NEW"

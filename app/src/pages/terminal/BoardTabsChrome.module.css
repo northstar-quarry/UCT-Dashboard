@@ -300,6 +300,19 @@
   gap: 2px;
 }
 
+/* The arrangement picker (C7), sized like the bar's buttons. */
+.select {
+  min-height: 30px;
+  padding: 0 var(--space-xs);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
 /* ── the "+" menu, the tools list, the one question ── */
 .menu,
 .tools {
@@ -412,6 +425,10 @@
   .plus,
   .iconBtn {
     min-width: var(--tap-min);
+  }
+
+  .select {
+    min-height: var(--tap-min);
   }
 
   .field {

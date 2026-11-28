@@ -16,7 +16,7 @@ import {
   starterBoardNotice, starterBoardProblems, starterBoardsProblems,
 } from './starterBoards'
 import {
-  DEFAULT_LAYOUT, MAX_BOARDS, MAX_VISIBLE, addChannel, applyChannelSym, emptyLibrary, openBoard, panelChannel,
+  DEFAULT_LAYOUT, MAX_BOARDS, AUTO_VISIBLE, addChannel, applyChannelSym, emptyLibrary, openBoard, panelChannel,
   readLayout, saveBoard, serializeLayout, setCount as countOf,
 } from './boardModel'
 import { BY_CODE, FUNCTIONS, variantFor } from './functions'
@@ -40,9 +40,9 @@ describe('the shipped list — every entry is checked against the registry', () 
     expect(starterBoardsProblems()).toEqual([])
   })
 
-  it.each(STARTER_BOARDS.map((b) => [b.name, b]))('%s: holds 1 to MAX_VISIBLE panels, and each command opens a registered panel', (_n, b) => {
+  it.each(STARTER_BOARDS.map((b) => [b.name, b]))('%s: holds 1 to AUTO_VISIBLE panels, and each command opens a registered panel', (_n, b) => {
     expect(b.commands.length).toBeGreaterThanOrEqual(1)
-    expect(b.commands.length).toBeLessThanOrEqual(MAX_VISIBLE)
+    expect(b.commands.length).toBeLessThanOrEqual(AUTO_VISIBLE)
     for (const text of b.commands) {
       // Independently of the module under test: the parser, the registry, the importer table.
       const cmd = parseCommand(text)
@@ -91,7 +91,7 @@ describe('the shipped list — every entry is checked against the registry', () 
   it('the Earnings season board opens on the earnings season screen, a market-wide panel with no flag', () => {
     const b = findStarterBoard('earnings-season')
     expect(b.commands[0]).toBe('ERNS')
-    expect(b.commands).toHaveLength(MAX_VISIBLE)
+    expect(b.commands).toHaveLength(AUTO_VISIBLE)
     expect(readStarterCommand('ERNS')).toEqual({ ok: true, code: 'ERNS', sym: null, args: [], name: 'EarningsSeason' })
     expect(BY_CODE.ERNS.market.flag).toBeUndefined()
     expect(URL_OWNING_PANELS.has('EarningsSeason')).toBe(false)       // the calendar stays the board's one address-bar panel

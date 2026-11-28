@@ -6,7 +6,7 @@ import {
   BOARD_PAGE, QUICK_BOARD_CODES, boardCodeRefusal, boardableCodes, buildScanBoard, cleanSymbols,
   pageBounds, scanBoardName, scanBoardNotice, symbolsFromRows,
 } from './scanBoard'
-import { DEFAULT_LAYOUT, MAX_VISIBLE, addChannel, panelChannel, panelSym, readLayout, serializeLayout } from './boardModel'
+import { DEFAULT_LAYOUT, AUTO_VISIBLE, addChannel, panelChannel, panelSym, readLayout, serializeLayout } from './boardModel'
 import { BY_CODE } from './functions'
 import parseCommand from './parseCommand'
 import { BOARD_RULE, RESERVED_WORDS, aliasNameRefusal, describeCommand } from './grammar'
@@ -15,7 +15,7 @@ const OPEN = { optionsChainEnabled: true, researchTechnicalTabEnabled: true }
 
 describe('the page size is the board model\'s, never restated', () => {
   it('one name per visible panel', () => {
-    expect(BOARD_PAGE).toBe(MAX_VISIBLE)
+    expect(BOARD_PAGE).toBe(AUTO_VISIBLE)
   })
 })
 
@@ -67,10 +67,10 @@ describe('buildScanBoard — an ordinary boardModel layout', () => {
     // It round-trips through the stored shape (it is saved like any board).
     expect(readLayout(serializeLayout(b)).status).toBe('ok')
   })
-  it('never more than MAX_VISIBLE panels, whatever it is handed', () => {
+  it('never more than AUTO_VISIBLE panels, whatever it is handed', () => {
     const b = buildScanBoard(DEFAULT_LAYOUT, 'DES', ['A', 'B', 'C', 'D', 'E', 'F'])
-    expect(b.count).toBe(MAX_VISIBLE)
-    expect(b.panels.slice(0, MAX_VISIBLE).map((p) => p.sym)).toEqual(['A', 'B', 'C', 'D'])
+    expect(b.count).toBe(AUTO_VISIBLE)
+    expect(b.panels.slice(0, AUTO_VISIBLE).map((p) => p.sym)).toEqual(['A', 'B', 'C', 'D'])
   })
   it('keeps the member\'s groups, but carries no A-D security (opening it never moves /charts\' groups)', () => {
     const { layout: withE } = addChannel(DEFAULT_LAYOUT)

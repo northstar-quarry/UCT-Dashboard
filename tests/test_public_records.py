@@ -123,6 +123,13 @@ class Agencies:
         return out
 
 
+@pytest.fixture(autouse=True)
+def _kept_copies_in_a_temp_dir(monkeypatch, tmp_path):
+    """The module keeps good answers on disk under DATA_DIR (R6, 2026-11-28): every test gets its own empty
+    one, so no copy outlives the test that wrote it, and nothing lands in this PC's or a pod's data directory."""
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+
+
 @pytest.fixture
 def agencies(monkeypatch):
     R.reset_for_tests()

@@ -79,3 +79,59 @@ def test_pop_is_additive_without_a_liquidity_map(monkeypatch):
     body = _client().get("/api/ticker-universe").json()
     assert body["pop"] == [0] * len(body["symbols"])
     assert body["symbols"] == ticker_search._UNIVERSE
+
+
+# (2026-11-28) the common shares of the search index, by Massive's RAW type: the speed rig's ticker pool
+def test_common_stocks_are_the_raw_cs_and_adrc_rows_and_wait_for_the_new_layout(monkeypatch):
+    from api.services import ticker_search_index as tsi
+    rows = [{"sym": s, "name": "", "name_lc": "", "type": "stock", "exch": e, "mt": mt}
+            for s, e, mt in (("AAA", "NYSE", "CS"), ("BBB", "NASDAQ", "ADRC"), ("CCCW", "NASDAQ", "WARRANT"),
+                             ("DDD-U", "NYSE", "UNIT"), ("EEE-PA", "NYSE", "PFD"), ("FFF", "NASDAQ", "RIGHT"),
+                             ("GGG", "", None), ("HHH", "NYSE Arca", "ETF"))]
+    monkeypatch.setattr(tsi, "_INDEX", rows)
+    monkeypatch.setattr(tsi, "_BUILT_AT", 123.0)
+    monkeypatch.setattr(tsi, "_SNAP_V", tsi.SNAPSHOT_V)
+    monkeypatch.setattr(tsi, "_COMMON_CACHE", {"key": None, "body": None, "ready": False})
+    body = _client().get("/api/ticker-universe/common-stocks").json()
+    assert body["ready"] is True and body["rows"] == [["AAA", "NYSE"], ["BBB", "NASDAQ"]], body
+    assert body["other"] == ["CCCW", "DDD-U", "EEE-PA", "FFF", "HHH"], "an untyped row (GGG) is not POSITIVELY another type"
+    # a unit, a warrant, a right, a preferred, an untyped fallback row and a fund are each left out (above); an index
+    # loaded from an older snapshot (no raw types) answers not ready, never its "stock" rows
+    r = _client().get("/api/ticker-universe/common-stocks")
+    assert "s-maxage=3600" in r.headers["cache-control"]
+    monkeypatch.setattr(tsi, "_SNAP_V", 1)
+    r = _client().get("/api/ticker-universe/common-stocks")
+    assert r.json() == {"ready": False, "built_at": 123.0, "count": 0, "rows": [], "other": []}, r.json()
+    assert r.headers["cache-control"] == "no-store", "a not-ready answer was made cacheable"
+
+
+def test_common_stocks_bytes_are_built_once_per_index_build(monkeypatch):
+    from api.services import ticker_search_index as tsi
+    calls = []
+    real = tsi.common_stocks
+    monkeypatch.setattr(tsi, "common_stocks", lambda: (calls.append(1), real())[1])
+    monkeypatch.setattr(tsi, "_INDEX", [{"sym": "AAA", "name": "", "name_lc": "", "type": "stock", "exch": "NYSE", "mt": "CS"}])
+    monkeypatch.setattr(tsi, "_SNAP_V", tsi.SNAPSHOT_V)
+    monkeypatch.setattr(tsi, "_BUILT_AT", 1.0)
+    monkeypatch.setattr(tsi, "_COMMON_CACHE", {"key": None, "body": None, "ready": False})
+    a = tsi.common_stocks_encoded()
+    b = tsi.common_stocks_encoded()
+    assert a == b and len(calls) == 1, "the answer was rebuilt for a second hit of the same build"
+    monkeypatch.setattr(tsi, "_BUILT_AT", 2.0)   # a new build
+    tsi.common_stocks_encoded()
+    assert len(calls) == 2, "a new build kept the old answer"
+
+
+def test_a_snapshot_round_trip_keeps_the_raw_type(monkeypatch, tmp_path):
+    from api.services import ticker_search_index as tsi
+    monkeypatch.setattr(tsi, "_SNAP_PATH", str(tmp_path / "idx.json"))
+    monkeypatch.setattr(tsi, "_collect_rows", lambda: [{"sym": "AAA", "name": "A", "type": "stock", "exch": "NYSE", "mt": "CS"},
+                                                       {"sym": "BBB", "name": "B", "type": "stock", "exch": "NYSE", "mt": "WARRANT"}])
+    monkeypatch.setattr(tsi, "_INDEX", [])
+    monkeypatch.setattr(tsi, "_BY_SYM", {})
+    assert tsi.build_index() == 2
+    monkeypatch.setattr(tsi, "_INDEX", [])
+    monkeypatch.setattr(tsi, "_SNAP_V", 0)
+    assert tsi._load_snapshot() is True
+    assert tsi._SNAP_V == tsi.SNAPSHOT_V
+    assert tsi.common_stocks()["rows"] == [["AAA", "NYSE"]]

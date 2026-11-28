@@ -5369,6 +5369,38 @@ the unchanged full path. There are 2 deleted `api/` lines, both the rewritten ro
 
 
 
+## Terminal speed pass 4 (PCHG / GRP ranges survive a restart; DILU / PUBR kept on disk and pre-warmed nightly, dark; ETF look-through, dark) · `feat/terminal-speed-etf` · 2026-11-28
+
+| | |
+|---|---|
+| classification | **flow-worker stranded: NOT EXERCISED, safe; NO marker bump** |
+| stranded files | `api/services/scan_period.py`, `api/services/fmp_client.py`, `api/services/fmp_response_cache.py`, `api/services/member_interest.py` |
+
+- **What changed.** R4: the seven one-click period ranges were already kept built by the web loop
+  (`scan_period.warm_presets`, #1768); what a deploy cost was every range reading `computing` until the loop's first
+  pass. The loop now keeps each range's last good answer on disk (`<DATA_DIR>/scan_period_presets/`, at most every 30
+  minutes, only today's keys) and `restore_presets` serves them as past answers (`refreshing`, their own `as_of`) at
+  start. No provider read added. R6: `dilution_watch` keeps each good answer on disk (`<DATA_DIR>/dilution_watch/`,
+  served only inside its memory windows) and `public_records` keeps each section through `held_reads.KeyedHeld`'s new
+  optional `disk_dir`; a new nightly pre-warm (`api/services/records_prewarm.py`, 01:40 ET + boot catch-up + 05:50 retry,
+  quiet span only, resumable) registered on the web scheduler and DARK behind `RECORDS_PREWARM_ENABLED`; its stock list
+  reads `member_interest.followed_symbol_counts` (new). D5: `GET /api/etf/exposure/{sym}` (paid) over three new
+  `fmp_client` functions (`get_etf_asset_exposure`, `get_etf_sector_weightings`, `get_etf_country_weightings`, with
+  one-day `fmp_response_cache` lifetimes), DARK behind `ETF_EXPOSURE_ENABLED` (the paths are not confirmed on the plan);
+  the ETF panel body shows "which ETFs hold it" for a stock and sector / country weights for an ETF.
+- **Flow-worker.** Reaches `scan_period.py` through the static chains earlier Screener and period units recorded; it never
+  starts the preset loop (`start_preset_warmer` returns at once off the `web` service), so it never writes or restores a
+  copy. It reaches `fmp_client.py` and `fmp_response_cache.py` as before and never calls the three new functions (their
+  only caller is `etf_exposure.py`, not in its closure); the three new TTL entries name only those paths. It reaches
+  `member_interest.py` as before and never calls `followed_symbol_counts` (its only caller is `records_prewarm.py`, not
+  in its closure). `api/main.py`, `api/routers/etf.py`, `dilution_watch.py`, `public_records.py`, `held_reads.py`,
+  `etf_exposure.py` and `records_prewarm.py` are not stranded (`tools/flow_worker_watch_coverage.py` `verdict()` on this
+  change: the four offenders above, nothing else).
+- **No marker bump.** A restart drops the OPRA socket for zero behavioural difference.
+
+
+
+
 ## Licensed-first data, pass 1: short interest through Massive, EDGAR and Massive bars before Yahoo, dead Finnhub calls deleted · `feat/licensed-fallbacks-pass1` · 2026-11-28
 
 | | |

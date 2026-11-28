@@ -992,6 +992,37 @@ def get_etf_holdings(ticker: str, *, timeout: Optional[int] = None) -> _pe.Provi
                    not_found_if=_empty_list, freshness="end_of_day", timeout=timeout)
 
 
+# ── 2026-11-28: the ETF look-through (the Terminal's ETF panel, gap audit D5) ─────────────────────
+# ⚠️ NOT CONFIRMED ON OUR PLAN. None of these three paths had a caller before this, the repo holds no
+# recorded answer from any of them, and FMP's docs and pricing pages refuse automated reading (403,
+# 2026-11-28, as for every earlier reader). The paths are FMP's stable names as its docs index them
+# ("ETF Asset Exposure API", "ETF Sector Weighting API", "ETF Country Weighting API"); the fields are
+# read defensively by `api/services/etf_exposure.py`, which lists each one it reads. A refusal
+# (401/402/403/404, or the adapter's 24-hour refused window) is classed `not_in_plan` there and the
+# panel says so. `data_class="etf_holdings"`: the class the register's T-39 row ("Member display — ETF
+# holdings") already covers; these are the same fund-holdings data read from the other side.
+
+def get_etf_asset_exposure(ticker: str, *, timeout: Optional[int] = None) -> _pe.ProviderResult:
+    """The ETFs that hold one stock (`/stable/etf/asset-exposure?symbol=`), one row per fund."""
+    return _fetch("/stable/etf/asset-exposure", {"symbol": ticker.upper()},
+                   source_activity="fmp_client.get_etf_asset_exposure", data_class="etf_holdings",
+                   not_found_if=_empty_list, freshness="end_of_day", timeout=timeout)
+
+
+def get_etf_sector_weightings(ticker: str, *, timeout: Optional[int] = None) -> _pe.ProviderResult:
+    """One ETF's weight in each sector (`/stable/etf/sector-weightings?symbol=`)."""
+    return _fetch("/stable/etf/sector-weightings", {"symbol": ticker.upper()},
+                   source_activity="fmp_client.get_etf_sector_weightings", data_class="etf_holdings",
+                   not_found_if=_empty_list, freshness="end_of_day", timeout=timeout)
+
+
+def get_etf_country_weightings(ticker: str, *, timeout: Optional[int] = None) -> _pe.ProviderResult:
+    """One ETF's weight in each country (`/stable/etf/country-weightings?symbol=`)."""
+    return _fetch("/stable/etf/country-weightings", {"symbol": ticker.upper()},
+                   source_activity="fmp_client.get_etf_country_weightings", data_class="etf_holdings",
+                   not_found_if=_empty_list, freshness="end_of_day", timeout=timeout)
+
+
 # ── 2026-11-21: revenue by segment (the Terminal's SEG) ─────────────────────
 # One typed function per endpoint, named after what it returns. Both paths were
 # already named in `fmp_response_cache.TTL` (a one-day lifetime) with no caller;

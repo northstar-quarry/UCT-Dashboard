@@ -83,7 +83,7 @@ const NO_IO = {
   memPutMonotonic: () => {}, idbPutMonotonic: async () => {}, idbPutHistory: async () => {},
 }
 
-function world({ lakeDelayMs = 200, lake = true, restDelayMs = 80, emptyTf = null, earlyTf = null, early = null, empty200Tf = null } = {}) {
+function world({ lakeDelayMs = 200, lake = true, restDelayMs = 80, emptyTf = null, earlyTf = null, early = null, empty200Tf = null, noDataReason = undefined } = {}) {
   let earlyLeft = early ? 1 : 0
   const request = vi.fn((url) => new Promise((resolve, reject) => {
     const tf = Number(/[?&]tf=(\w+)/.exec(url)?.[1])
@@ -103,7 +103,7 @@ function world({ lakeDelayMs = 200, lake = true, restDelayMs = 80, emptyTf = nul
       return
     }
     const body = tf === emptyTf
-      ? { bars: [], no_data: true, contract: 1, grid: 'session', session: 'rth', series_rev: Date.now(), history_rev: 7, developing: null }
+      ? { bars: [], no_data: true, ...(noDataReason ? { reason: noDataReason } : {}), contract: 1, grid: 'session', session: 'rth', series_rev: Date.now(), history_rev: 7, developing: null }
       : answer(tf, Date.now())
     setTimeout(() => resolve(body), restDelayMs)
   }))
@@ -343,6 +343,21 @@ describe('a timeframe press never paints an empty chart', () => {
     h.rerender(q)
     expect(h.result.current.data?.no_data).toBe(true)
     expect(h.result.current.data?.reason).toBeUndefined()
+  })
+
+  it('B13 (review of #3074) the server reason of a no_data answer passes through: timeframe_not_carried wins over a date', async () => {
+    world({ lake: false, restDelayMs: 60, emptyTf: 1, noDataReason: 'timeframe_not_carried' })
+    const p = params({ showExtended: true })
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+    const q = { ...p, resolvedTf: '1', _barsTf: '1', viewWindow: { to: Date.UTC(2016, 5, 14) } }
+    q._onScreenSrcRef.current = null
+    q._shownTfRef.current = { sym: SYM, tf: 'D' }
+    h.rerender(q)
+    await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+    h.rerender(q)
+    expect(h.result.current.data).toMatchObject({ no_data: true, reason: 'timeframe_not_carried' })
+    expect(h.result.current.data.dated).toBeUndefined()
   })
 
   it('B5 CONTROL: a symbol change (another symbol on screen) is not a timeframe switch: no hold here', async () => {
