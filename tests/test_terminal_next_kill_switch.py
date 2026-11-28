@@ -724,6 +724,8 @@ ACKNOWLEDGED_FRONTEND_GATES = {
         "MVP trial withdrawal block: hides the drill chart for a TAGGED user while the switch is off",
     "app/src/context/AuthContext.jsx":
         "PLUMBING, not a gate: carries `cohorts_withdrawn` off the auth payload into context",
+    "app/src/pages/terminal/TerminalShell.boardLayout.test.jsx":
+        "TEST: fakes `cohorts` to open the Terminal-Next shell for the board layouts (1, 2, 3, 4, 6 or 8 panels)",
     "app/src/pages/terminal/terminalGate.js":
         "THE TERMINAL-NEXT GATE: admits a member only when `cohorts` on the auth payload names "
         "the cohort, so the master switch (which empties `cohorts`) closes it",
@@ -732,6 +734,8 @@ ACKNOWLEDGED_FRONTEND_GATES = {
         "`create-indicator`, which its own switch (CREATE_INDICATOR_COHORT_ENABLED) empties",
     "app/src/components/chart/builder/studio/createIndicatorAccess.test.js":
         "TEST: fakes `cohorts` to drive the Create Indicator gate",
+    "app/src/pages/terminal/TerminalShell.boardLayout.test.jsx":
+        "TEST: fakes `cohorts` to open the Terminal shell for the board-layout tests (#3085)",
     "app/src/components/CommandPalette.indicators.test.jsx":
         "TEST: fakes `cohorts` to drive the Create Indicator gate through the command palette",
     "app/src/agent/agentIndicatorsM1.test.jsx":
@@ -784,6 +788,10 @@ ACKNOWLEDGED_FRONTEND_GATES = {
     "app/src/pages/terminal/TerminalShell.boardTabs.test.jsx": "TEST: fakes `cohorts: ['terminal-next']` on a member",
     "app/src/pages/terminal/TerminalShell.starterBoards.test.jsx": "TEST: fakes `cohorts: ['terminal-next']` on a member",
     "app/src/pages/terminal/TerminalShell.stockBoards.test.jsx": "TEST: fakes `cohorts: ['terminal-next']` on a member",
+    # Found unacknowledged on 2026-11-28 (red on master after #3085, c4fdf548ea): the board layouts test renders the shell
+    # under an AuthContext carrying `cohorts: ['terminal-next']`. Read; it reads no gate, and #3085 added no frontend gate
+    # of its own (this census's violation check stays empty).
+    "app/src/pages/terminal/TerminalShell.boardLayout.test.jsx": "TEST: fakes `cohorts: ['terminal-next']` on a member",
 }
 
 
