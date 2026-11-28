@@ -650,7 +650,7 @@ try {
     // this fresh browser, maybe warm on the server; grade.py grades their switches apart from the never-used ones
     out.freshTickers = { source: 'plan', runId: arg('run-id', '') || null, list: listPicks, typed: TYPED.slice(),
       reused: arg('reused', '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean),
-      // --wide-pool=A,B (2026-11-28): the planned names below the cap universe's $300M (the ledger's wide pool)
+      // --wide-pool=A,B (2026-11-28): the planned names from outside the cap universe (the ledger's wide pool)
       wide: arg('wide-pool', '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean) }
     console.log(`planned tickers: list ${listPicks.join(',')}; typed ${TYPED.join(',')}`)
   } else if (FRESH_N > 0 || TYPED_FRESH > 0) {

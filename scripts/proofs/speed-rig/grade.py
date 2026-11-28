@@ -455,7 +455,7 @@ def grade_dir(d: str, opts: dict, root: str = '.', exp: dict | None = None, cold
             mark_pass(r, rec, p)
             r['pass'] = run_base(n)   # an A/B run's '<pass>@<k>' grades as its pass
             r['tickers'] = ticker_class(r.get('sym'), planned, reused, first)
-            # (2026-11-28) a cold switch to a name below the cap universe's $300M also counts in its own row
+            # (2026-11-28) a cold switch to a name from outside the cap universe also counts in its own row
             r['wide'] = r['tickers'] in ('never-used', 'reused') and str(r.get('sym') or '').upper() in wide
             results.append(r)
         for k in ('labels', 'labelsEnd'):
@@ -489,7 +489,7 @@ def grade_dir(d: str, opts: dict, root: str = '.', exp: dict | None = None, cold
         if h['429']:
             problems.append(f"{n}: {h['429']} API answer(s) 429 from production's rate limiter (the bench account's budget: the INSTRUMENT, not the product)")
     for r in results:
-        tk = [] if r.get('tickers') is None else ['TICKERS ' + r['tickers']] + (['TICKERS ' + r['tickers'] + ' <$300M'] if r.get('wide') else [])
+        tk = [] if r.get('tickers') is None else ['TICKERS ' + r['tickers']] + (['TICKERS ' + r['tickers'] + ' outside-cap'] if r.get('wide') else [])
         for key in (r['pass'], 'BOARD ' + board_of(r['pass']), *tk):
             g = by.setdefault(key, new_row())
             g['n'] += 1
@@ -948,13 +948,13 @@ def self_check() -> None:
         ru, nu, rv = (gd['rows'].get('TICKERS ' + k) for k in ('reused', 'never-used', 'revisit/fixed'))
         assert ru and nu and rv and ru['switches'] == 1 and ru['p100'] == 12 and nu['switches'] == 1 and rv['switches'] == 2, gd['rows']
         assert table(gd).index('TICKERS never-used') < table(gd).index('BOARD def dd'), 'the ticker split is not at the top of the table'
-        assert 'TICKERS never-used <$300M' not in gd['rows'] and 'TICKERS reused <$300M' not in gd['rows'], 'a row for names nobody tagged'
-    # a sub-$300M name (the ledger's wide pool) counts in its own row too, beside its never-used row
+        assert 'TICKERS never-used outside-cap' not in gd['rows'] and 'TICKERS reused outside-cap' not in gd['rows'], 'a row for names nobody tagged'
+    # a name from outside the cap universe (the ledger's wide pool) counts in its own row too, beside its never-used row
     with tempfile.TemporaryDirectory() as td:
         json.dump({'flips': [], 'freshTickers': {'list': ['BBB'], 'reused': [], 'wide': ['BBB']}, 'tf': 'D'}, open(os.path.join(td, 'COV-def-dd-arrows.json'), 'w'))
         json.dump([clean], open(os.path.join(td, 'COV-def-dd-arrows.jump.json'), 'w'))
         gw = grade_dir(td, {'expect-day': '2026-11-27'})
-        assert gw['rows'].get('TICKERS never-used <$300M', {}).get('switches') == 1 and gw['rows']['TICKERS never-used']['switches'] == 1, gw['rows']
+        assert gw['rows'].get('TICKERS never-used outside-cap', {}).get('switches') == 1 and gw['rows']['TICKERS never-used']['switches'] == 1, gw['rows']
     # an A/B pass runs ABBA on the SAME tickers: only its first run (lowest position over both sides) counts as cold
     with tempfile.TemporaryDirectory() as td:
         for side, k, pos in (('A', 1, 0), ('B', 1, 1), ('B', 2, 2), ('A', 2, 3)):

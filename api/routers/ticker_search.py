@@ -303,6 +303,16 @@ def ticker_universe():
     )
 
 
+@router.get("/api/ticker-universe/common-stocks")
+def ticker_universe_common_stocks():
+    """`{"ready", "built_at", "count", "rows": [[sym, exchange], ...]}`: every symbol of the search index Massive types as
+    a common share (raw CS / ADRC), from the index already in memory (no vendor call). Open like /api/ticker-universe
+    (symbols and exchange labels only). The speed rig's ticker pool reads it (scripts/proofs/speed-rig/ledger.py)."""
+    from fastapi.responses import JSONResponse
+    from api.services import ticker_search_index as _tsi
+    return JSONResponse(_tsi.common_stocks(), headers={"Cache-Control": "public, max-age=3600"})
+
+
 @router.get("/api/ticker-search")
 def ticker_search(
     q: str = Query("", max_length=48),

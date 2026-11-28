@@ -79,3 +79,38 @@ def test_pop_is_additive_without_a_liquidity_map(monkeypatch):
     body = _client().get("/api/ticker-universe").json()
     assert body["pop"] == [0] * len(body["symbols"])
     assert body["symbols"] == ticker_search._UNIVERSE
+
+
+# (2026-11-28) the common shares of the search index, by Massive's RAW type: the speed rig's ticker pool
+def test_common_stocks_are_the_raw_cs_and_adrc_rows_and_wait_for_the_new_layout(monkeypatch):
+    from api.services import ticker_search_index as tsi
+    rows = [{"sym": s, "name": "", "name_lc": "", "type": "stock", "exch": e, "mt": mt}
+            for s, e, mt in (("AAA", "NYSE", "CS"), ("BBB", "NASDAQ", "ADRC"), ("CCCW", "NASDAQ", "WARRANT"),
+                             ("DDD-U", "NYSE", "UNIT"), ("EEE-PA", "NYSE", "PFD"), ("FFF", "NASDAQ", "RIGHT"),
+                             ("GGG", "", None), ("HHH", "NYSE Arca", "ETF"))]
+    monkeypatch.setattr(tsi, "_INDEX", rows)
+    monkeypatch.setattr(tsi, "_BUILT_AT", 123.0)
+    monkeypatch.setattr(tsi, "_SNAP_V", tsi.SNAPSHOT_V)
+    body = _client().get("/api/ticker-universe/common-stocks").json()
+    assert body["ready"] is True and body["rows"] == [["AAA", "NYSE"], ["BBB", "NASDAQ"]], body
+    assert body["other"] == ["CCCW", "DDD-U", "EEE-PA", "FFF", "HHH"], "an untyped row (GGG) is not POSITIVELY another type"
+    # a unit, a warrant, a right, a preferred, an untyped fallback row and a fund are each left out (above); an index
+    # loaded from an older snapshot (no raw types) answers not ready, never its "stock" rows
+    monkeypatch.setattr(tsi, "_SNAP_V", 1)
+    old = _client().get("/api/ticker-universe/common-stocks").json()
+    assert old == {"ready": False, "built_at": 123.0, "count": 0, "rows": []}, old
+
+
+def test_a_snapshot_round_trip_keeps_the_raw_type(monkeypatch, tmp_path):
+    from api.services import ticker_search_index as tsi
+    monkeypatch.setattr(tsi, "_SNAP_PATH", str(tmp_path / "idx.json"))
+    monkeypatch.setattr(tsi, "_collect_rows", lambda: [{"sym": "AAA", "name": "A", "type": "stock", "exch": "NYSE", "mt": "CS"},
+                                                       {"sym": "BBB", "name": "B", "type": "stock", "exch": "NYSE", "mt": "WARRANT"}])
+    monkeypatch.setattr(tsi, "_INDEX", [])
+    monkeypatch.setattr(tsi, "_BY_SYM", {})
+    assert tsi.build_index() == 2
+    monkeypatch.setattr(tsi, "_INDEX", [])
+    monkeypatch.setattr(tsi, "_SNAP_V", 0)
+    assert tsi._load_snapshot() is True
+    assert tsi._SNAP_V == tsi.SNAPSHOT_V
+    assert tsi.common_stocks()["rows"] == [["AAA", "NYSE"]]
