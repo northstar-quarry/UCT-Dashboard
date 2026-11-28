@@ -1799,7 +1799,9 @@ def _serve_bars_impl(
 # self-healing cache header. v1 scope: D/W/M with date-string timestamps (the deep-history
 # payloads that benefit most). Anything else (intraday, unix-ts index series, or a
 # non-200) falls back to `no-store` so it is never edge-cached — safe by construction.
-_HISTORY_LOGIC_VERSION = "1"   # bump to invalidate every cached history URL at once
+#: bump to invalidate every cached history URL at once. ⛔ "2" (2026-11-28, #3053): before it a SHALLOW store was
+#: answered sealed and `immutable` for a year; those copies must never be read again.
+_HISTORY_LOGIC_VERSION = "2"
 
 
 def _period_start_iso(tf: str) -> str:
@@ -1847,10 +1849,12 @@ def _is_iso_date(t) -> bool:
 def _history_known_complete(sym: str, tf: str) -> bool:
     """Is the STORED (sym, tf) history known to reach the series' start, so a sealed answer may be cached as whole?
     True when the deep graft has landed (`deep_history_warm._already_deep`: a bar before the vendor's floor, or a
-    post-floor series holding the full deep target), or when the stored first bar is the listing itself: within a week
-    of the listing date in `bars_sanitize`'s CACHED corporate-action metadata (read only; a cold miss schedules its warm
-    and reads as unknown). Anything else, including a series pinned to the vendor's floor (never grafted), is NOT
-    known complete. A failed read is not known complete either."""
+    post-floor series holding the full deep target), when the worker's deep warm PERSISTED that the series starts at
+    (or before) its stored first bar (`history_complete`: "complete but short", a young listing; survives a restart),
+    or when the stored first bar is the listing itself: within a week of the listing date in `bars_sanitize`'s CACHED
+    corporate-action metadata (read only; a cold miss schedules its warm and reads as unknown). Anything else,
+    including a series pinned to the vendor's floor (never grafted), is NOT known complete. A failed read is not known
+    complete either."""
     try:
         from datetime import timedelta
         from api.services import deep_history_warm as _dhw
@@ -1859,6 +1863,10 @@ def _history_known_complete(sym: str, tf: str) -> bool:
         first = _bars_fetch._sqlite.get_first_ts(sym, tf)
         if first is None or _dhw._floor_pinned(sym, tf):
             return False
+        from api.services import history_complete as _hc
+        proven = _hc.proven_first(sym, tf)
+        if proven is not None and int(first) <= proven:
+            return True
         from api.services import bars_sanitize as _bsan
         ipo = str((_bsan._meta_cached(sym) or {}).get("ipo") or "")[:10]
         if not _is_iso_date(ipo):
@@ -1872,12 +1880,12 @@ def _history_known_complete(sym: str, tf: str) -> bool:
 
 def _kick_history_backfill(sym: str, tf: str) -> None:
     """Start the bounded, deduped deep warm for (sym, tf), on the WORKER only: the web pod never warms bars (the
-    2026-08-31 OOM class). `kick_snapshot_warm` is the existing door (one dispatch per (ticker, tf) per its TTL,
-    the deep-fill semaphore, a pytest no-op)."""
+    2026-08-31 OOM class). `kick_history_deep_warm`: the deep-fill semaphore, its marker set only once a slot is held,
+    `warm_ticker_deep` for D, W AND M, and the persisted proof when the provider's answer proves the series' start."""
     if os.environ.get("WORKER_ENABLED") != "1":
         return
     try:
-        _bars_fetch.kick_snapshot_warm(sym, tf)
+        _bars_fetch.kick_history_deep_warm(sym, tf)
     except Exception:                      # noqa: BLE001 — a warm never breaks a read
         pass
 
