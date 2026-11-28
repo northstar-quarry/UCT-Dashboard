@@ -104,7 +104,10 @@ REUSE_AFTER_DAYS = 14.0
 
 
 #: (2026-11-28, the lead) which part of the pool a sweep draws from: "all" (never-used first, the default) or "cap" (the
-#: cap universe only, never the ledger's `pool.wide`): an A/B of product speed on the population the claims are made on
+#: cap universe only, never the ledger's `pool.wide`): an A/B of product speed on the population the claims are made on.
+#: ⭐ (the lead's ruling) "cap" MAY REUSE cap names inside the reuse window: never-used ones still go first, every reused
+#: name is recorded and graded 'reused', and both sides of an A/B get the same names, so the comparison stays fair. The
+#: default "all" keeps the window (cold coverage is the default sweep's job).
 POOLS = ("all", "cap")
 
 
@@ -116,6 +119,8 @@ def allocate(sel: list[dict], led: dict, sweep: str, reuse_after_days=REUSE_AFTE
     wide_pool = {str(x).upper() for x in ((led.get("pool") or {}).get("wide") or [])}
     ever = L.used(led, None)
     recent = ever if reuse_after_days is None else L.used(led, reuse_after_days)
+    if pool_sel == "cap":
+        recent = set()   # the lead's ruling: a cap-pool sweep may reuse any cap name (graded 'reused'), never-used first
     pool = [t.upper() for t in dict.fromkeys((led.get("pool") or {}).get("tickers", []))]
     if pool_sel == "cap":
         pool = [t for t in pool if t not in wide_pool]
@@ -300,11 +305,31 @@ def self_check() -> None:
     planc, _ = build(A, json.loads(json.dumps(ledcap)))
     capn = {t for p in planc["passes"].values() for t in p["tickers"]["list"] + p["tickers"]["typed"]}
     assert capn and not capn & wset and not any(p["tickers"].get("wide") for p in planc["passes"].values()), "a cap-pool sweep drew a wide name"
+    # a cap pool used inside the window is REUSED (the lead's ruling), every name tagged 'reused'; the never-used go first
     ledc = json.loads(json.dumps(ledcap))
-    ledc["runs"].append({"id": "cap-spent", "at": L.now(), "tickers": [t for t in ledw["pool"]["tickers"] if t not in wset]})
+    capall = [t for t in ledw["pool"]["tickers"] if t not in wset]
+    ledc["runs"].append({"id": "cap-spent", "at": L.now(), "tickers": capall[:-100]})
+    plancr, _ = build(A, ledc)
+    gotc = [t for p in plancr["passes"].values() for t in p["tickers"]["list"] + p["tickers"]["typed"]]
+    reusedc = [t for p in plancr["passes"].values() for t in p["tickers"]["reused"]]
+    assert set(capall[-100:]) <= set(gotc), "the never-used cap names did not all go first"
+    assert set(reusedc) == set(gotc) - set(capall[-100:]) and not set(gotc) & wset, "a reused cap name went untagged"
+    # ...and the default pool keeps the window: the same ledger with the wide names spent too refuses
+    A.pool = "all"
+    leda = json.loads(json.dumps(ledc))
+    leda["runs"].append({"id": "wide-spent", "at": L.now(), "tickers": sorted(wset)})
     try:
-        build(A, ledc)
-        raise AssertionError("a spent cap pool was not refused")
+        build(A, leda)
+        raise AssertionError("the default pool reused inside the window")
+    except SystemExit as e:
+        assert "REFUSED" in str(e), e
+    # a cap pool smaller than the sweep is still refused, naming the cap-universe pool
+    A.pool = "cap"
+    ledt = L.empty()
+    ledt["pool"]["tickers"] = [f"T{i:03d}" for i in range(50)]
+    try:
+        build(A, ledt)
+        raise AssertionError("a cap pool too small was not refused")
     except SystemExit as e:
         assert "cap-universe" in str(e), e
     A.pool = "all"
