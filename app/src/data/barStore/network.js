@@ -1602,6 +1602,8 @@ export function createNetwork({
      * The chart's timeframe-switch hold keys on it (useBarSnapshotBars).
      */
     answered(key) { return !!keys.get(key)?.answered },
+    /** (2026-11-28) Does a chart hold this key's subscription (its own loop keeps the copy current: a hidden shadow)? */
+    subscribed(key) { return (keys.get(key)?.refs ?? 0) > 0 },
     /** (review of #2947, M1) The key's last tail answer was the server's `filling` one: a window still landing, its rows
      *  short of what it will hold. A later complete answer clears it. */
     // (N1) ...also after the key's record went (a one-shot ask's record is collected when it settles): a repeat still due

@@ -16,6 +16,13 @@
 //       AHEAD pairs; a row leaving is released; clear() releases all; a hidden page subscribes none
 //   L2b ...only while the member navigates: TAIL_ACTIVE_MS after the last selection change they are released
 //   L3  the page cap: at most NEIGHBOR_LIVE_MAX_KEYS keys ride the stream as a neighbour (the store's watchLive)
+//   S1  (lead's ruling, the symbol path) IN SESSION a row's forming bar of the CURRENT bucket, no stream, written more
+//       than DEV_STALE_MS ago, is not shown at once (the switch asks first); S1b written seconds ago: shown
+//   S2  OFF-HOURS the same copy is shown (the forming bar cannot be stale: the cache paints as before)
+//   S3  a key a chart holds (a hidden shadow, its own loop) is shown whatever its forming bar's age: an arrow flip asks
+//       nothing more; S4 the extra requests of an arrow sequence over shadowed rows: 0
+//   K1  (P2) store.keepKey: the habitual timeframes' keeps pin a key with NO stream and no request, at most
+//       HABIT_KEEP_MAX_KEYS a page, refcounted
 //   L4  (review of #2721) a live re-sort (the same selection) never changes the rows on the stream (it would reconnect the
 //       chart's own stream); a press does
 //   L5  (review, LOW) the page turning hidden, or the session ending, mid-window releases them within LIVE_RECHECK_MS
@@ -263,6 +270,82 @@ describe('L2: the hold puts the rows ahead on the stream, bounded', () => {
     expect(w.stream.ahead()).toEqual(['A2:1', 'A3:1', 'A4:1', 'A5:1'])
     for (const f of [...off, again]) f()
     expect(w.stream.ahead()).toEqual([])
+    w.store.dispose()
+  })
+
+  it('S1 in session: a forming bar of the current bucket written 40 s ago, no stream: not displayable (the switch asks)', async () => {
+    const { DEV_STALE_MS } = await import('./prefetch')
+    expect(DEV_STALE_MS).toBe(10_000)
+    vi.setSystemTime(at(10, 0, 5))
+    const w = await boot('ok')
+    await warmNext(w, ['AAA'])                                        // answered at ~10:00:05, its forming bar 10:00
+    expect(w.store.peek(w.k('AAA'))?.developing?.t).toBe(T(10, 0))
+    vi.setSystemTime(at(10, 0, 45))                                   // the same minute, 40 s later
+    expect(w.pf.peekDisplayable('AAA', '1'), 'a 40-second-old forming bar was shown at once').toBe(false)
+    w.store.dispose()
+  })
+
+  it('S1b control: the same copy 3 s later is displayable', async () => {
+    vi.setSystemTime(at(10, 0, 5))
+    const w = await boot('ok')
+    await warmNext(w, ['AAA'])
+    vi.setSystemTime(at(10, 0, 8))
+    expect(w.pf.peekDisplayable('AAA', '1')).toBe(true)
+    w.store.dispose()
+  })
+
+  it('S1c (review of #3077) the session OPENING bucket is forming too: a 40-second-old forming bar there asks', async () => {
+    vi.setSystemTime(at(9, 30, 5))
+    const w = await boot('ok')
+    await warmNext(w, ['AAA'])
+    vi.setSystemTime(at(9, 30, 45))                                   // inside the first minute of the session
+    expect(w.pf.peekDisplayable('AAA', '1'), 'the opening bucket read as no forming bucket').toBe(false)
+    w.store.dispose()
+  })
+
+  it('S2 off-hours: a copy whose forming bar is old is shown (the cache paints as before)', async () => {
+    vi.setSystemTime(at(16, 20, 0))                                   // after the close: answered then
+    const w = await boot('ok')
+    await warmNext(w, ['AAA'])
+    vi.setSystemTime(at(16, 50, 0))                                   // 30 min later, still no forming bucket
+    expect(w.pf.peekDisplayable('AAA', '1'), 'off-hours the switch waited on a stale-forming rule').toBe(true)
+    w.store.dispose()
+  })
+
+  it('S3/S4 a key a chart holds (a hidden shadow) is shown whatever its forming bar age; an arrow sequence asks nothing more', async () => {
+    vi.setSystemTime(at(10, 0, 5))
+    const w = await boot('ok')
+    const rows = ['AAA', 'BBB', 'CCC']
+    await warmNext(w, rows)
+    const offs = rows.map((s) => w.store.subscribe(w.k(s), () => {}, { priority: 'background', session: 'rth' }))   // the shadows
+    await serve(w, 200)
+    const asks0 = w.server.calls.length
+    vi.setSystemTime(at(10, 0, 45))
+    const shown = rows.map((s) => w.pf.peekDisplayable(s, '1'))
+    expect(shown, 'a shadowed row was refused').toEqual([true, true, true])
+    expect(w.server.calls.length - asks0, 'extra requests of the arrow sequence over shadowed rows').toBe(0)
+    for (const f of offs) f()
+    w.store.dispose()
+  })
+
+  it('K1 keepKey pins with no stream and no request, at most HABIT_KEEP_MAX_KEYS a page, refcounted', async () => {
+    vi.setSystemTime(at(10, 0, 50))
+    const w = await boot('ok')
+    const { HABIT_KEEP_MAX_KEYS } = await import('./index')
+    expect(HABIT_KEEP_MAX_KEYS).toBe(4)
+    const asks0 = w.server.open().length
+    const offs = ['K1', 'K2', 'K3', 'K4'].map((s) => w.store.keepKey(w.k(s)))
+    expect(offs.map((f) => !!f.refused)).toEqual([false, false, false, false])
+    expect(w.store.keepKey(w.k('K5')).refused, 'a fifth keep').toBe(true)
+    expect(w.stream.ahead(), 'a keep rides no stream').toEqual([])
+    expect(w.server.open().length, 'a keep asks nothing').toBe(asks0)
+    const again = w.store.keepKey(w.k('K1'))                          // refcounted: the same key twice
+    offs[0]()
+    expect(w.store.keepKey(w.k('K6')).refused, 'K1 is still kept').toBe(true)
+    again()
+    const k6 = w.store.keepKey(w.k('K6'))
+    expect(k6.refused).toBeFalsy()
+    for (const f of [...offs.slice(1), k6]) f()
     w.store.dispose()
   })
 

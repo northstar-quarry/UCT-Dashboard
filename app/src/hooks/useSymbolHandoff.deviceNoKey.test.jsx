@@ -14,13 +14,16 @@
 //      NEWER before the chart is shown, and B paints from the device copy when its panes are ready, with no server
 //      answer, never a blank frame
 //   K2 ...the worker has NOT applied it yet: A stays, B's bars request leaves, and B is shown whole on its answer
+//   K4 (review of #3077) a THIN name in session: B's warmed copy has a forming bar written 40 s ago (the switch asks),
+//      and its own answer's forming bar is itself 60 s old (the server's write time: no trade since): B commits on that
+//      answer, never at the 4 s hang guard
 //   K3 the 'now' route: B's copy is current at the press, the minute rolls in the columns wait and the worker has the
 //      frame: the switch holds, re-reads newer, and shows B from the device copy (no blank, no answer needed)
 import { render, act } from '@testing-library/react'
 import { useLayoutEffect, useRef } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-const S = vi.hoisted(() => ({ store: null, colsMs: 300, colsAt: new Map(), calls: () => [] }))
+const S = vi.hoisted(() => ({ store: null, colsMs: 300, colsAt: new Map(), calls: () => [], revAge: 0 }))
 vi.mock('../components/chart/barStoreSwitch', async (orig) => ({ ...(await orig()), BARSTORE: true }))
 vi.mock('../data/deviceStore/source', async (orig) => ({ ...(await orig()), deviceSource: () => null }))
 vi.mock('../data/barStore/index', async (orig) => ({ ...(await orig()), getBarStore: () => S.store }))
@@ -90,7 +93,7 @@ function answerFor(sym, tf) {
   return {
     ticker: sym, tf: String(tf), bars: [...yday(tf), ...rows(tf, et(9, 30), cur)], contract: 1, grid: 'eth-clock', session: 'rth',
     cache_key: `b1:${sym}:${tf}:eth-clock`, series_rev: now, history_rev: 1, verified_through: now - 2, complete_through: cur,
-    tail_status: 'verified', developing: { t: cur, ...px(cur), rev: now },
+    tail_status: 'verified', developing: { t: cur, ...px(cur), rev: now - (S.revAge || 0) },
   }
 }
 const symOf = (url) => decodeURIComponent(/\/api\/bars\/([^?]+)/.exec(url)?.[1] || '')
@@ -244,5 +247,28 @@ describe('a member on the default (no key, no diagnostics): the switch re-reads 
     expect(last(log).n).toBeGreaterThan(0)
     expect(w.store.persist.deviceThroughOf(KB)).toBe(et(10, 5))
     expect(blanks(log)).toEqual([])
+  })
+
+  it('K4 a thin name: a stale forming bar asks, and the switch commits on its OWN answer even when that bar is 60 s old', async () => {
+    vi.setSystemTime(etMs(10, 4, 5))
+    const w = world({})                                              // the worker holds nothing for BBB: the REST copy
+    const { log, press } = await mountChart(w)
+    PF.prefetchBars(['BBB'], '1', { urgent: true })                  // the row warmed at 10:04:05
+    await advance(5)
+    S.revAge = 0
+    await act(async () => { w.answer('BBB'); await vi.advanceTimersByTimeAsync(50) })
+    vi.setSystemTime(etMs(10, 4, 45))                                // the same minute, 40 s later: its forming bar is stale
+    const asked0 = w.asked('BBB')
+    press('BBB')
+    await advance(200)
+    expect(last(log).shown, 'a 40-second-old forming bar committed at once').toBe('AAA')
+    expect(w.asked('BBB'), 'the switch asked for its own answer').toBe(asked0 + 1)
+    S.revAge = 60                                                    // a thin name: the answer's forming bar is 60 s old
+    const at = Date.now()
+    await act(async () => { w.answer('BBB'); await vi.advanceTimersByTimeAsync(400) })
+    const shownAt = log.find((f) => f.at >= at && f.shown === 'BBB')?.at
+    expect(shownAt, 'B never committed on its own answer').toBeTruthy()
+    expect(shownAt - at, 'B waited for the hang guard').toBeLessThan(1000)
+    S.revAge = 0
   })
 })
