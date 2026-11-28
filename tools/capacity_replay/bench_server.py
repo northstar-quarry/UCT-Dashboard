@@ -111,6 +111,11 @@ def _peaks(q):
                 peak["n"] += 1
     except OSError:
         pass
+    try:
+        peak["file_lines"] = sum(1 for _ in open(os.path.join(BENCH, "samples.txt")))
+    except OSError:
+        peak["file_lines"] = 0
+    peak["now"] = int(time.time())
     return 200, peak
 
 
@@ -200,14 +205,50 @@ def _sampler():
         except OSError:
             return ""
 
+    def _proc_mem():
+        """Used memory from /proc/meminfo (MemTotal - MemAvailable), bytes: for a VM without cgroup files."""
+        kv = {}
+        for ln in _read("/proc/meminfo").splitlines():
+            parts = ln.split()
+            if len(parts) >= 2:
+                kv[parts[0].rstrip(":")] = int(parts[1]) * 1024
+        return kv.get("MemTotal", 0) - kv.get("MemAvailable", 0), kv.get("Cached", 0)
+
+    def _proc_tasks():
+        n = 0
+        for d in os.listdir("/proc"):
+            if d.isdigit():
+                try:
+                    n += len(os.listdir("/proc/%s/task" % d))
+                except OSError:
+                    pass
+        return n
+
     def _loop():
+        warned = False
         while True:
-            st = dict(ln.split() for ln in _read("/sys/fs/cgroup/memory.stat").splitlines() if " " in ln)
-            line = "%d mem=%s anon=%s file=%s pids=%s workers=%s" % (
-                time.time(), _read("/sys/fs/cgroup/memory.current"), st.get("anon", ""), st.get("file", ""),
-                _read("/sys/fs/cgroup/pids.current"), _read(CTL))
-            with open(os.path.join(BENCH, "samples.txt"), "a") as f:
-                f.write(line + chr(10))
+            try:
+                st = {}
+                for ln in _read("/sys/fs/cgroup/memory.stat").splitlines():
+                    parts = ln.split()
+                    if len(parts) == 2:
+                        st[parts[0]] = parts[1]
+                mem = _read("/sys/fs/cgroup/memory.current")
+                pids = _read("/sys/fs/cgroup/pids.current")
+                src = "cgroup"
+                if not mem:
+                    used, cached = _proc_mem()
+                    mem, st["file"], src = str(used), str(cached), "proc"
+                if not pids:
+                    pids = str(_proc_tasks())
+                line = "%d mem=%s anon=%s file=%s pids=%s workers=%s src=%s" % (
+                    time.time(), mem, st.get("anon", ""), st.get("file", ""), pids, _read(CTL), src)
+                with open(os.path.join(BENCH, "samples.txt"), "a") as f:
+                    f.write(line + chr(10))
+            except Exception as e:  # noqa: BLE001
+                if not warned:
+                    print("[bench] sampler error (keeps trying): %s: %s" % (type(e).__name__, e), flush=True)
+                    warned = True
             time.sleep(2)
     threading.Thread(target=_loop, daemon=True, name="bench-sampler").start()
 
@@ -254,7 +295,14 @@ def main():
                         "BARS_API_ENABLED": "1", "BARS_API_WORKERS": want, "BARS_OFFGRID_SWEEP": "0",
                         "BARS_API_LISTEN_HOST": os.environ.get("BARS_API_LISTEN_HOST", "::"),
                         "PORT": str(BARS_PORT),                  # bars-api on its own port; $PORT is the health server's
-                        "TMPDIR": os.path.join(BENCH, "tmp")})
+                        "TMPDIR": os.path.join(BENCH, "tmp"),
+                        # run_topology's dead proxies, here too: a client the socket guard cannot see (yfinance's
+                        # curl_cffi) must fail at once, never reach the internet (Railway has egress; the GitHub
+                        # runs had these and were clean)
+                        "HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9",
+                        "http_proxy": "http://127.0.0.1:9", "https_proxy": "http://127.0.0.1:9",
+                        "ALL_PROXY": "http://127.0.0.1:9", "NO_PROXY": "127.0.0.1,localhost,::1",
+                        "no_proxy": "127.0.0.1,localhost,::1"})
             os.makedirs(env["TMPDIR"], exist_ok=True)
             SELF["stage"] = "bars-api workers=%s" % want
             print("[bench] starting bars-api with BARS_API_WORKERS=%s on :%d" % (want, BARS_PORT), flush=True)

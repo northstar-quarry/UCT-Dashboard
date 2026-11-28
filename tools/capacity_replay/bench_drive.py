@@ -135,11 +135,58 @@ def lightest_ok(case):
     return ok > 0 and off > 0 and ok >= 0.5 * off
 
 
+def smoke():
+    """10 sequential requests before any load: each one's status, time, bytes and serve layer (server-timing desc).
+    Fails fast, with the reason, when the tier is not serving the synthetic store from SQLite/memory in well under a
+    second (run 5: 1 worker answered 1.2 of 155 req/s; nothing had checked one request first)."""
+    import urllib.error
+    u = json.load(open(os.path.join(HERE, "universe.json")))
+    d = [s for s, _ in u["D"]]
+    intra = u["intraday"].get("5") or d
+    asks = [("/api/bars/%s?tf=D&bars=600" % d[0], "D top"), ("/api/bars/%s?tf=D&bars=600" % d[len(d) // 2], "D mid"),
+            ("/api/bars/%s?tf=5&bars=1199" % intra[0], "5m top"), ("/api/bars/%s?tf=W&bars=600" % d[1], "W"),
+            ("/api/bars/%s?tf=M&bars=200" % d[2], "M"), ("/api/bars/%s?tf=D&bars=600" % d[0], "D top again (memory)"),
+            ("/api/bars/%s?tf=5&bars=1199" % intra[0], "5m top again"),
+            ("/api/bars/%s?tf=15&bars=1199" % (u["intraday"].get("15") or intra)[0], "15m"),
+            ("/api/bars-history/%s?tf=D&bars=5000" % d[3], "history D"), ("/api/health", "health")]
+    rows, bad = [], []
+    for path, label in asks:
+        t = time.time()
+        try:
+            with urllib.request.urlopen(target() + path, timeout=15) as r:
+                body, code, stv = r.read(), r.status, r.headers.get("server-timing", "")
+        except urllib.error.HTTPError as e:
+            body, code, stv = e.read(), e.code, e.headers.get("server-timing", "")
+        except Exception as e:  # noqa: BLE001
+            body, code, stv = b"", type(e).__name__, ""
+        ms = round((time.time() - t) * 1000, 1)
+        layer = stv.split('desc="', 1)[1].split('"', 1)[0] if 'desc="' in stv else ""
+        n = None
+        try:
+            n = len(json.loads(body).get("bars") or [])
+        except Exception:  # noqa: BLE001
+            pass
+        row = {"ask": label, "status": code, "ms": ms, "bytes": len(body), "bars": n, "layer": layer,
+               "timing": stv[:300]}
+        rows.append(row)
+        print("SMOKE %s" % json.dumps(row), flush=True)
+        if code != 200 or ms > 1500 or (path.startswith("/api/bars/") and not n):
+            bad.append(row)
+    emit({"phase": "smoke", "rows": rows})
+    if bad:
+        raise RuntimeError("smoke: %d of %d requests failed / slow / empty, first: %s" % (len(bad), len(rows), bad[0]))
+
+
 def sweep():
     for _ in range(180):                                # bench-bars builds its store first
         if (ctl("/bench/health").get("stage") or "").startswith("bars-api"):
             break
         time.sleep(10)
+    for _ in range(60):                                 # bars-api itself answering
+        if health_workers() is not None:
+            break
+        time.sleep(5)
+    smoke()
     for n in LEVELS:
         set_workers(n)
         t0 = time.time()
