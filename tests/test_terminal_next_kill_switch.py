@@ -734,6 +734,8 @@ ACKNOWLEDGED_FRONTEND_GATES = {
         "`create-indicator`, which its own switch (CREATE_INDICATOR_COHORT_ENABLED) empties",
     "app/src/components/chart/builder/studio/createIndicatorAccess.test.js":
         "TEST: fakes `cohorts` to drive the Create Indicator gate",
+    "app/src/pages/terminal/TerminalShell.boardLayout.test.jsx":
+        "TEST: fakes `cohorts` to open the Terminal shell for the board-layout tests (#3085)",
     "app/src/components/CommandPalette.indicators.test.jsx":
         "TEST: fakes `cohorts` to drive the Create Indicator gate through the command palette",
     "app/src/agent/agentIndicatorsM1.test.jsx":
