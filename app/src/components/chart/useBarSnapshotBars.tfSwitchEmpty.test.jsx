@@ -316,6 +316,35 @@ describe('a timeframe press never paints an empty chart', () => {
     expect(h.result.current.data).toMatchObject({ no_data: true, reason: 'empty_window', dated: true })
   })
 
+  it('B12 a terminal no_data AT A DATE (a window key) carries the dated empty-window note, never the provider sentence', async () => {
+    world({ lake: false, restDelayMs: 60, emptyTf: 1 })
+    const p = params({ showExtended: true })
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+    const q = { ...p, resolvedTf: '1', _barsTf: '1', viewWindow: { to: Date.UTC(2016, 5, 14) } }
+    q._onScreenSrcRef.current = null
+    q._shownTfRef.current = { sym: SYM, tf: 'D' }
+    h.rerender(q)
+    await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+    h.rerender(q)
+    expect(h.result.current.data).toMatchObject({ no_data: true, reason: 'empty_window', dated: true })
+  })
+
+  it('B12b CONTROL: a terminal no_data on a live key keeps the plain no-data answer (no date wording)', async () => {
+    world({ lake: false, restDelayMs: 60, emptyTf: 1 })
+    const p = params({ showExtended: true })
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+    const q = { ...p, resolvedTf: '1', _barsTf: '1' }
+    q._onScreenSrcRef.current = null
+    q._shownTfRef.current = { sym: SYM, tf: 'D' }
+    h.rerender(q)
+    await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+    h.rerender(q)
+    expect(h.result.current.data?.no_data).toBe(true)
+    expect(h.result.current.data?.reason).toBeUndefined()
+  })
+
   it('B5 CONTROL: a symbol change (another symbol on screen) is not a timeframe switch: no hold here', async () => {
     world({ lake: false, restDelayMs: 300 })
     const p = params({ showExtended: true })
