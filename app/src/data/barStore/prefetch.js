@@ -237,6 +237,20 @@ export const LAKE_BEHIND_MAX_MS = 1200
  *  550, not 350 (2026-11-18): on production, never-opened 5m tickers' lake loads landed 441-458 ms
  *  after the key (4/4), so a held copy painted alone at ~370 ms and the depth redrew the averages
  *  ~80 ms later. A lake already in the browser joins in tens of ms; only a cold load waits. */
+/** ⛔ (review of #3063) A DEVELOPING BAR NOTHING FEEDS IS NOT THE FRONTIER FOR LONG: a copy whose forming bar no stream
+ *  keeps live and that was last written (its `rev`, ms) more than this ago shows the bucket as it was then (a 60m bar read
+ *  at 10:35, pressed at 11:20: 45 minutes of trades missing). The press then holds for its own answer (the timeframe
+ *  hold, useBarSnapshotBars). ⛔ NOT the symbol switch: its rules for a saved / warmed copy at the frontier (prefetch
+ *  typedStale, scanWarmTrace, useSymbolHandoff.deviceNoKey) paint it and let the answer update it; a symbol-path change
+ *  is its own decision (review of #3063). */
+export const DEV_STALE_MS = 10_000
+/** Was `dev` (a snapshot's developing bar) last written more than DEV_STALE_MS before `nowMs`? (no rev: its answer's
+ *  verified-through time; neither: stale) */
+export function devWrittenStale(dev, s, nowMs) {
+  if (!dev) return false
+  const at = Number.isFinite(dev.rev) ? dev.rev : (Number.isFinite(s?.verifiedThrough) ? s.verifiedThrough * 1000 : null)
+  return at == null || nowMs - at > DEV_STALE_MS
+}
 export const LAKE_JOIN_WAIT_MS = 550
 /** D/W/M: the longest the daily handoff's prepare waits, from Enter, for the deep history to join
  *  the tail answer (prepareDailyForDisplay). Just under the handoff's own bound (useSymbolHandoff
@@ -1106,7 +1120,7 @@ export function createPrefetch(o = {}) {
     // ⭐ (review of #2935, D-1) pinned for the whole prepare (ensure's own pin ends when ITS answer settles, before this
     // reports) and then handed to the hold that lasts until the chart subscribes (finally, below)
     const reg = S().registry
-    try { reg?.acquire?.(key) } catch { /* no registry: nothing to pin */ }
+    try { reg?.acquire?.(key, { display: true }) } catch { /* no registry: nothing to pin */ }
     try {
       const date = isDateTf(normTf(tf) ?? fetchTf(String(tf)))
       // ⭐ THE CACHE READ IS RACED, NOT AWAITED (2026-11-16). The IDB read can take 400-900 ms
@@ -1469,7 +1483,7 @@ export function createPrefetch(o = {}) {
     // (review of #2935, D2-b) pinned for the whole prepare and handed to the hold that lasts until the chart subscribes,
     // exactly as prepareForDisplay's (below, finally)
     const reg = S().registry
-    try { reg?.acquire?.(key) } catch { /* no registry: nothing to pin */ }
+    try { reg?.acquire?.(key, { display: true }) } catch { /* no registry: nothing to pin */ }
     try {
       // ⭐⭐ ONE PAINT, THE WHOLE DAILY CHART (2026-11-19, owner: "about 200 bars instantly and then
       // the rest shortly after, definitely in 2 phases. I want that all to load perfectly and
@@ -1516,6 +1530,12 @@ export function createPrefetch(o = {}) {
   function deepPending(sym, tf, { showExtended, viewWindow = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     return !!key && !!S().deepPending?.(key)
+  }
+
+  /** (#3034) The hang guard's last look: true when a cut D/W/M tail's cover was asked just now (network.coverNow). */
+  function coverIfCut(sym, tf, { showExtended, viewWindow = null } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    try { return !!key && !!S().coverNow?.(key) } catch { return false }
   }
 
   // ── the legacy warmers, as store prefetches ────────────────────────────────
@@ -2598,7 +2618,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, peekDisplayable, peekBars, holdsBars, heldRows, prepareForDisplay, prepareDailyForDisplay, lakePending, lakeJoined, deepPending, historyComplete, devicePaints, deviceVerdict, deviceWarm, watch,
+    keyFor, peek, ensure, prefetch, peekDisplayable, peekBars, holdsBars, heldRows, prepareForDisplay, prepareDailyForDisplay, lakePending, lakeJoined, deepPending, coverIfCut, historyComplete, devicePaints, deviceVerdict, deviceWarm, watch,
     deviceHold, askForDisplay,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -2624,6 +2644,7 @@ export function prepareForDisplay(sym, tf, opts = {}) { return _f().prepareForDi
 export function lakePending(sym, tf, opts = {}) { return _f().lakePending(sym, tf, opts) }
 export function lakeJoined(sym, tf, opts = {}) { return _f().lakeJoined(sym, tf, opts) }
 export function deepPending(sym, tf, opts = {}) { return _f().deepPending(sym, tf, opts) }
+export function coverIfCut(sym, tf, opts = {}) { return _f().coverIfCut(sym, tf, opts) }
 export function historyComplete(sym, tf, opts = {}) { return _f().historyComplete(sym, tf, opts) }
 export function devicePaints(sym, tf, opts = {}) { return _f().devicePaints(sym, tf, opts) }
 export function deviceVerdict(sym, tf, opts = {}) { return _f().deviceVerdict(sym, tf, opts) }
