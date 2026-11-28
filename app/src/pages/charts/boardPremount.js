@@ -19,6 +19,29 @@ export const PREMOUNT_BUSY_RETRY_MS = 500
 export const PRESSURE_WINDOW_MS = 60_000
 export const PRESSURE_BACKOFF_MS = 10_000
 export const PRESSURE_BACKOFF_MAX_MS = 5 * 60_000
+/** (review of #3055, F2) the first step waits up to this much more, at random: members who open at once do not
+ *  pre-mount in the same second */
+export const PREMOUNT_JITTER_MS = 1000
+
+import { viewKeyFor } from '../../data/barStore/prefetch'
+
+/** (review of #3055, F2) the bars keys a board's charts will read first: each chart widget's group symbol at its
+ *  timeframe (the board's opts.tf, else D). What the pre-mount warms before it mounts the board. */
+export function premountChartKeys(layout, groupSyms) {
+  const keys = []
+  for (const w of layout?.widgets || []) {
+    if (!w || w.type !== 'chart') continue
+    const sym = groupSyms?.[w.color]
+    if (!sym) continue
+    const tf = String(w.opts?.tf || 'D')
+    try { const k = viewKeyFor(sym, tf, { showExtended: false }); if (k && !keys.includes(k)) keys.push(k) } catch { /* not a bars key */ }
+  }
+  return keys
+}
+/** A warm's answer that lets the board mount: answered (no data is an answer too); a shed, a 429/503 or an error is not. */
+export function premountWarmOk(s) {
+  return !!s && typeof s === 'object' && (!s.error || s.error === 'no_data')
+}
 
 export function boardPremountEnabled() {
   try { return globalThis.localStorage?.getItem(BOARD_PREMOUNT_KEY) !== '0' } catch { return true }
@@ -52,6 +75,7 @@ export function premountOrder(pins, activeId, skip = () => false) {
 export function createPremountScheduler({
   step, ready = () => true, inflight = () => 0, pressureAge = () => Infinity, pageHidden = () => false,
   idle = defaultIdle, setT = (fn, ms) => setTimeout(fn, ms), clearT = (t) => clearTimeout(t), now = () => Date.now(),
+  firstJitterMs = 0,
 } = {}) {
   let timer = null
   let cancelIdle = null
@@ -91,7 +115,7 @@ export function createPremountScheduler({
       if (did) { st.steps++; arm(PREMOUNT_QUIET_MS) } else done = true
     })
   }
-  arm(PREMOUNT_QUIET_MS)
+  arm(PREMOUNT_QUIET_MS + Math.max(0, firstJitterMs || 0))
   return {
     noteInput() { lastInput = now(); if (!done && !stopped && cancelIdle) { cancelIdle(); cancelIdle = null; arm(PREMOUNT_QUIET_MS) } },
     poke() { if (stopped) return; done = false; if (timer == null && !cancelIdle) arm(PREMOUNT_QUIET_MS) },

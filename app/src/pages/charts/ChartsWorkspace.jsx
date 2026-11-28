@@ -2,7 +2,8 @@ import { Activity, lazy, startTransition, Suspense, useCallback, useDeferredValu
 import { BoardVisibilityContext, boardHiddenNow, createBoardVisibility } from '../../components/chart/boardVisibility'
 import { boardLayerProps } from '../../components/chart/boardLayer'
 import { boardKeepAliveMode, keptBoardLimit, sameBoard, KEPT_BOARD_HIDDEN_DISPOSE_MS, KEPT_BOARD_MAX_HIDDEN_MS } from './boardKeepAlive'
-import { boardPremountEnabled, createPremountScheduler, premountOrder } from './boardPremount'
+import { boardPremountEnabled, createPremountScheduler, premountOrder, premountChartKeys, premountWarmOk, PREMOUNT_JITTER_MS } from './boardPremount'
+import { prefetch as storePrefetch } from '../../data/barStore/prefetch'
 import { registerShortcuts } from '../command/shortcutRegistry'
 import { readDockPref, DOCK_PREF } from './layoutDockPins'
 import { msSincePressure } from '../../data/barStore/serverPressure'
@@ -1093,6 +1094,8 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   const keepLimit = useMemo(() => (keepAliveMode === 'layer' ? keptBoardLimit() : 1), [keepAliveMode])
   const keepLimitRef = useRef(keepLimit)
   keepLimitRef.current = keepLimit
+  // (review of #3055, F1) boards the pre-mount leaves alone until the member moves: let go for their age or a hidden page
+  const premountBlockedRef = useRef(new Set())
   // the layer flip: the workspace's grid handlers as of its last render (a slot's gate calls them)
   const mainGridHandlersRef = useRef(null)
   // what a layer hide resets that lives further down this component (set there: the active chart / watchlist refs)
@@ -1127,6 +1130,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     const grid = body?.querySelector?.('[data-board-current] .react-grid-layout') || body?.querySelector?.('.react-grid-layout')
     let shown = next
     let layerSwitch = false
+    if (user) premountBlockedRef.current.clear()   // (review of #3055, F1) the member moved: pre-mount may look again
     if (keepAliveOnRef.current && user && key != null) {
       const cur = currentBoardRef.current
       const prevKey = cur.key ?? dockActiveIdRef.current
@@ -3483,6 +3487,8 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     if (!keptBoards.length) return undefined
     const now = Date.now()
     const timers = keptBoards.map((kb) => setTimeout(() => {
+      // (review of #3055, F1) a board let go for its age is not pre-mounted again until the member moves (a visit, a dock edit)
+      premountBlockedRef.current.add(String(kb.key))
       dropKeptBoards((k) => k === kb)
     }, Math.max(0, (kb.hiddenAt || now) + KEPT_BOARD_MAX_HIDDEN_MS - now)))
     return () => { for (const t of timers) clearTimeout(t) }
@@ -3493,6 +3499,8 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     let t = null
     const drop = () => {
       t = null
+      // (review of #3055, F1) nor a board let go while the page was hidden
+      for (const k of keptBoardsRef.current) premountBlockedRef.current.add(String(k.key))
       dropKeptBoards()
     }
     const onVisibility = () => {
@@ -3515,6 +3523,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   const premountSrcRef = useRef(null)
   premountSrcRef.current = { prefs, myLayouts, globalLayouts, frontIds: visibleWidgetIdsForPremount(layout, poppedWidgetIds, floatingWidgetIds), mounted: mainBoardMountedIds }
   const premountRef = useRef(null)
+  const warmsRef = useRef(new Map())   // (F2) dock id -> { state: 'warming' | 'ready' | 'failed' }
   useEffect(() => {
     if (!premountOn || gridMode || boardHidden) return undefined
     const keyOf = (tpl) => String(tpl.id)
@@ -3529,13 +3538,31 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
       const byId = new Map()
       for (const t of [...(src.globalLayouts || []), ...(src.myLayouts || [])]) if (t && t.id != null && t.layout?.widgets) byId.set(String(t.id), t)
       const pins = readDockPref(src.prefs?.[DOCK_PREF])?.pins || []
-      const order = premountOrder(pins, activeKey, (id) => keptKeys.has(id) || id === UCT_DEFAULT_ID || !byId.has(id))
+      const blocked = premountBlockedRef.current
+      const order = premountOrder(pins, activeKey, (id) => keptKeys.has(id) || id === UCT_DEFAULT_ID || !byId.has(id) || blocked.has(id))
       for (const id of order) {
         const tpl = byId.get(id)
         // the arrangement a dock open would show (applyTemplate's parse): what switchLayout's sameBoard compares
         const { chartSettings: _cs, watchlistSettings: _ws, themeTrackerSettings: _tt, fundamentalsSettings: _fs, breadthSettings: _bs, watchlistColumns: _wc, ...boardLayout } = parseLayout(tpl.layout) || tpl.layout
         if (!boardLayout?.widgets?.length) continue
         if (!boardMayBecome(boardWidgetCount(boardLayout), boardWidgetCount(layoutRef.current))) continue
+        // ⭐ (review of #3055, F2) ITS FIRST READS ARE A SHEDDABLE WARM: the board's chart keys are warmed first as a
+        // background `&warm=1` ask (the server may skip or shed it under load, and it is not the member's visible
+        // budget); the board mounts on a LATER step, once every key answered. A shed or failed warm: the board is left
+        // alone (its first show is a normal mount and fetches as one).
+        const w = warmsRef.current.get(id)
+        if (!w) {
+          const keys = premountChartKeys(boardLayout, groupSymsStore.get())
+          const rec = { state: 'warming' }
+          warmsRef.current.set(id, rec)
+          Promise.resolve(keys.length ? storePrefetch(keys, { priority: 'background', warm: true }) : [])
+            .then((res) => { rec.state = (res || []).every(premountWarmOk) ? 'ready' : 'failed' })
+            .catch(() => { rec.state = 'failed' })
+          return true   // a step spent: the mount waits for the next quiet spell
+        }
+        if (w.state === 'warming') return true
+        if (w.state === 'failed') { warmsRef.current.delete(id); blocked.add(id); continue }
+        warmsRef.current.delete(id)
         const vis = createBoardVisibility({ layer: true, current: true, kept: true })
         vis.set('hidden')
         const rec = { slot: ++boardSlotSeqRef.current, key: keyOf(tpl), vis, layout: boardLayout, hiddenAt: Date.now(), premounted: true }
@@ -3554,6 +3581,8 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
       inflight: () => { try { return net?.inflight?.() || 0 } catch { return 0 } },
       pressureAge: () => msSincePressure(),
       pageHidden: () => (typeof document !== 'undefined' && document.hidden),
+      // (review of #3055, F2) 500 members opening at once do not pre-mount in the same second
+      firstJitterMs: Math.random() * PREMOUNT_JITTER_MS,
     })
     premountRef.current = sch
     const onInput = () => sch.noteInput()
@@ -3574,6 +3603,8 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   // a switch, a closed tab or a new pin may leave room or a new nearest board: look again after the next quiet spell
   // (the active tab moves with `keptBoards`: every member switch rewrites the kept list)
   useEffect(() => { premountRef.current?.poke() }, [keptBoards, prefs?.[DOCK_PREF], myLayouts])
+  // (review of #3055, F1) a dock edit is the member moving too: pre-mount may look again at every board
+  useEffect(() => { premountBlockedRef.current.clear() }, [prefs?.[DOCK_PREF]])
 
   // Ctrl+Alt+J with NO hovered chart: every ChartWidget declines (capture
   // demands an explicit owner — see the widget's own listener) and the press
