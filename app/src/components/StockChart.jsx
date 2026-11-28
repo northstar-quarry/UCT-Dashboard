@@ -1851,7 +1851,7 @@ import { makeLiveSane } from './chart/liveTickBaseline'
 import { isCurrentEnoughForPaint, dailyMissingSessionsForPaint, DAILY_PAINT_MAX_GAP, isHolidayISO, intradayBarCurrentness, isCurrentnessSettled } from '../utils/marketSession'
 import { tradingSessionTodayET } from './chart/tradingTodayMemo'   // isTradingSessionTodayET, one answer per minute
 import { tailRetriesExhausted, liveBadgeState } from '../utils/intradayTailPoll'
-import { parseTf } from './chart/timeframes'
+import { parseTf, tfLabel } from './chart/timeframes'
 import { bucketEventDate, barLookupFor } from './chart/eventBarLookup'
 import { _hollowFill, installNetChangePaint } from './chart/netChangePaint'
 import { barsRenderPlan } from './chart/renderPlan'
@@ -4098,7 +4098,7 @@ function StockChartBody({
   keepBarsAfterExit = false, // exactDateRange only: DON'T slice bars past exitDate — keep real price history rendering into the right-pad space instead of cutting off (Setup Library "Result" view: exitDate stays framed in place, the ensuing candles fill the screen)
   candleFrameFade = false,  // Setup Library: when exitDate moves (Setup⇄Result), crossfade the candles PAST the highlighted setup day in/out instead of popping them
   instantFrameFlip = false, // exactDateRange only: a frame change (Setup⇄Result) SNAPS to the new frame instead of gliding — an instant cut, like loading a fresh chart
-  fitPriceToCandles = false, // price scale fits the CANDLES only — MA overlays don't expand it (they clip off-screen, TC2000-style), so price sits at the same spot regardless of where the 200MA is
+  fitPriceToCandles: fitPriceToCandlesProp, // a surface's own choice (Model Book, renders); absent -> the member's "Scale price chart only" setting. Price scale fits the CANDLES only — MA overlays don't expand it (they clip off-screen, TC2000-style), so price sits at the same spot regardless of where the 200MA is
   forceLogScale = false,    // default the price scale to logarithmic
   forceScaleMode = null,    // 'arith' | 'log' | 'pct' — pin a default scale regardless of user settings (A/L/% still toggles locally)
   frozen = false,           // static exhibit: no pan/zoom/scale-drag — wheel scrolls the PAGE (Setup Library examples)
@@ -4180,6 +4180,7 @@ function StockChartBody({
   onDrawnBarCount = null,   // optional (n) => void — the number of candles currently handed to the chart, fired whenever it changes. `onBarsReady` says the bars question SETTLED (it fires on a fatal error too, deliberately, so a dead ticker never starves the grid mount queue); this says whether the answer had any DATA in it. The export page publishes it as `window.__chartBarCount` and the Discord renderer probes it, because a screenshot of an empty chart is indistinguishable from a drawn one by pixel variance alone (2026-08-31: three candle-less charts posted publicly).
   onComparisonsReady = null, // optional (syms) => void — fired each time the comparison overlays (cs.comparisonSymbols) are drawn for the current set, once their bars have arrived (an unknown symbol counts as done). The Discord render page gates its readiness on it: measured 2026-08-25, a `?compare=` render captured before the overlay bars landed showed the % scale and no lines.
   onTfChange = null,        // optional callback(tf) — called when keyboard TF shortcut fires
+  onTfHold = null,          // optional callback(pending) — a timeframe press is holding the previous frame (the toolbar's pending marker)
   hotkeysActive = true,     // boolean | () => boolean — gates this instance's document-level keydown shortcuts at dispatch time (read via latest-ref: neither form re-subscribes, the callback form never re-renders). Multi-chart surfaces pass a callback reading the container's active-cell ref so one keypress doesn't retime every mounted chart. Absent/true = today's always-active behavior.
   // ⭐ P2 Track B — Create Indicator's RIGHT WORKSPACE DOCK (owner review 2026-10-06).
   // `studioDockHost` is the element ChartPane reserves beside the whole chart
@@ -4532,6 +4533,12 @@ function StockChartBody({
     // away removes them with no cleanup. Same discipline as the clamp above.
     return withPrimaryProduct(typed, _primaryProduct)
   }, [csMerged, sym, miReady, _econId, econPrimary.symbol, econPrimary.meta])
+  // ⭐⭐ "SCALE PRICE CHART ONLY" (owner, 2026-11-28: Fred RS should scale like his TradingView chart). TradingView's
+  // chart-wide setting of that name fits the price axis to the CANDLES only; an overlay (Fred's RS line, an average)
+  // runs off the pane instead of squashing the bars. MEASURED on the owner's own chart: scalesProperties.scaleSeriesOnly
+  // = true. ON unless the member turned it off (`scalePriceChartOnly: false`, kept in the blob only while OFF). A surface
+  // that passes `fitPriceToCandles` (Model Book, ChartRender) keeps its own answer.
+  const fitPriceToCandles = fitPriceToCandlesProp ?? (cs?.scalePriceChartOnly !== false)
 
   // ── Chart Settings → Canvas → Margins / Scale & time (chartViewOptions.js; absent = today's look) ──
   // Price decimals: a member's 0–4 is a plain lightweight-charts priceFormat; Auto (absent) is no format at all,
@@ -6283,6 +6290,7 @@ function StockChartBody({
   const tfSwitchHoldRef = useRef(false)  // render → updateChart: a tf-switch hold is active (keep the old series)
   const liveBarSeriesRef = useRef(null) // `${sym}|${tf}` the held liveBarRef was seeded for (see the updateChart seed)
   const _onScreenSrcRef = useRef(null)   // { sym, tf, ext, bars } — the intraday series last on screen
+  const _shownTfRef = useRef(null)       // { sym, tf } — what the chart last painted, ANY timeframe (the empty-switch hold)
   const _switchSrcRef = useRef(null)     // the outgoing tf's series captured at a tf switch (see _switchSourceFor)
   const lastServerCloseRef = useRef(null)  // Last close from CLEAN server bars — poison-proof live-tick baseline
   const lastServerCloseSymRef = useRef(null)  // the symbol lastServerCloseRef belongs to
@@ -9564,7 +9572,7 @@ function StockChartBody({
     _gridQ, instFetcher, fetchDepth, _fpBars, _fullTarget, _pinnedFull, _deepFirstPaint,
     _overlayActive, barCount, _depthKey, _fpDwellReady, _setFpDwellReady, _intradayDeepArmed,
     _setIntradayDeepArmed, axisWidthRatchetRef, _sinceBaseRef, _loadSeqRef, barsMutateRef,
-    _timingIdRef, activeTfRef, _onScreenSrcRef, _switchSrcRef, lastBarRef, lastBarSymRef,
+    _timingIdRef, activeTfRef, _onScreenSrcRef, _shownTfRef, _switchSrcRef, lastBarRef, lastBarSymRef,
     tfSwitchHoldRef, provisionalStaleRef,
     _IDB_TAIL_WAIT_MS, _barsHistorySplitEnabled, _correctFirstPaintEnabled, _developingBarISO,
     _effLivePrice, _etPeriodStartISO, _firstPaintEdgeEnabled, _historyLoader,
@@ -9602,7 +9610,10 @@ function StockChartBody({
   const _warming = _warmingRaw && !warmingGaveUp
   const _warmingTimedOut = _warmingRaw && warmingGaveUp
   const _serverNoData = !!(data && data.no_data) && !bars?.length && !error
-  const loading = (!bars && !error && !_serverNoData) || _warming
+  // ⭐ (follow-up of #3033) A TIMEFRAME HOLD OUTLASTS A RETRYING ERROR. While a press holds the previous frame, an error
+  // the loop retries (a 5xx, a network drop) is still LOADING: the skeleton keeps its timer and the failed-load card
+  // waits for the hold's release (the bound), so a transient error never puts the terminal UI over the held frame.
+  const loading = (!bars && (!error || _tfSwitchHold) && !_serverNoData) || _warming
   // Delay the loading skeleton: a fast cache hit (pack / IDB / mem — ~tens of
   // ms) swaps chart→chart before this fires, so there's NO grey flash between
   // symbols. The skeleton appears only if a load genuinely drags (a cold
@@ -9656,7 +9667,7 @@ function StockChartBody({
   // recover silently. Otherwise a transient backend 5xx pins the chart at
   // a hard-fail state for the user even though usable history is sitting
   // in IndexedDB. The retry button below still mutate()'s on click.
-  const showFatalError = !!error && !bars?.length && !_warming && !_warmingTimedOut
+  const showFatalError = !!error && !bars?.length && !_warming && !_warmingTimedOut && !_tfSwitchHold
   // Honest settled empty-state for a symbol the provider genuinely doesn't carry
   // (a real 200 no_data), so it reads "no data" rather than spinning forever.
   const showNoData = _serverNoData && !showFatalError
@@ -10136,6 +10147,8 @@ function StockChartBody({
     onHeaderCustomStats(res)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `data` is read only for its newest-bar tri-state
   }, [headerCustomStats, onHeaderCustomStats, filteredBars, sym, symbolMeta, resolvedTf, data?.newest_bar_is_forming, userDefsGeneration])
+  // What the chart shows (any timeframe, with bars): a press from D / W / M onto an empty intraday key holds it
+  if (Array.isArray(filteredBars) && filteredBars.length) _shownTfRef.current = { sym, tf: resolvedTf }
   // What THIS timeframe shows, for the next timeframe switch to complete its right edge from.
   if (isIntraday && !_isCustomTf && !_hasOverride && !replayCutoff && !replayMode && Array.isArray(filteredBars) && filteredBars.length
       && typeof filteredBars[filteredBars.length - 1]?.t === 'number') {
@@ -15378,6 +15391,29 @@ function StockChartBody({
     if (_layoutRanRef.current === updateChart) return
     updateChart()
   }, [updateChart])
+
+  // ⭐ (B3, 2026-11-28) A TIMEFRAME HOLD THAT ENDS WITH NOTHING TO PAINT CLEARS THE OLD FRAME. While a switch holds, the
+  // hook hands the chart no bars and updateChart keeps the previous timeframe's series; at the bound (or a terminal
+  // no-data answer) the hold ends with still no bars, so nothing above changes and nothing re-ran updateChart: the OLD
+  // timeframe stayed on screen under the skeleton past the bound (StockChart.tfSwitchFromDaily C7). The release runs it
+  // once, so the empty arm shows the chart's honest loading / no-data state instead.
+  // ⛔ (StockChart.closureChains STRICT) the release's first form captured `filteredBars` in a closure that outlived
+  // the symbol switch, and kept the outgoing symbol's bars alive. A release caused by the key change itself is the layout
+  // pass's (`_appliedSymTfRef` already ran updateChart for the new key): skipped here, so the empty frame counts once.
+  // (the bars are read through `__heavy.committed`, never captured: the closure-chain rule at the top of this component)
+  // (sym and tf compared as two fields: no new cache-key string, chart/rails/oneKey.census)
+  const _holdWasRef = useRef({ on: false, sym: null, tf: null })
+  useEffect(() => {
+    const was = _holdWasRef.current
+    _holdWasRef.current = { on: !!_tfSwitchHold, sym, tf: resolvedTf }
+    if (was.on && !_tfSwitchHold && was.sym === sym && was.tf === resolvedTf && !__heavy.committed.filteredBars?.length) updateChart()
+  }, [_tfSwitchHold, sym, resolvedTf, updateChart])  // eslint-disable-line react-hooks/exhaustive-deps
+  // (follow-up of #3033) THE PRESSED BUTTON SAYS IT IS PENDING: from the press while the previous frame is held, until the
+  // new timeframe paints or the skeleton covers the chart, so old candles never sit silently under the new label.
+  const onTfHoldRef = useRef(onTfHold)
+  onTfHoldRef.current = onTfHold
+  const _tfPending = !!_tfSwitchHold && !showSkeleton
+  useEffect(() => { try { onTfHoldRef.current?.(_tfPending) } catch { /* a host callback never breaks the chart */ } }, [_tfPending])
 
   // ⭐ THE STORE'S DEVELOPING-BAR PAINT (P3-S2) — under BARSTORE the ONLY candle / volume update()
   // (the legacy writers are not mounted: chart/legacyLiveWriters.js; railed by
@@ -21194,7 +21230,7 @@ function StockChartBody({
       {showSkeleton && <ChartSkeleton label={_study ? 'Loading chart…' : `Loading ${sym}…`} />}
       {showFatalError && (
         <div className={styles.error} {...RENDER_UNAVAILABLE}>
-          <span>{_study ? 'Failed to load the chart' : `Failed to load chart for ${sym}`}</span>
+          <span>{error?.historyShort ? `Couldn't load the full price history for ${sym}.` : _study ? 'Failed to load the chart' : `Failed to load chart for ${sym}`}</span>
           <button className="btn btn-secondary btn-sm" onClick={() => mutate()}>Retry</button>
         </div>
       )}
@@ -21202,7 +21238,13 @@ function StockChartBody({
         <div className={styles.error} {...RENDER_UNAVAILABLE}>
           <span>No chart data available for {sym}.</span>
           <span style={{ fontSize: 10, opacity: 0.8, maxWidth: 280, textAlign: 'center', lineHeight: 1.5 }}>
-            {data?.reason === 'timeframe_not_carried' ? (
+            {data?.reason === 'empty_window' ? (
+              // (#3033) a timeframe press answered with no rows at this date (a window before the listing, a quiet
+              // session): the symbol IS carried, so the provider sentence below would be untrue
+              <span data-testid="chart-empty-window">{data?.dated
+                ? <>No {tfLabel(resolvedTf)} bars for {sym} at this date. Pick a later date or another timeframe.</>
+                : <>No {tfLabel(resolvedTf)} bars for {sym} yet.</>}</span>
+            ) : data?.reason === 'timeframe_not_carried' ? (
               // A currency pair (BTCUSD): the server answers this for a timeframe it does not
               // serve. The symbol IS carried, so the sentence below would be untrue.
               <span data-testid="chart-tf-not-carried">
