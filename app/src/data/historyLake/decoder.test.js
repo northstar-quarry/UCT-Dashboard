@@ -426,6 +426,28 @@ describe('a deadline after a freeze, and the jobs of a dead worker (D3, D4)', ()
     st.timers.shift()()
     expect(dec.stats()).toMatchObject({ dead: true, graced: 0, deadline: 1 })
   })
+  it('D4b a background job made paint-awaited after the worker died settles in the next task, ahead of earlier ones', async () => {
+    const { st, dec } = rig((s) => ({ yieldTask: (fn) => { s.tasks.push(fn) } }))
+    const flags = []
+    const settled = []
+    const n = WORKER_IN_FLIGHT + 4
+    for (let i = 0; i < n; i++) {
+      const p = pieces[i % pieces.length]
+      flags.push(false)
+      dec.decode(p.headerJson, p.body, { isUrgent: () => flags[i] }).then(() => settled.push(i), () => settled.push(`x${i}`))
+    }
+    st.clock += 100
+    st.timers.shift()()                                                 // dies: every job is background, deferred
+    await Promise.resolve(); await Promise.resolve()
+    expect(settled).toEqual([])
+    st.tasks.shift()(); await Promise.resolve(); await Promise.resolve() // the first background job
+    expect(settled).toEqual([0])
+    flags[n - 1] = true                                                 // the LAST job becomes paint-awaited mid-drain
+    st.tasks.shift()(); await Promise.resolve(); await Promise.resolve()
+    expect(settled, 'the paint-awaited job, in the next task').toEqual([0, n - 1])
+    while (st.tasks.length) { st.tasks.shift()(); await Promise.resolve(); await Promise.resolve() }
+    expect(settled.slice().sort()).toEqual(Array.from({ length: n }, (_, i) => i).sort())
+  })
   it('D4 a dead worker’s background jobs decode one per task, a paint-awaited one at once, each once', async () => {
     const { st, dec } = rig((s) => ({ yieldTask: (fn) => { s.tasks.push(fn) } }))
     let urgentNow = false

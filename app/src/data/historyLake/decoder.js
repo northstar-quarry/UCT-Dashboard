@@ -94,8 +94,11 @@ export function createLakeDecoder({
     worker = null
     const later = []
     for (const p of jobs) { disarm(p); if (_urgent(p)) settleInline(p); else later.push(p) }
+    // (review of #3107, F1) a background job that became paint-awaited after the worker died (network.js marks a load
+    // awaited later) goes first, in the next task, never behind every earlier background piece
     const drain = () => {
-      const p = later.shift()
+      const i = later.findIndex(_urgent)
+      const p = i > 0 ? later.splice(i, 1)[0] : later.shift()
       if (p) settleInline(p)
       if (later.length) yieldTask(drain)
     }
