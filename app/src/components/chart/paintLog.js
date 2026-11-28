@@ -9,6 +9,7 @@
 // nothing; with no listener nothing is called. Read by no rendering decision.
 import { createContext } from 'react'
 import { COVER_ROWS } from '../../data/barStore/coverRows'
+import { memberViewDate } from './viewDate'
 
 /** The identity a chart paints under (an opaque token), or null: this chart is no group's member. */
 export const PaintMemberContext = createContext(null)
@@ -36,9 +37,31 @@ export const VIEW_LOOKBACK_ROWS = COVER_ROWS - 200
  * never fewer than COVER_ROWS (the default view). A view zoomed out to 425 bars needed ~825 rows, and the fixed 600
  * painted it short. Read by the switch (hooks/useSymbolHandoff) and the double buffer's flip (useDoubleBuffer).
  */
-export function viewNeed(member) {
+export function viewNeed(member, tf = null, nowMs = Date.now()) {
   const span = memberViewSpan(member)
-  return Number.isFinite(span) && span > 0 ? Math.max(COVER_ROWS, Math.ceil(span) + VIEW_LOOKBACK_ROWS) : COVER_ROWS
+  const base = Number.isFinite(span) && span > 0 ? Math.max(COVER_ROWS, Math.ceil(span) + VIEW_LOOKBACK_ROWS) : COVER_ROWS
+  // ⛔⛔ (2026-11-28, cloud A/B 46156650194: a dated typed D flip painted the cover page, framed at its EARLIEST bars, and
+  // jumped -3,208 bars to the date when the deep history landed) AT A DATE, A D/W/M VIEW DRAWS THE ROWS FROM THE NEWEST BACK
+  // THROUGH THE DATE'S FRAME: the plain key is read at a date (only intraday reads a window there), so its first paint
+  // needs every row from now back to the date, plus the frame's width and the lookback. Counted on the calendar (weekdays,
+  // weeks, months): a little over the trading rows (holidays), so a series short of it waits for its deep join's
+  // "nothing more is coming" rather than paint a frame the deep rows then move.
+  const d = tf != null ? memberViewDate(member) : null
+  const unit = DATE_UNIT_MS[String(tf)]
+  if (!d || !unit || !(d.rightMs < nowMs)) return base
+  const since = String(tf) === 'D' ? _weekdaysBetween(d.rightMs, nowMs) : Math.ceil((nowMs - d.rightMs) / unit)
+  return Math.max(base, since + Math.ceil(span || d.width || 0) + VIEW_LOOKBACK_ROWS)   // (the span this view shows: a date set on another timeframe counts its width in that one's bars)
+}
+const DATE_UNIT_MS = { D: 86400000, W: 7 * 86400000, M: 30.44 * 86400000 }
+/** Weekdays after `fromMs` up to and including `toMs` (UTC calendar days). */
+function _weekdaysBetween(fromMs, toMs) {
+  const days = Math.floor(toMs / 86400000) - Math.floor(fromMs / 86400000)
+  if (days <= 0) return 0
+  const weeks = Math.floor(days / 7)
+  let n = weeks * 5
+  const startDow = new Date((Math.floor(fromMs / 86400000) + 1) * 86400000).getUTCDay()
+  for (let i = 0; i < days - weeks * 7; i++) { const dow = (startDow + i) % 7; if (dow !== 0 && dow !== 6) n++ }
+  return n
 }
 
 let _onPaint = null
