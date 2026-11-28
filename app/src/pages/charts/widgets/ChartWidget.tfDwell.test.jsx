@@ -11,15 +11,16 @@ import { vi, test, expect, beforeEach, afterEach } from 'vitest'
 import { WorkspaceContext } from '../WorkspaceContext'
 import { WidgetDoorContext } from '../widgetDoors'
 
-const captured = vi.hoisted(() => ({ props: null, warms: [], paintCbs: [], painted: false, keeps: [], seeds: [], watches: [] }))
+const captured = vi.hoisted(() => ({ props: null, warms: [], paintCbs: [], painted: false, keeps: [], seeds: [], watches: [], tails: [] }))
 vi.mock('../../../components/chart/barStoreSwitch', async (orig) => ({ ...(await orig()), BARSTORE: true }))
 vi.mock('../../../data/barStore/index', async (orig) => {
   const m = await orig()
   const keepKey = (key) => { const w = { key, released: false }; captured.keeps.push(w); const off = () => { w.released = true }; if (captured.refuse) off.refused = true; return off }
   const lakeSeed = (key, o) => { captured.seeds.push({ key, o }); return Promise.resolve(false) }
-  const watchLive = (key, o) => { const w = { key, o, released: false }; captured.watches.push(w); return () => { w.released = true } }
+  const watchLive = (key, o) => { const w = { key, o, released: false, at: Date.now() }; captured.watches.push(w); return () => { w.released = true } }
+  const tails = (net) => new Proxy(net, { get: (t, k) => (k === 'fetchOnce' ? (key, o) => { captured.tails.push({ key, o }); return Promise.resolve(null) } : (typeof t[k] === 'function' ? t[k].bind(t) : t[k])) })
   // the real store, its keepKey / lakeSeed observed (the replay path reads the store too)
-  return { ...m, getBarStore: () => new Proxy(m.getBarStore(), { get: (t, k) => (k === 'keepKey' ? keepKey : k === 'lakeSeed' ? lakeSeed : k === 'watchLive' ? watchLive : (typeof t[k] === 'function' ? t[k].bind(t) : t[k])) }) }
+  return { ...m, getBarStore: () => new Proxy(m.getBarStore(), { get: (t, k) => (k === 'keepKey' ? keepKey : k === 'lakeSeed' ? lakeSeed : k === 'watchLive' ? watchLive : k === 'network' ? tails(t.network) : (typeof t[k] === 'function' ? t[k].bind(t) : t[k])) }) }
 })
 vi.mock('../../../components/StockChart', () => ({
   default: (props) => { captured.props = props; return <span data-testid="chart-sym">{props.sym}</span> },
@@ -75,7 +76,7 @@ const optsFor = (tf) => ({ tf, settings: { header: { timeframes: BAR } } })
 beforeEach(() => {
   vi.useFakeTimers()
   __resetTfHabitForTests()
-  captured.warms.length = 0; captured.paintCbs.length = 0; captured.painted = true; captured.props = null; captured.keeps.length = 0; captured.seeds.length = 0; captured.watches.length = 0
+  captured.warms.length = 0; captured.paintCbs.length = 0; captured.painted = true; captured.props = null; captured.keeps.length = 0; captured.seeds.length = 0; captured.watches.length = 0; captured.tails.length = 0
 })
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
@@ -185,11 +186,23 @@ test('(P2) CONTROL: nothing kept in replay', () => {
   expect(captured.keeps).toHaveLength(0)
 })
 
-test('(P3) the kept habitual key is also watched live as the front chart pair, released with the keep', () => {
+test('(P3) the habitual key is watched live FROM THE PRESS (the same commit: the pool reconnects once), its tail asked at the dwell', () => {
   render(<Wrap initialOpts={optsFor('D')} />)
-  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
-  expect(captured.watches.map((x) => x.key)).toEqual(captured.keeps.map((x) => x.key))
+  // at the press itself, before any dwell: the watch rides the press's own reconnect
+  expect(captured.watches.map((x) => x.key)).toHaveLength(1)
+  expect(captured.watches[0].key).toMatch(/_60/)
   expect(captured.watches[0].o).toMatchObject({ front: true })
+  expect(captured.tails, 'a tail asked per press').toHaveLength(0)
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
+  expect(captured.keeps.map((x) => x.key)).toEqual(captured.watches.map((x) => x.key))
+  expect(captured.tails.map((x) => x.key), 'the dwell asks the kept key once').toEqual([captured.watches[0].key])
   act(() => { ctl.setOpts(optsFor('W')) })
   expect(captured.watches[0].released).toBe(true)
+})
+
+test('(P3) a scan (presses faster than the dwell) watches per press but asks no tail at all', () => {
+  render(<Wrap initialOpts={optsFor('D')} />)
+  for (const tf of ['60', '15', '5', 'D']) { act(() => { vi.advanceTimersByTime(TF_DWELL_MS / 2) }); act(() => { ctl.setOpts(optsFor(tf)) }) }
+  expect(captured.watches.length, 'a watch per press').toBeGreaterThanOrEqual(4)
+  expect(captured.tails).toHaveLength(0)
 })

@@ -299,11 +299,12 @@ export function createBarStore(o = {}) {
         const off = live.attach(key, { session, pushOnly: true, front })
         // ⛔ (review of #3058, HIGH) THE STREAM GIVES A NEW SUBSCRIBER ONLY THE CURRENT BUCKET: a key held earlier (its rows
         // ending when it left the screen) plus a pushed developing bar read current while every bucket between was missing
-        // (a gapped chart at the press, then a jump). So a watch (1) asks the key's tail ONCE at its start (since= the rows
-        // it holds), and (2) runs the live-gap kick a chart's subscription runs: a liveGapFrom (reducer.liveGapStart) asks
-        // the server once per gap; the answer clears it.
+        // (a gapped chart at the press, then a jump). So a watch runs the live-gap kick a chart's subscription runs: a
+        // liveGapFrom (reducer.liveGapStart) asks the server once per gap; the answer clears it (and a key with a live gap
+        // is never current: useBarSnapshotBars, prefetch._bucketsBehind).
         const ask = () => { try { network.fetchOnce?.(key, { priority: 'background', session })?.catch?.(() => {}) } catch { /* not started */ } }
-        if (front) ask()   // (the rows ahead keep their own rules: the neighbour hold's tail)
+        // (its one tail ask is the dwell's: ChartWidget's keep, after TF_DWELL_MS; a press-time watch asks nothing, so a
+        // scan never pays a tail per press)
         let gapSeen = null
         const offGap = registry.subscribe(key, (s) => {
           const g = s?.liveGapFrom ?? null

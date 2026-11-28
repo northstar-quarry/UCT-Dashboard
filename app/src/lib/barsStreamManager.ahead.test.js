@@ -95,6 +95,17 @@ describe('M: the rows ahead on the bars stream', () => {
     expect(q(open()[0].url).ahead.split(',').sort()).toEqual(['A1:1', 'A2:1', 'AAPL:15', 'AAPL:5'])
   })
 
+  it('M3c (P3) a press: the chart pair and its two habitual ahead pairs in one tick share ONE connection open', () => {
+    bars.subscribe('AAPL', '1', {})
+    flush()
+    const before = MockES.instances.length
+    bars.subscribe('MSFT', '1', {})                                   // the press: the chart's new pair...
+    bars.subscribe('MSFT', '5', { ahead: true, front: true })        // ...and its habitual timeframes, the same commit
+    bars.subscribe('MSFT', '15', { ahead: true, front: true })
+    flush()
+    expect(MockES.instances.length - before, 'EventSource rebuilds for one press').toBe(1)
+  })
+
   it('M4 ahead pairs only fill the room the charts\' connections leave (the 50-pair cap counts both)', () => {
     for (let i = 0; i < 49; i++) bars.subscribe(`S${String(i).padStart(2, '0')}`, '1', {})
     for (const s of ['A1', 'A2', 'A3']) bars.subscribe(s, '1', { ahead: true })

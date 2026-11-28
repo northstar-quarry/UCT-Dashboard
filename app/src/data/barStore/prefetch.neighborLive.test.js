@@ -16,8 +16,8 @@
 //       AHEAD pairs; a row leaving is released; clear() releases all; a hidden page subscribes none
 //   L2b ...only while the member navigates: TAIL_ACTIVE_MS after the last selection change they are released
 //   L3  the page cap: at most NEIGHBOR_LIVE_MAX_KEYS keys ride the stream as a neighbour (the store's watchLive)
-//   W1  (review of #3058, HIGH) a FRONT watch asks the key's tail once at its start (the stream gives a new subscriber only
-//       the current bucket); a row-ahead watch keeps its own rules (no ask)
+//   W1  a watch asks nothing at its start (a press-time watch must not cost a tail per press of a scan; the kept key's one
+//       tail ask is the dwell's, ChartWidget)
 //   W2  a live gap on a watched key (the push opened a later bucket, the buckets between missing) asks once, and the key is
 //       not displayable until the answer (never a gapped paint)
 //   K1  (P2) store.keepKey: the habitual timeframes' keeps pin a key with NO stream and no request, at most
@@ -286,7 +286,7 @@ describe('L2: the hold puts the rows ahead on the stream, bounded', () => {
     w.store.dispose()
   })
 
-  it('W1 a front watch asks the tail once at its start; a row-ahead watch asks nothing', async () => {
+  it('W1 a watch asks nothing at its start (front or row)', async () => {
     vi.setSystemTime(at(10, 0, 50))
     const w = await boot('ok')
     await warmNext(w, ['AAA', 'BBB'])
@@ -294,7 +294,7 @@ describe('L2: the hold puts the rows ahead on the stream, bounded', () => {
     const offF = w.store.watchLive(w.k('AAA'), { front: true })
     const offR = w.store.watchLive(w.k('BBB'))
     await serve(w, 100)
-    expect(callsOf(w, 'AAA').length - a0, 'the front watch asked its tail once').toBe(1)
+    expect(callsOf(w, 'AAA').length - a0, 'a front watch asked at its start').toBe(0)
     expect(callsOf(w, 'BBB').length - b0, 'a row-ahead watch asked').toBe(0)
     offF(); offR()
     w.store.dispose()
