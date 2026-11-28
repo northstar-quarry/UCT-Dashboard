@@ -46,7 +46,7 @@ import re
 import sys
 from datetime import datetime, timedelta, timezone
 
-ORDER = ['INVALID', 'EARLIEST_BARS', 'NO_DATA', 'PROFILED', 'NO_MOVE', 'WRONG_CHART', 'BLANK', 'SHORT_PAINT', 'VISIBLE_CHANGE', 'LONE_CHART', 'STALE', 'CLOSE_MISMATCH', 'OVER_30MS']
+ORDER = ['INVALID', 'DATE_NOT_MOVED', 'EARLIEST_BARS', 'NO_DATA', 'PROFILED', 'NO_MOVE', 'WRONG_CHART', 'BLANK', 'SHORT_PAINT', 'VISIBLE_CHANGE', 'LONE_CHART', 'STALE', 'CLOSE_MISMATCH', 'OVER_30MS']
 #: (2026-11-28) NO_MOVE: an arrow press whose selected row is the previous press's: the board never moved (A/B 46185601354:
 #: a click on a hidden board's list left 12 presses on one symbol, graded fast). A failure: nothing was switched.
 ARROW_DIRS = ('ArrowDown', 'ArrowUp')
@@ -452,6 +452,7 @@ def grade_dir(d: str, opts: dict, root: str = '.', exp: dict | None = None, cold
             planned = set()   # an A/B run after the pass's first (ABBA, the same tickers): revisit/fixed, never cold
         reused = {str(x).upper() for x in (ft.get('reused') or [])}
         wide = {str(x).upper() for x in (ft.get('wide') or [])}
+        young = {str(x).upper() for x in ((rec.get('dateCover') or {}).get('young') or [])}
         first = set()
         prev_sym = None
         for p in sorted(raw, key=lambda q: q.get('key') or 0):
@@ -467,6 +468,8 @@ def grade_dir(d: str, opts: dict, root: str = '.', exp: dict | None = None, cold
             # (2026-11-28, the lead) a switch to a name from outside the cap universe is its OWN population: it counts only
             # in rows suffixed ' outside-cap' (its pass, board and ticker rows), never in the cap-universe numbers
             r['outside'] = str(r.get('sym') or '').upper() in wide
+            # (2026-11-28) a dated pass's name that did not exist at the date (rig dateCover.young): graded apart too
+            r['young'] = str(r.get('sym') or '').upper() in young
             results.append(r)
         for k in ('labels', 'labelsEnd'):
             lb = rec.get(k) or {}
@@ -503,6 +506,8 @@ def grade_dir(d: str, opts: dict, root: str = '.', exp: dict | None = None, cold
         keys = [r['pass'], 'BOARD ' + board_of(r['pass']), *tk]
         if r.get('outside'):
             keys = [k + ' outside-cap' for k in keys]
+        if r.get('young'):
+            keys = [k + ' young-at-date' for k in keys]
         for key in keys:
             g = by.setdefault(key, new_row())
             g['n'] += 1
@@ -740,9 +745,10 @@ def mark_pass(r: dict, rec: dict, p: dict) -> dict:
     was before the symbol listed: its earliest bars, verified by the rig; its own class, never a plain pass), PROFILED (a
     CPU-profiled switch: 100 us sampling and the alignment loop inflate it; never timed)."""
     if not date_landed(rec):
-        r['flags'] = sorted(set(r['flags']) | {'INVALID'})
+        # (2026-11-28) a go-to-date that left the view on the present FAILS each switch as DATE_NOT_MOVED (the rig goes on)
+        r['flags'] = sorted(set(r['flags']) | {'DATE_NOT_MOVED' if (rec.get('goToDate') or {}).get('notMoved') else 'INVALID'})
         r['full'] = None
-    elif (rec.get('goToDate') or {}).get('landedAs') == 'earliest-bars':
+    elif (rec.get('goToDate') or {}).get('landedAs') in ('earliest-bars', 'earliest'):
         # its own class: kept out of the p50 / p100 (another frame than the date's), its time reported apart
         r['flags'] = sorted(set(r['flags']) | {'EARLIEST_BARS'})
         r['earliestFull'], r['full'] = r.get('full'), None
@@ -802,6 +808,9 @@ def self_check() -> None:
     assert mk({'goToDate': {'asked': '1/3/2006', 'landed': False}}) == {'flags': ['INVALID'], 'full': None}
     assert mk({'goToDate': {'asked': '1/3/2006', 'landed': True, 'landedAs': 'earliest-bars'}}) == {'flags': ['EARLIEST_BARS'], 'full': None, 'earliestFull': 40}
     assert mk({'goToDate': {'asked': '1/3/2006', 'landed': True, 'landedAs': 'covers'}}) == {'flags': [], 'full': 40}
+    assert mk({'goToDate': {'asked': '1/3/2006', 'landed': True, 'landedAs': 'date'}}) == {'flags': [], 'full': 40}
+    assert mk({'goToDate': {'asked': '1/3/2006', 'landed': True, 'landedAs': 'earliest', 'earliestConfirmed': False}}) == {'flags': ['EARLIEST_BARS'], 'full': None, 'earliestFull': 40}
+    assert mk({'goToDate': {'asked': '1/3/2006', 'landed': False, 'notMoved': True}}) == {'flags': ['DATE_NOT_MOVED'], 'full': None}
     assert mk({'profiled': [3, 4, 5]}, 4) == {'flags': ['PROFILED'], 'full': None} and mk({'profiled': [3, 4, 5]}, 2) == {'flags': [], 'full': 40}
     # NO_DATA: all four conditions, each from the run's record; any one missing keeps BLANK / WRONG_CHART
     def nd_rec(st='bars(to-no-data)=1', deep_t='2021-02-01', deep_tf='1', note='No chart data available for CDRO.', u='/api/bars/CDRO?tf=1&bars=1200&session=rth&to=2016-06-14'):
@@ -982,6 +991,13 @@ def self_check() -> None:
         assert rw.get('TICKERS never-used outside-cap', {}).get('switches') == 1 and 'TICKERS never-used' not in rw, rw
         assert rw.get('COV-def-dd-arrows outside-cap', {}).get('switches') == 1 and rw.get('BOARD def dd outside-cap', {}).get('switches') == 1, rw
         assert rw.get('COV-def-dd-arrows', {}).get('switches', 0) == 0, 'an outside-cap switch was counted in the cap-universe row' 
+    # a dated pass's name that did not exist at the date (rig dateCover.young) is graded apart in ' young-at-date' rows
+    with tempfile.TemporaryDirectory() as td:
+        json.dump({'flips': [], 'freshTickers': {'list': ['BBB'], 'reused': []}, 'dateCover': {'young': ['BBB'], 'covers': []}, 'tf': 'D'},
+                  open(os.path.join(td, 'COV-def-dd-arrows.json'), 'w'))
+        json.dump([clean], open(os.path.join(td, 'COV-def-dd-arrows.jump.json'), 'w'))
+        ry = grade_dir(td, {'expect-day': '2026-11-27'})['rows']
+        assert ry.get('COV-def-dd-arrows young-at-date', {}).get('switches') == 1 and ry.get('COV-def-dd-arrows', {}).get('switches', 0) == 0, ry
     # an A/B pass runs ABBA on the SAME tickers: only its first run (lowest position over both sides) counts as cold
     with tempfile.TemporaryDirectory() as td:
         for side, k, pos in (('A', 1, 0), ('B', 1, 1), ('B', 2, 2), ('A', 2, 3)):

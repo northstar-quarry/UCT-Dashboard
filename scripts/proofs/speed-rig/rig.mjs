@@ -25,7 +25,7 @@
 // Sends no OS keys: key presses are DevTools-dispatched into this run's own page.
 // ⛔ The repo is PUBLIC and Actions logs are public: nothing here prints or writes a credential, a cookie or a token
 // (scrub() below runs over every line printed and every file written; the workflow scans the artifacts again).
-import { dateCoverOf, viewCovers, viewBeforeListing, deepEarliest, lakeSeriesFor, dailySource } from './rig_dates.mjs'
+import { dateCoverOf, viewCovers, viewBeforeListing, viewAtEarliest, viewMoved, deepEarliest, lakeSeriesFor, dailySource } from './rig_dates.mjs'
 import { readFileSync, writeFileSync as writeFileSyncRaw, openSync, writeSync, closeSync, mkdirSync } from 'node:fs'
 import os from 'node:os'
 import { startApp, sleep, BASE, browserVersion } from './launch.mjs'
@@ -707,6 +707,23 @@ try {
     console.log(`fresh tickers (${runId}): list ${listPicks.join(',')}; typed ${typedPicks.join(',')}`)
     if (TYPED_FRESH > 0) { TYPED.length = 0; TYPED.push(...typedPicks) }
   }
+  // (2026-11-28, dated A/B 46197881658) A DATED PASS PREFERS NAMES THAT EXISTED AT THE DATE: the planned list is reordered
+  // so the names whose official first-listing day (/api/ticker-ipo, the chart's own IPO-badge read: metadata, no bars) is
+  // on or before the asked day come first (the go-to-date lands on the first row); the others (listed later, or no known
+  // day) follow and are graded apart ('young-at-date' rows, grade.py)
+  if (GO_TO_DATE && listPicks.length) {
+    const want0 = dateCoverOf(GO_TO_DATE)
+    let ld = {}
+    try {
+      ld = await run(`(async()=>{const out={};for(const s of ${JSON.stringify(listPicks)}){try{const r=await fetch('/api/ticker-ipo/'+encodeURIComponent(s),{credentials:'include'});const j=r.ok?await r.json():null;out[s]=j&&j.list_date?String(j.list_date).slice(0,10):null}catch(e){out[s]=null}}return out})()`) || {}
+    } catch (e) { ld = {} }
+    const covers = (s) => !!(want0 && ld[s] && ld[s] <= want0.day)
+    const old = listPicks.filter(covers)
+    const young = listPicks.filter((s) => !covers(s))
+    listPicks = [...old, ...young]
+    out.dateCover = { day: want0 && want0.day, listDate: ld, covers: old, young }
+    console.log(`date cover at ${want0 && want0.day}: ${old.length} listed by then first, ${young.length} later or unknown after`)
+  }
   {
     if (listPicks.length) {
       const name = `rig-${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`
@@ -1257,7 +1274,7 @@ try {
     // never a deep live-path ask (that kicks a backfill write per symbol on production): D/W/M the deep daily store
     // (/api/bars-history; exhausted when it answers fewer rows than asked), intraday the history lake's index (its oldest
     // piece's first bar: the index is the whole stored history)
-    const earliestRaw = await run(`(async()=>{const sel=(document.querySelector('[data-board-current]')||document).querySelector('[data-watch-sym][aria-selected="true"]');const sym=sel&&sel.getAttribute('data-watch-sym');if(!sym)return {sym:null,list:[]};const tf=${JSON.stringify(String(TF))};const series=${JSON.stringify(lakeSeriesFor(TF))};const list=[];let daily=null;try{if(tf==='D'||tf==='W'||tf==='M'){const want=12500;const r=await fetch('/api/bars-history/'+encodeURIComponent(sym)+'?tf='+tf+'&bars='+want,{credentials:'include',cache:'no-store'});let j=null;try{j=await r.json()}catch(e){j=null}const a=Array.isArray(j)?j:(j&&(j.bars||j.data||j.candles))||[];const x=a[0];daily={ok:r.ok,sealed:!!(j&&j.sealed===true),partial:!!(j&&j.partial),header:r.headers.get('X-Bars-History'),first:x?(x.t!=null?x.t:x.time):null,n:a.length,want}}else if(series){const enc='s-'+[...new TextEncoder().encode(sym.toUpperCase().replace(/-/g,'.'))].map((b)=>(b>=48&&b<=57)||(b>=65&&b<=90)?String.fromCharCode(b):'_'+b.toString(16).toUpperCase().padStart(2,'0')).join('');const r=await fetch('/api/hist/v1/index/'+enc+'.json',{credentials:'same-origin',cache:'no-store'});if(r.ok){const j=await r.json();const per=(j&&j.series&&j.series[series])||{};let lo=null;for(const e of Object.values(per)){if(!e||!Number.isFinite(e.first))continue;const f=Number.isFinite(e.from)?Math.max(e.first,e.from):e.first;if(lo==null||f<lo)lo=f}list.push({source:'lake',t:lo,exhausted:lo!=null})}else list.push({source:'lake',t:null,status:r.status})}}catch(e){list.push({source:'error',t:null,error:String(e).slice(0,80)})}return {sym,list,daily}})()`)
+    const earliestRaw = await run(`(async()=>{const sel=(document.querySelector('[data-board-current]')||document).querySelector('[data-watch-sym][aria-selected="true"],[data-watch-sym][data-selected="true"],[data-watch-sym][class*="listRowSelected"]');const sym=sel&&sel.getAttribute('data-watch-sym');if(!sym)return {sym:null,list:[]};const tf=${JSON.stringify(String(TF))};const series=${JSON.stringify(lakeSeriesFor(TF))};const list=[];let daily=null;try{if(tf==='D'||tf==='W'||tf==='M'){const want=12500;const r=await fetch('/api/bars-history/'+encodeURIComponent(sym)+'?tf='+tf+'&bars='+want,{credentials:'include',cache:'no-store'});let j=null;try{j=await r.json()}catch(e){j=null}const a=Array.isArray(j)?j:(j&&(j.bars||j.data||j.candles))||[];const x=a[0];daily={ok:r.ok,sealed:!!(j&&j.sealed===true),partial:!!(j&&j.partial),header:r.headers.get('X-Bars-History'),first:x?(x.t!=null?x.t:x.time):null,n:a.length,want}}else if(series){const enc='s-'+[...new TextEncoder().encode(sym.toUpperCase().replace(/-/g,'.'))].map((b)=>(b>=48&&b<=57)||(b>=65&&b<=90)?String.fromCharCode(b):'_'+b.toString(16).toUpperCase().padStart(2,'0')).join('');const r=await fetch('/api/hist/v1/index/'+enc+'.json',{credentials:'same-origin',cache:'no-store'});if(r.ok){const j=await r.json();const per=(j&&j.series&&j.series[series])||{};let lo=null;for(const e of Object.values(per)){if(!e||!Number.isFinite(e.first))continue;const f=Number.isFinite(e.from)?Math.max(e.first,e.from):e.first;if(lo==null||f<lo)lo=f}list.push({source:'lake',t:lo,exhausted:lo!=null})}else list.push({source:'lake',t:null,status:r.status})}}catch(e){list.push({source:'error',t:null,error:String(e).slice(0,80)})}return {sym,list,daily}})()`)
     // (the deep daily answer is judged here, by rig_dates.dailySource: only a sealed, non-partial answer is a source)
     if (earliestRaw && earliestRaw.daily) earliestRaw.list.push(dailySource(earliestRaw.daily))
     const earliest = deepEarliest(earliestRaw && earliestRaw.list)
@@ -1271,23 +1288,29 @@ try {
     let v = null
     let landed = false
     let landedAs = null
+    let earliestConfirmed = null
     while (Date.now() - t0 < 15000) {
       await sleep(250)
       v = await run(VIEW_JS)
-      if (v && viewCovers(v, want)) { landed = true; landedAs = 'covers'; break }
+      if (v && viewCovers(v, want)) { landed = true; landedAs = 'date'; break }
       // a symbol that LISTED after the asked date has no bar there: the chart frames its earliest bars (its first bar at
       // the view's left edge, logical 0), which is the date's frame for that symbol. Only once its history is whole: a
       // first bar that later loads older rows moves, so the check waits for the view to hold still at index 0 for 2 s.
-      if (v && viewBeforeListing(v, want, viewBefore, earliest)) {
+      // Confirmed by the deep earliest when the rig could read it, else the chart's own earliest state (unconfirmed).
+      const at = v ? viewAtEarliest(v, want, viewBefore, earliest) : null
+      if (at) {
         if (!landedAs) landedAs = { at: Date.now(), from: v.from }
-        else if (landedAs.from === v.from && Date.now() - landedAs.at >= 2000) { landed = true; landedAs = 'earliest-bars'; break }
+        else if (landedAs.from === v.from && Date.now() - landedAs.at >= 2000) { landed = true; landedAs = 'earliest'; earliestConfirmed = at.confirmed; break }
       } else if (landedAs && typeof landedAs === 'object') landedAs = null
     }
     if (landedAs && typeof landedAs === 'object') landedAs = null
-    out.goToDate = { asked: GO_TO_DATE, typedAs, landed, landedAs, landedInMs: landed ? Date.now() - t0 : null, view: v, viewBefore, earliest, earliestSources: earliestRaw && earliestRaw.list, wantDay: want && want.day }
+    // A DATE THAT WAS NOT REACHED NEVER STOPS THE RUN (2026-11-28): the pass goes on and grade.py fails every switch of
+    // it, DATE_NOT_MOVED when the view stayed on the present (an intraday go-to-date that did nothing), else INVALID
+    const notMoved = !landed && !viewMoved(v, viewBefore)
+    out.goToDate = { asked: GO_TO_DATE, typedAs, landed, landedAs, earliestConfirmed, notMoved, landedInMs: landed ? Date.now() - t0 : null, view: v, viewBefore, earliest, earliestSources: earliestRaw && earliestRaw.list, wantDay: want && want.day }
     console.log(`go to date: ${JSON.stringify(out.goToDate)}`)
     save()
-    if (!landed) throw new Error(`go to date ${GO_TO_DATE}: the view never reached it in 15 s (typed as ${JSON.stringify(typedAs)}, view ${JSON.stringify(v && { from: v.from, to: v.to })})`)
+    if (!landed) console.log(`go to date ${GO_TO_DATE}: NOT REACHED in 15 s (${notMoved ? 'the view did not move: DATE_NOT_MOVED' : 'moved, never at the date'}; typed as ${JSON.stringify(typedAs)}, view ${JSON.stringify(v && { from: v.from, to: v.to })}); the pass goes on, graded failed`)
     await sleep(1000)   // the landed frame settles before the first switch
   }
   if (ZOOM_MAX) {
