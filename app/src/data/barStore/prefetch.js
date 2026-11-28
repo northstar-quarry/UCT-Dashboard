@@ -68,7 +68,7 @@ import { fullBarsFor, firstPaintBarsFor } from '../../utils/barsBackfill'
 import { PREFETCH_WINDOWS, prefetchTargetBars } from '../../utils/historyPrepend'
 import { viewShowExtended } from '../../utils/viewSession'
 import { isNativeTf, fetchTf } from '../../components/chart/timeframes'
-import { isCacheCurrentForView, expectedBarsBehind, isHolidayISO, sessionCloseMinuteOfUnix } from '../../utils/marketSession'
+import { isCacheCurrentForView, expectedBarsBehind, isHolidayISO, sessionCloseMinuteOfUnix, expectedFormingBar } from '../../utils/marketSession'
 import { deviceCopyFresh, inRegularSession } from '../deviceStore/fresh'
 import { deviceServesTf } from '../deviceStore/tfs'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
@@ -245,11 +245,13 @@ export const LAKE_BEHIND_MAX_MS = 1200
  *  is its own decision (review of #3063). */
 export const DEV_STALE_MS = 10_000
 /** Was `dev` (a snapshot's developing bar) last written more than DEV_STALE_MS before `nowMs`? (no rev: its answer's
- *  verified-through time; neither: stale) */
+ *  verified-through time; neither: unknown, NOT stale: a rule that cannot tell never holds) */
 export function devWrittenStale(dev, s, nowMs) {
   if (!dev) return false
-  const at = Number.isFinite(dev.rev) ? dev.rev : (Number.isFinite(s?.verifiedThrough) ? s.verifiedThrough * 1000 : null)
-  return at == null || nowMs - at > DEV_STALE_MS
+  // (a rev in SECONDS, as some answers carry it, is read as such: below 1e11 it cannot be milliseconds of this era)
+  const rev = Number.isFinite(dev.rev) ? (dev.rev < 1e11 ? dev.rev * 1000 : dev.rev) : null
+  const at = rev != null ? rev : (Number.isFinite(s?.verifiedThrough) ? s.verifiedThrough * 1000 : null)
+  return at != null && nowMs - at > DEV_STALE_MS
 }
 export const LAKE_JOIN_WAIT_MS = 550
 /** D/W/M: the longest the daily handoff's prepare waits, from Enter, for the deep history to join
@@ -758,6 +760,29 @@ export function createPrefetch(o = {}) {
   // last bar of the day runs 15:30-16:00 (12:30-13:00 on a half-day), so the end minus 60 min read 15:00. On every other
   // timeframe the two are the same number (the grid is regular: bucketEndUnix = bucketStartUnix + tf).
   const _rollMs = (tf) => bucketStartUnix(Math.floor(now() / 1000), tf) * 1000
+  /**
+   * ⭐ (2026-11-28, lead's ruling after #3063) A SYMBOL SWITCH ONTO A STALE FORMING BAR ASKS FIRST, IN SESSION ONLY. A
+   * cached / saved / warmed copy whose forming bar of the CURRENT bucket no stream feeds and was written more than
+   * DEV_STALE_MS ago shows that bucket as it was then (a row warmed 40 s ago, pressed now: 40 s of trades missing). The
+   * switch then holds for its own answer (peekDisplayable false; prepare asks the tail first), exactly as for a copy
+   * behind the clock. Only while the view's session is live (its forming bucket exists: RTH, or ETH for an extended
+   * pane): off-hours the forming bar cannot be stale and the cache paints as before. Never a device copy (its own
+   * complete-through stamp judges it), never a key a chart holds (a hidden shadow: its own loop keeps it current, so an
+   * arrow flip asks nothing more), never a window. The WARM decisions keep _behindClock alone (no extra warm requests).
+   */
+  function _devStaleInSession(key, s, showExtended) {
+    const dev = s?.developing
+    if (!dev || !Number.isFinite(dev.t) || _deviceHeld(s)) return false
+    const p = parseKey(key)
+    if (!p || p.window || !isIntradayTf(p.tf)) return false
+    const f = expectedFormingBar(p.tf, now(), { session: session(showExtended) === 'eth' ? 'extended' : 'rth' })
+    if (f == null || dev.t < f) return false
+    if (S().network?.subscribed?.(key)) return false
+    if (_pushState(key, showExtended)) return false
+    return devWrittenStale(dev, s, now())
+  }
+  /** The switch's own "ask first" test: behind the clock, or (in session) a stale forming bar. */
+  const _behindForSwitch = (key, s, showExtended) => _behindClock(key, s, showExtended) || _devStaleInSession(key, s, showExtended)
   function _behindClock(key, s, showExtended) {
     const n = _bucketsBehind(key, s, showExtended)
     if (n < 1) return false
@@ -978,7 +1003,7 @@ export function createPrefetch(o = {}) {
     // empty / unavailable for an entry with none. No second rows test here: it could not be
     // proved by a test, 2026-11-16 mutation run.)
     // ...and a copy behind the clock is not painted at once: prepareForDisplay asks for the tail first
-    return !!s && HANDOFF_PAINTS.includes(s.status) && !_behindClock(key, s, showExtended)
+    return !!s && HANDOFF_PAINTS.includes(s.status) && !_behindForSwitch(key, s, showExtended)
   }
 
   /** Is the entry the device's copy (no server answer yet, and no other copy has taken the key since)? What the
@@ -1129,7 +1154,7 @@ export function createPrefetch(o = {}) {
         // a local copy behind the clock paints after ROLL_HOLD_MAX_MS if the answer has not won by then (UPDATING: _markShort)
         const localFirst = hyd.then((h) => {
           if (!_localPaints(h, fetchTf(String(tf)), showExtended)) return new Promise(() => {})
-          if (!_behindClock(key, h, showExtended)) return LOCAL_PAINTS
+          if (!_behindForSwitch(key, h, showExtended)) return LOCAL_PAINTS
           return new Promise((resolve) => setTimer(() => resolve(LOCAL_PAINTS), ROLL_HOLD_MAX_MS))
         })
         let won = await Promise.race([req, localFirst, _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended)])
@@ -1143,7 +1168,7 @@ export function createPrefetch(o = {}) {
       // paint rule on the next line, never by this one (#2c).
       const heldPaints = !!s0 && !date && s0.restSeen && HANDOFF_PAINTS.includes(s0.status)
       const localPaints = !heldPaints && _localPaints(s0, fetchTf(String(tf)), showExtended)
-      if ((heldPaints || localPaints) && !date && _behindClock(key, s0, showExtended)) {
+      if ((heldPaints || localPaints) && !date && _behindForSwitch(key, s0, showExtended)) {
         // A paintable copy behind the clock: ask for the tail first (one request, ~50-110 ms) and paint the
         // answer (its answer still behind with no grace: one more ask, in full: _askOwn); the roll hold (_untilClosed) is at
         // most ROLL_HOLD_MAX_MS, its push stream racing the ask, and what paints after it says UPDATING while it lacks a bar.
