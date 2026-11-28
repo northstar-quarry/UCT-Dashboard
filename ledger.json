@@ -14348,6 +14348,36 @@
     "SRTS",
     "FJDI"
    ]
+  },
+  {
+   "id": "cloud/46200581130-1/COV-def-dd-arrows",
+   "at": "2026-11-28T23:14:09+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RILYG",
+    "IPM",
+    "RCT",
+    "GMHS",
+    "GECC",
+    "KEQU",
+    "REA",
+    "RADX",
+    "ACNT",
+    "ZTG",
+    "ZONE",
+    "IPST",
+    "OPNW"
+   ]
+  },
+  {
+   "id": "cloud/46200581130-1/COV-def-tabs",
+   "at": "2026-11-28T23:14:09+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PPIH",
+    "KWY",
+    "JMKE"
+   ]
   }
  ]
 }
