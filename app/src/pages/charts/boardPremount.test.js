@@ -7,7 +7,7 @@
 //   PM7 one board per step, a quiet spell between steps, and a step with nothing to do ends the run until a poke
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import {
-  premountOrder, createPremountScheduler, PREMOUNT_QUIET_MS, PRESSURE_WINDOW_MS, PRESSURE_BACKOFF_MS, PRESSURE_BACKOFF_MAX_MS,
+  premountChartKeys, premountOrder, createPremountScheduler, PREMOUNT_QUIET_MS, PRESSURE_WINDOW_MS, PRESSURE_BACKOFF_MS, PRESSURE_BACKOFF_MAX_MS,
   PREMOUNT_BUSY_RETRY_MS,
 } from './boardPremount'
 
@@ -106,3 +106,22 @@ describe('createPremountScheduler', () => {
     s.stop()
   })
 })
+
+// (review of #3089) PM15 (red first) the keys are those of the chart's STORED ACTIVE tab (ChartWidget: sanitizeChartTabs);
+// an active extra tab on an extra colour group (its key depends on the member's switch) is unknown, never guessed
+describe('premountChartKeys', () => {
+  it('PM15 (red first) the active tab decides the symbol, timeframe and session; an extra-group tab is unknown', () => {
+    const g = { A: 'AAA', B: 'BBB' }
+    const main = { type: 'chart', color: 'A', opts: { tf: 'D' } }
+    expect(premountChartKeys({ widgets: [main] }, g).keys.map((x) => x.key)).toEqual(['AAA_D'])
+    const onExtra = { type: 'chart', color: 'A', opts: { tf: 'D', chartTabs: [{ id: 't1', color: 'B', tf: '15' }], activeChartTab: 1 } }
+    expect(premountChartKeys({ widgets: [onExtra] }, g).keys.map((x) => x.key), 'the main tab was warmed, not the active one').toEqual(['BBB_15'])
+    const noExt = { type: 'chart', color: 'A', opts: { tf: 'D', chartTabs: [{ id: 't1', color: 'B', tf: '15', settings: { extendedHoursShading: false } }], activeChartTab: 1 } }
+    expect(premountChartKeys({ widgets: [noExt] }, g).keys[0].session, "the active tab's own settings").toBe('rth')
+    const extraGroup = { type: 'chart', color: 'A', opts: { tf: 'D', chartTabs: [{ id: 't1', color: 'E', tf: '15' }], activeChartTab: 1 } }
+    const r = premountChartKeys({ widgets: [extraGroup] }, { ...g, E: 'EEE' })
+    expect(r.unknown, 'an extra-group tab was guessed').toBe(1)
+    expect(r.keys).toEqual([])
+  })
+})
+

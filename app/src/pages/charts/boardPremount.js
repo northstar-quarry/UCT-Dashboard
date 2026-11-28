@@ -24,19 +24,54 @@ export const PRESSURE_BACKOFF_MAX_MS = 5 * 60_000
 export const PREMOUNT_JITTER_MS = 1000
 
 import { viewKeyFor } from '../../data/barStore/prefetch'
+import { mergeChartSettings } from '../../components/chart/chartDefaults'
+import { mergeSettingsOverride } from '../../components/chart/instanceShape'
+import { resolveShowExtended } from '../../utils/viewSession'
+import { sanitizeChartTabs } from './chartTabs'
+import { isExtraGroup } from './colorGroups'
 
-/** (review of #3055, F2) the bars keys a board's charts will read first: each chart widget's group symbol at its
- *  timeframe (the board's opts.tf, else D). What the pre-mount warms before it mounts the board. */
-export function premountChartKeys(layout, groupSyms) {
+/** (follow-up of #3055) a pre-mount warm that has not answered in this long is a failed one: that board is left alone */
+export const PREMOUNT_WARM_DEADLINE_MS = 15_000
+
+/** (review of #3055, F2; follow-up) the bars keys a board's charts will read first, as each chart resolves them
+ *  (ChartWidget): its group symbol at its timeframe (opts.tf, else D), in the session its canvas draws with
+ *  (resolveShowExtended over the widget's settings blob laid over the ACCOUNT's chart_settings: useChartSurfaceSettings'
+ *  canvasCs). `accountSettings`: the chart_settings pref (raw). A chart whose key does not resolve is named in `unknown`:
+ *  the board is not warmed blind (premountChartKeys -> { keys: [{ key, session }], unknown }). */
+export function premountChartKeys(layout, groupSyms, accountSettings = null) {
   const keys = []
+  let unknown = 0
+  let base = null
+  const baseCs = () => { if (!base) { try { base = mergeChartSettings(accountSettings) } catch { base = {} } } return base }
   for (const w of layout?.widgets || []) {
     if (!w || w.type !== 'chart') continue
-    const sym = groupSyms?.[w.color]
-    if (!sym) continue
-    const tf = String(w.opts?.tf || 'D')
-    try { const k = viewKeyFor(sym, tf, { showExtended: false }); if (k && !keys.includes(k)) keys.push(k) } catch { /* not a bars key */ }
+    // (review of #3089) the chart shows its STORED ACTIVE tab, as ChartWidget resolves it (sanitizeChartTabs): the main
+    // tab's colour / opts.tf / opts.settings, or the active extra tab's. An extra tab on an EXTRA colour group reads a
+    // key that depends on the member's extra-groups switch (ChartWidget's N:tab: key when it is suspended): unknown.
+    let tab = { color: w.color, tf: w.opts?.tf, settings: w.opts?.settings || null }
+    try {
+      const { tabs, active } = sanitizeChartTabs(w.opts)
+      if (active !== 0) {
+        const extra = tabs[active - 1] || null
+        if (!extra || !extra.color || isExtraGroup(extra.color)) { unknown++; continue }
+        tab = { color: extra.color, tf: extra.tf, settings: extra.settings || null }
+      }
+    } catch { unknown++; continue }
+    const sym = groupSyms?.[tab.color]
+    if (!sym) { unknown++; continue }
+    const tf = String(tab.tf || 'D')
+    let ext = true
+    try {
+      const raw = tab.settings
+      ext = !!resolveShowExtended(raw ? mergeSettingsOverride(baseCs(), raw) : baseCs())
+    } catch { ext = true }
+    let k = null
+    try { k = viewKeyFor(sym, tf, { showExtended: ext }) } catch { k = null }
+    if (!k) { unknown++; continue }
+    const session = ext ? 'eth' : 'rth'
+    if (!keys.some((x) => x.key === k && x.session === session)) keys.push({ key: k, session })
   }
-  return keys
+  return { keys, unknown }
 }
 /** A warm's answer that lets the board mount: answered (no data is an answer too); a shed, a 429/503 or an error is not. */
 export function premountWarmOk(s) {

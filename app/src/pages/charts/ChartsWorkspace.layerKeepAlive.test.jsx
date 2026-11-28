@@ -157,10 +157,10 @@ const FOUR = { id: 4, name: 'Fourth Board', scope: 'user', groups: null, layout:
   { id: 'chart-4a', type: 'chart', color: 'C', x: 0, y: 0, w: 12, h: 20, opts: { tf: '15' } },
 ], cols: 24 } }
 // (review of #3055, F2) the pre-mount's first reads are a background `&warm=1` warm: recorded, answered per test
-const warms = vi.hoisted(() => ({ calls: [], answer: () => [{ gen: 1 }] }))
+const warms = vi.hoisted(() => ({ calls: [], answer: (keys) => (keys || []).map(() => ({ gen: 1 })) }))
 vi.mock('../../data/barStore/prefetch', async (importOriginal) => {
   const orig = await importOriginal()
-  return { ...orig, prefetch: (keys, opts) => { warms.calls.push({ keys: [...(keys || [])], opts: { ...(opts || {}) } }); return Promise.resolve(warms.answer(keys)) } }
+  return { ...orig, prefetch: (keys, opts) => { warms.calls.push({ keys: [...(keys || [])], opts: { ...(opts || {}) } }); return Promise.resolve(warms.answer(keys, opts)) } }
 })
 vi.mock('../../hooks/useChartLayouts', () => ({
   default: () => ({ global: [], mine: [MAIN, TWO, INTRA, FOUR], isLoading: false, saveLayout: async () => ({}), deleteLayout: async () => {}, refresh: () => {} }),
@@ -173,7 +173,7 @@ beforeEach(() => {
   Object.assign(hosts, { created: {}, effects: {}, cleanups: {}, renders: [], ws: {}, swr: {}, vis: {}, swrKey: null, fetches: 0, menuFor: null, swrFor: {}, byKey: {}, grids: [], gridProps: {} })
   try { localStorage.clear() } catch { /* */ }
   warms.calls.length = 0
-  warms.answer = () => [{ gen: 1 }]
+  warms.answer = (keys) => (keys || []).map(() => ({ gen: 1 }))
   globalThis.fetch = vi.fn(async (url) => {
     const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { 'content-type': 'application/json' } })
     if (String(url).startsWith('/api/watchlists')) return json([])
@@ -693,6 +693,84 @@ test('PM9 (red first; review of #3055, F1) a board let go for its age is not pre
     await act(async () => { dockButton('Intraday Pair').click() })
     for (let i = 0; i < 12; i++) await adv(1700)
     expect(hosts.created['chart-1'], 'after a visit the board was never pre-mounted again').toBe(2)
+  } finally { vi.useRealTimers() }
+}, 40000)
+
+test('PM12 (red first; follow-up of #3055, review of #3089) a hung warm REQUEST is aborted at its deadline: the board fails, the rest go on', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  const { getBarStore } = await import('../../data/barStore')
+  const net = getBarStore().network
+  const realInflight = net.inflight
+  const hung = new Set()
+  // the hang is a request HELD IN FLIGHT on the page's network (inflight() > 0 holds every pre-mount step) until aborted
+  net.inflight = (...a) => hung.size + (realInflight ? realInflight.apply(net, a) : 0)
+  const aborted = []
+  try {
+    const adv = async (ms) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+    warms.answer = (keys, opts) => {
+      if (!(keys || []).some((k) => /_D$/.test(k))) return (keys || []).map(() => ({ gen: 1 }))
+      const token = {}
+      hung.add(token)
+      return new Promise((res) => {
+        opts?.signal?.addEventListener('abort', () => { hung.delete(token); aborted.push(keys); res((keys || []).map(() => ({ error: 'aborted' }))) })
+      })
+    }
+    localStorage.setItem('uct.boardKeepAlive.k', '3')
+    mount('2', { premount: true })
+    await adv(10)
+    for (let i = 0; i < 4; i++) await adv(1700)
+    expect(hung.size, 'NON-VACUITY: the D warm is a request in flight').toBe(1)
+    expect(hosts.created['chart-1'] || 0, 'a board whose warm never answered was mounted').toBe(0)
+    await adv(16_000)
+    expect(aborted.length, 'the hung warm was not aborted at its deadline').toBe(1)
+    expect(hung.size, 'the hung request is still in flight').toBe(0)
+    for (let i = 0; i < 8; i++) await adv(1700)
+    expect(hosts.created['chart-5a'], 'the pre-mount stayed stalled behind the hung warm').toBe(1)
+    expect(hosts.created['chart-1'] || 0, 'a failed board was mounted').toBe(0)
+    expect(warms.calls.filter((c) => c.keys.some((k) => /_D$/.test(k))).length, 'a failed board was warmed again').toBe(1)
+  } finally { net.inflight = realInflight; vi.useRealTimers() }
+}, 40000)
+
+test('PM13 (red first; follow-up of #3055) the warm names the keys the charts read: the session the canvas draws with', async () => {
+  for (const [ext, want] of [[false, 'rth'], [true, 'eth']]) {
+    cleanup()
+    warms.calls.length = 0
+    Object.assign(hosts, { created: {}, effects: {}, cleanups: {} })
+    localStorage.setItem('uct.boardKeepAlive.k', '3')
+    mount('2', { premount: true })
+    prefStore.write('chart_settings', JSON.stringify({ extendedHoursShading: ext }))
+    await settle()
+    await SPELLS(4)
+    const intra = warms.calls.find((c) => c.keys.includes('AAPL_5'))
+    expect(intra, 'NON-VACUITY: the 5m board was warmed').toBeTruthy()
+    expect(intra.opts.session, `extendedHoursShading ${ext}: the session the 5m chart reads in`).toBe(want)
+  }
+}, 60000)
+
+test('PM14 (red first; follow-up of #3055) a board whose chart keys do not resolve is neither warmed nor mounted', async () => {
+  localStorage.setItem('uct.boardKeepAlive.k', '4')
+  mount('2', { premount: true })
+  await settle()
+  await SPELLS(8)
+  expect(hosts.created['chart-5a'], 'NON-VACUITY: a board with resolvable keys was pre-mounted').toBe(1)
+  // FOUR's chart sits on colour C, which holds no symbol
+  expect(warms.calls.some((c) => c.keys.length === 0), 'a board was warmed with no keys').toBe(false)
+  expect(hosts.created['chart-4a'] || 0, 'a board with an unresolved chart key was mounted').toBe(0)
+}, 60000)
+
+test('PM16 (red first; review of #3089) a warm still pending with nothing in flight (a cache or lake wait) is passed over: the next board goes before its deadline', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  try {
+    const adv = async (ms) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+    // TWO's D warm waits (no request out: inflight() stays 0); INTRA's 5m warm answers
+    warms.answer = (keys) => ((keys || []).some((k) => /_D$/.test(k)) ? new Promise(() => {}) : (keys || []).map(() => ({ gen: 1 })))
+    localStorage.setItem('uct.boardKeepAlive.k', '3')
+    mount('2', { premount: true })
+    await adv(10)
+    for (let i = 0; i < 6; i++) await adv(1700)   // ~10 s: inside the 15 s deadline
+    expect(warms.calls.some((c) => c.keys.some((k) => /_D$/.test(k))), 'NON-VACUITY: TWO was asked first').toBe(true)
+    expect(hosts.created['chart-5a'], 'a pending warm held the next board').toBe(1)
+    expect(hosts.created['chart-1'] || 0).toBe(0)
   } finally { vi.useRealTimers() }
 }, 40000)
 
