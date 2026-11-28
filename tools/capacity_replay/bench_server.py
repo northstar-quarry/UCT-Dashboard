@@ -28,7 +28,10 @@ CTL = os.path.join(BENCH, "workers")
 VARIANT = os.path.join(BENCH, "variant")        # diagnosis only: "cpus=0-1;switch=5" (affinity, GIL switch ms)
 HEALTH_PORT = int(os.environ.get("PORT", "8080") or 8080)
 BARS_PORT = int(os.environ.get("BENCH_BARS_PORT", "8081") or 8081)
-SELF = {"bars_v4": None, "bars_v6": None, "at": None, "stage": "starting"}
+SELF = {"bars_v4": None, "bars_v6": None, "at": None, "stage": "starting", "install": {}, "bars_started_at": None}
+#: bars-api log lines that END its boot install (api/bars_api_main._ensure_local_db_installed)
+INSTALL_END = ("boot install skipped", "boot install COMPLETE", "boot install FAILED", "no R2 snapshot available",
+               "post-install init_db failed")
 
 
 def _health_server():
@@ -381,6 +384,25 @@ CONTROL = {"/bench/health": _health, "/bench/local/start": _local_start, "/bench
            "/bench/stream/start": _stream_start, "/bench/stream/stop": _stream_stop}
 
 
+def _tee(proc):
+    """Pass bars-api's output through to this service's log, and stamp when its boot install ends (the drive's smoke
+    starts after it; the window before it is measured apart)."""
+    import threading
+
+    def _loop():
+        t0 = SELF["bars_started_at"]
+        for ln in proc.stdout:
+            sys.stdout.write(ln)
+            if "STEP install" in ln and "started_at" not in SELF["install"]:
+                SELF["install"]["started_at"] = time.time()
+            if "ended_at" not in SELF["install"] and any(m in ln for m in INSTALL_END):
+                SELF["install"].update({"ended_at": time.time(), "after_s": round(time.time() - t0, 2),
+                                        "line": ln.strip()[-200:]})
+                print("[bench] bars-api boot install ended %.2f s after start" % (time.time() - t0), flush=True)
+        sys.stdout.flush()
+    threading.Thread(target=_loop, daemon=True, name="bench-bars-tee").start()
+
+
 def _self_check():
     import threading
     import urllib.request
@@ -527,7 +549,11 @@ def main():
             print("[bench] starting bars-api with BARS_API_WORKERS=%s on :%d (cpus=%s switch=%s)"
                   % (workers, BARS_PORT, vcpus or "all", vswitch or "default"), flush=True)
             proc = subprocess.Popen([sys.executable, "-m", "api.bars_api_main"], cwd=REPO, env=env,
-                                    preexec_fn=(lambda: os.sched_setaffinity(0, pin)) if pin else None)
+                                    preexec_fn=(lambda: os.sched_setaffinity(0, pin)) if pin else None,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=1, text=True)
+            SELF["install"] = {}
+            SELF["bars_started_at"] = time.time()
+            _tee(proc)
             _JOBS["bars_pid"] = proc.pid
             cur = want
         time.sleep(1)

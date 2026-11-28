@@ -135,46 +135,127 @@ def lightest_ok(case):
     return ok > 0 and off > 0 and ok >= 0.5 * off
 
 
-def smoke():
-    """10 sequential requests before any load: each one's status, time, bytes and serve layer (server-timing desc).
-    Fails fast, with the reason, when the tier is not serving the synthetic store from SQLite/memory in well under a
-    second (run 5: 1 worker answered 1.2 of 155 req/s; nothing had checked one request first)."""
-    import urllib.error
+SMOKE_SLOW_MS = 1500
+OUTSIDE_STACKS_MS = 200
+
+
+def _asks():
     u = json.load(open(os.path.join(HERE, "universe.json")))
     d = [s for s, _ in u["D"]]
     intra = u["intraday"].get("5") or d
-    asks = [("/api/bars/%s?tf=D&bars=600" % d[0], "D top"), ("/api/bars/%s?tf=D&bars=600" % d[len(d) // 2], "D mid"),
-            ("/api/bars/%s?tf=5&bars=1199" % intra[0], "5m top"), ("/api/bars/%s?tf=W&bars=600" % d[1], "W"),
-            ("/api/bars/%s?tf=M&bars=200" % d[2], "M"), ("/api/bars/%s?tf=D&bars=600" % d[0], "D top again (memory)"),
-            ("/api/bars/%s?tf=5&bars=1199" % intra[0], "5m top again"),
-            ("/api/bars/%s?tf=15&bars=1199" % (u["intraday"].get("15") or intra)[0], "15m"),
-            ("/api/bars-history/%s?tf=D&bars=5000" % d[3], "history D"), ("/api/health", "health")]
-    rows, bad = [], []
-    for path, label in asks:
-        t = time.time()
-        try:
-            with urllib.request.urlopen(target() + path, timeout=15) as r:
-                body, code, stv = r.read(), r.status, r.headers.get("server-timing", "")
-        except urllib.error.HTTPError as e:
-            body, code, stv = e.read(), e.code, e.headers.get("server-timing", "")
-        except Exception as e:  # noqa: BLE001
-            body, code, stv = b"", type(e).__name__, ""
-        ms = round((time.time() - t) * 1000, 1)
-        layer = stv.split('desc="', 1)[1].split('"', 1)[0] if 'desc="' in stv else ""
-        n = None
-        try:
-            n = len(json.loads(body).get("bars") or [])
-        except Exception:  # noqa: BLE001
-            pass
-        row = {"ask": label, "status": code, "ms": ms, "bytes": len(body), "bars": n, "layer": layer,
-               "timing": stv[:300]}
+    return [("/api/bars/%s?tf=D&bars=600" % d[0], "D top", 600),
+            ("/api/bars/%s?tf=D&bars=600" % d[len(d) // 2], "D mid", 600),
+            ("/api/bars/%s?tf=5&bars=1199" % intra[0], "5m top", 1199), ("/api/bars/%s?tf=W&bars=600" % d[1], "W", 600),
+            ("/api/bars/%s?tf=M&bars=200" % d[2], "M", 200),
+            ("/api/bars/%s?tf=D&bars=600" % d[0], "D top again (memory)", 600),
+            ("/api/bars/%s?tf=5&bars=1199" % intra[0], "5m top again", 1199),
+            ("/api/bars/%s?tf=15&bars=1199" % (u["intraday"].get("15") or intra)[0], "15m", 1199),
+            ("/api/bars-history/%s?tf=D&bars=5000" % d[3], "history D", 5000), ("/api/health", "health", 0)]
+
+
+def _server_ms(stv):
+    """The handler's own total (`bars;...;dur=`), or None."""
+    for part in (stv or "").split(","):
+        bits = [b.strip() for b in part.split(";")]
+        if bits and bits[0] == "bars":
+            for b in bits[1:]:
+                if b.startswith("dur="):
+                    try:
+                        return float(b[4:])
+                    except ValueError:
+                        return None
+    return None
+
+
+def timed_ask(path, label, want, stacks_after_ms=OUTSIDE_STACKS_MS):
+    """One request: status, client ms, server ms (Server-Timing `bars` dur), OUTSIDE = client - server (the time spent
+    before/after the handler: accept, the event loop, a starved thread), bars count. If it is still in flight after
+    `stacks_after_ms`, bars-api's thread stacks are taken WHILE it waits (run 4: 1,553 ms client for a 2.3 ms memory
+    hit; a stack taken after the answer would show nothing)."""
+    import threading
+    import urllib.error
+    done = threading.Event()
+    live = {}
+
+    def _watch():
+        if not done.wait(stacks_after_ms / 1000.0):
+            live["stacks"] = _ctl_safe("/bench/stacks", timeout=30)
+    w = threading.Thread(target=_watch, daemon=True)
+    w.start()
+    t = time.time()
+    try:
+        with urllib.request.urlopen(target() + path, timeout=15) as r:
+            body, code, stv = r.read(), r.status, r.headers.get("server-timing", "")
+    except urllib.error.HTTPError as e:
+        body, code, stv = e.read(), e.code, e.headers.get("server-timing", "")
+    except Exception as e:  # noqa: BLE001
+        body, code, stv = b"", type(e).__name__, ""
+    ms = round((time.time() - t) * 1000, 1)
+    done.set()
+    w.join(40)
+    srv = _server_ms(stv)
+    layer = stv.split('desc="', 1)[1].split('"', 1)[0] if 'desc="' in stv else ""
+    n = None
+    try:
+        n = len(json.loads(body).get("bars") or [])
+    except Exception:  # noqa: BLE001
+        pass
+    row = {"ask": label, "status": code, "ms": ms, "server_ms": srv,
+           "outside_ms": round(ms - srv, 1) if srv is not None else None, "bytes": len(body), "bars": n,
+           "layer": layer, "timing": stv[:300]}
+    wrong = code != 200 or (path.startswith("/api/bars") and (not n or (want and n > want)))
+    return row, wrong, live.get("stacks")
+
+
+def _install_state():
+    h = _ctl_safe("/bench/health")
+    return h.get("install") or {}, h
+
+
+def preinstall_window():
+    """Requests while bars-api's boot install is still running (it is in a background thread after the port binds):
+    one ask per second until the install logs its end. Reported apart from the smoke (a member right after a deploy
+    meets this window)."""
+    asks = _asks()
+    rows, t0 = [], time.time()
+    while time.time() - t0 < 900:
+        st, h = _install_state()
+        if st.get("ended_at"):
+            break
+        path, label, want = asks[len(rows) % 3]
+        if health_workers() is not None:
+            row, wrong, stacks = timed_ask(path, label, want)
+            row["t_s"] = round(time.time() - t0, 1)
+            rows.append(row)
+            print("PREINSTALL %s" % json.dumps(row), flush=True)
+            if stacks:
+                _emit_stacks("preinstall:" + label, 1, stacks)
+        time.sleep(1)
+    st, h = _install_state()
+    emit({"phase": "preinstall", "install": st, "bars_api_started_at": h.get("bars_started_at"), "rows": rows})
+    return st
+
+
+def smoke():
+    """10 sequential requests before any load: status, client ms, server ms, OUTSIDE-the-handler ms, bars, layer.
+    Fatal ONLY on a wrong answer (non-200, empty, more bars than asked); a slow-but-correct answer is a FINDING
+    (phase=smoke_finding, with the stacks taken while it waited) and the sweep goes on (run 4 aborted here on a 2.3 ms
+    memory hit that took 1,553 ms at the client, and the ramp + variants never ran)."""
+    rows, bad, findings = [], [], []
+    for path, label, want in _asks():
+        row, wrong, stacks = timed_ask(path, label, want)
         rows.append(row)
         print("SMOKE %s" % json.dumps(row), flush=True)
-        if code != 200 or ms > 1500 or (path.startswith("/api/bars/") and not n):
+        if wrong:
             bad.append(row)
-    emit({"phase": "smoke", "rows": rows})
+        elif row["ms"] > SMOKE_SLOW_MS or (row["outside_ms"] or 0) > OUTSIDE_STACKS_MS:
+            findings.append(row)
+            emit({"phase": "smoke_finding", "row": row})
+        if stacks:
+            _emit_stacks("smoke:" + label, 1, stacks)
+    emit({"phase": "smoke", "rows": rows, "slow_findings": len(findings)})
     if bad:
-        raise RuntimeError("smoke: %d of %d requests failed / slow / empty, first: %s" % (len(bad), len(rows), bad[0]))
+        raise RuntimeError("smoke: %d of %d answers wrong, first: %s" % (len(bad), len(rows), bad[0]))
 
 
 RAMP = (1, 2, 4, 8, 16, 32)
@@ -322,6 +403,8 @@ def sweep():
         if health_workers() is not None:
             break
         time.sleep(5)
+    st = preinstall_window()                            # the window before the boot install ends, apart
+    print("[bench] boot install ended: %s" % json.dumps(st), flush=True)
     smoke()
     ramp_phase()
     for n in LEVELS:
