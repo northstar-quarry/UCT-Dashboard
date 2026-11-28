@@ -28,7 +28,7 @@ if os.environ.get("REPLAY_SANDBOX") == "1":
     _gai = socket.getaddrinfo
 
     def _getaddrinfo(host, *a, **k):
-        if host not in (None, "127.0.0.1", "::1", "localhost", "0.0.0.0") and not str(host).startswith("127."):
+        if host not in (None, "127.0.0.1", "::1", "localhost", "0.0.0.0", "::") and not str(host).startswith("127."):
             raise socket.gaierror("replay sandbox: DNS for %r refused" % (host,))
         return _gai(host, *a, **k)
     socket.getaddrinfo = _getaddrinfo

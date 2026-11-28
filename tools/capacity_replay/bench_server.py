@@ -5,6 +5,11 @@ The sandbox (`sandbox/sitecustomize.py`) holds here as on the dev box: the store
 outbound socket that is not loopback is refused (no vendor, no R2), so nothing this service runs can reach a provider or
 production. Inbound (the bench-loadgen service over Railway's private network) is untouched.
 
+PORTS: Railway's healthcheck goes to $PORT (8080), where THIS process answers `/bench/health` at once (before the
+store is even built), dual-stack; bars-api itself listens on BENCH_BARS_PORT (8081), the port bench-loadgen drives. A
+health server of our own decouples "is the container up" from bars-api's boot, and a self-check thread logs, every
+30 s, whether bars-api answers on loopback v4 and v6 (run 4: Railway's probe never got an answer from :8080).
+
 Never run this in production: it refuses when RAILWAY_ENVIRONMENT_NAME is not `capacity-bench`.
 """
 import os
@@ -19,6 +24,65 @@ BENCH = "/tmp/bench"
 STORE_DIR = os.path.join(BENCH, "store")
 DATA = os.path.join(BENCH, "data")
 CTL = os.path.join(BENCH, "workers")
+HEALTH_PORT = int(os.environ.get("PORT", "8080") or 8080)
+BARS_PORT = int(os.environ.get("BENCH_BARS_PORT", "8081") or 8081)
+SELF = {"bars_v4": None, "bars_v6": None, "at": None, "stage": "starting"}
+
+
+def _health_server():
+    """`/bench/health` on $PORT, dual-stack (IPv6 socket with V6ONLY off), 200 from the first second."""
+    import json
+    import socket
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            body = json.dumps({"bench": "up", **SELF}).encode()
+            self.send_response(200 if self.path.split("?")[0] == "/bench/health" else 404)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    class S6(ThreadingHTTPServer):
+        address_family = socket.AF_INET6
+
+        def server_bind(self):
+            self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+            super().server_bind()
+
+    srv = S6(("::", HEALTH_PORT), H)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True, name="bench-health").start()
+    print("[bench] health server on [::]:%d (/bench/health)" % HEALTH_PORT, flush=True)
+
+
+def _self_check():
+    import threading
+    import urllib.request
+
+    def _probe(url):
+        try:
+            with urllib.request.urlopen(url, timeout=3) as r:
+                return r.status
+        except urllib.error.HTTPError as e:
+            return e.code
+        except Exception as e:  # noqa: BLE001
+            return type(e).__name__
+
+    def _loop():
+        while True:
+            SELF["bars_v4"] = _probe("http://127.0.0.1:%d/api/health" % BARS_PORT)
+            SELF["bars_v6"] = _probe("http://[::1]:%d/api/health" % BARS_PORT)
+            SELF["at"] = int(time.time())
+            print("[bench] self-check bars-api :%d v4=%s v6=%s" % (BARS_PORT, SELF["bars_v4"], SELF["bars_v6"]),
+                  flush=True)
+            time.sleep(30)
+    threading.Thread(target=_loop, daemon=True, name="bench-self-check").start()
 
 
 def _sampler():
@@ -50,12 +114,15 @@ def main():
     if env_name != "capacity-bench":
         sys.exit("bench_server refuses to run outside the capacity-bench environment (got %r)" % env_name)
     os.makedirs(DATA, exist_ok=True)
+    _health_server()
     _sampler()
     if not os.path.exists(os.path.join(STORE_DIR, "bars.db")):
         # >= 2,000 tickers: bars_api_main's boot treats a store with fewer as "sparse" and removes it
         subprocess.run([sys.executable, os.path.join(HERE, "synth_store.py"), STORE_DIR, "--daily", "2200",
                         "--intraday", "500"], check=True, cwd=REPO)
+    SELF["stage"] = "store built"
     open(os.path.join(DATA, "bars.db"), "ab").close()           # the placeholder the sandbox maps to the store
+    _self_check()
     if not os.path.exists(CTL):
         with open(CTL, "w") as f:
             f.write("1")
@@ -83,9 +150,11 @@ def main():
                         "PYTHONPATH": os.path.join(HERE, "sandbox") + os.pathsep + REPO, "DATA_DIR": DATA,
                         "BARS_API_ENABLED": "1", "BARS_API_WORKERS": want, "BARS_OFFGRID_SWEEP": "0",
                         "BARS_API_LISTEN_HOST": os.environ.get("BARS_API_LISTEN_HOST", "::"),
+                        "PORT": str(BARS_PORT),                  # bars-api on its own port; $PORT is the health server's
                         "TMPDIR": os.path.join(BENCH, "tmp")})
             os.makedirs(env["TMPDIR"], exist_ok=True)
-            print("[bench] starting bars-api with BARS_API_WORKERS=%s" % want, flush=True)
+            SELF["stage"] = "bars-api workers=%s" % want
+            print("[bench] starting bars-api with BARS_API_WORKERS=%s on :%d" % (want, BARS_PORT), flush=True)
             proc = subprocess.Popen([sys.executable, "-m", "api.bars_api_main"], cwd=REPO, env=env)
             cur = want
         time.sleep(1)

@@ -41,7 +41,7 @@ def prepare():
 
 
 def target():
-    return os.environ.get("BENCH_TARGET", "http://bench-bars.railway.internal:8080")
+    return os.environ.get("BENCH_TARGET", "http://bench-bars.railway.internal:8081")   # bars-api's own port
 
 
 def health_samples(n=60):
@@ -87,6 +87,7 @@ def run_case(members, shards, duration, ramp, mode):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--idle", action="store_true")
+    ap.add_argument("--health", action="store_true", help="print bars-api's `workers` (its JSON even on a non-200)")
     ap.add_argument("--members", default="")
     ap.add_argument("--shards", type=int, default=12)
     ap.add_argument("--duration", type=int, default=45)
@@ -96,6 +97,21 @@ def main():
     ap.add_argument("--out", default="")
     a = ap.parse_args()
     _guard()
+    if a.health:
+        import urllib.error
+        try:
+            body = urllib.request.urlopen(target() + "/api/health", timeout=3).read()
+        except urllib.error.HTTPError as e:                # a 503 still carries the JSON the wait needs
+            body = e.read()
+        except Exception as e:  # noqa: BLE001
+            print("health unreachable: %s" % type(e).__name__)
+            sys.exit(1)
+        try:
+            print(json.loads(body or b"{}").get("workers"))
+        except ValueError:
+            print("health not JSON")
+            sys.exit(1)
+        return
     os.makedirs(BENCH, exist_ok=True)
     prepare()
     if a.idle:
