@@ -102,8 +102,14 @@ def state(source: str, now: int | None = None) -> str:
 
 
 def is_ok(source: str, now: int | None = None) -> bool:
-    """Ask the source? Yes when ok; when degraded, yes for ONE probe per `_PROBE_INTERVAL_SEC` (its answer, recorded
-    by the caller, heals or keeps the state)."""
+    """PURE status: is the source healthy? No side effect, so any number of status checks (the no-blank guard, an
+    admin read) can never spend the half-open probe. Only a FETCH asks `try_probe`."""
+    return state(source, now) == "ok"
+
+
+def try_probe(source: str, now: int | None = None) -> bool:
+    """For a FETCH only: ask the source? Yes when ok; when degraded, yes for ONE probe per `_PROBE_INTERVAL_SEC`,
+    claimed by this call (the caller's `record_attempt` then heals or keeps the state)."""
     if now is None:
         now = int(time.time())
     if state(source, now) == "ok":

@@ -81,13 +81,76 @@ def test_a_degraded_source_is_probed_and_one_good_answer_restores_it(breaker):
         breaker.record_attempt("massive", success=False, now=now + i)
     t = now + 30
     assert breaker.state("massive", t) == "degraded"
-    assert breaker.is_ok("massive", t) is True                    # the probe
-    assert breaker.is_ok("massive", t + 1) is False               # one per interval
-    assert breaker.is_ok("massive", t + 29) is False
+    assert breaker.try_probe("massive", t) is True                # the probe
+    assert breaker.try_probe("massive", t + 1) is False           # one per interval
+    assert breaker.try_probe("massive", t + 29) is False
     breaker.record_attempt("massive", success=False, now=t + 2)   # the probe failed: still degraded
-    assert breaker.is_ok("massive", t + 30) is True               # the next probe, 30 s on
+    assert breaker.try_probe("massive", t + 30) is True           # the next probe, 30 s on
     breaker.record_attempt("massive", success=True, now=t + 31)   # it answered
     assert breaker.state("massive", t + 32) == "ok" and breaker.is_ok("massive", t + 32)
+
+
+def test_a_status_check_never_spends_the_probe(breaker):
+    # (review of #3111, H1) the no-blank guard asks `is_ok` on every cold intraday miss: a status read must leave the
+    # probe for the next FETCH, or cold traffic eats it and recovery falls back to the 1 h age-out
+    now = 1_800_000_000
+    for i in range(25):
+        breaker.record_attempt("massive", success=False, now=now + i)
+    t = now + 30
+    for k in range(50):
+        assert breaker.is_ok("massive", t + k % 5) is False       # status: degraded, every time
+    assert breaker.try_probe("massive", t + 5) is True            # the fetch still gets its probe
+
+
+def test_while_degraded_a_cold_empty_miss_is_transient_never_no_data(breaker, monkeypatch):
+    # (review of #3111, H1) a degraded primary + an empty cold answer = 503 transient (retry), never a 200 [] that
+    # tells the member a REAL ticker has no data. The guard's status check must not read the probe as "ok".
+    import json as _json
+    for i in range(25):
+        breaker.record_attempt("massive", success=False)
+    monkeypatch.setattr(bars_fetch, "_cold_bg_pool", ThreadPoolExecutor(max_workers=1))
+    monkeypatch.setattr(bars_fetch, "_cold_bg_inflight", set())
+    monkeypatch.setattr(bars_fetch, "_cold_bg_done", {}, raising=False)
+    monkeypatch.setattr(bars_fetch, "_cold_negative", {}, raising=False)
+    monkeypatch.setattr(bars_fetch._sqlite, "get_last_ts", lambda t, tf: None)
+    monkeypatch.setattr(bars_fetch._sqlite, "get_bars", lambda *a, **k: [])
+    monkeypatch.setattr(bars_fetch, "read_newest", lambda *a, **k: [])
+    monkeypatch.setattr(bars_fetch.disk_cache, "get", lambda *a, **k: None)
+    monkeypatch.setattr(bars_fetch, "_record_intraday_request", lambda *a, **k: None)
+    monkeypatch.setattr(bars_fetch, "_maybe_kick_deepfill", lambda *a, **k: None)
+    monkeypatch.setattr(bars_fetch, "_kick_cold_fetch", lambda *a, **k: None)   # nothing lands: the empty branch
+    monkeypatch.setenv("BARS_COLD_FIRST_WAIT_S", "0")
+    bars_fetch.cache.delete_prefix("bars_")
+    monkeypatch.setattr(massive, "todays_daily_bar", lambda t: None)
+    monkeypatch.setattr(bars, "_CARRIED", frozenset({"REALT"}))
+    for _ in range(3):
+        r = bars.serve_bars("REALT", tf="5", bars=300, since="", to="")
+        body = _json.loads(r.body)
+        assert r.status_code == 503 and body.get("error") in ("warming", "transient"), (r.status_code, body)
+        assert not body.get("no_data")
+    assert breaker.try_probe("massive") is True, "a status check spent the probe"
+
+
+def test_during_rth_an_empty_answer_for_a_symbol_that_has_bars_counts_against_the_source(breaker, monkeypatch):
+    # (review of #3111) a provider answering empty-for-EVERYTHING must still trip: during RTH an empty answer for a
+    # stored or always-liquid symbol is a failure; outside RTH, or for an unknown symbol, it is "no bars"
+    _chain(monkeypatch, [])
+    monkeypatch.setattr(bars_fetch._sqlite, "get_last_ts", lambda t, tf: 1_795_800_000 if t == "HELD" else None)
+    monkeypatch.setattr(bars_fetch, "_is_market_open", lambda: True)
+    for sym in ("AAPL", "HELD"):
+        breaker._reset()
+        for _ in range(25):
+            bars_fetch.fetch_with_validation(sym, "15", 100, validate_for=lambda p: bool(p))
+        assert breaker.state("massive") == "degraded", sym
+    breaker._reset()
+    for _ in range(25):
+        bars_fetch.fetch_with_validation("UNITW", "15", 100, validate_for=lambda p: bool(p))
+    assert breaker.is_ok("massive"), "an unknown symbol's empty answer counted"
+    monkeypatch.setattr(bars_fetch, "_is_market_open", lambda: False)
+    breaker._reset()
+    for _ in range(25):
+        bars_fetch.fetch_with_validation("AAPL", "15", 100, validate_for=lambda p: bool(p))
+    assert breaker.is_ok("massive"), "an after-hours empty answer counted"
 
 
 # ── 3: the cold request serves its own fetch's rows ─────────────────────────────────────────────────────────────
@@ -179,3 +242,20 @@ def test_past_the_waiter_cap_a_cold_ask_sheds_at_once(cold, monkeypatch):
     t0 = time.monotonic()
     r, body = _get("SMALL")
     assert r.status_code == 503 and time.monotonic() - t0 < 0.2, "a request parked past the waiter cap"
+
+
+def test_a_fetch_while_degraded_probes_the_source_and_a_good_answer_heals_it(breaker, monkeypatch):
+    for i in range(25):
+        breaker.record_attempt("massive", success=False)
+    asked = []
+
+    def massive_src(t, tf, n):
+        asked.append(t)
+        return _bars()
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_massive", massive_src)
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_fmp", lambda *a: [])
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_yfinance", lambda *a: [])
+    breaker.is_ok("massive")                                      # a status read first (the no-blank guard)
+    out = bars_fetch.fetch_with_validation("PROBE", "15", 100, validate_for=lambda p: bool(p))
+    assert asked == ["PROBE"] and out, "the fetch did not probe the degraded source"
+    assert breaker.is_ok("massive"), breaker.all_states()

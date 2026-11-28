@@ -5473,6 +5473,20 @@ _cold_bg_done: dict = {}
 _cold_waiters = _threading.BoundedSemaphore(max(1, int(_os.environ.get("BARS_COLD_WAITERS_MAX", "8"))))
 
 
+def _empty_is_suspect(ticker: str, tf: str) -> bool:
+    """During RTH, is an EMPTY provider answer for (ticker, tf) implausible? True when the store already holds rows for
+    it or it is in `bars_prewarm._LIQUID_SAMPLE`: such a symbol has bars now, so "nothing" is the provider failing."""
+    try:
+        if not _is_market_open():
+            return False
+        from api.services import bars_prewarm as _bp
+        if (ticker or "").upper() in _bp._LIQUID_SAMPLE:
+            return True
+        return _sqlite.get_last_ts((ticker or "").upper(), tf) is not None
+    except Exception:                      # noqa: BLE001 — unknown: not a failure
+        return False
+
+
 def _cold_first_wait_s() -> float:
     """How long a cold request waits for its own background fetch before answering the warming 503 (2026-11-28).
 
@@ -7177,9 +7191,13 @@ def fetch_with_validation(
     def _record(source, payload, clean, valid):
         if payload or not clean:
             _scb.record_attempt(source, success=valid)
+        elif _empty_is_suspect(ticker, tf):
+            # (review of #3111) during RTH a clean EMPTY answer for a symbol that HAS stored rows here, or is in the
+            # always-liquid sample, is not "no bars": it is how a provider answering empty-for-everything looks.
+            _scb.record_attempt(source, success=False)
 
     # Primary: Massive
-    if _scb.is_ok("massive"):
+    if _scb.try_probe("massive"):
         try:
             payload, _clean = _ask(lambda: _fetch_intraday_massive(ticker, tf, bars))
             valid = (validate_for(payload) if validate_for
@@ -7198,7 +7216,7 @@ def fetch_with_validation(
         _note_provider_fault()       # breaker open: the source was never asked
 
     # FMP — intraday timeframes only
-    if tf in ("1", "5", "15", "30", "60") and _scb.is_ok("fmp"):
+    if tf in ("1", "5", "15", "30", "60") and _scb.try_probe("fmp"):
         try:
             payload, _clean = _ask(lambda: _fetch_intraday_fmp(ticker, tf, bars))
             valid = (validate_for(payload) if validate_for
@@ -7219,7 +7237,7 @@ def fetch_with_validation(
         _note_provider_fault()       # breaker open: the source was never asked
 
     # yfinance fallback (split-adjusted, includes premarket)
-    if _scb.is_ok("yfinance"):
+    if _scb.try_probe("yfinance"):
         try:
             payload, _clean = _ask(lambda: _fetch_intraday_yfinance(ticker, tf, bars))
             valid = (validate_for(payload) if validate_for
