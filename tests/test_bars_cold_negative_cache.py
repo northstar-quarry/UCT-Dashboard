@@ -82,6 +82,7 @@ def env(monkeypatch):
     monkeypatch.setattr(bars_fetch, "_yf_daily_in_backoff", lambda t: False)
     monkeypatch.setattr(scb, "_attempts", {}, raising=False)
     monkeypatch.setattr(scb, "is_ok", lambda s, now=None: True)
+    monkeypatch.setattr(scb, "try_probe", lambda s, now=None: True, raising=False)   # a fetch's gate (#3111)
     monkeypatch.delenv("FMP_API_KEY", raising=False)
     # The router: ZZQXV is in no list we hold (production state for a typo).
     monkeypatch.setattr(bars, "_CARRIED", frozenset({"AAPL", "XYZ"}))
@@ -199,6 +200,7 @@ def test_a_massive_404_IS_an_answer(env):
 def test_an_INTRADAY_fetch_with_the_massive_breaker_open_is_not_an_answer(env, monkeypatch):
     """The breaker skips Massive entirely — it was never asked, so "nothing" proves nothing."""
     monkeypatch.setattr(scb, "is_ok", lambda s, now=None: s != "massive")
+    monkeypatch.setattr(scb, "try_probe", lambda s, now=None: s != "massive", raising=False)   # no probe slot either
     assert _get("ZZQXV", tf="5").status_code == 503
     env.pool.drain()
     assert _get("ZZQXV", tf="5").status_code == 503
