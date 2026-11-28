@@ -97,6 +97,15 @@ _INDEX: list[dict] = []       # [{sym, name, name_lc, type, exch}]
 _BY_SYM: dict[str, dict] = {}
 _BUILT_AT: float = 0.0
 _BUILDING = False
+#: (2026-11-28) the snapshot layout: 2 = rows carry Massive's RAW type ("mt": CS, ADRC, PFD, WARRANT, ...). A snapshot of
+#: an older layout is loaded for search at once but counts as stale, so the pod rebuilds it (and `common_stocks` is empty
+#: until that build lands: never a guess from the normalised "stock" label, which also covers units, warrants, rights
+#: and preferreds).
+SNAPSHOT_V = 2
+_SNAP_V = 0
+#: Massive's raw types of an operating company's common share (the breadth universe's population,
+#: breadth_server_universe.TYPES)
+COMMON_TYPES = frozenset({"CS", "ADRC"})
 
 
 def _friendly_exchange(mic: str) -> str:
@@ -269,6 +278,8 @@ def _collect_rows() -> list[dict]:
             "name": (name or "").strip(),
             "type": _TYPE_LABEL.get(asset_type, "stock"),
             "exch": exch or (prev or {}).get("exch", ""),
+            # Massive's raw type code (None for a row no reference answer typed: the cap_universe fallback)
+            "mt": (str(ref.get("type") or "").strip().upper() or None) if ref else (prev or {}).get("mt"),
             # Retained (spec §2.2), not yet exposed through search()'s public
             # row shape below — available for a future consumer (S4, an
             # entity-detail endpoint) without a second Massive fetch.
@@ -340,7 +351,7 @@ def _collect_rows() -> list[dict]:
 def build_index() -> int:
     """(Re)build the in-memory index + write the disk snapshot. Returns row count.
     Serialized — concurrent callers coalesce onto the first build."""
-    global _INDEX, _BY_SYM, _BUILT_AT, _BUILDING
+    global _INDEX, _BY_SYM, _BUILT_AT, _BUILDING, _SNAP_V
     with _LOCK:
         if _BUILDING:
             return len(_INDEX)
@@ -358,12 +369,13 @@ def build_index() -> int:
             _INDEX = rows
             _BY_SYM = by_sym
             _BUILT_AT = time.time()
+            _SNAP_V = SNAPSHOT_V
         try:
             tmp = _SNAP_PATH + ".tmp"
             with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump({"built_at": _BUILT_AT,
+                json.dump({"built_at": _BUILT_AT, "v": SNAPSHOT_V,
                            "rows": [{"s": r["sym"], "n": r["name"], "t": r["type"],
-                                     "e": r["exch"], "eid": r.get("entity_id")} for r in rows]},
+                                     "e": r["exch"], "eid": r.get("entity_id"), "mt": r.get("mt")} for r in rows]},
                           fh, separators=(",", ":"))
             os.replace(tmp, _SNAP_PATH)
         except Exception as e:
@@ -376,7 +388,7 @@ def build_index() -> int:
 
 
 def _load_snapshot() -> bool:
-    global _INDEX, _BY_SYM, _BUILT_AT
+    global _INDEX, _BY_SYM, _BUILT_AT, _SNAP_V
     try:
         with open(_SNAP_PATH, "r", encoding="utf-8") as fh:
             data = json.load(fh)
@@ -384,7 +396,7 @@ def _load_snapshot() -> bool:
         # key at all; every existing snapshot on disk keeps loading exactly
         # as before, just with entity_id=None until the next rebuild.
         rows = [{"sym": r["s"], "name": r["n"], "name_lc": (r["n"] or "").lower(),
-                 "type": r["t"], "exch": r["e"], "entity_id": r.get("eid")}
+                 "type": r["t"], "exch": r["e"], "entity_id": r.get("eid"), "mt": r.get("mt")}
                 for r in (data.get("rows") or [])]
         if not rows:
             return False
@@ -392,6 +404,7 @@ def _load_snapshot() -> bool:
             _INDEX = rows
             _BY_SYM = {r["sym"]: r for r in rows}
             _BUILT_AT = float(data.get("built_at") or 0.0)
+            _SNAP_V = int(data.get("v") or 1)
         logger.info("[ticker_search_index] loaded %d rows from snapshot", len(rows))
         return True
     except FileNotFoundError:
@@ -404,7 +417,7 @@ def _load_snapshot() -> bool:
 def start_background_build() -> None:
     """Load the disk snapshot instantly, then (re)build in a daemon thread if it's
     missing or stale. Also arms a daily refresh loop. Call once at web startup."""
-    fresh = _load_snapshot() and (time.time() - _BUILT_AT) < _REFRESH_TTL
+    fresh = _load_snapshot() and (time.time() - _BUILT_AT) < _REFRESH_TTL and _SNAP_V >= SNAPSHOT_V
 
     def _loop():
         if not fresh:
@@ -427,6 +440,48 @@ def start_background_build() -> None:
 
 def ready() -> bool:
     return bool(_INDEX)
+
+
+_COMMON_CACHE: dict = {"key": None, "body": None, "ready": False}
+
+
+def common_stocks_encoded() -> tuple[bytes, bool]:
+    """(the JSON bytes of `common_stocks()`, ready?) built ONCE per index build (review of #3079, M1): a hit serves the
+    cached bytes, never a copy of the index, two filters, a sort and a JSON encode of thousands of symbols."""
+    with _LOCK:
+        key = (_BUILT_AT, _SNAP_V, len(_INDEX))
+        if _COMMON_CACHE["key"] == key and _COMMON_CACHE["body"] is not None:
+            return _COMMON_CACHE["body"], _COMMON_CACHE["ready"]
+    body = common_stocks()
+    enc = json.dumps(body, separators=(",", ":")).encode("utf-8")
+    with _LOCK:
+        _COMMON_CACHE.update({"key": key, "body": enc, "ready": bool(body["ready"])})
+    return enc, bool(body["ready"])
+
+
+def common_stocks() -> dict:
+    """(2026-11-28, the speed rig's ticker pool) every symbol Massive types as an operating company's common share
+    (raw CS / ADRC: COMMON_TYPES), with its exchange label: {"ready", "built_at", "count", "rows": [[sym, exch], ...],
+    "other": [symbols Massive typed as anything else]}. Served through `common_stocks_encoded` (cached per build).
+    ⛔ Not ready (no rows) until the index was built in this layout (SNAPSHOT_V): a row typed only "stock" by the old
+    snapshot may be a unit, a warrant, a right or a preferred, and is never answered as a common share."""
+    with _LOCK:
+        rows = list(_INDEX)
+        v, at = _SNAP_V, _BUILT_AT
+    if v < SNAPSHOT_V or not rows:
+        return {"ready": False, "built_at": at or None, "count": 0, "rows": [], "other": []}
+    out, other = [], []
+    for r in rows:
+        mt = r.get("mt") or ""
+        if mt in COMMON_TYPES:
+            out.append([r["sym"], r.get("exch") or ""])
+        elif mt:
+            # POSITIVELY typed as something else (a fund, a unit, a preferred, ...): a reader may drop those from its
+            # own list, never a symbol the index merely lacks a type for
+            other.append(r["sym"])
+    out.sort()
+    other.sort()
+    return {"ready": True, "built_at": at, "count": len(out), "rows": out, "other": other}
 
 
 def contains(sym: str) -> bool:

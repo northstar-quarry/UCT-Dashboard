@@ -18,8 +18,10 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import Sheet from '../../components/mobile/Sheet'
 import FieldError from '../../components/ui/FieldError'
 import Input from '../../components/ui/Input'
+import Select from '../../components/ui/Select'
 import UIcon from '../../components/ui/UIcon'
 import { DENSITIES, DENSITY_LABELS, PANEL_COUNTS, boardSnapshot, renameBoard } from './boardModel'
+import { arrangementOf, arrangementsFor } from './boardLayout'
 import { FUNCTIONS, FUNCTION_GROUPS, flagOn } from './functions'
 import { STARTER_BOARDS } from './starterBoards'
 import { defaultStockBoard } from './stockBoards'
@@ -89,7 +91,7 @@ export default function BoardTabsChrome({
   apiRef, addBlockRef = null, layout, syms, layoutStatus, library, libraryWritable = true, save, setGroupSym, saveLibrary,
   isPhone = false, box = null, status = null, editing = false, onEditing,
   onAddBlock, onOpenStarter, onOpenStock, onOpenSaved, onNotice, onCurrent,
-  onCount, onDensity, onUndoClose, hasRevert = false, onRevert, onVersions, onBoards, onRecents,
+  onCount, onArrangement, onDensity, onUndoClose, hasRevert = false, onRevert, onVersions, onBoards, onRecents,
   zoom = false, onShowAll,
 }) {
   const tabs = useBoardTabs({ layout, syms, layoutStatus, library, save, setGroupSym })
@@ -346,10 +348,16 @@ export default function BoardTabsChrome({
               {PANEL_COUNTS.map((n) => (
                 <button key={n} type="button" className={`${styles.btn} ${count === n ? styles.btnOn : ''}`}
                   aria-pressed={count === n} onClick={() => onCount?.(n)}
-                  aria-label={`Show ${n} panel${n === 1 ? '' : 's'}`} aria-keyshortcuts={`Alt+Shift+${n}`}
-                  title={`Show ${n} panel${n === 1 ? '' : 's'} (Alt+Shift+${n})`} data-testid={`terminal-count-${n}`}>{n}</button>
+                  aria-label={`Show ${n} panel${n === 1 ? '' : 's'}`} aria-keyshortcuts={n <= 4 ? `Alt+Shift+${n}` : undefined}
+                  title={`Show ${n} panel${n === 1 ? '' : 's'}${n <= 4 ? ` (Alt+Shift+${n})` : ''}`} data-testid={`terminal-count-${n}`}>{n}</button>
               ))}
             </div>
+          )}
+          {!isPhone && arrangementsFor(count).length > 1 && (
+            <Select className={styles.select} value={arrangementOf(layout).id} aria-label="Arrangement"
+              title="How the panels are arranged" data-testid="terminal-arrangement"
+              options={arrangementsFor(count).map((a) => ({ value: a.id, label: a.label }))}
+              onChange={(e) => onArrangement?.(e.target.value)} />
           )}
           {!isPhone && (
             <div className={styles.seg} role="group" aria-label="Density">

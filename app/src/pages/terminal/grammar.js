@@ -9,7 +9,7 @@
 // ⛔ PURE. No React, no fetch. Everything here is table-driven-tested in grammar.test.js.
 import { BY_CODE, ABSENT, isCode } from './functions'
 import { applyArgs, argsEcho } from './args'
-import { MAX_VISIBLE } from './boardModel'
+import { AUTO_VISIBLE } from './boardModel'
 import { money, planAlert } from './alertModel'
 import { STOCK_BOARDS, STOCK_BOARD_WORD, defaultStockBoard, findStockBoard, stockBoardCommand } from './stockBoards'
 
@@ -156,7 +156,7 @@ export const ADDRESS_PREFIXES = Object.freeze([
 export const BOARD_RULE = 'BOARD GP opens the focused panel\'s list (MOST, the screener, RRG) as a board of price '
   + 'charts, one name per panel; any per-security function works (BOARD DES, BOARD CN). Name the list '
   + 'instead: BOARD GP NVDA AMD MSFT TSLA, BOARD GP W:3 (a watchlist) or BOARD GP FLAGGED. A board '
-  + `shows ${MAX_VISIBLE} panels at a time: a longer list opens its first ${MAX_VISIBLE} and Next / Previous page `
+  + `shows ${AUTO_VISIBLE} panels at a time: a longer list opens its first ${AUTO_VISIBLE} and Next / Previous page `
   + 'through the rest, and every name not on screen is named. Back to my layout returns your own board.'
 /** Ready-made stock boards (stockBoards.js). Every board named here is read from the list. */
 export const STOCK_BOARD_RULE = `${stockBoardCommand(defaultStockBoard())} opens a ready-made stock board for that ticker: `
@@ -189,7 +189,7 @@ export function argShape(code) {
 /** The echo for `BOARD FUNC …`: what list, as what, and — for a typed list longer than a board —
  *  that it opens the first page and pages through the rest (never "these 6 fit on a board"). */
 export const BOARD_SHAPE = 'BOARD FUNC [TICKERS | W:id | FLAGGED]'
-const BOARD_PAGE_SIZE = MAX_VISIBLE   // one name per visible panel (boardModel)
+const BOARD_PAGE_SIZE = AUTO_VISIBLE   // one name per visible panel (boardModel)
 function describeBoard(cmd) {
   const fn = BY_CODE[cmd.code]
   const as = `a board of ${cmd.code}${fn ? ` (${fn.label})` : ''}`

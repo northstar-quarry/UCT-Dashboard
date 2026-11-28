@@ -31,7 +31,9 @@ from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by 
 
 CHART = {"sym": "NVDA", "tf": "D"}
 ACCEPTS = ["note.by", "offer", "script"]
-TABLE_REQUEST = "Show a table in the corner with the ATR and the ATR percent"
+# ⭐ E105 (2026-11-28): a LABEL, not a table: a formula holds a chart table (`set_table`), so "table" takes the formula
+# turn first; a label is still something only a script draws
+TABLE_REQUEST = "Show a label in the corner with the ATR and the ATR percent"
 FORMULA_REQUEST = "Mark when the close is above its 50 day average"
 GOOD = "//@version=5\nindicator(\"ATR table\", overlay=true)\nplot(ta.atr(14), \"ATR\")\n"
 WRONG_VERSION = GOOD.replace("version=5", "version=6")
@@ -62,10 +64,19 @@ DECLINE = env(0, [], disposition="unsupported", reply="A formula cannot draw a t
 # ═══ 1. who gets a script turn ═══════════════════════════════════════════
 
 def test_the_words_that_only_a_script_can_hold():
-    for words in (TABLE_REQUEST, "add a dashboard", "put a label on each new high", "draw a trend line", "mark zones with a box",
+    for words in (TABLE_REQUEST, "put a label on each new high", "draw a trend line", "mark zones with a box",
                   "Fibonacci levels", "a zigzag", "pivot points from the prior day", "write me a pine script"):
         assert sc.wants_script(words), words
     for words in (FORMULA_REQUEST, "Plot a 21 EMA", "RSI 14 with levels at 30 and 70", "Stochastic", "", None):
+        assert not sc.wants_script(words), words
+
+
+def test_a_table_takes_the_formula_turn_first():
+    """⭐⭐ E105 (2026-11-28): a formula holds a chart table (`set_table`, `authoring/tables.js`), so a table or a
+    dashboard is not a script word: the formula turn runs first and a script is tried only if it declines. Found live:
+    the w19 trend table went straight to Pine, whose intraday request the chart refused, while the formula built it."""
+    for words in ("Show a trend table for the 1 hour, 4 hour, daily and weekly 20 EMA", "add a dashboard",
+                  "show a table of the last 5 closes"):
         assert not sc.wants_script(words), words
 
 
@@ -160,7 +171,7 @@ def test_when_the_script_declines_too_its_own_reason_is_the_answer(conv, clean_e
 
 def test_a_script_the_assistant_declines_is_said_in_its_words(conv, clean_env, model, lane):
     model([writes(disposition="unsupported", reply="This engine has no earnings data, so a table of earnings cannot be built.")])
-    r = ask(conv, "Show a table of the last four earnings")
+    r = ask(conv, "Show a label of the last four earnings")
     assert r["ok"] is False and r["gate"] == sc.DECLINED_GATE and r["disposition"] == "unsupported"
     assert r["reason"] == "This engine has no earnings data, so a table of earnings cannot be built."
 

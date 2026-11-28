@@ -139,7 +139,7 @@ const ARG_SAMPLE = {
   groupName: 'XLK',
   unvolSide: 'DOWN', unvolMin: '3X',
   shortRank: 'FLOAT',
-  oiSide: 'P',
+  oiSide: 'P', gexDte: '0DTE', dpView: 'TODAY',
   tideScope: 'ETFS',
   seasMeasure: 'AVG',
   cotMarketName: 'GOLD', anlgCount: '7', insView: 'CLUSTER',

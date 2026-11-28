@@ -197,8 +197,8 @@ describe('the command line drives the focused panel', () => {
 
   it('a door function navigates to its existing surface', async () => {
     renderAt('/terminal')
-    await type('DP')
-    expect(screen.getByTestId('where').textContent).toBe('/dark-pool')
+    await type('LIVE')
+    expect(screen.getByTestId('where').textContent).toBe('/live-massive')
   })
 
   it('V13: a surface function EMBEDS the page in the panel (panel-set id), with a Full page link', async () => {
@@ -335,10 +335,11 @@ describe('a crashed panel can be retried (audit lane C, 2026-10-08)', () => {
 })
 
 describe('the command line: doors, deep links, addresses, history', () => {
-  it('NVDA GEX opens Options Flow ON its GEX view for that ticker', async () => {
+  it('NVDA GEX is a board panel now (C8), and stays in the terminal', async () => {
     renderAt('/terminal')
     await type('NVDA GEX')
-    expect(screen.getByTestId('where').textContent).toBe('/options-flow?view=gex&ticker=NVDA')
+    expect(await screen.findByTestId('stub-Gex')).toHaveTextContent('Gex:NVDA')
+    expect(screen.getByTestId('where').textContent).toMatch(/^\/terminal(\?|$)/)
   })
 
   it('a door that needs an argument says so instead of navigating to a broken URL', async () => {

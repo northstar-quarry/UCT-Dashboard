@@ -36,7 +36,9 @@ DAILY = {"sym": "NVDA", "tf": "D"}
 FIVE_MIN = {"sym": "NVDA", "tf": "5"}
 ACCEPTS = ["note.by", "offer", "script"]
 HEAD = '//@version=5\nindicator("x", overlay=true)\n'
-YESTERDAY_WORDS = "Show a table with yesterday's high and yesterday's low"
+# ⭐ E105 (2026-11-28): a LABEL, not a table: "table" takes the formula turn first now (a formula holds a chart
+# table, `set_table`); a label is still something only a script draws, so these requests stay on the script lane
+YESTERDAY_WORDS = "Show a label with yesterday's high and yesterday's low"
 #: what the assistant wrote live: the chart's own symbol on the chart's own timeframe
 OWN_DAILY = HEAD + 'pdh = request.security(syminfo.tickerid, "D", high[1])\npdl = request.security(syminfo.tickerid, "D", low[1])\nplot(pdh)\nplot(pdl)\n'
 WITHOUT = HEAD + "plot(high[1])\nplot(low[1])\n"
@@ -243,14 +245,14 @@ def test_no_recipe_of_UCT_s_own_is_sent_back_on_any_chart_it_is_asked_on(conv, c
 
 def test_a_read_the_member_asked_for_is_kept_with_no_second_call(conv, clean_env, model, lane):
     client = model([writes(WEEKLY)])
-    r = ask(conv, "Show a table with the 10 week moving average")
+    r = ask(conv, "Show a label with the 10 week moving average")
     assert r["ok"] is True and len(client.calls) == 1 and r["script"]["pine"] == WEEKLY
     assert r["script"]["waits_for_the_bar"] is True                 # the FACT still rides the answer: the window says what it means
 
 
 def test_an_unsure_read_is_kept_with_no_second_call(conv, clean_env, model, lane):
     client = model([writes(WEEKLY)])
-    r = ask(conv, "Show a table with a smooth average")
+    r = ask(conv, "Show a label with a smooth average")
     assert r["ok"] is True and len(client.calls) == 1 and r["script"]["pine"] == WEEKLY
 
 

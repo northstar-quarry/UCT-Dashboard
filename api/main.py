@@ -11324,6 +11324,43 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[startup] fund holders (N-PORT) catch-up registration failed (non-fatal): {e}")
 
+        # DILU / PUBR nightly pre-warm (gap audit R6, 2026-11-28; api/services/records_prewarm.py): the UCT 20 and
+        # the stocks members follow, read from the SEC and the four agencies once a night so a member's first open
+        # is a held answer. DARK: every entry returns at once unless RECORDS_PREWARM_ENABLED=1. Daily at 01:40 ET,
+        # inside scan_period's quiet span, stopping when it ends; its place is kept on disk so a run a restart kills
+        # resumes, and the catch-up (a boot job after FTD's 2,400 s, and a 05:50 retry) starts it when behind.
+        _boot_mark("records-prewarm")
+        try:
+            def _records_prewarm_job(source):
+                from api.services import records_prewarm as _rp
+                fn = _rp.run_scheduled if source == "daily" else _rp.catch_up
+                print(f"[scheduler] records pre-warm ({source}): {fn()}")
+
+            from datetime import datetime as _rp_dt, timedelta as _rp_td
+            from api.services import records_prewarm as _rp_mod
+            _scheduler.add_job(
+                _records_prewarm_job, kwargs={"source": "daily"},
+                trigger=CronTrigger(hour=_rp_mod.RUN_AT_ET[0], minute=_rp_mod.RUN_AT_ET[1], timezone=_ET),
+                id="records_prewarm_daily", max_instances=1, replace_existing=True, coalesce=True,
+                misfire_grace_time=1800,
+            )
+            _scheduler.add_job(
+                _records_prewarm_job, kwargs={"source": "boot"}, trigger="date",
+                run_date=_rp_dt.now(_ET) + _rp_td(seconds=_rp_mod.CATCHUP_BOOT_DELAY_S),
+                id="records_prewarm_catchup_boot", max_instances=1, replace_existing=True,
+                misfire_grace_time=3600,
+            )
+            _scheduler.add_job(
+                _records_prewarm_job, kwargs={"source": "retry"},
+                trigger=CronTrigger(hour=_rp_mod.CATCHUP_AT_ET[0], minute=_rp_mod.CATCHUP_AT_ET[1], timezone=_ET),
+                id="records_prewarm_catchup", max_instances=1, replace_existing=True, coalesce=True,
+                misfire_grace_time=1800,
+            )
+            print(f"[startup] records pre-warm scheduled -- daily 01:40 ET, catch-up {_rp_mod.CATCHUP_BOOT_DELAY_S}s "
+                  f"after boot and 05:50 ET (dark unless {_rp_mod.FLAG}=1)")
+        except Exception as e:
+            print(f"[startup] records pre-warm registration failed (non-fatal): {e}")
+
         # OSCR RICH / OSCR CHEAP (2026-11-22): the highest and lowest IV rank across the options log, built once
         # an evening from the summary files the IVH store already mirrors (api/services/research/iv_rank_leaders.py).
         # Daily at 20:45 ET: after the 16:30 log and its screen build, inside scan_period's quiet span (from 20:15

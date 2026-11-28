@@ -21,7 +21,7 @@ import {
   stockBoardTicker, stockBoardsProblems, stockTicker,
 } from './stockBoardModel'
 import {
-  COMPAT_CHANNELS, DEFAULT_LAYOUT, MAX_CHANNELS, MAX_VISIBLE, addChannel, applyChannelSym, channelSyms, emptyLibrary, isCompatChannel,
+  COMPAT_CHANNELS, DEFAULT_LAYOUT, MAX_CHANNELS, AUTO_VISIBLE, addChannel, applyChannelSym, channelSyms, emptyLibrary, isCompatChannel,
   isLinkable, normalizeLayout, openBoard, panelChannel, panelSym, readLayout, saveBoard, serializeLayout, setCount as countOf,
 } from './boardModel'
 import { BY_CODE, FUNCTIONS, isCode } from './functions'
@@ -59,9 +59,9 @@ describe('the shipped list: every stock board is checked against the registry', 
     expect(stockBoardsProblems()).toEqual([])
   })
 
-  it.each(STOCK_BOARDS.map((b) => [b.name, b]))('%s: 1 to MAX_VISIBLE codes, each a registered per-stock panel with no flag and no door', (_n, b) => {
+  it.each(STOCK_BOARDS.map((b) => [b.name, b]))('%s: 1 to AUTO_VISIBLE codes, each a registered per-stock panel with no flag and no door', (_n, b) => {
     expect(b.codes.length).toBeGreaterThanOrEqual(1)
-    expect(b.codes.length).toBeLessThanOrEqual(MAX_VISIBLE)
+    expect(b.codes.length).toBeLessThanOrEqual(AUTO_VISIBLE)
     for (const code of b.codes) {
       // Independently of the module under test: the registry and the importer table.
       const fn = FUNCTIONS.find((f) => f.code === code)
@@ -182,7 +182,7 @@ describe('the check can fail: each rule against a fixture that must', () => {
     ['a market-wide code', { codes: ['HILO'] }, /HILO is market-wide/],
     ['another market-wide code', { codes: ['CAL'] }, /CAL is market-wide/],
     ['a door out of the terminal', { codes: ['RES'] }, /outside the terminal/],
-    ['a per-stock door (gamma exposure opens a page)', { codes: ['GEX'] }, /outside the terminal/],
+    ['a per-stock door (compare opens a page)', { codes: ['CMP'] }, /outside the terminal/],
     ['a flagged code', { codes: ['TECH'] }, /behind the researchTechnicalTabEnabled flag/],
     ['a flagged depth panel', { codes: ['ERX'] }, /flag/],
     ['a flagged options panel', { codes: ['OMON'] }, /flag/],

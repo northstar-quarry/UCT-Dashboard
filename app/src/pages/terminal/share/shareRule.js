@@ -93,6 +93,8 @@ const CLASS_CODES = {
     // GRP is PCHG's changes joined with the RS rank and the confluence board for one group: UCT's
     // own analytics over licensed prices (and flow), so it is not shared by default.
     'GRP',
+    // GEX (C8): UCT's gamma arithmetic over the licensed Massive options chain (register rows T-77, N-10).
+    'GEX',
     // CAP: SEC share counts valued at UCT's stored (licensed) closes, a UCT calculation. CIQ: UCT's pattern engine
     // over licensed daily bars. NHNL: breadth counts over licensed prices, like H52 (2026-11-28).
     'CAP', 'CIQ', 'NHNL'],
@@ -106,6 +108,8 @@ const CLASS_CODES = {
     // taken from third-party earnings-call transcripts. SHINT, SHRTS: FINRA short interest and short
     // volume licensed through the market-data vendor for display to members (register rows T-93, T-94).
     'ERNS', 'CEOS', 'SHINT', 'SHRTS',
+    // DP (C8): off-exchange prints from the SIP through Massive, shown as stored (register rows T-30, T-31: R / LA).
+    'DP',
     // DLST: the delisted registry, the market-data provider's reference data (names, dates, sectors) as it came
     // (2026-11-28).
     'DLST'],
