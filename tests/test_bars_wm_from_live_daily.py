@@ -1006,3 +1006,41 @@ def test_control_an_undeclared_ratio_inside_the_band_reads_as_the_same_basis(sto
     daily, adj = _seed_three_for_two(monkeypatch, declared=False)
     out = bars_fetch._fmt_sqlite_bars(bars_sqlite.get_bars("AAA", "W", 400), "W", "AAA")
     assert out[-1]["o"] != adj[-1]["o"]                # the band alone cannot tell a 3:2 split (documented)
+
+
+# ── review of #3070: a declared split counts only inside the compared period's span (dated after its first day, on or
+# before today); the metadata holds up to 40 HISTORICAL splits, and an old in-band one kept a partial tail that moved ──
+def _seed_moved_week(monkeypatch, splits):
+    """A week that genuinely moved +50% (Mon open 100 .. Fri open 150) and a stored W tail that is FRIDAY'S BAR ALONE
+    (open 150): the opens differ by exactly 1/1.5, a 3:2's ratio. `splits`: the declared splits in the metadata."""
+    from api.services import bars_sanitize
+    days = _sessions_through(date(2026, 11, 13), 60)
+    daily = [{"t": d.isoformat(), "o": 100.0, "h": 101.0, "l": 99.0, "c": 100.0, "v": 1000} for d in days]
+    week = [("2026-11-16", 100.0), ("2026-11-17", 112.5), ("2026-11-18", 125.0), ("2026-11-19", 137.5),
+            ("2026-11-20", 150.0)]
+    daily += [{"t": t, "o": o, "h": o + 2.0, "l": o - 1.0, "c": o + 1.0, "v": 1000} for t, o in week]
+    bars_sqlite.put_bars("AAA", "D", daily, date_tf=True)
+    weeks = [dict(w) for w in bars_fetch._resample_weekly_iso(daily)]
+    fri = daily[-1]
+    weeks[-1] = {"t": "2026-11-20", "o": fri["o"], "h": fri["h"], "l": fri["l"], "c": fri["c"], "v": fri["v"]}
+    bars_sqlite.put_bars("AAA", "W", weeks, date_tf=True)
+    monkeypatch.setattr(bars_sanitize, "_meta_cached", lambda t: {"ipo": None, "splits": splits})
+    return bars_fetch._fmt_sqlite_bars(bars_sqlite.get_bars("AAA", "W", 400), "W", "AAA")
+
+
+def test_an_old_declared_3_for_2_never_keeps_a_partial_tail_that_moved_by_its_ratio(store, monkeypatch, clock):
+    clock(2026, 11, 21, 12, 0)
+    out = _seed_moved_week(monkeypatch, [("2019-06-03", 1.5), ("2014-02-10", 4 / 3)])
+    assert out[-1]["o"] == 100.0 and out[-1]["v"] == 5000, "an OLD split kept a corrupt partial-period tail"
+
+
+def test_a_split_declared_for_a_future_date_is_not_in_the_span(store, monkeypatch, clock):
+    clock(2026, 11, 21, 12, 0)
+    out = _seed_moved_week(monkeypatch, [("2026-12-15", 1.5)])
+    assert out[-1]["o"] == 100.0
+
+
+def test_a_3_for_2_dated_inside_the_period_is_still_another_basis(store, monkeypatch, clock):
+    clock(2026, 11, 21, 12, 0)
+    out = _seed_moved_week(monkeypatch, [("2026-11-18", 1.5)])
+    assert out[-1]["o"] == 150.0, "a split inside the period was read as the same basis"
