@@ -13,6 +13,7 @@ import path from 'node:path'
 import { describe, it, expect } from 'vitest'
 import CATALOG from './pineDataCatalog.json'
 import COMMITTED from './ast/formulaDataReads.json'
+import COMMITTED_UCT from './ast/formulaDataReadsUct.json'
 import { EVENT_FIELDS } from './pineEvents.js'
 import { FINANCIAL_TIMEFRAMES, financialReadOf } from './pineFinancial.js'
 import { BREADTH_SPELLINGS, BREADTH_DAILY_WITNESS } from './pineBreadth.js'
@@ -80,6 +81,10 @@ describe('the formula data vocabulary', () => {
     for (const r of derived) expect(r.charts.length, r.ticker).toBeGreaterThan(0)
   })
   it('the grammar reads the same entries (`parse.js::FORMULA_DATA_READS`)', () => {
-    expect(Object.keys(FORMULA_DATA_READS).sort()).toEqual(COMMITTED.reads.map((r) => r.ticker).sort())
+    // ⭐ Unit 2: the two generated halves (this file's and the server registry's, `formula_data_reads_uct.py`)
+    const both = [...COMMITTED.reads, ...COMMITTED_UCT.reads].map((r) => r.ticker)
+    expect(new Set(both).size, 'a ticker in both halves').toBe(both.length)
+    expect(Object.keys(FORMULA_DATA_READS).sort()).toEqual(both.sort())
+    for (const r of COMMITTED_UCT.reads) expect(r.venue, r.ticker).toBe('bars')
   })
 })

@@ -140,8 +140,11 @@ FORMULA_DATA_READS_PATH = (PATCH_SCHEMA_PATH.parent.parent.parent / "engine" / "
 @functools.lru_cache(maxsize=1)
 def formula_data_reads() -> Dict[str, Dict[str, Any]]:
     """``{ticker: entry}`` of the formula data vocabulary, read once."""
-    doc = json.loads(FORMULA_DATA_READS_PATH.read_text(encoding="utf-8"))
-    return {r["ticker"]: r for r in doc.get("reads") or []}
+    out: Dict[str, Dict[str, Any]] = {}
+    # ⭐ Unit 2: and UCT's own breadth / regime / sentiment series (``formula_data_reads_uct``), on the bars path
+    for path in (FORMULA_DATA_READS_PATH, FORMULA_DATA_READS_PATH.with_name("formulaDataReadsUct.json")):
+        out.update({r["ticker"]: r for r in json.loads(path.read_text(encoding="utf-8")).get("reads") or []})
+    return out
 
 
 @functools.lru_cache(maxsize=1)

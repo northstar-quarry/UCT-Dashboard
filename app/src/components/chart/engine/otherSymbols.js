@@ -1428,7 +1428,9 @@ export function formulaDataReadsOf(def) {
   if (!def || isPineOriginDoc(def) || !def.meta || !Array.isArray(def.meta[FORMULA_DATA_READS_META])) return []
   const inTree = new Set(symTickersOf(def))
   return [...new Set(def.meta[FORMULA_DATA_READS_META].map(String))]
-    .filter((t) => Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, t) && inTree.has(t)).sort()
+    // ⭐ Unit 2: a `bars` read (UCT's own breadth series) is fetched like any symbol; only a supplied read is vouched
+    .filter((t) => Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, t) && FORMULA_DATA_READS[t].venue !== 'bars'
+      && inTree.has(t)).sort()
 }
 /** The document as the Pine lane's own decision reads it: its vouched reads, each with the venue the vocabulary names
  *  (`@event` for a financial or corporate-events read, `USI` for a breadth read). ONE decision for both doors. */

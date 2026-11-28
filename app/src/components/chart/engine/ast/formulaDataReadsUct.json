@@ -1,0 +1,500 @@
+{
+  "_": "E106 Unit 2 (2026-11-28): UCT's own breadth, regime and sentiment series a FORMULA may read, each a daily series served by /api/bars/<symbol> (one value per session, the 4:30pm ET snapshot) and read as sym(<symbol>, close) on a daily chart. GENERATED from api/services/breadth_symbols.py (SYMBOLS) by api/services/formula_data_reads_uct.py (--write / --check); never hand-typed.",
+  "reads": [
+    {
+      "ticker": "UCTA10",
+      "family": "uct_breadth",
+      "field": "pct_above_10sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 10-Day MA (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTA100",
+      "family": "uct_breadth",
+      "field": "pct_above_100sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 100-Day MA (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTA150",
+      "family": "uct_breadth",
+      "field": "pct_above_150sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 150-Day MA (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTA20",
+      "family": "uct_breadth",
+      "field": "pct_above_20sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 20-Day MA (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTA200",
+      "family": "uct_breadth",
+      "field": "pct_above_200sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 200-Day MA (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTA40",
+      "family": "uct_breadth",
+      "field": "pct_above_40sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 40-Day MA (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTA5",
+      "family": "uct_breadth",
+      "field": "pct_above_5sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 5-Day MA (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTA50",
+      "family": "uct_breadth",
+      "field": "pct_above_50sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 50-Day MA (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTAAII",
+      "family": "uct_breadth",
+      "field": "aaii_spread",
+      "period": null,
+      "venue": "bars",
+      "words": "AAII Bull-Bear Spread (the AAII survey as UCT records it, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTAD",
+      "family": "uct_breadth",
+      "field": "adv_decline_cum",
+      "period": null,
+      "venue": "bars",
+      "words": "Advance/Decline Line (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTATH",
+      "family": "uct_breadth",
+      "field": "new_ath",
+      "period": null,
+      "venue": "bars",
+      "words": "New All-Time Highs (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTD20W",
+      "family": "uct_breadth",
+      "field": "down_20pct_5d",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 20%+ in 5 Days (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTD25M",
+      "family": "uct_breadth",
+      "field": "down_25pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 25%+ in a Month (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTD25Q",
+      "family": "uct_breadth",
+      "field": "down_25pct_quarter",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 25%+ in a Quarter (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTD4",
+      "family": "uct_breadth",
+      "field": "down_4pct_today",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 4%+ Today (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTD50M",
+      "family": "uct_breadth",
+      "field": "down_50pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 50%+ in a Month (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTEW",
+      "family": "uct_breadth",
+      "field": "rsp_spy_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "Equal-Weight vs Cap-Weight (RSP/SPY) (UCT's calculation from the two funds' closes, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTEXP",
+      "family": "uct_breadth",
+      "field": "uct_exposure",
+      "period": null,
+      "venue": "bars",
+      "words": "UCT Exposure Rating (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTFG",
+      "family": "uct_breadth",
+      "field": "cnn_fear_greed",
+      "period": null,
+      "venue": "bars",
+      "words": "CNN Fear & Greed Index (CNN's index as UCT records it, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTHS",
+      "family": "uct_breadth",
+      "field": "breadth_score",
+      "period": null,
+      "venue": "bars",
+      "words": "UCT Breadth Health Score (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTHVC",
+      "family": "uct_breadth",
+      "field": "hvc_52w",
+      "period": null,
+      "venue": "bars",
+      "words": "High-Volume Closes (52W Vol Hi) (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTMC",
+      "family": "uct_breadth",
+      "field": "mcclellan_osc",
+      "period": null,
+      "venue": "bars",
+      "words": "McClellan Oscillator (Raw) (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTMD",
+      "family": "uct_breadth",
+      "field": "magna_down",
+      "period": null,
+      "venue": "bars",
+      "words": "Momentum Down (13% in 34 Days) (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTMU",
+      "family": "uct_breadth",
+      "field": "magna_up",
+      "period": null,
+      "venue": "bars",
+      "words": "Momentum Up (13% in 34 Days) (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTNA",
+      "family": "uct_breadth",
+      "field": "adv_decline",
+      "period": null,
+      "venue": "bars",
+      "words": "Net Advancers (Daily) (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTNH",
+      "family": "uct_breadth",
+      "field": "new_52w_highs",
+      "period": null,
+      "venue": "bars",
+      "words": "New 52-Week Highs (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTNH20",
+      "family": "uct_breadth",
+      "field": "new_20d_highs",
+      "period": null,
+      "venue": "bars",
+      "words": "New 20-Day Highs (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTNL",
+      "family": "uct_breadth",
+      "field": "new_52w_lows",
+      "period": null,
+      "venue": "bars",
+      "words": "New 52-Week Lows (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTNL20",
+      "family": "uct_breadth",
+      "field": "new_20d_lows",
+      "period": null,
+      "venue": "bars",
+      "words": "New 20-Day Lows (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTNRH",
+      "family": "uct_breadth",
+      "field": "near_52w_high",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Within 5% of 52W High (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTPC",
+      "family": "uct_breadth",
+      "field": "cboe_putcall",
+      "period": null,
+      "venue": "bars",
+      "words": "CBOE Put/Call Ratio (Cboe's ratio as UCT records it, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTPH",
+      "family": "uct_breadth",
+      "field": "hi_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks at 52-Week Highs (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTPL",
+      "family": "uct_breadth",
+      "field": "lo_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks at 52-Week Lows (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTR10",
+      "family": "uct_breadth",
+      "field": "ratio_10day",
+      "period": null,
+      "venue": "bars",
+      "words": "10-Day Up/Down Ratio (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTR5",
+      "family": "uct_breadth",
+      "field": "ratio_5day",
+      "period": null,
+      "venue": "bars",
+      "words": "5-Day Up/Down Ratio (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTS2",
+      "family": "uct_breadth",
+      "field": "stage2_count",
+      "period": null,
+      "venue": "bars",
+      "words": "Stage 2 Uptrend Count (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTS4",
+      "family": "uct_breadth",
+      "field": "stage4_count",
+      "period": null,
+      "venue": "bars",
+      "words": "Stage 4 Downtrend Count (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTSC",
+      "family": "uct_breadth",
+      "field": "iwm_qqq_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "Small-Cap vs Nasdaq (IWM/QQQ) (UCT's calculation from the two funds' closes, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTU20W",
+      "family": "uct_breadth",
+      "field": "up_20pct_5d",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 20%+ in 5 Days (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTU25M",
+      "family": "uct_breadth",
+      "field": "up_25pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 25%+ in a Month (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTU25Q",
+      "family": "uct_breadth",
+      "field": "up_25pct_quarter",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 25%+ in a Quarter (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTU4",
+      "family": "uct_breadth",
+      "field": "up_4pct_today",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 4%+ Today (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTU50M",
+      "family": "uct_breadth",
+      "field": "up_50pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 50%+ in a Month (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTUV",
+      "family": "uct_breadth",
+      "field": "up_vol_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "Up/Down Volume Ratio (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "UCTXR",
+      "family": "uct_breadth",
+      "field": "atr_ext_7",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks >7x ATR Extended (50MA) (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    }
+  ]
+}
