@@ -14252,6 +14252,36 @@
     "CVR",
     "FRD"
    ]
+  },
+  {
+   "id": "cloud/46199231566-1/COV-def-dd-arrows",
+   "at": "2026-11-28T22:58:01+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SKYX",
+    "BTLN",
+    "MATH",
+    "LPA",
+    "BIOT",
+    "VMRK",
+    "SOGP",
+    "MNSB",
+    "CMND",
+    "APXC",
+    "SRTM",
+    "ENRD",
+    "IPHX"
+   ]
+  },
+  {
+   "id": "cloud/46199231566-1/COV-def-tabs",
+   "at": "2026-11-28T22:58:01+00:00",
+   "source": "cloud",
+   "tickers": [
+    "DBGI",
+    "KPET",
+    "STRR"
+   ]
   }
  ]
 }
