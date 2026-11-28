@@ -37,7 +37,7 @@ def test_health_and_ready_return_serving_identity():
     health_fn = next(r.endpoint for r in app.routes
                      if getattr(r, "path", None) == "/api/health")
     from api.services import bars_boot_warm
-    bars_boot_warm._reset_for_tests(enabled=False)      # warm-up done: the ready answer (its gate: test_bars_boot_warm)
+    bars_boot_warm._reset_for_tests(enabled=False)      # warm-up state is only reported (never a gate: test_bars_boot_warm)
     payload = health_fn()
     assert payload["service"] == "bars-api"
     assert payload["alive"] is True

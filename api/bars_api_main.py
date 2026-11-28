@@ -258,7 +258,7 @@ async def _lifespan(app: FastAPI):
     if bars_api_roles.elect() == "follower":
         bars_api_roles.start_follower_services(_start_background_work)
         from api.services import bars_boot_warm
-        bars_boot_warm.start(None)     # the page cache is shared: a follower's own pass is short; ready after it
+        bars_boot_warm.start(None)     # the page cache is shared: a follower's own pass is short (background)
         _log.info("[bars-api] serving tier UP (follower) - /api/bars + /api/bars-history")
         yield
         return
@@ -277,9 +277,9 @@ def _start_background_work() -> None:
     _install = threading.Thread(target=_ensure_local_db_installed, daemon=True,
                                 name="bars-api-boot-install")
     _install.start()
-    # ⭐ Boot warm-up (api/services/bars_boot_warm.py): `/api/health` answers 503 until the hot set's pages are read
-    # once, so the first member request after a restart is as fast as the hundredth. Bounded (install wait <= 60 s,
-    # reads <= 45 s): a restart is ready far inside the 600 s healthcheck window.
+    # ⭐ Boot warm-up (api/services/bars_boot_warm.py), in the BACKGROUND from process start: the hottest tickers x
+    # D/5 first, so the first member requests after a restart meet a warm cache. Bounded (install wait <= 60 s,
+    # reads <= 45 s). It never gates /api/health (that would hard-down a volume service on every deploy).
     from api.services import bars_boot_warm
     bars_boot_warm.start(_install)
     bars_boot_warm.start_hotset_persist()
@@ -433,17 +433,18 @@ def _build_app() -> FastAPI:
                 "role": bars_api_roles.role(), "pid": os.getpid(), "workers": bars_api_roles.workers(),
                 "swap_refused": bars_api_roles.SWAP_REFUSALS[0]}
 
+    def _warm_state():
+        from api.services import bars_boot_warm
+        return {k: v for k, v in bars_boot_warm.STATE.items() if not k.startswith("_")}
+
     @app.get("/api/health")
     def health():
-        # ⭐ READY ONLY AFTER THE BOOT WARM-UP (bars_boot_warm): Railway's deploy healthcheck polls this path and
-        # switches traffic on the first 200, so a cold page cache never meets the first member request. 503 while
-        # warming (bounded; the body says what is warming). `/internal/health` stays the liveness answer.
-        from fastapi.responses import JSONResponse
-        from api.services import bars_boot_warm
+        # ⛔⛔ NEVER GATED (review of #3105, H1): bars-api has a VOLUME, so Railway stops the old container before the
+        # new one is healthy; a not-ready answer here makes every deploy/restart HARD-DOWN and the edge then breaks
+        # every bars read to web (the 2026-07-26 3-minute outage). 200 at once, always; the boot warm-up
+        # (bars_boot_warm) runs in the background from process start and its state is only REPORTED here.
         body = _health()
-        body["warm"] = {k: v for k, v in bars_boot_warm.STATE.items() if not k.startswith("_")}
-        if not bars_boot_warm.ready():
-            return JSONResponse(body, status_code=503, headers={"Retry-After": "2"})
+        body["warm"] = _warm_state()
         return body
 
     @app.get("/internal/health")
@@ -452,7 +453,7 @@ def _build_app() -> FastAPI:
 
     @app.get("/api/ready")
     def ready():
-        return {"ready": True, "service": "bars-api", "pending": []}
+        return {"ready": True, "service": "bars-api", "pending": [], "warm": _warm_state()}   # observability only
 
     @app.get("/api/coverage")
     def coverage(_svc: dict = Depends(require_bars_service)):

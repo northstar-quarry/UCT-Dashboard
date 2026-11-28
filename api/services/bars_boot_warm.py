@@ -1,19 +1,18 @@
-"""bars-api boot warm-up: the FIRST member request after a restart is as fast as the hundredth.
+"""bars-api boot warm-up: the first member requests after a restart meet a warm cache.
 
-⭐ WHY (2026-11-28, capacity bench on Railway). The first request after boot paid a cold page cache:
+⭐ WHY (2026-11-28, capacity bench on Railway). The first request after boot paid a cold start:
 `bars;desc="sqlite";dur=221.3` for a D 600 read that takes ~2 ms warm. The owner's bar is "every request instant, the
-first one included". So before this process reports ready (`/api/health` 200, which Railway's deploy healthcheck
-waits for before it switches traffic), it:
-  1. waits (bounded) for the boot install check: a full R2 install can take many minutes, and the healthcheck window
-     must never be spent on it, so a long install means "ready now, warm later" (`skipped`);
-  2. pre-reads the HOT SET's recent rows: the tickers members viewed most recently (persisted locally every few
-     minutes by the leader, `persist_hotset`), else a fixed liquid list, x the first-paint tfs, through the real
-     `bars_sqlite` reads (`get_bars` + `series_meta`): their pages land in the OS page cache, which every process on
-     the volume shares;
-  3. runs the real serve path once per tf for the top tickers (code paths, the per-process memory cache).
-Bounded: at most WARM_BUDGET_S of reading (default 45 s) after at most WARM_WAIT_INSTALL_S of waiting (60 s), so a
-rollback restart is ready well inside the 600 s healthcheck window. Off with BARS_API_WARMUP=0 (ready at once).
-Never raises; a failure marks the process ready and logs why.
+first one included". So from PROCESS START, in the background, this:
+  1. serves the top few hot tickers x D/5/W once through the real serve path (code paths + the memory cache), then
+  2. pre-reads the HOT SET (the tickers members viewed most recently, persisted on the volume every few minutes by the
+     leader, `persist_hotset`; else a fixed liquid list) through the real `bars_sqlite` reads (`get_bars` +
+     `series_meta`): every ticker x D/5 FIRST (what members open first), then every ticker x the other first-paint tfs.
+     The pages land in the OS page cache, which every process on the volume shares.
+⛔⛔ It NEVER gates `/api/health` (review of #3105, H1): bars-api has a volume, so Railway stops the old container
+before the new one is healthy, and a not-ready health answer hard-downs every deploy. The state is only REPORTED (the
+health and /api/ready bodies). Bounded: install wait <= WARM_WAIT_INSTALL_S (60 s), reads <= WARM_BUDGET_S (45 s);
+with BARS_API_WORKERS > 1 it yields between tickers so serving workers keep the CPU. Off with BARS_API_WARMUP=0.
+Never raises; a failure ends the pass and logs why.
 """
 from __future__ import annotations
 
@@ -34,6 +33,7 @@ WARM_TICKERS = int(os.environ.get("BARS_API_WARMUP_TICKERS", "300") or 300)
 WARM_TFS = (("D", 600), ("5", 1199), ("W", 600), ("15", 1199), ("60", 1199), ("1", 1199))
 #: How many of the top tickers also run the full serve path (memory cache + code paths).
 WARM_SERVE_TOP = 3
+WARM_SERVE_MAX_S = 5.0
 #: The liquid names a member opens first, when no hot set has been recorded yet on this volume.
 DEFAULT_HOT = ("SPY", "QQQ", "IWM", "DIA", "AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "AVGO",
                "NFLX", "PLTR", "SMH", "XLK", "XLF", "COIN", "MSTR")
@@ -41,6 +41,19 @@ DEFAULT_HOT = ("SPY", "QQQ", "IWM", "DIA", "AAPL", "MSFT", "NVDA", "AMZN", "META
 STATE = {"done": not WARM_ENABLED, "skipped": None if WARM_ENABLED else "disabled", "tickers": 0, "pairs": 0,
          "rows": 0, "served": 0, "seconds": None, "source": None}
 _lock = threading.Lock()
+
+
+#: With several serving processes, the warm pass sleeps this long between tickers (it holds the GIL only for a few
+#: ms per ticker): a small CPU share, so the workers serving members are not slowed.
+WARM_YIELD_S = 0.02
+
+
+def _yield_s() -> float:
+    try:
+        from api.services import bars_api_roles
+        return WARM_YIELD_S if (bars_api_roles.workers() or 1) > 1 else 0.0
+    except Exception:  # noqa: BLE001
+        return 0.0
 
 
 def ready() -> bool:
@@ -85,7 +98,8 @@ def hot_tickers(n: int) -> tuple[list, str]:
 
 
 def run(install_thread: Optional[threading.Thread] = None, clock=time.monotonic) -> dict:
-    """The warm-up (call once, off the event loop). Marks the process ready when it ends, whatever happens."""
+    """The warm-up (call once, off the event loop, in the background). Marks it done when it ends, whatever happens;
+    "done" is reported, never a gate."""
     t0 = clock()
     try:
         if not WARM_ENABLED:
@@ -99,32 +113,42 @@ def run(install_thread: Optional[threading.Thread] = None, clock=time.monotonic)
         tickers, source = hot_tickers(WARM_TICKERS)
         STATE["source"] = source
         deadline = clock() + WARM_BUDGET_S
-        for i, t in enumerate(tickers):
-            if clock() >= deadline:
-                STATE["skipped"] = "budget %.0f s reached after %d of %d tickers" % (WARM_BUDGET_S, i, len(tickers))
-                break
-            for tf, n in WARM_TFS:
-                try:
-                    rows = bars_sqlite.get_bars(t, tf, n)
-                    bars_sqlite.series_meta(t, tf)
-                    STATE["rows"] += len(rows or ())
-                    STATE["pairs"] += 1
-                except Exception:  # noqa: BLE001 - a missing series is simply not warm
-                    pass
-            STATE["tickers"] = i + 1
+        pause = _yield_s()
+        # 1. the top few, through the full serve path (memory cache + code paths): what members open first
         try:
             from api.routers.bars import serve_bars
             for t in tickers[:WARM_SERVE_TOP]:
                 for tf, n in WARM_TFS[:3]:
-                    if clock() >= deadline + 10:
+                    if clock() - t0 > WARM_SERVE_MAX_S:      # a serve that went to a vendor: the row reads come first
                         break
                     try:
                         serve_bars(t, tf, n, warm=1)
                         STATE["served"] += 1
-                    except BaseException:  # noqa: BLE001 - incl. a follower's LeaderOnly: warm-up is best effort
-                        pass
-        except Exception:  # noqa: BLE001
+                    except BaseException as e:  # noqa: BLE001 - incl. a follower's LeaderOnly: best effort
+                        if isinstance(e, (KeyboardInterrupt, SystemExit)):
+                            raise
+        except ImportError:
             pass
+        # 2. every hot ticker's rows: D/5 for all first (hottest first), then the other first-paint tfs
+        seen = set()
+        for tfs in (WARM_TFS[:2], WARM_TFS[2:]):
+            for i, t in enumerate(tickers):
+                if clock() >= deadline:
+                    STATE["skipped"] = "budget %.0f s reached in tfs %s after %d of %d tickers" % (
+                        WARM_BUDGET_S, "/".join(tf for tf, _ in tfs), i, len(tickers))
+                    return STATE
+                for tf, n in tfs:
+                    try:
+                        rows = bars_sqlite.get_bars(t, tf, n)
+                        bars_sqlite.series_meta(t, tf)
+                        STATE["rows"] += len(rows or ())
+                        STATE["pairs"] += 1
+                    except Exception:  # noqa: BLE001 - a missing series is simply not warm
+                        pass
+                seen.add(t)
+                STATE["tickers"] = len(seen)
+                if pause:
+                    time.sleep(pause)
         return STATE
     except Exception as e:  # noqa: BLE001
         STATE["skipped"] = "warm-up failed: %s: %s" % (type(e).__name__, e)
