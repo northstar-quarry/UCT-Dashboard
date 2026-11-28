@@ -2,10 +2,10 @@
  "populations": {
   "capture": {
    "scripts": 1046,
-   "admitted": 845,
+   "admitted": 838,
    "runtimeLane": 233,
    "hostLane": 323,
-   "refused": 289,
+   "refused": 282,
    "coreOnly": 51
   },
   "committed": {
@@ -116,44 +116,6 @@
     "realtime-state",
     "request-other",
     "ternary"
-   ]
-  },
-  {
-   "capture": "advanced-custom-multi-ma-signals-emasmavwmavwap-rddt-1d-2026-11-15",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "conditional-ta",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "if-block",
-    "obj:table",
-    "realtime-state",
-    "reassign",
-    "request-other",
-    "ternary",
-    "var"
-   ]
-  },
-  {
-   "capture": "advanced-custom-multi-ma-signals-emasmavwmavwap-spy-1d-2026-11-15",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "conditional-ta",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "if-block",
-    "obj:table",
-    "realtime-state",
-    "reassign",
-    "request-other",
-    "ternary",
-    "var"
    ]
   },
   {
@@ -10790,66 +10752,6 @@
   },
   {
    "capture": "vw-req-extended-own-spy-1d-2026-11-20",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "core",
-    "realtime-state",
-    "request-other",
-    "ternary"
-   ]
-  },
-  {
-   "capture": "vw-request-htf-alignment-qqq-1d-2026-11-18",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "core",
-    "realtime-state",
-    "request-other",
-    "ternary"
-   ]
-  },
-  {
-   "capture": "vw-request-htf-alignment-spy-1d-2026-10-02",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "core",
-    "realtime-state",
-    "request-other",
-    "ternary"
-   ]
-  },
-  {
-   "capture": "vw-request-htf-alignment-spy-1d-2026-11-18",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "core",
-    "realtime-state",
-    "request-other",
-    "ternary"
-   ]
-  },
-  {
-   "capture": "vw-request-htf-alignment-spy-5-2026-10-02",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "core",
-    "realtime-state",
-    "request-other",
-    "ternary"
-   ]
-  },
-  {
-   "capture": "vw-request-htf-alignment-spy-60-2026-10-02",
    "lane": null,
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
