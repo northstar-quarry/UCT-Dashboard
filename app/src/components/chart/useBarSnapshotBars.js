@@ -381,6 +381,9 @@ export function useBarSnapshotBars({
     const tail = snap.developing?.t ?? (snap.bars.length ? snap.bars[snap.bars.length - 1].t : null)
     const f = expectedFormingBar(resolvedTf, serverNow(), { session: showExtended ? 'extended' : 'rth' })
     if (f != null && typeof tail === 'number' && tail < f) return true
+    // ⛔ (review of #3058) a LIVE GAP (the push stream skipped a bucket: its old forming bar sealed as a row, the buckets
+    // between missing) is not current until the key answers: never a gapped or stale-sealed paint at the press
+    if (snap.liveGapFrom != null) return true
     // ⛔ (review of #3063) ...and a forming bar of the CURRENT bucket last written more than DEV_STALE_MS ago (a kept 60m
     // copy read at 10:35, pressed at 11:20): the bucket as it was then, not now. ⛔ No "the stream is live" exemption: the
     // stream's PAIR status says nothing about THIS key (a D chart streams sym:1 for its own fold and the frames go to the

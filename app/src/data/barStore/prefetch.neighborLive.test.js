@@ -16,8 +16,14 @@
 //       AHEAD pairs; a row leaving is released; clear() releases all; a hidden page subscribes none
 //   L2b ...only while the member navigates: TAIL_ACTIVE_MS after the last selection change they are released
 //   L3  the page cap: at most NEIGHBOR_LIVE_MAX_KEYS keys ride the stream as a neighbour (the store's watchLive)
+//   W1  a watch asks nothing at its start (a press-time watch must not cost a tail per press of a scan; the kept key's one
+//       tail ask is the dwell's, ChartWidget)
+//   W2  a live gap on a watched key (the push opened a later bucket, the buckets between missing) asks once, and the key is
+//       not displayable until the answer (never a gapped paint)
 //   K1  (P2) store.keepKey: the habitual timeframes' keeps pin a key with NO stream and no request, at most
 //       HABIT_KEEP_MAX_KEYS a page, refcounted
+//   L3b (P3) the front chart's habitual timeframes (`front: true`) have FRONT_LIVE_KEYS places beyond that cap
+//   L1e (P3) a front-watched key the server sheds (no frame ever): today's rule, the switch asks (never shown short)
 //   L4  (review of #2721) a live re-sort (the same selection) never changes the rows on the stream (it would reconnect the
 //       chart's own stream); a press does
 //   L5  (review, LOW) the page turning hidden, or the session ending, mid-window releases them within LIVE_RECHECK_MS
@@ -139,6 +145,18 @@ describe('L: a next row the push stream has kept current through the roll is sho
     vi.setSystemTime(at(10, 1, 0) + 500)
     expect(w.pf.peekDisplayable('AAA', '1')).toBe(false)
     hold.clear()
+    w.store.dispose()
+  })
+
+  it('L1e a front-watched key the server sheds (no frame ever): the #2708 rule, the switch asks', async () => {
+    vi.setSystemTime(at(10, 0, 50))
+    const w = await boot('ok')
+    await warmNext(w, ['AAA'])
+    const off = w.store.watchLive(w.k('AAA'), { front: true })      // on the stream as the front chart's, never delivered
+    expect(off.refused).toBeFalsy()
+    vi.setSystemTime(at(10, 1, 0) + 500)
+    expect(w.pf.peekDisplayable('AAA', '1'), 'a shed key was shown without the closed minute').toBe(false)
+    off()
     w.store.dispose()
   })
 
@@ -268,6 +286,37 @@ describe('L2: the hold puts the rows ahead on the stream, bounded', () => {
     w.store.dispose()
   })
 
+  it('W1 a watch asks nothing at its start (front or row)', async () => {
+    vi.setSystemTime(at(10, 0, 50))
+    const w = await boot('ok')
+    await warmNext(w, ['AAA', 'BBB'])
+    const a0 = callsOf(w, 'AAA').length, b0 = callsOf(w, 'BBB').length
+    const offF = w.store.watchLive(w.k('AAA'), { front: true })
+    const offR = w.store.watchLive(w.k('BBB'))
+    await serve(w, 100)
+    expect(callsOf(w, 'AAA').length - a0, 'a front watch asked at its start').toBe(0)
+    expect(callsOf(w, 'BBB').length - b0, 'a row-ahead watch asked').toBe(0)
+    offF(); offR()
+    w.store.dispose()
+  })
+
+  it('W2 a live gap on a watched key asks once, and the key is not displayable until that answer', async () => {
+    vi.setSystemTime(at(10, 0, 50))
+    const w = await boot('ok')
+    await warmNext(w, ['AAA'])
+    const off = w.store.watchLive(w.k('AAA'), { front: true })
+    await serve(w, 100)
+    vi.setSystemTime(at(10, 3, 5))
+    const n0 = callsOf(w, 'AAA').length
+    w.stream.emit('AAA', '1', frame('AAA', T(10, 3), 10.9, at(10, 3, 4)))   // the stream opens 10:03; 10:01-10:02 missing
+    expect(w.store.peek(w.k('AAA'))?.liveGapFrom, 'the push left a live gap').toBeTruthy()
+    expect(w.pf.peekDisplayable('AAA', '1'), 'a gapped copy displayable').toBe(false)
+    await tick(5)
+    expect(callsOf(w, 'AAA').length - n0, 'the gap asked once').toBe(1)
+    off()
+    w.store.dispose()
+  })
+
   it('K1 keepKey pins with no stream and no request, at most HABIT_KEEP_MAX_KEYS a page, refcounted', async () => {
     vi.setSystemTime(at(10, 0, 50))
     const w = await boot('ok')
@@ -286,6 +335,20 @@ describe('L2: the hold puts the rows ahead on the stream, bounded', () => {
     const k6 = w.store.keepKey(w.k('K6'))
     expect(k6.refused).toBeFalsy()
     for (const f of [...offs.slice(1), k6]) f()
+    w.store.dispose()
+  })
+
+  it('L3b the front chart keys have FRONT_LIVE_KEYS places beyond the rows cap; past them, refused', async () => {
+    vi.setSystemTime(at(10, 0, 50))
+    const w = await boot('ok')
+    const { FRONT_LIVE_KEYS } = await import('./index')
+    expect(FRONT_LIVE_KEYS).toBe(2)
+    const rows = ['A1', 'A2', 'A3', 'A4'].map((s) => w.store.watchLive(w.k(s)))
+    expect(w.store.watchLive(w.k('A5')).refused, 'a fifth row').toBe(true)
+    const fr = ['F1', 'F2'].map((s) => w.store.watchLive(w.k(s), { front: true }))
+    expect(fr.map((f) => !!f.refused), 'the front chart keys').toEqual([false, false])
+    expect(w.store.watchLive(w.k('F3'), { front: true }).refused, 'a third front key').toBe(true)
+    for (const f of [...rows, ...fr]) f()
     w.store.dispose()
   })
 

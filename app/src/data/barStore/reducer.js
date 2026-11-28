@@ -490,7 +490,17 @@ function finalize(prev, next, ctx) {
       && n.developing.src !== DEV_SRC.SERVER && n.developing.src !== DEV_SRC.LOCAL
       && (!prev.developing || prev.developing.t !== n.developing.t) && n.bars.length) {
     const g = liveGapStart(n, n.bars[n.bars.length - 1].t, n.developing.t)
-    if (g != null) n.liveGapFrom = g
+    // ⛔ (review of #3084, HIGH) THE PUSH-SEALED OLD FORMING ROW: a held copy's developing bar B that NO push fed (a server
+    // answer's or a restored copy's, or one last written before B ended) is sealed by the first push of B+1 as a CLOSED
+    // row with its PARTIAL values; liveGapStart(B, B+1) finds no gap, the status reads current, and the press painted the
+    // stale B, then jumped. B itself is the first bucket to re-read: the kick asks from it, and the holds apply.
+    const pd = prev.developing
+    const sealedPartial = !!pd && finite(pd.t) && pd.t < n.developing.t
+      && (pd.src === DEV_SRC.SERVER || pd.src === DEV_SRC.LOCAL || !(finite(pd.rev) && pd.rev >= bucketEnd(pd.t, n) * 1000))
+      // (a bucket the server VOUCHED for through its end is complete as held: a thin name's quiet bucket, liveGapStart's rule)
+      && !(finite(n.verifiedThrough) && n.verifiedThrough >= bucketEnd(pd.t, n))
+    const from = sealedPartial ? (g != null ? Math.min(g, pd.t) : pd.t) : g
+    if (from != null) n.liveGapFrom = from
   }
   n.deltaFrom = computeDeltaFrom(n)
   // ⛔ A LOCAL HOLE OLDER THAN THE DELTA START IS NEVER RE-READ by a since= delta (it asks only
