@@ -758,3 +758,19 @@ test('PM14 (red first; follow-up of #3055) a board whose chart keys do not resol
   expect(hosts.created['chart-4a'] || 0, 'a board with an unresolved chart key was mounted').toBe(0)
 }, 60000)
 
+test('PM16 (red first; review of #3089) a warm still pending with nothing in flight (a cache or lake wait) is passed over: the next board goes before its deadline', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  try {
+    const adv = async (ms) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+    // TWO's D warm waits (no request out: inflight() stays 0); INTRA's 5m warm answers
+    warms.answer = (keys) => ((keys || []).some((k) => /_D$/.test(k)) ? new Promise(() => {}) : (keys || []).map(() => ({ gen: 1 })))
+    localStorage.setItem('uct.boardKeepAlive.k', '3')
+    mount('2', { premount: true })
+    await adv(10)
+    for (let i = 0; i < 6; i++) await adv(1700)   // ~10 s: inside the 15 s deadline
+    expect(warms.calls.some((c) => c.keys.some((k) => /_D$/.test(k))), 'NON-VACUITY: TWO was asked first').toBe(true)
+    expect(hosts.created['chart-5a'], 'a pending warm held the next board').toBe(1)
+    expect(hosts.created['chart-1'] || 0).toBe(0)
+  } finally { vi.useRealTimers() }
+}, 40000)
+

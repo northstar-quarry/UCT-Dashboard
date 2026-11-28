@@ -3551,8 +3551,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
         // budget); the board mounts on a LATER step, once every key answered. A shed or failed warm: the board is left
         // alone (its first show is a normal mount and fetches as one).
         let w = warmsRef.current.get(id)
-        // (follow-up of #3055) a warm past its deadline is a failed one: that board alone is left alone
-        if (w && w.state === 'warming' && Date.now() - w.at > PREMOUNT_WARM_DEADLINE_MS) w.state = 'failed'
+        // (follow-up of #3055) a failed warm (its own deadline timer, below, or a shed answer): that board alone is left alone
         if (w && w.state === 'failed') { warmsRef.current.delete(id); blocked.add(id); continue }
         // (follow-up of #3055) a board still warming is passed over, never waited on: the next board may go meanwhile
         if (w && w.state === 'warming') continue
