@@ -37,29 +37,35 @@ vi.mock('./charts/useListSubscribeEnabled', () => ({ default: () => false }))
 
 const { default: Watchlists } = await import('./Watchlists')
 
-const List = ({ id, syms, tf }) => (
-  <ChartsSymContext.Provider value={{ sym: 'TSLA', setSym: () => {}, tf, tfs: [tf] }}>
+const List = ({ id, syms, tf, sym }) => (
+  <ChartsSymContext.Provider value={{ sym, setSym: () => {}, tf, tfs: [tf] }}>
     <div data-testid={id}>
       <Watchlists embedded pickList="__scan__" pickName={id} scanSymbols={syms} colStorageKey={`uct.test.${id}`} listView={{ type: 'scanner', color: 'A', key: id }} />
     </div>
   </ChartsSymContext.Provider>
 )
-const Board = ({ tfA = 'D', withB = true }) => (
+const Board = ({ tfA = 'D', withB = true, sym = 'TSLA' }) => (
   <MemoryRouter>
     <AuthContext.Provider value={{ user: { id: 1, role: 'admin' } }}>
-      <List id="A" syms={['NVDA', 'TSLA', 'AMD', 'AAPL']} tf={tfA} />
-      {withB ? <List id="B" syms={['MSFT', 'TSLA', 'CRM', 'ADBE']} tf="D" /> : null}
+      <List id="A" syms={['NVDA', 'TSLA', 'AMD', 'AAPL']} tf={tfA} sym={sym} />
+      {withB ? <List id="B" syms={['MSFT', 'TSLA', 'CRM', 'ADBE']} tf="D" sym={sym} /> : null}
     </AuthContext.Provider>
   </MemoryRouter>
 )
+async function mounted() {
+  const view = render(<Board sym="NVDA" />)
+  await waitFor(() => expect(document.querySelectorAll('[data-watch-sym]').length).toBeGreaterThan(3))
+  view.rerender(<Board sym="TSLA" />)                               // the press: both lists select TSLA
+  await waitFor(() => { expect(ownerOf('AMD'), JSON.stringify(warm.urgent)).toBeTruthy(); expect(ownerOf('CRM')).toBeTruthy() })
+  return view
+}
 const ownerOf = (sym) => warm.urgent.find((c) => c.syms.includes(sym))?.owner
 
 afterEach(() => { cleanup(); warm.urgent.length = 0; warm.aborts.length = 0 })
 
 describe('two real lists over one board: urgent rows are owned per list', () => {
   it('W1 list A drops its D family: aborted as list A, never as list B', async () => {
-    const view = render(<Board />)
-    await waitFor(() => { expect(ownerOf('AMD')).toBeTruthy(); expect(ownerOf('CRM')).toBeTruthy() })
+    const view = await mounted()
     const A = ownerOf('AMD'); const B = ownerOf('CRM')
     expect(A, 'non-vacuity: two owners').not.toBe(B)
     view.rerender(<Board tfA="60" />)
@@ -67,8 +73,7 @@ describe('two real lists over one board: urgent rows are owned per list', () => 
     expect(warm.aborts.some((a) => a.owner === B), 'list B gave up rows on list A\'s change').toBe(false)
   })
   it('W2 list B unmounts: its D family is given up as list B; list A keeps its own', async () => {
-    const view = render(<Board />)
-    await waitFor(() => { expect(ownerOf('AMD')).toBeTruthy(); expect(ownerOf('CRM')).toBeTruthy() })
+    const view = await mounted()
     const A = ownerOf('AMD'); const B = ownerOf('CRM')
     view.rerender(<Board withB={false} />)
     await waitFor(() => expect(warm.aborts.some((a) => a.tf === 'D' && a.owner === B)).toBe(true))
