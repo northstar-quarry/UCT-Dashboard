@@ -115,13 +115,15 @@ const MIRROR_DEBOUNCE_MS = 120
 /** (lane C) How long after a retarget the hidden layer's feed re-renders in its own task, not idle time
  *  (boardVisibility.forwardWhileCurrent `promptUntil`), unless its chart reports first. */
 export const RETARGET_PROMPT_MS = 1500
-/** (plan 2.4, the #2997 cloud A/B: zoomed-out 4h+2h typed p100 276 -> 1143 ms with three layers) the THIRD layer steps
- *  aside while the front shows more than this many bars across, or a custom timeframe (4h / 2h / 45m: a resample of
- *  thousands of base rows per pane): a second hidden pane there competed with the front's own paint. Two layers then. */
+/** (plan 2.4, the #2997 cloud A/B: zoomed-out 4h+2h typed p100 276 -> 1143 ms with three layers) a front HEAVY for the
+ *  third layer: more than this many bars across, or a custom timeframe (4h / 2h / 45m: a resample of thousands of base
+ *  rows per pane), where a second hidden pane competed with the front's own paint. */
 export const THIRD_LAYER_MAX_SPAN = 1000
-/** Is the front heavy enough that the third layer steps aside? (its view's span, its timeframe) */
-/** (P1) The measured fallback: a heavy front drops to ONE hidden pane. OFF: a heavy front keeps both (owner, 2026-11-28). */
+/** (P1) The measured fallback: a heavy front drops to ONE hidden pane (frontTooHeavyForThird). OFF: a heavy front keeps
+ *  both (owner: memory is cheaper than slowness); turned on only if the cloud A/B (zoomed-out 4h/2h typed, cold tickers)
+ *  regresses. */
 export const HEAVY_FRONT_ONE_PANE = false
+/** Is the front heavy enough for the fallback above? (its view's span, its timeframe) */
 export function frontTooHeavyForThird(frontMeta, frontTf) {
   if (frontTf != null && customSpecOf(String(frontTf), false)) return true
   const fr = frontMeta && frontMeta.frame
@@ -240,7 +242,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     const fr = reportsRef.current[f]
     const tfPress = wantTf != null
     // (plan 2.4) the hidden layer that holds the press: one whose chart reported first, else any (its refusal says why)
-    const holdsAt = (i) => b.syms[i] === want_sym && (!tfPress || String(b.tfs[i]) === String(wantTf))
+    // (review of #3056) a SYMBOL press is held by a pane at the FRONT's timeframe: with three layers the front's own
+    // symbol can sit in a pane at a habitual timeframe beside the row ahead, and that pane is not the switch's frame
+    const holdsAt = (i) => b.syms[i] === want_sym && String(b.tfs[i]) === String(tfPress ? wantTf : b.tfs[f])
     const hid = hiddenOf(b)
     const s = hid.find((i) => holdsAt(i) && reportsRef.current[i]) ?? hid.find((i) => holdsAt(i)) ?? hid[0]
     const want = !fr ? null : tfPress ? { press: 'tf', sym: want_sym, tf: String(wantTf), ext: fr.ext, settings: set, cutoff: cut || null, anchor: anch || null }
