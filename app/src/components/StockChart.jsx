@@ -9567,6 +9567,8 @@ function StockChartBody({
     // (owner, 2026-11-27) the date box's anchor: an intraday chart reads the window ending at the date (the key the
     // switch's range-at-date request prepared: chart/viewDate.js)
     viewWindow: _anchorViewWindow,
+    // (review of #3081) ...and on D/W/M the date itself: a chart at a date is never painted short of it (useBarSnapshotBars)
+    anchorDate: anchorWidth > 0 && !replayCutoff ? anchorDate : null,
     compareSymbol, backgroundWarm, deepWarm, barsOverride, barsOverridePending, _liveSane, _sessQ,
     _gridQ, instFetcher, fetchDepth, _fpBars, _fullTarget, _pinnedFull, _deepFirstPaint,
     _overlayActive, barCount, _depthKey, _fpDwellReady, _setFpDwellReady, _intradayDeepArmed,

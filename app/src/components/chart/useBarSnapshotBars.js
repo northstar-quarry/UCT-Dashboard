@@ -125,8 +125,21 @@ function lastDailyBarInsane(arr) {
  *  hand-off's own budget (HANDOFF_HANG_MS, hooks/handoffBudget.js), one number for both. */
 export const TF_SWITCH_EMPTY_HOLD_MS = HANDOFF_HANG_MS
 
+/** (review of #3081) A dated D/W/M key's held rows start after the date (`dateUnix`: its day, unix seconds) while its deep
+ *  history is still due (store.deepPending): short of the date, more coming. Never throws. */
+function _datedShort(store, key, dateUnix) {
+  if (!Number.isFinite(dateUnix)) return false
+  try {
+    const first = store.peek?.(key)?.bars?.[0]?.t
+    if (!Number.isFinite(first) || first <= dateUnix + 43200) return false
+    return !!store.deepPending?.(key)
+  } catch { return false }
+}
+
 export function useBarSnapshotBars({
   sym, resolvedTf, _barsTf, _econId, showExtended, isIntraday, breadthSeries, replayCutoff, viewWindow = null,
+  // (review of #3081) the date box's anchor ('YYYY-MM-DD'): a D/W/M chart at a date is never painted short of it
+  anchorDate = null,
   compareSymbol, backgroundWarm, deepWarm, barsOverride, barsOverridePending, _liveSane,
   // (`_intradayDeepArmed` / `_setIntradayDeepArmed` are the legacy source's; this one arms by deadline, below)
   _gridQ, instFetcher, _pinnedFull, _overlayActive, barCount,
@@ -234,9 +247,14 @@ export function useBarSnapshotBars({
   // whose tail was cut to EDGE_TAIL_BARS while its deep history (and the cover page that stands in for it) is still out
   // (network.cutShort) shows the chart's loading state, never 30 rows; it paints the moment the rows land. Still short
   // CUT_SHORT_GIVE_UP_MS later, the chart says so honestly (`error.historyShort`: "couldn't load the full history", retry).
+  // ⛔⛔ (review of #3081, the same decision) ...AND A DATED D/W/M CHART SHORT OF ITS DATE IS NEVER PAINTED AS COMPLETE: the
+  // date box's anchor on a series whose held rows start AFTER the date while its deep history is still due (more is
+  // coming) shows the same loading state and the same honest note; a young listing (nothing more coming: deepPending
+  // false) paints its earliest bars with the chart's own "No D bars at ..." note, the moment its join settles.
+  const _dateUnix = anchorDate && isDateTf(resolvedTf) ? dateLabelToUnix(String(anchorDate).slice(0, 10)) : null
   const _cutShortNow = useSyncExternalStore(
     useCallback((cb) => (key && isDateTf(resolvedTf) && store.network?.subscribeSettled ? store.network.subscribeSettled(key, cb) : () => {}), [store, key, resolvedTf]),
-    () => (key && isDateTf(resolvedTf) ? !!store.cutShort?.(key) : false),
+    () => (key && isDateTf(resolvedTf) ? (!!store.cutShort?.(key) || _datedShort(store, key, _dateUnix)) : false),
     () => false,
   )
   const _cutShort = _cutShortNow && !_hasOverride && !replayCutoff

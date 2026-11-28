@@ -80,4 +80,19 @@ describe('a dated D/W/M switch needs the rows back through the date', () => {
     noteMemberView(m, 131)
     expect(flip('D', m).result.current).toBe('BBB')
   })
+
+  // (review of #3081) A YOUNG LISTING AT A DATE (listed after it): its whole history is short of any dated need
+  it('N4 a young listing at a date (300 rows), its deep join settled: shows at once', () => {
+    st.rows = 300; st.deep = false
+    expect(flip('D', at2006()).result.current).toBe('BBB')
+  })
+  it('N5 ...its deep history still due: holds, and shows the moment the join settles (nothing more coming)', async () => {
+    st.rows = 300; st.deep = true
+    const { result } = flip('D', at2006())
+    expect(result.current).toBe('AAA')
+    st.deep = false
+    await act(async () => { await vi.advanceTimersByTimeAsync(30) })
+    expect(result.current).toBe('BBB')
+  })
 })
+
