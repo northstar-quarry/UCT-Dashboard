@@ -140,7 +140,7 @@ describe('end to end through the frame', () => {
     const [blob, name] = downloadBlob.mock.calls[0]
     expect(name).toMatch(/^uct-ftd-nvda-\d{4}-\d{2}-\d{2}\.csv$/)
     const first = (await textOf(blob)).replace(/^\uFEFF/, '').split('\r\n')[0]
-    expect(first.startsWith('NVDA \u00B7 Fails to deliver (NVDA FTD),')).toBe(true)
+    expect(first).toMatch(/^"NVDA \u00B7 Fails to deliver \(one stock, or the biggest across the market\) \(NVDA FTD\)",/)   // #2983 widened the label; its comma makes the CSV quote the title
   })
 
   it('a picture this browser cannot draw is said plainly, in the same notice line', async () => {

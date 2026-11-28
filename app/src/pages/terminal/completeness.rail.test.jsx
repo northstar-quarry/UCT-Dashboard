@@ -139,7 +139,7 @@ const ARG_SAMPLE = {
   groupName: 'XLK',
   unvolSide: 'DOWN', unvolMin: '3X',
   shortRank: 'FLOAT',
-  oiSide: 'P',
+  oiSide: 'P', gexDte: '0DTE', dpView: 'TODAY',
   tideScope: 'ETFS',
   seasMeasure: 'AVG',
   cotMarketName: 'GOLD', anlgCount: '7', insView: 'CLUSTER',
@@ -152,6 +152,7 @@ const ARG_SAMPLE = {
   oscrView: 'CHEAP', ipoView: 'LOCKUP',
   ernscSeason: 'YEARAGO', ernscMetric: 'REVENUE',
   feedForm: 'DILUTION', insSide: 'SELLS', insWindow: '30D', ftdRank: 'VALUE', oicView: 'CONTRACTS',
+  lineRange: '5Y',
 }
 
 afterEach(cleanup)

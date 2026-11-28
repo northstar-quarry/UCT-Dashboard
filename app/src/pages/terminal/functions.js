@@ -215,24 +215,32 @@ export const FUNCTIONS = [
     // researchFlowTabEnabled is on; with it off it says so and offers the page doors.
     ticker: { panel: 'Flow', section: 'flow' },
     market: { door: '/options-flow', leavesTerminal: true, why: 'partner-owned page; its view routing lives in App.jsx\'s OptionsFlowRoute, which no panel can import' } },
-  { code: 'GEX', label: 'Gamma exposure', group: 'Options',
-    // GEX lives INSIDE the Options Flow page (its `gex` data mode), so it is a door — one
-    // that opens that page ON its GEX view for the ticker (App.jsx OptionsFlowRoute).
-    ticker: { door: '/options-flow?view=gex&ticker={sym}', leavesTerminal: true, why: 'GEX is a data mode inside the partner-owned Options Flow page' },
-    market: { door: '/options-flow?view=gex', leavesTerminal: true, why: 'GEX is a data mode inside the partner-owned Options Flow page' } },
+  // GEX (C8, 2026-11-28): a panel now, not a door. It reads the route the Options Flow page's GEX
+  // view reads (GET /api/gex/data, naive basis, signed in) and never imports that partner page;
+  // the page stays one click away inside the panel ("Open the full page"). Bare `GEX` is SPY, the
+  // page's own first ticker. `NVDA GEX 0DTE` / `WEEK` / `MONTH` / `ALL`: the expiry window
+  // (panels/gexModel.js). The market variant's `full` is the page on its GEX view.
+  { code: 'GEX', label: 'Gamma exposure by strike (walls, flip)', group: 'Options',
+    ticker: { panel: 'Gex', args: [{ kind: 'gexDte', prop: 'dte' }] },
+    market: { panel: 'Gex', full: '/options-flow?view=gex', args: [{ kind: 'gexDte', prop: 'dte' }] } },
   { code: 'TIDE', label: 'Market Tide (net premium)', group: 'Options',
     market: { panel: 'MarketTide', props: { offNotice: true }, full: '/options-flow' } },
   { code: 'STRS', label: 'Options strategy screens', group: 'Options',
     market: { panel: 'StrategyScreens', props: { offNotice: true }, full: '/options-flow',
               flag: 'optionsStrategyScreensEnabled' } },
   { code: 'LIVE', label: 'Live flow tape', group: 'Options',
-    market: { door: '/live-massive', leavesTerminal: true, why: 'a socket-fed tape page that owns a live stream connection per mount' } },
+    // C8 (2026-11-28): kept a door ON PURPOSE. The tape's stream is opened inside the partner-owned
+    // Live Flow page, one per mount, and no shared browser pool exists for it (lib/panelContract.js
+    // refuses the `tape` need by name). A panel would open a second connection per browser.
+    market: { door: '/live-massive', leavesTerminal: true, why: 'the live tape has no shared browser stream yet: the Live Flow page opens its own per mount, so a panel would open a second one' } },
 
-  // `NVDA DP` opens the page on that ticker: DarkPool.jsx reads `?ticker=` and opens its own
-  // ticker search on the name (wave 4, lane A: the ticker used to be refused as market-wide).
-  { code: 'DP', label: 'Dark pool prints', group: 'Options',
-    ticker: { door: '/dark-pool?ticker={sym}', leavesTerminal: true },
-    market: { door: '/dark-pool', leavesTerminal: true } },
+  // DP (C8, 2026-11-28): a panel now, not a door, over the Dark Pool page's own reads
+  // (/api/darkpool/ticker-detail + /zones for `NVDA DP`; /aggregated or /today for bare `DP`;
+  // panels/darkPoolModel.js). No market cap: the page's is Yahoo-backed. `DP 5D` / `DP TODAY`: the
+  // sessions. The page stays one click away inside the panel, and as the market variant's `full`.
+  { code: 'DP', label: 'Dark pool prints (one stock or the market)', group: 'Options',
+    ticker: { panel: 'DarkPool' },
+    market: { panel: 'DarkPool', full: '/dark-pool', args: [{ kind: 'dpView', prop: 'view' }] } },
   // `embedded` is the page's OWN prop (it already honours it inside the Options Flow page): the
   // panel header names the function, so the page drops its outer page chrome.
   { code: 'FREC', label: 'Flow record (scoreboard)', group: 'Options',
@@ -633,16 +641,18 @@ export const FUNCTIONS = [
   // reverse repo, a UCT calculation on each H.4.1 Wednesday) with its 1, 4, 13 and 52-week change and
   // two years of it, then the parts (the Fed's assets, the TGA weekly and daily, reverse repo, reserves,
   // M2, SOFR). GET /api/econ/latest + GET /api/econ/series: the econ routes' own flag and gate, answered
-  // from what the econ service already published. No argument. LIQ is not in the site's universe.
+  // from what the econ service already published. `LIQ 1Y` / `LIQ 5Y`: the net liquidity line's span (bare: two years;
+  // settings pass 2026-11-28, written back by the panel's chips). LIQ is not in the site's universe.
   { code: 'LIQ', label: 'Liquidity (Fed balance sheet, TGA, reverse repo, net liquidity)', group: 'Market',
-    market: { panel: 'Liquidity' } },
+    market: { panel: 'Liquidity', args: [{ kind: 'lineRange', prop: 'range' }] } },
   // OIL (2026-11-21): the EIA's weekly oil report. The week's crude build or draw (the econ service's own
   // weekly change, a UCT calculation from the EIA's stock figures), when it came out and the next weekly
   // report from the release calendar; each series' latest week, the week before, the change and the same
   // week a year ago; two years of crude stocks (GET /api/econ/latest and /api/econ/series: the econ routes'
-  // own flag and gate). No argument. OIL is not in the site's stock universe.
+  // own flag and gate). `OIL 1Y` / `OIL 5Y`: the crude stocks line's span (bare: two years; settings pass 2026-11-28,
+  // written back by the panel's chips). OIL is not in the site's stock universe.
   { code: 'OIL', label: 'Weekly oil report (EIA: crude, gasoline, distillate stocks, production, refining, pump prices)', group: 'Market',
-    market: { panel: 'Oil' } },
+    market: { panel: 'Oil', args: [{ kind: 'lineRange', prop: 'range' }] } },
   // FUND (2026-11-21): one company's metrics over time, point in time from its SEC filings (revenue, EPS,
   // margins, cash flow, and the valuation ratios composed with UCT's stored closes), one column per fiscal
   // quarter, and up to three more companies beside it, lined up by calendar quarter. GET /api/fundamentals/
@@ -983,10 +993,12 @@ const FUNCTION_WORDS = {
   OHIS: { keywords: ['straddle', 'expected move'] },
   OBT: { keywords: ['options backtest'] },
   FLOW: { keywords: ['options flow', 'unusual options'] },
-  GEX: { keywords: ['gamma', 'gamma exposure'] },
+  GEX: { example: 'NVDA GEX', keywords: ['gamma', 'gamma exposure', 'gex', 'gamma flip', 'gamma walls', 'dealer gamma', 'gamma by strike'],
+    note: 'Worked out from the options chain, assuming dealers are short all open interest. Bare GEX is SPY.' },
   TIDE: { keywords: ['market tide', 'net premium'] },
   LIVE: { keywords: ['live tape'] },
-  DP: { keywords: ['dark pool'] },
+  DP: { example: 'NVDA DP', keywords: ['dark pool', 'dark pool prints', 'off exchange prints', 'block prints'],
+    note: 'Large off-exchange prints only. A print does not say who bought or sold.' },
   FREC: { keywords: ['flow record', 'scoreboard'] },
   WIRE: { keywords: ['morning wire', 'premarket', 'game plan'] },
   BRD: { keywords: ['breadth', 'advance decline'] },

@@ -515,8 +515,10 @@
   border-color: var(--accent, #dcbb5e);
   background: color-mix(in srgb, var(--ut-gold) 8%, transparent);
 }
-/* (follow-up of #3033) pressed, the chart still holding the previous frame: a static dotted mark, no animation */
-.tfBtnPending { opacity: 0.7; border-style: dashed; }
+/* (follow-up of #3033) pressed, the chart still holding the previous frame: a static mark, no animation. The opacity
+   and the dotted underline survive the integrated headers (`.widgetIntegrated .tfBtn` has no border). */
+.tfBtnPending { opacity: 0.7; border-style: dashed; text-decoration: underline dotted; text-underline-offset: 3px; }
+.widgetIntegrated .tfBtnPending { opacity: 0.7; text-decoration: underline dotted; text-underline-offset: 3px; }
 .widgetIntegrated .tfBtnPending::after { opacity: 0.5; }
 
 /* ⭐ Create Indicator's RIGHT WORKSPACE DOCK (ChartPane). Open: the pane becomes

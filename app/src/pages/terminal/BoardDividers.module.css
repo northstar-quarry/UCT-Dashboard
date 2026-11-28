@@ -1,0 +1,59 @@
+/* The board's resize handles (BoardDividers.jsx). Desktop tier only: on the touch tier (<= 1024px)
+   the panels stack (TerminalShell.module.css) and there is nothing to resize. The handle is an 8px
+   strip centred on the 1px line between two panels; it shows the accent only on hover, focus or
+   while it is dragged, so a still board looks exactly as before. No animation. */
+.divider {
+  position: absolute;
+  z-index: 2;
+  touch-action: none;
+  background: transparent;
+  outline: none;
+}
+
+.col {
+  width: 8px;
+  transform: translateX(-50%);
+  cursor: col-resize;
+}
+
+.row {
+  height: 8px;
+  transform: translateY(-50%);
+  cursor: row-resize;
+}
+
+.divider::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  background: transparent;
+}
+
+.col::after {
+  width: 2px;
+}
+
+.row::after {
+  height: 2px;
+}
+
+.divider:hover::after {
+  background: var(--text-muted);
+}
+
+/* Gold only on the line being moved: focused from the keyboard, or under a drag. */
+.divider:focus-visible::after,
+.divider:active::after {
+  background: var(--accent);
+}
+
+.divider:focus-visible {
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+@media (max-width: 1024px) {
+  .divider {
+    display: none;
+  }
+}
