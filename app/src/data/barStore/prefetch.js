@@ -775,10 +775,22 @@ export function createPrefetch(o = {}) {
     if (!dev || !Number.isFinite(dev.t) || _deviceHeld(s)) return false
     const p = parseKey(key)
     if (!p || p.window || !isIntradayTf(p.tf)) return false
-    const f = expectedFormingBar(p.tf, now(), { session: session(showExtended) === 'eth' ? 'extended' : 'rth' })
+    const ext = session(showExtended) === 'eth'
+    let f = expectedFormingBar(p.tf, now(), { session: ext ? 'extended' : 'rth' })
+    // (review of #3077, LOW) the session's OPENING bucket is forming too (expectedFormingBar answers null until it completes)
+    if (f == null) {
+      const o = _sessionOpenUnix(now(), ext)
+      const span = (Number(p.tf) || 0) * 60
+      if (o != null && span > 0 && now() / 1000 < o + span) f = o
+    }
     if (f == null || dev.t < f) return false
     if (S().network?.subscribed?.(key)) return false
     if (_pushState(key, showExtended)) return false
+    // ⛔ (review of #3077, HIGH) THE SWITCH'S OWN ANSWER IS THE TRUTH: a forming bar's rev is the SERVER's write time (its
+    // last trade), so a thin name, a series between ingests or an edge-cached tail answers with a bar older than
+    // DEV_STALE_MS that is complete and correct. Its own answer, inside BEHIND_RECHECK_MS, ends the rule (as _ownGrace).
+    const a = asked.get(key)
+    if (a?.answered && a.own && now() - a.at < BEHIND_RECHECK_MS) return false
     return devWrittenStale(dev, s, now())
   }
   /** The switch's own "ask first" test: behind the clock, or (in session) a stale forming bar. */
@@ -1154,6 +1166,9 @@ export function createPrefetch(o = {}) {
         // a local copy behind the clock paints after ROLL_HOLD_MAX_MS if the answer has not won by then (UPDATING: _markShort)
         const localFirst = hyd.then((h) => {
           if (!_localPaints(h, fetchTf(String(tf)), showExtended)) return new Promise(() => {})
+          // (review of #3077) a local copy with a STALE forming bar is never painted on the roll-hold timer: the switch holds
+          // for its answer (within the hang guard)
+          if (_devStaleInSession(key, h, showExtended)) return new Promise(() => {})
           if (!_behindForSwitch(key, h, showExtended)) return LOCAL_PAINTS
           return new Promise((resolve) => setTimer(() => resolve(LOCAL_PAINTS), ROLL_HOLD_MAX_MS))
         })

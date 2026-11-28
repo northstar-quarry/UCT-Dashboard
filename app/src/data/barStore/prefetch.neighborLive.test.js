@@ -294,6 +294,15 @@ describe('L2: the hold puts the rows ahead on the stream, bounded', () => {
     w.store.dispose()
   })
 
+  it('S1c (review of #3077) the session OPENING bucket is forming too: a 40-second-old forming bar there asks', async () => {
+    vi.setSystemTime(at(9, 30, 5))
+    const w = await boot('ok')
+    await warmNext(w, ['AAA'])
+    vi.setSystemTime(at(9, 30, 45))                                   // inside the first minute of the session
+    expect(w.pf.peekDisplayable('AAA', '1'), 'the opening bucket read as no forming bucket').toBe(false)
+    w.store.dispose()
+  })
+
   it('S2 off-hours: a copy whose forming bar is old is shown (the cache paints as before)', async () => {
     vi.setSystemTime(at(16, 20, 0))                                   // after the close: answered then
     const w = await boot('ok')
