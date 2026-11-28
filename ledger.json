@@ -14478,6 +14478,36 @@
     "LODE",
     "BCG"
    ]
+  },
+  {
+   "id": "cloud/46203688569-1/COV-def-dd-arrows",
+   "at": "2026-11-28T23:52:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RWAYI",
+    "WRAP",
+    "DGAC",
+    "CRAC",
+    "SAMO",
+    "FGI",
+    "PLUN",
+    "RILYZ",
+    "POWW",
+    "PFSA",
+    "ROLR",
+    "RETO",
+    "BSEM"
+   ]
+  },
+  {
+   "id": "cloud/46203688569-1/COV-def-tabs",
+   "at": "2026-11-28T23:52:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GPAC",
+    "PXLW",
+    "FEMY"
+   ]
   }
  ]
 }
