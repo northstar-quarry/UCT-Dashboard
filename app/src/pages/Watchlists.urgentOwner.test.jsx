@@ -1,0 +1,77 @@
+// ⛔ (review of #3064) TWO REAL EMBEDDED LISTS ON ONE BOARD: each list's urgent next rows are its own, and a list that
+// unmounts gives its own up. Driven through the real Watchlists.jsx (its warm effect, its listUrgentWarm calls), the
+// warmers (utils/barsWarm) recorded:
+//   W1 list A's timeframe changes (D -> 60m): the family A dropped (D) is aborted AS LIST A, never as list B
+//   W2 list B unmounts: B's family is given up as list B, and list A's is not
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { render, cleanup, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { AuthContext } from '../context/AuthContext'
+import { ChartsSymContext } from './charts/ChartsSymContext'
+
+const warm = vi.hoisted(() => ({ urgent: [], aborts: [] }))
+vi.mock('../utils/barsWarm', async (orig) => ({
+  ...(await orig()),
+  prefetchBars: (syms, tf, o = {}) => { if (o.urgent) warm.urgent.push({ syms: [...syms], tf, owner: o.owner }) },
+  abortUrgentFamily: (tf, vw, owner) => { warm.aborts.push({ tf, vw, owner }); return 0 },
+  prefetchAllTimeframes: () => {}, prefetchBarOnIntent: () => {}, warmMemFromIDB: () => {}, prewarmVisibleList: () => {},
+  prefetchBarsToIDB: () => {}, createNeighborHold: () => ({ set: () => {}, clear: () => {} }),
+}))
+vi.mock('../components/StockChart', () => ({ default: () => null }))
+vi.mock('../components/chart/SymbolSearch', () => ({ default: () => null }))
+vi.mock('../components/CompanyLogo', () => ({ default: () => null }))
+vi.mock('../lib/chartReadoutStore', () => ({ subscribeChartReadouts: () => () => {}, getChartReadout: () => null, hasFreshReadouts: () => false }))
+vi.mock('swr', async (orig) => ({ ...(await orig()), default: () => ({ data: [], mutate: () => {} }) }))
+vi.mock('../hooks/useTickerTags', () => ({ default: () => ({ tags: {}, setTag: () => {}, removeTag: () => {}, getTag: () => null, shared: [], isColorShared: () => false, toggleShareColor: () => {}, communityTags: [] }) }))
+vi.mock('../hooks/useWatchlistAlerts', () => ({ default: () => ({ alerts: [], createAlert: () => {}, deleteAlert: () => {}, getAlertsForSym: () => [], hasAlert: () => false }) }))
+vi.mock('../hooks/useTagColors', () => ({ default: () => ({ tagColors: [], tagByKey: {}, setTagLabel: () => {} }) }))
+vi.mock('../hooks/usePreferences', () => ({ default: () => ({ prefs: {}, setPref: () => {}, loading: false }), parsePref: (raw, fallback) => fallback }))
+vi.mock('../hooks/useRealtimePrices', () => ({ default: () => ({ prices: {}, isLoading: false, isStreaming: false, staleSymbols: new Set() }) }))
+vi.mock('../hooks/useWatchlistPerformance', () => ({ default: () => ({ perfData: {}, isLoading: false }) }))
+vi.mock('../hooks/useWatchlistMeta', () => ({ default: () => ({ metaData: {}, isLoading: false }) }))
+vi.mock('../hooks/useWatchlistThemes', () => ({ default: () => ({ themeData: {}, isLoading: false }) }))
+vi.mock('../hooks/useBreakpoint', () => ({
+  useIsTouch: () => false, useIsPhone: () => false, useIsTablet: () => false, useIsDesktop: () => true, useHasCoarsePointer: () => false, useHasNoHover: () => false,
+}))
+vi.mock('./charts/useListSubscribeEnabled', () => ({ default: () => false }))
+
+const { default: Watchlists } = await import('./Watchlists')
+
+const List = ({ id, syms, tf }) => (
+  <ChartsSymContext.Provider value={{ sym: 'TSLA', setSym: () => {}, tf, tfs: [tf] }}>
+    <div data-testid={id}>
+      <Watchlists embedded pickList="__scan__" pickName={id} scanSymbols={syms} colStorageKey={`uct.test.${id}`} listView={{ type: 'scanner', color: 'A', key: id }} />
+    </div>
+  </ChartsSymContext.Provider>
+)
+const Board = ({ tfA = 'D', withB = true }) => (
+  <MemoryRouter>
+    <AuthContext.Provider value={{ user: { id: 1, role: 'admin' } }}>
+      <List id="A" syms={['NVDA', 'TSLA', 'AMD', 'AAPL']} tf={tfA} />
+      {withB ? <List id="B" syms={['MSFT', 'TSLA', 'CRM', 'ADBE']} tf="D" /> : null}
+    </AuthContext.Provider>
+  </MemoryRouter>
+)
+const ownerOf = (sym) => warm.urgent.find((c) => c.syms.includes(sym))?.owner
+
+afterEach(() => { cleanup(); warm.urgent.length = 0; warm.aborts.length = 0 })
+
+describe('two real lists over one board: urgent rows are owned per list', () => {
+  it('W1 list A drops its D family: aborted as list A, never as list B', async () => {
+    const view = render(<Board />)
+    await waitFor(() => { expect(ownerOf('AMD')).toBeTruthy(); expect(ownerOf('CRM')).toBeTruthy() })
+    const A = ownerOf('AMD'); const B = ownerOf('CRM')
+    expect(A, 'non-vacuity: two owners').not.toBe(B)
+    view.rerender(<Board tfA="60" />)
+    await waitFor(() => expect(warm.aborts.some((a) => a.tf === 'D' && a.owner === A)).toBe(true))
+    expect(warm.aborts.some((a) => a.owner === B), 'list B gave up rows on list A\'s change').toBe(false)
+  })
+  it('W2 list B unmounts: its D family is given up as list B; list A keeps its own', async () => {
+    const view = render(<Board />)
+    await waitFor(() => { expect(ownerOf('AMD')).toBeTruthy(); expect(ownerOf('CRM')).toBeTruthy() })
+    const A = ownerOf('AMD'); const B = ownerOf('CRM')
+    view.rerender(<Board withB={false} />)
+    await waitFor(() => expect(warm.aborts.some((a) => a.tf === 'D' && a.owner === B)).toBe(true))
+    expect(warm.aborts.some((a) => a.owner === A)).toBe(false)
+  })
+})
