@@ -14108,6 +14108,80 @@
     "GORO",
     "CRWS"
    ]
+  },
+  {
+   "id": "cloud/46189223283-1/COV-def-dd-arrows",
+   "at": "2026-11-28T21:48:02+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ASPN",
+    "FJET",
+    "JACK",
+    "SVIA",
+    "HUDI",
+    "OSPR",
+    "TRGS",
+    "ICON",
+    "BQ",
+    "GURE",
+    "ORMP",
+    "ELTK",
+    "ZDAI"
+   ]
+  },
+  {
+   "id": "cloud/46189223283-1/COV-def-dd-typed",
+   "at": "2026-11-28T21:48:02+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ALAR",
+    "KEYY",
+    "SFHG",
+    "GMM",
+    "PEW",
+    "CBUS",
+    "CHCT",
+    "AZIO",
+    "MSGK"
+   ]
+  },
+  {
+   "id": "cloud/46189223283-1/COV-zo-h4h2-typed",
+   "at": "2026-11-28T21:48:02+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GTE",
+    "SORA",
+    "CLPS",
+    "GLDG",
+    "PODC",
+    "ADAMO",
+    "IACQ",
+    "TOPP",
+    "IRAB"
+   ]
+  },
+  {
+   "id": "cloud/46189223283-1/COV-tf-def",
+   "at": "2026-11-28T21:48:02+00:00",
+   "source": "cloud",
+   "tickers": [
+    "EROC",
+    "IMRN",
+    "RACD",
+    "ACGLN"
+   ]
+  },
+  {
+   "id": "cloud/46189223283-1/COV-tf-nolist",
+   "at": "2026-11-28T21:48:02+00:00",
+   "source": "cloud",
+   "tickers": [
+    "DHX",
+    "TYGO",
+    "ARBB",
+    "SWVL"
+   ]
   }
  ]
 }
