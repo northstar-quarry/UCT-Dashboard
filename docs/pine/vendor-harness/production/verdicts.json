@@ -12,7 +12,7 @@
   "declined": 0,
   "gated": 0,
   "runtimeDrawn": 0,
-  "hostRefused": 553,
+  "hostRefused": 558,
   "reachedRuntime": 0,
   "declines": {},
   "strategy": {
@@ -26,6 +26,316 @@
    }
   }
  },
+ "libraryStore": [
+  {
+   "path": "TradingView/RelativeValue/2",
+   "sha256": "ae9639a064ce36ed9ad40f54d3758ded64b6d5f429947908cf044c814d183fe2"
+  },
+  {
+   "path": "TradingView/RelativeValue/3",
+   "sha256": "44d71612a7596a11258e244e500c0ce56b563eceac2f07973b16b5dec4c7480d"
+  },
+  {
+   "path": "TradingView/ta/11",
+   "sha256": "da37dca4bc18ce3b825d1d9c8b682f97859508cc5bb8bd3e51e1a28713edee80"
+  },
+  {
+   "path": "TradingView/ta/7",
+   "sha256": "c6888dbdf18c0c19fe5ba915d0df0cb2361f4f2f26f1e67953ac35a8f0d60876"
+  },
+  {
+   "path": "theEccentricTrader/PubLibCandleTrend/2",
+   "sha256": "1d42daae07346debbf5b9b5a151a4862c0b173b3ea342e95a4db33271a2d5b52"
+  },
+  {
+   "path": "theEccentricTrader/PubLibPattern/4",
+   "sha256": "9a75c2736c3911de262ef1dacc78fa82b5010177a3d31bbf2744f391ec177327"
+  },
+  {
+   "path": "theEccentricTrader/PubLibSwing/3",
+   "sha256": "3cbd09d934016a46d43c8097857bc3fae7af23111e22a414f671db740fc8551f"
+  },
+  {
+   "path": "theEccentricTrader/PubLibTrend/3",
+   "sha256": "7f31c58b74ea16895550afcaa830a3ce96190b5fea34bab62275389c10688d1e"
+  }
+ ],
+ "supplyHeldStore": [
+  {
+   "captureId": "builtin-vwap-anchor-dividends-aapl-1d-2026-11-20",
+   "sha256": "0b5e3855cdc899e928ac29981bb96ad3d22082b58443c033c5706e141d372dd1"
+  },
+  {
+   "captureId": "builtin-vwap-anchor-dividends-jpm-1d-2026-11-20",
+   "sha256": "a40767d6ec756bf62c3c2c792ed62eeef3bef0785f6ca5ce38d59af37c2bc62e"
+  },
+  {
+   "captureId": "builtin-vwap-anchor-earnings-aapl-1d-2026-11-20",
+   "sha256": "38dc4d3505a4fc8095c091954e4f8578b60ed84c82d7c664e640abd304ef0558"
+  },
+  {
+   "captureId": "builtin-vwap-anchor-earnings-aapl-60-2026-11-20",
+   "sha256": "7312f50e2ace2e2ec79a45b9ea5d94ccccdb59b7811d78ca90b3e6d8c3963ba3"
+  },
+  {
+   "captureId": "builtin-vwap-anchor-earnings-jpm-1d-2026-11-20",
+   "sha256": "c0e3678f1455bdf1961b55e47e465f8fae38aab8d689e45f3c57bbd28b1abb61"
+  },
+  {
+   "captureId": "builtin-vwap-anchor-splits-aapl-1d-2026-11-20",
+   "sha256": "511d103e374d7072dda412811871ad3cdc71dc586a7b772be1d6d89eed52a0aa"
+  },
+  {
+   "captureId": "builtin-vwap-anchor-splits-jpm-1d-2026-11-20",
+   "sha256": "090e7dd14b7d53017318d8c1b184b507a45df6fe8bfc9701cf64e0a0782aa48f"
+  },
+  {
+   "captureId": "rs-rating-fred6724-intra-bgin-1d-2026-11-19",
+   "sha256": "1c62acbc829322164a4e937e915ac3cf840167b6372942cab4c10e16694a60d0"
+  },
+  {
+   "captureId": "rs-rating-fred6724-intra-bgin-1w-2026-11-19",
+   "sha256": "456f3d76e7b351d7558147b57aea5f17ac6004edb8e8a537b0d61bf663b80cd3"
+  },
+  {
+   "captureId": "rs-rating-fred6724-intra-spy-30-2026-11-21",
+   "sha256": "69fb8bcde977d9aef6b67693e153b88d8e27e3dfd7b184a32fc11d9072aff517"
+  },
+  {
+   "captureId": "rs-rating-fred6724-intra-spy-5-2026-11-21",
+   "sha256": "99b53ad6633672c3a5a544f1306c7e70117ee301d7784538be7b09043b20637c"
+  },
+  {
+   "captureId": "rs-rating-fred6724-intra-spy-60-2026-11-21",
+   "sha256": "5b08df0fc8131392b705d7f0461066a8c93debf8843daa0217f952d4807c5a03"
+  },
+  {
+   "captureId": "rs-rating-fred6724-nhdot-a-1d-2026-11-19",
+   "sha256": "a9613896377bbb0bdaeae0bcd9d3ab821871b4903c80bcac1e2b64269227446b"
+  },
+  {
+   "captureId": "rs-rating-fred6724-nhdot-adt-1d-2026-11-19",
+   "sha256": "32e9ea14714a7f09d995a3fa4113da816e2100b9557feb6f41b58ccafeab2cd5"
+  },
+  {
+   "captureId": "rs-rating-fred6724-nhdot-aer-1d-2026-11-19",
+   "sha256": "c9a8fad71aa72dcf932fea8329e65ac964b5c138c67fb2ad5427784cff5bb88d"
+  },
+  {
+   "captureId": "rs-rating-fred6724-nhdot-appn-1d-2026-11-19",
+   "sha256": "0b33a087b0eea218cbd1f76fcee73478d9124f4434017150b35b9209c5be270a"
+  },
+  {
+   "captureId": "rs-rating-fred6724-nhdot-avpt-1d-2026-11-19",
+   "sha256": "b589070ee2de6b3349d2a94cf18f92fd02c9dd500043ec21395f09f5dc389d59"
+  },
+  {
+   "captureId": "rs-rating-fred6724-nhdot-azta-1d-2026-11-19",
+   "sha256": "935f065ec670bde5f00b1125ddc27ac870e4fa5b47080a029bcf2a5085053201"
+  },
+  {
+   "captureId": "rs-rating-fred6724-nhdot-bgin-1d-2026-11-19",
+   "sha256": "2fdfdee4a0bad38f82524131780c0b5ba54a8ebbf887cc8bcb49f9b4602ec159"
+  },
+  {
+   "captureId": "rs-rating-fred6724-nhdot-box-1d-2026-11-19",
+   "sha256": "ae41cd756d9a226ce93c63479419e0b89b2642241943669d6ce60cf14ba68f94"
+  },
+  {
+   "captureId": "rs-rating-fred6724-nhdot-brkr-1d-2026-11-19",
+   "sha256": "49589323fa4ea1cef93a9bfceee6501598845d792c2e06b9def0d55b91b7cad2"
+  },
+  {
+   "captureId": "rs-rating-fred6724-nhdot-cyrx-1d-2026-11-19",
+   "sha256": "b2c44f717f00070e006c0ec73f6b5625e329a2235cb05be50cacc510666f835a"
+  },
+  {
+   "captureId": "rs-rating-fred6724-nhdot-frog-1d-2026-11-19",
+   "sha256": "641fb7172d9bdca599b1aee1449c59b1162474442f54b23ed1eeaac998704005"
+  },
+  {
+   "captureId": "rs-rating-fred6724-nhdot-gct-1d-2026-11-19",
+   "sha256": "e1c3615b042b53f3cdaaa7ab7949a2fec6991594ddeb1bb3f28fdb6cc34a860e"
+  },
+  {
+   "captureId": "vw-data-dividends-aapl-1d-2026-11-20-preopen",
+   "sha256": "796201d32959c52128d50cf01b2ce1f77ddf3a13fe2e10846b02d6c67ecca5bf"
+  },
+  {
+   "captureId": "vw-data-dividends-aapl-1m-2026-11-22-preopen",
+   "sha256": "5b21bf95f3f3350dcb63af77a3af0c875bf81c66350f2d14c2f2156fb2f1f0a5"
+  },
+  {
+   "captureId": "vw-data-dividends-aapl-1w-2026-11-20-preopen",
+   "sha256": "779bddb300f4f5769b820ddfa2b316dd1ea218ddd118fe9968987f740cd48a58"
+  },
+  {
+   "captureId": "vw-data-dividends-cass-1d-2026-11-22-preopen",
+   "sha256": "4062cb2d13234d245a65f74ff8b24d3e80b194917852063ed29a4bf0bb91f2d7"
+  },
+  {
+   "captureId": "vw-data-dividends-cost-1d-2026-11-22-preopen",
+   "sha256": "d8fbe0719f846b2020f384f5b0a72669f52dd2eaf56fec63d14a3fb3e1f2c363"
+  },
+  {
+   "captureId": "vw-data-dividends-jpm-1d-2026-11-20-preopen",
+   "sha256": "9dd3c81bf22a06f51aa7c74796e25eac2394b12e1f6208d8131b32e49e5f1efe"
+  },
+  {
+   "captureId": "vw-data-dividends-jpm-1m-2026-11-22-preopen",
+   "sha256": "8ac8dd693a1d75689144893707a22d55f7cec3628d08521f7afb03707e8babdf"
+  },
+  {
+   "captureId": "vw-data-dividends-ko-1d-2026-11-22-preopen",
+   "sha256": "87744d128d7144231cb8c5088a11845bd9e11da82e82e83a21bc7243ceab8d8d"
+  },
+  {
+   "captureId": "vw-data-dividends-meta-1d-2026-11-22-preopen",
+   "sha256": "7e62256451326ba915c35c37353ab9039c3740e98ad9c087d23c9674de801494"
+  },
+  {
+   "captureId": "vw-data-dividends-nvda-1d-2026-11-20-preopen",
+   "sha256": "8ea1cebf99febef865b94fde8ca33c85d3ec37b8d4f823367cd22de7a32a9505"
+  },
+  {
+   "captureId": "vw-data-dividends-o-1d-2026-11-20-preopen",
+   "sha256": "d41029961143ff721f31e4adae974414a20b804f13dd07459364edd4676c159b"
+  },
+  {
+   "captureId": "vw-data-dividends-rddt-1d-2026-11-22-preopen",
+   "sha256": "d7522750e56a3c31770eed94a08aca8f05d3b5de6b472588ea17dd8cbddffa13"
+  },
+  {
+   "captureId": "vw-data-dividends-spy-1d-2026-11-20-preopen",
+   "sha256": "7da1328f7db2726600c22fd74899ab6fb4f9496e41a6c40c54e7af30cacb934b"
+  },
+  {
+   "captureId": "vw-data-dividends-tsm-1d-2026-11-22-preopen",
+   "sha256": "de49237dd051e1fdbf2eb355322884ef2bd4b244150f9f136272b57ae86de975"
+  },
+  {
+   "captureId": "vw-data-earnings-aapl-1d-2026-11-20-preopen",
+   "sha256": "bae062374b5929ff18192292d601dcf9f6a27ce6835fc3c5bbf28d35caf02bbf"
+  },
+  {
+   "captureId": "vw-data-earnings-aapl-1m-2026-11-22-preopen",
+   "sha256": "773878fa560fe039bb7c0e46e593732fb81d5f23fc1c0bcf7f8a4d544655555f"
+  },
+  {
+   "captureId": "vw-data-earnings-aapl-1w-2026-11-20-preopen",
+   "sha256": "d4ff61593b44341afbee44bb9402def86dfb420b861bc6efe17159c5259be2b6"
+  },
+  {
+   "captureId": "vw-data-earnings-aapl-60-2026-11-20-preopen",
+   "sha256": "943f91221b04262a32973171a0c35c3b53dfce02e0a11558c5ccf975621b61db"
+  },
+  {
+   "captureId": "vw-data-earnings-cass-1d-2026-11-22-preopen",
+   "sha256": "4fbc307cc616983ab365c0f215cf1aed959d3868823931a6b034f8f26eb1d665"
+  },
+  {
+   "captureId": "vw-data-earnings-cost-1d-2026-11-22-preopen",
+   "sha256": "ae1d221eb18ccd72cbb35f6eb23657143ea04e98947911c442f6b3f8bfeddb48"
+  },
+  {
+   "captureId": "vw-data-earnings-future-aapl-1d-2026-11-20-preopen",
+   "sha256": "194863a7d3c9334c6295666bfe31ab509403791edc3e308de2ce49598a811b0b"
+  },
+  {
+   "captureId": "vw-data-earnings-future-jpm-1d-2026-11-20-preopen",
+   "sha256": "3fd92b27fe94b758f7347d807739e66742656bd89f4354b2817a7a2f8db4bc6f"
+  },
+  {
+   "captureId": "vw-data-earnings-jpm-1d-2026-11-20-preopen",
+   "sha256": "a04dabfacab1f7e4f94ba10621d9fc1b079986e343f8397ab75167df87cc9148"
+  },
+  {
+   "captureId": "vw-data-earnings-jpm-1m-2026-11-22-preopen",
+   "sha256": "901a962d9c55a4cee3056d58dd4484c267f2ff6c479fede9183df8b53f991f79"
+  },
+  {
+   "captureId": "vw-data-earnings-jpm-1w-2026-11-20-preopen",
+   "sha256": "b0fb884fa0497daf151b4752320f5f74319081c4bdfff6d1f6c635f9c6d3f4a4"
+  },
+  {
+   "captureId": "vw-data-earnings-jpm-60-2026-11-20-preopen",
+   "sha256": "4e08b22d4672a163cb1ccd7040c18d39e5f059fd488a78c04c31c3660f5a3c55"
+  },
+  {
+   "captureId": "vw-data-earnings-ko-1d-2026-11-22-preopen",
+   "sha256": "9aad44dca98f97a10d3d26c591aa281a93aa4b9bbbd9f874f2967c2cee790852"
+  },
+  {
+   "captureId": "vw-data-earnings-meta-1d-2026-11-22-preopen",
+   "sha256": "d1f49ba61140054835299767953abda4452d22e05c2aa9e4dfd308fc9fb5efc2"
+  },
+  {
+   "captureId": "vw-data-earnings-mu-1d-2026-11-20-preopen",
+   "sha256": "bfc7c5c6d574d5e00313683a0df1130a0db939b78186dbc921dc02196a793a93"
+  },
+  {
+   "captureId": "vw-data-earnings-nvda-1d-2026-11-20-preopen",
+   "sha256": "c8f050c98faef9e832ccf372ac8e6a9b8c9a1431ec0903f605587c0ac1fd8121"
+  },
+  {
+   "captureId": "vw-data-earnings-rddt-1d-2026-11-22-preopen",
+   "sha256": "32118c86203d460c91f8f64bb79cd0068ad6105e4905bc831c2fc4ad323ba91c"
+  },
+  {
+   "captureId": "vw-data-earnings-spy-1d-2026-11-20-preopen",
+   "sha256": "d5c5c76237d4ff0f03c32ddf4e6b6beee551bc0d2f816134b040ddb3d2782cf1"
+  },
+  {
+   "captureId": "vw-data-earnings-tsm-1d-2026-11-22-preopen",
+   "sha256": "cefbfe49a2e1116853de3932d022aaee5d96f2c476c7ba6169f2805d34b05610"
+  },
+  {
+   "captureId": "vw-data-splits-aapl-1d-2026-11-20-preopen",
+   "sha256": "59143b04b4cc18195de470882cb23642ce737d4cbcd8b2b1c6cc0fa2d75d7fc7"
+  },
+  {
+   "captureId": "vw-data-splits-aapl-1m-2026-11-22-preopen",
+   "sha256": "8eb00b5337b7ee72d1912574d96fdfa05474044b55d4f35797ea46141d7bcdca"
+  },
+  {
+   "captureId": "vw-data-splits-ge-1d-2026-11-20-preopen",
+   "sha256": "0a004513344b3952e16eff615010ea02fe6511c0258055864b26925e25951271"
+  },
+  {
+   "captureId": "vw-data-splits-jpm-1m-2026-11-22-preopen",
+   "sha256": "09fe177b68b680f8468f434e45b7ebeadec80efb3fb00066f0da95726974efdf"
+  },
+  {
+   "captureId": "vw-data-splits-nvda-1d-2026-11-20-preopen",
+   "sha256": "597ed21400b14a70bbe0a8f978c85cbc16a9544967c64ef8bd1382f376d35009"
+  },
+  {
+   "captureId": "vw-data-splits-nvda-1w-2026-11-20-preopen",
+   "sha256": "6287e17326f3a92180db4512348a1bdddaa5c1c4d32fac28dc0221e351fabe47"
+  },
+  {
+   "captureId": "vw-data-splits-tsla-1d-2026-11-20-preopen",
+   "sha256": "ddaa5e0f1eac18f96c994fdd353c8293c04fe05793a4146adf29e4c0ac4d25bc"
+  },
+  {
+   "captureId": "vw-data-vwap-anchors-aapl-1d-2026-11-20-preopen",
+   "sha256": "5d189e37a11402f81113554067a779b3cd06dde71ad2e4ca6a4b530231aa4a71"
+  },
+  {
+   "captureId": "vw-data-vwap-anchors-aapl-60-2026-11-20-preopen",
+   "sha256": "00399579661df9b0e41c67d05d9812ba48c43ea545303cf49812c8496aecda60"
+  },
+  {
+   "captureId": "vw-data-vwap-anchors-jpm-1d-2026-11-20-preopen",
+   "sha256": "d6bdd1661f94e3147630fc4e48143aa7b67cd77de8e98fd388532703afc6e374"
+  }
+ ],
+ "sourceHeldStore": [
+  {
+   "id": "STD;VWAP",
+   "sha256": "670d21c04b7d81b5ec5dfd0d614386628b8e020a1f2e12514a9ae83b77bb1541"
+  }
+ ],
  "results": [
   {
    "file": "tests/fixtures/vendor/harness/3-level-zigzag-semafor-rddt-1d-2026-11-14.json",
@@ -2248,10 +2558,418 @@
    "timeframe": "1D",
    "plots": [],
    "notCompared": [],
-   "notMeasured": [],
-   "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `theEccentricTrader/PubLibSwing/3` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "notMeasured": [
+    "colour"
+   ],
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "MATCH",
+    "verdictWithoutColour": "MATCH",
+    "reason": "object counts and texts agree; colours agree on 157 paired slots; 43 slots on objects neither side draws not graded; coordinates are NOT compared by v1",
+    "counts": [
+     {
+      "family": "lines",
+      "vendor": 100,
+      "ours": 100,
+      "agree": true
+     },
+     {
+      "family": "labels",
+      "vendor": 56,
+      "ours": 56,
+      "agree": true
+     },
+     {
+      "family": "boxes",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "tables",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "tableCells",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     }
+    ],
+    "texts": [
+     {
+      "family": "labels text",
+      "agree": true,
+      "onlyVendor": [],
+      "onlyOurs": []
+     },
+     {
+      "family": "tableCells text",
+      "agree": true,
+      "onlyVendor": [],
+      "onlyOurs": []
+     }
+    ],
+    "colours": [
+     {
+      "family": "lines colour",
+      "agree": true,
+      "slots": 100,
+      "agreeing": 79,
+      "themeRelative": 0,
+      "differing": 0,
+      "undecodable": 0,
+      "undrawn": 21,
+      "undrawnDiffering": 0,
+      "first": null,
+      "firstUndrawn": null
+     },
+     {
+      "family": "labels colour",
+      "agree": true,
+      "slots": 100,
+      "agreeing": 78,
+      "themeRelative": 0,
+      "differing": 0,
+      "undecodable": 0,
+      "undrawn": 22,
+      "undrawnDiffering": 0,
+      "first": null,
+      "firstUndrawn": null
+     }
+    ],
+    "colourUnpaired": {
+     "ours": 0,
+     "vendor": 0
+    }
+   },
+   "verdict": "MATCH",
+   "reason": "all 1 items agree",
+   "verdictWithoutColour": "MATCH",
+   "ourNotes": [
+    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0",
+    "21 of 100 held lines cannot be drawn (a coordinate is na) — counted as held, the way the capture counts them",
+    "17 of 56 held labels cannot be drawn (a coordinate is na) — counted as held, the way the capture counts them"
+   ],
+   "ourDoor": "host",
+   "objectsV2": {
+    "verdict": "INCONCLUSIVE",
+    "verdictWithoutX": "MATCH",
+    "v1": "MATCH",
+    "pairedNothing": false,
+    "differsOnlyByCreationOrder": false,
+    "reason": "every paired record agrees on 884 graded fields; x: 0 graded (0 differ), 256 not resolvable to a bar (the capture records no x table (taken before U13)), so x is not witnessed and this is not a MATCH (G1); v1: object counts and texts agree; colours agree on 157 paired slots; 43 slots on objects neither side draws not graded; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
+    "first": null,
+    "firstWithoutX": null,
+    "x": {
+     "graded": 0,
+     "agreeing": 0,
+     "differing": 0,
+     "missing": 256,
+     "missingWhy": {
+      "the capture records no x table (taken before U13)": 256
+     },
+     "incompleteFamilies": [
+      "lines",
+      "labels"
+     ]
+    },
+    "families": [
+     {
+      "family": "lines",
+      "paired": 100,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 516,
+      "agreeing": 516,
+      "differing": 0,
+      "notGraded": 84,
+      "undecoded": {},
+      "byField": {
+       "x1": {
+        "agree": 0,
+        "differ": 0,
+        "notGraded": 100
+       },
+       "y1": {
+        "agree": 100,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "x2": {
+        "agree": 0,
+        "differ": 0,
+        "notGraded": 100
+       },
+       "y2": {
+        "agree": 100,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "extend": {
+        "agree": 79,
+        "differ": 0,
+        "notGraded": 21
+       },
+       "style": {
+        "agree": 79,
+        "differ": 0,
+        "notGraded": 21
+       },
+       "width": {
+        "agree": 79,
+        "differ": 0,
+        "notGraded": 21
+       },
+       "color": {
+        "agree": 79,
+        "differ": 0,
+        "notGraded": 21
+       }
+      },
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": true,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 200,
+       "missingWhy": {
+        "the capture records no x table (taken before U13)": 200
+       },
+       "first": null
+      },
+      "xIncomplete": true,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "labels",
+      "paired": 56,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 368,
+      "agreeing": 368,
+      "differing": 0,
+      "notGraded": 136,
+      "undecoded": {},
+      "byField": {
+       "x": {
+        "agree": 0,
+        "differ": 0,
+        "notGraded": 56
+       },
+       "y": {
+        "agree": 56,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "yloc": {
+        "agree": 39,
+        "differ": 0,
+        "notGraded": 17
+       },
+       "text": {
+        "agree": 39,
+        "differ": 0,
+        "notGraded": 17
+       },
+       "style": {
+        "agree": 39,
+        "differ": 0,
+        "notGraded": 17
+       },
+       "size": {
+        "agree": 39,
+        "differ": 0,
+        "notGraded": 17
+       },
+       "textalign": {
+        "agree": 39,
+        "differ": 0,
+        "notGraded": 17
+       },
+       "tooltip": {
+        "agree": 39,
+        "differ": 0,
+        "notGraded": 17
+       },
+       "color": {
+        "agree": 39,
+        "differ": 0,
+        "notGraded": 17
+       },
+       "textcolor": {
+        "agree": 39,
+        "differ": 0,
+        "notGraded": 17
+       }
+      },
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": true,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 56,
+       "missingWhy": {
+        "the capture records no x table (taken before U13)": 56
+       },
+       "first": null
+      },
+      "xIncomplete": true,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "boxes",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tables",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tableCells",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "linefills",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     }
+    ],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": []
+    }
+   },
+   "storeHeld": [
+    "theEccentricTrader/PubLibCandleTrend/2@1d42daae07346debbf5b9b5a151a4862c0b173b3ea342e95a4db33271a2d5b52",
+    "theEccentricTrader/PubLibPattern/4@9a75c2736c3911de262ef1dacc78fa82b5010177a3d31bbf2744f391ec177327",
+    "theEccentricTrader/PubLibSwing/3@3cbd09d934016a46d43c8097857bc3fae7af23111e22a414f671db740fc8551f",
+    "theEccentricTrader/PubLibTrend/3@7f31c58b74ea16895550afcaa830a3ce96190b5fea34bab62275389c10688d1e"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/all-chart-patterns-theeccentrictrader-spy-1d-2026-10-03.json",
@@ -2262,10 +2980,418 @@
    "timeframe": "1D",
    "plots": [],
    "notCompared": [],
-   "notMeasured": [],
-   "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `theEccentricTrader/PubLibSwing/3` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "notMeasured": [
+    "colour"
+   ],
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "MATCH",
+    "verdictWithoutColour": "MATCH",
+    "reason": "object counts and texts agree; colours agree on 170 paired slots; 34 slots on objects neither side draws not graded; coordinates are NOT compared by v1",
+    "counts": [
+     {
+      "family": "lines",
+      "vendor": 100,
+      "ours": 100,
+      "agree": true
+     },
+     {
+      "family": "labels",
+      "vendor": 56,
+      "ours": 56,
+      "agree": true
+     },
+     {
+      "family": "boxes",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "tables",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "tableCells",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     }
+    ],
+    "texts": [
+     {
+      "family": "labels text",
+      "agree": true,
+      "onlyVendor": [],
+      "onlyOurs": []
+     },
+     {
+      "family": "tableCells text",
+      "agree": true,
+      "onlyVendor": [],
+      "onlyOurs": []
+     }
+    ],
+    "colours": [
+     {
+      "family": "lines colour",
+      "agree": true,
+      "slots": 100,
+      "agreeing": 82,
+      "themeRelative": 0,
+      "differing": 0,
+      "undecodable": 0,
+      "undrawn": 18,
+      "undrawnDiffering": 0,
+      "first": null,
+      "firstUndrawn": null
+     },
+     {
+      "family": "labels colour",
+      "agree": true,
+      "slots": 104,
+      "agreeing": 88,
+      "themeRelative": 0,
+      "differing": 0,
+      "undecodable": 0,
+      "undrawn": 16,
+      "undrawnDiffering": 0,
+      "first": null,
+      "firstUndrawn": null
+     }
+    ],
+    "colourUnpaired": {
+     "ours": 0,
+     "vendor": 0
+    }
+   },
+   "verdict": "MATCH",
+   "reason": "all 1 items agree",
+   "verdictWithoutColour": "MATCH",
+   "ourNotes": [
+    "plots/objects: replayed: 6677 bars of prehistory from vw-object-gc-b-spy-1d-2026-09-28.json (which starts at the listing: historyFromListing on), every overlapping window bar equal on time/open/high/low/close/volume; graded as the STANDALONE daily chart computes it (8477 of at most 12500 bars; a grid cell first-paints shallow, and W / M stay cold)",
+    "18 of 100 held lines cannot be drawn (a coordinate is na) — counted as held, the way the capture counts them",
+    "12 of 56 held labels cannot be drawn (a coordinate is na) — counted as held, the way the capture counts them"
+   ],
+   "ourDoor": "host",
+   "objectsV2": {
+    "verdict": "INCONCLUSIVE",
+    "verdictWithoutX": "MATCH",
+    "v1": "MATCH",
+    "pairedNothing": false,
+    "differsOnlyByCreationOrder": false,
+    "reason": "every paired record agrees on 936 graded fields; x: 0 graded (0 differ), 256 not resolvable to a bar (the capture records no x table (taken before U13)), so x is not witnessed and this is not a MATCH (G1); v1: object counts and texts agree; colours agree on 170 paired slots; 34 slots on objects neither side draws not graded; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
+    "first": null,
+    "firstWithoutX": null,
+    "x": {
+     "graded": 0,
+     "agreeing": 0,
+     "differing": 0,
+     "missing": 256,
+     "missingWhy": {
+      "the capture records no x table (taken before U13)": 256
+     },
+     "incompleteFamilies": [
+      "lines",
+      "labels"
+     ]
+    },
+    "families": [
+     {
+      "family": "lines",
+      "paired": 100,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 528,
+      "agreeing": 528,
+      "differing": 0,
+      "notGraded": 72,
+      "undecoded": {},
+      "byField": {
+       "x1": {
+        "agree": 0,
+        "differ": 0,
+        "notGraded": 100
+       },
+       "y1": {
+        "agree": 100,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "x2": {
+        "agree": 0,
+        "differ": 0,
+        "notGraded": 100
+       },
+       "y2": {
+        "agree": 100,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "extend": {
+        "agree": 82,
+        "differ": 0,
+        "notGraded": 18
+       },
+       "style": {
+        "agree": 82,
+        "differ": 0,
+        "notGraded": 18
+       },
+       "width": {
+        "agree": 82,
+        "differ": 0,
+        "notGraded": 18
+       },
+       "color": {
+        "agree": 82,
+        "differ": 0,
+        "notGraded": 18
+       }
+      },
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": true,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 200,
+       "missingWhy": {
+        "the capture records no x table (taken before U13)": 200
+       },
+       "first": null
+      },
+      "xIncomplete": true,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "labels",
+      "paired": 56,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 408,
+      "agreeing": 408,
+      "differing": 0,
+      "notGraded": 96,
+      "undecoded": {},
+      "byField": {
+       "x": {
+        "agree": 0,
+        "differ": 0,
+        "notGraded": 56
+       },
+       "y": {
+        "agree": 56,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "yloc": {
+        "agree": 44,
+        "differ": 0,
+        "notGraded": 12
+       },
+       "text": {
+        "agree": 44,
+        "differ": 0,
+        "notGraded": 12
+       },
+       "style": {
+        "agree": 44,
+        "differ": 0,
+        "notGraded": 12
+       },
+       "size": {
+        "agree": 44,
+        "differ": 0,
+        "notGraded": 12
+       },
+       "textalign": {
+        "agree": 44,
+        "differ": 0,
+        "notGraded": 12
+       },
+       "tooltip": {
+        "agree": 44,
+        "differ": 0,
+        "notGraded": 12
+       },
+       "color": {
+        "agree": 44,
+        "differ": 0,
+        "notGraded": 12
+       },
+       "textcolor": {
+        "agree": 44,
+        "differ": 0,
+        "notGraded": 12
+       }
+      },
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": true,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 56,
+       "missingWhy": {
+        "the capture records no x table (taken before U13)": 56
+       },
+       "first": null
+      },
+      "xIncomplete": true,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "boxes",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tables",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tableCells",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "linefills",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     }
+    ],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": []
+    }
+   },
+   "storeHeld": [
+    "theEccentricTrader/PubLibCandleTrend/2@1d42daae07346debbf5b9b5a151a4862c0b173b3ea342e95a4db33271a2d5b52",
+    "theEccentricTrader/PubLibPattern/4@9a75c2736c3911de262ef1dacc78fa82b5010177a3d31bbf2744f391ec177327",
+    "theEccentricTrader/PubLibSwing/3@3cbd09d934016a46d43c8097857bc3fae7af23111e22a414f671db740fc8551f",
+    "theEccentricTrader/PubLibTrend/3@7f31c58b74ea16895550afcaa830a3ce96190b5fea34bab62275389c10688d1e"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/anchored-vwap-pinch-handoff-intervals-and-signals-rddt-1d-2026-11-14.json",
@@ -44645,8 +45771,12 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `TradingView/ta/7` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "reason": "refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `result` is read, before it is set, inside the update of another `var` that is itself read before it is set in this one's, so the two carry each other's previous bar and one accumulator holds only one",
+   "ourNotes": [],
+   "storeHeld": [
+    "TradingView/RelativeValue/2@ae9639a064ce36ed9ad40f54d3758ded64b6d5f429947908cf044c814d183fe2",
+    "TradingView/ta/7@c6888dbdf18c0c19fe5ba915d0df0cb2361f4f2f26f1e67953ac35a8f0d60876"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/keltner-center-of-gravity-channel-rddt-1d-2026-09-30.json",
@@ -54139,8 +55269,12 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `TradingView/ta/7` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "reason": "refused on our side: member door refused (pine:tuple): this Pine call answers with several values at once and a column carries one — `knnRsi` — `knnEnhancedRsi` is a function this script defines and this engine could not read, so none of its values can be handed out — a Pine block spans several statements and this engine stores a single expression — `for` (reached through `knnEnhancedRsi`)",
+   "ourNotes": [],
+   "storeHeld": [
+    "TradingView/RelativeValue/2@ae9639a064ce36ed9ad40f54d3758ded64b6d5f429947908cf044c814d183fe2",
+    "TradingView/ta/7@c6888dbdf18c0c19fe5ba915d0df0cb2361f4f2f26f1e67953ac35a8f0d60876"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/madrid-moving-average-ribbon-rddt-1d-2026-09-28.json",
@@ -97654,7 +98788,11 @@
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
    "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `TFlab/OrderBlockRefiner_TradingFinder/2` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "ourNotes": [],
+   "storeHeld": [
+    "TradingView/RelativeValue/2@ae9639a064ce36ed9ad40f54d3758ded64b6d5f429947908cf044c814d183fe2",
+    "TradingView/ta/7@c6888dbdf18c0c19fe5ba915d0df0cb2361f4f2f26f1e67953ac35a8f0d60876"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/smart-money-interest-index-algoalpha-rddt-1d-2026-11-14.json",
@@ -106133,7 +107271,7 @@
    "reason": "all 7 items agree",
    "ourNotes": [
     "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0",
-    "`request.security` withheld (request:htf-newest-unconfirmed) on 2 plot(s) — This indicator reads a higher-timeframe value (a week, a month, or a longer intraday bar) with `request.security` (look-ahead off). TradingView shows that value on the bar that completes the period, and the still-forming period's value on a bar that is still forming (measured bar for bar on RDDT and SPY daily charts, captures `support-and-resistance-multi-time-frame-{rddt,spy}-1d-2026-10-02`). This chart's newest bar is not known to be still forming, and whether it completes its period depends on the next bar, which has not arrived yet, so this indicator's value on that one bar is withheld rather than guessed; every earlier bar is drawn. What would settle it: the next bar, or a capture taken after the close of a bar that does not end its period.",
+    "`request.security` withheld (request:htf-newest-unconfirmed) on 2 plot(s) — This indicator reads a weekly or monthly value with `request.security` (look-ahead off). TradingView shows that value on the bar that completes the week or month, and the still-forming period's value on a bar that is still forming (measured bar for bar on RDDT and SPY daily charts, captures `support-and-resistance-multi-time-frame-{rddt,spy}-1d-2026-10-02`). This chart's newest bar is not known to be still forming, and whether it completes its week or month depends on the date of the next session, which is not known yet, so this indicator's value on that one bar is withheld rather than guessed; every earlier bar is drawn. What would settle it: the next session, or a capture taken after the close of a session that does not end its week.",
     "out5: 1 bar(s) withheld by name (request:htf-newest-unconfirmed) — not compared",
     "out6: 1 bar(s) withheld by name (request:htf-newest-unconfirmed) — not compared"
    ],
@@ -106497,7 +107635,7 @@
    "reason": "all 7 items agree",
    "ourNotes": [
     "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0",
-    "`request.security` withheld (request:htf-newest-unconfirmed) on 4 plot(s) — This indicator reads a higher-timeframe value (a week, a month, or a longer intraday bar) with `request.security` (look-ahead off). TradingView shows that value on the bar that completes the period, and the still-forming period's value on a bar that is still forming (measured bar for bar on RDDT and SPY daily charts, captures `support-and-resistance-multi-time-frame-{rddt,spy}-1d-2026-10-02`). This chart's newest bar is not known to be still forming, and whether it completes its period depends on the next bar, which has not arrived yet, so this indicator's value on that one bar is withheld rather than guessed; every earlier bar is drawn. What would settle it: the next bar, or a capture taken after the close of a bar that does not end its period.",
+    "`request.security` withheld (request:htf-newest-unconfirmed) on 4 plot(s) — This indicator reads a weekly or monthly value with `request.security` (look-ahead off). TradingView shows that value on the bar that completes the week or month, and the still-forming period's value on a bar that is still forming (measured bar for bar on RDDT and SPY daily charts, captures `support-and-resistance-multi-time-frame-{rddt,spy}-1d-2026-10-02`). This chart's newest bar is not known to be still forming, and whether it completes its week or month depends on the date of the next session, which is not known yet, so this indicator's value on that one bar is withheld rather than guessed; every earlier bar is drawn. What would settle it: the next session, or a capture taken after the close of a session that does not end its week.",
     "out3: 1 bar(s) withheld by name (request:htf-newest-unconfirmed) — not compared",
     "out4: 1 bar(s) withheld by name (request:htf-newest-unconfirmed) — not compared",
     "out5: 1 bar(s) withheld by name (request:htf-newest-unconfirmed) — not compared",
@@ -106859,7 +107997,7 @@
    "reason": "all 7 items agree",
    "ourNotes": [
     "plots/objects: replayed: 6677 bars of prehistory from vw-object-gc-b-spy-1d-2026-09-28.json (which starts at the listing: historyFromListing on), every overlapping window bar equal on time/open/high/low/close/volume; graded as the STANDALONE daily chart computes it (8477 of at most 12500 bars; a grid cell first-paints shallow, and W / M stay cold)",
-    "`request.security` withheld (request:htf-newest-unconfirmed) on 2 plot(s) — This indicator reads a higher-timeframe value (a week, a month, or a longer intraday bar) with `request.security` (look-ahead off). TradingView shows that value on the bar that completes the period, and the still-forming period's value on a bar that is still forming (measured bar for bar on RDDT and SPY daily charts, captures `support-and-resistance-multi-time-frame-{rddt,spy}-1d-2026-10-02`). This chart's newest bar is not known to be still forming, and whether it completes its period depends on the next bar, which has not arrived yet, so this indicator's value on that one bar is withheld rather than guessed; every earlier bar is drawn. What would settle it: the next bar, or a capture taken after the close of a bar that does not end its period.",
+    "`request.security` withheld (request:htf-newest-unconfirmed) on 2 plot(s) — This indicator reads a weekly or monthly value with `request.security` (look-ahead off). TradingView shows that value on the bar that completes the week or month, and the still-forming period's value on a bar that is still forming (measured bar for bar on RDDT and SPY daily charts, captures `support-and-resistance-multi-time-frame-{rddt,spy}-1d-2026-10-02`). This chart's newest bar is not known to be still forming, and whether it completes its week or month depends on the date of the next session, which is not known yet, so this indicator's value on that one bar is withheld rather than guessed; every earlier bar is drawn. What would settle it: the next session, or a capture taken after the close of a session that does not end its week.",
     "out5: 1 bar(s) withheld by name (request:htf-newest-unconfirmed) — not compared",
     "out6: 1 bar(s) withheld by name (request:htf-newest-unconfirmed) — not compared"
    ],
@@ -107223,7 +108361,7 @@
    "reason": "all 7 items agree",
    "ourNotes": [
     "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0",
-    "`request.security` withheld (request:htf-newest-unconfirmed) on 4 plot(s) — This indicator reads a higher-timeframe value (a week, a month, or a longer intraday bar) with `request.security` (look-ahead off). TradingView shows that value on the bar that completes the period, and the still-forming period's value on a bar that is still forming (measured bar for bar on RDDT and SPY daily charts, captures `support-and-resistance-multi-time-frame-{rddt,spy}-1d-2026-10-02`). This chart's newest bar is not known to be still forming, and whether it completes its period depends on the next bar, which has not arrived yet, so this indicator's value on that one bar is withheld rather than guessed; every earlier bar is drawn. What would settle it: the next bar, or a capture taken after the close of a bar that does not end its period.",
+    "`request.security` withheld (request:htf-newest-unconfirmed) on 4 plot(s) — This indicator reads a weekly or monthly value with `request.security` (look-ahead off). TradingView shows that value on the bar that completes the week or month, and the still-forming period's value on a bar that is still forming (measured bar for bar on RDDT and SPY daily charts, captures `support-and-resistance-multi-time-frame-{rddt,spy}-1d-2026-10-02`). This chart's newest bar is not known to be still forming, and whether it completes its week or month depends on the date of the next session, which is not known yet, so this indicator's value on that one bar is withheld rather than guessed; every earlier bar is drawn. What would settle it: the next session, or a capture taken after the close of a session that does not end its week.",
     "out3: 1 bar(s) withheld by name (request:htf-newest-unconfirmed) — not compared",
     "out4: 1 bar(s) withheld by name (request:htf-newest-unconfirmed) — not compared",
     "out5: 1 bar(s) withheld by name (request:htf-newest-unconfirmed) — not compared",
@@ -108910,7 +110048,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:strategy-call): a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate — `strategy.position_size`; strategy INCONCLUSIVE at step 0: strategy-reference: the report is not-requested",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `240` is not one of them. Below the chart's own timeframe: lower-tf:store-unmeasured: `240` is below this chart's timeframe, so it reads intraday bars — and our intraday bars have not been measured against TradingView's. TradingView's answer is known (the day's last regular-session bar, `vw-lower-tf-spy-1d-2026-09-30`); it is not served until a stored `/api/bars/<ticker>?tf=15` payload has been compared with TradingView's 15-minute bars for the same sessions (`storeIntradayAgreement`). ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.; strategy INCONCLUSIVE at step 0: strategy-reference: the report is not-requested",
    "verdictWithoutStrategy": "INCONCLUSIVE",
    "strategy": {
     "broker": false,
@@ -108938,7 +110076,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:strategy-call): a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate — `strategy.position_size`; strategy INCONCLUSIVE at step 0: strategy-reference: the report is not-requested",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `240` is not one of them. Below the chart's own timeframe: lower-tf:store-unmeasured: `240` is below this chart's timeframe, so it reads intraday bars — and our intraday bars have not been measured against TradingView's. TradingView's answer is known (the day's last regular-session bar, `vw-lower-tf-spy-1d-2026-09-30`); it is not served until a stored `/api/bars/<ticker>?tf=15` payload has been compared with TradingView's 15-minute bars for the same sessions (`storeIntradayAgreement`). ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.; strategy INCONCLUSIVE at step 0: strategy-reference: the report is not-requested",
    "verdictWithoutStrategy": "INCONCLUSIVE",
    "strategy": {
     "broker": false,
@@ -193345,7 +194483,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: the timeframe argument `tf` is `3`, below this chart's timeframe: lower-tf:not-served: `3` is not an intraday timeframe the bar store builds (1, 5, 15, 30, 60, 240)",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `240` is not one of them. Below the chart's own timeframe: lower-tf:store-unmeasured: `240` is below this chart's timeframe, so it reads intraday bars — and our intraday bars have not been measured against TradingView's. TradingView's answer is known (the day's last regular-session bar, `vw-lower-tf-spy-1d-2026-09-30`); it is not served until a stored `/api/bars/<ticker>?tf=15` payload has been compared with TradingView's 15-minute bars for the same sessions (`storeIntradayAgreement`). ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.",
    "ourNotes": []
   },
   {
@@ -201377,8 +202515,12 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `TradingView/ta/7` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "reason": "refused on our side: member door refused (pine:function-def): a Pine function definition introduces a name this engine has nowhere to keep — `tvta.highestSince` ends in no value this engine can read (reached through `tvta.highestSince`) — in the imported library `TradingView/ta/7`, line 236",
+   "ourNotes": [],
+   "storeHeld": [
+    "TradingView/RelativeValue/2@ae9639a064ce36ed9ad40f54d3758ded64b6d5f429947908cf044c814d183fe2",
+    "TradingView/ta/7@c6888dbdf18c0c19fe5ba915d0df0cb2361f4f2f26f1e67953ac35a8f0d60876"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/vw-loop-in-block-spy-1d-2026-10-02.json",
@@ -201405,7 +202547,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `1` is not one of them. Below the chart's own timeframe: lower-tf:unwitnessed: `1` below a D chart reads intraday bars, and no committed capture shows TradingView answering that timeframe on that chart period — probe `tools/visual_conformance/probes/vw-lower-tf.pine` (Q-L1 in `docs/pine/capture-queue-2026-09-30-lower-tf.md`) with a row at this timeframe, on this chart period, beside TradingView's own intraday bars of the symbol at that timeframe. ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `30` is not one of them. Below the chart's own timeframe: lower-tf:unwitnessed: `30` below a D chart reads intraday bars, and no committed capture shows TradingView answering that timeframe on that chart period — probe `tools/visual_conformance/probes/vw-lower-tf.pine` (Q-L1 in `docs/pine/capture-queue-2026-09-30-lower-tf.md`) with a row at this timeframe, on this chart period, beside TradingView's own intraday bars of the symbol at that timeframe. ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.",
    "ourNotes": []
   },
   {
@@ -201419,7 +202561,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `1` is not one of them. Below the chart's own timeframe: lower-tf:unwitnessed: `1` below a D chart reads intraday bars, and no committed capture shows TradingView answering that timeframe on that chart period — probe `tools/visual_conformance/probes/vw-lower-tf.pine` (Q-L1 in `docs/pine/capture-queue-2026-09-30-lower-tf.md`) with a row at this timeframe, on this chart period, beside TradingView's own intraday bars of the symbol at that timeframe. ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `30` is not one of them. Below the chart's own timeframe: lower-tf:unwitnessed: `30` below a D chart reads intraday bars, and no committed capture shows TradingView answering that timeframe on that chart period — probe `tools/visual_conformance/probes/vw-lower-tf.pine` (Q-L1 in `docs/pine/capture-queue-2026-09-30-lower-tf.md`) with a row at this timeframe, on this chart period, beside TradingView's own intraday bars of the symbol at that timeframe. ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.",
    "ourNotes": []
   },
   {
@@ -203037,7 +204179,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `15` is not one of them. Below the chart's own timeframe: lower-tf:store-unmeasured: `15` is below this chart's timeframe, so it reads intraday bars — and our intraday bars have not been measured against TradingView's. TradingView's answer is known (the day's last regular-session bar, `vw-lower-tf-spy-1d-2026-09-30`); it is not served until a stored `/api/bars/<ticker>?tf=15` payload has been compared with TradingView's 15-minute bars for the same sessions (`storeIntradayAgreement`). ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `60` is not one of them. Below the chart's own timeframe: lower-tf:store-unmeasured: `60` is below this chart's timeframe, so it reads intraday bars — and our intraday bars have not been measured against TradingView's. TradingView's answer is known (the day's last regular-session bar, `vw-lower-tf-spy-1d-2026-09-30`); it is not served until a stored `/api/bars/<ticker>?tf=15` payload has been compared with TradingView's 15-minute bars for the same sessions (`storeIntradayAgreement`). ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.",
    "ourNotes": []
   },
   {
@@ -203051,7 +204193,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `15` is not one of them. Below the chart's own timeframe: lower-tf:store-unmeasured: `15` is below this chart's timeframe, so it reads intraday bars — and our intraday bars have not been measured against TradingView's. TradingView's answer is known (the day's last regular-session bar, `vw-lower-tf-spy-1d-2026-09-30`); it is not served until a stored `/api/bars/<ticker>?tf=15` payload has been compared with TradingView's 15-minute bars for the same sessions (`storeIntradayAgreement`). ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `60` is not one of them. Below the chart's own timeframe: lower-tf:store-unmeasured: `60` is below this chart's timeframe, so it reads intraday bars — and our intraday bars have not been measured against TradingView's. TradingView's answer is known (the day's last regular-session bar, `vw-lower-tf-spy-1d-2026-09-30`); it is not served until a stored `/api/bars/<ticker>?tf=15` payload has been compared with TradingView's 15-minute bars for the same sessions (`storeIntradayAgreement`). ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.",
    "ourNotes": []
   },
   {
@@ -203065,7 +204207,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `15` is not one of them. Below the chart's own timeframe: lower-tf:store-unmeasured: `15` is below this chart's timeframe, so it reads intraday bars — and our intraday bars have not been measured against TradingView's. TradingView's answer is known (the day's last regular-session bar, `vw-lower-tf-spy-1d-2026-09-30`); it is not served until a stored `/api/bars/<ticker>?tf=15` payload has been compared with TradingView's 15-minute bars for the same sessions (`storeIntradayAgreement`). ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `60` is not one of them. Below the chart's own timeframe: lower-tf:store-unmeasured: `60` is below this chart's timeframe, so it reads intraday bars — and our intraday bars have not been measured against TradingView's. TradingView's answer is known (the day's last regular-session bar, `vw-lower-tf-spy-1d-2026-09-30`); it is not served until a stored `/api/bars/<ticker>?tf=15` payload has been compared with TradingView's 15-minute bars for the same sessions (`storeIntradayAgreement`). ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.",
    "ourNotes": []
   },
   {
@@ -203079,7 +204221,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `15` is not one of them. Below the chart's own timeframe: lower-tf:store-unmeasured: `15` is below this chart's timeframe, so it reads intraday bars — and our intraday bars have not been measured against TradingView's. TradingView's answer is known (the day's last regular-session bar, `vw-lower-tf-spy-1d-2026-09-30`); it is not served until a stored `/api/bars/<ticker>?tf=15` payload has been compared with TradingView's 15-minute bars for the same sessions (`storeIntradayAgreement`). ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `60` is not one of them. Below the chart's own timeframe: lower-tf:store-unmeasured: `60` is below this chart's timeframe, so it reads intraday bars — and our intraday bars have not been measured against TradingView's. TradingView's answer is known (the day's last regular-session bar, `vw-lower-tf-spy-1d-2026-09-30`); it is not served until a stored `/api/bars/<ticker>?tf=15` payload has been compared with TradingView's 15-minute bars for the same sessions (`storeIntradayAgreement`). ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.",
    "ourNotes": []
   },
   {
@@ -203093,7 +204235,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `15` is not one of them. Below the chart's own timeframe: lower-tf:store-unmeasured: `15` is below this chart's timeframe, so it reads intraday bars — and our intraday bars have not been measured against TradingView's. TradingView's answer is known (the day's last regular-session bar, `vw-lower-tf-spy-1d-2026-09-30`); it is not served until a stored `/api/bars/<ticker>?tf=15` payload has been compared with TradingView's 15-minute bars for the same sessions (`storeIntradayAgreement`). ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `60` is not one of them. Below the chart's own timeframe: lower-tf:store-unmeasured: `60` is below this chart's timeframe, so it reads intraday bars — and our intraday bars have not been measured against TradingView's. TradingView's answer is known (the day's last regular-session bar, `vw-lower-tf-spy-1d-2026-09-30`); it is not served until a stored `/api/bars/<ticker>?tf=15` payload has been compared with TradingView's 15-minute bars for the same sessions (`storeIntradayAgreement`). ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.",
    "ourNotes": []
   },
   {
@@ -227822,10 +228964,10 @@
    "ourNotes": [
     "plots/objects: cold: no committed capture of ES1!|D holds bars before 873756000, cold replay",
     "`bar_index` withheld (bar-index:window) on 1 plot(s) — `bar_index` counts bars from the first bar of the symbol's history on TradingView. This chart's loaded bars start later, so its count is lower by a number of bars it cannot know (measured: capture `vw-offset-na-spy-1d-2026-09-30` reads 8175 on the bar a 300-bar window calls 0). A value that depends on the count itself — a plotted `bar_index`, `bar_index % n`, a test against one exact bar — would not be TradingView's, so everything this indicator draws from such a value is withheld on this chart rather than drawn wrong. What only measures a distance between bars (`bar_index - bar_index[5]`) or places a drawing on a bar is drawn. On a daily chart whose bars start at the symbol's listing it draws. What would settle it: nothing to capture — bars reaching the listing.",
-    "`request.security` withheld (request:htf-newest-unconfirmed) on 6 plot(s) — This indicator reads a higher-timeframe value (a week, a month, or a longer intraday bar) with `request.security` (look-ahead off). TradingView shows that value on the bar that completes the period, and the still-forming period's value on a bar that is still forming (measured bar for bar on RDDT and SPY daily charts, captures `support-and-resistance-multi-time-frame-{rddt,spy}-1d-2026-10-02`). This chart's newest bar is not known to be still forming, and whether it completes its period depends on the next bar, which has not arrived yet, so this indicator's value on that one bar is withheld rather than guessed; every earlier bar is drawn. What would settle it: the next bar, or a capture taken after the close of a bar that does not end its period.",
-    "`request.security` withheld (request:htf-first-period-partial) on 4 plot(s) — This indicator reads a higher-timeframe value (a week, a month, or a longer intraday bar) with `request.security` (look-ahead off). This chart's history does not begin at the symbol's listing, and its first bar is not certainly the first bar of its period, so the first period's value would be built from only part of that period. The bars that would show it, or a value built from it, are withheld rather than drawn from part of a period; every other bar is drawn, and so is a value read from the period's close alone, which is the whole period's. What would settle it: a chart whose history begins at a period's first bar, or at the listing.",
+    "`request.security` withheld (request:htf-newest-unconfirmed) on 6 plot(s) — This indicator reads a weekly or monthly value with `request.security` (look-ahead off). TradingView shows that value on the bar that completes the week or month, and the still-forming period's value on a bar that is still forming (measured bar for bar on RDDT and SPY daily charts, captures `support-and-resistance-multi-time-frame-{rddt,spy}-1d-2026-10-02`). This chart's newest bar is not known to be still forming, and whether it completes its week or month depends on the date of the next session, which is not known yet, so this indicator's value on that one bar is withheld rather than guessed; every earlier bar is drawn. What would settle it: the next session, or a capture taken after the close of a session that does not end its week.",
+    "`request.security` withheld (request:htf-first-period-partial) on 4 plot(s) — This indicator reads a weekly or monthly value with `request.security` (look-ahead off). This chart's history does not begin at the symbol's listing, and its first bar is not certainly the first session of its week or month, so the first period's value would be built from only part of that period. The bars that would show it, or a value built from it, are withheld rather than drawn from part of a period; every other bar is drawn, and so is a value read from the period's close alone, which is the whole period's. What would settle it: a chart whose history begins at a period's first session, or at the listing.",
     "`request.security` withheld (request:htf-venue-calendar) on 6 plot(s) — This indicator reads a weekly or monthly value with `request.security` on a symbol whose daily sessions open the evening before (an FX pair or a futures contract), and each daily bar is placed in the week or month of the session it opens (measured on FX:EURUSD and CME_MINI:ES1! daily, captures `vw-req-w-closure-day-{eurusd,es1}-1d-2026-11-20`). Two answers there are the exchange's own holiday calendar, which this chart does not hold: with look-ahead off, a week or month that ends before a weekday holding no session shows its close on its last bar or one bar later (on the E-mini, Good Friday went both ways in different years); and a holiday's session moved into the next week or month by the exchange is measured only up to 2026-11-20. The bars whose value depends on either are withheld rather than guessed; every other bar is drawn. What would settle it: a capture of this symbol that holds those dates.",
-    "`request.security` withheld (request:htf-lookahead-first-period-partial) on 4 plot(s) — This indicator reads a higher-timeframe value (a week, a month, or a longer intraday bar) with `request.security` (look-ahead on). The history of this chart does not begin at the listing of its symbol, and its first bar is not certainly the first bar of its period, so the bar of the first period would be built from only part of that period. What this indicator draws from it is withheld rather than drawn from part of a period. What would settle it: a chart whose history begins at the first bar of a period, or at the listing.",
+    "`request.security` withheld (request:htf-lookahead-first-period-partial) on 4 plot(s) — This indicator reads a weekly or monthly value with `request.security` (look-ahead on). The history of this chart does not begin at the listing of its symbol, and its first bar is not certainly the first session of its week or month, so the bar of the first period would be built from only part of that period. What this indicator draws from it is withheld rather than drawn from part of a period. What would settle it: a chart whose history begins at the first session of a period, or at the listing.",
     "time(<timeframe>) withheld (time-anchor:weekend-bars) on 1 plot(s) — `time(\"W\")`, `time(\"M\")`, `time(\"3M\")` and `time(\"12M\")` are measured on a Monday-to-Friday session (AMEX:SPY 1D) and on a symbol that trades every day of the week (BITSTAMP:BTCUSD 1D). This chart's daily bars include a Saturday or a Sunday but not both, which is neither. An FX pair is such a chart and WAS measured (`vw-time-tf-fx-eurusd-1d-2026-10-01`): TradingView opens its daily bar at 17:00 New York the evening before, its week on the Sunday 17:00 bar, and its month by the trading day. This chart stamps a daily bar at 09:30 New York on its own date, which is not that instant, so everything this indicator draws from them is withheld on this chart rather than drawn off a different clock. What would settle it: this chart reading such a symbol's daily bar at the session's own open.",
     "time(<timeframe>) withheld (time-close:weekend-bars) on 1 plot(s) — `time_close(\"W\")` and `time_close(\"M\")` are read here as the close of the period's last New York session (AMEX:SPY 1D). This chart's daily bars include a Saturday or a Sunday; on a symbol that trades weekends TradingView answers the NEXT period's open (BITSTAMP:BTCUSD 1D: next Monday 00:00 UTC; FX:EURUSD 1D: Friday 17:00 New York), which this chart's daily clock does not hold, so everything this indicator draws from them is withheld on this chart rather than drawn wrong. What would settle it: this chart reading such a symbol's daily bar at its session's own open.",
     "out2: 43 bar(s) withheld by name (request:htf-first-period-partial, request:htf-newest-unconfirmed, request:htf-venue-calendar) — not compared",
@@ -228492,7 +229634,7 @@
    "ourNotes": [
     "plots/objects: cold: no committed capture of EURUSD|D holds bars before 31788000, cold replay",
     "`bar_index` withheld (bar-index:window) on 1 plot(s) — `bar_index` counts bars from the first bar of the symbol's history on TradingView. This chart's loaded bars start later, so its count is lower by a number of bars it cannot know (measured: capture `vw-offset-na-spy-1d-2026-09-30` reads 8175 on the bar a 300-bar window calls 0). A value that depends on the count itself — a plotted `bar_index`, `bar_index % n`, a test against one exact bar — would not be TradingView's, so everything this indicator draws from such a value is withheld on this chart rather than drawn wrong. What only measures a distance between bars (`bar_index - bar_index[5]`) or places a drawing on a bar is drawn. On a daily chart whose bars start at the symbol's listing it draws. What would settle it: nothing to capture — bars reaching the listing.",
-    "`request.security` withheld (request:htf-newest-unconfirmed) on 6 plot(s) — This indicator reads a higher-timeframe value (a week, a month, or a longer intraday bar) with `request.security` (look-ahead off). TradingView shows that value on the bar that completes the period, and the still-forming period's value on a bar that is still forming (measured bar for bar on RDDT and SPY daily charts, captures `support-and-resistance-multi-time-frame-{rddt,spy}-1d-2026-10-02`). This chart's newest bar is not known to be still forming, and whether it completes its period depends on the next bar, which has not arrived yet, so this indicator's value on that one bar is withheld rather than guessed; every earlier bar is drawn. What would settle it: the next bar, or a capture taken after the close of a bar that does not end its period.",
+    "`request.security` withheld (request:htf-newest-unconfirmed) on 6 plot(s) — This indicator reads a weekly or monthly value with `request.security` (look-ahead off). TradingView shows that value on the bar that completes the week or month, and the still-forming period's value on a bar that is still forming (measured bar for bar on RDDT and SPY daily charts, captures `support-and-resistance-multi-time-frame-{rddt,spy}-1d-2026-10-02`). This chart's newest bar is not known to be still forming, and whether it completes its week or month depends on the date of the next session, which is not known yet, so this indicator's value on that one bar is withheld rather than guessed; every earlier bar is drawn. What would settle it: the next session, or a capture taken after the close of a session that does not end its week.",
     "`request.security` withheld (request:htf-venue-calendar) on 6 plot(s) — This indicator reads a weekly or monthly value with `request.security` on a symbol whose daily sessions open the evening before (an FX pair or a futures contract), and each daily bar is placed in the week or month of the session it opens (measured on FX:EURUSD and CME_MINI:ES1! daily, captures `vw-req-w-closure-day-{eurusd,es1}-1d-2026-11-20`). Two answers there are the exchange's own holiday calendar, which this chart does not hold: with look-ahead off, a week or month that ends before a weekday holding no session shows its close on its last bar or one bar later (on the E-mini, Good Friday went both ways in different years); and a holiday's session moved into the next week or month by the exchange is measured only up to 2026-11-20. The bars whose value depends on either are withheld rather than guessed; every other bar is drawn. What would settle it: a capture of this symbol that holds those dates.",
     "time(<timeframe>) withheld (time-anchor:weekend-bars) on 1 plot(s) — `time(\"W\")`, `time(\"M\")`, `time(\"3M\")` and `time(\"12M\")` are measured on a Monday-to-Friday session (AMEX:SPY 1D) and on a symbol that trades every day of the week (BITSTAMP:BTCUSD 1D). This chart's daily bars include a Saturday or a Sunday but not both, which is neither. An FX pair is such a chart and WAS measured (`vw-time-tf-fx-eurusd-1d-2026-10-01`): TradingView opens its daily bar at 17:00 New York the evening before, its week on the Sunday 17:00 bar, and its month by the trading day. This chart stamps a daily bar at 09:30 New York on its own date, which is not that instant, so everything this indicator draws from them is withheld on this chart rather than drawn off a different clock. What would settle it: this chart reading such a symbol's daily bar at the session's own open.",
     "time(<timeframe>) withheld (time-close:weekend-bars) on 1 plot(s) — `time_close(\"W\")` and `time_close(\"M\")` are read here as the close of the period's last New York session (AMEX:SPY 1D). This chart's daily bars include a Saturday or a Sunday; on a symbol that trades weekends TradingView answers the NEXT period's open (BITSTAMP:BTCUSD 1D: next Monday 00:00 UTC; FX:EURUSD 1D: Friday 17:00 New York), which this chart's daily clock does not hold, so everything this indicator draws from them is withheld on this chart rather than drawn wrong. What would settle it: this chart reading such a symbol's daily bar at its session's own open.",
@@ -228550,708 +229692,12 @@
    "script": "UCTPROBE_VW_REQ_HTF_ALIGN",
    "symbol": "NASDAQ:QQQ",
    "timeframe": "1D",
-   "plots": [
-    {
-     "id": "plot_0",
-     "title": "A00_bar_index_CONTROL",
-     "ours": "value",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "6967 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 0,
-     "color": "compared",
-     "stats": {
-      "bars": 6967,
-      "compared": 6967,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 6967,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 6967,
-      "colorWithheld": 0,
-      "colorComparable": 6967,
-      "valued": 6967,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 6967,
-       "compared": 6967,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_1",
-     "title": "A01_close_W_lookahead_ON",
-     "ours": "out2",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "6967 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 1,
-     "color": "compared",
-     "stats": {
-      "bars": 6967,
-      "compared": 6967,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 6967,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 6967,
-      "colorWithheld": 0,
-      "colorComparable": 6967,
-      "valued": 6967,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 6967,
-       "compared": 6967,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_2",
-     "title": "A02_close_W_lookahead_OFF",
-     "ours": "out3",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "6966 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 5,
-     "withheldNewest": "request:htf-newest-unconfirmed",
-     "withheldNewestNote": "the newest bar is withheld by name on our side (a finished bar whose week or month end is the date of the next session) and is not compared",
-     "color": "compared",
-     "stats": {
-      "bars": 6967,
-      "compared": 6966,
-      "oursUnread": 1,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 6966,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 6964,
-      "colorWithheld": 0,
-      "colorComparable": 6964,
-      "valued": 6964,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 6967,
-       "compared": 6966,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_3",
-     "title": "A03_close_W_default",
-     "ours": "out4",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "6966 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 5,
-     "withheldNewest": "request:htf-newest-unconfirmed",
-     "withheldNewestNote": "the newest bar is withheld by name on our side (a finished bar whose week or month end is the date of the next session) and is not compared",
-     "color": "compared",
-     "stats": {
-      "bars": 6967,
-      "compared": 6966,
-      "oursUnread": 1,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 6966,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 6964,
-      "colorWithheld": 0,
-      "colorComparable": 6964,
-      "valued": 6964,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 6967,
-       "compared": 6966,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_4",
-     "title": "A04_close_M_lookahead_ON",
-     "ours": "out5",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "6967 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 1,
-     "color": "compared",
-     "stats": {
-      "bars": 6967,
-      "compared": 6967,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 6967,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 6967,
-      "colorWithheld": 0,
-      "colorComparable": 6967,
-      "valued": 6967,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 6967,
-       "compared": 6967,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_5",
-     "title": "A05_close_M_lookahead_OFF",
-     "ours": "out6",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "6966 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 21,
-     "withheldNewest": "request:htf-newest-unconfirmed",
-     "withheldNewestNote": "the newest bar is withheld by name on our side (a finished bar whose week or month end is the date of the next session) and is not compared",
-     "color": "compared",
-     "stats": {
-      "bars": 6967,
-      "compared": 6966,
-      "oursUnread": 1,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 6966,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 6951,
-      "colorWithheld": 0,
-      "colorComparable": 6951,
-      "valued": 6951,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 6967,
-       "compared": 6966,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_6",
-     "title": "A06_prev_W_close_ON",
-     "ours": "out7",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "6967 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 5,
-     "color": "compared",
-     "stats": {
-      "bars": 6967,
-      "compared": 6967,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 6967,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 6964,
-      "colorWithheld": 0,
-      "colorComparable": 6964,
-      "valued": 6964,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 6967,
-       "compared": 6967,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_7",
-     "title": "A07_high_W_lookahead_OFF",
-     "ours": "out8",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "6966 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 5,
-     "withheldNewest": "request:htf-newest-unconfirmed",
-     "withheldNewestNote": "the newest bar is withheld by name on our side (a finished bar whose week or month end is the date of the next session) and is not compared",
-     "color": "compared",
-     "stats": {
-      "bars": 6967,
-      "compared": 6966,
-      "oursUnread": 1,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 6966,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 6964,
-      "colorWithheld": 0,
-      "colorComparable": 6964,
-      "valued": 6964,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 6967,
-       "compared": 6966,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_8",
-     "title": "A08_close_D_default",
-     "ours": "out9",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "6967 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 0,
-     "color": "compared",
-     "stats": {
-      "bars": 6967,
-      "compared": 6967,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 6967,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 6967,
-      "colorWithheld": 0,
-      "colorComparable": 6967,
-      "valued": 6967,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 6967,
-       "compared": 6967,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_9",
-     "title": "A09_close_60_default",
-     "ours": "out10",
-     "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for out10 (interpret:timeframe)"
-    },
-    {
-     "id": "plot_10",
-     "title": "A10_chart_close",
-     "ours": "out11",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "6967 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 0,
-     "color": "compared",
-     "stats": {
-      "bars": 6967,
-      "compared": 6967,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 6967,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 6967,
-      "colorWithheld": 0,
-      "colorComparable": 6967,
-      "valued": 6967,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 6967,
-       "compared": 6967,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_11",
-     "title": "A11_isrealtime",
-     "ours": "out12",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "6967 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 0,
-     "color": "compared",
-     "stats": {
-      "bars": 6967,
-      "compared": 6967,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 6967,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 6967,
-      "colorWithheld": 0,
-      "colorComparable": 6967,
-      "valued": 6967,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 6967,
-       "compared": 6967,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_12",
-     "title": "A12_dayofweek",
-     "ours": "out13",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "6967 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 0,
-     "color": "compared",
-     "stats": {
-      "bars": 6967,
-      "compared": 6967,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 6967,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 6967,
-      "colorWithheld": 0,
-      "colorComparable": 6967,
-      "valued": 6967,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 6967,
-       "compared": 6967,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_13",
-     "title": "A13_newWeek",
-     "ours": "out14",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "6967 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 2,
-     "color": "compared",
-     "stats": {
-      "bars": 6967,
-      "compared": 6967,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 6967,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 6967,
-      "colorWithheld": 0,
-      "colorComparable": 6967,
-      "valued": 6967,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 6967,
-       "compared": 6967,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    }
-   ],
+   "plots": [],
    "notCompared": [],
    "notMeasured": [],
-   "tolerance": {
-    "rel": 1e-9,
-    "abs": 1e-8,
-    "absReason": "1e-6 of the tick (pricescale 100)"
-   },
-   "objects": {
-    "verdict": "MATCH",
-    "reason": "neither side draws an object"
-   },
    "verdict": "INCONCLUSIVE",
-   "reason": "1 of 15 items could not be compared",
-   "ourNotes": [
-    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0",
-    "`request.security` withheld (request:htf-newest-unconfirmed) on 4 plot(s) — This indicator reads a higher-timeframe value (a week, a month, or a longer intraday bar) with `request.security` (look-ahead off). TradingView shows that value on the bar that completes the period, and the still-forming period's value on a bar that is still forming (measured bar for bar on RDDT and SPY daily charts, captures `support-and-resistance-multi-time-frame-{rddt,spy}-1d-2026-10-02`). This chart's newest bar is not known to be still forming, and whether it completes its period depends on the next bar, which has not arrived yet, so this indicator's value on that one bar is withheld rather than guessed; every earlier bar is drawn. What would settle it: the next bar, or a capture taken after the close of a bar that does not end its period.",
-    "out3: 1 bar(s) withheld by name (request:htf-newest-unconfirmed) — not compared",
-    "out4: 1 bar(s) withheld by name (request:htf-newest-unconfirmed) — not compared",
-    "out6: 1 bar(s) withheld by name (request:htf-newest-unconfirmed) — not compared",
-    "out8: 1 bar(s) withheld by name (request:htf-newest-unconfirmed) — not compared"
-   ],
-   "ourDoor": "host",
-   "objectsV2": {
-    "verdict": "MATCH",
-    "verdictWithoutX": "MATCH",
-    "v1": "MATCH",
-    "pairedNothing": true,
-    "x": null,
-    "reason": "no record was paired; v1: neither side draws an object",
-    "families": [],
-    "ungraded": {
-     "lines": [
-      "xloc",
-      "force_overlay"
-     ],
-     "labels": [
-      "xloc",
-      "text_font_family",
-      "text_formatting",
-      "force_overlay"
-     ],
-     "boxes": [
-      "xloc",
-      "text_font_family",
-      "text_formatting",
-      "force_overlay"
-     ],
-     "tables": [
-      "force_overlay"
-     ],
-     "tableCells": [
-      "width",
-      "height",
-      "text_formatting",
-      "colspan",
-      "rowspan"
-     ],
-     "linefills": []
-    }
-   }
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `60` is not one of them. Below the chart's own timeframe: lower-tf:store-unmeasured: `60` is below this chart's timeframe, so it reads intraday bars — and our intraday bars have not been measured against TradingView's. TradingView's answer is known (the day's last regular-session bar, `vw-lower-tf-spy-1d-2026-09-30`); it is not served until a stored `/api/bars/<ticker>?tf=15` payload has been compared with TradingView's 15-minute bars for the same sessions (`storeIntradayAgreement`). ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.",
+   "ourNotes": []
   },
   {
    "file": "tests/fixtures/vendor/harness/vw-request-htf-alignment-spy-1d-2026-10-02.json",
@@ -229982,708 +230428,12 @@
    "script": "UCTPROBE_VW_REQ_HTF_ALIGN",
    "symbol": "AMEX:SPY",
    "timeframe": "1D",
-   "plots": [
-    {
-     "id": "plot_0",
-     "title": "A00_bar_index_CONTROL",
-     "ours": "value",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "8509 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 0,
-     "color": "compared",
-     "stats": {
-      "bars": 8509,
-      "compared": 8509,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 8509,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 8509,
-      "colorWithheld": 0,
-      "colorComparable": 8509,
-      "valued": 8509,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 8509,
-       "compared": 8509,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_1",
-     "title": "A01_close_W_lookahead_ON",
-     "ours": "out2",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "8509 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 1,
-     "color": "compared",
-     "stats": {
-      "bars": 8509,
-      "compared": 8509,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 8509,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 8509,
-      "colorWithheld": 0,
-      "colorComparable": 8509,
-      "valued": 8509,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 8509,
-       "compared": 8509,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_2",
-     "title": "A02_close_W_lookahead_OFF",
-     "ours": "out3",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "8508 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 5,
-     "withheldNewest": "request:htf-newest-unconfirmed",
-     "withheldNewestNote": "the newest bar is withheld by name on our side (a finished bar whose week or month end is the date of the next session) and is not compared",
-     "color": "compared",
-     "stats": {
-      "bars": 8509,
-      "compared": 8508,
-      "oursUnread": 1,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 8508,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 8508,
-      "colorWithheld": 0,
-      "colorComparable": 8508,
-      "valued": 8508,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 8509,
-       "compared": 8508,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_3",
-     "title": "A03_close_W_default",
-     "ours": "out4",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "8508 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 5,
-     "withheldNewest": "request:htf-newest-unconfirmed",
-     "withheldNewestNote": "the newest bar is withheld by name on our side (a finished bar whose week or month end is the date of the next session) and is not compared",
-     "color": "compared",
-     "stats": {
-      "bars": 8509,
-      "compared": 8508,
-      "oursUnread": 1,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 8508,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 8508,
-      "colorWithheld": 0,
-      "colorComparable": 8508,
-      "valued": 8508,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 8509,
-       "compared": 8508,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_4",
-     "title": "A04_close_M_lookahead_ON",
-     "ours": "out5",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "8509 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 1,
-     "color": "compared",
-     "stats": {
-      "bars": 8509,
-      "compared": 8509,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 8509,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 8509,
-      "colorWithheld": 0,
-      "colorComparable": 8509,
-      "valued": 8509,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 8509,
-       "compared": 8509,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_5",
-     "title": "A05_close_M_lookahead_OFF",
-     "ours": "out6",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "8508 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 21,
-     "withheldNewest": "request:htf-newest-unconfirmed",
-     "withheldNewestNote": "the newest bar is withheld by name on our side (a finished bar whose week or month end is the date of the next session) and is not compared",
-     "color": "compared",
-     "stats": {
-      "bars": 8509,
-      "compared": 8508,
-      "oursUnread": 1,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 8508,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 8508,
-      "colorWithheld": 0,
-      "colorComparable": 8508,
-      "valued": 8508,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 8509,
-       "compared": 8508,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_6",
-     "title": "A06_prev_W_close_ON",
-     "ours": "out7",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "8509 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 5,
-     "color": "compared",
-     "stats": {
-      "bars": 8509,
-      "compared": 8509,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 8509,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 8508,
-      "colorWithheld": 0,
-      "colorComparable": 8508,
-      "valued": 8508,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 8509,
-       "compared": 8509,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_7",
-     "title": "A07_high_W_lookahead_OFF",
-     "ours": "out8",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "8508 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 5,
-     "withheldNewest": "request:htf-newest-unconfirmed",
-     "withheldNewestNote": "the newest bar is withheld by name on our side (a finished bar whose week or month end is the date of the next session) and is not compared",
-     "color": "compared",
-     "stats": {
-      "bars": 8509,
-      "compared": 8508,
-      "oursUnread": 1,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 8508,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 8508,
-      "colorWithheld": 0,
-      "colorComparable": 8508,
-      "valued": 8508,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 8509,
-       "compared": 8508,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_8",
-     "title": "A08_close_D_default",
-     "ours": "out9",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "8509 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 0,
-     "color": "compared",
-     "stats": {
-      "bars": 8509,
-      "compared": 8509,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 8509,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 8509,
-      "colorWithheld": 0,
-      "colorComparable": 8509,
-      "valued": 8509,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 8509,
-       "compared": 8509,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_9",
-     "title": "A09_close_60_default",
-     "ours": "out10",
-     "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for out10 (interpret:timeframe)"
-    },
-    {
-     "id": "plot_10",
-     "title": "A10_chart_close",
-     "ours": "out11",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "8509 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 0,
-     "color": "compared",
-     "stats": {
-      "bars": 8509,
-      "compared": 8509,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 8509,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 8509,
-      "colorWithheld": 0,
-      "colorComparable": 8509,
-      "valued": 8509,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 8509,
-       "compared": 8509,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_11",
-     "title": "A11_isrealtime",
-     "ours": "out12",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "8509 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 0,
-     "color": "compared",
-     "stats": {
-      "bars": 8509,
-      "compared": 8509,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 8509,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 8509,
-      "colorWithheld": 0,
-      "colorComparable": 8509,
-      "valued": 8509,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 8509,
-       "compared": 8509,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_12",
-     "title": "A12_dayofweek",
-     "ours": "out13",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "8509 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 0,
-     "color": "compared",
-     "stats": {
-      "bars": 8509,
-      "compared": 8509,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 8509,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 8509,
-      "colorWithheld": 0,
-      "colorComparable": 8509,
-      "valued": 8509,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 8509,
-       "compared": 8509,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_13",
-     "title": "A13_newWeek",
-     "ours": "out14",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "8509 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 2,
-     "color": "compared",
-     "stats": {
-      "bars": 8509,
-      "compared": 8509,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 8509,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 8509,
-      "colorWithheld": 0,
-      "colorComparable": 8509,
-      "valued": 8509,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 8509,
-       "compared": 8509,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    }
-   ],
+   "plots": [],
    "notCompared": [],
    "notMeasured": [],
-   "tolerance": {
-    "rel": 1e-9,
-    "abs": 1e-8,
-    "absReason": "1e-6 of the tick (pricescale 100)"
-   },
-   "objects": {
-    "verdict": "MATCH",
-    "reason": "neither side draws an object"
-   },
    "verdict": "INCONCLUSIVE",
-   "reason": "1 of 15 items could not be compared",
-   "ourNotes": [
-    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0",
-    "`request.security` withheld (request:htf-newest-unconfirmed) on 4 plot(s) — This indicator reads a higher-timeframe value (a week, a month, or a longer intraday bar) with `request.security` (look-ahead off). TradingView shows that value on the bar that completes the period, and the still-forming period's value on a bar that is still forming (measured bar for bar on RDDT and SPY daily charts, captures `support-and-resistance-multi-time-frame-{rddt,spy}-1d-2026-10-02`). This chart's newest bar is not known to be still forming, and whether it completes its period depends on the next bar, which has not arrived yet, so this indicator's value on that one bar is withheld rather than guessed; every earlier bar is drawn. What would settle it: the next bar, or a capture taken after the close of a bar that does not end its period.",
-    "out3: 1 bar(s) withheld by name (request:htf-newest-unconfirmed) — not compared",
-    "out4: 1 bar(s) withheld by name (request:htf-newest-unconfirmed) — not compared",
-    "out6: 1 bar(s) withheld by name (request:htf-newest-unconfirmed) — not compared",
-    "out8: 1 bar(s) withheld by name (request:htf-newest-unconfirmed) — not compared"
-   ],
-   "ourDoor": "host",
-   "objectsV2": {
-    "verdict": "MATCH",
-    "verdictWithoutX": "MATCH",
-    "v1": "MATCH",
-    "pairedNothing": true,
-    "x": null,
-    "reason": "no record was paired; v1: neither side draws an object",
-    "families": [],
-    "ungraded": {
-     "lines": [
-      "xloc",
-      "force_overlay"
-     ],
-     "labels": [
-      "xloc",
-      "text_font_family",
-      "text_formatting",
-      "force_overlay"
-     ],
-     "boxes": [
-      "xloc",
-      "text_font_family",
-      "text_formatting",
-      "force_overlay"
-     ],
-     "tables": [
-      "force_overlay"
-     ],
-     "tableCells": [
-      "width",
-      "height",
-      "text_formatting",
-      "colspan",
-      "rowspan"
-     ],
-     "linefills": []
-    }
-   }
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `60` is not one of them. Below the chart's own timeframe: lower-tf:store-unmeasured: `60` is below this chart's timeframe, so it reads intraday bars — and our intraday bars have not been measured against TradingView's. TradingView's answer is known (the day's last regular-session bar, `vw-lower-tf-spy-1d-2026-09-30`); it is not served until a stored `/api/bars/<ticker>?tf=15` payload has been compared with TradingView's 15-minute bars for the same sessions (`storeIntradayAgreement`). ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.",
+   "ourNotes": []
   },
   {
    "file": "tests/fixtures/vendor/harness/vw-request-htf-alignment-spy-5-2026-10-02.json",
@@ -231113,348 +230863,12 @@
    "script": "UCTPROBE_VW_REQ_HTF_ALIGN",
    "symbol": "AMEX:SPY",
    "timeframe": "60",
-   "plots": [
-    {
-     "id": "plot_0",
-     "title": "A00_bar_index_CONTROL",
-     "ours": "value",
-     "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "withheld": "bar-index:window",
-     "reason": "our side produced no column for this plot — withheld on this chart on every bar, by name (bar-index:window) — nothing is drawn for it"
-    },
-    {
-     "id": "plot_1",
-     "title": "A01_close_W_lookahead_ON",
-     "ours": "out2",
-     "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "withheld": "request:other-timeframe",
-     "reason": "our side produced no column for this plot — withheld on this chart on every bar, by name (request:other-timeframe) — nothing is drawn for it"
-    },
-    {
-     "id": "plot_2",
-     "title": "A02_close_W_lookahead_OFF",
-     "ours": "out3",
-     "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "withheld": "request:other-timeframe",
-     "reason": "our side produced no column for this plot — withheld on this chart on every bar, by name (request:other-timeframe) — nothing is drawn for it"
-    },
-    {
-     "id": "plot_3",
-     "title": "A03_close_W_default",
-     "ours": "out4",
-     "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "withheld": "request:other-timeframe",
-     "reason": "our side produced no column for this plot — withheld on this chart on every bar, by name (request:other-timeframe) — nothing is drawn for it"
-    },
-    {
-     "id": "plot_4",
-     "title": "A04_close_M_lookahead_ON",
-     "ours": "out5",
-     "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "withheld": "request:other-timeframe",
-     "reason": "our side produced no column for this plot — withheld on this chart on every bar, by name (request:other-timeframe) — nothing is drawn for it"
-    },
-    {
-     "id": "plot_5",
-     "title": "A05_close_M_lookahead_OFF",
-     "ours": "out6",
-     "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "withheld": "request:other-timeframe",
-     "reason": "our side produced no column for this plot — withheld on this chart on every bar, by name (request:other-timeframe) — nothing is drawn for it"
-    },
-    {
-     "id": "plot_6",
-     "title": "A06_prev_W_close_ON",
-     "ours": "out7",
-     "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "withheld": "request:other-timeframe",
-     "reason": "our side produced no column for this plot — withheld on this chart on every bar, by name (request:other-timeframe) — nothing is drawn for it"
-    },
-    {
-     "id": "plot_7",
-     "title": "A07_high_W_lookahead_OFF",
-     "ours": "out8",
-     "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "withheld": "request:other-timeframe",
-     "reason": "our side produced no column for this plot — withheld on this chart on every bar, by name (request:other-timeframe) — nothing is drawn for it"
-    },
-    {
-     "id": "plot_8",
-     "title": "A08_close_D_default",
-     "ours": "out9",
-     "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "withheld": "request:other-timeframe",
-     "reason": "our side produced no column for this plot — withheld on this chart on every bar, by name (request:other-timeframe) — nothing is drawn for it"
-    },
-    {
-     "id": "plot_9",
-     "title": "A09_close_60_default",
-     "ours": "out10",
-     "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for out10 (interpret:timeframe)"
-    },
-    {
-     "id": "plot_10",
-     "title": "A10_chart_close",
-     "ours": "out11",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "1000 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "derived: our evaluator's maxLookback for this plot",
-     "derivedLookback": 0,
-     "color": "compared",
-     "stats": {
-      "bars": 1000,
-      "compared": 1000,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 1000,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 1000,
-      "colorWithheld": 0,
-      "colorComparable": 1000,
-      "valued": 1000,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 1000,
-       "compared": 1000,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_11",
-     "title": "A11_isrealtime",
-     "ours": "out12",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "1000 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "derived: our evaluator's maxLookback for this plot",
-     "derivedLookback": 0,
-     "color": "compared",
-     "stats": {
-      "bars": 1000,
-      "compared": 1000,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 1000,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 1000,
-      "colorWithheld": 0,
-      "colorComparable": 1000,
-      "valued": 1000,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 1000,
-       "compared": 1000,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_12",
-     "title": "A12_dayofweek",
-     "ours": "out13",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "1000 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "derived: our evaluator's maxLookback for this plot",
-     "derivedLookback": 0,
-     "color": "compared",
-     "stats": {
-      "bars": 1000,
-      "compared": 1000,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 1000,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 1000,
-      "colorWithheld": 0,
-      "colorComparable": 1000,
-      "valued": 1000,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 1000,
-       "compared": 1000,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_13",
-     "title": "A13_newWeek",
-     "ours": "out14",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "998 steady-state bars agree",
-     "warmupBars": 2,
-     "warmupSource": "derived: our evaluator's maxLookback for this plot",
-     "derivedLookback": 2,
-     "color": "compared",
-     "stats": {
-      "bars": 1000,
-      "compared": 999,
-      "oursUnread": 0,
-      "withheldBars": 1,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 1,
-      "floatOrderFloorUsed": 0,
-      "matching": 999,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 998,
-      "colorWithheld": 0,
-      "colorComparable": 999,
-      "valued": 999,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 2,
-       "compared": 1,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 998,
-       "compared": 998,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    }
-   ],
+   "plots": [],
    "notCompared": [],
    "notMeasured": [],
-   "tolerance": {
-    "rel": 1e-9,
-    "abs": 1e-8,
-    "absReason": "1e-6 of the tick (pricescale 100)"
-   },
-   "objects": {
-    "verdict": "MATCH",
-    "reason": "neither side draws an object"
-   },
    "verdict": "INCONCLUSIVE",
-   "reason": "10 of 15 items could not be compared",
-   "ourNotes": [
-    "plots/objects: cold: a proved supplier exists (vw-bool-cast-spy-60-2026-09-28.json) but a 60 chart first-paints a shallow window and deepens only on a pan, so it does not compute from the supplier's first bar (not a daily chart), cold replay",
-    "`bar_index` withheld (bar-index:window) on 1 plot(s) — `bar_index` counts bars from the first bar of the symbol's history on TradingView. This chart's loaded bars start later, so its count is lower by a number of bars it cannot know (measured: capture `vw-offset-na-spy-1d-2026-09-30` reads 8175 on the bar a 300-bar window calls 0). A value that depends on the count itself — a plotted `bar_index`, `bar_index % n`, a test against one exact bar — would not be TradingView's, so everything this indicator draws from such a value is withheld on this chart rather than drawn wrong. What only measures a distance between bars (`bar_index - bar_index[5]`) or places a drawing on a bar is drawn. On a daily chart whose bars start at the symbol's listing it draws. What would settle it: nothing to capture — bars reaching the listing.",
-    "`request.security` withheld (request:other-timeframe) on 8 plot(s) — This indicator reads another timeframe of its own symbol with `request.security`. Here that read is built for a 1D chart: a daily request is the chart's own bars, and a weekly or monthly one is made from them. This chart's timeframe is `60`, where the bars in hand are not daily bars — measured on AMEX:SPY 5 minutes (capture `request-realtime-alignment-spy-5-2026-10-01`), TradingView answers the DAILY bar there: the day's own close with look-ahead on, the previous day's with it off, and a close that is the daily bar's, not the last 5-minute bar's. This chart holds no daily bars beside its own, so everything this indicator draws from that request is withheld on this chart rather than drawn from the wrong bars. On a 1D chart it draws. What would settle it: this chart reading the symbol's daily bars beside its own.",
-    "time(<timeframe>) withheld (history:before-chart) on 1 plot(s) — This indicator reads a bar before the one it is drawn on — `close[1]`, a value from a few bars back, a window over the last bars (an average such as `ta.sma(close, 20)` on its first 19 bars, a pivot, the bars since a condition was last true), or a weekly or monthly value of the week or month before. On the first bars this chart holds, that bar is one it does not hold: TradingView's history of the symbol begins at its listing and reads a value there (measured: capture `vw-mbb-auto-spy-1d-2026-09-30`, where 225 of 300 reads land before the capture's first bar and none is `na`), where this chart has only `na`. What this indicator draws from such a read — `nz(close[1])`, a test such as `x != x[1]`, `na(x[1])` or `close > ta.sma(close, 20)`, a colour chosen by one — is withheld on those bars rather than drawn from `na`; every later bar is drawn. On a chart whose bars start at the symbol's listing it draws: TradingView reads `na` there too. What would settle it: nothing to capture — bars reaching the listing.",
-    "out14: 1 bar(s) withheld by name (history:before-chart) — not compared"
-   ],
-   "ourDoor": "host",
-   "objectsV2": {
-    "verdict": "MATCH",
-    "verdictWithoutX": "MATCH",
-    "v1": "MATCH",
-    "pairedNothing": true,
-    "x": null,
-    "reason": "no record was paired; v1: neither side draws an object",
-    "families": [],
-    "ungraded": {
-     "lines": [
-      "xloc",
-      "force_overlay"
-     ],
-     "labels": [
-      "xloc",
-      "text_font_family",
-      "text_formatting",
-      "force_overlay"
-     ],
-     "boxes": [
-      "xloc",
-      "text_font_family",
-      "text_formatting",
-      "force_overlay"
-     ],
-     "tables": [
-      "force_overlay"
-     ],
-     "tableCells": [
-      "width",
-      "height",
-      "text_formatting",
-      "colspan",
-      "rowspan"
-     ],
-     "linefills": []
-    }
-   }
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `60` is not one of them. Below the chart's own timeframe: lower-tf:store-unmeasured: `60` is below this chart's timeframe, so it reads intraday bars — and our intraday bars have not been measured against TradingView's. TradingView's answer is known (the day's last regular-session bar, `vw-lower-tf-spy-1d-2026-09-30`); it is not served until a stored `/api/bars/<ticker>?tf=15` payload has been compared with TradingView's 15-minute bars for the same sessions (`storeIntradayAgreement`). ⚠️ THIS IS NOT THE SAME REQUEST: `timeframe.period` reads the timeframe the chart is on rather than forcing one, so decide whether that is what you meant before you take it.",
+   "ourNotes": []
   },
   {
    "file": "tests/fixtures/vendor/harness/vw-request-htf-forming-rddt-1d-2026-11-19-insession.json",
@@ -277692,6 +277106,438 @@
     "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
    ],
    "ourDoor": "host"
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/supertrend-kivancozbilgic-rddt-1d-2026-10-02.json",
+   "format": "harness-v1",
+   "id": "supertrend-kivancozbilgic-rddt-1d-2026-10-02",
+   "script": "Supertrend",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [
+    {
+     "id": "plot_0",
+     "title": "Up Trend",
+     "ours": "value",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "636 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 512,
+     "color": "compared",
+     "stats": {
+      "bars": 636,
+      "compared": 636,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 636,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 375,
+      "colorWithheld": 0,
+      "colorComparable": 375,
+      "valued": 375,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 636,
+       "compared": 636,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_1",
+     "title": "UpTrend Begins",
+     "ours": "out2",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "636 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 513,
+     "color": "compared",
+     "stats": {
+      "bars": 636,
+      "compared": 636,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 636,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 5,
+      "colorWithheld": 0,
+      "colorComparable": 5,
+      "valued": 5,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 636,
+       "compared": 636,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_2",
+     "title": "Buy",
+     "ours": "out3",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "636 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 513,
+     "color": "compared",
+     "stats": {
+      "bars": 636,
+      "compared": 636,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 636,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 5,
+      "colorWithheld": 0,
+      "colorComparable": 5,
+      "valued": 5,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 636,
+       "compared": 636,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_3",
+     "title": "Down Trend",
+     "ours": "out4",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "636 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 512,
+     "color": "compared",
+     "stats": {
+      "bars": 636,
+      "compared": 636,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 636,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 252,
+      "colorWithheld": 0,
+      "colorComparable": 252,
+      "valued": 252,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 636,
+       "compared": 636,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_4",
+     "title": "DownTrend Begins",
+     "ours": "out5",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "636 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 513,
+     "color": "compared",
+     "stats": {
+      "bars": 636,
+      "compared": 636,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 636,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 6,
+      "colorWithheld": 0,
+      "colorComparable": 6,
+      "valued": 6,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 636,
+       "compared": 636,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_5",
+     "title": "Sell",
+     "ours": "out6",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "636 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 513,
+     "color": "compared",
+     "stats": {
+      "bars": 636,
+      "compared": 636,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 636,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 6,
+      "colorWithheld": 0,
+      "colorComparable": 6,
+      "valued": 6,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 636,
+       "compared": 636,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_6",
+     "title": null,
+     "ours": "out7",
+     "rule": "M2-position-untitled",
+     "verdict": "MATCH",
+     "reason": "636 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 0,
+     "color": "compared",
+     "stats": {
+      "bars": 636,
+      "compared": 636,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 636,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 636,
+      "colorWithheld": 0,
+      "colorComparable": 636,
+      "valued": 636,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 636,
+       "compared": 636,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    }
+   ],
+   "notCompared": [
+    {
+     "id": "plot_9",
+     "title": "SuperTrend Buy",
+     "type": "alertcondition",
+     "why": "alertcondition — draws nothing on TradingView either; not a visual claim"
+    },
+    {
+     "id": "plot_10",
+     "title": "SuperTrend Sell",
+     "type": "alertcondition",
+     "why": "alertcondition — draws nothing on TradingView either; not a visual claim"
+    },
+    {
+     "id": "plot_11",
+     "title": "SuperTrend Direction Change",
+     "type": "alertcondition",
+     "why": "alertcondition — draws nothing on TradingView either; not a visual claim"
+    },
+    {
+     "id": "plot_7",
+     "title": null,
+     "type": "colorer",
+     "why": "plot type colorer is not compared by v1"
+    },
+    {
+     "id": "plot_8",
+     "title": null,
+     "type": "colorer",
+     "why": "plot type colorer is not compared by v1"
+    }
+   ],
+   "notMeasured": [],
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "MATCH",
+    "reason": "neither side draws an object"
+   },
+   "verdict": "MATCH",
+   "reason": "all 8 items agree",
+   "ourNotes": [
+    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
+   ],
+   "ourDoor": "host",
+   "objectsV2": {
+    "verdict": "MATCH",
+    "verdictWithoutX": "MATCH",
+    "v1": "MATCH",
+    "pairedNothing": true,
+    "x": null,
+    "reason": "no record was paired; v1: neither side draws an object",
+    "families": [],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": []
+    }
+   }
   }
  ],
  "inventory": [
