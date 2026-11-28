@@ -247,6 +247,8 @@ def _formula_data_reads():
         # the file is committed beside the browser bundle that reads it (no `try`: this module catches nothing)
         _FORMULA_DATA_READS = {}
         for p in (path, path.with_name("formulaDataReadsUct.json")):   # ⭐ Unit 2: and UCT's own breadth series
+            if not p.exists():                                            # a half not committed in this tree reads nothing
+                continue
             _FORMULA_DATA_READS.update({r["ticker"]: r for r in _json.loads(p.read_text(encoding="utf-8")).get("reads") or []})
     return _FORMULA_DATA_READS
 
