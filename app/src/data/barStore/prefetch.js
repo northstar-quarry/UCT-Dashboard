@@ -688,6 +688,9 @@ export function createPrefetch(o = {}) {
     const live = _pushState(key, showExtended)
     if (dev && Number.isFinite(dev.t) && (_devHoldsFrontier(dev, p.tf) || (live && live.since <= _rollMs(p.tf)))) tailT = Math.max(tailT, dev.t)
     let n = expectedBarsBehind(tailT, p.tf, now(), { session: ext ? 'extended' : 'rth' })
+    // ⛔ (review of #3058) a LIVE GAP (the push stream skipped a bucket; an old forming bar sealed as a row) is behind: the
+    // switch asks, never paints the gap
+    if (Number.isFinite(s.liveGapFrom)) n = Math.max(n ?? 0, 1)
     if (n == null || n < 1) {
       // ⭐ (2026-11-25, #2733) THE SESSION'S FIRST BUCKET. The count above walks CLOSED buckets only, so inside the session's
       // first bucket (09:30-09:45 on 15m; 5m, 30m and 60m alike) a copy ending yesterday read 0 behind and painted

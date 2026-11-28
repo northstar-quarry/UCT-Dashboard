@@ -508,6 +508,11 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             // (review of #3063) a refused keep pins nothing: its join would be read into a key the LRU may drop
             if (off.refused) continue
             try { store.lakeSeed?.(key) } catch { /* a warm never breaks the chart */ }
+            // ⭐ (P3) ...and KEPT CURRENT: the key rides this page's bars stream as the front chart's speculative `ahead`
+            // pair (no new connection, no polling, 1 Hz developing frames; shed first under load, and a shed key takes
+            // today's path). The watch asks the tail once and re-asks on a live gap (store.watchLive), and goes with the
+            // keep: released on the next press, a symbol change, a hidden page, a session toggle.
+            keeps.push(store.watchLive(key, { session: paneExt ? 'eth' : 'rth', front: true }))
           }
         } catch { /* a keep never breaks the chart */ }
       }

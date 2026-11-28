@@ -39,6 +39,8 @@ export const STATUS_TICK_MS = 15_000
 export const NEIGHBOR_LIVE_MAX_KEYS = 4
 /** (P2) The keys a page's charts KEEP for their habitual next timeframes (store.keepKey): pinned, no stream. */
 export const HABIT_KEEP_MAX_KEYS = 4
+/** (P3) The front chart's habitual next timeframes watched live beyond the rows' NEIGHBOR_LIVE_MAX_KEYS (ChartWidget's dwell). */
+export const FRONT_LIVE_KEYS = 2
 const DEFAULT_UNTIL = Object.freeze([STATUS.CONTEXT, STATUS.CURRENT, STATUS.UNAVAILABLE])
 
 /**
@@ -282,14 +284,28 @@ export function createBarStore(o = {}) {
         kp.stop()
       }
     },
-    watchLive(key, { session = 'rth' } = {}) {
+    watchLive(key, { session = 'rth', front = false } = {}) {
       let wl = watched.get(key)
       if (!wl) {
         // refused: a no-op release that says so (the hold asks again once, later: review of #2721, LOW)
-        if (!key || watched.size >= NEIGHBOR_LIVE_MAX_KEYS) { const no = () => {}; no.refused = true; return no }
+        // (P3) the front chart's habitual timeframes (`front`) have FRONT_LIVE_KEYS of their own beyond the rows' cap;
+        // the wire cap (barsStreamManager AHEAD_MAX_PAIRS) still holds, and takes them first
+        if (!key || watched.size >= NEIGHBOR_LIVE_MAX_KEYS + (front ? FRONT_LIVE_KEYS : 0)) { const no = () => {}; no.refused = true; return no }
         registry.acquire(key)
-        const off = live.attach(key, { session, pushOnly: true })
-        wl = { n: 0, stop: () => { try { off() } catch { /* ignore */ } registry.release(key) } }
+        const off = live.attach(key, { session, pushOnly: true, front })
+        // ⛔ (review of #3058, HIGH) THE STREAM GIVES A NEW SUBSCRIBER ONLY THE CURRENT BUCKET: a key held earlier (its rows
+        // ending when it left the screen) plus a pushed developing bar read current while every bucket between was missing
+        // (a gapped chart at the press, then a jump). So a watch (1) asks the key's tail ONCE at its start (since= the rows
+        // it holds), and (2) runs the live-gap kick a chart's subscription runs: a liveGapFrom (reducer.liveGapStart) asks
+        // the server once per gap; the answer clears it.
+        const ask = () => { try { network.fetchOnce?.(key, { priority: 'background', session })?.catch?.(() => {}) } catch { /* not started */ } }
+        if (front) ask()   // (the rows ahead keep their own rules: the neighbour hold's tail)
+        let gapSeen = null
+        const offGap = registry.subscribe(key, (s) => {
+          const g = s?.liveGapFrom ?? null
+          if (g != null && g !== gapSeen) { gapSeen = g; ask() } else if (g == null) gapSeen = null
+        })
+        wl = { n: 0, stop: () => { try { offGap?.() } catch { /* ignore */ } try { off() } catch { /* ignore */ } registry.release(key) } }
         watched.set(key, wl)
       }
       wl.n++

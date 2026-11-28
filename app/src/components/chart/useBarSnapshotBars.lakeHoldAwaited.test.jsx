@@ -308,4 +308,29 @@ describe("a timeframe switch's lake hold waits on a load that never yields", () 
     expect(painted, 'the gapped copy painted after the warming answer').toBeGreaterThan(tailBefore)
     off()
   })
+
+  // ⛔ (review of #3058, HIGH) A LIVE GAP IS NOT CURRENT: the push stream opened the current bucket on a kept copy whose
+  // rows end two buckets earlier; its forming bar is fresh, but the buckets between are missing: the press holds
+  it('H9 (P3) a kept copy with a live gap (a pushed forming bar, the buckets between missing): the press holds for its answer', async () => {
+    const w = world({ lakeDelayMs: 50, restDelayMs: 120 })
+    let p = params()
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+    const off = w.store.keepKey(k60)
+    w.store.network.fetchOnce(k60, { priority: 'background', session: 'rth' }).catch(() => {})
+    w.store.lakeSeed(k60)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(2 * 3600 * 1000) })
+    const nowMs = Date.now()
+    const b = Math.floor(nowMs / 1000 / 3600) * 3600 + 1800 > nowMs / 1000 ? Math.floor(nowMs / 1000 / 3600) * 3600 - 1800 : Math.floor(nowMs / 1000 / 3600) * 3600 + 1800
+    w.store.applyLive(k60, { sym: SYM, tf: '60', t_s: b, rev: nowMs, final: false, bar: { t: b * 1000, o: 100, h: 101, l: 99, c: 100.5, v: 10, final: false } })
+    expect(w.store.peek(k60)?.liveGapFrom, 'the push left a live gap').toBeTruthy()
+    h.rerender(p)
+    p = { ...p, resolvedTf: '60', _barsTf: '60' }
+    p._onScreenSrcRef.current = { sym: SYM, tf: '5', ext: false, bars: h.result.current.bars }
+    p._shownTfRef = { current: { sym: SYM, tf: '5' } }
+    h.rerender(p)
+    expect(h.result.current._tfSwitchHold, 'a gapped copy painted at the press').toBe(true)
+    off()
+  })
 })
