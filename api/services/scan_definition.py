@@ -142,6 +142,21 @@ def _reads_lower_timeframe(tree: Any) -> bool:
     return _holds_type(tree, _LTF)
 
 
+def _reads_formula_data(tree: Any) -> bool:
+    """⭐⭐ E106 -- does this tree read the formula data vocabulary anywhere?"""
+    data = ast_interpret._formula_data_reads()
+    stack = [tree]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            if node.get("type") == "sym" and str(node.get("value")) in data:
+                return True
+            stack.extend(v for v in node.values() if isinstance(v, (dict, list)))
+        elif isinstance(node, list):
+            stack.extend(node)
+    return False
+
+
 def _reads_intraday_timeframe(tree: Any) -> bool:
     """⭐⭐ E101 -- does this tree hold a higher-timeframe read of minutes (``ast_interpret.INTRADAY_HTF_CODES``) anywhere?"""
     stack = [tree]
@@ -628,6 +643,15 @@ def assert_scannable(definition: Any) -> dict:
     # `tf(x, '60')` is the last closed 60 minute bar of an intraday chart; the sweep holds daily bars, where this lane refuses
     # it by name, so it would answer nothing for every symbol. Refused at the door, by name (the scan list never stamps
     # it scannable: `tests/test_ast_tf_sym.py`).
+    # ⭐⭐ E106 (2026-11-28) -- A UCT DATA READ (`formulaDataReads*.json`) is placed by the chart's evaluator from its own
+    # supplies; the sweep is handed none, so it would answer nothing for every symbol. Refused at the door, by name.
+    if _reads_formula_data(tree):
+        raise ScanRefused(
+            "cadence",
+            "this formula reads UCT data (a company's financials or corporate events, or UCT's breadth, regime or "
+            "sentiment series), which the chart computes from UCT's own data; a saved scan does not read it yet, so "
+            "it would answer nothing for every symbol. The same formula works on a chart.",
+        )
     if _reads_intraday_timeframe(tree):
         raise ScanRefused(
             "cadence",
