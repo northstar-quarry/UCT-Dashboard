@@ -357,8 +357,14 @@ export function ownScaleOf(def) {
  */
 export const PIN_SCALE_PRICE = 'price'
 export const PIN_SCALE_NONE = 'none'
-export const PIN_SCALE_CHOICES = Object.freeze([PIN_SCALE_PRICE, PIN_SCALE_NONE])
-export const PIN_SCALE_LABELS = Object.freeze({ [PIN_SCALE_PRICE]: 'Same as price', [PIN_SCALE_NONE]: 'No scale' })
+/** ⭐ (owner, 2026-11-28: "I want Fred to be able to scale the same way" as UCT RS) — "Under the bars": an invisible
+ *  overlay scale of the instance's own, framed in the lowest third under the bars (`OWN_SCALE_MARGINS`, the very band
+ *  UCT RS Line's own scale uses), autoscaled on its own visible values. A member's pick, never a default. */
+export const PIN_SCALE_UNDER = 'under'
+export const PIN_SCALE_CHOICES = Object.freeze([PIN_SCALE_PRICE, PIN_SCALE_NONE, PIN_SCALE_UNDER])
+export const PIN_SCALE_LABELS = Object.freeze({
+  [PIN_SCALE_PRICE]: 'Same as price', [PIN_SCALE_NONE]: 'No scale', [PIN_SCALE_UNDER]: 'Under the bars (like UCT RS)',
+})
 export const PIN_SCALE_PREFIX = 'pin:'
 
 /** The answer when the member has not picked: see `pinScaleOf`. */
@@ -372,7 +378,7 @@ export function storedPinScaleOf(instance) {
   return PIN_SCALE_CHOICES.includes(v) ? v : null
 }
 
-/** Which scale this instance draws on when it is on price: 'price' | 'none'. */
+/** Which scale this instance draws on when it is on price: 'price' | 'none' | 'under'. */
 export function pinScaleOf(instance, def) {
   if (ownScaleOf(def)) return PIN_SCALE_PRICE
   return storedPinScaleOf(instance) || defaultPinScaleOf(def)
@@ -680,6 +686,20 @@ export function resolvePlacement(instance, def, ctx) {
     }
     // ⭐ PIN TO SCALE → "No scale" (2026-11-26, see `pinScaleOf`): an invisible overlay scale of
     // this instance's own, framed in the candles' band, autoscaled on its own values only.
+    // ⭐ PIN TO SCALE → "Under the bars" (2026-11-28): UCT RS Line's own-scale framing for this instance (the 3-07 branch
+    // above, by the member's pick): its own invisible scale in the lowest third, autoscaled on its own values only.
+    if (!_econPrimary && pinScaleOf(instance, def) === PIN_SCALE_UNDER) {
+      const instanceKey = (instance && typeof instance.instanceId === 'string' && instance.instanceId) || null
+      if (instanceKey) {
+        return {
+          paneIndex: priceIndexOf(c),
+          scaleId: OWN_SCALE_PREFIX + instanceKey,
+          scaleOptions: { visible: false, borderVisible: false, scaleMargins: { ...OWN_SCALE_MARGINS } },
+          autoscale: 'default',
+          lastValue: false,
+        }
+      }
+    }
     if (!_econPrimary && pinScaleOf(instance, def) === PIN_SCALE_NONE) {
       const instanceKey = (instance && typeof instance.instanceId === 'string' && instance.instanceId) || null
       if (instanceKey) {

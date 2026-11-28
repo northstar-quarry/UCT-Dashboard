@@ -67,7 +67,17 @@ describe('placement', () => {
     const i = inst('u_plain', { placement: { pinScale: 'none' } })
     expect(resolvePlacement(i, PLAIN, { mainScaleMargins: MARGINS })).toEqual(EXPECTED('u_plain:1'))
     expect(PIN_SCALE_PREFIX).toBe('pin:')
-    expect(PIN_SCALE_LABELS).toEqual({ price: 'Same as price', none: 'No scale' })
+    expect(PIN_SCALE_LABELS).toEqual({ price: 'Same as price', none: 'No scale', under: 'Under the bars (like UCT RS)' })
+  })
+
+  it("⭐ 'Under the bars' (owner, 2026-11-28) is UCT RS Line's own-scale framing: its own invisible scale in the lowest third", () => {
+    const i = inst('u_fred1', { placement: { pinScale: 'under' } })
+    const ownRs = resolvePlacement({ instanceId: 'rs:1', defId: 'own', inputs: {} }, OWN, { mainScaleMargins: MARGINS })
+    const fred = resolvePlacement(i, FRED, { mainScaleMargins: MARGINS })
+    expect(fred).toEqual({ ...ownRs, scaleId: 'own:u_fred1:1' })      // the very band UCT RS draws in
+    expect(fred.scaleOptions.scaleMargins).toEqual({ top: 0.62, bottom: 0.04 })
+    expect(isInstanceScaleId(fred.scaleId)).toBe(true)               // its labels and dots follow the line
+    expect(pinScaleOf(i, FRED)).toBe('under')
   })
 
   it('two instances get two scales (two lines never autoscale together)', () => {
