@@ -1699,6 +1699,16 @@ export function timeAxisMinHeightFromCss(raw) {
   return m ? Math.round(Number(m[1])) : 0
 }
 
+// ⭐ (2026-11-28, the tab-click CPU profile 46192868190: ~11 ms of a board's mount was this read, a forced style recalc) THE
+// RESERVE IS READ ONLY UNDER A HOST THAT DECLARES ONE. Only these hosts' stylesheets declare `--time-axis-min-height`
+// (the TickerPopup's and the Ticker Hub's touch tier, the Study drill's chart box: rail StockChart.timeAxisReserveHosts):
+// anywhere else the answer is 0 and is given without a style read (`closest` reads no style).
+export const TIME_AXIS_RESERVE_HOSTS = '[data-ticker-popup-chart],[data-ticker-hub-chart],[data-axis-reserve-host]'
+export function readTimeAxisMinHeight(host) {
+  if (!host || typeof host.closest !== 'function' || !host.closest(TIME_AXIS_RESERVE_HOSTS)) return 0
+  try { return timeAxisMinHeightFromCss(getComputedStyle(host).getPropertyValue('--time-axis-min-height')) } catch { return 0 }
+}
+
 // Last bar at/before the END (UTC) of anchor day. Daily bars carry ISO 'YYYY-MM-DD'
 // strings; intraday bars carry unix seconds. Exported for its unit tests.
 // ⚠️ REQUIRES `bars` ASCENDING by time — it walks forward and `break`s at the first
@@ -18806,9 +18816,7 @@ function StockChartBody({
               volumeIndex: indexOfSeries(volumeSeriesRef),
               paneHeights,
               timeAxisHeight: axisH,
-              timeAxisMinHeight: wrapperRef.current
-                ? timeAxisMinHeightFromCss(getComputedStyle(wrapperRef.current).getPropertyValue('--time-axis-min-height'))
-                : 0,
+              timeAxisMinHeight: readTimeAxisMinHeight(wrapperRef.current),
             })) revealRangeBar(rb)
           }
           // …and the same number as a variable on the WRAPPER, so chrome that must
@@ -19813,7 +19821,7 @@ function StockChartBody({
       const chart = chartRef.current
       const host = wrapperRef.current
       if (!chart || !host) return
-      const px = timeAxisMinHeightFromCss(getComputedStyle(host).getPropertyValue('--time-axis-min-height'))
+      const px = readTimeAxisMinHeight(host)
       if (px === last) return
       last = px
       try { chart.applyOptions({ timeScale: { minimumHeight: px } }) } catch { /* disposed */ }

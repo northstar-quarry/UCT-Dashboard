@@ -555,6 +555,8 @@ export default function DrillPlayer({
         <div className={styles.chartRow} ref={chartRowRef}>
         <div
           className={`${styles.chartBox} ${needsChart ? '' : styles.chartHidden}`}
+          // its stylesheet reserves a taller date axis (--time-axis-min-height): StockChart reads the reserve only under such a host
+          data-axis-reserve-host=""
           aria-hidden={!needsChart}
           data-testid="chart-box"
           data-chart-visible={chartVisible ? '1' : '0'}
