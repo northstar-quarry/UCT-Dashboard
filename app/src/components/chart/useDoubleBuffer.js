@@ -217,7 +217,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   panesNowRef.current = panes
   // (lane C, PR 2.1) `wantTf`: a TIMEFRAME press (the same symbol at the code pressed); null: a symbol press, asked at the
   // front chart's resolved timeframe. Both carry the date the member went to (#2947's anchor).
-  const decide = (want_sym, b, okSlot, set, cut, anch, wantTf = null) => {
+  // `asIfCurrent` (2026-11-28, review of #3082): decide as if the shadow's last pass held the store's CURRENT bars (the
+  // freshener's probe: "would it flip once current?"); every other check runs as it would
+  const decide = (want_sym, b, okSlot, set, cut, anch, wantTf = null, { asIfCurrent = false } = {}) => {
     const f = b.front
     const s = 1 - f
     const fr = reportsRef.current[f]
@@ -237,7 +239,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       if (v !== 'ok') { try { detail = viewDetail(fm, sm, { tf: vtf }) } catch { detail = null } }
       return v
     }
-    let d = flipDecision(want, report, barsNowFor, view)
+    let d = flipDecision(want, report, asIfCurrent ? (r) => r?.bars ?? null : barsNowFor, view)
     // ⭐ (2026-11-28, zoomed-out boards: 52 of 330 arrow presses refused 'view-short', p50 ~110 ms vs a flip's ~50) A
     // SHADOW SHORT OF ITS FRAME BECAUSE ITS SYMBOL HAS NO MORE HISTORY FLIPS. FVAV holds 828 1m rows under a 4,019-bar
     // zoomed lock: the normal switch frames the same lock on the same rows (from = lastIdx - anchorFrac x width, before
@@ -305,19 +307,34 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   // runs its waiting hidden re-render now (flushSync: committed, and reported, before this returns). The decision is
   // then the unchanged flipDecision: it flips only when the shadow's report holds the very bars array the store gives
   // the key now (what the normal switch would draw), and every other check still applies.
+  // (review of #3082) TWO PHASES, so a freshen is never a loss: `would(sym)` answers, touching nothing, whether the press
+  // is refused 'stale' now AND would flip were the shadow current (the same decision with the shadow's own bars taken as
+  // current: a view or a short refusal after it says no); `run(sym)` freshens. The group freshens only when EVERY
+  // member would (handoffGroups.freshenGroup): the group's decision is all-or-nothing.
   useLayoutEffect(() => {
     if (!member) return undefined
-    setFlipFreshener(member, (s) => {
+    const ask = (s, opts) => {
       const b = bufRef.current
-      if (!eligibleRef.current || !s || s === b.syms[b.front]) return false
-      const shadow = handles[1 - b.front]
-      let d
-      try { d = decideRef.current(s, b, slotOkRef.current, settingsRef.current, cutoffRef.current, anchorRef.current).d } catch { return false }
-      if (!d || d.why !== 'stale' || !hasPendingCurrent(shadow)) return false
-      let ran = 0
-      flushSync(() => { ran = flushCurrentNow(shadow) })
-      noteFreshen(ran > 0)
-      return ran > 0
+      if (!eligibleRef.current || !s || s === b.syms[b.front]) return null
+      try { return decideRef.current(s, b, slotOkRef.current, settingsRef.current, cutoffRef.current, anchorRef.current, null, opts).d } catch { return null }
+    }
+    setFlipFreshener(member, {
+      // 'flip': it flips as it is; 'freshen': refused 'stale', a re-render is waiting, and it flips once current; false
+      would: (s) => {
+        const d = ask(s)
+        if (d && d.flip) return 'flip'
+        if (!d || d.why !== 'stale' || !hasPendingCurrent(handles[1 - bufRef.current.front])) return false
+        const c = ask(s, { asIfCurrent: true })
+        return c && c.flip ? 'freshen' : false
+      },
+      run: (s) => {
+        const shadow = handles[1 - bufRef.current.front]
+        let ran = 0
+        flushSync(() => { ran = flushCurrentNow(shadow) })
+        const after = ran > 0 ? ask(s) : null
+        noteFreshen(ran > 0, !!(after && after.flip))
+        return ran > 0
+      },
     })
     return () => setFlipFreshener(member, null)
   }, [member])   // eslint-disable-line react-hooks/exhaustive-deps -- decide reads refs only

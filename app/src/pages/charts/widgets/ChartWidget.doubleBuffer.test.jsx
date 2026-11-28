@@ -159,7 +159,7 @@ const NOW = new Date('2026-09-16T15:55:00-04:00').getTime()
 
 let setGroup = null
 let wrapStore = null
-function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff = null }) {
+function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff = null, second = false }) {
   const [store] = useState(() => createGroupSymsStore({ A: initial, B: null, C: null, D: null }))
   wrapStore = store
   const [groupSyms, setGroupSyms] = useState({ A: initial, B: null, C: null, D: null })
@@ -183,7 +183,7 @@ function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff
               <ChartWidget color="A" opts={{ tf: 'D' }} />
             </Profiler>
           </BoardVisibilityContext.Provider>
-        ) : <ChartWidget color="A" opts={{ tf: 'D' }} />}
+        ) : (<><ChartWidget color="A" opts={{ tf: 'D' }} />{second ? <ChartWidget color="A" opts={{ tf: 'W' }} /> : null}</>)}
       </WorkspaceContext.Provider>
     </MemoryRouter>
   )
@@ -316,6 +316,60 @@ test('W3b (red first) stale, brought current in the press: it flips, and the sho
   const lastBBB = [...renders.reports].reverse().find((r) => r.sym === 'BBB')
   expect(lastBBB?.bars, 'the flipped chart drew other bars than the store gives the row now').toBe(renders.storeBars.BBB)
   expect(dbm.doubleBufferStats().freshened).toBe(1)
+})
+
+//   W3d (red first; review of #3082) a stale shadow that would STILL be refused once current (here its view differs: the
+//       zoom) is not brought current: the press pays no re-render for a switch it takes anyway
+//   W3e (red first; review of #3082) a linked group: one chart's stale shadow would flip once current, the other chart
+//       would not flip at all (its shadow's view differs): NEITHER is brought current (the decision is all-or-nothing)
+const wideView = { frame: { fromRight: 40, toRight: -5, locked: false }, activeRange: null, priceAuto: true, replay: { on: false } }
+test('W3d (red first) a stale shadow that would still be refused once current is not brought current', async () => {
+  render(<Wrap />)
+  await settle()
+  renders.meta = (p) => (p.sym === 'BBB' ? wideView : null)   // the shadow's zoom differs from the front's
+  renders.storeBars.BBB = Object.freeze(['BBB', 4])
+  for (const cb of [...renders.feed]) cb()
+  const before = renders.bySym.BBB
+  act(() => {
+    beginGroupSwitch(wrapStore, chartGroupKey('A'), 'BBB')
+    setGroup('BBB')
+  })
+  await settle(200)
+  expect(dbm.doubleBufferStats().freshened, 'a shadow that the view refuses anyway was brought current').toBe(0)
+  expect(dbm.doubleBufferStats().flips).toBe(0)
+  expect(renders.bySym.BBB - before, 'NON-VACUITY: the normal switch rendered the row').toBeGreaterThan(0)
+})
+
+test('W3e (red first) a linked group freshens only when every member would flip', async () => {
+  render(<Wrap second />)
+  await settle(); await settle(1500)
+  const shadows = [...document.querySelectorAll('[data-db-layer="shadow"]')].map(symIn)
+  expect(shadows, 'NON-VACUITY: both charts hold BBB behind').toEqual(['BBB', 'BBB'])
+  // the D chart's shadow is stale and would flip once current; the W chart's shadow view differs: it would not flip
+  renders.meta = (p) => (p.sym === 'BBB' && p.tf === 'W' ? wideView : null)
+  renders.storeBars.BBB = Object.freeze(['BBB', 5])
+  for (const cb of [...renders.feed]) cb()
+  act(() => {
+    beginGroupSwitch(wrapStore, chartGroupKey('A'), 'BBB')
+    setGroup('BBB')
+  })
+  await settle(200)
+  expect(dbm.doubleBufferStats().freshened, 'a member was brought current though the group cannot flip').toBe(0)
+})
+
+test('W3f (control for W3e) a linked group whose every member would flip: the stale one is brought current, both flip', async () => {
+  render(<Wrap second />)
+  await settle(); await settle(1500)
+  renders.storeBars.BBB = Object.freeze(['BBB', 6])   // the D chart's row moved on; the W chart's did not
+  for (const cb of [...renders.feed]) cb()
+  act(() => {
+    beginGroupSwitch(wrapStore, chartGroupKey('A'), 'BBB')
+    setGroup('BBB')
+  })
+  await settle(200)
+  expect(dbm.doubleBufferStats().freshened, 'the stale member was not brought current').toBe(1)
+  expect(dbm.doubleBufferStats().flips, 'the group did not flip').toBe(2)
+  expect(dbm.doubleBufferStats().freshenRefused || 0).toBe(0)
 })
 
 test('W3c a stale shadow with no waiting re-render keeps the normal switch', async () => {

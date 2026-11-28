@@ -30,16 +30,25 @@ export function flipReadyFor(member, sym) {
 // its double buffer runs the shadow's waiting re-render synchronously, so the shadow reports the store's CURRENT bars
 // and the decision that follows is the unchanged flipDecision (the very array the normal switch would draw, or no flip).
 const _fresheners = new WeakMap()
-/** `member`'s double buffer brings its shadow current for a press to `sym` through `fn(sym)`; null takes it away. */
-export function setFlipFreshener(member, fn) {
+/** `member`'s double buffer: `{ would(sym), run(sym) }` (would: a pure question, "refused stale now, and flips once
+ *  current?"; run: bring the shadow current now); null takes it away. */
+export function setFlipFreshener(member, f) {
   if (!member || typeof member !== 'object') return
-  if (typeof fn === 'function') _fresheners.set(member, fn)
+  if (f && typeof f.would === 'function' && typeof f.run === 'function') _fresheners.set(member, f)
   else _fresheners.delete(member)
 }
-/** Before a press to `sym` is decided: bring `member`'s shadow current if it is the row's and only stale. */
+/** Would a press to `sym` flip on `member`: 'flip' (as it is), 'freshen' (once its stale shadow is brought current), or
+ *  false (no freshener, or no) */
+export function freshenWould(member, sym) {
+  if (!member || typeof member !== 'object' || !sym) return false
+  const f = _fresheners.get(member)
+  if (!f) return false
+  try { const w = f.would(sym); return w === 'flip' || w === 'freshen' ? w : false } catch { return false }
+}
+/** Bring `member`'s shadow current for a press to `sym` (only after freshenWould said yes). */
 export function freshenForFlip(member, sym) {
   if (!member || typeof member !== 'object' || !sym) return false
-  const fn = _fresheners.get(member)
-  if (!fn) return false
-  try { return fn(sym) === true } catch { return false }
+  const f = _fresheners.get(member)
+  if (!f) return false
+  try { return f.run(sym) === true } catch { return false }
 }
