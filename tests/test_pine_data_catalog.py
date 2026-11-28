@@ -108,11 +108,15 @@ def test_the_rendered_licence_sentence_is_the_one_the_chart_renders(monkeypatch)
 
 
 def test_a_hold_refuses_by_name_after_the_licence_passes():
-    guard, sentence = cat.family_refusal("uct_short_interest")
+    # ⭐ 2026-11-28: no family carries a hold today (the owner cleared O4 and O7), so the mechanism is proved on a copy
+    # of the catalogue with a hold put back: a family whose licence passes is still refused by its hold's own sentence
+    c = json.loads(json.dumps(_cat()))
+    c["families"]["uct_short_interest"]["hold"] = {"code": "pine-data:owner-hold", "item": "O7",
+                                                    "reason": "A hold put back for this rail."}
+    guard, sentence = cat.family_refusal("uct_short_interest", c)
     assert guard == "pine-data:owner-hold"
-    assert "`uct.short_interest`, `uct.days_to_cover`" in sentence and "O7" in sentence
-    guard, sentence = cat.family_refusal("uct_short_volume")
-    assert guard == "pine-data:owner-hold" and "O7" in sentence
+    assert "`uct.short_interest`, `uct.days_to_cover`" in sentence and "put back" in sentence
+    assert cat.family_refusal("uct_short_interest") is None          # CONTROL: the committed catalogue serves it
 
 
 def test_unknown_names_and_unserved_fields_refuse_by_name():
@@ -139,9 +143,12 @@ def test_today_by_name():
         "earnings": "served", "dividends": "served", "splits": "served",
         "financial": "served",
         "uct_rs_rating": "served", "uct_rs_line": "served", "uct_breadth": "served",
-        "uct_cot": "pine-data:licence",
-        "uct_short_interest": "pine-data:owner-hold", "uct_short_volume": "pine-data:owner-hold",
-        "uct_sentiment": "pine-data:licence",
+        # ⚰️ 2026-11-28: uct_cot (cftc cot), uct_sentiment (sentiment) moved from pine-data:licence, and uct_short_interest
+        # / uct_short_volume from pine-data:owner-hold (O7, with O4), to served: every data source cleared by the owner
+        # (register 2026-11-28, member display)
+        "uct_cot": "served",
+        "uct_short_interest": "served", "uct_short_volume": "served",
+        "uct_sentiment": "served",
     }
 
 
@@ -179,7 +186,7 @@ def test_no_member_facing_sentence_names_a_vendor(monkeypatch):
 def test_the_vendor_list_covers_every_vendor_the_table_names():
     c = _cat()
     spelled = {n.lower().replace(" ", "") for n in c["vendorNames"]}
-    for vendor in {v for (v, _dc) in plc.all_entries()}:
+    for vendor in {v for (v, _dc) in plc.all_entries()} - {"unregistered"}:   # the placeholder, as `_vendor_patterns`
         key = vendor.replace("_edgar", "").replace("_", "").lower()
         assert key in spelled or vendor.lower() in spelled, vendor
 

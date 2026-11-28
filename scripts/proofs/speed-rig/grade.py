@@ -464,8 +464,9 @@ def grade_dir(d: str, opts: dict, root: str = '.', exp: dict | None = None, cold
             mark_pass(r, rec, p)
             r['pass'] = run_base(n)   # an A/B run's '<pass>@<k>' grades as its pass
             r['tickers'] = ticker_class(r.get('sym'), planned, reused, first)
-            # (2026-11-28) a cold switch to a name from outside the cap universe also counts in its own row
-            r['wide'] = r['tickers'] in ('never-used', 'reused') and str(r.get('sym') or '').upper() in wide
+            # (2026-11-28, the lead) a switch to a name from outside the cap universe is its OWN population: it counts only
+            # in rows suffixed ' outside-cap' (its pass, board and ticker rows), never in the cap-universe numbers
+            r['outside'] = str(r.get('sym') or '').upper() in wide
             results.append(r)
         for k in ('labels', 'labelsEnd'):
             lb = rec.get(k) or {}
@@ -498,8 +499,11 @@ def grade_dir(d: str, opts: dict, root: str = '.', exp: dict | None = None, cold
         if h['429']:
             problems.append(f"{n}: {h['429']} API answer(s) 429 from production's rate limiter (the bench account's budget: the INSTRUMENT, not the product)")
     for r in results:
-        tk = [] if r.get('tickers') is None else ['TICKERS ' + r['tickers']] + (['TICKERS ' + r['tickers'] + ' outside-cap'] if r.get('wide') else [])
-        for key in (r['pass'], 'BOARD ' + board_of(r['pass']), *tk):
+        tk = [] if r.get('tickers') is None else ['TICKERS ' + r['tickers']]
+        keys = [r['pass'], 'BOARD ' + board_of(r['pass']), *tk]
+        if r.get('outside'):
+            keys = [k + ' outside-cap' for k in keys]
+        for key in keys:
             g = by.setdefault(key, new_row())
             g['n'] += 1
             g['fail'] += 1 if r['flags'] else 0
@@ -974,7 +978,10 @@ def self_check() -> None:
         json.dump({'flips': [], 'freshTickers': {'list': ['BBB'], 'reused': [], 'wide': ['BBB']}, 'tf': 'D'}, open(os.path.join(td, 'COV-def-dd-arrows.json'), 'w'))
         json.dump([clean], open(os.path.join(td, 'COV-def-dd-arrows.jump.json'), 'w'))
         gw = grade_dir(td, {'expect-day': '2026-11-27'})
-        assert gw['rows'].get('TICKERS never-used outside-cap', {}).get('switches') == 1 and gw['rows']['TICKERS never-used']['switches'] == 1, gw['rows']
+        rw = gw['rows']
+        assert rw.get('TICKERS never-used outside-cap', {}).get('switches') == 1 and 'TICKERS never-used' not in rw, rw
+        assert rw.get('COV-def-dd-arrows outside-cap', {}).get('switches') == 1 and rw.get('BOARD def dd outside-cap', {}).get('switches') == 1, rw
+        assert rw.get('COV-def-dd-arrows', {}).get('switches', 0) == 0, 'an outside-cap switch was counted in the cap-universe row' 
     # an A/B pass runs ABBA on the SAME tickers: only its first run (lowest position over both sides) counts as cold
     with tempfile.TemporaryDirectory() as td:
         for side, k, pos in (('A', 1, 0), ('B', 1, 1), ('B', 2, 2), ('A', 2, 3)):
