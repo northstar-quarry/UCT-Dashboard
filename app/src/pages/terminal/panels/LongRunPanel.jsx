@@ -21,6 +21,7 @@ import {
   PanelSkeleton, PanelSymbol, PanelState, panelAsOf, useInTerminalPanel, usePanelFreshness, usePanelRerun, usePanelSymbolRows,
 } from '../../../components/terminal'
 import { usePanelSortSlot } from '../../../components/terminal/usePanelView'
+import { PanelColumns, usePanelColumns } from '../../../components/terminal/PanelTable'
 import CoverageLine from '../../../components/provenance/CoverageLine'
 import {
   formatCompactTerminal, formatNumber, formatPercent, formatTimeEt,
@@ -60,7 +61,7 @@ const POLL_MS = 60 * 1000
 const SOURCE = 'UCT market scans (live prices against daily history)'
 const NA = 'n/a'
 
-const SYMBOL_COL = { key: 'sym', label: 'Symbol', title: 'Click a symbol to load it into the linked panels' }
+const SYMBOL_COL = { key: 'sym', label: 'Symbol', title: 'Click a symbol to load it into the linked panels', required: true }
 
 /** Pure: the columns one lens shows. The gain, the volume record and the listing day are each one
  *  lens's own; the last price and today's change ride along on all of them. */
@@ -146,6 +147,11 @@ function LongRunList({ lens }) {
   // Customization pass 1: each lens opens on its own default sort, and a sort the member picks is
   // kept with the board for that lens (`s.30D`, `s.VOL1Y`, ...).
   const [sort, setSort] = usePanelSortSlot(lens, defaultLongRunSort(lens))
+  // Polish pass 3: the shared Columns menu over this panel's own sort (Reset puts this lens's sort and the columns
+  // back). A hidden column stays hidden in every lens that has it.
+  const lensSort = defaultLongRunSort(lens)
+  const cols = usePanelColumns({ columns, sortIn: { slot: lens },
+    sortIsDefault: !!lensSort && sort?.key === lensSort.key && sort?.dir === lensSort.dir })
   const sorted = useMemo(() => sortRows(view.rows, sort, { valueOf, isNumeric, tiebreak: byOrder }), [view.rows, sort])
   const rows = useMemo(() => sorted.slice(0, MAX_ROWS), [sorted])
   const asOf = view.asOf || read.receivedAt
@@ -178,11 +184,12 @@ function LongRunList({ lens }) {
   return (
     <>
       {read.error && <p className={styles.note} role="status">{failureText(read.error, listName(def))} Showing the last read.</p>}
+      <div className={styles.toolbar}><PanelColumns table={cols} testId="terminal-lead-columns" /></div>
       <div className={styles.tableBox}>
         <table className={styles.table} data-testid="terminal-lead-table" aria-label={`${def.chip}, sortable`}>
           <thead>
             <tr>
-              {columns.map((c) => (
+              {cols.visible.map((c) => (
                 <th scope="col" key={c.key} title={c.title} aria-sort={ariaSortFor(sort, c.key, 'none')}
                   className={c.phoneHide ? styles.phoneHide : undefined}>
                   <button type="button" className={styles.sortBtn} onClick={() => setSort((s) => nextSort(s, c.key, firstDirFor))}
@@ -197,7 +204,7 @@ function LongRunList({ lens }) {
           <tbody>
             {rows.map((r, i) => (
               <tr key={r.sym} data-testid={`terminal-lead-row-${r.sym}`}>
-                {columns.map((c) => {
+                {cols.visible.map((c) => {
                   if (c.key === 'sym') {
                     return (
                       <td key={c.key}>

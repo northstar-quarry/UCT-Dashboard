@@ -1,9 +1,13 @@
 // GEX: gamma exposure for one stock or fund, by strike. The pure half of GexPanel.jsx (no React),
 // so the UCT Agent can reuse the reading of the answer.
 //
-// ⭐ NO NEW ROUTE. `GET /api/gex/data?ticker=&dte=&adjusted=false` (api/gex_router.py ->
+// ⭐ NO NEW ROUTE. `GET /api/gex/data?ticker=&dte=&adjusted=false|true` (api/gex_router.py ->
 // api/gex_service.py `get_gex_data`), the exact read the Options Flow page's GEX view makes
-// (OptionsFlow.jsx `fetchGex`). Signed in (`get_current_user` at the mount); no flag of its own.
+// (OptionsFlow.jsx `fetchGex`), on either of the page's two bases (polish pass 3): naive (the
+// default, dealers short all open interest) or trade-aware (`adjusted=true`: each contract scaled by
+// the flow-attributed customer net over its open interest, from the dealer_positioning table; a
+// contract with no estimate falls back to the naive count, and the answer says how many did:
+// `coveragePct`, `contractsWithDp` / `contractsWithoutDp`, `attributionDays`, `avgConfidence`). Signed in (`get_current_user` at the mount); no flag of its own.
 // The chain is the licensed Massive options snapshot, walked at most once a minute per window on
 // the server (api/services/gex_massive.py `cached_chain`, CHAIN_TTL_S = 60), so a panel read never
 // starts a second walk while one is running.
@@ -44,15 +48,36 @@ export const parseGexDte = (tok) => {
   return own(GEX_DTE_ARG_WORDS, k) ? GEX_DTE_ARG_WORDS[k] : null
 }
 export const normGexDte = (v) => (own(GEX_DTES, String(v || '')) ? String(v) : DEFAULT_GEX_DTE)
-/** The tokens a pick writes back to the command line (none for the default). */
-export const gexCommandArgs = ({ dte } = {}) => {
+/** The tokens a pick writes back to the command line (none for a default). */
+export const gexCommandArgs = ({ dte, basis } = {}) => {
   const t = GEX_DTES[normGexDte(dte)].token
-  return t ? [t] : []
+  const b = GEX_BASES[normGexBasis(basis)].token
+  return [t, b].filter(Boolean)
 }
 
-/** The URL. The basis is always the page's default, naive (dealers short all open interest). */
-export const gexUrl = (sym, dte = DEFAULT_GEX_DTE) =>
-  `/api/gex/data?ticker=${encodeURIComponent(String(sym || '').toUpperCase())}&dte=${normGexDte(dte)}&adjusted=false`
+/** The two bases (the page's Naive / Trade-Aware toggle), in chip order. `adjusted` is the route's
+ *  flag, `token` the word written back to the command (none for the default, naive), `mode` the key of
+ *  the page's own assumption sentences (optionsFlow/gexAssumption.js `GEX_ASSUMPTION_BY_MODE`). */
+export const GEX_BASES = Object.freeze({
+  naive: Object.freeze({ chip: 'Naive', token: null, adjusted: false, mode: 'naive' }),
+  aware: Object.freeze({ chip: 'Trade-aware', token: 'AWARE', adjusted: true, mode: 'tradeAware' }),
+})
+export const DEFAULT_GEX_BASIS = 'naive'
+/** The words the command line takes for the basis (args.js keeps a copy; args.flowPanels.test.js pins it).
+ *  None is a real ticker (args.flowPanels.test.js checks the universe). */
+export const GEX_BASIS_ARG_WORDS = Object.freeze({
+  NAIVE: 'naive',
+  AWARE: 'aware', TRADEAWARE: 'aware', 'TRADE-AWARE': 'aware', ADJUSTED: 'aware',
+})
+export const parseGexBasis = (tok) => {
+  const k = String(tok ?? '').trim().toUpperCase()
+  return own(GEX_BASIS_ARG_WORDS, k) ? GEX_BASIS_ARG_WORDS[k] : null
+}
+export const normGexBasis = (v) => (own(GEX_BASES, String(v || '')) ? String(v) : DEFAULT_GEX_BASIS)
+
+/** The URL, on the chosen basis (naive unless asked: the page's own default). */
+export const gexUrl = (sym, dte = DEFAULT_GEX_DTE, basis = DEFAULT_GEX_BASIS) =>
+  `/api/gex/data?ticker=${encodeURIComponent(String(sym || '').toUpperCase())}&dte=${normGexDte(dte)}&adjusted=${GEX_BASES[normGexBasis(basis)].adjusted ? 'true' : 'false'}`
 
 /** The page that holds the full GEX view, for "Open the full page". */
 export const gexPageHref = (sym) => `/options-flow?view=gex&ticker=${encodeURIComponent(String(sym || '').toUpperCase())}`
@@ -145,7 +170,47 @@ export function gexRead(body) {
     truncated: body.chainTruncated === true,
     wallBandPct: pos(body.wallBandPct),
     source: typeof body.chainSource === 'string' ? body.chainSource : null,
+    // The basis the SERVER used (it echoes `adjusted`), and for trade-aware how far the flow reached.
+    basis: body.adjusted === true ? 'aware' : 'naive',
+    flow: body.adjusted === true ? flowCoverage(body) : null,
   }
+}
+
+/** The page's own line for "low coverage": under 30% of contracts with a flow estimate, or no day of
+ *  attribution (OptionsFlow.jsx, the trade-aware banner: `cov < 0.30 || days === 0`). */
+export const GEX_LOW_COVERAGE = 0.3
+
+/** Pure: how far the trade-aware basis reached, from the answer's own counts.
+ *   `{ withDp, total, coverage (0-1 | null), confidence (0-1 | null), days, level }`
+ *   level  'none'  no contract carried a flow estimate (or no day of attribution): every contract was
+ *                  counted the naive way, so these ARE the naive numbers
+ *          'low'   some did, under GEX_LOW_COVERAGE: mostly naive
+ *          'ok'    the rest */
+export function flowCoverage(body) {
+  const withDp = Math.max(0, num(body?.contractsWithDp) || 0)
+  const without = Math.max(0, num(body?.contractsWithoutDp) || 0)
+  const total = withDp + without
+  const coverage = total > 0 ? withDp / total : null
+  const confidence = num(body?.avgConfidence)
+  const days = Math.max(0, num(body?.attributionDays) || 0)
+  const level = !withDp || !days ? 'none' : coverage < GEX_LOW_COVERAGE ? 'low' : 'ok'
+  return { withDp, total, coverage, confidence, days, level }
+}
+
+/** Pure: the trade-aware reach in words (one sentence; null on the naive basis). */
+export function flowCoverageWords(flow, sym = 'this stock') {
+  if (!flow) return null
+  const pct = (v) => `${Math.round(v * 100)}%`
+  const days = `${flow.days} ${flow.days === 1 ? 'day' : 'days'} of flow attribution`
+  if (flow.level === 'none') {
+    return `No bought or sold flow has been matched to ${sym}'s contracts yet (${days}), so every contract is counted the naive way: these are the naive numbers.`
+  }
+  const reach = `${pct(flow.coverage)} of contracts (${flow.withDp} of ${flow.total}) carry a flow estimate`
+  const conf = flow.confidence == null ? '' : `, at ${pct(flow.confidence)} average confidence`
+  if (flow.level === 'low') {
+    return `Only ${reach}${conf}, from ${days}. The rest are counted the naive way, so these levels are mostly naive; treat the flip as tentative.`
+  }
+  return `${reach}${conf}, from ${days}. The rest are counted the naive way.`
 }
 
 /** Pure: a strike's distance from the price in words: `+2.1% above`, `-0.4% below`, `at the price`. */

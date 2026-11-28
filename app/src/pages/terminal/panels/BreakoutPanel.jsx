@@ -26,6 +26,7 @@ import {
   PanelCommand, PanelSkeleton, PanelSymbol, PanelState, panelAsOf, useInTerminalPanel, usePanelFreshness, usePanelSymbolRows,
 } from '../../../components/terminal'
 import usePanelView, { usePanelSort } from '../../../components/terminal/usePanelView'
+import { PanelColumns, usePanelColumns } from '../../../components/terminal/PanelTable'
 import { formatCurrency, formatNumber, formatPercent, formatTimeEt } from '../../../lib/presentation/presentationPrimitives'
 import { ariaSortFor, nextSort, sortCaretFor, sortRows } from '../../../lib/presentation/dataGrid'
 import CoverageLine from '../../../components/provenance/CoverageLine'
@@ -163,8 +164,8 @@ export function planCmd(r) {
 }
 
 const COLUMNS = [
-  { key: 'order', label: '#', title: 'Closest to its pivot first' },
-  { key: 'sym', label: 'Symbol', title: 'Click a symbol to open its DES' },
+  { key: 'order', label: '#', title: 'Closest to its pivot first', required: true },
+  { key: 'sym', label: 'Symbol', title: 'Click a symbol to open its DES', required: true },
   { key: 'setup', label: 'Setup', title: 'The pattern engine\'s active detections (VCP and flat base first)' },
   { key: 'near', label: 'To pivot', phoneWrap: true, title: 'How far price sits from the pattern\'s entry (the pivot)' },
   { key: 'pivot', label: 'Pivot', phoneHide: true, title: 'The pattern\'s entry price' },
@@ -189,6 +190,9 @@ export default function BreakoutPanel() {
   // Customization pass 1: the sort is kept with the board (the panel's view), so a reload, a saved
   // board and a share link keep it (components/terminal/usePanelView.js `usePanelSort`).
   const [sort, setSort] = usePanelSort({ key: 'order', dir: 'asc' })
+  // Polish pass 3: the shared Columns menu over this panel's own sort (Reset puts both back). Plan is not a column
+  // of the menu: it is the row's action, always drawn.
+  const cols = usePanelColumns({ columns: COLUMNS, sortIn: 'view', sortIsDefault: sort.key === 'order' && sort.dir === 'asc' })
   // Settings pass: a higher RS floor is the panel's view (`filters.rs`), kept with the board.
   const [pv, setPv] = usePanelView({ filters: { rs: MIN_RS_RANK } })
   const floor = rsFloor(pv.filters.rs)
@@ -256,6 +260,7 @@ export default function BreakoutPanel() {
           <button type="button" className={styles.chip} onClick={() => setSort({ key: 'order', dir: 'asc' })}
             data-testid="terminal-brko-sort-reset">Closest to pivot first</button>
         ) : null}
+        {rows.length ? <PanelColumns table={cols} testId="terminal-brko-columns" /> : null}
       </div>
       {!rows.length ? (
         <PanelState kind="empty" compact role="status" title={`None of the ${formatNumber(board.rows.length, { decimals: 0 })} breakout-ready names has an RS rank of ${floor} or higher.`}
@@ -266,7 +271,7 @@ export default function BreakoutPanel() {
         <table className={`${styles.table} ${styles.snugCells}`} data-testid="terminal-brko-table" aria-label={`${rows.length} breakout-ready names, sortable`}>
           <thead>
             <tr>
-              {COLUMNS.map((c) => (
+              {cols.visible.map((c) => (
                 <th scope="col" key={c.key} title={c.title} aria-sort={ariaSortFor(sort, c.key, 'none')}
                   className={c.phoneHide ? styles.phoneHide : c.phoneWrap ? styles.phoneWrap : undefined}>
                   <button type="button" className={styles.sortBtn} onClick={() => setSort((s) => nextSort(s, c.key, firstDirFor))}
@@ -284,12 +289,12 @@ export default function BreakoutPanel() {
               <tr key={x.sym} data-testid={`terminal-brko-row-${x.sym}`}>
                 <td className={styles.rowNum}>{x.order + 1}</td>
                 <td className={styles.markRoom}><PanelSymbol sym={x.sym} className={styles.sym} /></td>
-                <td className={`${styles.wrapCell} ${styles.phoneTight} ${styles.snugTight}`}>{x.setup}</td>
-                <td className={styles.phoneWrap}>{pivotText(x.dist)}</td>
-                <td className={styles.phoneHide}>{formatCurrency(x.pivot, { absent: 'n/a' })}</td>
-                <td>{formatNumber(x.rs, { decimals: 0, absent: 'n/a' })}</td>
-                <td className={styles.phoneHide}>{formatPercent(x.tight, { decimals: 1, absent: 'n/a' })}</td>
-                <td className={styles.phoneHide}>{x.asOf || 'n/a'}</td>
+                {cols.shows('setup') && <td className={`${styles.wrapCell} ${styles.phoneTight} ${styles.snugTight}`}>{x.setup}</td>}
+                {cols.shows('near') && <td className={styles.phoneWrap}>{pivotText(x.dist)}</td>}
+                {cols.shows('pivot') && <td className={styles.phoneHide}>{formatCurrency(x.pivot, { absent: 'n/a' })}</td>}
+                {cols.shows('rs') && <td>{formatNumber(x.rs, { decimals: 0, absent: 'n/a' })}</td>}
+                {cols.shows('tight') && <td className={styles.phoneHide}>{formatPercent(x.tight, { decimals: 1, absent: 'n/a' })}</td>}
+                {cols.shows('asOf') && <td className={styles.phoneHide}>{x.asOf || 'n/a'}</td>}
                 <td><PanelCommand cmd={planCmd(x)} label={`Plan a trade in ${x.sym}`} className={styles.linkBtn}>Plan</PanelCommand></td>
               </tr>
             ))}

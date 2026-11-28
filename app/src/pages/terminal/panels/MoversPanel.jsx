@@ -35,6 +35,7 @@ import HighlightThesis, { isFailedSynthesis } from '../../../utils/highlightThes
 import { sessionModel } from '../../../components/dashboard/sessionModel'
 import { BoardFromList, PanelSkeleton, PanelState, WatchMark, useInTerminalPanel, usePanelFreshness, usePanelLinkedSym } from '../../../components/terminal'
 import usePanelView from '../../../components/terminal/usePanelView'
+import { PanelColumns, usePanelColumns } from '../../../components/terminal/PanelTable'
 import {
   formatCompactTerminal, formatNumber, formatPercent, formatTimeEt,
 } from '../../../lib/presentation/presentationPrimitives'
@@ -58,7 +59,7 @@ function failureText(err, what) {
 }
 
 const COLUMNS = [
-  { key: 'sym', label: 'Symbol', title: 'Click a symbol to load it into the linked panels' },
+  { key: 'sym', label: 'Symbol', title: 'Click a symbol to load it into the linked panels', required: true },
   // Wave 3 (MOST P2 #13): the price floors say "$5"; the price column says its unit too.
   { key: 'last', label: 'Last ($)' },
   { key: 'pct', label: '% Chg' },
@@ -107,6 +108,13 @@ export default function MoversPanel({ lens: lensProp = null, mine: mineProp = fa
   // Any rather than a number the picker cannot show.
   const [view, setView] = usePanelView({ sort: defaultSort(lens), filters: { minPrice: 0, minVolume: 0 } })
   const sort = view.sort || defaultSort(lens)
+  // Polish pass 3: the shared Columns menu over this panel's own sort (Reset puts the sort and the columns back, not
+  // the floors). Why is not in the menu: it is the row's catalyst, always drawn. After hours is offered only while it
+  // is drawn (the post-market session).
+  const lensSort = defaultSort(lens)
+  const menuColumns = useMemo(() => COLUMNS.map((c) => (c.postOnly && session !== 'post' ? { ...c, available: false } : c)), [session])
+  const cols = usePanelColumns({ columns: menuColumns, sortIn: 'view',
+    sortIsDefault: !!lensSort && sort?.key === lensSort.key && sort?.dir === lensSort.dir })
   const minPrice = PRICE_FLOORS.includes(view.filters.minPrice) ? view.filters.minPrice : 0
   const minVolume = VOLUME_FLOORS.includes(view.filters.minVolume) ? view.filters.minVolume : 0
   const setMinPrice = (v) => setView({ filters: { minPrice: v } })
@@ -164,7 +172,7 @@ export default function MoversPanel({ lens: lensProp = null, mine: mineProp = fa
 
   const volFailed = !volume.data && volume.error
   const volIdle = volume.data && volume.data.active === false
-  const columns = COLUMNS.filter((c) => !c.postOnly || session === 'post')
+  const columns = cols.visible
   const notes = []
   if (!catalysts.data && catalysts.error) notes.push(`${failureText(catalysts.error, 'The catalyst board')} Rows show no "why" until it answers.`)
   if (volFailed) notes.push(`${failureText(volume.error, 'The volume scanner')} Vol × avg falls back to the catalyst board's figure.`)
@@ -203,6 +211,7 @@ export default function MoversPanel({ lens: lensProp = null, mine: mineProp = fa
         {/* Scan-to-board: these rows, as filtered and sorted, as a board of panels (the shell pages
             a list longer than a board). Renders nothing outside the terminal. */}
         <BoardFromList syms={rowSyms} label={`MOST ${LENSES[lens].toLowerCase()}`} testId="terminal-movers-board" />
+        {rows.length ? <PanelColumns table={cols} testId="terminal-movers-columns" /> : null}
       </div>
 
       {notes.map((n) => <p key={n} className={styles.note} role="status">{n}</p>)}
@@ -265,17 +274,19 @@ export default function MoversPanel({ lens: lensProp = null, mine: mineProp = fa
                         {aside(r) ? <span className={`${styles.muted} ${styles.asideTag}`}> {aside(r)}</span> : null}
                       </button>
                     </td>
-                    <td>{formatNumber(r.last, { decimals: 2 })}</td>
-                    <td className={tone}>{formatPercent(r.pct, { decimals: 2, signed: true })}</td>
-                    {session === 'post' && (
+                    {cols.shows('last') && <td>{formatNumber(r.last, { decimals: 2 })}</td>}
+                    {cols.shows('pct') && <td className={tone}>{formatPercent(r.pct, { decimals: 2, signed: true })}</td>}
+                    {session === 'post' && cols.shows('ah') && (
                       <td className={r.ah > 0 ? styles.up : r.ah < 0 ? styles.down : undefined}>
                         {formatPercent(r.ah, { decimals: 2, signed: true })}
                       </td>
                     )}
-                    <td className={styles.phoneHide}>{formatCompactTerminal(r.volume)}</td>
-                    <td title={VOL_SOURCE_TEXT[r.volSource]}>
-                      {r.volVsAvg != null ? `${formatNumber(r.volVsAvg, { decimals: 1 })}×` : formatNumber(null)}
-                    </td>
+                    {cols.shows('volume') && <td className={styles.phoneHide}>{formatCompactTerminal(r.volume)}</td>}
+                    {cols.shows('volVsAvg') && (
+                      <td title={VOL_SOURCE_TEXT[r.volSource]}>
+                        {r.volVsAvg != null ? `${formatNumber(r.volVsAvg, { decimals: 1 })}×` : formatNumber(null)}
+                      </td>
+                    )}
                     <td className={styles.whyCell}>
                       {why ? (
                         <button type="button" className={styles.whyBtn} aria-expanded={open === r.sym}
