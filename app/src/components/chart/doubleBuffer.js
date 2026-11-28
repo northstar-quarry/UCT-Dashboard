@@ -46,7 +46,7 @@ export function doubleBufferOn() {
   return (_flag = true)
 }
 /** Tests: force the switch (null re-reads it). */
-export function __setDoubleBufferForTests(v) { _flag = v === null || v === undefined ? null : !!v }
+export function __setDoubleBufferForTests(v) { _flag = v === null || v === undefined ? null : !!v; __resetRetargetLaneForTests() }
 
 // ─── the board's shadow budget ─────────────────────────────────────────────────────────────────────────────────
 const _held = new WeakMap()   // scope (an object: the board's group store) -> Set of owners holding a shadow
@@ -319,4 +319,61 @@ export function noteDecision(d, sym, extra = {}) {
 export function noteRetarget() { _stats.retargets += 1 }
 export function __resetDoubleBufferStatsForTests() {
   _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.last.length = 0; _stats.log.length = 0
+}
+
+// ─── the re-target lane: ONE hidden layer re-targets at a time, page-wide (2026-11-28) ───────────────────────────
+// MEASURED (cloud rig, zo-m1-arrows, 2026-11-28 profiles): after a flip on a board with two charts in the group, BOTH
+// widgets' hidden layers took the row ahead in the SAME transition (each widget's retarget is scheduled after the same
+// paint), so React rendered and committed both panes together: one chart's render (~30 ms) and its data pass (candles,
+// volume, every indicator's `setData` over a zoomed-out view, ~35 ms) twice over, in tasks of 65-90 ms at about
+// key+100 and key+170 ms. A press in that window waited for them.
+// The lane starts one widget's re-target, then holds every other until that layer's chart has REPORTED the row (its
+// whole pass committed: chart/layerPaint.js) or RETARGET_SETTLE_MAX_MS passed, and starts the next in a later task.
+// ⛔⛔ NO FLIP EVER LANDS ON A HALF-RETARGETED LAYER, lane or not: a retarget clears the layer's report first, and
+// flipDecision flips only to a layer whose chart reported the pressed row after its pass (useDoubleBuffer `decide`).
+// A layer still waiting in the lane holds its old row (`shadow-other-row`): the press takes the normal path.
+/** The most a re-target holds the lane while its chart has not reported (no bars yet for the row, a failed pass). */
+export const RETARGET_SETTLE_MAX_MS = 400
+const _lane = { busy: null, q: [], armed: false }
+/** Ask the lane to run `start` for `owner` (a widget). `start()` returns true when it issued a re-target; it then
+ *  holds the lane until `retargetSettled(owner)`. A newer request from the same owner replaces a queued one. */
+export function requestRetarget(owner, start) {
+  _lane.q = _lane.q.filter((e) => e.owner !== owner)
+  _lane.q.push({ owner, start })
+  if (!_lane.busy) _pumpLane()
+}
+/** The owner's re-targeted layer reported its row: the lane goes to the next widget (in a later task). */
+export function retargetSettled(owner) {
+  if (_lane.busy && _lane.busy.owner === owner) _releaseLane()
+}
+/** The owner is gone or re-scheduling: its queued request is dropped, and the lane it holds is released. */
+export function cancelRetarget(owner) {
+  _lane.q = _lane.q.filter((e) => e.owner !== owner)
+  if (_lane.busy && _lane.busy.owner === owner) _releaseLane()
+}
+/** (rails) who holds the lane, and who waits */
+export function retargetLaneState() { return { busy: _lane.busy ? _lane.busy.owner : null, queued: _lane.q.map((e) => e.owner) } }
+function _releaseLane() {
+  clearTimeout(_lane.busy.timer)
+  _lane.busy = null
+  if (_lane.q.length && !_lane.armed) {
+    _lane.armed = true
+    // the next widget's re-target in a LATER task: never in the commit that reported the last one
+    setTimeout(() => { _lane.armed = false; if (!_lane.busy) _pumpLane() }, 0)
+  }
+}
+function _pumpLane() {
+  while (!_lane.busy && _lane.q.length) {
+    const e = _lane.q.shift()
+    let issued = false
+    try { issued = e.start() === true } catch { issued = false }
+    if (!issued) continue
+    const held = { owner: e.owner, timer: 0 }
+    held.timer = setTimeout(() => { if (_lane.busy === held) _releaseLane() }, RETARGET_SETTLE_MAX_MS)
+    _lane.busy = held
+  }
+}
+export function __resetRetargetLaneForTests() {
+  if (_lane.busy) clearTimeout(_lane.busy.timer)
+  _lane.busy = null; _lane.q = []; _lane.armed = false
 }
