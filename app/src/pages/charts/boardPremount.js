@@ -27,6 +27,8 @@ import { viewKeyFor } from '../../data/barStore/prefetch'
 import { mergeChartSettings } from '../../components/chart/chartDefaults'
 import { mergeSettingsOverride } from '../../components/chart/instanceShape'
 import { resolveShowExtended } from '../../utils/viewSession'
+import { sanitizeChartTabs } from './chartTabs'
+import { isExtraGroup } from './colorGroups'
 
 /** (follow-up of #3055) a pre-mount warm that has not answered in this long is a failed one: that board is left alone */
 export const PREMOUNT_WARM_DEADLINE_MS = 15_000
@@ -43,12 +45,24 @@ export function premountChartKeys(layout, groupSyms, accountSettings = null) {
   const baseCs = () => { if (!base) { try { base = mergeChartSettings(accountSettings) } catch { base = {} } } return base }
   for (const w of layout?.widgets || []) {
     if (!w || w.type !== 'chart') continue
-    const sym = groupSyms?.[w.color]
+    // (review of #3089) the chart shows its STORED ACTIVE tab, as ChartWidget resolves it (sanitizeChartTabs): the main
+    // tab's colour / opts.tf / opts.settings, or the active extra tab's. An extra tab on an EXTRA colour group reads a
+    // key that depends on the member's extra-groups switch (ChartWidget's N:tab: key when it is suspended): unknown.
+    let tab = { color: w.color, tf: w.opts?.tf, settings: w.opts?.settings || null }
+    try {
+      const { tabs, active } = sanitizeChartTabs(w.opts)
+      if (active !== 0) {
+        const extra = tabs[active - 1] || null
+        if (!extra || !extra.color || isExtraGroup(extra.color)) { unknown++; continue }
+        tab = { color: extra.color, tf: extra.tf, settings: extra.settings || null }
+      }
+    } catch { unknown++; continue }
+    const sym = groupSyms?.[tab.color]
     if (!sym) { unknown++; continue }
-    const tf = String(w.opts?.tf || 'D')
+    const tf = String(tab.tf || 'D')
     let ext = true
     try {
-      const raw = w.opts?.settings || null
+      const raw = tab.settings
       ext = !!resolveShowExtended(raw ? mergeSettingsOverride(baseCs(), raw) : baseCs())
     } catch { ext = true }
     let k = null

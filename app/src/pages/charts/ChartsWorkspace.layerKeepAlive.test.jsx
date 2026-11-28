@@ -160,7 +160,7 @@ const FOUR = { id: 4, name: 'Fourth Board', scope: 'user', groups: null, layout:
 const warms = vi.hoisted(() => ({ calls: [], answer: (keys) => (keys || []).map(() => ({ gen: 1 })) }))
 vi.mock('../../data/barStore/prefetch', async (importOriginal) => {
   const orig = await importOriginal()
-  return { ...orig, prefetch: (keys, opts) => { warms.calls.push({ keys: [...(keys || [])], opts: { ...(opts || {}) } }); return Promise.resolve(warms.answer(keys)) } }
+  return { ...orig, prefetch: (keys, opts) => { warms.calls.push({ keys: [...(keys || [])], opts: { ...(opts || {}) } }); return Promise.resolve(warms.answer(keys, opts)) } }
 })
 vi.mock('../../hooks/useChartLayouts', () => ({
   default: () => ({ global: [], mine: [MAIN, TWO, INTRA, FOUR], isLoading: false, saveLayout: async () => ({}), deleteLayout: async () => {}, refresh: () => {} }),
@@ -696,24 +696,39 @@ test('PM9 (red first; review of #3055, F1) a board let go for its age is not pre
   } finally { vi.useRealTimers() }
 }, 40000)
 
-test('PM12 (red first; follow-up of #3055) a hung warm is passed over (the next board goes) and fails at its deadline', async () => {
+test('PM12 (red first; follow-up of #3055, review of #3089) a hung warm REQUEST is aborted at its deadline: the board fails, the rest go on', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  const { getBarStore } = await import('../../data/barStore')
+  const net = getBarStore().network
+  const realInflight = net.inflight
+  const hung = new Set()
+  // the hang is a request HELD IN FLIGHT on the page's network (inflight() > 0 holds every pre-mount step) until aborted
+  net.inflight = (...a) => hung.size + (realInflight ? realInflight.apply(net, a) : 0)
+  const aborted = []
   try {
     const adv = async (ms) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
-    // TWO's keys (AAPL / MSFT at D) never answer; INTRA's (AAPL at 5m) do
-    warms.answer = (keys) => ((keys || []).some((k) => /_D$/.test(k)) ? new Promise(() => {}) : (keys || []).map(() => ({ gen: 1 })))
+    warms.answer = (keys, opts) => {
+      if (!(keys || []).some((k) => /_D$/.test(k))) return (keys || []).map(() => ({ gen: 1 }))
+      const token = {}
+      hung.add(token)
+      return new Promise((res) => {
+        opts?.signal?.addEventListener('abort', () => { hung.delete(token); aborted.push(keys); res((keys || []).map(() => ({ error: 'aborted' }))) })
+      })
+    }
     localStorage.setItem('uct.boardKeepAlive.k', '3')
     mount('2', { premount: true })
     await adv(10)
-    for (let i = 0; i < 6; i++) await adv(1700)
-    expect(warms.calls.some((c) => c.keys.some((k) => /_D$/.test(k))), 'NON-VACUITY: TWO was asked').toBe(true)
-    expect(hosts.created['chart-5a'], 'a hung warm stalled every other pre-mount').toBe(1)
+    for (let i = 0; i < 4; i++) await adv(1700)
+    expect(hung.size, 'NON-VACUITY: the D warm is a request in flight').toBe(1)
     expect(hosts.created['chart-1'] || 0, 'a board whose warm never answered was mounted').toBe(0)
     await adv(16_000)
-    for (let i = 0; i < 6; i++) await adv(1700)
-    expect(hosts.created['chart-1'] || 0, 'a warm past its deadline mounted the board').toBe(0)
+    expect(aborted.length, 'the hung warm was not aborted at its deadline').toBe(1)
+    expect(hung.size, 'the hung request is still in flight').toBe(0)
+    for (let i = 0; i < 8; i++) await adv(1700)
+    expect(hosts.created['chart-5a'], 'the pre-mount stayed stalled behind the hung warm').toBe(1)
+    expect(hosts.created['chart-1'] || 0, 'a failed board was mounted').toBe(0)
     expect(warms.calls.filter((c) => c.keys.some((k) => /_D$/.test(k))).length, 'a failed board was warmed again').toBe(1)
-  } finally { vi.useRealTimers() }
+  } finally { net.inflight = realInflight; vi.useRealTimers() }
 }, 40000)
 
 test('PM13 (red first; follow-up of #3055) the warm names the keys the charts read: the session the canvas draws with', async () => {

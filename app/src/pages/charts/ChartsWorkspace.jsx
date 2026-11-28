@@ -3561,15 +3561,29 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
           // (follow-up of #3055) a board whose charts' keys do not all resolve is never warmed blind nor mounted with
           // visible reads: left alone (its first show mounts normally)
           if (unknown || !keys.length) { blocked.add(id); continue }
-          const rec = { state: 'warming', at: Date.now() }
+          // (review of #3089, F-A) a REAL deadline: its own timer aborts the asks (so a hung request leaves the network's
+          // in-flight count, which holds every pre-mount step) and fails the board; cleared when the warm settles
+          const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
+          const rec = { state: 'warming', at: Date.now(), ac, timer: null }
+          rec.timer = setTimeout(() => {
+            rec.timer = null
+            if (rec.state !== 'warming') return
+            rec.state = 'failed'
+            try { ac?.abort() } catch { /* gone */ }
+            premountRef.current?.poke()
+          }, PREMOUNT_WARM_DEADLINE_MS)
           warmsRef.current.set(id, rec)
+          const settle = (state) => {
+            if (rec.timer != null) { clearTimeout(rec.timer); rec.timer = null }
+            if (rec.state === 'warming') rec.state = state
+          }
           // one warm per session the board's charts draw in (the key names the timeframe; the session rides the ask)
           const bySession = new Map()
           for (const { key, session } of keys) { if (!bySession.has(session)) bySession.set(session, []); bySession.get(session).push(key) }
-          Promise.all([...bySession].map(([session, ks]) => Promise.resolve(storePrefetch(ks, { priority: 'background', warm: true, session }))
+          Promise.all([...bySession].map(([session, ks]) => Promise.resolve(storePrefetch(ks, { priority: 'background', warm: true, session, signal: ac?.signal ?? null }))
             .then((res) => (res || []).length === ks.length && (res || []).every(premountWarmOk))))
-            .then((oks) => { if (rec.state === 'warming') rec.state = oks.every(Boolean) ? 'ready' : 'failed' })
-            .catch(() => { rec.state = 'failed' })
+            .then((oks) => settle(oks.every(Boolean) ? 'ready' : 'failed'))
+            .catch(() => settle('failed'))
           return true   // a step spent: the mount waits for a later quiet spell
         }
         warmsRef.current.delete(id)
@@ -3605,6 +3619,11 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     return () => {
       sch.stop()
       premountRef.current = null
+      // (review of #3089) a warm the effect leaves behind is aborted and forgotten (its timer with it)
+      for (const [wid, w] of warmsRef.current) {
+        if (w.timer != null) clearTimeout(w.timer)
+        if (w.state === 'warming') { try { w.ac?.abort() } catch { /* gone */ } warmsRef.current.delete(wid) }
+      }
       if (unKeys) unKeys()
       window.removeEventListener('pointerdown', onInput, opts)
       window.removeEventListener('wheel', onInput, opts)
