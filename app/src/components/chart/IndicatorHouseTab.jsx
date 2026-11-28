@@ -113,8 +113,15 @@ export async function ownScriptCopyId(item, built, own, fetchScript = fetchStore
   const rank = (d) => ((d.compute.fn === fn && d.compute.treesHash === trees) ? 0
     : String(d.meta.name || '').trim().toLowerCase() === name ? 1
       : (reads !== 'null' && JSON.stringify(d.meta.otherSymbols || null) === reads) ? 2 : 3)
+  // ⭐ (owner, 2026-11-28) ONLY A COPY THAT LOADS AS THE HOUSE SCRIPT IS REUSED: its definition carries the entry's script
+  // stamp (`meta.pineSourceSha256`, set where a copy saved with its script loads), so the house fixes reach it (UCT's values
+  // for an untouched copy, the run half that draws the rating and the dots, no notes). A copy of the same script that does not
+  // load as it (the owner's 11-26 paste: no stamp, no run half, the RS line at about half the price, none of TradingView's
+  // settings) is not reused: the press saves a fresh copy, and the old one stays untouched under Your indicators.
+  const stamp = typeof item.pineSha256 === 'string' ? item.pineSha256.toLowerCase() : null
+  const current = (d) => !stamp || String(d.meta.pineSourceSha256 || '').toLowerCase() === stamp
   const candidates = (Array.isArray(own) ? own : []).filter((d) => d && typeof d.id === 'string' && d.compute && d.meta
-    && Number.isInteger(d.meta.engineVersion) && d.meta.scriptEdited !== true)
+    && Number.isInteger(d.meta.engineVersion) && d.meta.scriptEdited !== true && current(d))
     .map((d, i) => ({ d, i, r: rank(d) })).filter((x) => x.r < 3)
     .sort((x, y) => x.r - y.r || x.i - y.i).map((x) => x.d)
   for (const d of candidates.slice(0, PINE_PROBE_MAX)) {
