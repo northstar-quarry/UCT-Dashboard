@@ -28,6 +28,7 @@ KILL SWITCH: `BARS_REBUILD_SERVE=0` (docs/feature_flags.json): nothing is synced
 Never raises: any failure serves the stored bars exactly as before.
 """
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import gzip
 import json
@@ -158,7 +159,7 @@ def start_background_sync() -> None:
             sync()
             time.sleep(SYNC_EVERY_S)
 
-    _thread = threading.Thread(target=_loop, name="bars-rebuild-sync", daemon=True)
+    _thread = _cpu_pin.BackgroundThread(target=_loop, name="bars-rebuild-sync", daemon=True)
     _thread.start()
 
 

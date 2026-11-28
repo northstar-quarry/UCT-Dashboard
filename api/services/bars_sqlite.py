@@ -7,6 +7,7 @@ ts encoding:
 First request for a ticker: full API fetch (~4-8 s), stored forever.
 Every subsequent request: delta fetch of only new bars (<200 ms).
 """
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import json
 import logging
 import os
@@ -1062,7 +1063,7 @@ def _ensure_meta_flusher() -> None:
                 except Exception:                        # noqa: BLE001
                     pass
 
-        threading.Thread(target=_loop, name="bars-meta-flush", daemon=True).start()
+        _cpu_pin.BackgroundThread(target=_loop, name="bars-meta-flush", daemon=True).start()
 
 
 _FLOORS_TTL_S = 1.0
@@ -2125,7 +2126,7 @@ def purge_off_session_async(budget_s: float | None = None, delay_s: float = 0.0)
             with _off_session_lock:
                 _off_session_running = False
 
-    threading.Thread(target=_run, daemon=True, name="off-session-purge").start()
+    _cpu_pin.BackgroundThread(target=_run, daemon=True, name="off-session-purge").start()
 
 
 def _off_calendar_window_start() -> int:
@@ -2259,7 +2260,7 @@ def purge_mis_keyed_weekly_rows_async() -> None:
             with _purge_weekly_thread_lock:
                 _purge_weekly_running = False
 
-    threading.Thread(target=_run, daemon=True, name="weekly-key-purge").start()
+    _cpu_pin.BackgroundThread(target=_run, daemon=True, name="weekly-key-purge").start()
 
 
 #: A SUPERSET of `bar_validation.possible_bar_reasons`, spelled in SQL so the
@@ -3299,7 +3300,7 @@ def _trigger_corruption_recovery() -> None:
             with _recovery_lock:
                 _recovery_active = False
 
-    threading.Thread(
+    _cpu_pin.BackgroundThread(
         target=_run, daemon=True, name="sqlite-recovery"
     ).start()
 

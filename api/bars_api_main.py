@@ -207,7 +207,8 @@ def _start_periodic_pull() -> None:
             except Exception as e:  # noqa: BLE001
                 _log.warning("[bars-api] periodic pull error (non-fatal): %s", e)
 
-    threading.Thread(target=_loop, daemon=True, name="bars-api-s3-pull").start()
+    from api.services import bars_cpu_pin
+    bars_cpu_pin.background_thread(_loop, "bars-api-s3-pull").start()
     _log.info("[bars-api] periodic R2 puller started (%s-min cadence)",
               data_sync.SNAPSHOT_INTERVAL_SECONDS // 60)
 
@@ -229,7 +230,8 @@ def _start_hotset_push() -> None:
             except Exception as e:  # noqa: BLE001
                 _log.warning("[bars-api] hotset push error (non-fatal): %s", e)
 
-    threading.Thread(target=_loop, daemon=True, name="bars-api-hotset-push").start()
+    from api.services import bars_cpu_pin
+    bars_cpu_pin.background_thread(_loop, "bars-api-hotset-push").start()
     _log.info("[bars-api] hot-set push loop started")
 
 
@@ -251,28 +253,33 @@ def _tune_interpreter() -> None:
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     _tune_interpreter()          # first: before any of the threads below exists
-    # ⭐ One CPU per serving process (api/services/bars_cpu_pin.py): the bench measured a multi-core GIL convoy
-    # (throughput FELL 66 -> 27 req/s from 1 to 16 concurrent on 32 cores; 59 -> 107 pinned to one). Here, in the
-    # serving process (solo, or each worker incl. the leader), before its threads start; BARS_API_PIN_CPUS=0 = off.
+    # ⭐ The SERVING threads on one CPU of their own (api/services/bars_cpu_pin.py, armed by BARS_API_PIN_CPUS_ENABLED=1): the
+    # bench measured a multi-core GIL convoy (66 -> 27 req/s from 1 to 16 concurrent on 32 cores; 59 -> 107 pinned).
+    # This thread (the event loop; the anyio workers it creates inherit it) is pinned here; every background thread
+    # started below runs on the OTHER CPUs (`background_spawning`), so the C work in the jobs stays parallel.
     from api.services import bars_cpu_pin
-    bars_cpu_pin.pin_this_process(_DATA_DIR)
+    bars_cpu_pin.claim_serving(_DATA_DIR)
     # ⭐ SEVERAL PROCESSES (BARS_API_WORKERS > 1, capacity-500): one LEADER runs everything below, exactly as the
     # single process did; every other process is a FOLLOWER that only serves reads (api/services/bars_api_roles.py
     # says why each piece must stay single). Unset / 1 = "solo": the same work, in the same order, as before.
     from api.services import bars_api_roles
     if bars_api_roles.elect() == "follower":
-        bars_api_roles.start_follower_services(_start_background_work)
+        with bars_cpu_pin.background_spawning():
+            bars_api_roles.start_follower_services(_start_background_work)
+            from api.services import bars_boot_warm
+            bars_boot_warm.start(None)     # the page cache is shared: a follower's own pass is short (background)
         _log.info("[bars-api] serving tier UP (follower) - /api/bars + /api/bars-history")
         yield
         return
-    _start_background_work()
-    bars_api_roles.start_leader_services()      # a no-op in the single process
+    with bars_cpu_pin.background_spawning():
+        _start_background_work()
+    bars_api_roles.start_leader_services()      # a no-op in the single process; its hand-off port SERVES (this CPU)
     yield
 
 
 def _cpu_pin():
     from api.services import bars_cpu_pin
-    return {k: bars_cpu_pin.STATE.get(k) for k in ("cpu", "shared", "allowed", "reason")}
+    return bars_cpu_pin.report()
 
 
 def _start_background_work() -> None:
@@ -282,9 +289,15 @@ def _start_background_work() -> None:
     # made the port bind too late and Railway restart-looped the container at ~40s).
     # The extract goes to the 50GB volume (TMPDIR set in main), not ephemeral /tmp.
     # Serving cold-fetches until this completes; then it serves from the R2-installed db.
-    _install = threading.Thread(target=_ensure_local_db_installed, daemon=True,
-                                name="bars-api-boot-install")
+    from api.services import bars_cpu_pin
+    _install = bars_cpu_pin.background_thread(_ensure_local_db_installed, "bars-api-boot-install")
     _install.start()
+    # ⭐ Boot warm-up (api/services/bars_boot_warm.py), in the BACKGROUND from process start: the hottest tickers x
+    # D/5 first, so the first member requests after a restart meet a warm cache. Bounded (install wait <= 60 s,
+    # reads <= 45 s). It never gates /api/health (that would hard-down a volume service on every deploy).
+    from api.services import bars_boot_warm
+    bars_boot_warm.start(_install)
+    bars_boot_warm.start_hotset_persist()
 
     def _offgrid_sweep_after_install():
         # Off-grid intraday rows (intraday_grid): repair the installed store once the
@@ -296,8 +309,7 @@ def _start_background_work() -> None:
         except Exception as e:  # noqa: BLE001
             _log.warning("[bars-api] off-grid sweep did not start (non-fatal): %s", e)
 
-    threading.Thread(target=_offgrid_sweep_after_install, daemon=True,
-                     name="bars-api-offgrid-sweep-wait").start()
+    bars_cpu_pin.background_thread(_offgrid_sweep_after_install, "bars-api-offgrid-sweep-wait").start()
     _start_periodic_pull()
     try:
         from api.services import bars_wal_checkpointer
@@ -435,9 +447,19 @@ def _build_app() -> FastAPI:
                 "role": bars_api_roles.role(), "pid": os.getpid(), "workers": bars_api_roles.workers(),
                 "swap_refused": bars_api_roles.SWAP_REFUSALS[0], "cpu": _cpu_pin()}
 
+    def _warm_state():
+        from api.services import bars_boot_warm
+        return {k: v for k, v in bars_boot_warm.STATE.items() if not k.startswith("_")}
+
     @app.get("/api/health")
     def health():
-        return _health()
+        # ⛔⛔ NEVER GATED (review of #3105, H1): bars-api has a VOLUME, so Railway stops the old container before the
+        # new one is healthy; a not-ready answer here makes every deploy/restart HARD-DOWN and the edge then breaks
+        # every bars read to web (the 2026-07-26 3-minute outage). 200 at once, always; the boot warm-up
+        # (bars_boot_warm) runs in the background from process start and its state is only REPORTED here.
+        body = _health()
+        body["warm"] = _warm_state()
+        return body
 
     @app.get("/internal/health")
     def internal_health():
@@ -445,7 +467,7 @@ def _build_app() -> FastAPI:
 
     @app.get("/api/ready")
     def ready():
-        return {"ready": True, "service": "bars-api", "pending": []}
+        return {"ready": True, "service": "bars-api", "pending": [], "warm": _warm_state()}   # observability only
 
     @app.get("/api/coverage")
     def coverage(_svc: dict = Depends(require_bars_service)):

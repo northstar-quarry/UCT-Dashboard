@@ -28,6 +28,7 @@ during that window, and the scan saturates the volume. That is why it is confine
 to the owner's trigger and the overnight window, and why the real fix is upstream.
 """
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import datetime as _dt
 import os
@@ -119,7 +120,7 @@ def start_scheduled_builder() -> bool:
         if _scheduler_started:
             return False
         _scheduler_started = True
-    threading.Thread(target=_scheduled_loop, daemon=True, name="bydate-index-scheduled").start()
+    _cpu_pin.BackgroundThread(target=_scheduled_loop, daemon=True, name="bydate-index-scheduled").start()
     a, b = window()
     print(f"[startup] by-date index scheduled build ARMED: window {a:02d}-{b:02d} ET, "
           f"not before +{BOOT_GRACE_S // 60} min, busy_timeout short")
@@ -147,7 +148,7 @@ def trigger_build_async() -> dict:
             with _manual_lock:
                 _manual_running = False
 
-    threading.Thread(target=_run, daemon=True, name="bydate-index-admin").start()
+    _cpu_pin.BackgroundThread(target=_run, daemon=True, name="bydate-index-admin").start()
     return {"started": True, "reason": "started", "state": status()}
 
 

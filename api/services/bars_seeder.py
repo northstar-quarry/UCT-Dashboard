@@ -10,6 +10,7 @@ Each call to _seed_one() is idempotent:
   - SQLite already fresh  → returns immediately (<5 ms, no API call)
   - SQLite stale/missing  → delta or full fetch, stored forever
 """
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import json
 import logging
 import os
@@ -54,7 +55,7 @@ def _run_tier(label: str, jobs: list[tuple], workers: int) -> None:
     total = len(jobs)
     done = succeeded = errors = 0
     _log.info(f"[seeder/{label}] starting — {total} jobs, {workers} workers")
-    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix=f"seed-{label}") as ex:
+    with _cpu_pin.BackgroundExecutor(max_workers=workers, thread_name_prefix=f"seed-{label}") as ex:
         futures = {ex.submit(_seed_one, sym, tf): (sym, tf) for sym, tf in jobs}
         for fut in as_completed(futures):
             ok = False
@@ -216,6 +217,6 @@ def seed_full_universe() -> None:
 
 def start_background_seeder() -> None:
     """Launch seed_priority() in a daemon thread (non-blocking startup)."""
-    t = threading.Thread(target=seed_priority, daemon=True, name="bars-seeder")
+    t = _cpu_pin.BackgroundThread(target=seed_priority, daemon=True, name="bars-seeder")
     t.start()
     _log.info("[seeder] background seeder started")

@@ -4,6 +4,7 @@ Two entry points:
   audit_ticker(ticker)        — single-ticker scan
   audit_universe()            — universe-wide parallel scan (Task 11)
 """
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import json
 import os
 from typing import Optional
@@ -209,7 +210,7 @@ def audit_universe(
             parallelism = 1
     else:
         _one = audit_ticker
-    with ThreadPoolExecutor(max_workers=parallelism) as ex:
+    with _cpu_pin.BackgroundExecutor(max_workers=parallelism) as ex:
         futures = {
             ex.submit(_one, t, tuple(tfs), tuple(bars_counts)): t
             for t in tickers
