@@ -42,6 +42,7 @@ import { heldRows, lakePending, deepPending, historyComplete } from '../../data/
 import { afterPaint } from '../../utils/afterPaint'
 import {
   doubleBufferOn, acquireShadow, shadowTargetFor, flipDecision, viewParity, tfViewParity, viewDetail, mirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
+  requestRetarget, retargetSettled, cancelRetarget,
 } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
 
@@ -157,6 +158,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   const timesRef = useRef({ set: [null, null], report: [null, null] })   // when each layer was last set to a row / last reported
   const waitFrontRef = useRef(null)         // the mount's retarget, waiting for the front chart's first report (LOW-2)
   const firstRetargetRef = useRef(false)    // the widget's first retarget has been scheduled
+  const retargetWantRef = useRef(null)      // {s, sym, tf}: the re-target holding the lane (doubleBuffer `requestRetarget`)
 
   // ── (F2) the budget: the board SLOT's, given back while the board is not shown ──
   // ⛔ (delta review of #2922, N1) A BOARD SWITCH RE-RENDERS NOTHING HERE. The workspace hides and shows boards in its
@@ -387,6 +389,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   const [reporters] = useState(() => [0, 1].map((i) => (r) => {
     reportsRef.current[i] = { sym: r.sym, tf: r.tf, ext: !!r.ext, bars: r.bars, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }
     timesRef.current.report[i] = _now()
+    // the re-target that holds the lane is done once ITS layer reports ITS row (a pass of the row it held before is not)
+    const want = retargetWantRef.current
+    if (want && want.s === i && String(r.sym || '').toUpperCase() === String(want.sym).toUpperCase()
+      && (want.tf == null || String(r.tf) === String(want.tf))) { retargetWantRef.current = null; retargetSettled(owner) }
     // (review of #2930, LOW-2) the mount's retarget waits for the FRONT's first pass: the shadow does not compete with
     // the board's first paint, and is still set long before the first press
     if (i === bufRef.current.front && waitFrontRef.current) { const w = waitFrontRef.current; waitFrontRef.current = null; w() }
@@ -416,8 +422,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     if (!eligible || !slotOk || !frontSym) return undefined
     let alive = true
     let pending = null
+    // (returns true when it issued a re-target: it then holds the page's re-target lane until this layer reports)
     const run = () => {
-      if (!alive) return
+      if (!alive) return false
       const b = bufRef.current
       const f = b.syms[b.front]
       const ftf = b.tfs[b.front]
@@ -438,11 +445,12 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
             return { syms, tfs: x.tfs, front: x.front }
           }))
         }
-        return
+        return false
       }
       const holds = (x) => x.syms[s] === target.sym && String(x.tfs[s]) === String(target.tf)
-      if (holds(b)) return
+      if (holds(b)) return false
       reportsRef.current[s] = null
+      retargetWantRef.current = { s, sym: target.sym, tf: target.tf }
       timesRef.current.report[s] = null   // (its `set` time is stamped when the retarget COMMITS: LOW-4, below)
       noteRetarget()
       startTransition(() => {
@@ -455,18 +463,23 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
           return { syms, tfs, front: x.front }
         })
       })
+      return true
     }
+    // ⭐ (2026-11-28) through the page's re-target lane: two widgets of a group never re-target in the same task
     const schedule = () => {
       if (!alive) return
       if (pending) pending()
-      pending = afterPaint(() => { pending = null; run() })
+      pending = afterPaint(() => { pending = null; requestRetarget(owner, run) })
     }
     if (!firstRetargetRef.current && !reportsRef.current[bufRef.current.front]) waitFrontRef.current = schedule
     else schedule()
     firstRetargetRef.current = true
     const offScan = subscribeScanNeighbors((c) => { if (c === String(frontSym).toUpperCase()) schedule() })
-    return () => { alive = false; if (pending) pending(); pending = null; waitFrontRef.current = null; offScan() }
-  }, [eligible, slotOk, frontSym, frontTf, cutoff])   // (F4) entering or leaving change-date mode retargets
+    return () => {
+      alive = false; if (pending) pending(); pending = null; waitFrontRef.current = null; offScan()
+      retargetWantRef.current = null; cancelRetarget(owner)
+    }
+  }, [eligible, slotOk, frontSym, frontTf, cutoff, owner])   // (F4) entering or leaving change-date mode retargets
 
   // (review of #2930, LOW-4) a layer's `set` time is when its new row COMMITS (the retarget's transition), not when the
   // retarget asked for it
