@@ -1207,7 +1207,7 @@ const FUNCTION_WORDS = {
     'earnings season by sector', 'season by sector', 'which sector is beating'],
     note: 'Only the stocks UCT holds earnings results for. A surprise within 0.5% either way is in line; a share or a median needs 5 reporters. One stock: NVDA ERX.' },
   // the new-panels batch (2026-11-28)
-  CAP: { example: 'NVDA CAP', keywords: ['market cap history', 'market cap over time', 'company value over time', 'historical market cap'],
+  CAP: { example: 'NVDA CAP', keywords: ['market cap history', 'market cap over time', 'company value over time', 'market cap chart'],
     note: "Point in time: each day's SEC share counts valued at UCT's stored closes. A day that cannot be proven has no value. Spans: 1Y, 2Y, 5Y, 10Y, 20Y, HISTORY." },
   CIQ: { example: 'NVDA CIQ', keywords: ['chart iq', 'pattern recognition', 'chart read', 'what is setting up'],
     note: 'The Chart IQ engine read of the daily chart. Education only, not advice.' },
