@@ -14318,6 +14318,36 @@
     "TENX",
     "MRT"
    ]
+  },
+  {
+   "id": "cloud/46199937882-1/COV-def-dd-arrows",
+   "at": "2026-11-28T23:06:30+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CLPR",
+    "SPCE",
+    "DGNX",
+    "PWRL",
+    "CMRC",
+    "MPTI",
+    "ARTW",
+    "LIME",
+    "ALMR",
+    "BPAC",
+    "DUKR",
+    "KLXE",
+    "AYTU"
+   ]
+  },
+  {
+   "id": "cloud/46199937882-1/COV-def-tabs",
+   "at": "2026-11-28T23:06:30+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SPCB",
+    "SRTS",
+    "FJDI"
+   ]
   }
  ]
 }
