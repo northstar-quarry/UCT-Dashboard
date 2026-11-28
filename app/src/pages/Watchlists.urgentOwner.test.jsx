@@ -17,6 +17,20 @@ vi.mock('../utils/barsWarm', async (orig) => ({
   prefetchAllTimeframes: () => {}, prefetchBarOnIntent: () => {}, warmMemFromIDB: () => {}, prewarmVisibleList: () => {},
   prefetchBarsToIDB: () => {}, createNeighborHold: () => ({ set: () => {}, clear: () => {} }),
 }))
+// jsdom does no layout, so the real virtualizer draws no rows: a stand-in that draws every row (as Watchlists.scanRowsScroll)
+vi.mock('@tanstack/react-virtual', async (importOriginal) => {
+  const real = await importOriginal()
+  return {
+    ...real,
+    useVirtualizer: (opts) => {
+      const n = opts.count
+      const m0 = opts.scrollMargin || 0
+      const rows = Array.from({ length: n }, (_, i) => ({ index: i, key: i, start: m0 + i * 30, end: m0 + (i + 1) * 30, size: 30, lane: 0 }))
+      return { scrollOffset: 0, scrollRect: { width: 200, height: 300 }, measurementsCache: rows, getVirtualItems: () => rows,
+        getTotalSize: () => n * 30, measureElement: () => {}, scrollToIndex: () => {} }
+    },
+  }
+})
 vi.mock('../components/StockChart', () => ({ default: () => null }))
 vi.mock('../components/chart/SymbolSearch', () => ({ default: () => null }))
 vi.mock('../components/CompanyLogo', () => ({ default: () => null }))
