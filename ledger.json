@@ -14448,6 +14448,36 @@
     "BGMS",
     "VATE"
    ]
+  },
+  {
+   "id": "cloud/46201957231-1/COV-def-dd-arrows",
+   "at": "2026-11-28T23:31:09+00:00",
+   "source": "cloud",
+   "tickers": [
+    "IGC",
+    "OGG",
+    "SHPH",
+    "PPSI",
+    "CURV",
+    "APMD",
+    "KLRS",
+    "MLSS",
+    "VIRC",
+    "VEEE",
+    "LVLU",
+    "WQEY",
+    "GALT"
+   ]
+  },
+  {
+   "id": "cloud/46201957231-1/COV-def-tabs",
+   "at": "2026-11-28T23:31:09+00:00",
+   "source": "cloud",
+   "tickers": [
+    "KNDI",
+    "LODE",
+    "BCG"
+   ]
   }
  ]
 }
