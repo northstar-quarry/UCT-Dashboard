@@ -24,6 +24,7 @@
 import { chartSpeedKilled } from '../../lib/chartSpeed'
 import { scanNeighborsFor } from './neighborFrames'
 import { lastCandlePos } from './rightMargin'
+import { MIN_BAR_SPACING } from './zoomOutLimit'
 
 export const DOUBLE_BUFFER_KEY = 'uct.doubleBuffer'
 /** The touch tier: one chart, a phone's memory. No shadow there (owner ruling, 2026-11-27). */
@@ -188,6 +189,20 @@ function lockFrameFor(front, tf) {
   }
   return null
 }
+/**
+ * (2026-11-28, zo-m1-arrows: 23 of 24 presses had one chart refuse 'view-frame') THE LOCK'S FRAME ON A GIVEN AXIS. A
+ * zoomed-out lock can be wider than an axis holds: the library clamps a range to `plotWidthPx / minBarSpacing - 1` bars
+ * and keeps its right edge (StockChart zoomLimitsOf). The hidden chart's axis is its OWN symbol's (its price labels set
+ * the plot width: 402 px against the front's 406 on the production cell), so the normal switch, which redraws the front
+ * on the new symbol's axis, frames the lock CLAMPED to that axis. This is that frame, exactly: the right edge of the lock,
+ * the lock's width or the axis's most bars, whichever is less. Unchanged when the axis width is unknown or holds the lock.
+ */
+function lockFrameOnAxis(lf, plotWidthPx) {
+  if (!lf || lf.refuse || !(plotWidthPx > 0)) return lf
+  const most = plotWidthPx / MIN_BAR_SPACING - 1
+  const w = lf.fromRight - lf.toRight
+  return w > most ? { fromRight: lf.toRight + most, toRight: lf.toRight } : lf
+}
 const sameAnchor = (a, b) => (!a && !b) || (!!a && !!b && a.date === b.date && _same(a.width, b.width))
 /** The hidden chart's history does not reach its frame's left edge (the switch would wait for the rows that cover it). */
 const shortOf = (m) => Number.isFinite(m.rows) && m.frame.fromRight > m.rows - 1 + 0.5
@@ -216,7 +231,9 @@ export function viewParity(front, shadow, ctx = {}) {
   const lf = lockFrameFor(front, ctx.tf)
   if (lf && lf.refuse) return lf.refuse
   if (lf) {
-    if (!near(shadow.frame.fromRight, lf.fromRight) || !near(shadow.frame.toRight, lf.toRight)) return 'view-frame'
+    // the frame the normal switch draws on the hidden chart's own axis (lockFrameOnAxis), bar for bar
+    const want = lockFrameOnAxis(lf, shadow.plotWidthPx)
+    if (!near(shadow.frame.fromRight, want.fromRight) || !near(shadow.frame.toRight, want.toRight)) return 'view-frame'
   } else if (!near(spanOf(front.frame), spanOf(shadow.frame))) return 'view-zoom'
   if (shortOf(shadow)) return 'view-short'
   return 'ok'
