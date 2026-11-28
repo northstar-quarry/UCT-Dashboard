@@ -738,7 +738,8 @@ def start_leader_services() -> None:
         threading.Thread(target=_server.serve_forever, daemon=True, name="bars-api-leader-port").start()
     except OSError as e:
         _log.warning("[bars-api] leader port %d not bound (followers cannot hand off): %s", LEADER_PORT, e)
-    threading.Thread(target=_publisher_loop, daemon=True, name="bars-api-view-publish").start()
+    from api.services import bars_cpu_pin
+    bars_cpu_pin.background_thread(_publisher_loop, "bars-api-view-publish").start()   # off the serving CPU
     _log.info("[bars-api] LEADER pid=%d (of %d processes): background work + hand-off port 127.0.0.1:%d",
               os.getpid(), workers(), LEADER_PORT)
 

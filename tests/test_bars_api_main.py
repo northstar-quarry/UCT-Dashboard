@@ -87,6 +87,8 @@ def test_the_lifespan_tunes_the_interpreter_before_it_starts_any_thread(monkeypa
 
     monkeypatch.setattr(bam, "_tune_interpreter", tune)
     monkeypatch.setattr(bam, "threading", types.SimpleNamespace(Thread=thread))
+    from api.services import bars_cpu_pin            # the boot threads start through its spawn helper
+    monkeypatch.setattr(bars_cpu_pin, "threading", types.SimpleNamespace(Thread=thread))
 
     async def enter():
         async with bam._lifespan(None):
