@@ -1,0 +1,85 @@
+// app/src/components/chart/engine/formulaDataReads.test.js
+//
+// ─── ⭐⭐ E106 (2026-11-28) — THE FORMULA DATA VOCABULARY, DERIVED FROM THE ENGINE'S OWN SERVED LISTS ────────────────
+//
+// `ast/formulaDataReads.json` is what a FORMULA may read beyond price: each entry a ticker the host evaluator already
+// supplies with its point-in-time placement and masks (`pineFinancial.js`, `pineEvents.js`, `pineBreadth.js`), the
+// words a member reads it back in, and the chart timeframes it is served on. ⛔ NEVER HAND-TYPED: this rail derives every
+// entry from those modules (the served financial ids and periods, the event fields that read a value and the timeframes
+// their witness rows cover, the breadth spellings the daily witness covers) and fails, by ticker, when the committed file
+// and the derivation disagree. Regenerate: WRITE_FORMULA_DATA_READS=1 npx vitest run src/components/chart/engine/formulaDataReads.test.js
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, it, expect } from 'vitest'
+import CATALOG from './pineDataCatalog.json'
+import COMMITTED from './ast/formulaDataReads.json'
+import { EVENT_FIELDS } from './pineEvents.js'
+import { FINANCIAL_TIMEFRAMES, financialReadOf } from './pineFinancial.js'
+import { BREADTH_SPELLINGS, BREADTH_DAILY_WITNESS } from './pineBreadth.js'
+import { eventRowOf, eventRowServes } from './otherSymbols.js'
+import { FORMULA_DATA_READS } from './ast/parse.js'
+
+const FILE = path.resolve(process.cwd(), 'src/components/chart/engine/ast/formulaDataReads.json')
+const FIN_WORDS = {
+  TOTAL_REVENUE: 'revenue', EARNINGS_PER_SHARE_DILUTED: 'diluted earnings per share', TOTAL_EQUITY: "shareholders' equity",
+  TOTAL_SHARES_OUTSTANDING: 'shares outstanding', FREE_CASH_FLOW: 'free cash flow',
+}
+const PERIOD_WORDS = { FQ: 'quarterly', TTM: 'trailing twelve months' }
+const EVENT_WORDS = {
+  EA: 'the latest reported earnings per share (actual)', EE: 'the latest earnings per share estimate',
+  DG: 'the latest cash dividend per share (gross, on its ex-date)', SN: "the latest split's numerator",
+  SD: "the latest split's denominator",
+}
+
+export function deriveFormulaDataReads() {
+  const reads = []
+  const fin = CATALOG.families.financial
+  for (const [id, spec] of Object.entries(fin.fields)) {
+    if (id === '_' || !spec || typeof spec !== 'object') continue
+    for (const period of Object.keys(spec.periods || {})) {
+      const letter = fin.periods[period] && fin.periods[period].letter
+      const ticker = `EV-F${spec.code}-${letter}0`
+      const read = financialReadOf(ticker)
+      if (!read || read.refused) continue
+      reads.push({ ticker, family: 'financial', field: id, period, venue: '@event',
+        words: `the latest ${PERIOD_WORDS[period] || period} ${FIN_WORDS[id] || id} (${fin.disclosure.replace(/ not TradingView's\.$/, '').replace(/,$/, '')})`,
+        charts: [...FINANCIAL_TIMEFRAMES] })
+    }
+  }
+  for (const [code, f] of Object.entries(EVENT_FIELDS)) {
+    if (!f.value || f.refused) continue
+    const charts = ['D', 'W', 'M'].filter((tf) => eventRowServes(eventRowOf(f.family), tf))
+    if (!charts.length) continue
+    reads.push({ ticker: `EV-${code}-00`, family: f.family, field: f.field, period: null, venue: '@event',
+      words: `${EVENT_WORDS[code] || f.field} (${CATALOG.families[f.family].disclosure.replace(/ not TradingView's\.$/, '').replace(/,$/, '')})`,
+      charts })
+  }
+  for (const spelling of BREADTH_DAILY_WITNESS.spellings) {
+    const s = BREADTH_SPELLINGS[spelling]
+    if (!s) continue
+    reads.push({ ticker: spelling, family: 'breadth', field: spelling, period: null, venue: 'USI',
+      words: `${s.exchange} ${s.what} (UCT's own breadth counts, which differ from the exchange's official figures)`,
+      charts: ['D'] })
+  }
+  return reads.sort((a, b) => (a.ticker < b.ticker ? -1 : 1))
+}
+
+describe('the formula data vocabulary', () => {
+  const derived = deriveFormulaDataReads()
+  it('is the derivation, entry for entry (regenerate with WRITE_FORMULA_DATA_READS=1)', () => {
+    if (process.env.WRITE_FORMULA_DATA_READS === '1') {
+      const doc = { _: COMMITTED._, reads: derived }
+      fs.writeFileSync(FILE, JSON.stringify(doc, null, 1) + '\n')
+      return
+    }
+    expect(COMMITTED.reads).toEqual(derived)
+  })
+  it('is not vacuous: every family is represented and every entry is served on a chart', () => {
+    const families = new Set(derived.map((r) => r.family))
+    for (const f of ['financial', 'earnings', 'dividends', 'breadth']) expect(families.has(f), f).toBe(true)
+    for (const r of derived) expect(r.charts.length, r.ticker).toBeGreaterThan(0)
+  })
+  it('the grammar reads the same entries (`parse.js::FORMULA_DATA_READS`)', () => {
+    expect(Object.keys(FORMULA_DATA_READS).sort()).toEqual(COMMITTED.reads.map((r) => r.ticker).sort())
+  })
+})

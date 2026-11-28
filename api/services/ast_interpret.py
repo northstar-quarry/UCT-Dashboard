@@ -232,6 +232,24 @@ DAILY_READ_COLUMNS = "dailyReadColumns"
 _DAILY_LEAF_PREFIX = "\u0001daily-read:"
 
 
+
+#: ⭐⭐ E106 -- the formula data vocabulary, read once (the browser's `engine/ast/formulaDataReads.json`)
+_FORMULA_DATA_READS = None
+
+
+def _formula_data_reads():
+    global _FORMULA_DATA_READS
+    if _FORMULA_DATA_READS is None:
+        import json as _json
+        from pathlib import Path as _Path
+        path = (_Path(__file__).resolve().parents[2] / "app" / "src" / "components" / "chart" / "engine" / "ast"
+                / "formulaDataReads.json")
+        try:
+            _FORMULA_DATA_READS = {r["ticker"]: r for r in _json.loads(path.read_text(encoding="utf-8")).get("reads") or []}
+        except OSError:
+            _FORMULA_DATA_READS = {}
+    return _FORMULA_DATA_READS
+
 def is_daily_read(node: Any) -> bool:
     """Is this node a daily read (`tf` of D)? Mirrors ``interpret.js::isDailyRead``."""
     return isinstance(node, dict) and node.get("type") == "tf" and str(node.get("value")) == DAILY_READ
@@ -350,6 +368,15 @@ def _assert_sym_placement(root: Any) -> None:
                     "— a `%s` read cannot sit inside a lower-timeframe read "
                     "(`ltf`): its child runs on intraday bars, and a request made "
                     "from those is not one this engine reads" % kind)
+        if kind == "sym" and str(node.get("value")) in _formula_data_reads():
+            # ⭐⭐ E106 (2026-11-28) -- A UCT DATA READ (`formulaDataReads.json`: financials, earnings, dividends, splits,
+            # breadth) is placed point in time by the CHART's evaluator from its own supplies; this lane (alerts, scans,
+            # backtests, the server's runs) is handed none of them, so it refuses by name rather than answer nothing as a
+            # number (an unsupplied `sym` reads `na`, which a comparison would turn into a confident false)
+            _refuse("interpret:symbol",
+                    "`sym('%s', close)` is %s, which the chart computes from UCT's own data; alerts, scans and "
+                    "backtests do not read it yet, so this answers nothing rather than a value nobody measured"
+                    % (node.get("value"), _formula_data_reads()[str(node.get("value"))]["words"]))
         if kind == "sym" and under_tf:
             ticker = str(node.get("value"))
             _refuse("interpret:symbol",

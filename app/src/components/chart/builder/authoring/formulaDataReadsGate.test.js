@@ -1,0 +1,53 @@
+// app/src/components/chart/builder/authoring/formulaDataReadsGate.test.js
+//
+// ⭐⭐ E106 (2026-11-28) — THE BROWSER'S PATCH GATE AND THE FORMULA DATA VOCABULARY. A `sym` of a vocabulary ticker
+// (`engine/ast/formulaDataReads.json`) is a DATA read: admitted as its value (`close`) on a chart timeframe it is served
+// on, read back in its own words, kept out of the other-symbol bound, and stamped on the definition (the vouch the host
+// bind reads, `otherSymbols.js::formulaDataReadsOf`). Anything else keeps the refusal it had.
+import { describe, it, expect } from 'vitest'
+import { gateTree, stampFormulaDataReads } from './applyPatch'
+import { FORMULA_DATA_READS } from '../../engine/ast/parse.js'
+
+const S = (name) => ({ type: 'series', name })
+const O = (name, ...args) => ({ type: 'op', name, args })
+const DATA = (ticker, child = S('close')) => ({ type: 'sym', value: ticker, args: [child] })
+const codeOf = (fn) => { try { fn(); return null } catch (e) { return e && e.code } }
+// price over the latest trailing-twelve-month diluted EPS: a P/E line
+const PE = O('/', S('close'), DATA('EV-FED-T0'))
+
+describe('the patch gate', () => {
+  it('⭐ admits a data read on a daily chart, and reads it back in the vocabulary\'s words', () => {
+    const g = gateTree(PE, {}, 'value', { tf: 'D', symbol: 'AAPL' })
+    expect(g.readback).toContain(FORMULA_DATA_READS['EV-FED-T0'].words)
+    for (const tf of ['W', 'M']) expect(codeOf(() => gateTree(PE, {}, 'value', { tf }))).toBe(null)
+  })
+  it('⭐ breadth is served on a daily chart only', () => {
+    const adv = DATA('ADVN.NY')
+    expect(codeOf(() => gateTree(adv, {}, 'value', { tf: 'D' }))).toBe(null)
+    expect(codeOf(() => gateTree(adv, {}, 'value', { tf: 'W' }))).toBe('tree:data-read')
+  })
+  it('⛔ refuses it below a day, and where the chart is not said', () => {
+    for (const ctx of [{ tf: '15' }, { tf: '60' }, {}, null]) {
+      expect(codeOf(() => gateTree(PE, {}, 'value', ctx)), JSON.stringify(ctx)).toBe('tree:data-read')
+    }
+    expect(() => gateTree(PE, {}, 'value', { tf: '15' })).toThrow(/served on a daily, weekly, monthly chart/)
+  })
+  it('⛔ refuses any field but its value', () => {
+    expect(codeOf(() => gateTree(DATA('EV-FRV-Q0', S('high')), {}, 'value', { tf: 'D' }))).toBe('tree:data-read')
+  })
+  it('⛔ CONTROL: an internal spelling outside the vocabulary keeps the refusal it had', () => {
+    expect(codeOf(() => gateTree(DATA('EV-FZZ-Q0'), {}, 'value', { tf: 'D' }))).toBe('tree:symbol-spelling')
+  })
+})
+
+describe('the vouch', () => {
+  const def = (trees, meta = {}) => ({ id: 'u_x', compute: { kind: 'ast', trees }, meta })
+  it('⭐ stamps exactly the data reads the trees hold, sorted, and nothing else', () => {
+    const d = stampFormulaDataReads(def({ a: PE, b: DATA('ADVN.NY'), c: { type: 'sym', value: 'SPY', args: [S('close')] } }))
+    expect(d.meta.formulaDataReads).toEqual(['ADVN.NY', 'EV-FED-T0'])
+  })
+  it('⭐ a patch that removes the last read takes the record with it (a carried record is never trusted)', () => {
+    const d = stampFormulaDataReads(def({ a: S('close') }, { formulaDataReads: ['EV-FED-T0'], other: 1 }))
+    expect(d.meta).toEqual({ other: 1 })
+  })
+})

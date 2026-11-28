@@ -183,7 +183,10 @@ def test_P5_the_models_schema_offers_the_scope_wrappers_with_their_bounds(conv):
     Draft202012Validator.check_schema(s)
     refs = [r["$ref"].rsplit("/", 1)[-1] for r in s["$defs"]["node"]["oneOf"]]
     assert refs[-3:] == ["sym", "tf", "tf_live"]
-    assert s["$defs"]["sym"]["properties"]["value"]["pattern"] == CROSS["tickerPattern"]
+    # ⭐⭐ E106 (2026-11-28): a ticker, or a ticker of the formula data vocabulary
+    sym_value = s["$defs"]["sym"]["properties"]["value"]["anyOf"]
+    assert sym_value[0]["pattern"] == CROSS["tickerPattern"]
+    assert sym_value[1]["enum"] == sorted(conv.formula_data_reads()) and "EV-FED-T0" in sym_value[1]["enum"]
     # ⭐⭐ U-DAILY (e96): and D, the last finished day, whose chart (below a day) the door checks by name
     # ⭐⭐ E101 (2026-11-28): and the minute codes, on a chart below a day whose minutes divide them (`check_intraday_reads`)
     assert s["$defs"]["tf"]["properties"]["value"]["enum"] == ["W", "M", "D", "30", "60", "120", "240"] \
