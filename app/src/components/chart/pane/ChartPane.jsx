@@ -1211,7 +1211,9 @@ function ChartPane({
     if (cur && cur.s === typedU && cur.tf === effectiveTf && cur.center === symRef.current && Date.now() - cur.at < TYPED_INTENT_SAME_MS) return
     // (review of #2934, B1) the typed key and its linked keys ask the rows this chart's view will draw (D/W/M: a cover page)
     let cover = 0
-    try { cover = viewNeed(paintMemberRef.current) } catch { cover = 0 }
+    // (date-flip item 3) at a member date a D/W/M view needs the rows back through the date (paintLog viewNeed with the
+    // timeframe): the typed warm asks that depth, so the deep history is joining while the member still types
+    try { cover = viewNeed(paintMemberRef.current, effectiveTf) } catch { cover = 0 }
     const warm = BARSTORE
       ? storeWarmTypedSymbol(s, effectiveTf, { alsoTfs: typedTfsRef.current, cover, viewWindow: _typedViewWindow(paintMemberRef.current, effectiveTf), showExtended: extOnRef.current })
       : legacyWarmTypedSymbol(s, effectiveTf, { alsoTfs: typedTfsRef.current })
@@ -1227,7 +1229,7 @@ function ChartPane({
       if (r) {
         let covers = false
         try {
-          const need = viewNeed(paintMemberRef.current)
+          const need = viewNeed(paintMemberRef.current, effectiveTf)   // (item 3) the hidden pane is told only on rows that cover the dated view
           covers = (storeHeldRows(s, effectiveTf, { showExtended: extOnRef.current, upTo: need }) || 0) >= need
         } catch { covers = false }
         if (covers) publishTypedNext(center, s)

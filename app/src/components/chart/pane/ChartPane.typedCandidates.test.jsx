@@ -129,3 +129,21 @@ test('CONTROL: other text told through onTypedIntent still takes the typed slot'
   chartSearch().onTypedIntent('AMD')
   expect(storeWarm.mock.calls.map((c) => c[0])).toEqual(['AMZN', 'AMD'])
 })
+
+// ⛔ (date-flip item 3, 2026-11-28) AT A MEMBER DATE THE TYPED WARM ASKS THE ROWS BACK THROUGH THE DATE: a D chart at
+// 1/3/2006 needs every row since then plus the frame (paintLog viewNeed with the timeframe), so the typed key's deep
+// history joins while the member types and Enter can flip to a shadow that covers the dated view
+test('at a member date the typed warm asks the dated need (rows back through the date), not the view span', async () => {
+  const { PaintMemberContext, noteMemberView, viewNeed } = await import('../paintLog')
+  const { noteMemberDate } = await import('../viewDate')
+  const { COVER_ROWS } = await import('../../../data/barStore/coverRows')
+  const member = {}
+  noteMemberView(member, 131)
+  noteMemberDate(member, { rightMs: Date.parse('2006-01-03T12:00:00Z'), offset: 0.5, width: 131, tf: 'D' })
+  render(<PaintMemberContext.Provider value={member}><ChartPane sym="NVDA" tf="D" onTfChange={() => {}} onSymbolChange={vi.fn()} /></PaintMemberContext.Provider>)
+  chartSearch().onTypedCandidates(['SBGI'])
+  const cover = storeWarm.mock.calls.at(-1)[2].cover
+  expect(cover, 'the dated need').toBe(viewNeed(member, 'D'))
+  expect(cover).toBeGreaterThan(COVER_ROWS * 5)
+})
+
