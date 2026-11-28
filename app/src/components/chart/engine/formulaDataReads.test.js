@@ -69,7 +69,7 @@ describe('the formula data vocabulary', () => {
   it('is the derivation, entry for entry (regenerate with WRITE_FORMULA_DATA_READS=1)', () => {
     if (process.env.WRITE_FORMULA_DATA_READS === '1') {
       const doc = { _: COMMITTED._, reads: derived }
-      fs.writeFileSync(FILE, JSON.stringify(doc, null, 1) + '\n')
+      fs.writeFileSync(FILE, JSON.stringify(doc, null, 2) +'\n')
       return
     }
     expect(COMMITTED.reads).toEqual(derived)
