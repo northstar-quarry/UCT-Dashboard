@@ -375,12 +375,17 @@ export function useBarSnapshotBars({
     if (snap.error === 'no_data' && !snap.bars.length && !snap.developing) {
       // (confirm A/B 46169544941) a terminal no_data for a key AT A DATE (a window before the listing) says so: the symbol
       // IS carried, so the provider sentence ("doesn't carry this symbol") would be untrue there
-      return (viewWindow || replayCutoff)
+      // (review of #3074) `dated` is the KEY's own (a window key), never the props': a replay of an uncarried symbol at
+      // D / W / M is not a date before a listing. The server's reason passes through, and 'timeframe_not_carried'
+      // (BTCUSD intraday: charted on D / W / M only) wins over the date wording.
+      const why = snap.noDataReason || null
+      if (why === 'timeframe_not_carried') return { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true, reason: why }
+      return parseKey(key)?.window
         ? { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true, reason: 'empty_window', dated: true }
-        : { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true }
+        : { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true, ...(why ? { reason: why } : {}) }
     }
     // (`dated`: a window the member went to; else a live chart whose key has no rows yet: the note says which)
-    if (_emptyWindowNote) return { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true, reason: 'empty_window', dated: !!(viewWindow || replayCutoff) }
+    if (_emptyWindowNote) return { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true, reason: 'empty_window', dated: !!parseKey(key)?.window }
     if (!snap.restSeen) return undefined
     const rows = legacyBars(snap)
     const dev = snap.developing ? rows[rows.length - 1] : null
