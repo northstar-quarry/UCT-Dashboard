@@ -740,6 +740,22 @@ function pickWidgetColor(widgets, groupSyms, extraGroupsOn = false) {
 // it were not). One module object, so the kept board's widget hosts see the same handlers at every render.
 const NO_GRID_OP = () => {}
 const NO_KEPT_BOARDS = []
+/**
+ * ⭐ (2026-11-28, the cloud A/B 46185601354 + the tab-click CPU profile 46192868190: every return to a kept board was a
+ * fresh MOUNT, about 100 ms of chart creation, the legend colour probe and its forced style recalcs) THE KEPT BOARD A
+ * RETURN SHOWS. A board is reused when the layout the member opens is still the one the kept board was OPENED from
+ * (`openedAs`, the serialized layout the switch to it was given): what the board did on screen since (a widget's own
+ * opts, a geometry pass, a normalisation) is the board's, and the return shows it as it was left. The old rule (the
+ * kept board's CURRENT layout deep-equal to the layout opened) refused every board that had changed on screen at all.
+ * A layout saved elsewhere meanwhile (another tab or window: the opened layout differs from `openedAs`) still mounts
+ * fresh, unless it equals what the board shows (the deep-equal rule, kept as the second way in).
+ */
+export function keptBoardFor(kept, key, next) {
+  const k = (kept || []).find((b) => String(b.key) === String(key)) || null
+  if (!k) return null
+  if (k.openedAs != null && k.openedAs === serializeLayout(next)) return k
+  return sameBoard(k.layout, next, serializeLayout) ? k : null
+}
 // the ids of the board in front that the staggered mount must admit (popped and floating widgets live elsewhere)
 function visibleWidgetIdsForPremount(layout, popped, floating) {
   return (layout?.widgets || []).filter((w) => !popped.includes(w.id) && !floating.includes(w.id)).map((w) => w.id)
@@ -1136,8 +1152,8 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
       const prevKey = cur.key ?? dockActiveIdRef.current
       if (prevKey != null && String(prevKey) !== String(key)) {
         const all = keptBoardsRef.current
-        const kept = all.find((k) => String(k.key) === String(key)) || null
-        const reuse = !!kept && sameBoard(kept.layout, next, serializeLayout)
+        const kept = keptBoardFor(all, key, next)
+        const reuse = !!kept
         // a slot's record carries what is its for life (the handle; in the layer mode its views, made at its first render)
         const leaving = { ...cur, key: prevKey, layout: layoutRef.current }
         layerSwitch = !!leaving.vis.layer
@@ -1152,22 +1168,26 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
             afterFirstPaint(() => { revalidateSlotReads(swrHooks, swrFetchedAt) })
           }
           const { layout: shownLayout, ...slotRec } = kept   // its grid element, gate and views come with it
-          currentBoardRef.current = { ...slotRec, key }
+          currentBoardRef.current = { ...slotRec, key, openedAs: serializeLayout(next) }
           shown = shownLayout
           if (kept.vis.layer) setSlotWidgetAttrs(bodyRef.current?.querySelector?.(`[data-board-slot="${kept.slot}"]`), true)
         } else {
-          if (kept) kept.vis.dispose()   // its charts' teardowns run (a hidden board runs no cleanup when deleted)
+          // a kept board of this key that is not reused (its layout was saved elsewhere meanwhile) goes too
+          const stale = all.find((k) => String(k.key) === String(key)) || null
+          if (stale) stale.vis.dispose()   // its charts' teardowns run (a hidden board runs no cleanup when deleted)
           markShownGridRef.current = !!leaving.vis.layer
-          currentBoardRef.current = { slot: ++boardSlotSeqRef.current, key, vis: createBoardVisibility({ layer: cur.vis.layer, current: cur.vis.layer, kept: cur.vis.layer }) }
+          currentBoardRef.current = { slot: ++boardSlotSeqRef.current, key, openedAs: serializeLayout(next), vis: createBoardVisibility({ layer: cur.vis.layer, current: cur.vis.layer, kept: cur.vis.layer }) }
         }
         // the LRU: the board just left first; the shown (or replaced) one out; past keepLimit the least recently shown go
-        const rest = all.filter((k) => k !== kept)
+        const shownKey = String(key)
+        const rest = all.filter((k) => String(k.key) !== shownKey)
         const list = [leaving, ...rest]
         for (const old of list.splice(Math.max(1, keepLimitRef.current))) old.vis.dispose()
         keptBoardsRef.current = list
         setKeptBoards(list)
       } else {
         cur.key = key
+        cur.openedAs = serializeLayout(next)
       }
     }
     // the switch mark is for a grid that stays and takes the new layout (the remount path); a layer keep-alive switch
@@ -2795,7 +2815,9 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
       applyLocal: () => { boardOriginRef.current = tpl.id; switchLayout(boardLayout, { user: true, key: tpl.id }); setOpenMenuOpen(false) },
       onCommitted: () => { setOpenMenuOpen(false); flashSaved() },
       build: (setPref, setWatchlistColumns) => {
-        setPref('charts_workspace_layout', serializeLayout(boardLayout))
+        // (2026-11-28) a return to a kept board shows the board as it was left: the stored board is that one
+        const reused = keepAliveOnRef.current ? keptBoardFor(keptBoardsRef.current, tpl.id, boardLayout) : null
+        setPref('charts_workspace_layout', serializeLayout(reused ? reused.layout : boardLayout))
         // Restore the template's WIDGET appearance blobs (or defaults for a prebuilt/older
         // template that carries none) so a locked/prebuilt template never inherits the
         // user's personal widget styling. Watchlist / Theme Tracker / Fundamentals all
@@ -3590,7 +3612,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
         warmsRef.current.delete(id)
         const vis = createBoardVisibility({ layer: true, current: true, kept: true })
         vis.set('hidden')
-        const rec = { slot: ++boardSlotSeqRef.current, key: keyOf(tpl), vis, layout: boardLayout, hiddenAt: Date.now(), premounted: true }
+        const rec = { slot: ++boardSlotSeqRef.current, key: keyOf(tpl), vis, layout: boardLayout, openedAs: serializeLayout(boardLayout), hiddenAt: Date.now(), premounted: true }
         const list = [...keptBoardsRef.current, rec]   // the LRU's oldest end: any visited board outranks it
         keptBoardsRef.current = list
         startTransition(() => { setKeptBoards(list) })
