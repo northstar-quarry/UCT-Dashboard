@@ -25,7 +25,7 @@
 // Sends no OS keys: key presses are DevTools-dispatched into this run's own page.
 // ⛔ The repo is PUBLIC and Actions logs are public: nothing here prints or writes a credential, a cookie or a token
 // (scrub() below runs over every line printed and every file written; the workflow scans the artifacts again).
-import { dateCoverOf, viewCovers, viewBeforeListing, viewAtEarliest, viewMoved, deepEarliest, lakeSeriesFor, dailySource } from './rig_dates.mjs'
+import { dateCoverOf, viewCovers, viewBeforeListing, viewAtEarliest, viewMoved, deepEarliest, lakeSeriesFor, dailySource, PAGE_DATE_STATE_JS } from './rig_dates.mjs'
 import { readFileSync, writeFileSync as writeFileSyncRaw, openSync, writeSync, closeSync, mkdirSync } from 'node:fs'
 import os from 'node:os'
 import { startApp, sleep, BASE, browserVersion } from './launch.mjs'
@@ -1307,7 +1307,10 @@ try {
     // A DATE THAT WAS NOT REACHED NEVER STOPS THE RUN (2026-11-28): the pass goes on and grade.py fails every switch of
     // it, DATE_NOT_MOVED when the view stayed on the present (an intraday go-to-date that did nothing), else INVALID
     const notMoved = !landed && !viewMoved(v, viewBefore)
-    out.goToDate = { asked: GO_TO_DATE, typedAs, landed, landedAs, earliestConfirmed, notMoved, landedInMs: landed ? Date.now() - t0 : null, view: v, viewBefore, earliest, earliestSources: earliestRaw && earliestRaw.list, wantDay: want && want.day }
+    // (2026-11-28) the page's own date state per chart of the front board (rig_dates.pageDateState), landed or not
+    let pageState = null
+    try { pageState = await run(PAGE_DATE_STATE_JS) } catch (e) { pageState = { error: String(e).slice(0, 120) } }
+    out.goToDate = { asked: GO_TO_DATE, typedAs, landed, landedAs, earliestConfirmed, notMoved, pageState, landedInMs: landed ? Date.now() - t0 : null, view: v, viewBefore, earliest, earliestSources: earliestRaw && earliestRaw.list, wantDay: want && want.day }
     console.log(`go to date: ${JSON.stringify(out.goToDate)}`)
     save()
     if (!landed) console.log(`go to date ${GO_TO_DATE}: NOT REACHED in 15 s (${notMoved ? 'the view did not move: DATE_NOT_MOVED' : 'moved, never at the date'}; typed as ${JSON.stringify(typedAs)}, view ${JSON.stringify(v && { from: v.from, to: v.to })}); the pass goes on, graded failed`)
