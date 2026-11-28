@@ -218,7 +218,7 @@ import useWatchlistAlerts from '../hooks/useWatchlistAlerts'
 import { subscribeChartReadouts, getChartReadout, hasFreshReadouts } from '../lib/chartReadoutStore'
 import useTagColors from '../hooks/useTagColors'
 import { prefetchBars, prefetchAllTimeframes, prefetchBarOnIntent, warmMemFromIDB, prewarmVisibleList, prefetchBarsToIDB, createNeighborHold, abortUrgentFamily } from '../utils/barsWarm'
-import { createListUrgentWarm, dropUrgentFamilies, sendUrgentNext } from './listUrgentWarm'
+import { createListUrgentWarm, dropUrgentFamilies, sendUrgentNext, releaseUrgent } from './listUrgentWarm'
 import { scanNeighbors, jumpTarget, jumpStride, strideTarget } from '../utils/scanNeighbors'
 import { afterPaint } from '../utils/afterPaint'
 import { publishScanNeighbors } from '../components/chart/neighborFrames'
@@ -1272,6 +1272,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const hubGroupRef = useRef(hubGroup)
   const _urgentRef = useRef(null)   // (review of #3024) this list's urgent rows: its own owner (listUrgentWarm)
   if (_urgentRef.current === null) _urgentRef.current = createListUrgentWarm()
+  // (review of #3064) unmounted: this list's families give up their urgent rows (its own only)
+  useEffect(() => () => { releaseUrgent(_urgentRef.current, URGENT_WARM) }, [])
   hubGroupRef.current = hubGroup
   useEffect(() => {
     if (hubSym && hubSym !== selectedSym) setSelectedSym(hubSym)

@@ -7,6 +7,7 @@
 //   const st = createListUrgentWarm()                       // once per list (a ref)
 //   dropUrgentFamilies(st, variants, warm)                  // the families this list stopped reading: aborted (its own)
 //   sendUrgentNext(st, variants, urgentNext, warm)          // its next rows, urgent, per variant, as this list
+//   releaseUrgent(st, warm)                                 // the list unmounts: its families give up their rows
 //
 // `warm`: { prefetchBars, abortUrgentFamily } (utils/barsWarm in the app; a real store's facade in the rails).
 
@@ -30,3 +31,14 @@ export function sendUrgentNext(st, variants, urgentNext, warm) {
     warm.prefetchBars(urgentNext, tf, { urgent: true, owner: st.owner, ...(viewWindow ? { viewWindow } : {}) })
   }
 }
+
+/** (review of #3064) The list unmounts: every family it read gives up its urgent rows (its own only), so a closed list
+ *  never keeps another list's shared keys owned, nor its own rows in flight. */
+export function releaseUrgent(st, warm) {
+  if (!st) return
+  for (const v of st.variants.values()) {
+    try { warm.abortUrgentFamily(v.tf, v.viewWindow ?? null, st.owner) } catch { /* a warm */ }
+  }
+  st.variants = new Map()
+}
+
