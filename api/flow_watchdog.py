@@ -18,7 +18,8 @@ Freeze vs lag — CRITICAL distinction (learned 7/14):
     freshness monitor alerts humans instead.
 
 Guards against false exits:
-  - Only fires inside 9:45 AM - 3:55 PM ET, Mon-Fri.
+  - Only fires inside 9:32 AM ET - 5 min before the regular close, on NYSE
+    trading days (12:55 PM on a 1 PM half-day; never on a holiday).
   - Only fires if the newest row is from TODAY (a holiday/closed session has
     no rows today, so the watchdog stays quiet instead of restart-looping).
   - Only fires after FLOW_FREEZE_WATCHDOG_MIN_UPTIME_SEC of process uptime.
@@ -88,7 +89,30 @@ def _in_watch_window(now_et: datetime) -> bool:
     # explicitly. Env-tunable escape hatch if an open-window false-fire class
     # ever appears.
     start = int(os.environ.get("FLOW_WATCHDOG_START_MIN", str(9 * 60 + 32)))
-    return start <= mins <= (15 * 60 + 55)
+    return start <= mins <= _window_end_min(now_et)
+
+
+def _window_end_min(now_et: datetime) -> int:
+    """Last watched ET minute: 5 min before the REGULAR close of today.
+
+    ⛔ 2026-11-27 (Black Friday half-day, 13:00 close): the window ended at a
+    fixed 15:55, so the tape going quiet after the 13:00 close read as a
+    FREEZE. The watchdog force-exited at 13:54 ET and again at 14:05 ET,
+    Railway's restart retries ran out, and flow-worker stayed CRASHED ~26 h
+    (Live Flow dark, nightly backup + after-close gap-fill skipped). The close
+    comes from the one NYSE calendar authority (``session_calendar``). An
+    unreadable calendar or a non-trading day returns -1 / the full-day end:
+    a holiday never watches, and a broken calendar never widens the window
+    past the old 15:55."""
+    full_day_end = 15 * 60 + 55
+    try:
+        from api.services import session_calendar as _sc
+        close = _sc.close_time(now_et.date())
+    except Exception:  # noqa: BLE001 — calendar unreadable -> old behaviour
+        return full_day_end
+    if close is None:
+        return -1  # holiday: nothing to watch
+    return min(full_day_end, close.hour * 60 + close.minute - 5)
 
 
 def _newest_row():
