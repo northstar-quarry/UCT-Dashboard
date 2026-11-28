@@ -11,7 +11,8 @@ import { vi, test, expect, beforeEach, afterEach } from 'vitest'
 import { WorkspaceContext } from '../WorkspaceContext'
 import { WidgetDoorContext } from '../widgetDoors'
 
-const captured = vi.hoisted(() => ({ props: null, warms: [], paintCbs: [], painted: false, keeps: [], seeds: [], watches: [], tails: [] }))
+const captured = vi.hoisted(() => ({ props: null, warms: [], paintCbs: [], painted: false, keeps: [], seeds: [], watches: [], tails: [], rows: false, displayable: true }))
+vi.mock('../../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), peekDisplayable: () => captured.displayable }))
 vi.mock('../../../components/chart/barStoreSwitch', async (orig) => ({ ...(await orig()), BARSTORE: true }))
 vi.mock('../../../data/barStore/index', async (orig) => {
   const m = await orig()
@@ -20,7 +21,7 @@ vi.mock('../../../data/barStore/index', async (orig) => {
   const watchLive = (key, o) => { const w = { key, o, released: false, at: Date.now() }; captured.watches.push(w); return () => { w.released = true } }
   const tails = (net) => new Proxy(net, { get: (t, k) => (k === 'fetchOnce' ? (key, o) => { captured.tails.push({ key, o }); return Promise.resolve(null) } : (typeof t[k] === 'function' ? t[k].bind(t) : t[k])) })
   // the real store, its keepKey / lakeSeed observed (the replay path reads the store too)
-  return { ...m, getBarStore: () => new Proxy(m.getBarStore(), { get: (t, k) => (k === 'keepKey' ? keepKey : k === 'lakeSeed' ? lakeSeed : k === 'watchLive' ? watchLive : k === 'network' ? tails(t.network) : (typeof t[k] === 'function' ? t[k].bind(t) : t[k])) }) }
+  return { ...m, getBarStore: () => new Proxy(m.getBarStore(), { get: (t, k) => (k === 'keepKey' ? keepKey : k === 'lakeSeed' ? lakeSeed : k === 'watchLive' ? watchLive : k === 'network' ? tails(t.network) : k === 'peek' ? (key) => (captured.rows ? { bars: [{ t: 1 }] } : t.peek(key)) : (typeof t[k] === 'function' ? t[k].bind(t) : t[k])) }) }
 })
 vi.mock('../../../components/StockChart', () => ({
   default: (props) => { captured.props = props; return <span data-testid="chart-sym">{props.sym}</span> },
@@ -76,7 +77,7 @@ const optsFor = (tf) => ({ tf, settings: { header: { timeframes: BAR } } })
 beforeEach(() => {
   vi.useFakeTimers()
   __resetTfHabitForTests()
-  captured.warms.length = 0; captured.paintCbs.length = 0; captured.painted = true; captured.props = null; captured.keeps.length = 0; captured.seeds.length = 0; captured.watches.length = 0; captured.tails.length = 0
+  captured.warms.length = 0; captured.paintCbs.length = 0; captured.painted = true; captured.props = null; captured.keeps.length = 0; captured.seeds.length = 0; captured.watches.length = 0; captured.tails.length = 0; captured.rows = false; captured.displayable = true
 })
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
@@ -193,9 +194,11 @@ test('(P3) the habitual key is watched live FROM THE PRESS (the same commit: the
   expect(captured.watches[0].key).toMatch(/_60/)
   expect(captured.watches[0].o).toMatchObject({ front: true })
   expect(captured.tails, 'a tail asked per press').toHaveLength(0)
+  captured.rows = true; captured.displayable = false                // the kept key holds rows and is behind
   act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
   expect(captured.keeps.map((x) => x.key)).toEqual(captured.watches.map((x) => x.key))
-  expect(captured.tails.map((x) => x.key), 'the dwell asks the kept key once').toEqual([captured.watches[0].key])
+  expect(captured.tails.map((x) => x.key), 'the dwell asks a behind kept key once').toEqual([captured.watches[0].key])
+  expect(captured.tails[0].o?.signal, 'the ask carries the effect abort').toBeTruthy()
   act(() => { ctl.setOpts(optsFor('W')) })
   expect(captured.watches[0].released).toBe(true)
 })
@@ -205,4 +208,17 @@ test('(P3) a scan (presses faster than the dwell) watches per press but asks no 
   for (const tf of ['60', '15', '5', 'D']) { act(() => { vi.advanceTimersByTime(TF_DWELL_MS / 2) }); act(() => { ctl.setOpts(optsFor(tf)) }) }
   expect(captured.watches.length, 'a watch per press').toBeGreaterThanOrEqual(4)
   expect(captured.tails).toHaveLength(0)
+})
+
+test('(review of #3084) the dwell asks nothing for a CURRENT kept copy, nor for one with no rows', () => {
+  captured.rows = true; captured.displayable = true                 // current: the switch would paint it as it is
+  render(<Wrap initialOpts={optsFor('D')} />)
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
+  expect(captured.keeps).toHaveLength(1)
+  expect(captured.tails, 'a current copy was asked').toHaveLength(0)
+  cleanup(); captured.tails.length = 0; captured.keeps.length = 0
+  captured.rows = false; captured.displayable = false               // no rows: the chart's own first read, not the dwell's
+  render(<Wrap initialOpts={optsFor('D')} />)
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
+  expect(captured.tails, 'a copy with no rows was asked').toHaveLength(0)
 })

@@ -31,6 +31,8 @@ import { viewCacheTf, resolveShowExtended } from '../../../utils/viewSession'
 import { fetchTf } from '../../../components/chart/timeframes'
 import { getBarStore } from '../../../data/barStore/index'
 import { chartKeyFor } from '../../../components/chart/useBarSnapshotBars'
+// (the chart chunk already holds the facade: useBarSnapshotBars imports it)
+import { peekDisplayable } from '../../../data/barStore/prefetch'
 import { BARSTORE } from '../../../components/chart/barStoreSwitch'
 import { isAppVisible, onDeskHiddenChange } from '../../../lib/deskVisibility'
 /** (P2) the native intraday keys a habitual timeframe's keep may hold (D / W / M are not lake-joined here) */
@@ -490,6 +492,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     if (!sym || replayCutoff || dated || !BARSTORE) return undefined
     let alive = true
     let cancelPaintWait = null
+    // (review of #3084) the dwell's tail asks are aborted when the symbol / timeframe moves on
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null
     const keeps = []
     const watches = []
     const session = paneExt ? 'eth' : 'rth'
@@ -504,7 +508,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           const base = fetchTf(c)
           if (!KEEP_INTRADAY.has(String(base)) || String(base) === String(fetchTf(tf))) continue
           const key = chartKeyFor({ sym, resolvedTf: String(base), showExtended: !!paneExt, replayCutoff: null, hasOverride: false })
-          if (key) keys.push(key)
+          if (key) keys.push({ key, base: String(base) })
         }
       } catch { /* a keep never breaks the chart */ }
       return keys
@@ -519,22 +523,31 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
       if (!alive || !isAppVisible() || watches.length) return
       try {
         const store = getBarStore()
-        for (const key of keysNow()) watches.push(store.watchLive(key, { session, front: true }))
+        for (const { key } of keysNow()) watches.push(store.watchLive(key, { session, front: true }))
       } catch { /* a watch never breaks the chart */ }
     }
     const keepNow = () => {
       if (!alive || !isAppVisible() || keeps.length) return
       try {
         const store = getBarStore()
-        for (const key of keysNow()) {
+        for (const { key, base } of keysNow()) {
           const off = store.keepKey(key)
           keeps.push(off)
           // (review of #3063) a refused keep pins nothing: its join would be read into a key the LRU may drop
           if (off.refused) continue
           try { store.lakeSeed?.(key) } catch { /* a warm never breaks the chart */ }
           // (review of #3058, HIGH) the stream gives a new subscriber only the current bucket: the kept key's tail is
-          // asked ONCE, here at the dwell (since= what it holds), never on every press of a scan
-          try { store.network?.fetchOnce?.(key, { priority: 'background', session })?.catch?.(() => {}) } catch { /* not started */ }
+          // asked ONCE, here at the dwell (since= what it holds), never on every press of a scan.
+          // ⛔ (review of #3084, MED-HIGH) ...and ONLY when it is needed: a copy that holds rows and that the switch would
+          // not paint as it is (behind the clock, a live gap, a stale forming bar: peekDisplayable's own test). A current
+          // copy asks nothing, and a copy with no rows is the chart's own first read: 2 asks per dwell for every member
+          // scanning would undo the zero-network plan's request budget (1.7).
+          try {
+            const held = store.peek?.(key)
+            if (held?.bars?.length && !peekDisplayable(sym, base, { showExtended: !!paneExt })) {
+              store.network?.fetchOnce?.(key, { priority: 'background', session, signal: ctl?.signal ?? null })?.catch?.(() => {})
+            }
+          } catch { /* not started */ }
         }
       } catch { /* a keep never breaks the chart */ }
     }
@@ -553,7 +566,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     }
     try { document.addEventListener('visibilitychange', onVis) } catch { /* no document */ }
     return () => {
-      alive = false; clearTimeout(timer); cancelPaintWait?.(); release()
+      alive = false; clearTimeout(timer); cancelPaintWait?.(); release(); try { ctl?.abort() } catch { /* gone */ }
       try { offHidden() } catch { /* gone */ }
       try { document.removeEventListener('visibilitychange', onVis) } catch { /* no document */ }
     }

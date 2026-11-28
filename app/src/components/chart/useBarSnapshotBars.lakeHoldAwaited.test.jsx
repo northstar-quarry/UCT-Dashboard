@@ -333,4 +333,35 @@ describe("a timeframe switch's lake hold waits on a load that never yields", () 
     expect(h.result.current._tfSwitchHold, 'a gapped copy painted at the press').toBe(true)
     off()
   })
+
+  // ⛔ (review of #3084, HIGH) THE PUSH-SEALED OLD FORMING ROW: a kept copy answered mid-B gets the first push of B+1; B's
+  // partial values are sealed as a closed row. The press holds (B is the live gap), and the answer paints the CORRECT B
+  it('H10 (P3) a kept copy answered mid-B, then a push opens B+1: the press holds, then the answer paints the correct B', async () => {
+    const w = world({ lakeDelayMs: 50, restDelayMs: 120 })
+    let p = params()
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+    const off = w.store.keepKey(k60)
+    w.store.network.fetchOnce(k60, { priority: 'background', session: 'rth' }).catch(() => {})   // answered mid-B (11:50)
+    w.store.lakeSeed(k60)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    const B = w.store.peek(k60)?.developing?.t
+    expect(B, 'the kept copy holds forming B').toBeTruthy()
+    const next = B + 3600
+    vi.setSystemTime(next * 1000 + 3000)                                   // the first push of B+1
+    w.store.applyLive(k60, { sym: SYM, tf: '60', t_s: next, rev: Date.now(), final: false, bar: { t: next * 1000, o: 100, h: 101, l: 99, c: 100.5, v: 10, final: false } })
+    expect(w.store.peek(k60)?.liveGapFrom, 'the partial B sealed by the push was not marked').toBe(B)
+    h.rerender(p)
+    p = { ...p, resolvedTf: '60', _barsTf: '60' }
+    p._onScreenSrcRef.current = { sym: SYM, tf: '5', ext: false, bars: h.result.current.bars }
+    p._shownTfRef = { current: { sym: SYM, tf: '5' } }
+    h.rerender(p)
+    expect(h.result.current._tfSwitchHold, 'the stale sealed B painted at the press').toBe(true)
+    for (let i = 0; i < 30 && h.result.current._tfSwitchHold; i++) { await act(async () => { await vi.advanceTimersByTimeAsync(20) }); h.rerender(p) }
+    expect(h.result.current._tfSwitchHold).toBe(false)
+    const rowB = (h.result.current.bars || []).find((r) => r.t === B || r.time === B)
+    const truth = agg(60, B, (B + 3600) * 1000 - 1)
+    expect(rowB?.c ?? rowB?.close, 'B painted with its partial close').toBe(truth.c)
+    off()
+  })
 })

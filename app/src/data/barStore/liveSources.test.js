@@ -201,6 +201,28 @@ describe('G1 — a bucket is missing only if the server never vouched for it', (
     }
   })
 
+  // ⛔ (review of #3084, HIGH) THE PUSH-SEALED OLD FORMING ROW: a held copy's developing bar B from a SERVER answer (read
+  // mid-B) is sealed by the first push of B+1 as a closed row with its partial values: B is the live gap (re-read from it)
+  it('G1 a push opening B+1 over a server-answered forming B (read mid-B) marks B a live gap; G2 control: vouched through B, none', () => {
+    for (const vouched of [false, true]) {
+      let nowMs = minute(10 * 60 + 5) * 1000 + 20_000          // 10:05:20, mid 10:05
+      vi.setSystemTime(nowMs)
+      const registry = createRegistry({ ctx: () => ({ nowMs }) })
+      const key = keyOf({ sym: 'GAP', tf: '1' })
+      const B = minute(10 * 60 + 5)
+      const rows = []
+      for (let t = minute(570); t < B; t += 60) rows.push(row(t))
+      registry.dispatch(key, { type: 'rest-full', key, payload: { bars: rows, developing: { t: B, o: 10, h: 10.2, l: 9.9, c: 10.1, v: 5, rev: nowMs }, verified_through: B + 20 } }, { nowMs })
+      expect(registry.getSnapshot(key).developing?.t).toBe(B)
+      nowMs = (B + 60) * 1000 + 3000; vi.setSystemTime(nowMs)  // 10:06:03: the first push of 10:06
+      if (vouched) registry.dispatch(key, { type: 'rest-delta', key, payload: { bars: [], since: B - 1, verified_through: B + 60 } }, { nowMs })
+      registry.dispatch(key, { type: 'push-bar', key, event: { sym: 'GAP', bar: { t: (B + 60) * 1000, o: 10, h: 10, l: 10, c: 10, v: 1 }, rev: nowMs } }, { nowMs, streamLive: true })
+      const s = registry.getSnapshot(key)
+      if (vouched) expect(s.liveGapFrom, 'a vouched B read as a gap').toBeNull()
+      else expect(s.liveGapFrom, 'the partial B sealed by the push was not marked').toBe(B)
+    }
+  })
+
   it('pure: vouched buckets are skipped; the overnight / weekend / holiday jump is not a gap', () => {
     const k5 = keyOf({ sym: 'GPX', tf: '5' })
     const st = { key: k5, tf: '5', sym: 'GPX', verifiedThrough: null }
