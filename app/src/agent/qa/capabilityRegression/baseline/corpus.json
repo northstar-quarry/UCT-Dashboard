@@ -17795,6 +17795,186 @@
         "who are the peers of NVDA",
         "companies similar to NVDA"
       ]
+    },
+    {
+      "id": "stock.optionsVolatility",
+      "source": "Terminal data wave 16 (11-28): the Agent half of VOL with OVS, FSRC, FIL and FUND (gap audit A1 / A2), plain member phrasings",
+      "kinds": "ALL",
+      "capabilities": [
+        "stock.optionsVolatility"
+      ],
+      "board": "ONE",
+      "needs": [
+        "stock.optionsVolatility"
+      ],
+      "ownWords": [
+        "marketBoards"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "stock.optionsVolatility",
+            "target": "$stockData",
+            "args": {
+              "symbol": "NVDA"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "reads": [
+          "^POST /api/agent/data .*options\\.volatility.*\"params\":\\{\"symbol\":\"NVDA\"\\}"
+        ],
+        "says": [
+          "• 30-day constant-maturity implied volatility: 35\\.0%"
+        ],
+        "unchanged": true,
+        "modelTurns": 1,
+        "refusal": false
+      },
+      "phrasings": [
+        "NVDA vol surface",
+        "volatility surface for NVDA",
+        "NVDA options skew",
+        "variance risk premium for NVDA"
+      ]
+    },
+    {
+      "id": "stock.edgarSearch",
+      "source": "Terminal data wave 16 (11-28): the Agent half of VOL with OVS, FSRC, FIL and FUND (gap audit A1 / A2), plain member phrasings",
+      "kinds": "ALL",
+      "capabilities": [
+        "stock.edgarSearch"
+      ],
+      "board": "ONE",
+      "needs": [
+        "stock.edgarSearch"
+      ],
+      "ownWords": [
+        "stockResearch"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "stock.edgarSearch",
+            "target": "$stockData",
+            "args": {
+              "query": "tariffs",
+              "symbol": "NVDA",
+              "form": null,
+              "section": null,
+              "rows": null
+            }
+          }
+        ]
+      },
+      "expect": {
+        "reads": [
+          "^POST /api/agent/data .*filings\\.search.*\"params\":\\{\"query\":\"tariffs\",\"symbol\":\"NVDA\",\"form\":null,\"section\":null,\"rows\":10\\}"
+        ],
+        "says": [
+          "• NVDA 10-K filed Feb 1, 2025, Risk Factors: \"made-up tariffs could raise our costs\""
+        ],
+        "unchanged": true,
+        "modelTurns": 1,
+        "refusal": false
+      },
+      "phrasings": [
+        "search NVDA filings for tariffs",
+        "search NVDA's 10-K for tariffs",
+        "NVDA filings that mention tariffs",
+        "mentions of tariffs in NVDA filings"
+      ]
+    },
+    {
+      "id": "stock.edgarChanges",
+      "source": "Terminal data wave 16 (11-28): the Agent half of VOL with OVS, FSRC, FIL and FUND (gap audit A1 / A2), plain member phrasings",
+      "kinds": "ALL",
+      "capabilities": [
+        "stock.edgarChanges"
+      ],
+      "board": "ONE",
+      "needs": [
+        "stock.edgarChanges"
+      ],
+      "ownWords": [
+        "stockResearch"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "stock.edgarChanges",
+            "target": "$stockData",
+            "args": {
+              "symbol": "NVDA",
+              "form": null,
+              "rows": null
+            }
+          }
+        ]
+      },
+      "expect": {
+        "reads": [
+          "^POST /api/agent/data .*filings\\.blackline.*\"params\":\\{\"symbol\":\"NVDA\",\"form\":\"10-K\",\"rows\":3\\}"
+        ],
+        "says": [
+          "• Item 1A\\. Risk Factors: 4 added, 1 removed, 3 changed"
+        ],
+        "unchanged": true,
+        "modelTurns": 1,
+        "refusal": false
+      },
+      "phrasings": [
+        "what changed in NVDA's 10-K",
+        "NVDA 10-K changes",
+        "new risk factors for NVDA",
+        "compare NVDA's last two 10-Ks"
+      ]
+    },
+    {
+      "id": "stock.fundamentalsHistory",
+      "source": "Terminal data wave 16 (11-28): the Agent half of VOL with OVS, FSRC, FIL and FUND (gap audit A1 / A2), plain member phrasings",
+      "kinds": "ALL",
+      "capabilities": [
+        "stock.fundamentalsHistory"
+      ],
+      "board": "ONE",
+      "needs": [
+        "stock.fundamentalsHistory"
+      ],
+      "ownWords": [
+        "stockResearch"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "stock.fundamentalsHistory",
+            "target": "$stockData",
+            "args": {
+              "symbol": "NVDA",
+              "metrics": null,
+              "rows": null
+            }
+          }
+        ]
+      },
+      "expect": {
+        "reads": [
+          "^POST /api/agent/data .*fundamentals\\.history.*\"params\":\\{\"symbol\":\"NVDA\",\"series\":null,\"rows\":4\\}"
+        ],
+        "says": [
+          "• Revenue \\(TTM\\): \\$146\\.00B \\(period to Jun 28, 2025\\)"
+        ],
+        "unchanged": true,
+        "modelTurns": 1,
+        "refusal": false
+      },
+      "phrasings": [
+        "NVDA revenue history",
+        "NVDA margins over time",
+        "eps history for NVDA",
+        "history of NVDA revenue"
+      ]
     }
   ],
   "refusals": [

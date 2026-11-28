@@ -94,6 +94,11 @@ to PEER's request-time peers: each reads only what its service already holds (MD
 existing kinds: `analyst.actions` reads UPDG's dated store (a `date`, the full day, each item's source) and
 `insider.market` takes INS's `side` (buys / sells / both) and `window` (7 / 30 / 90 days), each held-only, each with its
 old request answered as before.
+
+Terminal data wave 16 (terminal-data, gap audit A1 / A2): `options.volatility`, `filings.search`, `filings.blackline`,
+`fundamentals.history` - the Agent half of VOL with OVS, FSRC, FIL and FUND. All four default OFF, all four MODEL-ISOLATED,
+and none ever reads bars or an option chain, queues an SEC read or an index run, or downloads a stored artifact: each reads
+only what its service already holds (MD-1 §4.25). STRS, OBT and OMON still get no kind (§4.25 says why).
 """
 from __future__ import annotations
 
@@ -124,6 +129,8 @@ from api.services.uct_agent.marketdata import (congress_read, filings_feed_read,
                                                options_positioning_read, period_change_read, setup_study_read,
                                                straddle_history_read)
 from api.services.uct_agent.marketdata import ftd_market_read, oi_market_read, related_peers_read
+from api.services.uct_agent.marketdata import (filing_blackline_read, filing_search_read, fundamentals_history_read,
+                                               options_volatility_read)
 from api.services.uct_agent.research import rs1
 
 # Symbols one read may name. A request-shape bound per kind, not a toolkit cap: the cap numbers live only
@@ -1097,6 +1104,54 @@ def register(registry) -> None:
                     "holds, never a vendor request and never PEER's request-time fallback ('not held' otherwise); as_of "
                     "is when the vendor was asked, never the time of the read. Shown to the member only. "
                     f"Params: {{symbol, rows (1-{related_peers_read.MAX_ROWS})}}.",
+    ))
+    # Terminal data wave 16 (terminal-data, gap audit A1 / A2): the Agent half of VOL with OVS, FSRC, FIL and FUND. Default
+    # OFF like every kind; ALL FOUR model-isolated (each also needs its own UCT_AGENT_ISOLATED_KINDS entry) and local-only.
+    # None causes work: the VOL / OVS routes read bars and option chains on a miss, the FSRC route queues an index run (SEC),
+    # the FIL route queues a refresh (SEC), the FUND route downloads the served artifact; the adapters read only what is
+    # already held (MD-1 §4.25).
+    registry.register(Kind(
+        name=options_volatility_read.KIND, fn=options_volatility_read.read_volatility, validate=options_volatility_read.validate,
+        freshness="periodic", owner="terminal-data", max_symbols=ONE_SYMBOL, model_isolated=True,
+        description="One stock's volatility as UCT holds it for VOL and OVS: realized volatility (10, 20, 30 sessions), the "
+                    "30-day constant-maturity IV and the variance risk premium, the at-the-money IV by expiration (term "
+                    "structure) and the 25- and 10-delta risk reversal and butterfly (skew), each part with its own state "
+                    "and time. Only what the services already hold, never a bar or option-chain read ('not held' "
+                    "otherwise); as_of is null and each part carries its own time, never the time of the read. Shown to "
+                    "the member only. Params: {symbol}.",
+    ))
+    registry.register(Kind(
+        name=filing_search_read.KIND, fn=filing_search_read.read_filing_search, validate=filing_search_read.validate,
+        freshness="periodic", owner="terminal-data", max_symbols=ONE_SYMBOL, model_isolated=True,
+        description="A full-text search of the SEC filing paragraphs UCT has indexed (FSRC): the risk factors and MD&A of "
+                    "each company's newest original 10-K and 10-Q, for one company or every company indexed, best match "
+                    "first, each hit with its company, form, filing day, section and the paragraph's own words. Only the "
+                    "index the server already holds, never an SEC request or an index run ('not held' otherwise); as_of is "
+                    "when the filings searched were indexed, never the time of the read. Shown to the member only. "
+                    f"Params: {{query, symbol (or null), form (10-K|10-Q or null), section (risk|mdna or null), "
+                    f"rows (1-{filing_search_read.MAX_ROWS})}}.",
+    ))
+    registry.register(Kind(
+        name=filing_blackline_read.KIND, fn=filing_blackline_read.read_blackline, validate=filing_blackline_read.validate,
+        freshness="periodic", owner="terminal-data", max_symbols=ONE_SYMBOL, model_isolated=True,
+        description="What changed between one company's two most recent original 10-K (or 10-Q) filings (FIL): per section "
+                    "(risk factors, MD&A) how many paragraphs were added, removed, changed and moved, with the added and "
+                    "removed paragraphs' own words. Only the comparison the server already holds, never an SEC request "
+                    "('not held' otherwise); as_of is the newer filing's filing day, never the time of the read. Shown to "
+                    "the member only. "
+                    f"Params: {{symbol, form (10-K|10-Q), rows (1-{filing_blackline_read.MAX_ROWS} paragraphs per list)}}.",
+    ))
+    registry.register(Kind(
+        name=fundamentals_history_read.KIND, fn=fundamentals_history_read.read_fundamentals,
+        validate=fundamentals_history_read.validate,
+        freshness="periodic", owner="terminal-data", max_symbols=ONE_SYMBOL, model_isolated=True,
+        description="One company's metrics over time from UCT's point-in-time fundamentals store (FUND): revenue, EPS, "
+                    "margins, free cash flow, growth and the rest of the stored catalogue, each value as known when its "
+                    "10-Q or 10-K became public, derived from SEC XBRL. Only what the server already holds, never a "
+                    "download ('not held' otherwise); as_of is when the newest filing counted became public, never the "
+                    "time of the read. Shown to the member only. "
+                    f"Params: {{symbol, series (1-{fundamentals_history_read.MAX_SERIES} metric ids or null), "
+                    f"rows (1-{fundamentals_history_read.MAX_ROWS} per metric)}}.",
     ))
     # W2-B1 (agent-rs, RS-1 v1): a COMPOSED kind. It reads the served kinds above (purpose "research", so a
     # model-isolated kind refuses before admission) and the turn's one web search; every fact's figures come from

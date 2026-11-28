@@ -826,6 +826,20 @@ const TERMINAL_DATA = {
       : [{ symbol: 'QZOI', contracts: 300, oi: 52000, prior_oi: 40000, change: 12000, change_pct: 30, call_change: 10000, put_change: 2000 }] } }),
   'peers.related': (p) => ({ freshness: 'periodic', as_of: '2025-10-28T02:00:00Z', data: { symbol: p.symbol, peers: ['QZPA', 'QZPB', 'QZPC'].slice(0, p.rows || 10), shown: 3,
     source_name: 'fixture', group_name: 'Related companies', asked_at: '2025-10-28T02:00:00Z' } }),
+  // Terminal data wave 16 (dark kinds `options.volatility`, `filings.search`, `filings.blackline`, `fundamentals.history`; MD-1 §4.25):
+  // the same rule, each adapter's own data shape with made-up figures, names and 2025 dates.
+  'options.volatility': (p) => ({ freshness: 'periodic', as_of: null, data: { symbol: p.symbol, iv_days: 30,
+    stats: { state: 'held', realized: { state: 'held', hv10: 0.25, hv20: 0.28, hv30: 0.3, through: '2025-10-30', sessions: 49 }, iv30: 0.35, iv30_state: 'held', iv30_built_at: '2025-10-31T19:59:00Z', vrp_points: 0.05 },
+    term: { state: 'held', built_at: '2025-10-31T19:59:00Z', spot: 100, count: 1, total: 1, cut: false, missing: 0, points: [{ expiration: '2025-11-21', dte: 21, atm_iv: 0.33, atm_strike: 100, reason: null }] },
+    skew: { state: 'held', built_at: '2025-10-31T19:59:00Z', spot: 100, count: 1, total: 1, cut: false, tenors: [{ expiration: '2025-11-21', dte: 21, atm_iv: 0.33, rr_25d: -0.04, bf_25d: 0.01 }] } } }),
+  'filings.search': (p) => ({ freshness: 'periodic', as_of: '2025-10-30T10:00:00Z', data: { query: p.query, symbol: p.symbol, form: p.form, section: p.section, count: 1, cut: false,
+    indexed_at: '2025-10-30T10:00:00Z', documents: [], corpus_documents: null,
+    hits: [{ symbol: p.symbol || 'QZFS', form: '10-K', accession: 'x', filed: '2025-02-01', url: null, section: 'risk_factors', section_label: 'Risk Factors', snippet: 'made-up tariffs could raise our costs' }] } }),
+  'filings.blackline': (p) => ({ freshness: 'periodic', as_of: '2025-02-01T05:00:00Z', data: { symbol: p.symbol, form: p.form || '10-K', state: 'ok', read_at: '2025-10-30T10:00:00Z',
+    newer: { form: '10-K', accession: 'a', filing_date: '2025-02-01' }, older: { form: '10-K', accession: 'b', filing_date: '2024-02-01' },
+    sections: [{ key: 'risk_factors', label: 'Item 1A. Risk Factors', state: 'ok', counts: { added: 4, removed: 1, changed: 3, boilerplate_changed: 1, moved: 0, unchanged: 40 }, added: ['A made-up new risk.'], removed: [] }] } }),
+  'fundamentals.history': (p) => ({ freshness: 'periodic', as_of: '2025-08-01T20:00:00Z', data: { symbol: p.symbol, name: 'Made-up Fundamentals Inc', missing: [], withheld_split_sensitive: false, store_version: 'v4',
+    metrics: [{ id: 'revenue_ttm', name: 'Revenue (TTM)', unit: 'usd', fmt: 'compact_usd', count: 1, total: 1, cut: false, points: [{ effective: '2025-08-01T20:00:00Z', value: 146000000000, period_end: '2025-06-28' }] }] } }),
 }
 // wave 13's econ rows: the econ routes' own shape over the registry's real series symbols, made-up meta and figures (2025)
 const W13_T = 1760531400                                                      // 2025-10-15 12:30 UTC, a made-up release time

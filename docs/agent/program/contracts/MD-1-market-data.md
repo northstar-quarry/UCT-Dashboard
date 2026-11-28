@@ -1,8 +1,8 @@
-# MD-1 — UCT market-data contract (v1.21)
+# MD-1 — UCT market-data contract (v1.22)
 
 - **Owner:** agent-md implements the kinds. agent-lead owns `gateway.py` and `envelope.py`, the framework every consumer relies on.
 - **Consumers:** agent-sc, agent-rs, agent-qa, and later the D and G workstreams.
-- **Status:** v1.21 (v1.1–v1.21 each additive or a scope reduction; v1.1–v1.4 acked by agent-lead 2026-11-01, v1.5 agreed for Sprint 2; v1.6, v1.7, v1.8, v1.9, v1.10, v1.11, v1.12, v1.13, v1.14, v1.15, v1.16, v1.17, v1.18, v1.19, v1.20 and v1.21 are additions whose new kinds are default OFF (v1.18 also narrows `ratings` to a held read; v1.21 also widens `analyst.actions` and `insider.market`, each keeping its old request's answer); v1.7 is written up after its kinds merged dark, v1.8, v1.9, v1.10, v1.11, v1.12, v1.13, v1.14, v1.15, v1.16, v1.17, v1.18, v1.19, v1.20 and v1.21 with their kinds; v1.7 and v1.8 acked by the owner 2026-11-17 in place of agent-lead, whose session has ended; the §8.1 notices for v1.9, v1.10, v1.11, v1.12, v1.13, v1.14, v1.15, v1.16, v1.17, v1.18, v1.19, v1.20 and v1.21 are owed by a person and are not acknowledged, see §9). See §9 for what changed. The envelope's wire field `contract` stays `"MD-1.0"`: no version since v1.0 adds an envelope field.
+- **Status:** v1.22 (v1.1–v1.22 each additive or a scope reduction; v1.1–v1.4 acked by agent-lead 2026-11-01, v1.5 agreed for Sprint 2; v1.6, v1.7, v1.8, v1.9, v1.10, v1.11, v1.12, v1.13, v1.14, v1.15, v1.16, v1.17, v1.18, v1.19, v1.20, v1.21 and v1.22 are additions whose new kinds are default OFF (v1.18 also narrows `ratings` to a held read; v1.21 also widens `analyst.actions` and `insider.market`, each keeping its old request's answer); v1.7 is written up after its kinds merged dark, v1.8, v1.9, v1.10, v1.11, v1.12, v1.13, v1.14, v1.15, v1.16, v1.17, v1.18, v1.19, v1.20, v1.21 and v1.22 with their kinds; v1.7 and v1.8 acked by the owner 2026-11-17 in place of agent-lead, whose session has ended; the §8.1 notices for v1.9, v1.10, v1.11, v1.12, v1.13, v1.14, v1.15, v1.16, v1.17, v1.18, v1.19, v1.20, v1.21 and v1.22 are owed by a person and are not acknowledged, see §9). See §9 for what changed. The envelope's wire field `contract` stays `"MD-1.0"`: no version since v1.0 adds an envelope field.
 - **Changes:** see §8.
 
 ## 1. Purpose
@@ -3266,6 +3266,119 @@ Every note these adapters emit, verbatim (the three new adapters whole; the wide
 - `NOTE_TRADES_NOT_HELD`: {what} over the last {days} days are not held on this server yet (they are built in the background the first time INS is opened that way), and this read never builds them. That is not the same as none. Open INS {code} in UCT, then ask again in a minute or two
 - `NOTE_TRADES_EMPTY`: trades: the held list has no {what} in the window
 
+### 4.25 Terminal data wave 16: `options.volatility`, `filings.search`, `filings.blackline`, `fundamentals.history` (v1.22, terminal-data)
+
+Four more thin kinds from the 2026-11-28 gap audit (ranked items 6 and 7: A1 and A2), the Agent half of Terminal functions
+the Agent could not answer: VOL with OVS (one stock's realized volatility, its 30-day constant-maturity IV and variance risk
+premium, its term structure and its 25- and 10-delta skew), FSRC (a full-text search of the SEC filing paragraphs UCT has
+indexed), FIL (what changed between a company's last two 10-K or 10-Q filings) and FUND (one company's metrics over time,
+point in time from SEC XBRL). Each kind is an adapter over what its member route already reads, registered in `kinds.py` with
+`owner="terminal-data"`. No new connection, job, database, write, route or environment variable (§6). Each keeps its route's
+own field names.
+
+**Status: dark, not armed.** Like every kind, each is served only when it is listed in `UCT_AGENT_DATA_KINDS` (with
+`UCT_AGENT_DATA=1`). All four are model-isolated, so each also needs the master switch `UCT_AGENT_ISOLATED=1` and its own entry
+in `UCT_AGENT_ISOLATED_KINDS` (§4.4, ADR-005); until then it is refused for every purpose, and once armed it is served for
+purpose `answer` only. The four capabilities (`stock.optionsVolatility`, `stock.edgarSearch`, `stock.edgarChanges`,
+`stock.fundamentalsHistory`) are local-only (`turn.LOCAL_ONLY_ACTIONS`) and registered only while the server serves their kinds.
+Isolation is the builder's default for every kind here (the three SEC kinds' source is public domain under register row T-83;
+lifting their isolation is the integrator's decision, not taken here). This section describes what the code does when a kind is
+switched on. It does not switch anything on. As written (2026-11-28), none of the four is in production's list.
+
+| Kind | Canonical service (member route) | Params | Declared freshness | `as_of` | `provider_calls` | Model-isolated |
+|---|---|---|---|---|---|---|
+| `options.volatility` | `vol_held` over `vol._BARS`, `vol_surface._CACHE`, `vol_skew._CACHE` (`GET /api/options/vol/{sym}/realized`, `/interpolated-iv`, `/vrp`, `/term-structure`, `/rr-bf`; `GET /api/research/options/{sym}/surface`) | `{symbol}` | periodic | null: each part carries its own time | 0 | **yes** |
+| `filings.search` | `filing_search_held.held_search` over the FTS5 store, opened read-only (`GET /api/research/depth/{sym}/filing-search`) | `{query, symbol, form, section, rows}` | periodic | when the filings searched were indexed | 0 | **yes** |
+| `filings.blackline` | `filing_blackline_held.held_blackline` over the service's cache entry (`GET /api/research/blackline/{sym}`) | `{symbol, form, rows}` | periodic | the newer filing's filing day | 0 | **yes** |
+| `fundamentals.history` | `serving_held.held_series` over `serving._cache` (`GET /api/fundamentals/pit/series/{symbol}`) | `{symbol, series, rows}` | periodic | when the newest filing counted became public | 0 | **yes** |
+
+Sources (`source`): `uct-options-volatility`, `uct-filing-search`, `uct-filing-blackline`, `uct-fundamentals-pit`.
+
+**No read of this section starts a build or a request.** (§5.) Every member route here can cause work on the request: VOL
+reads daily bars from the vendor and a bounded fan-out of option chains on a miss, and OVS's surface and skew table read the
+same chains; FSRC opens its store through a helper that creates it and, for a company with nothing indexed, queues an index
+run that reads SEC EDGAR; FIL queues a refresh (a submissions read and two documents from SEC EDGAR) on a miss; FUND resolves
+the served version, the CIK and the artifact through a five-minute cache whose miss downloads each from storage. Each adapter
+reads only what is already held and answers `unavailable`, with the reason, when nothing is. Four read-only readers are added
+with this version, each a new file beside its service: `vol_held` (`options_analytics/vol_held.py`: the three caches under
+their own keys and expiry, with the services' own pure functions over them), `filing_search_held.held_search` (the route's
+own query over the store opened `mode=ro`, never queuing), `filing_blackline_held.held_blackline` (the cache entry, never
+queuing) and `serving_held.held_series` (`fundamentals_pit/serving_held.py`: every step from a held cache entry within its own
+expiry, never loading one); every service's own calls are unchanged. Railed in `tests/test_uct_agent_data_terminal_wave16.py`,
+with each member path's own reader shown doing that work in the same state, and each held reader shown giving the route's own
+answer.
+
+FUND's held window, stated: which store version members are served is a control object the service keeps only `CONTROL_TTL`
+seconds (30 by default). Unless the service's own override `FUNDAMENTALS_PIT_SERVE` is set, `fundamentals.history` is therefore
+`unavailable` beyond half a minute after a member's FUND read. That is the service's own expiry; the adapter does not extend it.
+
+Not given a kind, re-checked against the code: STRS (each strategy screen is a SQL query worked out on the request over the
+newest screen file, which the route lists and fetches from storage and may decompress; nothing holds an answer), OBT (each
+backtest is a per-member job the member submits; nothing is held for another reader) and OMON (the option chain itself, a
+vendor read on every miss, kept only as the chain cache's 60 s entries keyed on expiration and strike count; left for its own
+wave). The bare OSCR is unchanged.
+
+Routing: no new group (all 56 of `turn.MAX_GROUPS` are in use). `stock.optionsVolatility` joins wave 3's words-only
+`marketBoards` (beside the gamma walls and max pain); `stock.edgarSearch`, `stock.edgarChanges` and
+`stock.fundamentalsHistory` join wave 12's words-only `stockResearch` (beside the filings feed). Each capability's words are
+armed only while it is registered.
+
+Every note these adapters emit, verbatim:
+
+`options.volatility` (`api/services/uct_agent/marketdata/options_volatility_read.py`):
+- `NOTE_WHAT`: {symbol}'s volatility as UCT holds it for the VOL and OVS panels: realized volatility computed from daily closes, and the vendor's implied volatility by expiration with UCT's arithmetic over it (the 30-day constant-maturity IV, the variance risk premium, the risk reversal and the butterfly). Not a forecast and not advice
+- `NOTE_AS_OF`: `as_of` is null: each part carries its own time (the realized volatility runs through {through}; the term structure was built from a chain at {term_at}; the skew at {skew_at}, UCT's own time), never the time of the read
+- `NOTE_OFF`: the {part} is switched off on this server ({switch}), so it is not read
+- `NOTE_PART_NOT_HELD`: the {part} for {symbol} is not held on this server (it is kept for {keep} after the {panel} panel works it out), and this read never reads bars or an option chain
+- `NOTE_BASIS`: term structure: {basis}
+- `NOTE_CUT`: term structure: {total} expirations are held and the nearest {shown} are returned: the list is cut from the FAR end
+- `NOTE_MISSING`: term structure: {n} sampled expirations could not be read when it was built, and are left out
+- `NOTE_IV_REASON`: 30-day IV: {reason}
+- `NOTE_ALL_OFF`: options volatility is switched off on this server (none of OPTIONS_VOL_ENDPOINTS_ENABLED, OPTIONS_VOL_SURFACE_ENABLED or OPTIONS_VOL_RR_BF_ENABLED is on), so nothing is read. That is not the same as no volatility
+- `NOTE_NOT_HELD`: {symbol}'s volatility is not held on this server, and this read never reads bars or an option chain. That is not the same as no volatility. Open VOL or OVS for {symbol} in UCT, then ask again within a minute
+- `NOTE_FAILED`: the options volatility read failed; nothing is stated. That is not the same as no volatility
+
+`filings.search` (`api/services/uct_agent/marketdata/filing_search_read.py`):
+- `NOTE_WHAT`: a full-text search of the SEC filings UCT has indexed for the FSRC panel ({scope}): the risk factors and MD&A of each company's newest original 10-K and 10-Q, best match first. Each hit is the filing's own words around the match, not a summary and not advice
+- `NOTE_AS_OF`: `as_of` is when UCT last indexed the filings searched ({at}); never the time of the read
+- `NOTE_AS_OF_NONE`: `as_of` is null: the index gives no time for the filings searched (none is held); never the time of the read
+- `NOTE_EXPANDED`: the search also matched synonyms: {pairs}
+- `NOTE_PARSER`: the search's own notes: {notes}
+- `NOTE_CUT`: more than {shown} paragraphs matched and the best {shown} are returned: the list is cut from the WEAK end
+- `NOTE_NONE`: no paragraph matched in the filings held ({docs} documents searched). That is not the same as the company never saying it: only the newest 10-K and 10-Q, and only their risk factors and MD&A, are indexed
+- `NOTE_OFF`: filing search is switched off on this server (FILING_SEARCH_ENABLED is not on), so nothing is read. That is not the same as no match
+- `NOTE_NO_STORE`: no filing index is held on this server, and this read never builds one. That is not the same as no match
+- `NOTE_NOT_INDEXED`: {symbol}'s filings are not indexed on this server ({why}), and this read never asks the SEC or queues an index run. That is not the same as no match. Open FSRC for {symbol} in UCT, then ask again later
+- `NOTE_FAILED`: the filing search read failed; nothing is stated. That is not the same as no match
+
+`filings.blackline` (`api/services/uct_agent/marketdata/filing_blackline_read.py`):
+- `NOTE_WHAT`: what changed between {symbol}'s two most recent original {form} filings as UCT compared them for the FIL panel: {newer} against {older}, section by section, paragraph by paragraph. A comparison of the filings' own words, not a summary and not advice
+- `NOTE_AS_OF`: `as_of` is the newer filing's filing day ({day}); UCT read the two filings at {at} (UCT's own time). It is never the time of the read
+- `NOTE_BOILERPLATE`: a changed paragraph whose only differences are years, dates or figures is counted as boilerplate, and still counted as changed
+- `NOTE_CUT`: {section}: {added} added and {removed} removed paragraphs are held and at most {shown} of each are returned, each cut to its first {chars} characters
+- `NOTE_SECTION`: {section}: {reason}
+- `NOTE_PARTIAL`: not every section could be compared: {sections}
+- `NOTE_NOT_FOUND`: UCT could not compare {symbol}'s {form} filings: {detail}. That is not the same as no changes
+- `NOTE_REFRESH_FAILED`: the last attempt to read {symbol}'s {form} filings failed ({detail}), and this read never tries again. That is not the same as no changes
+- `NOTE_UNLOCATED`: both {form} filings were read but none of their sections could be located, so nothing is compared. That is not the same as no changes
+- `NOTE_OFF`: filing comparison is switched off on this server (FILING_BLACKLINE_ENABLED is not on), so nothing is read. That is not the same as no changes
+- `NOTE_NOT_HELD`: {symbol}'s {form} comparison is not held on this server (it is worked out in the background the first time FIL is opened for it, and kept for half a day), and this read never asks the SEC. That is not the same as no changes. Open FIL for {symbol} in UCT, then ask again in a minute
+- `NOTE_FAILED`: the filing comparison read failed; nothing is stated. That is not the same as no changes
+
+`fundamentals.history` (`api/services/uct_agent/marketdata/fundamentals_history_read.py`):
+- `NOTE_WHAT`: {symbol}'s metrics over time as UCT's point-in-time store holds them for the FUND panel ({name}): each value as it was known when its 10-Q or 10-K became public, derived from the SEC's XBRL data. A record, not a forecast and not advice
+- `NOTE_AS_OF`: `as_of` is when the newest filing counted here became public ({at}); never the time of the read. Each value updates when the filing is filed, which can follow the earnings press release by days
+- `NOTE_AS_OF_NONE`: `as_of` is null: no point carries an effective time; never the time of the read
+- `NOTE_CUT`: {metric}: {total} points are held and the newest {shown} are returned: the series is cut from the OLD end
+- `NOTE_MISSING`: not carried for this company (never 0): {metrics}
+- `NOTE_WITHHELD`: per-share values that depend on the split history are withheld, because this company's split history is unverified
+- `NOTE_FALLBACK`: the newer store version could not be resolved ({why}), so the version members are served is read, as the route does
+- `NOTE_OFF`: point-in-time fundamentals are switched off on this server (FUNDAMENTALS_PIT_ENABLED is not on), so nothing is read. That is not the same as no data
+- `NOTE_NO_DATA`: UCT's point-in-time store holds no filings for {symbol}. That is not the same as the company having no results
+- `NOTE_NOT_HELD`: {symbol}'s point-in-time fundamentals are not held on this server right now (they are kept for five minutes after the FUND panel reads them, and which store version is served for half a minute), and this read never downloads them. That is not the same as no data. Open FUND for {symbol} in UCT, then ask again at once
+- `NOTE_FAILED`: the point-in-time fundamentals read failed; nothing is stated. That is not the same as no data
+
+
 ## 8. Changing this contract
 
 1. Open a PR that edits this file, with a version bump (v1.1 adds; v2.0 breaks). Message agent-lead.
@@ -3275,6 +3388,7 @@ Every note these adapters emit, verbatim (the three new adapters whole; the wide
 
 ## 9. Changelog
 
+- **v1.22 addition (2026-11-28, terminal-data, data wave 16):** §4.25 documents four kinds added dark with this version: `options.volatility`, `filings.search`, `filings.blackline`, `fundamentals.history` (one stock's volatility stats, term structure and skew; a full-text search of the SEC filing paragraphs UCT has indexed; what changed between a company's last two 10-K or 10-Q filings; and one company's metrics over time, point in time: the Agent half of VOL with OVS, FSRC, FIL and FUND). All four are model-isolated (ADR-005; the builder's default under "when in doubt, isolate"; §4.25 quotes the register rows each kind is decided from: T-28 and T-14 for the volatility, T-83 for the three SEC kinds), and none reads bars or an option chain, queues an SEC read or an index run, or downloads a stored artifact: each reads only what its service already holds and is `unavailable`, with the reason, otherwise (§5). Four read-only readers are added with this version, each a new file beside its service; every service's own calls are unchanged. STRS, OBT and OMON get no kind (§4.25 says why). Additive: no existing kind changes and no envelope field changes, so the wire `contract` stays `"MD-1.0"` (§8.4). **Not armed:** every kind of §4.25 is default OFF, and switching one on is a separate step, not this document's. §8.1 status: the version bump and this entry are in the change that adds the kinds. The message to agent-lead that §8.1 asks for is owed by a person: it has not been sent, and this version is not acknowledged by anyone as of this entry. Nothing in this entry or in §4.25 records an owner decision.
 - **v1.21 addition (2026-11-28, terminal-data, data wave 15):** §4.24 documents three kinds added dark with this version: `market.failsToDeliver`, `options.oiChangeMarket`, `peers.related` (the market's biggest SEC fails to deliver, the biggest open-interest changes across the market, and one stock's licensed related companies: the Agent half of the bare FTD, the bare OIC and PEER's held list), and widens two kinds: `analyst.actions` (UPDG's dated store: a `date`, the full day, each item's source) and `insider.market` (INS's `side` and `window`), each answering its old request as before. All three new kinds are model-isolated (ADR-005; the builder's default under "when in doubt, isolated"; §4.24 quotes the register rows each kind is decided from: T-83 and T-104 for the fails to deliver, T-28 and T-14 for the open-interest changes, T-07 and T-14 for the peers), and none works a list out, prepares or scans the options log, asks a vendor or the SEC, starts a build or falls back to PEER's request-time peers: each reads only what its service already holds and is `unavailable`, with the reason, otherwise (§5). Four read-only readers are added with this version, each beside its service; every service's own calls are unchanged. Additive: no envelope field changes, so the wire `contract` stays `"MD-1.0"` (§8.4). **Not armed:** every new kind of §4.24 is default OFF, and switching one on is a separate step, not this document's. §8.1 status: the version bump and this entry are in the change that adds the kinds. The message to agent-lead that §8.1 asks for is owed by a person: it has not been sent, and this version is not acknowledged by anyone as of this entry. Nothing in this entry or in §4.24 records an owner decision.
 - **v1.20 addition (2026-11-28, terminal-data, data wave 14):** §4.23 documents seven kinds added dark with this version: `options.straddleHistory`, `options.positioning`, `filings.feed`, `congress.trades`, `market.deals`, `market.setupStudy`, `market.periodChange` (one stock's straddle history and implied against actual daily moves, max pain and the positioning levels, new SEC filings, congressional trade disclosures, the market's latest deals and index changes, how setups acted across the market, and every stock's change between any two dates: the Agent half of OHIS, POS, FEED, CONG, the bare MNA and IDXC, the bare SETH and PCHG). All seven are model-isolated (ADR-005; the builder's default under "when in doubt, isolated"; §4.23 quotes the register rows each kind is decided from: T-28 and T-14 for the two options kinds, T-83 for the filings, T-39 and T-44 with 5 U.S.C. 13107 for the congressional disclosures, T-39, T-44 and T-83 for the deals, T-04, T-09 and T-14 for the study and the ranking), and none reads an option chain, downloads, asks the SEC or a vendor, queues a read or starts a build: each reads only what its service already holds and is `unavailable`, with the reason, otherwise (§5). One read-only reader is added with this version, `filings_feed_held` (a new file beside its service); every service's own calls are unchanged. `congress.trades` is to stay kept dark when the others are armed (5 U.S.C. 13107, no register row). Additive: no existing kind changes and no envelope field changes, so the wire `contract` stays `"MD-1.0"` (§8.4). **Not armed:** every kind of §4.23 is default OFF, and switching one on is a separate step, not this document's. §8.1 status: the version bump and this entry are in the change that adds the kinds. The message to agent-lead that §8.1 asks for is owed by a person: it has not been sent, and this version is not acknowledged by anyone as of this entry. Nothing in this entry or in §4.23 records an owner decision.
 - **v1.19 addition (2026-11-24, terminal-data, data wave 13):** §4.22 documents six kinds added dark with this version: `insider.market`, `market.history`, `econ.latest`, `market.liquidity`, `market.oil`, `market.analogs` (the market's insider buying and insider clusters, the S&P 500's and the Nasdaq-100's corrections and bear markets, the economy board, liquidity, the EIA's weekly oil report and the breadth analogues: the Agent half of INS with INS CLUSTER, MKTH, ECON, LIQ, OIL and ANLG). All six are model-isolated (ADR-005; the builder's default under "when in doubt, isolated": no row of the licensing register clears any of them for a model provider; §4.22 quotes the rows each kind is decided from: T-39, T-44, T-83 and T-99 for the insider buying; T-71, T-72, T-04, T-09, T-11 and T-14 for the market history; N-14, T-59 and T-60 for the econ series; T-75, T-11, N-25 and T-14 for the analogues), and none builds, searches, pages a vendor, reads the SEC or reads the econ store's files: each reads only what its service already holds (`insider_feed_held.held_market_buys`, `insider_clusters_sec.held_answer`, `market_history.held_answer`, `econ_held.held_latest`, `econ_held.held_history`, `breadth_analogues_held.held_analogues`) and is `unavailable`, with the reason, otherwise (§5); the three econ kinds also answer `unavailable` while the econ routes' switch (ECON_ENABLED) is off. Three read-only readers are added with this version, each a new file beside its service; every service's own calls are unchanged. `as_of` is the data's own date (the index's newest close, the newest release time, the reference session's close), or null where each part carries its own (the insider buying); never the time of the read. SENT, IDAY, NEWS, UNEWS, WIRE and TIDE get no kind (§4.22 says why). Additive: no existing kind changes and no envelope field changes, so the wire `contract` stays `"MD-1.0"` (§8.4). **Not armed:** all six kinds of §4.22 are default OFF, and switching one on is the owner's step, not this document's. §8.1 status: the version bump and this entry are in the PR that adds the kinds. The message to agent-lead that §8.1 asks for is owed by a person: it has not been sent, and this version is not acknowledged by anyone as of this entry. Nothing in this entry or in §4.22 records an owner decision.
