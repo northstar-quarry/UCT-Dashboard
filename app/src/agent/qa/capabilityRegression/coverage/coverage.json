@@ -12020,15 +12020,15 @@
    "phrasings": 4,
    "evidence": {
     "nl": [
-     "stock.optionsPositioning: \"max pain for NVDA\"",
-     "stock.optionsPositioning: \"what is the max pain on NVDA\"",
-     "stock.optionsPositioning: \"maximum pain NVDA\"",
+     "stock.optionsPositioning: \"NVDA options positioning\"",
+     "stock.optionsPositioning: \"show the options positioning levels on NVDA\"",
+     "stock.optionsPositioning: \"options positioning levels for NVDA\"",
      "stock.optionsPositioning: \"options positioning for NVDA\""
     ],
     "routing": [
-     "stock.optionsPositioning: \"max pain for NVDA\"",
-     "stock.optionsPositioning: \"what is the max pain on NVDA\"",
-     "stock.optionsPositioning: \"maximum pain NVDA\"",
+     "stock.optionsPositioning: \"NVDA options positioning\"",
+     "stock.optionsPositioning: \"show the options positioning levels on NVDA\"",
+     "stock.optionsPositioning: \"options positioning levels for NVDA\"",
      "stock.optionsPositioning: \"options positioning for NVDA\""
     ],
     "args": [

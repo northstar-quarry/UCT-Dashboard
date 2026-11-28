@@ -7192,17 +7192,17 @@
   "stock.optionsPositioning": {
    "digest": "4dc52660429384d8",
    "phrasings": {
-    "max pain for NVDA": {
+    "NVDA options positioning": {
      "digest": "44136fa355b3678a",
      "gaps": [],
      "modes": {}
     },
-    "what is the max pain on NVDA": {
+    "show the options positioning levels on NVDA": {
      "digest": "44136fa355b3678a",
      "gaps": [],
      "modes": {}
     },
-    "maximum pain NVDA": {
+    "options positioning levels for NVDA": {
      "digest": "44136fa355b3678a",
      "gaps": [],
      "modes": {}

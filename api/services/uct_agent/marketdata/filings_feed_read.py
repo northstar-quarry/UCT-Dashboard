@@ -39,7 +39,7 @@ KIND = "filings.feed"
 SOURCE = "uct-filings-feed"
 DEFAULT_ROWS = 15
 MAX_ROWS = 60
-FORMS = ("8-K", "10-Q", "10-K", "4", "SCHEDULE 13D", "SCHEDULE 13G", "S-1")   # filings_feed.FEED_FORMS, railed equal
+from api.services.filings_feed import FEED_FORMS as FORMS  # noqa: E402 — the service's own forms, never retyped
 _FORM_RE = re.compile(r"^[A-Z0-9 \-/]{1,16}$")
 
 NOTE_WHAT = ("{scope} as UCT holds them from the SEC's EDGAR: each filing's form, company, filing day, acceptance time and "
