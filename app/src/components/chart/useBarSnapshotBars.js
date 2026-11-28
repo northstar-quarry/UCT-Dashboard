@@ -29,7 +29,7 @@ import { forwardWhileShown, useLayerBoard } from './boardVisibility'
 import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf } from '../../data/barStore/adapter'
-import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, deviceRefusalOf } from '../../data/barStore/prefetch'
+import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, deviceRefusalOf, devWrittenStale } from '../../data/barStore/prefetch'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
 import { keyOf, parseKey, STATUS, isDateTf, dateLabelToUnix } from '../../data/barStore/types'
@@ -50,6 +50,8 @@ export const LAKE_WARM_DWELL_MS = 2500
 const INTRADAY = new Set(['1', '5', '15', '30', '60'])
 const PRIOR_SESSION_S = 8 * 3600
 const PAINTS = new Set([STATUS.CONTEXT, STATUS.CURRENT, STATUS.UPDATING])
+/** (#3034) How long a chart shows a cut short D/W/M key as loading before it says the full history could not be loaded. */
+export const CUT_SHORT_GIVE_UP_MS = 15000
 /** How long a chart must rest on (symbol, timeframe) before its older history starts loading. */
 export const DEEP_ARM_MS = 250
 /** How often one older-history window is asked again after an error / a `filling` answer. */
@@ -228,13 +230,30 @@ export function useBarSnapshotBars({
     && _devicePaintedRef.current !== _deviceView
     // eslint-disable-next-line react-hooks/purity
     && !!deviceRefusalOf(snap, { extended: !!showExtended, through: store.persist?.deviceThroughOf?.(key) ?? null, nowMs: serverNow(), killed: deviceStoreKillSeen() })
+  // ⛔⛔ (review of #3034, the owner's decision: a short chart must be impossible) A CUT SHORT IS NEVER PAINTED. A D/W/M key
+  // whose tail was cut to EDGE_TAIL_BARS while its deep history (and the cover page that stands in for it) is still out
+  // (network.cutShort) shows the chart's loading state, never 30 rows; it paints the moment the rows land. Still short
+  // CUT_SHORT_GIVE_UP_MS later, the chart says so honestly (`error.historyShort`: "couldn't load the full history", retry).
+  const _cutShortNow = useSyncExternalStore(
+    useCallback((cb) => (key && isDateTf(resolvedTf) && store.network?.subscribeSettled ? store.network.subscribeSettled(key, cb) : () => {}), [store, key, resolvedTf]),
+    () => (key && isDateTf(resolvedTf) ? !!store.cutShort?.(key) : false),
+    () => false,
+  )
+  const _cutShort = _cutShortNow && !_hasOverride && !replayCutoff
+  const [_cutGaveUpKey, _setCutGaveUpKey] = useState(null)
+  useEffect(() => {
+    if (!_cutShort) return undefined
+    const id = setTimeout(() => _setCutGaveUpKey(key), CUT_SHORT_GIVE_UP_MS)
+    return () => clearTimeout(id)
+  }, [_cutShort, key])
+  const _cutGaveUp = _cutShort && _cutGaveUpKey === key
   let chosen = null
   if (_overrideArr) chosen = barsOverride
   else if (barsOverridePending || _econId) chosen = null
   else if (_deviceRefused) chosen = null
   else if (_isCustomTf) chosen = _customBars
   else if (all?.length) {
-    if (isDateTf(resolvedTf)) chosen = _dailyLocalRefused ? null : all
+    if (isDateTf(resolvedTf)) chosen = (_dailyLocalRefused || _cutShort) ? null : all
     else if (status === STATUS.PROVISIONAL) chosen = _staleContext
     else if (PAINTS.has(status)) chosen = all
   } else if (_aggBars?.length) chosen = _aggBars
@@ -350,8 +369,26 @@ export function useBarSnapshotBars({
   // 'empty_window', StockChart's no-data note; never a blank canvas, never the old timeframe)
   const _emptyWindowNote = _fromOtherTf && _answeredEmpty && snap?.error !== 'no_data'
   // ⛔ ONE bound: the timer below sets `done` at TF_SWITCH_EMPTY_HOLD_MS (no second age check beside it, review of #3033).
+  // ⛔ (P2, the lead's rule for a KEPT key) A COPY BEHIND THE CLOCK IS NOT A FRAME TO PAINT ON A PRESS: its newest bucket
+  // is older than the one forming now (a key the dwell kept, an entry the LRU held: nothing fed it since its last answer,
+  // and its stored status, derived then, still read 'current'), so until this key answers the press holds the shown
+  // frame (the same bounded hold) instead of painting the gapped rows and then the jump. Within the forming bucket, it
+  // paints at once.
+  // (review of #3063) a 503 `warming` is not an answer for this rule: it keeps holding (the store marks the key answered
+  // and keeps the copy chosen, so without this the gapped copy painted on the warming answer: lakeHoldAwaited H8)
+  const _answeredRows = _answered && snap?.error !== 'warming'
+  const _behindForming = _fromOtherTf && isIntraday && !_isCustomTf && !!snap && !_answeredRows && (() => {
+    const tail = snap.developing?.t ?? (snap.bars.length ? snap.bars[snap.bars.length - 1].t : null)
+    const f = expectedFormingBar(resolvedTf, serverNow(), { session: showExtended ? 'extended' : 'rth' })
+    if (f != null && typeof tail === 'number' && tail < f) return true
+    // ⛔ (review of #3063) ...and a forming bar of the CURRENT bucket last written more than DEV_STALE_MS ago (a kept 60m
+    // copy read at 10:35, pressed at 11:20): the bucket as it was then, not now. ⛔ No "the stream is live" exemption: the
+    // stream's PAIR status says nothing about THIS key (a D chart streams sym:1 for its own fold and the frames go to the
+    // D key only); a key the stream really feeds has a forming bar written seconds ago, which this rule already passes.
+    return f != null && !!snap.developing && snap.developing.t >= f && devWrittenStale(snap.developing, snap, serverNow())
+  })()
   const _emptyHold = _fromOtherTf && _emptySwitchRef.current.key === key && !_emptySwitchRef.current.done
-    && !(Array.isArray(chosen) && chosen.length > 0) && !_settledEmpty
+    && (!(Array.isArray(chosen) && chosen.length > 0) || _behindForming) && !_settledEmpty
   useEffect(() => {
     if (!_emptyHold) return undefined
     const sw = _emptySwitchRef.current
@@ -361,7 +398,10 @@ export function useBarSnapshotBars({
   }, [_emptyHold, key])
   const _tfSwitchHold = (_isTfSwitch && !!snap && ((!_answered && _edgeProvisional) || _lakeHold)) || _emptyHold
   tfSwitchHoldRef.current = _tfSwitchHold
-  const bars = _tfSwitchHold ? null : chosen
+  // ⛔ (review of #3063) PAST THE BOUND, STILL BEHIND AND UNANSWERED: the honest loading state (no bars: the skeleton), never
+  // the gapped copy the hold was keeping off the screen
+  const _behindExpired = _behindForming && _emptySwitchRef.current.key === key && _emptySwitchRef.current.done
+  const bars = (_tfSwitchHold || _behindExpired) ? null : chosen
   // (what this chart has SHOWN of a device copy, per key and view: see `_deviceRefused`). ⛔ Written after the commit, never
   // during the render (review of #2558, P4-L1): a render React throws away (a transition something else suspends, an
   // interrupted render) would otherwise mark a view as shown that never was, and the next render, possibly after the bucket
@@ -394,7 +434,7 @@ export function useBarSnapshotBars({
       newest_bar_is_forming: newestBarIsFormingOf(snap),
     }
   }, [snap, _emptyWindowNote])  // eslint-disable-line react-hooks/exhaustive-deps
-  const error = useMemo(() => {
+  const _snapError = useMemo(() => {
     const e = snap?.error
     if (!e || e === 'no_data') return undefined
     const err = new Error(String(e))
@@ -402,12 +442,19 @@ export function useBarSnapshotBars({
     err.status = /^\d{3}$/.test(String(e)) ? Number(e) : null
     return err
   }, [snap?.error])
+  const error = useMemo(() => {
+    if (!_cutGaveUp) return _snapError
+    const err = new Error('history_short')
+    err.historyShort = true
+    return err
+  }, [_cutGaveUp, _snapError])
 
   // ── mutate / isValidating: the store's own loop ────────────────────────────────
   // A revalidate is a KICK of the key's single slot (≤ 1 request per key). A payload handed in
   // (the frozen-chart watchdog's own full fetch) is NOT merged here: the store's next answer
   // is the one merge path (reducer), so the kick is what heals it.
   const mutate = useLatestCallback(() => {
+    _setCutGaveUpKey(null)   // (#3034) a retry of a cut short waits its own CUT_SHORT_GIVE_UP_MS again
     if (key) { try { store.network.kick(key) } catch { /* not subscribed yet */ } }
     return Promise.resolve(undefined)
   })
