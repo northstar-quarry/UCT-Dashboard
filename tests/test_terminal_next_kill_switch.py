@@ -786,10 +786,6 @@ ACKNOWLEDGED_FRONTEND_GATES = {
     "app/src/pages/terminal/TerminalShell.boardTabs.test.jsx": "TEST: fakes `cohorts: ['terminal-next']` on a member",
     "app/src/pages/terminal/TerminalShell.starterBoards.test.jsx": "TEST: fakes `cohorts: ['terminal-next']` on a member",
     "app/src/pages/terminal/TerminalShell.stockBoards.test.jsx": "TEST: fakes `cohorts: ['terminal-next']` on a member",
-    # Found unacknowledged on 2026-11-28 (red on master after #3085, c4fdf548ea): the board layouts test renders the shell
-    # under an AuthContext carrying `cohorts: ['terminal-next']`. Read; it reads no gate, and #3085 added no frontend gate
-    # of its own (this census's violation check stays empty).
-    "app/src/pages/terminal/TerminalShell.boardLayout.test.jsx": "TEST: fakes `cohorts: ['terminal-next']` on a member",
 }
 
 
