@@ -102,6 +102,31 @@ the wrong place to risk a transcription slip on 15 separate cells) — **read ea
 
 ⭐ **2026-11-19: the code's licensing table now follows this note** (`api/services/provider_licensing_class.py`): T-01, T-03/T-04, T-05, T-06, T-07, T-33, T-34, T-35/T-36, T-37, T-38, T-39, T-40 read **LA**, each scoped to member display (AI use, external publication and attribution stay their own rows); T-11 (ESC-03) and T-43 (ESC-11) are held at R, and the TheFly-origin grade-news feeds (T-45) stamp U. The row cells below are unchanged, as this note intends. ⚰️ T-11's hold ended 2026-11-22: ESC-03 is answered (next note).
 
+### ⭐⭐⭐ EVERY DATA SOURCE CLEARED BY THE OWNER, 2026-11-28 (indicator data, member display)
+
+Asked which data families a member's indicator may read (the options families, COT, the sentiment and volatility-index
+series, short interest and short volume: owner items O4 and O7), the owner's answer, verbatim, 2026-11-28:
+
+> "Everything is capable of being used. I have contacted all our sources and we are good. ALl of it!!!"
+
+**Recorded as an owner answer: quoted and dated**, as ESC-03's was. No contract text, order form or written vendor
+confirmation was seen by the session recording it, so this register's evidence ceiling is unchanged; the answer is the
+owner's. What moves, **for member display** (a member's own chart and indicators), in
+`api/services/provider_licensing_class.py` the same day:
+
+- **Options:** `("massive", "option_chains")`, `("massive", "option_trades")` (the flow tape), `("massive",
+  "open_interest")`, `("massive", "equity_trades")` (dark pool prints) and `("massive", "options_analytics")` (IV, IV
+  rank, market tide, GEX and positioning computed by UCT over them) read **LA**.
+- **COT:** `("cftc", "cot")` reads **LA**.
+- **Sentiment and volatility indices:** `("unregistered", "sentiment")` reads **LA**.
+- **Short interest / short volume:** already LA; the Pine data catalogue's hold O7 is lifted, and the sentiment hold O4
+  with it.
+
+What does **not** move here, each its own row with its own gate: AI processing (T-14, N-16), external publication
+beyond members (T-02, T-12, T-16 to T-22, T-45) and attribution (T-46). The product rule that a data value never leaves
+the member's chart (`pineDataCatalog.json::rules.valuesLeaveProduct`, owner item O2) is a product decision, not a
+licence row, and is unchanged.
+
 ### ⚰️⚰️⚰️ ESC-03 ANSWERED BY THE OWNER DIRECTLY, 2026-11-22
 
 ESC-03 asked whether the Massive Business grant reaches **Derived Works** (charts, analytics, breadth) or only
