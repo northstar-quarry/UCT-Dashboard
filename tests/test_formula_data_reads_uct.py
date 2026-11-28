@@ -22,3 +22,22 @@ def test_a_uct_series_is_offered_on_a_daily_chart_and_not_below_a_day():
     assert {"UCTHS", "UCTA50", "UCTEXP"} <= here
     assert dc.data_turn_notes({"tf": "W"}).get("data_reads_inside") and "UCTHS" not in {
         r["ticker"] for r in dc.data_turn_notes({"tf": "W"})["data_reads_inside"]}
+
+
+def test_a_data_read_is_refused_where_it_is_computed_never_at_authoring():
+    """⭐⭐ E106: the shared placement walk runs under `max_lookback` (the door, the linter) AND in the evaluators: only
+    the evaluators refuse a data read (by name), so authoring builds it and alerts / scans never answer it as a number."""
+    import pytest
+    from api.services import scan_definition
+    for ticker in ("EV-FED-T0", "UCTHS"):
+        tree = {"type": "op", "name": ">", "args": [{"type": "series", "name": "close"},
+                {"type": "sym", "value": ticker, "args": [{"type": "series", "name": "close"}]}]}
+        assert ast_interpret.max_lookback(tree) == 0                              # authoring: counted, not refused
+        bars = [{"t": "2026-01-%02d" % i, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1} for i in range(5, 15)]
+        with pytest.raises(ast_interpret.TableRefusal) as exc:
+            ast_interpret.interpret(tree, bars, opts={"tf": "D"})
+        assert "alerts, scans and backtests do not read it yet" in str(exc.value)
+        assert scan_definition._reads_formula_data(tree) is True
+    # CONTROL: a plain symbol is neither a data read nor refused for being one
+    spy = {"type": "sym", "value": "SPY", "args": [{"type": "series", "name": "close"}]}
+    assert scan_definition._reads_formula_data(spy) is False
