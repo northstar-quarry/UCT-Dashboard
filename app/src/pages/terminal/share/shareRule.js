@@ -97,7 +97,11 @@ const CLASS_CODES = {
     'GEX',
     // CAP: SEC share counts valued at UCT's stored (licensed) closes, a UCT calculation. CIQ: UCT's pattern engine
     // over licensed daily bars. NHNL: breadth counts over licensed prices, like H52 (2026-11-28).
-    'CAP', 'CIQ', 'NHNL'],
+    'CAP', 'CIQ', 'NHNL',
+    // Polish pass 2 (2026-11-28), each read off its panel's own source line: worked out by UCT from its stored
+    // (licensed) daily prices and volumes (STAT, VFP, FCTX, SETH, MKTH, SEASB, EVST), from the breadth history built
+    // over them (ANLG), or, like GRP and CAP, SEC figures beside breadth and valuation from those closes (GRPS).
+    'STAT', 'VFP', 'FCTX', 'SETH', 'MKTH', 'SEASB', 'EVST', 'ANLG', 'GRPS'],
   // Vendor or third-party values shown as they came, or a list that mixes them in (a live price
   // beside the member's own alert, a quote beside a watchlist name).
   vendor: ['CAL', 'ERN', 'EMOV', 'DES', 'GP', 'CN', 'CATS', 'MOVE', 'FA', 'EE', 'EEH', 'ANR', 'OWN', 'PPL', 'TRAN', 'MB',
@@ -112,7 +116,19 @@ const CLASS_CODES = {
     'DP',
     // DLST: the delisted registry, the market-data provider's reference data (names, dates, sectors) as it came
     // (2026-11-28).
-    'DLST'],
+    'DLST',
+    // Polish pass 2 (2026-11-28), each read off its panel's own source line: Financial Modeling Prep as it came (MNA,
+    // IDXC, SEG), Finnhub and FMP IPO calendars (IPO), Massive reference data (DVD, CACT), the FMP consensus as UCT
+    // snapshots it (EEHSC) and the FMP / Finnhub earnings results UCT holds (ERNSC), shown with their raises, cuts,
+    // beats and misses; TIDEH, the flow tape's licensed prints by day (TIDE's class).
+    'MNA', 'IDXC', 'SEG', 'IPO', 'DVD', 'CACT', 'EEHSC', 'ERNSC', 'TIDEH'],
+  // ⛔ LEFT UNREVIEWED ON PURPOSE (not shared; shareRule.test.js pins them), each mixing a public source with
+  // a licensed, unknown or third-party one, or waiting on the register: PUBR (USAspending is U, T-100;
+  // ClinicalTrials.gov is LA, T-101; only its FDA and lobbying sections are A, T-102 and T-103), FUND (SEC
+  // figures, but its valuation rows divide by UCT's licensed closes), FED (the Board's and the New York Fed's
+  // pages are A, T-97 and T-98, beside headlines from the licensed news wire and the economic calendar CAL shows, vendor class),
+  // MKTS (Treasury yields beside third-party quotes), OIC (the vendor's open interest), UNEWS and UCN (the
+  // licensed news wire, left with the rule that kept UNEWS out).
 }
 
 /** `code -> class`, for every function whose panel has been read and classed. */

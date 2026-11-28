@@ -336,6 +336,26 @@ def get_market_insider_buys() -> list[dict]:
 # over through the shared cache. Each build is bounded by `_HELD_MAX_PAGES` vendor pages per side; a build
 # that stops before the window's start says how far back it reached (`covered_from`, `reached_window`).
 
+# THE BOOT WARM (polish pass 2, 2026-11-28): `warm()` is a DATE job WARM_BOOT_DELAY_S after boot (api/main.py
+# `terminal-warms`). It builds the default `INS` list (buys, 7 days: `get_market_insider_buys`, at most
+# `_MARKET_MAX_PAGES` vendor pages, the very pages the first member's open would ask for) when it is not held, so
+# that first open after a deploy is an answer, not a wait on the vendor. It does NOT start the held side / window
+# builds below: one of those pages up to 150 pages a side, and they stay built on a member's first ask.
+WARM_BOOT_DELAY_S = 960            # an offset no other boot job uses
+
+
+def warm() -> str:
+    """Boot: the default market INS list, built once when it is not already held. Never raises."""
+    if cache.get(_MARKET_FEED_KEY) is not None:
+        return "held"
+    try:
+        rows = get_market_insider_buys()
+    except Exception as exc:  # noqa: BLE001 -- the first request builds it, as before
+        _logger.warning("insider market warm failed: %s", exc)
+        return "failed"
+    return f"built {len(rows)} rows"
+
+
 MARKET_SIDES = ("buys", "sells", "both")
 MARKET_WINDOWS = (7, 30, 90)
 _HELD_MAX_PAGES = {"buys": {7: 15, 30: 60, 90: 150}, "sells": {7: 60, 30: 150, 90: 150}}

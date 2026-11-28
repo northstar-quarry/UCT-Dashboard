@@ -25,6 +25,7 @@ import MarketHistoryPanel, { MKTH_CODE, MKTH_SOURCE, MKTH_URL } from './MarketHi
 import { SURVIVORSHIP_NOTE } from './marketHistoryModel'
 import { firstStageAnswer, marketHistoryAnswer } from './__fixtures__/marketHistoryFixture'
 import { colourLiteralsIn } from '../__tests__/themeScope'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
 const fail = (status, extra = {}) => Object.assign(new Error(`http ${status}`), { status }, extra)
@@ -38,8 +39,9 @@ function serve(body) {
 }
 const asked = () => [...new Set(jsonFetcher.mock.calls.map(([u]) => u))]
 
-function renderPanel({ setFreshness = vi.fn(), code = null, index, rerun = vi.fn(), run = vi.fn() } = {}) {
-  const body = <MarketHistoryPanel index={index} />
+function renderPanel({ setFreshness = vi.fn(), code = null, index, rerun = vi.fn(), run = vi.fn(), saved = null } = {}) {
+  const panel = <MarketHistoryPanel index={index} />
+  const body = saved ? <ViewHost saved={saved}>{panel}</ViewHost> : panel
   const view = render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <PanelFreshnessContext.Provider value={setFreshness}>
@@ -340,5 +342,33 @@ describe('MKTH rails', () => {
     expect(src).toMatch(/usePanelFreshness\(ok \? panelAsOf\(MKTH_SOURCE, view\.dataThrough\) : null\)/)
     expect(src).not.toMatch(/setInterval|setTimeout|fetch\(/)
     expect(process.env.NODE_ENV).not.toBe('production')
+  })
+})
+
+describe('MKTH sorts and picks columns, kept with the board (polish pass 2)', () => {
+  const ids = () => rows().map((r) => r.getAttribute('data-id'))
+  const headers = () => within(screen.getByTestId('terminal-mkth-table')).getAllByRole('columnheader').map((h) => h.textContent)
+  it('newest first is the default; Depth sorts deepest first; sort and hidden columns survive a remount', async () => {
+    serve(marketHistoryAnswer())
+    const saved = savedView()
+    renderPanel({ saved })
+    await screen.findByTestId('terminal-mkth-table')
+    const own = ids()
+    expect(saved.view).toBeNull()
+    fireEvent.click(screen.getByTestId('terminal-mkth-sort-depth'))
+    const depths = rows().map((r) => Number(r.querySelectorAll('td')[1].textContent.replace(/[^0-9.-]/g, '')))
+    expect(depths).toEqual([...depths].sort((a, b) => a - b))
+    const deep = ids()
+    expect(deep).not.toEqual(own)
+    fireEvent.click(screen.getByTestId('terminal-mkth-columns'))
+    expect(screen.getByTestId('terminal-mkth-columns-col-span').disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('terminal-mkth-columns-col-down'))
+    cleanup()
+    serve(marketHistoryAnswer())
+    renderPanel({ saved })
+    await screen.findByTestId('terminal-mkth-table')
+    expect(ids()).toEqual(deep)
+    expect(headers()).toEqual(['Peak to low', 'Depth▲', 'Recovered', '3 months on'])
+    expect(screen.getByTestId('terminal-mkth-table').getAttribute('aria-label')).toContain('sorted by the column header')
   })
 })

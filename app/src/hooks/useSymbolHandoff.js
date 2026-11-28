@@ -394,7 +394,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       freshenWould: (sym) => freshenWould(member, sym),
       freshen: (sym) => freshenForFlip(member, sym),
       canShowNow: (sym, settleNow) => {
-        const gate = decisionGateFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), settleRef.current, settleNow, viewNeed(member), member)
+        const gate = decisionGateFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), settleRef.current, settleNow, viewNeed(member, viewRef.current.tf), member)
         gateRef.current = { sym, gate }
         return gate === null
       },
@@ -552,7 +552,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // ⛔ AN ECONOMIC SERIES (`ECON:USCPI`) IS NOT A BARS SYMBOL: nothing to prepare
       // or prefetch through the bars lane (it would 404) — the chart loads it from
       // /api/econ itself, so the request commits straight through.
-      const need = viewNeed(member)   // the rows the view this member shows will draw (read at the switch)
+      const need = viewNeed(member, tf)   // the rows the view this member shows will draw, back through a member date (D/W/M)
       const route = sameTaskRoute(requestedSym, tf, sess, need, member)
       const rv = routeView(tf, need)   // the key and rows the intraday prepare below waits on (a custom code: its base)
       if (scoped) noteSwitchRoute(group, requestedSym, route === 'prepare' ? ROUTE_PREPARE : route === 'daily-hold' ? ROUTE_DAILY_HOLD : ROUTE_NOW)

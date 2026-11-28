@@ -19,6 +19,7 @@ vi.mock('../../calendar/earningsModalRow', async (orig) => ({ ...(await orig()),
 import { PanelFreshnessContext, PanelListContext, TerminalPanelContext } from '../../../components/terminal'
 import IpoCalendarPanel, { IPO_CODE, IPO_EARLIER_SHOWN, IPO_SOURCE, ipoUrl } from './IpoCalendarPanel'
 import { colourLiteralsIn } from '../__tests__/themeScope'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
 const TODAY = '2026-11-18'
@@ -49,13 +50,14 @@ function serve(routes) {
 }
 const asked = () => [...new Set(globalThis.fetch.mock.calls.map(([url]) => url))]
 
-function renderPanel({ open = vi.fn(), run = vi.fn(), setFreshness = vi.fn(), code = null } = {}) {
+function renderPanel({ open = vi.fn(), run = vi.fn(), setFreshness = vi.fn(), code = null, saved = null } = {}) {
+  const panel = saved ? <ViewHost saved={saved}><IpoCalendarPanel /></ViewHost> : <IpoCalendarPanel />
   const view = render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <PanelFreshnessContext.Provider value={setFreshness}>
         <PanelListContext.Provider value={{ open, run, rerun: vi.fn(), publish: vi.fn(), publishRows: vi.fn() }}>
-          {code ? <TerminalPanelContext.Provider value={{ code, density: 'comfortable', inset: true }}><IpoCalendarPanel /></TerminalPanelContext.Provider>
-            : <IpoCalendarPanel />}
+          {code ? <TerminalPanelContext.Provider value={{ code, density: 'comfortable', inset: true }}>{panel}</TerminalPanelContext.Provider>
+            : panel}
         </PanelListContext.Provider>
       </PanelFreshnessContext.Provider>
     </SWRConfig>,
@@ -301,5 +303,56 @@ describe('IPO accessibility', () => {
     renderPanel()
     await screen.findByTestId('terminal-ipo-error')
     await expectNoAxeViolations(document.body.firstElementChild)
+  })
+})
+
+describe('IPO sorts within each day, picks columns and keeps Show all, kept with the board (polish pass 2)', () => {
+  const syms = (testId) => rowsIn(testId).map((tr) => tr.querySelector('td').textContent.match(/^(\w+) Holdings/)?.[1] || tr.querySelector('td').textContent)
+  const headers = (testId) => within(screen.getByTestId(testId)).getAllByRole('columnheader').map((h) => h.textContent)
+  const TWO = [...WEEK, deal('EEEQ', '2026-11-20', { value: 900_000_000 })]
+
+  it('the day order never moves; a header sorts the deals inside a day; sort and hidden columns survive a remount', async () => {
+    serve({ [URL]: answer(TWO) })
+    const saved = savedView()
+    renderPanel({ saved })
+    await screen.findByTestId('terminal-ipo-ahead')
+    const before = syms('terminal-ipo-ahead')
+    expect(before.indexOf('DDDQ')).toBeLessThan(before.indexOf('EEEQ'))
+    expect(saved.view).toBeNull()
+    fireEvent.click(screen.getByTestId('terminal-ipo-ahead-sort-value'))
+    const after = syms('terminal-ipo-ahead')
+    expect(after.indexOf('EEEQ')).toBeLessThan(after.indexOf('DDDQ'))
+    expect(after[0]).toBe('CCCQ')   // today's deal stays first: the days do not move
+    fireEvent.click(screen.getByTestId('terminal-ipo-columns'))
+    expect(screen.getByTestId('terminal-ipo-columns-col-company').disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('terminal-ipo-columns-col-shares'))
+    cleanup()
+    serve({ [URL]: answer(TWO) })
+    renderPanel({ saved })
+    await screen.findByTestId('terminal-ipo-ahead')
+    expect(syms('terminal-ipo-ahead')).toEqual(after)
+    expect(headers('terminal-ipo-ahead')).not.toContain('Shares')
+    expect(headers('terminal-ipo-ahead')).toContain('Value▼')
+    expect(screen.getByTestId('terminal-ipo-ahead').getAttribute('aria-label')).toContain('each day sorted by the column header')
+  })
+
+  it('Show all earlier survives a remount from the saved record; the default stores nothing', async () => {
+    const many = Array.from({ length: 22 }, (_, i) => deal(`Q${String.fromCharCode(65 + i)}XQ`, i < 12 ? '2026-11-17' : '2026-11-12', { status: 'priced' }))
+    serve({ [URL]: answer(many) })
+    const saved = savedView()
+    renderPanel({ saved })
+    await screen.findByTestId('terminal-ipo-more')
+    expect(saved.view).toBeNull()
+    fireEvent.click(screen.getByTestId('terminal-ipo-more'))
+    expect(rowsIn('terminal-ipo-earlier')).toHaveLength(22)
+    expect(saved.view).toEqual({ filters: { allE: true } })
+    cleanup()
+    serve({ [URL]: answer(many) })
+    renderPanel({ saved })
+    await screen.findByTestId('terminal-ipo-earlier')
+    expect(rowsIn('terminal-ipo-earlier')).toHaveLength(22)
+    expect(screen.getByTestId('terminal-ipo-more').getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByTestId('terminal-ipo-more'))
+    expect(saved.view).toBeNull()
   })
 })

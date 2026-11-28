@@ -23,6 +23,7 @@ import jsonFetcher from '../../../utils/jsonFetcher'
 import { PanelFreshnessContext, PanelListContext, TerminalPanelContext } from '../../../components/terminal'
 import FedWatchPanel, { FED_CODE, FED_SOURCE, FED_URL } from './FedWatchPanel'
 import { colourLiteralsIn } from '../__tests__/themeScope'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
 const B = 'https://www.federalreserve.gov'
@@ -90,8 +91,8 @@ function serve(routes) {
 }
 const asked = () => [...new Set(jsonFetcher.mock.calls.map(([u]) => u))]
 
-function renderPanel({ setFreshness = vi.fn(), code = null } = {}) {
-  const body = <FedWatchPanel />
+function renderPanel({ setFreshness = vi.fn(), code = null, saved = null } = {}) {
+  const body = saved ? <ViewHost saved={saved}><FedWatchPanel /></ViewHost> : <FedWatchPanel />
   const view = render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <PanelFreshnessContext.Provider value={setFreshness}>
@@ -395,5 +396,36 @@ describe('FED rails', () => {
     expect(src).toMatch(/usePanelFreshness\(ok \? panelAsOf\(FED_SOURCE, view\.builtAt\) : null\)/)
     expect(src).not.toMatch(/setInterval|setTimeout|fetch\(/)
     expect(process.env.NODE_ENV).not.toBe('production')
+  })
+})
+
+describe('FED survey path sorts and picks columns, kept with the board (polish pass 2)', () => {
+  const PATH = [
+    { label: 'Apr. 28-29 2031', date: '2031-04-29', median: 9.13, p25: 8.88, p75: 9.13, respondents: 41 },
+    { label: 'Jun. 16-17 2031', date: '2031-06-17', median: 8.88, p25: 8.63, p75: 9.13, respondents: 41 },
+  ]
+  const withPath = () => { const a = answer(); a.survey = { ...a.survey, path: PATH }; return a }
+  const meetings = () => screen.getAllByTestId('terminal-fed-survey-path-row').map((r) => r.querySelector('td').textContent)
+  const heads = () => within(screen.getByTestId('terminal-fed-survey-path')).getAllByRole('columnheader').map((h) => h.textContent)
+  it('the meetings in calendar order are the default; a sort and a hidden column survive a remount', async () => {
+    serve({ [FED_URL]: withPath() })
+    const saved = savedView()
+    renderPanel({ saved })
+    await screen.findByTestId('terminal-fed-survey-path')
+    expect(meetings()).toEqual(['Apr. 28-29 2031', 'Jun. 16-17 2031'])
+    expect(saved.view).toBeNull()
+    fireEvent.click(screen.getByTestId('terminal-fed-survey-path-sort-median'))
+    fireEvent.click(screen.getByTestId('terminal-fed-survey-path-sort-median'))
+    expect(meetings()).toEqual(['Jun. 16-17 2031', 'Apr. 28-29 2031'])
+    fireEvent.click(screen.getByTestId('terminal-fed-survey-path-columns'))
+    expect(screen.getByTestId('terminal-fed-survey-path-columns-col-meeting').disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('terminal-fed-survey-path-columns-col-range'))
+    cleanup()
+    serve({ [FED_URL]: withPath() })
+    renderPanel({ saved })
+    await screen.findByTestId('terminal-fed-survey-path')
+    expect(meetings()).toEqual(['Jun. 16-17 2031', 'Apr. 28-29 2031'])
+    expect(heads()).toEqual(['Meeting', 'Median\u25b2'])
+    expect(screen.getByTestId('terminal-fed-survey-path').getAttribute('aria-label')).toContain('sorted by the column header')
   })
 })

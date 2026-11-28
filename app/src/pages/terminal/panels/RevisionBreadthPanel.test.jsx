@@ -22,6 +22,7 @@ import RevisionBreadthPanel from './RevisionBreadthPanel'
 import { revisionBreadthUrl } from './revisionBreadthModel'
 import { COLLECTING_30, COMPUTING, EMPTY, EPS_30, FAILED, REV_7 } from './__fixtures__/revisionBreadthFixture'
 import { colourLiteralsIn } from '../__tests__/themeScope'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
 const EPS30 = revisionBreadthUrl({ metric: 'eps', window: 30 })
@@ -41,13 +42,14 @@ function serve(routes) {
 }
 const asked = () => [...new Set(jsonFetcher.mock.calls.map(([url]) => url))]
 
-function renderPanel(props = {}, { rerun = vi.fn(), run = vi.fn(), publish = vi.fn(), setFreshness = vi.fn() } = {}) {
+function renderPanel(props = {}, { rerun = vi.fn(), run = vi.fn(), publish = vi.fn(), setFreshness = vi.fn(), saved = null } = {}) {
+  const panel = saved ? <ViewHost saved={saved}><RevisionBreadthPanel {...props} /></ViewHost> : <RevisionBreadthPanel {...props} />
   render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <PanelFreshnessContext.Provider value={setFreshness}>
         <PanelListContext.Provider value={{ open: vi.fn(), run, rerun, publish, publishRows: vi.fn() }}>
           <TerminalPanelContext.Provider value={{ code: 'EEHSC', density: 'comfortable', inset: true }}>
-            <RevisionBreadthPanel {...props} />
+            {panel}
           </TerminalPanelContext.Provider>
         </PanelListContext.Provider>
       </PanelFreshnessContext.Provider>
@@ -278,4 +280,30 @@ describe('EEHSC follows the member\'s theme and passes axe', () => {
     await screen.findByTestId('terminal-eehsc-error')
     await expectNoAxeViolations(document.body.firstElementChild)
   }, 60_000)
+})
+
+describe('EEHSC sorts and picks columns, kept with the board (polish pass 2)', () => {
+  it('net breadth highest first is the default; a header sorts; sort and hidden columns survive a remount', async () => {
+    serve({ [EPS30]: EPS_30 })
+    const saved = savedView()
+    renderPanel({}, { saved })
+    await screen.findByTestId('terminal-eehsc-table')
+    const own = rowNames()
+    expect(own.length).toBeGreaterThan(1)
+    expect(saved.view).toBeNull()
+    fireEvent.click(screen.getByTestId('terminal-eehsc-sort-sector'))
+    const byName = [...own].sort()
+    expect(rowNames()).toEqual(byName)
+    fireEvent.click(screen.getByTestId('terminal-eehsc-columns'))
+    expect(screen.getByTestId('terminal-eehsc-columns-col-sector').disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('terminal-eehsc-columns-col-top'))
+    cleanup()
+    serve({ [EPS30]: EPS_30 })
+    renderPanel({}, { saved })
+    await screen.findByTestId('terminal-eehsc-table')
+    expect(rowNames()).toEqual(byName)
+    const heads = within(table()).getAllByRole('columnheader').map((h) => h.textContent)
+    expect(heads).toEqual(['Sector▲', 'Net breadth', 'Raised / cut / held'])
+    expect(table().getAttribute('aria-label')).toContain('sorted by the column header')
+  })
 })
