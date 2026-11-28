@@ -1144,6 +1144,8 @@ function ChartPane({
   // behaviors key off whether an onTfChange exists at all, and a surface that
   // omits it is saying "this chart's timeframe is not the user's to change".
   const handleTf = useCallback((code) => { onTfChange?.(code) }, [onTfChange])
+  // (follow-up of #3033) the chart holds the previous frame after a press: the pressed button shows it is pending
+  const [tfPending, setTfPending] = useState(false)
 
   // Single ticker-change handler — every path (search dropdown pick, typed
   // submit, StockChart's own onSymbolChange, a host control routed through
@@ -1409,6 +1411,7 @@ function ChartPane({
       tf={(isBreadthLike || isEcon || isPair) ? breadthTf : tf}
       visibleTfs={responsiveTfs}
       onTf={handleTf}
+      pending={tfPending}
       /* An explicit tfCodes set is a LOCK, so the overflow menu goes away
          with it — otherwise the host restricts the row and the user reaches
          right past it into the full TF_MENU. */
@@ -1663,6 +1666,7 @@ function ChartPane({
           breadthLine={breadthLineActive}
           onSymbolChange={onSymbolChange ? handleSymbolChange : undefined}
           onTfChange={onTfChange}
+          onTfHold={setTfPending}
           /* Share the same saved-color swatches with the drawing color picker. */
           savedColors={savedColors}
           onSaveColor={saveColor}

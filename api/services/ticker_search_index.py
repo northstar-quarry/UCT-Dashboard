@@ -442,21 +442,45 @@ def ready() -> bool:
     return bool(_INDEX)
 
 
+_COMMON_CACHE: dict = {"key": None, "body": None, "ready": False}
+
+
+def common_stocks_encoded() -> tuple[bytes, bool]:
+    """(the JSON bytes of `common_stocks()`, ready?) built ONCE per index build (review of #3079, M1): a hit serves the
+    cached bytes, never a copy of the index, two filters, a sort and a JSON encode of thousands of symbols."""
+    with _LOCK:
+        key = (_BUILT_AT, _SNAP_V, len(_INDEX))
+        if _COMMON_CACHE["key"] == key and _COMMON_CACHE["body"] is not None:
+            return _COMMON_CACHE["body"], _COMMON_CACHE["ready"]
+    body = common_stocks()
+    enc = json.dumps(body, separators=(",", ":")).encode("utf-8")
+    with _LOCK:
+        _COMMON_CACHE.update({"key": key, "body": enc, "ready": bool(body["ready"])})
+    return enc, bool(body["ready"])
+
+
 def common_stocks() -> dict:
     """(2026-11-28, the speed rig's ticker pool) every symbol Massive types as an operating company's common share
     (raw CS / ADRC: COMMON_TYPES), with its exchange label: {"ready", "built_at", "count", "rows": [[sym, exch], ...],
-    "other": [symbols Massive typed as anything else]}.
+    "other": [symbols Massive typed as anything else]}. Served through `common_stocks_encoded` (cached per build).
     ⛔ Not ready (no rows) until the index was built in this layout (SNAPSHOT_V): a row typed only "stock" by the old
     snapshot may be a unit, a warrant, a right or a preferred, and is never answered as a common share."""
     with _LOCK:
         rows = list(_INDEX)
         v, at = _SNAP_V, _BUILT_AT
     if v < SNAPSHOT_V or not rows:
-        return {"ready": False, "built_at": at or None, "count": 0, "rows": []}
-    out = sorted([r["sym"], r.get("exch") or ""] for r in rows if (r.get("mt") or "") in COMMON_TYPES)
-    # the symbols Massive POSITIVELY typed as something else (a fund, a unit, a preferred, ...): a reader may drop those
-    # from its own list, never a symbol the index merely lacks a type for
-    other = sorted(r["sym"] for r in rows if r.get("mt") and r["mt"] not in COMMON_TYPES)
+        return {"ready": False, "built_at": at or None, "count": 0, "rows": [], "other": []}
+    out, other = [], []
+    for r in rows:
+        mt = r.get("mt") or ""
+        if mt in COMMON_TYPES:
+            out.append([r["sym"], r.get("exch") or ""])
+        elif mt:
+            # POSITIVELY typed as something else (a fund, a unit, a preferred, ...): a reader may drop those from its
+            # own list, never a symbol the index merely lacks a type for
+            other.append(r["sym"])
+    out.sort()
+    other.sort()
     return {"ready": True, "built_at": at, "count": len(out), "rows": out, "other": other}
 
 

@@ -308,9 +308,12 @@ def ticker_universe_common_stocks():
     """`{"ready", "built_at", "count", "rows": [[sym, exchange], ...]}`: every symbol of the search index Massive types as
     a common share (raw CS / ADRC), from the index already in memory (no vendor call). Open like /api/ticker-universe
     (symbols and exchange labels only). The speed rig's ticker pool reads it (scripts/proofs/speed-rig/ledger.py)."""
-    from fastapi.responses import JSONResponse
+    from fastapi.responses import Response as _Raw
     from api.services import ticker_search_index as _tsi
-    return JSONResponse(_tsi.common_stocks(), headers={"Cache-Control": "public, max-age=3600"})
+    body, ready = _tsi.common_stocks_encoded()   # the bytes are built once per index build (review of #3079, M1)
+    # ⛔ "not ready" is never cached (a client or the edge holding it for an hour would see no list after the build lands)
+    cc = "public, max-age=3600, s-maxage=3600" if ready else "no-store"
+    return _Raw(content=body, media_type="application/json", headers={"Cache-Control": cc})
 
 
 @router.get("/api/ticker-search")
