@@ -86,8 +86,8 @@ vi.mock('../context/AuthContext', () => ({
 }))
 
 // jsdom has no IndexedDB; the bars cache layer would otherwise swallow the fetch.
-vi.mock('../utils/barsIDB', () => ({
-  idbGet: async () => null, idbPut: async () => {}, mergeDelta: (_a, b) => b,
+vi.mock('../utils/barsIDB', async (orig) => ({
+  ...(await orig()), idbGet: async () => null, idbPut: async () => {}, idbPutMonotonic: async () => {}, mergeDelta: (_a, b) => b,
 }))
 
 // ── fixtures: weekday daily bars (YYYY-MM-DD) and a few sessions of 15m bars (epoch seconds, 9:30-16:00 ET) ──
