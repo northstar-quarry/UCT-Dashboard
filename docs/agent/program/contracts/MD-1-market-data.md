@@ -3195,7 +3195,8 @@ Sources (`source`): `sec-fails-to-deliver`, `uct-options-log`, `uct-related-peer
 (`uct-options-log` is the same label `options.oiChange` uses for the same log).
 
 **No read of this section starts a build or a request.** (§5.) Every member route here can cause work on the request: FTD
-MARKET works its list out on the request for a newly ingested file, and its reader creates the store when it is missing; OIC
+MARKET starts its list's background build for a newly ingested file (master's #3100: one build per newest file, and
+`ftd_dataset.warm()` at boot), and its reader creates the store when it is missing; OIC
 MARKET prepares the pair of log files (a listing and up to two downloads) and starts a background scan; PEER works peers out
 on the request when nothing licensed is held (the theme, the industry, the index board, a model's guess last); UPDG's dated
 read opens its store through a helper that creates it; INS with a side or a window starts a background build of up to 150
@@ -3228,6 +3229,8 @@ Every note these adapters emit, verbatim (the three new adapters whole; the wide
 - `NOTE_SWITCHED_OFF`: the fails-to-deliver data set is switched off on this server (its route answers nothing), so it is not read. That is not the same as no fails
 - `NOTE_NOT_HELD`: the market's fails-to-deliver list is not held on this server yet (it is worked out the first time FTD is opened with no ticker after a new file arrives), and this read never works it out. That is not the same as no fails. Open FTD in UCT, then ask again
 - `NOTE_FAILED`: the fails-to-deliver read failed; nothing is stated. That is not the same as no fails
+- `NOTE_REFRESHING`: this is the list of the file before the newest one: the newest file's list is still being worked out on the server, and this read never starts or waits for it
+- `NOTE_BUILD_FAILED`: the last attempt to work out the market's fails-to-deliver list failed ({error}), and this read never tries again. That is not the same as no fails
 
 `options.oiChangeMarket` (`api/services/uct_agent/marketdata/oi_market_read.py`):
 - `NOTE_WHAT`: the biggest open-interest changes across every underlying in UCT's own options log, {view}, {side}: the log file of {session} against the one of {prior}, ranked by the size of the change either way. It says how many contracts were open, not who opened or closed them or in which direction

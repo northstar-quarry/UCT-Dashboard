@@ -226,7 +226,10 @@ describe('L3 · destructive / permanent changes still need approval', () => {
       // W1-B B-03 (owner's Wave 1 directive: create = risk 'confirm'; delete is a hard delete in the product)
       'indicatorAlert.create', 'indicatorAlert.delete', 'indicatorTemplate.delete', 'layout.create',
       'layout.delete', 'layout.duplicate', 'layout.rename', 'layout.saveAs', 'layout.saveCurrent', 'newsLibrary.deleteCollection', 'newsLibrary.toNotebook', 'recentlyDeleted.restore', 'screener.deleteSaved', 'screener.duplicateSaved',
-      'screener.renameSaved', 'screener.saveAs', 'watchlist.clear', 'watchlist.create', 'watchlist.delete', 'watchlist.keepOnly', 'watchlist.rename', 'widget.sendToJournal'])
+      'screener.renameSaved', 'screener.saveAs',
+      // terminal.buildBoard: added 2026-11-28 (gap audit N-A1), tightening: building a whole Terminal board (count, arrangement,
+      // codes in panels) is always shown for approval first; one code in one panel (terminal.runCommand) applies with Undo
+      'terminal.buildBoard', 'watchlist.clear', 'watchlist.create', 'watchlist.delete', 'watchlist.keepOnly', 'watchlist.rename', 'widget.sendToJournal'])
     // the new grid is an ordinary, reversible workspace change (exact Undo)
     expect(getCapability('chartGrid.set')).toMatchObject({ target: 'board' })
     expect(getCapability('chartGrid.set').risk ?? 'local').toBe('local')

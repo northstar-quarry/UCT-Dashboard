@@ -1074,7 +1074,7 @@ def register(registry) -> None:
     ))
     # Terminal data wave 15 (terminal-data, gap audit N-A4 / N-A5): the Agent half of the bare FTD, the bare OIC and PEER's
     # licensed list. Default OFF like every kind; ALL THREE model-isolated (each also needs its own UCT_AGENT_ISOLATED_KINDS
-    # entry) and local-only. None causes work: the FTD MARKET route works its list out on the request, the OIC MARKET route
+    # entry) and local-only. None causes work: the FTD MARKET route starts its list's build, the OIC MARKET route
     # prepares the log pair and starts a scan, the PEER route works peers out (a model's guess last); the adapters read only
     # what is already held (MD-1 §4.24).
     registry.register(Kind(

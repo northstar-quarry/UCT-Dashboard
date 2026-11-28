@@ -20,12 +20,12 @@ import fs from 'node:fs'
 import { getCapability } from './capabilities'
 import { registerCatalog, isDark } from './qa/capabilityRegression/testing/registry'
 import { corpus, phrasingsOf, failureMode, gapIt } from './qa/capabilityRegression/testing/corpus'
-import { mountCase, resolveOps, boardState, receiptsNow, refusals, panelHost } from './qa/capabilityRegression/testing/harness'
+import { mountCase, resolveOps, receiptsNow, refusals, panelHost } from './qa/capabilityRegression/testing/harness'
 import { pinClock, CLOCK } from './qa/capabilityRegression/testing/clock'
 import clockExpectations from './qa/capabilityRegression/baseline/clockExpectations.json'
 
 pinClock()                   // the corpus's pinned instant (#783 testing/clock.js): the market clock never depends on when CI runs
-import { replay, checkExpect } from './qa/capabilityRegression/testing/run'
+import { replay, checkExpect, fullState } from './qa/capabilityRegression/testing/run'
 import { routedNames } from './qa/capabilityRegression/testing/route'
 import { groupOfAction } from './routing'
 import { _resetAgentConfig, loadAgentConfig } from './agentClient'
@@ -131,9 +131,10 @@ async function replayV2({ board: boardName = 'ONE', steps, seed = {} }, label) {
   _resetAgentConfig()
   await loadAgentConfig()
   const { p, board, say, srv } = m
-  const start = boardState(board)
+  // the same state checkExpect compares (run.jsx fullState): the board, and on the TERMINAL board its stored board too
+  const start = fullState(m)
   for (const [i, s] of steps.entries()) {
-    const before = boardState(board)
+    const before = fullState(m)
     const since = { calls: p.st.calls.length, turns: turnCount(p), receipts: receiptsNow().length, refusals: refusals().length }
     await say(s.say)
     await waitFor(() => { if (screen.queryByTestId('agent-typing') || srv.stream) throw new Error('busy') }, { timeout: 15000 })

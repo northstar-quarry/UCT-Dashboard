@@ -47,8 +47,13 @@ TODAY = date(2031, 6, 4)
 
 def _forget():
     OIM.reset()
+    t = FTD._market_thread
+    if t is not None:
+        t.join(10)
     with FTD._market_lock:
         FTD._market_held.clear()
+        FTD._market_inflight = None
+        FTD._market_failed = None
     with INS._held_lock:
         INS._held.clear()
         INS._held_building.update(key=None, started=None)
@@ -112,6 +117,13 @@ def _ingest_ftd():
         # one cusip per day: the key is (settle_date, cusip)
         c.executemany("INSERT INTO ftd (settle_date, cusip, symbol, quantity, description, price, file) VALUES (?, ?, ?, ?, ?, ?, 'cnsfails203105b.zip')", rows)
         c.commit()
+
+
+def _built_ftd():
+    """The FTD MARKET route asked once (it starts the ONE background build, master #3100), and that build finished."""
+    FTD.market_list("shares")
+    FTD._market_thread.join(10)
+    assert FTD._market_held
 
 
 def _hold_oic():
@@ -217,8 +229,12 @@ def test_ftd_market_is_not_held_until_the_route_worked_the_list_out_then_reads_i
     assert not Path(FTD.db_path()).exists()                                       # and the read created none
     _ingest_ftd()
     _unavailable(_read(fmr.KIND), fmr.KIND, fmr.NOTE_NOT_HELD)                   # ingested, list not worked out
-    FTD.market_list("shares")                                                     # the FTD MARKET route works it out
+    assert FTD._market_thread is None or not FTD._market_thread.is_alive()        # and the read started no build
+    with FTD._market_lock:
+        assert FTD._market_inflight is None
+    _built_ftd()                                                                  # the FTD MARKET route's build, finished
     monkeypatch.setattr(FTD, "_market_build", lambda *a: (_ for _ in ()).throw(AssertionError("built")))
+    monkeypatch.setattr(FTD, "_market_start", lambda *a: (_ for _ in ()).throw(AssertionError("started")))
     out = _read(fmr.KIND, {"rows": 1})
     _conforms(out, fmr.KIND)
     d = out["data"]
@@ -238,6 +254,11 @@ def test_ftd_market_respects_the_routes_switch_and_says_not_ingested(world, monk
     with FTD._conn():
         pass
     _unavailable(_read(fmr.KIND), fmr.KIND, fmr.NOTE_NOT_INGESTED)
+    _ingest_ftd()
+    newest = FTD._market_newest()
+    with FTD._market_lock:
+        FTD._market_failed = ((newest[0], newest[4]), time.monotonic(), "OperationalError")
+    _unavailable(_read(fmr.KIND), fmr.KIND, fmr.NOTE_BUILD_FAILED.format(error="OperationalError"))
 
 
 # ── options.oiChangeMarket ─────────────────────────────────────────────────────────────────────────────────────────
@@ -338,11 +359,11 @@ def test_no_read_of_this_wave_works_a_list_out_prepares_the_log_asks_a_vendor_or
     from api.services.options_analytics import oi_change as OIC
     reached, started = [], []
     real_start = threading.Thread.start
-    forbid = {FTD: ("_market_build", "market_list", "run_ingest", "_sec_get"), OIM: ("market_change", "_build_bg", "build"),
+    forbid = {FTD: ("_market_build", "_market_build_bg", "_market_start", "market_list", "warm", "run_ingest", "_sec_get"), OIM: ("market_change", "_build_bg", "build"),
               OIC: ("_pair",), RP: ("_vendor_get", "build", "run_nightly"), groups: ("resolve_peers",),
               INS: ("_start_held_build", "get_market_insider_trades", "build_market_trades", "get_market_insider_buys")}
     _ingest_ftd()
-    FTD.market_list("shares")
+    _built_ftd()
     _hold_oic()
     _hold_peers(world)
     with pytest.MonkeyPatch.context() as mp:
@@ -361,11 +382,9 @@ def test_no_read_of_this_wave_works_a_list_out_prepares_the_log_asks_a_vendor_or
 
 def test_the_member_paths_own_readers_do_that_work_in_the_same_state_so_the_rail_can_fail(world, monkeypatch):
     _ingest_ftd()
-    built = []
-    real = FTD._market_build
-    monkeypatch.setattr(FTD, "_market_build", lambda *a: built.append(1) or real(*a))
-    FTD.market_list("shares")                                                     # the FTD MARKET route works it out
-    assert built == [1]
+    assert FTD.market_list("shares")["state"] == "computing"                      # the FTD MARKET route starts the build
+    assert FTD._market_thread is not None
+    FTD._market_thread.join(10)
     started = []
     monkeypatch.setattr(INS, "_start_held_build", lambda key: started.append(key) or True)
     INS.get_market_insider_trades("sells", 30)                                    # the INS route starts its build
