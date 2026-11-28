@@ -50,7 +50,8 @@ def health_samples(n=60):
         try:
             h = json.loads(urllib.request.urlopen(target() + "/api/health", timeout=3).read())
             seen[h.get("pid")] = {"role": h.get("role"), "threads": h.get("threads"), "rss_mb": h.get("rss_mb"),
-                                  "workers": h.get("workers"), "swap_refused": h.get("swap_refused")}
+                                  "workers": h.get("workers"), "swap_refused": h.get("swap_refused"),
+                                  "cpu": (h.get("cpu") or {}).get("cpu"), "cpu_shared": (h.get("cpu") or {}).get("shared")}
         except Exception as e:  # noqa: BLE001
             seen.setdefault("errors", []).append(type(e).__name__)
         time.sleep(0.05)
@@ -78,6 +79,9 @@ def run_case(members, shards, duration, ramp, mode):
             pass
     res = summarize(rows, ramp) if rows else {}
     m = [r for r in rows if r[0] >= ramp]
+    srv = sorted(r[6] for r in m if len(r) > 6 and r[2] == 200 and r[6] is not None)
+    res["server_p50"] = round(srv[len(srv) // 2], 1) if srv else None
+    res["server_p95"] = round(srv[min(len(srv) - 1, int(len(srv) * .95))], 1) if srv else None
     res["handed_to_leader_pct"] = round(100.0 * sum(1 for r in m if str(r[5] or "").startswith("leader:"))
                                         / max(1, len(m)), 3)
     res.update({"members": members, "mode": mode, "shards": shards, "health_under_load": mid})
@@ -86,9 +90,16 @@ def run_case(members, shards, duration, ramp, mode):
 
 # ── PLAN B: the whole sweep from this service's start command (no ssh) ────────────────────────────────────────────────
 CONTROL = os.environ.get("BENCH_CONTROL", "http://bench-bars.railway.internal:8080")
+#: Worker counts for the pinned multi-process tier (bars_cpu_pin: one CPU per process). 14 is the code's own cap
+#: (bars_api_roles.MAX_WORKERS); 16 would clamp to it.
 LEVELS = (1, 4, 8, 12, 14)
+#: Open-loop members PER WORKER, ascending until a case fails the bar (one pinned process held ~100 req/s; a member
+#: in this model offers ~3 req/s).
+MEMBERS_PER_WORKER = (10, 20, 30, 40, 55, 75)
+BAR_P99_MS = 100.0
+BAR_SERVER_P50_MS = 20.0
 _KEEP = ("members", "offered_rps", "ok_rps", "p50", "p95", "p99", "timeouts", "sheds_503", "errors", "n",
-         "handed_to_leader_pct")
+         "handed_to_leader_pct", "server_p50", "server_p95")
 
 
 def ctl(path, timeout=10):
@@ -394,6 +405,76 @@ def ramp_phase(step=20):
     _wait_restarted(1)
 
 
+def _meets_bar(r):
+    off, ok = r.get("offered_rps") or 0, r.get("ok_rps") or 0
+    return (off > 0 and ok >= 0.98 * off and (r.get("p99") or 1e9) < BAR_P99_MS
+            and (r.get("server_p50") if r.get("server_p50") is not None else 1e9) < BAR_SERVER_P50_MS
+            and not r.get("timeouts") and not r.get("errors"))
+
+
+def worker_levels():
+    """Per worker count (pinned): members ascending until a case misses the bar (p99 < 100 ms, server p50 < 20 ms,
+    >= 98% answered, no timeouts/errors); one RESULT per level with the max members that met it, the per-process
+    pins / roles / rss under load and the container's peaks; then one summary RESULT."""
+    best = {}
+    for n in LEVELS:
+        try:
+            set_workers(n)
+        except Exception as e:  # noqa: BLE001 - one level that never comes up does not cancel the others
+            emit({"phase": "level", "workers": n, "error": "%s: %s" % (type(e).__name__, e)})
+            continue
+        t0 = time.time()
+        cases, top = [], None
+        for k in MEMBERS_PER_WORKER:
+            m = k * n
+            r = run_case(m, 16, 45, 15, "edge")
+            hl = r.get("health_under_load") or {}
+            procs = [v for kk, v in hl.items() if isinstance(v, dict)]
+            row = {**{kk: r.get(kk) for kk in _KEEP}, "meets_bar": _meets_bar(r),
+                   "threads": sorted(v.get("threads") or 0 for v in procs),
+                   "rss_mb": sorted(v.get("rss_mb") or 0 for v in procs),
+                   "roles": sorted(v.get("role") or "" for v in procs),
+                   "cpus": sorted((v.get("cpu") if v.get("cpu") is not None else -1) for v in procs),
+                   "cpu_shared": any(v.get("cpu_shared") for v in procs)}
+            cases.append(row)
+            print("LEVEL workers=%d members=%d %s" % (n, m, json.dumps(row, separators=(",", ":"))), flush=True)
+            if not row["meets_bar"]:
+                break
+            top = m
+        best[n] = top
+        emit({"phase": "level", "workers": n, "max_members_at_bar": top, "cases": cases,
+              "container_peak": _ctl_safe("/bench/peaks?since=%d" % t0)})
+    emit({"phase": "levels_summary", "bar": {"p99_ms": BAR_P99_MS, "server_p50_ms": BAR_SERVER_P50_MS},
+          "max_members_at_bar": best})
+    return best
+
+
+def night_phase(best12):
+    """The night-style job with 12 pinned workers, under a member load the 12 measured to carry (80% of the level's
+    max at the bar; 300 when it had none): the container's memory peak is the number."""
+    try:
+        set_workers(12)
+    except Exception as e:  # noqa: BLE001
+        emit({"phase": "night", "error": "12 workers never came up: %s" % e})
+        return
+    members = int(0.8 * best12) if best12 else 300
+    t0 = time.time()
+    st = _ctl_safe("/bench/night/start")
+    if not st.get("ok"):
+        emit({"phase": "night", "error": "the night job did not start: %s" % st})
+        return
+    load = run_case(members, 16, 240, 15, "edge")
+    ns = {}
+    for _ in range(360):
+        ns = _ctl_safe("/bench/night/status")
+        if not ns.get("running"):
+            break
+        time.sleep(10)
+    emit({"phase": "night", "members": members, "load": {k: load.get(k) for k in _KEEP},
+          "job_ok": ns.get("rc") == 0 and "[night] done" in (ns.get("tail") or ""), "job_rc": ns.get("rc"),
+          "job_tail": (ns.get("tail") or "")[-600:], "container_peak": _ctl_safe("/bench/peaks?since=%d" % t0)})
+
+
 def sweep():
     for _ in range(180):                                # bench-bars builds its store first
         if (ctl("/bench/health").get("stage") or "").startswith("bars-api"):
@@ -407,38 +488,8 @@ def sweep():
     print("[bench] boot install ended: %s" % json.dumps(st), flush=True)
     smoke()
     ramp_phase()
-    for n in LEVELS:
-        set_workers(n)
-        t0 = time.time()
-        cases = []
-        for m in (50 * n, 80 * n, 110 * n):
-            r = run_case(m, 16, 45, 15, "edge")
-            hl = r.get("health_under_load") or {}
-            cases.append({**{k: r.get(k) for k in _KEEP},
-                          "threads": sorted(v.get("threads") or 0 for k, v in hl.items() if isinstance(v, dict)),
-                          "rss_mb": sorted(v.get("rss_mb") or 0 for k, v in hl.items() if isinstance(v, dict)),
-                          "roles": sorted(v.get("role") or "" for k, v in hl.items() if isinstance(v, dict))})
-        emit({"phase": "level", "workers": n, "cases": cases, "container_peak": ctl("/bench/peaks?since=%d" % t0)})
-        if not lightest_ok(cases[0]):
-            raise RuntimeError("level %d: the lightest case is broken: %s" % (n, cases[0]))
-    # the night-style job with 12 resident under load
-    set_workers(12)
-    t0 = time.time()
-    st = ctl("/bench/night/start")
-    if not st.get("ok"):
-        raise RuntimeError("the night job did not start: %s" % st)
-    load = run_case(960, 16, 240, 15, "edge")
-    for _ in range(360):
-        ns = ctl("/bench/night/status")
-        if not ns.get("running"):
-            break
-        time.sleep(10)
-    if ns.get("rc") != 0 or "[night] done" not in (ns.get("tail") or ""):
-        raise RuntimeError("the night job failed: rc %s, %s" % (ns.get("rc"), (ns.get("tail") or "")[-400:]))
-    emit({"phase": "night", "load": {k: load.get(k) for k in _KEEP}, "job_tail": (ns.get("tail") or "")[-600:],
-          "container_peak": ctl("/bench/peaks?since=%d" % t0)})
-    if not lightest_ok(load):
-        raise RuntimeError("the night phase's load run is broken: %s" % {k: load.get(k) for k in _KEEP})
+    best = worker_levels()
+    night_phase(best.get(12))
     # the live-chart SSE phase
     set_workers(1)
     for label, port, cap, conns in (("loop", 8090, 1200, "300,650,1000"), ("cap300", 8091, 300, "350")):

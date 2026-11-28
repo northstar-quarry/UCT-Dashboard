@@ -264,7 +264,19 @@ async def main():
                     layer = stv.split('desc="', 1)[1].split('"', 1)[0] if 'desc="' in stv else ""
                     if r.headers.get("X-Bars-Served-By") == "leader":
                         layer = "leader:" + layer          # a follower handed this request to the leader (#2962)
-                    st.add(round(ts - t0, 3), cls, r.status, round((time.monotonic() - ts) * 1000, 2), len(body), layer)
+                    srv_ms = None
+                    for _part in stv.split(","):
+                        _bits = [b.strip() for b in _part.split(";")]
+                        if _bits and _bits[0] == "bars":
+                            for _b in _bits[1:]:
+                                if _b.startswith("dur="):
+                                    try:
+                                        srv_ms = float(_b[4:])
+                                    except ValueError:
+                                        pass
+                            break
+                    st.add(round(ts - t0, 3), cls, r.status, round((time.monotonic() - ts) * 1000, 2), len(body), layer,
+                           srv_ms)
             except asyncio.TimeoutError:
                 st.add(round(ts - t0, 3), cls, 0, round((time.monotonic() - ts) * 1000, 2), 0, "timeout")
             except Exception as e:
