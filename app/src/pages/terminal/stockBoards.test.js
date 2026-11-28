@@ -182,7 +182,7 @@ describe('the check can fail: each rule against a fixture that must', () => {
     ['a market-wide code', { codes: ['HILO'] }, /HILO is market-wide/],
     ['another market-wide code', { codes: ['CAL'] }, /CAL is market-wide/],
     ['a door out of the terminal', { codes: ['RES'] }, /outside the terminal/],
-    ['a per-stock door (gamma exposure opens a page)', { codes: ['GEX'] }, /outside the terminal/],
+    ['a per-stock door (compare opens a page)', { codes: ['CMP'] }, /outside the terminal/],
     ['a flagged code', { codes: ['TECH'] }, /behind the researchTechnicalTabEnabled flag/],
     ['a flagged depth panel', { codes: ['ERX'] }, /flag/],
     ['a flagged options panel', { codes: ['OMON'] }, /flag/],

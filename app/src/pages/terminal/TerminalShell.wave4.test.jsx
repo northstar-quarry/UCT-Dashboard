@@ -187,21 +187,29 @@ describe('fix 2: a bare ticker on the calendar loads into the overview beside it
   })
 })
 
-describe('fix 3: `NVDA DP` opens the dark pool page on NVDA', () => {
-  it('the ticker rides in the URL the page reads (?ticker=), instead of being refused', async () => {
+// C8 (2026-11-28): DP is a board panel now; the page is the panel's "Open the full page" link.
+describe('fix 3: `NVDA DP` is the dark pool panel for that stock', () => {
+  it('the ticker reaches the panel, instead of being refused', async () => {
     renderAt(['/terminal'])
     await type('NVDA DP')
-    expect(where()).toBe('/dark-pool?ticker=NVDA')
+    expect(screen.getByTestId('stub-DarkPool')).toHaveTextContent('DarkPool:NVDA')
+    expect(where()).toMatch(/^\/terminal(\?|$)/)
   })
 
-  it('`DP TSLA` is the same command; `DP` alone still opens the whole page', async () => {
+  it('`DP TSLA` is the same command', async () => {
     renderAt(['/terminal'])
     await type('DP TSLA')
-    expect(where()).toBe('/dark-pool?ticker=TSLA')
-    cleanup()
+    expect(screen.getByTestId('stub-DarkPool')).toHaveTextContent('DarkPool:TSLA')
+  })
+
+  // A code with a ticker AND a market variant, typed bare into a LINKED panel, follows the board's
+  // security (boardModel panelSym; the fresh board is linked to SPY). That is the shell's rule for
+  // every such code, not DP's; the market list shows in an unlinked panel (DarkPoolPanel.test.jsx).
+  it('`DP` alone in a linked panel follows the security of the board, inside the terminal', async () => {
     renderAt(['/terminal'])
     await type('DP')
-    expect(where()).toBe('/dark-pool')
+    expect(screen.getByTestId('stub-DarkPool')).toHaveTextContent('DarkPool:SPY')
+    expect(where()).toMatch(/^\/terminal(\?|$)/)
   })
 })
 

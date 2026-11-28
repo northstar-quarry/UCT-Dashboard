@@ -138,6 +138,9 @@ export const PANEL_IMPORTERS = {
   Dilution: () => import('./panels/DilutionPanel'),
   // OIC (2026-11-19): one stock's open interest per contract against the recorded day before, from UCT's options log
   OiChange: () => import('./panels/OiChangePanel'),
+  // C8 (2026-11-28): GEX and DP as board panels (were doors to the Options Flow and Dark Pool pages).
+  Gex: () => import('./panels/GexPanel'),
+  DarkPool: () => import('./panels/DarkPoolPanel'),
   // bare OIC (2026-11-27): the biggest open-interest changes across the whole options log
   OiMarket: () => import('./panels/OiMarketPanel'),
   // TIDEH (2026-11-19): each finished session's Market Tide totals, from the store the server fills after the close

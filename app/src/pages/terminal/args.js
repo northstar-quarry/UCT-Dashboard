@@ -143,6 +143,19 @@ export const OI_SIDE_WORDS = Object.freeze({
   P: 'put', PUT: 'put', PUTS: 'put',
 })
 
+// C8 (2026-11-28): copies of panels/gexModel.js GEX_DTE_ARG_WORDS and panels/darkPoolModel.js
+// DP_VIEW_ARG_WORDS (args.flowPanels.test.js pins each to its owner)
+export const GEX_DTE_WORDS = Object.freeze({
+  '0DTE': '0dte', TODAY: '0dte',
+  WEEK: 'week', WEEKLY: 'week', '7D': 'week',
+  MONTH: 'month', MONTHLY: 'month', '30D': 'month',
+})
+export const DP_VIEW_WORDS = Object.freeze({
+  LAST: 'last', '1D': 'last', YESTERDAY: 'last',
+  '5D': 'week', WEEK: 'week',
+  TODAY: 'today',
+})
+
 // Market Tide by day: a copy of the panel model's words (args.tideHistory.test.js pins it to its owner)
 export const TIDE_SCOPE_WORDS = Object.freeze({ STOCKS: 'stocks', STOCK: 'stocks', ETFS: 'etfs' })
 // the seasonality board: a copy of the panel model's words (args.seasonalityBoard.test.js pins it to its owner)
@@ -674,6 +687,26 @@ export const ARG_KINDS = {
       return Object.prototype.hasOwnProperty.call(OI_SIDE_WORDS, key) ? OI_SIDE_WORDS[key] : null
     },
     describe: (v) => ({ call: 'calls only', put: 'puts only' })[v] || v,
+  },
+  // ── C8: GEX and DP as panels (2026-11-28) ──
+  /** GEX's expiry window (panels/gexModel.js GEX_DTE_ARG_WORDS; pinned by args.flowPanels.test.js). */
+  gexDte: {
+    takes: 'an expiry window (0DTE, WEEK or MONTH)',
+    parse: (tok) => {
+      const key = String(tok ?? '').trim().toUpperCase()
+      return Object.prototype.hasOwnProperty.call(GEX_DTE_WORDS, key) ? GEX_DTE_WORDS[key] : null
+    },
+    describe: (v) => ({ '0dte': 'options expiring today', week: 'the next 7 days of expiries', month: 'the next 30 days of expiries',
+      all: 'the next 180 days of expiries' })[v] || v,
+  },
+  /** DP's sessions (panels/darkPoolModel.js DP_VIEW_ARG_WORDS; pinned by args.flowPanels.test.js). */
+  dpView: {
+    takes: 'LAST, 5D or TODAY',
+    parse: (tok) => {
+      const key = String(tok ?? '').trim().toUpperCase()
+      return Object.prototype.hasOwnProperty.call(DP_VIEW_WORDS, key) ? DP_VIEW_WORDS[key] : null
+    },
+    describe: (v) => ({ last: 'the last full session', week: 'the last five sessions', today: 'today so far' })[v] || v,
   },
   // ── Market Tide by day (2026-11-19) ──
   /** TIDEH's scope (panels/tideHistoryModel.js TIDE_SCOPE_ARG_WORDS; pinned by args.tideHistory.test.js). */
