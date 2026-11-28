@@ -209,6 +209,12 @@ export const EEHSC_METRIC_WORDS = Object.freeze({ EPS: 'eps', REVENUE: 'revenue'
 export const ERNSC_SEASON_WORDS = Object.freeze({ PRIOR: 'previous', PREVIOUS: 'previous', YEARAGO: 'year_ago', LASTYEAR: 'year_ago' })
 export const ERNSC_METRIC_WORDS = Object.freeze({ EPS: 'eps', REVENUE: 'revenue', REV: 'revenue', SALES: 'revenue' })
 const ERNSC_SEASON_DESCRIBE = Object.freeze({ previous: 'the season before', year_ago: 'the same season a year earlier' })
+// CAP and ECOS (2026-11-28): copies of the chart span words (panels/seriesLineModel.js SPAN_YEARS / SPAN_LABELS;
+// functions.newPanels.test.js pins them to their owner). ALL and MAX are listed stocks, so the whole history is HISTORY.
+export const CHART_SPAN_WORDS = Object.freeze({ '1Y': '1Y', '2Y': '2Y', '5Y': '5Y', '10Y': '10Y', '20Y': '20Y', HISTORY: 'HISTORY' })
+const CHART_SPAN_DESCRIBE = Object.freeze({ '1Y': '1 year', '2Y': '2 years', '5Y': '5 years', '10Y': '10 years', '20Y': '20 years', HISTORY: 'all history' })
+// ECOS: a copy of the series-symbol shape (panels/econSeriesModel.js ECOS_SYMBOL_RE; pinned by the same test).
+export const ECON_SYMBOL_RE = /^US(?:[A-Z0-9]{3,30}|[A-Z]\d|\d[A-Z0-9])$/
 // PUBR: a copy of the panel model's section words (functions.publicRecords.test.js pins it to its owner). ALL is a stock
 // (Allstate), so the all-sections view is the bare command.
 export const PUBR_VIEW_WORDS = Object.freeze({
@@ -962,6 +968,25 @@ export const ARG_KINDS = {
       return Object.prototype.hasOwnProperty.call(ERNSC_METRIC_WORDS, key) ? ERNSC_METRIC_WORDS[key] : null
     },
     describe: (v) => (v === 'revenue' ? 'revenue against the consensus' : 'EPS against the consensus'),
+  },
+  // ── CAP and ECOS (2026-11-28): the chart span, and ECOS's series (pinned by functions.newPanels.test.js) ──
+  /** How far back a chart reads: 1Y, 2Y, 5Y, 10Y, 20Y or HISTORY. */
+  chartSpan: {
+    takes: 'a span (1Y, 2Y, 5Y, 10Y, 20Y or HISTORY)',
+    parse: (tok) => {
+      const key = String(tok ?? '').trim().toUpperCase()
+      return Object.prototype.hasOwnProperty.call(CHART_SPAN_WORDS, key) ? CHART_SPAN_WORDS[key] : null
+    },
+    describe: (v) => CHART_SPAN_DESCRIBE[v] || v,
+  },
+  /** ECOS's economic series symbol (USCPIYOY, USUNRATE): the econ registry's own symbols all start US. */
+  econSymbol: {
+    takes: 'an economic series (like USUNRATE)',
+    parse: (tok) => {
+      const key = String(tok ?? '').trim().toUpperCase()
+      return ECON_SYMBOL_RE.test(key) ? key : null
+    },
+    describe: (v) => `the series ${v}`,
   },
 }
 

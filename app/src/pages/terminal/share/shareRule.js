@@ -81,7 +81,10 @@ const CLASS_CODES = {
     // public domain"; FRED is refused there and in the register's FRED section). Several agencies
     // REQUIRE their notice wherever the data is shown: each panel marks its credit lines
     // `data-share-notice`, and shareRead carries them, whole, into every picture and file.
-    'ECON', 'LIQ', 'OIL'],
+    'ECON', 'LIQ', 'OIL',
+    // ECOS (2026-11-28): any one of the same econ service's series, charted, with its agency's notice marked
+    // `data-share-notice` like ECON, LIQ and OIL (same registry rows, same class).
+    'ECOS'],
   // The trading team's archive, or numbers worked out from its calls.
   team: ['WHO', 'HIS', 'CHK'],
   // UCT's own analytics over licensed prices: ranks, returns over a window, breadth, regime.
@@ -89,7 +92,10 @@ const CLASS_CODES = {
     'SCTR', 'H52', 'RSS', 'PCHG', 'TROT', 'IDAY', 'UNVOL',
     // GRP is PCHG's changes joined with the RS rank and the confluence board for one group: UCT's
     // own analytics over licensed prices (and flow), so it is not shared by default.
-    'GRP'],
+    'GRP',
+    // CAP: SEC share counts valued at UCT's stored (licensed) closes, a UCT calculation. CIQ: UCT's pattern engine
+    // over licensed daily bars. NHNL: breadth counts over licensed prices, like H52 (2026-11-28).
+    'CAP', 'CIQ', 'NHNL'],
   // Vendor or third-party values shown as they came, or a list that mixes them in (a live price
   // beside the member's own alert, a quote beside a watchlist name).
   vendor: ['CAL', 'ERN', 'EMOV', 'DES', 'GP', 'CN', 'CATS', 'MOVE', 'FA', 'EE', 'EEH', 'ANR', 'OWN', 'PPL', 'TRAN', 'MB',
@@ -99,7 +105,10 @@ const CLASS_CODES = {
     // ERNS: a vendor's earnings calendar and results beside UCT's priced and past moves. CEOS: phrases
     // taken from third-party earnings-call transcripts. SHINT, SHRTS: FINRA short interest and short
     // volume licensed through the market-data vendor for display to members (register rows T-93, T-94).
-    'ERNS', 'CEOS', 'SHINT', 'SHRTS'],
+    'ERNS', 'CEOS', 'SHINT', 'SHRTS',
+    // DLST: the delisted registry, the market-data provider's reference data (names, dates, sectors) as it came
+    // (2026-11-28).
+    'DLST'],
 }
 
 /** `code -> class`, for every function whose panel has been read and classed. */

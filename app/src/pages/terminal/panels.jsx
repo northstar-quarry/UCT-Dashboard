@@ -189,6 +189,12 @@ export const PANEL_IMPORTERS = {
   FactorExposure: () => import('./panels/FactorExposurePanel'),
   // ERNSC (2026-11-22): earnings season by sector from the results UCT holds: beat rates, surprises, reactions
   SectorEarnings: () => import('./panels/SectorEarningsPanel'),
+  // the new-panels batch (2026-11-28): CAP, CIQ, NHNL, DLST, ECOS
+  MarketCapHistory: () => import('./panels/CapPanel'),
+  ChartIq: () => import('./panels/ChartIqPanel'),
+  NewHighsLows: () => import('./panels/NewHighsLowsPanel'),
+  Delisted: () => import('./panels/DelistedPanel'),
+  EconSeries: () => import('./panels/EconSeriesPanel'),
   // the earnings season screen (owner pick, 2026-11-17)
   EarningsSeason: () => import('./panels/EarningsSeasonPanel'),
   ThemeBoard: () => import('./panels/ThemeBoardPanel'),

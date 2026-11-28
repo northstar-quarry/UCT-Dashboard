@@ -5354,3 +5354,21 @@ the unchanged full path. There are 2 deleted `api/` lines, both the rewritten ro
   reads the held set. `api/main.py` and `api/routers/groups.py` are not in its closure
   (`tools/flow_worker_watch_coverage.py` `verdict()` on this change: those two offenders, nothing else).
 - **No marker bump.** A restart drops the OPRA socket for zero behavioural difference.
+
+## Terminal new panels batch (CAP, CIQ, NHNL, DLST, ECOS; gap audit D6, D8, D9, D10, P3) · `feat/terminal-new-panels-batch` · 2026-11-28
+
+| | |
+|---|---|
+| classification | **flow-worker stranded: NOT EXERCISED, safe; NO marker bump** |
+| stranded files | `api/services/breadth_intraday.py` |
+
+- **What changed.** `breadth_intraday.PATH_METRICS` gains `new_52w_lows`, so `GET /api/breadth-monitor/session-path/{day}`
+  (and the live payload's `path` / `open`) serve the session's new-lows samples beside the new highs for the Terminal's
+  NHNL panel. The sample rows already hold the count (`record` keeps every metric): no write changes. The rest is
+  five Terminal panels, their argument kinds and share classes in `app/src/pages/terminal`.
+- **Flow-worker.** Its closure reaches `breadth_intraday.py` only through the function-level import in
+  `breadth_daily_ohlc.backfill_from_intraday`, which reads the raw sample rows and never `PATH_METRICS`
+  (`breadth_live.py` and `breadth_symbols.py` name it in comments only). `api/routers/breadth_monitor.py` and
+  `api/main.py` are not in its closure, so it never serves the session path (`tools/flow_worker_watch_coverage.py`
+  `verdict()` on this change: that one offender, nothing else).
+- **No marker bump.** A restart drops the OPRA socket for zero behavioural difference.
