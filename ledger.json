@@ -14378,6 +14378,36 @@
     "KWY",
     "JMKE"
    ]
+  },
+  {
+   "id": "cloud/46201601894-1/COV-def-dd-arrows",
+   "at": "2026-11-28T23:26:38+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BIOX",
+    "GNS",
+    "PRHIZ",
+    "LAFA",
+    "MWG",
+    "PAAC",
+    "HCAT",
+    "CVV",
+    "AGIG",
+    "FCDH",
+    "IMDX",
+    "WATT",
+    "XIII"
+   ]
+  },
+  {
+   "id": "cloud/46201601894-1/COV-def-tabs",
+   "at": "2026-11-28T23:26:38+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GRWG",
+    "NEWTG",
+    "LNSR"
+   ]
   }
  ]
 }
