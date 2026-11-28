@@ -14182,6 +14182,36 @@
     "ARBB",
     "SWVL"
    ]
+  },
+  {
+   "id": "cloud/46193544142-1/COV-def-dd-arrows",
+   "at": "2026-11-28T21:49:47+00:00",
+   "source": "cloud",
+   "tickers": [
+    "HURC",
+    "HQI",
+    "GNSS",
+    "CATO",
+    "MAYS",
+    "BTOC",
+    "PRPO",
+    "VMAR",
+    "RAVE",
+    "NEXR",
+    "YARW",
+    "RDCM",
+    "ALXO"
+   ]
+  },
+  {
+   "id": "cloud/46193544142-1/COV-def-tabs",
+   "at": "2026-11-28T21:49:47+00:00",
+   "source": "cloud",
+   "tickers": [
+    "EPSM",
+    "BNC",
+    "NUAI"
+   ]
   }
  ]
 }
