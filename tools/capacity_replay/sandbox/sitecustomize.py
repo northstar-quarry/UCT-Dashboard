@@ -71,3 +71,13 @@ if os.environ.get("REPLAY_SANDBOX") == "1":
             spec.loader.exec_module = exec_module
             return spec
     sys.meta_path.insert(0, _PatchAfterImport())
+
+    if os.environ.get("BENCH_STACKS_DIR"):
+        # bench only: SIGUSR1 dumps every thread's stack to <dir>/stacks.<pid> (bench_server's /bench/stacks), to see
+        # WHERE requests wait under load (a lock, a pool, sqlite) instead of guessing.
+        import faulthandler, signal
+        try:
+            _sf = open(os.path.join(os.environ["BENCH_STACKS_DIR"], "stacks.%d" % os.getpid()), "w")
+            faulthandler.register(signal.SIGUSR1, file=_sf, all_threads=True, chain=False)
+        except (OSError, AttributeError, ValueError):
+            pass

@@ -177,6 +177,56 @@ def smoke():
         raise RuntimeError("smoke: %d of %d requests failed / slow / empty, first: %s" % (len(bad), len(rows), bad[0]))
 
 
+RAMP = (1, 2, 4, 8, 16, 32)
+
+
+def ramp_phase(step=20):
+    """FIRST sweep step: the concurrency ramp, from here (private network) and from inside bench-bars (127.0.0.1),
+    with bars-api's thread stacks sampled mid-step at 8+ concurrent. One RESULT per side; the knee is read off it."""
+    import threading
+    import bench_ramp
+    paths = bench_ramp.asks(os.path.join(HERE, "universe.json"))
+    remote = {"side": "remote", "target": target(), "dns": bench_ramp.dns_probe(target()), "levels": []}
+    for c in RAMP + ("fresh8",):
+        fresh = c == "fresh8"
+        conc = 8 if fresh else c
+        snap = {}
+        if conc >= 8:
+            def _snap():
+                time.sleep(step / 2)
+                snap["s"] = ctl("/bench/stacks", timeout=30)
+            th = threading.Thread(target=_snap, daemon=True)
+            th.start()
+        lv = bench_ramp.level(target(), paths, conc, step, fresh=fresh)
+        if conc >= 8:
+            th.join(40)
+            lv["stacks"] = (snap.get("s") or {}).get("stacks")
+        remote["levels"].append(lv)
+        print("RAMP remote %s" % json.dumps({k: v for k, v in lv.items() if k != "stacks"}, separators=(",", ":")),
+              flush=True)
+    emit({"phase": "ramp", **remote})
+    st = ctl("/bench/local/start?levels=%s&step=%d" % (",".join(map(str, RAMP)), step), timeout=600)
+    local = None
+    if st.get("ok"):
+        for _ in range(120):
+            ls = ctl("/bench/local/status")
+            if not ls.get("running"):
+                local = ls.get("result") or {"error": "no result", "rc": ls.get("rc"), "tail": ls.get("tail")}
+                break
+            time.sleep(5)
+    else:
+        local = {"error": st}
+    emit({"phase": "ramp", **(local or {"side": "local", "error": "timed out"})})
+    # one line to read the knee from: client p50 vs the server's own serve time, per level, both sides
+    def _row(lv):
+        srv = lv.get("server") or {}
+        return [lv.get("conc"), lv.get("fresh"), lv.get("ok_rps"), lv.get("p50"), lv.get("p99"),
+                {k: v.get("p50") for k, v in srv.items()}]
+    emit({"phase": "ramp_compare", "cols": ["conc", "fresh", "ok_rps", "client_p50", "client_p99", "server_p50"],
+          "remote": [_row(x) for x in remote["levels"]],
+          "local": [_row(x) for x in (local or {}).get("levels") or []]})
+
+
 def sweep():
     for _ in range(180):                                # bench-bars builds its store first
         if (ctl("/bench/health").get("stage") or "").startswith("bars-api"):
@@ -187,6 +237,7 @@ def sweep():
             break
         time.sleep(5)
     smoke()
+    ramp_phase()
     for n in LEVELS:
         set_workers(n)
         t0 = time.time()

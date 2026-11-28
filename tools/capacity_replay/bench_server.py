@@ -12,6 +12,7 @@ health server of our own decouples "is the container up" from bars-api's boot, a
 
 Never run this in production: it refuses when RAILWAY_ENVIRONMENT_NAME is not `capacity-bench`.
 """
+import json
 import os
 import signal
 import subprocess
@@ -164,7 +165,107 @@ def _stream_stop(q):
     return 200, {"ok": True}
 
 
-CONTROL = {"/bench/health": _health, "/bench/workers": _workers, "/bench/peaks": _peaks,
+def _local_start(q):
+    """The same closed-loop ramp as bench-loadgen's, from INSIDE this container against 127.0.0.1 (no private network,
+    no DNS): compare with the remote ramp to split network from server."""
+    pr = _JOBS.get("local")
+    if pr is not None and pr.poll() is None:
+        return 409, {"error": "already running"}
+    levels = q.get("levels", "1,2,4,8,16,32")
+    step = int(q.get("step", "20"))
+    if not all(x.isdigit() and 1 <= int(x) <= 64 for x in levels.split(",")) or not 5 <= step <= 60:
+        return 400, {"error": "levels 1..64, step 5..60"}
+    uni = os.path.join(BENCH, "universe-local.json")
+    if not os.path.exists(uni):
+        subprocess.run([sys.executable, os.path.join(HERE, "build_universe.py"), os.path.join(STORE_DIR, "bars.db")],
+                       check=True, cwd=BENCH)
+        os.replace(os.path.join(HERE, "universe.json"), uni)
+    log = open(os.path.join(BENCH, "local_ramp.log"), "w")
+    _JOBS["local"] = subprocess.Popen(
+        [sys.executable, os.path.join(HERE, "bench_ramp.py"), "--target", "http://127.0.0.1:%d" % BARS_PORT,
+         "--universe", uni, "--levels", levels, "--step", str(step), "--side", "local"],
+        cwd=HERE, stdout=log, stderr=subprocess.STDOUT)
+    return 200, {"ok": True}
+
+
+def _local_status(q):
+    pr = _JOBS.get("local")
+    txt = ""
+    try:
+        with open(os.path.join(BENCH, "local_ramp.log")) as f:
+            txt = f.read()
+    except OSError:
+        pass
+    done = [ln[9:] for ln in txt.splitlines() if ln.startswith("RAMPDONE ")]
+    return 200, {"running": pr is not None and pr.poll() is None, "rc": None if pr is None else pr.poll(),
+                 "result": json.loads(done[-1]) if done else None, "tail": txt[-1500:]}
+
+
+def _bars_pids():
+    """bars-api's own pid and every descendant (the leader/follower processes), from /proc."""
+    root = _JOBS.get("bars_pid")
+    if not root:
+        return []
+    kids = {}
+    for d in os.listdir("/proc"):
+        if d.isdigit():
+            try:
+                with open("/proc/%s/stat" % d) as f:
+                    ppid = int(f.read().rsplit(")", 1)[1].split()[1])
+                kids.setdefault(ppid, []).append(int(d))
+            except (OSError, ValueError, IndexError):
+                pass
+    out, todo = [], [root]
+    while todo:
+        p = todo.pop()
+        out.append(p)
+        todo += kids.get(p, [])
+    return out
+
+
+def _stacks(q):
+    """SIGUSR1 to every bars-api process (sandbox faulthandler), then per process: how many threads sit in which
+    innermost frame. Many threads in one frame = the place requests wait."""
+    from collections import Counter
+    sd = os.path.join(BENCH, "stacks")
+    pids = _bars_pids()
+    sizes = {}
+    for p in pids:
+        f = os.path.join(sd, "stacks.%d" % p)
+        sizes[p] = os.path.getsize(f) if os.path.exists(f) else 0
+        try:
+            os.kill(p, signal.SIGUSR1)
+        except OSError:
+            pass
+    time.sleep(1.5)
+    out = {}
+    for p in pids:
+        f = os.path.join(sd, "stacks.%d" % p)
+        try:
+            with open(f) as fh:
+                fh.seek(sizes.get(p, 0))
+                txt = fh.read()
+        except OSError:
+            continue
+        tops, frames, cur = Counter(), Counter(), []
+        for ln in txt.splitlines() + ["Thread end"]:
+            s = ln.strip()
+            if s.startswith(("Thread ", "Current thread ")):
+                if cur:
+                    tops[cur[0]] += 1
+                    for fr in cur[:6]:
+                        frames[fr] += 1
+                cur = []
+            elif s.startswith("File "):
+                cur.append(s.replace(REPO + "/", "").replace("File ", "", 1))
+        if tops:
+            out[str(p)] = {"threads": sum(tops.values()), "innermost": tops.most_common(12),
+                           "in_stack": frames.most_common(15)}
+    return 200, {"pids": pids, "stacks": out}
+
+
+CONTROL = {"/bench/health": _health, "/bench/local/start": _local_start, "/bench/local/status": _local_status,
+           "/bench/stacks": _stacks, "/bench/workers": _workers, "/bench/peaks": _peaks,
            "/bench/night/start": _night_start, "/bench/night/status": _night_status,
            "/bench/stream/start": _stream_start, "/bench/stream/stop": _stream_stop}
 
@@ -296,6 +397,7 @@ def main():
                         "BARS_API_LISTEN_HOST": os.environ.get("BARS_API_LISTEN_HOST", "::"),
                         "PORT": str(BARS_PORT),                  # bars-api on its own port; $PORT is the health server's
                         "TMPDIR": os.path.join(BENCH, "tmp"),
+                        "BENCH_STACKS_DIR": os.path.join(BENCH, "stacks"),
                         # run_topology's dead proxies, here too: a client the socket guard cannot see (yfinance's
                         # curl_cffi) must fail at once, never reach the internet (Railway has egress; the GitHub
                         # runs had these and were clean)
@@ -304,9 +406,11 @@ def main():
                         "ALL_PROXY": "http://127.0.0.1:9", "NO_PROXY": "127.0.0.1,localhost,::1",
                         "no_proxy": "127.0.0.1,localhost,::1"})
             os.makedirs(env["TMPDIR"], exist_ok=True)
+            os.makedirs(env["BENCH_STACKS_DIR"], exist_ok=True)
             SELF["stage"] = "bars-api workers=%s" % want
             print("[bench] starting bars-api with BARS_API_WORKERS=%s on :%d" % (want, BARS_PORT), flush=True)
             proc = subprocess.Popen([sys.executable, "-m", "api.bars_api_main"], cwd=REPO, env=env)
+            _JOBS["bars_pid"] = proc.pid
             cur = want
         time.sleep(1)
 
