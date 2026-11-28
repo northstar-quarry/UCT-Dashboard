@@ -151,6 +151,7 @@ const ARG_SAMPLE = {
   pubrView: 'TRIALS',
   oscrView: 'CHEAP', ipoView: 'LOCKUP',
   ernscSeason: 'YEARAGO', ernscMetric: 'REVENUE',
+  chartSpan: '10Y', econSymbol: 'USUNRATE',
   feedForm: 'DILUTION', insSide: 'SELLS', insWindow: '30D', ftdRank: 'VALUE', oicView: 'CONTRACTS',
   lineRange: '5Y',
 }

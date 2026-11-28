@@ -779,6 +779,33 @@ export const FUNCTIONS = [
   // 2026-11-22 found no stock or fund listed under it.
   { code: 'ERNSC', label: 'Earnings season by sector (beat rates, surprises and reactions)', group: 'Market',
     market: { panel: 'SectorEarnings', args: [{ kind: 'ernscSeason', prop: 'season' }, { kind: 'ernscMetric', prop: 'metric' }] } },
+
+  // ── the new-panels batch (2026-11-28, gap audit D6, D8, D9, D10, P3) ──
+  // CAP: one company's market cap over time, point in time from its SEC filings' share counts valued at UCT's stored
+  // closes (GET /api/marketcap/pit/{T}, /latest and /pit-status: dark behind MCAP_PIT_ENABLED, the chart-data gate).
+  // The panel says so when the server has it switched off. No share count is served, so none is drawn. `NVDA CAP 10Y`.
+  { code: 'CAP', label: 'Market cap over time (company value from SEC share counts)', group: 'Security',
+    ticker: { panel: 'MarketCapHistory', args: [{ kind: 'chartSpan', prop: 'span' }] } },
+  // CIQ: Chart IQ's read of one daily chart as lists: the thesis, what is setting up (trigger and stop), the price
+  // levels, the read box, key candles, cycle stages, buy days and unfilled gaps (GET /api/chart-iq/{sym}: dark behind
+  // CHART_IQ_ENABLED and, for members, CHART_IQ_MEMBERS_ENABLED). No `flag:`: switched off, the panel says so from the
+  // sign-in payload's `chartIqEnabled` (UNEWS precedent). TECH is the confirmed setups; this is the engine's read.
+  { code: 'CIQ', label: 'Chart IQ read (levels, bases, what is setting up)', group: 'Security',
+    ticker: { panel: 'ChartIq' } },
+  // NHNL: the COUNT of new 52-week highs and lows through the session (GET /api/breadth-monitor/session-path/{day},
+  // paid), newest session held in the last five weekdays. HILO is the live list of names, H52 the 52-week drill lists.
+  { code: 'NHNL', label: 'New highs and lows counted through the session', group: 'Market',
+    market: { panel: 'NewHighsLows' } },
+  // DLST: the delisted names the site keeps charts for (GET /api/delisted/list, paid), sortable and searchable;
+  // `LEH DLST` is one name (GET /api/delisted/{sym}).
+  { code: 'DLST', label: 'Delisted stocks (the names the site keeps charts for)', group: 'Market',
+    ticker: { panel: 'Delisted' },
+    market: { panel: 'Delisted' } },
+  // ECOS: any economic series the econ service publishes, charted: a picker over GET /api/econ/catalog and GET
+  // /api/econ/series/{symbol} with a span (ECON_ENABLED, the chart-data gate). ECON is the fixed board of last prints.
+  // `ECOS USUNRATE 20Y`.
+  { code: 'ECOS', label: 'Chart any economic series (inflation, jobs, growth, housing, rates, money)', group: 'Market',
+    market: { panel: 'EconSeries', args: [{ kind: 'econSymbol', prop: 'symbol' }, { kind: 'chartSpan', prop: 'span' }] } },
 ]
 
 /** Other spellings of a registered code: `alias → code`. The parser answers an alias with the code
@@ -1191,6 +1218,17 @@ const FUNCTION_WORDS = {
   ERNSC: { example: 'ERNSC', keywords: ['earnings by sector', 'sector earnings', 'beat rate', 'beat rates', 'earnings beat rate',
     'earnings season by sector', 'season by sector', 'which sector is beating'],
     note: 'Only the stocks UCT holds earnings results for. A surprise within 0.5% either way is in line; a share or a median needs 5 reporters. One stock: NVDA ERX.' },
+  // the new-panels batch (2026-11-28)
+  CAP: { example: 'NVDA CAP', keywords: ['market cap history', 'market cap over time', 'company value over time', 'market cap chart'],
+    note: "Point in time: each day's SEC share counts valued at UCT's stored closes. A day that cannot be proven has no value. Spans: 1Y, 2Y, 5Y, 10Y, 20Y, HISTORY." },
+  CIQ: { example: 'NVDA CIQ', keywords: ['chart iq', 'pattern recognition', 'chart read', 'what is setting up'],
+    note: 'The Chart IQ engine read of the daily chart. Education only, not advice.' },
+  NHNL: { example: 'NHNL', keywords: ['new highs through the day', 'highs and lows count', 'intraday new highs', 'nh nl count'],
+    note: 'Live, provisional counts sampled about once a minute. The list of names: HILO.' },
+  DLST: { example: 'DLST', keywords: ['delisted', 'delisted stocks', 'dead stocks', 'delistings'],
+    note: 'One name: LEH DLST. Search the list by symbol, company or sector.' },
+  ECOS: { example: 'ECOS USUNRATE', keywords: ['economic series', 'economic chart', 'chart an economic series', 'macro chart', 'economic history'],
+    note: "Each series from its agency's own release, with the agency's notice. Spans: 1Y, 2Y, 5Y, 10Y, 20Y, HISTORY." },
 }
 for (const [code, w] of Object.entries(FUNCTION_WORDS)) {
   const f = BY_CODE[code]

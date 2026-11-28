@@ -202,13 +202,22 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify()) {
   let cancel = null
   // (review of #3052, G1) on a KEPT board the hidden re-render rides the board's ONE coalesced, input-quiet catch-up task
   const keptRun = () => { cancel = null; if (vis.state !== 'disposed' && boardHiddenNow(vis)) notify() }
+  // (2026-11-28, the 'stale' refusal) a pending hidden re-render can be run NOW, in the caller's task (flushCurrentNow)
+  const runNow = () => {
+    if (!cancel) return
+    cancel(); cancel = null
+    if (vis.state !== 'disposed') notify()
+  }
+  const pending = () => { let set = _pendingCurrent.get(vis); if (!set) { set = new Set(); _pendingCurrent.set(vis, set) } return set }
   const cb = (...args) => {
     // (review of #2918, LOW 1) a disposed slot (still mounted, about to go) schedules no idle re-render
     if (vis.state === 'disposed') return
     if (!boardHiddenNow(vis)) { notify(...args); return }
     if (cancel) return
     if (keptCurrentNow(vis)) { cancel = queueKeptCatchUp(vis, keptRun); return }
-    cancel = idleTask(() => { cancel = null; if (vis.state !== 'disposed') notify() })
+    const idleCancel = idleTask(() => { cancel = null; pending().delete(runNow); if (vis.state !== 'disposed') notify() })
+    cancel = () => { idleCancel(); pending().delete(runNow) }
+    pending().add(runNow)
   }
   const unVis = vis.subscribe(() => {
     if (!cancel) return
@@ -218,6 +227,22 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify()) {
     catchUp()
   })
   return { cb, stop: () => { unVis(); if (cancel) { cancel(); cancel = null } } }
+}
+
+// ⭐ (2026-11-28, the cloud sweep's 'stale' refusals: MEM50 NXJ 137 ms, ASH 45 ms) the hidden re-renders a CURRENT layer
+// has waiting for idle time, by layer handle (forwardWhileCurrent registers them while they wait)
+const _pendingCurrent = new WeakMap()
+/** Does the current layer `vis` have a hidden re-render waiting for idle time? */
+export function hasPendingCurrent(vis) { return !!vis && (_pendingCurrent.get(vis)?.size || 0) > 0 }
+/** Run the current layer's waiting hidden re-renders NOW, in the caller's task (wrap it in flushSync to have React
+ *  commit them before it returns). Returns how many ran. */
+export function flushCurrentNow(vis) {
+  const set = vis ? _pendingCurrent.get(vis) : null
+  if (!set || !set.size) return 0
+  const fns = [...set]
+  let n = 0
+  for (const fn of fns) { try { fn(); n++ } catch { /* one feed never stops the others */ } }
+  return n
 }
 
 /** The longest a kept-current board's opted-in feed waits for its idle catch-up (about once a second). */
