@@ -12,14 +12,19 @@ from datetime import datetime
 
 import orjson
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Cookie, Depends, Header, HTTPException, Query, Request
 from api.middleware.auth_middleware import get_current_user, require_admin
-from api.bars_auth import require_bars_access, bars_service_headers
+from api.bars_auth import require_bars_access, require_bars_access_on, bars_service_headers
 # ORJSONResponse: ~7-8x faster serialize than stdlib on the shared event loop +
 # NaN/Inf -> null (stdlib emits invalid `NaN` tokens that crash client JSON.parse).
 # Aliased as JSONResponse so the index-bars response and the 503 error paths below
 # upgrade with no call-site change. Matches api/services/bars_fetch.py.
 from fastapi.responses import ORJSONResponse as JSONResponse
+# ⭐ ONE SERIALIZATION PER ANSWER (2026-11-27): the serve core and its augment steps pass the
+# payload DICT along (`payload_of`, never `orjson.loads(response.body)`), and `_serve_bars_impl`
+# renders the finished answer once (`render_once`, Server-Timing `ser`). api/services/bars_payload.py.
+from api.services.bars_payload import PayloadResponse, payload_of as _payload_of, render_once as _render_once
+from api.services.bars_payload import dumps as _bars_payload_dumps
 
 from api.services.bars_fetch import (
     # Core fetch/cache functions (used by routes below)
@@ -155,7 +160,8 @@ def _fetch_already_running(response) -> bool:
     nothing anywhere" are different claims and only the first one is exempt.
     """
     try:
-        body = orjson.loads(bytes(getattr(response, "body", b"") or b"") or b"{}")
+        body = (_payload_of(response) if isinstance(response, PayloadResponse)
+                else orjson.loads(bytes(getattr(response, "body", b"") or b"") or b"{}"))
     except Exception:  # noqa: BLE001 — an unreadable body proves nothing either way
         return False
     return body.get("warming") is True or body.get("error") == "warming"
@@ -650,16 +656,102 @@ def get_today_pack(_access: dict = Depends(require_bars_access)):
     return out
 
 
+# ⛔ (2026-11-25, scale and reliability) /api/bars NEVER HOLDS THE DEFAULT POOL, AND WARMS NEVER TAKE THE INTERACTIVE
+# SHARE. The route's thread hops (the sync `require_bars_access` dependency and the sync serve) went through anyio's
+# DEFAULT limiter, shared by EVERY sync route on the pod (auth, notebook, screener...; 64 tokens on the web, `main.py`
+# sets `total_tokens`). A flood of chart warms, each waiting on a provider fetch, could hold all of it, and an
+# interactive chart ask and any unrelated route queued behind it (#2741 measured the same queue on /api/bars-history).
+# Now the route has its own limiters, one set per event loop, three lanes:
+#   * interactive serves (BARS_THREADS);
+#   * warms (`warm=1`, BARS_WARM_THREADS): a warm's gate hop and its serve wait only behind warms;
+#   * the QUICK lane (BARS_QUICK_THREADS): an interactive ask's gate hop and the tier-down shed check
+#     (`_tier_down_cold_tail`), cheap reads that never wait behind a serve (review of #2752, MEDIUM-1: with the tier
+#     down every ask serves locally, the interactive lane fills with provider fetches, and the fast shed that exists
+#     for exactly that moment queued behind them).
+# ⛔ (review of #2752, HIGH-1) THE WARM LANE IS WIDER THAN THE WARM-SERVE SLOTS (`bars_fetch._WARM_SERVE_MAX`), never
+# equal. The serve's warm path takes a slot without blocking and, when every slot is held, serves a cheap cache hit or
+# sheds a fast 503 the client retries. With the lane equal to the slots, the warms holding the slots held every warm
+# thread too: the cache-hit and shed branches could never run, and the 7th warm (the instant list warm at the open
+# included) queued behind six provider fetches. Derived from the slots, so the two cannot drift back together.
+# This tier only: bars-api serves `serve_bars_http` from its own route on its own pool (see the PR's deploy note).
+# Server-Timing carries the wait (`bars-wait`, ms: the gate's hop plus the serve's). Rail: tests/test_bars_own_pool.py.
+BARS_THREADS = max(2, int(os.environ.get("BARS_THREADS", "24") or 24))
+BARS_WARM_THREADS = max(_bars_fetch._WARM_SERVE_MAX + 1, min(BARS_THREADS - 1, int(
+    os.environ.get("BARS_WARM_THREADS", "") or (_bars_fetch._WARM_SERVE_MAX + 4))))
+BARS_QUICK_THREADS = max(1, int(os.environ.get("BARS_QUICK_THREADS", "8") or 8))
+QUICK = "quick"
+_bars_limiters = __import__("weakref").WeakKeyDictionary()
+
+
+def _bars_limiter(lane):
+    """This route's own limiter for a lane (one set per event loop): QUICK, a warm (truthy) or an interactive ask."""
+    import asyncio as _asyncio
+    import anyio as _anyio
+    loop = _asyncio.get_running_loop()
+    lanes = _bars_limiters.get(loop)
+    if lanes is None:
+        lanes = _bars_limiters[loop] = (_anyio.CapacityLimiter(BARS_THREADS), _anyio.CapacityLimiter(BARS_WARM_THREADS),
+                                        _anyio.CapacityLimiter(BARS_QUICK_THREADS))
+    return lanes[2] if lane == QUICK else (lanes[1] if lane else lanes[0])
+
+
+async def _bars_thread(lane, fn, *args, **kwargs):
+    """`fn(*args, **kwargs)` on the route's own limiter for `lane`: (its result, the ms it waited for a thread)."""
+    import anyio as _anyio
+    t0 = _time.perf_counter()
+    waited = [0.0]
+
+    def run():
+        waited[0] = (_time.perf_counter() - t0) * 1000.0
+        return fn(*args, **kwargs)
+    out = await _anyio.to_thread.run_sync(run, limiter=_bars_limiter(lane))
+    return out, waited[0]
+
+
+def _is_warm_request(request) -> bool:
+    try:
+        return (request.query_params.get("warm") or "") == "1"
+    except Exception:
+        return False
+
+
+def _bars_gate_limiter(request):
+    """The gate's hop: a warm's on the warm lane (it waits only behind warms), an interactive ask's on the QUICK lane
+    (never behind a serve)."""
+    return _bars_limiter(True if _is_warm_request(request) else QUICK)
+
+
+def _note_gate_wait(request, ms: float):
+    request.state.bars_wait_ms = ms           # read by get_bars for Server-Timing `bars-wait`
+
+
+# `require_bars_access` on /api/bars' own lanes. Built by `bars_auth.require_bars_access_on`, never by hand: the factory
+# calls the gate itself in a thread on the lane it is given, and the auth auditors recognise its products by identity.
+require_bars_access_bars = require_bars_access_on(_bars_gate_limiter, "require_bars_access_bars", on_wait=_note_gate_wait)
+
+
+def _stamp_bars_wait(resp, ms: float):
+    """Add `bars-wait;dur=<ms>` to the response's Server-Timing (the thread waits this request paid)."""
+    try:
+        entry = f"bars-wait;dur={ms:.1f}"
+        st = resp.headers.get("server-timing")
+        resp.headers["server-timing"] = f"{st}, {entry}" if st else entry
+    except Exception:
+        pass
+    return resp
+
+
 @router.get("/api/bars/{ticker}")
 async def get_bars(
     ticker: str,
-    _access: dict = Depends(require_bars_access),
+    _access: dict = Depends(require_bars_access_bars),
     tf: str = Query(default="D", description="Timeframe: 1, 5, 15, 30, 60, D, W, M"),
     bars: int = Query(default=200, ge=1, le=60000, description="Max bars to return"),
     since: str = Query(default="", description="Return only bars with t > since (browser delta sync)"),
     to: str = Query(default="", description="Return bars ending at this date (YYYY-MM-DD) — replay pre-cutoff window"),
     warm: int = Query(default=0, description="1 = best-effort background warm (skips the provider fetch when the pod is busy, so it can't starve a real chart request)"),
     session: str = Query(default="", description="Chart session: 'rth' | 'eth' (intraday only). eth on tf=60 serves TradingView's extended 60m grid (clock hours); tail_status is judged against this session. Absent = legacy behaviour."),
+    request: Request = None,
 ):
     """HTTP route → the dedicated bars-serving tier (Path B Phase 2) or the local
     `serve_bars` core.
@@ -680,10 +772,12 @@ async def get_bars(
     # a pair back here with 501) and never the stock/index serve below. `serves` is False for
     # every other symbol and for everyone while the switch is off, so they fall through
     # to exactly the lines that follow.
+    _warm = isinstance(warm, int) and warm == 1
+    _gate_ms = float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0)
     from api.routers import crypto as _crypto
     if _crypto.serves(ticker, _access):
-        from starlette.concurrency import run_in_threadpool as _pair_pool
-        return await _pair_pool(_crypto.pair_bars_response, ticker, tf, bars, since, to)
+        _resp, _ms = await _bars_thread(_warm, _crypto.pair_bars_response, ticker, tf, bars, since, to)
+        return _stamp_bars_wait(_resp, _gate_ms + _ms)
     origin = os.environ.get("BARS_ORIGIN_URL", "").rstrip("/")
     if origin and _bars_proxy_should_route(ticker, warm):
         try:
@@ -693,16 +787,17 @@ async def get_bars(
         except Exception:
             # tier unreachable/slow/error → fall through to local serve (today's path), EXCEPT an intraday
             # read whose local tail is cold-stale: see `_tier_down_cold_tail`.
-            from starlette.concurrency import run_in_threadpool as _shed_pool
-            _shed = await _shed_pool(_tier_down_cold_tail, ticker, tf, to)
+            _shed, _ms = await _bars_thread(QUICK, _tier_down_cold_tail, ticker, tf, to)   # never behind a serve
+            _gate_ms += _ms
             if _shed is not None:
-                return _shed
+                return _stamp_bars_wait(_shed, _gate_ms)
     # Local serve is SYNC (SQLite/provider I/O) → run it in the threadpool so it never
     # blocks the event loop (this route is async now for the proxy path). Behaviourally
     # identical to the pre-Phase-2 sync route, which FastAPI also ran in the threadpool.
-    from starlette.concurrency import run_in_threadpool
-    return await run_in_threadpool(serve_bars_http, ticker, tf, bars, since, to, warm,
-                                   *((session,) if session else ()))
+    # (2026-11-25) ...on this route's OWN limiter, a warm on the smaller warm share (see BARS_THREADS).
+    _resp, _ms = await _bars_thread(_warm, serve_bars_http, ticker, tf, bars, since, to, warm,
+                                    *((session,) if session else ()))
+    return _stamp_bars_wait(_resp, _gate_ms + _ms)
 
 
 @router.get("/api/adjustment-basis/{ticker}")
@@ -775,7 +870,7 @@ def _augment_daily_with_today(response, ticker: str):
         append today's bar.
     """
     try:
-        payload = orjson.loads(response.body)
+        payload = _payload_of(response)
     except Exception:
         return response
     bars = payload.get("bars")
@@ -834,7 +929,7 @@ def _augment_daily_with_today(response, ticker: str):
         except Exception:                                          # noqa: BLE001
             pass  # a shape surprise must never block a good serve
     payload["bars"] = bars + [today_bar]
-    return JSONResponse(content=payload, status_code=getattr(response, "status_code", 200))
+    return PayloadResponse(content=payload, status_code=getattr(response, "status_code", 200))
 
 
 def _augment_index_daily_with_today(response, ticker: str, now: float | None = None):
@@ -843,7 +938,7 @@ def _augment_index_daily_with_today(response, ticker: str, now: float | None = N
     regular session; none before the open, on a day with no session, or from a stale or
     proxied 5m series). Returns the original response on ANY problem."""
     try:
-        payload = orjson.loads(response.body)
+        payload = _payload_of(response)
     except Exception:
         return response
     if not isinstance(payload, dict) or not isinstance(payload.get("bars"), list):
@@ -853,7 +948,7 @@ def _augment_index_daily_with_today(response, ticker: str, now: float | None = N
     if out is None:
         return response
     payload["bars"] = out
-    return JSONResponse(content=payload, status_code=getattr(response, "status_code", 200))
+    return PayloadResponse(content=payload, status_code=getattr(response, "status_code", 200))
 
 
 _INTRADAY_TFS = ("1", "5", "15", "30", "60")
@@ -869,7 +964,7 @@ def _augment_with_tail_status(response, ticker: str, tf: str, session: str | Non
     tail IS the store's). ⛔ A terminal ``no_data`` answer is left exactly as it is —
     Problem B's contract is untouched."""
     try:
-        payload = orjson.loads(response.body)
+        payload = _payload_of(response)
     except Exception:
         return response
     if not isinstance(payload, dict) or payload.get("no_data") or payload.get("error"):
@@ -879,7 +974,7 @@ def _augment_with_tail_status(response, ticker: str, tf: str, session: str | Non
     headers = _apply_tail_status(payload, ticker, tf, session)
     if headers is None:
         return response
-    out = JSONResponse(content=payload, status_code=getattr(response, "status_code", 200))
+    out = PayloadResponse(content=payload, status_code=getattr(response, "status_code", 200))
     for k, v in headers.items():
         out.headers[k] = v
     return out
@@ -891,6 +986,8 @@ def _apply_tail_status(payload: dict, ticker: str, tf: str, session: str | None 
     headers to add, or None when there is no tail to judge (an empty full answer).
     `contract_vt`: the proof the bar contract attached to THIS payload (judged as is)."""
     rows = payload.get("bars")
+    # the since path served a stale store whose repair has not landed (bars_fetch `_get_bars_since_response`)
+    pending = bool(payload.pop("tail_pending", False))
     if payload.get("delta"):
         from api.services import bars_sqlite as _bs
         tail = _bs.get_last_ts(ticker.upper(), tf)
@@ -911,11 +1008,32 @@ def _apply_tail_status(payload: dict, ticker: str, tf: str, session: str | None 
               else _bars_fetch.intraday_tail_status(ticker, tf, tail))
     payload["tail_status"] = st["tail_status"]
     payload["verified_through"] = st["verified_through"]
+    # ⭐ A PENDING TAIL IS NEVER `current` (2026-11-24): the one-bucket tolerance is for a name with no print in the newest
+    # bucket, not for a store this answer knows is stale. A provider-`verified` tail stays verified.
+    # ⭐ NOR IS AN UNPROVEN ONE, on ANY answer — full, since= and to= alike (2026-11-25): a tail one bucket short is
+    # `current` only when `verified_through` reaches the end of the newest closed bucket (`tolerance_unproven`,
+    # `intraday_tail_status`). Without that proof "the name printed nothing" and "the store has not landed it yet" read
+    # the same, and the client painted 1m charts one closed bar short at the open. A tail AT the frontier needs no proof.
+    if st["tail_status"] == "current" and (pending or st.get("tolerance_unproven")):
+        payload["tail_status"] = "unverified"
     headers = {}
-    if st["tail_status"] == "unverified":
-        payload["retry_after"] = 3
-        headers["Retry-After"] = "3"
+    if payload["tail_status"] == "unverified":
+        ra = _tail_retry_after_s()
+        payload["retry_after"] = ra
+        headers["Retry-After"] = str(ra)
     return headers
+
+
+#: The `unverified` re-poll: 3 s plus 0-2 s of jitter (review #2732, 2026-11-25). At the open every chart whose tail is
+#: one short is told to come back; a fixed 3 s lines those polls up into synchronized bursts. ⛔ The floor stays 3 s,
+#: >= `bars_fetch.TAIL_PROOF_LAG_S`, so the retry can always heal a tail the provider has published.
+_TAIL_RETRY_AFTER_MIN_S = 3
+_TAIL_RETRY_AFTER_JITTER_S = 2
+
+
+def _tail_retry_after_s() -> int:
+    import random
+    return _TAIL_RETRY_AFTER_MIN_S + random.randint(0, _TAIL_RETRY_AFTER_JITTER_S)
 
 
 def _since_key(since, tf: str):
@@ -944,7 +1062,7 @@ def _augment_with_contract(response, ticker: str, tf: str, session: str | None, 
     hole repair last changed held history, `index_bars.repair_rth_holes`) and the contract,
     which reads only bars.db, has none for it: the answer's own value stands."""
     try:
-        payload = orjson.loads(response.body)
+        payload = _payload_of(response)
     except Exception:
         return response
     if not isinstance(payload, dict) or payload.get("no_data") or payload.get("error"):
@@ -978,7 +1096,8 @@ def _augment_with_contract(response, ticker: str, tf: str, session: str | None, 
                 headers = _apply_tail_status(payload, ticker, tf, session) or {}
         except Exception:
             headers = {}
-    out = JSONResponse(content=payload, status_code=getattr(response, "status_code", 200))
+    payload.pop("tail_pending", None)      # the since path's marker is the router's to read, never a client's
+    out = PayloadResponse(content=payload, status_code=getattr(response, "status_code", 200))
     for h in ("retry-after", "x-bars-shed"):
         if h in response.headers:
             out.headers[h] = response.headers[h]
@@ -1016,7 +1135,7 @@ def _augment_with_bar_close_state(response, tf: str):
     because a decorative field could not be computed.
     """
     try:
-        payload = orjson.loads(response.body)
+        payload = _payload_of(response)
     except Exception:
         return response
     rows = payload.get("bars")
@@ -1061,7 +1180,7 @@ def _augment_with_bar_close_state(response, tf: str):
     except Exception:
         return response
     payload["newest_bar_is_forming"] = state
-    return JSONResponse(content=payload,
+    return PayloadResponse(content=payload,
                         status_code=getattr(response, "status_code", 200))
 
 
@@ -1132,6 +1251,90 @@ def _carry_headers(new, old):
     return new
 
 
+#: Set by `_serve_eth_hourly` around its 15m read: that answer is an input, read as a dict,
+#: so `_serve_bars_impl` leaves it unrendered. Thread-local: each serve runs on its own thread.
+_render_state = _threading.local()
+
+
+def _unencodable_fields(payload) -> list:
+    """The top-level keys of `payload` orjson cannot encode (never raises)."""
+    if not isinstance(payload, dict):
+        return []
+    bad = []
+    for k, v in payload.items():
+        try:
+            _bars_payload_dumps(v)
+        except Exception:                  # noqa: BLE001
+            bad.append(k)
+    return bad
+
+
+def _step_that_added(stages, key, upto: int) -> str:
+    """Label of the first stage (<= `upto`) whose payload carries `key` unencodable."""
+    for label, resp in stages[:upto + 1]:
+        p = getattr(resp, "payload", None)
+        if isinstance(p, dict) and key in _unencodable_fields({key: p.get(key)}) and key in p:
+            return label
+    return stages[upto][0]
+
+
+def _render_finished(stages, ticker: str, tf: str, append_timing: bool = True):
+    """Serialize a finished answer ONCE and return `(response, ms)`.
+
+    `stages` = [(label, response), ...]: the serve branch's answer, then the answer after
+    each augment step that changed it. ⛔ A FIELD ORJSON CANNOT ENCODE MUST NOT COST THE
+    ANSWER (review of #2949). With one serialization at the end, a bad value an augment
+    added surfaced here, inside the outer try, and turned the whole chart into the
+    OUTER-CRASH 503; under the old render-per-step path the step that added it failed in
+    its own `try` and the answer went out without it. So when the answer cannot be encoded:
+      * a bad top-level FIELD (`newest_bar_is_forming`, a contract field...) is dropped from
+        the answer, named in the log with the step that added it; the rest is served;
+      * bad `bars` (a step appended an unencodable bar) drops that STEP: the stage before
+        it is rendered instead (and so on back);
+      * nothing renderable at all (the serve branch's own payload is bad) answers what the
+        serve core's crash path answers: the transient 503.
+    A deferred render (`_serve_eth_hourly`'s 15m input) returns the last stage untouched."""
+    if getattr(_render_state, "defer", False):
+        return stages[-1][1], None
+    for i in range(len(stages) - 1, -1, -1):
+        label, resp = stages[i]
+        for attempt in (0, 1):
+            try:
+                ms = _render_once(resp)
+            except Exception as e:         # noqa: BLE001
+                payload = getattr(resp, "payload", None)
+                bad = _unencodable_fields(payload)
+                if attempt == 0 and bad and "bars" not in bad:
+                    _bars_log.error(
+                        "[bars] answer not encodable %s tf=%s (%s: %s): dropping field(s) %s",
+                        ticker, tf, type(e).__name__, e,
+                        ", ".join(f"{k!r} (added by {_step_that_added(stages, k, i)!r})" for k in bad))
+                    keep = {k: v for k, v in payload.items() if k not in bad}
+                    resp = _carry_headers_all(
+                        PayloadResponse(content=keep, status_code=resp.status_code), resp)
+                    continue
+                nxt = f"falling back to step {stages[i - 1][0]!r}" if i else "answering transient"
+                _bars_log.error(
+                    "[bars] answer not encodable %s tf=%s: step %r (%s: %s; fields %s); %s",
+                    ticker, tf, label, type(e).__name__, e, bad or "<payload>", nxt)
+                resp = None
+                break
+            if ms is not None and append_timing:
+                entry = f"ser;dur={ms:.1f}"
+                st = resp.headers.get("server-timing")
+                resp.headers["server-timing"] = f"{st}, {entry}" if st else entry
+            return resp, ms
+    return _fault_response(ticker, tf, "transient"), None
+
+
+def _carry_headers_all(new, old):
+    """Every header of `old` onto `new`, except the body's own (length, type)."""
+    for k, v in old.headers.items():
+        if k not in ("content-length", "content-type"):
+            new.headers[k] = v
+    return new
+
+
 def _serve_eth_hourly(ticker: str, bars: int, since: str, to: str, warm: int):
     """tf=60 on the ETH (clock-hour) grid, from the 15m serve. See the block above."""
     since15 = ""
@@ -1146,13 +1349,19 @@ def _serve_eth_hourly(ticker: str, bars: int, since: str, to: str, warm: int):
         except (TypeError, ValueError):
             since15 = since
     n15 = _eth_src_count(bars)
-    resp = _serve_bars_impl(ticker, "15", n15, since15, to, warm, session="eth")
+    # The 15m answer is an input here, not an answer: it is left unrendered and its dict is
+    # read directly (`_defer_render`); only the 60m answer built below is serialized.
+    _render_state.defer = True
     try:
-        payload = orjson.loads(resp.body)
+        resp = _serve_bars_impl(ticker, "15", n15, since15, to, warm, session="eth")
+    finally:
+        _render_state.defer = False
+    try:
+        payload = _payload_of(resp)
     except Exception:
-        return resp
+        return _render_finished([("eth-15m", resp)], ticker, "60")[0]
     if not isinstance(payload, dict):
-        return resp
+        return _render_finished([("eth-15m", resp)], ticker, "60")[0]
     payload["tf"] = "60"
     payload["session"] = "eth"
     # A cash index's 15m hole-repair record (`index_bars._repair_fields`) names 15m buckets and
@@ -1192,13 +1401,20 @@ def _serve_eth_hourly(ticker: str, bars: int, since: str, to: str, warm: int):
             for k in ("complete_through", "developing"):
                 payload[k] = None
     out_resp = _carry_headers(
-        JSONResponse(content=payload, status_code=getattr(resp, "status_code", 200)), resp)
+        PayloadResponse(content=payload, status_code=getattr(resp, "status_code", 200)), resp)
+    stages = [("eth-60", out_resp)]
     if getattr(resp, "status_code", 200) == 200 and payload.get("bars"):
         try:
             out_resp = _carry_headers(_augment_with_bar_close_state(out_resp, "60"), out_resp)
+            if out_resp is not stages[-1][1]:
+                stages.append(("bar_close_state", out_resp))
         except Exception:                  # noqa: BLE001
             pass
-    return out_resp
+    return _render_finished(stages, ticker, "60")[0]
+
+
+# An answer whose server time passes this many ms is logged with its phases (`[bars-slow]`, _serve_bars_impl).
+SLOW_BARS_LOG_MS = 500
 
 
 def serve_bars_http(ticker, tf, bars=200, since="", to="", warm=0, session=""):
@@ -1245,6 +1461,11 @@ def _serve_bars_impl(
     # (index/breadth were intercepted before the tier-marking functions) can't report
     # a STALE label carried over from a previous request on this same anyio thread.
     _mark_serve("entry")
+    # ⛔ (2026-11-27) ...and the PHASE MARKS with it. `_time_reset` ran only inside
+    # `_get_bars_inner`, so a branch that never enters it (delisted, breadth, index...)
+    # emitted the PREVIOUS request's `get_bars;dur=` marks from this reused thread: CPRX's
+    # empty intraday answer carried a live serve's 39 ms phases and read as a cache hit.
+    _bars_fetch._time_reset()
     response = None
     crashed = False
     # Path classification for the "server-include today's daily bar" append
@@ -1304,15 +1525,15 @@ def _serve_bars_impl(
                 # Coarse label now; build_breadth_bars refines it to breadth-cache vs
                 # breadth-build once the bars-layer cache lands (Phase 2).
                 _mark_serve("breadth")
-                response = JSONResponse(content=_breadth_syms.build_breadth_bars(ticker, tf, bars))
+                response = PayloadResponse(content=_breadth_syms.build_breadth_bars(ticker, tf, bars))
             elif _is_mkt_ind:
                 from api.services.market_indicators import series as _mseries
                 _mark_serve("market-indicator")
-                response = JSONResponse(content=_mseries.build_bars(ticker, tf, bars))
+                response = PayloadResponse(content=_mseries.build_bars(ticker, tf, bars))
             elif _is_seed:
                 from api.services import pine_seed_store as _seeds
                 _mark_serve("pine-seed")
-                response = JSONResponse(content=_seeds.build_bars(ticker, tf, bars))
+                response = PayloadResponse(content=_seeds.build_bars(ticker, tf, bars))
             elif _drec:
                 from api.services.bars_fetch import _get_delisted_bars_response
                 # serve_as=ticker keeps a bare aliased symbol (e.g. "BSC") consistent with
@@ -1333,7 +1554,7 @@ def _serve_bars_impl(
                     except ValueError:
                         since_int = None
                 data = fetch_index_bars(ticker, tf, bars, since_int)
-                response = JSONResponse(content=data)
+                response = PayloadResponse(content=data)
             elif to:
                 # Replay pre-cutoff window: bars ENDING AT `to`, served fast from SQLite.
                 response = _get_bars_to_response(ticker, tf, bars, to, warm=bool(warm))
@@ -1439,6 +1660,15 @@ def _serve_bars_impl(
                       "200 no_data instead of another warming 503", ticker, tf)
             response = _no_data_response(ticker, tf, reason="no_provider_data")
 
+        # Each augment below that changes the answer adds a stage: a field one of them adds
+        # that cannot be encoded drops THAT step at render time (`_render_finished`).
+        _stages = [("serve", response)]
+
+        def _stage(label, resp):
+            if resp is not _stages[-1][1]:
+                _stages.append((label, resp))
+            return resp
+
         # ── SERVER-INCLUDE TODAY'S DEVELOPING DAILY BAR (equity/ETF only) ────
         # The sealed daily history from the fetch/cache paths ends at the last
         # CLOSED session; today's forming daily bar is otherwise a SEPARATE
@@ -1456,7 +1686,7 @@ def _serve_bars_impl(
                 and not is_index(ticker)
                 and getattr(response, "status_code", 200) == 200):
             try:
-                response = _augment_daily_with_today(response, ticker)
+                response = _stage("daily_today", _augment_daily_with_today(response, ticker))
             except Exception:
                 pass  # never let the developing-bar append break a real serve
 
@@ -1466,7 +1696,7 @@ def _serve_bars_impl(
         if (tf == "D" and not to and is_index(ticker)
                 and getattr(response, "status_code", 200) == 200):
             try:
-                response = _augment_index_daily_with_today(response, ticker)
+                response = _stage("index_today", _augment_index_daily_with_today(response, ticker))
             except Exception:
                 pass  # never let the developing-bar append break a real serve
 
@@ -1475,7 +1705,7 @@ def _serve_bars_impl(
         # actually see last. Additive: a field appears, nothing changes shape.
         if getattr(response, "status_code", 200) == 200:
             try:
-                response = _augment_with_bar_close_state(response, tf)
+                response = _stage("bar_close_state", _augment_with_bar_close_state(response, tf))
             except Exception:
                 pass  # a decorative field must never break a chart serve
 
@@ -1490,17 +1720,22 @@ def _serve_bars_impl(
             _live_equity = (not _is_breadth and not _is_mkt_ind and not _is_seed
                             and _drec is None and not is_index(ticker))
             try:
-                response = _augment_with_contract(
+                response = _stage("contract", _augment_with_contract(
                     response, ticker, tf, session,
                     store_backed=_live_equity and get_serve_layer() != "yf-only",
                     tail_status=(_live_equity and not to), to=bool(to), meta=_meta_pre,
-                    since_key=_since_key(since, tf), own_history_rev=is_index(ticker))
+                    since_key=_since_key(since, tf), own_history_rev=is_index(ticker)))
             except Exception:
                 pass
 
         # Bars data must never be served from a stale browser/CDN cache. Server-side
         # caching (memory + SQLite + disk) handles correctness; HTTP-layer caching
         # would re-introduce phantom OHLC bars after a corruption fix ships.
+        # ⭐ THE ONE SERIALIZATION of this answer (bars_payload): every step above passed the
+        # dict along. Before `bars;dur` is read, so `dur` still covers the whole serve, and
+        # reported on its own as `ser`. An ETH 60m read defers it (`_serve_eth_hourly`). An
+        # unencodable field drops the step that added it (`_render_finished`).
+        response, _ser_ms = _render_finished(_stages, ticker, tf, append_timing=False)
         response.headers["Cache-Control"] = "no-store, must-revalidate"
         response.headers["Pragma"] = "no-cache"
         # Server-Timing: expose server-compute ms + which cache tier served, so
@@ -1518,7 +1753,14 @@ def _serve_bars_impl(
                     _st += f', {_lbl};dur={_ms:.1f}'
             except Exception:
                 pass
+            if _ser_ms is not None:
+                _st += f', ser;dur={_ser_ms:.1f}'
             response.headers["Server-Timing"] = _st
+            # ⭐ (2026-11-27) A SLOW ANSWER NAMES ITSELF. A cold D2000 took 5.1 s on production and nothing on the pod
+            # recorded why (only uvicorn's access line, aged out of `railway logs` within the hour). Any answer whose
+            # server time passes SLOW_BARS_LOG_MS is logged with its key and every phase, so the next one can be read.
+            if _dur_ms > SLOW_BARS_LOG_MS:
+                _log.warning(f"[bars-slow] {str(ticker)[:16]} tf={tf} bars={bars} since={bool(since)} to={bool(to)} {_st}")
         except Exception:
             pass
         return response
@@ -1557,7 +1799,17 @@ def _serve_bars_impl(
 # self-healing cache header. v1 scope: D/W/M with date-string timestamps (the deep-history
 # payloads that benefit most). Anything else (intraday, unix-ts index series, or a
 # non-200) falls back to `no-store` so it is never edge-cached — safe by construction.
-_HISTORY_LOGIC_VERSION = "1"   # bump to invalidate every cached history URL at once
+#: the body's `version` logic id. ⛔⛔ (review of #3053, H1) "1" stays the answer while the partial rule is OFF: an
+#: unconditional bump changed every sealed answer's body at deploy for a rule that was not running. With
+#: BARS_HISTORY_PARTIAL_UNTIL_DEEP_ENABLED=1 (read per request) the version is `_HISTORY_LOGIC_VERSION_PARTIAL` and
+#: carries the served FIRST bar (`2.<first>.<last_sealed>`), so a store that later reaches deeper answers a new version.
+#: ⚠️ `version` is a BODY field: the edge keys on the URL (tf, bars, d), so a cached copy rolls with `d`.
+_HISTORY_LOGIC_VERSION = "1"
+_HISTORY_LOGIC_VERSION_PARTIAL = "2"
+
+
+def _partial_rule_on() -> bool:
+    return os.environ.get("BARS_HISTORY_PARTIAL_UNTIL_DEEP_ENABLED") == "1"
 
 
 def _period_start_iso(tf: str) -> str:
@@ -1602,8 +1854,51 @@ def _is_iso_date(t) -> bool:
     return isinstance(t, str) and len(t) == 10 and t[4] == "-" and t[7] == "-"
 
 
+def _history_known_complete(sym: str, tf: str) -> bool:
+    """Is the STORED (sym, tf) history known to reach the series' start, so a sealed answer may be cached as whole?
+    True when the deep graft has landed (`deep_history_warm._already_deep`: a bar before the vendor's floor, or a
+    post-floor series holding the full deep target), when the worker's deep warm PERSISTED that the series starts at
+    (or before) its stored first bar (`history_complete`: "complete but short", a young listing; survives a restart),
+    or when the stored first bar is the listing itself: within a week of the listing date in `bars_sanitize`'s CACHED
+    corporate-action metadata (read only; a cold miss schedules its warm and reads as unknown). Anything else,
+    including a series pinned to the vendor's floor (never grafted), is NOT known complete. A failed read is not known
+    complete either."""
+    try:
+        from datetime import timedelta
+        from api.services import deep_history_warm as _dhw
+        if _dhw._already_deep(sym, tf):
+            return True
+        first = _bars_fetch._sqlite.get_first_ts(sym, tf)
+        if first is None or _dhw._floor_pinned(sym, tf):
+            return False
+        from api.services import bars_sanitize as _bsan, history_complete as _hc
+        s0 = str(int(first))
+        first_d = datetime(int(s0[:4]), int(s0[4:6]), int(s0[6:])).date()
+        ipo = str((_bsan._meta_cached(sym) or {}).get("ipo") or "")[:10]
+        if _is_iso_date(ipo):
+            # ⛔ (review of #3053, M2b) a known listing date OUTRANKS a proof: a store whose first bar is more than a week
+            # after the listing is shallow, whatever a (clean but empty) vendor answer once proved.
+            return first_d <= (datetime.strptime(ipo, "%Y-%m-%d").date() + timedelta(days=7))
+        proven = _hc.proven_first(sym, tf)            # None when absent or past its TTL
+        return proven is not None and int(first) <= proven
+    except Exception:                      # noqa: BLE001 — unknown is not complete
+        return False
+
+
+def _kick_history_backfill(sym: str, tf: str) -> None:
+    """Start the bounded, deduped deep warm for (sym, tf), on the WORKER only: the web pod never warms bars (the
+    2026-08-31 OOM class). `kick_history_deep_warm`: the deep-fill semaphore, its marker set only once a slot is held,
+    `warm_ticker_deep` for D, W AND M, and the persisted proof when the provider's answer proves the series' start."""
+    if os.environ.get("WORKER_ENABLED") != "1":
+        return
+    try:
+        _bars_fetch.kick_history_deep_warm(sym, tf)
+    except Exception:                      # noqa: BLE001 — a warm never breaks a read
+        pass
+
+
 def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
-                       v: str = "", d: str = "", if_none_match: str = ""):
+                       v: str = "", d: str = "", if_none_match: str = "", partial: bool = False):
     """Core serving logic for edge-cacheable SEALED history — SHARED by the web route
     (below) and the WORKER's origin route (worker_main._build_app). It reads only what is
     already stored in THIS process's bars.db (the worker's DEEP db when called there, the
@@ -1659,8 +1954,18 @@ def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
                 "note": "index history not served by /api/bars-history",
             }))
         else:
-            rows = _bars_fetch._sqlite.get_bars(sym, tfu, bars)   # PURE read — no fetch, no write
+            # PURE read — no fetch, no write; cut at an unproven gap like /api/bars (`read_newest`)
+            rows = _bars_fetch.read_newest(sym, tfu, bars)
             all_bars = _fmt_sqlite_bars(rows, tfu, sym) if rows else []
+            # ⛔⛔ (2026-11-28) A SHALLOW STORE IS NOT A WHOLE HISTORY. An un-warmed symbol "serves whatever depth is
+            # stored", and that answer was stamped sealed + immutable for a year: the client held a short D/W/M
+            # history as the complete one (a short chart; `historyComplete` read complete). Until the store is KNOWN
+            # to reach the series' start the answer is `partial` (no-store, marked), and the worker starts its backfill.
+            # ⛔ (review of #3053) BEHIND A FLAG until the proof backfill (`history_proof_backfill`) has proven >= 99% of
+            # the stored series: unproven, a young listing would answer partial (and be re-asked) until its own warm.
+            if not partial and _partial_rule_on() and not _history_known_complete(sym, tfu):
+                partial = True
+                _kick_history_backfill(sym, tfu)
     except Exception:
         return _no_store(JSONResponse(content={"ticker": sym, "tf": tfu, "bars": [], "sealed": False}))
 
@@ -1672,13 +1977,29 @@ def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
     cutoff = _period_start_iso(tfu)
     sealed = [b for b in all_bars if _is_iso_date(b.get("t")) and b["t"] < cutoff]
     last_sealed = sealed[-1]["t"] if sealed else ""
-    version = f"{_HISTORY_LOGIC_VERSION}.{last_sealed}"
+    if _partial_rule_on():
+        version = f"{_HISTORY_LOGIC_VERSION_PARTIAL}.{sealed[0]['t'] if sealed else ''}.{last_sealed}"
+    else:
+        version = f"{_HISTORY_LOGIC_VERSION}.{last_sealed}"
 
-    out = JSONResponse(content={
+    payload = {
         "ticker": sym,
         "tf": tfu, "bars": sealed, "sealed": True,
         "version": version, "last_sealed": last_sealed, "count": len(sealed),
-    })
+    }
+    if partial:
+        payload["partial"] = True
+    out = JSONResponse(content=payload)
+    if partial:
+        # ⛔⛔ THE WEB'S OWN FALLBACK IS NEVER CACHED (2026-11-28). `partial` = the deep origin did not answer and this
+        # is the WEB pod's store, which may be shallower than the deep one. Stamped like a deep answer it carried
+        # `immutable` for a year under the very URL the deep history lives at, so the edge and every browser that saw
+        # it would have kept the short history until the next sealed day. `no-store` and a marked body instead: the
+        # next ask goes back to the origin. Rail: tests/test_bars_history_origin_fast.py.
+        out.headers["Cache-Control"] = "no-store"
+        out.headers["X-Bars-History"] = "partial"
+        out.headers["Server-Timing"] = f'bars;desc="history-fallback";dur={len(sealed)}'
+        return out
     # Cache policy:
     #  • d matches the CURRENT sealed boundary  → IMMUTABLE, ~1 year. Safe because the date
     #    makes each day's URL unique: when a new trading day seals, the client (and the
@@ -1728,6 +2049,79 @@ def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
 _bars_history_proxy_client = None
 
 
+#: ⛔⛔ (2026-11-28) THE DEEP-HISTORY PROXY'S CIRCUIT BREAKER. With a hung worker every /api/bars-history request held a
+#: web connection for up to httpx's 15 s read on the one shared AsyncClient (100-connection pool) before falling back
+#: to the shallow store on the route's 8-thread limiter; at 500 members' retries (~17 req/s) the pool saturates. After a
+#: proxy failure or timeout the proxy is SKIPPED for this many seconds: requests answer the shallow store at once
+#: (still `partial`, never cached). Then ONE request probes (half-open): success closes it, failure re-opens it.
+HISTORY_PROXY_BREAKER_SECONDS = float(os.environ.get("BARS_HISTORY_PROXY_BREAKER_SECONDS", "20"))
+#: (review of #3067) CONSECUTIVE failures that open the breaker: one 15 s outlier must not shallow every member for the
+#: whole window. A failed half-open probe re-opens it at once.
+HISTORY_PROXY_BREAKER_FAILS = max(1, int(os.environ.get("BARS_HISTORY_PROXY_BREAKER_FAILS", "2")))
+_history_breaker = {"open_until": 0.0, "probing": False, "fails": 0}
+_history_breaker_lock = _threading.Lock()
+
+
+def _history_proxy_allowed() -> bool:
+    """May this request try the worker? Closed: yes. Open (inside the window): no. Half-open (the window over): only
+    the ONE request that claims the probe; the others skip until its answer lands."""
+    now = _time.monotonic()
+    with _history_breaker_lock:
+        until = _history_breaker["open_until"]
+        if until <= 0.0:
+            return True
+        if now < until or _history_breaker["probing"]:
+            return False
+        _history_breaker["probing"] = True
+        return True
+
+
+def _history_proxy_succeeded() -> None:
+    with _history_breaker_lock:
+        _history_breaker["open_until"] = 0.0
+        _history_breaker["probing"] = False
+        _history_breaker["fails"] = 0
+
+
+def _history_proxy_failed() -> None:
+    """One more consecutive failure: the breaker opens at `HISTORY_PROXY_BREAKER_FAILS`, or at once when it was the
+    half-open probe that failed. Always releases the probe."""
+    with _history_breaker_lock:
+        was_probe = _history_breaker["probing"]
+        _history_breaker["probing"] = False
+        _history_breaker["fails"] += 1
+        if was_probe or _history_breaker["fails"] >= HISTORY_PROXY_BREAKER_FAILS:
+            _history_breaker["open_until"] = _time.monotonic() + max(0.0, HISTORY_PROXY_BREAKER_SECONDS)
+
+
+async def _history_via_proxy(ticker, tf, bars, v, d, origin):
+    """The worker's answer through the breaker, or None (the caller serves the shallow store, marked partial): the
+    breaker is open, the proxy raised or timed out, or the worker answered 5xx (a failure too, review of #3067).
+    ⛔⛔ (review of #3067, H1) THE BOOKKEEPING IS IN `finally`. A probe claimed by `_history_proxy_allowed` and ended by
+    a BaseException (asyncio.CancelledError when the client disconnects, likely: the edge aborts at 8 s while httpx waits
+    15 s on a hung worker) left `probing` True forever, and every request skipped the worker for the process's life."""
+    if not _history_proxy_allowed():
+        return None
+    ok = False
+    try:
+        resp = await _proxy_bars_history_to_worker(ticker, tf, bars, v, d, origin)
+        if int(getattr(resp, "status_code", 200) or 200) >= 500:
+            return None
+        ok = True
+        return resp
+    except Exception:                      # noqa: BLE001 — worker unreachable/slow: the caller falls back
+        return None
+    finally:
+        if ok:
+            _history_proxy_succeeded()
+        else:
+            _history_proxy_failed()        # also on a BaseException, which then propagates
+
+
+def _history_breaker_reset_for_tests() -> None:
+    _history_proxy_succeeded()
+
+
 async def _proxy_bars_history_to_worker(ticker, tf, bars, v, d, origin):
     """Forward a sealed-history request to the WORKER origin (its DEEP bars.db) and return the
     response verbatim — body + the immutable/short Cache-Control — so Cloudflare caches the
@@ -1760,11 +2154,172 @@ async def _proxy_bars_history_to_worker(ticker, tf, bars, v, d, origin):
     return resp
 
 
+# ⛔ (2026-11-25 wide sweep) /api/bars-history NEVER WAITS BEHIND /api/bars. A pure SQLite read of 173 sealed rows took
+# 6.3 s of app time (Server-Timing `app=6325`; another of 8,454 rows took 294 ms): queueing, not work. The route took TWO
+# hops through anyio's DEFAULT thread limiter (40 tokens), shared by every sync route: the sync `require_bars_access`
+# dependency (FastAPI runs a sync dependency there) and the read itself. Under a warm flood that pool is full of
+# `/api/bars` serves waiting on provider fetches, and the cheapest read on the pod queued behind them. Both hops, and the
+# gzip (which ran on the event loop), now take this route's OWN limiter. Rail: tests/test_bars_history_own_pool.py.
+BARS_HISTORY_THREADS = max(2, int(os.environ.get("BARS_HISTORY_THREADS", "8") or 8))
+_history_limiters = __import__("weakref").WeakKeyDictionary()
+
+
+def _history_limiter():
+    """This route's own CapacityLimiter, one per event loop (a limiter belongs to the loop that made it)."""
+    import asyncio as _asyncio
+    import anyio as _anyio
+    loop = _asyncio.get_running_loop()
+    lim = _history_limiters.get(loop)
+    if lim is None:
+        lim = _history_limiters[loop] = _anyio.CapacityLimiter(BARS_HISTORY_THREADS)
+    return lim
+
+
+async def _history_thread(fn, *args, **kwargs):
+    import anyio as _anyio
+    from functools import partial as _partial
+    return await _anyio.to_thread.run_sync(_partial(fn, *args, **kwargs), limiter=_history_limiter())
+
+
+# ⛔⛔ THE ORIGIN'S HISTORY SERVE: OWN LIMITER, ONE BUILD PER URL, A SHORT MEMO (2026-11-28 cloud sweep).
+# Deep W/M history took 5-22 s of web app time (Server-Timing `app=`) on cold URLs while the same read costs 30-100 ms
+# cold and 5-10 ms warm on a store copy, and the time did NOT follow the rows (CS: 0 rows, 12.3 s; VET W: 845 rows,
+# 72 ms). Queueing, not work. The ORIGIN (the worker, `BARS_HISTORY_ORIGIN_URL`) served the route as a sync `def` with
+# a sync gate: two hops through anyio's DEFAULT 40-token pool on a pod running ~40 threads (prewarm, deep warm, the
+# history pre-warm sweep, uploads), and every concurrent ask of one URL rebuilt it. The same fix the web route got on
+# 2026-11-25 (#2741), now on the origin side, plus:
+#  - SINGLE-FLIGHT: concurrent asks of one (symbol, tf, depth, d, v, encoding) share ONE build on this loop.
+#  - MEMO: the built (gzipped) answer is kept a short while, so a repeat (a second edge PoP, a browser without the edge
+#    copy, the pre-warm sweep after a member) costs nothing. It can never outlive its own Cache-Control's meaning: an
+#    IMMUTABLE answer is already frozen at the edge for a year under the same URL, a short one is public for an hour
+#    anyway, and the key carries the ET day so a sealed-boundary move is a new key. `no-store`/`no-cache` answers
+#    (breadth, refusals, errors) are never kept: only a `public` answer is.
+_HISTORY_MEMO_TTL_IMMUTABLE_S = 900.0
+_HISTORY_MEMO_TTL_SHORT_S = 60.0
+_HISTORY_MEMO_MAX_BYTES = max(0, int(float(os.environ.get("BARS_HISTORY_MEMO_MB", "64") or 64) * 1024 * 1024))
+_history_memo = __import__("collections").OrderedDict()   # key -> (expires_at, size, status, headers, body)
+_history_memo_lock = _threading.Lock()
+_history_memo_bytes = [0]
+_history_inflight = __import__("weakref").WeakKeyDictionary()   # loop -> {key: Future}
+
+
+def _history_memo_key(ticker, tf, bars, v, d, accept_encoding):
+    from zoneinfo import ZoneInfo
+    day = datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+    gz = "gzip" in (accept_encoding or "").lower()
+    return (str(ticker or "").strip().upper(), str(tf or "D").upper(), int(bars), str(v or ""), str(d or ""), day, gz)
+
+
+def _history_memo_get(key):
+    now = _time.monotonic()
+    with _history_memo_lock:
+        hit = _history_memo.get(key)
+        if hit is None:
+            return None
+        if hit[0] <= now:
+            _history_memo.pop(key, None)
+            _history_memo_bytes[0] -= hit[1]
+            return None
+        _history_memo.move_to_end(key)
+        return hit
+
+
+def _history_memo_put(key, resp):
+    cc = (resp.headers.get("cache-control") or "").lower()
+    body = getattr(resp, "body", None)
+    # ONE test: only a `public` answer is kept. `no-store` (refusals, the web fallback) and `no-cache` (breadth) never
+    # start with it; a second clause naming them could not be mutation-proved (it survived its mutant, 2026-11-28).
+    if resp.status_code != 200 or not isinstance(body, (bytes, bytearray)) or not cc.startswith("public"):
+        return
+    ttl = _HISTORY_MEMO_TTL_IMMUTABLE_S if "immutable" in cc else _HISTORY_MEMO_TTL_SHORT_S
+    size = len(body)
+    if size > _HISTORY_MEMO_MAX_BYTES // 4:
+        return
+    headers = [(k, v) for k, v in resp.headers.items() if k.lower() != "content-length"]
+    with _history_memo_lock:
+        old = _history_memo.pop(key, None)
+        if old is not None:
+            _history_memo_bytes[0] -= old[1]
+        _history_memo[key] = (_time.monotonic() + ttl, size, resp.status_code, headers, bytes(body))
+        _history_memo_bytes[0] += size
+        while _history_memo_bytes[0] > _HISTORY_MEMO_MAX_BYTES and _history_memo:
+            _, ev = _history_memo.popitem(last=False)
+            _history_memo_bytes[0] -= ev[1]
+
+
+def _history_memo_clear():
+    with _history_memo_lock:
+        _history_memo.clear()
+        _history_memo_bytes[0] = 0
+
+
+def _history_from_memo(hit):
+    from starlette.responses import Response as _Resp
+    out = _Resp(content=hit[4], status_code=hit[2])
+    for k, v in hit[3]:
+        out.headers[k] = v
+    return out
+
+
+async def serve_bars_history_origin(ticker: str, tf: str = "D", bars: int = 60000, v: str = "", d: str = "",
+                                    accept_encoding: str = ""):
+    """THE ORIGIN ENTRY for `/api/bars-history` (worker_main and bars_api_main): `serve_bars_history` on this route's
+    OWN limiter, gzipped there, one build per URL at a time, the answer memoized briefly (see the block above).
+    Never waits on anyio's default pool and never on the event loop."""
+    import asyncio as _asyncio
+    key = _history_memo_key(ticker, tf, bars, v, d, accept_encoding)
+    hit = _history_memo_get(key)
+    if hit is not None:
+        return _history_from_memo(hit)
+    loop = _asyncio.get_running_loop()
+    flights = _history_inflight.get(loop)
+    if flights is None:
+        flights = _history_inflight[loop] = {}
+    fut = flights.get(key)
+    if fut is not None:
+        hit = await _asyncio.shield(fut)
+        return _history_from_memo(hit) if hit is not None else await _history_build(ticker, tf, bars, v, d,
+                                                                                     accept_encoding, key)
+    fut = flights[key] = loop.create_future()
+    try:
+        resp = await _history_build(ticker, tf, bars, v, d, accept_encoding, key)
+        body = getattr(resp, "body", None)
+        shared = (_time.monotonic(), 0, resp.status_code,
+                  [(k, val) for k, val in resp.headers.items() if k.lower() != "content-length"],
+                  bytes(body)) if isinstance(body, (bytes, bytearray)) else None
+        fut.set_result(shared)
+        return resp
+    except BaseException:
+        if not fut.done():
+            fut.set_result(None)   # a waiter builds its own: a failure is never shared
+        raise
+    finally:
+        flights.pop(key, None)
+
+
+async def _history_build(ticker, tf, bars, v, d, accept_encoding, key):
+    def _serve_and_pack():
+        return gzip_with_length(serve_bars_history(ticker, tf, bars, v, d), accept_encoding)
+    resp = await _history_thread(_serve_and_pack)
+    try:
+        _history_memo_put(key, resp)
+    except Exception:  # noqa: BLE001 - the memo is an optimisation, never a failure
+        pass
+    return resp
+
+
+# `require_bars_access`, run on this route's own limiter (see BARS_HISTORY_THREADS). Built by
+# `bars_auth.require_bars_access_on`, never by hand here: the factory calls the gate itself in a thread on the
+# limiter it is given, and the auth auditors recognise its products by identity (a hand-built wrapper, which they
+# could not see, turned master red with #2741).
+require_bars_access_history = require_bars_access_on(lambda request: _history_limiter(), "require_bars_access_history")
+
+
 @router.get("/api/bars-history/{ticker}")
 async def get_bars_history(
     ticker: str,
     request: Request,
-    _access: dict = Depends(require_bars_access),
+    _access: dict = Depends(require_bars_access_history),
     tf: str = Query(default="D", description="Timeframe: D, W, M (sealed history only)"),
     bars: int = Query(default=60000, ge=1, le=60000, description="Max sealed bars to return"),
     v: str = Query(default="", description="Version tag — for CDN cache-keying; the current value rides on the /api/bars response and this endpoint's body"),
@@ -1785,6 +2340,7 @@ async def get_bars_history(
     if _crypto.serves(ticker, _access):
         return _crypto.pair_history_response(ticker, tf, bars)
     origin = os.environ.get("BARS_HISTORY_ORIGIN_URL", "").rstrip("/")
+    fell_back = False
     # ⛔⛔ MARKET INDICATORS ARE NEVER PROXIED, for exactly the reason the hot-path proxy
     # excludes them (`_bars_proxy_should_route`): their stores — `cboe_indices.db`,
     # `naaim_series.db`, and the derivation over `breadth_daily_ohlc` — live on the WEB
@@ -1803,18 +2359,22 @@ async def get_bars_history(
         # ⛔ BREADTH TOO, for the same reason: a breadth pseudo-ticker's sealed history is
         # composed on the web pod (collector rows + the OHLC store + the breadth authority
         # seam), none of which the worker has. `/api/bars` already keeps breadth local.
-        try:
-            resp = await _proxy_bars_history_to_worker(ticker, tf, bars, v, d, origin)
-            return gzip_with_length(resp, request.headers.get("accept-encoding", ""))
-        except Exception:
-            pass  # worker unreachable/slow → fall back to the web's own shallow history
+        resp = await _history_via_proxy(ticker, tf, bars, v, d, origin)
+        if resp is None:
+            fell_back = True  # breaker open / worker failed: the web's own history at once, marked partial, never cached
+        else:
+            return await _history_thread(gzip_with_length, resp, request.headers.get("accept-encoding", ""))
     # ⛔ (2026-10-10) OFF THE EVENT LOOP. This handler is `async`, and `serve_bars_history` is
     # synchronous: a breadth / market-indicator build here (seconds, cold) froze every request
     # on the single web pod for its whole duration. Same threadpool `/api/bars` uses.
-    from starlette.concurrency import run_in_threadpool
-    resp = await run_in_threadpool(serve_bars_history, ticker, tf, bars, v, d,
-                                   if_none_match=request.headers.get("if-none-match", ""))
-    return gzip_with_length(resp, request.headers.get("accept-encoding", ""))
+    # (2026-11-25) ...on this route's OWN limiter, never the default pool every sync route shares (see
+    # BARS_HISTORY_THREADS), and gzipped there too, off the event loop.
+    def _serve_and_pack(accept_encoding: str, inm: str):
+        extra = {"partial": True} if fell_back else {}
+        return gzip_with_length(serve_bars_history(ticker, tf, bars, v, d, if_none_match=inm, **extra),
+                                accept_encoding)
+    return await _history_thread(_serve_and_pack, request.headers.get("accept-encoding", ""),
+                                 request.headers.get("if-none-match", ""))
 
 
 # ⭐⭐ A LENGTH, OR CACHE RESERVE NEVER KEEPS IT (2026-11-19). Cloudflare's Cache Reserve (the
@@ -2001,42 +2561,10 @@ def disk_status(live: bool = False,
     return out
 
 
-@router.get("/api/admin/bars-stream-status")
-def bars_stream_status():
-    """Push-feed (Phase C) health (no auth — read-only). The ONLY way to answer, without an
-    SSH: is the Massive WS connected, how many (sym,tf) are fanning out, is anyone subscribed,
-    and — the key signal — is it actually EMITTING (bars_emitted_total climbing / last_emit_age
-    small) vs silently dead while users invisibly fell back to Finnhub. `bars_dropped_total` > 0
-    = slow-consumer data loss. `enabled=false` = the whole rail is off (STREAM_BARS_ENABLED)."""
-    enabled = os.environ.get("STREAM_BARS_ENABLED") == "1"
-    out = {"enabled": enabled}
-    if not enabled:
-        return out
-    try:
-        from api.services.bar_broadcaster import get_broadcaster
-        out["broadcaster"] = get_broadcaster().get_status()
-    except Exception as e:  # noqa: BLE001
-        out["broadcaster_error"] = str(e)[:200]
-    try:
-        from api.services import bar_stream
-        out["websocket"] = bar_stream.get_status()
-    except Exception as e:  # noqa: BLE001
-        out["websocket_error"] = str(e)[:200]
-    try:
-        from api.services import bar_stream
-        # Per-channel subscription counts + each owner's channels (STREAM_SCOPED_CHANNELS).
-        out["websocket_channels"] = bar_stream.get_channel_counts()
-    except Exception as e:  # noqa: BLE001
-        out["websocket_channels_error"] = str(e)[:200]
-    try:
-        from api.services import feed_client
-        out["feed_source"] = feed_client.feed_source()
-        st = feed_client.status()
-        if st is not None:
-            out["feed_client"] = st
-    except Exception as e:  # noqa: BLE001
-        out["feed_client_error"] = str(e)[:200]
-    return out
+# ⭐ `GET /api/admin/bars-stream-status` lives in `api/routers/bars_stream_status.py` (2026-11-26): it is this file's only
+# reader of the stream modules (bar_broadcaster, bar_stream, feed_client), and six callers import this module for
+# `serve_bars`, which put the stream into flow-worker's import closure
+# (tests/test_alert_taxonomy_price_level_projection.py).
 
 
 @router.post("/api/admin/bars/regraft")

@@ -34,9 +34,21 @@ export { LIBRARY_VERSION, isGuardedStatus }
 export const LAYOUT_VERSION = 2
 export const LEGACY_LAYOUT_VERSION = 1
 
-/** The visible-panel counts a board can show. 3 exists so closing one of four is not a jump. */
-export const PANEL_COUNTS = [1, 2, 3, 4]
-export const MAX_VISIBLE = 4
+/** The visible-panel counts the member picks from. 3 exists so closing one of four is not a jump;
+ *  6 and 8 (gap audit C7, the integrator's decision 2026-11-28) show more of the kept panels, 8
+ *  being all of them. 5 and 7 are never picked: they are what closing one of six or eight leaves. */
+export const PANEL_COUNTS = [1, 2, 3, 4, 6, 8]
+/** The most a board shows at once: every kept panel. */
+export const MAX_VISIBLE = 8
+/** What the Terminal fills BY ITSELF: a list's board page, a ready-made board, a link opened beside a
+ *  list. Unchanged at 4, so nothing grows past four panels unless the member asks for it. */
+export const AUTO_VISIBLE = 4
+/** What older code reads (its `count` check is 1..4). A board showing more is STORED as `count: 4`
+ *  plus `shown: n`: older code opens its first four panels, this code opens all n (`storedShape`). */
+export const LEGACY_VISIBLE = 4
+/** A resized track's bounds, in whole percent of the board (`sizes`, read by boardLayout.js). */
+export const TRACK_MIN = 15
+export const TRACK_MAX = 85
 /** Panels kept per board (visible + parked). Never fewer than MIN_PANELS, never more than MAX. */
 export const MIN_PANELS = 4
 export const MAX_PANELS = 8
@@ -218,13 +230,22 @@ function normalizePanel(p, channelIds, usedIds) {
   }
   if (p.linkable === false) out.linkable = false
   if (p.popout === true) out.popout = true
+  // Customization pass 1: how the member arranged the panel (sort, hidden columns, filters).
+  // Kept only when well formed and small (components/terminal/panelView.js); absent otherwise,
+  // so a board that never used it serialises exactly as before.
+  const view = normalizeView(p.view)
+  if (view) out.view = view
   return out
 }
 
-function padPanels(panels, activeChannel, usedIds) {
+/** What a slot past the default four opens when a count of 6 or 8 needs it (the integrator's
+ *  default): financials, the movers, a chart, an overview, on the board's active group. */
+const EXTRA_CODES = ['FA', 'MOST', 'GP', 'DES']
+
+function padPanels(panels, activeChannel, usedIds, min = MIN_PANELS) {
   const out = panels.slice(0, MAX_PANELS)
-  for (let i = out.length; i < MIN_PANELS; i++) {
-    const spec = DEFAULT_PANEL_SPECS[i] || DEFAULT_PANEL_SPECS[0]
+  for (let i = out.length; i < min; i++) {
+    const spec = DEFAULT_PANEL_SPECS[i] || { code: EXTRA_CODES[(i - DEFAULT_PANEL_SPECS.length) % EXTRA_CODES.length] }
     const id = newPanelId([...usedIds].map((x) => ({ id: x })))
     usedIds.add(id)
     out.push(makePanel({ ...spec, channel: activeChannel }, id))
@@ -239,10 +260,12 @@ export function normalizeLayout(v) {
   const channelIds = new Set(channels.map((c) => c.id))
   const activeChannel = channelIds.has(v.activeChannel) ? v.activeChannel : 'A'
   const usedIds = new Set()
+  // `shown` (a board stored with more than LEGACY_VISIBLE panels on screen) wins over `count`.
+  const n = Number.isInteger(v.shown) && v.shown > LEGACY_VISIBLE && v.shown <= MAX_VISIBLE ? v.shown : v.count
+  const count = Number.isInteger(n) && n >= 1 && n <= MAX_VISIBLE ? n : 1
   const panels = padPanels(
     (Array.isArray(v.panels) ? v.panels : []).map((p) => normalizePanel(p, channelIds, usedIds)).filter(Boolean),
-    activeChannel, usedIds)
-  const count = Number.isInteger(v.count) && v.count >= 1 && v.count <= MAX_VISIBLE ? v.count : 1
+    activeChannel, usedIds, Math.max(MIN_PANELS, count))
   const focus = Number.isInteger(v.focus) && v.focus >= 0 && v.focus < count ? v.focus : 0
   const closed = (Array.isArray(v.closed) ? v.closed : []).map((c) => {
     if (!isObj(c)) return null
@@ -260,7 +283,55 @@ export function normalizeLayout(v) {
     channels,
     panels,
     closed,
+    ...layoutGeometry(v),
   })
+}
+
+// ── geometry: the arrangement per count and the resized tracks (gap audit C7) ──
+// `arr`   { "<count>": "<id>" }  the arrangement chosen for a count, only where it is not that
+//         count's first one. An id is the count's digit and a letter (`4b`); boardLayout.js owns
+//         the table and falls back to the count's first arrangement for an id it does not know.
+// `sizes` { "<id>": { c?: [..], r?: [..] } }  whole percents per column / row, each TRACK_MIN to
+//         TRACK_MAX, adding to 100; a track list that does not fit its arrangement is ignored there.
+// Both keys are ABSENT on a board that never used them, so it stores exactly what it stored before,
+// and older code (which builds a fresh object) drops them: it shows the default arrangement.
+const ARR_ID_RE = /^[1-8][a-z]$/
+
+function trackList(a) {
+  if (!Array.isArray(a) || a.length < 2 || a.length > 4) return null
+  if (!a.every((x) => Number.isInteger(x) && x >= TRACK_MIN && x <= TRACK_MAX)) return null
+  return a.reduce((s, x) => s + x, 0) === 100 ? a.slice() : null
+}
+
+/** `{ arr?, sizes? }`, each only when it holds something well formed. Exported for boardLayout.js. */
+export function layoutGeometry(v) {
+  const out = {}
+  const arr = {}
+  for (const [k, id] of Object.entries(isObj(v?.arr) ? v.arr : {})) {
+    if (typeof id === 'string' && ARR_ID_RE.test(id) && id[0] === k) arr[k] = id
+  }
+  if (Object.keys(arr).length) out.arr = arr
+  const sizes = {}
+  for (const [id, s] of Object.entries(isObj(v?.sizes) ? v.sizes : {}).slice(0, 16)) {
+    if (!ARR_ID_RE.test(id) || !isObj(s)) continue
+    const c = trackList(s.c)
+    const r = trackList(s.r)
+    if (c || r) sizes[id] = { ...(c ? { c } : {}), ...(r ? { r } : {}) }
+  }
+  if (Object.keys(sizes).length) out.sizes = sizes
+  return out
+}
+
+/** A layout in the shape it is STORED (the layout preference, a saved board, a tab, a share link):
+ *  a board showing more than LEGACY_VISIBLE panels keeps `count: LEGACY_VISIBLE` for older code and
+ *  says the real number in `shown`. Every other board is returned as it is. */
+export function storedShape(l) {
+  return l.count > LEGACY_VISIBLE ? { ...l, count: LEGACY_VISIBLE, shown: l.count } : l
+}
+
+/** How many panels a layout-like object shows, whichever shape it is in. */
+export function shownCount(l) {
+  return Number.isInteger(l?.shown) && l.shown > LEGACY_VISIBLE ? l.shown : Number(l?.count) || 1
 }
 
 /** THE READ-FALLBACK SHIM: a v1 blob (`{v:1, count, focus, panels:[{code, group, sym, args}]}`)
@@ -298,7 +369,7 @@ export function readLayout(raw) {
 
 
 export function serializeLayout(layout) {
-  return JSON.stringify(normalizeLayout(layout))
+  return JSON.stringify(storedShape(normalizeLayout(layout)))
 }
 
 // ── the security a panel shows ────────────────────────────────────────────────
@@ -416,7 +487,8 @@ export function setPanelChannel(layout, i, channelId, syms) {
 
 // ── the panel lifecycle: close, undo, duplicate, pop-out, count ───────────────
 
-/** Close visible panel `i`. `{ layout, ok, reason? }` — the last visible panel cannot close. */
+/** Close visible panel `i`. `{ layout, ok, reason? }` — the last visible panel cannot close.
+ *  Closing one of six or eight leaves five or seven (boardLayout.js arranges those too). */
 export function closePanel(layout, i) {
   if (layout.count <= 1) return { layout, ok: false, reason: 'last' }
   if (i < 0 || i >= layout.count) return { layout, ok: false, reason: 'range' }
@@ -438,7 +510,13 @@ export function closePanel(layout, i) {
   }
 }
 
-/** Re-open the most recently closed panel where it was. A full board parks its last panel. */
+/** How far a ONE-panel step (re-open, duplicate) may grow a board: a board of four or fewer stays
+ *  within four, as before C7 (2 by 2 never jumps to "one big, four beside"); past four, up to eight. */
+export function growCap(layout) {
+  return layout.count > AUTO_VISIBLE ? MAX_VISIBLE : AUTO_VISIBLE
+}
+
+/** Re-open the most recently closed panel where it was. A full board (`growCap`) parks its last panel. */
 export function undoClose(layout) {
   const [top, ...rest] = layout.closed
   if (!top) return { layout, ok: false }
@@ -446,7 +524,7 @@ export function undoClose(layout) {
   const at = Math.min(top.index, layout.count)
   const id = panels.some((p) => p.id === top.panel.id) ? newPanelId(panels) : top.panel.id
   panels.splice(at, 0, { ...top.panel, id })
-  const count = Math.min(layout.count + 1, MAX_VISIBLE)
+  const count = Math.min(layout.count + 1, growCap(layout))
   return {
     ok: true,
     layout: withCompat({ ...layout, count, focus: Math.min(at, count - 1), panels: panels.slice(0, MAX_PANELS), closed: rest }),
@@ -454,9 +532,9 @@ export function undoClose(layout) {
 }
 
 /** A copy of panel `i` beside it, on the same channel (a late-added panel inherits the
- *  current context). Refused on a full board rather than parking something silently. */
+ *  current context). Refused on a full board (`growCap`) rather than parking something silently. */
 export function duplicatePanel(layout, i) {
-  if (layout.count >= MAX_VISIBLE) return { layout, ok: false, reason: 'full' }
+  if (layout.count >= growCap(layout)) return { layout, ok: false, reason: 'full' }
   const src = layout.panels[i]
   if (!src) return { layout, ok: false, reason: 'range' }
   const panels = layout.panels.slice()
@@ -469,7 +547,7 @@ export function duplicatePanel(layout, i) {
  *  the list it was clicked in stays on screen. `{ layout, index, added }`:
  *   · the next visible panel already shows `code` → reuse it (a second story replaces the first,
  *     it does not stack a third panel);
- *   · the board has room → a fresh panel right after `from`, on `from`'s own channel (an unlinked
+ *   · the board has room (fewer than AUTO_VISIBLE showing) → a fresh panel right after `from`, on `from`'s own channel (an unlinked
  *     list opens an unlinked panel, exactly as opening in place did), focused;
  *   · a full board → the next visible panel (wrapping), whatever it shows.
  *  On a one-panel board with no room nothing else exists, so `index === from` (in place). */
@@ -478,7 +556,7 @@ export function panelBeside(layout, from, code = null) {
   const at = Number.isInteger(from) && from >= 0 && from < count ? from : Math.min(layout.focus, count - 1)
   const after = at + 1 < count ? at + 1 : null
   if (after != null && code && layout.panels[after]?.code === code) return { layout, index: after, added: false }
-  if (count < MAX_VISIBLE) {
+  if (count < AUTO_VISIBLE) {
     const panels = layout.panels.slice()
     const src = panels[at]
     panels.splice(at + 1, 0, { id: newPanelId(panels), code: code || 'DES', channel: panelChannel(src), sym: null, args: [] })
@@ -559,17 +637,33 @@ export function setPopout(layout, i, on) {
   return { ...layout, panels }
 }
 
-/** Show `n` panels. A panel that becomes visible unlinked and empty joins the active channel. */
+/** Show `n` panels. A panel that becomes visible unlinked and empty joins the active channel; a
+ *  count past the panels the board keeps adds the missing slots (EXTRA_CODES, active channel). */
 export function setCount(layout, n) {
   if (!PANEL_COUNTS.includes(n)) return layout
   const active = activeChannelOf(layout)
-  const panels = layout.panels.map((p, i) => (
+  const usedIds = new Set(layout.panels.map((p) => p.id))
+  const panels = padPanels(layout.panels, active, usedIds, n).map((p, i) => (
     i >= layout.count && i < n && !panelChannel(p) && !p.sym ? { ...p, channel: active } : p))
   return withCompat({ ...layout, count: n, focus: Math.min(layout.focus, n - 1), panels })
 }
 
 export function setDensity(layout, density) {
   return DENSITIES.includes(density) ? { ...layout, density } : layout
+}
+
+/** The panel with this id, its `view` replaced (customization pass 1). A view that cleans to
+ *  nothing removes the key, so a panel put back to its defaults stores what it stored before.
+ *  Unknown id: the layout unchanged. Never touches the command (code, args): no remount. */
+export function setPanelView(layout, panelId, view) {
+  const panels = layout?.panels || []
+  const i = panels.findIndex((p) => p.id === panelId)
+  if (i < 0) return layout
+  const clean = normalizeView(view)
+  const { view: _old, ...rest } = panels[i]
+  const next = panels.slice()
+  next[i] = clean ? { ...rest, view: clean } : rest
+  return { ...layout, panels: next }
 }
 
 // ── pop-out and share encodings (URL-safe base64 of compact JSON) ─────────────
@@ -590,7 +684,8 @@ function b64urlDecode(token) {
 
 /** The URL a popped-out panel opens: the panel and the security it showed, frozen. */
 export function popoutHref(panel, sym) {
-  return `/terminal?popout=${b64urlEncode(JSON.stringify({ c: panel.code, s: sym || null, a: panel.args || [] }))}`
+  const view = normalizeView(panel.view)
+  return `/terminal?popout=${b64urlEncode(JSON.stringify({ c: panel.code, s: sym || null, a: panel.args || [], ...(view ? { w: view } : {}) }))}`
 }
 
 /** A pop-out token back into a stand-alone, unlinked panel — or null for a bad token. */
@@ -599,7 +694,8 @@ export function decodePopout(token) {
     const v = JSON.parse(b64urlDecode(token))
     if (!isObj(v) || typeof v.c !== 'string') return null
     return { id: 'popout', code: canonicalCode(v.c.slice(0, 12)), channel: null, sym: upperSym(v.s),
-      args: Array.isArray(v.a) ? v.a.filter((a) => typeof a === 'string').slice(0, 8) : [], group: 'N' }
+      args: Array.isArray(v.a) ? v.a.filter((a) => typeof a === 'string').slice(0, 8) : [], group: 'N',
+      ...(normalizeView(v.w) ? { view: normalizeView(v.w) } : {}) }
   } catch { return null }
 }
 
@@ -627,18 +723,19 @@ export function shareHref(token) {
 // ── the library: named boards, presets, favourites ────────────────────────────
 
 /** A board as it is SAVED: no undo stack, nothing popped out, every channel's security in its
- *  record (A–D included — a board carries its content, not just its geometry). */
+ *  record (A–D included — a board carries its content, not just its geometry), in `storedShape`
+ *  (read its panel count with `shownCount`, or open it with `openBoard`). */
 export function boardSnapshot(layout, syms) {
   const l = normalizeLayout(layout)
   // `syms` given: the live securities (a board being saved from screen). Not given: the
   // snapshot's own records (a saved board being shared), A–D included.
   const stored = syms ? null : storedSyms(layout)
-  return {
+  return storedShape({
     ...l,
     closed: [],
     panels: l.panels.map(({ popout: _p, ...p }) => p),
     channels: l.channels.map((c) => ({ ...c, sym: (syms ? upperSym(syms[c.id]) : stored.get(c.id)) || null })),
-  }
+  })
 }
 
 function storedSyms(raw) {
@@ -832,4 +929,42 @@ export function toggleFavorite(library, code) {
 
 export function setKeepCalendar(library, on) {
   return { ...library, keepCalendar: on === true }
+}
+
+// ── a panel's VIEW: the board's own guard (customization pass 1). The same rule as the panel kit's
+// `normalizeView` (components/terminal/panelView.js), copied ON PURPOSE: a module the two shared would be
+// a chunk of its own, and its name would ride the Notebook's first-open preload lists (the Notebook
+// budget, 2026-11-28). boardModel.viewParity.test.js holds the two equal. Change both or neither.
+const VIEW_KEY_RE = /^[A-Za-z][A-Za-z0-9_.-]{0,39}$/
+const viewKeyOk = (k) => (typeof k === 'string' && VIEW_KEY_RE.test(k) ? k : null)
+function viewValue(v) {
+  if (typeof v === 'boolean') return v
+  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined
+  if (typeof v === 'string') return v.length <= 80 ? v : undefined
+  return undefined
+}
+/** A stored view cleaned to `{ sort?, cols?, filters? }` within the kit's bounds, or undefined. */
+export function normalizeView(v) {
+  if (!isObj(v)) return undefined
+  const out = {}
+  const s = v.sort
+  if (isObj(s) && viewKeyOk(s.key) && (s.dir === 'asc' || s.dir === 'desc')) out.sort = { key: s.key, dir: s.dir }
+  if (isObj(v.cols) && Array.isArray(v.cols.hidden)) out.cols = { hidden: [...new Set(v.cols.hidden.map(viewKeyOk).filter(Boolean))].slice(0, 24) }
+  if (isObj(v.filters)) {
+    const f = {}
+    let n = 0
+    for (const [k, val] of Object.entries(v.filters)) {
+      if (n >= 8) break
+      const key = viewKeyOk(k)
+      const x = viewValue(val)
+      if (!key || x === undefined) continue
+      f[key] = x
+      n += 1
+    }
+    if (n) out.filters = f
+  }
+  if (!Object.keys(out).length) return undefined
+  let size
+  try { size = new TextEncoder().encode(JSON.stringify(out)).length } catch { return undefined }
+  return size > 1024 ? undefined : out
 }

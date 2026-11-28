@@ -17,6 +17,7 @@ import { useMemo, useState } from 'react'
 import {
   PanelSkeleton, PanelState, PanelSymbol, panelAsOf, useInTerminalPanel, usePanelFreshness, usePanelSymbolRows,
 } from '../../../components/terminal'
+import { PanelColumns, PanelTableHead, usePanelTable } from '../../../components/terminal/PanelTable'
 import { formatTimeEt } from '../../../lib/presentation/presentationPrimitives'
 import { todayIso } from '../../calendar/earningsModalRow'
 import { usePanelWriteBack } from './commandWriteBack'
@@ -40,36 +41,45 @@ function Stock({ row }) {
   )
 }
 
-function DividendTable({ bucket, today }) {
+/** Polish pass 2: the dividend tables' columns (components/terminal/PanelTable), one set for both weeks. The
+ *  ex-dividend days stay soonest first (that order is the calendar itself); a header click sorts the stocks
+ *  WITHIN each day, a third click puts the server's order back. The splits table (two columns) keeps its order. */
+export const DVD_MARKET_COLUMNS = Object.freeze([
+  { key: 'stock', label: 'Stock', type: 'text', sort: (r) => r.sym, required: true },
+  { key: 'cash', label: 'Cash', sort: (r) => r.amount ?? null, thClass: styles.wrapCell, title: 'The cash amount per share as declared, and how often it is paid' },
+  { key: 'paid', label: 'Paid', type: 'text', sort: (r) => r.payDate || null, thClass: `${styles.wrapCell} ${styles.phoneWrap}`, title: 'The day the dividend is paid, and the day it was declared' },
+])
+/** The symbols in the order shown: the dividends (each day as sorted), then the splits. */
+const shownSymbols = (view, table) => [...new Set([
+  ...view.dividendBuckets.flatMap((b) => b.days).flatMap((d) => table.apply(d.rows)),
+  ...view.splitBuckets.flatMap((b) => b.days).flatMap((d) => d.rows),
+].map((r) => r.sym))]
+
+function DividendTable({ bucket, today, table }) {
+  const shows = table.shows
   return (
     <div className={styles.tableBox}>
       <table className={styles.table} data-testid={`terminal-dvd-market-${bucket.key}`}
-        aria-label={`${bucket.label}: ex-dividend dates across the market, soonest day first, ${bucket.count} ${bucket.count === 1 ? 'dividend' : 'dividends'}`}>
+        aria-label={`${bucket.label}: ex-dividend dates across the market, soonest day first${table.sort ? ', each day sorted by the column header' : ''}, ${bucket.count} ${bucket.count === 1 ? 'dividend' : 'dividends'}`}>
         <caption className={styles.caption}>{bucket.label}: ex-dividend dates</caption>
-        <thead>
-          <tr>
-            <th scope="col">Stock</th>
-            <th scope="col" className={styles.wrapCell} title="The cash amount per share as declared, and how often it is paid">Cash</th>
-            <th scope="col" className={`${styles.wrapCell} ${styles.phoneWrap}`} title="The day the dividend is paid, and the day it was declared">Paid</th>
-          </tr>
-        </thead>
+        <PanelTableHead table={table} testId="terminal-dvd-market" />
         {bucket.days.map((d) => (
           <tbody key={d.date} data-testid={`terminal-dvd-market-day-${d.date}`}>
             <tr>
-              <th scope="rowgroup" colSpan={3}>Ex-dividend {dayWords(d.date, today)}{d.date === today ? ' (today)' : ''}</th>
+              <th scope="rowgroup" colSpan={table.visible.length}>Ex-dividend {dayWords(d.date, today)}{d.date === today ? ' (today)' : ''}</th>
             </tr>
-            {d.rows.map((r, i) => (
+            {table.apply(d.rows).map((r, i) => (
               <tr key={`${r.sym} ${i}`} data-testid="terminal-dvd-market-row">
                 <Stock row={r} />
-                <td className={`${styles.wrapCell} ${r.amount == null ? styles.muted : ''}`.trim()}>
+                {shows('cash') && <td className={`${styles.wrapCell} ${r.amount == null ? styles.muted : ''}`.trim()}>
                   {cashWords(r)}
                   <br />
                   <span className={styles.muted}>{cadenceWords(r)}</span>
-                </td>
-                <td className={`${styles.wrapCell} ${styles.phoneWrap}`}>
+                </td>}
+                {shows('paid') && <td className={`${styles.wrapCell} ${styles.phoneWrap}`}>
                   <span className={r.payDate ? undefined : styles.muted}>{payWords(r, today)}</span>
                   {r.declaredDate ? <><br /><span className={`${styles.muted} ${styles.phoneHide}`}>{declaredWords(r, today)}</span></> : null}
-                </td>
+                </td>}
               </tr>
             ))}
           </tbody>
@@ -136,8 +146,9 @@ export default function MarketDividendsPanel({ sym = null, onView = null }) {
   const read = useMarketRead(DVD_MARKET_URL, { refreshInterval: (latest) => marketPollMs(latest?.body) })
   const view = useMemo(() => marketDividendsRead(read.body, today), [read.body, today])
   const answered = !read.loading && !!read.body && (view.state === 'ok' || view.state === 'none')
+  const table = usePanelTable({ columns: DVD_MARKET_COLUMNS })
   usePanelFreshness(answered ? panelAsOf(DVD_MARKET_SOURCE, view.readAt) : null)
-  usePanelSymbolRows(view.state === 'ok' ? view.symbols : [], 'ex-dividend dates across the market')
+  usePanelSymbolRows(view.state === 'ok' ? shownSymbols(view, table) : [], 'ex-dividend dates across the market')
 
   const toMine = () => {
     if (!writeBack(dvdViewCommandArgs({ view: 'mine' }), sym) && onView) onView('mine')
@@ -215,7 +226,8 @@ export default function MarketDividendsPanel({ sym = null, onView = null }) {
     <>
       {notes}
       <p className={styles.lede} data-testid="terminal-dvd-market-count">{marketCountLine(view, today)}</p>
-      {view.dividendBuckets.map((b) => <DividendTable key={b.key} bucket={b} today={today} />)}
+      {view.dividendCount ? <PanelColumns table={table} testId="terminal-dvd-market-columns" /> : null}
+      {view.dividendBuckets.map((b) => <DividendTable key={b.key} bucket={b} today={today} table={table} />)}
       {view.splitCount ? <SplitTable buckets={view.splitBuckets} count={view.splitCount} today={today} /> : (
         view.legs.splits === 'ok'
           ? <p className={styles.muted} data-testid="terminal-dvd-market-splits-none">No split takes effect in these days for the stocks the site follows.</p>

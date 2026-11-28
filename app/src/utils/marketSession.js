@@ -11,6 +11,7 @@
 // prior weekday-only/16:00 behavior — never a guess, never a throw.
 import { hasCoverage, holidayOn, earlyCloseOn } from '../lib/marketClock/nyseCalendar'
 import { bucketStartUnix as _sharedBucketStartUnix, isRthBar } from '../components/chart/barTime'
+import { etWallDate } from './etWall'
 
 const _pad = (n) => String(n).padStart(2, '0')
 
@@ -36,7 +37,7 @@ function _isNonTradingDayET(d) {
 // Holiday-aware (via the shared NYSE calendar), so a developing-bar reservation/seed is never
 // placed on a day when no new bar will actually arrive (weekend/holiday → a phantom right slot).
 export function isTradingSessionTodayET() {
-  try { return !_isNonTradingDayET(new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }))) }
+  try { return !_isNonTradingDayET(etWallDate(Date.now())) }
   catch { return false }
 }
 
@@ -89,7 +90,7 @@ function _effectiveCloseMinutesET(d) {
  * early. This fix removes that asymmetry rather than papering over one side of it.
  */
 export function expectedLatestDailySessionET(nowMs = Date.now()) {
-  const nowET = new Date(new Date(nowMs).toLocaleString('en-US', { timeZone: 'America/New_York' }))
+  const nowET = etWallDate(nowMs)
   const dow = nowET.getDay()               // 0 Sun … 6 Sat
   const mins = nowET.getHours() * 60 + nowET.getMinutes()
   const d = new Date(nowET)
@@ -143,7 +144,7 @@ export function isDailyTailStale(isoTail) {
 // rather than about the wall clock. Defaults to now, so every existing caller is
 // unchanged.
 export function expectedDailyTailForPaintET(nowMs = Date.now()) {
-  const nowET = new Date(new Date(nowMs).toLocaleString('en-US', { timeZone: 'America/New_York' }))
+  const nowET = etWallDate(nowMs)
   const dow = nowET.getDay()
   const mins = nowET.getHours() * 60 + nowET.getMinutes()
   // RTH (weekday 09:30–16:00 ET): the server carries today's developing bar, so the
@@ -204,7 +205,7 @@ export function isDailyTailStaleForPaint(isoTail) {
 export const DAILY_CLOSE_SETTLE_MS = 5 * 60_000
 export function isDailyTodayCloseProvisionalForPaint(isoTail, savedAtMs = null, nowMs = Date.now()) {
   if (typeof isoTail !== 'string' || !isoTail) return false
-  const nowET = new Date(new Date(nowMs).toLocaleString('en-US', { timeZone: 'America/New_York' }))
+  const nowET = etWallDate(nowMs)
   const dow = nowET.getDay()
   const mins = nowET.getHours() * 60 + nowET.getMinutes()
   const closeMin = _effectiveCloseMinutesET(nowET)
@@ -214,7 +215,7 @@ export function isDailyTodayCloseProvisionalForPaint(isoTail, savedAtMs = null, 
   if (Number.isFinite(savedAtMs) && savedAtMs > 0) {
     // Written after the close (+ settle, the same 16:05 the tape-settled jobs use)?
     // Compared in ET wall time on the same calendar day, so DST cannot move it.
-    const savedET = new Date(new Date(savedAtMs - DAILY_CLOSE_SETTLE_MS).toLocaleString('en-US', { timeZone: 'America/New_York' }))
+    const savedET = etWallDate(savedAtMs - DAILY_CLOSE_SETTLE_MS)
     const savedMins = savedET.getHours() * 60 + savedET.getMinutes()
     if (_isoOfET(savedET) === todayISO && savedMins >= closeMin) return false
   }
@@ -313,7 +314,7 @@ export const DAILY_TODAY_MAX_AGE_MS = 90_000
  */
 export function isDailyTodayBarStaleForPaint(isoTail, savedAtMs, nowMs = Date.now()) {
   if (typeof isoTail !== 'string' || isoTail.length < 10) return false
-  const nowET = new Date(new Date(nowMs).toLocaleString('en-US', { timeZone: 'America/New_York' }))
+  const nowET = etWallDate(nowMs)
   const dow = nowET.getDay()
   const mins = nowET.getHours() * 60 + nowET.getMinutes()
   if (!(dow >= 1 && dow <= 5 && mins >= 570 && mins < _effectiveCloseMinutesET(nowET))) return false
@@ -326,7 +327,7 @@ export function isDailyTodayBarStaleForPaint(isoTail, savedAtMs, nowMs = Date.no
 // `t` as unix seconds). Used to compare an intraday tail's SESSION against the last
 // closed daily session — the session model both daily and intraday freshness share.
 function _etDateOfUnix(unixSec) {
-  const d = new Date(new Date(unixSec * 1000).toLocaleString('en-US', { timeZone: 'America/New_York' }))
+  const d = etWallDate(unixSec * 1000)
   const p = (n) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
@@ -420,7 +421,20 @@ if (typeof window !== 'undefined') {
 // such bar, so a lag computed from this is evidence to read, never a defect on its own.
 const _RTH_OPEN_MINUTES = 570        // 09:30 ET
 const _EXT_OPEN_MINUTES = 240        // 04:00 ET
-const _EXT_CLOSE_MINUTES = 1200      // 20:00 ET
+const _EXT_CLOSE_MINUTES = 1200      // 20:00 ET (17:00 on an early-close day: _sessionCloseMinutesET)
+
+/** ⭐ THE ONE SESSION CLOSE (2026-11-28): ET minute-of-day the `session` ('rth' | 'extended') of the ET calendar date `d`
+ *  (an etWallDate) ends: the regular close (16:00, 13:00 on an early-close day), or the extended one four hours later
+ *  (20:00, 17:00 on an early-close day: the server's `intraday_ext_session_complete`). Every frontier reader here and
+ *  the switch's proof roll (barStore/prefetch, via sessionCloseMinuteOfUnix) take it from here. */
+function _sessionCloseMinutesET(d, session = 'rth') {
+  const rth = _effectiveCloseMinutesET(d)
+  return session === 'extended' ? rth + (_EXT_CLOSE_MINUTES - 960) : rth
+}
+/** The same close for the ET day of unix second `unixSec`. */
+export function sessionCloseMinuteOfUnix(unixSec, { extended = false } = {}) {
+  return _sessionCloseMinutesET(etWallDate(unixSec * 1000), extended ? 'extended' : 'rth')
+}
 
 // ⛔ ONE TIMEZONE LOOKUP PER DAY, NOT PER BAR. A per-bar `toLocaleString` was the
 // single largest cost of rendering an intraday chart (2,852 bars: ~290 ms of main
@@ -478,14 +492,15 @@ function _bucketStartUnix(unixSec, tfMin) {
 export function expectedLatestCompletedBar(tf, nowMs = Date.now(), { session = 'rth' } = {}) {
   const tfMin = Number(tf)
   if (!Number.isFinite(tfMin) || tfMin <= 0) return null
-  const d = new Date(nowMs)
+  // ⛔ THE ET CALENDAR, NEVER THE BROWSER'S (2026-11-28): `new Date(nowMs)` read the LOCAL weekday, so east of New York
+  // the ET evening was already the next day (20:49 ET Friday = Saturday in Berlin / Tokyo): the frontier read null and no
+  // intraday copy counted as behind. Every other reader here takes etWallDate (marketSession.localZone.test.js).
+  const d = etWallDate(nowMs)
   if (_isNonTradingDayET(d)) return null
   const nowSec = Math.floor(nowMs / 1000)
   const mins = _etMinutesOfUnix(nowSec)
   const open = session === 'extended' ? _EXT_OPEN_MINUTES : _RTH_OPEN_MINUTES
-  const close = session === 'extended'
-    ? _EXT_CLOSE_MINUTES
-    : _effectiveCloseMinutesET(d)           // early-close aware, one calendar
+  const close = _sessionCloseMinutesET(d, session)   // early-close aware, one calendar, both sessions
   // Session over: the last completed bar is the one ending at the close.
   const probe = mins >= close ? nowSec - (mins - (close - 1)) * 60 : nowSec
   const curStart = _bucketStartUnix(probe, tfMin)
@@ -624,10 +639,10 @@ export function isCacheCurrentForView(bars, lastT, tf, { session = 'rth', nowMs 
 export function expectedFormingBar(tf, nowMs = Date.now(), { session = 'rth' } = {}) {
   if (expectedLatestCompletedBar(tf, nowMs, { session }) == null) return null
   const tfMin = Number(tf)
-  const d = new Date(nowMs)
+  const d = etWallDate(nowMs)   // (the ET calendar's date: the early close of the ET day, never the browser's)
   const nowSec = Math.floor(nowMs / 1000)
   const mins = _etMinutesOfUnix(nowSec)
-  const close = session === 'extended' ? _EXT_CLOSE_MINUTES : _effectiveCloseMinutesET(d)
+  const close = _sessionCloseMinutesET(d, session)
   if (mins >= close) return null            // nothing forms after the close
   // The bucket containing NOW — not completed + tf, which walks off the irregular
   // opening hour exactly as the completed-bar arithmetic did.
@@ -671,7 +686,7 @@ export function classifyIntradayTail(lastTUnixSec, tf) {
   // short tail), not gapped.
   if (_intradayCompletenessOn()) {
     const tfMin = Math.max(1, Number(tf) || 5)
-    const tailD = new Date(new Date(lastTUnixSec * 1000).toLocaleString('en-US', { timeZone: 'America/New_York' }))
+    const tailD = etWallDate(lastTUnixSec * 1000)
     const tailMin = tailD.getHours() * 60 + tailD.getMinutes()
     if (tailMin < _effectiveCloseMinutesET(tailD) - tfMin) return 'behind'
   }
@@ -708,9 +723,9 @@ export const CURRENTNESS = Object.freeze({
  *  `bars_fetch.intraday_ext_session_complete`. */
 function _reachesExtendedClose(tailT, tf) {
   const tfMin = Math.max(1, Number(tf) || 5)
-  const tailD = new Date(new Date(tailT * 1000).toLocaleString('en-US', { timeZone: 'America/New_York' }))
+  const tailD = etWallDate(tailT * 1000)
   const tailMin = tailD.getHours() * 60 + tailD.getMinutes()
-  const extClose = _effectiveCloseMinutesET(tailD) + (_EXT_CLOSE_MINUTES - 960)
+  const extClose = _sessionCloseMinutesET(tailD, 'extended')
   return tailMin >= extClose - 2 * tfMin
 }
 

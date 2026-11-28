@@ -16,6 +16,7 @@
 // ⛔ WITHOUT `Worker` (tests, a non-browser host) nothing is installed and every
 // run is synchronous — the same computation, under the same time budget.
 import { registerRuntimeLane } from '../nativeRegistry.js'
+import { setRuntimeBudgetStopClock } from '../runtimeBudgetStops.js'
 import { notifyColumnsLanded } from '../serverCompute.js'
 import { withRuntimeObjects, RUNTIME_WARMUP_KEY } from './runtimeObjects.js'
 import { withStrategyRecord } from './strategyRecord.js'
@@ -30,6 +31,8 @@ import { errorFromImage } from './errorImage.js'
 import { runtimeSourceHash } from '../runtimeKill.js'
 import { bindSymbolOf } from '../ast/bind.js'
 import { noteRuntimeRunStarted, noteRuntimeRunSettled, resetRuntimeRunTelemetry } from '../runtimeRunTelemetry.js'
+import { RUNTIME_WORKER_READY, RUNTIME_WORKER_READY_ASK, RUNTIME_WORKER_WARM } from './workerReady.js'
+import { strippedForScan } from '../ast/pine.js'
 
 let _ready = false
 let _worker = null
@@ -44,8 +47,19 @@ let _inFlight = null         // the job the worker is computing
 const _queue = []            // jobs not yet posted, oldest first: at most one per pane, and per key for pane-less jobs
 let _hidden = false          // the tab is hidden: nothing is posted, and the running job was stopped
 let _visibilityBound = false
-const _stats = { posted: 0, cancelled: 0, superseded: 0, hiddenStops: 0 }
+const _stats = { posted: 0, cancelled: 0, superseded: 0, hiddenStops: 0, factsKept: 0, warmed: 0 }
 let _watchdog = null
+// ⭐⭐ (Fred RS run half, 2026-11-26) — THE WORKER HAS SAID IT IS READY (`workerReady.js`). A worker from a factory that
+// announces (`factory.announcesReady`, the browser's own) starts not ready, and nothing is posted to it until it says
+// so; a job superseded meanwhile is dropped HERE (the queue keeps one per pane) and the loading worker is kept.
+// ⚰️ Measured (production-flag bundle, smoke@ AGL 1D cold reloads, 2026-11-26): in 9 of 20 the chart's first run was
+// posted to a worker still loading, superseded 40-260 ms later (the listing date landed), and the worker TERMINATED and
+// loaded again, its whole start-up paid twice before the RS label could be computed. A factory that does not announce
+// (every stand-in) is ready at once, as before.
+let _workerReady = true
+let _readyWatchdog = null
+// ⭐⭐ WARM jobs waiting for a ready, idle worker: `{def, rows, ctx}` (`warmRuntimeLane({warm})`)
+const _warmJobs = []
 
 /** ⭐⭐ RF — HOW LONG THE WORKER MAY TAKE TO ANSWER THE JOB AT THE HEAD OF ITS
  *  QUEUE before it is called unresponsive, in ms. The run itself is bounded by
@@ -207,6 +221,19 @@ function disarm() {
   if (_watchdog !== null) { clearTimeout(_watchdog); _watchdog = null }
 }
 
+function disarmReady() {
+  if (_readyWatchdog !== null) { clearTimeout(_readyWatchdog); _readyWatchdog = null }
+}
+
+/** A worker that never says it is ready is as unresponsive as one that never answers: the same timer, the same end. */
+function armReady() {
+  if (_readyWatchdog !== null) return
+  _readyWatchdog = setTimeout(() => {
+    _readyWatchdog = null
+    if (!_workerReady) killWorker(unresponsive)
+  }, RUNTIME_WORKER_WATCHDOG_MS)
+}
+
 /** ⭐ RF — one timer, on the job in the worker (or the worker still loading for it). */
 function arm() {
   disarm()
@@ -233,7 +260,9 @@ function stopWorker(w) {
  *  `RUNTIME_WORKER_MAX_STARTS` per tab. */
 function killWorker(reasonOf) {
   disarm()
-  const failed = [...(_inFlight ? [_inFlight] : []), ..._queue.splice(0)]
+  disarmReady()
+  _warmJobs.length = 0   // a failed worker is never started again for a warm-up
+  const failed = [...(_inFlight && !_inFlight.warm ? [_inFlight] : []), ..._queue.splice(0)]
   _inFlight = null
   stopWorker(_worker)
   _worker = null
@@ -258,6 +287,7 @@ function forgetJob(job) {
 function cancelInFlight() {
   const job = _inFlight
   disarm()
+  disarmReady()
   _inFlight = null
   stopWorker(_worker)
   _worker = null
@@ -276,9 +306,52 @@ function cancelInFlight() {
 function supersede(newer) {
   const run = _inFlight
   if (!run || newer.pane === null || run.pane !== newer.pane || run.coalesce === newer.coalesce) return
+  // ⭐⭐ (e101 S1) ONLY A SYMBOL FACT LANDED (`factsKept`): the run is not stopped, the newer job waits
+  if (!_factsKeepOff && run.factsFree === newer.factsFree && namesNoSymbolFact(newer.def)) {
+    _stats.factsKept += 1
+    return
+  }
   forgetJob(cancelInFlight())
   _stats.superseded += 1
 }
+
+// ─── ⭐⭐ (e101 S1, coordinator GO 2026-11-27) — A SYMBOL FACT LANDING NEVER RESTARTS A RUN ─────────────────────────────
+//
+// ⚰️ MEASURED ON PRODUCTION (608bd20bf1, smoke@, kernel-channel-backquant, cold ticker switches): one switch posted the
+// SAME run (same symbol, timeframe and 12,501 rows) three times, PEP at 18.8 / 174 / 561 ms and KO at 14 / 733 / 896 ms.
+// Each repost came right after `/api/ticker-ipo` (170 / 730 ms: the listing date, '^?' -> '^date') or `/api/ticker-meta`
+// (557 / 893 ms: the exchange, null -> NYSE) answered, so the worker was terminated twice per switch. Each restart
+// fetched and evaluated the worker chunk again and threw away its build memo and sessions. The script reads neither
+// fact. The final run started only when the last fact landed.
+//
+// So when a pane's newer job differs from its running job ONLY in those symbol facts (`coalesceKeyOf` with the facts
+// erased is the same: the same document, ticker, timeframe, forming state and listing flags), the running job is not
+// stopped. The newer job waits in the queue, and the running job finishes and settles under its own key. The newer job
+// is then posted to the SAME worker, where it resumes from that run's session when the run cannot have read the facts
+// (`runtimeColumns.js::factsSessionFor`, proved by the unchanged `resumableFrom`), and otherwise runs in full, as today.
+// ⛔ THIS ONLY DECIDES WHEN A RUN IS STOPPED, NEVER A VALUE: the newer job always gets its own answer (a proven resume,
+// or a full run). ⛔ The gate is static and conservative (`namesNoSymbolFact`): a script that names `syminfo`, a
+// `request.` call, a `ticker.` call or an `import` keeps today's stop, because waiting for a run whose answer cannot be
+// resumed would only delay the newer one.
+
+/** Does the script name nothing that reads a symbol fact? `syminfo.*` (folded at build time), `request.*` (the listing
+ *  date and the other-symbol bind), `ticker.*` and a library `import`: comments and strings stripped. Memoised. */
+const SYMBOL_FACT_NAMES = /\bsyminfo\b|\brequest\s*\.|\bticker\s*\.|^\s*import\b/m
+const _namesFact = new Map()
+function namesNoSymbolFact(def) {
+  const source = def && def.compute && typeof def.compute.source === 'string' ? def.compute.source : null
+  if (source === null) return false
+  let names = _namesFact.get(source)
+  if (names === undefined) {
+    try { names = SYMBOL_FACT_NAMES.test(strippedForScan(source)) } catch { names = true }
+    if (_namesFact.size >= 16) _namesFact.delete(_namesFact.keys().next().value)
+    _namesFact.set(source, names)
+  }
+  return !names
+}
+let _factsKeepOff = false
+/** Tests: stop the running job on a symbol fact too (the identity rails compare both ways). */
+export function __factsKeepOffForTests(off) { _factsKeepOff = !!off }
 
 /** ⭐⭐ (engine 86) — A HIDDEN TAB COMPUTES NOTHING. The run in the worker is stopped (a worker cannot be paused)
  *  and goes back to the head of the queue; nothing is posted while hidden; visible again, the queue runs. A
@@ -291,7 +364,7 @@ function onVisibility() {
     if (_inFlight) {
       const job = cancelInFlight()
       _stats.hiddenStops += 1
-      _queue.unshift(job)
+      if (!job.warm) _queue.unshift(job)
     }
     return
   }
@@ -313,6 +386,7 @@ export function runtimeWorkerStats() {
 function workerOf(factory) {
   if (_worker || _workerBroken) return _worker
   _starts += 1
+  _workerReady = !(factory && factory.announcesReady === true)
   try {
     _worker = factory()
   } catch {
@@ -323,11 +397,20 @@ function workerOf(factory) {
     return null
   }
   _worker.onmessage = (event) => {
+    // ⭐⭐ (Fred RS run half, 2026-11-26) the worker has evaluated: what waited for it is posted now
+    if (event.data && event.data.kind === RUNTIME_WORKER_READY) {
+      _workerReady = true
+      disarmReady()
+      pump()
+      return
+    }
     const { id, ok, columns, error, objects, warmup, strategy, calcBars, overnight } = event.data || {}
     const job = _inFlight
     if (!job || job.id !== id) return
     _inFlight = null
     disarm()
+    // a warm job is answered with nothing: no landing, no count, no paint
+    if (job.warm) { _stats.warmed += 1; pump(); return }
     const landed = ok ? withRuntimeObjects(columns, objects || null) : null
     if (landed && warmup) {
       Object.defineProperty(landed, RUNTIME_WARMUP_KEY, { value: warmup, enumerable: false, configurable: true })
@@ -347,6 +430,10 @@ function workerOf(factory) {
   }
   _worker.onerror = () => killWorker(workerFailed)
   _worker.onmessageerror = () => killWorker(workerFailed)
+  // ⭐⭐ (Fred RS run half, 2026-11-26) the ask the worker answers READY to once its module has evaluated
+  if (!_workerReady) {
+    try { _worker.postMessage({ kind: RUNTIME_WORKER_READY_ASK }) } catch { killWorker(workerFailed); return _worker }
+  }
   return _worker
 }
 
@@ -434,20 +521,47 @@ function post(job) {
   arm()
 }
 
-/** Post the next waiting job while the worker is free and the tab is visible. */
+/** Post the next waiting job while the worker is free, READY and the tab is visible; a warm job only when no chart
+ *  job waits. */
 function pump() {
-  while (!_inFlight && !_hidden && _queue.length) post(_queue.shift())
+  while (!_inFlight && !_hidden && (_queue.length || _warmJobs.length)) {
+    const factory = _queue.length ? _queue[0].factory : _warmJobs[0].factory
+    const w = workerOf(factory)
+    // ⭐⭐ posted when the worker says it is ready (`RUNTIME_WORKER_READY`), never before
+    if (w && !_workerReady) { armReady(); return }
+    if (_queue.length) { post(_queue.shift()); continue }
+    const warm = _warmJobs.shift()
+    if (w) postWarm(w, warm)
+  }
+}
+
+/** ⭐⭐ (Fred RS run half, 2026-11-26) — a WARM job in the worker: the chart's own document over stand-in bars. It is
+ *  `_inFlight` like any job (one at a time), so a chart job posted meanwhile waits for it; it is never superseded
+ *  (it has no pane, `supersede`), never answered or counted (`workerOf`'s reply), and a stopped worker drops it. */
+function postWarm(w, warm) {
+  const id = _nextId++
+  const job = { id, warm: true, pane: null, coalesce: null, factory: warm.factory }
+  _inFlight = job
+  try {
+    const m = messageOf(id, warm.def, warm.rows, warm.ctx)
+    w.postMessage({ ...m, kind: RUNTIME_WORKER_WARM })
+  } catch {
+    _inFlight = null
+    return
+  }
+  arm()
 }
 
 /** ⭐ RF — WHICH JOBS ARE THE SAME PICTURE: one document on one chart (symbol,
  *  timeframe, clock, listing fact). A live chart hands a new bars array per
  *  update; while one run of the pane is in the worker, only the NEWEST waiting
  *  one is kept — an older one would compute bars nobody paints. */
-function coalesceKeyOf(def, ctx) {
+function coalesceKeyOf(def, ctx, facts = true) {
   // ⭐⭐ (2026-11-20) the listing facts too: a run asked before the date landed is not the run asked after it
+  // ⭐⭐ (e101 S1) `facts: false` erases the symbol facts (the exchange, the listing date): `supersede` compares the two
   const s = ctx && ctx.symbol && typeof ctx.symbol === 'object'
-    ? `${ctx.symbol.ticker}@${ctx.symbol.exchange}${typeof ctx.symbol.firstTradeDate === 'string' ? `^${ctx.symbol.firstTradeDate}`
-      : ctx.symbol.firstTradeDatePending === true ? '^?' : ''}` : '-'
+    ? (facts ? `${ctx.symbol.ticker}@${ctx.symbol.exchange}${typeof ctx.symbol.firstTradeDate === 'string' ? `^${ctx.symbol.firstTradeDate}`
+      : ctx.symbol.firstTradeDatePending === true ? '^?' : ''}` : `${ctx.symbol.ticker}`) : '-'
   return `${def && def.id}|${def && def.compute && def.compute.fn}|${ctx && ctx.tf}|${s}|`
     + `${ctx ? ctx.newestBarIsForming : ''}|${!!(ctx && ctx.historyFromListing === true)}`
     + (ctx && ctx.listingStart === true ? '|listingStart' : '')
@@ -463,7 +577,7 @@ export function workerRunner(factory) {
   bindVisibility()
   return (def, rows, ctx, done, forget) => {
     const job = { def, rows, ctx, done, forget: typeof forget === 'function' ? forget : null, factory,
-      coalesce: coalesceKeyOf(def, ctx), pane: paneOf(ctx), settled: false }
+      coalesce: coalesceKeyOf(def, ctx), factsFree: coalesceKeyOf(def, ctx, false), pane: paneOf(ctx), settled: false }
     supersede(job)
     // ⛔ A SUPERSEDED WAITING JOB IS NEVER ANSWERED: its bars array is no longer the chart's (or its pane now asks
     // for another picture). No landing, no repaint, no notice for bars nobody draws; its memo entry is dropped.
@@ -487,6 +601,10 @@ export function resetRuntimeAsync() {
   _starts = 0
   _inFlight = null
   _queue.length = 0
+  _warmJobs.length = 0
+  _workerReady = true
+  disarmReady()
+  _warmedOnce = false
   if (_visibilityBound && typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility)
   _visibilityBound = false
   _hidden = false
@@ -495,15 +613,22 @@ export function resetRuntimeAsync() {
   _beaconed.clear()
   _hashOf.clear()
   _stopReporter = null
+  _factsKeepOff = false
+  _namesFact.clear()
   resetRuntimeRunTelemetry()
   setRuntimeRunner(null)
 }
 
 const defaultFactory = () => new Worker(new URL('./runtimeWorker.js', import.meta.url), { type: 'module' })
+// ⭐⭐ (Fred RS run half, 2026-11-26) the browser's worker says READY when its module has evaluated (`runtimeWorker.js`)
+defaultFactory.announcesReady = true
 
 /** Make runtime documents computable in this client. Idempotent. */
 export function ensureRuntimeLane({ factory } = {}) {
   registerRuntimeLane(runtimeColumnsFor)
+  // the page's wall clock for a remembered time-budget stop's hold (`runtimeBudgetStops.js`: the compute closure reads
+  // no clock of its own, design 2.2 H5)
+  setRuntimeBudgetStopClock(() => Date.now())
   if (_ready) return
   _ready = true
   onRuntimeColumnsLanded((key) => notifyColumnsLanded(key))
@@ -531,10 +656,23 @@ let _warmAsks = 0
  *  and the page warms the lane when the answer lands (`builder/memberPane/memberDoorAsync.js`). */
 export function runtimeLaneWarmAsks() { return _warmAsks }
 
-export function warmRuntimeLane({ factory } = {}) {
+export function warmRuntimeLane({ factory, warm } = {}) {
   _warmAsks += 1
   ensureRuntimeLane({ factory })
   const canWork = typeof Worker === 'function' && typeof window !== 'undefined'
   if (!factory && !canWork) return false
-  return !!workerOf(factory || defaultFactory)
+  const f = factory || defaultFactory
+  const w = workerOf(f)
+  // ⭐⭐ (Fred RS run half, 2026-11-26) — AND THE DOCUMENTS THE CHART WILL RUN, run once over stand-in bars as soon as
+  // the worker is ready and idle (`postWarm`): the compiler's and the VM's first run is paid before the chart's
+  // first real job. At most `RUNTIME_WARM_MAX` documents, once per page; a chart job always goes first.
+  if (w && Array.isArray(warm) && !_warmedOnce) {
+    _warmedOnce = true
+    for (const d of warm.slice(0, RUNTIME_WARM_MAX)) if (d && d.def) _warmJobs.push({ ...d, factory: f })
+    pump()
+  }
+  return !!w
 }
+/** ⭐⭐ How many documents a page warms (`warmRuntimeLane({warm})`). */
+export const RUNTIME_WARM_MAX = 2
+let _warmedOnce = false

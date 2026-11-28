@@ -6,6 +6,8 @@ import uctMark from '../intro/assets/compass-mark.webp'
 import styles from './SymbolSearch.module.css'
 import { POPULAR_RESULTS, CHIPS, INDICES_PRESET, TYPE_LABEL, matchQ, rowIdentity, shownTicker, isBreadthRow, breadthChipRows, canonicalTicker } from './symbolSearchModel'
 import useMarketIndicators from '../../hooks/marketIndicatorRegistry'
+import { ensureTickerUniverse, isKnownTicker, uniqueCompletion, hasLongerCompletion, noteTickerUniverseVersion, rankedCompletions } from '../../lib/tickerUniverse'
+import { historyScore } from '../../lib/typedHistory'
 // Re-exported: `POPULAR_RESULTS` has existing importers that reach for it here.
 export { POPULAR_RESULTS }
 
@@ -20,6 +22,24 @@ export { POPULAR_RESULTS }
 // ticker (G, GO, GOO, GOOG) is not intent, and warming it is cache churn plus, when the
 // today-pack is unusable, a wasted /api/bars request.
 export const TYPED_INTENT_SETTLE_MS = 140
+// ⭐ (2026-11-27, owner: "fully instant like deepvue", then "close to 30MS for everything always") How long the HIGHLIGHTED
+// suggestion must stay highlighted before the host is told it (the same warm as the settled text: the chart fetches its
+// covering page before Enter). ZERO: a highlighted row is a real ticker from the search, never a prefix being typed through,
+// and a cold page takes 100-350 ms, so every millisecond waited here is one Enter can find. A newer highlight still cancels
+// a pending one (the timer), and the chart's typed warm keeps one warm at a time.
+export const HIGHLIGHT_INTENT_MS = 0
+// ⛔ (review of #2938, T2) How long an EXACT ticker that can still grow (A -> AM -> AMZN, GOOG -> GOOGL) waits before it is
+// told: typed through at a typist's pace it is cancelled by the next key, so single letters no longer start a warm (and
+// up to three linked fetches) each. A ticker nothing longer starts with, and a unique completion, are told at once.
+// ⭐ (2026-11-28, cold-arch 3.3 item 2: "prefetch every keystroke that spells a known ticker") ZERO. At a typist's pace
+// (150-250 ms a key) the 80 ms settle fired A and AM anyway; it only held back the ticker the member stops on, by 80 ms.
+// What bounds the fetches is the warm, not this pause: the chart's typed warm keeps ONE text live (a newer text aborts the
+// older one's tail and its linked fetches, data/barStore/prefetch `typed` / `_linkedCtl`), and a cold daily key asks the
+// edge's sealed history and only the newest rows of the origin.
+export const EXACT_PREFIX_SETTLE_MS = 0
+// (2026-11-28, zero-network plan 1.4) How many completions of the typed text the host is told (onTypedCandidates): the
+// first takes the chart's typed slot and its hidden pane, the others are fetched to cover the view.
+export const TYPED_CANDIDATES_K = 3
 
 function highlighted(text, query, styles) {
   if (!text) return null
@@ -52,7 +72,7 @@ function splitSymLabel(label, customColor = false) {
   return <><span data-sym-ticker="" {...c}>{m[1]}</span> <span data-sym-name="" {...c}>{m[2]}</span></>
 }
 
-const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hideIcon = false, logoSym = null, brandLogo = false, displayLabel = null, fullLabel = false, splitLabel = false, labelColor = null, boundsRef = null, themeVars = null, economic = false, ariaLabel = null, onTypedIntent = null }, ref) {
+const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hideIcon = false, logoSym = null, brandLogo = false, displayLabel = null, fullLabel = false, splitLabel = false, labelColor = null, boundsRef = null, themeVars = null, economic = false, ariaLabel = null, onTypedIntent = null, onTypedCandidates = null }, ref) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState(POPULAR_RESULTS)
@@ -85,15 +105,40 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   // symbol (typing TSLA + Enter goes to TSLA even if the cursor sits on another row).
   const navByKbdRef = useRef(false)
   const lastIntentRef = useRef(null)   // the text last reported through onTypedIntent
+  // the real tickers this open search has been answered with (ticker-search rows): typed text equal to one IS a ticker, so
+  // it is reported at once (the first unambiguous match), not after the typing pause
+  const knownRef = useRef(new Set())
+  // The typing pause's timer. `submit` clears it: the Enter commit no longer re-renders the search (its teardown waits
+  // for the frame), so a pause still running at Enter would otherwise report the entered text after the switch.
+  const intentTimerRef = useRef(0)
 
   // Imperative open-with-text — used by ChartPane so typing a letter on the
   // chart opens the search with that letter already entered.
   const openRef = useRef(false)
-  openRef.current = open
+  // ⭐ (2026-11-23, item 2, review of #2624 section 5) ENTER TAKES THE DIALOG OFF SCREEN IN ITS OWN TASK AND UNMOUNTS IT
+  // AFTER THE CHARTS' FRAME. `submit` hides the portal root (display:none: out of rendering and out of the
+  // accessibility tree) and takes the dialog's role and aria-modal off, so every reader of "a dialog is open"
+  // (utils/modalOpen, the pane's type-to-search and the chart shortcuts; lib/topLayer) reads it closed from the Enter
+  // task on; the React teardown (40 rows, the input, the blur layer's node) runs after the paint. `closingRef` holds
+  // that pending teardown (a token; false when none, and on unmount). A reopen inside the gap (a letter typed on the
+  // chart, the badge, the notebook embed's door, which calls openWith from an effect) cancels it and mounts a FRESH
+  // dialog through a normal render (`mountKey`), which is what a reopen after the teardown shows. Not flushSync: inside
+  // an effect React refuses to flush (react-dom 19 logs an error), and that door calls openWith from one.
+  const closingRef = useRef(false)
+  const [mountKey, setMountKey] = useState(0)
+  openRef.current = open && !closingRef.current
+  const reshow = () => {
+    if (!closingRef.current) return
+    closingRef.current = false
+    setMountKey(k => k + 1)
+    lastIntentRef.current = null
+  }
+  useEffect(() => () => { closingRef.current = false }, [])
   useImperativeHandle(ref, () => ({
     openWith: (text = '') => {
       // Append when already open so fast chart type-to-search keystrokes during the
       // async focus gap don't reset the query; fresh start when the box was closed.
+      reshow()
       const wasOpen = openRef.current
       openRef.current = true
       setOpen(true)
@@ -109,12 +154,12 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
       const len = inputRef.current.value.length
       try { inputRef.current.setSelectionRange(len, len) } catch { /* */ }
     }
-  }, [open])
+  }, [open, mountKey])
 
   // Close on Escape
   useEffect(() => {
     if (!open) return undefined
-    const handler = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false) } }
+    const handler = (e) => { if (e.key === 'Escape' && !closingRef.current) { e.stopPropagation(); setOpen(false) } }
     document.addEventListener('keydown', handler, true)
     return () => document.removeEventListener('keydown', handler, true)
   }, [open])
@@ -199,19 +244,30 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     const url = `/api/ticker-search?q=${encodeURIComponent(q)}&limit=40${typeParam ? `&type=${typeParam}` : (econ ? '&type=all_economic' : '')}`
     const t = setTimeout(() => {
       fetch(url, { signal: ctl.signal })
-        .then(r => r.ok ? r.json() : Promise.reject(r.status))
+        .then(r => {
+          // (review of #2938) every answer names the universe version: a stale browser copy is replaced now
+          try { noteTickerUniverseVersion(r.headers?.get?.('x-ticker-universe')) } catch { /* a check only */ }
+          return r.ok ? r.json() : Promise.reject(r.status)
+        })
         .then(j => {
+          // ⛔ A SUPERSEDED OR ABORTED REQUEST IS NOT A RESULT (2026-11-23). A newer keystroke, Enter or the dialog
+          // closing aborts it (this effect's cleanup); an answer that lands anyway must not replace the newer list.
+          if (ctl.signal.aborted) return
           let arr = Array.isArray(j?.results) ? j.results : []
           // Client-side safety net: if a category is active AND the server labeled
           // types, keep only that type (so a stale/typeless server can't leak the
           // wrong category through). Typeless responses (old server) pass through.
           if (typeParam && arr.some(r => r.type)) arr = arr.filter(r => r.type === typeParam)
           const hasExact = arr.some(r => r.ticker === q.toUpperCase())
+          for (const r of arr) if (r && !r.econ && typeof r.ticker === 'string') knownRef.current.add(r.ticker.toUpperCase())
           const merged = (hasExact || typeParam) ? arr : [...arr, { ticker: q.toUpperCase(), name: null, _typed: true }]
           setResults(merged)
           setActiveIdx(0)
         })
         .catch(() => {
+          // ...and its AbortError is not a failure: written, it rendered the search again right after Enter's switch,
+          // and while typing it put "Go to {earlier text}" back under the newer text. A real failure still clears.
+          if (ctl.signal.aborted) return
           setResults(typeParam ? [] : [{ ticker: q.toUpperCase(), name: null, _typed: true }])
           setActiveIdx(0)
         })
@@ -229,16 +285,81 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     const clean = canonicalTicker(q, breadthAll)
     if (!clean || !/^[A-Z0-9][A-Z0-9.^-]{0,11}$/i.test(clean) || clean.toUpperCase() === String(sym || '').toUpperCase()) return undefined
     const text = clean.toUpperCase()
+    // ⭐ (2026-11-27, "close to 30MS for everything always") THE FIRST UNAMBIGUOUS MATCH, told NOW, not after the pause:
+    // text that IS a ticker (the universe this browser holds, lib/tickerUniverse, or a ticker this search was answered
+    // with: typing CRBG after CRB's answer listed it), or else the ONE ticker the text can still become (NVD -> NVDA). A
+    // prefix that is itself a ticker (GOOG on the way to GOOGL) is warmed too; the chart's typed warm keeps one warm at a
+    // time and the next text cancels it. Anything else waits for the pause, as before.
+    const exact = knownRef.current.has(text) || isKnownTicker(text) === true
+    const completion = exact ? null : uniqueCompletion(text)
+    const target = completion && completion !== String(sym || '').toUpperCase() ? completion : text
+    const now = exact || target !== text
+    // ⛔ (2026-11-28, plan 1.4) TEXT THAT IS NO TICKER BUT HAS COMPLETIONS BELONGS TO THE CANDIDATE POOL (below): telling it
+    // after the pause would take the chart's typed slot from the pool's top candidate (aborting it) for a prefix the chart
+    // then calls 'unknown', and clear the hidden pane it had prepared.
+    if (!now && onTypedCandidates && hasLongerCompletion(text) === true) return undefined
     // Once per text: a re-run for another reason (the breadth catalogue landing) is not new intent.
-    if (lastIntentRef.current === text) return undefined
+    if (lastIntentRef.current === target) return undefined
+    const delay = !now ? TYPED_INTENT_SETTLE_MS : (exact && target === text && hasLongerCompletion(text) === true ? EXACT_PREFIX_SETTLE_MS : 0)
     const t = setTimeout(() => {
-      lastIntentRef.current = text
-      try { onTypedIntent(text) } catch { /* a warm never breaks search */ }
-    }, TYPED_INTENT_SETTLE_MS)
+      lastIntentRef.current = target
+      try { onTypedIntent(target) } catch { /* a warm never breaks search */ }
+    }, delay)
+    intentTimerRef.current = t
     return () => clearTimeout(t)
-  }, [query, open, chip, onTypedIntent, breadthAll, sym])
+  }, [query, open, chip, onTypedIntent, onTypedCandidates, breadthAll, sym])
+  // ⭐ (2026-11-27) ...AND THE HIGHLIGHTED SUGGESTION: the row Enter would open (the top result as the member types, or the
+  // one the arrow keys moved to), once it has stayed highlighted for HIGHLIGHT_INTENT_MS. A new highlight cancels the
+  // pending one, and the chart's typed warm itself keeps one warm at a time (a newer symbol aborts the older one), so a
+  // member arrowing down the list starts at most one fetch per pause. Once per symbol per open search, shared with the
+  // settled text (lastIntentRef): the same ticker is never told twice.
+  const hlRow = open ? results?.[activeIdx] : null
+  // ⛔ Never the instant "Go to {text}" row: it is set on EVERY keystroke and IS the typed text, so warming it here would
+  // report each prefix typed through (G, GO, GOO...). The settled-text effect above owns that text.
+  const highlightedTicker = hlRow && !hlRow.econ && !hlRow._typed && typeof hlRow.ticker === 'string' ? hlRow.ticker.toUpperCase() : null
+  useEffect(() => {
+    // (only once the member has typed: the empty search's popular list is no intent)
+    if (!open || !onTypedIntent || chip === 'economic' || chip === 'breadth' || !highlightedTicker || !query.trim()) return undefined
+    if (!/^[A-Z0-9][A-Z0-9.^-]{0,11}$/.test(highlightedTicker) || highlightedTicker === String(sym || '').toUpperCase()) return undefined
+    if (lastIntentRef.current === highlightedTicker) return undefined
+    // a row from an earlier answer (results land after the typing pause) is not the text's: it must complete what is typed
+    if (!highlightedTicker.startsWith(query.trim().toUpperCase())) return undefined
+    // ⛔ (2026-11-28) ONLY THE ROW ENTER WOULD OPEN: one the arrow keys moved to (handleInputKey: a keyboard-selected row
+    // below the top beats the typed text). The top result as the member types is NOT what Enter opens (Enter opens the
+    // typed text), so warming it was an origin fetch per search answer for a chart Enter never shows, and it aborted the
+    // typed text's own warm (one typed slot). The typed text's warm (above) covers the ticker being typed.
+    if (!navByKbdRef.current || !(activeIdx > 0)) return undefined
+    const t = setTimeout(() => {
+      if (!openRef.current) return   // Enter (or a close) came first: nothing is reported after it
+      lastIntentRef.current = highlightedTicker
+      try { onTypedIntent(highlightedTicker) } catch { /* a warm never breaks search */ }
+    }, HIGHLIGHT_INTENT_MS)
+    return () => clearTimeout(t)
+  }, [highlightedTicker, open, chip, onTypedIntent, sym, query, activeIdx])
+  // ⭐⭐ (2026-11-28, zero-network plan 1.4) ...AND THE TEXT'S LIKELIEST COMPLETIONS, ON EVERY KEYSTROKE AND ON A PASTE.
+  // The effect above tells the host only text that IS a ticker or has ONE completion, so a ticker whose prefix others
+  // share (CRB on the way to CRBG) was first fetched on its LAST key, ~150 ms before a typist's Enter. Now every change
+  // of the text reports, at once (no pause), the first TYPED_CANDIDATES_K tickers of the universe that start with it,
+  // ranked exact > this member's history (lib/typedHistory) > popularity > A-Z (lib/tickerUniverse rankedCompletions).
+  // The host warms all of them and gives the first to the typed slot (ChartPane handleTypedCandidates). A paste is one
+  // change: its exact ticker leads. Nothing while the universe is not held (the effect above keeps the old rules), for
+  // the economic and breadth chips, or for text that is not ticker-shaped. Told again only when the list changes.
+  const lastCandidatesRef = useRef('')
+  useEffect(() => {
+    if (!open || !onTypedCandidates || chip === 'economic' || chip === 'breadth') return
+    const q = query.trim()
+    const clean = q ? canonicalTicker(q, breadthAll) : ''
+    if (!clean || !/^[A-Z0-9][A-Z0-9.^-]{0,11}$/i.test(clean)) return
+    const list = rankedCompletions(clean, TYPED_CANDIDATES_K, { score: historyScore, exclude: sym })
+    const sig = list.join(',')
+    if (!list.length || sig === lastCandidatesRef.current) return
+    lastCandidatesRef.current = sig
+    try { onTypedCandidates(list) } catch { /* a warm never breaks search */ }
+  }, [query, open, chip, onTypedCandidates, breadthAll, sym])
   // A new search session may warm the same text again.
-  useEffect(() => { if (!open) lastIntentRef.current = null }, [open])
+  useEffect(() => { if (!open) { lastIntentRef.current = null; knownRef.current = new Set(); lastCandidatesRef.current = '' } }, [open])
+  // the universe the keystroke reads (lib/tickerUniverse): fetched the first time a search that warms opens, never before
+  useEffect(() => { if (open && onTypedIntent) ensureTickerUniverse() }, [open, onTypedIntent])
 
   // Auto-scroll active item into view during keyboard navigation
   useEffect(() => {
@@ -249,9 +370,22 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   const submit = useCallback((ticker) => {
     // ⭐ A typed member-facing `UCT:A50` opens the canonical `UCTA50`.
     const clean = canonicalTicker(ticker, breadthAll)
+    // hidden and closed to every reader FIRST (see closingRef), then the symbol, then the teardown after the paint
+    const token = {}
+    closingRef.current = token
+    openRef.current = false
+    abortRef.current?.abort()
+    clearTimeout(intentTimerRef.current)
+    const d = dialogRef.current
+    if (d) {
+      d.parentElement.style.display = 'none'   // the portal root (the backdrop)
+      d.removeAttribute('role')
+      d.removeAttribute('aria-modal')
+    }
     if (clean && clean !== sym) onSymbolChange(clean)
-    setOpen(false)
-    setQuery('')
+    const close = () => { if (closingRef.current === token) { closingRef.current = false; setOpen(false); setQuery('') } }
+    if (document.hidden) close()
+    else requestAnimationFrame(() => setTimeout(close, 0))
   }, [sym, onSymbolChange, breadthAll])
 
   const handleInputKey = useCallback((e) => {
@@ -289,7 +423,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
       <button
         className={styles.badge}
         style={hideIcon ? { justifyContent: fullLabel ? 'flex-start' : 'center', width: fullLabel ? 'auto' : '100%' } : undefined}
-        onClick={() => { if (open) { setOpen(false) } else { setQuery(''); setChip('all'); setOpen(true) } }}
+        onClick={() => { if (openRef.current) { setOpen(false) } else { reshow(); setQuery(''); setChip('all'); setOpen(true) } }}
         title={displayLabel ? `${sym} — click to search` : 'Search ticker'}
         // `ariaLabel`: a caller whose badge does something OTHER than retarget this
         // chart (the "+ Compare" doors) names that action; omitted = unchanged.
@@ -326,6 +460,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
 
       {open && createPortal(
         <div
+          key={mountKey}
           className={styles.backdrop}
           onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false) }}
         >

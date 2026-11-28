@@ -32,6 +32,9 @@ const ALLOW = JSON.parse(fs.readFileSync(path.join(REPO, 'api/data/pine_runtime_
 const allowRows = Array.isArray(ALLOW) ? ALLOW : (ALLOW.entries || ALLOW.allow || ALLOW.scripts || [])
 const sha256 = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('hex')
 const flush = async () => { await act(async () => {}) }
+// A copy as it LOADS in production: the member door stamps its script (`meta.pineSourceSha256`) where the runtime pane is on
+// (it is off in this file, so a copy built here carries no stamp); only such a copy is reused (`ownScriptCopyId`).
+const asLoaded = (doc) => ({ ...doc, meta: { ...doc.meta, pineSourceSha256: FRED.pineSha256 } })
 
 afterEach(() => { cleanup(); registry.clearUserDefinitions(); vi.restoreAllMocks() })
 
@@ -120,7 +123,7 @@ describe('the copy, built by the real Create Indicator builder', () => {
   })
 
   it("a member's copy whose stored SCRIPT is this one, byte for byte, is reused: nothing is saved again", async () => {
-    const mine = (await buildPineCopy(FRED, 'u_aaaaaaaaaaaa')).doc
+    const mine = asLoaded((await buildPineCopy(FRED, 'u_aaaaaaaaaaaa')).doc)
     const fetchScript = vi.fn(async (id) => (id === 'u_aaaaaaaaaaaa' ? FRED.pine : null))
     const save = vi.fn(async () => ({ ok: true }))
     const onPutOnChart = vi.fn(() => true)
@@ -148,13 +151,25 @@ describe('the copy, built by the real Create Indicator builder', () => {
     expect(save.mock.calls[0][0].id).not.toBe('u_aaaaaaaaaaaa')
   })
 
+  it("⭐ (owner, 2026-11-28) a copy that does not load as the house script is never reused, though its stored script is the same", async () => {
+    // the owner's 11-26 paste of the same script loaded with no script stamp and no run half: the RS line at about half the
+    // price and none of TradingView's settings. Reusing it put THAT on the chart; the press must save a fresh copy instead.
+    const built = (await buildPineCopy(FRED, 'u_aaaaaaaaaaaa')).doc
+    const old = { ...built, id: 'u_bbbbbbbbbbbb', meta: { ...built.meta, name: 'RS Rating', pineSourceSha256: undefined } }
+    const loaded = { ...built, id: 'u_aaaaaaaaaaaa', meta: { ...built.meta, pineSourceSha256: FRED.pineSha256 } }
+    const fetchScript = async () => FRED.pine
+    expect(await ownScriptCopyId(FRED, built, [old], fetchScript)).toBeNull()
+    // CONTROL: a copy that loads as the house script (its stamp) is still reused
+    expect(await ownScriptCopyId(FRED, built, [old, loaded], fetchScript)).toBe('u_aaaaaaaaaaaa')
+  })
+
   it('a store that cannot answer reuses nothing (a second copy is harmless, a wrong one is not)', async () => {
-    const mine = (await buildPineCopy(FRED, 'u_aaaaaaaaaaaa')).doc
+    const mine = asLoaded((await buildPineCopy(FRED, 'u_aaaaaaaaaaaa')).doc)
     expect(await ownScriptCopyId(FRED, mine, [mine], async () => null)).toBeNull()
   })
 
   it('the cap cuts the WEAKEST guesses: six reads-only candidates listed first never crowd out the true copy', async () => {
-    const real = { ...(await buildPineCopy(FRED, 'u_aaaaaaaaaaaa')).doc }
+    const real = asLoaded({ ...(await buildPineCopy(FRED, 'u_aaaaaaaaaaaa')).doc })
     // six other script documents that read the same symbols (SPX, the seed) but are different scripts
     const readsOnly = Array.from({ length: PINE_PROBE_MAX + 1 }, (_, i) => ({
       ...real, id: `u_${String(i).padStart(12, '0')}`,
@@ -168,7 +183,7 @@ describe('the copy, built by the real Create Indicator builder', () => {
   })
 
   it("one press asks the store about at most PINE_PROBE_MAX of the member's documents, and only script documents", async () => {
-    const mine = (await buildPineCopy(FRED, 'u_aaaaaaaaaaaa')).doc
+    const mine = asLoaded((await buildPineCopy(FRED, 'u_aaaaaaaaaaaa')).doc)
     const many = Array.from({ length: PINE_PROBE_MAX + 4 }, (_, i) => ({ ...mine, id: `u_${String(i).padStart(12, '0')}` }))
     const formulaOnly = { ...mine, id: 'u_ffffffffffff', meta: { ...mine.meta, engineVersion: undefined } }
     const handEdited = { ...mine, id: 'u_eeeeeeeeeeee', meta: { ...mine.meta, scriptEdited: true } }

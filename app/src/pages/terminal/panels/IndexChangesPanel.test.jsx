@@ -23,6 +23,8 @@ import { IDXC_SOURCE, idxcUrl } from './indexChangesModel'
 import { colourLiteralsIn } from '../__tests__/themeScope'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
+
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const side = (sym, name, covered = true) => ({ sym, name, covered })
 const chg = (index, date, added, removed, reason = 'Market capitalization change.') => ({ index, date, added, removed, reason })
@@ -47,13 +49,14 @@ function serve(routes) {
     return hit instanceof Error ? Promise.reject(hit) : Promise.resolve(hit)
   })
 }
-function renderPanel(props = {}, { code = null, run = vi.fn(), rerun = vi.fn(), setFreshness = vi.fn() } = {}) {
+function renderPanel(props = {}, { code = null, run = vi.fn(), rerun = vi.fn(), setFreshness = vi.fn(), saved = null, publishRows = vi.fn() } = {}) {
+  const inner = code ? <TerminalPanelContext.Provider value={{ code, density: 'comfortable', inset: true }}><IndexChangesPanel {...props} /></TerminalPanelContext.Provider>
+    : <IndexChangesPanel {...props} />
   const view = render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <PanelFreshnessContext.Provider value={setFreshness}>
-        <PanelListContext.Provider value={{ open: vi.fn(), run, rerun, publish: vi.fn(), publishRows: vi.fn() }}>
-          {code ? <TerminalPanelContext.Provider value={{ code, density: 'comfortable', inset: true }}><IndexChangesPanel {...props} /></TerminalPanelContext.Provider>
-            : <IndexChangesPanel {...props} />}
+        <PanelListContext.Provider value={{ open: vi.fn(), run, rerun, publish: vi.fn(), publishRows }}>
+          {saved ? <ViewHost saved={saved}>{inner}</ViewHost> : inner}
         </PanelListContext.Provider>
       </PanelFreshnessContext.Provider>
     </SWRConfig>,
@@ -218,5 +221,30 @@ describe('IDXC accessibility', () => {
     const failed = renderPanel()
     await screen.findByTestId('terminal-idxc-error')
     await expectNoAxeViolations(failed.container)
+  })
+})
+
+describe('IDXC sorts, kept with the board (polish pass 2)', () => {
+  const added = () => screen.getAllByTestId('terminal-idxc-row').map((tr) => tr.querySelectorAll('td')[1].textContent.split(' ')[1])
+  it('newest first is the default; a header sorts; the sort survives a remount; both columns are always shown', async () => {
+    serve({ [ALL]: BODY() })
+    const saved = savedView()
+    const publishRows = vi.fn()
+    renderPanel({}, { saved, publishRows })
+    await screen.findByTestId('terminal-idxc-changes')
+    expect(added()).toEqual(['QQZA', 'QQZC', 'QQZB'])
+    expect(saved.view).toBeNull()
+    fireEvent.click(screen.getByTestId('terminal-idxc-sort-change'))
+    expect(added()).toEqual(['QQZA', 'QQZB', 'QQZC'])
+    expect(publishRows).toHaveBeenLastCalledWith(['$QQZA', '$QQZB', '$QQZC'])
+    fireEvent.click(screen.getByTestId('terminal-idxc-columns'))
+    expect(screen.getByTestId('terminal-idxc-columns-col-day').disabled).toBe(true)
+    expect(screen.getByTestId('terminal-idxc-columns-col-change').disabled).toBe(true)
+    cleanup()
+    serve({ [ALL]: BODY() })
+    renderPanel({}, { saved })
+    await screen.findByTestId('terminal-idxc-changes')
+    expect(added()).toEqual(['QQZA', 'QQZB', 'QQZC'])
+    expect(screen.getByTestId('terminal-idxc-changes').getAttribute('aria-label')).toContain('sorted by the column header')
   })
 })

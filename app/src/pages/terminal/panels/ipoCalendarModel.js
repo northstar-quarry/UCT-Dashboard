@@ -83,6 +83,18 @@ export function priceWords(raw) {
   return low === high ? formatCurrency(low) : `${formatCurrency(low)} to ${formatCurrency(high)}`
 }
 
+/** Polish pass 2: the low end of the calendar's price text as a number to sort by, or null (no number). */
+export function priceLow(raw) {
+  const s = text(raw)
+  if (!s) return null
+  const nums = (s.match(/\d+(?:\.\d+)?/g) || []).map(Number).filter((n) => n > 0)
+  return nums.length ? Math.min(...nums) : null
+}
+
+/** Polish pass 2: the days in their own order (soonest ahead, newest earlier), each day's deals put in
+ *  the table's sort (`apply`, components/terminal/PanelTable). The day groups never move. */
+export const sortWithinDays = (days, apply) => (days || []).map((d) => ({ ...d, rows: apply(d.rows) }))
+
 export const sharesWords = (v) => (positive(v) == null ? NOT_GIVEN : formatCompactTerminal(v))
 export const valueWords = (v) => (positive(v) == null ? NOT_GIVEN : formatCompactTerminal(v, { money: true }))
 

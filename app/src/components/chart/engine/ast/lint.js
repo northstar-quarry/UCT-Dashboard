@@ -85,10 +85,19 @@ import {
  *  proof, so the copy stays and a test binds the two.
  *  ⭐ THE BINDING LIVES IN THE TEST, where both modules may be imported at once. */
 export const TF_BASE_BARS = Object.freeze({ W: 5, M: 21 })
+/** ⭐⭐ U-DAILY (e96) — the one `tf` code that is not a resample: a daily read on a chart below a day. The mirror of
+ *  `interpret.js::DAILY_READ`, a literal for the reason above, bound to it by `dailyRead.test.js`. */
+export const DAILY_READ_CODE = 'D'
 /** ⭐ C47 — the spans a FORMING read (`tf_live`) may carry: the mirror of
  *  `interpret.js::TF_LIVE_BASE_BARS` (the quarter, read live only), bound to it
  *  by `lint.test.js` for the same forced reason as the table above. */
 export const TF_LIVE_BASE_BARS = Object.freeze({ ...TF_BASE_BARS, '3M': 63 })
+/** ⭐⭐ E101 INTRADAY-HTF (2026-11-28) — the span a read of MINUTES above an intraday chart counts its child in: the fewest
+ *  chart bars such a bucket holds (`interpret.js::INTRADAY_HTF_MIN_SPAN`, bound to it by `intradayHtfFormula.test.js`).
+ *  The lint walk has no base, so this is the low claim the 2026-08-30 ruling keeps for an intraday base; `forward` is
+ *  unchanged by it (0 stays 0: a CLOSED read stays `non-repainting`, a merge or a forming read keeps its badge). */
+export const INTRADAY_HTF_SPANS = Object.freeze({ 30: 2, 60: 2, 120: 2, 240: 2 })
+const spanOf = (table, code) => (table[code] !== undefined ? table[code] : INTRADAY_HTF_SPANS[code])
 
 // --------------------------------------------------------------------------- //
 // the vocabulary
@@ -684,7 +693,19 @@ export function astReach(ast, opts = {}) {
         // `repaints`; reporting UNKNOWN would make the badge undecidable.
         // Mirrors `ast_lint.ast_reach`'s `tf` arm.
         const args = Array.isArray(node.args) ? node.args : []
-        const span = TF_BASE_BARS[String(node.value)]
+        // ⭐⭐ U-DAILY (e96) — A DAILY READ ON A CHART BELOW A DAY (`interpret.js::DAILY_READ`). Its child runs on DAILY
+        // bars and each chart bar reads the LAST FINISHED day, never the one it is inside: back is the child's daily
+        // reach plus that day (as `maxLookback` counts it), forward is the child's own (0 for every table function but a
+        // forward one, which keeps its badge). Mirrors `ast_lint.ast_reach`'s `tf` arm.
+        if (String(node.value) === DAILY_READ_CODE && args.length === 1) {
+          const child = reachOf.get(args[0]) || { back: UNKNOWN, forward: UNKNOWN }
+          reachOf.set(node, {
+            back: typeof child.back === 'number' ? child.back + 1 : child.back,
+            forward: child.forward,
+          })
+          break
+        }
+        const span = spanOf(TF_BASE_BARS, String(node.value))
         if (args.length !== 1 || span === undefined) {
           reachOf.set(node, noteUnknown(
             'a higher-timeframe node carries one child and a timeframe this engine '
@@ -711,7 +732,7 @@ export function astReach(ast, opts = {}) {
         // TradingView's realtime bar. `modeFromReach` reads that as `preview-repaints`.
         // Mirrors `ast_lint.ast_reach`'s `tf_merge` arm.
         const args = Array.isArray(node.args) ? node.args : []
-        const span = TF_BASE_BARS[String(node.value)]
+        const span = spanOf(TF_BASE_BARS, String(node.value))
         if (args.length !== 1 || span === undefined) {
           reachOf.set(node, noteUnknown(
             'a higher-timeframe node carries one child and a timeframe this engine '
@@ -736,7 +757,7 @@ export function astReach(ast, opts = {}) {
         // the verdict is DERIVED here by a walker that already runs, instead of
         // being threaded in by hand and dropped by the next refactor.
         const args = Array.isArray(node.args) ? node.args : []
-        const span = TF_LIVE_BASE_BARS[String(node.value)]
+        const span = spanOf(TF_LIVE_BASE_BARS, String(node.value))
         if (args.length !== 1 || span === undefined) {
           reachOf.set(node, noteUnknown(
             'a live higher-timeframe node carries one child and a timeframe this '

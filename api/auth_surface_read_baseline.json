@@ -604,6 +604,18 @@
   },
   {
    "method": "GET",
+   "path": "/api/ticker-universe",
+   "kind": "public",
+   "reason": "The sorted list of listed ticker symbols that /api/ticker-search already ranks anonymously (services.cap_universe: public listed symbols, no names, no UCT breadth rows, nothing member-specific), plus a version id. Held in process memory, no vendor or database read per call, and sent with Cache-Control public max-age=3600 so the edge and the browser answer repeats. The chart symbol search reads it so a typed ticker is known on its last key (app/src/lib/tickerUniverse.js; added in 916358481b)."
+  },
+  {
+   "method": "GET",
+   "path": "/api/ticker-universe/common-stocks",
+   "kind": "public",
+   "reason": "Every symbol of the search index Massive types as a common share (raw CS / ADRC), with its exchange label: listed ticker symbols and exchanges only, no names, no UCT rows, nothing member-specific, built from the index already in memory (no vendor or database read per call), sent Cache-Control public max-age=3600 once ready (no-store before). Same class as /api/ticker-universe. The speed rig's ticker pool reads it (scripts/proofs/speed-rig/ledger.py; added in b416e23952)."
+  },
+  {
+   "method": "GET",
    "path": "/api/wire-feedback/recent-internal",
    "kind": "inline",
    "marker": "PUSH_SECRET",

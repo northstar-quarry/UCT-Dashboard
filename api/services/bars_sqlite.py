@@ -41,7 +41,13 @@ _RECOVERY_COOLDOWN_SECONDS = 60.0
 # only orders writers, which SQLite was going to serialize anyway. Net:
 # orderly in-process queueing instead of wasteful lock-collision churn.
 # Per-process (web and worker are separate processes / separate DBs).
-_WRITE_LOCK = threading.Lock()
+# ⛔⛔ bars-api in SEVERAL processes on one volume (BARS_API_WORKERS > 1, review of #2962 H1): this lock orders the
+# writers of ONE process only, and the leader's store swaps hold it to keep writers out of the checkpoint-to-replace
+# window. A FOLLOWER writing across that window would leave its WAL frames beside the new file (the 2026-11-13
+# "malformed" class), so in a follower acquiring it raises `bars_api_roles.LeaderOnly` and the request is answered
+# by the leader. One process: a plain lock, exactly as before.
+from api.services import bars_api_roles as _roles  # noqa: E402 - stdlib-only module, no import cycle
+_WRITE_LOCK = _roles.LeaderOnlyLock("store write")
 
 #: Held by whoever REPLACES bars.db wholesale (snapshot install, clustered adoption)
 #: across the rename + `bump_db_epoch`, and by any long-lived connection that is not
@@ -112,6 +118,63 @@ def bump_db_epoch() -> None:
         _db_epoch += 1
 
 
+#: ⭐ SEVERAL bars-api PROCESSES on one volume (`bars_api_roles`, BARS_API_WORKERS > 1): only the LEADER replaces
+#: the store file (install, clustered adoption, legacy replace-pull) and bumps `_db_epoch`, which is per process.
+#: A follower's connections would keep reading the replaced (unlinked) inode forever, so in that mode every
+#: thread also re-checks the file's identity (device, inode) at most every FILE_IDENTITY_CHECK_S and re-opens
+#: when it changed. One `os.stat` a second per thread; off (no stat at all) in the single process.
+FILE_IDENTITY_CHECK_S = 1.0
+
+
+def _multiprocess_tier() -> bool:
+    """ONE authority (review of #2962, L3): `bars_api_roles.multiprocess()`, i.e. `workers()` after its memory clamp,
+    so a container clamped to one process runs the single-process settings."""
+    return _roles.multiprocess()
+
+
+def _file_identity():
+    try:
+        st = os.stat(_DB_PATH)
+        return (st.st_dev, st.st_ino)
+    except OSError:
+        return None
+
+
+def _identity_moved() -> bool:
+    """True when this thread's open connection is to a store file that is no longer at `_DB_PATH`."""
+    if getattr(_local, "conn", None) is None or not _multiprocess_tier():
+        return False
+    now = time.monotonic()
+    if now - getattr(_local, "ident_checked", 0.0) < FILE_IDENTITY_CHECK_S:
+        return False
+    _local.ident_checked = now
+    cur = _file_identity()
+    return cur is not None and getattr(_local, "ident", None) is not None and cur != _local.ident
+
+
+def follow_store_identity() -> bool:
+    """A follower request's entry (under `bars_api_roles.follower_read_scope`, so no swap is in flight): if the
+    store file at `_DB_PATH` is no longer the one this process's connections hold, every connection of this
+    process re-opens before the request reads (an epoch bump also voids the per-process floors cache). True when
+    it moved."""
+    global _proc_store_ident
+    cur = _file_identity()
+    if cur is None:
+        return False
+    if _proc_store_ident is None:
+        _proc_store_ident = cur
+        return False
+    if cur == _proc_store_ident and getattr(_local, "ident", None) in (None, cur):
+        return False
+    _proc_store_ident = cur
+    bump_db_epoch()
+    return True
+
+
+#: The store file's identity this process last followed (`follow_store_identity`).
+_proc_store_ident = None
+
+
 def _conn() -> sqlite3.Connection:
     # Snapshot the global ONCE per call so a concurrent bump (single-writer:
     # only the puller calls bump_db_epoch) can't make us stamp an already-
@@ -119,7 +182,7 @@ def _conn() -> sqlite3.Connection:
     # NEXT call sees the gap and reconnects. Better than holding a connection
     # we believe is current when it's not.
     cur_epoch = _db_epoch
-    if getattr(_local, "epoch", -1) != cur_epoch:
+    if getattr(_local, "epoch", -1) != cur_epoch or _identity_moved():
         # bars.db has been replaced since this thread last touched it.
         # Close the stale connection so a fresh one opens below.
         old = getattr(_local, "conn", None)
@@ -176,7 +239,22 @@ def _conn() -> sqlite3.Connection:
         # than private RSS. 256 MB cap keeps the mapped window bounded on the pod.
         c.execute("PRAGMA mmap_size=268435456")
         c.execute("PRAGMA temp_store=MEMORY")
+        if _multiprocess_tier():
+            # ⛔ Several processes on one file (review of #2962, H1). A connection still on a REPLACED file shares
+            # the -wal/-shm NAMES with the new one; closing it as "the last connection" of its (old) inode would
+            # checkpoint the new file's frames into the old inode and DELETE the WAL. Never checkpoint on close:
+            # the leader's WAL checkpointer owns checkpoints.
+            try:
+                c.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
+            except (AttributeError, sqlite3.Error):
+                pass
+            if _roles.is_follower():
+                # A follower never writes the store (bars_api_roles: leader-only work); the engine refuses any
+                # write no guard named, so none can reach the file.
+                c.execute("PRAGMA query_only=1")
         _local.conn = c
+        _local.ident = _file_identity() if _multiprocess_tier() else None
+        _local.ident_checked = time.monotonic()
     return _local.conn
 
 
@@ -691,6 +769,7 @@ _pending_floors: dict = {}
 
 def _persist_floors_now(vals: dict) -> None:
     """Write the floors to store_meta at once (max-merge), on a short-lived connection of its own."""
+    _roles.leader_only("store floor write")
     c = sqlite3.connect(_DB_PATH, timeout=5)
     try:
         c.executemany("INSERT INTO store_meta(k, v) VALUES (?, ?) "
@@ -707,6 +786,7 @@ def bump_store_floor(reason: str = "", deleted_from: int | None = None, persist:
     to call from any writer, including one holding its own connection or the lock.
     `deleted_from` = the oldest key a bulk DELETE removed (every series may now have a
     hole from there): no series is sealed again until a repair / fill reaches back to it."""
+    _roles.leader_only("store floor bump")
     now_ms, now_s = float(_now_ms()), time.time()
     with _floor_lock:
         _mem_floors[REV_FLOOR_KEY] = max(_mem_floors[REV_FLOOR_KEY], now_ms)
@@ -758,6 +838,7 @@ def _drop_pending_verified(keys) -> None:
 
 
 def _queue_seal_op(key, op: tuple) -> None:
+    _roles.leader_only("seal proof")              # a follower's proofs would never be flushed (no flusher there)
     with _pending_lock:
         lst = _pending_seals.setdefault(key, [])
         if len(lst) >= 256:
@@ -842,6 +923,7 @@ def _seal_state(row: tuple, pending, pfloor: float, glob: tuple) -> tuple:
 def record_verified(ticker: str, tf: str, checked_at: float) -> None:
     """Queue a proof (see `_VERIFIED_UPSERT_SQL`). Readers see it at once in this
     process (`series_meta` merges the buffer); other processes after the next flush."""
+    _roles.leader_only("verified proof")
     key = (ticker.upper(), str(tf))
     with _pending_lock:
         prev = _pending_verified.get(key)
@@ -1724,6 +1806,14 @@ def _sixty_grid_clean(c: sqlite3.Connection) -> bool:
 #: had the full pass carries no marker and gets one.
 OFF_CALENDAR_CLEAN_MARKER = "daily_off_calendar_2026_11_11_clean"
 OFF_CALENDAR_RECENT_DAYS = 30
+#: The one-off purge of intraday rows outside their ET day's extended session (the SPY 60m rows stamped 20:00 ET): a
+#: full pass until a clean one sets this, then the recent window each boot, like the off-calendar daily purge.
+OFF_SESSION_CLEAN_MARKER = "intraday_off_session_2026_11_25_clean"
+OFF_SESSION_TFS = ("1", "5", "15", "30", "60")
+#: The full pass reaches back to the vendor's intraday floor (2003-09-10); every hour from here on is judged once.
+OFF_SESSION_FLOOR_TS = 1_041_379_200     # 2003-01-01T00:00:00Z
+#: The per-boot share of the off-session pass (seconds); the rest resumes on the next boot.
+OFF_SESSION_BOOT_BUDGET_S = float(os.environ.get("BARS_OFF_SESSION_BUDGET_S", "600"))
 
 
 def _marker_set(c: sqlite3.Connection, name: str) -> bool:
@@ -1858,6 +1948,186 @@ def purge_mis_keyed_weekly_rows() -> int:
     return deleted
 
 
+def _off_session_hours_table(c: sqlite3.Connection) -> None:
+    """`temp.off_session_hours`: every UTC hour index from OFF_SESSION_FLOOR_TS to two days ahead that lies OUTSIDE
+    the extended session (`extended_session.inside`, the one rule), so a ticker's scan stays in C (~150k rows for 24
+    years). ⛔ IT ASKS THE TABLE WHERE IT REACHES, never a side record of "already built": a fresh connection (or one
+    whose temp table is gone) builds it from the floor, so the purge can never find an empty table, delete nothing and
+    call the store clean (review of #2793)."""
+    from api.services.extended_session import inside as in_extended_session
+    top = int(time.time()) // 3600 + 48
+    c.execute("CREATE TEMP TABLE IF NOT EXISTS off_session_hours (h INTEGER PRIMARY KEY)")
+    row = c.execute("SELECT MAX(h), COUNT(*) FROM temp.off_session_hours").fetchone()
+    start = OFF_SESSION_FLOOR_TS // 3600 if not row or not row[1] else int(row[0]) + 1
+    if start >= top:
+        return
+    c.executemany("INSERT OR IGNORE INTO temp.off_session_hours(h) VALUES (?)",
+                  ((h,) for h in range(start, top) if not in_extended_session(h * 3600)))
+
+
+def _off_session_mode() -> str:
+    """`BARS_OFF_SESSION_PURGE`: `count` (default: find and LOG what would go, delete nothing, so the first boot states
+    the history_rev blast radius), `apply` (delete, one history_rev bump per series that loses a row), or `off`."""
+    v = os.environ.get("BARS_OFF_SESSION_PURGE", "count").strip().lower()
+    return v if v in ("count", "apply", "off") else "count"
+
+
+def purge_off_session_intraday(ticker: str, c: sqlite3.Connection | None = None,
+                               since_ts: int | None = None, apply: bool = True) -> dict:
+    """``ticker``'s intraday rows (1/5/15/30/60) whose bucket starts outside its ET day's extended session
+    (`extended_session.inside`): the SPY 60m rows stamped 20:00 ET, a print on a weekend or holiday. With `apply`
+    they are deleted and each series that lost a row has its history_rev bumped ONCE (`bump_series_revs(deleted=True)`),
+    so a client holding it does one full read and converges; without, they are only counted. Idempotent; one
+    PK-prefixed read per ticker; writes only for a ticker with something to delete. Names no NYSE session governs are
+    left alone (`extended_session.applies`). Returns {tf: rows} (found, or deleted with `apply`)."""
+    from api.services.extended_session import applies as session_clamp_applies
+    tkr = ticker.upper()
+    if not session_clamp_applies(tkr):
+        return {}
+    c = c or _conn()
+    _off_session_hours_table(c)
+    qs = ",".join("?" for _ in OFF_SESSION_TFS)
+    lo = "" if since_ts is None else " AND ts>=?"
+    bad = c.execute(
+        f"SELECT tf, ts FROM ohlcv WHERE ticker=? AND tf IN ({qs}){lo} "
+        f"AND (ts / 3600) IN (SELECT h FROM temp.off_session_hours)",
+        [tkr, *OFF_SESSION_TFS, *([] if since_ts is None else [int(since_ts)])]).fetchall()
+    if not bad:
+        return {}
+    by_tf: dict[str, list[int]] = {}
+    for tf, ts in bad:
+        by_tf.setdefault(str(tf), []).append(int(ts))
+    counts = {tf: len(v) for tf, v in sorted(by_tf.items())}
+    if not apply:
+        _logger.warning("[sqlite] %s: %s intraday row(s) outside the extended session WOULD be deleted (count mode)",
+                        tkr, ", ".join(f"{tf}:{k}" for tf, k in counts.items()))
+        return counts
+    n = 0
+    with _WRITE_LOCK:
+        for tf, tss in by_tf.items():
+            for i in range(0, len(tss), 500):
+                chunk = tss[i:i + 500]
+                cur = c.execute(f"DELETE FROM ohlcv WHERE ticker=? AND tf=? AND ts IN ({','.join('?' for _ in chunk)})",
+                                [tkr, tf, *chunk])
+                n += cur.rowcount
+        bump_series_revs(c, [(tkr, tf) for tf in by_tf], deleted=True,
+                         deleted_from={(tkr, tf): min(tss) for tf, tss in by_tf.items()})
+        c.commit()
+    _logger.warning("[sqlite] %s: deleted %d intraday row(s) outside the extended session (%s); %d series bumped",
+                    tkr, n, ", ".join(f"{tf}:{k}" for tf, k in counts.items()), len(counts))
+    return counts
+
+
+OFF_SESSION_CURSOR_KEY = "intraday_off_session_cursor"
+
+
+def _cursor_get(c: sqlite3.Connection) -> str | None:
+    try:
+        row = c.execute("SELECT value FROM off_session_cursor WHERE name=?", (OFF_SESSION_CURSOR_KEY,)).fetchone()
+        return row[0] if row else None
+    except Exception:  # noqa: BLE001 - no table yet
+        return None
+
+
+def _cursor_set(c: sqlite3.Connection, value: str | None) -> None:
+    with _WRITE_LOCK:
+        c.execute("CREATE TABLE IF NOT EXISTS off_session_cursor (name TEXT PRIMARY KEY, value TEXT)")
+        if value is None:
+            c.execute("DELETE FROM off_session_cursor WHERE name=?", (OFF_SESSION_CURSOR_KEY,))
+        else:
+            c.execute("INSERT OR REPLACE INTO off_session_cursor(name, value) VALUES (?, ?)",
+                      (OFF_SESSION_CURSOR_KEY, value))
+        c.commit()
+
+
+def purge_off_session_pass(budget_s: float | None = None, mode: str | None = None) -> dict:
+    """One pass of the off-session purge over every ticker, RESUMABLE: it stops when `budget_s` is spent and records
+    the last ticker it finished, and the next call (the next boot) carries on after it. The FULL history once (until a
+    clean apply pass sets OFF_SESSION_CLEAN_MARKER), then the last OFF_CALENDAR_RECENT_DAYS each pass. Runs in the
+    BACKGROUND, never ahead of the worker's R2 uploader (worker_main starts the uploader first) nor web's readiness.
+    Logs the totals: rows, the series that lost (or would lose) rows, tickers scanned. Returns them."""
+    mode = mode or _off_session_mode()
+    out = {"mode": mode, "rows": 0, "series": 0, "tickers": 0, "errors": 0, "complete": False}
+    if mode == "off":
+        return out
+    c = _conn()
+    full = not _marker_set(c, OFF_SESSION_CLEAN_MARKER)
+    since = None if full else int(time.time()) - OFF_CALENDAR_RECENT_DAYS * 86400
+    # ⛔ THE CURSOR CARRIES ITS PASS (review of #2793, delta): a count pass stopped at "M..." must never let an apply
+    # pass resume after "M..." and call the store clean with A..M never purged. The cursor records the mode, the scope
+    # (full history or the recent window) and the errors so far; a cursor of another pass is ignored (start over), and
+    # an earlier boot's failed ticker in the same pass still blocks the clean marker.
+    after, prior_errors = None, 0
+    cur = _cursor_get(c)
+    if cur:
+        try:
+            st = json.loads(cur)
+            if st.get("mode") == mode and bool(st.get("full")) == full:
+                after, prior_errors = st.get("after"), int(st.get("errors") or 0)
+        except Exception:  # noqa: BLE001 - an unreadable cursor: start over
+            pass
+    t0 = time.monotonic()
+    last = None
+    stopped = False
+    for tkr in iter_tickers(c):
+        if after is not None and tkr <= after:
+            continue
+        if budget_s is not None and time.monotonic() - t0 >= budget_s:
+            stopped = True
+            break
+        with _bg_lane.turn("off-session-purge"):
+            try:
+                got = purge_off_session_intraday(tkr, c, since_ts=since, apply=(mode == "apply"))
+                out["rows"] += sum(got.values())
+                out["series"] += len(got)
+            except Exception as e:  # noqa: BLE001 — one ticker's failure never stops the pass
+                out["errors"] += 1
+                _logger.warning(f"[sqlite] off-session intraday purge {tkr} failed (non-fatal): {e}")
+        out["tickers"] += 1
+        last = tkr
+    errors = prior_errors + out["errors"]
+    if stopped:
+        _cursor_set(c, json.dumps({"mode": mode, "full": full, "after": last if last is not None else after,
+                                   "errors": errors}))
+    else:
+        _cursor_set(c, None)
+        out["complete"] = True
+        if mode == "apply" and full and not errors:
+            _set_marker(c, OFF_SESSION_CLEAN_MARKER)
+    _logger.warning(
+        "[sqlite] off-session purge (%s, %s): %d row(s) in %d series over %d ticker(s), %d error(s), %s",
+        mode, "full history" if full else f"last {OFF_CALENDAR_RECENT_DAYS} days", out["rows"], out["series"],
+        out["tickers"], out["errors"], "complete" if out["complete"] else f"resumes after {last}")
+    return out
+
+
+_off_session_running = False
+_off_session_lock = threading.Lock()
+
+
+def purge_off_session_async(budget_s: float | None = None, delay_s: float = 0.0) -> None:
+    """`purge_off_session_pass` in a daemon thread (deduped)."""
+    global _off_session_running
+    with _off_session_lock:
+        if _off_session_running:
+            return
+        _off_session_running = True
+
+    def _run():
+        global _off_session_running
+        try:
+            if delay_s:
+                time.sleep(delay_s)
+            purge_off_session_pass(budget_s=budget_s)
+        except Exception as e:  # noqa: BLE001
+            _logger.warning(f"[sqlite] off-session purge failed (non-fatal): {e}")
+        finally:
+            with _off_session_lock:
+                _off_session_running = False
+
+    threading.Thread(target=_run, daemon=True, name="off-session-purge").start()
+
+
 def _off_calendar_window_start() -> int:
     """YYYYMMDD of the bounded per-boot scan's lower edge (ET date − N days)."""
     import datetime as _dt
@@ -1981,6 +2251,10 @@ def purge_mis_keyed_weekly_rows_async() -> None:
             purge_mis_keyed_weekly_rows()
         except Exception as e:
             _logger.warning(f"[sqlite] weekly key purge failed (non-fatal): {e}")
+        try:                       # after it, on the same background thread: never ahead of anything a boot waits on
+            purge_off_session_pass(budget_s=OFF_SESSION_BOOT_BUDGET_S)
+        except Exception as e:  # noqa: BLE001
+            _logger.warning(f"[sqlite] off-session purge failed (non-fatal): {e}")
         finally:
             with _purge_weekly_thread_lock:
                 _purge_weekly_running = False
@@ -2971,6 +3245,12 @@ def _trigger_corruption_recovery() -> None:
     Set ``R2_RECOVERY_ENABLED=1`` to re-enable when R2 is trustworthy.
     """
     global _recovery_active, _recovery_last_attempt
+    if _multiprocess_tier():
+        # ⛔ (review of #2962, H1) force_resync DELETES bars.db and its -wal/-shm by name; with several processes
+        # on the file that cannot be made safe under live readers, so it is refused (fail closed, data kept).
+        _logger.warning("[sqlite] malformed-image detected with several bars-api processes: force_resync "
+                        "refused (it deletes the store under live readers); local data kept")
+        return
     if os.environ.get("R2_RECOVERY_ENABLED", "0") != "1":
         _logger.warning(
             "[sqlite] malformed-image detected but R2_RECOVERY_ENABLED!=1; "
@@ -3117,17 +3397,21 @@ def _grid_rows(ticker: str, tf: str, bars: list[dict], date_tf: bool) -> tuple[l
         return bars, []
 
 
-def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]]) -> int:
+def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: set | None = None) -> int:
     """Upsert many tickers' bars of ONE timeframe in a single transaction.
 
     The universe live feed (`bars_live_store`) lands ~10k tickers' newest bucket a
     minute; one `put_bars` per ticker would be ~10k transactions, each taking the
     write lock. Same validity gate and the same INSERT OR REPLACE as `put_bars`.
-    `t` is the stored integer key (unix seconds intraday, YYYYMMDD for D)."""
+    `t` is the stored integer key (unix seconds intraday, YYYYMMDD for D).
+    `rejected_out` (review of #2738): the tickers the validity gate refused a bar of are
+    added to it, so the live store's per-ticker proof skips only those."""
     rows = []
     snapped_rows = []
     for ticker, bars in (bars_by_ticker or {}).items():
         keep, _rejected = _writable_bars(ticker.upper(), tf, bars)
+        if _rejected and rejected_out is not None:
+            rejected_out.add(ticker.upper())
         keep, snapped = _grid_rows(ticker.upper(), tf, keep, False)
         for b in keep:
             rows.append((ticker.upper(), tf, int(b.get("t", 0)), b.get("o"), b.get("h"),

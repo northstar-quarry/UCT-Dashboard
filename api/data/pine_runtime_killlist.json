@@ -203,9 +203,9 @@
       "reason": "on a long chart it needs more array operations than a script may make here: on SPY daily (8,509 bars) its run reaches 2,000,262 of the 2,000,000 allowed on bar 2,805, so it stops and draws nothing, where TradingView draws its line, its bar colours and its table (on RDDT daily, 668 bars, every item agrees)",
       "evidence": {
         "capture": "machine-learning-moving-average-backquant-spy-1d-2026-11-17",
-        "verdict": "DIVERGE",
-        "paints": "1 paint differs (first: barcolor plot_6 \"Bar Color\" notDrawn); the ML MA plot and the objects INCONCLUSIVE by name (runtime:limit, 2,000,262 array operations on bar 2,805 of 8,509)",
-        "session": "pine heavy run 44427583401 on PR #1930 (d597bb8a62), vendor harness runtime-on lane; the two RDDT captures grade MATCH on the same run (plot, objects, paints, objectsV2)"
+        "verdict": "INCONCLUSIVE",
+        "paints": "the barcolor plot_6 \"Bar Color\" paint is withheld by the run's name, not graded; the ML MA plot and the objects INCONCLUSIVE by name. Restated 2026-11-27 (coordinator ruling (3)): on the committed SPY 1D capture the run is now withheld by name as runtime:history-start (the e102 curtain off, #2893: the capture holds no bars before its first, a cold replay), before it reaches the array-operation limit; on a member's SPY daily chart from the listing the limit (2,000,262 array operations on bar 2,805 of 8,509) is still the wall. The two RDDT captures grade MATCH",
+        "session": "local regen of master df6d39a8b6 + fix/harness-history-start-paints (2026-11-27, official tools, exact production store), vendor harness runtime-on lane"
       },
       "liftWhen": "the run carries SPY daily's whole history inside the runtime's limits (an engine change to the script's array work, or a coordinator ruling on the limit), then a runtime-on re-grade to MATCH on machine-learning-moving-average-backquant-spy-1d-2026-11-17",
       "addedBy": "coordinator ruling 2026-11-16 (capability admission ON: an admitted script with a DIVERGE capture is killed by source hash), applied by U-STMT PR 1 (#1930), which is what lets the runtime lane reach it"
@@ -214,12 +214,12 @@
       "slug": "volatility-coil-edge-bullbyte",
       "sha256": "e8c92f7b76aa240c5be0bd39e61150812eb64bf599ac52d616965bc04bea9fba",
       "source": "corpus/committed/volatility-coil-edge-bullbyte__604f0fd1c6.pine",
-      "reason": "its \"Signal Bar BG\" background is not drawn on the runtime lane where TradingView paints it, on every capture (RDDT daily twice, SPY daily)",
+      "reason": "its \"Signal Bar BG\" background is not drawn on the runtime lane where TradingView paints it, on both RDDT daily captures; the SPY daily capture's run is withheld by name (runtime:history-start)",
       "evidence": {
-        "capture": "volatility-coil-edge-bullbyte-spy-1d-2026-11-17",
+        "capture": "volatility-coil-edge-bullbyte-rddt-1d-2026-11-17",
         "verdict": "DIVERGE",
-        "paints": "1 paint differs (first: bgcolor plot_0 \"Signal Bar BG\" notDrawn); the objects INCONCLUSIVE by name (interpret:bind-time-text)",
-        "session": "pine heavy run 44482355116 on PR #1984 (106ffa1def), vendor harness runtime-on lane; the two RDDT captures (2026-11-14, 2026-11-17) grade DIVERGE on the same paint in the same run"
+        "paints": "1 paint differs (first: bgcolor plot_0 \"Signal Bar BG\" notDrawn); the objects INCONCLUSIVE by name (interpret:bind-time-text). Restated 2026-11-27 (coordinator ruling (a)): the evidence was the SPY 1D capture, whose run the e102 curtain off (#2893) now withholds by name as runtime:history-start, so it grades INCONCLUSIVE; the RDDT 2026-11-14 capture also DIVERGEs on the same paint",
+        "session": "local regen of master df6d39a8b6 + fix/harness-history-start-paints (2026-11-27, official tools, exact production store), vendor harness runtime-on lane"
       },
       "liftWhen": "the runtime lane draws the script's \"Signal Bar BG\" background as TradingView does, then a runtime-on re-grade to MATCH on volatility-coil-edge-bullbyte-spy-1d-2026-11-17 and both RDDT captures",
       "addedBy": "coordinator ruling 2026-11-16 (capability admission ON: an admitted script with a DIVERGE capture is killed by source hash), applied by CO-2 (#1984) under the coordinator's instruction of 2026-11-19, which is what lets the runtime lane reach it"
@@ -598,6 +598,38 @@
       },
       "liftWhen": "remove this entry when format.percent is served (its own unit, after a community capture grades MATCH)",
       "addedBy": "train e95 (coordinator ruling 2026-11-23, \"KILL\"): our own probe, new to the snapshot, graded DIVERGE on both lanes by the withheld format.percent cells; no member script moves"
+    },
+    {
+      "slug": "advanced-custom-multi-ma-signals-emasmavwmavwap",
+      "sha256": "d8504953783816d4008864a5ae376302412761ca0ab22561ed84f4be4c0f6404",
+      "source": "corpus/committed/advanced-custom-multi-ma-signals-emasmavwmavwap__1bca3565a4.pine",
+      "reason": "E105 (2026-11-28): its request.security of minutes no longer refuses it at the door, and the production re-grade grades it DIVERGE (its table's count of tables differs from TradingView's; its paints agree on every bar). Listed on the host lane's known-divergence list too.",
+      "evidence": {
+        "capture": "advanced-custom-multi-ma-signals-emasmavwmavwap-rddt-1d-2026-11-15",
+        "verdict": "INCONCLUSIVE",
+        "production": "DIVERGE",
+        "divergence": "tables: count of tables",
+        "lanes": "host lane DIVERGE on both captures (this one and advanced-custom-multi-ma-signals-emasmavwmavwap-spy-1d-2026-11-15)",
+        "session": "production vendor harness re-graded at E105 (2026-11-28, remote run, VENDOR_HARNESS_RUNTIME_ON=0); host-listed (host_divergence.py --write)"
+      },
+      "liftWhen": "remove this entry when an engine fix leaves none of its captures grading DIVERGE on a production re-grade (and host_divergence.py --write drops its host entry)",
+      "addedBy": "E105 (2026-11-28, fix/pine-intraday-request #3080): the per-chart minute read lets it through the door, and it grades DIVERGE"
+    },
+    {
+      "slug": "vw-request-htf-alignment",
+      "sha256": "f86750cb21ff472a92f86e6090a74047c6399715adabf3e02faf1d2a8b9a6e97",
+      "source": "tools/visual_conformance/probes/vw-request-htf-alignment.pine",
+      "reason": "a probe script. E105 (2026-11-28): its request.security(\"60\") no longer refuses it at the door, and the production re-grade grades it DIVERGE: barstate.isrealtime on the capture's realtime newest bar (vendor 1, ours 0), an existing gap the whole-script refusal hid; on SPY 5 minutes the minute read is blank on 7 early bars where TradingView reads the hour before the chart starts. Listed on the host lane's known-divergence list too.",
+      "evidence": {
+        "capture": "vw-request-htf-alignment-spy-1d-2026-10-02",
+        "verdict": "INCONCLUSIVE",
+        "production": "DIVERGE",
+        "divergence": "A11_isrealtime 1 bar (1 vs 0); on vw-request-htf-alignment-spy-5-2026-10-02, A09_close_60_default na on bars 2-8",
+        "lanes": "host lane DIVERGE on vw-request-htf-alignment-spy-1d-2026-10-02 and vw-request-htf-alignment-spy-5-2026-10-02",
+        "session": "production vendor harness re-graded at E105 (2026-11-28, remote run, VENDOR_HARNESS_RUNTIME_ON=0); host-listed (host_divergence.py --write)"
+      },
+      "liftWhen": "remove this entry when an engine fix leaves none of its captures grading DIVERGE on a production re-grade (and host_divergence.py --write drops its host entry)",
+      "addedBy": "E105 (2026-11-28, fix/pine-intraday-request #3080): the per-chart minute read lets it through the door, and it grades DIVERGE"
     }
   ]
 }

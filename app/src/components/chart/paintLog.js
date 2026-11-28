@@ -1,8 +1,84 @@
 // ── PAINT LOG (2026-11-19): every `updateChart` pass, its plan, in a 120-entry ring on
 // `window.__uctPaints`, so a live measurement can count how many FULL repaints a ticker
 // switch costs (a full pass re-sets every series). Read-only diagnostics; nothing reads it.
+//
+// ⭐ (2026-11-23) THE SAME RECORD FEEDS THE SWITCH-SPEED INSTRUMENT (lib/switchSpeed.js). A chart that is a
+// member of a linked group paints under an IDENTITY (`PaintMemberContext`, provided by ChartWidget: the token
+// its handoff registered with the group), and each of its passes is handed to ONE listener, which uses it to
+// know when every chart of a group has drawn a new symbol. A chart with no identity (every other host) hands
+// nothing; with no listener nothing is called. Read by no rendering decision.
+import { createContext } from 'react'
+import { COVER_ROWS } from '../../data/barStore/coverRows'
+import { memberViewDate } from './viewDate'
+
+/** The identity a chart paints under (an opaque token), or null: this chart is no group's member. */
+export const PaintMemberContext = createContext(null)
+
+// ⭐ (2026-11-27, owner: "it loads a small portion of the candles right away and then shortly after the rest") THE VIEW
+// A MEMBER SHOWS. The chart painting under a member identity writes the logical width it shows (bars across the plot, the
+// right margin included) on every visible-range change, and the member's switch reads it: a new symbol's first paint
+// must already hold the bars that view will show (hooks/useSymbolHandoff `viewNeed`). Kept per identity, weakly.
+const _views = new WeakMap()
+/** The chart painting under `member` shows `span` bars across (the right margin included). */
+export function noteMemberView(member, span) {
+  if (member && typeof member === 'object' && Number.isFinite(span) && span > 0) _views.set(member, span)
+}
+/** The logical width the chart painting under `member` last showed, or null (none written yet). */
+export function memberViewSpan(member) {
+  return member && typeof member === 'object' ? (_views.get(member) ?? null) : null
+}
+/** The rows the default view assumes besides its visible bars: the longest average's lookback and a margin (COVER_ROWS
+ *  is ~200 visible bars plus these). */
+export const VIEW_LOOKBACK_ROWS = COVER_ROWS - 200
+/**
+ * ⭐⭐ (2026-11-27, owner: "I type a random stock and it loads a small portion of the candles right away and then shortly
+ * after it loads the rest. That jumpiness is horrible.") THE ROWS A FIRST PAINT NEEDS: what the view this member shows
+ * will draw (its logical width, the right margin included: memberViewSpan) plus the lookback the averages draw from, and
+ * never fewer than COVER_ROWS (the default view). A view zoomed out to 425 bars needed ~825 rows, and the fixed 600
+ * painted it short. Read by the switch (hooks/useSymbolHandoff) and the double buffer's flip (useDoubleBuffer).
+ */
+export function viewNeed(member, tf = null, nowMs = Date.now()) {
+  const span = memberViewSpan(member)
+  const base = Number.isFinite(span) && span > 0 ? Math.max(COVER_ROWS, Math.ceil(span) + VIEW_LOOKBACK_ROWS) : COVER_ROWS
+  // ⛔⛔ (2026-11-28, cloud A/B 46156650194: a dated typed D flip painted the cover page, framed at its EARLIEST bars, and
+  // jumped -3,208 bars to the date when the deep history landed) AT A DATE, A D/W/M VIEW DRAWS THE ROWS FROM THE NEWEST BACK
+  // THROUGH THE DATE'S FRAME: the plain key is read at a date (only intraday reads a window there), so its first paint
+  // needs every row from now back to the date, plus the frame's width and the lookback. Counted on the calendar (weekdays,
+  // weeks, months): a little over the trading rows (holidays), so a series short of it waits for its deep join's
+  // "nothing more is coming" rather than paint a frame the deep rows then move.
+  const d = tf != null ? memberViewDate(member) : null
+  const unit = DATE_UNIT_MS[String(tf)]
+  if (!d || !unit || !(d.rightMs < nowMs)) return base
+  const since = String(tf) === 'D' ? _weekdaysBetween(d.rightMs, nowMs) : Math.ceil((nowMs - d.rightMs) / unit)
+  return Math.max(base, since + rowsLeftOfDate(span || d.width))   // (the span this view shows: a date set on another timeframe counts its width in that one's bars)
+}
+/** (re-review of #3081) THE ROWS A DATED FRAME DRAWS AT AND BEFORE ITS DATE (the date is the right edge): the frame's width and
+ *  the indicators' lookback. One rule: viewNeed adds it to the bars since the date; useBarSnapshotBars counts the held rows
+ *  at or before the date against it. */
+export function rowsLeftOfDate(width) {
+  return Math.ceil(Number.isFinite(width) && width > 0 ? width : 0) + VIEW_LOOKBACK_ROWS
+}
+const DATE_UNIT_MS = { D: 86400000, W: 7 * 86400000, M: 30.44 * 86400000 }
+/** Weekdays after `fromMs` up to and including `toMs` (UTC calendar days). */
+function _weekdaysBetween(fromMs, toMs) {
+  const days = Math.floor(toMs / 86400000) - Math.floor(fromMs / 86400000)
+  if (days <= 0) return 0
+  const weeks = Math.floor(days / 7)
+  let n = weeks * 5
+  const startDow = new Date((Math.floor(fromMs / 86400000) + 1) * 86400000).getUTCDay()
+  for (let i = 0; i < days - weeks * 7; i++) { const dow = (startDow + i) % 7; if (dow !== 0 && dow !== 6) n++ }
+  return n
+}
+
+let _onPaint = null
+/** The one listener of member charts' passes: `fn(member, sym, bars, mode)`, or null for none. */
+export function onChartPaint(fn) { _onPaint = typeof fn === 'function' ? fn : null }
+
 const _PAINT_LOG_MAX = 120
-export function recordPaint(sym, tf, bars, mode) {
+export function recordPaint(sym, tf, bars, mode, member = null) {
+  if (member && _onPaint) {
+    try { _onPaint(member, sym, bars, mode) } catch { /* a measurement never costs a paint */ }
+  }
   if (typeof window === 'undefined') return
   try {
     const log = window.__uctPaints || (window.__uctPaints = [])

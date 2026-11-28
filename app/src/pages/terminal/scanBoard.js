@@ -11,16 +11,16 @@
 //   * it is saved to the library only when the member asks ("Save to my boards" → `saveBoard`,
 //     the existing `terminal_boards` read-modify-write). No new preference key.
 //
-// ⛔ THE PANEL LIMIT IS boardModel's, NEVER RESTATED. A board shows `MAX_VISIBLE` panels; a longer
+// ⛔ THE PANEL LIMIT IS boardModel's, NEVER RESTATED. A board shows `AUTO_VISIBLE` panels; a longer
 // list opens its first page and PAGES through the rest (Next / Previous). Every name that is not on
 // screen is named in the notice, never dropped in silence. Repeats are counted once and said.
 import parseCommand from './parseCommand'
 import { BY_CODE, flagOn } from './functions'
 import { URL_OWNING_PANELS, panelNameFor } from './panels'
-import { MAX_VISIBLE, isCompatChannel, newPanelId, normalizeLayout, symKey } from './boardModel'
+import { AUTO_VISIBLE, isCompatChannel, newPanelId, normalizeLayout, symKey } from './boardModel'
 
 /** Names per page: one per visible panel. */
-export const BOARD_PAGE = MAX_VISIBLE
+export const BOARD_PAGE = AUTO_VISIBLE
 
 /** The codes the list panels' "Board of" control offers, most useful first. Any other code with
  *  a per-security panel works when TYPED (`BOARD OWN`); this is only the menu. */

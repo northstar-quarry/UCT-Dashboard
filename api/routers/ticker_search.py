@@ -11,7 +11,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional
 
-from fastapi import APIRouter, Cookie, Query
+from fastapi import APIRouter, Cookie, Query, Response
 
 from api.middleware.auth_middleware import PAID_PLANS, meets_plan_gate
 from api.services.auth_service import get_user_plan, validate_session
@@ -256,12 +256,73 @@ def _fallback_symbol_scan(qq: str, limit: int):
     return out
 
 
+# ⭐⭐ (2026-11-27, owner: "close to 30MS for everything always") THE UNIVERSE, FOR THE CLIENT'S KEYSTROKE. The chart's
+# symbol search learns that typed text IS a ticker only from an answer of this module, and at a typist's pace (150-250 ms
+# a key) the debounced, aborted search answer never lands before the next key: the chart could only start fetching the
+# typed ticker 140 ms after the last key (the typing pause), 10 ms before an Enter. With the list in the browser, the
+# exact ticker is known on its last key and a unique completion on its prefix (app/src/lib/tickerUniverse.js). The same
+# list `/api/ticker-search` scans (`services.cap_universe`: public listed symbols, no UCT breadth rows), open like that
+# route (test_bars_data_auth: ordinary symbol lookup works for everyone). `v` names the list, so a client cache of an
+# older one is replaced; the edge and the browser may keep an answer for an hour.
+_UNIVERSE_VERSION = None
+
+
+def _universe_version() -> str:
+    global _UNIVERSE_VERSION
+    if _UNIVERSE_VERSION is None:
+        import hashlib
+        _UNIVERSE_VERSION = hashlib.sha1(",".join(_UNIVERSE).encode()).hexdigest()[:12]
+    return _UNIVERSE_VERSION
+
+
+def _universe_pop(symbols) -> List[int]:
+    """(2026-11-28, zero-network plan 1.4) Each symbol's popularity rank, aligned with `symbols`: 1 = the busiest by the
+    search index's 20-session dollar volume (`ticker_search_index._LIQ`, the order /api/ticker-search breaks ties by),
+    0 = no number (yet). The chart's symbol search warms the likeliest completions of the typed text before Enter
+    (lib/tickerUniverse rankedCompletions). Never raises: no map (boot, bars.db unreadable) is all zeros."""
+    try:
+        from api.services import ticker_search_index as _tsi
+        liq = _tsi._LIQ or {}
+    except Exception:  # noqa: BLE001 -- a ranking aid never breaks the list
+        liq = {}
+    ranked = sorted((s for s in symbols if liq.get(s, 0) > 0), key=lambda s: (-liq[s], s))
+    rank = {s: i + 1 for i, s in enumerate(ranked)}
+    return [rank.get(s, 0) for s in symbols]
+
+
+@router.get("/api/ticker-universe")
+def ticker_universe():
+    """`{"v": <list id>, "symbols": [sorted upper-case tickers], "pop": [rank per symbol, 0 = unknown]}`: the cap
+    universe the symbol search ranks. `pop` is additive and does not change `v` (the list's identity): a browser copy
+    refreshes its ranks with its daily refresh."""
+    from fastapi.responses import JSONResponse
+    syms = list(_UNIVERSE)
+    return JSONResponse(
+        {"v": _universe_version(), "symbols": syms, "pop": _universe_pop(syms)},
+        headers={"Cache-Control": "public, max-age=3600, stale-while-revalidate=86400"},
+    )
+
+
+@router.get("/api/ticker-universe/common-stocks")
+def ticker_universe_common_stocks():
+    """`{"ready", "built_at", "count", "rows": [[sym, exchange], ...]}`: every symbol of the search index Massive types as
+    a common share (raw CS / ADRC), from the index already in memory (no vendor call). Open like /api/ticker-universe
+    (symbols and exchange labels only). The speed rig's ticker pool reads it (scripts/proofs/speed-rig/ledger.py)."""
+    from fastapi.responses import Response as _Raw
+    from api.services import ticker_search_index as _tsi
+    body, ready = _tsi.common_stocks_encoded()   # the bytes are built once per index build (review of #3079, M1)
+    # ⛔ "not ready" is never cached (a client or the edge holding it for an hour would see no list after the build lands)
+    cc = "public, max-age=3600, s-maxage=3600" if ready else "no-store"
+    return _Raw(content=body, media_type="application/json", headers={"Cache-Control": cc})
+
+
 @router.get("/api/ticker-search")
 def ticker_search(
     q: str = Query("", max_length=48),
     limit: int = Query(20, ge=1, le=50),
     type: str = Query("", max_length=16),
     uct_session: Optional[str] = Cookie(None),
+    response: Response = None,
 ):
     """Predictive symbol search ranked across ticker AND name: exact symbol > symbol
     prefix > symbol contains > name contains. So "AAPL" returns AAPL then AAPU/AAPD/…
@@ -280,6 +341,13 @@ def ticker_search(
     scope) and while the rich index is still building. Purely additive — a
     client that ignores this field behaves exactly as before.
     """
+    # (review of #2938) the universe the browser holds is checked against this list on every search: a different
+    # version makes it fetch the new one (lib/tickerUniverse noteTickerUniverseVersion). In-process callers pass none.
+    if isinstance(response, Response):
+        try:
+            response.headers["X-Ticker-Universe"] = _universe_version()
+        except Exception:  # noqa: BLE001
+            pass
     qq = (q or "").strip().upper()
     if not qq:
         return {"results": []}

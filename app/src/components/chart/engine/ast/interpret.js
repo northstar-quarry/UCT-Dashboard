@@ -50,7 +50,7 @@
 import {
   TABLE, NODE_TYPES, RECURRENCES, RECURRENCE_BINDINGS, MULTI_STATES, BAR_READERS, ARG_DOMAINS,
   ARG_DOMAIN, isPointwise, LOOKBACK_RE, SESSION_LOOKBACK, SESSION_MAX_BARS,
-  SERIES_LOOKBACK, usableWindowBound, RUNTIME_AT_CALL,
+  SERIES_LOOKBACK, usableWindowBound, RUNTIME_AT_CALL, INTRADAY_HTF_CODES,
 } from './parse.js'
 // ⚠️ A REAL ES MODULE CYCLE, DELIBERATELY — `budget.js` imports `maxLookback`,
 // `nodeCount` and `TableRefusal` back out of this file, because a second copy of
@@ -62,7 +62,7 @@ import {
 import { assertBudget, REFUSALS as BUDGET_REFUSALS } from './budget.js'
 import { TRADINGVIEW_CLOSURES_FROM, TRADINGVIEW_UNAPPLIED_CLOSURES } from '../../../../lib/marketClock/tradingViewSession.js'
 // ⭐⭐ Q-CLOSURE — the NYSE's full closures and the dataset's horizon (`sessionKeying`'s S2), read off the one calendar
-import { HOLIDAY_ROWS, horizon as calendarHorizon } from '../../../../lib/marketClock/sessionCalendar.js'
+import { HOLIDAY_ROWS, EARLY_CLOSE_ROWS, horizon as calendarHorizon } from '../../../../lib/marketClock/sessionCalendar.js'
 import { EXACT_CMP, PINE_CMP, compareRange, compareNarrow, pineGt, pineLt, pineLe } from '../pineCompare.js'
 import { barIndexVerdict, thresholdUnknown, readsBarIndex, readsRunningTotal, FIRST_BAR_TEST, ANCHOR_RESET_CALLS } from './barIndexShift.js'
 
@@ -224,6 +224,31 @@ export const TF_LADDER = Object.freeze(['1', '5', '15', '30', '60', 'D', 'W', 'M
  *  step-back form refuses, kept verbatim, and the identity assertion beside it. */
 export const TF_RESAMPLABLE = Object.freeze(['W', 'M'])
 
+/** ⭐⭐ U-DAILY (e96, part A) — THE ONE CODE A `tf` NODE MAY NAME THAT IS NOT A RESAMPLE: `'D'`, ON A CHART BELOW A
+ *  DAY. It is what the ruling above asked for ("give the translator the base … and `D` becomes `tf` above it"): on a
+ *  stated chart below a day, `tf(x, 'D')` is `x` computed on the symbol's DAILY bars (handed beside the chart's, never
+ *  built from them) and placed on each chart bar as THE LAST FINISHED DAY, by the chart's own projection
+ *  (`mtfProjection.projectFrameColumns`, the rule a whole-indicator daily calculation already draws by). On a daily
+ *  or higher chart it is refused by name (that is the one-bar step-back the 2026-09-01 ruling refused); with no
+ *  daily bars in hand it is withheld by name. `interpretDailyReads` is the one place it is evaluated.
+ *  Python twin: `ast_interpret.DAILY_READ`. */
+export const DAILY_READ = 'D'
+/** The bars a daily read withholds by name: the finished day it reads is not in the daily bars in hand (before
+ *  their first day, a day they skip, or their newest day not yet proven finished). */
+export const DAILY_READ_DAY_NOT_HELD = 'daily-read:day-not-held'
+/** …and the whole column, where no daily bars were handed at all (a server lane, an unstated chart). */
+export const DAILY_READ_NO_DAILY_BARS = 'daily-read:no-daily-bars'
+
+/** Is this node a daily read (`tf` of D)? */
+export function isDailyRead(node) {
+  return !!node && typeof node === 'object' && node.type === 'tf' && String(node.value) === DAILY_READ
+}
+
+/** A chart timeframe below a day: a whole number of minutes. */
+export function isBelowADay(code) {
+  return code !== undefined && code !== null && /^[1-9][0-9]*$/.test(String(code))
+}
+
 /** ⭐⭐ THE BARS THIS ENGINE IS ACTUALLY HANDED — the "base" the ruling above says
  *  would unblock `D`, and it is DERIVED rather than typed: the base is the ladder
  *  rung immediately BELOW the lowest thing `tf` can resample, because `tf` may only
@@ -372,10 +397,25 @@ export const TF_LIVE_BASE_BARS = Object.freeze({ ...TF_BASE_BARS, '3M': 63 })
  *  once per tree, so the gate that runs before a sweep and the gate that answers
  *  inside it cannot disagree. Mirrors `ast_interpret._assert_sym_placement`. */
 function assertSymPlacement(root, refuse) {
-  const stack = [[root, false, false, false]]
+  const stack = [[root, false, false, false, false]]
   while (stack.length) {
-    const [node, underTf, underRequest, underLtf] = stack.pop()
+    const [node, underTf, underRequest, underLtf, underDaily] = stack.pop()
     if (!node || typeof node !== 'object') continue
+    // ⭐⭐ U-DAILY (e96) — A DAILY READ SITS AT THE CHART'S OWN LEVEL, AND HOLDS NO OTHER TIMEFRAME. `tf(x, 'D')` on a
+    // chart below a day computes `x` on the symbol's DAILY bars and places each day on this chart's bars
+    // (`interpretDailyReads`): under another read those are not the bars it would be placed on, and a timeframe read
+    // inside it would be a second placement nobody measured. A `sym` inside it IS served (that symbol's daily bars,
+    // aligned by date with the chart symbol's): `tf(sym('SPY', close), 'D')`.
+    if (isDailyRead(node) && underRequest) {
+      refuse('interpret:timeframe',
+        '— a daily read (`tf` of D) cannot sit inside another read (`sym`, `tf`, `tf_live` or `ltf`): it is placed on '
+        + 'the chart\'s own bars, day by day. Put the other symbol inside it instead: tf(sym(\'SPY\', close), \'D\').')
+    }
+    if (underDaily && (node.type === 'tf' || node.type === 'tf_live' || node.type === TF_MERGE || node.type === LTF)) {
+      refuse('interpret:timeframe',
+        `— a \`${node.type}\` read cannot sit inside a daily read (\`tf\` of D): the daily read is computed on daily bars `
+        + 'and placed on this chart day by day, and a second timeframe inside it is not one this engine places.')
+    }
     // ⭐⭐ C41 — A LOWER-TIMEFRAME READ STANDS ALONE. `ltf` hands its child the
     // chart symbol's INTRADAY bars and maps the answer back onto the chart's own
     // bars: under another request (`tf` / `tf_live` / `sym` / `ltf`) those are
@@ -402,10 +442,13 @@ function assertSymPlacement(root, refuse) {
         + `higher-timeframe bar: sym('${ticker}', tf(…)).`)
     }
     if (Array.isArray(node.args)) {
-      const isTf = node.type === 'tf' || node.type === 'tf_live' || node.type === TF_MERGE
+      // ⭐ U-DAILY — a daily read's child runs on DAILY bars handed beside the chart's, with each symbol's own daily
+      // bars, so a `sym` there is not the resample mix the rule above refuses (it is not "under tf" for that rule)
+      const daily = isDailyRead(node)
+      const isTf = !daily && (node.type === 'tf' || node.type === 'tf_live' || node.type === TF_MERGE)
       for (const a of node.args) {
-        stack.push([a, underTf || isTf, underRequest || isTf || node.type === 'sym' || node.type === LTF,
-          underLtf || node.type === LTF])
+        stack.push([a, underTf || isTf, underRequest || isTf || daily || node.type === 'sym' || node.type === LTF,
+          underLtf || node.type === LTF, underDaily || daily])
       }
     }
   }
@@ -730,13 +773,137 @@ export function isoDayPlus(iso, days) {
   return `${String(yy).padStart(4, '0')}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`
 }
 
-/** The higher-timeframe bucket key for an ISO day. Mirrors `_tf_bucket`. */
+/** The higher-timeframe bucket key for an ISO day, or (an intraday code) for an intraday stamp. Mirrors `_tf_bucket`.
+ *  ⭐⭐ E101 INTRADAY-HTF — an intraday stamp (`periodStamps`) IS its bucket's key: the grid was decided once, for the
+ *  whole series, where the stamp was made (`intradayBucketStart`), so nothing here can re-decide it. */
 export function tfBucket(iso, code) {
+  if (INTRADAY_HTF_SET.has(code)) return iso
   if (code === 'W') return isoWeekKey(iso)
   // ⭐ C47 — the calendar quarter: months 1–3, 4–6, 7–9, 10–12 (see
   // `TF_LIVE_RESAMPLABLE` for the two captures that witness it).
   if (code === '3M') return `${iso.slice(0, 4)}-Q${Math.floor((Number(iso.slice(5, 7)) - 1) / 3) + 1}`
   return iso.slice(0, 7)                             // YYYY-MM
+}
+
+// ─── ⭐⭐ E101 INTRADAY-HTF (coordinator GO 2026-11-27, NUMBER PENDING) — A HIGHER INTRADAY TIMEFRAME, RESAMPLED ────────
+// `request.security(syminfo.tickerid, "60", ta.ema(close, 50))` on a 15 minute chart: the child runs on the chart's own
+// bars resampled into 60 minute bars, as a weekly read runs on daily bars resampled into weeks. ONE RULE for both lanes
+// (the host evaluator's `tf_merge` / `tf_live` arms and the runtime lane's request, `requestAlignment`), and every keying
+// call site asks `periodStamps`, the one place a bar is placed in its bucket.
+//
+// THE GRID IS THE CHART'S OWN, never a second design: `chart/barTime.js::bucketStartUnix` (server twin
+// `bar_rollup.tv_bucket_bounds`), measured against TradingView on AMEX:SPY 60 minutes with extended hours off and on
+// (captures `vw-time-session-spy-60-{rth,ext}-2026-09-28`):
+//   * a chart of REGULAR-HOURS bars (`chartDayRegime` kind `regular`) is on the SESSION grid: buckets anchored at the
+//     09:30 open, 09:30, 10:30 ... 15:30, the last one short (15:30-16:00; 12:30-13:00 on a 13:00 half day);
+//   * a chart with pre-market and after-hours bars (kind `extended`) is on the CLOCK grid: New York clock multiples
+//     (04:00, 05:00 ... 19:00 at 60; the 09:00 bar spans the open);
+//   * any other chart (around the clock, off-session, an unreadable clock) is not placed: every bar of the read is
+//     withheld by name (`INTRADAY_HTF_SESSION_CODE`). This engine reads every clock in New York.
+// `barTime.js` reads the zone through `Intl`; this module holds no `Date` (its rail), so the rule is restated here in
+// integer arithmetic and HELD EQUAL to `bucketStartUnix` for 30 and 60, both grids, every 15 minutes over 2024-2027 (DST
+// changes and half days included) by `intradayHtfGrid.test.js`: a drift in either is red.
+// ⛔ 120 and 240 extend the same rule (the session grid anchored at the open, its last bucket short; the clock grid on
+// clock multiples) and are NOT measured. They, and 30 / 60 as REQUEST reads above a lower chart, are served only once
+// the TradingView probe (queue row Q-IHTF-1, `tools/visual_conformance/probes/vw-ihtf-grid.pine`) agrees, by the door's
+// admission (`intradayHtfGate.js`). A target must be a whole multiple of the chart's minutes (15 -> 60; 45 -> 60 refused).
+/** The intraday codes a higher-timeframe read may name above an intraday chart: the grammar's (`parse.js`), re-exported. */
+export { INTRADAY_HTF_CODES }
+const INTRADAY_HTF_SET = new Set(INTRADAY_HTF_CODES)
+/** The bars of an intraday read whose chart is on neither measured grid (`intradayHtfMask`). */
+export const INTRADAY_HTF_SESSION_CODE = 'request:htf-intraday-session'
+/** The fewest chart bars an intraday bucket above the chart holds (a whole multiple above it): the lookback sum's span. */
+export const INTRADAY_HTF_MIN_SPAN = 2
+/** The grid each chart kind is on (`chartDayRegime`'s kinds; barTime.js's names). */
+export const INTRADAY_HTF_GRID_BY_KIND = Object.freeze({ regular: 'session', extended: 'clock' })
+const RTH_OPEN_MINUTE = 570
+const RTH_CLOSE_MINUTE = 960
+const EARLY_CLOSE_MINUTE = new Map(EARLY_CLOSE_ROWS.map((e) => {
+  const [h, m] = String(e.close).split(':').map(Number)
+  return [e.date, h * 60 + m]
+}))
+
+/** Is `code` an intraday higher-timeframe code? */
+export function isIntradayHtfCode(code) { return INTRADAY_HTF_SET.has(String(code)) }
+
+/** ⭐ THE ONE DECISION: may a higher-timeframe read of `code` sit above a chart of `base` minutes? `null` when it may,
+ *  else the clause that says why not: a whole multiple above the chart's own minutes, both intraday. The evaluator, the
+ *  door and the run's supply all ask it. */
+export function intradayHtfRefusal(code, base) {
+  const c = String(code)
+  if (!INTRADAY_HTF_SET.has(c)) return `'${c}' is not one of ${INTRADAY_HTF_CODES.join(', ')} minutes`
+  if (base === undefined || base === null || !isBelowADay(base)) {
+    return `'${c}' minutes is read from an intraday chart's own bars only, and these bars are `
+      + `${base === undefined || base === null ? 'of no stated timeframe' : `'${String(base)}'`}`
+  }
+  const b = Number(base)
+  const m = Number(c)
+  if (!(m > b)) return `'${c}' minutes is not above this '${String(base)}' minute chart`
+  if (m % b !== 0) return `'${c}' minutes is not a whole number of this chart's '${String(base)}' minute bars`
+  return null
+}
+
+/** Unix second at which the `minutes`-wide bucket holding unix second `t` starts, on `grid` ('session' | 'clock'):
+ *  the integer restatement of `barTime.js::bucketStartUnix` (the block above). */
+export function intradayBucketStart(t, minutes, grid) {
+  const sec = Math.floor(t)
+  const local = sec + newYorkOffsetSeconds(sec)
+  const day = Math.floor(local / 86400)
+  const m = Math.floor((local - day * 86400) / 60)
+  const floorTo = (x) => Math.floor(x / minutes) * minutes
+  let anchor
+  if (grid === 'clock') anchor = floorTo(m)
+  else {
+    const [y, mo, d] = civilFromDays(day)
+    const iso = `${String(y).padStart(4, '0')}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+    const close = EARLY_CLOSE_MINUTE.get(iso) ?? RTH_CLOSE_MINUTE
+    if (m >= RTH_OPEN_MINUTE && m < close) anchor = RTH_OPEN_MINUTE + floorTo(m - RTH_OPEN_MINUTE)
+    else if (m >= close) anchor = close + floorTo(m - close)
+    else anchor = floorTo(m)                             // pre-market: clock multiples (the one before the open ends at it)
+  }
+  return sec - (((sec % 60) + 60) % 60) - (m - anchor) * 60
+}
+
+/** The grid this series' bars are on (`INTRADAY_HTF_GRID_BY_KIND` of `chartDayRegime`), or null when on neither. */
+function intradayGridOf(bars) {
+  const pack = new Array(bars.length)
+  for (let i = 0; i < bars.length; i++) {
+    const t = epochSecondsOf(bars[i] && bars[i].t)
+    if (t === null) return null
+    const local = t + newYorkOffsetSeconds(t)
+    const day = Math.floor(local / 86400)
+    const dow = ((((day + 4) % 7) + 7) % 7) + 1                  // Sun = 1 ... Sat = 7 (`chartDayRegime`'s pack)
+    const sec = local - day * 86400
+    pack[i] = dow * 10000 + Math.floor(sec / 3600) * 100 + Math.floor((sec % 3600) / 60)
+  }
+  return INTRADAY_HTF_GRID_BY_KIND[chartDayRegime('1', pack).kind] || null
+}
+
+/** ⭐⭐ THE ONE KEYING INPUT: each bar's stamp for a read of `code`. A weekly / monthly / quarterly code: its day
+ *  (`barDays`). An intraday code: `YYYY-MM-DD@<bucket start>` (its New York session day and the unix second its bucket
+ *  starts at, on the series' own grid), or null for a bar it cannot place (every bar, on neither grid).
+ *  `tfBucket(stamp, code)` is its bucket. Python twin: `ast_interpret._period_stamps`. */
+export function periodStamps(bars, code) {
+  const list = Array.isArray(bars) ? bars : []
+  if (!INTRADAY_HTF_SET.has(String(code))) return barDays(list)
+  const days = barDays(list)
+  const grid = intradayGridOf(list)
+  const minutes = Number(code)
+  return list.map((b, i) => {
+    const t = epochSecondsOf(b && b.t)
+    return grid === null || t === null || !days[i] ? null : `${days[i]}@${intradayBucketStart(t, minutes, grid)}`
+  })
+}
+/** ⭐ Does the chart's first bar START its intraday bucket (its `t` is the bucket's start), so that bucket is built
+ *  from all of itself? Then no first-period mask is owed for it. */
+function intradayFirstOpens(bars, stamps) {
+  const t = bars.length ? epochSecondsOf(bars[0] && bars[0].t) : null
+  return t !== null && !!stamps[0] && stampStart(stamps[0]) === t
+}
+/** The unix second an intraday stamp's bucket starts at (the resampled bar's `t`), or null for a day. */
+function stampStart(stamp) {
+  const k = typeof stamp === 'string' ? stamp.indexOf('@') : -1
+  return k < 0 ? null : Number(stamp.slice(k + 1))
 }
 
 /** Resample ISO-dated bars into higher-timeframe bars, in order.
@@ -757,15 +924,18 @@ function resampleTo(bars, isos, code) {
     if (!iso) continue
     const key = tfBucket(iso, code)
     const b = bars[i]
+    // ⭐⭐ E101 INTRADAY-HTF — an intraday bucket's bar is stamped at its START (TradingView's `time` of that bar), in
+    // unix seconds as every intraday bar is; a week or month keeps its last session's day
+    const start = stampStart(iso)
     if (!at.has(key)) {
       at.set(key, out.length)
-      out.push({ t: iso, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v || 0 })
+      out.push({ t: start === null ? iso : start, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v || 0 })
     } else {
       const w = out[at.get(key)]
       w.h = Math.max(w.h, b.h)
       w.l = Math.min(w.l, b.l)
       w.c = b.c
-      w.t = iso
+      if (start === null) w.t = iso
       w.v += (b.v || 0)
     }
   }
@@ -3135,10 +3305,12 @@ export const POINTWISE_FOR_PARITY = POINTWISE
  *  place: the columnar `hma` below and the runtime lane's `ta.hma` over a
  *  mutable value (`pineRuntimeFrontend.js`, a respelling into three `wma`
  *  windows) both read them, so the two lanes cannot size them differently.
- *  `floor(n / 2)` and `round(sqrt(n))`, each floored at 1 (`_functions_hull`). */
+ *  `floor(n / 2)` and `floor(sqrt(n))`, each floored at 1 (`_functions_hull`).
+ *  ⭐ 2026-11-27 (engine e100, NUMBER PENDING) -- THE ROOT WINDOW IS FLOORED, NOT ROUNDED. Measured, not read: FRED's Q-HMA capture (2026-11-27, AMEX:SPY 1D, 8,505 rows) -- at n = 21 the floor window (4) is exact on 8,482 of 8,482 bars and the round window (5) is off on every one (up to 1.49%); the square lengths 9 and 16 agree both ways. TradingView's own `ta.hma` is wma(2 * wma(src, floor(n / 2)) - wma(src, n), floor(sqrt(n))).
+ *  `round` drew every Hull of a non-square length one window too long. */
 export const hullWindows = (n) => ({
   half: Math.max(1, Math.floor(n / 2)),
-  root: Math.max(1, Math.round(Math.sqrt(n))),
+  root: Math.max(1, Math.floor(Math.sqrt(n))),
 })
 
 function cumCol(series) {
@@ -5330,6 +5502,23 @@ export function maxLookback(ast) {
       // engine cannot resample is refused here rather than defaulting to span 1
       // and letting an up-front gate accept a tree every row will refuse.
       const code = String(node.value)
+      // ⭐⭐ U-DAILY (e96) — A DAILY READ COUNTS ITS CHILD'S REACH IN DAILY BARS, PLUS THE FINISHED DAY IT STEPS BACK
+      // TO. Its child runs on the daily bars handed beside the chart's (`interpretDailyReads`), so no chart bar is read
+      // for it; the count is the daily reach, kept as an upper bound ("rounding up is the safe direction"), and it is
+      // what the daily supply is sized from. `D` stays OUT of `TF_RESAMPLABLE` (the 2026-09-01 ruling): nothing here
+      // resamples, and the evaluator refuses a daily read it is not handed the days for.
+      if (node.type === 'tf' && code === DAILY_READ) {
+        seen.set(node, seen.get(node.args[0]) + 1)
+        continue
+      }
+      // ⭐⭐ E101 INTRADAY-HTF — a merge of an intraday code counts its child in buckets of at least two chart bars
+      // (`INTRADAY_HTF_MIN_SPAN`: the fewest a whole multiple above the chart can hold). The tree sum has no base, so
+      // this is the claim the 2026-08-30 ruling keeps for an intraday base (`TF_BASE_BARS`): low, never a wrong number.
+      // Formula `tf` keeps its own codes.
+      if (isIntradayHtfCode(code)) {
+        seen.set(node, (seen.get(node.args[0]) + 1) * INTRADAY_HTF_MIN_SPAN)
+        continue
+      }
       assertResamplable(code, refuse)
       const span = TF_BASE_BARS[code]
       seen.set(node, (seen.get(node.args[0]) + 1) * span)
@@ -5339,6 +5528,10 @@ export function maxLookback(ast) {
       // ⭐ THE FORMING PERIOD, SO NO `+1`: a base bar reads the bucket it is IN,
       // not the one before it. Mirrors `ast_interpret.max_lookback`'s arm.
       const code = String(node.value)
+      if (isIntradayHtfCode(code)) {
+        seen.set(node, Math.max(1, seen.get(node.args[0]) * INTRADAY_HTF_MIN_SPAN))
+        continue
+      }
       assertLiveResamplable(code, refuse)
       seen.set(node, Math.max(1, seen.get(node.args[0]) * TF_LIVE_BASE_BARS[code]))
       continue
@@ -5807,9 +6000,187 @@ const noOwnKeys = (o) => {
 }
 /** Tests: every tree takes the whole pipeline, as before (the identity rails compare both). */
 export function __constantColumnFastPathOffForTests(off) { _constantFastPathOff = !!off }
+
+// ─── ⭐⭐ U-DAILY (e96, part A) — A DAILY READ ON A CHART BELOW A DAY ──────────────────────────────────────────────
+//
+// `tf(x, 'D')` on a chart below a day is `x` computed on the symbol's DAILY bars and placed on each chart bar as THE
+// LAST FINISHED DAY (yesterday's value on every bar of today). "As it stands, with today so far" is not this read: it
+// is written with today's own primitives (`sessionLow()`, `close`), so a member's line never moves inside the day
+// under the name of a daily one.
+//
+// HOW, in one place (this function), so no mask or walker below learns a new node:
+//   1. each daily read's child is evaluated by `interpret` itself on the daily bars the caller HANDS
+//      (`opts.frames.D = {bars, symbols, newestFinal, place}`): every rule, refusal and mask of this engine runs there,
+//      on the bars the child reads, as it does for a whole indicator calculated on daily bars;
+//   2. the column is placed on the chart's bars by the caller's `place` — the chart's own projection
+//      (`mtfProjection.projectFrameColumns`, the one authority over which day a chart bar shows; this module stays
+//      pure and imports nothing for it);
+//   3. the read is replaced by a leaf holding that placed column, and the tree is evaluated as any other tree on the
+//      chart's bars (`DAILY_READ_COLUMNS`), its masks seeing a plain column;
+//   4. a chart bar where a daily read has no value (the day it reads is not in the bars handed, or is not yet proven
+//      finished) is WITHHELD BY NAME (`DAILY_READ_DAY_NOT_HELD`), and so is every root bar within the tree's reach of
+//      it: a `NaN` read downstream as Pine's `na` (`nz` → 0) would draw a confident number where no day was read.
+// ⛔ NOT ON A DAILY OR HIGHER CHART: refused by name (the bars there ARE days; `D` stays out of `TF_RESAMPLABLE`).
+// ⛔ NO DAILY BARS HANDED (a server lane, a chart that never said its timeframe): the tree is still evaluated (so its
+//   own refusals fire, which is what the authoring gate asks), and every bar is withheld by name
+//   (`DAILY_READ_NO_DAILY_BARS`). Python twin: `ast_interpret._interpret_daily_reads`.
+/** The `opts` key a daily read's placed columns ride under, by leaf name (see step 3). */
+export const DAILY_READ_COLUMNS = 'dailyReadColumns'
+/** The leaf names step 3 writes: a prefix no formula can spell (a member's name is `[a-z][A-Za-z0-9]*`). */
+const DAILY_LEAF_PREFIX = '\u0001daily-read:'
+
+/** Does this tree read a daily value (`tf` of D) anywhere? Iterative (asked on every `interpret` call: one walk,
+ *  no memo, since a module-level memo of tree objects would outlive the pass). */
+export function treeReadsDaily(tree) {
+  if (!tree || typeof tree !== 'object') return false
+  const stack = [tree]
+  const seen = new Set()
+  while (stack.length) {
+    const n = stack.pop()
+    if (!n || typeof n !== 'object' || seen.has(n)) continue
+    seen.add(n)
+    if (isDailyRead(n)) return true
+    if (Array.isArray(n.args)) for (const a of n.args) stack.push(a)
+  }
+  return false
+}
+
+/** Every `sym` ticker a daily read's child reads: the other symbols whose DAILY bars the caller must hand. */
+export function dailyReadSymbols(tree) {
+  const out = new Set()
+  const stack = [[tree, false]]
+  const seen = new Set()
+  while (stack.length) {
+    const [n, under] = stack.pop()
+    if (!n || typeof n !== 'object' || seen.has(n)) continue
+    seen.add(n)
+    if (under && n.type === 'sym' && typeof n.value === 'string') out.add(n.value.toUpperCase())
+    if (Array.isArray(n.args)) for (const a of n.args) stack.push([a, under || isDailyRead(n)])
+  }
+  return [...out].sort()
+}
+
+/** The daily supply the caller handed, or null: `{bars, symbols, newestFinal, place}`. */
+function dailySupplyOf(opts) {
+  const all = opts && opts.frames
+  const f = all && typeof all === 'object' && Object.prototype.hasOwnProperty.call(all, DAILY_READ) ? all[DAILY_READ] : null
+  return f && Array.isArray(f.bars) && f.bars.length && typeof f.place === 'function' ? f : null
+}
+
+/** A tree's structural key (keys sorted at every level): two daily reads with the same key are the same read. */
+function canonicalOf(n) {
+  if (Array.isArray(n)) return `[${n.map(canonicalOf).join(',')}]`
+  if (n && typeof n === 'object') return `{${Object.keys(n).sort().map((k) => `${JSON.stringify(k)}:${canonicalOf(n[k])}`).join(',')}}`
+  return JSON.stringify(n)
+}
+/** ⭐ U-DAILY — a daily read's identity: the same read written twice is ONE read, one column, and one series of the
+ *  budget's count (`budget.js::seriesRefs`), whichever occurrence is walked first. Python twin: `daily_read_key`. */
+export function dailyReadKey(node) {
+  return `${DAILY_LEAF_PREFIX}${canonicalOf(node)}`
+}
+
+/** The tree with each top-level daily read replaced by a leaf (path copy: every other node keeps its identity, so the
+ *  pass's memo still shares them). The same read written twice is one leaf and one column. `reads`: [{node, name}],
+ *  one per distinct read, in walk order. */
+function withDailyLeaves(tree, reads) {
+  const named = new Map()
+  const visit = (n) => {
+    if (!n || typeof n !== 'object') return n
+    if (isDailyRead(n)) {
+      const key = dailyReadKey(n)
+      let name = named.get(key)
+      if (name === undefined) {
+        name = `${DAILY_LEAF_PREFIX}${reads.length}`
+        named.set(key, name)
+        reads.push({ node: n, name })
+      }
+      return { type: 'series', name }
+    }
+    if (!Array.isArray(n.args) || !treeReadsDaily(n)) return n
+    return { ...n, args: n.args.map(visit) }
+  }
+  return visit(tree)
+}
+
+function interpretDailyReads(ast, bars, inputs, budget, scalars, opts) {
+  // the shape rule first (a daily read at the chart's own level, holding no other timeframe), by the gate the budget runs
+  assertSymPlacement(ast, refuse)
+  const n = Array.isArray(bars) ? bars.length : 0
+  const base = opts ? opts.tf : undefined
+  const stated = base !== undefined && base !== null && String(base) !== ''
+  if (stated && !isBelowADay(base)) {
+    refuse('interpret:timeframe',
+      `'${DAILY_READ}' is not above '${String(base)}' — a daily read (\`tf\` of D) is made on a chart below a day, where `
+      + 'each bar shows the last finished day. On this chart every bar is a day or longer, so it is not drawn; read the '
+      + 'value itself here (`close` is the day\'s own close on a daily chart).')
+  }
+  const supply = stated ? dailySupplyOf(opts) : null
+  const reads = []
+  const leafTree = withDailyLeaves(ast, reads)
+  const columns = Object.create(null)
+  const memo = opts && opts.crossMemo instanceof Map ? opts.crossMemo : null
+  let dailyMemo
+  if (memo) {
+    dailyMemo = memo.get(`tf\u0001${DAILY_READ}\u0001days`)
+    if (!(dailyMemo instanceof Map)) { dailyMemo = new Map(); memo.set(`tf\u0001${DAILY_READ}\u0001days`, dailyMemo) }
+  }
+  const clockSink = opts && opts.chartClockSink && typeof opts.chartClockSink.set === 'function' ? opts.chartClockSink : null
+  for (const { node, name } of reads) {
+    const childBars = supply ? supply.bars : (Array.isArray(bars) ? bars : [])
+    const childClock = new Map()
+    // ⭐ the child on the DAILY bars, with each other symbol's DAILY bars: every rule of this engine runs there
+    const child = toColumn(interpret(node.args[0], childBars, inputs, budget, scalars, {
+      ...(opts || {}),
+      tf: DAILY_READ,
+      symbols: supply ? (supply.symbols || undefined) : undefined,
+      frames: undefined,
+      [DAILY_READ_COLUMNS]: undefined,
+      // the newest daily bar's state is the SUPPLY's (its payload), never the chart's
+      newestBarIsForming: supply ? (supply.newestFinal === true ? false : null) : null,
+      // the daily bars are not the series the chart's caller described (`astColumns.listingOptsFor`)
+      historyFromListing: undefined, listingStart: undefined, barIndexAbsolute: undefined,
+      lowerTf: undefined, prefixProbe: undefined, probeBase: undefined,
+      crossMemo: dailyMemo, chartClockSink: childClock, withheldBarsSink: undefined,
+    }), childBars.length)
+    let placed = null
+    if (supply) {
+      const p = supply.place(child, bars, String(base))
+      placed = p && p.length === n ? Float64Array.from(p, (v) => (typeof v === 'number' ? v : NaN)) : null
+    }
+    columns[name] = placed || nan(n)
+    // what the child's own masks named on the daily bars is the member's reason too
+    if (clockSink) for (const [code, sentence] of childClock) if (!clockSink.has(code)) clockSink.set(code, sentence)
+  }
+  const out = interpret(leafTree, bars, inputs, budget, scalars,
+    { ...(opts || {}), [DAILY_READ_COLUMNS]: { bars: Array.isArray(bars) ? bars : [], columns } })
+  const col = isColumn(out) ? Float64Array.from(out) : toColumn(out, n)
+  // ⛔ STEP 4 — a bar whose daily read has no value is withheld by name, and so is every root bar within the tree's
+  // reach of it (`maxLookback` of the tree as evaluated: the leaf reads no history of its own)
+  const reach = maxLookback(leafTree)
+  const mask = new Float64Array(n)
+  let any = false
+  for (const name of Object.keys(columns)) {
+    const c = columns[name]
+    let last = -Infinity                       // the newest bar at or before `i` whose daily read has no value
+    for (let i = 0; i < n; i++) {
+      if (!Number.isFinite(c[i])) last = i
+      if (i - last <= reach) { mask[i] = 1; any = true }   // a daily read within the tree's reach had no value
+    }
+  }
+  if (any) {
+    const code = supply ? DAILY_READ_DAY_NOT_HELD : DAILY_READ_NO_DAILY_BARS
+    for (let i = 0; i < n; i++) if (mask[i]) col[i] = NaN
+    nameChartClock(opts, [code], base)
+    sinkPerBar(opts, code, mask)
+  }
+  return col
+}
+
 export function interpret(ast, bars, inputs, budget, scalars, opts) {
   if (!_constantFastPathOff && ast && ast.type === 'num' && typeof ast.value === 'number' && Number.isFinite(ast.value)
     && Array.isArray(bars) && noOwnKeys(inputs)) return toColumn(ast.value, bars.length)
+  // ⭐⭐ U-DAILY — a tree that reads a daily value is evaluated by the one function that places it (see above)
+  if (treeReadsDaily(ast)) return interpretDailyReads(ast, bars, inputs, budget, scalars, opts)
   // ⭐ C36 — a tree whose `time(<timeframe>)` / `time_close(<timeframe>)` cannot
   // be answered on THIS chart at all (it is not daily, its daily bars include one
   // weekend day but not the other, …) is withheld whole and NAMED before it is
@@ -6586,6 +6957,16 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + '00:00 UTC; FX:EURUSD 1D: Friday 17:00 New York), which this chart\'s daily clock does not hold, so '
     + 'everything this indicator draws from them is withheld on this chart rather than drawn wrong. What '
     + 'would settle it: this chart reading such a symbol\'s daily bar at its session\'s own open.',
+  // ⭐⭐ U-DAILY (e96) — a daily read (`tf` of D) on a chart below a day (`interpretDailyReads`)
+  [DAILY_READ_DAY_NOT_HELD]: (tf) => 'This indicator reads a daily value on a chart below a day: each bar shows the '
+    + `last finished day. On this ${tfSpelled(tf)} chart some bars read a day the daily bars in hand do not hold (before `
+    + 'the first of them, a day they skip, or their newest day not yet proven finished), so what it draws from that '
+    + 'read is withheld on those bars rather than guessed; every other bar is drawn. What would settle it: the daily '
+    + 'bars of that day, which the chart asks for again.',
+  [DAILY_READ_NO_DAILY_BARS]: (tf) => 'This indicator reads a daily value the way a chart below a day shows it (the last '
+    + `finished day on each bar), and here (timeframe ${tfSpelled(tf)}) it is not handed the symbol's daily bars beside `
+    + 'its own, so everything it draws from that read is withheld rather than guessed. On a chart below a day it draws. '
+    + 'What would settle it: the symbol\'s daily bars handed beside this view\'s own.',
   'request:other-timeframe': (tf) => 'This indicator reads another timeframe of its own symbol with '
     + '`request.security`. Here that read is built for a 1D chart: a daily request is the chart\'s own bars, '
     + `and a weekly or monthly one is made from them. This chart's timeframe is ${tfSpelled(tf)}, where the `
@@ -6596,13 +6977,16 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + 'from that request is withheld on this chart rather than drawn from the wrong bars. On a 1D chart it '
     + 'draws. What would settle it: this chart reading the symbol\'s daily bars beside its own.',
   // ⭐⭐ ENGINE 55 (review L2) — the first period of a `tf_merge` read, off the listing.
-  'request:htf-first-period-partial': () => 'This indicator reads a weekly or monthly value with '
-    + '`request.security` (look-ahead off). This chart\'s history does not begin at the symbol\'s listing, and '
-    + 'its first bar is not certainly the first session of its week or month, so the first period\'s value '
+  // ⭐⭐ E101 INTRADAY-HTF — worded for every period a merge reads: a week, a month, or a longer intraday bar (60
+  // minutes on a 15 minute chart). The table is keyed by code and handed the chart's timeframe, not the read's, so the
+  // sentence names the period kinds rather than one of them.
+  'request:htf-first-period-partial': () => 'This indicator reads a higher-timeframe value (a week, a month, or a '
+    + 'longer intraday bar) with `request.security` (look-ahead off). This chart\'s history does not begin at the '
+    + 'symbol\'s listing, and its first bar is not certainly the first bar of its period, so the first period\'s value '
     + 'would be built from only part of that period. The bars that would show it, or a value built from it, are '
     + 'withheld rather than drawn from part of a period; every other bar is drawn, and so is a value read from the '
     + 'period\'s close alone, which is the whole period\'s. What would settle it: a chart whose history '
-    + 'begins at a period\'s first session, or at the listing.',
+    + 'begins at a period\'s first bar, or at the listing.',
   // ⭐⭐ Q-CLOSURE (2026-11-21) — a week or month whose answer is the exchange's own calendar (`htfVenueCalendarMask`).
   // ⛔ Literal key: `HTF_VENUE_CALENDAR_CODE` is declared above, the sentence is this one spelling.
   'request:htf-venue-calendar': () => 'This indicator reads a weekly or monthly value with `request.security` on a '
@@ -6617,18 +7001,27 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
   // ⭐⭐ HTF-LIVE-FIRST-PERIOD (2026-11-19) — the first period of a `tf_live` read, off the listing (see
   // `tfLiveMask`); the run's request names the same code with the same sentence (`tfLiveFirstPeriodMask`).
   'request:htf-lookahead-first-period-partial': () => TF_LIVE_FIRST_SENTENCE,
+  // ⭐⭐ E101 INTRADAY-HTF (`intradayHtfMask`)
+  'request:htf-intraday-session': (tf) => 'This indicator reads a higher intraday timeframe with `request.security`. '
+    + 'Its bars are built from this chart\'s own on the grid TradingView uses: from the 09:30 open on a chart of '
+    + 'regular-hours bars, on New York clock hours on a chart with pre-market and after-hours bars (measured on '
+    + `AMEX:SPY, \`vw-time-session-spy-60-{rth,ext}-2026-09-28\`). This ${tfSpelled(tf)} chart's bars are neither shape `
+    + '(a symbol that trades around the clock, or bars outside those sessions), so what it draws from that read is '
+    + 'withheld rather than placed on a grid nobody measured. What would settle it: a TradingView capture of this '
+    + 'read on a chart of this kind (queue row Q-IHTF-1 holds one 24-hour symbol), or a chart of regular-hours or '
+    + 'extended-hours bars.',
   // ⭐⭐ PERIOD −1 (2026-11-19) — a read of the bar, week or month before the chart's first (`historyBeforeChartMask`).
   // ⛔ Literal key: `HISTORY_BEFORE_CHART_CODE` is declared further down.
   'history:before-chart': () => HISTORY_BEFORE_CHART_SENTENCE,
   // ⭐⭐ ENGINE 55 — the newest bar of a `tf_merge` read (see `tfMergeMask`).
-  'request:htf-newest-unconfirmed': () => 'This indicator reads a weekly or monthly value with '
-    + '`request.security` (look-ahead off). TradingView shows that value on the bar that completes the '
-    + 'week or month, and the still-forming period\'s value on a bar that is still forming (measured bar for '
+  'request:htf-newest-unconfirmed': () => 'This indicator reads a higher-timeframe value (a week, a month, or a '
+    + 'longer intraday bar) with `request.security` (look-ahead off). TradingView shows that value on the bar that '
+    + 'completes the period, and the still-forming period\'s value on a bar that is still forming (measured bar for '
     + 'bar on RDDT and SPY daily charts, captures `support-and-resistance-multi-time-frame-{rddt,spy}-1d-'
     + '2026-10-02`). This chart\'s newest bar is not known to be still forming, and whether it completes its '
-    + 'week or month depends on the date of the next session, which is not known yet, so this indicator\'s '
-    + 'value on that one bar is withheld rather than guessed; every earlier bar is drawn. What would settle '
-    + 'it: the next session, or a capture taken after the close of a session that does not end its week.',
+    + 'period depends on the next bar, which has not arrived yet, so this indicator\'s value on that one bar is '
+    + 'withheld rather than guessed; every earlier bar is drawn. What would settle it: the next bar, or a capture '
+    + 'taken after the close of a bar that does not end its period.',
   // ⭐⭐ C45 — `bar_index` (see `barIndexMask`).
   'bar-index:window': () => '`bar_index` counts bars from the first bar of the symbol\'s history on '
     + 'TradingView. This chart\'s loaded bars start later, so its count is lower by a number of bars it '
@@ -7879,6 +8272,8 @@ export function withheldReadMask(tree, bars, inputs, budget, scalars, opts, colu
     // ⭐⭐ ENGINE 57 — `ta.rci` / `ta.stoch` bars no capture pins
     builtinWitnessMask(tree, bars, inputs, budget, scalars, opts),
     tfMergeMask(tree, bars, opts, inputs, budget, scalars),
+    // ⭐⭐ E101 INTRADAY-HTF — an intraday read of a series on neither measured grid
+    intradayHtfMask(tree, bars, opts),
     // ⭐⭐ HTF-LIVE-FIRST-PERIOD — a look-ahead read of a period built from part of it
     tfLiveMask(tree, bars, opts, inputs, budget, scalars),
     // ⭐⭐ Q-CLOSURE — a weekly / monthly read whose answer is the exchange's own calendar (evening-open sessions)
@@ -8170,18 +8565,53 @@ export function tfMergeMask(tree, bars, opts, inputs = {}, budget = undefined, s
   return any ? mask : null
 }
 
+/** ⭐⭐ E101 INTRADAY-HTF — THE BARS OF AN INTRADAY HIGHER-TIMEFRAME READ WHOSE SERIES IS ON NEITHER MEASURED GRID
+ *  (`periodStamps` places no bar: around the clock, off-session, an unreadable clock), as a 0/1 column (1 = withheld):
+ *  every bar, named `INTRADAY_HTF_SESSION_CODE`, never a blank column read as Pine's `na`. A read under `sym` asks the
+ *  other series' own bars. Null when every such read is placed. Python twin: `ast_interpret.intraday_htf_mask`. */
+export function intradayHtfMask(tree, bars, opts) {
+  const n = Array.isArray(bars) ? bars.length : 0
+  if (!n) return null
+  const supplied = (opts && opts.symbols) || {}
+  let unplaced = false
+  const stack = [[tree, null]]
+  const seen = new Set()
+  while (stack.length && !unplaced) {
+    const [node, sym] = stack.pop()
+    if (!node || typeof node !== 'object' || seen.has(node)) continue
+    seen.add(node)
+    if ((node.type === TF_MERGE || node.type === 'tf_live' || node.type === 'tf') && isIntradayHtfCode(node.value)) {
+      const series = sym === null ? bars : supplied[sym]
+      // a chart that states no timeframe is not placed either: the evaluator computes nothing for it
+      if (!(opts && opts.tf !== undefined && opts.tf !== null)) unplaced = true
+      else if (Array.isArray(series) && series.length && periodStamps(series, String(node.value)).some((d) => !d)) unplaced = true
+    }
+    const symHere = node.type === 'sym' ? String(node.value).trim().toUpperCase() : sym
+    if (Array.isArray(node.args)) for (const a of node.args) stack.push([a, symHere])
+  }
+  if (!unplaced) return null
+  nameChartClock(opts, [INTRADAY_HTF_SESSION_CODE], opts && opts.tf)
+  const mask = new Float64Array(n).fill(1)
+  sinkPerBar(opts, INTRADAY_HTF_SESSION_CODE, mask)
+  return mask
+}
+
 /** ⭐ REVIEW L2 — the bars whose merged reading is the FIRST period's value, on a chart that
  *  does not begin at the listing and whose first bar does not certainly open that period
  *  (per merge code), as a 0/1 column; null when there are none. */
 function firstPeriodPartialMask(bars, found, opts) {
   if (opts && opts.historyFromListing === true) return null
   const n = bars.length
-  const days = barDays(bars)
-  const daily = !!opts && (opts.tf === 'D' || opts.tf === '1D') && days.every((d) => d && isoWeekday(d) <= 5)
+  const dayStamps = barDays(bars)
+  const daily = !!opts && (opts.tf === 'D' || opts.tf === '1D') && dayStamps.every((d) => d && isoWeekday(d) <= 5)
   let out = null
   for (const code of new Set(found.map((f) => f.code))) {
     if (typeof code !== 'string') continue
-    if (daily) {
+    // ⭐⭐ E101 INTRADAY-HTF — an intraday code's stamps (`periodStamps`), and its first bucket is whole when the
+    // chart's first bar starts it (`intradayFirstOpens`)
+    const days = isIntradayHtfCode(code) ? periodStamps(bars, code) : dayStamps
+    if (isIntradayHtfCode(code) && intradayFirstOpens(bars, days)) continue
+    if (daily && !isIntradayHtfCode(code)) {
       const first = days[0]
       const dow = isoWeekday(first)
       const [y, m, d] = first.split('-').map(Number)
@@ -8250,7 +8680,7 @@ function firstPeriodPartialReadMask(tree, bars, opts, inputs, budget, scalars) {
     if (opts && opts.requestFieldUnaware === true) return first
     if (!childReadsPartialPeriod(child)) return null            // item 3: a merge of close alone is drawn
     const code = String(node.value)
-    const isos = barDays(bars)
+    const isos = periodStamps(bars, code)
     const { htf, at } = resampleTo(bars, isos, code)
     const u = partialPeriodUnknown(child, htf, code, inputs, budget, scalars, opts)
     if (FIELD_UNAWARE === u) return first                       // a child holding another request: review L2
@@ -8302,11 +8732,12 @@ export const TF_LIVE_FIRST_CODE = 'request:htf-lookahead-first-period-partial'
 /** The sentence for `TF_LIVE_FIRST_CODE`, one spelling: the run's request names it, and since HTF-LIVE-FIRST-PERIOD
  *  the host column's `CHART_CLOCK_WITHHELD` row is this sentence (mirrored in `ast_interpret.py`), so it says what is
  *  withheld, as every row does (`vendorHarness.c36TimeFollowups`, `c49CapturedClock`). */
-export const TF_LIVE_FIRST_SENTENCE = 'This indicator reads a weekly or monthly value with `request.security` '
-  + '(look-ahead on). The history of this chart does not begin at the listing of its symbol, and its first bar is '
-  + 'not certainly the first session of its week or month, so the bar of the first period would be built from only '
+export const TF_LIVE_FIRST_SENTENCE = 'This indicator reads a higher-timeframe value (a week, a month, or a longer '
+  + 'intraday bar) with `request.security` (look-ahead on). The history of this chart does not begin at the listing '
+  + 'of its symbol, and its first bar is not certainly the first bar of its period, so the bar of the first period '
+  + 'would be built from only '
   + 'part of that period. What this indicator draws from it is withheld rather than drawn from part of a period. '
-  + 'What would settle it: a chart whose history begins at the first session of a period, or at the listing.'
+  + 'What would settle it: a chart whose history begins at the first bar of a period, or at the listing.'
 function tfLiveFirstPeriodMask(bars, code, opts) {
   const out = tfLiveFirstPeriodBars(bars, code, opts)
   if (out) {
@@ -8321,8 +8752,10 @@ function tfLiveFirstPeriodMask(bars, code, opts) {
 function tfLiveFirstPeriodBars(bars, code, opts) {
   const n = bars.length
   if (!n || typeof code !== 'string' || (opts && opts.historyFromListing === true)) return null
-  const days = barDays(bars)
+  const days = periodStamps(bars, code)
   if (days.some((d) => !d)) return new Float64Array(n).fill(1)
+  // ⭐⭐ E101 INTRADAY-HTF — the chart's first bar starts its bucket: that bucket is whole
+  if (isIntradayHtfCode(code)) { if (intradayFirstOpens(bars, days)) return null } else {
   const daily = !!opts && (opts.tf === 'D' || opts.tf === '1D') && days.every((d) => isoWeekday(d) <= 5)
   if (daily) {
     const first = days[0]
@@ -8331,6 +8764,7 @@ function tfLiveFirstPeriodBars(bars, code, opts) {
     const [py, pm, pd] = civilFromDays(daysFromCivil(y, m, d) - (dow === 1 ? 3 : 1))
     const prev = `${String(py).padStart(4, '0')}-${String(pm).padStart(2, '0')}-${String(pd).padStart(2, '0')}`
     if (tfBucket(prev, code) !== tfBucket(first, code)) return null      // the first bar opens its period
+  }
   }
   const out = new Float64Array(n)
   const firstBucket = tfBucket(days[0], code)
@@ -8468,7 +8902,7 @@ function tfLiveFirstPeriodReadMask(tree, bars, opts, inputs, budget, scalars) {
     if (!childReadsPartialPeriod(child)) return null
     const first = tfLiveFirstPeriodBars(bars, code, opts)
     if (!first) return null
-    const isos = barDays(bars)
+    const isos = periodStamps(bars, code)
     if (isos.some((d) => !d)) return first                                // every bar: no first period to place
     const { htf, at } = resampleTo(bars, isos, code)
     const u = partialPeriodUnknown(child, htf, code, inputs, budget, scalars, opts)
@@ -8624,8 +9058,9 @@ function venueCalendarBars(node, bars, k) {
  *  is finished). Withheld by name (`TF_LIVE_FORMING_CODE`) where `newestBarIsForming` is not `false`;
  *  Q-REQ1 is the capture that settles it. The host's `tf_live` column is unchanged. */
 export const TF_LIVE_FORMING_CODE = 'request:htf-lookahead-forming-unmeasured'
-export const TF_LIVE_FORMING_SENTENCE = 'This indicator reads a weekly or monthly value with `request.security` '
-  + '(look-ahead on). On the bar still forming, that reads the week or month still forming, and what TradingView '
+export const TF_LIVE_FORMING_SENTENCE = 'This indicator reads a higher-timeframe value (a week, a month, or a longer '
+  + 'intraday bar) with `request.security` (look-ahead on). On the bar still forming, that reads the period still '
+  + 'forming, and what TradingView '
   + 'shows there has not been captured; that bar is withheld rather than guessed. Every finished bar is drawn.'
 function tfLiveFormingMask(bars, opts) {
   const n = bars.length
@@ -9337,7 +9772,7 @@ function requestBeforeFirst(node, bars, inputs, budget, scalars, opts, off, memo
     return m
   }
   const code = String(node.value)
-  const isos = barDays(bars)
+  const isos = periodStamps(bars, code)
   const { htf, at } = resampleTo(bars, isos, code)
   const u = htf.length ? preChartUnknown(child, htf, inputs, budget, scalars, { ...(opts || {}), tf: code }, off,
     scoped(`tf\u0001${code}`)) : null
@@ -9785,7 +10220,7 @@ export function requestAlignment({ chartBars, srcBars, code = null, other = null
   let runBars = src
   let srcRead = null
   if (code !== null) {
-    const isos = barDays(src)
+    const isos = periodStamps(src, code)
     const { htf, at } = resampleTo(src, isos, code)
     runBars = htf
     srcRead = live === true ? tfLiveReads(isos, code, at) : tfMergeReads(isos, code, at)
@@ -9820,6 +10255,8 @@ export function requestAlignment({ chartBars, srcBars, code = null, other = null
   const o = { ...(opts || {}), symbols: sym !== null ? { [sym]: src } : undefined, requestFieldUnaware: true }
   const masks = [
     code !== null && !liveRead ? tfMergeMask(tree, chartBars, o) : null,
+    // ⭐⭐ E101 INTRADAY-HTF — the host's own withholding of a series on neither measured grid
+    code !== null ? intradayHtfMask(tree, chartBars, o) : null,
     liveRead && o.curtained !== true ? tfLiveFirstPeriodMask(chartBars, code, o) : null,
     liveRead ? tfLiveFormingMask(chartBars, o) : null,
     // ⭐⭐ Q-CLOSURE — the host's own withholding of a week or month the exchange's calendar decides
@@ -10000,6 +10437,24 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
       col[i] = typeof v === 'number' && Number.isFinite(v) ? v : NaN
     }
     scope[name] = col
+  }
+  // ⭐⭐ U-DAILY — the placed columns of a tree's daily reads (`interpretDailyReads`, step 3), under leaf names no
+  // formula can spell. ⛔ Each is a column of the CHART's bars: a pass over other bars (another symbol's, a resampled
+  // period's) is not handed it, so a tree there that reached one would stop at `resolve:name`, never read another bar
+  // set's days.
+  // ⭐ A PREFIX of the chart's bars (a recurrence's plan reads its first bar: `prunedUpdate`) is handed the same prefix.
+  const daily = opts && opts[DAILY_READ_COLUMNS]
+  if (daily && typeof daily === 'object' && daily.columns && typeof daily.columns === 'object') {
+    const chart = Array.isArray(daily.bars) ? daily.bars : []
+    const prefix = length <= chart.length && (length === 0 || (bars[0] === chart[0] && bars[length - 1] === chart[length - 1]))
+    for (const name of Object.keys(daily.columns)) {
+      const c = daily.columns[name]
+      if (!name.startsWith(DAILY_LEAF_PREFIX) || !isColumn(c) || c.length !== chart.length) {
+        refuse('interpret:node', `— ${JSON.stringify(name)} is not a daily read's placed column`)
+      }
+      if (bars === chart) scope[name] = c
+      else if (prefix) scope[name] = c.subarray(0, length)
+    }
   }
 
   // ⭐ THE CLOCK (tableVersion 2). Seeded from `computeClock` exactly the way
@@ -10272,7 +10727,19 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
       case TF_MERGE: {
         const code = String(n.value)
         // ⭐ C47 — a forming read may also name the quarter, from daily bars.
-        if (n.type === 'tf_live') assertLiveResamplable(code, refuse, (opts && opts.tf) ?? null)
+        // ⭐⭐ E101 INTRADAY-HTF — a read of an intraday code (Pine's `tf_merge` / `tf_live`, and since 2026-11-28 the
+        // FORMULA lane's `tf`: the last CLOSED bucket, its daily read's rule one rung down), above an intraday chart
+        // that the caller STATED, a whole multiple of its minutes (`intradayHtfRefusal`, the one decision). A stated chart
+        // it cannot sit above is refused. A chart NOT stated (the Builder's chart-free probe, which asks only whether a
+        // tree runs) is withheld whole BY NAME (`intradayHtfMask`), as a daily read with no daily bars in hand is: its
+        // bars' minutes are never assumed, and nothing is computed from them.
+        const intradayRead = isIntradayHtfCode(code)
+        if (intradayRead) {
+          const stated = (opts && opts.tf) ?? null
+          if (stated === null) return nan(length)
+          const why = intradayHtfRefusal(code, stated)
+          if (why) refuse('interpret:timeframe', `${why}.`)
+        } else if (n.type === 'tf_live') assertLiveResamplable(code, refuse, (opts && opts.tf) ?? null)
         else assertResamplable(code, refuse)
         // \u26d4 STRICTLY ABOVE THE BASE, and only when the caller SAID what the base
         // is. `opts.tf` is what the caller knows and the bars do not; absent, this
@@ -10289,7 +10756,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
               + `resampled out of '${String(base)}'.`)
           }
         }
-        const isos = barDays(bars)
+        const isos = periodStamps(bars, code)
         const { htf, at } = resampleTo(bars, isos, code)
         // \u2b50 THE CHILD IS EVALUATED ON THE HIGHER-TIMEFRAME BARS, which is the whole
         // value of the node: `tf(sma(close, 20), 'W')` is the 20-WEEK average, not the

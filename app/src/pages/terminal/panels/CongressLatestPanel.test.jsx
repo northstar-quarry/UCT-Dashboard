@@ -14,6 +14,7 @@ import { PanelListContext } from '../../../components/terminal'
 import CongressLatestPanel, { CONGRESS_LATEST_URL, congressRows } from './CongressLatestPanel'
 import { BY_CODE, variantFor } from '../functions'
 import { PANEL_IMPORTERS } from '../panels'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
 
 const t = (o) => ({
   chamber: 'house', chamber_label: 'House', member: 'Jane Doe', type: 'Purchase', side: 'buy',
@@ -28,11 +29,11 @@ const BODY = {
   ],
 }
 
-function renderPanel({ open = vi.fn(), run = vi.fn(), publishRows = vi.fn() } = {}) {
+function renderPanel({ open = vi.fn(), run = vi.fn(), publishRows = vi.fn(), saved = null } = {}) {
   render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
       <PanelListContext.Provider value={{ open, run, publish: vi.fn(), publishRows }}>
-        <CongressLatestPanel />
+        {saved ? <ViewHost saved={saved}><CongressLatestPanel /></ViewHost> : <CongressLatestPanel />}
       </PanelListContext.Provider>
     </SWRConfig>,
   )
@@ -132,5 +133,30 @@ describe('CONG in the registry', () => {
   it('congressRows drops a row with no ticker and keeps the server order', () => {
     expect(congressRows({ trades: [{ symbol: '' }, t({ symbol: 'aapl' })] }).map((r) => r.sym)).toEqual(['AAPL'])
     expect(congressRows(null)).toEqual([])
+  })
+})
+
+describe('CONG sorts and picks columns, kept with the board (polish pass 2)', () => {
+  const heads = () => within(screen.getByTestId('terminal-congress-table')).getAllByRole('columnheader').map((h) => h.textContent)
+  it('newest disclosure first is the default and stores nothing; a sort and a hidden column survive a remount', async () => {
+    jsonFetcher.mockResolvedValue(BODY)
+    const saved = savedView()
+    const { publishRows } = renderPanel({ saved })
+    await screen.findByTestId('terminal-congress-table')
+    expect(symsInTable()).toEqual(['NVDA', 'AMD'])
+    expect(saved.view).toBeNull()
+    fireEvent.click(screen.getByTestId('terminal-congress-sort-member'))
+    expect(symsInTable()).toEqual(['AMD', 'NVDA'])
+    expect(publishRows).toHaveBeenLastCalledWith(['$AMD', '$NVDA'])
+    fireEvent.click(screen.getByTestId('terminal-congress-columns'))
+    expect(screen.getByTestId('terminal-congress-columns-col-sym').disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('terminal-congress-columns-col-chamber'))
+    cleanup()
+    jsonFetcher.mockResolvedValue(BODY)
+    renderPanel({ saved })
+    await screen.findByTestId('terminal-congress-table')
+    expect(symsInTable()).toEqual(['AMD', 'NVDA'])
+    expect(heads()).toEqual(['Symbol', 'Member\u25b2', 'Type', 'Amount', 'Traded', 'Disclosed'])
+    expect(screen.getByTestId('terminal-congress-table').getAttribute('aria-label')).toContain('sorted by the column header')
   })
 })

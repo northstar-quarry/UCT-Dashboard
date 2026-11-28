@@ -63,7 +63,7 @@ import NAMED_CONSTANT_TYPES from './namedConstantTypes.json'
 import { splitCommaStatements } from './objectFnInline.js'
 import { literalTostringText, LITERAL_TOSTRING_SENTENCE, LITERAL_TOSTRING_UNCAPTURED, tostringPatternOf } from '../pineTextFormat.js'
 import { interpret, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED, TableRefusal, hullWindows, pineNaConditionIsFalse, listingSeedIsUnpinned,
-  STOCH_FLAT_WINDOW, STOCH_LEFT_EDGE, RCI_LEFT_EDGE, BOOL_NA_UNWITNESSED, TIE_UNWITNESSED, TF_RESAMPLABLE,
+  STOCH_FLAT_WINDOW, STOCH_LEFT_EDGE, RCI_LEFT_EDGE, BOOL_NA_UNWITNESSED, TIE_UNWITNESSED, TF_RESAMPLABLE, isIntradayHtfCode,
   VWAP_BEFORE_FIRST_ANCHOR } from './interpret.js'
 import { bindConstsFor, foldBound, foldScalar, NotFoldable } from './bind.js'
 import { LOWER_TF_REFUSAL } from '../lowerTf.js'
@@ -77,7 +77,7 @@ import {
   // uses both words as local variables; an IR constructor shadowed by one would
   // build the wrong node with nothing red.
   record as irRecord, field as irField, fieldSet as irFieldSet,
-  IrError,
+  IrError, COLUMN_TREES,
 } from '../runtime/ir.js'
 import { constCompareFold, pineConstCompareExact, constantTreeValue } from '../pineCompare.js'
 import { CLOCK_FIELDS } from '../runtime/program.js'
@@ -144,6 +144,8 @@ const ARRAY_READS_ELEMENT = new Set(['array.get', 'array.pop', 'array.shift',
   'array.first', 'array.last', 'array.remove'])
 import { COLOUR_FNS, producesColour, hexToPacked, objectHexToPacked, colourTypedNamesOf, COLOUR_COMPARABLE } from '../runtime/colours.js'
 import { THEME_NAMES, packedThemeColour } from '../objectTheme.js'
+import { dailyExpressionAdmitted, DAILY_EXPRESSION_NOT_ADMITTED } from '../dailyExpressionGate.js'
+import { intradayHtfAdmitted } from '../intradayHtfGate.js'
 
 /** ⭐ THE REFUSAL VOCABULARY IS ITS OWN, AND DELIBERATELY GRANULAR (§19).
  *  Collapsing these into `pine:state` would hide the next dependency, which is
@@ -243,8 +245,24 @@ const MUTATOR_OPS = Object.freeze(new Set(['+', '-', '*', '/', '%']))
  *  version when a change here would hand a stored source a different program (a
  *  different output order, a different meaning); the output signature check
  *  (`runtimeColumns.js`) catches an accidental reorder either way. */
+
 export const RUNTIME_FRONTEND_LANGUAGE = 'pine'
 export const RUNTIME_FRONTEND_VERSION = 1
+
+/** ⭐⭐ (2026-11-28) Pine's price means as source AST over the bar's own fields, the host's arithmetic
+ *  (`pine.js::derivedSeriesTree`): read by the request lowering, where no columnar lane answers them. */
+const meanName = (name, tok) => ({ type: 'name', name, tok })
+const meanBin = (op, left, right, tok) => ({ type: 'binary', op, left, right, tok })
+const meanNum = (value, tok) => ({ type: 'number', value, tok })
+const PRICE_MEAN_AST = Object.freeze({
+  hl2: (t) => meanBin('/', meanBin('+', meanName('high', t), meanName('low', t), t), meanNum(2, t), t),
+  hlc3: (t) => meanBin('/', meanBin('+', meanBin('+', meanName('high', t), meanName('low', t), t), meanName('close', t), t),
+    meanNum(3, t), t),
+  ohlc4: (t) => meanBin('/', meanBin('+', meanBin('+', meanBin('+', meanName('open', t), meanName('high', t), t),
+    meanName('low', t), t), meanName('close', t), t), meanNum(4, t), t),
+  hlcc4: (t) => meanBin('/', meanBin('+', meanBin('+', meanName('high', t), meanName('low', t), t),
+    meanBin('*', meanNum(2, t), meanName('close', t), t), t), meanNum(4, t), t),
+})
 
 // ⭐⭐ P3 WS-A — FIVE SENTENCES HERE WERE STALE, each saying a capability did not
 // exist that this lane has had for months (`for`/`while`, call frames, tuples,
@@ -3001,6 +3019,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // (`pine:request`) though the request itself was served. ⛔ The HOST translator never sets it (C49, C23,
       // ruling 3.5 keep their refusals there).
       aboveDailyReads: true,
+      // ⭐⭐ U-DAILY (e96, part B) — and a daily EXPRESSION there, only where its capability is admitted
+      // (`dailyExpressionGate.js`, `request-daily-expression`: not admitted until its captures grade MATCH)
+      aboveDailyExpressions: dailyExpressionAdmitted(),
+      // ⭐⭐ E101 INTRADAY-HTF — and a higher intraday timeframe of this chart's own symbol, only where its capability is
+      // admitted (`intradayHtfGate.js`, `request-intraday-htf`: not admitted until Q-IHTF-1 grades MATCH)
+      intradayHtfReads: intradayHtfAdmitted(),
       ...objectDoorOpts,
       // ⭐⭐ (request unit, TF-FOLD, engine 89) — a request's timeframe is read with the runtime lane's reach
       // (`pine.js::requestTimeframeReach`: `TF_READ_HOPS` names and arms, and (PR 2) a script function's settled
@@ -7863,7 +7887,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       let t = null
       try {
         // ⭐ RS RATING L12 PR 2 — this reader alone reads a daily read above an intraday chart (`above`)
-        targetReader = new Resolver(env, TABLE, new Map(), { ...resolverOpts, basePeriod: lanePeriod, aboveDailyReads: true })
+        targetReader = new Resolver(env, TABLE, new Map(), { ...resolverOpts, basePeriod: lanePeriod, aboveDailyReads: true,
+          intradayHtfReads: intradayHtfAdmitted(),
+          aboveDailyExpressions: dailyExpressionAdmitted() })
         t = targetReader.requestTargetOf(node)
       } catch { return null } // a refusal on the way is "not the identity": the path below names it
       if (t && t.lower !== true && !reachesSlotThroughEnv(t.positional[0], scope)
@@ -7961,9 +7987,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // `vw-request-htf-alignment-spy-1d-2026-10-02`. Whether the chart is one that read is above is the
     // supply's, per chart, by name. A spelling the host could not read keeps this refusal.
     const lookaheadOff = !!hostTarget && (hostTarget.live === false
-      || (hostTarget.live === true && TF_RESAMPLABLE.includes(hostTarget.code)))
+      || (hostTarget.live === true && TF_RESAMPLABLE.includes(hostTarget.code))
+      // ⭐⭐ E101 INTRADAY-HTF — and a higher intraday timeframe the host read (only where admitted: `intradayHtfReads`)
+      || (hostTarget.live === true && isIntradayHtfCode(hostTarget.code)))
     for (const a2 of node.args) {
       if (a2 && a2.name === 'lookahead' && !lookaheadOff) {
+        // ⭐⭐ U-DAILY (e96, part B) — a daily read above an intraday chart that looks ahead says ITS reason where it has
+        // one: the previous-day idiom waits for its capability (`dailyExpressionGate.js`), and a look-ahead read of the
+        // day the bar is inside is named. Any other declined look-ahead keeps the sentence below.
+        const daily = (() => { try { return targetReader ? targetReader.dailyExpressionDeclineOf(node) : null } catch { return null } })()
+        if (daily && (daily.notAdmitted === true || daily.lookahead === true)) {
+          throw new RuntimeRefusal('runtime:request', daily.notAdmitted === true ? DAILY_EXPRESSION_NOT_ADMITTED : daily.why, at)
+        }
         // ⭐⭐ (request unit PR 2) — a timeframe written as a call to the script's own function says why it was not read
         const fnWhy = settledCallWhy(argOf(positional[1]), scope)
         throw new RuntimeRefusal('runtime:request',
@@ -8113,11 +8148,24 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // ⭐ RS RATING L12 PR 2 (U-DAILY) — a daily read above an intraday chart (`pine.js`): supplied from the
         // symbol's held daily rows, each chart bar reading the session it had completed (`requestSupply.js`)
         ...(hostTarget.above === true ? { above: true } : {}),
+        // ⭐⭐ U-DAILY (e96, part B) — a daily EXPRESSION there: the daily rows of history it reads before its own
+        // (`dailyReach`, the supply withholds a bar whose rows do not reach that far) and the previous-day idiom
+        // (`lookaheadOn`: every bar reads its own session's row)
+        ...(hostTarget.above === true && Number.isInteger(hostTarget.dailyReach) ? { dailyReach: hostTarget.dailyReach } : {}),
+        ...(hostTarget.above === true && hostTarget.lookaheadOn === true ? { lookaheadOn: true } : {}),
       }) : ownUnread ? Object.freeze({
         // ⭐ RS RATING L8 (4b) — the chart's own symbol at a timeframe the host does not read:
         // `code` is the literal as written, never a served code; `unread` refuses it in the supply
         own: true, ticker: null, venue: null, code: tfIr.value, live: false, unread: true,
         line: node.tok ? node.tok.line : null,
+        // ⭐⭐ U-DAILY (e96, part B) — a daily read of an EXPRESSION above an intraday chart says why it is not read:
+        // the capability is not admitted (`dailyExpressionGate.js`), or the expression is outside the served set
+        ...(() => {
+          let d = null
+          try { d = targetReader ? targetReader.dailyExpressionDeclineOf(node) : null } catch { d = null }
+          if (!d) return {}
+          return { unreadWhy: d.notAdmitted === true ? DAILY_EXPRESSION_NOT_ADMITTED : d.why }
+        })(),
       }) : null })
     return requestCall(site, symbolIr, results)
   }
@@ -10033,6 +10081,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           if (node.name === 'na' && scope.lookup('na') === null && !env.has('na')) {
             return naValue()
           }
+          // ⭐⭐ (2026-11-28) PINE'S PRICE MEANS INSIDE A REQUEST, FOR THE SAME REASON: `hl2`, `hlc3`, `ohlc4`, `hlcc4`
+          // were "a name nothing in this script binds" inside EVERY request (weekly included) while the five fields
+          // read fine, so a source input set to `hl2` (or `request.security(t, "W", hl2)`) could not run. Each is its
+          // arithmetic of the requested bar's own fields, built exactly as the host builds it
+          // (`pine.js::derivedSeriesTree`: `(high + low) / 2`, the left-nested means, and `hlcc4` as
+          // `(high + low + 2 * close) / 4`, TradingView's bit for bit). ⛔ A name the script binds itself wins.
+          const mean = PRICE_MEAN_AST[node.name]
+          if (mean && scope.lookup(node.name) === null && !env.has(node.name)) return lowerExpr(mean(node.tok), scope)
           // ⭐⭐ AN OBJECT ENUM IS A STRING CONSTANT — `size.tiny`,
           // `position.top_right`, `text.align_left`, `line.style_dashed`.
           //
@@ -12149,6 +12205,21 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           }
           conditionalHistoryGuard('a stateful built-in', null)
           return carriedCall(idx, lowerExpr(given[0], scope))
+        }
+        // ⭐⭐ (2026-11-28, write-capability w02 re-asked live) — A SOURCE INPUT READ INSIDE A REQUEST'S VALUE IS THE BAR
+        // SERIES IT NAMES, READ IN THE REQUESTED BARS. `src = input.source(close, "Source")` then
+        // `request.security(syminfo.tickerid, "60", ta.ema(src, 50))`: the input is settled once, before bar 0, and its
+        // value is a bar series (the author's default, or the member's choice, which `applyMemberDefault` has already put
+        // in the default's place), so inside the sub-run it is that series of the requested bars, as Pine reads it.
+        // ⚰️ It fell through to the refusal below (`runtime:input-state`) for EVERY request, weekly included, while the
+        // same input read outside a request drew. ⛔ Only a bare bar series (`MEMBER_SOURCES`: the settings' own list);
+        // a source input naming anything else (another indicator's output) keeps the refusal.
+        if (inRequestValue && node.name === 'input.source') {
+          const args = Array.isArray(node.args) ? node.args : []
+          const named = args.find((a) => a && a.name === 'defval')
+          const positional = args.find((a) => a && !a.name)
+          const dv = (named || positional || {}).value
+          if (dv && dv.type === 'name' && MEMBER_SOURCES.has(dv.name)) return lowerExpr({ ...dv, tok: node.tok }, scope)
         }
                 // A builtin whose ARGUMENT is mutable state — and WHICH KIND matters.
         const g = builtinStateFamily(node.name)
@@ -17947,6 +18018,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       ...(brokerMode ? { broker: { ...brokerDecl, disarm: strategyDisarmOf(brokerTaint, outputs, outputLines) } } : {}),
     })
   } catch (e) { return fail(e, diagnostics) }
+  ir[COLUMN_TREES] = columnTrees   // ⭐⭐ E104: the static start-free proof reads them (`runtime/startFreeProof.js`)
 
   // ⭐ `objectIterTreeKinds` rides the RESULT rather than the program: it is a
   // fact about what this lane DECIDED, which the object side needs in order to

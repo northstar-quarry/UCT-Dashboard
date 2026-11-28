@@ -5128,6 +5128,19 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[startup] background lane failed to activate (non-fatal, sweeps run unpaced): {e}")
 
+    # The real-user beacon keeps nothing derived from an IP past its use (2026-11-24): one daemon thread deletes quota
+    # and sender rows on time whether or not a report arrives and, ONCE, blanks the keys older builds stored and rebuilds
+    # that store. ⛔ BELOW THE LANE'S ACTIVATION, NEVER ABOVE: the rebuild waits for the boot to settle on the lane's
+    # clock, and before `activate` the lane is a plain pass-through (it would run in the reload spike). It logs counts
+    # and nothing else. See api/services/perf_beacon.py "What is deleted, and when" and `migrate`.
+    try:
+        from api.services import perf_beacon as _perf_beacon
+        print(f"[startup] perf beacon housekeeping: "
+              f"{'started' if _perf_beacon.startup() else 'not started (running already, switched off, or off Railway without PERF_BEACON_HOUSEKEEPING_ENABLED=1)'} "
+              f"(every {_perf_beacon.HOUSEKEEP_EVERY_S} s)")
+    except Exception as e:
+        print(f"[startup] perf beacon housekeeping failed to start (non-fatal): {e}")
+
     # ⭐ U5 (2026-11-14): the capability detector's own process, off the request GIL
     # (PINE_CAPABILITY_DETECTOR_WORKER=on). Started 30 s after boot, off the boot path; until it
     # is READY every detector call answers "still being checked" (fail closed). Off: nothing.
@@ -6779,6 +6792,7 @@ async def lifespan(app: FastAPI):
         def _memory_prewarm_background():
             try:
                 from api.services import bars_sqlite as _pbs
+                from api.services.bars_fetch import read_newest as _bf_read_newest
                 from api.services.cache import cache as _pcache
                 from api.routers.bars import _fmt_sqlite_bars, _CACHE_TTL
                 from api.services.bars_seeder import _TIER1_BASE
@@ -6800,7 +6814,8 @@ async def lifespan(app: FastAPI):
                         _lt = _pbs.get_last_ts(sym, tf)
                         if _lt is None:
                             return
-                        _rows = _pbs.get_bars(sym, tf, _bc)
+                        # The SAME read the serve path caches (never an island spliced in).
+                        _rows = _bf_read_newest(sym, tf, _bc)
                         if not _rows:
                             return
                         _pl = {"ticker": sym, "tf": tf, "bars": _fmt_sqlite_bars(_rows, tf, sym)}
@@ -9316,6 +9331,14 @@ async def lifespan(app: FastAPI):
                 trigger=CronTrigger(day_of_week="mon-fri", hour="16,17,20", minute=33, timezone=_ET),
                 id="market_tide_history_capture", max_instances=1, coalesce=True,
                 misfire_grace_time=1800, replace_existing=True)
+            # Catch-up (R1, 2026-11-28): each run above also re-reads a missed session from
+            # the tape; the store of scheduled runs is in memory, so a restart across the
+            # window would lose a day. Once, a few minutes after start-up, the catch-up alone
+            # (it reads nothing when no session is missing).
+            from datetime import datetime as _dt_tide, timedelta as _td_tide
+            _scheduler.add_job(_tide_history.run_startup_job, trigger="date",
+                run_date=_dt_tide.now(_ET) + _td_tide(seconds=_tide_history.CATCHUP_BOOT_DELAY_S),
+                id="market_tide_history_catchup_boot", max_instances=1, replace_existing=True)
         except Exception as e:
             print(f"[scheduler] market_tide_history_capture job registration error: {e}")
 
@@ -10541,6 +10564,16 @@ async def lifespan(app: FastAPI):
                            trigger=CronTrigger(day_of_week="mon-fri", hour=20, minute=30, timezone=_ET),
                            id="ssetf_nightly_rebuild", max_instances=1, replace_existing=True)
 
+        # PEER's licensed peers (gap audit D7): Massive related companies for the
+        # universe, a rolling refresh weekdays 21:15 ET. Registers NOTHING unless
+        # PEER_RELATED_NIGHTLY_ENABLED=1 (dark: it adds vendor calls). The module
+        # docstring has the call budget (api/services/related_peers.py).
+        try:
+            from api.services import related_peers as _related_peers
+            _related_peers.register(_scheduler)
+        except Exception as e:
+            print(f"[startup] related peers nightly registration failed (non-fatal): {e}")
+
         # -- Daily OI snapshot for retroactive flow confirmation ----------
         # Captures open interest (from Massive) for every contract with flow in
         # the past 30 days. Runs at 5:30 AM ET -- well before market open.
@@ -11291,6 +11324,43 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[startup] fund holders (N-PORT) catch-up registration failed (non-fatal): {e}")
 
+        # DILU / PUBR nightly pre-warm (gap audit R6, 2026-11-28; api/services/records_prewarm.py): the UCT 20 and
+        # the stocks members follow, read from the SEC and the four agencies once a night so a member's first open
+        # is a held answer. DARK: every entry returns at once unless RECORDS_PREWARM_ENABLED=1. Daily at 01:40 ET,
+        # inside scan_period's quiet span, stopping when it ends; its place is kept on disk so a run a restart kills
+        # resumes, and the catch-up (a boot job after FTD's 2,400 s, and a 05:50 retry) starts it when behind.
+        _boot_mark("records-prewarm")
+        try:
+            def _records_prewarm_job(source):
+                from api.services import records_prewarm as _rp
+                fn = _rp.run_scheduled if source == "daily" else _rp.catch_up
+                print(f"[scheduler] records pre-warm ({source}): {fn()}")
+
+            from datetime import datetime as _rp_dt, timedelta as _rp_td
+            from api.services import records_prewarm as _rp_mod
+            _scheduler.add_job(
+                _records_prewarm_job, kwargs={"source": "daily"},
+                trigger=CronTrigger(hour=_rp_mod.RUN_AT_ET[0], minute=_rp_mod.RUN_AT_ET[1], timezone=_ET),
+                id="records_prewarm_daily", max_instances=1, replace_existing=True, coalesce=True,
+                misfire_grace_time=1800,
+            )
+            _scheduler.add_job(
+                _records_prewarm_job, kwargs={"source": "boot"}, trigger="date",
+                run_date=_rp_dt.now(_ET) + _rp_td(seconds=_rp_mod.CATCHUP_BOOT_DELAY_S),
+                id="records_prewarm_catchup_boot", max_instances=1, replace_existing=True,
+                misfire_grace_time=3600,
+            )
+            _scheduler.add_job(
+                _records_prewarm_job, kwargs={"source": "retry"},
+                trigger=CronTrigger(hour=_rp_mod.CATCHUP_AT_ET[0], minute=_rp_mod.CATCHUP_AT_ET[1], timezone=_ET),
+                id="records_prewarm_catchup", max_instances=1, replace_existing=True, coalesce=True,
+                misfire_grace_time=1800,
+            )
+            print(f"[startup] records pre-warm scheduled -- daily 01:40 ET, catch-up {_rp_mod.CATCHUP_BOOT_DELAY_S}s "
+                  f"after boot and 05:50 ET (dark unless {_rp_mod.FLAG}=1)")
+        except Exception as e:
+            print(f"[startup] records pre-warm registration failed (non-fatal): {e}")
+
         # OSCR RICH / OSCR CHEAP (2026-11-22): the highest and lowest IV rank across the options log, built once
         # an evening from the summary files the IVH store already mirrors (api/services/research/iv_rank_leaders.py).
         # Daily at 20:45 ET: after the 16:30 log and its screen build, inside scan_period's quiet span (from 20:15
@@ -11365,10 +11435,30 @@ async def lifespan(app: FastAPI):
                 from api.routers import rs_ranking as _rsl_w
                 print(f"[scheduler] RS list bytes warm: {_rsl_w.warm_body()}")
 
+            # Polish pass 2 (2026-11-28): the three market lists that started cold after a deploy. FTD's list from the
+            # local SEC store (`ftd_dataset.warm`, 780 s), OIC's from the options log's two screen files
+            # (`oi_market.warm`, 840 s; it waits on the scheduler's thread, bounded, for the pair build it needs), and
+            # the default INS list (`insider.warm`, 960 s; at most the bounded vendor pages its first open would ask
+            # for, never the 30- / 90-day or sales builds). Each a no-op when switched off or already held.
+            def _ftd_market_warm_job():
+                from api.services import ftd_dataset as _ftd_w
+                print(f"[scheduler] FTD market list warm: {_ftd_w.warm()}")
+
+            def _oi_market_warm_job():
+                from api.services.options_analytics import oi_market as _oim_w
+                print(f"[scheduler] OIC market list warm: {_oim_w.warm()}")
+
+            def _insider_market_warm_job():
+                from api.services import insider as _ins_w
+                print(f"[scheduler] INS market list warm: {_ins_w.warm()}")
+
             from datetime import datetime as _tw_dt, timedelta as _tw_td
             from api.services.research import iv_history as _tw_ivh
             from api.services import fed_watch as _tw_fed
             from api.routers import rs_ranking as _tw_rsl
+            from api.services import ftd_dataset as _tw_ftd
+            from api.services.options_analytics import oi_market as _tw_oim
+            from api.services import insider as _tw_ins
             _scheduler.add_job(
                 _iv_history_warm_job, trigger="date",
                 run_date=_tw_dt.now(_ET) + _tw_td(seconds=_tw_ivh.WARM_BOOT_DELAY_S),
@@ -11384,8 +11474,24 @@ async def lifespan(app: FastAPI):
                 run_date=_tw_dt.now(_ET) + _tw_td(seconds=_tw_rsl.WARM_BOOT_DELAY_S),
                 id="rs_rankings_body_warm_boot", max_instances=1, replace_existing=True, misfire_grace_time=3600,
             )
+            _scheduler.add_job(
+                _ftd_market_warm_job, trigger="date",
+                run_date=_tw_dt.now(_ET) + _tw_td(seconds=_tw_ftd.WARM_BOOT_DELAY_S),
+                id="ftd_market_warm_boot", max_instances=1, replace_existing=True, misfire_grace_time=3600,
+            )
+            _scheduler.add_job(
+                _oi_market_warm_job, trigger="date",
+                run_date=_tw_dt.now(_ET) + _tw_td(seconds=_tw_oim.WARM_BOOT_DELAY_S),
+                id="oi_market_warm_boot", max_instances=1, replace_existing=True, misfire_grace_time=3600,
+            )
+            _scheduler.add_job(
+                _insider_market_warm_job, trigger="date",
+                run_date=_tw_dt.now(_ET) + _tw_td(seconds=_tw_ins.WARM_BOOT_DELAY_S),
+                id="insider_market_warm_boot", max_instances=1, replace_existing=True, misfire_grace_time=3600,
+            )
             print(f"[startup] terminal warms scheduled -- IVH {_tw_ivh.WARM_BOOT_DELAY_S}s, FED "
-                  f"{_tw_fed.WARM_BOOT_DELAY_S}s, RSL {_tw_rsl.WARM_BOOT_DELAY_S}s after boot")
+                  f"{_tw_fed.WARM_BOOT_DELAY_S}s, RSL {_tw_rsl.WARM_BOOT_DELAY_S}s, FTD {_tw_ftd.WARM_BOOT_DELAY_S}s, "
+                  f"OIC {_tw_oim.WARM_BOOT_DELAY_S}s, INS {_tw_ins.WARM_BOOT_DELAY_S}s after boot")
         except Exception as e:
             print(f"[startup] terminal warm registration failed (non-fatal): {e}")
 
@@ -11868,6 +11974,12 @@ async def lifespan(app: FastAPI):
         _pcw_stop.shutdown()
     except Exception as e:
         print(f"[shutdown] capability detector stop failed (non-fatal): {type(e).__name__}")
+    # the beacon's housekeeping thread (started above): a thread this lifespan started is stopped by this lifespan
+    try:
+        from api.services import perf_beacon as _perf_beacon_stop
+        _perf_beacon_stop.shutdown()
+    except Exception as e:
+        print(f"[shutdown] perf beacon housekeeping stop failed (non-fatal): {type(e).__name__}")
     try:
         trade_exchange_news_router.stop_background()
     except Exception as e:
@@ -12102,7 +12214,9 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 @app.get("/api/maintenance")
 def get_maintenance():
-    return {"maintenance": _MAINTENANCE_MODE}
+    # ⛔ never stored: every signed-in page asks it at boot and AuthGuard holds the shell on it, so a cached
+    # `false` replayed during a maintenance window would let members past the gate (tests/test_maintenance_no_store.py)
+    return StarletteJSONResponse({"maintenance": _MAINTENANCE_MODE}, headers={"Cache-Control": "no-store"})
 
 def _process_rss_mb():
     """Current resident-set memory in MB, or None if unavailable (non-Linux).
@@ -12516,6 +12630,8 @@ rs_discord_router.configure(leaders_fn=_rs_leaders_for, evidence_fn=_rs_evidence
                             session_fn=_rs_discord_session)
 app.include_router(rs_discord_router.router)
 app.include_router(bars_router.router, dependencies=_OPEN_READS)
+from api.routers import bars_stream_status as _bars_stream_status_router  # noqa: E402 (moved out of bars.py)
+app.include_router(_bars_stream_status_router.router, dependencies=_OPEN_READS)
 app.include_router(cot_router.router)
 app.include_router(breadth_monitor_router.router, dependencies=_OPEN_READS)
 # Market Indicators library — McClellan / Breadth-derived / Sentiment / Volatility.
@@ -12685,6 +12801,9 @@ app.include_router(watchlists_router.router)
 app.include_router(ticker_tags_router.router)
 app.include_router(watchlist_alerts_router.router)
 app.include_router(stream_router.router, dependencies=_OPEN_READS)
+# Pushed real-time list prices (/api/stream/quotes), dark behind QUOTE_STREAM_ENABLED. Also served by stream-edge.
+from api.routers import quote_stream as quote_stream_router  # noqa: E402
+app.include_router(quote_stream_router.router, dependencies=_OPEN_READS)
 app.include_router(live_prices_router.router)
 app.include_router(ticker_meta_router.router)
 app.include_router(ticker_search_router.router)

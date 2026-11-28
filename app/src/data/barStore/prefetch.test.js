@@ -103,7 +103,7 @@ describe('parity with utils/prefetchBars (same mocked server)', () => {
       // DEEP and current (three days of rows, today's tail). A store shorter than half the chart's
       // window is NOT warm in either warmer (#1314); that rule has its own parity suite,
       // prefetch.shortIntraday.test.js.
-      await w.idb.idbPutMonotonic('WARM', '5', intradayRows(5, now - 300, { from: OPEN - 3 * 86400 }))
+      await w.idb.idbPutMonotonic('WARM', '5', intradayRows(5, now - 300, { from: OPEN - 6 * 86400 }))
       api.prefetchBarsToIDB(['WARM', 'COLD'], '5')
       await w.server.drain({ advance: () => tick(1500) })
       return { syms: symsOf(w.server.calls), byKey: countBy(w.server.calls) }
@@ -304,7 +304,11 @@ describe('handoff contract (peekDisplayable / prepareForDisplay / prepareDailyFo
   // 2026-11-15 (production, 5m): a key a warm had answered earlier in the page life, now behind the
   // frontier (`updating`), was refused by the handoff although the chart paints that status; the
   // handoff then waited on a lane-held warm request (candles 546-1,180 ms after the key).
-  it('a held SERVER answer that is behind (updating) is displayable, and a second prepare asks nothing', async () => {
+  // ⛔ CHANGED 2026-11-24 (prefetch.firstFrameClosedBar.test.js C2): an answer TWO OR MORE buckets behind is no longer shown
+  // at once under the "not printing" grace (that grace is what made this key displayable after its first prepare). The
+  // press asks for itself (its own ask, then once in full) and paints what it has within BEHIND_HOLD_MAX_MS; the
+  // 2026-11-15 wait on a lane-held warm request cannot come back, the press's ask leaves at `visible` rank.
+  it('a held SERVER answer far behind (updating) is not shown at once: the press asks for itself and paints within the hold', async () => {
     const w = await boot({ modeFor: () => 'behind' })
     const p = w.pf.prepareForDisplay('BHD', '5')
     await w.server.drain()
@@ -313,10 +317,14 @@ describe('handoff contract (peekDisplayable / prepareForDisplay / prepareDailyFo
     expect(s.restSeen).toBe(true)
     expect(s.status).toBe('updating')          // the precondition: not context / current
     expect(s.depth).toBeGreaterThan(0)
-    expect(w.pf.peekDisplayable('BHD', '5')).toBe(true)
+    expect(w.pf.peekDisplayable('BHD', '5')).toBe(false)
     const asked = w.server.calls.length
-    await expect(w.pf.prepareForDisplay('BHD', '5')).resolves.toBe('current')
-    expect(w.server.calls.length).toBe(asked)
+    const again = w.pf.prepareForDisplay('BHD', '5')
+    await w.server.drain()
+    // ⛔ CHANGED (review of #2721): what paints after the hold reports its honest status: still far behind, 'updating'
+    await expect(again).resolves.toBe('updating')
+    expect(w.store.peek(w.k('BHD', '5')).status).toBe('updating')
+    expect(w.server.calls.length).toBeGreaterThan(asked)
   })
 
   it('control: an entry with NO rows is never displayable (a failed request, and a symbol with no data)', async () => {
@@ -387,18 +395,24 @@ describe('handoff contract (peekDisplayable / prepareForDisplay / prepareDailyFo
     const w = await boot()
     const typed = w.pf.warmTypedSymbol('TYP', 'D')
     await w.server.flush(80)
-    expect(symsOf(w.server.open())).toEqual(['TYP'])
+    // (2026-11-28, cold-arch 3.3 item 2) the tail and, beside it, the deep history from the edge
+    expect(symsOf(w.server.open())).toEqual(['TYP', 'TYP'])
+    expect(w.server.open().filter((c) => c.q.history)).toHaveLength(1)
     const enter = w.pf.prepareDailyForDisplay('TYP', 'D')   // Enter: the handoff joins it
     await w.server.flush(40)
     w.pf.warmTypedSymbol('TYPX', 'D')                      // a stray keystroke afterwards
     await w.server.flush(40)
-    expect(w.server.calls[0].aborted).toBeFalsy()
+    expect(w.server.calls.filter((c) => c.q.sym === 'TYP').some((c) => c.aborted)).toBe(false)   // tail AND history kept
     await w.server.drain()
     await expect(enter).resolves.toBe('current')
     await expect(typed).resolves.toBe('network')
     const tails = w.server.calls.filter((c) => !c.q.history)
     expect(countBy(tails)['TYP_D']).toBe(1)
     // Enter also fetched the deep history beside it, once (the history job took that answer)
-    expect(w.server.calls.filter((c) => c.q.history).map((c) => c.q.sym)).toEqual(['TYP'])
+    // (2026-11-28) ...the typed warm's, joined by Enter (the stray TYPX, asked as before with no universe held, primes its own)
+    expect(w.server.calls.filter((c) => c.q.history && c.q.sym === 'TYP')).toHaveLength(1)
+    // (2026-11-28, review of #2959: not weakened) and NOTHING else: the only other history is the stray text's own, at most once
+    expect(w.server.calls.filter((c) => c.q.history && c.q.sym !== 'TYP').map((c) => c.q.sym)).toEqual(
+      w.server.calls.some((c) => c.q.history && c.q.sym === 'TYPX') ? ['TYPX'] : [])
   })
 })

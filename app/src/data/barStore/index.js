@@ -23,13 +23,22 @@ import { createPersist } from './persist'
 import { createNetwork } from './network'
 import { createHistoryFeed, historyLakeEnabled, appHistoryFeed } from './historyFeed'
 import { createLiveFeed } from './liveFeed'
+import { appMinuteFeed } from './minuteFeedSwitch'
 import { STATUS } from './types'
 import { onDeskHiddenChange } from '../../lib/deskVisibility'
+import { serverNow } from '../../lib/serverClock'
+import { barBudget, registerBarHolder } from '../../lib/barBudget'
 
 export { keyOf, parseKey } from './types'
 
 /** How often time-dependent status (provisional → behind, current → updating) is re-derived. */
 export const STATUS_TICK_MS = 15_000
+/** ⭐ THE ROWS AHEAD ON THE LIVE STREAM (2026-11-25): at most this many keys per page ride the bars stream as a neighbour
+ *  (`watchLive`; the watchlist's next 1-2 rows on each of the board's intraday timeframes). One more is refused (its row
+ *  keeps the switch's own rule: it asks after a roll). The mux's own backstop is barsStreamManager.AHEAD_MAX_PAIRS. */
+export const NEIGHBOR_LIVE_MAX_KEYS = 4
+/** (P2) The keys a page's charts KEEP for their habitual next timeframes (store.keepKey): pinned, no stream. */
+export const HABIT_KEEP_MAX_KEYS = 4
 const DEFAULT_UNTIL = Object.freeze([STATUS.CONTEXT, STATUS.CURRENT, STATUS.UNAVAILABLE])
 
 /**
@@ -39,19 +48,32 @@ const DEFAULT_UNTIL = Object.freeze([STATUS.CONTEXT, STATUS.CURRENT, STATUS.UNAV
  * @param {object} [o.io]        persist cache functions (default: barsMemCache / barsIDB)
  * @param {object} [o.stream] [o.candle] [o.prices]  live feeds (default: the lib managers)
  * @param {object} [o.timers]    { setTimer, clearTimer, setIntervalFn, clearIntervalFn, now }
+ * @param {Function} [o.minuteFeed]  (store) => { stop() } | null: starts the minute feed into the registry
+ *                               (minuteFeedSwitch.appMinuteFeed; only the app's store passes it). Called ONCE, when
+ *                               the store gets its first subscriber (a chart on the page), never before.
  */
 export function createBarStore(o = {}) {
-  const now = o.timers?.now ?? (() => Date.now())
+  // ⭐ (2026-11-25) the server's clock (lib/serverClock.js): the registry's `nowMs` decides every status and bucket roll
+  const now = o.timers?.now ?? serverNow
   const setTimer = o.timers?.setTimer ?? ((fn, ms) => setTimeout(fn, ms))
   const clearTimer = o.timers?.clearTimer ?? ((h) => clearTimeout(h))
-  const registry = o.registry ?? createRegistry({ ctx: () => ({ nowMs: now() }), ...(o.frame ? { frame: o.frame } : {}) })
+  // (the page budget's registry share and recent-symbol tier, lib/barBudget.js: the touch tier keeps less)
+  const registry = o.registry ?? createRegistry({
+    ctx: () => ({ nowMs: now() }), barBudget: barBudget().registry, recentSymbols: barBudget().recentSymbols,
+    ...(o.frame ? { frame: o.frame } : {}),
+  })
   /** key → { n, stops: Function[] } for keys with at least one subscriber (declared first: persist's `onScreen` reads it) */
   const active = new Map()
+  /** key → { n, stop } for the rows ahead riding the push stream (`watchLive`), at most NEIGHBOR_LIVE_MAX_KEYS */
+  const watched = new Map()
+  const kept = new Map()      // (P2) key -> { n, stop }: the habitual next timeframes' keeps (keepKey)
   // the history lake (per-browser switch until its edge route is live; historyFeed.js)
   const history = o.history !== undefined ? o.history : (historyLakeEnabled() ? createHistoryFeed() : null)
   // `beforeAnswer` names `persist`, created below: it is called only when an answer lands, long after both exist.
   const network = o.network ?? createNetwork({
     beforeAnswer: (key, answer) => persist?.flushJoins?.(key, answer),
+    // a device copy that is the symbol's WHOLE series needs no deep history join (zero-network PR 3.2)
+    wholeHistory: (key) => persist?.deviceWhole?.(key) === true,
     history,
     registry, request: o.request, setTimer, clearTimer, now,
     ...(o.isHidden ? { isHidden: o.isHidden } : {}), ...(o.onVisible ? { onVisible: o.onVisible } : {}),
@@ -72,6 +94,14 @@ export function createBarStore(o = {}) {
   })
 
   let statusTimer = null
+  // The minute feed (minuteFeedSwitch.js): asked for once, by the first chart. null = off (or not asked yet).
+  let minuteFeed = null
+  let minuteFeedAsked = false
+  function _minuteFeedOnce() {
+    if (minuteFeedAsked || typeof o.minuteFeed !== 'function') return
+    minuteFeedAsked = true
+    try { minuteFeed = o.minuteFeed(api) ?? null } catch { minuteFeed = null }
+  }
 
   function _statusLoop() {
     if (statusTimer != null || !active.size) return
@@ -91,7 +121,14 @@ export function createBarStore(o = {}) {
       // Saved copy first; with none (and no server answer yet) the lake's newest bars paint at once
       // (network.lakeSeed: never persisted, kept only where the server's answer proves them).
       // (urgent: a subscriber is a chart on screen, so its device read goes ahead of every warm's)
-      persist.hydrate(key, { urgent: true }).catch(() => {}).then(() => { try { network.lakeSeed?.(key) } catch { /* paint only */ } })
+      // ⭐ (review of #2786) A key with no bars (no saved copy, no answer yet; a lone developing bar is not a chart)
+      // paints the lake's newest bars FIRST: that paint waits on the load, so its pieces never yield (network.lakeSeed
+      // `awaited`). A key that already painted a saved copy only deepens: its pieces decode one per task, leaving room for frames.
+      persist.hydrate(key, { urgent: true }).catch(() => {}).then(() => {
+        const s = registry.peek(key)
+        const awaited = !s?.bars?.length
+        try { network.lakeSeed?.(key, { awaited }) } catch { /* paint only */ }
+      })
       a.stops.push(persist.attach(key))
       a.stops.push(live.attach(key, { session }))
       // P3-S2b: a live gap (reducer.liveGapStart) asks the server NOW — once per gap; the answer
@@ -103,6 +140,7 @@ export function createBarStore(o = {}) {
         else if (g == null) gapSeen = null
       }))
       _statusLoop()
+      _minuteFeedOnce()
     }
     a.stops.push(network.start(key, { session, priority, depth }))
     a.n++
@@ -130,20 +168,24 @@ export function createBarStore(o = {}) {
       return () => { if (done) return; done = true; off(); stop() }
     },
     getSnapshot: (key) => registry.getSnapshot(key),
+    /** Does a chart hold `key` right now (a subscriber with a life cycle: its own stream and its own requests)? */
+    isActive: (key) => active.has(key),
+    /** The minute feed's handle once the first chart asked for it and the switch is on, else null (tests, diagnostics). */
+    minuteFeed: () => minuteFeed,
     getBaseSnapshot: (key) => registry.getBaseSnapshot(key),
     /** Developing-bar changes of `key`, coalesced to one call per frame (no life cycle: the
      *  key's `subscribe` owns that). */
     subscribeDeveloping: (key, cb) => registry.subscribe(key, cb, { wake: 'dev' }),
     peek: (key) => registry.peek(key),
     // `hydrated`: the caller already hydrated the key (prefetch.js) — never read the caches twice.
-    // `warm` / `front`: the request's shed-ability (`&warm=1`) and its place in its lane rank.
+    // `warm` / `front`: the request's shed-ability (`&warm=1`) and its place in its lane rank. `full`: no `since=` delta.
     // ⭐ An answer is PERSISTED whether or not anyone subscribes: with no subscriber (no
     // watcher) the answer that changed the base is written once through persist.writeOnce —
     // the same monotonic writers, the same server-backed-only rule — so a warm reaches mem +
     // IDB and survives the registry's LRU.
     async ensure(key, {
       depth = 0, until = DEFAULT_UNTIL, signal = null, priority = 'urgent', session = 'rth',
-      hydrated = false, warm = false, front = false,
+      hydrated = false, warm = false, front = false, full = false, cover = 0,
     } = {}) {
       registry.acquire(key)
       try {
@@ -154,7 +196,7 @@ export function createBarStore(o = {}) {
         if (signal?.aborted) return s
         const rev0 = s.baseRev
         const startedAt = now()
-        const req = network.fetchOnce(key, { priority, depth, session, signal, warm, front })
+        const req = network.fetchOnce(key, { priority, depth, session, signal, warm, front, full, cover })
         req.then(() => {
           const cur = registry.peek(key)
           // (after the debounce and at idle, never in the task that handled the answer: persist.writeSoon)
@@ -182,15 +224,24 @@ export function createBarStore(o = {}) {
     },
     scrollBack: (key, opts) => network.scrollBack(key, opts),
     /** Prime the history lake for `key` ahead of its open (network.primeLake). */
-    primeLake: (key) => network.primeLake?.(key),
+    primeLake: (key, opts) => (opts ? network.primeLake?.(key, opts) : network.primeLake?.(key)),
     /** Warm the edge's copy of `key`'s whole lake depth, no download (network.lakeEdgeWarm). */
     lakeEdgeWarm: (key, opts) => network.lakeEdgeWarm?.(key, opts) ?? Promise.resolve(0),
-    /** Paint `key` from the lake's newest bars now, if it holds nothing and no answer landed (network.lakeSeed). */
-    lakeSeed: (key) => network.lakeSeed?.(key) ?? Promise.resolve(false),
+    /** Paint `key` from the lake's newest bars now, if it holds nothing and no answer landed (network.lakeSeed).
+     *  `{ awaited: true }`: the caller waits on it to paint (its pieces then decode without yielding). */
+    lakeSeed: (key, opts) => network.lakeSeed?.(key, opts) ?? Promise.resolve(false),
     /** Is the lake's whole depth still due for `key` (network.lakePending)? */
     lakePending: (key) => !!network.lakePending?.(key),
+    /** The lake load of `key` in flight, or null (network.lakeLoading). Starts nothing. */
+    lakeLoading: (key) => network.lakeLoading?.(key) ?? null,
+    /** Is `key`'s whole history here, proved (network.historyComplete)? */
+    historyComplete: (key) => !!network.historyComplete?.(key),
     /** D/W/M: is the deep sealed history still due for `key` (network.deepPending)? */
     deepPending: (key) => !!network.deepPending?.(key),
+    /** The hang guard's last look: a cut D/W/M tail whose cover never went out asks it now (network.coverNow). */
+    coverNow: (key) => !!network.coverNow?.(key),
+    /** A cut D/W/M tail still short of its cover (network.cutShort): never painted as the chart. */
+    cutShort: (key) => !!network.cutShort?.(key),
     /** D/W/M: fetch `key`'s deep history now, ahead of its join (network.deepPrime). */
     deepPrime: (key, opts) => network.deepPrime?.(key, opts) ?? Promise.resolve(false),
     /** D/W/M: resolves when `key`'s deep history join settles, or false after `ms` (network.deepJoined). */
@@ -199,9 +250,68 @@ export function createBarStore(o = {}) {
     lakeHas: (sym) => network.lakeHas?.(sym) ?? Promise.resolve(false),
     /** Does the history lake carry `key`'s scroll-back (network.lakeCarries)? */
     lakeCarries: (key) => !!network.lakeCarries?.(key),
+    /** Does a read of window `key` (a chart at a past date) ask the history lake first (network.lakeCarriesWindow)? */
+    lakeCarriesWindow: (key) => !!network.lakeCarriesWindow?.(key),
     applyLive: (key, frame) => live.applyFrame(key, frame),
+    NEIGHBOR_LIVE_MAX_KEYS,
+    /**
+     * ⭐ A ROW AHEAD OF THE MEMBER ON THE PUSH STREAM (2026-11-25, prefetch.createNeighborHold `live`). The key is held in
+     * the registry (never evicted while watched) and its push frames land on its copy (liveFeed `pushOnly`: no tick
+     * fallback, no polling, no requests). Refcounted; at most NEIGHBOR_LIVE_MAX_KEYS keys per page, the rest refused (a
+     * no-op release). Returns the release.
+     */
+    /**
+     * ⭐ (P2, 2026-11-28) A CHART'S HABITUAL NEXT TIMEFRAMES ARE KEPT (ChartWidget's dwell): the key is held in the registry
+     * (never evicted while kept) so its lake depth, joined during the dwell (lakeSeed), is there at the press. NO stream,
+     * no request: its status stays the clock's (deriveStatus), so a kept copy whose tail has aged reads behind and the
+     * press holds for its own answer (useBarSnapshotBars `_edgeProvisional`; the key's request record is collected when
+     * no chart holds it, so `answered` starts false again). Refcounted; at most HABIT_KEEP_MAX_KEYS keys a page, the rest
+     * refused (a no-op release that says so). Returns the release.
+     */
+    keepKey(key) {
+      let kp = kept.get(key)
+      if (!kp) {
+        if (!key || kept.size >= HABIT_KEEP_MAX_KEYS) { const no = () => {}; no.refused = true; return no }
+        registry.acquire(key)
+        kp = { n: 0, stop: () => registry.release(key) }
+        kept.set(key, kp)
+      }
+      kp.n++
+      let done = false
+      return () => {
+        if (done) return
+        done = true
+        if (--kp.n > 0) return
+        if (kept.get(key) === kp) kept.delete(key)
+        kp.stop()
+      }
+    },
+    watchLive(key, { session = 'rth' } = {}) {
+      let wl = watched.get(key)
+      if (!wl) {
+        // refused: a no-op release that says so (the hold asks again once, later: review of #2721, LOW)
+        if (!key || watched.size >= NEIGHBOR_LIVE_MAX_KEYS) { const no = () => {}; no.refused = true; return no }
+        registry.acquire(key)
+        const off = live.attach(key, { session, pushOnly: true })
+        wl = { n: 0, stop: () => { try { off() } catch { /* ignore */ } registry.release(key) } }
+        watched.set(key, wl)
+      }
+      wl.n++
+      let done = false
+      return () => {
+        if (done) return
+        done = true
+        if (--wl.n > 0) return
+        if (watched.get(key) === wl) watched.delete(key)
+        wl.stop()
+      }
+    },
     flush: () => persist.flush(),
     dispose() {
+      for (const wl of [...watched.values()]) wl.stop()
+      watched.clear()
+      for (const kp of [...kept.values()]) kp.stop()
+      kept.clear()
       for (const k of [...active.keys()]) {
         const a = active.get(k)
         for (const f of a.stops.splice(0).reverse()) { try { f?.() } catch { /* ignore */ } }
@@ -209,6 +319,8 @@ export function createBarStore(o = {}) {
       }
       active.clear()
       if (statusTimer != null) { clearTimer(statusTimer); statusTimer = null }
+      try { minuteFeed?.stop?.() } catch { /* ignore */ }
+      minuteFeed = null
       network.dispose()
       try { persist.dispose?.() } catch { /* ignore */ }
     },
@@ -242,7 +354,18 @@ function _wireFlush() {
 /** The app's one store (created on first use). */
 export function getBarStore() {
   // The history lake is ON for the app's store unless this browser says '0' (historyFeed.js).
-  if (!_default) { _default = createBarStore({ history: appHistoryFeed() }); _wireFlush() }
+  // The minute feed into the registry is the app store's alone, and off unless its switch says on (minuteFeedSwitch.js).
+  if (!_default) {
+    _default = createBarStore({ history: appHistoryFeed(), minuteFeed: appMinuteFeed })
+    _wireFlush()
+    // (what the app's registry holds, next to the other caches' shares: `window.__uctBarBudget()`, lib/barBudget.js)
+    registerBarHolder('registry', () => {
+      const r = _default?.registry
+      if (!r) return null
+      const st = r.stats()
+      return { bars: st.bars, entries: st.keys, budget: r.limits().barBudget, recent: r.recentSymbols() }
+    })
+  }
   return _default
 }
 /** Test hook. */

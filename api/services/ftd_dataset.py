@@ -289,3 +289,160 @@ def series(sym: str) -> dict:
             "description": rows[-1][3], "cusip": rows[-1][4],
             "latest": points[-1], "peak": peak, "days_reported": len(points),
             "mismatched_files": [f[0] for f in ok if f[1] == "count_mismatch"]}
+
+# ── The market list (2026-11-27, the Terminal's bare `FTD`) ─────────────────────────────────────
+#
+# The biggest fails across every security in the NEWEST ingested half-month file: per security, its
+# largest single-day balance in that period (shares, and shares times the file's own price that day),
+# its newest balance in the period, and on how many of the period's settlement dates it was listed.
+# Balances are BALANCES: a peak is one day's balance, never a sum of days. The price is the SEC file's
+# own price column (no market-data vendor in the path). Ranked by shares or by value, at most
+# MARKET_CAP rows, cut from the smaller end and said. Read from the local store only; the answer is held
+# in this module per file (name and fetch time), so it is worked out once per ingest, never per request.
+#
+# NEVER BUILT ON THE REQUEST (polish pass 2, 2026-11-28; builder rule 5, the OIC market list's pattern). Ranking
+# every security of a half-month file is one scan of tens of thousands of rows, so a request answers at once: the
+# held list, or `computing` while the ONE background build for the newest file runs (the last file's list, marked
+# `refreshing`, when one is held), and the panel asks again. A failed build is said (`unavailable`) for
+# MARKET_ERROR_HOLD_S, then tried again. `warm()` starts the build after boot (api/main.py, WARM_BOOT_DELAY_S).
+MARKET_RANKS = ("shares", "value")
+MARKET_CAP = 50
+MARKET_ERROR_HOLD_S = 60.0
+WARM_BOOT_DELAY_S = 780            # the boot DATE job's offset (api/main.py `terminal-warms`): an offset no other job uses
+_market_lock = threading.Lock()
+_market_held: dict = {}            # (file name, fetched_at) -> {"shares": [...], "value": [...], ...}
+_market_inflight: Optional[tuple] = None    # the (file name, fetched_at) being built
+_market_failed: Optional[tuple] = None      # ((file name, fetched_at), monotonic seconds, exception name)
+_market_thread: Optional[threading.Thread] = None   # the running build (tests join it)
+
+
+def _market_build(c, name: str, first: str, last: str) -> dict:
+    rows = c.execute(
+        "SELECT symbol, settle_date, quantity, price, description FROM ftd "
+        "WHERE file=? AND symbol IS NOT NULL AND symbol != '' AND settle_date BETWEEN ? AND ? "
+        "ORDER BY symbol, settle_date", (name, first, last)).fetchall()
+    days = sorted({r[1] for r in rows})
+    by: dict = {}
+    for sym, d, q, px, desc in rows:
+        e = by.get(sym)
+        value = round(q * px, 2) if px is not None and q is not None else None
+        if e is None:
+            e = by[sym] = {"symbol": sym, "description": desc, "days_listed": 0,
+                           "peak": None, "peak_value": None, "latest": None}
+        e["days_listed"] += 1
+        if desc:
+            e["description"] = desc
+        point = {"settle_date": d, "quantity": q, "price": px, "value": value}
+        if e["peak"] is None or (q or 0) > (e["peak"]["quantity"] or 0):
+            e["peak"] = point
+        if value is not None and (e["peak_value"] is None or value > e["peak_value"]["value"]):
+            e["peak_value"] = point
+        e["latest"] = point                 # rows are in date order: the last one seen is the newest
+    every = list(by.values())
+    by_shares = sorted(every, key=lambda e: (-(e["peak"]["quantity"] or 0), e["symbol"]))
+    with_value = [e for e in every if e["peak_value"] is not None]
+    by_value = sorted(with_value, key=lambda e: (-e["peak_value"]["value"], e["symbol"]))
+    return {"securities": len(every), "settle_dates": len(days), "no_price": len(every) - len(with_value),
+            "shares": by_shares[:MARKET_CAP], "value": by_value[:MARKET_CAP], "valued": len(with_value)}
+
+
+def _market_newest() -> Optional[tuple]:
+    """`(name, state, first_date, last_date, fetched_at)` of the newest usable ingested file, or None. One row
+    of the small file table, never the fails themselves."""
+    with _conn() as c:
+        return c.execute("SELECT name, state, first_date, last_date, fetched_at FROM ftd_file "
+                         "WHERE state IN ('ok', 'count_mismatch') AND first_date IS NOT NULL "
+                         "ORDER BY name DESC LIMIT 1").fetchone()
+
+
+def _market_build_bg(newest: tuple) -> None:
+    global _market_inflight, _market_failed
+    name, state, first, last, fetched = newest
+    key = (name, fetched)
+    try:
+        with _conn() as c:
+            built = _market_build(c, name, first, last)
+        built.update(file=name, file_state=state, first=first, last=last, fetched_at=fetched)
+        with _market_lock:
+            _market_held.clear()              # one period is held: the newest
+            _market_held[key] = built
+            _market_failed = None
+    except Exception as e:  # noqa: BLE001 -- said as `unavailable` for MARKET_ERROR_HOLD_S, then tried again
+        _logger.warning("[ftd] market list build for %s failed: %s", name, e)
+        with _market_lock:
+            _market_failed = (key, time.monotonic(), type(e).__name__)
+    finally:
+        with _market_lock:
+            _market_inflight = None
+
+
+def _market_start(newest: tuple) -> str:
+    """Start the ONE background build for `newest` unless its list is held, a build runs, or its last build failed
+    under MARKET_ERROR_HOLD_S ago. Returns `held`, `started`, `building` or `failed`."""
+    global _market_inflight, _market_thread
+    key = (newest[0], newest[4])
+    with _market_lock:
+        if key in _market_held:
+            return "held"
+        if _market_inflight is not None:
+            return "building"
+        if _market_failed and _market_failed[0] == key and time.monotonic() - _market_failed[1] < MARKET_ERROR_HOLD_S:
+            return "failed"
+        _market_inflight = key
+        _market_thread = threading.Thread(target=_market_build_bg, args=(newest,), daemon=True, name="ftd-market-list")
+        _market_thread.start()
+    return "started"
+
+
+def warm() -> str:
+    """Boot (a DATE job in api/main.py, past the boot's busy minutes): start the market list's build for the newest
+    ingested file, so the first member after a deploy gets the list at once. Reads the local store only, never the
+    SEC. A no-op when the switch is off, nothing is ingested, or the list is already held."""
+    if not is_enabled():
+        return "off"
+    newest = _market_newest()
+    if newest is None:
+        return "nothing ingested"
+    return _market_start(newest)
+
+
+def market_list(rank: str = "shares") -> dict:
+    """REQUEST PATH: the local store's file table and the list held in this module, never a scan of the fails.
+    The biggest fails of the newest ingested period."""
+    if rank not in MARKET_RANKS:
+        raise ValueError("rank must be shares or value")
+    base = {"source": SOURCE, "rank": rank, "cap": MARKET_CAP,
+            "basis": "Each security's largest single-day fails-to-deliver BALANCE in the period (never a sum "
+                     "of days), its newest balance in the period, and on how many of the period's settlement "
+                     "dates it was listed. Value is that day's balance times the SEC file's own price."}
+    newest = _market_newest()
+    if newest is None:
+        return {**base, "state": "not_ingested", "rows": [],
+                "reason": "no fails-to-deliver file has been ingested yet"}
+    key = (newest[0], newest[4])
+    started = _market_start(newest)
+    with _market_lock:
+        held = _market_held.get(key)
+        stale = None if held is not None else next(iter(_market_held.values()), None)
+        building = _market_inflight == key
+        failed = _market_failed if (_market_failed and _market_failed[0] == key) else None
+    if held is None and stale is None and started == "failed" and failed is not None:
+        return {**base, "state": "unavailable", "rows": [], "error": failed[2],
+                "reason": "the fails-to-deliver list could not be worked out just now"}
+    got = held or stale
+    if got is None:
+        return {**base, "state": "computing", "rows": [], "file": newest[0],
+                "period": {"from": newest[2], "through": newest[3]},
+                "reason": "the list is being worked out from the newest SEC file; ask again in a few seconds"}
+    first, last = got["first"], got["last"]
+    out = {**base, "file": got["file"], "period": {"from": first, "through": last},
+           "fetched_at": got["fetched_at"], "count_mismatch": got["file_state"] == "count_mismatch",
+           "securities": got["securities"], "settle_dates": got["settle_dates"], "no_price": got["no_price"],
+           "refreshing": held is None and building}
+    held = got
+    ranked = held[rank]
+    total = held["securities"] if rank == "shares" else held["valued"]
+    if not ranked:
+        return {**out, "state": "none_reported", "rows": [], "total": total,
+                "reason": f"no fails reported between {first} and {last}"}
+    return {**out, "state": "ok", "rows": [dict(r) for r in ranked], "total": total, "cut": total > len(ranked)}

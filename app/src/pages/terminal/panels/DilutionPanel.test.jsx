@@ -27,6 +27,7 @@ import jsonFetcher from '../../../utils/jsonFetcher'
 import { PanelFreshnessContext, PanelListContext, TerminalPanelContext } from '../../../components/terminal'
 import DilutionPanel, { DILUTION_CODE, ROWS_SHOWN, dilutionUrl, readAtWords, shelfWords, dilutionRead } from './DilutionPanel'
 import { colourLiteralsIn } from '../__tests__/themeScope'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
 const SOURCE = 'SEC EDGAR filings'
@@ -92,13 +93,14 @@ function serve(routes) {
 }
 const asked = () => [...new Set(jsonFetcher.mock.calls.map(([url]) => url))]
 
-function renderPanel(props = { sym: 'zza' }, { open = vi.fn(), setFreshness = vi.fn(), code = null } = {}) {
+function renderPanel(props = { sym: 'zza' }, { open = vi.fn(), setFreshness = vi.fn(), code = null, saved = null } = {}) {
+  const hosted = (el) => (saved ? <ViewHost saved={saved}>{el}</ViewHost> : el)
   const tree = (p) => (
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <PanelFreshnessContext.Provider value={setFreshness}>
         <PanelListContext.Provider value={{ open, run: vi.fn(), rerun: vi.fn(), publish: vi.fn(), publishRows: vi.fn() }}>
-          {code ? <TerminalPanelContext.Provider value={{ code, density: 'comfortable', inset: true }}><DilutionPanel {...p} /></TerminalPanelContext.Provider>
-            : <DilutionPanel {...p} />}
+          {hosted(code ? <TerminalPanelContext.Provider value={{ code, density: 'comfortable', inset: true }}><DilutionPanel {...p} /></TerminalPanelContext.Provider>
+            : <DilutionPanel {...p} />)}
         </PanelListContext.Provider>
       </PanelFreshnessContext.Provider>
     </SWRConfig>
@@ -532,4 +534,32 @@ describe('DILU accessibility', () => {
     await screen.findByTestId('terminal-dilution-none')
     await expectNoAxeViolations(document.body.firstElementChild)
   }, 60_000)
+})
+
+describe('DILU timeline sorts and picks columns, kept with the board (polish pass 2)', () => {
+  const dates = () => screen.getAllByTestId('terminal-dilution-row').map((r) => r.getAttribute('data-date'))
+  const heads = () => within(screen.getByTestId('terminal-dilution-table')).getAllByRole('columnheader').map((h) => h.textContent)
+  it('newest filing first is the default; a header sorts; sort and hidden columns survive a remount', async () => {
+    serve({ [URL]: answer() })
+    const saved = savedView()
+    renderPanel({ sym: 'zza' }, { saved })
+    await screen.findByTestId('terminal-dilution-table')
+    expect(dates()).toEqual(['2026-10-02', '2026-10-01', '2026-09-30', '2025-03-12', '2025-03-10', '2025-03-04'])
+    expect(saved.view).toBeNull()
+    fireEvent.click(screen.getByTestId('terminal-dilution-sort-form'))
+    const byForm = ['2026-10-02', '2026-09-30', '2025-03-12', '2026-10-01', '2025-03-04', '2025-03-10']
+    expect(dates()).toEqual(byForm)
+    fireEvent.click(screen.getByTestId('terminal-dilution-columns'))
+    expect(screen.getByTestId('terminal-dilution-columns-col-date').disabled).toBe(true)
+    expect(screen.getByTestId('terminal-dilution-columns-col-form').disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('terminal-dilution-columns-col-what'))
+    expect(heads()).toEqual(['Filed', 'Form▲'])
+    cleanup()
+    serve({ [URL]: answer() })
+    renderPanel({ sym: 'zza' }, { saved })
+    await screen.findByTestId('terminal-dilution-table')
+    expect(dates()).toEqual(byForm)
+    expect(heads()).toEqual(['Filed', 'Form▲'])
+    expect(screen.getByTestId('terminal-dilution-table').getAttribute('aria-label')).toContain('sorted by the column header')
+  })
 })

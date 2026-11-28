@@ -7,7 +7,7 @@ import zlib from 'node:zlib'
 import fixture from '../historyLake/__fixtures__/source.json'
 import { parsePrefix } from '../historyLake/piece'
 import { createHistorySource, HEADER_NAME } from '../historyLake/source'
-import { createHistoryFeed, lakeSeriesOfKey, historyLakeEnabled, lakeOnByDefault, appHistoryFeed, HISTORY_LAKE_KEY } from './historyFeed'
+import { createHistoryFeed, lakeSeriesOfKey, windowEndOf, historyLakeEnabled, lakeOnByDefault, appHistoryFeed, HISTORY_LAKE_KEY } from './historyFeed'
 import { keyOf } from './types'
 
 const INDEX = fixture.index
@@ -88,6 +88,18 @@ describe('historyFeed', () => {
     expect((await feed.olderBars(keyOf({ sym: 'NOPE', tf: '5' }), first + 1e7)).exhausted).toBe(true)
   })
 
+  // ⭐ (2026-11-28) `complete`: these rows are ALL the lake holds before the time (the index read, every older piece taken)
+  it('says complete only when it took every older piece of a series the index holds', async () => {
+    const key = keyOf({ sym: SYM, tf: '5' })
+    const first = INDEX.series['5']['2026Q2'].first
+    const q3last = INDEX.series['5']['2026Q3'].last
+    expect((await feedOver(edge()).olderBars(key, q3last + 1, { bars: 100000 })).complete).toBe(true)    // everything older
+    expect((await feedOver(edge()).olderBars(key, q3last + 1, { bars: 5 })).complete).toBe(false)        // the newest 5 only
+    expect((await feedOver(edge()).olderBars(key, first, { bars: 10 })).complete).toBe(true)             // nothing older
+    expect((await feedOver(edge()).olderBars(keyOf({ sym: SYM, tf: '15' }), first + 1e7)).complete).toBe(false)   // no 15m series
+    expect((await feedOver(edge()).olderBars(keyOf({ sym: 'NOPE', tf: '5' }), first + 1e7)).complete).toBeFalsy() // no index
+  })
+
   it('maps 60m on the session grid and on the clock grid to their own series', async () => {
     const feed = feedOver(edge())
     const rth = keyOf({ sym: SYM, tf: '60' })
@@ -95,7 +107,9 @@ describe('historyFeed', () => {
     expect(lakeSeriesOfKey(rth)).toMatchObject({ series: '60', extended: false })
     expect(lakeSeriesOfKey(eth)).toMatchObject({ series: '60e', extended: true })
     expect(lakeSeriesOfKey(keyOf({ sym: SYM, tf: 'W' }))).toBe(null)
-    expect(lakeSeriesOfKey(`${keyOf({ sym: SYM, tf: '5' })}@to=1794000000`)).toBe(null)
+    // (PR 1.1) a window key is the lake's too, to its window's end (the origin's 23:59:59 ET cutoff of its date)
+    expect(lakeSeriesOfKey(`${keyOf({ sym: SYM, tf: '5' })}@to=1794000000`)).toMatchObject({ series: '5', to: windowEndOf(1794000000) })
+    expect(windowEndOf(1794000000) - 1794000000).toBeGreaterThan(0)
     const last60 = fixture.expected['60'].raw.t.at(-1)
     const last60e = fixture.expected['60e'].raw.t.at(-1)
     const a = await feed.olderBars(rth, last60 + 1, { bars: 3 })
@@ -153,10 +167,12 @@ describe('historyFeed', () => {
     } finally { delete globalThis.localStorage }
   })
 
+  // (2026-11-23: the same one line now also hands the app store its minute feed starter, minuteFeedSwitch.appMinuteFeed;
+  // both wirings are pinned here, and minuteFeed.switch.test.js S8 / S9 prove what the second one does)
   it('getBarStore builds the app store with appHistoryFeed (read from the source: one wiring, one place)', async () => {
     const { readFileSync } = await import('node:fs')
     const src = readFileSync(new URL('./index.js', import.meta.url), 'utf8')
     const body = src.slice(src.indexOf('export function getBarStore'), src.indexOf('export function _resetBarStoreForTests'))
-    expect(body).toMatch(/createBarStore\(\{\s*history:\s*appHistoryFeed\(\)\s*\}\)/)
+    expect(body).toMatch(/createBarStore\(\{\s*history:\s*appHistoryFeed\(\),\s*minuteFeed:\s*appMinuteFeed\s*\}\)/)
   })
 })

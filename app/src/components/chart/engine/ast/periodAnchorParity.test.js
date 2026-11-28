@@ -402,12 +402,18 @@ describe('C36 · parity with the Python lane — one fixture, both lanes', () =>
         // ⭐⭐ Q-CLOSURE (2026-11-21) — a week the exchange's own calendar decides is a `request.security` read too;
         // `htfSessionWeek.test.js` / `tests/test_pine_htf_session_week.py` rail it
         && k !== 'request:htf-venue-calendar'
+        // ⭐⭐ E101 INTRADAY-HTF — a higher intraday timeframe read on a chart on neither grid is a `request.security` read;
+        // `intradayHtfReads.test.js` rails it (the Python lane refuses the tree: `tests/test_ast_intraday_htf_fail_closed.py`)
+        && k !== 'request:htf-intraday-session'
         // ⭐⭐ e95 unit 2 (2026-11-22) — an anchored VWAP before the first anchor inside the loaded history reads no
         // clock of its own; `vwapAnchored.test.js` / `tests/test_vwap_anchor_parity.py` rail it on both lanes
         && !k.startsWith('vwap:')
         // ⭐ PERIOD −1 (2026-11-19) — a history read before the chart's first bar is not a `time(<timeframe>)` reading;
         // `historyBeforeChart.test.js` / `tests/test_pine_history_before_chart.py` rail it
-        && !k.startsWith('history:')).sort())
+        && !k.startsWith('history:')
+        // ⭐⭐ U-DAILY (e96) — a daily read's withheld days are not a `time(<timeframe>)` reading;
+        // `dailyRead.test.js` / `tests/test_ast_daily_read.py` rail both codes
+        && !k.startsWith('daily-read:')).sort())
     for (const code of codes) expect(typeof CHART_CLOCK_WITHHELD[code]('5')).toBe('string')
     for (const code of CHART_CLOCK_WHOLE) expect(Object.keys(CHART_CLOCK_WITHHELD)).toContain(code)
   })

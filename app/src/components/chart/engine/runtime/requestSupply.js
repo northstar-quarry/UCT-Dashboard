@@ -24,7 +24,7 @@
 // run by name; the newest bar alone is withheld by the caller (its outputs `NaN`,
 // its drawings not drawn), as the host withholds that bar.
 
-import { requestAlignment, TF_RESAMPLABLE, TF_LADDER } from '../ast/interpret.js'
+import { requestAlignment, TF_RESAMPLABLE, TF_LADDER, isIntradayHtfCode, intradayHtfRefusal } from '../ast/interpret.js'
 import { resolveOtherSymbols, otherSymbolPending, periodSampleOf, belowChartSeriesOf, withChartNewestDay,
   OWN_DAILY_KEY, SERIES_NEWEST_FORMING, etSessionDayOf, sessionCloseOf, sessionKeyedRowsOf, WITNESS_PERIOD_READS,
   SERIES_PAGE_FILLED, BARS_ASK_MAX, otherSymbolLabel } from '../otherSymbols.js'
@@ -212,6 +212,12 @@ function lagMessage(site, other, lastHeld, rows, live = true) {
  *  `interpret:bind-time-text` on `syminfo.tickerid`, blaming the symbol. */
 function unreadOwnSentence(target, chartTf, where = '') {
   const on = chartTf ? ` on a \`${chartTf}\` chart` : ''
+  // ⭐⭐ U-DAILY (e96, part B) — a daily read of an EXPRESSION above an intraday chart says its own reason (the frontend's
+  // `dailyExpressionDeclineOf`: the capability is not admitted, or the expression is outside the served set)
+  if (typeof target.unreadWhy === 'string' && target.unreadWhy) {
+    return `a \`request.security\`${where} reads this chart's own symbol at the \`${target.code}\` timeframe${on}: `
+      + `${target.unreadWhy}, so nothing is drawn bar by bar rather than a guess`
+  }
   return `a \`request.security\`${where} reads this chart's own symbol at the \`${target.code}\` timeframe${on}, `
     + 'in a form the host lane does not read either (a timeframe below or beside the chart\'s own, or an argument '
     + 'such as `gaps` it does not honour), so nothing is drawn bar by bar rather than a guess'
@@ -354,6 +360,8 @@ function aboveChartRead(target, rows, ctx) {
     daily = sessionKeyedRowsOf(e.bars)
     ownRead = true
   }
+  // ⭐⭐ U-DAILY (e96, part B) — the previous-day idiom reads each session's own row (`pine.js::dailyExpressionShapeOf`)
+  const lookaheadOn = ownRead && target.lookaheadOn === true
   const at = new Map(daily.map((r, j) => [r.t, j]))
   const days = daily.map((r) => r.t)
   // the newest held row's index whose session is strictly before `day` (binary search over ISO days)
@@ -419,7 +427,10 @@ function aboveChartRead(target, rows, ctx) {
     let j = -1
     if (ownRead) {
       const lastOfDay = i === n - 1 || dayOf[i + 1] !== d
-      if (lastOfDay) {
+      // ⭐⭐ U-DAILY (e96, part B) — the previous-day idiom (`high[1]`, look-ahead on): every bar of a session reads that
+      // session's own row, as TradingView's look-ahead read does (the day's own close on every bar,
+      // `request-realtime-alignment-spy-5-2026-10-01`), and its `[1]` is the day before
+      if (lookaheadOn || lastOfDay) {
         j = rowOf(d)
       } else {
         const want = [chartPrev, onCalendar ? calendarPrev(d) : null].filter(Boolean).sort().pop() || null
@@ -443,6 +454,21 @@ function aboveChartRead(target, rows, ctx) {
   if (days.length) {
     depthEnd = dayOf.findIndex((d) => !!d && d > days[0])
     if (depthEnd < 0) depthEnd = n
+  }
+  // ⭐⭐ U-DAILY (e96, part B) — A DAILY EXPRESSION READS `reach` ROWS BEFORE ITS OWN (a 50 day average 49): a bar whose row
+  // has fewer held rows before it reads history the rows do not hold, so it is DEPTH too (withheld, the run starting
+  // where every read is known), never a short window read as `na`. ⛔ Except on a chart whose own rows start at the
+  // symbol's FIRST TRADE (`firstSessionNa`'s fact): there TradingView has no earlier day either, and `na` is the answer.
+  const reach = ownRead && Number.isInteger(target.dailyReach) && target.dailyReach > 0 ? target.dailyReach : 0
+  const fromListing = ownRead && firstTrade !== null && days.length > 0 && days[0] === firstTrade
+  if (reach > 0 && !fromListing) {
+    let known = n
+    for (let i = 0; i < n; i += 1) {
+      if (index[i] >= reach) { known = i; break }
+      if (index[i] >= 0) { index[i] = -1; withheld[i] = 1 }
+    }
+    for (let i = known; i < n; i += 1) if (index[i] >= 0 && index[i] < reach) { index[i] = -1; withheld[i] = 1 }
+    depthEnd = Math.max(depthEnd, known)
   }
   return { runBars: daily, index, withheld, other, heldFrom: days.length ? days[0] : null, depthEnd }
 }
@@ -476,10 +502,12 @@ export function requestTargetsUnservable(targets, count) {
     // (`requestAlignment`, `live`). Look-ahead at any other code (the quarter, which the object pass
     // alone reads) keeps its refusal; look-ahead at the chart's own period never reaches here (the
     // host's reader answers `live: false` for it, and the lowering folds it).
+    // ⭐⭐ E101 INTRADAY-HTF — a higher intraday timeframe (the door admitted it) is the supply's, per chart
+    if (code !== null && isIntradayHtfCode(code)) continue
     if (target.live === true && (code === null || !TF_RESAMPLABLE.includes(code))) return LOOKAHEAD_UNSERVED
     if (code !== null && !TF_RESAMPLABLE.includes(code)) {
       return `a \`request.security\` reads the \`${target.code}\` timeframe; the run reads another timeframe only `
-        + 'as a weekly or monthly merge'
+        + 'as a weekly or monthly merge, or a 30, 60, 120 or 240 minute one above an intraday chart'
     }
   }
   return null
@@ -578,18 +606,29 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
     // witnessed bar for bar on `vw-request-htf-alignment-spy-1d-2026-10-02` (A01 / A04 / A06). ⚰️ It was
     // refused whatever the code ("the realtime half of that alignment is not measured yet") while the host
     // lane drew the same request as a column. Any other look-ahead read keeps the refusal, by name.
-    if (target.live === true && (code === null || !TF_RESAMPLABLE.includes(code))) {
+    // ⭐⭐ E101 INTRADAY-HTF — A HIGHER INTRADAY TIMEFRAME, look-ahead off or on, above THIS chart: the host's one decision
+    // (`interpret.js::intradayHtfRefusal`), then the host's own alignment below (`requestAlignment`: `periodStamps`)
+    const intradayHtf = code !== null && isIntradayHtfCode(code)
+    if (intradayHtf) {
+      const why = intradayHtfRefusal(code, ctx && ctx.tf)
+      if (why) {
+        return refuse(`a \`request.security\`${at(site)} reads the \`${target.code}\` timeframe on a \`${ctx && ctx.tf}\` `
+          + `chart: ${why}, so nothing is drawn bar by bar`)
+      }
+    }
+    if (!intradayHtf && target.live === true && (code === null || !TF_RESAMPLABLE.includes(code))) {
       return refuse(`a \`request.security\`${at(site)} ${LOOKAHEAD_UNSERVED.slice('a `request.security` '.length)}, `
         + 'so nothing is drawn bar by bar')
     }
-    if (code !== null) {
+    if (code !== null && !intradayHtf) {
       // ⭐ ONLY THE MERGE THE HOST SERVES: a weekly or monthly read ABOVE the chart's own
       // timeframe (`TF_RESAMPLABLE`, the host `tf_merge` codes).
       const above = TF_LADDER.indexOf(code) > TF_LADDER.indexOf(chartCode) && TF_LADDER.indexOf(chartCode) >= 0
       if (!TF_RESAMPLABLE.includes(code) || !above) {
         return refuse(`a \`request.security\`${at(site)} reads the \`${target.code}\` timeframe on a \`${ctx && ctx.tf}\` `
           + 'chart; the run reads another timeframe only as a weekly or monthly merge above the chart\'s own, '
-          + 'the one the host lane draws, so nothing is drawn bar by bar')
+          + 'the one the host lane draws (or a 30, 60, 120 or 240 minute one above an intraday chart), so nothing is '
+          + 'drawn bar by bar')
       }
     }
     if (aligned) {

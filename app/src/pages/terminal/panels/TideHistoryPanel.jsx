@@ -14,25 +14,29 @@
 //     bar's length is that day's share of the largest net among the rows on screen.
 //   * It never reads as live or as revised: a session is stored once, and the line above the table
 //     says how many are stored and since which day.
+//   * It never passes a recovered day off as one stored on the night: a session the after-close
+//     tries missed and the tape gave back later says "recovered later" under its day, and a day the
+//     catch-up could not recover whole is named missing for good, in plain notes.
 import { useMemo, useState } from 'react'
 import {
   PanelCommand, PanelSkeleton, PanelState, panelAsOf, useInTerminalPanel, usePanelFreshness,
 } from '../../../components/terminal'
+import { PanelColumns, PanelTableHead, usePanelTable } from '../../../components/terminal/PanelTable'
 import { canRetry, failureKind, failureText, useMarketRead } from './marketRead'
 import { usePanelWriteBack } from './commandWriteBack'
 import {
   TIDE_HISTORY_CODE, TIDE_HISTORY_SOURCE, TIDE_HISTORY_WHAT, TIDE_ROWS_SHOWN, TIDE_SCOPES, anyUnreadable, barWidth, barsFor,
-  countText, cutLine, dayWords, leftOutText, missingNote, normTideScope, premiumText, printsLine, signOf, storedLine, summaryFor, throughWords,
-  tideHistoryCommandArgs, tideHistoryRead, tideHistoryUrl,
+  countText, cutLine, dayWords, forGoodNote, leftOutText, missingNote, normTideScope, premiumText, printsLine, recoveredNote, recoveredText, signOf,
+  storedLine, summaryFor, throughWords, tideHistoryCommandArgs, tideHistoryRead, tideHistoryUrl,
 } from './tideHistoryModel'
 import styles from './marketPanels.module.css'
 import bars from './barCells.module.css'
 
 export {
   TIDE_HISTORY_CODE, TIDE_HISTORY_SOURCE, TIDE_HISTORY_WHAT, TIDE_MISSING_NAMED, TIDE_ROWS_SHOWN, TIDE_SCOPES, TIDE_SCOPE_ARG_WORDS,
-  TIDE_SESSIONS_ASKED, TIDE_SUM_WINDOWS, anyUnreadable, barWidth, barsFor, countText, cutLine, dayWords, leftOutText, missingNote, normTideScope,
-  parseTideScope, premiumText, printsLine, signOf, storedLine, sumOver, summaryFor, throughWords, tideHistoryCommandArgs,
-  tideHistoryRead, tideHistoryUrl,
+  TIDE_SESSIONS_ASKED, TIDE_SUM_WINDOWS, anyUnreadable, barWidth, barsFor, countText, cutLine, dayWords, forGoodNote, leftOutText, missingNote,
+  normTideScope, parseTideScope, premiumText, printsLine, recoveredNote, recoveredText, signOf, storedLine, sumOver, summaryFor, throughWords,
+  tideHistoryCommandArgs, tideHistoryRead, tideHistoryUrl,
 } from './tideHistoryModel'
 
 /** The store changes once a day, after the close; the panel asks again this often while it is on screen. */
@@ -49,13 +53,24 @@ const DAY_DATE = { display: 'inline-block', minWidth: '3.5em' }
 // of one line and "left out" on the next), and still gives way inside a panel too narrow for it.
 const LEFT_OUT = { display: 'inline-block' }
 
+/** Polish pass 2: the table's columns (components/terminal/PanelTable). The store's own order,
+ *  newest session first, is the default and stays it (it is a day-by-day history); a header click
+ *  sorts the rows shown, a third click puts the days back in order. */
+export const TIDEH_COLUMNS = Object.freeze([
+  { key: 'session', label: 'Session', type: 'text', firstDir: 'desc', sort: (r) => r.session, required: true },
+  { key: 'call', label: 'Net call', sort: (r) => r.netCall ?? null, title: 'Call premium bought at the ask minus call premium sold at the bid' },
+  { key: 'put', label: 'Net put', sort: (r) => r.netPut ?? null, title: 'Put premium bought at the ask minus put premium sold at the bid' },
+  { key: 'net', label: 'Net', sort: (r) => r.net ?? null, title: "Net call premium minus net put premium. The bar is this day's share of the largest net among the rows shown" },
+])
+
 const signClass = (n) => (signOf(n) === 'up' ? styles.up : signOf(n) === 'down' ? styles.down : undefined)
 
-function Row({ row, bar }) {
+function Row({ row, bar, shows }) {
   const through = throughWords(row.through)
   // "Nov 18" never breaks apart (a no-break space); the one break allowed is after the weekday.
   const [weekday, ...rest] = dayWords(row.session).split(' ')
   const leftOut = leftOutText(row)
+  const later = recoveredText(row)
   return (
     <tr data-testid="terminal-tideh-row" data-session={row.session}>
       <td className={styles.phoneWrap} title={through ? `Stored through ${through}` : undefined}>
@@ -63,11 +78,12 @@ function Row({ row, bar }) {
         <br />
         <span className={styles.muted} data-testid="terminal-tideh-prints">
           {printsLine(row)}{leftOut ? <>, <span style={LEFT_OUT}>{leftOut}</span></> : null}
+          {later ? <>, <span style={LEFT_OUT} data-testid="terminal-tideh-recovered-row">{later}</span></> : null}
         </span>
       </td>
-      <td data-testid="terminal-tideh-call"><span className={signClass(row.netCall)}>{premiumText(row.netCall)}</span></td>
-      <td data-testid="terminal-tideh-put"><span className={signClass(row.netPut)}>{premiumText(row.netPut)}</span></td>
-      <td data-testid="terminal-tideh-net">
+      {shows('call') && <td data-testid="terminal-tideh-call"><span className={signClass(row.netCall)}>{premiumText(row.netCall)}</span></td>}
+      {shows('put') && <td data-testid="terminal-tideh-put"><span className={signClass(row.netPut)}>{premiumText(row.netPut)}</span></td>}
+      {shows('net') && <td data-testid="terminal-tideh-net">
         <span className={signClass(row.net)}>{premiumText(row.net)}</span>
         {bar ? (
           <div className={bars.barRow}>
@@ -80,7 +96,7 @@ function Row({ row, bar }) {
             </span>
           </div>
         ) : null}
-      </td>
+      </td>}
     </tr>
   )
 }
@@ -92,6 +108,7 @@ function TideHistoryBody({ code, scope: scopeProp }) {
   const [showAll, setShowAll] = useState(false)
   const read = useMarketRead(tideHistoryUrl(scope), { refreshInterval: TIDE_HISTORY_POLL_MS })
   const view = useMemo(() => tideHistoryRead(read.body), [read.body])
+  const table = usePanelTable({ columns: TIDEH_COLUMNS })
 
   // While another scope is being read the answer in hand is the last scope's: never drawn under this chip.
   const other = view.state !== 'failed' && view.scope !== scope
@@ -118,6 +135,7 @@ function TideHistoryBody({ code, scope: scopeProp }) {
             title={spec.words} data-testid={`terminal-tideh-scope-${key}`}>{spec.label}</button>
         ))}
       </div>
+      {view.rows?.length ? <PanelColumns table={table} testId="terminal-tideh-columns" /> : null}
     </div>
   )
 
@@ -154,10 +172,15 @@ function TideHistoryBody({ code, scope: scopeProp }) {
     ))
   }
 
-  const shown = showAll ? view.rows : view.rows.slice(0, TIDE_ROWS_SHOWN)
+  // The rows on screen are the newest sessions (or all of them); a sort orders those rows, it never
+  // reaches past the cut for older days.
+  const kept = showAll ? view.rows : view.rows.slice(0, TIDE_ROWS_SHOWN)
+  const shown = table.apply(kept)
   const rowBars = barsFor(shown)
   const sums = summaryFor(view)
   const missing = missingNote(view)
+  const recovered = recoveredNote(view)
+  const forGood = forGoodNote(view)
   const cut = cutLine(view, shown.length)
   const one = view.rows.length === 1
   return wrap(one ? 'one' : 'ok', (
@@ -168,6 +191,8 @@ function TideHistoryBody({ code, scope: scopeProp }) {
       </p>
       {chips}
       {missing ? <p className={styles.note} role="status" data-testid="terminal-tideh-missing">{missing} A day with no stored tide is left out, not drawn as zero.</p> : null}
+      {forGood ? <p className={styles.note} role="status" data-testid="terminal-tideh-for-good">{forGood}</p> : null}
+      {recovered ? <p className={styles.muted} role="status" data-testid="terminal-tideh-recovered">{recovered}</p> : null}
       {one ? (
         <p className={styles.muted} role="status" data-testid="terminal-tideh-one">
           Only one session is stored so far, so there is nothing to compare or sum yet. The next is stored after the
@@ -187,17 +212,10 @@ function TideHistoryBody({ code, scope: scopeProp }) {
       )}
       <div className={styles.tableBox}>
         <table className={styles.table} data-testid="terminal-tideh-table"
-          aria-label={`Market Tide by day, ${TIDE_SCOPES[scope].words}, newest session first`}>
-          <thead>
-            <tr>
-              <th scope="col">Session</th>
-              <th scope="col" title="Call premium bought at the ask minus call premium sold at the bid">Net call</th>
-              <th scope="col" title="Put premium bought at the ask minus put premium sold at the bid">Net put</th>
-              <th scope="col" title="Net call premium minus net put premium. The bar is this day's share of the largest net among the rows shown">Net</th>
-            </tr>
-          </thead>
+          aria-label={`Market Tide by day, ${TIDE_SCOPES[scope].words}, ${table.sort ? 'sorted by the column header' : 'newest session first'}`}>
+          <PanelTableHead table={table} testId="terminal-tideh" />
           <tbody>
-            {shown.map((r, i) => <Row key={r.session} row={r} bar={rowBars[i]} />)}
+            {shown.map((r, i) => <Row key={r.session} row={r} bar={rowBars[i]} shows={table.shows} />)}
           </tbody>
         </table>
       </div>

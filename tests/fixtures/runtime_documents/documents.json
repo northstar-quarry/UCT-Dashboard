@@ -49,10 +49,6 @@
       {
        "name": "Drawn bar by bar",
        "note": "This script is drawn by running it bar by bar, the way TradingView does, because a single formula per line cannot hold it. Its settings can be changed like any indicator's; a value outside the script author's own bounds or options is refused by name, never stretched to fit."
-      },
-      {
-       "name": "Not drawn by this pane",
-       "note": "This script also writes a horizontal line, which a script drawn bar by bar does not draw here yet. Those are not drawn here."
       }
      ],
      "requirementTags": []
@@ -158,6 +154,17 @@
        "decimals": 2
       },
       "forward": 0
+     },
+     {
+      "key": "hline1",
+      "label": "hline 1",
+      "style": "hlines",
+      "levels": [
+       "$th"
+      ],
+      "color": "#363A45",
+      "width": 1,
+      "lineStyle": "dashed"
      }
     ]
    }
@@ -998,7 +1005,7 @@
      "lane": "runtime",
      "recurrenceOrigin": "pine",
      "pineVersion": 5,
-     "doorVersion": 1,
+     "doorVersion": 2,
      "naConditionFalse": true,
      "runtimeSourceHash": "e7a7781eacad676ec436c0a778f1e0223e7ad5ad47bac2c2b38569f81b5d2187",
      "runtimeLanguage": "pine",
@@ -11517,7 +11524,7 @@
      "lane": "runtime",
      "recurrenceOrigin": "pine",
      "pineVersion": 6,
-     "doorVersion": 1,
+     "doorVersion": 2,
      "naConditionFalse": true,
      "runtimeSourceHash": "08ed07e699888fe78aee08d3bba984d2e65e42d3518a4f9581fa790dbaf124cb",
      "runtimeHistory": "listing",
