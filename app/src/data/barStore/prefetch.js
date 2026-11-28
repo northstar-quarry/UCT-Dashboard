@@ -1532,6 +1532,14 @@ export function createPrefetch(o = {}) {
     return !!key && !!S().deepPending?.(key)
   }
 
+  /** (review of #3093) D/W/M: resolves once the deep sealed history of `sym` / `tf` joined or settled (nothing more is
+   *  coming), or after `ms`; true at once when nothing is due. Never rejects. */
+  function deepJoinedFor(sym, tf, { showExtended, ms = DEEP_JOIN_WAIT_MS } = {}) {
+    const key = keyFor(sym, tf, { showExtended })
+    if (!key || !S().deepPending?.(key)) return Promise.resolve(true)
+    return Promise.resolve(S().deepJoined?.(key, ms)).then(() => true, () => true)
+  }
+
   /** (#3034) The hang guard's last look: true when a cut D/W/M tail's cover was asked just now (network.coverNow). */
   function coverIfCut(sym, tf, { showExtended, viewWindow = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
@@ -2618,7 +2626,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, peekDisplayable, peekBars, holdsBars, heldRows, prepareForDisplay, prepareDailyForDisplay, lakePending, lakeJoined, deepPending, coverIfCut, historyComplete, devicePaints, deviceVerdict, deviceWarm, watch,
+    keyFor, peek, ensure, prefetch, peekDisplayable, peekBars, holdsBars, heldRows, prepareForDisplay, prepareDailyForDisplay, lakePending, lakeJoined, deepPending, deepJoinedFor, coverIfCut, historyComplete, devicePaints, deviceVerdict, deviceWarm, watch,
     deviceHold, askForDisplay,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -2645,6 +2653,7 @@ export function lakePending(sym, tf, opts = {}) { return _f().lakePending(sym, t
 export function lakeJoined(sym, tf, opts = {}) { return _f().lakeJoined(sym, tf, opts) }
 export function deepPending(sym, tf, opts = {}) { return _f().deepPending(sym, tf, opts) }
 export function coverIfCut(sym, tf, opts = {}) { return _f().coverIfCut(sym, tf, opts) }
+export function deepJoinedFor(sym, tf, opts = {}) { return _f().deepJoinedFor(sym, tf, opts) }
 export function historyComplete(sym, tf, opts = {}) { return _f().historyComplete(sym, tf, opts) }
 export function devicePaints(sym, tf, opts = {}) { return _f().devicePaints(sym, tf, opts) }
 export function deviceVerdict(sym, tf, opts = {}) { return _f().deviceVerdict(sym, tf, opts) }

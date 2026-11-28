@@ -5418,6 +5418,26 @@ the unchanged full path. There are 2 deleted `api/` lines, both the rewritten ro
   `verdict()` on this change: that one offender, nothing else).
 - **No marker bump.** A restart drops the OPRA socket for zero behavioural difference.
 
+
+## Terminal polish pass 2 (sortable headers on the list panels, share classes, chip state, market-list boot warms; gap audit N-C1, N-C4, N-C3, N-R1 + N-R2) · `feat/terminal-polish-pass2` · 2026-11-28
+
+| | |
+|---|---|
+| classification | **flow-worker stranded: NOT EXERCISED, safe; NO marker bump** |
+| stranded files | `api/services/insider.py` |
+
+- **What changed.** `insider.py` gains `WARM_BOOT_DELAY_S` and `warm()` (builds the default market `INS` list once when it
+  is not held); no existing function changes. `ftd_dataset.market_list` no longer builds on the request (one background
+  build, `computing` / `refreshing` / `unavailable`, `warm()`), `oi_market.py` gains `warm()`, and `api/main.py`'s
+  `terminal-warms` block schedules the three as DATE jobs (780 s, 840 s, 960 s after boot). The rest is the Terminal's
+  panels and share table in `app/src/pages/terminal`.
+- **Flow-worker.** Its closure reaches `insider.py` (it is not on the watch list), but nothing in that closure calls the
+  new `warm()`; `api/main.py`, `ftd_dataset.py` and `oi_market.py` are not in its closure (`tools/flow_worker_watch_coverage.py`
+  `verdict()` on this change: that one offender, nothing else).
+- **No marker bump.** A restart drops the OPRA socket for zero behavioural difference.
+
+
+
 ## UCT Agent in the Terminal + data wave 15 (gap audit N-A1..N-A5: the Terminal page host, UPDG's dated store and INS's side / window for the Agent, bare FTD / bare OIC / PEER as three dark, model-isolated Agent kinds) · `feat/agent-in-terminal` · 2026-11-28
 
 | | |

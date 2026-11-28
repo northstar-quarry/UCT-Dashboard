@@ -21,6 +21,7 @@
 // returns. Nothing scrolls sideways at 340px.
 import { useMemo, useState } from 'react'
 import { PanelSkeleton, PanelState, PanelSymbol, panelAsOf, useInTerminalPanel, usePanelFreshness } from '../../../components/terminal'
+import { PanelColumns, PanelTableHead, usePanelTable } from '../../../components/terminal/PanelTable'
 import Select from '../../../components/ui/Select'
 import { WARMING_TITLE, canRetry, failureKind, failureText, useMarketRead } from './marketRead'
 import { usePanelWriteBack } from './commandWriteBack'
@@ -40,39 +41,62 @@ const signClass = (sign) => (sign === 'up' ? styles.up : sign === 'down' ? style
 const WRAP = `${styles.phoneWrap} ${styles.snugWrap}`
 const HORIZON_OPTIONS = SETH_HORIZONS.map((h) => ({ value: String(h), label: horizonLabel(h) }))
 
-function GroupRow({ g, h, min }) {
+/** Polish pass 2: the columns (components/terminal/PanelTable). Each setup's phases come in the server's
+ *  order (the market's phases in their own sequence), which is the default; a header click sorts the
+ *  phases of every setup's table by that column, a third click puts the sequence back. A group with too
+ *  few signals has no rates and sinks to the bottom of a rate sort. */
+export const sethStudyColumns = (h) => [
+  { key: 'phase', label: 'Phase', type: 'text', sort: (g) => phaseShort(g.phase), required: true, thClass: WRAP },
+  { key: 'n', label: 'Signals', sort: (g) => g.horizons[h]?.n ?? null, title: `Signals with a return ${horizonLabel(h)} on (of all the signals in the phase)` },
+  { key: 'hit', label: 'Hit rate', sort: (g) => (g.horizons[h]?.below ? null : g.horizons[h]?.winRate ?? null), thClass: WRAP, title: `The share of signals up ${horizonLabel(h)} on` },
+  { key: 'avg', label: 'Average', sort: (g) => (g.horizons[h]?.below ? null : g.horizons[h]?.avgPct ?? null), thClass: WRAP, title: 'The average return, and the median under it' },
+  { key: 'range', label: 'Worst / best', sort: null, phoneHide: true, thClass: WRAP, title: 'The worst and the best single return' },
+  { key: 'excess', label: 'vs same day', sort: (g) => (g.horizons[h]?.below ? null : g.horizons[h]?.excessPct ?? null), thClass: WRAP, title: 'The average excess over every stock on the same day that moved alike that day (percentage points)' },
+]
+const RATE_KEYS = ['hit', 'avg', 'range', 'excess']
+
+/** The signals table of one stock: newest first is the list's own order and the default. */
+export const sethSignalColumns = () => [
+  { key: 'date', label: 'Day', sort: (r) => r.date, type: 'text', firstDir: 'desc', required: true, thClass: WRAP },
+  { key: 'setup', label: 'Setup', type: 'text', sort: (r) => r.name, thClass: `${own.textCell} ${WRAP}`, title: "The setup, and the S&P 500's phase that day" },
+  ...SETH_HORIZONS.map((x) => ({ key: `r${x}`, label: horizonLabel(x), sort: (r) => r.returns[x] ?? null, thClass: WRAP, title: `From the next open to the open ${horizonLabel(x)} after it` })),
+]
+
+function GroupRow({ g, h, min, table }) {
   const hz = g.horizons[h]
   const ex = excessCell(hz)
+  const shows = table.shows
+  const rateCols = RATE_KEYS.filter((k) => shows(k)).length
   return (
     <tr data-testid="terminal-seth-group" data-phase={g.phase} data-below={hz.below ? 'true' : undefined}>
       <th scope="row" className={`${own.rowHead} ${WRAP}`} title={g.words}>{phaseShort(g.phase)}</th>
-      <td className={WRAP} data-testid="terminal-seth-n">
+      {shows('n') && <td className={WRAP} data-testid="terminal-seth-n">
         {countText(hz.n)}
         {g.signals !== hz.n ? <span className={own.sub}>{`of ${countText(g.signals)}`}</span> : null}
-      </td>
-      {hz.below ? (
-        <td colSpan={4} className={`${own.textCell} ${WRAP}`} data-testid="terminal-seth-too-few">
+      </td>}
+      {hz.below ? (rateCols ? (
+        <td colSpan={rateCols} className={`${own.textCell} ${WRAP}`} data-testid="terminal-seth-too-few">
           <span className={own.sub}>{tooFewText(hz.n, min)}</span>
         </td>
-      ) : (
+      ) : null) : (
         <>
-          <td className={WRAP} data-testid="terminal-seth-hit">{hitText(hz.winRate)}</td>
-          <td className={WRAP} data-testid="terminal-seth-avg">
+          {shows('hit') && <td className={WRAP} data-testid="terminal-seth-hit">{hitText(hz.winRate)}</td>}
+          {shows('avg') && <td className={WRAP} data-testid="terminal-seth-avg">
             <span className={signClass(signOf(hz.avgPct))}>{changeText(hz.avgPct)}</span>
             <span className={own.sub}>{`median ${changeText(hz.medianPct)}`}</span>
-          </td>
-          <td className={`${WRAP} ${styles.phoneHide}`} data-testid="terminal-seth-range">{rangeText(hz)}</td>
-          <td className={WRAP} data-testid="terminal-seth-excess" data-kind={hz.excessPct != null ? 'value' : hz.excessWhy || 'none'}>
+          </td>}
+          {shows('range') && <td className={`${WRAP} ${styles.phoneHide}`} data-testid="terminal-seth-range">{rangeText(hz)}</td>}
+          {shows('excess') && <td className={WRAP} data-testid="terminal-seth-excess" data-kind={hz.excessPct != null ? 'value' : hz.excessWhy || 'none'}>
             <span className={signClass(ex.sign)}>{ex.text}</span>
             {ex.sub ? <span className={own.sub}>{ex.sub}</span> : null}
-          </td>
+          </td>}
         </>
       )}
     </tr>
   )
 }
 
-function SetupTable({ s, h, min }) {
+function SetupTable({ s, h, min, table }) {
   return (
     <section className={own.setup} aria-label={s.name} data-testid="terminal-seth-setup" data-id={s.id}>
       <h3 className={own.title}>{s.name}</h3>
@@ -82,19 +106,10 @@ function SetupTable({ s, h, min }) {
       ) : (
         <div className={styles.tableBox}>
           <table className={styles.table} data-testid="terminal-seth-table"
-            aria-label={`${s.name}: ${horizonLabel(h)} after the next open, by the S&P 500's phase on the signal day`}>
-            <thead>
-              <tr>
-                <th scope="col" className={WRAP}>Phase</th>
-                <th scope="col" title={`Signals with a return ${horizonLabel(h)} on (of all the signals in the phase)`}>Signals</th>
-                <th scope="col" className={WRAP} title={`The share of signals up ${horizonLabel(h)} on`}>Hit rate</th>
-                <th scope="col" className={WRAP} title="The average return, and the median under it">Average</th>
-                <th scope="col" className={`${WRAP} ${styles.phoneHide}`} title="The worst and the best single return">Worst / best</th>
-                <th scope="col" className={WRAP} title="The average excess over every stock on the same day that moved alike that day (percentage points)">vs same day</th>
-              </tr>
-            </thead>
+            aria-label={`${s.name}: ${horizonLabel(h)} after the next open, by the S&P 500's phase on the signal day${table.sort ? ', sorted by the column header' : ''}`}>
+            <PanelTableHead table={table} testId={`terminal-seth-${s.id}`} />
             <tbody>
-              {s.groups.map((g) => <GroupRow key={g.phase} g={g} h={h} min={min} />)}
+              {table.apply(s.groups).map((g) => <GroupRow key={g.phase} g={g} h={h} min={min} table={table} />)}
             </tbody>
           </table>
         </div>
@@ -117,12 +132,15 @@ function Study({ run, h, onH, scope, inPanel }) {
   const read = useMarketRead(SETH_URL, { refreshInterval: (latest) => studyPollMs(sethRead(latest?.body)) })
   const view = useMemo(() => sethRead(read.body), [read.body])
   const ok = !read.loading && !!read.body && view.state === 'ok'
+  const columns = useMemo(() => sethStudyColumns(h), [h])
+  const table = usePanelTable({ columns })
   usePanelFreshness(ok ? panelAsOf(SETH_SOURCE, view.dataThrough) : null)
   const frame = (state, body) => (
     <div className={`${styles.wrap} ${inPanel ? styles.inPanel : ''}`} data-testid="terminal-seth" data-state={state} data-view="study">
       <div className={styles.toolbar} role="toolbar" aria-label="How setups acted choices">
         {scope}
         <HorizonPick h={h} onPick={onH} />
+        {state === 'ok' ? <PanelColumns table={table} testId="terminal-seth-columns" /> : null}
       </div>
       {body}
     </div>
@@ -169,7 +187,7 @@ function Study({ run, h, onH, scope, inPanel }) {
       {read.error ? <p className={styles.note} role="status" data-testid="terminal-seth-stale-read">{failureText(read.error, SETH_WHAT)} Showing the last read.</p> : null}
       <p className={styles.lede} data-testid="terminal-seth-summary">{studyLine(view)}</p>
       <p className={own.caveat} data-testid="terminal-seth-hindsight">{view.phases.hindsight}</p>
-      {view.setups.map((s) => <SetupTable key={s.id} s={s} h={h} min={view.minSignals} />)}
+      {view.setups.map((s) => <SetupTable key={s.id} s={s} h={h} min={view.minSignals} table={table} />)}
       {view.universe.caveat ? <p className={own.caveat} data-testid="terminal-seth-survivorship">{view.universe.caveat}</p> : null}
       <p className={styles.muted} data-testid="terminal-seth-method">
         {`Each return runs from the open of the session after the signal to the open ${horizonLabel(h)} after that, so the signal is known before the fill. `}
@@ -253,12 +271,18 @@ function StockView({ sym, code, h, onH, scope, inPanel }) {
   const read = useMarketRead(sethStockUrl(sym), { refreshInterval: (latest) => stockPollMs(sethStockRead(latest?.body)) })
   const view = useMemo(() => sethStockRead(read.body), [read.body])
   const ok = !read.loading && !!read.body && view.state === 'ok'
+  // One panel view for both bodies: the stock's keys (date, setup, r1...) and the study's (phase, n, hit...)
+  // differ, so a sort or a hidden column of one body is ignored by the other.
+  const columns = useMemo(() => sethSignalColumns(), [])
+  const table = usePanelTable({ columns })
+  const signals = useMemo(() => table.apply(view.signals || []), [view.signals, table.apply])
   usePanelFreshness(ok ? panelAsOf(SETH_SOURCE, view.dataThrough) : null)
   const frame = (state, body) => (
     <div className={`${styles.wrap} ${inPanel ? styles.inPanel : ''}`} data-testid="terminal-seth" data-state={state} data-view="stock" data-sym={sym}>
       <div className={styles.toolbar} role="toolbar" aria-label="How setups acted choices">
         {scope}
         <HorizonPick h={h} onPick={onH} />
+        {state === 'ok' && view.signals.length ? <PanelColumns table={table} testId="terminal-seth-signal-columns" /> : null}
       </div>
       {body}
     </div>
@@ -314,22 +338,14 @@ function StockView({ sym, code, h, onH, scope, inPanel }) {
       {view.phases.hindsight ? <p className={own.caveat} data-testid="terminal-seth-hindsight">{view.phases.hindsight}</p> : null}
       {view.signals.length ? (
         <div className={styles.tableBox}>
-          <table className={styles.table} data-testid="terminal-seth-signals" aria-label={`Every setup signal on ${sym}, newest first, ${signalsText(view.shown)}`}>
-            <thead>
-              <tr>
-                <th scope="col" className={WRAP}>Day</th>
-                <th scope="col" className={`${own.textCell} ${WRAP}`} title="The setup, and the S&P 500's phase that day">Setup</th>
-                {SETH_HORIZONS.map((x) => (
-                  <th key={x} scope="col" className={WRAP} title={`From the next open to the open ${horizonLabel(x)} after it`}>{horizonLabel(x)}</th>
-                ))}
-              </tr>
-            </thead>
+          <table className={styles.table} data-testid="terminal-seth-signals" aria-label={`Every setup signal on ${sym}, ${table.sort ? 'sorted by the column header' : 'newest first'}, ${signalsText(view.shown)}`}>
+            <PanelTableHead table={table} testId="terminal-seth-signals" />
             <tbody>
-              {view.signals.map((r) => (
+              {signals.map((r) => (
                 <tr key={`${r.date} ${r.setup}`} data-testid="terminal-seth-signal" data-setup={r.setup} data-phase={r.phase || 'none'}>
                   <td className={WRAP}>{dayText(r.date)}</td>
-                  <td className={`${own.textCell} ${WRAP}`}>{r.name}<span className={own.sub}>{signalPhaseText(r.phase)}</span></td>
-                  {SETH_HORIZONS.map((x) => (
+                  {table.shows('setup') && <td className={`${own.textCell} ${WRAP}`}>{r.name}<span className={own.sub}>{signalPhaseText(r.phase)}</span></td>}
+                  {SETH_HORIZONS.filter((x) => table.shows(`r${x}`)).map((x) => (
                     <td key={x} className={WRAP} data-kind={r.returns[x] == null ? 'notyet' : 'value'}>
                       {r.returns[x] == null
                         ? <span className={styles.muted} title="Not that many sessions have passed since the signal">not yet</span>

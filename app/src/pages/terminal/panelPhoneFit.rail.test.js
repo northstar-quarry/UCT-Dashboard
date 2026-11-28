@@ -405,10 +405,11 @@ describe('the fold ladder: a table folds only from its own step down', () => {
     expect(cot).toContain('testId="terminal-cot-board-comm" className={`${styles.phoneHide} ${styles.snugWrap}`} />')
     // and the board's four value headers may take a second line: with only its net cells wrapped the board
     // needed 501px and folded a column in a 461 to 510px panel
-    const start = cot.indexOf('data-testid="terminal-cot-board"')
-    const heads = [...cot.slice(start, cot.indexOf('</thead>', start)).matchAll(/<th scope="col"([^>]*)>([^<]+)<\/th>/g)]
-      .map((m) => [m[2], /styles\.snugWrap\b/.test(m[1])])
-    expect(heads).toEqual([['Market', false], ['Large specs, net', true], ['Commercials, net', true], ['Week&apos;s move', true], ['3-year range', true],
+    // (polish pass 2: the board's header is the shared PanelTableHead, so each header's class is its column's `thClass`)
+    const start = cot.indexOf('export const cotBoardColumns')
+    const heads = [...cot.slice(start, cot.indexOf('\n]', start)).matchAll(/\{ key: '[a-z]+', label: (['"])(.+?)\1([^\n]*)/g)]
+      .map((m) => [m[2], /thClass: [^,]*styles\.snugWrap\b/.test(m[3])])
+    expect(heads).toEqual([['Market', false], ['Large specs, net', true], ['Commercials, net', true], ["Week's move", true], ['3-year range', true],
       ['Funds, net', true]])
     // 15: the board's five value headers, its two net cells and the funds cell (8), and the by-trader-type table's
     // four value headers, class names, net cells and sides (7)
@@ -420,10 +421,12 @@ describe('the fold ladder: a table folds only from its own step down', () => {
     // wrapped, IPO fits the bottom of the ladder with every column: its one box (both lists) names no step
     expect([count(ipo, 'tableBox'), stepsIn(ipo)]).toEqual([1, []])
     // the column each gives up on a phone goes header and cell together, and it is never a price or a money column
-    expect(cot).toMatch(/<th scope="col" className=\{`\$\{styles\.phoneHide\} \$\{styles\.snugWrap\}`\} title="Net position of the CFTC's commercial traders[^"]*">Commercials, net<\/th>/)
-    expect(ipo).toContain('<th scope="col" className={styles.phoneHide} title="Shares offered">Shares</th>')
+    expect(cot).toContain("{ key: 'comm', label: 'Commercials, net', sort: (r) => r.commercials?.net ?? null, thClass: styles.snugWrap, phoneHide: true,")
+    // (polish pass 2: IPO's header is the shared PanelTableHead, so the header side is the column's `phoneHide: true`)
+    expect(ipo).toContain("{ key: 'shares', label: 'Shares', sort: (r) => r.shares, phoneHide: true, title: 'Shares offered' }")
     expect(ipo).toContain('<td className={styles.phoneHide}>{sharesWords(r.shares)}</td>')
-    expect(count(ipo, 'phoneHide')).toBe(2)
+    expect(count(ipo, 'phoneHide')).toBe(1)
+    expect((ipo.match(/phoneHide: true/g) || []).length).toBe(1)
   })
 
   it('H52: its two four-column tables stack until each has 280px, so no column has to fold for them to fit', () => {

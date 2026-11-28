@@ -16,6 +16,7 @@
 // WIDTH. Three columns of two-line cells that wrap between words, which fit a 340px panel.
 import { useMemo, useState } from 'react'
 import { PanelSkeleton, PanelState, PanelSymbol, panelAsOf, useInTerminalPanel, usePanelFreshness, usePanelSymbolRows } from '../../../components/terminal'
+import { PanelColumns, PanelTableHead, usePanelTable } from '../../../components/terminal/PanelTable'
 import { formatTimeEt } from '../../../lib/presentation/presentationPrimitives'
 import { usePanelWriteBack } from './commandWriteBack'
 import { WARMING_TITLE, canRetry, failureKind, failureText, useMarketRead } from './marketRead'
@@ -53,25 +54,31 @@ function Target({ party }) {
   )
 }
 
-function DealsTable({ view }) {
-  const n = view.deals.length
+/** Polish pass 2: the table's columns (components/terminal/PanelTable). The server's order (newest deal
+ *  first, the time the filings came in) is the default and stays it; a header click sorts the deals shown,
+ *  a third click puts newest-first back. */
+export const MNA_COLUMNS = Object.freeze([
+  { key: 'acquirer', label: 'Acquirer', type: 'text', sort: (d) => d.acquirer?.sym || d.acquirer?.name || null, required: true, title: 'The company that filed the deal' },
+  { key: 'target', label: 'Target', type: 'text', sort: (d) => d.target?.name || d.target?.sym || null, thClass: styles.wrapCell, title: 'The company being bought, as the filing names it' },
+  { key: 'filed', label: 'Filed', type: 'text', firstDir: 'desc', sort: (d) => d.date || null, thClass: `${styles.wrapCell} ${styles.phoneWrap}`, title: 'The day of the deal in the filing, and the filing on sec.gov' },
+])
+/** The covered symbols of the deals, in the order shown (the board's row numbers follow it). */
+export const dealSymbols = (deals) => [...new Set(deals.flatMap((d) => [d.acquirer, d.target]).filter((p) => p?.covered).map((p) => p.sym))]
+
+function DealsTable({ view, deals, table }) {
+  const n = deals.length
+  const shows = table.shows
   return (
     <div className={styles.tableBox}>
       <table className={styles.table} data-testid="terminal-mna-deals"
-        aria-label={`${view.scope === 'company' ? `Deals naming ${view.sym}` : 'The latest deals'}, newest first, ${n} ${n === 1 ? 'deal' : 'deals'}`}>
-        <thead>
-          <tr>
-            <th scope="col" title="The company that filed the deal">Acquirer</th>
-            <th scope="col" className={styles.wrapCell} title="The company being bought, as the filing names it">Target</th>
-            <th scope="col" className={`${styles.wrapCell} ${styles.phoneWrap}`} title="The day of the deal in the filing, and the filing on sec.gov">Filed</th>
-          </tr>
-        </thead>
+        aria-label={`${view.scope === 'company' ? `Deals naming ${view.sym}` : 'The latest deals'}, ${table.sort ? 'sorted by the column header' : 'newest first'}, ${n} ${n === 1 ? 'deal' : 'deals'}`}>
+        <PanelTableHead table={table} testId="terminal-mna" />
         <tbody>
-          {view.deals.map((d, i) => (
+          {deals.map((d, i) => (
             <tr key={`${d.date} ${d.acquirer.sym} ${i}`} data-testid="terminal-mna-row">
               <Acquirer party={d.acquirer} />
-              <Target party={d.target} />
-              <td className={`${styles.wrapCell} ${styles.phoneWrap}`}>
+              {shows('target') && <Target party={d.target} />}
+              {shows('filed') && <td className={`${styles.wrapCell} ${styles.phoneWrap}`}>
                 {dealDayWords(d.date)}
                 {d.link ? (
                   <>
@@ -80,7 +87,7 @@ function DealsTable({ view }) {
                       aria-label={`The SEC filing for ${d.acquirer.sym}${d.target?.name ? ` and ${d.target.name}` : ''}, opens sec.gov in a new tab`}>SEC filing</a>
                   </>
                 ) : null}
-              </td>
+              </td>}
             </tr>
           ))}
         </tbody>
@@ -93,8 +100,10 @@ function Deals({ sym, stock, code, inPanel, onPick }) {
   const read = useMarketRead(mnaUrl(sym), { refreshInterval: (latest) => mnaPollMs(latest?.body) })
   const view = useMemo(() => mnaRead(read.body), [read.body])
   const answered = !read.loading && !!read.body && (view.state === 'ok' || view.state === 'none')
+  const table = usePanelTable({ columns: MNA_COLUMNS })
+  const deals = useMemo(() => table.apply(view.state === 'ok' ? view.deals : []), [view, table.apply])
   usePanelFreshness(answered ? panelAsOf(MNA_SOURCE, view.readAt) : null)
-  usePanelSymbolRows(view.state === 'ok' ? view.symbols : [], sym ? `deals naming ${sym}` : 'the latest deals')
+  usePanelSymbolRows(view.state === 'ok' ? dealSymbols(deals) : [], sym ? `deals naming ${sym}` : 'the latest deals')
   const run = sym ? `${sym} ${code}` : stock ? `${stock} ${code} MARKET` : code
 
   // On a panel that follows a stock: that stock's deals, or the latest deals across the market.
@@ -182,7 +191,8 @@ function Deals({ sym, stock, code, inPanel, onPick }) {
     <>
       {notes}
       <p className={styles.lede} data-testid="terminal-mna-count">{mnaCountLine(view)}</p>
-      <DealsTable view={view} />
+      <PanelColumns table={table} testId="terminal-mna-columns" />
+      <DealsTable view={view} deals={deals} table={table} />
       {note ? <p className={styles.note} role="status" data-testid="terminal-mna-note">{note}</p> : null}
       {method}
     </>
