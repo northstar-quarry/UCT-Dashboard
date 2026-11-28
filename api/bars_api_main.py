@@ -251,6 +251,11 @@ def _tune_interpreter() -> None:
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     _tune_interpreter()          # first: before any of the threads below exists
+    # ⭐ One CPU per serving process (api/services/bars_cpu_pin.py): the bench measured a multi-core GIL convoy
+    # (throughput FELL 66 -> 27 req/s from 1 to 16 concurrent on 32 cores; 59 -> 107 pinned to one). Here, in the
+    # serving process (solo, or each worker incl. the leader), before its threads start; BARS_API_PIN_CPUS=0 = off.
+    from api.services import bars_cpu_pin
+    bars_cpu_pin.pin_this_process(_DATA_DIR)
     # ⭐ SEVERAL PROCESSES (BARS_API_WORKERS > 1, capacity-500): one LEADER runs everything below, exactly as the
     # single process did; every other process is a FOLLOWER that only serves reads (api/services/bars_api_roles.py
     # says why each piece must stay single). Unset / 1 = "solo": the same work, in the same order, as before.
@@ -263,6 +268,11 @@ async def _lifespan(app: FastAPI):
     _start_background_work()
     bars_api_roles.start_leader_services()      # a no-op in the single process
     yield
+
+
+def _cpu_pin():
+    from api.services import bars_cpu_pin
+    return {k: bars_cpu_pin.STATE.get(k) for k in ("cpu", "shared", "allowed", "reason")}
 
 
 def _start_background_work() -> None:
@@ -423,7 +433,7 @@ def _build_app() -> FastAPI:
         return {"alive": True, "service": "bars-api",
                 "threads": threading.active_count(), "rss_mb": _rss_mb(),
                 "role": bars_api_roles.role(), "pid": os.getpid(), "workers": bars_api_roles.workers(),
-                "swap_refused": bars_api_roles.SWAP_REFUSALS[0]}
+                "swap_refused": bars_api_roles.SWAP_REFUSALS[0], "cpu": _cpu_pin()}
 
     @app.get("/api/health")
     def health():
