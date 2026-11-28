@@ -257,6 +257,8 @@ async def _lifespan(app: FastAPI):
     from api.services import bars_api_roles
     if bars_api_roles.elect() == "follower":
         bars_api_roles.start_follower_services(_start_background_work)
+        from api.services import bars_boot_warm
+        bars_boot_warm.start(None)     # the page cache is shared: a follower's own pass is short; ready after it
         _log.info("[bars-api] serving tier UP (follower) - /api/bars + /api/bars-history")
         yield
         return
@@ -275,6 +277,12 @@ def _start_background_work() -> None:
     _install = threading.Thread(target=_ensure_local_db_installed, daemon=True,
                                 name="bars-api-boot-install")
     _install.start()
+    # ⭐ Boot warm-up (api/services/bars_boot_warm.py): `/api/health` answers 503 until the hot set's pages are read
+    # once, so the first member request after a restart is as fast as the hundredth. Bounded (install wait <= 60 s,
+    # reads <= 45 s): a restart is ready far inside the 600 s healthcheck window.
+    from api.services import bars_boot_warm
+    bars_boot_warm.start(_install)
+    bars_boot_warm.start_hotset_persist()
 
     def _offgrid_sweep_after_install():
         # Off-grid intraday rows (intraday_grid): repair the installed store once the
@@ -427,7 +435,16 @@ def _build_app() -> FastAPI:
 
     @app.get("/api/health")
     def health():
-        return _health()
+        # ⭐ READY ONLY AFTER THE BOOT WARM-UP (bars_boot_warm): Railway's deploy healthcheck polls this path and
+        # switches traffic on the first 200, so a cold page cache never meets the first member request. 503 while
+        # warming (bounded; the body says what is warming). `/internal/health` stays the liveness answer.
+        from fastapi.responses import JSONResponse
+        from api.services import bars_boot_warm
+        body = _health()
+        body["warm"] = {k: v for k, v in bars_boot_warm.STATE.items() if not k.startswith("_")}
+        if not bars_boot_warm.ready():
+            return JSONResponse(body, status_code=503, headers={"Retry-After": "2"})
+        return body
 
     @app.get("/internal/health")
     def internal_health():
