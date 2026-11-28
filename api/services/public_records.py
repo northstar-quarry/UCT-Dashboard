@@ -41,7 +41,9 @@ read of a company starts ONE background build per section (and one for the compa
 change daily at most), after `RETRY_S` when its read failed. Not on a schedule. A refusal (a 403 or a
 redirect, never followed) or a 429 stops that HOST for every company (`REFUSED_HOLD_S`,
 `RATE_LIMITED_HOLD_S`, or the agency's own Retry-After); a spent daily budget stops it until the next UTC
-day. Each build writes ONE log line, prefix `[public-records]`, with the status of each request and the
+day. Each held answer is also kept on this server's disk (`DISK_PREFIX`, since 2026-11-28) so a
+deploy does not empty it, and the nightly pre-warm (`api/services/records_prewarm.py`, dark behind
+RECORDS_PREWARM_ENABLED) reads the UCT 20 and the stocks members follow through `prewarm`. Each build writes ONE log line, prefix `[public-records]`, with the status of each request and the
 counts; no URL and no search words are logged.
 """
 from __future__ import annotations
@@ -93,6 +95,11 @@ SHAPE_HOLD_S = 3600.0           # an answer that is not the shape this module re
 WAIT_S = 0.0
 IDENTITY_WAIT_S = 60.0          # a section's build waits this long for the company's names (background only)
 MAX_KEYS = 150                  # companies held per section
+#: each held answer is also kept on this server's disk (`<DATA_DIR>/public_records_<section>/<SYM>.json`, through
+#: `held_reads.KeyedHeld`), so a deploy does not cost every company its first-open wait again; a copy older than
+#: DISK_KEEP_S is deleted by `prune_disk` (the nightly pre-warm calls it).
+DISK_PREFIX = "public_records_"
+DISK_KEEP_S = 7 * 24 * 3600.0
 MAX_WAITING = 24                # builds queued for one source past which a new one is told to come back
 HTTP_TIMEOUT = (10, 45)         # connect, read (seconds)
 MAX_BYTES = 6_000_000           # an answer is at most a few hundred kB
@@ -324,7 +331,7 @@ def _identity_valid(held: dict) -> bool:
 
 
 _identity = KeyedHeld("public-records-company", _identity_build_for, _identity_due, max_keys=MAX_KEYS,
-                      valid=_identity_valid)
+                      valid=_identity_valid, disk_dir=f"{DISK_PREFIX}company")
 
 
 def _company(sym: str) -> dict:
@@ -534,10 +541,14 @@ def _section_valid(held: dict) -> bool:
 
 
 _sections: dict[str, KeyedHeld] = {
-    "contracts": KeyedHeld("public-records-contracts", _contracts_build_for, refresh_due, max_keys=MAX_KEYS, valid=_section_valid),
-    "trials": KeyedHeld("public-records-trials", _trials_build_for, refresh_due, max_keys=MAX_KEYS, valid=_section_valid),
-    "fda": KeyedHeld("public-records-fda", _fda_build_for, refresh_due, max_keys=MAX_KEYS, valid=_section_valid),
-    "lobbying": KeyedHeld("public-records-lobbying", _lobbying_build_for, refresh_due, max_keys=MAX_KEYS, valid=_section_valid),
+    "contracts": KeyedHeld("public-records-contracts", _contracts_build_for, refresh_due, max_keys=MAX_KEYS, valid=_section_valid,
+                           disk_dir=f"{DISK_PREFIX}contracts"),
+    "trials": KeyedHeld("public-records-trials", _trials_build_for, refresh_due, max_keys=MAX_KEYS, valid=_section_valid,
+                        disk_dir=f"{DISK_PREFIX}trials"),
+    "fda": KeyedHeld("public-records-fda", _fda_build_for, refresh_due, max_keys=MAX_KEYS, valid=_section_valid,
+                     disk_dir=f"{DISK_PREFIX}fda"),
+    "lobbying": KeyedHeld("public-records-lobbying", _lobbying_build_for, refresh_due, max_keys=MAX_KEYS, valid=_section_valid,
+                          disk_dir=f"{DISK_PREFIX}lobbying"),
 }
 SECTIONS = tuple(_sections)
 
@@ -582,7 +593,44 @@ def held_records(sym: str) -> dict:
     return out
 
 
-def reset_for_tests() -> None:
+def prewarm(sym: str, *, wait_s: float = 300.0) -> dict:
+    """THE NIGHTLY PRE-WARM'S DOOR (`api/services/records_prewarm.py`; never a member's request): the same
+    `get_public_records` reads, then a wait, at most `wait_s` in all, for every build they started (a held
+    answer that is not due starts none and asks nothing). Runs on the caller's thread; the hosts' own pacing,
+    budgets and blocks apply exactly as for a member. Returns {section: status} as held afterwards."""
+    ends = time.monotonic() + max(0.0, wait_s)
+    _identity.get(sym, wait_s=0)
+    for held in _sections.values():
+        held.get(sym, wait_s=0)
+    _identity.drain_key(sym, max(0.0, ends - time.monotonic()))
+    for held in _sections.values():
+        held.drain_key(sym, max(0.0, ends - time.monotonic()))
+    out = {"company": (_identity.peek(sym) or {}).get("status") or "computing"}
+    for k, held in _sections.items():
+        out[k] = (held.peek(sym) or {}).get("status") or "computing"
+    return out
+
+
+def host_open(section: str) -> bool:
+    """False while the host behind `section` is held back (a refusal, a 429) or its day's budget is spent."""
+    h = _hosts[SECTION_HOST[section]]
+    with h.lock:
+        if h.block is not None and time.time() < h.blocked_until:
+            return False
+        return not (h.day == _utc_day() and h.used >= HOSTS[h.key]["daily"])
+
+
+def prune_disk(now: Optional[float] = None, *, everything: bool = False) -> int:
+    """Delete kept copies older than DISK_KEEP_S (all of them with `everything`, for tests). Returns how many."""
+    from api.services import held_reads
+    return sum(held_reads.prune_kept(f"{DISK_PREFIX}{name}", DISK_KEEP_S, now, everything=everything)
+               for name in ("company",) + SECTIONS)
+
+
+def reset_for_tests(*, forget_disk: bool = True) -> None:
+    """Tests only: forget what is held (and, unless `forget_disk` is False, the kept copies under DATA_DIR)."""
+    if forget_disk:
+        prune_disk(everything=True)
     _identity.reset()
     for held in _sections.values():
         held.reset()

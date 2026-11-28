@@ -116,6 +116,26 @@ def own_list_symbols_by_user(user_ids) -> dict:
     return out
 
 
+def followed_symbol_counts() -> dict:
+    """`{SYM: how many members follow it}` across EVERY member's own watchlists and Flagged list, in one
+    read: the same predicate as `_watchlist_syms` (`_OWN_LISTS_WHERE`, so a prebuilt index list counts for
+    nobody). A count of distinct members, never of rows. For a job that warms what members follow (the
+    nightly records pre-warm), never for a member's own view.
+
+    ⛔ RAISES when auth.db cannot be read, as `own_list_symbols_by_user` does: "nobody follows anything"
+    and "the lists could not be read" must stay two answers."""
+    conn = sqlite3.connect(_auth_db_path())
+    try:
+        rows = conn.execute(
+            f"""SELECT UPPER(wi.sym), COUNT(DISTINCT w.user_id) FROM watchlist_items wi
+                JOIN watchlists w ON w.id = wi.watchlist_id
+                WHERE {_OWN_LISTS_WHERE} AND wi.sym IS NOT NULL AND wi.sym != ''
+                GROUP BY UPPER(wi.sym)""").fetchall()
+    finally:
+        conn.close()
+    return {str(sym): int(n) for sym, n in rows if sym}
+
+
 def _flagged_syms(user_id: str) -> set:
     # Flagged is a watchlist with is_flagged_list=1 -- already covered by the
     # join above, but exposed separately so the UI can slice "Flagged" alone.

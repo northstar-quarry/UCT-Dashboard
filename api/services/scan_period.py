@@ -619,6 +619,100 @@ _PRESET_BUILD_WAIT_S = 180.0         # the longest the loop waits on a build a m
 _preset_warm_started = threading.Event()
 _preset_warm_last: dict = {}         # for debug_period: when the loop last ran and what each range did
 
+# ── ... and they survive a restart (R4, gap audit 2026-11-27) ─────────────────────────────
+# Every deploy restarts the web service, and until the loop's first pass (boot +
+# _PRESET_WARM_DELAY_S, then one build per range) each one-click range read "computing" for
+# every member. So the loop keeps a copy of each range's last good answer on this server's disk
+# and, when it starts, puts today's copies back as PAST answers: served at once, marked
+# `refreshing` and carrying their own `as_of`, while the first pass (or a member's request)
+# builds the fresh one. Zero provider reads: only answers already built are kept. A copy is
+# written at most every _PRESET_SAVE_EVERY_S per range, and the key carries today's end date, so
+# yesterday's copies never match today's ranges and are deleted on the next write.
+_PRESET_DISK_DIR = "scan_period_presets"
+_PRESET_DISK_VERSION = 1
+_PRESET_SAVE_EVERY_S = 1800.0        # a copy per range at most every 30 minutes (each is ~1 MB)
+_PRESET_RESTORE_SERVE_S = 1200.0     # a restored copy is served this long past the first pass's start
+_preset_saved_at: dict = {}          # range key -> when its copy was last written
+_preset_restored: dict = {}          # for debug_period: what the last start put back
+
+
+def _preset_dir():
+    """`<DATA_DIR>/scan_period_presets`, or None when the data directory is not there."""
+    base = os.environ.get("DATA_DIR", "/data")
+    return os.path.join(base, _PRESET_DISK_DIR) if os.path.isdir(base) else None
+
+
+def _save_preset(ck: str, keep: set, now: float = None) -> str:
+    """Write the held good answer for range `ck` to disk (throttled), and delete the copies of
+    ranges not in `keep` (today's keys). Returns what it did; never raises."""
+    now = _time.time() if now is None else now
+    d = _preset_dir()
+    if d is None:
+        return "no data directory"
+    try:
+        os.makedirs(d, exist_ok=True)
+        for name in os.listdir(d):
+            if name.endswith(".json") and name[:-5] not in keep:
+                try:
+                    os.remove(os.path.join(d, name))
+                except OSError:
+                    pass
+        if now - _preset_saved_at.get(ck, 0.0) < _PRESET_SAVE_EVERY_S:
+            return "kept the earlier copy"
+        out = _period_answer(ck)
+        if not (isinstance(out, dict) and out.get("status") == "ok" and out.get("results")):
+            return "nothing good to keep"
+        tmp = os.path.join(d, f".{ck}.tmp")
+        with open(tmp, "w") as fh:
+            json.dump({"v": _PRESET_DISK_VERSION, "saved_at": now, "answer": out}, fh)
+        os.replace(tmp, os.path.join(d, f"{ck}.json"))
+        _preset_saved_at[ck] = now
+        return "saved"
+    except Exception as exc:  # noqa: BLE001 -- the answer is still held in memory
+        _reuse_log().warning("[scan_period] preset copy not written (%s)", type(exc).__name__)
+        return "not saved"
+
+
+def _preset_keys(t: date) -> list:
+    end = int(t.strftime("%Y%m%d"))
+    return [f"scan_period_{int(s.strftime('%Y%m%d'))}_{end}" for s in preset_ranges(t).values()]
+
+
+def restore_presets(today: date = None, now: float = None) -> dict:
+    """Put today's kept copies back as past answers (served at once, `refreshing`), for a range
+    that holds no answer of its own. Reads this server's disk only. Returns {range key: what
+    happened}; never raises."""
+    now = _time.time() if now is None else now
+    said = {}
+    d = _preset_dir()
+    if d is None or _PERIOD_STALE_S <= 0:
+        return said
+    t = today or _now_et().date()
+    for ck in _preset_keys(t):
+        path = os.path.join(d, f"{ck}.json")
+        try:
+            if not os.path.exists(path):
+                said[ck] = "no copy"
+                continue
+            with open(path) as fh:
+                doc = json.load(fh)
+            out = doc.get("answer") if isinstance(doc, dict) else None
+            if doc.get("v") != _PRESET_DISK_VERSION or not (isinstance(out, dict) and out.get("status") == "ok" and out.get("results")):
+                said[ck] = "copy unreadable"
+                continue
+            with _period_done_lock:
+                if ck in _period_done or ck in _period_old:
+                    said[ck] = "already held"
+                    continue
+                _period_old[ck] = (now + _PRESET_WARM_DELAY_S + _PRESET_RESTORE_SERVE_S, out)
+            _preset_saved_at[ck] = float(doc.get("saved_at") or 0.0)
+            said[ck] = "restored"
+        except Exception as exc:  # noqa: BLE001 -- a bad copy is skipped; the loop builds anyway
+            said[ck] = f"failed: {type(exc).__name__}"
+    _preset_restored.clear()
+    _preset_restored.update({"at": now, "day": t.isoformat(), "ranges": said})
+    return said
+
 
 def _months_back(t: date, months: int) -> date:
     import calendar
@@ -651,6 +745,7 @@ def warm_presets(today: date = None) -> dict:
     t = today or _now_et().date()
     end = int(t.strftime("%Y%m%d"))
     said = {}
+    keep = set(_preset_keys(t))
     for key, start in preset_ranges(t).items():
         s = int(start.strftime("%Y%m%d"))
         ck = f"scan_period_{s}_{end}"
@@ -669,6 +764,8 @@ def warm_presets(today: date = None) -> dict:
             else:
                 done.wait(_PRESET_BUILD_WAIT_S)
             said[key] = (_period_last.get(ck) or {}).get("outcome") or "no record"
+            if said[key] == "ok":
+                _save_preset(ck, keep)
         except Exception as exc:                       # one range must not stop the others
             said[key] = f"failed: {type(exc).__name__}"
     _preset_warm_last.clear()
@@ -677,6 +774,10 @@ def warm_presets(today: date = None) -> dict:
 
 
 def _preset_warm_loop() -> None:
+    try:
+        restore_presets()            # the last good answers, at once, before the first pass
+    except Exception:
+        pass
     _time.sleep(_PRESET_WARM_DELAY_S)
     while True:
         try:
@@ -744,7 +845,8 @@ def debug_period(start_ymd: int, end_ymd: int) -> dict:
                     "past_answer_servable": bool(old and old[0] > _time.time()),
                     "last": last or None}
     out["preset_warm"] = {"started": _preset_warm_started.is_set(), "every_s": _PRESET_WARM_S,
-                          "last": dict(_preset_warm_last) or None}
+                          "last": dict(_preset_warm_last) or None,
+                          "restored": dict(_preset_restored) or None}
     try:
         cs = _common_stock_symbols()
         out["cs_universe_size"] = len(cs) if cs else 0

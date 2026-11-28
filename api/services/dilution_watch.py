@@ -174,6 +174,12 @@ RATE_LIMITED_HOLD_S = 900.0   # a 429
 KEEP = 300                    # stocks held
 MAX_BUILDS = 2                # stocks being read from the SEC at once
 WAIT_S = 3.0                  # the longest a request waits on the build it started
+#: a good answer is also kept on this server's disk (`<DATA_DIR>/dilution_watch/<SYM>.json`) and looked for
+#: once per process, so a deploy does not cost every stock its first-open wait again. A copy is served only
+#: inside the same windows as the copy in memory (fresh for FRESH_S, then as `refreshing` for STALE_EXTRA_S),
+#: counted from when the SEC was read; older copies are deleted by `prune_disk` (the nightly pre-warm).
+DISK_DIR = "dilution_watch"
+DISK_VERSION = 1
 
 _ISO_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _ACCESSION = re.compile(r"^\d{10}-\d{2}-\d{6}$")
@@ -186,6 +192,7 @@ _done: dict[str, tuple[float, dict]] = {}          # sym -> (fresh until, answer
 _old: dict[str, tuple[float, dict]] = {}           # sym -> (servable until, last GOOD answer)
 _inflight: dict[str, threading.Event] = {}         # sym -> set when its build finishes
 _blocked: list = [None]                            # (until, answer): the SEC refused or rate-limited; nothing is asked
+_disk_looked: set = set()                          # symbols whose disk copy this process has looked for
 
 
 class _Stop(Exception):
@@ -627,6 +634,52 @@ def _old_answer(sym: str, *, mark: bool = True) -> Optional[dict]:
         return {**hit[1], "refreshing": True} if mark else hit[1]
 
 
+def _save_disk(sym: str, out: dict, at: float) -> None:
+    """Keep a GOOD answer on disk beside the memory copy (`held_reads.keep_json`). Never raises."""
+    if out.get("status") != "ok":
+        return
+    from api.services import held_reads
+    if not held_reads.keep_json(DISK_DIR, f"{sym}.json", {"v": DISK_VERSION, "at": at, "answer": out}):
+        if held_reads.kept_path(DISK_DIR, f"{sym}.json"):
+            _log.warning("[dilution] %s not kept on disk", sym)
+
+
+def _from_disk(sym: str, now: Optional[float] = None) -> None:
+    """Once per symbol per process: put a kept copy back into memory, inside the windows it would still have
+    had there (fresh until `at + FRESH_S`, then servable as `refreshing` until `at + FRESH_S + STALE_EXTRA_S`).
+    Never replaces an answer already held. Never raises."""
+    with _lock:
+        if sym in _disk_looked:
+            return
+        _disk_looked.add(sym)
+        if len(_disk_looked) > 20 * KEEP:
+            _disk_looked.clear()
+            _disk_looked.add(sym)
+    from api.services import held_reads
+    doc = held_reads.read_kept_json(DISK_DIR, f"{sym}.json")
+    if doc is None:
+        return
+    now = time.time() if now is None else now
+    try:
+        out, at = doc.get("answer"), float(doc.get("at") or 0.0)
+        if doc.get("v") != DISK_VERSION or not isinstance(out, dict) or out.get("status") != "ok" or out.get("sym") != sym:
+            return
+    except Exception:  # noqa: BLE001 -- an unreadable copy is no copy
+        return
+    at = min(at, now)
+    with _lock:
+        if sym not in _done and at + FRESH_S > now:
+            _done[sym] = (at + FRESH_S, out)
+        if sym not in _old and at + FRESH_S + STALE_EXTRA_S > now:
+            _old[sym] = (at + FRESH_S + STALE_EXTRA_S, out)
+
+
+def prune_disk(now: Optional[float] = None) -> int:
+    """Delete kept copies past every window they could be served in. Returns how many; never raises."""
+    from api.services import held_reads
+    return held_reads.prune_kept(DISK_DIR, FRESH_S + STALE_EXTRA_S, now)
+
+
 def _bg(sym: str, done: threading.Event) -> None:
     started = time.time()
     said = f"{sym} cik=none status=none failed"
@@ -635,6 +688,7 @@ def _bg(sym: str, done: threading.Event) -> None:
         out, said = build(sym)
         after = out.pop("_after", None)
         _remember(sym, out, _ttl(out))
+        _save_disk(sym, out, time.time())
         _block_for(out.get("status"), out.get("reason"), out.get("http_status"))
         if after:
             _block_for(after["state"], after["reason"], after["http_status"])
@@ -656,6 +710,7 @@ def held_watch(ticker: Any) -> tuple[Optional[dict], str]:
     sym = clean_symbol(ticker)
     if sym is None:
         return {"status": "bad_symbol", "sym": None}, "refused"
+    _from_disk(sym)
     held = _answer(sym)
     if held is not None and held.get("status") in ("ok", "none"):
         return held, "fresh"
@@ -688,6 +743,7 @@ def get_watch(ticker: Any, *, wait_s: Optional[float] = None) -> dict:
     sym = clean_symbol(ticker)
     if sym is None:
         return {"status": "bad_symbol", "sym": None}
+    _from_disk(sym)
     held = _answer(sym)
     if held is not None and held.get("status") in ("ok", "none"):
         return held
@@ -712,10 +768,45 @@ def get_watch(ticker: Any, *, wait_s: Optional[float] = None) -> dict:
     return held if held is not None else {"status": "computing", "sym": sym}
 
 
-def reset_for_tests() -> None:
-    """Tests only: forget everything this module holds."""
+def prewarm(ticker: Any, *, wait_s: float = 60.0) -> str:
+    """THE NIGHTLY PRE-WARM'S DOOR (`api/services/records_prewarm.py`; never a member's request): read one
+    stock from the SEC unless a fresh answer is held, through the same single build a member's read starts,
+    and wait for it (at most `wait_s`) on the caller's thread. Returns what is held afterwards: 'held' (a fresh
+    answer was already there, nothing asked), 'ok' | 'none' | 'failed' | 'unavailable' (the build's answer),
+    'computing' (still building after `wait_s`), 'busy' (MAX_BUILDS members' builds are running: try later),
+    'blocked' (the SEC refused or rate-limited: stop asking) or 'bad_symbol'."""
+    sym = clean_symbol(ticker)
+    if sym is None:
+        return "bad_symbol"
+    _from_disk(sym)
+    held = _answer(sym)
+    if held is not None and held.get("status") in ("ok", "none"):
+        return "held"
+    if _block() is not None:
+        return "blocked"
+    with _lock:
+        done = _inflight.get(sym)
+        if done is None:
+            if len(_inflight) >= MAX_BUILDS:
+                return "busy"
+            done = _inflight[sym] = threading.Event()
+            threading.Thread(target=_bg, args=(sym, done), daemon=True, name="dilution-watch").start()
+    done.wait(max(0.0, wait_s))
+    if _block() is not None:
+        return "blocked"
+    held = _answer(sym)
+    return (held or {}).get("status") or "computing"
+
+
+def reset_for_tests(*, forget_disk: bool = True) -> None:
+    """Tests only: forget everything this module holds (and, unless `forget_disk` is False, its kept copies
+    under DATA_DIR: a test that stands for a restart passes False)."""
+    if forget_disk:
+        from api.services import held_reads
+        held_reads.prune_kept(DISK_DIR, 0, everything=True)
     with _lock:
         _done.clear()
         _old.clear()
         _inflight.clear()
+        _disk_looked.clear()
         _blocked[0] = None
