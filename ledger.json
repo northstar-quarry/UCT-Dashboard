@@ -9171,6 +9171,36 @@
     "MBWM",
     "VTOL"
    ]
+  },
+  {
+   "id": "cloud/46176751038-1/COV-def-dd-arrows",
+   "at": "2026-11-28T18:36:31+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ZION",
+    "JBSS",
+    "AORT",
+    "IPCX",
+    "HLX",
+    "GIX",
+    "OCSL",
+    "RM",
+    "ZBIO",
+    "CNOB",
+    "BEAG",
+    "HCKT",
+    "OPK"
+   ]
+  },
+  {
+   "id": "cloud/46176751038-1/COV-def-tabs",
+   "at": "2026-11-28T18:36:31+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CION",
+    "ERJ",
+    "ISOU"
+   ]
   }
  ]
 }
