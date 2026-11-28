@@ -9018,6 +9018,12 @@ export class Resolver {
      *  on a 15 minute chart), only where the capability `request-intraday-htf` is admitted (`intradayHtfGate.js`: the
      *  run lane passes its answer). A resolver not told so declines it, as every resolver always did. */
     this.intradayHtfReads = opts.intradayHtfReads === true
+    /** ⭐⭐ E105 (2026-11-28) — THIS RESOLVER WAS NOT TOLD THE CHART (`opts.basePeriod` absent: the member door's
+     *  chart-agnostic translation, whose tree is evaluated per chart with `opts.tf`). There an intraday code a script
+     *  requests (`"60"` above a 15 minute chart) is the higher-timeframe read, and WHERE it may be drawn is the
+     *  evaluator's decision on each chart (`interpret.js`: nothing on a chart not said, refused by name on a daily one
+     *  or one whose minutes do not divide it), never this resolver's guess from its default daily base. */
+    this.chartAgnostic = !(opts && typeof opts.basePeriod === 'string')
     /** ⭐⭐ C10 (2026-09-29) — THE TIMEFRAME A `request.security` CHILD IS BEING
      *  RESOLVED FOR, while `securityAsNode` resolves one at another timeframe;
      *  `null` everywhere else. Pine evaluates the requested expression IN that
@@ -16336,7 +16342,13 @@ export class Resolver {
     // ⭐ ANOTHER SYMBOL TOO, and the gate goes OUTSIDE its `sym`: the merge is a
     // property of the request, not of the instrument, and `sym` hands the other
     // listing's bars at the CHART's timeframe — its 5-minute bars on a 5-minute chart.
-    const gateBase = (target.below === true || target.above === true) ? 'D'
+    // ⭐⭐ E105 — EXCEPT an intraday higher-timeframe read on a resolver not told the chart: `tf_merge(x, '60')` /
+    // `tf_live` of minutes is evaluated on EACH chart from that chart's own bars on its own grid, and placed by the
+    // evaluator (`interpret.js`: blank where the chart is not said, refused by name on a daily chart or one whose minutes
+    // do not divide it). It is no statement about a daily chart, so it carries no daily gate.
+    const ihAgnostic = this.chartAgnostic && this.intradayHtfReads && !other && target.lower !== true
+      && !!code && isIntradayHtfCode(code)
+    const gateBase = ihAgnostic ? null : (target.below === true || target.above === true) ? 'D'
       : this.strict ? (target.folded || (code ? this.basePeriod : null)) : null
     if (gateBase && !other) out = requestBaseNode(gateBase, out)
     if (other) {
@@ -16608,7 +16620,7 @@ export class Resolver {
         if (!shape.ok) return null
         return { own, other, venue, code: 'D', live: false, positional, folded: null, above: true,
           dailyReach: shape.reach, ...(look === true ? { lookaheadOn: true } : {}) }
-      } else if (isLowerTfRequest(code, this.basePeriod)) {
+      } else if (isLowerTfRequest(code, this.basePeriod) && !this.chartAgnosticIntradayRead(node, code, own, other)) {
         // ⭐⭐ C41 — A TIMEFRAME BELOW THE CHART'S OWN. Whether it is served is
         // `lowerTf.js`'s answer alone (`lowerTfDeclineOf` — the ONE reader, also
         // asked by both refusal sites): the chart's OWN symbol, written by name,
@@ -16624,7 +16636,8 @@ export class Resolver {
         // multiple of its minutes (`intradayHtfRefusal`, the one decision), of this chart's own symbol written by name;
         // anything else declines as it always did, refused by name at the request.
         if (!this.intradayHtfReads || other !== null || own === null) return null
-        if (intradayHtfRefusal(code, this.basePeriod) !== null) return null
+        // ⭐⭐ E105 — told the chart, decided here; not told it, decided by the evaluator on each chart
+        if (!this.chartAgnostic && intradayHtfRefusal(code, this.basePeriod) !== null) return null
       } else if (!TF_RESAMPLABLE.includes(code) && code !== '3M') {
         return null
       }
@@ -16654,6 +16667,16 @@ export class Resolver {
     if (live && !code) live = false
 
     return { own, other, venue, code, live, positional, folded }
+  }
+
+  /** ⭐⭐ E105 — is this request, on a resolver not told the chart, an intraday HIGHER-timeframe read rather than a
+   *  lower one? Only where the capability is admitted (`intradayHtfReads`), for this chart's own symbol, and only where
+   *  the lower-timeframe reading would refuse it anyway (`lowerTfDeclineOf`): a request the lower-timeframe lane serves
+   *  keeps that reading, so this adds service and changes none. */
+  chartAgnosticIntradayRead(node, code, own, other) {
+    if (!this.chartAgnostic || !this.intradayHtfReads || !isIntradayHtfCode(code)) return false
+    if (other !== null || own === null) return false
+    return this.lowerTfDeclineOf(node) !== null
   }
 
   /** ⭐⭐ RS RATING L11 (Q-RS7, `rs-weekly-2026-11-17`) — A DAILY READ ON A WEEKLY CHART, look-ahead
@@ -31762,6 +31785,9 @@ function translatePineResult(source, opts = {}) {
         // ⭐ THE BUDGET REACHES EVERY RESOLVER OR IT PROTECTS NONE. The object
         // pass below builds its own, and a hang there is just as fatal.
         basePeriod: opts.basePeriod, newestBarIsForming: opts.newestBarIsForming,
+        // ⭐⭐ E105 — the intraday higher-timeframe capability reaches every resolver of a CHART translation (a screen
+        // evaluates daily bars and keeps its refusal)
+        intradayHtfReads: opts.intradayHtfReads === true && isHostLane(opts),
         budgetMs: opts.budgetMs, maxSteps: opts.maxSteps, maxDepth: opts.maxDepth, sourcePath: opts.sourcePath,
         onCondition: opts.onCondition })
     // ⭐ DECLARE MODE IS OPT-IN AND OFF BY DEFAULT, which is what keeps every
@@ -32491,6 +32517,9 @@ function translatePineResult(source, opts = {}) {
           paramMint: null,
           strict: opts.strict === true, screen: !isHostLane(opts), pineVersion: version, pineScript: true, pineV1,
           basePeriod: opts.basePeriod, newestBarIsForming: opts.newestBarIsForming,
+        // ⭐⭐ E105 — the intraday higher-timeframe capability reaches every resolver of a CHART translation (a screen
+        // evaluates daily bars and keeps its refusal)
+        intradayHtfReads: opts.intradayHtfReads === true && isHostLane(opts),
           budgetMs: opts.budgetMs, maxSteps: opts.maxSteps, maxDepth: opts.maxDepth,
           sourcePath: opts.sourcePath })
       probe.env = (bound.kind === 'state' ? bound.seedEnv : bound.env) || env
@@ -32664,6 +32693,9 @@ function translatePineResult(source, opts = {}) {
           windowAmbiguity: objectWindowAmbiguity,
           strict: opts.strict === true, screen: !isHostLane(opts), pineVersion: version, pineScript: true, pineV1,
           basePeriod: opts.basePeriod, newestBarIsForming: opts.newestBarIsForming,
+        // ⭐⭐ E105 — the intraday higher-timeframe capability reaches every resolver of a CHART translation (a screen
+        // evaluates daily bars and keeps its refusal)
+        intradayHtfReads: opts.intradayHtfReads === true && isHostLane(opts),
           budgetMs: opts.budgetMs, maxSteps: opts.maxSteps, maxDepth: opts.maxDepth, sourcePath: opts.sourcePath,
         onCondition: opts.onCondition })
       // ⭐⭐ THE OBJECT PASS TAKES THE SAME TWO KNOB SETTINGS THE OUTPUT LOOP
