@@ -9568,7 +9568,7 @@ function StockChartBody({
     // switch's range-at-date request prepared: chart/viewDate.js)
     viewWindow: _anchorViewWindow,
     // (review of #3081) ...and on D/W/M the date itself: a chart at a date is never painted short of it (useBarSnapshotBars)
-    anchorDate: anchorWidth > 0 && !replayCutoff ? anchorDate : null,
+    anchorDate: anchorWidth > 0 && !replayCutoff ? anchorDate : null, anchorWidth: anchorWidth > 0 ? anchorWidth : null,
     compareSymbol, backgroundWarm, deepWarm, barsOverride, barsOverridePending, _liveSane, _sessQ,
     _gridQ, instFetcher, fetchDepth, _fpBars, _fullTarget, _pinnedFull, _deepFirstPaint,
     _overlayActive, barCount, _depthKey, _fpDwellReady, _setFpDwellReady, _intradayDeepArmed,

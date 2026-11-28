@@ -50,7 +50,13 @@ export function viewNeed(member, tf = null, nowMs = Date.now()) {
   const unit = DATE_UNIT_MS[String(tf)]
   if (!d || !unit || !(d.rightMs < nowMs)) return base
   const since = String(tf) === 'D' ? _weekdaysBetween(d.rightMs, nowMs) : Math.ceil((nowMs - d.rightMs) / unit)
-  return Math.max(base, since + Math.ceil(span || d.width || 0) + VIEW_LOOKBACK_ROWS)   // (the span this view shows: a date set on another timeframe counts its width in that one's bars)
+  return Math.max(base, since + rowsLeftOfDate(span || d.width))   // (the span this view shows: a date set on another timeframe counts its width in that one's bars)
+}
+/** (re-review of #3081) THE ROWS A DATED FRAME DRAWS AT AND BEFORE ITS DATE (the date is the right edge): the frame's width and
+ *  the indicators' lookback. One rule: viewNeed adds it to the bars since the date; useBarSnapshotBars counts the held rows
+ *  at or before the date against it. */
+export function rowsLeftOfDate(width) {
+  return Math.ceil(Number.isFinite(width) && width > 0 ? width : 0) + VIEW_LOOKBACK_ROWS
 }
 const DATE_UNIT_MS = { D: 86400000, W: 7 * 86400000, M: 30.44 * 86400000 }
 /** Weekdays after `fromMs` up to and including `toMs` (UTC calendar days). */

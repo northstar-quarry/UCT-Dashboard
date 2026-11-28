@@ -25,6 +25,7 @@
 // body and docs/architecture/barstore.md §P3-S1.
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react'
 import { useBarSnapshot } from '../../data/barStore/useBarSnapshot'
+import { rowsLeftOfDate } from './paintLog'
 import { forwardWhileShown, useLayerBoard } from './boardVisibility'
 import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
@@ -125,13 +126,18 @@ function lastDailyBarInsane(arr) {
  *  hand-off's own budget (HANDOFF_HANG_MS, hooks/handoffBudget.js), one number for both. */
 export const TF_SWITCH_EMPTY_HOLD_MS = HANDOFF_HANG_MS
 
-/** (review of #3081) A dated D/W/M key's held rows start after the date (`dateUnix`: its day, unix seconds) while its deep
- *  history is still due (store.deepPending): short of the date, more coming. Never throws. */
-function _datedShort(store, key, dateUnix) {
+/** (review of #3081) A dated D/W/M key holds fewer rows at or before the date (`dateUnix`: its day, unix seconds) than the
+ *  dated frame draws there (paintLog rowsLeftOfDate: the frame's width and the lookback; the date is the right edge) while
+ *  its deep history is still due (store.deepPending): short of the date, more coming. Never throws. */
+function _datedShort(store, key, dateUnix, width) {
   if (!Number.isFinite(dateUnix)) return false
   try {
-    const first = store.peek?.(key)?.bars?.[0]?.t
-    if (!Number.isFinite(first) || first <= dateUnix + 43200) return false
+    const bars = store.peek?.(key)?.bars
+    if (!bars?.length) return false
+    const end = dateUnix + 43200
+    let lo = 0, hi = bars.length                                  // rows at or before the date: the first index after it
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (bars[mid].t <= end) lo = mid + 1; else hi = mid }
+    if (lo >= rowsLeftOfDate(width)) return false
     return !!store.deepPending?.(key)
   } catch { return false }
 }
@@ -139,7 +145,7 @@ function _datedShort(store, key, dateUnix) {
 export function useBarSnapshotBars({
   sym, resolvedTf, _barsTf, _econId, showExtended, isIntraday, breadthSeries, replayCutoff, viewWindow = null,
   // (review of #3081) the date box's anchor ('YYYY-MM-DD'): a D/W/M chart at a date is never painted short of it
-  anchorDate = null,
+  anchorDate = null, anchorWidth = null,
   compareSymbol, backgroundWarm, deepWarm, barsOverride, barsOverridePending, _liveSane,
   // (`_intradayDeepArmed` / `_setIntradayDeepArmed` are the legacy source's; this one arms by deadline, below)
   _gridQ, instFetcher, _pinnedFull, _overlayActive, barCount,
@@ -254,7 +260,7 @@ export function useBarSnapshotBars({
   const _dateUnix = anchorDate && isDateTf(resolvedTf) ? dateLabelToUnix(String(anchorDate).slice(0, 10)) : null
   const _cutShortNow = useSyncExternalStore(
     useCallback((cb) => (key && isDateTf(resolvedTf) && store.network?.subscribeSettled ? store.network.subscribeSettled(key, cb) : () => {}), [store, key, resolvedTf]),
-    () => (key && isDateTf(resolvedTf) ? (!!store.cutShort?.(key) || _datedShort(store, key, _dateUnix)) : false),
+    () => (key && isDateTf(resolvedTf) ? (!!store.cutShort?.(key) || _datedShort(store, key, _dateUnix, anchorWidth)) : false),
     () => false,
   )
   const _cutShort = _cutShortNow && !_hasOverride && !replayCutoff
