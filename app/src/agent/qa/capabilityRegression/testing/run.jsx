@@ -36,7 +36,7 @@ export function hueFamily(hex) {
 const callLine = (c) => `${c[0]} ${c[1]}${c[2] ? ` ${JSON.stringify(c[2])}` : ''}`
 const turnCount = (p) => p.st.calls.filter(c => c[1] === '/api/agent/turn').length
 // the state a case compares for `unchanged` / `restored`: the board, and on the TERMINAL board its stored board + groups too
-const fullState = (m) => `${boardState(m.board)}${m.st?.terminal ? `|T:${m.st.terminal.snap()}` : ''}`
+export const fullState = (m) => `${boardState(m.board)}${m.st?.terminal ? `|T:${m.st.terminal.snap()}` : ''}`
 
 /** Check one step's expectations; throws (vitest expect) with the case label on the first one that does not hold. */
 export function checkExpect(ctx, e, label) {

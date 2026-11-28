@@ -29,30 +29,34 @@ def held_series(sym: str) -> tuple[Optional[dict], str]:
 
 
 def held_market_list(rank: str = "shares") -> tuple[Optional[dict], str]:
-    """READ ONLY: `(answer, how)` for the market list (`FTD MARKET`, gap audit N-A4): the route's own answer
-    (`ftd_dataset.market_list`) when the newest ingested file's list is ALREADY worked out in the service
-    (`ftd_dataset._market_held`), else nothing. `how` is `held` (`state` ok or none_reported), `not_ingested` (the store
-    holds no ingested file yet) or `not_held` (no store, or the newest file's list not worked out yet). Never works the
-    list out (the route does that on the request for a new file), never creates the store, never asks the SEC."""
+    """READ ONLY: `(answer, how)` for the market list (`FTD MARKET`, gap audit N-A4): the route's own composition
+    (`ftd_dataset.market_list`) over the list the service ALREADY holds (`ftd_dataset._market_held`: the newest ingested
+    file's, or the last file's while the newest one's builds), else nothing. `how` is `held` (`state` ok or
+    none_reported; `refreshing` when the list held is an older file's), `not_ingested` (the store holds no ingested file
+    yet), `failed` (the last build for the newest file failed and nothing is held) or `not_held` (no store, or no list
+    built yet). Never starts the background build (`_market_start`, which the route and `warm()` call), never creates
+    the store, never asks the SEC."""
     from api.services import ftd_dataset as svc
     if rank not in svc.MARKET_RANKS or not os.path.isfile(svc.db_path()):
         return None, "not_held"
-    with svc._conn() as c:
-        files = c.execute("SELECT name, state, first_date, last_date, fetched_at FROM ftd_file "
-                          "WHERE state IN ('ok', 'count_mismatch') AND first_date IS NOT NULL ORDER BY name DESC").fetchall()
-    if not files:
+    newest = svc._market_newest()
+    if newest is None:
         return None, "not_ingested"
-    name, state, first, last, fetched = files[0]
+    key = (newest[0], newest[4])
     with svc._market_lock:
-        held = svc._market_held.get((name, fetched))
-    if held is None:
-        return None, "not_held"
-    # the route's own composition (ftd_dataset.market_list), over the held list only: it can never reach the build
-    out = {"source": svc.SOURCE, "rank": rank, "cap": svc.MARKET_CAP, "file": name, "period": {"from": first, "through": last},
-           "fetched_at": fetched, "count_mismatch": state == "count_mismatch", "securities": held["securities"],
-           "settle_dates": held["settle_dates"], "no_price": held["no_price"]}
-    ranked = held[rank]
-    total = held["securities"] if rank == "shares" else held["valued"]
+        held = svc._market_held.get(key)
+        stale = None if held is not None else next(iter(svc._market_held.values()), None)
+        failed = svc._market_failed if (svc._market_failed and svc._market_failed[0] == key) else None
+    got = held or stale
+    if got is None:
+        return ({"error": failed[2]}, "failed") if failed is not None else (None, "not_held")
+    first, last = got["first"], got["last"]
+    out = {"source": svc.SOURCE, "rank": rank, "cap": svc.MARKET_CAP, "file": got["file"],
+           "period": {"from": first, "through": last}, "fetched_at": got["fetched_at"],
+           "count_mismatch": got["file_state"] == "count_mismatch", "securities": got["securities"],
+           "settle_dates": got["settle_dates"], "no_price": got["no_price"], "refreshing": held is None}
+    ranked = got[rank]
+    total = got["securities"] if rank == "shares" else got["valued"]
     if not ranked:
         return {**out, "state": "none_reported", "rows": [], "total": total,
                 "reason": f"no fails reported between {first} and {last}"}, "held"

@@ -5,11 +5,13 @@ largest single-day balance in the period (shares, or that day's value), its newe
 settlement dates it was listed. The Agent half of the bare FTD (`FTD MARKET`), over the answer of
 `GET /api/research/ftd-market` (`api/services/ftd_dataset.py` `market_list`), with the route's own field names.
 
-⛔ ONLY WHAT THE SERVER ALREADY HOLDS, NEVER A BUILD (MD-1 §5). The route works the list out ON THE REQUEST the first time it
-is asked for a newly ingested file (a scan of the whole file), and its reader opens the store through a helper that creates
+⛔ ONLY WHAT THE SERVER ALREADY HOLDS, NEVER A BUILD (MD-1 §5). The route starts the list's build (a scan of the whole file)
+the first time it is asked for a newly ingested file, and its reader opens the store through a helper that creates
 it when it is missing. This adapter reads through `ftd_dataset_held.held_market_list()`, which answers `not_held` when there
 is no store or the newest file's list is not worked out yet, and otherwise composes the route's own answer from the held
-list. provider_calls is always 0. A rail shows the route's reader working the list out in the same state.
+list. Since master's #3100 the route never scans on the request either: it starts ONE background build per newest file
+(and `ftd_dataset.warm()` does at boot); this read never starts it, and while it runs gives the older file's held list,
+said (`refreshing`). provider_calls is always 0. A rail shows the route starting that build in the same state.
 
 A BALANCE, NEVER A FLOW: each figure is the aggregate fails-to-deliver balance on one settlement date (the service's own
 basis words), never a sum of days. A row without a price has no value, never 0, and is counted.
@@ -67,6 +69,10 @@ NOTE_NOT_HELD = ("the market's fails-to-deliver list is not held on this server 
                  "is opened with no ticker after a new file arrives), and this read never works it out. That is not the "
                  "same as no fails. Open FTD in UCT, then ask again")
 NOTE_FAILED = "the fails-to-deliver read failed; nothing is stated. That is not the same as no fails"
+NOTE_REFRESHING = ("this is the list of the file before the newest one: the newest file's list is still being worked out "
+                   "on the server, and this read never starts or waits for it")
+NOTE_BUILD_FAILED = ("the last attempt to work out the market's fails-to-deliver list failed ({error}), and this read never "
+                     "tries again. That is not the same as no fails")
 
 
 def validate(params: dict) -> Optional[str]:
@@ -130,6 +136,9 @@ def read_ftd_market(params: dict, ctx: dict) -> dict:  # noqa: ARG001 — no per
         return env.unavailable(KIND, params, SOURCE, NOTE_FAILED)
     if how == "not_ingested":
         return env.unavailable(KIND, params, SOURCE, NOTE_NOT_INGESTED)
+    if how == "failed":
+        error = (got or {}).get("error") if isinstance((got or {}).get("error"), str) else "no reason recorded"
+        return env.unavailable(KIND, params, SOURCE, NOTE_BUILD_FAILED.format(error=str(error)[:60]))
     if how != "held" or not isinstance(got, dict) or got.get("state") not in ("ok", "none_reported"):
         return env.unavailable(KIND, params, SOURCE, NOTE_NOT_HELD)
     try:
@@ -149,13 +158,15 @@ def read_ftd_market(params: dict, ctx: dict) -> dict:  # noqa: ARG001 — no per
         no_price = _whole(got.get("no_price")) or 0
         if no_price:
             notes.append(NOTE_NO_PRICE.format(n=no_price))
+        if got.get("refreshing") is True:
+            notes.append(NOTE_REFRESHING)
         if got.get("count_mismatch") is True:
             notes.append(NOTE_MISMATCH.format(name=str(got.get("file") or "the newest file")))
         data = {"rank": rank, "state": got.get("state"), "file": got.get("file") if isinstance(got.get("file"), str) else None,
                 "period": {"from": start, "through": through}, "read_at": _epoch_at(got.get("fetched_at")),
                 "basis": got.get("basis") if isinstance(got.get("basis"), str) else None,
                 "count_mismatch": got.get("count_mismatch") is True, "securities": _whole(got.get("securities")),
-                "settle_dates": _whole(got.get("settle_dates")), "no_price": no_price, "total": total,
+                "settle_dates": _whole(got.get("settle_dates")), "no_price": no_price, "total": total, "refreshing": got.get("refreshing") is True,
                 "rows": shown, "shown": len(shown), "cut": total > len(shown)}
     except Exception:  # noqa: BLE001
         return env.unavailable(KIND, params, SOURCE, NOTE_FAILED)
