@@ -25,6 +25,7 @@ import { PanelFreshnessContext, PanelListContext, TerminalPanelContext } from '.
 import TreasuryAuctionsPanel from './TreasuryAuctionsPanel'
 import { AUCT_CODE, AUCT_RESULTS_SHOWN, AUCT_SOURCE, AUCT_URL } from './treasuryAuctionsModel'
 import { colourLiteralsIn } from '../__tests__/themeScope'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -68,13 +69,14 @@ function serve(body) {
     return hit instanceof Error ? Promise.reject(hit) : Promise.resolve(hit)
   })
 }
-function renderPanel({ open = vi.fn(), setFreshness = vi.fn(), code = null } = {}) {
+function renderPanel({ open = vi.fn(), setFreshness = vi.fn(), code = null, saved = null } = {}) {
+  const hosted = (el) => (saved ? <ViewHost saved={saved}>{el}</ViewHost> : el)
   const view = render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <PanelFreshnessContext.Provider value={setFreshness}>
         <PanelListContext.Provider value={{ open, run: vi.fn(), rerun: vi.fn(), publish: vi.fn(), publishRows: vi.fn() }}>
-          {code ? <TerminalPanelContext.Provider value={{ code, density: 'comfortable', inset: true }}><TreasuryAuctionsPanel /></TerminalPanelContext.Provider>
-            : <TreasuryAuctionsPanel />}
+          {hosted(code ? <TerminalPanelContext.Provider value={{ code, density: 'comfortable', inset: true }}><TreasuryAuctionsPanel /></TerminalPanelContext.Provider>
+            : <TreasuryAuctionsPanel />)}
         </PanelListContext.Provider>
       </PanelFreshnessContext.Provider>
     </SWRConfig>,
@@ -450,5 +452,36 @@ describe('AUCT the look', () => {
     const computing = renderPanel()
     await screen.findByTestId('terminal-auct-computing')
     await expectNoAxeViolations(computing.container)
+  })
+})
+
+describe('AUCT results sort and pick columns, kept with the board (polish pass 2)', () => {
+  const firstCells = () => resultRows().map((tr) => tr.querySelector('td').textContent)
+  const heads = () => within(screen.getByTestId('terminal-auct-results')).getAllByRole('columnheader')
+    .filter((h) => h.getAttribute('scope') === 'col').map((h) => h.textContent)
+  it('newest day first is the default; a header sorts into one list; sort and hidden columns survive a remount', async () => {
+    serve(BODY())
+    const saved = savedView()
+    renderPanel({ saved })
+    await screen.findByTestId('terminal-auct-results')
+    expect(screen.getByTestId('terminal-auct-results-day-2026-11-12')).toBeTruthy()
+    expect(saved.view).toBeNull()
+    fireEvent.click(screen.getByTestId('terminal-auct-results-sort-cover'))
+    expect(screen.queryByTestId('terminal-auct-results-day-2026-11-12')).toBeNull()
+    const sortedOnce = firstCells()
+    expect(sortedOnce[0]).toContain('4-Week')          // 2.91 is the highest cover
+    expect(sortedOnce[0]).toContain('Auctioned')
+    expect(sortedOnce[sortedOnce.length - 1]).toContain('30-Year')   // no figure sinks to the bottom
+    fireEvent.click(screen.getByTestId('terminal-auct-columns'))
+    expect(screen.getByTestId('terminal-auct-columns-col-security').disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('terminal-auct-columns-col-dealers'))
+    expect(heads()).not.toContain('Dealers')
+    cleanup()
+    serve(BODY())
+    renderPanel({ saved })
+    await screen.findByTestId('terminal-auct-results')
+    expect(firstCells()).toEqual(sortedOnce)
+    expect(heads()).toEqual(['Security', 'Result', 'Cover▼', 'Indirect', 'Direct'])
+    expect(screen.getByTestId('terminal-auct-results').getAttribute('aria-label')).toContain('sorted by the column header')
   })
 })

@@ -25,6 +25,7 @@ import { useMemo, useState } from 'react'
 import {
   PanelCommand, PanelSkeleton, PanelState, PanelSymbol, panelAsOf, useInTerminalPanel, usePanelFreshness,
 } from '../../../components/terminal'
+import { PanelColumns, PanelTableHead, usePanelTable, usePanelView } from '../../../components/terminal/PanelTable'
 import { formatTimeEt } from '../../../lib/presentation/presentationPrimitives'
 import { todayIso } from '../../calendar/earningsModalRow'
 import { useCalendarEventsRead } from './calendarEventsRead'
@@ -33,7 +34,7 @@ import { normIpoView } from './ipoLockupModel'
 import { canRetry, failureKind, failureText } from './marketRead'
 import {
   IPO_CODE, IPO_EARLIER_SHOWN, IPO_LISTINGS_COMMAND, IPO_SOURCE, IPO_WHAT, countLine, cutDays, dayWords, ipoRead, ipoUrl,
-  priceWords, sharesWords, statusWords, tradesNow, valueWords,
+  priceLow, priceWords, sharesWords, sortWithinDays, statusWords, tradesNow, valueWords,
 } from './ipoCalendarModel'
 import styles from './marketPanels.module.css'
 
@@ -44,24 +45,28 @@ export {
 
 const FAILED_BEHIND_200 = `${IPO_WHAT} could not be read from either of its two sources just now.`
 
-function DealsTable({ days, today, caption, label, testId }) {
+/** Polish pass 2: the columns (components/terminal/PanelTable). The calendar's day order is the list's
+ *  meaning (soonest day ahead, newest day behind) and never moves; a header click sorts the deals
+ *  WITHIN each day, a third click puts each day back in the calendar's order. */
+export const IPO_COLUMNS = Object.freeze([
+  { key: 'company', label: 'Company', type: 'text', sort: (r) => r.name || r.sym, required: true },
+  { key: 'price', label: 'Price', sort: (r) => priceLow(r.price), thClass: styles.phoneWrap, title: 'The price range the deal expects, or the price it priced at' },
+  { key: 'shares', label: 'Shares', sort: (r) => r.shares, phoneHide: true, title: 'Shares offered' },
+  { key: 'value', label: 'Value', sort: (r) => r.value, title: 'The dollar value the calendar gives for the deal. See the note under the table.' },
+  { key: 'status', label: 'Status', type: 'text', sort: (r) => r.status || null },
+])
+
+function DealsTable({ days, today, caption, label, testId, table }) {
+  const shows = table.shows
   return (
     <div className={styles.tableBox}>
       <table className={styles.table} data-testid={testId} aria-label={label}>
         <caption className={styles.caption}>{caption}</caption>
-        <thead>
-          <tr>
-            <th scope="col">Company</th>
-            <th scope="col" className={styles.phoneWrap} title="The price range the deal expects, or the price it priced at">Price</th>
-            <th scope="col" className={styles.phoneHide} title="Shares offered">Shares</th>
-            <th scope="col" title="The dollar value the calendar gives for the deal. See the note under the table.">Value</th>
-            <th scope="col">Status</th>
-          </tr>
-        </thead>
+        <PanelTableHead table={table} testId={testId} />
         {days.map((d) => (
           <tbody key={d.date} data-testid={`terminal-ipo-day-${d.date}`}>
             <tr>
-              <th scope="rowgroup" colSpan={5}>{dayWords(d.date)}{d.date === today ? ' (today)' : ''}</th>
+              <th scope="rowgroup" colSpan={table.visible.length}>{dayWords(d.date)}{d.date === today ? ' (today)' : ''}</th>
             </tr>
             {d.rows.map((r) => {
               const symbol = r.sym ? (tradesNow(r, today) ? <PanelSymbol sym={r.sym} /> : r.sym) : null
@@ -78,10 +83,10 @@ function DealsTable({ days, today, caption, label, testId }) {
                       </>
                     ) : null}
                   </td>
-                  <td className={`${styles.phoneWrap} ${styles.snugWrap}`}>{priceWords(r.price)}</td>
-                  <td className={styles.phoneHide}>{sharesWords(r.shares)}</td>
-                  <td>{valueWords(r.value)}</td>
-                  <td>{statusWords(r.status)}</td>
+                  {shows('price') && <td className={`${styles.phoneWrap} ${styles.snugWrap}`}>{priceWords(r.price)}</td>}
+                  {shows('shares') && <td className={styles.phoneHide}>{sharesWords(r.shares)}</td>}
+                  {shows('value') && <td>{valueWords(r.value)}</td>}
+                  {shows('status') && <td>{statusWords(r.status)}</td>}
                 </tr>
               )
             })}
@@ -124,7 +129,12 @@ function IpoCalendarView() {
   const inPanel = useInTerminalPanel()
   const code = inPanel?.code || IPO_CODE
   const [today] = useState(todayIso)
-  const [allEarlier, setAllEarlier] = useState(false)
+  // Polish pass 2: "Show all" is kept in the panel's view (`allE`), so a reload or a saved board keeps it.
+  // The default (15 shown) stores nothing. IPO has no argument for it, so it is not a write-back.
+  const [pv, setPv] = usePanelView({ filters: { allE: false } })
+  const allEarlier = pv.filters.allE === true
+  const setAllEarlier = (fn) => setPv({ filters: { allE: !!fn(allEarlier) } })
+  const table = usePanelTable({ columns: IPO_COLUMNS })
   const read = useCalendarEventsRead(ipoUrl(today))
   const view = useMemo(() => ipoRead(read.body, read.readStatus, today), [read.body, read.readStatus, today])
   const answered = !read.loading && read.body !== undefined && view.state !== 'failed'
@@ -160,19 +170,22 @@ function IpoCalendarView() {
       </>
     ))
   }
-  const earlier = allEarlier ? view.earlier : cutDays(view.earlier, IPO_EARLIER_SHOWN)
+  const sortedEarlier = sortWithinDays(view.earlier, table.apply)
+  const earlier = allEarlier ? sortedEarlier : cutDays(sortedEarlier, IPO_EARLIER_SHOWN)
+  const within = table.sort ? ', each day sorted by the column header' : ''
   return wrap('ok', (
     <>
       {stale}
       <p className={styles.lede} data-testid="terminal-ipo-count">{countLine(view, today)}</p>
+      <div className={styles.toolbar}><PanelColumns table={table} testId="terminal-ipo-columns" /></div>
       {view.aheadCount ? (
-        <DealsTable days={view.ahead} today={today} caption="Today and ahead" testId="terminal-ipo-ahead"
-          label={`IPOs today and ahead, soonest day first, ${view.aheadCount} deals`} />
+        <DealsTable days={sortWithinDays(view.ahead, table.apply)} today={today} caption="Today and ahead" testId="terminal-ipo-ahead" table={table}
+          label={`IPOs today and ahead, soonest day first${within}, ${view.aheadCount} deals`} />
       ) : <p className={styles.muted} data-testid="terminal-ipo-ahead-none">No deal is on the calendar for today or the days ahead.</p>}
       {view.earlierCount ? (
         <>
-          <DealsTable days={earlier} today={today} caption="Earlier" testId="terminal-ipo-earlier"
-            label={`IPOs before today, newest day first, ${view.earlierCount} deals`} />
+          <DealsTable days={earlier} today={today} caption="Earlier" testId="terminal-ipo-earlier" table={table}
+            label={`IPOs before today, newest day first${within}, ${view.earlierCount} deals`} />
           {view.earlierCount > IPO_EARLIER_SHOWN ? (
             <div className={styles.toolbar}>
               <button type="button" className={styles.chip} aria-pressed={allEarlier} onClick={() => setAllEarlier((v) => !v)} data-testid="terminal-ipo-more">

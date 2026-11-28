@@ -19,6 +19,7 @@
 // on a second line), a three-column sector table, each wrapping between words, nothing folded.
 import { Fragment, useMemo, useState } from 'react'
 import { PanelSkeleton, PanelState, PanelSymbol, panelAsOf, useInTerminalPanel, usePanelFreshness } from '../../../components/terminal'
+import { PanelColumns, PanelTableHead, usePanelTable } from '../../../components/terminal/PanelTable'
 import Select from '../../../components/ui/Select'
 import UIcon from '../../../components/ui/UIcon'
 import { WARMING_TITLE, canRetry, failureKind, failureText, useMarketRead } from './marketRead'
@@ -35,7 +36,17 @@ import own from './marketHistoryPanel.module.css'
 export { COMPUTING_POLL_MS, HELD_POLL_MS, MKTH_CODE, MKTH_SOURCE, MKTH_URL, MKTH_WHAT } from './marketHistoryModel'
 
 const INDEX_OPTIONS = MKTH_INDEXES.map((i) => ({ value: i.key, label: i.label }))
-const COLS = 5
+/** Polish pass 2: the declines table's columns (components/terminal/PanelTable). Newest decline first is
+ *  the list's own order and the default (a history reads back from today); a header click sorts the
+ *  declines, a third click puts the dates back. Depth sorts deepest first on the first click. The
+ *  leaders and sectors inside an opened decline keep their own ranked order. */
+export const mkthColumns = (indexName) => [
+  { key: 'span', label: 'Peak to low', type: 'text', sort: (ep) => ep.peak.date, firstDir: 'desc', required: true },
+  { key: 'depth', label: 'Depth', sort: (ep) => ep.depthPct, firstDir: 'asc' },
+  { key: 'down', label: 'Down', sort: (ep) => ep.sessionsDown, phoneHide: true },
+  { key: 'recovered', label: 'Recovered', sort: (ep) => (ep.ongoing || !ep.recovered ? null : ep.sessionsToRecover), firstDir: 'asc', title: 'Sorts by the sessions it took to win the peak back; those not yet recovered go last' },
+  { key: 'r3', label: '3 months on', sort: (ep) => ep.rally.find((x) => x.months === 3)?.returnPct ?? null, phoneHide: true, title: `The ${indexName}, 3 months after the low` },
+]
 
 const signClass = (sign) => (sign === 'up' ? styles.up : sign === 'down' ? styles.down : undefined)
 
@@ -138,24 +149,17 @@ function Detail({ ep, indexName, id }) {
   )
 }
 
-function Episodes({ ix, open, setOpen }) {
+function Episodes({ ix, open, setOpen, table }) {
   // Measured 2026-11-21 on a real screen: 507px with every column (a 462px panel scrolled it 58px
   // sideways), so it folds "Down" and "3 months on" from the 550 step down; both are in the open row.
+  const shows = table.shows
   return (
     <div className={styles.tableBox} data-fold="550">
       <table className={styles.table} data-testid="terminal-mkth-table"
-        aria-label={`Every decline of 10% or more in the ${ix.name}, newest first`}>
-        <thead>
-          <tr>
-            <th scope="col">Peak to low</th>
-            <th scope="col">Depth</th>
-            <th scope="col" className={styles.phoneHide}>Down</th>
-            <th scope="col">Recovered</th>
-            <th scope="col" className={styles.phoneHide} title={`The ${ix.name}, 3 months after the low`}>3 months on</th>
-          </tr>
-        </thead>
+        aria-label={`Every decline of 10% or more in the ${ix.name}, ${table.sort ? 'sorted by the column header' : 'newest first'}`}>
+        <PanelTableHead table={table} testId="terminal-mkth" />
         <tbody>
-          {ix.episodes.map((ep) => {
+          {table.apply(ix.episodes).map((ep) => {
             const isOpen = open === ep.id
             const rec = recoveryCell(ep)
             const r3 = rallyCell(ep, 3)
@@ -175,19 +179,19 @@ function Episodes({ ix, open, setOpen }) {
                       {kindText(ep.kind)}{ep.ongoing ? ', still below the peak' : ''}
                     </span>
                   </td>
-                  <td><span className={styles.down}>{changeText(ep.depthPct)}</span></td>
-                  <td className={styles.phoneHide}>{sessionsText(ep.sessionsDown)}</td>
-                  <td className={styles.phoneWrap} data-testid="terminal-mkth-recovered">
+                  {shows('depth') && <td><span className={styles.down}>{changeText(ep.depthPct)}</span></td>}
+                  {shows('down') && <td className={styles.phoneHide}>{sessionsText(ep.sessionsDown)}</td>}
+                  {shows('recovered') && <td className={styles.phoneWrap} data-testid="terminal-mkth-recovered">
                     {rec.main}
                     {rec.sub ? <><br /><span className={styles.muted}>{rec.sub}</span></> : null}
-                  </td>
-                  <td className={styles.phoneHide} data-kind={r3.kind}>
+                  </td>}
+                  {shows('r3') && <td className={styles.phoneHide} data-kind={r3.kind}>
                     {r3.kind === 'value' ? <span className={signClass(r3.sign)}>{r3.text}</span> : <span className={styles.muted}>not yet</span>}
-                  </td>
+                  </td>}
                 </tr>
                 {isOpen ? (
                   <tr className={own.detailRow}>
-                    <td colSpan={COLS} className={own.detailCell}><Detail ep={ep} indexName={ix.name} id={detailId} /></td>
+                    <td colSpan={table.visible.length} className={own.detailCell}><Detail ep={ep} indexName={ix.name} id={detailId} /></td>
                   </tr>
                 ) : null}
               </Fragment>
@@ -210,6 +214,9 @@ function MarketHistoryRead({ code, index, pick }) {
   if (wantPace !== pace) setPace(wantPace)
   const ok = !read.loading && !!read.body && view.state === 'ok'
   usePanelFreshness(ok ? panelAsOf(MKTH_SOURCE, view.dataThrough) : null)
+  const indexName = ok ? view.indexes[index]?.name : null
+  const columns = useMemo(() => mkthColumns(indexName || 'index'), [indexName])
+  const table = usePanelTable({ columns })
 
   const frame = (state, body) => (
     <div className={`${styles.wrap} ${inPanel ? styles.inPanel : ''}`} data-testid="terminal-mkth" data-state={state} data-index={index}>{body}</div>
@@ -252,6 +259,7 @@ function MarketHistoryRead({ code, index, pick }) {
         Index{' '}
         <Select value={index} onChange={(e) => pick(e.target.value)} options={INDEX_OPTIONS} className={styles.chip} data-testid="terminal-mkth-index" />
       </label>
+      {ix.state === 'ok' && ix.episodes.length ? <PanelColumns table={table} testId="terminal-mkth-columns" /> : null}
     </div>
   )
   const store = storeLine(view)
@@ -272,7 +280,7 @@ function MarketHistoryRead({ code, index, pick }) {
           {view.leaders.state === 'failed'
             ? <p className={styles.note} role="status" data-testid="terminal-mkth-leaders-failed">The leaders of each rally could not be worked out just now. The server tries again on its own a little later; the declines above stand.</p>
             : null}
-          {ix.episodes.length ? <Episodes ix={ix} open={open} setOpen={setOpen} /> : null}
+          {ix.episodes.length ? <Episodes ix={ix} open={open} setOpen={setOpen} table={table} /> : null}
         </>
       )}
       {view.definition ? <p className={styles.muted} data-testid="terminal-mkth-definition">{view.definition}</p> : null}

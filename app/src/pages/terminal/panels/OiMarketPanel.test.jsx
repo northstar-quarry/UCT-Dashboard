@@ -15,6 +15,7 @@ import { PANEL_IMPORTERS } from '../panels'
 import { ARG_KINDS, OI_VIEW_WORDS, applyArgs } from '../args'
 import { BY_CODE } from '../functions'
 import { writeBackCommand } from './commandWriteBack'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
 import {
   OI_VIEWS, OI_VIEW_ARG_WORDS, changeText, oiMarketCommandArgs, oiMarketCutNote, oiMarketRead, oiMarketUrl, parseOiView,
 } from './oiMarketModel'
@@ -33,13 +34,14 @@ const CONTRACTS = {
   rows: [{ contract: 'O:BBB261218C00050000', symbol: 'BBB', expiration: '2026-12-18', strike: 50, type: 'call', oi: 3000, prior_oi: 1000, change: 2000, change_pct: 200, volume: 9 }],
 }
 
-function renderPanel(props = {}) {
+function renderPanel(props = {}, { saved = null } = {}) {
   const api = { open: vi.fn(), run: vi.fn(), publish: vi.fn(), publishRows: vi.fn(), rerun: vi.fn() }
+  const body = saved ? <ViewHost saved={saved}><OiMarketPanel {...props} /></ViewHost> : <OiMarketPanel {...props} />
   const view = render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <PanelListContext.Provider value={api}>
         <TerminalPanelContext.Provider value={{ code: 'OIC', density: 'comfortable', inset: true }}>
-          <OiMarketPanel {...props} />
+          {body}
         </TerminalPanelContext.Provider>
       </PanelListContext.Provider>
     </SWRConfig>,
@@ -156,5 +158,32 @@ describe('OIC, the whole market', () => {
       await screen.findByTestId(wait)
       await expectNoAxeViolations(v.container)
     }
+  })
+})
+
+describe('OIC market sorts and picks columns, kept with the board (polish pass 2)', () => {
+  const firstCells = () => within(screen.getByTestId('terminal-oim-table')).getAllByRole('row').slice(1)
+    .map((r) => r.querySelector('td').textContent)
+  const headers = () => within(screen.getByTestId('terminal-oim-table')).getAllByRole('columnheader').map((h) => h.textContent)
+  it('the server order is the default; a header sorts; sort and hidden columns survive a remount', async () => {
+    jsonFetcher.mockResolvedValue(STOCKS)
+    const saved = savedView()
+    const { api } = renderPanel({}, { saved })
+    await screen.findByTestId('terminal-oim-table')
+    expect(firstCells()[0]).toContain('BBB')
+    expect(saved.view).toBeNull()
+    fireEvent.click(screen.getByTestId('terminal-oim-sort-contracts'))
+    fireEvent.click(screen.getByTestId('terminal-oim-sort-contracts'))
+    expect(firstCells()[0]).toContain('AAA')
+    expect(api.publishRows).toHaveBeenLastCalledWith(['$AAA', '$BBB'])
+    fireEvent.click(screen.getByTestId('terminal-oim-columns'))
+    fireEvent.click(screen.getByTestId('terminal-oim-columns-col-sides'))
+    cleanup()
+    jsonFetcher.mockResolvedValue(STOCKS)
+    renderPanel({}, { saved })
+    await screen.findByTestId('terminal-oim-table')
+    expect(firstCells()[0]).toContain('AAA')
+    expect(headers()).toEqual(['Symbol', 'Change', 'Open interest', 'Contracts▲'])
+    expect(screen.getByTestId('terminal-oim-table').getAttribute('aria-label')).toContain('sorted by the column header')
   })
 })

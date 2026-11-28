@@ -27,6 +27,7 @@ import { useId, useMemo, useState } from 'react'
 import {
   PanelSkeleton, PanelState, panelAsOf, useInTerminalPanel, usePanelFreshness,
 } from '../../../components/terminal'
+import { PanelColumns, PanelTableHead, usePanelTable } from '../../../components/terminal/PanelTable'
 import Select from '../../../components/ui/Select'
 import { canRetry, failureKind, failureText, useMarketRead } from './marketRead'
 import { usePanelWriteBack } from './commandWriteBack'
@@ -45,6 +46,24 @@ const RANGE_TITLE = `Where this net position sits between its lowest (0) and hig
 const FUNDS_TITLE = "The class traders watch most in the CFTC's finer reports: leveraged funds (Traders in Financial Futures) "
   + 'in financial markets, managed money (Disaggregated) in commodities. Its net position in contracts, the change on the week, and which class it is.'
 const ALL = ''
+
+/** Polish pass 2: the board's columns (components/terminal/PanelTable). The board's own order,
+ *  largest weekly move first (its size, either way: cotModel `sortBoard`), is the default and stays
+ *  it; a header click sorts the markets shown (Week's move then sorts by its sign), a third click
+ *  puts the board's order back. The per-market tables (trader classes, report history) keep their
+ *  fixed order: a handful of classes in the CFTC's order, and weeks in date order. */
+export const cotBoardColumns = (funds) => [
+  { key: 'market', label: 'Market', type: 'text', sort: (r) => r.name, required: true },
+  { key: 'large', label: 'Large specs, net', sort: (r) => r.largeSpecs?.net ?? null, thClass: styles.snugWrap,
+    title: "Net position of the CFTC's non-commercial traders, in contracts, and its change on the week" },
+  { key: 'comm', label: 'Commercials, net', sort: (r) => r.commercials?.net ?? null, thClass: styles.snugWrap, phoneHide: true,
+    title: "Net position of the CFTC's commercial traders, in contracts, and its change on the week" },
+  { key: 'move', label: "Week's move", sort: (r) => r.move ?? null, thClass: `${styles.phoneWrap} ${styles.snugWrap}`,
+    title: "The week's change in the large speculators' net position as a share of open interest. The list is sorted by its size." },
+  { key: 'range', label: '3-year range', sort: (r) => r.range ?? null, thClass: `${styles.phoneWrap} ${styles.snugWrap}`,
+    title: `Large speculators. ${RANGE_TITLE}` },
+  { key: 'funds', label: 'Funds, net', sort: (r) => funds?.cells?.[r.code]?.net ?? null, thClass: styles.snugWrap, phoneHide: true, title: FUNDS_TITLE },
+]
 
 /** A net position over its week's change: "+212.4K" and, under it, "+8.2K on the week". */
 function NetCell({ net, wow, testId, className }) {
@@ -89,6 +108,8 @@ function Board({ roster, code, pick, picker, unknown, wrap }) {
   // by trader type: one read for every market, never waited for (the legacy board draws without it)
   const finer = useMarketRead(COT_FINER_URL)
   const funds = useMemo(() => cotFinerBoard(finer.body), [finer.body])
+  const columns = useMemo(() => cotBoardColumns(funds), [funds])
+  const table = usePanelTable({ columns })
   usePanelFreshness(read.phase === 'ready' && dates.latest ? panelAsOf(COT_SOURCE, dates.latest, { dataClass: 'weekly' }) : null)
 
   if (read.phase !== 'ready') {
@@ -106,7 +127,8 @@ function Board({ roster, code, pick, picker, unknown, wrap }) {
   }
 
   const inGroup = roster.groups.find((g) => g.name === group)
-  const shown = inGroup ? built.rows.filter((r) => inGroup.codes.includes(r.code)) : built.rows
+  const shown = table.apply(inGroup ? built.rows.filter((r) => inGroup.codes.includes(r.code)) : built.rows)
+  const shows = table.shows
   // a funds figure from another week than its row's legacy figures is named once, under the controls
   const fundsOff = shown.filter((r) => funds.cells[r.code] && funds.cells[r.code].date !== r.date)
     .map((r) => `${r.name} (${r.code}), report of ${reportDay(funds.cells[r.code].date)}`)
@@ -131,6 +153,7 @@ function Board({ roster, code, pick, picker, unknown, wrap }) {
               data-testid={`terminal-cot-group-${g.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}>{g.label}</button>
           ))}
         </div>
+        <PanelColumns table={table} testId="terminal-cot-columns" />
       </div>
       {built.failed.length ? (
         <p className={styles.note} role="status" data-testid="terminal-cot-failed">
@@ -155,17 +178,8 @@ function Board({ roster, code, pick, picker, unknown, wrap }) {
       ) : null}
       <div className={styles.tableBox} data-fold="480">
         <table className={styles.table} data-testid="terminal-cot-board"
-          aria-label={`Futures positioning by market, ${inGroup ? inGroup.label : 'all markets'}, largest weekly move first`}>
-          <thead>
-            <tr>
-              <th scope="col">Market</th>
-              <th scope="col" className={styles.snugWrap} title="Net position of the CFTC's non-commercial traders, in contracts, and its change on the week">Large specs, net</th>
-              <th scope="col" className={`${styles.phoneHide} ${styles.snugWrap}`} title="Net position of the CFTC's commercial traders, in contracts, and its change on the week">Commercials, net</th>
-              <th scope="col" className={`${styles.phoneWrap} ${styles.snugWrap}`} title="The week's change in the large speculators' net position as a share of open interest. The list is sorted by its size.">Week&apos;s move</th>
-              <th scope="col" className={`${styles.phoneWrap} ${styles.snugWrap}`} title={`Large speculators. ${RANGE_TITLE}`}>3-year range</th>
-              <th scope="col" className={`${styles.phoneHide} ${styles.snugWrap}`} title={FUNDS_TITLE}>Funds, net</th>
-            </tr>
-          </thead>
+          aria-label={`Futures positioning by market, ${inGroup ? inGroup.label : 'all markets'}, ${table.sort ? 'sorted by the column header' : 'largest weekly move first'}`}>
+          <PanelTableHead table={table} testId="terminal-cot-board" />
           <tbody>
             {shown.map((r) => (
               <tr key={r.code} data-testid="terminal-cot-board-row" data-code={r.code}>
@@ -175,16 +189,16 @@ function Board({ roster, code, pick, picker, unknown, wrap }) {
                   <br />
                   <span className={styles.muted}>{r.code}{r.date < dates.latest ? `, report of ${reportDay(r.date)}` : ''}</span>
                 </td>
-                <NetCell net={r.largeSpecs.net} wow={r.largeSpecs.wow} testId="terminal-cot-board-large" className={`${styles.phoneWrap} ${styles.snugWrap}`} />
-                <NetCell net={r.commercials.net} wow={r.commercials.wow} testId="terminal-cot-board-comm" className={`${styles.phoneHide} ${styles.snugWrap}`} />
-                <td data-testid="terminal-cot-board-move">
+                {shows('large') && <NetCell net={r.largeSpecs.net} wow={r.largeSpecs.wow} testId="terminal-cot-board-large" className={`${styles.phoneWrap} ${styles.snugWrap}`} />}
+                {shows('comm') && <NetCell net={r.commercials.net} wow={r.commercials.wow} testId="terminal-cot-board-comm" className={`${styles.phoneHide} ${styles.snugWrap}`} />}
+                {shows('move') && <td data-testid="terminal-cot-board-move">
                   {r.move == null ? <span className={styles.muted} title="No earlier report to measure the week against">n/a</span>
                     : <span className={signClass(r.move)}>{shareText(r.move)}</span>}
-                </td>
-                <td data-testid="terminal-cot-board-range" title={r.range == null ? rangeWhy(r.weeks) : RANGE_TITLE}>
+                </td>}
+                {shows('range') && <td data-testid="terminal-cot-board-range" title={r.range == null ? rangeWhy(r.weeks) : RANGE_TITLE}>
                   {r.range == null ? <span className={styles.muted}>n/a</span> : rangeText(r.range)}
-                </td>
-                <FundsCell finer={finer} funds={funds} code={r.code} date={r.date} />
+                </td>}
+                {shows('funds') && <FundsCell finer={finer} funds={funds} code={r.code} date={r.date} />}
               </tr>
             ))}
           </tbody>

@@ -11435,10 +11435,30 @@ async def lifespan(app: FastAPI):
                 from api.routers import rs_ranking as _rsl_w
                 print(f"[scheduler] RS list bytes warm: {_rsl_w.warm_body()}")
 
+            # Polish pass 2 (2026-11-28): the three market lists that started cold after a deploy. FTD's list from the
+            # local SEC store (`ftd_dataset.warm`, 780 s), OIC's from the options log's two screen files
+            # (`oi_market.warm`, 840 s; it waits on the scheduler's thread, bounded, for the pair build it needs), and
+            # the default INS list (`insider.warm`, 960 s; at most the bounded vendor pages its first open would ask
+            # for, never the 30- / 90-day or sales builds). Each a no-op when switched off or already held.
+            def _ftd_market_warm_job():
+                from api.services import ftd_dataset as _ftd_w
+                print(f"[scheduler] FTD market list warm: {_ftd_w.warm()}")
+
+            def _oi_market_warm_job():
+                from api.services.options_analytics import oi_market as _oim_w
+                print(f"[scheduler] OIC market list warm: {_oim_w.warm()}")
+
+            def _insider_market_warm_job():
+                from api.services import insider as _ins_w
+                print(f"[scheduler] INS market list warm: {_ins_w.warm()}")
+
             from datetime import datetime as _tw_dt, timedelta as _tw_td
             from api.services.research import iv_history as _tw_ivh
             from api.services import fed_watch as _tw_fed
             from api.routers import rs_ranking as _tw_rsl
+            from api.services import ftd_dataset as _tw_ftd
+            from api.services.options_analytics import oi_market as _tw_oim
+            from api.services import insider as _tw_ins
             _scheduler.add_job(
                 _iv_history_warm_job, trigger="date",
                 run_date=_tw_dt.now(_ET) + _tw_td(seconds=_tw_ivh.WARM_BOOT_DELAY_S),
@@ -11454,8 +11474,24 @@ async def lifespan(app: FastAPI):
                 run_date=_tw_dt.now(_ET) + _tw_td(seconds=_tw_rsl.WARM_BOOT_DELAY_S),
                 id="rs_rankings_body_warm_boot", max_instances=1, replace_existing=True, misfire_grace_time=3600,
             )
+            _scheduler.add_job(
+                _ftd_market_warm_job, trigger="date",
+                run_date=_tw_dt.now(_ET) + _tw_td(seconds=_tw_ftd.WARM_BOOT_DELAY_S),
+                id="ftd_market_warm_boot", max_instances=1, replace_existing=True, misfire_grace_time=3600,
+            )
+            _scheduler.add_job(
+                _oi_market_warm_job, trigger="date",
+                run_date=_tw_dt.now(_ET) + _tw_td(seconds=_tw_oim.WARM_BOOT_DELAY_S),
+                id="oi_market_warm_boot", max_instances=1, replace_existing=True, misfire_grace_time=3600,
+            )
+            _scheduler.add_job(
+                _insider_market_warm_job, trigger="date",
+                run_date=_tw_dt.now(_ET) + _tw_td(seconds=_tw_ins.WARM_BOOT_DELAY_S),
+                id="insider_market_warm_boot", max_instances=1, replace_existing=True, misfire_grace_time=3600,
+            )
             print(f"[startup] terminal warms scheduled -- IVH {_tw_ivh.WARM_BOOT_DELAY_S}s, FED "
-                  f"{_tw_fed.WARM_BOOT_DELAY_S}s, RSL {_tw_rsl.WARM_BOOT_DELAY_S}s after boot")
+                  f"{_tw_fed.WARM_BOOT_DELAY_S}s, RSL {_tw_rsl.WARM_BOOT_DELAY_S}s, FTD {_tw_ftd.WARM_BOOT_DELAY_S}s, "
+                  f"OIC {_tw_oim.WARM_BOOT_DELAY_S}s, INS {_tw_ins.WARM_BOOT_DELAY_S}s after boot")
         except Exception as e:
             print(f"[startup] terminal warm registration failed (non-fatal): {e}")
 

@@ -24,6 +24,7 @@
 import { useMemo, useState } from 'react'
 import { PanelCommand, PanelSkeleton, PanelState, panelAsOf, useInTerminalPanel, usePanelFreshness } from '../../../components/terminal'
 import usePanelView from '../../../components/terminal/usePanelView'
+import { PanelColumns, PanelTableHead, usePanelTable } from '../../../components/terminal/PanelTable'
 import { formatTimeEt } from '../../../lib/presentation/presentationPrimitives'
 import { todayIso } from '../../calendar/earningsModalRow'
 import { dayWords } from './ipoCalendarModel'
@@ -98,43 +99,65 @@ function UpcomingTable({ days, today, count }) {
   )
 }
 
-function ResultsTable({ days, today, count }) {
+/** Polish pass 2: the results table's columns (components/terminal/PanelTable). The Treasury's own
+ *  order, newest auction day first under a line per day, is the default and stays it (a calendar of
+ *  sales). A header click sorts the results shown in one list (each row then names its auction day);
+ *  a third click puts the days back. The upcoming table stays in calendar order: it has no figure
+ *  to sort by, only days. */
+export const AUCT_RESULT_COLUMNS = Object.freeze([
+  { key: 'security', label: 'Security', type: 'text', sort: (r) => securityWords(r), required: true },
+  { key: 'result', label: 'Result', sort: (r) => r.rate ?? null, title: 'The highest yield, rate or discount margin the auction accepted, in percent' },
+  { key: 'cover', label: 'Cover', sort: (r) => r.cover ?? null, title: 'Bid-to-cover: the amount bid for, divided by the amount sold' },
+  { key: 'indirect', label: 'Indirect', sort: (r) => r.bidders?.indirect?.share ?? null, title: "Indirect bidders' share of the competitive award, in percent" },
+  { key: 'direct', label: 'Direct', sort: (r) => r.bidders?.direct?.share ?? null, phoneHide: true, title: "Direct bidders' share of the competitive award, in percent" },
+  { key: 'dealers', label: 'Dealers', sort: (r) => r.bidders?.dealers?.share ?? null, phoneHide: true, title: "Primary dealers' share of the competitive award, in percent" },
+])
+
+function ResultRow({ r, shows, today = null }) {
+  const kind = rateKindWords(r.rateKind)
+  return (
+    <tr data-testid="terminal-auct-result-row" data-kind={r.rateKind || 'none'}>
+      {today ? (
+        <td className={styles.wrapCell}>
+          {securityWords(r)}
+          <br />
+          <span className={styles.muted}>Auctioned {dayWords(r.auctionDate)}{r.auctionDate === today ? ' (today)' : ''}</span>
+        </td>
+      ) : <Security row={r} />}
+      {shows('result') && (r.rate == null ? <td className={styles.muted}>{NO_FIGURE}</td> : (
+        <td>
+          {rateWords(r.rate)}
+          <br />
+          <span className={styles.muted}>{kind}</span>
+        </td>
+      ))}
+      {shows('cover') && <Fig words={coverWords(r.cover)} />}
+      {shows('indirect') && <Fig words={shareWords(r.bidders?.indirect.share)} />}
+      {shows('direct') && <Fig words={shareWords(r.bidders?.direct.share)} className={styles.phoneHide} />}
+      {shows('dealers') && <Fig words={shareWords(r.bidders?.dealers.share)} className={styles.phoneHide} />}
+    </tr>
+  )
+}
+
+const rowKey = (r) => `${r.cusip || ''} ${r.type} ${r.term || ''} ${r.auctionDate}`
+
+function ResultsTable({ days, today, count, table }) {
+  const span = table.visible.length
+  const sorted = table.sort ? table.apply(days.flatMap((d) => d.rows)) : null
   return (
     <div className={styles.tableBox}>
-      <table className={styles.table} data-testid="terminal-auct-results" aria-label={`Treasury auction results, newest day first, ${count} ${count === 1 ? 'auction' : 'auctions'}`}>
+      <table className={styles.table} data-testid="terminal-auct-results"
+        aria-label={`Treasury auction results, ${table.sort ? 'sorted by the column header' : 'newest day first'}, ${count} ${count === 1 ? 'auction' : 'auctions'}`}>
         <caption className={styles.caption}>Results</caption>
-        <thead>
-          <tr>
-            <th scope="col">Security</th>
-            <th scope="col" title="The highest yield, rate or discount margin the auction accepted, in percent">Result</th>
-            <th scope="col" title="Bid-to-cover: the amount bid for, divided by the amount sold">Cover</th>
-            <th scope="col" title="Indirect bidders' share of the competitive award, in percent">Indirect</th>
-            <th scope="col" className={styles.phoneHide} title="Direct bidders' share of the competitive award, in percent">Direct</th>
-            <th scope="col" className={styles.phoneHide} title="Primary dealers' share of the competitive award, in percent">Dealers</th>
-          </tr>
-        </thead>
-        {days.map((d) => (
+        <PanelTableHead table={table} testId="terminal-auct-results" />
+        {sorted ? (
+          <tbody data-testid="terminal-auct-results-sorted">
+            {sorted.map((r) => <ResultRow key={rowKey(r)} r={r} shows={table.shows} today={today} />)}
+          </tbody>
+        ) : days.map((d) => (
           <tbody key={d.date} data-testid={`terminal-auct-results-day-${d.date}`}>
-            <DayHead date={d.date} today={today} span={6} />
-            {d.rows.map((r) => {
-              const kind = rateKindWords(r.rateKind)
-              return (
-                <tr key={`${r.cusip || ''} ${r.type} ${r.term || ''}`} data-testid="terminal-auct-result-row" data-kind={r.rateKind || 'none'}>
-                  <Security row={r} />
-                  {r.rate == null ? <td className={styles.muted}>{NO_FIGURE}</td> : (
-                    <td>
-                      {rateWords(r.rate)}
-                      <br />
-                      <span className={styles.muted}>{kind}</span>
-                    </td>
-                  )}
-                  <Fig words={coverWords(r.cover)} />
-                  <Fig words={shareWords(r.bidders?.indirect.share)} />
-                  <Fig words={shareWords(r.bidders?.direct.share)} className={styles.phoneHide} />
-                  <Fig words={shareWords(r.bidders?.dealers.share)} className={styles.phoneHide} />
-                </tr>
-              )
-            })}
+            <DayHead date={d.date} today={today} span={span} />
+            {d.rows.map((r) => <ResultRow key={rowKey(r)} r={r} shows={table.shows} />)}
           </tbody>
         ))}
       </table>
@@ -173,6 +196,7 @@ function Auctions({ code, inPanel }) {
   const read = useMarketRead(AUCT_URL, { refreshInterval: pace })
   const full = useMemo(() => auctionsRead(read.body), [read.body])
   const view = useMemo(() => auctionsOfKind(full, kind), [full, kind])
+  const table = usePanelTable({ columns: AUCT_RESULT_COLUMNS })
   // The pace follows the server's own word (adjusted during render from the last answer).
   const wantPace = view.state === 'computing' ? COMPUTING_POLL_MS : HELD_POLL_MS
   if (wantPace !== pace) setPace(wantPace)
@@ -240,6 +264,7 @@ function Auctions({ code, inPanel }) {
             data-testid={`terminal-auct-kind-${k}`}>{spec.chip}</button>
         ))}
       </div>
+      {view.resultCount ? <PanelColumns table={table} testId="terminal-auct-columns" label="Result columns" /> : null}
     </div>
   )
   if (kind !== DEFAULT_AUCT_KIND && !view.upcomingCount && !view.resultCount) {
@@ -268,7 +293,7 @@ function Auctions({ code, inPanel }) {
           : 'The Treasury lists no auction from today on. That is its list, not a failed read.'}</p>}
       {view.resultCount ? (
         <>
-          <ResultsTable days={results} today={today} count={view.resultCount} />
+          <ResultsTable days={results} today={today} count={view.resultCount} table={table} />
           {view.resultCount > AUCT_RESULTS_SHOWN ? (
             <div className={styles.toolbar}>
               <button type="button" className={styles.chip} aria-pressed={all} onClick={() => setAll((v) => !v)} data-testid="terminal-auct-more">

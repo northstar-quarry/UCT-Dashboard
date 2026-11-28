@@ -23,6 +23,7 @@ import { PanelFreshnessContext, PanelListContext, TerminalPanelContext } from '.
 import SetupHistoryPanel, { SETH_CODE, SETH_SOURCE, SETH_URL } from './SetupHistoryPanel'
 import { HINDSIGHT, setupHistoryAnswer, setupStockAnswer } from './__fixtures__/setupHistoryFixture'
 import { colourLiteralsIn } from '../__tests__/themeScope'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
 const fail = (status, extra = {}) => Object.assign(new Error(`http ${status}`), { status }, extra)
@@ -38,8 +39,9 @@ function serve(map) {
 }
 const asked = () => [...new Set(jsonFetcher.mock.calls.map(([u]) => u))]
 
-function renderPanel({ sym, view, setFreshness = vi.fn(), code = null, rerun = vi.fn(), run = vi.fn() } = {}) {
-  const body = <SetupHistoryPanel sym={sym} view={view} />
+function renderPanel({ sym, view, setFreshness = vi.fn(), code = null, rerun = vi.fn(), run = vi.fn(), saved = null } = {}) {
+  const panel = <SetupHistoryPanel sym={sym} view={view} />
+  const body = saved ? <ViewHost saved={saved}>{panel}</ViewHost> : panel
   const out = render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <PanelFreshnessContext.Provider value={setFreshness}>
@@ -307,5 +309,51 @@ describe('SETH rails', () => {
     expect(src).toContain('useMarketRead(')
     expect(src).toContain('usePanelFreshness(')
     expect(src).not.toMatch(/setInterval|setTimeout|fetch\(/)
+  })
+})
+
+describe('SETH sorts and picks columns, kept with the board (polish pass 2)', () => {
+  const phases = (setup) => within(setup).getAllByTestId('terminal-seth-group').map((r) => r.getAttribute('data-phase'))
+  const nOf = (setup) => within(setup).getAllByTestId('terminal-seth-n').map((td) => Number(td.textContent.split('of')[0].replace(/,/g, '')))
+  it('the phase sequence is the default; a header sorts every setup table; sort and hidden columns survive a remount', async () => {
+    serve({ [SETH_URL]: setupHistoryAnswer() })
+    const saved = savedView()
+    renderPanel({ saved })
+    let first = (await screen.findAllByTestId('terminal-seth-setup'))[0]
+    expect(phases(first)).toEqual(['correction', 'after_low', 'uptrend', 'all'])
+    expect(saved.view).toBeNull()
+    fireEvent.click(within(first).getByTestId('terminal-seth-breakout-sort-n'))
+    const ns = nOf(first)
+    expect(ns).toEqual([...ns].sort((a, b) => b - a))
+    const sorted = phases(first)
+    expect(sorted).not.toEqual(['correction', 'after_low', 'uptrend', 'all'])
+    fireEvent.click(screen.getByTestId('terminal-seth-columns'))
+    expect(screen.getByTestId('terminal-seth-columns-col-phase').disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('terminal-seth-columns-col-range'))
+    cleanup()
+    serve({ [SETH_URL]: setupHistoryAnswer() })
+    renderPanel({ saved })
+    first = (await screen.findAllByTestId('terminal-seth-setup'))[0]
+    expect(phases(first)).toEqual(sorted)
+    expect(within(first).queryAllByTestId('terminal-seth-range')).toHaveLength(0)
+    expect(within(first).getAllByRole('columnheader').map((h) => h.textContent)).not.toContain('Worst / best')
+    expect(within(first).getByTestId('terminal-seth-table').getAttribute('aria-label')).toContain('sorted by the column header')
+  })
+
+  it("one stock's signals: newest first is the default; a header sorts; the sort survives a remount", async () => {
+    serve({ [STOCK_URL]: setupStockAnswer() })
+    const saved = savedView()
+    renderPanel({ sym: 'qzsa', saved })
+    let rows = await screen.findAllByTestId('terminal-seth-signal')
+    expect(rows.map((r) => r.getAttribute('data-setup'))).toEqual(['breakout', 'pullback_21ema', 'gap_up', 'reclaim_50'])
+    fireEvent.click(screen.getByTestId('terminal-seth-signals-sort-setup'))
+    const names = screen.getAllByTestId('terminal-seth-signal').map((r) => r.querySelectorAll('td')[1].textContent)
+    expect(names).toEqual([...names].sort())
+    const order = screen.getAllByTestId('terminal-seth-signal').map((r) => r.getAttribute('data-setup'))
+    cleanup()
+    serve({ [STOCK_URL]: setupStockAnswer() })
+    renderPanel({ sym: 'qzsa', saved })
+    rows = await screen.findAllByTestId('terminal-seth-signal')
+    expect(rows.map((r) => r.getAttribute('data-setup'))).toEqual(order)
   })
 })
