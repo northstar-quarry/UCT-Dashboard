@@ -46,7 +46,10 @@ import re
 import sys
 from datetime import datetime, timedelta, timezone
 
-ORDER = ['INVALID', 'EARLIEST_BARS', 'NO_DATA', 'PROFILED', 'WRONG_CHART', 'BLANK', 'SHORT_PAINT', 'VISIBLE_CHANGE', 'LONE_CHART', 'STALE', 'CLOSE_MISMATCH', 'OVER_30MS']
+ORDER = ['INVALID', 'EARLIEST_BARS', 'NO_DATA', 'PROFILED', 'NO_MOVE', 'WRONG_CHART', 'BLANK', 'SHORT_PAINT', 'VISIBLE_CHANGE', 'LONE_CHART', 'STALE', 'CLOSE_MISMATCH', 'OVER_30MS']
+#: (2026-11-28) NO_MOVE: an arrow press whose selected row is the previous press's: the board never moved (A/B 46185601354:
+#: a click on a hidden board's list left 12 presses on one symbol, graded fast). A failure: nothing was switched.
+ARROW_DIRS = ('ArrowDown', 'ArrowUp')
 #: (2026-11-28) CLOSE_MISMATCH: the board's charts that end on the switch's symbol disagree on its developing close by more
 #: than this fraction. Every developing bar (D, W, M, intraday) closes at the symbol's last price, so they must agree; on the
 #: 11-28 sweep the W+M board's M closed two weeks behind its W on every press (NTRS 169.35 vs 177.67) and nothing flagged it.
@@ -450,8 +453,14 @@ def grade_dir(d: str, opts: dict, root: str = '.', exp: dict | None = None, cold
         reused = {str(x).upper() for x in (ft.get('reused') or [])}
         wide = {str(x).upper() for x in (ft.get('wide') or [])}
         first = set()
+        prev_sym = None
         for p in sorted(raw, key=lambda q: q.get('key') or 0):
             r = grade_switch(p, rec, tfs, exp)
+            if p.get('dir') in ARROW_DIRS:
+                cur = str(p.get('sym') or '').upper() or None
+                if cur is not None and cur == prev_sym:
+                    r['flags'] = sorted(set(r.get('flags') or []) | {'NO_MOVE'}, key=lambda f: ORDER.index(f) if f in ORDER else 99)
+                prev_sym = cur
             mark_pass(r, rec, p)
             r['pass'] = run_base(n)   # an A/B run's '<pass>@<k>' grades as its pass
             r['tickers'] = ticker_class(r.get('sym'), planned, reused, first)
@@ -949,6 +958,17 @@ def self_check() -> None:
         assert ru and nu and rv and ru['switches'] == 1 and ru['p100'] == 12 and nu['switches'] == 1 and rv['switches'] == 2, gd['rows']
         assert table(gd).index('TICKERS never-used') < table(gd).index('BOARD def dd'), 'the ticker split is not at the top of the table'
         assert 'TICKERS never-used outside-cap' not in gd['rows'] and 'TICKERS reused outside-cap' not in gd['rows'], 'a row for names nobody tagged'
+    # (2026-11-28) NO_MOVE: an arrow press whose selected row is the previous press's (the board never moved) fails; a
+    # press that moved does not
+    with tempfile.TemporaryDirectory() as td:
+        stuck = {**clean, 'i': 1, 'key': 3000, 'frames': [{**f, 't': f['t'] + 2000} for f in clean['frames']]}
+        moved2 = {**stuck, 'i': 2, 'key': 5000, 'sym': 'CCC', 'frames': [fr(4990, 'BBB', 20), fr(5012, 'CCC', 30), fr(5029, 'CCC', 30)]}
+        json.dump({'flips': [], 'freshTickers': {}, 'tf': 'D'}, open(os.path.join(td, 'COV-def-dd-arrows.json'), 'w'))
+        json.dump([clean, stuck, moved2], open(os.path.join(td, 'COV-def-dd-arrows.jump.json'), 'w'))
+        gm = grade_dir(td, {'expect-day': '2026-11-27'})
+        flags_by_press = [r['flags'] for r in sorted(gm['results'], key=lambda r: r.get('press', 0))]
+        assert 'NO_MOVE' not in flags_by_press[0] and 'NO_MOVE' in flags_by_press[1] and 'NO_MOVE' not in flags_by_press[2], flags_by_press
+        assert gm['rows']['BOARD def dd']['failed'] >= 1, gm['rows']['BOARD def dd']
     # a name from outside the cap universe (the ledger's wide pool) counts in its own row too, beside its never-used row
     with tempfile.TemporaryDirectory() as td:
         json.dump({'flips': [], 'freshTickers': {'list': ['BBB'], 'reused': [], 'wide': ['BBB']}, 'tf': 'D'}, open(os.path.join(td, 'COV-def-dd-arrows.json'), 'w'))
@@ -977,7 +997,7 @@ def self_check() -> None:
         json.dump(hb, open(os.path.join(td, 'P.health.json'), 'w'))
         tb = table(grade_dir(td, {'expect-day': '2026-11-27'}))
         assert '- P: API 93b68df463 | FRONT 271b53f2d2 -> 7ddc3190ad (assets/index-A.js -> assets/index-B.js) | A DEPLOY LANDED (front)' in tb, tb
-    print('grade self-check: ok (http 429/503 counted; A/B table; only the first run of an A/B pass cold; API + FRONT builds per pass; reused / never-used split; clean / late / visible change / stale / old-chart tick / late header / no pre-key frame / prefix pair / timeframe presses told apart)')
+    print('grade self-check: ok (NO_MOVE; http 429/503 counted; A/B table; only the first run of an A/B pass cold; API + FRONT builds per pass; reused / never-used split; clean / late / visible change / stale / old-chart tick / late header / no pre-key frame / prefix pair / timeframe presses told apart)')
 
 
 def main() -> int:
