@@ -103,8 +103,16 @@ def _unavailable(out, kind, note):
 
 
 # ── invented worlds, each held by its own service ─────────────────────────────────────────────────────────────────
-TODAY = datetime.now(VOL._ET).date()
-EXPS = [(TODAY + timedelta(days=d)).isoformat() for d in (10, 40, 75)]
+EXPS: list = []                                                                 # filled per test from the clock (`_exps` fixture)
+
+
+@pytest.fixture(autouse=True)
+def _exps():
+    """The three listed expirations, from the clock read INSIDE the test (never at import)."""
+    today = datetime.now(VOL._ET).date()
+    EXPS[:] = [(today + timedelta(days=d)).isoformat() for d in (10, 40, 75)]
+    yield
+    EXPS.clear()
 
 
 def _chain(exp, spot=100.0):
