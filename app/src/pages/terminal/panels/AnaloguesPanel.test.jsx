@@ -21,6 +21,7 @@ import { PanelFreshnessContext, PanelListContext, TerminalPanelContext } from '.
 import AnaloguesPanel from './AnaloguesPanel'
 import { ANLG_CODE, ANLG_POLL_MS, ANLG_RECORD_LINE, ANLG_SOURCE, anlgUrl } from './analoguesModel'
 import { colourLiteralsIn } from '../__tests__/themeScope'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
 const URL = '/api/breadth-monitor/analogues?top_n=5'
@@ -57,14 +58,15 @@ function Revalidator() {
   return null
 }
 
-function renderPanel(props = {}, { rerun = vi.fn(), setFreshness = vi.fn(), open = vi.fn(), code = null } = {}) {
+function renderPanel(props = {}, { rerun = vi.fn(), setFreshness = vi.fn(), open = vi.fn(), code = null, saved = null } = {}) {
+  const host = (el) => (saved ? <ViewHost saved={saved}>{el}</ViewHost> : el)
   const tree = (p) => (
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <Revalidator />
       <PanelFreshnessContext.Provider value={setFreshness}>
         <PanelListContext.Provider value={{ open, run: vi.fn(), rerun, publish: vi.fn(), publishRows: vi.fn() }}>
-          {code ? <TerminalPanelContext.Provider value={{ code, density: 'comfortable', inset: true }}><AnaloguesPanel {...p} /></TerminalPanelContext.Provider>
-            : <AnaloguesPanel {...p} />}
+          {code ? <TerminalPanelContext.Provider value={{ code, density: 'comfortable', inset: true }}>{host(<AnaloguesPanel {...p} />)}</TerminalPanelContext.Provider>
+            : host(<AnaloguesPanel {...p} />)}
         </PanelListContext.Provider>
       </PanelFreshnessContext.Provider>
     </SWRConfig>
@@ -395,5 +397,30 @@ describe('ANLG accessibility', () => {
     renderPanel()
     await screen.findByTestId('terminal-anlg-error')
     await expectNoAxeViolations(document.body.firstElementChild)
+  })
+})
+
+describe('ANLG sorts and picks columns, kept with the board (polish pass 2)', () => {
+  const dates = () => rows().map((r) => r.getAttribute('data-date'))
+  const heads = () => within(screen.getByTestId('terminal-anlg-table')).getAllByRole('columnheader').map((h) => h.textContent)
+  it('closest first is the default; a window sorts with unreached ones at the bottom; sort and hidden columns survive a remount', async () => {
+    serve({ [URL]: answer(FIVE) })
+    const saved = savedView()
+    renderPanel({}, { saved })
+    await screen.findByTestId('terminal-anlg-table')
+    expect(dates()).toEqual(['2025-03-04', '2024-09-12', '2026-10-21', '2026-11-03', '2025-06-18'])
+    fireEvent.click(screen.getByTestId('terminal-anlg-sort-fwd_5d'))
+    expect(dates()).toEqual(['2025-03-04', '2026-10-21', '2026-11-03', '2024-09-12', '2025-06-18'])
+    fireEvent.click(screen.getByTestId('terminal-anlg-columns'))
+    expect(screen.getByTestId('terminal-anlg-columns-col-session').disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('terminal-anlg-columns-col-fwd_20d'))
+    expect(heads()).toEqual(['Session', '5 days\u25bc', '10 days', '60 days'])
+    cleanup()
+    serve({ [URL]: answer(FIVE) })
+    renderPanel({}, { saved })
+    await screen.findByTestId('terminal-anlg-table')
+    expect(dates()).toEqual(['2025-03-04', '2026-10-21', '2026-11-03', '2024-09-12', '2025-06-18'])
+    expect(heads()).toEqual(['Session', '5 days\u25bc', '10 days', '60 days'])
+    expect(screen.getByTestId('terminal-anlg-table').getAttribute('aria-label')).toContain('sorted by the column header')
   })
 })

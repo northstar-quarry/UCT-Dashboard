@@ -29,6 +29,7 @@ import CotPanel from './CotPanel'
 import { COT_CODE, COT_SOURCE, COT_WEEKLY_LINE, COT_WORDS } from './cotModel'
 import { clearCotBoardCache } from './useCotBoard'
 import { colourLiteralsIn } from '../__tests__/themeScope'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
 const SYMBOLS_URL = '/api/cot/symbols'
@@ -133,14 +134,15 @@ function Revalidator() {
   return null
 }
 
-function renderPanel(props = {}, { rerun = vi.fn(), setFreshness = vi.fn(), code = null } = {}) {
+function renderPanel(props = {}, { rerun = vi.fn(), setFreshness = vi.fn(), code = null, saved = null } = {}) {
+  const hosted = (el) => (saved ? <ViewHost saved={saved}>{el}</ViewHost> : el)
   const tree = (p) => (
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <Revalidator />
       <PanelFreshnessContext.Provider value={setFreshness}>
         <PanelListContext.Provider value={{ open: vi.fn(), run: vi.fn(), rerun, publish: vi.fn(), publishRows: vi.fn() }}>
-          {code ? <TerminalPanelContext.Provider value={{ code, density: 'comfortable', inset: true }}><CotPanel {...p} /></TerminalPanelContext.Provider>
-            : <CotPanel {...p} />}
+          {hosted(code ? <TerminalPanelContext.Provider value={{ code, density: 'comfortable', inset: true }}><CotPanel {...p} /></TerminalPanelContext.Provider>
+            : <CotPanel {...p} />)}
         </PanelListContext.Provider>
       </PanelFreshnessContext.Provider>
     </SWRConfig>
@@ -831,5 +833,35 @@ describe('COT accessibility', () => {
     renderPanel()
     await screen.findByTestId('terminal-cot-error')
     await expectNoAxeViolations(document.body.firstElementChild)
+  })
+})
+
+describe('COT board sorts and picks columns, kept with the board (polish pass 2)', () => {
+  const heads = () => within(screen.getByTestId('terminal-cot-board')).getAllByRole('columnheader').map((h) => h.textContent)
+  const names = () => boardRows().map((r) => r.querySelector('td button').textContent)
+  it('largest weekly move first is the default; a header sorts; sort and hidden columns survive a remount', async () => {
+    serve(ALL)
+    const saved = savedView()
+    renderPanel({}, { saved })
+    await screen.findByTestId('terminal-cot-board')
+    expect(boardCodes()).toEqual(['GC', 'CL', 'NQ', 'ES', 'SI', 'ZN'])
+    expect(saved.view).toBeNull()
+    fireEvent.click(screen.getByTestId('terminal-cot-board-sort-market'))
+    const byName = [...names()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    expect(names()).toEqual(byName)
+    const order = boardCodes()
+    expect(order).not.toEqual(['GC', 'CL', 'NQ', 'ES', 'SI', 'ZN'])
+    fireEvent.click(screen.getByTestId('terminal-cot-columns'))
+    expect(screen.getByTestId('terminal-cot-columns-col-market').disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('terminal-cot-columns-col-comm'))
+    expect(heads()).not.toContain('Commercials, net')
+    cleanup()
+    clearCotBoardCache()
+    serve(ALL)
+    renderPanel({}, { saved })
+    await screen.findByTestId('terminal-cot-board')
+    expect(boardCodes()).toEqual(order)
+    expect(heads()).toEqual(['Market▲', 'Large specs, net', "Week's move", '3-year range', 'Funds, net'])
+    expect(screen.getByTestId('terminal-cot-board').getAttribute('aria-label')).toContain('sorted by the column header')
   })
 })

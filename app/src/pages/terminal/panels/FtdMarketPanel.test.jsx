@@ -12,6 +12,7 @@ import { PanelListContext, TerminalPanelContext } from '../../../components/term
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 import FtdMarketPanel from './FtdMarketPanel'
 import { PANEL_IMPORTERS } from '../panels'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
 import { ftdCommandArgs, ftdCutNote, ftdMarketRead, ftdMarketUrl, normFtdRank, parseFtdRank } from './ftdMarketModel'
 
 const pt = (d, q, px) => ({ settle_date: d, quantity: q, price: px, value: px == null ? null : q * px })
@@ -25,13 +26,14 @@ const BODY = (over = {}) => ({
   ...over,
 })
 
-function renderPanel(props = {}) {
+function renderPanel(props = {}, { saved = null } = {}) {
   const api = { open: vi.fn(), run: vi.fn(), publish: vi.fn(), publishRows: vi.fn(), rerun: vi.fn() }
+  const body = saved ? <ViewHost saved={saved}><FtdMarketPanel {...props} /></ViewHost> : <FtdMarketPanel {...props} />
   const view = render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <PanelListContext.Provider value={api}>
         <TerminalPanelContext.Provider value={{ code: 'FTD', density: 'comfortable', inset: true }}>
-          <FtdMarketPanel {...props} />
+          {body}
         </TerminalPanelContext.Provider>
       </PanelListContext.Provider>
     </SWRConfig>,
@@ -135,5 +137,60 @@ describe('FTD, the whole market', () => {
     const b = renderPanel()
     await screen.findByTestId('terminal-ftdm-none-read')
     await expectNoAxeViolations(b.container)
+  })
+})
+
+describe('FTD sorts and picks columns, kept with the board (polish pass 2)', () => {
+  const syms = () => within(screen.getByTestId('terminal-ftdm-table')).getAllByRole('row').slice(1)
+    .map((r) => r.getAttribute('data-testid').replace('terminal-ftdm-row-', ''))
+  const headers = () => within(screen.getByTestId('terminal-ftdm-table')).getAllByRole('columnheader').map((h) => h.textContent)
+  it('the SEC rank is the default; a header sorts, the row numbers follow; sort and hidden columns survive a remount', async () => {
+    jsonFetcher.mockResolvedValue(BODY())
+    const saved = savedView()
+    const { api } = renderPanel({}, { saved })
+    await screen.findByTestId('terminal-ftdm-table')
+    expect(syms()).toEqual(['ZBIG', 'ZNOP'])
+    expect(saved.view).toBeNull()
+    fireEvent.click(screen.getByTestId('terminal-ftdm-sort-latest'))
+    expect(syms()).toEqual(['ZBIG', 'ZNOP'])
+    fireEvent.click(screen.getByTestId('terminal-ftdm-sort-latest'))
+    expect(syms()).toEqual(['ZNOP', 'ZBIG'])
+    expect(api.publishRows).toHaveBeenLastCalledWith(['$ZNOP', '$ZBIG'])
+    fireEvent.click(screen.getByTestId('terminal-ftdm-columns'))
+    expect(screen.getByTestId('terminal-ftdm-columns-col-sym').disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('terminal-ftdm-columns-col-latest'))
+    expect(headers()).not.toContain('Newest▲')
+    cleanup()
+    jsonFetcher.mockResolvedValue(BODY())
+    renderPanel({}, { saved })
+    await screen.findByTestId('terminal-ftdm-table')
+    expect(syms()).toEqual(['ZNOP', 'ZBIG'])
+    expect(headers()).toEqual(['Symbol', 'Largest fail', 'Value', 'Days listed'])
+    expect(screen.getByTestId('terminal-ftdm-table').getAttribute('aria-label')).toContain('sorted by the column header')
+  })
+})
+
+describe('FTD while the server works the list out (polish pass 2: built off the request)', () => {
+  it('computing is a warming state that asks again; a failed build is an error with Retry; a refresh is said', async () => {
+    expect(ftdMarketRead({ state: 'computing', rows: [] }).state).toBe('computing')
+    expect(ftdMarketRead({ state: 'unavailable', rows: [] }).state).toBe('unavailable')
+    jsonFetcher.mockResolvedValueOnce({ state: 'computing', rows: [], period: { from: '2026-10-16', through: '2026-10-31' } })
+    jsonFetcher.mockResolvedValue(BODY())
+    renderPanel()
+    expect((await screen.findByTestId('terminal-ftdm-computing')).textContent).toContain('asks again every 5 seconds')
+    expect(screen.queryByTestId('terminal-ftdm-none-read')).toBeNull()
+    cleanup()
+    jsonFetcher.mockReset()
+    jsonFetcher.mockResolvedValue({ state: 'unavailable', rows: [], error: 'RuntimeError' })
+    renderPanel()
+    const err = await screen.findByTestId('terminal-ftdm-unavailable')
+    expect(err.textContent).toContain('not the same as no fails')
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
+    cleanup()
+    jsonFetcher.mockReset()
+    jsonFetcher.mockResolvedValue(BODY({ refreshing: true }))
+    renderPanel()
+    await screen.findByTestId('terminal-ftdm-table')
+    expect(screen.getByTestId('terminal-ftdm-refreshing').textContent).toContain('newer SEC file')
   })
 })

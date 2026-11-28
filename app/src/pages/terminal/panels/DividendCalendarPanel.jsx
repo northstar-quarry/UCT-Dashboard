@@ -27,6 +27,7 @@ import { DVD_VIEWS, dvdViewCommandArgs, normDvdView } from './marketDividendsMod
 import {
   PanelCommand, PanelSkeleton, PanelState, PanelSymbol, panelAsOf, useInTerminalPanel, usePanelFreshness,
 } from '../../../components/terminal'
+import { PanelColumns, PanelTableHead, usePanelTable } from '../../../components/terminal/PanelTable'
 import { formatTimeEt } from '../../../lib/presentation/presentationPrimitives'
 import { todayIso } from '../../calendar/earningsModalRow'
 import { useCalendarEventsRead } from './calendarEventsRead'
@@ -44,29 +45,34 @@ export {
 
 const FAILED_BEHIND_200 = `${DVD_WHAT} could not be read from the data vendor just now.`
 
-function EventsTable({ bucket, today, whose }) {
+/** Polish pass 2: the tables' columns (components/terminal/PanelTable), one set for every week's table. The
+ *  days stay soonest first (that order is the calendar itself); a header click sorts the events WITHIN each
+ *  day, a third click puts the server's order back. */
+export const DVD_COLUMNS = Object.freeze([
+  { key: 'sym', label: 'Symbol', type: 'text', sort: (r) => r.sym, required: true },
+  { key: 'event', label: 'Event', type: 'text', sort: (r) => r.type || null,
+    title: 'Ex-dividend: the first day the stock trades without the dividend. Split: the day the split takes effect.' },
+  { key: 'detail', label: 'Detail', sort: (r) => r.amount ?? null, thClass: styles.phoneWrap, title: 'The cash amount per share as declared, or the split ratio' },
+])
+
+function EventsTable({ bucket, today, whose, table }) {
+  const shows = table.shows
   return (
     <div className={styles.tableBox}>
       <table className={styles.table} data-testid={`terminal-dvd-${bucket.key}`}
-        aria-label={`${bucket.label}: dividends and splits for ${whose}, soonest day first, ${bucket.count} events`}>
+        aria-label={`${bucket.label}: dividends and splits for ${whose}, soonest day first${table.sort ? ', each day sorted by the column header' : ''}, ${bucket.count} events`}>
         <caption className={styles.caption}>{bucket.label}</caption>
-        <thead>
-          <tr>
-            <th scope="col">Symbol</th>
-            <th scope="col" title="Ex-dividend: the first day the stock trades without the dividend. Split: the day the split takes effect.">Event</th>
-            <th scope="col" className={styles.phoneWrap} title="The cash amount per share as declared, or the split ratio">Detail</th>
-          </tr>
-        </thead>
+        <PanelTableHead table={table} testId="terminal-dvd" />
         {bucket.days.map((d) => (
           <tbody key={d.date} data-testid={`terminal-dvd-day-${d.date}`}>
             <tr>
-              <th scope="rowgroup" colSpan={3}>{dayWords(d.date, today)}{d.date === today ? ' (today)' : ''}</th>
+              <th scope="rowgroup" colSpan={table.visible.length}>{dayWords(d.date, today)}{d.date === today ? ' (today)' : ''}</th>
             </tr>
-            {d.rows.map((r) => (
+            {table.apply(d.rows).map((r) => (
               <tr key={`${r.sym} ${r.type}`} data-testid="terminal-dvd-row" data-type={r.type}>
                 <td><PanelSymbol sym={r.sym} className={styles.sym} /></td>
-                <td>{eventWords(r)}</td>
-                <td className={styles.phoneWrap}>{detailWords(r)}</td>
+                {shows('event') && <td>{eventWords(r)}</td>}
+                {shows('detail') && <td className={styles.phoneWrap}>{detailWords(r)}</td>}
               </tr>
             ))}
           </tbody>
@@ -125,6 +131,7 @@ function DividendCalendarBody({ sym, code, onView }) {
   const [today] = useState(todayIso)
   const read = useCalendarEventsRead(dvdUrl(sym))
   const view = useMemo(() => dvdRead(read.body, read.readStatus, today), [read.body, read.readStatus, today])
+  const table = usePanelTable({ columns: DVD_COLUMNS })
   const answered = !read.loading && read.body !== undefined && view.state !== 'failed'
   // The feed carries no as-of, so the header names the source alone and reads "undated".
   usePanelFreshness(answered ? panelAsOf(DVD_SOURCE, null) : null)
@@ -177,7 +184,8 @@ function DividendCalendarBody({ sym, code, onView }) {
       {stale}
       {partial}
       <p className={styles.lede} data-testid="terminal-dvd-count">{countLine(view, sym)}</p>
-      {view.buckets.map((b) => <EventsTable key={b.key} bucket={b} today={today} whose={whose} />)}
+      <PanelColumns table={table} testId="terminal-dvd-columns" />
+      {view.buckets.map((b) => <EventsTable key={b.key} bucket={b} today={today} whose={whose} table={table} />)}
       {view.dropped ? (
         <p className={styles.note} role="status" data-testid="terminal-dvd-dropped">
           {view.dropped} {view.dropped === 1 ? 'row' : 'rows'} in the answer had no day, no symbol or an unknown kind and {view.dropped === 1 ? 'is' : 'are'} not shown.

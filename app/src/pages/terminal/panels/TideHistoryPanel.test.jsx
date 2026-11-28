@@ -20,6 +20,7 @@ import jsonFetcher from '../../../utils/jsonFetcher'
 import { PanelFreshnessContext, PanelListContext, TerminalPanelContext } from '../../../components/terminal'
 import TideHistoryPanel, { TIDE_HISTORY_CODE, TIDE_HISTORY_POLL_MS, TIDE_HISTORY_SOURCE, TIDE_ROWS_SHOWN, tideHistoryUrl } from './TideHistoryPanel'
 import { colourLiteralsIn } from '../__tests__/themeScope'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
 const URL = '/api/options/market-tide/history?scope=all&sessions=250'
@@ -76,14 +77,15 @@ function Revalidator() {
   return null
 }
 
-function renderPanel(props = {}, { rerun = vi.fn(), setFreshness = vi.fn(), code = null } = {}) {
+function renderPanel(props = {}, { rerun = vi.fn(), setFreshness = vi.fn(), code = null, saved = null } = {}) {
+  const hosted = (el) => (saved ? <ViewHost saved={saved}>{el}</ViewHost> : el)
   const tree = (p) => (
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <Revalidator />
       <PanelFreshnessContext.Provider value={setFreshness}>
         <PanelListContext.Provider value={{ open: vi.fn(), run: vi.fn(), rerun, publish: vi.fn(), publishRows: vi.fn() }}>
-          {code ? <TerminalPanelContext.Provider value={{ code, density: 'comfortable', inset: true }}><TideHistoryPanel {...p} /></TerminalPanelContext.Provider>
-            : <TideHistoryPanel {...p} />}
+          {hosted(code ? <TerminalPanelContext.Provider value={{ code, density: 'comfortable', inset: true }}><TideHistoryPanel {...p} /></TerminalPanelContext.Provider>
+            : <TideHistoryPanel {...p} />)}
         </PanelListContext.Provider>
       </PanelFreshnessContext.Provider>
     </SWRConfig>
@@ -544,5 +546,31 @@ describe('TIDEH accessibility', () => {
     renderPanel()
     await screen.findByTestId('terminal-tideh-error')
     await expectNoAxeViolations(document.body.firstElementChild)
+  })
+})
+
+describe('TIDEH sorts and picks columns, kept with the board (polish pass 2)', () => {
+  const days = () => rows().map((r) => r.getAttribute('data-session'))
+  const heads = () => within(screen.getByTestId('terminal-tideh-table')).getAllByRole('columnheader').map((h) => h.textContent)
+  it('newest first is the default; a header sorts; sort and hidden columns survive a remount', async () => {
+    serve({ [URL]: answer(FIVE) })
+    const saved = savedView()
+    renderPanel({}, { saved })
+    await screen.findByTestId('terminal-tideh-table')
+    expect(days()).toEqual(['2026-11-18', '2026-11-17', '2026-11-16', '2026-11-13', '2026-11-12'])
+    expect(saved.view).toBeNull()
+    fireEvent.click(screen.getByTestId('terminal-tideh-sort-net'))
+    expect(days()).toEqual(['2026-11-18', '2026-11-13', '2026-11-12', '2026-11-16', '2026-11-17'])
+    fireEvent.click(screen.getByTestId('terminal-tideh-columns'))
+    expect(screen.getByTestId('terminal-tideh-columns-col-session').disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('terminal-tideh-columns-col-put'))
+    expect(heads()).toEqual(['Session', 'Net call', 'Net▼'])
+    cleanup()
+    serve({ [URL]: answer(FIVE) })
+    renderPanel({}, { saved })
+    await screen.findByTestId('terminal-tideh-table')
+    expect(days()).toEqual(['2026-11-18', '2026-11-13', '2026-11-12', '2026-11-16', '2026-11-17'])
+    expect(heads()).toEqual(['Session', 'Net call', 'Net▼'])
+    expect(screen.getByTestId('terminal-tideh-table').getAttribute('aria-label')).toContain('sorted by the column header')
   })
 })

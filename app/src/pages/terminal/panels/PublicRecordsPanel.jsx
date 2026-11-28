@@ -18,8 +18,10 @@
 //
 // WIDTH. Three- and four-column tables of two- and three-line cells that wrap between words; on a phone the trials'
 // enrollment and the lobbying issue areas fold (phoneHide) and each row keeps its words.
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { PanelSkeleton, PanelState, panelAsOf, useInTerminalPanel, usePanelFreshness } from '../../../components/terminal'
+import { PanelColumns, PanelTableHead, applySort, cycleSort, usePanelView } from '../../../components/terminal/PanelTable'
+import { ariaSortFor } from '../../../lib/presentation/dataGrid'
 import { usePanelWriteBack } from './commandWriteBack'
 import { WARMING_TITLE, canRetry, failureKind, failureText, useMarketRead } from './marketRead'
 import {
@@ -88,120 +90,204 @@ function SourceLine({ s }) {
   )
 }
 
-function Contracts({ rows, sym }) {
-  return (
-    <div className={styles.tableBox}>
-      <table className={styles.table} data-testid="terminal-pubr-contracts-table"
-        aria-label={`${sym}: matched new contract awards of the last 12 months, newest first, ${rows.length} shown`}>
-        <thead>
-          <tr>
-            <th scope="col">Date</th>
-            <th scope="col" className={styles.wrapCell}>Award</th>
-            <th scope="col" title="The amount obligated on the award so far">Amount</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((a) => (
-            <tr key={a.awardId} data-testid="terminal-pubr-award">
-              <td>{dateWords(a.date)}</td>
-              <td className={`${styles.wrapCell} ${own.cell}`}>
-                <span className={own.strong}><Ext href={a.url}>{[a.agency, a.subAgency].filter(Boolean).join(', ') || a.awardId}</Ext></span>
-                {a.description ? <span className={own.sub}>{a.description}{a.descriptionCut ? '...' : ''}</span> : null}
-                <span className={own.sub}>{[a.recipient, a.place, a.kind ? a.kind.toLowerCase() : null, a.awardId].filter(Boolean).join(' · ')}</span>
-              </td>
-              <td className={a.amount == null ? styles.muted : undefined}>{moneyWords(a.amount)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
+// ── Polish pass 2: each of PUBR's five tables sorts and picks its columns on its own ──────────────────────────────
+// One panel view holds ONE `sort`, and PUBR draws up to five different tables at once (the all-sections view), so each
+// table keeps its sort and its hidden columns under its own name in the view's filters: `t.` plus the table's name = `key|dir;a,b`
+// (`t.trials` = `date|asc;phase`). The table object it returns is the one PanelTableHead / PanelColumns draw
+// (components/terminal/PanelTable `usePanelTable`), so the header, the carets and the Columns menu are the shared ones.
+// Each table's own order (newest first; the next primary completion first; the newest quarter first) is its default
+// and stays it: a header click sorts the rows shown, a third click puts the agency's order back.
+const SLOT_DIRS = ['asc', 'desc']
+const SLOT_KEY = /^[A-Za-z][A-Za-z0-9_-]{0,29}$/
+/** Pure: `key|dir;a,b` back to `{ sort, hidden }` (a malformed part reads as the default). */
+export function readTableSlot(text) {
+  const [s = '', h = ''] = typeof text === 'string' ? text.split(';') : []
+  const [key, dir] = s.split('|')
+  const sort = SLOT_KEY.test(key || '') && SLOT_DIRS.includes(dir) ? { key, dir } : null
+  return { sort, hidden: h.split(',').filter((k) => SLOT_KEY.test(k)) }
+}
+/** Pure: the inverse; the default (no sort, nothing hidden) is ''. */
+export function writeTableSlot(sort, hidden) {
+  const hid = [...new Set(hidden || [])].filter((k) => SLOT_KEY.test(k)).sort()
+  if (!sort && !hid.length) return ''
+  return `${sort ? `${sort.key}|${sort.dir}` : ''}${hid.length ? `;${hid.join(',')}` : ''}`
+}
+const isSortable = (c) => typeof c?.sort === 'function'
+
+export function usePanelSlotTable(slot, columns) {
+  const name = `t.${slot}`
+  const [view, setView] = usePanelView({ filters: { [name]: '' } })
+  const known = useMemo(() => new Set(columns.map((c) => c.key)), [columns])
+  const required = useMemo(() => new Set(columns.filter((c) => c.required).map((c) => c.key)), [columns])
+  const stored = readTableSlot(view.filters[name])
+  const sort = stored.sort && known.has(stored.sort.key) && isSortable(columns.find((c) => c.key === stored.sort.key)) ? stored.sort : null
+  const hiddenKey = stored.hidden.filter((k) => known.has(k) && !required.has(k)).join(',')
+  const hidden = useMemo(() => new Set(hiddenKey ? hiddenKey.split(',') : []), [hiddenKey])
+  const visible = columns.filter((c) => c.available !== false && !hidden.has(c.key))
+  const absent = new Set(columns.filter((c) => c.available === false).map((c) => c.key))
+  const write = useCallback((fn) => setView((cur) => {
+    const next = fn(readTableSlot(cur.filters[name]))
+    return { ...cur, filters: { ...cur.filters, [name]: writeTableSlot(next.sort, next.hidden) } }
+  }), [setView, name])
+  const sortKey = sort ? `${sort.key}:${sort.dir}` : ''
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const apply = useCallback((rows) => applySort(rows, sort, columns), [sortKey, columns])
+  return {
+    columns, visible, sort, hidden, apply,
+    requestSort: (key) => write((now) => ({ ...now, sort: cycleSort(now.sort, columns.find((c) => c.key === key), null) })),
+    toggleColumn: (key) => {
+      if (required.has(key)) return
+      write((now) => ({ ...now, hidden: now.hidden.includes(key) ? now.hidden.filter((k) => k !== key) : [...now.hidden, key] }))
+    },
+    reset: () => write(() => ({ sort: null, hidden: [] })),
+    isDefault: !sort && !hidden.size,
+    shows: (key) => !hidden.has(key) && !absent.has(key),
+    ariaSort: (key) => ariaSortFor(sort, key, isSortable(columns.find((c) => c.key === key)) ? 'none' : undefined),
+  }
 }
 
-function Trials({ rows, sym, closed = false }) {
+const sortedWords = (table, order) => (table.sort ? 'sorted by the column header' : order)
+
+const CONTRACT_COLUMNS = [
+  { key: 'date', label: 'Date', type: 'text', firstDir: 'desc', sort: (a) => a.date || null },
+  { key: 'award', label: 'Award', type: 'text', thClass: styles.wrapCell, required: true,
+    sort: (a) => [a.agency, a.subAgency].filter(Boolean).join(', ') || a.awardId || null },
+  { key: 'amount', label: 'Amount', sort: (a) => a.amount ?? null, title: 'The amount obligated on the award so far' },
+]
+
+function Contracts({ rows: all, sym }) {
+  const table = usePanelSlotTable('contracts', CONTRACT_COLUMNS)
+  const rows = useMemo(() => table.apply(all), [all, table.apply])
+  const shows = table.shows
   return (
-    <div className={styles.tableBox}>
-      <table className={styles.table} data-testid={closed ? 'terminal-pubr-closed-table' : 'terminal-pubr-trials-table'}
-        aria-label={closed ? `${sym}: trials closed in the last year, latest update first` : `${sym}: active trials it leads, the next primary completion first`}>
-        {closed ? <caption className={styles.caption}>Closed in the last year</caption> : null}
-        <thead>
-          <tr>
-            <th scope="col" className={styles.wrapCell}>Trial</th>
-            <th scope="col" className={`${own.cell} ${own.wrap}`}>Phase and status</th>
-            <th scope="col" title={closed ? 'When the study record was last updated' : 'When the primary outcome data are expected'}>
-              {closed ? 'Updated' : 'Primary completion'}
-            </th>
-            {closed ? null : <th scope="col" className={styles.phoneHide}>Enrollment</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((t) => (
-            <tr key={t.nctId} data-testid="terminal-pubr-trial">
-              <td className={`${styles.wrapCell} ${own.cell}`}>
-                <span className={own.strong}><Ext href={t.url}>{t.title || t.nctId}</Ext></span>
-                <span className={own.sub}>{[t.nctId, t.conditions.join(', ') + (t.conditionsMore ? `, and ${t.conditionsMore} more` : '')].filter(Boolean).join(' · ')}</span>
-              </td>
-              <td className={`${own.cell} ${own.wrap}`}>
-                <span>{phaseWords(t.phases)}</span>
-                <span className={own.sub}>{statusWords(t.status)}</span>
-              </td>
-              <td className={`${own.cell} ${own.wrap}`}>{closed ? (dateWords(t.lastUpdate) || 'Not given') : trialDateWords(t.primaryCompletion)}</td>
-              {closed ? null : (
-                <td className={`${styles.phoneHide} ${t.enrollment == null ? styles.muted : ''}`.trim()}>
-                  {enrollmentWords(t.enrollment, t.enrollmentEstimated)}
+    <>
+      <PanelColumns table={table} testId="terminal-pubr-contracts-columns" />
+      <div className={styles.tableBox}>
+        <table className={styles.table} data-testid="terminal-pubr-contracts-table"
+          aria-label={`${sym}: matched new contract awards of the last 12 months, ${sortedWords(table, 'newest first')}, ${rows.length} shown`}>
+          <PanelTableHead table={table} testId="terminal-pubr-contracts" />
+          <tbody>
+            {rows.map((a) => (
+              <tr key={a.awardId} data-testid="terminal-pubr-award">
+                {shows('date') && <td>{dateWords(a.date)}</td>}
+                <td className={`${styles.wrapCell} ${own.cell}`}>
+                  <span className={own.strong}><Ext href={a.url}>{[a.agency, a.subAgency].filter(Boolean).join(', ') || a.awardId}</Ext></span>
+                  {a.description ? <span className={own.sub}>{a.description}{a.descriptionCut ? '...' : ''}</span> : null}
+                  <span className={own.sub}>{[a.recipient, a.place, a.kind ? a.kind.toLowerCase() : null, a.awardId].filter(Boolean).join(' · ')}</span>
                 </td>
-              )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+                {shows('amount') && <td className={a.amount == null ? styles.muted : undefined}>{moneyWords(a.amount)}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   )
 }
 
-function Fda({ rows, sym }) {
+const trialColumns = (closed) => [
+  { key: 'trial', label: 'Trial', type: 'text', thClass: styles.wrapCell, required: true, sort: (t) => t.title || t.nctId || null },
+  { key: 'phase', label: 'Phase and status', type: 'text', thClass: `${own.cell} ${own.wrap}`, sort: (t) => phaseWords(t.phases) || null },
+  { key: 'date', label: closed ? 'Updated' : 'Primary completion', type: 'text', firstDir: closed ? 'desc' : 'asc',
+    title: closed ? 'When the study record was last updated' : 'When the primary outcome data are expected',
+    sort: (t) => (closed ? t.lastUpdate : t.primaryCompletion?.date) || null },
+  { key: 'enrollment', label: 'Enrollment', phoneHide: true, available: !closed, sort: (t) => t.enrollment ?? null },
+]
+const TRIAL_COLUMNS = trialColumns(false)
+const CLOSED_COLUMNS = trialColumns(true)
+
+function Trials({ rows: all, sym, closed = false }) {
+  const table = usePanelSlotTable(closed ? 'closed' : 'trials', closed ? CLOSED_COLUMNS : TRIAL_COLUMNS)
+  const rows = useMemo(() => table.apply(all), [all, table.apply])
+  const shows = table.shows
   return (
+    <>
+      <PanelColumns table={table} testId={closed ? 'terminal-pubr-closed-columns' : 'terminal-pubr-trials-columns'} />
+      <div className={styles.tableBox}>
+        <table className={styles.table} data-testid={closed ? 'terminal-pubr-closed-table' : 'terminal-pubr-trials-table'}
+          aria-label={closed ? `${sym}: trials closed in the last year, ${sortedWords(table, 'latest update first')}` : `${sym}: active trials it leads, ${sortedWords(table, 'the next primary completion first')}`}>
+          {closed ? <caption className={styles.caption}>Closed in the last year</caption> : null}
+          <PanelTableHead table={table} testId={closed ? 'terminal-pubr-closed' : 'terminal-pubr-trials'} />
+          <tbody>
+            {rows.map((t) => (
+              <tr key={t.nctId} data-testid="terminal-pubr-trial">
+                <td className={`${styles.wrapCell} ${own.cell}`}>
+                  <span className={own.strong}><Ext href={t.url}>{t.title || t.nctId}</Ext></span>
+                  <span className={own.sub}>{[t.nctId, t.conditions.join(', ') + (t.conditionsMore ? `, and ${t.conditionsMore} more` : '')].filter(Boolean).join(' · ')}</span>
+                </td>
+                {shows('phase') && <td className={`${own.cell} ${own.wrap}`}>
+                  <span>{phaseWords(t.phases)}</span>
+                  <span className={own.sub}>{statusWords(t.status)}</span>
+                </td>}
+                {shows('date') && <td className={`${own.cell} ${own.wrap}`}>{closed ? (dateWords(t.lastUpdate) || 'Not given') : trialDateWords(t.primaryCompletion)}</td>}
+                {shows('enrollment') && (
+                  <td className={`${styles.phoneHide} ${t.enrollment == null ? styles.muted : ''}`.trim()}>
+                    {enrollmentWords(t.enrollment, t.enrollmentEstimated)}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  )
+}
+
+const FDA_COLUMNS = [
+  { key: 'date', label: 'Date', type: 'text', firstDir: 'desc', sort: (a) => a.date || null },
+  { key: 'drug', label: 'Drug', type: 'text', thClass: styles.wrapCell, required: true, sort: (a) => a.drug || a.application || null },
+  { key: 'action', label: 'Action', type: 'text', sort: (a) => fdaActionWords(a.action) || null },
+]
+
+function Fda({ rows: all, sym }) {
+  const table = usePanelSlotTable('fda', FDA_COLUMNS)
+  const rows = useMemo(() => table.apply(all), [all, table.apply])
+  const shows = table.shows
+  return (
+    <>
+    <PanelColumns table={table} testId="terminal-pubr-fda-columns" />
     <div className={styles.tableBox}>
-      <table className={styles.table} data-testid="terminal-pubr-fda-table" aria-label={`${sym}: FDA approvals and new uses, newest first`}>
-        <thead>
-          <tr>
-            <th scope="col">Date</th>
-            <th scope="col" className={styles.wrapCell}>Drug</th>
-            <th scope="col">Action</th>
-          </tr>
-        </thead>
+      <table className={styles.table} data-testid="terminal-pubr-fda-table" aria-label={`${sym}: FDA approvals and new uses, ${sortedWords(table, 'newest first')}`}>
+        <PanelTableHead table={table} testId="terminal-pubr-fda" />
         <tbody>
           {rows.map((a, i) => (
             <tr key={`${a.application}-${a.date}-${i}`} data-testid="terminal-pubr-fda-action">
-              <td>{dateWords(a.date)}</td>
+              {shows('date') && <td>{dateWords(a.date)}</td>}
               <td className={`${styles.wrapCell} ${own.cell}`}>
                 <span className={own.strong}><Ext href={a.url}>{a.drug || a.application}</Ext>{a.drugsMore ? ` and ${a.drugsMore} more` : ''}</span>
                 <span className={own.sub}>{[a.ingredients, a.application].filter(Boolean).join(' · ')}</span>
               </td>
-              <td className={`${own.cell} ${own.wrap}`}>
+              {shows('action') && <td className={`${own.cell} ${own.wrap}`}>
                 <span>{fdaActionWords(a.action)}</span>
                 <span className={own.sub}>{[priorityWords(a.priority), a.classWords].filter(Boolean).join(' · ') || a.applicationWords}</span>
-              </td>
+              </td>}
             </tr>
           ))}
         </tbody>
       </table>
     </div>
+    </>
   )
 }
 
-function Lobbying({ rows, sym }) {
+const LOBBYING_COLUMNS = [
+  { key: 'quarter', label: 'Quarter', required: true, firstDir: 'desc', sort: (q) => (q.year != null && q.quarter != null ? q.year * 10 + q.quarter : null) },
+  { key: 'own', label: 'Own reports', sort: (q) => q.own ?? null, title: 'What the company reported spending, in reports it filed for itself' },
+  { key: 'firms', label: 'Outside firms', sort: (q) => q.firms ?? null, title: 'What outside lobbying firms reported being paid by the company' },
+  { key: 'issues', label: 'Issue areas', thClass: styles.wrapCell, phoneHide: true },
+]
+
+function Lobbying({ rows: all, sym }) {
+  const table = usePanelSlotTable('lobbying', LOBBYING_COLUMNS)
+  const rows = useMemo(() => table.apply(all), [all, table.apply])
+  const shows = table.shows
   return (
+    <>
+    <PanelColumns table={table} testId="terminal-pubr-lobbying-columns" />
     <div className={styles.tableBox}>
-      <table className={styles.table} data-testid="terminal-pubr-lobbying-table" aria-label={`${sym}: lobbying by quarter, newest first`}>
-        <thead>
-          <tr>
-            <th scope="col">Quarter</th>
-            <th scope="col" title="What the company reported spending, in reports it filed for itself">Own reports</th>
-            <th scope="col" title="What outside lobbying firms reported being paid by the company">Outside firms</th>
-            <th scope="col" className={`${styles.wrapCell} ${styles.phoneHide}`}>Issue areas</th>
-          </tr>
-        </thead>
+      <table className={styles.table} data-testid="terminal-pubr-lobbying-table" aria-label={`${sym}: lobbying by quarter, ${sortedWords(table, 'newest first')}`}>
+        <PanelTableHead table={table} testId="terminal-pubr-lobbying" />
         <tbody>
           {rows.map((q) => {
             const mine = quarterFigureWords(q.own, q.ownReports, q.ownNoFigure, 'report', 'reports')
@@ -212,23 +298,24 @@ function Lobbying({ rows, sym }) {
                   <span>{q.label}</span>
                   {q.reportsDue ? <span className={own.sub}>reports due {dateWords(q.due)}</span> : null}
                 </td>
-                <td className={own.cell}>
+                {shows('own') && <td className={own.cell}>
                   <span className={mine.detail ? undefined : styles.muted}>{mine.amount}</span>
                   {mine.detail ? <span className={own.sub}>{mine.detail}</span> : null}
-                </td>
-                <td className={own.cell}>
+                </td>}
+                {shows('firms') && <td className={own.cell}>
                   <span className={firms.detail ? undefined : styles.muted}>{firms.amount}</span>
                   {firms.detail ? <span className={own.sub}>{firms.detail}</span> : null}
-                </td>
-                <td className={`${styles.wrapCell} ${styles.phoneHide} ${own.cell}`}>
+                </td>}
+                {shows('issues') && <td className={`${styles.wrapCell} ${styles.phoneHide} ${own.cell}`}>
                   {issuesWords(q) ? <span className={own.small}>{issuesWords(q)}</span> : <span className={styles.muted}>None</span>}
-                </td>
+                </td>}
               </tr>
             )
           })}
         </tbody>
       </table>
     </div>
+    </>
   )
 }
 

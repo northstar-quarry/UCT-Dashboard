@@ -38,6 +38,11 @@ VIEWS = ("stocks", "contracts")
 SIDES = oic.SIDES                        # any, call, put
 #: After a failed build, how long requests are told so before another is tried.
 ERROR_HOLD_S = 60.0
+#: The boot DATE job's offset (api/main.py `terminal-warms`, polish pass 2): an offset no other job uses.
+WARM_BOOT_DELAY_S = 840
+#: How long the boot warm waits on the per-stock OIC's pair build (the R2 listing and at most two screen
+#: files) before it gives up and leaves the list to the first request, as before.
+WARM_PAIR_WAIT_S = 120.0
 
 _lock = threading.Lock()
 _held: Optional[dict] = None             # the built lists for one pair
@@ -160,6 +165,27 @@ def _build_bg(pair: dict) -> None:
     finally:
         with _lock:
             _inflight = None
+
+
+def warm(*, store=None, wait_s: Optional[float] = None) -> str:
+    """Boot (a DATE job in api/main.py, past the boot's busy minutes; polish pass 2): start the ONE background
+    build of the market lists, so the first OIC after a deploy is an answer, not `computing`. It waits (at most
+    WARM_PAIR_WAIT_S, on the scheduler's thread, never a request's) for the per-stock OIC's pair build the list
+    needs, then asks `market_change` once, which starts the list build and returns. Reads only what that build
+    reads (the options log's two screen files); no vendor call. A no-op when the option screener's switch is
+    off, or the lists for the newest pair are already held."""
+    from api.services.research import options_screener as osvc
+    if not osvc.is_enabled():
+        return "off"
+    pair = oic._pair(store, WARM_PAIR_WAIT_S if wait_s is None else wait_s)
+    if pair.get("status") != "ok":
+        return str(pair.get("status") or "unknown")
+    key = _key(pair)
+    with _lock:
+        if _held is not None and (_held["session"], _held["prior_session"]) == key:
+            return "held"
+    out = market_change(store=store)
+    return "started" if out.get("status") == "computing" or out.get("refreshing") else str(out.get("status"))
 
 
 def normalize(view: Optional[str], side: Optional[str]) -> tuple:
