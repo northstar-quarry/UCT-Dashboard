@@ -304,10 +304,14 @@ test('W3b (red first) stale, brought current in the press: it flips, and the sho
   expect(symIn(shadowEl), 'NON-VACUITY: the shadow holds the row ahead').toBe('BBB')
   renders.storeBars.BBB = Object.freeze(['BBB', 2])   // the store moved on (a tick, a history page)...
   for (const cb of [...renders.feed]) cb()          // ...and told its readers: the hidden chart's re-render waits for idle
+  let reportedInPress = null
   act(() => {
     beginGroupSwitch(wrapStore, chartGroupKey('A'), 'BBB')
+    // committed and reported IN the press, before the decision and before the symbol is written (flushSync)
+    reportedInPress = [...renders.reports].reverse().find((r) => r.sym === 'BBB')?.bars ?? null
     setGroup('BBB')
   })
+  expect(reportedInPress, 'the shadow was not brought current inside the press').toBe(renders.storeBars.BBB)
   await settle(200)
   expect(dbm.doubleBufferStats().why.stale || 0, 'the press was refused stale').toBe(0)
   expect(dbm.doubleBufferStats().flips, 'the press did not flip').toBe(1)
