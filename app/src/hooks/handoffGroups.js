@@ -21,6 +21,8 @@
 // group in one frame: a partial decision would show the ready ones now and the rest a round later.
 
 /** The group key of a colour, 'charts:A': the ONE place it is spelled (ChartWidget and the board both use it). */
+import { freshenForFlip } from '../components/chart/flipReady'
+
 export const chartGroupKey = (color) => (color ? `charts:${color}` : null)
 
 // ── the members ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -59,6 +61,15 @@ export function registerMember(scope, group, id, member) {
  * client already holds lands synchronously, so the decision can show it in this task; otherwise the read is in
  * flight while React renders, instead of starting in the handoff's effect after it.
  */
+/** Before a press is decided: every member's double buffer brings a shadow that holds `sym` (and is refused only
+ *  because the store moved on since its last pass) current, in this task. A member without one does nothing. */
+export function freshenGroup(scope, group, sym) {
+  if (!scope || !group || !sym) return
+  const members = _groupsOf(scope).get(group)
+  if (!members) return
+  for (const m of members.values()) { try { if (m.key) freshenForFlip(m.key, sym) } catch { /* optional */ } }
+}
+
 export function primeGroup(scope, group, sym) {
   if (!scope || !group || !sym) return
   const members = _groupsOf(scope).get(group)
@@ -104,6 +115,9 @@ export function beginGroupSwitch(scope, group, sym) {
   const o = scope && group && sym ? _observer : null
   if (o) { try { o.press(scope, group, sym, _groupsOf(scope).get(group) || null) } catch { /* a measurement only */ } }
   primeGroup(scope, group, sym)
+  // (2026-11-28, the 'stale' refusal) each member's double buffer brings a shadow that holds `sym` current first, so the
+  // decision below (and the render's) sees the pass it just reported (chart/flipReady.js freshenForFlip)
+  freshenGroup(scope, group, sym)
   const decided = decideGroupShow(scope, group, sym)
   if (o && decided) { try { o.decided(group, sym) } catch { /* a measurement only */ } }
   return decided

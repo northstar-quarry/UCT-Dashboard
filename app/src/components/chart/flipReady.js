@@ -23,3 +23,23 @@ export function flipReadyFor(member, sym) {
   if (!fn) return false
   try { return fn(sym) === true } catch { return false }
 }
+
+// ⭐ (2026-11-28, the 'stale' refusal) BRING THE SHADOW CURRENT IN THE PRESS'S OWN TASK. A shadow whose chart reported a
+// pass of the row, and whose bars the store has since moved on from (a tick, a history page), was refused ('stale') and
+// the press took the normal switch (MEM50 NXJ 137 ms). The press asks the member first (handoffGroups.beginGroupSwitch):
+// its double buffer runs the shadow's waiting re-render synchronously, so the shadow reports the store's CURRENT bars
+// and the decision that follows is the unchanged flipDecision (the very array the normal switch would draw, or no flip).
+const _fresheners = new WeakMap()
+/** `member`'s double buffer brings its shadow current for a press to `sym` through `fn(sym)`; null takes it away. */
+export function setFlipFreshener(member, fn) {
+  if (!member || typeof member !== 'object') return
+  if (typeof fn === 'function') _fresheners.set(member, fn)
+  else _fresheners.delete(member)
+}
+/** Before a press to `sym` is decided: bring `member`'s shadow current if it is the row's and only stale. */
+export function freshenForFlip(member, sym) {
+  if (!member || typeof member !== 'object' || !sym) return false
+  const fn = _fresheners.get(member)
+  if (!fn) return false
+  try { return fn(sym) === true } catch { return false }
+}

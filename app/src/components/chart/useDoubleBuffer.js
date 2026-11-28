@@ -27,7 +27,8 @@
 // (its handle is no layer), the store off, the touch tier: never double-buffered (`eligible` false), one pane as before.
 
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { createBoardVisibility } from './boardVisibility'
+import { createBoardVisibility, flushCurrentNow, hasPendingCurrent } from './boardVisibility'
+import { flushSync } from 'react-dom'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars } from '../../data/barStore/adapter'
 import { keyOf } from '../../data/barStore/types'
@@ -37,11 +38,11 @@ import { BARSTORE } from './barStoreSwitch'
 import { chartKeyFor, viewWindowOfDate } from './useBarSnapshotBars'
 import { subscribeScanNeighbors } from './neighborFrames'
 import { recordPaint, viewNeed } from './paintLog'
-import { setFlipProbe } from './flipReady'
+import { setFlipProbe, setFlipFreshener } from './flipReady'
 import { heldRows, lakePending, deepPending, historyComplete } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
-  doubleBufferOn, acquireShadow, shadowTargetFor, flipDecision, viewParity, tfViewParity, viewDetail, mirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
+  noteFreshen, doubleBufferOn, acquireShadow, shadowTargetFor, flipDecision, viewParity, tfViewParity, viewDetail, mirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
   requestRetarget, retargetSettled, cancelRetarget,
 } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
@@ -298,6 +299,27 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       try { return decideRef.current(s, b, slotOkRef.current, settingsRef.current, cutoffRef.current, anchorRef.current).d.flip === true } catch { return false }
     })
     return () => setFlipProbe(member, null)
+  }, [member])   // eslint-disable-line react-hooks/exhaustive-deps -- decide reads refs only
+  // ⭐ (2026-11-28, the 'stale' refusal: MEM50 NXJ 137 ms) the press's own task, BEFORE it is decided (handoffGroups
+  // beginGroupSwitch): a shadow that holds the row and is refused ONLY because the store moved on since its last pass
+  // runs its waiting hidden re-render now (flushSync: committed, and reported, before this returns). The decision is
+  // then the unchanged flipDecision: it flips only when the shadow's report holds the very bars array the store gives
+  // the key now (what the normal switch would draw), and every other check still applies.
+  useLayoutEffect(() => {
+    if (!member) return undefined
+    setFlipFreshener(member, (s) => {
+      const b = bufRef.current
+      if (!eligibleRef.current || !s || s === b.syms[b.front]) return false
+      const shadow = handles[1 - b.front]
+      let d
+      try { d = decideRef.current(s, b, slotOkRef.current, settingsRef.current, cutoffRef.current, anchorRef.current).d } catch { return false }
+      if (!d || d.why !== 'stale' || !hasPendingCurrent(shadow)) return false
+      let ran = 0
+      flushSync(() => { ran = flushCurrentNow(shadow) })
+      noteFreshen(ran > 0)
+      return ran > 0
+    })
+    return () => setFlipFreshener(member, null)
   }, [member])   // eslint-disable-line react-hooks/exhaustive-deps -- decide reads refs only
   const symPress = !!(eligible && sym && sym !== buf.syms[buf.front])
   // (lane C, PR 2.1) a TIMEFRAME press: the same symbol, another timeframe

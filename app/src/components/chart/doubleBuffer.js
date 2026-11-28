@@ -302,7 +302,7 @@ export function mirrorStillFits(frame, front) {
 }
 
 // ─── what happened (diagnostics: window.__uctDoubleBuffer, the flip proof's peek) ────────────────────────────────
-const _stats = { flips: 0, switches: 0, why: {}, retargets: 0, last: [], log: [] }
+const _stats = { flips: 0, switches: 0, why: {}, retargets: 0, freshened: 0, freshenMissed: 0, last: [], log: [] }
 export function doubleBufferStats() { return _stats }
 /** One press's decision: `extra.sinceSet` / `extra.sinceReport`: ms since the hidden pane was set to its row / since its
  *  chart last reported (null: never), so a live A/B can tell a slow retarget from a slow chart. */
@@ -318,8 +318,11 @@ export function noteDecision(d, sym, extra = {}) {
 }
 export function noteRetarget() { _stats.retargets += 1 }
 export function __resetDoubleBufferStatsForTests() {
-  _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.last.length = 0; _stats.log.length = 0
+  _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.freshened = 0; _stats.freshenMissed = 0; _stats.last.length = 0; _stats.log.length = 0
 }
+/** (2026-11-28) a press brought a 'stale' shadow current in its own task (useDoubleBuffer's freshener); `ran`: a waiting
+ *  re-render ran (false: none was waiting, the press keeps the normal switch). */
+export function noteFreshen(ran) { if (ran) _stats.freshened += 1; else _stats.freshenMissed += 1 }
 
 // ─── the re-target lane: ONE hidden layer re-targets at a time, page-wide (2026-11-28) ───────────────────────────
 // MEASURED (cloud rig, zo-m1-arrows, 2026-11-28 profiles): after a flip on a board with two charts in the group, BOTH
