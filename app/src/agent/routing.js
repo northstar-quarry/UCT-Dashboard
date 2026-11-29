@@ -750,8 +750,12 @@ export const GROUPS = [
     wordsOnly: true, ridesAlong: true,
     words: [...EVENT_STUDY_WORDS] },
 ]
-// gap audit N-A1: the UCT Terminal board's words (read only on the Terminal: namedGroups, `names.terminal`)
-export const TERMINAL_WORDS = /\b(?:panels?|boards?|arrange\w*|arrangement|layout|sort\w*|columns?|split|beside|next to|side by side|open|put|run|load|show|swap|code|function)\b/
+// gap audit N-A1: the UCT Terminal board's words (read only on the Terminal: namedGroups, `names.terminal`).
+// AUDIT #3108 (e), 2026-11-28: NARROWED to the words that name the BOARD itself. The bare verbs (open|put|run|load|show|sort)
+// and code|function were in it, so on the Terminal most requests ("show me TSLA news", "run my Momentum Screen") also sent
+// `workspace` (the Terminal routing corpus, qa/capabilityRegression/terminalRouting.test.js, measures it on both routings).
+// A board request names the board: "in panel 2", "a 6-panel board", "arrange it", "sort panel 4", "beside the chart".
+export const TERMINAL_WORDS = /\b(?:panels?|boards?|arrange\w*|arrangement|layout|columns?|split|beside|next to|side by side|swap)\b/
 // chartReplay: the replay bar's bare playback words, which route there ONLY while a chart's bar replay is on (namedGroups)
 const REPLAY_ON_WORDS = /^(?:please )?(?:play|pause|resume|unpause|stop)\b|\b(?:play|pause|resume) (?:it|playback|playing)\b|\b(?:next|previous|prev|last) bar\b|\bstep (?:it )?(?:forward|back(?:ward)?)\b|\b(?:forward|back) (?:\d+|one|a|ten) bars?\b|\b(?:speed (?:it )?up|slow (?:it )?down|faster|slower)\b|\b(?:1|5|20) ?x\b|\b(?:to )?the (?:start|end|beginning)\b/
 
