@@ -34,7 +34,7 @@
 // disagrees >2% with the oldest held bar (a split / re-basis since) is refused whole.
 // Intraday only (#1116's scope); D/W/M depth comes from the full read.
 //
-// ⭐ THE ONE /api/bars URL BUILDER of the BarStore is `barsUrl` below (rails: one-url census
+// ⭐ THE ONE /api/bars URL BUILDER of the BarStore is `barsUrl` below over ./barsUrl.js (rails: one-url census
 // owner). No other barStore file spells the endpoint.
 
 import { barsLaneRequest, barsBeforeUrl, promoteLaneRequest } from '../../utils/prefetchBars'
@@ -44,8 +44,10 @@ import {
   tailRetriesExhausted,
 } from '../../utils/intradayTailPoll'
 import { classifyIntradayTail } from '../../utils/marketSession'
-import { firstPaintBarsFor, fullBarsFor, FIRST_PAINT_BARS, dateCoverMaxFor, dateCoverFor } from '../../utils/barsBackfill'
+import { fullBarsFor, FIRST_PAINT_BARS, dateCoverMaxFor, dateCoverFor } from '../../utils/barsBackfill'
 import { barsSessionQuery } from '../../components/chart/barTime'
+// THE /api/bars URL and count: the one builder, a leaf the page's boot imports too (./barsUrl.js)
+import { barsCountOf, barsUrlOf } from './barsUrl'
 import { ACTION, parseKey, isIntradayTf, isDateTf, PERIOD_SEC, unixToDateLabel, dateLabelToUnix } from './types'
 import { barsHistorySplitEnabled, historySealedDate } from '../../utils/barsHistorySplit'
 import { nextTask } from '../historyLake/source'
@@ -156,9 +158,7 @@ export function barsCountFor(key, { depth = 0, session = 'rth', cover = 0 } = {}
   const p = parseKey(key)
   if (!p) return FIRST_PAINT_BARS
   const eth = p.session ? p.session === 'eth' : session === 'eth'
-  const base = isIntradayTf(p.tf) ? firstPaintBarsFor(p.tf, eth) : dateCoverFor(p.tf, cover)
-  const want = Math.max(base, Math.floor(Number(depth) || 0))
-  return Math.min(want, fullBarsFor(p.tf) || want)
+  return barsCountOf({ tf: p.tf, intraday: isIntradayTf(p.tf), eth, depth, cover })
 }
 
 /**
@@ -178,12 +178,8 @@ export function barsUrl(key, { bars, since = null, to = null, session = 'rth' } 
   const p = parseKey(key)
   if (!p) return null
   const eth = p.session ? p.session === 'eth' : session === 'eth'
-  const sess = isIntradayTf(p.tf) ? barsSessionQuery(p.tf, eth) : ''
   const toDate = to ?? (p.window ? etDateOf(p.window.to) : null)
-  let u = `/api/bars/${encodeURIComponent(p.sym)}?tf=${p.tf}&bars=${bars ?? barsCountFor(key, { session })}${sess}`
-  if (since != null) u += `&since=${since}`
-  if (toDate) u += `&to=${encodeURIComponent(toDate)}`
-  return u
+  return barsUrlOf({ sym: p.sym, tf: p.tf, intraday: isIntradayTf(p.tf), eth, bars: bars ?? barsCountFor(key, { session }), since, toDate })
 }
 
 /**

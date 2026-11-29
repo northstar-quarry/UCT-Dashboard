@@ -36,8 +36,7 @@
 //    the chart's own would (the same `fetch(url)` init as `_chartLaneFetch`).
 
 import { monoNow } from './serverClock'
-import { firstPaintBarsFor, fullBarsFor } from '../utils/barsBackfill'
-import { barsSessionQuery } from '../components/chart/barTime'
+import { barsCountOf, barsUrlOf } from '../data/barStore/barsUrl'
 
 export const BOOT_CHART_BARS_MAX = 2
 export const BOOT_CHART_BARS_ADOPT_WINDOW_MS = 10_000
@@ -94,16 +93,12 @@ export function firstBoardAsks(prefs, max = BOOT_CHART_BARS_MAX) {
 function pathNow() {
   try { return typeof location !== 'undefined' ? location.pathname : '' } catch { return '' }
 }
-/** The /api/bars URL the chart's first tail asks for this chart (network.js `barsUrl(key, { bars: barsCountFor(key,
- *  { session }), session })` for the plain intraday key, no delta, no window). ⛔ BUILT HERE, FROM THE SAME PIECES, NOT BY
- *  IMPORTING network.js: that import (or the store's) resolved only when the whole /charts graph had evaluated (its chunks
- *  sit in the workspace's cycle), after the chart had asked (rig diagnostics 46280179137 / 46281405299: asked []).
- *  barsBackfill.js is a one-module leaf and barTime.js is already in the entry. RAILED EQUAL to network.js's builder for
- *  every intraday timeframe, session and an awkward symbol (bootChartBars.test.js): a drift is a red, never a wasted ask. */
+/** The /api/bars URL the chart's first tail asks for this chart: network.js `barsUrl(key, { bars: barsCountFor(key,
+ *  { session }), session })` for the plain intraday key (no delta, no window), through the SAME leaf builder network.js
+ *  uses (data/barStore/barsUrl.js, imported statically: a dynamic import of anything in the /charts graph resolved only
+ *  with that whole graph, after the chart had asked, rig 46280179137 / 46281405299). */
 export function firstChartBarsUrl({ sym, tf, ext }) {
-  const want = firstPaintBarsFor(tf, ext)
-  const bars = Math.min(want, fullBarsFor(tf) || want)
-  return `/api/bars/${encodeURIComponent(sym)}?tf=${tf}&bars=${bars}${barsSessionQuery(tf, ext)}`
+  return barsUrlOf({ sym, tf, intraday: true, eth: !!ext, bars: barsCountOf({ tf, intraday: true, eth: !!ext }) })
 }
 
 // the page's ONE BarStore (the chart's): its history lake primed for the key (network.primeLake -> historyFeed.prime). Its

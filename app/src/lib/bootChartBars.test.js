@@ -157,6 +157,16 @@ describe('when nothing is asked early', () => {
 })
 
 describe('the boot builder IS the chart builder (network.js barsUrl), every intraday case', () => {
+  it('ONE AUTHORITY: network.js builds its URL and count through the leaf the boot imports (data/barStore/barsUrl.js)', async () => {
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const src = fs.readFileSync(path.resolve(__dirname, '../data/barStore/network.js'), 'utf8')
+    expect(src).toMatch(/import \{ barsCountOf, barsUrlOf \} from '\.\/barsUrl'/)
+    expect(src).toMatch(/return barsUrlOf\(/)
+    expect(src).toMatch(/return barsCountOf\(/)
+    const boot = fs.readFileSync(path.resolve(__dirname, './bootChartBars.js'), 'utf8')
+    expect(boot.includes('/api/bars/')).toBe(false)   // the boot spells no URL of its own
+  })
   it('equal for every native intraday timeframe, both sessions, an awkward symbol', () => {
     for (const sym of ['SPY', 'BRK.B', 'BF/B', 'ABC-WS']) {
       for (const tf of ['1', '5', '15', '30', '60']) {
