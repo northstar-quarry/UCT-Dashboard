@@ -59,7 +59,7 @@ import MergedSeamOverlay from './MergedSeamOverlay'
 import { computeSeams } from './mergedSeams'
 import WidgetHost from './WidgetHost'
 import useStaggeredMount from './grid/useStaggeredMount'
-import useChartFirstFrame from './useChartFirstFrame'
+import useChartFirstFrame, { useStagedRest } from './useChartFirstFrame'
 import { createBoardSwitchMark } from './boardSwitchMark'
 import { popoutAddWidgetId, popoutRemoveWidgetId } from './popout/popoutState'
 import MobileChartsApp from './mobile/MobileChartsApp'
@@ -1590,6 +1590,11 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     .filter(w => !poppedWidgetIds.includes(w.id) && !floatingWidgetIds.includes(w.id))
     .map(w => resolveActiveTab(w).type), [layout.widgets, poppedWidgetIds, floatingWidgetIds])
   const boardRestMayMount = useChartFirstFrame(mainBoardTypes)
+  // ...one widget per task, in board order (review of #3301: one commit for the rest was itself a long task)
+  const mainBoardRestIds = useMemo(() => layout.widgets
+    .filter(w => !poppedWidgetIds.includes(w.id) && !floatingWidgetIds.includes(w.id) && resolveActiveTab(w).type !== 'chart')
+    .map(w => w.id), [layout.widgets, poppedWidgetIds, floatingWidgetIds])
+  const boardRestAdmitted = useStagedRest(mainBoardRestIds, boardRestMayMount)
 
   const widgetCanvasByType = useMemo(() => {
     // Resolve like the widgets themselves (resolveGlobalPrefSettings) so the FRAME
@@ -4783,7 +4788,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
               // Only the main board passes `h.onPopOut`/`h.onFloat` from
               // `mainGridHandlers` — a popped-out board's `renderGrid` call omits
               // both, so `isMainBoard` never mis-caps a secondary monitor's board.
-              mounted={h.onPopOut ? mainBoardMountedIds.has(w.id) && (boardRestMayMount || resolveActiveTab(w).type === 'chart') : true}
+              mounted={h.onPopOut ? mainBoardMountedIds.has(w.id) && ((boardRestMayMount && boardRestAdmitted.has(w.id)) || resolveActiveTab(w).type === 'chart') : true}
               onPanelReady={h.onPopOut ? (slot ? slot.onPanelReady : releaseMainBoardSlot) : undefined}
               onRemove={() => h.onRemove(w.id)}
               onColorChange={(c) => h.onColorChange(w.id, c)}

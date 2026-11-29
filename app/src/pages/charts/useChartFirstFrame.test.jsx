@@ -44,3 +44,30 @@ describe('useChartFirstFrame', () => {
     expect(result.current).toBe(true)
   })
 })
+
+import { useStagedRest, BOARD_COMPLETE_MARK } from './useChartFirstFrame'
+
+describe('useStagedRest: the rest of the board, one widget per task', () => {
+  const tasks = []
+  const post = (fn) => { tasks.push(fn); return () => {} }
+  const runTask = () => act(() => { const f = tasks.shift(); f && f() })
+  it('nothing before the gate; then ONE widget per task, in board order; the board-complete mark after the last frame', () => {
+    tasks.length = 0
+    const marks = []
+    const { result, rerender } = renderHook((p) => useStagedRest(p.ids, p.open, { post, raf, mark: (n) => marks.push(n) }), { initialProps: { ids: ['a', 'b', 'c'], open: false } })
+    expect(tasks.length).toBe(0)
+    expect(['a', 'b', 'c'].filter((x) => result.current.has(x))).toEqual([])
+    rerender({ ids: ['a', 'b', 'c'], open: true })
+    expect(tasks.length).toBe(1)                        // one task asked, nothing admitted in the gate's own commit
+    runTask(); expect(['a', 'b', 'c'].filter((x) => result.current.has(x))).toEqual(['a'])
+    expect(tasks.length).toBe(1)                        // the next widget is the NEXT task, never the same one
+    runTask(); expect(['a', 'b', 'c'].filter((x) => result.current.has(x))).toEqual(['a', 'b'])
+    runTask(); expect(['a', 'b', 'c'].filter((x) => result.current.has(x))).toEqual(['a', 'b', 'c'])
+    expect(tasks.length).toBe(0)
+    expect(marks).toEqual([])
+    act(() => runFrame())
+    expect(marks).toEqual([BOARD_COMPLETE_MARK])
+    rerender({ ids: ['a', 'b', 'c', 'd'], open: true })
+    expect(result.current.has('d')).toBe(true)          // latched: a widget added later mounts at once
+  })
+})

@@ -32,7 +32,8 @@ describe('a waiting widget keeps its final frame', () => {
   })
   it('(3) the board gates non-chart widgets only, on the main board\'s mount queue', () => {
     const src = fs.readFileSync(path.resolve(__dirname, './ChartsWorkspace.jsx'), 'utf8')
-    expect(src).toContain("mounted={h.onPopOut ? mainBoardMountedIds.has(w.id) && (boardRestMayMount || resolveActiveTab(w).type === 'chart') : true}")
+    expect(src).toContain("mounted={h.onPopOut ? mainBoardMountedIds.has(w.id) && ((boardRestMayMount && boardRestAdmitted.has(w.id)) || resolveActiveTab(w).type === 'chart') : true}")
+    expect(src).toContain('const boardRestAdmitted = useStagedRest(mainBoardRestIds, boardRestMayMount)')
     expect(src).toContain('const boardRestMayMount = useChartFirstFrame(mainBoardTypes)')
   })
 })
