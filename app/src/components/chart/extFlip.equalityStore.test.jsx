@@ -9,6 +9,9 @@
 //         hidden layer handles: after the session layer drew, viewShowExtended() is still the front's (RTH); at the
 //         flip (the handles swap) it follows the new front (EXTENDED), and back. CONTROL: the hidden chart did draw
 //         extended rows (it would have published them before the fix).
+//   S6 (the rig's question) THE DEBUG HANDLE FOLLOWS THE SHOWN CHART on a session flip: window.__uctChartDebug[chartId]
+//         is the front's (RTH rows) while the session layer is hidden, the session layer's (extended rows) after the
+//         flip, the front's again after the flip back; the manifest slot is held by a shown chart throughout
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
 import { render, cleanup, act } from '@testing-library/react'
 import { createElement } from 'react'
@@ -189,5 +192,27 @@ describe('the session flip through the BarStore (no barsOverride)', () => {
     expect(M.viewSession.viewShowExtended(), 'the new front (extended) publishes at the flip').toBe(true)
     act(() => { spare.flip('hidden'); front.flip('visible') })
     expect(M.viewSession.viewShowExtended(), 'and back').toBe(false)
+  }, 60000)
+
+  it('S6 the debug handle (and the manifest) follow the SHOWN chart through a session flip and back', async () => {
+    const { BoardVisibilityContext, createBoardVisibility } = M.bv
+    const paneLayout = await import('./engine/paneLayout')
+    const front = createBoardVisibility({ layer: true })
+    const spare = createBoardVisibility({ layer: true })
+    spare.state = 'hidden'
+    const ioF = {}, ioS = {}
+    render(createElement(BoardVisibilityContext.Provider, { value: front }, chartOf({ chartId: 'flip-chart', settingsOverride: W(BASE, false) }, ioF)))
+    await settle()
+    render(createElement(BoardVisibilityContext.Provider, { value: spare }, chartOf({ chartId: 'flip-chart', settingsOverride: W(BASE, true), viewLockKey: 'uct.charts.viewLock.e1s3' }, ioS)))
+    await settle()
+    const rowsF = ioF.api.getDateMeta().rows, rowsS = ioS.api.getDateMeta().rows
+    expect(rowsS, 'NON-VACUITY: the two sessions hold different rows').toBeGreaterThan(rowsF)
+    const handle = () => window.__uctChartDebug?.['flip-chart']
+    expect(handle().newestIndex(), 'before: the front (RTH)').toBe(rowsF - 1)
+    act(() => { front.flip('hidden'); spare.flip('visible') })
+    expect(handle().newestIndex(), 'after the session flip: the shown (extended) chart').toBe(rowsS - 1)
+    expect(paneLayout.currentPaneManifest(), 'the manifest slot is held by the shown chart').not.toBe(null)
+    act(() => { spare.flip('hidden'); front.flip('visible') })
+    expect(handle().newestIndex(), 'and back').toBe(rowsF - 1)
   }, 60000)
 })
