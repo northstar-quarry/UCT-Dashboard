@@ -103,15 +103,33 @@ def test_it_is_idempotent_and_resumable(rbenv):
     assert _sealed(sq, "AAA") == END and _sealed(sq, "BBB") == END
 
 
-def test_a_stream_only_row_never_seals_and_is_not_retried(rbenv):
+def test_a_stream_only_row_in_the_first_session_seals_nothing_and_is_not_retried(rbenv):
     sq, vendor = rbenv
-    rows = _two_days(sq, vendor, vendor_drop=None)
-    vendor["rows"][("SPY", "5")] = [dict(b) for b in rows[:-5] + rows[-4:]]   # the vendor lacks one stored row
+    rows = _two_days(sq, vendor)
+    k = _ts(15, 0, day=D1)                                 # D1, after the stale seal: the first session read
+    vendor["rows"][("SPY", "5")] = [dict(b) for b in rows if b["t"] != k]   # the vendor lacks one stored row
     _seal(sq, "SPY", "5", STALE)
     out = rb.run(NOW)
-    assert out["stream_only"] == 1 and out["sealed"] == 0
+    assert out["stream_only"] == 1 and out["sealed"] == 0 and out["partial"] == 0
     assert _sealed(sq) == STALE and _state(sq) == {("SPY", "5"): "stream-only"}
+    assert out["lacking"] == [{"series": "SPY:5", "status": "stream-only", "first_lacking_session": 20261110,
+                               "sealed_to": None}]
     assert rb.run(NOW)["done"] == 0
+
+
+def test_R1_a_stream_only_row_later_seals_up_to_its_session_start(rbenv):
+    """Contiguity holds up to the first session with a row only the stream wrote: seal through the session before."""
+    sq, vendor = rbenv
+    rows = _two_days(sq, vendor)
+    k = _ts(15, 0, day=D2)
+    vendor["rows"][("SPY", "5")] = [dict(b) for b in rows if b["t"] != k]
+    _seal(sq, "SPY", "5", STALE)
+    out = rb.run(NOW)
+    d2_start = float(_ts(4, 0, day=D2))
+    assert out["partial"] == 1 and _sealed(sq) == d2_start
+    assert out["lacking"][0]["first_lacking_session"] == 20261111 and out["lacking"][0]["sealed_to"] == d2_start
+    assert _state(sq) == {("SPY", "5"): "partial"}
+    assert rb.run(NOW)["done"] == 0                         # its seal still reaches what it recorded: not redone
 
 
 def test_a_failed_read_is_recorded_and_retried(rbenv):
@@ -208,3 +226,70 @@ def test_a_series_sealed_once_is_not_read_again_on_a_later_run(rbenv):
     later = datetime(2026, 11, 12, 21, 0, tzinfo=_ET)       # the next session has closed: SPY's seal is behind it
     assert rb.candidates(later) == [] and rb.run(later)["done"] == 0
     assert len(vendor["calls"]) == calls
+
+
+
+def test_F1_a_seal_lost_after_the_record_makes_it_a_candidate_again(rbenv):
+    """The seal is flushed BEFORE the outcome is recorded; and a recorded 'sealed' whose seal is no longer there (a
+    deploy before a flush, a floor) is a candidate again."""
+    sq, vendor = rbenv
+    _two_days(sq, vendor)
+    _seal(sq, "SPY", "5", STALE)
+    flushed = []
+    real = sq.flush_meta
+
+    def flush():
+        flushed.append(_state(sq).get(("SPY", "5")))        # the outcome is NOT recorded yet when the seal flushes
+        return real()
+    import api.services.bars_sqlite as bs_mod
+    orig = bs_mod.flush_meta
+    bs_mod.flush_meta = flush
+    try:
+        assert rb.run(NOW)["sealed"] == 1
+    finally:
+        bs_mod.flush_meta = orig
+    assert flushed and flushed[0] is None
+    row = sq._conn().execute("SELECT sealed_through FROM series_meta WHERE ticker='SPY' AND tf='5'").fetchone()
+    assert row[0] == END                                     # on disk, not only queued
+    # the seal is lost (as a crash before the flush would leave it): the series is a candidate again
+    c = sq._conn()
+    c.execute("UPDATE series_meta SET sealed_through=? WHERE ticker='SPY' AND tf='5'", (STALE,))
+    c.commit()
+    sq.reset_meta_state_for_tests()
+    assert [x[:2] for x in rb.candidates(NOW)] == [("SPY", "5")]
+
+
+def test_F2_a_refused_seal_op_is_retried_not_final(rbenv, monkeypatch):
+    sq, vendor = rbenv
+    _two_days(sq, vendor)
+    _seal(sq, "SPY", "5", STALE)
+    with monkeypatch.context() as m:
+        m.setattr(sq, "record_sealed", lambda *a, **k: None)   # the op does not take (a newer check, a floor)
+        out = rb.run(NOW)
+    assert out["refused"] == 1 and _state(sq) == {("SPY", "5"): "refused"}
+    assert rb.run(NOW)["sealed"] == 1 and _sealed(sq) == END
+
+
+def test_F2_the_settle_waits_while_a_reseal_runs(monkeypatch):
+    waits = []
+    state = {"n": 3}
+
+    def running():
+        state["n"] -= 1
+        return state["n"] > 0
+    monkeypatch.setattr(rb, "running", running)
+    monkeypatch.setattr(bls.time, "sleep", lambda s: waits.append(s))
+    bls._wait_for_reseal(poll_s=1.0)
+    assert waits == [1.0, 1.0]
+
+
+def test_LOW_one_token_per_page(rbenv, monkeypatch):
+    sq, vendor = rbenv
+    taken = []
+    monkeypatch.setattr(rb, "_take", lambda: taken.append(1))
+    monkeypatch.setattr(rb, "_ROWS_PER_PAGE", 100)            # a small page: the range spans several
+    _two_days(sq, vendor)
+    _seal(sq, "SPY", "5", STALE)
+    out = rb.run(NOW)
+    n = int((END - STALE) // 300 + 1)
+    assert len(taken) == -(-n // 100) == out["requests"] > 1

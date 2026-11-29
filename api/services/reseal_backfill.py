@@ -12,13 +12,19 @@ covered series ONCE from its seal to the last closed session, the settle's way:
     settle's half);
   * rows that differ MATERIALLY are replaced (`bars_live_store._material`, the settle's rule), written with this read's
     check instant; the 15m/30m/60m held for the series are re-derived from the corrected 5m (`_settle_rederive`);
-  * the seal advances to that session end ONLY when the vendor holds every row we store in the range (a stream-only
-    row never seals) and the read starts at the current seal (contiguity, `bars_sqlite._apply_seal`). A derived
-    series advances on its own seal under the same rule. A series with no seal is not started.
+  * the seal advances to that session end when the vendor holds every row we store in the range, and otherwise only
+    up to the START of the first session that holds a row only the stream wrote (contiguity holds up to there;
+    `partial`, listed in `status()["lacking"]` with that session); the read starts at the current seal
+    (`bars_sqlite._apply_seal`). A derived series advances on its own clean rows under the same rule. A series with
+    no seal is not started.
+  * the seal is FLUSHED to disk before the outcome is recorded (`record_sealed` only queues it).
 
-ONCE, RESUMABLE, IDEMPOTENT. Each series' outcome is kept in `reseal_backfill_state` (bars.db); a run skips what is
-recorded `sealed` or `stream-only`, so a restart continues where it stopped, and a second run finds nothing to do.
-A failed read is recorded `failed` and retried by the next run.
+ONCE, RESUMABLE, IDEMPOTENT. Each series' outcome is kept in `reseal_backfill_state` (bars.db): `sealed` / `partial`
+(with the seal it reached), `stream-only` (nothing sealable), `failed` (the read) and `refused` (the seal op did not
+take: an older check, a floor, a delete). A run skips sealed / partial / stream-only WHILE the series' seal still
+reaches what was recorded (a seal lost after the record makes it a candidate again) and retries failed / refused.
+The settle waits while a run is in progress (`bars_live_store._wait_for_reseal`); a run refuses to start during the
+settle. Vendor pacing is one token per PAGE of the read.
 
 NEVER IN THE WAY OF SERVING. The LEADER only (the process that fetches; `bars_api_roles.leader_only`), one run at a
 time (a process lock), never while the settle runs, workers on the background CPU set (`bars_cpu_pin.bg`), a pause
@@ -51,14 +57,17 @@ _ROWS_PER_PAGE = 50_000                  # bars_fetch._fetch_intraday_range's pa
 _STATE_DDL = ("CREATE TABLE IF NOT EXISTS reseal_backfill_state (sym TEXT NOT NULL, tf TEXT NOT NULL, "
               "status TEXT NOT NULL, sealed_from REAL, sealed_to REAL, at REAL NOT NULL, note TEXT, "
               "PRIMARY KEY (sym, tf)) WITHOUT ROWID")
-#: a recorded outcome a run does not redo (`failed` is retried)
-_FINAL = ("sealed", "stream-only", "current")
+#: a recorded outcome a run does not redo WHILE the series' seal still reaches the recorded `sealed_to` (a seal lost
+#: after the record, e.g. a deploy before the flush, makes it a candidate again); `failed` and `refused` are retried
+_FINAL = ("sealed", "partial", "stream-only")
+#: the stream-only / partial series, with the first session that holds a row the vendor lacks (status(), capped)
+_LACKING_MAX = 500
 
 _run_lock = threading.Lock()
 _stop = threading.Event()
 _status: dict = {"running": False, "started_at": None, "finished_at": None, "done": 0, "total": 0,
-                 "sealed": 0, "stream_only": 0, "failed": 0, "current": 0, "rows_replaced": 0, "derived_rows": 0,
-                 "derived_sealed": 0, "requests": 0, "last": None}
+                 "sealed": 0, "partial": 0, "stream_only": 0, "failed": 0, "refused": 0, "rows_replaced": 0,
+                 "derived_rows": 0, "derived_sealed": 0, "requests": 0, "last": None, "lacking": []}
 _bucket = {"tokens": None, "at": None}
 _bucket_lock = threading.Lock()
 
@@ -106,9 +115,10 @@ def last_closed_session_end(now: Optional[datetime] = None) -> Optional[float]:
 
 
 def _read_state(c) -> dict:
-    """{(sym, tf): status} recorded so far; READ-ONLY (no table yet = nothing done)."""
+    """{(sym, tf): (status, sealed_to)} recorded so far; READ-ONLY (no table yet = nothing done)."""
     try:
-        return {(r[0], r[1]): r[2] for r in c.execute("SELECT sym, tf, status FROM reseal_backfill_state").fetchall()}
+        return {(r[0], r[1]): (r[2], r[3]) for r in
+                c.execute("SELECT sym, tf, status, sealed_to FROM reseal_backfill_state").fetchall()}
     except Exception:                        # noqa: BLE001 - no table yet
         return {}
 
@@ -136,9 +146,10 @@ def candidates(now: Optional[datetime] = None, *, include_done: bool = False) ->
     done = {} if include_done else _read_state(bars_sqlite._conn())
     out = []
     for sym, tf in work:
-        if done.get((sym, tf)) in _FINAL:
-            continue
         cur = bars_sqlite.series_meta(sym, tf).get("sealed_through")
+        st, sealed_to = done.get((sym, tf), (None, None))
+        if st in _FINAL and (sealed_to is None or (cur is not None and float(cur) >= float(sealed_to))):
+            continue                         # done, and the seal it recorded is still there (F1)
         if cur is not None and float(cur) < end:
             out.append((sym, tf, float(cur)))
     return out
@@ -175,39 +186,58 @@ def _one(sym: str, tf: str, cur: float, end: float) -> dict:
     from api.services.bar_contract import SEAL_LAG_S
     bls = _bls()
     lo, hi = int(cur), int(end)
-    _take()
-    bls._settle_take()                       # and the settle's shared pacing, never more than the bucket allows
+    step = {"1": 60, "5": 300}.get(str(tf), 300)
+    pages = max(1, -(-((hi - lo) // step + 1) // _ROWS_PER_PAGE))   # the fetch's own pages, at most
+    for _ in range(pages):                   # one token per PAGE (each page is one vendor call)
+        _take()
+        bls._settle_take()                   # and the settle's shared pacing, never more than the bucket allows
     checked_at = time.time()
     got = [b for b in bls._fetch(sym, int(tf), lo * 1000, hi * 1000 - 1) if lo <= int(b["t"]) < hi]
-    out = {"status": "failed", "replaced": 0, "derived": 0, "derived_sealed": 0, "requests": 1}
+    out = {"status": "failed", "replaced": 0, "derived": 0, "derived_sealed": 0, "requests": pages,
+           "sealed_to": None, "first_lacking": None}
     if not got:
         out["status"], out["note"] = "failed", "the vendor answered nothing"
         return out
     stored = bls._stored_rows(sym, tf, lo, hi)
     diff = [b for b in got if bls._material(b, stored.get(int(b["t"])))]
-    lacks = len(set(stored) - {int(b["t"]) for b in got})
+    lacking = sorted(set(stored) - {int(b["t"]) for b in got})
     if diff:
         bars_sqlite.put_bars(sym, tf, diff, checked_at=checked_at)
     out["replaced"] = len(diff)
     clean = []
     if tf == "5":
         out["derived"], _held, clean = bls._settle_rederive(sym, lo, hi, checked_at)
-    if lacks:
-        out["status"], out["note"] = "stream-only", f"{lacks} stored row(s) the vendor lacks: not sealed"
-        return out
-    sealed = min(float(hi), checked_at - SEAL_LAG_S)
-    bars_sqlite.record_sealed(sym, tf, sealed, float(lo), checked_at)
-    now_sealed = bars_sqlite.series_meta(sym, tf).get("sealed_through")
-    out["status"] = "sealed" if now_sealed is not None and float(now_sealed) > cur else "current"
     from api.services import bars_fetch
+    target = min(float(hi), checked_at - SEAL_LAG_S)
+    if lacking:
+        # R1: seal up to the START of the first session holding a row only the stream wrote: everything before it is
+        # the vendor's (contiguity holds), that session and after stay unsealed for a later repair
+        first = datetime.fromtimestamp(lacking[0], _ET)
+        sess_lo = float(bars_fetch._session_window(first, "eth")[0])
+        out["first_lacking"] = int(first.strftime("%Y%m%d"))
+        out["note"] = f"{len(lacking)} stored row(s) the vendor lacks, from session {out['first_lacking']}"
+        target = min(target, sess_lo)
+        if target <= cur:
+            out["status"] = "stream-only"
+            return out
+    bars_sqlite.record_sealed(sym, tf, target, float(lo), checked_at)
     for tf_ in clean:     # a derived series whose rows are all the base's: its own seal, the same contiguity rule
         dcur = bars_sqlite.series_meta(sym, tf_).get("sealed_through")
         if dcur is None:
             continue
-        bars_sqlite.record_sealed(sym, tf_, sealed, float(bars_fetch._derived_bucket_start(tf_, lo)), checked_at)
+        bars_sqlite.record_sealed(sym, tf_, target, float(bars_fetch._derived_bucket_start(tf_, lo)), checked_at)
         after = bars_sqlite.series_meta(sym, tf_).get("sealed_through")
         if after is not None and float(after) > float(dcur):
             out["derived_sealed"] += 1
+    # F1: the seal reaches disk BEFORE the outcome is recorded (record_sealed only queues it; the flusher writes ~1 s
+    # later and nothing flushes at shutdown): a crash in between must not leave "sealed" over a lost seal
+    bars_sqlite.flush_meta()
+    now_sealed = bars_sqlite.series_meta(sym, tf).get("sealed_through")
+    if now_sealed is not None and float(now_sealed) >= target:
+        out["status"], out["sealed_to"] = ("partial" if lacking else "sealed"), target
+    else:
+        # F2: the op was refused (a check older than the seal's, a floor, a delete; the settle touched it mid-run)
+        out["status"], out["note"] = "refused", "the seal op did not take: retried next run"
     return out
 
 
@@ -226,8 +256,8 @@ def run(now: Optional[datetime] = None, limit: Optional[int] = None) -> dict:
         work = candidates(now)[: limit or None]
         _stop.clear()
         _status.update(running=True, started_at=time.time(), finished_at=None, done=0, total=len(work), sealed=0,
-                       stream_only=0, failed=0, current=0, rows_replaced=0, derived_rows=0, derived_sealed=0,
-                       requests=0, last=None)
+                       partial=0, stream_only=0, failed=0, refused=0, rows_replaced=0, derived_rows=0,
+                       derived_sealed=0, requests=0, last=None, lacking=[])
         _log.info("[reseal] start: %d series to %s", len(work), end)
         pos = [0]
         guard = threading.Lock()
@@ -243,8 +273,8 @@ def run(now: Optional[datetime] = None, limit: Optional[int] = None) -> dict:
                     o = _one(sym, tf, cur, end)
                 except Exception as e:  # noqa: BLE001 - one series' failure is recorded and retried next run
                     o = {"status": "failed", "note": type(e).__name__, "replaced": 0, "derived": 0,
-                         "derived_sealed": 0, "requests": 1}
-                _record(sym, tf, o["status"], cur, end if o["status"] == "sealed" else None, o.get("note", ""))
+                         "derived_sealed": 0, "requests": 1, "sealed_to": None, "first_lacking": None}
+                _record(sym, tf, o["status"], cur, o.get("sealed_to"), o.get("note", ""))
                 with guard:
                     key = o["status"].replace("-", "_")
                     _status[key] = _status.get(key, 0) + 1
@@ -254,9 +284,14 @@ def run(now: Optional[datetime] = None, limit: Optional[int] = None) -> dict:
                     _status["derived_sealed"] += o["derived_sealed"]
                     _status["requests"] += o["requests"]
                     _status["last"] = f"{sym}:{tf}"
+                    if o.get("first_lacking") is not None and len(_status["lacking"]) < _LACKING_MAX:
+                        _status["lacking"].append({"series": f"{sym}:{tf}", "status": o["status"],
+                                                   "first_lacking_session": o["first_lacking"],
+                                                   "sealed_to": o.get("sealed_to")})
                     if _status["done"] % LOG_EVERY == 0:
                         _log.info("[reseal] %d/%d: %s", _status["done"], _status["total"],
-                                  {k: _status[k] for k in ("sealed", "stream_only", "failed", "current")})
+                                  {k: _status[k] for k in ("sealed", "partial", "stream_only", "failed",
+                                                           "refused")})
                 if PAUSE_S:
                     time.sleep(PAUSE_S)
 
@@ -291,11 +326,15 @@ def stop() -> dict:
 
 
 def status() -> dict:
-    return dict(_status)
+    return dict(_status, lacking=list(_status["lacking"]))
+
+
+def running() -> bool:
+    return bool(_status.get("running"))
 
 
 def _reset_for_tests() -> None:
     _stop.clear()
-    _status.update(running=False, done=0, total=0, sealed=0, stream_only=0, failed=0, current=0, rows_replaced=0,
-                   derived_rows=0, derived_sealed=0, requests=0, last=None)
+    _status.update(running=False, done=0, total=0, sealed=0, partial=0, stream_only=0, failed=0, refused=0,
+                   rows_replaced=0, derived_rows=0, derived_sealed=0, requests=0, last=None, lacking=[])
     _bucket.update(tokens=None, at=None)
