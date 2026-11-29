@@ -5,7 +5,7 @@ every pass measures COLD names (never opened by an earlier run, so no edge, orig
 Parallel passes of one sweep must not share a ticker either.
 THE REUSE WINDOW (the lead, 2026-11-28, when 199 runs had used 2,268 of the 2,269-ticker pool in ten hours and every
 sweep was refused): plan.py hands out every never-used ticker first, then a ticker whose last run is older than
-plan.REUSE_AFTER_DAYS (14). The browser side of a reused name is cold (every pass's profile is fresh); the server side
+plan.REUSE_AFTER_DAYS (2 since 2026-11-29; it was 14). The browser side of a reused name is cold (every pass's profile is fresh); the server side
 may be warm, so the run records its reused names (`reused`) and grade.py grades them apart.
 THE POOL (`repool`, 2026-11-28): the app's whole listed universe (/api/ticker-universe = api/data/cap_universe.json,
 ~3.6k $300M+ symbols), most liquid first (its `pop` rank), WITHOUT the ETFs and indexes (production's classifier,

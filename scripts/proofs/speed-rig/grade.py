@@ -49,7 +49,7 @@ from datetime import datetime, timedelta, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import grade_acts  # noqa: E402  (the interaction passes' grader)
 
-ORDER = ['INVALID', 'DATE_NOT_MOVED', 'EARLIEST_BARS', 'NO_DATA', 'PROFILED', 'NO_MOVE', 'WRONG_CHART', 'BLANK', 'SHORT_PAINT', 'VISIBLE_CHANGE', 'LONE_CHART', 'STALE', 'CLOSE_MISMATCH', 'OVER_30MS']
+ORDER = ['INVALID', 'DATE_NOT_MOVED', 'EARLIEST_BARS', 'NO_DATA', 'PROFILED', 'NO_MOVE', 'WRONG_CHART', 'BLANK', 'SHORT_PAINT', 'VISIBLE_CHANGE', 'HISTORY_LOSS', 'LONE_CHART', 'STALE', 'CLOSE_MISMATCH', 'OVER_30MS']
 #: (2026-11-28) NO_MOVE: an arrow press whose selected row is the previous press's: the board never moved (A/B 46185601354:
 #: a click on a hidden board's list left 12 presses on one symbol, graded fast). A failure: nothing was switched.
 ARROW_DIRS = ('ArrowDown', 'ArrowUp')
@@ -166,7 +166,7 @@ def chart_tfs(rec: dict, root: str) -> dict:
 
 def expectations(passes: list, opts: dict) -> dict:
     """What STALE compares against: given, else derived from the freshest bars the sweep itself saw."""
-    best_d, best_i = None, {}
+    best_d, best_i, best_s = None, {}, {}
     for _name, rec, raw, tfs in passes:
         for p in raw:
             if not p['frames']:
@@ -181,13 +181,18 @@ def expectations(passes: list, opts: dict) -> dict:
                 t = nb[0]
                 if isinstance(t, (int, float)) and tf in INTRA_MIN:
                     best_i[tf] = max(best_i.get(tf, t), t)
+                    # (2026-11-28) and per SYMBOL: a thin name's own newest bar (EVGN 1m 12:53 on a 13:00 half day)
+                    sym = _first_word(x.get('ds') or x.get('hs'))
+                    if sym:
+                        k = f'{sym}|{tf}'
+                        best_s[k] = max(best_s.get(k, t), t)
                 elif tf in ('D', '1D') and day(t):
                     best_d = max(best_d or day(t), day(t))
     exp_day = opts.get('expect-day') or best_d or datetime.now(timezone.utc).strftime('%Y-%m-%d')
     exp_d = datetime.strptime(exp_day, '%Y-%m-%d')
     out = {'day': exp_day, 'week': (exp_d - timedelta(days=exp_d.weekday())).strftime('%Y-%m-%d'), 'month': exp_d.strftime('%Y-%m-01'),
            'dayHow': 'given' if opts.get('expect-day') else ('derived' if best_d else 'today'),
-           'intraday': {tf: t - 2 * INTRA_MIN[tf] * 60 for tf, t in best_i.items()}, 'intradayHow': 'derived'}
+           'intraday': {tf: t - 2 * INTRA_MIN[tf] * 60 for tf, t in best_i.items()}, 'intradayHow': 'derived', 'intradayBySym': best_s}
     if opts.get('expect-intraday'):
         v = float(opts['expect-intraday'])
         out['intraday'] = {tf: v for tf in INTRA_MIN}
@@ -195,12 +200,18 @@ def expectations(passes: list, opts: dict) -> dict:
     return out
 
 
-def stale(nb_time, tf, exp) -> bool:
+def stale(nb_time, tf, exp, sym=None) -> bool:
+    """(2026-11-28, cloud A/B 46211526393: STALE on every EVGN press, both sides) An intraday chart is stale when its newest
+    bar is older than the market's frontier... unless that is the SYMBOL's own newest bar anywhere in the sweep (a thin
+    name's last print is often before the close): then older than that."""
     if nb_time is None:
         return True
     tf = str(tf or 'D').upper()
     if isinstance(nb_time, (int, float)):
         want = exp['intraday'].get(tf)
+        own = (exp.get('intradayBySym') or {}).get(f'{str(sym or "").upper()}|{tf}') if sym else None
+        if want is not None and own is not None and own < want:
+            want = own
         return want is not None and nb_time < want
     d = day(nb_time)
     if tf in ('W', '1W'):
@@ -362,6 +373,20 @@ def grade_switch(p: dict, rec: dict, tfs: dict, exp: dict) -> dict:
             last = x
         if any(c[0] != 'history-changed' for c in changes):
             flags.add('VISIBLE_CHANGE')
+        # ⛔ (2026-11-28, cloud A/B 46211526393: EVGN D -> 1m rep 1, rows 14,743 -> 267 -> 4,309 -> 14,743 inside 280 ms) A
+        # SHRINKING HISTORY IS A FAIL, not a note: the member saw their history vanish and come back
+        # ⭐ (2026-11-29, run 46252538603) JUDGED ON THE HISTORY ITSELF when the probe sampled it: `hx` = {oldest, count}, the
+        # rows the chart holds (the debug handle's `history()`, read whenever `ni` moves). History is lost when the oldest
+        # bar moves LATER or the count drops by more than one row after the first paint; a moved `ni` with the same oldest
+        # bar and count (an index renumbered by a render-window re-cut) is not a loss. Frames without `hx` (older
+        # artifacts) keep the `ni` rule.
+        hist = _history_extents(post, cid, k0)
+        if hist is not None:
+            h0, h1 = hist
+            if _history_shrank(h0, h1):
+                flags.add('HISTORY_LOSS')
+        elif any(c[0] == 'history-changed' and c[2] is not None and c[2] < -1 for c in changes):
+            flags.add('HISTORY_LOSS')
         hs_pre = next((f['c'][cid].get('hs') for f in reversed([f for f in frames if f['t'] < key and f['c'].get(cid)]) if f['c'][cid].get('hs')), None)
         tgt = str(p.get('sym') or '').upper()
         same = lambda h, sym: bool(sym) and _first_word(h) == str(sym).upper()  # noqa: E731  (exact: AA is not AAPL)
@@ -384,7 +409,7 @@ def grade_switch(p: dict, rec: dict, tfs: dict, exp: dict) -> dict:
                     flags.add('WRONG_CHART')
                     break
         ctf = p.get('tf') if (p.get('dir') == 'tf' and cid == 'flip-chart' and p.get('tf')) else tfs.get(cid)   # a timeframe press (--pattern=tf): its own tf
-        if stale(fin.get('nb', [None])[0] if fin.get('nb') else None, ctf, exp):
+        if stale(fin.get('nb', [None])[0] if fin.get('nb') else None, ctf, exp, _first_word(fin.get('ds') or fin.get('hs')) or p.get('sym')):
             flags.add('STALE')
         vis = [c for c in changes if c[0] != 'history-changed']
         full = (vis[-1][1] + shown[cid]) if vis else shown[cid]
@@ -852,6 +877,46 @@ def date_landed(rec: dict) -> bool:
     return bool(a and z and a <= day <= z)
 
 
+def _tkey(t):
+    """A bar time as a sortable number: unix seconds, a 'YYYY-MM-DD' date, or {year, month, day}; None when unknown."""
+    if isinstance(t, (int, float)):
+        return float(t)
+    if isinstance(t, str) and len(t) >= 10:
+        try:
+            import datetime as _dt
+            return _dt.datetime(int(t[0:4]), int(t[5:7]), int(t[8:10]), tzinfo=_dt.timezone.utc).timestamp()
+        except ValueError:
+            return None
+    if isinstance(t, dict) and t.get('year'):
+        import datetime as _dt
+        return _dt.datetime(int(t['year']), int(t['month']), int(t['day']), tzinfo=_dt.timezone.utc).timestamp()
+    return None
+
+
+def _history_extents(post, cid, k0):
+    """(first, final) of the chart's sampled history extent (`hx`: {oldest, count}) from its first paint (frame `k0`) on,
+    each the newest sample at or before that frame; None when the probe sampled none (an older artifact)."""
+    first = final = None
+    for k, f in enumerate(post):
+        hx = (f['c'].get(cid) or {}).get('hx')
+        if not hx or hx.get('count') is None:
+            continue
+        if k <= k0 or first is None:   # the newest sample at or before the first paint, else the first one after it
+            first = hx
+        final = hx
+    if first is None or final is None:
+        return None
+    return first, final
+
+
+def _history_shrank(h0, h1):
+    """Did the history lose rows between two extents? The oldest bar moved later, or the count fell by more than one."""
+    o0, o1 = _tkey(h0.get('oldest')), _tkey(h1.get('oldest'))
+    if o0 is not None and o1 is not None and o1 > o0:
+        return True
+    return h1['count'] < h0['count'] - 1
+
+
 def self_check() -> None:
     """Synthetic switches the rules must tell apart: a clean one-paint switch, a late one, and a switch whose chart
     rescales after its first paint. A grader that passed (or failed) all three would hold nothing."""
@@ -994,6 +1059,42 @@ def self_check() -> None:
     assert ti[0]['charts']['flip-chart']['shown'] == 40 and 'WRONG_CHART' not in ti[0]['flags'], ti[0]
     assert 'WRONG_CHART' in ti[1]['flags'], ti[1]
     assert 'WRONG_CHART' in ti[2]['flags'], ti[2]
+    # (2026-11-28, EVGN rep 1) HISTORY_LOSS: the held rows SHRINK after the first paint (14,743 -> 267): a FAIL; growth is not
+    hl = {'i': 26, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [tfd(990, 10, 300, '5'), tfd(1015, 10, 900, '15', ni=14742), tfd(1040, 10, 900, '15', ni=266), tfd(1080, 10, 900, '15', ni=14742)]}
+    hg = {'i': 27, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [tfd(990, 10, 300, '5'), tfd(1015, 10, 900, '15', ni=266), tfd(1040, 10, 900, '15', ni=14742)]}
+    th = [grade_switch(x, {'flips': []}, tfs, {**exp, 'intraday': {'5': 0, '15': 0}}) for x in (hl, hg)]
+    assert 'HISTORY_LOSS' in th[0]['flags'], th[0]
+    assert 'HISTORY_LOSS' not in th[1]['flags'], th[1]   # (growth is a history change, never a loss)
+    # ⭐ (2026-11-29, run 46252538603) judged on the history itself when sampled: `ni` falls 12,316 rows with the oldest bar
+    # and the count unchanged (a render-window index renumbered) is NOT a loss; the oldest bar moving later IS (DAR 15m
+    # 23,292 -> 10,976); a count falling with the oldest bar unchanged IS; growth (an older oldest bar) is not
+    def tfh(t, ni, oldest, count, hx=True):
+        f = tfd(t, 10, 900, '15', ni=ni)
+        if hx:
+            f['c']['flip-chart']['hx'] = {'oldest': oldest, 'count': count}
+        return f
+    pre15 = tfd(990, 10, 300, '5')
+    rc = {'i': 28, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [pre15, tfh(1015, 23291, 1_700_000_000, 23292), tfh(1040, 10975, 1_700_000_000, 23292)]}
+    lo = {'i': 29, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [pre15, tfh(1015, 23291, 1_700_000_000, 23292), tfh(1040, 10975, 1_750_000_000, 10976)]}
+    lc = {'i': 30, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [pre15, tfh(1015, 23291, 1_700_000_000, 23292), tfh(1040, 23291, 1_700_000_000, 23000)]}
+    gr = {'i': 31, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [pre15, tfh(1015, 10975, 1_750_000_000, 10976), tfh(1040, 23291, 1_700_000_000, 23292)]}
+    lm = {'i': 33, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [pre15, tfh(1015, 23291, 1_700_000_000, 23292), tfh(1040, 23291, 1_700_090_000, 23292)]}
+    # (review of #3228) ONLY THE OLDEST ROWS DROP: the newest index, the newest bar and the view all unchanged, the loss seen
+    # only by the re-sampled extent (#3227's shape: rows before the view gone, the frame the member sees untouched)
+    od = {'i': 34, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [pre15, tfh(1015, 23291, 1_700_000_000, 23292), tfh(1265, 23291, 1_700_000_000, 23292, hx=False), tfh(1290, 23291, 1_740_000_000, 10976)]}
+    dd = {'i': 32, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [pre15, tfh(1015, 4999, '2006-01-03', 5000), tfh(1040, 4999, '2014-01-02', 5000)]}
+    tx = [grade_switch(x, {'flips': []}, tfs, {**exp, 'intraday': {'5': 0, '15': 0}}) for x in (rc, lo, lc, gr, dd, lm, od)]
+    assert 'HISTORY_LOSS' not in tx[0]['flags'], tx[0]   # the index moved, the history did not
+    assert 'HISTORY_LOSS' in tx[1]['flags'], tx[1]
+    assert 'HISTORY_LOSS' in tx[2]['flags'], tx[2]
+    assert 'HISTORY_LOSS' not in tx[3]['flags'], tx[3]
+    assert 'HISTORY_LOSS' in tx[4]['flags'], tx[4]       # daily date strings compare as dates
+    assert 'HISTORY_LOSS' in tx[5]['flags'], tx[5]       # the oldest bar moved later with the count kept: rows lost
+    assert 'HISTORY_LOSS' in tx[6]['flags'], tx[6]       # only the oldest rows dropped: newest index and bar unchanged
+    # (2026-11-28) a thin name's own newest bar is its frontier (EVGN 1m 12:53 on a 13:00 half day); older than it is stale
+    ex = {**exp, 'intraday': {'1': 1000}, 'intradayBySym': {'EVGN|1': 940, 'AAA|1': 1100}}
+    assert not stale(940, '1', ex, 'EVGN') and stale(930, '1', ex, 'EVGN') and stale(940, '1', ex, 'AAA') and stale(940, '1', ex)
+    assert not stale(1000, '1', ex, 'AAA')   # a name newer than the market frontier is judged by the frontier, never worse
     assert tf_paints('240', 14400) and not tf_paints('240', 3600) and tf_paints('M', 30 * 86400) and tf_paints('5', None) is None
     # (2026-11-28) a thin ticker: ACGLN M -> 1m drawn at 180 s (below the old interval), IMRN 5m -> 15m at 2700 s (the series
     # swapped: the old gap 300 is no multiple of 900, the rows moved); an old thin 5m chart still on screen is not 15m

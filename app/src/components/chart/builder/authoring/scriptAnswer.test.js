@@ -203,7 +203,7 @@ describe('the wire', () => {
     expect(ACCEPTS_SCRIPT).toBe('script')
     expect(converseBody({ message: 'x', state }).accepts).toEqual(['note.by', 'offer'])
     expect(converseBody({ message: 'x', state, gateCtx: { symbol: 'AAPL', tf: 'D' } }).accepts).toEqual(['note.by', 'offer'])
-    expect(converseBody({ message: 'x', state, gateCtx: { showsScripts: true } }).accepts).toEqual(['note.by', 'offer', 'script'])
+    expect(converseBody({ message: 'x', state, gateCtx: { showsScripts: true } }).accepts).toEqual(['note.by', 'offer', 'script', 'js'])   // (2026-11-29) and it runs a JavaScript indicator
     // exactly true: a truthy word is not a yes
     for (const other of ['true', 1, {}, [], null, undefined, false]) {
       expect(converseBody({ message: 'x', state, gateCtx: { showsScripts: other } }).accepts, String(other)).toEqual(['note.by', 'offer'])

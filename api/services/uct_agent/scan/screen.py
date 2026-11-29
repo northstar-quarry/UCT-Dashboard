@@ -25,7 +25,7 @@ from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
 from api.services.uct_agent.marketdata import envelope as env
-from api.services.uct_agent.scan import hidden, sources
+from api.services.uct_agent.scan import hidden, sources, unknowns
 from api.services.uct_agent.scan import spec as scan_spec
 
 SOURCE = "uct-screener"
@@ -115,6 +115,20 @@ def _coverage(spec: dict, user_id: Any) -> tuple[dict, list]:
     return four, listed
 
 
+def _keep_unknowns(spec: dict) -> tuple[dict, dict]:
+    """H-a: the spec to run and the keep-unknowns plan (scan/unknowns.py) under the server's own logic gate."""
+    from api.services.screener import logic
+    return unknowns.plan(spec, logic.is_enabled(), validate=logic.validate)
+
+
+def _unknown_counts(run_spec: dict, keep: dict, user_id: Any, total: int) -> dict:
+    if not keep:
+        return {}
+    from api.services.screener import query
+    return unknowns.unknown_counts(
+        run_spec, keep, lambda s: int(query.preview_count(s, user_id=user_id, user=None).get("count") or 0), total)
+
+
 # ── envelope assembly ──────────────────────────────────────────────────────────────────────────
 
 def _refused(kind: str, params: Any, reason: str) -> dict:
@@ -197,12 +211,15 @@ def run(params: dict, ctx: dict) -> dict:
     user_id = ctx.get("user_id")
     from api.services.json_finite import scrub
     from api.services.screener import query
+    # H-a: an exclusion keeps the stocks whose value is unknown (scan/unknowns.py), and the result says how many
+    run_spec, keep = _keep_unknowns(spec)
     try:
-        out = scrub(query.run_scan({**spec, "page": 1, "page_size": limit}, user_id=user_id, user=None))
-        prov = _bars_provenance(spec, user_id)
+        out = scrub(query.run_scan({**run_spec, "page": 1, "page_size": limit}, user_id=user_id, user=None))
+        prov = _bars_provenance(run_spec, user_id)
+        unknown = _unknown_counts(run_spec, keep, user_id, int(out.get("total") or 0))
     except ValueError as e:  # the screener's own refusal, with its own sentence
         return _refused(kind, params, f"the Screener refused this spec: {e}")
-    cov, listed = _coverage(spec, user_id)
+    cov, listed = _coverage(run_spec, user_id)
     as_of, stale, notes = _provenance_fields(prov)
     # SC-1 §2d: a view's own column set may carry a rating or flow column; the Agent never returns its values
     # SC-1 §2d: columns the member ASKED FOR that are hidden were refused in spec.validate; the default view's own
@@ -211,7 +228,7 @@ def run(params: dict, ctx: dict) -> dict:
     fields = [f for f in (spec.get("columns") or out.get("view_columns") or []) if hidden.agent_column(f, catalog)]
     rows = _project((out.get("rows") or [])[:scan_spec.ROW_CAP], fields)
     snap = out.get("snapshot") or {}
-    notes += _coverage_notes(cov) + _live_note(snap.get("live"))
+    notes += _coverage_notes(cov) + unknowns.notes(keep, unknown) + _live_note(snap.get("live"))
     if spec.get("sort") == scan_spec.DEFAULT_SORT:
         notes.append(scan_spec.DEFAULT_ORDER_NOTE)
     total = int(out.get("total") or 0)
@@ -221,6 +238,8 @@ def run(params: dict, ctx: dict) -> dict:
             "excluded": listed, "origin": origin}
     if out.get("rank"):
         data["rank"] = out["rank"]
+    if keep:
+        data["unknown"] = {"mode": keep["mode"], "counts": unknown}
     return env.make_envelope(kind, params, status=_status(cov), freshness="periodic", as_of=as_of, source=SOURCE,
                              data=data, stale=stale, coverage=cov, notes=notes, provider_calls=0)
 
@@ -234,17 +253,21 @@ def count(params: dict, ctx: dict) -> dict:
         return _refused(kind, params, str(e))
     user_id = ctx.get("user_id")
     from api.services.screener import query
+    run_spec, keep = _keep_unknowns(spec)
     try:
-        res = query.preview_count(spec, user_id=user_id, user=None)
-        prov = _bars_provenance(spec, user_id)
+        res = query.preview_count(run_spec, user_id=user_id, user=None)
+        prov = _bars_provenance(run_spec, user_id)
+        unknown = _unknown_counts(run_spec, keep, user_id, int(res.get("count") or 0))
     except ValueError as e:
         return _refused(kind, params, f"the Screener refused this spec: {e}")
-    cov, listed = _coverage(spec, user_id)
+    cov, listed = _coverage(run_spec, user_id)
     as_of, stale, notes = _provenance_fields(prov)
-    notes += _coverage_notes(cov)
+    notes += _coverage_notes(cov) + unknowns.notes(keep, unknown)
     data = {"spec": spec, "count": int(res.get("count") or 0), "excluded": listed, "origin": origin}
     if res.get("top_n"):
         data["top_n"] = res["top_n"]
+    if keep:
+        data["unknown"] = {"mode": keep["mode"], "counts": unknown}
     return env.make_envelope(kind, params, status=_status(cov), freshness="periodic", as_of=as_of, source=SOURCE,
                              data=data, stale=stale, coverage=cov, notes=notes, provider_calls=0)
 

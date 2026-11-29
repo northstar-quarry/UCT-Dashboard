@@ -9,7 +9,7 @@
 // layout is still settling (a pending state update, a bar waiting to be revealed). While the
 // signature keeps changing, or is null, the loop runs every frame, exactly as before. After
 // `idleAfterFrames` identical signatures in a row it drops to one tick every `idleIntervalMs` (a
-// safety pass that still catches anything no trigger reported). `wake()` (pointer, wheel, resize,
+// safety pass that still catches anything no trigger reported; see IDLE_AFTER_FRAMES below). `wake()` (pointer, wheel, resize,
 // crosshair, visible-range or data events) returns it to every-frame mode at once, so a divider drag
 // tracks the pointer frame by frame.
 //
@@ -20,13 +20,47 @@
 //
 // Timers are injected so every rule is unit-tested without a browser.
 
-export const IDLE_AFTER_FRAMES = 10
+// ⭐ (2026-11-29, the wheel's late arrival, traced) A HOVER MUST NOT LEAVE A FRAME LOOP RUNNING. While a page keeps
+// frames coming, Chromium aligns its input to them: the browser forwards a wheel at the next BeginFrame and the main
+// thread dispatches it at the BeginMainFrame after that (1-2 frames before any page code; a still page takes it at
+// once). Every pointer move on a chart woke its loops back to every frame, and they ran IDLE_AFTER_FRAMES identical
+// frames before dropping to the timer (10 frames, ~170 ms after the cursor stopped, two chains per chart), so a wheel
+// right after moving onto the chart waited for frames the chart was spending on measuring nothing new. Now:
+//   * IDLE_AFTER_FRAMES is 2: a loop whose signature stood still for two frames goes to the timer at once;
+//   * the loops share ONE requestAnimationFrame chain (`sharedRaf`): however many loops are awake, a frame carries one
+//     request, run in the order they asked.
+export const IDLE_AFTER_FRAMES = 2
 export const IDLE_INTERVAL_MS = 250
+
+// ── the shared frame chain ──
+const _queue = new Map()   // id -> callback, in the order asked
+let _chain = null          // the one pending requestAnimationFrame, or null
+let _seq = 0
+function _flush(t) {
+  _chain = null
+  const due = [..._queue.values()]
+  _queue.clear()
+  for (const fn of due) { try { fn(t) } catch { /* one loop never breaks another */ } }
+}
+/** One requestAnimationFrame for every loop that asks for the next frame (an id for `sharedCaf`). */
+export function sharedRaf(fn) {
+  const id = ++_seq
+  _queue.set(id, fn)
+  if (_chain == null) _chain = requestAnimationFrame(_flush)
+  return id
+}
+/** Drop a `sharedRaf` request; the chain itself goes when nothing is left on it. */
+export function sharedCaf(id) {
+  _queue.delete(id)
+  if (!_queue.size && _chain != null) { cancelAnimationFrame(_chain); _chain = null }
+}
+/** (tests) requests on the shared chain now */
+export function _sharedPending() { return _queue.size }
 
 export function createAdaptiveFrameLoop({
   tick,
-  raf = (fn) => requestAnimationFrame(fn),
-  caf = (id) => cancelAnimationFrame(id),
+  raf = sharedRaf,
+  caf = sharedCaf,
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (id) => clearTimeout(id),
   idleAfterFrames = IDLE_AFTER_FRAMES,

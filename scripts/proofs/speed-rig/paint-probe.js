@@ -45,7 +45,7 @@
   // the framed range landed) and a read in a task that runs after the frame but behind the app's next setData (the
   // MessageChannel read). The one moment the model IS what is on screen is right after the library's own draw. So a
   // callback that drew into a VISIBLE lightweight-charts canvas (inside `.tv-lightweight-charts`, with a box, not in an
-  // [inert] layer) calls `window.__paintRead(widget, end)`, when a proof has installed one, right after that callback.
+  // hidden layer: __inHidden, hidden_layer.mjs) calls `window.__paintRead(widget, end)`, when a proof has installed one, right after that callback.
   // ⛔ Keyed on the library's canvas, never on "a canvas in the widget": the app's overlay canvases (drawings, legend
   // ink) draw in their own rAF, before the library's, and a read there is the first trap again.
   // ⚡ No layout read while the library draws: a draw only records the chart's root (`.tv-lightweight-charts`, found once
@@ -57,7 +57,7 @@
     return root
   }
   const lwcVisible = (root) => {
-    if (!root || !root.isConnected || root.closest('[inert]')) return false
+    if (!root || !root.isConnected || __inHidden(root)) return false
     const r = root.getBoundingClientRect()
     return r.width > 0 && r.height > 0
   }

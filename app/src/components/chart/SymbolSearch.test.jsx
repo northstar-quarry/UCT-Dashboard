@@ -162,6 +162,11 @@ test('the highlighted suggestion is reported once it holds still, and the arrow 
   // (2026-11-28) the top row is not what Enter opens (Enter opens the typed text): it is not warmed
   expect(onTypedIntent.mock.calls.map((c) => c[0])).not.toContain('NVDA')
   onTypedIntent.mockClear()
+  // (review of #3159) row 0 is "Go to NV" (what Enter opens): the first arrow reaches NVDA, the second NVO
+  fireEvent.keyDown(input, { key: 'ArrowDown' })
+  await wait(SETTLED)
+  expect(onTypedIntent.mock.calls).toEqual([['NVDA']])
+  onTypedIntent.mockClear()
   fireEvent.keyDown(input, { key: 'ArrowDown' })
   await wait(SETTLED)
   expect(onTypedIntent.mock.calls).toEqual([['NVO']])

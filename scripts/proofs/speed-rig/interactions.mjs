@@ -27,25 +27,47 @@
 export const ACT_KINDS = new Set(['pan', 'wheel', 'hover', 'ind', 'ext', 'range', 'search', 'wlswitch', 'layout', 'resize', 'bg', 'open', 'popup', 'live'])
 
 // ── page side (serialised with Function.prototype.toString: each is self-contained) ───────────────────────────────────
-function actLib() {
+function actLib(armed = false, armHover = false) {
   if (window.__act) return true
-  const A = (window.__act = { ev: [], frames: [], last: null, on: false, opts: {}, extra: null, max: 8000 })
+  const A = (window.__act = { ev: [], frames: [], last: null, on: false, opts: {}, extra: null, max: 8000, armed: !!armed, armHover: !!armHover, until: Infinity, looping: false })
   for (const ty of ['pointerdown', 'pointermove', 'pointerup', 'click', 'wheel', 'keydown', 'visibilitychange', 'resume']) {
     const tgt = ty === 'visibilitychange' || ty === 'resume' ? document : window
     tgt.addEventListener(ty, (e) => {
       if (A.ev.length < 20000) A.ev.push({ ty, ts: Math.round(e.timeStamp * 10) / 10, h: Math.round(performance.now() * 10) / 10, b: e.buttons || 0, k: e.key || null, vis: document.visibilityState })
+      // (2026-11-29, ARMED SAMPLING) an action's own input starts the per-frame sampler (a hover move with no button does not)
+      // (hover: its own move arms it; every other kind: a press, click, key, wheel or a PRESSED move, never the hover move a
+      // driver makes before its input, e.g. the wheel's)
+      if (A.armed && ty !== 'visibilitychange' && ty !== 'resume' && (ty !== 'pointermove' || e.buttons || A.armHover)) A.arm()
       // the first frame after a return (bg): when the page is on screen again, even if nothing on it changes
       if ((ty === 'visibilitychange' && document.visibilityState === 'visible') || ty === 'resume') requestAnimationFrame(() => { const n = performance.now(); A.ev.push({ ty: 'raf-after-' + ty, ts: Math.round(n * 10) / 10, h: Math.round(n * 10) / 10 }) })
     }, { capture: true, passive: true })
   }
   const tnum = (t) => (t == null ? null : typeof t === 'number' ? t : typeof t === 'string' ? Date.parse(t) / 1000 : t.year ? Date.UTC(t.year, t.month - 1, t.day) / 1000 : null)
   A.tnum = tnum
-  A.front = (id) => [...document.querySelectorAll(`[data-widget-id="${CSS.escape(id)}"]`)].find((w) => !w.closest('[inert]')) || null
-  A.rect = (W) => {
+  // (2026-11-29, the profiled ACT sweep 46219296687: the rig's own per-frame DOM queries were 15-25 ms of every 1.5 s
+  // window) the widget, its plot canvas and its header label are found ONCE and reused while they are still the shown
+  // ones (connected, not inert); a remount or a hidden board's layer swap finds them again
+  const live = (el) => !!el && el.isConnected && !__inHidden(el)
+  A.cache = new Map()
+  A.front = (id) => {
+    const c = A.cache.get(id)
+    if (c && live(c.W)) return c.W
+    const W = [...document.querySelectorAll(`[data-widget-id="${CSS.escape(id)}"]`)].find((w) => !__inHidden(w)) || null
+    A.cache.set(id, { W, cv: null, hl: null })
+    return W
+  }
+  A.rect = (W, id) => {
     if (!W) return null
-    let best = null, area = 0
-    for (const c of W.querySelectorAll('canvas')) { if (c.closest('[inert]')) continue; const r = c.getBoundingClientRect(); if (r.width * r.height > area) { area = r.width * r.height; best = r } }
-    return best ? [Math.round(best.x), Math.round(best.y), Math.round(best.width), Math.round(best.height)] : null
+    const c = id != null ? A.cache.get(id) : null
+    let best = c && live(c.cv) && W.contains(c.cv) ? c.cv : null
+    if (!best) {
+      let area = 0
+      for (const cv of W.querySelectorAll('canvas')) { if (__inHidden(cv)) continue; const r = cv.getBoundingClientRect(); if (r.width * r.height > area) { area = r.width * r.height; best = cv } }
+      if (c) c.cv = best
+    }
+    if (!best) return null
+    const r = best.getBoundingClientRect()
+    return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]
   }
   // the chart's own state (its model): what the library draws at its next paint
   A.readChart = (h) => {
@@ -80,9 +102,26 @@ function actLib() {
     const p = window.__paintProbe ? A.painted[id] : null
     const o = p ? { ...p } : { ...A.readChart(h), pt: window.__paintProbe ? null : -1 }
     const W = A.front(id)
-    o.r = A.rect(W)
+    o.r = A.rect(W, id)
+    // (2026-11-29, --act-fit=1) THE CANVAS FITS ITS BOX: every visible canvas of the chart, its backing size against its CSS
+    // box x devicePixelRatio. A frame painted with a canvas whose bitmap is still the old size is a stretched (or squashed)
+    // chart; `fit` = [the worst |bitmap - box| over width and height in device px, the canvases read]
+    if (W && A.opts.fit) {
+      let worst = 0, n = 0
+      const dpr = window.devicePixelRatio || 1
+      for (const cv of W.querySelectorAll('canvas')) {
+        if (__inHidden(cv)) continue
+        const r = cv.getBoundingClientRect()
+        if (!(r.width > 0 && r.height > 0)) continue
+        n++
+        worst = Math.max(worst, Math.abs(cv.width - Math.round(r.width * dpr)), Math.abs(cv.height - Math.round(r.height * dpr)))
+      }
+      o.fit = [worst, n]
+    }
     if (W) {
-      const hl = [...W.querySelectorAll('[data-testid="sym-label"]')].find((e) => !e.closest('[inert]'))
+      const c = A.cache.get(id)
+      let hl = c && live(c.hl) && W.contains(c.hl) ? c.hl : null
+      if (!hl) { hl = [...W.querySelectorAll('[data-testid="sym-label"]')].find((e) => !__inHidden(e)) || null; if (c) c.hl = hl }
       o.hs = hl ? hl.textContent.trim().split(/\s+/)[0].slice(0, 16) : null
       o.pill = !!W.querySelector('[class*="originSpinner"]')
     }
@@ -107,7 +146,22 @@ function actLib() {
     if (A.ch) { try { A.ch.port1.close() } catch (e) { /* */ } }
     const ch = (A.ch = new MessageChannel())
     let pend = null
-    const tick = (t) => { if (!A.on) return; pend = t; ch.port2.postMessage(0); requestAnimationFrame(tick) }
+    // ⭐⭐ (2026-11-29, the wheel's late arrival, traced) ARMED SAMPLING: a page with a frame callback pending at every frame
+    // gets its input aligned to the frame (Chrome's main-thread event queue dispatches it at the next BeginMainFrame; the
+    // browser forwards it at a frame too): a bare lightweight-charts page measured 1-18 ms from a wheel's timeStamp to its
+    // handler, 21-34 ms with one requestAnimationFrame loop beside it, and the rig's sampler IS such a loop. A member's
+    // idle chart has none (chart/adaptiveFrameLoop.js). So with `armed`, the loop runs only from the action's own input
+    // (A.arm, from the capture listeners above) to A.until, and stops between actions (A.take): the input reaches the page
+    // as it reaches a member's, and every frame after it is still sampled.
+    const tick = (t) => {
+      if (!A.on) return
+      if (A.armed && performance.now() > A.until) { A.looping = false; return }
+      pend = t; ch.port2.postMessage(0); requestAnimationFrame(tick)
+    }
+    A.arm = () => {
+      A.until = performance.now() + (A.opts.armMs || 5000)
+      if (!A.looping && A.on) { A.looping = true; requestAnimationFrame(tick) }
+    }
     A.sample = (t) => {
       if (!A.on || t == null) return
       const c = {}
@@ -122,7 +176,9 @@ function actLib() {
     }
     ch.port1.onmessage = () => A.sample(pend)
     A.sample(performance.now())
-    requestAnimationFrame(tick)
+    A.until = A.armed ? 0 : Infinity
+    A.looping = !A.armed
+    if (!A.armed) requestAnimationFrame(tick)
     return true
   }
   A.stop = () => { A.on = false; return true }
@@ -130,6 +186,7 @@ function actLib() {
   A.mark = () => { if (A.sample) A.sample(performance.now()); return Math.round(performance.now() * 10) / 10 }
   // everything recorded since the previous take: the frame in force at `from` is the base
   A.take = (from) => {
+    if (A.armed) A.until = 0   // the loop stops at its next frame; the next action's input starts it again
     const fr = A.frames.splice(0)
     const pre = fr.filter((f) => f.n < from)
     const base = pre.length ? pre[pre.length - 1] : A.prevLast || null
@@ -147,14 +204,19 @@ function extraHover(id) {
   A.extra = () => {
     const W = A.front(id)
     if (!W) return null
-    return { leg: [...W.querySelectorAll('[class*="legendVal"],[class*="barVal"]')].filter((e) => !e.closest('[inert]')).map((e) => e.textContent.trim()).slice(0, 10) }
+    return { leg: [...W.querySelectorAll('[class*="legendVal"],[class*="barVal"]')].filter((e) => !__inHidden(e)).map((e) => e.textContent.trim()).slice(0, 10) }
   }
   return true
 }
 function extraInd(id, pre) {
   const A = window.__act
   const preSet = new Set(pre)
+  // (the profiled sweep: this read, a copy of every series each frame, was the top cost of the ind pass's windows) once
+  // the action's answer is on screen (a new instance drawn on >= 90% of the view, or a pre-existing one gone) the read
+  // stops and its last answer stands: the frames after it are graded on the chart's view, never on this read
+  let done = null
   A.extra = () => {
+    if (done) return done
     const h = (window.__uctChartDebug || {})[id]
     if (!h) return null
     const es = h.engineSeries() || []
@@ -173,20 +235,24 @@ function extraInd(id, pre) {
       const c = cov[k] || (cov[k] = { n: 0, fin: 0 })
       c.n = Math.max(c.n, n); c.fin = Math.max(c.fin, fin)
     }
-    return { inst, cov }
+    const out = { inst, cov }
+    const added = Object.values(cov).some((c) => c.n > 0 && c.fin / c.n >= 0.9)
+    const removed = [...preSet].some((k) => !inst.includes(k))
+    if (added || removed) done = out
+    return out
   }
   return true
 }
 function extraSearch() {
   const A = window.__act
-  A.extra = () => ({ opts: [...document.querySelectorAll('[class*="resultSym"]')].filter((e) => e.offsetParent && !e.closest('[inert]')).map((e) => e.textContent.trim()).slice(0, 12) })
+  A.extra = () => ({ opts: [...document.querySelectorAll('[class*="resultSym"]')].filter((e) => e.offsetParent && !__inHidden(e)).map((e) => e.textContent.trim()).slice(0, 12) })
   return true
 }
 function extraRows() {
   const A = window.__act
   A.extra = () => {
     const root = document.querySelector('[data-board-current]') || document
-    return { rows: [...root.querySelectorAll('[data-watch-sym]')].filter((e) => !e.closest('[inert]')).map((e) => e.getAttribute('data-watch-sym')).slice(0, 12) }
+    return { rows: [...root.querySelectorAll('[data-watch-sym]')].filter((e) => !__inHidden(e)).map((e) => e.getAttribute('data-watch-sym')).slice(0, 12) }
   }
   return true
 }
@@ -298,10 +364,40 @@ export async function runActs(ctx) {
   const DW = Number(arg('act-dwell', '0')) || null
   const SYMS = Math.max(1, Number(arg('act-syms', '1')))
   const PROF = new Set(String(arg('cpuprofile', '')).split(',').filter(Boolean).map(Number))
+  // --act-trace=i,j (2026-11-28, the wheel/drag input delay): a Chromium trace of those actions (from just before the input
+  // to the end of the dwell; input + latencyInfo + scheduler + frames), beside the record as <out>.act<i>.trace.json, with
+  // `traceAlign`: the performance.now() of a user-timing mark '__actAlign' in the trace (trace time onto page time)
+  const TRACE = new Set(String(arg('act-trace', '')).split(',').filter(Boolean).map(Number))
+  const TRACE_CATS = ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'disabled-by-default-devtools.timeline.frame',
+    'toplevel', 'v8.execute', 'blink.user_timing', 'latencyInfo', 'input', 'benchmark', 'blink', 'cc', 'viz', 'gpu', 'scheduler',
+    'renderer.scheduler', 'disabled-by-default-input', 'disabled-by-default-latencyInfo',
+    ...(arg('act-trace-stacks', '') === '1' ? ['disabled-by-default-devtools.timeline.stack'] : [])]
+  let traceSink = null
+  const traceStart = async () => {
+    if (!traceSink) {
+      traceSink = { on: false, events: [], done: null }
+      c.on((m) => { if (!traceSink.on) return; if (m.method === 'Tracing.dataCollected') { for (const e of m.params.value) traceSink.events.push(e) } else if (m.method === 'Tracing.tracingComplete') { traceSink.on = false; if (traceSink.done) traceSink.done() } })
+    }
+    traceSink.events = []; traceSink.on = true; traceSink.done = null
+    await c.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible', includedCategories: TRACE_CATS } })
+    await sleep(50)
+    return run(`(()=>{const t=performance.now();performance.mark('__actAlign');return t})()`)
+  }
+  const traceStop = async (i) => {
+    const fin = new Promise((r) => { traceSink.done = r })
+    await c.send('Tracing.end')
+    await Promise.race([fin, sleep(30000)])
+    traceSink.on = false
+    writeFileSync(OUT.replace(/\.json$/, '') + `.act${i}.trace.json`, JSON.stringify({ traceEvents: traceSink.events }))
+    traceSink.events = []
+  }
   const ids = ['flip-chart', ...(ctx.tf2 ? ['flip-chart-2'] : [])]
   const acts = []
-  out.acts = { kind, n: 0, file: OUT.replace(/\.json$/, '') + '.act.json' }
-  await run(`(${actLib.toString()})()`)
+  // (2026-11-29) armed sampling for the input-driven kinds (actLib `A.arm`); live ticks, a background return and a first open
+  // have no input of their own and keep the always-on loop. --act-armed=0: the always-on loop everywhere (as before).
+  const ARMED = !['live', 'bg', 'open'].includes(kind) && arg('act-armed', '1') !== '0'
+  out.acts = { kind, n: 0, file: OUT.replace(/\.json$/, '') + '.act.json', armed: ARMED }
+  await run(`(${actLib.toString()})(${ARMED}, ${kind === 'hover'})`)
   // the switch passes' per-frame sampler would read every chart on every frame of these passes too: off
   await run('(()=>{if(window.__flip)window.__flip.on=false;return true})()')
   const flush = () => { writeFileSync(out.acts.file, JSON.stringify(acts)); out.acts.n = acts.length; save() }
@@ -310,10 +406,10 @@ export async function runActs(ctx) {
   const key = async (k, code, vk, mods = 0, text) => { await c.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: mods, ...(text ? { text, unmodifiedText: text } : {}) }); await c.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: mods }) }
   // the center of the first visible, non-inert element matching `sel` (inside `within`, a widget id, when given) whose
   // text (trimmed) passes `textRe`
-  const elAt = (sel, within, textRe, scroll = false) => run(`(()=>{const root=${within ? `[...document.querySelectorAll('[data-widget-id=${JSON.stringify(JSON.stringify(within)).slice(1, -1)}]')].find(w=>!w.closest('[inert]'))` : 'document'};if(!root)return null;const re=${textRe ? `new RegExp(${JSON.stringify(textRe)})` : 'null'};const el=[...root.querySelectorAll(${JSON.stringify(sel)})].find(e=>!e.closest('[inert]')&&e.getBoundingClientRect().width>0&&(!re||re.test((e.textContent||'').trim())||re.test(e.getAttribute('title')||'')||re.test(e.getAttribute('aria-label')||'')));if(!el)return null;if(${scroll ? 'true' : 'false'})el.scrollIntoView({block:'center'});const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,text:(el.textContent||'').trim().slice(0,40),disabled:!!el.disabled}})()`)
+  const elAt = (sel, within, textRe, scroll = false) => run(`(()=>{const root=${within ? `[...document.querySelectorAll('[data-widget-id=${JSON.stringify(JSON.stringify(within)).slice(1, -1)}]')].find(w=>!__inHidden(w))` : 'document'};if(!root)return null;const re=${textRe ? `new RegExp(${JSON.stringify(textRe)})` : 'null'};const el=[...root.querySelectorAll(${JSON.stringify(sel)})].find(e=>!__inHidden(e)&&e.getBoundingClientRect().width>0&&(!re||re.test((e.textContent||'').trim())||re.test(e.getAttribute('title')||'')||re.test(e.getAttribute('aria-label')||'')));if(!el)return null;if(${scroll ? 'true' : 'false'})el.scrollIntoView({block:'center'});const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,text:(el.textContent||'').trim().slice(0,40),disabled:!!el.disabled}})()`)
   const plot = async (id = 'flip-chart') => run(`(()=>{const A=window.__act;const o=A.read(${JSON.stringify(id)});return o&&o.r?{x:o.r[0],y:o.r[1],w:o.r[2],h:o.r[3],lr:o.lr,ni:o.ni,nb:o.nb,hs:o.hs}:null})()`)
   const symNow = async () => run(`(()=>{const o=window.__act.read('flip-chart');return o&&o.hs})()`)
-  const focusChart = () => run(`(()=>{const W=window.__act.front('flip-chart');const all=W?[...W.querySelectorAll('[tabindex="0"]')].filter((e)=>!e.closest('[inert]')):[];const el=all.find(e=>e.querySelector('canvas'))||all[0]||W;if(el&&el.focus){el.focus({preventScroll:true});return document.activeElement===el}return false})()`)
+  const focusChart = () => run(`(()=>{const W=window.__act.front('flip-chart');const all=W?[...W.querySelectorAll('[tabindex="0"]')].filter((e)=>!__inHidden(e)):[];const el=all.find(e=>e.querySelector('canvas'))||all[0]||W;if(el&&el.focus){el.focus({preventScroll:true});return document.activeElement===el}return false})()`)
   const nextRow = async () => { await focusChart(); await key('ArrowDown', 'ArrowDown', 40); await sleep(3500) }
   let deep = null
   const readDeep = async () => {
@@ -327,13 +423,16 @@ export async function runActs(ctx) {
     const i = ai++
     const prof = PROF.has(i)
     if (prof) { await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 100 }); await c.send('Profiler.start') }
+    const traced = TRACE.has(i)
+    const traceAlign = traced ? await traceStart() : null
     const from = await run('window.__act.mark()')
     const info = await doInput()
     if (prof) { await sleep(1500); const { profile } = await c.send('Profiler.stop'); writeFileSync(OUT.replace(/\.json$/, '') + `.act${i}.cpuprofile`, JSON.stringify(profile)); await sleep(Math.max(0, dwell - 1500)) } else await sleep(dwell)
+    if (traced) await traceStop(i)
     const got = await run(`window.__act.take(${from})`)
     // --act-shot=1 (debugging a driver): what the page shows at the end of each action's dwell
     if (arg('act-shot', '') === '1') { try { const { data } = await c.send('Page.captureScreenshot', { format: 'png' }); writeFileSync(OUT.replace(/\.json$/, '') + `.act${i}.png`, Buffer.from(data, 'base64')) } catch { /* none */ } }
-    const rec = { i, kind, sub, from, ...(info && typeof info === 'object' ? { info } : {}), ...extra, ...got, ...(prof ? { profiled: true } : {}), deep: deep && deep.earliest != null ? deep.earliest : null }
+    const rec = { i, kind, sub, from, ...(info && typeof info === 'object' ? { info } : {}), ...extra, ...got, ...(prof ? { profiled: true } : {}), ...(traced ? { traced: true, traceAlign } : {}), deep: deep && deep.earliest != null ? deep.earliest : null }
     acts.push(rec)
     flush()
     return rec
@@ -471,7 +570,7 @@ export async function runActs(ctx) {
     await c.send('Page.reload', {})
     for (let k = 0; k < 120; k++) { await sleep(500); if (await run(`!!(window.__uctChartDebug&&window.__uctChartDebug['flip-chart']&&window.__uctChartDebug['flip-chart'].newestBar())&&(document.querySelector('[data-board-current]')||document).querySelectorAll('[data-watch-sym]').length>0`).catch(() => false)) break }
     await sleep(4000)
-    await run(`(${actLib.toString()})()`)
+    await run(`(${actLib.toString()})(${ARMED}, ${kind === 'hover'})`)
     await run('(()=>{if(window.__flip)window.__flip.on=false;return true})()')
     await run(`window.__act.start(${JSON.stringify({ ids })})`)
     await run(call(extraRows))
@@ -519,7 +618,7 @@ export async function runActs(ctx) {
       await sleep(400)
     }
   } else if (kind === 'resize') {
-    await run(`window.__act.start(${JSON.stringify({ ids })})`)
+    await run(`window.__act.start(${JSON.stringify({ ids, fit: arg('act-fit', '') === '1' })})`)
     // the edge between the chart and its neighbour: the merged seam, else the chart's own right-edge handle (the board's
     // custom handles, `widget.resize.e`: the neighbour shrinks live), else its corner
     const findEdge = async () => { let e = await elAt('[data-guide="workspace.seam"][aria-orientation="vertical"]', null, null)
@@ -603,16 +702,16 @@ export async function runActs(ctx) {
   } else if (kind === 'popup') {
     await run(`window.__act.start(${JSON.stringify({ allIds: true })})`)
     await run(call(extraModal))
-    let links = await run(`[...document.querySelectorAll('[data-testid^="ticker-"]')].filter(e=>e.getBoundingClientRect().width>0&&!e.closest('[inert]')&&!e.closest('[data-widget-id^="flip-"]')).map(e=>e.getAttribute('data-testid').slice(7)).slice(0,40)`)
+    let links = await run(`[...document.querySelectorAll('[data-testid^="ticker-"]')].filter(e=>e.getBoundingClientRect().width>0&&!__inHidden(e)&&!e.closest('[data-widget-id^="flip-"]')).map(e=>e.getAttribute('data-testid').slice(7)).slice(0,40)`)
     // the ticker links (TickerPopup) live on the market pages, not on /charts: the first of these that shows some
     for (const path of String(arg('popup-pages', '/dashboard,/uct-20,/morning-wire,/screener')).split(',').filter(Boolean)) {
       if (links.length) break
       await c.send('Page.navigate', { url: ctx.base + path })
       await sleep(9000)
-      await run(`(${actLib.toString()})()`)
+      await run(`(${actLib.toString()})(${ARMED}, ${kind === 'hover'})`)
       await run(`window.__act.start(${JSON.stringify({ allIds: true })})`)
       await run(call(extraModal))
-      links = await run(`[...document.querySelectorAll('[data-testid^="ticker-"]')].filter(e=>e.getBoundingClientRect().width>0&&!e.closest('[inert]')).map(e=>e.getAttribute('data-testid').slice(7)).slice(0,40)`)
+      links = await run(`[...document.querySelectorAll('[data-testid^="ticker-"]')].filter(e=>e.getBoundingClientRect().width>0&&!__inHidden(e)).map(e=>e.getAttribute('data-testid').slice(7)).slice(0,40)`)
     }
     out.acts.page = await run('location.pathname')
     if (!links.length) throw new Error('no ticker links (TickerPopup) on the page')

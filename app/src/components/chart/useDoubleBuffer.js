@@ -27,7 +27,7 @@
 // (its handle is no layer), the store off, the touch tier: never double-buffered (`eligible` false), one pane as before.
 
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { createBoardVisibility, flushCurrentNow, hasPendingCurrent } from './boardVisibility'
+import { createBoardVisibility, flushCurrentNow, hasPendingCurrent, runSyncPass } from './boardVisibility'
 import { flushSync } from 'react-dom'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars } from '../../data/barStore/adapter'
@@ -363,7 +363,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       run: (s) => {
         const shadow = handles[shadowOf(s)]
         let ran = 0
-        flushSync(() => { ran = flushCurrentNow(shadow) })
+        // (review of #3141) a synchronous pass: the hidden chart applies every series and reports inside it, never split
+        runSyncPass(() => flushSync(() => { ran = flushCurrentNow(shadow) }))
         const after = ran > 0 ? ask(s) : null
         noteFreshen(ran > 0, !!(after && after.flip))
         return ran > 0
