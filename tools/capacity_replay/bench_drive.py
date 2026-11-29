@@ -70,12 +70,14 @@ def run_case(members, shards, duration, ramp, mode):
     mid, stacks = None, None
     t0 = time.time()
     d0 = _ctl_safe("/bench/diag") if ramp + duration >= 30 else {}
+    l0 = _ctl_safe("/bench/logstat")
     while any(c.poll() is None for c in cl):
         time.sleep(2)
         if mid is None and time.time() - t0 > ramp + duration / 2:
             mid = health_samples(40)                   # roles / threads / rss UNDER load
             stacks = _ctl_safe("/bench/stacks", timeout=30)
     d1 = _ctl_safe("/bench/diag") if d0 else {}
+    l1 = _ctl_safe("/bench/logstat")
     ru1 = resource.getrusage(resource.RUSAGE_CHILDREN)
     wall = max(1e-3, time.time() - t0)
     rows = []
@@ -91,6 +93,15 @@ def run_case(members, shards, duration, ramp, mode):
     res["server_p95"] = round(srv[min(len(srv) - 1, int(len(srv) * .95))], 1) if srv else None
     res["server_p99"] = round(srv[min(len(srv) - 1, int(len(srv) * .99))], 1) if srv else None
     res["tail"] = _tail(m, d0, d1, ru0, ru1, wall, stacks)
+    try:
+        secs = max(1e-3, (l1.get("t") or 0) - (l0.get("t") or 0))
+        res["tail"]["log"] = {"lines_per_s": round((l1["lines"] - l0["lines"]) / secs),
+                              "access_per_s": round((l1["access"] - l0["access"]) / secs),
+                              "stdout_per_s": round((l1["stdout_lines"] - l0["stdout_lines"]) / secs),
+                              "stdout_blocked_s": round(l1["stdout_s"] - l0["stdout_s"], 2),
+                              "tee_stdout_all": l1.get("stdout_all")}
+    except Exception:  # noqa: BLE001
+        pass
     res["handed_to_leader_pct"] = round(100.0 * sum(1 for r in m if str(r[5] or "").startswith("leader:"))
                                         / max(1, len(m)), 3)
     res.update({"members": members, "mode": mode, "shards": shards, "health_under_load": mid})
@@ -516,6 +527,21 @@ def worker_levels():
 PIN_MODE_CASES = ((8, 80), (14, 140), (14, 280))
 
 
+def log_ab():
+    """Run 7's night collapse hypothesis: every access line through the tee to Railway's rate-limited stdout. The same
+    case (14 workers, 280 members, 120 s) with the tee passing everything to stdout, then file-only."""
+    try:
+        set_workers(14)
+    except Exception as e:  # noqa: BLE001
+        emit({"phase": "log_ab", "error": str(e)})
+        return
+    for allp in ("1", "0"):
+        _ctl_safe("/bench/tee?stdout=%s" % allp)
+        c = run_case(280, 16, 120, 15, "edge")
+        emit({"phase": "log_ab", "stdout_all": allp == "1", **{k: c.get(k) for k in _KEEP}})
+    _ctl_safe("/bench/tee?stdout=0")
+
+
 def pin_mode_ab():
     rows = []
     for mode in ("auto", "thread", "process"):
@@ -581,6 +607,7 @@ def sweep():
     smoke()
     ramp_phase()
     best = worker_levels()
+    log_ab()
     pin_mode_ab()
     night_phase(best.get(12))
     # the live-chart SSE phase

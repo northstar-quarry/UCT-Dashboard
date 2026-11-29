@@ -246,10 +246,26 @@ def _night_start(q):
     if _JOBS["night"] is not None and _JOBS["night"].poll() is None:
         return 409, {"error": "already running"}
     out = open(os.path.join(BENCH, "night.log"), "w")
+    # In production the nightly merge runs in the LEADER's background threads, i.e. on the pin's background set;
+    # here it is a separate process, so give it that same set (not the serving CPUs) unless ?pin=0.
+    cpus = _night_cpus() if q.get("pin", "1") != "0" else None
     _JOBS["night"] = subprocess.Popen([sys.executable, os.path.join(HERE, "bench_night.py")], cwd=REPO,
-                                      stdout=out, stderr=subprocess.STDOUT)
+                                      stdout=out, stderr=subprocess.STDOUT,
+                                      preexec_fn=(lambda: os.sched_setaffinity(0, cpus)) if cpus else None)
     _JOBS["night_out"] = out
-    return 200, {"ok": True, "started": int(time.time())}
+    return 200, {"ok": True, "started": int(time.time()), "cpus": sorted(cpus) if cpus else "all"}
+
+
+def _night_cpus():
+    """The background set bars-api computes for the current worker count (api/services/bars_cpu_pin.background_set)."""
+    try:
+        sys.path.insert(0, REPO)
+        os.environ["BARS_API_WORKERS"] = open(CTL).read().strip() or "1"
+        from api.services import bars_cpu_pin
+        return bars_cpu_pin.background_set(os.sched_getaffinity(0))
+    except Exception as e:  # noqa: BLE001
+        print("[bench] night cpus not computed: %s" % e, flush=True)
+        return None
 
 
 def _night_status(q):
@@ -401,7 +417,8 @@ def _stacks(q):
 
 
 CONTROL = {"/bench/health": _health, "/bench/local/start": _local_start, "/bench/local/status": _local_status,
-           "/bench/stacks": _stacks, "/bench/diag": _diag, "/bench/variant": _variant, "/bench/workers": _workers, "/bench/peaks": _peaks,
+           "/bench/stacks": _stacks, "/bench/diag": _diag, "/bench/variant": _variant,
+           "/bench/tee": _tee_ctl, "/bench/logstat": _logstat, "/bench/workers": _workers, "/bench/peaks": _peaks,
            "/bench/night/start": _night_start, "/bench/night/status": _night_status,
            "/bench/stream/start": _stream_start, "/bench/stream/stop": _stream_stop}
 
@@ -427,6 +444,28 @@ def _write_hotset():
         print("[bench] hot set not written: %s" % e, flush=True)
 
 
+TEE = {"stdout_all": False}
+TEE_STDOUT_MAX_PER_S = 50
+LOGSTAT = {"lines": 0, "access": 0, "stdout_lines": 0, "stdout_s": 0.0}
+_budget = {"t": 0.0, "n": 0}
+
+
+def _stdout_budget(now) -> bool:
+    if int(now) != int(_budget["t"]):
+        _budget["t"], _budget["n"] = now, 0
+    _budget["n"] += 1
+    return _budget["n"] <= TEE_STDOUT_MAX_PER_S
+
+
+def _tee_ctl(q):
+    TEE["stdout_all"] = q.get("stdout", "0") == "1"
+    return 200, {"ok": True, **TEE}
+
+
+def _logstat(q):
+    return 200, {**LOGSTAT, **TEE, "t": time.time()}
+
+
 def _tee(proc):
     """Pass bars-api's output through to this service's log, and stamp when its boot install ends (the drive's smoke
     starts after it; the window before it is measured apart)."""
@@ -434,8 +473,24 @@ def _tee(proc):
 
     def _loop():
         t0 = SELF["bars_started_at"]
+        logf = open(os.path.join(BENCH, "bars-api.log"), "a", buffering=1)
         for ln in proc.stdout:
-            sys.stdout.write(ln)
+            # ⭐ run 7's night collapse (seconds OUTSIDE the handler in every process, none of them busy): every
+            # uvicorn access line went through this thread to the service's stdout, which Railway rate-limits; a stdout
+            # that blocks fills the shared pipe, and every worker then blocks in its event loop writing a log line. So
+            # the lines go to a FILE; stdout gets only the non-access lines, at most TEE_STDOUT_MAX_PER_S a second,
+            # unless /bench/tee?stdout=1 (the A/B) passes everything as before.
+            logf.write(ln)
+            LOGSTAT["lines"] += 1
+            access = 'HTTP/1.1"' in ln or "HTTP/1.0\"" in ln
+            if access:
+                LOGSTAT["access"] += 1
+            now = time.time()
+            if TEE["stdout_all"] or (not access and _stdout_budget(now)):
+                t1 = time.perf_counter()
+                sys.stdout.write(ln)
+                LOGSTAT["stdout_lines"] += 1
+                LOGSTAT["stdout_s"] += time.perf_counter() - t1
             if "STEP install" in ln and "started_at" not in SELF["install"]:
                 SELF["install"]["started_at"] = time.time()
             if "ended_at" not in SELF["install"] and any(m in ln for m in INSTALL_END):
