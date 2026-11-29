@@ -3,7 +3,8 @@
 // subtree uses custom properties or holds svg, canvas or buttons (every chart): 1,428 elements, ~10 ms of style in
 // the frame of every arrow press (cloud rig trace+inv run 46286468224). A clip restyles the two layer elements only.
 import { describe, it, expect, vi } from 'vitest'
-import { render } from '@testing-library/react'
+import { render, act } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import fs from 'node:fs'
 import path from 'node:path'
 import { boardLayerProps, useLayerFocusFixup, HIDDEN_LAYER_SELECTOR, BOARD_LAYER_CLASS, SLOT_HIDDEN_CLASS } from './boardLayer'
@@ -58,4 +59,31 @@ describe('a Tab into a clipped layer is sent to the front', () => {
     host.querySelector('[data-b="0"]').focus()
     expect(focusFront).not.toHaveBeenCalled()
   })
+
+  // the three ways focus reaches a clipped layer's control: Tab forward, Shift+Tab back, a script's focus()
+  function Row({ front, focusFront }) {
+    const els = []
+    useLayerFocusFixup(front, () => els, focusFront)
+    return (<div>
+      <button data-x="before">before</button>
+      {[0, 1].map((i) => <div key={i} ref={(el) => { els[i] = el }}><button data-b={i}>b{i}</button></div>)}
+      <button data-x="after">after</button>
+    </div>)
+  }
+  for (const [name, go] of [
+    ['C5 (red first) Tab forward', async (u, host) => { host.querySelector('[data-b="0"]').focus(); await u.tab() }],
+    ['C6 (red first) Shift+Tab back', async (u, host) => { host.querySelector('[data-x="after"]').focus(); await u.tab({ shift: true }) }],
+    ['C7 (red first) a script focus()', async (u, host) => { act(() => { host.querySelector('[data-b="1"]').focus() }) }],
+  ]) {
+    it(`${name} into the hidden layer ends on the front, never inside the hidden layer`, async () => {
+      const u = userEvent.setup()
+      let host
+      const focusFront = vi.fn(() => host.querySelector('[data-b="0"]').focus())
+      const r = render(<Row front={0} focusFront={focusFront} />)
+      host = r.container
+      await go(u, host)
+      expect(focusFront, 'focus reached the hidden layer without the redirect firing').toHaveBeenCalled()
+      expect(host.querySelector('[data-b="1"]').contains(document.activeElement), 'focus stayed in the hidden layer').toBe(false)
+    })
+  }
 })
