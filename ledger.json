@@ -19147,6 +19147,111 @@
     "CSPI",
     "FNRN"
    ]
+  },
+  {
+   "id": "cloud/46296465677-1/ACT-pan-D",
+   "at": "2026-11-29T18:42:22+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MOS",
+    "ENGN",
+    "PRE",
+    "LLYVK",
+    "GH",
+    "RDY",
+    "KKR",
+    "HELE",
+    "ENS",
+    "ALF",
+    "ECL",
+    "ODD",
+    "ENOV"
+   ],
+   "reused": [
+    "MOS",
+    "ENGN",
+    "PRE",
+    "LLYVK",
+    "GH",
+    "RDY",
+    "KKR",
+    "HELE",
+    "ENS",
+    "ALF",
+    "ECL",
+    "ODD",
+    "ENOV"
+   ]
+  },
+  {
+   "id": "cloud/46296465677-1/ACT-pan-15",
+   "at": "2026-11-29T18:42:22+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SHC",
+    "JKS",
+    "EH",
+    "FVR",
+    "EMBC",
+    "EVRG",
+    "TPR",
+    "DFTX",
+    "HLLY",
+    "TWI",
+    "DDL",
+    "BALY",
+    "KR"
+   ],
+   "reused": [
+    "SHC",
+    "JKS",
+    "EH",
+    "FVR",
+    "EMBC",
+    "EVRG",
+    "TPR",
+    "DFTX",
+    "HLLY",
+    "TWI",
+    "DDL",
+    "BALY",
+    "KR"
+   ]
+  },
+  {
+   "id": "cloud/46296465677-1/ACT-ext-5",
+   "at": "2026-11-29T18:42:22+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MTW",
+    "GGB",
+    "LMAT",
+    "OTF",
+    "ANIP",
+    "STAA",
+    "BNAI",
+    "FCN",
+    "BCAL",
+    "ALIT",
+    "UNTY",
+    "PBR-A",
+    "HLIT"
+   ],
+   "reused": [
+    "MTW",
+    "GGB",
+    "LMAT",
+    "OTF",
+    "ANIP",
+    "STAA",
+    "BNAI",
+    "FCN",
+    "BCAL",
+    "ALIT",
+    "UNTY",
+    "PBR-A",
+    "HLIT"
+   ]
   }
  ]
 }
