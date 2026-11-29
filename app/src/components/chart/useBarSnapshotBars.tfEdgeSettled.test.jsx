@@ -50,7 +50,7 @@ const NO_IO = {
   memPutMonotonic: () => {}, idbPutMonotonic: async () => {}, idbPutHistory: async () => {},
 }
 
-function world(vt1, { local = false } = {}) {
+function world(vt1, { local = false, noK1 = false } = {}) {
   const request = vi.fn((url) => new Promise((resolve) => {
     const tf = Number(/[?&]tf=(\w+)/.exec(url)?.[1])
     setTimeout(() => resolve(friday(tf, tf === 1 ? 387 : 385, CLOSE13)), 3_000)   // the answer, 3 s after it is asked
@@ -64,14 +64,14 @@ function world(vt1, { local = false } = {}) {
   // the 1m one with the proof under test, as a server answer or (`local`) as a saved copy; nothing subscribed since
   vi.setSystemTime(utc(14, 15, 0))
   store.registry.dispatch(K5, { type: 'rest-full', key: K5, gen: 0, payload: friday(5, 385, CLOSE13) })
-  if (local) {
+  if (noK1) { /* the caller seeds the 1m key */ } else if (local) {
     const a = friday(1, 387, vt1)
     store.registry.dispatch(K1, { type: 'mem-hit', key: K1, gen: 0, payload: { bars: a.bars, verified_through: a.verified_through } })
   } else {
     store.registry.dispatch(K1, { type: 'rest-full', key: K1, gen: 0, payload: friday(1, 387, vt1) })   // 1m: last print 15:57
   }
   // (the fixture is the A/B's: the store itself does not call this tail current, so only the proof can release it)
-  expect(['updating', 'provisional']).toContain(store.peek(K1).status)
+  if (!noK1) expect(['updating', 'provisional']).toContain(store.peek(K1).status)
   return { store, request }
 }
 
@@ -162,6 +162,31 @@ describe('a timeframe press onto a closed session\'s edge', () => {
     world(CLOSE13 + 1, { local: true })
     const b = await press()
     expect(b.at().bars?.at(-1)?.t ?? null).not.toBe(OPEN(13) + 387 * 60)
+  })
+  it('E7 (review of #3156) an ANSWER of an earlier life (read in session at 15:30, kept in memory): an off-hours press holds, then completes', async () => {
+    for (const path of ['tfSwitch', 'fromDaily']) {
+      world(null, { noK1: true })
+      // the 1m key as the session left it: answered at 15:30 with its rows to 15:29 and a proof through then only
+      vi.setSystemTime(utc(13, 20, 30))
+      // (its tail `verified` then: the status the store derives from it stays settled out of session, the stale case)
+      S.store.registry.dispatch(K1, { type: 'rest-full', key: K1, gen: 0, payload: { ...friday(1, 359, utc(13, 20, 30) / 1000), tail_status: 'verified' } })
+      expect(S.store.peek(K1).restSeen, 'NON-VACUITY: a server answer is held').toBe(true)
+      let h, p, at
+      if (path === 'tfSwitch') ({ h, p, at } = await press())
+      else {
+        vi.setSystemTime(PRESS)
+        const ref = (v = null) => ({ current: v })
+        p = params({ resolvedTf: '1', _barsTf: '1', activeTfRef: ref('1'), _shownTfRef: ref({ sym: SYM, tf: 'D' }) })
+        h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+        at = () => ({ bars: h.result.current.bars, hold: h.result.current._tfSwitchHold })
+      }
+      expect(at().bars?.at(-1)?.t ?? null, `${path}: the 15:29 tail was painted at 17:00`).not.toBe(OPEN(13) + 359 * 60)
+      await act(async () => { await vi.advanceTimersByTimeAsync(3_500) })
+      h.rerender(p)
+      expect(at().bars?.at(-1)?.t, `${path}: the answer completes it`).toBe(OPEN(13) + 387 * 60)
+      h.unmount()
+      S.store?.dispose()
+    }
   })
   it('E3 no proof: holds for the answer, as before', async () => {
     world(null)

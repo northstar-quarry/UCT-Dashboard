@@ -343,8 +343,15 @@ export function useBarSnapshotBars({
     () => (key ? store.network.answered(key) : false),
     () => false,
   )
-  const _edgeProvisional = !!snap && (_localLayer ? !_localTailComplete
-    : (chosen == null || (snap.restSeen && status !== STATUS.CURRENT && status !== STATUS.CONTEXT)))
+  // ⛔ (review of #3156, F1) ...and out of session a SERVER answer of an earlier life is no proof either: a 1m key read in
+  // session at 15:30 and kept in memory still reads 'current' from then, and would paint its 15:30 tail at 17:00. Out of
+  // session only the server's proof through the last close settles a copy, answered or local (edgeSettled 'closed').
+  const _offHoursUnproven = isIntraday && !!snap && !!key && snap.deviceRows !== true
+    // eslint-disable-next-line react-hooks/purity
+    && expectedFormingBar(resolvedTf, serverNow(), { session: showExtended ? 'extended' : 'rth' }) == null
+    && edgeSettled(key, { showExtended }) !== 'closed'
+  const _edgeProvisional = !!snap && ((_localLayer ? !_localTailComplete
+    : (chosen == null || (snap.restSeen && status !== STATUS.CURRENT && status !== STATUS.CONTEXT))) || _offHoursUnproven)
   // ⭐ ONE PAINT ON A TIMEFRAME SWITCH TOO (2026-11-18). The symbol handoff already waits (bounded)
   // for the lake's whole depth before it commits (#1774, prefetch LAKE_JOIN_WAIT_MS); a timeframe
   // button did not, so 1h/30m/5m painted the server's few hundred bars and then grew in steps for
@@ -425,9 +432,10 @@ export function useBarSnapshotBars({
     const tail = snap.developing?.t ?? (snap.bars.length ? snap.bars[snap.bars.length - 1].t : null)
     const f = expectedFormingBar(resolvedTf, serverNow(), { session: showExtended ? 'extended' : 'rth' })
     if (f != null && typeof tail === 'number' && tail < f) return true
-    // ⛔ (2026-11-28, EVGN D -> 1m, above) out of session, a LOCAL copy the server has not proved complete through the last
-    // close is not a frame to paint on a press either: held for the answer (the same bound), never stale-then-jump
-    if (f == null && !snap.restSeen && snap.deviceRows !== true && !(key && edgeSettled(key, { showExtended }) === 'closed')) return true
+    // ⛔ (2026-11-28, EVGN D -> 1m, above) out of session, a copy the server has not proved complete through the last close
+    // (local, or an answer of an earlier life: review of #3156) is not a frame to paint on a press either: held for this
+    // life's answer (the same bound), never stale-then-jump
+    if (f == null && snap.deviceRows !== true && !(key && edgeSettled(key, { showExtended }) === 'closed')) return true
     // ⛔ (review of #3063) ...and a forming bar of the CURRENT bucket last written more than DEV_STALE_MS ago (a kept 60m
     // copy read at 10:35, pressed at 11:20): the bucket as it was then, not now. ⛔ No "the stream is live" exemption: the
     // stream's PAIR status says nothing about THIS key (a D chart streams sym:1 for its own fold and the frames go to the
