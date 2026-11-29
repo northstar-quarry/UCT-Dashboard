@@ -1,9 +1,9 @@
 {
  "about": "PHRASE-READER FREEZE (owner 2026-11-28). Every number under `metrics` is a CEILING that phraseFreeze.test.js holds: above it FAILS, below it passes with a reminder to ratchet down. Rule, exceptions and ratchet: docs/agent/PHRASE_FREEZE.md.",
  "baselineFrom": {
-  "masterSha": "be470cf25687e50c12eb11268da7b03420582f3c",
-  "date": "2026-11-28",
-  "how": "PHRASE_FREEZE_INIT=1 node src/agent/qa/phraseFreezeRatchet.mjs at the merge of this master into agent/pl/phrase-freeze-rail (tree = master + the rail files)"
+  "masterSha": "a7a7160cfa630f6843a5c67d40bb0f418bf02707",
+  "date": "2026-11-29",
+  "how": "RE-INIT (AUDIT 11-29: a grown bucket is re-initialised and re-signed, never a ceiling bump): metrics emptied by hand, then PHRASE_FREEZE_INIT=1 node src/agent/qa/phraseFreezeRatchet.mjs at the merge of this master into agent/pl/phrase-freeze-rail (tree = master + the rail files). Previous ceilings: master be470cf25687e50c12eb11268da7b03420582f3c (2026-11-28); growth package: compound.js +3 literals (#3209), routing.js +6 literals (#3157) — no new phrase reader."
  },
  "rule": "No new phrase-specific routing or reader rules. New understanding goes through the model path. A narrowly justified SAFETY fix may add reader code only with an `exceptions` entry approved by AUDIT or the owner.",
  "ratchet": "(app/) node src/agent/qa/phraseFreezeRatchet.mjs — lowers ceilings to what is measured, never raises one; refused under CI.",
@@ -297,8 +297,8 @@
    "alternatives": 42
   },
   "app/src/agent/compound.js": {
-   "lines": 219,
-   "literals": 107,
+   "lines": 232,
+   "literals": 110,
    "alternatives": 64
   },
   "app/src/agent/copyIntent.js": {
@@ -350,8 +350,8 @@
    "alternatives": 129
   },
   "app/src/agent/routing.js": {
-   "lines": 517,
-   "literals": 514,
+   "lines": 537,
+   "literals": 520,
    "alternatives": 2184,
    "groups": 56,
    "words": 273,
