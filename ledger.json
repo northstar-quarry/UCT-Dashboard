@@ -18503,6 +18503,76 @@
     "ESOA",
     "BRTX"
    ]
+  },
+  {
+   "id": "cloud/46280043530-1/COV-def-m1-arrows",
+   "at": "2026-11-29T16:32:32+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TLX",
+    "DY",
+    "MEOH",
+    "MMYT",
+    "FWRG",
+    "WVE",
+    "ROOT",
+    "LRN",
+    "SFIX",
+    "NVMI",
+    "HRTG",
+    "BAP",
+    "YUM"
+   ],
+   "reused": [
+    "TLX",
+    "DY",
+    "MEOH",
+    "MMYT",
+    "FWRG",
+    "WVE",
+    "ROOT",
+    "LRN",
+    "SFIX",
+    "NVMI",
+    "HRTG",
+    "BAP",
+    "YUM"
+   ]
+  },
+  {
+   "id": "cloud/46280043530-1/COV-zo-m1-arrows",
+   "at": "2026-11-29T16:32:32+00:00",
+   "source": "cloud",
+   "tickers": [
+    "INFQ",
+    "SNA",
+    "SAFT",
+    "SBSW",
+    "XPRO",
+    "WF",
+    "MLYS",
+    "ECG",
+    "AKR",
+    "IRT",
+    "SANA",
+    "CRCT",
+    "YSS"
+   ],
+   "reused": [
+    "INFQ",
+    "SNA",
+    "SAFT",
+    "SBSW",
+    "XPRO",
+    "WF",
+    "MLYS",
+    "ECG",
+    "AKR",
+    "IRT",
+    "SANA",
+    "CRCT",
+    "YSS"
+   ]
   }
  ]
 }
