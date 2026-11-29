@@ -125,7 +125,7 @@ ACT_PASSES = [
     ("open-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=open", "--open-reloads=2"], 13, 0, False),
     # (2026-11-29) the repeat visit: the cold document, then 3 new /charts documents in the same profile, then (where a
     # second bench member exists) the same profile signed in as another member (interactions.mjs kind 'reopen')
-    ("reopen-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=reopen", "--reopen-n=3", "--reopen-wrong-member=1"], 13, 0, True),
+    ("reopen-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=reopen", "--reopen-n=3", "--reopen-wrong-member=1", "--reopen-trace=1"], 13, 0, True),
     # (2026-11-29) the boot-garbage budget: the same opens, every allocated byte summed (grade_acts OPEN_ALLOC_MB); untimed
     ("openalloc-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=open", "--open-reloads=2", "--open-alloc=1"], 13, 0, False),
     ("popup", ["--tf=D", "--pattern=popup", "--act-n=4"], 13, 0, False),

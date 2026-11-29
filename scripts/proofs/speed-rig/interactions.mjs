@@ -390,15 +390,15 @@ export async function runActs(ctx) {
     'renderer.scheduler', 'disabled-by-default-input', 'disabled-by-default-latencyInfo',
     ...(arg('act-trace-stacks', '') === '1' ? ['disabled-by-default-devtools.timeline.stack'] : [])]
   let traceSink = null
-  const traceStart = async () => {
+  const traceStart = async (cats = TRACE_CATS) => {
     if (!traceSink) {
       traceSink = { on: false, events: [], done: null }
       c.on((m) => { if (!traceSink.on) return; if (m.method === 'Tracing.dataCollected') { for (const e of m.params.value) traceSink.events.push(e) } else if (m.method === 'Tracing.tracingComplete') { traceSink.on = false; if (traceSink.done) traceSink.done() } })
     }
     traceSink.events = []; traceSink.on = true; traceSink.done = null
-    await c.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible', includedCategories: TRACE_CATS } })
+    await c.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible', includedCategories: cats } })
     await sleep(50)
-    return run(`(()=>{const t=performance.now();performance.mark('__actAlign');return t})()`)
+    return run(`(()=>{const t=performance.now();performance.mark('__actAlign');return t})()`).catch(() => null)
   }
   const traceStop = async (i) => {
     const fin = new Promise((r) => { traceSink.done = r })
@@ -743,7 +743,7 @@ export async function runActs(ctx) {
     // otherwise); then the first member signs back in, so the run's own end checks read the first member's account.
     const take = async (label, extra = {}) => {
       for (let k = 0; k < 120; k++) { if (await run('!!(window.__openProbe && window.__openProbe.done)').catch(() => false)) break; await sleep(500) }
-      const o = await run(`(()=>{const O=window.__openProbe;const nav=performance.getEntriesByType('navigation')[0];const marks=performance.getEntriesByType('mark').filter(m=>/^uct:/.test(m.name)).map(m=>({n:m.name,t:Math.round(m.startTime)}));let snap=null;try{snap=window.__uctBoardSnapshot?JSON.parse(JSON.stringify(window.__uctBoardSnapshot)):null}catch(e){snap='unreadable'}return O?{frames:O.frames,done:O.done,shifts:O.shifts||[],marks,snapshot:snap,nav:nav?{type:nav.type,domContentLoaded:Math.round(nav.domContentLoadedEventEnd),load:Math.round(nav.loadEventEnd),transfer:nav.transferSize}:null}:null})()`)
+      const o = await run(`(()=>{const O=window.__openProbe;const r=(x)=>x==null?null:Math.round(x*10)/10;const res=performance.getEntriesByType('resource').filter(e=>e.startTime<6000).map(e=>({u:e.name.replace(location.origin,'').slice(0,120),it:e.initiatorType,s:r(e.startTime),rsE:r(e.responseEnd),tx:e.transferSize,dec:e.decodedBodySize}));const nav0=performance.getEntriesByType('navigation')[0];const navT=nav0?{rsE:r(nav0.responseEnd),di:r(nav0.domInteractive),dcl:r(nav0.domContentLoadedEventStart),dclEnd:r(nav0.domContentLoadedEventEnd)}:null;const nav=performance.getEntriesByType('navigation')[0];const marks=performance.getEntriesByType('mark').filter(m=>/^uct:/.test(m.name)).map(m=>({n:m.name,t:Math.round(m.startTime)}));let snap=null;try{snap=window.__uctBoardSnapshot?JSON.parse(JSON.stringify(window.__uctBoardSnapshot)):null}catch(e){snap='unreadable'}return O?{frames:O.frames,done:O.done,shifts:O.shifts||[],marks,snapshot:snap,res,navT,nav:nav?{type:nav.type,domContentLoaded:Math.round(nav.domContentLoadedEventEnd),load:Math.round(nav.loadEventEnd),transfer:nav.transferSize}:null}:null})()`)
       acts.push({ i: ai++, kind, sub: label, from: 0, expect: ctx.chartCount, ...extra, ...(o || { frames: [] }) })
       flush()
     }
@@ -755,10 +755,17 @@ export async function runActs(ctx) {
     }
     await take('cold')
     const n = Number(arg('reopen-n', '3'))
+    // --reopen-trace=1: a Chromium trace of the FIRST repeat document's boot (tasks, network, V8 samples, marks), beside the
+    // record as <out>.actreopen1.trace.json: what a repeat open does before DOMContentLoaded
+    const BOOT_CATS = ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'toplevel', 'v8.execute', 'blink.user_timing',
+      'loading', 'disabled-by-default-v8.cpu_profiler', 'scheduler']
     for (let r = 0; r < n; r++) {
       await sleep(Number(arg('reopen-gap-ms', '4000')))   // the copies the first document wrote (debounced, at idle) are in
+      const traced = r === 0 && arg('reopen-trace', '') === '1'
+      if (traced) await traceStart(BOOT_CATS)
       await openCharts()
       await take(`repeat ${r + 1}`)
+      if (traced) await traceStop('reopen1')
     }
     const altEmail = process.env.BENCH_EMAIL_2
     const altPass = process.env.BENCH_PASSWORD_2
