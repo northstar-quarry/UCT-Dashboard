@@ -20109,6 +20109,41 @@
     "AHR",
     "RM"
    ]
+  },
+  {
+   "id": "cloud/46308263013-1/ACT-reopen-m1",
+   "at": "2026-11-29T20:45:39+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MOS",
+    "FSLY",
+    "CODI",
+    "HAYW",
+    "UE",
+    "CRC",
+    "EVRG",
+    "ARX",
+    "TNL",
+    "FR",
+    "GSBD",
+    "ABNB",
+    "ETN"
+   ],
+   "reused": [
+    "MOS",
+    "FSLY",
+    "CODI",
+    "HAYW",
+    "UE",
+    "CRC",
+    "EVRG",
+    "ARX",
+    "TNL",
+    "FR",
+    "GSBD",
+    "ABNB",
+    "ETN"
+   ]
   }
  ]
 }
