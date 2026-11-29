@@ -1,6 +1,6 @@
 // The UCT script lane's sandbox: values by hand, the conditional-history case, isolation, limits.
 import { describe, it, expect, beforeAll } from 'vitest'
-import { loadSandbox, runScript, ScriptLaneError } from './jsSandbox.js'
+import { loadSandbox, runScript, ScriptLaneError } from './jsLane/jsSandbox.js'
 
 let Q
 beforeAll(async () => { Q = await loadSandbox() })
