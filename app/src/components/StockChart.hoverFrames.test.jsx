@@ -8,6 +8,22 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, act } from '@testing-library/react'
 
 const S = vi.hoisted(() => ({ paneHeights: [300], volPane: null, axisH: 28, axisW: 76, sizeSubs: [] }))
+// (review of #3198) the watermark's hover check must really run in this harness: its controller is the real one,
+// with `setArmed` counted (the hover path calls it from the frame it asked for on the shared chain)
+const W = vi.hoisted(() => ({ armed: 0, made: 0 }))
+vi.mock('./chart/watermarkPrimitive', async (orig) => {
+  const m = await orig()
+  return {
+    ...m,
+    createWatermarkPrimitive: (...a) => {
+      const c = m.createWatermarkPrimitive(...a)
+      W.made++
+      const set = c.setArmed.bind(c)
+      c.setArmed = (v) => { W.armed++; return set(v) }
+      return c
+    },
+  }
+})
 
 vi.mock('lightweight-charts', () => {
   const makeSeries = (isVolume) => ({
@@ -99,6 +115,7 @@ describe('a resting cursor leaves no frame loop', () => {
     for (let i = 0; i < 40; i++) await frame()            // mounted and settled
     const targets = [...container.querySelectorAll('div')]
     const perFrame = []
+    W.armed = 0
     maxPending = 0
     for (let k = 0; k < 6; k++) {
       asked = 0
@@ -107,6 +124,9 @@ describe('a resting cursor leaves no frame loop', () => {
       perFrame.push(asked)
     }
     expect(perFrame.reduce((a, b) => a + b, 0)).toBeGreaterThan(0)   // the hover did wake the chart's frame work
+    // ...and the watermark's hover check ran on it: the controller exists and its frame callbacks armed it
+    expect(W.made).toBeGreaterThan(0)
+    expect(W.armed).toBeGreaterThan(0)
     expect(maxPending).toBeLessThanOrEqual(1)                         // F1: one chain
     for (let i = 0; i < IDLE_AFTER_FRAMES + 1; i++) await frame()
     const still = []
