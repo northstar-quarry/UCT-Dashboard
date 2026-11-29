@@ -8,9 +8,9 @@ marketdata/kinds.py and turn.LOCAL_ONLY_ACTIONS are never edited.
 
 * DARK BY DEFAULT, PER KIND: the gateway serves it only with UCT_AGENT_DATA=1 and `catalog.describe` listed in
   UCT_AGENT_DATA_KINDS. Arming is an owner act after its T2 GO (AUDIT D7), never a developer's or the integrator's.
-* ADMIN-ONLY, TWICE: the route door (`require_admin_dark`), plus `UCT_AGENT_STUDY=1` AND the caller's user id listed in
-  `UCT_AGENT_STUDY_USERS`. The allowlist is MANDATORY here (unset or empty admits no one), because the gateway's ctx
-  carries no role (interface need, reported): it is the admin-only rail whatever UCT_AGENT_MEMBERS_ENABLED says.
+* ADMIN-ONLY, TWICE: the route door (`require_admin_dark`), plus `UCT_AGENT_STUDY=1`, the caller's ROLE == 'admin'
+  (the router passes it; the gateway hands it to study kinds only) AND the caller's user id listed in
+  `UCT_AGENT_STUDY_USERS` (mandatory: unset or empty admits no one). This holds whatever UCT_AGENT_MEMBERS_ENABLED says.
 * NOT model-isolated (design §6.1, AUDIT Q-A3): its output is a pure function of the registry, built by
   `policy.project_for_model` (the one door, AUDIT D1). No store is read, no provider is called (`provider_calls` 0).
 * Logs are value-free: op, status, milliseconds.
@@ -41,9 +41,10 @@ KIND_LICENSING = {
 }
 
 
-def study_allowed(user_id) -> bool:
-    """UCT_AGENT_STUDY=1 and this user id in the MANDATORY allowlist. Fails closed: no wildcard, exact ids."""
-    if os.environ.get(STUDY_ENV, "").strip() != "1" or user_id is None or isinstance(user_id, bool):
+def study_allowed(user_id, role=None) -> bool:
+    """UCT_AGENT_STUDY=1, role exactly 'admin', and this user id in the MANDATORY allowlist. Fails closed: no wildcard,
+    exact ids; a listed id that is not an admin is refused."""
+    if os.environ.get(STUDY_ENV, "").strip() != "1" or user_id is None or isinstance(user_id, bool) or role != "admin":
         return False
     allow = {p.strip() for p in os.environ.get(STUDY_USERS_ENV, "").split(",") if p.strip()}
     return str(user_id).strip() in allow
@@ -53,7 +54,7 @@ def _describe(params: dict, ctx: dict) -> dict:
     from api.services.uct_agent.marketdata import envelope as env
     from api.services.uct_agent.study import catalog, policy
     t0 = time.monotonic()
-    if not study_allowed(ctx.get("user_id")):
+    if not study_allowed(ctx.get("user_id"), ctx.get("role")):
         log.info("uct_agent.study op=describe status=refused code=study_off")
         return env.refused(KIND, params, "UCT Agent studies are not switched on for this account")
     out = env.make_envelope(
