@@ -400,7 +400,10 @@ export async function runActs(ctx) {
   await run(`(${actLib.toString()})(${ARMED}, ${kind === 'hover'})`)
   // the switch passes' per-frame sampler would read every chart on every frame of these passes too: off
   await run('(()=>{if(window.__flip)window.__flip.on=false;return true})()')
-  const flush = () => { writeFileSync(out.acts.file, JSON.stringify(acts)); out.acts.n = acts.length; save() }
+  const youngSkipped = []
+  const MIN_GESTURE_BARS = 150
+  const YOUNG_SKIP_MAX = 5
+  const flush = () => { writeFileSync(out.acts.file, JSON.stringify(acts)); out.acts.n = acts.length; if (youngSkipped.length) out.acts.young = youngSkipped.slice(); save() }
   const mouse = (type, x, y, extra = {}) => c.send('Input.dispatchMouseEvent', { type, x, y, ...extra })
   const clickAt = async (x, y) => { await mouse('mouseMoved', x, y); await mouse('mousePressed', x, y, { button: 'left', buttons: 1, clickCount: 1 }); await mouse('mouseReleased', x, y, { button: 'left', buttons: 0, clickCount: 1 }) }
   const key = async (k, code, vk, mods = 0, text) => { await c.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: mods, ...(text ? { text, unmodifiedText: text } : {}) }); await c.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: mods }) }
@@ -454,6 +457,19 @@ export async function runActs(ctx) {
     const n = N || (kind === 'pan' ? 8 : kind === 'wheel' ? 6 : kind === 'hover' ? 20 : 6)
     for (let s = 0; s < SYMS; s++) {
       if (s > 0) await nextRow()
+      // ⛔ (2026-11-29, ACT re-measures 46290884513: pan-D #7 NO_MOVE on SWRD, a 2-bar history; hover #12 never complete on
+      // SKHY, the pointer left of its first bar) A YOUNG LISTING IS NO SUBJECT FOR A VIEW GESTURE: a drag into the past
+      // has nothing to move and a hover over the empty left has no bar to read, on any build. Pan and hover take the
+      // next row (at most YOUNG_SKIP_MAX) until the chart holds MIN_GESTURE_BARS and its view starts at a bar; each
+      // skipped symbol is recorded (acts `young`), never graded.
+      if (kind === 'pan' || kind === 'hover') {
+        for (let tries = 0; tries < YOUNG_SKIP_MAX; tries++) {
+          const q = await plot()
+          if (q && q.ni != null && q.ni + 1 >= MIN_GESTURE_BARS && q.lr && q.lr[0] >= 0) break
+          youngSkipped.push({ sym: q && q.hs, ni: q && q.ni, lr: q && q.lr })
+          await nextRow()
+        }
+      }
       await readDeep()
       await sleep(400)
       if (kind === 'pan') {
