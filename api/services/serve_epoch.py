@@ -11,7 +11,9 @@ one). `SOURCE_SHA` is the digest `source_digest()` computes over
   * the functions of the serve chokepoint (`bars_fetch._fmt_sqlite_bars`) and of the off-grid fold
     (`intraday_grid.fold_for_serve`), with every function of the same module they call (transitively) and every
     MODULE-LEVEL name those functions read (a constant such as a bucket step, review of #3237 a),
-  * the whole modules they read their rules from (`extended_session`, `session_calendar`),
+  * `bar_rollup.tv_bucket_start` and `bars_fetch.bucket_60_et_unix_seconds` (the off-grid fold's bucket rule), with the
+    same closure (review of #3237: the closure stops at module boundaries, so a cross-module input is ROOTED),
+  * the whole modules they read their rules from (`extended_session`, `session_calendar`, `nyse_calendar`),
   * the bundled calendar data (`app/src/lib/marketClock/market_calendar.json`).
 tests/test_serve_epoch.py fails when the digest moves while `SOURCE_SHA` does not: bump `EPOCH` by `STEP` and set
 `SOURCE_SHA` to the new digest in the same commit (a client then replaces its copies once, which is the point). It
@@ -21,7 +23,8 @@ Line endings are normalised so a checkout's CRLF cannot move it.
 SERVE FLAGS (review of #3237 b). A serve transform that reads an environment variable serves different rows when the
 variable is set: no deploy, no epoch. Each one is listed in `SERVE_FLAGS` with its default, and the pair is never
 served while one is off its default (`flags_at_default`). tests/test_serve_epoch.py fails when a reached function or
-module reads an environment variable that is not listed.
+module reads an environment variable that is not listed, and when a reached function imports from a module that is
+neither stdlib, rooted (the imported function reached), hashed whole, nor in `IMPORT_ALLOW` (`foreign_imports`).
 """
 from __future__ import annotations
 
@@ -34,7 +37,7 @@ STEP = 1_000_000
 #: added to every served history_rev; ONLY RISES (bump by STEP with SOURCE_SHA)
 EPOCH = 0
 #: source_digest() of the serve code EPOCH was set for
-SOURCE_SHA = "47350a1604a0df19dfad019728d6e5dee91413b6f6a9daaf493313c8e07f9955"
+SOURCE_SHA = "f5e9b2f1c2879745cf80ce8cd2448d0d5accfc8190ed4c786ad83257552db809"
 #: environment variables the intraday serve transforms read -> their default. Off its default, the pair is not served.
 SERVE_FLAGS = {"BARS_OFFGRID_GUARD": "1"}
 
@@ -42,15 +45,23 @@ _ROOT = Path(__file__).resolve().parents[2]
 CALENDAR = _ROOT / "app" / "src" / "lib" / "marketClock" / "market_calendar.json"
 #: (module, entry functions): the entries and every same-module function they reach
 FUNCTION_ROOTS = (
-    ("api.services.bars_fetch", ("_fmt_sqlite_bars",)),
+    ("api.services.bars_fetch", ("_fmt_sqlite_bars", "bucket_60_et_unix_seconds")),   # the latter: intraday_grid
     ("api.services.intraday_grid", ("fold_for_serve",)),
+    ("api.services.bar_rollup", ("tv_bucket_start",)),        # bars_fetch.bucket_60_et_unix_seconds reads it
 )
 #: not followed: they never change an INTRADAY served row (the epoch is added to intraday tfs only, where the pair is
 #: served; D/W/M never serve it, bar_contract.PAIR_UNSAFE_TFS) or they are not a transform (a queued repair is a
 #: stored write and moves history_rev itself; `_bump` is a counter)
 STOP = frozenset({"_reconcile_developing_week", "_reconcile_developing_month", "request_repair", "_bump"})
 #: modules hashed whole: the rules the transforms read
-WHOLE_MODULES = ("api.services.extended_session", "api.services.session_calendar")
+WHOLE_MODULES = ("api.services.extended_session", "api.services.session_calendar", "api.services.nyse_calendar")
+#: modules a reached function may import WITHOUT their code being pinned, each with why: they never change an intraday
+#: served row (D/W/M only: the pair is never served there, bar_contract.PAIR_UNSAFE_TFS) or never change any row
+IMPORT_ALLOW = {
+    "api.services.date_bar_keys": "D/W key guard only",
+    "api.services.bars_sanitize": "D/W/M only (sanitize_daily_bars)",
+    "api.services.intraday_split_heal": "read-only (detect + log)",
+}
 
 
 def flags_at_default() -> bool:
@@ -104,6 +115,57 @@ def reached(src: str, roots) -> list:
 
 def reached_functions(src: str, roots) -> list:
     return [(n, s) for n, s in reached(src, roots) if s.lstrip().startswith(("def ", "async def "))]
+
+
+def _imported(node, here: str):
+    """[(module, name or None)] an import statement binds (`from api.services import x` -> (api.services.x, None))."""
+    out = []
+    if isinstance(node, ast.Import):
+        out += [(a.name, None) for a in node.names]
+    elif isinstance(node, ast.ImportFrom) and node.module:
+        for a in node.names:
+            if node.module == "api.services":
+                out.append((f"api.services.{a.name}", None))
+            else:
+                out.append((node.module, a.name))
+    return out
+
+
+def foreign_imports(read=None) -> list:
+    """The imports reached serve code makes whose code the digest does not cover: [(where, module, name)]. A module
+    is covered when it is stdlib, hashed whole, rooted (and the imported function reached there), or allowed."""
+    import sys
+    read = read or (lambda p: p.read_bytes())
+    rooted = {m: {n for n, _ in reached(read(_module_file(m)).decode("utf-8").replace("\r\n", "\n"), r)}
+              for m, r in FUNCTION_ROOTS}
+    bad = []
+    for mod, roots in FUNCTION_ROOTS:
+        src = read(_module_file(mod)).decode("utf-8").replace("\r\n", "\n")
+        tree = ast.parse(src)
+        top = {}
+        for n in tree.body:
+            for m, nm in _imported(n, mod):
+                bind = nm if nm is not None else m.rsplit(".", 1)[-1]
+                if isinstance(n, ast.ImportFrom):
+                    for a in n.names:
+                        if (a.name == (nm or bind)):
+                            top[a.asname or a.name] = (m, nm)
+                else:
+                    top[bind] = (m, nm)
+        for name, body in reached(src, roots):
+            used = []
+            for n in ast.walk(ast.parse(body)):
+                used += _imported(n, mod)
+                if isinstance(n, ast.Name) and n.id in top:
+                    used.append(top[n.id])
+            for m, nm in used:
+                root = m.split(".")[0]
+                if root in sys.stdlib_module_names or root == "__future__" or m in WHOLE_MODULES or m in IMPORT_ALLOW:
+                    continue
+                if m in rooted and (nm is None or nm in rooted[m]):
+                    continue
+                bad.append((f"{mod}.{name}", m, nm))
+    return sorted(set(bad))
 
 
 def _read(path: Path) -> bytes:

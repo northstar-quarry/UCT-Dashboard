@@ -111,6 +111,9 @@ def _sub(name, pat, rep):
     ("extended_session.py", rb"\Z", b" "),
     ("session_calendar.py", rb"\Z", b" "),
     ("market_calendar.json", rb"\Z", b" "),
+    ("nyse_calendar.py", rb"\Z", b" "),                               # intraday_grid._close_min's early closes
+    ("bars_fetch.py", rb"def bucket_60_et_unix_seconds\(", b"def bucket_60_et_unix_seconds( "),   # bucket_start's
+    ("bar_rollup.py", rb"def tv_bucket_start\(", b"def tv_bucket_start( "),
 ])
 def test_a_change_to_the_serve_code_moves_the_digest(name, pat, rep):
     assert se.source_digest(_reader(_sub(name, pat, rep))) != se.SOURCE_SHA
@@ -201,3 +204,39 @@ def test_the_epoch_reaches_every_intraday_history_rev_and_no_DWM_one(monkeypatch
         again = bar_contract.compute("AAA", tf, None, [], store_backed=True, meta=dict(meta))
         monkeypatch.setattr(se, "EPOCH", 7 * se.STEP)
         assert base["history_rev"] == again["history_rev"], tf
+
+
+
+# ── the closure stops at module boundaries: a cross-module input must be rooted, hashed whole, or allowed ────────
+
+def test_no_reached_function_imports_unpinned_code():
+    bad = se.foreign_imports()
+    assert not bad, (f"reached serve code imports code the digest does not cover: {bad}. Root the function "
+                     "(FUNCTION_ROOTS), hash the module whole (WHOLE_MODULES), or, if it never changes an intraday "
+                     "served row, allow it with a reason (IMPORT_ALLOW)")
+
+
+def _inject(name: str, after_def: bytes, line: bytes):
+    """A reader whose `name` file has `line` inserted as the first statement of the function `after_def` starts."""
+    def read(p):
+        b = p.read_bytes()
+        if p.name != name:
+            return b
+        i = b.index(after_def)
+        j = b.index(b"\n", i)
+        return b[:j + 1] + line + b[j + 1:]
+    return read
+
+
+def test_the_import_census_can_FAIL():
+    bad = se.foreign_imports(read=_inject("intraday_grid.py", b"def is_aligned(",
+                                          b"    from api.services.some_cache import lookup  # noqa: F401\n"))
+    assert ("api.services.intraday_grid.is_aligned", "api.services.some_cache", "lookup") in bad
+    # a function of a ROOTED module that the closure does not reach is not covered either
+    bad = se.foreign_imports(read=_inject("intraday_grid.py", b"def is_aligned(",
+                                          b"    from api.services.bars_fetch import _fetch_intraday_range  # noqa: F401\n"))
+    assert any(m == "api.services.bars_fetch" and n == "_fetch_intraday_range" for _w, m, n in bad)
+    # stdlib, whole-hashed and allowed modules are covered
+    for ok in (b"    import json  # noqa: F401\n", b"    from api.services import nyse_calendar  # noqa: F401\n",
+               b"    from api.services.bars_sanitize import x  # noqa: F401\n"):
+        assert not se.foreign_imports(read=_inject("intraday_grid.py", b"def is_aligned(", ok)), ok
