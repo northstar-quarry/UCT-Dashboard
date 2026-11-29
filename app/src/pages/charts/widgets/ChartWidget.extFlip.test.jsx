@@ -293,3 +293,20 @@ test('WE7 (review LOW) a PINNED hidden layer writing its settings keeps the widg
   expect(optsNow.settings.look).toBe(7)
   expect(optsNow.settings.extendedHoursShading, 'the pinned layer never writes the old session back').toBe(true)
 })
+
+test('WE8 (review) the first toggle of a visit, no hover: today’s path, nothing pinned, counted as a fallback', async () => {
+  dbm.__resetSessionUseForTests(false)
+  await ready()
+  const front0 = front()
+  const bbbBefore = renders.bySym.BBB
+  const n0 = renders.total
+  act(() => { fireEvent.click(sessionButton(true)) })
+  expect(front(), 'no flip: the front layer stays').toBe(front0)
+  expect(optsNow.settings.extendedHoursShading).toBe(true)
+  expect(dbm.extFlipStats()).toEqual({ flips: 0, fallbacks: 1 })
+  expect(dbm.doubleBufferStats().why['shadow-other-session']).toBe(1)
+  expect(renders.total - n0, 'today: the charts render in the click').toBeGreaterThanOrEqual(2)
+  expect(renders.bySym.BBB, 'nothing pinned: the row ahead takes the new session in the click').toBeGreaterThan(bbbBefore)
+  expect((renders.props.BBB || []).at(-1).settingsOverride.extendedHoursShading).toBe(true)
+  expect(dbm.sessionWanted(), 'and the visit now uses the toggle').toBe(true)
+})
