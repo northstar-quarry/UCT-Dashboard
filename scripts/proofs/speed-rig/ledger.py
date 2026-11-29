@@ -161,12 +161,23 @@ def write(ledger: dict, parent: str | None, message: str, git_dir: str | None = 
     args = ["commit-tree", tree, "-m", message] + (["-p", parent] if parent else [])
     commit = _git(args, git_dir=git_dir).decode().strip()
     try:
-        _git(["push", "--quiet", "--porcelain", remote, f"{commit}:{REF}"], git_dir=git_dir)
+        _git(["push", "--porcelain", remote, f"{commit}:{REF}"], git_dir=git_dir)   # no --quiet: it hides the porcelain status a lost race is read from
     except GitError as e:
-        if push_lost_race(str(e)):
+        if push_lost_race(str(e)) or _ref_moved(parent, git_dir, remote):
             raise Conflict(str(e)) from e
         raise
     return commit
+
+
+def _ref_moved(parent: str | None, git_dir: str | None, remote: str) -> bool:
+    """(2026-11-29, CI) the ground truth of a lost race, whatever git printed: the remote ref is no longer `parent`
+    (or, for a first write, it exists). Git's own text differs by version and by --quiet/advice settings."""
+    try:
+        line = _git(["ls-remote", remote, REF], git_dir=git_dir).decode().strip()
+    except GitError:
+        return False
+    now_sha = line.split()[0] if line else None
+    return now_sha != parent
 
 
 #: a push refused because another writer moved the ref first (retry: re-read, re-apply); never a refusal of the writer
