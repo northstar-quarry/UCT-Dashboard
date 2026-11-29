@@ -1487,7 +1487,7 @@ function drawnBindingsReader(engineRef) {
 // refs they read and nothing else. Rail: StockChart.closureChains.test.jsx.
 function chartDebugHandle({
   chartRef, candleSeriesRef, plotWindowRef, engineRef, priceManualRangeRef, priceManualRef,
-  userLockedViewRef, userViewLockedRef, vertMarginsRef, drawnSeriesRef,
+  userLockedViewRef, userViewLockedRef, vertMarginsRef, drawnSeriesRef, bigRef = null,
 }) {
   // StockChart's `mainPriceScale`, off the same refs (the price pane's scale, via the candle series)
   const mainPriceScale = () => candleSeriesRef.current?.priceScale?.() ?? chartRef.current?.priceScale('right') ?? null
@@ -1509,6 +1509,32 @@ function chartDebugHandle({
     // of main thread per 90 s with 4 charts, a quarter of the page's measured work). The newest
     // bar is one by-index lookup; `count` (rarely read) still walks the series, on demand.
     newestBar: () => { try { return newestSeriesBar(candleSeriesRef.current) } catch { return null } },
+    // ⭐ (2026-11-29, speed rig HISTORY_LOSS) The history the candle series holds: its oldest bar's time and its row count,
+    // the rows the app handed it (the render-window facade's `data()`: every row, not the library's window), so a
+    // window re-cut that renumbers the logical index never reads as history lost. The speed rig's jump probe reads it
+    // only when the newest index or bar moves (one `data()` per change, never per frame).
+    history: () => {
+      try {
+        const d = candleSeriesRef.current?.data?.() || []
+        let oldest = null
+        let count = 0
+        for (let i = 0; i < d.length; i++) {
+          if (isWhitespacePoint(d[i])) continue   // a whitespace slot (the D/W/M load reserve) is not a bar
+          if (oldest === null) oldest = d[i].time
+          count++
+        }
+        return { oldest, count }
+      } catch { return null }
+    },
+    // ⭐ (review of #3228) O(1): the length and first time of the candle array the chart handed the series (every row, the
+    // facade cuts the library's window from it), as one string. The speed rig keys its `history()` re-read on it, so an
+    // older-only drop (rows lost before the view, newest bar unchanged) is sampled the frame it happens.
+    historyKey: () => {
+      try {
+        const a = bigRef?.current?.ohlcData
+        return Array.isArray(a) ? `${a.length}|${a.length ? a[0].time : ''}` : ''
+      } catch { return '' }
+    },
     // Read-only: what each ENGINE series actually handed the renderer
     // (the fundamentals acceptance harness reads plotted values from here).
     engineSeries: () => {
@@ -9585,7 +9611,7 @@ function StockChartBody({
     bars, data, error, mutate, isValidating, compareData, idbReadyForRef, idbBarsRef,
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
-    _histPrependOn, _loadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold,
+    _histPrependOn, _loadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold, _historyStaging,
   } = useChartBars({
     sym, resolvedTf, _barsTf, _econId, showExtended, isIntraday, dedupMs, breadthSeries, replayCutoff,
     // (owner, 2026-11-27) the date box's anchor: an intraday chart reads the window ending at the date (the key the
@@ -9736,6 +9762,8 @@ function StockChartBody({
         pending: !!isValidating,
         retriesExhausted: tailRetriesExhausted(_tailCatchupRef.current, `${sym}_${_barsTf}`),
         terminalNoData: !!(data?.no_data && !(Array.isArray(bars) && bars.length)),
+        // ⛔ (#3227) a corrected history held for its deeper rows: the old frame is shown, never as complete (UPDATING)
+        historyStaging: !!_historyStaging,
       })
     : null
   // LIVE is the COMPLETE user-facing truth only when BOTH hold: the feed is live AND
@@ -12687,7 +12715,7 @@ function StockChartBody({
         window.__uctChartDebug = window.__uctChartDebug || {}
         const _dbg = chartDebugHandle({
           chartRef, candleSeriesRef, plotWindowRef, engineRef, priceManualRangeRef, priceManualRef,
-          userLockedViewRef, userViewLockedRef, vertMarginsRef, drawnSeriesRef,
+          userLockedViewRef, userViewLockedRef, vertMarginsRef, drawnSeriesRef, bigRef: _bigRef,
         })
         chartDebugHandleRef.current = _dbg
         // ⭐ (2026-11-27, the double-buffered next row) a chart CREATED on a hidden layer (a shadow pane, a board laid

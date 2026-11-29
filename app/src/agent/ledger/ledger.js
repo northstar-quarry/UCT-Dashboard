@@ -209,6 +209,20 @@ function purge() {
   texts.clear()
   state.lateTarget = null
 }
+// (AUDIT, follow-up CHANGES) the tail is BOUND to the closed row's own request, never open-ended:
+//   the row had a turn   → only an event of THAT turn (currentTurnId() === the turn the row closed in) is its late event
+//   the row had no turn  → (dismiss / a door / a pending pick are not clicks through `exclusive`: no trace turn exists, so
+//                           there is no id to match) only a turn-less event within TAIL_MS of the close
+// anything else — another turn, an idle panel minutes later — stays an ORPHAN
+export const TAIL_MS = 2000
+function tailOf(sl) {
+  const tid = currentTurnId()
+  if (sl.lastClosedTurn) return tid === sl.lastClosedTurn
+  return !tid && Date.now() - sl.lastClosedAt <= TAIL_MS
+}
+// a LATE event on a closed row is counted, but only a real fault may change what its steps came to (never a flip of a done step)
+const LATE_FAULT_KINDS = new Set(['failed', 'applied-unsaved', 'save-late'])
+
 /** The row a funnel event lands on: a late event's row this tick, else the open row, else (an owner that unmounted
  *  mid-turn: its turn still runs) that owner's abandoned row, as a late event. */
 function target() {
@@ -216,6 +230,9 @@ function target() {
   if (state.open) return state.open
   const sl = state.slot
   if (sl?.abandoned && sl.lastRow) { const r = rowById(sl.lastRow); if (r) { r.census.late += 1; return r } }
+  // (follow-up, AUDIT 2b) the owner's row CLOSED and its request left an async tail (dismiss's un-awaited read-back of a step
+  // plan): until that owner opens its next row, what it still says is that row's — a late event, never an orphan
+  if (sl?.lastClosed && tailOf(sl)) { const r = rowById(sl.lastClosed); if (r) { r.census.late += 1; return r } }
   return null
 }
 function orphan(what) {
@@ -289,6 +306,7 @@ const live = {
     }
     if (entry !== 'send') defaultStep(row)
     state.open = row
+    if (state.slot) state.slot.lastClosed = null
     state.depth = 1
     keep(row)
   },
@@ -301,6 +319,11 @@ const live = {
     row.closed = true
     state.open = null
     state.depth = 0
+    if (state.slot) {                                // its async tail (this request's own, bound: tailOf) lands here, late
+      state.slot.lastClosed = row.id
+      state.slot.lastClosedTurn = currentTurnId()
+      state.slot.lastClosedAt = Date.now()
+    }
     // the asked steps of the row this one continued are settled by it (they stay "asked" in their own row's account)
     if (row.resumes) {
       const r0 = rowById(row.resumes.row)
@@ -388,8 +411,7 @@ const live = {
     row.census.pushes[role] = (row.census.pushes[role] || 0) + 1
     if (role === 'error') addPath(row, 'error')
     const m = PUSH_ROLE_MAP[role]
-    if (m) addEvidence(row, { src: 'push', outcome: m.outcome, cause: m.cause, ...(item?.unsaved ? { saved: false } : {}) })
-    if (state.lateTarget === row.id) finalize(row)
+    if (m && !row.closed) addEvidence(row, { src: 'push', outcome: m.outcome, cause: m.cause, ...(item?.unsaved ? { saved: false } : {}) })
   },
   onRecord(body) {
     const row = target()
@@ -402,8 +424,9 @@ const live = {
     const m = outcomeOf(body)
     if (!m) { if (kind !== '(none)') state.unmapped += 1; return }
     if (m.stop) { priv.get(row).stopped = true; return }
+    if (row.closed && !LATE_FAULT_KINDS.has(kind)) return            // late, not a fault: counted above, the outcome stands
     addEvidence(row, { src: 'record', kind, outcome: m.outcome, cause: m.cause, ...(m.saved === false ? { saved: false } : {}) })
-    if (state.lateTarget === row.id) finalize(row)
+    if (row.closed) finalize(row)
   },
   onEnvelope(env, path) {
     const row = state.open
@@ -561,7 +584,7 @@ export function peekRow() {
 const DEFAULT_OWNER = Object.freeze({ name: 'default' })
 const slots = new Map()          // owner → { open, depth, abandoned, lastRow }
 const views = new WeakMap()      // owner → its frozen view
-const slotOf = (owner) => { let sl = slots.get(owner); if (!sl) { sl = { open: null, depth: 0, abandoned: false, lastRow: null }; slots.set(owner, sl) } return sl }
+const slotOf = (owner) => { let sl = slots.get(owner); if (!sl) { sl = { open: null, depth: 0, abandoned: false, lastRow: null, lastClosed: null, lastClosedTurn: null, lastClosedAt: 0 }; slots.set(owner, sl) } return sl }
 function view(owner) {
   let v = views.get(owner)
   if (v) return v
