@@ -47,15 +47,38 @@ function actLib() {
     for (const c of W.querySelectorAll('canvas')) { if (c.closest('[inert]')) continue; const r = c.getBoundingClientRect(); if (r.width * r.height > area) { area = r.width * r.height; best = r } }
     return best ? [Math.round(best.x), Math.round(best.y), Math.round(best.width), Math.round(best.height)] : null
   }
-  A.read = (id) => {
-    const h = (window.__uctChartDebug || {})[id]
-    if (!h) return null
+  // the chart's own state (its model): what the library draws at its next paint
+  A.readChart = (h) => {
     const o = {}
     try { const lr = h.visibleRange(); o.lr = lr ? [Math.round(lr.from * 100) / 100, Math.round(lr.to * 100) / 100] : null } catch (e) { o.lr = null }
     try { const nb = h.newestBar(); o.nb = nb ? [tnum(nb.time), nb.close] : null } catch (e) { o.nb = null }
     try { o.ni = h.newestIndex() } catch (e) { o.ni = null }
     try { const v = h.visibleTimeRange(); o.vt = v ? [tnum(v.from), tnum(v.to)] : null } catch (e) { o.vt = null }
     if (o.nb && o.nb[1] != null) { try { o.y0 = Math.round(h.priceToY(o.nb[1]) * 10) / 10; o.y1 = Math.round(h.priceToY(o.nb[1] * 1.01) * 10) / 10 } catch (e) { /* */ } }
+    return o
+  }
+  // ⭐ (2026-11-29) THE CHART AS PAINTED, NOT AS MODELLED. The library applies a new view inside its own rAF draw; a read
+  // at any other moment can see a model state no frame drew (a range set in the same task as the data is pending until
+  // the draw; the post-frame message runs behind the app's next task). paint-probe.js calls __paintRead right after the
+  // library drew into a VISIBLE lightweight-charts canvas of a widget: the chart's state is snapshotted there (pt = that
+  // moment) and every sample uses the snapshot. A chart that has not painted since its read began is read live and
+  // marked unpainted (pt null): grade_acts.py never times or compares an unpainted read. Charts not on the board (the
+  // ticker popup's, keyed 'popup' by the probe) are matched by elimination: the registered charts with no widget box.
+  A.painted = {}
+  // (chained: the open probe's own reader, installed at document start, keeps reading)
+  const prevRead = typeof window.__paintRead === 'function' ? window.__paintRead : null
+  window.__paintRead = (w, at) => {
+    if (prevRead) { try { prevRead(w, at) } catch (e) { /* */ } }
+    if (!A.on) return
+    const d = window.__uctChartDebug || {}
+    const ids = d[w] ? [w] : Object.keys(d).filter((id) => !document.querySelector(`[data-widget-id="${CSS.escape(id)}"]`))
+    for (const id of ids) { const o = A.readChart(d[id]); o.pt = Math.round(at * 10) / 10; A.painted[id] = o }
+  }
+  A.read = (id) => {
+    const h = (window.__uctChartDebug || {})[id]
+    if (!h) return null
+    const p = window.__paintProbe ? A.painted[id] : null
+    const o = p ? { ...p } : { ...A.readChart(h), pt: window.__paintProbe ? null : -1 }
     const W = A.front(id)
     o.r = A.rect(W)
     if (W) {
@@ -74,6 +97,9 @@ function actLib() {
     A.on = true
     A.ev.length = 0
     A.frames.length = 0
+    // the charts as they stand at the start, settled (the action's base): painted already, nothing pending (pt -1)
+    A.painted = {}
+    for (const id of A.ids()) { const h = (window.__uctChartDebug || {})[id]; if (h) A.painted[id] = { ...A.readChart(h), pt: -1 } }
     let prev = ''
     // the state is read AFTER the frame's own work (a message posted from the frame's callback runs once its rendering
     // is done): the chart applies a new view inside its own frame callback, so a read at the frame's start saw the old
@@ -179,26 +205,46 @@ function extraModal() {
 // every chart handle's state, from the navigation's start (performance.now() 0)
 function openProbe() {
   if (window.top !== window || window.__openProbe) return
-  const O = (window.__openProbe = { frames: [], done: false })
+  const O = (window.__openProbe = { frames: [], done: false, painted: {} })
   const tn = (t) => (t == null ? null : typeof t === 'number' ? t : typeof t === 'string' ? Date.parse(t) / 1000 : t.year ? Date.UTC(t.year, t.month - 1, t.day) / 1000 : null)
+  const readChart = (h) => {
+    const o = {}
+    try { const lr = h.visibleRange(); o.lr = lr ? [Math.round(lr.from * 100) / 100, Math.round(lr.to * 100) / 100] : null } catch (e) { o.lr = null }
+    try { const nb = h.newestBar(); o.nb = nb ? [tn(nb.time), nb.close] : null } catch (e) { o.nb = null }
+    try { o.ni = h.newestIndex() } catch (e) { o.ni = null }
+    try { const v = h.visibleTimeRange(); o.vt = v ? [tn(v.from), tn(v.to)] : null } catch (e) { o.vt = null }
+    if (o.nb && o.nb[1] != null) { try { o.y0 = Math.round(h.priceToY(o.nb[1]) * 10) / 10; o.y1 = Math.round(h.priceToY(o.nb[1] * 1.01) * 10) / 10 } catch (e) { /* */ } }
+    return o
+  }
   let prev = ''
-  const tick = (t) => {
+  // ⭐ (2026-11-29) A CHART'S STATE IS RECORDED AS IT WAS PAINTED (paint-probe.js `__paintRead`): right after the library's
+  // own draw into that chart's visible canvas. ⛔ Never read from this probe's rAF callback: it runs before the library's
+  // in the same frame, and saw the default 66-bar view of a chart whose framed range was set in the same task as its
+  // data and applied at the draw (every chart, every open: a VISIBLE_CHANGE no member ever saw). Without the paint probe
+  // (no --pixels) the state is read live and marked unpainted (pt null): the grader does not time or compare it.
+  const record = (t, n) => {
     const c = {}
     const d = window.__uctChartDebug || {}
+    const live = !window.__paintProbe
     for (const id of Object.keys(d)) {
-      const h = d[id]
-      const o = {}
-      try { const lr = h.visibleRange(); o.lr = lr ? [Math.round(lr.from * 100) / 100, Math.round(lr.to * 100) / 100] : null } catch (e) { o.lr = null }
-      try { const nb = h.newestBar(); o.nb = nb ? [tn(nb.time), nb.close] : null } catch (e) { o.nb = null }
-      try { o.ni = h.newestIndex() } catch (e) { o.ni = null }
-      try { const v = h.visibleTimeRange(); o.vt = v ? [tn(v.from), tn(v.to)] : null } catch (e) { o.vt = null }
-      if (o.nb && o.nb[1] != null) { try { o.y0 = Math.round(h.priceToY(o.nb[1]) * 10) / 10; o.y1 = Math.round(h.priceToY(o.nb[1] * 1.01) * 10) / 10 } catch (e) { /* */ } }
-      c[id] = o
+      if (live) { const o = readChart(d[id]); o.pt = null; c[id] = o } else if (O.painted[id]) c[id] = O.painted[id]
     }
     const widgets = document.querySelectorAll('[data-board-current] [data-widget-id], [data-widget-id]').length
     const j = JSON.stringify(c)
-    const n = performance.now()
     if (j !== prev) { if (O.frames.length < 6000) O.frames.push({ t: Math.round(t * 10) / 10, n: Math.round(n * 10) / 10, c, widgets }); prev = j; O.lastChange = n }
+    return c
+  }
+  window.__paintRead = (w, at) => {
+    const d = window.__uctChartDebug || {}
+    if (!d[w] || O.done) return
+    const o = readChart(d[w])
+    o.pt = Math.round(at * 10) / 10
+    O.painted[w] = o
+    record(at, at)
+  }
+  const tick = (t) => {
+    const n = performance.now()
+    const c = record(t, n)
     if (n < 45000 && !(O.lastChange && n - O.lastChange > 6000 && Object.keys(c).length && Object.values(c).every((o) => o.nb))) requestAnimationFrame(tick)
     else O.done = true
   }
