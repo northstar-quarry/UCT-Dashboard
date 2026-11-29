@@ -367,6 +367,21 @@ export default function WidgetHost({ widget, onRemove, onColorChange, onOptsChan
   )
   const integrated = integratedChartHeader && (uct || !merged) && !floating
     && active.type === 'chart' && !(Array.isArray(tabList) && tabList.length > 1)
+  // ⛔ (2026-11-29, typed press trace: a 246 ms forced style recalc) the board's resize chrome reads WHETHER this widget is
+  // UCT-framed from an attribute on its grid item (ChartsWorkspace.module.css `.react-grid-item[data-uct-frame]`), never
+  // from `:has(.widgetUct)`, which re-searched the widget's whole subtree on every restyle. Set on the grid item (this
+  // root's parent: react-grid-layout's own element) in the commit; React never touches an attribute it did not set.
+  const widgetRootRef = useRef(null)
+  const uctFramed = !!(uct && !integrated)
+  const mergedOn = !!merged
+  useLayoutEffect(() => {
+    const item = widgetRootRef.current?.parentElement
+    if (!item || !item.classList?.contains('react-grid-item')) return undefined
+    const mark = (name, on) => { if (on) item.setAttribute(name, ''); else item.removeAttribute(name) }
+    mark('data-uct-frame', uctFramed)
+    mark('data-uct-merged', mergedOn)   // (`.widgetMerged` on this root: the merged board's square corners)
+    return () => { try { item.removeAttribute('data-uct-frame'); item.removeAttribute('data-uct-merged') } catch { /* gone */ } }
+  }, [uctFramed, mergedOn])
   const integratedChrome = integrated
     ? {
         left: cloneElement(header, { part: 'dot' }),
@@ -464,7 +479,8 @@ export default function WidgetHost({ widget, onRemove, onColorChange, onOptsChan
   return (
     <PlacedThemeContext.Provider value={frozenTheme}>
       <div
-        className={`${styles.widget}${merged ? ' ' + styles.widgetMerged : ''}${integrated ? ' ' + styles.widgetIntegrated : ''}${uct && !integrated ? ' ' + styles.widgetUct + ' uct-frame' : ''}${
+        ref={widgetRootRef}
+        className={`${styles.widget}${merged ? ' ' + styles.widgetMerged : ''}${integrated ? ' ' + styles.widgetIntegrated : ''}${uct && !integrated ? ' ' + styles.widgetUct + ' uct-frame' : ''}${mounted && active.type === 'chart' ? ' ' + styles.widgetHasChart : ''}${
           frozenLightOn
             ? ' ' + styles.widgetFrozenLight            /* UNCUSTOMIZED light placement → force light chrome regardless of app theme */
             : (themeFollow && !ctxTheme ? ' ' + styles.widgetThemeFollow : '')  /* loading/sunrise: live fallback */
