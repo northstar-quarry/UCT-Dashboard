@@ -38,6 +38,7 @@
 import { monoNow } from './serverClock'
 import { prefsUser, onPrefsUserChange } from './prefsSession'
 import { barsCountOf, barsUrlOf } from '../data/barStore/barsUrl'
+import { startBootLakeIndex } from '../data/historyLake/lakeIndex'
 
 export const BOOT_CHART_BARS_MAX = 2
 export const BOOT_CHART_BARS_ADOPT_WINDOW_MS = 10_000
@@ -49,7 +50,7 @@ const chartAsked = new Set()  // urls the chart's own requests asked before any 
 let started = false
 let asksOut = false   // the early asks have left (or never will): the chart's asks need no recording
 // diagnostics (the rig reads window.__uctBootChartBars): what was asked, adopted, and why nothing was
-const diag = { asked: [], adopted: [], skipped: null }
+const diag = { asked: [], adopted: [], skipped: null, lakeIndex: [] }
 
 const parse = (v) => {
   if (v == null) return null
@@ -110,7 +111,7 @@ const defaultPrime = (a) => Promise.all([import('../data/barStore/index'), impor
 /** usePreferences, on EVERY successful read: only the document's first one does anything (see the header). Returns a
  *  promise of the URLs asked (tests, diagnostics). */
 export function startBootChartBars(prefs, {
-  path = pathNow(), prime = defaultPrime,
+  path = pathNow(), prime = defaultPrime, lakeIndex = startBootLakeIndex,
   fetchImpl = (typeof fetch === 'function' ? fetch : null),
   // ⛔ THE MEMBER THESE PREFERENCES ARE (the boot /me's user id, or the hook's op member). An answer is handed only to a
   // take made while that same member is the page's (`prefsUser`): a bars answer is never assumed to be the same for every
@@ -139,6 +140,10 @@ export function startBootChartBars(prefs, {
     // flight; a settled one is answered `immutable` from the browser's cache), so the chart's lakeSeed reads the same
     // index and pieces with no second request. Only bytes are fetched: nothing joins any store entry until the
     // chart's own subscribe seeds it, and its hold still never paints shallow.
+    // ⭐ (2026-11-29) THE LAKE INDEX LEAVES NOW TOO, without the store's graph (data/historyLake/lakeIndex.js, the leaf the
+    // store's history source takes its index URL from and adopts this answer through): the prime below starts only when
+    // the store has loaded (rig 46284075759: index asked at ~820-960 ms, the bars at ~600)
+    try { const iu = lakeIndex?.(a.sym, { user }); if (iu) diag.lakeIndex.push(iu) } catch { /* a warm only */ }
     try { prime?.(a) } catch { /* a warm only */ }
     if (entries.has(url) || chartAsked.has(url)) continue
     const sentAt = monoNow()
@@ -191,5 +196,5 @@ if (typeof window !== 'undefined') {
 /** Tests only. */
 export function __resetBootChartBarsForTests() {
   entries.clear(); chartAsked.clear(); started = false; asksOut = false
-  diag.asked.length = 0; diag.adopted.length = 0; diag.skipped = null
+  diag.asked.length = 0; diag.adopted.length = 0; diag.skipped = null; diag.lakeIndex.length = 0
 }

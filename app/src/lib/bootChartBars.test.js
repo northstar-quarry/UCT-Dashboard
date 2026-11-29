@@ -178,6 +178,11 @@ describe('the boot builder IS the chart builder (network.js barsUrl), every intr
 })
 
 describe('the history lake beside the early bars', () => {
+  it('each asked chart lake index leaves with its bars (the leaf the store adopts it through)', async () => {
+    const asked = []
+    await startBootChartBars(board([chart('c1', 'A', '1'), chart('c2', 'B', '5')]), { path: '/charts', prime, lakeIndex: (s) => { asked.push(s); return `/i/${s}` }, fetchImpl: vi.fn(async () => okResponse(answerFor('NVDA'))) })
+    expect(asked).toEqual(['NVDA', 'AMD'])
+  })
   it('each asked key is primed through the store door (network.primeLake), and only those', async () => {
     await startBootChartBars(board([chart('c1', 'A', '1'), chart('d', 'A', 'D')]), { path: '/charts', prime, fetchImpl: vi.fn(async () => okResponse(answerFor('NVDA'))) })
     expect(primed).toEqual([{ sym: 'NVDA', tf: '1', ext: false }])
