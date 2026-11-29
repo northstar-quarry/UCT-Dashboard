@@ -17,8 +17,9 @@ describe('settle — kinds → one outcome (worst wins)', () => {
     expect(o).toMatchObject({ outcome: 'done', saved: false })
     expect(isDone({ outcome: o })).toBe(false)
   })
-  it('the deferred-drop kind (partial) is refused, never done', () => {
-    expect(settle(['applied', 'partial']).outcome).toBe('refused')
+  it('the deferred-drop kind (partial) speaks only for its own dropped step, never for the step it was recorded beside', () => {
+    expect(settle(['applied', 'partial']).outcome).toBe('done')
+    expect(settle(['partial'])).toBe(null)
   })
   it('a loop stop kind never speaks for the step that ran', () => {
     expect(settle(['applied', 'followups-stopped'])).toMatchObject({ outcome: 'done' })

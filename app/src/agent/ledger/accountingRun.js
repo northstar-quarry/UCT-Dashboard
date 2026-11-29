@@ -1,195 +1,188 @@
 // ── M1 PR3: THE ACCOUNTING HOOKS' LOGIC (what useAgent.js calls at its PR3 hook lines; one call per line) ─────────────────
 //
-// Every function takes the turn's Ledger (ledgerFor(turnId)) and does nothing when it is the NOOP (mode off): no step is
-// seeded, nothing is labelled, no item is returned — so with the flag off the panel is master, byte for byte.
-//   followUpStep(L, op, ctx)    one deferred step of a request → its own ledger step, depending on what produced it
-//   dependencyStop(L, step)     the dependency stop: { stop: DepStop } when it must not run; under shadow, recorded only
-//   stoppedSteps(L, n)          the steps a loop never started (the loop's own stop) — accounted, never silent
-//   notDoneSteps(L, lines)      the fixed "Not done: …" lines (notDone.js, NL-1 repair) → one unsupported step each
-//   accountingItem(L)           the ONE accounting item (M1-D12) to push under `on`; under shadow, kept on the row only
-//   aggregateSaid(L)            false under `on`: the block replaces the loops' aggregate sentences ("All N steps done" …)
-// Labels (the words a step without a span is said with) are kept beside the row in a WeakMap, never in the row itself:
-// the row stays text-free (M1-D5).
+// Built on PR1's extension points (C:/w/M1-HOOKS.md rev 2): registerAccounting({ canRun, accounting, remainder }), the
+// settled content-free peekRow(), assign(step, kind) with the reserved ACCOUNTING_KINDS, one seeded step per follow-up
+// (H12) and per not-done line (H23). Every function takes the turn's Ledger (L()) and does nothing when it is the NOOP
+// (mode off): nothing is assigned, nothing labelled, no item returned — with the flag off the panel is master, byte for byte.
+//
+//   dependencyStop(L, step, ctx)  the dependency stop: true when the step must not run (under `on`; shadow only notes it)
+//   markStep(L, step, kind)       an outcome the accounting decides (step-noop / step-refused / step-waits-card)
+//   droppedStep(L, op, …)         a deferred step the pre-check dropped → its own refused step
+//   accountingItem(L, words)      the ONE accounting item (M1-D12) to push under `on`; shadow keeps it for the report only
+//   aggregateSaid(L)              false under `on`: the block replaces the loops' aggregate sentences ("All N steps done" …)
+// What a step is SAID with when it has no span (a follow-up, a not-done line, a dropped step) and UCT's own reason it was
+// not done are kept HERE, beside the row (by row id, in this browser's memory only) — never in the row: it stays text-free.
 
-import { stopForDependency } from './accounting.js'
+import { registerAccounting, peekRow, _wordsOf } from './ledger.js'
+import { canRun as canRunRow, accountingBlock } from './accounting.js'
 import { accountingView } from './accountingView.js'
 
-const LABELS = new WeakMap()                    // row → Map(stepId → label)
-const REASONS = new WeakMap()                   // row → Map(stepId → UCT's own reason it was not done)
-const live = (L) => !!L && L.mode !== 'off' && typeof L.row === 'function' && !!L.row()
-const labelsOf = (row) => { let m = LABELS.get(row); if (!m) { m = new Map(); LABELS.set(row, m) }; return m }
+// ── this module's side table: row id → { labels, reasons, deps, remainder, shadow } (the last few rows only) ──
+const SIDE = new Map()
+const SIDE_KEEP = 20
+function sideOf(id) {
+  if (!id) return null
+  let s = SIDE.get(id)
+  if (!s) {
+    s = { labels: new Map(), reasons: new Map(), deps: new Map(), remainder: [], shadow: [], dropped: false, view: null }
+    SIDE.set(id, s)
+    while (SIDE.size > SIDE_KEEP) SIDE.delete(SIDE.keys().next().value)
+  }
+  return s
+}
+const rowIdOf = (L) => { try { return L?.rowId?.() ?? null } catch { return null } }
+const live = (L) => !!L && L.mode !== 'off' && !!rowIdOf(L)
+/** Under `on` (the flag's enforce mode), PR3 acts: the block is said, a dependency stop skips its step. */
+export const enforcing = (L) => live(L) && L.mode === 'on'
+/** For the shadow report and tests: what this module knows about a row (never exported off the browser). */
+export const accountingSide = (id) => SIDE.get(id) || null
+export const _clearAccountingSide = () => SIDE.clear()
 
-export function labelStep(L, step, label) {
-  if (!live(L) || !step || !label) return
-  labelsOf(L.row()).set(step, String(label))
+// the row as the accounting reads it: PR1's settled export plus this module's declared dependencies
+function withSide(row) {
+  const s = row && SIDE.get(row.id)
+  if (!s || !s.deps.size) return row
+  return { ...row, steps: row.steps.map(st => (s.deps.has(st.id) ? { ...st, depends_on: [...(st.depends_on || []), ...s.deps.get(st.id)] } : st)) }
+}
+
+export function labelSteps(L, ids, labels) {
+  if (!live(L) || !ids) return
+  const s = sideOf(rowIdOf(L))
+  ;(Array.isArray(ids) ? ids : [ids]).forEach((id, i) => { const l = Array.isArray(labels) ? labels[i] : labels; if (id && l) s.labels.set(id, String(l)) })
 }
 /** UCT's own reason a step was not done (the sentence a loop's stop said, which the block replaces under `on`). */
 export function reasonStep(L, step, why) {
   if (!live(L) || !step || !why) return
-  const row = L.row()
-  let m = REASONS.get(row)
-  if (!m) { m = new Map(); REASONS.set(row, m) }
-  m.set(step, String(why))
+  sideOf(rowIdOf(L)).reasons.set(step, String(why))
 }
-const FIRST_PART = 'the first part of your request (above)'
 
 /**
- * A follow-up (a deferred op that runs after the request's first execution) → its step id. Its producer is the step the
- * first execution ran as (`parent`), and any EARLIER follow-up on the same target that adds to it or creates it (design
- * §1.4 DepRef sources: a creates-alias target, a sequential step on a chart an earlier step grows). Two sibling follow-ups
- * on different targets never depend on each other — one being refused never stops the other (master's `continue`).
+ * THE DEPENDENCY STOP for one follow-up (H12) or loop step (H14). A follow-up's producer is any EARLIER follow-up of the same
+ * request on the same chart that adds to it or creates it (design §1.4 DepRef sources: a creates-alias target, a
+ * sequential step on a chart an earlier step grows). Two sibling follow-ups on different charts never depend on each
+ * other — one refused never stops the other (master's `continue`). → true when the step must not run: under `on` its
+ * outcome is assigned (refused/dependency) and the caller skips it; under shadow the would-be stop is only noted.
  */
-export function followUpStep(L, op, { parent = null, earlier = [], producesFor = () => false, sameTarget = (a, b) => String(a?.target) === String(b?.target), label = null } = {}) {
-  if (!live(L)) return null
-  const tagged = L.stepOf(op)
-  const row = L.row()
-  // the step that produced the follow-ups is no longer the whole request once its parts are split off: said as the first part
-  const ps = parent ? row.steps.find(s => s.id === parent) : null
-  if (ps?.spanSource === 'whole' && !labelsOf(row).has(parent)) labelStep(L, parent, FIRST_PART)
-  const deps = []
-  if (parent) deps.push({ step: parent, field: 'done' })
-  for (const e of earlier) if (e?.step && e.op && producesFor(e.op) && sameTarget(e.op, op)) deps.push({ step: e.step, field: 'done' })
-  if (tagged && row.steps.some(s => s.id === tagged && s.spanSource !== 'whole')) {
-    const s = row.steps.find(x => x.id === tagged)
-    s.depends_on = [...(s.depends_on || []), ...deps.filter(d => d.step !== tagged)]
-    return tagged
+export function dependencyStop(L, step, { op = null, earlier = [], producesFor = () => false, sameTarget = (a, b) => String(a?.target) === String(b?.target) } = {}) {
+  if (!live(L) || !step) return false
+  const s = sideOf(rowIdOf(L))
+  if (op) {
+    const deps = earlier.filter(e => e?.step && e.step !== step && e.op && producesFor(e.op) && sameTarget(e.op, op)).map(e => ({ step: e.step, field: 'done' }))
+    if (deps.length) s.deps.set(step, deps)
   }
-  const [id] = L.seed([{ kind: 'write', span: null, spanSource: 'derived', actions: [op?.action].filter(Boolean), depends_on: deps }])
-  if (label) labelStep(L, id, label)
-  return id
-}
-
-/** The dependency stop for one step. → null (runs) | { stop } (must not run: under `on` the caller skips it; under shadow the
- *  would-be stop is only noted on the row and the step runs exactly as master). */
-export function dependencyStop(L, step) {
-  if (!live(L) || !step) return null
   const r = L.canRun(step)
-  if (!r || r.ok) return null
-  const row = L.row()
-  const s = row.steps.find(x => x.id === step)
-  if (!L.on) { row.shadow = [...(row.shadow || []), { would: 'dependency-stop', step, dep: r.because.dep }]; return null }
-  stopForDependency(s, r.because)
-  return { stop: r.because }
+  if (!r || r.ok) return false
+  if (!enforcing(L)) { s.shadow.push({ would: 'dependency-stop', step, dep: r.because?.dep ?? null }); return false }
+  L.assign(step, 'dependency-stopped')
+  return true
 }
 
-/** A loop stopped: the `n` steps after it that were never started each get their own step (refused/stopped). */
-export function stoppedSteps(L, labels = []) {
-  if (!live(L)) return []
-  const ids = L.seed(labels.map(() => ({ kind: 'write', span: null, spanSource: 'derived', outcome: { outcome: 'refused', cause: 'stopped', kinds: [] } })))
-  ids.forEach((id, i) => labelStep(L, id, labels[i]))
-  return ids
-}
+/** An outcome the accounting decides for a step that recorded nothing of its own (ACCOUNTING_KINDS). */
+export function markStep(L, step, kind) { if (live(L) && step) L.assign(step, kind) }
 
-/** The fixed "Not done: …" sentences → one unsupported step each (the sentence's own part is the step's label). */
-const REPAIR_LINE = /^Not done: one part of your request \(/
-export function notDoneSteps(L, lines) {
-  if (!live(L) || !lines?.length) return []
-  // the NL-1 repair's own line (interpreter.repairDroppedLines) → repair-dropped; notDone.js's fixed lines → no-capability
-  const ids = L.seed(lines.map(t => ({ kind: 'write', span: null, spanSource: 'derived', outcome: { outcome: 'unsupported', cause: REPAIR_LINE.test(String(t || '')) ? 'repair-dropped' : 'no-capability', kinds: [] } })))
-  ids.forEach((id, i) => {
-    const t = String(lines[i] || '')
-    const part = /^Not done: one part of your request \(([^)]+)\)/.exec(t)?.[1] || /^Not done: (I can[’']t [^—.]+)/.exec(t)?.[1] || null
-    labelStep(L, id, part)
-  })
-  return ids
-}
-
-/** The steps the request said nothing about at all are labelled from their ops, when the caller knows them. */
-export function stepLabels(L) { return live(L) ? labelsOf(L.row()) : new Map() }
-
-/** M1-D12: the ONE accounting item. Under `on` → the item to push; under shadow → null (the block is kept on the row for
- *  the shadow report); off → null. */
-export function accountingItem(L) {
+/** A deferred step the pre-check dropped before anything ran ("I'll do the rest, but not this part: …") → its own refused
+ *  step, said with UCT's own reason, entered so the `partial` record lands on it. → a token for droppedStepDone.
+ *  (PR1's seed() replaces the automatic whole-message step while nothing was said on it — it is seeded again beside the
+ *  dropped one, so the rest of the request still has its own step.) */
+export function droppedStep(L, op, { label = null, reason = null } = {}) {
   if (!live(L)) return null
-  const block = L.accounting()
-  const row = L.row()
-  if (!block) { row.accounting = null; return null }
-  const view = accountingView(block, L.text(), row, labelsOf(row), REASONS.get(row) || null)
-  row.accounting = { final: block.final, counts: block.counts, templates: block.lines.map(l => l.template), remainder: block.remainder.length }
-  if (!L.on) return null
-  return { role: 'accounting', text: view.text, summary: view.summary, lines: view.lines }
+  const at = L.current()
+  const before = peekRow()
+  const autoOnly = before?.steps?.length === 1 && before.steps[0].spanSource === 'whole' && !before.steps[0].outcome
+  const seeds = [...(autoOnly ? [{ kind: 'write', span: null, spanSource: 'whole' }] : []), { kind: 'write', span: null, spanSource: 'derived', actions: [op?.action].filter(Boolean) }]
+  const ids = L.seed(seeds) || []
+  const id = ids[ids.length - 1] || null
+  if (!id) return null
+  const whole = autoOnly ? ids[0] : (before?.steps || []).find(st => st.spanSource === 'whole')?.id || null
+  L.assign(id, 'step-refused')
+  labelSteps(L, id, label)
+  reasonStep(L, id, reason)
+  sideOf(rowIdOf(L)).dropped = true
+  L.enter(id)
+  return { id, whole, at }
+}
+/** After the dropped step's record: the rest of the request is again what later records land on. */
+export function droppedStepDone(L, tok) {
+  if (!live(L) || !tok) return
+  if (tok.whole) L.enter(tok.whole)
+  L.enter(tok.at ?? null)
 }
 
-/** Under `on`, the accounting block replaces the loops' aggregate sentences; off and shadow, they are said as on master. */
-export const aggregateSaid = (L) => !(live(L) && L.on)
-
-/** A multi-step request's own steps (runCompound's clauses, the split loop's parts) replace the whole-message default
- *  step. `parts` = [{ text?, label? }]: a part's span is found in the typed message in order (its own words), else it
- *  is said by its label. → step ids, in order. */
-export function compoundSteps(L, parts) {
-  if (!live(L) || !parts?.length) return []
-  // nested (a split inside one of runCompound's steps): its parts are that step's — never a second set of steps
-  if (L.current()) return parts.map(() => L.current())
-  const typed = L.text() || ''
-  let from = 0
-  const seeds = parts.map(p => {
-    const t = String(p?.text || '').trim()
-    const at = t ? typed.indexOf(t, from) : -1
-    if (at < 0) return { kind: 'write', span: null, spanSource: 'derived' }
-    from = at + t.length
-    return { kind: 'write', span: { start: at, end: at + t.length }, spanSource: 'compound' }
-  })
-  const ids = typeof L.reseed === 'function' ? L.reseed(seeds) : L.seed(seeds)
-  ids.forEach((id, i) => { if (parts[i]?.label) labelStep(L, id, parts[i].label) })
-  return ids
-}
-
-/** The step a nested execute() runs for (its records are attributed to it). → the step it replaces (for leaveStep). */
-export function enterStep(L, step) { return live(L) && step && typeof L.enter === 'function' ? L.enter(step) : null }
-export function leaveStep(L, prev) { if (live(L) && typeof L.leave === 'function') L.leave(prev) }
-/** The step the request's first execution ran as: the loop's current step, else the row's first step. */
-export function parentStep(L) { return live(L) ? (L.current() || L.row().steps[0]?.id || null) : null }
-
-/** A reading taken back (runCompound's fallBack: the message goes on to the model) — its steps go, the whole-message step
- *  is the request's again. */
-export function wholeAgain(L) {
-  if (!live(L)) return
-  if (typeof L.leave === 'function') L.leave(null)
-  const typed = L.text()
-  if (typeof L.reseed === 'function') L.reseed([{ kind: 'write', span: typed == null ? null : { start: 0, end: typed.length }, spanSource: typed == null ? 'click' : 'whole' }])
-  const row = L.row()
-  row.steps = row.steps.filter(s => s.spanSource === 'whole' || s.spanSource === 'click' || s.outcome?.kinds?.length)
-}
-
-/** A step that ended with no record of its own (a step with nothing to change) is given its outcome directly. */
-export function markStep(L, step, outcome, cause) {
-  if (!live(L) || !step) return
-  const s = L.row().steps.find(x => x.id === step)
-  if (s && !s.outcome?.kinds?.length) { s.outcome = { outcome, cause, kinds: [] }; s.status = outcome === 'asked' ? 'waiting' : 'terminal' }
-}
-
-/** Steps that wait on a card a step before them opened (they run when it is approved): asked/card, never "not acted on". */
-export function waitingSteps(L, ids) { for (const id of ids || []) markStep(L, id, 'asked', 'card') }
-
+// ── THE REMAINDER OF A MODEL PLAN WITH NO ITEMS (registered: H21 L().remainder(ctx)) ──
 /**
- * THE REMAINDER OF A MODEL PLAN WITH NO ITEMS (design M1-D7 source 5, §1.4 part (c); S3: report-only). The typed message is
- * cut at compound.js's own clause separators; each clause is READ by the panel's own step reader (`read`, no execution).
- * A clause the reader reads as ops whose actions NO op of the model's plan carries is named "Not acted on". A clause the
- * reader cannot read is never named (unknown is not reported), and a one-clause message gives nothing (the whole step).
- * Nothing here gates, skips, reorders or changes the plan. → the spans added (row.remainder).
+ * Design M1-D7 source 5, §1.4 part (c); S3: report-only. The typed words are cut at compound.js's own clause separators
+ * (ctx.sep = CLAUSE_SEP); each clause is READ by the panel's own step reader (ctx.read, no execution). A clause the reader
+ * reads as ops whose actions NO op of the model's plan carries is named "Not acted on". A clause the reader cannot read is
+ * never named (unknown is not reported); a one-clause message gives nothing. Nothing here gates, skips, reorders or
+ * changes the plan. → the spans (kept beside the row).
  */
-export function derivedRemainder(L, { ops = [], read, sep } = {}) {
-  if (!live(L) || typeof read !== 'function' || !sep || !ops?.length) return []
-  const typed = L.text()
-  if (!typed) return []
+export function remainderSpans(words, { ops = [], read, sep } = {}) {
+  if (typeof words !== 'string' || !words || typeof read !== 'function' || !sep || !ops?.length) return []
   const planned = new Set(ops.map(o => o?.action).filter(Boolean))
-  const parts = typed.split(new RegExp(sep.source, sep.flags.includes('g') ? sep.flags : `${sep.flags}g`))
+  const parts = words.split(new RegExp(sep.source, sep.flags.includes('g') ? sep.flags : `${sep.flags}g`))
   const segs = []
   let at = 0
   for (let i = 0; i < parts.length; i++) {
     const t = parts[i] || ''
-    if (i % 2 === 0 && t.trim()) segs.push({ text: t.trim(), start: at + (t.length - t.trimStart().length), end: at + t.trimEnd().length })
+    if (i % 2 === 0 && t.trim()) segs.push({ start: at + (t.length - t.trimStart().length), end: at + t.trimEnd().length, text: t.trim() })
     at += t.length
   }
   if (segs.length < 2) return []
   const out = []
-  for (const s of segs) {
+  for (const sg of segs) {
     let r = null
-    try { r = read(s.text) } catch { r = null }
+    try { r = read(sg.text) } catch { r = null }
     if (!r || r.noop || r.say || !r.ops?.length) continue
-    if (!r.ops.some(o => planned.has(o?.action))) out.push({ start: s.start, end: s.end })
+    if (!r.ops.some(o => planned.has(o?.action))) out.push({ start: sg.start, end: sg.end })
   }
-  const row = L.row()
-  row.remainder = [...(row.remainder || []), ...out]
   return out
 }
+
+// ── the words a step is said with ──
+const FIRST_PART = 'the first part of your request (above)'
+const REST_PART = 'the rest of your request (above)'
+function labelsFor(row, side) {
+  const labels = new Map(side?.labels || [])
+  const whole = row.steps.find(st => st.spanSource === 'whole')
+  // the whole-message step is no longer the whole request once parts are split off it: never said with words that were not
+  // acted on (a remainder) or that another step speaks for (a follow-up, a not-done line, a dropped step)
+  if (whole && !labels.has(whole.id)) {
+    if (side?.remainder?.length || side?.dropped) labels.set(whole.id, REST_PART)
+    else if (row.steps.some(st => st.spanSource === 'derived')) labels.set(whole.id, FIRST_PART)
+  }
+  return labels
+}
+
+/**
+ * M1-D12: the ONE accounting item, at the outermost entry only (H3, H24). `words` = the typed message (the browser holds it;
+ * the row does not). Under `on` → the item to push; under shadow → null (the block is kept beside the row for the shadow
+ * report); off → null.
+ */
+export function accountingItem(L, words = null) {
+  if (!live(L)) return null
+  const row0 = peekRow()
+  if (!row0) return null
+  const side = sideOf(row0.id)
+  const row = withSide({ ...row0, remainder: [...(row0.remainder || []), ...side.remainder] })
+  const w = typeof words === 'string' ? words : (_wordsOf(row0.id) ?? undefined)
+  const block = accountingBlock(row, w)
+  if (!block) { side.view = { shown: false }; return null }
+  const view = accountingView(block, w ?? null, row, labelsFor(row, side), side.reasons)
+  side.view = { shown: true, final: block.final, counts: block.counts, templates: block.lines.map(l => l.template), remainder: block.remainder.length }
+  if (!enforcing(L)) return null
+  return { role: 'accounting', text: view.text, summary: view.summary, lines: view.lines }
+}
+
+/** Under `on`, the accounting block replaces the loops' aggregate sentences; off and shadow, they are said as on master. */
+export const aggregateSaid = (L) => !enforcing(L)
+
+// ── registration with PR1's ledger (rev 2 extension points) ──
+registerAccounting({
+  canRun: (row, step) => canRunRow(withSide(row), step),
+  accounting: (row) => { const s = SIDE.get(row?.id); return accountingBlock(withSide({ ...row, remainder: [...(row?.remainder || []), ...(s?.remainder || [])] })) },
+  remainder: (row, ctx, words) => {
+    const spans = remainderSpans(words, ctx || {})
+    if (spans.length && row?.id) sideOf(row.id).remainder.push(...spans)
+    return spans
+  },
+})

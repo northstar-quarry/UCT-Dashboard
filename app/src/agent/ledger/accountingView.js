@@ -27,7 +27,8 @@ function depSaid(dep) {
 function said(line, text, row, labels) {
   const st = (row?.steps || []).find(s => s.id === line.step)
   const label = labels?.get?.(line.step) || null
-  if (label && (!line.span || st?.spanSource === 'whole')) return label
+  // (PR1 gives a step seeded with no span the whole message's span: a step's OWN words are only a compound clause's)
+  if (label && (!line.span || st?.spanSource !== 'compound')) return label
   const w = words(text, line.span)
   return w ? q(w) : label || 'that step'
 }
@@ -54,6 +55,7 @@ export function lineText(line, text, row, labels = null, reasons = null) {
     case 'refused-cancelled': return `Not done: ${it} — you cancelled it.`
     case 'refused-limit': return `Not done: ${it} — it was too big for one request.`
     case 'refused': return why ? `Not done: ${it} — ${why}.` : `Not done: ${it} — it didn’t go through (see above).`
+    case 'unsupported': if (/^Not done:/.test(it)) return /[.!]$/.test(it) ? it : `${it}.`; return `Not done: ${it} — UCT Agent can’t do that.`
     case 'unsupported-data': return `Not done: ${it} — that data isn’t available.`
     case 'not-acted-on': return `Not done: ${it} — I didn’t act on it.`
     default: return `Not done: ${it} — UCT Agent can’t do that.`

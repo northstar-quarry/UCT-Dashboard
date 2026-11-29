@@ -25,8 +25,9 @@ const UNSAVED = new Set(['applied-unsaved'])
 // the loops' own "I stopped there" kinds: they speak for the steps NOT started, never for the step that ran
 const STOP_KINDS = new Set(['compound-stopped', 'split-stopped', 'followups-stopped'])
 // row-level kinds that never settle the step they were recorded under: "not-done" (notDone.js, the NL-1 repair) speaks
-// for the parts it names, each its own unsupported step (accountingRun.notDoneSteps)
-const ROW_KINDS = new Set(['not-done'])
+// for the parts it names, each its own unsupported step (accountingRun.notDoneSteps); "partial" (a deferred step the
+// pre-check dropped — "I'll do the rest, but not this part") speaks for that one step (accountingRun.droppedStep)
+const ROW_KINDS = new Set(['not-done', 'partial'])
 const DONE_CAUSES = new Set(['applied', 'noop', 'answered', 'undone'])
 
 /** The record() kinds of ONE step → { outcome, cause, saved?, kinds } | null (no mapped kind). Worst outcome wins; on a
@@ -52,7 +53,7 @@ export function settle(kinds, map = OUTCOME_MAP) {
  *  the summary all read this one function). */
 export function isDone(step) {
   const o = outcomeOf(step)
-  return !!o && o.outcome === 'done' && DONE_CAUSES.has(o.cause) && o.saved !== false
+  return !!o && o.outcome === 'done' && DONE_CAUSES.has(o.cause) && o.saved !== false && step.saved !== false
 }
 /** A step's outcome as it stands now: the one it was given, else what its kinds so far settle to (a step still running
  *  has only kinds — the dependency stop reads the producer mid-row, before the row is finalized). */
@@ -61,7 +62,8 @@ export function outcomeOf(step) {
   if (o?.outcome) return o
   return settle(o?.kinds || [])
 }
-const isUnsaved = (step) => step?.outcome?.outcome === 'done' && step.outcome.saved === false
+// (PR1 keeps it on the step, `step.saved`; a settled outcome may carry it too — either one means NOT saved)
+const isUnsaved = (step) => outcomeOf(step)?.outcome === 'done' && (step.saved === false || outcomeOf(step).saved === false)
 
 const stepById = (row, id) => (row?.steps || []).find(s => s.id === id) || null
 
@@ -174,9 +176,13 @@ export function accountingBlock(row, text = undefined) {
   const show = row.steps.length >= 2 || row.steps.some(s => !isDone(s)) || remainder.length > 0
   if (!show) return null
   const lines = row.steps.map(s => {
-    const line = { step: s.id, span: s.span || null, outcome: s.outcome?.outcome || 'unsupported', cause: s.outcome?.cause || 'not-acted-on', template: templateOf(s) }
+    // a step with no outcome at all was never acted on: said so, never left out (criterion D)
+    const o = outcomeOf(s) || { outcome: 'unsupported', cause: 'not-acted-on' }
+    const st = { ...s, outcome: { ...o, ...(isUnsaved(s) ? { saved: false } : {}) } }
+    const line = { step: s.id, span: s.span || null, outcome: o.outcome, cause: o.cause, template: templateOf(st) }
     if (isUnsaved(s)) line.saved = false
-    if (s.outcome?.dep) line.dep = s.outcome.dep
+    const dep = s.outcome?.dep || (o.cause === 'dependency' ? canRun(row, s.id).because?.dep : null)
+    if (dep) line.dep = dep
     if (s.output && s.output.rowCount != null) line.rowCount = Number(s.output.rowCount)
     return line
   })
