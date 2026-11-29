@@ -16,6 +16,23 @@ export function zeroShape(v) {
   return `${int.length < 2 ? '0'.repeat(2 - int.length) + int : int}${frac}`
 }
 
+// ⛔ (review of #3313) STICKY: the widest shape a readout has shown is kept (per symbol and readout part), so a value
+// crossing 99.99 -> 100.00 widens the readout ONCE and coming back never narrows it again. Bounded (oldest dropped).
+const STICKY_MAX = 512
+const sticky = new Map()   // `${sym}|${part}` -> widest shape seen
+/** zeroShape(v), or the widest shape this key has had, whichever is wider. Remembers the wider. */
+export function stickyShape(key, v) {
+  const shape = zeroShape(v)
+  const prev = sticky.get(key)
+  if (prev != null && prev.length >= shape.length) return prev
+  sticky.delete(key)
+  sticky.set(key, shape)
+  if (sticky.size > STICKY_MAX) sticky.delete(sticky.keys().next().value)
+  return shape
+}
+/** Tests only. */
+export function __resetStickyShapesForTests() { sticky.clear() }
+
 export default function FixedFigures({ children, sizer }) {
   return (
     <span className={styles.fixedFigures}>
