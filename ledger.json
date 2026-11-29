@@ -16312,6 +16312,36 @@
     "STEX",
     "TP"
    ]
+  },
+  {
+   "id": "cloud/46230390859-2/COV-def-dd-arrows",
+   "at": "2026-11-29T06:23:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FACT",
+    "AXIL",
+    "NSLRL",
+    "BOLT",
+    "JATT",
+    "WSBCO",
+    "OSUR",
+    "AHT",
+    "FSP",
+    "ZEO",
+    "CXII",
+    "PRSO",
+    "TLYS"
+   ]
+  },
+  {
+   "id": "cloud/46230390859-2/COV-def-tabs",
+   "at": "2026-11-29T06:23:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "EVH",
+    "SOWG",
+    "NVA"
+   ]
   }
  ]
 }
