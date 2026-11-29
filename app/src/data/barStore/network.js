@@ -49,7 +49,7 @@ import { barsSessionQuery } from '../../components/chart/barTime'
 import { ACTION, parseKey, isIntradayTf, isDateTf, PERIOD_SEC, unixToDateLabel, dateLabelToUnix } from './types'
 import { barsHistorySplitEnabled, historySealedDate } from '../../utils/barsHistorySplit'
 import { nextTask } from '../historyLake/source'
-import { lakeCopyAddsNothing } from './reducer'
+import { lakeCopyAddsNothing, answerReplacesHistory, answerOldestT } from './reducer'
 import { notePressure } from './serverPressure'
 import { _closeMismatch } from '../../utils/barsMerge'
 
@@ -135,6 +135,18 @@ export const EDGE_HOLD_LOOK_MS = 150
 /** A display waiting on a key's deep join (`deepPrime({ want: true })`) sends its history job at
  *  `visible` rank (never queued) for this long. */
 export const DEEP_WANT_MS = 5_000
+/** ⭐ (2026-11-29, the history-replace rule) How long a full answer of ANOTHER row series (a cache_key / adj_basis change, a
+ *  risen history_rev) is held while the new identity's deeper rows are fetched (`_stageDeep`), so the chart keeps its
+ *  frame and then swaps to the whole depth in one task. Past it the answer lands alone, as before. */
+export const STAGE_DEEP_MAX_MS = 800
+/** ⭐⭐ (2026-11-29, run 46252538603: DAR / WTM / TJX 15m, 23k rows -> ~11k after a server-wide history_rev bump) NEVER THE
+ *  SHALLOW ANSWER ALONE. A deeper window that misses STAGE_DEEP_MAX_MS keeps the held frame (`historyStaging(key)` reads
+ *  true meanwhile: the honest loading state) until it lands, at most this long in all; past it the answer the server
+ *  proved lands and the held depth is asked again in the background (`_deepenAfterStage`). */
+export const STAGE_DEEP_HOLD_MS = 6_000
+/** The most rows one staged window asks: deeper than any intraday entry the store holds (the server answers 16k+ in one
+ *  window, measured on DAR 15m). */
+export const STAGE_DEEP_MAX_BARS = 60_000
 
 const finite = (x) => typeof x === 'number' && Number.isFinite(x)
 
@@ -304,6 +316,14 @@ export function createNetwork({
     if (before === after) return
     for (const cb of [...(budgetSubs.get(key) || [])]) { try { cb() } catch { /* ignore */ } }
   }
+  /** key → Set<cb>: listeners of `historyStaging(key)` flips (the held frame of a corrected history: the chart's
+   *  UPDATING state while it waits for the deeper rows). */
+  const stagingSubs = new Map()
+  function _setStaging(r, on) {
+    if (!!r.historyStaging === !!on) return
+    r.historyStaging = !!on
+    for (const cb of [...(stagingSubs.get(r.key) || [])]) { try { cb() } catch { /* a listener's */ } }
+  }
   /** key → Set<cb>: listeners of the key's first settled tail request of this life (`answered`). */
   const answerSubs = new Map()
   /** A tail request of this key's CURRENT life settled with the server's word (rows, no_data or
@@ -354,6 +374,18 @@ export function createNetwork({
       api.fetchOnce(key, { priority: 'visible' }).catch(() => {})
     }, ms))
     if (limitTimers.size > 500) { const [k0, t0] = limitTimers.entries().next().value; clearTimer(t0); limitTimers.delete(k0) }
+  }
+
+  /** (review of #3187) A SUCCESSFUL tail answer of `url`'s session (`&session=rth|eth`, intraday keys): `answeredIn` reads it. A
+   *  session newly answered wakes the answered watchers (a chart holding a session switch for it). */
+  function _noteSessionAnswered(r, url) {
+    const m = /[?&]session=(rth|eth)\b/.exec(String(url || ''))
+    if (!m || keys.get(r.key) !== r) return
+    if (!r.answeredIn) r.answeredIn = new Set()
+    if (r.answeredIn.has(m[1])) return
+    r.answeredIn.add(m[1])
+    if (!r.answered) return   // _noteAnswered, next, wakes them
+    for (const cb of [...(answerSubs.get(r.key) || [])]) { try { cb() } catch { /* ignore */ } }
   }
 
   function _noteAnswered(r) {
@@ -478,10 +510,26 @@ export function createNetwork({
         return { error: true, retryAfterSec: json?.retry_after ?? null }
       }
       const type = delta ? ACTION.REST_DELTA : ACTION.REST_FULL
+      // ⛔⛔ (2026-11-29, the history-replace rule) A FULL ANSWER OF ANOTHER ROW SERIES NEVER MAKES HISTORY VANISH. The reducer
+      // resets the entry on it (rows held under the old cache_key / adj_basis / history_rev may be wrong under the new one),
+      // so the chart dropped to the answer's window and its depth came back through later windows: visible. Held here while
+      // the NEW identity's deeper rows are fetched (bounded, STAGE_DEEP_MAX_MS), then the answer and those rows land in ONE
+      // task: the old frame until then (never shown as the new series), the whole new depth after.
+      const stage = delta ? null : _stageDeep(r, gen, json)
+      const staged = stage ? await stage : null
+      if (stage && !registry.has(r.key)) return { aborted: true, evicted: true }   // (E1: the key went while it waited)
       // a device join waiting for idle on this key goes first, in this task, when this answer can keep some of it
       // (persist.flushJoins)
       try { beforeAnswer?.(r.key, json) } catch { /* a device copy is optional */ }
-      const after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : json })
+      const landed = staged && !staged.failed ? staged : null
+      const after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : json,
+        ...(landed ? { deeper: landed.lake ? { bars: landed.lake.bars } : { json: landed.server } } : {}) })
+      // (c) the deeper window never came: what the server proved has landed; the held depth is asked again now
+      if (staged && staged.failed) _deepenAfterStage(r, staged)
+      // ⛔ (review of #3227) THE STAGED ROWS CAME BUT WERE REFUSED (the reducer's seam check, `_joinDeeper` / prependOlder: a
+      // window served at another rev, a hole at the join): the answer landed shallow, so the held depth is asked again
+      // now, at the answer's own identity (the entry holds it now), exactly as a failed window is
+      else if (landed && _stagedRefused(after, landed)) _deepenAfterStage(r, landed)
       // (#3034) the view's page from the origin landed (the cover, or ANY tail asked deeper than the cut: a retry's): no
       // longer a cut short, whatever it held (a 20-row listing IS its 20 rows; review 3 of #3034, a1). The settle is told
       // (a2): an answer the reducer leaves identical moves no entry, and the chart must read cutShort again.
@@ -1009,6 +1057,87 @@ export function createNetwork({
     }, { fetch: (signal) => history.olderBars(r.key, oldest, { bars: want, signal }) })
   }
 
+  /**
+   * The deeper rows of the NEW identity a full answer `json` names (reducer.answerReplacesHistory), or null: the answer
+   * replaces nothing, the key has no left window (D/W/M, a dated window), or nothing came in STAGE_DEEP_MAX_MS. A
+   * risen history_rev asks the SERVER's window (the lake was built before the correction: its older rows may be the
+   * ones the new history rewrote), and so does 'basis' (held local rows that cannot be proven on the answer's basis:
+   * the answer's own deeper rows take their place, never a glue); another cache_key / adj_basis asks the lake first (split-adjusted to the present
+   * basis, as deep as the entry held), the server's window when the lake has none. Every row is still judged when it
+   * lands (reducer `_joinDeeper`, in the answer's own reduce: the window joins' seam rules), against the entry the answer leaves. Null (synchronously, no
+   * wait) when nothing is staged; else a promise of the rows or null. A stale answer (another gen) lands as before.
+   */
+  function _stageDeep(r, gen, json) {
+    const held = registry.getSnapshot(r.key)
+    const why = answerReplacesHistory(held, json, { gen })
+    if (!why) return null
+    const oldest = answerOldestT(held, json)
+    // ⛔⛔ (2026-11-29, run 46252538603) AS DEEP AS THE ENTRY HELD. The server's window was asked at its default
+    // (HISTORY_WINDOW_BARS, 2,000 rows) while the entry held 14-18k rows older than the answer: a risen history_rev landed
+    // as the answer plus 2,000 rows, and every older row vanished (DAR 15m 23,292 -> 10,976). `want` (the held rows older
+    // than the answer) is now what every staged window asks, the server's and the lake's alike.
+    let want = 0
+    for (const b of held.bars) { if (b.t < oldest) want++; else break }
+    // the window ends WITH the answer's oldest ET day (it carries that day's rows the answer already has, the seam): asked
+    // for as many more rows as that day holds, so the rows older than the answer come back in full
+    const seamDay = etDateOf(oldest)
+    let seamRows = 0
+    for (let i = want; i < held.bars.length && etDateOf(held.bars[i].t) === seamDay; i++) seamRows++
+    want += seamRows
+    const url = historyUrl(r.key, oldest, { session: _session(r), bars: Math.min(STAGE_DEEP_MAX_BARS, Math.max(HISTORY_WINDOW_BARS, want)) })
+    if (!url) return null
+    return _fetchStaged(r, why, url, held, oldest, want)
+  }
+
+  async function _fetchStaged(r, why, url, held, oldest, want) {
+    const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
+    const signal = ac?.signal ?? null
+    const server = () => Promise.resolve(request(url, { priority: 'urgent', signal }))
+      .then((j) => (j && Array.isArray(j.bars) && j.bars.length ? { server: j } : null))
+    const read = why !== 'history_rev' && why !== 'basis' && history?.olderBars && _lakeCarries(r)
+      ? Promise.resolve(history.olderBars(r.key, oldest, { bars: want, signal }))
+        .then((got) => (got && Array.isArray(got.bars) && got.bars.length ? { lake: got } : server()))
+      : server()
+    const got = read.catch(() => null)
+    const within = (ms) => {
+      let timer = null
+      const cap = new Promise((resolve) => { timer = setTimeout(() => resolve(undefined), ms) })
+      return Promise.race([got, cap]).finally(() => clearTimeout(timer))
+    }
+    const out = await within(STAGE_DEEP_MAX_MS)
+    if (out) return { ...out, why, want }
+    if (out === null) return { failed: true, why, want }   // the window answered nothing (or failed): nothing to wait for
+    // ⛔⛔ (c) MISSED THE CAP: NEVER THE SHALLOW ANSWER ALONE. The held frame stays (the old rows, shown as they were, never
+    // relabelled as the new series) and `historyStaging(key)` says the deeper rows are on their way, until they land or
+    // STAGE_DEEP_HOLD_MS has passed in all.
+    _setStaging(r, true)
+    try {
+      const late = await within(Math.max(0, STAGE_DEEP_HOLD_MS - STAGE_DEEP_MAX_MS))
+      if (late) return { ...late, why, want }
+      ac?.abort()
+      return { failed: true, why, want }
+    } finally { _setStaging(r, false) }
+  }
+
+  /** Did the entry `after` the answer's landing refuse the staged rows? Some offered row is older than the oldest it holds. */
+  function _stagedRefused(after, staged) {
+    const offered = staged.lake ? staged.lake.bars : staged.server?.bars
+    const held0 = after?.bars?.length ? after.bars[0].t : null
+    if (!Array.isArray(offered) || !offered.length || held0 == null) return false
+    const first = offered[0]
+    const t = first?.t ?? first?.time
+    return typeof t === 'number' && t < held0
+  }
+
+  /** (c) The staged window never came: the answer the server proved has landed; the depth the entry held is asked again
+   *  in the background, from the SERVER's window for a corrected history (or an unproven basis), as a scroll would be. */
+  function _deepenAfterStage(r, staged) {
+    const opts = { bars: Math.min(STAGE_DEEP_MAX_BARS, Math.max(HISTORY_WINDOW_BARS, staged.want || 0)), priority: 'background' }
+    const run = staged.why === 'history_rev' || staged.why === 'basis' ? () => _serverScrollJob(r, opts) : () => _scrollJob(r, opts)
+    if (r.inflight) r.queue.push({ run, resolve: () => {} })
+    else Promise.resolve().then(run).catch(() => {})
+  }
+
   /** A lake window's join (the store's SCROLL_BACK), read against the entry as it is when it lands. */
   function _joinLakeWindow(r, gen, got, askedAt = null) {
     {
@@ -1113,6 +1242,8 @@ export function createNetwork({
         const gen = registry.getSnapshot(r.key).gen
         if (kind === 'tail') {
           registry.dispatch(r.key, { type: ACTION.REST_ERROR, key: r.key, gen, payload: { error: e?.warming ? 'warming' : String(e?.status || 'network') } })
+          // (re-review of #3187, S2) an error is not an answer IN a session: only a successful tail answer releases a
+          // session-switch hold (network.answeredIn); a failed or warming one leaves it to its bound
           _noteAnswered(r)
         }
         return { error: true, retryAfterMs: e?.retryAfterMs ?? null }
@@ -1134,6 +1265,7 @@ export function createNetwork({
         limitRounds.delete(r.key)
         const was = r.filling || fillRounds.has(r.key)   // (the record may be a new one: a one-shot's is collected)
         r.filling = json?.filling === true
+        _noteSessionAnswered(r, url)
         _noteAnswered(r)
         if (r.filling && (!rec.warm || r.refs > 0)) _armFillRetry(r.key)
         else if (!r.filling) fillRounds.delete(r.key)
@@ -1261,6 +1393,9 @@ export function createNetwork({
       const r = _rec(key)
       r.refs++
       _partialPoke(key)
+      // (review of #3187) a session this key had no subscriber in is not answered until a request in it settles again:
+      // an answer from an earlier stretch in that session proves nothing about now
+      if (!r.sessions.get(session)) r.answeredIn?.delete(session)
       r.sessions.set(session, (r.sessions.get(session) || 0) + 1)
       r.priority = _best(r.priority, priority)
       r.depth = Math.max(r.depth, depth || 0)
@@ -1662,6 +1797,16 @@ export function createNetwork({
      * its currentness badge (UPDATING → DELAYED).
      */
     tailExhausted(key) { return _exhausted(keys.get(key)) },
+    /** ⭐ (2026-11-29) True while a full answer of another row series is HELD past STAGE_DEEP_MAX_MS for its deeper rows
+     *  (`_fetchStaged`): the chart shows the held frame and may say its history is loading. False otherwise. */
+    historyStaging(key) { return !!keys.get(key)?.historyStaging },
+    /** Listen to `historyStaging(key)` flips. Returns the unsubscribe function. */
+    subscribeHistoryStaging(key, cb) {
+      let set = stagingSubs.get(key)
+      if (!set) { set = new Set(); stagingSubs.set(key, set) }
+      set.add(cb)
+      return () => { set.delete(cb); if (!set.size && stagingSubs.get(key) === set) stagingSubs.delete(key) }
+    },
     /** Was `key`'s last tail request a `since=` delta? null when none is known. (prefetch._reaskWhole: a full read is
      *  never followed by another full read, review of #2708 LOW a) */
     askedDelta(key) { return lastDelta.has(key) ? lastDelta.get(key) : null },
@@ -1682,6 +1827,8 @@ export function createNetwork({
      * The chart's timeframe-switch hold keys on it (useBarSnapshotBars).
      */
     answered(key) { return !!keys.get(key)?.answered },
+    /** (review of #3187) Has a tail request of `session` ('rth' | 'eth') settled for `key` in this life? */
+    answeredIn(key, session) { return !!keys.get(key)?.answeredIn?.has(session) },
     /** (review of #2947, M1) The key's last tail answer was the server's `filling` one: a window still landing, its rows
      *  short of what it will hold. A later complete answer clears it. */
     // (N1) ...also after the key's record went (a one-shot ask's record is collected when it settles): a repeat still due

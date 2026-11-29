@@ -66,6 +66,53 @@ export function isConstantRatingLabel(o) {
     && typeof p.textcolor === 'string' && p.textcolor.toLowerCase() === FRED_RS_BLUE
     && typeof p.color === 'string' && /^#[0-9a-f]{6}00$/i.test(p.color)
 }
+// ─── ⭐⭐ (owner, 2026-11-29: Q-FRED-DOTS100, 15 of 41 random stocks drew no rating) — THE LATCH IS START-FREE WHEN THE
+// CHART STARTS BEFORE THE SEED ──────────────────────────────────────────────────────────────────────────────────────
+// `different_values` latches the first 7 distinct NON-ZERO values of `request.seed('seed_fred6725_rs_rating', 'RSRATING',
+// close)` the run meets (`nz(curveRsPerf[i])`, `close_value != 0`). On every bar before the seed's first row that series is
+// `na` (read 0, skipped), so a run whose first bar is ON OR BEFORE the seed's first row meets exactly the values, in the
+// same order, a run from the listing meets: its latch, and so its rating (the rest of it, `closeDa / closeDa[n252]`, is
+// start-free past `START_FREE_FROM_BAR`), is the listing run's. The seed holds ~35 recent sessions, so that is every
+// daily chart of more than a few months. A chart that starts AFTER the seed's first row keeps the withholding.
+/** The run's key for Fred RS's seed (`otherSymbols.SEED_SPELLING`), with or without the `@D` resolution suffix. */
+export const FRED_RS_SEED_KEY = 'SEED_FRED6725_RS_RATING:RSRATING'
+/** A bar time as its session day (`YYYY-MM-DD`): an ISO date as given, unix seconds or milliseconds as the UTC day. */
+export function dayKeyOf(t) {
+  if (typeof t === 'string') return /^\d{4}-\d{2}-\d{2}/.test(t) ? t.slice(0, 10) : null
+  if (typeof t !== 'number' || !Number.isFinite(t)) return null
+  return new Date(t < 1e11 ? t * 1000 : t).toISOString().slice(0, 10)
+}
+/** The day of the seed's first row with a non-zero close in the run's `ctx.secondary` (a Map), or null. */
+export function seedFirstDay(secondary) {
+  if (!secondary || typeof secondary.entries !== 'function') return null
+  let best = null
+  for (const [k, e] of secondary.entries()) {
+    if (typeof k !== 'string' || !(k === FRED_RS_SEED_KEY || k.startsWith(`${FRED_RS_SEED_KEY}@`))) continue
+    const bars = e && Array.isArray(e.bars) ? e.bars : []
+    const first = bars.find((b) => b && typeof b.c === 'number' && Number.isFinite(b.c) && b.c !== 0)
+    const day = first ? dayKeyOf(first.t) : null
+    if (day && (best === null || day < best)) best = day
+  }
+  return best
+}
+/** Is the run's latch its listing run's: a daily chart whose first bar is on or before the seed's first row? */
+export function ratingLatchStartFree(rows, ctx) {
+  if (isNonDailyTf(ctx && ctx.tf) || !Array.isArray(rows) || !rows.length) return false
+  const chartFirst = dayKeyOf(rows[0] && rows[0].t)
+  const seed = seedFirstDay(ctx && ctx.secondary)
+  return !!(chartFirst && seed && chartFirst <= seed)
+}
+/** Is `o` one of Fred RS's two daily rating labels ("RS Rating" and the number, or the empty number of a missing
+ *  level), made on the newest bar (`barstate.islast`) as its defaults make them? Its text is checked, so a label the run
+ *  makes any other way stays withheld. */
+export function isDailyRatingLabel(o, lastBar) {
+  if (!o || o.family !== 'label' || !o.props || typeof o.props !== 'object' || o.createdBar !== lastBar) return false
+  const p = o.props
+  if (p.style !== 'label_center' || p.textalign !== 'left' || p.yloc !== 'price') return false
+  if (p.text === FRED_RS_HEADING_TEXT) return p.size === 'normal'
+  return p.size === 'large' && typeof p.text === 'string' && /^(\n\n {7}\d{1,2}|)$/.test(p.text)
+}
+
 /** What a run off the listing keeps on this chart: the start-free dots, and off a daily chart the constant labels. */
 export function isStartFreeOnChart(o, tf) {
   return isStartFreeDot(o) || (isNonDailyTf(tf) && isConstantRatingLabel(o))

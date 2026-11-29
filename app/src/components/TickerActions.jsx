@@ -11,7 +11,7 @@ import useTagColors from '../hooks/useTagColors'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import Sheet from './mobile/Sheet'
 import UIcon from './ui/UIcon'
-import CompareSymbolSearch from './CompareSymbolSearch'
+import CompareSymbolSearch from './CompareSymbolSearchLazy'   // (2026-11-29, first-open bytes: its own chunk)
 import { targetsFor } from '../pages/journal-2-0/lib/captureTargets'
 // ⛔ `buildWidgetEmbedAttrs` / `sendCaptureToJournal` are LAZY (see the loader's
 // header): a static import here put the whole Pine chart engine in the entry chunk.

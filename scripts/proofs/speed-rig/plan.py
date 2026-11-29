@@ -115,7 +115,7 @@ ACT_PASSES = [
     ("search-D", ["--tf=D", "--pattern=search"], 13, 3, False),
     ("wlswitch-D", ["--tf=D", "--pattern=wlswitch"], 13, 6, False),
     ("layout-D", ["--tf=D", "--pattern=layout"], 13, 0, False),
-    ("resize-D", ["--tf=D", "--pattern=resize", "--act-n=5"], 13, 0, False),
+    ("resize-D", ["--tf=D", "--pattern=resize", "--act-n=5", "--act-fit=1"], 13, 0, False),
     ("bg-D5", ["--tf=D", "--tf2=5", "--pattern=bg", "--bg-ms=30000,180000"], 13, 0, True),
     ("open-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=open", "--open-reloads=2"], 13, 0, False),
     ("popup", ["--tf=D", "--pattern=popup", "--act-n=4"], 13, 0, False),
@@ -245,7 +245,22 @@ def build(args, led: dict) -> tuple[dict, dict]:
         # uploaded with it. The rig names it per pattern: --cpuprofile (arrows: 700 ms after the key; a tab click: 1.5 s) and
         # --typed-profile (a typed Enter: 1.5 s); both are passed, each pattern reads its own
         cp = getattr(args, "cpu_profile", "") or ""
-        if cp:
+        # (2026-11-28, the interactions lane) `trace:i,j`: a Chromium TRACE of those actions instead of a profile, on the
+        # interaction passes only (interactions.mjs --act-trace: input + latencyInfo + scheduler; the action is untimed)
+        # `trace+inv:i,j` (2026-11-29): the same trace with Chromium's invalidation tracking (rig.mjs --trace-invalidation=1)
+        inv = cp.startswith("trace+inv:")
+        if inv:
+            cp = "trace:" + cp[len("trace+inv:"):]
+        if cp.startswith("trace:"):
+            if p["name"].startswith("ACT-"):
+                extra += [f"--act-trace={cp[6:]}"]
+            else:
+                if inv:
+                    extra += ["--trace-invalidation=1"]
+                # (2026-11-29) a COV pass: rig.mjs --trace=i,j, a Chromium trace of those switches (devtools timeline:
+                # style, layout, paint, raster), saved beside the record as <name>.flip<i>.trace.json
+                extra += [f"--trace={cp[6:]}"]
+        elif cp:
             extra += [f"--cpuprofile={cp}", f"--typed-profile={cp}"]
         if args.dry:
             extra = ["--dry=1"]
@@ -259,16 +274,28 @@ def build(args, led: dict) -> tuple[dict, dict]:
 
 # at most this many profiled switches per pass: each profile is 1-4 MB (100 us samples for 1.5 s)
 CPU_PROFILE_MAX = 6
-CPU_PROFILE_RE = re.compile(r"\d{1,2}(,\d{1,2}){0," + str(CPU_PROFILE_MAX - 1) + r"}")
+CPU_PROFILE_RE = re.compile(r"(trace(\+inv)?:)?\d{1,2}(,\d{1,2}){0," + str(CPU_PROFILE_MAX - 1) + r"}")
 
 
 def self_check() -> None:
     # --cpu-profile: indices only, bounded; reaches each selected pass's rig arguments, and nothing when unset
     assert CPU_PROFILE_RE.fullmatch("3,4,5") and CPU_PROFILE_RE.fullmatch("0")
-    for bad in ("", "3;rm -rf /", "1,2,3,4,5,6,7", "a", "3,", "--x"):
+    assert CPU_PROFILE_RE.fullmatch("trace:0,1,2")
+    for bad in ("", "3;rm -rf /", "1,2,3,4,5,6,7", "a", "3,", "--x", "trace:", "trace:a", "tracex:1", "trace:1;x"):
         assert not CPU_PROFILE_RE.fullmatch(bad), bad
     led0 = L.empty()
     led0["pool"]["tickers"] = [f"P{i:04d}" for i in range(1000)]
+    # (2026-11-29) trace:i,j reaches a COV pass as rig.mjs --trace=i,j (it reached the ACT- passes only)
+    class Tr:
+        sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days, cpu_profile = "tr", "^COV-zo-m1-arrows$", 0, "browser", 1, 1, False, None, "trace:3,4,5"
+    ptr, _ = build(Tr, json.loads(json.dumps(led0)))
+    assert "--trace=3,4,5" in ptr["passes"]["COV-zo-m1-arrows"]["args"], ptr["passes"]["COV-zo-m1-arrows"]["args"]
+    assert not any(a.startswith("--cpuprofile") for a in ptr["passes"]["COV-zo-m1-arrows"]["args"])
+    assert "--trace-invalidation=1" not in ptr["passes"]["COV-zo-m1-arrows"]["args"]
+    Tr.cpu_profile = "trace+inv:3,4,5"
+    pti, _ = build(Tr, json.loads(json.dumps(led0)))
+    assert {"--trace=3,4,5", "--trace-invalidation=1"} <= set(pti["passes"]["COV-zo-m1-arrows"]["args"]), pti["passes"]["COV-zo-m1-arrows"]["args"]
+    assert CPU_PROFILE_RE.fullmatch("trace+inv:3,4,5")
 
     class C:
         sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days, cpu_profile = "cp", "^COV-def-dd-typed$", 0, "browser", 1, 8, False, None, "3,4,5"
@@ -436,6 +463,13 @@ def self_check() -> None:
     class Ac:
         sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days, cpu_profile = "ac", "^ACT-", 0, "browser", 1, 8, False, None, ""
     pac, _ = build(Ac, json.loads(json.dumps(led0)))
+    # cpu_profile=trace:i,j traces the interaction passes' actions instead of profiling them, and reaches no other pass
+    class At(Ac):
+        sweep_id, select, cpu_profile = "at", "^(ACT-wheel-D|COV-def-dd-typed)$", "trace:0,1"
+    pat, _ = build(At, json.loads(json.dumps(led0)))
+    assert "--act-trace=0,1" in pat["passes"]["ACT-wheel-D"]["args"], pat["passes"]["ACT-wheel-D"]["args"]
+    assert not any(x.startswith(("--cpuprofile", "--typed-profile", "--act-trace")) for x in pat["passes"]["COV-def-dd-typed"]["args"])
+    assert not any(x.startswith(("--cpuprofile", "--typed-profile")) for x in pat["passes"]["ACT-wheel-D"]["args"])
     assert sorted(pac["passes"]) == sorted("ACT-" + a[0] for a in ACT_PASSES), sorted(pac["passes"])
     assert any(x.startswith("--typed=") for x in pac["passes"]["ACT-search-D"]["args"]) and any(x.startswith("--fresh-list=") for x in pac["passes"]["ACT-pan-D"]["args"])
     assert not any(n.startswith("ACT-") for n in plan["passes"]), "the default sweep ran an interaction pass"
@@ -459,11 +493,11 @@ def main() -> int:
     ap.add_argument("--git-dir", default=None)
     ap.add_argument("--account-base", type=int, default=1, help="the first bench account slot this sweep signs in as (1 = BENCH_EMAIL)")
     ap.add_argument("--pool", default="all", choices=list(POOLS), help="all = never-used first (default); cap = the cap universe only")
-    ap.add_argument("--cpu-profile", default="", help="switch indices to CPU-profile in every selected pass (e.g. 3,4,5); empty = none")
+    ap.add_argument("--cpu-profile", default="", help="switch indices to CPU-profile in every selected pass (e.g. 3,4,5); trace:i,j = a Chromium trace of those ACT actions instead; empty = none")
     ap.add_argument("--self-check", action="store_true")
     a = ap.parse_args()
     if a.cpu_profile and not CPU_PROFILE_RE.fullmatch(a.cpu_profile):
-        ap.error(f"--cpu-profile takes switch indices like 3,4,5 (at most {CPU_PROFILE_MAX}), not {a.cpu_profile!r}")
+        ap.error(f"--cpu-profile takes switch indices like 3,4,5 or trace:0,1 (at most {CPU_PROFILE_MAX}), not {a.cpu_profile!r}")
     if a.self_check:
         L.self_check()
         self_check()

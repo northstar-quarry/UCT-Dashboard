@@ -483,7 +483,7 @@ describe('routing words', () => {
     const g = ownGroup()
     expect(g.wordsOnly && g.fillLast).toBe(true)
     expect(g.words).toEqual([])                                      // server-armed: empty until a capability registers
-    expect([...g.actions].sort()).toEqual([...ALL, 'stock.straddleHistory', 'stock.optionsPositioning', 'stock.optionsVolatility'].sort())   // wave 14 (2026-11-28) joined this group by action; wave 16 too
+    expect([...g.actions].sort()).toEqual([...ALL].sort())
     expect(g.domains).toEqual([])
     expect(g.title.length).toBeLessThanOrEqual(160)                  // the server cuts a group title at 160 characters (turn.py validate_routing)
   })

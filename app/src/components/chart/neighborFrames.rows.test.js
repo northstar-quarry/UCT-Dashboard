@@ -191,3 +191,25 @@ describe('rows, not arrays: what was prepared for the next row is kept until the
     expect(hasDerived(child, 'hvc', '')).toBe(false)
   })
 })
+
+// ⛔ (review of #3210) layers share the SAME filed array objects now (one adjustTime identity): a write throws
+describe('a filed array is frozen (shared by every layer)', () => {
+  it('a push or an index write on a derived array or the chart times throws; the source array is never frozen', async () => {
+    const nf = await import('./neighborFrames')
+    nf.__resetDerivedForTests()
+    const src = [{ t: 1 }, { t: 2 }, { t: 3 }]
+    const at = (t) => t * 10
+    const times = nf.chartTimesFor(src, at)
+    expect(Object.isFrozen(times)).toBe(true)
+    expect(() => { times.push(40) }).toThrow(TypeError)
+    expect(() => { times[0] = 0 }).toThrow(TypeError)
+    const derived = nf.deriveFrom(src, 'probe', 's', () => src.map((b) => ({ time: b.t })))
+    expect(nf.deriveFrom(src, 'probe', 's', () => [])).toBe(derived)
+    expect(() => { derived.push({ time: 4 }) }).toThrow(TypeError)
+    expect(() => { derived[1] = null }).toThrow(TypeError)
+    // a derivation that answers with its source (a clean session filter) leaves the source as it was
+    const same = nf.deriveFrom(src, 'session', 's', () => src)
+    expect(same).toBe(src)
+    expect(Object.isFrozen(src)).toBe(false)
+  })
+})

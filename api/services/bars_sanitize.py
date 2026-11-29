@@ -1040,4 +1040,11 @@ def sanitize_daily_bars(ticker: str, bars: list[dict], tf: str) -> list[dict]:
             served = _clamp_wicks(served, keep)
         except Exception as e:  # noqa: BLE001 - never blank a chart
             _log.warning("wick clamp failed for %s: %s", ticker, e)
+    # ⭐ (2026-11-29, Q-FRED-DOTS100) THE NO-TRADE FILLER DAYS go last: a day the stock did not trade (volume 0, every
+    # price the previous close) is no bar, as on TradingView (api/services/bars_fillers.py, the price-data unit's D4 test)
+    try:
+        from api.services import bars_fillers as _fill
+        served = _fill.drop(served, tf)
+    except Exception as e:  # noqa: BLE001 - never blank a chart
+        _log.warning("no-trade filler drop failed for %s: %s", ticker, e)
     return served

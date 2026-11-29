@@ -61,6 +61,8 @@ import { withDevStatFill } from './devStatFill'
 // The header stat quick-edit menu (owner 11-17) loads on the first click of a stat.
 const HeaderStatMenu = lazy(() => import('./HeaderStatMenu'))
 import usePreferences from '../../../hooks/usePreferences'
+// every preference key ChartPane's render reads (chart_saved_colors; paneLookProps reads charts_vol_pane_pct)
+const CHARTPANE_PREF_KEYS = ['chart_saved_colors', 'charts_vol_pane_pct']
 import useThemeIndexBars from '../../../hooks/useThemeIndexBars'
 import useBreadthSymbols from '../../../hooks/useBreadthSymbols'
 import useMarketIndicators from '../../../hooks/useMarketIndicators'
@@ -433,7 +435,8 @@ function ChartPane({
   const extEnabled = _extSess.session === 'pre' || _extSess.session === 'post'
   const extLabel = _extSess.session === 'pre' ? 'Include pre-market' : 'Include post-market'
 
-  const { prefs, setPref } = usePreferences()
+  // (2026-11-28) a KEYED preferences reader: it re-renders only when one of these keys changes (usePreferences.js)
+  const { prefs, setPref } = usePreferences(true, { keys: CHARTPANE_PREF_KEYS })
   // Per-surface settings resolution + the single write sink. `stored`/`onStore`
   // come straight from the host: a workspace widget/tab passes both (writes stay
   // on its own blob), a popup passes neither (reads AND writes the user's global
@@ -848,6 +851,10 @@ function ChartPane({
     max: ROW_LEVEL_MAX,
     startLevelFor: (w) => ladderFitAt(chartId, w),
     onSettled: (l) => rememberLadderFit(chartId, paneWidth, l),
+    // ⚡ (2026-11-29) a new symbol's fit is read in the next frame, before paint, not inside the commit (useRowLadder)
+    deferMeasure: true,
+    // ...a SWITCH only (review of #3175): a live field's change reads at once, whatever task it commits in
+    deferKey: `${headerLabel}|${sym}`,
     isClipped: () => {
       // ⭐ (2026-11-21, the switch-task trace) the layout read only when the row's text, the timeframe strip's,
       // the width or the level moved since the last read; otherwise the last answer stands (it was taken on this

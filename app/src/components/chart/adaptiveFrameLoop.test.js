@@ -90,8 +90,11 @@ describe('createAdaptiveFrameLoop', () => {
     h.frames(IDLE_AFTER_FRAMES + 2)
     expect(h.loop.isIdle()).toBe(true)
     sig = 'b' // something moved that no trigger reported
-    h.frames(20) // let the slow pass see it
+    const seen = tick.mock.calls.length
+    for (let i = 0; i < 40 && tick.mock.calls.length === seen; i++) h.frame()   // the slow pass sees it
+    expect(tick.mock.calls.length).toBe(seen + 1)
     expect(h.loop.isIdle()).toBe(false)
+    expect(h.pendingFrames()).toBe(1)   // every frame again, until it settles (IDLE_AFTER_FRAMES identical)
   })
 
   it('stop() cancels everything, and a throwing tick does not kill the loop', () => {
@@ -201,3 +204,59 @@ describe('StockChart uses the adaptive loop for its chrome placement', () => {
     expect(effect).toMatch(/new ResizeObserver\(\(\) => \{ if \(!loop\.runPendingStart\(\)\) wake\(\) \}\)/)
   })
 })
+
+describe('the shared frame chain (2026-11-29: a hover must not leave a frame loop running)', () => {
+  it('IDLE_AFTER_FRAMES is 2: a loop still for two frames leaves the frame chain', () => {
+    expect(IDLE_AFTER_FRAMES).toBe(2)
+  })
+
+  it('however many loops are awake, a frame carries ONE requestAnimationFrame; none once they are still', async () => {
+    const { sharedRaf, sharedCaf, _sharedPending } = await import('./adaptiveFrameLoop')
+    const asked = []
+    const real = globalThis.requestAnimationFrame, realC = globalThis.cancelAnimationFrame
+    let q = []
+    globalThis.requestAnimationFrame = (fn) => { asked.push(1); q.push(fn); return asked.length }
+    globalThis.cancelAnimationFrame = () => { q = [] }
+    const frame = () => { const due = q; q = []; for (const f of due) f(0) }
+    try {
+      // three charts' loops woken by one pointer move (the default raf: the shared chain)
+      let n = 0
+      const sigs = [() => String(n), () => 'still', () => 'still']
+      const loops = sigs.map((tick) => createAdaptiveFrameLoop({ tick, setTimer: () => 0, clearTimer: () => {} }))
+      for (const l of loops) l.start({ inFrame: true })
+      expect(asked.length).toBe(1)
+      n = 1; frame()
+      expect(asked.length).toBe(2)                  // the next frame: one request for all three
+      n = 2; frame()
+      expect(asked.length).toBe(3)
+      frame(); frame(); frame()                    // the first loop is still now too
+      const settled = asked.length
+      frame(); frame()
+      expect(asked.length).toBe(settled)           // nothing awake: no requestAnimationFrame at all
+      expect(_sharedPending()).toBe(0)
+      // sharedCaf drops one request; the chain goes when nothing is left on it
+      const a = sharedRaf(() => {}), b = sharedRaf(() => {})
+      sharedCaf(a); expect(_sharedPending()).toBe(1)
+      sharedCaf(b); expect(_sharedPending()).toBe(0)
+      expect(q.length).toBe(0)
+      for (const l of loops) l.stop()
+    } finally {
+      globalThis.requestAnimationFrame = real; globalThis.cancelAnimationFrame = realC
+    }
+  })
+
+  it('a throwing callback on the shared chain does not stop the others', async () => {
+    const { sharedRaf } = await import('./adaptiveFrameLoop')
+    const real = globalThis.requestAnimationFrame
+    let q = []
+    globalThis.requestAnimationFrame = (fn) => { q.push(fn); return 1 }
+    try {
+      const ran = []
+      sharedRaf(() => { throw new Error('boom') })
+      sharedRaf(() => ran.push('b'))
+      const due = q; q = []; for (const f of due) f(0)
+      expect(ran).toEqual(['b'])
+    } finally { globalThis.requestAnimationFrame = real }
+  })
+})
+

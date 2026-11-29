@@ -1068,15 +1068,17 @@ describe('`supportedKinds` is a FILTER now, not a sentence (Phase D Task 8)', ()
     // entries stay LISTED for merchandising even when locked. So "cannot run" and
     // "must not appear" are different, and conflating them would hide the whole
     // server lane from a client that simply has an older bundle.
+    // ⭐⭐ (2026-11-29) `script` was this rail's unsupported example; the script lane runs it now, so a well-formed
+    // script document is LISTED AND INSTALLED (its own install clause), and one without its source is malformed
     const d = astDef('sma(close, 20)')
-    d.compute = { kind: 'script', fn: 'x', rev: 1 }
+    d.compute = { kind: 'script', fn: 'x', rev: 1, source: "indicator({ outputs: { a: {} }, compute(bar) { return { a: bar.close } } })" }
     const res = validateUserDefinitions([d])
-    expect(res.defs.map(x => x.id)).toEqual([])
-    expect(res.errors.join('\n')).toMatch(/kind "script" is declared but this client cannot run it/)
-    // ⛔ AND IT IS NOT A VALIDATION FAILURE. The same definition is well-formed —
-    // the refusal has to read "cannot run", not "malformed", or a client one
-    // version behind stops describing a lane instead of greying it out.
-    expect(validateDefinition(d).ok, 'an unsupported kind was reported as INVALID').toBe(true)
+    expect(res.errors, res.errors.join('\n')).toEqual([])
+    expect(res.defs.map(x => x.id)).toEqual([d.id])
+    expect(validateDefinition(d).ok).toBe(true)
+    const bare = astDef('sma(close, 20)')
+    bare.compute = { kind: 'script', fn: 'x', rev: 1 }
+    expect(validateUserDefinitions([bare]).defs).toEqual([])
   })
 
   it('…and the three supported lanes all register through the same door', () => {

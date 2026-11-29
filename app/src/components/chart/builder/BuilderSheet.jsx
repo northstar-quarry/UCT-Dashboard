@@ -2565,6 +2565,7 @@ export default function BuilderSheet({
                   settings={settings} onChange={onChange} sym={sym} tf={tf}
                   editing={editing} disabled={saving} prefill={prefill}
                   onOpenScript={openAssistantScript} engineChart={engineChart}
+                  onAttachScript={(definition) => attachPineCopy(definition)}
                   onCommitState={setConverseCommit} commitRef={converseCommitRef}
                   onSaved={(defId, version) => setConversationSaved({ defId, version, formPrint: formPrintRef.current })} />
               )}

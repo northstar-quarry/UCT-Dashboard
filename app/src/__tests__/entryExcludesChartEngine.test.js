@@ -137,10 +137,12 @@ describe('⛔ the entry chunk does not statically reach the chart engine', () =>
   it('⭐ NON-VACUITY: the walk from index.html reaches the always-mounted shell', () => {
     expect(rel(entry)).toBe('main.jsx')
     expect(closure.size).toBeGreaterThan(100)
-    // The door that USED to carry the engine is still on every route — the rail
-    // is about a module that is really there, not one that fell off the graph.
-    for (const m of ['App.jsx', 'components/Layout.jsx', 'components/TickerActions.jsx',
-      'components/journalCaptureLoader.js']) {
+    // The always-mounted shell — the rail is about modules that are really there, not ones that fell off the graph.
+    // (2026-11-29, #3180) TickerActions (the door that USED to carry the engine) and journalCaptureLoader left the entry
+    // with the ticker popup: MobileNav's movers sheet and the compare doors are lazy now, so the shell modules that
+    // opened them stand in for them here.
+    for (const m of ['App.jsx', 'components/Layout.jsx', 'components/MobileNav.jsx',
+      'components/mobile/TickerHubSheet.jsx']) {
       expect(closure.has(at(m)), `${m} is not on the entry's static closure`).toBe(true)
     }
   })

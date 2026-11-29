@@ -99,6 +99,12 @@ export function toChartTime(unixSec) {
   return unixSec + etOffsetSec(unixSec)
 }
 
+/** A bar's `t` -> its chart time: intraday unix seconds shifted to ET (`toChartTime`), a D/W/M date string as it is.
+ *  ⭐ (2026-11-29, lane A) StockChart's `adjustTime` IS this function, ONE identity for every chart instance: the per-bar
+ *  arrays and chart times are filed under a recipe that names it by identity, so every layer reading the same bars (the
+ *  chart in front, its hidden double-buffer layer, the preparer of the next rows) shares one copy. */
+export const chartAdjustTime = (t) => (typeof t === 'number' ? toChartTime(t) : t)
+
 /** Intraday chart time -> unix seconds. Exact inverse of `toChartTime` for
  *  every instant a US equity bar can have. In the repeated fall-back hour the
  *  EARLIER instant wins; inside the spring-forward gap (a wall time that never

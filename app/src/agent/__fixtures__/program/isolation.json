@@ -76,6 +76,7 @@
     "stock.setups",
     "stock.stats",
     "stock.volumeFootprint",
+    "study.run",
     "themes.rotation",
     "uct20.list"
   ],

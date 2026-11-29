@@ -1,0 +1,19 @@
+{
+  "_doc": "ONE contract vector for the study model projection (AUDIT S1 condition 1). Server levels (api/services/uct_agent/study/policy.py LEVELS/GRANTS) map to the browser's frozen ModelProjection words (app/src/agent/ledger/types.js MODEL_PROJECTIONS / projectDescribeForModel). Read by tests/test_uct_agent_study_projection_contract.py and app/src/agent/studyProjectionContract.test.js. Default-deny (IC-7): anything not mapped is none = { type } only.",
+  "map": [["none", "none"], ["shape", "shape"], ["values", "full"]],
+  "default": "none",
+  "server_denied": [null, "", "full", "NONE", "values ", "bogus", 3, true],
+  "browser_denied": [null, "", "values", "NONE", "full ", "bogus", 3, true],
+  "desc": {"type": "table", "rowCount": 5, "columns": ["symbol", "close"]},
+  "expect": {
+    "none": {"type": "table"},
+    "shape": {"type": "table", "columns": ["symbol", "close"]},
+    "full": {"type": "table", "columns": ["symbol", "close"], "rowCount": 5}
+  },
+  "edge": [
+    {"grant": "full", "desc": {"type": "table", "columns": ["a"]}, "expect": {"type": "table", "columns": ["a"], "rowCount": 0}},
+    {"grant": "full", "desc": {"type": "table", "rowCount": true}, "expect": {"type": "table", "columns": [], "rowCount": 0}},
+    {"grant": "shape", "desc": {"type": "series"}, "expect": {"type": "series", "columns": []}},
+    {"grant": "none", "desc": {"type": "events", "rowCount": 9, "columns": ["date"]}, "expect": {"type": "events"}}
+  ]
+}

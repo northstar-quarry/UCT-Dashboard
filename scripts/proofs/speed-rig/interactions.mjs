@@ -27,13 +27,17 @@
 export const ACT_KINDS = new Set(['pan', 'wheel', 'hover', 'ind', 'ext', 'range', 'search', 'wlswitch', 'layout', 'resize', 'bg', 'open', 'popup', 'live'])
 
 // ── page side (serialised with Function.prototype.toString: each is self-contained) ───────────────────────────────────
-function actLib() {
+function actLib(armed = false, armHover = false) {
   if (window.__act) return true
-  const A = (window.__act = { ev: [], frames: [], last: null, on: false, opts: {}, extra: null, max: 8000 })
+  const A = (window.__act = { ev: [], frames: [], last: null, on: false, opts: {}, extra: null, max: 8000, armed: !!armed, armHover: !!armHover, until: Infinity, looping: false })
   for (const ty of ['pointerdown', 'pointermove', 'pointerup', 'click', 'wheel', 'keydown', 'visibilitychange', 'resume']) {
     const tgt = ty === 'visibilitychange' || ty === 'resume' ? document : window
     tgt.addEventListener(ty, (e) => {
       if (A.ev.length < 20000) A.ev.push({ ty, ts: Math.round(e.timeStamp * 10) / 10, h: Math.round(performance.now() * 10) / 10, b: e.buttons || 0, k: e.key || null, vis: document.visibilityState })
+      // (2026-11-29, ARMED SAMPLING) an action's own input starts the per-frame sampler (a hover move with no button does not)
+      // (hover: its own move arms it; every other kind: a press, click, key, wheel or a PRESSED move, never the hover move a
+      // driver makes before its input, e.g. the wheel's)
+      if (A.armed && ty !== 'visibilitychange' && ty !== 'resume' && (ty !== 'pointermove' || e.buttons || A.armHover)) A.arm()
       // the first frame after a return (bg): when the page is on screen again, even if nothing on it changes
       if ((ty === 'visibilitychange' && document.visibilityState === 'visible') || ty === 'resume') requestAnimationFrame(() => { const n = performance.now(); A.ev.push({ ty: 'raf-after-' + ty, ts: Math.round(n * 10) / 10, h: Math.round(n * 10) / 10 }) })
     }, { capture: true, passive: true })
@@ -65,17 +69,55 @@ function actLib() {
     const r = best.getBoundingClientRect()
     return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]
   }
-  A.read = (id) => {
-    const h = (window.__uctChartDebug || {})[id]
-    if (!h) return null
+  // the chart's own state (its model): what the library draws at its next paint
+  A.readChart = (h) => {
     const o = {}
     try { const lr = h.visibleRange(); o.lr = lr ? [Math.round(lr.from * 100) / 100, Math.round(lr.to * 100) / 100] : null } catch (e) { o.lr = null }
     try { const nb = h.newestBar(); o.nb = nb ? [tnum(nb.time), nb.close] : null } catch (e) { o.nb = null }
     try { o.ni = h.newestIndex() } catch (e) { o.ni = null }
     try { const v = h.visibleTimeRange(); o.vt = v ? [tnum(v.from), tnum(v.to)] : null } catch (e) { o.vt = null }
     if (o.nb && o.nb[1] != null) { try { o.y0 = Math.round(h.priceToY(o.nb[1]) * 10) / 10; o.y1 = Math.round(h.priceToY(o.nb[1] * 1.01) * 10) / 10 } catch (e) { /* */ } }
+    return o
+  }
+  // ⭐ (2026-11-29) THE CHART AS PAINTED, NOT AS MODELLED. The library applies a new view inside its own rAF draw; a read
+  // at any other moment can see a model state no frame drew (a range set in the same task as the data is pending until
+  // the draw; the post-frame message runs behind the app's next task). paint-probe.js calls __paintRead right after the
+  // library drew into a VISIBLE lightweight-charts canvas of a widget: the chart's state is snapshotted there (pt = that
+  // moment) and every sample uses the snapshot. A chart that has not painted since its read began is read live and
+  // marked unpainted (pt null): grade_acts.py never times or compares an unpainted read. Charts not on the board (the
+  // ticker popup's, keyed 'popup' by the probe) are matched by elimination: the registered charts with no widget box.
+  A.painted = {}
+  // (chained: the open probe's own reader, installed at document start, keeps reading)
+  const prevRead = typeof window.__paintRead === 'function' ? window.__paintRead : null
+  window.__paintRead = (w, at) => {
+    if (prevRead) { try { prevRead(w, at) } catch (e) { /* */ } }
+    if (!A.on) return
+    const d = window.__uctChartDebug || {}
+    const ids = d[w] ? [w] : Object.keys(d).filter((id) => !document.querySelector(`[data-widget-id="${CSS.escape(id)}"]`))
+    for (const id of ids) { const o = A.readChart(d[id]); o.pt = Math.round(at * 10) / 10; A.painted[id] = o }
+  }
+  A.read = (id) => {
+    const h = (window.__uctChartDebug || {})[id]
+    if (!h) return null
+    const p = window.__paintProbe ? A.painted[id] : null
+    const o = p ? { ...p } : { ...A.readChart(h), pt: window.__paintProbe ? null : -1 }
     const W = A.front(id)
     o.r = A.rect(W, id)
+    // (2026-11-29, --act-fit=1) THE CANVAS FITS ITS BOX: every visible canvas of the chart, its backing size against its CSS
+    // box x devicePixelRatio. A frame painted with a canvas whose bitmap is still the old size is a stretched (or squashed)
+    // chart; `fit` = [the worst |bitmap - box| over width and height in device px, the canvases read]
+    if (W && A.opts.fit) {
+      let worst = 0, n = 0
+      const dpr = window.devicePixelRatio || 1
+      for (const cv of W.querySelectorAll('canvas')) {
+        if (cv.closest('[inert]')) continue
+        const r = cv.getBoundingClientRect()
+        if (!(r.width > 0 && r.height > 0)) continue
+        n++
+        worst = Math.max(worst, Math.abs(cv.width - Math.round(r.width * dpr)), Math.abs(cv.height - Math.round(r.height * dpr)))
+      }
+      o.fit = [worst, n]
+    }
     if (W) {
       const c = A.cache.get(id)
       let hl = c && live(c.hl) && W.contains(c.hl) ? c.hl : null
@@ -94,6 +136,9 @@ function actLib() {
     A.on = true
     A.ev.length = 0
     A.frames.length = 0
+    // the charts as they stand at the start, settled (the action's base): painted already, nothing pending (pt -1)
+    A.painted = {}
+    for (const id of A.ids()) { const h = (window.__uctChartDebug || {})[id]; if (h) A.painted[id] = { ...A.readChart(h), pt: -1 } }
     let prev = ''
     // the state is read AFTER the frame's own work (a message posted from the frame's callback runs once its rendering
     // is done): the chart applies a new view inside its own frame callback, so a read at the frame's start saw the old
@@ -101,7 +146,22 @@ function actLib() {
     if (A.ch) { try { A.ch.port1.close() } catch (e) { /* */ } }
     const ch = (A.ch = new MessageChannel())
     let pend = null
-    const tick = (t) => { if (!A.on) return; pend = t; ch.port2.postMessage(0); requestAnimationFrame(tick) }
+    // ⭐⭐ (2026-11-29, the wheel's late arrival, traced) ARMED SAMPLING: a page with a frame callback pending at every frame
+    // gets its input aligned to the frame (Chrome's main-thread event queue dispatches it at the next BeginMainFrame; the
+    // browser forwards it at a frame too): a bare lightweight-charts page measured 1-18 ms from a wheel's timeStamp to its
+    // handler, 21-34 ms with one requestAnimationFrame loop beside it, and the rig's sampler IS such a loop. A member's
+    // idle chart has none (chart/adaptiveFrameLoop.js). So with `armed`, the loop runs only from the action's own input
+    // (A.arm, from the capture listeners above) to A.until, and stops between actions (A.take): the input reaches the page
+    // as it reaches a member's, and every frame after it is still sampled.
+    const tick = (t) => {
+      if (!A.on) return
+      if (A.armed && performance.now() > A.until) { A.looping = false; return }
+      pend = t; ch.port2.postMessage(0); requestAnimationFrame(tick)
+    }
+    A.arm = () => {
+      A.until = performance.now() + (A.opts.armMs || 5000)
+      if (!A.looping && A.on) { A.looping = true; requestAnimationFrame(tick) }
+    }
     A.sample = (t) => {
       if (!A.on || t == null) return
       const c = {}
@@ -116,7 +176,9 @@ function actLib() {
     }
     ch.port1.onmessage = () => A.sample(pend)
     A.sample(performance.now())
-    requestAnimationFrame(tick)
+    A.until = A.armed ? 0 : Infinity
+    A.looping = !A.armed
+    if (!A.armed) requestAnimationFrame(tick)
     return true
   }
   A.stop = () => { A.on = false; return true }
@@ -124,6 +186,7 @@ function actLib() {
   A.mark = () => { if (A.sample) A.sample(performance.now()); return Math.round(performance.now() * 10) / 10 }
   // everything recorded since the previous take: the frame in force at `from` is the base
   A.take = (from) => {
+    if (A.armed) A.until = 0   // the loop stops at its next frame; the next action's input starts it again
     const fr = A.frames.splice(0)
     const pre = fr.filter((f) => f.n < from)
     const base = pre.length ? pre[pre.length - 1] : A.prevLast || null
@@ -208,26 +271,46 @@ function extraModal() {
 // every chart handle's state, from the navigation's start (performance.now() 0)
 function openProbe() {
   if (window.top !== window || window.__openProbe) return
-  const O = (window.__openProbe = { frames: [], done: false })
+  const O = (window.__openProbe = { frames: [], done: false, painted: {} })
   const tn = (t) => (t == null ? null : typeof t === 'number' ? t : typeof t === 'string' ? Date.parse(t) / 1000 : t.year ? Date.UTC(t.year, t.month - 1, t.day) / 1000 : null)
+  const readChart = (h) => {
+    const o = {}
+    try { const lr = h.visibleRange(); o.lr = lr ? [Math.round(lr.from * 100) / 100, Math.round(lr.to * 100) / 100] : null } catch (e) { o.lr = null }
+    try { const nb = h.newestBar(); o.nb = nb ? [tn(nb.time), nb.close] : null } catch (e) { o.nb = null }
+    try { o.ni = h.newestIndex() } catch (e) { o.ni = null }
+    try { const v = h.visibleTimeRange(); o.vt = v ? [tn(v.from), tn(v.to)] : null } catch (e) { o.vt = null }
+    if (o.nb && o.nb[1] != null) { try { o.y0 = Math.round(h.priceToY(o.nb[1]) * 10) / 10; o.y1 = Math.round(h.priceToY(o.nb[1] * 1.01) * 10) / 10 } catch (e) { /* */ } }
+    return o
+  }
   let prev = ''
-  const tick = (t) => {
+  // ⭐ (2026-11-29) A CHART'S STATE IS RECORDED AS IT WAS PAINTED (paint-probe.js `__paintRead`): right after the library's
+  // own draw into that chart's visible canvas. ⛔ Never read from this probe's rAF callback: it runs before the library's
+  // in the same frame, and saw the default 66-bar view of a chart whose framed range was set in the same task as its
+  // data and applied at the draw (every chart, every open: a VISIBLE_CHANGE no member ever saw). Without the paint probe
+  // (no --pixels) the state is read live and marked unpainted (pt null): the grader does not time or compare it.
+  const record = (t, n) => {
     const c = {}
     const d = window.__uctChartDebug || {}
+    const live = !window.__paintProbe
     for (const id of Object.keys(d)) {
-      const h = d[id]
-      const o = {}
-      try { const lr = h.visibleRange(); o.lr = lr ? [Math.round(lr.from * 100) / 100, Math.round(lr.to * 100) / 100] : null } catch (e) { o.lr = null }
-      try { const nb = h.newestBar(); o.nb = nb ? [tn(nb.time), nb.close] : null } catch (e) { o.nb = null }
-      try { o.ni = h.newestIndex() } catch (e) { o.ni = null }
-      try { const v = h.visibleTimeRange(); o.vt = v ? [tn(v.from), tn(v.to)] : null } catch (e) { o.vt = null }
-      if (o.nb && o.nb[1] != null) { try { o.y0 = Math.round(h.priceToY(o.nb[1]) * 10) / 10; o.y1 = Math.round(h.priceToY(o.nb[1] * 1.01) * 10) / 10 } catch (e) { /* */ } }
-      c[id] = o
+      if (live) { const o = readChart(d[id]); o.pt = null; c[id] = o } else if (O.painted[id]) c[id] = O.painted[id]
     }
     const widgets = document.querySelectorAll('[data-board-current] [data-widget-id], [data-widget-id]').length
     const j = JSON.stringify(c)
-    const n = performance.now()
     if (j !== prev) { if (O.frames.length < 6000) O.frames.push({ t: Math.round(t * 10) / 10, n: Math.round(n * 10) / 10, c, widgets }); prev = j; O.lastChange = n }
+    return c
+  }
+  window.__paintRead = (w, at) => {
+    const d = window.__uctChartDebug || {}
+    if (!d[w] || O.done) return
+    const o = readChart(d[w])
+    o.pt = Math.round(at * 10) / 10
+    O.painted[w] = o
+    record(at, at)
+  }
+  const tick = (t) => {
+    const n = performance.now()
+    const c = record(t, n)
     if (n < 45000 && !(O.lastChange && n - O.lastChange > 6000 && Object.keys(c).length && Object.values(c).every((o) => o.nb))) requestAnimationFrame(tick)
     else O.done = true
   }
@@ -281,10 +364,40 @@ export async function runActs(ctx) {
   const DW = Number(arg('act-dwell', '0')) || null
   const SYMS = Math.max(1, Number(arg('act-syms', '1')))
   const PROF = new Set(String(arg('cpuprofile', '')).split(',').filter(Boolean).map(Number))
+  // --act-trace=i,j (2026-11-28, the wheel/drag input delay): a Chromium trace of those actions (from just before the input
+  // to the end of the dwell; input + latencyInfo + scheduler + frames), beside the record as <out>.act<i>.trace.json, with
+  // `traceAlign`: the performance.now() of a user-timing mark '__actAlign' in the trace (trace time onto page time)
+  const TRACE = new Set(String(arg('act-trace', '')).split(',').filter(Boolean).map(Number))
+  const TRACE_CATS = ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'disabled-by-default-devtools.timeline.frame',
+    'toplevel', 'v8.execute', 'blink.user_timing', 'latencyInfo', 'input', 'benchmark', 'blink', 'cc', 'viz', 'gpu', 'scheduler',
+    'renderer.scheduler', 'disabled-by-default-input', 'disabled-by-default-latencyInfo',
+    ...(arg('act-trace-stacks', '') === '1' ? ['disabled-by-default-devtools.timeline.stack'] : [])]
+  let traceSink = null
+  const traceStart = async () => {
+    if (!traceSink) {
+      traceSink = { on: false, events: [], done: null }
+      c.on((m) => { if (!traceSink.on) return; if (m.method === 'Tracing.dataCollected') { for (const e of m.params.value) traceSink.events.push(e) } else if (m.method === 'Tracing.tracingComplete') { traceSink.on = false; if (traceSink.done) traceSink.done() } })
+    }
+    traceSink.events = []; traceSink.on = true; traceSink.done = null
+    await c.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible', includedCategories: TRACE_CATS } })
+    await sleep(50)
+    return run(`(()=>{const t=performance.now();performance.mark('__actAlign');return t})()`)
+  }
+  const traceStop = async (i) => {
+    const fin = new Promise((r) => { traceSink.done = r })
+    await c.send('Tracing.end')
+    await Promise.race([fin, sleep(30000)])
+    traceSink.on = false
+    writeFileSync(OUT.replace(/\.json$/, '') + `.act${i}.trace.json`, JSON.stringify({ traceEvents: traceSink.events }))
+    traceSink.events = []
+  }
   const ids = ['flip-chart', ...(ctx.tf2 ? ['flip-chart-2'] : [])]
   const acts = []
-  out.acts = { kind, n: 0, file: OUT.replace(/\.json$/, '') + '.act.json' }
-  await run(`(${actLib.toString()})()`)
+  // (2026-11-29) armed sampling for the input-driven kinds (actLib `A.arm`); live ticks, a background return and a first open
+  // have no input of their own and keep the always-on loop. --act-armed=0: the always-on loop everywhere (as before).
+  const ARMED = !['live', 'bg', 'open'].includes(kind) && arg('act-armed', '1') !== '0'
+  out.acts = { kind, n: 0, file: OUT.replace(/\.json$/, '') + '.act.json', armed: ARMED }
+  await run(`(${actLib.toString()})(${ARMED}, ${kind === 'hover'})`)
   // the switch passes' per-frame sampler would read every chart on every frame of these passes too: off
   await run('(()=>{if(window.__flip)window.__flip.on=false;return true})()')
   const flush = () => { writeFileSync(out.acts.file, JSON.stringify(acts)); out.acts.n = acts.length; save() }
@@ -310,13 +423,16 @@ export async function runActs(ctx) {
     const i = ai++
     const prof = PROF.has(i)
     if (prof) { await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 100 }); await c.send('Profiler.start') }
+    const traced = TRACE.has(i)
+    const traceAlign = traced ? await traceStart() : null
     const from = await run('window.__act.mark()')
     const info = await doInput()
     if (prof) { await sleep(1500); const { profile } = await c.send('Profiler.stop'); writeFileSync(OUT.replace(/\.json$/, '') + `.act${i}.cpuprofile`, JSON.stringify(profile)); await sleep(Math.max(0, dwell - 1500)) } else await sleep(dwell)
+    if (traced) await traceStop(i)
     const got = await run(`window.__act.take(${from})`)
     // --act-shot=1 (debugging a driver): what the page shows at the end of each action's dwell
     if (arg('act-shot', '') === '1') { try { const { data } = await c.send('Page.captureScreenshot', { format: 'png' }); writeFileSync(OUT.replace(/\.json$/, '') + `.act${i}.png`, Buffer.from(data, 'base64')) } catch { /* none */ } }
-    const rec = { i, kind, sub, from, ...(info && typeof info === 'object' ? { info } : {}), ...extra, ...got, ...(prof ? { profiled: true } : {}), deep: deep && deep.earliest != null ? deep.earliest : null }
+    const rec = { i, kind, sub, from, ...(info && typeof info === 'object' ? { info } : {}), ...extra, ...got, ...(prof ? { profiled: true } : {}), ...(traced ? { traced: true, traceAlign } : {}), deep: deep && deep.earliest != null ? deep.earliest : null }
     acts.push(rec)
     flush()
     return rec
@@ -454,7 +570,7 @@ export async function runActs(ctx) {
     await c.send('Page.reload', {})
     for (let k = 0; k < 120; k++) { await sleep(500); if (await run(`!!(window.__uctChartDebug&&window.__uctChartDebug['flip-chart']&&window.__uctChartDebug['flip-chart'].newestBar())&&(document.querySelector('[data-board-current]')||document).querySelectorAll('[data-watch-sym]').length>0`).catch(() => false)) break }
     await sleep(4000)
-    await run(`(${actLib.toString()})()`)
+    await run(`(${actLib.toString()})(${ARMED}, ${kind === 'hover'})`)
     await run('(()=>{if(window.__flip)window.__flip.on=false;return true})()')
     await run(`window.__act.start(${JSON.stringify({ ids })})`)
     await run(call(extraRows))
@@ -502,7 +618,7 @@ export async function runActs(ctx) {
       await sleep(400)
     }
   } else if (kind === 'resize') {
-    await run(`window.__act.start(${JSON.stringify({ ids })})`)
+    await run(`window.__act.start(${JSON.stringify({ ids, fit: arg('act-fit', '') === '1' })})`)
     // the edge between the chart and its neighbour: the merged seam, else the chart's own right-edge handle (the board's
     // custom handles, `widget.resize.e`: the neighbour shrinks live), else its corner
     const findEdge = async () => { let e = await elAt('[data-guide="workspace.seam"][aria-orientation="vertical"]', null, null)
@@ -590,7 +706,7 @@ export async function runActs(ctx) {
       if (links.length) break
       await c.send('Page.navigate', { url: ctx.base + path })
       await sleep(9000)
-      await run(`(${actLib.toString()})()`)
+      await run(`(${actLib.toString()})(${ARMED}, ${kind === 'hover'})`)
       await run(`window.__act.start(${JSON.stringify({ allIds: true })})`)
       await run(call(extraModal))
       links = await run(`[...document.querySelectorAll('[data-testid^="ticker-"]')].filter(e=>e.getBoundingClientRect().width>0&&!e.closest('[inert]')).map(e=>e.getAttribute('data-testid').slice(7)).slice(0,40)`)

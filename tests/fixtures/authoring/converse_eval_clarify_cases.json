@@ -12,22 +12,6 @@
    "turns": [
     {
      "words": "Add a moving average",
-     "model_expected": false,
-     "expect": {
-      "kind": "clarify",
-      "max_model_calls": 0
-     }
-    },
-    {
-     "words": "Exponential (EMA)",
-     "model_expected": false,
-     "expect": {
-      "kind": "clarify",
-      "max_model_calls": 0
-     }
-    },
-    {
-     "words": "50",
      "expect": {
       "kind": "change",
       "outputs": [
@@ -35,7 +19,7 @@
         "type": "series",
         "tree": {
          "type": "call",
-         "name": "ema",
+         "name": "sma",
          "args": [
           {
            "type": "series",
@@ -49,7 +33,11 @@
         }
        }
       ],
-      "max_model_calls": 1
+      "max_model_calls": 1,
+      "says": [
+       "Using a simple average, UCT's standard",
+       "Using 50 bars, UCT's standard length"
+      ]
      }
     }
    ]
@@ -60,14 +48,6 @@
    "turns": [
     {
      "words": "Add a 200 day moving average",
-     "model_expected": false,
-     "expect": {
-      "kind": "clarify",
-      "max_model_calls": 0
-     }
-    },
-    {
-     "words": "Simple (SMA)",
      "expect": {
       "kind": "change",
       "outputs": [
@@ -89,7 +69,10 @@
         }
        }
       ],
-      "max_model_calls": 1
+      "max_model_calls": 1,
+      "says": [
+       "Using a simple average, UCT's standard"
+      ]
      }
     }
    ]
@@ -100,14 +83,6 @@
    "turns": [
     {
      "words": "Add an EMA",
-     "model_expected": false,
-     "expect": {
-      "kind": "clarify",
-      "max_model_calls": 0
-     }
-    },
-    {
-     "words": "20",
      "expect": {
       "kind": "change",
       "outputs": [
@@ -123,13 +98,16 @@
           },
           {
            "type": "num",
-           "value": 20
+           "value": 50
           }
          ]
         }
        }
       ],
-      "max_model_calls": 1
+      "max_model_calls": 1,
+      "says": [
+       "Using 50 bars, UCT's standard length"
+      ]
      }
     }
    ]
@@ -140,14 +118,6 @@
    "turns": [
     {
      "words": "Mark where price crosses above the 50 day EMA",
-     "model_expected": false,
-     "expect": {
-      "kind": "clarify",
-      "max_model_calls": 0
-     }
-    },
-    {
-     "words": "When the bar closes across it",
      "expect": {
       "kind": "change",
       "outputs": [
@@ -179,7 +149,10 @@
         }
        }
       ],
-      "max_model_calls": 1
+      "max_model_calls": 1,
+      "says": [
+       "A cross counts when the bar closes across it, UCT's standard"
+      ]
      }
     }
    ]
@@ -190,14 +163,6 @@
    "turns": [
     {
      "words": "Add DMI",
-     "model_expected": false,
-     "expect": {
-      "kind": "clarify",
-      "max_model_calls": 0
-     }
-    },
-    {
-     "words": "Directional Movement Index (+DI, -DI, ADX)",
      "expect": {
       "kind": "change",
       "outputs": [
@@ -227,7 +192,10 @@
         }
        }
       ],
-      "max_model_calls": 1
+      "max_model_calls": 1,
+      "says": [
+       "the usual meaning"
+      ]
      }
     }
    ]
@@ -478,14 +446,6 @@
    "turns": [
     {
      "words": "Show relative strength",
-     "model_expected": false,
-     "expect": {
-      "kind": "clarify",
-      "max_model_calls": 0
-     }
-    },
-    {
-     "words": "S&P 500 (SPY)",
      "expect": {
       "kind": "change",
       "outputs": [
@@ -513,7 +473,10 @@
         }
        }
       ],
-      "max_model_calls": 1
+      "max_model_calls": 1,
+      "says": [
+       "Comparing with SPY, UCT's standard benchmark"
+      ]
      }
     }
    ]
@@ -524,14 +487,6 @@
    "turns": [
     {
      "words": "Mark breakouts",
-     "model_expected": false,
-     "expect": {
-      "kind": "clarify",
-      "max_model_calls": 0
-     }
-    },
-    {
-     "words": "50",
      "expect": {
       "kind": "change",
       "outputs": [
@@ -559,7 +514,7 @@
               },
               {
                "type": "num",
-               "value": 50
+               "value": 252
               }
              ]
             }
@@ -569,7 +524,10 @@
         }
        }
       ],
-      "max_model_calls": 1
+      "max_model_calls": 1,
+      "says": [
+       "UCT's standard for a new high"
+      ]
      }
     }
    ]
@@ -580,14 +538,6 @@
    "turns": [
     {
      "words": "Add the Stochastic",
-     "model_expected": false,
-     "expect": {
-      "kind": "clarify",
-      "max_model_calls": 0
-     }
-    },
-    {
-     "words": "Fast Stochastic (14, 1, 3)",
      "expect": {
       "kind": "change",
       "max_model_calls": 1,
@@ -622,7 +572,7 @@
           },
           {
            "type": "num",
-           "value": 1
+           "value": 3
           }
          ]
         }
@@ -661,7 +611,7 @@
             },
             {
              "type": "num",
-             "value": 1
+             "value": 3
             }
            ]
           },
@@ -672,6 +622,9 @@
          ]
         }
        }
+      ],
+      "says": [
+       "UCT's standard"
       ]
      }
     }
