@@ -3,7 +3,8 @@ import useRealtimeBarPrices, { pickFreshPrice } from '../../../hooks/useRealtime
 import { useWorkspace } from '../WorkspaceContext'
 import styles from '../ChartsWorkspace.module.css'
 import FixedFigures, { SizerText } from './FixedFigures'
-import { stickyShape } from './fixedFiguresShape'
+import { rememberedShape, stickyShape } from './fixedFiguresShape'
+import { sessionState } from '../../../lib/marketClock/marketClock'
 
 /**
  * Live day gain ($ + %) shown big beside the ticker, split into TWO readouts:
@@ -27,7 +28,8 @@ import { stickyShape } from './fixedFiguresShape'
  */
 // splitPct (the /charts integrated header only): render the % half in its own spans so the
 // header can drop the brackets and dim it. Off = the original single-text markup.
-export default function ChartDayGain({ sym, upOverride = null, downOverride = null, splitPct = false }) {
+// `now` (tests only): the market clock's time, a function
+export default function ChartDayGain({ sym, upOverride = null, downOverride = null, splitPct = false, now = null }) {
   const { chartsTheme } = useWorkspace()
   // User-chosen up/down colors (Chart Settings → Header); each falls back to the
   // theme's built-in green/red when unset.
@@ -85,38 +87,61 @@ export default function ChartDayGain({ sym, upOverride = null, downOverride = nu
 
   const hasReg = regAbs != null && regPct != null
   const hasExt = extAbs != null && extPct != null
-  // ⛔ (2026-11-29, rig 46313061437) NO room is reserved before the first quote: an empty reserved readout on a chart whose
-  // quote never came made the one-row header take a ladder step after the paint (the timeframe strip moved -104 px, on
-  // B only). Nothing before the quote, as before; once it is in, its width is reserved and sticky.
-  if (!hasReg && !hasExt) return null
-
   const regUp = (regPct ?? 0) >= 0
   const extUp = (extPct ?? 0) >= 0
   // ⭐ (2026-11-29, zero shifts) THE REGULAR NUMBER'S WIDTH IS RESERVED. Tabular figures alone keep a digit's width, not the
   // readout's: a sign flip, a wider magnitude, or the quote ARRIVING after the paint moved everything after it in the row
   // (the timeframe strip, the stats: rig 46308953737). So the readout always lays out at least as wide as its widest
-  // like-shaped value (`fixedFigures`: '+', every digit 0, at least two integer digits), sticky per symbol.
+  // like-shaped value (`fixedFigures`: '+', every digit 0), sticky per symbol and remembered on the device.
   const regText = (a, p, up) => (splitPct
     ? <>{up ? '+' : ''}{a}<span data-dg-pct=""> <span data-dg-paren="">(</span>{up ? '+' : ''}{p}%<span data-dg-paren="">)</span></span></>
     : <>{up ? '+' : ''}{a} ({up ? '+' : ''}{p}%)</>)
   // the sizer in the same markup, but drawn from attributes (SizerText): no text of its own in the readout
   const sizerOf = (a, p) => (splitPct
-    ? <><SizerText t={`+${a}`} /><span data-dg-pct=""><SizerText t={` (+${p}%)`} /></span></>
+    ? <><SizerText t={`+${a}`} /><span data-dg-pct=""><SizerText t={`(+${p}%)`} /></span></>
     : <SizerText t={`+${a} (+${p}%)`} />)
-  const regSizer = sizerOf(stickyShape(`${sym}|abs`, hasReg ? regAbs : 0), stickyShape(`${sym}|pct`, hasReg ? regPct : 0))
+  // ⭐ (2026-11-29, reserve-for-fit; the lead, rig 46316744763) BEFORE A QUOTE, ITS ROOM IS LAID OUT, empty and hidden, at
+  // the shape this symbol's readout last had on this device (`rememberedShape`, '0.00' the first time): the one-row
+  // header decides its fit with it before the paint, and the quote landing in the same shape changes nothing. A quote
+  // that never comes leaves the room empty, which is not a jump. The extended-hours pill is reserved the same way
+  // whenever the MARKET CLOCK says pre- or post-market (its quote can come later than the regular one).
+  // ⛔ (review of #3327) the UNION of the quote's session and the MARKET CLOCK: a hand-over from one to the other flipped
+  // the room at 09:30 and 16:00 whenever the feed lagged the clock. The room goes only when BOTH say regular / closed.
+  let clockSession = null
+  try { clockSession = sessionState(now ? now() : new Date()).session } catch { clockSession = null }
+  const clockExt = clockSession === 'pre' || clockSession === 'post'
+  const extExpected = isPre || isPost || clockExt
+  const clock = isPre ? 'pre' : isPost ? 'post' : clockSession
+  const regSizer = hasReg
+    ? sizerOf(stickyShape(`${sym}|abs`, regAbs), stickyShape(`${sym}|pct`, regPct))
+    : sizerOf(rememberedShape(`${sym}|abs`), rememberedShape(`${sym}|pct`))
+  const extA = hasExt ? stickyShape(`${sym}|extAbs`, extAbs) : rememberedShape(`${sym}|extAbs`)
+  const extP = hasExt ? stickyShape(`${sym}|extPct`, extPct) : rememberedShape(`${sym}|extPct`)
+  const extSizer = <SizerText t={`+${extA} (+${extP}%)`} />
   return (
     <span className={styles.chartDayGainWrap}>
-      {hasReg && (
+      {hasReg ? (
         <span className={styles.chartDayGain} data-day-gain={regUp ? 'up' : 'down'} style={{ color: regUp ? upColor : downColor }}>
           <FixedFigures sizer={regSizer}>{regText(regAbs.toFixed(2), regPct.toFixed(2), regUp)}</FixedFigures>
+        </span>
+      ) : (
+        <span className={styles.chartDayGain} data-day-gain-pending="" aria-hidden="true">
+          <FixedFigures sizer={regSizer}>{null}</FixedFigures>
         </span>
       )}
       {hasExt && (
         <span className={styles.chartDayGainExt} data-day-gain={extUp ? 'up' : 'down'} style={{ color: extUp ? upColor : downColor }}>
           <span className={styles.chartDayGainExtLabel}>{extLabel}</span>
-          <FixedFigures sizer={<SizerText t={`+${stickyShape(`${sym}|extAbs`, extAbs)} (+${stickyShape(`${sym}|extPct`, extPct)}%)`} />}>
+          <FixedFigures sizer={extSizer}>
             {extUp ? '+' : ''}{extAbs.toFixed(2)} ({extUp ? '+' : ''}{extPct.toFixed(2)}%)
           </FixedFigures>
+        </span>
+      )}
+      {!hasExt && extExpected && (
+        // the pill's room, hidden whole (its shaded box too): laid out, never seen until its quote fills it
+        <span className={styles.chartDayGainExt} data-day-gain-pending="" aria-hidden="true" style={{ visibility: 'hidden' }}>
+          <span className={styles.chartDayGainExtLabel}>{clock === 'pre' ? 'Pre' : 'Post'}</span>
+          <FixedFigures sizer={extSizer}>{null}</FixedFigures>
         </span>
       )}
     </span>
