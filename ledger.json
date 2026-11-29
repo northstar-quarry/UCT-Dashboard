@@ -15302,6 +15302,36 @@
     "JRVR",
     "TXMD"
    ]
+  },
+  {
+   "id": "cloud/46215970900-1/COV-def-dd-arrows",
+   "at": "2026-11-29T02:28:53+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GLXG",
+    "ONCY",
+    "PAXG",
+    "HLXC",
+    "ISNR",
+    "FEAM",
+    "PHUN",
+    "TLSI",
+    "VERU",
+    "SPRC",
+    "HVT-A",
+    "SXTC",
+    "NPT"
+   ]
+  },
+  {
+   "id": "cloud/46215970900-1/COV-def-tabs",
+   "at": "2026-11-29T02:28:53+00:00",
+   "source": "cloud",
+   "tickers": [
+    "HUMA",
+    "IBG",
+    "PBHC"
+   ]
   }
  ]
 }
