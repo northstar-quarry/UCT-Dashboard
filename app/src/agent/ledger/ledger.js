@@ -30,6 +30,8 @@ const state = {
   depth: 0,            // nested opens (an entry inside an entry: a pending-task pick that calls send)
   rows: [],            // newest last, ≤ KEEP
   orphans: 0,          // pushes / records while NO row was open (the route census requires 0)
+  spill: 0,            // the same, from a turn whose row a reset abandoned (census only)
+  abandoned: new Set(),
   orphanKinds: {},
   annotateDropped: 0,
   timings: [],         // the ledger's own µs per closed row (the < 2 ms p95 budget; the census report reads it)  // facts annotate() dropped (not a listed key / not a closed value): AUDIT rev 3
@@ -207,6 +209,10 @@ function purge() {
 /** The row a funnel event lands on: a late event's row this tick, else the open row. */
 const target = () => (state.lateTarget ? rowById(state.lateTarget) : state.open)
 function orphan(what) {
+  // (census only) an event of a turn whose row a reset ABANDONED (a test that ended while its turn still ran) is spill — that
+  // turn's row is gone, so it cannot be attributed — never counted as an orphan of the ledger
+  const tid = currentTurnId()
+  if (tid && state.abandoned.has(tid)) { state.spill += 1; return }
   state.orphans += 1
   state.orphanKinds[what] = (state.orphanKinds[what] || 0) + 1
 }
@@ -571,9 +577,11 @@ export function ledgerEntry(entry, fn, { busy = null, voidReturn = false } = {})
 
 // ── census access (tests, the shadow report, the harness) ────────────────────────────────────────────────────────
 export function ledgerCensus() {
-  return { orphans: state.orphans, orphanKinds: { ...state.orphanKinds }, unmapped: state.unmapped, annotateDropped: state.annotateDropped, timings: [...state.timings], open: !!state.open, rows: state.rows.map(exportRow) }
+  return { orphans: state.orphans, orphanKinds: { ...state.orphanKinds }, unmapped: state.unmapped, annotateDropped: state.annotateDropped, timings: [...state.timings], spill: state.spill, open: !!state.open, rows: state.rows.map(exportRow) }
 }
 export function _resetLedger() {
+  if (state.open) { state.abandoned.add(state.open.id); if (state.abandoned.size > 500) state.abandoned.clear() }
+  state.spill = 0
   state.open = null; state.depth = 0; state.rows = []; state.orphans = 0; state.orphanKinds = {}; state.unmapped = 0; state.annotateDropped = 0; state.timings = []; state.lateTarget = null
   texts.clear()
 }
