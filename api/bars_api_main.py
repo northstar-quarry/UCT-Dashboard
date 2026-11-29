@@ -486,6 +486,16 @@ def _build_app() -> FastAPI:
     def ready():
         return {"ready": True, "service": "bars-api", "pending": [], "warm": _warm_state()}   # observability only
 
+    # ⭐ S1 (2026-11-29): WHO reads the public data routes. Shadow by default: counted, never refused; enforced only
+    # with BARS_TIER_GATE=enforce AND the edge's origin secret configured (it fails OPEN without it, so the
+    # 2026-09-13 outage above cannot repeat). api/services/tier_origin_gate.py has the whole story.
+    from api.services import tier_origin_gate
+    tier_origin_gate.install(app)
+
+    @app.get("/api/tier-gate/stats")
+    def tier_gate_stats(_svc: dict = Depends(require_bars_service)):
+        return tier_origin_gate.stats()
+
     @app.get("/api/coverage")
     def coverage(_svc: dict = Depends(require_bars_service)):
         # Ground-truth universe warmth: how many tickers this tier holds per TF +
