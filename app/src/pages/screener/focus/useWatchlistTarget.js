@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import useSWR, { useSWRConfig } from 'swr'
+import { writeListIntoCaches, addItemInCaches } from '../../../lib/watchlistCache'
 
 const KEY = 'uct.screener.watchlistTarget'
 // ⭐ The SAME key the app shell reads (hooks/useUserTickerSet.js, mounted by LogoPrewarm at the
@@ -68,6 +69,7 @@ export default function useWatchlistTarget() {
       })
       const row = r.ok ? await r.json() : null
       if (!row || row.id == null) return { message: `"${PICKS_NAME}" could not be created, so ${sym} was not added.` }
+      writeListIntoCaches(row)   // (2026-11-28) in every cached read of the lists at once (lib/watchlistCache)
       return { list: { id: row.id, name: row.name || PICKS_NAME }, created: true }
     } catch {
       return { message: `"${PICKS_NAME}" could not be created: the server could not be reached.` }
@@ -97,6 +99,7 @@ export default function useWatchlistTarget() {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sym, notes: '' }),
       })
       if (!r.ok) return { ok: false, message: created ? `Created "${list.name}", but ${sym} was not added to it.` : `${sym} was not added to ${list.name}.` }
+      try { const item = await r.clone().json(); if (item && item.id) addItemInCaches(list.id, item) } catch { /* a revalidation reads it */ }
       if (created) return { ok: true, created: true, message: `Created a watchlist "${list.name}" and added ${sym} to it` }
       return { ok: true, message: `Added ${sym} to ${list.name}` }
     } catch {

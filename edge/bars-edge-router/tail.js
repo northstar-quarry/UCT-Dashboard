@@ -35,6 +35,8 @@
  *   share a copy only when they send the same parameters (and no `warm=1`).
  */
 
+import { stitch, closedHalf, withoutSplitFields } from "./tail_split.js";
+
 export const TAIL_ENTRY = "BarsTail";
 export const TAIL_ORIGIN = "https://bars-tail.internal";
 export const BARS_TIER_ORIGIN = "https://bars-api-production-1052.up.railway.app";
@@ -84,6 +86,9 @@ export async function isDeliberateTierShed(r) {
 }
 
 const ALLOWED_PARAMS = new Set(["tf", "bars", "since", "to", "session"]);
+/** Asked by the gateway itself, never by a client (tail_split.js): `split=1` (the full answer + `complete_t`) and
+ *  `after=<t>` (its tail half). Accepted only by the entrypoint, which no client can reach. */
+const INTERNAL_PARAMS = new Set(["split", "after"]);
 const PATH_RE = /^\/api\/bars\/([^\/?#]+)$/;
 const PARAM_VALUE_RE = /^[A-Za-z0-9._:-]{0,40}$/;
 // Headers of the tier's answer the copy must not carry: per-request, per-connection or encoding facts.
@@ -93,7 +98,7 @@ const DROP_HEADERS = ["set-cookie", "cache-control", "pragma", "content-length",
   "x-tail-pass", "x-tail-filled", "x-tail-ttl", "x-tail-tier-failed", "x-tail-age-ms"];
 
 /** The copy's TTL and canonical path for a request, or null when the request is not cacheable. */
-export function tailCachePlan(url, method = "GET") {
+export function tailCachePlan(url, method = "GET", { internal = false } = {}) {
   if (String(method).toUpperCase() !== "GET") return null;
   const u = url instanceof URL ? url : new URL(url);
   const m = PATH_RE.exec(u.pathname);
@@ -104,7 +109,8 @@ export function tailCachePlan(url, method = "GET") {
   const seen = new Set();
   const pairs = [];
   for (const [k, v] of u.searchParams) {
-    if (!ALLOWED_PARAMS.has(k) || seen.has(k) || !PARAM_VALUE_RE.test(v)) return null;
+    const allowed = ALLOWED_PARAMS.has(k) || (internal && INTERNAL_PARAMS.has(k));
+    if (!allowed || seen.has(k) || !PARAM_VALUE_RE.test(v)) return null;
     seen.add(k);
     pairs.push([k, v]);
   }
@@ -122,7 +128,9 @@ export function tailAnswerCacheable(status, headers, body) {
   if (headers.get("set-cookie") || headers.get("retry-after")) return false;
   if (!String(headers.get("content-type") || "").toLowerCase().startsWith("application/json")) return false;
   if (!body || typeof body !== "object" || Array.isArray(body)) return false;
-  if (!Array.isArray(body.bars) || body.bars.length === 0) return false;
+  // a TAIL HALF (`after=`) may hold no rows (nothing after the closed half yet); every other answer must hold bars
+  const tailHalf = body.after != null && Number.isInteger(body.window_len) && body.window_len > 0;
+  if (!Array.isArray(body.bars) || (body.bars.length === 0 && !tailHalf)) return false;
   if (body.no_data || body.error || body.warming) return false;
   if (body.tail_status === "unverified") return false;
   return true;
@@ -149,7 +157,7 @@ function pass(status, headers, body) {
  */
 export async function serveTail(request, env, { fetchImpl = fetch, now = () => Date.now(),
                                                   timeoutMs = TAIL_TIER_TIMEOUT_MS } = {}) {
-  const plan = tailCachePlan(new URL(request.url), request.method);
+  const plan = tailCachePlan(new URL(request.url), request.method, { internal: true });
   if (!plan) return pass(404, { "content-type": "application/json" }, '{"error":"not_cacheable"}');
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), timeoutMs);
@@ -190,13 +198,18 @@ export async function serveTail(request, env, { fetchImpl = fetch, now = () => D
  * The gateway half (worker.js, AFTER the entitlement check): the shared copy for `url`, or null to take the
  * old path. `entitled` must already be proven; `breakerOpen` skips the copy while the tier is failing.
  */
-export async function readTail(url, { env, ctx, entitled, breakerOpen = false, now = () => Date.now() } = {}) {
+export async function readTail(url, { env, ctx, entitled, breakerOpen = false, now = () => Date.now(),
+                                       cache = defaultCache() } = {}) {
   if (entitled !== true || breakerOpen) return null;
   if (env && env.TAIL_CACHE === "0") return null;
   const entry = ctx && ctx.exports && ctx.exports[TAIL_ENTRY];
   if (!entry || typeof entry.fetch !== "function") return null;
   const plan = tailCachePlan(url, "GET");
   if (!plan) return null;
+  if (env && env.TAIL_SPLIT === "1" && splitEligible(url)) {
+    const out = await readSplit(url, plan, { entry, ctx, now, cache });
+    if (out !== undefined) return out;      // undefined: the split could not answer; the whole-answer copy below does
+  }
   const t0 = now();
   let r;
   try {
@@ -224,4 +237,139 @@ export async function readTail(url, { env, ctx, entitled, breakerOpen = false, n
     h.set("x-tail-age-ms", String(Math.max(0, t0 - filled)));
   }
   return new Response(r.body, { status: r.status, headers: h });
+}
+
+
+// ── THE SPLIT (zero-network F, 2026-11-29): the closed half kept for long, the tail half for the TTL ─────────────
+// tail_split.js has the rules; api/services/bars_tail_split.py is the tier's half. Off unless `env.TAIL_SPLIT === "1"`.
+//   1. this data center's closed half for the path (Cache API, written only here, read only after the entitlement
+//      check; keyed by the client's canonical path, never by a cookie)
+//   2. present: the TAIL half through the shared copy, `after=<its complete_t>`: every member of this data center
+//      shares one tail read per TTL. A bar that closed since the closed half was kept simply arrives IN the tail half
+//      (final rows and all), so the answer is current at every close without the key having to move; the closed
+//      half moves forward in steps of CLOSED_STEP_ROWS.
+//      Stitched: the full answer. Refused: step 3.
+//   3. absent or refused: the full answer through the shared copy with `split=1`; the member gets it without
+//      `complete_t`, and its closed half is kept for the next read.
+// Every answer a member gets is EITHER the tier's full answer (step 3) OR provably equal to it (step 2): never a
+// stripped half, and never older than its TTL (the same freshness check as the whole-answer copy).
+
+export const CLOSED_KEY_PATH = "/api/bars/__edge_closed__";
+/** How long this data center keeps a closed half (s). It is never WRONG with age (stitch proves it against the tier's
+ *  current identity and contract); an old one only makes the tail half longer, and each stitch refreshes it. */
+export const CLOSED_TTL_S = 6 * 3600;
+/** The tail half may grow this many rows past the closed half before the closed half is moved forward. */
+export const CLOSED_STEP_ROWS = 8;
+const CLIENT_DROP = ["content-length", "content-encoding", "x-tail-pass", "x-tail-filled", "x-tail-ttl"];
+
+function defaultCache() {
+  try { return typeof caches !== "undefined" && caches.default ? caches.default : null; } catch (_e) { return null; }
+}
+
+/** The timeframes a read may be split on: INTRADAY only (review of #3161, M1). W/M's newest periods are derived on
+ *  read from the stored DAILY rows (#3001 `_wm_overlay`) while their identity is W/M's own `history_rev`, so a daily
+ *  correction inside a derived period would leave a W/M closed half "valid" and stale for up to CLOSED_TTL_S. D/W/M
+ *  keep the whole-answer copy (the gain is intraday anyway). A missing `tf` is D. */
+export const SPLIT_TFS = new Set(["1", "5", "15", "30", "60"]);
+
+/** Only an ordinary INTRADAY full read is split: no `since=` delta, no `to=` replay, no D/W/M. */
+export function splitEligible(url) {
+  const u = url instanceof URL ? url : new URL(url);
+  return SPLIT_TFS.has(u.searchParams.get("tf") || "D") && !u.searchParams.get("since") && !u.searchParams.get("to");
+}
+
+/** The closed half's Cache API key: on the internal host (never the zone's), so no zone request or same-zone fetch
+ *  could ever match it. */
+function closedKey(_url, plan) {
+  return `${TAIL_ORIGIN}${CLOSED_KEY_PATH}${plan.path}`;
+}
+
+async function readClosed(cache, key) {
+  if (!cache) return null;
+  try {
+    const hit = await cache.match(key);
+    return hit ? await hit.json() : null;
+  } catch (_e) { return null; }
+}
+
+function keepClosed(cache, key, half, ctx) {
+  if (!cache || !half) return;
+  const put = Promise.resolve().then(() => cache.put(key, new Response(JSON.stringify(half), {
+    headers: { "content-type": "application/json", "cache-control": `public, max-age=${CLOSED_TTL_S}` },
+  }))).catch(() => {});
+  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(put);
+}
+
+function withParam(path, k, v) {
+  return path + (path.includes("?") ? "&" : "?") + k + "=" + encodeURIComponent(String(v));
+}
+
+/** One entrypoint read, judged exactly as the whole-answer copy is: {r, filled, passed}, TIER_FAILED, or null. */
+async function entryRead(entry, path, ttlS, t0) {
+  let r;
+  try { r = await entry.fetch(new Request(TAIL_ORIGIN + path)); } catch (_e) { return null; }
+  const drop = async (out = null) => { try { await r.body?.cancel(); } catch (_e) { /* nothing to release */ } return out; };
+  if (r.headers.get("x-tail-tier-failed") === "1") return drop(TIER_FAILED);
+  const passed = r.headers.get("x-tail-pass") === "1";
+  if (r.status !== 200 && !passed) return drop();
+  const filled = Number(r.headers.get("x-tail-filled"));
+  if (!passed) {
+    if (!Number.isFinite(filled) || filled <= 0) return drop();
+    if (t0 - filled > ttlS * 1000) return drop();
+  }
+  return { r, filled, passed };
+}
+
+function clientResponse(r, bodyText, edge, ageMs) {
+  const h = new Headers(r.headers);
+  for (const k of CLIENT_DROP) h.delete(k);
+  h.set("content-type", "application/json");
+  h.set("cache-control", "no-store, must-revalidate");
+  h.set("pragma", "no-cache");
+  h.set("x-bars-edge", edge);
+  if (ageMs != null) h.set("x-tail-age-ms", String(Math.max(0, ageMs)));
+  return new Response(bodyText, { status: r.status, headers: h });
+}
+
+/** The split read: a Response, TIER_FAILED, or undefined (the split cannot answer; the whole-answer copy decides). */
+async function readSplit(url, plan, { entry, ctx, now, cache }) {
+  const t0 = now();
+  const key = closedKey(url, plan);
+  const closed = await readClosed(cache, key);
+  if (closed && closed.complete_t != null) {
+    const got = await entryRead(entry, withParam(plan.path, "after", closed.complete_t), plan.ttl, t0);
+    if (got === TIER_FAILED) return TIER_FAILED;
+    if (got && !got.passed) {
+      let tail = null;
+      try { tail = await got.r.json(); } catch (_e) { tail = null; }
+      const full = tail ? stitch(closed, tail) : null;
+      if (full) {
+        // move the closed half forward only in steps (CLOSED_STEP_ROWS): every move is a new tail key, i.e. one more
+        // tier read for this data center, so moving at every close would cost a read per close for nothing
+        if (tail.complete_t != null && tail.complete_t !== closed.complete_t && tail.bars.length > CLOSED_STEP_ROWS) {
+          keepClosed(cache, key, closedHalf({ ...full, complete_t: tail.complete_t }), ctx);
+        }
+        return clientResponse(got.r, JSON.stringify(full), got.filled < t0 ? "tail-stitch" : "tail-stitch-fill",
+                              t0 - got.filled);
+      }
+    } else if (got) {
+      // a passed answer to a TAIL-HALF read is a stripped half: never handed to a member
+      try { await got.r.body?.cancel(); } catch (_e) { /* nothing to release */ }
+    }
+  }
+  const got = await entryRead(entry, withParam(plan.path, "split", 1), plan.ttl, t0);
+  if (got === TIER_FAILED) return TIER_FAILED;
+  if (!got) return undefined;
+  const text = await got.r.text();
+  let body = null;
+  try { body = JSON.parse(text); } catch (_e) { body = null; }
+  const obj = body && typeof body === "object" && !Array.isArray(body);
+  if (got.passed) {
+    // the tier's own answer, not kept: handed over as the old path would, minus any split field
+    return clientResponse(got.r, obj ? JSON.stringify(withoutSplitFields(body)) : text, "tier", null);
+  }
+  if (!obj) return undefined;
+  keepClosed(cache, key, closedHalf(body), ctx);
+  return clientResponse(got.r, JSON.stringify(withoutSplitFields(body)),
+                        got.filled < t0 ? "tail-cache" : "tail-fill", t0 - got.filled);
 }

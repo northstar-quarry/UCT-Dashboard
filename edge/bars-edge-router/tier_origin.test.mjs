@@ -92,3 +92,30 @@ test("a client cannot forward its own copy of the header to the tier", async () 
     globalThis.fetch = realFetch;
   }
 });
+
+test("⭐ #3161's split reads (closed + tail halves, entryRead -> serveTail) carry the header on EVERY tier fetch", async () => {
+  const { cachedEntry } = await import("./__fixtures__/workers_cache.mjs");
+  const { TAIL_ENTRY } = await import("./tail.js");
+  const seen = [];
+  const env = { TIER_ORIGIN_SECRET: SECRET, TAIL_SPLIT: "1", CHART_EDGE_SECRET: "s" };
+  const impl = async (u, o) => {
+    seen.push({ u: String(u), h: new Headers(o.headers || {}) });
+    const t = 1795782600;
+    return new Response(JSON.stringify({ tf: "5", bars: [{ t, o: 1, h: 1, l: 1, c: 1, v: 1 }, { t: t + 300, o: 1, h: 1, l: 1, c: 1, v: 1 }],
+      contract: 1, grid: "eth-clock", session: "rth", cache_key: "k", history_rev: 1, adj_basis: "s0",
+      complete_through: t + 300, complete_t: t }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const tail = cachedEntry((req) => serveTail(req, env, { fetchImpl: impl }));
+  const { readTail } = await import("./tail.js");
+  const m = new Map();
+  const cache = { async match(k) { const v = m.get(String(k)); return v ? new Response(v) : undefined; },
+                  async put(k, r) { m.set(String(k), await r.text()); } };
+  const ctx = { waitUntil() {}, exports: { [TAIL_ENTRY]: tail } };
+  for (let i = 0; i < 2; i++) {
+    await readTail(new URL("https://uctintelligence.com/api/bars/SYNT?tf=5&bars=2&session=rth"),
+                   { env, ctx, entitled: true, cache });
+  }
+  assert.ok(seen.length >= 1);
+  assert.ok(seen.some((s) => new URL(s.u).searchParams.has("split")), "a split read happened");
+  for (const s of seen) assert.equal(s.h.get(TIER_ORIGIN_HEADER), SECRET, s.u);
+});
