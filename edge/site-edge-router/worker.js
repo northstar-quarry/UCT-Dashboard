@@ -17,9 +17,10 @@
  *   * SSE (`Accept: text/event-stream`), /api/stream/*, WebSocket upgrades, and the static / polling paths in
  *     PASS_THROUGH_PREFIXES: passed through once (those paths should also carry a no-Worker route so they are not
  *     billed: README).
+ *   * NEVER an answer the APP stamped (`X-UCT-App: 1`): its 502 is its own report of an upstream, not a gateway's.
  *   * Bounds: full jitter on every delay, at most MAX_ATTEMPTS attempts, inside RETRY_BUDGET_MS; and an
- *     AMPLIFICATION GUARD per isolate: after GUARD_EXHAUSTED requests in GUARD_WINDOW_MS ran out of retries, every
- *     request passes through unretried for GUARD_OPEN_MS (a real outage is not multiplied by retries).
+ *     AMPLIFICATION GUARD per isolate and PER ROUTE FAMILY: after GUARD_EXHAUSTED requests of one family in
+ *     GUARD_WINDOW_MS ran out of retries, that family passes through unretried for GUARD_OPEN_MS.
  *   * Never retried once an app response began: an answer is only retried on its STATUS, before any of its body is
  *     handed to the member.
  *   * Every answer that needed retries carries `X-Site-Edge-Retry: <attempts>` and `X-Site-Edge-Wait-Ms` (metrics).
@@ -40,9 +41,12 @@ const IDEMPOTENT = new Set(["GET", "HEAD"]);
 export const PRE_CONNECT_STATUS = new Set([521, 522, 523, 525, 526, 530]);
 /** GET/HEAD: Railway's no-instance 502 plus the pre-connect codes. */
 export const RETRYABLE_GET_STATUS = new Set([502, ...PRE_CONNECT_STATUS]);
-/** Paths a retry adds little to (static assets the browser re-asks, high-frequency polls the app re-asks itself). */
+/** Paths a retry adds little to (static assets the browser re-asks, high-frequency polls the app re-asks itself), and
+ *  ONE-SHOT GETs a replay could spend twice (email verification and reset links, OAuth callbacks, smoke logins). */
 export const PASS_THROUGH_PREFIXES = ["/assets/", "/api/stream/", "/api/live-prices", "/api/snapshot", "/api/movers",
-  "/favicon", "/sw.js"];
+  "/favicon", "/sw.js",
+  "/api/auth/verify", "/verify-email", "/api/auth/reset", "/reset-password", "/api/auth/oauth", "/oauth",
+  "/api/auth/callback", "/api/auth/smoke"];
 
 export function isPassThrough(request) {
   const url = new URL(request.url);
@@ -51,9 +55,24 @@ export function isPassThrough(request) {
   return PASS_THROUGH_PREFIXES.some((p) => url.pathname.startsWith(p));
 }
 
+/** The app stamps EVERY answer it sends (`X-UCT-App: 1`, api/app_response_stamp.py): a stamped 502 is the app's own
+ *  answer (an upstream it reports: OI fetch, catalysts AI, note_sync, broker_sync, flow_proxy, voice, front_app's
+ *  "upstream error" passes the stamp through), never a gateway's; it is never retried. */
+export function isAppAnswer(resp) {
+  return resp.headers.has("x-uct-app");
+}
+
 export function shouldRetry(method, resp) {
+  if (isAppAnswer(resp)) return false;
   if (IDEMPOTENT.has(method)) return RETRYABLE_GET_STATUS.has(resp.status);
   return PRE_CONNECT_STATUS.has(resp.status);
+}
+
+/** The amplification guard's key: the route family (first path segment under /api, else the first segment), so one
+ *  stuck route cannot switch retries off for the whole site. */
+export function routeFamily(url) {
+  const parts = new URL(url).pathname.split("/").filter(Boolean);
+  return parts[0] === "api" ? "api/" + (parts[1] || "") : (parts[0] || "/");
 }
 
 /** A thrown subrequest: GET/HEAD may replay (idempotent); a write never (the app may have committed it). */
@@ -61,20 +80,22 @@ export function retryOnThrow(method) {
   return IDEMPOTENT.has(method);
 }
 
-/** The per-isolate amplification guard (module state lives as long as the isolate). */
+/** The per-isolate amplification guard, PER ROUTE FAMILY (module state lives as long as the isolate). */
 export function makeGuard({ now = () => Date.now(), limit = GUARD_EXHAUSTED, windowMs = GUARD_WINDOW_MS,
   openMs = GUARD_OPEN_MS } = {}) {
-  let marks = [];
-  let openUntil = 0;
+  const fam = new Map();       // family -> { marks: [], openUntil }
+  const get = (k) => { if (!fam.has(k)) fam.set(k, { marks: [], openUntil: 0 }); return fam.get(k); };
   return {
-    open() { return now() < openUntil; },
-    exhausted() {
+    open(k = "*") { return now() < get(k).openUntil; },
+    exhausted(k = "*") {
+      const f = get(k);
       const t = now();
-      marks = marks.filter((m) => t - m < windowMs);
-      marks.push(t);
-      if (marks.length >= limit) { openUntil = t + openMs; marks = []; }
+      f.marks = f.marks.filter((m) => t - m < windowMs);
+      f.marks.push(t);
+      if (f.marks.length >= limit) { f.openUntil = t + openMs; f.marks = []; }
+      if (fam.size > 500) fam.clear();
     },
-    reset() { marks = []; openUntil = 0; },
+    reset() { fam.clear(); },
   };
 }
 export const GUARD = makeGuard();
@@ -103,7 +124,8 @@ function tagged(resp, attempts, waitedMs) {
 export async function serve(request, { fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
   now = () => Date.now(), random = Math.random, budgetMs = RETRY_BUDGET_MS, maxAttempts = MAX_ATTEMPTS,
   guard = GUARD } = {}) {
-  if (isPassThrough(request) || guard.open()) return fetchImpl(request);
+  const family = routeFamily(request.url);
+  if (isPassThrough(request) || guard.open(family)) return fetchImpl(request);
   const { ok: canReplay, body } = await bufferedBody(request);
   if (!canReplay) {
     return fetchImpl(body === undefined ? request : rebuild(request, body));
@@ -123,7 +145,7 @@ export async function serve(request, { fetchImpl = fetch, sleep = (ms) => new Pr
     const delay = Math.floor(random() * cap);                         // full jitter
     const outOfRoom = attempt >= maxAttempts || now() - t0 + delay > budgetMs;
     if (!retry || outOfRoom || (request.signal && request.signal.aborted)) {   // the guard: once, at entry
-      if (retry && outOfRoom) guard.exhausted();
+      if (retry && outOfRoom) guard.exhausted(family);
       if (err) {
         if (attempt === 1) throw err;                                  // a write that threw: as it came
         return tagged(new Response(JSON.stringify({ error: "origin unavailable", reason: "site_edge_unreachable" }), {

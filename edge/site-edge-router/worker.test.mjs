@@ -6,7 +6,7 @@ import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
 import { serve, shouldRetry, isPassThrough, retryOnThrow, makeGuard, GUARD, RETRY_BUDGET_MS, MAX_ATTEMPTS,
-  MAX_RETRY_BODY, BACKOFF_MS, GUARD_EXHAUSTED } from "./worker.js";
+  MAX_RETRY_BODY, BACKOFF_MS, GUARD_EXHAUSTED, routeFamily } from "./worker.js";
 
 const SITE = "https://uctintelligence.com";
 beforeEach(() => GUARD.reset());
@@ -154,12 +154,53 @@ test("AMPLIFICATION GUARD: after N requests ran out of retries in 10 s, everythi
     await serve(new Request(`${SITE}/`), { fetchImpl: origin(502).fetchImpl, ...c, guard: g, random: () => 0,
       maxAttempts: 2 });
   }
-  assert.ok(g.open(), "the guard opened");
+  assert.ok(g.open("/"), "the guard opened");
   const o = origin(502, 200);
   assert.equal((await serve(new Request(`${SITE}/`), { fetchImpl: o.fetchImpl, ...c, guard: g })).status, 502);
   assert.equal(o.seen.length, 1, "no retries while open");
   t += 10001;
-  assert.ok(!g.open(), "it closes after its window");
+  assert.ok(!g.open("/"), "it closes after its window");
+});
+
+test("an APP-stamped 502 (X-UCT-App) is the app's answer: never retried, GET or POST", async () => {
+  for (const method of ["GET", "POST"]) {
+    const stamped = new Response("upstream down", { status: 502, headers: { "x-uct-app": "1" } });
+    const init = method === "POST" ? { method, body: "{}", headers: { "content-length": "2" } } : { method };
+    const o = origin(stamped, 200);
+    const r = await serve(new Request(`${SITE}/api/broker/sync`, init), opts(o));
+    assert.equal(r.status, 502);
+    assert.equal(o.seen.length, 1);
+  }
+  const s = new Response("x", { status: 522, headers: { "x-uct-app": "1" } });
+  assert.ok(!shouldRetry("POST", s), "even a pre-connect code, if the app stamped it");
+});
+
+test("the amplification guard is per route family: one stuck route never switches retries off elsewhere", async () => {
+  let t = 0;
+  const g = makeGuard({ now: () => t });
+  const c = { now: () => t, sleep: async (ms) => { t += ms; } };
+  for (let i = 0; i < GUARD_EXHAUSTED; i++) {
+    t = i * 10;
+    await serve(new Request(`${SITE}/api/notes/x`), { fetchImpl: origin(502).fetchImpl, ...c, guard: g, random: () => 0,
+      maxAttempts: 2 });
+  }
+  assert.ok(g.open("api/notes"));
+  assert.ok(!g.open("api/watchlists"), "another family is untouched");
+  const o = origin(502, new Response("ok", { status: 200 }));
+  const r = await serve(new Request(`${SITE}/api/watchlists`), { fetchImpl: o.fetchImpl, ...c, guard: g, random: () => 0 });
+  assert.equal(r.status, 200);
+  assert.equal(o.seen.length, 2, "still retried");
+  assert.equal(routeFamily(`${SITE}/api/notes/1?x=2`), "api/notes");
+  assert.equal(routeFamily(`${SITE}/dashboard`), "dashboard");
+});
+
+test("one-shot GETs (verification / reset links, OAuth callbacks, smoke login) pass through once", async () => {
+  for (const p of ["/api/auth/verify?token=a", "/api/auth/reset?token=b", "/api/auth/oauth/google/callback?code=c",
+    "/api/auth/smoke-login"]) {
+    const o = origin(502, 200);
+    assert.equal((await serve(new Request(`${SITE}${p}`), opts(o))).status, 502, p);
+    assert.equal(o.seen.length, 1, p);
+  }
 });
 
 test("the classifiers", () => {
