@@ -15642,6 +15642,36 @@
     "CCLD",
     "ENLV"
    ]
+  },
+  {
+   "id": "cloud/46220833709-1/COV-def-dd-arrows",
+   "at": "2026-11-29T03:32:40+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ZDGE",
+    "RWAYM",
+    "AIDX",
+    "PARK",
+    "TPCS",
+    "INVZ",
+    "TCBS",
+    "FDXF",
+    "GTEC",
+    "RMTI",
+    "CLIR",
+    "QNBC",
+    "HYNE"
+   ]
+  },
+  {
+   "id": "cloud/46220833709-1/COV-def-tabs",
+   "at": "2026-11-29T03:32:40+00:00",
+   "source": "cloud",
+   "tickers": [
+    "XTER",
+    "INTT",
+    "LXEH"
+   ]
   }
  ]
 }
