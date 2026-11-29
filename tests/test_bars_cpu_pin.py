@@ -82,7 +82,7 @@ def test_a_background_thread_is_not_on_the_serving_cpu(box):
     assert ran == ["bg-test"]
     bg = [c for c in box["calls"] if c[0] == "bg-test"]
     assert bg and bg[0][1] == 0 and st["cpu"] not in bg[0][2], "a background thread must leave the serving CPU"
-    assert bg[0][2] == {0, 1, 3, 5}, "allowed minus the 2 workers' serving CPUs (2, 4)"
+    assert bg[0][2] == {0, 1}, "allowed minus the 2 workers' serving CPUs (2, 4) AND their siblings (3, 5)"
 
 
 def test_background_spawning_moves_the_spawner_off_and_back(box):
@@ -139,6 +139,7 @@ def test_the_lifespan_pins_the_loop_then_starts_background_work_off_it(monkeypat
         raise _Stop()
     monkeypatch.setattr(bam, "_tune_interpreter", lambda: order.append("tune"))
     monkeypatch.setattr(pin, "claim_serving", lambda d=None: order.append("claim") or pin.STATE)
+    monkeypatch.setattr(pin, "settle_role", lambda role: order.append("role:" + role) or pin.STATE)
     monkeypatch.setattr(pin, "background_spawning", spawning)
     monkeypatch.setattr(pin, "background_thread", lambda *a, **k: thread())
     monkeypatch.setattr(bam, "threading", types.SimpleNamespace(Thread=thread))
@@ -150,7 +151,7 @@ def test_the_lifespan_pins_the_loop_then_starts_background_work_off_it(monkeypat
         asyncio.run(enter())
     except _Stop:
         pass
-    assert order[:4] == ["tune", "claim", "bg-on", "thread"], order
+    assert order[:5] == ["tune", "claim", "role:solo", "bg-on", "thread"], order
 
 
 def test_health_reports_the_pin_and_the_cgroup():
@@ -196,3 +197,62 @@ def test_the_real_flock_refuses_a_second_holder(tmp_path):
     b = pin._try_lock(p)
     assert b is not None
     b.close()
+
+
+def test_a_follower_pins_every_thread_to_its_cpu(box, monkeypatch):
+    """Run 7: the thread-level split was 2-6x worse with 8-14 workers; a follower goes process-level."""
+    real_listdir = os.listdir
+    monkeypatch.setattr(pin.os, "listdir", lambda p: ["11", "12"] if p == "/proc/self/task" else real_listdir(p))
+    st = pin.claim_serving(box["dir"])
+    box["calls"].clear()
+    pin.settle_role("follower")
+    assert st["mode"] == "process" and st["background"] == [st["cpu"]]
+    assert sorted(c[1] for c in box["calls"]) == [11, 12] and all(c[2] == {st["cpu"]} for c in box["calls"])
+    box["calls"].clear()
+    pin.to_background()                                     # a later background spawn stays on the serving CPU
+    assert box["calls"][0][2] == {st["cpu"]}
+
+
+def test_the_leader_and_solo_stay_thread_level(box):
+    st = pin.claim_serving(box["dir"])
+    box["calls"].clear()
+    pin.settle_role("leader")
+    assert st["mode"] == "thread" and set(st["background"]) == {0, 1} and box["calls"] == []
+
+
+def test_a_promoted_follower_turns_thread_level(box):
+    st = pin.claim_serving(box["dir"])
+    pin.settle_role("follower")
+    pin.settle_role("leader")
+    assert st["mode"] == "thread" and st["cpu"] not in st["background"]
+
+
+def test_the_mode_can_be_forced_for_a_bench_ab(box, monkeypatch):
+    monkeypatch.setattr(pin, "PIN_MODE", "thread")
+    st = pin.claim_serving(box["dir"])
+    pin.settle_role("follower")
+    assert st["mode"] == "thread"
+    monkeypatch.setattr(pin, "PIN_MODE", "process")
+    pin.settle_role("leader")
+    assert st["mode"] == "process" and st["background"] == [st["cpu"]]
+
+
+def test_unarmed_settle_role_does_nothing(box, monkeypatch):
+    monkeypatch.delenv("BARS_API_PIN_CPUS_ENABLED")
+    pin.claim_serving(box["dir"])
+    pin.settle_role("follower")
+    assert box["calls"] == [] and pin.STATE["mode"] is None
+
+
+def test_too_few_cpus_off_the_serving_cores_falls_back_to_excluding_only_serving(box, monkeypatch):
+    monkeypatch.setattr(pin, "_serving_workers", lambda: 3)          # serving 2, 4, 1: every core holds one
+    assert pin.background_set(set(SIB)) == {0, 3, 5}
+
+
+def test_a_promotion_turns_the_pin_thread_level_before_the_leaders_work(monkeypatch):
+    order = []
+    monkeypatch.setattr(pin, "settle_role", lambda role: order.append("role:" + role))
+    monkeypatch.setattr(pin, "to_background", lambda: order.append("bg"))
+    monkeypatch.setattr(bam, "_start_background_work", lambda: order.append("work"))
+    bam._promoted_background_work()
+    assert order == ["role:leader", "bg", "work"]
