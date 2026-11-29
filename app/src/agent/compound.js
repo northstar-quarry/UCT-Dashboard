@@ -41,6 +41,8 @@ export const MAX_STEP_OPS = MANIFEST_CONTRACT.limits.maxOps
 // segments: cut at ", and", ",", " and ", " then ", ";" and between sentences (". ", "! ", "? " — a decimal such as
 // "1.5" has no space after its point) — the separators are kept so a span reads as typed
 const SEP = /(\s*,\s*(?:and\s+|then\s+)?|\s+and then\s+|\s+and\s+|\s+then\s+|\s*;\s*|[.!?]\s+)/i
+// M1 PR3 (ledger/accountingRun.derivedRemainder): the same cut, for the derived steps of a model plan with no items (source 5)
+export const CLAUSE_SEP = SEP
 
 // ⭐ acceptance 2026-10-29: "…, each with a 50sma" / "with RSI on each" / "all with the 9 and 20 ema" after a step that
 // set up charts — the same add as "add a 50 sma to all of them" (the fast path reads it; the working set is "them")

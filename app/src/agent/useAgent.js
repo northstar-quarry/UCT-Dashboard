@@ -50,7 +50,11 @@ import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
 import { pendingLines as pendingWording } from './proposalWording'
 import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs } from './compose'
-import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutput, turnOutputMs, turnMarkMs, turnEnd } from './trace'
+import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutput, turnOutputMs, turnMarkMs, turnEnd, currentTurnId } from './trace'
+// M1 (dark, ledger/flag): the request ledger (PR1) and its task accounting (PR3) — every call a no-op while the flag is off
+import { ledgerFor } from './ledger/ledger.js'
+import { followUpStep, dependencyStop, stoppedSteps, notDoneSteps, accountingItem, aggregateSaid, compoundSteps, enterStep, leaveStep, parentStep, wholeAgain, markStep, waitingSteps, reasonStep, derivedRemainder } from './ledger/accountingRun.js'
+const ledgerNow = () => ledgerFor(currentTurnId())
 import { buildContext, refreshContext, manifestFor, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 // the widget's own filter chips are not set from the Agent here (open owner decision); the member is pointed at the control itself
@@ -68,7 +72,7 @@ import { endForNewRequest } from './guide/guideStore'
 import { createMemory, tickersOfAnswer, MEMORY_TTL_MS } from './memory'
 import { resolveReference, subjectTarget, pluralTarget, retargetCorrection } from './references'
 import { resolveFollowUp, resolvePicked } from './conversation'
-import { planCompound, resolveStep, chartsShowing, MAX_STEP_OPS, workspaceConflict, workspaceQuestion, workspaceSteps, WORKSPACE_CHOICES } from './compound'
+import { planCompound, resolveStep, chartsShowing, MAX_STEP_OPS, workspaceConflict, workspaceQuestion, workspaceSteps, WORKSPACE_CHOICES, CLAUSE_SEP } from './compound'
 import { screenDuplicateAdds, wantsCopy } from './duplicates'
 import { nl1Enabled, exactLane, buildNl1Request, correctionPlan, preflightFindings, repairDropped, repairDroppedLines, repairedDisposition, withoutWordingApprovals } from './nl1/interpreter'
 import { NL1_MAX_NEED } from './nl1/selection'
@@ -837,12 +841,17 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     for (const e of lateUndoRef.current.splice(0)) undoRef.current = atCommitOrder(undoRef.current, e)
     setBusy(false)
   }, [])
+  const accountPushRef = useRef(null)          // M1 PR3: push (declared below), for a click's accounting item
   const exclusive = useCallback((fn) => async (...args) => {
     if (lockRef.current) return undefined
     lockRef.current = true
     const traced = turnStart('click')
+    if (traced) ledgerNow().open('click', null)
     setBusy(true)
-    try { return await fn(...args) } finally { releaseLock(); if (traced) turnEnd() }
+    try { return await fn(...args) } finally {
+      if (traced) { const acc = accountingItem(ledgerNow()); if (acc) accountPushRef.current?.(acc); ledgerNow().close() }
+      releaseLock(); if (traced) turnEnd()
+    }
   }, [releaseLock])
   const [conversationId, setConversationIdState] = useState(() => readLocal(AGENT_CONVERSATION_KEY))
   const conversationRef = useRef(conversationId)
@@ -1025,6 +1034,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     if (item?.role === 'member') memberSaidRef.current = [...memberSaidRef.current.slice(-1), { text: String(item.text || ''), at: Date.now() }]
     setItems(xs => [...xs, { at: Date.now(), ...item, id }])
   }, [])
+  accountPushRef.current = push
   const patchItem = useCallback((id, patch) => setItems(xs => xs.map(x => (x.id === id ? { ...x, ...patch } : x))), [])
   // ⛔ APPROVAL BINDING: a change that RAN (any write, or an Undo) withdraws a proposal still waiting —
   // it was shown for the state before that change, so "do it" must never apply it on top. Answers and
@@ -1117,6 +1127,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   }, [push])
 
   const record = useCallback(async (body) => {
+    ledgerNow().onRecord(body)
     // ⭐ PHASE 2: a multi-step request watches what each of its steps came to (runCompound) — synchronous, before any await
     if (tapRef.current && body?.outcomeData?.kind) tapRef.current.push(body.outcomeData.kind)
     if (v2TapRef.current) v2TapRef.current.push(body)
@@ -1937,15 +1948,17 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const said = (p) => partLabel(p.ops, host)
       const outer = tapRef.current
       let done = 0
+      const partSteps = compoundSteps(ledgerNow(), parts.map(p => ({ label: said(p) })))          // M1 PR3
       for (let i = 0; i < parts.length; i++) {
         const kinds = []
         tapRef.current = kinds
+        const inStep = enterStep(ledgerNow(), partSteps[i])                                         // M1 PR3
         try {
           traceStart(`${path}:part${i + 1}`)
           let o
           try { o = await executeInner(parts[i].ops, { path, mode: 'apply', member: i ? null : member, voice, onTarget: i ? null : onTarget, namePart: true }) } finally { traceEnd('done') }
           await runFollowUps(o)
-        } finally { tapRef.current = outer; if (outer) outer.push(...kinds) }
+        } finally { tapRef.current = outer; if (outer) outer.push(...kinds); leaveStep(ledgerNow(), inStep) }
         const landed = kinds.includes('applied') || kinds.includes('noop')
         if (!landed || kinds.some(k => k !== 'applied' && k !== 'noop')) {
           const q = (xs) => xs.map(s => `“${s}”`).join(' and ')
@@ -1960,13 +1973,13 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
             : made.length
               ? `I made ${q(made)} (above), then stopped: ${q([here])} didn’t go through (see above), so it isn’t on your board${notStarted}. Say “undo” to take back ${q(made)}.`
               : `I stopped there: ${q([here])} didn’t go through (see above)${notStarted}. Nothing else was changed.`
-          push({ role: 'agent', text })
+          if (aggregateSaid(ledgerNow())) push({ role: 'agent', text })                              // M1 PR3: the block says it under `on`
           record({ member: null, outcome: text, outcomeData: { kind: 'split-stopped', step: i, of: parts.length }, telemetry: { path, refused: true, voice } })
           break
         }
         done += 1
       }
-      if (done === parts.length && groupFresh(idsBefore) > 1) push({ role: 'outcome', text: `Done in ${parts.length} steps (above) — say “undo” to take back the whole request.` })
+      if (done === parts.length && groupFresh(idsBefore) > 1 && aggregateSaid(ledgerNow())) push({ role: 'outcome', text: `Done in ${parts.length} steps (above) — say “undo” to take back the whole request.` })
       return undefined
     }
     await runFollowUps(out)
@@ -1980,8 +1993,17 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     async function runFollowUps(out) {
     const held = out?.held || null                    // a Save's receipt waiting to lead its chart add
     const steps = out?.followUps || []
+    const fuParent = parentStep(ledgerNow())          // M1 PR3: what produced these follow-ups
+    const sameChartOps = (a, b) => { const x = chartsWrittenOn(host, [a]); const y = chartsWrittenOn(host, [b]); return [...x].some(c => y.has(c)) || String(a?.target).replace(/^ixe:/, '') === String(b?.target).replace(/^ixe:/, '') }
+    const fuEarlier = []
     for (let si = 0; si < steps.length; si++) {
       const { awaitDefinition, ...op } = steps[si]
+      // M1 PR3: each follow-up is its own step; one whose producer did not finish done never runs (said by the block)
+      const fuStep = followUpStep(ledgerNow(), op, { parent: fuParent, earlier: fuEarlier, producesFor: (o) => !!(getCapability(o?.action)?.addsIndicators || getCapability(o?.action)?.creates?.(o.args || {})), sameTarget: sameChartOps, label: partLabel([op], host) })
+      fuEarlier.push({ step: fuStep, op })
+      if (dependencyStop(ledgerNow(), fuStep)) continue
+      const fuPrev = enterStep(ledgerNow(), fuStep)
+      try {
       if (awaitDefinition && !(await definitionListed(awaitDefinition))) {
         const chart = (() => { try { return host.charts.read(String(op.target).replace(/^ixe:/, ''))?.label || 'that chart' } catch { return 'that chart' } })()
         // refinement B: the SAVED definition is kept (context `lastSaved`) — a retry adds the same one, never a second Save
@@ -2035,10 +2057,12 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const left = steps.length - si - 1
       if (left > 0 && (kinds.includes('failed') || kinds.includes('applied-unsaved'))) {
         const text = followUpsStopped(left)
-        push({ role: 'agent', text })
+        if (aggregateSaid(ledgerNow())) push({ role: 'agent', text })                                // M1 PR3: the block says it under `on`
         record({ member: null, outcome: text, outcomeData: { kind: 'followups-stopped', step: si + 1, of: steps.length }, telemetry: { path: 'followup', refused: true, voice } })
+        stoppedSteps(ledgerNow(), steps.slice(si + 1).map(x => partLabel([x], host)))                  // M1 PR3: never started, accounted
         break
       }
+      } finally { leaveStep(ledgerNow(), fuPrev) }                                                     // M1 PR3
     }
     // a held Save receipt is ALWAYS said — on its own if no step used it (never a silent save)
     if (held && !held.used) push({ role: 'receipt', lines: held.lines, undoId: null })
@@ -2583,8 +2607,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const referentsAtStart = whole ? memoryRef.current.snapshotReferents() : null
     let working = working0
     let done = 0
+    const cSteps = compoundSteps(ledgerNow(), steps.map(s => ({ text: s.text })))                      // M1 PR3
     const fallBack = async () => {
       mark('nlm1:whole-fallback', String(done))
+      wholeAgain(ledgerNow())                                                                          // M1 PR3
       const fresh = undoRef.current.map(e => e.id).filter(id => !idsAtStart.includes(id))
       if (!fresh.length) { memoryRef.current.restoreReferents(referentsAtStart); return { fallback: true, rolledBack: 0 } }
       // #806 LOW-1: the request's own entries are taken back as ONE group (newest first, each through its own exact Undo
@@ -2603,16 +2629,19 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       return { done: true, takebackFailed: true }
     }
     const stop = (i, why) => {
+      markStep(ledgerNow(), cSteps[i], 'refused', 'rail')                                              // M1 PR3: the step it stopped AT (no record of its own)
+      reasonStep(ledgerNow(), cSteps[i], why)
       const rest = steps.slice(i).map(s => `“${s.text}”`)
       const text = done
         ? `Done ${done} of ${steps.length} steps, then stopped at ${rest[0]}: ${why}. Not done: ${rest.join(', ')}.`
         : `Stopped at ${rest[0]}: ${why}. ${rest.length > 1 ? `Nothing after it was started: ${rest.slice(1).join(', ')}.` : ''}`.trim()
-      push({ role: 'agent', text })
+      if (aggregateSaid(ledgerNow())) push({ role: 'agent', text })                                  // M1 PR3: the block says it under `on`
       record({ member, outcome: text, outcomeData: { kind: 'compound-stopped', step: i, of: steps.length }, telemetry: { path: 'fast', refused: true, voice } })
     }
     let prevIds = null                        // the Undo entries the step before committed (null = no step yet)
     for (let i = 0; i < steps.length; i++) {
       const step = steps[i]
+      enterStep(ledgerNow(), cSteps[i])                                                                // M1 PR3
       // hotfix 2026-11-03: "change NVDA to weekly, then undo that" — the Undo of exactly what the step before committed,
       // through doUndo (its refusals and receipt); a first-step Undo is the ordinary Undo of the newest change
       if (step.kind === 'undo') {
@@ -2630,7 +2659,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const chartRefsBefore = (() => { try { return (host?.charts?.list?.() || []).map(c => c.ref) } catch { return [] } })()
       const r = readStepRef.current(step, working)
       if (whole && stepUnread(r)) return await fallBack()
-      if (r.noop) { if (r.note) push({ role: 'outcome', text: r.note }); done += 1; prevIds = []; continue }
+      if (r.noop) { if (r.note) push({ role: 'outcome', text: r.note }); markStep(ledgerNow(), cSteps[i], 'done', 'noop'); done += 1; prevIds = []; continue }
       if (r.note) push({ role: 'outcome', text: r.note })
       if (r.say || !r.ops?.length) { stop(i, String(r.say || 'there was nothing to do there').replace(/[.]+$/, '')); return }
       if (r.ops.length > MAX_STEP_OPS) { stop(i, `that step would make ${r.ops.length} changes, and UCT makes at most ${MAX_STEP_OPS} in one step`); return }
@@ -2653,6 +2682,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           const rest = steps.slice(i + 1)
           if (rest.length) {
             pendingRef.current = { ...pendingRef.current, then: { steps: rest, grid: r.grid || null, working, member, voice } }
+            waitingSteps(ledgerNow(), cSteps.slice(i + 1))                                             // M1 PR3
             push({ role: 'outcome', text: `When you approve the card above, I'll carry on with the rest: ${rest.map(x => `“${x.text}”`).join(', ')}.` })
           }
           return
@@ -2674,8 +2704,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         working = step.fresh && added.length ? added : showing
       }
     }
+    leaveStep(ledgerNow(), null)                                                                     // M1 PR3
     // one step ("put rsi underneath"): its own receipt says it all
-    if (steps.length > 1) push({ role: 'agent', text: `All ${steps.length} steps done.` })
+    if (steps.length > 1 && aggregateSaid(ledgerNow())) push({ role: 'agent', text: `All ${steps.length} steps done.` })
     // ⭐ NLM-1 D2 (dark): every step of ONE request is ONE Undo group — "undo" takes the whole request back, newest first
     // (doUndo's group path: each entry's own exact Undo and checks). Off: each step keeps its own entry, as before.
     if (routingV2Active()) groupFresh(idsAtStart)
@@ -2695,6 +2726,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // then starts its own; "do it for me" still finds it: guideStore keeps what was last shown)
     endForNewRequest()
     turnStart('send')
+    ledgerNow().open('send', text)
     saidRef.current = text
     // ⛔ PENDING TASK: "yes" / "no" typed to "Is that your answer to my question about …?" — exactly as the two choices
     const held = !answering && !asNew ? pendingRef.current?.continuity : null
@@ -2747,6 +2779,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const q = continueQuestion(askedFor0)
       push({ role: 'question', text: q, choices: [...CONTINUE_CHOICES, { label: 'Cancel', cancel: true }], local: true })
       record({ member: text, outcome: q, outcomeData: { kind: 'clarify-referent' }, telemetry: { path: 'fast', disposition: 'clarify', voice } })
+      ledgerNow().close()
       releaseLock()
       turnEnd()
       return
@@ -3577,6 +3610,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // ⭐ W2 audit (live 2026-11-04: "…to weekly and email me a screenshot of it" said only the weekly receipt): the parts
       // of THIS request no planned action covers are said after whatever runs — fixed sentences (notDone.js), never prose
       notDoneRef.current = [...repairLines, ...((env.ops || []).length ? notDoneLines(`${askedFor || ''} ${text}`, { actions: env.ops.map(o => o?.action) }) : [])]
+      derivedRemainder(ledgerNow(), { ops: env.ops, sep: CLAUSE_SEP, read: (t) => readStepRef.current({ text: t, kind: 'fast' }, null) })   // M1 PR3 (report-only)
       // ⛔ hotfix 2026-11-03 (live: "Put SPY, QQQ, NVDA, and TSLA on four charts…" planned as four TABS of the one chart,
       // overwriting its ticker): a plan that adds chart tabs when the member never said "tab" is a stand-in for what was
       // asked — nothing runs, said plainly (the member can ask for tabs, or for the charts again)
@@ -3876,7 +3910,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // W2 audit: a partly-possible request never reads as complete — what wasn't done is said last, in UCT's own words
       for (const t of notDoneRef.current || []) push({ role: 'refusal', text: t })
       if (notDoneRef.current?.length) record({ member: null, outcome: notDoneRef.current.join(' '), outcomeData: { kind: 'not-done' }, telemetry: { path: 'model', voice } })
+      notDoneSteps(ledgerNow(), notDoneRef.current)                                                   // M1 PR3: each its own unsupported step
       notDoneRef.current = null
+      { const acc = accountingItem(ledgerNow()); if (acc) push(acc) }                                  // M1 PR3: the ONE accounting item (`on`)
+      ledgerNow().close()
       releaseLock()
       setActivity(null)
       turnEnd()
