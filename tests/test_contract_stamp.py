@@ -13,6 +13,7 @@ import sqlite3
 import inspect
 import json
 import random
+import pathlib
 import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -597,9 +598,11 @@ def test_GEN_every_commit_and_rollback_of_the_store_names_its_connection():
 def test_GEN_the_data_sync_meta_writes_are_stamped():
     merge = inspect.getsource(data_sync._merge_ohlcv_from)
     assert "_stamp_txn_all(conn)" in merge and "_SHIP_ADOPT_SQL" in merge
-    full = inspect.getsource(data_sync)
-    i = full.index("UPDATE main.series_meta SET history_rev = max(history_rev, ?)")
-    assert "_stamp_txn(conn, [(ticker, tf)])" in full[i - 200:i], "the shipped history_rev adoption must be stamped"
+    # the shipped history_rev adoption inside a chunk (`_SHIPPED_HISTORY_SQL`, #3232): stamped before it runs
+    pair = inspect.getsource(data_sync._merge_pair)
+    i = pair.index("conn.execute(_SHIPPED_HISTORY_SQL")
+    assert "_stamp_txn(conn, [(ticker, tf)])" in pair[:i], "the shipped history_rev adoption must be stamped"
+    assert "history_rev = max(history_rev, ?)" in data_sync._SHIPPED_HISTORY_SQL
 
 
 def test_GEN_the_commit_census_can_FAIL():
@@ -761,3 +764,28 @@ def test_GEN_a_note_AT_the_read_generation_is_not_resolved_by_that_read(store):
     assert cs._dirty.get(("AAA", "5")) == 7
     pub.publish_once()
     assert ("AAA", "5") not in cs._dirty
+
+
+def test_the_stamp_fields_only_ever_append_and_carry_the_pair():
+    """Positional entries: a reader that knows the first five still reads them; the pair rides at the end (#3232)."""
+    assert cs.FIELDS[:5] == ("rev", "history_rev", "verified_through", "sealed_through", "adj_basis")
+    assert cs.FIELDS[5:] == ("history_changed_from", "history_changed_since")
+    js = (pathlib.Path(__file__).resolve().parents[1] / "edge" / "bars-edge-router" / "contract.js").read_text(
+        encoding="utf-8")
+    m = re.search(r"CONTRACT_FIELDS = \[([^\]]*)\]", js, re.S)
+    assert m and re.findall(r'"([^"]+)"', m.group(1)) == list(cs.FIELDS)
+
+
+def test_a_history_change_reaches_the_stamp_with_its_pair(store):
+    b = Bucket()
+    pub = _publisher(b)
+    bs.put_bars("AAA", "5", _rows("5", 3, 20, 10.0))
+    bs.put_bars("AAA", "5", _rows("5", 5, 20, 10.0))         # two days on: day 3 is held history
+    pub.publish_once()
+    old = bs.get_bars("AAA", "5", 10 ** 6)[4]
+    bs.put_bars("AAA", "5", [{"t": old[0], "o": 1.0, "h": 2.0, "l": 0.5, "c": 1.5, "v": 7}])
+    pub.publish_once()
+    got = cs.fold(b.head(), b.get)
+    m = bs.series_meta("AAA", "5")
+    assert m["history_changed_from"] == old[0]
+    assert got["AAA:5"] == cs.entry(m) and got["AAA:5"][5:] == [old[0], m["history_changed_since"]]

@@ -12,7 +12,9 @@
  * null, and `contractOf` then answers null for every series ("ask the tier"), never the last good value.
  */
 
-export const CONTRACT_FIELDS = ["rev", "history_rev", "verified_through", "sealed_through", "adj_basis"];
+/** Positional, as contract_stamp.FIELDS: a new field is appended (a reader that knows fewer reads those it knows). */
+export const CONTRACT_FIELDS = ["rev", "history_rev", "verified_through", "sealed_through", "adj_basis",
+  "history_changed_from", "history_changed_since"];
 /** A head older than this is UNKNOWN (review of #3202): its `at_ms` is the publisher's heartbeat (contract_stamp.py
  *  HEARTBEAT_S), so a stopped publisher reads as "ask the tier", never as a stamp that has silently frozen. */
 export const MAX_AGE_MS = 5000;

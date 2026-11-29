@@ -177,7 +177,9 @@ describe('a failed preferences write is bounded, never a tight loop', () => {
     expect(posts.length).toBe(failed + 1)             // saved: nothing more
   })
 
-  it('a 409 base_version conflict is ONE POST: the key is refused and the conflict is reported once', async () => {
+  // (2026-11-29) a refused save is first re-applied on the server's fresh revision, at most 3 times (usePreferences
+  // `rebaseRefused`): still bounded, then refused and reported once
+  it('a 409 that keeps refusing is 1 + 3 bounded re-applies, then the key is refused and the conflict reported once', async () => {
     const conflicts = []
     const off = onWorkspaceConflict((c) => conflicts.push(c))
     installFetch(() => ({
@@ -187,7 +189,7 @@ describe('a failed preferences write is bounded, never a tight loop', () => {
     mount(<FocusWriter sym="ENPH" />)
     await runFor(20000)
     off?.()
-    expect(posts).toHaveLength(1)
+    expect(posts).toHaveLength(4)
     expect(posts[0].base_version).toBe(7)            // the revision the read stamped
     expect(conflicts).toHaveLength(1)
     expect(conflicts[0].key).toBe(FOCUS_PREF_KEY)
