@@ -2,10 +2,10 @@
 // served answer through `tvVerdictClient`.
 import { describe, it, expect, afterEach } from 'vitest'
 import { render, screen, cleanup, act } from '@testing-library/react'
-import ProofBadges from './ProofBadges'
-import { __setTvVerdictFetcherForTests } from '../engine/tvVerdictClient'
-import { runtimeRepaintOf } from '../engine/runtime/runtimeRepaint'
-import { getDefinition } from '../engine/nativeRegistry'
+import ProofBadges from '../../proof/ProofBadges'
+import { __setTvVerdictFetcherForTests } from '../tvVerdictClient'
+import { runtimeRepaintOf } from '../runtime/runtimeRepaint'
+import { getDefinition } from '../nativeRegistry'
 
 afterEach(() => { cleanup(); __setTvVerdictFetcherForTests(null) })
 

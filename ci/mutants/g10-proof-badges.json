@@ -62,7 +62,7 @@
    "file": "app/src/components/chart/engine/tvVerdictClient.js",
    "from": "    () => Object.freeze({ state: 'unavailable' }))",
    "to": "    () => Object.freeze({ state: 'match', lane: identity.lane, engine: 98, captures: [{ id: 'mutant', engine: 98 }] }))",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/ProofBadges.test.jsx",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/proofBadgesRender.test.jsx",
    "expectRed": "never a match"
   },
   {
