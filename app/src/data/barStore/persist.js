@@ -99,10 +99,14 @@ export function rowHashLegacy(b) {
   return h >>> 0
 }
 
-/** Snapshot → the cache's legacy row shape (closed rows only). */
+/** Snapshot → the cache's legacy row shape.
+ *  ⭐ (2026-11-29, boot garbage, item E) an intraday snapshot's rows ARE that shape (`t` unix, o h l c v; frozen, so no
+ *  writer can change them): the store's own array is written, never a copy of every row on every write (persist encode
+ *  was 26-57 MB of garbage per /charts open). A row's extra flags (provisional, final, auth marks) ride along; every
+ *  reader of the caches reads t o h l c v only (`toBar`). D/W/M rows are relabelled to dates, so they are still mapped. */
 export function toCacheRows(s) {
-  const date = isDateTf(s.tf)
-  return s.bars.map((b) => ({ t: date ? unixToDateLabel(b.t) : b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }))
+  if (!isDateTf(s.tf)) return s.bars
+  return s.bars.map((b) => ({ t: unixToDateLabel(b.t), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }))
 }
 
 /** The provenance envelope of snapshot `s`. */
