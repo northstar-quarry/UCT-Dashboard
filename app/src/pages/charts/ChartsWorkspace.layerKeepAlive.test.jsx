@@ -162,9 +162,22 @@ vi.mock('../../data/barStore/prefetch', async (importOriginal) => {
   const orig = await importOriginal()
   return { ...orig, prefetch: (keys, opts) => { warms.calls.push({ keys: [...(keys || [])], opts: { ...(opts || {}) } }); return Promise.resolve(warms.answer(keys, opts)) } }
 })
-vi.mock('../../hooks/useChartLayouts', () => ({
-  default: () => ({ global: [], mine: [MAIN, TWO, INTRA, FOUR], isLoading: false, saveLayout: async () => ({}), deleteLayout: async () => {}, refresh: () => {} }),
-}))
+// (review of #3128) the library can adopt a save made elsewhere: `lib.adopt(tpl)` replaces Main Trading and re-renders
+const lib = vi.hoisted(() => {
+  const subs = new Set()
+  const L = { main: null, sub: (fn) => { subs.add(fn); return () => subs.delete(fn) }, get: () => L.main }
+  L.adopt = (tpl) => { L.main = tpl; for (const fn of [...subs]) fn() }
+  return L
+})
+vi.mock('../../hooks/useChartLayouts', async () => {
+  const { useSyncExternalStore } = await import('react')
+  return {
+    default: () => {
+      const main = useSyncExternalStore(lib.sub, lib.get)
+      return { global: [], mine: [main || MAIN, TWO, INTRA, FOUR], isLoading: false, saveLayout: async () => ({}), deleteLayout: async () => {}, refresh: () => {} }
+    },
+  }
+})
 
 import ChartsWorkspace from './ChartsWorkspace'
 
@@ -840,5 +853,63 @@ test('LK22 (red first) a menu open of a moved prebuilt layout is pristine; a tab
     const stored = setPref.mock.calls.filter(([k]) => k === 'charts_workspace_layout').map(([, v]) => String(v)).pop() || ''
     expect(stored.includes('"x":2'), 'the stored board kept the moved widget (not pristine)').toBe(false)
   } finally { TWO.scope = scope0 }
+})
+
+// ⭐ (2026-11-28, A/B 46199740407: the first return to the board the page loaded with was a fresh mount) LK23 / LK25
+// the board the page LOADS with (the stored board) is kept as its tab's board ONLY when it is that tab's board as the library
+// first answers: LK23 (the control) the same board, a kept show; LK25 (red first on 6a2ce29b6a) a stored board that is not
+// the tab's layout, a fresh mount of the tab's layout
+const loadBoard = (storedBoard) => {
+  localStorage.setItem('uct.boardKeepAlive', '2')
+  localStorage.setItem('uct.boardPremount', '0')
+  prefStore.set({
+    charts_workspace_layout: JSON.stringify(storedBoard),
+    charts_active_template: JSON.stringify({ id: MAIN.id, name: MAIN.name, scope: MAIN.scope }),
+    charts_workspace_groups: JSON.stringify({ A: 'AAPL', B: 'MSFT', C: null, D: null }),
+  })
+}
+test('LK23 (control) the stored board is its tab layout: the first return to it is a kept show', async () => {
+  loadBoard(MAIN.layout)
+  render(<MemoryRouter><ChartsWorkspace /></MemoryRouter>)
+  await settle()
+  expect(hosts.created['watchlist-1'], 'NON-VACUITY: the loaded board is on screen').toBe(1)
+  await go('Two Charts')
+  await go('Main Trading')
+  expect(hosts.created['watchlist-1'], 'the first return to the loaded board mounted it fresh').toBe(1)
+  expect(hosts.cleanups['watchlist-1'] || 0).toBe(0)
+})
+
+test('LK25 (red first) the library first answers a tab layout that is not the stored board: the return mounts the tab layout fresh', async () => {
+  const T2 = { ...MAIN, layout: { widgets: [{ id: 'chart-9', type: 'chart', color: 'A', x: 0, y: 0, w: 12, h: 20, opts: { tf: 'D' } }], cols: 24 } }
+  lib.adopt(T2)   // saved on another device after this one stored its board: the library's FIRST answer
+  try {
+    loadBoard(MAIN.layout)
+    render(<MemoryRouter><ChartsWorkspace /></MemoryRouter>)
+    await settle()
+    expect(hosts.created['watchlist-1'], 'NON-VACUITY: the stored board is on screen').toBe(1)
+    expect(hosts.created['chart-9'] || 0, 'NON-VACUITY: the tab layout is not on screen').toBe(0)
+    await go('Two Charts')
+    await go('Main Trading')
+    expect(hosts.created['chart-9'], 'the return reused the stored board, not the tab layout').toBe(1)
+  } finally { lib.adopt(null) }
+})
+
+// ⛔ (review of #3128) LK24 (red first): the loaded board's tab layout is the one AS OF THE LOAD. A save on another device
+// adopted while the member is on the loaded board is a NEW layout: the return mounts it fresh, never the old board
+test('LK24 (red first) a save elsewhere adopted before the leave: the return to the loaded board mounts the new layout', async () => {
+  localStorage.setItem('uct.boardKeepAlive', '2')
+  localStorage.setItem('uct.boardPremount', '0')
+  loadBoard(MAIN.layout)
+  try {
+    render(<MemoryRouter><ChartsWorkspace /></MemoryRouter>)
+    await settle()
+    expect(hosts.created['watchlist-1'], 'NON-VACUITY: the loaded board is on screen').toBe(1)
+    const T2 = { ...MAIN, layout: { widgets: [{ id: 'chart-9', type: 'chart', color: 'A', x: 0, y: 0, w: 12, h: 20, opts: { tf: 'D' } }], cols: 24 } }
+    await act(async () => { lib.adopt(T2) })
+    await settle()
+    await go('Two Charts')
+    await go('Main Trading')
+    expect(hosts.created['chart-9'], 'the return showed the OLD loaded board, not the layout saved elsewhere').toBe(1)
+  } finally { lib.adopt(null) }
 })
 
