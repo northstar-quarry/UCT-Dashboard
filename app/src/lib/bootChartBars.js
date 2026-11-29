@@ -36,6 +36,8 @@
 //    the chart's own would (the same `fetch(url)` init as `_chartLaneFetch`).
 
 import { monoNow } from './serverClock'
+import { firstPaintBarsFor, fullBarsFor } from '../utils/barsBackfill'
+import { barsSessionQuery } from '../components/chart/barTime'
 
 export const BOOT_CHART_BARS_MAX = 2
 export const BOOT_CHART_BARS_ADOPT_WINDOW_MS = 10_000
@@ -92,18 +94,27 @@ export function firstBoardAsks(prefs, max = BOOT_CHART_BARS_MAX) {
 function pathNow() {
   try { return typeof location !== 'undefined' ? location.pathname : '' } catch { return '' }
 }
-// ⛔ THE LEAF BUILDER ONLY (data/barStore/barsUrl.js + types.js): importing network.js or the store resolved only when the
-// whole /charts graph had evaluated (its chunks sit in the workspace's cycle), after the chart's own ask (A/B 46280179137)
-const defaultLoad = () => Promise.all([import('../data/barStore/barsUrl'), import('../data/barStore/types')])
-  .then(([u, t]) => ({ barsUrl: u.barsUrl, barsCountFor: u.barsCountFor, keyOf: t.keyOf }))
+/** The /api/bars URL the chart's first tail asks for this chart (network.js `barsUrl(key, { bars: barsCountFor(key,
+ *  { session }), session })` for the plain intraday key, no delta, no window). ⛔ BUILT HERE, FROM THE SAME PIECES, NOT BY
+ *  IMPORTING network.js: that import (or the store's) resolved only when the whole /charts graph had evaluated (its chunks
+ *  sit in the workspace's cycle), after the chart had asked (rig diagnostics 46280179137 / 46281405299: asked []).
+ *  barsBackfill.js is a one-module leaf and barTime.js is already in the entry. RAILED EQUAL to network.js's builder for
+ *  every intraday timeframe, session and an awkward symbol (bootChartBars.test.js): a drift is a red, never a wasted ask. */
+export function firstChartBarsUrl({ sym, tf, ext }) {
+  const want = firstPaintBarsFor(tf, ext)
+  const bars = Math.min(want, fullBarsFor(tf) || want)
+  return `/api/bars/${encodeURIComponent(sym)}?tf=${tf}&bars=${bars}${barsSessionQuery(tf, ext)}`
+}
+
 // the page's ONE BarStore (the chart's): its history lake primed for the key (network.primeLake -> historyFeed.prime). Its
 // own import, never awaited by the bars: it resolves with the store's graph, still ahead of the chart's subscribe
-const defaultPrime = (key) => import('../data/barStore/index').then((m) => m.getBarStore().primeLake(key)).catch(() => {})
+const defaultPrime = (a) => Promise.all([import('../data/barStore/index'), import('../data/barStore/types')])
+  .then(([m, t]) => m.getBarStore().primeLake(t.keyOf({ sym: a.sym, tf: a.tf, session: a.ext ? 'eth' : 'rth' }))).catch(() => {})
 
 /** usePreferences, on EVERY successful read: only the document's first one does anything (see the header). Returns a
  *  promise of the URLs asked (tests, diagnostics). */
 export function startBootChartBars(prefs, {
-  path = pathNow(), load = defaultLoad, prime = defaultPrime,
+  path = pathNow(), prime = defaultPrime,
   fetchImpl = (typeof fetch === 'function' ? fetch : null),
 } = {}) {
   if (started) return Promise.resolve([])
@@ -113,37 +124,33 @@ export function startBootChartBars(prefs, {
   if (!/^\/charts\/?$/i.test(path || '')) return skip('not /charts')
   const asks = firstBoardAsks(prefs)
   if (!asks.length) return skip('no intraday chart')
-  return load().then(({ barsUrl, barsCountFor, keyOf }) => {
-    const urls = []
-    for (const a of asks) {
-      let url = null
-      try {
-        const session = a.ext ? 'eth' : 'rth'
-        const key = keyOf({ sym: a.sym, tf: a.tf, session })
-        url = barsUrl(key, { bars: barsCountFor(key, { session }), session })
-        // ⭐ (2026-11-29) ...AND ITS HISTORY LAKE, beside the tail: the chart's first paint waits on its one-paint depth
-        // hold (the lake's newest pieces joined), whose pieces it asked only after its mount and tail answer (rig A
-        // runs: ~1,245 ms, the bars at ~900). Primed through the STORE's own door (network.primeLake, the typed warm's):
-        // the index is kept by the page's one history source and each piece is one request (readPiece shares one in
-        // flight; a settled one is answered `immutable` from the browser's cache), so the chart's lakeSeed reads the same
-        // index and pieces with no second request. Only bytes are fetched: nothing joins any store entry until the
-        // chart's own subscribe seeds it, and its hold still never paints shallow.
-        try { prime?.(key) } catch { /* a warm only */ }
-      } catch { url = null }
-      if (!url || entries.has(url) || chartAsked.has(url)) continue
-      const sentAt = monoNow()
-      entries.set(url, {
-        at: sentAt,
-        sentAt,
-        p: Promise.resolve().then(() => fetchImpl(url)).then((r) => (r && r.ok ? r : null), () => null),
-      })
-      urls.push(url)
-      diag.asked.push(url)
-    }
-    asksOut = true
-    chartAsked.clear()
-    return urls
-  }, () => skip('builder failed'))
+  diag.calledAt = Math.round(monoNow())
+  const urls = []
+  for (const a of asks) {
+    let url = null
+    try { url = firstChartBarsUrl(a) } catch { url = null }
+    if (!url) continue
+    // ⭐ (2026-11-29) ...AND ITS HISTORY LAKE, beside the tail: the chart's first paint waits on its one-paint depth
+    // hold (the lake's newest pieces joined), whose pieces it asked only after its mount and tail answer (rig A
+    // runs: ~1,245 ms, the bars at ~900). Primed through the STORE's own door (network.primeLake, the typed warm's):
+    // the index is kept by the page's one history source and each piece is one request (readPiece shares one in
+    // flight; a settled one is answered `immutable` from the browser's cache), so the chart's lakeSeed reads the same
+    // index and pieces with no second request. Only bytes are fetched: nothing joins any store entry until the
+    // chart's own subscribe seeds it, and its hold still never paints shallow.
+    try { prime?.(a) } catch { /* a warm only */ }
+    if (entries.has(url) || chartAsked.has(url)) continue
+    const sentAt = monoNow()
+    entries.set(url, {
+      at: sentAt,
+      sentAt,
+      p: Promise.resolve().then(() => fetchImpl(url)).then((r) => (r && r.ok ? r : null), () => null),
+    })
+    urls.push(url)
+    diag.asked.push(url)
+  }
+  asksOut = true
+  chartAsked.clear()
+  return Promise.resolve(urls)
 }
 
 /** prefetchBars `_chartLaneFetch`: the early answer for `url` ({ p: Promise<Response|null>, sentAt }), or null when there

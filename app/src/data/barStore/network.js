@@ -34,21 +34,17 @@
 // disagrees >2% with the oldest held bar (a split / re-basis since) is refused whole.
 // Intraday only (#1116's scope); D/W/M depth comes from the full read.
 //
-// ⭐ THE ONE /api/bars URL BUILDER of the BarStore is `barsUrl` (./barsUrl.js, re-exported here; rails: one-url census
+// ⭐ THE ONE /api/bars URL BUILDER of the BarStore is `barsUrl` below (rails: one-url census
 // owner). No other barStore file spells the endpoint.
 
 import { barsLaneRequest, barsBeforeUrl, promoteLaneRequest } from '../../utils/prefetchBars'
-// (2026-11-29) THE /api/bars URL builder lives in its own leaf module, so the page's boot can build the first chart's URL
-// without loading this one (lib/bootChartBars.js); re-exported here, its one home for every other caller
-import { barsCountFor, barsUrl } from './barsUrl'
-export { barsCountFor, barsUrl }
 import { historyWindowUrl, prependOlder, etDateOf, HISTORY_WINDOW_BARS, LAKE_WINDOW_BARS, lakeTargetBars } from '../../utils/historyPrepend'
 import {
   nextTailPollMs, createTailPollState, intradayDedupMs, INTRADAY_POLL_MS, REPAIR_DEDUP_MS,
   tailRetriesExhausted,
 } from '../../utils/intradayTailPoll'
 import { classifyIntradayTail } from '../../utils/marketSession'
-import { fullBarsFor, dateCoverMaxFor, dateCoverFor } from '../../utils/barsBackfill'
+import { firstPaintBarsFor, fullBarsFor, FIRST_PAINT_BARS, dateCoverMaxFor, dateCoverFor } from '../../utils/barsBackfill'
 import { barsSessionQuery } from '../../components/chart/barTime'
 import { ACTION, parseKey, isIntradayTf, isDateTf, PERIOD_SEC, unixToDateLabel, dateLabelToUnix } from './types'
 import { barsHistorySplitEnabled, historySealedDate } from '../../utils/barsHistorySplit'
@@ -154,6 +150,17 @@ export const STAGE_DEEP_MAX_BARS = 60_000
 
 const finite = (x) => typeof x === 'number' && Number.isFinite(x)
 
+/** Bars to ask for: the chart's first-paint count, or the depth a caller ensured. `cover` (D/W/M): the rows a view will
+ *  draw (review of #2934, B1: barsBackfill dateCoverFor; 0, a warm, asks the default page). */
+export function barsCountFor(key, { depth = 0, session = 'rth', cover = 0 } = {}) {
+  const p = parseKey(key)
+  if (!p) return FIRST_PAINT_BARS
+  const eth = p.session ? p.session === 'eth' : session === 'eth'
+  const base = isIntradayTf(p.tf) ? firstPaintBarsFor(p.tf, eth) : dateCoverFor(p.tf, cover)
+  const want = Math.max(base, Math.floor(Number(depth) || 0))
+  return Math.min(want, fullBarsFor(p.tf) || want)
+}
+
 /**
  * Is a since= delta from `deltaFrom` still smaller than the full read it replaces? A seal
  * restored from a copy days old would otherwise ask the server for every bucket since then;
@@ -164,6 +171,19 @@ export function deltaWithinBudget(tf, deltaFrom, nowMs, bars) {
   const period = PERIOD_SEC[String(tf)]
   if (!period || !finite(deltaFrom)) return false
   return (nowMs / 1000 - deltaFrom) / period <= bars
+}
+
+/** THE BarStore /api/bars URL. `session` applies to intraday; a 60m key carries its own. */
+export function barsUrl(key, { bars, since = null, to = null, session = 'rth' } = {}) {
+  const p = parseKey(key)
+  if (!p) return null
+  const eth = p.session ? p.session === 'eth' : session === 'eth'
+  const sess = isIntradayTf(p.tf) ? barsSessionQuery(p.tf, eth) : ''
+  const toDate = to ?? (p.window ? etDateOf(p.window.to) : null)
+  let u = `/api/bars/${encodeURIComponent(p.sym)}?tf=${p.tf}&bars=${bars ?? barsCountFor(key, { session })}${sess}`
+  if (since != null) u += `&since=${since}`
+  if (toDate) u += `&to=${encodeURIComponent(toDate)}`
+  return u
 }
 
 /**
