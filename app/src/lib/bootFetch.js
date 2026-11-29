@@ -16,6 +16,8 @@
 //    dropped unread, so another member's settings can never land.
 //  * A failed boot request is "no answer": the caller fetches as it always did.
 
+import { startBootChartBars } from './bootChartBars'
+
 export const BOOT_MAX_AGE_MS = 10_000
 export const ME_URL = '/api/auth/me'
 export const PREFS_URL = '/api/auth/preferences'
@@ -57,7 +59,20 @@ export function startBootFetches({ fetchImpl = (typeof fetch === 'function' ? fe
   start(ME_URL)
   let signedInLastTime = false
   try { signedInLastTime = storage?.getItem(SIGNED_IN_HINT) === '1' } catch { /* storage blocked */ }
-  if (signedInLastTime || MEMBER_BOOT_PATH_RE.test(path || '')) start(PREFS_URL)
+  if (signedInLastTime || MEMBER_BOOT_PATH_RE.test(path || '')) {
+    start(PREFS_URL)
+    // ⭐ (2026-11-29, the cold first open) the board's first chart bars leave the moment this answer lands
+    // (lib/bootChartBars.js), not when the preferences hook first reads it (the board's mount, ~0.5 s later on the rig:
+    // A/B 46275860847). A CLONE, taken before any reader can consume the body; only market-data URLs are asked from it.
+    // ...AND ONLY FOR THE MEMBER THE BOOT /me NAMES (its answer cloned the same way): the early answers are tagged with
+    // that member and handed only while that member is the page's (bootChartBars). The same on the no-mark /charts path:
+    // a signed-out visit's /me names no member, so nothing is asked.
+    const bodyOf = (entry) => entry.p.then((r) => (r?.response?.ok && typeof r.response.clone === 'function' ? r.response.clone().json() : null)).catch(() => null)
+    Promise.all([bodyOf(entries.get(ME_URL)), bodyOf(entries.get(PREFS_URL))]).then(([me, j]) => {
+      const user = me && me.user && me.user.id != null ? me.user.id : null
+      if (user != null && j && typeof j === 'object') startBootChartBars(j, { user })
+    }).catch(() => { /* the hook's read still starts them */ })
+  }
   if (signedInLastTime) start(MAINTENANCE_URL, { signal: maintenanceSignal() })
 }
 
