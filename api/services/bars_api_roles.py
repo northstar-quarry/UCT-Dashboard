@@ -736,7 +736,10 @@ def start_leader_services() -> None:
     try:
         _server = ThreadingHTTPServer(("127.0.0.1", LEADER_PORT), _LeaderHandler)
         _server.daemon_threads = True
-        threading.Thread(target=_server.serve_forever, daemon=True, name="bars-api-leader-port").start()
+        # the port SERVES (follower hand-offs): its thread and the per-request threads it starts run on the serving CPU,
+        # also when a promotion starts it from the promote watch (already on the background set)
+        threading.Thread(target=_cpu_pin.serving(_server.serve_forever), daemon=True,
+                         name="bars-api-leader-port").start()
     except OSError as e:
         _log.warning("[bars-api] leader port %d not bound (followers cannot hand off): %s", LEADER_PORT, e)
     from api.services import bars_cpu_pin
