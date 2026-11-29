@@ -408,6 +408,9 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
     kind, hs = a.get("kind", "return"), a["horizons"]
     fields = _field(s)
     known = {f: _aligned(s, f, cal)[0] for f in fields}
+    # AUDIT S3: the last STORED value per field (event_study's price_last), not the dataset's "today": a store that
+    # stopped short of its calendar makes a window ending (or an entry falling) in that gap INCOMPLETE, never MISSING
+    last = {f: max((d for d, v in known[f].items() if v is not None), default="") for f in fields}
     cols = [{"key": "date", "type": "date"}, {"key": "entry", "type": "date"}]
     for f in fields:
         for h in hs:
@@ -426,7 +429,7 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
                         missing += 1
                     continue
                 ex = _exit(cal, idx, entry, h)
-                if ex is None:
+                if ex is None or ex > last[f]:          # (an entry in the gap has its exit there too)
                     row[key] = None
                     if f == fields[0] and hn == 0:
                         incomplete += 1
@@ -453,7 +456,7 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
         base = []
         for e in cal:
             ex = _exit(cal, idx, e, hs[0])
-            if ex is None:
+            if ex is None or ex > last[fields[0]]:
                 break
             v = _measure(kind, known[fields[0]].get(e), known[fields[0]].get(ex))
             if v is not None:

@@ -625,3 +625,46 @@ def test_lineage_find_run_len_carries_the_condition_source(world, monkeypatch):
                         "args": {"horizons": [{"sessions": 5}]}}], "t-lin-b")
     assert tuple(res2["tables"]["n1"].column("run_len")["source"]) == ("massive", "derived_analytics")
     assert X.model_level(res2["tables"]["n1"]) == "none" and X.model_level(res2["tables"]["n2"]) == "none"
+
+
+# ── S2b forward on a stale store (AUDIT S3 follow-up) ──────────────────────────────────────────────────────────
+
+def _check_forward_stale(mod=None):
+    run = mod._forward if mod else O.OPS["forward"].run
+    stale = _stale_series(stop="2024-04-23", today="2024-04-30")
+    ev = _events(["2024-04-16", "2024-04-19", "2024-04-24"])     # the last: entry and exit both in the gap
+    res = run({"s": stale, "at": ev}, {"horizons": [{"sessions": 3}], "baseline": True}, {})
+    got = [(r["date"], r["close.3s"]) for r in res.table.rows]
+    assert got[0] == ("2024-04-16", pytest.approx(_ret("2024-04-16", "2024-04-19")))
+    assert got[1:] == [("2024-04-19", None), ("2024-04-24", None)]     # exit in the gap; entry in the gap
+    assert res.counts["n"] == 1 and res.counts["incomplete_note"] == "2 too recent to measure"
+    assert "missing_note" not in res.counts
+    # a session missing INSIDE the history is still missing (not too recent)
+    gap = _series(skip={"2024-04-19"})
+    g = run({"s": gap, "at": _events(["2024-04-16"])}, {"horizons": [{"sessions": 3}]}, {})
+    assert g.table.rows[0]["close.3s"] is None and "missing_note" in g.counts and "incomplete_note" not in g.counts
+
+
+def test_forward_on_a_stale_store_is_incomplete_never_missing():
+    _check_forward_stale()
+
+
+def _series_ops_mutant(src: str):
+    body = src[: src.index("register_op(OpSpec(")]
+    ns: dict = {"__name__": "series_ops_mutant"}
+    exec(compile(body, "series_ops_mutant.py", "exec"), ns)  # noqa: S102 — a test mutant of our own module
+    return type("M", (), {k: staticmethod(v) if callable(v) else v for k, v in ns.items() if k.startswith("_")})
+
+
+@pytest.mark.parametrize("old,new", [
+    ("if ex is None or ex > last[f]:", "if ex is None:"),
+    ('last = {f: max((d for d, v in known[f].items() if v is not None), default="") for f in fields}',
+     'last = {f: info["today"] for f in fields}'),
+], ids=["exit past the last stored close", "p_last is the dataset's today"])
+def test_forward_stale_store_mutants_are_caught(old, new):
+    from api.services.uct_agent.study.ops import series_ops
+    src = inspect.getsource(series_ops)
+    assert src.count(old) == 1
+    _check_forward_stale(_series_ops_mutant(src))
+    with pytest.raises((AssertionError, KeyError)):
+        _check_forward_stale(_series_ops_mutant(src.replace(old, new)))
