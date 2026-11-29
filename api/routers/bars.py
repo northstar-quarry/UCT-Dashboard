@@ -1370,7 +1370,8 @@ def _serve_eth_hourly(ticker: str, bars: int, since: str, to: str, warm: int):
     for k in ("repaired", "holes", "holes_total"):
         payload.pop(k, None)
     base_contract = {k: payload.get(k) for k in ("series_rev", "history_rev", "sealed_through",
-                                                 "verified_through", "complete_through")}
+                                                 "verified_through", "complete_through", "history_epoch",
+                                                 "history_changed_from", "history_changed_since")}
     rows = payload.get("bars")
     if isinstance(rows, list) and rows:
         try:

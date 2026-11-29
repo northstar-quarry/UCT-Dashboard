@@ -57,7 +57,7 @@ import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutpu
 import { ledgerFor, ledgerEntry as ledgerEntryOf } from './ledger/ledger'
 import { compoundSeeds, stepPlanSeeds, followUpSeeds, notDoneSeeds, wholeSeeds } from './ledger/seeds'
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
-import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid } from './ledger/accountingRun.js'
+import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, withStepParents } from './ledger/accountingRun.js'
 import { buildContext, refreshContext, manifestFor, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 // the widget's own filter chips are not set from the Agent here (open owner decision); the member is pointed at the control itself
@@ -1285,6 +1285,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           push({ role: 'agent', text })
           try { await record({ member, outcome: text, outcomeData: { kind: 'partial', actions: [d?.action] }, telemetry: { path, refused: true, actions: [d?.action], voice } }) } catch { /* the words above still say it */ }
           droppedStepDone(drop)                                                                            // M1 PR3
+          L().onPath(path, opsIn)                                                                          // M1 PR3 (2a): enter(null) cleared `executing` — this execution's steps again
           member = null
         } else { okd.push(d); deferredLines.push(...dp.lines) }
         if (getCapability(d?.action)?.addsIndicators) grows.add(d.target)
@@ -2025,7 +2026,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       producesFor: (o) => !!(getCapability(o?.action)?.addsIndicators || getCapability(o?.action)?.creates?.(o.args || {})),
       sameTarget: (a, b) => { const x = chartsWrittenOn(host, [a]); const y = chartsWrittenOn(host, [b]); return [...x].some(c => y.has(c)) || String(a?.target).replace(/^ixe:/, '') === String(b?.target).replace(/^ixe:/, '') },
     })
-    const fuIds = L().seed(followUpSeeds(steps, { parent: fuOuter, dependsOn: fuDependsOn }))
+    const fuIds = L().seed(withStepParents(ledgerOwner.current, steps, followUpSeeds(steps, { parent: fuOuter, dependsOn: fuDependsOn })))   // M1 PR3 (2a): a step-plan op's follow-up is that step's part
     labelSteps(ledgerOwner.current, fuIds, steps.map(x => partLabel([x], host)))                                            // M1 PR3: how each is said
     for (let si = 0; si < steps.length; si++) {
       L().enter(fuIds?.[si] ?? null)

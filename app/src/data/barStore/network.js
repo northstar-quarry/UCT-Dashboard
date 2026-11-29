@@ -192,8 +192,13 @@ export function barsUrl(key, { bars, since = null, to = null, session = 'rth' } 
  * depth (`fullBarsFor`, fixed per tf) and `d`, the newest held bar before the current period. The
  * legacy chart (useLegacyChartBars) builds its history URL here too: one builder.
  */
+/** ⭐ (2026-11-29) THE HISTORY URL'S REVISION: a sealed answer is `immutable` for a year under its URL, so a serve-time
+ *  rule that changes old rows (`api/services/bars_fillers.py`: no-trade days dropped) reaches no browser or edge copy
+ *  until the URL changes. Raise it with such a rule, in BOTH builders (`api/services/history_prewarm.py::URL_REV`;
+ *  `tests/test_history_url_rev_parity.py` holds them equal). The server ignores the parameter. */
+export const HISTORY_URL_REV = '2'
 export function barsHistoryUrl(sym, tf, sealedDate = '') {
-  return `/api/bars-history/${encodeURIComponent(sym)}?tf=${tf}&bars=${fullBarsFor(tf)}${sealedDate ? `&d=${sealedDate}` : ''}`
+  return `/api/bars-history/${encodeURIComponent(sym)}?tf=${tf}&bars=${fullBarsFor(tf)}${sealedDate ? `&d=${sealedDate}` : ''}&r=${HISTORY_URL_REV}`
 }
 
 /** The left (older) window ending at the ET date of `oldestT` (#1116's builder). */
@@ -212,6 +217,30 @@ const _defaultOnVisible = (cb) => {
   return () => document.removeEventListener('visibilitychange', h)
 }
 const _isAbort = (e) => e?.name === 'AbortError'
+
+// ⭐⭐ (2026-11-29, review of #3254) A JOIN NEVER LANDS BETWEEN KEYSTROKES. Typing is an interaction held to the same 40 ms
+// bar, and a lake join's reduce is ~25 ms (21-29 ms profiled): a typed warm's join landing between two keys of the ticker
+// delays the next key's echo. So a load started by the typed warm (`lakeSeed` with a `signal`) dispatches its rows only
+// once the page is input-quiet: no text input or pointer press for TYPED_JOIN_QUIET_MS (at most TYPED_JOIN_HOLD_MAX_MS
+// held), or at once the moment a caller that WAITS on it joins (`awaited`: the handoff, the press). Its pieces still
+// decode one per task meanwhile (yieldTask).
+/** No typed warm's lake join lands within this long of a text input or pointer press. */
+export const TYPED_JOIN_QUIET_MS = 220
+/** The longest continuous typing holds a typed warm's join back. */
+export const TYPED_JOIN_HOLD_MAX_MS = 2000
+let _lastTypedInput = -Infinity
+let _typedClock = false
+function _ensureTypedClock() {
+  if (_typedClock || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
+  _typedClock = true
+  const note = () => { _lastTypedInput = Date.now() }
+  const o = { capture: true, passive: true }
+  // `input` (a character typed into the search, a paste), never a raw key listener; and a press of the pointer
+  window.addEventListener('input', note, o)
+  window.addEventListener('pointerdown', note, o)
+}
+/** The last text input or pointer press on the page (ms), the typed join's quiet clock. */
+export function lastTypedInput() { _ensureTypedClock(); return _lastTypedInput }
 
 /** A background deepening's window lands within this long even when the page is never idle. */
 export const DEEPEN_IDLE_TIMEOUT_MS = 1000
@@ -267,6 +296,8 @@ export function createNetwork({
   beforeAnswer = null,
   // (fn) => cancel: where a BACKGROUND deepening's window lands (idleLand: idle time, giving way to input; tests pass their own)
   idle = idleLand,
+  // () => ms of the last text input / pointer press (the typed join's quiet gate; tests pass their own)
+  lastInput = lastTypedInput,
   // (key) => true when the entry already starts at its symbol's first served bar (index.js: persist.deviceWhole, the
   // full-depth daily device copy, zero-network PR 3.2): its deep history join is never due
   wholeHistory = null,
@@ -276,6 +307,11 @@ export function createNetwork({
   const lakeSeeds = new Map()      // key -> the lake load in flight (lakeSeed), shared by its callers
   // keys whose lake load a display is WAITING on to paint (lakeSeed `awaited`): their pieces never yield (below)
   const lakeAwaited = new Set()
+  // (review of #3254) key -> the typed load's state while it runs: `strong` once a caller that must not lose it joined
+  // (an awaited caller, or one without a signal), so the typed signal's abort no longer cancels the shared load
+  const lakeTyped = new Map()
+  // the quiet clock listens from the store's creation (a keystroke before the first typed load must count)
+  if (lastInput === lastTypedInput) _ensureTypedClock()
   /** key -> was its last tail request a `since=` delta (bounded, oldest out): `askedDelta` */
   const lastDelta = new Map()
   // key -> bars its entry held when its lake load finished on this page (whatever it added). A copy
@@ -1488,12 +1524,22 @@ export function createNetwork({
     // own (historyLake/source `yieldTask`), so a join landing after the chart painted leaves room for frames. A caller that
     // WAITS on the load to paint (`awaited`: the handoff, prefetch._lakeLoad) marks the key, and from then on every piece
     // of that load decodes at once, as before: a first frame is never later for it. Unmarked when the load settles.
-    lakeSeed(key, { awaited = false } = {}) {
+    // (2026-11-29, the typed linked join) `signal`: a load THIS call starts is abandoned when it aborts (the typed text
+    // moved on: the next text's warm aborts it); an aborted load settles nothing (still due, like a failed one). A call that
+    // joins a load already running never carries its signal into it. ⛔ (review of #3254) ...and once a caller that WAITS
+    // on the load (`awaited`) or carries no signal has joined it, the typed signal no longer aborts it: the shared load
+    // finishes for that caller. A load already aborted is not joined: the next caller starts a new one. The typed load's
+    // rows join only when input is quiet (TYPED_JOIN_QUIET_MS), at once for an awaited caller.
+    lakeSeed(key, { awaited = false, signal = null } = {}) {
+      if (signal?.aborted) return Promise.resolve(false)
       if (!history?.olderBars || !lakeCarriesKey(key)) return Promise.resolve(false)
       const target = lakeTargetBars(parseKey(key)?.tf)
       const held0 = registry.peek(key)
       if ((held0?.bars.length ?? 0) >= target) return Promise.resolve(false)
-      const running = lakeSeeds.get(key)
+      let running = lakeSeeds.get(key)
+      // (review of #3254, F1) a typed load the typed text already ABORTED is no load to join: a caller that needs the depth
+      // starts its own at once (the aborted one settles nothing, and its bookkeeping never touches the new one)
+      if (running && lakeTyped.get(key)?.ctl.signal.aborted) running = null
       // ⭐ (2026-11-26, review of #2866) AN ANSWERED ENTRY WHOSE LOAD SETTLED AT WHAT IT HOLDS IS NOT LOADED AGAIN: the typed
       // warm, a hover or a neighbour joined it, and Enter's subscribe (index._start) and the handoff would re-read and
       // re-decode the same pieces to add nothing. EXACTLY `!lakePending` (review of #2871): an entry holding LESS than its
@@ -1501,7 +1547,39 @@ export function createNetwork({
       const settled0 = lakeSettled.get(key)
       if (!running && held0?.restSeen && settled0 != null && held0.bars.length >= settled0) return Promise.resolve(false)
       if (awaited) lakeAwaited.add(key)
-      if (running) return running
+      if (running) {
+        // (review of #3254, F1) a joiner that waits on it, or carries no signal of its own, keeps the typed load alive
+        const t = lakeTyped.get(key)
+        if (t && (awaited || !signal)) t.strong = true
+        if (t && awaited) { try { t.wake?.() } catch { /* the gate's own timer still runs */ } }   // no quiet wait for a press
+        return running
+      }
+      // the typed warm's load: its own controller, aborted by the typed signal only while no strong caller joined
+      let typedLoad = null
+      if (signal) {
+        typedLoad = { strong: false, ctl: new AbortController(), wake: null }
+        lakeTyped.set(key, typedLoad)
+        signal.addEventListener?.('abort', () => { if (!typedLoad.strong) { typedLoad.ctl.abort(); try { typedLoad.wake?.() } catch { /* */ } } }, { once: true })
+      }
+      const loadSignal = typedLoad ? typedLoad.ctl.signal : null
+      const aborted = () => !!loadSignal?.aborted
+      // the input-quiet gate (above): resolves once quiet, at once on an awaited joiner or an abort
+      const quiet = () => new Promise((resolve) => {
+        const t0 = now()
+        let timer = null
+        let done = false
+        const check = () => {
+          if (done) return
+          if (timer != null) { clearTimer(timer); timer = null }
+          if (aborted() || lakeAwaited.has(key)) { done = true; return resolve() }
+          const left = lastInput() + TYPED_JOIN_QUIET_MS - now()
+          if (left > 0 && now() - t0 < TYPED_JOIN_HOLD_MAX_MS) { timer = setTimer(check, Math.min(left, TYPED_JOIN_QUIET_MS)); return }
+          done = true
+          resolve()
+        }
+        typedLoad.wake = check
+        check()
+      })
       const yieldTask = () => (lakeAwaited.has(key) ? null : nextTask())
       // (a piece already waiting in the lake decoder's queue when the load becomes awaited goes to the worker first)
       yieldTask.urgentNow = () => lakeAwaited.has(key)
@@ -1509,7 +1587,9 @@ export function createNetwork({
       let complete = false
       let joined = false
       const p = Promise.resolve()
-        .then(() => history.olderBars(key, Math.floor(now() / 1000) + 1, { bars: target, yieldTask }))
+        .then(() => history.olderBars(key, Math.floor(now() / 1000) + 1, { bars: target, yieldTask, ...(loadSignal ? { signal: loadSignal } : {}) }))
+        .then((got) => (typedLoad ? quiet().then(() => got) : got))
+        .then((got) => { if (aborted()) throw new Error('aborted'); return got })
         .then((got) => {
           complete = got?.complete === true
           const cur = registry.peek(key)
@@ -1536,6 +1616,7 @@ export function createNetwork({
         .catch(() => { failed = true; return false })
         .finally(() => {
           if (lakeSeeds.get(key) === p) { lakeSeeds.delete(key); lakeAwaited.delete(key) }
+          if (typedLoad && lakeTyped.get(key) === typedLoad) lakeTyped.delete(key)
           // ⛔ (F2, 2026-11-28) A LOAD THAT FAILED SETTLED NOTHING: recorded as settled at what is held, it read "nothing more
           // is coming" (lakePending false) and woke the hold to paint the shallow rows. Still due; a later load asks again.
           if (failed) return

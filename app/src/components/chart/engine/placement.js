@@ -84,7 +84,6 @@
 // nearest, because each palette's contrast was measured against its own surface.
 
 import { IND_TOKENS } from '../designTokens'
-import { isHouseCopyMeta } from '../house/houseNames'
 import { paneMode, NO_STACK_MAIN_MARGINS } from './paneLayout'
 import { parsePaneOfTarget } from './sourceRef'
 import { readoutConditionOpen } from './readoutSchema'
@@ -368,11 +367,12 @@ export const PIN_SCALE_LABELS = Object.freeze({
 })
 export const PIN_SCALE_PREFIX = 'pin:'
 
-/** The answer when the member has not picked: see `pinScaleOf`. ⭐ (owner, 2026-11-28: "I would like that to be the
- *  default") an unedited UCT house copy (Fred RS, `houseNames.isHouseCopyMeta`) sits UNDER THE BARS, the way UCT RS Line
- *  does; every other definition, an edited copy included, stays on the candles' scale. A stored pick always wins. */
-export function defaultPinScaleOf(def) {
-  return def && isHouseCopyMeta(def.meta) ? PIN_SCALE_UNDER : PIN_SCALE_PRICE
+/** The answer when the member has not picked: see `pinScaleOf`. ⭐ (owner, 2026-11-29, after the TradingView side by side:
+ *  "it still looks different", "changes do nothing") "Same as price" for every definition, Fred RS included: the only
+ *  placement where its line sits where TradingView puts it and where `SpxValue` / `offset` move it. "Under the bars"
+ *  stays a member's pick. (2026-11-28 to 11-29 an unedited house copy defaulted under the bars.) A stored pick wins. */
+export function defaultPinScaleOf(_def) {
+  return PIN_SCALE_PRICE
 }
 
 /** The member's stored pick, or null when there is none (or it is not a known choice). */

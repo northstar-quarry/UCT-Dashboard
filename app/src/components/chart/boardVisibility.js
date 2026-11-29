@@ -240,6 +240,18 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify()) {
 // ⭐ (2026-11-28, the cloud sweep's 'stale' refusals: MEM50 NXJ 137 ms, ASH 45 ms) the hidden re-renders a CURRENT layer
 // has waiting for idle time, by layer handle (forwardWhileCurrent registers them while they wait)
 const _pendingCurrent = new WeakMap()
+// ⛔ (2026-11-28, review of #3141, F1) A SYNCHRONOUS PASS (the freshener's): the press brings a stale shadow current inside
+// flushSync and decides AT ONCE on its report, so that pass must apply every series and report in it. While one runs, a
+// hidden layer's full pass is NOT split (StockChart updateChart `_split`).
+let _syncPass = 0
+/** Run `fn` as a synchronous pass (nested: counted); returns its result. */
+export function runSyncPass(fn) {
+  _syncPass += 1
+  try { return fn() } finally { _syncPass -= 1 }
+}
+/** Is a synchronous pass running now? */
+export function syncPassRunning() { return _syncPass > 0 }
+
 /** Does the current layer `vis` have a hidden re-render waiting for idle time? */
 export function hasPendingCurrent(vis) { return !!vis && (_pendingCurrent.get(vis)?.size || 0) > 0 }
 /** Run the current layer's waiting hidden re-renders NOW, in the caller's task (wrap it in flushSync to have React
