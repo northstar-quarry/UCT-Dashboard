@@ -120,7 +120,7 @@ def _cache_flags_in_worker(snapshot_builder) -> None:
     import multiprocessing
     if multiprocessing.current_process().name == "MainProcess" or getattr(snapshot_builder, "_asof_flags_cached", False):
         return
-    for name in ("rs_screens_enabled", "rs_leader_shadow_enabled", "rs_v2_enabled", "rs_v3_enabled"):
+    for name in ("rs_screens_enabled", "rs_v2_enabled", "rs_v3_enabled"):
         fn = getattr(snapshot_builder, name, None)
         if callable(fn):
             val = fn()
