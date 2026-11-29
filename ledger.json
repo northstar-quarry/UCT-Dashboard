@@ -20730,6 +20730,64 @@
     "SUNB",
     "CARR"
    ]
+  },
+  {
+   "id": "cloud/46324869901-1/COV-def-m1-arrows",
+   "at": "2026-11-29T23:46:53+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BTBT",
+    "EVO",
+    "FVR",
+    "MCO",
+    "MTRX",
+    "PK",
+    "HZO",
+    "AMGN",
+    "DXC",
+    "UMC"
+   ],
+   "reused": [
+    "BTBT",
+    "EVO",
+    "FVR",
+    "MCO",
+    "MTRX",
+    "PK",
+    "HZO",
+    "AMGN",
+    "DXC",
+    "UMC"
+   ]
+  },
+  {
+   "id": "cloud/46324869901-1/COV-zo-m1-arrows",
+   "at": "2026-11-29T23:46:53+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BTBT",
+    "EVO",
+    "FVR",
+    "MCO",
+    "MTRX",
+    "PK",
+    "HZO",
+    "AMGN",
+    "DXC",
+    "UMC"
+   ],
+   "reused": [
+    "BTBT",
+    "EVO",
+    "FVR",
+    "MCO",
+    "MTRX",
+    "PK",
+    "HZO",
+    "AMGN",
+    "DXC",
+    "UMC"
+   ]
   }
  ]
 }
