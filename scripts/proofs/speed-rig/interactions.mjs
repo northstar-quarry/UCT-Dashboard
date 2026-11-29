@@ -589,11 +589,13 @@ export async function runActs(ctx) {
     const take = async (label) => {
       for (let k = 0; k < 120; k++) { if (await run('!!(window.__openProbe && window.__openProbe.done)').catch(() => false)) break; await sleep(500) }
       const o = await run(`(()=>{const O=window.__openProbe;const nav=performance.getEntriesByType('navigation')[0];return O?{frames:O.frames,done:O.done,nav:nav?{type:nav.type,domContentLoaded:Math.round(nav.domContentLoadedEventEnd),load:Math.round(nav.loadEventEnd),transfer:nav.transferSize}:null}:null})()`)
-      acts.push({ i: ai++, kind, sub: label, from: 0, expect: ctx.chartCount, ...(o || { frames: [] }) })
+      const alloc = globalThis.__allocStop ? await globalThis.__allocStop() : null
+      acts.push({ i: ai++, kind, sub: label, from: 0, expect: ctx.chartCount, ...(alloc ? { alloc, allocOnly: true } : {}), ...(o || { frames: [] }) })
       flush()
     }
     await take('cold')
     for (let r = 0; r < Number(arg('open-reloads', '2')); r++) {
+      if (globalThis.__allocStart) await globalThis.__allocStart()
       await c.send('Page.reload', {})
       await sleep(1500)
       await take(`warm ${r + 1}`)

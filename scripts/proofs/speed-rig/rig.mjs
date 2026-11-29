@@ -1055,6 +1055,22 @@ try {
     out.idbtrace = true
   }
   if (replay) await replay.startClock()   // from here the page's Date.now() is the replay instant, at real speed
+  // --open-alloc=1 (2026-11-29, the boot-garbage budget): every byte the page allocates during each open, garbage
+  // included (a sampling heap profile that keeps GC'd objects), summed per document. Its own pass (ACT-openalloc-*):
+  // sampling slows the page, so these opens are never timed.
+  if (UPDOWN === 'open' && arg('open-alloc', '') === '1') {
+    await c.send('HeapProfiler.enable')
+    let t0 = 0
+    globalThis.__allocStart = async () => { t0 = Date.now(); await c.send('HeapProfiler.startSampling', { samplingInterval: 16384, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true }) }
+    globalThis.__allocStop = async () => {
+      const { profile } = await c.send('HeapProfiler.stopSampling')
+      let bytes = 0
+      const walk = (n) => { bytes += n.selfSize || 0; for (const k of n.children || []) walk(k) }
+      walk(profile.head)
+      return { MB: Math.round(bytes / 1e5) / 10, s: Math.round((Date.now() - t0) / 100) / 10 }
+    }
+    await globalThis.__allocStart()
+  }
   await charts()
   if (replay) { out.replay = { ...replay.report(), clock: await replay.prove() }; save() }
   await waitFor(`!!(window.__uctChartDebug && window.__uctChartDebug['flip-chart'] && window.__uctChartDebug['flip-chart'].newestBar())`, 240000)
