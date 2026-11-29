@@ -10932,7 +10932,7 @@ function StockChartBody({
       let lr = null
       try { lr = ts.getVisibleLogicalRange() } catch { return }
       // the view this member shows, for its next switch (chart/paintLog noteMemberView: a first paint holds this many bars)
-      if (lr) noteMemberView(paintMemberRef.current, lr.to - lr.from)
+      if (lr) noteMemberView(paintMemberRef.current, lr.to - lr.from, { tf: activeTfRef.current, shown: () => !boardHiddenNow(boardVisibilityRef.current) })
       const N = barCountRef.current
       if (!lr || N < 1) return
       const lastIdx = N - 1

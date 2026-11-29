@@ -2074,7 +2074,7 @@ export function createPrefetch(o = {}) {
         // ⭐ (2026-11-28, the zoomed-out tc flip profile: the rows ahead held 1,635-4,201 rows under an 8,799-bar view, and the
         // flip refused 'view-short') AS DEEP AS THE PAGE'S WIDEST VIEW: the chart's own prefetch target, or the rows that
         // view draws (paintLog pageViewNeed) when it is wider, in at most NEIGHBOR_DEEP_MAX_WINDOWS server windows
-        const need = pageViewNeed()
+        const need = pageViewNeed(parseKey(k)?.tf)
         const d0 = S().peek(k)?.depth || 0
         const windows = Math.min(NEIGHBOR_DEEP_MAX_WINDOWS, Math.max(PREFETCH_WINDOWS, Math.ceil(Math.max(0, need - d0) / HISTORY_WINDOW_BARS)))
         for (let i = 0; i < windows; i++) {

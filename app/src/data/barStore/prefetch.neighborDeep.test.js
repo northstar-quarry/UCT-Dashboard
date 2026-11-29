@@ -70,7 +70,7 @@ describe('the neighbor hold deepens the next rows once the member rests', () => 
   it('(2026-11-28) as deep as the widest view on the page: a zoomed-out front (8,799 bars) deepens the rows ahead past the chart own target', async () => {
     const { noteMemberView, viewNeed } = await import('../../components/chart/paintLog')
     const member = {}
-    noteMemberView(member, 8799)
+    noteMemberView(member, 8799, { tf: '5', shown: () => true })
     const need = viewNeed(member)
     expect(need, 'NON-VACUITY: the view needs more than the chart own target').toBeGreaterThan(HISTORY_PREFETCH_TARGET_BARS)
     const t = await boot()
@@ -82,6 +82,21 @@ describe('the neighbor hold deepens the next rows once the member rests', () => 
     expect(asked).toBe(Math.ceil((need - 470) / HISTORY_WINDOW_BARS))
     expect(t.snaps.get(t.k('AAA')).depth).toBeGreaterThanOrEqual(need)
     expect(member).toBeTruthy()   // (held until here: the page's view is this member's)
+  })
+  it('(review of #3137) only a SHOWN member drawing the SAME timeframe counts: a zoomed-out D chart, or a hidden board, leaves the 5m rows at the chart target', async () => {
+    const { noteMemberView } = await import('../../components/chart/paintLog')
+    const daily = {}
+    const hidden = {}
+    noteMemberView(daily, 8799, { tf: 'D', shown: () => true })      // another timeframe, on screen
+    noteMemberView(hidden, 8799, { tf: '5', shown: () => false })    // this timeframe, on a kept board nobody sees
+    const t = await boot()
+    t.seed('AAA'); t.seed('BBB')
+    const hold = t.pf.createNeighborHold()
+    hold.set(['AAA', 'BBB'], '5', { deep: ['AAA'] })
+    await t.fire()
+    expect(t.scrolls.filter(([key]) => key === t.k('AAA')).length).toBe(PREFETCH_WINDOWS)
+    expect(t.snaps.get(t.k('AAA')).depth).toBe(470 + PREFETCH_WINDOWS * HISTORY_WINDOW_BARS)
+    expect(daily && hidden).toBeTruthy()
   })
   it('asks the chart\'s own windows for each deep row, in order, at grid rank, up to its target', async () => {
     const t = await boot()
