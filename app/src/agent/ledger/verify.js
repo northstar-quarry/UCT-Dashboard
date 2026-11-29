@@ -43,14 +43,14 @@ const bump = (o, k, n = 1) => { o[k] = (o[k] || 0) + n }
 function count(row, vs, landings) {
   census.rows += 1
   census.steps += vs.length
-  const ids = new Set((row?.steps || []).map(s => s.id))
+  const att = attributionOf(row, landings)
   for (const v of vs) {
     bump(census.byTemplate, templateOf(v) || 'verified')
     if (isMismatch(v)) { if (v.noLanding) census.mismatch.noLanding += 1; else if (!v.onTarget) census.mismatch.onTarget += 1; else census.mismatch.inPlace += 1 }
   }
-  for (const l of landings) {
+  for (const [i, l] of landings.entries()) {
     bump(census.landings, `${l.kind}:${READERS[l.kind] && l.effect && (Object.keys(l.effect).length > 0 || !READERS[l.kind].trivialLanded) ? 'checked' : 'unchecked'}`)
-    if (!l.steps.some(s => ids.has(s)) && (row?.steps || []).length !== 1) census.unattributedLandings += 1
+    if (!att[i].length) census.unattributedLandings += 1
   }
 }
 
@@ -85,6 +85,36 @@ function stepsOfOps(rowId, ops, led) {
     if (t && t.row === rowId && !out.includes(t.step)) out.push(t.step)
   }
   return out
+}
+
+/**
+ * (V1, AUDIT 11-29: ONE authority) where the LEDGER puts an event of this row that no entered step and no own-row tag claims:
+ * its own rule (ledger.js defaultStep: the request as a whole), asked of the ledger itself — it tags a probe with step null
+ * (`tag`: step ?? current ?? defaultStep) — never re-derived here. The probe has no action and no signature (its args cannot
+ * be serialised), so it leaves nothing on the row: no action, no signature entry, no side-map entry.
+ */
+const NO_SIG = 0n
+function wholeStepOf(rowId, led) {
+  return safe(() => {
+    const probe = { args: NO_SIG }
+    ;(led || L()).tag([probe], null)
+    const t = probe[STEP_TAG]
+    return t && t.row === rowId ? t.step : null
+  }, null)
+}
+
+/** The steps each landing is judged on (the re-read and the census, one rule): its own (entered step / this row's op tags);
+ *  else, in a row the ledger says RESUMES another (row.resumes: the approval of a card, ledger.js noteResume), the step the
+ *  ledger recorded it on (asWhole); else the row's only step; else none (unattributed). */
+export function attributionOf(row, landings) {
+  const ids = new Set((row?.steps || []).map(s => s.id))
+  const only = row?.steps?.length === 1 ? row.steps[0].id : null
+  return landings.map((l) => {
+    const own = (l.steps || []).filter(s => ids.has(s))
+    if (own.length) return own
+    if (row?.resumes?.row && l.asWhole && ids.has(l.asWhole)) return [l.asWhole]
+    return only ? [only] : []
+  })
 }
 
 // ── commitPlan's hooks (runtime.js): onPlan before the first write, onLanded at each landed read-back ──────────────
@@ -142,9 +172,13 @@ function hooksFor(row, self) {
           if (moved) { strays += 1; b.plan.strayed.add(r) }
         }
       }
+      const own = stepsOfOps(rowId, item.ops, led)
+      // (V1) no entered step and no op of THIS row: the step the LEDGER records such an event on (kept for the re-read, which
+      // uses it only for a row that resumes another — the ledger's own mapping, row.resumes)
+      const asWhole = own.length || !(row?.steps || []).length ? null : wholeStepOf(rowId, led)
       b.landings.push({
         seq: b.plan?.seq ?? b.seq, kind: kn, ref, group: String(safe(() => kind.groupOf?.(ref), null) ?? ref),
-        steps: stepsOfOps(rowId, item.ops, led), patch: item.patch ?? null, born: item.born ?? null, virtual: !!item.virtual,
+        steps: own, ...(asWhole ? { asWhole } : {}), patch: item.patch ?? null, born: item.born ?? null, virtual: !!item.virtual,
         effect, strays, identityOk, at: Date.now(),
       })
     }) },
@@ -228,12 +262,10 @@ function targetRefsOf(step, landingKind) {
 
 /** The verifications of one row's steps (pure over the row as peekRow exports it, the buffered landings and the host). */
 export function verifyRow(row, host, landings) {
-  const ids = new Set((row?.steps || []).map(s => s.id))
   const stepById = new Map((row?.steps || []).map(s => [s.id, s]))
   const hitTargets = new Map()          // step → the intended target refs its landings reached
-  const only = row?.steps?.length === 1 ? row.steps[0].id : null
   const per = new Map()
-  const att = landings.map(l => (l.steps.filter(s => ids.has(s)).length ? l.steps.filter(s => ids.has(s)) : (only ? [only] : [])))
+  const att = attributionOf(row, landings)
   const judged = landings.map((l, i) => ({ l, j: judgeInRow(landings, att, i, host), steps: att[i] }))
   judged.forEach(({ l, j, steps }, i) => {
     let supersededBy = null
