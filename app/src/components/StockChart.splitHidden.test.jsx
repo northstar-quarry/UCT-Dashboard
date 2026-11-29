@@ -9,6 +9,7 @@
 //   H3 a NEWER pass mid-split cancels the old split: the old row's remaining series are never applied, and the newer pass
 //      applies every series in full
 //   H3b the same for a newer pass over the SAME row: it applies every series again (never a noop over the dropped ones)
+//   H6 a hidden pass inside a SYNCHRONOUS pass (the press's freshener, #3082) is never split: series and report in it
 //   H4 a visible pass is never split (every series in its task, the report in it)
 //   H5 the switch uct.splitHidden.off = '1' turns it off
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -225,6 +226,24 @@ describe('a hidden layer full pass is split across tasks', () => {
     await idle()
     expect(lw.log.filter((x) => x.kind === 'line' && x.tick >= 4).length, 'the cancelled averages were never applied').toBeGreaterThanOrEqual(OVERLAYS.length)
     expect(reports.filter((r) => r.sym === 'BBBB').length).toBeGreaterThanOrEqual(1)
+    view.unmount()
+  })
+
+  it('H6 (review of #3141) a hidden pass inside a SYNCHRONOUS pass (the freshener) is never split: every series and the report in it', async () => {
+    const { runSyncPass } = await import('./chart/boardVisibility')
+    const { flushSync } = await import('react-dom')
+    const reports = []
+    const vis = createBoardVisibility({ layer: true })
+    vis.state = 'hidden'
+    const view = render(<Pane vis={vis} onReport={(r) => reports.push(r)} />)
+    await waitFor(() => expect(lw.setData).toBeGreaterThan(0))
+    await idle()
+    lw.log.length = 0; reports.length = 0; lw.tick = 1
+    // a full plan (a prepended history page: the same row, more bars), brought current synchronously
+    const DEEPER = [...BAR_DATES.slice(0, 50).map((t, i) => ({ t: new Date(Date.UTC(2025, 0, 1) + i * 86400000).toISOString().slice(0, 10), o: 5, h: 6, l: 4, c: 5.5, v: 10 })), ...FIXTURE_BARS]
+    act(() => { runSyncPass(() => flushSync(() => { view.rerender(<Pane vis={vis} bars={DEEPER} onReport={(r) => reports.push(r)} />) })) })
+    expect(lw.log.filter((x) => x.tick === 1 && x.kind === 'line').length, 'a synchronous pass was split').toBeGreaterThanOrEqual(OVERLAYS.length)
+    expect(reports.filter((r) => r.sym === 'AAPL').length, 'NON-VACUITY: the synchronous pass reported').toBeGreaterThanOrEqual(1)
     view.unmount()
   })
 

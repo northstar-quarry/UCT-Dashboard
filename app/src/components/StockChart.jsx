@@ -5,7 +5,7 @@ import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
 import { recordPaint, PaintMemberContext, noteMemberView } from './chart/paintLog'
 import { LayerPaintContext } from './chart/layerPaint'
-import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate } from './chart/boardVisibility'
+import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning } from './chart/boardVisibility'
 import { computeBarTime, toChartTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
 import { lastCandlePos, pinNewestRange } from './chart/rightMargin'
 // (`foldOffGridBars` / `keepRthBars`: the session filter is `chart/chartDerived.sessionBarsOf`)
@@ -12434,7 +12434,9 @@ function StockChartBody({
     // last of them is applied. A press in between runs between those tasks and takes the normal switch. Nothing visible
     // changes: a visible pass is never split, and a show while a split is running applies the rest first, in the
     // show's own task (the layer follow below). `uct.splitHidden.off` = '1' turns it off.
-    const _split = !_noop && !_incr && boardHiddenNow(boardVisibilityRef.current) && splitHiddenPassOn()
+    // ⛔ (review of #3141, F1) ...never inside a SYNCHRONOUS pass (the press's freshener: it decides on this pass's report
+    // in the same flushSync, chart/boardVisibility runSyncPass)
+    const _split = !_noop && !_incr && boardHiddenNow(boardVisibilityRef.current) && splitHiddenPassOn() && !syncPassRunning()
     const _splitQ = _split ? { items: [], closed: false } : null
     // (2026-11-27) a pass on a hidden layer (the double buffer's shadow pane) is no group member's paint: the member is
     // the chart on screen, and a flip records its own (chart/useDoubleBuffer.js)
