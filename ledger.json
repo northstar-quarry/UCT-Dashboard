@@ -19067,6 +19067,26 @@
     "VJET",
     "FCHL"
    ]
+  },
+  {
+   "id": "cloud/46293254195-1/ACT-open-m1",
+   "at": "2026-11-29T18:11:25+00:00",
+   "source": "cloud",
+   "tickers": [
+    "IMC",
+    "FNWD",
+    "BZUN",
+    "BPYPM",
+    "PMCB",
+    "LBGJ",
+    "BSIN",
+    "KGEI",
+    "KTTA",
+    "SIF",
+    "LHAI",
+    "NEN",
+    "KPLT"
+   ]
   }
  ]
 }
