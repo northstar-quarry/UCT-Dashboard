@@ -546,14 +546,35 @@ export async function runActs(ctx) {
     }
   } else if (kind === 'ext') {
     await run(`window.__act.start(${JSON.stringify({ ids })})`)
+    let extNth = 0
     for (let s = 0; s < SYMS; s++) {
       if (s > 0) await nextRow()
+      extNth = 0
       // start from the session the chart is NOT in (a click on the active button changes nothing)
       const extOn = await run(`(()=>{const W=window.__act.front('flip-chart');const b=W&&[...W.querySelectorAll('[data-guide="chart.session"] button')].find(x=>/Active/.test(String(x.className)));return !!(b&&/EXT|Extended/i.test(b.textContent))})()`)
       for (const which of extOn ? ['rth', 'ext', 'rth', 'ext'] : ['ext', 'rth', 'ext', 'rth']) {
         const b = await elAt('[data-guide="chart.session"] button', 'flip-chart', which === 'ext' ? 'pre-market|^EXT$|Extended' : 'Regular session|^RTH$|Regular Hours')
         if (!b) throw new Error(`no ${which} session button on the chart`)
-        const rec = await act(which, async () => { await clickAt(b.x, b.y); return { which } }, DW || 3000)
+        // (2026-11-29, E1 #3295) HOW the member presses: `hover` (default) moves the pointer onto the control along a short
+        // path ~150-300 ms before the click, as a hand does (E1 prepares the session layer on that hover); `key` focuses
+        // the control and presses Enter with the pointer off the chart (no hover at all). `nth` counts the toggles on this
+        // symbol (0 = the first, the one E1 may not have prepared yet)
+        const press = String(arg('ext-press', 'hover'))
+        const nth = extNth++
+        if (press === 'key') {
+          await mouse('mouseMoved', 5, 5)
+          await run(`(()=>{const W=window.__act.front('flip-chart');const bs=W?[...W.querySelectorAll('[data-guide="chart.session"] button')]:[];const re=new RegExp(${JSON.stringify(which === 'ext' ? 'pre-market|^EXT$|Extended' : 'Regular session|^RTH$|Regular Hours')},'i');const el=bs.find(x=>re.test((x.getAttribute('aria-label')||'')+' '+(x.title||'')+' '+x.textContent.trim()));if(el)el.focus();return !!el})()`)
+        } else {
+          const p0 = await plot()
+          const sx = p0 ? p0.x + p0.w * 0.5 : b.x - 200, sy = p0 ? p0.y + p0.h * 0.5 : b.y + 120
+          for (let q = 1; q <= 6; q++) { await mouse('mouseMoved', sx + ((b.x - sx) * q) / 6, sy + ((b.y - sy) * q) / 6); await sleep(16) }
+          await sleep(150)
+        }
+        const rec = await act(which, async () => {
+          if (press === 'key') await key('Enter', 'Enter', 13, 0, String.fromCharCode(13))
+          else await clickAt(b.x, b.y)
+          return { which, press, nth }
+        }, DW || 3000)
         // the session the chart ends on: its bars' times (one copy, after the dwell)
         rec.endTimes = await run(`(()=>{const h=window.__uctChartDebug['flip-chart'];const t=h.renderedTail(600)||[];return t.map(b=>window.__act.tnum(b.time))})()`)
         flush()
