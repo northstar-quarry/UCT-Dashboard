@@ -1580,7 +1580,12 @@ def _settle_touch_seal(sym: str, tf: str, checked_at: float) -> bool:
 #        window starts at that end and the store's own rule enforces it (`bars_sqlite._apply_seal`: window start <=
 #        current seal; one guard, not two). A series with NO seal is not sealed here (nothing below the day was proven).
 # A derived series this settle re-derived from the corrected 5m (15m/30m/60m) advances on the same day under the same
-# two conditions, its own seal judged. The seal stops at the session's end (`hi`), never past the check minus SEAL_LAG_S.
+# two conditions, its own seal judged, AND only when every row it stores for the day is one the 5m derives
+# (`_settle_rederive` "clean"): a stored row with no base behind it is not the provider's word.
+# ⚠ TOLERANCE: the settle writes only MATERIAL differences (SETTLE_VOL_REL / SETTLE_VOL_ABS on volume, PRICE_DP on
+# prices), so a sealed row may carry the stream's volume within that tolerance of the vendor's. A later exact write of
+# such a row (a heal, a merge) is then a change inside the seal: a HISTORY write that moves history_rev, as any change
+# to sealed rows does. The seal stops at the session's end (`hi`), never past the check minus SEAL_LAG_S.
 # A seal that fell behind before this (the 11-17 gap) is caught up by the one-off reseal backfill, not here.
 def _prev_session_end(d: datetime) -> Optional[float]:
     """The end (unix s) of the extended session of the trading day before `d`'s, or None (no calendar answer)."""
@@ -1668,13 +1673,16 @@ def _same_exact(b: dict, r) -> bool:
     return bars_fetch._same_row(b, r)
 
 
-def _settle_rederive(sym: str, lo: int, hi: int, checked_at: float) -> tuple[int, list]:
+def _settle_rederive(sym: str, lo: int, hi: int, checked_at: float) -> tuple[int, list, list]:
     """15m from the stored 5m, then 30m/60m from that 15m, for the day: only series the store already holds, only
     material differences. Runs for EVERY covered 5m ticker each pass (#2774 review, M1): a restart between a pass's 5m
     write and this would otherwise leave the day's 15m/30m/60m derived from the stream's 5m for good, because the next
-    pass finds the 5m already equal to the vendor's. Local reads only, no vendor call. (rows written, tfs held)."""
+    pass finds the 5m already equal to the vendor's. Local reads only, no vendor call.
+    (rows written, tfs held, tfs CLEAN): a held tf is clean when every row it stores in the range is one the base
+    derives (review of #3249, 4): a stored row with no base behind it (a provider 15m/60m write, an older derivation, an
+    off-grid leftover) is not the base's word, and that tf's seal is not advanced over it."""
     from api.services import bars_fetch, bars_sqlite
-    n, held = 0, []
+    n, held, clean = 0, [], []
     for tf, base in (("15", "5"), ("30", "15"), ("60", "15")):
         b0 = bars_fetch._derived_bucket_start(tf, lo)
         stored = _stored_rows(sym, tf, b0, hi)
@@ -1686,7 +1694,10 @@ def _settle_rederive(sym: str, lo: int, hi: int, checked_at: float) -> tuple[int
         if out:
             bars_sqlite.put_bars(sym, tf, out, checked_at=checked_at)
             n += len(out)
-    return n, held
+        lacks_tf = len(set(stored) - {int(b["t"]) for b in rows})
+        if lacks_tf == 0:
+            clean.append(tf)
+    return n, held, clean
 
 
 def settle_pass(now: Optional[datetime] = None) -> dict:
@@ -1713,12 +1724,14 @@ def settle_pass(now: Optional[datetime] = None) -> dict:
                 pos[0] += 1
             try:
                 replaced, lacks, immaterial, answered, checked_at = _settle_one(sym, tf, lo, hi)
-                derived, held = _settle_rederive(sym, lo, hi, checked_at) if tf == "5" else (0, [])
+                derived, held, clean = _settle_rederive(sym, lo, hi, checked_at) if tf == "5" else (0, [], [])
                 touched = advanced = 0
                 # (i): the vendor answered the whole day and holds every row we store for it
                 from_provider = answered and lacks == 0
                 for tf_ in ([tf] if answered else []) + held:
-                    if from_provider and _settle_advance_seal(sym, tf_, hi, prev_end, checked_at):
+                    # a derived tf also needs its OWN rows to be the base's (`clean`)
+                    if from_provider and (tf_ == tf or tf_ in clean) and _settle_advance_seal(
+                            sym, tf_, hi, prev_end, checked_at):
                         advanced += 1
                     elif _settle_touch_seal(sym, tf_, checked_at):
                         touched += 1

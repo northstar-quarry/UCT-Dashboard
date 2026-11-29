@@ -132,3 +132,21 @@ def test_after_the_advance_the_answer_has_a_complete_through(env):
     out = bar_contract.compute("SPY", "5", "eth", rows, store_backed=True, now=HI + 7200)
     assert out["complete_through"] == int(HI)
     assert bars_fetch is not None
+
+
+def test_a_derived_row_with_no_base_behind_it_blocks_that_tf_only(env):
+    """(review of #3249, 4) A stored 15m row in a bucket the day's 5m cannot produce (a provider 15m write, an older
+    derivation, an off-grid leftover) is not the base's word: the 15m seal does not advance; the 5m and 60m do."""
+    sq, vendor = env
+    five = _stream_day(sq)
+    gap = (_ts(10, 0), _ts(10, 15))                      # the 5m holds nothing here, nor does the vendor
+    c = sq._conn()
+    c.execute("DELETE FROM ohlcv WHERE ticker='SPY' AND tf='5' AND ts>=? AND ts<?", gap)
+    c.commit()
+    _vendor_holds_the_day(vendor, [b for b in five if not gap[0] <= b["t"] < gap[1]])
+    # ...but the 15m still stores its 10:00 bucket (an older derivation): no base row is behind it
+    for tf in ("5", "15", "60"):
+        _seal(sq, "SPY", tf, PREV_END)
+    bls.settle_pass(_AFTER)
+    assert _sealed(sq, "SPY", "5") == HI and _sealed(sq, "SPY", "60") == HI
+    assert _sealed(sq, "SPY", "15") == PREV_END
