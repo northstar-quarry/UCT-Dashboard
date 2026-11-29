@@ -41,6 +41,8 @@ export const MAX_STEP_OPS = MANIFEST_CONTRACT.limits.maxOps
 // segments: cut at ", and", ",", " and ", " then ", ";" and between sentences (". ", "! ", "? " — a decimal such as
 // "1.5" has no space after its point) — the separators are kept so a span reads as typed
 const SEP = /(\s*,\s*(?:and\s+|then\s+)?|\s+and then\s+|\s+and\s+|\s+then\s+|\s*;\s*|[.!?]\s+)/i
+/** M1 (additive): the clause separator, for the ledger's derived steps and remainder (PR3) — the same regex, read-only use. */
+export const CLAUSE_SEP = SEP
 
 // ⭐ acceptance 2026-10-29: "…, each with a 50sma" / "with RSI on each" / "all with the 9 and 20 ema" after a step that
 // set up charts — the same add as "add a 50 sma to all of them" (the fast path reads it; the working set is "them")
@@ -86,6 +88,12 @@ function clauseKind(text, host) {
   return null
 }
 
+// M1 (request ledger): a step's offsets in the message, kept OFF the step's own shape (non-enumerable: a spread, JSON and
+// a deep-equal never see it) — read with stepSpan(step); null for a step that did not come from planCompound.
+const SPAN = Symbol('uct.compound.span')
+function withSpan(step, span) { Object.defineProperty(step, SPAN, { value: Object.freeze(span), enumerable: false }); return step }
+export const stepSpan = (step) => (step && typeof step === 'object' && step[SPAN]) || null
+
 /**
  * The fewest clauses that each read as one step. → { steps: [{ text, kind }] } | null. A one-clause request is
  * returned only when it needs this module ('pane': nothing else adds an indicator where it was asked to go).
@@ -99,6 +107,16 @@ export function planCompound(text, { host } = {}) {
   if (segs.length > 14) return null
   const n = segs.length
   const spanText = (a, b) => segs.slice(a, b).map((s, i) => (i ? s.sep : '') + s.text).join('').trim()
+  // M1 (additive): where each span sits in the words as typed — offsets only, set beside each step (stepSpan), never enumerable
+  const lead = String(text || '').length - String(text || '').trimStart().length
+  const at = []
+  for (let i = 0, pos = 0; i < parts.length; i++) { if (i % 2 === 0) at.push(pos); pos += parts[i].length }
+  const offsets = (a, b) => {
+    const s0 = at[a], e0 = at[b - 1] + segs[b - 1].text.length
+    const piece = raw.slice(s0, e0)
+    const l = piece.length - piece.trimStart().length, r = piece.length - piece.trimEnd().length
+    return { start: lead + s0 + l, end: lead + e0 - r }
+  }
   const kinds = new Map()
   const kindOf = (a, b) => { const k = `${a}:${b}`; if (!kinds.has(k)) kinds.set(k, clauseKind(spanText(a, b), host)); return kinds.get(k) }
   // best[i] = the fewest clauses covering segs[0..i)
@@ -111,7 +129,7 @@ export function planCompound(text, { host } = {}) {
       if (a === 0 && b === n && n > 1 && kindOf(a, b) !== 'pane') continue
       const k = kindOf(a, b)
       if (!k) continue
-      const cand = [...best[a], { text: spanText(a, b), kind: k }]
+      const cand = [...best[a], withSpan({ text: spanText(a, b), kind: k }, offsets(a, b))]
       if (!best[b] || cand.length < best[b].length) best[b] = cand
     }
   }

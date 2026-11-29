@@ -1,0 +1,499 @@
+// ── M1 PR1 · THE REQUEST LEDGER (shadow only; design C:/w/M1-DESIGN-2026-11-28.md §1.2, AUDIT signature S1–S10) ──────────
+//
+// ONE ROW PER MEMBER ACTION. A row opens beside trace.turnStart (a typed send, a click through `exclusive`, or an entry
+// wrapped by ledgerEntry: dismiss, a pending-task pick, the indicator doors) and closes in the same request's finally.
+// Every line pushed and every outcome recorded while it is open is attributed to it (census), and to one of its steps.
+//
+//   mode     decided ONCE, at open: ledgerMode() (flag.js) — min(browser key, server config); PR1 accepts off / shadow
+//   off      ledgerFor() returns NOOP: frozen, every method returns undefined, nothing is read or written. No tag is set,
+//            no line is added, no field reaches a request or a record. (offIdentity.test.jsx pins that against master.)
+//   shadow   rows are kept in THIS browser's memory only (the last 200). Nothing the member sees changes. A content-free
+//            summary of each closed row (stats.js: counts, enums, timings — never words, values or ids) is POSTed only
+//            when the SERVER's config said `ledger` for this admin (S10).
+//
+// The member's words stay in browser memory, keyed by row id, OUTSIDE the row object: an exported row (exportRow,
+// window.__uctAgentLedgerRows) carries offsets, counts, enums and ids only, and validates against row.schema.json.
+
+import { STEP_TAG, LEDGER_METHODS, PATH_TAGS, NOTE_KINDS } from './types'
+import { OUTCOME_MAP, ENVELOPE_MAP, PUSH_ROLE_MAP, ACCOUNTING_KINDS, outcomeOf } from './outcomes'
+import { ledgerMode, serverLedgerMode } from './flag'
+import { currentTurnId, turnOutputMs } from '../trace'
+import { sendStats } from './stats'
+
+const KEEP = 200
+const RANK = { done: 0, asked: 1, unsupported: 2, refused: 3 }
+const now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
+
+const state = {
+  open: null,          // the open row
+  depth: 0,            // nested opens (an entry inside an entry: a pending-task pick that calls send)
+  rows: [],            // newest last, ≤ KEEP
+  orphans: 0,          // pushes / records while NO row was open (the route census requires 0)
+  orphanKinds: {},
+  unmapped: 0,         // record kinds with no OUTCOME_MAP key at run time (the kind census makes this 0 statically)
+  lateTarget: null,    // the closed row a late event is appending to (this tick only)
+  seq: 0,
+}
+const priv = new WeakMap()      // row → { current, executing, auto, entered, stopped, evidence, sig, side, t0, us }
+const texts = new Map()         // row id → the member's words (browser memory only; never exported, never sent)
+
+// ── NOOP: the off ledger. Frozen; every method returns undefined and touches nothing (S1). ────────────────────────────
+const noop = () => undefined
+export const NOOP = Object.freeze(Object.assign(Object.create(null), { mode: 'off', on: false },
+  Object.fromEntries(LEDGER_METHODS.map(m => [m, noop]))))
+
+// ── helpers ─────────────────────────────────────────────────────────────────────────────────────────────────────
+/** FNV-1a 32-bit of the words, as 8 hex chars: lets a harness match a row to its message without the row holding it. */
+export function hash32(s) {
+  let h = 0x811c9dc5
+  const t = String(s ?? '')
+  for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 }
+  return h.toString(16).padStart(8, '0')
+}
+const newRowId = () => {
+  state.seq += 1
+  try { if (globalThis.crypto?.randomUUID) return `r-${globalThis.crypto.randomUUID()}` } catch { /* fall through */ }
+  return `r-${Date.now().toString(36)}-${state.seq}`
+}
+const rowById = (id) => (state.open?.id === id ? state.open : state.rows.find(r => r.id === id) || null)
+const clickKind = (entry) => (entry === 'undo' ? 'undo' : entry === 'openChart' ? 'write' : 'control')
+/** An op's identity across a JSON round trip / structuredClone (S7): action, target, args — the tag itself is dropped there. */
+export function sigOf(op) {
+  try { return `${String(op?.action ?? '')}|${String(op?.target ?? '')}|${JSON.stringify(op?.args ?? null)}` } catch { return null }
+}
+
+function addStep(row, seed) {
+  const id = `s${row.steps.length + 1}`
+  const step = {
+    id, kind: seed?.kind || 'write', span: seed?.span ?? null, spanSource: seed?.spanSource || 'none',
+    actions: Array.isArray(seed?.actions) ? seed.actions.filter(a => typeof a === 'string').slice(0, 16) : [],
+    targets: [], depends_on: Array.isArray(seed?.depends_on) ? seed.depends_on : [], status: 'planned',
+    ...(seed?.parent && row.steps.some(s => s.id === seed.parent) ? { parent: seed.parent } : {}),
+  }
+  row.steps.push(step)
+  priv.get(row).evidence.set(id, [])
+  return step
+}
+function defaultStep(row) {
+  const p = priv.get(row)
+  if (row.steps.length) return row.steps.find(s => s.id === p.lastEntered) || row.steps[0]
+  const len = texts.get(row.id)?.length ?? 0
+  const s = row.entry === 'send' ? addStep(row, { kind: 'write', span: { start: 0, end: len }, spanSource: 'whole' })
+    : addStep(row, { kind: clickKind(row.entry), span: null, spanSource: 'click' })
+  p.auto = s.id
+  return s
+}
+function stepsFor(row) {
+  const p = priv.get(row)
+  if (Array.isArray(p.current)) return p.current
+  if (p.current) return [p.current]
+  if (p.executing?.length) return p.executing
+  return [defaultStep(row).id]
+}
+function addEvidence(row, ev) {
+  const p = priv.get(row)
+  for (const id of stepsFor(row)) {
+    if (!p.evidence.has(id)) continue
+    p.evidence.get(id).push(ev)
+  }
+}
+function addPath(row, path) {
+  if (PATH_TAGS.includes(path) && !row.paths.includes(path)) row.paths.push(path)
+}
+function tagOf(op) {
+  if (!op || typeof op !== 'object') return null
+  const t = op[STEP_TAG]
+  if (t) return t
+  for (const r of [state.open, ...state.rows.slice().reverse()]) {
+    const p = r && priv.get(r)
+    if (!p) continue
+    if (p.side.has(op)) return p.side.get(op)
+    const s = sigOf(op)
+    if (s && p.sig.has(s)) { const hit = p.sig.get(s); if (hit !== 'ambiguous') return hit }
+  }
+  return null
+}
+function noteResume(row, tag) {
+  if (!tag || tag.row === row.id) return
+  if (!row.resumes) row.resumes = { row: tag.row, steps: [] }
+  if (row.resumes.row === tag.row && !row.resumes.steps.includes(tag.step)) row.resumes.steps.push(tag.step)
+}
+
+/** Recompute every step's outcome from its evidence (pure over the row's private evidence; re-run by late events). */
+function finalize(row) {
+  const p = priv.get(row)
+  const counts = { done: 0, asked: 0, refused: 0, unsupported: 0 }
+  for (const step of row.steps) {
+    const ev = p.evidence.get(step.id) || []
+    // (AUDIT rev 2: an accounting-assigned outcome joins the evidence and the WORST still wins — assign() can only move a
+    //  step toward not-done; a step with no evidence of its own takes the assigned outcome)
+    const strong = ev.filter(e => e.src !== 'push')
+    const use = strong.length ? strong : ev
+    let pick = null
+    for (const e of use) if (!pick || RANK[e.outcome] > RANK[pick.outcome]) pick = e
+    if (!pick && p.stopped && !p.entered.has(step.id) && step.id !== p.auto) pick = { outcome: 'refused', cause: 'stopped' }
+    const kinds = [...new Set(ev.filter(e => e.kind).map(e => e.kind))]
+    if (pick) {
+      step.outcome = { outcome: pick.outcome, cause: pick.cause, kinds }
+      counts[pick.outcome] += 1
+    } else delete step.outcome
+    if (ev.some(e => e.saved === false)) step.saved = false
+    else delete step.saved
+    step.status = step.outcome?.outcome === 'asked' && !p.resolved?.has(step.id) ? 'waiting' : 'terminal'
+  }
+  const seen = Object.entries(counts).filter(([, n]) => n > 0).map(([k]) => k)
+  if (seen.length) row.final = { outcome: seen.length === 1 ? seen[0] : 'partial', counts }
+  else delete row.final
+}
+/** The row as it may leave this module: no words, no evidence, no private state (row.schema.json). */
+export function exportRow(row) {
+  return {
+    v: 1, id: row.id, mode: row.mode, entry: row.entry, at: row.at,
+    message: row.message ? { len: row.message.len, h: row.message.h } : null,
+    paths: [...row.paths],
+    ...(row.resumes ? { resumes: { row: row.resumes.row, steps: [...row.resumes.steps] } } : {}),
+    steps: row.steps.map(s => ({
+      id: s.id, kind: s.kind, span: s.span ? { start: s.span.start, end: s.span.end } : null, spanSource: s.spanSource,
+      actions: [...s.actions], targets: [], depends_on: [], status: s.status,
+      ...(s.outcome ? { outcome: { outcome: s.outcome.outcome, cause: s.outcome.cause, kinds: [...s.outcome.kinds] } } : {}),
+      ...(s.saved === false ? { saved: false } : {}),
+      ...(s.parent ? { parent: s.parent } : {}),
+    })),
+    remainder: [],
+    census: { pushes: { ...row.census.pushes }, records: { ...row.census.records }, unattributed: row.census.unattributed, late: row.census.late },
+    ...(row.final ? { final: { outcome: row.final.outcome, counts: { ...row.final.counts } } } : {}),
+    closed: row.closed,
+  }
+}
+
+function keep(row) {
+  state.rows.push(row)
+  while (state.rows.length > KEEP) texts.delete(state.rows.shift().id)
+}
+function newRow(entry, message, mode) {
+  const id = currentTurnId() || newRowId()
+  const row = {
+    v: 1, id, mode, entry, at: Date.now(),
+    message: message == null ? null : { len: String(message).length, h: hash32(message) },
+    paths: [], steps: [], remainder: [], census: { pushes: {}, records: {}, unattributed: 0, late: 0 }, closed: false,
+  }
+  priv.set(row, { current: null, lastEntered: null, executing: null, auto: null, entered: new Set(), stopped: false,
+    evidence: new Map(), sig: new Map(), side: new WeakMap(), t0: now(), us: 0, resolved: null })
+  if (message != null) texts.set(id, String(message))
+  return row
+}
+function purge() {
+  state.rows.length = 0
+  texts.clear()
+  state.lateTarget = null
+}
+/** The row a funnel event lands on: a late event's row this tick, else the open row. */
+const target = () => (state.lateTarget ? rowById(state.lateTarget) : state.open)
+function orphan(what) {
+  state.orphans += 1
+  state.orphanKinds[what] = (state.orphanKinds[what] || 0) + 1
+}
+// a click that continues an earlier row (Apply, Cancel, a pick): the newest earlier row with a step still waiting
+function waitingRow(exceptId) {
+  for (let i = state.rows.length - 1; i >= 0; i--) {
+    const r = state.rows[i]
+    if (r.id !== exceptId && r.closed && r.steps.some(s => s.status === 'waiting')) return r
+  }
+  return null
+}
+
+// ── the live ledger (shadow) ─────────────────────────────────────────────────────────────────────────────────────
+const live = {
+  open(entry, message, opts) {
+    if (state.open) { state.depth += 1; return }
+    const mode = ledgerMode()
+    if (mode === 'off') { purge(); return }
+    const row = newRow(entry, message, mode)
+    if (opts?.resumes?.row) row.resumes = { row: String(opts.resumes.row), steps: (opts.resumes.steps || []).map(String) }
+    else if (['approve', 'dismiss', 'choice'].includes(entry)) {
+      const w = waitingRow(row.id)
+      if (w) row.resumes = { row: w.id, steps: w.steps.filter(s => s.status === 'waiting').map(s => s.id) }
+    }
+    if (entry !== 'send') defaultStep(row)
+    state.open = row
+    state.depth = 1
+    keep(row)
+  },
+  close() {
+    const row = state.open
+    if (!row) return null
+    if (state.depth > 1) { state.depth -= 1; return null }
+    if (!row.steps.length) defaultStep(row)          // every row has a step: one nothing was said on is unaccounted
+    finalize(row)
+    row.closed = true
+    state.open = null
+    state.depth = 0
+    // the asked steps of the row this one continued are settled by it (they stay "asked" in their own row's account)
+    if (row.resumes) {
+      const r0 = rowById(row.resumes.row)
+      const p0 = r0 && priv.get(r0)
+      if (p0) { p0.resolved = new Set([...(p0.resolved || []), ...row.resumes.steps]); finalize(r0) }
+    }
+    const out = exportRow(row)
+    if (serverLedgerMode() !== 'off') sendStats(out, { elapsedMs: now() - priv.get(row).t0, ledgerUs: priv.get(row).us, outputMs: turnOutputMs() })
+    return out
+  },
+  busy(entry, message) {
+    if (entry === 'send' && !String(message ?? '').trim()) return       // an empty message is no request: no row
+    const mode = state.open?.mode || ledgerMode()
+    if (mode === 'off') return
+    const row = newRow('busy', entry === 'send' ? String(message) : null, mode)
+    defaultStep(row)
+    const s = row.steps[0]
+    s.kind = 'control'
+    priv.get(row).evidence.get(s.id).push({ src: 'note', outcome: 'refused', cause: 'busy' })
+    addPath(row, entry === 'send' ? 'local' : 'card')
+    finalize(row)
+    row.closed = true
+    keep(row)
+  },
+  rowId() { return state.open?.id ?? null },
+  late(rowId, event) {
+    const row = rowId ? rowById(rowId) : null
+    if (!row) return
+    row.census.late += 1
+    if (event?.kind) {
+      const m = outcomeOf({ outcomeData: event })
+      row.census.records[event.kind] = (row.census.records[event.kind] || 0) + 1
+      if (m) {
+        // a late save settles the steps that committed in that row; a late fault takes the success back
+        const p = priv.get(row)
+        for (const s of row.steps) {
+          const ev = p.evidence.get(s.id) || []
+          if (ev.some(e => e.outcome === 'done' && e.cause === 'applied')) ev.push({ src: 'record', kind: event.kind, ...m })
+        }
+      }
+    }
+    if (state.lateTarget !== row.id) {
+      state.lateTarget = row.id
+      const settle = () => { if (state.lateTarget === row.id) state.lateTarget = null; finalize(row) }
+      try { queueMicrotask(settle) } catch { Promise.resolve().then(settle) }
+    }
+    finalize(row)
+  },
+  clear() {
+    const open = state.open
+    for (const r of state.rows) if (r !== open) texts.delete(r.id)
+    state.rows = open ? [open] : []
+    state.lateTarget = null
+  },
+  onPush(item) {
+    const row = target()
+    const role = String(item?.role || 'none')
+    if (!row) { if (ledgerMode() !== 'off') orphan(`push:${role}`); return }
+    row.census.pushes[role] = (row.census.pushes[role] || 0) + 1
+    if (role === 'error') addPath(row, 'error')
+    const m = PUSH_ROLE_MAP[role]
+    if (m) addEvidence(row, { src: 'push', outcome: m.outcome, cause: m.cause, ...(item?.unsaved ? { saved: false } : {}) })
+    if (state.lateTarget === row.id) finalize(row)
+  },
+  onRecord(body) {
+    const row = target()
+    const kind = String(body?.outcomeData?.kind || '(none)')
+    if (!row) { if (ledgerMode() !== 'off') orphan(`record:${kind}`); return }
+    row.census.records[kind] = (row.census.records[kind] || 0) + 1
+    const t = body?.telemetry
+    if (t?.path) addPath(row, String(t.path))
+    if (t?.undo) addPath(row, 'undo')
+    const m = outcomeOf(body)
+    if (!m) { if (kind !== '(none)') state.unmapped += 1; return }
+    if (m.stop) { priv.get(row).stopped = true; return }
+    addEvidence(row, { src: 'record', kind, outcome: m.outcome, cause: m.cause, ...(m.saved === false ? { saved: false } : {}) })
+    if (state.lateTarget === row.id) finalize(row)
+  },
+  onEnvelope(env, path) {
+    const row = state.open
+    if (!row) return
+    addPath(row, path || 'model')
+    const m = ENVELOPE_MAP[env?.disposition]
+    if (m) addEvidence(row, { src: 'envelope', outcome: m.outcome, cause: m.cause })
+  },
+  onPath(path, ops) {
+    const row = state.open
+    if (!row) return
+    addPath(row, path)
+    if (!Array.isArray(ops)) return
+    const mine = []
+    for (const op of ops) {
+      const t = tagOf(op)
+      if (!t) continue
+      if (t.row !== row.id) { noteResume(row, t); continue }
+      if (!mine.includes(t.step)) mine.push(t.step)
+    }
+    priv.get(row).executing = mine.length ? mine : null
+  },
+  note(kind) {
+    const row = state.open
+    const m = NOTE_KINDS.includes(kind) ? OUTCOME_MAP[kind] : null
+    if (!row || !m) return
+    addEvidence(row, { src: 'note', kind, outcome: m.outcome, cause: m.cause })
+  },
+  seed(seeds, ops) {
+    const row = state.open
+    if (!row || !Array.isArray(seeds) || !seeds.length) return []
+    const p = priv.get(row)
+    // the automatic whole-message step gives way to real steps when nothing was said on it yet
+    if (p.auto && row.steps.length === 1 && row.steps[0].id === p.auto && !(p.evidence.get(p.auto) || []).length && !p.entered.size) {
+      row.steps.length = 0
+      p.evidence.clear()
+      p.sig.clear()
+      p.auto = null
+      p.executing = null
+    }
+    const len = texts.get(row.id)?.length ?? 0
+    const ids = seeds.map((s0) => {
+      // a span outside the words this row holds is no span of them: the whole message, derived
+      const bad = s0?.span && !(Number.isInteger(s0.span.start) && Number.isInteger(s0.span.end) && s0.span.start >= 0 && s0.span.end <= len && s0.span.start <= s0.span.end)
+      if (bad) return addStep(row, { ...s0, span: { start: 0, end: len }, spanSource: 'derived' }).id
+      // (IC-5) a child with no span of its own inherits its parent's
+      const par = s0?.parent ? row.steps.find(x => x.id === s0.parent) : null
+      if (s0?.span == null && par) return addStep(row, { ...s0, span: par.span ? { ...par.span } : null }).id
+      if (s0?.span == null && s0?.spanSource !== 'click') return addStep(row, { ...s0, span: { start: 0, end: len } }).id
+      return addStep(row, s0).id
+    })
+    if (Array.isArray(ops)) ops.forEach((op, i) => { if (ids[i] && op && typeof op === 'object') live.tag([op], ids[i]) })
+    return ids
+  },
+  enter(step) {
+    const row = state.open
+    if (!row) return
+    const p = priv.get(row)
+    if (step == null) { p.current = null; return }
+    if (Array.isArray(step)) {
+      const ids = step.filter(id => row.steps.some(x => x.id === id))
+      p.current = ids.length ? ids : null
+      for (const id of ids) { p.entered.add(id); row.steps.find(x => x.id === id).status = 'running' }
+      return
+    }
+    const s = row.steps.find(x => x.id === step)
+    if (!s) return
+    p.current = s.id
+    p.lastEntered = s.id
+    p.entered.add(s.id)
+    s.status = 'running'
+  },
+  tag(ops, step) {
+    const row = state.open
+    if (!row || !Array.isArray(ops)) return ops
+    const p = priv.get(row)
+    const sid = step ?? p.current ?? defaultStep(row).id
+    const s = row.steps.find(x => x.id === sid)
+    for (const op of ops) {
+      if (!op || typeof op !== 'object') continue
+      const had = tagOf(op)
+      if (had && had.row !== row.id) { noteResume(row, had); continue }
+      if (op[STEP_TAG]) continue
+      const t = Object.freeze({ row: row.id, step: sid })
+      try { op[STEP_TAG] = t } catch { /* frozen op */ }
+      if (op[STEP_TAG] !== t) p.side.set(op, t)
+      const g = sigOf(op)
+      if (g) p.sig.set(g, p.sig.has(g) && p.sig.get(g).step !== sid ? 'ambiguous' : t)
+      if (s && typeof op.action === 'string' && !s.actions.includes(op.action) && s.actions.length < 16) s.actions.push(op.action.slice(0, 60))
+    }
+    return ops
+  },
+  stepOf(op) { return tagOf(op)?.step ?? null },
+  current() {
+    const c = state.open ? priv.get(state.open).current : null
+    return Array.isArray(c) ? c[0] ?? null : c
+  },
+  assign(step, kind) {
+    const row = state.open
+    const m = OUTCOME_MAP[kind]
+    const p = row && priv.get(row)
+    if (!m || !p?.evidence.has(step) || !ACCOUNTING_KINDS.includes(kind)) return
+    const ev = p.evidence.get(step)
+    // done only for a step whose OWN recorded evidence is a noop (never a refused / failed / asked step made done)
+    if (m.outcome === 'done' && !(ev.some(e => e.src === 'record' && (e.kind === 'noop' || e.kind === 'nothing-pending')) && ev.every(e => e.outcome === 'done'))) return
+    ev.push({ src: 'accounting', kind, outcome: m.outcome, cause: m.cause, ...(m.saved === false ? { saved: false } : {}) })
+  },
+  // ── PR2–PR4: stubs (frozen names; each later PR implements its own, AUDIT-signed) ──
+  checkTargets() { return null },
+  canRun(step) { return ext.accounting?.canRun ? ext.accounting.canRun(peekRow(), step) ?? null : null },
+  accounting() { return state.depth === 1 && ext.accounting?.accounting ? ext.accounting.accounting(peekRow()) ?? null : null },
+  remainder(ctx) { return ext.accounting?.remainder ? ext.accounting.remainder(peekRow(), ctx, _wordsOf(state.open?.id)) ?? null : null },
+  onLanded(item) { return ext.verifier?.onLanded ? ext.verifier.onLanded(peekRow(), item) : undefined },
+  commitHooks() { return ext.verifier?.commitHooks ? ext.verifier.commitHooks(peekRow()) ?? undefined : undefined },
+  verify(host) { return state.depth === 1 && ext.verifier?.verify ? ext.verifier.verify(peekRow(), host) ?? null : null },
+}
+
+// ── extension points for PR3 / PR4 (no edit of this file needed): registered implementations get the open row as
+// peekRow() exports it — settled first (finalize), content-free, a copy — and decide with their own logic; an outcome
+// they decide goes back through assign(step, kind). Nothing is registered in PR1: every one of these stays a stub.
+const ext = { accounting: null, verifier: null }
+export function registerAccounting(impl) { ext.accounting = impl || null }
+export function registerVerifier(impl) { ext.verifier = impl || null }
+/** The open row, settled now (its steps' outcomes as they stand), exported (no words, no private state); null when none. */
+export function peekRow() {
+  const row = state.open
+  if (!row) return null
+  finalize(row)
+  return exportRow(row)
+}
+
+// every live method is timed (the ledger's own cost per row, for the < 2 ms p95 budget) and can never throw into a turn
+const LIVE = Object.create(null)
+for (const m of LEDGER_METHODS) {
+  LIVE[m] = function timed(...args) {
+    const t0 = now()
+    const row = state.open
+    try { return live[m](...args) } catch { return m === 'tag' ? args[0] : (m === 'stepOf' || m === 'current' || m === 'rowId' ? null : undefined) } finally {
+      const r = row || state.open
+      const p = r && priv.get(r)
+      if (p) p.us += Math.round((now() - t0) * 1000)
+    }
+  }
+}
+Object.defineProperty(LIVE, 'mode', { get: () => state.open?.mode || ledgerMode(), enumerable: true })
+Object.defineProperty(LIVE, 'on', { get: () => false, enumerable: true })        // S9: enforcement is unreachable in PR1
+Object.freeze(LIVE)
+
+/** The ledger a hook site calls: LIVE while a row is open (or rows are held), else NOOP when the effective mode is off. */
+export function ledgerFor(turnId) {   // eslint-disable-line no-unused-vars -- the design's signature (§1.2): the row is the open turn
+  if (state.open || state.lateTarget || state.rows.length) return LIVE
+  return ledgerMode() === 'off' ? NOOP : LIVE
+}
+
+/**
+ * Wrap a panel entry point that is not a click through `exclusive` (dismiss, a pending-task pick, the indicator doors):
+ * one row per call. Off → the very function (same return value, same timing). `busy()`: the lock is held → a busy row,
+ * and `fn` is not called (exactly as the entry points' own lock checks return nothing).
+ */
+export function ledgerEntry(entry, fn, { busy = null, voidReturn = false } = {}) {
+  return function ledgered(...args) {
+    const L = ledgerFor(currentTurnId())
+    if (L === NOOP) {
+      if (busy && busy()) return undefined
+      const r0 = fn(...args)
+      return voidReturn ? undefined : r0
+    }
+    if (busy && busy()) { L.busy(entry, null); return undefined }
+    L.open(entry, null)
+    let r
+    try { r = fn(...args) } catch (e) { ledgerFor(currentTurnId()).close(); throw e }
+    if (r && typeof r.then === 'function') {
+      const done = r.finally(() => { ledgerFor(currentTurnId()).close() })
+      return voidReturn ? undefined : done
+    }
+    ledgerFor(currentTurnId()).close()
+    return voidReturn ? undefined : r
+  }
+}
+
+// ── census access (tests, the shadow report, the harness) ────────────────────────────────────────────────────────
+export function ledgerCensus() {
+  return { orphans: state.orphans, orphanKinds: { ...state.orphanKinds }, unmapped: state.unmapped, open: !!state.open, rows: state.rows.map(exportRow) }
+}
+export function _resetLedger() {
+  state.open = null; state.depth = 0; state.rows = []; state.orphans = 0; state.orphanKinds = {}; state.unmapped = 0; state.lateTarget = null
+  texts.clear()
+}
+/** The member's words of a row (browser memory only — for PR2a/PR3 span text at render time; never exported). */
+export const _wordsOf = (rowId) => texts.get(rowId) ?? null
+
+if (typeof window !== 'undefined') window.__uctAgentLedgerRows = () => state.rows.map(exportRow)
