@@ -100,6 +100,36 @@ describe('a full answer of another row series is held until its deeper rows land
     expect(Math.min(...under6.map((x) => x.n)), 'the answer landed alone: history vanished').toBe(deep.bars.length)
   })
 
+  it('S3w the staged window is asked for the whole depth held below the answer, not one 2,000-bar scroll window', async () => {
+    const days = []
+    for (let d = new Date('2026-11-03T12:00:00Z'); d < new Date('2026-11-24T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)) {
+      if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) days.push(d.toISOString().slice(0, 10))
+    }
+    const deepest = [...days.flatMap((d) => mins(d, 570, 960)), ...mins(TODAY, 570, 780)]
+    const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
+    registry.acquire(K)
+    registry.dispatch(K, { type: ACTION.REST_FULL, key: K, payload: ans(deepest) })
+    const held = registry.getSnapshot(K)
+    const urls = []
+    const request = vi.fn(async (url) => {
+      urls.push(url)
+      if (/[?&]to=/.test(url)) {
+        const n = Number(/[?&]bars=(\d+)/.exec(url)[1])
+        const older = deepest.filter((b) => b.t <= etUnix('2026-11-23', 959))
+        return ans(older.slice(-n), { history_rev: 6, complete_through: null })
+      }
+      return ans(recent(), { history_rev: 6 })
+    })
+    const net = createNetwork({ registry, isHidden: () => false, onVisible: () => () => {}, request })
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    const w = urls.find((u) => /[?&]to=/.test(u))
+    const below = held.bars.filter((b) => b.t < recent()[0].t).length
+    expect(below, 'NON-VACUITY: more than one scroll window below the answer').toBeGreaterThan(2000)
+    expect(Number(/[?&]bars=(\d+)/.exec(w)[1])).toBeGreaterThan(below)
+    expect(registry.getSnapshot(K).bars.length, 'the whole held depth, under the new rev').toBe(held.bars.length)
+  })
+
   it('S3: bounded — a window that never answers lets the answer land alone after STAGE_DEEP_MAX_MS', async () => {
     const request = vi.fn((url) => (/[?&]to=/.test(url) ? new Promise(() => {}) : Promise.resolve(ans(recent(), { history_rev: 6 }))))
     const { registry, net, deep } = rig({ request })

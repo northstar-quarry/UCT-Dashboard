@@ -136,9 +136,18 @@ export const EDGE_HOLD_LOOK_MS = 150
  *  `visible` rank (never queued) for this long. */
 export const DEEP_WANT_MS = 5_000
 /** ⭐ (2026-11-29, the history-replace rule) How long a full answer of ANOTHER row series (a cache_key / adj_basis change, a
- *  risen history_rev) is held while the new identity's deeper rows are fetched (`_stageDeep`), so the chart keeps its
- *  frame and then swaps to the whole depth in one task. Past it the answer lands alone, as before. */
-export const STAGE_DEEP_MAX_MS = 800
+ *  risen history_rev, held rows it cannot prove) is held while the new identity's deeper rows are fetched (`_stageDeep`), so
+ *  the chart keeps its frame and then swaps to the whole depth in one task. Past it (or when that read fails or brings
+ *  nothing) the answer lands alone.
+ *  ⛔ (2026-11-29, sweep 46252538603: HISTORY_LOSS on 3 of 12 presses) it was 800 ms, and the staged window of a cold
+ *  zoomed-out 15m key took 1,347 ms (WTM; the answer itself 652 ms, TJX's 2,154): the answer landed alone, the chart's
+ *  history shrank 24,932 -> 8,298 rows and came back only with later windows. A slow window is not a missing one: the
+ *  bound is now what a stuck read costs, not what a cold one takes. The held frame stays live meanwhile (pushes land on
+ *  the entry as before) and the key's next tail waits for this one (the slot is held). */
+export const STAGE_DEEP_MAX_MS = 5000
+/** ...and the staged SERVER window is asked for the whole depth the entry held below the answer (a 2,000-bar scroll
+ *  window left the rest of a 20k-row lake depth to later windows: TJX 15m 19,959 -> 10,950), at most this many bars. */
+export const STAGE_WINDOW_MAX_BARS = 30000
 
 const finite = (x) => typeof x === 'number' && Number.isFinite(x)
 
@@ -1049,14 +1058,14 @@ export function createNetwork({
     const why = answerReplacesHistory(held, json, { gen })
     if (!why) return null
     const oldest = answerOldestT(held, json)
-    const url = historyUrl(r.key, oldest, { session: _session(r) })
-    if (!url) return null
-    return _fetchStaged(r, why, url, held, oldest)
-  }
-
-  async function _fetchStaged(r, why, url, held, oldest) {
     let want = 0
     for (const b of held.bars) { if (b.t < oldest) want++; else break }
+    const url = historyUrl(r.key, oldest, { session: _session(r), bars: Math.min(STAGE_WINDOW_MAX_BARS, Math.max(HISTORY_WINDOW_BARS, want + 1)) })
+    if (!url) return null
+    return _fetchStaged(r, why, url, want, oldest)
+  }
+
+  async function _fetchStaged(r, why, url, want, oldest) {
     const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
     const signal = ac?.signal ?? null
     const server = () => Promise.resolve(request(url, { priority: 'urgent', signal }))
