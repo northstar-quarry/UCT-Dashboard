@@ -61,6 +61,13 @@ export async function fetcher(url) {
   const r = await fetch(url, { credentials: 'include' })
   if (!r.ok) throw new Error(`ticker-meta ${r.status}`)
   const j = await r.json() // a malformed body throws → SWR retries (not cached)
+  // ⭐⭐ (Q-FRED-DOTS100, 2026-11-29) AN EMPTY ANSWER IS "NOT YET", NOT AN ANSWER. The route answers 200 with every
+  // field null while its provider has not answered (`api/routers/ticker_meta.py`: "An empty one may be a provider that
+  // has not answered yet"); kept as data, it was deduped for a minute and never re-asked, and Fred RS (which reads
+  // `syminfo.industry`) was refused `interpret:bind-time-text` and drew NOTHING on 6 of 100 random charts. Thrown, SWR
+  // retries it (`errorRetryInterval`). A definite miss (`not_found`: not a ticker) is an answer and is kept.
+  if (j && typeof j === 'object' && j.not_found !== true
+    && !(j.name || j.sector || j.industry || j.theme || j.exchange)) throw new Error('ticker-meta not yet answered')
   return projectMeta(j)
 }
 
