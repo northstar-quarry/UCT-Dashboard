@@ -76,6 +76,8 @@ test("wrangler.json: the production routes, bindings and variables, so a deploy 
   assert.equal(CONFIG.keep_vars, true, "dashboard variables (LAKE_TIER, TAIL_CACHE switches) survive a deploy");
   assert.deepEqual(CONFIG.routes.map((r) => r.pattern).sort(), [
     "*.uctintelligence.com/*",
+    // 2026-11-29: the deep-history route, so only an entitled read meets the zone's cache (bars_history.js)
+    "uctintelligence.com/api/bars-history/*",
     "uctintelligence.com/api/bars/*",
     "uctintelligence.com/api/hist/*",
     "uctintelligence.com/api/seed/*",

@@ -92,8 +92,11 @@ jobs:
         working-directory: app
         # 2026-10-19: the build died with "JavaScript heap out of memory" (exit 134) once the repo went
         # private and its runners got less RAM, which shrank Node's default heap. Pin it explicitly.
+        # 2026-11-29: 4096 MB is no longer enough: the build died the same way on #3117, #3154 and master (run
+        # 46217309741, "Ineffective mark-compacts near heap limit"). ubuntu-latest on this public repo is a 4-vCPU,
+        # 16 GB runner, so 6 GB of heap leaves ~10 GB for the rest of the job.
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          NODE_OPTIONS: --max-old-space-size=6144
         run: npm run build
 
       # ⭐ 2026-11-17 — THE iOS-FLOOR SCAN RIDES THIS BUILD. app/src/pages/journal-2-0/lib/iteratorGlobalFloor.test.js
