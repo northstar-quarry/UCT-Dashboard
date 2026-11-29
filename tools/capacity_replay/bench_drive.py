@@ -549,7 +549,13 @@ def sweep():
     night_phase(best.get(12))
     # the live-chart SSE phase
     set_workers(1)
-    for label, port, cap, conns in (("loop", 8090, 1200, "300,650,1000"), ("cap300", 8091, 300, "350")):
+    # (label, port, cap, connections, pairs per connection). STREAM_MAX_SUBSCRIBERS counts CONNECTIONS, and a tab
+    # pools every (sym, tf) it holds on ONE bars connection (barsStreamManager, up to 50 pairs): kept / pre-mounted
+    # boards (#3131, keptBoardLimit 1/2/4) raise the PAIRS per connection, not the connections. So the server's cost
+    # is measured per pair as well: 6 (one board) and 20 / 40 (front + kept boards).
+    for label, port, cap, conns, pairs in (("loop", 8090, 1200, "300,650,1000", 6), ("cap300", 8091, 300, "350", 6),
+                                           ("pairs20", 8090, 1200, "100,200,300", 20),
+                                           ("pairs40", 8091, 1200, "100,200,300", 40)):
         r = ctl("/bench/stream/start?port=%d&cap=%d" % (port, cap))
         if not r.get("ok"):
             raise RuntimeError("the stream server (%s) did not start: %s" % (label, r))
@@ -561,7 +567,7 @@ def sweep():
             except Exception:  # noqa: BLE001
                 time.sleep(5)
         out = subprocess.run([sys.executable, os.path.join(HERE, "bench_stream_load.py"), "--target", tgt, "--conns",
-                              conns, "--pairs", "6", "--symbols", "300", "--hold", "60"],
+                              conns, "--pairs", str(pairs), "--symbols", "300", "--hold", "60"],
                              capture_output=True, text=True, timeout=1800)
         ctl("/bench/stream/stop?port=%d" % port)
         m = [ln for ln in out.stdout.splitlines() if ln.startswith("RESULT ")]
@@ -570,7 +576,8 @@ def sweep():
         res = json.loads(m[-1][7:])
         for lv in res.get("levels", []):
             lv.pop("server_mid", None)
-        emit({"phase": "stream", "label": label, "ulimit_n": res.get("ulimit_n"), "levels": res.get("levels")})
+        emit({"phase": "stream", "label": label, "pairs_per_conn": pairs, "ulimit_n": res.get("ulimit_n"),
+              "levels": res.get("levels")})
         if label == "cap300":
             lv = res["levels"][0]
             if not (lv["held"] <= 300 and lv["refused"] > 0):
