@@ -14853,6 +14853,36 @@
     "NTHI",
     "EVGN"
    ]
+  },
+  {
+   "id": "cloud/46215300790-1/COV-def-dd-arrows",
+   "at": "2026-11-29T02:20:15+00:00",
+   "source": "cloud",
+   "tickers": [
+    "DFSC",
+    "PLMK",
+    "OCC",
+    "HONA",
+    "NIXX",
+    "LCLN",
+    "TANH",
+    "REVB",
+    "YXT",
+    "AMSS",
+    "EP",
+    "WORX",
+    "FOCL"
+   ]
+  },
+  {
+   "id": "cloud/46215300790-1/COV-def-tabs",
+   "at": "2026-11-29T02:20:15+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RDHL",
+    "XLO",
+    "MCGA"
+   ]
   }
  ]
 }
