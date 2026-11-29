@@ -47,12 +47,12 @@ function actLib(armed = false, armHover = false) {
   // (2026-11-29, the profiled ACT sweep 46219296687: the rig's own per-frame DOM queries were 15-25 ms of every 1.5 s
   // window) the widget, its plot canvas and its header label are found ONCE and reused while they are still the shown
   // ones (connected, not inert); a remount or a hidden board's layer swap finds them again
-  const live = (el) => !!el && el.isConnected && !el.closest('[inert]')
+  const live = (el) => !!el && el.isConnected && !__inHidden(el)
   A.cache = new Map()
   A.front = (id) => {
     const c = A.cache.get(id)
     if (c && live(c.W)) return c.W
-    const W = [...document.querySelectorAll(`[data-widget-id="${CSS.escape(id)}"]`)].find((w) => !w.closest('[inert]')) || null
+    const W = [...document.querySelectorAll(`[data-widget-id="${CSS.escape(id)}"]`)].find((w) => !__inHidden(w)) || null
     A.cache.set(id, { W, cv: null, hl: null })
     return W
   }
@@ -62,7 +62,7 @@ function actLib(armed = false, armHover = false) {
     let best = c && live(c.cv) && W.contains(c.cv) ? c.cv : null
     if (!best) {
       let area = 0
-      for (const cv of W.querySelectorAll('canvas')) { if (cv.closest('[inert]')) continue; const r = cv.getBoundingClientRect(); if (r.width * r.height > area) { area = r.width * r.height; best = cv } }
+      for (const cv of W.querySelectorAll('canvas')) { if (__inHidden(cv)) continue; const r = cv.getBoundingClientRect(); if (r.width * r.height > area) { area = r.width * r.height; best = cv } }
       if (c) c.cv = best
     }
     if (!best) return null
@@ -110,7 +110,7 @@ function actLib(armed = false, armHover = false) {
       let worst = 0, n = 0
       const dpr = window.devicePixelRatio || 1
       for (const cv of W.querySelectorAll('canvas')) {
-        if (cv.closest('[inert]')) continue
+        if (__inHidden(cv)) continue
         const r = cv.getBoundingClientRect()
         if (!(r.width > 0 && r.height > 0)) continue
         n++
@@ -121,7 +121,7 @@ function actLib(armed = false, armHover = false) {
     if (W) {
       const c = A.cache.get(id)
       let hl = c && live(c.hl) && W.contains(c.hl) ? c.hl : null
-      if (!hl) { hl = [...W.querySelectorAll('[data-testid="sym-label"]')].find((e) => !e.closest('[inert]')) || null; if (c) c.hl = hl }
+      if (!hl) { hl = [...W.querySelectorAll('[data-testid="sym-label"]')].find((e) => !__inHidden(e)) || null; if (c) c.hl = hl }
       o.hs = hl ? hl.textContent.trim().split(/\s+/)[0].slice(0, 16) : null
       o.pill = !!W.querySelector('[class*="originSpinner"]')
     }
@@ -204,7 +204,7 @@ function extraHover(id) {
   A.extra = () => {
     const W = A.front(id)
     if (!W) return null
-    return { leg: [...W.querySelectorAll('[class*="legendVal"],[class*="barVal"]')].filter((e) => !e.closest('[inert]')).map((e) => e.textContent.trim()).slice(0, 10) }
+    return { leg: [...W.querySelectorAll('[class*="legendVal"],[class*="barVal"]')].filter((e) => !__inHidden(e)).map((e) => e.textContent.trim()).slice(0, 10) }
   }
   return true
 }
@@ -245,14 +245,14 @@ function extraInd(id, pre) {
 }
 function extraSearch() {
   const A = window.__act
-  A.extra = () => ({ opts: [...document.querySelectorAll('[class*="resultSym"]')].filter((e) => e.offsetParent && !e.closest('[inert]')).map((e) => e.textContent.trim()).slice(0, 12) })
+  A.extra = () => ({ opts: [...document.querySelectorAll('[class*="resultSym"]')].filter((e) => e.offsetParent && !__inHidden(e)).map((e) => e.textContent.trim()).slice(0, 12) })
   return true
 }
 function extraRows() {
   const A = window.__act
   A.extra = () => {
     const root = document.querySelector('[data-board-current]') || document
-    return { rows: [...root.querySelectorAll('[data-watch-sym]')].filter((e) => !e.closest('[inert]')).map((e) => e.getAttribute('data-watch-sym')).slice(0, 12) }
+    return { rows: [...root.querySelectorAll('[data-watch-sym]')].filter((e) => !__inHidden(e)).map((e) => e.getAttribute('data-watch-sym')).slice(0, 12) }
   }
   return true
 }
@@ -406,10 +406,10 @@ export async function runActs(ctx) {
   const key = async (k, code, vk, mods = 0, text) => { await c.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: mods, ...(text ? { text, unmodifiedText: text } : {}) }); await c.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: mods }) }
   // the center of the first visible, non-inert element matching `sel` (inside `within`, a widget id, when given) whose
   // text (trimmed) passes `textRe`
-  const elAt = (sel, within, textRe, scroll = false) => run(`(()=>{const root=${within ? `[...document.querySelectorAll('[data-widget-id=${JSON.stringify(JSON.stringify(within)).slice(1, -1)}]')].find(w=>!w.closest('[inert]'))` : 'document'};if(!root)return null;const re=${textRe ? `new RegExp(${JSON.stringify(textRe)})` : 'null'};const el=[...root.querySelectorAll(${JSON.stringify(sel)})].find(e=>!e.closest('[inert]')&&e.getBoundingClientRect().width>0&&(!re||re.test((e.textContent||'').trim())||re.test(e.getAttribute('title')||'')||re.test(e.getAttribute('aria-label')||'')));if(!el)return null;if(${scroll ? 'true' : 'false'})el.scrollIntoView({block:'center'});const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,text:(el.textContent||'').trim().slice(0,40),disabled:!!el.disabled}})()`)
+  const elAt = (sel, within, textRe, scroll = false) => run(`(()=>{const root=${within ? `[...document.querySelectorAll('[data-widget-id=${JSON.stringify(JSON.stringify(within)).slice(1, -1)}]')].find(w=>!__inHidden(w))` : 'document'};if(!root)return null;const re=${textRe ? `new RegExp(${JSON.stringify(textRe)})` : 'null'};const el=[...root.querySelectorAll(${JSON.stringify(sel)})].find(e=>!__inHidden(e)&&e.getBoundingClientRect().width>0&&(!re||re.test((e.textContent||'').trim())||re.test(e.getAttribute('title')||'')||re.test(e.getAttribute('aria-label')||'')));if(!el)return null;if(${scroll ? 'true' : 'false'})el.scrollIntoView({block:'center'});const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,text:(el.textContent||'').trim().slice(0,40),disabled:!!el.disabled}})()`)
   const plot = async (id = 'flip-chart') => run(`(()=>{const A=window.__act;const o=A.read(${JSON.stringify(id)});return o&&o.r?{x:o.r[0],y:o.r[1],w:o.r[2],h:o.r[3],lr:o.lr,ni:o.ni,nb:o.nb,hs:o.hs}:null})()`)
   const symNow = async () => run(`(()=>{const o=window.__act.read('flip-chart');return o&&o.hs})()`)
-  const focusChart = () => run(`(()=>{const W=window.__act.front('flip-chart');const all=W?[...W.querySelectorAll('[tabindex="0"]')].filter((e)=>!e.closest('[inert]')):[];const el=all.find(e=>e.querySelector('canvas'))||all[0]||W;if(el&&el.focus){el.focus({preventScroll:true});return document.activeElement===el}return false})()`)
+  const focusChart = () => run(`(()=>{const W=window.__act.front('flip-chart');const all=W?[...W.querySelectorAll('[tabindex="0"]')].filter((e)=>!__inHidden(e)):[];const el=all.find(e=>e.querySelector('canvas'))||all[0]||W;if(el&&el.focus){el.focus({preventScroll:true});return document.activeElement===el}return false})()`)
   const nextRow = async () => { await focusChart(); await key('ArrowDown', 'ArrowDown', 40); await sleep(3500) }
   let deep = null
   const readDeep = async () => {
@@ -700,7 +700,7 @@ export async function runActs(ctx) {
   } else if (kind === 'popup') {
     await run(`window.__act.start(${JSON.stringify({ allIds: true })})`)
     await run(call(extraModal))
-    let links = await run(`[...document.querySelectorAll('[data-testid^="ticker-"]')].filter(e=>e.getBoundingClientRect().width>0&&!e.closest('[inert]')&&!e.closest('[data-widget-id^="flip-"]')).map(e=>e.getAttribute('data-testid').slice(7)).slice(0,40)`)
+    let links = await run(`[...document.querySelectorAll('[data-testid^="ticker-"]')].filter(e=>e.getBoundingClientRect().width>0&&!__inHidden(e)&&!e.closest('[data-widget-id^="flip-"]')).map(e=>e.getAttribute('data-testid').slice(7)).slice(0,40)`)
     // the ticker links (TickerPopup) live on the market pages, not on /charts: the first of these that shows some
     for (const path of String(arg('popup-pages', '/dashboard,/uct-20,/morning-wire,/screener')).split(',').filter(Boolean)) {
       if (links.length) break
@@ -709,7 +709,7 @@ export async function runActs(ctx) {
       await run(`(${actLib.toString()})(${ARMED}, ${kind === 'hover'})`)
       await run(`window.__act.start(${JSON.stringify({ allIds: true })})`)
       await run(call(extraModal))
-      links = await run(`[...document.querySelectorAll('[data-testid^="ticker-"]')].filter(e=>e.getBoundingClientRect().width>0&&!e.closest('[inert]')).map(e=>e.getAttribute('data-testid').slice(7)).slice(0,40)`)
+      links = await run(`[...document.querySelectorAll('[data-testid^="ticker-"]')].filter(e=>e.getBoundingClientRect().width>0&&!__inHidden(e)).map(e=>e.getAttribute('data-testid').slice(7)).slice(0,40)`)
     }
     out.acts.page = await run('location.pathname')
     if (!links.length) throw new Error('no ticker links (TickerPopup) on the page')
