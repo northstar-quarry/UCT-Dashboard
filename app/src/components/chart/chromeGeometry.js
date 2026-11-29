@@ -172,6 +172,18 @@ export function lookbackPlacementSettled(m) {
   return Number.isFinite(h) && h > 0
 }
 
+/**
+ * (2026-11-29, zero shifts) Whether the volume pane's own readout sits where it will stay: the volume series is in a pane,
+ * and that pane (when it is not the first) has a height. Before that its top is the CSS fallback, and it moved ~92 px when
+ * the pane was laid out (rig 46308953737). Pure.
+ */
+export function volumeLegendPlaced(paneHeights, volumeIndex) {
+  if (!Number.isInteger(volumeIndex) || volumeIndex < 0) return false
+  if (volumeIndex === 0) return true
+  const h = heightsOf(paneHeights)[volumeIndex]
+  return Number.isFinite(h) && h > 0
+}
+
 /** How long the lookback bar may stay hidden waiting for the volume pane (see above). */
 export const LOOKBACK_REVEAL_MAX_MS = 1500
 
