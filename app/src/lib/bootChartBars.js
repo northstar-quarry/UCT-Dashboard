@@ -92,17 +92,18 @@ export function firstBoardAsks(prefs, max = BOOT_CHART_BARS_MAX) {
 function pathNow() {
   try { return typeof location !== 'undefined' ? location.pathname : '' } catch { return '' }
 }
-const defaultLoad = () => Promise.all([import('../data/barStore/network'), import('../data/barStore/types'), import('../data/barStore/index')])
-  .then(([n, t, store]) => ({
-    barsUrl: n.barsUrl, barsCountFor: n.barsCountFor, keyOf: t.keyOf,
-    // the page's ONE BarStore (the chart's): its history lake primed for the key (network.primeLake -> historyFeed.prime)
-    primeLake: (key) => store.getBarStore().primeLake(key),
-  }))
+// ⛔ THE LEAF BUILDER ONLY (data/barStore/barsUrl.js + types.js): importing network.js or the store resolved only when the
+// whole /charts graph had evaluated (its chunks sit in the workspace's cycle), after the chart's own ask (A/B 46280179137)
+const defaultLoad = () => Promise.all([import('../data/barStore/barsUrl'), import('../data/barStore/types')])
+  .then(([u, t]) => ({ barsUrl: u.barsUrl, barsCountFor: u.barsCountFor, keyOf: t.keyOf }))
+// the page's ONE BarStore (the chart's): its history lake primed for the key (network.primeLake -> historyFeed.prime). Its
+// own import, never awaited by the bars: it resolves with the store's graph, still ahead of the chart's subscribe
+const defaultPrime = (key) => import('../data/barStore/index').then((m) => m.getBarStore().primeLake(key)).catch(() => {})
 
 /** usePreferences, on EVERY successful read: only the document's first one does anything (see the header). Returns a
  *  promise of the URLs asked (tests, diagnostics). */
 export function startBootChartBars(prefs, {
-  path = pathNow(), load = defaultLoad,
+  path = pathNow(), load = defaultLoad, prime = defaultPrime,
   fetchImpl = (typeof fetch === 'function' ? fetch : null),
 } = {}) {
   if (started) return Promise.resolve([])
@@ -112,7 +113,7 @@ export function startBootChartBars(prefs, {
   if (!/^\/charts\/?$/i.test(path || '')) return skip('not /charts')
   const asks = firstBoardAsks(prefs)
   if (!asks.length) return skip('no intraday chart')
-  return load().then(({ barsUrl, barsCountFor, keyOf, primeLake }) => {
+  return load().then(({ barsUrl, barsCountFor, keyOf }) => {
     const urls = []
     for (const a of asks) {
       let url = null
@@ -127,7 +128,7 @@ export function startBootChartBars(prefs, {
         // flight; a settled one is answered `immutable` from the browser's cache), so the chart's lakeSeed reads the same
         // index and pieces with no second request. Only bytes are fetched: nothing joins any store entry until the
         // chart's own subscribe seeds it, and its hold still never paints shallow.
-        try { primeLake?.(key) } catch { /* a warm only */ }
+        try { prime?.(key) } catch { /* a warm only */ }
       } catch { url = null }
       if (!url || entries.has(url) || chartAsked.has(url)) continue
       const sentAt = monoNow()

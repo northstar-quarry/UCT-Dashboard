@@ -151,10 +151,6 @@
       "/api/bars-history/${encodeURIComponent(sym)}?tf=${tf}&bars=${fullB": {
         "n": 1,
         "at": "data/barStore/network.js:144"
-      },
-      "/api/bars/${encodeURIComponent(p.sym)}?tf=${p.tf}&bars=${b": {
-        "n": 1,
-        "at": "data/barStore/network.js:98"
       }
     },
     "hooks/useSessionExtBars.js": {
@@ -253,6 +249,12 @@
       "/api/bars/${encodeURIComponent(sym)}?tf=${tf}&bars=${fullB": {
         "n": 1,
         "at": "utils/prefetchBars.js:1038"
+      }
+    },
+    "data/barStore/barsUrl.js": {
+      "/api/bars/${encodeURIComponent(p.sym)}?tf=${p.tf}&bars=${b": {
+        "n": 1,
+        "at": "data/barStore/barsUrl.js:31"
       }
     }
   },
