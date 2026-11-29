@@ -261,6 +261,18 @@ describe('useDoubleBuffer: the session flip', () => {
 })
 
 describe('the session flip: the pure half', () => {
+  it('X15 the switch: ON by default with the double buffer, off with uct.extFlip = 0, never without the double buffer', () => {
+    try {
+      db.__setDoubleBufferForTests(true)
+      db.__setExtFlipForTests(null); localStorage.removeItem(db.EXT_FLIP_KEY)
+      expect(db.extFlipOn()).toBe(true)
+      db.__setExtFlipForTests(null); localStorage.setItem(db.EXT_FLIP_KEY, '0')
+      expect(db.extFlipOn()).toBe(false)
+      db.__setDoubleBufferForTests(false); db.__setExtFlipForTests(null); localStorage.removeItem(db.EXT_FLIP_KEY)
+      expect(db.extFlipOn()).toBe(false)
+    } finally { localStorage.removeItem(db.EXT_FLIP_KEY); db.__setDoubleBufferForTests(null) }
+  })
+
   it('X13 settingsEqual, sameTarget, planRetarget, extViewParity, ext-dated', () => {
     expect(db.settingsEqual({ a: 1, b: [1, { c: 2 }] }, { b: [1, { c: 2 }], a: 1 })).toBe(true)
     expect(db.settingsEqual({ a: 1 }, { a: 1, b: undefined })).toBe(true)

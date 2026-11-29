@@ -138,11 +138,10 @@ export function __setThirdLayerForTests(v) { _third = v === null || v === undefi
  *  every series and indicator from the other session's rows) THE SESSION PRESS FLIPS. With three layers and an intraday
  *  front, the spare hidden layer holds the FRONT's symbol and timeframe in the OTHER session (its own settings: what the
  *  toggle would write, utils/viewSession.sessionToggleWrite), already painted; a toggle of the session then shows it, by
- *  the same proof as every flip (flipDecision `press: 'ext'`). Phase 1: OFF unless localStorage `uct.extFlip` = '1'
- *  (EXT_FLIP_DEFAULT); '0' turns it off once the default is on. Read once per page load; off whenever the double buffer
- *  is. */
+ *  the same proof as every flip (flipDecision `press: 'ext'`). ON by default (EXT_FLIP_DEFAULT; phase 1 shipped it off);
+ *  localStorage `uct.extFlip` = '0' turns it off, '1' on. Read once per page load; off whenever the double buffer is. */
 export const EXT_FLIP_KEY = 'uct.extFlip'
-export const EXT_FLIP_DEFAULT = false
+export const EXT_FLIP_DEFAULT = true
 let _extFlip = null
 export function extFlipOn() {
   if (_extFlip !== null) return _extFlip
