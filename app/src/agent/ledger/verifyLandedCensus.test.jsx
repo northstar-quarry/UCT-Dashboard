@@ -43,14 +43,14 @@ const SHAPES = {
 const isDelete = (kind, p) => (TRUSTED[kind] || []).some(k => p && p[k])
 
 /** The census's problems for `landedOf(kind)` (the kind's landed, or a mutant) over these patches. */
-function censusProblems(registered, patches, landedOf = (k) => getTargetKind(k)?.landed) {
+function censusProblems(registered, patches, landedOf = (k) => getTargetKind(k)?.landed, readers = READERS) {
   const out = []
   for (const k of registered) if (!Object.hasOwn(DECLARED, k)) out.push(`${k}: not declared (declare its delete shapes, or 'untrusted' / 'unread')`)
   for (const [k, d] of Object.entries(DECLARED)) {
     if (!registered.includes(k)) continue
-    if (d === 'unread' && READERS[k]) out.push(`${k}: declared unread but has a reader`)
-    if (d === 'untrusted' && !READERS[k]?.trivialLanded) out.push(`${k}: declared untrusted but its reader is not trivialLanded`)
-    if (Array.isArray(d) && (!READERS[k] || READERS[k].trivialLanded)) out.push(`${k}: declared trusted but has no trusted reader`)
+    if (d === 'unread' && readers[k]) out.push(`${k}: declared unread but has a reader`)
+    if (d === 'untrusted' && !readers[k]?.trivialLanded) out.push(`${k}: declared untrusted but its reader is not trivialLanded`)
+    if (Array.isArray(d) && (!readers[k] || readers[k].trivialLanded)) out.push(`${k}: declared trusted but has no trusted reader`)
   }
   for (const { kind, patch } of patches) {
     if (!Array.isArray(DECLARED[kind])) continue
@@ -112,6 +112,12 @@ it('landed(null, patch) is FALSE for every non-delete patch shape of every trust
   expect(censusProblems(registered, patches)).toEqual([])
   // a kind the registry has and DECLARED does not → fails until it declares
   expect(censusProblems([...registered, 'brandNewKind'], patches)).toEqual(['brandNewKind: not declared (declare its delete shapes, or \'untrusted\' / \'unread\')'])
+  // CONTROL (AUDIT 11-29, the terminalBoard UNREAD declaration): the unread rule only runs for a REGISTERED kind, so
+  // terminalBoard must be registered here; give it a reader while it is still declared unread -> exactly that one problem
+  expect(registered.includes('terminalBoard'), 'terminalBoard is a registered kind (else the unread rule never runs for it)').toBe(true)
+  expect(READERS.terminalBoard, 'terminalBoard has no reader today (it is declared unread)').toBeUndefined()
+  expect(censusProblems(registered, patches, undefined, { ...READERS, terminalBoard: { read: () => null } }))
+    .toEqual(['terminalBoard: declared unread but has a reader'])
   // MUTANT: watchlist.landed true on a null snapshot for a rename patch → fails
   const orig = getTargetKind('watchlist').landed
   const mutant = (k) => (k === 'watchlist' ? (snap, p) => ((!snap && p?.rename) ? true : orig(snap, p)) : getTargetKind(k).landed)
