@@ -1252,10 +1252,13 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   const boardOriginRef = useRef(undefined)
   // If prefs arrive AFTER initial render (async fetch), pick them up.
   const loadedFromPrefsRef = useRef(false)
+  // (2026-11-28, review of #3128) the board as the page ADOPTED it from the stored board, before any edit on screen
+  const loadedLayoutRef = useRef(null)
   useEffect(() => {
     if (loadedFromPrefsRef.current) return
     const parsed = parseLayout(prefs?.charts_workspace_layout)
     if (parsed) {
+      if (loadedLayoutRef.current == null) loadedLayoutRef.current = parsed
       boardOriginRef.current = parsePref(prefs?.charts_active_template, null)?.id ?? null
       switchLayout(parsed)
       loadedFromPrefsRef.current = true
@@ -3732,13 +3735,22 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   const dockActiveId = dockActiveTpl?.id ?? null
   const dockActiveIdRef = useRef(null)
   dockActiveIdRef.current = dockActiveId
-  // (2026-11-28, #3128) the loaded board's tab layout AS OF THE LOAD: recorded once, the first render its template is known
-  // and before any switch (a later adoption of a save elsewhere never rewrites it)
+  // (2026-11-28, #3128) the loaded board's tab layout AS OF THE LOAD: decided once, the first render its template is known
+  // and before any switch (a later adoption of a save elsewhere never rewrites it). ⛔ (re-review of #3128) the loaded board
+  // is named as opened from its tab ONLY when it IS that tab's board: the template as first known must be the same board
+  // as the one the page adopted from the stored board (never layoutRef: an edit before the library answered must not
+  // block it). A stored board that differs (a save elsewhere since, an edit kept in the stored board only) is settled
+  // `false`: its first return mounts the tab's layout fresh
   useEffect(() => {
     if (loadedOpenedRef.current != null || dockActiveId == null) return
+    const loadedLayout = loadedLayoutRef.current
+    if (!loadedLayout) return
     const tpl = (templatesRef.current || []).find((t) => t && String(t.id) === String(dockActiveId))
     const opened = tpl ? templateBoardLayout(tpl) : null
-    if (opened) loadedOpenedRef.current = { key: String(dockActiveId), openedAs: serializeLayout(opened) }
+    if (!opened) return
+    loadedOpenedRef.current = sameBoard(opened, loadedLayout, serializeLayout)
+      ? { key: String(dockActiveId), openedAs: serializeLayout(opened) }
+      : false
   }, [globalLayouts, myLayouts, dockActiveId])
 
   // Does the board differ from what is STORED for the open layout?
