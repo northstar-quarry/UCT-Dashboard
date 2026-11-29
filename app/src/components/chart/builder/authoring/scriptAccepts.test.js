@@ -72,7 +72,8 @@ describe('only a window that can show a script asks for one', () => {
 
   it('the client sends the word for such a sender only', () => {
     const client = code(read('authoring/converseClient.js'))
-    expect(client).toContain(`gateCtx.${FLAG} === true ? [ACCEPTS_SCRIPT] : []`)
+    // (⭐⭐ 2026-11-29: and the same sender runs a JavaScript indicator, `jsScriptAnswer.settleJs`)
+    expect(client).toContain(`gateCtx.${FLAG} === true ? [ACCEPTS_SCRIPT, 'js'] : []`)
     expect(/export const ACCEPTS = Object\.freeze\(\[([^\]]*)\]\)/.exec(client)[1]).not.toContain('script')
   })
 

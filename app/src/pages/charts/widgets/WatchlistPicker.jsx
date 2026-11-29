@@ -7,6 +7,7 @@
 // (optionally seeded from a saved look Template). Picking a list persists a `watchKey`
 // into the widget's opts so the widget then scopes to that single list. Styled to the
 // UCT OLED-black chart theme.
+import { writeListIntoCaches } from '../../../lib/watchlistCache'
 import { useState, useCallback, useMemo, useRef } from 'react'
 import useSWR from 'swr'
 import { useFlagged } from '../../../hooks/useFlagged'
@@ -128,6 +129,8 @@ export default function WatchlistPicker({ onPick, settingsOverride = null, onSet
       // A 2xx with no id is still a FAILED create — picking it would scope the
       // widget to `user:undefined`, a phantom list that can never load.
       if (!wl?.id) throw new Error('no id')
+      // every cached read of the member's lists holds it now (the widget's rows read one of them): no refetch
+      writeListIntoCaches(wl)
       mutateMine()
       const tpl = templates.find(t => t.id === tplId)
       // Seed the new list's look from the chosen template (appearance + columns).

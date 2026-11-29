@@ -1,0 +1,78 @@
+"""No-trade filler days, dropped from served DAILY history (owner, 2026-11-29: "get it all done", after Q-FRED-DOTS100).
+
+WHY. On a day a thin stock does not trade, the vendor writes a bar anyway: volume 0, open = high = low = close = the
+previous close. TradingView draws no bar for that day. Measured on 100 random stocks against TradingView (Fred RS's
+new-high dots): AACI held exactly 48 of these (169 bars against TradingView's 121), CCII 36 (319 against 283), NPAC
+24, and every indicator that counts bars (Fred RS's `bar_index < 63 ? bar_index : 63` look-backs, its rating, any MA)
+read a different history. The price-data unit's own rule says the same thing (`tools/history_lake/corrections_rules.py`
+D4: "a zero-volume bar with o = h = l = c = the previous close (the stock did not trade that day) is dropped") but
+applies it only to the Yahoo-sourced segment, through the offline ledger; these were in the vendor segment.
+
+THE RULE (D4's own test, `corrections_rules.is_filler`): a daily bar with volume 0 whose four prices are equal and equal
+the previous bar's close. Never the first bar (nothing to compare with) and never the NEWEST bar (a session that has
+not traded yet, or a forming bar seeded at the previous close, is the chart's present: it stays). Only `D`: stored
+W/M rows are left as they are (a filler moves no high or low of its week).
+
+THE EPOCH. A browser replaces its cached history only when `history_rev` RISES (`bar_contract`), so while the rule is
+on every daily series' history_rev carries `EPOCH` once: each browser replaces its daily copies one time and holds the
+filler-free history after.
+
+KILL SWITCH: BARS_DROP_NO_TRADE_FILLERS=0 (docs/feature_flags.json). Off under pytest unless a test turns it on
+(conftest.py). Never raises: any failure serves the bars as they came in.
+"""
+from __future__ import annotations
+
+import logging
+import os
+
+_log = logging.getLogger(__name__)
+
+ENV = "BARS_DROP_NO_TRADE_FILLERS"
+#: Added to every daily series' history_rev while the rule is on (a distinct step from the identity, rebuild and
+#: corrections epochs, so no sum of theirs can equal a sum with it).
+EPOCH = 1_000_000
+
+
+def enabled() -> bool:
+    return os.environ.get(ENV, "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _num(x):
+    return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else None
+
+
+def is_filler(prev: dict, bar: dict) -> bool:
+    """D4: volume 0 and o = h = l = c = the previous bar's close."""
+    try:
+        o, h, l, c = (_num(bar.get(k)) for k in ("o", "h", "l", "c"))
+        pc = _num(prev.get("c"))
+        v = bar.get("v")
+        if None in (o, h, l, c, pc) or v is None or _num(v) != 0:
+            return False
+        tol = 1e-9 * max(1.0, abs(c))
+        return abs(o - c) <= tol and abs(h - c) <= tol and abs(l - c) <= tol and abs(pc - c) <= tol
+    except Exception:  # noqa: BLE001 - a bar we cannot read is kept
+        return False
+
+
+def drop(bars: list, tf: str) -> list:
+    """`bars` without its no-trade filler days (daily only; the first and the newest bar always kept)."""
+    if str(tf).upper() != "D" or not enabled() or not isinstance(bars, list) or len(bars) < 3:
+        return bars
+    try:
+        out = [bars[0]]
+        last = len(bars) - 1
+        for i in range(1, len(bars)):
+            b = bars[i]
+            if i != last and isinstance(b, dict) and isinstance(bars[i - 1], dict) and is_filler(bars[i - 1], b):
+                continue
+            out.append(b)
+        return out if len(out) != len(bars) else bars
+    except Exception as e:  # noqa: BLE001 - never blank a chart
+        _log.warning("no-trade filler drop skipped: %s", e)
+        return bars
+
+
+def history_epoch(tf: str) -> int:
+    """What to add to a series' served history_rev at `tf`: `EPOCH` for daily while the rule is on, else 0."""
+    return EPOCH if str(tf).upper() == "D" and enabled() else 0

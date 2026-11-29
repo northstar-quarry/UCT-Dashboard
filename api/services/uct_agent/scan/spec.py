@@ -165,16 +165,25 @@ def validate(spec: Any, *, catalog: frozenset | None = None, columns: frozenset 
 
     sort = spec.get("sort")
     if sort is not None:
-        if not isinstance(sort, dict) or not isinstance(sort.get("key"), str):
-            raise SpecError("`sort` must be {key, dir}")
-        if hidden.refusal_for([sort["key"]]):
-            raise SpecError(hidden.refusal_for([sort["key"]]))
-        if sort["key"] not in catalog and sort["key"] not in hidden.IDENTITY_COLUMNS:
-            # SC-1 §2d: only the catalog's own fields, never a raw snapshot column (33 exist outside the catalog,
-            # among them UCT research-archive and base-detector internals that no hidden list names)
-            raise SpecError(f"the Screener cannot sort by {sort['key']!r}")
-        if sort.get("dir") not in (None, "asc", "desc"):
-            raise SpecError("`sort.dir` is asc or desc")
+        # F-16: the secondary key (`sort.then`, honoured by query._then_sort) orders the rows exactly as the first one
+        # does, so it is checked by the same rules, at every level a spec carries (the engine takes one; a deeper one is
+        # still checked here first, so no hidden name gets as far as the engine's own refusal)
+        level, depth = sort, 0
+        while level is not None:
+            what = "`sort`" if depth == 0 else "`sort.then`"
+            if not isinstance(level, dict) or not isinstance(level.get("key"), str):
+                raise SpecError(f"{what} must be {{key, dir}}")
+            if hidden.refusal_for([level["key"]]):
+                raise SpecError(hidden.refusal_for([level["key"]]))
+            if level["key"] not in catalog and level["key"] not in hidden.IDENTITY_COLUMNS:
+                # SC-1 §2d: only the catalog's own fields, never a raw snapshot column (33 exist outside the catalog,
+                # among them UCT research-archive and base-detector internals that no hidden list names)
+                raise SpecError(f"the Screener cannot sort by {level['key']!r}")
+            if level.get("dir") not in (None, "asc", "desc"):
+                raise SpecError(f"{what}.dir is asc or desc" if depth else "`sort.dir` is asc or desc")
+            level, depth = level.get("then"), depth + 1
+            if depth > 8:
+                raise SpecError("`sort.then` nests too deep")
 
     view = spec.get("view", "overview")
     if not isinstance(view, str) or view not in views:

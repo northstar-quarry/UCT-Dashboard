@@ -17,6 +17,7 @@ neither waits for them nor pays their memory (pandas + yfinance are ~100 MB) in 
 whose memory is tight and which does not run the provider fallback chain for the bars tier.
 """
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import os
 import subprocess
@@ -68,5 +69,5 @@ def start_once(service: str) -> bool:
         res = check()
         line = f"{summary(res)} [service={service}]"
         print(line, flush=True)            # stdout: every service's log stream, whatever its logging config
-    threading.Thread(target=_go, daemon=True, name="native-import-check").start()
+    threading.Thread(target=_cpu_pin.bg(_go), daemon=True, name="native-import-check").start()
     return True

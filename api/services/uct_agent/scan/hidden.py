@@ -57,7 +57,10 @@ OWNER_NAMED_PROPRIETARY = frozenset({
 IDENTITY_COLUMNS = frozenset({"ticker", "company"})
 
 #: further owner rulings go here, one line each
-EXTRA_RATINGS: frozenset = frozenset()
+#: rs_rating_ibd ("RS Rating (IBD-style)", screener filters) is a catalog field enrich never writes, so the
+#: derivation missed it; under RS_RANK_IBD_ENABLED it is rs_rank's own number, a direct bypass of the agent-lead
+#: ruling that hides rs_rank (AUDIT finding 2026-11-28). Hidden until the owner rules on the windowed rs_rating_*.
+EXTRA_RATINGS: frozenset = frozenset({"rs_rating_ibd"})
 EXTRA_FLOW: frozenset = frozenset()
 
 #: W1.1 R-05 (live LT-8, 2026-11-03): the member's own WORDS for a hidden field. "now only the ones with rs rank over 90"

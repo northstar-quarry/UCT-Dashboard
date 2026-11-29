@@ -62,13 +62,13 @@ const turns = async (w, n = 4) => { for (let i = 0; i < n; i++) await settle(w) 
 const origin = (w) => w.server.calls.filter((c) => !c.q.history)
 
 describe('the pool warms the likeliest completions at once, from the device and the edge, never the origin', () => {
-  it('three cold D candidates: each its edge history, all on the wire at once; no /api/bars at all', async () => {
+  it('two cold D candidates (the budget: at most two in flight): each its edge history, both on the wire at once; no /api/bars at all', async () => {
     const w = await boot()
-    expect(w.CANDIDATE_POOL_K).toBe(3)
-    expect(w.pf.warmTypedCandidates(['CRM', 'CRWD', 'CRBG', 'CRBN'], 'D', { cover: COVER })).toBe(3)
+    expect(w.CANDIDATE_POOL_K).toBe(2)
+    expect(w.pf.warmTypedCandidates(['CRM', 'CRWD', 'CRBG', 'CRBN'], 'D', { cover: COVER })).toBe(2)
     await turns(w)
-    expect(w.server.open().map(what).sort()).toEqual(['CRBG history D d=2026-11-09', 'CRM history D d=2026-11-09', 'CRWD history D d=2026-11-09'])
-    expect(of(w, 'CRBN')).toEqual([])                                  // the 4th is not warmed
+    expect(w.server.open().map(what).sort()).toEqual(['CRM history D d=2026-11-09', 'CRWD history D d=2026-11-09'])
+    expect(of(w, 'CRBG', 'CRBN')).toEqual([])                          // the 3rd and 4th are not warmed
     await w.server.drain()
     expect(origin(w)).toEqual([])                                      // ⛔ never the origin
   })
@@ -86,13 +86,13 @@ describe('the pool warms the likeliest completions at once, from the device and 
 
   it("the next keystroke's list aborts the candidates it dropped and asks nothing again for the ones it kept", async () => {
     const w = await boot()
-    w.pf.warmTypedCandidates(['CRM', 'CRWD', 'CRBG'], 'D', { cover: COVER })
+    w.pf.warmTypedCandidates(['CRM', 'CRBG'], 'D', { cover: COVER })
     await turns(w)
     const before = w.server.calls.length
     w.pf.warmTypedCandidates(['CRBG', 'CRBN'], 'D', { cover: COVER })      // CR -> CRB
     await turns(w)
-    expect(of(w, 'CRM', 'CRWD').length).toBe(2)
-    expect(of(w, 'CRM', 'CRWD').every((c) => c.aborted)).toBe(true)
+    expect(of(w, 'CRM').length).toBe(1)
+    expect(of(w, 'CRM').every((c) => c.aborted)).toBe(true)
     expect(of(w, 'CRBG').length).toBe(1)                               // asked once: kept, not asked again
     expect(of(w, 'CRBG')[0].aborted).toBeFalsy()
     expect(w.server.calls.slice(before).map(what)).toEqual(['CRBN history D d=2026-11-09'])

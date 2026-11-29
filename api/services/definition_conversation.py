@@ -132,6 +132,21 @@ JS_PROTOTYPE_KEYS = frozenset((
 SCOPE_NODES: Tuple[str, ...] = ("sym", "tf", "tf_live")
 
 
+#: ⭐⭐ E106 -- the formula data vocabulary (`engine/ast/formulaDataReads.json`, generated from the engine's served lists):
+#: a ``sym`` of one of these tickers is a DATA read the chart's evaluator places point in time, served on its ``charts``.
+FORMULA_DATA_READS_PATH = (PATCH_SCHEMA_PATH.parent.parent.parent / "engine" / "ast" / "formulaDataReads.json")
+
+
+@functools.lru_cache(maxsize=1)
+def formula_data_reads() -> Dict[str, Dict[str, Any]]:
+    """``{ticker: entry}`` of the formula data vocabulary, read once."""
+    out: Dict[str, Dict[str, Any]] = {}
+    # ⭐ Unit 2: and UCT's own breadth / regime / sentiment series (``formula_data_reads_uct``), on the bars path
+    for path in (FORMULA_DATA_READS_PATH, FORMULA_DATA_READS_PATH.with_name("formulaDataReadsUct.json")):
+        out.update({r["ticker"]: r for r in json.loads(path.read_text(encoding="utf-8")).get("reads") or []})
+    return out
+
+
 @functools.lru_cache(maxsize=1)
 def cross_context() -> Dict[str, Any]:
     """``crossContext.json``, parsed once (a fresh dict is never needed: read-only)."""
@@ -158,7 +173,9 @@ def _scope_defs() -> Dict[str, Any]:
                 "properties": {"type": {"const": kind}, "value": value,
                                "args": copy.deepcopy(child)}}
     return {
-        "sym": wrapper("sym", {"type": "string", "pattern": cc["tickerPattern"]}),
+        # ⭐⭐ E106 -- or a ticker of the formula data vocabulary (financials, earnings, dividends, splits, breadth)
+        "sym": wrapper("sym", {"anyOf": [{"type": "string", "pattern": cc["tickerPattern"]},
+                                         {"type": "string", "enum": sorted(formula_data_reads())}]}),
         # ⭐⭐ U-DAILY (e96) -- and D, the last finished day, on a chart below a day only (``check_daily_reads``)
         # ⭐⭐ E101 INTRADAY-HTF (2026-11-28) -- and 30 / 60 / 120 / 240 minutes, the last closed bucket, on a chart below a
         # day whose minutes divide the code (``check_intraday_reads``)
@@ -437,6 +454,10 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:daily-read-on-days": (
         "the assistant read the last finished day on a chart whose bars already are days, where the value itself "
         "is that reading, so nothing was offered to apply"),
+    "envelope:data-read-placement": (
+        "the assistant read UCT data that is not served on this chart's timeframe, so nothing was offered to apply"),
+    "envelope:data-field": (
+        "the assistant read a UCT data series as something other than its value, so nothing was offered to apply"),
     "envelope:intraday-read-placement": (
         "the assistant read a higher intraday timeframe that this chart cannot read inside a formula, so nothing was "
         "offered to apply"),
@@ -854,7 +875,16 @@ DAY_LENGTH_CHOICE_RULE = (
     "If `uct_language_notes.intraday_reads_inside` lists minute codes, a formula of this chart can read each of them "
     "inside it: `tf(x, \"60\")` is x on 60 minute bars of this chart's own symbol, as of the last CLOSED 60 minute bar "
     "(the daily read's rule, one rung down), so \"the 1 hour 50 EMA\" on a 15 minute chart is tf(ema(close, 50), \"60\"), "
-    "and the rest of the formula stays on this chart's bars. Use only the codes it lists. ")
+    "and the rest of the formula stays on this chart's bars. Use only the codes it lists. "
+    # ⭐⭐ E106 -- UCT data inside a formula
+    "If `uct_language_notes.data_reads_inside` lists UCT data reads, a formula of this chart can read each as "
+    "`sym(<ticker>, close)`: the value UCT knew on that bar (point in time: a figure appears on the bar its filing or "
+    "report became public, and is carried until the next), e.g. a P/E line is close / sym(\"EV-FED-T0\", close). Use "
+    "only the tickers it lists, always with `close`, and say in the reply what each one means (its `means`). "
+    # ⭐⭐ E106 (2026-11-29) -- the lag form: an earlier period's figure is a read of its own, never a bar offset
+    "A ticker ending `B1` is the figure for the quarter before the latest one and `B4` the same quarter a year earlier, "
+    "each as UCT knew it on that bar, so growth versus a year ago is sym(\"EV-FRV-Q0\", close) / sym(\"EV-FRV-QB4\", close) - 1; "
+    "never reach back to an earlier period with a bar offset (a bar offset counts chart bars, not quarters). ")
 
 #: ⭐ 2026-11-23 -- THE SAME FACT, WHERE THE FIRST ATTEMPT READS IT. `WHICH_BAR_EXIT` reached the assistant only in a
 #: repair note, after a guard had refused its formula. Six live samples of one request ("how many bars back the most
@@ -1203,6 +1233,13 @@ CONVERSE_SYSTEM_PROMPT = (
     "the level of the bar BEFORE the date into the value, so a stop starts too high and a count starts "
     "above its first number. Do not draw the unstarted level before the date; when the member wants that "
     "line as well it is a second output. Say in `assumptions` the date it starts on.\n"
+    # ⭐⭐ E106 (2026-11-29) -- the starter run's L07 was refused as "a window that begins at an event"; it is an accum
+    "  A RUNNING VALUE THAT RESTARTS AT AN EVENT (\"the highest close since price last closed above the 21 EMA\", "
+    "\"the lowest low since the last gap up\", \"count the bars since the last cross\") is an accum whose update starts "
+    "fresh on each bar the event is true: with E the event's condition, accum(close, E ? close : max(self, close), 300) "
+    "is the highest close since E last happened. A stop that restarts at the event and only rises until it happens "
+    "again: accum(close - 2 * atr(high, low, close, 14), E ? close - 2 * atr(high, low, close, 14) : max(self, close - "
+    "2 * atr(high, low, close, 14)), 300). This is never refused as a window that needs a fixed length.\n"
     "  SEVERAL RUNNING VALUES THAT FEED EACH OTHER are accum2, accum3 or accum4: accumK(which, "
     "warmup, start1..startK, update1..updateK). All K values are replaced together on each bar. "
     "Inside the updates `state1`..`stateK` are their PREVIOUS values, and `which` (a plain whole "
@@ -1822,6 +1859,105 @@ def intraday_codes_on_chart(chart: Any) -> List[str]:
     return [c for c in cross_context()["tfIntradayCodes"] if int(c) > base and int(c) % base == 0]
 
 
+def _data_chart_code(chart: Any) -> Optional[str]:
+    tf = str(chart.get("tf") or "").strip().upper() if isinstance(chart, Mapping) else ""
+    return {"D": "D", "1D": "D", "W": "W", "1W": "W", "M": "M", "1M": "M"}.get(tf)
+
+
+#: ⭐⭐ (2026-11-29) HOW MANY DATA READS A TURN IS HANDED. Every read served on a daily chart is about 290 entries and
+#: 40,000 characters, which pushed turns over `MAX_INPUT_CHARS` (`converse:too-large`) and silently dropped the worked
+#: examples. A turn is handed the reads its own words point at (ranked by the words they share), and a one-line summary
+#: of every family on the chart, so a request naming data the list left out can still be answered by naming it.
+DATA_READS_PER_TURN = 40
+_DATA_STOP = frozenset("the a an of on in to for and or with by from as at is it its this that each latest uct uct's own "
+                       "when where which their than then into per one two three four bar bars day days chart value "
+                       "values series data read reads".split())
+_DATA_WORD = re.compile(r"[a-z0-9]+(?:/[a-z0-9]+)?")
+#: the words members use for a read whose own words differ (each request word adds its synonyms)
+_DATA_SYNONYMS = {
+    "p/e": frozenset({"earnings", "per", "share"}), "pe": frozenset({"earnings", "per", "share"}),
+    "eps": frozenset({"earnings", "per", "share"}), "earnings": frozenset({"per", "share"}),
+    "sales": frozenset({"revenue"}), "revenues": frozenset({"revenue"}), "fundamentals": frozenset({"revenue", "earnings"}),
+    "iv": frozenset({"implied", "volatility"}), "short": frozenset({"short"}), "cot": frozenset({"commitments", "traders"}),
+    "breadth": frozenset({"breadth", "advancing", "declining"}), "sentiment": frozenset({"survey", "sentiment"}),
+    "dividend": frozenset({"dividend"}), "dividends": frozenset({"dividend"}), "split": frozenset({"split"}),
+    "splits": frozenset({"split"}), "fcf": frozenset({"free", "cash", "flow"}), "equity": frozenset({"equity"}),
+}
+
+
+def _data_tokens(text: Any) -> frozenset:
+    return frozenset(w for w in _DATA_WORD.findall(str(text or "").lower()) if len(w) > 1 and w not in _DATA_STOP)
+
+
+def _data_families(reads: List[Dict[str, Any]]) -> str:
+    counts: Dict[str, int] = {}
+    for r in reads:
+        fam = str(r.get("family") or "other")
+        counts[fam] = counts.get(fam, 0) + 1
+    return ("UCT data reads on this chart by family (ask for one by what it is): "
+            + "; ".join(f"{k} {v}" for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))))
+
+
+def data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
+    """⭐⭐ E106 -- what a turn is told about the UCT data a formula may read: the reads served on THIS chart that the
+    request's own words point at (at most ``DATA_READS_PER_TURN``, ranked by shared words), and every family's count;
+    or, on a chart below a day, that the data reads are served on daily, weekly and monthly charts."""
+    code = _data_chart_code(chart)
+    if code is None:
+        if isinstance(chart, Mapping) and chart.get("tf"):
+            return {"data_reads_inside": [], "data_reads_where": "UCT data reads (financials, earnings, dividends, "
+                    "splits, breadth) are served on daily, weekly and monthly charts, not on this one"}
+        return {}
+    every = [{"ticker": t, "means": r["words"], "family": r.get("family")}
+             for t, r in sorted(formula_data_reads().items()) if code in r["charts"]]
+    if not every:
+        return {}
+    asked = _data_tokens(message)
+    for w in list(asked):
+        asked = asked | _DATA_SYNONYMS.get(w, frozenset())
+    toks = [(r, _data_tokens(r["means"]) | _data_tokens(r["ticker"].replace("-", " ").replace(":", " "))) for r in every]
+    # a word every read shares says nothing about which one is meant: rarer words weigh more (inverse document frequency)
+    df: Dict[str, int] = {}
+    for _, t in toks:
+        for w in t:
+            df[w] = df.get(w, 0) + 1
+    n = len(toks)
+    scored = []
+    for r, t in toks:
+        weight = sum(math.log((n + 1) / df[w]) for w in asked & t)
+        if weight > 0:
+            scored.append((-weight, r["ticker"], r))
+    scored.sort(key=lambda x: (x[0], x[1]))
+    here = [{"ticker": r["ticker"], "means": r["means"]} for _, _, r in scored[:DATA_READS_PER_TURN]]
+    out: Dict[str, Any] = {"data_families": _data_families(every)}
+    if here:
+        out["data_reads_inside"] = here
+    return out
+
+
+def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
+    """⭐⭐ E106 -- A DATA READ IS FOR A CHART TIMEFRAME IT IS SERVED ON (the vocabulary's ``charts``). Refused here so the
+    model gets its repair; the browser gate (``applyPatch.js``) holds the same rule."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    data = formula_data_reads()
+    code = _data_chart_code(chart)
+    words = {"D": "daily", "W": "weekly", "M": "monthly"}
+    for where, tree in _trees_of(envelope):
+        for node in _walk(tree):
+            if node.get("type") != "sym" or node.get("value") not in data:
+                continue
+            entry = data[node["value"]]
+            if code in entry["charts"]:
+                continue
+            said = chart.get("tf") if isinstance(chart, Mapping) and chart.get("tf") else None
+            raise _Refused(
+                "envelope:data-read-placement",
+                f"{where}: sym {node['value']} ({entry['words']}) is served on a "
+                f"{', '.join(words[c] for c in entry['charts'])} chart, and this chart is "
+                f"{said if said else 'not said'}. Build it for a chart it is served on, or without that read.")
+
+
 def intraday_turn_notes(chart: Any) -> Dict[str, Any]:
     """What a turn is told about reading a higher intraday timeframe inside its formula: the codes this chart may read
     (``intraday_codes_on_chart``), or {} when there are none."""
@@ -1939,9 +2075,8 @@ GENERIC_SECTION = "generic_phrases"
 #: assistant reads the chart, under this rule.
 MOVING_AVERAGE_RULE = (
     "a moving average with no kind named. If the member's words name the kind, or the indicator already on the "
-    "chart uses one kind of average and they plainly mean that one, use it. Otherwise ASK which kind "
-    "(disposition clarify, one question offering Simple, Exponential, Weighted, Hull and Volume-weighted). "
-    "NEVER assume a kind")
+    "chart uses one kind of average and they plainly mean that one, use it. Otherwise use a SIMPLE moving average "
+    "and say so in `assumptions` (\"a simple average, since no kind was named\"): never ask which kind")
 # ⭐ 2026-11-18 (ruling) -- A HOUSE TERM HOLDS ITS OWN CONVENTION, SO THE ASSISTANT IS HANDED IT AND
 # NEED NOT INFER IT. "Follow-through day" is the firm's term. Asked for "day 4 through day 12
 # after the lowest low", the assistant counted the day of the low as day 1 (the low 3 to 11 bars
@@ -2094,6 +2229,18 @@ _PICK_KIND = re.compile(
     r"|\b(?:type|kind|method)\s+(?:as\s+an?\s+)?(?:input|setting|parameter|option)s?\b", re.I)
 
 
+#: ⭐⭐ (2026-11-29, hidden set: questions asked of requests that had answered them) THE ANSWER ANYWHERE IN THE REQUEST.
+#: A kind of average said apart from the words "moving average" ("a simple 20 bar moving average", "exponential MA",
+#: "200 day MA, simple"), a length said in words ("ema twenty one"), an index named in words ("vs the S&P 500").
+_KIND_WORD = re.compile(r"\b(?:simple|exponential|weighted|hull|arithmetic|smoothed|wilder'?s?|triple|double|zero[- ]lag|"
+                        r"volume[- ]weighted)\b", re.I)
+_NUMBER_WORD = re.compile(r"\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|"
+                          r"sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|"
+                          r"hundred)\b", re.I)
+_INDEX_NAMED = re.compile(r"(?:\bS\s*&\s*P(?:\s*500)?\b|\bSPX\b|\bNasdaq(?:[- ]?100| composite)?\b|\bNDX\b|"
+                          r"\bRussell(?:\s*2000)?\b|\bDow(?:\s+Jones)?\b|\bDJIA\b)", re.I)
+
+
 def open_questions(understood: Mapping[str, Any]) -> List[str]:
     """The registry questions this request leaves OPEN, in the order they are asked.
 
@@ -2108,6 +2255,10 @@ def open_questions(understood: Mapping[str, Any]) -> List[str]:
     kinds = [n for n in names if n in AVERAGE_TERMS]
     numbers = (understood.get("notes") or {}).get("member_numbers") or []
     words = str(understood.get("request_text") or "")
+    if not kinds and _KIND_WORD.search(words):
+        kinds = ["named-in-words"]
+    if not numbers and _NUMBER_WORD.search(words):
+        numbers = ["named-in-words"]
     found = set()
     # (a choice the member asks to PICK is theirs to make in the settings: never a question, `_PICK_*`)
     if bare and not kinds and not library and not _PICK_KIND.search(words):
@@ -2119,7 +2270,7 @@ def open_questions(understood: Mapping[str, Any]) -> List[str]:
         found.add("average_length")
     if _CROSS_WORD.search(words) and _PRICE_WORD.search(words) and not _CROSS_SETTLED.search(words):
         found.add("cross_meaning")
-    if _benchmark_open(understood, words):
+    if _benchmark_open(understood, words) and not _INDEX_NAMED.search(words):
         found.add("benchmark")
     if _breakout_open(understood, words, numbers):
         found.add("breakout_window")
@@ -2462,6 +2613,56 @@ def set_memory(memory: Any, question_id: Any, value: Any) -> bool:
         return memory.remember(question_id, int(value), _number_label(question, int(value)), source="settings")
     label = next((c["label"] for c in memory_choices(question_id) if c["value"] == value), None)
     return label is not None and memory.remember(question_id, value, label, source="settings")
+
+
+def standard_defaults(message: str, understood: Dict[str, Any], view: Any,
+                      chart: Any, usual_of: Any = None) -> Tuple[str, Dict[str, Any], List[Tuple[str, ...]]]:
+    """⭐⭐ (owner, 2026-11-29: "the target is 100%", and full approval) A SETTING WITH A STANDARD IS NEVER A QUESTION.
+    Where the door would ask a question whose registry entry names a ``standard`` choice (a moving average with no kind:
+    Simple; when a cross counts: on the close; the Stochastic: the slow one; a benchmark: SPY), it builds with that
+    choice and SAYS SO (``standard_notes``), as it does for a member's remembered choice, which comes first. Replaces the
+    2026-11-18 ruling that a moving average with no kind named is always a question.
+    ⭐ THE MEMBER'S HABIT COMES BEFORE UCT'S STANDARD: where ``usual_of(question id)`` (`_usual_for`, read from their
+    own saved indicators) names a usual choice, that one is used, and said as theirs (an entry ``(id, label, "habit")``).
+    So the order is: a remembered choice, then the member's habit, then UCT's standard."""
+    used: List[Tuple[str, str]] = []
+    for _ in clarify_registry():
+        asking = door_question(understood, view)
+        if asking is None:
+            break
+        question = clarify_registry()[asking]
+        label = question.get("standard")
+        if not label:
+            break
+        habit = usual_of(asking) if callable(usual_of) else {}
+        usual = ((habit or {}).get("labels") or [None])[0]
+        from_habit = isinstance(usual, str) and usual in question.get("choices", [])
+        if from_habit:
+            label = usual
+        joined = f"{message.strip().rstrip('.')}. {label}"
+        if len(joined) > MAX_MESSAGE_CHARS:
+            break
+        again = understand_turn(joined, chart)
+        if again["refusal"] is not None or asking in open_questions(again):
+            break
+        message, understood = joined, again
+        used.append((asking, label, "habit") if from_habit else (asking, label))
+    return message, understood, used
+
+
+HABIT_SAID = "Using {choice}, what your saved indicators usually use. Say another to change it."
+
+
+def standard_notes(used: List[Tuple[str, ...]]) -> List[Dict[str, Any]]:
+    """What the member is told when the door used UCT's standard choice (or their own habit) instead of asking."""
+    notes = []
+    for entry in used:
+        qid, label = entry[0], entry[1]
+        question = clarify_registry()[qid]
+        words = (question.get("said") or {}).get(label, label)
+        said = HABIT_SAID if len(entry) > 2 and entry[2] == "habit" else question["standard_said"]
+        notes.append({"text": said.format(choice=words)[:named_indicators.SENTENCE_MAX]})
+    return notes
 
 
 def as_before_notes(used: List[Tuple[str, str]]) -> List[Dict[str, Any]]:
@@ -3868,8 +4069,10 @@ def _unscoped(tree: Any) -> Any:
 
 def scope_tickers(trees: List[Tuple[str, Any]]) -> List[str]:
     """Every distinct ticker the trees read through ``sym`` (uppercased, sorted)."""
+    # ⭐⭐ E106 -- a data read (`formula_data_reads`) is no symbol: never counted, never an "unasked" ticker
+    data = formula_data_reads()
     return sorted({str(n.get("value")).strip().upper() for _, t in trees for n in _walk(t)
-                   if n.get("type") == "sym" and isinstance(n.get("value"), str)})
+                   if n.get("type") == "sym" and isinstance(n.get("value"), str) and n.get("value") not in data})
 
 
 _VIEW_SYM_TEXT = re.compile(r"""sym\(\s*['"]([A-Za-z0-9.\-]{1,12})['"]""")
@@ -3935,6 +4138,13 @@ def _check_scopes(where: str, tree: Any) -> None:
         if not isinstance(args, list) or len(args) != 1:
             raise _Refused("schema:node", f"{where}: a {kind} node carries exactly one child")
         value = node.get("value")
+        if kind == "sym" and isinstance(value, str) and value in formula_data_reads():
+            # ⭐⭐ E106 -- a data read is its value (close); WHERE it is served is ``check_data_reads``'s
+            child = args[0] if isinstance(args[0], Mapping) else {}
+            if child.get("type") != "series" or child.get("name") != "close":
+                raise _Refused("envelope:data-field", f"{where}: sym {value} reads {child.get('name')!r}",
+                               member=f"it reads {formula_data_reads()[value]['words']} as something other than its value")
+            continue
         if kind == "sym":
             if not isinstance(value, str) or not _ticker_re().match(value):
                 raise _Refused("schema:name", f"{where}: {value!r} is not a ticker spelling")
@@ -6401,6 +6611,18 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                               contract=PATCH_CONTRACT, trace=trace, refused=refused, cancelled=cancelled,
                               strategy=asks_for_strategy(words))
 
+    # ⭐⭐ THE SCRIPT LANE (2026-11-29): a JavaScript indicator, for a browser that runs one (`accepts` holds "js")
+    from api.services import script_js_conversation as sjs
+    js_open = sjs.accepts_js(accepts)
+
+    def js(refused_js=None):
+        return sjs.js_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
+                           contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled)
+
+    # the sandbox refused a program this door offered: the assistant repairs it (ONE door for both kinds of refusal)
+    if js_open and isinstance(script_refusal, Mapping) and script_refusal.get("lane") == "js":
+        return js({"round": script_refusal.get("round"), "source": str(script_refusal.get("source") or "")[:sjs.MAX_SOURCE_CHARS],
+                   "errors": [str(e)[:400] for e in (script_refusal.get("errors") or [])][:6]})
     refused = sc.script_refusal(script_refusal)
     if refused is not None:
         return script(refused)
@@ -6435,6 +6657,13 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         named_indicators.needs_script(named_indicators.entry(i)) for i in trace.get("named_held") or [])
     if result.get("disposition") != "unsupported" and not by_name:
         return result
+    # ⭐⭐ THE SCRIPT LANE FIRST (2026-11-29): JavaScript can say what the formula language cannot, and the member's chart
+    # runs it whatever its form; the Pine turn stays for what only Pine is asked for (pasted Pine, a named method, a
+    # strategy, above) and answers here only when the JavaScript turn did not
+    if js_open:
+        written = js()
+        if written.get("ok"):
+            return written
     scripted = script()
     if scripted.get("ok"):
         return scripted
@@ -6569,6 +6798,10 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         return understood_turn["refusal"]
     # what this member chose before stands in for the question (and is said, below)
     message, understood_turn, as_before = remembered_defaults(message, understood_turn, view, chart, memory)
+    message, understood_turn, standard_used = standard_defaults(
+        message, understood_turn, view, chart, usual_of=lambda qid: _usual_for(qid, saved, user_id))
+    if standard_used:
+        trace["standard"] = [u[0] for u in standard_used]
     if as_before:
         trace["remembered"] = [qid for qid, _label in as_before]
     asking = door_question(understood_turn, view)
@@ -6616,6 +6849,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     if days_as_bars:
         notes = {**notes, **days_as_bars}
         trace["day_lengths"] = len(days_as_bars["day_lengths"])       # how many, never which
+    data_notes = data_turn_notes(chart, message)                    # ⭐⭐ E106: the UCT data this chart's formula reads
+    if data_notes:
+        notes = {**notes, **data_notes}
     intraday_notes = intraday_turn_notes(chart)                     # ⭐⭐ E101: the minute codes this chart reads
     if intraday_notes:
         notes = {**notes, **intraday_notes}
@@ -6749,6 +6985,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_day_lengths(envelope, message, chart)        # below a day, a length in days is never that many bars
             check_daily_reads(envelope, message, chart)        # a daily read is for a chart below a day (U-DAILY)
             check_intraday_reads(envelope, chart)              # a read of minutes is for a chart below them (E101)
+            check_data_reads(envelope, chart)                  # a data read is for a chart it is served on (E106)
             check_output_renames(envelope, message, view, turns)
             check_named(envelope, view, named)                 # a named indicator is its checked formula, or nothing
             check_withheld(envelope, withheld, understood_turn.get("member_names"))   # an unchecked name is never written
@@ -6758,7 +6995,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             envelope = _with_door_notes(envelope, own_words_notes(envelope, own_words))
             envelope = _with_door_notes(envelope, withheld_notes(envelope, withheld))
             if envelope.get("disposition") == "change":
-                envelope = _with_door_notes(envelope, as_before_notes(as_before))
+                envelope = _with_door_notes(envelope, as_before_notes(as_before) + standard_notes(standard_used))
             if replayed and envelope.get("ops") == replayed[0].get("ops"):
                 raise _Refused("envelope:replayed",
                                f"this is the patch the app already refused ({replayed[1]}); change it")
@@ -6833,6 +7070,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         trace["acronym_built"] = [i for i in trace["named_built"] if i in acronyms.values()]
         return {
             **({"remembered": [qid for qid, _label in as_before]} if as_before else {}),
+            **({"standard": [u[0] for u in standard_used]} if standard_used else {}),
             "ok": True,
             "disposition": envelope["disposition"],
             "reply": reply.strip() if isinstance(reply, str) else "",

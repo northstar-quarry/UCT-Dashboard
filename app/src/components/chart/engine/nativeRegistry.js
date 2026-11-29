@@ -73,6 +73,16 @@
 // Task 3's migrator maps `cs.indicators[key]` onto a definition. Keeping
 // defId == settings key makes all three an identity rather than a lookup table.
 
+// ⭐⭐ THE SCRIPT LANE (2026-11-29) is REGISTERED by the chart (`jsLane/install.js`), never imported here: its code rides
+// with the chart, not with every page that holds the registry (the first-open byte budget)
+let _scriptLane = null
+/** `{columnsFor(def, bars, inputs, ctx, computeFor), pendingOf(def, cols)}`, installed by `jsLane/install.js`. */
+export function registerScriptLane(lane) { _scriptLane = lane && typeof lane.columnsFor === 'function' ? lane : null }
+function scriptLaneUnavailable(def) {
+  const errs = {}
+  for (const o of (def && def.plots) || []) if (o && o.key) errs[o.key] = { guard: 'script:sandbox-unavailable', message: 'a JavaScript indicator is drawn on the chart, and this view does not run one' }
+  return withColumnErrors({}, errs)
+}
 import {
   validateDefinition,
   validateSourceReferents,
@@ -2346,6 +2356,7 @@ export const RUNTIME_DRAWINGS_COMPUTING_SENTENCE = "the background worker is sti
  *  is pending? `{what, sentence}`, or null. */
 export function runtimeRunPendingOf(def, cols) {
   if (!def || !def.compute || !cols) return null
+  if (def.compute.kind === 'script') return _scriptLane ? _scriptLane.pendingOf(def, cols) : null
   if (def.compute.kind === 'runtime') {
     if (Object.keys(cols).length !== 0 || runtimeErrorStopOf(cols)) return null
     if (Object.keys(columnErrors(cols) || {}).length) return null
@@ -3232,6 +3243,11 @@ export function computeFor(def, bars, inputs, ctx) {
   if (lane === COMPUTE_LANE.SERVER) {
     return serverColumnsFor(def, Array.isArray(bars) ? bars : [], resolveInputs(def, inputs), ctx)
   }
+  // ⭐⭐ THE SCRIPT LANE (2026-11-29): a member's JavaScript in the QuickJS sandbox; its data reads through this function
+  if (lane === COMPUTE_LANE.SCRIPT) {
+    return _scriptLane ? _scriptLane.columnsFor(def, Array.isArray(bars) ? bars : [], resolveInputs(def, inputs), ctx, computeFor)
+      : scriptLaneUnavailable(def)
+  }
   // ⭐ THE AST LANE (Phase D Task 8), dispatched BEFORE the `NATIVE_COMPUTE` lookup (its
   // `compute.fn` is an `astHash` no native table holds). Its VALUES are `astColumns.js::
   // astLaneColumns` (moved there unchanged, with the full note); the run-read colours and the run
@@ -3947,6 +3963,11 @@ export function validateUserDefinitions(rawDefs) {
         killedIds.push(def.id)
         continue
       }
+      defs.push(def)
+      continue
+    }
+    // ⭐⭐ THE SCRIPT LANE (2026-11-29): its own clause, like the runtime lane's (`SUPPORTED_KINDS` stays the lane partition)
+    if (kind === 'script') {
       defs.push(def)
       continue
     }

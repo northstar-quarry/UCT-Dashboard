@@ -13,6 +13,14 @@
 const STORE_KEY = 'uct.tickerUniverse'
 const FRESH_MS = 24 * 60 * 60 * 1000
 const URL = '/api/ticker-universe'
+// ⭐ (2026-11-28, the typed A/B: 132 of 168 typed presses had NOTHING asked before Enter) THE COMMON SHARES BEYOND THE CAP
+// UNIVERSE. A ticker below the cap universe's $300M (a small cap a member opens) was unknown at the keystroke, so its
+// typed warm waited for the typing pause and lost the race to Enter. This second list is every symbol of the search
+// index Massive types as a common share (raw CS / ADRC: /api/ticker-universe/common-stocks, served from the index in
+// memory), kept beside the cap list: those symbols are KNOWN and complete like the cap universe's, ranked after them
+// (no popularity rank). Loaded with the cap list, kept in this browser for a day; a "not ready" answer is never kept.
+const COMMON_STORE_KEY = 'uct.tickerUniverse.common'
+const COMMON_URL = '/api/ticker-universe/common-stocks'
 
 let _list = null        // sorted upper-case symbols, or null (not loaded)
 let _v = null           // the held list's version (the server's `v`)
@@ -22,6 +30,30 @@ let _set = null
 let _pop = new Map()
 let _loading = null
 let _checkedAt = 0
+let _cap = null          // the cap universe's own sorted symbols (the server's list), or null
+let _common = null       // the common shares beyond it (sorted), or null
+let _commonLoading = null
+let _commonAt = 0
+/** (review of #3129) A "not ready" (or failed) answer is asked again only after this: never on every search open. */
+export const COMMON_RETRY_MS = 60 * 1000
+let _commonMissAt = 0
+// (2026-11-29) THE ETFS of the search index (/api/ticker-universe/etfs): the cap universe and the common shares are
+// stocks only, so ETF text (GLD, SLV) completed to a stock that starts with it (GLDD, SLVM). Kept beside them like the
+// common shares: known and completed, ranked after the ranked names, a day in this browser, "not ready" never kept.
+const ETF_STORE_KEY = 'uct.tickerUniverse.etfs'
+const ETF_URL = '/api/ticker-universe/etfs'
+let _etf = null
+let _etfLoading = null
+let _etfAt = 0
+let _etfMissAt = 0   // a not-ready / failed ETF answer: asked again after COMMON_RETRY_MS, as the common shares are
+
+/** The readers' list: the cap universe and the common shares, one sorted array (a symbol once). */
+function _rebuild() {
+  if (!_cap && !_common && !_etf) { _list = null; _set = null; return }
+  const set = new Set([...(_cap || []), ...(_common || []), ...(_etf || [])])
+  _list = [...set].sort()
+  _set = set
+}
 
 function _adopt(symbols, pop = null) {
   if (!Array.isArray(symbols) || !symbols.length) return false
@@ -32,9 +64,9 @@ function _adopt(symbols, pop = null) {
   })
   const list = symbols.filter((s) => typeof s === 'string' && s).map((s) => s.toUpperCase())
   list.sort()
-  _list = list
-  _set = new Set(list)
+  _cap = list
   _pop = pm
+  _rebuild()
   return true
 }
 
@@ -45,6 +77,83 @@ function _readCache() {
     const c = JSON.parse(raw)
     return c && Array.isArray(c.symbols) ? c : null
   } catch { return null }
+}
+
+function _adoptCommon(symbols) {
+  if (!Array.isArray(symbols) || !symbols.length) return false
+  _common = [...new Set(symbols.filter((s) => typeof s === 'string' && s).map((s) => s.toUpperCase()))].sort()
+  _rebuild()
+  return true
+}
+
+/**
+ * Load the common shares beyond the cap universe (this browser's copy at once, else the server, once a day). Resolves
+ * true when they are held. Never rejects. An answer that is not `ready` (the server's index without raw types yet) is
+ * not adopted nor kept: the next search asks again.
+ */
+export function ensureCommonShares({ fetchImpl } = {}) {
+  if (!_common) {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(COMMON_STORE_KEY) : null
+      const c = raw ? JSON.parse(raw) : null
+      if (c && Array.isArray(c.symbols) && _adoptCommon(c.symbols)) _commonAt = Number(c.at) || 0
+    } catch { /* no copy */ }
+  }
+  if (_common && Date.now() - _commonAt < FRESH_MS) return Promise.resolve(true)
+  if (_commonLoading) return _commonLoading
+  if (_commonMissAt && Date.now() - _commonMissAt < COMMON_RETRY_MS) return Promise.resolve(!!_common)
+  const f = fetchImpl || (typeof fetch === 'function' ? fetch : null)
+  if (!f) return Promise.resolve(!!_common)
+  _commonLoading = Promise.resolve()
+    .then(() => f(COMMON_URL, { credentials: 'same-origin' }))
+    .then((r) => (r && r.ok ? r.json() : null))
+    .then((j) => {
+      if (!j || j.ready !== true || !Array.isArray(j.rows)) { _commonMissAt = Date.now(); return !!_common }
+      const syms = j.rows.map((r) => (Array.isArray(r) ? r[0] : r)).filter((s) => typeof s === 'string')
+      if (_adoptCommon(syms)) {
+        _commonMissAt = 0
+        _commonAt = Date.now()
+        try { localStorage.setItem(COMMON_STORE_KEY, JSON.stringify({ at: _commonAt, symbols: _common })) } catch { /* memory only */ }
+      }
+      return !!_common
+    })
+    .catch(() => { _commonMissAt = Date.now(); return !!_common })
+    .finally(() => { _commonLoading = null })
+  return _commonLoading
+}
+
+/** Load the ETFs of the search index (this browser's copy at once, else the server, once a day). Never rejects. */
+export function ensureEtfs({ fetchImpl } = {}) {
+  if (!_etf) {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(ETF_STORE_KEY) : null
+      const c = raw ? JSON.parse(raw) : null
+      if (c && Array.isArray(c.symbols) && c.symbols.length) { _etf = [...new Set(c.symbols.map((s) => String(s).toUpperCase()))].sort(); _etfAt = Number(c.at) || 0; _rebuild() }
+    } catch { /* no copy */ }
+  }
+  if (_etf && Date.now() - _etfAt < FRESH_MS) return Promise.resolve(true)
+  if (_etfLoading) return _etfLoading
+  if (_etfMissAt && Date.now() - _etfMissAt < COMMON_RETRY_MS) return Promise.resolve(!!_etf)
+  const f = fetchImpl || (typeof fetch === 'function' ? fetch : null)
+  if (!f) return Promise.resolve(!!_etf)
+  _etfLoading = Promise.resolve()
+    .then(() => f(ETF_URL, { credentials: 'same-origin' }))
+    .then((r) => (r && r.ok ? r.json() : null))
+    .then((j) => {
+      if (!j || j.ready !== true || !Array.isArray(j.rows) || !j.rows.length) { _etfMissAt = Date.now(); return !!_etf }
+      const syms = j.rows.map((r) => (Array.isArray(r) ? r[0] : r)).filter((s) => typeof s === 'string' && s)
+      if (syms.length) {
+        _etf = [...new Set(syms.map((s) => s.toUpperCase()))].sort()
+        _etfMissAt = 0
+        _etfAt = Date.now()
+        _rebuild()
+        try { localStorage.setItem(ETF_STORE_KEY, JSON.stringify({ at: _etfAt, symbols: _etf })) } catch { /* memory only */ }
+      }
+      return !!_etf
+    })
+    .catch(() => { _etfMissAt = Date.now(); return !!_etf })
+    .finally(() => { _etfLoading = null })
+  return _etfLoading
 }
 
 function _writeCache(v, symbols) {
@@ -70,7 +179,7 @@ export function ensureTickerUniverse({ fetchImpl } = {}) {
     .then((r) => (r && r.ok ? r.json() : null))
     .then((j) => {
       _checkedAt = Date.now()
-      if (j && _adopt(j.symbols, j.pop)) { _v = j.v ?? null; _writeCache(_v, _list) }
+      if (j && _adopt(j.symbols, j.pop)) { _v = j.v ?? null; _writeCache(_v, _cap) }
       return !!_list
     })
     .catch(() => !!_list)
@@ -147,5 +256,7 @@ export function rankedCompletions(prefix, k = 3, { score = null, exclude = null 
 /** Tests: forget the list (and, with `cache`, this browser's copy). */
 export function __resetTickerUniverseForTests({ cache = true } = {}) {
   _list = null; _set = null; _loading = null; _checkedAt = 0; _v = null; _pop = new Map()
-  if (cache) { try { localStorage.removeItem(STORE_KEY) } catch { /* */ } }
+  _cap = null; _common = null; _commonLoading = null; _commonAt = 0; _commonMissAt = 0
+  _etf = null; _etfLoading = null; _etfAt = 0; _etfMissAt = 0
+  if (cache) { try { localStorage.removeItem(STORE_KEY); localStorage.removeItem(COMMON_STORE_KEY); localStorage.removeItem(ETF_STORE_KEY) } catch { /* */ } }
 }

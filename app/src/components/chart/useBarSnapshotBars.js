@@ -30,7 +30,7 @@ import { forwardWhileShown, useLayerBoard } from './boardVisibility'
 import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf } from '../../data/barStore/adapter'
-import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, deviceRefusalOf, devWrittenStale } from '../../data/barStore/prefetch'
+import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, deviceRefusalOf, devWrittenStale, edgeSettled } from '../../data/barStore/prefetch'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
 import { keyOf, parseKey, STATUS, isDateTf, dateLabelToUnix } from '../../data/barStore/types'
@@ -38,7 +38,7 @@ import { isNativeTf, fetchTf, resampleSpec } from './timeframes'
 import { resolveDailyTodaySeed, useCompareBars } from './useLegacyChartBars'
 import { resample, resampleForSpec } from '../../utils/resampleBars'
 import { deriveCustomTf, deriveWmFromDaily } from './customTfRows'
-import { dailyCachePaintVerdict, isDailyTodayBarStaleForPaint, expectedFormingBar } from '../../utils/marketSession'
+import { dailyCachePaintVerdict, isDailyTodayBarStaleForPaint, expectedFormingBar, expectedLatestCompletedBar } from '../../utils/marketSession'
 import { createTailPollState, TAIL_CATCHUP_MAX_TRIES } from '../../utils/intradayTailPoll'
 import { timingMark } from '../../utils/intradayTiming'
 import { PREFETCH_WINDOWS, prefetchTargetBars } from '../../utils/historyPrepend'
@@ -51,6 +51,20 @@ export const LAKE_WARM_DWELL_MS = 2500
 const INTRADAY = new Set(['1', '5', '15', '30', '60'])
 const PRIOR_SESSION_S = 8 * 3600
 const PAINTS = new Set([STATUS.CONTEXT, STATUS.CURRENT, STATUS.UPDATING])
+// (2026-11-28) how the timeframe presses' right edges were settled, for the speed rig (`window.__uctTfEdge`): counted once
+// per press (per key a timeframe switch lands on): `current` (no hold: the copy was current), `closed` / `live` (released by
+// proof, prefetch edgeSettled), `asked` (held for the answer)
+const _tfEdge = { current: 0, closed: 0, live: 0, asked: 0 }
+if (typeof window !== 'undefined') window.__uctTfEdge = _tfEdge
+function _noteTfEdge(seen, key, wait, proof) {
+  if (!key) { seen.current = null; return }
+  if (seen.current === key) return
+  seen.current = key
+  if (!wait) _tfEdge.current += 1
+  else if (proof === 'closed') _tfEdge.closed += 1
+  else if (proof === 'live') _tfEdge.live += 1
+  else _tfEdge.asked += 1
+}
 /** (#3034) How long a chart shows a cut short D/W/M key as loading before it says the full history could not be loaded. */
 export const CUT_SHORT_GIVE_UP_MS = 15000
 /** How long a chart must rest on (symbol, timeframe) before its older history starts loading. */
@@ -125,6 +139,9 @@ function lastDailyBarInsane(arr) {
 /** (2026-11-28) How long a timeframe press keeps the frame on screen while the new key holds no rows at all: the symbol
  *  hand-off's own budget (HANDOFF_HANG_MS, hooks/handoffBudget.js), one number for both. */
 export const TF_SWITCH_EMPTY_HOLD_MS = HANDOFF_HANG_MS
+/** (review of #3187) The longest the frame on screen is kept on an Extended / Regular hours press whose held rows stop
+ *  short of the new session's frontier, waiting for the key's answer in that session (the timeframe press's bound). */
+export const SESSION_SWITCH_HOLD_MS = TF_SWITCH_EMPTY_HOLD_MS
 
 /** (review of #3081) A dated D/W/M key holds fewer rows at or before the date (`dateUnix`: its day, unix seconds) than the
  *  dated frame draws there (paintLog rowsLeftOfDate: the frame's width and the lookback; the date is the right edge) while
@@ -278,7 +295,9 @@ export function useBarSnapshotBars({
   else if (_isCustomTf) chosen = _customBars
   else if (all?.length) {
     if (isDateTf(resolvedTf)) chosen = (_dailyLocalRefused || _cutShort) ? null : all
-    else if (status === STATUS.PROVISIONAL) chosen = _staleContext
+    // (2026-11-28) a local copy the server PROVED complete through the closed session's close (its saved `verified_through`,
+    // prefetch edgeSettled) is not stale context: it is painted whole, its last candle included
+    else if (status === STATUS.PROVISIONAL) chosen = (!_hasOverride && !replayCutoff && !!key && edgeSettled(key, { showExtended }) === 'closed') ? all : _staleContext
     else if (PAINTS.has(status)) chosen = all
   } else if (_aggBars?.length) chosen = _aggBars
 
@@ -291,7 +310,11 @@ export function useBarSnapshotBars({
     // about now (the legacy selector asked it the same way); the status tick re-renders it.
     // eslint-disable-next-line react-hooks/purity
     const forming = expectedFormingBar(resolvedTf, serverNow(), { session: showExtended ? 'extended' : 'rth' })
-    if (forming == null) return true
+    // ⛔ (2026-11-28, cloud A/B 46211526393: EVGN D -> 1m, a cold first press, painted a lake copy ending 12:43 at +101 ms
+    // and jumped to the 12:53 answer at +190: STALE then VISIBLE_CHANGE) OUT OF SESSION NOTHING FORMS, BUT A LOCAL COPY IS
+    // NOT THEREBY COMPLETE: only the server's proof through the last close (prefetch edgeSettled 'closed') makes it so; a
+    // device copy keeps its own rule (deviceRefusalOf). Otherwise the press holds for this life's answer.
+    if (forming == null) return snap?.deviceRows === true || (!!key && edgeSettled(key, { showExtended }) === 'closed')
     const lt = chosen[chosen.length - 1]?.t
     if (typeof lt !== 'number' || lt < forming) return false
     return Number.isFinite(savedAt) && savedAt / 1000 >= forming
@@ -323,8 +346,15 @@ export function useBarSnapshotBars({
     () => (key ? store.network.answered(key) : false),
     () => false,
   )
-  const _edgeProvisional = !!snap && (_localLayer ? !_localTailComplete
-    : (chosen == null || (snap.restSeen && status !== STATUS.CURRENT && status !== STATUS.CONTEXT)))
+  // ⛔ (review of #3156, F1) ...and out of session a SERVER answer of an earlier life is no proof either: a 1m key read in
+  // session at 15:30 and kept in memory still reads 'current' from then, and would paint its 15:30 tail at 17:00. Out of
+  // session only the server's proof through the last close settles a copy, answered or local (edgeSettled 'closed').
+  const _offHoursUnproven = isIntraday && !!snap && !!key && snap.deviceRows !== true
+    // eslint-disable-next-line react-hooks/purity
+    && expectedFormingBar(resolvedTf, serverNow(), { session: showExtended ? 'extended' : 'rth' }) == null
+    && edgeSettled(key, { showExtended }) !== 'closed'
+  const _edgeProvisional = !!snap && ((_localLayer ? !_localTailComplete
+    : (chosen == null || (snap.restSeen && status !== STATUS.CURRENT && status !== STATUS.CONTEXT))) || _offHoursUnproven)
   // ⭐ ONE PAINT ON A TIMEFRAME SWITCH TOO (2026-11-18). The symbol handoff already waits (bounded)
   // for the lake's whole depth before it commits (#1774, prefetch LAKE_JOIN_WAIT_MS); a timeframe
   // button did not, so 1h/30m/5m painted the server's few hundred bars and then grew in steps for
@@ -405,12 +435,76 @@ export function useBarSnapshotBars({
     const tail = snap.developing?.t ?? (snap.bars.length ? snap.bars[snap.bars.length - 1].t : null)
     const f = expectedFormingBar(resolvedTf, serverNow(), { session: showExtended ? 'extended' : 'rth' })
     if (f != null && typeof tail === 'number' && tail < f) return true
+    // ⛔ (2026-11-28, EVGN D -> 1m, above) out of session, a copy the server has not proved complete through the last close
+    // (local, or an answer of an earlier life: review of #3156) is not a frame to paint on a press either: held for this
+    // life's answer (the same bound), never stale-then-jump
+    if (f == null && snap.deviceRows !== true && !(key && edgeSettled(key, { showExtended }) === 'closed')) return true
     // ⛔ (review of #3063) ...and a forming bar of the CURRENT bucket last written more than DEV_STALE_MS ago (a kept 60m
     // copy read at 10:35, pressed at 11:20): the bucket as it was then, not now. ⛔ No "the stream is live" exemption: the
     // stream's PAIR status says nothing about THIS key (a D chart streams sym:1 for its own fold and the frames go to the
     // D key only); a key the stream really feeds has a forming bar written seconds ago, which this rule already passes.
     return f != null && !!snap.developing && snap.developing.t >= f && devWrittenStale(snap.developing, snap, serverNow())
   })()
+  // ⭐⭐ (review of #3187, F1) AN EXTENDED / REGULAR HOURS PRESS NEVER PAINTS A SHORT SESSION. The press keeps the key
+  // (barStore index.js `retune`): its rows are both sessions', but their FRESHNESS was judged for the session it was
+  // shown in. A key shown in the regular session after the close was polled against the 16:00 frontier and streamed the
+  // regular ticks, so at 17:30 its rows can end near 16:00, and painting them as the extended chart would show a short
+  // chart. So, on a press (the same symbol and timeframe on screen in the OTHER session, `_onScreenSrcRef`):
+  //   * a held tail that reaches the new session's frontier (its forming bucket in session; out of it, the server's proof
+  //     through that session's close, prefetch edgeSettled) paints at once: the speed of the press;
+  //   * one behind it keeps the frame on screen (the regular chart), asks the key once (network.kick: its request now
+  //     carries the new session), and the new session paints when an answer IN that session lands (network.answeredIn),
+  //     for SESSION_SWITCH_HOLD_MS at most; after it, the rows held (the chart's own stale state).
+  const _sessSwitch = isIntraday && !_isCustomTf && !_hasOverride && !replayCutoff && !!key && !!snap
+    && !!_onScr && _onScr.sym === sym && String(_onScr.tf) === String(resolvedTf) && !!_onScr.ext !== !!showExtended
+  const _sessAnswered = useSyncExternalStore(
+    useCallback((cb) => (key && _sessSwitch && store.network?.subscribeAnswered ? store.network.subscribeAnswered(key, cb) : () => {}),
+      [store, key, _sessSwitch]),
+    () => (key && store.network?.answeredIn ? store.network.answeredIn(key, _session) : false),
+    () => false,
+  )
+  // ⛔ (re-review of #3187, S1) CONTIGUITY, NEVER A DEVELOPING BAR: the press re-attaches the EXTENDED stream, whose first
+  // frame writes the 17:30 developing bar within a few hundred ms; "the forming bucket is present" then read the 16:00 rows
+  // as current and painted 16:00 -> [gap] -> 17:30. In session the held CLOSED rows must reach the last closed bucket of
+  // the new session (expectedLatestCompletedBar); out of it, the server's proof through that session's close.
+  const _sessBehind = _sessSwitch && !_sessAnswered && (() => {
+    const tail = snap.bars.length ? snap.bars[snap.bars.length - 1].t : null
+    // eslint-disable-next-line react-hooks/purity
+    const nowMs = serverNow()
+    const sess = showExtended ? 'extended' : 'rth'
+    if (expectedFormingBar(resolvedTf, nowMs, { session: sess }) != null) {
+      const last = expectedLatestCompletedBar(resolvedTf, nowMs, { session: sess })
+      return !(typeof tail === 'number' && last != null && tail >= last)
+    }
+    return snap.deviceRows !== true && edgeSettled(key, { showExtended }) !== 'closed'
+  })()
+  // ⛔ (re-review of #3187, S3) ...AND THE OTHER SESSION'S VERDICT IS NOT THIS ONE'S: until the key answers in the session
+  // now shown, the tail status and verified-through it holds were judged for the session it was shown in (an RTH
+  // 'verified' through 16:00 reads settled under the extended view). They are handed over as unknown, so the chart's
+  // currentness (StockChart intradayBarCurrentness) judges the rows against the new session's frontier: a press held to
+  // its bound paints the rows as behind, never as current. Sticky per key and session until that session's answer.
+  const _foreignRef = useRef(null)
+  if (_sessSwitch && !_sessAnswered) _foreignRef.current = `${key}|${_session}`
+  else if (_foreignRef.current && (_foreignRef.current !== `${key}|${_session}` || _sessAnswered)) _foreignRef.current = null
+  const _foreignVerdict = !!key && _foreignRef.current === `${key}|${_session}`
+    && !(store.network?.answeredIn?.(key, _session))
+  const _sessSwitchRef = useRef({ id: null, t0: 0, done: false })
+  const _sessId = _sessSwitch ? `${key}|${_session}` : null
+  if (_sessSwitchRef.current.id !== _sessId) {
+    // eslint-disable-next-line react-hooks/purity
+    _sessSwitchRef.current = { id: _sessId, t0: Date.now(), done: false }
+  }
+  const _sessHold = _sessBehind && !_sessSwitchRef.current.done
+  useEffect(() => {
+    if (!_sessHold) return undefined
+    const sw = _sessSwitchRef.current
+    // the key asked once, in the new session (its subscription was retuned in the same commit)
+    try { store.network?.kick?.(key) } catch { /* not started */ }
+    const left = Math.max(0, SESSION_SWITCH_HOLD_MS - (Date.now() - sw.t0))
+    const id = setTimeout(() => { sw.done = true; _setLakeTick((n) => n + 1) }, left + 1)
+    return () => clearTimeout(id)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per press (`_sessId`), not per render of the hold
+  }, [_sessHold, _sessId])
   const _emptyHold = _fromOtherTf && _emptySwitchRef.current.key === key && !_emptySwitchRef.current.done
     && (!(Array.isArray(chosen) && chosen.length > 0) || _behindForming) && !_settledEmpty
   useEffect(() => {
@@ -420,7 +514,15 @@ export function useBarSnapshotBars({
     const id = setTimeout(() => { sw.done = true; _setLakeTick((n) => n + 1) }, left + 1)
     return () => clearTimeout(id)
   }, [_emptyHold, key])
-  const _tfSwitchHold = (_isTfSwitch && !!snap && ((!_answered && _edgeProvisional) || _lakeHold)) || _emptyHold
+  // ⭐⭐ (2026-11-28, the cloud A/B's ACGLN M -> 1m: 125-252 ms per press, every one of them the hold below waiting on a
+  // one-row `since=` delta, on a Saturday) A RIGHT EDGE SETTLED BY PROOF NEEDS NO ANSWER: the closed session's own server
+  // proof reaches its close, or the push stream has fed the key without a break since before the rows' first missing
+  // bucket (prefetch `edgeSettled`). Without that proof the press holds for its answer, as before.
+  const _edgeWait = _isTfSwitch && !!snap && !_answered && _edgeProvisional
+  const _edgeProof = _edgeWait && !!key ? edgeSettled(key, { showExtended }) : null
+  const _tfEdgeSeenRef = useRef(null)
+  _noteTfEdge(_tfEdgeSeenRef, _isTfSwitch && !!snap && !!key ? key : null, _edgeWait, _edgeProof)
+  const _tfSwitchHold = (_isTfSwitch && !!snap && ((_edgeWait && !_edgeProof) || _lakeHold)) || _emptyHold || _sessHold
   tfSwitchHoldRef.current = _tfSwitchHold
   // ⛔ (review of #3063) PAST THE BOUND, STILL BEHIND AND UNANSWERED: the honest loading state (no bars: the skeleton), never
   // the gapped copy the hold was keeping off the screen
@@ -456,8 +558,8 @@ export function useBarSnapshotBars({
     return {
       ticker: snap.sym, tf: snap.tf, bars: rows, delta: false,
       session: _session, grid: snap.grid ?? null, cache_key: snap.cacheKey ?? null,
-      tail_status: snap.tailStatus ?? null,
-      verified_through: snap.verifiedThrough ?? null,
+      tail_status: _foreignVerdict ? null : (snap.tailStatus ?? null),
+      verified_through: _foreignVerdict ? null : (snap.verifiedThrough ?? null),
       complete_through: snap.completeThrough ?? null,
       // THE developing bar (store-merged: server developing + push frames + tick fallback).
       // Writer D re-tops from exactly this (StockChart updateChart, BARSTORE branch).
@@ -467,7 +569,7 @@ export function useBarSnapshotBars({
       // this source told its strategies "unknown" at every hour, so a closed newest bar was read as forming.
       newest_bar_is_forming: newestBarIsFormingOf(snap),
     }
-  }, [snap, _emptyWindowNote])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [snap, _emptyWindowNote, _foreignVerdict])  // eslint-disable-line react-hooks/exhaustive-deps
   const _snapError = useMemo(() => {
     const e = snap?.error
     if (!e || e === 'no_data') return undefined

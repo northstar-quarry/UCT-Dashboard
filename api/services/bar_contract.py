@@ -22,6 +22,7 @@ Buckets are read off the single bucket helpers (`bar_rollup.tv_bucket_bounds` fo
 intraday; the session clock in `bars_fetch` for D/W/M closes).
 """
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import os
 import threading
@@ -242,8 +243,11 @@ def compute(ticker: str, tf: str, session, rows: list, *, delta: bool = False,
     # + the corrections-ledger epoch (bars_corrections): rises with every ledger version that corrects OR retires the
     # ticker, so a browser holding a copy from before (or after) a correction replaces it whole.
     from api.services import bars_corrections as _cor
+    # + the no-trade filler epoch (bars_fillers, 2026-11-29): every daily series once, so a browser holding a copy with
+    # the filler days replaces it whole.
+    from api.services import bars_fillers as _fill
     out["history_rev"] = (int(meta.get("history_rev") or 0) + _bid.history_epoch(tkr, tf)
-                          + _reb.history_epoch(tkr, tf) + _cor.history_epoch(tkr, tf))
+                          + _reb.history_epoch(tkr, tf) + _cor.history_epoch(tkr, tf) + _fill.history_epoch(tf))
     # The basis the stored rows are on, read with (before) the rows like every claim here:
     # the heal writes rows + stamp in one transaction, so a stamp read first never names a
     # basis newer than the rows that follow (a racing heal also moves history_rev).
@@ -493,7 +497,7 @@ def _stream_rev_kick(key) -> None:
         if _stream_rev_pool is None:
             from concurrent.futures import ThreadPoolExecutor
             _stream_rev_pool = ThreadPoolExecutor(max_workers=_STREAM_REV_WORKERS,
-                                                  thread_name_prefix="stream-rev")
+                                                  thread_name_prefix="stream-rev", initializer=_cpu_pin.to_background)
         pool = _stream_rev_pool
     try:
         pool.submit(_stream_rev_read, key, gen)

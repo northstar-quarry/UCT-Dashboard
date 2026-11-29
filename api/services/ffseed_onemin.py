@@ -214,7 +214,7 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
     fetch = fetch or _fetch
     store = store or _store
     last_ts = last_ts or _stored_last_ts
-    syms = list(symbols) if symbols is not None else ffseed.universe()
+    syms = list(symbols) if symbols is not None else ffseed.fill_universe()
     t0 = clock()
     todo = plan(asof, syms, last_ts)
     stop_at = t0 + (deadline if deadline is not None else deadline_s())
@@ -365,7 +365,7 @@ def retention(asof: date, symbols: Optional[Iterable[str]] = None, *, protected=
     idle = inactive_days() if idle_days is None else int(idle_days)
     horizon = (asof - timedelta(days=idle)).isoformat()
     act = {str(a).upper() for a in active}
-    syms = sorted({str(x).upper() for x in (symbols if symbols is not None else ffseed.universe())})
+    syms = sorted({str(x).upper() for x in (symbols if symbols is not None else ffseed.fill_universe())})
     skipped = {"not_filled": 0, "active": 0, "recently_active": 0, "older_rows": 0}
     eligible = []
     for sym in syms:

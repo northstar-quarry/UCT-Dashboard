@@ -127,6 +127,8 @@ import MemberPane from './memberPane/MemberPane'
 // ⭐ STUDIO R5 — Inspect a bar. Loaded on demand: it brings the engine's headless export, which
 // this window's own first open does not need.
 const InspectBarPanel = lazy(() => import('./inspect/InspectBarPanel'))
+// ⭐⭐ H6 — why did a formula condition fire on a bar: loaded on demand, like Inspect a bar
+const WhyFiredPanel = lazy(() => import('./inspect/WhyFiredPanel'))
 import { PREVIEW_DEF_ID } from './editor/previewDefinition'
 import ConciergeBox from './ConciergeBox'
 import ConverseBox from './ConverseBox'
@@ -2563,6 +2565,7 @@ export default function BuilderSheet({
                   settings={settings} onChange={onChange} sym={sym} tf={tf}
                   editing={editing} disabled={saving} prefill={prefill}
                   onOpenScript={openAssistantScript} engineChart={engineChart}
+                  onAttachScript={(definition) => attachPineCopy(definition)}
                   onCommitState={setConverseCommit} commitRef={converseCommitRef}
                   onSaved={(defId, version) => setConversationSaved({ defId, version, formPrint: formPrintRef.current })} />
               )}
@@ -2735,6 +2738,12 @@ export default function BuilderSheet({
               <span className={styles.badgeWhy}>{(worstVerdict?.reasons || []).join('; ')}</span>
             </p>
           )}
+          {/* ⭐⭐ H6 — WHY DID IT FIRE HERE: the draft's clauses on a bar of this chart. Closed until opened. */}
+          {result?.ok && previewDefinition && Array.isArray(bars) && bars.length > 0 ? (
+            <Suspense fallback={null}>
+              <WhyFiredPanel definition={previewDefinition} bars={bars} />
+            </Suspense>
+          ) : null}
 
           {/* ── PLOT 1's OWN ACKNOWLEDGEMENT ─────────────────────────────────
               ⛔⛔ GATED AND WORDED ON PLOT 1's OWN VERDICT, NOT THE SHEET-WIDE

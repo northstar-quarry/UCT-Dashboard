@@ -63,6 +63,7 @@ covered" and fall to a provider fetch. So:
 authority on "several processes" is `multiprocess()` (from `workers()`, memory-clamped): `bars_sqlite` asks it too.
 """
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import json
 import logging
@@ -658,7 +659,7 @@ class _LeaderHandler(BaseHTTPRequestHandler):
                     _log.info("[bars-api] background replay %s failed: %s", pq.split("?")[0], e)
                 finally:
                     _defer_sem.release()
-            threading.Thread(target=_bg, daemon=True, name="bars-api-bg-replay").start()
+            threading.Thread(target=_cpu_pin.bg(_bg), daemon=True, name="bars-api-bg-replay").start()
             return self._reply(202, {"ok": True})
         if path.startswith("/api/bars/") or path.startswith("/api/bars-history/"):
             # A follower's request that needs leader-only work (`LeaderOnly`): answered here, in full, exactly as
@@ -735,10 +736,14 @@ def start_leader_services() -> None:
     try:
         _server = ThreadingHTTPServer(("127.0.0.1", LEADER_PORT), _LeaderHandler)
         _server.daemon_threads = True
-        threading.Thread(target=_server.serve_forever, daemon=True, name="bars-api-leader-port").start()
+        # the port SERVES (follower hand-offs): its thread and the per-request threads it starts run on the serving CPU,
+        # also when a promotion starts it from the promote watch (already on the background set)
+        threading.Thread(target=_cpu_pin.serving(_server.serve_forever), daemon=True,
+                         name="bars-api-leader-port").start()
     except OSError as e:
         _log.warning("[bars-api] leader port %d not bound (followers cannot hand off): %s", LEADER_PORT, e)
-    threading.Thread(target=_publisher_loop, daemon=True, name="bars-api-view-publish").start()
+    from api.services import bars_cpu_pin
+    bars_cpu_pin.background_thread(_publisher_loop, "bars-api-view-publish").start()   # off the serving CPU
     _log.info("[bars-api] LEADER pid=%d (of %d processes): background work + hand-off port 127.0.0.1:%d",
               os.getpid(), workers(), LEADER_PORT)
 
@@ -881,7 +886,7 @@ def _replay_in_background(path_qs: str) -> None:
 def _send_async(item: tuple) -> None:
     global _want_thread
     if _want_thread is None:
-        _want_thread = threading.Thread(target=_want_loop, daemon=True, name="bars-api-want")
+        _want_thread = threading.Thread(target=_cpu_pin.bg(_want_loop), daemon=True, name="bars-api-want")
         _want_thread.start()
     if len(_want_q) < 5000:
         _want_q.append(item)
@@ -956,6 +961,11 @@ def send_index_refresh(sym: str, tf: str) -> None:
     _send_async(("/internal/index-refresh", sym, tf))
 
 
+#: The last manifest reload per module (size, parse ms): reported on /api/health (`reloads`).
+RELOADS: dict = {}
+RELOAD_SLOW_MS = 20.0
+
+
 def _reload_loop() -> None:
     """Follow the leader's synced rebuilt-history and corrections copies (they live on the shared volume)."""
     from api.services import bars_corrections, bars_rebuild
@@ -968,8 +978,16 @@ def _reload_loop() -> None:
                 p = os.path.join(str(mod.local_dir()), "manifest.json")
                 m = os.stat(p).st_mtime_ns
                 if seen.get(mod.__name__) != m:
+                    t0 = time.perf_counter()
                     if mod.load_local():
                         seen[mod.__name__] = m
+                        # SIZE-CHECK (review of #3144): a follower parses this JSON on its serving CPU
+                        ms = (time.perf_counter() - t0) * 1000
+                        kb = os.stat(p).st_size / 1024
+                        RELOADS[mod.__name__] = {"kb": round(kb, 1), "ms": round(ms, 1), "at": int(time.time())}
+                        (_log.warning if ms > RELOAD_SLOW_MS else _log.info)(
+                            "[bars-api] follower reloaded %s manifest: %.0f KB parsed in %.1f ms",
+                            mod.__name__.rsplit(".", 1)[-1], kb, ms)
             except OSError:
                 pass
             except Exception as e:  # noqa: BLE001
@@ -981,7 +999,7 @@ def start_follower_services(promote: Callable[[], None]) -> None:
     """A follower reads the leader's coverage, follows its synced copies, and takes over if the leader dies."""
     from api.services import bars_live_store
     bars_live_store.install_view(FollowerView())
-    threading.Thread(target=_reload_loop, daemon=True, name="bars-api-follow-copies").start()
+    threading.Thread(target=_cpu_pin.bg(_reload_loop), daemon=True, name="bars-api-follow-copies").start()
 
     def _watch():
         global _role
@@ -989,6 +1007,8 @@ def start_follower_services(promote: Callable[[], None]) -> None:
             time.sleep(PROMOTE_EVERY_S)
             if _try_lock():
                 _role = "leader"
+                _cpu_pin.settle_role("leader")      # at once: nothing of the leader's runs under the follower's mask
+                _cpu_pin.to_background()            # this thread goes on to start the leader's work
                 bars_live_store.install_view(None)
                 try:                 # every connection re-opens WITHOUT the follower's query_only
                     from api.services import bars_sqlite
@@ -1003,6 +1023,6 @@ def start_follower_services(promote: Callable[[], None]) -> None:
                 start_leader_services()
                 return
 
-    threading.Thread(target=_watch, daemon=True, name="bars-api-promote-watch").start()
+    threading.Thread(target=_cpu_pin.bg(_watch), daemon=True, name="bars-api-promote-watch").start()
     _log.info("[bars-api] FOLLOWER pid=%d (of %d processes): serving reads; coverage from %s",
               os.getpid(), workers(), view_path())

@@ -140,11 +140,12 @@ def test_what_is_set_in_settings_is_what_the_door_then_uses_and_says(conv, accou
     assert r["disposition"] == "change" and len(client.calls) == 1             # not asked
     assert r["envelope"]["assumptions"][0] == {
         "text": "Using an exponential average, as you chose before. Name another kind to change it."}
-    # forgotten: the door asks again, with no model call
+    # forgotten: (was: the door asks again, with no model call) ⭐⭐ OWNER RULING 2026-11-29: UCT's standard again, said
     memory.forget("average_kind")
-    client = model([])
+    client = model([emits(ema(50))])
     r = conv.converse("Add a 50 day moving average", user_id="u1", view=empty_view(0), chart=CHART, memory=memory)
-    assert r["disposition"] == "clarify" and r["asked"] == "average_kind" and client.calls == []
+    assert r["disposition"] == "change" and r["standard"] == ["average_kind"] and "remembered" not in r
+    assert any("UCT's standard" in a.get("text", "") for a in r["envelope"]["assumptions"])
 
 
 # ═══ 3. through the routes: the member's OWN account, and no one else's ══════

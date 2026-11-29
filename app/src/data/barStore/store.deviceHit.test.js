@@ -123,19 +123,38 @@ describe('the on-device copy in the BarStore', () => {
     store.dispose()
   })
 
-  it('D3 a device copy on another price basis than the answer is dropped whole (no join across a split)', async () => {
+  it('D3 a device copy on another price basis than the answer never joins it: the SERVER\'s own deeper rows do, no shrink', async () => {
+    // (review of #3170) not "dropped whole, the chart shrinking to the answer": the answer is held while the server's own
+    // deeper window is fetched (network._stageDeep 'basis'), which joins only where it meets the answer
     let release
-    const request = vi.fn(() => new Promise((r) => { release = () => r(answer(0.5)) }))
+    const half = (r) => ({ ...r, o: r.o * 0.5, h: r.h * 0.5, l: r.l * 0.5, c: r.c * 0.5 })
+    const windows = []
+    const request = vi.fn((url) => {
+      if (/[?&]to=/.test(url)) { windows.push(url); return Promise.resolve({ bars: DEVICE_ROWS.map(half), contract: 1, grid: 'eth-clock', series_rev: 1 }) }
+      return new Promise((r) => { release = () => r(answer(0.5)) })
+    })
     const { store, key } = boot({ device: fakeDevice(DEVICE_ROWS), request })
     const off = store.subscribe(key, () => {})
     await vi.advanceTimersByTimeAsync(1)
     expect(store.getSnapshot(key).bars.length).toBe(DEVICE_ROWS.length)
+    const seen = []
+    const off2 = store.subscribe(key, () => { const x = store.getSnapshot(key); if (x.restSeen) seen.push(x.bars.length) })
     release()
     await vi.advanceTimersByTimeAsync(20)
     const s = store.getSnapshot(key)
     expect(s.restSeen).toBe(true)
-    expect(s.bars.length).toBe(12)
-    expect(s.bars[0].t).toBe(DEVICE_ROWS[DEVICE_ROWS.length - 12].t)
+    expect(windows.length, 'NON-VACUITY: the server window was asked').toBeGreaterThan(0)
+    expect(s.bars.length, 'no shrink').toBe(DEVICE_ROWS.length)
+    expect(Math.min(...seen), 'no shallow answered frame').toBe(DEVICE_ROWS.length)
+    // every row is the server's (the 0.5 basis), none the device copy's; contiguous
+    const byT = new Map(DEVICE_ROWS.map((r) => [r.t, r]))
+    const ansFirst = DEVICE_ROWS[DEVICE_ROWS.length - 12].t
+    for (const b of s.bars) {
+      if (b.t < ansFirst) expect(b.c).toBeCloseTo(byT.get(b.t).c * 0.5, 6)      // the server window's
+      else expect(b.c, 'the answer owns its buckets').toBeLessThan(byT.get(b.t).c * 0.75)
+    }
+    for (let i = 1; i < s.bars.length; i++) expect(s.bars[i].t).toBeGreaterThan(s.bars[i - 1].t)
+    off2()
     off()
     store.dispose()
   })
