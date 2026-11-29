@@ -153,6 +153,24 @@ def pack(out: str, tar_path: str) -> str:
     return sha256_file(tar_path)
 
 
+def split_maps(dist: str, maps: str, keep: bool) -> int:
+    """Take vite.config's hidden .map files out of `dist` (no page asks for one): moved under `maps` (same relative
+    paths) when `keep`, else deleted. Returns how many were taken."""
+    n = 0
+    for root, _d, names in os.walk(dist, followlinks=False):
+        for nm in names:
+            fp = os.path.join(root, nm)
+            if nm.endswith(".map") and stat.S_ISREG(os.lstat(fp).st_mode):
+                if keep:
+                    dst = os.path.join(maps, os.path.relpath(fp, dist))
+                    os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    os.replace(fp, dst)
+                else:
+                    os.remove(fp)
+                n += 1
+    return n
+
+
 def sha256_file(p: str) -> str:
     h = hashlib.sha256()
     with open(p, "rb") as f:
@@ -206,7 +224,7 @@ def unpack(tar_path: str, want_sha: str, out: str) -> int:
     return n
 
 
-def build_side(side: str, ref: str, sha: str, extra: str, out_root: str, tmp: str) -> dict:
+def build_side(side: str, ref: str, sha: str, extra: str, out_root: str, tmp: str, keep_maps: bool = False) -> dict:
     src = os.path.join(tmp, f"src-{side}")
     checkout(sha, src)
     shipped = json.load(open(os.path.join(HERE, "vite-env.json"), encoding="utf-8"))["env"]
@@ -240,11 +258,11 @@ def build_side(side: str, ref: str, sha: str, extra: str, out_root: str, tmp: st
     if p.returncode != 0:
         raise SystemExit(f"the side {side} build failed in its container (exit {p.returncode})")
     print(f"side {side}: built in its container in {round(time.time() - t0)} s", flush=True)
-    for root, _d, names in os.walk(dist, followlinks=False):
-        for nm in names:
-            fp = os.path.join(root, nm)
-            if nm.endswith(".map") and stat.S_ISREG(os.lstat(fp).st_mode):
-                os.remove(fp)   # vite.config's hidden maps: no page asks for one
+    # (2026-11-29) `source_maps`: the hidden maps are MOVED out of the build into their own archive (maps-<side>.tar,
+    # the speed-rig-maps artifact) so a CPU profile of the candidate can be read by name; the served build never holds
+    # them either way
+    maps = os.path.join(tmp, f"maps-{side}")
+    split_maps(dist, maps, keep_maps)
     check_tree(dist)
     _rec, code = V.meta(dist, side, ref, sha, sorted(env))
     if code:
@@ -252,6 +270,9 @@ def build_side(side: str, ref: str, sha: str, extra: str, out_root: str, tmp: st
     tar_path = os.path.join(out_root, f"dist-{side}.tar")
     digest = pack(dist, tar_path)
     print(f"side {side}: {os.path.getsize(tar_path)} bytes, sha256 {digest}", flush=True)
+    if keep_maps and os.path.isdir(maps):
+        mt = os.path.join(out_root, f"maps-{side}.tar")
+        print(f"side {side}: source maps {os.path.getsize(mt) if pack(maps, mt) else 0} bytes in maps-{side}.tar", flush=True)
     return {"sha": digest, "tar": tar_path, "commit": sha, "env": env}
 
 
@@ -266,6 +287,7 @@ def cmd_build(a: list[str]) -> int:
     build_ref = opt("--build-ref") or str(inputs.get("build_ref") or "")
     base_ref = opt("--base-ref") or str(inputs.get("base_ref") or "")
     extra = opt("--build-env") or str(inputs.get("build_env") or "")
+    keep_maps = ("--source-maps" in sys.argv) or str(inputs.get("source_maps") or "0") == "1"
     if not build_ref:
         raise SystemExit("no build_ref: nothing to build")
     tmp = os.environ.get("RUNNER_TEMP") or os.path.join(out, "..")
@@ -279,7 +301,7 @@ def cmd_build(a: list[str]) -> int:
     else:
         sha_a = resolve(production_commit(), res)   # production's own web commit (on master), built like B
         ref_a = "production"
-    sides = {"A": build_side("A", ref_a, sha_a, "", out, tmp)}
+    sides = {"A": build_side("A", ref_a, sha_a, "", out, tmp, keep_maps=keep_maps)}
     if sha_b == sha_a and not extra:
         # the same commit and constants (an A/A calibration): B is the same build, packed again (identical bytes)
         import shutil
@@ -287,12 +309,29 @@ def cmd_build(a: list[str]) -> int:
         sides["B"] = {**sides["A"], "tar": os.path.join(out, "dist-B.tar")}
         print("side B: the same commit and constants as A: the same build", flush=True)
     else:
-        sides["B"] = build_side("B", build_ref, sha_b, extra, out, tmp)
+        sides["B"] = build_side("B", build_ref, sha_b, extra, out, tmp, keep_maps=keep_maps)
     gh = os.environ.get("GITHUB_OUTPUT")
     if gh:
         with open(gh, "a", encoding="utf-8") as f:
             f.write(f"sha_A={sides['A']['sha']}\nsha_B={sides['B']['sha']}\n")
     return 0
+
+
+def _self_check_maps() -> bool:
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        def mk():
+            d = os.path.join(td, "dist" + str(len(os.listdir(td))))
+            os.makedirs(os.path.join(d, "assets"))
+            for nm in ("a.js", "a.js.map", "b.css"):
+                open(os.path.join(d, "assets", nm), "w").write("x")
+            return d
+        d1, m1 = mk(), os.path.join(td, "maps1")
+        ok = split_maps(d1, m1, True) == 1 and os.path.isfile(os.path.join(m1, "assets", "a.js.map"))
+        ok = ok and sorted(os.listdir(os.path.join(d1, "assets"))) == ["a.js", "b.css"]
+        d2, m2 = mk(), os.path.join(td, "maps2")
+        ok = ok and split_maps(d2, m2, False) == 1 and not os.path.exists(m2) and sorted(os.listdir(os.path.join(d2, "assets"))) == ["a.js", "b.css"]
+        return ok
 
 
 def self_check() -> int:
@@ -349,7 +388,10 @@ def self_check() -> int:
             pass   # no symlink privilege here (Windows); the tar rails above refuse a symlink member anyway
     for r, good in (("master", True), ("infra/x-y.z", True), ("a..b", False), ("-x", False), ("a b", False)):
         ok &= bool(BRANCH_RE.fullmatch(r) and ".." not in r and not r.startswith("-")) == good
-    print(f"build_candidate self-check: {'ok' if ok else 'FAILED'} (pack/unpack round trip; sha mismatch, absolute, '..', backslash, drive, symlink, "
+    if not _self_check_maps():
+        print("self-check FAILED: the source maps were not split out of the build (kept or dropped)")
+        ok = False
+    print(f"build_candidate self-check: {'ok' if ok else 'FAILED'} (source maps kept apart or dropped; pack/unpack round trip; sha mismatch, absolute, '..', backslash, drive, symlink, "
           "hardlink, directory and dot members refused; hardlink in a build refused)")
     return 0 if ok else 1
 
