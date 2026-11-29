@@ -82,6 +82,24 @@ describe('a full answer of another row series is held until its deeper rows land
     expect(Math.min(...under.map((x) => x.n)), 'no shallow new-series frame was ever notified').toBe(deep.bars.length)
   })
 
+  // ⛔ (2026-11-29, sweep 46252538603 HISTORY_LOSS on 3 of 12 presses: WTM 15m 24,932 -> 8,298 rows) A SLOW WINDOW IS NOT A
+  // MISSING ONE. The staged server window (to=2025-03-24) took 1,347 ms; an 800 ms bound landed the answer ALONE, the
+  // chart shrank to the answer's window, and the depth came back only when later windows landed.
+  it('S3s a window slower than the old bound (1,347 ms, production) lands WITH the answer: never the answer alone', async () => {
+    const SLOW = 1347
+    const request = vi.fn((url) => (/[?&]to=/.test(url)
+      ? new Promise((r) => setTimeout(() => r(ans(deepRows().filter((b) => b.t <= etUnix('2026-11-23', 959)), { history_rev: 6, complete_through: null })), SLOW))
+      : Promise.resolve(ans(recent(), { history_rev: 6 }))))
+    const { registry, net, deep, seen } = rig({ request })
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(SLOW + 50)
+    const s = registry.getSnapshot(K)
+    expect(s.historyRev).toBe(6)
+    expect(s.bars.length).toBe(deep.bars.length)
+    const under6 = seen.filter((x) => x.h === 6)
+    expect(Math.min(...under6.map((x) => x.n)), 'the answer landed alone: history vanished').toBe(deep.bars.length)
+  })
+
   it('S3: bounded — a window that never answers lets the answer land alone after STAGE_DEEP_MAX_MS', async () => {
     const request = vi.fn((url) => (/[?&]to=/.test(url) ? new Promise(() => {}) : Promise.resolve(ans(recent(), { history_rev: 6 }))))
     const { registry, net, deep } = rig({ request })
