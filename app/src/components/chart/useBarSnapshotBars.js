@@ -38,7 +38,7 @@ import { isNativeTf, fetchTf, resampleSpec } from './timeframes'
 import { resolveDailyTodaySeed, useCompareBars } from './useLegacyChartBars'
 import { resample, resampleForSpec } from '../../utils/resampleBars'
 import { deriveCustomTf, deriveWmFromDaily } from './customTfRows'
-import { dailyCachePaintVerdict, isDailyTodayBarStaleForPaint, expectedFormingBar } from '../../utils/marketSession'
+import { dailyCachePaintVerdict, isDailyTodayBarStaleForPaint, expectedFormingBar, expectedLatestCompletedBar } from '../../utils/marketSession'
 import { createTailPollState, TAIL_CATCHUP_MAX_TRIES } from '../../utils/intradayTailPoll'
 import { timingMark } from '../../utils/intradayTiming'
 import { PREFETCH_WINDOWS, prefetchTargetBars } from '../../utils/historyPrepend'
@@ -463,13 +463,31 @@ export function useBarSnapshotBars({
     () => (key && store.network?.answeredIn ? store.network.answeredIn(key, _session) : false),
     () => false,
   )
+  // ⛔ (re-review of #3187, S1) CONTIGUITY, NEVER A DEVELOPING BAR: the press re-attaches the EXTENDED stream, whose first
+  // frame writes the 17:30 developing bar within a few hundred ms; "the forming bucket is present" then read the 16:00 rows
+  // as current and painted 16:00 -> [gap] -> 17:30. In session the held CLOSED rows must reach the last closed bucket of
+  // the new session (expectedLatestCompletedBar); out of it, the server's proof through that session's close.
   const _sessBehind = _sessSwitch && !_sessAnswered && (() => {
-    const tail = snap.developing?.t ?? (snap.bars.length ? snap.bars[snap.bars.length - 1].t : null)
+    const tail = snap.bars.length ? snap.bars[snap.bars.length - 1].t : null
     // eslint-disable-next-line react-hooks/purity
-    const f = expectedFormingBar(resolvedTf, serverNow(), { session: showExtended ? 'extended' : 'rth' })
-    if (f != null) return !(typeof tail === 'number' && tail >= f)
+    const nowMs = serverNow()
+    const sess = showExtended ? 'extended' : 'rth'
+    if (expectedFormingBar(resolvedTf, nowMs, { session: sess }) != null) {
+      const last = expectedLatestCompletedBar(resolvedTf, nowMs, { session: sess })
+      return !(typeof tail === 'number' && last != null && tail >= last)
+    }
     return snap.deviceRows !== true && edgeSettled(key, { showExtended }) !== 'closed'
   })()
+  // ⛔ (re-review of #3187, S3) ...AND THE OTHER SESSION'S VERDICT IS NOT THIS ONE'S: until the key answers in the session
+  // now shown, the tail status and verified-through it holds were judged for the session it was shown in (an RTH
+  // 'verified' through 16:00 reads settled under the extended view). They are handed over as unknown, so the chart's
+  // currentness (StockChart intradayBarCurrentness) judges the rows against the new session's frontier: a press held to
+  // its bound paints the rows as behind, never as current. Sticky per key and session until that session's answer.
+  const _foreignRef = useRef(null)
+  if (_sessSwitch && !_sessAnswered) _foreignRef.current = `${key}|${_session}`
+  else if (_foreignRef.current && (_foreignRef.current !== `${key}|${_session}` || _sessAnswered)) _foreignRef.current = null
+  const _foreignVerdict = !!key && _foreignRef.current === `${key}|${_session}`
+    && !(store.network?.answeredIn?.(key, _session))
   const _sessSwitchRef = useRef({ id: null, t0: 0, done: false })
   const _sessId = _sessSwitch ? `${key}|${_session}` : null
   if (_sessSwitchRef.current.id !== _sessId) {
@@ -540,8 +558,8 @@ export function useBarSnapshotBars({
     return {
       ticker: snap.sym, tf: snap.tf, bars: rows, delta: false,
       session: _session, grid: snap.grid ?? null, cache_key: snap.cacheKey ?? null,
-      tail_status: snap.tailStatus ?? null,
-      verified_through: snap.verifiedThrough ?? null,
+      tail_status: _foreignVerdict ? null : (snap.tailStatus ?? null),
+      verified_through: _foreignVerdict ? null : (snap.verifiedThrough ?? null),
       complete_through: snap.completeThrough ?? null,
       // THE developing bar (store-merged: server developing + push frames + tick fallback).
       // Writer D re-tops from exactly this (StockChart updateChart, BARSTORE branch).
@@ -551,7 +569,7 @@ export function useBarSnapshotBars({
       // this source told its strategies "unknown" at every hour, so a closed newest bar was read as forming.
       newest_bar_is_forming: newestBarIsFormingOf(snap),
     }
-  }, [snap, _emptyWindowNote])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [snap, _emptyWindowNote, _foreignVerdict])  // eslint-disable-line react-hooks/exhaustive-deps
   const _snapError = useMemo(() => {
     const e = snap?.error
     if (!e || e === 'no_data') return undefined

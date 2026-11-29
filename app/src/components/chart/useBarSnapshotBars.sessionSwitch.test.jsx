@@ -6,10 +6,17 @@
 //   S2 in session (10:02 ET), the held rows reach the forming bucket: the press paints at once and asks nothing.
 //   S3 the extended answer never comes: past SESSION_SWITCH_HOLD_MS the rows held paint (the chart's own stale state).
 //   S4 back to the regular hours from the extended rows: they reach the regular frontier, so it paints at once.
+//   S5 (re-review, S1) the extended stream's first frame (a 17:30 developing bar) lands before the answer: the hold stays
+//      (contiguity: the CLOSED rows must reach the last closed extended bucket; a developing bar proves nothing)
+//   S6 (re-review, S2) the extended request fails (503 warming): the hold stays to its bound (an error is no answer)
+//   S7 (re-review, S3) past the bound the rows paint with the regular verdict withheld (tail_status / verified_through
+//      null until the key answers in the extended session), so the chart judges them behind the extended frontier
+//   S8 a kick that rides a regular request already in flight brings no extended answer: the hold runs to its bound, and
+//      the key's next request asks the extended session
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { createBarStore } from '../../data/barStore/index'
-import { fakeCandle, fakePrices } from '../../data/barStore/testing/fakeFeeds'
+import { fakeCandle, fakePrices, fakeStream } from '../../data/barStore/testing/fakeFeeds'
 
 const S = vi.hoisted(() => ({ store: null }))
 vi.mock('../../data/barStore/index', async (orig) => {
@@ -44,17 +51,21 @@ const NO_IO = {
   memPeekEntry: () => null, idbGet: async () => null, idbGetHistoryEntry: async () => null,
   memPutMonotonic: () => {}, idbPutMonotonic: async () => {}, idbPutHistory: async () => {},
 }
-function world({ ethNever = false, forming = false } = {}) {
-  const request = vi.fn((url) => new Promise((resolve) => {
-    if (ethNever && /session=eth/.test(String(url))) return
-    setTimeout(() => resolve(answer(String(url), Date.now(), { forming })), 120)
+function world({ ethNever = false, forming = false, ethFails = false, delay = () => 120 } = {}) {
+  const request = vi.fn((url) => new Promise((resolve, reject) => {
+    const eth = /session=eth/.test(String(url))
+    if (ethNever && eth) return
+    setTimeout(() => (ethFails && eth
+      ? reject(Object.assign(new Error('503'), { status: 503, warming: true }))
+      : resolve(answer(String(url), Date.now(), { forming }))), delay(String(url)))
   }))
+  const stream = fakeStream()
   const store = createBarStore({
-    request, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => false, history: null,
+    request, stream, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => true, history: null,
     isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(), io: NO_IO,
   })
   S.store = store
-  return { store, request }
+  return { store, request, stream }
 }
 function params(over) {
   const ref = (v = null) => ({ current: v })
@@ -140,5 +151,67 @@ describe('an Extended / Regular hours press never paints a short session', () =>
     const { h } = await mountAndPress(w, { startExt: true })
     expect(h.result.current.bars?.length).toBeGreaterThan(0)
     expect(h.result.current._tfSwitchHold).toBe(false)
+  })
+
+  it('S5 the extended stream writes a 17:30 developing bar before the answer: the hold stays', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(utc(22, 30))
+    const w = world({ delay: (u) => (/session=eth/.test(u) ? 600 : 120) })
+    const { h, p } = await mountAndPress(w)
+    expect(h.result.current.bars).toBeNull()
+    const t = utc(22, 30) / 1000
+    w.stream.emit(SYM, '5', { sym: SYM, tf: '5', t_s: t, rev: 1, final: false, bar: { t: t * 1000, o: 100, h: 100.2, l: 99.9, c: 100.1, v: 3 } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+    h.rerender(p)
+    expect(S.store.getSnapshot(`${SYM}_5`).developing?.t).toBe(t)   // the frame landed
+    expect(h.result.current.bars).toBeNull()                         // and the 16:00 rows are still not painted
+    for (let i = 0; i < 20; i++) { await act(async () => { await vi.advanceTimersByTimeAsync(50) }); h.rerender(p) }
+    expect(lastT(h.result.current.bars)).toBeGreaterThanOrEqual(utc(22, 25) / 1000)
+  })
+
+  it('S6 the extended request fails (503 warming): the hold stays to its bound, never released onto the short rows', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(utc(22, 30))
+    const w = world({ ethFails: true })
+    const { h, p } = await mountAndPress(w)
+    for (let i = 0; i < 10; i++) { await act(async () => { await vi.advanceTimersByTimeAsync(50) }); h.rerender(p) }
+    expect(ethAsks(w)).toBeGreaterThan(0)
+    expect(h.result.current.bars).toBeNull()
+  })
+
+  it('S7 past the bound the rows paint with the regular verdict withheld; the extended answer restores a verdict', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(utc(22, 30))
+    const w = world({ ethNever: true })
+    const { h, p } = await mountAndPress(w)
+    expect(h.result.current.data?.tail_status).toBe(null)
+    await act(async () => { await vi.advanceTimersByTimeAsync(SESSION_SWITCH_HOLD_MS + 50) })
+    h.rerender(p)
+    expect(lastT(h.result.current.bars)).toBe(CLOSE - 300)
+    // the chart now shows the extended view: what it has on screen says so, and the verdict stays withheld
+    p._onScreenSrcRef.current = { sym: SYM, tf: '5', ext: true, bars: h.result.current.bars }
+    h.rerender({ ...p })
+    expect(h.result.current.data?.tail_status).toBe(null)
+    expect(h.result.current.data?.verified_through).toBe(null)
+  })
+
+  it('S8 a kick riding a regular request in flight brings no extended answer: hold to the bound, next ask extended', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(utc(22, 30))
+    let n = 0
+    const w = world({ delay: () => (++n === 2 ? SESSION_SWITCH_HOLD_MS + 500 : 120) })
+    let p = params({ showExtended: false, _sessQ: '&session=rth' })
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    for (let i = 0; i < 10; i++) { await act(async () => { await vi.advanceTimersByTimeAsync(100) }); h.rerender(p) }
+    S.store.network.kick(`${SYM}_5`, { abort: true })               // a regular request now in flight (the slow one)
+    await act(async () => { await vi.advanceTimersByTimeAsync(10) })
+    expect(w.request.mock.calls.length).toBe(2)
+    p._onScreenSrcRef.current = { sym: SYM, tf: '5', ext: false, bars: h.result.current.bars }
+    p = { ...p, showExtended: true, _sessQ: '&session=eth' }
+    h.rerender(p)
+    for (let i = 0; i < 8; i++) { await act(async () => { await vi.advanceTimersByTimeAsync(100) }); h.rerender(p) }
+    expect(ethAsks(w)).toBe(0)                                       // the kick joined the request in flight
+    expect(h.result.current.bars).toBeNull()                         // held: an answer of the other session releases nothing
+    await act(async () => { await vi.advanceTimersByTimeAsync(SESSION_SWITCH_HOLD_MS) })
+    h.rerender(p)
+    expect(h.result.current.bars?.length).toBeGreaterThan(0)         // the bound: the rows, verdict withheld
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+    expect(ethAsks(w)).toBeGreaterThan(0)                            // the key's next request asks the extended session
   })
 })

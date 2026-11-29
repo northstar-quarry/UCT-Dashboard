@@ -356,7 +356,7 @@ export function createNetwork({
     if (limitTimers.size > 500) { const [k0, t0] = limitTimers.entries().next().value; clearTimer(t0); limitTimers.delete(k0) }
   }
 
-  /** (review of #3187) A tail answer of `url`'s session (`&session=rth|eth`, intraday keys): `answeredIn` reads it. A
+  /** (review of #3187) A SUCCESSFUL tail answer of `url`'s session (`&session=rth|eth`, intraday keys): `answeredIn` reads it. A
    *  session newly answered wakes the answered watchers (a chart holding a session switch for it). */
   function _noteSessionAnswered(r, url) {
     const m = /[?&]session=(rth|eth)\b/.exec(String(url || ''))
@@ -1125,7 +1125,8 @@ export function createNetwork({
         const gen = registry.getSnapshot(r.key).gen
         if (kind === 'tail') {
           registry.dispatch(r.key, { type: ACTION.REST_ERROR, key: r.key, gen, payload: { error: e?.warming ? 'warming' : String(e?.status || 'network') } })
-          _noteSessionAnswered(r, url)
+          // (re-review of #3187, S2) an error is not an answer IN a session: only a successful tail answer releases a
+          // session-switch hold (network.answeredIn); a failed or warming one leaves it to its bound
           _noteAnswered(r)
         }
         return { error: true, retryAfterMs: e?.retryAfterMs ?? null }
