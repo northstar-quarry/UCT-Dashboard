@@ -220,7 +220,21 @@ const dockButton = (name) => [...document.querySelectorAll('[role="toolbar"][ari
 const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 0)) }) }
 const go = async (name) => { await act(async () => { dockButton(name).click() }); await settle() }
 // (2026-11-28) the show's first paint: a kept show's preference writes wait for it
-const PAINT = async () => { await act(async () => { await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))) }) }
+// KD rails hold the page's frames (`holdFrames()`): no frame runs until PAINT, on any machine's timing
+const heldFrames = { on: false, q: [] }
+const holdFrames = () => {
+  heldFrames.on = true
+  heldFrames.q.length = 0
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((fn) => { heldFrames.q.push(fn); return heldFrames.q.length })
+}
+const PAINT = async () => {
+  if (heldFrames.on) {
+    await act(async () => { const q = heldFrames.q.splice(0); for (const fn of q) fn(performance.now()); await new Promise((r) => setTimeout(r, 0)) })
+    return
+  }
+  await act(async () => { await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))) })
+}
+afterEach(() => { if (heldFrames.on) { heldFrames.on = false; heldFrames.q.length = 0; window.requestAnimationFrame.mockRestore?.() } })
 const prefKeys = () => setPref.mock.calls.map(([k]) => k)
 const activePin = () => [...document.querySelectorAll('button[data-layout-pin][aria-current="true"]')].map((b) => b.getAttribute('title') || b.textContent)
 const host = (id) => document.querySelector(`[data-testid="host-${id}"]`)
@@ -1002,6 +1016,7 @@ test('PM19 (red first) requests in flight that are not the board in front do not
 // board switch's preference writes) KD1-KD5 (red first): a return to a KEPT board writes its preferences after its first
 // paint, in order, never lost; anything a widget reads that differs is still written in the click
 test('KD1 (red first) a kept show writes no preference in the click; after the first paint the same writes land', async () => {
+  holdFrames()
   mount()
   await settle()
   await go('Two Charts')
@@ -1018,6 +1033,7 @@ test('KD1 (red first) a kept show writes no preference in the click; after the f
 })
 
 test('KD2 (red first) a second switch inside the wait writes the first board first, in order', async () => {
+  holdFrames()
   mount()
   await settle()
   await go('Two Charts')
@@ -1034,6 +1050,7 @@ test('KD2 (red first) a second switch inside the wait writes the first board fir
 })
 
 test('KD3 (red first) a page hidden or leaving inside the wait writes the board at once', async () => {
+  holdFrames()
   mount()
   await settle()
   await go('Two Charts')
@@ -1055,6 +1072,7 @@ test('KD3 (red first) a page hidden or leaving inside the wait writes the board 
 test('KD4 a kept show whose tab carries different widget settings writes them in the click (a visible change)', async () => {
   const original = MAIN.layout
   try {
+    holdFrames()
     mount()
     await settle()
     await go('Two Charts')
@@ -1069,6 +1087,7 @@ test('KD4 a kept show whose tab carries different widget settings writes them in
 })
 
 test('KD5 a fresh mount still writes in the click (its new widgets read the preferences as they mount)', async () => {
+  holdFrames()
   mount()
   await settle()
   setPref.mockClear()
@@ -1093,6 +1112,7 @@ test('KD6 (red first) armed: a kept show merges and writes its board after the f
   })
   __setWorkspaceDocStampForTests('document; v=3')
   try {
+    holdFrames()
     mount()
     await settle()
     await go('Two Charts')
