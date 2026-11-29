@@ -55,6 +55,15 @@ RUN_FORKS = max(1, (os.cpu_count() or 2) // 2)
 RESERVE_GB = float(os.environ.get("UCT_AGENT_SHARD_RESERVE_GB") or 8)
 PER_FORK_GB = float(os.environ.get("UCT_AGENT_SHARD_PER_FORK_GB") or 1.5)
 CMDLINE_MAX = 30000  # CreateProcess caps a command line at 32767 chars
+#: where every shard-run / small run keeps its per-shard reports (T2 evidence): <RUNS_DIR>/<who>-<yyyymmdd-hhmmss>/
+RUNS_DIR = pathlib.Path(os.environ.get("UCT_AGENT_SHARD_RUNS_DIR") or
+                        (r"C:\UCT\agent-shard-runs" if os.name == "nt" else tempfile.gettempdir() + "/agent-shard-runs"))
+#: AUDIT condition 1 (2026-11-28): unlocked runs are capped box-wide and pinned to a light, cache-free shape
+SMALL_MAX_FILES = 5
+SMALL_FORKS = 2
+SMALL_SLOTS = 2
+#: AUDIT condition 2: the first uses of shard-run as T2 evidence each carry --compare against an unsharded run
+COMPARE_REQUIRED_USES = 3
 
 
 def _say(msg: str) -> None:
@@ -298,12 +307,49 @@ def reconcile(expected: list, plan: list, reports: list) -> dict:
     return {"ok": not errors, "errors": errors, "totals": totals, "per_shard": per_shard, "files": per_file}
 
 
-def compare_to(per_file: dict, other_report: dict) -> list:
-    """Per-file test counts of a sharded run vs an unsharded vitest JSON of the same tree: [] when identical."""
+def test_statuses(reports: list) -> dict:
+    """{(file, full test name, occurrence): status} over vitest JSON reports (occurrence disambiguates repeated names)."""
+    out = {}
+    for rep in reports:
+        for t in (rep or {}).get("testResults", []):
+            f, seen = _rel(t["name"]), {}
+            for a in t.get("assertionResults", []):
+                name = a.get("fullName") or " > ".join([*a.get("ancestorTitles", []), a.get("title", "")])
+                k = seen[name] = seen.get(name, 0) + 1
+                out[(f, name, k)] = a.get("status")
+    return out
+
+
+def compare_to(per_file: dict, other_report: dict, reports=None) -> list:
+    """A sharded run vs an unsharded vitest JSON of the same tree: [] when per-file counts, the set of tests, and each
+    test's status (so the passed set and the failed set) are identical."""
     other = {_rel(t["name"]): len(t.get("assertionResults", [])) for t in other_report.get("testResults", [])}
-    diffs = [f"{f}: sharded {per_file.get(f)} vs single {other.get(f)}"
+    diffs = [f"{f}: sharded {per_file.get(f)} tests vs single {other.get(f)}"
              for f in sorted(set(per_file) | set(other)) if per_file.get(f) != other.get(f)]
+    if reports is not None:
+        mine, theirs = test_statuses(reports), test_statuses([other_report])
+        for k in sorted(set(mine) | set(theirs)):
+            if mine.get(k) != theirs.get(k):
+                diffs.append(f"{k[0]} :: {k[1]}: sharded {mine.get(k)} vs single {theirs.get(k)}")
     return diffs
+
+
+def timed_out(reports: list) -> list:
+    """Files with a test that failed on a timeout: re-run alone before calling it a regression."""
+    out = set()
+    for rep in reports:
+        for t in (rep or {}).get("testResults", []):
+            msgs = [m for a in t.get("assertionResults", []) if a.get("status") == "failed"
+                    for m in a.get("failureMessages", [])] + [t.get("message") or ""]
+            if any(re.search(r"timed out|Timeout", m or "") for m in msgs):
+                out.add(_rel(t["name"]))
+    return sorted(out)
+
+
+def timeout_hint(files: list, who: str, log) -> None:
+    for f in files:
+        log(f"  HINT timeout in {f}: re-run it ALONE before classifying it (a starved fork times out too): "
+            f"python tools/agent_suite_lock.py small --who {who} -- {f}")
 
 
 def _load(p):
@@ -313,8 +359,10 @@ def _load(p):
         return None
 
 
-def shard_run(who: str, n: int, forks_total: int, paths=None, workdir=None, compare=None, log=None) -> int:
-    """The full-coverage sharded run. Caller holds the suite-lock slot(s). Returns the exit code."""
+def shard_run(who: str, n: int, forks_total: int, paths=None, workdir=None, compare=None, log=None,
+              compared_uses=None) -> tuple:
+    """The full-coverage sharded run. Caller holds the suite-lock slot(s). Returns (exit code, summary dict).
+    compared_uses: how many earlier shard-runs passed --compare (from the lock history), for AUDIT's first-uses rule."""
     log = log or _say
     if not 1 <= n <= MAX_SHARDS:
         raise SystemExit(f"--shards must be 1..{MAX_SHARDS}")
@@ -324,13 +372,12 @@ def shard_run(who: str, n: int, forks_total: int, paths=None, workdir=None, comp
     expected = list_files(paths)
     if len(expected) < floor:
         log(f"RECONCILE=FAIL fewer than {floor} test files listed ({len(expected)})")
-        return 1
+        return 1, {}
     plan = plan_shards(expected, n)
     # one shard runs the original paths (the file list would overflow the command line); N>1 run their file lists
     shard_args = [paths] if n == 1 else plan
     forks = split_forks(forks_total, n)
-    wd = pathlib.Path(workdir) if workdir else pathlib.Path(tempfile.gettempdir()) / "uct-agent-shards" / \
-        f"{_safe(who)}-{time.strftime('%Y%m%d-%H%M%S')}"
+    wd = pathlib.Path(workdir) if workdir else RUNS_DIR / f"{_safe(who)}-{time.strftime('%Y%m%d-%H%M%S')}"
     wd.mkdir(parents=True, exist_ok=True)
     (wd / "expected.txt").write_text("\n".join(expected) + "\n", encoding="utf-8")
     for i, b in enumerate(plan):
@@ -338,19 +385,21 @@ def shard_run(who: str, n: int, forks_total: int, paths=None, workdir=None, comp
     log(f"[shard-run] MODE=sharded-full shards={n} forks={forks} files={len(expected)} "
         f"plan={[len(b) for b in plan]} workdir={wd}")
     res = run_shards(shard_args, forks, wd, cache_root(who), log=log)
-    rec = reconcile(expected, plan, [_load(r["report"]) for r in res])
+    reports = [_load(r["report"]) for r in res]
+    rec = reconcile(expected, plan, reports)
     nonzero = [r["shard"] for r in res if r["rc"] != 0]
     if nonzero:
         rec["errors"].append(f"shards exited non-zero: {nonzero}")
         rec["ok"] = False
     if compare:
         other = _load(compare)
-        diffs = ["cannot read --compare report"] if other is None else compare_to(rec["files"], other)
-        log(f"[shard-run] COMPARE vs {compare}: {'IDENTICAL per-file test counts' if not diffs else str(len(diffs)) + ' differences'}")
+        diffs = ["cannot read --compare report"] if other is None else compare_to(rec["files"], other, reports)
+        log(f"[shard-run] COMPARE vs {compare}: "
+            f"{'IDENTICAL per-file counts, test set and pass/fail sets' if not diffs else str(len(diffs)) + ' differences'}")
         for d in diffs[:20]:
             log("  " + d)
         if diffs:
-            rec["errors"].append("per-file test counts differ from --compare")
+            rec["errors"].append("the run differs from --compare (counts, test set or pass/fail)")
             rec["ok"] = False
     wall = time.time() - t0
     t = rec["totals"]
@@ -363,21 +412,32 @@ def shard_run(who: str, n: int, forks_total: int, paths=None, workdir=None, comp
         f"skipped={t['skipped']} todo={t['todo']} failed_files={t['failed_suites']}")
     for e in rec["errors"]:
         log("  ERROR " + e)
+    timeout_hint(timed_out(reports), who, log)
+    log(f"[shard-run] per-shard reports kept at {wd}\\shard-<k>\\report.json (+ vitest.log, shard-<k>.files, "
+        f"expected.txt, summary.json)")
     full = rec["ok"] and floor == 30
+    compare_ok = bool(compare) and rec["ok"]
+    if full and compared_uses is not None:
+        n_done = compared_uses + (1 if compare_ok else 0)
+        if n_done < COMPARE_REQUIRED_USES:
+            log(f"[shard-run] T2 FIRST-USES RULE: {n_done}/{COMPARE_REQUIRED_USES} compared runs so far; until "
+                f"{COMPARE_REQUIRED_USES}, a shard-run is T2 evidence only WITH --compare <unsharded vitest JSON of the "
+                f"same tree>{'' if compare else ' (this run had none)'}")
     log(f"RECONCILE={'OK' if rec['ok'] else 'FAIL'} "
         f"COVERAGE={'FULL' if full else ('PATHS-ONLY (explicit --paths, not the full Agent set)' if rec['ok'] else 'UNPROVEN')} "
         f"RESULT={'PASS' if rec['ok'] else 'FAIL'} wall={wall:.0f}s sum_peak_commit={round(sum(peaks), 2)}GB "
         f"min_free={res[0]['min_free_gb']}GB")
-    (wd / "summary.json").write_text(json.dumps({"who": who, "shards": n, "forks": forks, "wall_s": round(wall, 1),
-                                                 "results": res, "reconcile": {k: v for k, v in rec.items() if k != "files"}},
-                                                indent=1), encoding="utf-8")
-    return 0 if rec["ok"] else 1
+    summary = {"who": who, "shards": n, "forks": forks, "wall_s": round(wall, 1), "workdir": str(wd),
+               "full": full, "compare": compare, "compare_ok": compare_ok, "totals": t,
+               "peak_commit_gb": peaks, "results": res,
+               "reconcile": {k: v for k, v in rec.items() if k != "files"}}
+    (wd / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
+    return (0 if rec["ok"] else 1), summary
 
 
-#: a quick selection larger than this many files takes a suite-lock slot (it is no longer a "targeted" run)
-QUICK_UNLOCKED_MAX = 40
 QUICK_BANNER = ("MODE=related-only COVERAGE=PARTIAL - inner loop only; does NOT count as the full run required "
                 "before T2 or merge (run `shard-run`, or the full `run`, for that)")
+QUICK_LAST_LINE = "NOT T2 EVIDENCE: quick is COVERAGE=PARTIAL (related files only); T2/merge needs shard-run or run"
 
 
 def merge_base(since: str) -> str:
@@ -387,7 +447,7 @@ def merge_base(since: str) -> str:
     return r.stdout.strip()
 
 
-def quick(who: str, since: str, paths=None, acquire_slot=None, release=None, log=None) -> int:
+def quick(who: str, since: str, paths=None, acquire_slot=None, release=None, acquire_small=None, log=None) -> int:
     """Inner loop: the Agent test files that import (directly or transitively) a file changed since the merge-base
     with `since`, committed or not (vitest `--changed`, intersected with the Agent path filters). NOT full coverage.
     A change to a force-rerun trigger (vite config, package.json, setup files) makes vitest select everything."""
@@ -406,20 +466,63 @@ def quick(who: str, since: str, paths=None, acquire_slot=None, release=None, log
     log(f"[quick] since={since} (merge-base {base[:10]}) selected {len(sel)} Agent test files in {t_sel:.0f}s")
     if not sel:
         log(f"[quick] nothing to run. {QUICK_BANNER}")
+        log(QUICK_LAST_LINE)
         return 0
     slot = None
-    forks = max(1, RUN_FORKS // 2)
-    if len(sel) > QUICK_UNLOCKED_MAX and acquire_slot is not None:
-        log(f"[quick] {len(sel)} files > {QUICK_UNLOCKED_MAX}: taking a suite-lock slot")
-        slot, forks = acquire_slot(), RUN_FORKS
+    if len(sel) <= SMALL_MAX_FILES:
+        log(f"[quick] {len(sel)} files <= {SMALL_MAX_FILES}: a small run (box-wide small-run cap, {SMALL_FORKS} forks)")
+        slot, forks = (acquire_small() if acquire_small else None), SMALL_FORKS
+    else:
+        log(f"[quick] {len(sel)} files > {SMALL_MAX_FILES}: taking a suite-lock slot")
+        slot, forks = (acquire_slot() if acquire_slot else None), RUN_FORKS
+    t1 = time.time()
     try:
         args = sel if len(" ".join(sel)) < CMDLINE_MAX - 2000 else [*paths, f"--changed={base}"]
-        t1 = time.time()
-        rc = subprocess.call(vitest_cmd() + ["run", *args, f"--maxWorkers={forks}", "--reporter=dot"], cwd=APP,
-                             creationflags=0x4000 if os.name == "nt" else 0)
+        rc = subprocess.call(vitest_cmd() + ["run", *args, f"--maxWorkers={forks}", "--no-cache", "--reporter=dot"],
+                             cwd=APP, creationflags=0x4000 if os.name == "nt" else 0)
     finally:
         if slot is not None and release is not None:
             release(slot)
     log(f"[quick] exit={rc} select={t_sel:.0f}s run={time.time() - t1:.0f}s total={time.time() - t0:.0f}s "
         f"files={len(sel)}. {QUICK_BANNER}")
+    if rc != 0:
+        log("  HINT a timeout red here: re-run that file ALONE (`small`) before classifying it")
+    log(QUICK_LAST_LINE)
     return rc
+
+
+def small(who: str, filters: list, log=None) -> tuple:
+    """An unlocked targeted run: <= SMALL_MAX_FILES test files, --maxWorkers=SMALL_FORKS, --no-cache (writes nothing
+    under node_modules). The caller holds one of SMALL_SLOTS box-wide small-run tickets. Returns (exit code, files)."""
+    log = log or _say
+    if not filters:
+        raise SystemExit("small needs test file paths after --")
+    bad = [f for f in filters if f.startswith("-")]
+    if bad:
+        raise SystemExit(f"small takes test file paths only (workers, cache and reporters are fixed): {bad}")
+    files = [avs.norm(f) for f in filters]
+    not_tests = [f for f in files if not avs.TEST_PATH.match(f) or not (APP / f).is_file()]
+    if not_tests:
+        raise SystemExit(f"small: not existing test files (paths are relative to app/): {not_tests}")
+    files = sorted(set(files))
+    # vitest's positional filter is a substring match: list what these filters really select
+    lst = subprocess.run(vitest_cmd() + ["list", *files, "--filesOnly"], cwd=APP, capture_output=True, text=True,
+                         encoding="utf-8", errors="replace")
+    selected = avs.read_files_list(lst.stdout) if lst.returncode == 0 else files
+    if len(selected) > SMALL_MAX_FILES:
+        raise SystemExit(f"small: {len(selected)} files selected > {SMALL_MAX_FILES}; use `run` or `shard-run` "
+                         f"(the lock) for that: {selected[:8]}")
+    wd = RUNS_DIR / f"{_safe(who)}-small-{time.strftime('%Y%m%d-%H%M%S')}"
+    wd.mkdir(parents=True, exist_ok=True)
+    js = wd / "report.json"
+    log(f"[small] {len(selected)} files, --maxWorkers={SMALL_FORKS} --no-cache, report {js}")
+    rc = subprocess.call(vitest_cmd() + ["run", *selected, f"--maxWorkers={SMALL_FORKS}", "--no-cache",
+                                         "--reporter=default", "--reporter=json", f"--outputFile.json={js}"],
+                         cwd=APP, env=_shard_env(wd), creationflags=0x4000 if os.name == "nt" else 0)
+    rep = _load(js)
+    if rep is not None:
+        t = timed_out([rep])
+        for f in t:
+            log(f"  HINT timeout in {f}: re-run it alone (small with that one file) before classifying it")
+    log(f"[small] exit={rc} files={len(selected)} MODE=targeted COVERAGE=PARTIAL (not T2 evidence)")
+    return rc, selected

@@ -175,3 +175,59 @@ def test_tree_must_be_a_worktree_with_vitest(tmp_path):
     with pytest.raises(SystemExit):
         sh.set_target(tmp_path)
     assert sh.APP == sh.TARGET / "app"
+
+
+def _named(files, statuses):
+    return {"testResults": [{"name": "C:/w/x/app/" + f, "assertionResults": [
+        {"fullName": "t%d" % i, "status": st} for i, st in enumerate(statuses)]} for f in files]}
+
+
+def test_compare_requires_identical_pass_fail_sets():
+    files = _files(3)
+    mine = _named(files, ["passed", "passed"])
+    rec = sh.reconcile(files, [files], [_report(files)])
+    assert sh.compare_to(rec["files"], _named(files, ["passed", "passed"]), [mine]) == []
+    diffs = sh.compare_to(rec["files"], _named(files, ["passed", "failed"]), [mine])
+    assert diffs and all("t1" in d for d in diffs)          # same counts, different pass/fail set: caught
+
+
+def test_timeouts_are_found_for_the_rerun_hint():
+    rep = {"testResults": [{"name": "C:/w/x/app/src/agent/a.test.jsx", "assertionResults": [
+        {"status": "failed", "failureMessages": ["Error: Test timed out in 30000ms."]}]},
+        {"name": "C:/w/x/app/src/agent/b.test.jsx", "assertionResults": [
+            {"status": "failed", "failureMessages": ["AssertionError: expected 1 to be 2"]}]}]}
+    assert sh.timed_out([rep]) == ["src/agent/a.test.jsx"]
+
+
+def test_small_refuses_flags_and_non_test_paths():
+    with pytest.raises(SystemExit):
+        sh.small("t", ["--maxWorkers=8", "src/agent/x.test.jsx"])
+    with pytest.raises(SystemExit):
+        sh.small("t", ["src/agent/not-a-test.js"])
+    with pytest.raises(SystemExit):
+        sh.small("t", [])
+
+
+def test_small_tickets_cap_is_two_box_wide(tmp_path):
+    import importlib
+    os.environ["UCT_AGENT_SUITE_LOCK_DIR"] = str(tmp_path)
+    sys.path.insert(0, str(ROOT / "tools"))
+    try:
+        import agent_suite_lock as lk
+        lk = importlib.reload(lk)
+        a, b = lk.acquire_small("a"), lk.acquire_small("b")
+        assert {a.name, b.name} == {"small-0.json", "small-1.json"}
+        lk.TIMEOUT_S, lk.SMALL_WAIT_S = 0, 0
+        with pytest.raises(SystemExit):
+            lk.acquire_small("c")                       # a third concurrent small run waits (here: times out)
+        assert not list(tmp_path.glob("slot-*"))         # and small runs never hold a full-suite slot
+    finally:
+        os.environ.pop("UCT_AGENT_SUITE_LOCK_DIR", None)
+
+
+def test_quick_last_line_says_not_t2_evidence():
+    assert sh.QUICK_LAST_LINE.startswith("NOT T2 EVIDENCE")
+
+
+def test_reports_are_kept_at_a_stated_path():
+    assert sh.RUNS_DIR.name == "agent-shard-runs"

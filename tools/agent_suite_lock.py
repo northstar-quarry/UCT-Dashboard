@@ -22,6 +22,11 @@ SHARDED + QUICK MODES (2026-11-28, owner: remove the single-run bottleneck witho
       INNER LOOP ONLY: the Agent test files that depend on the files changed since <since>. Prints
       `MODE=related-only COVERAGE=PARTIAL`. NEVER a substitute for the full run required before T2 or merge.
 
+  python tools/agent_suite_lock.py small --who <you> -- <1..5 test files, app-relative>
+      A TARGETED run outside the full-suite slots: at most 2 box-wide at once (small-<i>.json tickets), at most 5 files
+      (counted after vitest's substring matching), always `--maxWorkers=2 --no-cache` (nothing written under
+      node_modules). Use it instead of a raw `npx vitest run <files>`.
+
 `run` is unchanged (same arguments, same one-slot behaviour). Every `run` / `shard-run` now appends a line to
 <LOCK_DIR>/history.jsonl (who, mode, queued/started/ended, rc), so queue waits are measurable.
 """
@@ -165,17 +170,25 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--since", default="origin/master")
     q.add_argument("--paths", nargs="+", default=None)
     q.add_argument("--tree", default=None, help="worktree to test (default: this tool's checkout)")
+    sm = sub.add_parser("small", help="targeted run of <= 5 test files, 2 forks, no cache; <= 2 box-wide")
+    sm.add_argument("--who", required=True)
+    sm.add_argument("--tree", default=None, help="worktree to test (default: this tool's checkout)")
+    sm.add_argument("files", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
     if a.cmd == "status":
         LOCK_DIR.mkdir(parents=True, exist_ok=True)
         _reclaim()
         held = [_read(p) for p in sorted(LOCK_DIR.glob("slot-*.json"))]
+        smalls = [_read(p) for p in sorted(LOCK_DIR.glob("small-*.json"))]
+        print(f"small-run tickets: {len(smalls)}/2" + "".join(f" [{d.get('who')}]" for d in smalls))
         print(f"{len(held)}/{SLOTS} slots in use" + "".join(f"\n  {d.get('who')} pid={d.get('pid')} since {time.strftime('%H:%M:%S', time.localtime(d.get('at', 0)))}" + (f" mode={d['mode']}" if d.get("mode") else "") for d in held))
         return 0
     if a.cmd == "shard-run":
         return _shard_run(a)
     if a.cmd == "quick":
         return _quick(a)
+    if a.cmd == "small":
+        return _small(a)
     cmd = a.command[1:] if a.command[:1] == ["--"] else a.command
     if not cmd:
         ap.error("run needs a command after --")
@@ -238,16 +251,18 @@ def _shard_run(a) -> int:
             print("[suite-lock] --slots 2: second slot busy; running on one", flush=True)
         if extra is not None:
             slots.append(extra)
-    started, rc = time.time(), None
+    started, rc, summary = time.time(), None, {}
     print(f"[suite-lock] shard-run holds {len(slots)}/{SLOTS} slots (queued {started - queued:.0f}s); "
           f"forks={len(slots) * sh.RUN_FORKS} free RAM {sh.free_gb():.1f} GB", flush=True)
     try:
-        rc = sh.shard_run(a.who, a.shards, len(slots) * sh.RUN_FORKS, paths=a.paths, workdir=a.workdir,
-                          compare=a.compare)
+        rc, summary = sh.shard_run(a.who, a.shards, len(slots) * sh.RUN_FORKS, paths=a.paths, workdir=a.workdir,
+                                   compare=a.compare, compared_uses=_compared_uses())
         return rc
     finally:
         _release(slots)
-        _history(a.who, "shard-run", queued, started, rc, slots=len(slots), shards=a.shards)
+        _history(a.who, "shard-run", queued, started, rc, slots=len(slots), shards=a.shards,
+                 full=summary.get("full"), compare_ok=summary.get("compare_ok"), totals=summary.get("totals"),
+                 workdir=summary.get("workdir"), peak_commit_gb=summary.get("peak_commit_gb"))
 
 
 def _quick(a) -> int:
@@ -256,7 +271,73 @@ def _quick(a) -> int:
     if a.tree:
         sh.set_target(a.tree)
     return sh.quick(a.who, a.since, paths=a.paths, acquire_slot=lambda: acquire(a.who, mode="quick"),
-                    release=lambda p: _release([p]))
+                    acquire_small=lambda: acquire_small(a.who), release=lambda p: _release([p]))
+
+
+def _compared_uses() -> int:
+    """Earlier full shard-runs that passed --compare (AUDIT: the first 3 T2 uses each carry one)."""
+    n = 0
+    try:
+        for line in (LOCK_DIR / "history.jsonl").read_text(encoding="utf-8").splitlines():
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            n += bool(d.get("mode") == "shard-run" and d.get("full") and d.get("compare_ok") and d.get("rc") == 0)
+    except OSError:
+        pass
+    return n
+
+
+SMALL_WAIT_S = 3
+
+
+def acquire_small(who: str) -> Path:
+    """One of the box-wide small-run tickets (small-<i>.json, i < agent_suite_shards.SMALL_SLOTS); waits for one.
+    Separate from the full-suite slots, so a targeted run never holds a slot that a full run needs."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import agent_suite_shards as sh
+    LOCK_DIR.mkdir(parents=True, exist_ok=True)
+    t0 = time.time()
+    while True:
+        for p in LOCK_DIR.glob("small-*.json"):
+            d = _read(p)
+            if not d or not _alive(int(d.get("pid", 0))) or time.time() - float(d.get("at", 0)) > STALE_S:
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
+        for i in range(sh.SMALL_SLOTS):
+            p = LOCK_DIR / f"small-{i}.json"
+            try:
+                fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
+                continue
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump({"who": who, "pid": os.getpid(), "at": time.time(), "cwd": os.getcwd(), "mode": "small"}, f)
+            return p
+        if time.time() - t0 > TIMEOUT_S:
+            raise SystemExit("timed out waiting for a small-run ticket")
+        holders = ", ".join(_read(p).get("who", "?") for p in LOCK_DIR.glob("small-*.json"))
+        print(f"[suite-lock] both small-run tickets busy ({holders}); waiting {SMALL_WAIT_S}s", flush=True)
+        time.sleep(SMALL_WAIT_S)
+
+
+def _small(a) -> int:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import agent_suite_shards as sh
+    if a.tree:
+        sh.set_target(a.tree)
+    files = a.files[1:] if a.files[:1] == ["--"] else a.files
+    queued = time.time()
+    ticket = acquire_small(a.who)
+    started, rc, sel = time.time(), None, []
+    try:
+        rc, sel = sh.small(a.who, files)
+        return rc
+    finally:
+        _release([ticket])
+        _history(a.who, "small", queued, started, rc, files=len(sel))
 
 
 if __name__ == "__main__":
