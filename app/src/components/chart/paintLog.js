@@ -10,6 +10,7 @@
 import { createContext } from 'react'
 import { COVER_ROWS } from '../../data/barStore/coverRows'
 import { memberViewDate } from './viewDate'
+import { normTf } from '../../data/barStore/types'
 
 /** The identity a chart paints under (an opaque token), or null: this chart is no group's member. */
 export const PaintMemberContext = createContext(null)
@@ -19,9 +20,40 @@ export const PaintMemberContext = createContext(null)
 // right margin included) on every visible-range change, and the member's switch reads it: a new symbol's first paint
 // must already hold the bars that view will show (hooks/useSymbolHandoff `viewNeed`). Kept per identity, weakly.
 const _views = new WeakMap()
-/** The chart painting under `member` shows `span` bars across (the right margin included). */
-export function noteMemberView(member, span) {
-  if (member && typeof member === 'object' && Number.isFinite(span) && span > 0) _views.set(member, span)
+// (2026-11-28) the members that wrote a view, held weakly, with the timeframe they draw and their board's visibility
+// handle, so the widest SHOWN view of a timeframe can be read (pageViewNeed)
+const _viewMembers = new Set()
+const _viewMeta = new WeakMap()
+/** The chart painting under `member` shows `span` bars across (the right margin included); `tf`: the timeframe it draws,
+ *  `shown()`: is its board on screen now (absent: shown). */
+export function noteMemberView(member, span, { tf = null, shown = null } = {}) {
+  if (member && typeof member === 'object' && Number.isFinite(span) && span > 0) {
+    if (!_views.has(member) && typeof globalThis.WeakRef === 'function') _viewMembers.add(new globalThis.WeakRef(member))
+    _views.set(member, span)
+    _viewMeta.set(member, { tf: tf == null ? null : normTf(tf), shown })
+  }
+}
+/**
+ * ⭐ (2026-11-28, the zoomed-out tc flip profile: 3 of 13 presses refused 'view-short', the row ahead's hidden chart holding
+ * 1,635-4,201 rows under an 8,799-bar zoomed-out view) THE ROWS THE WIDEST SHOWN VIEW OF TIMEFRAME `tf` NEEDS (viewNeed of
+ * every member drawing `tf` whose board is on screen, at least COVER_ROWS): what the rows ahead at `tf` must hold for a
+ * flip to show them as the front shows its own (prefetch createNeighborHold `deepen`). ⛔ (review of #3137) Never another
+ * timeframe's view (a zoomed-out D chart says nothing about 5m rows) nor a hidden board's (a kept board nobody sees).
+ */
+/** (tests) forget the members that wrote a view */
+export function __resetPageViewForTests() { _viewMembers.clear() }
+export function pageViewNeed(tf) {
+  let need = COVER_ROWS
+  const want = tf == null ? null : normTf(tf)
+  for (const ref of _viewMembers) {
+    const m = ref.deref()
+    if (!m) { _viewMembers.delete(ref); continue }
+    const meta = _viewMeta.get(m)
+    if (!meta || meta.tf == null || meta.tf !== want) continue
+    if (typeof meta.shown === 'function') { let on = true; try { on = !!meta.shown() } catch { on = false } if (!on) continue }
+    need = Math.max(need, viewNeed(m))
+  }
+  return need
 }
 /** The logical width the chart painting under `member` last showed, or null (none written yet). */
 export function memberViewSpan(member) {

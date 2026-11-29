@@ -64,6 +64,7 @@ COST ON THE READER'S LOOP. `on_am` is a dict write per event. The encode (~10-40
 full-market minute) and the gzip run on a worker thread; uploads run on a worker thread.
 """
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import asyncio
 import json
@@ -679,7 +680,7 @@ class DailyFeed:
         self._proc = self._ctx.Process(target=_daily_child, args=(q, self.poll_s), daemon=True,
                                        name="minute-frames-daily")
         self._proc.start()
-        threading.Thread(target=self._listen, args=(q,), daemon=True, name="minute-frames-daily-listener").start()
+        threading.Thread(target=_cpu_pin.bg(self._listen), args=(q,), daemon=True, name="minute-frames-daily-listener").start()
 
     def _supervise(self) -> None:
         """Replace a dead or silent child (never more than once a minute)."""

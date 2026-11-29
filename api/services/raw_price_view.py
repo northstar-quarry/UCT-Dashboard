@@ -19,6 +19,7 @@ and a cache keyed on (ticker, window) so a member toggling the view does not re-
 It never touches the chart's bars route, the store, or the served series.
 """
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import datetime as _dt
 import os
@@ -92,7 +93,7 @@ def raw_view(ticker: str, around: str | None) -> dict:
     from api.services import massive
     f, t = start.isoformat(), end.isoformat()
     try:
-        with ThreadPoolExecutor(max_workers=2) as ex:
+        with ThreadPoolExecutor(max_workers=2, initializer=_cpu_pin.to_background) as ex:
             raw_f = ex.submit(massive.get_daily_agg, ticker, f, t, adjusted=False)
             adj_f = ex.submit(massive.get_daily_agg, ticker, f, t, adjusted=True)
             rows = pair_rows(raw_f.result(), adj_f.result())

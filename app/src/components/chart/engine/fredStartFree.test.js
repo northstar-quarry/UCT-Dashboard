@@ -236,7 +236,10 @@ describe('the product path: Fred RS\'s run half on an off-listing daily chart', 
     const stored = JSON.parse(JSON.stringify(memberPaneDefinition({ source: RS, name: 'Fred RS', id: 'u_e103-fred' }).definition))
     const { installed, errors } = registry.installUserDefinitions([stored])
     expect(installed.length, errors.join(' | ')).toBe(1)
-    def = installed[0]
+    // ⭐ (2026-11-28) the run at the SCRIPT'S OWN values: an untouched house copy otherwise reads the owner's TradingView
+    // values (`legacyInputs.inputsAsRead`, railed in houseUntouchedInputs.test.js); this rail's minimal run-half evidence
+    // admits only the script's own (production admits the owner's through the committed allowlist)
+    def = { ...installed[0], meta: { ...installed[0].meta, untouchedReadsCreateInputs: false } }
   })
   afterEach(() => { if (def) registry.uninstallUserDefinition(def.id); def = null })
   it('SERVED (was: refused runtime:history-start): the dot drawn, the rating labels withheld by name', () => {
@@ -365,7 +368,10 @@ describe("the product path at the owner's preset: Fred RS's run half off the lis
     const stored = JSON.parse(JSON.stringify(memberPaneDefinition({ source: RS, name: 'Fred RS', id: 'u_e103-owner' }).definition))
     const { installed, errors } = registry.installUserDefinitions([stored])
     expect(installed.length, errors.join(' | ')).toBe(1)
-    def = installed[0]
+    // ⭐ (2026-11-28) the run at the SCRIPT'S OWN values: an untouched house copy otherwise reads the owner's TradingView
+    // values (`legacyInputs.inputsAsRead`, railed in houseUntouchedInputs.test.js); this rail's minimal run-half evidence
+    // admits only the script's own (production admits the owner's through the committed allowlist)
+    def = { ...installed[0], meta: { ...installed[0].meta, untouchedReadsCreateInputs: false } }
   })
   afterEach(() => { __resetRunHalfAdmissionForTests(); if (def) registry.uninstallUserDefinition(def.id); def = null })
   /** the owner's preset keyed as the document declares each setting (a folded length is `param<N>`) */

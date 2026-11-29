@@ -11,6 +11,7 @@
 import { useMemo } from 'react'
 import { PanelSkeleton, PanelSymbol, PanelState, useInTerminalPanel, usePanelFreshness, usePanelSymbolRows, panelAsOf } from '../../../components/terminal'
 import usePanelView, { usePanelSort } from '../../../components/terminal/usePanelView'
+import { PanelColumns, usePanelColumns } from '../../../components/terminal/PanelTable'
 import { formatNumber, formatPercent, formatTimeEt } from '../../../lib/presentation/presentationPrimitives'
 import { ariaSortFor, nextSort, sortCaretFor, sortRows } from '../../../lib/presentation/dataGrid'
 import { canRetry, failureKind, failureText, isWarmingError, useMarketRead } from './marketRead'
@@ -47,8 +48,8 @@ export function rsLeaders(body, topN = TOP_N) {
 }
 
 const COLUMNS = [
-  { key: 'order', label: '#', title: 'Place on the leaderboard' },
-  { key: 'sym', label: 'Symbol', title: 'Click a symbol to open its DES' },
+  { key: 'order', label: '#', title: 'Place on the leaderboard', required: true },
+  { key: 'sym', label: 'Symbol', title: 'Click a symbol to open its DES', required: true },
   { key: 'rank', label: 'RS rank', title: 'Percentile against the whole universe, 1 to 99' },
   { key: 'score', label: 'Score', phoneHide: true, title: 'Weighted return over 3M, 6M, 1M and 1W (3M weighs most)' },
   { key: 'w1', label: '1W', phoneHide: true },
@@ -75,6 +76,8 @@ export default function RsLeadersPanel() {
   // Customization pass 1: the sort is kept with the board (the panel's view), so a reload, a saved
   // board and a share link keep it (components/terminal/usePanelView.js `usePanelSort`).
   const [sort, setSort] = usePanelSort({ key: 'order', dir: 'asc' })
+  // Polish pass 3: the shared Columns menu over this panel's own sort (Reset puts both back).
+  const cols = usePanelColumns({ columns: COLUMNS, sortIn: 'view', sortIsDefault: sort.key === 'order' && sort.dir === 'asc' })
   const rows = useMemo(() => sortRows(board.rows, sort, { valueOf, isNumeric, tiebreak: byOrder }), [board.rows, sort])
   usePanelFreshness(board.rows.length ? panelAsOf('UCT RS ranking (daily closes)', read.receivedAt) : null)
   usePanelSymbolRows(rows.map((r) => r.sym), 'RS leaders', { total: board.total })
@@ -111,12 +114,13 @@ export default function RsLeadersPanel() {
           <button type="button" className={styles.chip} onClick={() => setSort({ key: 'order', dir: 'asc' })}
             data-testid="terminal-rsl-sort-reset">Leaderboard order</button>
         ) : null}
+        <PanelColumns table={cols} testId="terminal-rsl-columns" />
       </div>
       <div className={styles.tableBox}>
         <table className={styles.table} data-testid="terminal-rsl-table" aria-label={`Top ${board.rows.length} by RS rank, sortable`}>
           <thead>
             <tr>
-              {COLUMNS.map((c) => (
+              {cols.visible.map((c) => (
                 <th scope="col" key={c.key} title={c.title} aria-sort={ariaSortFor(sort, c.key, 'none')}
                   className={c.phoneHide ? styles.phoneHide : undefined}>
                   <button type="button" className={styles.sortBtn} onClick={() => setSort((s) => nextSort(s, c.key, firstDirFor))}
@@ -133,12 +137,12 @@ export default function RsLeadersPanel() {
               <tr key={r.sym} data-testid={`terminal-rsl-row-${r.sym}`}>
                 <td className={styles.rowNum}>{r.order + 1}</td>
                 <td><PanelSymbol sym={r.sym} className={styles.sym} /></td>
-                <td>{formatNumber(r.rank, { decimals: 0 })}</td>
-                <td className={styles.phoneHide}>{formatNumber(r.score, { decimals: 2 })}</td>
-                <td className={`${styles.phoneHide} ${tone(r.w1) || ''}`}>{formatPercent(r.w1, { decimals: 1, signed: true })}</td>
-                <td className={`${styles.phoneHide} ${tone(r.m1) || ''}`}>{formatPercent(r.m1, { decimals: 1, signed: true })}</td>
-                <td className={tone(r.m3)}>{formatPercent(r.m3, { decimals: 1, signed: true })}</td>
-                <td className={`${styles.phoneHide} ${tone(r.m6) || ''}`}>{formatPercent(r.m6, { decimals: 1, signed: true })}</td>
+                {cols.shows('rank') && <td>{formatNumber(r.rank, { decimals: 0 })}</td>}
+                {cols.shows('score') && <td className={styles.phoneHide}>{formatNumber(r.score, { decimals: 2 })}</td>}
+                {cols.shows('w1') && <td className={`${styles.phoneHide} ${tone(r.w1) || ''}`}>{formatPercent(r.w1, { decimals: 1, signed: true })}</td>}
+                {cols.shows('m1') && <td className={`${styles.phoneHide} ${tone(r.m1) || ''}`}>{formatPercent(r.m1, { decimals: 1, signed: true })}</td>}
+                {cols.shows('m3') && <td className={tone(r.m3)}>{formatPercent(r.m3, { decimals: 1, signed: true })}</td>}
+                {cols.shows('m6') && <td className={`${styles.phoneHide} ${tone(r.m6) || ''}`}>{formatPercent(r.m6, { decimals: 1, signed: true })}</td>}
               </tr>
             ))}
           </tbody>

@@ -9,7 +9,7 @@ every stocks, test using different ones each time to make sure they are cold"), 
   (d) typed D and W zoomed out to 2014 on a single chart
   (e) a past date (1/3/2006) through the Time Navigator on D and 15m, arrows and typed
   (f) memory after 50 arrows over a fresh 51-ticker list
-44 passes, 462 tickers (37 + the 4 timeframe-change passes, lane C, + the 2 re-open passes, + the kept-board arrows pass). Every pass gets its OWN tickers from the shared ledger (ledger.py), recorded there BEFORE
+45 passes, 475 tickers (37 + the 4 timeframe-change passes, lane C, + the 2 re-open passes, + the kept-board arrows pass, + the zoomed-out fast-repeat arrows pass). Every pass gets its OWN tickers from the shared ledger (ledger.py), recorded there BEFORE
 the sweep starts: no ticker is shared between two passes of a sweep, nor between two sweeps (or a sweep and a PC run)
 inside the REUSE WINDOW (REUSE_AFTER_DAYS, 14 by default, 2026-11-28): never-used tickers are handed out first, then
 names whose last run is older than the window. A reused name is cold on the CLIENT (every pass's browser profile is
@@ -70,6 +70,10 @@ def passes() -> list[dict]:
         add(f"COV-{zk}-tabs", [f"--board={BOARDS_DIR}/test-board.json", f"--tab-b={BOARDS_DIR}/tc2000-board.json", "--tab-b-ids=own",
                                "--pattern=tabs", "--flips=20", "--dwell=2500", "--stale-check=1", "--tab-diag=1", "--mem-probe=1", *za, *J],
             3, 0, "tabs", "tabs", zk)
+    # (2026-11-28, the lead) FAST REPEAT, zoomed out on the two-chart board: a press 200 ms after the last (the re-target
+    # lane's case: a press within the post-paint tasks of the one before)
+    add("COV-zo-m1-fast", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=12", "--dwell=200", "--zoom-out-max=1", *J],
+        13, 0, "arrows", "m1", "zo")
     # (review of #3052) the default arrows with a KEPT board ticking behind the board pressed on (tab B visited first)
     add("COV-def-kept-arrows", [f"--board={BOARDS_DIR}/test-board.json", f"--tab-b={BOARDS_DIR}/tc2000-board.json", "--tab-b-ids=own",
                                 "--kept-tab=1", "--pattern=down", "--flips=12", "--dwell=1000", *J], 13, 0, "arrows", "kept", "def")
@@ -99,7 +103,20 @@ def passes() -> list[dict]:
 REUSE_AFTER_DAYS = 14.0
 
 
-def allocate(sel: list[dict], led: dict, sweep: str, reuse_after_days=REUSE_AFTER_DAYS) -> tuple[dict, dict]:
+#: (2026-11-28, the lead) which part of the pool a sweep draws from: "all" (never-used first, the default) or "cap" (the
+#: cap universe only, never the ledger's `pool.wide`): an A/B of product speed on the population the claims are made on.
+#: ⭐ (the lead's ruling) "cap" MAY REUSE cap names inside the reuse window: never-used ones still go first, every reused
+#: name is recorded and graded 'reused', and both sides of an A/B get the same names, so the comparison stays fair. The
+#: default "all" keeps the window (cold coverage is the default sweep's job).
+POOLS = ("all", "cap")
+#: (2026-11-28, dated A/B 46209241352: every COV-date-D-typed switch was EARLIEST_BARS) a DATED pass draws this many times
+#: its names again as spare candidates (`dateExtra`, the rig's --date-extra): the rig puts the names listed by the date
+#: first (their /api/ticker-ipo first-listing day) and uses the spares only to replace names listed after it. Every spare
+#: is recorded in the ledger as used (the rig read its listing day; never cold-claimed again).
+DATE_EXTRA_X = 2
+
+
+def allocate(sel: list[dict], led: dict, sweep: str, reuse_after_days=REUSE_AFTER_DAYS, pool_sel: str = "all") -> tuple[dict, dict]:
     """(tickers per pass, the ledger with this sweep's runs appended). Seeded by the sweep id, so a re-plan of the
     same sweep against the same ledger draws the same names. NEVER-USED tickers first; then (reuse_after_days not
     None) tickers whose every run is older than that; refuses rather than reuse a recent one. Each pass's pick names
@@ -107,13 +124,19 @@ def allocate(sel: list[dict], led: dict, sweep: str, reuse_after_days=REUSE_AFTE
     wide_pool = {str(x).upper() for x in ((led.get("pool") or {}).get("wide") or [])}
     ever = L.used(led, None)
     recent = ever if reuse_after_days is None else L.used(led, reuse_after_days)
+    if pool_sel == "cap":
+        recent = set()   # the lead's ruling: a cap-pool sweep may reuse any cap name (graded 'reused'), never-used first
     pool = [t.upper() for t in dict.fromkeys((led.get("pool") or {}).get("tickers", []))]
+    if pool_sel == "cap":
+        pool = [t for t in pool if t not in wide_pool]
     never = [t for t in pool if t not in ever]
     again = [t for t in pool if t in ever and t not in recent]
-    need = sum(p["list"] + p["typed"] for p in sel)
+    extra_n = lambda p: (p["list"] + p["typed"]) * DATE_EXTRA_X if p.get("kind") == "date" else 0  # noqa: E731
+    need = sum(p["list"] + p["typed"] + extra_n(p) for p in sel)
     if len(never) + len(again) < need:
         raise SystemExit(f"REFUSED: {len(never)} never-used and {len(again)} reusable (last used over {reuse_after_days} days ago) tickers "
-                         f"in a {len(pool)}-ticker pool, for {need}: rebuild the pool (ledger.py repool) or wait for the reuse window")
+                         f"in a {len(pool)}-ticker {'cap-universe ' if pool_sel == 'cap' else ''}pool, for {need}: rebuild the pool (ledger.py repool) "
+                         "or wait for the reuse window")
     rnd = random.Random(f"speed-rig:{sweep}")
     rnd.shuffle(never)
     rnd.shuffle(again)
@@ -123,11 +146,14 @@ def allocate(sel: list[dict], led: dict, sweep: str, reuse_after_days=REUSE_AFTE
     for p in sel:
         lst, typed = free[k:k + p["list"]], free[k + p["list"]:k + p["list"] + p["typed"]]
         k += p["list"] + p["typed"]
-        reused = [t for t in lst + typed if t in ever]
+        spare = free[k:k + extra_n(p)]
+        k += len(spare)
+        allp = lst + typed + spare
+        reused = [t for t in allp if t in ever]
         # (2026-11-28, the wide pool) the names from outside the cap universe (ledger `pool.wide`): graded apart too
-        wide = [t for t in lst + typed if t in wide_pool]
-        picks[p["name"]] = {"list": lst, "typed": typed, "reused": reused, **({"wide": wide} if wide else {})}
-        run = {"id": f"cloud/{sweep}/{p['name']}", "at": at, "source": "cloud", "tickers": lst + typed}
+        wide = [t for t in allp if t in wide_pool]
+        picks[p["name"]] = {"list": lst, "typed": typed, "reused": reused, **({"wide": wide} if wide else {}), **({"dateExtra": spare} if spare else {})}
+        run = {"id": f"cloud/{sweep}/{p['name']}", "at": at, "source": "cloud", "tickers": allp}
         if reused:
             run["reused"] = reused
         led.setdefault("runs", []).append(run)
@@ -161,7 +187,7 @@ def build(args, led: dict) -> tuple[dict, dict]:
     if not sel:
         raise SystemExit(f"REFUSED: --select {args.select!r} matches no pass")
     rad = getattr(args, "reuse_after_days", REUSE_AFTER_DAYS)
-    picks, led = allocate(sel, led, args.sweep_id, None if rad is None or rad < 0 else rad)
+    picks, led = allocate(sel, led, args.sweep_id, None if rad is None or rad < 0 else rad, getattr(args, "pool", "all") or "all")
     plan = {"sweep": args.sweep_id, "created": L.now(), "isolate": args.isolate, "dry": bool(args.dry), "common": COMMON,
             "passes": {}, "lanes": lanes(sel, args.isolate, args.accounts, getattr(args, "per_account", PER_ACCOUNT))}
     for p in sel:
@@ -175,6 +201,8 @@ def build(args, led: dict) -> tuple[dict, dict]:
             extra.append("--typed=" + ",".join(seq))
         if pk.get("reused"):
             extra.append("--reused=" + ",".join(pk["reused"]))   # the rig records them; grade.py grades them apart
+        if pk.get("dateExtra"):
+            extra.append("--date-extra=" + ",".join(pk["dateExtra"]))   # spares: names listed by the date replace later ones
         if pk.get("wide"):
             extra.append("--wide-pool=" + ",".join(pk["wide"]))   # outside-cap names: grade.py's 'outside-cap' rows
         if p["kind"] == "tabs" or "--kept-tab=1" in p["args"]:
@@ -227,22 +255,31 @@ def self_check() -> None:
     assert {"--cpuprofile=3,4,5", "--typed-profile=3,4,5"} <= set(ra["args"]) and "--pattern=typed" in ra["args"]
     allp = passes()
     names = [p["name"] for p in allp]
-    assert len(names) == 44 and len(set(names)) == 44, len(names)
+    assert len(names) == 45 and len(set(names)) == 45, len(names)
     need = sum(p["list"] + p["typed"] for p in allp)
-    assert need == 462, need
+    assert need == 475, need
     led = L.empty()
-    led["pool"]["tickers"] = [f"T{i:04d}" for i in range(1100)]
+    led["pool"]["tickers"] = [f"T{i:04d}" for i in range(1300)]
     led["runs"] = [{"id": "pc/x", "at": L.now(), "tickers": [f"T{i:04d}" for i in range(100)]}]
 
     class A:
         sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days = "s1", ".*", 0, "browser", 1, 8, False, None
     plan, led2 = build(A, json.loads(json.dumps(led)))
     got = [t for p in plan["passes"].values() for t in p["tickers"]["list"] + p["tickers"]["typed"]]
-    assert len(got) == 462 and len(set(got)) == 462, "two passes share a ticker"
+    assert len(got) == 475 and len(set(got)) == 475, "two passes share a ticker"
+    # (dated A/B 46209241352) each DATED pass also draws DATE_EXTRA_X times its names as spares, told to the rig; no name is
+    # shared with any other pass's names or spares, and the ledger records the spares as used
+    spares = [t for p in plan["passes"].values() for t in p["tickers"].get("dateExtra", [])]
+    dated = [n for n, p in plan["passes"].items() if p["kind"] == "date"]
+    assert dated and all(len(plan["passes"][n]["tickers"].get("dateExtra", [])) == DATE_EXTRA_X * (len(plan["passes"][n]["tickers"]["list"]) + len(plan["passes"][n]["tickers"]["typed"])) for n in dated)
+    assert all(any(a == "--date-extra=" + ",".join(plan["passes"][n]["tickers"]["dateExtra"]) for a in plan["passes"][n]["args"]) for n in dated), "the rig is not told the spares"
+    assert not any(p["tickers"].get("dateExtra") for n, p in plan["passes"].items() if n not in dated), "a pass that is not dated drew spares"
+    assert len(set(got + spares)) == len(got) + len(spares) == 563, "a spare is shared"
+    assert set(spares) <= {t for r in led2["runs"] for t in r["tickers"]}, "a spare was not recorded in the ledger"
     assert not set(got) & {f"T{i:04d}" for i in range(100)}, "a ticker an earlier run used was handed out"
     # browser lanes on ONE account: PER_ACCOUNT lanes, every pass once, never more lanes per account than it may carry
     flat1 = [n for ln in plan["lanes"] for n in ln["passes"]]
-    assert len(led2["runs"]) == 1 + 44 and len(plan["lanes"]) == PER_ACCOUNT and plan["maxParallel"] == PER_ACCOUNT, plan["lanes"]
+    assert len(led2["runs"]) == 1 + 45 and len(plan["lanes"]) == PER_ACCOUNT and plan["maxParallel"] == PER_ACCOUNT, plan["lanes"]
     assert sorted(flat1) == sorted(names) and {ln["slot"] for ln in plan["lanes"]} == {1}
     A.sweep_id, A.accounts = "s1b", 4
     planb, _ = build(A, json.loads(json.dumps(led)))
@@ -268,36 +305,74 @@ def self_check() -> None:
         assert "REFUSED" in str(e)
     # THE WIDE POOL: a pick names its outside-cap names (the ledger's pool.wide) and the rig is told them
     ledw = L.empty()
-    ledw["pool"]["tickers"] = [f"W{i:04d}" for i in range(900)]
-    ledw["pool"]["wide"] = [f"W{i:04d}" for i in range(450, 900)]
+    ledw["pool"]["tickers"] = [f"W{i:04d}" for i in range(1200)]
+    ledw["pool"]["wide"] = [f"W{i:04d}" for i in range(600, 1200)]
     A.sweep_id = "w1"
     planw, _ = build(A, ledw)
     wset = set(ledw["pool"]["wide"])
     for p in planw["passes"].values():
-        picked = p["tickers"]["list"] + p["tickers"]["typed"]
+        picked = p["tickers"]["list"] + p["tickers"]["typed"] + p["tickers"].get("dateExtra", [])
         assert p["tickers"].get("wide", []) == [t for t in picked if t in wset], p["tickers"]
         if p["tickers"].get("wide"):
             assert any(a == "--wide-pool=" + ",".join(p["tickers"]["wide"]) for a in p["args"]), "the rig is not told the outside-cap names"
     assert any(p["tickers"].get("wide") for p in planw["passes"].values()), "no pass drew an outside-cap name from a pool half of them"
+    # --pool=cap: the cap universe only, never a pool.wide name; refused (named as the cap pool) when it has too few
+    A.pool = "cap"
+    A.sweep_id = "w2"
+    ledcap = L.empty()
+    ledcap["pool"]["tickers"] = list(ledw["pool"]["tickers"])
+    ledcap["pool"]["wide"] = list(ledw["pool"]["wide"])
+    planc, _ = build(A, json.loads(json.dumps(ledcap)))
+    capn = {t for p in planc["passes"].values() for t in p["tickers"]["list"] + p["tickers"]["typed"]}
+    assert capn and not capn & wset and not any(p["tickers"].get("wide") for p in planc["passes"].values()), "a cap-pool sweep drew a wide name"
+    # a cap pool used inside the window is REUSED (the lead's ruling), every name tagged 'reused'; the never-used go first
+    ledc = json.loads(json.dumps(ledcap))
+    capall = [t for t in ledw["pool"]["tickers"] if t not in wset]
+    ledc["runs"].append({"id": "cap-spent", "at": L.now(), "tickers": capall[:-100]})
+    plancr, _ = build(A, ledc)
+    gotc = [t for p in plancr["passes"].values() for t in p["tickers"]["list"] + p["tickers"]["typed"] + p["tickers"].get("dateExtra", [])]
+    reusedc = [t for p in plancr["passes"].values() for t in p["tickers"]["reused"]]
+    assert set(capall[-100:]) <= set(gotc), "the never-used cap names did not all go first"
+    assert set(reusedc) == set(gotc) - set(capall[-100:]) and not set(gotc) & wset, "a reused cap name went untagged"
+    # ...and the default pool keeps the window: the same ledger with the wide names spent too refuses
+    A.pool = "all"
+    leda = json.loads(json.dumps(ledc))
+    leda["runs"].append({"id": "wide-spent", "at": L.now(), "tickers": sorted(wset)})
+    try:
+        build(A, leda)
+        raise AssertionError("the default pool reused inside the window")
+    except SystemExit as e:
+        assert "REFUSED" in str(e), e
+    # a cap pool smaller than the sweep is still refused, naming the cap-universe pool
+    A.pool = "cap"
+    ledt = L.empty()
+    ledt["pool"]["tickers"] = [f"T{i:03d}" for i in range(50)]
+    try:
+        build(A, ledt)
+        raise AssertionError("a cap pool too small was not refused")
+    except SystemExit as e:
+        assert "cap-universe" in str(e), e
+    A.pool = "all"
+    assert any(n == "COV-zo-m1-fast" and "--dwell=200" in p["args"] for n, p in planw["passes"].items()), "no fast-repeat pass"
     # THE REUSE RULE: never-used names first; then names whose every run is older than the window, each pass naming
     # the ones it reuses (and its ledger run too); a name used inside the window is never handed out
     old = "2026-01-01T00:00:00+00:00"
     ledr = L.empty()
-    ledr["pool"]["tickers"] = [f"R{i:04d}" for i in range(600)]
+    ledr["pool"]["tickers"] = [f"R{i:04d}" for i in range(700)]
     ledr["runs"] = [{"id": "pc/old", "at": old, "tickers": [f"R{i:04d}" for i in range(0, 300)]},
                     {"id": "pc/recent", "at": L.now(), "tickers": [f"R{i:04d}" for i in range(300, 400)]},
                     {"id": "pc/both", "at": old, "tickers": ["R0350"]}]
     A.sweep_id, A.reuse_after_days = "r1", 14.0
     planr, ledr2 = build(A, json.loads(json.dumps(ledr)))
-    allr = [t for p in planr["passes"].values() for t in p["tickers"]["list"] + p["tickers"]["typed"]]
+    allr = [t for p in planr["passes"].values() for t in p["tickers"]["list"] + p["tickers"]["typed"] + p["tickers"].get("dateExtra", [])]
     reused = [t for p in planr["passes"].values() for t in p["tickers"]["reused"]]
     nums = lambda ts: {int(t[1:]) for t in ts}  # noqa: E731
-    assert len(allr) == 462 and len(set(allr)) == 462
-    assert nums([t for t in allr if t not in reused]) == set(range(400, 600)), "the never-used names did not all go first"
-    assert len(reused) == 262 and nums(reused) <= set(range(0, 300)), "a reused name was not an old one"
+    assert len(allr) == 563 and len(set(allr)) == 563
+    assert nums([t for t in allr if t not in reused]) == set(range(400, 700)), "the never-used names did not all go first"
+    assert len(reused) == 263 and nums(reused) <= set(range(0, 300)), "a reused name was not an old one"
     assert not nums(allr) & set(range(300, 400)), "a name used inside the window was handed out"
     runs = {r["id"]: r for r in ledr2["runs"]}
-    assert sum(len(r.get("reused", [])) for r in runs.values()) == 262
+    assert sum(len(r.get("reused", [])) for r in runs.values()) == 263
     for p in planr["passes"].values():
         if p["tickers"]["reused"]:
             assert any(a == "--reused=" + ",".join(p["tickers"]["reused"]) for a in p["args"]), "the rig is not told which names are reused"
@@ -314,7 +389,7 @@ def self_check() -> None:
     plan4, _ = build(A, json.loads(json.dumps(led)))
     flat = [n for ln in plan4["lanes"] for n in ln["passes"]]
     assert sorted(flat) == sorted(names) and len(plan4["lanes"]) == 3 and plan4["maxParallel"] == 3
-    print("plan self-check: ok (44 passes, 462 tickers, no ticker shared, exhaustion refused, never-used first, reuse only past the window, at most 2 browsers per account)")
+    print("plan self-check: ok (45 passes, 475 tickers + 88 dated spares, no ticker shared, exhaustion refused, never-used first, reuse only past the window, at most 2 browsers per account)")
 
 
 def main() -> int:
@@ -332,6 +407,7 @@ def main() -> int:
     ap.add_argument("--reuse-after-days", type=float, default=REUSE_AFTER_DAYS,
                     help="a ticker last used more than this many days ago is eligible again, after every never-used one (-1 = never)")
     ap.add_argument("--git-dir", default=None)
+    ap.add_argument("--pool", default="all", choices=list(POOLS), help="all = never-used first (default); cap = the cap universe only")
     ap.add_argument("--cpu-profile", default="", help="switch indices to CPU-profile in every selected pass (e.g. 3,4,5); empty = none")
     ap.add_argument("--self-check", action="store_true")
     a = ap.parse_args()

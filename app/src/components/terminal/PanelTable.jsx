@@ -188,19 +188,88 @@ export function applySort(rows, sort, columns) {
   })
 }
 
-export function usePanelTable({ columns, defaultSort = null, filters = undefined }) {
+// ── Table slots (polish pass 3, moved here from PUBR's panel-local hook) ──────────────────────────────────────────
+// One panel view holds ONE `sort` and ONE hidden list, so a panel that draws several tables at once (PUBR's five
+// sections) keeps each table under its own name in the view's filters: `t.<slot>` = `key|dir;a,b`
+// (`t.trials` = `date|asc;phase`). '' is the table's defaults. The hidden part is written only when it differs from
+// the columns' defaults (a bare `;` = "hide nothing" on a table whose default hides one). BOUNDED: the slot name is
+// at most 30 characters, the text is cut to the view's string bound (VIEW_MAX_STR) by dropping hidden keys from the
+// end, and the view itself keeps at most VIEW_MAX_FILTERS filters, so a slot can never bloat a board or a share link.
+const SLOT_KEY = /^[A-Za-z][A-Za-z0-9_-]{0,29}$/
+/** The view filter a table slot is kept under (`t.trials`). */
+export const tableSlotKey = (slot) => `t.${String(slot || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 30)}`
+function parseTableSlot(text) {
+  const t = typeof text === 'string' ? text : ''
+  const cut = t.indexOf(';')
+  const s = cut < 0 ? t : t.slice(0, cut)
+  const [key, dir] = s.split('|')
+  const sort = SLOT_KEY.test(key || '') && SLOT_DIRS.includes(dir) ? { key, dir } : null
+  const hidden = cut < 0 ? [] : t.slice(cut + 1).split(',').filter((k) => SLOT_KEY.test(k))
+  return { sort, hidden, hasHidden: cut >= 0 }
+}
+/** Pure: `key|dir;a,b` back to `{ sort, hidden }` (a malformed part reads as the default). */
+export function readTableSlot(text) {
+  const { sort, hidden } = parseTableSlot(text)
+  return { sort, hidden }
+}
+const SLOT_MAX = 80 // = panelView VIEW_MAX_STR: a longer text would be dropped by normalizeView
+/** Pure: the inverse. Only what differs from the defaults is written; the defaults are ''. */
+export function writeTableSlot(sort, hidden, defaults = {}) {
+  const d = defaults.sort || null
+  const sortPart = sort && SLOT_KEY.test(sort.key || '') && SLOT_DIRS.includes(sort.dir)
+    && !(d && d.key === sort.key && d.dir === sort.dir) ? `${sort.key}|${sort.dir}` : ''
+  let hid = [...new Set(hidden || [])].filter((k) => SLOT_KEY.test(k)).sort()
+  const dHid = [...new Set(defaults.hidden || [])].filter((k) => SLOT_KEY.test(k)).sort()
+  const sameHidden = hid.join(',') === dHid.join(',')
+  if (!sortPart && sameHidden) return ''
+  if (sameHidden) return sortPart
+  while (hid.length && sortPart.length + 1 + hid.join(',').length > SLOT_MAX) hid = hid.slice(0, -1)
+  return `${sortPart};${hid.join(',')}`
+}
+
+/**
+ * `usePanelTable({ columns, defaultSort, filters, slot })`: the table's sort and columns kept in the panel's view.
+ * Without `slot` they are the view's own `sort` and hidden list (one table per panel). With `slot` they live under
+ * `t.<slot>` (see above), so one panel keeps several tables apart; switching `slot` shows that table's own state.
+ */
+export function usePanelTable({ columns, defaultSort = null, filters = undefined, slot = null }) {
   const colsRef = useRef(columns)
   colsRef.current = columns
   const defaultHidden = useMemo(() => columns.filter((c) => c.defaultHidden && !c.required).map((c) => c.key),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [columns.map((c) => `${c.key}:${c.defaultHidden ? 1 : 0}:${c.required ? 1 : 0}`).join(',')])
-  const [view, setView] = usePanelView({ sort: defaultSort, hidden: defaultHidden, ...(filters ? { filters } : {}) })
+  const name = slot ? tableSlotKey(slot) : null
+  const nameRef = useRef(name)
+  nameRef.current = name
+  const [view, setRawView] = usePanelView(name
+    ? { filters: { ...(filters || {}), [name]: '' } }
+    : { sort: defaultSort, hidden: defaultHidden, ...(filters ? { filters } : {}) })
+  const defsRef = useRef(null)
+  defsRef.current = { sort: defaultSort, hidden: defaultHidden }
+  // The table's own state `{ sort, hidden }` as stored, read the same way for both homes.
+  const slotState = (text) => {
+    const p = parseTableSlot(text)
+    return { sort: p.sort || defsRef.current.sort || null, hidden: p.hasHidden ? p.hidden : defsRef.current.hidden }
+  }
+  const own = name ? slotState(view.filters[name]) : { sort: view.sort, hidden: view.hidden }
+  // `setTable(fn)`: fn({ sort, hidden }) => the next { sort, hidden }, written to whichever home this table has.
+  const setTable = useCallback((fn) => setRawView((cur) => {
+    const k = nameRef.current
+    if (!k) {
+      const next = fn({ sort: cur.sort, hidden: cur.hidden })
+      return { ...cur, sort: next.sort, hidden: next.hidden }
+    }
+    const next = fn(slotState(cur.filters[k]))
+    return { ...cur, filters: { ...cur.filters, [k]: writeTableSlot(next.sort, next.hidden, defsRef.current) } }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [setRawView])
   const known = useMemo(() => new Set(columns.map((c) => c.key)), [columns])
   // A stored sort on a column this table does not have (a newer build's column) is ignored.
-  const sort = view.sort && known.has(view.sort.key) && isSortable(columns.find((c) => c.key === view.sort.key))
-    ? view.sort : (defaultSort || null)
+  const sort = own.sort && known.has(own.sort.key) && isSortable(columns.find((c) => c.key === own.sort.key))
+    ? own.sort : (defaultSort || null)
   const required = useMemo(() => new Set(columns.filter((c) => c.required).map((c) => c.key)), [columns])
-  const hidden = useMemo(() => new Set(view.hidden.filter((k) => known.has(k) && !required.has(k))), [view.hidden, known, required])
+  const hiddenKey = own.hidden.filter((k) => known.has(k) && !required.has(k)).join(',')
+  const hidden = useMemo(() => new Set(hiddenKey ? hiddenKey.split(',') : []), [hiddenKey])
   // A column the answer cannot fill (`available: false`, e.g. OIC's volume when none was sent) is not
   // drawn and not offered in the Columns menu.
   const visible = useMemo(() => columns.filter((c) => c.available !== false && !hidden.has(c.key)), [columns, hidden])
@@ -211,28 +280,104 @@ export function usePanelTable({ columns, defaultSort = null, filters = undefined
   const apply = useCallback((rows) => applySort(rows, sort, colsRef.current), [sortKey])
   const requestSort = useCallback((key) => {
     const col = colsRef.current.find((c) => c.key === key)
-    setView((cur) => ({ ...cur, sort: cycleSort(cur.sort, col, defaultSort) }))
+    setTable((cur) => ({ ...cur, sort: cycleSort(cur.sort, col, defaultSort) }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [setView, defaultSort?.key, defaultSort?.dir])
+  }, [setTable, defaultSort?.key, defaultSort?.dir])
   const toggleColumn = useCallback((key) => {
     if (required.has(key)) return
-    setView((cur) => {
+    setTable((cur) => {
       const set = new Set(cur.hidden)
       if (set.has(key)) set.delete(key)
       else set.add(key)
       return { ...cur, hidden: [...set] }
     })
-  }, [setView, required])
-  const reset = useCallback(() => setView((cur) => ({ ...cur, sort: defaultSort, hidden: defaultHidden })),
+  }, [setTable, required])
+  const reset = useCallback(() => setTable(() => ({ sort: defaultSort, hidden: defaultHidden })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [setView, defaultSort?.key, defaultSort?.dir, defaultHidden])
+    [setTable, defaultSort?.key, defaultSort?.dir, defaultHidden])
   const isDefault = sortKey === (defaultSort ? `${defaultSort.key}:${defaultSort.dir}` : '')
     && [...hidden].sort().join(',') === [...defaultHidden].sort().join(',')
 
   return {
-    columns, visible, sort, hidden, view, setView, apply, requestSort, toggleColumn, reset, isDefault,
+    columns, visible, sort, hidden, view, setView: setRawView, apply, requestSort, toggleColumn, reset, isDefault,
     shows: (key) => !hidden.has(key) && !absent.has(key),
     ariaSort: (key) => ariaSortFor(sort, key, isSortable(columns.find((c) => c.key === key)) ? 'none' : undefined),
+  }
+}
+
+/**
+ * `usePanelColumns({ columns, sortIn, sortIsDefault, slot })`: the Columns menu for a panel that SORTS ON ITS OWN
+ * (polish pass 3: the panels that predate PanelTable keep their own headers, carets and sort; this adds only the
+ * column choice). The object it returns is what `PanelColumns` draws; the panel draws `cols.visible` in its header
+ * and wraps each cell in `cols.shows(key)`.
+ *   columns        `{ key, label, required, phoneHide }` in the table's order (no `sort` needed)
+ *   sortIn         where the panel's sort lives, so Reset puts it back too: 'view' (usePanelSort / the view's
+ *                  `sort`), `{ slot }` (usePanelSortSlot), or null (the sort is not in the view, e.g. a command arg)
+ *   sortIsDefault  the panel's sort is its default now (Reset is offered when it is not)
+ *   slot           keep the hidden columns under `c.<slot>` (a second table in the same panel) instead of the
+ *                  view's own hidden list
+ * Every column shows by default: nothing is hidden until the member hides it.
+ */
+const columnStoreKey = (key) => String(key).replace(/[^A-Za-z0-9_-]/g, '_')
+export const columnSlotKey = (slot) => `c.${String(slot || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 30)}`
+export function usePanelColumns({ columns, sortIn = null, sortIsDefault = true, slot = null }) {
+  const name = slot ? columnSlotKey(slot) : null
+  const [view, setView] = usePanelView(name ? { filters: { [name]: '' } } : {})
+  const known = useMemo(() => new Set(columns.map((c) => c.key)), [columns])
+  const required = useMemo(() => new Set(columns.filter((c) => c.required).map((c) => c.key)), [columns])
+  // A column key is stored in the view's own alphabet (GRPS's `f:rev_growth` is kept as `f_rev_growth`).
+  const byStore = useMemo(() => new Map(columns.map((c) => [columnStoreKey(c.key), c.key])), [columns])
+  const raw = (name ? String(view.filters[name] || '').split(',') : view.hidden).map((k) => byStore.get(k)).filter(Boolean)
+  const hiddenKey = raw.filter((k) => known.has(k) && !required.has(k)).sort().join(',')
+  const hidden = useMemo(() => new Set(hiddenKey ? hiddenKey.split(',') : []), [hiddenKey])
+  const visible = useMemo(() => columns.filter((c) => c.available !== false && !hidden.has(c.key)), [columns, hidden])
+  const nameRef = useRef(name)
+  nameRef.current = name
+  const sortInRef = useRef(sortIn)
+  sortInRef.current = sortIn
+  const writeHidden = (cur, list) => {
+    const k = nameRef.current
+    if (!k) return { ...cur, hidden: list }
+    let text = [...new Set(list)].filter((x) => SLOT_KEY.test(x)).sort()
+    while (text.length && text.join(',').length > SLOT_MAX) text = text.slice(0, -1)
+    const filters = { ...cur.filters }
+    if (text.length) filters[k] = text.join(',')
+    else delete filters[k]
+    return { ...cur, filters }
+  }
+  const readHidden = (cur) => {
+    const k = nameRef.current
+    return k ? String(cur.filters[k] || '').split(',').filter((x) => SLOT_KEY.test(x)) : cur.hidden
+  }
+  const toggleColumn = useCallback((key) => {
+    if (required.has(key)) return
+    setView((cur) => {
+      const set = new Set(readHidden(cur))
+      const sk = columnStoreKey(key)
+      if (set.has(sk)) set.delete(sk)
+      else set.add(sk)
+      return writeHidden(cur, [...set])
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [setView, required])
+  // ONE write puts both the columns and the sort back (two writes in one click could cross in the shell).
+  const reset = useCallback(() => setView((cur) => {
+    let next = writeHidden(cur, [])
+    const s = sortInRef.current
+    if (s === 'view') next = { ...next, sort: null }
+    else if (s && s.slot) {
+      const filters = { ...next.filters }
+      delete filters[sortSlotKey(s.slot)]
+      next = { ...next, filters }
+    }
+    return next
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [setView])
+  const isDefault = !hidden.size && (sortIn ? !!sortIsDefault : true)
+  return {
+    columns, visible, hidden, toggleColumn, reset, isDefault,
+    shows: (key) => !hidden.has(key),
+    resetLabel: sortIn ? 'Reset sort and columns' : 'Reset columns',
   }
 }
 
@@ -343,7 +488,7 @@ export function PanelColumns({ table, testId = null, label = 'Columns' }) {
       ))}
       <button type="button" className={mp.ptColsReset} onClick={() => table.reset()} disabled={table.isDefault}
         data-testid={testId ? `${testId}-reset` : undefined}>
-        Reset sort and columns
+        {table.resetLabel || 'Reset sort and columns'}
       </button>
     </div>
   ) : null

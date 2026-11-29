@@ -299,25 +299,69 @@ const openWithCandidates = async ({ onTypedIntent = vi.fn(), onTypedCandidates =
   return { input: screen.getByRole('textbox', { name: 'Search symbol or company' }), onTypedIntent, onTypedCandidates }
 }
 
-test('candidates: every keystroke tells the ranked completions at once, by popularity, at most three', async () => {
-  const { TYPED_CANDIDATES_K } = await import('./SymbolSearch')
-  expect(TYPED_CANDIDATES_K).toBe(3)
+// (2026-11-28, the lead's budget) at most TWO, told once the text holds TYPED_CANDIDATES_DEBOUNCE_MS, never for a
+// one-letter prefix (only the letter when it IS a ticker)
+const DEB = 90
+test('candidates: each settled text tells the ranked completions, by popularity, at most two; never a one-letter prefix', async () => {
+  const { TYPED_CANDIDATES_K, TYPED_CANDIDATES_DEBOUNCE_MS } = await import('./SymbolSearch')
+  expect(TYPED_CANDIDATES_K).toBe(2)
+  expect(TYPED_CANDIDATES_DEBOUNCE_MS).toBeLessThan(DEB)
   const { input, onTypedCandidates } = await openWithCandidates()
-  fireEvent.change(input, { target: { value: 'c' } }); await wait(1)
-  expect(onTypedCandidates.mock.calls).toEqual([[['CRM', 'CRWD', 'CRBG']]])
-  fireEvent.change(input, { target: { value: 'crb' } }); await wait(1)
+  fireEvent.change(input, { target: { value: 'c' } }); await wait(DEB)
+  expect(onTypedCandidates, 'a one-letter prefix that is no ticker told its completions').not.toHaveBeenCalled()
+  fireEvent.change(input, { target: { value: 'cr' } }); await wait(DEB)
+  expect(onTypedCandidates.mock.calls).toEqual([[['CRM', 'CRWD']]])
+  fireEvent.change(input, { target: { value: 'crb' } }); await wait(DEB)
   expect(onTypedCandidates.mock.calls.at(-1)).toEqual([['CRBG', 'CRBN']])
-  fireEvent.change(input, { target: { value: 'crbg' } }); await wait(1)
+  fireEvent.change(input, { target: { value: 'crbg' } }); await wait(DEB)
   expect(onTypedCandidates.mock.calls.at(-1)).toEqual([['CRBG']])
   expect(onTypedCandidates).toHaveBeenCalledTimes(3)
 })
 
+test('candidates: keys faster than the debounce tell only the text they settle on', async () => {
+  const { input, onTypedCandidates } = await openWithCandidates()
+  fireEvent.change(input, { target: { value: 'cr' } }); await wait(10)
+  fireEvent.change(input, { target: { value: 'crb' } }); await wait(10)
+  fireEvent.change(input, { target: { value: 'crbg' } }); await wait(DEB)
+  expect(onTypedCandidates.mock.calls).toEqual([[['CRBG']]])
+})
+
+test('candidates: a one-letter text that IS a ticker tells only itself', async () => {
+  global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/api/ticker-universe') ? { v: 't', symbols: ['F', 'FA', 'FB', 'AAPL'], pop: [3, 1, 2, 4] } : { symbols: [] }) }))
+  const onTypedCandidates = vi.fn()
+  render(<SymbolSearch sym="AAPL" onSymbolChange={vi.fn()} onTypedIntent={vi.fn()} onTypedCandidates={onTypedCandidates} />)
+  fireEvent.click(screen.getByRole('button', { name: /AAPL — click to search/i }))
+  await wait(10)
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search symbol or company' }), { target: { value: 'f' } }); await wait(DEB)
+  expect(onTypedCandidates.mock.calls).toEqual([[['F']]])
+})
+
+test('candidates: a small cap beyond the cap universe (the common shares) is a candidate at its last key', async () => {
+  global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('common-stocks')
+    ? { ready: true, rows: [['ZZSM', 'NASDAQ']], other: [] }
+    : String(url).includes('/api/ticker-universe') ? POP_UNIVERSE : { symbols: [] }) }))
+  const onTypedCandidates = vi.fn()
+  render(<SymbolSearch sym="AAPL" onSymbolChange={vi.fn()} onTypedIntent={vi.fn()} onTypedCandidates={onTypedCandidates} />)
+  fireEvent.click(screen.getByRole('button', { name: /AAPL — click to search/i }))
+  await wait(10)
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search symbol or company' }), { target: { value: 'zzsm' } }); await wait(DEB)
+  expect(onTypedCandidates.mock.calls).toEqual([[['ZZSM']]])
+})
+
+test('candidates: Enter before the debounce tells nothing after it', async () => {
+  const { input, onTypedCandidates } = await openWithCandidates()
+  fireEvent.change(input, { target: { value: 'crbg' } })
+  fireEvent.keyDown(input, { key: 'Escape' })
+  await wait(DEB)
+  expect(onTypedCandidates).not.toHaveBeenCalled()
+})
+
 test('candidates: a paste is one change, its exact ticker leads; the chart\'s own symbol is never a candidate', async () => {
   const { input, onTypedCandidates } = await openWithCandidates({ sym: 'CRM' })
-  fireEvent.change(input, { target: { value: 'CRBN' } }); await wait(1)
+  fireEvent.change(input, { target: { value: 'CRBN' } }); await wait(DEB)
   expect(onTypedCandidates.mock.calls).toEqual([[['CRBN']]])
-  fireEvent.change(input, { target: { value: 'CR' } }); await wait(1)
-  expect(onTypedCandidates.mock.calls.at(-1)).toEqual([['CRWD', 'CRBG', 'CRS']])
+  fireEvent.change(input, { target: { value: 'CR' } }); await wait(DEB)
+  expect(onTypedCandidates.mock.calls.at(-1)).toEqual([['CRWD', 'CRBG']])
 })
 
 test('candidates: this member\'s history leads popularity', async () => {
@@ -326,8 +370,8 @@ test('candidates: this member\'s history leads popularity', async () => {
   th.noteOpened('CRS')
   try {
     const { input, onTypedCandidates } = await openWithCandidates()
-    fireEvent.change(input, { target: { value: 'cr' } }); await wait(1)
-    expect(onTypedCandidates.mock.calls.at(-1)).toEqual([['CRS', 'CRM', 'CRWD']])
+    fireEvent.change(input, { target: { value: 'cr' } }); await wait(DEB)
+    expect(onTypedCandidates.mock.calls.at(-1)).toEqual([['CRS', 'CRM']])
   } finally { th.__resetTypedHistoryForTests() }
 })
 
