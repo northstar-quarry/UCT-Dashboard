@@ -74,14 +74,15 @@ test('dispatches to WatchlistWidget for type=watchlist', () => {
   expect(screen.getByTestId('body-watchlist')).toBeInTheDocument()
 })
 
-test('dispatches to ThemesWidget for type=themes', () => {
+// (2026-11-29) every type but chart and watchlist is a lazy chunk (widgetTypesLazy.test.jsx): its body arrives after it loads
+test('dispatches to ThemesWidget for type=themes', async () => {
   wrap({ id: '3', type: 'themes', color: 'B', opts: {} })
-  expect(screen.getByTestId('body-themes')).toBeInTheDocument()
+  expect(await screen.findByTestId('body-themes')).toBeInTheDocument()
 })
 
-test('dispatches to ScannerWidget for type=scanner', () => {
+test('dispatches to ScannerWidget for type=scanner', async () => {
   wrap({ id: '4', type: 'scanner', color: 'C', opts: {} })
-  expect(screen.getByTestId('body-scanner')).toBeInTheDocument()
+  expect(await screen.findByTestId('body-scanner')).toBeInTheDocument()
 })
 
 test('renders the WidgetHeader with label and color', () => {
@@ -122,7 +123,7 @@ test('a chart that throws is reported by the id the Agent addresses it by; anoth
   spy.mockRestore()
 })
 
-test('a throwing widget is isolated; a sibling widget stays mounted and interactive', () => {
+test('a throwing widget is isolated; a sibling widget stays mounted and interactive', async () => {
   // Suppress the expected console.error from ErrorBoundary.componentDidCatch and
   // React's own dev-mode duplicate log for the same thrown error — both are the
   // boundary and React doing their jobs, not evidence of a real defect here.
@@ -135,7 +136,7 @@ test('a throwing widget is isolated; a sibling widget stays mounted and interact
       </div>
     </WorkspaceContext.Provider>,
   )
-  expect(screen.getByRole('alert')).toHaveTextContent(/error/i)
+  expect(await screen.findByRole('alert')).toHaveTextContent(/error/i)
   // The sibling's real widget body still mounted, unaffected by 'a''s crash.
   expect(screen.getByTestId('body-watchlist')).toBeInTheDocument()
   spy.mockRestore()
@@ -145,7 +146,7 @@ test('a throwing widget is isolated; a sibling widget stays mounted and interact
 // render outside and before it, so a header-side throw escaped every per-widget
 // boundary and took the whole board to the route boundary. The real WidgetHeader
 // is kept for every other test here; it throws only for the label armed below.
-test('a throwing HEADER is isolated too: siblings stay mounted and the fallback keeps a header naming the panel type', () => {
+test('a throwing HEADER is isolated too: siblings stay mounted and the fallback keeps a header naming the panel type', async () => {
   const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
   headerBomb.label = 'Themes'
   try {
@@ -163,6 +164,7 @@ test('a throwing HEADER is isolated too: siblings stay mounted and the fallback 
   }
   // (b) Siblings stay mounted, asserted by count: both healthy bodies and both
   // healthy real headers (their colour dots), and the failed panel's body is gone.
+  await screen.findByTestId('body-scanner')
   expect(screen.getAllByTestId(/^body-(watchlist|scanner)$/)).toHaveLength(2)
   expect(screen.queryByTestId('body-themes')).toBeNull()
   expect(screen.getAllByRole('button', { name: /color group/i })).toHaveLength(2)

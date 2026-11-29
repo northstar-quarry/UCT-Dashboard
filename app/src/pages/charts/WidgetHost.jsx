@@ -1,29 +1,40 @@
-import { lazy, Suspense, useCallback, useMemo, useRef, useState, useLayoutEffect, cloneElement } from 'react'
+import { Component, Suspense, useCallback, useMemo, useRef, useState, useLayoutEffect, cloneElement } from 'react'
 import { WidgetDoorContext } from './widgetDoors'
 import { PanelSlotContext } from './panelSlot'
 import ChartWidget from './widgets/ChartWidget'
 import WatchlistWidget from './widgets/WatchlistWidget'
-import ThemesWidget from './widgets/ThemesWidget'
-import ScannerWidget from './widgets/ScannerWidget'
-import FundamentalsWidget from './widgets/FundamentalsWidget'
-import BreadthWidget from './widgets/BreadthWidget'
-import IndexesWidget from './widgets/IndexesWidget'
-import MarketContextWidget from './widgets/MarketContextWidget'
-import AiSearchWidget from './widgets/AiSearchWidget'
-import NewsWidget from './widgets/NewsWidget'
-// Lazy — the Notebook pulls the TipTap bundle; keep it OUT of the base charts chunk
-// so it only loads when a Notebook widget is actually mounted.
-const NotebookWidget = lazy(() => import('./widgets/NotebookWidget'))
-import ProfileWidget from './widgets/ProfileWidget'
-import AlertsWidget from './widgets/AlertsWidget'
-import CalendarWidget from './widgets/CalendarWidget'
-import OptionsFlowWidget from './widgets/OptionsFlowWidget'
-import PeriodSortWidget from './widgets/PeriodSortWidget'
-import NewHighsLowsWidget from './widgets/NewHighsLowsWidget'
-import NhnlPulseWidget from './widgets/NhnlPulseWidget'
-import VolumeScanWidget from './widgets/VolumeScanWidget'
-import ScatterWidget from './widgets/ScatterWidget'
-import TradeExchangeNewsWidget from './widgets/TradeExchangeNewsWidget'
+import { lazyDoor } from '../../components/lazyDoor'
+// ⭐⭐ (2026-11-29, the cold first open of /charts) ONLY THE BOARD'S OWN WIDGET TYPES LOAD. Every type but the chart and
+// the watchlist (the board every member opens on) is its own chunk, loaded when a widget of that type first renders:
+// statically imported here, the 18 other types were ~124 modules of the workspace's first-open graph (rig boot trace
+// 46272458850: the graph's LAST chunk, a 1 KB one, arrived at 792 ms, and the chart could not render before it).
+// `lazyDoor` (#3180): resolves SYNCHRONOUSLY once loaded (no fallback frame on a later mount), never reloads the page on a
+// failed load (WidgetDoorBoundary below draws a retry instead). Until its chunk is in, the widget's body shows the neutral
+// "Loading…" placeholder, never another widget's content. Rail: widgetTypesLazy.test.js (the static closure census).
+// The Notebook pulls the TipTap bundle (it was lazy before).
+// the binding's component (the door's FIRST lazy) -> its door: after a failed load `reset()` gives the door a fresh lazy,
+// which is what WidgetBody renders (React keeps a rejected lazy rejected forever)
+const WIDGET_DOORS = new Map()
+const lazyWidget = (importer) => { const door = lazyDoor(importer); WIDGET_DOORS.set(door.Component, door); return door.Component }
+const ThemesWidget = lazyWidget(() => import('./widgets/ThemesWidget'))
+const ScannerWidget = lazyWidget(() => import('./widgets/ScannerWidget'))
+const FundamentalsWidget = lazyWidget(() => import('./widgets/FundamentalsWidget'))
+const BreadthWidget = lazyWidget(() => import('./widgets/BreadthWidget'))
+const IndexesWidget = lazyWidget(() => import('./widgets/IndexesWidget'))
+const MarketContextWidget = lazyWidget(() => import('./widgets/MarketContextWidget'))
+const AiSearchWidget = lazyWidget(() => import('./widgets/AiSearchWidget'))
+const NewsWidget = lazyWidget(() => import('./widgets/NewsWidget'))
+const ProfileWidget = lazyWidget(() => import('./widgets/ProfileWidget'))
+const AlertsWidget = lazyWidget(() => import('./widgets/AlertsWidget'))
+const CalendarWidget = lazyWidget(() => import('./widgets/CalendarWidget'))
+const OptionsFlowWidget = lazyWidget(() => import('./widgets/OptionsFlowWidget'))
+const PeriodSortWidget = lazyWidget(() => import('./widgets/PeriodSortWidget'))
+const NewHighsLowsWidget = lazyWidget(() => import('./widgets/NewHighsLowsWidget'))
+const NhnlPulseWidget = lazyWidget(() => import('./widgets/NhnlPulseWidget'))
+const VolumeScanWidget = lazyWidget(() => import('./widgets/VolumeScanWidget'))
+const ScatterWidget = lazyWidget(() => import('./widgets/ScatterWidget'))
+const TradeExchangeNewsWidget = lazyWidget(() => import('./widgets/TradeExchangeNewsWidget'))
+const NotebookWidget = lazyWidget(() => import('./widgets/NotebookWidget'))
 import WidgetHeader from './WidgetHeader'
 import { useBodySurface } from './uctSurface'
 import { UctHeaderSlotContext, UCT_ONE_ROW_MIN_W, UCT_ICON_ONLY_TITLE } from './uctHeaderSlot'
@@ -124,6 +135,35 @@ function WidgetErrorFallback({ type, onRemove, withHeader = false }) {
   )
 }
 
+// A lazy widget type whose chunk failed to load (offline, a deploy in between): not an error in the widget, so no
+// "remove and re-add"; the member's press retries the load (lazyDoor.reset), and nothing reloads the page.
+// ⛔ ONLY A LOAD FAILURE: once the door's module is in, an error is the WIDGET's, and it is thrown on to the
+// ErrorBoundary above (WidgetErrorFallback, the chart fault note), exactly as before the types were lazy.
+class WidgetDoorBoundary extends Component {
+  constructor(props) {
+    super(props)
+    this.state = { error: null }
+    this.retry = () => { this.props.door.reset(); this.setState({ error: null }) }
+  }
+
+  static getDerivedStateFromError(error) { return { error } }
+
+  render() {
+    if (!this.state.error) return this.props.children
+    if (this.props.door.loaded()) throw this.state.error
+    return <WidgetLoadRetry type={this.props.type} retry={this.retry} />
+  }
+}
+
+function WidgetLoadRetry({ type, retry }) {
+  const label = TYPE_LABEL[type] || type || 'widget'
+  return (
+    <div className={styles.unknownWidget} role="alert" data-widget-load-failed={type || ''}>
+      This {label} could not load. <button type="button" onClick={retry}>Try again</button>
+    </div>
+  )
+}
+
 function WidgetBody({ groupId, type, color, opts, onOptsChange, slotReady }) {
   // Color 'N' = "not linked": give the surface a UNIQUE group key so it reads/writes
   // its own ticker instead of sharing a color group with anything else (every widget
@@ -136,7 +176,8 @@ function WidgetBody({ groupId, type, color, opts, onOptsChange, slotReady }) {
   const key = effectiveGroup(color, extraGroupsOn) === 'N' ? `N:${groupId}` : color
   const binding = WORKSPACE_WIDGETS[type]
   if (!binding) return <div className={styles.unknownWidget}>Unknown widget type: {type}</div>
-  const Widget = binding.component
+  const door = WIDGET_DOORS.get(binding.component) || null
+  const Widget = door ? door.Component : binding.component
   // Suspense boundary for the lazy Notebook (a no-op passthrough for the eagerly
   // imported widgets, which never suspend). `key={groupId}` on the boundary itself
   // resets a tripped boundary if the widget's identity changes under it (a tab
@@ -146,7 +187,11 @@ function WidgetBody({ groupId, type, color, opts, onOptsChange, slotReady }) {
       <Suspense fallback={<div style={{ padding: 14, fontSize: 12, color: 'var(--text-muted, #8b8674)' }}>Loading…</div>}>
         <WidgetDoorContext.Provider value={groupId}>
           <PanelSlotContext.Provider value={slotReady}>
-            <Widget {...binding.props({ colorKey: key, opts, onOptsChange, groupId })} />
+            {door ? (
+              <WidgetDoorBoundary door={door} type={type}>
+                <Widget {...binding.props({ colorKey: key, opts, onOptsChange, groupId })} />
+              </WidgetDoorBoundary>
+            ) : <Widget {...binding.props({ colorKey: key, opts, onOptsChange, groupId })} />}
           </PanelSlotContext.Provider>
         </WidgetDoorContext.Provider>
       </Suspense>
