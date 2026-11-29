@@ -1,10 +1,11 @@
 // ── M1 PR4 · THE VERIFICATION SHADOW CENSUS over every corpus (S9: the shadow report before any part enforces) ──────────
 //
-// NOT in vite.config.js (self-protected, AUDIT): passed only by the shadow-report run on vitest's CLI, beside PR1's setups
-// (`--setupFiles ./src/agent/ledger/verifyShadow.setup.js`, in the form M1-HOOKS.md publishes for them). SELF-GATING: a NO-OP
-// unless UCT_TEST_VERIFY_OUT is set — nothing is imported, nothing registers, no hook runs. With it set (beside UCT_TEST_LEDGER=shadow,
-// PR1's __census__/shadowSetup.js), each test file writes ONE content-free JSON of verifyCensus(): counts by template, by
-// kind and by mismatch cause, and the verifier's own cost per row — never words, refs, tickers or values.
+// NOT in vite.config.js (byte-identical to master): listed only in the census-only config,
+// ledger/__census__/census.config.mjs (vitest 4 has no --setupFiles flag; M1-HOOKS.md rev 6):
+//   UCT_TEST_LEDGER=shadow UCT_TEST_LEDGER_OUT=<dir> UCT_TEST_VERIFY_OUT=<dir> npx vitest run <files> --config src/agent/ledger/__census__/census.config.mjs
+// SELF-GATING: a NO-OP unless UCT_TEST_VERIFY_OUT is set — nothing is imported, nothing registers, no hook runs. With it set
+// (beside PR1's __census__/shadowSetup.js), each test file writes ONE content-free JSON of verifyCensus(): counts by template,
+// by kind and by mismatch cause, and the verifier's own cost per row — never words, refs, tickers or values.
 const OUT = globalThis.process?.env?.UCT_TEST_VERIFY_OUT || ''
 
 if (OUT) {

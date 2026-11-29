@@ -74,8 +74,8 @@ function bufferOf(rowId) {
  * (STEP_TAG, this row only), else none. A follow-up's ops keep the tag of the step that queued them, but its outcome is
  * recorded on the follow-up's own step — so the landing is that step's too.
  */
-function stepsOfOps(rowId, ops) {
-  const c = safe(() => L().current(), null)
+function stepsOfOps(rowId, ops, led) {
+  const c = safe(() => (led || L()).current(), null)
   if (c) return [c]
   const out = []
   for (const op of ops || []) {
@@ -86,8 +86,11 @@ function stepsOfOps(rowId, ops) {
 }
 
 // ── commitPlan's hooks (runtime.js): onPlan before the first write, onLanded at each landed read-back ──────────────
-function hooksFor(row) {
+// `self`: the CALLER's ledger view (its owner's slot: rev 6 per-instance rows), when the ledger passes it — the closures below
+// run later inside commitPlan, outside any view, so they keep it rather than look a ledger up again
+function hooksFor(row, self) {
   if (!row?.id) return undefined
+  const led = self && typeof self.current === 'function' ? self : null
   const rowId = row.id
   const b = bufferOf(rowId)
   return {
@@ -135,7 +138,7 @@ function hooksFor(row) {
       }
       b.landings.push({
         seq: b.plan?.seq ?? b.seq, kind: kn, ref, group: String(safe(() => kind.groupOf?.(ref), null) ?? ref),
-        steps: stepsOfOps(rowId, item.ops), patch: item.patch ?? null, born: item.born ?? null, virtual: !!item.virtual,
+        steps: stepsOfOps(rowId, item.ops, led), patch: item.patch ?? null, born: item.born ?? null, virtual: !!item.virtual,
         effect, strays, identityOk, at: Date.now(),
       })
     }) },
@@ -261,9 +264,9 @@ export function templateOf(v) {
 
 // ON only (AUDIT rev 3: applying a verification to what the row SAYS is enforcement): a mismatch moves its step to
 // refused/verify-mismatch. In shadow the verifications are only RECORDED on the steps (the ledger annotates what verify returns).
-function enforce(row, vs) {
+function enforce(row, vs, self) {
   if (row?.mode !== 'on') return
-  const led = L()
+  const led = self && typeof self.assign === 'function' ? self : L()
   for (const v of vs) if (isMismatch(v)) led.assign(v.step, 'verify-mismatch')
 }
 
@@ -271,7 +274,7 @@ function enforce(row, vs) {
  * The registered verify(row, host) → Verification[]. Shadow: synchronous, a plain array (the ledger records it on the steps
  * and returns null to the hook site: no tick before the lock opens, AUDIT P1). On: a Promise, after one afterRender frame.
  */
-function verify(row, host) {
+function verify(row, host, self) {
   if (!row?.id) return null
   const b = buffers.get(row.id)
   buffers.delete(row.id)
@@ -279,7 +282,7 @@ function verify(row, host) {
   const run = () => {
     const t0 = now()
     const vs = verifyRow(row.mode === 'on' ? (peekRow() || row) : row, host, landings)
-    enforce(row, vs)
+    enforce(row, vs, self)
     count(row, vs, landings)
     if (census.rowUs.length < 20000) census.rowUs.push((b?.us || 0) + Math.round((now() - t0) * 1000))
     lastRun = { row: row.id, vs: vs.map(v => ({ ...v })), landings: landings.map(l => ({ kind: l.kind, checked: !!READERS[l.kind] && !!l.effect, aspects: Object.keys(l.effect || {}), strays: l.strays })) }
