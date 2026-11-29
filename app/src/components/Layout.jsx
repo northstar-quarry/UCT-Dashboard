@@ -158,11 +158,24 @@ export default function Layout({ children }) {
   // SECOND Tab stop, right after this one.
   const [skipSlot, setSkipSlot] = useState(null)
 
+  // the nav scrim follows the pointer over the sidebar nav: set on the element, no state, no re-render (a `:has(:hover)`
+  // over the whole shell made every change in the app re-check it). An `out` whose next target is outside the nav
+  // (or off the window) clears it.
+  const navScrimRef = useRef(null)
+  const markNavScrim = (e) => {
+    const el = navScrimRef.current
+    if (!el) return
+    const at = e.type === 'pointerover' ? e.target : e.relatedTarget
+    const inNav = !!(at && typeof at.closest === 'function' && at.closest('nav[data-testid="nav-sidebar"]'))
+    if (inNav) { if (!el.hasAttribute('data-nav-open')) el.setAttribute('data-nav-open', '') }
+    else if (el.hasAttribute('data-nav-open')) el.removeAttribute('data-nav-open')
+  }
+
   return (
     <SkipLinkSlotContext.Provider value={skipSlot}>
     <TickerHubProvider>
       <MoreSheetContext.Provider value={openMore}>
-        <div className={styles.shell}>
+        <div className={styles.shell} onPointerOver={markNavScrim} onPointerOut={markNavScrim}>
           {/* ⛔ FIRST in the shell, before the nav: the first Tab stop on every page. Hidden until
               it takes focus (Layout.module.css); a fixed, zero-size box, so it moves no layout.
               Rail: components/Layout.skipLink.test.jsx. */}
@@ -228,8 +241,8 @@ export default function Layout({ children }) {
             {/* Backdrop dim behind the desktop nav while it is hovered-open, so the
                 expanded rail reads as a DRAWER over the page (content clearly behind
                 it) instead of the panel edge "cutting off" the page title/content.
-                Driven purely by CSS `:has(nav:hover)` — see Layout.module.css. */}
-            <div className={styles.navScrim} aria-hidden="true" />
+                Marked `data-nav-open` by `markNavScrim` (no re-render) — see Layout.module.css. */}
+            <div ref={navScrimRef} className={styles.navScrim} aria-hidden="true" />
             {/* Spec §2 exception (a): on a touch viewport with the hub enabled,
                 the hub IS the corner (§2c) — Voice and Feedback fold into it
                 instead of floating separately. Only the MOUNT CONDITION
