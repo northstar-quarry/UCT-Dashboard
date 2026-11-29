@@ -5,7 +5,7 @@
 // /api/bars, as before.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
-import { createNetwork, barsHistoryUrl } from './network'
+import { createNetwork, barsHistoryUrl, HISTORY_URL_REV } from './network'
 import { keyOf } from './types'
 import { dateCoverFor, dateCoverMaxFor, fullBarsFor } from '../../utils/barsBackfill'
 // the D tail's default first page (a warm's: no cover asked; review of #2934, B1)
@@ -69,7 +69,7 @@ describe('BarStore D/W/M split: tail from the origin, deep sealed history from t
     w.net.fetchOnce(w.key, { depth: w.depth })
     await vi.advanceTimersByTimeAsync(50)
     expect(tailBars(w)).toEqual([FIRST_PAINT_BARS])
-    expect(histCalls(w)).toEqual([`/api/bars-history/SIM?tf=D&bars=${fullBarsFor('D')}&d=2026-11-09`])
+    expect(histCalls(w)).toEqual([`/api/bars-history/SIM?tf=D&bars=${fullBarsFor('D')}&d=2026-11-09&r=${HISTORY_URL_REV}`])
     const s = w.registry.getSnapshot(w.key)
     expect(s.depth).toBe(3000)                          // every sealed bar, once (today is the developing bar)
     expect(new Date(s.bars.at(-1).t * 1000).toISOString().slice(0, 10)).toBe('2026-11-09')
@@ -100,7 +100,7 @@ describe('BarStore D/W/M split: tail from the origin, deep sealed history from t
     w.net.fetchOnce(w.key, { depth: w.depth, cover: 1400 })
     await vi.advanceTimersByTimeAsync(50)
     expect(tailBars(w)).toEqual([EDGE_TAIL_BARS])
-    expect(histCalls(w)).toEqual([`/api/bars-history/SIM?tf=D&bars=${fullBarsFor('D')}&d=2026-11-09`])
+    expect(histCalls(w)).toEqual([`/api/bars-history/SIM?tf=D&bars=${fullBarsFor('D')}&d=2026-11-09&r=${HISTORY_URL_REV}`])
     expect(w.registry.getSnapshot(w.key).depth).toBe(3000)
   })
 
@@ -603,8 +603,8 @@ describe('BarStore D/W/M split: tail from the origin, deep sealed history from t
   })
 
   it('the history URL is the one the legacy chart builds (same cache object at the edge)', () => {
-    expect(barsHistoryUrl('BRK.B', 'D', '2026-11-09')).toBe(`/api/bars-history/BRK.B?tf=D&bars=${fullBarsFor('D')}&d=2026-11-09`)
-    expect(barsHistoryUrl('A B', 'W')).toBe(`/api/bars-history/A%20B?tf=W&bars=${fullBarsFor('W')}`)
+    expect(barsHistoryUrl('BRK.B', 'D', '2026-11-09')).toBe(`/api/bars-history/BRK.B?tf=D&bars=${fullBarsFor('D')}&d=2026-11-09&r=${HISTORY_URL_REV}`)
+    expect(barsHistoryUrl('A B', 'W')).toBe(`/api/bars-history/A%20B?tf=W&bars=${fullBarsFor('W')}&r=${HISTORY_URL_REV}`)
   })
 
   it('asked once per key: later polls and asks do not repeat it', async () => {
@@ -704,7 +704,7 @@ describe('BarStore D/W/M split: tail from the origin, deep sealed history from t
     const w = world({ tailLast: '2026-11-05' })
     w.net.fetchOnce(w.key, { depth: w.depth })
     await vi.advanceTimersByTimeAsync(50)
-    expect(histCalls(w)).toEqual([`/api/bars-history/SIM?tf=D&bars=${fullBarsFor('D')}&d=2026-11-09`])
+    expect(histCalls(w)).toEqual([`/api/bars-history/SIM?tf=D&bars=${fullBarsFor('D')}&d=2026-11-09&r=${HISTORY_URL_REV}`])
   })
 
   it('a primed history is taken by the job: one request, and the join is the same as asking it after the tail', async () => {

@@ -91,7 +91,7 @@ on:
         required: false
         default: ''
       cpu_profile:
-        description: "switch indices to CPU-profile in every selected pass (e.g. 3,4,5 = a typed pass's three re-opens); empty = none. Each profile is a .cpuprofile in the pass's artifact"
+        description: "switch indices to CPU-profile in every selected pass (e.g. 3,4,5 = a typed pass's three re-opens); empty = none. Each profile is a .cpuprofile in the pass's artifact. boot = a trace of each pass's FIRST /charts document (<name>.boot.trace.json + out.boot); boot+first = the same as a FIRST-EVER visit (every pass is a returning member by default: rig.mjs --signed-in-hint)"
         required: false
         default: ''
         type: string
@@ -236,6 +236,7 @@ jobs:
           python scripts/proofs/speed-rig/lane.py --self-check
           node scripts/proofs/speed-rig/rig_dates.mjs --self-check
           node scripts/proofs/speed-rig/paint_read_check.mjs --self-check
+          node scripts/proofs/speed-rig/hidden_layer.mjs --self-check
           python scripts/proofs/speed-rig/vite_env.py --self-check
           python scripts/proofs/speed-rig/build_candidate.py --self-check
       - name: Plan (and record the tickers in the shared ledger)

@@ -1,0 +1,575 @@
+{
+ "_about": "H-a parity: scan/unknowns.py and capabilities/scanUnknowns.js must agree on every row. Run by tests/test_uct_agent_scan_null_keep.py and app/src/agent/agentScanNullKeep.test.jsx. \"__inf__\" stands for an infinite bound (JSON has none). Note sentences: the server adds a final period.",
+ "plans": [
+  {
+   "name": "gt N excludes N itself: complement is lte N",
+   "spec": {
+    "filters": [
+     {
+      "key": "days_to_earnings",
+      "op": "gt",
+      "min": 5
+     }
+    ]
+   },
+   "logic_on": true,
+   "expect": {
+    "mode": "kept",
+    "filters": [],
+    "logic": {
+     "none": [
+      {
+       "key": "days_to_earnings",
+       "op": "lte",
+       "max": 5
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "gte N keeps N: complement is lt N",
+   "spec": {
+    "filters": [
+     {
+      "key": "days_to_earnings",
+      "op": "gte",
+      "min": 5
+     }
+    ]
+   },
+   "logic_on": true,
+   "expect": {
+    "mode": "kept",
+    "filters": [],
+    "logic": {
+     "none": [
+      {
+       "key": "days_to_earnings",
+       "op": "lt",
+       "max": 5
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "gt 0 is an exclusion (reporting today)",
+   "spec": {
+    "filters": [
+     {
+      "key": "days_to_earnings",
+      "op": "gt",
+      "min": 0
+     }
+    ]
+   },
+   "logic_on": true,
+   "expect": {
+    "mode": "kept",
+    "filters": [],
+    "logic": {
+     "none": [
+      {
+       "key": "days_to_earnings",
+       "op": "lte",
+       "max": 0
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "gte 0 is an inclusion",
+   "spec": {
+    "filters": [
+     {
+      "key": "days_to_earnings",
+      "op": "gte",
+      "min": 0
+     }
+    ]
+   },
+   "logic_on": true,
+   "expect": null
+  },
+  {
+   "name": "between is an inclusion",
+   "spec": {
+    "filters": [
+     {
+      "key": "days_to_earnings",
+      "op": "between",
+      "min": 0,
+      "max": 5
+     }
+    ]
+   },
+   "logic_on": true,
+   "expect": null
+  },
+  {
+   "name": "a non-finite bound is not an exclusion on either path",
+   "spec": {
+    "filters": [
+     {
+      "key": "days_to_earnings",
+      "op": "gt",
+      "min": "__inf__"
+     }
+    ]
+   },
+   "logic_on": true,
+   "expect": null
+  },
+  {
+   "name": "other fields are never touched",
+   "spec": {
+    "filters": [
+     {
+      "key": "price",
+      "op": "gt",
+      "min": 5
+     }
+    ]
+   },
+   "logic_on": true,
+   "expect": null
+  },
+  {
+   "name": "grouped criteria off: dropped, said as off",
+   "spec": {
+    "filters": [
+     {
+      "key": "days_to_earnings",
+      "op": "gt",
+      "min": 7
+     }
+    ]
+   },
+   "logic_on": false,
+   "expect": {
+    "mode": "dropped",
+    "why": "off"
+   }
+  },
+  {
+   "name": "flag not reported: dropped, said as unknown",
+   "spec": {
+    "filters": [
+     {
+      "key": "days_to_earnings",
+      "op": "gt",
+      "min": 7
+     }
+    ]
+   },
+   "logic_on": null,
+   "expect": {
+    "mode": "dropped",
+    "why": "unknown"
+   }
+  },
+  {
+   "name": "a root all is appended to, no new level",
+   "spec": {
+    "filters": [
+     {
+      "key": "days_to_earnings",
+      "op": "gt",
+      "min": 7
+     }
+    ],
+    "logic": {
+     "all": [
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 1
+      }
+     ]
+    }
+   },
+   "logic_on": true,
+   "expect": {
+    "mode": "kept",
+    "filters": [],
+    "logic": {
+     "all": [
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 1
+      },
+      {
+       "none": [
+        {
+         "key": "days_to_earnings",
+         "op": "lte",
+         "max": 7
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a root any is wrapped in a new all",
+   "spec": {
+    "filters": [
+     {
+      "key": "days_to_earnings",
+      "op": "gt",
+      "min": 7
+     }
+    ],
+    "logic": {
+     "any": [
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 1
+      }
+     ]
+    }
+   },
+   "logic_on": true,
+   "expect": {
+    "mode": "kept",
+    "filters": [],
+    "logic": {
+     "all": [
+      {
+       "any": [
+        {
+         "key": "price",
+         "op": "gt",
+         "min": 1
+        }
+       ]
+      },
+      {
+       "none": [
+        {
+         "key": "days_to_earnings",
+         "op": "lte",
+         "max": 7
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "depth-4 tree under a root all still fits",
+   "spec": {
+    "filters": [
+     {
+      "key": "days_to_earnings",
+      "op": "gt",
+      "min": 7
+     }
+    ],
+    "logic": {
+     "all": [
+      {
+       "any": [
+        {
+         "all": [
+          {
+           "key": "price",
+           "op": "gt",
+           "min": 1
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "logic_on": true,
+   "expect": {
+    "mode": "kept",
+    "filters": [],
+    "logic": {
+     "all": [
+      {
+       "any": [
+        {
+         "all": [
+          {
+           "key": "price",
+           "op": "gt",
+           "min": 1
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "none": [
+        {
+         "key": "days_to_earnings",
+         "op": "lte",
+         "max": 7
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "depth-4 tree under a root any: no room, dropped as limit",
+   "spec": {
+    "filters": [
+     {
+      "key": "days_to_earnings",
+      "op": "gt",
+      "min": 7
+     }
+    ],
+    "logic": {
+     "any": [
+      {
+       "all": [
+        {
+         "any": [
+          {
+           "key": "price",
+           "op": "gt",
+           "min": 1
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "logic_on": true,
+   "expect": {
+    "mode": "dropped",
+    "why": "limit"
+   }
+  },
+  {
+   "name": "25-leaf tree: no room, dropped as limit",
+   "spec": {
+    "filters": [
+     {
+      "key": "days_to_earnings",
+      "op": "gt",
+      "min": 7
+     }
+    ],
+    "logic": {
+     "all": [
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 0
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 1
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 2
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 3
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 4
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 5
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 6
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 7
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 8
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 9
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 10
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 11
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 12
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 13
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 14
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 15
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 16
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 17
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 18
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 19
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 20
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 21
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 22
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 23
+      },
+      {
+       "key": "price",
+       "op": "gt",
+       "min": 24
+      }
+     ]
+    }
+   },
+   "logic_on": true,
+   "expect": {
+    "mode": "dropped",
+    "why": "limit"
+   }
+  }
+ ],
+ "notes": [
+  {
+   "plan": {
+    "mode": "kept"
+   },
+   "counts": {
+    "days_to_earnings": 12
+   },
+   "expect": [
+    "12 stocks with no known earnings date were kept: the exclusion removes only stocks whose date is known"
+   ]
+  },
+  {
+   "plan": {
+    "mode": "kept"
+   },
+   "counts": {
+    "days_to_earnings": 1
+   },
+   "expect": [
+    "1 stock with no known earnings date was kept: the exclusion removes only stocks whose date is known"
+   ]
+  },
+  {
+   "plan": {
+    "mode": "kept"
+   },
+   "counts": {
+    "days_to_earnings": 0
+   },
+   "expect": []
+  },
+  {
+   "plan": {
+    "mode": "dropped",
+    "why": "off"
+   },
+   "counts": {
+    "days_to_earnings": 3
+   },
+   "expect": [
+    "3 stocks with no known earnings date were left out: keeping them needs the Screener's grouped criteria, which are off on this server"
+   ]
+  },
+  {
+   "plan": {
+    "mode": "dropped",
+    "why": "unknown"
+   },
+   "counts": {
+    "days_to_earnings": 3
+   },
+   "expect": [
+    "3 stocks with no known earnings date were left out: keeping them needs the Screener's grouped criteria, and this server did not say whether they are on"
+   ]
+  },
+  {
+   "plan": {
+    "mode": "dropped",
+    "why": "limit"
+   },
+   "counts": {
+    "days_to_earnings": 1200
+   },
+   "expect": [
+    "1,200 stocks with no known earnings date were left out: keeping them needs one more grouped criterion, and this screen's groups are already at the Screener's limit"
+   ]
+  }
+ ]
+}
