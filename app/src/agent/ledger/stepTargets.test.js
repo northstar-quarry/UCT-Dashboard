@@ -163,6 +163,21 @@ describe('derived steps (source 5) and clause spans', () => {
     const same = () => [tf('c9', 'W')]
     expect(deriveSteps(m, [tf('c0', 'W')], same).unmapped).toHaveLength(1)    // both clauses read it alike: never guessed
   })
+  // (NL corpus 11-29, finding 2) the ONLY reader of the action disagrees on its args while another clause read nothing → unmapped
+  for (const m of ['hey can you hour for MSFT; switch this to 1w', 'hey can you MSFT to weekly please and 1h on the left one', 'switch this to 1w; hey can you hour for MSFT']) {
+    it(`an op only a disagreeing reader could own, beside an unread clause, is unmapped — "${m}"`, () => {
+      const deictic = m.split(/; | and /).find(c => /this|left/.test(c))
+      const tfRead = /1w|weekly/.test(deictic) ? 'W' : '60'
+      const tfOther = tfRead === 'W' ? '60' : 'W'
+      const read = (t) => (/this|left/.test(t) ? [tf('c0', tfRead)] : [])
+      const d = deriveSteps(m, [tf('c1', tfOther), tf('c0', tfRead)], read)
+      expect(d.unmapped).toEqual([tf('c1', tfOther)])                       // not forced onto the clause that reads other args
+      expect(d.steps.flatMap(s => s.ops)).toEqual([tf('c0', tfRead)])       // the agreeing op is still placed
+      // with no clause unread, the disagreeing op still goes to its only reader (unchanged)
+      const both = (t) => (/this|left/.test(t) ? [tf('c0', tfRead)] : [{ action: 'chart.setSymbol', target: 'c1', args: {} }])
+      expect(deriveSteps(m, [tf('c1', tfOther)], both).unmapped).toEqual([])
+    })
+  }
 })
 
 // ── AUDIT's conditions on the antecedent-before-click deviation (11-29): GENERATED over boards × the clicked chart, the click
