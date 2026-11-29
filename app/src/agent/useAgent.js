@@ -56,6 +56,9 @@ import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutpu
 // The hook list is frozen by PR1 (C:/w/M1-HOOKS.md; the hook census reads it from this file's AST).
 import { ledgerFor, ledgerEntry as ledgerEntryOf } from './ledger/ledger'
 import { compoundSeeds, stepPlanSeeds, followUpSeeds, notDoneSeeds, wholeSeeds } from './ledger/seeds'
+// M1 PR2a: the per-step target check registers itself with the ledger (shadow only: it fills step.targets and counts verdicts)
+import './ledger/targetCheck'
+import { inheritStep } from './ledger/inherit'
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
 import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid } from './ledger/accountingRun.js'
 import { buildContext, refreshContext, manifestFor, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
@@ -660,7 +663,7 @@ function landDeferred(ops, created, names, approved = false) {
   const followNote = made.length
     ? `${made.map(([, n]) => `“${n}”`).join(' and ')} ${made.length === 1 ? 'was' : 'were'} still created and filled — say “open ${made[0][1]}” to try again.`
     : null
-  return ops.map(o => ({
+  return ops.map(o => inheritStep({
     action: o.action, target: realTarget(o),
     args: Object.fromEntries(Object.entries(o.args || {}).map(([k, v]) => [k, real(v)])),
     pendingLists, followNote,
@@ -668,7 +671,7 @@ function landDeferred(ops, created, names, approved = false) {
     // a step that was ON the card the member approved runs as approved (re-validated, never re-asked). Not saving over the open
     // layout: that replaces its saved copy with no Undo, and what was on the card was the board before this request changed it
     ...(approved && o.action !== 'layout.saveCurrent' ? { approvedStep: true } : {}),
-  }))
+  }, [o]))
 }
 
 // ⛔ A RECEIPT CLAIMS ONLY WHAT IS PROVEN. A change to the board is on screen the moment it
@@ -2532,6 +2535,12 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           return { failed: true, ask: { text: TARGET_CHECK_FAILED } }        // ⛔ fail closed: an unread check never writes
         }
       },
+      // ⭐ M1 PR2a: the PER-STEP target check (ledger/stepTargets.js), run AFTER every rail above (T0 first). Shadow: it fills
+      // step.targets and counts T1 / T2 / T3 — and returns null (the verdict is returned only under `on`, unreachable: S9)
+      steps: (ops, extra = {}) => {
+        const verdict = L().checkTargets(ops, { host, typed: text, pickedRefs, subjectAt: subject(), ...extra })
+        return verdict
+      },
     }
   }
   // ⛔ G1/G2 (AUDIT 11-23): THE GATE IN FRONT OF EVERY NLM-1 INSTANT WRITE. NLM-1 reads a message the readers do not take as an
@@ -2593,6 +2602,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         const allNamedWritten = targetTickers(typed, live, new Map(), lexiconFor(host).words).every(t => shown.has(t))
         if (rest.length === tops.length || !allNamedWritten || (rest.length && (await rails.ticker(rest))?.ask)) return 'ticker'
       }
+      // M1 PR2a: the per-step check on an instant path would DECLINE (never ask); shadow: counted only
+      rails.steps(ops, { instant: true, path: 'fast', disposition: 'apply' })
       return null
     } catch { return 'failed' }                                          // ⛔ fail closed: an unread gate never writes instantly
   }
@@ -3906,6 +3917,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // NL-1: no wording-dependent approval shortcut — every indicator save shows its approval card
       const ops = nl1 ? withoutWordingApprovals(screenedOps) : screenedOps
       lastActionsRef.current = ops.map(o => o.action)
+      // M1 PR2a: the model seam — each step's ops on its own step's chart (T1–T3); shadow: counted, nothing asked or carded
+      // (read: each clause's own action + args, as the instant reader reads it — never its aiming: the target is what T1 judges)
+      rails.steps(ops, { disposition, path: 'model', read: (t) => { try { return fastParse(t, { host })?.ops || [] } catch { return [] } } })
       // ⭐ NL-1 CORRECTION ("no, I meant 15"): the Agent's previous change is reversed FIRST, through the
       // existing Undo — which refuses when the change is protected, on another board, or was modified since
       // (fingerprints). Only then does the corrected change run. If it cannot be reversed, nothing is undone

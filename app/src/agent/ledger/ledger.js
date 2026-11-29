@@ -30,6 +30,7 @@ const state = {
   depth: 0,            // nested opens (an entry inside an entry: a pending-task pick that calls send)
   rows: [],            // newest last, ≤ KEEP
   orphans: 0,          // pushes / records while NO row was open (the route census requires 0; AUDIT: 0 before any `on`)
+  targetChecks: null,  // PR2a: per-step target verdicts, counted for the shadow report (freshTargetChecks)
   afterAbandon: 0,     // events of an ABANDONED owner (unmounted mid-turn) whose row is no longer held (explained, not orphans)
   abandonedRows: 0,    // rows closed as abandoned (an owner unmounted, or a test ended, while the row was open)
   slot: null,          // the owner slot of the call in progress (views swap it in: see view())
@@ -40,6 +41,9 @@ const state = {
   lateTarget: null,    // the closed row a late event is appending to (this tick only)
   seq: 0,
 }
+const freshTargetChecks = () => ({ calls: 0, judged: 0, ok: 0, decline: 0, failed: 0, T1: {}, T2: {}, T3: {}, byPath: {} })
+state.targetChecks = freshTargetChecks()
+const copyChecks = (t) => ({ ...t, T1: { ...t.T1 }, T2: { ...t.T2 }, T3: { ...t.T3 }, byPath: { ...t.byPath } })
 const priv = new WeakMap()      // row → { current, executing, auto, entered, stopped, evidence, sig, side, t0, us }
 const texts = new Map()         // row id → the member's words (browser memory only; never exported, never sent)
 
@@ -521,7 +525,34 @@ const live = {
     ev.push({ src: 'accounting', kind, outcome: m.outcome, cause: m.cause, ...(m.saved === false ? { saved: false } : {}) })
   },
   // ── PR2–PR4: stubs (frozen names; each later PR implements its own, AUDIT-signed) ──
-  checkTargets() { return null },
+  // PR2a: the per-step target check (ledger/targetCheck.js registers it). It grounds each step's words, fills step.targets
+  // (content-free), counts T1 / T2 / T3 for the shadow report — and returns the verdict ONLY under `on` (unreachable, S9):
+  // in shadow it never changes what the member sees or what runs.
+  checkTargets(ops, ctx) {
+    const row = state.open
+    if (!row || !ext.targets?.check || !Array.isArray(ops) || !ops.length) return null
+    const own = (op) => { const t = tagOf(op); return t && t.row === row.id ? t.step : null }
+    let res = null
+    const cur = (() => { const c = priv.get(row).current; return Array.isArray(c) ? c[0] ?? null : c })()   // the step a loop entered
+    try { res = ext.targets.check(peekRow(), ops, ctx || {}, { words: texts.get(row.id) ?? '', stepOf: own, current: cur }) } catch { res = { failed: true } }
+    const tc = state.targetChecks
+    tc.calls += 1
+    if (!res || res.failed) { tc.failed += 1; return null }
+    const path = String(ctx?.path || 'none')
+    tc.byPath[path] = (tc.byPath[path] || 0) + 1
+    // derived steps (a legacy model plan with no step of its own): seeded under the whole-message step, their ops tagged
+    if (Array.isArray(res.derived) && res.derived.length) {
+      const ids = live.seed(res.derived.map(d => ({ kind: 'write', span: d.span, spanSource: 'derived' })))
+      res.derived.forEach((d, i) => { if (ids[i]) live.tag(d.ops || [], ids[i]); if (ids[i] && d.targets) live.annotate(ids[i], { targets: d.targets }) })
+    }
+    for (const [sid, targets] of res.targets || []) live.annotate(sid, { targets })
+    const h = res.hits || {}
+    if (res.judged) tc.judged += 1
+    for (const k of ['T1', 'T2', 'T3']) if (h[k]) { tc[k][h[k]] = (tc[k][h[k]] || 0) + 1 }
+    if (res.verdict?.ok) tc.ok += 1
+    if (res.verdict?.decline) tc.decline += 1
+    return row.mode === 'on' ? res.verdict ?? null : null
+  },
   canRun(step) { return ext.accounting?.canRun ? ext.accounting.canRun(peekRow(), step) ?? null : null },
   accounting() { return state.depth === 1 && ext.accounting?.accounting ? ext.accounting.accounting(peekRow()) ?? null : null },
   remainder(ctx) { return ext.accounting?.remainder ? ext.accounting.remainder(peekRow(), ctx, _wordsOf(state.open?.id)) ?? null : null },
@@ -544,7 +575,8 @@ const live = {
 // ── extension points for PR3 / PR4 (no edit of this file needed): registered implementations get the open row as
 // peekRow() exports it — settled first (finalize), content-free, a copy — and decide with their own logic; an outcome
 // they decide goes back through assign(step, kind). Nothing is registered in PR1: every one of these stays a stub.
-const ext = { accounting: null, verifier: null }
+const ext = { accounting: null, verifier: null, targets: null }
+export function registerTargets(impl) { ext.targets = impl || null }
 export function registerAccounting(impl) { ext.accounting = impl || null }
 export function registerVerifier(impl) { ext.verifier = impl || null }
 /** The open row, settled now (its steps' outcomes as they stand), exported (no words, no private state); null when none. */
@@ -637,14 +669,14 @@ export function ledgerEntry(entry, fn, { busy = null, voidReturn = false, owner 
 // ── census access (tests, the shadow report, the harness) ────────────────────────────────────────────────────────
 export function ledgerCensus() {
   return { orphans: state.orphans, orphanKinds: { ...state.orphanKinds }, unmapped: state.unmapped, annotateDropped: state.annotateDropped, timings: [...state.timings],
-    afterAbandon: state.afterAbandon, abandonedRows: state.abandonedRows, open: anyOpen(), rows: state.rows.map(exportRow) }
+    afterAbandon: state.afterAbandon, abandonedRows: state.abandonedRows, targetChecks: copyChecks(state.targetChecks), open: anyOpen(), rows: state.rows.map(exportRow) }
 }
 export function _resetLedger() {
   // a row still open (its owner never unmounted) is closed as abandoned first; owners keep their abandoned mark, so what their
   // turns still say after the reset is counted as afterAbandon, never as an orphan
   for (const [owner, sl] of slots) if (sl.open) view(owner).abandon()
   for (const [owner, sl] of slots) if (!sl.abandoned) slots.delete(owner)
-  state.afterAbandon = 0; state.abandonedRows = 0
+  state.afterAbandon = 0; state.abandonedRows = 0; state.targetChecks = freshTargetChecks()
   state.open = null; state.depth = 0; state.rows = []; state.orphans = 0; state.orphanKinds = {}; state.unmapped = 0; state.annotateDropped = 0; state.timings = []; state.lateTarget = null
   texts.clear()
 }

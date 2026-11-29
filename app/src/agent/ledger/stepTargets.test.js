@@ -154,3 +154,44 @@ describe('derived steps (source 5) and clause spans', () => {
     expect(deriveSteps(m, [tf('c0', 'W')], same).unmapped).toHaveLength(1)    // both clauses read it alike: never guessed
   })
 })
+
+// ── AUDIT's conditions on the antecedent-before-click deviation (11-29): GENERATED over boards × the clicked chart, the click
+// always on a chart OTHER than the one the antecedent would give ──
+describe('the in-message antecedent vs the click (AUDIT conditions a–e), generated', () => {
+  const steps = (m, parts) => parts.map(([words, extra], i) => ({ id: `s${i + 1}`, span: span(m, words), spanSource: 'compound', ops: [], ...(extra || {}) }))
+  const ground = (m, parts, live, sel) => checkSteps(steps(m, parts), { message: m, live, sel, disposition: 'apply' }, { writtenOf: () => new Set() }).grounded
+  for (const [bname, live] of [['two', TWO], ['four', FOUR]]) {
+    for (const sel of live.map(c => c.ref)) {
+      it(`${bname} · click on ${sel}: (a) a single earlier create, then "it" → the created chart`, () => {
+        const m = 'add a chart for MSFT and put RSI on it'
+        const gr = ground(m, [['add a chart for MSFT', { creates: 'new1' }], ['put RSI on it']], live, sel)
+        expect(gr.get('s2').map(t => `${t.method}:${t.ref}`)).toEqual(['pronoun:new1'])
+      })
+      it(`${bname} · click on ${sel}: (b) no earlier step, then "it" → the click`, () => {
+        const m = 'put RSI on it'
+        expect(ground(m, [['put RSI on it']], live, sel).get('s1').map(t => `${t.method}:${t.ref}`)).toEqual([`click:${sel}`])
+      })
+      it(`${bname} · click on ${sel}: (c) an earlier step naming TWO charts, then "it" → falls through (the click), never a pick`, () => {
+        const others = live.filter(c => c.ref !== sel)
+        if (others.length < 2) return
+        const [x, y] = others
+        const m = `make the ${x.symbol} and ${y.symbol} charts weekly and put RSI on it`
+        const gr = ground(m, [[`make the ${x.symbol} and ${y.symbol} charts weekly`], ['put RSI on it']], live, sel)
+        expect(gr.get('s1').map(t => t.ref).sort()).toEqual([x.ref, y.ref].sort())
+        expect(gr.get('s2').map(t => `${t.method}:${t.ref}`)).toEqual([`click:${sel}`])
+      })
+      it(`${bname} · click on ${sel}: (d) a LATER step's chart is never an antecedent`, () => {
+        const m = 'put RSI on it and add a chart for AMD'
+        const gr = ground(m, [['put RSI on it'], ['add a chart for AMD', { creates: 'new1' }]], live, sel)
+        expect(gr.get('s1').map(t => `${t.method}:${t.ref}`)).toEqual([`click:${sel}`])
+      })
+      for (const pointer of ['put RSI on this one', 'put RSI on the one I clicked']) {
+        it(`${bname} · click on ${sel}: (e) "${pointer}" after a create → the click (pointsAtClick)`, () => {
+          const m = `add a chart for MSFT and ${pointer}`
+          const gr = ground(m, [['add a chart for MSFT', { creates: 'new1' }], [pointer]], live, sel)
+          expect(gr.get('s2').map(t => `${t.method}:${t.ref}`)).toEqual([`click:${sel}`])
+        })
+      }
+    }
+  }
+})

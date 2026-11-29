@@ -15,7 +15,8 @@
 // unreachable, S9; the verdicts are recorded for the shadow report). Never throws: a surprise is { card } under `on`, and is
 // only recorded under shadow (design §1.3 "a check that throws").
 
-import { chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet } from '../deixis'
+import { chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet, chartRefOf } from '../deixis'
+import { getCapability, getTargetKind } from '../capabilities'
 import { excludedCharts } from '../spatialCheck'
 import { CLAUSE_SEP } from '../compound'
 
@@ -41,17 +42,18 @@ export function groundSpan(span, ctx = {}) {
     }
     const named = chartsNamedBy(changeWordsOf(text), live, sel)
     if (named.size) return [...named].map(r => ref('chart', r, 'named'))
-    // a pronoun naming an EARLIER STEP of this request ("…add a chart for AMD and put RSI on it") is that step's chart — the words'
-    // own antecedent outranks the click; the click outranks the conversation's memory (S6)
+    // (AUDIT-accepted deviation, 11-29, with its conditions) an explicit pointer at the click ("this one", "the one I clicked")
+    // is the click; otherwise a pronoun's antecedent IN THIS MESSAGE outranks the click — ONLY the step right before the
+    // pronoun's clause, and ONLY when that step grounds to EXACTLY ONE chart (or one placeholder of a chart it creates). 0 or 2+
+    // fall through to the click / subject / set chain: never a pick among them. The click outranks the conversation's memory (S6).
+    if (sel && pointsAtClick(text) && !wordsNameASet(text)) return [ref('chart', sel, 'click')]
     const anaphor = ANAPHOR.test(text)
     if (anaphor) {
-      const prior = [...(ctx.before?.entries?.() || [])].flatMap(([sid, ts]) => ts.filter(t => t.ref && t.method !== 'unresolved').map(t => ({ ...t, from: sid })))
-      if (prior.length) {
-        const last = prior[prior.length - 1]
-        return [ref('chart', last.ref, 'pronoun', { antecedent: { step: last.from } })]
-      }
+      const prev = [...(ctx.before?.entries?.() || [])].pop()
+      const one = prev ? prev[1].filter(t => t.ref && t.method !== 'unresolved') : []
+      if (one.length === 1) return [ref('chart', one[0].ref, 'pronoun', { antecedent: { step: prev[0] } })]
     }
-    if (sel && (pointsAtClick(text) || !CHART_WORD.test(text)) && !wordsNameASet(text)) return [ref('chart', sel, 'click')]
+    if (sel && !CHART_WORD.test(text) && !wordsNameASet(text)) return [ref('chart', sel, 'click')]
     if (anaphor && ctx.subject && live.some(c => c.ref === ctx.subject)) return [ref('chart', ctx.subject, 'pronoun', { antecedent: { memory: 'subject' } })]
     if (wordsNameASet(text)) {
       const ex = (() => { try { return excludedCharts(message, live, sel, { subject: ctx.subject || null }) } catch { return new Set() } })()
@@ -85,7 +87,8 @@ export function segmentSpans(message) {
 /**
  * Derived steps (design M1-D7 source 5) for a plan with no step tags: each clause span read by the panel's own step reader
  * (`read(text) → ops`) and each plan op given to the clause whose reading has the same action — the same target or args break a
- * tie. An op no clause claims, or one two clauses claim alike, is UNMAPPED (never guessed). → { steps: [{ span, ops }], unmapped }
+ * tie (in that order: the target is what T1 judges). An op no clause claims, or one two clauses claim alike, is UNMAPPED (never
+ * guessed). → { steps: [{ span, ops }], unmapped }
  */
 export function deriveSteps(message, ops, read) {
   const spans = segmentSpans(message)
@@ -93,9 +96,11 @@ export function deriveSteps(message, ops, read) {
   const unmapped = []
   for (const op of ops || []) {
     const by = (pred) => steps.filter(st => st.reads.some(r => r?.action === op?.action && pred(r)))
+    // ⛔ the ARGS break a tie first — never the target: the target is what T1 judges, so matching by it would hand a crossed op
+    // to the clause whose chart it (wrongly) writes and hide the crossing. The target only breaks a tie the args cannot.
     let hits = by(() => true)
-    if (hits.length > 1) hits = by(r => r.target && r.target === op.target).length ? by(r => r.target && r.target === op.target) : hits
     if (hits.length > 1) { const j = JSON.stringify(op?.args ?? null); const h = by(r => JSON.stringify(r.args ?? null) === j); if (h.length) hits = h }
+    if (hits.length > 1) { const h = by(r => r.target && r.target === op.target); if (h.length) hits = h }
     if (hits.length === 1) hits[0].ops.push(op)
     else unmapped.push(op)
   }
@@ -120,7 +125,11 @@ export function checkSteps(steps, ctx, { writtenOf, recheck = null, messageSegme
   const grounded = new Map()
   const hits = { T1: null, T2: null, T3: null }
   try {
-    for (const st of steps || []) grounded.set(st.id, groundSpan(st.span, { ...ctx, before: new Map(grounded) }))
+    for (const st of steps || []) {
+      const g0 = groundSpan(st.span, { ...ctx, before: new Map(grounded) })
+      // a step that CREATES a chart (its op's alias, `creates`) is about that new chart: its placeholder ref (method 'created')
+      grounded.set(st.id, st.creates && unresolvedOnly(g0) ? [ref('chart', String(st.creates), 'created')] : g0)
+    }
     const instant = !!ctx.instant
     const propose = ctx.disposition === 'propose'
     const asCard = (rule, note) => ({ card: { note }, rule })
@@ -192,4 +201,20 @@ export function checkSteps(steps, ctx, { writtenOf, recheck = null, messageSegme
   } catch {
     return { verdict: { card: { note: 'I could not check which chart each part is for.' }, rule: 'T1' }, grounded, hits: { T1: 'error', T2: null, T3: null }, failed: true }
   }
+}
+
+/** The EXISTING charts a list of ops writes (useAgent's chartsWrittenOn, here for the ledger): an op on a chart a step is about
+ *  to create has none yet. Never throws. */
+export function writtenOn(host, ops) {
+  const out = new Set()
+  for (const o of ops || []) {
+    try {
+      const cap = getCapability(o?.action)
+      const k = cap && !cap.query ? getTargetKind(cap.target) : null
+      const snap = k ? (k.list(host) || []).find(x => x.ref === o.target) : null
+      const c = snap ? chartRefOf(k, snap) : null
+      if (c) out.add(c)
+    } catch { /* not a chart write */ }
+  }
+  return out
 }
