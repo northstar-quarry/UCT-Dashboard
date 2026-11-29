@@ -41,6 +41,9 @@ CAUSES = ("applied", "noop", "answered", "undone", "question", "card", "pick", "
 TOP_KEYS = ("v", "mode", "entry", "paths", "steps", "outcomes", "causes", "kinds", "unsaved", "final", "census", "ms")
 CENSUS_KEYS = ("pushes", "records", "unattributed", "late")
 MS_KEYS = ("elapsed", "output", "ledger_us")
+OPTIONAL_KEYS = ("verify",)                 # rev 3 (PR4): absent unless a step carried a verification
+VERIFY_KEYS = ("verified", "mismatch", "superseded", "unverifiable", "not_saved", "visible_ms", "verified_ms")
+_VERIFY_COUNTS = VERIFY_KEYS[:5]
 COUNT_MAX = 1_000_000
 _KIND_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789()-")
 
@@ -100,7 +103,7 @@ def _counts(d: Any, keys_ok) -> dict:
 
 def validate_stats(body: Any) -> dict:
     """The closed summary, or StatsError. Never returns a key the schema does not name."""
-    if not isinstance(body, dict) or set(body) != set(TOP_KEYS):
+    if not isinstance(body, dict) or not (set(TOP_KEYS) <= set(body) <= set(TOP_KEYS) | set(OPTIONAL_KEYS)):
         raise StatsError("the summary's keys")
     if body["v"] != 1 or body["mode"] not in ACCEPTED or body["entry"] not in ENTRIES or body["final"] not in FINALS:
         raise StatsError("an unknown enum")
@@ -116,7 +119,15 @@ def validate_stats(body: Any) -> dict:
     ms = body["ms"]
     if not isinstance(ms, dict) or set(ms) != set(MS_KEYS):
         raise StatsError("ms")
+    verify = None
+    if "verify" in body:
+        vb = body["verify"]
+        if not isinstance(vb, dict) or set(vb) != set(VERIFY_KEYS):
+            raise StatsError("verify")
+        verify = {k: _count(vb[k], 64) for k in _VERIFY_COUNTS}
+        verify.update({"visible_ms": _opt_ms(vb["visible_ms"], 3_600_000), "verified_ms": _opt_ms(vb["verified_ms"], 3_600_000)})
     return {
+        **({"verify": verify} if verify is not None else {}),
         "v": 1, "mode": body["mode"], "entry": body["entry"], "paths": list(paths),
         "steps": _count(body["steps"], 64),
         "outcomes": {k: _count(outcomes[k]) for k in OUTCOME_KEYS},

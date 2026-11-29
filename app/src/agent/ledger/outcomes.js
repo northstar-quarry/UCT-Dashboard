@@ -77,9 +77,10 @@ export const OUTCOME_MAP = Object.freeze({
   'step-refused': o('refused', 'rail'),
   'step-noop': o('done', 'noop'),
   'step-waits-card': o('asked', 'card'),
+  'verify-mismatch': o('refused', 'verify-mismatch'),     // PR4: a re-read that does not match (toward not-done)
 })
 /** The reserved accounting kinds (no record() call carries them; the kind census exempts exactly these). */
-export const ACCOUNTING_KINDS = Object.freeze(['dependency-stopped', 'step-refused', 'step-noop', 'step-waits-card'])
+export const ACCOUNTING_KINDS = Object.freeze(['dependency-stopped', 'step-refused', 'step-noop', 'step-waits-card', 'verify-mismatch'])
 
 /** What the server recorded for a model turn the browser does not record() (disposition → outcome). */
 export const ENVELOPE_MAP = Object.freeze({

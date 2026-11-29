@@ -148,6 +148,31 @@ def test_the_schema_is_closed(monkeypatch, bad):
     assert _client(OWNER).post("/api/agent/ledger", json=_stats(**bad)).status_code == 400
 
 
+def test_the_optional_verify_block_is_closed(monkeypatch):
+    _on(monkeypatch)
+    c = _client(OWNER)
+    good = {"verified": 1, "mismatch": 0, "superseded": 0, "unverifiable": 0, "not_saved": 0, "visible_ms": 40, "verified_ms": 90}
+    assert c.post("/api/agent/ledger", json=_stats(verify=good)).status_code == 200
+    assert c.post("/api/agent/ledger", json=_stats(verify={**good, "ref": "c0"})).status_code == 400
+    assert c.post("/api/agent/ledger", json=_stats(verify={**good, "verified": "1"})).status_code == 400
+    assert c.post("/api/agent/ledger", json=_stats(extra=1)).status_code == 400
+
+
+@pytest.mark.parametrize("bad", [
+    {"targets": [{"kind": "chart", "ref": "c0", "method": "named"}]},       # never targets in the stats (rev 3)
+    {"ref": "c0"}, {"method": "named"}, {"id": "t-1"}, {"step": "s1"},
+    {"verified": "1"}, {"mismatch": "NVDA"}, {"visible_ms": "40"}, {"verified_ms": "t"},
+    {"superseded": "1"}, {"superseded": 1.5}, {"superseded": -1}, {"superseded": True},
+])
+def test_rev3_the_verify_block_is_counts_only(monkeypatch, bad):
+    _on(monkeypatch)
+    good = {"verified": 1, "mismatch": 0, "superseded": 0, "unverifiable": 0, "not_saved": 0, "visible_ms": 40, "verified_ms": 90}
+    body = {**good, **bad}
+    assert _client(OWNER).post("/api/agent/ledger", json=_stats(verify=body)).status_code == 400
+    with pytest.raises(ls.StatsError):
+        ls.validate_stats(_stats(verify=body))
+
+
 def test_no_identifier_is_stored(monkeypatch):
     _on(monkeypatch)
     _client(OWNER).post("/api/agent/ledger", json=_stats(entry="door"))
@@ -180,7 +205,9 @@ def test_retention_purges_after_30_days(monkeypatch):
 
 def test_python_keys_mirror_the_browser_schema():
     st = SCHEMA["$defs"]["stats"]
-    assert set(st["required"]) == set(st["properties"]) == set(ls.TOP_KEYS)
+    assert set(st["required"]) == set(ls.TOP_KEYS)
+    assert set(st["properties"]) == set(ls.TOP_KEYS) | set(ls.OPTIONAL_KEYS)
+    assert set(st["properties"]["verify"]["required"]) == set(st["properties"]["verify"]["properties"]) == set(ls.VERIFY_KEYS)
     assert set(st["properties"]["outcomes"]["required"]) == set(ls.OUTCOME_KEYS)
     assert set(st["properties"]["census"]["required"]) == set(ls.CENSUS_KEYS)
     assert set(st["properties"]["ms"]["required"]) == set(ls.MS_KEYS)

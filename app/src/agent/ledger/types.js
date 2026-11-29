@@ -98,6 +98,9 @@
  * ── steps (PR1 seeds; PR2b adds the model source)
  * @property {(steps: StepSeed[], ops?: object[]) => StepId[]} seed   `ops` (optional): ops[i] belongs to steps[i] (tagged)
  * @property {(step: StepId | StepId[] | null) => void} enter   the step(s) a nested execute() runs for (the loops; the not-done lines)
+ * @property {(step: StepId, facts: { targets?: TargetRef[], verify?: Verification }) => void} annotate   PR2a / PR4: a step's
+ *   targets and verification, kept CONTENT-FREE on the row (targets: kind, ref id, method only — no quote text; verify: the
+ *   booleans / enums of Verification, never `data`). Anything else is dropped. Also what a registered verify() returns.
  * @property {(step: StepId, kind: string) => void} assign   PR3: an outcome the ACCOUNTING decides (an OUTCOME_MAP key, e.g. the reserved
  *   'dependency-stopped' | 'step-refused' | 'step-noop' | 'step-waits-card'). It joins the step's evidence and the worst still
  *   wins (AUDIT rev 2: only TOWARD not-done); 'step-noop' only on a step whose own recorded evidence is a noop
@@ -118,13 +121,15 @@
 export const LEDGER_METHODS = Object.freeze([
   'open', 'close', 'busy', 'rowId', 'late', 'clear',
   'onPush', 'onRecord', 'onEnvelope', 'onPath', 'note',
-  'seed', 'enter', 'tag', 'stepOf', 'current', 'assign',
+  'seed', 'enter', 'tag', 'stepOf', 'current', 'assign', 'annotate',
   'checkTargets', 'canRun', 'onLanded', 'commitHooks', 'verify', 'accounting', 'remainder',
 ])
 /** The methods later PRs implement; in PR1 they are stubs returning null (or undefined for the void ones). */
 export const LATER_METHODS = Object.freeze({ checkTargets: 'PR2a', canRun: 'PR3', accounting: 'PR3', remainder: 'PR3', onLanded: 'PR4', commitHooks: 'PR4', verify: 'PR4' })
 // (PR3 / PR4 implement theirs WITHOUT editing ledger.js: registerAccounting({ canRun, accounting, remainder }) and
-//  registerVerifier({ onLanded, commitHooks, verify }) — each receives the open row as peekRow() exports it, settled first)
+//  registerVerifier({ onLanded, commitHooks, verify, late? }) — each receives the open row as peekRow() exports it, settled first;
+//  late(row, event) receives the CLOSED row a late event lands on (event undefined = a chart fault, { kind: 'save-late', ok }
+//  = a late save), synchronously, and may return Verification[] which is recorded on that row)
 
 // ── (b) per-step intent and target (PR2a / PR2b) ────────────────────────────────────────────────────────────────────
 /**
