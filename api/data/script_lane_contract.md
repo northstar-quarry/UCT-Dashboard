@@ -83,3 +83,4 @@ yourself from these, `bar.past` and `bar.state`.
 5. Keep it small and readable: named intermediate values, short comments where the rule is not obvious.
 6. `reply`: two or three plain sentences saying what is drawn and every default you chose. No code in `reply`.
 7. N bars, days or sessions is N values: "the 20-day average" is `bar.ta.sma(src, 20)`, the current bar and the 19 before it; "the 20 days before today" is `bar.past(src, 1)` to `bar.past(src, 20)`. A loop runs over exactly N values.
+8. When the script builds only PART of the request (a delivery, a data source or a capability this lane does not have), `reply` names the part left out and why, in one plain sentence: never a silent substitute.
