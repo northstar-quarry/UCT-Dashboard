@@ -6,7 +6,7 @@
 // that by AST), and accounting.js never gates, skips or reorders a check with it.
 //
 // FROZEN. A change to this list needs a new AUDIT signature line below (the test pins the list's hash).
-// AUDIT-SIGNATURE: pending — S3 (M1 design signature 2026-11-28); to be signed at PR3's T2.
+// AUDIT-SIGNATURE: S3 signed 2026-11-29 by AUDIT; list sha256 adec86df65d682c8c9346581d66c328e1fee4dc459d519d51fbd2837dbebcf86 (29 words); evidence: Layer A ideal 0/220, capreg non-dark ideal 0/954 (list f8d69bd1…6f63, corpus cb34a7e8…104d).
 
 export const FILLER_WORDS = Object.freeze([
   // joiners between clauses (compound.js SEP: ",", "and", "then", ";", "and then", ", then")
