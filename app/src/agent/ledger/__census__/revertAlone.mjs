@@ -21,7 +21,7 @@ const MUTATIONS = [
 const results = []
 for (const m of MUTATIONS) {
   const orig = fs.readFileSync(m.file)
-  const src = orig.toString('utf8')
+  const src = orig.toString('utf8').replace(/\r\n/g, '\n')        // CRLF-proof (the anchors are LF); the original bytes are restored
   if (src.split(m.from).length !== 2) { results.push({ guard: m.guard, error: 'anchor not found exactly once' }); continue }
   fs.writeFileSync(m.file, src.replace(m.from, m.to))
   let out = ''

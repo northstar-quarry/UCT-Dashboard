@@ -9,7 +9,8 @@ import { OUTCOME_MAP, ACCOUNTING_KINDS } from '../outcomes'
 import { NOTE_KINDS } from '../types'
 
 const AGENT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const USE_AGENT = fs.readFileSync(path.join(AGENT, 'useAgent.js'), 'utf8')
+// (CRLF-proof: a Windows checkout with core.autocrlf=true has CRLF; the mutations below use LF anchors)
+const USE_AGENT = fs.readFileSync(path.join(AGENT, 'useAgent.js'), 'utf8').replace(/\r\n/g, '\n')
 
 describe('entry census — every member action opens one row', () => {
   it('the real useAgent.js passes', () => expect(entryCensus(USE_AGENT)).toEqual([]))
