@@ -48,6 +48,37 @@ describe('deployRetryFetch', () => {
     expect(s2.calls.length).toBe(1)
   })
 
+  it('going offline MID-ride (navigator.onLine turns false) stops the next retry', async () => {
+    let off = false
+    const { base, calls } = scripted(502)
+    const sleep = async () => { off = true }
+    const r = await makeRetryFetch(base, { origin: ORIGIN, sleep, now: () => 0, random: () => 0,
+      isOffline: () => off })('/api/x')
+    expect(r.status).toBe(502)
+    expect(calls.length).toBe(2)
+  })
+
+  it('a request that STARTS while the probe is out waits for it and asks once, after it', async () => {
+    let up = false
+    const log = []
+    const base = vi.fn(async (u) => { log.push([u, up]); return up ? res(200) : res(502) })
+    let release
+    const gate = new Promise((r) => { release = r })
+    let first = true
+    const sleep = async () => { if (first) { first = false; await gate } up = true }
+    const f = makeRetryFetch(base, { origin: ORIGIN, sleep, now: () => 0, random: () => 0 })
+    const pa = f('/api/a')
+    await new Promise((r) => setTimeout(r, 0))
+    await new Promise((r) => setTimeout(r, 0))
+    const pb = f('/api/b')                               // the probe (/api/a) is out, waiting
+    await new Promise((r) => setTimeout(r, 0))
+    expect(log.filter(([u]) => u === '/api/b').length).toBe(0)
+    release()
+    expect((await pa).status).toBe(200)
+    expect((await pb).status).toBe(200)
+    expect(log.filter(([u]) => u === '/api/b')).toEqual([['/api/b', true]])
+  })
+
   it('an `offline` event during the wait ends the ride at once', async () => {
     let fire = null
     const offline = { on: (fn) => { fire = fn }, off: () => { fire = null } }

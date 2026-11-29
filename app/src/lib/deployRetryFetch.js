@@ -8,8 +8,9 @@
 //     NETWORK_BUDGET_MS (a real outage or offline must reach the callers' own fallbacks quickly: the notebook offline
 //     layer, the device lake, AuthContext's transient state, lib/recovery.js). The caller's promise simply resolves later:
 //     the view stays as it is, no error state, no toast.
-//   * OFFLINE (`navigator.onLine === false`, or an `offline` event while waiting): no retry at all, the answer or the
-//     failure goes straight to the caller.
+//   * OFFLINE (`navigator.onLine === false` when a retry would start, or an `offline` event while waiting): no retry, the
+//     answer or the failure goes straight to the caller. (ONE check, in the probe's loop: it covers offline-from-the-start
+//     and offline-mid-ride alike.)
 //   * ONE PROBE PER PAGE (review of #3169, F2): the first request to fail becomes the page's probe and retries (full
 //     jitter on every delay, at most MAX_ATTEMPTS); every other request that fails, or starts, while the probe is out
 //     WAITS for it and then tries once more. N requests after a deploy cost one retrying request, not N, and members
@@ -143,7 +144,7 @@ export function makeRetryFetch(baseFetch, {
     const facts = disabled() ? null : requestFacts(input, init, origin)
     const [sendInput, sendInit] = stripOptOut(input, init)
     const send = () => baseFetch(sendInput, sendInit)
-    if (!isRetryable(facts, origin) || isOffline()) return send()
+    if (!isRetryable(facts, origin)) return send()
     if (probe) {                                       // the page is riding out a failure: wait for the probe
       await probe.catch(() => {})
       return send()
@@ -156,7 +157,7 @@ export function makeRetryFetch(baseFetch, {
       if (e && e.name === 'AbortError') throw e
       err = e
     }
-    if (!(err || shouldRetryResponse(resp)) || isOffline()) {
+    if (!(err || shouldRetryResponse(resp))) {
       if (err) throw err
       return resp
     }
