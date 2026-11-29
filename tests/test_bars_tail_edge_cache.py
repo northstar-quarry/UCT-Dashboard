@@ -24,6 +24,10 @@ TIER = ROOT / "api" / "bars_api_main.py"
 TAIL_JS = ROOT / "edge" / "bars-edge-router" / "tail.js"
 
 CHART_PARAMS = ["ticker", "tf", "bars", "since", "to", "warm", "session"]
+#: Re-judged 2026-11-29 (zero-network F, api/services/bars_tail_split.py): `after` and `split` only reshape the SAME
+#: computed answer (drop rows at or before `after`, add `complete_t`). They are URL parameters, not identity, and they
+#: never reach `serve_bars_http` (the answer is computed from CHART_PARAMS alone; rail below).
+SPLIT_PARAMS = ["after", "split"]
 IDENTITY_CALLS = {"Cookie", "Header", "Depends", "Security"}
 IDENTITY_TYPES = {"Request", "HTTPConnection", "WebSocket"}
 
@@ -72,7 +76,7 @@ def _identity_problems(fn: ast.FunctionDef, dec: ast.Call) -> list[str]:
 def test_the_tier_bars_route_takes_no_identity_input():
     fn, dec = _bars_route(ast.parse(TIER.read_text(encoding="utf-8")))
     names = [a.arg for a in fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs]
-    assert names == CHART_PARAMS, f"bars_route parameters changed: {names}; re-judge the edge's shared tail"
+    assert names == CHART_PARAMS + SPLIT_PARAMS, f"bars_route parameters changed: {names}; re-judge the edge's shared tail"
     assert _identity_problems(fn, dec) == []
 
 
@@ -82,6 +86,15 @@ def test_the_tier_bars_route_answers_with_only_those_parameters():
     assert len(calls) == 1
     used = {n.id for n in ast.walk(calls[0]) if isinstance(n, ast.Name)} - {"serve_bars_http"}
     assert used == set(CHART_PARAMS), used
+
+
+def test_the_split_parameters_reach_ONLY_the_split_post_processing():
+    fn, _dec = _bars_route(ast.parse(TIER.read_text(encoding="utf-8")))
+    for name in SPLIT_PARAMS:
+        users = [n for n in ast.walk(fn) if isinstance(n, ast.Call)
+                 and any(isinstance(x, ast.Name) and x.id == name for x in ast.walk(n))]
+        funcs = {getattr(c.func, "attr", getattr(c.func, "id", "")) for c in users}
+        assert funcs <= {"apply_to_response"}, (name, funcs)
 
 
 def test_every_parameter_the_edge_keys_on_is_one_the_tier_reads():
