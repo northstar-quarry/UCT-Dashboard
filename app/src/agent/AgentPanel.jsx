@@ -250,6 +250,18 @@ function Item({ it, agent, member, at, cont }) {
         </AgentSays>
       )
     }
+    case 'accounting':
+      // M1 PR3 (dark, ledger flag `on` only): the ONE line that says what each step of the request came to — done, waiting
+      // for you, not done, or not something UCT can do (ledger/accountingView.js: fixed templates, never model text)
+      if (!it.summary) return null
+      return (
+        <AgentSays at={at} cont={cont}>
+        <div className={`${styles.bubble} ${styles.cardBubble}`} data-testid="agent-accounting" role="status">
+          <div className={styles.receiptLines} data-testid="agent-accounting-summary">{it.summary}</div>
+          {it.lines?.length > 0 && <ul className={styles.lines} data-testid="agent-accounting-lines">{it.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>}
+        </div>
+        </AgentSays>
+      )
     case 'refusal':
     case 'error':
       if (!String(it.text || '').trim()) return null
