@@ -124,3 +124,21 @@ test("⛔ a head OLDER than 5 s is unknown, in the fold and in the reader (a sto
   clock.t = at + 6000;                                    // the head never advanced: the publisher stopped
   assert.equal(await r.contractOf(sym, tf), null);
 });
+
+test("the stamp carries the changed-from pair; a row from an older publisher reads it as unknown (null)", async () => {
+  const head = { v: 1, seq: 1, full_seq: 1, at_ms: 0 };
+  const objects = {
+    1: { v: 1, seq: 1, prev_seq: 0, kind: "full", at_ms: 0,
+         series: { "AAA:5": [9, 8, null, null, null, 1795300200, 7], "OLD:5": [9, 8, null, null, null] } },
+  };
+  const r = createContractReader({
+    fetchHead: async () => head, fetchObject: async (s) => objects[String(s)] || null, now: () => 0,
+  });
+  const a = await r.contractOf("AAA", "5");
+  assert.equal(a.history_changed_from, 1795300200);
+  assert.equal(a.history_changed_since, 7);
+  const old = await r.contractOf("OLD", "5");
+  assert.equal(old.history_changed_from, null);       // unknown, never "nothing changed"
+  assert.equal(old.history_changed_since, null);
+  assert.equal(old.rev, 9);
+});
