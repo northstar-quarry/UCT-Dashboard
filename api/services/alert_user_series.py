@@ -1906,6 +1906,10 @@ def _gate_lane(row: Mapping[str, Any]) -> dict:
     if is_runtime_document(definition):
         _gate_server_lane(row)
         return definition
+    # ⭐⭐ THE SCRIPT LANE (2026-11-29): a JavaScript indicator draws on the chart only, for now; refused by its own sentence
+    from api.services import script_definitions
+    if script_definitions.is_script(definition):
+        raise AdmissionRefused("lane", f"{row.get('def_id')!r}: {script_definitions.SERVER_LANE_REFUSAL}")
     if compute.get("kind") != "ast":
         raise AdmissionRefused(
             "lane",
