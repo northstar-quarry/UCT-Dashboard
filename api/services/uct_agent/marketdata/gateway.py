@@ -68,7 +68,8 @@ TURN_TTL_S = 600
 
 #: Modules whose `register(registry)` adds kinds. A missing module registers nothing.
 REGISTRARS = ("api.services.uct_agent.marketdata.kinds", "api.services.uct_agent.scan.kinds",
-              "api.services.uct_agent.knowledge.kinds")   # KN-1: every read also needs UCT_AGENT_KNOWLEDGE=1
+              "api.services.uct_agent.knowledge.kinds",   # KN-1: every read also needs UCT_AGENT_KNOWLEDGE=1
+              "api.services.uct_agent.study.kinds")       # S1: catalog.describe (schema only; UCT_AGENT_STUDY, admin)
 CATEGORIES = ("market", "scan", "knowledge")
 
 
