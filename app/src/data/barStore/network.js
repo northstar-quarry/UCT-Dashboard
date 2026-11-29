@@ -192,8 +192,13 @@ export function barsUrl(key, { bars, since = null, to = null, session = 'rth' } 
  * depth (`fullBarsFor`, fixed per tf) and `d`, the newest held bar before the current period. The
  * legacy chart (useLegacyChartBars) builds its history URL here too: one builder.
  */
+/** ⭐ (2026-11-29) THE HISTORY URL'S REVISION: a sealed answer is `immutable` for a year under its URL, so a serve-time
+ *  rule that changes old rows (`api/services/bars_fillers.py`: no-trade days dropped) reaches no browser or edge copy
+ *  until the URL changes. Raise it with such a rule, in BOTH builders (`api/services/history_prewarm.py::URL_REV`;
+ *  `tests/test_history_url_rev_parity.py` holds them equal). The server ignores the parameter. */
+export const HISTORY_URL_REV = '2'
 export function barsHistoryUrl(sym, tf, sealedDate = '') {
-  return `/api/bars-history/${encodeURIComponent(sym)}?tf=${tf}&bars=${fullBarsFor(tf)}${sealedDate ? `&d=${sealedDate}` : ''}`
+  return `/api/bars-history/${encodeURIComponent(sym)}?tf=${tf}&bars=${fullBarsFor(tf)}${sealedDate ? `&d=${sealedDate}` : ''}&r=${HISTORY_URL_REV}`
 }
 
 /** The left (older) window ending at the ET date of `oldestT` (#1116's builder). */

@@ -120,6 +120,11 @@ def _market_last_sealed(cli, tf: str) -> str:
     return ""
 
 
+#: The history URL's revision, the same as the chart's (`app/src/data/barStore/network.js::HISTORY_URL_REV`): the sweep
+#: must warm the very URL members ask for (tests/test_history_url_rev_parity.py).
+URL_REV = "2"
+
+
 def prewarm_pass() -> dict:
     """One full sweep of the universe × D/W/M through Cloudflare. Returns counts."""
     syms = _universe()
@@ -135,7 +140,7 @@ def prewarm_pass() -> dict:
                 _log.warning("[history_prewarm] no sealed boundary for tf=%s — skipping", tf)
                 continue
             for sym in syms:
-                url = f"{_BASE}/api/bars-history/{sym}?tf={tf}&bars={_FULL[tf]}&d={d}"
+                url = f"{_BASE}/api/bars-history/{sym}?tf={tf}&bars={_FULL[tf]}&d={d}&r={URL_REV}"
                 try:
                     r = cli.get(url, headers=_svc_headers())
                     stats["requests"] += 1
