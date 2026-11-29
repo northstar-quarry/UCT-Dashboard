@@ -15672,6 +15672,36 @@
     "INTT",
     "LXEH"
    ]
+  },
+  {
+   "id": "cloud/46220898728-1/COV-def-dd-arrows",
+   "at": "2026-11-29T03:33:43+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CCG",
+    "KMRK",
+    "COHN",
+    "GOSS",
+    "BDRX",
+    "GTERA",
+    "ARQ",
+    "NSTR",
+    "RNAC",
+    "SLBT",
+    "OTGA",
+    "WSTN",
+    "BGLC"
+   ]
+  },
+  {
+   "id": "cloud/46220898728-1/COV-def-tabs",
+   "at": "2026-11-29T03:33:43+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CIGL",
+    "AMRO",
+    "CAQ"
+   ]
   }
  ]
 }
