@@ -35,6 +35,10 @@ test('an ETF answer that is not ready is never kept', async () => {
   await hold(['GLDD'])
   await ensureEtfs({ fetchImpl: async () => ({ ok: true, json: async () => ({ ready: false, rows: [['GLD', 'NYSE Arca']] }) }) })
   expect(tickers(localSuggestionRows('gld'))).toEqual(['>GLD', 'GLDD'])
+  // ...and not asked again on every search open: inside COMMON_RETRY_MS a second ensure sends nothing
+  let asked = 0
+  await ensureEtfs({ fetchImpl: async () => { asked++; return { ok: true, json: async () => ({ ready: true, rows: [['GLD', 'NYSE Arca']] }) } } })
+  expect(asked).toBe(0)
 })
 
 test('only where the server would list them: no type filter, ticker-shaped text, something that starts with it', async () => {

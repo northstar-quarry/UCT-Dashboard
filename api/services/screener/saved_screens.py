@@ -171,6 +171,30 @@ def undelete_content(screen_id, user_id, payload, *, restored_from):
     return rec, res
 
 
+def list_public(limit=200):
+    """Every screen a member marked public, newest first — the Scanner widget's Community tab.
+    The owner is shown by display name only (never the email), and the caller marks the
+    reader's own screens. Specs only, like `get_public`: no scan output rides along."""
+    init()
+    with auth_db.get_connection() as c:
+        rows = c.execute("SELECT * FROM screener_saved_screens WHERE is_public=1 "
+                         "ORDER BY updated_at DESC LIMIT ?", (int(limit),)).fetchall()
+        ids = list({r["user_id"] for r in rows})
+        names = {}
+        if ids:
+            ph = ",".join("?" * len(ids))
+            for u in c.execute(f"SELECT id, display_name FROM users WHERE id IN ({ph})", ids).fetchall():
+                names[u["id"]] = (u["display_name"] or "").strip() or None
+    out = []
+    for r in rows:
+        rec = _row(r)
+        rec.pop("share_token", None)
+        rec["owner_id"] = r["user_id"]
+        rec["owner_name"] = names.get(r["user_id"]) or "Member"
+        out.append(rec)
+    return out
+
+
 def get_public(share_token):
     with auth_db.get_connection() as c:
         r = c.execute("SELECT * FROM screener_saved_screens WHERE share_token=? "

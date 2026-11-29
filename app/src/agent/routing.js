@@ -589,9 +589,11 @@ export const GROUPS = [
   // stock.edgarFeed / stock.congressTrades join `stockResearch`, stock.dealsMarket / stock.setupStudy / stock.periodChange join
   // `marketViews`. Each group's title is unchanged (a title is sent on every request); each capability's own words are armed
   // on its group only while it is registered (capabilities/terminalDataWave14.js), so a dark server routes as before.
+  // Terminal data wave 16 (2026-11-28, gap audit A1 / A2) does the same: stock.optionsVolatility joins `marketBoards`, and
+  // stock.edgarSearch / stock.edgarChanges / stock.fundamentalsHistory join `stockResearch` (capabilities/terminalDataWave16.js).
   { id: 'marketBoards', title: 'Gamma walls of a stock (call wall, put wall, zero gamma), UCT\'s Top Flow picks and Flow Record win rates, how a day\'s earnings reporters moved',
     domains: [], actions: ['stock.gammaLevels', 'stock.topFlowPicks', 'stock.flowRecord', 'stock.earningsReactions',
-      'stock.straddleHistory', 'stock.optionsPositioning'], fillLast: true, wordsOnly: true,
+      'stock.straddleHistory', 'stock.optionsPositioning', 'stock.optionsVolatility'], fillLast: true, wordsOnly: true,
     words: [] },
   // Terminal data wave 4 (stock.earningsSeason / stock.callThemes / stock.groupDrill): one day's earnings season, the phrases rising
   // across earnings calls and the stocks inside one sector, industry or theme, in their OWN group for wave 3's reasons: WORDS-ONLY
@@ -713,7 +715,8 @@ export const GROUPS = [
   // server keeps (turn.MAX_GROUPS); the cap is not changed here.
   { id: 'stockResearch', title: 'One stock: UCT composite rating, estimate history, analyst ratings and price targets, revenue by segment, fails to deliver, deals and index changes',
     domains: [], actions: ['stock.uctRating', 'stock.estimatesHistory', 'stock.consensusRating', 'stock.revenueSplit', 'stock.failsToDeliver',
-      'stock.companyDeals', 'stock.edgarFeed', 'stock.congressTrades'], fillLast: true, wordsOnly: true,
+      'stock.companyDeals', 'stock.edgarFeed', 'stock.congressTrades',
+      'stock.edgarSearch', 'stock.edgarChanges', 'stock.fundamentalsHistory'], fillLast: true, wordsOnly: true,
     words: [] },
   // Terminal data wave 13 (stock.insiderBuying / stock.marketHistory / stock.economyBoard / stock.liquidityBoard /
   // stock.oilReport / stock.daysLikeToday): the market's insider buying and insider clusters, the S&P 500's and the

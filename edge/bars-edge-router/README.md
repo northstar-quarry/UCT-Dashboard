@@ -49,10 +49,32 @@ route). Fixing them is a routing change and must not ride along with an
 entitlement change — do it in its own controlled step, after shadow mode proves
 the entitlement signal is reliable.
 
-Also latent: the regex matches `/api/bars-history/...`, but the **route** does
-not (`/api/bars-` is not `/api/bars/`), so history never reaches this Worker.
-Widening the route would silently activate that branch and put the edge in front
-of the cached historical surfaces. Don't.
+⚰️ This said the regex's latent `/api/bars-history/...` branch must never be activated by a route. Since
+2026-11-29 the route EXISTS (`uctintelligence.com/api/bars-history/*`) and the path has its OWN branch,
+checked before that regex: `bars_history.js`, below. The regex branch is no longer reachable for it.
+
+## Deep sealed history: `/api/bars-history/*` (bars_history.js, 2026-11-29)
+
+**Why.** The web pod answers a sealed history `public, max-age=31536000, immutable` and the zone caches it.
+A cache HIT never reached the origin's gate: measured 2026-11-29, an ANONYMOUS
+`GET /api/bars-history/MSFT?tf=D&bars=12500&d=2026-11-27` answered 200, `cf-cache-status: HIT`, 195,794
+bytes, no cookie. Every history a member had filled was readable by anyone.
+
+**Now.** Only an ENTITLED read (valid member edge cookie, or valid render/service header) is sent to the
+zone's cache: the same URL, the same cache key, the same origin on a miss, so the member hit rate is
+unchanged (`X-Bars-Edge: history-cache`). Everything else (anonymous, an expired or forged token, a bearer
+the edge cannot verify, any non-read) goes to the origin with `cache: "no-store"` (`X-Bars-Edge:
+history-origin`): the origin's own gate answers it, so a member whose edge cookie has lapsed is still served
+from the session (uncached), never refused. Any other hostname (workers.dev) is answered 404.
+
+The edge cookie gains a sixth path, `/api/bars-history` (`api/chart_edge_token.py`
+`BARS_HISTORY_COOKIE_PATH`); the history pre-warm sweep and the renderers send a service edge token there.
+
+**Turn-on order (owner):** (1) deploy web (the cookie path, the sweep's token; harmless alone), (2) wait
+one `/api/auth/me` re-mint (15 min) so members hold the new cookie, (3) `npx wrangler@4.166.0 deploy` from
+here (adds the route). Verify: anonymous `curl` of a filled sealed URL answers the origin's 401 (no longer
+HIT); a signed-in member's read still shows `cf-cache-status: HIT`. **Undo:** `wrangler rollback` to the
+previous version (the route goes with it) or delete the route in the dashboard: everything is as before.
 
 ## Deep intraday history: `/api/hist/*` (history.js, not live until its route and bucket exist)
 
