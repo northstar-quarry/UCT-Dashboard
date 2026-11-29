@@ -5,7 +5,7 @@
 // fixed top header: a menu trigger, the current page title, a movers shortcut,
 // and the alert bell.
 import { useState, Suspense } from 'react'
-import lazy from '../utils/lazyWithRetry'
+import { lazyDoor, DoorBoundary } from './lazyDoor'
 import { SkeletonTable } from './Skeleton'
 import { useLocation } from 'react-router-dom'
 import AlertBell from './AlertBell'
@@ -15,7 +15,15 @@ import Sheet from './mobile/Sheet'
 // ⭐ (2026-11-29, first-open bytes) the movers sheet opens on a tap: lazy, so the movers list and the ticker popup it
 // opens (and through it the whole ticker search) are not in the eager entry chunk. MobileNav -> MoversSidebar was their
 // static path into it; notebook first-open bytes went over budget when #3159 grew the search.
-const MoversSidebar = lazy(() => import('./MoversSidebar'))
+// Its failed load never reloads the page (an offline member keeps it): the sheet says so and retries on a press.
+const moversDoor = lazyDoor(() => import('./MoversSidebar'))
+function MoversRetry({ retry }) {
+  return (
+    <div role="status" style={{ padding: 16, textAlign: 'center' }}>
+      Movers did not load. <button type="button" onClick={retry}>Try again</button>
+    </div>
+  )
+}
 import styles from './MobileNav.module.css'
 
 // Flat route → title map (longest-prefix wins for nested routes).
@@ -98,7 +106,9 @@ export default function MobileNav({ onMenu, onOpenPalette }) {
       {/* ── Movers bottom-sheet (the desktop right-rail's mobile home) ── */}
       {moversOpen && (
         <Sheet open onClose={() => setMoversOpen(false)} variant="bottom-sheet" title="Movers">
-          <Suspense fallback={<SkeletonTable rows={8} />}><MoversSidebar /></Suspense>
+          <DoorBoundary door={moversDoor} fallback={(retry) => <MoversRetry retry={retry} />}>
+            <Suspense fallback={<SkeletonTable rows={8} />}><moversDoor.Component /></Suspense>
+          </DoorBoundary>
         </Sheet>
       )}
     </>

@@ -3,25 +3,23 @@
 // ⭐ (2026-11-29, first-open bytes) CompareSymbolSearch renders the whole ticker search (SymbolSearch, its model, the
 // typed-text local suggestions, the ticker universe). The ticker popup's header shows the door, and the popup's trigger
 // is rendered on first open by the Notebook (NoteVideoRails) and the app shell, so the search sat in both first-open
-// closures; notebook first-open bytes went over budget when #3159 grew it. Here it is its own chunk:
-//   * until it has loaded, the door is drawn by a placeholder with the SAME markup and classes as SymbolSearch's
-//     collapsed badge (nothing on screen moves when the real one replaces it), and a press on it only loads it;
-//   * once loaded, `loaded()` hands React the module synchronously (lazyWithRetry), so a later popup never suspends;
-//   * `preloadCompareSymbolSearch()` starts the load early (the popup calls it as it opens).
-import { Suspense } from 'react'
-import lazy from '../utils/lazyWithRetry'
+// closures; notebook first-open bytes went over budget when #3159 grew it. Here it is its own chunk (lazyDoor.jsx: a
+// failed load never reloads the page):
+//   * until it has loaded (or while a load failed), a placeholder with the SAME markup and classes as SymbolSearch's
+//     collapsed badge draws the door, so nothing on screen moves when the real one replaces it;
+//   * a press on the placeholder is REMEMBERED: the door opens as soon as it lands (and a failed load is retried);
+//   * a placeholder that held the focus hands it to the real badge (never dropped to <body>);
+//   * once loaded the module is handed over synchronously: a later popup never suspends;
+//   * `preloadCompareSymbolSearch()` starts the load early (the popup calls it on pointer-enter and as it opens).
+import { Suspense, useEffect, useRef } from 'react'
 import styles from './chart/SymbolSearch.module.css'
 import { COMPARE_LABEL, compareAriaLabel } from './compareLabel'
+import { lazyDoor, DoorBoundary } from './lazyDoor'
 
-let loadedMod = null
-let loading = null
-export function preloadCompareSymbolSearch() {
-  if (!loading) loading = import('./CompareSymbolSearch').then((m) => { loadedMod = m; return m }, (e) => { loading = null; throw e })
-  return loading
-}
-const Door = lazy(preloadCompareSymbolSearch, { loaded: () => loadedMod })
+const door = lazyDoor(() => import('./CompareSymbolSearch'))
+export function preloadCompareSymbolSearch() { return door.preload() }
 
-export function CompareDoorPlaceholder({ sym }) {
+export function CompareDoorPlaceholder({ sym, onPress = null, focusRef = null }) {
   return (
     <div className={styles.wrap}>
       <button
@@ -29,7 +27,10 @@ export function CompareDoorPlaceholder({ sym }) {
         className={styles.badge}
         title={`${sym} — click to search`}
         aria-label={compareAriaLabel(sym)}
-        onClick={() => { preloadCompareSymbolSearch().catch(() => {}) }}
+        data-compare-placeholder=""
+        onFocus={() => { if (focusRef) focusRef.current = true }}
+        onBlur={() => { if (focusRef) focusRef.current = false }}
+        onClick={() => { if (onPress) onPress(); else preloadCompareSymbolSearch().catch(() => {}) }}
       >
         <span className={styles.labelWrap}><span className={styles.labelText}>{COMPARE_LABEL}</span></span>
         <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -41,10 +42,39 @@ export function CompareDoorPlaceholder({ sym }) {
   )
 }
 
+// the real door, once its chunk has landed: carries out a press made on the placeholder, and takes over its focus
+function LoadedDoor({ intentRef, focusRef, ...props }) {
+  const Door = door.Component
+  const doorRef = useRef(null)
+  const boxRef = useRef(null)
+  useEffect(() => {
+    const pressed = intentRef.current
+    const hadFocus = focusRef.current
+    intentRef.current = false
+    focusRef.current = false
+    if (pressed) {
+      try { doorRef.current?.openWith?.('') } catch { /* the door's own */ }
+    } else if (hadFocus) {
+      try { boxRef.current?.querySelector('button')?.focus() } catch { /* gone */ }
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, as the real door mounts
+  return <span ref={boxRef} style={{ display: 'contents' }}><Door ref={doorRef} {...props} /></span>
+}
+
 export default function CompareSymbolSearchLazy(props) {
+  const intentRef = useRef(false)   // a press on the placeholder, waiting for the door to land
+  const focusRef = useRef(false)    // the placeholder holds the focus
+  const press = (retry) => () => {
+    intentRef.current = true
+    if (retry) retry()
+    else preloadCompareSymbolSearch().catch(() => {})
+  }
+  const placeholder = (retry) => <CompareDoorPlaceholder sym={props.sym} onPress={press(retry)} focusRef={focusRef} />
   return (
-    <Suspense fallback={<CompareDoorPlaceholder sym={props.sym} />}>
-      <Door {...props} />
-    </Suspense>
+    <DoorBoundary door={door} fallback={(retry) => placeholder(retry)}>
+      <Suspense fallback={placeholder(null)}>
+        <LoadedDoor intentRef={intentRef} focusRef={focusRef} {...props} />
+      </Suspense>
+    </DoorBoundary>
   )
 }

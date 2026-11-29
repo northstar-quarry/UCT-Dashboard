@@ -8,18 +8,22 @@
 //
 // Rail: `CompareSymbolSearch.test.jsx` scans app/src and goes red on a "+ Compare"
 // SymbolSearch rendered anywhere else.
+import { forwardRef } from 'react'
 import SymbolSearch from './chart/SymbolSearch'
 import { COMPARE_LABEL, compareAriaLabel } from './compareLabel'
 
 export { COMPARE_LABEL, compareAriaLabel }
 
-export default function CompareSymbolSearch({ sym, onSymbolChange }) {
+// (the ref is SymbolSearch's own handle, `openWith`: the lazy door opens it for a press made before it loaded)
+const CompareSymbolSearch = forwardRef(function CompareSymbolSearch({ sym, onSymbolChange }, ref) {
   return (
     <SymbolSearch
+      ref={ref}
       sym={sym}
       displayLabel={COMPARE_LABEL}
       ariaLabel={compareAriaLabel(sym)}
       onSymbolChange={onSymbolChange}
     />
   )
-}
+})
+export default CompareSymbolSearch
