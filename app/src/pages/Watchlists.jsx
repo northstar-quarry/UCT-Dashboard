@@ -1613,7 +1613,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // ask uses), so this widget shares that request instead of queueing a second, identical one. An ADMIN keeps the full
   // read: the prebuilt index lists are owned by the admin account and drawn here with their Publish toggle.
   // The key's entry may be the Terminal MON panel's `{ body, receivedAt }` envelope: unwrapped (userListRows).
-  const myListsKey = user?.role === 'admin' ? '/api/watchlists' : USER_LISTS_URL
+  // ⛔ Asked only once the member is KNOWN: an admin must never read the member key first (a second read, and a list
+  // view without the prebuilt lists until it lands).
+  const myListsKey = !user ? null : (user.role === 'admin' ? '/api/watchlists' : USER_LISTS_URL)
   const { data: myListsData, mutate: mutateMine } = useSWR(myListsKey, fetcher, { refreshInterval: 60000 })
   const myLists = useMemo(() => (myListsData === undefined ? undefined : userListRows(myListsData)), [myListsData])
   // ⭐ (2026-11-28) A SCOPED LIST THE LOADED READ DOES NOT HOLD (made on another device, or in a tab whose write this page

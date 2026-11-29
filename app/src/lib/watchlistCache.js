@@ -36,7 +36,18 @@ export function writeListIntoCaches(list) {
 // The server answers the member's lists newest first (updated_at DESC): a new list goes FIRST, and a list whose items
 // change moves to the front (the write bumps its updated_at), so the cache is already in the order the revalidation
 // brings and nothing moves on screen when it lands.
+// ⛔ (2026-11-29) A KEY'S ENTRY CAN BE AN ENVELOPE. The Terminal MON panel stores `{ body, receivedAt }` under the app
+// shell's key (USER_LISTS_URL), which the /charts widget now reads too: a write is applied to the envelope's `body`,
+// never skipped (a list made, or an item added, while MON is open would otherwise be missing until a refetch).
+const inBody = (data, f) => (data && !Array.isArray(data) && typeof data === 'object' && Array.isArray(data.body)
+  ? (() => { const body = f(data.body); return body === data.body ? data : { ...data, body } })()
+  : f(data))
+
 function upsert(data, sid, row) {
+  return inBody(data, (rows) => upsertRows(rows, sid, row))
+}
+
+function upsertRows(data, sid, row) {
   if (!Array.isArray(data)) return data
   const i = data.findIndex((w) => w && String(w.id) === sid)
   if (i < 0) return [row, ...data]
@@ -74,6 +85,10 @@ export function removeItemInCaches(listId, itemId) {
 }
 
 function mapList(data, listId, fn, front = false) {
+  return inBody(data, (rows) => mapRows(rows, listId, fn, front))
+}
+
+function mapRows(data, listId, fn, front) {
   if (!Array.isArray(data)) return data
   const sid = String(listId)
   const i = data.findIndex((w) => w && String(w.id) === sid)

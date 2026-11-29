@@ -27,7 +27,7 @@ vi.mock('swr', () => ({
   mutate: () => Promise.resolve(),
 }))
 vi.mock('../context/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 'u1', role: seen.role, display_name: 'Pat' } }),
+  useAuth: () => ({ user: seen.role == null ? null : { id: 'u1', role: seen.role, display_name: 'Pat' } }),
 }))
 
 // ── The hook under observation. `flagged` starts EMPTY: the scanning case. ──
@@ -103,4 +103,13 @@ test('the shared key holding the MON panel envelope ({ body, receivedAt }) still
   seen.listsBody = { body: [WL], receivedAt: 1 }
   render(<Watchlists embedded pickList="user:wl1" pickName="Momentum Plays" />)
   expect(rows()).toEqual(['AAPL', 'MSFT', 'NVDA'])
+})
+
+test('the member not known yet: no lists key at all (an admin never reads the member key first)', () => {
+  seen.role = null
+  const r = render(<Watchlists embedded pickList="user:wl1" pickName="Momentum Plays" />)
+  expect(fullListsKeys()).toEqual([])
+  seen.role = 'admin'
+  r.rerender(<Watchlists embedded pickList="user:wl1" pickName="Momentum Plays" />)
+  expect(fullListsKeys()).toEqual(['/api/watchlists'])
 })
