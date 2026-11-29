@@ -197,6 +197,9 @@ def test_timeouts_are_found_for_the_rerun_hint():
         {"name": "C:/w/x/app/src/agent/b.test.jsx", "assertionResults": [
             {"status": "failed", "failureMessages": ["AssertionError: expected 1 to be 2"]}]}]}
     assert sh.timed_out([rep]) == ["src/agent/a.test.jsx"]
+    quoting = {"testResults": [{"name": "C:/w/x/app/src/agent/c.test.jsx", "assertionResults": [
+        {"status": "failed", "failureMessages": ["AssertionError: expected 'setTimeout(() => x, 0); Timeout' to match"]}]}]}
+    assert sh.timed_out([quoting]) == []     # source text that mentions a timeout is not a timeout
 
 
 def test_small_refuses_flags_and_non_test_paths():

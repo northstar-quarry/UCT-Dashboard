@@ -388,6 +388,9 @@ def compare_to(per_file: dict, other_report: dict, reports=None) -> list:
     return diffs
 
 
+TIMEOUT_MSG = re.compile(r"(?:Test|Hook) timed out in [0-9]+ ?ms")  # vitest's own wording
+
+
 def timed_out(reports: list) -> list:
     """Files with a test that failed on a timeout: re-run alone before calling it a regression."""
     out = set()
@@ -395,7 +398,9 @@ def timed_out(reports: list) -> list:
         for t in (rep or {}).get("testResults", []):
             msgs = [m for a in t.get("assertionResults", []) if a.get("status") == "failed"
                     for m in a.get("failureMessages", [])] + [t.get("message") or ""]
-            if any(re.search(r"timed out|Timeout", m or "") for m in msgs):
+            # vitest's own wording only ("Test timed out in 30000ms", "Hook timed out in ..."): a failure message that
+            # merely QUOTES source containing setTimeout must not read as a timeout (seen 11-28, agentPeriodSort)
+            if any(TIMEOUT_MSG.search(m or "") for m in msgs):
                 out.add(_rel(t["name"]))
     return sorted(out)
 
@@ -494,7 +499,7 @@ def shard_run(who: str, n: int, forks_total: int, paths=None, workdir=None, comp
             log(f"  shard {i + 1}: files={s['files']} tests={s['tests']} passed={s['passed']} failed={s['failed']} "
                 f"skipped={s['skipped']} todo={s['todo']} wall={res[i]['wall_s']}s peak_commit={res[i]['peak_commit_gb']}GB")
     log(f"TOTALS files={t['files']}/{len(expected)} tests={t['tests']} passed={t['passed']} failed={t['failed']} "
-        f"skipped={t['skipped']} todo={t['todo']} failed_files={t['failed_suites']}")
+        f"skipped={t['skipped']} todo={t['todo']} failed_suites={t['failed_suites']}")
     for e in rec["errors"]:
         log("  ERROR " + e)
     timeout_hint(timed_out(reports), who, log)
