@@ -74,6 +74,16 @@ describe('whenInputQuiet', () => {
     expect(c).not.toHaveBeenCalled()
   })
 
+  it('Q4b (review of #3191) the 2 s cap is monotonic: a wall clock set back an hour mid-hold does not extend it', () => {
+    pending = true
+    const fn = vi.fn()
+    whenInputQuiet(fn)
+    vi.advanceTimersByTime(1000)
+    vi.setSystemTime(Date.now() - 3_600_000)          // the wall clock jumps back an hour
+    vi.advanceTimersByTime(HIDDEN_GATE_MAX_MS - 1000 + 50)
+    expect(fn, 'held past the cap by a wall-clock jump').toHaveBeenCalledTimes(1)
+  })
+
   it('Q5 a hidden current layer\'s first pass of its row waits for quiet (forwardWhileCurrent prompt)', () => {
     const vis = createBoardVisibility({ layer: true, current: true })
     vis.set('hidden')

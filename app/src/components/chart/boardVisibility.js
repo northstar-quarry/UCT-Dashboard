@@ -315,9 +315,12 @@ export function inputGateStats() { return { ..._gateStats } }
  * Run `fn` once the page is input-quiet (no press waiting, the last one HIDDEN_QUIET_MS old), in a task of its own; with
  * `sync` (the caller is already in a task of its own, after a paint) at once when it is quiet now. Returns the cancel.
  */
+// (review of #3191) the HIDDEN_GATE_MAX_MS cap is MONOTONIC: the hold's elapsed time adds only forward steps of the clock
+// between its checks, so a wall clock set back mid-hold never extends it
 export function whenInputQuiet(fn, { sync = false } = {}) {
   ensureInputClock()
-  const t0 = Date.now()
+  let last = Date.now()
+  let held = 0
   let timer = null
   let live = true
   let heldOnce = false
@@ -325,9 +328,11 @@ export function whenInputQuiet(fn, { sync = false } = {}) {
     timer = null
     if (!live) return
     const now = Date.now()
+    held += Math.max(0, now - last)
+    last = now
     if (_lastInput > now) _lastInput = now - HIDDEN_QUIET_MS   // (a clock set back: the press is not in the future)
     const left = _lastInput + HIDDEN_QUIET_MS - now
-    if ((left > 0 || _inputPending()) && now - t0 < HIDDEN_GATE_MAX_MS) {
+    if ((left > 0 || _inputPending()) && held < HIDDEN_GATE_MAX_MS) {
       if (!heldOnce) { heldOnce = true; _gateStats.held++ }
       timer = setTimeout(check, Math.max(0, Math.min(left, HIDDEN_QUIET_MS)))
       return
