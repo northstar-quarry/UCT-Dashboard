@@ -253,6 +253,12 @@ export function verifyRow(row, host, landings) {
     const v = per.get(step.id)
     const applied = step.outcome?.outcome === 'done' && step.outcome.cause === 'applied' && (step.outcome.kinds || []).some(k => k === 'applied' || k === 'applied-unsaved')
     if (!v && !applied) continue
+    if (!v && savedOf(step) === 'no') {
+      // (V5) on screen but NOT saved (applied-unsaved: the save was refused or overtaken): no commitPlan read-back lands for it
+      // by design — "On screen, NOT saved" (saved:'no'), never a mismatch; nothing was re-read, so it is not checked
+      out.push({ step: step.id, checked: false, inPlace: true, onTarget: true, saved: 'no' })
+      continue
+    }
     if (!v) {
       // recorded as applied, but nothing landed through commitPlan for it: nothing on the board to re-read → a mismatch
       out.push({ step: step.id, checked: true, inPlace: false, onTarget: true, saved: savedOf(step), noLanding: true })
