@@ -170,7 +170,7 @@ The conformance test asserts that describe and index output contain no number ex
 | Gate | Effect |
 |---|---|
 | `UCT_AGENT_DATA=1` plus `catalog.describe` in `UCT_AGENT_DATA_KINDS` | The gateway serves the kind. With either missing, it is refused. |
-| `UCT_AGENT_STUDY=1` **and** the caller's user id in `UCT_AGENT_STUDY_USERS` | The study switch. Unset or empty admits no one; there is no wildcard; ids match exactly. It holds whatever `UCT_AGENT_MEMBERS_ENABLED` says. |
+| `UCT_AGENT_STUDY=1`, the caller's **role `admin`**, **and** the caller's user id in `UCT_AGENT_STUDY_USERS` | The study switch. The router passes the role, and the gateway hands it to `catalog.*` / `study.*` kinds only. Unset or empty `UCT_AGENT_STUDY_USERS` admits no one; there is no wildcard; ids match exactly; a listed id that is not an admin is refused. It holds whatever `UCT_AGENT_MEMBERS_ENABLED` says. |
 | `UCT_AGENT_STUDY_DATASETS` (optional) | Narrows which datasets describe lists. Unset means all; unknown names admit nothing. |
 | The route door `require_admin_dark` | Unchanged. |
 
@@ -198,7 +198,6 @@ The conformance test asserts that describe and index output contain no number ex
 
 ## 8. Open items
 
-- **Interface: role in the gateway context.** The kind's ctx carries `user_id` only, so "honoured only for role admin" (DR-10) is enforced here by a **mandatory** uid allowlist. A one-line follow-up (`gateway.read(..., role=...)` from the router, both agent-lead files) would allow a role check.
 - **Q-A3 (d) needs AUDIT's ruling** (§5).
 - **`source_map.json` needs AUDIT's signature.** `sector` and `industry` map to Finviz, which has no licensing row (U), so they are `display: false` until a row exists. This is the honest default, and it is flagged.
 - **Price history start** is not stated until `bars_fetch` exports its floor as a constant. The pre-Massive era stays excluded pending O-5.

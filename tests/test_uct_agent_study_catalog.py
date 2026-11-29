@@ -55,8 +55,8 @@ def _arm(monkeypatch, users="7"):
     monkeypatch.setenv(skinds.STUDY_USERS_ENV, users)
 
 
-def _read(params=None, user=7, turn="t-1"):
-    return gw.read(KIND, params or {}, user_id=user, turn_id=turn, purpose="answer")
+def _read(params=None, user=7, turn="t-1", role="admin"):
+    return gw.read(KIND, params or {}, user_id=user, turn_id=turn, purpose="answer", role=role)
 
 
 def _queryable():
@@ -523,6 +523,39 @@ def test_availability_follows_the_inherited_kind_arming(monkeypatch):
     monkeypatch.setenv(gw.ISOLATED_ENV, "1")
     monkeypatch.setenv(gw.ISOLATED_KINDS_ENV, iso[5:])
     assert catalog.available(r.get(iso)) is True
+
+
+@pytest.mark.parametrize("role", [None, "", "member", "Admin", "admin ", True, "owner"])
+def test_a_listed_user_who_is_not_an_admin_is_refused(monkeypatch, role):
+    _arm(monkeypatch, users="7")
+    monkeypatch.setenv("UCT_AGENT_MEMBERS_ENABLED", "1")
+    out = _read({"ids": ["breadth.daily"]}, user=7, role=role)
+    assert out["status"] == "refused" and out["data"] is None
+    assert _read({"ids": ["breadth.daily"]}, user=7, role="admin")["status"] == "ok"
+
+
+def test_the_router_passes_the_callers_role(monkeypatch):
+    from api.routers import uct_agent as router
+    _arm(monkeypatch, users="7")
+    body = router.DataReadIn(kind=KIND, params={"ids": ["breadth.daily"]}, turn_id="t-router", purpose="answer")
+    assert router.agent_data(body, user={"id": 7, "role": "admin"})["status"] == "ok"
+    assert router.agent_data(body, user={"id": 7, "role": "member"})["status"] == "refused"
+
+
+def test_only_study_kinds_receive_the_role_in_ctx(monkeypatch):
+    seen = {}
+    r = gw.Registry()
+    for name in ("quote", KIND):
+        r.register(gw.Kind(name=name, freshness="live", fn=lambda p, ctx, _n=name: (
+            seen.__setitem__(_n, dict(ctx)), env.make_envelope(_n, p, status="ok", freshness="live",
+                                                               as_of="2026-11-27T20:00:00Z", source="fixture"))[1]))
+    gw._reset_for_test(r)
+    monkeypatch.setenv(gw.DATA_ENV, "1")
+    monkeypatch.setenv(gw.KINDS_ENV, f"quote,{KIND}")
+    gw.read("quote", {}, user_id=7, turn_id="t", purpose="answer", role="admin")
+    gw.read(KIND, {}, user_id=7, turn_id="t", purpose="answer", role="admin")
+    assert set(seen["quote"]) == {"user_id", "turn_id", "purpose"}
+    assert seen[KIND]["role"] == "admin"
 
 
 # ── D2: cross-user isolation ────────────────────────────────────────────────────────────────────────────────────

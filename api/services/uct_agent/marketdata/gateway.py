@@ -201,7 +201,11 @@ def _symbols_in(params: Any) -> int:
     return 1 if params.get("symbol") else 0
 
 
-def read(kind: str, params: Any = None, *, user_id: Any, turn_id: str, purpose: str = "answer") -> dict:
+#: kinds whose ctx also carries the caller's role (the study layer's admin-only rail); every other kind's ctx is unchanged
+ROLE_CTX_PREFIXES = ("catalog.", "study.")
+
+
+def read(kind: str, params: Any = None, *, user_id: Any, turn_id: str, purpose: str = "answer", role: Any = None) -> dict:
     """One gateway read -> a validated DataEnvelope. Never raises for a bad request or a source error."""
     params = params if isinstance(params, dict) else {}
     if not data_enabled():
@@ -243,7 +247,10 @@ def read(kind: str, params: Any = None, *, user_id: Any, turn_id: str, purpose: 
         if k.category == "scan":
             t.scans += 1
     try:
-        out = k.fn(params, {"user_id": user_id, "turn_id": turn_id, "purpose": purpose})
+        ctx = {"user_id": user_id, "turn_id": turn_id, "purpose": purpose}
+        if kind.startswith(ROLE_CTX_PREFIXES):
+            ctx["role"] = role
+        out = k.fn(params, ctx)
     except Exception as e:  # noqa: BLE001 — a source failure is an honest "unavailable", never a crash
         log.warning("uct_agent.data kind=%s failed: %s", kind, type(e).__name__)
         out = env.unavailable(kind, params, k.owner, "the data source could not answer")
