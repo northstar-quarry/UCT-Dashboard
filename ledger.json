@@ -18229,6 +18229,36 @@
     "LXRX",
     "UFPI"
    ]
+  },
+  {
+   "id": "cloud/46278324655-1/COV-def-dd-arrows",
+   "at": "2026-11-29T15:25:40+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CLYD",
+    "MGRX",
+    "MOBX",
+    "VESI",
+    "CPSS",
+    "APYX",
+    "PTIV",
+    "CCTG",
+    "YSXT",
+    "CRMN",
+    "LUCD",
+    "CNDT",
+    "CLWT"
+   ]
+  },
+  {
+   "id": "cloud/46278324655-1/COV-def-tabs",
+   "at": "2026-11-29T15:25:40+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CVKD",
+    "BANL",
+    "AUUD"
+   ]
   }
  ]
 }
