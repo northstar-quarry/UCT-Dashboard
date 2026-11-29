@@ -17644,6 +17644,60 @@
     "DCH",
     "SPNT"
    ]
+  },
+  {
+   "id": "cloud/46271989129-1/COV-def-dd-typed",
+   "at": "2026-11-29T14:22:24+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ELPC",
+    "BIXI",
+    "FRHC",
+    "MHO",
+    "BBWI",
+    "AVAH",
+    "KHC",
+    "PL",
+    "CHI"
+   ],
+   "reused": [
+    "ELPC",
+    "BIXI",
+    "FRHC",
+    "MHO",
+    "BBWI",
+    "AVAH",
+    "KHC",
+    "PL",
+    "CHI"
+   ]
+  },
+  {
+   "id": "cloud/46271989129-1/COV-def-d30-typed",
+   "at": "2026-11-29T14:22:24+00:00",
+   "source": "cloud",
+   "tickers": [
+    "DTM",
+    "UTI",
+    "ATNI",
+    "RJET",
+    "ETD",
+    "CAG",
+    "OCGN",
+    "MGTX",
+    "UNTY"
+   ],
+   "reused": [
+    "DTM",
+    "UTI",
+    "ATNI",
+    "RJET",
+    "ETD",
+    "CAG",
+    "OCGN",
+    "MGTX",
+    "UNTY"
+   ]
   }
  ]
 }
