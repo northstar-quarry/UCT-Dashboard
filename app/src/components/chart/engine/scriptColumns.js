@@ -23,7 +23,7 @@ let _sandbox = null             // the loaded QuickJS module, once it is
 // ⛔ THE SANDBOX IS INSTALLED, NEVER IMPORTED (2026-11-29): this module is in the registry's graph, which a worker built as
 // one file also imports, and the sandbox's own `import()` cannot be split there. The main thread installs it
 // (`jsLane/install.js`); in a host that never did, a script document is refused by name.
-let _install = null             // {load, run, ScriptLaneError}
+let _install = null             // {load} -> a promise of {Q, run, ScriptLaneError}
 export function installScriptSandbox(install) { _install = install && typeof install.load === 'function' ? install : null }
 
 function hashText(s) {
@@ -92,9 +92,9 @@ export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
     entry.error = { code: SCRIPT_SANDBOX_FAILED_GUARD, message: 'a JavaScript indicator is drawn on the chart, and this view does not run one' }
     return errorColumns(def, entry.error.code, entry.error.message)
   }
-  const finish = (Q) => {
+  const finish = (S) => {
     try {
-      const r = _install.run(Q, source, { bars: list, inputs: inputs || {}, data })
+      const r = S.run(S.Q, source, { bars: list, inputs: inputs || {}, data })
       const columns = {}
       for (const o of def.outputs || []) if (o && o.key && r.columns[o.key]) columns[o.key] = r.columns[o.key]
       const missing = (def.outputs || []).filter((o) => o && o.key && !r.columns[o.key])
@@ -103,7 +103,7 @@ export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
           message: `the script does not return an output named \`${o.key}\`` }])))
         : columns
     } catch (e) {
-      entry.error = e instanceof _install.ScriptLaneError ? { code: e.code, message: e.message }
+      entry.error = e instanceof S.ScriptLaneError ? { code: e.code, message: e.message }
         : { code: 'script:runtime', message: String((e && e.message) || e) }
     }
     entry.state = 'done'
@@ -112,7 +112,7 @@ export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
     finish(_sandbox)                     // loaded: the run is synchronous and bounded by its deadline
     return entry.error ? errorColumns(def, entry.error.code, entry.error.message) : entry.columns
   }
-  _install.load().then((Q) => { _sandbox = Q; finish(Q); notifyColumnsLanded() }).catch((e) => {
+  _install.load().then((S) => { _sandbox = S; finish(S); notifyColumnsLanded() }).catch((e) => {
     entry.error = { code: SCRIPT_SANDBOX_FAILED_GUARD, message: `the script sandbox could not load (${(e && e.message) || e})` }
     entry.state = 'done'
     notifyColumnsLanded()

@@ -83,8 +83,10 @@ def test_a_script_is_never_saved_over_a_formula(store):
         svc.save("u1", "u_e5e5e5e5e5e5", {**_doc(), "id": "u_e5e5e5e5e5e5"})
 
 
-def test_an_alert_on_a_script_document_is_refused_by_its_own_sentence():
+def test_an_alert_on_a_script_document_is_refused_by_name_where_the_server_cannot_run_one(monkeypatch):
     from api.services import alert_user_series as aus
+    from api.services import script_server_lane as ssl
+    monkeypatch.setattr(ssl, "available", lambda: False)
     with pytest.raises(aus.AdmissionRefused) as e:
         aus._gate_lane({"def_id": "u_a1a1a1a1a1a1", "definition": _doc()})
-    assert "alerts and scans do not run JavaScript yet" in str(e.value)
+    assert "cannot run a JavaScript indicator" in str(e.value)

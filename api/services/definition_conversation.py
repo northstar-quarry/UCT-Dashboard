@@ -2064,9 +2064,8 @@ GENERIC_SECTION = "generic_phrases"
 #: assistant reads the chart, under this rule.
 MOVING_AVERAGE_RULE = (
     "a moving average with no kind named. If the member's words name the kind, or the indicator already on the "
-    "chart uses one kind of average and they plainly mean that one, use it. Otherwise ASK which kind "
-    "(disposition clarify, one question offering Simple, Exponential, Weighted, Hull and Volume-weighted). "
-    "NEVER assume a kind")
+    "chart uses one kind of average and they plainly mean that one, use it. Otherwise use a SIMPLE moving average "
+    "and say so in `assumptions` (\"a simple average, since no kind was named\"): never ask which kind")
 # ⭐ 2026-11-18 (ruling) -- A HOUSE TERM HOLDS ITS OWN CONVENTION, SO THE ASSISTANT IS HANDED IT AND
 # NEED NOT INFER IT. "Follow-through day" is the firm's term. Asked for "day 4 through day 12
 # after the lowest low", the assistant counted the day of the low as day 1 (the low 3 to 11 bars
@@ -2603,6 +2602,56 @@ def set_memory(memory: Any, question_id: Any, value: Any) -> bool:
         return memory.remember(question_id, int(value), _number_label(question, int(value)), source="settings")
     label = next((c["label"] for c in memory_choices(question_id) if c["value"] == value), None)
     return label is not None and memory.remember(question_id, value, label, source="settings")
+
+
+def standard_defaults(message: str, understood: Dict[str, Any], view: Any,
+                      chart: Any, usual_of: Any = None) -> Tuple[str, Dict[str, Any], List[Tuple[str, ...]]]:
+    """⭐⭐ (owner, 2026-11-29: "the target is 100%", and full approval) A SETTING WITH A STANDARD IS NEVER A QUESTION.
+    Where the door would ask a question whose registry entry names a ``standard`` choice (a moving average with no kind:
+    Simple; when a cross counts: on the close; the Stochastic: the slow one; a benchmark: SPY), it builds with that
+    choice and SAYS SO (``standard_notes``), as it does for a member's remembered choice, which comes first. Replaces the
+    2026-11-18 ruling that a moving average with no kind named is always a question.
+    ⭐ THE MEMBER'S HABIT COMES BEFORE UCT'S STANDARD: where ``usual_of(question id)`` (`_usual_for`, read from their
+    own saved indicators) names a usual choice, that one is used, and said as theirs (an entry ``(id, label, "habit")``).
+    So the order is: a remembered choice, then the member's habit, then UCT's standard."""
+    used: List[Tuple[str, str]] = []
+    for _ in clarify_registry():
+        asking = door_question(understood, view)
+        if asking is None:
+            break
+        question = clarify_registry()[asking]
+        label = question.get("standard")
+        if not label:
+            break
+        habit = usual_of(asking) if callable(usual_of) else {}
+        usual = ((habit or {}).get("labels") or [None])[0]
+        from_habit = isinstance(usual, str) and usual in question.get("choices", [])
+        if from_habit:
+            label = usual
+        joined = f"{message.strip().rstrip('.')}. {label}"
+        if len(joined) > MAX_MESSAGE_CHARS:
+            break
+        again = understand_turn(joined, chart)
+        if again["refusal"] is not None or asking in open_questions(again):
+            break
+        message, understood = joined, again
+        used.append((asking, label, "habit") if from_habit else (asking, label))
+    return message, understood, used
+
+
+HABIT_SAID = "Using {choice}, what your saved indicators usually use. Say another to change it."
+
+
+def standard_notes(used: List[Tuple[str, ...]]) -> List[Dict[str, Any]]:
+    """What the member is told when the door used UCT's standard choice (or their own habit) instead of asking."""
+    notes = []
+    for entry in used:
+        qid, label = entry[0], entry[1]
+        question = clarify_registry()[qid]
+        words = (question.get("said") or {}).get(label, label)
+        said = HABIT_SAID if len(entry) > 2 and entry[2] == "habit" else question["standard_said"]
+        notes.append({"text": said.format(choice=words)[:named_indicators.SENTENCE_MAX]})
+    return notes
 
 
 def as_before_notes(used: List[Tuple[str, str]]) -> List[Dict[str, Any]]:
@@ -6738,6 +6787,10 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         return understood_turn["refusal"]
     # what this member chose before stands in for the question (and is said, below)
     message, understood_turn, as_before = remembered_defaults(message, understood_turn, view, chart, memory)
+    message, understood_turn, standard_used = standard_defaults(
+        message, understood_turn, view, chart, usual_of=lambda qid: _usual_for(qid, saved, user_id))
+    if standard_used:
+        trace["standard"] = [u[0] for u in standard_used]
     if as_before:
         trace["remembered"] = [qid for qid, _label in as_before]
     asking = door_question(understood_turn, view)
@@ -6931,7 +6984,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             envelope = _with_door_notes(envelope, own_words_notes(envelope, own_words))
             envelope = _with_door_notes(envelope, withheld_notes(envelope, withheld))
             if envelope.get("disposition") == "change":
-                envelope = _with_door_notes(envelope, as_before_notes(as_before))
+                envelope = _with_door_notes(envelope, as_before_notes(as_before) + standard_notes(standard_used))
             if replayed and envelope.get("ops") == replayed[0].get("ops"):
                 raise _Refused("envelope:replayed",
                                f"this is the patch the app already refused ({replayed[1]}); change it")
@@ -7006,6 +7059,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         trace["acronym_built"] = [i for i in trace["named_built"] if i in acronyms.values()]
         return {
             **({"remembered": [qid for qid, _label in as_before]} if as_before else {}),
+            **({"standard": [u[0] for u in standard_used]} if standard_used else {}),
             "ok": True,
             "disposition": envelope["disposition"],
             "reply": reply.strip() if isinstance(reply, str) else "",

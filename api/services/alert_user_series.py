@@ -1433,6 +1433,58 @@ def _client_factory() -> Callable[[], Any]:
     return lambda: _BatchedClient(batch)
 
 
+def _admit_script_definition(row: Mapping[str, Any], def_id: str, definition: Mapping[str, Any], bars: Any,
+                             params: Any) -> list:
+    """⭐⭐ (2026-11-29) A script document's plots, each a value function over the SAME prelude the chart runs. The
+    script is run once here on the arm-time bars: a script that fails is refused by name before anything is armed."""
+    from api.services import script_server_lane as ssl
+    source = str((definition.get("compute") or {}).get("source") or "")
+    try:
+        probe = ssl.run(source, list(bars or []), _inputs_for(definition, params))
+    except ssl.ScriptRefused as exc:
+        raise AdmissionRefused("lane", f"{def_id!r}: {exc.sentence}") from exc
+    out = []
+    for plot in definition.get("plots") or []:
+        key = str((plot or {}).get("key") or "")
+        if not key or key not in probe["columns"]:
+            continue
+        out.append((f"{def_id}.{key}", _make_script_value_fn(def_id, key, definition)))
+    if not out:
+        raise AdmissionRefused("plot", f"{def_id!r}: the script returns none of its declared plots")
+    return out
+
+
+def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, Any]) -> Callable[..., Optional[float]]:
+    """One (script document, plot) -> "what number is this script at now": `_make_value_fn`'s shape (``fn`` +
+    ``fn.column``), the column computed by the chart's own prelude (`script_server_lane.run`), its length asserted."""
+    from api.services import script_server_lane as ssl
+    source = str((definition.get("compute") or {}).get("source") or "")
+    address = f"{def_id}.{plot_key}"
+
+    def column(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None) -> list:
+        rows = list(bars or [])
+        r = ssl.run(source, rows, _inputs_for(definition, params))
+        col = r["columns"].get(plot_key)
+        if col is None:
+            raise AssertionError(f"{address}: the script no longer returns {plot_key!r}")
+        if len(col) != min(len(rows), ssl.MAX_BARS):
+            raise AssertionError(f"{address}: the script column is {len(col)} long for {len(rows)} bars")
+        return ([None] * (len(rows) - len(col))) + col
+
+    def fn(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None) -> Optional[float]:
+        return _last_finite(column(bars, params, tf))
+
+    column.__name__ = f"_script_column_{def_id}_{plot_key}"
+    fn.__name__ = f"_script_value_{def_id}_{plot_key}"
+    fn.column = column                                  # type: ignore[attr-defined]
+    fn.withheld = lambda *a, **k: None                  # type: ignore[attr-defined]
+    fn.block_runs_refusal = lambda *a, **k: None        # type: ignore[attr-defined]
+    fn.reads_symbols = ()                               # type: ignore[attr-defined]
+    column.reads_symbols = ()                           # type: ignore[attr-defined]
+    fn.lookback = None                                  # type: ignore[attr-defined]
+    return fn
+
+
 def _make_runtime_value_fn(row: Mapping[str, Any], def_id: str, plot_key: str,
                            definition: Mapping[str, Any]) -> Callable[..., Optional[float]]:
     """One admitted (runtime document, plot) -> "what number is this script at now".
@@ -1907,9 +1959,13 @@ def _gate_lane(row: Mapping[str, Any]) -> dict:
         _gate_server_lane(row)
         return definition
     # ⭐⭐ THE SCRIPT LANE (2026-11-29): a JavaScript indicator draws on the chart only, for now; refused by its own sentence
-    from api.services import script_definitions
+    from api.services import script_definitions, script_server_lane
     if script_definitions.is_script(definition):
-        raise AdmissionRefused("lane", f"{row.get('def_id')!r}: {script_definitions.SERVER_LANE_REFUSAL}")
+        # ⭐⭐ THE SCRIPT LANE ON THE SERVER (2026-11-29): the chart's own prelude in QuickJS (`script_server_lane`)
+        why = script_server_lane.refusal_of(definition)
+        if why is not None:
+            raise AdmissionRefused("lane", f"{row.get('def_id')!r}: {why.sentence}")
+        return definition
     if compute.get("kind") != "ast":
         raise AdmissionRefused(
             "lane",
@@ -2227,6 +2283,15 @@ def admit_user_definition(user_id: Any, def_id: str,
     _gate_calc_bars(definition, def_id)
     _gate_requirements(row, def_id)
     _gate_repaint(row, definition)
+    from api.services import script_definitions as _sd
+    if _sd.is_script(definition):
+        fns = _admit_script_definition(row, def_id, definition, bars, params)
+        with _REGISTRY_LOCK:
+            for address, fn in fns:
+                _with_line(fn, user_id, def_id, split_user_address(address)[1], row.get("version"))
+                USER_FUNCS[scoped_key(user_id, address)] = fn
+        return {"def_id": def_id, "version": row.get("version"), "rev": row.get("rev"),
+                "ast_hash": row.get("ast_hash"), "addresses": [a for a, _ in fns], "compared": None, "rel_tol": None}
     if is_runtime_document(definition):
         # ⭐ W5-T13 -- `sym`, `tf` and `params` are the alert's own: the arm-time run
         # (`_gate_runtime_service`) is taken on what the alert will evaluate.

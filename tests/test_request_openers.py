@@ -157,16 +157,23 @@ KIND_NAMED = [("add a 50 day SMA", "sma"), ("50 day simple moving average", "sma
 
 
 @pytest.mark.parametrize("message", BARE)
-def test_a_moving_average_with_no_kind_named_ASKS_and_costs_nothing(conv, clean_env, model, message):
-    client = model([])                                                      # any model call would fail the turn
+def test_a_moving_average_with_no_kind_named_is_built_simple_and_says_so(conv, clean_env, model, message):
+    """(was: "a moving average with no kind named ASKS and costs nothing", the 2026-11-18 ruling: ask which kind, never
+    assume.) ⭐⭐ OWNER RULING 2026-11-29 replaces it: the kind has a standard (Simple), so the request is built with
+    it in ONE call, the assistant is told it as the member's words, and the member reads that it is UCT's standard."""
+    patch = env(0, [{"op": "create", "name": "SMA", "placement": "price",
+                     "outputs": [{"key": "ma", "tree": call("sma", S("close"), num(50))}]}])
+    client = model([emits(patch)])
     r = conv.converse(message, user_id="u1", view=empty_view(0), chart=CHART)
-    assert r["ok"] is True and r["disposition"] == "clarify" and r["turn"] == "question", r
-    assert client.calls == [] and r["attempts"] == 0 and r["cost_usd"] == 0.0 and r["asked_by"] == "door"
-    (question,) = r["envelope"]["questions"]
-    assert question["id"] == "average_kind" and question["text"] == "Which kind of moving average?"
-    assert question["choices"][:2] == ["Simple (SMA)", "Exponential (EMA)"] and len(question["choices"]) == 6
-    assert r["envelope"]["ops"] == [] and "assumptions" not in r["envelope"]      # nothing built, nothing assumed
-    assert conv.check_envelope(r["envelope"], 0, empty_view(0))               # the door's own question passes the door
+    assert r["ok"] is True and r["disposition"] == "change" and len(client.calls) == 1, r
+    assert "average_kind" in r["standard"] and "questions" not in r["envelope"]
+    assert "Simple (SMA)" in json.dumps(client.calls[0]["messages"][0]["content"])
+    texts = [a.get("text", "") for a in r["envelope"].get("assumptions") or []]
+    assert any(t.startswith("Using a simple average, UCT's standard") for t in texts), texts
+    assert conv.check_envelope(r["envelope"], 0, empty_view(0))
+    # the question itself is unchanged, for the settings page and a member who asks to pick
+    q = conv.clarify_question("average_kind")
+    assert q["text"] == "Which kind of moving average?" and q["choices"][:2] == ["Simple (SMA)", "Exponential (EMA)"]
 
 
 @pytest.mark.parametrize("message, kind", KIND_NAMED)
@@ -223,15 +230,18 @@ def test_when_the_door_does_not_ask(conv, clean_env, model):
     r = conv.converse("make the moving average 50", user_id="u1", view=on_chart, chart=CHART)
     assert r["ok"] is True and r["disposition"] == "change" and len(client.calls) == 1
     sent = json.dumps(client.calls[0]["messages"][0]["content"])
-    assert "NEVER assume a kind" in sent and "ASK which kind" in sent
+    # (was: the rule in it says "NEVER assume a kind" / "ASK which kind") ⭐⭐ 2026-11-29: it says use Simple and say so
+    assert "use a SIMPLE moving average" in sent and "never ask which kind" in sent
 
 
-def test_the_rule_the_assistant_reads_says_ask_never_assume(conv):
+def test_the_rule_the_assistant_reads_says_use_simple_and_say_so(conv):
+    """(was: "the rule the assistant reads says ask, never assume", the 2026-11-18 ruling.) ⭐⭐ OWNER RULING
+    2026-11-29: a moving average with no kind named is Simple, said in `assumptions`; never a question."""
     got = conv.understand_turn("add a moving average", CHART)
     (term,) = [t for t in got["notes"]["matched_terms"] if t["entry"] == "moving_average"]
     assert term["rule"] == conv.MOVING_AVERAGE_RULE
-    assert "NEVER assume a kind" in term["rule"] and "disposition clarify" in term["rule"]
-    assert "simple average (sma) and say so" not in term["rule"]             # the superseded rule
+    assert "use a SIMPLE moving average" in term["rule"] and "never ask which kind" in term["rule"]
+    assert "disposition clarify" not in term["rule"] and "NEVER assume a kind" not in term["rule"]   # the superseded rule
     assert {key for key, _rule in conv.GENERIC_PHRASES.values()} == {"moving_average", "follow_through_day"}
 
 

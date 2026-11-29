@@ -105,7 +105,23 @@ def test_the_registry_is_data_and_every_question_fits_the_contract(conv):
 
 # ── every question: asked when open ──────────────────────────────────────────
 
-@pytest.mark.parametrize("qid, words", [(q, w) for q, (leave_open, _s) in CASES.items() for w in leave_open])
+#: ⭐⭐ OWNER RULING 2026-11-29 ("the target is 100%", full approval): a question whose registry entry names a STANDARD
+#: choice is never asked; the door builds with it and says so. Only the two-meaning acronyms without one are still asked.
+STANDARD = [q for q in CASES if q not in ("acronym_adl", "acronym_ad")]
+STILL_ASKED = ["acronym_adl", "acronym_ad"]
+
+
+def test_every_question_but_the_two_meaning_acronyms_names_a_standard_among_its_own_choices(conv):
+    for qid, q in conv.clarify_registry().items():
+        if qid in STILL_ASKED:
+            assert "standard" not in q, qid
+        else:
+            assert q["standard"] in q["choices"] and "{choice}" in q["standard_said"], qid
+
+
+# (was: "a request that leaves it open is asked and nothing is built", the 2026-11-18 rule, now held only where no
+# standard exists)
+@pytest.mark.parametrize("qid, words", [(q, w) for q in STILL_ASKED for w in CASES[q][0]])
 def test_a_request_that_leaves_it_open_is_asked_and_nothing_is_built(conv, clean_env, model, qid, words):
     client = model([])                                                          # any model call would fail the turn
     r = conv.converse(words, user_id="u1", view=empty_view(0), chart=CHART)
@@ -114,6 +130,19 @@ def test_a_request_that_leaves_it_open_is_asked_and_nothing_is_built(conv, clean
     assert client.calls == [] and r["attempts"] == 0 and r["cost_usd"] == 0.0
     assert r["envelope"]["questions"] == [conv.clarify_question(qid)]           # ONE question
     assert r["envelope"]["ops"] == [] and "assumptions" not in r["envelope"]
+
+
+# ⭐⭐ (2026-11-29) ...and every request that leaves a STANDARD question open is built with the standard, and said
+@pytest.mark.parametrize("qid, words", [(q, w) for q in STANDARD for w in CASES[q][0]])
+def test_a_request_that_leaves_a_standard_open_is_built_with_it_and_told(conv, qid, words):
+    u = understood(conv, words)
+    assert qid in conv.open_questions(u)                                       # still OPEN: the member did not say
+    message, after, used = conv.standard_defaults(words, u, empty_view(0), CHART)
+    standard = conv.clarify_registry()[qid]["standard"]
+    assert (qid, standard) in used and message.endswith(standard) or (qid, standard) in used, (words, used)
+    assert conv.door_question(after, empty_view(0)) is None, (words, used)     # nothing is asked
+    notes = conv.standard_notes(used)
+    assert len(notes) == len(used) and all("standard" in n["text"] or "usual" in n["text"] for n in notes)
 
 
 @pytest.mark.parametrize("qid, words", [(q, w) for q, (_o, settled) in CASES.items() for w in settled])
@@ -168,27 +197,21 @@ def test_a_typed_answer_settles_it_too(conv):
 
 # ── one at a time, and the whole conversation ────────────────────────────────
 
-def test_two_open_questions_are_asked_one_at_a_time_and_then_it_builds(conv, clean_env, model):
-    """"Add a moving average" leaves the kind and the length open. The door asks the kind; the
-    answer leaves the length; the door asks that; the second answer leaves nothing, and the
-    assistant is called ONCE, with everything the member said."""
-    client = model([])
-    said = []
-    r = conv.converse("Add a moving average", user_id="u1", view=empty_view(0), chart=CHART, snippets=said)
-    assert r["asked"] == "average_kind" and len(r["envelope"]["questions"]) == 1
-    said += [{"role": "member", "text": "Add a moving average"}, {"role": "assistant", "text": r["envelope"]["questions"][0]["text"]}]
-
-    r = conv.converse("Exponential (EMA)", user_id="u1", view=empty_view(0), chart=CHART, snippets=said)
-    assert r["disposition"] == "clarify" and r["asked"] == "average_length" and client.calls == []
-    said += [{"role": "member", "text": "Exponential (EMA)"}, {"role": "assistant", "text": r["envelope"]["questions"][0]["text"]}]
-
-    patch = env(0, [{"op": "create", "name": "50 EMA", "placement": "price",
-                     "outputs": [{"key": "ma", "tree": call("ema", S("close"), num(50))}]}])
+def test_two_open_questions_are_both_settled_by_their_standards_and_it_builds_in_one_call(conv, clean_env, model):
+    """(was: "'Add a moving average' leaves the kind and the length open. The door asks the kind, then the length,
+    then the assistant is called ONCE with everything the member said.") ⭐⭐ 2026-11-29 ruling: both have a
+    standard, so NOTHING is asked: the assistant is called ONCE with the request and both standards in order, and the
+    member reads both, said as UCT's standard."""
+    patch = env(0, [{"op": "create", "name": "50 SMA", "placement": "price",
+                     "outputs": [{"key": "ma", "tree": call("sma", S("close"), num(50))}]}])
     client = model([emits(patch)])
-    r = conv.converse("50", user_id="u1", view=empty_view(0), chart=CHART, snippets=said)
-    assert r["ok"] is True and r["disposition"] == "change" and len(client.calls) == 1
+    r = conv.converse("Add a moving average", user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["ok"] is True and r["disposition"] == "change" and len(client.calls) == 1, r
+    assert r["standard"] == ["average_kind", "average_length"]
     sent = json.dumps(client.calls[0]["messages"][0]["content"])
-    assert "Add a moving average. Exponential (EMA). 50" in sent               # everything they said, in order
+    assert "Add a moving average. Simple (SMA). 50" in sent                    # the request, then each standard
+    texts = [a.get("text", "") for a in r["envelope"].get("assumptions") or []]
+    assert any("simple average, UCT's standard" in t for t in texts) and any("50 bars, UCT's standard" in t for t in texts)
 
 
 def test_a_message_that_does_not_answer_is_a_new_request_and_nothing_is_asked_twice(conv, clean_env, model):
