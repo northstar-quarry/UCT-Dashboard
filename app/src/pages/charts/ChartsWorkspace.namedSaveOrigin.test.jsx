@@ -210,3 +210,22 @@ test('NO7 (red first, L4) the first visit\'s default template takes the loaded p
   await wait(900)
   expect(into(TWO.name).map(widgetIds), 'the default board was written into the stale pointer\'s row').toEqual([])
 })
+
+// ⛔ (2026-11-29, NO7 on #3309) THE PAGE'S OWN FIRST BOARD WRITE IS NEVER A LOAD. A first visit opens the default board;
+// its first auto-save writes the board into the stored preferences; that write must not be re-adopted as a "late"
+// stored board with the pointer as it is THEN (a stale one) as its origin. Proved with a member's Save after the first
+// auto-save: it must write nothing into the stale pointer's row (it is refused, and says so).
+test('NO8 (red first) the first visit’s own board write is never re-adopted: a later Save writes nothing into a stale pointer’s row', async () => {
+  st.mine = [MAIN, TWO, CHARTTPL]
+  mount(null, pointer(MAIN))
+  await wait(50)
+  expect(document.querySelector('[data-testid="host-tpl-1"]'), 'NON-VACUITY: the default template is on screen').toBeTruthy()
+  await act(async () => { prefStore.write('charts_active_template', pointer(TWO)) })   // a stale read
+  await wait(900)                                                                      // the first auto-save lands
+  expect(prefStore.get().charts_workspace_layout, 'NON-VACUITY: the page wrote its board').toBeTruthy()
+  await act(async () => { document.querySelector('[data-guide="workspace.layoutsMenuBtn"]').click() })
+  await act(async () => { document.querySelector('[data-guide="workspace.saveLayout"]').click() })   // the Save submenu
+  await act(async () => { document.querySelector('[data-guide="workspace.saveCurrent"]').click() })
+  await wait(100)
+  expect(into(TWO.name).map(widgetIds), 'the default board was written into the stale pointer’s row').toEqual([])
+})

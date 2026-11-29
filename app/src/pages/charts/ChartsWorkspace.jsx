@@ -3151,6 +3151,12 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
       boardOriginRef.current = parsePref(prefs?.charts_active_template, null)?.id ?? null
       switchLayout(d.layout)
     }
+    // ⛔ (2026-11-29, NO7 on #3309) THE BOARD ON SCREEN IS NOW THIS PAGE'S OWN, so a stored board that appears LATER is
+    // this page's own auto-save, never a load: without this, the "prefs arrived after the first render" adoption above
+    // took the page's first board write as a load and re-read the origin from the pointer AS IT WAS THEN, a stale one
+    // included (origin MAIN -> TWO), and the next save wrote the default board into the stale pointer's row (another
+    // layout's saved arrangement, overwritten)
+    loadedFromPrefsRef.current = true
     if (d.groups) setGroupSymsState({ A: null, B: null, C: null, D: null, ...d.groups })
   }, [prefsLoading, templatesLoading, prefs?.charts_workspace_layout, prefs?.chart_settings, prefs?.charts_active_template, resolveDefaultLayout, applyUctDefault, setGroupSymsState, switchLayout])
 
