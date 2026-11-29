@@ -705,10 +705,12 @@ export function answerReplacesHistory(state, p, action = null) {
   const oldest = answerOldestT(state, p)
   if (!finite(oldest) || !(state.bars[0].t < oldest)) return null
   const { ckChanged, ckWhy, histRose } = _identityChange(state, p)
-  // a risen history_rev that left the held rows alone (keepsHeldBelow): they stay, nothing vanishes
-  if (!ckChanged && histRose && finite(keepsHeldBelow(state, p))) return null
-  if (ckChanged || histRose) return ckChanged ? ckWhy : 'history_rev'
-  // the same identity, but applyRest's basis judgement (_judgeLocal) would drop the local rows older than the answer:
+  // a risen history_rev that left the held rows alone (keepsHeldBelow): applyRest keeps them, so the rise itself makes
+  // nothing vanish. ⛔ It still FALLS THROUGH to the basis check below (review of #3272, R1): unproven unstamped local
+  // rows below the answer are dropped by applyRest's basis judgement on a kept entry too, and must get the same hold.
+  const kept = !ckChanged && histRose && finite(keepsHeldBelow(state, p))
+  if (!kept && (ckChanged || histRose)) return ckChanged ? ckWhy : 'history_rev'
+  // the same identity (or a kept rise), but applyRest's basis judgement (_judgeLocal) would drop the local rows older than the answer:
   // 'changed' (a rescale), or 'unknown' without proof
   if (!state.bars.some((b) => b.src === 'local' && b.t < oldest)) return null
   const inAdj = _stampOf(p)

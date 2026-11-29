@@ -101,3 +101,22 @@ describe('the copy\'s own window is never kept', () => {
     expect(rowsOf(s1)).toEqual(asState(shallow.bars))
   })
 })
+
+describe('R1 (review of #3272): a kept rise still holds for unproven local rows below the answer', () => {
+  it("returns 'basis' (the network fetches the answer's own deeper rows), and applying it bare would drop the row", () => {
+    const c = FX.cases.find((x) => x.expect_keep)
+    const stamp = { adj_basis: 's1:abcdefabcdef' }
+    const { s0, a1 } = play(c, stamp, stamp)
+    expect(Number.isFinite(keepsHeldBelow(s0, a1))).toBe(true)
+    const t0 = s0.bars[0].t
+    const lake = Object.freeze({ t: t0 - 300, o: 20, h: 20.5, l: 19.5, c: 20.1, v: 9, src: 'local' })   // unstamped
+    const held = Object.freeze({ ...s0, bars: Object.freeze([lake, ...s0.bars]) })
+    expect(answerReplacesHistory(held, a1)).toBe('basis')
+    // the reason for the hold: the bare answer drops the unproven row (the network holds it instead: depth never dips)
+    const ctx = { nowMs: c.now_ms, streamLive: false }
+    const bare = reduce(held, { type: 'rest-full', payload: a1 }, ctx)
+    expect(bare.bars.some((b) => b.t === lake.t)).toBe(false)
+    // without the local row there is nothing to hold: null
+    expect(answerReplacesHistory(s0, a1)).toBe(null)
+  })
+})
