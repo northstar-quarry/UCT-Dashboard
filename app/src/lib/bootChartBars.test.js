@@ -1,0 +1,160 @@
+// lib/bootChartBars.js — the board's first chart bars asked when the preferences land (the cold first open of /charts).
+// INVARIANTS: (1) the early ask is the URL the chart's own tail asks, built by the BarStore's builder; (2) the chart's
+// request ADOPTS it (one network request in all) and lands its rows in the same store entry; (3) a chart that asks
+// anything else never gets it (and it is never painted: nothing reaches the store until a chart asks); (4) once per
+// document, /charts only, never beside a chart that asked first, never where device copies may exist, a bounded window.
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import {
+  firstBoardAsks, startBootChartBars, takeBootChartBars, __resetBootChartBarsForTests,
+  BOOT_CHART_BARS_ADOPT_WINDOW_MS, DEVICE_FILES_KEY,
+} from './bootChartBars'
+import { _chartLaneFetch } from '../utils/prefetchBars'
+import { createRegistry } from '../data/barStore/registry'
+import { createNetwork, barsUrl, barsCountFor } from '../data/barStore/network'
+import { keyOf } from '../data/barStore/types'
+
+const T0 = Date.UTC(2026, 10, 10, 15, 0)   // Tue 2026-11-10 10:00 ET
+const board = (widgets, groups = { A: 'NVDA', B: 'AMD' }, chart_settings = { extendedHoursShading: false }) => ({
+  charts_workspace_layout: JSON.stringify({ widgets, cols: 24, version: 1 }),
+  charts_workspace_groups: JSON.stringify(groups),
+  chart_settings: JSON.stringify(chart_settings),
+})
+const chart = (id, color, tf, extra = {}) => ({ id, type: 'chart', color, x: 0, y: 0, w: 12, h: 10, opts: { tf, ...extra } })
+const urlOf = (sym, tf, ext) => {
+  const session = ext ? 'eth' : 'rth'
+  const key = keyOf({ sym, tf, session })
+  return barsUrl(key, { bars: barsCountFor(key, { session }), session })
+}
+function answerFor(sym) {
+  const now = Math.floor(Date.now() / 1000)
+  const open = Date.UTC(2026, 10, 10, 14, 30) / 1000
+  const bars = []
+  for (let t = open; t + 60 <= now; t += 60) bars.push({ t, o: 100, h: 101, l: 99, c: 100.5, v: 10 })
+  return {
+    bars, contract: 1, grid: 'eth-clock', session: 'rth', cache_key: `b1:${sym}:1:eth-clock`, series_rev: 1, history_rev: 1,
+    verified_through: now, complete_through: now - 60, developing: null, tail_status: 'verified', sym,
+  }
+}
+const okResponse = (body) => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => body, clone() { return this } })
+const store = (o = {}) => ({ getItem: (k) => (k in o ? o[k] : null) })
+const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve() }
+
+beforeEach(() => { __resetBootChartBarsForTests(); vi.useFakeTimers(); vi.setSystemTime(T0) })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+
+describe('firstBoardAsks: the charts as the mounted widget derives them', () => {
+  it('intraday main-tab charts: the group symbol (SPY without one), the widget blob over the account session', () => {
+    const p = board([
+      chart('c1', 'A', '15'),
+      chart('c2', 'B', '5', { settings: { extendedHoursShading: true } }),
+      chart('c3', 'C', '1'),
+    ])
+    expect(firstBoardAsks(p, 3)).toEqual([
+      { sym: 'NVDA', tf: '15', ext: false },
+      { sym: 'AMD', tf: '5', ext: true },
+      { sym: 'SPY', tf: '1', ext: false },
+    ])
+  })
+  it('the default session is extended (resolveShowExtended: extendedHoursShading ?? true)', () => {
+    expect(firstBoardAsks(board([chart('c1', 'A', '1')], { A: 'X' }, {}))).toEqual([{ sym: 'X', tf: '1', ext: true }])
+  })
+  it('never a D/W/M chart, a custom timeframe, an extra tab, an unlinked chart or another widget', () => {
+    const p = board([
+      chart('d', 'A', 'D'), chart('c45', 'A', '45'), chart('tab', 'A', '5', { chartTabs: [{ id: 't1', tf: '1' }], activeChartTab: 1 }),
+      { id: 'n', type: 'chart', color: 'N', opts: { tf: '5' } }, { id: 'w', type: 'watchlist', color: 'A', opts: {} },
+    ])
+    expect(firstBoardAsks(p)).toEqual([])
+  })
+  it('at most two, each once', () => {
+    const p = board([chart('a', 'A', '5'), chart('b', 'A', '5'), chart('c', 'B', '1'), chart('d', 'B', '15')])
+    expect(firstBoardAsks(p)).toEqual([{ sym: 'NVDA', tf: '5', ext: false }, { sym: 'AMD', tf: '1', ext: false }])
+  })
+})
+
+describe('the chart adopts the early ask: one request, the same answer', () => {
+  it('the chart lane request of the same URL takes the early answer and sends nothing', async () => {
+    const early = vi.fn(async () => okResponse(answerFor('NVDA')))
+    const urls = await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', storage: store(), fetchImpl: early })
+    expect(urls).toEqual([urlOf('NVDA', '1', false)])
+    const net = vi.fn(async () => { throw new Error('the chart must not send its own request') })
+    vi.stubGlobal('fetch', net)
+    const j = await _chartLaneFetch(urls[0], null)
+    expect(early).toHaveBeenCalledTimes(1)
+    expect(net).not.toHaveBeenCalled()
+    expect(j.sym).toBe('NVDA')
+    // one use: the next ask of the URL is the chart's own
+    vi.stubGlobal('fetch', vi.fn(async () => okResponse(answerFor('NVDA'))))
+    await _chartLaneFetch(urls[0], null)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('END TO END: a subscribed key in the BarStore network sends ONE request and holds the early rows', async () => {
+    const sent = []
+    const early = vi.fn(async (u) => { sent.push(u); return okResponse(answerFor('NVDA')) })
+    await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', storage: store(), fetchImpl: early })
+    const page = vi.fn(async (u) => { sent.push(u); return okResponse(answerFor('NVDA')) })
+    vi.stubGlobal('fetch', page)
+    const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
+    const net = createNetwork({ registry, request: (url, o) => _chartLaneFetch(url, o?.signal ?? null), isHidden: () => false, onVisible: () => () => {} })
+    const key = keyOf({ sym: 'NVDA', tf: '1', session: 'rth' })
+    // before the chart mounts the early answer is in NO store entry (nothing is painted from it)
+    await flush()
+    expect(registry.has(key) ? registry.getSnapshot(key).bars?.length || 0 : 0).toBe(0)
+    const stop = net.start(key, { session: 'rth' })
+    for (let i = 0; i < 20 && !(registry.has(key) && registry.getSnapshot(key).restSeen); i++) await vi.advanceTimersByTimeAsync(10)
+    const snap = registry.getSnapshot(key)
+    expect(snap.restSeen).toBe(true)
+    expect(sent).toEqual([urlOf('NVDA', '1', false)])   // ONE request in all: the early one
+    expect(page).not.toHaveBeenCalled()
+    stop()
+  })
+
+  it('a chart that asks another URL never gets it (another symbol, another session, a deeper read)', async () => {
+    const early = vi.fn(async () => okResponse(answerFor('NVDA')))
+    await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', storage: store(), fetchImpl: early })
+    vi.stubGlobal('fetch', vi.fn(async (u) => okResponse(answerFor(decodeURIComponent(u.split('/api/bars/')[1].split('?')[0])))))
+    const key = keyOf({ sym: 'NVDA', tf: '1', session: 'rth' })
+    for (const other of [urlOf('AMD', '1', false), urlOf('NVDA', '1', true), barsUrl(key, { bars: 5000, session: 'rth' })]) {
+      const j = await _chartLaneFetch(other, null)
+      expect(j.sym).not.toBe(undefined)
+    }
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3)
+    expect(takeBootChartBars(urlOf('NVDA', '1', false))).not.toBe(null)   // still unused, for its own URL only
+  })
+
+  it('a failed or non-ok early answer is no answer: the chart sends its own', async () => {
+    const early = vi.fn(async () => ({ ok: false, status: 429, headers: { get: () => '1' } }))
+    const [u] = await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', storage: store(), fetchImpl: early })
+    vi.stubGlobal('fetch', vi.fn(async () => okResponse(answerFor('NVDA'))))
+    const j = await _chartLaneFetch(u, null)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+    expect(j.sym).toBe('NVDA')
+  })
+
+  it('an answer not adopted within the window is never handed out', async () => {
+    const [u] = await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', storage: store(), fetchImpl: vi.fn(async () => okResponse(answerFor('NVDA'))) })
+    vi.advanceTimersByTime(BOOT_CHART_BARS_ADOPT_WINDOW_MS + 1)
+    expect(takeBootChartBars(u)).toBe(null)
+  })
+})
+
+describe('when nothing is asked early', () => {
+  it('once per document: only the first preferences read', async () => {
+    const f = vi.fn(async () => okResponse(answerFor('NVDA')))
+    await startBootChartBars(board([chart('c1', 'A', '5')]), { path: '/dashboard', storage: store(), fetchImpl: f })
+    expect(await startBootChartBars(board([chart('c1', 'A', '5')]), { path: '/charts', storage: store(), fetchImpl: f })).toEqual([])
+    expect(f).not.toHaveBeenCalled()
+  })
+  it('where device copies may exist (their chart asks a since= delta)', async () => {
+    const f = vi.fn()
+    expect(await startBootChartBars(board([chart('c1', 'A', '5')]), { path: '/charts', storage: store({ [DEVICE_FILES_KEY]: '1' }), fetchImpl: f })).toEqual([])
+    expect(f).not.toHaveBeenCalled()
+  })
+  it('a URL the chart already asked is never asked again beside it', async () => {
+    const u = urlOf('NVDA', '5', false)
+    expect(takeBootChartBars(u)).toBe(null)   // the chart's own request went first
+    const f = vi.fn(async () => okResponse(answerFor('NVDA')))
+    expect(await startBootChartBars(board([chart('c1', 'A', '5')]), { path: '/charts', storage: store(), fetchImpl: f })).toEqual([])
+    expect(f).not.toHaveBeenCalled()
+  })
+})

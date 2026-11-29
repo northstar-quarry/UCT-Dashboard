@@ -6,6 +6,7 @@ import { noteWorkspaceDocResponse } from '../lib/workspaceDoc'
 import { emitWorkspaceConflict } from '../lib/workspaceConflict'
 import { onPrefsUserChange, prefsUser, beginPrefsOp } from '../lib/prefsSession'
 import { takeBootPreferences } from '../lib/bootFetch'
+import { startBootChartBars } from '../lib/bootChartBars'
 
 export { onWorkspaceConflict } from '../lib/workspaceConflict'
 
@@ -242,6 +243,9 @@ const fetcher = url => {
         if (op.stale()) return {}
         _lastReadOk = true
         if (j && typeof j === 'object') _lastGoodAnswer = j
+        // (2026-11-29, the cold first open) the document's first read names the board: its first chart's bars leave now,
+        // before the /charts module graph and the board's render (lib/bootChartBars.js; only the first call does anything)
+        if (j && typeof j === 'object') startBootChartBars(j)
         return tagServer(landRead(j, startSeq))
       }, err => {
         if (op.stale()) throw err
