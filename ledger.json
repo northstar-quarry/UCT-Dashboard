@@ -15982,6 +15982,26 @@
     "GMRS",
     "SNFCA"
    ]
+  },
+  {
+   "id": "cloud/46223542645-1/ACT-open-m1",
+   "at": "2026-11-29T04:09:38+00:00",
+   "source": "cloud",
+   "tickers": [
+    "VRM",
+    "SNTG",
+    "XCUR",
+    "BARK",
+    "HCAI",
+    "INBS",
+    "RPID",
+    "NVX",
+    "HWBK",
+    "WVVI",
+    "MMLP",
+    "SACH",
+    "NA"
+   ]
   }
  ]
 }
