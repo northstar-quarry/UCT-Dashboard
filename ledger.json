@@ -17544,6 +17544,36 @@
     "IQ",
     "MATW"
    ]
+  },
+  {
+   "id": "cloud/46263256240-1/COV-def-dd-arrows",
+   "at": "2026-11-29T12:37:41+00:00",
+   "source": "cloud",
+   "tickers": [
+    "JAGX",
+    "BRLS",
+    "DWTX",
+    "LPCV",
+    "LFWD",
+    "ACFN",
+    "FCAP",
+    "MMTX",
+    "TVIV",
+    "SXTP",
+    "DFDV",
+    "FIGX",
+    "STXS"
+   ]
+  },
+  {
+   "id": "cloud/46263256240-1/COV-def-tabs",
+   "at": "2026-11-29T12:37:41+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GWAV",
+    "TOPS",
+    "FGL"
+   ]
   }
  ]
 }
