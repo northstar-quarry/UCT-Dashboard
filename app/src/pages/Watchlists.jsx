@@ -181,6 +181,7 @@ export function measureRememberedRow(el, entry, instance, mem) {
   return size
 }
 import useSWR from 'swr'
+import { USER_LISTS_URL, userListRows } from '../hooks/useUserTickerSet'
 import UIcon from '../components/ui/UIcon'
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
 import CompanyLogo from '../components/CompanyLogo'
@@ -1607,7 +1608,14 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const { user, watchlistCopyOrLinkEnabled } = useAuth()
   const isTouch = useIsTouch()
   const { flagged, toggle: toggleFlag, remove: removeFlagged, isFlagged, isShared, toggleShare, flaggedName, renameFlagged } = useFlagged()
-  const { data: myLists, mutate: mutateMine } = useSWR('/api/watchlists', fetcher, { refreshInterval: 60000 })
+  // ⚡ (2026-11-29, the speed rig's cold /charts open) ONE read of the member's lists per open: a member's own lists are
+  // read under the app shell's key (USER_LISTS_URL, '/api/watchlists?include_prebuilt=0', also the key the boot-started
+  // ask uses), so this widget shares that request instead of queueing a second, identical one. An ADMIN keeps the full
+  // read: the prebuilt index lists are owned by the admin account and drawn here with their Publish toggle.
+  // The key's entry may be the Terminal MON panel's `{ body, receivedAt }` envelope: unwrapped (userListRows).
+  const myListsKey = user?.role === 'admin' ? '/api/watchlists' : USER_LISTS_URL
+  const { data: myListsData, mutate: mutateMine } = useSWR(myListsKey, fetcher, { refreshInterval: 60000 })
+  const myLists = useMemo(() => (myListsData === undefined ? undefined : userListRows(myListsData)), [myListsData])
   // ⭐ (2026-11-28) A SCOPED LIST THE LOADED READ DOES NOT HOLD (made on another device, or in a tab whose write this page
   // never saw) is read again ONCE, and shows as loading meanwhile, never as "0 stocks". A list still absent after that
   // read is gone (deleted): it shows empty, as before.
