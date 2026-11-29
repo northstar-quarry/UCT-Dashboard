@@ -108,3 +108,22 @@ def test_the_warmed_depth_IS_the_chart_s_fullBarsFor_for_every_sealed_tf():
 def test_the_warmed_depth_has_ONE_server_authority():
     from api.services import deep_history_warm
     assert HP._FULL is deep_history_warm._DEEP_TARGET
+
+
+# ── the edge half of the credential (2026-11-29, bars_history.js) ──────────────────────────────────
+
+def test_the_sweep_carries_a_SERVICE_edge_token_so_it_stocks_the_cache(monkeypatch):
+    """The route runs the Worker now, and only an entitled read meets the zone's cache: a bearer alone reaches the
+    origin uncached, so the sweep would answer 200 and stock nothing. The edge token must be a valid SERVICE token."""
+    from api import chart_edge_token as cet
+    monkeypatch.setenv("PUSH_SECRET", "s3cret")
+    monkeypatch.setenv("CHART_EDGE_SECRET", "edge-secret")
+    h = HP._svc_headers()
+    assert h["Authorization"] == "Bearer s3cret"
+    assert cet.verify(h["X-Chart-Edge-Token"], expect=cet.ENTITLEMENT_SERVICE)[0] == "VALID"
+
+
+def test_no_edge_secret_means_no_edge_token_and_nothing_else_changes(monkeypatch):
+    monkeypatch.setenv("PUSH_SECRET", "s3cret")
+    monkeypatch.delenv("CHART_EDGE_SECRET", raising=False)
+    assert HP._svc_headers() == {"Authorization": "Bearer s3cret"}

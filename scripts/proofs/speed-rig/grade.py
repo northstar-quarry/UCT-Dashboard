@@ -46,6 +46,9 @@ import re
 import sys
 from datetime import datetime, timedelta, timezone
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import grade_acts  # noqa: E402  (the interaction passes' grader)
+
 ORDER = ['INVALID', 'DATE_NOT_MOVED', 'EARLIEST_BARS', 'NO_DATA', 'PROFILED', 'NO_MOVE', 'WRONG_CHART', 'BLANK', 'SHORT_PAINT', 'VISIBLE_CHANGE', 'LONE_CHART', 'STALE', 'CLOSE_MISMATCH', 'OVER_30MS']
 #: (2026-11-28) NO_MOVE: an arrow press whose selected row is the previous press's: the board never moved (A/B 46185601354:
 #: a click on a hidden board's list left 12 presses on one symbol, graded fast). A failure: nothing was switched.
@@ -1115,6 +1118,7 @@ def main() -> int:
     flags = {a for a in sys.argv[1:] if a.startswith('--') and '=' not in a}
     if '--self-check' in flags:
         self_check()
+        grade_acts.self_check()
         return 0
     if not args:
         print(__doc__)
@@ -1135,9 +1139,15 @@ def main() -> int:
         return 0
     g = grade_dir(d, opts)
     c = grade_dir(cmp_dir, opts) if cmp_dir else None
-    text = table(g, c, 'cloud sweep' if cmp_dir else 'sweep')
+    # (2026-11-28) the interaction passes (ACT-*) have their own grader and table (grade_acts.py); a sweep of only
+    # those prints no empty switch table
+    ga = grade_acts.grade_dir(d)
+    text = table(g, c, 'cloud sweep' if cmp_dir else 'sweep') if g['passes'] or not ga['actions'] else ''
     if c:
         text += '\n\n' + table(c, None, f'compared: {cmp_dir}')
+    if ga['actions'] or ga['problems']:
+        text = (text + '\n\n' if text else '') + grade_acts.table(ga)
+        json.dump(ga, open(os.path.join(d, 'acts.json'), 'w', encoding='utf-8'), indent=1, default=str)
     print(text)
     json.dump(g['results'], open(os.path.join(d, 'grade.json'), 'w', encoding='utf-8'), indent=1, default=str)
     json.dump({k: v for k, v in g.items() if k != 'results'}, open(os.path.join(d, 'summary.json'), 'w', encoding='utf-8'), indent=1, default=str)
