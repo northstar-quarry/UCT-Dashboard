@@ -55,6 +55,8 @@ on:
       - 'docs/pine/lwc5-capability-map.md'
       - 'tests/fixtures/**'
       - 'tests/test_the_member_loop_end_to_end.py'
+      # the seed fixture the edge-window shadow's rail decodes (app/src/data/deviceStore/ewShadow.test.js, #3179)
+      - 'edge/bars-edge-router/__fixtures__/ffseed.json'
       # this job's own definition and tooling (tools/ci_app_src_rails.py is under tools/** above)
       - '.github/workflows/whole-app-engine-rails.yml'
       - '.github/actions/pine-heavy-setup/**'

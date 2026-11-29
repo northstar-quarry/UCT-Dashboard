@@ -69,6 +69,11 @@ describe('work a hidden layer board does not do', () => {
 
   it('HW3 (red first) the trade-exchange days poll and clock do nothing on a hidden board; the show runs each once', async () => {
     vi.useFakeTimers()
+    // ⛔ (2026-11-29, master red on runs started 23:20-24:00 ET) PINNED TO MIDDAY ET. The test spans 40 fake minutes from the
+    // wall clock; started within 40 minutes of ET midnight, the show's clock lands on the NEXT ET day, `todayKey` changes and
+    // the days list is fetched again for that new day (2 polls): correct behaviour, not a hidden board's work. The rail is
+    // about the show, so it runs on a day that does not roll.
+    vi.setSystemTime(new Date('2026-11-24T17:00:00Z'))   // Tue 12:00 ET
     ten.days = 0
     const vis = createBoardVisibility({ layer: true })
     let renders = 0

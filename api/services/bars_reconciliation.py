@@ -30,6 +30,7 @@ an already-stored bad row, so a worker-side heal would never reach the cache
 users actually read. Healing must happen on the web pod. Polygon/Massive is
 flat-rate, so the extra canonical fetches cost nothing.
 """
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import json
 import logging
 import os
@@ -228,6 +229,8 @@ def _heal_drift(ticker: str, tf: str, bad_timestamps: list[int]) -> int:
                 _bs_meta.bump_series_revs(conn, [(ticker, tf)], deleted=True,
                                           deleted_from=min(int(x) for x in bad_timestamps))
             conn.commit()
+            from api.services import bars_sqlite as _bs_gen
+            _bs_gen._committed(conn)     # the contract stamp's commit generation
         finally:
             conn.close()
     except Exception:
@@ -518,7 +521,7 @@ def start():
     if getattr(start, "_started", False):
         return
     start._started = True
-    t = threading.Thread(target=_run_forever, daemon=True, name="bars-reconciliation")
+    t = threading.Thread(target=_cpu_pin.bg(_run_forever), daemon=True, name="bars-reconciliation")
     t.start()
 
 

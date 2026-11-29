@@ -185,6 +185,7 @@
         "shape": { "enum": ["circle", "square", "arrowUp", "arrowDown"] },
         "position": { "enum": ["aboveBar", "belowBar", "inBar"] },
         "text": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "textFrom": { "description": "2026-11-29: a label that shows a VALUE on each marked bar: the key of another output of this indicator, written beside the marker compactly (1.2M), after `text` if both are given. Hide that output with set_style hidden when only the label should show it.", "$ref": "#/$defs/outputKey" },
         "size": { "description": "BATCH 2 — the marker's size, 0.25 (tiny) to 4 (large); 1 is the chart's normal size.", "type": "number", "minimum": 0.25, "maximum": 4 },
         "color": { "description": "BATCH 2 — the marker's colour (the output's own colour).", "$ref": "#/$defs/colour" }
       }

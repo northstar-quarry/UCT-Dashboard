@@ -463,10 +463,13 @@ test("⛔⛔ BARE-WORD MARKET INDICATORS GO TO WEB — the 2026-09-21 blank-char
   }
 });
 
-test("⭐ …and their history door routes identically", async () => {
+test("⭐ …and their history door stays on the zone's own origin (never the tier)", async () => {
+  // Since 2026-11-29 `/api/bars-history/*` has its own Worker route and its own branch (bars_history.js): the
+  // same URL on the zone, i.e. web behind the zone's cache, exactly where it went before the route existed.
   for (const sym of ["VXN", "SKEW", "NAAIM"]) {
     const to = await routeOf(`/api/bars-history/${sym}`);
-    assert.ok(to.startsWith(WEB), `${sym} history went to ${to}`);
+    assert.ok(to.startsWith("https://uctintelligence.com/api/bars-history/"), `${sym} history went to ${to}`);
+    assert.ok(!to.startsWith(BARS), `${sym} history must never reach the tier`);
   }
 });
 

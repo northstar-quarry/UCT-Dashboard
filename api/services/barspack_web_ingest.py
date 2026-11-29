@@ -28,6 +28,7 @@ of the provider. It is deliberately conservative:
 Gated `BARSPACK_WEB_INGEST_ENABLED=1` (default OFF). Daily/Weekly/Monthly only for
 now (the pack's TFs); intraday is a follow-up.
 """
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import gzip
 import json
 import logging
@@ -182,6 +183,6 @@ def start_web_ingest() -> None:
     if os.environ.get("BARSPACK_WEB_INGEST_ENABLED") != "1":
         return
     interval = int(os.environ.get("BARSPACK_WEB_INGEST_INTERVAL_SECS", "10800"))  # 3h
-    threading.Thread(target=_loop, args=(interval,), daemon=True,
+    threading.Thread(target=_cpu_pin.bg(_loop), args=(interval,), daemon=True,
                      name="barspack-web-ingest").start()
     log.info("[barspack-web-ingest] daemon started (interval=%ds)", interval)

@@ -69,6 +69,7 @@ runs and finds the route broken is still REPORTING (TERM-015's recursive require
 """
 
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import datetime as _dt
 import json
@@ -420,7 +421,7 @@ def start() -> bool:
     if _running.is_set():
         return False
     _running.set()
-    _thread = threading.Thread(target=_loop, daemon=True, name="bars-rail-monitor")
+    _thread = threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="bars-rail-monitor")
     _thread.start()
     return True
 

@@ -932,10 +932,15 @@ describe('`supportedKinds` EXISTS (Phase D Task 8)', () => {
     // whole server lane from a client that simply has an older bundle. The
     // REFUSAL TO RENDER lives at the registry door (`nativeRegistry.test.js`);
     // the schema's job is to keep saying yes here.
+    // ⭐⭐ (2026-11-29) `script` was this rail's unsupported example; the script lane runs it now, so a WELL-FORMED
+    // script document (its JavaScript in `compute.source`) is what validates, and one without its source does not
     const d = rsiDef()
-    d.compute = { kind: 'script', fn: 'x', rev: 1 }
+    d.compute = { kind: 'script', fn: 'x', rev: 1, source: "indicator({ outputs: { rsi: {} }, compute(bar) { return { rsi: bar.ta.rsi('close', 14) } } })" }
     const r = validateDefinition(d)
     expect(r.ok, JSON.stringify(r.errors)).toBe(true)
+    const bare = rsiDef()
+    bare.compute = { kind: 'script', fn: 'x', rev: 1 }
+    expect(validateDefinition(bare).errors.join(' ')).toContain('compute.source')
   })
 })
 

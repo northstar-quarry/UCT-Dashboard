@@ -35,6 +35,8 @@
  * the key prefix the worker's builder uploads under, api/services/ffseed.py).
  */
 
+import { parsePiecePath, handleSeedPiece } from "./seed_piece.js";
+
 export const SEED_PREFIX_PATH = "/api/seed/";
 export const PACK_TYPE = "application/vnd.uct.ffseed";
 export const EDGE_KEY_PATH = "/api/seed/__edge/";
@@ -53,6 +55,8 @@ export function parseSeedPath(pathname) {
   const parts = pathname.slice(SEED_PREFIX_PATH.length).split("/");
   if (parts[0] !== "v1") return null;
   if (parts.length === 2 && parts[1] === "latest.json") return { kind: "manifest", key: "latest.json" };
+  // one symbol's window: /api/seed/v1/<build>/<tf>/sym/<s-SYMBOL> (seed_piece.js, zero-network A)
+  if (parts.length === 5 && parts[3] === "sym") return parsePiecePath(parts.slice(1).join("/"));
   if (parts.length === 3 && BUILD_RE.test(parts[1]) && parts[2].endsWith(".ffs")) {
     // `<tf>.ffs` (a full pack) or `<tf>.delta.ffs` (the daily delta from the previous build, api/services/ffseed_delta.py)
     const delta = parts[2].endsWith(".delta.ffs");
@@ -115,6 +119,9 @@ export async function handleSeed(request, env, entitled, ctx, { cache = defaultC
   if (!ok) return plain(401, "not_entitled");
   const bucket = env && (env.SEED || env.HISTORY);
   if (!bucket) return plain(503, "seed_not_configured", { "retry-after": "30" });
+  if (what.kind === "piece") {
+    try { return await handleSeedPiece(request, env, what, ctx, { cache }); } catch (_e) { return plain(503, "seed_unavailable", { "retry-after": "2" }); }
+  }
   const key = (typeof env.SEED_PREFIX === "string" ? env.SEED_PREFIX : DEFAULT_PREFIX) + what.key;
   const head = request.method === "HEAD";
 

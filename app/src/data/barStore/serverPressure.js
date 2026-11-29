@@ -6,9 +6,14 @@ let _last = 0
 let _count = 0
 const _now = () => Date.now()
 
-/** A bars answer said the server is under pressure (status 429 or 503). */
+/**
+ * A bars answer said the server is under pressure: a 429 (the rate limiter answering THIS page).
+ * ⛔ (2026-11-28, A/B 46199740407) a 503 is NOT the page's pressure: it names ONE key (a cold name warming, a shed warm,
+ * the cold background path #3111 answers), and the 3-4 a pass met held every pre-mount for 60 s+. The pre-mount's own
+ * warm answering 503 fails THAT board (premountWarmOk); nothing else waits on it.
+ */
 export function notePressure(status) {
-  if (status !== 429 && status !== 503) return
+  if (status !== 429) return
   _last = _now()
   _count++
 }

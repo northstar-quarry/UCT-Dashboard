@@ -102,7 +102,9 @@ def field_map(catalog: Optional[dict] = None) -> dict[str, dict]:
         if fid.startswith("_") or not isinstance(spec, dict):
             continue
         for period, series in (spec.get("periods") or {}).items():
-            out[f"{fid}:{period}"] = {"id": fid, "period": period, "series": series, "unit": spec.get("unit")}
+            out[f"{fid}:{period}"] = {"id": fid, "period": period, "series": series, "unit": spec.get("unit"),
+                                      # ⭐⭐ E106 Unit 3: a field another UCT store serves (the options log)
+                                      "store": spec.get("store")}
     return out
 
 
@@ -204,6 +206,171 @@ def _read_store(sym: str) -> dict:
     return {"company": company, "metrics": art.get("metrics") or {}, "source": src}
 
 
+def options_points_of(iv_doc: Optional[dict]) -> list[dict]:
+    """⭐⭐ E106 Unit 3 -- the options log's daily ATM IV (``research.iv_history``) as this route's points: each session's
+    reading is public at that session's close (``knownFrom`` = the session), an implausible or absent reading is a GAP
+    (withheld, never drawn), and a reading is stale after ``_IV_STALE_DAYS`` calendar days with no newer one."""
+    out = []
+    for p in (iv_doc or {}).get("points") or []:
+        d = p.get("date")
+        try:
+            day = date.fromisoformat(str(d)[:10])
+        except ValueError:
+            continue
+        close = _session_close_utc(day)
+        if close is None:
+            continue
+        v = None if p.get("implausible_iv") else _num(p.get("atm_iv"))
+        out.append({"publicAt": int(close.timestamp()), "knownFrom": day.isoformat(), "v": v,
+                    "periodEnd": day.isoformat(), "method": "gap" if v is None else "direct",
+                    "staleFrom": None if v is None else (day + timedelta(days=_IV_STALE_DAYS)).isoformat()})
+    out.sort(key=lambda q: q["publicAt"])
+    return out
+
+
+_IV_STALE_DAYS = 5
+
+
+def options_field(block: dict, iv_doc: Optional[dict]) -> dict:
+    """One options field's block (``build_fields``): ``ok`` from its first value, ``none`` when the log holds nothing."""
+    pts = options_points_of(iv_doc)
+    first = next((p for p in pts if p["v"] is not None), None)
+    if first is None:
+        return {**block, "state": "none", "points": [], "knownFrom": None,
+                "why": "UCT's options log holds no reading for this symbol yet"}
+    pts = pts[pts.index(first):]
+    return {**block, "state": "ok", "points": pts, "knownFrom": first["knownFrom"]}
+
+
+def _after_close_of(day: date) -> Optional[int]:
+    """The instant just after session ``day``'s close (unix seconds), or None when ``day`` is not a session: a value
+    published after a close is known from the NEXT session (``known_from``)."""
+    close = _session_close_utc(day)
+    return int(close.timestamp()) + 60 if close is not None else None
+
+
+def short_points_of(series: str, short_doc: Optional[dict]) -> list[dict]:
+    """⭐⭐ E106 Unit 4 -- FINRA short data (``short_data.get_stock``) as this route's points, point in time:
+    * ``short_interest`` / ``days_to_cover``: each report known from the session AFTER FINRA's estimated publication
+      (``short_data.publication_estimate``: after the close of the 7th business day after its settlement date); a report
+      whose publication cannot be estimated is dropped (never placed on a guessed bar); stale 30 days on;
+    * ``short_volume_ratio``: each day's figure known from the session after that day; stale 5 days on."""
+    from api.services import short_data
+    out = []
+    doc = short_doc or {}
+    if series in ("short_interest", "days_to_cover"):
+        rows = ((doc.get("interest") or {}).get("reports") or []) if (doc.get("interest") or {}).get("state") == "ok" else []
+        stale_days = 30
+        for r in rows:
+            pub = short_data.publication_estimate(r.get("settlement_date"))
+            if not pub:
+                continue
+            t = _after_close_of(date.fromisoformat(pub))
+            kf = known_from(t) if t is not None else None
+            if kf is None:
+                continue
+            v = _num(r.get(series))
+            out.append({"publicAt": t, "knownFrom": kf, "v": v, "periodEnd": str(r.get("settlement_date"))[:10],
+                        "method": "gap" if v is None else "direct",
+                        "staleFrom": None if v is None else (date.fromisoformat(kf) + timedelta(days=stale_days)).isoformat()})
+    else:
+        rows = ((doc.get("volume") or {}).get("days") or []) if (doc.get("volume") or {}).get("state") == "ok" else []
+        for r in rows:
+            try:
+                day = date.fromisoformat(str(r.get("date"))[:10])
+            except ValueError:
+                continue
+            t = _after_close_of(day)
+            kf = known_from(t) if t is not None else None
+            if kf is None:
+                continue
+            v = _num(r.get("short_volume_ratio"))
+            out.append({"publicAt": t, "knownFrom": kf, "v": v, "periodEnd": day.isoformat(),
+                        "method": "gap" if v is None else "direct",
+                        "staleFrom": None if v is None else (date.fromisoformat(kf) + timedelta(days=5)).isoformat()})
+    out.sort(key=lambda q: q["publicAt"])
+    return out
+
+
+def short_field(block: dict, short_doc: Optional[dict]) -> dict:
+    """One short-data field's block: ``ok`` from its first value, ``none`` (named) when FINRA's data is not held."""
+    pts = short_points_of(block["series"], short_doc)
+    first = next((p for p in pts if p["v"] is not None), None)
+    if first is None:
+        return {**block, "state": "none", "points": [], "knownFrom": None,
+                "why": "UCT holds no FINRA short data for this symbol yet"}
+    pts = pts[pts.index(first):]
+    return {**block, "state": "ok", "points": pts, "knownFrom": first["knownFrom"]}
+
+
+def tide_points_of(series: str, tide_doc: Optional[dict]) -> list[dict]:
+    """⭐⭐ E106 Unit 3b -- the market tide's stored sessions (``tide_history.history``) as this route's points: each
+    session's figure is known from when it was STORED (``stored_at``, after that session's close), so from the next
+    session (``known_from``); a session with no figure is a gap; stale 5 days on."""
+    out = []
+    for r in (tide_doc or {}).get("sessions") or []:
+        t = _num(r.get("stored_at"))
+        kf = known_from(t) if t is not None else None
+        if kf is None:
+            continue
+        v = _num(r.get(series))
+        out.append({"publicAt": int(t), "knownFrom": kf, "v": v, "periodEnd": str(r.get("session"))[:10],
+                    "method": "gap" if v is None else "direct",
+                    "staleFrom": None if v is None else (date.fromisoformat(kf) + timedelta(days=5)).isoformat()})
+    out.sort(key=lambda q: q["publicAt"])
+    return out
+
+
+def tide_field(block: dict, tide_doc: Optional[dict]) -> dict:
+    """One market-tide field's block: ``ok`` from its first value, ``none`` (named) when no session is stored."""
+    pts = tide_points_of(block["series"], tide_doc)
+    first = next((p for p in pts if p["v"] is not None), None)
+    if first is None:
+        return {**block, "state": "none", "points": [], "knownFrom": None,
+                "why": "UCT has stored no market tide session yet"}
+    pts = pts[pts.index(first):]
+    return {**block, "state": "ok", "points": pts, "knownFrom": first["knownFrom"]}
+
+
+def straddle_field(block: dict, straddle_doc: Optional[dict]) -> dict:
+    """The front ATM straddle (``log_history.straddle_history``) placed exactly like the ATM IV (``options_points_of``:
+    public at its session's close, a session with no straddle a gap, stale after ``_IV_STALE_DAYS``)."""
+    pts = [{"date": p.get("date"), "atm_iv": p.get("straddle_pct")} for p in (straddle_doc or {}).get("points") or []]
+    pts += [{"date": d, "atm_iv": None} for d in (straddle_doc or {}).get("sessions_without_straddle") or []]
+    r = options_field(block, {"points": pts})
+    if r["state"] == "none":
+        r["why"] = "UCT's options log holds no straddle for this symbol yet"
+    return r
+
+
+def _read_straddle(sym: str) -> Optional[dict]:
+    """The options log's front straddle history for ``sym`` (``options_analytics.log_history``)."""
+    from api.services.options_analytics import log_history
+    from api.services.research import iv_history
+    s = iv_history.normalize_symbol(sym)
+    return log_history.straddle_history(s) if s else None
+
+
+def _read_tide() -> Optional[dict]:
+    """The market tide's stored sessions (all scopes' ``all``), up to the store's cap."""
+    from api.services.options_analytics import tide_history
+    return tide_history.history("all", tide_history.MAX_SESSIONS)
+
+
+def _read_short(sym: str) -> Optional[dict]:
+    """FINRA short data for ``sym`` as UCT holds it (``short_data.get_stock``: never builds on this thread)."""
+    from api.services import short_data
+    d = short_data.get_stock(sym, wait_s=0)
+    return d if isinstance(d, dict) and d.get("status") == "ok" else None
+
+
+def _read_iv(sym: str) -> Optional[dict]:
+    """The options log's history for ``sym`` (``research.iv_history``), or None when it cannot be read."""
+    from api.services.research import iv_history
+    s = iv_history.normalize_symbol(sym)
+    return iv_history.iv_history(s) if s else None
+
+
 def _split_sensitive() -> frozenset:
     from api.services.fundamentals_pit.split_ledger import SPLIT_SENSITIVE_METRICS
     return SPLIT_SENSITIVE_METRICS
@@ -217,6 +384,22 @@ def build_fields(store: dict, catalog: Optional[dict] = None) -> dict:
     out = {}
     for key, spec in field_map(catalog).items():
         block = {"id": spec["id"], "period": spec["period"], "series": spec["series"], "unit": spec["unit"]}
+        if spec.get("store") == "iv_history":
+            # ⭐⭐ E106 Unit 3 -- the options log, not the filings store (``options_points_of``)
+            out[key] = options_field(block, store.get("iv"))
+            continue
+        if spec.get("store") == "options_straddle":
+            # ⭐⭐ E106 Unit 3c -- the options log's front ATM straddle, as a percent of the price (``straddle_field``)
+            out[key] = straddle_field(block, store.get("straddle"))
+            continue
+        if spec.get("store") == "market_tide":
+            # ⭐⭐ E106 Unit 3b -- the whole market's options premium per session (``tide_points_of``)
+            out[key] = tide_field(block, store.get("tide"))
+            continue
+        if spec.get("store") == "short_data":
+            # ⭐⭐ E106 Unit 4 -- FINRA short interest / short volume (``short_points_of``)
+            out[key] = short_field(block, store.get("short"))
+            continue
         if company is None:
             out[key] = {**block, "state": "none", "points": [], "knownFrom": None}
             continue
@@ -248,6 +431,28 @@ def refresh(sym: str, now: Optional[float] = None) -> dict:
     else:
         try:
             store = _read_store(sym)
+            # ⭐⭐ E106 Unit 3 -- the options log beside the filings; a log that cannot be read names its fields
+            # "none" (``options_field``) and never takes the filings' figures down with it
+            try:
+                store["iv"] = _read_iv(sym)
+            except Exception:  # noqa: BLE001 -- the options fields say so by name
+                log.exception("pine_financial options log read failed for %s", sym)
+                store["iv"] = None
+            try:
+                store["straddle"] = _read_straddle(sym)   # ⭐⭐ E106 Unit 3c
+            except Exception:  # noqa: BLE001 -- the straddle field says so by name
+                log.exception("pine_financial straddle read failed for %s", sym)
+                store["straddle"] = None
+            try:
+                store["tide"] = _read_tide()              # ⭐⭐ E106 Unit 3b
+            except Exception:  # noqa: BLE001 -- the tide fields say so by name
+                log.exception("pine_financial market tide read failed")
+                store["tide"] = None
+            try:
+                store["short"] = _read_short(sym)        # ⭐⭐ E106 Unit 4
+            except Exception:  # noqa: BLE001 -- the short fields say so by name
+                log.exception("pine_financial short data read failed for %s", sym)
+                store["short"] = None
         except Exception as e:  # noqa: BLE001 - any store failure keeps the copy we have, by name
             log.warning("pine_financial refresh FAILED %s: %s", sym, type(e).__name__)
             if prev and prev.get("familyState") in ("ok", "none", "unavailable") and prev.get("fields"):

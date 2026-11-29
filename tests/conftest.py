@@ -4,6 +4,14 @@ import sys
 # Bars series meta (bar contract): no background flusher in tests — a test that needs
 # persistence calls `bars_sqlite.flush_meta()` itself (see `_isolate_bars_series_meta`).
 os.environ.setdefault("BARS_META_FLUSH_SECONDS", "0")
+# bars-api's boot warm-up (api/services/bars_boot_warm.py): OFF in tests. ⚰️ 2026-11-29, master deploy gate run
+# 46206670563 ("Bars rails"): tests/test_bars_index_daily_warm.py enters the bars-api lifespan, and the lifespan started
+# the REAL warm-up thread (`bars-api-boot-warm`): a serve of the top tickers and up to 45 s of row reads over 300 hot
+# tickers, through `bars_sqlite._conn()`, i.e. into whatever store `_DB_PATH` names at that moment. The next file's
+# fixture (tests/test_bars_integrity_repair_tool.py) created its fresh store meanwhile and its `PRAGMA journal_mode=WAL`
+# met that thread's connection: "database is locked". A test that exercises the warm-up sets `WARM_ENABLED` itself
+# (tests/test_bars_boot_warm.py); the thread is also joined with its test (`BARS_REFRESH_THREADS` below).
+os.environ.setdefault("BARS_API_WARMUP", "0")
 
 import pytest
 
@@ -383,6 +391,38 @@ def _own_daily_bars_cannot_answer(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _licensed_fallbacks_cannot_answer(monkeypatch):
+    """Licensed-first pass 1 (2026-11-28) put two licensed reads in front of
+    Yahoo: the company's own SEC EDGAR statements (`edgar_statements.snapshot`,
+    before the Yahoo statements in financial_statements / research financials /
+    annual actuals) and Massive's daily aggregates read directly
+    (`earnings_reaction.massive_daily_bars`, before the Yahoo history in the
+    earnings run-up / past moves and the ratings price leg). Both answer
+    "nothing here" for every test, so a test that stubs Yahoo keeps testing the
+    Yahoo path and no test reaches SEC or Massive through them. The rails of
+    the two reads override this (`tests/test_licensed_fallbacks_pass1.py`).
+    Both modules import only the standard library at import time."""
+    import api.services.earnings_reaction as _er
+    import api.services.edgar_statements as _es
+    monkeypatch.setattr(_es, "snapshot", lambda ticker, wait_s=0.0: {"state": "none", "reason": "test"})
+    monkeypatch.setattr(_er, "massive_daily_bars", lambda sym, since_iso, to_iso=None: [])
+
+
+@pytest.fixture(autouse=True)
+def _licensed_first_pass2_off(monkeypatch):
+    """Licensed-first pass 2 (2026-11-28) put licensed reads in front of Yahoo / Finnhub
+    (ticker metadata, the leveraged-ETF and news-cap gates, logos, DES average volume,
+    estimate revisions). Every one of them asks `licensed_reference.first()` before it
+    runs; this answers False for every test, so a test that stubs Yahoo keeps testing
+    the Yahoo path and no test reaches FMP or Massive through them. The rails of the
+    new reads set it back (`tests/test_licensed_fallbacks_pass2.py`). The module
+    imports only the standard library at import time."""
+    import api.services.licensed_reference as _lr
+    monkeypatch.setattr(_lr, "first", lambda: False)
+    _lr._DETAILS.clear()
+
+
+@pytest.fixture(autouse=True)
 def _reset_snapshot_movers_serve_stale():
     """Clear `/api/snapshot`'s and `/api/movers`' serve-stale slots (TERM-082).
 
@@ -691,7 +731,13 @@ def pytest_runtest_teardown(item, nextitem):
 #: The refresh threads, by the names `bars_fetch` gives them:
 #:   bars-bg-<SYM>-<tf>[-partial]   `_get_bars_inner`'s stale-while-revalidate refresh
 #:   bars-sincebg-<SYM>-<tf>        `_enqueue_since_bg_heal`: the same refresh, started by the `since=` poll
-BARS_REFRESH_THREADS = ("bars-bg-", "bars-sincebg-")
+#:   ... and EVERY other thread `bars_fetch` starts that asks a provider and writes the store (2026-11-29, gate run
+#:   46206670563: a store write from a thread a test left running locked a LATER test's fresh store). Rail:
+#:   tests/test_bars_background_threads_end_with_their_test.py derives the prefixes from bars_fetch's own source.
+#:   bars-api-boot-warm             bars_boot_warm.start (the bars-api lifespan)
+BARS_REFRESH_THREADS = ("bars-bg-", "bars-sincebg-", "bars-job-", "bars-replaycold-", "bars-reqdelta-",
+                        "bars-datedelta-", "bars-gapfill-", "bars-deepfetch-", "deepfill-", "snapwarm-",
+                        "bars-api-boot-warm")
 #: A refresh ends when its provider answers or gives up (the daily tail-fill gives Yahoo 3.5 s, a deep fetch
 #: 20 s). One that outlasts this is not slow: its provider is held and nothing will release it.
 BARS_REFRESH_ENDS_WITHIN_S = 30.0

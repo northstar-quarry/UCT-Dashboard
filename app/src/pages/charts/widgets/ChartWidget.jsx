@@ -8,6 +8,7 @@ import { useWorkspace } from '../WorkspaceContext'
 import { ChartHostOverlayContext } from './chartHostOverlay'
 import useWatchlistAlerts from '../../../hooks/useWatchlistAlerts'
 import usePreferences from '../../../hooks/usePreferences'
+const CHART_WIDGET_PREF_KEYS = ['chart_templates']
 import { chartTemplateSettings } from '../../../components/chart/chartTemplateApply'
 import UIcon from '../../../components/ui/UIcon'
 import LeverageInverseControl from './LeverageInverseControl'
@@ -771,7 +772,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // Saved chart-settings templates (the same `chart_templates` pref the settings
   // modal writes) — listed in the right-click "Chart template" flyout so a saved
   // look can be applied to this chart in one click.
-  const { prefs: uctPrefs } = usePreferences()
+  // (2026-11-28) a KEYED preferences reader: it re-renders only when one of these keys changes (usePreferences.js)
+  const { prefs: uctPrefs } = usePreferences(true, { keys: CHART_WIDGET_PREF_KEYS })
   const chartTemplates = useMemo(() => {
     const raw = uctPrefs?.chart_templates
     try {

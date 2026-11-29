@@ -732,9 +732,12 @@ function _reachesExtendedClose(tailT, tf) {
 export function intradayBarCurrentness({
   tf, tailT, nowMs = Date.now(), session = 'rth',
   verifiedThrough = null, serverStatus = null,
-  pending = false, retriesExhausted = false, terminalNoData = false,
+  pending = false, retriesExhausted = false, terminalNoData = false, historyStaging = false,
 } = {}) {
   if (terminalNoData) return CURRENTNESS.UNAVAILABLE
+  // ⛔ (2026-11-29, #3227) the frame on screen is a history the server has since corrected, held while the corrected
+  // rows land (network.historyStaging): never complete, whatever its tail says
+  if (historyStaging) return CURRENTNESS.UPDATING
   const notCurrent = () => ((pending || !retriesExhausted) ? CURRENTNESS.UPDATING : CURRENTNESS.DELAYED)
   if (typeof tailT !== 'number' || !Number.isFinite(tailT)) return notCurrent()
   const behind = expectedBarsBehind(tailT, tf, nowMs, { session })

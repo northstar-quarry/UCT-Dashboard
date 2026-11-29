@@ -1,0 +1,195 @@
+{
+  "_doc": "Member-facing study summaries (design §2.6-2.7, present). Placeholders are {<op>.<count or arg>} of the FIRST step with that operator; a line with any unresolved placeholder is dropped, never printed with a gap. STATUS: DRAFT, UNSIGNED. AUDIT signs correctness and the owner signs member-facing copy (AUDIT Q-A5) before any is armed.",
+  "status": "draft-unsigned",
+  "templates": {
+    "tables.v1": {
+      "requires": [],
+      "lines": [
+        "Ranked by {rank.by}; {rank.null} without a value are {rank.null_placement}.",
+        "Kept {filter.matched} that match; {filter.unknown_dropped} without a value were left out.",
+        "Excluded {exclude.excluded}; kept {exclude.unknown_kept} with no value for that field.",
+        "Top {top.returned}: {top.tickers}."
+      ]
+    },
+    "rank_exclude_top.v1": {
+      "requires": [
+        "rank",
+        "exclude",
+        "top"
+      ],
+      "lines": [
+        "Excluded {exclude.excluded}; kept {exclude.unknown_kept} with no value for that field.",
+        "Ranked by {rank.by}; {rank.null} without a value are {rank.null_placement}.",
+        "Top {top.returned}: {top.tickers}."
+      ]
+    },
+    "compare_then_events.v1": {
+      "requires": [
+        "find",
+        "compare",
+        "forward"
+      ],
+      "lines": [
+        "The qualifying day nearest to {find.anchor} was {find.selected} ({find.selected_value}).",
+        "No qualifying day was found near {find.no_match_anchor}, so the comparison uses that date itself: the premise was not met.",
+        "Today ({compare.now_date}) compared with {compare.then_date}: {compare.fields} measures, in the first table.",
+        "{compare.missing_note}.",
+        "The last {find.2.events} qualifying days (the first day of each run): {find.2.dates}.",
+        "{forward.horizon} later, the price was higher {forward.positive} of {forward.n} times (median {forward.median}); over every session in the same history: median {forward.baseline_median}.",
+        "{forward.incomplete_note}.",
+        "{forward.small_sample_note}.",
+        "{forward.2.missing_note} in the breadth columns.",
+        "Descriptive, not predictive."
+      ]
+    },
+    "event_study.v1": {
+      "requires": [
+        "find",
+        "event_study"
+      ],
+      "lines": [
+        "{event_study.events_used} qualifying days are studied, entering at {event_study.entry_words}; each one is listed in the table with its dates and the result at every horizon.",
+        "{event_study.horizon} later, the price was higher {event_study.positive} of {event_study.n} times ({event_study.hit_ci}); median {event_study.median}, mean {event_study.mean}.",
+        "Over every session in the same span: higher {event_study.baseline_positive_rate} of the time, median {event_study.baseline_median}.",
+        "{event_study.incomplete_note}.",
+        "{event_study.missing_note}.",
+        "{event_study.excluded_note}.",
+        "{event_study.overlap_note}.",
+        "{event_study.last_note}.",
+        "{event_study.small_sample_note}.",
+        "Price return (split-adjusted, not dividend-adjusted). Descriptive, not predictive."
+      ]
+    },
+    "stats.v1": {
+      "requires": [
+        "stats"
+      ],
+      "lines": [
+        "{stats.of}: {stats.n} values, median {stats.median}, mean {stats.mean}, from {stats.min} to {stats.max}.",
+        "{stats.hit} of {stats.n} were {stats.hit_words} ({stats.hit_ci}).",
+        "Every session in the same span: median {stats.baseline_median}; {stats.baseline_hit_rate} {stats.hit_words}.",
+        "{stats.baseline_note}.",
+        "{stats.unknown_note}.",
+        "{stats.small_sample_note}.",
+        "Descriptive, not predictive."
+      ]
+    },
+    "similar.v1": {
+      "requires": [
+        "similar"
+      ],
+      "lines": [
+        "The {similar.returned} sessions most like {similar.ref}, over {similar.measures} measures: {similar.dates}.",
+        "{similar.skipped_note}.",
+        "{similar.missing_note}.",
+        "{similar.fewer_note}.",
+        "{similar.stale_note}.",
+        "{similar.fwd_horizon} after them, the outcome was higher {similar.fwd_positive} of {similar.fwd_n} times (median {similar.fwd_median}).",
+        "{similar.fwd_incomplete_note} after the similar sessions.",
+        "{similar.fwd_small_sample_note}.",
+        "A record of what followed similar sessions, not a forecast."
+      ]
+    },
+    "backward_then_forward.v1": {
+      "requires": [
+        "find",
+        "backward",
+        "forward"
+      ],
+      "lines": [
+        "The qualifying days: {find.dates}.",
+        "Over the {backward.horizon} before them, the change was positive {backward.positive} of {backward.n} times (median {backward.median}).",
+        "{backward.before_history_note}.",
+        "{backward.missing_note}.",
+        "{forward.horizon} after them, the price was higher {forward.positive} of {forward.n} times (median {forward.median}).",
+        "{forward.incomplete_note}.",
+        "{forward.missing_note}.",
+        "{backward.small_sample_note}.",
+        "Descriptive, not predictive."
+      ]
+    },
+    "periods.v1": {
+      "requires": [
+        "read_periods"
+      ],
+      "lines": [
+        "{read_periods.symbols}: {read_periods.periods} {read_periods.period_words}, from the period ended {read_periods.first_period} to the period ended {read_periods.last_period}. Source: {read_periods.source_words}.",
+        "Dates: {read_periods.filed_words}.",
+        "{read_periods.restated_note}.",
+        "{read_periods.stale_note}.",
+        "{read_periods.missing_note}.",
+        "Figures as reported, in the table. Descriptive, not predictive."
+      ]
+    },
+    "period_change.v1": {
+      "requires": [
+        "read_periods",
+        "period_change"
+      ],
+      "lines": [
+        "{read_periods.symbols}: {period_change.periods} {read_periods.period_words}, from the period ended {period_change.first_period} to the period ended {period_change.last_period}. Source: {read_periods.source_words}.",
+        "Dates: {read_periods.filed_words}.",
+        "{period_change.restated_note}.",
+        "{read_periods.stale_note}.",
+        "{read_periods.missing_note}.",
+        "Change {period_change.basis_words} for {period_change.fields}: in the table. Margins and rates change in percentage points; amounts as growth in percent.",
+        "{period_change.no_prior_note}.",
+        "{period_change.negative_base_note}.",
+        "{period_change.unknown_note}.",
+        "Figures as reported; the changes are computed by UCT. Descriptive, not predictive."
+      ]
+    },
+    "scan_rank_exclude.v1": {
+      "requires": [
+        "scan.run",
+        "exclude",
+        "rank",
+        "top"
+      ],
+      "lines": [
+        "Ran {scan_run.label}: {scan_run.total} matches.",
+        "Only the first {scan_run.fetched} of {scan_run.truncated_total} matches, in the screen's own order, were read; the steps below cover those.",
+        "Excluded {exclude.excluded} with {exclude.window_field} {exclude.window_label} ({exclude.window_from} to {exclude.window_to}).",
+        "{exclude.window_shift}.",
+        "Kept {exclude.unknown_kept} with no known {exclude.window_field}.",
+        "Ranked by {rank.by_label}; {rank.null} without a value are {rank.null_placement}.",
+        "Top {top.returned}: {top.tickers}."
+      ]
+    },
+    "scan_run.v1": {
+      "requires": [
+        "scan.run"
+      ],
+      "lines": [
+        "Ran {scan_run.label}: {scan_run.total} matches, ordered by {scan_run.order_label}.",
+        "Only the first {scan_run.fetched} of {scan_run.truncated_total} matches were read.",
+        "Excluded {exclude.excluded} with {exclude.window_field} {exclude.window_label} ({exclude.window_from} to {exclude.window_to}); kept {exclude.unknown_kept} with no known date.",
+        "Kept {filter.matched} that match; {filter.unknown_dropped} without a value were left out.",
+        "Ranked by {rank.by_label}; {rank.null} without a value are {rank.null_placement}.",
+        "Top {top.returned}: {top.tickers}."
+      ]
+    },
+    "scan_explain.v1": {
+      "requires": [
+        "scan.explain"
+      ],
+      "lines": [
+        "The criteria of “{scan_explain.name}” ({scan_explain.lines} lines), in the table. Nothing was run."
+      ]
+    },
+    "metric.v1": {
+      "requires": [
+        "metric"
+      ],
+      "lines": [
+        "Added the metric {metric.name} to each row.",
+        "{metric.computed_note}.",
+        "{metric.null_note}.",
+        "{metric.div_by_zero_note}.",
+        "{metric.non_finite_note}.",
+        "Ranked by {rank.by}.",
+        "Top {top.returned}: {top.tickers}."
+      ]
+    }
+  }
+}

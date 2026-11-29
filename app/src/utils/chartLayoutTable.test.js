@@ -39,5 +39,15 @@ test('the library still builds its layout from a <table> (the premise of the fix
 test('StockChart marks it right after creating the chart (the wire)', () => {
   const src = readFileSync(join(process.cwd(), 'src/components/StockChart.jsx'), 'utf8')
   expect(src).toMatch(/import \{ markChartLayoutPresentational \} from '\.\.\/utils\/chartLayoutTable'/)
-  expect(src).toMatch(/chartRef\.current = chart\r?\n\s*\/\/[^\n]*\r?\n\s*markChartLayoutPresentational\(chart\)/)
+  // (2026-11-29) the INTENT, not line adjacency: the chart is marked once, after it is created (chartRef.current =
+  // chart) and before its first series is added, so no frame paints the library's layout table unmarked. This read a
+  // comment-then-call straight after the assignment, and #3178 (dragStartFollow) put one more hook between them: the
+  // order was still right, the rail was reading where the line sat
+  const assign = src.search(/chartRef\.current = chart\r?\n/)
+  expect(assign, 'NON-VACUITY: the chart creation assignment').toBeGreaterThan(0)
+  const calls = [...src.matchAll(/markChartLayoutPresentational\(chart\)/g)].map((m) => m.index)
+  expect(calls.length, 'the chart is marked exactly once').toBe(1)
+  const firstSeries = src.indexOf('chart.addSeries(', assign)
+  expect(firstSeries, 'NON-VACUITY: the first series added after the creation').toBeGreaterThan(assign)
+  expect(calls[0] > assign && calls[0] < firstSeries, 'marked after the chart is created and before its first series').toBe(true)
 })

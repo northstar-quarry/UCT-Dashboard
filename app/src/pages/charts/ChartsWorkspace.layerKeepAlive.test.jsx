@@ -39,7 +39,7 @@
  *        of one is the same instance and renders neither grid
  *   PM3 (red first) a member's switch past K drops a PRE-MOUNTED board before the board the member just left
  *   PM4 (red first) a pre-mounted board's handle is kept-current (its feeds catch up while hidden: boardVisibility KC1, B5)
- *   PM5 the switch off ('0') and the server under pressure (a 503 just now) pre-mount nothing
+ *   PM5 the switch off ('0') and the server under pressure (a 429 just now) pre-mount nothing
  *   LK19 (board tabs, 2026-11-28) NO LEAK across many switches: K = 2, three rounds over four boards; after every
  *        switch exactly the front board and the K most recently shown boards are mounted (widget instances, board slots
  *        in the DOM), and every board dropped ran its teardowns
@@ -128,8 +128,13 @@ const prefStore = (() => {
   }
 })()
 const setPref = vi.fn((k, v) => { prefStore.write(k, v); return Promise.resolve(true) })
+const cacheMerges = []
 vi.mock('../../hooks/usePreferences', () => ({
-  default: function usePreferences() { return { prefs: useSyncExternalStore(prefStore.subscribe, prefStore.get), setPref, loading: false } },
+  default: function usePreferences() { const prefs = useSyncExternalStore(prefStore.subscribe, prefStore.get); return { prefs, setPref, loading: !!prefs.__loading } },
+  // (2026-11-28) the armed board write's cache doors (KD6): the cache is the prefs store
+  mergeIntoPreferenceCache: (...a) => { cacheMerges.push(a[0]); prefStore.write(a[0], a[1]); return Promise.resolve() },
+  settlePreferenceWrites: () => {},
+  refreshPreferences: async () => prefStore.get(),
   parsePref: (raw, fallback) => {
     if (raw == null) return fallback
     if (typeof raw !== 'string') return raw
@@ -162,9 +167,25 @@ vi.mock('../../data/barStore/prefetch', async (importOriginal) => {
   const orig = await importOriginal()
   return { ...orig, prefetch: (keys, opts) => { warms.calls.push({ keys: [...(keys || [])], opts: { ...(opts || {}) } }); return Promise.resolve(warms.answer(keys, opts)) } }
 })
-vi.mock('../../hooks/useChartLayouts', () => ({
-  default: () => ({ global: [], mine: [MAIN, TWO, INTRA, FOUR], isLoading: false, saveLayout: async () => ({}), deleteLayout: async () => {}, refresh: () => {} }),
-}))
+// (review of #3128) the library can adopt a save made elsewhere: `lib.adopt(tpl)` replaces Main Trading and re-renders
+const lib = vi.hoisted(() => {
+  const subs = new Set()
+  const L = { main: null, sub: (fn) => { subs.add(fn); return () => subs.delete(fn) }, get: () => L.main }
+  L.adopt = (tpl) => { L.main = tpl; for (const fn of [...subs]) fn() }
+  return L
+})
+vi.mock('../../hooks/useChartLayouts', async () => {
+  const { useSyncExternalStore, useMemo } = await import('react')
+  const NONE = []
+  return {
+    default: () => {
+      const main = useSyncExternalStore(lib.sub, lib.get)
+      // the library's lists are the SAME arrays until it answers again (as the real hook's are)
+      const mine = useMemo(() => [main || MAIN, TWO, INTRA, FOUR], [main])
+      return { global: NONE, mine, isLoading: false, saveLayout: async () => ({}), deleteLayout: async () => {}, refresh: () => {} }
+    },
+  }
+})
 
 import ChartsWorkspace from './ChartsWorkspace'
 
@@ -198,6 +219,24 @@ function mount(mode = '2', { premount = false } = {}) {
 const dockButton = (name) => [...document.querySelectorAll('[role="toolbar"][aria-label="Saved layouts"] button')].find(b => b.textContent.trim() === name) || null
 const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 0)) }) }
 const go = async (name) => { await act(async () => { dockButton(name).click() }); await settle() }
+// (2026-11-28) the show's first paint: a kept show's preference writes wait for it
+// KD rails hold the page's frames (`holdFrames()`): no frame runs until PAINT, on any machine's timing
+const heldFrames = { on: false, q: [] }
+const holdFrames = () => {
+  heldFrames.on = true
+  heldFrames.q.length = 0
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((fn) => { heldFrames.q.push(fn); return heldFrames.q.length })
+}
+const PAINT = async () => {
+  if (heldFrames.on) {
+    await act(async () => { const q = heldFrames.q.splice(0); for (const fn of q) fn(performance.now()); await new Promise((r) => setTimeout(r, 0)) })
+    return
+  }
+  await act(async () => { await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))) })
+}
+afterEach(() => { if (heldFrames.on) { heldFrames.on = false; heldFrames.q.length = 0; window.requestAnimationFrame.mockRestore?.() } })
+const prefKeys = () => setPref.mock.calls.map(([k]) => k)
+const activePin = () => [...document.querySelectorAll('button[data-layout-pin][aria-current="true"]')].map((b) => b.getAttribute('title') || b.textContent)
 const host = (id) => document.querySelector(`[data-testid="host-${id}"]`)
 const slotOf = (el) => el?.closest('[data-board-current], [inert]') || null
 const displayNone = (el) => { for (let n = el; n; n = n.parentElement) if (n.style && n.style.display === 'none') return true; return false }
@@ -629,7 +668,7 @@ test('PM5 the off switch and a server under pressure pre-mount nothing', async (
   cleanup()
   Object.assign(hosts, { created: {}, effects: {}, cleanups: {} })
   localStorage.removeItem('uct.boardPremount')
-  notePressure(503)
+  notePressure(429)
   try {
     mount('2', { premount: true })
     await settle()
@@ -702,7 +741,7 @@ test('PM12 (red first; follow-up of #3055, review of #3089) a hung warm REQUEST 
   const net = getBarStore().network
   const realInflight = net.inflight
   const hung = new Set()
-  // the hang is a request HELD IN FLIGHT on the page's network (inflight() > 0 holds every pre-mount step) until aborted
+  // the hang is a request HELD IN FLIGHT on the page's network until aborted (it holds no other board's step: PM19)
   net.inflight = (...a) => hung.size + (realInflight ? realInflight.apply(net, a) : 0)
   const aborted = []
   try {
@@ -790,6 +829,7 @@ test('LK20 (red first) a return to a board changed on screen since it was opened
   await go('Main Trading')
   setPref.mockClear()
   await go('Two Charts')
+  await PAINT()   // (2026-11-28) a kept show's writes land after its first paint
   expect(hosts.created['chart-1'], 'the return mounted the board fresh (its layout had changed on screen)').toBe(1)
   expect(hosts.effects['chart-1'], 'the return re-ran the board effects').toBe(1)
   const stored = setPref.mock.calls.filter(([k]) => k === 'charts_workspace_layout').map(([, v]) => String(v)).pop() || ''
@@ -840,5 +880,261 @@ test('LK22 (red first) a menu open of a moved prebuilt layout is pristine; a tab
     const stored = setPref.mock.calls.filter(([k]) => k === 'charts_workspace_layout').map(([, v]) => String(v)).pop() || ''
     expect(stored.includes('"x":2'), 'the stored board kept the moved widget (not pristine)').toBe(false)
   } finally { TWO.scope = scope0 }
+})
+
+// ⭐ (2026-11-28, A/B 46199740407: the first return to the board the page loaded with was a fresh mount) LK23 / LK25
+// the board the page LOADS with (the stored board) is kept as its tab's board ONLY when it is that tab's board as the library
+// first answers: LK23 (the control) the same board, a kept show; LK25 (red first on 6a2ce29b6a) a stored board that is not
+// the tab's layout, a fresh mount of the tab's layout
+const loadBoard = (storedBoard) => {
+  localStorage.setItem('uct.boardKeepAlive', '2')
+  localStorage.setItem('uct.boardPremount', '0')
+  prefStore.set({
+    charts_workspace_layout: JSON.stringify(storedBoard),
+    charts_active_template: JSON.stringify({ id: MAIN.id, name: MAIN.name, scope: MAIN.scope }),
+    charts_workspace_groups: JSON.stringify({ A: 'AAPL', B: 'MSFT', C: null, D: null }),
+  })
+}
+test('LK23 (control) the stored board is its tab layout: the first return to it is a kept show', async () => {
+  loadBoard(MAIN.layout)
+  render(<MemoryRouter><ChartsWorkspace /></MemoryRouter>)
+  await settle()
+  expect(hosts.created['watchlist-1'], 'NON-VACUITY: the loaded board is on screen').toBe(1)
+  await go('Two Charts')
+  await go('Main Trading')
+  expect(hosts.created['watchlist-1'], 'the first return to the loaded board mounted it fresh').toBe(1)
+  expect(hosts.cleanups['watchlist-1'] || 0).toBe(0)
+})
+
+test('LK25 (red first) the library first answers a tab layout that is not the stored board: the return mounts the tab layout fresh', async () => {
+  const T2 = { ...MAIN, layout: { widgets: [{ id: 'chart-9', type: 'chart', color: 'A', x: 0, y: 0, w: 12, h: 20, opts: { tf: 'D' } }], cols: 24 } }
+  lib.adopt(T2)   // saved on another device after this one stored its board: the library's FIRST answer
+  try {
+    loadBoard(MAIN.layout)
+    render(<MemoryRouter><ChartsWorkspace /></MemoryRouter>)
+    await settle()
+    expect(hosts.created['watchlist-1'], 'NON-VACUITY: the stored board is on screen').toBe(1)
+    expect(hosts.created['chart-9'] || 0, 'NON-VACUITY: the tab layout is not on screen').toBe(0)
+    await go('Two Charts')
+    await go('Main Trading')
+    expect(hosts.created['chart-9'], 'the return reused the stored board, not the tab layout').toBe(1)
+  } finally { lib.adopt(null) }
+})
+
+// ⭐ LK26 (red first on master) the loaded board as it stands on screen differs from the stored board (an edit, or the
+// grid's own first layout callback normalising it) while the stored board IS its tab's layout: the first return is a kept
+// show of the board as left (master compared the board on screen with the tab layout and mounted it fresh)
+test('LK26 (red first) the loaded board moved on screen after the load: the first return to it is a kept show', async () => {
+  loadBoard(MAIN.layout)
+  render(<MemoryRouter><ChartsWorkspace /></MemoryRouter>)
+  await settle()
+  expect(hosts.created['watchlist-1'], 'NON-VACUITY: the loaded board is on screen').toBe(1)
+  const moved = [{ i: 'watchlist-1', x: 3, y: 0, w: 6, h: 8 }]
+  await act(async () => { hosts.gridProps['watchlist-1'].onLayoutChange(moved, { lg: moved }) })
+  await act(async () => { await new Promise((r) => setTimeout(r, 700)) })
+  await go('Two Charts')
+  await go('Main Trading')
+  expect(hosts.created['watchlist-1'], 'the first return to the loaded board, moved on screen, mounted it fresh').toBe(1)
+  expect(hosts.cleanups['watchlist-1'] || 0).toBe(0)
+})
+
+// (review of #3128) LK27 (red first on fd4ac3b084): the library answers before the stored board lands, and the tab pointer
+// before the board: the record is still decided when the board is adopted (no other input it reads changes then)
+test('LK27 (red first) the stored board lands after the library and the tab pointer: the first return is still a kept show', async () => {
+  localStorage.setItem('uct.boardKeepAlive', '2')
+  localStorage.setItem('uct.boardPremount', '0')
+  const pointer = JSON.stringify({ id: MAIN.id, name: MAIN.name, scope: MAIN.scope })
+  // still loading: the tab pointer is known (the cache), the stored board is not yet
+  prefStore.set({ __loading: true, charts_active_template: pointer })
+  render(<MemoryRouter><ChartsWorkspace /></MemoryRouter>)
+  await settle()
+  const moved = [{ i: 'watchlist-1', x: 3, y: 0, w: 6, h: 8 }]
+  await act(async () => {
+    prefStore.set({ charts_active_template: pointer, charts_workspace_groups: JSON.stringify({ A: 'AAPL', B: 'MSFT', C: null, D: null }), charts_workspace_layout: JSON.stringify(MAIN.layout) })
+  })
+  await settle()
+  expect(hosts.created['watchlist-1'], 'NON-VACUITY: the stored board is on screen').toBe(1)
+  await act(async () => { hosts.gridProps['watchlist-1'].onLayoutChange(moved, { lg: moved }) })
+  await act(async () => { await new Promise((r) => setTimeout(r, 700)) })
+  await go('Two Charts')
+  await go('Main Trading')
+  expect(hosts.created['watchlist-1'], 'the board adopted after the library answered was never recorded: a fresh mount').toBe(1)
+})
+
+// ⛔ (review of #3128) LK24 (red first): the loaded board's tab layout is the one AS OF THE LOAD. A save on another device
+// adopted while the member is on the loaded board is a NEW layout: the return mounts it fresh, never the old board
+test('LK24 (red first) a save elsewhere adopted before the leave: the return to the loaded board mounts the new layout', async () => {
+  localStorage.setItem('uct.boardKeepAlive', '2')
+  localStorage.setItem('uct.boardPremount', '0')
+  loadBoard(MAIN.layout)
+  try {
+    render(<MemoryRouter><ChartsWorkspace /></MemoryRouter>)
+    await settle()
+    expect(hosts.created['watchlist-1'], 'NON-VACUITY: the loaded board is on screen').toBe(1)
+    const T2 = { ...MAIN, layout: { widgets: [{ id: 'chart-9', type: 'chart', color: 'A', x: 0, y: 0, w: 12, h: 20, opts: { tf: 'D' } }], cols: 24 } }
+    await act(async () => { lib.adopt(T2) })
+    await settle()
+    await go('Two Charts')
+    await go('Main Trading')
+    expect(hosts.created['chart-9'], 'the return showed the OLD loaded board, not the layout saved elsewhere').toBe(1)
+  } finally { lib.adopt(null) }
+})
+
+// ⭐ (2026-11-28, A/B 46199740407: in 32 of 32 tab runs the member's first tab press met a board never pre-mounted) PM18/PM19
+// (red first): the pre-mount waits on the board in front and the member's input, never on the rest of the page
+test('PM18 (red first) a 503 just now (one name warming) does not hold the pre-mount', async () => {
+  const { notePressure, __resetPressureForTests } = await import('../../data/barStore/serverPressure')
+  localStorage.setItem('uct.boardKeepAlive.k', '2')
+  notePressure(503)
+  try {
+    mount('2', { premount: true })
+    await settle()
+    await SPELLS(2)
+    expect(hosts.created['chart-1'], 'a 503 for one name held the pre-mount of the next board').toBe(1)
+  } finally { __resetPressureForTests() }
+}, 40000)
+
+test('PM19 (red first) requests in flight that are not the board in front do not hold the pre-mount', async () => {
+  const { getBarStore } = await import('../../data/barStore')
+  const net = getBarStore().network
+  const realInflight = net.inflight
+  net.inflight = () => 4   // a watchlist row, a live tail, a history page: always one out on a live page
+  try {
+    localStorage.setItem('uct.boardKeepAlive.k', '2')
+    mount('2', { premount: true })
+    await settle()
+    await SPELLS(2)
+    expect(hosts.created['chart-1'], 'the page’s other requests held the pre-mount of the next board').toBe(1)
+    // the readout the speed rig records (a hidden slot's widgets carry no data-widget-id: the DOM cannot tell)
+    const ro = window.__uctBoardPremount?.()
+    expect(ro?.kept?.filter((k) => k.premounted).length, 'the readout does not name the pre-mounted board').toBe(1)
+    expect(ro?.deferredBusy).toBe(0)
+  } finally { net.inflight = realInflight }
+}, 40000)
+
+// ⭐ (2026-11-28, profile 46213931264: a kept show's frame was one 33-43 ms React task, every chart re-rendering for the
+// board switch's preference writes) KD1-KD5 (red first): a return to a KEPT board writes its preferences after its first
+// paint, in order, never lost; anything a widget reads that differs is still written in the click
+test('KD1 (red first) a kept show writes no preference in the click; after the first paint the same writes land', async () => {
+  holdFrames()
+  mount()
+  await settle()
+  await go('Two Charts')
+  setPref.mockClear()
+  await act(async () => { dockButton('Main Trading').click() })
+  expect(prefKeys(), 'a kept show wrote preferences in its own click (every chart re-renders for them)').toEqual([])
+  expect(activePin().join(','), 'the dock did not light the new tab in the click').toContain('Main Trading')
+  await settle()
+  await PAINT()
+  expect(prefKeys(), 'the kept show never wrote its board').toContain('charts_workspace_layout')
+  expect(prefKeys()).toContain('charts_active_template')
+  expect(activePin().join(','), 'the dock lost the new tab after the writes').toContain('Main Trading')
+  expect(hosts.created['watchlist-1'], 'NON-VACUITY: the return was a kept show').toBe(1)
+})
+
+test('KD2 (red first) a second switch inside the wait writes the first board first, in order', async () => {
+  holdFrames()
+  mount()
+  await settle()
+  await go('Two Charts')
+  setPref.mockClear()
+  await act(async () => { dockButton('Main Trading').click() })
+  expect(prefKeys()).toEqual([])
+  await act(async () => { dockButton('Two Charts').click() })
+  expect(prefKeys(), 'the second switch did not write the first board first').toContain('charts_active_template')
+  await settle()
+  await PAINT()
+  const ptr = setPref.mock.calls.filter(([k]) => k === 'charts_active_template').map(([, v]) => JSON.parse(String(v)).name)
+  expect(ptr, 'the boards were written out of order or one was lost').toEqual(['Main Trading', 'Two Charts'])
+  expect(activePin().join(',')).toContain('Two Charts')
+})
+
+test('KD3 (red first) a page hidden or leaving inside the wait writes the board at once', async () => {
+  holdFrames()
+  mount()
+  await settle()
+  await go('Two Charts')
+  for (const fire of [() => window.dispatchEvent(new Event('pagehide')), () => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }]) {
+    setPref.mockClear()
+    const to = activePin().join(',').includes('Two Charts') ? 'Main Trading' : 'Two Charts'
+    await act(async () => { dockButton(to).click() })
+    expect(prefKeys()).toEqual([])
+    fire()
+    expect(prefKeys(), 'a hidden or leaving page lost the kept show\u2019s board write').toContain('charts_workspace_layout')
+    delete document.visibilityState
+    await settle()
+  }
+})
+
+test('KD4 a kept show whose tab carries different widget settings writes them in the click (a visible change)', async () => {
+  const original = MAIN.layout
+  try {
+    holdFrames()
+    mount()
+    await settle()
+    await go('Two Charts')
+    // Main's watchlist look differs from what the page holds now: its widgets must read it in the show's own frame
+    MAIN.layout = { ...original, watchlistSettings: { rowHeight: 31 } }
+    lib.adopt({ ...MAIN })
+    await settle()
+    setPref.mockClear()
+    await act(async () => { dockButton('Main Trading').click() })
+    expect(prefKeys(), 'a differing widget setting waited for the paint').toContain('watchlist_settings')
+  } finally { MAIN.layout = original; lib.adopt(null) }
+})
+
+test('KD5 a fresh mount still writes in the click, though every widget setting it writes is unchanged', async () => {
+  holdFrames()
+  mount()
+  await settle()
+  // a round trip first: the page's preferences then hold the very settings every tab writes (the defaults)
+  await go('Two Charts')
+  await go('Main Trading')
+  await PAINT()
+  await settle()
+  setPref.mockClear()
+  await act(async () => { dockButton('Intraday Pair').click() })
+  expect(hosts.created['chart-5a'], 'NON-VACUITY: a fresh mount').toBe(1)
+  expect(prefKeys(), 'a fresh mount deferred its writes').toContain('charts_workspace_layout')
+})
+
+// KD6 (red first): the same on the ARMED path (one document write): no cache merge and no write in the click; after the
+// first paint the merges, then ONE apply per board, in click order
+test('KD6 (red first) armed: a kept show merges and writes its board after the first paint, boards in order', async () => {
+  const { __setWorkspaceDocStampForTests } = await import('../../lib/workspaceDoc')
+  const { BOARD_APPLY_URL } = await import('./boardDocument')
+  const { WORKSPACE_DOC_URL } = await import('./VersionHistory')
+  const applies = []
+  const base = globalThis.fetch
+  globalThis.fetch = vi.fn(async (url, init) => {
+    const u = String(url)
+    const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { 'content-type': 'application/json' } })
+    if (u.startsWith(`${WORKSPACE_DOC_URL}?board=`)) return json({ board: 'charts', version: 3 + applies.length, doc: {} })
+    if (u === BOARD_APPLY_URL && init?.method === 'POST') { applies.push(JSON.parse(init.body)); return json({ version: 4 + applies.length, appended: true, complete: true, prefs_failed: [] }) }
+    return base(url, init)
+  })
+  __setWorkspaceDocStampForTests('document; v=3')
+  try {
+    holdFrames()
+    mount()
+    await settle()
+    await go('Two Charts')
+    await PAINT()
+    await settle()
+    cacheMerges.length = 0
+    applies.length = 0
+    await act(async () => { dockButton('Main Trading').click() })
+    expect(cacheMerges, 'a kept show merged preferences in its own click').toEqual([])
+    await act(async () => { dockButton('Two Charts').click() })
+    await settle()
+    await PAINT()
+    await settle()
+    expect(cacheMerges, 'NON-VACUITY: the boards were never merged').toContain('charts_active_template')
+    const order = applies.map((b) => JSON.parse(b.prefs.charts_active_template).name)
+    expect(order, 'the boards were written out of order or one was lost').toEqual(['Main Trading', 'Two Charts'])
+  } finally { __setWorkspaceDocStampForTests(null); globalThis.fetch = base }
 })
 

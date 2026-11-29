@@ -631,6 +631,15 @@ const AWAITING_A_DECISION = {
     'NOT AN ORPHAN, NOT A PRODUCT — the dev-only Vite entry for app/econ-harness.html '
     + '(Economic Data Phase 1 acceptance). Never built (vite build takes index.html '
     + 'only; railed by econHarnessAbsent.test.js) and never reachable from App.jsx by design.',
+  'app/src/agent/qa/phraseFreeze.js':
+    'NOT AN ORPHAN — the phrase-reader freeze measurer, imported only by the freeze rail (phraseFreeze.test.js, phraseFreeze.routing.test.js) '
+    + 'and its hand-run ratchet; CI-only tooling by design, never shipped (docs/agent/PHRASE_FREEZE.md).',
+  'app/src/agent/qa/phraseFreezeRepo.js':
+    'NOT AN ORPHAN — the freeze rail repo walk / measure / enforce helpers, imported only by the freeze rail tests; '
+    + 'CI-only tooling by design, never shipped (docs/agent/PHRASE_FREEZE.md).',
+  'app/src/agent/qa/phraseFreezeRatchet.mjs':
+    'NOT AN ORPHAN — the phrase-reader freeze ratchet (`node src/agent/qa/phraseFreezeRatchet.mjs`, docs/agent/PHRASE_FREEZE.md), '
+    + 'run by hand to LOWER the signed ceilings in a reviewed PR; refused under CI, never shipped.',
   'app/src/econHarness/captureUiAcceptance.mjs':
     'NOT AN ORPHAN — the Economic UI acceptance driver (`node src/econHarness/captureUiAcceptance.mjs`), '
     + 'dev-only tooling against a LOCAL server; run by hand, never shipped.',
@@ -668,6 +677,13 @@ const AWAITING_A_DECISION = {
   'app/src/agent/ledger/verifyData.js':
     'NOT AN ORPHAN — the data-step verification metadata (design §1.5 DataVerification checks), DEFINITION ONLY in M1 (D11): '
     + 'its consumer is the DataProvider of the data worker, not built yet; covered by ledger/verify.test.jsx.',
+  // M1 PR3 (task accounting): its test- and census-only modules (accounting.js / accountingView.js / accountingRun.js /
+  // fillerWords.js ARE reached from App.jsx through useAgent)
+  'app/src/agent/ledger/__census__/accountingShadowSetup.js':
+    'NOT AN ORPHAN — a vitest setup file of census.config.mjs only (UCT_TEST_ACCOUNTING_OUT, the PR3 accounting shadow '
+    + 'report); a no-op with no imports otherwise. Tooling.',
+  'app/src/agent/ledger/__gen__/accountingShapes.js':
+    'NOT AN ORPHAN — the generated accounting row shapes accountingShapes.test.js runs (design §5, criterion D). Tooling.',
   'app/src/pages/optionsFlow/flowBootstrap.js':
     'NOT AN ORPHAN — imported by flowFactsEntry.js (partsFrom) and covered by '
     + 'its own flowBootstrap.test.js. It is reached through a build-side entry '

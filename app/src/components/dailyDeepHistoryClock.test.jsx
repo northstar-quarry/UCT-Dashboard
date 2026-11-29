@@ -268,6 +268,9 @@ async function runCase({ seedIdb = false, clickOrigin = false, shape = null } = 
   }
   const out = {
     fx, rendered: renderedCandles(), held: heldCandles(), origin,
+    // (2026-11-29) the debug handle's history extent, the speed rig's HISTORY_LOSS input
+    history: (window.__uctChartDebug || {}).main?.history?.() ?? null,
+    historyKey: (window.__uctChartDebug || {}).main?.historyKey?.() ?? null,
     primaryUrls: world.primaryUrls.slice(), histUrls: world.histUrls.slice(),
   }
   unmount()
@@ -288,6 +291,10 @@ function assertDeep(label, res, { extended = false } = {}) {
   // DEPTH — what the chart holds: more than the tail, reaching the deep origin.
   expect(held.length, `${label}: holds ${held.length} bars`).toBeGreaterThan(PRIMARY_ROWS)
   expect(held[0].time, `${label}: oldest held bar`).toBe(fx.deep[0].t)
+  // the speed rig judges history loss on this extent: it must be the held rows (every one, not the library's window)
+  expect(res.history, `${label}: history() is the held rows' extent`).toEqual({ oldest: held[0].time, count: held.length })
+  // ...and its O(1) key moves with them: the same row count and oldest time
+  expect(res.historyKey, `${label}: historyKey() names the held rows`).toBe(`${held.length}|${held[0].time}`)
 
   // RIGHT EDGE — the server's, bar for bar, and nothing beyond it.
   const tail = held.slice(-PRIMARY_ROWS)

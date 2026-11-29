@@ -7,7 +7,6 @@ import { prefetch as storePrefetch } from '../../data/barStore/prefetch'
 import { registerShortcuts } from '../command/shortcutRegistry'
 import { readDockPref, DOCK_PREF } from './layoutDockPins'
 import { msSincePressure } from '../../data/barStore/serverPressure'
-import { getBarStore } from '../../data/barStore'
 import { createGroupTfRegistry } from './groupTfRegistry'
 import { dropAverages } from '../../components/chart/maAdoption'
 import { Responsive, WidthProvider } from 'react-grid-layout'
@@ -106,6 +105,7 @@ import Input from '../../components/ui/Input'
 import { isSuspendedGroup } from './colorGroups'
 import useExtraGroupsEnabled from './useExtraGroupsEnabled'
 import { planLayoutUndo, layoutUndoDecision } from './layoutUndo'
+import { commitResizeBoxes } from './resizeCommit'
 import { createBoardGroupSymsView, createGroupSymsStore } from './groupSymsStore'
 import { beginGroupSwitch, chartGroupKey } from '../../hooks/handoffGroups'
 // Owner 11-16: the "Switched to “X” · Undo" banner on a member's layout switch is OFF.
@@ -750,6 +750,12 @@ const NO_KEPT_BOARDS = []
  * A layout saved elsewhere meanwhile (another tab or window: the opened layout differs from `openedAs`) still mounts
  * fresh, unless it equals what the board shows (the deep-equal rule, kept as the second way in).
  */
+/** The board a dock open of `tpl` shows (applyTemplate's parse): the layout without the template's settings blobs. */
+export function templateBoardLayout(tpl) {
+  if (!tpl?.layout) return null
+  const { chartSettings: _cs, watchlistSettings: _ws, themeTrackerSettings: _tt, fundamentalsSettings: _fs, breadthSettings: _bs, watchlistColumns: _wc, ...board } = parseLayout(tpl.layout) || tpl.layout
+  return board
+}
 export function keptBoardFor(kept, key, next) {
   const k = (kept || []).find((b) => String(b.key) === String(key)) || null
   if (!k) return null
@@ -903,6 +909,23 @@ export function revalidateSlotReads(hooks, fetchedAt, now = Date.now()) {
 }
 // A board hidden at least this long revalidates its polled SWR reads after its show's first paint.
 const SLOT_REVALIDATE_AFTER_MS = 2000
+// ⭐ (2026-11-28, profile 46213931264: a kept show's frame was ONE 33-43 ms React task, every chart on every board
+// re-rendering) a board switch's preference writes land in the SWR preferences cache, and every usePreferences reader
+// (each StockChart) re-renders for ANY change of it. A return to a KEPT board shows widgets that already hold their
+// state, so when nothing it writes is read by a widget's render (the keys below are the board's identity: the workspace
+// and the dock read them) and every other key it writes is unchanged, its preference and document writes wait for the
+// show's first paint (flushed earlier by the next switch, a hidden page or a page leaving: never lost, never reordered)
+export const BOARD_IDENTITY_PREF_KEYS = new Set(['charts_workspace_layout', 'charts_active_template', 'charts_workspace_groups'])
+/** May a kept show's preference steps wait for its first paint? Only the board's identity keys may differ from `prefs`. */
+export function keptShowMayDeferPrefs(steps, prefs) {
+  for (const s of steps || []) {
+    if (s.kind !== 'pref' || BOARD_IDENTITY_PREF_KEYS.has(s.key)) continue
+    const cur = prefs?.[s.key]
+    const now = cur == null ? null : (typeof cur === 'string' ? cur : JSON.stringify(cur))
+    if (now !== s.serialized) return false
+  }
+  return true
+}
 function afterFirstPaint(fn) {
   if (typeof requestAnimationFrame !== 'function') { setTimeout(fn, 0); return }
   requestAnimationFrame(() => { setTimeout(fn, 0) })
@@ -1142,6 +1165,10 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   const boardSwitchSeqRef = useRef(0)
   // `fresh` (review of #3117): an explicit open of a PREBUILT layout (menu, reset) shows it pristine: no kept board of it is
   // reused; the kept one is disposed and the board mounts fresh
+  // (2026-11-28) the dock's templates as of the last render, and the board the page LOADED with as its tab opened it AS OF
+  // THE LOAD: { key, openedAs } once its template is first known, false once settled without one (below)
+  const templatesRef = useRef([])
+  const loadedOpenedRef = useRef(null)
   const switchLayout = useCallback((next, { user = false, key, fresh = false } = {}) => {
     boardSwitchSeqRef.current += 1
     const body = bodyRef.current
@@ -1158,6 +1185,14 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
         const reuse = !!kept
         // a slot's record carries what is its for life (the handle; in the layer mode its views, made at its first render)
         const leaving = { ...cur, key: prevKey, layout: layoutRef.current }
+        // ⭐ (2026-11-28, A/B 46199740407: the FIRST return to the board the page loaded with was still a fresh mount, 231-329
+        // ms) the board the page loads with comes from the stored board, never from a switch, so it has no `openedAs`: it is
+        // the board of its dock tab as that tab's layout stood WHEN THE PAGE LOADED. ⛔ (review of #3128) never the template
+        // as of the leave: a save on another device adopted meanwhile would name the OLD board as opened from the NEW layout,
+        // and the return would show the stale board
+        const loaded = loadedOpenedRef.current
+        if (leaving.openedAs == null && loaded && loaded.key === String(prevKey)) leaving.openedAs = loaded.openedAs
+        if (loadedOpenedRef.current == null) loadedOpenedRef.current = false   // the loaded board is left: settled
         layerSwitch = !!leaving.vis.layer
         leaving.vis.set('hidden')
         leaving.hiddenAt = Date.now()
@@ -1234,10 +1269,16 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   const boardOriginRef = useRef(undefined)
   // If prefs arrive AFTER initial render (async fetch), pick them up.
   const loadedFromPrefsRef = useRef(false)
+  // (2026-11-28, review of #3128) the board as the page ADOPTED it from the stored board, before any edit on screen
+  const loadedLayoutRef = useRef(null)
+  // (review of #3128) the adoption as a render input: the record below may first run before prefs land (the library
+  // answered first), and nothing else it reads need change when they do
+  const [loadedBoardSeq, setLoadedBoardSeq] = useState(0)
   useEffect(() => {
     if (loadedFromPrefsRef.current) return
     const parsed = parseLayout(prefs?.charts_workspace_layout)
     if (parsed) {
+      if (loadedLayoutRef.current == null) { loadedLayoutRef.current = parsed; setLoadedBoardSeq((n) => n + 1) }
       boardOriginRef.current = parsePref(prefs?.charts_active_template, null)?.id ?? null
       switchLayout(parsed)
       loadedFromPrefsRef.current = true
@@ -1972,15 +2013,15 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
       // Pin every element we moved (the active one + each neighbour) to its RESOLVED
       // pixel box, so the DOM already matches the committed grid geometry — React may
       // skip a no-op style write (a neighbour that ended where it began), and must never
-      // be left showing an interim drag box. Then restore transitions.
+      // be left showing an interim drag box. Then restore transitions — ⭐ (2026-11-29) only once the first frame has
+      // painted the snapped box (resizeCommit.js): restored in this task, the snap ANIMATED over 200 ms after release.
+      const landed = []
       for (const w of resolved) {
         if (w.id !== st.id && !st.touched.has(w.id)) continue
         const node = elOf(w.id)
-        if (!node) continue
-        writeBox(node, boxOf(w))
-        node.style.zIndex = ''
-        node.style.transition = ''
+        if (node) landed.push([node, boxOf(w)])
       }
+      commitResizeBoxes(landed, { stillOff: () => resizeRef.current != null })
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
@@ -2664,6 +2705,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   const { user, addressSpaceEnabled } = auth
   const isAdmin = user?.role === 'admin'
   const { global: globalLayouts, mine: myLayouts, saveLayout, renameLayout, deleteLayout, adoptRow: adoptLayoutRow, refresh: refreshLayouts, isLoading: templatesLoading } = useChartLayouts()
+  templatesRef.current = [...(globalLayouts || []), ...(myLayouts || [])]
 
   const [, setOpenMenuOpen] = useState(false)  // menu now nested under Layouts ▾
   const [, setSaveMenuOpen] = useState(false)  // nested under Layouts ▾
@@ -2708,19 +2750,60 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   // (`test_the_key_set_is_exactly_what_the_workspace_writes`, the persistence census,
   // `serializeLayout`'s bypass rail) read.
   const workspaceNoticeRef = useRef(null)   // assigned where showWorkspaceNotice is declared
-  const commitBoard = useCallback(async ({ build, applyLocal, onCommitted }) => {
+  // (2026-11-28) a kept show's preference + document writes, waiting for its first paint: flushed by that paint, the next
+  // board switch, a hidden or leaving page, or an unmount (each flush runs once)
+  const deferredCommitRef = useRef(null)
+  const flushDeferredCommit = useCallback(() => { const f = deferredCommitRef.current; if (f) f() }, [])
+  // the dock's active tab while a kept show's pointer write waits (the dock lights the new tab in the click's commit)
+  const [dockActiveOverride, setDockActiveOverride] = useState(null)
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === 'hidden') flushDeferredCommit() }
+    window.addEventListener('pagehide', flushDeferredCommit)
+    document.addEventListener('visibilitychange', onHide)
+    return () => {
+      window.removeEventListener('pagehide', flushDeferredCommit)
+      document.removeEventListener('visibilitychange', onHide)
+      flushDeferredCommit()
+    }
+  }, [flushDeferredCommit])
+  const commitBoard = useCallback(async ({ build, applyLocal, onCommitted, keptShow = false }) => {
+    // (2026-11-28) a switch inside an earlier kept show's wait applies that commit first: board writes stay in order
+    flushDeferredCommit()
     // the member this commit is for, begun before the document write's await: every branch after
     // it (the per-key fallback after a 'dark' answer above all) exits when another member signed in
     // meanwhile. The fallback replays synchronously right after that check, so each setPref begins
     // its own operation for the same member.
     const op = beginPrefsOp()
     const steps = recordBoardWrites(build)
+    const defer = !!keptShow && keptShowMayDeferPrefs(steps, prefsRef.current)
+    const pointerStep = steps.find((s) => s.kind === 'pref' && s.key === 'charts_active_template')
+    const showPointer = () => { if (pointerStep) setDockActiveOverride(parsePref(pointerStep.serialized, null)) }
+    // run `fn` after the show's first paint, or at the first flush before it
+    const afterShow = (fn) => {
+      let done = false
+      const flush = () => {
+        if (done) return
+        done = true
+        if (deferredCommitRef.current === flush) deferredCommitRef.current = null
+        fn()
+      }
+      deferredCommitRef.current = flush
+      afterFirstPaint(flush)
+    }
     const legacy = () => {
       applyLocal()
       replayBoardWrites(steps, setPref)
       onCommitted?.()
     }
-    if (!isWorkspaceDocArmed()) { legacy(); return 'legacy' }
+    if (!isWorkspaceDocArmed()) {
+      if (defer) {
+        showPointer()
+        applyLocal()
+        afterShow(() => { replayBoardWrites(steps, setPref); setDockActiveOverride(null); onCommitted?.() })
+        return 'legacy'
+      }
+      legacy(); return 'legacy'
+    }
     // A pending autosave belongs to the board being replaced, and landing now would
     // move the head under this write.
     if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null }
@@ -2740,15 +2823,21 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     const seq = ++boardCommitSeqRef.current
     boardCommitInFlightRef.current = true
     // pending: the document write below carries them; until it answers no read may put the old values back
-    for (const s of steps) if (s.kind === 'pref') mergeIntoPreferenceCache(s.key, s.serialized, op, { pending: true })
+    const mergeSteps = () => { for (const s of steps) if (s.kind === 'pref') mergeIntoPreferenceCache(s.key, s.serialized, op, { pending: true }) }
+    // a kept show: the board first; its cache merges and document write after its first paint (the gate below)
+    let openGate = null
+    const gate = defer ? new Promise((res) => { openGate = res }) : null
+    if (!defer) mergeSteps()
     applyColumnsSteps(steps)
+    if (defer) showPointer()
     applyLocal()
+    if (defer) afterShow(() => { mergeSteps(); setDockActiveOverride(null); openGate() })
     loadedFromPrefsRef.current = true
     // ⛔ ONE WRITE AT A TIME. Clicking through tabs queues writes; each reads the head only after
     // the previous one landed, so quick switching can never answer 409 against itself.
     const prior = boardCommitChainRef.current
     let r
-    const run = prior.then(() => commitBoardDocument(boardDocumentPatch(steps))).then((x) => { r = x }, () => { r = { status: 'failed' } })
+    const run = prior.then(() => gate).then(() => commitBoardDocument(boardDocumentPatch(steps))).then((x) => { r = x }, () => { r = { status: 'failed' } })
     boardCommitChainRef.current = run
     await run
     settlePreferenceWrites(keys)   // answered (any outcome): a read that begins now holds the server's values
@@ -2782,7 +2871,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     switchLayout(beforeLayout, back)
     workspaceNoticeRef.current?.('That did not go through, and your board was not changed. Try again in a moment.')
     return 'failed'
-  }, [setPref, switchLayout])
+  }, [setPref, switchLayout, flushDeferredCommit])
 
   // Apply a saved/prebuilt layout: restore the arrangement (+ its color-group
   // tickers) and persist so it sticks across refreshes. Runs through parseLayout
@@ -2816,6 +2905,9 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     commitBoard({
       // (review of #3117) a dock TAB return shows a board as it was left; an explicit open of a PREBUILT (locked, scope
       // 'global') layout from the menu shows it PRISTINE (a fresh mount of the template)
+      // (2026-11-28) the test switchLayout makes for a kept show: a member switch to a kept board of this key
+      keptShow: keepAliveOnRef.current && !(isPrebuilt && !fromTab) && (currentBoardRef.current?.key ?? dockActiveIdRef.current) != null
+        && String(currentBoardRef.current?.key ?? dockActiveIdRef.current) !== String(tpl.id) && !!keptBoardFor(keptBoardsRef.current, tpl.id, boardLayout),
       applyLocal: () => { boardOriginRef.current = tpl.id; switchLayout(boardLayout, { user: true, key: tpl.id, fresh: isPrebuilt && !fromTab }); setOpenMenuOpen(false) },
       onCommitted: () => { setOpenMenuOpen(false); flashSaved() },
       build: (setPref, setWatchlistColumns) => {
@@ -3624,18 +3716,24 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
       }
       return false
     }
-    const net = (() => { try { return getBarStore().network } catch { return null } })()
     const sch = createPremountScheduler({
       step,
       // the board in front first: every widget of it admitted by the staggered mount
       ready: () => { const src = premountSrcRef.current; return !!src && src.frontIds.every((id) => src.mounted.has(id)) },
-      inflight: () => { try { return net?.inflight?.() || 0 } catch { return 0 } },
       pressureAge: () => msSincePressure(),
       pageHidden: () => (typeof document !== 'undefined' && document.hidden),
       // (review of #3055, F2) 500 members opening at once do not pre-mount in the same second
       firstJitterMs: Math.random() * PREMOUNT_JITTER_MS,
     })
     premountRef.current = sch
+    // (2026-11-28) what the pre-mount did, for the speed rig's record (it could not tell a pre-mounted board from one never
+    // mounted: a hidden slot's widgets carry no data-widget-id): read-only, counts and states only
+    const readout = () => ({
+      ...sch.state(),
+      warms: [...warmsRef.current].map(([wid, w]) => [String(wid), w.state]),
+      kept: (keptBoardsRef.current || []).map((b) => ({ key: String(b.key), premounted: !!b.premounted })),
+    })
+    try { window.__uctBoardPremount = readout } catch { /* a read-only window */ }
     const onInput = () => sch.noteInput()
     const opts = { capture: true, passive: true }
     // keys through the shortcut registry (a declared every-key observer: TERM-063 counts raw key listeners)
@@ -3646,6 +3744,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     return () => {
       sch.stop()
       premountRef.current = null
+      try { if (window.__uctBoardPremount === readout) delete window.__uctBoardPremount } catch { /* gone */ }
       // (review of #3089) a warm the effect leaves behind is aborted and forgotten (its timer with it)
       for (const [wid, w] of warmsRef.current) {
         if (w.timer != null) clearTimeout(w.timer)
@@ -3706,13 +3805,31 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     ...wsMyLayouts.map(t => ({ id: t.id, name: t.name, scope: 'user' })),
   ]), [wsGlobalLayouts, wsMyLayouts])
 
-  const dockActiveTpl = useMemo(
+  const dockActiveTplStored = useMemo(
     () => parsePref(prefs?.charts_active_template, null),
     [prefs?.charts_active_template],
   )
+  const dockActiveTpl = dockActiveOverride ?? dockActiveTplStored
   const dockActiveId = dockActiveTpl?.id ?? null
   const dockActiveIdRef = useRef(null)
   dockActiveIdRef.current = dockActiveId
+  // (2026-11-28, #3128) the loaded board's tab layout AS OF THE LOAD: decided once, the first render its template is known
+  // and before any switch (a later adoption of a save elsewhere never rewrites it). ⛔ (re-review of #3128) the loaded board
+  // is named as opened from its tab ONLY when it IS that tab's board: the template as first known must be the same board
+  // as the one the page adopted from the stored board (never layoutRef: an edit before the library answered must not
+  // block it). A stored board that differs (a save elsewhere since, an edit kept in the stored board only) is settled
+  // `false`: its first return mounts the tab's layout fresh
+  useEffect(() => {
+    if (loadedOpenedRef.current != null || dockActiveId == null) return
+    const loadedLayout = loadedLayoutRef.current
+    if (!loadedLayout) return
+    const tpl = (templatesRef.current || []).find((t) => t && String(t.id) === String(dockActiveId))
+    const opened = tpl ? templateBoardLayout(tpl) : null
+    if (!opened) return
+    loadedOpenedRef.current = sameBoard(opened, loadedLayout, serializeLayout)
+      ? { key: String(dockActiveId), openedAs: serializeLayout(opened) }
+      : false
+  }, [globalLayouts, myLayouts, dockActiveId, loadedBoardSeq])
 
   // Does the board differ from what is STORED for the open layout?
   //

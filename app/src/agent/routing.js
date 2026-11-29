@@ -171,7 +171,12 @@ export const GROUPS = [
       // "go back 5 bars", "nudge it forward a bar", "auto scale", "fit the price axis"
       /\b(?:step|go|move|scroll|nudge|shift|pan)\b.*\b(?:back|backwards?|forwards?|ahead|left|right)\b.*\bbars?\b|\b(?:back|forwards?|ahead)\b.*\b(?:a|one|\d{1,3}|two|three|four|five|ten) (?:more )?bars?\b/,
       /\bauto[- ]?scal\w*\b|\b(?:re-?)?fit\b.*\bprice (?:scale|axis)\b|\bprice (?:scale|axis)\b.*\b(?:fit|auto)\b/] },
+  // gap audit N-A1 (2026-11-28): the UCT Terminal board's own capabilities (capabilities/terminalBoard.js, surfaces ['terminal'])
+  // join this group BY ACTION NAME, never a group of their own (all 56 of turn.MAX_GROUPS are in use). They are offered on
+  // the Terminal only, so on /charts this group's manifest, title and words are exactly as before; on the Terminal its
+  // words are TERMINAL_WORDS below, read only while the page host is the Terminal's (namedGroups, `names.terminal`).
   { id: 'workspace', title: 'Widgets on the board (add, remove, move, resize, arrange, link, widget tabs)', domains: ['widget'],
+    actions: ['terminal.board', 'terminal.runCommand', 'terminal.buildBoard', 'terminal.setPanelView'],
     // CG-14 / CG-16 (corpus #769): "get rid of the AMD chart", "give me new charts for AAPL and MSFT" (widget.addCharts — the
     // existing charts stay; chartGrid.set only with a count, grid or equal-size words, or a replace)
     words: [/\bwidgets?\b/, /\bworkspaces?\b/, /\bboard\b/, /\b(another|new|one more|second|extra) charts?\b/, /\b(add|open|close|remove|delete|get rid of|ditch|kill|lose|drop)\b.*\bcharts?\b/, /\b(move|resize|arrange|rearrange|swap|wider|narrower|taller|shorter|bigger|smaller|fill|side by side|grid of|left|right|top|bottom)\b/,
@@ -579,14 +584,14 @@ export const GROUPS = [
   // corpus phrasings stopped routing). `words` stays EMPTY here: capabilities/terminalDataWave3.js arms each capability's own words
   // only while it is registered (the server serves its kind), so on a dark server this group never matches and routing is
   // byte-identical to the base (pinned in agentTerminalDataWave3.test.js).
-  // Terminal data wave 14 (2026-11-28, gap audit A1-A3) adds actions to three EXISTING words-only groups, because all 56 of
-  // turn.MAX_GROUPS are in use: stock.straddleHistory / stock.optionsPositioning join `marketBoards` (beside the gamma walls),
-  // stock.edgarFeed / stock.congressTrades join `stockResearch`, stock.dealsMarket / stock.setupStudy / stock.periodChange join
-  // `marketViews`. Each group's title is unchanged (a title is sent on every request); each capability's own words are armed
-  // on its group only while it is registered (capabilities/terminalDataWave14.js), so a dark server routes as before.
+  // ⭐ Terminal data wave 14 (2026-11-28) has no group of its own (all 56 of turn.MAX_GROUPS are in use): each of its seven is a
+  // GUEST of an existing words-only group (marketBoards, stockResearch, marketViews), listed there only while it is registered
+  // (setGuestAction below, called by capabilities/terminalDataWave14.js), so each host keeps the size its own wave pins and a
+  // dark server sends exactly these lists (AUDIT of #3066).
+  // Terminal data wave 16 (2026-11-28, gap audit A1 / A2) is a guest the same way: stock.optionsVolatility on `marketBoards`,
+  // stock.edgarSearch / stock.edgarChanges / stock.fundamentalsHistory on `stockResearch` (capabilities/terminalDataWave16.js).
   { id: 'marketBoards', title: 'Gamma walls of a stock (call wall, put wall, zero gamma), UCT\'s Top Flow picks and Flow Record win rates, how a day\'s earnings reporters moved',
-    domains: [], actions: ['stock.gammaLevels', 'stock.topFlowPicks', 'stock.flowRecord', 'stock.earningsReactions',
-      'stock.straddleHistory', 'stock.optionsPositioning'], fillLast: true, wordsOnly: true,
+    domains: [], actions: ['stock.gammaLevels', 'stock.topFlowPicks', 'stock.flowRecord', 'stock.earningsReactions'], fillLast: true, wordsOnly: true,
     words: [] },
   // Terminal data wave 4 (stock.earningsSeason / stock.callThemes / stock.groupDrill): one day's earnings season, the phrases rising
   // across earnings calls and the stocks inside one sector, industry or theme, in their OWN group for wave 3's reasons: WORDS-ONLY
@@ -597,8 +602,7 @@ export const GROUPS = [
   // it is registered (the server serves its kind), so on a dark server this group never matches and routing is byte-identical to the
   // base (pinned in agentTerminalDataWave4.test.js).
   { id: 'marketViews', title: 'One day\'s earnings season (who reports, priced and past moves), phrases rising across earnings calls, the stocks inside one sector, industry or theme',
-    domains: [], actions: ['stock.earningsSeason', 'stock.callThemes', 'stock.groupDrill',
-      'stock.dealsMarket', 'stock.setupStudy', 'stock.periodChange'], fillLast: true, wordsOnly: true,
+    domains: [], actions: ['stock.earningsSeason', 'stock.callThemes', 'stock.groupDrill'], fillLast: true, wordsOnly: true,
     words: [] },
   // Terminal data wave 5 (stock.shortInterest / stock.shortList): one stock's FINRA short interest and the market-wide short
   // interest list, in their OWN group for wave 3's and wave 4's reasons: WORDS-ONLY and fillLast, so it is never a filler and no
@@ -689,6 +693,9 @@ export const GROUPS = [
   // agentTerminalDataWave11.test.js). This is the 53rd of the 56 groups the server keeps (turn.MAX_GROUPS); the cap is not
   // changed here.
   { id: 'marketTables', title: 'Sector and industry weekly rank and crowding, earnings season by sector, estimate revisions by sector, IV rank leaders, IPO lockups, COT by trader type',
+    // Terminal data wave 15 (2026-11-28, gap audit N-A4 / N-A5): stock.ftdMarket / stock.oiChangeMarket / stock.relatedPeers are
+    // GUESTS of this group (no group is free): listed, word-armed and named in its title only while each is registered
+    // (setGuestAction, capabilities/terminalDataWave15.js; AUDIT of #3066), so a dark server routes and sends as before.
     domains: [], actions: ['stock.groupRank', 'stock.groupOwnership', 'stock.sectorEarnings', 'stock.estimatesBreadth', 'stock.ivRankLeaders',
       'stock.ipoUnlock', 'stock.positionTypes'], fillLast: true, wordsOnly: true,
     words: [] },
@@ -704,7 +711,7 @@ export const GROUPS = [
   // server keeps (turn.MAX_GROUPS); the cap is not changed here.
   { id: 'stockResearch', title: 'One stock: UCT composite rating, estimate history, analyst ratings and price targets, revenue by segment, fails to deliver, deals and index changes',
     domains: [], actions: ['stock.uctRating', 'stock.estimatesHistory', 'stock.consensusRating', 'stock.revenueSplit', 'stock.failsToDeliver',
-      'stock.companyDeals', 'stock.edgarFeed', 'stock.congressTrades'], fillLast: true, wordsOnly: true,
+      'stock.companyDeals'], fillLast: true, wordsOnly: true,
     words: [] },
   // Terminal data wave 13 (stock.insiderBuying / stock.marketHistory / stock.economyBoard / stock.liquidityBoard /
   // stock.oilReport / stock.daysLikeToday): the market's insider buying and insider clusters, the S&P 500's and the
@@ -738,6 +745,8 @@ export const GROUPS = [
     wordsOnly: true, ridesAlong: true,
     words: [...EVENT_STUDY_WORDS] },
 ]
+// gap audit N-A1: the UCT Terminal board's words (read only on the Terminal: namedGroups, `names.terminal`)
+export const TERMINAL_WORDS = /\b(?:panels?|boards?|arrange\w*|arrangement|layout|sort\w*|columns?|split|beside|next to|side by side|open|put|run|load|show|swap|code|function)\b/
 // chartReplay: the replay bar's bare playback words, which route there ONLY while a chart's bar replay is on (namedGroups)
 const REPLAY_ON_WORDS = /^(?:please )?(?:play|pause|resume|unpause|stop)\b|\b(?:play|pause|resume) (?:it|playback|playing)\b|\b(?:next|previous|prev|last) bar\b|\bstep (?:it )?(?:forward|back(?:ward)?)\b|\b(?:forward|back) (?:\d+|one|a|ten) bars?\b|\b(?:speed (?:it )?up|slow (?:it )?down|faster|slower)\b|\b(?:1|5|20) ?x\b|\b(?:to )?the (?:start|end|beginning)\b/
 
@@ -763,6 +772,40 @@ export const groupOfAction = (name) => {
   const id = BY_ACTION.get(key) || BY_DOMAIN.get(key.split('.')[0]) || null
   if (GROUP_MEMO.size < GROUP_MEMO_MAX) GROUP_MEMO.set(key, id)
   return id
+}
+
+/**
+ * ⭐ (AUDIT of #3066) A GUEST ACTION: `action` joins (on) or leaves (off) the existing group `id` while its capability is
+ * registered. The group's `actions`, the action -> group map and the memo move together, so `groupOfAction` names the host
+ * only while the guest is there; with no guest a group is exactly what this file lists. Returns false for an unknown group.
+ */
+export function setGuestAction(id, action, on, phrase = null) {
+  const g = GROUPS.find(x => x.id === id)
+  if (!g || !action) return false
+  const list = g.actions || (g.actions = [])
+  const i = list.indexOf(action)
+  if (on && i < 0) { list.push(action); BY_ACTION.set(action, id) }
+  if (!on && i >= 0) { list.splice(i, 1); if (BY_ACTION.get(action) === id) BY_ACTION.delete(action) }
+  GROUP_MEMO.delete(String(action))
+  if (on && phrase) GUEST_PHRASE.set(action, phrase)
+  if (!on) GUEST_PHRASE.delete(action)
+  g.title = guestTitle(id, list.filter(a => GUEST_PHRASE.has(a)).map(a => GUEST_PHRASE.get(a)))
+  return true
+}
+/** (AUDIT of #3066, c) A host group's title while guests are on it: its own members shortened (GUEST_LEADS), then each guest's
+ *  phrase in the order it joined, so the title names exactly what the group holds (the server cuts a title at 160
+ *  characters: every mix of every wave's guests is pinned under it, agentRoutingGuests.test.js). No guest: routing.js's own. */
+export const GUEST_LEADS = Object.freeze({
+  marketBoards: 'A stock\'s gamma walls, Top Flow picks, Flow Record win rates, earnings reactions',
+  stockResearch: 'One stock: UCT rating, estimates, analyst targets, segments, FTDs, deals',
+  marketViews: 'Earnings season by day, phrases rising on calls, stocks in a sector, industry or theme',
+  marketTables: 'Group rank and crowding, sector earnings and revisions, IV rank leaders, IPO lockups, COT by trader',
+})
+const GUEST_PHRASE = new Map()
+const BASE_TITLE = new Map(GROUPS.map(g => [g.id, g.title]))
+/** The title group `id` carries with the guest `phrases` on it (none: its own title). */
+export function guestTitle(id, phrases = []) {
+  return phrases.length && GUEST_LEADS[id] ? GUEST_LEADS[id] + phrases.map(p => `; ${p}`).join('') : BASE_TITLE.get(id)
 }
 
 export function routingEnabled() {
@@ -856,6 +899,9 @@ function namedGroups(q, names) {
   if (names?.widgetItems?.length && itemNamedTypes(q, names.widgetItems).length) out.add('boardEdit')
   // chartReplay: while a chart's bar replay is on, its bare playback words ("next bar", "pause", "5x") mean the replay
   if (names?.replayOn === true && REPLAY_ON_WORDS.test(q)) out.add('chartReplay')
+  // gap audit N-A1: on the UCT Terminal (its page host is the one asking), the board's words bring `workspace`, where the
+  // terminal.* actions live. Never on another page: `names.terminal` is set only from a host carrying `terminalBoard`.
+  if (names?.terminal === true && TERMINAL_WORDS.test(q)) out.add('workspace')
   return out
 }
 
@@ -875,6 +921,8 @@ export function routingNames(host) {
     })),
     // chartReplay: is any chart's bar replay (the Replay / Time Machine button) on right now
     replayOn: (() => { try { return !!host?.charts?.list?.()?.some(s => s?.view?.replay?.mode === true) } catch { return false } })(),
+    // gap audit N-A1: the page host is the UCT Terminal's (absent on every other page, so their names are unchanged)
+    ...(host?.terminalBoard ? { terminal: true } : {}),
     indicatorTemplates: read(() => {
       const raw = host?.prefs?.read?.()?.indicator_templates
       const list = typeof raw === 'string' ? JSON.parse(raw) : raw

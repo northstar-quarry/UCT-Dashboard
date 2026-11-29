@@ -6,6 +6,7 @@ names from the existing ticker_meta cache (in-process TTL → on-disk). For
 matches that don't have a cached name, fires a bounded background fetch so
 subsequent requests resolve names — never blocks the autocomplete response.
 """
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -96,7 +97,7 @@ def _name_from_cache(ticker: str):
 # Background name backfill — when autocomplete returns a match with no
 # cached name, schedule a fetch so the next request resolves it. Bounded
 # pool keeps the worker thread count safe even under autocomplete bursts.
-_BACKFILL_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ticker-name-bf")
+_BACKFILL_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ticker-name-bf", initializer=_cpu_pin.to_background)
 _BACKFILL_INFLIGHT = set()
 _BACKFILL_LOCK = threading.Lock()
 _BACKFILL_CAP = 8  # max in-flight at once
@@ -312,6 +313,18 @@ def ticker_universe_common_stocks():
     from api.services import ticker_search_index as _tsi
     body, ready = _tsi.common_stocks_encoded()   # the bytes are built once per index build (review of #3079, M1)
     # ⛔ "not ready" is never cached (a client or the edge holding it for an hour would see no list after the build lands)
+    cc = "public, max-age=3600, s-maxage=3600" if ready else "no-store"
+    return _Raw(content=body, media_type="application/json", headers={"Cache-Control": cc})
+
+
+@router.get("/api/ticker-universe/etfs")
+def ticker_universe_etfs():
+    """(2026-11-29) `{"ready", "built_at", "count", "rows": [[sym, exchange], ...]}`: every symbol of the search index typed
+    as an ETF, from the index in memory (no vendor call), open like /api/ticker-universe. The chart's symbol search adds
+    them to its local list so ETF text completes at the keystroke (app/src/lib/tickerUniverse.js ensureEtfs)."""
+    from fastapi.responses import Response as _Raw
+    from api.services import ticker_search_index as _tsi
+    body, ready = _tsi.etfs_encoded()
     cc = "public, max-age=3600, s-maxage=3600" if ready else "no-store"
     return _Raw(content=body, media_type="application/json", headers={"Cache-Control": cc})
 
