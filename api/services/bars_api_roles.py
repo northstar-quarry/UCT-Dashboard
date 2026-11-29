@@ -736,7 +736,10 @@ def start_leader_services() -> None:
     try:
         _server = ThreadingHTTPServer(("127.0.0.1", LEADER_PORT), _LeaderHandler)
         _server.daemon_threads = True
-        threading.Thread(target=_server.serve_forever, daemon=True, name="bars-api-leader-port").start()
+        # the port SERVES (follower hand-offs): its thread and the per-request threads it starts run on the serving CPU,
+        # also when a promotion starts it from the promote watch (already on the background set)
+        threading.Thread(target=_cpu_pin.serving(_server.serve_forever), daemon=True,
+                         name="bars-api-leader-port").start()
     except OSError as e:
         _log.warning("[bars-api] leader port %d not bound (followers cannot hand off): %s", LEADER_PORT, e)
     from api.services import bars_cpu_pin
@@ -958,6 +961,11 @@ def send_index_refresh(sym: str, tf: str) -> None:
     _send_async(("/internal/index-refresh", sym, tf))
 
 
+#: The last manifest reload per module (size, parse ms): reported on /api/health (`reloads`).
+RELOADS: dict = {}
+RELOAD_SLOW_MS = 20.0
+
+
 def _reload_loop() -> None:
     """Follow the leader's synced rebuilt-history and corrections copies (they live on the shared volume)."""
     from api.services import bars_corrections, bars_rebuild
@@ -970,8 +978,16 @@ def _reload_loop() -> None:
                 p = os.path.join(str(mod.local_dir()), "manifest.json")
                 m = os.stat(p).st_mtime_ns
                 if seen.get(mod.__name__) != m:
+                    t0 = time.perf_counter()
                     if mod.load_local():
                         seen[mod.__name__] = m
+                        # SIZE-CHECK (review of #3144): a follower parses this JSON on its serving CPU
+                        ms = (time.perf_counter() - t0) * 1000
+                        kb = os.stat(p).st_size / 1024
+                        RELOADS[mod.__name__] = {"kb": round(kb, 1), "ms": round(ms, 1), "at": int(time.time())}
+                        (_log.warning if ms > RELOAD_SLOW_MS else _log.info)(
+                            "[bars-api] follower reloaded %s manifest: %.0f KB parsed in %.1f ms",
+                            mod.__name__.rsplit(".", 1)[-1], kb, ms)
             except OSError:
                 pass
             except Exception as e:  # noqa: BLE001
@@ -991,6 +1007,8 @@ def start_follower_services(promote: Callable[[], None]) -> None:
             time.sleep(PROMOTE_EVERY_S)
             if _try_lock():
                 _role = "leader"
+                _cpu_pin.settle_role("leader")      # at once: nothing of the leader's runs under the follower's mask
+                _cpu_pin.to_background()            # this thread goes on to start the leader's work
                 bars_live_store.install_view(None)
                 try:                 # every connection re-opens WITHOUT the follower's query_only
                     from api.services import bars_sqlite

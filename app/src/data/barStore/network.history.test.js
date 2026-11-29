@@ -203,7 +203,7 @@ describe('BarStore scroll-back from the history lake', () => {
       for (let i = 1; i < s.bars.length; i++) expect(s.bars[i].t).toBeGreaterThan(s.bars[i - 1].t)
     })
 
-    it('a lake that ENDS BEFORE the answer is painted first and then discarded whole: no hole', async () => {
+    it('a lake that ENDS BEFORE the answer is painted first and never joined across the gap', async () => {
       const LAKE_END = OPEN - 2 * 3600
       const w = world({ lake: lakeUpTo(LAKE_END), server: slowServer })
       const key = keyOf({ sym: 'SIM', tf: '5' })
@@ -213,11 +213,15 @@ describe('BarStore scroll-back from the history lake', () => {
       await vi.advanceTimersByTimeAsync(20)
       expect(await seeded).toBe('seed')
       expect(w.registry.getSnapshot(key).bars.at(-1).t).toBe(LAKE_END)
-      await vi.advanceTimersByTimeAsync(SLOW + 50)
+      // (review of #3170) the unproven lake depth is not dropped at once: the answer is held while the server's OWN deeper
+      // rows are fetched (network._stageDeep 'basis', bounded), and those join only where they MEET the answer (a bar at
+      // its oldest one). This server window ([SERVER_OLD], the day before) does not: refused, the answer stands alone.
+      await vi.advanceTimersByTimeAsync(2 * SLOW + 50)
       const s = w.registry.getSnapshot(key)
       expect(s.restSeen).toBe(true)
+      expect(serverWindows(w).length, 'NON-VACUITY: the server window was asked').toBeGreaterThan(0)
       expect(s.bars[0].t).toBe(OPEN)                                    // only the answer: nothing across the gap
-      expect(s.bars.some((b) => b.t <= LAKE_END)).toBe(false)
+      expect(s.bars.some((b) => b.t <= LAKE_END)).toBe(false)           // no lake row, and no row across the hole
     })
 
     // ⭐ 2026-11-17: ONE LOAD, THE WHOLE DEPTH. A load that lands after the answer joins its deeper

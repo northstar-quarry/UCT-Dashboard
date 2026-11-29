@@ -447,7 +447,7 @@ describe('routing words', () => {
     const g = ownGroup()
     expect(g.wordsOnly && g.fillLast).toBe(true)
     expect(g.words).toEqual([])                                      // server-armed: empty until a capability registers
-    expect([...g.actions].sort()).toEqual([...ALL, 'stock.edgarFeed', 'stock.congressTrades'].sort())   // wave 14 (2026-11-28) joined this group by action
+    expect([...g.actions].sort()).toEqual([...ALL].sort())
     expect(g.domains).toEqual([])
     expect(g.id).toMatch(/^[a-z][a-zA-Z]{1,23}$/)
     expect(g.title.length).toBeLessThanOrEqual(160)                  // the server cuts a group title at 160 characters (turn.py validate_routing)
@@ -456,7 +456,7 @@ describe('routing words', () => {
     expect(GROUPS.map(x => x.id).slice(51, 54)).toEqual([WAVE10_GROUP, WAVE11_GROUP, ROUTE_GROUP])
     expect(new Set(GROUPS.map(x => x.id)).size).toBe(GROUPS.length)
     for (const other of GROUPS.filter(x => x.id !== ROUTE_GROUP)) for (const n of ALL) expect(other.actions || [], `${other.id}: ${n}`).not.toContain(n)
-    expect([WAVE10_GROUP, WAVE11_GROUP].map(id => GROUPS.find(x => x.id === id).actions.length)).toEqual([6, 10])   // held at their sizes (wave 15, 2026-11-28, added three actions to wave 11's group)
+    expect([WAVE10_GROUP, WAVE11_GROUP].map(id => GROUPS.find(x => x.id === id).actions.length)).toEqual([6, 7])   // held at their sizes
   })
 
   // (analyst.actions is not among the other kinds here: served, wave 1 arms its own words on the data group)

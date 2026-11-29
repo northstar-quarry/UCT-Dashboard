@@ -50,6 +50,16 @@ export function deriveFormulaDataReads() {
         // ⭐ Unit 3: a field from another UCT store carries its own disclosure (the options log)
         words: `the latest ${PERIOD_WORDS[period] || period} ${FIN_WORDS[id] || id} (${spec.disclosure || fin.disclosure.replace(/ not TradingView's\.$/, '').replace(/,$/, '')})`,
         charts: [...FINANCIAL_TIMEFRAMES] })
+      // ⭐⭐ E106 (2026-11-29) — the lag form (`lagFinancialField`): the previous quarter, and the same quarter a year
+      // earlier, for a quarterly or trailing figure of a filing (never a daily store's field)
+      if (letter !== 'Q' && letter !== 'T') continue
+      for (const [k, when] of [[1, 'one quarter before the latest one'], [4, 'a year earlier (four quarters before the latest one)']]) {
+        const lagged = `EV-F${spec.code}-${letter}B${k}`
+        if (!financialReadOf(lagged) || financialReadOf(lagged).refused) continue
+        reads.push({ ticker: lagged, family: 'financial', field: id, period, venue: '@event',
+          words: `the ${PERIOD_WORDS[period] || period} ${FIN_WORDS[id] || id} ${when}, as UCT knew it on each bar (${spec.disclosure || fin.disclosure.replace(/ not TradingView's\.$/, '').replace(/,$/, '')})`,
+          charts: [...FINANCIAL_TIMEFRAMES] })
+      }
     }
   }
   for (const [code, f] of Object.entries(EVENT_FIELDS)) {

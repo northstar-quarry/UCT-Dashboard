@@ -174,6 +174,41 @@ function pageDateState() {
 export const PAGE_DATE_STATE_JS = `(${pageDateState.toString()})()`
 
 /**
+ * (dated A/B 46209241352: VISIBLE_CHANGE on 48/48 dated D switches, a present -> earliest shift 29-64 ms after shown, and
+ * the 15m chart never reading the date's window) THE PAGE STATE PER FRAME AFTER A DATED SWITCH. Armed right before the
+ * press: every animation frame for DATE_FRAMES_MS, each chart layer's hidden flag, its StockChart anchor props, the double
+ * buffer's report (key, rows, first and last bar) and the widget's visible logical range, so one run shows which layer
+ * (and which commit) frames at the present first. Read with DATE_FRAMES_TAKE_JS. Capped in frames and in size.
+ */
+export const DATE_FRAMES_MS = 300
+export const DATE_FRAMES_MAX = 40
+function armDateFrames(ms, max, readState) {
+  const S = window.__uctDateFrames = { t0: performance.now(), frames: [], on: true }
+  const slim = (st) => (st.widgets || []).map((w) => ({
+    id: w.id,
+    lr: w.view && w.view.lr ? [Math.round(w.view.lr.from * 10) / 10, Math.round(w.view.lr.to * 10) / 10] : null,
+    layers: (w.layers || []).map((L) => ({
+      role: L.role, hidden: L.hidden,
+      anchor: L.props ? [L.props.anchorDate ?? null, L.props.anchorWidth ?? null] : null,
+      sym: L.props ? L.props.sym : null,
+      reports: L.reports ? L.reports.map((r) => (r ? [r.key, r.bars && r.bars.n, r.bars && r.bars.first, r.bars && r.bars.last] : null)) : null,
+    })),
+  }))
+  const tick = () => {
+    if (!S.on) return
+    const at = Math.round(performance.now() - S.t0)
+    try { S.frames.push({ at, w: slim(readState()) }) } catch (e) { S.frames.push({ at, error: String(e).slice(0, 80) }) }
+    if (at < ms && S.frames.length < max) requestAnimationFrame(tick); else S.on = false
+  }
+  requestAnimationFrame(tick)
+  return true
+}
+/** Arm the per-frame sampler (an expression for `run`), right before a dated switch's press. */
+export const DATE_FRAMES_ARM_JS = `(${armDateFrames.toString()})(${DATE_FRAMES_MS}, ${DATE_FRAMES_MAX}, ${pageDateState.toString()})`
+/** Take what the sampler recorded (stops it), capped in size. */
+export const DATE_FRAMES_TAKE_JS = `(()=>{const S=window.__uctDateFrames;if(!S)return null;S.on=false;let t=JSON.stringify(S.frames);if(t.length>60000)t=t.slice(0,60000);try{return JSON.parse(t)}catch(e){return {truncated:true,text:t.slice(0,4000)}}})()`
+
+/**
  * The deep daily store's answer (/api/bars-history, read in the page: {ok, sealed, partial, header, first, n, want}) as a
  * source: only a SEALED, non-partial answer counts. When the worker's deep origin does not answer, the route serves the
  * web's own shallow store marked `partial: true` / `X-Bars-History: partial`; its first bar is recent and must never
@@ -202,6 +237,10 @@ export function lakeSeriesFor(tf) {
   if (s === '45') return '15'
   return null
 }
+
+/** (2026-11-28, NO_DATA) the deep earliest of `sym` at `tf` read in the page, as the go-to-date landing reads it (rig_dates
+ *  deepEarliest: D/W/M the sealed /api/bars-history, intraday the history lake's index): {sym, list, daily}. */
+export const deepEarliestJs = (sym, tf) => `(async()=>{const sym=${JSON.stringify(String(sym || ''))};if(!sym)return {sym:null,list:[]};const tf=${JSON.stringify(String(tf))};const series=${JSON.stringify(lakeSeriesFor(tf))};const list=[];let daily=null;try{if(tf==='D'||tf==='W'||tf==='M'){const want=12500;const r=await fetch('/api/bars-history/'+encodeURIComponent(sym)+'?tf='+tf+'&bars='+want+'&rig=deep',{credentials:'include',cache:'no-store'});let j=null;try{j=await r.json()}catch(e){j=null}const a=Array.isArray(j)?j:(j&&(j.bars||j.data||j.candles))||[];const x=a[0];daily={ok:r.ok,sealed:!!(j&&j.sealed===true),partial:!!(j&&j.partial),header:r.headers.get('X-Bars-History'),first:x?(x.t!=null?x.t:x.time):null,n:a.length,want}}else if(series){const enc='s-'+[...new TextEncoder().encode(sym.toUpperCase().replace(/-/g,'.'))].map((b)=>(b>=48&&b<=57)||(b>=65&&b<=90)?String.fromCharCode(b):'_'+b.toString(16).toUpperCase().padStart(2,'0')).join('');const r=await fetch('/api/hist/v1/index/'+enc+'.json?rig=deep',{credentials:'same-origin',cache:'no-store'});if(r.ok){const j=await r.json();const per=(j&&j.series&&j.series[series])||{};let lo=null;for(const e of Object.values(per)){if(!e||!Number.isFinite(e.first))continue;const f=Number.isFinite(e.from)?Math.max(e.first,e.from):e.first;if(lo==null||f<lo)lo=f}list.push({source:'lake',t:lo,exhausted:lo!=null})}else list.push({source:'lake',t:null,status:r.status})}}catch(e){list.push({source:'error',t:null,error:String(e).slice(0,80)})}return {sym,list,daily}})()`
 
 export function selfCheck() {
   const w = dateCoverOf('1/3/2006')
@@ -279,6 +318,33 @@ export function selfCheck() {
     ok(L && L.props && L.props.anchorDate === '2006-01-03' && L.props.anchorWidth === '300' || (L && L.props && L.props.anchorWidth === 300), 'the StockChart props are found BELOW the layer by shape: ' + JSON.stringify(L && L.props))
     ok(L && L.dateMeta && L.dateMeta.firstMs === 1, 'the layer\'s own getDateMeta is found below it')
     ok(L && L.reports && L.reports[0] && L.reports[0].bars.n === 2 && L.reports[0].key === 'UAC|15|rth||2006-01-03|300', 'the reports are found ABOVE the layer: ' + JSON.stringify(L && L.reports))
+    // the per-frame sampler (armed before a dated switch): one frame per animation frame until DATE_FRAMES_MS or
+    // DATE_FRAMES_MAX, each layer's anchor props, report key and rows, and the view's logical range; then taken, stopped
+    {
+      const arm = new Function(`return ${DATE_FRAMES_ARM_JS}`)
+      const take = new Function(`return ${DATE_FRAMES_TAKE_JS}`)
+      let now = 0
+      const queue = []
+      const g1 = { document: globalThis.document, window: globalThis.window, rAF: globalThis.requestAnimationFrame, perf: globalThis.performance }
+      globalThis.document = { querySelector: () => null, querySelectorAll: () => [W] }
+      globalThis.window = { __uctChartDebug: { 'flip-chart': { visibleRange: () => ({ from: 10, to: 141 }), visibleTimeRange: () => null, newestIndex: () => 5, newestBar: () => null, plotWindow: () => null } } }
+      globalThis.requestAnimationFrame = (f) => { queue.push(f); return queue.length }
+      Object.defineProperty(globalThis, 'performance', { value: { now: () => now }, configurable: true, writable: true })
+      let frames = null
+      try {
+        arm()
+        for (let i = 0; i < 100 && queue.length; i++) { now += 16; queue.shift()() }
+        frames = take()
+      } finally {
+        globalThis.document = g1.document; globalThis.window = g1.window; globalThis.requestAnimationFrame = g1.rAF
+        Object.defineProperty(globalThis, 'performance', { value: g1.perf, configurable: true, writable: true })
+      }
+      ok(Array.isArray(frames) && frames.length >= 5 && frames.length <= DATE_FRAMES_MAX, 'the sampler records one frame per animation frame, capped: ' + (frames && frames.length))
+      ok(frames && frames[frames.length - 1].at >= DATE_FRAMES_MS - 16 && frames.every((f) => f.at <= DATE_FRAMES_MS + 16), 'it stops after DATE_FRAMES_MS')
+      const f0 = frames && frames[0] && frames[0].w && frames[0].w[0]
+      ok(f0 && f0.lr && f0.lr[0] === 10 && f0.layers[0].anchor[0] === '2006-01-03' && f0.layers[0].reports[0][0] === 'UAC|15|rth||2006-01-03|300' && f0.layers[0].reports[0][1] === 2,
+        'each frame carries the layer\'s anchor props, its report key and rows, and the view range: ' + JSON.stringify(f0))
+    }
   }
   return 'rig_dates self-check: ok (the page date-state read parses; chart-own earliest unconfirmed / confirmed / refused; covers: day strings, business-day objects, seconds; earliest bars need a move and the DEEP earliest; fitted only when exhausted)'
 }

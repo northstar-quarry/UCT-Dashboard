@@ -33,7 +33,7 @@ describe('Pin to scale', () => {
     fireEvent.click(rowFor(/^EMA 9$/))
     const sel = pinSelect()
     expect(sel, 'no Pin to scale control on a price overlay').toBeTruthy()
-    expect([...sel.options].map((o) => o.textContent)).toEqual(['Same as price', 'No scale'])
+    expect([...sel.options].map((o) => o.textContent)).toEqual(['Same as price', 'No scale', 'Under the bars (like UCT RS)'])
     expect(sel.value).toBe('price')
     fireEvent.change(sel, { target: { value: 'none' } })
     const ema = (seen.cs.indicatorInstances || []).filter((i) => i && i.placement && i.placement.pinScale)

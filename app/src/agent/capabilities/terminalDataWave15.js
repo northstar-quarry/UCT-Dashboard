@@ -14,12 +14,13 @@
 // Dark by construction: each is registered only while the server serves its own kind (UCT_AGENT_DATA_KINDS, fail closed; an
 // isolated kind also needs its own UCT_AGENT_ISOLATED_KINDS entry). Nothing here arms anything.
 // ROUTING: no new group (all 56 of turn.MAX_GROUPS are in use). All three join wave 11's EXISTING words-only `marketTables`
-// group by action (routing.js); each capability's own words (WAVE15_ROUTE_WORDS) are added to it only while it is registered,
-// so on a dark server that group's words are unchanged and routing is byte-identical to the base.
+// group as GUESTS (routing.js setGuestAction, AUDIT of #3066): ONLY WHILE IT IS REGISTERED is each listed there, are its own
+// words (WAVE15_ROUTE_WORDS) armed there and does the group's title name it (GUEST_PHRASES); with none of them the group is
+// exactly routing.js's, so it keeps the size wave 11 pins and a dark server routes as before.
 import { registerCapability } from '../capabilities'
 import { readData } from '../marketdata/client'
 import { currentTurnId } from '../trace'
-import { GROUPS } from '../routing'
+import { GROUPS, setGuestAction } from '../routing'
 import { stampET } from './marketDataFacts'
 import { kindServed, usable, noRead, plural, dayText, money, NO_TURN } from './terminalDataFormat'
 import { formatNumber } from '../../lib/presentation/presentationPrimitives'
@@ -188,9 +189,12 @@ export const WAVE15_ROUTE_WORDS = Object.freeze({
     new RegExp(`${OURS}.*\\b[a-z]{1,5}(?:'s|’s) (?:peers|competitors|related companies)\\b`),
   ],
 })
+/** what each guest adds to the group's title while it is there (routing.js guestTitle) */
+export const GUEST_PHRASES = Object.freeze({ ftd: 'market fails to deliver', oic: 'market OI change', peers: 'related peers' })
 function armRoutes(key, on) {
   const g = GROUPS.find(x => x.id === ROUTE_GROUP)
   if (!g) return
+  setGuestAction(g.id, CAPABILITIES[key], on, GUEST_PHRASES[key])
   for (const re of WAVE15_ROUTE_WORDS[key]) {
     const i = g.words.indexOf(re)
     if (on && i < 0) g.words.push(re)

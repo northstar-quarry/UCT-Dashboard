@@ -329,7 +329,7 @@ function PreLaunchGate({ children }) {
 // alerts 60s, etc.), which these defaults do NOT touch — so turning off
 // focus/reconnect revalidation and widening the dedup window is safe and cuts
 // redundant requests app-wide. Per-hook options still override these. (2026-07-01)
-const SWR_CONFIG = {
+export const SWR_CONFIG = {
   revalidateOnFocus: false,
   revalidateOnReconnect: false,
   dedupingInterval: 8000,

@@ -126,6 +126,9 @@ def test_config_reports_the_active_kinds(monkeypatch):
 # purpose "answer" only (ADR-005 unchanged). The Railway commands: docs/agent/program/RESUME.md. The browser half:
 # app/src/agent/agentProdKinds.test.js (the same list). Each excluded kind's reason: docs/feature_flags.json
 # knobs.UCT_AGENT_ISOLATED_KINDS.
+# ⛔ owner temporary disable 2026-11-28, until the #3066 follow-up GO: the six kinds of terminal data wave 13 and the six of wave 14 in
+# PROD_OWNER_DISABLED are OFF in production; they go back into the lists in the PR that AUDIT's GO re-arms them in.
+# kinds.py's arming logic is unchanged.
 PROD_ISOLATED_KINDS = ("breadth.current,ratings,rs.leadership,analyst.actions,highsLows.session,levels.darkpool,"
                        "highsLows.yearly,themes.rotation,confluence.board,earnings.expectedMove,levels.gamma,flow.topPicks,"
                        "flow.record,earnings.reactions,earnings.season,group.drill,short.interest,short.list,"
@@ -135,10 +138,24 @@ PROD_ISOLATED_KINDS = ("breadth.current,ratings,rs.leadership,analyst.actions,hi
                        "stock.volumeFootprint,stock.factorExposure,stock.setupHistory,company.publicRecords,ownership.funds,"
                        "groups.rank,groups.crowding,earnings.seasonBySector,estimates.revisionBreadth,options.ivRankLeaders,"
                        "ipo.lockups,cot.byTrader,estimates.history,analyst.ratings,company.segments,stock.failsToDeliver,"
-                       "company.deals,insider.market,market.history,econ.latest,market.liquidity,market.oil,market.analogs")
+                       "company.deals")
 PROD_KINDS_BEFORE_ISOLATED = ("instrument.resolve,quote,quotes,bars.daily,fundamentals,earnings,news.company,themes,screen.run,"
                               "screen.count,screen.saved,cot.positioning,history.eventStudy")
 PROD_KINDS = PROD_KINDS_BEFORE_ISOLATED + "," + PROD_ISOLATED_KINDS
+PROD_OWNER_DISABLED = (
+    "insider.market",
+    "market.history",
+    "econ.latest",
+    "market.liquidity",
+    "market.oil",
+    "market.analogs",
+    "options.straddleHistory",
+    "options.positioning",
+    "filings.feed",
+    "market.deals",
+    "market.setupStudy",
+    "market.periodChange",
+)
 PROD_EXCLUDED = (
     "earnings.callSearch",
     "earnings.callThemes",
@@ -167,9 +184,10 @@ def test_production_kind_list_serves_the_armed_kinds_and_keeps_the_excluded_dark
     _production(monkeypatch)
     names = set(_all())
     armed, armed_iso = PROD_KINDS.split(","), PROD_ISOLATED_KINDS.split(",")
-    assert len(armed) == len(set(armed)) == 71 and len(armed_iso) == 58
+    assert len(armed) == len(set(armed)) == 65 and len(armed_iso) == 52    # 13 model-visible + 52 isolated
     assert set(armed) <= names and set(PROD_EXCLUDED) <= names     # no typo: every name is a registered kind
     assert not set(PROD_EXCLUDED) & set(armed)
+    assert len(set(PROD_OWNER_DISABLED)) == 12 and not set(PROD_OWNER_DISABLED) & set(armed)
     assert gw.enabled_kinds() == frozenset(armed)
     isolated = {n for n in names if gw.registry().get(n).model_isolated}
     assert gw.isolated_kinds() == frozenset(armed_iso)
@@ -179,6 +197,11 @@ def test_production_kind_list_serves_the_armed_kinds_and_keeps_the_excluded_dark
         for purpose in ("answer", "scan", "research"):
             assert _read(name, purpose)["status"] == "refused", (name, purpose)
     assert not set(PROD_EXCLUDED) & set(ran)
+    for name in PROD_OWNER_DISABLED:                                # owner temporary disable 2026-11-28, until the #3066 follow-up GO
+        assert name in names and gw.registry().get(name).model_isolated, name
+        for purpose in ("answer", "scan", "research"):
+            assert _read(name, purpose)["status"] == "refused", (name, purpose)
+    assert not set(PROD_OWNER_DISABLED) & set(ran)
     for name in armed_iso:                                          # served to the member, for an answer only
         assert _read(name, "answer")["status"] == "ok", name
         for purpose in ("scan", "research"):
