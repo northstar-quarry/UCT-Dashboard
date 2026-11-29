@@ -12498,6 +12498,32 @@ function StockChartBody({
     // (owner, 2026-11-27) and the replay cutoff it drew under: in change-date mode a hidden chart flips only under the front's
     // (review of #2936, INFO: the COMMITTED render's cutoff, as its bars are)
     // (owner, 2026-11-27) and the date box's anchor it framed under (`date|width`)
+    // (returns whether the series now holds `data`: false when there was nothing to apply or setData threw)
+    // (`queued`: a split hidden pass's series applied now, in its own task: never queued again. Every series write of this
+    // pass goes through here, the one setData site the writer censuses count.)
+    // (review of #3191) declared ABOVE the split block below: its step / flush closures call it, and a synchronous flush
+    // there would otherwise meet it in its temporal dead zone (a ReferenceError)
+    const _applyData = (series, data, queued = false) => {
+      if (!series || !data) return false
+      // Nothing changed since the last paint — don't touch the series (see _noop).
+      // A redundant setData here is what wiped the developing bar every tick in
+      // extended hours; leaving the series as-is preserves the live-writer bar.
+      if (_noop) return true
+      if (!queued && _splitQ && !_splitQ.closed && series !== candleSeriesRef.current && series !== volumeSeriesRef.current) {
+        _splitQ.items.push([series, data])
+        return true
+      }
+      // A trailing WHITESPACE point means this series has nothing ON the newest
+      // bar — Ichimoku's chikou is the real case: it plots each close 26 bars
+      // BACK, so its head value sits 26 bars from the right and `update()` with
+      // the newest (empty) point would leave that head frozen at the last full
+      // paint. Fall through to setData for those; every other series still takes
+      // the incremental path, which is the 30s-full-repaint fix.
+      if (_incr && data.length && !isWhitespacePoint(data[data.length - 1])) {
+        try { series.update(data[data.length - 1]); return true } catch { /* fall through to full setData */ }
+      }
+      try { series.setData(data); return true } catch { return false }
+    }
     const _reportLayer = !layerPaint ? null : (() => {
       const _ac = anchorCfgRef.current
       const report = { sym, tf: resolvedTf, ext: !!showExtended, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
@@ -12536,30 +12562,6 @@ function StockChartBody({
         '| bars:', __heavy.committed.filteredBars.length, 'firstT:', __heavy.committed.filteredBars[0]?.t, 'lastT:', __heavy.committed.filteredBars[__heavy.committed.filteredBars.length - 1]?.t,
         '| mode:', _incr ? 'incremental' : 'full')
       paintSymRef.current = `${sym}_${resolvedTf}`
-    }
-    // (returns whether the series now holds `data`: false when there was nothing to apply or setData threw)
-    // (`queued`: a split hidden pass's series applied now, in its own task: never queued again. Every series write of this
-    // pass goes through here, the one setData site the writer censuses count.)
-    const _applyData = (series, data, queued = false) => {
-      if (!series || !data) return false
-      // Nothing changed since the last paint — don't touch the series (see _noop).
-      // A redundant setData here is what wiped the developing bar every tick in
-      // extended hours; leaving the series as-is preserves the live-writer bar.
-      if (_noop) return true
-      if (!queued && _splitQ && !_splitQ.closed && series !== candleSeriesRef.current && series !== volumeSeriesRef.current) {
-        _splitQ.items.push([series, data])
-        return true
-      }
-      // A trailing WHITESPACE point means this series has nothing ON the newest
-      // bar — Ichimoku's chikou is the real case: it plots each close 26 bars
-      // BACK, so its head value sits 26 bars from the right and `update()` with
-      // the newest (empty) point would leave that head frozen at the last full
-      // paint. Fall through to setData for those; every other series still takes
-      // the incremental path, which is the 30s-full-repaint fix.
-      if (_incr && data.length && !isWhitespacePoint(data[data.length - 1])) {
-        try { series.update(data[data.length - 1]); return true } catch { /* fall through to full setData */ }
-      }
-      try { series.setData(data); return true } catch { return false }
     }
 
     let chart = chartRef.current
