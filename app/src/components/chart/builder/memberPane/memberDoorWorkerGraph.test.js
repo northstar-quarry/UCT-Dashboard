@@ -171,6 +171,9 @@ describe('⭐⭐ the member door worker resolves named imports to the pure modul
       'src/components/chart/neighborFrames.js': "the page's derived-rows cache names itself to the bar budget ledger",
       'src/data/barStore/adapter.js': "the chart's legacy-copy memo: the ledger, and the registry's evictions",
       'src/utils/barsMemCache.js': 'the saved-copy cache in front of IndexedDB names itself to the bar budget ledger',
+      // ⭐⭐ (2026-11-29) the script lane's sandbox: a worker built as one file cannot split its own import(), so the page
+      // installs it (`scriptColumns.installScriptSandbox`) and a worker refuses a script document by name
+      'src/components/chart/engine/jsLane/install.js': 'the JavaScript sandbox, installed for the chart on the page only',
     }
     const page = graph('src/components/chart/builder/memberPane/memberPaneDefinition.js', false)
     const work = graph('src/components/chart/builder/memberPane/memberDoorWorker.js', true)

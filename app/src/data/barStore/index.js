@@ -19,6 +19,7 @@
 // module-level functions use one lazily created default store (no side effect on import).
 
 import { createRegistry } from './registry'
+import { ewShadowHook } from '../deviceStore/ewShadowFlag'
 import { createPersist } from './persist'
 import { createNetwork } from './network'
 import { createHistoryFeed, historyLakeEnabled, appHistoryFeed } from './historyFeed'
@@ -71,7 +72,11 @@ export function createBarStore(o = {}) {
   const history = o.history !== undefined ? o.history : (historyLakeEnabled() ? createHistoryFeed() : null)
   // `beforeAnswer` names `persist`, created below: it is called only when an answer lands, long after both exist.
   const network = o.network ?? createNetwork({
-    beforeAnswer: (key, answer) => persist?.flushJoins?.(key, answer),
+    beforeAnswer: (key, answer) => {
+      persist?.flushJoins?.(key, answer)
+      // the edge-window shadow week (deviceStore/ewShadow.js): OFF unless switched on; reads a COPY, never paints
+      try { ewShadowHook(key, answer) } catch { /* the shadow owes the chart nothing */ }
+    },
     // a device copy that is the symbol's WHOLE series needs no deep history join (zero-network PR 3.2)
     wholeHistory: (key) => persist?.deviceWhole?.(key) === true,
     history,
@@ -115,7 +120,7 @@ export function createBarStore(o = {}) {
   function _start(key, { session = 'rth', priority = 'visible', depth = 0 } = {}) {
     let a = active.get(key)
     if (!a) {
-      a = { n: 0, stops: [] }
+      a = { n: 0, stops: [], sessions: new Map() }
       active.set(key, a)
       registry.acquire(key)
       // Saved copy first; with none (and no server answer yet) the lake's newest bars paint at once
@@ -130,7 +135,10 @@ export function createBarStore(o = {}) {
         try { network.lakeSeed?.(key, { awaited }) } catch { /* paint only */ }
       })
       a.stops.push(persist.attach(key))
-      a.stops.push(live.attach(key, { session }))
+      // the live feed streams in the session its subscribers need (`_fitLive`: extended when any of them shows the
+      // extended hours, whose stream carries the regular session too); re-fitted when one subscribes, retunes or leaves
+      a.live = { off: live.attach(key, { session }), session }
+      a.stops.push(() => { try { a.live?.off?.() } catch { /* ignore */ } a.live = null })
       // P3-S2b: a live gap (reducer.liveGapStart) asks the server NOW — once per gap; the answer
       // clears it. (The network keeps ≤ 1 request per key; a kick joins one in flight.)
       let gapSeen = null
@@ -142,19 +150,65 @@ export function createBarStore(o = {}) {
       _statusLoop()
       _minuteFeedOnce()
     }
-    a.stops.push(network.start(key, { session, priority, depth }))
+    // this subscriber's network ref (refcounted inside), its own: a `retune` swaps it, the unsubscribe stops it
+    let net = network.start(key, { session, priority, depth })
+    let cur = session
     a.n++
+    _countSession(a, cur, +1)
+    _fitLive(key, a)
     let done = false
-    return () => {
+    const stop = () => {
       if (done) return
       done = true
-      a.stops.pop()?.()   // this subscriber's network ref (refcounted inside)
-      if (--a.n > 0) return
+      try { net?.() } catch { /* ignore */ }
+      net = null
+      _countSession(a, cur, -1)
+      if (--a.n > 0) { _fitLive(key, a); return }
       for (const f of a.stops.splice(0).reverse()) { try { f?.() } catch { /* ignore */ } }
       active.delete(key)
       registry.release(key)
       if (!active.size && statusTimer != null) { clearTimer(statusTimer); statusTimer = null }
     }
+    /**
+     * ⭐ (2026-11-28, chart-speed interactions lane, the Extended / Regular hours press: 69-106 ms) THE SAME KEY IN
+     * ANOTHER SESSION IS NOT A NEW KEY. Most intraday timeframes hold both sessions under ONE key (types.keyOf: only 60m
+     * on the clock grid differs), so a session press used to unsubscribe and resubscribe the same key: the last
+     * subscriber's stop tore its life cycle down (registry release, persist, live feed, network) and the new subscribe
+     * started it again in the press (hydrate: the mem record decoded and reduced again, ~30% of the press, plus an
+     * IndexedDB read and a new request). `retune` changes only what the session changes: this subscriber's network
+     * ref (the key's NEXT request asks the new session; nothing is asked now: the rows the key holds are both sessions'
+     * (the server's answer carries the extended hours either way; the view filters them, adapter.toSeries), so the
+     * press paints from them), and the live feed (`_fitLive`).
+     * ⛔ (review of #3187, F1) THE ROWS ARE SHARED, THEIR FRESHNESS IS NOT: a key held in the regular session after the
+     * close was polled against the REGULAR frontier and streamed regular ticks, so at 17:30 its rows can end near 16:00.
+     * The view decides (chart/useBarSnapshotBars.js, the session-switch hold): a held tail that reaches the new
+     * session's frontier paints at once; one behind it keeps the frame on screen and asks the key once
+     * (network.kick), and the new session paints when its answer lands (`network.answeredIn`).
+     */
+    stop.retune = ({ session: next = cur } = {}) => {
+      if (done || next === cur) return
+      const n = network.start(key, { session: next, priority, depth })
+      try { net?.() } catch { /* ignore */ }
+      net = n
+      _countSession(a, cur, -1)
+      cur = next
+      _countSession(a, cur, +1)
+      _fitLive(key, a)
+    }
+    return stop
+  }
+
+  function _countSession(a, session, d) {
+    const n = (a.sessions.get(session) || 0) + d
+    if (n > 0) a.sessions.set(session, n); else a.sessions.delete(session)
+  }
+  /** The key's live feed in the session its subscribers need: extended when any shows the extended hours. */
+  function _fitLive(key, a) {
+    if (!a.live || !a.sessions.size) return
+    const want = a.sessions.has('eth') ? 'eth' : 'rth'
+    if (a.live.session === want) return
+    try { a.live.off?.() } catch { /* ignore */ }
+    a.live = { off: live.attach(key, { session: want }), session: want }
   }
 
   const api = {
@@ -165,7 +219,10 @@ export function createBarStore(o = {}) {
       const off = registry.subscribe(key, cb, { wake: opts?.wake === 'base' ? 'base' : 'all' })
       const stop = _start(key, opts)
       let done = false
-      return () => { if (done) return; done = true; off(); stop() }
+      const unsub = () => { if (done) return; done = true; off(); stop() }
+      /** The same subscription in another session (`{ session }`): see `_start`'s retune. */
+      unsub.retune = (o) => { if (!done) stop.retune(o) }
+      return unsub
     },
     getSnapshot: (key) => registry.getSnapshot(key),
     /** Does a chart hold `key` right now (a subscriber with a life cycle: its own stream and its own requests)? */

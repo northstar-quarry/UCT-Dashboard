@@ -37,6 +37,7 @@ import { converseTurn, transcriptSnippets, distinctNotUnderstood } from './autho
 import MessageLength from './authoring/MessageLength'
 import { classifyTurn, OUTCOMES } from './authoring/turnOutcome'
 import { settleScript, checkScript, scriptNeedsFixing } from './authoring/scriptAnswer'
+import { settleJs } from './authoring/jsScriptAnswer'
 import { preflight } from './authoring/preflight'
 import { readSession, writeSession, clearSession, editKey } from './authoring/conversationSessions'
 import { storeConversation, attachConversation, armConversationAlerts } from './conversationSave'
@@ -135,7 +136,7 @@ function errorLine(e, ops, working = null) {
 export default function ConverseBox({
   settings = null, onChange = null, sym = null, tf = null, editing = null, disabled = false,
   converse = converseTurn, onSaved = null, sessionKey = null, onCommitState = null, commitRef = null,
-  variant = 'ask', prefill = null, onOpenScript = null, engineChart = null,
+  variant = 'ask', prefill = null, onOpenScript = null, engineChart = null, onAttachScript = null,
 }) {
   // whether this box is still on screen: a script answer that is being checked when the sheet closes stops
   // waiting and sends no more repair calls (`scriptAnswer.settleScript`, `cancelled`)
@@ -293,6 +294,17 @@ export default function ConverseBox({
       // engine's refusal goes back for a repair, a bounded number of times; the entry leads with the
       // ENGINE's verdict, whatever it is. The working indicator is not touched: the script is opened
       // in the script editor, never applied as a patch. (Asked for only when `opensScripts`.)
+      // ⭐⭐ THE SCRIPT LANE (2026-11-29): a JavaScript indicator, run here in the sandbox on this chart, repaired with
+      // the sandbox's own error, and offered to the member to add (`jsScriptAnswer.settleJs`)
+      if (res && res.turn === 'js' && res.script && typeof res.script.source === 'string' && opensScripts) {
+        const settled = await settleJs(res,
+          (refusal) => converse({ message: words, state: before, gateCtx, snippets, scriptRefusal: refusal }),
+          { chart: chartRef.current || null, cancelled: () => !openRef.current })
+        if (!openRef.current) return
+        say(settled.entry)
+        setPartial(null)
+        return
+      }
       if (turn.outcome === OUTCOMES.ANSWER && res && res.script && opensScripts) {
         const settled = await settleScript(res,
           (refusal) => converse({ message: words, state: before, gateCtx, snippets, scriptRefusal: refusal }),
@@ -515,6 +527,26 @@ export default function ConverseBox({
                 )}
                 {/* ⭐ A SCRIPT ANSWER: the lines above are the ENGINE's verdict. The script opens in the
                     script editor, where it is checked again, previewed and saved like any pasted script. */}
+                {t.jsScript && (
+                  <div style={S.script} data-testid="converse-js" data-runs={t.jsScript.runs ? 'true' : 'false'}>
+                    {t.said ? <p style={S.assistantReply} data-testid="converse-js-said">UCT Agent: {t.said}</p> : null}
+                    {t.jsScript.runs && typeof onAttachScript === 'function' && (
+                      <button type="button" style={S.button} data-testid="converse-js-add" disabled={busy || saving}
+                        onClick={async () => {
+                          const r = await onAttachScript(t.jsScript.definition)
+                          say(r && r.ok === false
+                            ? { role: 'uct', kind: 'refusal', lines: ['Not added.', r.error || 'The chart refused it.'] }
+                            : { role: 'uct', kind: 'answer', lines: ['Added to the chart and saved to your indicators.'] })
+                        }}>
+                        Add to chart
+                      </button>
+                    )}
+                    <details style={S.muted} data-testid="converse-js-text">
+                      <summary>The JavaScript the assistant wrote</summary>
+                      <pre style={S.pre}>{t.jsScript.source}</pre>
+                    </details>
+                  </div>
+                )}
                 {t.script && typeof t.script.pine === 'string' && (
                   <div style={S.script} data-testid="converse-script" data-runs={t.script.runs ? 'true' : 'false'}>
                     {t.said ? <p style={S.assistantReply} data-testid="converse-script-said">UCT Agent: {t.said}</p> : null}

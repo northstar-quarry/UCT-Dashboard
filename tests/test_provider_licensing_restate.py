@@ -194,6 +194,8 @@ TABLE = "api/services/provider_licensing_class.py"
 GATES = {
     "api/services/pine_data_catalog.py": "member display: a member's own Pine script on the member's own chart",
     "api/services/uct_agent/marketdata/asset_quotes.py": "UCT Agent asset-quote kinds: values can reach a model",
+    "api/services/uct_agent/study/catalog.py": ("member display: research answers shown to the admin/member; AI use "
+                                                "decided by policy.AI_USE, never by this class"),
 }
 IMPORTERS = {
     "api/services/fmp_client.py": "stamp",

@@ -5,7 +5,7 @@
 // same render — never the previous key's (S7). Subscribing starts the key's life cycle
 // (hydrate, persist, live feed, network loop); unmounting the last subscriber stops it.
 
-import { useCallback, useRef, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import { getBarStore } from './index'
 import { boardHiddenNow, forwardWhileCurrent, forwardWhileShown, keptCurrentNow, useLayerBoard } from '../../components/chart/boardVisibility'
 
@@ -26,14 +26,23 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
   // after a show is never a stale one).
   const layer = useLayerBoard()
   const heldRef = useRef(null)
+  // ⭐ (2026-11-28, the Extended / Regular hours press) THE SESSION IS NOT PART OF THE SUBSCRIPTION'S IDENTITY: a new
+  // session on the same key RETUNES the subscription (barStore index.js `_start` retune: its request and live feed),
+  // where a new `sub` unsubscribed and resubscribed the key and restarted its whole life cycle in the press. Read at
+  // subscribe time (a new key subscribes in the session of the render that named it), retuned by the effect below.
+  const sessionRef = useRef(session)
+  sessionRef.current = session
+  const subRef = useRef(null)
   const sub = useCallback((cb) => {
     if (!key) return () => {}
     // a CURRENT layer (the double-buffered row) keeps its BASE feed: re-rendered in an idle task while hidden
     // (Lane G) on a KEPT current board every other feed is caught up in an idle task about once a second
     const f = base && layer?.current ? forwardWhileCurrent(layer, cb) : forwardWhileShown(layer, cb, undefined, { idle: true })
-    const off = s.subscribe(key, f.cb, { depth, session, priority, wake: base ? 'base' : 'all' })
-    return () => { f.stop(); off() }
-  }, [s, key, depth, session, priority, base, layer])
+    const off = s.subscribe(key, f.cb, { depth, session: sessionRef.current, priority, wake: base ? 'base' : 'all' })
+    subRef.current = off
+    return () => { if (subRef.current === off) subRef.current = null; f.stop(); off() }
+  }, [s, key, depth, priority, base, layer])
+  useEffect(() => { subRef.current?.retune?.({ session }) }, [session])
   const get = useCallback(() => {
     if (!key) return null
     const held = heldRef.current

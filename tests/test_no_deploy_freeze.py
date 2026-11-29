@@ -186,7 +186,7 @@ def test_the_promote_job_is_45_minutes_and_its_wait_step_refuses_any_wait():
     assert '[ "$WAIT_S" -gt 0 ]' in wait["run"] and "exit 1" in wait["run"]
 
 
-def test_no_cron_in_promote_production_the_backup_is_hourly_and_queue_safe():
+def test_no_cron_in_promote_production_the_backup_is_queue_safe():
     import yaml
     doc = yaml.safe_load(WF.read_text(encoding="utf-8"))
     on = doc.get("on", doc.get(True))
@@ -195,15 +195,12 @@ def test_no_cron_in_promote_production_the_backup_is_hourly_and_queue_safe():
     text = hw.read_text(encoding="utf-8")
     assert text.startswith("# promotion-gate: no")
     h = yaml.safe_load(text)
-    hon = h.get("on", h.get(True))
-    assert [c["cron"] for c in hon["schedule"]] == ["17 * * * *"]                     # every hour, every day
-    assert h["permissions"] == {"contents": "read", "actions": "write"}
     assert h["concurrency"]["group"] != "promote-production"                      # never the promotion queue itself
     run = h["jobs"]["resume"]["steps"][-1]["run"]
-    # dispatch ONLY with a pending SHA and an idle promotion queue, and only as a resume (never a SHA, never the tip)
-    i_pending, i_idle, i_go = run.index("pending-promotion.json"), run.index('[ "$ACTIVE" != "0" ]'), run.index("gh workflow run")
-    assert i_pending < i_idle < i_go
+    # a pending SHA is resumed (resume=yes) only behind the idle-queue guard; the catch-up path (every 15 min, a
+    # fully gated sha) and its dry runs are railed in tests/test_promote_catchup.py
+    i_idle, i_pending, i_go = run.index('[ "$ACTIVE" != "0" ]'), run.index("pending-promotion.json"), run.index("gh workflow run")
+    assert i_idle < i_pending < i_go
     assert "gh workflow run promote-production.yml -R \"$GITHUB_REPOSITORY\" --ref master -f resume=yes" in run
-    assert run.count("gh workflow run") == 1 and "-f sha=" not in run
     assert "git push" not in run and "gh api --method" not in run
 

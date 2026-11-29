@@ -1,5 +1,7 @@
 import { useCallback, useMemo } from 'react'
 import usePreferences from '../../../hooks/usePreferences'
+const SURFACE_PREF_KEYS = ['chart_settings', 'charts_theme']
+const OWN_SURFACE_PREF_KEYS = ['chart_settings', 'charts_theme', 'charts_workspace_layout', 'charts_default_chart_widget']
 import { mergeChartSettings } from '../chartDefaults'
 import { mergeSettingsOverride } from '../instanceShape'
 import { resolveOwnChartSettingsSource } from './ownChartSettings'
@@ -26,8 +28,10 @@ export { resolveOwnChartSettingsSource, resolveOwnChartMergedSettings } from './
 //                     onStore and NEVER to the global pref — that isolation is
 //                     load-bearing.
 export default function useChartSurfaceSettings({ stored = null, onStore = null, chartsTheme = null } = {}) {
-  const { prefs, setPref } = usePreferences()
   const isOwnChartSurface = stored === null && !onStore
+  // (2026-11-28) a KEYED preferences reader: it re-renders only when one of these keys changes (usePreferences.js)
+  // (a surface that owns its settings never reads the workspace layout: it is not re-rendered by a board switch)
+  const { prefs, setPref } = usePreferences(true, { keys: isOwnChartSurface ? OWN_SURFACE_PREF_KEYS : SURFACE_PREF_KEYS })
   // The workspace's light/dark chart theme is a SEPARATE mechanism from
   // chart_settings: it lives in the `charts_theme` pref and ChartsWorkspace hands
   // it to its widgets through context. A popup is not inside that context, so it

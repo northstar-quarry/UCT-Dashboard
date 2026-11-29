@@ -73,7 +73,8 @@
         "_packed_self_test",
         "_packed_sql",
         "_rebuild_periods_from_daily",
-        "get_bars_before"
+        "get_bars_before",
+        "get_bars_first"
       ],
       "distinct_projections_over_this_table": 14,
       "authority": "authoritative",
