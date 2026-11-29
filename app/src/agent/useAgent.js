@@ -2012,6 +2012,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // M1 PR3: how each follow-up is said, and which depends on which (an earlier follow-up that adds to / creates its chart)
     labelSteps(fuIds, steps.map(x => partLabel([x], host)))
     followUpDeps(fuIds, steps, {
+      parent: fuOuter,
       producesFor: (o) => !!(getCapability(o?.action)?.addsIndicators || getCapability(o?.action)?.creates?.(o.args || {})),
       sameTarget: (a, b) => { const x = chartsWrittenOn(host, [a]); const y = chartsWrittenOn(host, [b]); return [...x].some(c => y.has(c)) || String(a?.target).replace(/^ixe:/, '') === String(b?.target).replace(/^ixe:/, '') },
     })

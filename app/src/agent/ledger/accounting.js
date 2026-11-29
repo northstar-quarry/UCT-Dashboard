@@ -175,20 +175,52 @@ export function accountingBlock(row, text = undefined) {
   if (!row?.steps?.length) return null
   // the uncovered words of the steps' own spans, and the derived clauses a model plan carried no action for (row.remainder)
   const remainder = mergeSpans([...remainderOf(row, text), ...(row.remainder || [])])
-  const show = row.steps.length >= 2 || row.steps.some(s => !isDone(s)) || remainder.length > 0
+  const { top, parts } = folded(row)
+  const show = top.steps.length >= 2 || top.steps.some(s => !isDone(s)) || remainder.length > 0
   if (!show) return null
-  const lines = row.steps.map(s => {
+  const lineOf = (s, src) => {
     // a step with no outcome at all was never acted on: said so, never left out (criterion D)
     const o = outcomeOf(s) || { outcome: 'unsupported', cause: 'not-acted-on' }
     const st = { ...s, outcome: { ...o, ...(isUnsaved(s) ? { saved: false } : {}) } }
     const line = { step: s.id, span: s.span || null, outcome: o.outcome, cause: o.cause, template: templateOf(st) }
     if (isUnsaved(s)) line.saved = false
-    const dep = s.outcome?.dep || (o.cause === 'dependency' ? canRun(row, s.id).because?.dep : null)
+    const dep = s.outcome?.dep || (o.cause === 'dependency' ? canRun(src, s.id).because?.dep : null)
     if (dep) line.dep = dep
     if (s.output && s.output.rowCount != null) line.rowCount = Number(s.output.rowCount)
     return line
+  }
+  const lines = []
+  for (const s of top.steps) {
+    lines.push(lineOf(s, row))
+    // a part of this step that did not finish done is said on its own line, right under it (never folded away)
+    for (const k of parts.get(s.id) || []) if (!isDone(k)) lines.push({ ...lineOf(k, row), part: true })
+  }
+  return { row: row.id, lines, remainder, final: finalOf(top), counts: countsOf(top) }
+}
+
+/**
+ * PARTS FOLD INTO THEIR STEP. A step seeded while another step was running (`parent`: a follow-up of one of runCompound's
+ * clauses — "make the fast one green and the other one yellow" fans out into one follow-up per indicator) is a PART of
+ * that step, not a step of the request: the step's outcome is the worst of its own and its parts' (an unsaved part makes
+ * it unsaved), and it is counted once. → { top: row with the top-level steps only, parts: Map(stepId → part steps) }.
+ */
+export function folded(row) {
+  const ids = new Set((row?.steps || []).map(s => s.id))
+  const parts = new Map()
+  for (const s of row?.steps || []) if (s.parent && ids.has(s.parent) && s.parent !== s.id) parts.set(s.parent, [...(parts.get(s.parent) || []), s])
+  if (!parts.size) return { top: row, parts }
+  const steps = row.steps.filter(s => !(s.parent && ids.has(s.parent) && s.parent !== s.id)).map(s => {
+    const ks = parts.get(s.id)
+    if (!ks) return s
+    let o = outcomeOf(s)
+    for (const k of ks) {
+      const ko = outcomeOf(k) || { outcome: 'unsupported', cause: 'not-acted-on' }
+      if (!o || RANK[ko.outcome] > RANK[o.outcome]) o = ko
+    }
+    const unsaved = [s, ...ks].some(x => x.saved === false || outcomeOf(x)?.saved === false)
+    return { ...s, outcome: o ? { ...o } : s.outcome, ...(unsaved ? { saved: false } : {}) }
   })
-  return { row: row.id, lines, remainder, final: finalOf(row), counts: countsOf(row) }
+  return { top: { ...row, steps }, parts }
 }
 
 // ── THE REMAINDER (design §1.4 part (c); S3: report-only, frozen filler, never gates) ──

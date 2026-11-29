@@ -30,7 +30,7 @@ function sideOf(id) {
   if (!id) return null
   let s = SIDE.get(id)
   if (!s) {
-    s = { labels: new Map(), reasons: new Map(), deps: new Map(), remainder: [], shadow: [], dropped: false, view: null }
+    s = { labels: new Map(), reasons: new Map(), deps: new Map(), parents: new Map(), remainder: [], shadow: [], dropped: false, view: null }
     SIDE.set(id, s)
     while (SIDE.size > SIDE_KEEP) SIDE.delete(SIDE.keys().next().value)
   }
@@ -48,8 +48,12 @@ export const _clearAccountingSide = () => SIDE.clear()
 // the row as the accounting reads it: PR1's settled export plus this module's declared dependencies
 function withSide(row) {
   const s = row && SIDE.get(row.id)
-  if (!s || !s.deps.size) return row
-  return { ...row, steps: row.steps.map(st => (s.deps.has(st.id) ? { ...st, depends_on: [...(st.depends_on || []), ...s.deps.get(st.id)] } : st)) }
+  if (!s || (!s.deps.size && !s.parents.size)) return row
+  return { ...row, steps: row.steps.map(st => ({
+    ...st,
+    ...(s.deps.has(st.id) ? { depends_on: [...(st.depends_on || []), ...s.deps.get(st.id)] } : {}),
+    ...(s.parents.has(st.id) && !st.parent ? { parent: s.parents.get(st.id) } : {}),
+  })) }
 }
 
 export function labelSteps(ids, labels) {
@@ -70,10 +74,13 @@ export function reasonStep(step, why) {
  * earlier step grows). Two sibling follow-ups on different charts never depend on each other — one refused never stops
  * the other (master's `continue`). Declared beside the row; the registered canRun reads it.
  */
-export function followUpDeps(ids, ops, { producesFor = () => false, sameTarget = (a, b) => String(a?.target) === String(b?.target) } = {}) {
+export function followUpDeps(ids, ops, { parent = null, producesFor = () => false, sameTarget = (a, b) => String(a?.target) === String(b?.target) } = {}) {
   const id0 = Array.isArray(ids) && ids.length ? rowIdNow() : null
   if (!id0) return
   const s = sideOf(id0)
+  // follow-ups of a step that has its own words (one of runCompound's clauses) are PARTS of it (accounting.folded)
+  const p0 = Array.isArray(parent) ? parent[0] : parent
+  if (p0) for (const id of ids) if (id && id !== p0) s.parents.set(id, p0)
   ;(ops || []).forEach((op, i) => {
     const deps = []
     for (let j = 0; j < i; j++) if (ids[j] && producesFor(ops[j]) && sameTarget(ops[j], op)) deps.push({ step: ids[j], field: 'done' })
