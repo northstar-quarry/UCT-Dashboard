@@ -28,6 +28,7 @@ State file keys (morning_wire_state.json):
   historical_risk_appetite, stockbee_cache, stockbee_last_5_days,
   positioning_cache, aaii_cache, naaim_cache
 """
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import sys
 import os
 import re
@@ -230,7 +231,7 @@ from concurrent.futures import ThreadPoolExecutor as _ThreadPoolExecutor
 # it used to also double as an AlphaVantage rate-limit guard (removed
 # 2026-08-05, Phase 3 Task 12: AV's EARNINGS fallback and its 13s-sleep
 # _av_get were deleted, FMP is the sole quarterly-history source).
-_prewarm_executor = _ThreadPoolExecutor(max_workers=4, thread_name_prefix="prewarm")
+_prewarm_executor = _ThreadPoolExecutor(max_workers=4, thread_name_prefix="prewarm", initializer=_cpu_pin.to_background)
 
 
 def _anthropic_text(msg) -> str:
@@ -2514,7 +2515,7 @@ def _kick_news_refresh() -> None:
             with _news_refresh_lock:
                 _news_refreshing = False
 
-    _threading.Thread(target=_bg, daemon=True, name="news-refresh").start()
+    _threading.Thread(target=_cpu_pin.bg(_bg), daemon=True, name="news-refresh").start()
 
 
 def get_news() -> list:
@@ -2680,7 +2681,7 @@ def _compute_news() -> list:
                 _logger.warning("get_news: FMP news/stock failed: %s", _safe_exc(e))
                 return []
 
-        with ThreadPoolExecutor(max_workers=4) as ex:
+        with ThreadPoolExecutor(max_workers=4, initializer=_cpu_pin.to_background) as ex:
             av_future = ex.submit(_fetch_av)
             edgar_future = ex.submit(_fetch_edgar)
             fmp_general_future = ex.submit(_fetch_fmp_general)
@@ -2797,7 +2798,7 @@ def _compute_news() -> list:
             return _check_sym_cap(sym)
 
         if unique_syms:
-            with ThreadPoolExecutor(max_workers=min(len(unique_syms), 12)) as ex:
+            with ThreadPoolExecutor(max_workers=min(len(unique_syms), 12), initializer=_cpu_pin.to_background) as ex:
                 allowed = {s for s, ok in (f.result() for f in _ac(
                     ex.submit(_check_sym, s) for s in unique_syms
                 )) if ok}
@@ -2842,7 +2843,7 @@ def _compute_news() -> list:
                     if t not in allowed
                 })
                 if _rss_new_syms:
-                    with ThreadPoolExecutor(max_workers=min(len(_rss_new_syms), 8)) as ex:
+                    with ThreadPoolExecutor(max_workers=min(len(_rss_new_syms), 8), initializer=_cpu_pin.to_background) as ex:
                         _rss_allowed = {s for s, ok in (f.result() for f in _ac(
                             ex.submit(_check_sym_cap, s) for s in _rss_new_syms
                         )) if ok}

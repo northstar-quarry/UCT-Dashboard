@@ -219,10 +219,11 @@ export const FUNCTIONS = [
   // view reads (GET /api/gex/data, naive basis, signed in) and never imports that partner page;
   // the page stays one click away inside the panel ("Open the full page"). Bare `GEX` is SPY, the
   // page's own first ticker. `NVDA GEX 0DTE` / `WEEK` / `MONTH` / `ALL`: the expiry window
-  // (panels/gexModel.js). The market variant's `full` is the page on its GEX view.
+  // (panels/gexModel.js). The market variant's `full` is the page on its GEX view. `NVDA GEX AWARE` (polish
+  // pass 3): the page's trade-aware basis (`adjusted=true`); NAIVE is the default.
   { code: 'GEX', label: 'Gamma exposure by strike (walls, flip)', group: 'Options',
-    ticker: { panel: 'Gex', args: [{ kind: 'gexDte', prop: 'dte' }] },
-    market: { panel: 'Gex', full: '/options-flow?view=gex', args: [{ kind: 'gexDte', prop: 'dte' }] } },
+    ticker: { panel: 'Gex', args: [{ kind: 'gexDte', prop: 'dte' }, { kind: 'gexBasis', prop: 'basis' }] },
+    market: { panel: 'Gex', full: '/options-flow?view=gex', args: [{ kind: 'gexDte', prop: 'dte' }, { kind: 'gexBasis', prop: 'basis' }] } },
   { code: 'TIDE', label: 'Market Tide (net premium)', group: 'Options',
     market: { panel: 'MarketTide', props: { offNotice: true }, full: '/options-flow' } },
   { code: 'STRS', label: 'Options strategy screens', group: 'Options',

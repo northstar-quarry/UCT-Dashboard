@@ -5438,6 +5438,19 @@ the unchanged full path. There are 2 deleted `api/` lines, both the rewritten ro
 
 
 
+## UCT Agent in the Terminal + data wave 15 (gap audit N-A1..N-A5: the Terminal page host, UPDG's dated store and INS's side / window for the Agent, bare FTD / bare OIC / PEER as three dark, model-isolated Agent kinds) · `feat/agent-in-terminal` · 2026-11-28
+
+| | |
+|---|---|
+| classification | **flow-worker stranded: NOT EXERCISED, safe; NO marker bump** |
+| stranded files | `api/services/uct_agent/turn.py` |
+
+- **What changed.** Three new Agent data kinds (`market.failsToDeliver`, `options.oiChangeMarket`, `peers.related`), each a held-only reader, all default OFF and model-isolated, and two widened held-only kinds (`analyst.actions`, `insider.market`) (MD-1 v1.21 §4.24); in `turn.py` only the `LOCAL_ONLY_ACTIONS` set gains the three capability names (and a comment). The Terminal page host is browser code only.
+- **Flow-worker.** Reaches `turn.py` only through `api/routers/uct_agent.py`'s function-level imports; flow-worker serves no Agent turn, so the larger set is never read there. The new reader modules (`ftd_market_read`, `oi_market_read`, `related_peers_read`, `analyst_history_held`, `oi_market_held`) and the two edited held readers (`ftd_dataset_held`, `insider_feed_held`) are outside its closure. `tools/flow_worker_watch_coverage.py` `verdict()` over this change's working tree: that one offender, nothing else.
+- **No marker bump.** A restart drops the OPRA socket for zero behavioural difference.
+
+
+
 
 
 

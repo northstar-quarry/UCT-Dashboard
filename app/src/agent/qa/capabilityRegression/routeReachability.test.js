@@ -94,7 +94,8 @@ export function measureReach(names) {
     e.phrasings++
     for (const v of ['v1', 'v2']) {
       if (e.reached[v]) continue
-      const res = routedNames(r.text, { host: hostOf(r.board), recentActions: r.recent, v2: v === 'v2', surface: r.surface })
+      // (a board that IS another page, the TERMINAL board, routes on that page's surface: gap audit N-A1)
+      const res = routedNames(r.text, { host: hostOf(r.board), recentActions: r.recent, v2: v === 'v2', surface: hostOf(r.board)?.surface || r.surface })
       if (res.names.includes(r.action)) e.reached[v] = true
       else res.overBudget.forEach(g => e.cut[v].add(g))
     }

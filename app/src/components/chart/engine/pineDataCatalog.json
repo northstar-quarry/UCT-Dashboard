@@ -6,8 +6,8 @@
       "A",
       "LA"
     ],
-    "valuesLeaveProduct": false,
-    "valuesLeaveProductWhy": "Owner item O2, conservative default (coordinator 2026-11-19): a data family's value is never interpolated into an alert message, an export, a share or a model prompt. A condition may fire; the number stays in the member's chart."
+    "valuesLeaveProduct": true,
+    "valuesLeaveProductWhy": "Owner answer 2026-11-28 (register: AI USE AND VALUES LEAVING THE CHART, ANSWERED BY THE OWNER): a data family's value may reach the AI (model prompts), an alert message, an export or a share. Was owner item O2's conservative default (coordinator 2026-11-19): the number stays in the member's chart."
   },
   "sentences": {
     "licence": "Not served: `{names}`. The {label} data rests on licensing class {class} ({rowText}), and a member's script reads only data classed A or LA.",
@@ -159,6 +159,86 @@
           "periods": {
             "TTM": "fcf_ttm"
           }
+        },
+        "UCT_ATM_IV": {
+          "code": "IV",
+          "unit": "percent",
+          "periods": {
+            "D": "atm_iv"
+          },
+          "store": "iv_history",
+          "formulaOnly": true,
+          "disclosure": "UCT's own options log: the at-the-money implied volatility recorded at each session's close, from the day UCT's logging began"
+        },
+        "UCT_SHORT_INTEREST": {
+          "code": "SI",
+          "unit": "shares",
+          "periods": {
+            "D": "short_interest"
+          },
+          "store": "short_data",
+          "formulaOnly": true,
+          "disclosure": "FINRA's short interest as UCT receives it, each report from the session after FINRA's publication (estimated: after the close of the 7th business day after its settlement date)"
+        },
+        "UCT_DAYS_TO_COVER": {
+          "code": "DC",
+          "unit": "days",
+          "periods": {
+            "D": "days_to_cover"
+          },
+          "store": "short_data",
+          "formulaOnly": true,
+          "disclosure": "FINRA's short interest as UCT receives it, each report from the session after FINRA's publication (estimated: after the close of the 7th business day after its settlement date)"
+        },
+        "UCT_SHORT_VOLUME_RATIO": {
+          "code": "SR",
+          "unit": "percent",
+          "periods": {
+            "D": "short_volume_ratio"
+          },
+          "store": "short_data",
+          "formulaOnly": true,
+          "disclosure": "FINRA's daily off-exchange short sale volume as a percent of the day's volume, from the session after its date, for the last 60 sessions"
+        },
+        "UCT_MARKET_TIDE_NET": {
+          "code": "MT",
+          "unit": "usd",
+          "periods": {
+            "D": "net_premium"
+          },
+          "store": "market_tide",
+          "formulaOnly": true,
+          "disclosure": "UCT's market tide: the whole market's options flow premium of one session, computed and stored after that session's close, known from the next session"
+        },
+        "UCT_MARKET_TIDE_CALLS": {
+          "code": "MC",
+          "unit": "usd",
+          "periods": {
+            "D": "net_call_premium"
+          },
+          "store": "market_tide",
+          "formulaOnly": true,
+          "disclosure": "UCT's market tide: the whole market's options flow premium of one session, computed and stored after that session's close, known from the next session"
+        },
+        "UCT_MARKET_TIDE_PUTS": {
+          "code": "MP",
+          "unit": "usd",
+          "periods": {
+            "D": "net_put_premium"
+          },
+          "store": "market_tide",
+          "formulaOnly": true,
+          "disclosure": "UCT's market tide: the whole market's options flow premium of one session, computed and stored after that session's close, known from the next session"
+        },
+        "UCT_ATM_STRADDLE_PCT": {
+          "code": "SP",
+          "unit": "percent",
+          "periods": {
+            "D": "straddle_pct"
+          },
+          "store": "options_straddle",
+          "formulaOnly": true,
+          "disclosure": "UCT's own options log: the front at-the-money straddle as a percent of the stock's price, recorded at each session's close, from the day UCT's logging began"
         }
       },
       "fieldsRefused": {
@@ -311,7 +391,7 @@
       "vendor": "cftc",
       "dataClass": "cot",
       "licence": {
-        "class": "U",
+        "class": "LA",
         "registerRow": "n/a"
       },
       "disclosure": "Commitments of Traders series are UCT market data.",
@@ -332,11 +412,6 @@
         "class": "LA",
         "registerRow": "T-93"
       },
-      "hold": {
-        "code": "pine-data:owner-hold",
-        "item": "O7",
-        "reason": "The short interest feed has not yet been observed answering in production, and the origin's own terms have not been read (owner item O7)."
-      },
       "disclosure": "Short interest is UCT market data.",
       "definition": "Shares sold short and days to cover per report, as of the report's publication, never its settlement date.",
       "history": "from 2017-12-29, twice a month",
@@ -353,11 +428,6 @@
       "licence": {
         "class": "LA",
         "registerRow": "T-94"
-      },
-      "hold": {
-        "code": "pine-data:owner-hold",
-        "item": "O7",
-        "reason": "The daily short volume feed has not yet been observed answering in production, and the origin's own terms have not been read (owner item O7)."
       },
       "disclosure": "Daily short volume is UCT market data.",
       "definition": "The day's short share of off-exchange volume, from the next bar after its publication.",
@@ -378,13 +448,8 @@
       "vendor": "unregistered",
       "dataClass": "sentiment",
       "licence": {
-        "class": "U",
+        "class": "LA",
         "registerRow": "n/a"
-      },
-      "hold": {
-        "code": "pine-data:owner-hold",
-        "item": "O4",
-        "reason": "The sentiment and volatility-index series have no licensing register row, so they stay excluded until the owner registers them (owner item O4)."
       },
       "disclosure": "Sentiment series are UCT market data.",
       "definition": "Survey and index series charted as UCT symbols.",

@@ -1,6 +1,7 @@
 // Data unit S4-0 (2026-11-19): the chart's half of the Pine data families. The class itself is
 // generated from api/services/provider_licensing_class.py and railed against it by
 // tests/test_pine_data_catalog.py; these rails hold the chart's decision and its sentences.
+import CATALOG_JSON from './pineDataCatalog.json'
 import { describe, it, expect } from 'vitest'
 import {
   PINE_DATA_CATALOG, dataFamilyOf, dataFamilyRefusal, dataNameRefusal, dataDisclosure,
@@ -56,10 +57,15 @@ describe('pineDataCatalog (S4-0)', () => {
   })
 
   it('a hold refuses by name once the licence passes', () => {
-    const out = dataFamilyRefusal('uct_short_interest')
+    // ⭐ 2026-11-28: no family carries a hold today (the owner cleared O4 and O7), so the mechanism is proved on a copy of
+    // the catalogue with a hold put back; the committed catalogue serves the family (the CONTROL)
+    const held = JSON.parse(JSON.stringify(CATALOG_JSON))
+    held.families.uct_short_interest.hold = { code: 'pine-data:owner-hold', item: 'O7', reason: 'A hold put back for this rail.' }
+    const out = dataFamilyRefusal('uct_short_interest', held)
     expect(out.guard).toBe('pine-data:owner-hold')
     expect(out.message).toContain('`uct.short_interest`, `uct.days_to_cover`')
-    expect(out.message).toContain('O7')
+    expect(out.message).toContain('put back')
+    expect(dataFamilyRefusal('uct_short_interest')).toBe(null)
   })
 
   it('unknown names and unserved fields refuse by name', () => {
@@ -84,8 +90,9 @@ describe('pineDataCatalog (S4-0)', () => {
     expect(got).toEqual({
       earnings: 'served', dividends: 'served', splits: 'served', financial: 'served',
       uct_rs_rating: 'served', uct_rs_line: 'served', uct_breadth: 'served',
-      uct_cot: 'pine-data:licence', uct_short_interest: 'pine-data:owner-hold', uct_short_volume: 'pine-data:owner-hold',
-      uct_sentiment: 'pine-data:licence',
+      // ⚰️ 2026-11-28: every data source cleared by the owner (register 2026-11-28, member display)
+      uct_cot: 'served', uct_short_interest: 'served', uct_short_volume: 'served',
+      uct_sentiment: 'served',
     })
   })
 
@@ -113,6 +120,6 @@ describe('pineDataCatalog (S4-0)', () => {
   })
 
   it('values never leave the product by default (owner item O2)', () => {
-    expect(PINE_DATA_CATALOG.rules.valuesLeaveProduct).toBe(false)
+    expect(PINE_DATA_CATALOG.rules.valuesLeaveProduct).toBe(true)   // owner answer 2026-11-28: O2 lifted
   })
 })

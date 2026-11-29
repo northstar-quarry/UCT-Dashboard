@@ -8574,12 +8574,22 @@ export function intradayHtfMask(tree, bars, opts) {
   if (!n) return null
   const supplied = (opts && opts.symbols) || {}
   let unplaced = false
+  let otherTf = false
   const stack = [[tree, null]]
   const seen = new Set()
-  while (stack.length && !unplaced) {
+  while (stack.length && !unplaced && !otherTf) {
     const [node, sym] = stack.pop()
     if (!node || typeof node !== 'object' || seen.has(node)) continue
     seen.add(node)
+    // ⭐⭐ E105 — a Pine merge / forming read of minutes on a stated chart it cannot sit above (and is not the chart's
+    // own timeframe): withheld whole, named `request:other-timeframe` (the evaluator returns nothing for it)
+    if ((node.type === TF_MERGE || node.type === 'tf_live') && isIntradayHtfCode(node.value)
+        && opts && opts.tf !== undefined && opts.tf !== null
+        && String(opts.tf).trim().toUpperCase() !== String(node.value)
+        && intradayHtfRefusal(String(node.value), opts.tf) !== null) {
+      otherTf = true
+      break
+    }
     if ((node.type === TF_MERGE || node.type === 'tf_live' || node.type === 'tf') && isIntradayHtfCode(node.value)) {
       const series = sym === null ? bars : supplied[sym]
       // a chart that states no timeframe is not placed either: the evaluator computes nothing for it
@@ -8588,6 +8598,12 @@ export function intradayHtfMask(tree, bars, opts) {
     }
     const symHere = node.type === 'sym' ? String(node.value).trim().toUpperCase() : sym
     if (Array.isArray(node.args)) for (const a of node.args) stack.push([a, symHere])
+  }
+  if (otherTf) {
+    nameChartClock(opts, ['request:other-timeframe'], opts && opts.tf)
+    const mask = new Float64Array(n).fill(1)
+    sinkPerBar(opts, 'request:other-timeframe', mask)
+    return mask
   }
   if (!unplaced) return null
   nameChartClock(opts, [INTRADAY_HTF_SESSION_CODE], opts && opts.tf)
@@ -10738,6 +10754,17 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
           const stated = (opts && opts.tf) ?? null
           if (stated === null) return nan(length)
           const why = intradayHtfRefusal(code, stated)
+          // ⭐⭐ E105 (2026-11-28) — PINE'S MERGE / FORMING READ OF MINUTES (`tf_merge` / `tf_live`: only the Pine door writes
+          // them, and its chart-agnostic translation places them per chart, `pine.js::chartAgnosticIntradayRead`). On a
+          // chart of the SAME minutes, `request.security(syminfo.tickerid, "60", x)` is the chart's own series (Pine's
+          // identity, look-ahead off or on); on one it cannot sit above it is WITHHELD by name (`intradayHtfMask`,
+          // `request:other-timeframe`), never thrown. A formula's `tf` keeps its refusal.
+          if (why && (n.type === TF_MERGE || n.type === 'tf_live')) {
+            if (String(stated).trim().toUpperCase() === String(code)) {
+              return toColumn(interpret(n.args[0], bars, inputs, budget, scalars, opts), length)
+            }
+            return nan(length)
+          }
           if (why) refuse('interpret:timeframe', `${why}.`)
         } else if (n.type === 'tf_live') assertLiveResamplable(code, refuse, (opts && opts.tf) ?? null)
         else assertResamplable(code, refuse)

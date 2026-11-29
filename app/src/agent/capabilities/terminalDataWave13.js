@@ -91,23 +91,31 @@ export function answerFromInsider(envl) {
   if (!bp || !cp) return unclean(what, INSIDER_NONE)
   const lines = []
   const rows = []
-  if (bp.state !== 'held') lines.push('The latest purchases are not held on the server yet (this answer never asks for them): open INS in UCT, then ask again.')
+  // gap audit N-A3 (2026-11-28): a side and window other than the default (buys, 7 days) is INS's own held build for them
+  const side = INSIDER_SIDES.includes(bp.side) ? bp.side : 'buys'
+  const trades = INSIDER_TRADE_WORDS[side]
+  const days = count(int(bp.window_days) ?? 7)
+  if (bp.state === 'failed') lines.push(`The last build of the ${trades} over ${days} days could not read the filings, so none are stated. That is not the same as none.`)
+  else if (bp.state !== 'held') lines.push(side === 'buys' && days === '7' ? 'The latest purchases are not held on the server yet (this answer never asks for them): open INS in UCT, then ask again.'
+    : `The ${trades} over the last ${days} days are not held on the server yet (this answer never builds them): open INS${side === 'buys' ? '' : ` ${side.toUpperCase()}`} ${days}D in UCT, then ask again in a minute or two.`)
   else {
     const buys = list(bp.rows)
-    if (!buys.length) lines.push('The held list of purchases is empty: UCT holds an empty list both when no open-market purchase was found and when the source could not be read, and it does not say which. That is not the same as no insider buying.')
+    if (!buys.length) lines.push(side === 'buys' && !bp.built_at ? 'The held list of purchases is empty: UCT holds an empty list both when no open-market purchase was found and when the source could not be read, and it does not say which. That is not the same as no insider buying.'
+      : `The held list has no open-market ${trades} in the last ${days} days.`)
     else {
-      lines.push(`The latest open-market purchases from Form 4 filings over the last ${count(int(bp.window_days) ?? 7)} days, largest dollar amount first:`)
+      lines.push(`The latest open-market ${trades} from Form 4 filings over the last ${days} days, largest dollar amount first${bp.built_at ? ` (UCT built the list ${stampET(bp.built_at, envl.fetched_at)}, UCT's own time)` : ''}:`)
       for (const b of buys.slice(0, TEXT_ROWS)) {
         const who = `${str(b.name) || 'an insider it does not name'}${str(b.title) ? ` (${b.title})` : ''}`
         const size = int(b.shares) !== null ? `${count(b.shares)} ${b.shares === 1 ? 'share' : 'shares'}` : 'shares it does not count'
         const priced = num(b.price) !== null ? ` at ${money(b.price)}, ${num(b.amount) !== null ? money(b.amount) : 'no amount stated'}` : ', no price stated (so no amount)'
-        lines.push(`• ${b.symbol}: ${who} bought ${size}${priced}${shortDay(b.date) ? `, on ${shortDay(b.date)}` : ''}`)
+        lines.push(`• ${b.symbol}: ${who} ${b.type === 'sell' ? 'sold' : 'bought'} ${size}${priced}${shortDay(b.date) ? `, on ${shortDay(b.date)}` : ''}`)
       }
       if (buys.length > TEXT_ROWS) lines.push(more(buys.length - TEXT_ROWS))
       if ((int(bp.total) ?? 0) > buys.length) lines.push(`${count(bp.total)} purchases are held and the first ${count(buys.length)} are in this answer: the smallest are cut.`)
+      if (bp.complete === false && bp.built_at) lines.push('The last build did not reach the start of the window, so older trades may be missing.')
       if (int(bp.unpriced)) lines.push(`${plural(bp.unpriced, 'purchase states', 'purchases state')} no price, so ${bp.unpriced === 1 ? 'it has' : 'they have'} no dollar amount (never $0).`)
     }
-    for (const b of buys) rows.push({ symbol: b.symbol, what: `${str(b.name) || 'n/a'} bought ${int(b.shares) !== null ? count(b.shares) : 'n/a'} shares`, value: num(b.amount) !== null ? money(b.amount) : 'no price', day: shortDay(b.date) || 'n/a', kind: 'Purchase' })
+    for (const b of buys) rows.push({ symbol: b.symbol, what: `${str(b.name) || 'n/a'} ${b.type === 'sell' ? 'sold' : 'bought'} ${int(b.shares) !== null ? count(b.shares) : 'n/a'} shares`, value: num(b.amount) !== null ? money(b.amount) : 'no price', day: shortDay(b.date) || 'n/a', kind: b.type === 'sell' ? 'Sale' : 'Purchase' })
   }
   if (cp.state !== 'held') lines.push('The insider clusters are not held on the server yet (this answer never reads the filings): open INS CLUSTER in UCT, then ask again.')
   else {
@@ -144,10 +152,23 @@ export function answerFromInsider(envl) {
   }
 }
 
+/** gap audit N-A3: INS's own sides and windows (`INS SELLS`, `INS BOTH`, `INS 30D`, `INS 90D`); the default is buys, 7 days */
+export const INSIDER_SIDES = ['buys', 'sells', 'both']
+export const INSIDER_WINDOWS = [7, 30, 90]
+const INSIDER_TRADE_WORDS = { buys: 'purchases', sells: 'sales', both: 'purchases and sales' }
+const INSIDER_SIDE_WORDS = { buy: 'buys', buys: 'buys', buying: 'buys', purchases: 'buys', sell: 'sells', sells: 'sells', selling: 'sells', sales: 'sells', both: 'both', all: 'both' }
+
 export async function answerInsider(args = {}) {
+  const rawSide = str(args.side)
+  const side = rawSide ? INSIDER_SIDE_WORDS[rawSide.toLowerCase()] || null : 'buys'
+  if (!side) return { text: 'Should I read insider buying, selling or both? No trade is stated.' }
+  const window = args.window == null ? 7 : int(args.window)
+  if (!INSIDER_WINDOWS.includes(window)) return { text: 'INS reads the last 7, 30 or 90 days: which should I read? No trade is stated.' }
   const turnId = currentTurnId()
-  if (!turnId) return { text: `I couldn't read the market's insider buying: ${NO_TURN}.` }
-  const envl = await readData('insider.market', { rows: clamp(args.rows, INSIDER_MAX_ROWS, INSIDER_DEFAULT_ROWS) }, { purpose: 'answer', turnId })   // a LITERAL: qa/modelIsolation reads it
+  if (!turnId) return { text: `I couldn't read the market's insider ${side === 'buys' ? 'buying' : 'trades'}: ${NO_TURN}.` }
+  // the default request is the one it always was (side and window are sent only when they are not buys and 7 days)
+  const params = { rows: clamp(args.rows, INSIDER_MAX_ROWS, INSIDER_DEFAULT_ROWS), ...(side !== 'buys' ? { side } : {}), ...(window !== 7 ? { window } : {}) }
+  const envl = await readData('insider.market', params, { purpose: 'answer', turnId })   // a LITERAL: qa/modelIsolation reads it
   return answerFromInsider(envl)
 }
 
@@ -539,9 +560,11 @@ export function registerTerminalWave13Capabilities() {
       localOnly: true,                   // ⛔ the vendor's Form 4 list (no AI clause) and the SEC cluster store (no AI lane)
       summary: 'The MARKET\'s INSIDER BUYING as UCT HOLDS it: the LATEST OPEN-MARKET PURCHASES from FORM 4 FILINGS ACROSS the MARKET (LARGEST DOLLAR AMOUNT FIRST, the INSIDER, SHARES, PRICE) and the INSIDER CLUSTERS (3 or MORE INSIDERS BUYING ONE STOCK WITHIN 10 BUSINESS DAYS, from the SEC\'s OWN FILINGS). '
         + 'For "INSIDER BUYING", "INSIDER CLUSTERS".',
-      hints: `${TARGET_HINT} No SYMBOL. ROWS 1-${INSIDER_MAX_ROWS} a PART (null = ${INSIDER_DEFAULT_ROWS}). EACH PART HAS its OWN DATE: never today. A RECORD, not ADVICE. ${HELD_ONLY} `
+      hints: `${TARGET_HINT} No SYMBOL. ROWS 1-${INSIDER_MAX_ROWS} a PART (null = ${INSIDER_DEFAULT_ROWS}). SIDE = BUYS, SELLS or BOTH (null = BUYS). WINDOW = 7, 30 or 90 DAYS (null = 7). EACH PART HAS its OWN DATE: never today. A RECORD, not ADVICE. ${HELD_ONLY} `
         + `INSIDER BUYING BY SECTOR is not this answer. ${NO_FIGURES}`,
-      args: rowsOnly,
+      // gap audit N-A3: `side` and `window` added (a plan from before them reads as null: buys, 7 days)
+      args: { type: 'object', properties: { rows: { type: ['integer', 'null'] }, side: { type: ['string', 'null'] }, window: { type: ['integer', 'null'] } }, required: ['rows', 'side', 'window'], additionalProperties: false },
+      absentAsNull: ['side', 'window'],
       answer: (_snap, args) => answerInsider(args || {}),
     })
     armRoutes('insider', true)

@@ -14,6 +14,7 @@
 import { Fragment, useMemo, useState } from 'react'
 import { PanelSkeleton, PanelState, PanelSymbol, panelAsOf, useInTerminalPanel, usePanelFreshness, usePanelSymbolRows } from '../../../components/terminal'
 import { usePanelSort } from '../../../components/terminal/usePanelView'
+import { PanelColumns, usePanelColumns } from '../../../components/terminal/PanelTable'
 import { ariaSortFor, nextSort, sortCaretFor, sortRows } from '../../../lib/presentation/dataGrid'
 import { canRetry, failureText, useMarketRead } from './marketRead'
 import { usePanelWriteBack } from './commandWriteBack'
@@ -26,8 +27,9 @@ import { formatCurrency } from '../../../lib/presentation/presentationPrimitives
 import styles from './marketPanels.module.css'
 
 const COLUMNS = [
-  { key: 'sym', label: 'Stock', title: 'Click a ticker to open its DES' },
-  { key: 'insiders', label: 'Insiders', title: 'How many insiders bought, with their roles' },
+  { key: 'sym', label: 'Stock', title: 'Click a ticker to open its DES', required: true },
+  // Required: its button opens who bought.
+  { key: 'insiders', label: 'Insiders', title: 'How many insiders bought, with their roles', required: true },
   { key: 'value', label: 'Bought', title: 'Shares times price, with the average price paid' },
   { key: 'change', label: 'Since', title: 'The latest close the site holds, against the average price paid', phoneHide: true },
   { key: 'lastBuy', label: 'Last buy', title: 'The last purchase in the cluster, with the first' },
@@ -37,6 +39,7 @@ const valueOf = (key, r) => (key === 'sym' ? (r.sym || r.company) : r[key])
 const isNumeric = (key) => !TEXT_KEYS.has(key)
 const firstDirFor = (key) => (key === 'sym' ? 'asc' : 'desc')
 const byOrder = (a, b) => a.order - b.order
+const CLUSTER_DEFAULT_SORT = { key: 'lastBuy', dir: 'desc' }
 const tone = (v) => (v > 0 ? styles.up : v < 0 ? styles.down : undefined)
 
 export default function InsiderClustersPanel({ onView = null }) {
@@ -46,7 +49,9 @@ export default function InsiderClustersPanel({ onView = null }) {
   const view = useMemo(() => clustersRead(read.body), [read.body])
   // Customization pass 1: the sort is kept with the board (the panel's view), so a reload, a saved
   // board and a share link keep it (components/terminal/usePanelView.js `usePanelSort`).
-  const [sort, setSort] = usePanelSort({ key: 'lastBuy', dir: 'desc' })
+  const [sort, setSort] = usePanelSort(CLUSTER_DEFAULT_SORT)
+  // Polish pass 3: the shared Columns menu over this panel's own sort (Reset puts both back).
+  const cols = usePanelColumns({ columns: COLUMNS, sortIn: 'view', sortIsDefault: sort.key === CLUSTER_DEFAULT_SORT.key && sort.dir === CLUSTER_DEFAULT_SORT.dir })
   const [open, setOpen] = useState(() => new Set())
   const base = useMemo(() => (view.state === 'ok' ? view.rows : []), [view])
   const rows = useMemo(() => sortRows(base, sort, { valueOf, isNumeric, tiebreak: byOrder }), [base, sort])
@@ -122,11 +127,12 @@ export default function InsiderClustersPanel({ onView = null }) {
   return wrap('ok', (
     <>
       {read.error && <p className={styles.note} role="status">{failureText(read.error, INS_CLUSTERS_WHAT)} Showing the last read.</p>}
+      <div className={styles.toolbar}><PanelColumns table={cols} testId="terminal-insider-cluster-columns" /></div>
       <div className={styles.tableBox}>
         <table className={styles.table} data-testid="terminal-insider-cluster-table" aria-label="Insider cluster buys, sortable">
           <thead>
             <tr>
-              {COLUMNS.map((c) => (
+              {cols.visible.map((c) => (
                 <th scope="col" key={c.key} title={c.title} aria-sort={ariaSortFor(sort, c.key, 'none')}
                   className={c.phoneHide ? styles.phoneHide : undefined}>
                   <button type="button" className={styles.sortBtn} onClick={() => setSort((s) => nextSort(s, c.key, firstDirFor))}
@@ -158,23 +164,29 @@ export default function InsiderClustersPanel({ onView = null }) {
                       </button>
                       {r.roles ? <><br /><span className={styles.muted} data-testid={`terminal-insider-cluster-roles-${r.sym || i}`}>{r.roles}</span></> : null}
                     </td>
-                    <td>
-                      <span className={`${styles.snugWrap} ${styles.phoneWrap}`}>{valueText(r.value, r.valueComplete)}</span>
-                      {avgText(r.avgPrice) ? <><br /><span className={styles.muted}>{avgText(r.avgPrice)}</span></> : null}
-                    </td>
-                    <td className={styles.phoneHide}>
-                      {r.close !== null
-                        ? <><span className={tone(r.change)}>{changeText(r.change) || 'n/a'}</span><br /><span className={`${styles.muted} ${styles.snugWrap} ${styles.phoneWrap}`}>{`${formatCurrency(r.close)} ${dayText(r.closeDate).replace(' ', ' ')}`}</span></>
-                        : <span className={`${styles.muted} ${styles.snugWrap} ${styles.phoneWrap}`}>{closeWhy(r.closeReason)}</span>}
-                    </td>
-                    <td>
-                      {r.lastBuy ? dayText(r.lastBuy) : 'not given'}
-                      {r.firstBuy && r.firstBuy !== r.lastBuy ? <><br /><span className={styles.muted}>{`from ${dayText(r.firstBuy)}`}</span></> : null}
-                    </td>
+                    {cols.shows('value') && (
+                      <td>
+                        <span className={`${styles.snugWrap} ${styles.phoneWrap}`}>{valueText(r.value, r.valueComplete)}</span>
+                        {avgText(r.avgPrice) ? <><br /><span className={styles.muted}>{avgText(r.avgPrice)}</span></> : null}
+                      </td>
+                    )}
+                    {cols.shows('change') && (
+                      <td className={styles.phoneHide}>
+                        {r.close !== null
+                          ? <><span className={tone(r.change)}>{changeText(r.change) || 'n/a'}</span><br /><span className={`${styles.muted} ${styles.snugWrap} ${styles.phoneWrap}`}>{`${formatCurrency(r.close)} ${dayText(r.closeDate).replace(' ', ' ')}`}</span></>
+                          : <span className={`${styles.muted} ${styles.snugWrap} ${styles.phoneWrap}`}>{closeWhy(r.closeReason)}</span>}
+                      </td>
+                    )}
+                    {cols.shows('lastBuy') && (
+                      <td>
+                        {r.lastBuy ? dayText(r.lastBuy) : 'not given'}
+                        {r.firstBuy && r.firstBuy !== r.lastBuy ? <><br /><span className={styles.muted}>{`from ${dayText(r.firstBuy)}`}</span></> : null}
+                      </td>
+                    )}
                   </tr>
                   {shown ? (
                     <tr data-testid={`terminal-insider-cluster-people-${r.sym || i}`}>
-                      <td colSpan={COLUMNS.length} className={styles.wrapCell} id={detailId}>
+                      <td colSpan={cols.visible.length} className={styles.wrapCell} id={detailId}>
                         <ul className={styles.reasons} aria-label={`Insiders who bought ${r.sym || r.company}`}>
                           {r.people.map((line) => <li key={line}>{line}</li>)}
                         </ul>

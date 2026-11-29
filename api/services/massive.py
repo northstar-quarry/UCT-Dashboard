@@ -5,6 +5,7 @@ Calls https://api.massive.com using MASSIVE_API_KEY env var.
 
 No dependency on the local uct-intelligence package — works on Railway.
 """
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import os
 import time
 import threading
@@ -613,7 +614,7 @@ class _MassiveRestClient:
             rows = _fetch_chunk(chunks[0]) if chunks else []
         else:
             from concurrent.futures import ThreadPoolExecutor
-            with ThreadPoolExecutor(max_workers=min(6, len(chunks))) as ex:
+            with ThreadPoolExecutor(max_workers=min(6, len(chunks)), initializer=_cpu_pin.to_background) as ex:
                 for chunk_rows in ex.map(_fetch_chunk, chunks):
                     rows.extend(chunk_rows)
 
@@ -722,7 +723,7 @@ class _MassiveRestClient:
             rows = _fetch_chunk(chunks[0]) if chunks else []
         else:
             from concurrent.futures import ThreadPoolExecutor
-            with ThreadPoolExecutor(max_workers=min(6, len(chunks))) as ex:
+            with ThreadPoolExecutor(max_workers=min(6, len(chunks)), initializer=_cpu_pin.to_background) as ex:
                 for chunk_rows in ex.map(_fetch_chunk, chunks):
                     rows.extend(chunk_rows)
 
@@ -1939,7 +1940,7 @@ def get_snapshot() -> dict:
         lbl, yft = job
         return lbl, _yfinance_snapshot(yft)
 
-    with _cf.ThreadPoolExecutor(max_workers=len(jobs), thread_name_prefix="snap-yf") as ex:
+    with _cf.ThreadPoolExecutor(max_workers=len(jobs), thread_name_prefix="snap-yf", initializer=_cpu_pin.to_background) as ex:
         yf_snaps = dict(ex.map(_fetch, jobs))
 
     etfs["VIX"] = _make_entry(yf_snaps["VIX"]) if yf_snaps.get("VIX") else dict(_EMPTY)

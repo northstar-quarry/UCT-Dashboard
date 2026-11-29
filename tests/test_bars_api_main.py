@@ -36,6 +36,8 @@ def test_health_and_ready_return_serving_identity():
     # Find the health endpoint function and call it.
     health_fn = next(r.endpoint for r in app.routes
                      if getattr(r, "path", None) == "/api/health")
+    from api.services import bars_boot_warm
+    bars_boot_warm._reset_for_tests(enabled=False)      # warm-up state is only reported (never a gate: test_bars_boot_warm)
     payload = health_fn()
     assert payload["service"] == "bars-api"
     assert payload["alive"] is True
@@ -87,6 +89,8 @@ def test_the_lifespan_tunes_the_interpreter_before_it_starts_any_thread(monkeypa
 
     monkeypatch.setattr(bam, "_tune_interpreter", tune)
     monkeypatch.setattr(bam, "threading", types.SimpleNamespace(Thread=thread))
+    from api.services import bars_cpu_pin            # the boot threads start through its spawn helper
+    monkeypatch.setattr(bars_cpu_pin, "threading", types.SimpleNamespace(Thread=thread))
 
     async def enter():
         async with bam._lifespan(None):
