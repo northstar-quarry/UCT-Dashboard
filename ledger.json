@@ -18663,6 +18663,26 @@
     "CGABL",
     "WATR"
    ]
+  },
+  {
+   "id": "cloud/46286170258-1/ACT-open-m1",
+   "at": "2026-11-29T16:54:51+00:00",
+   "source": "cloud",
+   "tickers": [
+    "UFI",
+    "SDA",
+    "ARCT",
+    "CLRO",
+    "NUCL",
+    "VSA",
+    "PALO",
+    "BHST",
+    "TELA",
+    "EZGO",
+    "HVMC",
+    "MXC",
+    "IMMP"
+   ]
   }
  ]
 }
