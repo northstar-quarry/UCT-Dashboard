@@ -120,3 +120,28 @@ test('quotes already in at mount: nothing is held', () => {
   expect(held()).toBe(0)
   expect(rows()).toEqual(['MSFT', 'NVDA', 'AAPL'])
 })
+
+// ⛔ (2026-11-29, rig 46319469152) the first quotes the page gets are often OTHER tickers' (the charts', ~0.5 s): the list
+// must stay held, and its snapshot untaken, until ITS OWN tickers have quotes; only then is it drawn, sorted, once
+test('quotes for other tickers only: still held, nothing ranked; when the list’s own quotes land: drawn sorted, once', () => {
+  vi.useFakeTimers()
+  const r = render(<Watchlists pickList="user:wl1" pickName="Momentum Plays" />)
+  live.prices = { SPY: { price: 500, change_pct: 0.5 }, AAPL: Q.AAPL }; live.loading = false   // the charts' quotes, one of ours
+  r.rerender(<Watchlists pickList="user:wl1" pickName="Momentum Plays" />)
+  act(() => { vi.advanceTimersByTime(0) })
+  expect(held()).toBe(3)
+  live.prices = { SPY: { price: 500, change_pct: 0.5 }, ...Q }
+  r.rerender(<Watchlists pickList="user:wl1" pickName="Momentum Plays" />)
+  act(() => { vi.advanceTimersByTime(0) })
+  expect(held()).toBe(0)
+  expect(rows()).toEqual(['MSFT', 'NVDA', 'AAPL'])
+})
+
+test('a list already shown is never hidden again by the hold (no flicker)', () => {
+  live.loading = false   // the feed answered with nothing: the stored order shows
+  const r = render(<Watchlists pickList="user:wl1" pickName="Momentum Plays" />)
+  expect(held()).toBe(0)
+  live.prices = { AAPL: Q.AAPL }   // a partial answer later: the rows stay on screen
+  r.rerender(<Watchlists pickList="user:wl1" pickName="Momentum Plays" />)
+  expect(held()).toBe(0)
+})

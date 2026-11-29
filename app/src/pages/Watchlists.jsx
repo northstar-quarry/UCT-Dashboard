@@ -2728,21 +2728,36 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   }, [colSort, sessionMode])   // eslint-disable-line react-hooks/exhaustive-deps
   // Initial fill: capture once when live prices first arrive so a saved/default
   // sort still orders correctly on load without then re-shuffling every tick.
-  useEffect(() => {
-    if (sortBasis == null && colSort && prices && Object.keys(prices).length) {
-      setSortBasis({ ...prices })
-    }
-  }, [prices, sortBasis, colSort])
-  // ⭐ (2026-11-29) the hold (renderTickerRow): a sort by a LIVE column whose snapshot has not been taken yet, for at most
-  // LIVE_SORT_HOLD_MAX_MS from the list's mount; after that the stored order shows (and re-ranks as today when the keys land)
   const [sortHoldExpired, setSortHoldExpired] = useState(false)
   useEffect(() => {
     const t = setTimeout(() => setSortHoldExpired(true), LIVE_SORT_HOLD_MAX_MS)
     return () => clearTimeout(t)
   }, [])
-  // only while the quotes are still LOADING: once the feed has answered (even with nothing, a closed weekend) the order is
-  // as known as it will be, and the stored order shows
-  const sortHold = !!quotesLoading && !scanMode && !sortHoldExpired && sortBasis == null && isLiveSortKey(colSort?.key)
+  // ⛔ (2026-11-29, rig 46319469152) a LIVE-column sort's snapshot waits for the LIST'S OWN quotes: the first quotes the page
+  // gets are often other tickers' (the charts', the header's, ~0.5 s), and a snapshot taken then ranked the list on
+  // missing keys, then re-ranked it when its quotes landed (~1.2 s): every row moved. Until LIVE_SORT_HOLD_MAX_MS.
+  const listKeysKnown = useMemo(() => {
+    const syms = (allTickers || []).filter((t) => typeof t === 'string' && !t.startsWith('$IDX:'))
+    if (!syms.length) return true
+    return syms.every((t) => { const q = prices?.[t]; return !!q && (Number.isFinite(q.price) || Number.isFinite(q.change_pct)) })
+  }, [allTickers, prices])
+  useEffect(() => {
+    if (sortBasis == null && colSort && prices && Object.keys(prices).length
+        && (listKeysKnown || sortHoldExpired || !isLiveSortKey(colSort.key))) {
+      setSortBasis({ ...prices })
+    }
+  }, [prices, sortBasis, colSort, listKeysKnown, sortHoldExpired])
+  // ⭐ (2026-11-29) the hold (renderTickerRow): a sort by a LIVE column whose snapshot has not been taken yet, for at most
+  // LIVE_SORT_HOLD_MAX_MS from the list's mount; after that the stored order shows (and re-ranks as today when the keys land)
+  // held while the snapshot waits (above); a feed that has answered with NOTHING (a closed weekend) holds nothing: the
+  // order is as known as it will be, and the stored order shows
+  const feedAnsweredEmpty = !quotesLoading && !(prices && Object.keys(prices).length)
+  // ⛔ ONE hold, at the start: once the rows have been shown they are never hidden again (a list that was on screen and
+  // then disappeared, waiting on keys, would be a flicker; its re-rank then is the live sort's, as before)
+  const sortHoldOverRef = useRef(false)
+  const sortHoldNow = !feedAnsweredEmpty && !scanMode && !sortHoldExpired && sortBasis == null && isLiveSortKey(colSort?.key)
+  if (!sortHoldNow) sortHoldOverRef.current = true
+  const sortHold = sortHoldNow && !sortHoldOverRef.current
   const colWidth = (k) => {
     if (liveResize?.key === k) return liveResize.width
     return colCfg.widths?.[k] ?? COL_META[k]?.def ?? scanColumns?.[k]?.width ?? 80
