@@ -28,7 +28,8 @@ const DECLARED = Object.freeze({
   'components/chart/engine/runtime/runtimeColumns.js': { role: 'inherits', calls: 2 },
   // e95 unit 2: +1, `builtinWitnessMask` reads an anchored VWAP's anchor as the chart can know it (`{ ...inner }`)
   // ⭐⭐ U-DAILY (e96): +2, a daily read's child on the daily bars and the tree with its leaves, both on the caller's opts
-  'components/chart/engine/ast/interpret.js': { role: 'inherits', calls: 6 },
+  // ⭐ E105 (2026-11-28): +1, a Pine minute read on its own chart is the chart's series (it passes the caller's opts)
+  'components/chart/engine/ast/interpret.js': { role: 'inherits', calls: 7 },
   'components/chart/engine/lowerTf.js': { role: 'inherits', calls: 1 },
   'components/chart/engine/runtime/lower.js': { role: 'inherits', calls: 1 },
   'components/chart/builder/criteria.js': { role: 'native', calls: 2 },
