@@ -1764,7 +1764,8 @@
 /* Option A (owner 11-13): the list switcher (▾ after the name) replaces "‹ Lists" — its
    "All lists…" goes back to the picker. Numbers right-aligned under right-aligned labels;
    text columns (Company, Sector, Industry, Theme) stay left. */
-:global(.uct-frame) .pickHeader:has([data-guide="watchlist.libraryToggle"]) .pickBackBtn { display: none; }
+:global(.uct-frame) .pickHeader:has([data-guide="watchlist.libraryToggle"]) .pickBackBtn,
+:global(.uct-frame) .pickHeader:has([data-guide="scanner.libraryToggle"]) .pickBackBtn { display: none; }
 :global(.uct-frame) .pickHeader:has([data-guide="watchlist.libraryToggle"]) .pickTitle { padding-left: 0; }
 :global(.uct-frame) .priceCell,
 :global(.uct-frame) .volCell,
@@ -2188,3 +2189,6 @@
 .hAddCol { justify-self: end; align-self: center; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; padding: 0; margin-left: 4px; border: none; border-radius: 6px; background: none; cursor: pointer; color: var(--widget-text, var(--text-muted, #a9a59b)); opacity: 0.8; }
 .hAddCol svg, .hAddCol svg * { stroke: currentColor !important; filter: none !important; }
 .hAddCol:hover, .hAddColOn { opacity: 1; color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); background: var(--widget-row-hover, rgba(255, 255, 255, 0.07)); }
+
+/* Scanner widget: a yes/no criterion column shows a quiet check for every stock that met it. */
+.checkCell { color: var(--widget-text, var(--text-muted, #a9a59b)); font-weight: 600; }

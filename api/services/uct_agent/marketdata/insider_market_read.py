@@ -30,6 +30,13 @@ row T-44, its numbers into a model, "No AI clause"); the clusters are built from
 public domain, "A"), and row T-99, which records the cluster store, says nothing else reads it yet, "no AI lane". No row
 of that register clears the vendor's list for a model provider, and the narrower rule is kept for the whole kind. Shown
 to the member only; the capability is local-only.
+
+SIDE AND WINDOW (v1.21, gap audit N-A3): `side` (buys | sells | both) and `window` (7 | 30 | 90 days), the INS panel's own
+`INS SELLS`, `INS BOTH`, `INS 30D`, `INS SELLS 90D`. The default (buys, 7 days) is the read above, byte for byte. Any other
+pair is read from the answer `insider.get_market_insider_trades` HOLDS for it, through
+`insider_feed_held.held_market_trades`: the last build, never a new one (the route starts a background build on a miss;
+this read never does), with the build's own time, its cap, whether it reached the start of the window, and each row's side
+(`type`: buy or sell). The part keeps its key `purchases` for compatibility; with sells in it, it holds sales too.
 """
 from __future__ import annotations
 
@@ -43,6 +50,9 @@ SOURCE = "uct-insider-market"
 DEFAULT_ROWS = 10
 MAX_ROWS = 50                                     # insider._MARKET_CAP and insider_clusters_sec.MAX_CLUSTERS (a rail pins both)
 WINDOW_DAYS = 7                                   # insider._MARKET_WINDOW_DAYS (a rail pins it)
+SIDES = ("buys", "sells", "both")                 # insider.MARKET_SIDES (a rail pins it)
+WINDOWS = (7, 30, 90)                             # insider.MARKET_WINDOWS (a rail pins it)
+DEFAULT_SIDE = "buys"
 PURCHASE_FIELDS = ("symbol", "name", "title", "shares", "price", "amount", "date", "filing_date")
 CLUSTER_FIELDS = ("ticker", "company", "insiders", "roles", "first_buy", "last_buy", "buys", "filings", "shares", "value",
                   "value_complete", "unpriced_buys", "avg_price", "close", "change_pct")
@@ -68,6 +78,17 @@ NOTE_PART_NOT_HELD = "{part} are not held on this server yet, and this read neve
 NOTE_NOT_HELD = ("the market's insider buying is not held on this server yet, and this read never asks the vendor or the SEC. "
                  "That is not the same as no insider buying. Open INS in UCT, then ask again")
 NOTE_FAILED = "the insider buying read failed; nothing is stated. That is not the same as no insider buying"
+NOTE_TRADES = ("trades: the vendor's Form 4 filings over the last {days} days, open-market {what} only, largest dollar "
+               "amount first, as UCT last built the list at {at} (UCT's own time); the build keeps at most {cap}, so a full "
+               "list may leave out the smallest")
+NOTE_TRADES_SHORT = ("trades: the last build stopped before the start of the {days}-day window ({detail}), so older trades "
+                     "may be missing")
+NOTE_TRADES_FAILED = ("trades: the last build of {what} over {days} days could not read the vendor's filings ({why}); "
+                      "nothing is stated for it. That is not the same as none")
+NOTE_TRADES_NOT_HELD = ("{what} over the last {days} days are not held on this server yet (they are built in the background "
+                        "the first time INS is opened that way), and this read never builds them. That is not the same as "
+                        "none. Open INS {code} in UCT, then ask again in a minute or two")
+NOTE_TRADES_EMPTY = "trades: the held list has no {what} in the window"
 
 
 def validate(params: dict) -> Optional[str]:
@@ -77,6 +98,11 @@ def validate(params: dict) -> Optional[str]:
     n = params.get("rows", DEFAULT_ROWS)
     if not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= MAX_ROWS:
         return f"`rows` must be a whole number from 1 to {MAX_ROWS}"
+    if params.get("side", DEFAULT_SIDE) not in SIDES:
+        return "`side` must be buys, sells or both"
+    w = params.get("window", WINDOW_DAYS)
+    if isinstance(w, bool) or w not in WINDOWS:
+        return "`window` must be 7, 30 or 90 (days)"
     return None
 
 
@@ -85,6 +111,17 @@ def held_answer() -> tuple[tuple[Optional[list], str], tuple[Optional[dict], str
     (`insider_feed_held.held_market_buys`, `insider_clusters_sec.held_answer`)."""
     from api.services import insider_clusters_sec, insider_feed_held
     return insider_feed_held.held_market_buys(), insider_clusters_sec.held_answer()
+
+
+def held_trades(side: str, window: int) -> tuple[Optional[dict], str]:
+    """READ ONLY: the answer the INS route holds for (side, window), WITHOUT starting its build
+    (`insider_feed_held.held_market_trades`)."""
+    from api.services import insider_feed_held
+    return insider_feed_held.held_market_trades(side, window)
+
+
+_WHAT = {"buys": "purchases", "sells": "sales", "both": "purchases and sales"}
+_CODE = {"buys": "", "sells": "SELLS ", "both": "BOTH "}
 
 
 def _purchase(r: Any) -> Optional[dict]:
@@ -122,6 +159,9 @@ def read_market(params: dict, ctx: dict) -> dict:  # noqa: ARG001 — no per-use
     if why:
         return env.unavailable(KIND, params, SOURCE, why)
     rows = params.get("rows", DEFAULT_ROWS)
+    side, window = params.get("side", DEFAULT_SIDE), params.get("window", WINDOW_DAYS)
+    if (side, window) != (DEFAULT_SIDE, WINDOW_DAYS):
+        return _read_trades(params, rows, side, window)
     try:
         (buys, buys_how), (cl, cl_how) = held_answer()
     except Exception:  # noqa: BLE001
@@ -189,5 +229,81 @@ def _answer(params: dict, rows: int, buys: Optional[list], cl: Optional[dict]) -
                                    clusters=cl_part.get("as_of") or "not held"))
     notes.extend(later)
     data = {"purchases": buys_part, "clusters": cl_part}
+    return env.make_envelope(KIND, params, status="ok", freshness="periodic", as_of=None, source=SOURCE, data=data,
+                             notes=notes, provider_calls=0)
+
+
+def _trade(r: Any) -> Optional[dict]:
+    x = _purchase(r)
+    if x is None:
+        return None
+    t = r.get("type")
+    return {**x, "type": t if t in ("buy", "sell") else None}
+
+
+def _built_at(v: Any) -> Optional[str]:
+    from datetime import datetime, timezone
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return None
+    return env.utc_iso(datetime.fromtimestamp(v, timezone.utc))
+
+
+def _read_trades(params: dict, rows: int, side: str, window: int) -> dict:
+    """A side and window other than the default: the held build for that pair, and the clusters as for the default."""
+    what = _WHAT[side]
+    code = f"{_CODE[side]}{window}D"
+    big = what[0].upper() + what[1:]
+    try:
+        got, how = held_trades(side, window)
+        _buys, (cl, cl_how) = held_answer()
+    except Exception:  # noqa: BLE001
+        return env.unavailable(KIND, params, SOURCE, NOTE_FAILED)
+    cl_held = cl_how == "held" and isinstance(cl, dict)
+    held = how == "held" and isinstance(got, dict)
+    if not held and not cl_held:
+        return env.unavailable(KIND, params, SOURCE, NOTE_TRADES_NOT_HELD.format(what=big, days=window, code=code))
+    try:
+        out = _answer(params, rows, None, cl if cl_held else None)
+        notes = [n for n in out["notes"] if n != NOTE_PART_NOT_HELD.format(part="The latest purchases", code="INS")]
+        if not held:
+            part = {"state": "not_held", "side": side, "window_days": window}
+            notes.append(NOTE_TRADES_NOT_HELD.format(what=big, days=window, code=code))
+        elif got.get("status") != "ok" or not isinstance(got.get("rows"), list):
+            why = got.get("reason") if isinstance(got.get("reason"), str) and got["reason"] else "no reason recorded"
+            part = {"state": "failed", "side": side, "window_days": window}
+            notes.append(NOTE_TRADES_FAILED.format(what=what, days=window, why=why[:80]))
+        else:
+            from api.services import insider
+            all_rows = [x for x in (_trade(r) for r in got["rows"]) if x]
+            shown = all_rows[:rows]
+            at = _built_at(got.get("built_at"))
+            sides = got.get("sides") if isinstance(got.get("sides"), dict) else {}
+            short = {k: v for k, v in sides.items() if isinstance(v, dict) and v.get("reached_window") is not True}
+            filed = [x["filing_date"] or x["date"] for x in all_rows if x["filing_date"] or x["date"]]
+            matched = _whole(got.get("matched"))
+            part = {"state": "held", "side": side, "window_days": window, "window_from": _day(got.get("window_from")),
+                    "cap": insider._MARKET_CAP, "rows": shown, "total": len(all_rows),
+                    "matched": matched if matched is not None else len(all_rows),
+                    "cut": got.get("cut") is True, "complete": got.get("complete") is True, "built_at": at,
+                    "refreshing": got.get("refreshing") is True,
+                    "covered_from": {k: _day(v.get("covered_from")) for k, v in sides.items() if isinstance(v, dict)},
+                    "unpriced": sum(1 for x in all_rows if x["price"] is None), "newest_filing": max(filed) if filed else None}
+            notes.append(NOTE_TRADES.format(days=window, what=what, at=at or "a time it does not give", cap=insider._MARKET_CAP))
+            if short:
+                notes.append(NOTE_TRADES_SHORT.format(days=window, detail=", ".join(
+                    f"{k} back to {_day(v.get('covered_from')) or 'a day it does not give'}" for k, v in sorted(short.items()))))
+            if not all_rows:
+                notes.append(NOTE_TRADES_EMPTY.format(what=what))
+            unpriced_shown = sum(1 for x in shown if x["price"] is None)
+            if unpriced_shown:
+                notes.append(NOTE_UNPRICED.format(n=unpriced_shown))
+            if len(all_rows) > len(shown):
+                notes.append(NOTE_CUT.format(part="trades", total=len(all_rows), shown=len(shown), end="SMALLEST"))
+        asof = NOTE_AS_OF.format(buys=part.get("newest_filing") or "not held",
+                                 clusters=(out["data"].get("clusters") or {}).get("as_of") or "not held")
+        notes = [asof if n.startswith("`as_of` is null: each part") else n for n in notes]
+    except Exception:  # noqa: BLE001
+        return env.unavailable(KIND, params, SOURCE, NOTE_FAILED)
+    data = {**out["data"], "purchases": part}
     return env.make_envelope(KIND, params, status="ok", freshness="periodic", as_of=None, source=SOURCE, data=data,
                              notes=notes, provider_calls=0)

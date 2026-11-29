@@ -33,6 +33,8 @@ PAGE = "https://uctintelligence.com/r/chart?sym=AAPL&tf=D"
     "https://uctintelligence.com/api/bars/QQQ?tf=D&bars=600&warm=1",
     "https://uctintelligence.com/api/bars/UCTA50?tf=D&bars=5",
     "https://uctintelligence.com/api/bars/%5EIXIC?tf=D&bars=2",
+    # 2026-11-29: the deep-history route runs the Worker, which serves its cache to an entitled read only
+    "https://uctintelligence.com/api/bars-history/AAPL?tf=D&bars=12500&d=2026-11-27",
 ])
 def test_bars_requests_on_the_page_origin_GET_the_token(url):
     assert edge_token_targets(url, PAGE) is True
@@ -41,8 +43,9 @@ def test_bars_requests_on_the_page_origin_GET_the_token(url):
 # ── where it MUST NOT ───────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("url,why", [
-    ("https://uctintelligence.com/api/bars-history/AAPL?tf=D&bars=60000",
-     "a different path family with its own SHARED cached edge behaviour"),
+    ("https://uctintelligence.com/api/bars-historyX/AAPL", "not a route: the prefix keeps its trailing slash"),
+    ("https://uctintelligence.com/api/bars-history", "the bare path is not the route's scope"),
+    ("https://evil.example.com/api/bars-history/AAPL", "another host, the history path"),
     ("https://uctintelligence.com/api/bars-today-pack", "not behind the Worker"),
     ("https://uctintelligence.com/api/barspack/manifest", "not behind the Worker"),
     ("https://uctintelligence.com/api/auth/me", "the session surface"),
@@ -63,13 +66,15 @@ def test_everything_else_gets_NOTHING(url, why):
     assert edge_token_targets(url, PAGE) is False, why
 
 
-def test_the_bars_history_boundary_is_the_TRAILING_SLASH():
-    """⚰️ The exact trap this prefix is written to avoid: `/api/bars-history/`
-    shares the first ten characters of `/api/bars/`. A prefix written without the
-    trailing slash would have handed the capability to the cached historical
-    surface this phase is forbidden to touch."""
+def test_the_boundaries_are_the_TRAILING_SLASHES():
+    """⚰️ The trap these prefixes are written to avoid: `/api/bars-today-pack` shares
+    `/api/bars` with both routes. A prefix written without its trailing slash would
+    hand the capability to a path no Worker checks. (`/api/bars-history/` itself is
+    a Worker route since 2026-11-29 and is entitled on purpose.)"""
     assert edge_token_targets("https://uctintelligence.com/api/bars/X", PAGE) is True
-    assert edge_token_targets("https://uctintelligence.com/api/bars-history/X", PAGE) is False
+    assert edge_token_targets("https://uctintelligence.com/api/bars-history/X", PAGE) is True
+    assert edge_token_targets("https://uctintelligence.com/api/bars-today-pack", PAGE) is False
+    assert edge_token_targets("https://uctintelligence.com/api/bars-historyX/X", PAGE) is False
 
 
 @pytest.mark.parametrize("bad", ["", "not a url", "://", None, "javascript:alert(1)"])

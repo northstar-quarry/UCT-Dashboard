@@ -73,6 +73,7 @@ heal with `python -m api.services.intraday_split_heal undo TICKER TF` (compare-a
 `INTRADAY_SPLIT_HEAL_ENABLED=0` — no checks at all.
 """
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import logging
 import os
@@ -95,7 +96,7 @@ _QUEUE_MAX = 32
 #: junction — stop collecting (the plan is refused anyway).
 _MAX_STEP_MATCHES = 8
 
-_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="intraday-split-heal")
+_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="intraday-split-heal", initializer=_cpu_pin.to_background)
 _lock = threading.Lock()
 _inflight: set[str] = set()
 _checked: dict[tuple, float] = {}

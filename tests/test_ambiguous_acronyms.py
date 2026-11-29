@@ -97,8 +97,10 @@ def test_every_clash_of_initials_that_touches_the_library_is_decided(conv):
 
 # ═══ 2. asked, never guessed ═════════════════════════════════════════════════
 
+# ⭐⭐ OWNER RULING 2026-11-29: DMI names a STANDARD meaning (the Directional Movement Index, what members mean by it), so
+# it is read that way and said, never asked (below); ADL and AD name two indicators with no standard between them, so
+# those are still asked.
 @pytest.mark.parametrize("words,qid,choices", [
-    ("Add DMI", "acronym_dmi", DMI_CHOICES), ("add the dmi in a lower pane", "acronym_dmi", DMI_CHOICES),
     ("Add ADL", "acronym_adl", ADL_CHOICES), ("Add AD", "acronym_ad", ADL_CHOICES),
 ])
 def test_the_door_asks_which_with_no_model_call(store, conv, clean_env, model, words, qid, choices):
@@ -109,6 +111,19 @@ def test_the_door_asks_which_with_no_model_call(store, conv, clean_env, model, w
     (question,) = r["envelope"]["questions"]
     assert question["choices"] == choices and question["text"].endswith("could mean two indicators. Which one?")
     assert learned(last_turn()) == {"asked": qid}
+
+
+# (was: "DMI is asked which, with no model call") ⭐⭐ 2026-11-29: read as the standard meaning and said
+@pytest.mark.parametrize("words", ["Add DMI", "add the dmi in a lower pane"])
+def test_dmi_is_read_as_the_directional_movement_index_and_said(conv, words):
+    u = conv.understand_turn(words, CHART)
+    assert "acronym_dmi" in conv.open_questions(u)                             # the letters alone do not say which
+    message, after, used = conv.standard_defaults(words, u, empty_view(0), CHART)
+    assert used == [("acronym_dmi", DMI_CHOICES[0])] and conv.door_question(after, empty_view(0)) is None
+    q = conv.clarify_registry()["acronym_dmi"]
+    assert conv.meant_by(q, after) == DMI_CHOICES[0]                           # the door now reads that indicator
+    (note,) = conv.standard_notes(used)
+    assert note["text"].startswith("Reading DMI as") and "Dynamic Momentum Index" in note["text"]
 
 
 @pytest.mark.parametrize("words", [
@@ -245,7 +260,11 @@ def test_every_acronym_question_has_an_evaluation_case():
     root = pathlib.Path(__file__).resolve().parents[1]
     doc = json.loads((root / "tests/fixtures/authoring/converse_eval_clarify_cases.json").read_text(encoding="utf-8"))
     cases = {c["id"]: c for c in doc["cases"]}
-    for cid, first in (("clarify-acronym-dmi", "Add DMI"), ("clarify-acronym-adl", "Add ADL in a lower pane"), ("clarify-acronym-ad", "Add AD")):
+    for cid, first in (("clarify-acronym-adl", "Add ADL in a lower pane"), ("clarify-acronym-ad", "Add AD")):
         ask, answer = cases[cid]["turns"]
         assert ask["words"] == first and ask["expect"] == {"kind": "clarify", "max_model_calls": 0}
         assert answer["expect"]["kind"] == "change" and answer["expect"]["max_model_calls"] == 1
+    # (was: DMI asked, then answered) ⭐⭐ OWNER RULING 2026-11-29: DMI's standard meaning is built in one call, and said
+    (built,) = cases["clarify-acronym-dmi"]["turns"]
+    assert built["words"] == "Add DMI" and built["expect"]["kind"] == "change" and built["expect"]["max_model_calls"] == 1
+    assert built["expect"]["says"] == ["the usual meaning"]

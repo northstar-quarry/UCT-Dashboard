@@ -3476,6 +3476,16 @@ def save(user_id: Any, def_id: str, definition: dict,
     pine_source, pine_source_dropped = normalize_pine_source(pine_source)
     if reason is not None and reason != ENGINE_UPGRADE_REASON:
         raise ValueError(f"reason: {reason!r} is not a save reason this store accepts")
+    # ⭐⭐ THE SCRIPT LANE (2026-11-29): a member's JavaScript indicator, through the same versioned write as a runtime
+    # document (no tree, no migration: no alert or scan binds to it yet, `script_definitions.SERVER_LANE_REFUSAL`)
+    from api.services import script_definitions
+    if script_definitions.is_script(definition):
+        if reason is not None:
+            raise ValueError("an engine upgrade is a formula-lane write; a JavaScript indicator runs its own source")
+        return _save_runtime(user_id, def_id, definition, limits, role=role,
+                             repaint_acknowledged=repaint_acknowledged,
+                             copy_of_stored=_copy_of_stored,
+                             new_line_keys=_new_line_keys, lane="script")
     if runtime_definitions.is_runtime(definition):
         if reason is not None:
             raise ValueError("an engine upgrade is a formula-lane write; a runtime "
@@ -4026,8 +4036,9 @@ def _admit_runtime(definition: dict, repaint_acknowledged: Any = None) -> None:
 def _save_runtime(user_id: Any, def_id: str, definition: dict, limits: Any,
                   role: Any = None, repaint_acknowledged: Any = None,
                   copy_of_stored: bool = False,
-                  new_line_keys: Any = frozenset()) -> dict:
-    """RT1 — append a version of a RUNTIME-LANE document.
+                  new_line_keys: Any = frozenset(), lane: str = "runtime") -> dict:
+    """RT1 — append a version of a RUNTIME-LANE document (or, ``lane="script"``, a SCRIPT-LANE one: the same write,
+    its own checks, ``script_definitions``).
 
     The same table, the same version/tombstone rules and the same count cap as a
     formula — and none of the tree machinery, because there is no tree. ⛔ The
@@ -4045,11 +4056,15 @@ def _save_runtime(user_id: Any, def_id: str, definition: dict, limits: Any,
     migration runs: an alert cannot be bound to a runtime document
     (`alert_user_series` refuses its lane), so there is no binding to migrate.
     """
-    from api.services import entitlements, runtime_definitions
+    from api.services import entitlements, runtime_definitions, script_definitions
 
+    script = lane == "script"
     # re-review F4: a served stamp a client wrote back is never stored
     definition = runtime_definitions.scrub_served_stamps(definition)
-    if not runtime_definitions.save_enabled():
+    if script:
+        script_definitions.validate(definition)
+        validate_input_specs(definition)
+    elif not runtime_definitions.save_enabled():
         raise ValueError(
             "this store does not accept scripts drawn bar by bar yet — the runtime "
             f"lane's save door is switched off ({runtime_definitions.SAVE_ENV}). The "
@@ -4057,28 +4072,29 @@ def _save_runtime(user_id: Any, def_id: str, definition: dict, limits: Any,
     # ⭐ GT (D1) — THE SAME PER-MEMBER QUESTION THE PANE ASKS, asked of the SAVER.
     # ⭐ WS-I (R2) — and the saver's id, so a `cohort`-stage member tagged into
     # the runtime pane's cohort can store what their pane draws.
-    refused = runtime_definitions.save_permission(role, user_id)
+    refused = None if script else runtime_definitions.save_permission(role, user_id)
     if refused:
         raise ValueError(f"{refused}. Nothing else of yours was touched.")
     source = (definition.get("compute") or {}).get("source")
-    why = runtime_definitions.killed(def_id, source)
+    why = None if script else runtime_definitions.killed(def_id, source)
     if why:
         raise ValueError(f"{why} — so it is not saved. Nothing else of yours was touched.")
     # ⭐ HELD WITHHOLDS (coordinator ruling 2026-11-19) — a runtime document that does not honour its script's narrow
     # withholds (its `meta.heldWithholds` stamp does not name them) is not stored, by name.
     from api.services import held_withholds as _hw
-    _hw_why = _hw.refused(definition, audience="save")
+    _hw_why = None if script else _hw.refused(definition, audience="save")
     if _hw_why:
         raise SaveRefused("tree", _hw_why, guard=_hw.GUARD)
     # ⭐ GT (D6) — the starter allowlist: only a script graded MATCH is stored.
     # WS-I Part 2 (re-review F1): `not_graded_at_save` waits briefly for the detector and raises
     # `CapabilityCheckBusy` (retryable) rather than ever storing an unadmitted runtime row
-    ungraded = runtime_definitions.not_graded_at_save(source)
+    ungraded = None if script else runtime_definitions.not_graded_at_save(source)
     if ungraded:
         raise ValueError(f"{ungraded} — so it is not saved. Nothing else of yours was touched.")
-    runtime_definitions.validate(definition)
-    # ⭐ PHASE 3 WS-D — a runtime document's `time` / `session` inputs, checked as the browser does.
-    validate_input_specs(definition)
+    if not script:
+        runtime_definitions.validate(definition)
+        # ⭐ PHASE 3 WS-D — a runtime document's `time` / `session` inputs, checked as the browser does.
+        validate_input_specs(definition)
 
     # ⭐ PRESENTATION PARITY WITH THE FORMULA LANE (`save`). A runtime document draws
     # through the SAME top-level `plots`/`inputs`/`paints` the browser validates with
@@ -4113,13 +4129,14 @@ def _save_runtime(user_id: Any, def_id: str, definition: dict, limits: Any,
             guard="presentation:object-colour",
             errors=[{k: e[k] for k in ("path", "code", "message")} for e in unsafe_colours[:20]])
 
-    new_hash = runtime_definitions.handle(definition)
+    new_hash = script_definitions.handle(definition) if script else runtime_definitions.handle(definition)
     blob = json.dumps(definition, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     size = len(blob.encode("utf-8"))
-    cap = runtime_definitions.RUNTIME_MAX_DEFINITION_BYTES
+    cap = script_definitions.MAX_DEFINITION_BYTES if script else runtime_definitions.RUNTIME_MAX_DEFINITION_BYTES
     if size > cap:
         raise too_large(size, cap)
-    repaint = json.dumps(runtime_definitions.repaint_stamp(definition), sort_keys=True,
+    repaint = json.dumps(script_definitions.repaint_stamp(definition) if script
+                         else runtime_definitions.repaint_stamp(definition), sort_keys=True,
                          separators=(",", ":"))
     requirements = "[]"
     now = int(time.time())
@@ -4133,8 +4150,9 @@ def _save_runtime(user_id: Any, def_id: str, definition: dict, limits: Any,
         # for an id that was never a formula), so an alert bound to the formula's
         # tree was left pointing at maths that no longer existed. No door does this
         # (the member door always mints a new id); it is refused rather than allowed.
+        own_prefix = "script:" if script else "runtime:"
         if (prev is not None and prev["deleted_at"] is None
-                and not str(prev["ast_hash"] or "").startswith("runtime:")):
+                and not str(prev["ast_hash"] or "").startswith(own_prefix)):
             raise ValueError(
                 "a formula is stored under this id, and a script drawn bar by bar is saved "
                 "as its own indicator rather than over it — nothing was saved and the "
@@ -4198,7 +4216,7 @@ def _save_runtime(user_id: Any, def_id: str, definition: dict, limits: Any,
         # share install / fork (`copy_of_stored`) is a copy of a row the store already
         # admitted — the formula lane's same two exemptions (`save`'s docstring).
         new_maths = prev is None or prev["deleted_at"] is not None or prev["ast_hash"] != new_hash
-        if new_maths and not copy_of_stored:
+        if new_maths and not copy_of_stored and not script:
             _admit_runtime(definition, repaint_acknowledged)
         c.execute(
             "INSERT INTO user_definitions "

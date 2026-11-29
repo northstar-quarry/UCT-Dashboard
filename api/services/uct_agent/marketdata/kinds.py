@@ -84,6 +84,21 @@ Terminal data wave 14 (terminal-data, gap audit A1-A3): `options.straddleHistory
 the bare MNA and IDXC, the bare SETH, and PCHG for any two dates. All seven default OFF, all seven MODEL-ISOLATED, and
 none ever reads an option chain, downloads, asks the SEC or a vendor, queues a read or starts a build: each reads only
 what its service already holds (MD-1 §4.23). PEER still gets no kind (api/services/related_peers.py is not on master).
+⚰️ That last sentence was stale on 2026-11-28: related_peers.py IS on master (gap audit D7), its held reader
+`held_peers` never asks the vendor, and wave 15 below gives PEER its kind over that held list only.
+
+Terminal data wave 15 (terminal-data, gap audit N-A2..N-A5): `market.failsToDeliver`, `options.oiChangeMarket`,
+`peers.related` - the Agent half of the bare FTD, the bare OIC and PEER's licensed list. All three default OFF, all three
+MODEL-ISOLATED, and none ever works a list out, prepares or scans the options log, asks a vendor or the SEC, or falls back
+to PEER's request-time peers: each reads only what its service already holds (MD-1 §4.24). The same version widens two
+existing kinds: `analyst.actions` reads UPDG's dated store (a `date`, the full day, each item's source) and
+`insider.market` takes INS's `side` (buys / sells / both) and `window` (7 / 30 / 90 days), each held-only, each with its
+old request answered as before.
+
+Terminal data wave 16 (terminal-data, gap audit A1 / A2): `options.volatility`, `filings.search`, `filings.blackline`,
+`fundamentals.history` - the Agent half of VOL with OVS, FSRC, FIL and FUND. All four default OFF, all four MODEL-ISOLATED,
+and none ever reads bars or an option chain, queues an SEC read or an index run, or downloads a stored artifact: each reads
+only what its service already holds (MD-1 §4.25). STRS, OBT and OMON still get no kind (§4.25 says why).
 """
 from __future__ import annotations
 
@@ -113,6 +128,9 @@ from api.services.uct_agent.marketdata import analogues_read, econ_read, insider
 from api.services.uct_agent.marketdata import (congress_read, filings_feed_read, market_deals_read,
                                                options_positioning_read, period_change_read, setup_study_read,
                                                straddle_history_read)
+from api.services.uct_agent.marketdata import ftd_market_read, oi_market_read, related_peers_read
+from api.services.uct_agent.marketdata import (filing_blackline_read, filing_search_read, fundamentals_history_read,
+                                               options_volatility_read)
 from api.services.uct_agent.research import rs1
 
 # Symbols one read may name. A request-shape bound per kind, not a toolkit cap: the cap numbers live only
@@ -277,10 +295,13 @@ def register(registry) -> None:
     registry.register(Kind(
         name=analyst_actions.KIND, fn=analyst_actions.read_analyst_actions, validate=analyst_actions.validate,
         freshness="periodic", owner="terminal-data", max_symbols=NO_SYMBOL, model_isolated=True,
-        description="Analyst upgrades, downgrades and price-target changes from the last morning wire pushed to this "
-                    "server (market-wide; firm, action, ratings, target). as_of is the wire's own date; the list is "
+        description="Analyst upgrades, downgrades and price-target changes as UCT's dated store holds them (UPDG): the "
+                    "latest morning wire's whole day by default, or any day it keeps, the wire's list and the nightly "
+                    "analyst pass's FMP grades, each item naming its source (market-wide; firm, action, ratings, target). "
+                    "Only what the server already holds, never a request; as_of is the day's own date; the latest list is "
                     "served until the next wire, so it is never worded as today's. Shown to the member only. "
-                    f"Params: {{side: {'|'.join(analyst_actions.SIDES)}}}.",
+                    f"Params: {{side: {'|'.join(analyst_actions.SIDES)}, date (YYYY-MM-DD or null), "
+                    f"rows (1-{analyst_actions.MAX_ROWS} per list)}}.",
     ))
     registry.register(Kind(
         name=session_highs_lows.KIND, fn=session_highs_lows.read_session_highs_lows,
@@ -925,7 +946,8 @@ def register(registry) -> None:
                     "and the stocks in which three or more insiders bought within ten business days, from the SEC's own "
                     "filings; each part with its own state and date. Only what the server already holds, never a request "
                     "('not held' otherwise); as_of is null and each part carries its own date, never the time of the "
-                    f"read. Shown to the member only. Params: {{rows (1-{insider_market_read.MAX_ROWS} per part)}}.",
+                    f"read. Shown to the member only. Params: {{rows (1-{insider_market_read.MAX_ROWS} per part), "
+                    f"side ({'|'.join(insider_market_read.SIDES)}), window ({'|'.join(str(w) for w in insider_market_read.WINDOWS)} days)}}.",
     ))
     registry.register(Kind(
         name=market_history_read.KIND, fn=market_history_read.read_history, validate=market_history_read.validate,
@@ -1049,6 +1071,87 @@ def register(registry) -> None:
                     "('not held' or 'computing' otherwise); as_of is null and the two days and the build time ride beside "
                     "it, never the time of the read. Shown to the member only. "
                     f"Params: {{start, end (YYYY-MM-DD), side (gainers|losers), rows (1-{period_change_read.MAX_ROWS})}}.",
+    ))
+    # Terminal data wave 15 (terminal-data, gap audit N-A4 / N-A5): the Agent half of the bare FTD, the bare OIC and PEER's
+    # licensed list. Default OFF like every kind; ALL THREE model-isolated (each also needs its own UCT_AGENT_ISOLATED_KINDS
+    # entry) and local-only. None causes work: the FTD MARKET route starts its list's build, the OIC MARKET route
+    # prepares the log pair and starts a scan, the PEER route works peers out (a model's guess last); the adapters read only
+    # what is already held (MD-1 §4.24).
+    registry.register(Kind(
+        name=ftd_market_read.KIND, fn=ftd_market_read.read_ftd_market, validate=ftd_market_read.validate,
+        freshness="periodic", owner="terminal-data", max_symbols=NO_SYMBOL, model_isolated=True,
+        description="The market's biggest SEC fails to deliver as UCT holds them (the bare FTD): each security's largest "
+                    "single-day balance in the newest ingested period (shares or value), its newest balance and how many "
+                    "settlement dates it was listed on; a balance, never a sum of days. Only the list the server already "
+                    "holds, never a download or a build ('not held' otherwise); as_of is the period's last settlement "
+                    "date, never the time of the read. Shown to the member only. "
+                    f"Params: {{rank (shares|value), rows (1-{ftd_market_read.MAX_ROWS})}}.",
+    ))
+    registry.register(Kind(
+        name=oi_market_read.KIND, fn=oi_market_read.read_oi_market, validate=oi_market_read.validate,
+        freshness="periodic", owner="terminal-data", max_symbols=NO_SYMBOL, model_isolated=True,
+        description="The biggest open-interest changes across the market from UCT's options log as held on this server "
+                    "(the bare OIC): by stock or by contract, calls, puts or both, between the two newest logged sessions. "
+                    "Only the lists the server already holds, never a build, a listing or a download ('not held' "
+                    "otherwise); as_of is the newer session, never the time of the read. Shown to the member only. "
+                    f"Params: {{view (stocks|contracts), side (any|call|put), rows (1-{oi_market_read.MAX_ROWS})}}.",
+    ))
+    registry.register(Kind(
+        name=related_peers_read.KIND, fn=related_peers_read.read_related_peers, validate=related_peers_read.validate,
+        freshness="periodic", owner="terminal-data", max_symbols=ONE_SYMBOL, model_isolated=True,
+        description="One stock's related companies as the market-data vendor lists them, the licensed list PEER reads "
+                    "first, cut to stocks UCT can chart, in the vendor's order. Only the list the nightly build already "
+                    "holds, never a vendor request and never PEER's request-time fallback ('not held' otherwise); as_of "
+                    "is when the vendor was asked, never the time of the read. Shown to the member only. "
+                    f"Params: {{symbol, rows (1-{related_peers_read.MAX_ROWS})}}.",
+    ))
+    # Terminal data wave 16 (terminal-data, gap audit A1 / A2): the Agent half of VOL with OVS, FSRC, FIL and FUND. Default
+    # OFF like every kind; ALL FOUR model-isolated (each also needs its own UCT_AGENT_ISOLATED_KINDS entry) and local-only.
+    # None causes work: the VOL / OVS routes read bars and option chains on a miss, the FSRC route queues an index run (SEC),
+    # the FIL route queues a refresh (SEC), the FUND route downloads the served artifact; the adapters read only what is
+    # already held (MD-1 §4.25).
+    registry.register(Kind(
+        name=options_volatility_read.KIND, fn=options_volatility_read.read_volatility, validate=options_volatility_read.validate,
+        freshness="periodic", owner="terminal-data", max_symbols=ONE_SYMBOL, model_isolated=True,
+        description="One stock's volatility as UCT holds it for VOL and OVS: realized volatility (10, 20, 30 sessions), the "
+                    "30-day constant-maturity IV and the variance risk premium, the at-the-money IV by expiration (term "
+                    "structure) and the 25- and 10-delta risk reversal and butterfly (skew), each part with its own state "
+                    "and time. Only what the services already hold, never a bar or option-chain read ('not held' "
+                    "otherwise); as_of is null and each part carries its own time, never the time of the read. Shown to "
+                    "the member only. Params: {symbol}.",
+    ))
+    registry.register(Kind(
+        name=filing_search_read.KIND, fn=filing_search_read.read_filing_search, validate=filing_search_read.validate,
+        freshness="periodic", owner="terminal-data", max_symbols=ONE_SYMBOL, model_isolated=True,
+        description="A full-text search of the SEC filing paragraphs UCT has indexed (FSRC): the risk factors and MD&A of "
+                    "each company's newest original 10-K and 10-Q, for one company or every company indexed, best match "
+                    "first, each hit with its company, form, filing day, section and the paragraph's own words. Only the "
+                    "index the server already holds, never an SEC request or an index run ('not held' otherwise); as_of is "
+                    "when the filings searched were indexed, never the time of the read. Shown to the member only. "
+                    f"Params: {{query, symbol (or null), form (10-K|10-Q or null), section (risk|mdna or null), "
+                    f"rows (1-{filing_search_read.MAX_ROWS})}}.",
+    ))
+    registry.register(Kind(
+        name=filing_blackline_read.KIND, fn=filing_blackline_read.read_blackline, validate=filing_blackline_read.validate,
+        freshness="periodic", owner="terminal-data", max_symbols=ONE_SYMBOL, model_isolated=True,
+        description="What changed between one company's two most recent original 10-K (or 10-Q) filings (FIL): per section "
+                    "(risk factors, MD&A) how many paragraphs were added, removed, changed and moved, with the added and "
+                    "removed paragraphs' own words. Only the comparison the server already holds, never an SEC request "
+                    "('not held' otherwise); as_of is the newer filing's filing day, never the time of the read. Shown to "
+                    "the member only. "
+                    f"Params: {{symbol, form (10-K|10-Q), rows (1-{filing_blackline_read.MAX_ROWS} paragraphs per list)}}.",
+    ))
+    registry.register(Kind(
+        name=fundamentals_history_read.KIND, fn=fundamentals_history_read.read_fundamentals,
+        validate=fundamentals_history_read.validate,
+        freshness="periodic", owner="terminal-data", max_symbols=ONE_SYMBOL, model_isolated=True,
+        description="One company's metrics over time from UCT's point-in-time fundamentals store (FUND): revenue, EPS, "
+                    "margins, free cash flow, growth and the rest of the stored catalogue, each value as known when its "
+                    "10-Q or 10-K became public, derived from SEC XBRL. Only what the server already holds, never a "
+                    "download ('not held' otherwise); as_of is when the newest filing counted became public, never the "
+                    "time of the read. Shown to the member only. "
+                    f"Params: {{symbol, series (1-{fundamentals_history_read.MAX_SERIES} metric ids or null), "
+                    f"rows (1-{fundamentals_history_read.MAX_ROWS} per metric)}}.",
     ))
     # W2-B1 (agent-rs, RS-1 v1): a COMPOSED kind. It reads the served kinds above (purpose "research", so a
     # model-isolated kind refuses before admission) and the turn's one web search; every fact's figures come from

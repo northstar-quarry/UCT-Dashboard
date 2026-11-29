@@ -460,7 +460,8 @@
           }
         ],
         "allow_custom": true,
-        "unit": "$"
+        "unit": "$",
+        "column": "price"
       },
       {
         "key": "dollar_vol_30d",
@@ -488,7 +489,8 @@
           }
         ],
         "allow_custom": true,
-        "unit": "$"
+        "unit": "$",
+        "column": "dollar_vol_30d"
       },
       {
         "key": "rs_rating_pos",
@@ -501,7 +503,8 @@
           }
         ],
         "allow_custom": true,
-        "unit": null
+        "unit": null,
+        "column": "rs_rating_pos"
       },
       {
         "key": "rs_flag",
@@ -529,7 +532,8 @@
           }
         ],
         "allow_custom": false,
-        "unit": null
+        "unit": null,
+        "column": "rs_flag"
       },
       {
         "key": "security_type",
@@ -543,6 +547,7 @@
         ],
         "allow_custom": false,
         "unit": null,
+        "column": "security_type",
         "control": "typeset",
         "options": [
           "Stock",
@@ -561,7 +566,8 @@
           }
         ],
         "allow_custom": true,
-        "unit": null
+        "unit": null,
+        "column": "rs_pos_1m"
       },
       {
         "key": "rs_pos_3m",
@@ -574,7 +580,8 @@
           }
         ],
         "allow_custom": true,
-        "unit": null
+        "unit": null,
+        "column": "rs_pos_3m"
       },
       {
         "key": "rs_pos_6m",
@@ -587,7 +594,8 @@
           }
         ],
         "allow_custom": true,
-        "unit": null
+        "unit": null,
+        "column": "rs_pos_6m"
       },
       {
         "key": "rs_pos_12m",
@@ -600,7 +608,8 @@
           }
         ],
         "allow_custom": true,
-        "unit": null
+        "unit": null,
+        "column": "rs_pos_12m"
       },
       {
         "key": "rs_rating_chg_20",
@@ -613,7 +622,8 @@
           }
         ],
         "allow_custom": true,
-        "unit": null
+        "unit": null,
+        "column": "rs_rating_chg_20"
       },
       {
         "key": "pct_vs_sma50",
@@ -627,6 +637,7 @@
         ],
         "allow_custom": true,
         "unit": "%",
+        "column": "pct_vs_sma50",
         "description": "Percent the price is above (+) or below (-) its 50-day simple moving average. During the session this follows the live price, while a field measured at the last completed session does not, so comparing the two mixes two clocks."
       },
       {
@@ -655,7 +666,8 @@
           }
         ],
         "allow_custom": true,
-        "unit": null
+        "unit": null,
+        "column": "rs_rank"
       },
       {
         "key": "rs_rating_prev20",
@@ -668,7 +680,8 @@
           }
         ],
         "allow_custom": true,
-        "unit": null
+        "unit": null,
+        "column": "rs_rating_prev20"
       },
       {
         "key": "pct_vs_sma200",
@@ -682,6 +695,7 @@
         ],
         "allow_custom": true,
         "unit": "%",
+        "column": "pct_vs_sma200",
         "description": "Percent the price is above (+) or below (-) its 200-day simple moving average. During the session this follows the live price, while a field measured at the last completed session does not, so comparing the two mixes two clocks."
       },
       {
@@ -695,7 +709,8 @@
           }
         ],
         "allow_custom": true,
-        "unit": null
+        "unit": null,
+        "column": "rs_nh_bars_ago"
       },
       {
         "key": "rs_nh_weekly",
@@ -718,7 +733,8 @@
           }
         ],
         "allow_custom": false,
-        "unit": null
+        "unit": null,
+        "column": "rs_nh_weekly"
       },
       {
         "key": "rs_nh_red_bars_ago",
@@ -731,7 +747,8 @@
           }
         ],
         "allow_custom": true,
-        "unit": null
+        "unit": null,
+        "column": "rs_nh_red_bars_ago"
       },
       {
         "key": "rs_nhbp_age",
@@ -744,7 +761,8 @@
           }
         ],
         "allow_custom": true,
-        "unit": null
+        "unit": null,
+        "column": "rs_nhbp_age"
       },
       {
         "key": "px_below_high_pct",
@@ -757,7 +775,8 @@
           }
         ],
         "allow_custom": true,
-        "unit": "%"
+        "unit": "%",
+        "column": "px_below_high_pct"
       },
       {
         "key": "rs_nhbp_weekly",
@@ -780,7 +799,8 @@
           }
         ],
         "allow_custom": false,
-        "unit": null
+        "unit": null,
+        "column": "rs_nhbp_weekly"
       },
       {
         "key": "adr_pct",
@@ -803,7 +823,8 @@
           }
         ],
         "allow_custom": true,
-        "unit": "%"
+        "unit": "%",
+        "column": "adr_pct"
       },
       {
         "key": "market_cap",
@@ -836,7 +857,8 @@
           }
         ],
         "allow_custom": true,
-        "unit": "$"
+        "unit": "$",
+        "column": "market_cap"
       },
       {
         "key": "sma200_rising",
@@ -860,6 +882,7 @@
         ],
         "allow_custom": false,
         "unit": null,
+        "column": "sma200_rising",
         "description": "Yes when the average stands above its own value 20 sessions earlier. Blank until both values exist. Measured at the last completed session."
       },
       {
@@ -878,7 +901,8 @@
           }
         ],
         "allow_custom": true,
-        "unit": "%"
+        "unit": "%",
+        "column": "dist_52w_high_pct"
       },
       {
         "key": "rs_line_above_ma",
@@ -901,7 +925,8 @@
           }
         ],
         "allow_custom": false,
-        "unit": null
+        "unit": null,
+        "column": "rs_line_above_ma"
       },
       {
         "key": "rs_leaders_member",
@@ -924,7 +949,8 @@
           }
         ],
         "allow_custom": false,
-        "unit": null
+        "unit": null,
+        "column": "rs_leaders_member"
       },
       {
         "key": "rs_near_buy",
@@ -947,7 +973,8 @@
           }
         ],
         "allow_custom": false,
-        "unit": null
+        "unit": null,
+        "column": "rs_near_buy"
       },
       {
         "key": "rs_setup",
@@ -990,7 +1017,8 @@
           }
         ],
         "allow_custom": false,
-        "unit": null
+        "unit": null,
+        "column": "rs_setup"
       },
       {
         "key": "rs_exit_bars_ago",
@@ -1003,7 +1031,8 @@
           }
         ],
         "allow_custom": true,
-        "unit": null
+        "unit": null,
+        "column": "rs_exit_bars_ago"
       },
       {
         "key": "rs_exit_last",
@@ -1031,7 +1060,8 @@
           }
         ],
         "allow_custom": false,
-        "unit": null
+        "unit": null,
+        "column": "rs_exit_last"
       }
     ],
     "views": [

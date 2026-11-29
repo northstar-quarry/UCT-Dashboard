@@ -39,6 +39,17 @@ import { doorTick } from './doorDeadline.js'
 /** ⭐⭐ E101 INTRADAY-HTF — the intraday codes a higher-timeframe read may name above an intraday chart (30 / 60 / 120 /
  *  240 minutes). Declared here, in the grammar every reader imports (`interpret.js` re-exports it, `sentence.js` words
  *  it), so no reader holds a copy. */
+import FORMULA_DATA_READS_DOC from './formulaDataReads.json'
+import FORMULA_DATA_READS_UCT_DOC from './formulaDataReadsUct.json'
+/** ⭐⭐ E106 — the data a formula may read beyond price, by ticker (`formulaDataReads.json`, generated from the engine's
+ *  served lists by `engine/formulaDataReads.test.js`): `{family, field, period, venue, words, charts}`. A `sym` node
+ *  naming one of these is a DATA read, supplied and placed point in time by the host evaluator, served on `charts` only. */
+//  ⭐ Unit 2: and UCT's own breadth / regime / sentiment series (`formulaDataReadsUct.json`, generated from the server's
+//  registry by `api/services/formula_data_reads_uct.py`), read on the ordinary bars path (`venue: 'bars'`).
+export const FORMULA_DATA_READS = Object.freeze(Object.fromEntries([...(FORMULA_DATA_READS_DOC.reads || []),
+  ...(FORMULA_DATA_READS_UCT_DOC.reads || [])]
+  .map((r) => [r.ticker, Object.freeze({ ...r, charts: Object.freeze([...(r.charts || [])]) })])))
+
 export const INTRADAY_HTF_CODES = Object.freeze(['30', '60', '120', '240'])
 
 export { withoutGuardIds, GUARD_NAMESPACES, GUARD_ID_SOURCE } from './guardIdText.js'
@@ -1456,7 +1467,10 @@ function enterNode(node) {
         // charted as all-NaN and refused at the scan gate, which is a definition a
         // member built, kept, and can never use. The shape check belongs at the
         // door they typed at.
-        if (!TICKER_SHAPE.test(ticker.value)) return refuse('canonicalise:symbol')
+        // ⭐⭐ E106 — or a ticker of the formula data vocabulary (`COT:ES:COMM`, `CBOE:VVIX`): generated, never typed
+        if (!TICKER_SHAPE.test(ticker.value) && !Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, ticker.value)) {
+          return refuse('canonicalise:symbol')
+        }
         return {
           children: [args[1]],
           build: (k) => ({ type: 'sym', value: ticker.value, args: k }),
