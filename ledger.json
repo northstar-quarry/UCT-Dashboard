@@ -16282,6 +16282,36 @@
     "PED",
     "FUNC"
    ]
+  },
+  {
+   "id": "cloud/46228513539-2/COV-def-dd-arrows",
+   "at": "2026-11-29T06:22:56+00:00",
+   "source": "cloud",
+   "tickers": [
+    "EVRL",
+    "BDL",
+    "GELS",
+    "KELYB",
+    "RYET",
+    "NXL",
+    "PFAI",
+    "ALP",
+    "BRUN",
+    "FSI",
+    "ZH",
+    "VHUB",
+    "ARQQ"
+   ]
+  },
+  {
+   "id": "cloud/46228513539-2/COV-def-tabs",
+   "at": "2026-11-29T06:22:56+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MRCO",
+    "STEX",
+    "TP"
+   ]
   }
  ]
 }
