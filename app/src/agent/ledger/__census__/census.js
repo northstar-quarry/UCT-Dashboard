@@ -35,7 +35,7 @@ export const ENTRY_EXEMPT = Object.freeze({
 })
 export const NON_FUNCTION_PROPS = Object.freeze(['items', 'busy', 'activity', 'restoring', 'conversationId', 'hasPending'])
 
-function useAgentFn(ast) {
+function findUseAgent(ast) {
   let fn = null
   walk(ast, (n) => { if (n.type === 'FunctionDeclaration' && n.id?.name === 'useAgent') fn = n })
   return fn
@@ -51,7 +51,7 @@ const wrapped = (e) => isEntryCall(e) || (e?.type === 'CallExpression' && isEntr
 
 export function entryCensus(src) {
   const out = []
-  const fn = useAgentFn(parse(src))
+  const fn = findUseAgent(parse(src))
   if (!fn) return ['useAgent not found']
   const obj = returnedObject(fn)
   if (!obj) return ['useAgent returns no object literal']
@@ -88,7 +88,7 @@ const innerFn = (init) => (isCalleeNamed(init, 'useCallback') ? init.arguments[0
 
 export function returnCensus(src) {
   const out = []
-  const fn = useAgentFn(parse(src))
+  const fn = findUseAgent(parse(src))
   const send = innerFn(findConst(fn, 'send'))
   if (!send?.body?.body) return ['send not found']
   const stmts = send.body.body

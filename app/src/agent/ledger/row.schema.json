@@ -97,7 +97,8 @@
         "no-capability",
         "repair-dropped",
         "data-unavailable",
-        "not-acted-on"
+        "not-acted-on",
+        "taken-back"
       ]
     },
     "span": {
@@ -201,7 +202,10 @@
         },
         "depends_on": {
           "type": "array",
-          "maxItems": 0
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/dep"
+          }
         },
         "status": {
           "enum": [
@@ -723,6 +727,42 @@
             "fault",
             "save"
           ]
+        }
+      }
+    },
+    "dep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step",
+        "field"
+      ],
+      "properties": {
+        "step": {
+          "$ref": "#/$defs/stepId"
+        },
+        "field": {
+          "enum": [
+            "chart",
+            "indicator",
+            "result",
+            "done"
+          ]
+        },
+        "projection": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "top": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "column": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+            }
+          }
         }
       }
     }

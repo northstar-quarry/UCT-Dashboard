@@ -22,15 +22,23 @@ export function compoundSeeds(steps, { whole: rewrite = false } = {}) {
   })
 }
 
-/** One step per follow-up op of a committed change (runFollowUps: a Save's chart adds, deferred / sequential ops). */
-export function followUpSeeds(followUps) {
-  return (followUps || []).map(f => ({ kind: 'write', span: null, spanSource: 'derived', actions: typeof f?.action === 'string' ? [f.action] : [] }))
+/** One step per follow-up op of a committed change (runFollowUps: a Save's chart adds, deferred / sequential ops) — a child of
+ *  the step that committed it (`parent`), and (PR3) what it depends on (`dependsOn(i, followUp)` → DepRef[]). */
+export function followUpSeeds(followUps, { parent = null, dependsOn = null } = {}) {
+  return (followUps || []).map((f, i) => ({
+    kind: 'write', span: null, spanSource: 'derived', actions: typeof f?.action === 'string' ? [f.action] : [],
+    ...(parent ? { parent } : {}),
+    ...(typeof dependsOn === 'function' ? { depends_on: dependsOn(i, f) || [] } : {}),
+  }))
 }
 
 /** One step per fixed "Not done: …" line (notDone.js, the NL-1 repair's dropped parts): each its own unsupported step. */
 export function notDoneSeeds(lines) {
   return (lines || []).map(() => ({ kind: 'write', span: null, spanSource: 'derived' }))
 }
+
+/** One whole-message step (what the request goes on as after a whole reading was taken back: the planner reads it whole). */
+export const wholeSeeds = () => [{ kind: 'write', span: null, spanSource: 'whole' }]
 
 /** Seeds for an NLM-1 structured step plan (prepareStepPlan → { steps }): one per op, aligned with `ops` by index. */
 export function stepPlanSeeds(plan) {

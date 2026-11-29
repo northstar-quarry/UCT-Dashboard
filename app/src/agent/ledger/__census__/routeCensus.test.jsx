@@ -7,14 +7,18 @@
 // (the busy drop — a second request in the same tick — cannot come through the panel, which disables itself first: it is
 //  pinned at the hook, hookEntries.test.jsx)
 // The whole-suite shadow run (UCT_TEST_LEDGER=shadow, shadowSetup.js) extends the same checks to every corpus.
-import { describe, it, expect, afterEach } from 'vitest'
-import { fireEvent, screen, cleanup } from '@testing-library/react'
+import { describe, it, expect, afterEach, afterAll } from 'vitest'
+import { cleanup } from '@testing-library/react'
 import { setupPanel, ONE, TWO } from '../../testing/panelHarness'
 import { _setLedgerTestMode } from '../flag'
 import { ledgerCensus, _resetLedger } from '../ledger'
 import { schemaProblems } from '../validate'
 
 afterEach(() => { cleanup(); _setLedgerTestMode(null); _resetLedger() })
+
+// the clock beside each line ("UCT Agent7:54 PM…"): two runs of one turn may straddle a minute (a slow, loaded run more often),
+// so it is normalised. No word boundary before it: the label runs straight into the digits (the 11-28 flake).
+const normaliseClock = (t) => String(t).replace(/\d{1,2}:\d{2}\s?[AP]M/g, '<time>')
 
 const tf = (label, timeframe = 'W') => (b) => ({ action: 'chart.setTimeframe', target: b.context.charts.find(c => c.label === label).ref, args: { timeframe } })
 
@@ -68,7 +72,7 @@ async function run(name, mode) {
   const p = setupPanel()
   const actions = await SCENARIOS[name](p)
   await p.idle()
-  const out = { transcript: p.transcript().replace(/\b\d{1,2}:\d{2}\s?[AP]M/g, '<time>'),   // the clock shown beside each line
+  const out = { transcript: normaliseClock(p.transcript()),   // the clock shown beside each line
     calls: wire(p.st.calls), records: p.st.calls.filter(c => c[1] === '/api/agent/record').map(c => c[2]), census: ledgerCensus(), actions }
   cleanup()
   _setLedgerTestMode(null)
@@ -76,13 +80,23 @@ async function run(name, mode) {
 }
 
 const seen = new Set()
+let ran = 0
+afterAll(() => {
+  // non-vacuity, order-free: checked once EVERY scenario has run (a filtered run checks nothing), never as a test reading others
+  if (ran !== Object.keys(SCENARIOS).length) return
+  for (const k of ['entry:send', 'entry:approve', 'entry:dismiss', 'entry:choice', 'fast', 'model', 'approved', 'undo', 'error']) expect(seen.has(k), k).toBe(true)
+})
+it('the clock normaliser covers a label running straight into the digits', () => {
+  expect(normaliseClock('UCT Agent7:54 PMHey · User12:03 AMswitch')).toBe('UCT Agent<time>Hey · User<time>switch')
+})
 describe('route census (S6): one row per member action, nothing skips the ledger, shadow = off', () => {
   for (const name of Object.keys(SCENARIOS)) {
     it(name, async () => {
+      ran += 1
       const off = await run(name, 'off')
       const sh = await run(name, 'shadow')
       expect(off.census.rows).toEqual([])                                     // off: no row at all
-      if (sh.transcript !== off.transcript && process.env.M1_DEBUG) { let i = 0; while (sh.transcript[i] === off.transcript[i]) i++; console.log('DIFF@', i, JSON.stringify(off.transcript.slice(i - 80, i + 200)), ' VS ', JSON.stringify(sh.transcript.slice(i - 80, i + 200))) }
+      if (sh.transcript !== off.transcript && globalThis.process?.env?.M1_DEBUG) { let i = 0; while (sh.transcript[i] === off.transcript[i]) i++; console.log('DIFF@', i, JSON.stringify(off.transcript.slice(i - 80, i + 200)), ' VS ', JSON.stringify(sh.transcript.slice(i - 80, i + 200))) }
       expect(sh.transcript).toBe(off.transcript)                              // F: what the member sees
       expect(sh.calls).toBe(off.calls)                                        // F: every request body, byte for byte
       const c = sh.census
@@ -114,7 +128,4 @@ describe('route census (S6): one row per member action, nothing skips the ledger
       if (name === 'answer') expect(c.rows[0].steps[0].outcome).toMatchObject({ outcome: 'done', cause: 'answered' })
     }, 60000)
   }
-  it('non-vacuity: the scenarios reach every entry and the core paths', () => {
-    for (const k of ['entry:send', 'entry:approve', 'entry:dismiss', 'entry:choice', 'fast', 'model', 'approved', 'undo', 'error']) expect(seen.has(k), k).toBe(true)
-  })
 })

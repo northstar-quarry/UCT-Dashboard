@@ -1,13 +1,13 @@
 // M1 PR1 — the ledger module: the frozen NOOP (S1), the flag (S9), rows and their census, step tags across clones (S7),
 // the closed schemas, the content-free statistics and the conversation switch.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { NOOP, ledgerFor, ledgerEntry, ledgerCensus, _resetLedger, exportRow, sigOf, _wordsOf } from './ledger'
+import { NOOP, ledgerFor, ledgerEntry, ledgerCensus, _resetLedger, sigOf, _wordsOf } from './ledger'
 import { _setLedgerTestMode, ledgerMode, LEDGER_KEY, ACCEPTED_MODES } from './flag'
 import { LEDGER_METHODS, STEP_TAG, projectDescribeForModel } from './types'
 import { OUTCOME_MAP } from './outcomes'
 import { statsOf } from './stats'
 import { schemaProblems } from './validate'
-import { compoundSeeds } from './seeds'
+import { compoundSeeds, followUpSeeds } from './seeds'
 import { planCompound, stepSpan } from '../compound'
 import { turnStart, turnEnd, _resetTurns } from '../trace'
 import * as client from '../agentClient'
@@ -208,6 +208,17 @@ describe('rows (shadow)', () => {
     expect(r.steps.map(s => [s.id, s.outcome?.outcome, s.outcome?.cause])).toEqual([
       ['s1', 'refused', 'rail'], ['s2', 'refused', 'failed'], ['s3', 'done', 'noop'], ['s4', 'refused', 'dependency'], ['s5', 'asked', 'card']])
   })
+  it('taken-back (worker C): a step that ran and was taken back ends refused/taken-back, never done', () => {
+    L().open('send', 'change SPY to 1h and then change it to QQQZ')
+    L().seed([{ kind: 'write', span: null, spanSource: 'rewrite' }, { kind: 'write', span: null, spanSource: 'rewrite' }])
+    L().enter('s1'); L().onRecord({ outcomeData: { kind: 'applied' } })
+    L().enter('s2'); L().onRecord({ outcomeData: { kind: 'refused' } })
+    L().assign('s1', 'taken-back')
+    const r = L().close()
+    expect(r.steps[0].outcome).toMatchObject({ outcome: 'refused', cause: 'taken-back' })
+    expect(schemaProblems(r)).toEqual([])
+    expect(schemaProblems(statsOf(r), 'stats')).toEqual([])
+  })
   it('note() takes the closed NOTE_KINDS enum only (P3)', () => {
     L().open('send', 'x')
     L().note('too-many-parts'); L().note('applied'); L().note('add rsi to NVDA')
@@ -278,6 +289,29 @@ describe('rows (shadow)', () => {
   it('a row with no verification sends no verify block (master-shaped stats)', () => {
     L().open('send', 'x'); const r = L().close()
     expect('verify' in statsOf(r)).toBe(false)
+  })
+  it('rev 4 (worker B): seed keeps the automatic whole step as the parent; enter(null) returns to it; a bare parent takes the worst child', () => {
+    L().open('send', 'save it and add it to both charts')
+    const op = { action: 'indicator.saveDraft', target: 'd1', args: {} }
+    L().tag([op], null)                                                     // the whole-message step, before anything was said
+    const [a, b] = L().seed(followUpSeeds([{ action: 'indicator.add' }, { action: 'indicator.add' }], { parent: 's1', dependsOn: (i) => (i ? [{ step: 's2', field: 'done' }, { step: 'bad', field: 'x' }] : []) }))
+    expect([a, b]).toEqual(['s2', 's3'])
+    L().enter(a); L().onRecord({ outcomeData: { kind: 'applied' } })
+    L().enter(b); L().onRecord({ outcomeData: { kind: 'refused-excluded' } })
+    L().enter(null); L().onPush({ role: 'receipt' })                        // the held receipt: the request's as a whole
+    const r = L().close()
+    expect(r.steps.map(s => [s.id, s.parent ?? null, s.outcome?.outcome, s.outcome?.cause])).toEqual([
+      ['s1', null, 'done', 'applied'], ['s2', 's1', 'done', 'applied'], ['s3', 's1', 'refused', 'excluded']])
+    expect(r.steps[2].depends_on).toEqual([{ step: 's2', field: 'done' }])
+    expect(schemaProblems(r)).toEqual([])
+    L().open('send', 'two steps')
+    L().tag([{ action: 'x.y', target: 't', args: {} }], null)
+    L().seed([{ kind: 'write', span: null, spanSource: 'derived' }, { kind: 'write', span: null, spanSource: 'derived' }])
+    L().enter('s2'); L().onRecord({ outcomeData: { kind: 'applied' } })
+    L().enter('s3'); L().onRecord({ outcomeData: { kind: 'failed' } })
+    const r2 = L().close()
+    expect(r2.steps[0]).toMatchObject({ id: 's1', outcome: { outcome: 'refused', cause: 'failed', kinds: [] } })   // the worst child
+    expect(r2.steps.slice(1).every(s => s.parent === 's1')).toBe(true)
   })
   it('stubs for PR2a–PR4 return null / undefined', () => {
     L().open('send', 'x')

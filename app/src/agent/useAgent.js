@@ -55,7 +55,7 @@ import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutpu
 // `L()`. Off (the default) it is the frozen NOOP: nothing is read, written, tagged or sent (ledger/offIdentity.test.jsx).
 // The hook list is frozen by PR1 (C:/w/M1-HOOKS.md; the hook census reads it from this file's AST).
 import { ledgerFor, ledgerEntry } from './ledger/ledger'
-import { compoundSeeds, stepPlanSeeds, followUpSeeds, notDoneSeeds } from './ledger/seeds'
+import { compoundSeeds, stepPlanSeeds, followUpSeeds, notDoneSeeds, wholeSeeds } from './ledger/seeds'
 import { buildContext, refreshContext, manifestFor, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 // the widget's own filter chips are not set from the Agent here (open owner decision); the member is pointed at the control itself
@@ -73,7 +73,7 @@ import { endForNewRequest } from './guide/guideStore'
 import { createMemory, tickersOfAnswer, MEMORY_TTL_MS } from './memory'
 import { resolveReference, subjectTarget, pluralTarget, retargetCorrection } from './references'
 import { resolveFollowUp, resolvePicked } from './conversation'
-import { planCompound, resolveStep, chartsShowing, MAX_STEP_OPS, workspaceConflict, workspaceQuestion, workspaceSteps, WORKSPACE_CHOICES } from './compound'
+import { planCompound, resolveStep, chartsShowing, MAX_STEP_OPS, workspaceConflict, workspaceQuestion, workspaceSteps, WORKSPACE_CHOICES, CLAUSE_SEP } from './compound'
 import { screenDuplicateAdds, wantsCopy } from './duplicates'
 import { nl1Enabled, exactLane, buildNl1Request, correctionPlan, preflightFindings, repairDropped, repairDroppedLines, repairedDisposition, withoutWordingApprovals } from './nl1/interpreter'
 import { NL1_MAX_NEED } from './nl1/selection'
@@ -2002,9 +2002,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const held = out?.held || null                    // a Save's receipt waiting to lead its chart add
     const steps = out?.followUps || []
     const fuOuter = L().current()
-    const fuIds = L().seed(followUpSeeds(steps))
+    const fuIds = L().seed(followUpSeeds(steps, { parent: fuOuter }))
     for (let si = 0; si < steps.length; si++) {
       L().enter(fuIds?.[si] ?? null)
+      L().canRun(fuIds?.[si] ?? null)
       const { awaitDefinition, ...op } = steps[si]
       if (awaitDefinition && !(await definitionListed(awaitDefinition))) {
         const chart = (() => { try { return host.charts.read(String(op.target).replace(/^ixe:/, ''))?.label || 'that chart' } catch { return 'that chart' } })()
@@ -2047,7 +2048,6 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         record({ member, outcome: 'excluded chart skipped', outcomeData: { kind: 'refused-excluded', actions: [one.action] }, telemetry: { path: 'followup', refused: true, voice } })
         continue
       }
-      L().canRun(fuIds?.[si] ?? null)
       traceStart('followup:apply')
       const pickBefore = railPickedRef.current
       if (pinnedPick) railPickedRef.current = new Set([...(pickBefore || []), pinnedPick])
@@ -2612,13 +2612,25 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const fallBack = async () => {
       mark('nlm1:whole-fallback', String(done))
       const fresh = undoRef.current.map(e => e.id).filter(id => !idsAtStart.includes(id))
-      if (!fresh.length) { memoryRef.current.restoreReferents(referentsAtStart); return { fallback: true, rolledBack: 0 } }
+      if (!fresh.length) {
+        memoryRef.current.restoreReferents(referentsAtStart)
+        const wholeIds = L().seed(wholeSeeds())                  // M1: the planner reads the request whole next
+        L().enter(wholeIds?.[0] ?? null)
+        return { fallback: true, rolledBack: 0 }
+      }
       // #806 LOW-1: the request's own entries are taken back as ONE group (newest first, each through its own exact Undo
       // and checks; one receipt) — never entry by entry through the plain Undo, which already takes the whole request
       // and then said "nothing of mine to undo" for the rest
       const ok = fresh.length === 1 ? await doUndoOne(fresh[0], { member: null, voice }) : await undoIds(fresh, { member: null, voice, what: 'from the steps I had started' })
       const left = fresh.filter(id => undoRef.current.some(e => e.id === id))
-      if (ok && !left.length && lastUndoRef.current !== 'unsaved') { memoryRef.current.restoreReferents(referentsAtStart); return { fallback: true, rolledBack: fresh.length } }
+      if (ok && !left.length && lastUndoRef.current !== 'unsaved') {
+        memoryRef.current.restoreReferents(referentsAtStart)
+        // M1: the steps that ran are TAKEN BACK (the board is as it was) — never done; the planner reads the request whole next
+        for (const sid of (stepIds || []).slice(0, done)) L().assign(sid, 'taken-back')
+        const wholeIds = L().seed(wholeSeeds())
+        L().enter(wholeIds?.[0] ?? null)
+        return { fallback: true, rolledBack: fresh.length }
+      }
       // the take-back did not fully go through: the board is NOT as the member left it, so the planner is never asked
       // to plan over it — said plainly, and nothing else runs
       const text = left.length
@@ -3614,7 +3626,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // ⭐ W2 audit (live 2026-11-04: "…to weekly and email me a screenshot of it" said only the weekly receipt): the parts
       // of THIS request no planned action covers are said after whatever runs — fixed sentences (notDone.js), never prose
       notDoneRef.current = [...repairLines, ...((env.ops || []).length ? notDoneLines(`${askedFor || ''} ${text}`, { actions: env.ops.map(o => o?.action) }) : [])]
-      L().remainder({ ops: env.ops || [] })
+      L().remainder({ ops: env.ops || [], sep: CLAUSE_SEP, read: (t) => readStepRef.current({ text: t, kind: 'fast' }, null) })
       // ⛔ hotfix 2026-11-03 (live: "Put SPY, QQQ, NVDA, and TSLA on four charts…" planned as four TABS of the one chart,
       // overwriting its ticker): a plan that adds chart tabs when the member never said "tab" is a stand-in for what was
       // asked — nothing runs, said plainly (the member can ask for tabs, or for the charts again)
