@@ -6,7 +6,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { cleanup, fireEvent, screen } from '@testing-library/react'
 import { setupPanel, ONE } from '../../testing/panelHarness'
 import { _setLedgerTestMode } from '../flag'
-import { ledgerCensus, _resetLedger } from '../ledger'
+import { ledgerCensus, _resetLedger, ledgerFor } from '../ledger'
 import { schemaProblems } from '../validate'
 
 afterEach(() => { cleanup(); _setLedgerTestMode(null); _resetLedger() })
@@ -91,5 +91,28 @@ describe('a system line at mount is a closed row of its own (entry notice), neve
       }
       cleanup(); _setLedgerTestMode(null)
     }
+  }, 30000)
+})
+
+// (follow-up, AUDIT) the census counts open rows AFTER the unmount (shadowSetup: the next beforeEach / afterAll). A panel that
+// unmounted mid-turn is NOT counted (H27 closed its row); a row nothing ever closes IS — the positive control.
+describe('open rows are counted after the unmount, and a real never-closed row is still caught', () => {
+  it('unmounted mid-turn → not open; a row with no owner to close it → open (counted)', async () => {
+    _resetLedger(); _setLedgerTestMode('shadow')
+    const p = setupPanel()
+    const inner = globalThis.fetch
+    globalThis.fetch = async (url, init) => (url === '/api/agent/turn' ? new Promise(() => {}) : inner(url, init))   // never answers
+    p.mount(...ONE('QQQ'))
+    const box = screen.getByLabelText('Message UCT Agent')
+    fireEvent.change(box, { target: { value: 'could you tell me something about this chart please' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    await settle()
+    expect(ledgerCensus().open).toBe(true)                // before the unmount: the turn is running
+    cleanup()
+    expect(ledgerCensus().open).toBe(false)               // after it: closed as abandoned — the census does not count it
+    // the positive control: a row opened where no panel can close or abandon it (the default owner) stays open → counted
+    ledgerFor(null).open('send', 'a request nothing closes')
+    cleanup()
+    expect(ledgerCensus().open).toBe(true)
   }, 30000)
 })
