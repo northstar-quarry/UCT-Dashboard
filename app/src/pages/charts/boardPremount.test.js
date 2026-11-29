@@ -45,12 +45,11 @@ describe('createPremountScheduler', () => {
     s.stop()
   })
 
-  it('PM6 (red first) server pressure backs off exponentially, capped; a page with requests out waits', async () => {
+  it('PM6 (red first) server pressure backs off exponentially, capped; then the step runs', async () => {
     vi.useFakeTimers()
-    let shedding = true   // a 429 / 503 seen within the window at every look while true
-    let out = 0
+    let shedding = true   // a 429 seen within the window at every look while true
     const step = vi.fn(() => true)
-    const s = createPremountScheduler({ step, idle: idleNow, pressureAge: () => (shedding ? 0 : PRESSURE_WINDOW_MS + 1), inflight: () => out })
+    const s = createPremountScheduler({ step, idle: idleNow, pressureAge: () => (shedding ? 0 : PRESSURE_WINDOW_MS + 1) })
     await vi.advanceTimersByTimeAsync(PREMOUNT_QUIET_MS + 10)
     expect(step, 'a step under server pressure').not.toHaveBeenCalled()
     expect(s.state().backoff).toBe(PRESSURE_BACKOFF_MS)
@@ -59,15 +58,10 @@ describe('createPremountScheduler', () => {
     for (let i = 0; i < 12; i++) await vi.advanceTimersByTimeAsync(s.state().backoff + 10)
     expect(s.state().backoff, 'the back-off is not capped').toBe(PRESSURE_BACKOFF_MAX_MS)
     expect(step).not.toHaveBeenCalled()
-    // the pressure ages out; now the page has requests in flight
+    // the pressure ages out
     shedding = false
-    out = 2
     await vi.advanceTimersByTimeAsync(PRESSURE_BACKOFF_MAX_MS + 10)
-    expect(step, 'a step while requests are in flight').not.toHaveBeenCalled()
-    expect(s.state().deferredBusy).toBeGreaterThan(0)
-    out = 0
-    await vi.advanceTimersByTimeAsync(PREMOUNT_BUSY_RETRY_MS + 10)
-    expect(step, 'NON-VACUITY: no pressure, nothing in flight: the step runs').toHaveBeenCalledTimes(1)
+    expect(step, 'NON-VACUITY: no pressure: the step runs').toHaveBeenCalledTimes(1)
     expect(s.state().backoff, 'the back-off did not reset').toBe(0)
     s.stop()
   })
@@ -123,5 +117,15 @@ describe('premountChartKeys', () => {
     expect(r.unknown, 'an extra-group tab was guessed').toBe(1)
     expect(r.keys).toEqual([])
   })
-})
 
+  // ⭐ (2026-11-28, A/B 46199740407: no board was pre-mounted before the member's first tab press in 32 of 32 tab runs)
+  it('PM17 (red first) requests in flight on the page (a watchlist row, a live tail, a history page) do not hold the step', async () => {
+    vi.useFakeTimers()
+    const step = vi.fn(() => true)
+    const s = createPremountScheduler({ step, idle: idleNow, inflight: () => 3 })
+    await vi.advanceTimersByTimeAsync(PREMOUNT_QUIET_MS + 10)
+    expect(step, 'the step waited on requests that are not the board in front loading').toHaveBeenCalledTimes(1)
+    expect(s.state().deferredBusy).toBe(0)
+    s.stop()
+  })
+})
