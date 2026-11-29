@@ -184,19 +184,24 @@ describe('equal to a full derive over random append / prepend / patch / rescale 
       let lo = 3000, hi = 3600
       const factor = new Map()   // row index -> price factor (a split applied to it)
       const patch = new Map()    // row index -> close moved by
+      const range = new Map()    // row index -> high raised / low lowered by (a wider or narrower bar: the next one's inside-bar status moves)
       const make = () => rows(lo, hi, (i) => factor.get(i) ?? 1).map((b, k) => {
         const d = patch.get(lo + k)
-        return d ? { ...b, c: Math.round((b.c + d) * 100) / 100 } : b
+        const w = range.get(lo + k)
+        let out = d ? { ...b, c: Math.round((b.c + d) * 100) / 100 } : b
+        if (w) out = { ...out, h: out.h + w, l: out.l - w }
+        return out
       })
       let prev = null
       for (let step = 0; step < 40; step++) {
-        const op = Math.floor(rand() * 6)
+        const op = Math.floor(rand() * 7)
         if (op === 0) hi += 1 + Math.floor(rand() * 3)                                  // append
         else if (op === 1) lo = Math.max(0, lo - 1 - Math.floor(rand() * 400))         // prepend
         else if (op === 2) patch.set(hi - 1, Math.round((rand() - 0.5) * 300) / 100)   // the forming bar moves
         else if (op === 3) patch.set(lo + Math.floor(rand() * (hi - lo)), 0.01)         // a row in the middle corrected
+        else if (op === 6) range.set(lo + Math.floor(rand() * (hi - lo)), Math.floor(rand() * 2) ? 5 : -0.5)   // a row's range widened / narrowed
         else if (op === 4) { const cut = lo + Math.floor(rand() * (hi - lo)); for (let i = 0; i < cut; i++) factor.set(i, 0.25) }  // a split
-        else lo = Math.min(hi - 30, lo + Math.floor(rand() * 200))                      // re-cut
+        else if (op === 5) lo = Math.min(hi - 30, lo + Math.floor(rand() * 200))       // re-cut
         const bars = make()
         const got = deriveAll(bars, r)
         expectExact(got, fullDerive(bars, r))
@@ -205,4 +210,44 @@ describe('equal to a full derive over random append / prepend / patch / rescale 
       }
     })
   }
+})
+
+// computeHVC's deque moved to typed arrays (no object per bar): the SET it returns is the one the object deque returned
+function oracleHVC(bars) {
+  const hvcSet = new Set()
+  const lb = Math.min(252, bars.length - 1)
+  const startIdx = Math.max(20, lb)
+  if (startIdx >= bars.length) return hvcSet
+  const deque = []
+  for (let i = 0; i < startIdx; i++) {
+    const vol = bars[i].v || 0
+    while (deque.length && deque[deque.length - 1].vol <= vol) deque.pop()
+    deque.push({ idx: i, vol })
+  }
+  for (let i = startIdx; i < bars.length; i++) {
+    const windowStart = Math.max(0, i - lb)
+    while (deque.length && deque[0].idx < windowStart) deque.shift()
+    const vol = bars[i].v || 0
+    if (deque.length && vol > deque[0].vol) hvcSet.add(bars[i].t)
+    while (deque.length && deque[deque.length - 1].vol <= vol) deque.pop()
+    deque.push({ idx: i, vol })
+  }
+  return hvcSet
+}
+describe('computeHVC without an object per bar', () => {
+  it('returns exactly the set the object deque returned', () => {
+    let seed = 99
+    const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32 }
+    for (const n of [5, 21, 22, 253, 254, 600, 3000]) {
+      for (const shape of ['random', 'rising', 'falling', 'flat', 'spiky', 'saw']) {
+        const bars = Array.from({ length: n }, (_, i) => ({
+          t: 1_500_000_000 + i * DAY,
+          v: shape === 'random' ? Math.floor(rand() * 1e6) : shape === 'rising' ? i * 10 : shape === 'falling' ? (n - i) * 10
+            : shape === 'flat' ? 500 : shape === 'saw' ? (i % 253 === 0 ? 1e9 : (i % 253) * 10)   // the window's OLDEST bar is its max: the edge
+            : (i % 97 === 0 ? 1e7 : Math.floor(rand() * 1000)),
+        }))
+        expect([...computeHVC(bars)], `${shape} ${n}`).toEqual([...oracleHVC(bars)])
+      }
+    }
+  })
 })
