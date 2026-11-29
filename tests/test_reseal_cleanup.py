@@ -8,6 +8,8 @@ the derived 15m equals a fresh derivation; seals go back. A stubbed vendor that 
 """
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from api.services import bars_fetch
@@ -54,6 +56,7 @@ def world(env, monkeypatch):
     sq, vendor = env
     rc._reset_for_tests()
     monkeypatch.setattr(rb, "_take", lambda: None)
+    monkeypatch.setattr(rb, "RESEAL_STATE_VALID_FROM", time.time() + 10 ** 9)   # the fixture's row is the BAD run's
     mins = {}
     for day in (D1, D2):
         mins.update(_minutes(day, thin=True))
@@ -257,6 +260,7 @@ def test_a_replace_only_series_gets_its_5m_seal_back(env, monkeypatch):
     sq, vendor = env
     rc._reset_for_tests()
     monkeypatch.setattr(rb, "_take", lambda: None)
+    monkeypatch.setattr(rb, "RESEAL_STATE_VALID_FROM", time.time() + 10 ** 9)   # the fixture's row is the BAD run's
     mins = {}
     for day in (D1, D2):
         mins.update(_minutes(day, thin=False))               # liquid: every bucket held, a single store gap
@@ -363,3 +367,63 @@ def test_LOW_a_resume_re_applies_the_replacements_too(world, monkeypatch):
     assert _rows(sq) == want and _rows(sq, "15") == _fresh_from_store(sq, "15", "5")
     st = sq._conn().execute("SELECT status FROM reseal_cleanup_state WHERE sym='THIN'").fetchone()
     assert st[0] == "cleaned"
+
+
+def test_plan_all_VERIFIES_the_done_series_read_only(world):
+    """`plan(all_series=True)`, the post-run verification: it re-reads the DONE series (the default plan skips them and
+    proves nothing), writes nothing, and after a clean run finds no artifact and no derived mismatch."""
+    sq, *_ = world
+    fifteen = [{"t": int(r[0]), "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]} for r in sq.get_bars("THIN", "15", 10 ** 6)]
+    for tf in ("30", "60"):
+        sq.put_bars("THIN", tf, bars_fetch._resample_derived(tf, fifteen))
+    before = rc.plan(all_series=True)["totals"]
+    assert before["with_artifacts"] == 1
+    rc.run()
+    assert rc.plan()["totals"]["series"] == 0                 # the default skips the done series
+    snap = {tf: _rows(sq, tf) for tf in ("5", "15", "30", "60")}
+    p = rc.plan(all_series=True)
+    assert {tf: _rows(sq, tf) for tf in ("5", "15", "30", "60")} == snap   # read-only
+    t = p["totals"]
+    assert t["series"] == 1 and t["failed"] == 0
+    assert t["with_artifacts"] == 0 and t["replace"] == 0 and t["delete"] == 0
+    assert t["derived_mismatch"] == 0 and p["series"][0]["derived"] == {"15": 0, "30": 0, "60": 0}
+
+
+def test_plan_all_counts_a_derived_row_that_is_not_a_fresh_derivation(world):
+    """The derived check can FAIL: one stored 30m row changed, and one stored 60m row with no base, are counted."""
+    sq, *_ = world
+    fifteen = [{"t": int(r[0]), "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]} for r in sq.get_bars("THIN", "15", 10 ** 6)]
+    for tf in ("30", "60"):
+        sq.put_bars("THIN", tf, bars_fetch._resample_derived(tf, fifteen))
+    rc.run()
+    t30 = sorted(_rows(sq, "30"))[3]
+    o, h, l, c, v = _rows(sq, "30")[t30]
+    sq.put_bars("THIN", "30", [{"t": t30, "o": o, "h": h + 5.0, "l": l, "c": c, "v": v}])
+    t60 = _ts(3, 0, day=D2)                                   # pre-market: no 15m base there
+    assert t60 not in _rows(sq, "60") and not any(t60 <= t < t60 + 3600 for t in _rows(sq, "15"))
+    sq.put_bars("THIN", "60", [{"t": t60, "o": 9.0, "h": 9.0, "l": 9.0, "c": 9.0, "v": 9}])
+    p = rc.plan(all_series=True)
+    assert p["series"][0]["derived"] == {"15": 0, "30": 1, "60": 1} and p["totals"]["with_derived_mismatch"] == 1
+
+
+def test_b_start_refuses_once_a_post_cutoff_backfill_row_exists_and_the_plan_stays_allowed(world, monkeypatch):
+    """The cleanup can never revert fresh backfill seals: with a backfill row recorded after the aligned read, start()
+    and run() refuse before any read or write; the read-only plan (all_series too) still runs."""
+    sq, *_ = world
+    reads = []
+    real = rc._raw_range
+    monkeypatch.setattr(rc, "_raw_range", lambda *a: reads.append(a) or real(*a))
+    monkeypatch.setattr(rb, "RESEAL_STATE_VALID_FROM", 0.0)             # the fixture's row is now a FRESH one
+    before = _rows(sq)
+    assert "after the aligned read" in rc.start()["refused"]
+    assert "after the aligned read" in rc.run()["refused"]
+    assert reads == [] and _rows(sq) == before
+    assert rc.plan(all_series=True)["totals"]["series"] == 1 and _rows(sq) == before
+
+
+def test_b_start_refuses_once_every_target_is_done(world, monkeypatch):
+    sq, *_ = world
+    rc.run()
+    started = []
+    monkeypatch.setattr(rc.threading, "Thread", lambda *a, **k: started.append(k) or type("T", (), {"start": lambda s: None})())
+    assert "complete" in rc.start()["refused"] and started == []
