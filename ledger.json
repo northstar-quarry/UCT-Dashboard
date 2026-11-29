@@ -14640,6 +14640,36 @@
     "FMST",
     "COCP"
    ]
+  },
+  {
+   "id": "cloud/46209078355-1/COV-def-dd-arrows",
+   "at": "2026-11-29T01:00:25+00:00",
+   "source": "cloud",
+   "tickers": [
+    "LMNR",
+    "HYPD",
+    "DCM",
+    "TDWD",
+    "HXHX",
+    "GGR",
+    "COE",
+    "CIRC",
+    "CNOBP",
+    "ANTX",
+    "MDCX",
+    "CABR",
+    "YFOR"
+   ]
+  },
+  {
+   "id": "cloud/46209078355-1/COV-def-tabs",
+   "at": "2026-11-29T01:00:25+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PBAM",
+    "BLNE",
+    "ATCX"
+   ]
   }
  ]
 }
