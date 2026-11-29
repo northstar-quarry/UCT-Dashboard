@@ -130,7 +130,10 @@ export function createBarStore(o = {}) {
         try { network.lakeSeed?.(key, { awaited }) } catch { /* paint only */ }
       })
       a.stops.push(persist.attach(key))
-      a.stops.push(live.attach(key, { session }))
+      // the live feed is attached in the first subscriber's session; `retune` re-attaches it when the key's only
+      // subscriber changes session (a chart's Extended / Regular hours press)
+      a.live = { off: live.attach(key, { session }), session }
+      a.stops.push(() => { try { a.live?.off?.() } catch { /* ignore */ } a.live = null })
       // P3-S2b: a live gap (reducer.liveGapStart) asks the server NOW — once per gap; the answer
       // clears it. (The network keeps ≤ 1 request per key; a kick joins one in flight.)
       let gapSeen = null
@@ -142,19 +145,45 @@ export function createBarStore(o = {}) {
       _statusLoop()
       _minuteFeedOnce()
     }
-    a.stops.push(network.start(key, { session, priority, depth }))
+    // this subscriber's network ref (refcounted inside), its own: a `retune` swaps it, the unsubscribe stops it
+    let net = network.start(key, { session, priority, depth })
+    let cur = session
     a.n++
     let done = false
-    return () => {
+    const stop = () => {
       if (done) return
       done = true
-      a.stops.pop()?.()   // this subscriber's network ref (refcounted inside)
+      try { net?.() } catch { /* ignore */ }
+      net = null
       if (--a.n > 0) return
       for (const f of a.stops.splice(0).reverse()) { try { f?.() } catch { /* ignore */ } }
       active.delete(key)
       registry.release(key)
       if (!active.size && statusTimer != null) { clearTimer(statusTimer); statusTimer = null }
     }
+    /**
+     * ⭐ (2026-11-28, chart-speed interactions lane, the Extended / Regular hours press: 69-106 ms) THE SAME KEY IN
+     * ANOTHER SESSION IS NOT A NEW KEY. Most intraday timeframes hold both sessions under ONE key (types.keyOf: only 60m
+     * on the clock grid differs), so a session press used to unsubscribe and resubscribe the same key: the last
+     * subscriber's stop tore its life cycle down (registry release, persist, live feed, network) and the new subscribe
+     * started it again in the press (hydrate: the mem record decoded and reduced again, ~30% of the press, plus an
+     * IndexedDB read and a new request). `retune` changes only what the session changes: this subscriber's network
+     * ref (the request asks the new session at once, as the restart did: kick, aborting one in flight), and the live
+     * feed when this is the key's only subscriber (it streams in the first subscriber's session, as before).
+     */
+    stop.retune = ({ session: next = cur } = {}) => {
+      if (done || next === cur) return
+      const n = network.start(key, { session: next, priority, depth })
+      try { net?.() } catch { /* ignore */ }
+      net = n
+      cur = next
+      if (a.n === 1 && a.live && a.live.session !== next) {
+        try { a.live.off?.() } catch { /* ignore */ }
+        a.live = { off: live.attach(key, { session: next }), session: next }
+      }
+      try { network.kick(key, { abort: true }) } catch { /* not started */ }
+    }
+    return stop
   }
 
   const api = {
@@ -165,7 +194,10 @@ export function createBarStore(o = {}) {
       const off = registry.subscribe(key, cb, { wake: opts?.wake === 'base' ? 'base' : 'all' })
       const stop = _start(key, opts)
       let done = false
-      return () => { if (done) return; done = true; off(); stop() }
+      const unsub = () => { if (done) return; done = true; off(); stop() }
+      /** The same subscription in another session (`{ session }`): see `_start`'s retune. */
+      unsub.retune = (o) => { if (!done) stop.retune(o) }
+      return unsub
     },
     getSnapshot: (key) => registry.getSnapshot(key),
     /** Does a chart hold `key` right now (a subscriber with a life cycle: its own stream and its own requests)? */
