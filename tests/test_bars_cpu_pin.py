@@ -256,3 +256,47 @@ def test_a_promotion_turns_the_pin_thread_level_before_the_leaders_work(monkeypa
     monkeypatch.setattr(bam, "_start_background_work", lambda: order.append("work"))
     bam._promoted_background_work()
     assert order == ["role:leader", "bg", "work"]
+
+
+def test_promotion_remasks_every_non_serving_thread(box, monkeypatch):
+    """Pools started while a follower (process-level: the serving CPU's mask) must leave the serving CPU when the
+    process becomes the leader; the loop thread and the anyio request workers stay."""
+    real_listdir = os.listdir
+    monkeypatch.setattr(pin.os, "listdir", lambda p: ["11", "12", "13"] if p == "/proc/self/task" else real_listdir(p))
+    monkeypatch.setattr(pin, "_serving_tids", lambda: {11})
+    st = pin.claim_serving(box["dir"])
+    pin.settle_role("follower")
+    box["calls"].clear()
+    pin.settle_role("leader")
+    moved = {c[1]: c[2] for c in box["calls"]}
+    assert set(moved) == {12, 13} and all(v == set(st["background"]) for v in moved.values())
+    assert st["cpu"] not in st["background"]
+    box["calls"].clear()
+    pin.settle_role("leader")                                # already thread-level: nothing moves again
+    assert box["calls"] == []
+
+
+def test_the_serving_threads_are_the_loop_and_anyio_workers():
+    import threading as th
+    ev = th.Event()
+    t = th.Thread(target=ev.wait, name="AnyIO worker thread", daemon=True)
+    other = th.Thread(target=ev.wait, name="barsan-warm_0", daemon=True)
+    t.start()
+    other.start()
+    try:
+        tids = pin._serving_tids()
+        assert th.main_thread().native_id in tids and t.native_id in tids and other.native_id not in tids
+    finally:
+        ev.set()
+
+
+def test_the_promote_watch_settles_the_pin_before_anything_else_of_the_leader():
+    import ast
+    import inspect
+    from api.services import bars_api_roles
+    src = inspect.getsource(bars_api_roles.start_follower_services)
+    body = ast.dump(ast.parse(src.strip() and __import__("textwrap").dedent(src)))
+    i_role = body.index("value=Constant(value='leader')")
+    i_settle = body.index("attr='settle_role'")
+    i_view = body.index("attr='install_view'", i_role)
+    assert i_role < i_settle < i_view, "settle_role('leader') right after _role = 'leader', before the leader's steps"

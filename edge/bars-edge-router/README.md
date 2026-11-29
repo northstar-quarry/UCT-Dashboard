@@ -49,10 +49,32 @@ route). Fixing them is a routing change and must not ride along with an
 entitlement change — do it in its own controlled step, after shadow mode proves
 the entitlement signal is reliable.
 
-Also latent: the regex matches `/api/bars-history/...`, but the **route** does
-not (`/api/bars-` is not `/api/bars/`), so history never reaches this Worker.
-Widening the route would silently activate that branch and put the edge in front
-of the cached historical surfaces. Don't.
+⚰️ This said the regex's latent `/api/bars-history/...` branch must never be activated by a route. Since
+2026-11-29 the route EXISTS (`uctintelligence.com/api/bars-history/*`) and the path has its OWN branch,
+checked before that regex: `bars_history.js`, below. The regex branch is no longer reachable for it.
+
+## Deep sealed history: `/api/bars-history/*` (bars_history.js, 2026-11-29)
+
+**Why.** The web pod answers a sealed history `public, max-age=31536000, immutable` and the zone caches it.
+A cache HIT never reached the origin's gate: measured 2026-11-29, an ANONYMOUS
+`GET /api/bars-history/MSFT?tf=D&bars=12500&d=2026-11-27` answered 200, `cf-cache-status: HIT`, 195,794
+bytes, no cookie. Every history a member had filled was readable by anyone.
+
+**Now.** Only an ENTITLED read (valid member edge cookie, or valid render/service header) is sent to the
+zone's cache: the same URL, the same cache key, the same origin on a miss, so the member hit rate is
+unchanged (`X-Bars-Edge: history-cache`). Everything else (anonymous, an expired or forged token, a bearer
+the edge cannot verify, any non-read) goes to the origin with `cache: "no-store"` (`X-Bars-Edge:
+history-origin`): the origin's own gate answers it, so a member whose edge cookie has lapsed is still served
+from the session (uncached), never refused. Any other hostname (workers.dev) is answered 404.
+
+The edge cookie gains a sixth path, `/api/bars-history` (`api/chart_edge_token.py`
+`BARS_HISTORY_COOKIE_PATH`); the history pre-warm sweep and the renderers send a service edge token there.
+
+**Turn-on order (owner):** (1) deploy web (the cookie path, the sweep's token; harmless alone), (2) wait
+one `/api/auth/me` re-mint (15 min) so members hold the new cookie, (3) `npx wrangler@4.166.0 deploy` from
+here (adds the route). Verify: anonymous `curl` of a filled sealed URL answers the origin's 401 (no longer
+HIT); a signed-in member's read still shows `cf-cache-status: HIT`. **Undo:** `wrangler rollback` to the
+previous version (the route goes with it) or delete the route in the dashboard: everything is as before.
 
 ## Deep intraday history: `/api/hist/*` (history.js, not live until its route and bucket exist)
 
@@ -218,3 +240,30 @@ both.** A renderer that is denied does not error: it drops every chart that fail
 its judge and ships the letter WITHOUT it — which is how the wire lost every
 chart 2026-09-14..25 when the web pod's `/api/bars` gate landed, unnoticed for
 ten drafts.
+
+## The split tail (tail.js `readSplit` + tail_split.js, 2026-11-29; OFF until `TAIL_SPLIT=1`)
+
+**Why.** The whole-answer copy lives 3-5 s because its forming bar moves, so 49% of member reads found it expired and
+paid a full tier read (cloud rig 2026-11-28/29: p50 78.9 ms, p100 813 ms). Nearly all of an answer is CLOSED bars,
+final until `history_rev` changes (`docs/architecture/bar-contract.md`).
+
+**How.** The tier answers two new internal parameters (`api/services/bars_tail_split.py`; no client can send them):
+`split=1` (the full answer + `complete_t`, the row whose bucket ends at `complete_through`) and `after=<t>` (the full
+answer computed as always, minus its rows at or before `t`, plus `window_start`/`window_len`). The gateway keeps each
+path's CLOSED half in this data center's Cache API (6 h; it is validated, never trusted, so age cannot make it wrong),
+asks the shared copy for the TAIL half only, and stitches. `stitch` refuses unless the result is provably the full
+answer (same `history_rev`/`adj_basis`/`cache_key`/grid/session, `complete_through` not backwards, the window's first
+row and length exact); a refusal reads the full answer. Members never get a split field or a stripped half.
+`X-Bars-Edge: tail-stitch | tail-stitch-fill` (stitched), `tail-cache | tail-fill` (whole), as before otherwise.
+
+**Rails.** `tests/test_bars_tail_split.py` (the property over random instants, every close edge, overnight, D; writes
+`__fixtures__/tail_split.json`), `tail_split.test.mjs` (the JS copy against those cases), `tail_split_gateway.test.mjs`
+(through the routed Worker against a simulated tier: the member's answer IS the tier's at the copy's read instant, at
+every instant; one tail read per TTL per data center; a correction refuses; a stale or passed tail half is never used).
+
+**Intraday only** (review of #3161, M1): D/W/M never split, at the Worker (`SPLIT_TFS`) and at the tier, because W/M's
+newest periods are derived on read from the stored daily rows while their identity is W/M's own `history_rev`. The
+closed halves are keyed on the internal host (`bars-tail.internal`), so no zone request can match one.
+
+**Turn on (owner):** deploy bars-api (the tier params), then set the plain variable `TAIL_SPLIT=1` on the Worker.
+**Off:** `TAIL_SPLIT=0` (read on every request).

@@ -203,6 +203,10 @@ export function lakeSeriesFor(tf) {
   return null
 }
 
+/** (2026-11-28, NO_DATA) the deep earliest of `sym` at `tf` read in the page, as the go-to-date landing reads it (rig_dates
+ *  deepEarliest: D/W/M the sealed /api/bars-history, intraday the history lake's index): {sym, list, daily}. */
+export const deepEarliestJs = (sym, tf) => `(async()=>{const sym=${JSON.stringify(String(sym || ''))};if(!sym)return {sym:null,list:[]};const tf=${JSON.stringify(String(tf))};const series=${JSON.stringify(lakeSeriesFor(tf))};const list=[];let daily=null;try{if(tf==='D'||tf==='W'||tf==='M'){const want=12500;const r=await fetch('/api/bars-history/'+encodeURIComponent(sym)+'?tf='+tf+'&bars='+want+'&rig=deep',{credentials:'include',cache:'no-store'});let j=null;try{j=await r.json()}catch(e){j=null}const a=Array.isArray(j)?j:(j&&(j.bars||j.data||j.candles))||[];const x=a[0];daily={ok:r.ok,sealed:!!(j&&j.sealed===true),partial:!!(j&&j.partial),header:r.headers.get('X-Bars-History'),first:x?(x.t!=null?x.t:x.time):null,n:a.length,want}}else if(series){const enc='s-'+[...new TextEncoder().encode(sym.toUpperCase().replace(/-/g,'.'))].map((b)=>(b>=48&&b<=57)||(b>=65&&b<=90)?String.fromCharCode(b):'_'+b.toString(16).toUpperCase().padStart(2,'0')).join('');const r=await fetch('/api/hist/v1/index/'+enc+'.json?rig=deep',{credentials:'same-origin',cache:'no-store'});if(r.ok){const j=await r.json();const per=(j&&j.series&&j.series[series])||{};let lo=null;for(const e of Object.values(per)){if(!e||!Number.isFinite(e.first))continue;const f=Number.isFinite(e.from)?Math.max(e.first,e.from):e.first;if(lo==null||f<lo)lo=f}list.push({source:'lake',t:lo,exhausted:lo!=null})}else list.push({source:'lake',t:null,status:r.status})}}catch(e){list.push({source:'error',t:null,error:String(e).slice(0,80)})}return {sym,list,daily}})()`
+
 export function selfCheck() {
   const w = dateCoverOf('1/3/2006')
   const ok = (c, m) => { if (!c) throw new Error(`rig_dates self-check: ${m}`) }

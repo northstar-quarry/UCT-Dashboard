@@ -36,6 +36,7 @@ import { HIST_PREFIX, handleHistory } from "./history.js";
 import { LIVE1M_PREFIX, handleLive1m } from "./live1m.js";
 import { SEED_PREFIX_PATH, handleSeed } from "./seed.js";
 import { isStreamPath, handleStream } from "./stream.js";
+import { isBarsHistoryPath, handleBarsHistory } from "./bars_history.js";
 import { BARS_TIER_ORIGIN, readTail, TIER_FAILED, TIER_SHED_HEADER, isDeliberateTierShed } from "./tail.js";
 
 // One authority for the tier's address: the shared-tail entrypoint (tail.js) asks the same one.
@@ -415,6 +416,22 @@ export default {
     // The live streams (stream.js: chart bars, pushed list prices): to stream-edge for the canary, otherwise
     // untouched to web. A path reaches this Worker only once its Cloudflare route exists (README, owner step).
     if (isStreamPath(url.pathname)) return handleStream(request, env);
+    // Deep sealed history (bars_history.js, 2026-11-29): the zone's shared cache answers ONLY an entitled request;
+    // anything else reaches the origin's own gate with the cache bypassed. Checked BEFORE the /api/bars regex below,
+    // which would otherwise read `/api/bars-history/<sym>` as a chart read and send it to the tier.
+    if (isBarsHistoryPath(url.pathname)) {
+      return handleBarsHistory(request, {
+        classify: async (req) => {
+          const cls = await classifyRequest(req, env && env.CHART_EDGE_SECRET);
+          return cls === VALID || cls === SERVICE_VALID ? "entitled" : "not-entitled";
+        },
+        strip: (h) => {
+          const kept = stripEdgeCookie(h.get("cookie"));
+          if (kept === null) h.delete("cookie"); else h.set("cookie", kept);
+          h.delete(SERVICE_HEADER);
+        },
+      });
+    }
     const m = url.pathname.match(/^\/api\/bars(?:-history)?\/([^\/?#]+)/);
     if (!m) return fetch(request);
 

@@ -54,7 +54,7 @@ FC = ["--focus-check=1", "--human-type=1"]
 BOARDS = [("dd", "test-board"), ("tc", "tc2000-sw-board"), ("m1", "one-fifteen-board"), ("m5h1", "m5h1-board"),
           ("d30", "d30-board"), ("h4h2", "h4h2-board"), ("wm", "wm-board")]
 #: a pass's wall time on the PC (2026-11-28 coverage run: ~85-95 s a switching pass, ~150 s the tab pass), for lanes
-SECONDS = {"arrows": 90, "typed": 92, "reopen": 92, "tabs": 155, "zoom": 100, "date": 95, "mem": 175, "tf": 200}
+SECONDS = {"arrows": 90, "typed": 92, "reopen": 92, "tabs": 155, "zoom": 100, "date": 95, "mem": 175, "tf": 200, "act": 150, "act-long": 330}
 
 
 def passes() -> list[dict]:
@@ -93,7 +93,34 @@ def passes() -> list[dict]:
     for name, extra in (("def", []), ("zo", ["--zoom-out-max=1"]), ("date", ["--go-to-date=6/14/2016"]), ("nolist", ["--tf-nolist=1"])):
         add(f"COV-tf-{name}", ["--tf=D", "--pattern=tf", "--tf-syms=3", "--dwell=2500", *extra, *J], 4, 0, "tf", f"tf-{name}", "date" if name == "date" else ("zo" if name == "zo" else "def"))
     add("COV-MEM50", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=50", "--dwell=1000", "--mem-probe=1", *J], 51, 0, "mem", "m1", "mem")
+    # (2026-11-28, the new categories: interactions.mjs drives them, grade_acts.py grades them) every member-felt
+    # interaction that is not a switch: panning into older history, wheel zoom, the crosshair legend, indicators, the
+    # session toggle, the range buttons, the search list, a list switch, Multi Chart layouts, a pane resize, a return from
+    # a background tab, the first open of /charts, the ticker popup, and the live tick-to-screen (RTH only)
+    for name, args, lst, typed, long in ACT_PASSES:
+        add(f"ACT-{name}", [*args, *J], lst, typed, "act-long" if long else "act", "act-" + name.split("-")[0], "act")
     return out
+
+
+#: the interaction passes (name, rig args, list tickers, typed tickers, long): ACT- names never match a ^COV- select
+ACT_PASSES = [
+    ("pan-D", ["--tf=D", "--pattern=pan", "--act-n=8", "--act-syms=2"], 13, 0, False),
+    ("pan-15", ["--tf=15", "--pattern=pan", "--act-n=8", "--act-syms=2"], 13, 0, False),
+    ("wheel-D", ["--tf=D", "--pattern=wheel", "--act-n=6", "--act-syms=2"], 13, 0, False),
+    ("wheel-5", ["--tf=5", "--pattern=wheel", "--act-n=6", "--act-syms=2"], 13, 0, False),
+    ("hover-D", ["--tf=D", "--pattern=hover", "--act-n=24", "--act-syms=2"], 13, 0, False),
+    ("ind-D", ["--tf=D", "--pattern=ind", "--ind-defs=rsi,macd,bb"], 13, 0, False),
+    ("ext-5", ["--tf=5", "--pattern=ext", "--act-syms=2"], 13, 0, False),
+    ("range-D", ["--tf=D", "--pattern=range"], 13, 0, False),
+    ("search-D", ["--tf=D", "--pattern=search"], 13, 3, False),
+    ("wlswitch-D", ["--tf=D", "--pattern=wlswitch"], 13, 6, False),
+    ("layout-D", ["--tf=D", "--pattern=layout"], 13, 0, False),
+    ("resize-D", ["--tf=D", "--pattern=resize", "--act-n=5"], 13, 0, False),
+    ("bg-D5", ["--tf=D", "--tf2=5", "--pattern=bg", "--bg-ms=30000,180000"], 13, 0, True),
+    ("open-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=open", "--open-reloads=2"], 13, 0, False),
+    ("popup", ["--tf=D", "--pattern=popup", "--act-n=4"], 13, 0, False),
+    ("live-m5h1", [f"--board={BOARDS_DIR}/m5h1-board.json", "--pattern=live", "--live-ms=240000", "--live-synthetic=20"], 13, 0, True),
+]
 
 
 #: (the lead, 2026-11-28) a ticker is eligible again this many days after its last run: every pass's browser profile is
@@ -184,7 +211,9 @@ def lanes(sel: list[dict], isolate: str, accounts: int, per_account: int = PER_A
 
 def build(args, led: dict) -> tuple[dict, dict]:
     allp = passes()
-    sel = [p for p in allp if re.search(args.select, p["name"])]
+    # (2026-11-28) the interaction passes (ACT-*) run only when the select names them: the default '.*' sweep stays the
+    # 45 switch passes it was (its tickers, its wall time), and '^ACT-' (or any regex holding "ACT") runs the new ones
+    sel = [p for p in allp if re.search(args.select, p["name"]) and (not p["name"].startswith("ACT-") or "ACT" in args.select)]
     if args.limit:
         sel = sel[:args.limit]
     if not sel:
@@ -258,9 +287,16 @@ def self_check() -> None:
     assert {"--cpuprofile=3,4,5", "--typed-profile=3,4,5"} <= set(ra["args"]) and "--pattern=typed" in ra["args"]
     allp = passes()
     names = [p["name"] for p in allp]
-    assert len(names) == 45 and len(set(names)) == 45, len(names)
+    assert len(names) == 45 + len(ACT_PASSES) and len(set(names)) == len(names), len(names)
     need = sum(p["list"] + p["typed"] for p in allp)
-    assert need == 475, need
+    assert need == 475 + sum(a[2] + a[3] for a in ACT_PASSES), need
+    # the interaction passes: their own names (a ^COV- select never runs them), each a known rig pattern
+    acts = [p for p in allp if p["name"].startswith("ACT-")]
+    assert len(acts) == len(ACT_PASSES) and all(any(a.startswith("--pattern=") for a in p["args"]) for p in acts)
+    assert not any(re.search("^COV-", p["name"]) for p in acts)
+    known = {"pan", "wheel", "hover", "ind", "ext", "range", "search", "wlswitch", "layout", "resize", "bg", "open", "popup", "live"}
+    assert {next(a.split("=", 1)[1] for a in p["args"] if a.startswith("--pattern=")) for p in acts} == known, "a pattern without a pass or a pass without a pattern"
+    names = [n for n in names if n.startswith("COV-")]   # the sweep checks below are the switch passes' own (475 tickers)
     led = L.empty()
     led["pool"]["tickers"] = [f"T{i:04d}" for i in range(1300)]
     led["runs"] = [{"id": "pc/x", "at": L.now(), "tickers": [f"T{i:04d}" for i in range(100)]}]
@@ -396,6 +432,13 @@ def self_check() -> None:
     plan4, _ = build(A, json.loads(json.dumps(led)))
     flat = [n for ln in plan4["lanes"] for n in ln["passes"]]
     assert sorted(flat) == sorted(names) and len(plan4["lanes"]) == 3 and plan4["maxParallel"] == 3
+    # '.*' never runs an interaction pass; '^ACT-' runs all of them and nothing else, with their typed tickers
+    class Ac:
+        sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days, cpu_profile = "ac", "^ACT-", 0, "browser", 1, 8, False, None, ""
+    pac, _ = build(Ac, json.loads(json.dumps(led0)))
+    assert sorted(pac["passes"]) == sorted("ACT-" + a[0] for a in ACT_PASSES), sorted(pac["passes"])
+    assert any(x.startswith("--typed=") for x in pac["passes"]["ACT-search-D"]["args"]) and any(x.startswith("--fresh-list=") for x in pac["passes"]["ACT-pan-D"]["args"])
+    assert not any(n.startswith("ACT-") for n in plan["passes"]), "the default sweep ran an interaction pass"
     print("plan self-check: ok (45 passes, 475 tickers + 88 dated spares, no ticker shared, exhaustion refused, never-used first, reuse only past the window, at most 2 browsers per account)")
 
 

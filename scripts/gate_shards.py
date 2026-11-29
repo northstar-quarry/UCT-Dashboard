@@ -600,6 +600,8 @@ GATE_READ_PATHS = (
     "api/services/uct_agent/marketdata/leaders_long_run.py",
     "api/services/uct_agent/turn.py",
     "api/services/voice_regime_classifier.py",
+    # -- Agent data wave 16 (`agentTerminalDataWave16.test.js` pins its metric word map to the store's series ids)
+    "api/services/fundamentals_pit/catalog.py",
     # -- the terminal panel models (`listAlertModel.test.js`, `groupDrillModel.test.js`)
     "api/services/list_alerts.py",
     "api/services/rs_benchmarks.py",
