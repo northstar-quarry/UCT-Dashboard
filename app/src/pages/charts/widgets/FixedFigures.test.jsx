@@ -70,13 +70,9 @@ describe('ChartDayGain keeps its width', () => {
     expect(sizerText(back.container)).toEqual(['+000.00 (+00.00%)'])
   })
 
-  it('before the first quote: the room is reserved, empty, with nothing to read', () => {
+  it('before the first quote: nothing (no reserved room a quote that never comes would hold open)', () => {
     const { container } = at({})
-    const pending = container.querySelector('[data-day-gain-pending]')
-    expect(pending).not.toBeNull()
-    expect(pending.getAttribute('aria-hidden')).toBe('true')
-    expect(sizerText(container)).toEqual(['+00.00 (+00.00%)'])
-    expect(container.querySelectorAll('[data-day-gain]')).toHaveLength(0)
+    expect(container.firstChild).toBeNull()
   })
 
   it('the stylesheet stacks the shown figures and the hidden sizer in ONE cell, in tabular figures', () => {
