@@ -306,32 +306,34 @@ def _bash_step(tmp_path, script, **env_extra):
     return r, sent, polls
 
 
-def _kick_job():
-    return yaml.safe_load(GATE.read_text(encoding="utf-8"))["jobs"]["kick-promotion-backup"]
+def _kick_step():
+    steps = yaml.safe_load(GATE.read_text(encoding="utf-8"))["jobs"]["verdict"]["steps"]
+    return steps[-1]
 
 
-def test_the_gate_kick_job_runs_last_only_on_a_green_master_push_with_dispatch_rights_only():
+def test_the_kick_is_the_verdicts_last_step_only_on_a_green_master_push_and_adds_no_job():
     doc = yaml.safe_load(GATE.read_text(encoding="utf-8"))
-    job = _kick_job()
-    assert list(doc["jobs"])[-1] == "kick-promotion-backup"
-    assert job["needs"] == "verdict"                                   # after the verdict: green means EVERY job green
-    cond = job["if"]
+    verdict = doc["jobs"]["verdict"]
+    step = _kick_step()
+    assert step["name"] == "Kick the promotion backup"
+    cond = step["if"]
     assert "success()" in cond and "github.event_name == 'push'" in cond and "github.ref == 'refs/heads/master'" in cond
-    assert job["permissions"] == {"actions": "write"}
-    assert "continue-on-error" not in job and all("continue-on-error" not in s for s in job["steps"])
-    assert len(job["steps"]) == 1
-    run = job["steps"][0]["run"]
+    assert verdict["permissions"] == {"contents": "read", "actions": "write"}
+    assert "continue-on-error" not in verdict and "continue-on-error" not in step
+    # A STEP, NOT A JOB: no job dispatches anything else, and the expected job count does not move
+    kickers = [n for n, j in doc["jobs"].items() if "promote-resume-hourly.yml" in " ".join(s.get("run") or "" for s in j["steps"])]
+    assert kickers == ["verdict"]
+    assert "kick-promotion-backup" not in doc["jobs"]
+    run = step["run"]
     assert run.count("gh workflow run") == 1 and "promote-resume-hourly.yml" in run and 'after_run="$RUN_ID"' in run
-    assert job["steps"][0]["env"]["RUN_ID"] == "${{ github.run_id }}"
+    assert step["env"]["RUN_ID"] == "${{ github.run_id }}"
     assert "promote-production" not in run                             # it kicks the BACKUP (queue-guarded), never a promotion
-    # the gate's expected job count includes it, so gate_ok stays satisfiable only because it always succeeds
-    assert pd.expected_jobs(GATE.read_text(encoding="utf-8")) == pd.expected_jobs(
-        yaml.safe_dump({"jobs": {k: v for k, v in doc["jobs"].items() if k != "kick-promotion-backup"}})) + 1
+    assert run.rstrip().endswith("exit 0")
 
 
 @pytest.mark.parametrize("dispatch_exit", ["0", "1"])
 def test_dry_run_the_kick_dispatches_the_backup_and_can_never_fail_the_gate(tmp_path, dispatch_exit):
-    r, sent, _ = _bash_step(tmp_path, _kick_job()["steps"][0]["run"], RUN_ID="46237185617", DISPATCH_EXIT=dispatch_exit)
+    r, sent, _ = _bash_step(tmp_path, _kick_step()["run"], RUN_ID="46237185617", DISPATCH_EXIT=dispatch_exit)
     assert r.returncode == 0, r.stdout + r.stderr                     # a failed dispatch is a warning, never a red gate
     assert sent == [["workflow", "run", "promote-resume-hourly.yml", "-R", "o/r", "--ref", "master", "-f",
                      "after_run=46237185617"]]

@@ -30,8 +30,8 @@ name: promote resume (hourly)
 on:
   schedule:
     - cron: '2,17,32,47 * * * *'
-  # ⭐ THE EVENT-DRIVEN DOOR (2026-11-29). master-deploy-gate.yml's last job (`kick-promotion-backup`, only on a green
-  # master push) dispatches this workflow with after_run=<that gate's run id>, so a green gate reaches this backup
+  # ⭐ THE EVENT-DRIVEN DOOR (2026-11-29). master-deploy-gate.yml's verdict job (its last step, `Kick the promotion
+  # backup`, only on a green master push) dispatches this workflow with after_run=<that gate's run id>, so a green gate reaches this backup
   # without depending on cron OR on GitHub creating the workflow_run promotion. Idempotent: the queue guard no-ops
   # when that promotion is already active or queued.
   workflow_dispatch:
