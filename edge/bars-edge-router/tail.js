@@ -40,6 +40,15 @@ import { stitch, closedHalf, withoutSplitFields } from "./tail_split.js";
 export const TAIL_ENTRY = "BarsTail";
 export const TAIL_ORIGIN = "https://bars-tail.internal";
 export const BARS_TIER_ORIGIN = "https://bars-api-production-1052.up.railway.app";
+/** S1 (2026-11-29): the header that tells bars-api a request came from THIS Worker (api/services/tier_origin_gate.py).
+ *  Its value is the Worker secret `TIER_ORIGIN_SECRET`; sent ONLY to the tier, never to web, never to a browser. */
+export const TIER_ORIGIN_HEADER = "x-tier-origin-auth";
+/** The tier-only headers for one fetch: the origin secret when the Worker has one, else nothing (bars-api then counts
+ *  the read as unknown in shadow mode; it never refuses unless deliberately enforced). */
+export function tierAuthHeaders(env) {
+  const v = env && typeof env.TIER_ORIGIN_SECRET === "string" ? env.TIER_ORIGIN_SECRET.trim() : "";
+  return v ? { [TIER_ORIGIN_HEADER]: v } : {};
+}
 /** Seconds a shared copy may be served for, per timeframe: the HARD ceiling on a copy's age. */
 export const TAIL_TTL_S = { D: 5, W: 5, M: 5, "1": 3, "5": 3, "15": 3, "30": 3, "60": 3 };
 /** The last seconds of that ceiling are `stale-while-revalidate`: a copy past `max-age` (TTL - SWR) is still
@@ -146,7 +155,7 @@ function pass(status, headers, body) {
  * The `BarsTail` entrypoint (entry.js): ask bars-api for `request`'s path, answer it cacheable for its TTL
  * only when `tailAnswerCacheable`. No cookie or credential is ever sent: the route takes none.
  */
-export async function serveTail(request, _env, { fetchImpl = fetch, now = () => Date.now(),
+export async function serveTail(request, env, { fetchImpl = fetch, now = () => Date.now(),
                                                   timeoutMs = TAIL_TIER_TIMEOUT_MS } = {}) {
   const plan = tailCachePlan(new URL(request.url), request.method, { internal: true });
   if (!plan) return pass(404, { "content-type": "application/json" }, '{"error":"not_cacheable"}');
@@ -155,7 +164,7 @@ export async function serveTail(request, _env, { fetchImpl = fetch, now = () => 
   let r;
   try {
     r = await fetchImpl(BARS_TIER_ORIGIN + plan.path, {
-      method: "GET", headers: { accept: "application/json" }, redirect: "manual", signal: ac.signal,
+      method: "GET", headers: { accept: "application/json", ...tierAuthHeaders(env) }, redirect: "manual", signal: ac.signal,
     });
   } catch (_e) {
     return failed(504, "tier_unanswered");
