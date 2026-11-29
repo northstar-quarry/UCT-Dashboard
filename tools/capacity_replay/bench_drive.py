@@ -65,12 +65,19 @@ def run_case(members, shards, duration, ramp, mode):
                             "--members", str(members), "--duration", str(duration), "--ramp", str(ramp),
                             "--mode", mode, "--shard", str(s), "--shards", str(shards), "--out", outs[s]], cwd=HERE)
           for s in range(shards)]
-    mid = None
+    import resource
+    ru0 = resource.getrusage(resource.RUSAGE_CHILDREN)
+    mid, stacks = None, None
     t0 = time.time()
+    d0 = _ctl_safe("/bench/diag") if ramp + duration >= 30 else {}
     while any(c.poll() is None for c in cl):
         time.sleep(2)
         if mid is None and time.time() - t0 > ramp + duration / 2:
             mid = health_samples(40)                   # roles / threads / rss UNDER load
+            stacks = _ctl_safe("/bench/stacks", timeout=30)
+    d1 = _ctl_safe("/bench/diag") if d0 else {}
+    ru1 = resource.getrusage(resource.RUSAGE_CHILDREN)
+    wall = max(1e-3, time.time() - t0)
     rows = []
     for o in outs:
         try:
@@ -82,10 +89,60 @@ def run_case(members, shards, duration, ramp, mode):
     srv = sorted(r[6] for r in m if len(r) > 6 and r[2] == 200 and r[6] is not None)
     res["server_p50"] = round(srv[len(srv) // 2], 1) if srv else None
     res["server_p95"] = round(srv[min(len(srv) - 1, int(len(srv) * .95))], 1) if srv else None
+    res["server_p99"] = round(srv[min(len(srv) - 1, int(len(srv) * .99))], 1) if srv else None
+    res["tail"] = _tail(m, d0, d1, ru0, ru1, wall, stacks)
     res["handed_to_leader_pct"] = round(100.0 * sum(1 for r in m if str(r[5] or "").startswith("leader:"))
                                         / max(1, len(m)), 3)
     res.update({"members": members, "mode": mode, "shards": shards, "health_under_load": mid})
     return res
+
+
+def _pct(v, q):
+    v = sorted(v)
+    return round(v[min(len(v) - 1, int(q * len(v)))], 1) if v else None
+
+
+def _tail(m, d0, d1, ru0, ru1, wall, stacks):
+    """Where the client p99 goes (run 6: server p95 ~13 ms, client p99 85-250 ms): per request OUTSIDE = client -
+    server (queueing before the handler, the network, the loadgen's own loop); per class client and server p99; the
+    slowest 1% split by layer; bars-api's cores PER PROCESS (one saturated process queues its connections) and context
+    switches; the loadgen's own CPU (its 16 shards); and the stacks' busiest frames mid-run."""
+    ok = [r for r in m if r[2] == 200 and len(r) > 6 and r[6] is not None]
+    out = {"outside_p50": _pct([r[3] - r[6] for r in ok], .5), "outside_p95": _pct([r[3] - r[6] for r in ok], .95),
+           "outside_p99": _pct([r[3] - r[6] for r in ok], .99)}
+    by = {}
+    for r in ok:
+        by.setdefault(str(r[1]).replace("-tail", ""), []).append(r)
+    out["classes"] = {c: {"n": len(v), "client_p99": _pct([x[3] for x in v], .99),
+                          "server_p99": _pct([x[6] for x in v], .99),
+                          "outside_p99": _pct([x[3] - x[6] for x in v], .99)} for c, v in sorted(by.items())}
+    if ok:
+        cut = _pct([r[3] for r in ok], .99)
+        slow = [r for r in ok if r[3] >= cut]
+        lay = {}
+        for r in slow:
+            k = str(r[5] or "?")
+            lay[k] = lay.get(k, 0) + 1
+        out["slowest_1pct"] = {"n": len(slow), "layers": lay, "server_p50": _pct([r[6] for r in slow], .5),
+                               "outside_p50": _pct([r[3] - r[6] for r in slow], .5)}
+    try:
+        pa, pb = (d0 or {}).get("procs") or {}, (d1 or {}).get("procs") or {}
+        secs = max(1e-3, (d1.get("t") or 0) - (d0.get("t") or 0))
+        out["bars_cores_per_proc"] = sorted(round(((pb[k].get("cpu_s") or 0) - (pa[k].get("cpu_s") or 0)) / secs, 2)
+                                            for k in pb if k in pa)
+        out["ctx_invol_per_s"] = round(sum((pb[k].get("nonvoluntary_ctxt_switches") or 0)
+                                           - (pa[k].get("nonvoluntary_ctxt_switches") or 0) for k in pb if k in pa)
+                                       / secs)
+    except Exception as e:  # noqa: BLE001
+        out["diag_error"] = str(e)
+    out["loadgen_cores"] = round(((ru1.ru_utime - ru0.ru_utime) + (ru1.ru_stime - ru0.ru_stime)) / wall, 2)
+    out["loadgen_ncpu"] = os.cpu_count()
+    try:
+        out["busiest_frames"] = {pid: (v.get("innermost") or [])[:4] for pid, v in
+                                 ((stacks or {}).get("stacks") or {}).items() if (v.get("threads") or 0) > 3}
+    except Exception:  # noqa: BLE001
+        pass
+    return out
 
 
 # ── PLAN B: the whole sweep from this service's start command (no ssh) ────────────────────────────────────────────────
@@ -99,7 +156,7 @@ MEMBERS_PER_WORKER = (10, 20, 30, 40, 55, 75)
 BAR_P99_MS = 100.0
 BAR_SERVER_P50_MS = 20.0
 _KEEP = ("members", "offered_rps", "ok_rps", "p50", "p95", "p99", "timeouts", "sheds_503", "errors", "n",
-         "handed_to_leader_pct", "server_p50", "server_p95")
+         "handed_to_leader_pct", "server_p50", "server_p95", "server_p99", "tail")
 
 
 def ctl(path, timeout=10):

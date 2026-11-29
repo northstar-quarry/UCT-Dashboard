@@ -1,20 +1,47 @@
-"""bench-bars ONLY: a night-style job beside the resident bars-api processes, to see the memory peak the nightly
-snapshot merge / store adoption adds (production's single process peaks at ~26 GB between 07:00 and 09:15Z).
+"""bench-bars ONLY: the REAL nightly path beside the resident bars-api processes, to measure the memory peak it adds
+(production's single process peaks at ~26 GB between 07:00 and 09:15Z).
 
-On WRITABLE copies under /tmp/bench/night (the served store stays read-only): a second synthetic store (another seed)
-is merged into a copy of the served one with the production merge (`data_sync._merge_ohlcv_from`), then the copy is
-rebuilt clustered (`bars_cluster.cluster_copy`, the adoption build). Prints each step's seconds. Refuses outside
-capacity-bench.
+Production's nightly job is `data_sync.merge_snapshot(ts)`: stream-extract the R2 snapshot tarball
+(`_extract_tar_stream`), `PRAGMA integrity_check` it (`_verify_snapshot_db`), merge newer-wins into the live store
+(`_merge_ohlcv_from`), bump the connection epoch. The bench has no R2, so the same functions run on a LOCAL tarball:
+  1. a writable copy of the served store with its newest DAYS trading days removed ("last night's store");
+  2. a .tar.gz of the full served store ("tonight's snapshot");
+  3. extract (streamed) -> verify -> merge into the copy (adopts DAYS days of rows for every ticker and tf).
+(Run 6 built a second store and then `bars_cluster.cluster_copy` refused: the synthetic store is already clustered,
+and adoption is a one-shot, not the nightly path.) Everything is on WRITABLE copies under /tmp/bench/night: the served
+store stays read-only. Prints each step's seconds and rows. Refuses outside capacity-bench.
 """
 import os
 import shutil
-import subprocess
+import sqlite3
 import sys
+import tarfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
-NIGHT = "/tmp/bench/night"
+NIGHT = os.environ.get("BENCH_NIGHT_DIR", "/tmp/bench/night")
+SERVED = os.environ.get("BENCH_NIGHT_SERVED", "/tmp/bench/store/bars.db")
+DAYS = int(os.environ.get("BENCH_NIGHT_DAYS", "2") or 2)
+
+
+def _drop_newest_days(db: str, days: int) -> int:
+    """Remove each series' newest `days` trading days (D keyed YYYYMMDD; intraday unix seconds) from `db`."""
+    c = sqlite3.connect(db)
+    try:
+        dates = [r[0] for r in c.execute("SELECT DISTINCT ts FROM ohlcv WHERE tf='D' ORDER BY ts DESC LIMIT ?",
+                                         (days,))]
+        if not dates:
+            return 0
+        cut_ymd = min(dates)
+        from datetime import datetime
+        cut_unix = int(datetime.strptime(str(cut_ymd), "%Y%m%d").timestamp())
+        n = c.execute("DELETE FROM ohlcv WHERE tf='D' AND ts >= ?", (cut_ymd,)).rowcount
+        n += c.execute("DELETE FROM ohlcv WHERE tf IN ('1','5','15','30','60') AND ts >= ?", (cut_unix,)).rowcount
+        c.commit()
+        return n
+    finally:
+        c.close()
 
 
 def main():
@@ -22,22 +49,43 @@ def main():
         sys.exit("bench_night refuses to run outside the capacity-bench environment")
     shutil.rmtree(NIGHT, ignore_errors=True)
     os.makedirs(NIGHT)
-    t = time.time()
-    subprocess.run([sys.executable, os.path.join(HERE, "synth_store.py"), os.path.join(NIGHT, "snap"), "--daily", "2200",
-                    "--intraday", "500", "--seed", "8"], check=True, cwd=REPO)
-    print("[night] snapshot built %.0f s" % (time.time() - t), flush=True)
-    local = os.path.join(NIGHT, "local.db")
-    shutil.copy("/tmp/bench/store/bars.db", local)
     os.environ["DATA_DIR"] = NIGHT
+    os.environ["TMPDIR"] = NIGHT
     sys.path.insert(0, REPO)
-    from api.services import bars_sqlite, data_sync, bars_cluster
+    local = os.path.join(NIGHT, "bars.db")
+    t = time.time()
+    shutil.copy(SERVED, local)
+    dropped = _drop_newest_days(local, DAYS)
+    print("[night] last night's store: copy + %d rows of the newest %d days removed, %.0f s"
+          % (dropped, DAYS, time.time() - t), flush=True)
+    t = time.time()
+    tgz = os.path.join(NIGHT, "snapshot.tar.gz")
+    with tarfile.open(tgz, "w:gz", compresslevel=1) as tar:
+        tar.add(SERVED, arcname="bars.db")
+    print("[night] snapshot tarball %.0f MB, %.0f s" % (os.path.getsize(tgz) / 1e6, time.time() - t), flush=True)
+    from api.services import bars_sqlite, data_sync
     bars_sqlite._DB_PATH = local
+    tmpdir = os.path.join(NIGHT, "extract")
+    os.makedirs(tmpdir)
     t = time.time()
-    n = data_sync._merge_ohlcv_from(os.path.join(NIGHT, "snap", "bars.db"), local)
-    print("[night] merge: %s rows, %.0f s" % (n, time.time() - t), flush=True)
+    with open(tgz, "rb") as body:
+        data_sync._extract_tar_stream(body, tmpdir)
+    print("[night] extract (streamed) %.0f s" % (time.time() - t), flush=True)
+    src = os.path.join(tmpdir, "bars.db")
     t = time.time()
-    st = bars_cluster.cluster_copy(local, os.path.join(NIGHT, "clustered.db"))
-    print("[night] clustered copy: %s, %.0f s" % (st, time.time() - t), flush=True)
+    ok = data_sync._verify_snapshot_db(src)
+    print("[night] integrity_check %s, %.0f s" % (ok, time.time() - t), flush=True)
+    if not ok:
+        sys.exit("[night] the snapshot failed integrity_check")
+    t = time.time()
+    n = data_sync._merge_ohlcv_from(src, local)
+    print("[night] merge (newer-wins): %s rows adopted, %.0f s" % (n, time.time() - t), flush=True)
+    if not n or n < 0:
+        sys.exit("[night] the merge adopted nothing (%s): the measurement would be empty" % n)
+    try:
+        bars_sqlite.bump_db_epoch()
+    except Exception:  # noqa: BLE001
+        pass
     shutil.rmtree(NIGHT, ignore_errors=True)
     print("[night] done", flush=True)
 
