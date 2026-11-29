@@ -711,7 +711,7 @@ const countOf = async (spec) => Number((await json(await post('/api/screener/cou
  *  H-a (scanUnknowns.js): an exclusion on a date the snapshot may not hold keeps the stocks with no date, and the
  *  notes say how many; with grouped criteria off it runs unchanged and says how many it left out. */
 async function resultOf(spec, columns, max) {
-  const { spec: run, plan } = keepPlan(spec, cache.meta?.logic === true)
+  const { spec: run, plan } = keepPlan(spec, typeof cache.meta?.logic === 'boolean' ? cache.meta.logic : null)
   const keys = plan ? plan.keys : []
   if (!(spec.post || []).length) {
     const r = await scanAll(run, columns, max)

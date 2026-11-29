@@ -24,7 +24,35 @@ export function isExclusion(f) {
 
 const complement = (f) => ({ key: f.key, op: f.op === 'gt' ? 'lte' : 'lt', max: f.min })
 
-/** → { spec: the spec to run, plan: null | { mode: 'kept'|'dropped', keys, without } }. Never mutates `spec`. */
+// screener/logic.py validate()'s own limits (MAX_DEPTH, MAX_LEAVES): the root is depth 1
+export const LOGIC_DEPTH = 4
+export const LOGIC_LEAVES = 25
+
+/** `group` ANDed onto the screen's own tree: appended to a root `all` (no new level), else a new root `all`. */
+export function joined(old, group) {
+  if (!old) return group
+  if (old && typeof old === 'object' && Object.keys(old).length === 1 && Array.isArray(old.all)) return { all: [...old.all, group] }
+  return { all: [old, group] }
+}
+
+/** The engine's shape limits on a tree (depth, leaves), mirrored: true when logic.validate would take it. */
+export function fits(tree) {
+  let leaves = 0
+  const walk = (n, depth) => {
+    if (depth > LOGIC_DEPTH || !n || typeof n !== 'object') return false
+    if (typeof n.key === 'string') return ++leaves <= LOGIC_LEAVES
+    const kinds = Object.keys(n)
+    if (kinds.length !== 1) return false
+    const k = kinds[0]
+    if (k === 'not') return walk(n.not, depth + 1)
+    return Array.isArray(n[k]) && n[k].length > 0 && n[k].every(c => walk(c, depth + 1))
+  }
+  return walk(tree, 1)
+}
+
+/** → { spec: the spec to run, plan: null | { mode: 'kept'|'dropped', keys, without, why? } }. Never mutates `spec`.
+ *  `logicOn`: true | false | null (the server did not say). `why` on a dropped plan: 'off' | 'unknown' | 'limit' (the
+ *  screen's own tree has no room for one more group), so a screen that ran before this rule never stops running. */
 export function keepPlan(spec, logicOn) {
   const flt = spec?.filters || []
   const bounds = flt.filter(isExclusion)
@@ -32,9 +60,17 @@ export function keepPlan(spec, logicOn) {
   const keys = [...new Set(bounds.map(f => f.key))]
   const rest = flt.filter(f => !isExclusion(f))
   const without = { ...spec, filters: rest }
-  if (!logicOn) return { spec, plan: { mode: 'dropped', keys, without } }
-  const group = { none: bounds.map(complement) }
-  return { spec: { ...spec, filters: rest, logic: spec.logic ? { all: [spec.logic, group] } : group }, plan: { mode: 'kept', keys, without } }
+  if (logicOn !== true) return { spec, plan: { mode: 'dropped', keys, without, why: logicOn === false ? 'off' : 'unknown' } }
+  const tree = joined(spec.logic, { none: bounds.map(complement) })
+  if (!fits(tree)) return { spec, plan: { mode: 'dropped', keys, without, why: 'limit' } }
+  return { spec: { ...spec, filters: rest, logic: tree }, plan: { mode: 'kept', keys, without } }
+}
+
+/** why a dropped-mode run could not keep the unknowns (scan/unknowns.py LEFT_OUT_WHY, the same sentences) */
+export const LEFT_OUT_WHY = {
+  off: "keeping them needs the Screener's grouped criteria, which are off on this server",
+  unknown: "keeping them needs the Screener's grouped criteria, and this server did not say whether they are on",
+  limit: "keeping them needs one more grouped criterion, and this screen's groups are already at the Screener's limit",
 }
 
 /** `spec` plus `key gte FLOOR`: the rows that hold a value of `key`. */
@@ -50,7 +86,7 @@ export function unknownNotes(plan, counts) {
     const lead = n == null ? `Stocks with no ${what} were` : `${n.toLocaleString()} ${n === 1 ? 'stock' : 'stocks'} with no ${what} ${n === 1 ? 'was' : 'were'}`
     out.push(plan.mode === 'kept'
       ? `${lead} kept: the exclusion removes only stocks whose date is known`
-      : `${lead} left out: keeping them needs the Screener's grouped criteria, which are off on this server`)
+      : `${lead} left out: ${LEFT_OUT_WHY[plan.why] || LEFT_OUT_WHY.off}`)
   }
   return out
 }

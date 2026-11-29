@@ -118,7 +118,7 @@ def _coverage(spec: dict, user_id: Any) -> tuple[dict, list]:
 def _keep_unknowns(spec: dict) -> tuple[dict, dict]:
     """H-a: the spec to run and the keep-unknowns plan (scan/unknowns.py) under the server's own logic gate."""
     from api.services.screener import logic
-    return unknowns.plan(spec, logic.is_enabled())
+    return unknowns.plan(spec, logic.is_enabled(), validate=logic.validate)
 
 
 def _unknown_counts(run_spec: dict, keep: dict, user_id: Any, total: int) -> dict:

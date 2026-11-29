@@ -6,7 +6,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { registerBuiltins } from './builtins'
 import { getCapability } from './capabilities'
 import * as screenerMod from './capabilities/screener'
-import { keepPlan, isExclusion } from './capabilities/scanUnknowns'
+import { keepPlan, isExclusion, unknownNotes } from './capabilities/scanUnknowns'
+import PARITY from './__fixtures__/scanUnknownsParity.json'
 
 registerBuiltins()
 const FIELDS = [
@@ -85,4 +86,52 @@ describe('H-a: an earnings exclusion keeps the stocks with no known date, and sa
     expect(spec.filters).toHaveLength(1)
     expect(plan.mode).toBe('kept')
   })
+})
+
+// ── AUDIT follow-up: the engine's tree limits on this path, and the parity table both suites run ──
+const leafM = (min) => ({ field: 'price', op: 'gt', value: min })
+const leafC = (min) => ({ field: 'chg_pct_1d', op: 'gt', value: min })
+// trees the planner cannot simplify: two children at every level, so the depth is real
+const DEEP = (root) => ({ [root]: [leafM(1), { [root === 'any' ? 'all' : 'any']: [leafC(0), { [root]: [leafM(2), leafC(-1)] }] }] })
+const withTree = (tree) => ({ ...EXCLUDE, filters: [{ field: 'days_to_earnings', op: 'gt', value: 7 }], logic: JSON.stringify(tree) })
+
+describe('H-a at the engine tree limits: a screen that ran before still runs', () => {
+  it('depth 4 under a root any: no room for a level, so the bound runs flat and the left-out unknowns are said', async () => {
+    serve()
+    const a = await run(withTree(DEEP('any')))
+    expect(scans[0].filters.some(f => f.key === 'days_to_earnings' && f.op === 'gt' && f.min === 7)).toBe(true)
+    expect(JSON.stringify(scans[0].logic)).not.toMatch(/none/)
+    expect(a.text).toMatch(/20 stocks match/)
+    expect(a.text).toMatch(/12 stocks with no known earnings date were left out: keeping them needs one more grouped criterion, and this screen's groups are already at the Screener's limit\./)
+  })
+
+  it('depth 4 under a root all: the group is appended (no new level) and the unknowns are kept', async () => {
+    serve()
+    const a = await run(withTree(DEEP('all')))
+    expect(scans[0].logic.all).toHaveLength(3)                               // the screen's two children + the group
+    expect(scans[0].logic.all[2]).toEqual({ none: [{ key: 'days_to_earnings', op: 'lte', max: 7 }] })
+    expect(a.text).toMatch(/12 stocks with no known earnings date were kept/)
+  })
+
+  it('25 grouped conditions: no room for one more, so it runs flat and says so', async () => {
+    serve()
+    const a = await run(withTree({ any: Array.from({ length: 25 }, (_, i) => (i % 2 ? leafM(i) : leafC(i))) }))
+    expect(scans[0].filters.some(f => f.key === 'days_to_earnings' && f.op === 'gt')).toBe(true)
+    expect(a.text).toMatch(/20 stocks match/)
+    expect(a.text).toMatch(/were left out: keeping them needs one more grouped criterion/)
+  })
+})
+
+const inf = (v) => (Array.isArray(v) ? v.map(inf) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, inf(x)])) : v === '__inf__' ? Infinity : v)
+describe('H-a parity with scan/unknowns.py (one table, both suites)', () => {
+  for (const c of PARITY.plans) {
+    it(c.name, () => {
+      const spec = inf(c.spec)
+      const { spec: out, plan } = keepPlan(spec, c.logic_on)
+      if (c.expect === null) { expect(plan).toBeNull(); expect(out).toBe(spec); return }
+      expect(plan.mode).toBe(c.expect.mode)
+      if (plan.mode === 'kept') { expect(out.filters).toEqual(c.expect.filters); expect(out.logic).toEqual(c.expect.logic) } else { expect(out).toBe(spec); expect(plan.why).toBe(c.expect.why) }
+    })
+  }
+  PARITY.notes.forEach((c, i) => it(`note ${i}`, () => expect(unknownNotes(c.plan, c.counts)).toEqual(c.expect)))
 })

@@ -17,6 +17,7 @@ Scope: only fields where a missing value means "we hold no date", not "the condi
 """
 from __future__ import annotations
 
+import math
 from typing import Any, Optional
 
 #: field → what a missing value is, in the member's words
@@ -26,7 +27,8 @@ FLOOR = -1e9
 
 
 def _num(v: Any) -> Optional[float]:
-    if isinstance(v, bool) or not isinstance(v, (int, float)):
+    # finite numbers only, the browser's Number.isFinite (scanUnknowns.js): one rule on both paths
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
         return None
     return float(v)
 
@@ -46,11 +48,23 @@ def _complement(f: dict) -> dict:
     return {"key": f["key"], "op": "lte" if f["op"] == "gt" else "lt", "max": f["min"]}
 
 
-def plan(spec: dict, logic_on: bool) -> tuple[dict, dict]:
+def joined(old: Any, group: dict) -> dict:
+    """`group` ANDed onto the screen's own tree: appended to a root `all` (no new level), else a new root `all`."""
+    if not old:
+        return group
+    if isinstance(old, dict) and set(old) == {"all"} and isinstance(old["all"], list):
+        return {"all": [*old["all"], group]}
+    return {"all": [old, group]}
+
+
+def plan(spec: dict, logic_on: Optional[bool], validate=None) -> tuple[dict, dict]:
     """(the spec to run, the plan). plan = {} when nothing applies, else
-    {"mode": "kept" | "dropped", "keys": [field...], "without": spec minus the bounds}.
-    `kept`: the bounds moved into a `none` group, so unknowns are kept. `dropped`: grouped criteria are off, the
-    spec runs unchanged and the unknowns it drops are counted and said."""
+    {"mode": "kept" | "dropped", "keys": [field...], "without": spec minus the bounds, "why"?}.
+    `kept`: the bounds moved into a `none` group, so unknowns are kept. `dropped`: the spec runs unchanged and the
+    unknowns it drops are counted and said; `why` is "off" (grouped criteria off), "unknown" (the server did not say),
+    or "limit" (the screen's own tree has no room for one more group: depth or leaf count, the engine's sentence in
+    `limit`). `validate(tree)` is the engine's own shape check (logic.validate), raising ValueError: a screen that ran
+    before this rule never stops running because of it."""
     flt = list(spec.get("filters") or [])
     bounds = [f for f in flt if is_exclusion(f)]
     if not bounds:
@@ -58,11 +72,16 @@ def plan(spec: dict, logic_on: bool) -> tuple[dict, dict]:
     keys = list(dict.fromkeys(f["key"] for f in bounds))
     rest = [f for f in flt if not is_exclusion(f)]
     without = {**spec, "filters": rest}
-    if not logic_on:
-        return spec, {"mode": "dropped", "keys": keys, "without": without}
-    group = {"none": [_complement(f) for f in bounds]}
-    old = spec.get("logic")
-    run = {**spec, "filters": rest, "logic": {"all": [old, group]} if old else group}
+    if logic_on is not True:
+        return spec, {"mode": "dropped", "keys": keys, "without": without,
+                      "why": "off" if logic_on is False else "unknown"}
+    tree = joined(spec.get("logic"), {"none": [_complement(f) for f in bounds]})
+    if validate is not None:
+        try:
+            validate(tree)
+        except ValueError as e:
+            return spec, {"mode": "dropped", "keys": keys, "without": without, "why": "limit", "limit": str(e)}
+    run = {**spec, "filters": rest, "logic": tree}
     return run, {"mode": "kept", "keys": keys, "without": without}
 
 
@@ -92,10 +111,15 @@ def notes(p: dict, counts: dict) -> list:
             continue
         what = KEEP_UNKNOWN.get(key, "known value")
         stock = "stock" if n == 1 else "stocks"
-        if p.get("mode") == "kept":
-            out.append(f"{n:,} {stock} with no {what} {'was' if n == 1 else 'were'} kept: the exclusion removes "
-                       f"only stocks whose date is known.")
-        else:
-            out.append(f"{n:,} {stock} with no {what} {'was' if n == 1 else 'were'} left out: keeping them needs "
-                       f"the Screener's grouped criteria, which are off on this server.")
+        lead = f"{n:,} {stock} with no {what} {'was' if n == 1 else 'were'}"
+        out.append(f"{lead} kept: the exclusion removes only stocks whose date is known." if p.get("mode") == "kept"
+                   else f"{lead} left out: {LEFT_OUT_WHY.get(p.get('why'), LEFT_OUT_WHY['off'])}.")
     return out
+
+
+#: why a dropped-mode run could not keep the unknowns (the browser mirror carries the same sentences)
+LEFT_OUT_WHY = {
+    "off": "keeping them needs the Screener's grouped criteria, which are off on this server",
+    "unknown": "keeping them needs the Screener's grouped criteria, and this server did not say whether they are on",
+    "limit": "keeping them needs one more grouped criterion, and this screen's groups are already at the Screener's limit",
+}
