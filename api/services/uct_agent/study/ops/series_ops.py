@@ -203,7 +203,13 @@ def _find(inputs: dict, a: dict, ctx: dict) -> Result:
             meta.update(selected=None, premise_met=False)
     if events:
         counts["dates"] = ", ".join(events)
-    cols = [{"key": "date", "type": "date"}, {"key": "run_len", "type": "count"}]
+    # lineage (AUDIT S3): run_len counts the condition, so it carries the condition's source; with several inputs, the
+    # most restrictive one (the table's level is the min over every source anyway)
+    from api.services.uct_agent.study import policy
+    cond_srcs = sorted({tuple(c["source"]) for k in names for c in inputs[k].columns
+                        if c["key"] == fields[k] and c.get("source")})
+    run_src = min(cond_srcs, key=lambda x: policy.LEVELS.index(policy.level_of(x))) if cond_srcs else None
+    cols = [{"key": "date", "type": "date"}, {"key": "run_len", "type": "count", **({"source": run_src} if run_src else {})}]
     used = set()
     for k in names:
         f = fields[k]

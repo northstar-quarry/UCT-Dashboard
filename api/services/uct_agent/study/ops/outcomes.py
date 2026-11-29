@@ -367,7 +367,9 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
     cal = _cal(info)
     idx = {d: i for i, d in enumerate(cal)}
     price = SO._aligned(s, f, cal)[0]
-    p_last = info["today"]
+    # the last STORED close (event_study's price_last), not the dataset's "today": a store that stops short of its
+    # calendar (stale) makes a window ending in that gap INCOMPLETE, never MISSING (AUDIT S3)
+    p_last = max((d for d, v in price.items() if v is not None), default=cal[0] if cal else info["today"])
     hs, entry_mode = a["horizons"], a.get("entry", "event_close")
 
     def entry_of(d: str) -> Optional[str]:

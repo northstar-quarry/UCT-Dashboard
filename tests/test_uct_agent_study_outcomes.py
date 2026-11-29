@@ -52,6 +52,13 @@ def _series(first="2024-01-02", last="2024-04-30", *, skip=(), source=SRC_A, val
                          "member_sources": ["UCT price history"], "align": {"close": ("session", None)}, "notes": []})
 
 
+def _stale_series(stop: str, today: str):
+    """closes through `stop`, while the dataset's calendar ("today") runs to `today`: a store that stopped short."""
+    t = _series(last=today)
+    t.rows = [r for r in t.rows if r["date"] <= stop]
+    return t
+
+
 def _events(dates, *, source=SRC_A, first="2024-01-02", last="2024-04-30", extra=None):
     rows = [{"date": d, "run_len": 1, **((extra or {}).get(d, {}))} for d in dates]
     return O.Table(type="events", columns=[{"key": "date", "type": "date"}, {"key": "run_len", "type": "count", "source": source},
@@ -254,6 +261,15 @@ def _check_event_study(mod=None):
     late = _op("event_study", {"s": _series(first="2024-02-01"), "at": _events(["2024-01-10", "2024-05-01"])},
                {"horizons": [{"sessions": 1}]}, mod)
     assert late.table.rows == [] and late.counts["no_entry_price"] == 1 and late.counts["entry_after_price_history"] == 1
+    # a STALE store (AUDIT S3): the price stops 5 sessions before its calendar ends; a window ending in that gap is
+    # INCOMPLETE (counted, "too recent to measure"), never MISSING, and so is its baseline
+    stale = _stale_series(stop="2024-04-23", today="2024-04-30")
+    st = _op("event_study", {"s": stale, "at": _events(["2024-04-19", "2024-04-26"])}, {"horizons": [{"sessions": 3}]}, mod)
+    assert [(r["date"], r["outcome.3s"], r["ret.3s"]) for r in st.table.rows] == [("2024-04-19", "incomplete", None)]
+    assert st.counts["entry_after_price_history"] == 1 and "missing_note" not in st.counts
+    assert st.counts["incomplete_note"] == "1 too recent to measure over 3 sessions"
+    assert st.table.meta["horizons"][0] == {"key": "ret.3s", "label": "3 sessions", "incomplete": 1, "missing": 0}
+    assert len(st.table.meta["baseline_values"]["ret.3s"]) == len(_sessions("2024-01-02", "2024-04-23")) - 3
     # the condition's own columns are carried to the member's rows
     carry = _op("event_study", {"s": s, "at": _events(["2024-03-28"], extra={"2024-03-28": {"x": 7.5}})},
                 {"horizons": [{"sessions": 1}]}, mod)
@@ -539,6 +555,8 @@ MUTANTS = [
      "val = _measure(kind, known[f].get(st) or known[f].get(cal[max(0, idx[st] - 1)]), known[f].get(d))", _check_backward),
     ("event_study: incomplete called missing", 'return "incomplete", None, None', 'return "missing", None, None',
      _check_event_study),
+    ("event_study: AUDIT S3 stale store (exit past the last stored close)", "if ex is None or ex > p_last:",
+     "if ex is None:", _check_event_study),
     ("event_study: overlap boundary", "if open_until is not None and e <= open_until:",
      "if open_until is not None and e < open_until:", _check_event_study),
     ("event_study: last keeps the first", 'used = used[-a["last"]:]', 'used = used[: a["last"]]', _check_event_study),
@@ -569,3 +587,41 @@ def test_each_mutant_is_caught(name, old, new, check):
 def test_ops_doc_lists_the_registered_outcome_operators():
     assert {"backward", "stats", "event_study"} <= set(O.OPS)
     assert O.OPS["event_study"].out_type == "events" and O.OPS["stats"].out_type == "table"
+
+
+def test_the_store_byte_cap_counts_the_baseline_values_in_meta():
+    from api.services.uct_agent.study.store import ResultStore
+    s = _series()
+    es = O.OPS["event_study"].run({"s": s, "at": _events(["2024-03-28"])}, {"horizons": [{"sessions": 1}]}, {}).table
+    rows_only = len(__import__("json").dumps(es.rows, separators=(",", ":"), default=str))
+    small = ResultStore(max_bytes=rows_only + 200)              # the rows fit; rows plus the baseline do not
+    assert small.put(7, "t", "n1", es) is None
+    no_base = O.OPS["event_study"].run({"s": s, "at": _events(["2024-03-28"])},
+                                       {"horizons": [{"sessions": 1}], "baseline": False}, {}).table
+    big = ResultStore(max_bytes=10 ** 7)
+    assert big.put(7, "t", "a", no_base)
+    before = big.nbytes()
+    assert big.put(7, "t", "b", es)
+    base_bytes = len(__import__("json").dumps(es.meta["baseline_values"], separators=(",", ":")))
+    assert big.nbytes() - before >= rows_only + base_bytes                # the baseline's bytes are on the meter
+
+
+def test_lineage_find_run_len_carries_the_condition_source(world, monkeypatch):
+    """AUDIT S3: find's run_len inherits its condition's source, so a public find -> event_study can rise above none,
+    and a `none` condition still taints it."""
+    _n, res = _study([FIND, {"id": "n2", "op": "event_study", "in": {"s": SPY_CLOSE, "at": "$n1"},
+                             "args": {"horizons": [{"sessions": 5}]}}], "t-lin-a")
+    run_len = res["tables"]["n1"].column("run_len")
+    assert tuple(run_len["source"]) == ("massive", "bars")
+    assert all(n["handle"]["level"] == "none" for n in res["nodes"])            # beta: every source none
+    monkeypatch.setitem(policy.AI_USE, ("massive", "bars"), "values")
+    assert X.model_level(res["tables"]["n1"]) == "values"
+    assert X.model_level(res["tables"]["n2"]) == "values"
+    # a breadth condition (still none) on a public price: run_len takes the most restrictive source, and taints
+    br = {"ds": "breadth.daily", "key": {"universe": "us"}, "field": "pct_above_50sma"}
+    _n, res2 = _study([{"id": "n1", "op": "find", "in": {"x": br, "y": SPY_DAY},
+                        "args": {"cond": {"all": [{"s": "x", "op": "lt", "v": 30}, {"s": "y", "op": "lt", "v": 0}]}}},
+                       {"id": "n2", "op": "event_study", "in": {"s": SPY_CLOSE, "at": "$n1"},
+                        "args": {"horizons": [{"sessions": 5}]}}], "t-lin-b")
+    assert tuple(res2["tables"]["n1"].column("run_len")["source"]) == ("massive", "derived_analytics")
+    assert X.model_level(res2["tables"]["n1"]) == "none" and X.model_level(res2["tables"]["n2"]) == "none"
