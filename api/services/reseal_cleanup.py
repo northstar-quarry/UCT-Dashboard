@@ -8,9 +8,10 @@ Members can see those rows. The held 15m/30m/60m were then re-derived from them.
 on the 1m grid). The run stopped at 684 of 1,394 series.
 
 WHAT THIS DOES, per 5m series the bad pass processed (`reseal_backfill_state`, tf=5):
-  1. reproduces the bad read EXACTLY: the same unaligned `from` (the series' recorded `sealed_from`, its pre-run seal)
-     and the bad run's `to` (`BAD_RUN_END`), on a raw request this module makes itself (bars_fetch now floors a ms
-     `from`, which would hide the artifact); each off-grid bar is snapped to its bucket start, as the write door did;
+  1. reproduces the bad reads EXACTLY at every anchor a 5-minute range can have (OFFSETS: a series may have been read
+     twice, by the canary and again by the full run, from two seals) over [BAD_RUN_FROM, BAD_RUN_END), on raw requests
+     this module makes itself (bars_fetch now floors a ms `from`, which would hide the artifact); each off-grid bar is
+     snapped to its bucket start, as the write door did;
   2. a stored 5m row is an ARTIFACT only when it is EXACTLY equal (o, h, l, c, v, after the fetch's own transforms) to
      the snapped bar for its bucket; any other row (a genuine stream or vendor row) is never touched;
   3. an artifact is REPLACED by the aligned read's bar for that bucket (the same range from the bucket that holds the
@@ -39,6 +40,14 @@ _log = logging.getLogger(__name__)
 
 #: the bad run's `to` (its log: "[reseal] start: 50 series to 1795816800.0", 2026-11-27 17:00 ET, the half day)
 BAD_RUN_END = 1795816800
+#: the oldest seal any bad read started from (the plan's oldest_seal): every artifact lies after it
+BAD_RUN_FROM = 1794614122
+#: A SERIES MAY HAVE BEEN READ TWICE (the canary, then the full run re-read every canary `partial` from its new seal),
+#: each read anchored at its own seal's minute, and reseal_backfill_state keeps only the LAST `sealed_from`. So the bad
+#: reads are reproduced at EVERY anchor a 5-minute range can have: `from` = an aligned start + k minutes, k = 1..4 (a
+#: range's buckets are its `from` + 300 n, so its offset is k*60 mod 300 throughout). A stored row is an artifact when it
+#: is exactly one of those snapped bars.
+OFFSETS = (1, 2, 3, 4)
 STEP = 300
 DERIVED = ("15", "30", "60")
 SAMPLE = 5
@@ -97,32 +106,34 @@ def _done() -> set:
 
 
 def analyze(sym: str, sealed_from: float, take=None) -> dict:
-    """What the cleanup of one series would do: {artifacts: {t: (stored, snapped, aligned or None)}, ...}. READ-ONLY."""
+    """What the cleanup of one series would do: {artifacts: {t: (stored, stored, aligned or None)}, ...}. READ-ONLY.
+    `sealed_from` is the series' recorded pre-run seal (kept for the seal revert); the reads start at BAD_RUN_FROM."""
     from api.services import bars_live_store as bls
     take = take or (lambda: None)
-    lo_raw, hi = int(sealed_from), int(BAD_RUN_END)
-    lo = lo_raw - lo_raw % STEP
-    take()
-    bad = [b for b in _raw_range(sym, lo_raw * 1000, hi * 1000 - 1) if lo_raw <= int(b["t"]) < hi]
+    hi = int(BAD_RUN_END)
+    lo = int(min(BAD_RUN_FROM, sealed_from)) // STEP * STEP
     take()
     aligned = {int(b["t"]): b for b in _raw_range(sym, lo * 1000, hi * 1000 - 1)
                if lo <= int(b["t"]) < hi and int(b["t"]) % STEP == 0}
-    snapped = {}
-    for b in bad:
-        t = int(b["t"])
-        if t % STEP:
-            snapped.setdefault(t - t % STEP, b)       # the write door's snap (one misanchored bar per bucket)
+    snapped = {}                                       # bucket -> every snapped bar's values, from any anchor
+    for k in OFFSETS:
+        take()
+        f = lo + 60 * k
+        for b in _raw_range(sym, f * 1000, hi * 1000 - 1):
+            t = int(b["t"])
+            if f <= t < hi and t % STEP:
+                snapped.setdefault(t - t % STEP, set()).add(_vals(b))    # the write door's snap
     stored = bls._stored_rows(sym, "5", lo, hi)
     artifacts = {}
-    for k, b in snapped.items():
+    for k, cands in snapped.items():
         r = stored.get(k)
-        if r is None or tuple(r[1:6]) != _vals(b):
-            continue                                   # not the snapped bar: a genuine row (or nothing) stays
+        if r is None or tuple(r[1:6]) not in cands:
+            continue                                   # not a snapped bar: a genuine row (or nothing) stays
         a = aligned.get(k)
-        if a is not None and _vals(a) == _vals(b):
-            continue                                   # the artifact IS the aligned bar: nothing to change
-        artifacts[k] = (tuple(r[1:6]), _vals(b), None if a is None else _vals(a))
-    return {"sym": sym, "lo": lo, "hi": hi, "artifacts": artifacts, "requests": 2,
+        if a is not None and _vals(a) == tuple(r[1:6]):
+            continue                                   # the stored row IS the aligned bar: nothing to change
+        artifacts[k] = (tuple(r[1:6]), tuple(r[1:6]), None if a is None else _vals(a))
+    return {"sym": sym, "lo": lo, "hi": hi, "artifacts": artifacts, "requests": 1 + len(OFFSETS),
             "replace": sum(1 for v in artifacts.values() if v[2] is not None),
             "delete": sum(1 for v in artifacts.values() if v[2] is None)}
 
@@ -147,7 +158,7 @@ def plan(limit: Optional[int] = None) -> dict:
         if n and len(sample) < SAMPLE:
             sample.append({"sym": sym, "rows": [{"t": k, "stored": v[0], "after": v[2] or "DELETE"}
                                                 for k, v in sorted(a["artifacts"].items())[:6]]})
-    calls = 2 * len(work)
+    calls = (1 + len(OFFSETS)) * len(work)
     return {"totals": totals, "series": per, "sample": sample, "provider_calls": calls,
             "est_minutes": round(calls / rb._rate_per_min(), 1)}
 
@@ -173,7 +184,7 @@ def _clean_one(sym: str, sealed_from: float) -> dict:
     for tf in DERIVED:
         reverted += bars_sqlite.revert_seal(sym, tf, sealed_from)
     return {"status": "cleaned" if arts else "clean", "replaced": len(rep), "deleted": len(dele),
-            "derived": derived, "reverted": reverted, "requests": 2}
+            "derived": derived, "reverted": reverted, "requests": 1 + len(OFFSETS)}
 
 
 def _record(sym: str, o: dict) -> None:
@@ -213,7 +224,7 @@ def run(limit: Optional[int] = None) -> dict:
             try:
                 o = _clean_one(sym, sf)
             except Exception as e:  # noqa: BLE001 - recorded, retried by the next run
-                o = {"status": "failed", "note": type(e).__name__, "requests": 2}
+                o = {"status": "failed", "note": type(e).__name__, "requests": 1 + len(OFFSETS)}
             _record(sym, o)
             _status[o["status"]] = _status.get(o["status"], 0) + 1
             _status["done"] += 1

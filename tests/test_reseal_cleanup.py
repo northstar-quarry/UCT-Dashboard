@@ -59,6 +59,7 @@ def world(env, monkeypatch):
         mins.update(_minutes(day, thin=True))
     lo, hi = int(SEAL) - int(SEAL) % 300, int(rc.BAD_RUN_END)
     monkeypatch.setattr(rc, "BAD_RUN_END", _ts(20, 0, day=D2))
+    monkeypatch.setattr(rc, "BAD_RUN_FROM", _ts(4, 0, day=D1))
     hi = int(rc.BAD_RUN_END)
     aligned = _agg(mins, _ts(4, 0, day=D1), hi)
     sq.put_bars("THIN", "5", [b for b in aligned])          # the genuine rows (holes where nothing traded)
@@ -108,7 +109,7 @@ def test_plan_is_read_only_and_finds_exactly_the_artifacts(world):
     a = rc.analyze("THIN", SEAL)
     want = {t for t in set(before) - set(genuine) if t != stream_only["t"]}
     assert set(a["artifacts"]) == want                       # every filled hole, and nothing else
-    assert p["totals"]["delete"] + p["totals"]["replace"] == len(want) and p["provider_calls"] == 2
+    assert p["totals"]["delete"] + p["totals"]["replace"] == len(want) and p["provider_calls"] == 5
     assert p["sample"] and p["sample"][0]["sym"] == "THIN"
 
 
@@ -169,3 +170,17 @@ def test_never_in_a_follower_nor_during_the_settle(world, monkeypatch):
     monkeypatch.setattr(bars_api_roles, "_role", "follower")
     with pytest.raises(bars_api_roles.LeaderOnly):
         rc.run()
+
+
+
+def test_a_series_read_twice_from_two_seals_is_cleaned_of_both(world):
+    # The canary read a partial series from its old seal, the full run re-read it from the new one (another anchor),
+    # and reseal_backfill_state kept only the last seal: both anchors' artifacts are found (every offset is read).
+    sq, mins, genuine, stream_only, lo, hi = world
+    anchor2 = (int(SEAL) // 60 * 60) + 120                     # a second bad read, two minutes later
+    bad2 = [b for b in _agg(mins, anchor2, hi) if b["t"] % 300]
+    sq.put_bars("THIN", "5", bad2)                             # snapped into whatever holes are still empty
+    rc.run()
+    want = {t: (float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(b["v"])) for t, b in genuine.items()}
+    want[stream_only["t"]] = (1.0, 1.0, 1.0, 1.0, 1)
+    assert _rows(sq) == want
