@@ -20284,6 +20284,41 @@
     "ARCB",
     "BEPC"
    ]
+  },
+  {
+   "id": "cloud/46314952345-1/ACT-open-m1",
+   "at": "2026-11-29T22:01:47+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RRBI",
+    "BDN",
+    "HGTY",
+    "MTH",
+    "BC",
+    "STN",
+    "CLYM",
+    "EVAC",
+    "FER",
+    "TRP",
+    "MCY",
+    "FBNC",
+    "DC"
+   ],
+   "reused": [
+    "RRBI",
+    "BDN",
+    "HGTY",
+    "MTH",
+    "BC",
+    "STN",
+    "CLYM",
+    "EVAC",
+    "FER",
+    "TRP",
+    "MCY",
+    "FBNC",
+    "DC"
+   ]
   }
  ]
 }
