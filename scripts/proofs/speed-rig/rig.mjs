@@ -25,7 +25,7 @@
 // Sends no OS keys: key presses are DevTools-dispatched into this run's own page.
 // ⛔ The repo is PUBLIC and Actions logs are public: nothing here prints or writes a credential, a cookie or a token
 // (scrub() below runs over every line printed and every file written; the workflow scans the artifacts again).
-import { dateCoverOf, viewCovers, viewBeforeListing, viewAtEarliest, viewMoved, deepEarliest, lakeSeriesFor, dailySource } from './rig_dates.mjs'
+import { dateCoverOf, viewCovers, viewBeforeListing, viewAtEarliest, viewMoved, deepEarliest, lakeSeriesFor, dailySource, PAGE_DATE_STATE_JS } from './rig_dates.mjs'
 import { readFileSync, writeFileSync as writeFileSyncRaw, openSync, writeSync, closeSync, mkdirSync } from 'node:fs'
 import os from 'node:os'
 import { startApp, sleep, BASE, browserVersion } from './launch.mjs'
@@ -1309,7 +1309,10 @@ try {
     // A DATE THAT WAS NOT REACHED NEVER STOPS THE RUN (2026-11-28): the pass goes on and grade.py fails every switch of
     // it, DATE_NOT_MOVED when the view stayed on the present (an intraday go-to-date that did nothing), else INVALID
     const notMoved = !landed && !viewMoved(v, viewBefore)
-    out.goToDate = { asked: GO_TO_DATE, typedAs, landed, landedAs, earliestConfirmed, notMoved, landedInMs: landed ? Date.now() - t0 : null, view: v, viewBefore, earliest, earliestSources: earliestRaw && earliestRaw.list, wantDay: want && want.day }
+    // (2026-11-28) the page's own date state per chart of the front board (rig_dates.pageDateState), landed or not
+    let pageState = null
+    try { pageState = await run(PAGE_DATE_STATE_JS) } catch (e) { pageState = { error: String(e).slice(0, 120) } }
+    out.goToDate = { asked: GO_TO_DATE, typedAs, landed, landedAs, earliestConfirmed, notMoved, pageState, landedInMs: landed ? Date.now() - t0 : null, view: v, viewBefore, earliest, earliestSources: earliestRaw && earliestRaw.list, wantDay: want && want.day }
     console.log(`go to date: ${JSON.stringify(out.goToDate)}`)
     save()
     if (!landed) console.log(`go to date ${GO_TO_DATE}: NOT REACHED in 15 s (${notMoved ? 'the view did not move: DATE_NOT_MOVED' : 'moved, never at the date'}; typed as ${JSON.stringify(typedAs)}, view ${JSON.stringify(v && { from: v.from, to: v.to })}); the pass goes on, graded failed`)
@@ -1383,6 +1386,10 @@ try {
   }
   if (UPDOWN === 'tabs') {
     if (TAB_DIAG) { await run(`(()=>{if(window.__s3b)return true;const S=window.__s3b={log:[]};const pick=(o)=>{const out={ids:[],w:[],names:[],keys:[]};const walk=(v,k,d)=>{if(d>8||v==null)return;if(typeof v==='string'&&(v[0]==='{'||v[0]==='[')&&v.length<400000){try{walk(JSON.parse(v),k,d+1)}catch(e){}return}if(Array.isArray(v)){if(k==='widgets'){for(const w of v){if(w&&typeof w==='object'&&w.id!=null)out.w.push(String(w.id)+':'+(w.type||''))}return}for(const x of v.slice(0,60))walk(x,k,d+1);return}if(typeof v==='object'){for(const kk of Object.keys(v)){if(d===0)out.keys.push(kk);walk(v[kk],kk,d+1)}return}if(/^(id|layout_id|layoutId|activeId|active_id|rev|revision|version|base|baseRev|base_rev|seq|board|scope|op|kind|ok|error|reason|status|conflict)$/.test(k))out.ids.push(k+'='+String(v).slice(0,48));if(k==='name'&&typeof v==='string'&&v.startsWith('flip-tab'))out.names.push(v)};walk(o,'',0);return out};const sum=(t)=>{try{return pick(JSON.parse(t))}catch(e){return {len:String(t||'').length}}};const of=window.fetch;window.fetch=async function(input,init){const url=typeof input==='string'?input:(input&&input.url)||'';const m=((init&&init.method)||(input&&input.method)||'GET').toUpperCase();const watch=['/api/workspace/doc','/api/charts/layouts','/api/auth/preferences'].some(x=>url.indexOf(x)>=0)&&!(init&&init.__diag);let req=null;if(watch&&init&&typeof init.body==='string')req=sum(init.body);const t=performance.now();const r=await of.apply(this,arguments);if(watch){let res=null;try{res=sum(await r.clone().text())}catch(e){}S.log.push({t:Math.round(t),m,u:url.replace(location.origin,'').slice(0,140),st:r.status,req,res})}return r};return true})()`); out.tabDiag0 = await run(`(async()=>{const S=window.__s3b||{log:[]};const act=[...document.querySelectorAll('button[data-layout-pin][aria-current="true"]')].map(e=>e.getAttribute('title'));const pins=[...document.querySelectorAll('button[data-layout-pin]')].map(e=>(e.getAttribute('title')||'')+(e.getAttribute('aria-current')?'*':''));const cur=document.querySelector('[data-board-current]');const wids=[...(cur||document).querySelectorAll('[data-widget-id]')].map(e=>e.getAttribute('data-widget-id'));const allW=[...document.querySelectorAll('[data-widget-id]')].map(e=>e.getAttribute('data-widget-id'));let lay=null;try{const j=await (await fetch('/api/charts/layouts',{credentials:'include',__diag:true})).json();lay=(j.mine||[]).filter(t=>t.name===${JSON.stringify(TAB_A_NAME)}||t.name===${JSON.stringify(TAB_B_NAME)}).map(t=>{let L=t.layout;if(typeof L==='string'){try{L=JSON.parse(L)}catch(e){L=null}}return {n:t.name,id:t.id,upd:t.updated_at||t.updatedAt||null,w:((L&&L.widgets)||[]).map(w=>w.id+':'+w.type)}})}catch(e){lay=String(e)}return {active:act,pins,path:location.pathname+location.search,boardCurrent:!!cur,wids,allW,layouts:lay,log:S.log.splice(0)}})()`); save() }
+    // (2026-11-28) the board pre-mount as the member's first tab press finds it: the DOM cannot tell (a hidden slot's widgets
+    // carry no data-widget-id), the page's own readout can (ChartsWorkspace window.__uctBoardPremount; null on a build without it)
+    out.premountBefore = await run(`(()=>{try{return window.__uctBoardPremount?window.__uctBoardPremount():null}catch(e){return String(e)}})()`)
+    console.log(`pre-mount before the first tab: ${JSON.stringify(out.premountBefore)}`)
     if (LEGEND_STATS) await run(`(()=>{window.__uctLegendContextStats={};return true})()`)
     for (let i = 0; i < FLIPS; i++) {
       const target = i % 2 === 0 ? TAB_B_NAME : TAB_A_NAME
@@ -1554,15 +1561,25 @@ try {
         // (2026-11-28) the jump probe must sample a frame BEFORE the key (the pre-key chart is the grader's base): a bar click
         // right after the probe's start had none, and the OLD timeframe's chart on screen at +15 ms read as the new one's paint
         await sleep(80)
+        // (2026-11-28) --cpuprofile on a timeframe press too (the arrows path had it; the tf pass recorded `profiled` and saved
+        // nothing): the 700 ms after the click at 100 us, aligned like the arrows path (a 3 ms busy loop named __flipAlign)
+        const profiling = PROFILE_FLIPS.has(i)
+        if (profiling) { await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 100 }); await c.send('Profiler.start') }
+        const profAlign = profiling ? await run(`(()=>{const t0=performance.now();const end=t0+3;function __flipAlign(){let x=0;while(performance.now()<end){x++}return x};__flipAlign();return t0})()`) : null
         const clicked = await run(`(async()=>{const W=document.querySelector('[data-widget-id="flip-chart"]');if(!W)return null;const bs=[...W.querySelectorAll('[data-guide="chart.timeframe"] button')].filter((b)=>!b.closest('[inert]'));const b=bs.find((x)=>x.textContent.trim()===${JSON.stringify(label)});if(b){const t=performance.now();window.__flip.keys.push(t);b.click();return {t,via:'bar'}}const more=[...W.querySelectorAll('[aria-label="More timeframes"]')].find((x)=>!x.closest('[inert]'));if(!more)return {miss:bs.map((x)=>x.textContent.trim()).join(' ')};more.click();await new Promise((r)=>requestAnimationFrame(()=>requestAnimationFrame(r)));await new Promise((r)=>setTimeout(r,250));const menu=document.querySelector('[data-guide="chart.timeframeMenu"]');const it=menu?[...menu.querySelectorAll('button')].find((x)=>x.textContent.trim()===${JSON.stringify(label)}):null;if(!it){more.click();return {miss:'menu: '+(menu?[...menu.querySelectorAll('button')].map((x)=>x.textContent.trim()).filter(Boolean).join(' '):'no menu')}}await new Promise((r)=>setTimeout(r,150));const t=performance.now();window.__flip.keys.push(t);it.click();return {t,via:'menu'}})()`)
         if (!clicked || clicked.miss != null) throw new Error(`no ${label} button on the flip chart's toolbar (front layer has: ${clicked && clicked.miss})`)
-        await sleep(DWELL)
+        if (profiling) {
+          await sleep(700)
+          const { profile } = await c.send('Profiler.stop')
+          writeFileSync(OUT.replace(/\.json$/, '') + `.flip${i}.cpuprofile`, JSON.stringify(profile))
+          await sleep(Math.max(0, DWELL - 700))
+        } else await sleep(DWELL)
         const got = await run(`(()=>{const F=window.__flip;return {key:F.keys[0]||null,frames:F.frames.slice(),res:F.res.slice(),dom:F.dom.slice(),long:F.long.slice(),end:F.sigOf(F.chart),end2:F.chart2?F.sigOf(F.chart2):null,title:document.title,...(F.take?F.take():{})}})()`)
         got.device = await run(`(()=>{try{return window.__uctDeviceDiag?window.__uctDeviceDiag.log():null}catch(e){return 'diag threw'}})()`)
         got.view = await run(`(()=>{const h=(window.__uctChartDebug||{})['flip-chart'];if(!h)return null;let v=null;try{v=h.visibleTimeRange()}catch(e){}let lr=null;try{lr=h.visibleRange()}catch(e){}let nb=null;try{nb=h.newestBar()}catch(e){}let ni=null;try{ni=h.newestIndex()}catch(e){}return {from:v?v.from:null,to:v?v.to:null,lr,ni,count:nb?nb.count:null}})()`)
         // was this timeframe's (base) data asked before the click (a dwell warm, a habitual-tf warm), and had it answered?
         got.warm = await run(`(()=>{const s=${JSON.stringify(sym || '')};const base=${JSON.stringify(baseOf(code))};const k=window.__flip.keys[0]||0;const enc=encodeURIComponent(s);const hits=performance.getEntriesByType('resource').filter((e)=>e.name.indexOf('/api/')>=0&&e.name.indexOf('rig=deep')<0&&e.name.indexOf(enc)>=0&&(e.name.indexOf('tf='+base+'&')>=0||e.name.slice(-('tf='+base).length)==='tf='+base||e.name.indexOf('/'+base+'/')>=0));const pre=hits.filter((e)=>e.startTime<k);const done=pre.filter((e)=>e.responseEnd<=k);return {state:done.length?'warm':(pre.length?'in-flight':'cold'),before:pre.length,after:hits.length-pre.length,urls:hits.slice(-4).map((e)=>e.name.replace(location.origin,'').slice(0,90))}})()`)
-        out.flips.push({ i, dir: 'tf', sym, tf: code, fromTf: cur, via: clicked.via, before: before.sig, before2: before.sig2, ...got })
+        out.flips.push({ i, dir: 'tf', sym, tf: code, fromTf: cur, via: clicked.via, before: before.sig, before2: before.sig2, ...got, ...(profAlign != null ? { profAlign } : {}) })
         if (JUMP_MS > 0) { await sleep(Math.max(0, JUMP_MS + 200)); const jf = await run(`(()=>{const J=window.__jump||{frames:[]};J.on=false;const db=window.__uctDoubleBuffer;return {frames:J.frames,db:db&&Array.isArray(db.last)?db.last.slice(-4):null,dblog:db&&Array.isArray(db.log)?db.log.slice(-6):null}})()`); const fl = out.flips[out.flips.length - 1]; fl.jump = analyzeJump(jf.frames, fl.key, JUMP_MS); fl.jump.db = jf.db; fl.jump.dblog = jf.dblog; jumpRaw.push({ i: fl.i, dir: 'tf', sym: fl.sym, tf: code, fromTf: cur, key: fl.key, frames: jf.frames }); writeFileSync(OUT.replace(/\.json$/, '') + '.jump.json', JSON.stringify(jumpRaw)) }
         // (NO_DATA) at a date, after the frame window (the jump capture above): the deep earliest of this symbol at the pressed timeframe, the grader's independent source
         if (GO_TO_DATE) {

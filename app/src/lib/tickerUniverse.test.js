@@ -1,6 +1,6 @@
 // The ticker universe the symbol search reads at the keystroke (lib/tickerUniverse.js).
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { ensureTickerUniverse, isKnownTicker, uniqueCompletion, hasLongerCompletion, noteTickerUniverseVersion, __resetTickerUniverseForTests } from './tickerUniverse'
+import { ensureTickerUniverse, ensureCommonShares, isKnownTicker, uniqueCompletion, hasLongerCompletion, noteTickerUniverseVersion, rankedCompletions, __resetTickerUniverseForTests } from './tickerUniverse'
 
 const LIST = ['GOOGL', 'GOOG', 'CRBG', 'CRBN', 'NVDA', 'nvo']
 const fetchOk = (symbols = LIST, v = 'abc') => vi.fn(async () => ({ ok: true, json: async () => ({ v, symbols }) }))
@@ -111,5 +111,40 @@ describe('rankedCompletions', () => {
     __resetTickerUniverseForTests({ cache: false })
     await ensureTickerUniverse({ fetchImpl: vi.fn() })
     expect(rankedCompletions('C', 2)).toEqual(['CRM', 'CRWD'])
+  })
+})
+
+// ⭐ (2026-11-28, the typed A/B: a small cap typed cold had nothing asked before Enter) THE COMMON SHARES BEYOND THE CAP LIST
+describe('tickerUniverse: the common shares beyond the cap universe', () => {
+  const common = (rows, ready = true) => vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('common-stocks')
+    ? { ready, rows, other: [] } : { v: 'c', symbols: ['CRBG', 'CRM'], pop: [2, 1] }) }))
+  it('a small cap is known and completes once they are held; the cap names rank first', async () => {
+    const f = common([['CRBQ', 'NASDAQ'], ['ZZSM', 'NYSE'], ['CRM', 'NYSE']])
+    await ensureTickerUniverse({ fetchImpl: f })
+    expect(isKnownTicker('ZZSM')).toBe(false)
+    expect(await ensureCommonShares({ fetchImpl: f })).toBe(true)
+    expect(isKnownTicker('ZZSM')).toBe(true)
+    expect(uniqueCompletion('ZZ')).toBe('ZZSM')
+    expect(rankedCompletions('CR', 3)).toEqual(['CRM', 'CRBG', 'CRBQ'])   // the cap list by popularity, then the rest
+    expect(hasLongerCompletion('CRB')).toBe(true)
+  })
+  it('a not-ready answer is never adopted nor kept: the next search asks again', async () => {
+    const f = common([['ZZSM', 'NYSE']], false)
+    expect(await ensureCommonShares({ fetchImpl: f })).toBe(false)
+    expect(isKnownTicker('ZZSM')).toBe(null)
+    expect(localStorage.getItem('uct.tickerUniverse.common')).toBe(null)
+    const g = common([['ZZSM', 'NYSE']])
+    expect(await ensureCommonShares({ fetchImpl: g })).toBe(true)
+    expect(g).toHaveBeenCalledTimes(1)
+  })
+  it('kept in this browser for a day: a reload reads the copy without a request; a failure never throws', async () => {
+    await ensureCommonShares({ fetchImpl: common([['ZZSM', 'NYSE']]) })
+    __resetTickerUniverseForTests({ cache: false })
+    const f = common([])
+    expect(await ensureCommonShares({ fetchImpl: f })).toBe(true)
+    expect(f).not.toHaveBeenCalled()
+    expect(isKnownTicker('ZZSM')).toBe(true)
+    __resetTickerUniverseForTests()
+    expect(await ensureCommonShares({ fetchImpl: vi.fn(async () => { throw new Error('down') }) })).toBe(false)
   })
 })

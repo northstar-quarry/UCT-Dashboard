@@ -7,7 +7,6 @@ import { prefetch as storePrefetch } from '../../data/barStore/prefetch'
 import { registerShortcuts } from '../command/shortcutRegistry'
 import { readDockPref, DOCK_PREF } from './layoutDockPins'
 import { msSincePressure } from '../../data/barStore/serverPressure'
-import { getBarStore } from '../../data/barStore'
 import { createGroupTfRegistry } from './groupTfRegistry'
 import { dropAverages } from '../../components/chart/maAdoption'
 import { Responsive, WidthProvider } from 'react-grid-layout'
@@ -1254,11 +1253,14 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   const loadedFromPrefsRef = useRef(false)
   // (2026-11-28, review of #3128) the board as the page ADOPTED it from the stored board, before any edit on screen
   const loadedLayoutRef = useRef(null)
+  // (review of #3128) the adoption as a render input: the record below may first run before prefs land (the library
+  // answered first), and nothing else it reads need change when they do
+  const [loadedBoardSeq, setLoadedBoardSeq] = useState(0)
   useEffect(() => {
     if (loadedFromPrefsRef.current) return
     const parsed = parseLayout(prefs?.charts_workspace_layout)
     if (parsed) {
-      if (loadedLayoutRef.current == null) loadedLayoutRef.current = parsed
+      if (loadedLayoutRef.current == null) { loadedLayoutRef.current = parsed; setLoadedBoardSeq((n) => n + 1) }
       boardOriginRef.current = parsePref(prefs?.charts_active_template, null)?.id ?? null
       switchLayout(parsed)
       loadedFromPrefsRef.current = true
@@ -3646,18 +3648,24 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
       }
       return false
     }
-    const net = (() => { try { return getBarStore().network } catch { return null } })()
     const sch = createPremountScheduler({
       step,
       // the board in front first: every widget of it admitted by the staggered mount
       ready: () => { const src = premountSrcRef.current; return !!src && src.frontIds.every((id) => src.mounted.has(id)) },
-      inflight: () => { try { return net?.inflight?.() || 0 } catch { return 0 } },
       pressureAge: () => msSincePressure(),
       pageHidden: () => (typeof document !== 'undefined' && document.hidden),
       // (review of #3055, F2) 500 members opening at once do not pre-mount in the same second
       firstJitterMs: Math.random() * PREMOUNT_JITTER_MS,
     })
     premountRef.current = sch
+    // (2026-11-28) what the pre-mount did, for the speed rig's record (it could not tell a pre-mounted board from one never
+    // mounted: a hidden slot's widgets carry no data-widget-id): read-only, counts and states only
+    const readout = () => ({
+      ...sch.state(),
+      warms: [...warmsRef.current].map(([wid, w]) => [String(wid), w.state]),
+      kept: (keptBoardsRef.current || []).map((b) => ({ key: String(b.key), premounted: !!b.premounted })),
+    })
+    try { window.__uctBoardPremount = readout } catch { /* a read-only window */ }
     const onInput = () => sch.noteInput()
     const opts = { capture: true, passive: true }
     // keys through the shortcut registry (a declared every-key observer: TERM-063 counts raw key listeners)
@@ -3668,6 +3676,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     return () => {
       sch.stop()
       premountRef.current = null
+      try { if (window.__uctBoardPremount === readout) delete window.__uctBoardPremount } catch { /* gone */ }
       // (review of #3089) a warm the effect leaves behind is aborted and forgotten (its timer with it)
       for (const [wid, w] of warmsRef.current) {
         if (w.timer != null) clearTimeout(w.timer)
@@ -3751,7 +3760,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     loadedOpenedRef.current = sameBoard(opened, loadedLayout, serializeLayout)
       ? { key: String(dockActiveId), openedAs: serializeLayout(opened) }
       : false
-  }, [globalLayouts, myLayouts, dockActiveId])
+  }, [globalLayouts, myLayouts, dockActiveId, loadedBoardSeq])
 
   // Does the board differ from what is STORED for the open layout?
   //

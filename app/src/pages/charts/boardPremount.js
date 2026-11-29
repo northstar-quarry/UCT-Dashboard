@@ -10,7 +10,7 @@
 //     member really visited is never evicted for a pre-mount; boardKeepAlive.js keptBoardLimit).
 //   * WHEN: ONE board per step, each step only after QUIET_MS without a key or pointer press, with nothing of the board
 //     in front still loading (no bars request in flight), in an idle callback; never while the page is hidden.
-//   * BACK-OFF (owner, 500 members at the open): a 429 / 503 from the bars server within PRESSURE_WINDOW_MS defers the
+//   * BACK-OFF (owner, 500 members at the open): a 429 from the bars server within PRESSURE_WINDOW_MS defers the
 //     next step, exponentially from PRESSURE_BACKOFF_MS up to PRESSURE_BACKOFF_MAX_MS (data/barStore/serverPressure.js).
 // Switch: localStorage `uct.boardPremount` = '0' turns it off; on wherever the layer keep-alive is on.
 export const BOARD_PREMOUNT_KEY = 'uct.boardPremount'
@@ -104,11 +104,14 @@ export function premountOrder(pins, activeId, skip = () => false) {
 /**
  * The pre-mount's clock. `step()` mounts ONE board and returns true, or false when nothing is left to do (the scheduler
  * then waits for `poke()`). `ready()` is false while the board in front is still loading (retried after
- * PREMOUNT_BUSY_RETRY_MS). `inflight()` counts the bars requests out; `pressureAge()` is msSincePressure().
+ * PREMOUNT_BUSY_RETRY_MS); `pressureAge()` is msSincePressure(). ⛔ (2026-11-28, A/B 46199740407) NOT the page's requests in
+ * flight: a watchlist row, a live tail, a history page are not the board in front loading, and they held the step through
+ * the whole idle spell before the member's first tab press. The warm is a background ask (the network serves every
+ * visible request first) and the step itself runs in an idle callback.
  * Input (`noteInput`) restarts the quiet clock and cancels a pending step. Returns { noteInput, poke, stop, state }.
  */
 export function createPremountScheduler({
-  step, ready = () => true, inflight = () => 0, pressureAge = () => Infinity, pageHidden = () => false,
+  step, ready = () => true, pressureAge = () => Infinity, pageHidden = () => false,
   idle = defaultIdle, setT = (fn, ms) => setTimeout(fn, ms), clearT = (t) => clearTimeout(t), now = () => Date.now(),
   firstJitterMs = 0,
 } = {}) {
@@ -140,7 +143,7 @@ export function createPremountScheduler({
       return
     }
     backoff = 0
-    if (!ready() || inflight() > 0) { st.deferredBusy++; arm(PREMOUNT_BUSY_RETRY_MS); return }
+    if (!ready()) { st.deferredBusy++; arm(PREMOUNT_BUSY_RETRY_MS); return }
     cancelIdle = idle(() => {
       cancelIdle = null
       if (stopped || done) return

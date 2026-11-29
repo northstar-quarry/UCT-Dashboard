@@ -110,7 +110,7 @@ export const HANDOFF_PAINTS = Object.freeze([STATUS.CONTEXT, STATUS.CURRENT, STA
 export const LINKED_TYPED_MAX = 3
 /** (2026-11-28, zero-network plan 1.4) How many of the typed text's likeliest completions are warmed at once
  *  (warmTypedCandidates). The top one also takes the typed slot (warmTypedSymbol: linked charts, the hidden pane). */
-export const CANDIDATE_POOL_K = 3
+export const CANDIDATE_POOL_K = 2   // (2026-11-28, the lead's budget: at most two symbols in flight; SymbolSearch tells two)
 /** `until` for an ensure that must ask the server whatever the held status says (no status satisfies it). */
 const ASK_AGAIN = Object.freeze([])
 /** ⚰️ (2026-11-25) How long the handoff USED to wait for the tail of a copy behind the clock before it painted the copy as

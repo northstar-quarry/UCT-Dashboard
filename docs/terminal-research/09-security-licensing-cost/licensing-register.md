@@ -102,6 +102,27 @@ the wrong place to risk a transcription slip on 15 separate cells) — **read ea
 
 ⭐ **2026-11-19: the code's licensing table now follows this note** (`api/services/provider_licensing_class.py`): T-01, T-03/T-04, T-05, T-06, T-07, T-33, T-34, T-35/T-36, T-37, T-38, T-39, T-40 read **LA**, each scoped to member display (AI use, external publication and attribution stay their own rows); T-11 (ESC-03) and T-43 (ESC-11) are held at R, and the TheFly-origin grade-news feeds (T-45) stamp U. The row cells below are unchanged, as this note intends. ⚰️ T-11's hold ended 2026-11-22: ESC-03 is answered (next note).
 
+### ⭐⭐⭐ AI USE AND VALUES LEAVING THE CHART, ANSWERED BY THE OWNER, 2026-11-28
+
+Asked (the indicator platform's final plan, owner decisions 3 and 4) whether vendor numbers may go to the AI (T-14,
+N-16), whether owner item O2 (a data value never goes into an alert message, an export, a share or a model prompt) stays,
+and whether the Wisdom Ledger and the brain knowledge base may feed the indicators members build, the owner's answers,
+verbatim, 2026-11-28: decision 3, "yes 100% this is important"; decision 4, "Yes absolutely". And for rollout: "We have
+no members right now so everything can go live immeditaly once it is ready."
+
+**Recorded as an owner answer: quoted and dated**, as ESC-03's was; this register's evidence ceiling is unchanged. What
+moves:
+
+- **AI processing (T-14, N-16): yes.** Vendor numbers may be read by the assistant (Claude) to explain and build
+  indicators.
+- **O2 lifted.** `pineDataCatalog.json::rules.valuesLeaveProduct` reads **true**: a data value may reach a model prompt,
+  an alert message, an export or a share.
+- **The Wisdom Ledger and the brain knowledge base may feed member-facing indicator building** (the indicator platform
+  plan, lane G4).
+
+External publication beyond members (T-02, T-12, T-16 to T-22, T-45) and attribution (T-46) were not asked and are
+unchanged.
+
 ### ⭐⭐⭐ EVERY DATA SOURCE CLEARED BY THE OWNER, 2026-11-28 (indicator data, member display)
 
 Asked which data families a member's indicator may read (the options families, COT, the sentiment and volatility-index
