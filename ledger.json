@@ -18957,6 +18957,36 @@
     "JXG",
     "VLOS"
    ]
+  },
+  {
+   "id": "cloud/46292721458-1/COV-def-dd-arrows",
+   "at": "2026-11-29T18:00:36+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NAMI",
+    "RAIN",
+    "ORIQ",
+    "MTNE",
+    "ADAMH",
+    "APLM",
+    "BIRD",
+    "LSTA",
+    "AXR",
+    "OPAD",
+    "LSE",
+    "AIIR",
+    "BENF"
+   ]
+  },
+  {
+   "id": "cloud/46292721458-1/COV-def-tabs",
+   "at": "2026-11-29T18:00:36+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NERV",
+    "RUBI",
+    "VENU"
+   ]
   }
  ]
 }
