@@ -1602,14 +1602,15 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // read is gone (deleted): it shows empty, as before.
   const pickMissingId = (pickList && pickList.startsWith('user:') && Array.isArray(myLists)
     && !myLists.some((w) => `user:${w.id}` === pickList)) ? pickList.slice(5) : null
-  const missAskedRef = useRef(new Set())
   const [missPending, setMissPending] = useState(null)
+  const mutateMineRef = useRef(mutateMine)
+  mutateMineRef.current = mutateMine
+  // once per missing list (the effect keys on its id alone): a list still absent after the read is not asked again
   useEffect(() => {
-    if (!pickMissingId || missAskedRef.current.has(pickMissingId)) return
-    missAskedRef.current.add(pickMissingId)
+    if (!pickMissingId) return
     setMissPending(pickMissingId)
-    Promise.resolve(mutateMine()).catch(() => {}).finally(() => setMissPending((p) => (p === pickMissingId ? null : p)))
-  }, [pickMissingId, mutateMine])
+    Promise.resolve(mutateMineRef.current()).catch(() => {}).finally(() => setMissPending((p) => (p === pickMissingId ? null : p)))
+  }, [pickMissingId])
   const pickLoading = !!pickMissingId && missPending === pickMissingId
   const { data: communityLists, mutate: mutateCommunity } = useSWR('/api/watchlists/public', fetcher, { refreshInterval: 60000 })
   // COV-06: version history on the member's own lists + Recently deleted. Both
