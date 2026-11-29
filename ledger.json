@@ -18573,6 +18573,36 @@
     "CRCT",
     "YSS"
    ]
+  },
+  {
+   "id": "cloud/46285042764-1/COV-def-dd-arrows",
+   "at": "2026-11-29T16:37:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ATLO",
+    "ETSS",
+    "OGI",
+    "LHSW",
+    "MIND",
+    "AERT",
+    "QNME",
+    "IPW",
+    "LABT",
+    "ZIP",
+    "OCCI",
+    "JSM",
+    "BATL"
+   ]
+  },
+  {
+   "id": "cloud/46285042764-1/COV-def-tabs",
+   "at": "2026-11-29T16:37:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "HBANL",
+    "CDTG",
+    "TMS"
+   ]
   }
  ]
 }
