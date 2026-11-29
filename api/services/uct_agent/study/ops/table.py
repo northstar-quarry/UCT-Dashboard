@@ -66,6 +66,12 @@ def _rank(inputs: dict, a: dict, ctx: dict) -> Result:
     by, desc, nulls = a["by"], a.get("dir", "desc") == "desc", a.get("nulls", "last")
     if t.column(by) is None:
         raise OpRefused("unknown_column", f"the table has no column {by!r}", "refused", "rail")
+    # S5 / H-b: a scan that matched more than the rows read holds only the first rows IN ITS OWN ORDER. Re-ranking those
+    # by another key would not be the top of the whole screen, so it is refused; put the order in the scan (compose).
+    if t.meta.get("partial_of") and by != t.meta.get("order_key"):
+        raise OpRefused("partial_set", f"the scan matched {t.meta['partial_of']} stocks, more than the "
+                        f"{len(t.rows)} read; ranking only those by another field would not be the top of the whole "
+                        "screen. Order the scan itself by that field instead", "refused", "rail")
     known = [(i, r) for i, r in enumerate(t.rows) if not _null(r.get(by))]
     unknown = [r for r in t.rows if _null(r.get(by))]
     if t.rows and len(known) / len(t.rows) < a.get("rankable_min", RANKABLE_MIN):
@@ -81,6 +87,7 @@ def _rank(inputs: dict, a: dict, ctx: dict) -> Result:
     placement = {"last": "listed last", "first": "listed first", "drop": "left out"}[nulls]
     return Result(_derived(t, rows, columns=cols, ordered=True, used=(by,)),
                   counts={"ranked": len(ranked), "null": len(unknown), "null_placement": placement,
+                          "by_label": t.column(by).get("label") or by,
                           "null_dropped": len(unknown) if nulls == "drop" else 0})
 
 
@@ -97,41 +104,57 @@ def _where_args(default_unknown: str):
     return check
 
 
-def _split(t: Table, cond: dict):
+def _split(t: Table, cond: dict, ctx: Optional[dict] = None):
     for k in W.columns_of(cond):
         if t.column(k) is None:
             raise OpRefused("unknown_column", f"the table has no column {k!r}", "refused", "rail")
+    # S5: a window token (`this_week`) becomes dates here, by code, from the one clock; the dates are said in the answer
+    cond, windows = W.resolve_windows(cond, (ctx or {}).get("now"))
     yes, no, unk = [], [], []
     for r in t.rows:
         v = W.evaluate(cond, r)
         (yes if v is True else no if v is False else unk).append(r)
-    return yes, no, unk
+    return yes, no, unk, windows
+
+
+def _window_counts(t: Table, windows: list) -> dict:
+    """The member-facing words for the first window a condition used (one per condition in practice)."""
+    if not windows:
+        return {}
+    w = windows[0]
+    col = t.column(w["column"]) or {}
+    out = {"window_label": w["label"], "window_from": w["from"], "window_to": w["to"],
+           "window_field": col.get("label") or w["column"]}
+    if w["shifted"]:
+        out["window_shift"] = (f"Today ({w['today']}) is past the last session of its week, so "
+                               f"“{w['label']}” is counted from the next trading week")
+    return out
 
 
 def _filter(inputs: dict, a: dict, ctx: dict) -> Result:
     t = inputs["t"]
     _cap(t)
-    yes, no, unk = _split(t, a["where"])
+    yes, no, unk, windows = _split(t, a["where"], ctx)
     mode = a.get("unknown", "drop")
     keep_ids = {id(r) for r in (unk if mode == "only" else yes + (unk if mode == "keep" else []))}
     rows = [r for r in t.rows if id(r) in keep_ids]
     return Result(_derived(t, rows, used=W.columns_of(a["where"])),
                   counts={"matched": len(yes), "removed": len(no), "unknown": len(unk),
                           "unknown_kept": len(unk) if mode in ("keep", "only") else 0,
-                          "unknown_dropped": len(unk) if mode == "drop" else 0})
+                          "unknown_dropped": len(unk) if mode == "drop" else 0, **_window_counts(t, windows)})
 
 
 def _exclude(inputs: dict, a: dict, ctx: dict) -> Result:
     t = inputs["t"]
     _cap(t)
-    yes, no, unk = _split(t, a["where"])
+    yes, no, unk, windows = _split(t, a["where"], ctx)
     mode = a.get("unknown", "keep")
     keep_ids = {id(r) for r in (unk if mode == "only" else no + (unk if mode == "keep" else []))}
     rows = [r for r in t.rows if id(r) in keep_ids]
     return Result(_derived(t, rows, used=W.columns_of(a["where"])),
                   counts={"excluded": len(yes), "kept": len(no), "unknown": len(unk),
                           "unknown_kept": len(unk) if mode in ("keep", "only") else 0,
-                          "unknown_dropped": len(unk) if mode == "drop" else 0})
+                          "unknown_dropped": len(unk) if mode == "drop" else 0, **_window_counts(t, windows)})
 
 
 # ── top ──────────────────────────────────────────────────────────────────────────────────────────────────────────

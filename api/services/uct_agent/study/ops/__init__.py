@@ -42,9 +42,11 @@ class Result:
 class OpRefused(Exception):
     """An operator refusing its input (not a crash): carries the M1 outcome and cause."""
 
-    def __init__(self, code: str, detail: str, outcome: str = "refused", cause: str = "rail"):
+    def __init__(self, code: str, detail: str, outcome: str = "refused", cause: str = "rail", extra: Optional[dict] = None):
         super().__init__(detail)
         self.code, self.detail, self.outcome, self.cause = code, detail, outcome, cause
+        #: value-free fields for the node record (S5: an `asked` step's {"ask": {"candidates": [names]}})
+        self.extra = dict(extra or {})
 
 
 @dataclass(frozen=True)
@@ -61,6 +63,12 @@ class OpSpec:
     check_node: Callable[[dict], Optional[str]] = lambda n: None   # pure, sees the whole node (inputs + args)
     #: earlier steps the ARGS refer to, as (node id, attribute) — e.g. compare's then: "$n1.selected"
     arg_refs: Callable[[dict], tuple] = lambda a: ()
+    #: S5: input names that may be left out (scan.run takes `screen` OR a spec / text in its args)
+    optional: frozenset = frozenset()
+    #: S5: a check run AFTER admission but BEFORE a scan step is charged (inputs, args, ctx) -> None, or raises
+    #: OpRefused. A saved screen's own spec is known only here, so its hidden or relative-strength criteria are
+    #: refused without spending the turn's scan.
+    precharge: Optional[Callable[[dict, dict, dict], None]] = None
 
 
 OPS: dict = {}
@@ -77,6 +85,7 @@ def register_op(spec: OpSpec) -> None:
 def _load_builtin() -> None:
     from api.services.uct_agent.study.ops import table  # noqa: F401  (registers rank / filter / exclude / top / join)
     from api.services.uct_agent.study.ops import series_ops  # noqa: F401  (read / find / values_at / compare / forward)
+    from api.services.uct_agent.study.ops import scan  # noqa: F401  (scan.find / scan.explain / scan.run, S5)
 
 
 _load_builtin()

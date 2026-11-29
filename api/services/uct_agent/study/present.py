@@ -37,7 +37,7 @@ def check_template(tid, ops: list) -> Optional[str]:
 
 
 def _value(op: str, k: int, name: str, nodes: list, tables: dict):
-    same = [n for n in nodes if n["op"] == op]
+    same = [n for n in nodes if n["op"].replace(".", "_") == op]       # {scan_run.total} names op `scan.run`
     node = same[k - 1] if len(same) >= k else None
     if node is None or node["status"] != "ok":
         return None
@@ -107,5 +107,16 @@ def for_member(result: dict, plan: dict, tables: dict) -> dict:
         for x in list((tables[n["id"]].meta.get("notes") or []) if n["id"] in tables else []) + list(n.get("notes") or []):
             if x not in notes:
                 notes.append(x)
-    return {"nodes": nodes, "answer": {"header": " ".join(header), "text": summary(plan["show"]["summary"], nodes, tables),
-                                       "notes": notes, "tables": shown, "template": plan["show"]["summary"]}}
+    answer = {"header": " ".join(header), "text": summary(plan["show"]["summary"], nodes, tables),
+              "notes": notes, "tables": shown, "template": plan["show"]["summary"]}
+    # S5: a step that ASKS (scan.find: several close names, or none) puts its question to the member, with the names
+    asked = next((n for n in nodes if n["status"] == "asked"), None)
+    if asked is not None:
+        answer["ask"] = {"step": asked["id"], "kind": asked["cause"], "text": asked.get("detail"),
+                         "candidates": list((asked.get("ask") or {}).get("candidates") or [])}
+    # S5 §3.5: each ticker list in order, for the browser's `from` chain (charts, watchlists). Member-facing only:
+    # the envelope is model-isolated, and tickers move by reference (L7)
+    outputs = {n["id"]: {"symbols": [r["symbol"] for r in tables[n["id"]].rows],
+                         "ref": n["handle"]["ref"]}
+               for n in nodes if n["status"] == "ok" and n["id"] in tables and tables[n["id"]].type == "tickerList"}
+    return {"nodes": nodes, "answer": answer, "outputs": outputs}

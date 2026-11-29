@@ -6,8 +6,9 @@
 THREE-VALUED (Kleene). A leaf over a missing / None cell is UNKNOWN, never false: `not unknown` is unknown, and `all`
 / `any` follow Kleene logic. That is what lets `exclude` KEEP and COUNT the unknown rows instead of dropping them
 silently (AUDIT H-a; the screener's NOT(...) drops NULLs). Bounded: ≤6 leaves, depth ≤3, no regex, no code.
-`within` compares a date column to an absolute window `{"from": "YYYY-MM-DD", "to": "YYYY-MM-DD"}` (inclusive);
-relative windows such as `this_week` are resolved by code in S5, never by the model.
+`within` compares a date column to an absolute window `{"from": "YYYY-MM-DD", "to": "YYYY-MM-DD"}` (inclusive), or to a
+relative window token (`this_week`, `next_week`; study/weeks.py), which `resolve_windows` turns into dates by code on
+the NYSE calendar before anything is evaluated (S5). The model never computes the dates.
 """
 from __future__ import annotations
 
@@ -70,6 +71,9 @@ def check(cond: Any, columns: Optional[set] = None) -> Optional[str]:
             ok = isinstance(v, list) and len(v) == 2 and all(_num(x) for x in v) and v[0] <= v[1]
             return None if ok else "between takes [low, high]"
         if op == "within":
+            from api.services.uct_agent.study import weeks
+            if isinstance(v, str):
+                return None if v in weeks.TOKENS else f"within takes {{from, to}} dates or one of {', '.join(weeks.TOKENS)}"
             ok = isinstance(v, dict) and set(v) == {"from", "to"} and _iso(v["from"]) and _iso(v["to"]) and v["from"] <= v["to"]
             return None if ok else "within takes {from, to} dates"
         if op in ("eq", "ne"):
@@ -95,6 +99,31 @@ def columns_of(cond: Any) -> tuple:
         if isinstance(cond.get("s"), str):
             out.append(cond["s"])
     return tuple(dict.fromkeys(out))
+
+
+def resolve_windows(cond: Any, now=None) -> tuple:
+    """(the condition with every window token replaced by its {from, to} dates, [one window record per token leaf]).
+    Pure apart from the clock (study/today.now_et). A condition with no token comes back unchanged."""
+    from api.services.uct_agent.study import weeks
+    found: list = []
+
+    def walk(c):
+        if not isinstance(c, dict):
+            return c
+        if "all" in c or "any" in c:
+            k = "all" if "all" in c else "any"
+            return {k: [walk(x) for x in c[k]]}
+        if "not" in c:
+            return {"not": walk(c["not"])}
+        if c.get("op") == "within" and isinstance(c.get("v"), str):
+            w = weeks.resolve(c["v"], now)
+            if w is None:
+                raise ValueError("unknown window")
+            found.append(dict(w, column=c["s"]))
+            return {"s": c["s"], "op": "within", "v": {"from": w["from"], "to": w["to"]}}
+        return dict(c)
+
+    return walk(cond), found
 
 
 def _cell(row: dict, key: str):
@@ -123,6 +152,8 @@ def evaluate(cond: dict, row: dict) -> Optional[bool]:
         return None
     try:
         if op == "within":
+            if not isinstance(v, dict):
+                raise ValueError("a window token must be resolved before it is evaluated")
             return isinstance(x, str) and v["from"] <= x[:10] <= v["to"]
         if op == "eq":
             return x == v
