@@ -6,8 +6,8 @@
       "A",
       "LA"
     ],
-    "valuesLeaveProduct": false,
-    "valuesLeaveProductWhy": "Owner item O2, conservative default (coordinator 2026-11-19): a data family's value is never interpolated into an alert message, an export, a share or a model prompt. A condition may fire; the number stays in the member's chart."
+    "valuesLeaveProduct": true,
+    "valuesLeaveProductWhy": "Owner answer 2026-11-28 (register: AI USE AND VALUES LEAVING THE CHART, ANSWERED BY THE OWNER): a data family's value may reach the AI (model prompts), an alert message, an export or a share. Was owner item O2's conservative default (coordinator 2026-11-19): the number stays in the member's chart."
   },
   "sentences": {
     "licence": "Not served: `{names}`. The {label} data rests on licensing class {class} ({rowText}), and a member's script reads only data classed A or LA.",
