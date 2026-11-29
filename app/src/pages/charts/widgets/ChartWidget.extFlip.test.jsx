@@ -181,6 +181,7 @@ beforeEach(() => {
   dbm.__setDoubleBufferForTests(true)
   dbm.__setThirdLayerForTests(true)
   dbm.__setExtFlipForTests(true)
+  dbm.__resetSessionUseForTests(true)
   __setDoubleBufferStoreForTests(true)
   dbm.__resetDoubleBufferStatsForTests()
   __setDoubleBufferBarsSourceForTests((key) => {
@@ -199,7 +200,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.useRealTimers(); vi.unstubAllGlobals()
-  dbm.__setDoubleBufferForTests(null); dbm.__setThirdLayerForTests(null); dbm.__setExtFlipForTests(null)
+  dbm.__setDoubleBufferForTests(null); dbm.__setThirdLayerForTests(null); dbm.__setExtFlipForTests(null); dbm.__resetSessionUseForTests(false)
   nf.__setNeighborFramesForTests(null); __setDoubleBufferBarsSourceForTests(null); __setDoubleBufferStoreForTests(null)
 })
 
@@ -266,4 +267,29 @@ test('WE5 a hidden forced layer writing its settings keeps the widget session', 
   act(() => { extProps.onSettingsPersist({ ...extProps.settingsOverride, look: 9 }) })
   expect(optsNow.settings.look).toBe(9)
   expect(optsNow.settings.extendedHoursShading, 'the hidden layer never moves the session the member sees').toBe(false)
+})
+
+test('WE6 (review F2) a member who has not toggled: no session layer; the pointer over EXT prepares it; the toggle counts as use', async () => {
+  dbm.__resetSessionUseForTests(false)
+  await ready()
+  const extDrawn = () => (renders.props.AAA || []).some((p) => p.settingsOverride?.extendedHoursShading === true)
+  expect(extDrawn(), 'no session layer before the member shows interest').toBe(false)
+  const group = sessionButton(true).parentElement
+  act(() => { fireEvent.pointerEnter(group) })
+  await settle(2500)
+  expect(extDrawn(), 'the pointer over the session control prepared it').toBe(true)
+  act(() => { fireEvent.pointerLeave(group) })
+  expect(dbm.sessionWanted()).toBe(false)
+  act(() => { fireEvent.click(sessionButton(true)) })
+  expect(dbm.sessionWanted(), 'a toggle is a use of the session for the visit').toBe(true)
+})
+
+test('WE7 (review LOW) a PINNED hidden layer writing its settings keeps the widget session', async () => {
+  await ready()
+  act(() => { fireEvent.click(sessionButton(true)) })   // the flip: the row ahead pinned to the RTH settings until the paint
+  const bbb = (renders.props.BBB || []).at(-1)
+  expect(bbb.settingsOverride.extendedHoursShading, 'the row ahead is still pinned to RTH').toBe(false)
+  act(() => { bbb.onSettingsPersist({ ...bbb.settingsOverride, look: 7 }) })
+  expect(optsNow.settings.look).toBe(7)
+  expect(optsNow.settings.extendedHoursShading, 'the pinned layer never writes the old session back').toBe(true)
 })

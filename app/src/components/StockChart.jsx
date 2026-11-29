@@ -6529,7 +6529,18 @@ function StockChartBody({
   const showExtended = resolveShowExtended(cs, forceExtendedHours)
   // (2026-11-10) The list warmers size intraday warms with the SAME session the chart
   // requests in (`firstPaintBarsFor(tf, showExtended)`), so a warm fills this chart's key.
-  useEffect(() => { setPrefetchShowExtended(showExtended) }, [showExtended])
+  // ⛔ (E1 review of #3295, F1) THE PAGE-GLOBAL SESSION IS THE SHOWN CHART'S. The double buffer's session layer draws the
+  // session the member is NOT viewing; were a hidden layer to publish, the warmers' keys (prefetchBars `_ck` /
+  // `_sessQ`), viewSession and every 60 vs 60e read would follow it. A chart on a hidden LAYER publishes nothing; it
+  // publishes in the task its layer is shown (a flip: the new front's), and whenever its session changes while shown.
+  // A chart with no layer handle (or an <Activity> board's) publishes as before.
+  useEffect(() => {
+    const vis = boardVisibility
+    const publish = () => { if (!boardHiddenNow(vis)) setPrefetchShowExtended(showExtended) }
+    publish()
+    if (!vis || !vis.layer || typeof vis.subscribe !== 'function') return undefined
+    return vis.subscribe(publish)
+  }, [showExtended, boardVisibility])
   // Latest showExtended, read by the live-tick writers (which are callbacks and
   // would otherwise close over a stale value). When false (RTH), the live path
   // must not paint pre/post-market intraday bars — mirroring the sessionBars fetch

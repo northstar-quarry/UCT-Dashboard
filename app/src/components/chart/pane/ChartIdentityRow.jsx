@@ -27,7 +27,10 @@ export function SessionToggle({ session, styles }) {
       </div>
     )}
     {session?.mode === 'intraday' && (
-      <div className={styles.sessionToggle} role="group" aria-label="Chart extended hours" data-guide="chart.session">
+      // (E1 review F2) the pointer over the control: the double buffer prepares the other session (doubleBuffer.noteSessionHover)
+      <div className={styles.sessionToggle} role="group" aria-label="Chart extended hours" data-guide="chart.session"
+        onPointerEnter={session.onHover ? () => session.onHover(true) : undefined}
+        onPointerLeave={session.onHover ? () => session.onHover(false) : undefined}>
         <button
           type="button"
           className={`${styles.sessionBtn} ${!session.extHoursOn ? styles.sessionBtnActive : ''}`}

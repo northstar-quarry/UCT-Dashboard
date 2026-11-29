@@ -88,11 +88,12 @@ beforeEach(() => {
   nf.__setNeighborFramesForTests(true); nf.__resetScanForTests()
   db.__resetDoubleBufferStatsForTests()
   db.__setExtFlipForTests(true)
+  db.__resetSessionUseForTests(true)   // a member who uses the toggle (X16: one who does not)
   __resetTfHabitForTests()
   FR.pending = false; FR.onFlush = null; FR.inSync.length = 0
   bv.__resetKeptCatchUpForTests()
 })
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); nf.__setNeighborFramesForTests(null); __setDoubleBufferBarsSourceForTests(null); db.__setExtFlipForTests(null) })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); nf.__setNeighborFramesForTests(null); __setDoubleBufferBarsSourceForTests(null); db.__setExtFlipForTests(null); db.__resetSessionUseForTests(false) })
 
 /** Mounted on AAA @ 5 RTH, a list with BBB ahead; every layer set and reported. */
 async function ready(over = {}) {
@@ -249,6 +250,28 @@ describe('useDoubleBuffer: the session flip', () => {
     expect(h.result.current.front).toBe(0)
     expect(db.doubleBufferStats().why['shadow-other-session']).toBe(1)
     expect(db.extFlipStats()).toEqual({ flips: 0, fallbacks: 2 })
+  })
+
+  it('X16 (review F2) no toggle this visit: the targets are exactly the order of today (the habitual timeframe keeps its pane); the first toggle, or the pointer over the control, prepares the session layer', async () => {
+    db.__resetSessionUseForTests(false)
+    const h = await ready()
+    expect(h.result.current.exts).toEqual([null, null, null])
+    expect(h.result.current.syms).toEqual(['AAA', 'BBB', 'AAA'])
+    expect(h.result.current.tfs[2], 'the habitual timeframe, as today').not.toBe('5')
+    db.__setExtFlipForTests(false)
+    const today = await ready()
+    expect(today.result.current.tfs, 'the same order as with the switch off').toEqual(h.result.current.tfs)
+    db.__setExtFlipForTests(true)
+    act(() => { db.noteSessionHover(true) })
+    await idle()
+    expect(h.result.current.exts[2], 'the pointer over the control prepares it').toBe(true)
+    act(() => { db.noteSessionHover(false) })
+    db.__resetSessionUseForTests(false)
+    const h2 = await ready()
+    expect(h2.result.current.exts).toEqual([null, null, null])
+    act(() => { db.noteSessionUse() })
+    await idle()
+    expect(h2.result.current.exts[2], 'the first toggle of the visit prepares it').toBe(true)
   })
 
   it('X12 the write changed more than the session: refused (settings)', async () => {

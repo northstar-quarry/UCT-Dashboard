@@ -91,6 +91,7 @@ import styles from '../../../pages/charts/ChartsWorkspace.module.css'
 
 import { STUDIO_DOCK_W_MAX, STUDIO_DOCK_W_MIN, STUDIO_DOCK_MIN_CHART_W, studioDockWidth } from './studioDock'
 import { resolveShowExtended, sessionToggleWrite } from '../../../utils/viewSession'
+import { noteSessionUse, noteSessionHover } from '../doubleBuffer'
 
 // Letters only, no modifier combos. Period allowed for class-share tickers
 // (BRK.B). Digits are deliberately EXCLUDED — they are timeframe shortcuts,
@@ -515,6 +516,7 @@ function ChartPane({
   const setExtHours = useCallback((on) => {
     // (E1) the one derivation of this write (utils/viewSession.sessionToggleWrite): the double buffer's session layer is
     // drawn with exactly this blob
+    noteSessionUse()   // (E1 review F2) the member uses the toggle: the double buffer prepares the other session from now on
     writeActiveSettings(sessionToggleWrite(canvasCs, on))
   }, [canvasCs, writeActiveSettings])
 
@@ -1424,7 +1426,7 @@ function ChartPane({
   const oneRowHeader = oneRowMode
   const sessionCfg = (compact || isEcon || isPair) ? null : (isDWMtf
     ? { mode: 'dwm', view: sessionView, onView: setSessionView, extEnabled, extLabel, abbrev: integratedHeader || sessionForceAbbrev }
-    : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, abbrev: integratedHeader || sessionForceAbbrev })
+    : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, onHover: noteSessionHover, abbrev: integratedHeader || sessionForceAbbrev })
   // The chart widget's symbol menu (▾ after the company name): leverage + holdings.
   const symbolMenuEl = (integratedHeader && slots?.symbolActions && !rowHideSymMenu) ? (
     <SymbolActionsMenu styles={styles} themeVars={menuVars}>{slots.symbolActions}</SymbolActionsMenu>

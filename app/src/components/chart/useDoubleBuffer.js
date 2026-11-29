@@ -44,7 +44,7 @@ import { afterPaint } from '../../utils/afterPaint'
 import {
   noteFreshen, doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, viewParity, tfViewParity, viewDetail, mirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
   requestRetarget, retargetSettled, cancelRetarget,
-  extFlipOn, sessionTf, settingsEqual, extViewParity, extMirrorFrameFor,
+  extFlipOn, sessionTf, settingsEqual, extViewParity, extMirrorFrameFor, sessionWanted, subscribeSessionUse,
 } from './doubleBuffer'
 import { sessionToggleWrite } from '../../utils/viewSession'
 import { habitualTfs } from './tfHabit'
@@ -636,7 +636,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       if (N > 2 && HEAVY_FRONT_ONE_PANE) { try { heavy = frontTooHeavyForThird((panes ? panes() : [])[b.front]?.getDateMeta?.(), ftf) } catch { heavy = false } }
       const n = heavy ? 1 : N - 1
       // (E1) the front in the OTHER session, on an intraday front, never at a date or in replay
-      const otherExt = extOn && b.ext != null && sessionTf(ftf) && !cutoffRef.current && !anchorRef.current ? !b.ext : null
+      // (review F2) and only for a member who uses the toggle (doubleBuffer.sessionWanted): else today's targets exactly
+      const otherExt = extOn && sessionWanted() && b.ext != null && sessionTf(ftf) && !cutoffRef.current && !anchorRef.current ? !b.ext : null
       const full = shadowTargetsFor(f, ftf, habit, n, otherExt)
       if (heavy) {
         // keep the pane holding the one target (or the first holding anything); every other hidden pane goes
@@ -714,6 +715,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       pending = () => { painted(); if (quiet) quiet() }
     }
     retargetKickRef.current = schedule
+    // (review F2) the member's first toggle, or the pointer over the session control: retarget (the session layer)
+    const offUse = extOn ? subscribeSessionUse(() => { if (sessionWanted()) schedule() }) : null
     if (!firstRetargetRef.current && !reportsRef.current[bufRef.current.front]) waitFrontRef.current = schedule
     else schedule()
     firstRetargetRef.current = true
@@ -728,7 +731,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       } else schedule()
     })
     return () => {
-      alive = false; if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; offScan()
+      alive = false; if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; offScan(); if (offUse) offUse()
       retargetWantRef.current = null; cancelRetarget(owner)
     }
   }, [eligible, slotOk, frontSym, frontTf, cutoff, N, owner, buf.ext, extOn ? anchor : null])   // (F4) entering or leaving change-date mode retargets; (E1) so does the front's session (and, with the session flip, a date)
@@ -775,7 +778,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     } catch { return false }
   })
 
-  return useMemo(() => ({ on: eligible, syms: buf.syms, tfs: buf.tfs, exts: buf.exts, stores, extOn, front: buf.front, layers: N, handles, reporters, viewChanged, focusFront, beforeSession }),
+  return useMemo(() => ({ on: eligible, syms: buf.syms, tfs: buf.tfs, exts: buf.exts, pins: buf.pins, stores, extOn, front: buf.front, layers: N, handles, reporters, viewChanged, focusFront, beforeSession }),
     [eligible, buf, stores, extOn, N, handles, reporters, viewChanged, focusFront, beforeSession])
 }
 

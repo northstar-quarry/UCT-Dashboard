@@ -1058,7 +1058,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   persistRef.current = persistActiveSettings
   const sinkFor = (i) => {
     if (!db.extOn) return persistActiveSettings
-    const forced = db.exts?.[i] != null
+    // (review LOW) a PINNED hidden layer draws the settings of before the press too: its writes keep the session
+    const forced = db.exts?.[i] != null || !!db.pins?.[i]
     const isFront = i === db.front
     const holder = layerSinks[i]
     if (forced) {

@@ -155,6 +155,29 @@ export function extFlipOn() {
 }
 /** Tests: force it (null re-reads). */
 export function __setExtFlipForTests(v) { _extFlip = v === null || v === undefined ? null : !!v }
+// ⭐ (E1 review of #3295, F2) THE SESSION LAYER TAKES A PANE ONLY FOR A MEMBER WHO USES THE TOGGLE: once the session was
+// toggled in this visit (the page load), or while the pointer is over the session control. Otherwise the third layer
+// keeps the habitual timeframe's pane exactly as before (shadowTargetsFor's order unchanged).
+const _sessionUse = { used: false, hover: 0, subs: new Set() }
+const _tellSessionUse = () => { for (const fn of [..._sessionUse.subs]) { try { fn() } catch { /* one never stops the rest */ } } }
+/** The member toggled the session (ChartPane's EXT control). Once per visit is enough. */
+export function noteSessionUse() {
+  if (_sessionUse.used) return
+  _sessionUse.used = true
+  _tellSessionUse()
+}
+/** The pointer entered (true) or left (false) a session control. */
+export function noteSessionHover(on) {
+  const was = _sessionUse.hover > 0
+  _sessionUse.hover = Math.max(0, _sessionUse.hover + (on ? 1 : -1))
+  if ((_sessionUse.hover > 0) !== was) _tellSessionUse()
+}
+/** Should the session layer be prepared now? */
+export function sessionWanted() { return _sessionUse.used || _sessionUse.hover > 0 }
+/** Told when sessionWanted() may have changed. Returns the unsubscribe. */
+export function subscribeSessionUse(fn) { _sessionUse.subs.add(fn); return () => { _sessionUse.subs.delete(fn) } }
+/** Tests: a fresh visit (`used`: start as if toggled). */
+export function __resetSessionUseForTests(used = false) { _sessionUse.used = !!used; _sessionUse.hover = 0 }
 /** Is `tf` one whose session the toggle changes (intraday: not D / W / M)? */
 export function sessionTf(tf) {
   const t = tf == null ? '' : String(tf)
