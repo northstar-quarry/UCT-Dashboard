@@ -35,6 +35,7 @@ Design constraints (honors the bars-pipeline invariants):
 Kill switch: BARS_SANITIZE_ENABLED=0.
 """
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import math
 import os
@@ -64,7 +65,7 @@ _META_CACHE = TTLCache(max_size=_META_CACHE_MAX)
 _META_TTL = 7 * 24 * 3600      # success: 7 days (corporate actions rarely change)
 _META_FAIL_TTL = 3600         # transient failure: retry in ~1h, don't hammer
 
-_warm_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="barsan-warm")
+_warm_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="barsan-warm", initializer=_cpu_pin.to_background)
 _warm_inflight: set[str] = set()
 _warm_lock = threading.Lock()
 

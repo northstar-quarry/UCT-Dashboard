@@ -34,6 +34,7 @@ checkpointed_frames)`, so the WAL size is observable in prod logs and the fix ca
 be confirmed (or falsified) directly. Gated + reversible via
 `BARS_WAL_CHECKPOINT_ENABLED` (kill = set to 0).
 """
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import os
 import sqlite3
 import threading
@@ -146,7 +147,7 @@ def start_bars_wal_checkpointer() -> None:
         if _started:
             return
         _started = True
-    t = threading.Thread(target=_loop, name="bars-wal-checkpointer", daemon=True)
+    t = threading.Thread(target=_cpu_pin.bg(_loop), name="bars-wal-checkpointer", daemon=True)
     t.start()
     _log.info("[bars-wal] checkpointer started (interval=%ss, truncate_hwm=%s frames)",
               _INTERVAL_S, _TRUNCATE_HWM)
