@@ -240,3 +240,19 @@ both.** A renderer that is denied does not error: it drops every chart that fail
 its judge and ships the letter WITHOUT it — which is how the wire lost every
 chart 2026-09-14..25 when the web pod's `/api/bars` gate landed, unnoticed for
 ten drafts.
+
+## One symbol's seed window: `/api/seed/v1/<build>/<tf>/sym/<s-SYMBOL>` (seed_piece.js, 2026-11-29; OFF until `SEED_PIECE=1`)
+
+A symbol a device does not hold (outside the cap universe, or before the packs downloaded) went to the tier (cloud
+rig: cold fill p50 95 ms, p100 1,996 ms). This answers that ONE symbol's first-frame window from the PoP with no new
+object written: the pack's trailer (kept per isolate and in the Cache API) gives the blob's place, and the blob is ONE
+ranged R2 read, behind the `SeedPiece` entrypoint (Workers Cache, tiered, keyed by content: pack, symbol, length,
+CRC). The bytes are validated (inflated length + the full column decode and CRC, `piece.js decodeBody`) before they
+are kept or sent, at the entrypoint AND at the gateway; anything else is 409, a symbol the pack lacks 404.
+Entitlement is enforced first (seed.js). The body is the stored blob (`Content-Encoding: gzip` for a gzip pack), the
+trailer entry in `X-Ffseed-Entry` (`asof` = the pack's session, `sym_asof` = the symbol's own). Nothing in the app asks
+for it yet: the client's shadow week comes next (`uct.ewShadow`).
+
+**Deploy (owner):** `npx wrangler@4.166.0 deploy` from here (adds the `SeedPiece` entrypoint; inert), then the plain
+variable `SEED_PIECE=1`. **Check:** a signed-in `GET /api/seed/v1/<build from latest.json>/D/sym/s-AAPL` answers 200
+with `X-Ffseed-Entry`, a second ask shows `X-Bars-Edge: seed-piece-tier`; `s-NOPE` answers 404. **Off:** `SEED_PIECE=0`.
