@@ -514,19 +514,25 @@ export async function runActs(ctx) {
       let hidden = false
       for (let k = 0; realTab && k < 40 && !hidden; k++) { await sleep(250); hidden = await run('document.visibilityState === "hidden"') }
       let how = hidden ? 'tab' : null
+      // the state before the hide, read while the page still runs (a FROZEN page answers no evaluation: run 46215464324)
+      const before = await run(`(()=>{const o={};for(const id of ${JSON.stringify(ids)}){o[id]=window.__act.read(id)}return o})()`).catch(() => null)
       if (!hidden) {
         await run(`(()=>{for(const [k,v] of [['visibilityState','hidden'],['hidden',true]])Object.defineProperty(document,k,{configurable:true,get:()=>v});document.dispatchEvent(new Event('visibilitychange'));return document.visibilityState})()`)
         await c.send('Page.setWebLifecycleState', { state: 'frozen' }).then(() => { how = 'emulated+frozen' }).catch(() => { how = 'emulated' })
       }
-      const before = await run(`(()=>{const o={};for(const id of ${JSON.stringify(ids)}){o[id]=window.__act.read(id)}return o})()`).catch(() => null)
       await sleep(ms)
+      // thawed first (the action's own mark is an evaluation, which a frozen page never answers), still hidden: the key
+      // is the return to visible below
+      // (measured: a page thawed from frozen stays HIDDEN in headless until it is brought to the front)
+      if (how === 'emulated+frozen') { await c.send('Page.setWebLifecycleState', { state: 'active' }); await sleep(50) }
       const rec = await act(`back after ${Math.round(ms / 1000)} s`, async () => {
         // the other tab closes, this one comes to the front, and (emulated) the page's own visibility is handed back: the
         // browser fires visibilitychange when the page is shown; if it already is, the event is fired here
         if (targetId) { await c.send('Target.closeTarget', { targetId }).catch(() => {}); await c.send('Target.activateTarget', { targetId: me.targetId }); await c.send('Page.bringToFront').catch(() => {}) }
-        if (how === 'emulated+frozen') await c.send('Page.setWebLifecycleState', { state: 'active' })
-        if (how && how.startsWith('emulated')) await run(`(async()=>{delete document.visibilityState;delete document.hidden;for(let k=0;k<40&&document.visibilityState!=='visible';k++)await new Promise(r=>setTimeout(r,50));if(document.visibilityState==='visible'&&!window.__act.ev.some(e=>e.ty==='visibilitychange'&&e.vis==='visible'))document.dispatchEvent(new Event('visibilitychange'));return document.visibilityState})()`)
-        return { ms, how: how || 'not-hidden', before }
+        let shown = null
+        if (!targetId) await c.send('Page.bringToFront').catch(() => {})
+        if (how && how.startsWith('emulated')) shown = await run(`(async()=>{delete document.visibilityState;delete document.hidden;for(let k=0;k<40&&document.visibilityState!=='visible';k++)await new Promise(r=>setTimeout(r,50));if(document.visibilityState==='visible'&&!window.__act.ev.some(e=>e.ty==='visibilitychange'&&e.vis==='visible'))document.dispatchEvent(new Event('visibilitychange'));return document.visibilityState})()`)
+        return { ms, how: how || 'not-hidden', before, shown }
       }, DW || 4000)
       // the server's newest bar per chart now (an independent read): the freshness truth
       rec.server = await run(`(async()=>{const o={};for(const id of ${JSON.stringify(ids)}){const h=window.__uctChartDebug[id];const W=window.__act.front(id);const hl=W&&W.querySelector('[data-testid="sym-label"]');const sym=hl?hl.textContent.trim().split(/\\s+/)[0]:null;const tf=${JSON.stringify({ 'flip-chart': tf, 'flip-chart-2': ctx.tf2 || null })}[id];if(!sym||!tf)continue;const sb=W&&[...W.querySelectorAll('[data-guide="chart.session"] button')].find(b=>/Active/.test(String(b.className)));const ext=!!(sb&&/EXT|Extended|PM|PRE|Post|Pre/i.test(sb.textContent));const sess=(tf==='D'||tf==='W'||tf==='M')?'':(ext?'':'&session=rth');try{const r=await fetch('/api/bars/'+encodeURIComponent(sym)+'?tf='+tf+'&bars='+(sess?'200':'3')+sess,{credentials:'include',cache:'no-store'});const j=await r.json();const a=Array.isArray(j)?j:(j&&(j.bars||j.data||j.candles))||[];const etMin=(t)=>{const p=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour12:false,hour:'2-digit',minute:'2-digit'}).formatToParts(new Date(t*1000));const g=(k)=>Number((p.find(q=>q.type===k)||{}).value);return (g('hour')%24)*60+g('minute')};const rows=a.filter(b=>{if(!sess)return true;const t=window.__act.tnum(b.t!=null?b.t:b.time);const m=etMin(t);return m>=570&&m<960});const x=rows[rows.length-1];const nt=x?window.__act.tnum(x.t!=null?x.t:x.time):null;const off=(t)=>{const p=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',timeZoneName:'shortOffset'}).formatToParts(new Date(t*1000)).find(q=>q.type==='timeZoneName');const m=p&&/GMT([+-]\\d+)/.exec(p.value);return m?Number(m[1])*3600:0};o[id]={sym,tf,session:sess?'rth':'all',newest:nt,newestEt:nt!=null&&!(tf==='D'||tf==='W'||tf==='M')?nt+off(nt):null,close:x?(x.c!=null?x.c:x.close):null}}catch(e){o[id]={sym,tf,error:String(e).slice(0,60)}}}return o})()`)
