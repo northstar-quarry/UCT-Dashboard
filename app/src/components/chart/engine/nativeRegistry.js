@@ -121,6 +121,7 @@ import { eventBeforeRecordSentence, EVENT_BEFORE_RECORD_CODE } from './pineEvent
 import { recordCode, recordBeforeSentence } from './pineBreadth'
 import {
   FINANCIAL_UNKNOWN_CODE, BREADTH_BEFORE_RECORD_CODE, OTHER_SYMBOL_BEFORE_HELD_CODE, otherSymbolBeforeHeldSentence,
+  DATA_LATE_CODE, DATA_FRESHNESS_CODE, dataLateSentence, dataFreshnessSentence,
 } from './ast/interpret'
 // ⭐⭐ P1 — the chart lane's pre-compute refusals and its other-symbol decision
 // are the SHARED EVALUABILITY GATE's (`evaluability.js`); this module applies them.
@@ -2377,6 +2378,22 @@ export function runtimeRunPendingOf(def, cols) {
  *  (owned by `evaluability.js` since P1; re-exported for its readers). */
 export { FORMULA_LTF_GUARD, FORMULA_LTF_MESSAGE }
 
+/** ⭐⭐ H10 (2026-11-29, data health; Pillar 9) — what the strip says about each UCT data read this instance was served:
+ *  when it last updated, where its history begins and when the next update is due (`DATA_FRESHNESS_CODE`), and, where
+ *  a plot carries bars withheld because the feed is late (`DATA_LATE_CODE`), why, once per read. */
+function dataFreshnessNotices(other, held) {
+  const out = []
+  const late = Object.values(held || {}).some((codes) => codes && codes[DATA_LATE_CODE])
+  const said = new Set()
+  for (const r of (other && other.freshness) || []) {
+    if (!r || said.has(r.ticker)) continue
+    said.add(r.ticker)
+    out.push({ code: DATA_FRESHNESS_CODE, reason: dataFreshnessSentence(r) })
+    if (late && r.late === true) out.push({ code: DATA_LATE_CODE, reason: dataLateSentence(r) })
+  }
+  return out
+}
+
 /** ⭐⭐ P0 — WHAT A MEMBER IS TOLD ABOUT AN INSTANCE'S EXTERNAL READS ON THIS
  *  CHART: `[{code, reason}]` for a document that is NOT a Pine translation — each
  *  other symbol refused by the bind (a read still waiting for its bars says
@@ -2429,6 +2446,7 @@ export function externalReadNotices(def, columns) {
         out.push({ code: OTHER_SYMBOL_BEFORE_HELD_CODE, reason: otherSymbolBeforeHeldSentence(b.ticker, b.from) })
       }
     }
+    out.push(...dataFreshnessNotices(other, held))
     // ⭐ review F1 — and every paint whose colour that refusal leaves undrawn, by its own name
     out.push(...colourReaderPaintNotices(def, columns))
     return out
@@ -2438,6 +2456,7 @@ export function externalReadNotices(def, columns) {
     if (otherSymbolPending(r)) continue
     out.push({ code: r.code, reason: r.reason })
   }
+  out.push(...dataFreshnessNotices(other, withheldBarsReport(columns) || {}))
   const errs = columnErrors(columns)
   if (Object.values(errs).some((e) => e && e.guard === FORMULA_LTF_GUARD)) {
     out.push({ code: FORMULA_LTF_GUARD, reason: FORMULA_LTF_MESSAGE })

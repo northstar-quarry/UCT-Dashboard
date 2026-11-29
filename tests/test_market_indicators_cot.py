@@ -293,8 +293,10 @@ def test_a_publication_gap_is_a_hole_not_a_flat_line(tmp_path, monkeypatch):
     monkeypatch.setattr(ms, "weekday_calendar",
                         lambda start, end=None: real(start, end or "2026-02-20"))
     days = _by_day("COMM")
-    # 2026-01-06 → public Fri 01-09; carried 12 days to 01-21, then a hole.
-    assert days["2026-01-09"] == 100 and "2026-01-21" in days and "2026-01-22" not in days
+    # 2026-01-06 → public Fri 01-09. ⭐⭐ H10 (2026-11-29, `data_freshness`): the next report (as-of 01-13) was due Fri
+    # 01-16, one weekday of slack (Mon 01-19), so the 01-06 report stands through 01-19 and is a hole from Tue 01-20
+    # (the old 12-day carry drew it, stale, on 01-20 and 01-21 as well).
+    assert days["2026-01-09"] == 100 and "2026-01-19" in days and "2026-01-20" not in days and "2026-01-22" not in days
     assert "2026-02-17" not in days and days["2026-02-20"] == 200   # public Fri 02-20
 
 
