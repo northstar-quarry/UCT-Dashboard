@@ -180,9 +180,10 @@ def test_catalog_coverage_against_the_inventory():
     print(f"\nS1 catalog coverage: {len(cov['queryable'])} queryable + {len(cov['card_only'])} card-only = "
           f"{len(cov['queryable']) + len(cov['card_only'])} of {cov['total']} inventory rows; "
           f"{len(cov['uncovered'])} uncovered; fields {catalog.field_counts()}")
-    # row 18 (financial statements) became queryable with fundamentals.quarterly / .annual (it was card-only)
-    assert cov["queryable"] == [1, 18, 21, 22, 23, 28, 58, 66, 103, 110, 128]
-    assert len(cov["card_only"]) == 76 and len(cov["uncovered"]) == 75
+    # row 18 (financial statements) became queryable with fundamentals.quarterly / .annual (it was card-only);
+    # row 71 became queryable with analogs.breadth (S7; it was card-only). Union of both: 12 queryable, 75 card-only.
+    assert cov["queryable"] == [1, 18, 21, 22, 23, 28, 58, 66, 71, 103, 110, 128]
+    assert len(cov["card_only"]) == 75 and len(cov["uncovered"]) == 75
     # every row the Agent serves today (A-vis / A-iso) is reachable through the catalog
     served = [r["row"] for r in INVENTORY if r["status"] in ("A-vis", "A-iso")]
     assert not set(served) & set(cov["uncovered"])

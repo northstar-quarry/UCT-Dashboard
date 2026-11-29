@@ -1,4 +1,5 @@
 UCT datasets (schema only; describe a dataset for its fields)
+analogs.breadth · table · keys ref · breadth_score, uct_exposure, pct_above_50sma, pct_above_200sma, pct_above_20ema, ratio_5day, … · final · ops similar
 breadth.daily · series · keys universe{us,nyse,nasdaq} · pct_above_5sma, pct_above_10sma, pct_above_20sma, pct_above_40sma, pct_above_50sma, pct_above_100sma, … · final · ops backward compare find forward read similar stats values_at
 cot.positioning · series · keys market group{large_spec,commercial,small_spec} · net · final · ops backward compare find forward read stats values_at
 earnings.dates · events · keys symbol · next_earnings_date, days_to_earnings, earnings_session · final · ops exclude filter join

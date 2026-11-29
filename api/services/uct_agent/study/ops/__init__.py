@@ -88,6 +88,7 @@ def _load_builtin() -> None:
     from api.services.uct_agent.study.ops import outcomes  # noqa: F401  (backward / stats / event_study)
     from api.services.uct_agent.study.ops import periods  # noqa: F401  (read_periods / period_change)
     from api.services.uct_agent.study.ops import scan  # noqa: F401  (scan.find / scan.explain / scan.run, S5)
+    from api.services.uct_agent.study.ops import similar  # noqa: F401  (similar, the analogs.breadth preset)
 
 
 _load_builtin()

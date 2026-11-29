@@ -373,3 +373,18 @@ The model gets a handle `{type}` only; the kind is isolated and answer-only. The
 - **Differential test:** `event_study`, its `stats`, and S2b's `forward` equal `market_intel.event_study.run` on shared horizons (sessions and months), using invented stores. Events, entries, exits, outcomes, returns, exclusion counts, per-horizon n, positives, median, mean, best and worst, and the baseline n and median all match.
 - **D3:** every output carries its inputs' sources. `stats` stamps its figures with the summarised column's source, or none (default-deny).
 - **Templates:** `event_study.v1`, `stats.v1` and `backward_then_forward.v1`. All are draft and unsigned: AUDIT and the owner sign them before arming (Q-A5).
+
+## 12. S7: similarity (`similar`) and the `analogs.breadth` preset (dark)
+
+`study/ops/similar.py`, `study/datasets/analogs.py`. Pure and deterministic, with no vendor or network call. **Tests:** `tests/test_uct_agent_study_similar.py`.
+
+| Piece | What it does |
+|---|---|
+| `similar` | The `top_n` (≤ 10) sessions most like a reference (`ref: today` or a date token) over 1–16 measures from datasets that list `similar` (today: `breadth.daily`), in up to four feature inputs (the plan's eight-load budget still applies). Distance is **the engine's**: `breadth_analogues._normalized_distance` over `_compute_stats` (z-scored, population deviation floored at 0.01), copied verbatim into `study/ops/similar_math.py` with the engine blob sha (AUDIT S7, option c) and drift-tested against the live engine (source text and bit-equal arithmetic), so a Breadth-side change goes red on Agent CI; `weights` (by measure name, default 1) are carried by scaling each measure's deviation, which equals sqrt(Σ w·z² / Σ w). A session missing more than 40% of the measures is skipped and counted (`_extract_vector`'s rule); otherwise a pair uses the measures both sessions have. Candidates are the `lookback` (≤ 4,700) sessions ending at the reference, each at least `min_gap` (default 10) sessions before the reference; picks are taken by distance (ties: the earlier session) at least `min_gap` apart. Output: `date, distance` (+ forward columns). |
+| forward columns | An optional one-field `fwd` input with `horizons` (and `kind`, `entry`): S2b's `forward` over the analog dates, unchanged. A window ending after the last stored value is incomplete ("too recent to measure"), a missing value missing; both counted. |
+| `analogs.breadth` | `preset: "analogs.breadth"`: the Breadth Monitor's sixteen weighted measures. For `ref: today` it serves **only what `breadth_analogues_held` holds** (dates, distances, order as held; never a search). Other dates, gaps, lookbacks or weights are refused. Gate `kind:market.analogs` (off, O-8). Source `("uct", "breadth_analogues")`: class U (no display row) and ai_use `none`, so it shows nothing until both are decided. |
+
+- **Parity:** the op over invented Breadth Monitor rows equals `find_analogues` on the same rows (dates, rounded distances, order; the arithmetic bit for bit), and the preset equals `held_analogues()`. Stated difference: the engine skips only the newest five sessions, so it may return a session 5–9 sessions before today; `similar` never returns one inside `min_gap`.
+- **Sessions, not stored rows:** `min_gap` and `lookback` count NYSE sessions (the engine counts stored rows); when the window has sessions with no stored measure, the dates line says "N sessions missing from the store in this window".
+- **D3:** the output carries every input's sources; `distance` the most restrictive feature source; forward columns the outcome's.
+- **Template:** `similar.v1`, draft and unsigned.

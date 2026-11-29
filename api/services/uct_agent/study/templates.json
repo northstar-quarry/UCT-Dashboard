@@ -74,6 +74,22 @@
         "Descriptive, not predictive."
       ]
     },
+    "similar.v1": {
+      "requires": [
+        "similar"
+      ],
+      "lines": [
+        "The {similar.returned} sessions most like {similar.ref}, over {similar.measures} measures: {similar.dates}.",
+        "{similar.skipped_note}.",
+        "{similar.missing_note}.",
+        "{similar.fewer_note}.",
+        "{similar.stale_note}.",
+        "{similar.fwd_horizon} after them, the outcome was higher {similar.fwd_positive} of {similar.fwd_n} times (median {similar.fwd_median}).",
+        "{similar.fwd_incomplete_note} after the similar sessions.",
+        "{similar.fwd_small_sample_note}.",
+        "A record of what followed similar sessions, not a forecast."
+      ]
+    },
     "backward_then_forward.v1": {
       "requires": [
         "find",

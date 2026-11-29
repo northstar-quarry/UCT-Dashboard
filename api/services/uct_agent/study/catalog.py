@@ -32,6 +32,7 @@ DATASET_REGISTRARS = (
     "api.services.uct_agent.study.datasets.series",
     "api.services.uct_agent.study.datasets.fundamentals",
     "api.services.uct_agent.study.datasets.cards",
+    "api.services.uct_agent.study.datasets.analogs",
 )
 
 GRAINS = ("series", "panel", "table", "events", "card")
