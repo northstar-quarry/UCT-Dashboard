@@ -16986,6 +16986,41 @@
     "RTSN",
     "SBMT"
    ]
+  },
+  {
+   "id": "cloud/46252538603-1/COV-zo-m1-arrows",
+   "at": "2026-11-29T10:29:20+00:00",
+   "source": "cloud",
+   "tickers": [
+    "OMER",
+    "WTM",
+    "TJX",
+    "BWA",
+    "KTF",
+    "PNC",
+    "EFC",
+    "IREN",
+    "DAR",
+    "HRB",
+    "MAX",
+    "CENX",
+    "CNXN"
+   ],
+   "reused": [
+    "OMER",
+    "WTM",
+    "TJX",
+    "BWA",
+    "KTF",
+    "PNC",
+    "EFC",
+    "IREN",
+    "DAR",
+    "HRB",
+    "MAX",
+    "CENX",
+    "CNXN"
+   ]
   }
  ]
 }
