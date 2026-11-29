@@ -16667,6 +16667,230 @@
     "DCI",
     "SUPN"
    ]
+  },
+  {
+   "id": "cloud/46242738792-1/COV-def-dd-typed",
+   "at": "2026-11-29T08:42:02+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BDTX",
+    "TXR",
+    "DHCNI",
+    "ZKIN",
+    "SRXH",
+    "MWYN",
+    "ABEO",
+    "AZUL",
+    "ELMT"
+   ]
+  },
+  {
+   "id": "cloud/46242738792-1/COV-def-tc-typed",
+   "at": "2026-11-29T08:42:02+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SGC",
+    "NTIC",
+    "BRID",
+    "SMTI",
+    "HAWK",
+    "RELL",
+    "GSUN",
+    "GRO",
+    "HGBL"
+   ]
+  },
+  {
+   "id": "cloud/46242738792-1/COV-def-m1-typed",
+   "at": "2026-11-29T08:42:02+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MARPS",
+    "PSNYW",
+    "AGPU",
+    "BTCT",
+    "HDRN",
+    "TIL",
+    "CURI",
+    "NOEM",
+    "LGVN"
+   ]
+  },
+  {
+   "id": "cloud/46242738792-1/COV-def-m5h1-typed",
+   "at": "2026-11-29T08:42:02+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GAUZ",
+    "CLIK",
+    "CODX",
+    "FTLF",
+    "BHAV",
+    "AEON",
+    "IXHL",
+    "OCTV",
+    "LAWR"
+   ]
+  },
+  {
+   "id": "cloud/46242738792-1/COV-def-d30-typed",
+   "at": "2026-11-29T08:42:02+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CYCU",
+    "JDZG",
+    "TKLF",
+    "IPDN",
+    "DAIO",
+    "IKT",
+    "PAII",
+    "LBTYB",
+    "ONL"
+   ]
+  },
+  {
+   "id": "cloud/46242738792-1/COV-def-h4h2-typed",
+   "at": "2026-11-29T08:42:02+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GCL",
+    "QSI",
+    "SLGL",
+    "UYSC",
+    "CASK",
+    "CTNT",
+    "HTCR",
+    "WSBK",
+    "CRBP"
+   ]
+  },
+  {
+   "id": "cloud/46242738792-1/COV-def-wm-typed",
+   "at": "2026-11-29T08:42:02+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NIKI",
+    "SLQT",
+    "OCG",
+    "MSLE",
+    "CTW",
+    "CRDL",
+    "DTSQ",
+    "NTWO",
+    "LFTO"
+   ]
+  },
+  {
+   "id": "cloud/46242738792-1/COV-zo-dd-typed",
+   "at": "2026-11-29T08:42:02+00:00",
+   "source": "cloud",
+   "tickers": [
+    "KTCC",
+    "HAIN",
+    "VII",
+    "OFSSH",
+    "CVM",
+    "KRMD",
+    "TRSG",
+    "PTAC",
+    "VBIO"
+   ]
+  },
+  {
+   "id": "cloud/46242738792-1/COV-zo-tc-typed",
+   "at": "2026-11-29T08:42:02+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FGC",
+    "LOOP",
+    "BUUU",
+    "APAC",
+    "LATA",
+    "LGO",
+    "TRT",
+    "FCCO",
+    "XPL"
+   ]
+  },
+  {
+   "id": "cloud/46242738792-1/COV-zo-m1-typed",
+   "at": "2026-11-29T08:42:02+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RFAI",
+    "MGN",
+    "XCBE",
+    "CIIT",
+    "HSDT",
+    "QTRX",
+    "BID",
+    "PAMT",
+    "CCCT"
+   ]
+  },
+  {
+   "id": "cloud/46242738792-1/COV-zo-m5h1-typed",
+   "at": "2026-11-29T08:42:02+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ATLQ",
+    "ASPC",
+    "EHTH",
+    "CFFI",
+    "GCTS",
+    "ZYBT",
+    "PAAI",
+    "XOS",
+    "LANV"
+   ]
+  },
+  {
+   "id": "cloud/46242738792-1/COV-zo-d30-typed",
+   "at": "2026-11-29T08:42:02+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GITS",
+    "DARE",
+    "MTEK",
+    "MBBC",
+    "SIND",
+    "JFU",
+    "GECCH",
+    "HOS",
+    "WFCF"
+   ]
+  },
+  {
+   "id": "cloud/46242738792-1/COV-zo-h4h2-typed",
+   "at": "2026-11-29T08:42:02+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GENC",
+    "MBINM",
+    "IFBD",
+    "VNRX",
+    "GUTS",
+    "ALPX",
+    "DOUG",
+    "FENG",
+    "APUR"
+   ]
+  },
+  {
+   "id": "cloud/46242738792-1/COV-zo-wm-typed",
+   "at": "2026-11-29T08:42:02+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RAC",
+    "WWR",
+    "MKDW",
+    "IAM",
+    "QRED",
+    "LEDR",
+    "GENK",
+    "HOFT",
+    "IHT"
+   ]
   }
  ]
 }
