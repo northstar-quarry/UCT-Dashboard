@@ -94,6 +94,10 @@ def passes() -> list[dict]:
     for name, extra in (("def", []), ("zo", ["--zoom-out-max=1"]), ("date", ["--go-to-date=6/14/2016"]), ("nolist", ["--tf-nolist=1"])):
         add(f"COV-tf-{name}", ["--tf=D", "--pattern=tf", "--tf-syms=3", "--dwell=2500", *extra, *J], 4, 0, "tf", f"tf-{name}", "date" if name == "date" else ("zo" if name == "zo" else "def"))
     add("COV-MEM50", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=50", "--dwell=1000", "--mem-probe=1", *J], 51, 0, "mem", "m1", "mem")
+    # (2026-11-29, E1's cost) the same memory probe on boards of 1, 4 and 9 linked charts (boards/mem<N>-board.json): what
+    # the double buffer's hidden layers (and E1's session pane) cost per chart as a board grows
+    for n in (1, 4, 9):
+        add(f"COV-MEM50-{n}", [f"--board={BOARDS_DIR}/mem{n}-board.json", "--pattern=down", "--flips=50", "--dwell=1000", "--mem-probe=1", *J], 51, 0, "mem", "m1", "mem")
     # (2026-11-28, the new categories: interactions.mjs drives them, grade_acts.py grades them) every member-felt
     # interaction that is not a switch: panning into older history, wheel zoom, the crosshair legend, indicators, the
     # session toggle, the range buttons, the search list, a list switch, Multi Chart layouts, a pane resize, a return from
@@ -153,7 +157,13 @@ DATE_EXTRA_X = 2
 #: acts on a chart already loaded, so its names come from the cap universe with reuse, used names FIRST, never-used ones
 #: only when no used name is left; each is recorded and graded 'reused'. Cold passes (every COV- pass, ACT-open*, the
 #: dated ones) keep the never-used-first rule and the reuse window.
+#: the memory probes on boards of 1/4/9 charts measure what the layers HOLD, not a cold load: warm too
+WARM_PASSES = {"COV-MEM50-1", "COV-MEM50-4", "COV-MEM50-9"}
+
+
 def is_warm(p: dict) -> bool:
+    if str(p.get("name", "")) in WARM_PASSES:
+        return True
     return str(p.get("kind", "")).startswith("act") and not str(p.get("name", "")).startswith("ACT-open")
 
 
@@ -369,9 +379,9 @@ def self_check() -> None:
     assert {"--cpuprofile=3,4,5", "--typed-profile=3,4,5"} <= set(ra["args"]) and "--pattern=typed" in ra["args"]
     allp = passes()
     names = [p["name"] for p in allp]
-    assert len(names) == 45 + len(ACT_PASSES) and len(set(names)) == len(names), len(names)
+    assert len(names) == 48 + len(ACT_PASSES) and len(set(names)) == len(names), len(names)
     need = sum(p["list"] + p["typed"] for p in allp)
-    assert need == 475 + sum(a[2] + a[3] for a in ACT_PASSES), need
+    assert need == 475 + 3 * 51 + sum(a[2] + a[3] for a in ACT_PASSES), need
     # the interaction passes: their own names (a ^COV- select never runs them), each a known rig pattern
     acts = [p for p in allp if p["name"].startswith("ACT-")]
     assert len(acts) == len(ACT_PASSES) and all(any(a.startswith("--pattern=") for a in p["args"]) for p in acts)
@@ -387,7 +397,7 @@ def self_check() -> None:
         sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days = "s1", ".*", 0, "browser", 1, 8, False, None
     plan, led2 = build(A, json.loads(json.dumps(led)))
     got = [t for p in plan["passes"].values() for t in p["tickers"]["list"] + p["tickers"]["typed"]]
-    assert len(got) == 475 and len(set(got)) == 475, "two passes share a ticker"
+    assert len(got) == 475 + 3 * 51 and len(set(got)) == len(got), "two passes share a ticker"
     # (dated A/B 46209241352) each DATED pass also draws DATE_EXTRA_X times its names as spares, told to the rig; no name is
     # shared with any other pass's names or spares, and the ledger records the spares as used
     spares = [t for p in plan["passes"].values() for t in p["tickers"].get("dateExtra", [])]
@@ -395,12 +405,15 @@ def self_check() -> None:
     assert dated and all(len(plan["passes"][n]["tickers"].get("dateExtra", [])) == DATE_EXTRA_X * (len(plan["passes"][n]["tickers"]["list"]) + len(plan["passes"][n]["tickers"]["typed"])) for n in dated)
     assert all(any(a == "--date-extra=" + ",".join(plan["passes"][n]["tickers"]["dateExtra"]) for a in plan["passes"][n]["args"]) for n in dated), "the rig is not told the spares"
     assert not any(p["tickers"].get("dateExtra") for n, p in plan["passes"].items() if n not in dated), "a pass that is not dated drew spares"
-    assert len(set(got + spares)) == len(got) + len(spares) == 563, "a spare is shared"
+    assert len(set(got + spares)) == len(got) + len(spares) == 563 + 3 * 51, "a spare is shared"
     assert set(spares) <= {t for r in led2["runs"] for t in r["tickers"]}, "a spare was not recorded in the ledger"
-    assert not set(got) & {f"T{i:04d}" for i in range(100)}, "a ticker an earlier run used was handed out"
+    cold_got = [t for n, p in plan["passes"].items() if n not in WARM_PASSES for t in p["tickers"]["list"] + p["tickers"]["typed"]]
+    assert not set(cold_got) & {f"T{i:04d}" for i in range(100)}, "a ticker an earlier run used was handed out to a cold pass"
+    warm_got = [t for n in WARM_PASSES for t in plan["passes"][n]["tickers"]["list"]]
+    assert set(warm_got) >= {f"T{i:04d}" for i in range(100)}, "the warm memory passes did not take the used names first"
     # browser lanes on ONE account: PER_ACCOUNT lanes, every pass once, never more lanes per account than it may carry
     flat1 = [n for ln in plan["lanes"] for n in ln["passes"]]
-    assert len(led2["runs"]) == 1 + 45 and len(plan["lanes"]) == PER_ACCOUNT and plan["maxParallel"] == PER_ACCOUNT, plan["lanes"]
+    assert len(led2["runs"]) == 1 + 48 and len(plan["lanes"]) == PER_ACCOUNT and plan["maxParallel"] == PER_ACCOUNT, plan["lanes"]
     assert sorted(flat1) == sorted(names) and {ln["slot"] for ln in plan["lanes"]} == {1}
     A.sweep_id, A.accounts = "s1b", 4
     planb, _ = build(A, json.loads(json.dumps(led)))
@@ -413,8 +426,8 @@ def self_check() -> None:
     # a second sweep on the updated ledger never meets the first
     A.sweep_id = "s2"
     plan2, _ = build(A, json.loads(json.dumps(led2)))
-    got2 = {t for p in plan2["passes"].values() for t in p["tickers"]["list"] + p["tickers"]["typed"]}
-    assert not got2 & set(got)
+    got2 = {t for n, p in plan2["passes"].items() if n not in WARM_PASSES for t in p["tickers"]["list"] + p["tickers"]["typed"]}
+    assert not got2 & set(cold_got), "a second sweep's cold pass met the first sweep's names"
     # and a third has too few names left: refused, never reused
     A.sweep_id = "s3"
     led3 = json.loads(json.dumps(led2))
@@ -426,8 +439,8 @@ def self_check() -> None:
         assert "REFUSED" in str(e)
     # THE WIDE POOL: a pick names its outside-cap names (the ledger's pool.wide) and the rig is told them
     ledw = L.empty()
-    ledw["pool"]["tickers"] = [f"W{i:04d}" for i in range(1200)]
-    ledw["pool"]["wide"] = [f"W{i:04d}" for i in range(600, 1200)]
+    ledw["pool"]["tickers"] = [f"W{i:04d}" for i in range(1700)]
+    ledw["pool"]["wide"] = [f"W{i:04d}" for i in range(1100, 1700)]
     A.sweep_id = "w1"
     planw, _ = build(A, ledw)
     wset = set(ledw["pool"]["wide"])
@@ -483,6 +496,8 @@ def self_check() -> None:
     ledr["runs"] = [{"id": "pc/old", "at": old, "tickers": [f"R{i:04d}" for i in range(0, 300)]},
                     {"id": "pc/recent", "at": L.now(), "tickers": [f"R{i:04d}" for i in range(300, 400)]},
                     {"id": "pc/both", "at": old, "tickers": ["R0350"]}]
+    # (the reuse rule's counts are the 45 cold-capable passes'; the warm memory passes are railed above)
+    A.select = r"^(?!COV-MEM50-\d).*"
     A.sweep_id, A.reuse_after_days = "r1", 14.0
     planr, ledr2 = build(A, json.loads(json.dumps(ledr)))
     allr = [t for p in planr["passes"].values() for t in p["tickers"]["list"] + p["tickers"]["typed"] + p["tickers"].get("dateExtra", [])]
@@ -542,6 +557,7 @@ def self_check() -> None:
     except SystemExit as e:
         assert "REFUSED" in str(e)
     assert is_warm({"name": "ACT-ext-5", "kind": "act"}) and not is_warm({"name": "ACT-openalloc-m1", "kind": "act"}) and not is_warm({"name": "COV-a", "kind": "arrows"})
+    A.select = ".*"
     # (2026-11-28) a sweep on another account: its lanes sign in from that slot on, the same lanes otherwise
     lb = lanes([{"name": f"p{i}", "kind": "arrows"} for i in range(5)], "browser", 2, 2, 3)
     assert sorted({ln["slot"] for ln in lb}) == [3, 4] and len(lb) == 4, lb
