@@ -52,6 +52,10 @@ function LoadedDoor({ intentRef, focusRef, ...props }) {
     const hadFocus = focusRef.current
     intentRef.current = false
     focusRef.current = false
+    // (review of #3180) a remembered press or focus is acted on only while nothing else took the focus since: the
+    // placeholder is gone, so the focus is on <body> unless the member moved on (typed in a field, opened something)
+    const a = typeof document !== 'undefined' ? document.activeElement : null
+    if (a && a !== document.body) return
     if (pressed) {
       try { doorRef.current?.openWith?.('') } catch { /* the door's own */ }
     } else if (hadFocus) {

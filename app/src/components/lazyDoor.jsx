@@ -24,17 +24,21 @@ export function lazyDoor(importer) {
   return door
 }
 
-/** Catches the door's failed load: renders `fallback(retry)`; `retry()` resets the door and tries again. */
+/** Catches the door's failed LOAD: renders `fallback(retry)`; `retry()` resets the door and tries again.
+ *  ⛔ (review of #3180) only a load: an error thrown once the module HAS loaded (the door's own render) is rethrown to
+ *  the app's own boundaries and error reporting, never swallowed into a placeholder. */
 export class DoorBoundary extends Component {
   constructor(props) {
     super(props)
-    this.state = { failed: false }
-    this.retry = () => { this.props.door.reset(); this.setState({ failed: false }) }
+    this.state = { failed: false, error: null }
+    this.retry = () => { this.props.door.reset(); this.setState({ failed: false, error: null }) }
   }
 
-  static getDerivedStateFromError() { return { failed: true } }
+  static getDerivedStateFromError(error) { return { failed: true, error } }
 
-  componentDidCatch() { /* not loaded yet: the fallback says so and retries on the next press */ }
-
-  render() { return this.state.failed ? this.props.fallback(this.retry) : this.props.children }
+  render() {
+    if (!this.state.failed) return this.props.children
+    if (this.props.door.loaded()) throw this.state.error   // a real render error: not ours to hide
+    return this.props.fallback(this.retry)
+  }
 }

@@ -9,7 +9,7 @@
 //   C3 a placeholder that held the focus hands it to the real badge, never to <body>
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react'
-import { forwardRef, useImperativeHandle, Suspense } from 'react'
+import { Component, forwardRef, useImperativeHandle, Suspense } from 'react'
 
 const openWith = vi.fn()
 vi.mock('./CompareSymbolSearch', () => ({
@@ -47,6 +47,26 @@ describe('the door loader never reloads the page', () => {
     expect(reloaded()).toBe(false)
   })
 
+  it('L3 a render error of the LOADED door is not swallowed: it reaches the app's own boundary', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const door = lazyDoor(() => Promise.resolve({ default: () => { throw new Error('door render bug') } }))
+    class Outer extends Component {
+      constructor(p) { super(p); this.state = { e: null } }
+      static getDerivedStateFromError(e) { return { e } }
+      render() { return this.state.e ? <p>app boundary: {this.state.e.message}</p> : this.props.children }
+    }
+    render(
+      <Outer>
+        <DoorBoundary door={door} fallback={() => <p>door fallback</p>}>
+          <Suspense fallback={<p>loading door</p>}><door.Component /></Suspense>
+        </DoorBoundary>
+      </Outer>,
+    )
+    await flush()
+    expect(screen.queryByText('door fallback')).toBeNull()
+    expect(screen.getByText('app boundary: door render bug')).toBeTruthy()
+  })
+
   it('L2 once loaded, a new render never suspends', async () => {
     const door = lazyDoor(() => Promise.resolve({ default: () => <p>loaded door</p> }))
     await door.preload()
@@ -69,6 +89,19 @@ describe('the lazy compare door', () => {
     await flush()
     expect(document.querySelector('[data-real]')).toBeTruthy()
     expect(openWith).toHaveBeenCalledTimes(1)
+  })
+
+  it('C4 a press the member moved away from is NOT carried out: the focus stays where they put it', async () => {
+    vi.resetModules()
+    const { default: Lazy } = await import('./CompareSymbolSearchLazy')
+    render(<div><Lazy sym="NVDA" onSymbolChange={() => {}} /><input aria-label="other field" /></div>)
+    fireEvent.click(document.querySelector('[data-compare-placeholder]'))
+    const other = screen.getByLabelText('other field')
+    act(() => { other.focus() })
+    await flush()
+    expect(document.querySelector('[data-real]')).toBeTruthy()
+    expect(openWith).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(other)
   })
 
   it('C3 the focus moves from the placeholder to the real badge', async () => {
