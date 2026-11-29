@@ -529,6 +529,10 @@ function settleDeveloping(state, bars, dev) {
 /** Relative tolerance of the basis test: a row pair's four price ratios must agree to it
  *  (one uniform rescale), and |r - 1| must exceed it for a rescale to count. Wide enough for
  *  4-decimal rounding on a cheap name, far below any split / re-adjustment. */
+// ⛔ (review of #3170) `adj_basis` is a SPLIT basis only: the server adjusts for splits, never for dividends, so two copies
+// of one series differ by a split ratio (far above BASIS_EPS) or not at all. If dividend-adjusted series are ever
+// introduced (re-adjustments of well under 1%), BASIS_EPS must tighten, or basis stamps become mandatory on every copy,
+// FIRST: an unstamped copy's proof (`_basisProven`) and basisVerdict both read a 0.5% re-basing as the same basis.
 export const BASIS_EPS = 0.005
 /** Volume tolerance of a rescaled pair: server v / local v ≈ 1/r (a split moves volume) or
  *  ≈ 1 (a price-only re-adjustment). */
