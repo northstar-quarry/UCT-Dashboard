@@ -31,7 +31,10 @@ const fmtDate = (ms) => {
 // The mask is shared with the Breadth Monitor's date box: `maskMDY` in components/chart/dateText.js.
 
 // Exported so the Breadth Monitor reuses this exact calendar (breadth/BreadthDateNav.jsx).
-export function CalendarPopover({ anchor, seedMs, minMs, maxMs, years, loadingYears, onPickDate, onPickYear, onClose, themeVars }) {
+// The Scanner widget's "As of" day (owner 11-28) reuses it too, with three optional extras: `intro` (a line above the
+// date field), `yearNavigates` (a year in the list moves the calendar to that year instead of calling onPickYear),
+// and `footer` (a row under the calendar).
+export function CalendarPopover({ anchor, seedMs, minMs, maxMs, years, loadingYears, onPickDate, onPickYear, onClose, themeVars, intro = null, yearNavigates = false, footer = null }) {
   const ref = useRef(null)
   const seed = Number.isFinite(seedMs) ? new Date(seedMs) : new Date()
   const [viewY, setViewY] = useState(seed.getUTCFullYear())
@@ -83,6 +86,7 @@ export function CalendarPopover({ anchor, seedMs, minMs, maxMs, years, loadingYe
 
   return createPortal(
     <div ref={ref} className={styles.pop} style={{ left, top, width: W, ...(themeVars || {}) }} role="dialog" aria-label="Go to date">
+      {intro && <div className={styles.popIntro}>{intro}</div>}
       <form className={styles.goRow} onSubmit={(e) => { e.preventDefault(); goTyped() }}>
         <input
           className={styles.goField}
@@ -135,14 +139,15 @@ export function CalendarPopover({ anchor, seedMs, minMs, maxMs, years, loadingYe
               <button
                 key={y}
                 type="button"
-                className={`${styles.yearBtn} ${y === selY ? styles.yearBtnSel : ''}`}
+                className={`${styles.yearBtn} ${y === selY ? styles.yearBtnSel : ''}${yearNavigates && y === viewY && y !== selY ? ' ' + styles.yearBtnView : ''}`}
                 aria-current={y === selY || undefined}
-                onClick={() => onPickYear(y)}
+                onClick={() => (yearNavigates ? setViewY(y) : onPickYear(y))}
               >{y}</button>
             ))}
           </div>
         </div>
       </div>
+      {footer && <div className={styles.popFoot}>{footer}</div>}
     </div>,
     document.body,
   )

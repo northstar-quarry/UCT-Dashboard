@@ -238,7 +238,7 @@ export default function LibraryRail({ currentKey, initialTab = 'prebuilt', tab: 
 
 // The ⋯ menu: portaled to the button's own document and placed `fixed` (the rail scrolls and
 // the widget clips), right-aligned under the button; closes on an outside press or Escape.
-function RailMenu({ menu, onClose, children }) {
+export function RailMenu({ menu, onClose, children }) {
   const ref = useRef(null)
   const [pos, setPos] = useState(null)
   useLayoutEffect(() => {
