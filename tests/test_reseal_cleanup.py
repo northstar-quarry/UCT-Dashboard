@@ -62,7 +62,13 @@ def world(env, monkeypatch):
     monkeypatch.setattr(rc, "BAD_RUN_FROM", _ts(4, 0, day=D1))
     hi = int(rc.BAD_RUN_END)
     aligned = _agg(mins, _ts(4, 0, day=D1), hi)
-    sq.put_bars("THIN", "5", [b for b in aligned])          # the genuine rows (holes where nothing traded)
+    anchor = int(SEAL) // 60 * 60
+    bad_all = [b for b in _agg(mins, anchor, hi) if b["t"] % 300]
+    # one bucket the store MISSED although the vendor has it (an old gap): its artifact is replaced by the vendor's bar
+    snap_of = {x["t"] - x["t"] % 300: x for x in bad_all}
+    key = lambda b: (b["o"], b["h"], b["l"], b["c"], b["v"])  # noqa: E731
+    gap = next(b["t"] for b in aligned if b["t"] > anchor and b["t"] in snap_of and key(snap_of[b["t"]]) != key(b))
+    sq.put_bars("THIN", "5", [b for b in aligned if b["t"] != gap])   # the genuine rows (holes where nothing traded)
     genuine = {b["t"]: b for b in aligned}
     # the bad read: anchored at the seal's minute, snapped into EMPTY buckets only (INSERT OR IGNORE)
     anchor = int(SEAL) // 60 * 60
@@ -107,7 +113,8 @@ def test_plan_is_read_only_and_finds_exactly_the_artifacts(world):
     p = rc.plan()
     assert _rows(sq) == before
     a = rc.analyze("THIN", SEAL)
-    want = {t for t in set(before) - set(genuine) if t != stream_only["t"]}
+    key = lambda b: (float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(b["v"]))  # noqa: E731
+    want = {t for t, v in before.items() if t != stream_only["t"] and (t not in genuine or v != key(genuine[t]))}
     assert set(a["artifacts"]) == want                       # every filled hole, and nothing else
     assert p["totals"]["delete"] + p["totals"]["replace"] == len(want) and p["provider_calls"] == 5
     assert p["sample"] and p["sample"][0]["sym"] == "THIN"
@@ -123,14 +130,52 @@ def test_run_restores_the_genuine_rows_exactly_and_never_touches_a_stream_row(wo
     assert got == want
 
 
+def _fresh15(sq):
+    five = [{"t": int(r[0]), "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]}
+            for r in sq.get_bars("THIN", "5", 10 ** 6)]
+    return {int(b["t"]): (float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(b["v"]))
+            for b in bars_fetch._resample_derived("15", five)}
+
+
 def test_the_derived_15m_equals_a_fresh_derivation_of_the_cleaned_5m(world):
+    """F1 (review of #3279): the FULL derived set, including the 15m buckets built only from artifacts (deleted)."""
     sq, *_ = world
+    before = _rows(sq, "15")
     rc.run()
-    five = [{"t": int(r[0]), "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]} for r in sq.get_bars("THIN", "5", 10 ** 6)]
-    fresh = {int(b["t"]): (b["o"], b["h"], b["l"], b["c"], b["v"]) for b in bars_fetch._resample_derived("15", five)}
     got = _rows(sq, "15")
-    assert {t: v for t, v in got.items() if t in fresh} == {t: tuple(map(type(0.0), v[:4])) + (int(v[4]),)
-                                                          for t, v in fresh.items()}
+    assert got == _fresh15(sq)
+    assert set(before) - set(got)                            # some fake derived bars were deleted
+
+
+def test_F2_a_crash_after_the_5m_writes_is_finished_on_resume(world, monkeypatch):
+    sq, *_ = world
+    real = bls._settle_rederive
+    calls = {"n": 0}
+
+    def boom(*a, **k):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("crash between the 5m and the derived tier")
+        return real(*a, **k)
+    monkeypatch.setattr(bls, "_settle_rederive", boom)
+    rc.run()
+    st = sq._conn().execute("SELECT status FROM reseal_cleanup_state WHERE sym='THIN'").fetchone()
+    assert st[0] == rc.DERIVE_PENDING and _rows(sq, "15") != _fresh15(sq)
+    rc._reset_for_tests()
+    out = rc.run()                                           # the resume: no vendor read, the derived tier finished
+    assert out["done"] == 1 and _rows(sq, "15") == _fresh15(sq)
+    st = sq._conn().execute("SELECT status FROM reseal_cleanup_state WHERE sym='THIN'").fetchone()
+    assert st[0] == "cleaned"
+
+
+def test_an_artifact_where_the_vendor_has_a_bar_is_replaced_not_deleted(world):
+    sq, mins, genuine, stream_only, lo, hi = world
+    a = rc.analyze("THIN", SEAL)
+    assert a["replace"] >= 1
+    rc.run()
+    k = next(t for t, v in a["artifacts"].items() if v[2] is not None)
+    g = genuine[k]
+    assert _rows(sq)[k] == (float(g["o"]), float(g["h"]), float(g["l"]), float(g["c"]), int(g["v"]))
 
 
 def test_seals_go_back(world):
@@ -164,12 +209,32 @@ def test_a_row_that_differs_from_the_snapped_bar_is_never_an_artifact(world):
 
 def test_never_in_a_follower_nor_during_the_settle(world, monkeypatch):
     from api.services import bars_api_roles
+    reads = []
+    real = rc._raw_range
+    monkeypatch.setattr(rc, "_raw_range", lambda *a: reads.append(a) or real(*a))
     monkeypatch.setitem(bls._settle, "running", True)
-    assert rc.run().get("refused")
+    assert rc.run().get("refused") and reads == []
     monkeypatch.setitem(bls._settle, "running", False)
     monkeypatch.setattr(bars_api_roles, "_role", "follower")
     with pytest.raises(bars_api_roles.LeaderOnly):
         rc.run()
+    assert reads == []                                       # refused before any vendor read
+
+
+def test_F3_the_settle_waits_for_the_cleanup_and_the_backfill_refuses_it(monkeypatch):
+    waits = []
+    state = {"n": 3}
+    monkeypatch.setattr(rb, "running", lambda: False)
+
+    def running():
+        state["n"] -= 1
+        return state["n"] > 0
+    monkeypatch.setattr(rc, "running", running)
+    monkeypatch.setattr(bls.time, "sleep", lambda s: waits.append(s))
+    bls._wait_for_reseal(poll_s=1.0)
+    assert waits == [1.0, 1.0]
+    monkeypatch.setattr(rc, "running", lambda: True)
+    assert rb.run().get("refused") == "the reseal cleanup is running"
 
 
 
@@ -184,3 +249,34 @@ def test_a_series_read_twice_from_two_seals_is_cleaned_of_both(world):
     want = {t: (float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(b["v"])) for t, b in genuine.items()}
     want[stream_only["t"]] = (1.0, 1.0, 1.0, 1.0, 1)
     assert _rows(sq) == want
+
+
+
+def test_a_replace_only_series_gets_its_5m_seal_back(env, monkeypatch):
+    """No deletes (they void the seal by themselves): the revert alone brings the 5m and 15m seals back."""
+    sq, vendor = env
+    rc._reset_for_tests()
+    monkeypatch.setattr(rb, "_take", lambda: None)
+    mins = {}
+    for day in (D1, D2):
+        mins.update(_minutes(day, thin=False))               # liquid: every bucket held, a single store gap
+    hi = _ts(20, 0, day=D2)
+    monkeypatch.setattr(rc, "BAD_RUN_END", hi)
+    monkeypatch.setattr(rc, "BAD_RUN_FROM", _ts(4, 0, day=D1))
+    aligned = _agg(mins, _ts(4, 0, day=D1), hi)
+    gap = _ts(14, 30, day=D2)                             # outside the quiet hour
+    sq.put_bars("LIQ", "5", [b for b in aligned if b["t"] != gap])
+    anchor = int(SEAL) // 60 * 60
+    # the misanchored bars, but none at a session edge (there they fill the 03:55 / closing buckets: deletes)
+    sq.put_bars("LIQ", "5", [b for b in _agg(mins, anchor, hi) if b["t"] % 300
+                             and abs(b["t"] - gap) < 600])
+    for tf in ("5", "15"):
+        sq.record_sealed("LIQ", tf, float(hi), SEAL - 3600, SEAL + 60)
+    sq.flush_meta()
+    rb._record("LIQ", "5", "sealed", SEAL, hi, "the bad pass")
+    monkeypatch.setattr(rc, "_raw_range", lambda sym, f, t: _agg(mins, int(f) // 1000 // 60 * 60, int(t) // 1000 + 1))
+    a = rc.analyze("LIQ", SEAL)
+    out = rc.run()
+    assert out["replaced"] == 1 and out["deleted"] == 0, (gap, {k: v for k, v in a["artifacts"].items()})
+    assert sq.series_meta("LIQ", "5")["sealed_through"] == SEAL
+    assert sq.series_meta("LIQ", "15")["sealed_through"] == SEAL

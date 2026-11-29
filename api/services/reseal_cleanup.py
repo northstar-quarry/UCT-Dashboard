@@ -52,7 +52,10 @@ STEP = 300
 DERIVED = ("15", "30", "60")
 SAMPLE = 5
 _STATE_DDL = ("CREATE TABLE IF NOT EXISTS reseal_cleanup_state (sym TEXT NOT NULL PRIMARY KEY, status TEXT NOT NULL, "
-              "replaced INTEGER, deleted INTEGER, derived INTEGER, at REAL NOT NULL, note TEXT) WITHOUT ROWID")
+              "replaced INTEGER, deleted INTEGER, derived INTEGER, at REAL NOT NULL, note TEXT, "
+              "deleted_keys TEXT) WITHOUT ROWID")
+#: the 5m is cleaned but the derived tier not yet (review of #3279, F2): a resume finishes it from the recorded keys
+DERIVE_PENDING = "derive-pending"
 _run_lock = threading.Lock()
 _stop = threading.Event()
 _status: dict = {"running": False, "done": 0, "total": 0, "cleaned": 0, "clean": 0, "failed": 0, "replaced": 0,
@@ -103,6 +106,17 @@ def _done() -> set:
             "SELECT sym FROM reseal_cleanup_state WHERE status IN ('cleaned', 'clean')").fetchall()}
     except Exception:                        # noqa: BLE001
         return set()
+
+
+def _pending() -> dict:
+    """{sym: deleted 5m keys} of the series whose 5m is cleaned and whose derived tier is not (F2)."""
+    import json
+    from api.services import bars_sqlite
+    try:
+        return {r[0]: json.loads(r[1] or "[]") for r in bars_sqlite._conn().execute(
+            "SELECT sym, deleted_keys FROM reseal_cleanup_state WHERE status = ?", (DERIVE_PENDING,)).fetchall()}
+    except Exception:                        # noqa: BLE001
+        return {}
 
 
 def analyze(sym: str, sealed_from: float, take=None) -> dict:
@@ -163,38 +177,65 @@ def plan(limit: Optional[int] = None) -> dict:
             "est_minutes": round(calls / rb._rate_per_min(), 1)}
 
 
-def _clean_one(sym: str, sealed_from: float) -> dict:
+def _derived_window(sym: str, lo: int, hi: int, deleted5: list) -> int:
+    """The derived tier over [lo, hi), ALWAYS (F2): re-derive the held 15m/30m/60m from the cleaned 5m (material
+    differences), then DELETE each stored derived row whose bucket held a deleted 5m key and that the remaining base no
+    longer produces (F1: a derived bar built only from artifacts). 15m first: 30m/60m derive from it. Rows written."""
+    from api.services import bars_fetch
     from api.services import bars_live_store as bls
     from api.services import bars_sqlite
+    n, _held, _clean = bls._settle_rederive(sym, lo, hi, time.time())
+    for tf, base in (("15", "5"), ("30", "15"), ("60", "15")):
+        b0 = bars_fetch._derived_bucket_start(tf, lo)
+        stored = bls._stored_rows(sym, tf, b0, hi)
+        if not stored:
+            continue
+        fresh = {int(b["t"]) for b in bars_fetch._derive_from_stored_base(sym, tf, b0, base) if int(b["t"]) < hi}
+        hit = {bars_fetch._derived_bucket_start(tf, int(k)) for k in deleted5}
+        gone = sorted(t for t in stored if t in hit and t not in fresh)
+        if gone:
+            n += bars_sqlite.delete_rows(sym, tf, gone)
+    return n
+
+
+def _clean_one(sym: str, sealed_from: float, pending_keys=None) -> dict:
+    from api.services import bars_sqlite
     from api.services import reseal_backfill as rb
-    a = analyze(sym, sealed_from, take=rb._take)
-    arts = a["artifacts"]
-    checked = time.time()
-    rep = [{"t": k, "o": v[2][0], "h": v[2][1], "l": v[2][2], "c": v[2][3], "v": v[2][4]}
-           for k, v in sorted(arts.items()) if v[2] is not None]
-    dele = sorted(k for k, v in arts.items() if v[2] is None)
-    if rep:
-        bars_sqlite.put_bars(sym, "5", rep)
-    if dele:
-        bars_sqlite.delete_rows(sym, "5", dele)
-    derived = 0
-    if arts:
-        derived, _held, _clean = bls._settle_rederive(sym, a["lo"], a["hi"], checked)
+    if pending_keys is None:
+        a = analyze(sym, sealed_from, take=rb._take)
+        arts = a["artifacts"]
+        lo, hi = a["lo"], a["hi"]
+        rep = [{"t": k, "o": v[2][0], "h": v[2][1], "l": v[2][2], "c": v[2][3], "v": v[2][4]}
+               for k, v in sorted(arts.items()) if v[2] is not None]
+        dele = sorted(k for k, v in arts.items() if v[2] is None)
+        if rep:
+            bars_sqlite.put_bars(sym, "5", rep)
+        if dele:
+            bars_sqlite.delete_rows(sym, "5", dele)
+        # F2: the 5m is clean; the derived tier is owed until it is done (a crash here is finished on resume)
+        _record(sym, {"status": DERIVE_PENDING, "replaced": len(rep), "deleted": len(dele)}, deleted_keys=dele)
+        n_art = len(arts)
+    else:
+        lo = int(min(BAD_RUN_FROM, sealed_from)) // STEP * STEP
+        hi = int(BAD_RUN_END)
+        rep, dele, n_art = [], list(pending_keys), len(pending_keys)
+    derived = _derived_window(sym, lo, hi, dele)
     reverted = bars_sqlite.revert_seal(sym, "5", sealed_from)
     for tf in DERIVED:
         reverted += bars_sqlite.revert_seal(sym, tf, sealed_from)
-    return {"status": "cleaned" if arts else "clean", "replaced": len(rep), "deleted": len(dele),
-            "derived": derived, "reverted": reverted, "requests": 1 + len(OFFSETS)}
+    return {"status": "cleaned" if n_art else "clean", "replaced": len(rep), "deleted": len(dele),
+            "derived": derived, "reverted": reverted, "requests": 0 if pending_keys is not None else 1 + len(OFFSETS)}
 
 
-def _record(sym: str, o: dict) -> None:
+def _record(sym: str, o: dict, deleted_keys=None) -> None:
+    import json
     from api.services import bars_sqlite
     with bars_sqlite._WRITE_LOCK:
         c = bars_sqlite._conn()
         c.execute(_STATE_DDL)
-        c.execute("INSERT OR REPLACE INTO reseal_cleanup_state VALUES (?, ?, ?, ?, ?, ?, ?)",
+        c.execute("INSERT OR REPLACE INTO reseal_cleanup_state VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                   (sym, o["status"], o.get("replaced", 0), o.get("deleted", 0), o.get("derived", 0), time.time(),
-                   str(o.get("note", ""))[:200]))
+                   str(o.get("note", ""))[:200], json.dumps(list(deleted_keys or []))))
         c.commit()
         bars_sqlite._committed(c)
 
@@ -212,7 +253,7 @@ def run(limit: Optional[int] = None) -> dict:
             return dict(_status, refused="the settle is running")
         if rb.running():
             return dict(_status, refused="a reseal run is in progress")
-        done = _done()
+        done, pend = _done(), _pending()
         work = [x for x in targets() if x[0] not in done][: limit or None]
         _stop.clear()
         _status.update(running=True, done=0, total=len(work), cleaned=0, clean=0, failed=0, replaced=0, deleted=0,
@@ -222,8 +263,10 @@ def run(limit: Optional[int] = None) -> dict:
             if _stop.is_set():
                 break
             try:
-                o = _clean_one(sym, sf)
+                o = _clean_one(sym, sf, pending_keys=pend.get(sym))
             except Exception as e:  # noqa: BLE001 - recorded, retried by the next run
+                if sym in pend or _pending().get(sym) is not None:
+                    continue                    # the 5m is clean: stays derive-pending, finished by the next run
                 o = {"status": "failed", "note": type(e).__name__, "requests": 1 + len(OFFSETS)}
             _record(sym, o)
             _status[o["status"]] = _status.get(o["status"], 0) + 1
