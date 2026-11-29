@@ -1314,8 +1314,11 @@ export function registerScreenerCapabilities() {
     args: { type: 'object', properties: { screen: { type: 'string' }, show: { type: ['integer', 'null'] }, as: { type: ['string', 'null'] }, sort_field: { type: ['string', 'null'] }, sort_dir: { type: ['string', 'null'], enum: ['asc', 'desc', null] } }, required: ['screen', 'show', 'as', 'sort_field', 'sort_dir'], additionalProperties: false },
     // H-b: the order arrived after the first shape; older plans and fast paths read as the screen's own order
     absentAsNull: ['sort_field', 'sort_dir'],
-    argAliases: { sort_field: ['sort.field', 'sort.key', 'sort_by', 'sortBy', 'order_by', 'orderBy'], sort_dir: ['sort.dir', 'sort.direction', 'sortDir', 'direction'] },
-    coerce: { sort_dir: { descending: 'desc', ascending: 'asc', highest: 'desc', lowest: 'asc', 'highest first': 'desc', 'lowest first': 'asc' } },
+    // (AUDIT, minimal + evidence) only the shape the model was SEEN to send for an order (W1.1 R-01 / LT-3, live: a nested
+    // {sort:{field,dir}} with "descending"); normalizeArgs (capabilities.js) maps it to sort_field / sort_dir, and the
+    // server only ever receives { sort } (runViaGateway). Any other name stays off-schema and is refused, never guessed.
+    argAliases: { sort_field: ['sort.field'], sort_dir: ['sort.dir'] },
+    coerce: { sort_dir: { descending: 'desc', ascending: 'asc' } },
     produces: SYMBOLS,
     describeProduce({ screen }) {
       const s = cache.saved && resolveSaved(cache.saved, screen).s

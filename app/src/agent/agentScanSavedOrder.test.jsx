@@ -3,7 +3,8 @@
 // order at all: the rows came back in the saved order, cut to the shown count, and a "top N by price" could only be a
 // ranking of that truncated page. One scan per turn either way (the gateway's budget, enforced by the fake below).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { getCapability } from './capabilities'
+import { getCapability, normalizeArgs } from './capabilities'
+import { RATINGS_REFUSAL, FLOW_REFUSAL } from './capabilities/scanHidden'
 import { registerBuiltins } from './builtins'
 import { _resetScreenerCache, loadMeta } from './capabilities/screener'
 import { loadAgentConfig, _resetAgentConfig } from './agentClient'
@@ -70,6 +71,21 @@ describe('H-b: an order asked for on a saved screen is applied by the Screener o
   it('a hidden field is refused with the F-16 sentence, and nothing runs', async () => {
     const a = await runSaved({ sort_field: 'rs_rank', sort_dir: 'desc' })
     expect(String(a)).toMatch(/^I didn't run “Leaders”:/)
+    expect(dataCalls()).toEqual([])
+  })
+
+  it('F-16 through savedOrder: a hidden sort_field is refused with the F-16 sentence on every path, and nothing runs', async () => {
+    // the twin of the server's saved_id refusal (tests/test_uct_agent_scan_saved_order.py): the same sentence, before any read
+    expect(String(await runSaved({ sort_field: 'rs_rank', sort_dir: 'desc' }))).toBe(`I didn't run “Leaders”: ${RATINGS_REFUSAL}.`)
+    expect(String(await runSaved({ sort_field: 'dp_notional_1d', sort_dir: 'desc' }))).toBe(`I didn't run “Leaders”: ${FLOW_REFUSAL}.`)
+    // the producer (a later op uses the stocks): refused with the same sentence
+    await expect(inTurn(() => getCapability('screener.runSaved').produce({ screen: '7', show: 4, as: 'x', sort_field: 'rs_rank', sort_dir: 'desc' }))).rejects.toThrow(RATINGS_REFUSAL)
+    // the one alias the model was seen to send (nested {sort:{field,dir}}) reaches the same refusal
+    const { args } = normalizeArgs('screener.runSaved', { screen: '7', show: 4, as: null, sort: { field: 'rs_rank', dir: 'descending' } })
+    expect(args).toMatchObject({ sort_field: 'rs_rank', sort_dir: 'desc' })
+    expect(String(await runSaved({ sort_field: args.sort_field, sort_dir: args.sort_dir }))).toBe(`I didn't run “Leaders”: ${RATINGS_REFUSAL}.`)
+    // a name that is NOT an alias any more is not mapped (it stays off-schema for shapeError, never guessed)
+    expect(normalizeArgs('screener.runSaved', { screen: '7', show: 4, as: null, sort_by: 'price' }).args).toMatchObject({ sort_by: 'price' })
     expect(dataCalls()).toEqual([])
   })
 
