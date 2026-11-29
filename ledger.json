@@ -14913,6 +14913,36 @@
     "BBGI",
     "NXPL"
    ]
+  },
+  {
+   "id": "cloud/46215388843-1/COV-def-dd-arrows",
+   "at": "2026-11-29T02:21:30+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MDXH",
+    "FMAC",
+    "ENVB",
+    "FENC",
+    "DXST",
+    "BRTM",
+    "HNNA",
+    "IA",
+    "SIEB",
+    "AIRJ",
+    "LPCN",
+    "NCTY",
+    "TBCV"
+   ]
+  },
+  {
+   "id": "cloud/46215388843-1/COV-def-tabs",
+   "at": "2026-11-29T02:21:30+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PLGO",
+    "CISO",
+    "PLAG"
+   ]
   }
  ]
 }
