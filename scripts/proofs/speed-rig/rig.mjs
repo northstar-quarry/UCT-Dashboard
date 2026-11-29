@@ -1070,10 +1070,13 @@ try {
   }
   if (replay) await replay.startClock()   // from here the page's Date.now() is the replay instant, at real speed
   let bootSink = null
-  // --signed-in-hint=1 (2026-11-29): the rig signs in by a raw fetch, so the app never wrote its signed-in-last-time mark
-  // and the first /charts boot runs as a FIRST-EVER visit (preferences asked only after /me answers). This writes the
-  // mark AuthContext writes on every signed-in /me: the cold open of a RETURNING member
-  if (arg('signed-in-hint', '') === '1') out.signedInHint = await run(`(()=>{try{localStorage.setItem('uct.signedIn.v1','1');return localStorage.getItem('uct.signedIn.v1')}catch(e){return 'unwritable'}})()`)
+  // ⭐ --signed-in-hint (2026-11-29, default 1): EVERY PASS IS A RETURNING MEMBER'S BROWSER. The rig signs in by a raw
+  // fetch on the front page, whose signed-out /me REMOVED the app's signed-in-last-time mark (uct.signedIn.v1), so the
+  // first /charts boot ran as a FIRST-EVER visit: preferences asked only after /me answered (boot trace 46272451580:
+  // prefs 1340 -> 2222, bars asked 2537; with the mark, 46272458850: prefs beside /me, answered 477). This writes the mark
+  // AuthContext writes on every signed-in /me. --signed-in-hint=0 measures the first-ever visit (cpu_profile=boot+first).
+  if (!DRY && arg('signed-in-hint', '1') !== '0') out.signedInHint = await run(`(()=>{try{localStorage.setItem('uct.signedIn.v1','1');return localStorage.getItem('uct.signedIn.v1')}catch(e){return 'unwritable'}})()`)
+  else out.signedInHint = 'first-visit'
   if (BOOT_TRACE) {
     await c.send('Page.addScriptToEvaluateOnNewDocument', { source: BOOT_OBSERVER_JS })
     bootSink = { on: true, events: [], done: null }

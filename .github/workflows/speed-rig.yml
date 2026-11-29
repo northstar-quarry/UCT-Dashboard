@@ -91,7 +91,7 @@ on:
         required: false
         default: ''
       cpu_profile:
-        description: "switch indices to CPU-profile in every selected pass (e.g. 3,4,5 = a typed pass's three re-opens); empty = none. Each profile is a .cpuprofile in the pass's artifact. boot = a trace of each pass's FIRST /charts document (<name>.boot.trace.json + out.boot); boot+hint = the same as a returning member (signed-in mark set)"
+        description: "switch indices to CPU-profile in every selected pass (e.g. 3,4,5 = a typed pass's three re-opens); empty = none. Each profile is a .cpuprofile in the pass's artifact. boot = a trace of each pass's FIRST /charts document (<name>.boot.trace.json + out.boot); boot+first = the same as a FIRST-EVER visit (every pass is a returning member by default: rig.mjs --signed-in-hint)"
         required: false
         default: ''
         type: string
