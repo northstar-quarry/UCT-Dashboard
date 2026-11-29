@@ -275,6 +275,14 @@ export function verifyRow(row, host, landings) {
   return out
 }
 
+/** (V6) A verification as the ledger row stores it: everything but the census-only `noLanding` flag. */
+export function forLedger(v) {
+  if (!v || typeof v !== 'object' || !Object.hasOwn(v, 'noLanding')) return v
+  const rest = { ...v }
+  delete rest.noLanding
+  return rest
+}
+
 /** A verification that says NOT done: checked, and off its place or off its target (a superseded step is not one). */
 export const isMismatch = (v) => !!v && v.checked && !v.supersededBy && (!v.inPlace || !v.onTarget)
 
@@ -326,7 +334,9 @@ function verify(row, host, self) {
     if (census.rowUs.length < 20000) census.rowUs.push((b?.us || 0) + Math.round((now() - t0) * 1000))
     lastRun = { row: row.id, vs: vs.map(v => ({ ...v })), landings: landings.map(l => ({ kind: l.kind, checked: !!READERS[l.kind] && !!l.effect && (Object.keys(l.effect).length > 0 || !READERS[l.kind].trivialLanded), aspects: Object.keys(l.effect || {}), strays: l.strays })) }
     turnMark('verify:end')
-    return vs
+    // (V6) what the LEDGER stores on the row's steps: its own closed shape (PR1 V_KEYS). `noLanding` stays in this census
+    // (mismatch.noLanding) and in _lastVerify; the row keeps inPlace:false, which already says the step is not in place
+    return vs.map(forLedger)
   }
   if (row.mode === 'on') return afterRender().then(run)
   return run()

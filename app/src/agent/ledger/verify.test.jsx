@@ -282,7 +282,9 @@ describe('AUDIT P1 and flag OFF', () => {
     const row = { id: 'r-on', mode: 'on', steps: [{ id: 's1', outcome: { outcome: 'done', cause: 'applied', kinds: ['applied'] } }] }
     const got = VERIFIER.verify(row, {})
     expect(typeof got?.then).toBe('function')
-    expect(await got).toEqual([{ step: 's1', checked: true, inPlace: false, onTarget: true, saved: 'yes', noLanding: true }])
+    // (V6) what is RETURNED goes on the ledger row: its own shape; noLanding stays in the census and in _lastVerify
+    expect(await got).toEqual([{ step: 's1', checked: true, inPlace: false, onTarget: true, saved: 'yes' }])
+    expect(_lastVerify().vs).toEqual([{ step: 's1', checked: true, inPlace: false, onTarget: true, saved: 'yes', noLanding: true }])
   })
 
   it('late events: a late save settles saved; a late fault takes in-place back (returned for the ledger to record)', () => {
