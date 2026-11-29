@@ -18797,6 +18797,36 @@
     "CALC",
     "ABTS"
    ]
+  },
+  {
+   "id": "cloud/46289454045-1/COV-def-dd-arrows",
+   "at": "2026-11-29T17:25:10+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FATN",
+    "JF",
+    "SABS",
+    "GNLN",
+    "AQB",
+    "ALLR",
+    "MIAC",
+    "PARA",
+    "EGAN",
+    "TPVG",
+    "NTWK",
+    "LEXX",
+    "OLOX"
+   ]
+  },
+  {
+   "id": "cloud/46289454045-1/COV-def-tabs",
+   "at": "2026-11-29T17:25:10+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RSSS",
+    "ZEPP",
+    "CNET"
+   ]
   }
  ]
 }
