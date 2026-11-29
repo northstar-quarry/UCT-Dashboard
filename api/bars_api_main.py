@@ -461,7 +461,8 @@ def _build_app() -> FastAPI:
         return {"alive": True, "service": "bars-api",
                 "threads": threading.active_count(), "rss_mb": _rss_mb(),
                 "role": bars_api_roles.role(), "pid": os.getpid(), "workers": bars_api_roles.workers(),
-                "swap_refused": bars_api_roles.SWAP_REFUSALS[0], "cpu": _cpu_pin()}
+                "swap_refused": bars_api_roles.SWAP_REFUSALS[0], "cpu": _cpu_pin(),
+                "reloads": dict(bars_api_roles.RELOADS)}
 
     def _warm_state():
         from api.services import bars_boot_warm

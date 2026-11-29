@@ -140,6 +140,34 @@ def _pin_every_thread(cpu: int) -> int:
     return n
 
 
+def _serving_tids() -> set:
+    """Native ids of the serving threads: the event-loop (main) thread and anyio's request worker threads."""
+    out = set()
+    for t in threading.enumerate():
+        if t is threading.main_thread() or str(t.name).startswith("AnyIO worker thread"):
+            if getattr(t, "native_id", None):
+                out.add(t.native_id)
+    return out
+
+
+def _remask_non_serving(cpus: set) -> int:
+    keep = _serving_tids()
+    try:
+        tids = [int(t) for t in os.listdir("/proc/self/task")]
+    except OSError:
+        return 0
+    n = 0
+    for tid in tids:
+        if tid in keep:
+            continue
+        try:
+            os.sched_setaffinity(tid, cpus)
+            n += 1
+        except OSError:
+            pass
+    return n
+
+
 def settle_role(role: str) -> dict:
     """Once the role is elected (or changes, on a follower's promotion): a process-level role puts every thread on the
     serving CPU and makes the background set that CPU (so later spawns stay there too); a thread-level role keeps
@@ -148,13 +176,17 @@ def settle_role(role: str) -> dict:
         return STATE
     try:
         mode = PIN_MODE if PIN_MODE in ("thread", "process") else ("process" if role == "follower" else "thread")
+        was = STATE.get("mode")
         STATE["role"], STATE["mode"] = role, mode
         if mode == "process":
             STATE["background"] = [STATE["cpu"]]
             moved = _pin_every_thread(STATE["cpu"])
         else:
             STATE["background"] = sorted(background_set(STATE["allowed"]))
-            moved = 0
+            # A follower PROMOTED to leader (process -> thread): the threads it started as a follower (its pools'
+            # workers: barsan-warm, yf_util, index_bars' refresh, ...) carry the serving CPU's mask; re-mask every
+            # thread EXCEPT the serving ones (the loop thread, the anyio request workers) to the background set.
+            moved = _remask_non_serving(set(STATE["background"])) if was == "process" else 0
         _log.info("[bars-api] cpu pin: pid %d is %s -> %s-level (background on %s%s)", os.getpid(), role, mode,
                   _spec(STATE["background"]), "; %d threads moved" % moved if moved else "")
     except Exception as e:  # noqa: BLE001
