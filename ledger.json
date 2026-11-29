@@ -19357,6 +19357,41 @@
     "DAO",
     "SOBO"
    ]
+  },
+  {
+   "id": "cloud/46299511827-1/ACT-open-m1",
+   "at": "2026-11-29T19:16:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AVIR",
+    "NIQ",
+    "VIA",
+    "NPCE",
+    "OXM",
+    "AMG",
+    "GBDC",
+    "NXE",
+    "RYN",
+    "BWLP",
+    "ORLY",
+    "BSRR",
+    "CCC"
+   ],
+   "reused": [
+    "AVIR",
+    "NIQ",
+    "VIA",
+    "NPCE",
+    "OXM",
+    "AMG",
+    "GBDC",
+    "NXE",
+    "RYN",
+    "BWLP",
+    "ORLY",
+    "BSRR",
+    "CCC"
+   ]
   }
  ]
 }
