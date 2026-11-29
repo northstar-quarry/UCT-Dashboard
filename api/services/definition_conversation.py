@@ -454,6 +454,8 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:daily-read-on-days": (
         "the assistant read the last finished day on a chart whose bars already are days, where the value itself "
         "is that reading, so nothing was offered to apply"),
+    "envelope:input-unwired": (
+        "the assistant added a setting that no part of the formula reads, so nothing was offered to apply"),
     "envelope:data-read-placement": (
         "the assistant read UCT data that is not served on this chart's timeframe, so nothing was offered to apply"),
     "envelope:data-field": (
@@ -1963,6 +1965,46 @@ def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
                 f"{where}: sym {node['value']} ({entry['words']}) is served on a "
                 f"{', '.join(words[c] for c in entry['charts'])} chart, and this chart is "
                 f"{said if said else 'not said'}. Build it for a chart it is served on, or without that read.")
+
+
+def check_unwired_inputs(envelope: Mapping[str, Any], view: Any) -> None:
+    """⭐⭐ (2026-11-29, hidden set H05 / H26) A SETTING THE REPLY ADDS MUST BE READ BY A FORMULA. A length is never one (a
+    window must be a literal, and every literal is already a member setting): a setting beside a formula that keeps the
+    number fixed changes nothing when the member moves it. Refused here so the model gets its repair; the browser gate
+    (``applyPatch.js``, ``input:unwired``) holds the same rule."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    ops = envelope.get("ops") if isinstance(envelope.get("ops"), list) else []
+    added: List[str] = []
+    for op in ops:
+        if not isinstance(op, Mapping):
+            continue
+        if op.get("op") == "create":
+            added += [i.get("key") for i in op.get("inputs") or [] if isinstance(i, Mapping) and isinstance(i.get("key"), str)]
+        elif op.get("op") == "set_input" and isinstance(op.get("input"), Mapping) and isinstance(op["input"].get("key"), str):
+            added.append(op["input"]["key"])
+    if not added:
+        return
+    existing = set()
+    trees = [t for _w, t in _trees_of(envelope)]
+    definition = view.get("definition") if isinstance(view, Mapping) else None
+    if isinstance(definition, Mapping):
+        existing = {i.get("key") for i in definition.get("inputs") or [] if isinstance(i, Mapping)}
+        compute = definition.get("compute") or {}
+        if isinstance(compute.get("ast"), Mapping):
+            trees.append(compute["ast"])
+        for t in (compute.get("trees") or {}).values() if isinstance(compute.get("trees"), Mapping) else []:
+            trees.append(t)
+    read = {n.get("name") for t in trees for n in _walk(t) if isinstance(n, Mapping) and n.get("type") == "series"}
+    unwired = [k for k in added if k not in existing and k not in read]
+    if unwired:
+        k = unwired[0]
+        raise _Refused(
+            "envelope:input-unwired",
+            f"the setting {k} is declared but no formula reads it, so moving it would change nothing. A LENGTH or a window "
+            "is never a declared setting: every number written in the formula is already a setting the member can change, "
+            f"so drop {k} and keep the number in the formula. Declare a setting only for a threshold or a multiple the "
+            "formula then reads by name.")
 
 
 def intraday_turn_notes(chart: Any) -> Dict[str, Any]:
@@ -6993,6 +7035,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_daily_reads(envelope, message, chart)        # a daily read is for a chart below a day (U-DAILY)
             check_intraday_reads(envelope, chart)              # a read of minutes is for a chart below them (E101)
             check_data_reads(envelope, chart)                  # a data read is for a chart it is served on (E106)
+            check_unwired_inputs(envelope, view)               # a setting it adds is read by a formula (hidden set)
             check_output_renames(envelope, message, view, turns)
             check_named(envelope, view, named)                 # a named indicator is its checked formula, or nothing
             check_withheld(envelope, withheld, understood_turn.get("member_names"))   # an unchecked name is never written
