@@ -1,84 +1,191 @@
-"""The serve-code epoch of history_rev (api/services/serve_epoch.py, review of #3232).
+"""The serve-code epoch of history_rev (api/services/serve_epoch.py, review of #3232 / #3237).
 
 A deploy that changes an intraday serve transform changes served rows with no stored write. The code is pinned by
 digest; when it moves, `EPOCH` must rise by `STEP` and `SOURCE_SHA` take the new digest, in the same commit.
 """
 from __future__ import annotations
 
+import ast
+import os
 import re
+import subprocess
 
 import pytest
 
 from api.services import bar_contract
 from api.services import serve_epoch as se
 
-#: every EPOCH this repo has shipped, oldest first: EPOCH only ever rises (a browser refuses a lower history_rev).
-#: Append the new value here when you bump it.
-SHIPPED_EPOCHS = [0]
-
 
 def test_the_pinned_digest_is_the_serve_code():
     got = se.source_digest()
     assert got == se.SOURCE_SHA, (
-        "the intraday serve code changed (bars_fetch._fmt_sqlite_bars / intraday_grid.fold_for_serve and what they "
-        "call, extended_session, session_calendar, market_calendar.json): served intraday rows may change with no "
-        f"stored write. In the SAME commit set serve_epoch.EPOCH = {se.EPOCH + se.STEP}, SOURCE_SHA = '{got}', and "
-        "append the new EPOCH to SHIPPED_EPOCHS in tests/test_serve_epoch.py.")
+        "the intraday serve code changed (bars_fetch._fmt_sqlite_bars / intraday_grid.fold_for_serve, what they call "
+        "and the module-level names they read, extended_session, session_calendar, market_calendar.json): served "
+        f"intraday rows may change with no stored write. In the SAME commit set serve_epoch.EPOCH = "
+        f"{se.EPOCH + se.STEP} and SOURCE_SHA = '{got}'.")
 
 
-def test_EPOCH_only_rises_in_steps():
-    assert se.EPOCH == SHIPPED_EPOCHS[-1]
-    assert SHIPPED_EPOCHS == sorted(set(SHIPPED_EPOCHS))
-    assert all(e % se.STEP == 0 for e in SHIPPED_EPOCHS)
+# ── (c) only rises: against origin/master, not a list this commit can edit ───────────────────────────────────────
 
+def _git(*args):
+    r = subprocess.run(["git", *args], cwd=se._ROOT, capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def _base_module():
+    """serve_epoch.py as the base this commit lands on: origin/master's merge base (a PR), or the first parent (a
+    master commit). None when the checkout has no such history."""
+    head = (_git("rev-parse", "HEAD") or "").strip()
+    master = (_git("rev-parse", "--verify", "-q", "origin/master") or "").strip()
+    base = None
+    if master and master != head:
+        base = (_git("merge-base", "HEAD", "origin/master") or "").strip() or None
+    if base is None or base == head:
+        base = (_git("rev-parse", "--verify", "-q", "HEAD^1") or "").strip() or None
+    if not base:
+        return None
+    return _git("show", f"{base}:api/services/serve_epoch.py") or ""     # "" = the base predates the module
+
+
+def _consts(src: str) -> dict:
+    out = {}
+    for n in ast.parse(src).body:
+        if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) \
+                and isinstance(n.value, ast.Constant):
+            out[n.targets[0].id] = n.value.value
+    return out
+
+
+def _rises(base: dict, head: dict) -> list:
+    bad = []
+    if head["EPOCH"] < base["EPOCH"]:
+        bad.append(f"EPOCH fell: {base['EPOCH']} -> {head['EPOCH']} (a browser refuses a lower history_rev)")
+    if head["SOURCE_SHA"] != base["SOURCE_SHA"] and head["EPOCH"] <= base["EPOCH"]:
+        bad.append("the pinned serve code changed but EPOCH did not rise")
+    if head["EPOCH"] % head["STEP"]:
+        bad.append("EPOCH is not a multiple of STEP")
+    return bad
+
+
+def test_EPOCH_only_rises_against_the_base_it_lands_on():
+    src = _base_module()
+    if src is None:
+        if os.environ.get("CI"):
+            pytest.fail("CI checkout without origin/master or a parent commit: the only-rises rail cannot run")
+        pytest.skip("no git history to compare with (a local checkout without origin/master)")
+    head = _consts((se._ROOT / "api" / "services" / "serve_epoch.py").read_text(encoding="utf-8"))
+    base = _consts(src) if src and "EPOCH" in _consts(src) else {"EPOCH": 0, "SOURCE_SHA": head["SOURCE_SHA"], "STEP": 1}
+    assert not _rises(base, head), _rises(base, head)
+
+
+def test_the_only_rises_rail_can_FAIL():
+    base = {"EPOCH": 2_000_000, "SOURCE_SHA": "a", "STEP": 1_000_000}
+    assert _rises(base, dict(base, EPOCH=1_000_000))                  # fell
+    assert _rises(base, dict(base, SOURCE_SHA="b"))                   # code moved, epoch did not
+    assert not _rises(base, dict(base, SOURCE_SHA="b", EPOCH=3_000_000))
+    assert not _rises(base, dict(base))
+
+
+# ── (a) what the digest covers ───────────────────────────────────────────────────────────────────────────────────
 
 def _reader(patch):
-    """A file reader that serves the real files, with `patch(path, bytes) -> bytes` applied."""
     def read(path):
         return patch(path, path.read_bytes())
     return read
 
 
-def test_a_change_to_a_reached_function_moves_the_digest():
+def _sub(name, pat, rep):
     def patch(path, b):
-        if path.name == "bars_fetch.py":
-            return b.replace(b"def _clamp_exempt(ticker: str) -> bool:\n    return not",
-                             b"def _clamp_exempt(ticker: str) -> bool:\n    return     not", 1).replace(
-                b"def _clamp_exempt(ticker: str) -> bool:\r\n    return not",
-                b"def _clamp_exempt(ticker: str) -> bool:\r\n    return     not", 1)
-        return b
-    assert se.source_digest(_reader(patch)) != se.SOURCE_SHA
-
-
-@pytest.mark.parametrize("target", ["market_calendar.json", "extended_session.py", "session_calendar.py",
-                                    "intraday_grid.py"])
-def test_a_change_to_the_rules_or_the_calendar_moves_the_digest(target):
-    def patch(path, b):
-        if path.name != target:
+        if path.name != name:
             return b
-        if target == "intraday_grid.py":                  # inside fold (reached), not in repair code
-            assert b"def fold(" in b
-            return b.replace(b"def fold(", b"def fold( ", 1)
-        return b + b" "
-    assert se.source_digest(_reader(patch)) != se.SOURCE_SHA
+        out, n = re.subn(pat, rep, b, count=1)
+        assert n == 1, (name, pat)
+        return out
+    return patch
+
+
+@pytest.mark.parametrize("name,pat,rep", [
+    ("bars_fetch.py", rb"def _clamp_exempt\(ticker: str\) -> bool:", b"def _clamp_exempt(ticker: str)  -> bool:"),
+    ("intraday_grid.py", rb"def fold\(", b"def fold( "),
+    ("intraday_grid.py", rb"\nSTEP_S = ", b"\nSTEP_S  = "),            # a module-level constant a reached fn reads
+    ("extended_session.py", rb"\Z", b" "),
+    ("session_calendar.py", rb"\Z", b" "),
+    ("market_calendar.json", rb"\Z", b" "),
+])
+def test_a_change_to_the_serve_code_moves_the_digest(name, pat, rep):
+    assert se.source_digest(_reader(_sub(name, pat, rep))) != se.SOURCE_SHA
 
 
 def test_repair_and_counter_code_does_not_move_it():
-    """Not serve transforms: a queued repair is a stored write (moves history_rev itself); `_bump` is a counter."""
-    def patch(path, b):
-        if path.name == "intraday_grid.py":
-            return re.sub(rb"def request_repair\(", b"def request_repair( ", b, count=1)
-        return b
+    patch = _sub("intraday_grid.py", rb"def request_repair\(", b"def request_repair( ")
     assert se.source_digest(_reader(patch)) == se.SOURCE_SHA
 
 
-def test_the_closure_reaches_the_serve_chokepoint_and_the_fold():
-    src = (se._ROOT / "api" / "services" / "bars_fetch.py").read_text(encoding="utf-8")
-    names = {n for n, _ in se.reached_functions(src, ("_fmt_sqlite_bars",))}
-    assert {"_fmt_sqlite_bars", "_clamp_exempt", "_clamp_to_extended_session"} <= names
-    src = (se._ROOT / "api" / "services" / "intraday_grid.py").read_text(encoding="utf-8")
-    names = {n for n, _ in se.reached_functions(src, ("fold_for_serve",))}
-    assert {"fold_for_serve", "fold", "is_aligned"} <= names and "request_repair" not in names
+def test_the_closure_reaches_the_chokepoint_the_fold_and_their_constants():
+    labels = {lbl for lbl, _ in se.sources()}
+    for want in ("bars_fetch._fmt_sqlite_bars", "bars_fetch._clamp_to_extended_session", "intraday_grid.fold",
+                 "intraday_grid.is_aligned", "intraday_grid.STEP_S", "intraday_grid.enabled"):
+        assert f"api.services.{want}" in labels, want
+    assert "api.services.intraday_grid.request_repair" not in labels
+
+
+# ── (b) serve flags ──────────────────────────────────────────────────────────────────────────────────────────────
+
+def _env_reads(text: str):
+    """(names read from the environment by literal, number of reads that name no literal)."""
+    names, opaque = set(), 0
+    tree = ast.parse(text)
+    for n in ast.walk(tree):
+        env = None
+        if isinstance(n, ast.Call):
+            f = n.func
+            if isinstance(f, ast.Attribute) and f.attr in ("get", "getenv", "pop", "setdefault") \
+                    and ("environ" in ast.unparse(f.value) or ast.unparse(f.value) == "os"):
+                env = n.args[0] if n.args else None
+            elif isinstance(f, ast.Name) and f.id == "getenv":
+                env = n.args[0] if n.args else None
+            else:
+                continue
+        elif isinstance(n, ast.Subscript) and "environ" in ast.unparse(n.value):
+            env = n.slice
+        else:
+            continue
+        if isinstance(env, ast.Constant) and isinstance(env.value, str):
+            names.add(env.value)
+        else:
+            opaque += 1
+    return names, opaque
+
+
+def test_every_environment_read_of_the_serve_code_is_a_listed_flag():
+    found, opaque = set(), []
+    for label, text in se.sources():
+        names, n = _env_reads(text)
+        found |= names
+        if n:
+            opaque.append(label)
+    assert not opaque, f"serve code reads the environment by a computed name: {opaque}"
+    unlisted = found - set(se.SERVE_FLAGS)
+    assert not unlisted, (f"serve code reads {sorted(unlisted)}: list each in serve_epoch.SERVE_FLAGS with its default "
+                          "(the pair is not served while it is off its default)")
+    assert set(se.SERVE_FLAGS) <= found, "a listed flag no serve code reads: drop it"
+
+
+def test_the_env_census_can_FAIL():
+    names, opaque = _env_reads("def f():\n    a = os.environ.get('X', '1')\n    b = os.getenv(k)\n"
+                               "    c = os.environ['Y']\n")
+    assert names == {"X", "Y"} and opaque == 1
+
+
+def test_a_serve_flag_off_its_default_nulls_the_pair(monkeypatch):
+    meta = {"history_changed_from": 1795300200, "history_changed_since": 1}
+    grid = bar_contract.grid_for("5")
+    assert bar_contract.changed_from_fields("5", grid, meta, 0)["history_changed_from"] == 1795300200
+    monkeypatch.setenv("BARS_OFFGRID_GUARD", "0")
+    o = bar_contract.changed_from_fields("5", grid, meta, 0)
+    assert o["history_changed_from"] is None and o["history_changed_since"] is None
+    monkeypatch.setenv("BARS_OFFGRID_GUARD", "1")
+    assert bar_contract.changed_from_fields("5", grid, meta, 0)["history_changed_from"] == 1795300200
 
 
 def test_the_epoch_reaches_every_intraday_history_rev_and_no_DWM_one(monkeypatch):

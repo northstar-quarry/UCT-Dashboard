@@ -453,6 +453,9 @@ def changed_from_fields(tf: str, grid, meta: dict, epoch: int, *, derived: bool 
     out = {"history_changed_from": None, "history_changed_since": None, "history_epoch": int(epoch)}
     if hcf is None or hcs is None or str(tf).upper() in PAIR_UNSAFE_TFS:
         return out
+    from api.services import serve_epoch as _se
+    if not _se.flags_at_default():
+        return out                                       # a serve flag off its default: not the pinned serve code
     hcf = int(hcf)
     # The SERVED key: the serve guard folds an off-grid stored row into its bucket (intraday_grid.fold_for_serve),
     # and a derived tf serves buckets of another series, so a change at `hcf` reaches the served bucket holding it.
