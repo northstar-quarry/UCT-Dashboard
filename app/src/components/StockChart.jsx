@@ -10942,7 +10942,12 @@ function StockChartBody({
       let lr = null
       try { lr = ts.getVisibleLogicalRange() } catch { return }
       // the view this member shows, for its next switch (chart/paintLog noteMemberView: a first paint holds this many bars)
-      if (lr) noteMemberView(paintMemberRef.current, lr.to - lr.from)
+      // ⛔ (review of #3137, F2) not from a HIDDEN layer: the double buffer's shadow pane paints under the same member, and its
+      // view is not the member's; `shown` reads the BOARD's handle (a slot's parent), so a flip inside a shown board never
+      // drops the member while a hidden kept board still does
+      if (lr && !boardHiddenNow(boardVisibilityRef.current)) {
+        noteMemberView(paintMemberRef.current, lr.to - lr.from, { tf: activeTfRef.current, shown: () => { const v = boardVisibilityRef.current; return !boardHiddenNow(v?.parent ?? v) } })
+      }
       const N = barCountRef.current
       if (!lr || N < 1) return
       const lastIdx = N - 1
