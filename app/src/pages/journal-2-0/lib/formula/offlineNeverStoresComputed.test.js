@@ -80,7 +80,10 @@ function sourceFiles(dir) {
 /** Top-level `const NAME = { ... }` objects of one module, by name. */
 function topLevelObjects(ast) {
   const out = {}
-  for (const st of ast.body) {
+  for (const top of ast.body) {
+    // (2026-11-29) `export const NAME = { ... }` too: #3184 exported App.jsx's SWR_CONFIG (for a rail that runs under the
+    // real provider config), still with no provider in it, and this resolver read only a bare `const` and called it unresolved
+    const st = top.type === 'ExportNamedDeclaration' && top.declaration ? top.declaration : top
     if (st.type !== 'VariableDeclaration') continue
     for (const d of st.declarations) {
       if (d.id.type === 'Identifier' && d.init?.type === 'ObjectExpression') out[d.id.name] = d.init
@@ -205,6 +208,8 @@ describe("the list's SWR cache stays in memory", () => {
   it('CONTROL: a provider is caught, inline or through a const', () => {
     const viaConst = "const C = { dedupingInterval: 1, provider: () => new Map() }\nexport default () => <SWRConfig value={C}><a/></SWRConfig>"
     expect(swrConfigMounts(viaConst)).toEqual([{ resolved: true, provider: true }])
+    const viaExport = "export const C = { dedupingInterval: 1, provider: () => new Map() }\nexport default () => <SWRConfig value={C}><a/></SWRConfig>"
+    expect(swrConfigMounts(viaExport)).toEqual([{ resolved: true, provider: true }])
     const inline = 'export default () => <SWRConfig value={{ provider: localStorageProvider }}><a/></SWRConfig>'
     expect(swrConfigMounts(inline)).toEqual([{ resolved: true, provider: true }])
     const viaMemo = 'export default () => { const v = useMemo(() => ({ use: [], provider: () => new Map() }), []); return <SWRConfig value={v}><a/></SWRConfig> }'

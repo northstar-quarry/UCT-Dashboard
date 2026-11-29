@@ -24,7 +24,23 @@ if (MODE) {
   // a test that ENDS while its turn still runs unmounts the panel (Testing Library's cleanup): the ledger closes that row as
   // ABANDONED (refused/abandoned), and what the turn still says lands on it as late events, or — once a reset dropped it — is
   // counted as afterAbandon (explained). An ORPHAN is only ever an event no owner can explain (AUDIT: 0 before any `on`).
-  beforeEach(() => { _resetLedger(); _setLedgerTestMode(MODE) })
+  // (follow-up, AUDIT) a row still open is counted AFTER the test's unmount (Testing Library's cleanup runs after this file's
+  // afterEach and fires H27 abandon): at the next test's beforeEach, before the reset — and once more after the last test.
+  // A row still open THEN was never closed by anything (a real gap): openAtEnd counts exactly those.
+  // (what happened between afterEach and the unmount — the abandon, its late events — is added here too, as a delta)
+  let snap = null
+  const countOpen = () => {
+    const c = ledgerCensus()
+    if (c.open) acc.openAtEnd += 1
+    if (snap) {
+      acc.orphans += c.orphans - snap.orphans
+      acc.afterAbandon += c.afterAbandon - snap.afterAbandon
+      acc.abandonedRows += c.abandonedRows - snap.abandonedRows
+      for (const [k, n] of Object.entries(c.orphanKinds)) { const d = n - (snap.orphanKinds[k] || 0); if (d) acc.orphanKinds[k] = (acc.orphanKinds[k] || 0) + d }
+    }
+    snap = null
+  }
+  beforeEach(() => { countOpen(); _resetLedger(); _setLedgerTestMode(MODE) })
   afterEach((ctx) => {
     const c = ledgerCensus()
     acc.tests += 1
@@ -35,15 +51,16 @@ if (MODE) {
     acc.unmapped += c.unmapped
     acc.annotateDropped += c.annotateDropped
     acc.timingsUs.push(...c.timings)
-    if (c.open) acc.openAtEnd += 1
     for (const r of c.rows) {
       const p = schemaProblems(r)
       if (p.length) { acc.schemaProblems += 1; if (acc.problemSamples.length < 5) acc.problemSamples.push(p.slice(0, 3)) }
       acc.rows.push({ ...r, test: crypto.createHash('sha1').update(String(ctx?.task?.name || '')).digest('hex').slice(0, 10) })
     }
+    snap = c
     _setLedgerTestMode(null)
   })
   afterAll(() => {
+    countOpen()
     if (!out) return
     try {
       fs.mkdirSync(out, { recursive: true })

@@ -383,6 +383,7 @@ def init_db() -> None:
             except Exception:
                 pass
     c.commit()
+    _committed(c)
     if _wholesale:
         bump_store_floor("init_db migration")
 
@@ -473,6 +474,119 @@ _VERIFIED_UPSERT_SQL = (
 #: STARTS at or before the current value (a contiguous proof), to its instant minus the
 #: seal lag (`record_sealed`). A series with no value yet trusts the rows below the
 #: window: they are the repair's own "already-final history" (`_DELTA_HEAL_WINDOW_SECONDS`).
+# ⭐ THE CONTRACT STAMP (api/services/contract_stamp.py, 2026-11-29) and its COMMIT GENERATION (review 2 of #3202).
+# The stamp must be read AFTER the change it describes is visible to another connection, or it publishes the old value.
+# So every change is tagged with the generation at which it was noted, and the publisher keeps it pending until it has
+# read it at a STRICTLY GREATER generation (contract_stamp.Publisher). The generation moves only AFTER a change is
+# visible:
+#   * a write inside a transaction stamps with `_stamp_txn(c, keys)` (held for its CONNECTION), and its commit calls
+#     `_committed(c)`, which releases that connection's stamps at the current generation, THEN bumps it; a rollback
+#     calls `_rolled_back(c)`, which drops them;
+#   * an in-memory change (a queued proof or seal, a floor) is visible at once: `_stamp` / `_stamp_all` AFTER it, then
+#     `_bump_gen()`.
+# All of it is a counter and a set insert: never raises, never I/O, off (a flag check) unless CONTRACT_STAMP_ENABLED=1.
+# tests/test_contract_stamp.py reads this module (and the other writers of bars.db): a writer that changes what
+# `series_meta` serves without stamping, or commits / rolls back without `_committed(c)` / `_rolled_back(c)`,
+# fails there.
+_commit_gen = [0]
+_gen_lock = threading.Lock()
+#: id(connection) -> the (TICKER, tf) keys its OPEN transaction wrote, or _HELD_ALL. Keyed by CONNECTION, not thread:
+#: a commit on one connection can never release (or swallow) what another connection's transaction still holds.
+_held: dict = {}
+_HELD_ALL = "*"
+_cs_mod = [None]
+
+
+def commit_generation() -> int:
+    """The generation every change noted below it is already visible at (contract_stamp reads it BEFORE its read)."""
+    return _commit_gen[0]
+
+
+def _cs():
+    """contract_stamp when CONTRACT_STAMP_ENABLED=1, else None. OFF costs one env lookup: no lock, no state."""
+    if os.environ.get("CONTRACT_STAMP_ENABLED", "0") != "1":
+        return None
+    m = _cs_mod[0]
+    if m is None:
+        try:
+            from api.services import contract_stamp as m
+        except Exception:                                # noqa: BLE001
+            return None
+        _cs_mod[0] = m
+    return m
+
+
+def _bump_gen() -> None:
+    if _cs() is None:
+        return
+    with _gen_lock:
+        _commit_gen[0] += 1
+
+
+def _stamp(keys) -> None:
+    """An IN-MEMORY change to `keys`, already visible: noted at the current generation (the caller bumps it after)."""
+    cs = _cs()
+    if cs is not None:
+        cs.note(keys, _commit_gen[0])
+
+
+def _stamp_all() -> None:
+    cs = _cs()
+    if cs is not None:
+        cs.note_all(_commit_gen[0])
+
+
+def _stamp_txn(c, keys) -> None:
+    """A write INSIDE connection `c`'s open transaction: held for `c` until its commit (`_committed(c)`)."""
+    if _cs() is None:
+        return
+    try:
+        ks = [(str(t).upper(), str(tf)) for t, tf in keys]
+        with _gen_lock:
+            buf = _held.get(id(c))
+            if buf == _HELD_ALL:
+                return
+            if buf is None:
+                buf = _held[id(c)] = set()
+            buf.update(ks)
+    except Exception:                                    # noqa: BLE001
+        pass
+
+
+def _stamp_txn_all(c) -> None:
+    if _cs() is None:
+        return
+    with _gen_lock:
+        _held[id(c)] = _HELD_ALL
+
+
+def _committed(c) -> None:
+    """After `c` COMMITs the store: release what `c`'s transaction held at the current generation, then bump it.
+    Called after every commit; OFF returns at once."""
+    cs = _cs()
+    if cs is None:
+        return
+    try:
+        with _gen_lock:
+            held = _held.pop(id(c), None)
+            g = _commit_gen[0]
+            if held == _HELD_ALL:
+                cs.note_all(g)
+            elif held:
+                cs.note(held, g)
+            _commit_gen[0] = g + 1
+    except Exception:                                    # noqa: BLE001
+        pass
+
+
+def _rolled_back(c) -> None:
+    """After `c` ROLLs BACK: what its transaction held never happened."""
+    if _cs() is None:
+        return
+    with _gen_lock:
+        _held.pop(id(c), None)
+
+
 #: store_meta keys: wholesale-change floors (see `bump_store_floor`).
 REV_FLOOR_KEY = "rev_floor_ms"
 PROOF_FLOOR_KEY = "proof_floor_s"
@@ -623,6 +737,7 @@ def bump_series_revs(c: sqlite3.Connection, keys, *, deleted: bool = False,
             c.executemany(sql, params)
     if deleted:
         _drop_pending_verified(keys)
+    _stamp_txn(c, keys)
 
 
 def _differs(old: tuple, new: tuple) -> bool:
@@ -746,6 +861,7 @@ def _rollback_quietly(c) -> None:
     try:
         if c is not None and c.in_transaction:
             c.rollback()
+            _rolled_back(c)
     except Exception:                                    # noqa: BLE001
         pass
 
@@ -840,10 +956,12 @@ def _persist_floors_now(vals: dict) -> None:
     """Write the floors to store_meta at once (max-merge), on a short-lived connection of its own."""
     _roles.leader_only("store floor write")
     c = sqlite3.connect(_DB_PATH, timeout=5)
+    _stamp_txn_all(c)
     try:
         c.executemany("INSERT INTO store_meta(k, v) VALUES (?, ?) "
                       "ON CONFLICT(k) DO UPDATE SET v = max(store_meta.v, excluded.v)", list(vals.items()))
         c.commit()
+        _committed(c)
     finally:
         c.close()
 
@@ -872,6 +990,9 @@ def bump_store_floor(reason: str = "", deleted_from: int | None = None, persist:
     with _pending_lock:
         _pending_verified.clear()       # every queued proof predates the floor
         _pending_seals.clear()
+    # AFTER the floors and the dropped proofs are visible: every series' served value moved (the next stamp is a full)
+    _stamp_all()
+    _bump_gen()
     _logger.info("[sqlite] store floor bumped (%s)", reason or "wholesale change")
     if persist:
         # ⭐ D4 (2026-11-21): an INSTALL's floor reaches disk before the call returns. Left to the 1 s flusher,
@@ -904,6 +1025,8 @@ def _drop_pending_verified(keys) -> None:
         for k in keys:
             _pending_verified.pop(k, None)
             _pending_seals.pop(k, None)
+    _stamp(keys)
+    _bump_gen()
 
 
 def _queue_seal_op(key, op: tuple) -> None:
@@ -918,6 +1041,8 @@ def _queue_seal_op(key, op: tuple) -> None:
             lst.clear()
             return
         lst.append(op)
+    _stamp([key])
+    _bump_gen()
     _ensure_meta_flusher()
 
 
@@ -998,6 +1123,8 @@ def record_verified(ticker: str, tf: str, checked_at: float) -> None:
         prev = _pending_verified.get(key)
         if prev is None or checked_at > prev:
             _pending_verified[key] = float(checked_at)
+    _stamp([key])
+    _bump_gen()
     _ensure_meta_flusher()
 
 
@@ -1027,7 +1154,10 @@ def flush_meta() -> int:
                 c.execute("INSERT INTO store_meta(k, v) VALUES (?, ?) "
                           "ON CONFLICT(k) DO UPDATE SET v = min(store_meta.v, excluded.v)",
                           (GLOBAL_UNSEALED_FROM_KEY, floors[GLOBAL_UNSEALED_FROM_KEY]))
+        if floors:
+            _stamp_txn_all(c)
         if batch:
+            _stamp_txn(c, list(batch))
             c.executemany(_VERIFIED_UPSERT_SQL,
                           [(t, tf, vt) for (t, tf), vt in batch.items()])
         if seals:
@@ -1044,9 +1174,11 @@ def flush_meta() -> int:
                 if "no such table" not in msg and "no column" not in msg:
                     raise
                 c.rollback()
+                _rolled_back(c)
                 _create_meta_tables(c)
                 _write(c)
             c.commit()
+            _committed(c)
         held = (time.perf_counter() - t0) * 1000.0
         _meta_flush_stats["flushes"] += 1
         n = len(batch) + len(floors) + seal_params
@@ -1059,6 +1191,7 @@ def flush_meta() -> int:
         _logger.warning("[sqlite] meta flush failed (%s); re-queued", type(e).__name__)
         try:
             _conn().rollback()
+            _rolled_back(_conn())
         except Exception:                                # noqa: BLE001
             pass
         with _pending_lock:
@@ -1078,6 +1211,7 @@ def _persist_seals(c: sqlite3.Connection, seals: dict) -> None:
     under the caller's write transaction — the rule exists once, in Python)."""
     rev_floor, store_pfloor = _store_floors(c)
     glob = _store_unsealed(c)
+    _stamp_txn(c, list(seals))
     for (t, tf), ops in seals.items():
         row = c.execute("SELECT sealed_through, sealed_checked_at, unsealed_from, covered_at, "
                         "proof_floor FROM series_meta WHERE ticker=? AND tf=?", (t, tf)).fetchone()
@@ -1177,7 +1311,10 @@ _META_SELECT = ("SELECT rev, history_rev, verified_through, proof_floor, sealed_
                 "WHERE ticker=? AND tf=?")
 
 
-def series_meta(ticker: str, tf: str, _conn_override=None) -> dict:
+_NO_ROW = object()
+
+
+def series_meta(ticker: str, tf: str, _conn_override=None, _row=_NO_ROW) -> dict:
     """{"rev", "history_rev", "verified_through", "sealed_through", "adj_basis"} for a stored
     series, as THIS store states it (persisted value merged with this process's unflushed
     proofs). rev 0 = no write recorded since the meta table existed (still a valid rev; it
@@ -1195,15 +1332,18 @@ def series_meta(ticker: str, tf: str, _conn_override=None) -> dict:
     try:
         c = _conn_override if _conn_override is not None else _conn()
         rev_floor, store_pfloor = _store_floors(c)
-        row = None
-        # A store installed from a snapshot that predates a column (never ALTERed on a read path): every other
-        # field still reads; the basis / the changed-from pair are unknown.
-        for extra in (", adj_basis, history_changed_from, history_changed_since", ", adj_basis", ""):
-            try:
-                row = c.execute(_META_SELECT.format(extra), key).fetchone()
-                break
-            except sqlite3.OperationalError:
-                continue
+        if _row is not _NO_ROW:
+            row = _row             # series_meta_many: the row of its ONE bulk read (same columns, same order)
+        else:
+            row = None
+            # A store installed from a snapshot that predates a column (never ALTERed on a read path): every other
+            # field still reads; the basis / the changed-from pair are unknown.
+            for extra in (", adj_basis, history_changed_from, history_changed_since", ", adj_basis", ""):
+                try:
+                    row = c.execute(_META_SELECT.format(extra), key).fetchone()
+                    break
+                except sqlite3.OperationalError:
+                    continue
         if row:
             if len(row) > 8:
                 adj = row[8]           # canonical applied-event text (adjustment_basis)
@@ -1261,6 +1401,26 @@ def series_meta(ticker: str, tf: str, _conn_override=None) -> dict:
             # [history_changed_since, history_rev); None = unknown (everything may have changed). _HCF_SET.
             "history_changed_from": None if hcf is None else int(hcf),
             "history_changed_since": None if hcs is None else int(hcs)}
+
+
+def series_meta_many(keys=None) -> dict:
+    """{(TICKER, tf): series_meta(...)} for every series in the store (or for `keys`), from ONE bulk SELECT of
+    series_meta (the contract stamp's full, api/services/contract_stamp.py). Each value is `series_meta`'s own answer
+    for that row (the same function, handed the row), so the two can never differ. A key with no row answers as
+    `series_meta` does for a series with no row."""
+    c = _conn()
+    cols = "rev, history_rev, verified_through, proof_floor, sealed_through, sealed_checked_at, unsealed_from, covered_at"
+    rows = None
+    for extra in (", adj_basis, history_changed_from, history_changed_since", ", adj_basis", ""):
+        try:                                             # the same column fallback as series_meta's own read
+            rows = c.execute(f"SELECT ticker, tf, {cols}{extra} FROM series_meta").fetchall()
+            break
+        except sqlite3.OperationalError:
+            continue
+    rows = rows or []
+    by = {(str(r[0]).upper(), str(r[1])): tuple(r[2:]) for r in rows}
+    want = sorted(by) if keys is None else sorted({(str(t).upper(), str(tf)) for t, tf in keys})
+    return {k: series_meta(k[0], k[1], _conn_override=c, _row=by.get(k)) for k in want}
 
 
 def daily_bydate_index_ready() -> bool:
@@ -1351,6 +1511,7 @@ def ensure_daily_bydate_index(busy_timeout_ms: int = BYDATE_BUILD_BUSY_MS,
             bc.execute("PRAGMA temp_store=MEMORY")
             bc.execute(BARS_INDEX_DDL[DAILY_BYDATE_INDEX])
             bc.commit()
+            _committed(bc)
         finally:
             bc.close()
         outcome = "built"
@@ -1394,6 +1555,7 @@ def ensure_indexes_at(db_path: str) -> list[str]:
             c.execute(ddl)
             created.append(name)
         c.commit()
+        _committed(c)
         return created
     finally:
         c.close()
@@ -1508,6 +1670,7 @@ def delete_bars(ticker: str | None = None, tf: str | None = None) -> int:
     else:
         cur = c.execute("DELETE FROM ohlcv")
     c.commit()
+    _committed(c)
     if cur.rowcount and not (ticker and tf):
         bump_store_floor("delete_bars wildcard")
     return cur.rowcount
@@ -1541,6 +1704,7 @@ def prune_before(tickers, tf: str, before_ts: int, *, chunk: int = 100) -> int:
                             [str(tf), *hit, int(before_ts)])
             bump_series_revs(c, [(t, str(tf)) for t in hit], deleted=True, deleted_from=None)
             c.commit()
+            _committed(c)
             total += cur.rowcount
     return total
 
@@ -1649,8 +1813,10 @@ def replace_ticker_tf_rows(ticker: str, tf: str, bars: list[dict]) -> tuple[int,
                 bump_series_revs(c, [(tkr, tf)], deleted=bool(deleted), history=True,
                                  deleted_from=None, changed_from=None)        # the whole series replaced: unknown
             c.commit()
+            _committed(c)
         except BaseException:
             c.rollback()
+            _rolled_back(c)
             raise
     return deleted, len(rows)
 
@@ -1715,10 +1881,12 @@ def apply_split_basis(ticker: str, plans: dict) -> dict:
                     c = _conn()
                     if c.in_transaction:
                         c.commit()
+                        _committed(c)
                     c.execute("BEGIN IMMEDIATE")
                     try:
                         if int(series_meta(tkr, tf, _conn_override=c)["rev"]) != int(p.get("rev") or 0):
                             c.rollback()
+                            _rolled_back(c)
                             by_tf[tf] = {"status": "raced", "rows": 0,
                                          "held_ms": (time.perf_counter() - t0) * 1000.0}
                             break
@@ -1758,6 +1926,7 @@ def apply_split_basis(ticker: str, plans: dict) -> dict:
                             first = c.execute("SELECT MIN(ts) FROM ohlcv WHERE ticker=? AND tf=?",
                                               (tkr, tf)).fetchone()[0]
                             stamp = _ab.bind_stamp(p["adj_events"], hrev, first)
+                        _stamp_txn(c, [(tkr, tf)])
                         try:
                             c.execute(_ADJ_STAMP_SQL, (tkr, tf, stamp))
                         except sqlite3.OperationalError as e:
@@ -1766,8 +1935,10 @@ def apply_split_basis(ticker: str, plans: dict) -> dict:
                             _create_meta_tables(c)
                             c.execute(_ADJ_STAMP_SQL, (tkr, tf, stamp))
                         c.commit()
+                        _committed(c)
                     except BaseException:
                         c.rollback()
+                        _rolled_back(c)
                         raise
                 by_tf[tf] = {"status": "applied", "rows": n,
                              "held_ms": (time.perf_counter() - t0) * 1000.0}
@@ -1823,6 +1994,7 @@ def undo_split_basis(ticker: str, tf: str, healed_at_ms: int | None = None) -> d
         c = _conn()
         if c.in_transaction:
             c.commit()
+            _committed(c)
         c.execute("BEGIN IMMEDIATE")
         try:
             for ddl in _UNDO_DDL:
@@ -1833,6 +2005,7 @@ def undo_split_basis(ticker: str, tf: str, healed_at_ms: int | None = None) -> d
                     "AND reverted_at_ms IS NULL", (tkr, tf)).fetchone()[0]
                 if healed_at_ms is None:
                     c.rollback()
+                    _rolled_back(c)
                     return out
             out["healed_at_ms"] = int(healed_at_ms)
             log = c.execute("SELECT reverted_at_ms FROM split_heal_undo_log WHERE ticker=? AND tf=? "
@@ -1844,6 +2017,7 @@ def undo_split_basis(ticker: str, tf: str, healed_at_ms: int | None = None) -> d
                    else "later-heal-first" if later else None)
             if why:
                 c.rollback()
+                _rolled_back(c)
                 out["status"] = why
                 return out
             total = c.execute("SELECT COUNT(*) FROM split_heal_undo WHERE ticker=? AND tf=? AND healed_at_ms=?",
@@ -1858,12 +2032,15 @@ def undo_split_basis(ticker: str, tf: str, healed_at_ms: int | None = None) -> d
             if restored:
                 bump_series_revs(c, [(tkr, tf)], history=True, changed_from=None)   # a rescale reaches the first row
             c.execute(_ADJ_STAMP_SQL, (tkr, tf, None))
+            _stamp_txn(c, [(tkr, tf)])
             c.execute("UPDATE split_heal_undo_log SET reverted_at_ms=?, restored=?, skipped=? "
                       "WHERE ticker=? AND tf=? AND healed_at_ms=?",
                       (_now_ms(), restored, total - restored, tkr, tf, int(healed_at_ms)))
             c.commit()
+            _committed(c)
         except BaseException:
             c.rollback()
+            _rolled_back(c)
             raise
     if restored:
         _track(((tkr, tf),))
@@ -1920,6 +2097,7 @@ def _set_marker(c: sqlite3.Connection, name: str) -> None:
             c.execute("INSERT OR IGNORE INTO _migrations(name, applied_at) VALUES (?, ?)",
                       (name, int(time.time())))
             c.commit()
+            _committed(c)
     except Exception as e:  # noqa: BLE001
         _logger.warning(f"[sqlite] marker {name} not written (non-fatal): {e}")
 
@@ -1931,6 +2109,7 @@ def _mark_sixty_grid_clean(c: sqlite3.Connection) -> None:
             c.execute("INSERT OR IGNORE INTO _migrations(name, applied_at) VALUES (?, ?)",
                       (SIXTY_GRID_CLEAN_MARKER, int(time.time())))
             c.commit()
+            _committed(c)
     except Exception as e:  # noqa: BLE001
         _logger.warning(f"[sqlite] 60m grid clean marker not written (non-fatal): {e}")
 
@@ -2025,6 +2204,7 @@ def purge_mis_keyed_weekly_rows() -> int:
                     deleted += cur.rowcount
                 bump_series_revs(c, [(tkr, "W")], deleted=True, deleted_from=min(bad))
                 c.commit()
+                _committed(c)
     if sixty_probe:
         _logger.info(f"[sqlite] 60m grid: {sixty_old} old-layout ticker(s), {sixty_rebuilt} rebuilt this pass")
         if sixty_old == 0:
@@ -2103,6 +2283,7 @@ def purge_off_session_intraday(ticker: str, c: sqlite3.Connection | None = None,
         bump_series_revs(c, [(tkr, tf) for tf in by_tf], deleted=True,
                          deleted_from={(tkr, tf): min(tss) for tf, tss in by_tf.items()})
         c.commit()
+        _committed(c)
     _logger.warning("[sqlite] %s: deleted %d intraday row(s) outside the extended session (%s); %d series bumped",
                     tkr, n, ", ".join(f"{tf}:{k}" for tf, k in counts.items()), len(counts))
     return counts
@@ -2128,6 +2309,7 @@ def _cursor_set(c: sqlite3.Connection, value: str | None) -> None:
             c.execute("INSERT OR REPLACE INTO off_session_cursor(name, value) VALUES (?, ?)",
                       (OFF_SESSION_CURSOR_KEY, value))
         c.commit()
+        _committed(c)
 
 
 def purge_off_session_pass(budget_s: float | None = None, mode: str | None = None) -> dict:
@@ -2272,6 +2454,7 @@ def purge_off_calendar_daily(ticker: str, c: sqlite3.Connection | None = None,
         if cur.rowcount:
             bump_series_revs(c, [(tkr, "D")], deleted=True, deleted_from=min(bad))
         c.commit()
+        _committed(c)
     n = cur.rowcount
     _logger.warning("[sqlite] %s: deleted %d non-trading-day daily row(s): %s", tkr, n, bad[:5])
     _rebuild_periods_from_daily(tkr, bad, c)
@@ -2430,6 +2613,7 @@ def purge_impossible_bars(tf: str | None = None, *, apply: bool = False,
             _oldest[k] = min(_oldest.get(k, r["ts"]), r["ts"])
         bump_series_revs(c, list(_oldest), deleted=True, deleted_from=_oldest)
         c.commit()
+        _committed(c)
     summary["deleted"] = len(found)
     _logger.warning("[sqlite] purged %d impossible bars: %s",
                     len(found), summary["by_reason"])
@@ -3531,6 +3715,7 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
                 bump_series_revs(c, {(r[0], tf) for r in rows} | {(r[0], tf) for r in snapped_rows},
                                  history=_hist, changed_from=_hist)
                 c.commit()
+                _committed(c)
             _track({(r[0], tf) for r in rows} | {(r[0], tf) for r in snapped_rows})
             return len(rows) + len(snapped_rows)
         except sqlite3.OperationalError as e:
@@ -3667,6 +3852,7 @@ def _note_unjoined(ticker: str, tf: str, bars: list, date_tf: bool, held_before:
                       "VALUES (?, ?, ?, ?, ?, ?, ?)",
                       (ticker.upper(), tf, filled[0], filled[-1], len(filled), _now_ms(), "unjoined-yfinance"))
             c.commit()
+            _committed(c)
     except Exception:  # noqa: BLE001 — provenance never fails the write
         _logger.warning("[sqlite] %s tf=%s: unjoined-provenance log failed", ticker, tf)
 
@@ -3744,6 +3930,7 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                     if not rows and not snapped_rows:
                         if began:
                             c.rollback()                 # nothing to write: release the write lock
+                            _rolled_back(c)
                         return 0
                 _hist = _min_merge(_history_keys(c, tf, rows, replace=(on_conflict != "ignore")),
                                    _history_keys(c, tf, snapped_rows, replace=False))
@@ -3762,6 +3949,7 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                 if c.total_changes != _changes0:
                     bump_series_revs(c, [(ticker, tf)], history=_hist, changed_from=_hist)
                 c.commit()
+                _committed(c)
             _track(((ticker, tf),))
             return len(rows) + len(snapped_rows)
         except sqlite3.OperationalError as e:

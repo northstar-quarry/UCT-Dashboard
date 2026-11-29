@@ -7,12 +7,12 @@
 //   S1  history_rev rose: the old frame stays until the swap, then the whole depth under the new rev, in one change;
 //       the deeper rows come from the SERVER's window (the lake predates the correction), never the lake;
 //   S2  another cache_key with a lake: the lake's rows (seam-proven against the new answer) come in the same task;
-//   S3  bounded: a window that never answers leaves the answer to land alone after STAGE_DEEP_MAX_MS;
+//   S3  bounded: a window that never answers leaves the answer to land after STAGE_DEEP_HOLD_MS (held until then);
 //   S4  CONTROL: an answer of the SAME identity is never held (no extra request, it lands at once).
 // Synthetic prices only.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
-import { createNetwork, STAGE_DEEP_MAX_MS } from './network'
+import { createNetwork, STAGE_DEEP_MAX_MS, STAGE_DEEP_HOLD_MS } from './network'
 import { keyOf, ACTION } from './types'
 import { etUnix } from './__fixtures__/seededSeries'
 
@@ -82,14 +82,16 @@ describe('a full answer of another row series is held until its deeper rows land
     expect(Math.min(...under.map((x) => x.n)), 'no shallow new-series frame was ever notified').toBe(deep.bars.length)
   })
 
-  it('S3: bounded — a window that never answers lets the answer land alone after STAGE_DEEP_MAX_MS', async () => {
+  // ⭐ (2026-11-29, run 46252538603) the hold no longer gives up at STAGE_DEEP_MAX_MS: the held frame stays (historyStaging)
+  // until STAGE_DEEP_HOLD_MS, and only then does the answer the server proved land (network.stageDeepDepth.test.js D2 / D3)
+  it('S3: bounded — a window that never answers lets the answer land after STAGE_DEEP_HOLD_MS (held until then)', async () => {
     const request = vi.fn((url) => (/[?&]to=/.test(url) ? new Promise(() => {}) : Promise.resolve(ans(recent(), { history_rev: 6 }))))
     const { registry, net, deep } = rig({ request })
     net.fetchOnce?.(K, { full: true }) ?? net.start(K)
-    await vi.advanceTimersByTimeAsync(STAGE_DEEP_MAX_MS - 50)
-    expect(registry.getSnapshot(K).historyRev, 'held: the old frame stays').toBe(5)
+    await vi.advanceTimersByTimeAsync(STAGE_DEEP_MAX_MS + 50)
+    expect(registry.getSnapshot(K).historyRev, 'held past the first cap: the old frame stays').toBe(5)
     expect(registry.getSnapshot(K).bars.length).toBe(deep.bars.length)
-    await vi.advanceTimersByTimeAsync(100)
+    await vi.advanceTimersByTimeAsync(STAGE_DEEP_HOLD_MS - STAGE_DEEP_MAX_MS)
     expect(registry.getSnapshot(K).historyRev).toBe(6)
   })
 
