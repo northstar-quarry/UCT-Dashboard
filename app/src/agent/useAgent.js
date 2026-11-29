@@ -57,7 +57,7 @@ import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutpu
 import { ledgerFor, ledgerEntry } from './ledger/ledger'
 import { compoundSeeds, stepPlanSeeds, followUpSeeds, notDoneSeeds, wholeSeeds } from './ledger/seeds'
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
-import { followUpDeps, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid } from './ledger/accountingRun.js'
+import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid } from './ledger/accountingRun.js'
 import { buildContext, refreshContext, manifestFor, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 // the widget's own filter chips are not set from the Agent here (open owner decision); the member is pointed at the control itself
@@ -2008,14 +2008,13 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const held = out?.held || null                    // a Save's receipt waiting to lead its chart add
     const steps = out?.followUps || []
     const fuOuter = L().current()
-    const fuIds = L().seed(followUpSeeds(steps, { parent: fuOuter }))
-    // M1 PR3: how each follow-up is said, and which depends on which (an earlier follow-up that adds to / creates its chart;
-    // declared beside the row: a DepRef names a step id, and a sibling's id exists only once seeded)
-    labelSteps(fuIds, steps.map(x => partLabel([x], host)))
-    followUpDeps(fuIds, steps, {
+    // M1 PR3: which follow-up depends on which — an earlier follow-up that adds to / creates its chart (sibling DepRefs, rev 5)
+    const fuDependsOn = followUpDependsOn(steps, {
       producesFor: (o) => !!(getCapability(o?.action)?.addsIndicators || getCapability(o?.action)?.creates?.(o.args || {})),
       sameTarget: (a, b) => { const x = chartsWrittenOn(host, [a]); const y = chartsWrittenOn(host, [b]); return [...x].some(c => y.has(c)) || String(a?.target).replace(/^ixe:/, '') === String(b?.target).replace(/^ixe:/, '') },
     })
+    const fuIds = L().seed(followUpSeeds(steps, { parent: fuOuter, dependsOn: fuDependsOn }))
+    labelSteps(fuIds, steps.map(x => partLabel([x], host)))                                            // M1 PR3: how each is said
     for (let si = 0; si < steps.length; si++) {
       L().enter(fuIds?.[si] ?? null)
       // M1 PR3 (H12, at the top of the step): a follow-up whose producer did not finish done never runs (said by the block)
