@@ -636,7 +636,6 @@ export async function mergeIntoPreferenceCache(key, updater, op = beginPrefsOp()
 //   * a cache that becomes empty (sign-out) is a change: the reader renders the defaults.
 function selectPrefs(src, keys, last) {
   if (src === undefined || src === null) return undefined
-  if (last && keys.every((k) => last[k] === src[k])) return last
   const out = {}
   for (const k of keys) if (src[k] !== undefined) out[k] = src[k]
   return out
