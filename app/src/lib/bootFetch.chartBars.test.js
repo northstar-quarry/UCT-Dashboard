@@ -4,23 +4,24 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const started = vi.hoisted(() => [])
-vi.mock('./bootChartBars', () => ({ startBootChartBars: (j) => { started.push(j) } }))
-import { PREFS_URL, SIGNED_IN_HINT, __resetBootFetchForTests, noteBootUser, startBootFetches, takeBootPreferences } from './bootFetch'
+vi.mock('./bootChartBars', () => ({ startBootChartBars: (j, o) => { started.push([j, o]) } }))
+import { ME_URL, PREFS_URL, SIGNED_IN_HINT, __resetBootFetchForTests, noteBootUser, startBootFetches, takeBootPreferences } from './bootFetch'
 
 const storage = { getItem: (k) => (k === SIGNED_IN_HINT ? '1' : null), setItem() {}, removeItem() {} }
 const body = { charts_workspace_layout: '{"widgets":[]}' }
-const response = (ok = true) => {
-  const make = () => ({ ok, status: ok ? 200 : 502, json: async () => body, clone: () => make() })
+const response = (ok = true, json = body) => {
+  const make = () => ({ ok, status: ok ? 200 : 502, json: async () => json, clone: () => make() })
   return make()
 }
-const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
+const me = (id) => response(true, { user: id == null ? null : { id } })
+const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve() }
 
 describe('the boot preferences answer starts the early chart bars', () => {
   afterEach(() => { __resetBootFetchForTests(); started.length = 0 })
   it('an ok answer hands its JSON over as it lands, and the hook still gets the response', async () => {
-    startBootFetches({ fetchImpl: (u) => Promise.resolve(u === PREFS_URL ? response() : { ok: true }), storage })
+    startBootFetches({ fetchImpl: (u) => Promise.resolve(u === PREFS_URL ? response() : u === ME_URL ? me('A') : { ok: true }), storage })
     await flush()
-    expect(started).toEqual([body])
+    expect(started).toEqual([[body, { user: 'A' }]])
     noteBootUser('A')
     const r = await takeBootPreferences('A')
     expect(await r.json()).toEqual(body)
@@ -34,3 +35,13 @@ describe('the boot preferences answer starts the early chart bars', () => {
     expect(started).toEqual([])
   })
 })
+
+describe('only for the member the boot /me names', () => {
+  afterEach(() => { __resetBootFetchForTests(); started.length = 0 })
+  it('a signed-out /me (no user) starts nothing', async () => {
+    startBootFetches({ fetchImpl: (u) => Promise.resolve(u === PREFS_URL ? response() : u === ME_URL ? me(null) : { ok: true }), storage })
+    await flush()
+    expect(started).toEqual([])
+  })
+})
+

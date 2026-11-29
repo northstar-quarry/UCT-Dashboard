@@ -255,7 +255,7 @@ const fetcher = url => {
         if (!_baseTaken && _revBaseline !== null && j && typeof j === 'object') takeBaseValues(j)
         // (2026-11-29, the cold first open) the document's first read names the board: its first chart's bars leave now,
         // before the /charts module graph and the board's render (lib/bootChartBars.js; only the first call does anything)
-        if (j && typeof j === 'object') startBootChartBars(j)
+        if (j && typeof j === 'object') startBootChartBars(j, { user: op.user })
         return tagServer(landRead(j, startSeq))
       }, err => {
         if (op.stale()) throw err

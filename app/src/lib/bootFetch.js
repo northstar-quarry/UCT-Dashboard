@@ -53,9 +53,13 @@ export function startBootFetches({ fetchImpl = (typeof fetch === 'function' ? fe
     // (lib/bootChartBars.js), not when the preferences hook first reads it (the board's mount, ~0.5 s later on the rig:
     // A/B 46275860847). A CLONE, taken before any reader can consume the body; only market-data URLs are asked from it,
     // so no member data is handed anywhere (the answer itself still goes only to the member the boot /me names).
-    entries.get(PREFS_URL).p.then((r) => {
-      try { if (r?.response?.ok && typeof r.response.clone === 'function') r.response.clone().json().then((j) => { if (j && typeof j === 'object') startBootChartBars(j) }, () => {}) } catch { /* the hook's read still starts them */ }
-    })
+    // (2026-11-29) ...AND ONLY FOR THE MEMBER THE BOOT /me NAMES (its answer cloned the same way): the early answers are
+    // tagged with that member and handed only while that member is the page's (bootChartBars)
+    const bodyOf = (entry) => entry.p.then((r) => (r?.response?.ok && typeof r.response.clone === 'function' ? r.response.clone().json() : null)).catch(() => null)
+    Promise.all([bodyOf(entries.get(ME_URL)), bodyOf(entries.get(PREFS_URL))]).then(([me, j]) => {
+      const user = me && me.user && me.user.id != null ? me.user.id : null
+      if (user != null && j && typeof j === 'object') startBootChartBars(j, { user })
+    }).catch(() => { /* the hook's read still starts them */ })
     start(MAINTENANCE_URL, { signal: maintenanceSignal() })
   }
 }

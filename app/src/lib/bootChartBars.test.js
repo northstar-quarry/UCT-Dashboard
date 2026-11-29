@@ -12,6 +12,7 @@ import { _chartLaneFetch } from '../utils/prefetchBars'
 import { createRegistry } from '../data/barStore/registry'
 import { createNetwork, barsUrl, barsCountFor } from '../data/barStore/network'
 import { keyOf } from '../data/barStore/types'
+import { publishPrefsUser, __resetPrefsSessionForTests } from './prefsSession'
 
 const T0 = Date.UTC(2026, 10, 10, 15, 0)   // Tue 2026-11-10 10:00 ET
 const board = (widgets, groups = { A: 'NVDA', B: 'AMD' }, chart_settings = { extendedHoursShading: false }) => ({
@@ -41,7 +42,7 @@ const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve() 
 const primed = []
 const prime = (k) => primed.push(k)
 
-beforeEach(() => { __resetBootChartBarsForTests(); primed.length = 0; vi.useFakeTimers(); vi.setSystemTime(T0) })
+beforeEach(() => { __resetBootChartBarsForTests(); __resetPrefsSessionForTests(); publishPrefsUser('a'); primed.length = 0; vi.useFakeTimers(); vi.setSystemTime(T0) })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('firstBoardAsks: the charts as the mounted widget derives them', () => {
@@ -208,3 +209,47 @@ describe('the history lake beside the early bars', () => {
     expect(count('/api/hist/v1/5/s-AAA/2026Q4.ubh?c=3&o=210&n=90')).toBe(1)
   })
 })
+
+describe('follow-ups: no retained answers, never across members', () => {
+  it('an untaken answer is DROPPED when the window closes, and its body released', async () => {
+    const cancel = vi.fn()
+    const early = vi.fn(async () => ({ ...okResponse(answerFor('NVDA')), body: { cancel } }))
+    const [u] = await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', prime, fetchImpl: early })
+    await vi.advanceTimersByTimeAsync(BOOT_CHART_BARS_ADOPT_WINDOW_MS + 1)
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(takeBootChartBars(u)).toBe(null)
+  })
+  it('a take by ANOTHER member gets nothing: its own request goes out', async () => {
+    const [u] = await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', prime, user: 'a', fetchImpl: vi.fn(async () => okResponse(answerFor('NVDA'))) })
+    publishPrefsUser('b')
+    vi.stubGlobal('fetch', vi.fn(async () => okResponse(answerFor('NVDA'))))
+    await _chartLaneFetch(u, null)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+  })
+  it('an answer asked for one member is refused to a take by another, with no change event between', async () => {
+    const [u] = await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', prime, user: 'b', fetchImpl: vi.fn(async () => okResponse(answerFor('NVDA'))) })
+    expect(takeBootChartBars(u)).toBe(null)   // the page is member 'a'
+  })
+  it('a take while the member is still the one it was asked for is adopted', async () => {
+    const [u] = await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', prime, user: 'a', fetchImpl: vi.fn(async () => okResponse(answerFor('NVDA'))) })
+    expect(takeBootChartBars(u)).not.toBe(null)
+  })
+  it('a member change drops every early answer (the first /me answer is not a change)', async () => {
+    __resetPrefsSessionForTests()
+    const [u] = await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', prime, user: 'a', fetchImpl: vi.fn(async () => okResponse(answerFor('NVDA'))) })
+    publishPrefsUser('a')                       // undefined -> a: the first answer, kept
+    expect(takeBootChartBars(u)).not.toBe(null)
+    __resetBootChartBarsForTests()
+    const [u2] = await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', prime, user: 'a', fetchImpl: vi.fn(async () => okResponse(answerFor('NVDA'))) })
+    publishPrefsUser(null)                      // sign-out
+    publishPrefsUser('a')                       // and back: a change all the same
+    expect(takeBootChartBars(u2)).toBe(null)
+  })
+  it('no member named: nothing is asked', async () => {
+    __resetPrefsSessionForTests()
+    const f = vi.fn()
+    expect(await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', prime, fetchImpl: f })).toEqual([])
+    expect(f).not.toHaveBeenCalled()
+  })
+})
+

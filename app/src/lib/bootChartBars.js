@@ -36,6 +36,7 @@
 //    the chart's own would (the same `fetch(url)` init as `_chartLaneFetch`).
 
 import { monoNow } from './serverClock'
+import { prefsUser, onPrefsUserChange } from './prefsSession'
 import { barsCountOf, barsUrlOf } from '../data/barStore/barsUrl'
 
 export const BOOT_CHART_BARS_MAX = 2
@@ -111,10 +112,16 @@ const defaultPrime = (a) => Promise.all([import('../data/barStore/index'), impor
 export function startBootChartBars(prefs, {
   path = pathNow(), prime = defaultPrime,
   fetchImpl = (typeof fetch === 'function' ? fetch : null),
+  // ⛔ THE MEMBER THESE PREFERENCES ARE (the boot /me's user id, or the hook's op member). An answer is handed only to a
+  // take made while that same member is the page's (`prefsUser`): a bars answer is never assumed to be the same for every
+  // member. No member named, nothing is asked.
+  user = prefsUser(),
+  schedule = (fn, ms) => setTimeout(fn, ms),
 } = {}) {
   if (started) return Promise.resolve([])
   started = true
   const skip = (why) => { diag.skipped = why; asksOut = true; return Promise.resolve([]) }
+  if (user == null) return skip('no member')
   if (!fetchImpl) return skip('no fetch')
   if (!/^\/charts\/?$/i.test(path || '')) return skip('not /charts')
   const asks = firstBoardAsks(prefs)
@@ -135,11 +142,15 @@ export function startBootChartBars(prefs, {
     try { prime?.(a) } catch { /* a warm only */ }
     if (entries.has(url) || chartAsked.has(url)) continue
     const sentAt = monoNow()
-    entries.set(url, {
+    const entry = {
       at: sentAt,
       sentAt,
+      user,
       p: Promise.resolve().then(() => fetchImpl(url)).then((r) => (r && r.ok ? r : null), () => null),
-    })
+    }
+    entries.set(url, entry)
+    // ⛔ AN UNTAKEN ANSWER IS NOT KEPT: when the adopt window closes it is dropped, and its body released (never read)
+    schedule(() => { if (entries.get(url) === entry) drop(url, entry) }, BOOT_CHART_BARS_ADOPT_WINDOW_MS)
     urls.push(url)
     diag.asked.push(url)
   }
@@ -148,6 +159,17 @@ export function startBootChartBars(prefs, {
   return Promise.resolve(urls)
 }
 
+function drop(url, e) {
+  if (entries.get(url) === e) entries.delete(url)
+  e.p.then((r) => { try { r?.body?.cancel?.() } catch { /* nothing to release */ } }, () => {})
+}
+
+// a member change (sign-out, another member) drops every early answer: none is ever handed across members
+onPrefsUserChange((next, prev) => {
+  if (prev === undefined) return   // the first /me answer is not a change of member
+  for (const [url, e] of [...entries]) drop(url, e)
+})
+
 /** prefetchBars `_chartLaneFetch`: the early answer for `url` ({ p: Promise<Response|null>, sentAt }), or null when there
  *  is none or it is too old. One use. A url asked here first is never started early. */
 export function takeBootChartBars(url) {
@@ -155,7 +177,9 @@ export function takeBootChartBars(url) {
   // (until the early asks are out: a chart that asked first keeps its own request, never a duplicate beside it)
   if (!e) { if (!asksOut && chartAsked.size < 64) chartAsked.add(url); return null }
   entries.delete(url)
-  if (!(monoNow() - e.at <= BOOT_CHART_BARS_ADOPT_WINDOW_MS)) return null
+  if (!(monoNow() - e.at <= BOOT_CHART_BARS_ADOPT_WINDOW_MS)) { drop(url, e); return null }
+  // ⛔ ONLY THE MEMBER IT WAS ASKED FOR: another member's take gets nothing (and its own request goes out)
+  if (e.user == null || prefsUser() !== e.user) { drop(url, e); diag.refused = (diag.refused || 0) + 1; return null }
   diag.adopted.push(url)
   return { p: e.p, sentAt: e.sentAt }
 }
