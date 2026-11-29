@@ -39,8 +39,9 @@ import { useVirtualizer, observeElementOffset } from '@tanstack/react-virtual'
 // every batch AND renders outright, or takes the windowed path for both — rather
 // than straddling the two and behaving differently column by column.
 const VIRTUALIZE_MIN_ROWS = 120
-// (2026-11-29, zero shifts) the longest a live-column sort holds its rows hidden waiting for its first quotes
-export const LIVE_SORT_HOLD_MAX_MS = 800
+// (2026-11-29, zero shifts) the longest a live-column sort holds its rows hidden waiting for its first quotes: the SAFETY
+// bound (the lead, rig 46316744763: cold quotes landed at ~1.8-1.9 s); the boot start of the quotes is what keeps it short
+export const LIVE_SORT_HOLD_MAX_MS = 2000
 // A virtualized list's MOVED window (which rows stream live prices) is stored in idle time, at the latest this
 // many ms after the scroll that moved it (Watchlists `handleListVisible`).
 export const VISIBLE_IDLE_MS = 100
