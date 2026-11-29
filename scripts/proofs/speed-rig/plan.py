@@ -156,13 +156,16 @@ def allocate(sel: list[dict], led: dict, sweep: str, reuse_after_days=REUSE_AFTE
 PER_ACCOUNT = 2
 
 
-def lanes(sel: list[dict], isolate: str, accounts: int, per_account: int = PER_ACCOUNT) -> list[dict]:
+def lanes(sel: list[dict], isolate: str, accounts: int, per_account: int = PER_ACCOUNT, account_base: int = 1) -> list[dict]:
+    """(2026-11-28, parallel sweeps) `account_base`: the first account slot (1 = BENCH_EMAIL, 2 = BENCH_EMAIL_2 ...) this
+    sweep's lanes sign in as, so two sweeps at once can use different accounts."""
+    b = max(1, int(account_base or 1))
     if isolate == "browser":
         n = max(1, min(len(sel), max(1, accounts) * max(1, per_account)))
-        acc = [{"lane": f"L{j + 1:02d}", "slot": j % max(1, accounts) + 1, "passes": [], "s": 0} for j in range(n)]
+        acc = [{"lane": f"L{j + 1:02d}", "slot": b + j % max(1, accounts), "passes": [], "s": 0} for j in range(n)]
     else:
         n = max(1, accounts)
-        acc = [{"lane": f"A{j + 1}", "slot": j + 1, "passes": [], "s": 0} for j in range(n)]
+        acc = [{"lane": f"A{j + 1}", "slot": b + j, "passes": [], "s": 0} for j in range(n)]
     for p in sorted(sel, key=lambda p: -SECONDS[p["kind"]]):   # longest first onto the least loaded account
         lane = min(acc, key=lambda a: a["s"])
         lane["passes"].append(p["name"])
@@ -180,7 +183,7 @@ def build(args, led: dict) -> tuple[dict, dict]:
     rad = getattr(args, "reuse_after_days", REUSE_AFTER_DAYS)
     picks, led = allocate(sel, led, args.sweep_id, None if rad is None or rad < 0 else rad, getattr(args, "pool", "all") or "all")
     plan = {"sweep": args.sweep_id, "created": L.now(), "isolate": args.isolate, "dry": bool(args.dry), "common": COMMON,
-            "passes": {}, "lanes": lanes(sel, args.isolate, args.accounts, getattr(args, "per_account", PER_ACCOUNT))}
+            "passes": {}, "lanes": lanes(sel, args.isolate, args.accounts, getattr(args, "per_account", PER_ACCOUNT), getattr(args, "account_base", 1))}
     for p in sel:
         pk = picks[p["name"]]
         extra = [f"--isolate={args.isolate}", f"--run-id=cloud/{args.sweep_id}/{p['name']}"]
@@ -364,6 +367,10 @@ def self_check() -> None:
     except SystemExit as e:
         assert "REFUSED" in str(e)
     A.reuse_after_days = None
+    # (2026-11-28) a sweep on another account: its lanes sign in from that slot on, the same lanes otherwise
+    lb = lanes([{"name": f"p{i}", "kind": "arrows"} for i in range(5)], "browser", 2, 2, 3)
+    assert sorted({ln["slot"] for ln in lb}) == [3, 4] and len(lb) == 4, lb
+    assert {ln["slot"] for ln in lanes([{"name": "p", "kind": "arrows"}], "account", 1, 2, 2)} == {2}
     # account lanes: every pass once, spread over the accounts, one at a time per account
     A.sweep_id, A.isolate, A.accounts = "s4", "account", 3
     plan4, _ = build(A, json.loads(json.dumps(led)))
@@ -387,6 +394,7 @@ def main() -> int:
     ap.add_argument("--reuse-after-days", type=float, default=REUSE_AFTER_DAYS,
                     help="a ticker last used more than this many days ago is eligible again, after every never-used one (-1 = never)")
     ap.add_argument("--git-dir", default=None)
+    ap.add_argument("--account-base", type=int, default=1, help="the first bench account slot this sweep signs in as (1 = BENCH_EMAIL)")
     ap.add_argument("--pool", default="all", choices=list(POOLS), help="all = never-used first (default); cap = the cap universe only")
     ap.add_argument("--cpu-profile", default="", help="switch indices to CPU-profile in every selected pass (e.g. 3,4,5); empty = none")
     ap.add_argument("--self-check", action="store_true")
