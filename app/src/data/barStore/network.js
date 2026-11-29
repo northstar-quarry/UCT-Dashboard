@@ -316,6 +316,14 @@ export function createNetwork({
     if (before === after) return
     for (const cb of [...(budgetSubs.get(key) || [])]) { try { cb() } catch { /* ignore */ } }
   }
+  /** key → Set<cb>: listeners of `historyStaging(key)` flips (the held frame of a corrected history: the chart's
+   *  UPDATING state while it waits for the deeper rows). */
+  const stagingSubs = new Map()
+  function _setStaging(r, on) {
+    if (!!r.historyStaging === !!on) return
+    r.historyStaging = !!on
+    for (const cb of [...(stagingSubs.get(r.key) || [])]) { try { cb() } catch { /* a listener's */ } }
+  }
   /** key → Set<cb>: listeners of the key's first settled tail request of this life (`answered`). */
   const answerSubs = new Map()
   /** A tail request of this key's CURRENT life settled with the server's word (rows, no_data or
@@ -1098,13 +1106,13 @@ export function createNetwork({
     // ⛔⛔ (c) MISSED THE CAP: NEVER THE SHALLOW ANSWER ALONE. The held frame stays (the old rows, shown as they were, never
     // relabelled as the new series) and `historyStaging(key)` says the deeper rows are on their way, until they land or
     // STAGE_DEEP_HOLD_MS has passed in all.
-    r.historyStaging = true
+    _setStaging(r, true)
     try {
       const late = await within(Math.max(0, STAGE_DEEP_HOLD_MS - STAGE_DEEP_MAX_MS))
       if (late) return late
       ac?.abort()
       return { failed: true, why, want }
-    } finally { r.historyStaging = false }
+    } finally { _setStaging(r, false) }
   }
 
   /** (c) The staged window never came: the answer the server proved has landed; the depth the entry held is asked again
@@ -1778,6 +1786,13 @@ export function createNetwork({
     /** ⭐ (2026-11-29) True while a full answer of another row series is HELD past STAGE_DEEP_MAX_MS for its deeper rows
      *  (`_fetchStaged`): the chart shows the held frame and may say its history is loading. False otherwise. */
     historyStaging(key) { return !!keys.get(key)?.historyStaging },
+    /** Listen to `historyStaging(key)` flips. Returns the unsubscribe function. */
+    subscribeHistoryStaging(key, cb) {
+      let set = stagingSubs.get(key)
+      if (!set) { set = new Set(); stagingSubs.set(key, set) }
+      set.add(cb)
+      return () => { set.delete(cb); if (!set.size && stagingSubs.get(key) === set) stagingSubs.delete(key) }
+    },
     /** Was `key`'s last tail request a `since=` delta? null when none is known. (prefetch._reaskWhole: a full read is
      *  never followed by another full read, review of #2708 LOW a) */
     askedDelta(key) { return lastDelta.has(key) ? lastDelta.get(key) : null },
