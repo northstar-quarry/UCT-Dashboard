@@ -229,6 +229,8 @@ def test_MIRROR_the_servers_local_only_set_is_every_localOnly_capability():
     # market.liquidity / market.oil / market.analogs
     # Terminal data wave 14: the seven capabilities over the isolated kinds options.straddleHistory / options.positioning /
     # filings.feed / congress.trades / market.deals / market.setupStudy / market.periodChange
+    # Terminal data wave 15: the three capabilities over the isolated kinds market.failsToDeliver / options.oiChangeMarket /
+    # peers.related
     assert found == set(turn.LOCAL_ONLY_ACTIONS) == {"breadth.show", "breadth.history", "history.afterEvent", "journal.reviewTrades",
                                                      "news.movers", "rs.compare", "stock.analystActions", "stock.sessionHighsLows",
                                                      "stock.longRunLeaders", "stock.darkPoolLevels", "stock.yearlyHighsLows",
@@ -254,7 +256,8 @@ def test_MIRROR_the_servers_local_only_set_is_every_localOnly_capability():
                                                      "stock.liquidityBoard", "stock.oilReport", "stock.daysLikeToday",
                                                      "stock.straddleHistory", "stock.optionsPositioning", "stock.edgarFeed",
                                                      "stock.congressTrades", "stock.dealsMarket", "stock.setupStudy",
-                                                     "stock.periodChange"}
+                                                     "stock.periodChange", "stock.ftdMarket", "stock.oiChangeMarket",
+                                                     "stock.relatedPeers"}
 
 
 # ═══ 3. the one door: what a stored row may say to a model ══════════════════════════════════════════

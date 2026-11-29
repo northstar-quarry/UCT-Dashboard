@@ -3,6 +3,7 @@ the most-viewed tickers' SQLite + disk cache entries.
 
 Lives in services/ (not main.py) so the worker service can import it
 without dragging in FastAPI."""
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import os
 import json
 import logging
@@ -577,7 +578,7 @@ def _daily_freshness_tick(state: dict, *, full_daily, warm_one, needs_fresh, las
           f"dailies stale (pass {state['passes']} of at most {_max_passes})")
     if _fd_stale:
         with _PrewarmTPE(max_workers=workers,
-                         thread_name_prefix="prewarm-freshness") as _fx:
+                         thread_name_prefix="prewarm-freshness", initializer=_cpu_pin.to_background) as _fx:
             _fd_done = _run_refresh_pass(
                 _fx.map(warm_one, _fd_stale), len(_fd_stale))
         print(f"[prewarm] DAILY FRESHNESS: refreshed {_fd_done} of "
@@ -1159,7 +1160,7 @@ def run_prewarmer_forever():
     # and its own heartbeat still reads dead — small in production, but it is the
     # very state this file exists to make impossible, so it is closed here.
     _set_phase("boot", total=len(boot_jobs))
-    with _PrewarmTPE(max_workers=_PREWARM_WORKERS, thread_name_prefix="prewarm-bars") as ex:
+    with _PrewarmTPE(max_workers=_PREWARM_WORKERS, thread_name_prefix="prewarm-bars", initializer=_cpu_pin.to_background) as ex:
         warmed, skipped = _run_boot_pass(
             ex.map(_warm_one, boot_jobs), len(boot_jobs), fast_path_size_jobs)
     print(f"[prewarm] First pass complete: {warmed} fetched, {skipped} cached, {len(boot_jobs)} total")
@@ -1258,7 +1259,7 @@ def run_prewarmer_forever():
             refresh_jobs = _scan_stale(cycle_jobs, _needs_fresh, _sqlite.get_last_ts)
             if not refresh_jobs:
                 continue
-            with _PrewarmTPE(max_workers=_PREWARM_WORKERS, thread_name_prefix="prewarm-refresh") as ex:
+            with _PrewarmTPE(max_workers=_PREWARM_WORKERS, thread_name_prefix="prewarm-refresh", initializer=_cpu_pin.to_background) as ex:
                 refreshed = _run_refresh_pass(
                     ex.map(_warm_one, refresh_jobs), len(refresh_jobs))
             if refreshed:

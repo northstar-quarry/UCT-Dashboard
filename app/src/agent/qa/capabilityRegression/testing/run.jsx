@@ -35,13 +35,17 @@ export function hueFamily(hex) {
 }
 const callLine = (c) => `${c[0]} ${c[1]}${c[2] ? ` ${JSON.stringify(c[2])}` : ''}`
 const turnCount = (p) => p.st.calls.filter(c => c[1] === '/api/agent/turn').length
+// the state a case compares for `unchanged` / `restored`: the board, and on the TERMINAL board its stored board + groups too
+export const fullState = (m) => `${boardState(m.board)}${m.st?.terminal ? `|T:${m.st.terminal.snap()}` : ''}`
 
 /** Check one step's expectations; throws (vitest expect) with the case label on the first one that does not hold. */
 export function checkExpect(ctx, e, label) {
   const { board, h, p, start, before, since } = ctx
   const calls = p.st.calls.slice(since.calls).filter(c => c[1] !== '/api/agent/turn' && c[1] !== '/api/agent/record')
   if (e.modelTurns != null) expect(turnCount(p) - since.turns, `${label}: model turns`).toBeLessThanOrEqual(e.modelTurns)
-  if (e.unchanged) expect(boardState(board), `${label}: the board is unchanged`).toBe(before)
+  if (e.unchanged) expect(fullState(ctx), `${label}: the board is unchanged`).toBe(before)
+  // gap audit N-A1: the UCT Terminal board (the TERMINAL board's stand-in): only the fields a case names
+  if (e.terminal) expect(ctx.st?.terminal?.view(), `${label}: the Terminal board`).toMatchObject(e.terminal)
   // NLM-1 step plans: what the panel SAID (a read-back line, a skipped step) — a structural phrase, matched case-insensitively
   for (const r of e.says || []) expect(String(p.transcript()), `${label}: the panel says /${r}/`).toMatch(new RegExp(r, 'i'))
   for (const r of e.saysNot || []) expect(String(p.transcript()), `${label}: the panel does not say /${r}/`).not.toMatch(new RegExp(r, 'i'))
@@ -60,7 +64,7 @@ export function checkExpect(ctx, e, label) {
       for (const n of want.noMa || []) expect(inst.some(i => i.defId === 'movingAverage' && i.inputs?.period === n), `${label}: no MA ${n} on the ${sym} chart`).toBe(false)
     }
   }
-  if (e.restored) expect(boardState(board), `${label}: the board is back as it started`).toBe(start)
+  if (e.restored) expect(fullState(ctx), `${label}: the board is back as it started`).toBe(start)
   // #1030: the Multi Chart grid's own state (the GRID board's host.gridControl), each named field exactly
   if (e.grid) for (const [k, want] of Object.entries(e.grid)) {
     const g = h.gridControl
@@ -305,9 +309,9 @@ export async function replay({ board: boardName = 'ONE', steps, seed = {}, kinds
   _resetRecentlyDeleted()                             // and its own Recently deleted (recentlyDeleted.*: module-level cache)
   // a member's panel has read their indicator alerts long before they ask (the cache is module-level: start clean)
   if (m.h.indicatorAlerts) { _resetIndicatorAlertCache(); await loadIndicatorAlerts(m.h, { force: true }) }
-  const start = boardState(board)
+  const start = fullState(m)
   for (const [i, s] of steps.entries()) {
-    const before = boardState(board)
+    const before = fullState(m)
     const since = { calls: p.st.calls.length, turns: turnCount(p), receipts: receiptsNow().length, refusals: refusals().length }
     p.st.envelopes.length = 0
     if (s.routes) {

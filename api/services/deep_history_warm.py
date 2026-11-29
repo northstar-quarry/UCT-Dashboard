@@ -23,6 +23,7 @@ Design (mirrors the hard-won lessons in bars_prewarm):
   • Active set first (priority + watchlists + themes) so the user's own charts go
     instant within minutes; the long tail fills in over the following hours.
 """
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import os
 import json
 import time
@@ -295,7 +296,7 @@ def deep_warm_history_once():
 
     warmed = skipped = failed = 0
     t0 = time.time()
-    with ThreadPoolExecutor(max_workers=_WORKERS, thread_name_prefix="deep-warm") as ex:
+    with ThreadPoolExecutor(max_workers=_WORKERS, thread_name_prefix="deep-warm", initializer=_cpu_pin.to_background) as ex:
         for i, status in enumerate(ex.map(_warm_one, jobs), start=1):
             if status == "warmed":
                 warmed += 1

@@ -15,7 +15,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const GOLDEN = JSON.parse(fs.readFileSync(path.join(HERE, 'contract', 'manifest.golden.json'), 'utf8'))
 const names = (surface) => manifestFor({ surface, createIndicator: true }).map(c => c.name)
 
-const PAGES = ['screener', 'breadth', 'calendar', 'journal']
+const PAGES = ['screener', 'breadth', 'calendar', 'journal', 'terminal']   // terminal: gap audit N-A1 (2026-11-28)
 // the query families the brief names: everywhere the Agent is mounted
 const EVERYWHERE = ['stock.profile', 'stock.earnings', 'stock.compare', 'news.latest', 'news.catalysts', 'breadth.show', 'breadth.history', 'guide.explain', 'guide.show', 'agent.capabilities', 'app.open',
   'screener.run', 'screener.runSaved', 'screener.state', 'screener.listSaved']
@@ -23,6 +23,7 @@ const EVERYWHERE = ['stock.profile', 'stock.earnings', 'stock.compare', 'news.la
 const PAGE_WRITES = {
   screener: ['screener.openSaved', 'screener.saveAs', 'screener.renameSaved', 'screener.duplicateSaved', 'screener.deleteSaved'],
   journal: ['journal.createNote'],
+  terminal: ['terminal.runCommand', 'terminal.buildBoard', 'terminal.setPanelView'],
 }
 
 describe('surfaces (W2-C1)', () => {

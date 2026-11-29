@@ -46,6 +46,9 @@ const FIN = (CATALOG && CATALOG.families && CATALOG.families.financial) || {}
 const own = (o) => Object.entries(o || {}).filter(([k, v]) => !k.startsWith('_') && v && typeof v === 'object')
 /** id -> {code, unit, periods: {FQ: series}} (served) or {code, why} (refused by name). One authority: the catalog. */
 const SERVED = Object.freeze(Object.fromEntries(own(FIN.fields)))
+/** ⭐⭐ E106 Unit 3 — the ids a PINE script may name: a `formulaOnly` field (UCT's own options log) is read by a formula's
+ *  data vocabulary only, never by `request.financial` (TradingView has no such id). */
+const PINE_SERVED = Object.freeze(Object.fromEntries(own(FIN.fields).filter(([, s]) => !s.formulaOnly)))
 const REFUSED = Object.freeze(Object.fromEntries(own(FIN.fieldsRefused)))
 const ID_BY_CODE = Object.freeze(Object.fromEntries([...own(FIN.fields), ...own(FIN.fieldsRefused)].map(([id, s]) => [s.code, id])))
 const PERIODS = Object.freeze(Object.fromEntries(own(FIN.periods)))
@@ -54,7 +57,7 @@ const ARGS = Object.freeze(['symbol', 'financial_id', 'period', 'gaps', 'ignore_
 
 /** What UCT serves, in the member's words: `TOTAL_REVENUE` (`FQ`, `TTM`), … */
 export function financialServedList() {
-  return Object.entries(SERVED).map(([id, s]) => `\`${id}\` (${Object.keys(s.periods || {}).map((p) => `\`${p}\``).join(', ')})`)
+  return Object.entries(PINE_SERVED).map(([id, s]) => `\`${id}\` (${Object.keys(s.periods || {}).map((p) => `\`${p}\``).join(', ')})`)
     .join(', ')
 }
 
@@ -97,7 +100,7 @@ export function financialCallParts(node) {
   const [symbol, idNode, periodNode, gapsNode, , currencyNode] = slots
   const id = constString(idNode)
   let code = UNREAD_ID
-  if (id !== null) code = (SERVED[id] || REFUSED[id]) ? (SERVED[id] || REFUSED[id]).code : UNKNOWN_ID
+  if (id !== null) code = (PINE_SERVED[id] || REFUSED[id]) ? (PINE_SERVED[id] || REFUSED[id]).code : UNKNOWN_ID
   const periodName = constString(periodNode)
   const period = periodName !== null && PERIODS[periodName] ? PERIODS[periodName].letter : null
   const gaps = gapsOf(gapsNode)

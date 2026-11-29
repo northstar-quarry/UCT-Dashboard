@@ -22,6 +22,7 @@ Buckets are read off the single bucket helpers (`bar_rollup.tv_bucket_bounds` fo
 intraday; the session clock in `bars_fetch` for D/W/M closes).
 """
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import os
 import threading
@@ -493,7 +494,7 @@ def _stream_rev_kick(key) -> None:
         if _stream_rev_pool is None:
             from concurrent.futures import ThreadPoolExecutor
             _stream_rev_pool = ThreadPoolExecutor(max_workers=_STREAM_REV_WORKERS,
-                                                  thread_name_prefix="stream-rev")
+                                                  thread_name_prefix="stream-rev", initializer=_cpu_pin.to_background)
         pool = _stream_rev_pool
     try:
         pool.submit(_stream_rev_read, key, gen)
