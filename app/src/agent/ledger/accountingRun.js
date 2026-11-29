@@ -111,10 +111,16 @@ export function droppedStep(owner, op, { label = null, reason = null } = {}) {
 /** (2a) Follow-up seeds whose op already has a step of its own in this row (an NLM-1 step-plan step) are that step's
  *  PARTS: their parent is the op's own step, so the step takes their outcome (never "not acted on"). Others keep the parent
  *  PR1's followUpSeeds gave them. Census-safe: the owner is passed, never L(). */
+// (AUDIT 2a) evaluated at the H12 call site on EVERY run, the flag off included: with no open row (off) it returns the very
+// array it was given, and on any throw it returns `seeds` unchanged — it can never alter or break master's follow-ups
 export function withStepParents(owner, ops, seeds) {
-  if (!Array.isArray(seeds) || !rowIdOf(owner)) return seeds
-  const L = ledgerOf(owner)
-  return seeds.map((sd, i) => { const own = L.stepOf(ops?.[i]); return own ? { ...sd, parent: own } : sd })
+  try {
+    if (!Array.isArray(seeds) || !rowIdOf(owner)) return seeds
+    const L = ledgerOf(owner)
+    return seeds.map((sd, i) => { const own = L.stepOf(ops?.[i]); return own ? { ...sd, parent: own } : sd })
+  } catch {
+    return seeds
+  }
 }
 /** After the dropped step's record: later records land where they did before (PR1 rev 4: enter(null) is the whole step). */
 export function droppedStepDone(tok) {
