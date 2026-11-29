@@ -233,19 +233,33 @@ def _chunks(seq, n):
 
 
 def run(since: int, until: int | None, *, workers: int, block: int, max_sessions: int | None,
-        force: bool, dry_run: bool, upload: bool, rank_from_ibd: bool) -> dict:
+        force: bool, dry_run: bool, upload: bool, rank_from_ibd: bool, lag_sessions: int = 0,
+        keep_local: bool = True) -> dict:
     from api.services import bars_sqlite
     from . import rs_history, screener_universe
     t_start = time.time()
+    if upload and not dry_run and not asof_archive._r2_configured():
+        # every session would be built and then fail to upload, again each pass: refuse loudly instead
+        raise asof_archive.StoreUnavailable("R2 is not configured on this pod (DATA_SYNC_*); use --no-upload for a local run")
     end = int(until) if until else asof_scan.latest_session()
     calendar = [int(r[0]) for r in bars_sqlite._conn().execute(
         "SELECT ts FROM ohlcv WHERE ticker='SPY' AND tf='D' AND ts>=? AND ts<=? ORDER BY ts",
         (int(since) - 20000, end)).fetchall()]          # a year and more before `since`, for RS changes
+    if lag_sessions and not until:
+        # the newest sessions are the NIGHTLY archive's (web, 03:00 ET); the gap fill stays behind them so the
+        # two never build the same day, and fills a day only once the nightly has clearly missed it
+        calendar = calendar[:-int(lag_sessions)] if len(calendar) > int(lag_sessions) else []
+        end = calendar[-1] if calendar else end
     wanted = [s for s in calendar if s >= int(since)]
     done = set()
     if not force:
+        # STRICT: an R2 error stops the run here (StoreUnavailable). Read as empty, every session would look
+        # missing, and the per-block nightly check below would let a rebuild replace the nightly rows.
         for src in ("backfill", "nightly"):
-            done.update(int(k) for k in asof_archive.read_index(src))
+            done.update(int(k) for k in asof_archive.read_index(src, strict=upload))
+        if upload:
+            # an index entry counts only when R2 holds its file (an entry left by a failed upload is built again)
+            done &= asof_archive.stored_sessions()
     todo = [s for s in reversed(wanted) if s not in done]          # newest first
     if max_sessions:
         todo = todo[:max_sessions]
@@ -263,7 +277,7 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
     log.info("[asof-backfill] %d sessions to fill (%s → %s), universe %d, RS population %d, %d workers",
              len(todo), todo[0], todo[-1], len(universe), len(rs_targets), workers)
     pool = ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"))
-    idx = asof_archive.read_index("backfill")
+    idx = {}
     try:
         fund = {}
         for part in pool.map(_w_fund_metrics, _chunks(universe, 120)):
@@ -293,21 +307,36 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
                     by_session[s].update(rows)
             # ⛔ never replace a NIGHTLY session (the rows members saw, every column): re-read its index now,
             # since tonight's build may have archived one of these sessions while this block ran
-            nightly = set(int(k) for k in asof_archive.read_index("nightly"))
+            nightly = set(int(k) for k in asof_archive.read_index("nightly", strict=upload))
             for s in sessions:
                 if s in nightly:
                     continue
+                if upload:
+                    # the file's own header is the last word: never replace the NIGHTLY rows members saw,
+                    # even when the nightly's index write was deferred (it is then only in the web's local copy)
+                    head = asof_archive._r2_get_head(asof_archive.session_key(s))
+                    if head and head.get("source") == "nightly":
+                        log.info("[asof-backfill] %s already holds the nightly rows; left alone", s)
+                        continue
                 rows = by_session[s]
                 for t, r in rows.items():
                     r.update(rs_columns_for(t, s, ratings, calendar, rank_from_ibd))
                 receipt["rows"] += len(rows)
                 if dry_run or not rows:
                     continue
-                out = asof_archive.publish(s, rows, "backfill", upload=upload)
+                out = asof_archive.publish(s, rows, "backfill", upload=upload, keep_local=keep_local)
+                if upload and not out["uploaded"]:
+                    receipt["upload_failed"] = receipt.get("upload_failed", 0) + 1
+                    continue                                   # not indexed: the next pass builds it again
                 idx[str(s)] = {"cols": out["cols"], "n": out["n"], "at": time.time()}
                 receipt["written"] += 1
-            if not dry_run:
-                asof_archive.write_index("backfill", idx, upload=upload)
+            if not dry_run and idx:
+                try:
+                    # merged over R2's copy; on an R2 error the local copy holds `idx` and the next block's
+                    # write uploads the union (idx keeps every session this run wrote)
+                    asof_archive.write_index("backfill", idx, upload=upload)
+                except asof_archive.StoreUnavailable as e:
+                    log.warning("[asof-backfill] index write deferred: %s", e)
             log.info("[asof-backfill] block %s..%s: %d sessions in %.0fs (%d written so far, %.0f min elapsed)",
                      sessions[0], sessions[-1], len(sessions), time.time() - t0, receipt["written"], (time.time() - t_start) / 60)
     finally:
@@ -326,6 +355,9 @@ def main(argv=None) -> int:
     ap.add_argument("--force", action="store_true", help="rebuild sessions already archived")
     ap.add_argument("--dry-run", action="store_true", help="build, write nothing")
     ap.add_argument("--no-upload", action="store_true", help="write locally only")
+    ap.add_argument("--lag-sessions", type=int, default=0,
+                    help="leave the newest N sessions to the nightly archive (the supervisor's gap fill uses 2)")
+    ap.add_argument("--no-keep-local", action="store_true", help="drop each local copy once R2 holds it")
     ap.add_argument("--rs-rank-from-ibd", default=os.environ.get("RS_RANK_IBD_ENABLED", "0"),
                     help="1: rs_rank = the IBD-style rating (as the site does with RS_RANK_IBD_ENABLED=1)")
     a = ap.parse_args(argv)
@@ -334,7 +366,8 @@ def main(argv=None) -> int:
         logging.getLogger(noisy).setLevel(logging.ERROR)
     rec = run(asof_scan.ymd_int(a.since), asof_scan.ymd_int(a.until) if a.until else None,
               workers=a.workers, block=a.block, max_sessions=a.max_sessions, force=a.force,
-              dry_run=a.dry_run, upload=not a.no_upload, rank_from_ibd=str(a.rs_rank_from_ibd) == "1")
+              dry_run=a.dry_run, upload=not a.no_upload, rank_from_ibd=str(a.rs_rank_from_ibd) == "1",
+              lag_sessions=a.lag_sessions, keep_local=not a.no_keep_local)
     print(json.dumps(rec))
     return 0
 

@@ -74,6 +74,10 @@ MEMBER_TABLES = (
     # TRACK 6 RE-TRANSLATE (b): the server's translations of the member's held script documents
     # (`server_translations.py`). Keyed by their user_id and derived from their versions, so they leave with them.
     "definition_server_translations",
+    # H8: the nightly re-check's fingerprints of the member's definitions and the changes it found
+    # (`definition_recheck.py`). Keyed by their user_id and derived from their versions, so they leave with them.
+    "definition_recheck_prints",
+    "definition_recheck_changes",
 )
 
 # ⚠️ NOT IN THIS DATABASE, AND CORRECTLY NOT PURGED: `definition_evaluations` and the

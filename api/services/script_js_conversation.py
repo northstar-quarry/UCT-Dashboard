@@ -45,8 +45,13 @@ TOOL = {
             "name": {"type": "string", "description": "a short indicator name"},
             "source": {"type": "string", "description": "the whole program, calling indicator({...}) once"},
             "reply": {"type": "string", "description": "two or three plain sentences for the member"},
+            "not_built": {"type": "array", "maxItems": 4, "items": {"type": "string", "maxLength": 140},
+                          "description": ("EVERY part of the member's request this script does NOT do (a message or "
+                                          "delivery it cannot send, data it cannot read, a capability this engine "
+                                          "lacks), each in a few plain words. An empty list only when the script does "
+                                          "everything asked. UCT adds these to the reply itself.")},
         },
-        "required": ["disposition", "reply"],
+        "required": ["disposition", "reply", "not_built"],
     },
 }
 
@@ -214,6 +219,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 name = answer.get("name")
                 name = re.sub(r"\s+", " ", name).strip()[:NAME_MAX_CHARS] if isinstance(name, str) else ""
                 said = reply or "Here is the indicator. Your chart runs it now."
+                from api.services import script_conversation as _sc
+                said = _sc.with_not_built(said, answer)
                 trace["js"]["chars"] = len(source)
                 return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
                         "script": {"name": name, "source": source, "data": declared_data(source), "round": rnd},

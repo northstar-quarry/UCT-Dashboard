@@ -82,3 +82,15 @@ since `f48fcaf184`.
   corruption, and the boot resync deleted web's freshly adopted 19.7 GB store (fixed `9f66068877`).
 
 ## Do not re-enable auto deploy without the owner.
+
+## The Scanner history supervisor (2026-11-29): deploys are safe for it
+
+The worker keeps the Scanner's past-date ("As of") history archived from 2006-01-03 to two sessions behind
+today (`api/services/screener/asof_supervisor.py`, kill switch `SCREENER_HISTORY_BACKFILL_ENABLED=0`).
+A deploy kills its backfill child mid-block; ~10 minutes after boot the supervisor relaunches it and it
+skips every session already archived, so **you do not need to wait for it or restart it by hand**.
+Do not start a second backfill by hand while it runs (the supervisor waits for a manual one; two at once
+double the memory). Read its state on the pod: `cat /data/screener_history_supervisor.json`
+(coverage, last run, failures), the child's log `/data/screener_history_backfill.log`.
+⛔ A manual run over `railway ssh` needs the worker's library path first, or numpy fails to import:
+`export $(tr "\0" "\n" < /proc/1/environ | grep "^LD_LIBRARY_PATH=")` and `/opt/venv/bin/python`.
