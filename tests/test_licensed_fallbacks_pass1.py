@@ -190,11 +190,9 @@ class TestFinancialStatementsChain:
 
     def test_callers_name_edgar(self):
         import api.services.earnings_intel as ei
-        from api.services.uct_agent.marketdata import statements as st
         assert ei._statement_source({"meta": {"source": "SEC EDGAR"}}) == "sec-edgar-statement"
-        assert st._source_of({"source": "SEC EDGAR"}) == "sec-edgar"
-        assert st._source_of({"source": "Yahoo Finance"}) == "yahoo-finance"
-        assert st._source_of({"source": "FMP"}) == "fmp"
+        # The Agent's statements adapter names EDGAR in its own PR (an Agent path, so it lands apart
+        # from this one, which touches tests/conftest.py): tests/test_uct_agent_statements_edgar_label.py.
 
 
 class TestResearchFinancialsChain:
