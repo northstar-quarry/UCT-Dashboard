@@ -151,7 +151,9 @@ export const LATER_METHODS = Object.freeze({ checkTargets: 'PR2a', canRun: 'PR3'
  */
 
 // ── (c) complete task accounting (PR3) ──────────────────────────────────────────────────────────────────────────────
-/** @typedef {{ step: StepId, field: 'chart' | 'indicator' | 'result' | 'done', projection?: { top?: number } }} DepRef */
+/** @typedef {{ step: StepId, field: 'chart' | 'indicator' | 'result' | 'done', projection?: { top?: number, column?: string } }} DepRef
+ *   (rev 5) inside ONE seed() call a seed may write { sibling: i, field } for an EARLIER sibling (index i < its own): ledger.seed
+ *   resolves it to that sibling's StepId; the exported DepRef is always { step, field, projection? } (closed) */
 /** @typedef {{ dep: StepId, depOutcome: Outcome, depCause: Cause }} DepStop */
 /** @typedef {string} TemplateId */
 /**
