@@ -1549,6 +1549,8 @@ if not _INERT_IN_PRODUCTION:
     # The same for the published corrections ledger (api/services/bars_corrections.py): opt-IN per test
     # (tests/test_bars_corrections.py), never picked up from a real volume.
     os.environ.setdefault("BARS_CORRECTIONS_SERVE", "0")
+    # And the no-trade filler drop (api/services/bars_fillers.py): opt-IN per test (tests/test_bars_fillers.py).
+    os.environ.setdefault("BARS_DROP_NO_TRADE_FILLERS", "0")
 
 
 # ─── boot work that outlives the tests: OFF, or not made to wait, under pytest ──

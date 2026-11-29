@@ -616,6 +616,12 @@
   },
   {
    "method": "GET",
+   "path": "/api/ticker-universe/etfs",
+   "kind": "public",
+   "reason": "Every symbol of the search index typed as an ETF, with its exchange label: listed ticker symbols and exchanges only, no names, no UCT rows, nothing member-specific, built from the index already in memory (no vendor or database read per call), sent Cache-Control public max-age=3600 once ready (no-store before). Same class as /api/ticker-universe/common-stocks. The chart symbol search adds them to its local list so ETF text completes at the keystroke (app/src/lib/tickerUniverse.js ensureEtfs; added for #3159)."
+  },
+  {
+   "method": "GET",
    "path": "/api/wire-feedback/recent-internal",
    "kind": "inline",
    "marker": "PUSH_SECRET",

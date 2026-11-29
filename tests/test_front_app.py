@@ -92,6 +92,7 @@ def dist(tmp_path_factory):
 
 #: token -> {"gone": bool}: whether the reader of a stand-in stream has gone away.
 STREAMS: dict = {}
+HITS: dict = {}
 
 
 async def _upstream_app(scope, receive, send):
@@ -151,6 +152,14 @@ async def _upstream_app(scope, receive, send):
             left.cancel()
             STREAMS[token] = dict(STREAMS[token], gone=True)
         return
+    if path == "/api/count-and-502":
+        # the APP answers 502 after doing its work: a replay would do the work twice
+        token = scope["query_string"].decode()
+        HITS[token] = HITS.get(token, 0) + 1
+        return await reply(502, [(b"content-type", b"text/plain")], [b"upstream of the app failed"])
+    if path == "/api/hits":
+        out = json.dumps({"hits": HITS.get(scope["query_string"].decode(), 0)}).encode()
+        return await reply(200, [(b"content-type", b"application/json")], [out])
     if path == "/api/stream-state":
         out = json.dumps(STREAMS.get(scope["query_string"].decode(), {"gone": None})).encode()
         return await reply(200, [(b"content-type", b"application/json")], [out])
@@ -812,9 +821,9 @@ def test_a_held_read_gives_up_at_the_budget(dist, http, monkeypatch):
         assert 1.4 <= elapsed < 1.5 + front_app.CONNECT_TIMEOUT_S + 2, f"took {elapsed:.1f}s"
 
 
-@pytest.mark.parametrize("method,path", [("POST", "/api/auth/preferences"), ("GET", "/api/stream/prices"),
+@pytest.mark.parametrize("method,path", [("GET", "/api/stream/prices"), ("POST", "/api/bars/NVDA"),
                                          ("GET", "/api/live-prices"), ("GET", "/api/bars/NVDA"), ("GET", "/api/health")])
-def test_writes_streams_prices_bars_and_health_are_never_held(dist, http, monkeypatch, method, path):
+def test_streams_prices_bars_and_health_are_never_held(dist, http, monkeypatch, method, path):
     monkeypatch.setenv(front_app.HOLD_ENV, "30")
     with _Server(front_app.create_app(dist=str(dist), upstream=f"127.0.0.1:{_free_port()}")) as url:
         started = time.perf_counter()
@@ -887,3 +896,114 @@ def test_the_service_config_starts_this_app_with_no_disk_and_two_copies():
     import fnmatch
     assert not any(fnmatch.fnmatch("front/service.json", p) for p in web_patterns), (
         "a change to the front door's config would restart web")
+
+
+# ── replaying a WRITE that never reached `web` (2026-11-29) ─────────────────────
+
+@pytest.mark.parametrize("method,path,length,want", [
+    ("POST", "/api/auth/login", 120, True),
+    ("PUT", "/api/j2/notes/1", 4096, True),
+    ("DELETE", "/api/watchlists/3", 0, True),
+    ("PATCH", "/api/x", front_app.REPLAY_BODY_MAX, True),
+    ("POST", "/api/x", front_app.REPLAY_BODY_MAX + 1, False),
+    ("POST", "/api/x", None, False),                       # chunked / unknown length: sent once
+    ("POST", "/api/bars/NVDA", 10, False),                  # the exempt paths stay exempt
+    ("GET", "/api/auth/me", 0, False),                      # reads go by may_hold
+])
+def test_which_writes_may_be_replayed(method, path, length, want):
+    assert front_app.may_replay_write(method, path, length) is want
+
+
+def test_a_write_whose_connect_failed_is_replayed_once_and_succeeds(dist, http, monkeypatch):
+    """`web` is away for 4 s: the member's POST is held (nothing was sent: the connection never opened), then sent
+    once, with the same bytes, when `web` is back."""
+    monkeypatch.setenv(front_app.HOLD_ENV, "20")
+    late = _Server(_upstream_app)
+    body = b'{"email":"a@b.c","password":"x"}'
+    with _Server(front_app.create_app(dist=str(dist), upstream=f"127.0.0.1:{late.port}")) as url:
+        timer = threading.Timer(4.0, late.__enter__)
+        timer.start()
+        try:
+            started = time.perf_counter()
+            r = http.post(url + "/api/echo", content=body, headers={"Content-Type": "application/json"})
+            elapsed = time.perf_counter() - started
+        finally:
+            timer.join()
+            late.__exit__()
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert got["method"] == "POST" and got["body_len"] == len(body)
+    assert got["body_sha"] == hashlib.sha256(body).hexdigest(), "the replay sent the same bytes"
+    assert elapsed >= 3.9 and int(r.headers["x-uct-front-held"]) >= 3900
+
+
+def test_a_write_that_reached_web_is_never_replayed(dist, http, monkeypatch, front):
+    """`web` answered (here: the app's own 502 after doing its work): the front door passes it through and never sends
+    the write again, even with a hold budget."""
+    monkeypatch.setenv(front_app.HOLD_ENV, "20")
+    token = f"w-{time.time_ns()}"
+    started = time.perf_counter()
+    r = http.post(front + f"/api/count-and-502?{token}", content=b"{}", headers={"Content-Type": "application/json"})
+    assert r.status_code == 502 and "x-front-gap" not in r.headers, "the app's 502, passed through"
+    assert time.perf_counter() - started < 3, "not held"
+    assert http.get(front + f"/api/hits?{token}").json()["hits"] == 1
+
+
+def test_a_write_dropped_after_it_was_sent_is_never_replayed(dist, http, monkeypatch):
+    """`web` took the connection and the request, then dropped it without an answer (a crash mid-request): something
+    WAS sent, so the answer is 502 at once and the write is not sent again."""
+    monkeypatch.setenv(front_app.HOLD_ENV, "20")
+    seen = []
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(8)
+    port = srv.getsockname()[1]
+    stop = threading.Event()
+
+    def accept_and_drop():
+        srv.settimeout(0.2)
+        while not stop.is_set():
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                continue
+            try:
+                c.settimeout(2)
+                seen.append(c.recv(65536))
+            except OSError:
+                pass
+            finally:
+                c.close()
+
+    t = threading.Thread(target=accept_and_drop, daemon=True)
+    t.start()
+    try:
+        with _Server(front_app.create_app(dist=str(dist), upstream=f"127.0.0.1:{port}")) as url:
+            started = time.perf_counter()
+            r = http.post(url + "/api/j2/notes", content=b'{"n":1}', headers={"Content-Type": "application/json"})
+            elapsed = time.perf_counter() - started
+    finally:
+        stop.set()
+        t.join(3)
+        srv.close()
+    assert r.status_code == 502 and r.headers.get("x-uct-front") == "upstream-error"
+    assert "x-front-gap" not in r.headers
+    assert elapsed < 5, f"took {elapsed:.1f}s"
+    assert len([b for b in seen if b]) == 1, "the write reached web once and was never sent again"
+
+
+def test_a_chunked_write_is_sent_once_and_never_held(dist, http, monkeypatch):
+    monkeypatch.setenv(front_app.HOLD_ENV, "20")
+    with _Server(front_app.create_app(dist=str(dist), upstream=f"127.0.0.1:{_free_port()}")) as url:
+        started = time.perf_counter()
+        r = http.post(url + "/api/j2/notes", content=iter([b'{"n":', b"1}"]))
+        elapsed = time.perf_counter() - started
+    assert r.status_code == 502 and "x-uct-front-held" not in r.headers
+    assert elapsed < front_app.CONNECT_TIMEOUT_S + 2
+
+
+def test_the_front_doors_own_502_says_it_is_a_gap(dist, http):
+    with _Server(front_app.create_app(dist=str(dist), upstream=f"127.0.0.1:{_free_port()}")) as url:
+        r = http.get(url + "/api/auth/me")
+    assert r.status_code == 502
+    assert r.headers.get("x-front-gap") == "1" and r.headers.get("retry-after") == "2"

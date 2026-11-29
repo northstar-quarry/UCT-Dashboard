@@ -3159,6 +3159,21 @@ def register_screener_jobs(scheduler):
                         print(f"[scheduler] screener membership: {mr}")
                 except Exception as e:  # noqa: BLE001
                     print(f"[scheduler] screener membership error: {e}")
+                # The history archive (Scanner "As of", owner 11-28): tonight's rows become the session they
+                # describe, so a past-day scan reads them later. Only after a COMPLETE build, and in its own
+                # process (reading every row on a web thread costs minutes: asof_scan's GIL note).
+                # Kill switch: SCREENER_HISTORY_ARCHIVE_ENABLED=0.
+                try:
+                    if os.environ.get("SCREENER_HISTORY_ARCHIVE_ENABLED", "1") == "1" and _nightly_shortfall(stats) is None:
+                        import subprocess
+                        import sys as _sys
+                        cmd = [_sys.executable, "-m", "api.services.screener.asof_archive", "--tonight"]
+                        if os.name == "posix":
+                            cmd = ["nice", "-n", "10", *cmd]
+                        ar = subprocess.run(cmd, capture_output=True, text=True, timeout=1200)
+                        print(f"[scheduler] screener history archive: rc={ar.returncode} {(ar.stdout or '').strip()[-300:]}")
+                except Exception as e:  # noqa: BLE001
+                    print(f"[scheduler] screener history archive error: {e}")
             _alert_if_nightly_short(stats)
         except Exception as e:
             print(f"[scheduler] screener snapshot build error: {e}")
@@ -4211,6 +4226,23 @@ def register_bars_split_repair_sweep(scheduler):
         id="bars_split_repair_sweep", max_instances=1, coalesce=True,
         replace_existing=True, misfire_grace_time=3600,
     )
+    return True
+
+
+def register_agent_ledger_prune_job(scheduler):
+    """M1 request ledger: the daily retention prune of agent_ledger_stats (30 days; services/uct_agent/ledger_stats.py).
+    Runs whatever the flag says (a stopped flag still ages its rows out); never creates the table. Returns True."""
+    from apscheduler.triggers.cron import CronTrigger
+
+    def _run():
+        try:
+            from api.services.uct_agent import ledger_stats
+            print(f"[scheduler] agent_ledger_prune: {ledger_stats.prune()} row(s)")
+        except Exception as e:
+            print(f"[scheduler] agent_ledger_prune error (non-fatal): {e}")
+
+    scheduler.add_job(_run, trigger=CronTrigger(hour=3, minute=40, timezone=_ET),
+                      id="agent_ledger_prune", max_instances=1, replace_existing=True, coalesce=True, misfire_grace_time=3600)
     return True
 
 
@@ -9013,6 +9045,12 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[scheduler] activity retention registration error: {e}")
 
+        # -- M1 request ledger: daily retention prune of the content-free stats (30 days) --
+        try:
+            register_agent_ledger_prune_job(_scheduler)
+        except Exception as e:
+            print(f"[scheduler] agent ledger prune registration error: {e}")
+
         # -- Ticker logo miss-retry (2026-08-05 cache-poison sweep) ----------
         try:
             register_logo_miss_retry_job(_scheduler)
@@ -12208,6 +12246,10 @@ app.add_middleware(_BreadthTiming)
 # untouched, so a stream is never buffered. Kill switch REQUEST_TIMING_ENABLED=0. See the module.
 from api.services.request_timing import RequestTimingMiddleware as _RequestTiming  # noqa: E402
 app.add_middleware(_RequestTiming)
+# Every answer carries X-UCT-App: 1, so the deploy ride-throughs (SPA + site Worker) can tell the app's own 502/503
+# from Railway's / the front door's gateway failure and retry only the latter (api/app_response_stamp.py).
+from api.app_response_stamp import AppResponseStamp as _AppResponseStamp  # noqa: E402
+app.add_middleware(_AppResponseStamp)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 

@@ -54,7 +54,7 @@ FC = ["--focus-check=1", "--human-type=1"]
 BOARDS = [("dd", "test-board"), ("tc", "tc2000-sw-board"), ("m1", "one-fifteen-board"), ("m5h1", "m5h1-board"),
           ("d30", "d30-board"), ("h4h2", "h4h2-board"), ("wm", "wm-board")]
 #: a pass's wall time on the PC (2026-11-28 coverage run: ~85-95 s a switching pass, ~150 s the tab pass), for lanes
-SECONDS = {"arrows": 90, "typed": 92, "reopen": 92, "tabs": 155, "zoom": 100, "date": 95, "mem": 175, "tf": 200}
+SECONDS = {"arrows": 90, "typed": 92, "reopen": 92, "tabs": 155, "zoom": 100, "date": 95, "mem": 175, "tf": 200, "act": 150, "act-long": 330}
 
 
 def passes() -> list[dict]:
@@ -93,7 +93,34 @@ def passes() -> list[dict]:
     for name, extra in (("def", []), ("zo", ["--zoom-out-max=1"]), ("date", ["--go-to-date=6/14/2016"]), ("nolist", ["--tf-nolist=1"])):
         add(f"COV-tf-{name}", ["--tf=D", "--pattern=tf", "--tf-syms=3", "--dwell=2500", *extra, *J], 4, 0, "tf", f"tf-{name}", "date" if name == "date" else ("zo" if name == "zo" else "def"))
     add("COV-MEM50", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=50", "--dwell=1000", "--mem-probe=1", *J], 51, 0, "mem", "m1", "mem")
+    # (2026-11-28, the new categories: interactions.mjs drives them, grade_acts.py grades them) every member-felt
+    # interaction that is not a switch: panning into older history, wheel zoom, the crosshair legend, indicators, the
+    # session toggle, the range buttons, the search list, a list switch, Multi Chart layouts, a pane resize, a return from
+    # a background tab, the first open of /charts, the ticker popup, and the live tick-to-screen (RTH only)
+    for name, args, lst, typed, long in ACT_PASSES:
+        add(f"ACT-{name}", [*args, *J], lst, typed, "act-long" if long else "act", "act-" + name.split("-")[0], "act")
     return out
+
+
+#: the interaction passes (name, rig args, list tickers, typed tickers, long): ACT- names never match a ^COV- select
+ACT_PASSES = [
+    ("pan-D", ["--tf=D", "--pattern=pan", "--act-n=8", "--act-syms=2"], 13, 0, False),
+    ("pan-15", ["--tf=15", "--pattern=pan", "--act-n=8", "--act-syms=2"], 13, 0, False),
+    ("wheel-D", ["--tf=D", "--pattern=wheel", "--act-n=6", "--act-syms=2"], 13, 0, False),
+    ("wheel-5", ["--tf=5", "--pattern=wheel", "--act-n=6", "--act-syms=2"], 13, 0, False),
+    ("hover-D", ["--tf=D", "--pattern=hover", "--act-n=24", "--act-syms=2"], 13, 0, False),
+    ("ind-D", ["--tf=D", "--pattern=ind", "--ind-defs=rsi,macd,bb"], 13, 0, False),
+    ("ext-5", ["--tf=5", "--pattern=ext", "--act-syms=2"], 13, 0, False),
+    ("range-D", ["--tf=D", "--pattern=range"], 13, 0, False),
+    ("search-D", ["--tf=D", "--pattern=search"], 13, 3, False),
+    ("wlswitch-D", ["--tf=D", "--pattern=wlswitch"], 13, 6, False),
+    ("layout-D", ["--tf=D", "--pattern=layout"], 13, 0, False),
+    ("resize-D", ["--tf=D", "--pattern=resize", "--act-n=5"], 13, 0, False),
+    ("bg-D5", ["--tf=D", "--tf2=5", "--pattern=bg", "--bg-ms=30000,180000"], 13, 0, True),
+    ("open-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=open", "--open-reloads=2"], 13, 0, False),
+    ("popup", ["--tf=D", "--pattern=popup", "--act-n=4"], 13, 0, False),
+    ("live-m5h1", [f"--board={BOARDS_DIR}/m5h1-board.json", "--pattern=live", "--live-ms=240000", "--live-synthetic=20"], 13, 0, True),
+]
 
 
 #: (the lead, 2026-11-28) a ticker is eligible again this many days after its last run: every pass's browser profile is
@@ -109,6 +136,11 @@ REUSE_AFTER_DAYS = 14.0
 #: name is recorded and graded 'reused', and both sides of an A/B get the same names, so the comparison stays fair. The
 #: default "all" keeps the window (cold coverage is the default sweep's job).
 POOLS = ("all", "cap")
+#: (2026-11-28, dated A/B 46209241352: every COV-date-D-typed switch was EARLIEST_BARS) a DATED pass draws this many times
+#: its names again as spare candidates (`dateExtra`, the rig's --date-extra): the rig puts the names listed by the date
+#: first (their /api/ticker-ipo first-listing day) and uses the spares only to replace names listed after it. Every spare
+#: is recorded in the ledger as used (the rig read its listing day; never cold-claimed again).
+DATE_EXTRA_X = 2
 
 
 def allocate(sel: list[dict], led: dict, sweep: str, reuse_after_days=REUSE_AFTER_DAYS, pool_sel: str = "all") -> tuple[dict, dict]:
@@ -126,7 +158,8 @@ def allocate(sel: list[dict], led: dict, sweep: str, reuse_after_days=REUSE_AFTE
         pool = [t for t in pool if t not in wide_pool]
     never = [t for t in pool if t not in ever]
     again = [t for t in pool if t in ever and t not in recent]
-    need = sum(p["list"] + p["typed"] for p in sel)
+    extra_n = lambda p: (p["list"] + p["typed"]) * DATE_EXTRA_X if p.get("kind") == "date" else 0  # noqa: E731
+    need = sum(p["list"] + p["typed"] + extra_n(p) for p in sel)
     if len(never) + len(again) < need:
         raise SystemExit(f"REFUSED: {len(never)} never-used and {len(again)} reusable (last used over {reuse_after_days} days ago) tickers "
                          f"in a {len(pool)}-ticker {'cap-universe ' if pool_sel == 'cap' else ''}pool, for {need}: rebuild the pool (ledger.py repool) "
@@ -140,11 +173,14 @@ def allocate(sel: list[dict], led: dict, sweep: str, reuse_after_days=REUSE_AFTE
     for p in sel:
         lst, typed = free[k:k + p["list"]], free[k + p["list"]:k + p["list"] + p["typed"]]
         k += p["list"] + p["typed"]
-        reused = [t for t in lst + typed if t in ever]
+        spare = free[k:k + extra_n(p)]
+        k += len(spare)
+        allp = lst + typed + spare
+        reused = [t for t in allp if t in ever]
         # (2026-11-28, the wide pool) the names from outside the cap universe (ledger `pool.wide`): graded apart too
-        wide = [t for t in lst + typed if t in wide_pool]
-        picks[p["name"]] = {"list": lst, "typed": typed, "reused": reused, **({"wide": wide} if wide else {})}
-        run = {"id": f"cloud/{sweep}/{p['name']}", "at": at, "source": "cloud", "tickers": lst + typed}
+        wide = [t for t in allp if t in wide_pool]
+        picks[p["name"]] = {"list": lst, "typed": typed, "reused": reused, **({"wide": wide} if wide else {}), **({"dateExtra": spare} if spare else {})}
+        run = {"id": f"cloud/{sweep}/{p['name']}", "at": at, "source": "cloud", "tickers": allp}
         if reused:
             run["reused"] = reused
         led.setdefault("runs", []).append(run)
@@ -156,13 +192,16 @@ def allocate(sel: list[dict], led: dict, sweep: str, reuse_after_days=REUSE_AFTE
 PER_ACCOUNT = 2
 
 
-def lanes(sel: list[dict], isolate: str, accounts: int, per_account: int = PER_ACCOUNT) -> list[dict]:
+def lanes(sel: list[dict], isolate: str, accounts: int, per_account: int = PER_ACCOUNT, account_base: int = 1) -> list[dict]:
+    """(2026-11-28, parallel sweeps) `account_base`: the first account slot (1 = BENCH_EMAIL, 2 = BENCH_EMAIL_2 ...) this
+    sweep's lanes sign in as, so two sweeps at once can use different accounts."""
+    b = max(1, int(account_base or 1))
     if isolate == "browser":
         n = max(1, min(len(sel), max(1, accounts) * max(1, per_account)))
-        acc = [{"lane": f"L{j + 1:02d}", "slot": j % max(1, accounts) + 1, "passes": [], "s": 0} for j in range(n)]
+        acc = [{"lane": f"L{j + 1:02d}", "slot": b + j % max(1, accounts), "passes": [], "s": 0} for j in range(n)]
     else:
         n = max(1, accounts)
-        acc = [{"lane": f"A{j + 1}", "slot": j + 1, "passes": [], "s": 0} for j in range(n)]
+        acc = [{"lane": f"A{j + 1}", "slot": b + j, "passes": [], "s": 0} for j in range(n)]
     for p in sorted(sel, key=lambda p: -SECONDS[p["kind"]]):   # longest first onto the least loaded account
         lane = min(acc, key=lambda a: a["s"])
         lane["passes"].append(p["name"])
@@ -172,7 +211,9 @@ def lanes(sel: list[dict], isolate: str, accounts: int, per_account: int = PER_A
 
 def build(args, led: dict) -> tuple[dict, dict]:
     allp = passes()
-    sel = [p for p in allp if re.search(args.select, p["name"])]
+    # (2026-11-28) the interaction passes (ACT-*) run only when the select names them: the default '.*' sweep stays the
+    # 45 switch passes it was (its tickers, its wall time), and '^ACT-' (or any regex holding "ACT") runs the new ones
+    sel = [p for p in allp if re.search(args.select, p["name"]) and (not p["name"].startswith("ACT-") or "ACT" in args.select)]
     if args.limit:
         sel = sel[:args.limit]
     if not sel:
@@ -180,7 +221,7 @@ def build(args, led: dict) -> tuple[dict, dict]:
     rad = getattr(args, "reuse_after_days", REUSE_AFTER_DAYS)
     picks, led = allocate(sel, led, args.sweep_id, None if rad is None or rad < 0 else rad, getattr(args, "pool", "all") or "all")
     plan = {"sweep": args.sweep_id, "created": L.now(), "isolate": args.isolate, "dry": bool(args.dry), "common": COMMON,
-            "passes": {}, "lanes": lanes(sel, args.isolate, args.accounts, getattr(args, "per_account", PER_ACCOUNT))}
+            "passes": {}, "lanes": lanes(sel, args.isolate, args.accounts, getattr(args, "per_account", PER_ACCOUNT), getattr(args, "account_base", 1))}
     for p in sel:
         pk = picks[p["name"]]
         extra = [f"--isolate={args.isolate}", f"--run-id=cloud/{args.sweep_id}/{p['name']}"]
@@ -192,6 +233,8 @@ def build(args, led: dict) -> tuple[dict, dict]:
             extra.append("--typed=" + ",".join(seq))
         if pk.get("reused"):
             extra.append("--reused=" + ",".join(pk["reused"]))   # the rig records them; grade.py grades them apart
+        if pk.get("dateExtra"):
+            extra.append("--date-extra=" + ",".join(pk["dateExtra"]))   # spares: names listed by the date replace later ones
         if pk.get("wide"):
             extra.append("--wide-pool=" + ",".join(pk["wide"]))   # outside-cap names: grade.py's 'outside-cap' rows
         if p["kind"] == "tabs" or "--kept-tab=1" in p["args"]:
@@ -202,7 +245,16 @@ def build(args, led: dict) -> tuple[dict, dict]:
         # uploaded with it. The rig names it per pattern: --cpuprofile (arrows: 700 ms after the key; a tab click: 1.5 s) and
         # --typed-profile (a typed Enter: 1.5 s); both are passed, each pattern reads its own
         cp = getattr(args, "cpu_profile", "") or ""
-        if cp:
+        # (2026-11-28, the interactions lane) `trace:i,j`: a Chromium TRACE of those actions instead of a profile, on the
+        # interaction passes only (interactions.mjs --act-trace: input + latencyInfo + scheduler; the action is untimed)
+        if cp.startswith("trace:"):
+            if p["name"].startswith("ACT-"):
+                extra += [f"--act-trace={cp[6:]}"]
+            else:
+                # (2026-11-29) a COV pass: rig.mjs --trace=i,j, a Chromium trace of those switches (devtools timeline:
+                # style, layout, paint, raster), saved beside the record as <name>.flip<i>.trace.json
+                extra += [f"--trace={cp[6:]}"]
+        elif cp:
             extra += [f"--cpuprofile={cp}", f"--typed-profile={cp}"]
         if args.dry:
             extra = ["--dry=1"]
@@ -216,16 +268,23 @@ def build(args, led: dict) -> tuple[dict, dict]:
 
 # at most this many profiled switches per pass: each profile is 1-4 MB (100 us samples for 1.5 s)
 CPU_PROFILE_MAX = 6
-CPU_PROFILE_RE = re.compile(r"\d{1,2}(,\d{1,2}){0," + str(CPU_PROFILE_MAX - 1) + r"}")
+CPU_PROFILE_RE = re.compile(r"(trace:)?\d{1,2}(,\d{1,2}){0," + str(CPU_PROFILE_MAX - 1) + r"}")
 
 
 def self_check() -> None:
     # --cpu-profile: indices only, bounded; reaches each selected pass's rig arguments, and nothing when unset
     assert CPU_PROFILE_RE.fullmatch("3,4,5") and CPU_PROFILE_RE.fullmatch("0")
-    for bad in ("", "3;rm -rf /", "1,2,3,4,5,6,7", "a", "3,", "--x"):
+    assert CPU_PROFILE_RE.fullmatch("trace:0,1,2")
+    for bad in ("", "3;rm -rf /", "1,2,3,4,5,6,7", "a", "3,", "--x", "trace:", "trace:a", "tracex:1", "trace:1;x"):
         assert not CPU_PROFILE_RE.fullmatch(bad), bad
     led0 = L.empty()
     led0["pool"]["tickers"] = [f"P{i:04d}" for i in range(1000)]
+    # (2026-11-29) trace:i,j reaches a COV pass as rig.mjs --trace=i,j (it reached the ACT- passes only)
+    class Tr:
+        sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days, cpu_profile = "tr", "^COV-zo-m1-arrows$", 0, "browser", 1, 1, False, None, "trace:3,4,5"
+    ptr, _ = build(Tr, json.loads(json.dumps(led0)))
+    assert "--trace=3,4,5" in ptr["passes"]["COV-zo-m1-arrows"]["args"], ptr["passes"]["COV-zo-m1-arrows"]["args"]
+    assert not any(a.startswith("--cpuprofile") for a in ptr["passes"]["COV-zo-m1-arrows"]["args"])
 
     class C:
         sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days, cpu_profile = "cp", "^COV-def-dd-typed$", 0, "browser", 1, 8, False, None, "3,4,5"
@@ -244,11 +303,18 @@ def self_check() -> None:
     assert {"--cpuprofile=3,4,5", "--typed-profile=3,4,5"} <= set(ra["args"]) and "--pattern=typed" in ra["args"]
     allp = passes()
     names = [p["name"] for p in allp]
-    assert len(names) == 45 and len(set(names)) == 45, len(names)
+    assert len(names) == 45 + len(ACT_PASSES) and len(set(names)) == len(names), len(names)
     need = sum(p["list"] + p["typed"] for p in allp)
-    assert need == 475, need
+    assert need == 475 + sum(a[2] + a[3] for a in ACT_PASSES), need
+    # the interaction passes: their own names (a ^COV- select never runs them), each a known rig pattern
+    acts = [p for p in allp if p["name"].startswith("ACT-")]
+    assert len(acts) == len(ACT_PASSES) and all(any(a.startswith("--pattern=") for a in p["args"]) for p in acts)
+    assert not any(re.search("^COV-", p["name"]) for p in acts)
+    known = {"pan", "wheel", "hover", "ind", "ext", "range", "search", "wlswitch", "layout", "resize", "bg", "open", "popup", "live"}
+    assert {next(a.split("=", 1)[1] for a in p["args"] if a.startswith("--pattern=")) for p in acts} == known, "a pattern without a pass or a pass without a pattern"
+    names = [n for n in names if n.startswith("COV-")]   # the sweep checks below are the switch passes' own (475 tickers)
     led = L.empty()
-    led["pool"]["tickers"] = [f"T{i:04d}" for i in range(1100)]
+    led["pool"]["tickers"] = [f"T{i:04d}" for i in range(1300)]
     led["runs"] = [{"id": "pc/x", "at": L.now(), "tickers": [f"T{i:04d}" for i in range(100)]}]
 
     class A:
@@ -256,6 +322,15 @@ def self_check() -> None:
     plan, led2 = build(A, json.loads(json.dumps(led)))
     got = [t for p in plan["passes"].values() for t in p["tickers"]["list"] + p["tickers"]["typed"]]
     assert len(got) == 475 and len(set(got)) == 475, "two passes share a ticker"
+    # (dated A/B 46209241352) each DATED pass also draws DATE_EXTRA_X times its names as spares, told to the rig; no name is
+    # shared with any other pass's names or spares, and the ledger records the spares as used
+    spares = [t for p in plan["passes"].values() for t in p["tickers"].get("dateExtra", [])]
+    dated = [n for n, p in plan["passes"].items() if p["kind"] == "date"]
+    assert dated and all(len(plan["passes"][n]["tickers"].get("dateExtra", [])) == DATE_EXTRA_X * (len(plan["passes"][n]["tickers"]["list"]) + len(plan["passes"][n]["tickers"]["typed"])) for n in dated)
+    assert all(any(a == "--date-extra=" + ",".join(plan["passes"][n]["tickers"]["dateExtra"]) for a in plan["passes"][n]["args"]) for n in dated), "the rig is not told the spares"
+    assert not any(p["tickers"].get("dateExtra") for n, p in plan["passes"].items() if n not in dated), "a pass that is not dated drew spares"
+    assert len(set(got + spares)) == len(got) + len(spares) == 563, "a spare is shared"
+    assert set(spares) <= {t for r in led2["runs"] for t in r["tickers"]}, "a spare was not recorded in the ledger"
     assert not set(got) & {f"T{i:04d}" for i in range(100)}, "a ticker an earlier run used was handed out"
     # browser lanes on ONE account: PER_ACCOUNT lanes, every pass once, never more lanes per account than it may carry
     flat1 = [n for ln in plan["lanes"] for n in ln["passes"]]
@@ -291,7 +366,7 @@ def self_check() -> None:
     planw, _ = build(A, ledw)
     wset = set(ledw["pool"]["wide"])
     for p in planw["passes"].values():
-        picked = p["tickers"]["list"] + p["tickers"]["typed"]
+        picked = p["tickers"]["list"] + p["tickers"]["typed"] + p["tickers"].get("dateExtra", [])
         assert p["tickers"].get("wide", []) == [t for t in picked if t in wset], p["tickers"]
         if p["tickers"].get("wide"):
             assert any(a == "--wide-pool=" + ",".join(p["tickers"]["wide"]) for a in p["args"]), "the rig is not told the outside-cap names"
@@ -310,7 +385,7 @@ def self_check() -> None:
     capall = [t for t in ledw["pool"]["tickers"] if t not in wset]
     ledc["runs"].append({"id": "cap-spent", "at": L.now(), "tickers": capall[:-100]})
     plancr, _ = build(A, ledc)
-    gotc = [t for p in plancr["passes"].values() for t in p["tickers"]["list"] + p["tickers"]["typed"]]
+    gotc = [t for p in plancr["passes"].values() for t in p["tickers"]["list"] + p["tickers"]["typed"] + p["tickers"].get("dateExtra", [])]
     reusedc = [t for p in plancr["passes"].values() for t in p["tickers"]["reused"]]
     assert set(capall[-100:]) <= set(gotc), "the never-used cap names did not all go first"
     assert set(reusedc) == set(gotc) - set(capall[-100:]) and not set(gotc) & wset, "a reused cap name went untagged"
@@ -338,21 +413,21 @@ def self_check() -> None:
     # the ones it reuses (and its ledger run too); a name used inside the window is never handed out
     old = "2026-01-01T00:00:00+00:00"
     ledr = L.empty()
-    ledr["pool"]["tickers"] = [f"R{i:04d}" for i in range(600)]
+    ledr["pool"]["tickers"] = [f"R{i:04d}" for i in range(700)]
     ledr["runs"] = [{"id": "pc/old", "at": old, "tickers": [f"R{i:04d}" for i in range(0, 300)]},
                     {"id": "pc/recent", "at": L.now(), "tickers": [f"R{i:04d}" for i in range(300, 400)]},
                     {"id": "pc/both", "at": old, "tickers": ["R0350"]}]
     A.sweep_id, A.reuse_after_days = "r1", 14.0
     planr, ledr2 = build(A, json.loads(json.dumps(ledr)))
-    allr = [t for p in planr["passes"].values() for t in p["tickers"]["list"] + p["tickers"]["typed"]]
+    allr = [t for p in planr["passes"].values() for t in p["tickers"]["list"] + p["tickers"]["typed"] + p["tickers"].get("dateExtra", [])]
     reused = [t for p in planr["passes"].values() for t in p["tickers"]["reused"]]
     nums = lambda ts: {int(t[1:]) for t in ts}  # noqa: E731
-    assert len(allr) == 475 and len(set(allr)) == 475
-    assert nums([t for t in allr if t not in reused]) == set(range(400, 600)), "the never-used names did not all go first"
-    assert len(reused) == 275 and nums(reused) <= set(range(0, 300)), "a reused name was not an old one"
+    assert len(allr) == 563 and len(set(allr)) == 563
+    assert nums([t for t in allr if t not in reused]) == set(range(400, 700)), "the never-used names did not all go first"
+    assert len(reused) == 263 and nums(reused) <= set(range(0, 300)), "a reused name was not an old one"
     assert not nums(allr) & set(range(300, 400)), "a name used inside the window was handed out"
     runs = {r["id"]: r for r in ledr2["runs"]}
-    assert sum(len(r.get("reused", [])) for r in runs.values()) == 275
+    assert sum(len(r.get("reused", [])) for r in runs.values()) == 263
     for p in planr["passes"].values():
         if p["tickers"]["reused"]:
             assert any(a == "--reused=" + ",".join(p["tickers"]["reused"]) for a in p["args"]), "the rig is not told which names are reused"
@@ -364,12 +439,30 @@ def self_check() -> None:
     except SystemExit as e:
         assert "REFUSED" in str(e)
     A.reuse_after_days = None
+    # (2026-11-28) a sweep on another account: its lanes sign in from that slot on, the same lanes otherwise
+    lb = lanes([{"name": f"p{i}", "kind": "arrows"} for i in range(5)], "browser", 2, 2, 3)
+    assert sorted({ln["slot"] for ln in lb}) == [3, 4] and len(lb) == 4, lb
+    assert {ln["slot"] for ln in lanes([{"name": "p", "kind": "arrows"}], "account", 1, 2, 2)} == {2}
     # account lanes: every pass once, spread over the accounts, one at a time per account
     A.sweep_id, A.isolate, A.accounts = "s4", "account", 3
     plan4, _ = build(A, json.loads(json.dumps(led)))
     flat = [n for ln in plan4["lanes"] for n in ln["passes"]]
     assert sorted(flat) == sorted(names) and len(plan4["lanes"]) == 3 and plan4["maxParallel"] == 3
-    print("plan self-check: ok (45 passes, 475 tickers, no ticker shared, exhaustion refused, never-used first, reuse only past the window, at most 2 browsers per account)")
+    # '.*' never runs an interaction pass; '^ACT-' runs all of them and nothing else, with their typed tickers
+    class Ac:
+        sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days, cpu_profile = "ac", "^ACT-", 0, "browser", 1, 8, False, None, ""
+    pac, _ = build(Ac, json.loads(json.dumps(led0)))
+    # cpu_profile=trace:i,j traces the interaction passes' actions instead of profiling them, and reaches no other pass
+    class At(Ac):
+        sweep_id, select, cpu_profile = "at", "^(ACT-wheel-D|COV-def-dd-typed)$", "trace:0,1"
+    pat, _ = build(At, json.loads(json.dumps(led0)))
+    assert "--act-trace=0,1" in pat["passes"]["ACT-wheel-D"]["args"], pat["passes"]["ACT-wheel-D"]["args"]
+    assert not any(x.startswith(("--cpuprofile", "--typed-profile", "--act-trace")) for x in pat["passes"]["COV-def-dd-typed"]["args"])
+    assert not any(x.startswith(("--cpuprofile", "--typed-profile")) for x in pat["passes"]["ACT-wheel-D"]["args"])
+    assert sorted(pac["passes"]) == sorted("ACT-" + a[0] for a in ACT_PASSES), sorted(pac["passes"])
+    assert any(x.startswith("--typed=") for x in pac["passes"]["ACT-search-D"]["args"]) and any(x.startswith("--fresh-list=") for x in pac["passes"]["ACT-pan-D"]["args"])
+    assert not any(n.startswith("ACT-") for n in plan["passes"]), "the default sweep ran an interaction pass"
+    print("plan self-check: ok (45 passes, 475 tickers + 88 dated spares, no ticker shared, exhaustion refused, never-used first, reuse only past the window, at most 2 browsers per account)")
 
 
 def main() -> int:
@@ -387,12 +480,13 @@ def main() -> int:
     ap.add_argument("--reuse-after-days", type=float, default=REUSE_AFTER_DAYS,
                     help="a ticker last used more than this many days ago is eligible again, after every never-used one (-1 = never)")
     ap.add_argument("--git-dir", default=None)
+    ap.add_argument("--account-base", type=int, default=1, help="the first bench account slot this sweep signs in as (1 = BENCH_EMAIL)")
     ap.add_argument("--pool", default="all", choices=list(POOLS), help="all = never-used first (default); cap = the cap universe only")
-    ap.add_argument("--cpu-profile", default="", help="switch indices to CPU-profile in every selected pass (e.g. 3,4,5); empty = none")
+    ap.add_argument("--cpu-profile", default="", help="switch indices to CPU-profile in every selected pass (e.g. 3,4,5); trace:i,j = a Chromium trace of those ACT actions instead; empty = none")
     ap.add_argument("--self-check", action="store_true")
     a = ap.parse_args()
     if a.cpu_profile and not CPU_PROFILE_RE.fullmatch(a.cpu_profile):
-        ap.error(f"--cpu-profile takes switch indices like 3,4,5 (at most {CPU_PROFILE_MAX}), not {a.cpu_profile!r}")
+        ap.error(f"--cpu-profile takes switch indices like 3,4,5 or trace:0,1 (at most {CPU_PROFILE_MAX}), not {a.cpu_profile!r}")
     if a.self_check:
         L.self_check()
         self_check()

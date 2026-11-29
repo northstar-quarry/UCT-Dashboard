@@ -41,7 +41,10 @@ const weekdays = (from, count) => {
 }
 // a stock that keeps outrunning SPX: its RS line makes a new 250-bar high on the newest bar (the default dot)
 const DAYS = weekdays('2023-01-02', 640)
-const chartOf = (n) => DAYS.slice(0, n).map((t, i) => { const c = 50 + i * 0.1 + Math.sin(i / 9); return { t, o: c - 0.1, h: c + 0.3, l: c - 0.3, c, v: 1000 } })
+// ⭐ (Q-FRED-DOTS100, 2026-11-29) the chart starts ONE session after the seed's first row, so its latch could have met an
+// earlier seed value (the start-latched case these rails hold); `startLatched.ratingLatchStartFree` serves the rating on
+// a chart that starts on or before the seed's first row (railed at the end of this file)
+const chartOf = (n, from = 1) => DAYS.slice(from, from + n).map((t, i) => { const c = 50 + i * 0.1 + Math.sin(i / 9); return { t, o: c - 0.1, h: c + 0.3, l: c - 0.3, c, v: 1000 } })
 // SPX's daily rows as `/api/bars/SPX?tf=D` serves them: keyed by the session's UTC midnight in unix SECONDS
 const SPX = DAYS.map((t, i) => { const c = 4000 + i * 0.5 + 20 * Math.cos(i / 13); return { t: Date.parse(`${t}T00:00:00Z`) / 1000, o: c, h: c + 1, l: c - 1, c, v: 1 } })
 const SEED_ROWS = DAYS.map((t, k) => ({ t, o: 0, h: 1000, l: 0, c: [190.9, 123.49, 75, 39.88, 12.98, 5, 2][Math.floor(k / 5) % 7], v: 0 }))
@@ -395,5 +398,63 @@ describe("the product path at the owner's preset: Fred RS's run half off the lis
     expect(p.live.filter(isStartFreeDot).length).toBeGreaterThan(20)
     expect(p.live.every(isStartFreeDot)).toBe(true)
     expect(p.startLatched.reason).toContain(START_FREE_OLDEST_DOTS_REASON)
+  })
+})
+
+
+// ─── ⭐⭐ (owner, 2026-11-29: Q-FRED-DOTS100, 15 of 41 random daily charts drew no rating) — THE LATCH IS THE LISTING RUN'S
+// WHEN THE CHART STARTS ON OR BEFORE THE SEED'S FIRST ROW ─────────────────────────────────────────────────────────────
+// Production's seed holds ~35 recent sessions; before its first row `request.seed` reads `na` (0, skipped by the latch), so
+// every daily chart longer than that meets the same 7 values in the same order a listing run meets.
+describe('the rating off the listing, on a chart that starts before the seed (Q-FRED-DOTS100)', () => {
+  const RECENT = 35
+  const recentSeed = DAYS.slice(-RECENT).map((t, k) => ({ t, o: 0, h: 1000, l: 0, c: [190.9, 123.49, 75, 39.88, 12.98, 5, 2][Math.floor(k / 5) % 7], v: 0 }))
+  const ctxRecent = (rows, over = {}) => ctxOf(rows, {
+    secondary: new Map([['SPX', { bars: SPX, status: 'available' }], [SEED, { bars: recentSeed, status: 'available' }]]), ...over })
+  const ratingTexts = (cols) => (runtimeObjectsOf(cols) || { live: [] }).live
+    .filter((o) => o.family === 'label' && o.props.style === 'label_center').map((o) => o.props.text)
+  const dots = (cols) => (runtimeObjectsOf(cols) || { live: [] }).live
+    .filter((o) => o.family === 'label' && /circle$/.test(String(o.props.style))).map((o) => [o.createdBar, o.props.y])
+
+  it('SERVED: both rating labels drawn off the listing, the same text and place as the listing run', () => {
+    const rows = chartOf(N, DAYS.length - N)                          // ends on the seed's newest row, starts long before it
+    const off = computeRuntimeColumns(runDef(), rows, ctxRecent(rows, { runtimeInputs: OWNER }), { now: () => 0 })
+    resetRuntimeSessions()
+    const on = computeRuntimeColumns(runDef(), rows, ctxRecent(rows, { runtimeInputs: OWNER, historyFromListing: true }), { now: () => 0 })
+    const texts = ratingTexts(off)
+    expect(texts).toHaveLength(2)
+    expect(texts[0]).toBe(FRED_RS_HEADING_TEXT)
+    expect(texts[1]).toMatch(/^\n\n {7}\d{1,2}$/)                     // a number: the latch filled
+    expect(texts).toEqual(ratingTexts(on))
+    const lab = (cols) => runtimeObjectsOf(cols).live.filter((o) => o.props.style === 'label_center').map((o) => [o.createdBar, o.props.y])
+    expect(lab(off)).toEqual(lab(on))
+    expect(dots(off).length).toBeGreaterThan(0)
+  })
+
+  it('⭐ TWO STARTS, ONE RATING: charts starting 0 / 40 / 90 sessions later all print the same number', () => {
+    const at = (from) => {
+      const rows = chartOf(DAYS.length - from, from)
+      resetRuntimeSessions()
+      return ratingTexts(computeRuntimeColumns(runDef(), rows, ctxRecent(rows, { runtimeInputs: OWNER }), { now: () => 0 }))
+    }
+    const a = at(0)
+    expect(a).toHaveLength(2)
+    expect(at(40)).toEqual(a)
+    expect(at(90)).toEqual(a)
+  })
+
+  it('⛔ CONTROL: a chart that starts AFTER the seed\'s first row keeps the rating withheld by name', () => {
+    const rows = chartOf(N, 1)                                         // the fixture's long seed starts at DAYS[0]
+    const cols = computeRuntimeColumns(runDef(), rows, ctxOf(rows, { runtimeInputs: OWNER }), { now: () => 0 })
+    expect(ratingTexts(cols)).toEqual([])
+    expect(runtimeObjectsOf(cols).startLatched.guard).toBe(RUNTIME_START_LATCHED_GUARD)
+  })
+
+  it('⛔ CONTROL: no seed in the run\'s supply (nothing to prove the latch with): withheld, fail closed', () => {
+    const rows = chartOf(N, DAYS.length - N)
+    const noSeed = ctxOf(rows, { runtimeInputs: OWNER, secondary: new Map([['SPX', { bars: SPX, status: 'available' }]]) })
+    let cols = null
+    try { cols = computeRuntimeColumns(runDef(), rows, noSeed, { now: () => 0 }) } catch { cols = null }
+    if (cols) expect(ratingTexts(cols)).toEqual([])
   })
 })

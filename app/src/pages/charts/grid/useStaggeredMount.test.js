@@ -108,6 +108,35 @@ describe('useStaggeredMount', () => {
     expect(result.current.mountedIds.size).toBe(4)
   })
 
+  // ⭐ (2026-11-29, /charts first open) the board's widgets arrive AFTER the hook's first render (the layout is read from
+  // the member's preferences): that first population is the seed, admitted together up to the cap, exactly as ids known
+  // at the first render are. Paced, the second chart of a two-chart board mounted 300 ms after the first on every open
+  // (rig ACT-open-m1, a stack-logging build: chart 1 created at 950-1093 ms, chart 2 at 1305-1609).
+  it('the first population after an empty start is seeded together up to the cap, unpaced', () => {
+    vi.useFakeTimers()
+    const { result, rerender } = renderHook(({ list }) => useStaggeredMount(list, { limit: 3, slotTimeoutMs: 5000, minAdmitIntervalMs: 300 }), { initialProps: { list: [] } })
+    expect(result.current.mountedIds.size).toBe(0)
+    rerender({ list: ids(5) })
+    expect([...result.current.mountedIds]).toEqual(['c0', 'c1', 'c2'])   // no timer advanced
+    // the rest still waits for a slot AND the minimum interval
+    act(() => { for (const id of ['c0', 'c1', 'c2']) result.current.release(id) })
+    expect(result.current.mountedIds.size).toBe(3)
+    act(() => { vi.advanceTimersByTime(300) })
+    expect(result.current.mountedIds.size).toBe(4)
+  })
+
+  it('CONTROL: a later population (a layout switch, a return from hidden) is still paced', () => {
+    vi.useFakeTimers()
+    const { result, rerender } = renderHook(({ list }) => useStaggeredMount(list, { limit: 3, slotTimeoutMs: 5000, minAdmitIntervalMs: 300 }), { initialProps: { list: [] } })
+    rerender({ list: ['a0'] })
+    act(() => result.current.release('a0'))
+    rerender({ list: [] })
+    rerender({ list: ids(3) })
+    expect(result.current.mountedIds.size).toBe(0)    // the seed is spent: paced, the first comes at the interval
+    act(() => { vi.advanceTimersByTime(300) })
+    expect(result.current.mountedIds.size).toBe(1)
+  })
+
   it('CONTROL: with no minimum interval a release admits at once', () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useStaggeredMount(ids(4), { limit: 3, slotTimeoutMs: 5000 }))

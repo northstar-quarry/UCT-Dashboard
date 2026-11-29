@@ -22,11 +22,13 @@ export default function useStaggeredMount(ids, { limit = 3, slotTimeoutMs = 5000
   const timersRef = useRef(new Map())
   const lastAdmitRef = useRef(0)     // when the last admission (or the seeded batch) happened
   const paceTimerRef = useRef(null)  // the one pending paced admission
+  const seededRef = useRef(false)    // the first batch (up to `limit`, together) has been admitted
   if (mountedRef.current === null) {
     mountedRef.current = new Set(ids.slice(0, limit))
     pendingRef.current = new Set(ids.slice(0, limit))
     queueRef.current = ids.slice(limit)
     lastAdmitRef.current = Date.now()
+    seededRef.current = ids.length > 0
   }
 
   const releaseRef = useRef(null)
@@ -115,6 +117,22 @@ export default function useStaggeredMount(ids, { limit = 3, slotTimeoutMs = 5000
     queueRef.current = queueRef.current.filter(id => idsSet.has(id))
     for (const id of ids) {
       if (!queuedOrMounted.has(id)) queueRef.current.push(id)
+    }
+    // ⭐ (2026-11-29, /charts first open) THE FIRST POPULATION IS THE SEED. The board's widgets arrive after the first
+    // render (its layout is read from the member's preferences), so the hook starts empty and this is where its first
+    // ids land: admitted together up to `limit`, exactly as ids known at the first render are (the cap alone bounds the
+    // first loads). Paced, the second chart of a board mounted `minAdmitIntervalMs` after the first on every open. Once
+    // per hook life: a later population (a layout switch, a return from hidden) keeps the pacing.
+    if (!seededRef.current && queueRef.current.length > 0) {
+      seededRef.current = true
+      while (pendingRef.current.size < limit && queueRef.current.length > 0) {
+        const id = queueRef.current.shift()
+        if (mountedRef.current.has(id)) continue
+        mountedRef.current.add(id)
+        pendingRef.current.add(id)
+        armTimer(id)
+      }
+      lastAdmitRef.current = Date.now()
     }
     admit()
     setMountedIds(new Set(mountedRef.current))

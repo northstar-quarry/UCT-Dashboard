@@ -1231,6 +1231,45 @@ def screener_saved_delete(sid: int, user=Depends(require_paid)):
     return {"deleted": True}
 
 
+class AsOfIn(BaseModel):
+    spec: dict
+    date: str
+
+
+@router.get("/api/screener/asof/info")
+def screener_asof_info(_user=Depends(require_paid)):
+    """The past-day scan's date range and the criteria a past day can answer (asof_scan)."""
+    from api.services.screener import asof_scan
+    return asof_scan.history_info()
+
+
+@router.post("/api/screener/asof")
+def screener_asof_submit(body: AsOfIn, user=Depends(require_paid)):
+    """Run a scan as of a past session: a read of the history archive (asof_scan), answered at once."""
+    from api.services.screener import asof_scan
+    try:
+        asof_scan.ymd_int(body.date)
+        return asof_scan.submit(user["id"], body.spec, body.date)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+@router.get("/api/screener/community-screens")
+def screener_community_screens(user=Depends(require_paid)):
+    """The Scanner widget's Community tab: every public saved screen (spec + name + owner's
+    display name). `mine` marks the reader's own, so the widget can offer edit vs copy."""
+    scr_saved.init()
+    uid = user["id"]
+    out = []
+    for rec in scr_saved.list_public():
+        owner = rec.pop("owner_id", None)
+        rec["mine"] = owner == uid
+        out.append(rec)
+    return {"screens": out}
+
+
 @router.get("/api/screener/shared/{share_token}")
 def screener_shared(share_token: str):
     """✋ PUBLIC BY DESIGN — the token IS the credential. See the module docstring:

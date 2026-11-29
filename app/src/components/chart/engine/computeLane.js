@@ -10,6 +10,7 @@
 //   'runtime' — the per-bar Pine VM (`runtime/runtimeColumns.js`)
 //   'server'  — columns the server computes and the chart fetches (`serverCompute.js`)
 //   'ast'     — the host / formula lane, `interpret` over trees (`astColumns.js`)
+//   'script'  — a member's JavaScript in the QuickJS sandbox (`scriptColumns.js`, 2026-11-29)
 //   'native'  — a repo-authored JavaScript compute (`nativeRegistry.NATIVE_COMPUTE`); also every
 //               definition that names no kind, as `computeFor` has always treated one (its native
 //               lookup then throws, loudly, for a `compute.fn` it does not know)
@@ -22,6 +23,7 @@ export const COMPUTE_LANE = Object.freeze({
   RUNTIME: 'runtime',
   SERVER: 'server',
   AST: 'ast',
+  SCRIPT: 'script',
   NATIVE: 'native',
 })
 
@@ -31,5 +33,6 @@ export function computeLaneOf(def) {
   if (kind === COMPUTE_LANE.RUNTIME) return COMPUTE_LANE.RUNTIME
   if (kind === COMPUTE_LANE.SERVER) return COMPUTE_LANE.SERVER
   if (kind === COMPUTE_LANE.AST) return COMPUTE_LANE.AST
+  if (kind === COMPUTE_LANE.SCRIPT) return COMPUTE_LANE.SCRIPT
   return COMPUTE_LANE.NATIVE
 }
