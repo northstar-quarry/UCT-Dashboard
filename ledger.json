@@ -14620,6 +14620,26 @@
     "FOXX",
     "HOWL"
    ]
+  },
+  {
+   "id": "cloud/46207731100-1/COV-zo-tc-arrows",
+   "at": "2026-11-29T00:57:10+00:00",
+   "source": "cloud",
+   "tickers": [
+    "POAS",
+    "ACRE",
+    "CTAA",
+    "LEN-B",
+    "PSQL",
+    "FEBO",
+    "INSG",
+    "NIU",
+    "GLE",
+    "ADRX",
+    "MOVE",
+    "FMST",
+    "COCP"
+   ]
   }
  ]
 }
