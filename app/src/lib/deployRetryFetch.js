@@ -1,7 +1,8 @@
 // ⭐ The SPA's quiet ride-through of a web deploy (2026-11-28). web has a Railway volume, so the old container stops
 // before the new one serves: 33-63 s of 502s per deploy (measured over 8 deploys, Railway HTTP logs). The site Worker
 // (edge/site-edge-router) retries at the edge; this is the in-app layer under it, for when the Worker is not deployed
-// or has spent its budget. Installed FIRST (main.jsx), so bootFetch's /api/auth/me goes through it too.
+// or has spent its budget. Loaded AFTER the page's load event (main.jsx, like perfBeacon), so it adds no first-open
+// bytes; boot's own requests are covered by the edge and AuthContext's transient state.
 //
 // What it does, for SAME-ORIGIN GET / HEAD only:
 //   * a 502 / 503 answer is ridden out for up to DEPLOY_BUDGET_MS; a network failure (TypeError) for only
@@ -36,6 +37,10 @@ const BARS_PATHS = ['/api/bars', '/api/hist/', '/api/seed/']
 export function shouldRetryResponse(resp) {
   if (!resp || !RETRY_STATUS.has(resp.status)) return false
   const h = resp.headers
+  // ⭐ ONLY A GATEWAY'S failure (review of #3169, F2): the app answers 502/503 on purpose in ~200 places (broker_sync,
+  // note_sync, notebook AI, voice, "not ready yet" reads) and stamps every answer X-UCT-App: 1
+  // (api/app_response_stamp.py). A stamped 502/503 is the app's answer: never ridden, and it never starts a probe.
+  if (h && h.get && h.get('x-uct-app')) return false
   if (h && h.get && h.get('x-site-edge-retry')) return false
   if (resp.status === 503 && h && (h.get('retry-after') || h.get('x-bars-shed'))) return false
   return true
@@ -98,6 +103,20 @@ function waitFor(ms, signal, sleep, offline) {
   })
 }
 
+/** Wait for the page's probe, but no longer than the waiter's own signal: an aborted waiter (a superseded search, an
+ *  unmounted read) rejects AbortError at once and never sends. */
+function waitForProbe(p, signal) {
+  const aborted = () => new DOMException('Aborted', 'AbortError')
+  if (signal && signal.aborted) return Promise.reject(aborted())
+  if (!signal) return p.catch(() => {})
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(aborted())
+    signal.addEventListener('abort', onAbort, { once: true })
+    p.catch(() => {}).then(() => { signal.removeEventListener('abort', onAbort); resolve() })   // an abort that lands
+    // after the probe ends needs no check here: fetch() itself refuses an aborted signal without sending
+  })
+}
+
 export function makeRetryFetch(baseFetch, {
   origin, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now(), random = Math.random,
   deployBudgetMs = DEPLOY_BUDGET_MS, networkBudgetMs = NETWORK_BUDGET_MS, maxAttempts = MAX_ATTEMPTS,
@@ -146,7 +165,7 @@ export function makeRetryFetch(baseFetch, {
     const send = () => baseFetch(sendInput, sendInit)
     if (!isRetryable(facts, origin)) return send()
     if (probe) {                                       // the page is riding out a failure: wait for the probe
-      await probe.catch(() => {})
+      await waitForProbe(probe, facts.signal)
       return send()
     }
     let resp = null
@@ -162,7 +181,7 @@ export function makeRetryFetch(baseFetch, {
       return resp
     }
     if (probe) {                                       // someone else became the probe meanwhile: wait, then once more
-      await probe.catch(() => {})
+      await waitForProbe(probe, facts.signal)
       return send()
     }
     let release

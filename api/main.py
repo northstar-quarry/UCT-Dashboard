@@ -12223,6 +12223,10 @@ app.add_middleware(_BreadthTiming)
 # untouched, so a stream is never buffered. Kill switch REQUEST_TIMING_ENABLED=0. See the module.
 from api.services.request_timing import RequestTimingMiddleware as _RequestTiming  # noqa: E402
 app.add_middleware(_RequestTiming)
+# Every answer carries X-UCT-App: 1, so the deploy ride-throughs (SPA + site Worker) can tell the app's own 502/503
+# from Railway's / the front door's gateway failure and retry only the latter (api/app_response_stamp.py).
+from api.app_response_stamp import AppResponseStamp as _AppResponseStamp  # noqa: E402
+app.add_middleware(_AppResponseStamp)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 

@@ -182,6 +182,45 @@ describe('deployRetryFetch', () => {
     expect('deployRetry' in s2.calls[0][1]).toBe(false)
   })
 
+  it('an APP-stamped 502 / 503 (X-UCT-App) is not retried and starts no probe: another GET meanwhile is not held', async () => {
+    for (const status of [502, 503]) {
+      const log = []
+      const base = vi.fn(async (u) => {
+        log.push(u)
+        if (u === '/api/broker/sync') return res(status, { 'X-UCT-App': '1' })
+        return res(200)
+      })
+      const f = makeRetryFetch(base, { origin: ORIGIN, ...clock() })
+      const [a, b] = await Promise.all([f('/api/broker/sync'), f('/api/watchlists')])
+      expect(a.status).toBe(status)
+      expect(b.status).toBe(200)
+      expect(log.filter((u) => u === '/api/broker/sync').length).toBe(1)
+      expect(log.filter((u) => u === '/api/watchlists').length).toBe(1)
+    }
+  })
+
+  it('an aborted WAITER rejects AbortError at once and never sends', async () => {
+    let up = false
+    const log = []
+    const base = vi.fn(async (u) => { log.push(u); return up ? res(200) : res(502) })
+    let release
+    const gate = new Promise((r) => { release = r })
+    let first = true
+    const sleep = async () => { if (first) { first = false; await gate } up = true }
+    const f = makeRetryFetch(base, { origin: ORIGIN, sleep, now: () => 0, random: () => 0 })
+    const pa = f('/api/a')
+    await new Promise((r) => setTimeout(r, 0))
+    await new Promise((r) => setTimeout(r, 0))
+    const ac = new AbortController()
+    const pb = f('/api/b', { signal: ac.signal })     // waits on the probe
+    await new Promise((r) => setTimeout(r, 0))
+    ac.abort()
+    await expect(pb).rejects.toMatchObject({ name: 'AbortError' })
+    release()
+    expect((await pa).status).toBe(200)
+    expect(log.filter((u) => u === '/api/b').length).toBe(0)
+  })
+
   it('NOT retried: app 4xx / 500 answers', async () => {
     for (const s of [401, 404, 429, 500]) {
       const { base, calls } = scripted(s, res(200))
