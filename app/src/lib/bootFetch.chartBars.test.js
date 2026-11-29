@@ -45,3 +45,18 @@ describe('only for the member the boot /me names', () => {
   })
 })
 
+describe('the no-mark /charts path (#3255) starts them too, behind the same member check', () => {
+  afterEach(() => { __resetBootFetchForTests(); started.length = 0 })
+  const noMark = { getItem: () => null, setItem() {}, removeItem() {} }
+  it('/charts without the mark: the member /me names gets them', async () => {
+    startBootFetches({ fetchImpl: (u) => Promise.resolve(u === PREFS_URL ? response() : u === ME_URL ? me('A') : { ok: true }), storage: noMark, path: '/charts' })
+    await flush()
+    expect(started).toEqual([[body, { user: 'A' }]])
+  })
+  it('/charts without the mark, signed out: nothing', async () => {
+    startBootFetches({ fetchImpl: (u) => Promise.resolve(u === PREFS_URL ? { ok: false, status: 401 } : u === ME_URL ? me(null) : { ok: true }), storage: noMark, path: '/charts' })
+    await flush()
+    expect(started).toEqual([])
+  })
+})
+
