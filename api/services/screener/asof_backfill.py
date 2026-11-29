@@ -1,0 +1,277 @@
+"""Fill the screener's history archive (asof_archive) for past sessions — the worker's job, run by hand.
+
+    python -m api.services.screener.asof_backfill --since 2016-01-04 [--until 2026-11-26]
+           [--workers 12] [--block 10] [--max-sessions N] [--force] [--dry-run] [--no-upload]
+
+Newest sessions first, resumable (a session already in either index is skipped unless --force), one
+block of sessions at a time. For each session every screener-universe ticker gets:
+  • the nightly build's bar-derived row (`snapshot_builder.build_row` on bars cut at the session — the
+    same builder tonight's row comes from; asof_scan._w_ticker_block);
+  • POINT-IN-TIME FUNDAMENTALS from the SEC filings store, as public at that day's close
+    (`fundamentals_pit`: `fund_trends.stock_trends` for the eight trend columns, `in_force` for EPS and
+    sales growth, margins, returns, shares; market cap / P/E / P/S from that day's close);
+  • RS RATINGS ranked across every stock that traded that day (`rs_history.compute_ratings`, the nightly
+    rating's own function, over windows ending at the session).
+
+⛔ Not on the web pod (its memory runs near the limit): this runs on the worker, which holds its own
+bars.db, and ships each session to R2, where the web reads it. The web joins sector / industry / name
+(today's classification) at query time.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import logging
+import multiprocessing
+import os
+import time
+from concurrent.futures import ProcessPoolExecutor
+
+from . import asof_archive, asof_scan
+
+log = logging.getLogger(__name__)
+
+#: SEC-store series the fundamentals pass reads (besides fund_trends' own).
+FUND_SERIES = ("eps_growth_yoy_q", "revenue_growth_yoy_q", "gross_margin_ttm", "operating_margin_ttm",
+               "net_margin_ttm", "roe_ttm", "roa_ttm", "shares_outstanding", "eps_diluted_ttm", "revenue_ttm")
+#: in_force series → screener column
+FUND_COLUMNS = {"eps_growth_yoy_q": "eps_growth", "revenue_growth_yoy_q": "rev_growth",
+                "gross_margin_ttm": "gross_margin", "operating_margin_ttm": "op_margin",
+                "net_margin_ttm": "net_margin", "roe_ttm": "roe", "roa_ttm": "roa",
+                "shares_outstanding": "shares_outstanding"}
+#: rs_history rating keys → screener columns
+RS_COLUMNS = {"ibd": "rs_rating_ibd", "m1": "rs_rating_1m", "m3": "rs_rating_3m", "m6": "rs_rating_6m",
+              "m9": "rs_rating_9m", "m12": "rs_rating_12m", "score": "rs_rating_score"}
+RS_CHG = (("rs_rating_chg_5", 5), ("rs_rating_chg_20", 20))
+
+
+# ── worker-side steps ────────────────────────────────────────────────────────
+
+def _w_fund_metrics(tickers: list) -> dict:
+    """{TICKER: {series: points}} for the series the passes read, from the SEC store (one artifact read each)."""
+    from . import fund_trends
+    want = set(FUND_SERIES) | set(fund_trends.SERIES_NEEDED)
+    out = {}
+    try:
+        read, close, _tag = fund_trends.artifact_reader()
+    except Exception:                                                  # noqa: BLE001
+        log.warning("[asof-backfill] fundamentals store unavailable", exc_info=True)
+        return out
+    try:
+        for t in tickers:
+            try:
+                art, _found = read(t)
+            except Exception:                                          # noqa: BLE001
+                continue
+            m = (art or {}).get("metrics") or {}
+            keep = {k: v for k, v in m.items() if k in want and v}
+            if keep:
+                out[t] = keep
+    finally:
+        try:
+            close()
+        except Exception:                                              # noqa: BLE001
+            pass
+    return out
+
+
+def fund_columns(metrics: dict, price, session: int) -> dict:
+    """The point-in-time fundamentals columns for one ticker at one session (absent when unknown)."""
+    from . import fund_trends
+    from api.services import group_stats_calc
+    from api.services.fundamentals_pit import asof
+    if not metrics:
+        return {}
+    day = datetime.date(session // 10000, session // 100 % 100, session % 100)
+    ref_ts = asof.close_utc(day).timestamp()
+    out = {}
+    try:
+        out.update(fund_trends.stock_trends(metrics, ref_ts, day))
+    except Exception:                                                  # noqa: BLE001
+        pass
+    vals = {}
+    for series in FUND_SERIES:
+        try:
+            vals[series] = group_stats_calc.in_force(metrics.get(series), ref_ts, day)
+        except Exception:                                              # noqa: BLE001
+            vals[series] = None
+    for series, col in FUND_COLUMNS.items():
+        if vals.get(series) is not None:
+            out[col] = vals[series]
+    px = float(price) if price else None
+    sh = vals.get("shares_outstanding")
+    if px and sh and sh > 0:
+        mcap = px * sh
+        out["market_cap"] = mcap
+        rev = vals.get("revenue_ttm")
+        if rev and rev > 0:
+            out["ps"] = round(mcap / rev, 4)
+    eps = vals.get("eps_diluted_ttm")
+    if px and eps and eps > 0:
+        out["pe_ttm"] = round(px / eps, 4)
+    return out
+
+
+def _w_chunk(tickers: list, sessions: list, statics: dict, fund: dict) -> dict:
+    """{session: {TICKER: row}}: the bar-derived rows plus the point-in-time fundamentals."""
+    rows = asof_scan._w_ticker_block(tickers, sessions, statics)
+    for s, by_t in rows.items():
+        for t, r in by_t.items():
+            r.update(fund_columns(fund.get(t), r.get("price"), s))
+    return rows
+
+
+def _w_rs_series(tickers: list, end_ymd: int, depth: int) -> dict:
+    """{TICKER: (ts_list, closes)} for the RS pass: one indexed read per ticker."""
+    from . import rs_history
+    out = {}
+    for t in tickers:
+        try:
+            ts_list, closes = rs_history.closes_from_rows(rs_history.default_bars_reader(t, depth, end_ymd))
+        except Exception:                                              # noqa: BLE001
+            continue
+        if ts_list:
+            out[t] = (ts_list, closes)
+    return out
+
+
+# ── main-process steps ───────────────────────────────────────────────────────
+
+def ratings_at(series: dict, etfs: set, session: int) -> dict:
+    """{TICKER: ratings} for one session: the nightly rating's own window and function."""
+    from . import rs_history
+    closes_by_ticker, suspects = {}, set()
+    for t, (ts_list, closes) in series.items():
+        b = rs_history._window_bounds(ts_list, int(session), closes)
+        if b is None:
+            continue
+        win = closes[b[0]:b[1]]
+        if rs_history.window_split_suspect(ts_list[b[0]:b[1]], win, None):
+            suspects.add(str(t).upper())
+        closes_by_ticker[t] = win
+    return rs_history.compute_ratings(closes_by_ticker, etfs, suspects=suspects)
+
+
+def rs_columns_for(ticker: str, session: int, ratings: dict, calendar: list, rank_from_ibd: bool) -> dict:
+    r = (ratings.get(session) or {}).get(ticker) or {}
+    if not r.get("bars"):
+        return {}
+    out = {col: r.get(k) for k, col in RS_COLUMNS.items() if r.get(k) is not None}
+    i = calendar.index(session) if session in calendar else None
+    for col, back in RS_CHG:
+        if i is not None and i - back >= 0 and r.get("ibd") is not None:
+            prev = (ratings.get(calendar[i - back]) or {}).get(ticker) or {}
+            if prev.get("ibd") is not None:
+                out[col] = r["ibd"] - prev["ibd"]
+    if rank_from_ibd and r.get("ibd") is not None:
+        out["rs_rank"] = r["ibd"]
+    return out
+
+
+def _chunks(seq, n):
+    return [seq[i:i + n] for i in range(0, len(seq), n)]
+
+
+def run(since: int, until: int | None, *, workers: int, block: int, max_sessions: int | None,
+        force: bool, dry_run: bool, upload: bool, rank_from_ibd: bool) -> dict:
+    from api.services import bars_sqlite
+    from . import rs_history, screener_universe
+    t_start = time.time()
+    end = int(until) if until else asof_scan.latest_session()
+    calendar = [int(r[0]) for r in bars_sqlite._conn().execute(
+        "SELECT ts FROM ohlcv WHERE ticker='SPY' AND tf='D' AND ts>=? AND ts<=? ORDER BY ts",
+        (int(since) - 20000, end)).fetchall()]          # a year and more before `since`, for RS changes
+    wanted = [s for s in calendar if s >= int(since)]
+    done = set()
+    if not force:
+        for src in ("backfill", "nightly"):
+            done.update(int(k) for k in asof_archive.read_index(src))
+    todo = [s for s in reversed(wanted) if s not in done]          # newest first
+    if max_sessions:
+        todo = todo[:max_sessions]
+    receipt = {"since": since, "until": end, "sessions_wanted": len(wanted), "already": len(done & set(wanted)),
+               "todo": len(todo), "written": 0, "rows": 0, "dry_run": dry_run}
+    if not todo:
+        return receipt
+    universe = sorted(set(screener_universe.symbols()))
+    types = screener_universe.types() or {}
+    statics = {t: {"security_type": types.get(t), "is_etf": (types.get(t) == "ETF") if types.get(t) else None}
+               for t in universe}
+    etfs = set(rs_history.default_etf_tickers())
+    rs_targets = sorted({t for t in rs_history.ranking_universe()} | etfs)
+    log.info("[asof-backfill] %d sessions to fill (%s → %s), universe %d, RS population %d, %d workers",
+             len(todo), todo[0], todo[-1], len(universe), len(rs_targets), workers)
+    pool = ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"))
+    idx = asof_archive.read_index("backfill")
+    try:
+        fund = {}
+        for part in pool.map(_w_fund_metrics, _chunks(universe, 120)):
+            fund.update(part)
+        log.info("[asof-backfill] fundamentals read for %d of %d tickers", len(fund), len(universe))
+        for blk in _chunks(todo, block):
+            t0 = time.time()
+            sessions = sorted(blk)
+            # RS: windows ending at each session of the block, plus 20 sessions earlier for the changes
+            first_i = calendar.index(sessions[0])
+            rs_sessions = calendar[max(0, first_i - 20):calendar.index(sessions[-1]) + 1]
+            depth = rs_history.READ_BARS + len(rs_sessions) + 30
+            series = {}
+            for part in pool.map(_w_rs_series, _chunks(rs_targets, 400), [sessions[-1]] * len(_chunks(rs_targets, 400)),
+                                 [depth] * len(_chunks(rs_targets, 400))):
+                series.update(part)
+            ratings = {s: ratings_at(series, etfs, s) for s in rs_sessions}
+            del series
+            # rows: bars + fundamentals
+            by_session = {s: {} for s in sessions}
+            chunks = _chunks(universe, 60)
+            futs = [pool.submit(_w_chunk, ch, sessions, {t: statics[t] for t in ch}, {t: fund[t] for t in ch if t in fund})
+                    for ch in chunks]
+            for f in futs:
+                for s, rows in f.result().items():
+                    by_session[s].update(rows)
+            for s in sessions:
+                rows = by_session[s]
+                for t, r in rows.items():
+                    r.update(rs_columns_for(t, s, ratings, calendar, rank_from_ibd))
+                receipt["rows"] += len(rows)
+                if dry_run or not rows:
+                    continue
+                out = asof_archive.publish(s, rows, "backfill", upload=upload)
+                idx[str(s)] = {"cols": out["cols"], "n": out["n"], "at": time.time()}
+                receipt["written"] += 1
+            if not dry_run:
+                asof_archive.write_index("backfill", idx, upload=upload)
+            log.info("[asof-backfill] block %s..%s: %d sessions in %.0fs (%d written so far, %.0f min elapsed)",
+                     sessions[0], sessions[-1], len(sessions), time.time() - t0, receipt["written"], (time.time() - t_start) / 60)
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
+    receipt["minutes"] = round((time.time() - t_start) / 60, 1)
+    return receipt
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Fill the screener history archive for past sessions (newest first).")
+    ap.add_argument("--since", required=True, help="first session, YYYY-MM-DD")
+    ap.add_argument("--until", default=None, help="last session, YYYY-MM-DD (default: the newest bar)")
+    ap.add_argument("--workers", type=int, default=max(1, min(12, (os.cpu_count() or 2) - 2)))
+    ap.add_argument("--block", type=int, default=10, help="sessions built together")
+    ap.add_argument("--max-sessions", type=int, default=None)
+    ap.add_argument("--force", action="store_true", help="rebuild sessions already archived")
+    ap.add_argument("--dry-run", action="store_true", help="build, write nothing")
+    ap.add_argument("--no-upload", action="store_true", help="write locally only")
+    ap.add_argument("--rs-rank-from-ibd", default=os.environ.get("RS_RANK_IBD_ENABLED", "0"),
+                    help="1: rs_rank = the IBD-style rating (as the site does with RS_RANK_IBD_ENABLED=1)")
+    a = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    for noisy in ("api.services.screener.snapshot_builder", "api.services.bars_fetch"):
+        logging.getLogger(noisy).setLevel(logging.ERROR)
+    rec = run(asof_scan.ymd_int(a.since), asof_scan.ymd_int(a.until) if a.until else None,
+              workers=a.workers, block=a.block, max_sessions=a.max_sessions, force=a.force,
+              dry_run=a.dry_run, upload=not a.no_upload, rank_from_ibd=str(a.rs_rank_from_ibd) == "1")
+    print(json.dumps(rec))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

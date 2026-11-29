@@ -1,0 +1,199 @@
+"""A scan as of a past session (screener/asof_scan.py, owner 11-28).
+
+  A1 a past day filters with the screener's OWN WHERE (same operators, field-vs-field, bool, sort)
+  A2 a criterion with no history is refused BY NAME, never answered with today's value
+  A3 dates: a text date parses, junk is refused, the earliest bound holds
+  A4 the row builder reads bars CUT OFF at the session (no look-ahead) and drops a ticker that did not
+     trade that day; today-stamped columns never ride along
+  A5 public community screens hide the share token and name the owner by display name only
+  A6 the archive file round-trips (numbers, text, missing values) and reads one column at a time
+  A7 a past-day scan reads the archive: the session before a holiday, today's statics joined, forward returns
+     from later archived sessions, and a criterion the session lacks refused by name
+  A8 point-in-time fundamentals use only what was public by that day's close; RS changes look back by sessions
+"""
+import importlib
+
+import pytest
+
+from api.services.screener import asof_scan
+
+
+ROWS = {
+    "AAA": {"adr_pct": 5.0, "adr_pct_1w": 3.0, "above_50sma": 1, "dollar_vol_30d": 5e7, "close_cv_pct": 1.0, "price": 10.0},
+    "BBB": {"adr_pct": 5.0, "adr_pct_1w": 6.0, "above_50sma": 1, "dollar_vol_30d": 5e7, "close_cv_pct": 0.5, "price": 20.0},
+    "CCC": {"adr_pct": 2.0, "adr_pct_1w": 1.0, "above_50sma": 1, "dollar_vol_30d": 5e7, "close_cv_pct": 0.2, "price": 30.0},
+    "DDD": {"adr_pct": 6.0, "adr_pct_1w": 2.0, "above_50sma": 0, "dollar_vol_30d": 5e7, "close_cv_pct": 0.1, "price": 40.0},
+    "EEE": {"adr_pct": 7.0, "adr_pct_1w": 2.0, "above_50sma": 1, "dollar_vol_30d": 1e6, "close_cv_pct": 0.3, "price": 50.0},
+    "FFF": {"adr_pct": 4.5, "adr_pct_1w": 1.0, "above_50sma": 1, "dollar_vol_30d": 9e7, "close_cv_pct": 0.4, "price": 60.0},
+}
+
+
+def test_a1_the_screeners_own_where_over_rebuilt_rows():
+    spec = {"filters": [
+        {"key": "adr_pct", "op": "gte", "min": 4},
+        {"key": "above_50sma", "op": "eq", "value": 1},
+        {"key": "dollar_vol_30d", "op": "gte", "min": 20_000_000},
+        {"key": "adr_pct_1w", "op": "lt_col", "other": "adr_pct"},
+    ], "sort": {"key": "close_cv_pct", "dir": "asc"}}
+    out = asof_scan.evaluate(spec, ROWS)
+    # BBB fails field-vs-field, CCC the ADR floor, DDD the 50-day, EEE the dollar volume
+    assert out == ["FFF", "AAA"]
+
+
+def test_a1_no_filters_is_every_row():
+    out = asof_scan.evaluate({"filters": []}, ROWS)
+    assert sorted(out) == sorted(ROWS)
+
+
+def test_a2_refused_by_name():
+    cols = {"adr_pct", "adr_pct_1w", "above_50sma"}
+    got = asof_scan.refusals({"filters": [
+        {"key": "adr_pct", "op": "gte", "min": 4},
+        {"key": "rs_rank", "op": "gte", "min": 90},
+        {"key": "adr_pct_1w", "op": "lt_col", "other": "dollar_vol_30d"},
+        {"key": "list", "op": "in", "values": ["user:1"]},
+    ], "rank": {"criteria": [{"key": "uct_composite"}]}}, cols)
+    keys = [r["key"] for r in got]
+    assert keys == ["rank", "rs_rank", "adr_pct_1w", "list"]
+    assert all(r["reason"] for r in got)
+    assert asof_scan.refusals({"filters": [{"key": "adr_pct", "op": "gte", "min": 4}]}, cols) == []
+
+
+def test_a3_dates():
+    assert asof_scan.ymd_int("2024-11-28") == 20241128
+    assert asof_scan.ymd_int(20241128) == 20241128
+    assert asof_scan.ymd_text(20241127) == "2024-11-27"
+    for bad in ("", "2024-13-01", "yesterday", "2024-02-30"):
+        with pytest.raises(ValueError):
+            asof_scan.ymd_int(bad)
+    with pytest.raises(ValueError):
+        asof_scan.run({"filters": []}, "1999-01-04")
+
+
+def _bars(n_days, start=20240101):
+    import datetime
+    d = datetime.date(start // 10000, start // 100 % 100, start % 100)
+    out = []
+    price = 10.0
+    while len(out) < n_days:
+        if d.weekday() < 5:
+            price *= 1.003
+            out.append((int(d.strftime("%Y%m%d")), price, price * 1.02, price * 0.98, price, 1_000_000))
+        d += datetime.timedelta(days=1)
+    return out
+
+
+def test_a4_rows_are_built_from_bars_cut_at_the_session(monkeypatch):
+    from api.services import bars_sqlite, listing_break
+    series = _bars(500)
+    session = series[300][0]
+
+    def get_bars_before(ticker, tf, n, to_key):
+        if ticker == "GONE":
+            return [b for b in series if b[0] < session][-n:]       # stopped trading before the session
+        return [b for b in series if b[0] <= int(to_key)][-n:]
+
+    monkeypatch.setattr(bars_sqlite, "get_bars_before", get_bars_before)
+    monkeypatch.setattr(listing_break, "current_listing", lambda bars: bars)
+    rows = asof_scan._build_chunk(session, ["AAA", "GONE"], {"AAA": {"sector": "Tech", "ipo_date": "2020-01-02"}})
+    assert set(rows) == {"AAA"}
+    r = rows["AAA"]
+    assert r["price"] == pytest.approx(series[300][4])           # that day's close, not the newest
+    assert r["sector"] == "Tech"
+    assert r["ipo_age_days"] > 0
+    for k in asof_scan.TODAY_ONLY:
+        assert k not in r
+
+
+def test_a5_community_screens_hide_tokens(tmp_path, monkeypatch):
+    monkeypatch.setenv("AUTH_DB_PATH", str(tmp_path / "auth.db"))
+    from api.services import auth_db
+    importlib.reload(auth_db)
+    import api.services.screener.saved_screens as ss
+    importlib.reload(ss)
+    ss.init()
+    with auth_db.get_connection() as c:
+        c.execute("CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, display_name TEXT, email TEXT)")
+        c.execute("INSERT OR REPLACE INTO users (id, display_name, email) VALUES ('u1', 'Trader Joe', 'joe@example.com')")
+        c.commit()
+    ss.create("u1", "Shared one", {"filters": []}, is_public=True)
+    ss.create("u1", "Private one", {"filters": []}, is_public=False)
+    pub = ss.list_public()
+    assert [p["name"] for p in pub] == ["Shared one"]
+    assert pub[0]["owner_name"] == "Trader Joe"
+    assert "share_token" not in pub[0]
+    assert "joe@example.com" not in str(pub[0])
+
+
+def test_a6_archive_round_trip(tmp_path, monkeypatch):
+    from api.services.screener import asof_archive as h
+    monkeypatch.setenv("SCREENER_HISTORY_DIR", str(tmp_path))
+    monkeypatch.setattr(h, "_r2_put", lambda *a, **k: False)
+    monkeypatch.setattr(h, "_r2_get", lambda *a, **k: None)
+    h._LOADED.clear()
+    rows = {"aaa": {"price": 10.5, "market_cap": 2.5e12, "ma_stack": "full-bull", "above_50sma": True, "snapshot_date": "x"},
+            "BBB": {"price": 20.25, "ma_stack": None, "above_50sma": False}}
+    out = h.publish(20241127, rows, "backfill", upload=False)
+    assert out["n"] == 2 and out["uploaded"] is False
+    s = h.load(20241127)
+    assert s.tickers == ["AAA", "BBB"]
+    assert "snapshot_date" not in s.columns
+    assert s.value("price", "AAA") == pytest.approx(10.5)
+    assert s.value("market_cap", "AAA") == 2.5e12                       # float64 keeps a large magnitude exactly
+    assert s.value("market_cap", "BBB") is None
+    assert s.value("ma_stack", "AAA") == "full-bull" and s.value("ma_stack", "BBB") is None
+    assert s.value("above_50sma", "BBB") == 0.0
+    assert h.available_sessions(force=True) == [20241127]
+
+
+def _fake_archive(monkeypatch, sessions):
+    from api.services.screener import asof_archive as h
+    loaded = {d: h.Session(h.encode_session(d, rows, "backfill")) for d, rows in sessions.items()}
+    monkeypatch.setattr(h, "available_sessions", lambda force=False: sorted(loaded))
+    monkeypatch.setattr(h, "load", lambda d: loaded.get(int(d)))
+
+
+def test_a7_a_past_day_is_a_read(monkeypatch):
+    cal = [20241126, 20241127, 20241129, 20241202, 20241203, 20241204, 20241205]
+    _fake_archive(monkeypatch, {
+        20241127: {"AAA": {"price": 10.0, "adr_pct": 5.0, "chg_pct_1d": 1.0}, "BBB": {"price": 50.0, "adr_pct": 2.0}},
+        20241205: {"AAA": {"price": 12.0}, "BBB": {"price": 49.0}},
+    })
+    monkeypatch.setattr(asof_scan, "resolve_session", lambda req: max(d for d in cal if d <= req))
+    monkeypatch.setattr(asof_scan, "latest_session", lambda: 20261127)
+    monkeypatch.setattr(asof_scan, "_calendar_after", lambda s, n: [d for d in cal if d > s][:n])
+    monkeypatch.setattr(asof_scan, "_today_statics", lambda: {"AAA": {"sector": "Tech", "company": "Aaa Inc"}, "BBB": {"sector": "Energy"}})
+    r = asof_scan.run({"filters": [{"key": "adr_pct", "op": "gte", "min": 4}, {"key": "sector", "op": "in", "values": ["Tech"]}]}, "2024-11-28")
+    assert r["session"] == "2024-11-27" and r["market_closed"] is True
+    assert r["total"] == 1
+    row = r["rows"][0]
+    assert row["ticker"] == "AAA" and row["close_then"] == 10.0 and row["company"] == "Aaa Inc"
+    assert row["fwd_1w"] == pytest.approx(20.0)                         # 5 sessions later = Dec 5
+    assert row["fwd_1m"] is None                                         # not archived (yet)
+    assert row["since_pct"] == pytest.approx(20.0)
+    refused = asof_scan.run({"filters": [{"key": "pe_fwd", "op": "lte", "max": 20}]}, "2024-11-27")["refused"]
+    assert [x["key"] for x in refused] == ["pe_fwd"]
+    with pytest.raises(ValueError):
+        asof_scan.run({"filters": []}, "2024-11-26")                    # before the archive starts
+
+
+def test_a8_point_in_time_fundamentals_and_rs_changes():
+    from api.services.screener import asof_backfill as b
+    from api.services.fundamentals_pit import asof
+    import datetime as dt
+    day = dt.date(2024, 11, 27)
+    before = asof.close_utc(day).timestamp() - 86400 * 30
+    after = asof.close_utc(day).timestamp() + 3600                      # filed after that close: not yet public
+    m = {"eps_growth_yoy_q": [[before, 40.0, "2024-09-30", "x"], [after, 99.0, "2024-12-31", "x"]],
+         "shares_outstanding": [[before, 1_000_000.0, "2024-09-30", "x"]],
+         "eps_diluted_ttm": [[before, 2.0, "2024-09-30", "x"]],
+         "revenue_ttm": [[before, 5_000_000.0, "2024-09-30", "x"]]}
+    out = b.fund_columns(m, 50.0, 20241127)
+    assert out["eps_growth"] == 40.0
+    assert out["market_cap"] == pytest.approx(50_000_000.0)
+    assert out["pe_ttm"] == pytest.approx(25.0)
+    assert out["ps"] == pytest.approx(10.0)
+    cal = list(range(1, 30))
+    ratings = {s: {"AAA": {"bars": 260, "ibd": 50 + s}} for s in cal}
+    rs = b.rs_columns_for("AAA", 25, ratings, cal, rank_from_ibd=True)
+    assert rs["rs_rating_ibd"] == 75 and rs["rs_rating_chg_5"] == 5 and rs["rs_rating_chg_20"] == 20 and rs["rs_rank"] == 75

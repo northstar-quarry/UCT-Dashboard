@@ -156,3 +156,10 @@
 }
 /* The year's underline spans the whole year: four digits wide, centered (owner 11-19). */
 .yearBtnSel::after { left: 50%; right: auto; width: 4ch; transform: translateX(-50%); bottom: 2px; }
+
+/* Scanner "As of" (owner 11-28): an intro line above the date field, the year the calendar is showing (when the
+   chosen day is in another year), and a footer row. */
+.popIntro { padding: 10px 12px 0; font-size: 12px; line-height: 1.45; color: var(--wl-text-dim, #a9a59b); }
+.popIntro b { color: var(--wl-text, #ededed); font-weight: 600; }
+.yearBtnView { color: var(--wl-text, #ededed); background: rgba(248, 247, 243, 0.06); }
+.popFoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px 10px; border-top: 1px solid rgba(248, 247, 243, 0.08); }
