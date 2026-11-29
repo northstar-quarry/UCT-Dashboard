@@ -9,7 +9,6 @@ import useFilingWatch from '../../hooks/useFilingWatch'
 import useTickerTweets from '../../hooks/useTickerTweets'
 import CompassAssistButton from '../voice/CompassAssistButton'
 import UIcon from '../ui/UIcon'
-import CompareSymbolSearch from '../CompareSymbolSearch'
 import styles from './TickerHubSheet.module.css'
 import Input from '../ui/Input'
 import Select from '../ui/Select'
@@ -19,6 +18,10 @@ import Select from '../ui/Select'
 // gear and drawing tools. Lazy, so none of it lands in the eager entry chunk.
 const ChartPane = lazy(() => import('../chart/pane/ChartPane'))
 const FundamentalSnapshot = lazy(() => import('../FundamentalSnapshot'))
+// ⭐ (2026-11-29, first-open bytes) the compare picker opens on a tap: lazy, so the whole ticker search (SymbolSearch, its
+// model, the local suggestions) is not in the eager entry chunk through this sheet (Layout -> TickerHubSheet was its
+// only static path there; notebook first-open bytes went over budget when #3159 grew the search).
+const CompareSymbolSearch = lazy(() => import('../CompareSymbolSearch'))
 
 // The sheet's chart is only 240px tall — `density="compact"` on ChartPane
 // drops the meta row, session toggle, and clock so the canonical timeframe
@@ -233,7 +236,7 @@ function TickerHubBody({ sym, onClose }) {
             TickerPopup/TickerActions, toggled by the Compare action above. */}
         {showCompare && (
           <div className={styles.compareRow}>
-            <CompareSymbolSearch sym={sym} onSymbolChange={goToCompare} />
+            <Suspense fallback={null}><CompareSymbolSearch sym={sym} onSymbolChange={goToCompare} /></Suspense>
           </div>
         )}
 
