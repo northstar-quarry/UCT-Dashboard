@@ -41,6 +41,8 @@ import { flushSync } from 'react-dom'
 
 /** How long the header content must stay the same before the row re-fits from its full width. */
 export const REFIT_REST_MS = 1500
+/** The cold fit climbs levels below this one per read and bisects only above it (ChartPane level 2 swaps the label). */
+export const BISECT_FROM = 2
 
 /**
  * @param {object} o
@@ -103,9 +105,13 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     // ...only for a FIT FROM NOTHING (a mount, or a wider pane, with no remembered level: `startFrom` at 0). A switch's
     // climb is a level or two: one level per read is fewest there (a bisection over the whole ladder costs more reads),
     // and it climbs exactly as before.
-    if (!S && coldRef.current !== key) {
+    // ⛔ (review of #3287) ...and only ABOVE BISECT_FROM. ChartPane's level 2 (`rowTicker`) SUBSTITUTES the symbol for the
+    // header label: with titleMode 'company' a cold company name can be narrower (or empty), so "clipped" is NOT monotone
+    // across levels 0-2 (fits at 1, clips at 2). Those levels are climbed one per read, exactly as before; from level 2 up
+    // every step only hides or shortens, and the bisection's answer is the climb's.
+    if (!S && (coldRef.current !== key || l < BISECT_FROM)) {
       if (clipped) apply(() => set((x) => Math.min(mx, x + 1)))
-      else settled?.(l)
+      else { coldRef.current = null; settled?.(l) }
       return
     }
     coldRef.current = null
