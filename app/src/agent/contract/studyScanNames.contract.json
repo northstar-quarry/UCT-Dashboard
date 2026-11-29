@@ -1,0 +1,371 @@
+{
+ "_doc": "Shared vectors for the saved-screen name match (S5 scan.find). `match`: app/src/agent/nl/match.js matchName over `names` (the browser) and api/services/uct_agent/study/names.match_name (the server) must both give `expect`. `resolve`: the server's scan.find over `library` (the member's own first, then starters); tiers exact/fuzzy are the browser's resolveSaved rules, tier `contains` is the server's ask-only tier. pytest: tests/test_uct_agent_study_scan.py; vitest: app/src/agent/agentStudyScanNames.test.js.",
+ "names": [
+  "Momentum Leaders",
+  "Momentum",
+  "Breakout Watch",
+  "Swing Board",
+  "Earnings Gappers",
+  "Power Earnings Gap",
+  "Tight Flags",
+  "Near 52w High",
+  "Gap Ups",
+  "Gap Up Leaders",
+  "High Tight Flag"
+ ],
+ "match": [
+  {
+   "query": "momentum",
+   "expect": {
+    "kind": "exact",
+    "name": "Momentum"
+   }
+  },
+  {
+   "query": "Momentum",
+   "expect": {
+    "kind": "exact",
+    "name": "Momentum"
+   }
+  },
+  {
+   "query": "MOMENTUM ",
+   "expect": {
+    "kind": "exact",
+    "name": "Momentum"
+   }
+  },
+  {
+   "query": "momentm",
+   "expect": {
+    "kind": "fuzzy",
+    "name": "Momentum",
+    "distance": 1
+   }
+  },
+  {
+   "query": "momentum leaders",
+   "expect": {
+    "kind": "exact",
+    "name": "Momentum Leaders"
+   }
+  },
+  {
+   "query": "momentum leaderz",
+   "expect": {
+    "kind": "fuzzy",
+    "name": "Momentum Leaders",
+    "distance": 1
+   }
+  },
+  {
+   "query": "brekout watch",
+   "expect": {
+    "kind": "fuzzy",
+    "name": "Breakout Watch",
+    "distance": 1
+   }
+  },
+  {
+   "query": "swng board",
+   "expect": {
+    "kind": "fuzzy",
+    "name": "Swing Board",
+    "distance": 1
+   }
+  },
+  {
+   "query": "swing",
+   "expect": {
+    "kind": "none"
+   }
+  },
+  {
+   "query": "gap ups",
+   "expect": {
+    "kind": "exact",
+    "name": "Gap Ups"
+   }
+  },
+  {
+   "query": "gap up",
+   "expect": {
+    "kind": "none"
+   }
+  },
+  {
+   "query": "gapups",
+   "expect": {
+    "kind": "none"
+   }
+  },
+  {
+   "query": "tight flags",
+   "expect": {
+    "kind": "exact",
+    "name": "Tight Flags"
+   }
+  },
+  {
+   "query": "tigth flags",
+   "expect": {
+    "kind": "fuzzy",
+    "name": "Tight Flags",
+    "distance": 1
+   }
+  },
+  {
+   "query": "near 52w high",
+   "expect": {
+    "kind": "exact",
+    "name": "Near 52w High"
+   }
+  },
+  {
+   "query": "near 52w hihg",
+   "expect": {
+    "kind": "fuzzy",
+    "name": "Near 52w High",
+    "distance": 1
+   }
+  },
+  {
+   "query": "earnings gappers",
+   "expect": {
+    "kind": "exact",
+    "name": "Earnings Gappers"
+   }
+  },
+  {
+   "query": "earning gappers",
+   "expect": {
+    "kind": "fuzzy",
+    "name": "Earnings Gappers",
+    "distance": 1
+   }
+  },
+  {
+   "query": "",
+   "expect": {
+    "kind": "none"
+   }
+  },
+  {
+   "query": "xyz",
+   "expect": {
+    "kind": "none"
+   }
+  },
+  {
+   "query": "high tight flag",
+   "expect": {
+    "kind": "exact",
+    "name": "High Tight Flag"
+   }
+  },
+  {
+   "query": "hig tight flag",
+   "expect": {
+    "kind": "none"
+   }
+  }
+ ],
+ "library": [
+  {
+   "id": "1",
+   "name": "Momentum Leaders",
+   "kind": "yours"
+  },
+  {
+   "id": "2",
+   "name": "Swing Board",
+   "kind": "yours"
+  },
+  {
+   "id": "3",
+   "name": "My Gap Scan",
+   "kind": "yours"
+  },
+  {
+   "id": "s1",
+   "name": "Momentum",
+   "kind": "starter"
+  },
+  {
+   "id": "s2",
+   "name": "Breakout Watch",
+   "kind": "starter"
+  },
+  {
+   "id": "s3",
+   "name": "Gap Up Leaders",
+   "kind": "starter"
+  },
+  {
+   "id": "s4",
+   "name": "Power Earnings Gap",
+   "kind": "starter"
+  }
+ ],
+ "resolve": [
+  {
+   "query": "momentum",
+   "expect": {
+    "kind": "one",
+    "tier": "exact",
+    "name": "Momentum"
+   }
+  },
+  {
+   "query": "my momentum scan",
+   "expect": {
+    "kind": "one",
+    "tier": "exact",
+    "name": "Momentum"
+   }
+  },
+  {
+   "query": "the momentum screen",
+   "expect": {
+    "kind": "one",
+    "tier": "exact",
+    "name": "Momentum"
+   }
+  },
+  {
+   "query": "momentum leaders",
+   "expect": {
+    "kind": "one",
+    "tier": "exact",
+    "name": "Momentum Leaders"
+   }
+  },
+  {
+   "query": "momentum leaders screen",
+   "expect": {
+    "kind": "one",
+    "tier": "exact",
+    "name": "Momentum Leaders"
+   }
+  },
+  {
+   "query": "momentm leaders",
+   "expect": {
+    "kind": "one",
+    "tier": "fuzzy",
+    "name": "Momentum Leaders"
+   }
+  },
+  {
+   "query": "swing board",
+   "expect": {
+    "kind": "one",
+    "tier": "exact",
+    "name": "Swing Board"
+   }
+  },
+  {
+   "query": "my swing board scan",
+   "expect": {
+    "kind": "one",
+    "tier": "exact",
+    "name": "Swing Board"
+   }
+  },
+  {
+   "query": "swing",
+   "expect": {
+    "kind": "ask",
+    "tier": "contains",
+    "candidates": [
+     "Swing Board"
+    ]
+   }
+  },
+  {
+   "query": "gap",
+   "expect": {
+    "kind": "ask",
+    "tier": "contains",
+    "candidates": [
+     "My Gap Scan",
+     "Gap Up Leaders",
+     "Power Earnings Gap"
+    ]
+   }
+  },
+  {
+   "query": "my gap scan",
+   "expect": {
+    "kind": "one",
+    "tier": "exact",
+    "name": "My Gap Scan"
+   }
+  },
+  {
+   "query": "gap up",
+   "expect": {
+    "kind": "ask",
+    "tier": "contains",
+    "candidates": [
+     "Gap Up Leaders"
+    ]
+   }
+  },
+  {
+   "query": "earnings",
+   "expect": {
+    "kind": "ask",
+    "tier": "contains",
+    "candidates": [
+     "Power Earnings Gap"
+    ]
+   }
+  },
+  {
+   "query": "leaders",
+   "expect": {
+    "kind": "ask",
+    "tier": "contains",
+    "candidates": [
+     "Momentum Leaders",
+     "Gap Up Leaders"
+    ]
+   }
+  },
+  {
+   "query": "breakout",
+   "expect": {
+    "kind": "ask",
+    "tier": "contains",
+    "candidates": [
+     "Breakout Watch"
+    ]
+   }
+  },
+  {
+   "query": "nothing like it",
+   "expect": {
+    "kind": "miss",
+    "tier": null,
+    "names": [
+     "Momentum Leaders",
+     "Swing Board",
+     "My Gap Scan",
+     "Momentum",
+     "Breakout Watch",
+     "Gap Up Leaders",
+     "Power Earnings Gap"
+    ]
+   }
+  },
+  {
+   "query": "Swing Board screen",
+   "expect": {
+    "kind": "one",
+    "tier": "exact",
+    "name": "Swing Board"
+   }
+  }
+ ]
+}

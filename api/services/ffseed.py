@@ -447,6 +447,47 @@ def universe() -> List[str]:
         return sorted({str(t).upper() for t in json.load(f) if t})
 
 
+# --------------------------------------------------------------------------------------------
+# the EXT packs (zero-network E, 2026-11-29): every symbol at the edge, devices unchanged
+# --------------------------------------------------------------------------------------------
+# Devices download the packs `latest.json` names under `tfs`: the cap universe (~3.6k). A symbol outside it (a typed
+# small cap) had no window anywhere but the tier. With FFSEED_EXT=1 the build also writes, per timeframe, an EXT pack
+# holding the barspack universe's symbols that are NOT in the device packs, at `ffseed/<build>/ext/<tf>.ffs`, named
+# in the manifest under `ext` (the device engine reads only `tfs`: it never downloads one). The edge's per-symbol
+# piece route (edge/bars-edge-router/seed_piece.js) reads the main pack first, then the ext pack. The fill passes
+# (ffseed_onemin, ffseed_intraday) cover the ext symbols too (`fill_universe`), so their intraday windows are proven
+# complete exactly like the cap universe's. OFF by default: the provider calls and build time it adds are measured
+# first (`python -m api.services.ffseed_measure`).
+EXT_DIR = "ext"
+
+
+def ext_enabled() -> bool:
+    return os.environ.get("FFSEED_EXT", "0") == "1"
+
+
+def ext_universe(main: Optional[Iterable[str]] = None) -> List[str]:
+    """The barspack universe minus the device packs' symbols (sorted). Empty unless FFSEED_EXT=1."""
+    if not ext_enabled():
+        return []
+    from api.services.barspack import _universe
+    have = {str(s).upper() for s in (main if main is not None else universe())}
+    return sorted({str(s).upper() for s in _universe() if s} - have)
+
+
+def fill_universe() -> List[str]:
+    """Every symbol the pre-build fill passes bring to completeness: the device universe, plus the ext symbols."""
+    main = universe()
+    return sorted(set(main) | set(ext_universe(main)))
+
+
+def ext_entry(tf: str, build: str, data: bytes, stats: dict) -> dict:
+    """The manifest's `ext` record of one timeframe's ext pack (same fields as `tfs`, its own key and url)."""
+    e = manifest_entry(tf, build, data, stats)
+    e["key"] = f"{PREFIX}/{build}/{EXT_DIR}/{tf}.ffs"
+    e["url"] = f"{EDGE_PATH}/{build}/{EXT_DIR}/{tf}.ffs"
+    return e
+
+
 def build_id(now: Optional[datetime] = None) -> str:
     now = now or datetime.now(timezone.utc)
     return now.astimezone(timezone.utc).strftime("%Y%m%dT%H%MZ")
@@ -571,7 +612,9 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
           now: Optional[datetime] = None, min_symbols: Optional[int] = None,
           on_pack: Optional[Callable[[str, bytes, dict], None]] = None,
           splits: Optional[Callable[[date, List[str]], Optional[dict]]] = None,
-          complete: Optional[Callable[[str, str], bool]] = None) -> dict:
+          complete: Optional[Callable[[str, str], bool]] = None,
+          ext_symbols: Optional[List[str]] = None,
+          on_ext: Optional[Callable[[str, bytes, dict], None]] = None) -> dict:
     """Build every timeframe. Returns {"manifest": {...}, "packs": {tf: bytes}} (or, with
     `on_pack`, hands each pack over as it is finished and keeps no bytes).
 
@@ -581,6 +624,7 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     to `on_pack`, the manifest does not name it under `tfs` and says why under `refused`, and the other
     timeframes build on. Raises when nothing at all is fit to publish."""
     symbols = list(symbols) if symbols is not None else universe()
+    ext_syms = list(ext_symbols) if ext_symbols is not None else ext_universe(symbols)
     asof = asof or last_closed_session(now.astimezone(ET) if now else None)
     bid = build_id(now)
     manifest = {
@@ -626,6 +670,19 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
             on_pack(tf, data, entry)
         else:
             packs[tf] = data
+        # the ext pack: only beside a main pack that was fit to publish, the same gates per symbol (a gated
+        # timeframe packs only proven-complete symbols), no symbol floor (an empty ext pack is simply not written)
+        if ext_syms:
+            xdata, xstats = build_tf(tf, ext_syms, asof, bid, comp=comp, read=read, complete=complete)
+            if xstats["symbols"] > 0:
+                xe = manifest.setdefault("ext", {})[tf] = ext_entry(tf, bid, xdata, xstats)
+                log.info("[ffseed] tf=%s ext %d symbols %d bars %d bytes", tf, xstats["symbols"], xstats["bars"], len(xdata))
+                if on_ext:
+                    on_ext(tf, xdata, xe)
+                else:
+                    packs[f"{EXT_DIR}/{tf}"] = xdata
+    if ext_syms:
+        manifest["universe"]["ext"] = len(ext_syms)
     if refused:
         manifest["refused"] = refused
     if not manifest["tfs"]:
@@ -665,7 +722,10 @@ def publish(built: dict) -> dict:
         raise SeedBuildError("R2 not configured")
     m = built["manifest"]
     for tf, data in built["packs"].items():
-        _upload_pack(m["tfs"][tf], data)
+        if tf.startswith(EXT_DIR + "/"):
+            _upload_pack(m["ext"][tf.split("/", 1)[1]], data)
+        else:
+            _upload_pack(m["tfs"][tf], data)
     return _publish_manifest(m)
 
 
@@ -865,7 +925,7 @@ def build_and_publish(**kw) -> dict:
                 log.warning("[ffseed] tf=%s: no delta from %s; trying %s", tf, base_m["build"], cands[i + 1]["build"])
         _cache_pack(entry["key"].split("/")[1], tf, data)
 
-    built = build(on_pack=on_pack, asof=asof, splits=splits, **kw)
+    built = build(on_pack=on_pack, on_ext=lambda tf, data, entry: _upload_pack(entry, data), asof=asof, splits=splits, **kw)
     m = _publish_manifest(built["manifest"], [first_base["build"]] if first_base else [])
     _prune_cache(m["build"])
     return m

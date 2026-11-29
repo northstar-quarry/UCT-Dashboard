@@ -37,7 +37,8 @@ import { LIVE1M_PREFIX, handleLive1m } from "./live1m.js";
 import { SEED_PREFIX_PATH, handleSeed } from "./seed.js";
 import { isStreamPath, handleStream } from "./stream.js";
 import { isBarsHistoryPath, handleBarsHistory } from "./bars_history.js";
-import { BARS_TIER_ORIGIN, readTail, TIER_FAILED, TIER_SHED_HEADER, isDeliberateTierShed } from "./tail.js";
+import { BARS_TIER_ORIGIN, readTail, TIER_FAILED, TIER_SHED_HEADER, isDeliberateTierShed, tierAuthHeaders,
+         TIER_ORIGIN_HEADER } from "./tail.js";
 
 // One authority for the tier's address: the shared-tail entrypoint (tail.js) asks the same one.
 const BARS_ORIGIN = BARS_TIER_ORIGIN;
@@ -123,7 +124,7 @@ export function hedgeFor(pathname) {
  */
 export async function routeToTier(fetchImpl, tierUrl, webUrl, opts,
                                   { timeoutMs = BARS_TIMEOUT_MS, hedgeMs = BARS_HEDGE_MS,
-                                    breaker = TIER_BREAKER, historyRev = false } = {}) {
+                                    breaker = TIER_BREAKER, historyRev = false, tierHeaders = {} } = {}) {
   const hedgeable = HEDGE_METHODS.has(String(opts.method || "GET").toUpperCase());
   if (hedgeable && breaker && breaker.isOpen(historyRev)) {
     try {
@@ -135,12 +136,12 @@ export async function routeToTier(fetchImpl, tierUrl, webUrl, opts,
       }
       try { await r.body?.cancel(); } catch (_e) { /* nothing to release */ }
     } catch (_e) { /* web failing too: the tier is the only answer left */ }
-    return routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs, breaker, historyRev });
+    return routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs, breaker, historyRev, tierHeaders });
   }
-  return routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs, breaker, historyRev });
+  return routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs, breaker, historyRev, tierHeaders });
 }
 
-async function routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs, breaker, historyRev }) {
+async function routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs, breaker, historyRev, tierHeaders = {} }) {
   const tierAc = new AbortController();
   const webAc = new AbortController();
   const tierTimer = setTimeout(() => tierAc.abort(), timeoutMs);
@@ -152,7 +153,14 @@ async function routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs,
   const hedgeTimer = hedge ? setTimeout(() => { why = "web-hedge"; openWeb(); }, hedgeMs) : null;
 
   const tierP = (async () => {
-    const r = await fetchImpl(tierUrl, { ...opts, signal: tierAc.signal });
+    // the tier-only origin secret (S1) rides on the TIER request alone: the web hedge gets `opts` untouched
+    const tierOpts = { ...opts, signal: tierAc.signal };
+    if (tierHeaders && Object.keys(tierHeaders).length) {
+      const h = new Headers(opts.headers || {});
+      for (const [k, v] of Object.entries(tierHeaders)) h.set(k, v);
+      tierOpts.headers = h;
+    }
+    const r = await fetchImpl(tierUrl, tierOpts);
     if (r.status >= 500 && !(await isDeliberateTierShed(r))) throw new Error("bars-api " + r.status);
     return { src: "tier", r };
   })();
@@ -458,6 +466,8 @@ export default {
 
     const headers = new Headers(request.headers);
     headers.delete("host");
+    // S1: only THIS Worker may state the tier origin secret; a client's own copy never travels on
+    headers.delete(TIER_ORIGIN_HEADER);
 
     // ── SHADOW ENTITLEMENT CHECK — observes, never decides ──────────────────
     // ⛔ WRAPPED SO IT CANNOT REACH THE ROUTING PATH. If anything in here throws
@@ -516,6 +526,6 @@ export default {
     if (isPrefetchRead(url, request.method) && TIER_BREAKER.isOpen()) return breakerShed();
 
     return routeToTier((u, o) => fetch(u, o), target(BARS_ORIGIN), target(WEB_ORIGIN), opts,
-                       hedgeFor(url.pathname));
+                       { ...hedgeFor(url.pathname), tierHeaders: tierAuthHeaders(env) });
   },
 };

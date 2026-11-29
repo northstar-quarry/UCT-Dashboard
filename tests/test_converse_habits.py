@@ -122,50 +122,66 @@ def test_no_mark_holds_a_digit_so_a_tapped_choice_is_read_as_that_choice(conv):
 
 # ═══ 2. through the door ═════════════════════════════════════════════════════
 
-def test_the_door_asks_with_the_usual_kind_first_and_never_builds_it_unasked(conv, clean_env, model):
-    client = model([])
+def _ma(kind):
+    return emits(env(0, [{"op": "create", "name": f"{kind.upper()} 20", "placement": "price",
+                          "outputs": [{"key": "ma", "tree": call(kind, {"type": "series", "name": "close"}, num(20))}]}]))
+
+
+def _notes(r):
+    return [a.get("text", "") for a in r["envelope"].get("assumptions") or []]
+
+
+def test_the_members_usual_kind_is_used_and_said_as_theirs_before_the_standard(conv, clean_env, model):
+    """(was: "the door asks with the usual kind first and never builds it unasked".) ⭐⭐ OWNER RULING 2026-11-29: an
+    average's kind is never a question; the member's HABIT (7 of their 9 averages are EMAs) comes before UCT's standard
+    (Simple), and is said as theirs. Built in ONE call."""
+    client = model([_ma("ema")])
     r = conv.converse("add a 20 day moving average", user_id="u1", view=empty_view(0), chart=CHART,
                       saved=lambda _user: EMA_MEMBER)
-    assert r["ok"] is True and r["disposition"] == "clarify" and len(client.calls) == 0       # asked, by the door, for nothing
-    (q,) = r["envelope"]["questions"]
-    assert q["choices"][0] == "Exponential (EMA) (your usual)" and "7 of your 9" in q["text"]
-    assert r["envelope"]["ops"] == []                                                          # nothing was built
+    assert r["ok"] is True and r["disposition"] == "change" and len(client.calls) == 1, r
+    assert r["standard"] == ["average_kind"]
+    assert "Exponential (EMA)" in str(client.calls[0]["messages"][0]["content"])
+    assert "Using an exponential average, what your saved indicators usually use. Say another to change it." in _notes(r)
 
 
-def test_a_member_with_no_habit_is_asked_the_plain_question_and_their_store_is_read_only_for_these_questions(conv, clean_env, model):
-    model([])
+def test_a_member_with_no_habit_gets_the_standard_and_their_store_is_read_only_for_these_questions(conv, clean_env, model):
+    """(was: "a member with no habit is asked the plain question"): ⭐⭐ 2026-11-29: they get UCT's standard, said so."""
+    model([_ma("sma")])
     r = conv.converse("add a 20 day moving average", user_id="u1", view=empty_view(0), chart=CHART, saved=lambda _user: NO_HABIT)
-    (q,) = r["envelope"]["questions"]
-    assert q == conv.clarify_question("average_kind")
-    # a turn that asks nothing never reads the member's indicators
+    assert r["ok"] is True and r["disposition"] == "change"
+    assert any(t.startswith("Using a simple average, UCT's standard") for t in _notes(r))
+    # a turn that settles nothing by habit never reads the member's indicators
     reads = []
     model([emits(env(0, [{"op": "create", "name": "EMA 20", "placement": "price",
-                          "outputs": [{"key": "ma", "tree": call("ema", S("close"), num(20))}]}]))])
+                          "outputs": [{"key": "ma", "tree": call("ema", {"type": "series", "name": "close"}, num(20))}]}]))])
     r = conv.converse("add a 20 day EMA", user_id="u1", view=empty_view(0), chart=CHART,
                       saved=lambda user: reads.append(user) or EMA_MEMBER)
     assert r["ok"] is True and r["disposition"] == "change" and reads == []
 
 
 def test_a_question_no_habit_can_answer_never_reads_the_members_indicators(conv, clean_env, model):
+    """A cross's meaning has no habit: it takes UCT's standard (on the close, 2026-11-29) and never reads the member's
+    indicators. CONTROL: the question a habit CAN answer reads them, once, for this member."""
     reads = []
-    model([])
+    model([_ma("ema")])
     r = conv.converse("mark when price crosses the 50 day EMA", user_id="u1", view=empty_view(0), chart=CHART,
                       saved=lambda user: reads.append(user) or EMA_MEMBER)
-    assert r["ok"] is True and r["disposition"] == "clarify"
-    assert r["envelope"]["questions"][0]["id"] == "cross_meaning" and reads == []
-    # CONTROL: the question a habit CAN answer reads them, once, for this member
+    assert r["ok"] is True and r["standard"] == ["cross_meaning"] and reads == []
+    model([_ma("ema")])
     conv.converse("add a 20 day moving average", user_id="u7", view=empty_view(0), chart=CHART,
                   saved=lambda user: reads.append(user) or EMA_MEMBER)
     assert reads == ["u7"]
 
 
 def test_a_saved_reader_that_fails_costs_the_habit_and_not_the_turn(conv, clean_env, model):
-    model([])
+    model([_ma("sma")])
 
     def broken(_user):
         raise RuntimeError("the store is down")
     r = conv.converse("add a 20 day moving average", user_id="u1", view=empty_view(0), chart=CHART, saved=broken)
-    assert r["ok"] is True and r["envelope"]["questions"][0] == conv.clarify_question("average_kind")
+    # (was: the plain question was still asked) ⭐⭐ 2026-11-29: the standard is used, and the turn is not failed
+    assert r["ok"] is True and r["disposition"] == "change"
+    assert any(t.startswith("Using a simple average, UCT's standard") for t in _notes(r))
 
 
 # ═══ 3. Settings ═════════════════════════════════════════════════════════════

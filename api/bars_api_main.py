@@ -410,6 +410,8 @@ def _pair_handed_to_web(ticker):
 
 def _build_app() -> FastAPI:
     app = FastAPI(title="UCT Bars API", docs_url=None, redoc_url=None, lifespan=_lifespan)
+    from api.app_response_stamp import AppResponseStamp
+    app.add_middleware(AppResponseStamp)     # X-UCT-App: 1 on every answer: an app 502/503 is never "the gateway"
     from api.routers.bars import serve_bars, serve_bars_history
     from api.routers.bars import serve_bars_http   # edge-budgeted HTTP entry (8 s abort)
     # 🔴 THIS SERVICE IS PUBLICLY ROUTABLE. Railway serves it at a public domain as
@@ -485,6 +487,16 @@ def _build_app() -> FastAPI:
     @app.get("/api/ready")
     def ready():
         return {"ready": True, "service": "bars-api", "pending": [], "warm": _warm_state()}   # observability only
+
+    # ⭐ S1 (2026-11-29): WHO reads the public data routes. Shadow by default: counted, never refused; enforced only
+    # with BARS_TIER_GATE=enforce AND the edge's origin secret configured (it fails OPEN without it, so the
+    # 2026-09-13 outage above cannot repeat). api/services/tier_origin_gate.py has the whole story.
+    from api.services import tier_origin_gate
+    tier_origin_gate.install(app)
+
+    @app.get("/api/tier-gate/stats")
+    def tier_gate_stats(_svc: dict = Depends(require_bars_service)):
+        return tier_origin_gate.stats()
 
     @app.get("/api/coverage")
     def coverage(_svc: dict = Depends(require_bars_service)):
@@ -571,15 +583,24 @@ def _build_app() -> FastAPI:
         to: str = "",
         warm: int = 0,
         session: str = "",
+        after: str = "",
+        split: int = 0,
     ):
         if _pair_is_webs(ticker):
             return _pair_handed_to_web(ticker)
         # ⛔ No `Request` parameter: this route takes no identity input (tests/test_bars_tail_edge_cache.py); a
         # hand-off rebuilds the query from the route's own parameters.
-        return _served_here_or_by_leader(
+        resp = _served_here_or_by_leader(
             "/api/bars/%s" % _q(ticker),
             {"tf": tf, "bars": bars, "since": since, "to": to, "warm": warm, "session": session},
             lambda: serve_bars_http(ticker, tf, bars, since=since, to=to, warm=warm, session=session))
+        # ⭐ The edge's two halves (api/services/bars_tail_split.py, zero-network F): the SAME full answer, computed as
+        # always, then `split=1` adds `complete_t` or `after=<t>` drops the rows at or before it. Neither param changes
+        # how the answer is computed, and any doubt returns it unchanged.
+        if after or split:
+            from api.services import bars_tail_split
+            resp = bars_tail_split.apply_to_response(resp, tf, after=after, split=split, since=since, to=to)
+        return resp
 
     # ⛔ NO GATE HERE ON PURPOSE — same reason as `/api/bars/{ticker}` above.
     # ⛔ ASYNC, ON THE ROUTE'S OWN LIMITER, ONE BUILD PER URL (2026-11-28): never behind `/api/bars` serves in anyio's

@@ -42,7 +42,7 @@ import { _resetTerminalWave14ForTest, WAVE14_ROUTE_WORDS } from './capabilities/
 import {
   KINDS, CAPABILITIES, ROUTE_GROUP, FTD_DEFAULT_ROWS, FTD_MAX_ROWS, OIC_DEFAULT_ROWS, OIC_MAX_ROWS, PEERS_DEFAULT_ROWS, PEERS_MAX_ROWS,
   FTD_RECORD, OIC_RECORD, PEERS_RECORD, answerFromFtdMarket, answerFromOiMarket, answerFromPeers,
-  registerTerminalWave15Capabilities, _resetTerminalWave15ForTest, WAVE15_ROUTE_WORDS,
+  registerTerminalWave15Capabilities, _resetTerminalWave15ForTest, WAVE15_ROUTE_WORDS, GUEST_PHRASES,
 } from './capabilities/terminalDataWave15'
 
 registerBuiltins()
@@ -259,15 +259,29 @@ describe('routing words', () => {
   beforeEach(() => { reset(); vi.restoreAllMocks() })
   afterEach(() => { reset(); globalThis.fetch = realFetch })
 
-  it('no new group: listed by action in marketTables only, and the group budget holds', () => {
+  // (AUDIT of #3066, the same rule as wave 14) a GUEST of marketTables only while registered: dark the group is wave 11's own
+  // (seven actions, its own title) and no group lists any of the three; served, each is on marketTables only, and goes back
+  it("no new group; dark no group lists the three and marketTables keeps wave 11's size; served each is on it only", async () => {
     const max = Number(/^MAX_GROUPS\s*=\s*(\d+)\s*$/m.exec(py('api/services/uct_agent/turn.py'))[1])
     expect([GROUPS.length, max]).toEqual([56, 56])
     const g = GROUPS.find(x => x.id === ROUTE_GROUP)
     expect(g.wordsOnly && g.fillLast).toBe(true)
-    for (const n of ALL) {
+    const title = g.title
+    for (const n of ALL) for (const other of GROUPS) expect(other.actions || [], `${other.id}: ${n}`).not.toContain(n)
+    expect(g.actions).toHaveLength(7)
+    wire(Object.values(KINDS))
+    await loadAgentConfig()
+    registerServerGatedBuiltins()
+    for (const [key, n] of Object.entries(CAPABILITIES)) {
       expect(g.actions).toContain(n)
+      expect(groupOfAction(n), n).toBe(ROUTE_GROUP)
+      expect(g.title, n).toContain(`; ${GUEST_PHRASES[key]}`)
       for (const other of GROUPS.filter(x => x.id !== g.id)) expect(other.actions || [], `${other.id}: ${n}`).not.toContain(n)
     }
+    expect(g.actions).toHaveLength(10)
+    reset()
+    expect(g.actions).toHaveLength(7)
+    expect(g.title).toBe(title)
   })
 
   it.each([[null, 'data off'], [[], 'nothing activated']])('dark (%j, %s): the group carries none of these words', async (kinds) => {

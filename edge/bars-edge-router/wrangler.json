@@ -27,7 +27,8 @@
   "exports": {
     "default": { "type": "worker", "cache": { "enabled": false } },
     "LakePiece": { "type": "worker", "cache": { "enabled": true } },
-    "BarsTail": { "type": "worker", "cache": { "enabled": true } }
+    "BarsTail": { "type": "worker", "cache": { "enabled": true } },
+    "SeedPiece": { "type": "worker", "cache": { "enabled": true } }
   },
   "observability": {
     "enabled": true,

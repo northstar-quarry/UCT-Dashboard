@@ -1,0 +1,61 @@
+UCT datasets (schema only; describe a dataset for its fields)
+analogs.breadth · table · keys ref · breadth_score, uct_exposure, pct_above_50sma, pct_above_200sma, pct_above_20ema, ratio_5day, … · final · ops similar
+breadth.daily · series · keys universe{us,nyse,nasdaq} · pct_above_5sma, pct_above_10sma, pct_above_20sma, pct_above_40sma, pct_above_50sma, pct_above_100sma, … · final · ops backward compare find forward read similar stats values_at
+cot.positioning · series · keys market group{large_spec,commercial,small_spec} · net · final · ops backward compare find forward read stats values_at
+earnings.dates · events · keys symbol · next_earnings_date, days_to_earnings, earnings_session · final · ops exclude filter join
+econ.series · series · keys symbol · USCPI, USCPINSA, USCORECPI, USCORECPINSA, USCPIFOOD, USCPIENERGY, … · final · ops backward compare find forward read stats values_at
+fundamental.pit · series · keys symbol · no fields yet · final · ops compare read values_at
+fundamentals.annual · table · keys symbol · revenue, cost_of_revenue, gross_profit, operating_expense, rnd, sga, … · final · ops exclude filter join period_change rank read_periods stats
+fundamentals.quarterly · table · keys symbol · revenue, cost_of_revenue, gross_profit, operating_expense, rnd, sga, … · final · ops exclude filter join period_change rank read_periods stats
+market_cap.pit · series · keys symbol · market_cap · final · ops compare read values_at
+price.daily · panel · keys symbol · open, close, rsi, pct_from_sma, bb_pct_b, macd_hist, … · final · ops backward compare event_study find forward read stats values_at
+screener.snapshot · table · keys symbol · sector, exchange, beta, market_cap, price, avg_volume_30d, … · final · ops exclude filter metric rank scan top
+cards analyst: actions, ratings
+cards bars: daily
+cards breadth: current
+cards calendar: dividends, ipos
+cards catalysts: board
+cards commodity: quote
+cards company: deals, publicRecords, segments
+cards confluence: board
+cards congress: trades
+cards cot: byTrader, positioning
+cards crypto: quote
+cards dilution: watch
+cards earnings: callSearch, callThemes, earnings, expectedMove, reactions, season, seasonBySector
+cards econ: latest
+cards estimates: history, revisionBreadth
+cards fed: watch
+cards filings: blackline, feed, search
+cards flow: record, topPicks
+cards fundamentals: fundamentals, history
+cards group: drill
+cards groups: crowding, rank
+cards highsLows: session, yearly
+cards history: eventStudy
+cards index: quote
+cards insider: market
+cards instrument: resolve
+cards ipo: lockups
+cards knowledge: search
+cards leaders: longRun
+cards levels: darkpool, gamma
+cards market: analogs, deals, failsToDeliver, history, liquidity, oil, periodChange, regime, setupStudy
+cards news: company
+cards options: ivHistory, ivRankLeaders, oiChange, oiChangeMarket, positioning, straddleHistory, tideHistory, volatility
+cards ownership: funds
+cards peers: related
+cards quote: quote
+cards quotes: quotes
+cards rates: auctions, realYields, treasury
+cards ratings: ratings
+cards research: company
+cards rs: leadership
+cards screen: count, run, saved
+cards seasonality: board, stock
+cards sectors: performance
+cards setup: playbook, record
+cards short: interest, list
+cards stock: corporateActions, eventsTimeline, factorExposure, failsToDeliver, setupHistory, setups, stats, volumeFootprint
+cards themes: rotation, themes
+cards uct20: list

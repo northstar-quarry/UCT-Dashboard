@@ -1,0 +1,311 @@
+"""Period operators (company results by fiscal period): `read_periods` (a source operator) and `period_change`.
+
+read_periods  {}  ->  table     args {ds, symbols: [≤4], fields: [≤8, one source], last: N}
+    One row per (symbol, period end), the newest N periods per company, oldest first. Held-only and bounded
+    (study/periods.py). Columns: symbol, period_end, then fiscal_period (statements: from the company's own fiscal
+    year end) or filed / restated (SEC filings), then the fields with their unit and SOURCE (D3 taint).
+    Follows S2b's source-operator conventions: per-dataset "today" (the newest period end held) in
+    meta.datasets, freshness label, value-free notes, nothing substituted, one load per (dataset, symbol, source).
+period_change  table -> table   args {fields: [≤6], basis: yoy | qoq | [both], as: auto | growth | change, last: N}
+    Generic over any numeric column. The prior period is found BY PERIOD-END DISTANCE within the same company, never
+    by row position: qoq = an end 75-125 days earlier, yoy = 350-380 days (fundamentals_pit.quarters' own quarter
+    and year lengths, which allow 52/53-week years). So a missing quarter yields no change (counted), never the
+    wrong comparison, and fiscal years that end in any month line up.
+      auto: a percent column (a margin, a growth rate) -> the change in percentage points; an amount -> growth %.
+      growth: (now - prior) / prior × 100, BLANK when the prior is zero or negative (the PIT catalogue's rule), counted.
+      change: now - prior, in the column's unit.
+    Summary statistics over its output use S3's `stats` operator (not duplicated here).
+"""
+from __future__ import annotations
+
+import math
+from datetime import date
+from typing import Optional
+
+from api.services.uct_agent.study.ops import OpRefused, OpSpec, Result, Table, register_op
+
+MAX_SYMBOLS = 4
+MAX_FIELDS = 8
+MAX_CHANGE_FIELDS = 6
+BASES = ("yoy", "qoq")
+AS = ("auto", "growth", "change")
+BASIS_WORDS = {"yoy": "year over year (against the same fiscal period a year earlier)",
+               "qoq": "quarter over quarter (against the fiscal quarter before)"}
+PERIOD_WORDS = {"quarterly": "fiscal quarters", "annual": "fiscal years"}
+
+
+def _windows() -> dict:
+    from api.services.fundamentals_pit import quarters as Q
+    return {"qoq": Q.QUARTER_DAYS, "yoy": Q.YEAR_DAYS}
+
+
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _list(v) -> list:
+    return [v] if isinstance(v, str) else list(v) if isinstance(v, list) else []
+
+
+# ── read_periods ───────────────────────────────────────────────────────────────────────────────────────────────
+
+def _spec(ds):
+    from api.services.uct_agent.study import catalog
+    s = catalog.registry().get(ds) if isinstance(ds, str) else None
+    return s if s is not None and "read_periods" in s.ops else None
+
+
+def _read_args(a: dict) -> Optional[str]:
+    from api.services.market_intel import price_reads
+    from api.services.uct_agent.study import catalog, periods as PR
+    if not set(a) <= {"ds", "symbols", "fields", "last"} or not {"ds", "symbols", "fields"} <= set(a):
+        return "read_periods takes ds, symbols, fields and last"
+    spec = _spec(a["ds"])
+    if spec is None:
+        return "unknown period dataset"
+    if not catalog.available(spec):
+        return f"{spec.member_source_name} isn't available for studies right now"
+    syms = a["symbols"]
+    if not isinstance(syms, list) or not 1 <= len(syms) <= MAX_SYMBOLS or len(set(map(str, syms))) != len(syms):
+        return f"symbols is a list of one to {MAX_SYMBOLS} tickers"
+    if not all(isinstance(s, str) and price_reads.normalize_symbol(s) for s in syms):
+        return "that isn't a valid ticker symbol"
+    fs = a["fields"]
+    if not isinstance(fs, list) or not 1 <= len(fs) <= MAX_FIELDS or not all(isinstance(f, str) for f in fs) \
+            or len(set(fs)) != len(fs):
+        return f"fields is a list of one to {MAX_FIELDS} field keys"
+    by_key = {f.key: f for f in spec.fields()}
+    for f in fs:
+        fd = by_key.get(f)
+        if fd is None:
+            return f"{spec.id} has no field {f!r}"
+        if not catalog.displayable(fd.source or spec.source):
+            return f"{fd.label} can't be shown to members"
+    if PR.source_of(fs) is None:
+        return "read SEC-filing fields and financial-statement fields in separate steps"
+    n = a.get("last", 8)
+    cap = (spec.limits or {}).get("max_last", 1)
+    if not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= cap:
+        return f"last is 1 to {cap} periods"
+    return None
+
+
+def _read_loads(node: dict) -> frozenset:
+    from api.services.uct_agent.study import periods as PR
+    a = node.get("args") or {}
+    src = PR.source_of(list(a.get("fields") or [])) or "mixed"
+    return frozenset(("periods", a.get("ds"), str(s).upper(), src) for s in a.get("symbols") or [])
+
+
+def _read_periods(inputs: dict, a: dict, ctx: dict) -> Result:
+    from api.services.market_intel import price_reads
+    from api.services.uct_agent.study import catalog, periods as PR
+    spec = catalog.registry().get(a["ds"])
+    by_key = {f.key: f for f in spec.fields()}
+    fields, n = list(a["fields"]), a.get("last", 8)
+    recs, failed = {}, []
+    for raw in a["symbols"]:
+        sym = price_reads.normalize_symbol(raw)
+        rec, err = PR.load(a["ds"], sym, fields)
+        if err:
+            failed.append((sym, err))
+        else:
+            recs[sym] = rec
+    if not recs:
+        code, detail = failed[0][1]["code"], failed[0][1]["detail"]
+        raise OpRefused(code, detail, "unsupported", "data-unavailable")
+    src_word = PR.source_of(fields)
+    period_type = PR.F.PERIOD_TYPE[a["ds"]]
+    cols = [{"key": "symbol", "type": "text"}, {"key": "period_end", "type": "date"}]
+    cols += ([{"key": "filed", "type": "date"}, {"key": "restated", "type": "bool"}] if src_word == PR.SEC_WORD
+             else [{"key": "fiscal_period", "type": "text"}])
+    served = {}
+    for sym, rec in recs.items():
+        served[sym] = rec["served"]
+    for f in fields:
+        fd = by_key[f]
+        srcs = {served[s] for s in recs}
+        cols.append({"key": f, "type": fd.type, "unit": fd.unit,
+                     "source": next(iter(srcs)) if len(srcs) == 1 else tuple(fd.source or spec.source)})
+    rows, notes, cut = [], [], []
+    missing: dict = {}
+    for sym in recs:
+        rec = recs[sym]
+        held = rec["rows"]
+        if len(held) > n:
+            cut.append(sym)
+        for r in held[-n:]:
+            row = {"symbol": sym, "period_end": r["period_end"]}
+            if src_word == PR.SEC_WORD:
+                row.update(filed=r.get("filed"), restated=bool(r.get("restated")))
+            else:
+                row["fiscal_period"] = r.get("fiscal_period")
+            row.update({f: r["values"].get(f) for f in fields})
+            rows.append(row)
+        for f in rec["missing"]:
+            missing.setdefault(f, []).append(sym)
+        notes += [x for x in rec["notes"] if x not in notes]
+    for sym, err in failed:
+        notes.append(f"{sym}: {err['detail']}")
+    for f, syms in missing.items():
+        notes.append(f"{by_key[f].label} is not carried for {', '.join(syms)} (never 0)")
+    if cut:
+        notes.append(f"older periods are held for {', '.join(cut)}; the newest {n} are read")
+    infos = {s: recs[s]["info"] for s in recs}
+    first = min(i["first"] for i in infos.values())
+    newest = min(i["today"] for i in infos.values())       # the most conservative "today"
+    info = {**next(iter(infos.values())), "today": newest, "first": first,
+            "stale": any(i["stale"] for i in infos.values()),
+            "filed": max((i["filed"] for i in infos.values() if i.get("filed")), default=None)}
+    member_source = info["member_source"]
+    shown = [r["period_end"] for r in rows]
+    counts = {"symbols": ", ".join(recs), "periods": max(sum(1 for r in rows if r["symbol"] == s) for s in recs),
+              "period_words": PERIOD_WORDS[period_type], "first_period": min(shown), "last_period": max(shown),
+              "source_words": member_source}
+    if src_word == PR.SEC_WORD and info["filed"]:
+        counts["filed_words"] = f"the newest figure here was filed on {info['filed']}"
+    else:
+        counts["filed_words"] = "dates are period ends; the source gives no filing dates"
+    restated = sum(1 for r in rows if r.get("restated"))
+    if restated:
+        counts["restated_note"] = f"{restated} period(s) were restated by a later filing; the latest figures are used"
+    if failed:
+        counts["missing_note"] = "not read: " + "; ".join(f"{s} ({e['code']})" for s, e in failed)
+    if info["stale"]:
+        counts["stale_note"] = f"the newest period held ends {newest}, more than two quarters ago"
+    meta = {"datasets": {f"{a['ds']}:{src_word}": info}, "member_sources": [member_source], "notes": notes,
+            "as_of": None, "ds": a["ds"], "period_type": period_type}
+    t = Table(type="table", columns=cols, rows=rows, ordered=False, sources=frozenset(served.values()), meta=meta)
+    return Result(t, counts=counts, notes=[])
+
+
+# ── period_change ──────────────────────────────────────────────────────────────────────────────────────────────
+
+def _change_args(a: dict) -> Optional[str]:
+    if not set(a) <= {"fields", "basis", "as", "last"} or "fields" not in a:
+        return "period_change takes fields, basis, as and last"
+    fs = _list(a["fields"])
+    if not 1 <= len(fs) <= MAX_CHANGE_FIELDS or not all(isinstance(f, str) and f for f in fs) or len(set(fs)) != len(fs):
+        return f"fields names one to {MAX_CHANGE_FIELDS} columns"
+    bs = _list(a.get("basis", "yoy"))
+    if not 1 <= len(bs) <= len(BASES) or not all(b in BASES for b in bs) or len(set(bs)) != len(bs):
+        return "basis is yoy, qoq or both"
+    if a.get("as", "auto") not in AS:
+        return "as is auto, growth or change"
+    n = a.get("last")
+    if n is not None and (not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= 24):
+        return "last is 1 to 24 periods"
+    return None
+
+
+def _is_pct(col: dict) -> bool:
+    return col.get("unit") in ("percent", "percent_change") or col.get("type") == "percent"
+
+
+def prior_index(ends: list, i: int, window: tuple) -> Optional[int]:
+    """The index of the period whose end is `window` days before ends[i] (closest to the window's middle), or None."""
+    lo, hi = window
+    mid = (lo + hi) / 2.0
+    d = date.fromisoformat(ends[i])
+    best = None
+    for j in range(i - 1, -1, -1):
+        gap = (d - date.fromisoformat(ends[j])).days
+        if gap > hi:
+            break
+        if lo <= gap <= hi and (best is None or abs(gap - mid) < abs(best[1] - mid)):
+            best = (j, gap)
+    return best[0] if best else None
+
+
+def measure(mode: str, now, prior) -> tuple:
+    """(value, why_blank). why_blank: unknown | no_prior | negative_base."""
+    if not _num(now) or not _num(prior):
+        return None, "unknown"
+    if mode == "change":
+        return now - prior, None
+    if prior <= 0:
+        return None, "negative_base"
+    return (now - prior) / prior * 100.0, None
+
+
+def _period_change(inputs: dict, a: dict, ctx: dict) -> Result:
+    t = inputs["t"]
+    fields, bases, as_ = _list(a["fields"]), _list(a.get("basis", "yoy")), a.get("as", "auto")
+    if t.column("symbol") is None or t.column("period_end") is None:
+        raise OpRefused("not_periods", "period_change needs a table of company periods (read_periods)", "refused", "rail")
+    if "qoq" in bases and t.meta.get("period_type") == "annual":
+        raise OpRefused("qoq_annual", "fiscal-year periods have no quarter-over-quarter change", "refused", "rail")
+    srcs = set(t.sources)
+    for f in fields:
+        c = t.column(f)
+        if c is None:
+            raise OpRefused("unknown_column", f"the table has no column {f!r}", "refused", "rail")
+        if c.get("type") not in ("number", "percent", "ratio", "count"):
+            raise OpRefused("not_numeric", f"{f!r} is not a number column", "refused", "rail")
+        if c.get("source"):
+            srcs.add(tuple(c["source"]))
+    win = _windows()
+    by_sym: dict = {}
+    for r in t.rows:
+        by_sym.setdefault(r.get("symbol"), []).append(r)
+    cols = list(t.columns)
+    for f in fields:
+        c = t.column(f)
+        pct = _is_pct(c)
+        mode = ("change" if pct else "growth") if as_ == "auto" else as_
+        for b in bases:
+            unit = ("percentage_points" if pct else c.get("unit")) if mode == "change" else "percent"
+            cols.append({"key": f"{f}.{b}", "type": "number" if mode == "change" else "percent", "unit": unit,
+                         **({"source": c["source"]} if c.get("source") else {})})
+    out_rows, blanks = [], {"no_prior": 0, "negative_base": 0, "unknown": 0}
+    computed = 0
+    for sym in by_sym:
+        rows = sorted(by_sym[sym], key=lambda r: r["period_end"])
+        ends = [r["period_end"] for r in rows]
+        keep_from = 0 if a.get("last") is None else max(0, len(rows) - a["last"])
+        for i, r in enumerate(rows):
+            row = dict(r)
+            for f in fields:
+                c = t.column(f)
+                mode = ("change" if _is_pct(c) else "growth") if as_ == "auto" else as_
+                for b in bases:
+                    j = prior_index(ends, i, win[b])
+                    if j is None:
+                        v, why = None, "no_prior"
+                    else:
+                        v, why = measure(mode, r.get(f), rows[j].get(f))
+                    row[f"{f}.{b}"] = v
+                    if i >= keep_from:
+                        if why:
+                            blanks[why] += 1
+                        else:
+                            computed += 1
+            if i >= keep_from:
+                out_rows.append(row)
+    counts = {"basis_words": " and ".join(BASIS_WORDS[b] for b in bases), "fields": ", ".join(fields),
+              "computed": computed}
+    if out_rows:                                # the span SHOWN (earlier periods read only as comparison bases)
+        shown = sorted(r["period_end"] for r in out_rows)
+        counts.update(periods=max(sum(1 for r in out_rows if r.get("symbol") == s) for s in by_sym),
+                      first_period=shown[0], last_period=shown[-1])
+        restated = sum(1 for r in out_rows if r.get("restated"))
+        if restated:
+            counts["restated_note"] = (f"{restated} period(s) shown were restated by a later filing; the latest "
+                                       "figures are used")
+    if blanks["no_prior"]:
+        counts["no_prior_note"] = (f"{blanks['no_prior']} change(s) have no comparable earlier period held (a missing "
+                                   "period or the start of the history) and are left blank")
+    if blanks["negative_base"]:
+        counts["negative_base_note"] = (f"{blanks['negative_base']} growth figure(s) are left blank because the earlier "
+                                        "value is zero or negative")
+    if blanks["unknown"]:
+        counts["unknown_note"] = f"{blanks['unknown']} change(s) are blank because a value is not carried"
+    notes = [counts[k] for k in ("no_prior_note", "negative_base_note", "unknown_note") if k in counts]
+    return Result(Table(type="table", columns=cols, rows=out_rows, ordered=False, sources=frozenset(srcs),
+                        meta=dict(t.meta)), counts=counts, notes=notes)
+
+
+register_op(OpSpec("read_periods", {}, "table", _read_periods, _read_args, loads=_read_loads,
+                   columns_used=lambda a: tuple(a.get("fields") or ())))
+register_op(OpSpec("period_change", {"t": ("table",)}, "table", _period_change, _change_args,
+                   columns_used=lambda a: tuple(_list(a.get("fields")))))

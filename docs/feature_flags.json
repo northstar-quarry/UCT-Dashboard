@@ -4022,6 +4022,14 @@
       "default": "1",
       "note": "2026-11-20 (price-data unit, owner decisions D1-D6): per-bar corrections of served D/W/M history from ONE private ledger published to the bars bucket (daily-corrections/manifest.json + daily-corrections/v<N>/<SYM>.json.gz, manifest last), synced to <DATA_DIR>/bars_corrections/ at boot and every 15 min. Each entry is compare-and-set PER FIELD: it moves a value only while the bar still holds the value the ledger says is wrong, so a re-fetch, a vendor fix or a split makes it a no-op. Applied first in bars_sanitize.sanitize_daily_bars (stored rows) and inside bars_rebuild.apply (rebuilt dailies, before the W/M resample). Versions only rise; the history_rev epoch covers corrected AND retired symbols, so a revert is a higher version and browsers still replace their copies. Store SQL readers keep the raw rows until the store-door unit (U4). Off under pytest unless a test turns it on (conftest.py). Rails: tests/test_bars_corrections.py."
     },
+    "BARS_DROP_NO_TRADE_FILLERS": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/bars_fillers.py::enabled (read per serve: bars_sanitize.sanitize_daily_bars drops the days, bar_contract adds the epoch to every daily history_rev). `0`/false/no/off turns it off: daily answers carry the filler days exactly as before. Anything else or unset leaves it on",
+      "kind": "config",
+      "status": "armed",
+      "default": "1",
+      "note": "2026-11-29 (owner, after Q-FRED-DOTS100: Fred RS vs TradingView on 100 random stocks): a daily bar with volume 0 and open = high = low = close (a day the stock did not trade; widened 2026-11-29 from the price-data unit's D4 test, which also asks for the previous close and left AACI with 4 quoted-price days TradingView omits too) is dropped from served daily history, as TradingView draws no bar for it. AACI held 48 such days, CCII 36, NPAC 24; every bar-counting indicator read a different history. Never the first or the newest bar. D only. While on, every daily series' history_rev carries bars_fillers.EPOCH once, so each browser replaces its cached daily copies one time. Off under pytest unless a test turns it on (conftest.py). Rails: tests/test_bars_fillers.py."
+    },
     "RS_PACKED_READS": {
       "repo": "uct-dashboard",
       "read_at": "api/routers/signature.py::_lane_rows (read per bars read of the server lane) and api/services/bars_sqlite.py::get_bars_fast (read per call; the chart header's split label, api/services/adjustment_basis.py, reads through it). `0` turns the one-step read off, anything else or unset leaves it on",

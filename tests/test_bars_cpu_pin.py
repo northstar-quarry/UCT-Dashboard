@@ -300,3 +300,44 @@ def test_the_promote_watch_settles_the_pin_before_anything_else_of_the_leader():
     i_settle = body.index("attr='settle_role'")
     i_view = body.index("attr='install_view'", i_role)
     assert i_role < i_settle < i_view, "settle_role('leader') right after _role = 'leader', before the leader's steps"
+
+
+def test_the_leader_port_puts_itself_on_the_serving_cpu(box, monkeypatch):
+    """After a promotion start_leader_services runs from the promote watch, already on the background set: the hand-off
+    port (it serves) must still run on the serving CPU, and its per-request threads inherit it."""
+    st = pin.claim_serving(box["dir"])
+    pin.settle_role("leader")
+    box["calls"].clear()
+    ran = []
+    t = threading.Thread(target=pin.serving(lambda: ran.append(threading.current_thread().name)), name="port")
+    t.start()
+    t.join(5)
+    assert ran == ["port"] and [c for c in box["calls"] if c[0] == "port"] == [("port", 0, {st["cpu"]})]
+    f = lambda: None  # noqa: E731
+    pin._reset_for_tests()
+    assert pin.serving(f) is f, "unarmed: the callable itself"
+
+
+def test_start_leader_services_wraps_the_port_as_serving():
+    import ast
+    import inspect
+    import textwrap
+    from api.services import bars_api_roles
+    tree = ast.parse(textwrap.dedent(inspect.getsource(bars_api_roles.start_leader_services)))
+    port = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "Thread"
+            and any(k.arg == "name" and getattr(k.value, "value", "") == "bars-api-leader-port" for k in n.keywords)]
+    assert port, "the leader port thread"
+    tgt = next(k.value for k in port[0].keywords if k.arg == "target")
+    assert isinstance(tgt, ast.Call) and getattr(tgt.func, "attr", "") == "serving"
+
+
+def test_asyncio_executor_threads_count_as_serving():
+    import asyncio
+    import threading as th
+
+    async def go():
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(None, lambda: (th.current_thread().name, th.current_thread().native_id))
+    name, tid = asyncio.run(go())
+    assert name.startswith("asyncio_")
+    assert name.startswith(pin.SERVING_THREAD_PREFIXES)

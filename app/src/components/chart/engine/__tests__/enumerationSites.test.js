@@ -664,6 +664,12 @@ const LEDGER = [
   // translation time, and the argument shape is checked against the manifest's
   // own `args` — so a rename here does not rot into a wrong tree, it refuses by
   // name (`pcf:function` / `pcf:signature`, both asserted in `pcf.test.js`).
+  // ⭐⭐ THE SCRIPT LANE'S HELPERS (2026-11-29): the TA helpers a member's JavaScript calls (`bar.ta.rsi`, `.macd`,
+  // `.atr`, ...), written INSIDE the sandbox's prelude because nothing outside it can reach the sandbox. They are a
+  // second implementation by design (the lane's own runtime), railed by hand in `jsLane/jsSandbox.test.js`.
+  { file: 'app/src/components/chart/engine/jsLane/prelude.js',
+    region: 'PRELUDE __ta — the TA helpers the sandbox gives a JavaScript indicator',
+    anchor: 'var __ta = {', fate: 'keep' },
   { file: 'app/src/components/chart/engine/ast/pcf.js',
     region: 'PCF_FUSED / PCF_CALLS — TC2000 spellings bound to table function NAMES, resolved at run time',
     anchor: 'export const PCF_FUSED', fate: 'keep' },
@@ -1343,7 +1349,7 @@ const RETIRED_BY_B4_ALERTS = [
 // ⭐ 26 -> 27 AT THE COMPARE FAMILY (#2613, 2026-11-23): `agent/capabilities/comparePhrases.js::NOT_TICKERS`, the
 // indicator abbreviations a compare phrase must not read as tickers; ledgered `keep` (an over-match of a stop-word
 // list, said in its row), see its row.
-const SITE_COUNT = 27
+const SITE_COUNT = 28  // 27 -> 28 (2026-11-29): the script lane's TA helpers (jsLane/prelude.js)
 
 describe('the enumeration ledger — the count is a test, not a comment', () => {
   it(`holds ${SITE_COUNT} live sites, and every one of them is still where it says it is`, () => {
@@ -1528,7 +1534,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
     // server-side rows above, every one `keep`.
     // ⭐ `{keep: 20}` -> `{keep: 21}` AT FIX LANE F1 (2026-11-10): the public RS
     // glossary's `RS_INDICATORS` table joins as a `keep`. See its LEDGER row.
-    expect(counts).toEqual({ keep: 27 })  // 23 -> 24: COND-TA's Pine v1-v4 bare-name roster (legacyTaNames.js); 24 -> 25: header custom stats' QUICK_PICKS (CustomStatBuilder.jsx); 25 -> 26: the function words' CALL_WORDS (derivedName.js); 26 -> 27: the compare family's NOT_TICKERS (comparePhrases.js)
+    expect(counts).toEqual({ keep: 28 })  // 23 -> 24: COND-TA's Pine v1-v4 bare-name roster (legacyTaNames.js); 24 -> 25: header custom stats' QUICK_PICKS (CustomStatBuilder.jsx); 25 -> 26: the function words' CALL_WORDS (derivedName.js); 26 -> 27: the compare family's NOT_TICKERS (comparePhrases.js)
     // …and by NAME, because a histogram cannot tell an absent bucket from a
     // bucket somebody renamed.
     expect(LEDGER.filter(s2 => s2.fate === 'phase'),
@@ -1638,6 +1644,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       ["app/src/components/chart/engine/ast/pcf.js::PCF_FUSED / PCF_CALLS — TC2000 spellings bound to table function NAMES, resolved at run time","keep"],
       ["app/src/components/chart/engine/ast/pine.js::PINE_ARG_NAMES — the parameter names Pine gives each function, each row carrying its evidence","keep"],
       ["app/src/components/chart/engine/instances.js::FROZEN_SHIPPED_STACK_ORDER — the retired PANES stacking order, 9 + 5 overlays","keep"],
+      ["app/src/components/chart/engine/jsLane/prelude.js::PRELUDE __ta — the TA helpers the sandbox gives a JavaScript indicator","keep"],
       ["app/src/components/chart/engine/nativeRegistry.js::RAW_DEFS — THE ONE THAT SHOULD SURVIVE","keep"],
       ["app/src/components/chart/engine/registrySizes.js::SHIPPED_DEF_IDS — the hand-written manifest the registry must equal","keep"],
       ["app/src/components/chart/keyboardShortcuts.js::INDICATOR_CHORDS — the four chord bindings, declared once","keep"],
@@ -2377,6 +2384,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       'app/src/components/chart/engine/ast/pcf.js',
       'app/src/components/chart/engine/ast/pine.js',
       'app/src/components/chart/engine/instances.js',
+      'app/src/components/chart/engine/jsLane/prelude.js',
       'app/src/components/chart/engine/nativeRegistry.js',
       'app/src/components/chart/engine/registrySizes.js',
       'app/src/components/chart/keyboardShortcuts.js',
@@ -2488,6 +2496,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
         'app/src/components/chart/engine/ast/pcf.js',
         'app/src/components/chart/engine/ast/pine.js',
         'app/src/components/chart/engine/instances.js',
+        'app/src/components/chart/engine/jsLane/prelude.js',
         'app/src/components/chart/engine/nativeRegistry.js',
         'app/src/components/chart/engine/registrySizes.js',
         'app/src/components/chart/keyboardShortcuts.js',
