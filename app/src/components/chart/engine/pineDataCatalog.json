@@ -159,6 +159,16 @@
           "periods": {
             "TTM": "fcf_ttm"
           }
+        },
+        "UCT_ATM_IV": {
+          "code": "IV",
+          "unit": "percent",
+          "periods": {
+            "D": "atm_iv"
+          },
+          "store": "iv_history",
+          "formulaOnly": true,
+          "disclosure": "UCT's own options log: the at-the-money implied volatility recorded at each session's close, from the day UCT's logging began"
         }
       },
       "fieldsRefused": {

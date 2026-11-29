@@ -102,7 +102,9 @@ def field_map(catalog: Optional[dict] = None) -> dict[str, dict]:
         if fid.startswith("_") or not isinstance(spec, dict):
             continue
         for period, series in (spec.get("periods") or {}).items():
-            out[f"{fid}:{period}"] = {"id": fid, "period": period, "series": series, "unit": spec.get("unit")}
+            out[f"{fid}:{period}"] = {"id": fid, "period": period, "series": series, "unit": spec.get("unit"),
+                                      # ⭐⭐ E106 Unit 3: a field another UCT store serves (the options log)
+                                      "store": spec.get("store")}
     return out
 
 
@@ -204,6 +206,49 @@ def _read_store(sym: str) -> dict:
     return {"company": company, "metrics": art.get("metrics") or {}, "source": src}
 
 
+def options_points_of(iv_doc: Optional[dict]) -> list[dict]:
+    """⭐⭐ E106 Unit 3 -- the options log's daily ATM IV (``research.iv_history``) as this route's points: each session's
+    reading is public at that session's close (``knownFrom`` = the session), an implausible or absent reading is a GAP
+    (withheld, never drawn), and a reading is stale after ``_IV_STALE_DAYS`` calendar days with no newer one."""
+    out = []
+    for p in (iv_doc or {}).get("points") or []:
+        d = p.get("date")
+        try:
+            day = date.fromisoformat(str(d)[:10])
+        except ValueError:
+            continue
+        close = _session_close_utc(day)
+        if close is None:
+            continue
+        v = None if p.get("implausible_iv") else _num(p.get("atm_iv"))
+        out.append({"publicAt": int(close.timestamp()), "knownFrom": day.isoformat(), "v": v,
+                    "periodEnd": day.isoformat(), "method": "gap" if v is None else "direct",
+                    "staleFrom": None if v is None else (day + timedelta(days=_IV_STALE_DAYS)).isoformat()})
+    out.sort(key=lambda q: q["publicAt"])
+    return out
+
+
+_IV_STALE_DAYS = 5
+
+
+def options_field(block: dict, iv_doc: Optional[dict]) -> dict:
+    """One options field's block (``build_fields``): ``ok`` from its first value, ``none`` when the log holds nothing."""
+    pts = options_points_of(iv_doc)
+    first = next((p for p in pts if p["v"] is not None), None)
+    if first is None:
+        return {**block, "state": "none", "points": [], "knownFrom": None,
+                "why": "UCT's options log holds no reading for this symbol yet"}
+    pts = pts[pts.index(first):]
+    return {**block, "state": "ok", "points": pts, "knownFrom": first["knownFrom"]}
+
+
+def _read_iv(sym: str) -> Optional[dict]:
+    """The options log's history for ``sym`` (``research.iv_history``), or None when it cannot be read."""
+    from api.services.research import iv_history
+    s = iv_history.normalize_symbol(sym)
+    return iv_history.iv_history(s) if s else None
+
+
 def _split_sensitive() -> frozenset:
     from api.services.fundamentals_pit.split_ledger import SPLIT_SENSITIVE_METRICS
     return SPLIT_SENSITIVE_METRICS
@@ -217,6 +262,10 @@ def build_fields(store: dict, catalog: Optional[dict] = None) -> dict:
     out = {}
     for key, spec in field_map(catalog).items():
         block = {"id": spec["id"], "period": spec["period"], "series": spec["series"], "unit": spec["unit"]}
+        if spec.get("store") == "iv_history":
+            # ⭐⭐ E106 Unit 3 -- the options log, not the filings store (``options_points_of``)
+            out[key] = options_field(block, store.get("iv"))
+            continue
         if company is None:
             out[key] = {**block, "state": "none", "points": [], "knownFrom": None}
             continue
@@ -248,6 +297,13 @@ def refresh(sym: str, now: Optional[float] = None) -> dict:
     else:
         try:
             store = _read_store(sym)
+            # ⭐⭐ E106 Unit 3 -- the options log beside the filings; a log that cannot be read names its fields
+            # "none" (``options_field``) and never takes the filings' figures down with it
+            try:
+                store["iv"] = _read_iv(sym)
+            except Exception:  # noqa: BLE001 -- the options fields say so by name
+                log.exception("pine_financial options log read failed for %s", sym)
+                store["iv"] = None
         except Exception as e:  # noqa: BLE001 - any store failure keeps the copy we have, by name
             log.warning("pine_financial refresh FAILED %s: %s", sym, type(e).__name__)
             if prev and prev.get("familyState") in ("ok", "none", "unavailable") and prev.get("fields"):

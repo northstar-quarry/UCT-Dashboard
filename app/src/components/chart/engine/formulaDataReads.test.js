@@ -24,8 +24,9 @@ const FILE = path.resolve(process.cwd(), 'src/components/chart/engine/ast/formul
 const FIN_WORDS = {
   TOTAL_REVENUE: 'revenue', EARNINGS_PER_SHARE_DILUTED: 'diluted earnings per share', TOTAL_EQUITY: "shareholders' equity",
   TOTAL_SHARES_OUTSTANDING: 'shares outstanding', FREE_CASH_FLOW: 'free cash flow',
+  UCT_ATM_IV: 'at-the-money implied volatility',
 }
-const PERIOD_WORDS = { FQ: 'quarterly', TTM: 'trailing twelve months' }
+const PERIOD_WORDS = { FQ: 'quarterly', TTM: 'trailing twelve months', D: 'daily' }
 const EVENT_WORDS = {
   EA: 'the latest reported earnings per share (actual)', EE: 'the latest earnings per share estimate',
   DG: 'the latest cash dividend per share (gross, on its ex-date)', SN: "the latest split's numerator",
@@ -43,7 +44,8 @@ export function deriveFormulaDataReads() {
       const read = financialReadOf(ticker)
       if (!read || read.refused) continue
       reads.push({ ticker, family: 'financial', field: id, period, venue: '@event',
-        words: `the latest ${PERIOD_WORDS[period] || period} ${FIN_WORDS[id] || id} (${fin.disclosure.replace(/ not TradingView's\.$/, '').replace(/,$/, '')})`,
+        // ⭐ Unit 3: a field from another UCT store carries its own disclosure (the options log)
+        words: `the latest ${PERIOD_WORDS[period] || period} ${FIN_WORDS[id] || id} (${spec.disclosure || fin.disclosure.replace(/ not TradingView's\.$/, '').replace(/,$/, '')})`,
         charts: [...FINANCIAL_TIMEFRAMES] })
     }
   }

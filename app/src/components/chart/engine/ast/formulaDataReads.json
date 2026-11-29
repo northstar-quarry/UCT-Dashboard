@@ -148,6 +148,19 @@
       ]
     },
     {
+      "ticker": "EV-FIV-D0",
+      "family": "financial",
+      "field": "UCT_ATM_IV",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily at-the-money implied volatility (UCT's own options log: the at-the-money implied volatility recorded at each session's close, from the day UCT's logging began)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FRV-Q0",
       "family": "financial",
       "field": "TOTAL_REVENUE",

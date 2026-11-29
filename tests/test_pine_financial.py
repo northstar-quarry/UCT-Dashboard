@@ -191,7 +191,10 @@ def test_the_live_catalog_passes_financial_and_says_uct_data():
 
 def test_the_map_is_the_catalogs_seven_pairs_each_a_stored_series():
     from api.services.fundamentals_pit import catalog as C
-    got = pf.field_map()
+    # ⭐ E106 Unit 3 (2026-11-28): a field another UCT store serves (the options log) is not a filings series
+    every = pf.field_map()
+    assert {k: v["series"] for k, v in every.items() if v.get("store")} == {"UCT_ATM_IV:D": "atm_iv"}
+    got = {k: v for k, v in every.items() if not v.get("store")}
     assert {k: v["series"] for k, v in got.items()} == {
         "TOTAL_REVENUE:FQ": "revenue_q", "TOTAL_REVENUE:TTM": "revenue_ttm",
         "EARNINGS_PER_SHARE_DILUTED:FQ": "eps_diluted_q", "EARNINGS_PER_SHARE_DILUTED:TTM": "eps_diluted_ttm",
