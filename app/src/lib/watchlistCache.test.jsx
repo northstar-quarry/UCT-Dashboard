@@ -1,0 +1,77 @@
+// lib/watchlistCache: a create, an added item and a removed item reach EVERY cached read of the member's lists in the
+// same task, shaped as each read is (the full read's items, the slim read's count), with no refetch.
+import { render, screen, act } from '@testing-library/react'
+import { test, expect, vi, beforeEach } from 'vitest'
+import useSWR, { mutate } from 'swr'
+import { writeListIntoCaches, addItemInCaches, removeItemInCaches, isListsKey } from './watchlistCache'
+
+const FULL = '/api/watchlists'
+const SLIM = '/api/watchlists?include_items=0&include_prebuilt=0'
+let fetches = 0
+const fetcher = async (key) => {
+  fetches++
+  return key === FULL
+    ? [{ id: 'a', name: 'A', items: [{ id: 'x1', sym: 'AAPL' }] }]
+    : [{ id: 'a', name: 'A', item_count: 1 }]
+}
+
+function Reads() {
+  const { data: full } = useSWR(FULL, fetcher, { revalidateOnFocus: false })
+  const { data: slim } = useSWR(SLIM, fetcher, { revalidateOnFocus: false })
+  const f = (full || []).map((w) => `${w.id}:${(w.items || []).map((i) => i.sym).join(',')}`).join(' ')
+  const s = (slim || []).map((w) => `${w.id}:${w.item_count}`).join(' ')
+  return <div><span data-testid="full">{f}</span><span data-testid="slim">{s}</span></div>
+}
+
+beforeEach(async () => {
+  await mutate(() => true, undefined, { revalidate: false })
+  fetches = 0
+})
+
+async function mount() {
+  render(<Reads />)
+  await screen.findByText('a:AAPL')
+  await screen.findByText('a:1')
+  return fetches
+}
+
+test('a created list is in the full read (with its items) and the slim read (with its count) at once, no refetch', async () => {
+  const before = await mount()
+  await act(async () => { await writeListIntoCaches({ id: 'b', name: 'B', items: [{ id: 'y1', sym: 'KO' }] }) })
+  expect(screen.getByTestId('full').textContent).toBe('a:AAPL b:KO')
+  expect(screen.getByTestId('slim').textContent).toBe('a:1 b:1')
+  expect(fetches).toBe(before)
+})
+
+test('an added item (the server\'s answer) and a removed one, everywhere at once; a duplicate answer changes nothing', async () => {
+  await mount()
+  await act(async () => { await addItemInCaches('a', { id: 'x2', sym: 'msft', notes: '' }) })
+  expect(screen.getByTestId('full').textContent).toBe('a:AAPL,MSFT')
+  expect(screen.getByTestId('slim').textContent).toBe('a:2')
+  await act(async () => { await addItemInCaches('a', { id: 'x1', sym: 'AAPL', duplicate: true }) })
+  expect(screen.getByTestId('slim').textContent).toBe('a:2')
+  await act(async () => { await removeItemInCaches('a', 'x1') })
+  expect(screen.getByTestId('full').textContent).toBe('a:MSFT')
+  expect(screen.getByTestId('slim').textContent).toBe('a:1')
+  await act(async () => { await removeItemInCaches('a', 'nope') })   // not there: the count does not move
+  expect(screen.getByTestId('slim').textContent).toBe('a:1')
+})
+
+test('only the reads of the member\'s list of lists: never one list, the public or the prebuilt directory', () => {
+  expect(isListsKey(FULL)).toBe(true)
+  expect(isListsKey(SLIM)).toBe(true)
+  expect(isListsKey('/api/watchlists/public')).toBe(false)
+  expect(isListsKey('/api/watchlists/prebuilt?include_items=0')).toBe(false)
+  expect(isListsKey('/api/watchlists/abc')).toBe(false)
+  expect(isListsKey(null)).toBe(false)
+})
+
+test('a write never throws, even when SWR\'s global mutate is not there', async () => {
+  vi.resetModules()
+  vi.doMock('swr', () => ({ mutate: undefined }))
+  const m = await import('./watchlistCache')
+  let threw = null
+  try { await m.writeListIntoCaches({ id: 'z', name: 'Z' }); await m.addItemInCaches('z', { id: 'q', sym: 'Q' }); await m.removeItemInCaches('z', 'q') } catch (e) { threw = e }
+  expect(threw).toBeNull()
+  vi.doUnmock('swr')
+})

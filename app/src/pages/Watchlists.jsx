@@ -212,6 +212,7 @@ import { sendCaptureToJournal } from './journal-2-0/lib/sendToJournal'
 import { buildWatchlistCapture } from './charts/widgets/captures/watchlistCapture'
 import { useJournalToast, JournalToast } from './journal-2-0/lib/useJournalToast'
 import CaptureMenu from './journal-2-0/components/CaptureMenu'
+import { writeListIntoCaches, addItemInCaches, removeItemInCaches } from '../lib/watchlistCache'
 import { menuThemeVars } from '../utils/dividerColor'
 import useTickerTags from '../hooks/useTickerTags'
 import useWatchlistAlerts from '../hooks/useWatchlistAlerts'
@@ -1596,6 +1597,20 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const isTouch = useIsTouch()
   const { flagged, toggle: toggleFlag, remove: removeFlagged, isFlagged, isShared, toggleShare, flaggedName, renameFlagged } = useFlagged()
   const { data: myLists, mutate: mutateMine } = useSWR('/api/watchlists', fetcher, { refreshInterval: 60000 })
+  // ⭐ (2026-11-28) A SCOPED LIST THE LOADED READ DOES NOT HOLD (made on another device, or in a tab whose write this page
+  // never saw) is read again ONCE, and shows as loading meanwhile, never as "0 stocks". A list still absent after that
+  // read is gone (deleted): it shows empty, as before.
+  const pickMissingId = (pickList && pickList.startsWith('user:') && Array.isArray(myLists)
+    && !myLists.some((w) => `user:${w.id}` === pickList)) ? pickList.slice(5) : null
+  const missAskedRef = useRef(new Set())
+  const [missPending, setMissPending] = useState(null)
+  useEffect(() => {
+    if (!pickMissingId || missAskedRef.current.has(pickMissingId)) return
+    missAskedRef.current.add(pickMissingId)
+    setMissPending(pickMissingId)
+    Promise.resolve(mutateMine()).catch(() => {}).finally(() => setMissPending((p) => (p === pickMissingId ? null : p)))
+  }, [pickMissingId, mutateMine])
+  const pickLoading = !!pickMissingId && missPending === pickMissingId
   const { data: communityLists, mutate: mutateCommunity } = useSWR('/api/watchlists/public', fetcher, { refreshInterval: 60000 })
   // COV-06: version history on the member's own lists + Recently deleted. Both
   // controls are HIDDEN unless ARTIFACT_VERSIONS_ENABLED answers; the probe runs
@@ -2459,6 +2474,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       if (res.ok) {
         setShowCreate(false)
         setCreateForm({ name: '', description: '', is_public: false })
+        // (2026-11-28) the server's answer is the new list: in every cached read at once (lib/watchlistCache)
+        try { const wl = await res.clone().json(); if (wl?.id) writeListIntoCaches(wl) } catch { /* the revalidation below reads it */ }
         mutateMine()
         mutateCommunity()
       }
@@ -2530,6 +2547,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     // landed either way; an unreadable body answers with the symbol it added, and the
     // revalidation reads the row itself.
     const read = await readSuccessBody(res)
+    // (2026-11-28) the added row on screen at once, from the server's answer (its item id included); the revalidation confirms it
+    if (read.ok && read.body && read.body.id) addItemInCaches(listId, read.body)
     mutateMine()
     return read.ok ? read.body : { sym: clean }
   }
@@ -2552,7 +2571,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   }
 
   async function handleRemoveItem(listId, itemId) {
-    await fetch(`/api/watchlists/${listId}/items/${itemId}`, { method: 'DELETE' })
+    const res = await fetch(`/api/watchlists/${listId}/items/${itemId}`, { method: 'DELETE' })
+    if (res && res.ok !== false) removeItemInCaches(listId, itemId)
     mutateMine()
   }
 
@@ -4101,7 +4121,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                   </div>
                 )
               })}
-              {!myLists ? (
+              {(!myLists || pickLoading) ? (
                 (!pickList || pickList.startsWith('user:')) && <div className={styles.loading}>Loading…</div>
               ) : (() => {
                 const shown = pickList
@@ -4183,7 +4203,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         {/* Watchlist widget footer — just the stock count (no refresh / last-updated). */}
         {pickList && !scanMode && (
           <div className={styles.wlCountFooter}>
-            <span className={styles.wlCountText}>{pickCount} {pickCount === 1 ? 'stock' : 'stocks'}</span>
+            <span className={styles.wlCountText}>{pickLoading ? 'Loading…' : `${pickCount} ${pickCount === 1 ? 'stock' : 'stocks'}`}</span>
             {copiedNote && <span className={styles.wlCopied} role="status">{copiedNote}</span>}
             {/* List options (UCT frame): the list's own menu — the one on its name — from the
                 footer; a list with no menu of its own (a prebuilt list) still gets Copy. */}
