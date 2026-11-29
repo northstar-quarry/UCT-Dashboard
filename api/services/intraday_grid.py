@@ -366,7 +366,7 @@ def repair_pair(ticker: str, tf, lo: int = 0) -> dict:
                                      deleted_from=min(int(r[0]) for r in bad))
         c.commit()
         from api.services import bars_sqlite as _bs_gen
-        _bs_gen._committed()     # the contract stamp's commit generation
+        _bs_gen._committed(c)     # the contract stamp's commit generation
     res["deleted"] = len(bad)
     res["snapped"] = len(inserts)
     _bump(repair_pairs=1, repair_deleted=len(bad), repair_snapped=len(inserts))

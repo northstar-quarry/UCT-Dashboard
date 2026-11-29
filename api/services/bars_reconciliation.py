@@ -230,7 +230,7 @@ def _heal_drift(ticker: str, tf: str, bad_timestamps: list[int]) -> int:
                                           deleted_from=min(int(x) for x in bad_timestamps))
             conn.commit()
             from api.services import bars_sqlite as _bs_gen
-            _bs_gen._committed()     # the contract stamp's commit generation
+            _bs_gen._committed(conn)     # the contract stamp's commit generation
         finally:
             conn.close()
     except Exception:

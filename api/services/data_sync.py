@@ -1884,7 +1884,7 @@ def _merge_pair(conn, ticker: str, tf: str) -> tuple[int, int]:
     if added or corrected:
         if shipped is not None:
             _bump_merged_rev(conn, ticker, tf, history=False)
-            _bs_stamp()._stamp_txn([(ticker, tf)])          # the contract stamp: released at the chunk's commit
+            _bs_stamp()._stamp_txn(conn, [(ticker, tf)])          # the contract stamp: released at the chunk's commit
             conn.execute("UPDATE main.series_meta SET history_rev = max(history_rev, ?) WHERE ticker=? AND tf=?",
                          (shipped, ticker, tf))
         else:
@@ -1956,9 +1956,10 @@ def _merge_history_proofs(conn) -> None:
         conn.execute(_hc.DDL.replace("IF NOT EXISTS ", "IF NOT EXISTS main.", 1))
         conn.execute(_hc.MERGE_SQL)
         conn.execute("COMMIT")
-        _bs_stamp()._committed()     # the contract stamp's commit generation
+        _bs_stamp()._committed(conn)     # the contract stamp's commit generation
     except BaseException:
         conn.execute("ROLLBACK")
+        _bs_stamp()._rolled_back(conn)
         raise
 
 
@@ -2048,9 +2049,10 @@ def _merge_ohlcv_from(src_db: str, local_db: Optional[str] = None, *,
                                 conn.execute("INSERT OR REPLACE INTO temp._delta_merged"
                                              " (ticker, tf, rev) VALUES (?, ?, NULL)", (ticker, tf))
                     conn.execute("COMMIT")
-                    _bs_stamp()._committed()     # the contract stamp's commit generation
+                    _bs_stamp()._committed(conn)     # the contract stamp's commit generation
                 except BaseException:
                     conn.execute("ROLLBACK")
+                    _bs_stamp()._rolled_back(conn)
                     raise
                 held = time.monotonic() - t0
                 max_lock = max(max_lock, held)
@@ -2076,9 +2078,10 @@ def _merge_ohlcv_from(src_db: str, local_db: Optional[str] = None, *,
                     conn.execute(f"INSERT OR REPLACE INTO main.{_DELTA_FP_META} (k, v)"
                                  " VALUES ('rev_floor_ms', ?)", (fp_floor,))
                     conn.execute("COMMIT")
-                    _bs_stamp()._committed()     # the contract stamp's commit generation
+                    _bs_stamp()._committed(conn)     # the contract stamp's commit generation
                 except BaseException:
                     conn.execute("ROLLBACK")
+                    _bs_stamp()._rolled_back(conn)
                     raise
             # D1: every pair the delta SHIPS a number for (merged or skipped as unchanged) adopts the worker's
             # history_rev when it is higher. One short transaction after the merge (no chunk holds it).
@@ -2087,13 +2090,14 @@ def _merge_ohlcv_from(src_db: str, local_db: Optional[str] = None, *,
                     "SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = 'series_meta'").fetchone():
                 conn.execute("BEGIN IMMEDIATE")
                 try:
-                    _bs_stamp()._stamp_txn_all()                  # many series' history_rev may move
+                    _bs_stamp()._stamp_txn_all(conn)                  # many series' history_rev may move
                     conn.execute(_SHIP_ADOPT_SQL)
                     conn.execute(_SHIP_INSERT_SQL)
                     conn.execute("COMMIT")
-                    _bs_stamp()._committed()     # the contract stamp's commit generation
+                    _bs_stamp()._committed(conn)     # the contract stamp's commit generation
                 except BaseException:
                     conn.execute("ROLLBACK")
+                    _bs_stamp()._rolled_back(conn)
                     raise
             _merge_history_proofs(conn)
             logger.info(

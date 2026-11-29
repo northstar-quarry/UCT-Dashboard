@@ -273,7 +273,7 @@ def test_every_function_that_changes_what_series_meta_serves_calls_the_stamp():
     for node in ast.walk(tree):
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) or node.name in EXEMPT:
             continue
-        if node.name in ("_stamp", "_stamp_all", "_stamp_txn", "_stamp_txn_all", "_committed"):
+        if node.name in ("_stamp", "_stamp_all", "_stamp_txn", "_stamp_txn_all", "_committed", "_rolled_back"):
             continue
         body = ast.get_source_segment(src, node) or ""
         if WRITES.search(body) and not STAMP_CALL.search(body):
@@ -354,8 +354,8 @@ def test_H1_a_tick_BETWEEN_the_note_and_the_commit_still_ends_equal_to_the_commi
     real = bs._stamp_txn
     fired = []
 
-    def stamp_then_tick(keys):
-        real(keys)
+    def stamp_then_tick(c, keys):
+        real(c, keys)
         if not fired:
             fired.append(1)
             th = threading.Thread(target=pub.publish_once)      # its own thread: its own connection (committed state)
@@ -459,7 +459,7 @@ def test_GEN_a_transaction_open_for_minutes_is_caught_at_its_commit(store):
         got = cs.fold(b.head(), b.get, now=clock["t"])
         assert got == _truth(got)                              # never the uncommitted values, never stuck
     conn.execute("COMMIT")
-    bs._committed()
+    bs._committed(conn)
     conn.close()
     clock["t"] += 1
     pub.publish_once()
@@ -469,7 +469,7 @@ def test_GEN_a_transaction_open_for_minutes_is_caught_at_its_commit(store):
 
 def test_GEN_a_long_merge_chunk_on_its_own_connection_is_caught_at_its_commit(store):
     """data_sync._merge_ohlcv_from: chunks of up to 200 series in BEGIN IMMEDIATE / COMMIT on its own connection,
-    each able to exceed 10 s. The chunk's notes are released by its COMMIT (`_bs_stamp()._committed()`)."""
+    each able to exceed 10 s. The chunk's notes are released by its COMMIT (`_bs_stamp()._committed(conn)`)."""
     clock = {"t": 20_000.0}
     b = Bucket()
     pub = _clocked(b, clock)
@@ -487,7 +487,7 @@ def test_GEN_a_long_merge_chunk_on_its_own_connection_is_caught_at_its_commit(st
         got = cs.fold(b.head(), b.get, now=clock["t"])
         assert got == _truth(got)
     conn.execute("COMMIT")
-    data_sync._bs_stamp()._committed()
+    data_sync._bs_stamp()._committed(conn)
     conn.close()
     clock["t"] += 1
     pub.publish_once()
@@ -518,38 +518,167 @@ def test_GEN_a_floor_bumped_DURING_a_full_keeps_the_full_pending(store):
     assert cs._full[0] is None
 
 
-def test_GEN_every_writer_of_the_store_bumps_the_generation_after_each_commit():
-    """bars_sqlite and every module that writes the live store on its own connection: each function that commits
-    calls `_committed()` after it (a commit that wrote nothing just costs a counter increment)."""
-    from api.services import bars_reconciliation, intraday_grid
-    exempt = {("data_sync", "_export_delta_db"): "writes an export FILE, never the live store"}
-    missing = []
-    for mod in (bs, data_sync, bars_reconciliation, intraday_grid):
-        src = inspect.getsource(mod)
-        tree = ast.parse(src)
-        name = mod.__name__.rsplit(".", 1)[1]
-        for node in ast.walk(tree):
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) or (name, node.name) in exempt:
-                continue
-            body = ast.get_source_segment(src, node) or ""
-            commits = len(re.findall(r'\.commit\(\)|execute\("COMMIT"\)', body))
-            if commits and body.count("_committed()") < commits:
-                missing.append(f"{name}.{node.name}")
-    assert not missing, f"commits without the contract stamp's generation bump: {missing}"
+COMMIT_LINE = re.compile(r'^\s*(?P<c>[\w.()]+?)\.(?:commit\(\)|execute\("COMMIT"\))\s*(#.*)?$')
+ROLLBACK_LINE = re.compile(r'^\s*(?P<c>[\w.()]+?)\.(?:rollback\(\)|execute\("ROLLBACK"\))\s*(#.*)?$')
+#: the modules that write series_meta / store_meta (the bars.db contract): every commit and rollback is paired
+STORE_WRITERS = ("bars_sqlite", "data_sync", "bars_reconciliation", "intraday_grid")
+#: (module, function) -> why its commit owes the stamp nothing
+COMMIT_EXEMPT = {("data_sync", "_export_delta_db"): "writes an export FILE, never the live store"}
+#: commits on the bars.db connection that write NEITHER series_meta NOR store_meta (review 3 of #3202, note 3):
+#: asserted below to stay that way, so they need no `_committed`
+META_FREE = {("bars_live_store", "save_checkpoint"), ("bars_live_store", "_save_settle_marker"),
+             ("halfday_gap", "mark_done"), ("spike_repair", "mark_done"), ("history_complete", "record")}
+META_TOUCH = re.compile(r"series_meta|store_meta|bump_series_revs|bump_store_floor|_stamp_txn")
+
+
+def _paired(lines, i, pat, call):
+    """The next code line after line i is `<call>(<the same connection>)` (any prefix: `_bs_stamp().`, `_bs_gen.`)."""
+    m = pat.match(lines[i])
+    for nxt in lines[i + 1:i + 4]:
+        if nxt.strip().startswith("from ") or not nxt.strip():
+            continue
+        return re.search(re.escape(call) + r"\(\s*" + re.escape(m.group("c")) + r"\s*\)", nxt) is not None
+    return False
+
+
+def _commit_census(src: str, modname: str):
+    """-> (unpaired commits / rollbacks in a store writer, meta-touching commits outside one)."""
+    unpaired, touching = [], []
+    if "commit" not in src and "COMMIT" not in src:
+        return unpaired, touching
+    tree = ast.parse(src)
+    all_lines = src.split("\n")
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) or (modname, node.name) in COMMIT_EXEMPT:
+            continue
+        lines = all_lines[node.lineno - 1:node.end_lineno]
+        body = "\n".join(lines)
+        commits = [k for k, l in enumerate(lines) if COMMIT_LINE.match(l)]
+        if not commits:
+            continue
+        if modname not in STORE_WRITERS:
+            if META_TOUCH.search(body):
+                touching.append(f"{modname}.{node.name}")
+            continue
+        for k in commits:
+            if not _paired(lines, k, COMMIT_LINE, "_committed"):
+                unpaired.append(f"{modname}.{node.name}: {lines[k].strip()}")
+        for k, l in enumerate(lines):
+            if ROLLBACK_LINE.match(l) and not _paired(lines, k, ROLLBACK_LINE, "_rolled_back"):
+                unpaired.append(f"{modname}.{node.name}: {l.strip()}")
+    return unpaired, touching
+
+
+def test_GEN_every_commit_and_rollback_of_the_store_names_its_connection():
+    """Every module under api/services: in a store writer each COMMIT is followed by `_committed(<that connection>)`
+    and each ROLLBACK by `_rolled_back(<that connection>)`; anywhere else a function that commits must not touch
+    series_meta / store_meta (or it becomes a store writer and is held to the first rule)."""
+    import pathlib
+    root = pathlib.Path(bs.__file__).parent
+    unpaired, touching, seen = [], [], set()
+    for f in sorted(root.glob("*.py")):
+        src = f.read_text(encoding="utf-8")
+        u, t = _commit_census(src, f.stem)
+        unpaired += u
+        touching += t
+        if f.stem not in {m for m, _ in META_FREE}:
+            continue
+        for node in ast.walk(ast.parse(src)):
+            if isinstance(node, ast.FunctionDef) and (f.stem, node.name) in META_FREE:
+                seg = "\n".join(src.split("\n")[node.lineno - 1:node.end_lineno])
+                assert any(COMMIT_LINE.match(l) for l in seg.split("\n")), f"{f.stem}.{node.name} no longer commits"
+                assert not META_TOUCH.search(seg), f"{f.stem}.{node.name} now touches the contract: pair it"
+                seen.add((f.stem, node.name))
+    assert seen == META_FREE, f"named meta-free committers not found: {META_FREE - seen}"
+    assert not unpaired, f"commits / rollbacks without their contract-stamp call: {unpaired}"
+    assert not touching, f"commits that touch series_meta/store_meta outside a store writer: {touching}"
 
 
 def test_GEN_the_data_sync_meta_writes_are_stamped():
-    src = inspect.getsource(data_sync._merge_pair) if hasattr(data_sync, "_merge_pair") else ""
     merge = inspect.getsource(data_sync._merge_ohlcv_from)
-    assert "_stamp_txn_all()" in merge and "_SHIP_ADOPT_SQL" in merge
+    assert "_stamp_txn_all(conn)" in merge and "_SHIP_ADOPT_SQL" in merge
     full = inspect.getsource(data_sync)
     i = full.index("UPDATE main.series_meta SET history_rev = max(history_rev, ?)")
-    assert "_stamp_txn([(ticker, tf)])" in full[i - 200:i], "the shipped history_rev adoption must be stamped"
-    assert src is not None
+    assert "_stamp_txn(conn, [(ticker, tf)])" in full[i - 200:i], "the shipped history_rev adoption must be stamped"
 
 
 def test_GEN_the_commit_census_can_FAIL():
-    assert len(re.findall(r'\.commit\(\)|execute\("COMMIT"\)', 'c.commit()\nx.execute("COMMIT")')) == 2
+    bad = ("def w(c, d):\n    c.execute('UPDATE series_meta SET rev=1')\n    c.commit()\n    _committed(d)\n"
+           "    c.rollback()\n")
+    unpaired, _ = _commit_census(bad, "bars_sqlite")
+    assert len(unpaired) == 2                            # the wrong connection, and the bare rollback
+    good = "def w(c):\n    c.commit()\n    _committed(c)\n    c.rollback()\n    _rolled_back(c)\n"
+    assert _commit_census(good, "bars_sqlite") == ([], [])
+    _, touching = _commit_census("def w(c):\n    c.execute('UPDATE store_meta SET v=1')\n    c.commit()\n", "other")
+    assert touching == ["other.w"]
+
+
+def test_GEN_an_interleaved_commit_on_ANOTHER_connection_releases_nothing_it_does_not_hold(store, tmp_path):
+    """A's transaction is open on the store; B (another connection, same thread) commits meanwhile. B's commit must
+    not release A's keys: a thread-keyed hold would release AAA at B's commit, the next tick would read the
+    UNCOMMITTED-to-it old value and resolve, and A's own commit would then release nothing (a stale stamp)."""
+    b = Bucket()
+    bs.put_bars("AAA", "5", _rows("5", 3, 2, 10.0))
+    pub = _publisher(b)
+    pub.publish_once()
+    ca = sqlite3.connect(bs._DB_PATH, timeout=5, isolation_level=None)
+    ca.execute("BEGIN IMMEDIATE")
+    _open_txn_write(ca, "AAA", "5", 61.0)
+    assert ("AAA", "5") in bs._held[id(ca)]
+    cb = sqlite3.connect(str(tmp_path / "other.db"), timeout=5)
+    cb.execute("CREATE TABLE t (x)")
+    cb.commit()
+    bs._committed(cb)                                     # B's commit, interleaved inside A's transaction
+    assert ("AAA", "5") in bs._held[id(ca)]
+    pub.publish_once()
+    got = cs.fold(b.head(), b.get)
+    assert got == _truth(got)
+    ca.execute("COMMIT")
+    bs._committed(ca)
+    assert id(ca) not in bs._held
+    pub.publish_once()
+    got = cs.fold(b.head(), b.get)
+    assert got == _truth(got) and got["AAA:5"] == cs.entry(bs.series_meta("AAA", "5"))
+    ca.close()
+    cb.close()
+
+
+def test_GEN_a_rollback_drops_what_its_transaction_held(store):
+    bs.put_bars("AAA", "5", _rows("5", 3, 2, 10.0))
+    c = sqlite3.connect(bs._DB_PATH, timeout=5, isolation_level=None)
+    c.execute("BEGIN IMMEDIATE")
+    _open_txn_write(c, "AAA", "5", 70.0)
+    assert ("AAA", "5") in bs._held[id(c)]
+    c.execute("ROLLBACK")
+    bs._rolled_back(c)
+    assert id(c) not in bs._held
+    c.close()
+
+
+def test_GEN_OFF_is_free_no_lock_no_hold_no_generation(monkeypatch):
+    """CONTRACT_STAMP_ENABLED unset: every hook returns before touching the lock, the hold or the counter."""
+    monkeypatch.delenv("CONTRACT_STAMP_ENABLED", raising=False)
+
+    took = []
+
+    class NoLock:                                         # records, so a swallowing `except` cannot hide it
+        def __enter__(self):
+            took.append(1)
+
+        def __exit__(self, *a):
+            return False
+    monkeypatch.setattr(bs, "_gen_lock", NoLock())
+    g0, held0 = bs.commit_generation(), dict(bs._held)
+    c = object()
+    bs._stamp_txn(c, [("AAA", "5")])
+    bs._stamp_txn_all(c)
+    bs._committed(c)
+    bs._rolled_back(c)
+    bs._bump_gen()
+    bs._stamp([("AAA", "5")])
+    bs._stamp_all()
+    assert not took, "OFF took the generation lock"
+    assert bs.commit_generation() == g0 and bs._held == held0
 
 
 def test_GEN_a_commit_landing_DURING_a_delta_read_keeps_the_key_pending(store):
@@ -566,7 +695,7 @@ def test_GEN_a_commit_landing_DURING_a_delta_read_keeps_the_key_pending(store):
         if keys is not None and fired == [0]:
             fired[0] = 1
             conn.execute("COMMIT")                        # lands after the read, before the resolve
-            bs._committed()
+            bs._committed(conn)
         return out
     pub = cs.Publisher(put=b.put, meta_many=meta_many, delete=b.delete)
     pub.publish_once()                                    # the first full
