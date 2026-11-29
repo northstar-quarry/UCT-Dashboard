@@ -48,27 +48,22 @@ export const hasLocalRows = (rows) => Array.isArray(rows) && rows.some((r) => r 
  * The server's answer merged into the list on screen (see the two rules above). `keep`: the highlighted row's index
  * (rows 0..keep stay where they are). `typed`: the typed text, whose "Go to" row ends the list unless a row is that ticker.
  */
-export function mergeServerRows(current, serverRows, { keep = 0, typed = '', arrowed = false } = {}) {
+export function mergeServerRows(current, serverRows, { keep = 0, typed = '' } = {}) {
   const cur = Array.isArray(current) ? current : []
   const srv = (Array.isArray(serverRows) ? serverRows : []).filter((r) => r && typeof r.ticker === 'string')
   const bySrv = new Map()
   for (const r of srv) if (!bySrv.has(keyOf(r))) bySrv.set(keyOf(r), r)
-  const up0 = String(typed || '').trim().toUpperCase()
   // a row of the universe enriched by the server stays a universe row (the list is still one the merge owns)
   const enrich = (r) => { const sr = bySrv.get(keyOf(r)); return sr ? (r._local ? { ...sr, _local: true } : sr) : r }
-  // (review of #3159) ONLY AN ARROWED ROW IS PINNED. Not arrowed, row 0 is the typed text's: the exact ticker (the
-  // server's row when it has one: GLD under "Go to GLD"), else the "Go to" row, as it stood before the answer.
-  let head
-  if (arrowed) head = cur.slice(0, Math.max(0, Math.min(keep, cur.length - 1)) + 1).map(enrich)
-  else {
-    const exact = bySrv.get(up0) || (cur[0] && !cur[0]._typed && keyOf(cur[0]) === up0 ? cur[0] : null)
-    head = exact ? [enrich(exact)] : (cur[0] && cur[0]._typed ? [cur[0]] : [])
-  }
-  const k = arrowed ? head.length - 1 : 0
+  // (review of #3159) Row 0 is always the TYPED TEXT'S OWN row (localSuggestionRows: its exact ticker, else "Go to
+  // {text}"), so pinning rows 0..keep never pins a longer ticker Enter would not open; the server's exact row for the
+  // text replaces the "Go to" row in place (GLD under "Go to GLD"), and an arrowed row keeps its place.
+  const k = Math.max(0, Math.min(keep, cur.length - 1))
+  const head = cur.slice(0, k + 1).map(enrich)
   const seen = new Set(head.map(keyOf))
   const out = [...head]
   for (const r of srv) { const key = keyOf(r); if (!seen.has(key)) { seen.add(key); out.push(r) } }
-  for (const r of cur.slice(arrowed ? k + 1 : 0)) {
+  for (const r of cur.slice(k + 1)) {
     if (!r || r._typed) continue
     const key = keyOf(r)
     if (!seen.has(key)) { seen.add(key); out.push(r) }

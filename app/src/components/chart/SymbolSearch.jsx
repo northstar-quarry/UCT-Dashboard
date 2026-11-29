@@ -280,9 +280,8 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
           if (local) {
             // the list on screen came from the universe: the answer fills in names and adds what the browser does not
             // hold; the highlighted row (and every row above it) keeps its place
-            const arrowed = !!navByKbdRef.current
-            const keep = arrowed ? activeIdxRef.current : 0
-            setResults((prev) => (hasLocalRows(prev) ? mergeServerRows(prev, arr, { keep, typed: q, arrowed }) : prev))
+            const keep = navByKbdRef.current ? activeIdxRef.current : 0
+            setResults((prev) => (hasLocalRows(prev) ? mergeServerRows(prev, arr, { keep, typed: q }) : prev))
             return
           }
           const merged = (hasExact || typeParam) ? arr : [...arr, { ticker: q.toUpperCase(), name: null, _typed: true }]

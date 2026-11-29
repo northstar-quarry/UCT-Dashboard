@@ -33,7 +33,7 @@ test('ETF text: with the ETF list held, GLD is exact (first); without it, "Go to
 
 test('an ETF answer that is not ready is never kept', async () => {
   await hold(['GLDD'])
-  await ensureEtfs({ fetchImpl: async () => ({ ok: true, json: async () => ({ ready: false, rows: [] }) }) })
+  await ensureEtfs({ fetchImpl: async () => ({ ok: true, json: async () => ({ ready: false, rows: [['GLD', 'NYSE Arca']] }) }) })
   expect(tickers(localSuggestionRows('gld'))).toEqual(['>GLD', 'GLDD'])
 })
 
@@ -73,7 +73,7 @@ test('merge, not arrowed: an exact row of the universe at row 0 keeps it, enrich
 test('merge, arrowed to row 2: rows 0..2 do not move; below follows the server', () => {
   const cur = ['A1', 'A2', 'A3', 'A4', 'A5'].map((t) => ({ ticker: t, name: null, _local: true }))
   const srv = ['A5', 'A4', 'A3', 'A2', 'A1'].map((t) => ({ ticker: t, name: t.toLowerCase() }))
-  const out = mergeServerRows(cur, srv, { keep: 2, typed: 'A', arrowed: true })
+  const out = mergeServerRows(cur, srv, { keep: 2, typed: 'A' })
   expect(tickers(out).slice(0, 3)).toEqual(['A1', 'A2', 'A3'])
   expect(tickers(out).slice(3)).toEqual(['A5', 'A4', '>A'])
 })
