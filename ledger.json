@@ -15962,6 +15962,26 @@
     "CANG",
     "BOT"
    ]
+  },
+  {
+   "id": "cloud/46222561829-1/COV-zo-tc-arrows",
+   "at": "2026-11-29T04:05:11+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BXDC",
+    "RNXT",
+    "CNSY",
+    "SCAG",
+    "IVDA",
+    "TAVI",
+    "QTI",
+    "SOUL",
+    "RECT",
+    "NCRA",
+    "NXB",
+    "GMRS",
+    "SNFCA"
+   ]
   }
  ]
 }
