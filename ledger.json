@@ -20319,6 +20319,54 @@
     "FBNC",
     "DC"
    ]
+  },
+  {
+   "id": "cloud/46316059605-1/COV-def-dd-arrows",
+   "at": "2026-11-29T22:08:34+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SJ",
+    "STKS",
+    "RPM",
+    "BL",
+    "CLMT",
+    "MANE",
+    "BRK-A",
+    "LQDT",
+    "UEC",
+    "CNA",
+    "NUTX",
+    "MELI",
+    "SUI"
+   ],
+   "reused": [
+    "RPM",
+    "BL",
+    "CLMT",
+    "MANE",
+    "BRK-A",
+    "LQDT",
+    "UEC",
+    "CNA",
+    "NUTX",
+    "MELI",
+    "SUI"
+   ]
+  },
+  {
+   "id": "cloud/46316059605-1/COV-def-tabs",
+   "at": "2026-11-29T22:08:34+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MLAB",
+    "REZI",
+    "APD"
+   ],
+   "reused": [
+    "MLAB",
+    "REZI",
+    "APD"
+   ]
   }
  ]
 }
