@@ -6,6 +6,7 @@ names from the existing ticker_meta cache (in-process TTL → on-disk). For
 matches that don't have a cached name, fires a bounded background fetch so
 subsequent requests resolve names — never blocks the autocomplete response.
 """
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -96,7 +97,7 @@ def _name_from_cache(ticker: str):
 # Background name backfill — when autocomplete returns a match with no
 # cached name, schedule a fetch so the next request resolves it. Bounded
 # pool keeps the worker thread count safe even under autocomplete bursts.
-_BACKFILL_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ticker-name-bf")
+_BACKFILL_POOL = _cpu_pin.BackgroundExecutor(max_workers=2, thread_name_prefix="ticker-name-bf")
 _BACKFILL_INFLIGHT = set()
 _BACKFILL_LOCK = threading.Lock()
 _BACKFILL_CAP = 8  # max in-flight at once

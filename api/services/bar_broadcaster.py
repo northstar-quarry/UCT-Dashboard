@@ -54,6 +54,7 @@ same queue when done. on_last_unsubscribe is invoked when (sym, *) drops to zero
 subscribers across all timeframes — used to tell bar_stream.py to unsubscribe upstream.
 """
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import asyncio
 import logging
@@ -1035,7 +1036,7 @@ class BarBroadcaster:
         try:
             asyncio.get_running_loop().call_later(delay_s, fn)
         except RuntimeError:
-            t = threading.Timer(delay_s, fn)
+            t = _cpu_pin.BackgroundTimer(delay_s, fn)
             t.daemon = True
             t.start()
 

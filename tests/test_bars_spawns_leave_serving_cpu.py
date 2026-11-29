@@ -22,13 +22,25 @@ def test_no_bars_api_module_starts_an_unwrapped_thread():
 def test_the_census_covers_the_lazy_spawners_the_review_named():
     sc = set(census.scope())
     for m in ("api/services/bars_fetch.py", "api/services/bars_sqlite.py", "api/index_bars.py",
-              "api/services/yf_util.py", "api/routers/bars.py", "api/bars_api_main.py"):
+              "api/services/yf_util.py", "api/routers/bars.py", "api/bars_api_main.py",
+              # outside the bars globs, reached by bars-api (review of #3126): only the import graph finds them
+              "api/services/intraday_split_heal.py", "api/services/bar_contract.py", "api/services/massive.py",
+              "api/services/raw_price_view.py"):
         assert m in sc, m
+    assert "api/main.py" not in sc, "web's app module is excluded on purpose (see EXCLUDE)"
     import ast
     src = open(census.REPO / "api/services/bars_fetch.py", encoding="utf-8").read()
     calls = [n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
              and n.func.attr in ("BackgroundThread", "BackgroundExecutor")]
     assert len(calls) >= 10, "bars_fetch's spawns (deepfill, sincebg, reqdelta, datedelta, snapwarm, the pools...)"
+
+
+def test_the_scope_is_derived_not_typed():
+    """The import graph adds modules no glob names; a new bars-api dependency joins the census by itself."""
+    import fnmatch
+    globbed = {m for m in census.scope() if any(fnmatch.fnmatch(m, g) for g in census.SCOPE_GLOBS)}
+    derived = set(census.scope()) - globbed
+    assert len(derived) >= 20 and "api/services/raw_price_view.py" in derived
 
 
 @pytest.mark.parametrize("src", [

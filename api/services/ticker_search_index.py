@@ -21,6 +21,7 @@ Design:
   • Best-effort everywhere — a build failure keeps the prior index (or the bare
     cap_universe fallback in the router); it never raises onto the request path.
 """
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import json
 import logging
 import os
@@ -432,10 +433,10 @@ def start_background_build() -> None:
             except Exception:
                 logger.exception("[ticker_search_index] periodic rebuild failed")
 
-    threading.Thread(target=_loop, name="ticker-search-index", daemon=True).start()
+    _cpu_pin.BackgroundThread(target=_loop, name="ticker-search-index", daemon=True).start()
     # L6 fix: the dollar-volume ranking keeps its OWN loop, so a boot-time read of a
     # not-yet-downloaded bars.db is retried in minutes instead of a day later.
-    threading.Thread(target=_liquidity_loop, name="ticker-search-liquidity", daemon=True).start()
+    _cpu_pin.BackgroundThread(target=_liquidity_loop, name="ticker-search-liquidity", daemon=True).start()
 
 
 def ready() -> bool:

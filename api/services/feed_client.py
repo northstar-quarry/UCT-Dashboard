@@ -25,6 +25,7 @@ client is the web pod's only market-data source; when it is down, get_last_price
 answers None after 5 s and the quote feed falls back to Finnhub.
 """
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import asyncio
 import concurrent.futures
@@ -67,7 +68,7 @@ class SideWorker:
         # prints), is replayed as a flag the thread acts on before its next item.
         self._epoch_owed = False
         self._gap_owed = False
-        self._thread = threading.Thread(target=self._run, name="feed-side-feeds", daemon=True)
+        self._thread = _cpu_pin.BackgroundThread(target=self._run, name="feed-side-feeds", daemon=True)
         self._thread.start()
 
     def submit(self, name: str, *args) -> None:
@@ -221,7 +222,7 @@ class FeedClient:
         # day. It runs here, on ONE thread of the client's own (never the shared default pool),
         # so builds stay in order and `side.on_connect` (which clears the seeds a build iterates)
         # can never overlap one. Only the socket send stays on the loop.
-        self._worker = concurrent.futures.ThreadPoolExecutor(max_workers=1,
+        self._worker = _cpu_pin.BackgroundExecutor(max_workers=1,
                                                              thread_name_prefix="feed-desired")
         rb.on_change = self.mark_changed
 

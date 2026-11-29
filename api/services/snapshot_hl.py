@@ -31,6 +31,13 @@ This file is ALSO the child's program (`python -I snapshot_hl.py --child`), so i
 standard library only at module level and nothing from `api`.
 """
 from __future__ import annotations
+try:  # spawned threads leave the serving CPU (census); this file also runs as the helper CHILD, without `api`
+    from api.services import bars_cpu_pin as _cpu_pin
+except ImportError:  # the child: no serving CPU to leave
+    import threading as _th_fallback
+
+    class _cpu_pin:  # noqa: N801 - the same two names the parent uses
+        BackgroundThread = _th_fallback.Thread
 
 import array
 import os
@@ -173,7 +180,7 @@ class _Child:
         self.proc = subprocess.Popen(_command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=_child_stderr, bufsize=0)
         self.answers: "queue.Queue" = queue.Queue()
-        threading.Thread(target=self._read, name="snapshot-child-reader", daemon=True).start()
+        _cpu_pin.BackgroundThread(target=self._read, name="snapshot-child-reader", daemon=True).start()
 
     def _read_exact(self, n: int) -> bytes:
         chunks, got = [], 0

@@ -205,6 +205,17 @@ def BackgroundThread(*args, **kwargs):  # noqa: N802 - a drop-in for the `thread
     return threading.Thread(*args, **kwargs)
 
 
+def BackgroundTimer(interval, function, args=None, kwargs=None):  # noqa: N802 - drop-in for threading.Timer
+    """`threading.Timer(...)`, same arguments, whose function first leaves the serving CPU (armed only)."""
+    if STATE["cpu"] is not None:
+        inner = function
+
+        def function(*a, **k):  # noqa: F811 - the wrapped callable
+            to_background()
+            return inner(*a, **k)
+    return threading.Timer(interval, function, args=args, kwargs=kwargs)
+
+
 def _initializer(chain=None):
     def _init(*args):
         to_background()

@@ -8,7 +8,7 @@ or thread pool is constructed ONLY as `bars_cpu_pin.BackgroundThread(...)`, `bar
 `threading.Thread(` / `ThreadPoolExecutor(` (under any alias) / `threading.Timer(` is a finding, unless ALLOWED
 below with its reason. CODE, never prose: an AST walk, so a docstring naming `Thread(` is not a finding.
 
-    python tools/bars_spawn_census.py          # exit 1 and list every unwrapped spawn
+    python tools/bars_spawn_census.py          # exit 1 and list every unwrapped spawn (scope: the import graph)
 """
 from __future__ import annotations
 
@@ -18,11 +18,16 @@ import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
-#: The modules on bars-api's paths (what the bars-api service imports to serve and keep its store).
+#: Always in scope (the bars family), whatever the import graph says.
 SCOPE_GLOBS = ("api/bars_api_main.py", "api/index_bars.py", "api/routers/bars*.py", "api/services/bars_*.py",
                "api/services/yf_util.py", "api/services/yfinance_pool.py", "api/services/intraday_grid.py",
                "api/services/data_sync.py")
-EXCLUDE = {"api/services/bars_cpu_pin.py"}          # the helpers themselves
+EXCLUDE = {
+    "api/services/bars_cpu_pin.py",          # the helpers themselves
+    # web's app module: bars-api never runs its lifespan (where its threads start); its one importer here
+    # (bars_continuous_audit) reads a helper function from it
+    "api/main.py",
+}
 
 #: (module, thread name or pool prefix) -> why it may stay on the creator's CPU.
 ALLOWED = {
@@ -32,15 +37,71 @@ ALLOWED = {
 
 _FORBIDDEN = {"Thread", "ThreadPoolExecutor", "Timer"}
 
+#: ⭐ THE SCOPE IS DERIVED FROM THE IMPORT GRAPH, NOT TYPED (review of #3126: a fixed glob list missed
+#: intraday_split_heal's heal pool, bar_contract's stream-rev pool, massive's chunked-fetch pools and
+#: raw_price_view's parallel reads, all reached by bars-api). In a clean interpreter: import api.bars_api_main
+#: and build its app; every api.* module then in sys.modules, plus the globs above, plus ONE hop of each one's own
+#: `import`s (function-level included: the serve path imports most of its helpers lazily).
+_RUNTIME_PROBE = """
+import json, os, sys
+import api.bars_api_main as m
+m._build_app()
+out = sorted({os.path.relpath(v.__file__, %r).replace(os.sep, "/") for k, v in list(sys.modules.items())
+              if (k == "api" or k.startswith("api.")) and getattr(v, "__file__", None)})
+print("BARS_API_MODULES " + json.dumps(out))
+"""
+_SCOPE_CACHE: list = []
+
+
+def runtime_modules() -> list:
+    """The api.* modules a bars-api process has loaded after importing its entry point and building its app."""
+    import os
+    import subprocess
+    env = dict(os.environ, PYTHONPATH=str(REPO) + os.pathsep + os.environ.get("PYTHONPATH", ""))
+    r = subprocess.run([sys.executable, "-c", _RUNTIME_PROBE % str(REPO)], cwd=str(REPO), env=env,
+                       capture_output=True, text=True, timeout=300)
+    line = [ln for ln in r.stdout.splitlines() if ln.startswith("BARS_API_MODULES ")]
+    if r.returncode != 0 or not line:
+        raise SystemExit("[bars-spawn-census] could not import api.bars_api_main to derive the scope: %s"
+                         % (r.stderr or r.stdout)[-800:])
+    import json
+    return [m for m in json.loads(line[-1][len("BARS_API_MODULES "):]) if m.endswith(".py")]
+
+
+def _module_file(name: str):
+    p = REPO / (name.replace(".", "/") + ".py")
+    if p.exists():
+        return p.relative_to(REPO).as_posix()
+    p = REPO / name.replace(".", "/") / "__init__.py"
+    return p.relative_to(REPO).as_posix() if p.exists() else None
+
+
+def _imports_of(rel: str) -> set:
+    try:
+        tree = ast.parse((REPO / rel).read_text(encoding="utf-8"), filename=rel)
+    except (SyntaxError, UnicodeDecodeError, OSError):
+        return set()
+    names = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            names |= {a.name for a in n.names if a.name == "api" or a.name.startswith("api.")}
+        elif isinstance(n, ast.ImportFrom) and not n.level and (n.module or "").startswith("api"):
+            names.add(n.module)
+            names |= {n.module + "." + a.name for a in n.names}
+    return {f for f in (_module_file(m) for m in names) if f}
+
 
 def scope() -> list:
-    out = set()
+    if _SCOPE_CACHE:
+        return list(_SCOPE_CACHE)
+    seed = set(runtime_modules())
     for g in SCOPE_GLOBS:
-        for p in REPO.glob(g):
-            rel = p.relative_to(REPO).as_posix()
-            if rel not in EXCLUDE and not rel.endswith("_test.py"):
-                out.add(rel)
-    return sorted(out)
+        seed |= {p.relative_to(REPO).as_posix() for p in REPO.glob(g)}
+    out = set(seed)
+    for rel in seed:
+        out |= _imports_of(rel)
+    _SCOPE_CACHE[:] = sorted(r for r in out if r not in EXCLUDE and not r.endswith("_test.py"))
+    return list(_SCOPE_CACHE)
 
 
 def _aliases(tree) -> set:
