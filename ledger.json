@@ -18443,6 +18443,26 @@
     "FTAI",
     "BCAR"
    ]
+  },
+  {
+   "id": "cloud/46281405299-1/ACT-open-m1",
+   "at": "2026-11-29T16:04:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BODI",
+    "CHNR",
+    "VGNT",
+    "ETRA",
+    "MNDR",
+    "SPMC",
+    "JL",
+    "SKIL",
+    "NAII",
+    "IBAC",
+    "CGO",
+    "CTY",
+    "CMMB"
+   ]
   }
  ]
 }
