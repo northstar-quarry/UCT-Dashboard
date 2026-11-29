@@ -19322,6 +19322,41 @@
     "HPP",
     "AVO"
    ]
+  },
+  {
+   "id": "cloud/46298729651-1/COV-def-m1-arrows",
+   "at": "2026-11-29T19:09:34+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ALLO",
+    "NRG",
+    "UHAL",
+    "EH",
+    "LMND",
+    "CDE",
+    "BG",
+    "GME",
+    "AVIR",
+    "MCK",
+    "OMCL",
+    "DAO",
+    "SOBO"
+   ],
+   "reused": [
+    "ALLO",
+    "NRG",
+    "UHAL",
+    "EH",
+    "LMND",
+    "CDE",
+    "BG",
+    "GME",
+    "AVIR",
+    "MCK",
+    "OMCL",
+    "DAO",
+    "SOBO"
+   ]
   }
  ]
 }
