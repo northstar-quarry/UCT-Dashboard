@@ -1,0 +1,96 @@
+// A NEW SYMBOL'S HEADER FIT IS READ IN THE FRAME, NOT IN THE COMMIT (2026-11-29, cloud profile 46219051597: the one-row
+// ladder's forced layout, 5-16 ms, inside the 50-110 ms React commit after a flip). With `deferMeasure`, a content change
+// takes its layout read in the next animation frame, before that frame paints:
+//   F1  the commit reads NO layout; the frame reads once; a row that fits renders nothing more;
+//   F2  a row that clips is stepped up INSIDE that one frame callback (flushSync): it never reaches a paint clipped;
+//   F3  several content changes before the frame: one read, of the latest content;
+//   F4  a width change, the first measure and the rested re-fit still read at once (their commits may follow the frame);
+//   F5  CONTROL: without the option every read is in the commit, as before.
+// jsdom lays nothing out: `isClipped` is a fake (the row clips below `need`); requestAnimationFrame is a manual queue.
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { renderHook, act } from '@testing-library/react'
+import { useState } from 'react'
+import useRowLadder, { REFIT_REST_MS } from './useRowLadder'
+
+let need = 0, renders = 0, reads = 0, frames = []
+function useHarness(props) {
+  renders++
+  const [level, setLevel] = useState(0)
+  useRowLadder({ on: true, max: 9, level, setLevel, deferMeasure: true, isClipped: () => { reads++; return level < need }, ...props })
+  return level
+}
+const runFrame = () => { const q = frames; frames = []; for (const f of q) f.cb(0) }
+let origRaf, origCaf
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  need = 0; renders = 0; reads = 0; frames = []
+  origRaf = globalThis.requestAnimationFrame; origCaf = globalThis.cancelAnimationFrame
+  let id = 0
+  globalThis.requestAnimationFrame = (cb) => { frames.push({ id: ++id, cb }); return id }
+  globalThis.cancelAnimationFrame = (x) => { frames = frames.filter((f) => f.id !== x) }
+})
+afterEach(() => { vi.useRealTimers(); globalThis.requestAnimationFrame = origRaf; globalThis.cancelAnimationFrame = origCaf })
+
+const mount = (n = 2) => {
+  need = n
+  const h = renderHook((p) => useHarness(p), { initialProps: { width: 800, content: 'AAPL' } })
+  expect(h.result.current).toBe(n)                // the first measure: at once, in the commit
+  return h
+}
+
+describe('useRowLadder deferMeasure', () => {
+  it('F1 a switch reads no layout in its commit; the frame reads once; a fit renders nothing more', () => {
+    const { result, rerender } = mount(2)
+    reads = 0; renders = 0
+    rerender({ width: 800, content: 'MSFT' })
+    expect([reads, renders]).toEqual([0, 1])
+    expect(frames.length).toBe(1)
+    act(() => runFrame())
+    expect([reads, renders, result.current]).toEqual([1, 1, 2])
+  })
+
+  it('F2 a LONGER header is stepped up inside the one frame callback (never painted clipped)', () => {
+    const { result, rerender } = mount(2)
+    need = 5
+    rerender({ width: 800, content: 'GOOGL' })
+    expect(result.current).toBe(2)
+    runFrame()                                     // (no act: what the callback itself committed, as a browser frame)
+    expect(result.current).toBe(5)                // all steps committed inside that callback (flushSync), before paint
+    expect(frames.length).toBe(0)                 // nothing left for a later frame
+  })
+
+  it('F3 several switches before the frame: one read, on the latest content', () => {
+    const { result, rerender } = mount(1)
+    reads = 0
+    for (const c of ['B', 'C', 'D']) rerender({ width: 800, content: c })
+    expect(frames.length).toBe(1)
+    need = 3
+    act(() => runFrame())
+    expect(result.current).toBe(3)
+    expect(reads).toBe(3)                          // clipped at 1, 2; fits at 3
+  })
+
+  it('F4 a WIDER pane reads at once (no frame), and so does the rested re-fit', () => {
+    const { result, rerender } = mount(3)
+    need = 1
+    rerender({ width: 900, content: 'AAPL' })
+    expect(result.current).toBe(1)
+    expect(frames.length).toBe(0)
+    rerender({ width: 900, content: 'MSFT' })
+    act(() => runFrame())
+    need = 0
+    act(() => { vi.advanceTimersByTime(REFIT_REST_MS + 10) })
+    expect(result.current).toBe(0)
+    expect(frames.length).toBe(0)
+  })
+
+  it('F5 CONTROL: without the option a switch reads in its commit, as before', () => {
+    need = 2
+    const { result, rerender } = renderHook((p) => useHarness({ ...p, deferMeasure: false }), { initialProps: { width: 800, content: 'AAPL' } })
+    reads = 0; need = 4
+    rerender({ width: 800, content: 'GOOGL' })
+    expect(result.current).toBe(4)
+    expect(reads).toBeGreaterThan(0)
+    expect(frames.length).toBe(0)
+  })
+})

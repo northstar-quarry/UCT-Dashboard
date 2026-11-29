@@ -24,7 +24,16 @@
 // switch). `startLevelFor(width)` names the level this pane last fitted at that width (ChartPane remembers it per chart);
 // the pane starts there and checks it as the rested re-fit does: one step down, and back up one at the first that clips.
 // Too high (a shorter header) walks on down; too low climbs on up: either way the level the climb from 0 finds.
+//
+// ⚡ AND A NEW SYMBOL'S FIT IS READ IN THE FRAME, NOT IN THE COMMIT (2026-11-29, cloud profile 46219051597: `isClipped`'s
+// forced layout, 5-16 ms, sat inside the 50-110 ms React commit that follows a flip). With `deferMeasure` a CONTENT change
+// takes its layout read in the next animation frame, before that frame paints: the layout the frame needs anyway, read
+// once, instead of a forced one mid-commit that the rest of the commit dirties again. The row still never paints
+// clipped: when the read says it clips, the steps are taken there synchronously (flushSync), before the paint. When it
+// fits (two stocks of one list, almost always) nothing renders at all. A width change, the mode turning on and the rested
+// re-fit read at once, as before (their commits can come from a ResizeObserver or a timer, after the frame's callbacks).
 import { useEffect, useLayoutEffect, useRef } from 'react'
+import { flushSync } from 'react-dom'
 
 /** How long the header content must stay the same before the row re-fits from its full width. */
 export const REFIT_REST_MS = 1500
@@ -40,8 +49,9 @@ export const REFIT_REST_MS = 1500
  * @param {() => boolean} o.isClipped  is anything in the row clipped right now (read in a layout effect)
  * @param {(width: number) => number} [o.startLevelFor]  the level this pane last fitted at `width` (0: none)
  * @param {(level: number) => void} [o.onSettled]  the row fits at `level` (no step pending)
+ * @param {boolean} [o.deferMeasure]  a CONTENT change reads its fit in the next frame, before paint (above)
  */
-export default function useRowLadder({ on, width, content, level, setLevel, max, isClipped, startLevelFor = null, onSettled = null }) {
+export default function useRowLadder({ on, width, content, level, setLevel, max, isClipped, startLevelFor = null, onSettled = null, deferMeasure = false }) {
   const widthRef = useRef(null)
   const levelRef = useRef(level)
   levelRef.current = level
@@ -51,6 +61,35 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   const pendingStartRef = useRef(null)
   const contentRef = useRef(content)
   contentRef.current = content
+  // (deferMeasure) the content the last layout read was taken on; the frame callback pending, and whether it is running
+  const measuredRef = useRef(null)
+  const rafRef = useRef(null)
+  const inFrameRef = useRef(false)
+  const live = useRef({})
+  live.current = { on, max, isClipped, onSettled, setLevel }
+  useEffect(() => () => { if (rafRef.current != null) cancelAnimationFrame(rafRef.current); rafRef.current = null }, [])
+  const read = () => { measuredRef.current = contentRef.current; return live.current.isClipped() }
+  // one decision of the fit, given whether the row clips at the level it has (`apply` wraps the level change)
+  const act = (clipped, apply) => {
+    const { max: mx, onSettled: settled, setLevel: set } = live.current
+    const l = levelRef.current
+    if (descentRef.current !== null) {
+      if (clipped) { descentRef.current = null; apply(() => set((x) => Math.min(mx, x + 1))); return }
+      if (l > 0) { apply(() => set((x) => Math.max(0, x - 1))); return }
+      descentRef.current = null
+      settled?.(l)
+      return
+    }
+    if (l >= mx) { settled?.(l); return }
+    if (clipped) apply(() => set((x) => Math.min(mx, x + 1)))
+    else settled?.(l)
+  }
+  const inFrame = () => {
+    rafRef.current = null
+    if (!live.current.on) return
+    inFrameRef.current = true
+    try { act(read(), (fn) => flushSync(fn)) } finally { inFrameRef.current = false }
+  }
   const startFrom = () => {
     const l = startLevelFor ? Math.min(max, Math.max(0, Math.floor(startLevelFor(width) || 0))) : 0
     if (l > 0) { descentRef.current = contentRef.current; pendingStartRef.current = l; setLevel(() => l) }
@@ -86,15 +125,14 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
       pendingStartRef.current = null
     }
     if (descentRef.current !== null && descentRef.current !== content) descentRef.current = null
-    if (descentRef.current !== null) {
-      if (isClipped()) { descentRef.current = null; setLevel((l) => Math.min(max, l + 1)); return }
-      if (level > 0) { setLevel((l) => Math.max(0, l - 1)); return }
-      descentRef.current = null
-      onSettled?.(level)
+    if (descentRef.current === null && level >= max) { onSettled?.(level); return }
+    // a new content's read waits for the frame (one pending at a time; the frame reads the content it then has)
+    if (deferMeasure && !inFrameRef.current && measuredRef.current !== null && measuredRef.current !== content &&
+        typeof requestAnimationFrame === 'function') {
+      if (rafRef.current == null) rafRef.current = requestAnimationFrame(inFrame)
       return
     }
-    if (level >= max) { onSettled?.(level); return }
-    if (isClipped()) setLevel((l) => Math.min(max, l + 1))
-    else onSettled?.(level)
+    if (rafRef.current != null && !inFrameRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = null }
+    act(read(), (fn) => fn())
   })
 }

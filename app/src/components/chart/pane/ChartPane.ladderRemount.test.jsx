@@ -18,7 +18,7 @@
 //      longer value still reads
 //   R9 a symbol differing only in a digit (its label is not tabular) on the same chart reads again (`sym` and the
 //      header label are part of the signature)
-import { render, cleanup } from '@testing-library/react'
+import { render, cleanup, act, screen } from '@testing-library/react'
 import { vi, test, expect, afterEach } from 'vitest'
 
 const { fonts } = vi.hoisted(() => {
@@ -175,4 +175,25 @@ test('R8 (red first) a digits-only tick reads no layout; a sign flip or a longer
 test('R9 a symbol differing only in a digit reads again on the same chart', () => {
   mountReads({ chartId: 'r9-chart', sym: 'X1Y' })
   expect(mountReads({ chartId: 'r9-chart', sym: 'X2Y' }), 'X2Y reused the fit measured on X1Y').toBeGreaterThan(0)
+})
+
+test('R10 (2026-11-29) a symbol switch on a shown pane reads its fit in the next frame, not in the commit', () => {
+  const props = { chartId: 'r10-chart', tf: 'D', onSymbolChange: noop, onTfChange: noop, slots: ONE_ROW }
+  const q = []
+  const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { q.push(cb); return q.length })
+  const caf = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {})
+  try {
+    const view = render(<ChartPane {...props} sym="NVDA" />)
+    view.rerender(<ChartPane {...props} sym="AMD" />)
+    READS.n = 0; READS.on = true
+    // the header follows the candles: the chart reports it drew AMD, in its paint pass (the switch's commit)
+    act(() => { stockChartSpy.mock.calls.at(-1)[0].onSymbolPainted?.('AMD') })
+    expect(screen.getByTestId('sym-label').textContent, 'NON-VACUITY: the header shows the new symbol').toContain('AMD')
+    expect(READS.n, 'layout read inside the switch commit').toBe(0)
+    expect(q.length, 'NON-VACUITY: the read is scheduled for the frame').toBeGreaterThan(0)
+    q.splice(0).forEach((cb) => cb(0))
+    expect(READS.n, 'the frame reads the new header').toBeGreaterThan(0)
+    READS.on = false
+    view.unmount()
+  } finally { raf.mockRestore(); caf.mockRestore() }
 })
