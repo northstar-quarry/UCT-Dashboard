@@ -30,6 +30,8 @@ const SYM = 'SIMN'
 const utc = (d, h, m, s = 0) => Date.UTC(2026, 10, d, h, m, s)          // Nov 2026 is EST (UTC-5)
 const OPEN = (d) => utc(d, 14, 30) / 1000
 const CLOSE13 = utc(13, 21, 0) / 1000                                      // Fri 11-13 16:00 ET
+// the proof a Saturday answer carries for a regular view: the live stream's watermark through the extended close
+const WATERMARK = utc(14, 1, 0) / 1000                                    // Fri 11-13 20:00 ET
 const PRESS = utc(14, 16, 0)                                               // Sat 11-14 11:00 ET
 const K1 = keyOf({ sym: SYM, tf: '1' })
 const K5 = keyOf({ sym: SYM, tf: '5' })
@@ -107,7 +109,7 @@ afterEach(() => { S.store?.dispose(); vi.useRealTimers() })
 
 describe('a timeframe press onto a closed session\'s edge', () => {
   it('E1 the server proof reaches the close: the thin 1m tail paints AT the press, the answer still 3 s away', async () => {
-    world(CLOSE13)
+    world(WATERMARK)
     const { at } = await press()
     const f = at()
     expect(f.hold).toBe(false)
@@ -122,7 +124,7 @@ describe('a timeframe press onto a closed session\'s edge', () => {
     expect(at().hold).toBe(false)
   })
   it('E4 the proof on a SAVED copy (no server answer this life): painted at the press, whole (its 15:57 candle included)', async () => {
-    world(CLOSE13, { local: true })
+    world(WATERMARK, { local: true })
     const { at } = await press()
     const f = at()
     expect(f.hold).toBe(false)
@@ -132,6 +134,15 @@ describe('a timeframe press onto a closed session\'s edge', () => {
     world(null, { local: true })
     const { at } = await press()
     expect(at().bars?.at(-1)?.t ?? null).not.toBe(OPEN(13) + 387 * 60)
+  })
+  it('E5 the AFTER-CLOSE LAG: a proof stamped 1 s past the close neither releases the hold nor paints a saved copy whole', async () => {
+    world(CLOSE13 + 1)
+    const a = await press()
+    expect(a.at().hold).toBe(true)
+    S.store?.dispose()
+    world(CLOSE13 + 1, { local: true })
+    const b = await press()
+    expect(b.at().bars?.at(-1)?.t ?? null).not.toBe(OPEN(13) + 387 * 60)
   })
   it('E3 no proof: holds for the answer, as before', async () => {
     world(null)

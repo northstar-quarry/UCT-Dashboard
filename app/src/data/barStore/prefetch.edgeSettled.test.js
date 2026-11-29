@@ -70,20 +70,55 @@ function world({ nowSec, ext = false }) {
 // the half day 2026-11-27 (13:00 regular close, 17:00 extended), read on the Saturday after
 const SAT = et('2026-11-28', 17, 0)
 const HALF = rows('2026-11-27', 570, 12 * 60 + 58, 2)          // a thin name: its last print 12:58, the close 13:00
+// the proof a Saturday answer carries for a regular view: the live stream's watermark (B9: it reached 20:00 ET)
+const WATERMARK = et('2026-11-27', 20, 0)
 
 describe('a closed session: released only on the server proof that reaches its close', () => {
   it('C1 the half day: a proof at the 13:00 close settles a tail that stops at 12:58', () => {
     const w = world({ nowSec: SAT })
-    w.seed({ bars: HALF, verifiedThrough: et('2026-11-27', 13, 0) })
+    w.seed({ bars: HALF, verifiedThrough: WATERMARK })
     expect(closedSessionCloseUnix(SAT, false)).toBe(et('2026-11-27', 13, 0))
     expect(w.settled()).toBe('closed')
   })
   it('C1b ...at any second of the clock (17:00:37): the close is 13:00:00, never the clock seconds past it', () => {
     const w = world({ nowSec: SAT + 37 })
-    w.seed({ bars: HALF, verifiedThrough: et('2026-11-27', 13, 0) })
+    w.seed({ bars: HALF, verifiedThrough: WATERMARK })
     expect(closedSessionCloseUnix(SAT + 37, false)).toBe(et('2026-11-27', 13, 0))
     expect(closedSessionCloseUnix(et('2026-11-30', 5, 0, 41), false)).toBe(et('2026-11-27', 13, 0))
     expect(w.settled()).toBe('closed')
+  })
+  it('C1c the AFTER-CLOSE LAG: a proof stamped at the close (or 1 s past it) with no answer record does not settle', () => {
+    for (const vt of [et('2026-11-27', 13, 0), et('2026-11-27', 13, 0, 1), et('2026-11-27', 13, 0, 7)]) {
+      const w = world({ nowSec: SAT })
+      w.seed({ bars: HALF, verifiedThrough: vt })
+      expect(w.settled(), `proof at ${vt}`).toBe(null)
+    }
+    const ok = world({ nowSec: SAT })
+    ok.seed({ bars: HALF, verifiedThrough: et('2026-11-27', 13, 0, 8) })
+    expect(ok.settled()).toBe('closed')
+  })
+  it('C1d ...with this facade\'s answer record, its LANDING decides: one that landed 1 s after the close never settles, one that landed later does', async () => {
+    const close = et('2026-11-27', 13, 0)
+    // (the record is ensure's: drive one ask through the facade, its answer landing at `sec`)
+    for (const [landed, want] of [[close + 1, null], [close + 60, 'closed']]) {
+      vi.setSystemTime(landed * 1000)
+      const stream = fakeStream()
+      const request = vi.fn(async () => ({ ticker: 'ILQ', tf: '1', bars: HALF, contract: 1, grid: 'eth-clock', session: 'rth',
+        cache_key: 'b1:ILQ:1:eth-clock', series_rev: 9000, history_rev: 1, verified_through: close + 1, complete_through: null,
+        tail_status: 'current', developing: null }))
+      const store = createBarStore({
+        request, io: { idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => {}, memPutMonotonic: () => {} },
+        stream, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => true, isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(),
+      })
+      const pf = createPrefetch({ store, tickerMeta: () => {}, extended: () => false, now: () => Date.now() })
+      const key = keyOf({ sym: 'ILQ', tf: '1' })
+      pf.prefetch([key], { priority: 'urgent' })
+      await vi.advanceTimersByTimeAsync(5)
+      expect(request, 'NON-VACUITY: the ask went out').toHaveBeenCalled()
+      expect(store.peek(key)?.restSeen).toBe(true)
+      vi.setSystemTime(SAT * 1000)
+      expect(pf.edgeSettled(key, { showExtended: false }), `answer landed at close+${landed - close} s`).toBe(want)
+    }
   })
   it('C2 a proof one second short of the close asks', () => {
     const w = world({ nowSec: SAT })
@@ -105,7 +140,7 @@ describe('a closed session: released only on the server proof that reaches its c
     a.seed({ bars: rows('2026-11-27', 240, 16 * 60 + 58, 2), verifiedThrough: et('2026-11-27', 13, 0) })
     expect(a.settled()).toBe(null)
     const b = world({ nowSec: SAT, ext: true })
-    b.seed({ bars: rows('2026-11-27', 240, 16 * 60 + 58, 2), verifiedThrough: et('2026-11-27', 17, 0) })
+    b.seed({ bars: rows('2026-11-27', 240, 16 * 60 + 58, 2), verifiedThrough: et('2026-11-27', 17, 0, 10) })
     expect(b.settled()).toBe('closed')
   })
   it('C6 Monday 05:00 ET: the extended view is IN session (Friday\'s proof never releases it); the regular view\'s last session is still Friday', () => {
@@ -115,7 +150,7 @@ describe('a closed session: released only on the server proof that reaches its c
     expect(closedSessionCloseUnix(MON, true)).toBe(null)
     expect(e.settled()).toBe(null)
     const r = world({ nowSec: MON })
-    r.seed({ bars: HALF, verifiedThrough: et('2026-11-27', 13, 0) })
+    r.seed({ bars: HALF, verifiedThrough: WATERMARK })
     expect(closedSessionCloseUnix(MON, false)).toBe(et('2026-11-27', 13, 0))
     expect(r.settled()).toBe('closed')
     // ...and once Monday's regular session has closed, Friday's proof no longer reaches the last close

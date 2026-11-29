@@ -866,7 +866,10 @@ export function createPrefetch(o = {}) {
     if (!s?.bars?.length || _deviceRows(s)) return null
     const ext = p.session ? p.session === 'eth' : session(showExtended) === 'eth'
     const sec = Math.floor(now() / 1000)
-    if (!sessionRunningAt(sec, ext)) return provenThroughClose(s, closedSessionCloseUnix(sec, ext)) ? 'closed' : null
+    if (!sessionRunningAt(sec, ext)) {
+      const close = closedSessionCloseUnix(sec, ext)
+      return close != null && provenThroughClose(s, close) && _closeProofLanded(key, s, close * 1000) ? 'closed' : null
+    }
     if (ext && Number(p.tf) >= 60) return null
     const live = _pushState(key, showExtended)
     if (!live) return null
@@ -876,6 +879,20 @@ export function createPrefetch(o = {}) {
     const first = _firstMissingUnix(s.bars[s.bars.length - 1].t, s, p.tf, ext)
     if (!(Number.isFinite(first) && live.since <= first * 1000)) return null
     return _bucketsBehind(key, s, showExtended) === 0 ? 'live' : null
+  }
+  /**
+   * ⛔ THE ONE AFTER-CLOSE LAG GUARD (2026-11-28; shared by _ownGrace's out-of-session proof and edgeSettled 'closed'): a
+   * proof reaching the close `closeMs` counts only from an answer the server built at least TAIL_LAG_WINDOW_MS after that
+   * close. The server can stamp `verified_through` at or past the roll before it has stored the session's last bucket (a
+   * heal asked at close+1 s), and such an answer paints the chart short. With this facade's record of the key's answer
+   * (`asked`: when ensure noted it landed) that is its landing time; with none (a saved copy, another door's answer) the
+   * proof itself must reach that far past the close (the server stamps it no later than its ask instant less its lag).
+   */
+  function _closeProofLanded(key, s, closeMs) {
+    if (!Number.isFinite(s?.verifiedThrough) || s.verifiedThrough * 1000 < closeMs) return false
+    const a = asked.get(key)
+    if (a?.answered && Number.isFinite(a.at)) return a.at - closeMs >= TAIL_LAG_WINDOW_MS
+    return s.verifiedThrough * 1000 - closeMs >= TAIL_LAG_WINDOW_MS
   }
   /** The switch's own answer, still `n` buckets behind: is it the name not printing (painted as it is), see below. */
   function _ownGrace(key, s, n, showExtended) {
@@ -907,8 +924,8 @@ export function createPrefetch(o = {}) {
       // ⛔ (2026-11-28, hardening) OUTSIDE THE SESSION the roll stands still (the close), so "TAIL_LAG_WINDOW_MS since the
       // roll" is true all evening of any answer, even one the server built before it had stored the session's last
       // bucket. There the ANSWER itself must have landed that long after the close (`a.at`: when ensure noted it).
-      const settled = out ? a.at - roll >= TAIL_LAG_WINDOW_MS : now() - roll >= TAIL_LAG_WINDOW_MS
-      if (settled && s.verifiedThrough * 1000 >= roll) return true
+      if (out) { if (_closeProofLanded(key, s, roll)) return true }
+      else if (now() - roll >= TAIL_LAG_WINDOW_MS && s.verifiedThrough * 1000 >= roll) return true
     }
     // ⛔ ...BUT, WITHOUT THAT PROOF, NOT WHERE IT CANNOT MEAN THAT (live session 2026-11-24: AMD and AMAT 3-5 s after a roll,
     // RDDT two closed bars short; each painted short for 166 ms to ~1 s):
