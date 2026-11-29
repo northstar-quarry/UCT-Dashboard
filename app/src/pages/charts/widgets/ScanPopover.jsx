@@ -26,13 +26,14 @@ export function Pop({ anchor, onClose, children, width = 260, className = '' }) 
     const doc = ref.current?.ownerDocument || document
     // a press inside another of these panels (a dropdown opened from this one) is not "outside"
     const onDown = (e) => { if (!ref.current?.contains(e.target) && !anchor?.contains(e.target) && !e.target.closest?.('[data-scan-pop]')) onClose() }
-    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
     doc.addEventListener('mousedown', onDown, true)
-    doc.addEventListener('keydown', onKey, true)
-    return () => { doc.removeEventListener('mousedown', onDown, true); doc.removeEventListener('keydown', onKey, true) }
+    return () => { doc.removeEventListener('mousedown', onDown, true) }
   }, [anchor, onClose])
   return createPortal(
-    <div ref={ref} data-scan-pop="" className={`${styles.pop} ${className}`} style={{ width, left: pos?.left ?? -9999, top: pos?.top ?? -9999 }}>{children}</div>,
+    // Escape closes it from anything focused inside (a React handler on the panel: no raw document key listener,
+    // the TERM-063 ratchet in pages/command/keyListenerCensus.test.js)
+    <div ref={ref} data-scan-pop="" className={`${styles.pop} ${className}`} style={{ width, left: pos?.left ?? -9999, top: pos?.top ?? -9999 }}
+      onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>{children}</div>,
     document.body,
   )
 }

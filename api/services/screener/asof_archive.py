@@ -49,6 +49,11 @@ def session_key(session: int) -> str:
     return f"{PREFIX}/sessions/{int(session)}.bin"
 
 
+def _tmp(path: str) -> str:
+    """A temp name no other writer shares (threads on the web, the nightly subprocess, the backfill)."""
+    return f"{path}.{os.getpid()}.{threading.get_ident()}.part"
+
+
 def cache_dir() -> str:
     from . import snapshot_db
     d = os.environ.get("SCREENER_HISTORY_DIR") or os.path.join(
@@ -63,7 +68,15 @@ def _is_num(v) -> bool:
     return isinstance(v, (int, float, bool)) and not isinstance(v, str)
 
 
+def _finite(v):
+    """A non-finite number (±inf, NaN) is a missing value."""
+    if isinstance(v, float) and not math.isfinite(v):
+        return None
+    return v
+
+
 def _encode_col(col: str, values: list):
+    values = [_finite(v) for v in values]
     present = [v for v in values if v is not None]
     if present and all(_is_num(v) for v in present):
         dtype = np.float64 if col in F64_COLUMNS else np.float32
@@ -174,13 +187,17 @@ def load(session: int):
             return hit
     path = os.path.join(cache_dir(), f"{s}.bin")
     data = None
+    published = _AVAIL.get("at_map", {}).get(s)
     try:
+        # a copy published after the local one was saved (a --force backfill) is fetched again
+        if published and os.path.getmtime(path) < float(published):
+            raise FileNotFoundError(path)
         with open(path, "rb") as f:
             data = f.read()
     except FileNotFoundError:
         data = _r2_get(session_key(s))
         if data:
-            tmp = path + ".part"
+            tmp = _tmp(path)
             with open(tmp, "wb") as f:
                 f.write(data)
             os.replace(tmp, path)
@@ -212,7 +229,7 @@ def publish(session: int, rows: dict, source: str, *, upload: bool = True) -> di
     """Write one session (locally, and to R2 unless `upload=False`). Returns {cols, n, bytes, uploaded}."""
     data = encode_session(session, rows, source)
     path = os.path.join(cache_dir(), f"{int(session)}.bin")
-    tmp = path + ".part"
+    tmp = _tmp(path)
     with open(tmp, "wb") as f:
         f.write(data)
     os.replace(tmp, path)
@@ -245,9 +262,10 @@ def read_index(source: str, *, local_only: bool = False) -> dict:
 def write_index(source: str, sessions: dict, *, upload: bool = True) -> None:
     data = json.dumps({"source": source, "updated": time.time(), "sessions": sessions}, sort_keys=True).encode()
     path = os.path.join(cache_dir(), f"index-{source}.json")
-    with open(path + ".part", "wb") as f:
+    tmp = _tmp(path)
+    with open(tmp, "wb") as f:
         f.write(data)
-    os.replace(path + ".part", path)
+    os.replace(tmp, path)
     if upload:
         _r2_put(INDEX_KEYS[source], data, "application/json")
 
@@ -262,8 +280,15 @@ def available_sessions(force: bool = False) -> list:
     if not force and _AVAIL["sessions"] and now - _AVAIL["at"] < AVAIL_TTL_S:
         return _AVAIL["sessions"]
     keys = set()
+    at_map = {}
     for src in INDEX_KEYS:
-        keys.update(int(k) for k in read_index(src))
+        for k, meta in read_index(src).items():
+            keys.add(int(k))
+            try:
+                at_map[int(k)] = max(at_map.get(int(k), 0.0), float((meta or {}).get("at") or 0.0))
+            except (TypeError, ValueError):
+                pass
+    _AVAIL["at_map"] = at_map
     try:
         for name in os.listdir(cache_dir()):
             if name.endswith(".bin") and name[:-4].isdigit():

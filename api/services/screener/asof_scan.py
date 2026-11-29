@@ -201,6 +201,8 @@ def _q(name: str) -> str:
 
 
 def _sql_val(v):
+    if isinstance(v, float) and v != v or v in (float("inf"), float("-inf")):
+        return None
     if isinstance(v, bool):
         return int(v)
     if isinstance(v, (int, float, str)) or v is None:
@@ -236,6 +238,24 @@ def _calendar_after(session: int, n: int) -> list:
                     "SELECT group_concat(ts) FROM (SELECT ts FROM ohlcv WHERE ticker='SPY' AND tf='D' AND ts>? ORDER BY ts LIMIT ?)",
                     (int(session), int(n)))
     return [int(x) for x in str(raw).split(",")] if raw else []
+
+
+def _closes(tickers: list, sessions: list) -> dict:
+    """{(TICKER, session): close} for these tickers on these sessions — ONE step, all on the store's ONE split
+    basis (today's), so a return between two of them is right across a split. (The archive's own levels are
+    as traded each day, so they are never divided across sessions.)"""
+    from api.services import bars_sqlite
+    if not tickers or not sessions:
+        return {}
+    raw = _one_step(bars_sqlite._conn(),
+                    "SELECT json_group_array(json_array(ticker, ts, c)) FROM ohlcv WHERE tf='D' "
+                    "AND ts IN (SELECT value FROM json_each(?)) AND ticker IN (SELECT value FROM json_each(?))",
+                    (json.dumps([int(x) for x in sessions]), json.dumps([str(t) for t in tickers])))
+    out = {}
+    for t, ts, c in (json.loads(raw) if raw else []):
+        if c:
+            out[(str(t).upper(), int(ts))] = float(c)
+    return out
 
 
 def evaluate(spec: dict, rows: dict) -> list:
@@ -298,7 +318,7 @@ def run(spec: dict, requested) -> dict:
         "requested": ymd_text(req), "session": ymd_text(session), "market_closed": session != req,
         "universe": len(sess.tickers), "source": sess.source,
         "notes": [
-            "Measured at that day's close.",
+            "Measured at that day's close; prices and volumes as traded that day.",
             "Fundamentals are what SEC filings had made public by that day's close." if sess.source == "backfill" else "As the screener measured it that night.",
             "Sector, industry and type are today's classification.",
             "Only stocks still listed today are included.",
@@ -334,27 +354,29 @@ def run(spec: dict, requested) -> dict:
         rows[t] = r
     tickers = evaluate(spec, rows)
     shown = tickers[:MAX_RESULT_ROWS]
-    # what came next: the close N sessions later, and the newest archived close
+    # what came next: the close N market sessions later and the newest close, from the bars store in one
+    # step (one split basis for both ends of every return)
     cal = _calendar_after(session, max(n for _, n in FORWARD))
-    later = {name: (asof_archive.load(cal[n - 1]) if len(cal) >= n and cal[n - 1] in set(avail) else None) for name, n in FORWARD}
-    newest = asof_archive.load(avail[-1]) if avail[-1] > session else None
+    horizons = {name: (cal[n - 1] if len(cal) >= n else None) for name, n in FORWARD}
+    newest_day = latest_bar if latest_bar and latest_bar > session else None
+    closes = _closes(shown, [session, *[d for d in horizons.values() if d], *([newest_day] if newest_day else [])])
     out_rows = []
     for t in shown:
-        c0 = sess.value("price", t)
-        rec = {"ticker": t, "close_then": c0}
+        base = closes.get((t, session))
+        rec = {"ticker": t, "close_then": sess.value("price", t)}       # as traded that day
         for c in need | {"price", "chg_pct_1d"}:
             v = sess.value(c, t) if c in sess.columns else (statics.get(t) or {}).get(c)
             if v is not None:
                 rec[c] = v
         if (statics.get(t) or {}).get("company"):
             rec["company"] = statics[t]["company"]
-        for name, ls in later.items():
-            cn = ls.value("price", t) if ls else None
-            rec[name] = round((cn / c0 - 1) * 100, 2) if (cn and c0) else None
-        cl = newest.value("price", t) if newest else None
-        if cl and c0:
-            rec["since_pct"] = round((cl / c0 - 1) * 100, 2)
-            rec["last_session"] = ymd_text(newest.session)
+        for name, day in horizons.items():
+            cn = closes.get((t, day)) if day else None
+            rec[name] = round((cn / base - 1) * 100, 2) if (cn and base) else None
+        cl = closes.get((t, newest_day)) if newest_day else None
+        if cl and base:
+            rec["since_pct"] = round((cl / base - 1) * 100, 2)
+            rec["last_session"] = ymd_text(newest_day)
         out_rows.append(rec)
     return {**receipt, "total": len(tickers), "rows": out_rows}
 
@@ -365,6 +387,10 @@ def submit(user_id, spec: dict, requested) -> dict:
         return {"job": None, "state": "done", "done": 1, "total": 1, "result": run(spec, requested)}
     except ValueError as e:
         return {"job": None, "state": "error", "done": 0, "total": 0, "error": str(e)}
+    except Exception:                                                  # noqa: BLE001 — said, and logged in full
+        log.exception("[asof] past-date scan failed for %s", requested)
+        return {"job": None, "state": "error", "done": 0, "total": 0,
+                "error": "This past-date scan could not be run. Try again."}
 
 
 def history_info() -> dict:

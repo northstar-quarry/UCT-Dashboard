@@ -44,6 +44,43 @@ FUND_COLUMNS = {"eps_growth_yoy_q": "eps_growth", "revenue_growth_yoy_q": "rev_g
 RS_COLUMNS = {"ibd": "rs_rating_ibd", "m1": "rs_rating_1m", "m3": "rs_rating_3m", "m6": "rs_rating_6m",
               "m9": "rs_rating_9m", "m12": "rs_rating_12m", "score": "rs_rating_score"}
 RS_CHG = (("rs_rating_chg_5", 5), ("rs_rating_chg_20", 20))
+#: Price LEVELS and SHARE counts the bars store holds on TODAY's split basis (it is split-adjusted).
+#: A past session shows them AS TRADED that day: a level times the later splits' factor, a share count
+#: divided by it. Ratios, percents and dollar volume (price × shares) need nothing.
+PRICE_LEVEL_COLUMNS = ("price", "base_pivot_px", "prev_day_open", "prev_day_high", "prev_day_low", "prev_day_close",
+                       "live_base_close_1w", "live_base_close_1m", "live_base_close_1y")
+SHARE_COUNT_COLUMNS = ("avg_volume_10d", "avg_volume_30d", "avg_volume_50d", "min_volume_3d_prior",
+                       "live_base_min_volume_3d")
+
+
+def split_factor(splits, session: int):
+    """How many of today's (split-adjusted) price units one as-traded unit was on `session`: the product of
+    1 / ratio over every declared split AFTER the session (a ratio is the price step, new / old: a 3-for-1 is
+    ~0.333). None when the ticker's split list is unknown (the levels then stay on today's basis)."""
+    if splits is None:
+        return None
+    f = 1.0
+    for iso, ratio in splits:
+        try:
+            d = int(str(iso)[:10].replace("-", ""))
+            r = float(ratio)
+        except (TypeError, ValueError):
+            continue
+        if d > int(session) and r > 0:
+            f /= r
+    return f
+
+
+def as_traded(row: dict, factor) -> None:
+    """Convert a rebuilt row's price levels and share counts from today's split basis to the session's."""
+    if not factor or abs(factor - 1.0) < 1e-12:
+        return
+    for c in PRICE_LEVEL_COLUMNS:
+        if isinstance(row.get(c), (int, float)):
+            row[c] = row[c] * factor
+    for c in SHARE_COUNT_COLUMNS:
+        if isinstance(row.get(c), (int, float)):
+            row[c] = row[c] / factor
 
 
 # ── worker-side steps ────────────────────────────────────────────────────────
@@ -113,12 +150,15 @@ def fund_columns(metrics: dict, price, session: int) -> dict:
     return out
 
 
-def _w_chunk(tickers: list, sessions: list, statics: dict, fund: dict) -> dict:
-    """{session: {TICKER: row}}: the bar-derived rows plus the point-in-time fundamentals."""
+def _w_chunk(tickers: list, sessions: list, statics: dict, fund: dict, splits: dict) -> dict:
+    """{session: {TICKER: row}}: the bar-derived rows plus the point-in-time fundamentals, then the levels
+    converted to as-traded. ⚠️ ORDER: market cap / P/E / P/S are computed on the ADJUSTED price first —
+    the SEC store's shares and EPS are on today's share basis too (fundamentals_pit/price_derived.py)."""
     rows = asof_scan._w_ticker_block(tickers, sessions, statics)
     for s, by_t in rows.items():
         for t, r in by_t.items():
             r.update(fund_columns(fund.get(t), r.get("price"), s))
+            as_traded(r, split_factor(splits.get(t), s))
     return rows
 
 
@@ -169,6 +209,25 @@ def rs_columns_for(ticker: str, session: int, ratings: dict, calendar: list, ran
     return out
 
 
+def _split_lists(universe: list) -> dict:
+    """{TICKER: [(iso_date, ratio)] | [] | None} — the declared split lists (the RS jobs' reader: a stored
+    provider answer, the cache, then the provider), memoised in DATA_DIR/asof_backfill.db across runs."""
+    import sqlite3
+    from api.services import declared_splits
+    from . import snapshot_db
+    path = os.path.join(os.path.dirname(os.path.abspath(snapshot_db.get_db_path())), "asof_backfill.db")
+    conn = sqlite3.connect(path, timeout=60)
+    try:
+        declared_splits.ensure_schema(conn)
+        reader = declared_splits.DeclaredSplits(conn, budget=None, persist=True)
+        out = {t: reader(t) for t in universe}
+    finally:
+        conn.close()
+    known = sum(1 for v in out.values() if v is not None)
+    log.info("[asof-backfill] split lists known for %d of %d tickers", known, len(universe))
+    return out
+
+
 def _chunks(seq, n):
     return [seq[i:i + n] for i in range(0, len(seq), n)]
 
@@ -198,6 +257,7 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
     types = screener_universe.types() or {}
     statics = {t: {"security_type": types.get(t), "is_etf": (types.get(t) == "ETF") if types.get(t) else None}
                for t in universe}
+    split_lists = _split_lists(universe)
     etfs = set(rs_history.default_etf_tickers())
     rs_targets = sorted({t for t in rs_history.ranking_universe()} | etfs)
     log.info("[asof-backfill] %d sessions to fill (%s → %s), universe %d, RS population %d, %d workers",
@@ -225,12 +285,18 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
             # rows: bars + fundamentals
             by_session = {s: {} for s in sessions}
             chunks = _chunks(universe, 60)
-            futs = [pool.submit(_w_chunk, ch, sessions, {t: statics[t] for t in ch}, {t: fund[t] for t in ch if t in fund})
+            futs = [pool.submit(_w_chunk, ch, sessions, {t: statics[t] for t in ch}, {t: fund[t] for t in ch if t in fund},
+                                {t: split_lists.get(t) for t in ch})
                     for ch in chunks]
             for f in futs:
                 for s, rows in f.result().items():
                     by_session[s].update(rows)
+            # ⛔ never replace a NIGHTLY session (the rows members saw, every column): re-read its index now,
+            # since tonight's build may have archived one of these sessions while this block ran
+            nightly = set(int(k) for k in asof_archive.read_index("nightly"))
             for s in sessions:
+                if s in nightly:
+                    continue
                 rows = by_session[s]
                 for t, r in rows.items():
                     r.update(rs_columns_for(t, s, ratings, calendar, rank_from_ibd))

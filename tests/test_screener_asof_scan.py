@@ -163,14 +163,18 @@ def test_a7_a_past_day_is_a_read(monkeypatch):
     monkeypatch.setattr(asof_scan, "latest_session", lambda: 20261127)
     monkeypatch.setattr(asof_scan, "_calendar_after", lambda s, n: [d for d in cal if d > s][:n])
     monkeypatch.setattr(asof_scan, "_today_statics", lambda: {"AAA": {"sector": "Tech", "company": "Aaa Inc"}, "BBB": {"sector": "Energy"}})
+    # the bars store on ONE (today's) split basis: AAA split 2-for-1 after the scan day, so the archive's
+    # as-traded close (10) is not what returns divide; the store's adjusted closes are
+    store = {("AAA", 20241127): 5.0, ("AAA", 20241205): 6.0, ("AAA", 20261127): 7.5}
+    monkeypatch.setattr(asof_scan, "_closes", lambda tickers, sessions: {k: v for k, v in store.items() if k[0] in tickers and k[1] in sessions})
     r = asof_scan.run({"filters": [{"key": "adr_pct", "op": "gte", "min": 4}, {"key": "sector", "op": "in", "values": ["Tech"]}]}, "2024-11-28")
     assert r["session"] == "2024-11-27" and r["market_closed"] is True
     assert r["total"] == 1
     row = r["rows"][0]
     assert row["ticker"] == "AAA" and row["close_then"] == 10.0 and row["company"] == "Aaa Inc"
     assert row["fwd_1w"] == pytest.approx(20.0)                         # 5 sessions later = Dec 5
-    assert row["fwd_1m"] is None                                         # not archived (yet)
-    assert row["since_pct"] == pytest.approx(20.0)
+    assert row["fwd_1m"] is None                                         # that session has not happened in the fake calendar
+    assert row["since_pct"] == pytest.approx(50.0)
     refused = asof_scan.run({"filters": [{"key": "pe_fwd", "op": "lte", "max": 20}]}, "2024-11-27")["refused"]
     assert [x["key"] for x in refused] == ["pe_fwd"]
     with pytest.raises(ValueError):
@@ -197,3 +201,17 @@ def test_a8_point_in_time_fundamentals_and_rs_changes():
     ratings = {s: {"AAA": {"bars": 260, "ibd": 50 + s}} for s in cal}
     rs = b.rs_columns_for("AAA", 25, ratings, cal, rank_from_ibd=True)
     assert rs["rs_rating_ibd"] == 75 and rs["rs_rating_chg_5"] == 5 and rs["rs_rating_chg_20"] == 20 and rs["rs_rank"] == 75
+
+
+def test_a9_levels_are_as_traded_that_day():
+    from api.services.screener import asof_backfill as b
+    splits = [("2024-06-10", 0.1), ("2021-07-20", 0.25)]          # 10-for-1, then 4-for-1 earlier
+    assert b.split_factor(splits, 20240607) == pytest.approx(10.0)     # before the 10-for-1 only
+    assert b.split_factor(splits, 20210101) == pytest.approx(40.0)     # before both
+    assert b.split_factor(splits, 20241127) == pytest.approx(1.0)
+    assert b.split_factor(None, 20240607) is None                       # unknown list: left on today's basis
+    row = {"price": 120.0, "avg_volume_30d": 400_000_000.0, "dollar_vol_30d": 4.8e10, "adr_pct": 3.0}
+    b.as_traded(row, b.split_factor(splits, 20240607))
+    assert row["price"] == pytest.approx(1200.0)
+    assert row["avg_volume_30d"] == pytest.approx(40_000_000.0)
+    assert row["dollar_vol_30d"] == 4.8e10 and row["adr_pct"] == 3.0  # price × shares and percents unchanged

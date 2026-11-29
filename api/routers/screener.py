@@ -1245,7 +1245,7 @@ def screener_asof_info(_user=Depends(require_paid)):
 
 @router.post("/api/screener/asof")
 def screener_asof_submit(body: AsOfIn, user=Depends(require_paid)):
-    """Run a scan as of a past session: a background job (polled), the session rebuilt from history."""
+    """Run a scan as of a past session: a read of the history archive (asof_scan), answered at once."""
     from api.services.screener import asof_scan
     try:
         asof_scan.ymd_int(body.date)
@@ -1254,15 +1254,6 @@ def screener_asof_submit(body: AsOfIn, user=Depends(require_paid)):
         raise HTTPException(status_code=400, detail=str(e))
     except RuntimeError as e:
         raise HTTPException(status_code=409, detail=str(e))
-
-
-@router.get("/api/screener/asof/{job}")
-def screener_asof_poll(job: str, user=Depends(require_paid)):
-    from api.services.screener import asof_scan
-    out = asof_scan.job_state(job, user["id"])
-    if out is None:
-        raise HTTPException(status_code=404, detail="not found")
-    return out
 
 
 @router.get("/api/screener/community-screens")
