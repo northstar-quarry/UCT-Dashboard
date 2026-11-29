@@ -5,7 +5,10 @@ if os.environ.get("REPLAY_SANDBOX") == "1":
     import socket, sqlite3
     _STORE = os.environ.get("REPLAY_STORE", "C:/data/bars.db")
     _PLACE = os.path.normcase(os.path.abspath(os.path.join(os.environ["DATA_DIR"], "bars.db")))
-    _RO = "file:%s?mode=ro&immutable=1" % _STORE.replace("\\", "/")
+    # REPLAY_STORE_MUTABLE=1 (bench night: a merge writes INTO the served store, as production's nightly merge does):
+    # read-only but NOT immutable, so readers follow the writer's WAL like production's connections.
+    _RO = ("file:%s?mode=ro" if os.environ.get("REPLAY_STORE_MUTABLE") == "1"
+           else "file:%s?mode=ro&immutable=1") % _STORE.replace("\\", "/")
 
     def _loopback(addr):
         try:

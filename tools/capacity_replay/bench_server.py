@@ -101,6 +101,7 @@ def _variant(q):
     """Diagnosis (run 4): restart bars-api pinned to `cpus` (Linux affinity, every thread inherits it) and/or with
     PY_SWITCH_INTERVAL_MS=`switch`. Empty = the default (all CPUs, the code's 0.5 ms)."""
     cpus, sw, mode, alog = q.get("cpus", ""), q.get("switch", ""), q.get("mode", ""), q.get("alog", "")
+    mutable = q.get("mutable", "") == "1"
     if mode not in ("", "auto", "thread", "process"):
         return 400, {"error": "mode auto|thread|process"}
     if cpus and not all(p.isdigit() for p in cpus.replace("-", ",").split(",")):
@@ -108,8 +109,9 @@ def _variant(q):
     if sw and not sw.replace(".", "", 1).isdigit():
         return 400, {"error": "switch in ms"}
     with open(VARIANT, "w") as f:
-        f.write("cpus=%s;switch=%s;mode=%s;alog=%s" % (cpus, sw, mode, "1" if alog == "1" else ""))
-    return 200, {"ok": True, "cpus": cpus, "switch": sw, "mode": mode, "alog": alog == "1"}
+        f.write("cpus=%s;switch=%s;mode=%s;alog=%s;mutable=%s" % (cpus, sw, mode, "1" if alog == "1" else "",
+                                                                 "1" if mutable else ""))
+    return 200, {"ok": True, "cpus": cpus, "switch": sw, "mode": mode, "alog": alog == "1", "mutable": mutable}
 
 
 def _read_variant():
@@ -117,7 +119,7 @@ def _read_variant():
         kv = dict(x.split("=", 1) for x in open(VARIANT).read().strip().split(";") if "=" in x)
     except OSError:
         kv = {}
-    return kv.get("cpus", ""), kv.get("switch", ""), kv.get("mode", ""), kv.get("alog", "")
+    return kv.get("cpus", ""), kv.get("switch", ""), kv.get("mode", ""), kv.get("alog", ""), kv.get("mutable", "")
 
 
 def _cpuset(spec):
@@ -208,7 +210,7 @@ def _diag(q):
         out["store_mount"] = {"mount": best[1], "fstype": best[2]}
     except (OSError, ValueError, IndexError):
         pass
-    out["variant"] = dict(zip(("cpus", "switch", "mode", "alog"), _read_variant()))
+    out["variant"] = dict(zip(("cpus", "switch", "mode", "alog", "mutable"), _read_variant()))
     out["sqlite_settings"] = {"connection": "one per thread (bars_sqlite._conn, threading.local)",
                               "cache_size_kib": 8192, "mmap_size": 268435456, "busy_timeout_ms": 30000,
                               "sandbox_open": "file:...?mode=ro&immutable=1"}
@@ -249,7 +251,10 @@ def _night_start(q):
     # In production the nightly merge runs in the LEADER's background threads, i.e. on the pin's background set;
     # here it is a separate process, so give it that same set (not the serving CPUs) unless ?pin=0.
     cpus = _night_cpus() if q.get("pin", "1") != "0" else None
-    _JOBS["night"] = subprocess.Popen([sys.executable, os.path.join(HERE, "bench_night.py")], cwd=REPO,
+    args = []
+    if q.get("into") == "served":
+        args = ["--into", "served", "--stage", q.get("stage", "all")]
+    _JOBS["night"] = subprocess.Popen([sys.executable, os.path.join(HERE, "bench_night.py")] + args, cwd=REPO,
                                       stdout=out, stderr=subprocess.STDOUT,
                                       preexec_fn=(lambda: os.sched_setaffinity(0, cpus)) if cpus else None)
     _JOBS["night_out"] = out
@@ -608,8 +613,8 @@ def main():
     proc, cur = None, None
     while True:
         workers = (open(CTL).read().strip() or "1")
-        vcpus, vswitch, vmode, valog = _read_variant()
-        want = "%s|%s|%s|%s|%s" % (workers, vcpus, vswitch, vmode, valog)
+        vcpus, vswitch, vmode, valog, vmut = _read_variant()
+        want = "%s|%s|%s|%s|%s|%s" % (workers, vcpus, vswitch, vmode, valog, vmut)
         if want != cur or proc is None or proc.poll() is not None:
             if proc is not None and proc.poll() is None:
                 proc.send_signal(signal.SIGTERM)
@@ -649,6 +654,8 @@ def main():
                 env["BARS_API_PIN_MODE"] = vmode
             if valog:
                 env["BARS_API_ACCESS_LOG_ENABLED"] = "1"     # the log A/B: run 7's access lines back on
+            if vmut:
+                env["REPLAY_STORE_MUTABLE"] = "1"             # the night: readers follow a writer's WAL
             pin = _cpuset(vcpus) if vcpus else None
             SELF["stage"] = "bars-api workers=%s" % workers
             print("[bench] starting bars-api with BARS_API_WORKERS=%s on :%d (cpus=%s switch=%s)"

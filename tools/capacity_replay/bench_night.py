@@ -44,9 +44,72 @@ def _drop_newest_days(db: str, days: int) -> int:
         c.close()
 
 
+def _served(stage: str) -> None:
+    """The merge INTO the served store (production's nightly shape: the leader merges into the LIVE bars.db while
+    every process reads it). `prepare` (before the load): a tarball of the full served store, then the newest DAYS
+    trading days removed from the SERVED store, checkpointed; `merge` (under load): extract, verify, merge newer-wins
+    into the served store, then the production checkpointer's PASSIVE + TRUNCATE checkpoint."""
+    os.makedirs(NIGHT, exist_ok=True)
+    tgz = os.path.join(NIGHT, "snapshot.tar.gz")
+    if stage in ("prepare", "all"):
+        t = time.time()
+        with tarfile.open(tgz, "w:gz", compresslevel=1) as tar:
+            tar.add(SERVED, arcname="bars.db")
+        print("[night] snapshot tarball of the served store %.0f MB, %.0f s"
+              % (os.path.getsize(tgz) / 1e6, time.time() - t), flush=True)
+        t = time.time()
+        dropped = _drop_newest_days(SERVED, DAYS)
+        c = sqlite3.connect(SERVED)
+        try:
+            c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        finally:
+            c.close()
+        print("[night] served store: %d rows of the newest %d days removed, %.0f s" % (dropped, DAYS, time.time() - t),
+              flush=True)
+    if stage in ("merge", "all"):
+        from api.services import data_sync
+        tmpdir = os.path.join(NIGHT, "extract")
+        shutil.rmtree(tmpdir, ignore_errors=True)
+        os.makedirs(tmpdir)
+        t = time.time()
+        with open(tgz, "rb") as body:
+            data_sync._extract_tar_stream(body, tmpdir)
+        src = os.path.join(tmpdir, "bars.db")
+        print("[night] extract (streamed) %.0f s" % (time.time() - t), flush=True)
+        t = time.time()
+        if not data_sync._verify_snapshot_db(src):
+            sys.exit("[night] the snapshot failed integrity_check")
+        print("[night] integrity_check %.0f s" % (time.time() - t), flush=True)
+        t = time.time()
+        n = data_sync._merge_ohlcv_from(src, SERVED)
+        print("[night] merge INTO the served store (newer-wins): %s rows adopted, %.0f s" % (n, time.time() - t),
+              flush=True)
+        if not n or n < 0:
+            sys.exit("[night] the merge adopted nothing (%s)" % n)
+        t = time.time()
+        c = sqlite3.connect(SERVED, timeout=30)
+        try:
+            p = c.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+            tr = c.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        finally:
+            c.close()
+        print("[night] checkpoint passive %s truncate %s, %.1f s" % (p, tr, time.time() - t), flush=True)
+        shutil.rmtree(NIGHT, ignore_errors=True)
+        print("[night] done", flush=True)
+
+
 def main():
     if os.environ.get("RAILWAY_ENVIRONMENT_NAME", "") != "capacity-bench":
         sys.exit("bench_night refuses to run outside the capacity-bench environment")
+    if "--into" in sys.argv and sys.argv[sys.argv.index("--into") + 1] == "served":
+        os.environ["DATA_DIR"] = NIGHT
+        os.environ["TMPDIR"] = NIGHT
+        sys.path.insert(0, REPO)
+        stage = sys.argv[sys.argv.index("--stage") + 1] if "--stage" in sys.argv else "all"
+        _served(stage)
+        if stage == "prepare":
+            print("[night] prepared", flush=True)
+        return
     shutil.rmtree(NIGHT, ignore_errors=True)
     os.makedirs(NIGHT)
     os.environ["DATA_DIR"] = NIGHT

@@ -121,6 +121,12 @@ def _tail(m, d0, d1, ru0, ru1, wall, stacks):
     ok = [r for r in m if r[2] == 200 and len(r) > 6 and r[6] is not None]
     out = {"outside_p50": _pct([r[3] - r[6] for r in ok], .5), "outside_p95": _pct([r[3] - r[6] for r in ok], .95),
            "outside_p99": _pct([r[3] - r[6] for r in ok], .99)}
+    bins = {}
+    for r in m:                                   # 10 s bins over the case: WHEN the tail happens (a night merge)
+        bins.setdefault(int(r[0] // 10) * 10, []).append(r)
+    out["bins"] = [[t, len(v), _pct([x[3] for x in v if x[2] == 200], .99),
+                    _pct([x[3] - x[6] for x in v if x[2] == 200 and len(x) > 6 and x[6] is not None], .99),
+                    sum(1 for x in v if x[2] != 200)] for t, v in sorted(bins.items())]
     by = {}
     for r in ok:
         by.setdefault(str(r[1]).replace("-tail", ""), []).append(r)
@@ -573,30 +579,52 @@ def pin_mode_ab():
                    for r in rows]})
 
 
-def night_phase(best12):
-    """The night-style job with 12 pinned workers, under a member load the 12 measured to carry (80% of the level's
-    max at the bar; 300 when it had none): the container's memory peak is the number."""
-    try:
-        set_workers(12)
-    except Exception as e:  # noqa: BLE001
-        emit({"phase": "night", "error": "12 workers never came up: %s" % e})
-        return
-    members = int(0.8 * best12) if best12 else 300
-    t0 = time.time()
-    st = _ctl_safe("/bench/night/start")
-    if not st.get("ok"):
-        emit({"phase": "night", "error": "the night job did not start: %s" % st})
-        return
-    load = run_case(members, 16, 240, 15, "edge")
+def _night_wait(timeout_s=3600):
     ns = {}
-    for _ in range(360):
+    for _ in range(int(timeout_s / 10)):
         ns = _ctl_safe("/bench/night/status")
         if not ns.get("running"):
             break
         time.sleep(10)
-    emit({"phase": "night", "members": members, "load": {k: load.get(k) for k in _KEEP},
+    return ns
+
+
+def night_phase(best12):
+    """The nightly merge INTO the served store, as production's leader merges into the live bars.db while every
+    process reads it (review of #3144: run 7 merged a copy, so it measured the job's side effects, not the member
+    risk). 12 pinned workers on a NOT-immutable read-only store (readers follow the writer's WAL); prepare (a tarball
+    of the store, then its newest 2 days removed) before the load; then the same members twice: without a merge
+    (the baseline) and with the merge running (extract, integrity_check, merge, checkpoint)."""
+    _ctl_safe("/bench/variant?cpus=&switch=&mode=&alog=&mutable=1")
+    try:
+        set_workers(12)
+        _wait_restarted(12)
+    except Exception as e:  # noqa: BLE001
+        emit({"phase": "night", "error": "12 workers never came up: %s" % e})
+        return
+    members = int(0.8 * best12) if best12 else 300
+    st = _ctl_safe("/bench/night/start?into=served&stage=prepare")
+    if not st.get("ok"):
+        emit({"phase": "night", "error": "prepare did not start: %s" % st})
+        return
+    prep = _night_wait()
+    if prep.get("rc") != 0:
+        emit({"phase": "night", "error": "prepare failed", "tail": (prep.get("tail") or "")[-600:]})
+        return
+    base = run_case(members, 16, 60, 15, "edge")
+    emit({"phase": "night_baseline", "members": members, "load": {k: base.get(k) for k in _KEEP}})
+    t0 = time.time()
+    st = _ctl_safe("/bench/night/start?into=served&stage=merge")
+    if not st.get("ok"):
+        emit({"phase": "night", "error": "the merge did not start: %s" % st})
+        return
+    load = run_case(members, 16, 240, 15, "edge")
+    ns = _night_wait()
+    emit({"phase": "night", "into": "served", "members": members, "load": {k: load.get(k) for k in _KEEP},
           "job_ok": ns.get("rc") == 0 and "[night] done" in (ns.get("tail") or ""), "job_rc": ns.get("rc"),
-          "job_tail": (ns.get("tail") or "")[-600:], "container_peak": _ctl_safe("/bench/peaks?since=%d" % t0)})
+          "job_cpus": st.get("cpus"), "job_tail": (ns.get("tail") or "")[-900:],
+          "container_peak": _ctl_safe("/bench/peaks?since=%d" % t0)})
+    _ctl_safe("/bench/variant?cpus=&switch=&mode=&alog=&mutable=")
 
 
 def sweep():
