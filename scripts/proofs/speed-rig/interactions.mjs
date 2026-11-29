@@ -184,6 +184,10 @@ function actLib(armed = false, armHover = false) {
   A.stop = () => { A.on = false; return true }
   // the mark first samples the page as it is now (with the action's own extra read in place): the action's base
   A.mark = () => { if (A.sample) A.sample(performance.now()); return Math.round(performance.now() * 10) / 10 }
+  // (2026-11-29) Long Animation Frames (>= 50 ms) with per-script attribution, as the flip sampler records them (rig.mjs F.loaf):
+  // each action's record carries the ones that started at or after its mark (source-mapped offline: maps-<side>.tar)
+  A.loaf = []
+  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) { if (A.loaf.length >= 400) A.loaf.shift(); A.loaf.push({ s: Math.round(e.startTime), d: Math.round(e.duration), blk: Math.round(e.blockingDuration || 0), rs: Math.round(e.renderStart || 0), sl: Math.round(e.styleAndLayoutStart || 0), sc: (e.scripts || []).slice(0, 12).map((x) => ({ inv: String(x.invoker || '').slice(0, 80), it: x.invokerType, src: String(x.sourceURL || '').replace(location.origin, '').slice(0, 120), fn: String(x.sourceFunctionName || '').slice(0, 60), ch: x.sourceCharPosition, s: Math.round(x.startTime), d: Math.round(x.duration), fsl: Math.round(x.forcedStyleAndLayoutDuration || 0), pause: Math.round(x.pauseDuration || 0) })) }) } }).observe({ type: 'long-animation-frame', buffered: false }) } catch (e) { A.loafErr = String(e) }
   // everything recorded since the previous take: the frame in force at `from` is the base
   A.take = (from) => {
     if (A.armed) A.until = 0   // the loop stops at its next frame; the next action's input starts it again
@@ -193,7 +197,8 @@ function actLib(armed = false, armHover = false) {
     A.prevLast = A.last
     const PP = window.__paintProbe
     const paints = PP ? PP.paints.splice(0).filter((p) => p.end >= from - 50).map((p) => ({ w: p.w, t: Math.round(p.t * 10) / 10, end: Math.round(p.end * 10) / 10, c: p.complete == null ? null : Math.round(p.complete * 10) / 10 })) : null
-    return { base, frames: fr.filter((f) => f.n >= from), ev: A.ev.splice(0).filter((e) => e.h >= from - 5), paints }
+    const loaf = A.loaf.splice(0).filter((x) => x.s + x.d >= from)
+    return { base, frames: fr.filter((f) => f.n >= from), ev: A.ev.splice(0).filter((e) => e.h >= from - 5), paints, loaf }
   }
   return true
 }
