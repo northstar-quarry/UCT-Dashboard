@@ -107,6 +107,9 @@ export const why = (n, e, v) => `${n} [${groupOfAction(n)}] ${e.cut[v].has(group
 
 const catalog = await registerCatalog(PROD_KINDS)
 const reach = measureReach(catalog.all)
+// ⛔ owner temporary disable 2026-11-28, until the #3066 follow-up GO: terminal data wave 13's six actions are not registered
+// with production's kinds (agentProdKinds.test.js OWNER_DISABLED); they leave this list in the PR whose GO re-arms them
+const OWNER_DISABLED_ACTIONS = ['stock.insiderBuying', 'stock.marketHistory', 'stock.economyBoard', 'stock.liquidityBoard', 'stock.oilReport', 'stock.daysLikeToday']
 
 describe('route reachability (every registered action, production kinds)', () => {
   it('measures the whole catalog', () => {
@@ -116,9 +119,14 @@ describe('route reachability (every registered action, production kinds)', () =>
     const none = catalog.all.filter(n => !reach[n].phrasings)
     expect(none, `actions with NO phrasing (add one to baseline/reachPhrasings.json): ${none.join(', ')}`).toEqual([])
   })
-  it('every reachPhrasings.json entry names a registered action', () => {
-    const stale = Object.keys(extra.phrasings).filter(n => !catalog.all.includes(n))
+  it('every reachPhrasings.json entry names a registered action (the owner-disabled ones excepted, and pinned unregistered)', () => {
+    const stale = Object.keys(extra.phrasings).filter(n => !catalog.all.includes(n) && !OWNER_DISABLED_ACTIONS.includes(n))
     expect(stale, `reachPhrasings.json names unregistered actions: ${stale.join(', ')}`).toEqual([])
+    // owner temporary disable 2026-11-28, until the #3066 follow-up GO: their phrasings stay for the re-arm, which moves them back
+    for (const n of OWNER_DISABLED_ACTIONS) {
+      expect(catalog.all, n).not.toContain(n)
+      expect(extra.phrasings[n], n).toBeTruthy()
+    }
   })
   for (const v of ['v2', 'v1']) {
     it(`routing ${v}: every action is reachable after the budget cut, except master's frozen known cases (shrink-only)`, () => {
