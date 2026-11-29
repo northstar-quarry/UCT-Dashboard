@@ -223,3 +223,19 @@ def test_the_new_routes_keep_the_one_door_rule():
         if isinstance(r, APIRoute) and r.path.startswith("/api/agent/ledger"):
             calls = {d.call for d in r.dependant.dependencies}
             assert rx.require_admin_always in calls and rx.require_admin_dark not in calls   # AUDIT P4
+
+
+# ── privacy: the stats table can never be tied to a member (it is KEPT, by name, in test_member_store_erasure) ──────
+_MEMBERISH = ("user", "account", "member", "uid", "owner", "email", "conversation", "conv", "turn", "row_id", "session", "ip")
+
+
+def test_the_stats_table_holds_no_member_key():
+    import re
+    cols = re.findall(r"^\s+([a-z_]+)\s+(?:INTEGER|TEXT|REAL)", ls._SCHEMA, re.M)
+    assert cols == ["id", "created_at", "stats_json"], cols
+    keys = set(ls.TOP_KEYS) | set(ls.OPTIONAL_KEYS) | set(ls.OUTCOME_KEYS) | set(ls.CENSUS_KEYS) | set(ls.MS_KEYS) | set(ls.VERIFY_KEYS)
+    assert not [k for k in keys if set(k.lower().split("_")) & set(_MEMBERISH)], keys     # whole tokens ("unaccounted" is a count)
+    # a summary carrying any identifier is refused before it is stored
+    for k in ("user_id", "account", "member", "conversationId", "turn"):
+        with pytest.raises(ls.StatsError):
+            ls.validate_stats({**_stats(), k: "x"})

@@ -208,6 +208,17 @@ describe('rows (shadow)', () => {
     expect(r.steps.map(s => [s.id, s.outcome?.outcome, s.outcome?.cause])).toEqual([
       ['s1', 'refused', 'rail'], ['s2', 'refused', 'failed'], ['s3', 'done', 'noop'], ['s4', 'refused', 'dependency'], ['s5', 'asked', 'card']])
   })
+  it('rev 5 (worker B): follow-up siblings depend on each other by index within one seed call; the DepRef stays closed', () => {
+    L().open('send', 'save it, add it to both charts')
+    L().tag([{ action: 'indicator.saveDraft', target: 'd1', args: {} }], null)
+    const ids = L().seed(followUpSeeds([{ action: 'indicator.add' }, { action: 'indicator.add' }, { action: 'indicatorStyle.set' }], {
+      dependsOn: (i) => (i === 2 ? [{ sibling: 0, field: 'indicator' }, { sibling: 2, field: 'done' }, { sibling: 9, field: 'done' }] : i === 1 ? [{ step: 's1', field: 'done' }] : []) }))
+    const r = L().close()
+    expect(ids).toEqual(['s2', 's3', 's4'])
+    expect(r.steps.find(s => s.id === 's4').depends_on).toEqual([{ step: 's2', field: 'indicator' }])   // itself / out of range dropped
+    expect(r.steps.find(s => s.id === 's3').depends_on).toEqual([{ step: 's1', field: 'done' }])
+    expect(schemaProblems(r)).toEqual([])
+  })
   it('taken-back (worker C): a step that ran and was taken back ends refused/taken-back, never done', () => {
     L().open('send', 'change SPY to 1h and then change it to QQQZ')
     L().seed([{ kind: 'write', span: null, spanSource: 'rewrite' }, { kind: 'write', span: null, spanSource: 'rewrite' }])
