@@ -28,5 +28,14 @@ export function rangePressPlan({ val, pending = null, historyComplete = false, d
   return { action: needsLoad ? 'load' : 'frame', supersede }
 }
 
+/**
+ * (review of #3168) Is the history proved whole AS THIS CHART DRAWS IT? The store's proof covers the store's rows; a
+ * chart that drew fewer (a legacy non-store path, a custom timeframe, a capped slice) would frame a blank left edge over
+ * rows that exist. Whole only when the chart's first row IS the store's first row; otherwise not proved (master's path).
+ */
+export function wholeAsDrawn({ storeComplete = false, storeFirstMs = null, chartFirstMs = null } = {}) {
+  return !!storeComplete && Number.isFinite(storeFirstMs) && Number.isFinite(chartFirstMs) && storeFirstMs === chartFirstMs
+}
+
 /** May a pending press's stall timer apply it? Only while that very press is still the pending one. */
 export const stallStillOurs = (pendingNow, nav) => !!nav && pendingNow === nav

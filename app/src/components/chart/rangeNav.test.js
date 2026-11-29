@@ -2,7 +2,7 @@
 // (the speed rig's range pass, run 46215464324: 5Y pending on a young listing, Origin ignored, then 5Y's stall timer laid
 // a five-year frame over the member's later 1Y).
 import { test, expect } from 'vitest'
-import { rangePressPlan, stallStillOurs } from './rangeNav'
+import { rangePressPlan, stallStillOurs, wholeAsDrawn } from './rangeNav'
 
 const DAY = 86400000
 const young = { firstMs: 1000 * DAY, fetchDepth: 600, fullTarget: 12500 }   // 910 bars: the listing is ~3.6 years back
@@ -59,9 +59,18 @@ test('wiring: a press is planned by rangePressPlan, and a superseded pending pre
   expect(ar).toMatch(/if \(_plan\.supersede\) \{ pendingNavRef\.current = null/)
   expect(ar).toMatch(/_plan && _plan\.action === 'load'\) \{\s*\n\s*startNavLoad\(\{ kind: 'range'/)
   expect(ar).toMatch(/storeHistoryComplete\(sym, resolvedTf/)
+  expect(ar).toMatch(/_complete = wholeAsDrawn\(\{ storeComplete: true, storeFirstMs: .*chartFirstMs: _first \}\)/)
 })
 
 test('wiring: the stall timer applies only its own press; the landing applies the pending press as itself', () => {
   expect(body('startNavLoad')).toMatch(/if \(stallStillOurs\(pendingNavRef\.current, nav\)\)/)
   expect(body('applyPendingNav')).toMatch(/applyRange\(nav\.target, true\)/)
+})
+
+// (review of #3168) the store's proof counts only when the chart draws the store's first row
+test("whole as drawn: the store proved it AND the chart first row is the store first row; else not proved", () => {
+  expect(wholeAsDrawn({ storeComplete: true, storeFirstMs: 5, chartFirstMs: 5 })).toBe(true)
+  expect(wholeAsDrawn({ storeComplete: true, storeFirstMs: 5, chartFirstMs: 9 })).toBe(false)   // the chart drew fewer rows
+  expect(wholeAsDrawn({ storeComplete: false, storeFirstMs: 5, chartFirstMs: 5 })).toBe(false)
+  expect(wholeAsDrawn({ storeComplete: true, storeFirstMs: NaN, chartFirstMs: 5 })).toBe(false) // no store row to compare
 })

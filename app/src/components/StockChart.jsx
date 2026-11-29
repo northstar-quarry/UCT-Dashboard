@@ -1951,8 +1951,8 @@ import { armSymbolResourceWarm, useSymbolResource } from '../lib/symbolResourceW
 import { useRestedSWR } from '../lib/symbolPace'
 import { useLegacyChartBars } from './chart/useLegacyChartBars'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
-import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete } from '../data/barStore/prefetch'
-import { rangePressPlan, stallStillOurs } from './chart/rangeNav'
+import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, peekBars as storePeekBars } from '../data/barStore/prefetch'
+import { rangePressPlan, stallStillOurs, wholeAsDrawn } from './chart/rangeNav'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20, `localStorage['uct.neighborframes']`): the per-bar arrays below are pure
 // functions (`chart/chartDerived.js`), and with the switch on they are filed under the array they came from,
 // so the rows a member is about to reach are derived in idle time and found on the switch.
@@ -20176,10 +20176,16 @@ function StockChartBody({
     // once (chart/rangeNav.js rangePressPlan).
     let _plan = null
     if (!fromPending) {
-      let _complete = false
-      try { _complete = !!storeHistoryComplete(sym, resolvedTf, { showExtended }) } catch { _complete = false }
       const _rows = __heavy.committed.filteredBars || []
       const _first = _rows.length ? _dateToMs(_rows[0].t) : NaN
+      // proved whole AS DRAWN (rangeNav.wholeAsDrawn): the store's proof, and the chart's first row is the store's first
+      let _complete = false
+      try {
+        if (storeHistoryComplete(sym, resolvedTf, { showExtended })) {
+          const _s0 = storePeekBars(sym, resolvedTf, { showExtended })?.[0]
+          _complete = wholeAsDrawn({ storeComplete: true, storeFirstMs: _s0 ? _dateToMs(_s0.t ?? _s0.time) : NaN, chartFirstMs: _first })
+        }
+      } catch { _complete = false }
       const _last = _rows.length ? _dateToMs(_rows[_rows.length - 1].t) : NaN
       let _cut = NaN
       if (Number.isFinite(_last) && val !== 'origin') {
