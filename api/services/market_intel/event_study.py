@@ -234,12 +234,6 @@ def _align(series: dict, cal: list[str]) -> tuple[dict, Optional[set]]:
     return out, pubs
 
 
-#: Public aliases for the UCT Agent study layer (api/services/uct_agent/study/conditions.py): ONE source of truth for
-#: session alignment and the trading calendar, reused, never copied (data design §2.4). Additive; behaviour unchanged.
-align = _align
-trading_days = _trading_days
-
-
 def _truth(cond: dict, cal: list[str], known: dict, pubs: Optional[set]) -> dict:
     """session → True / False / None(unknown) for ONE condition, on every session.
 

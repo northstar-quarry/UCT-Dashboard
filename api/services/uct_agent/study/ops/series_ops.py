@@ -233,6 +233,8 @@ def _snap(cal: list, known: dict, d: str, max_gap: int, first: str):
     """(value, the session it is from) on or before d within max_gap sessions, else (None, reason)."""
     if d < first:
         return None, "before"
+    if cal and d > cal[-1]:
+        return None, "after"
     s = T.on_or_before(cal, d)
     if s is None:
         return None, "before"
@@ -253,7 +255,7 @@ def _values_at(inputs: dict, a: dict, ctx: dict) -> Result:
     gap_n = int(a.get("max_gap", "3S")[:-1])
     cols = [{"key": "date", "type": "date"}]
     rows = [{"date": r["date"]} for r in at.rows if r.get("date")]
-    before = missing = 0
+    before = missing = after = 0
     for f in _field(s):
         known, _p = _aligned(s, f, cal)
         src = next(c for c in s.columns if c["key"] == f)
@@ -263,9 +265,14 @@ def _values_at(inputs: dict, a: dict, ctx: dict) -> Result:
             r[f], r[f"{f}.date"] = (v, why) if v is not None else (None, None)
             before += why == "before"
             missing += why == "gap"
-    counts = {"rows": len(rows), "before_history": before, "missing": missing}
+            after += why == "after"
+    counts = {"rows": len(rows), "before_history": before, "missing": missing, "after_history": after}
+    notes = []
+    if after:
+        notes.append(f"{after} date(s) are after this dataset's latest session ({info['today']}); no value is shown for them")
+        counts["after_note"] = notes[-1]
     return Result(Table(type="table", columns=cols, rows=rows, sources=s.sources | at.sources,
-                        meta=_merge_meta(s, at)), counts=counts)
+                        meta=_merge_meta(s, at)), counts=counts, notes=notes)
 
 
 # ── compare ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -302,31 +309,40 @@ def _compare(inputs: dict, a: dict, ctx: dict) -> Result:
         then_d = T.resolve(a["then"], info["today"], cal)
     spec = catalog.registry().get(b.meta.get("ds"))
     labels = {f.key: f.label for f in spec.fields()} if spec else {}
-    rows, missing = [], 0
+    rows, missing, notes = [], 0, []
     for f in _field(b):
         known, _p = _aligned(b, f, cal)
-        unit = next((c.get("unit") for c in b.columns if c["key"] == f), None)
-        now_v, _w1 = _snap(cal, known, now_d, 0, info["first"]) if now_d else (None, None)
-        then_v, _w2 = _snap(cal, known, then_d, 3, info["first"]) if then_d else (None, None)
+        now_v, now_at = _snap(cal, known, now_d, 0, info["first"]) if now_d else (None, None)
+        then_v, then_at = _snap(cal, known, then_d, 3, info["first"]) if then_d else (None, None)
         missing += now_v is None or then_v is None
+        # AUDIT S2b: each date names the session the VALUE is from, never only the session that was asked for
+        then_from = then_at if then_v is not None else None
+        if then_v is not None and then_from != then_d:
+            note = f"the value for {then_d} is from {then_from}, the nearest earlier session with data"
+            if note not in notes:
+                notes.append(note)
         change = None if now_v is None or then_v is None else now_v - then_v
         pct = None if change is None or not then_v else change / abs(then_v) * 100.0
-        row = {"field": f, "label": labels.get(f, f), "now_date": now_d, "now": now_v, "then_date": then_d,
-               "then": then_v, "change": change, "change_pct": pct}
+        row = {"field": f, "label": labels.get(f, f), "now_date": now_at if now_v is not None else None, "now": now_v,
+               "then_date": then_from, "then_requested": then_d, "then": then_v, "change": change, "change_pct": pct}
         if a.get("pctile") and now_v is not None:
-            hist = [v for _d, v in S.values(b, f)]
+            hist = [v for d, v in S.values(b, f) if d <= now_at]              # history up to `now` only
             row["now_pctile"] = round(sum(1 for v in hist if v <= now_v) / len(hist) * 100.0, 1) if hist else None
         rows.append(row)
     cols = [{"key": "field", "type": "text"}, {"key": "label", "type": "text"}, {"key": "now_date", "type": "date"},
-            {"key": "now", "type": "number"}, {"key": "then_date", "type": "date"}, {"key": "then", "type": "number"},
+            {"key": "now", "type": "number"}, {"key": "then_date", "type": "date"},
+            {"key": "then_requested", "type": "date"}, {"key": "then", "type": "number"},
             {"key": "change", "type": "number"}, {"key": "change_pct", "type": "percent"}]
     if a.get("pctile"):
         cols.append({"key": "now_pctile", "type": "percent"})
     counts = {"now_date": now_d, "then_date": then_d, "fields": len(rows)}
+    if notes:
+        counts["date_note"] = notes[0]
     if missing:
         counts["missing_note"] = (f"{missing} measure(s) have no value on one of the two dates "
                                   "(for example before that history starts)")
-    return Result(Table(type="table", columns=cols, rows=rows, sources=b.sources, meta=_merge_meta(b)), counts=counts)
+    return Result(Table(type="table", columns=cols, rows=rows, sources=b.sources, meta=_merge_meta(b)), counts=counts,
+                  notes=notes)
 
 
 # ── forward ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -425,7 +441,8 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
     if incomplete:
         counts["incomplete_note"] = f"{incomplete} too recent to measure"
     if missing:
-        counts["missing_note"] = f"{missing} have no value at the start or the end (for example before that history starts)"
+        counts["missing_note"] = (f"{missing} have no value on the entry or the exit session (a session missing from "
+                                  "the stored history, or before that history starts)")
     if a.get("baseline") and kind == "return":
         base = []
         for e in cal:

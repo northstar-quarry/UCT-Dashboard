@@ -40,15 +40,25 @@ BREADTH = ["pct_above_50sma", "pct_above_200sma", "net_new_high_low", "adv_decli
 
 
 def _cal(first="2003-01-02", last="2026-11-25"):
-    return [d for d in T.calendar_through(last) if d >= first]
+    cal = [d for d in T.calendar_through(last) if d >= first]
+    if first < T.CAL_FIRST:                    # a deep fixture: weekdays before the shared calendar's coverage
+        from datetime import date, timedelta
+        d, early = date.fromisoformat(first), []
+        while d.isoformat() < T.CAL_FIRST:
+            if d.weekday() < 5:
+                early.append(d.isoformat())
+            d += timedelta(days=1)
+        cal = early + cal
+    return cal
 
 
-def _spy_bars(first="2003-01-02", last="2026-11-25", drops=DROPS):
-    out, c, drop = [], 100.0, set(drops)
+def _spy_bars(first="2003-01-02", last="2026-11-25", drops=DROPS, moves=None, skip=()):
+    out, c, drop, moves = [], 100.0, set(drops), moves or {}
     for i, d in enumerate(_cal(first, last)):
-        move = -6.0 if d in drop else 0.8 * math.sin(i * 0.7) + 0.3 * math.cos(i * 1.3)
+        move = moves.get(d, -6.0 if d in drop else 0.8 * math.sin(i * 0.7) + 0.3 * math.cos(i * 1.3))
         c *= 1 + move / 100.0
-        out.append({"t": d, "o": c, "h": c, "l": c, "c": c, "v": 1000})
+        if d not in skip:
+            out.append({"t": d, "o": c, "h": c, "l": c, "c": c, "v": 1000})
     return out
 
 
@@ -62,6 +72,9 @@ class World:
         self.price_first, self.price_last, self.drops = "2003-01-02", "2026-11-25", DROPS
         self.breadth_first, self.breadth_last = "2008-01-02", "2026-11-24"
         self.breadth_refuse: set = set()
+        self.moves: dict = {}
+        self.skip: set = set()
+        self.breadth_skip: set = set()
         self.breadth_delay = 0.0
         self.breadth_calls: list = []
 
@@ -76,7 +89,8 @@ def world(monkeypatch):
     monkeypatch.setenv(gw.KINDS_ENV, f"bars.daily,{skinds.RUN_KIND}")       # price.daily inherits bars.daily
     monkeypatch.setattr(T, "now_et", lambda: NOW)
     monkeypatch.setattr(price_reads, "_load_bars",
-                        lambda sym, max_bars=None: _spy_bars(w.price_first, w.price_last, w.drops) if sym == "SPY" else [])
+                        lambda sym, max_bars=None: (_spy_bars(w.price_first, w.price_last, w.drops, w.moves, w.skip)
+                                                    if sym == "SPY" else []))
 
     def sealed(universe, metric):
         w.breadth_calls.append(universe)
@@ -84,7 +98,7 @@ def world(monkeypatch):
             time.sleep(w.breadth_delay)
         if universe in w.breadth_refuse:
             return {"status": "unavailable", "reason": "not_finalized", "detail": "breadth can't confirm finalized sessions"}
-        rows = _breadth_rows(metric, w.breadth_first, w.breadth_last)
+        rows = [r for r in _breadth_rows(metric, w.breadth_first, w.breadth_last) if r[0] not in w.breadth_skip]
         return {"status": "ok", "rows": rows, "coverage": {"authority": "fixture"}}
     monkeypatch.setattr(breadth_reads, "sealed_series", sealed)
     gw._reset_for_test(None)
@@ -213,8 +227,28 @@ DATASETS = {
 }
 
 
+def _cot_ref():
+    from api.services.market_intel import series_adapters as sa
+    return {"ds": "cot.positioning", "key": {"market": sa.research_catalog()["cot"]["fields"]["market"][0],
+                                             "group": "commercial"}, "field": "net"}
+
+
+def _econ_ref():
+    from api.services.market_intel import series_adapters as sa
+    sym = sa.research_catalog()["econ"]["fields"]["symbol"][0]
+    return {"ds": "econ.series", "key": {"symbol": sym}, "field": sym}
+
+
+#: as_of series: (fresh last publication, stale last publication), against NOW = 2026-11-25
+AS_OF = {"cot.positioning": {"ref": _cot_ref, "fresh": "2026-11-20", "stale": "2026-10-02", "kind": "cot.positioning"},
+         "econ.series": {"ref": _econ_ref, "fresh": "2026-10-15", "stale": "2026-05-01", "kind": "econ.latest"}}
+
+
 def _vectors():
     out = []
+    for ds in AS_OF:
+        for rule in ("stale_labelled", "fresh_not_labelled"):
+            out.append(pytest.param(ds, rule, id=f"{ds}-{rule}"))
     for ds in DATASETS:
         for rule in ("stale_labelled", "fresh_not_labelled", "range_gap_stated", "basis_not_substituted",
                      "developing_bar_dropped", "slow_store_bounded"):
@@ -226,6 +260,23 @@ def _vectors():
 
 @pytest.mark.parametrize("ds,rule", _vectors())
 def test_freshness_honesty(world, monkeypatch, ds, rule):
+    if ds in AS_OF:
+        from api.services.market_intel import series_adapters as sa
+        a = AS_OF[ds]
+        monkeypatch.setenv(gw.KINDS_ENV, f"bars.daily,{skinds.RUN_KIND},{a['kind']}")
+        monkeypatch.setenv("ECON_SERVING_SOURCE", "local")
+        if gw.registry().get(a["kind"]).model_isolated:          # econ.latest: its own isolation entry too
+            monkeypatch.setenv(gw.ISOLATED_ENV, "1")
+            monkeypatch.setenv(gw.ISOLATED_KINDS_ENV, a["kind"])
+        last = a["fresh" if rule == "fresh_not_labelled" else "stale"]
+        pubs = [x for x in _cal("2020-01-02", last)][::5]
+        monkeypatch.setattr(sa, "load", lambda spec: {"status": "ok", "rows": [(x, 1.0 + i) for i, x in enumerate(pubs)],
+                                                      "alignment": "as_of", "max_staleness_days": 400})
+        _n, res = _run(_read_plan(a["ref"]()), f"t-{ds}-{rule}")
+        info = res["tables"]["n1"].meta["datasets"][ds]
+        assert info["stale"] is (rule == "stale_labelled") and (", stale" in T.label(info)) is (rule == "stale_labelled")
+        assert (info["behind"] <= T.MAX_BEHIND_SESSIONS[ds]) is (rule == "fresh_not_labelled")
+        return
     d = DATASETS[ds]
     if rule in ("stale_labelled", "fresh_not_labelled"):
         if rule == "stale_labelled":
@@ -292,7 +343,7 @@ def test_freshness_honesty(world, monkeypatch, ds, rule):
 
 def test_every_series_dataset_has_a_freshness_vector():
     from api.services.uct_agent.study import catalog
-    covered = set(DATASETS)
+    covered = set(DATASETS) | set(AS_OF)
     queryable = {i for i in catalog.registry().ids() if catalog.registry().get(i).grain in ("series", "panel")
                  and catalog.registry().get(i).id in T.MAX_BEHIND_SESSIONS}
     assert queryable <= covered
@@ -331,19 +382,100 @@ def test_find_and_or_not_across_two_series(world):
     assert [r["date"] for r in t_not.rows] == EPISODES_10S
 
 
-def test_an_unknown_session_never_qualifies_and_ends_a_run(world, monkeypatch):
-    real = price_reads._load_bars
-
-    def holes(*a, **k):
-        return [b for b in real(*a, **k) if b["t"] != "2025-04-03"]        # the run's first session goes missing
-    monkeypatch.setattr(price_reads, "_load_bars", holes)
+def test_an_unknown_session_never_qualifies_and_ends_a_run(world):
+    world.skip = {"2025-04-03"}                     # the run's first session is missing from the store
     _n, t = _find({"cond": {"s": "x", "op": "lte", "v": -5}}, turn="th")
     dates = [r["date"] for r in t.rows]
-    # the missing session never qualifies, and it ENDS the run: the next session starts a new one (it is an event of
-    # its own). series_adapters measures day_pct against the previous STORED close, so after a missing bar that
-    # change spans two sessions (an existing adapter rule, reported to its owner, not changed here).
-    assert "2025-04-03" not in dates and "2025-04-04" in dates
-    assert _n["counts"]["gaps"] >= 1
+    # the missing session never qualifies; the NEXT session's change would span two sessions, so it is unknown too
+    # (AUDIT S2b: never a fake one-day move), and both are gaps
+    assert "2025-04-03" not in dates and "2025-04-04" not in dates
+    assert _n["counts"]["gaps"] >= 2
+    assert any("missing from the stored history" in x for x in t.meta["notes"])
+
+
+def test_audit_gap_day_two_small_drops_are_never_one_big_one(world):
+    """AUDIT S2b D5: −3% on 03-11 and −3% on 03-12, 03-11 missing from the store: no −5.91% "one-day" drop."""
+    world.moves = {"2024-03-11": -3.0, "2024-03-12": -3.0}
+    world.skip = {"2024-03-11"}
+    plan = {"v": 1, "nodes": [{"id": "n1", "op": "find", "in": {"x": SPY_DAY},
+                               "args": {"cond": {"s": "x", "op": "lte", "v": -5}, "episodes": "all"}}],
+            "show": {"tables": ["$n1"]}}
+    norm, res = _run(plan, "t-gapday")
+    dates = [r["date"] for r in res["tables"]["n1"].rows]
+    assert "2024-03-12" not in dates and "2024-03-11" not in dates
+    notes = present.for_member(res, norm, res["tables"])["answer"]["notes"]
+    assert any("1 session(s) follow a session missing from the stored history" in x for x in notes)
+
+
+def test_forward_entries_and_exits_on_a_gap_are_missing_and_noted(world):
+    world.skip = {"2026-11-20"}                    # 2026-10-21 + 30 days lands on this missing session
+    plan = {"v": 1, "nodes": [
+        {"id": "n1", "op": "find", "in": {"x": SPY_DAY}, "args": {"cond": {"s": "x", "op": "lte", "v": -5}, "last": 1}},
+        {"id": "n2", "op": "forward", "in": {"s": SPY_CLOSE, "at": "$n1"}, "args": {"horizons": [{"days": 30}]}}],
+        "show": {"tables": ["$n2"]}}
+    _n, res = _run(plan, "t-fgap")
+    c = res["nodes"][1]["counts"]
+    assert c["n"] == 0 and "missing from the stored history" in c["missing_note"]
+    assert res["tables"]["n2"].rows[0]["close.30d"] is None
+
+
+def test_compare_names_the_session_its_value_is_from(world):
+    """AUDIT S2b item 2: breadth missing 10-22 and 10-23, then 10-23 -> then_date 10-21, plus a note."""
+    world.breadth_skip = {"2026-10-22", "2026-10-23"}
+    plan = {"v": 1, "nodes": [{"id": "n1", "op": "compare", "in": {"b": US_BREADTH},
+                               "args": {"now": "today", "then": "2026-10-23"}}], "show": {"tables": ["$n1"]}}
+    norm, res = _run(plan, "t-cmpdate")
+    rows = res["tables"]["n1"].rows
+    assert {(r["then_requested"], r["then_date"]) for r in rows} == {("2026-10-23", "2026-10-21")}
+    assert res["nodes"][0]["notes"] == ["the value for 2026-10-23 is from 2026-10-21, the nearest earlier session with data"]
+    assert "the value for 2026-10-23 is from 2026-10-21" in " ".join(present.for_member(res, norm, res["tables"])["answer"]["notes"])
+
+
+def test_values_at_flags_dates_after_the_dataset_s_last_session(world):
+    world.moves = {"2026-11-25": -6.0}             # an SPY event on 11-25; breadth is final only through 11-24
+    plan = {"v": 1, "nodes": [
+        {"id": "n1", "op": "find", "in": {"x": SPY_DAY}, "args": {"cond": {"s": "x", "op": "lte", "v": -5}, "last": 1}},
+        {"id": "n2", "op": "values_at", "in": {"s": {"ds": "breadth.daily", "key": {"universe": "us"}, "field": "pct_above_50sma"},
+                                               "at": "$n1"}, "args": {}}], "show": {"tables": ["$n2"]}}
+    _n, res = _run(plan, "t-after")
+    c = res["nodes"][1]["counts"]
+    assert c["after_history"] == 1 and c["missing"] == 0 and "after this dataset's latest session (2026-11-24)" in c["after_note"]
+    assert res["tables"]["n2"].rows[0]["pct_above_50sma"] is None
+
+
+@pytest.mark.parametrize("op,qualifies", [("lte", True), ("lt", False), ("gte", True), ("gt", False), ("eq", True)])
+def test_a_value_exactly_at_the_threshold(world, op, qualifies):
+    """AUDIT S2b item 3: a −5.00% move built by construction (100 -> 95) sits exactly on the threshold."""
+    world.drops = []
+    world.moves = {"2024-06-03": -5.0}
+    _n, t = _find({"cond": {"s": "x", "op": op, "v": -5}, "episodes": "all", "window": {"from": "2024-06-03", "to": "2024-06-03"}},
+                  turn=f"t-eq-{op}")
+    assert (t.rows != []) is qualifies, op
+    from api.services.uct_agent.study import conditions as C
+    assert C._level("lte", (95.0 / 100.0 - 1.0) * 100.0, -5) is True
+    assert C._level("lt", -5.0 - 1e-6, -5) is True and C._level("lte", -5.0 + 1e-6, -5) is False
+
+
+def test_a_deep_history_is_cut_at_the_era_floor_not_refused(world):
+    """AUDIT S2b item 4: more stored rows than the cap before the 2003 cut, fewer after: cut and stated."""
+    world.price_first = "1985-01-02"
+    assert len(_spy_bars("1985-01-02")) > S.MAX_ROWS
+    _n, res = _run(_read_plan(SPY_CLOSE), "t-deep")
+    assert res["nodes"][0]["status"] == "ok"
+    assert res["tables"]["n1"].rows[0]["date"] >= T.ERA_FLOOR["price.daily"]
+    assert any("is excluded from research" in x for x in res["tables"]["n1"].meta["notes"])
+
+
+def test_the_alignment_copy_matches_event_study_on_shared_vectors():
+    """The copied alignment (AUDIT S2b item 5) is pinned to event_study's own on shared vectors (read-only use)."""
+    from api.services.market_intel import event_study
+    from api.services.uct_agent.study import conditions as C
+    cal = list(T.calendar_through("2024-03-29"))[-40:]
+    rows = [(cal[i], float(i)) for i in range(0, 40, 5)]
+    for kind, stale in (("session", None), ("as_of", None), ("as_of", 6)):
+        want = event_study._align({"rows": rows, "alignment": kind, "max_staleness_days": stale}, cal)
+        assert C.align(rows, kind, stale, cal) == want, kind
+    assert list(T.calendar_through("2024-03-29"))[-300:] == event_study._trading_days("2023-01-01", "2024-03-29")[-300:]
 
 
 def test_crossings_need_the_previous_session_known(world):

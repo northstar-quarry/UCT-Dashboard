@@ -11,8 +11,13 @@
     price.daily   -> series_adapters (technical: day_pct, rsi, …) and price_reads.daily_closes / daily_open_close
                      (close / open), a pure bars.db read
     cot.positioning, econ.series -> series_adapters (cot / econ)
-  Each load runs under a bounded timeout (a slow store is `unavailable/warming`, never waited on), then
-  `today.finalize_rows` (developing bar dropped, closed era cut, staleness labelled). Values stay on the server.
+  Each load runs under a bounded timeout: `fut.result(timeout)` stops the WAIT, not the read (a slow store read keeps
+  running on its worker thread and its answer is discarded), so the study answers `unavailable/warming` on time. Then
+  `today.finalize_rows` (developing bar dropped, closed era cut, staleness labelled), then the row cap.
+* GAP DAYS (AUDIT S2b): a one-session change (price day_pct / gap_pct) is only a one-day change when the previous
+  STORED session is the previous NYSE session. When a session is missing from the store, the next session's change
+  would span more than one session: it is UNKNOWN (never an event) and the answer carries a note.
+Values stay on the server.
 """
 from __future__ import annotations
 
@@ -24,8 +29,11 @@ from api.services.uct_agent.study.ops import Table
 
 MAX_FIELDS = 4
 LOAD_TIMEOUT_S = 2.5
-#: a row cap per field read (AUDIT S2a: loaders bound their own I/O): daily history since 2000 is about 6,800 sessions
+#: a row cap per field, applied AFTER the era cut (so a deep history is cut and stated, not refused): daily history
+#: since the 2003 research floor is about 5,900 sessions
 MAX_ROWS = 10000
+#: fields whose value is a change from the PREVIOUS session (gap days make them span more than one)
+ONE_SESSION_CHANGE = {("price.daily", "day_pct"), ("price.daily", "gap_pct")}
 _pool = cf.ThreadPoolExecutor(max_workers=2, thread_name_prefix="uct-study-load")
 SERIES_GRAINS = ("series", "panel")
 
@@ -141,11 +149,16 @@ def load(ref: dict, *, now=None, timeout: Optional[float] = None) -> tuple:
         if raw.get("status") != "ok":
             return None, {"code": raw.get("reason") or "unavailable",
                           "detail": raw.get("detail") or f"{spec.member_source_name} isn't available"}
-        if len(raw["rows"]) > MAX_ROWS:
-            return None, {"code": "too_many_rows", "detail": f"{spec.member_source_name} returned more history than a study reads"}
         rows, fi, fnotes = T.finalize_rows(ref["ds"], sorted(raw["rows"]), now)
         if fi is None:
             return None, {"code": "no_history", "detail": f"{spec.member_source_name} has no usable history"}
+        if len(rows) > MAX_ROWS:
+            return None, {"code": "too_many_rows", "detail": f"{spec.member_source_name} returned more history than a study reads"}
+        if (ref["ds"], f) in ONE_SESSION_CHANGE:
+            rows, spans = one_session_only(rows, fi["today"])
+            if spans:
+                fnotes = fnotes + [f"{spans} session(s) follow a session missing from the stored history; their change "
+                                   "would span more than one session, so it is treated as unknown and is never an event"]
         info = fi if info is None else {**info, "today": min(info["today"], fi["today"]),
                                         "first": max(info["first"], fi["first"]),
                                         "behind": max(info["behind"], fi["behind"]), "stale": info["stale"] or fi["stale"]}
@@ -162,6 +175,21 @@ def load(ref: dict, *, now=None, timeout: Optional[float] = None) -> tuple:
             "notes": notes, "as_of": None}
     return Table(type="series", columns=columns, rows=rows, ordered=False,
                  sources=frozenset(c["source"] for c in columns[1:]), meta=meta), None
+
+
+def one_session_only(rows: list, through: str) -> tuple:
+    """(rows whose previous stored session IS the previous NYSE session, how many interior rows were not).
+
+    The first row has no stored predecessor in view and is dropped too (not counted: it is the history's edge)."""
+    cal = T.calendar_through(through)
+    prev = {cal[i]: cal[i - 1] for i in range(1, len(cal))}
+    kept, spans = [], 0
+    for i, (d, v) in enumerate(rows):
+        if i > 0 and prev.get(d) == rows[i - 1][0]:
+            kept.append((d, v))
+        elif i > 0:
+            spans += 1
+    return kept, spans
 
 
 def values(t: Table, field: str) -> list:

@@ -283,7 +283,7 @@ Source operators (`read`, `find`, `values_at`, `compare`: S2b; `scan.*`: S5). Th
 
 ## 10. S2b: series operators, "today", and freshness labels (dark)
 
-**Code:** `study/{series,today,conditions}.py`, `study/ops/series_ops.py`, plus two public aliases added to `market_intel/event_study.py` (`align`, `trading_days`). **Tests:** `tests/test_uct_agent_study_series.py`.
+**Code:** `study/{series,today,conditions}.py`, `study/ops/series_ops.py`. `market_intel/event_study.py` is **not** touched: its alignment rules are copied into `conditions.align` and pinned by a parity test. **Tests:** `tests/test_uct_agent_study_series.py`.
 
 ### 10.1 Series inputs
 
@@ -307,7 +307,13 @@ Loading goes through the engines that already exist, never a provider:
 - `series_adapters`: breadth through `breadth_reads.sealed_series`, finalized only; technicals such as `day_pct` through the bars store;
 - `price_reads.daily_closes` / `daily_open_close` for close and open.
 
-Every field read is **bounded**: `LOAD_TIMEOUT_S` = 2.5 s gives `unavailable/warming`, and `MAX_ROWS` = 10,000.
+Every field read is **bounded**:
+- `LOAD_TIMEOUT_S` = 2.5 s gives `unavailable/warming`. The timeout stops the **wait**, not the read: a slow read finishes on its worker thread and its answer is discarded.
+- `MAX_ROWS` = 10,000, applied **after** the era cut, so a deep history is cut and stated, never refused.
+
+**Gap days:** a one-session change (`day_pct`, `gap_pct`) counts only when the previous **stored** session is the previous **NYSE** session. After a session missing from the store, the next session's change would span more than one session. It is therefore unknown, never an event, and the answer carries a note.
+
+**Thresholds** are compared at 8 decimal places, so a move built as exactly −5% qualifies under `lte −5`.
 
 ### 10.3 "Today" (`today.py`)
 
@@ -333,9 +339,9 @@ Every table carries, per dataset: `today`, `basis: final`, `behind` (completed s
 |---|---|
 | `read` | A series over a window. With `want: current`, it **states** that a live reading is not offered; it never substitutes one. |
 | `find` | Occurrences over 1–4 single-field series: AND / OR / NOT, three-valued.<br>• Alignment is event_study's own. An unknown session never qualifies and ends a run, and gaps are counted. Crossings need the previous observation known. The span is where every input is known, and it is stated.<br>• `episodes` first / all, `cooldown "NS"` (kept events at least N sessions apart), `last` / `first` N.<br>• `select: nearest(<token>)`. With `on_empty: anchor`, it uses the anchor date and says the premise was not met. |
-| `values_at` | Snaps on or before, within `max_gap`. Dates before a history starts are counted. |
-| `compare` | Now vs `then`, a token or `$nK.selected`, per field: change, change %, and the percentile of now within the history. Missing values are stated. |
-| `forward` (needed for example 1) | event_study's definitions: return = exit / entry − 1; `days` = the first session on or after entry + N calendar days.<br>• Incomplete and missing values are excluded **and counted**.<br>• An optional all-session baseline median.<br>• A small-sample note when n < 10. |
+| `values_at` | Snaps on or before, within `max_gap`. Dates before a history starts, or after the dataset's latest session, are counted and noted. |
+| `compare` | Now vs `then`, a token or `$nK.selected`, per field: change, change %, and the percentile of now within the history **up to now**.<br>• `then_date` names the session the value **is from**; `then_requested` names the one asked for, with a note when they differ.<br>• Missing values are stated. |
+| `forward` (needed for example 1) | event_study's definitions: return = exit / entry − 1; `days` = the first session on or after entry + N calendar days.<br>• Incomplete and missing values are excluded **and counted**. An entry or exit on a session missing from the store is missing, and noted.<br>• An optional all-session baseline median.<br>• A small-sample note when n < 10. |
 
 ### 10.5 Example 1, on invented fixtures
 
@@ -343,7 +349,9 @@ The plan in §2.6 validates and runs to a member answer: the dates line, the sou
 
 The model gets a handle `{type}` only; the kind is isolated and answer-only. The premise-not-met path is stated.
 
-**D5** is a set of generated vectors over every series dataset:
+`MAX_BEHIND_SESSIONS`: price 1, breadth 2, COT 10, econ 66.
+
+**D5** is a set of generated vectors over every series dataset (COT and econ included):
 - stale labelled / fresh not labelled;
 - range gaps stated;
 - a requested basis not substituted;

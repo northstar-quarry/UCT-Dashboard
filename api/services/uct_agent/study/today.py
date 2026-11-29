@@ -1,7 +1,7 @@
 """What "today" means per dataset, relative date tokens, and the freshness label (design §4).
 
 * The model never computes a date. A plan writes tokens and code resolves them on the NYSE calendar
-  (`event_study.trading_days` over `session_calendar`):
+  (`session_calendar`):
     `today`  the dataset's own latest basis-eligible session (below)
     `-NM` / `-NW` / `-NS`  N calendar months / weeks / sessions back from that `today`, snapped to the session on or
                            before
@@ -32,7 +32,12 @@ except Exception:  # pragma: no cover
 CAL_FIRST = "2000-01-03"
 #: completed sessions a dataset may trail the market by before it is labelled stale (as_of series use their own
 #: max_staleness_days instead). Breadth finalizes the evening AFTER each session, so one behind is normal.
-MAX_BEHIND_SESSIONS = {"price.daily": 1, "breadth.daily": 2}
+MAX_BEHIND_SESSIONS = {"price.daily": 1, "breadth.daily": 2,
+                       # weekly, Tuesday data released Friday: up to 14 days old is current (COT_MAX_STALENESS_DAYS)
+                       "cot.positioning": 10,
+                       # per agency release; the coarsest cadence served is quarterly. The econ registry's per-series
+                       # max_age_days (the adapter's staleness) is the finer rule inside the series itself.
+                       "econ.series": 66}
 #: O-5 default: research excludes price history before this session (the yfinance graft, T-71 X).
 ERA_FLOOR = {"price.daily": "2003-09-10"}
 MAX_TOKEN_N = 600
@@ -47,8 +52,15 @@ def now_et() -> datetime:
 
 @functools.lru_cache(maxsize=4)
 def _calendar(last: str) -> tuple:
-    from api.services.market_intel import event_study
-    return tuple(event_study.trading_days(CAL_FIRST, last))
+    """NYSE sessions from CAL_FIRST through `last`, from the shared calendar (`session_calendar`), where it has
+    coverage. Written here, not imported from event_study (another team's private helper)."""
+    from api.services import session_calendar as sc
+    d, end, out = date.fromisoformat(CAL_FIRST), date.fromisoformat(last), []
+    while d <= end:
+        if sc.covers(d) and sc.is_trading_day(d):
+            out.append(d.isoformat())
+        d += timedelta(days=1)
+    return tuple(out)
 
 
 def calendar_through(last: str) -> tuple:

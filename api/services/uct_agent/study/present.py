@@ -102,5 +102,10 @@ def for_member(result: dict, plan: dict, tables: dict) -> dict:
         header.append("Source: " + ", ".join(sources) + ".")
     if as_of:
         header.append("Data as of " + ", ".join(as_of) + ".")
+    notes: list = []
+    for n in nodes:
+        for x in list((tables[n["id"]].meta.get("notes") or []) if n["id"] in tables else []) + list(n.get("notes") or []):
+            if x not in notes:
+                notes.append(x)
     return {"nodes": nodes, "answer": {"header": " ".join(header), "text": summary(plan["show"]["summary"], nodes, tables),
-                                       "tables": shown, "template": plan["show"]["summary"]}}
+                                       "notes": notes, "tables": shown, "template": plan["show"]["summary"]}}
