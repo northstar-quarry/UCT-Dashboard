@@ -19392,6 +19392,76 @@
     "BSRR",
     "CCC"
    ]
+  },
+  {
+   "id": "cloud/46298980159-1/COV-def-m1-arrows",
+   "at": "2026-11-29T19:22:26+00:00",
+   "source": "cloud",
+   "tickers": [
+    "UMC",
+    "REGN",
+    "DXC",
+    "AMGN",
+    "ANET",
+    "ULCC",
+    "CNH",
+    "TREX",
+    "MCO",
+    "EVO",
+    "BRO",
+    "HZO",
+    "MTRX"
+   ],
+   "reused": [
+    "UMC",
+    "REGN",
+    "DXC",
+    "AMGN",
+    "ANET",
+    "ULCC",
+    "CNH",
+    "TREX",
+    "MCO",
+    "EVO",
+    "BRO",
+    "HZO",
+    "MTRX"
+   ]
+  },
+  {
+   "id": "cloud/46298980159-1/COV-zo-m1-arrows",
+   "at": "2026-11-29T19:22:26+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FVR",
+    "PRCH",
+    "BBUC",
+    "IHRT",
+    "ARMP",
+    "IMXI",
+    "MDLN",
+    "AIN",
+    "AMTB",
+    "SM",
+    "BTBT",
+    "FND",
+    "PK"
+   ],
+   "reused": [
+    "FVR",
+    "PRCH",
+    "BBUC",
+    "IHRT",
+    "ARMP",
+    "IMXI",
+    "MDLN",
+    "AIN",
+    "AMTB",
+    "SM",
+    "BTBT",
+    "FND",
+    "PK"
+   ]
   }
  ]
 }
