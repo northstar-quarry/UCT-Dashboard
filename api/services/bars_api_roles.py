@@ -735,12 +735,17 @@ class _LeaderHandler(BaseHTTPRequestHandler):
             from api.services import reseal_cleanup
             if path.endswith("/stop"):
                 return self._reply(200, reseal_cleanup.stop())
+            q = parse_qs(urlsplit(self.path).query)
             try:
-                limit = int((parse_qs(urlsplit(self.path).query).get("limit") or ["0"])[0])
+                limit = int((q.get("limit") or ["0"])[0])
+                every = int((q.get("all") or ["0"])[0])
             except ValueError:
                 return self._reply(400, {"detail": "bad limit"})
-            fn = reseal_cleanup.start_plan if path.endswith("/plan") else reseal_cleanup.start
-            return self._reply(200, fn(limit=limit if limit > 0 else None))
+            if path.endswith("/plan"):
+                # all=1: the read-only VERIFICATION over every target, the done ones included
+                return self._reply(200, reseal_cleanup.start_plan(limit=limit if limit > 0 else None,
+                                                                  all_series=every == 1))
+            return self._reply(200, reseal_cleanup.start(limit=limit if limit > 0 else None))
         if path == "/internal/index-refresh":
             # A follower served a stale cash-index copy (stale-while-revalidate): the refresh is the leader's.
             from api import index_bars

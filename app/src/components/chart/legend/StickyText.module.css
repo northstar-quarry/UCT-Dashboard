@@ -1,0 +1,5 @@
+/* (2026-11-29, zero shifts) a legend value and, in the same grid cell, its widest shape seen (hidden): as wide as that */
+.box { display: inline-grid; font-variant-numeric: tabular-nums; white-space: nowrap; text-decoration: inherit; text-decoration-color: inherit; }
+/* (review of #3324) text-decoration does not propagate into an inline-grid's contents: inherited, so a hidden row's
+   strike-through still crosses its value */
+.box::after { content: attr(data-sticky-shape); grid-area: 1 / 1; visibility: hidden; pointer-events: none; user-select: none; white-space: nowrap; }

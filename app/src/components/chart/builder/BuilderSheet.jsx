@@ -151,6 +151,8 @@ import { stampSemantics, withStoredSemantics, semanticIdentity, semanticsOf } fr
 import ImageBox from './ImageBox'
 import { logIndicatorTelemetry, newImportId } from '../../../lib/indicatorTelemetry'
 import EvidenceTab from './EvidenceTab'
+// ⭐⭐ G10 (pillar 5) — the draft's three proofs (verdict, point in time, repaint), the one renderer.
+import ProofBadges from '../proof/ProofBadges'
 import SharePanel from './SharePanel'
 import RunsOnLine from './RunsOnLine'
 import {
@@ -2798,6 +2800,8 @@ export default function BuilderSheet({
               <span className={styles.badgeWhy}>{(worstVerdict?.reasons || []).join('; ')}</span>
             </p>
           )}
+          {/* ⭐⭐ G10 — the draft's proofs, read off the very document the preview draws */}
+          {previewDefinition ? <ProofBadges def={previewDefinition} /> : null}
           {/* ⭐⭐ H6 — WHY DID IT FIRE HERE: the draft's clauses on a bar of this chart. Closed until opened. */}
           {result?.ok && previewDefinition && Array.isArray(bars) && bars.length > 0 ? (
             <Suspense fallback={null}>
