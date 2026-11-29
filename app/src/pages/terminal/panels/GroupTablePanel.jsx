@@ -25,6 +25,7 @@
 import { useMemo, useState } from 'react'
 import { PanelCommand, PanelSkeleton, PanelState, PanelSymbol, panelAsOf, useInTerminalPanel, usePanelFreshness } from '../../../components/terminal'
 import { usePanelSortSlot } from '../../../components/terminal/usePanelView'
+import { PanelColumns, usePanelColumns } from '../../../components/terminal/PanelTable'
 import { formatNumber } from '../../../lib/presentation/presentationPrimitives'
 import { ariaSortFor, nextSort, sortCaretFor } from '../../../lib/presentation/dataGrid'
 import SidewaysScroll from '../../../components/research/fmpDepth/SidewaysScroll'
@@ -180,6 +181,16 @@ export default function GroupTablePanel({ kind: kindProp = null, view: viewProp 
   const ctx = useMemo(() => ({ metaById: table.metrics || new Map(), minMembers: table.minMembers, dates: table.rankDates || [],
     scaleMax: rankScaleMax(table.rows), positioning: table.positioning || null }), [table])
   const rows = useMemo(() => (table.state === 'ok' ? sortGroupsRows(table.rows, sort, ctx) : []), [table, sort, ctx])
+  // Polish pass 3: the shared menu to hide columns of the column set shown (the name is always shown). A hidden column
+  // stays hidden in every column set that has it; Reset puts this set's sort back with the columns. Labelled "Hide
+  // columns" because the column SET picker beside it is already called Columns.
+  const menuColumns = useMemo(() => [{ key: 'name', label: k.head, required: true },
+    ...columns.map((c) => ({ key: c.key, label: columnHead(c, ctx.metaById).label }))], [columns, ctx, k.head])
+  const viewSort = defaultGroupsSort(view)
+  const cols = usePanelColumns({ columns: menuColumns, sortIn: { slot: view },
+    sortIsDefault: sort.key === viewSort.key && sort.dir === viewSort.dir })
+  const shownColumns = columns.filter((c) => cols.shows(c.key))
+  const tableUp = table.state === 'ok' && mine && columns.length > 0 && !(part === POSITIONING_PART && open)
 
   const toolbar = (
     <div className={styles.toolbar} role="toolbar" aria-label="Group table controls">
@@ -193,6 +204,7 @@ export default function GroupTablePanel({ kind: kindProp = null, view: viewProp 
         <Select value={view} onChange={(e) => pickView(e.target.value)} options={VIEW_OPTIONS} className={styles.chip}
           data-testid="terminal-grps-view" />
       </label>
+      {tableUp ? <PanelColumns table={cols} label="Hide columns" testId="terminal-grps-columns" /> : null}
     </div>
   )
   const wrap = (state, body) => (
@@ -310,7 +322,7 @@ export default function GroupTablePanel({ kind: kindProp = null, view: viewProp 
               <thead>
                 <tr>
                   {header('name', k.head, 'Click a name to open its stocks, ranked, with its fundamentals and breadth in full')}
-                  {columns.map((c) => { const h = columnHead(c, ctx.metaById); return header(c.key, h.label, h.title, c.sortable !== false) })}
+                  {shownColumns.map((c) => { const h = columnHead(c, ctx.metaById); return header(c.key, h.label, h.title, c.sortable !== false) })}
                 </tr>
               </thead>
               <tbody>
@@ -328,7 +340,7 @@ export default function GroupTablePanel({ kind: kindProp = null, view: viewProp 
                         </button>
                       ) : <span className={local.sub}>{count(r.members)} {r.members === 1 ? 'stock' : 'stocks'}</span>}
                     </td>
-                    {columns.map((c) => (c.kind === 'rankLine'
+                    {shownColumns.map((c) => (c.kind === 'rankLine'
                       ? <LineCell key={c.key} cell={tableCell(r, c, ctx)} />
                       : <Cell key={c.key} cell={tableCell(r, c, ctx)} />))}
                   </tr>

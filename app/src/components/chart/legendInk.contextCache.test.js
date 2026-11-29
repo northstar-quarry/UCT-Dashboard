@@ -5,6 +5,9 @@
 //   C1 (red first) a second chart in the same chain reads nothing: the first answer is reused
 //   C2 an attribute changing anywhere on the chain (a widget's inline token, the app theme on <html>) reads again
 //   C3 a viewport change (a media query) reads again; C4 the answer is readLegendContext's own
+//   C9 (red first; 2026-11-28, the tab-click profile) ancestors that differ only in bookkeeping (a keep-alive slot, a hidden
+//      layer's inert / aria-hidden, a widget id) and in a grid cell's GEOMETRY reuse the answer
+//   C10 an ancestor's inline background or token changing beside its geometry still reads again
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as ink from './legendInk'
 
@@ -145,4 +148,38 @@ describe('readLegendContextCached: one read per element chain', () => {
       expect(globalThis.__uctLegendContextStats).toEqual({ misses: 1, hits: 1 })
     } finally { delete globalThis.__uctLegendContextStats }
   })
+
+  function slotted({ slot, hidden, wid, top, bg = 'rgb(10, 12, 14)' }) {
+    const slotEl = document.createElement('div')
+    slotEl.className = 'boardSlotPinned'
+    slotEl.setAttribute('data-board-slot', String(slot))
+    if (hidden) { slotEl.setAttribute('inert', ''); slotEl.setAttribute('aria-hidden', 'true') } else slotEl.setAttribute('data-board-current', '')
+    const cell = document.createElement('div')
+    cell.className = 'react-grid-item'
+    cell.setAttribute('data-widget-id', wid)
+    cell.setAttribute('data-slot-widget-id', wid)
+    cell.setAttribute('style', `position: absolute; top: ${top}px; left: 6px; width: 640px; height: 380px; background: ${bg}`)
+    const wrap = document.createElement('div')
+    wrap.className = 'chartWrapper'
+    cell.appendChild(wrap)
+    slotEl.appendChild(cell)
+    document.body.appendChild(slotEl)
+    return wrap
+  }
+
+  it('C9 (red first) bookkeeping attributes and a grid cell geometry are not in the key: the answer is reused', () => {
+    const first = ink.readLegendContextCached(slotted({ slot: 0, hidden: false, wid: 'chart-1', top: 6 }))
+    const n = reads.mock.calls.length
+    const again = ink.readLegendContextCached(slotted({ slot: 7, hidden: true, wid: 'b-t1', top: 412 }))
+    expect(reads.mock.calls.length, 'a board slot, a hidden layer, a widget id or a cell geometry read the context again').toBe(n)
+    expect(again).toEqual(first)
+  })
+
+  it('C10 an inline background beside the geometry still keys the answer', () => {
+    ink.readLegendContextCached(slotted({ slot: 0, hidden: false, wid: 'chart-1', top: 6 }))
+    const n = reads.mock.calls.length
+    ink.readLegendContextCached(slotted({ slot: 0, hidden: false, wid: 'chart-1', top: 6, bg: 'rgb(250, 250, 250)' }))
+    expect(reads.mock.calls.length).toBeGreaterThan(n)
+  })
 })
+

@@ -10,6 +10,7 @@
 // The fixtures are the route's real shape (api/services/group_stats.py `get_group_positioning`) with invented figures.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, within, waitFor } from '@testing-library/react'
+import { headLabels } from '../__tests__/columnsMenuProbe'
 import { SWRConfig } from 'swr'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -263,5 +264,52 @@ describe('GRPS keeps a sort per view and the sort of its stocks, with the board 
     fireEvent.click(screen.getByTestId('terminal-grps-members-Technology'))
     await screen.findByTestId('terminal-grps-members-table')
     expect(memberSyms()[0]).toBe('QTKD')
+  })
+})
+
+// Polish pass 3: the shared menu to hide columns, on the group table (its column set's columns, the name always shown)
+// and on the stocks it opens (their own slot, `c.members`), each kept with the board and read back after a remount.
+describe('GRPS Columns menus (polish pass 3)', () => {
+  it('the table and the stocks each hide their own columns; both survive a remount; Reset on the stocks clears only theirs', async () => {
+    serve({ [POS]: SECTOR_POSITIONING, [TECH]: TECH_MEMBERS })
+    const saved = savedView()
+    renderPanel({ view: 'crowding' }, saved)
+    await screen.findByTestId('terminal-grps-table')
+    fireEvent.click(screen.getByTestId('terminal-grps-columns'))
+    expect(screen.getByTestId('terminal-grps-columns').textContent).toBe('Hide columns')
+    const boxes = within(screen.getByTestId('terminal-grps-columns-menu')).getAllByRole('checkbox')
+    expect(boxes[0].disabled).toBe(true)   // the name
+    const key = boxes[1].getAttribute('data-testid').replace('terminal-grps-columns-col-', '')
+    const label = boxes[1].closest('label').textContent
+    expect(headLabels('terminal-grps-table')).toContain(label)
+    fireEvent.click(boxes[1])
+    expect(headLabels('terminal-grps-table')).not.toContain(label)
+    const stored = key.replace(/[^A-Za-z0-9_-]/g, '_')
+    expect(saved.view).toEqual({ cols: { hidden: [stored] } })
+    const firstRow = screen.getByTestId('terminal-grps-table').querySelector('tbody tr')
+    expect(firstRow.querySelectorAll('td').length).toBe(headLabels('terminal-grps-table').length)
+
+    fireEvent.click(screen.getByTestId('terminal-grps-members-Technology'))
+    await screen.findByTestId('terminal-grps-members-table')
+    expect(screen.queryByTestId('terminal-grps-columns')).toBeNull()   // the table's menu steps aside
+    fireEvent.click(screen.getByTestId('terminal-grps-members-sort-buy_value'))
+    fireEvent.click(screen.getByTestId('terminal-grps-members-columns'))
+    expect(screen.getByTestId('terminal-grps-members-columns-col-sym').disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('terminal-grps-members-columns-col-fund_net_pct'))
+    expect(headLabels('terminal-grps-members-table')).not.toContain('Fund shares')
+    expect(saved.view.filters['c.members']).toBe('fund_net_pct')
+    expect(saved.view.cols).toEqual({ hidden: [stored] })
+
+    cleanup()
+    serve({ [POS]: SECTOR_POSITIONING, [TECH]: TECH_MEMBERS })
+    renderPanel({ view: 'crowding' }, saved)
+    await screen.findByTestId('terminal-grps-table')
+    expect(headLabels('terminal-grps-table')).not.toContain(label)
+    fireEvent.click(screen.getByTestId('terminal-grps-members-Technology'))
+    await screen.findByTestId('terminal-grps-members-table')
+    expect(headLabels('terminal-grps-members-table')).not.toContain('Fund shares')
+    fireEvent.click(screen.getByTestId('terminal-grps-members-columns'))
+    fireEvent.click(screen.getByTestId('terminal-grps-members-columns-reset'))
+    expect(saved.view).toEqual({ cols: { hidden: [stored] } })   // the table's choice stays
   })
 })

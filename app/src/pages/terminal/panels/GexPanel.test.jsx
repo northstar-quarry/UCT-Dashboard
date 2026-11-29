@@ -22,6 +22,7 @@ vi.mock('../../../hooks/useMarketOpen', () => ({ default: () => market }))
 import jsonFetcher from '../../../utils/jsonFetcher'
 import { PanelFreshnessContext, PanelListContext, TerminalPanelContext } from '../../../components/terminal'
 import GexPanel, { GEX_SOURCE, gexUrl } from './GexPanel'
+import { GEX_ASSUMPTION_BY_MODE } from '../../optionsFlow/gexAssumption'
 import { colourLiteralsIn } from '../__tests__/themeScope'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
@@ -217,6 +218,84 @@ describe('the expiry chips', () => {
     fireEvent.click(screen.getByTestId('terminal-gex-dte-month'))
     expect(rerun).toHaveBeenCalledWith('GEX MONTH')
     await screen.findByTestId('terminal-gex-table')
+  })
+})
+
+// Polish pass 3 (gap audit item 9): the page's second basis, trade-aware (`adjusted=true`), with write-back, each basis's
+// own assumption sentence, and how far the flow reached; the default stays naive.
+const AWARE = gexUrl('ZZA', 'all', 'aware')
+const aware = (over = {}) => answer({ adjusted: true, totalGex: -1.2e7, contractsWithDp: 30, contractsWithoutDp: 10, attributionDays: 12,
+  avgConfidence: 0.62, coveragePct: 0.75, ...over })
+describe('the basis chips (naive / trade-aware)', () => {
+  it('naive is the default and says what it assumes; Trade-aware asks adjusted=true, writes AWARE back and says its own', async () => {
+    serve({ [URL]: answer(), [AWARE]: aware() })
+    const { rerun } = renderPanel()
+    await screen.findByTestId('terminal-gex-table')
+    expect(screen.getByTestId('terminal-gex-basis-naive').getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByTestId('terminal-gex-basis').textContent).toBe(`Naive basis: ${GEX_ASSUMPTION_BY_MODE.naive}`)
+    expect(screen.getByTestId('terminal-gex-method').textContent).toContain(GEX_ASSUMPTION_BY_MODE.naive)
+    expect(screen.queryByTestId('terminal-gex-flow')).toBeNull()
+    fireEvent.click(screen.getByTestId('terminal-gex-basis-aware'))
+    expect(rerun).toHaveBeenCalledWith('ZZA GEX AWARE')
+    await screen.findByText(/75% of contracts \(30 of 40\) carry a flow estimate/)
+    expect(asked()).toContain('/api/gex/data?ticker=ZZA&dte=all&adjusted=true')
+    expect(screen.getByTestId('terminal-gex-basis').textContent).toBe(`Trade-aware basis: ${GEX_ASSUMPTION_BY_MODE.tradeAware}`)
+    expect(screen.getByTestId('terminal-gex-method').textContent).toContain(GEX_ASSUMPTION_BY_MODE.tradeAware)
+    expect(screen.getByTestId('terminal-gex-method').textContent).not.toContain(GEX_ASSUMPTION_BY_MODE.naive)
+    expect(screen.getByTestId('terminal-gex-flow').dataset.level).toBe('ok')
+    expect(screen.getByTestId('terminal-gex-total').textContent).toContain('negative')
+  })
+
+  it('the typed basis seeds the chip and keeps the window; a window pick keeps the basis in the command', async () => {
+    serve({ [gexUrl('ZZA', 'week', 'aware')]: aware({ dteFilter: 'week' }), [gexUrl('ZZA', 'month', 'aware')]: aware({ dteFilter: 'month' }) })
+    const { rerun } = renderPanel({ sym: 'zza', dte: 'week', basis: 'aware' })
+    await screen.findByTestId('terminal-gex-table')
+    expect(screen.getByTestId('terminal-gex-basis-aware').getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByTestId('terminal-gex-dte-month'))
+    expect(rerun).toHaveBeenCalledWith('ZZA GEX MONTH AWARE')
+    fireEvent.click(screen.getByTestId('terminal-gex-basis-naive'))
+    expect(rerun).toHaveBeenLastCalledWith('ZZA GEX MONTH')
+  })
+
+  it('trade-aware with no flow matched says these ARE the naive numbers; low coverage says mostly naive', async () => {
+    serve({ [AWARE]: aware({ contractsWithDp: 0, contractsWithoutDp: 40, attributionDays: 0, avgConfidence: 0, coveragePct: 0 }) })
+    renderPanel({ sym: 'zza', basis: 'aware' })
+    await screen.findByTestId('terminal-gex-table')
+    const none = screen.getByTestId('terminal-gex-flow')
+    expect(none.dataset.level).toBe('none')
+    expect(none.textContent).toContain('these are the naive numbers')
+    cleanup()
+    serve({ [AWARE]: aware({ contractsWithDp: 4, contractsWithoutDp: 36, coveragePct: 0.1 }) })
+    renderPanel({ sym: 'zza', basis: 'aware' })
+    await screen.findByTestId('terminal-gex-table')
+    expect(screen.getByTestId('terminal-gex-flow').dataset.level).toBe('low')
+    expect(screen.getByTestId('terminal-gex-flow').textContent).toContain('mostly naive; treat the flip as tentative')
+  })
+
+  it('the naive numbers are never drawn under the trade-aware label while its answer loads, or when it fails', async () => {
+    serve({ [URL]: answer(), [AWARE]: PENDING })
+    renderPanel()
+    await screen.findByTestId('terminal-gex-table')
+    fireEvent.click(screen.getByTestId('terminal-gex-basis-aware'))
+    expect(await screen.findByTestId('terminal-gex-basis-loading')).toBeTruthy()
+    expect(screen.queryByTestId('terminal-gex-table')).toBeNull()
+    expect(screen.queryByTestId('terminal-gex-total')).toBeNull()
+    expect(screen.getByTestId('terminal-gex-basis-naive')).toBeTruthy()   // the way back stays on screen
+    cleanup()
+    serve({ [URL]: answer(), [AWARE]: fail(500) })
+    renderPanel()
+    await screen.findByTestId('terminal-gex-table')
+    fireEvent.click(screen.getByTestId('terminal-gex-basis-aware'))
+    const err = await screen.findByTestId('terminal-gex-error')
+    expect(err.textContent).toContain('not shown in its place')
+    expect(screen.queryByTestId('terminal-gex-table')).toBeNull()
+  })
+
+  it('the trade-aware panel passes axe', async () => {
+    serve({ [AWARE]: aware({ contractsWithDp: 4, contractsWithoutDp: 36 }) })
+    renderPanel({ sym: 'zza', basis: 'aware' })
+    await screen.findByTestId('terminal-gex-table')
+    await expectNoAxeViolations(document.body.firstElementChild)
   })
 })
 

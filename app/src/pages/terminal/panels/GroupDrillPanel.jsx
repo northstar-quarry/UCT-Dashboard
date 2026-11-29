@@ -24,6 +24,7 @@ import {
   PanelCommand, PanelSkeleton, PanelState, PanelSymbol, panelAsOf, useInTerminalPanel, usePanelFreshness, usePanelSymbolRows,
 } from '../../../components/terminal'
 import { usePanelSort } from '../../../components/terminal/usePanelView'
+import { PanelColumns, usePanelColumns } from '../../../components/terminal/PanelTable'
 import { formatNumber, formatPercent, formatTimeEt } from '../../../lib/presentation/presentationPrimitives'
 import { ariaSortFor, nextSort, sortCaretFor } from '../../../lib/presentation/dataGrid'
 import { todayIso } from '../../calendar/earningsModalRow'
@@ -40,6 +41,16 @@ import {
   parseGroupQuery, resolveGroup, rsRanks, sortGroupRows, taxonomyTheme,
 } from './groupDrillModel'
 import styles from './marketPanels.module.css'
+
+// Polish pass 3: the columns of the stock list, for the shared Columns menu (the panel keeps its own headers and sort).
+// Industry is offered only where it is drawn (not on an industry's own list).
+const GRP_COLUMNS = [
+  { key: 'sym', label: 'Symbol', required: true },
+  { key: 'pct', label: 'Change' },
+  { key: 'rs', label: 'RS' },
+  { key: 'flow', label: 'Flow', phoneHide: true },
+  { key: 'industry', label: 'Industry', phoneHide: true },
+]
 
 export {
   DEFAULT_GROUP_SORT, GROUP_DRILL_CODE, GROUP_KINDS, GROUP_KIND_ARG_WORDS, GROUP_KIND_ORDER, GROUP_MAX_ROWS, GROUP_PAGE_ROWS, GROUP_RS_URL,
@@ -196,6 +207,10 @@ function Drill({ query, req, code, sort, onSort, onPick, onResolved }) {
   const ordered = useMemo(() => sortGroupRows(built.rows, sort), [built, sort])
   const [limit, setLimit] = useState(GROUP_PAGE_ROWS)
   const shown = useMemo(() => ordered.slice(0, limit), [ordered, limit])
+  const grpColumns = useMemo(() => GRP_COLUMNS.map((c) => (c.key === 'industry' && group?.kind === 'industry' ? { ...c, available: false } : c)),
+    [group?.kind])
+  const cols = usePanelColumns({ columns: grpColumns, sortIn: 'view',
+    sortIsDefault: sort.key === DEFAULT_GROUP_SORT.key && sort.dir === DEFAULT_GROUP_SORT.dir })
 
   usePanelFreshness(group && lists.endDay ? panelAsOf(SOURCE, lists.endDay) : null)
   usePanelSymbolRows(group && !stocks.read.loading ? shown.map((r) => r.sym) : [], `the stocks in ${group?.name || 'this group'}`, { total: built.total })
@@ -355,16 +370,18 @@ function Drill({ query, req, code, sort, onSort, onPick, onResolved }) {
           Its change above was still worked out from its stocks. That is not the same as a group with no stocks.
         </PanelState>
       ) : (
+        <>
+        <div className={styles.toolbar}><PanelColumns table={cols} testId="terminal-grp-columns" /></div>
         <div className={styles.tableBox}>
           <table className={styles.table} data-testid="terminal-grp-table" data-sort={`${sort.key}:${sort.dir}`}
             aria-label={`The stocks in ${group.name} from ${startDay} to ${endDay}, ${sortWords}, ${shown.length} of ${built.total}`}>
             <thead>
               <tr>
                 <th scope="col" title="Click a symbol to load it into the linked panels">Symbol</th>
-                {header('pct', 'Change', 'Percent change from the start close to the end close')}
-                {header('rs', 'RS', 'UCT RS rank, 1 to 99, against the whole ranked universe')}
-                <th scope="col" className={styles.phoneHide} title="On the confluence board: large dark pool size with long-dated options flow">Flow</th>
-                {showIndustry ? <th scope="col" className={`${styles.phoneHide} ${styles.wrapCell}`}>Industry</th> : null}
+                {cols.shows('pct') && header('pct', 'Change', 'Percent change from the start close to the end close')}
+                {cols.shows('rs') && header('rs', 'RS', 'UCT RS rank, 1 to 99, against the whole ranked universe')}
+                {cols.shows('flow') && <th scope="col" className={styles.phoneHide} title="On the confluence board: large dark pool size with long-dated options flow">Flow</th>}
+                {showIndustry && cols.shows('industry') ? <th scope="col" className={`${styles.phoneHide} ${styles.wrapCell}`}>Industry</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -374,15 +391,16 @@ function Drill({ query, req, code, sort, onSort, onPick, onResolved }) {
                     <span className={styles.rowNum} aria-hidden="true">{i + 1}</span>
                     <PanelSymbol sym={r.sym} className={styles.sym} />
                   </td>
-                  <td className={tone(r.pct)}>{signedPct(r.pct)}</td>
-                  <td>{r.rs !== null ? count(r.rs) : ranks ? NA : ''}</td>
-                  <td className={`${styles.phoneHide} ${r.flow ? tone(r.flow.direction === 'bullish' ? 1 : -1) : ''}`}>{flowWords(r.flow) || ''}</td>
-                  {showIndustry ? <td className={`${styles.phoneHide} ${styles.wrapCell}`}>{r.industry || (stocksOk && r.pct !== null ? 'Not given' : '')}</td> : null}
+                  {cols.shows('pct') && <td className={tone(r.pct)}>{signedPct(r.pct)}</td>}
+                  {cols.shows('rs') && <td>{r.rs !== null ? count(r.rs) : ranks ? NA : ''}</td>}
+                  {cols.shows('flow') && <td className={`${styles.phoneHide} ${r.flow ? tone(r.flow.direction === 'bullish' ? 1 : -1) : ''}`}>{flowWords(r.flow) || ''}</td>}
+                  {showIndustry && cols.shows('industry') ? <td className={`${styles.phoneHide} ${styles.wrapCell}`}>{r.industry || (stocksOk && r.pct !== null ? 'Not given' : '')}</td> : null}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        </>
       )}
       {!stocks.read.loading && shown.length < built.total ? (
         <div className={styles.toolbar}>

@@ -204,13 +204,39 @@ function _ownKey(el) {
   }
   return k
 }
+// ⭐ (2026-11-28, the tab-click CPU profile 46192868190: the legend probe was 26 ms of a board's mount, a forced style
+// recalc, and a MISS every time) AN ANCESTOR'S ATTRIBUTES THAT CANNOT MOVE A COLOUR ARE NOT IN THE KEY. Keyed on every
+// attribute, a board in a new keep-alive slot (data-board-slot), a hidden layer (inert, aria-hidden), a grid cell's
+// geometry (its inline top / left / width / height / transform) and a widget's id never matched an earlier answer.
+// Left out, by name: the board / widget / layer bookkeeping attributes and the accessibility state, and from an inline
+// style its GEOMETRY properties only; every class, every other attribute (data-theme ...) and every other inline
+// declaration (a widget's tokens, a background) still key the answer.
+const _NO_COLOUR_ATTRS = new Set(['data-board-slot', 'data-board-current', 'data-widget-id', 'data-widget-type',
+  'data-slot-widget-id', 'data-slot-widget-type', 'data-db-layer', 'inert', 'aria-hidden', 'tabindex', 'id', 'role'])
+const _GEOMETRY_PROPS = /^(top|left|right|bottom|width|height|min-width|min-height|max-width|max-height|transform|position|z-index|inset)$/
+function _styleKey(n) {
+  const st = n.style
+  if (!st || !st.length) return ''
+  let k = ''
+  for (let i = 0; i < st.length; i++) {
+    const name = st[i]
+    if (_GEOMETRY_PROPS.test(name)) continue
+    k += `;${name}:${st.getPropertyValue(name)}`
+  }
+  return k
+}
 export function legendContextKey(el) {
   if (!el) return null
   let key = _mediaKey() + _ownKey(el)
   for (let n = el.parentElement; n && n.nodeType === 1; n = n.parentElement) {
     key += `<${n.tagName}`
     const attrs = n.attributes
-    for (let i = 0; i < attrs.length; i++) key += ` ${attrs[i].name}=${attrs[i].value}`
+    for (let i = 0; i < attrs.length; i++) {
+      const name = attrs[i].name
+      if (_NO_COLOUR_ATTRS.has(name) || name.startsWith('aria-')) continue
+      if (name === 'style') { key += ` style=${_styleKey(n)}`; continue }
+      key += ` ${name}=${attrs[i].value}`
+    }
   }
   return key
 }

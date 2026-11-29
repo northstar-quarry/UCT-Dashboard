@@ -5530,16 +5530,45 @@ _cold_bg_done: dict = {}
 _cold_waiters = _threading.BoundedSemaphore(max(1, int(_os.environ.get("BARS_COLD_WAITERS_MAX", "8"))))
 
 
+#: a stored series counts as LIVE (an empty answer for it is suspect) only when its newest bar is within this many
+#: sessions (review of #3111): a delisted / renamed / expired symbol a member opens holds rows that ENDED, and a
+#: provider answering it empty is right, so it must never push a healthy source under the breaker's 95% mid-session.
+_SUSPECT_RECENT_SESSIONS = 5
+
+
+def _recent_session_cutoff(n: int = _SUSPECT_RECENT_SESSIONS):
+    """The ET date of the n-th trading session back from today (today counts when it is a session)."""
+    d = datetime.now(_ZI("America/New_York")).date()
+    seen = 0
+    for _ in range(40):
+        if _is_trading_day_ymd(d):
+            seen += 1
+            if seen >= n:
+                return d
+        d -= timedelta(days=1)
+    return d
+
+
 def _empty_is_suspect(ticker: str, tf: str) -> bool:
-    """During RTH, is an EMPTY provider answer for (ticker, tf) implausible? True when the store already holds rows for
-    it or it is in `bars_prewarm._LIQUID_SAMPLE`: such a symbol has bars now, so "nothing" is the provider failing."""
+    """During RTH, is an EMPTY provider answer for (ticker, tf) implausible? True when the symbol is in
+    `bars_prewarm._LIQUID_SAMPLE`, or the store holds rows for it whose NEWEST bar is within the last
+    `_SUSPECT_RECENT_SESSIONS` sessions: such a symbol is trading now, so "nothing" is the provider failing."""
     try:
         if not _is_market_open():
             return False
         from api.services import bars_prewarm as _bp
         if (ticker or "").upper() in _bp._LIQUID_SAMPLE:
             return True
-        return _sqlite.get_last_ts((ticker or "").upper(), tf) is not None
+        last = _sqlite.get_last_ts((ticker or "").upper(), tf)
+        if last is None:
+            return False
+        last = int(last)
+        if last > 10**9:                   # intraday: unix seconds
+            last_d = datetime.fromtimestamp(last, _ZI("America/New_York")).date()
+        else:                              # D/W/M: YYYYMMDD
+            s0 = str(last)
+            last_d = datetime(int(s0[:4]), int(s0[4:6]), int(s0[6:])).date()
+        return last_d >= _recent_session_cutoff()
     except Exception:                      # noqa: BLE001 — unknown: not a failure
         return False
 
