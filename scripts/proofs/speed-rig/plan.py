@@ -130,7 +130,7 @@ ACT_PASSES = [
     ("reopen-gc-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=reopen", "--reopen-n=3", "--reopen-trace=1", "--reopen-settle=gc"], 13, 0, True),
     # (2026-11-29, zero shifts) every document watched 30 s past its first chart paint (live updates, the countdown, the late
     # fields), each layout shift with the DOM change before it: CHART_SHIFT / TOOLBAR_SHIFT must be 0
-    ("reopen-shift-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=reopen", "--reopen-n=2", "--reopen-watch=30000", "--shift-cause=1"], 13, 0, True),
+    ("reopen-shift-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=reopen", "--reopen-n=2", "--reopen-watch=30000", "--shift-cause=1", "--ladder-trace=1"], 13, 0, True),
     # (2026-11-29) the boot-garbage budget: the same opens, every allocated byte summed (grade_acts OPEN_ALLOC_MB); untimed
     ("openalloc-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=open", "--open-reloads=2", "--open-alloc=1"], 13, 0, False),
     ("popup", ["--tf=D", "--pattern=popup", "--act-n=4"], 13, 0, False),

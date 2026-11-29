@@ -1040,6 +1040,8 @@ try {
   if (UPDOWN === 'layout' || UPDOWN === 'popup') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: PAINT_ALL_JS })
   // --shift-cause=1 (2026-11-29): the open probe also rings the DOM's changes, so each layout shift names what changed before it
   if ((UPDOWN === 'open' || UPDOWN === 'reopen') && arg('shift-cause', '') === '1') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__shiftCause = true' })
+  // --ladder-trace=1 (2026-11-29): the product's one-row header ladder logs its decisions (useRowLadder, opt-in)
+  if ((UPDOWN === 'open' || UPDOWN === 'reopen') && arg('ladder-trace', '') === '1') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__uctLadderTrace = []' })
   if (UPDOWN === 'open' || UPDOWN === 'reopen') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: OPEN_PROBE_JS })
   if (UPDOWN === 'live') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: LIVE_HOOK_JS })
   // THE PRESENTATION STAMP: every chart paint (lightweight-charts' rAF draw) and when its frame was presented
