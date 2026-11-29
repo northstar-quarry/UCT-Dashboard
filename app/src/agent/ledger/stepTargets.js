@@ -90,6 +90,9 @@ export function segmentSpans(message) {
  * tie (in that order: the target is what T1 judges). An op no clause claims, or one two clauses claim alike, is UNMAPPED (never
  * guessed). → { steps: [{ span, ops }], unmapped }
  */
+const someUnread = (steps, but) => steps.some(st => st !== but && !st.reads.length)
+const argsAgree = (st, op) => { const j = JSON.stringify(op?.args ?? null); return st.reads.some(r => r?.action === op?.action && JSON.stringify(r.args ?? null) === j) }
+
 export function deriveSteps(message, ops, read) {
   const spans = segmentSpans(message)
   const steps = spans.map(span => ({ span, ops: [], reads: (() => { try { return read ? read(slice(message, span)) || [] : [] } catch { return [] } })() }))
@@ -101,7 +104,11 @@ export function deriveSteps(message, ops, read) {
     let hits = by(() => true)
     if (hits.length > 1) { const j = JSON.stringify(op?.args ?? null); const h = by(r => JSON.stringify(r.args ?? null) === j); if (h.length) hits = h }
     if (hits.length > 1) { const h = by(r => r.target && r.target === op.target); if (h.length) hits = h }
-    if (hits.length === 1) hits[0].ops.push(op)
+    // (NL corpus 11-29) the ONLY clause that reads this action reads it with OTHER args, while another clause read nothing:
+    // the op may well be that unread clause's ("hey can you hour for MSFT; switch this to 1w") — never forced onto the reader
+    // that disagrees (a false T1 on an ideal plan). It stays unmapped: T3's case, as any plan the steps cannot place.
+    if (hits.length === 1 && someUnread(steps, hits[0]) && !argsAgree(hits[0], op)) unmapped.push(op)
+    else if (hits.length === 1) hits[0].ops.push(op)
     else unmapped.push(op)
   }
   return { steps: steps.map(({ span, ops: o }) => ({ span, ops: o })), unmapped }

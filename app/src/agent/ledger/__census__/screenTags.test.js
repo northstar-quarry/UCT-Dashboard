@@ -11,6 +11,7 @@ import { makeBoard } from '../../__fixtures__/board'
 import { screenChartGrid, sideBySideScreen } from '../../multiChart'
 import { expandOps } from '../../compose'
 import { pinStep } from '../../stepIdentity'
+import { canonicalIndicatorAdds } from '../../capabilities/indicatorEdits'
 import { screenModelOps } from '../../capabilities/indicatorAuthoring'
 import { STEP_TAG } from '../types'
 import { inheritStep, stepsOfTag } from '../inherit'
@@ -70,6 +71,12 @@ describe('the rewriters, fed generated tagged ops: every input step stays covere
     expect(out.length).toBeGreaterThan(0)
     expect([...covered(out)]).toEqual(['s1'])
   })
+  it('canonicalIndicatorAdds: a named indicator rewritten to its catalog id keeps its step', () => {
+    const ops = [tag({ action: 'indicator.add', target: 'e1', args: { defId: 'EMA 20', inputs: null } }, 's3'), tag({ action: 'chart.setTimeframe', target: 'c', args: { timeframe: 'W' } }, 's1')]
+    const out = canonicalIndicatorAdds(ops)
+    expect(out[0].args.defId).not.toBe('EMA 20')                    // it WAS rewritten (a new object)
+    expect(out.map(stepsOfTag)).toEqual([['s3'], ['s1']])
+  })
   it('pinStep: a pinned op keeps its step (spread + inheritStep)', () => {
     const op = tag({ action: 'chart.setTimeframe', target: 'c', args: { timeframe: 'W' } }, 's2')
     expect(stepsOfTag(pinStep(op, makeBoard([chart('c', 0)], { 'N:c': 'SPY' }).host))).toEqual(['s2'])
@@ -80,8 +87,9 @@ describe('the rewriters, fed generated tagged ops: every input step stays covere
 const CONSTRUCTORS = [
   ['multiChart.js', 'screenGridOnly'], ['multiChart.js', 'sideBySideScreen'], ['compose.js', 'expandOps'],
   ['stepIdentity.js', 'pinStep'], ['useAgent.js', 'landDeferred'],
+  ['capabilities/indicatorEdits.js', 'canonicalIndicatorAdds'],     // (NL corpus 11-29) its rewritten indicator.add ops
 ]
-describe('AST: the five constructors call inheritStep', () => {
+describe('AST: the known constructors call inheritStep', () => {
   for (const [file, fn] of CONSTRUCTORS) {
     it(`${file} · ${fn}`, () => {
       const ast = parse(fs.readFileSync(path.join(AGENT, file), 'utf8').replace(/\r\n/g, '\n'))
