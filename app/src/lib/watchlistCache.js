@@ -33,10 +33,13 @@ export function writeListIntoCaches(list) {
   ]).catch(() => {})
 }
 
+// The server answers the member's lists newest first (updated_at DESC): a new list goes FIRST, and a list whose items
+// change moves to the front (the write bumps its updated_at), so the cache is already in the order the revalidation
+// brings and nothing moves on screen when it lands.
 function upsert(data, sid, row) {
   if (!Array.isArray(data)) return data
   const i = data.findIndex((w) => w && String(w.id) === sid)
-  if (i < 0) return [...data, row]
+  if (i < 0) return [row, ...data]
   const next = data.slice()
   next[i] = { ...data[i], ...row }
   return next
@@ -51,8 +54,8 @@ export function addItemInCaches(listId, item) {
       const items = Array.isArray(w.items) ? w.items : []
       if (items.some((x) => x && x.sym === row.sym)) return w
       return { ...w, items: [...items, row] }
-    }), { revalidate: false }),
-    swrMutate((k) => isListsKey(k) && slimKey(k), (data) => mapList(data, listId, (w) => ({ ...w, item_count: (Number(w.item_count) || 0) + 1 })), { revalidate: false }),
+    }, true), { revalidate: false }),
+    swrMutate((k) => isListsKey(k) && slimKey(k), (data) => mapList(data, listId, (w) => ({ ...w, item_count: (Number(w.item_count) || 0) + 1 }), true), { revalidate: false }),
   ]).catch(() => {})
 }
 
@@ -70,17 +73,19 @@ export function removeItemInCaches(listId, itemId) {
   ]).then(() => (removed ? swrMutate((k) => isListsKey(k) && slimKey(k), (data) => mapList(data, listId, (w) => ({ ...w, item_count: Math.max(0, (Number(w.item_count) || 0) - 1) })), { revalidate: false }) : null)).catch(() => {})
 }
 
-function mapList(data, listId, fn) {
+function mapList(data, listId, fn, front = false) {
   if (!Array.isArray(data)) return data
   const sid = String(listId)
-  let changed = false
-  const out = data.map((w) => {
-    if (!w || String(w.id) !== sid) return w
-    const n = fn(w)
-    if (n !== w) changed = true
-    return n
-  })
-  return changed ? out : data
+  const i = data.findIndex((w) => w && String(w.id) === sid)
+  if (i < 0) return data
+  const n = fn(data[i])
+  if (n === data[i]) return data
+  // an ADD bumps the list's updated_at on the server (a removal does not): that list moves to the front, as the
+  // server's next answer will order it
+  if (front) return [n, ...data.slice(0, i), ...data.slice(i + 1)]
+  const out = data.slice()
+  out[i] = n
+  return out
 }
 
 export const __forTests = { shapeFor, slimKey }

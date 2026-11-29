@@ -38,9 +38,23 @@ async function mount() {
 test('a created list is in the full read (with its items) and the slim read (with its count) at once, no refetch', async () => {
   const before = await mount()
   await act(async () => { await writeListIntoCaches({ id: 'b', name: 'B', items: [{ id: 'y1', sym: 'KO' }] }) })
-  expect(screen.getByTestId('full').textContent).toBe('a:AAPL b:KO')
-  expect(screen.getByTestId('slim').textContent).toBe('a:1 b:1')
+  expect(screen.getByTestId('full').textContent).toBe('b:KO a:AAPL')
+  expect(screen.getByTestId('slim').textContent).toBe('b:1 a:1')
   expect(fetches).toBe(before)
+})
+
+// the server answers the lists newest first (updated_at DESC): the cache already holds that order, so the revalidation
+// moves nothing on screen. An add bumps updated_at (its list goes first); a removal does not (nothing moves).
+test('the server\'s order: a new list first; an add moves its list first; a removal moves nothing', async () => {
+  await mount()
+  await act(async () => { await writeListIntoCaches({ id: 'b', name: 'B', items: [{ id: 'y1', sym: 'KO' }] }) })
+  expect(screen.getByTestId('full').textContent).toBe('b:KO a:AAPL')
+  await act(async () => { await addItemInCaches('a', { id: 'x2', sym: 'MSFT' }) })
+  expect(screen.getByTestId('full').textContent).toBe('a:AAPL,MSFT b:KO')
+  expect(screen.getByTestId('slim').textContent).toBe('a:2 b:1')
+  await act(async () => { await removeItemInCaches('b', 'y1') })
+  expect(screen.getByTestId('full').textContent).toBe('a:AAPL,MSFT b:')
+  expect(screen.getByTestId('slim').textContent).toBe('a:2 b:0')
 })
 
 test('an added item (the server\'s answer) and a removed one, everywhere at once; a duplicate answer changes nothing', async () => {
