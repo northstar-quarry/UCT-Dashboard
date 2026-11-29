@@ -122,6 +122,23 @@ describe('stock.insiderBuying — the answer', () => {
     expect(answerFromInsider(REFUSED).text).toContain(REFUSED_WORDS)
     expect(answerFromInsider(envelope(KINDS.insider, insiderData({ clusters: null }))).text).toMatch(/did not answer cleanly/)
   })
+  it('AUDIT #3108 (f): a SELLS read never calls its rows "purchases" (the cut, the no-price line, the dates, the title)', () => {
+    const sell = (r) => ({ ...r, type: 'sell' })
+    const d = insiderData()
+    const p = { ...d.purchases, side: 'sells', window_days: 30, built_at: '2031-06-01T21:00:00Z', complete: true, rows: d.purchases.rows.map(sell) }
+    const a = honest(answerFromInsider(envelope(KINDS.insider, { ...d, purchases: p }, { as_of: null })))
+    const own = a.text.split('\n').filter(l => !/cluster|INS CLUSTER/i.test(l)).join('\n')   // the clusters are buys by definition
+    expect(own).not.toMatch(/purchase/i)
+    expect(a.text).toContain('9 sales are held and the first 3 are in this answer: the smallest are cut.')
+    expect(a.text).toContain('1 sale states no price, so it has no dollar amount (never $0).')
+    expect(a.text).toContain("the sales' newest filing is from Jun 1, 2031")
+    expect(a.text).toContain('• QZAA: Made-up QZAA Insider (director) sold 1,000 shares')
+    expect(a.present.title).toBe('Insider selling')
+    const both = honest(answerFromInsider(envelope(KINDS.insider, { ...d, purchases: { ...p, side: 'both', unpriced: 2 } }, { as_of: null })))
+    expect(both.text).toContain('9 purchases and sales are held and the first 3')
+    expect(both.text).toContain('2 purchases and sales state no price')
+    expect(both.text).toContain("the trades' newest filing is from Jun 1, 2031")
+  })
 })
 
 // ── market.history → stock.marketHistory ───────────────────────────────────────────────────────────────────────────────
