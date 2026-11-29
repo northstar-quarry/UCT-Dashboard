@@ -18483,6 +18483,26 @@
     "WSO-B",
     "OPHC"
    ]
+  },
+  {
+   "id": "cloud/46284075759-1/ACT-open-m1",
+   "at": "2026-11-29T16:32:24+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CBFV",
+    "UCFI",
+    "BSAA",
+    "UIS",
+    "AMBR",
+    "DSS",
+    "VRXA",
+    "LAW",
+    "CDLX",
+    "AFRI",
+    "XTLB",
+    "ESOA",
+    "BRTX"
+   ]
   }
  ]
 }
