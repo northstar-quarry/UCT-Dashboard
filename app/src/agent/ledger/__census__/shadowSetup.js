@@ -15,7 +15,7 @@ import { ledgerCensus, _resetLedger } from '../ledger'
 import { schemaProblems } from '../validate'
 
 const out = process.env.UCT_TEST_LEDGER_OUT || ''
-const acc = { tests: 0, rows: [], orphans: 0, orphanKinds: {}, unmapped: 0, openAtEnd: 0, schemaProblems: 0, problemSamples: [] }
+const acc = { tests: 0, rows: [], timingsUs: [], annotateDropped: 0, orphans: 0, orphanKinds: {}, unmapped: 0, openAtEnd: 0, schemaProblems: 0, problemSamples: [] }
 
 beforeEach(() => { _resetLedger(); _setLedgerTestMode(process.env.UCT_TEST_LEDGER || 'shadow') })
 afterEach((ctx) => {
@@ -24,6 +24,8 @@ afterEach((ctx) => {
   acc.orphans += c.orphans
   for (const [k, n] of Object.entries(c.orphanKinds)) acc.orphanKinds[k] = (acc.orphanKinds[k] || 0) + n
   acc.unmapped += c.unmapped
+  acc.annotateDropped += c.annotateDropped
+  acc.timingsUs.push(...c.timings)
   if (c.open) acc.openAtEnd += 1
   for (const r of c.rows) {
     const p = schemaProblems(r)

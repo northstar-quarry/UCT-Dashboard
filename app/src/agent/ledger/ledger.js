@@ -31,7 +31,8 @@ const state = {
   rows: [],            // newest last, ≤ KEEP
   orphans: 0,          // pushes / records while NO row was open (the route census requires 0)
   orphanKinds: {},
-  annotateDropped: 0,  // facts annotate() dropped (not a listed key / not a closed value): AUDIT rev 3
+  annotateDropped: 0,
+  timings: [],         // the ledger's own µs per closed row (the < 2 ms p95 budget; the census report reads it)  // facts annotate() dropped (not a listed key / not a closed value): AUDIT rev 3
   unmapped: 0,         // record kinds with no OUTCOME_MAP key at run time (the kind census makes this 0 statically)
   lateTarget: null,    // the closed row a late event is appending to (this tick only)
   seq: 0,
@@ -270,6 +271,8 @@ const live = {
       if (p0) { p0.resolved = new Set([...(p0.resolved || []), ...row.resumes.steps]); finalize(r0) }
     }
     const out = exportRow(row)
+    state.timings.push(priv.get(row).us)
+    if (state.timings.length > 5000) state.timings.shift()
     if (serverLedgerMode() !== 'off') sendStats(out, { elapsedMs: now() - priv.get(row).t0, ledgerUs: priv.get(row).us, outputMs: turnOutputMs(), visibleMs: turnMarkMs('commit:end'), verifiedMs: turnMarkMs('verify:end') })
     return out
   },
@@ -545,10 +548,10 @@ export function ledgerEntry(entry, fn, { busy = null, voidReturn = false } = {})
 
 // ── census access (tests, the shadow report, the harness) ────────────────────────────────────────────────────────
 export function ledgerCensus() {
-  return { orphans: state.orphans, orphanKinds: { ...state.orphanKinds }, unmapped: state.unmapped, annotateDropped: state.annotateDropped, open: !!state.open, rows: state.rows.map(exportRow) }
+  return { orphans: state.orphans, orphanKinds: { ...state.orphanKinds }, unmapped: state.unmapped, annotateDropped: state.annotateDropped, timings: [...state.timings], open: !!state.open, rows: state.rows.map(exportRow) }
 }
 export function _resetLedger() {
-  state.open = null; state.depth = 0; state.rows = []; state.orphans = 0; state.orphanKinds = {}; state.unmapped = 0; state.annotateDropped = 0; state.lateTarget = null
+  state.open = null; state.depth = 0; state.rows = []; state.orphans = 0; state.orphanKinds = {}; state.unmapped = 0; state.annotateDropped = 0; state.timings = []; state.lateTarget = null
   texts.clear()
 }
 /** The member's words of a row (browser memory only — for PR2a/PR3 span text at render time; never exported). */

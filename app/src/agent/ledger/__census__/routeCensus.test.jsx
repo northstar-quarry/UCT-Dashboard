@@ -68,7 +68,7 @@ async function run(name, mode) {
   const p = setupPanel()
   const actions = await SCENARIOS[name](p)
   await p.idle()
-  const out = { transcript: p.transcript().replace(/\b\d{1,2}:\d{2}\s?[AP]M/g, '<time>'),   // the clock shown beside each line
+  const out = { transcript: p.transcript().replace(/\d{1,2}:\d{2}\s?[AP]M/g, '<time>'),   // the clock shown beside each line
     calls: wire(p.st.calls), records: p.st.calls.filter(c => c[1] === '/api/agent/record').map(c => c[2]), census: ledgerCensus(), actions }
   cleanup()
   _setLedgerTestMode(null)

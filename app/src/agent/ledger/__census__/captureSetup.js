@@ -1,4 +1,4 @@
-// ── M1 PR1 · S1 OFF-IDENTITY CAPTURE (UCT_TEST_CAPTURE_DIR; run with ledger/__census__/vitest.capture.mjs) ────────────
+// ── M1 PR1 · S1 OFF-IDENTITY CAPTURE (UCT_TEST_CAPTURE_DIR → vite.config.js setupFiles; at the merge base, add the same line) ──
 //
 // What every test of the suite SENDS and SHOWS, captured so a run on this branch can be compared with a run at the merge
 // base (master) — byte for byte, test by test:
@@ -43,13 +43,13 @@ afterEach((ctx) => {
   if (!dir) return
   let transcript = null
   try { transcript = document.querySelector('[data-testid="agent-transcript"]')?.textContent ?? null } catch { transcript = null }
-  if (transcript) transcript = transcript.replace(/\b\d{1,2}:\d{2}\s?[AP]M/g, '<time>')
+  if (transcript) transcript = transcript.replace(/\d{1,2}:\d{2}\s?[AP]M/g, '<time>')
   const base = `${ctx?.task?.suite?.name || ''} > ${ctx?.task?.name || ''}`
   const n = (seenNames.get(base) || 0) + 1
   seenNames.set(base, n)
   const name = n > 1 ? `${base} #${n}` : base
   const json = JSON.stringify({ wire, transcript }, (k, v) => (TIMINGS.has(k) ? undefined : v))
-  perTest[name] = { h: crypto.createHash('sha256').update(json).digest('hex').slice(0, 20), n: wire.length, raw: json.length < 20000 ? json : null }
+  perTest[name] = { h: crypto.createHash('sha256').update(json).digest('hex').slice(0, 20), n: wire.length, raw: process.env.UCT_TEST_CAPTURE_RAW || json.length < 20000 ? json : null }
   wire = []
 })
 afterAll(() => {
@@ -57,7 +57,7 @@ afterAll(() => {
   try {
     fs.mkdirSync(dir, { recursive: true })
     const file = String(globalThis.__vitest_worker__?.filepath || globalThis.__vitest_worker__?.current?.file?.filepath || 'unknown')
-    const rel = file.replace(/\/g, '/').replace(/^.*\/app\//, '')
+    const rel = file.split(String.fromCharCode(92)).join('/').replace(/^.*\/app\//, '')
     fs.writeFileSync(path.join(dir, `${crypto.createHash('sha1').update(rel).digest('hex').slice(0, 16)}.json`), JSON.stringify({ file: rel, tests: perTest }))
   } catch { /* diagnostics */ }
 })
