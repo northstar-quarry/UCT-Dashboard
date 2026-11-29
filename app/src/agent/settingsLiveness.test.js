@@ -64,6 +64,8 @@ function localImports(rel, src) {
   }
   // a code-split component: `const X = lazy(() => import('./y'))`
   for (const m of src.matchAll(/^const (\w+) = lazy\(\(\) => import\('(\.[^']+)'\)\)/gm)) { const file = resolve(m[2]); if (file) out[m[1]] = file }
+  // ...and a lazyDoor (#3306: `const X = (xDoor = lazyDoor(() => import('./y'))).Component`, or `= lazyDoor(...).Component`)
+  for (const m of src.matchAll(/^const (\w+) = \(?(?:\w+ = )?lazyDoor\(\(\) => import\('(\.[^']+)'\)\)\)?\.Component/gm)) { const file = resolve(m[2]); if (file) out[m[1]] = file }
   return out
 }
 /** Every key read from `opts`: opts.key, opts?.key, opts['key'], `const { key } = opts`, through an alias (`const o = opts || {}`),
@@ -89,8 +91,13 @@ describe('widget.setOption: exactly what the widget reads', () => {
   const host = read('pages/charts/WidgetHost.jsx')
   const hostImports = localImports('pages/charts/WidgetHost.jsx', host)
   const mounted = [...host.matchAll(/^ {2}(\w+): \{\s*component: (\w+)/gm)].map(m => [m[1], hostImports[m[2]]])
+  // ⛔ every mounted type resolved to its file: an import form the resolver does not know (#3306's lazyDoor) was read as
+  // read(undefined) and broke the whole file; now it fails HERE, by name
+  it('every mounted widget type resolves to its component file', () => {
+    expect(mounted.filter(([, f]) => !f).map(([t]) => t)).toEqual([])
+  })
   const name = (t, f) => `${t}.${f.key}`
-  const rows = mounted.flatMap(([t, file]) => { const reads = optsReadsOf(file); return widgetOptionFields(t).map(f => ({ t, f, read: reads.has(f.key) })) })
+  const rows = mounted.flatMap(([t, file]) => { const reads = (file ? optsReadsOf(file) : new Set()); return widgetOptionFields(t).map(f => ({ t, f, read: reads.has(f.key) })) })
 
   it('every field its mounted widget reads is live (a read option is never refused)', () => {
     expect(rows.filter(r => r.read && r.f.live !== true).map(r => name(r.t, r.f))).toEqual([])
@@ -99,7 +106,7 @@ describe('widget.setOption: exactly what the widget reads', () => {
     expect(rows.filter(r => !r.read && r.f.live === true).map(r => name(r.t, r.f))).toEqual([])
   })
   it('a read number with no product range stays refused, by name: a new one has to be given its range or added here on purpose', () => {
-    const read = mounted.flatMap(([t, file]) => { const reads = optsReadsOf(file); return widgetUnboundedFields(t).filter(f => reads.has(f.key)).map(f => name(t, f)) })
+    const read = mounted.flatMap(([t, file]) => { const reads = (file ? optsReadsOf(file) : new Set()); return widgetUnboundedFields(t).filter(f => reads.has(f.key)).map(f => name(t, f)) })
     expect(read).toEqual(['volumescan.minRvol', 'volumescan.minMove', 'volumescan.minDollarK'])
   })
   it('the offered options are exactly the live fields and the `controls` rows (default-deny)', () => {
@@ -114,7 +121,7 @@ describe('widget.setOption: exactly what the widget reads', () => {
   })
   it('a `controls` row kept in opts is read back from opts by its mounted widget, at the head of its path', () => {
     const silent = mounted.flatMap(([t, file]) => {
-      const reads = optsReadsOf(file)
+      const reads = (file ? optsReadsOf(file) : new Set())
       return ownControls(t).filter(c => !c.door && c.type !== 'action' && !reads.has(String(c.path || c.key).split('.')[0])).map(c => `${t}.${c.key}`)
     })
     expect(silent).toEqual([])

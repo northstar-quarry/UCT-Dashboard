@@ -1,4 +1,5 @@
 // app/src/components/chart/legend/IndicatorChip.jsx
+import StickyText from './StickyText'
 import UIcon from '../../ui/UIcon'
 import useLongPress from '../../mobile/useLongPress'
 import styles from './IndicatorChip.module.css'
@@ -429,14 +430,14 @@ export default function IndicatorChip({
               member had picked. The label keeps the hue — it is the identity — and the
               number is always the same crisp white, so the eye lands on it first at
               every hue. */}
-        <span className={styles.chipGridVal}>{valueText || (fallback
+        <span className={styles.chipGridVal}>{valueText ? <StickyText k={chip.instanceId != null ? `${chip.instanceId}|v` : null}>{valueText}</StickyText> : (fallback
           ? <span className={styles.chipValStale} data-stale-value="">{fallback.text}</span> : null)}</span>
         {/* ⭐ ONE ROW PER NAME — each sibling plot's value, in its own line's colour (its own
             `--chip-color`, so the value's lightness clamp reads this plot's colour, not the
             row's). Inside the row box, so the row stays one continuous hover target. */}
         {moreVals.map((m) => (
           <span key={m.key} className={styles.chipGridVal} data-more-value={m.key}
-            style={m.color ? { '--chip-color': m.color } : undefined}>{m.text}</span>
+            style={m.color ? { '--chip-color': m.color } : undefined}><StickyText k={chip.instanceId != null ? `${chip.instanceId}|${m.key}` : null}>{m.text}</StickyText></span>
         ))}
         {moreOver > 0 ? <span className={styles.chipValsOver} data-more-over="">+{moreOver}</span> : null}
         {/* ⛔ THE THIRD CELL IS STILL EMITTED, EMPTY. `.legendVertical` is ONE grid

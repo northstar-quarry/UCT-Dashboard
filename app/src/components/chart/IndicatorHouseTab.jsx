@@ -43,6 +43,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { saveUserDefinition } from '../../hooks/useUserDefinitions'
 import ownStyles from './IndicatorMembersTab.module.css'
+// ⭐⭐ G10 (pillar 5) — each card's three proofs, the one renderer (`proof/ProofBadges.jsx`).
+import ProofBadges from './proof/ProofBadges'
 
 /** How long a saved copy may take to reach the chart before the row offers the button instead. */
 export const ADD_WAIT_MS = 8000
@@ -151,6 +153,24 @@ export async function buildPineCopy(item, id) {
   return { doc, options: formulaLane ? { pineSource: item.pine } : null }
 }
 const NONE = () => []
+
+/** ⭐ G10 — the definition a card's proofs are read off: the member's own copy when they hold one (what the chart
+ *  draws), else the entry's own document (a formula entry), else its script alone (a Pine entry not yet built: its
+ *  plots are unknown until the member door builds it, so repaint and point in time read "Not checked"). */
+const _scriptDefs = new Map()
+export function houseProofDef(item, own) {
+  const id = ownCopyId(item, own)
+  const copy = id ? (Array.isArray(own) ? own : []).find((d) => d && d.id === id) : null
+  if (copy) return copy
+  if (item && item.definition) return item.definition
+  if (item && typeof item.pine === 'string') {
+    if (!_scriptDefs.has(item.slug)) {
+      _scriptDefs.set(item.slug, { id: `house:${item.slug}`, compute: { kind: 'runtime', source: item.pine }, plots: [], inputs: [], meta: { name: item.name, recurrenceOrigin: 'pine' } })
+    }
+    return _scriptDefs.get(item.slug)
+  }
+  return null
+}
 
 /**
  * @param {object} p
@@ -284,6 +304,7 @@ export default function IndicatorHouseTab({
                     <span className={styles.resName} style={{ color: 'inherit' }}>{it.name}</span>
                   </span>
                   <span className={styles.resSub} style={{ whiteSpace: 'normal' }}>{it.summary}</span>
+                  <ProofBadges compact def={houseProofDef(it, own)} />
                   {it.attribution ? (
                     <span className={styles.resMeta} data-testid="house-attribution">{it.attribution}</span>
                   ) : null}

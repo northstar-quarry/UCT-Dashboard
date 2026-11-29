@@ -210,3 +210,59 @@ test('NO7 (red first, L4) the first visit\'s default template takes the loaded p
   await wait(900)
   expect(into(TWO.name).map(widgetIds), 'the default board was written into the stale pointer\'s row').toEqual([])
 })
+
+// ⛔ (2026-11-29, NO7 on #3309) THE PAGE'S OWN FIRST BOARD WRITE IS NEVER A LOAD. A first visit opens the default board;
+// its first auto-save writes the board into the stored preferences; that write must not be re-adopted as a "late"
+// stored board with the pointer as it is THEN (a stale one) as its origin. Proved with a member's Save after the first
+// auto-save: it must write nothing into the stale pointer's row (it is refused, and says so).
+test('NO8 (red first) the first visit’s own board write is never re-adopted: a later Save writes nothing into a stale pointer’s row', async () => {
+  st.mine = [MAIN, TWO, CHARTTPL]
+  mount(null, pointer(MAIN))
+  await wait(50)
+  expect(document.querySelector('[data-testid="host-tpl-1"]'), 'NON-VACUITY: the default template is on screen').toBeTruthy()
+  await act(async () => { prefStore.write('charts_active_template', pointer(TWO)) })   // a stale read
+  await wait(900)                                                                      // the first auto-save lands
+  expect(prefStore.get().charts_workspace_layout, 'NON-VACUITY: the page wrote its board').toBeTruthy()
+  await act(async () => { document.querySelector('[data-guide="workspace.layoutsMenuBtn"]').click() })
+  await act(async () => { document.querySelector('[data-guide="workspace.saveLayout"]').click() })   // the Save submenu
+  await act(async () => { document.querySelector('[data-guide="workspace.saveCurrent"]').click() })
+  await wait(100)
+  expect(into(TWO.name).map(widgetIds), 'the default board was written into the stale pointer’s row').toEqual([])
+})
+
+// ⛔ the same for the OTHER default branch: no template and no chart settings (the UCT Default / blank board). Two member
+// Saves: the first writes the board into the preferences (and, the pointer being stale, no row); the second must not
+// find that write re-adopted with the stale pointer as its origin
+const saveNow = async () => {
+  await act(async () => { document.querySelector('[data-guide="workspace.layoutsMenuBtn"]').click() })
+  await act(async () => { document.querySelector('[data-guide="workspace.saveLayout"]').click() })
+  await act(async () => { document.querySelector('[data-guide="workspace.saveCurrent"]').click() })
+  await wait(100)
+}
+test('NO9 (red first) the blank first-visit board: a second Save writes nothing into a stale pointer’s row', async () => {
+  st.mine = [MAIN, TWO]
+  mount(null, pointer(MAIN))
+  await wait(50)
+  await act(async () => { prefStore.write('charts_active_template', pointer(TWO)) })   // a stale read
+  await saveNow()
+  expect(prefStore.get().charts_workspace_layout, 'NON-VACUITY: the first Save wrote the board').toBeTruthy()
+  await wait(100)
+  await saveNow()
+  expect(into(TWO.name).length, 'the first-visit board was written into the stale pointer’s row').toBe(0)
+})
+
+// ⛔ AND THE OTHER DIRECTION: a stored board that is NOT this page's own write is still a load. A failed first read looks
+// like "nothing stored" (the default board shows); the member's real board arriving on a later read is adopted, with
+// ITS pointer as the origin. (A fix that simply stopped adopting after a default would strand the member's board.)
+test('NO10 a real stored board arriving after a default-board first render is still adopted', async () => {
+  st.mine = [MAIN, TWO, CHARTTPL]
+  mount(null, pointer(MAIN))
+  await wait(50)
+  expect(document.querySelector('[data-testid="host-tpl-1"]'), 'NON-VACUITY: the default template is on screen').toBeTruthy()
+  await act(async () => {
+    prefStore.write('charts_active_template', pointer(TWO))
+    prefStore.write('charts_workspace_layout', JSON.stringify(TWO.layout))   // a later, good read: the member's own board
+  })
+  await wait(50)
+  expect(document.querySelector('[data-testid="host-chart-1"]'), 'the member’s stored board was adopted').toBeTruthy()
+})

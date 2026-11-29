@@ -120,6 +120,13 @@ version: no client-side reader of the capture registry exists, and a panel that 
 "verified" without one would be the second source of truth this spec forbids. It is a
 follow-up that needs a served, per-script capture verdict.
 
+⭐ G10 (2026-11-29) built that verdict: `GET /api/pine/tv-verdict` (`api/services/tv_capture_verdict.py`, the
+evidence ledger's own freshness rule) read by `engine/tvVerdictClient.js`, folded with the repaint label and the
+point-in-time badge by `engine/proofBadges.js::proofOf` and rendered by `chart/proof/ProofBadges.jsx` on the
+legend's About page, the library rows, the UCT tab's cards, the Builder's formula draft and a shared formula's
+page. This panel shows only the "Not yet" verdict (its own blocker, the `not-yet` headline); the per-script capture
+verdict reaches the script once it is a definition (the chart's About page).
+
 ## 4. Refusal families: plain-English copy
 
 A family is chosen from the guard by `editorStatus.js::familyOf(guard)` (exact names first,

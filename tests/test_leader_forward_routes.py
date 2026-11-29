@@ -92,3 +92,41 @@ def test_the_leader_serves_the_reseal_routes(monkeypatch):
         assert calls == [("start", 50), ("start", None), ("stop",)]
     finally:
         srv.shutdown()
+
+
+def test_the_leader_passes_all_1_to_the_cleanup_plan(monkeypatch):
+    """`POST /internal/reseal-cleanup/plan?all=1` (the verification over every target) reaches start_plan with
+    all_series=True in the leader; without it, False."""
+    import json
+    import threading
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+    from api.services import reseal_cleanup
+    calls = []
+    monkeypatch.setattr(reseal_cleanup, "start_plan",
+                        lambda limit=None, all_series=False: calls.append((limit, all_series)) or {"planning": True})
+    monkeypatch.setattr(bars_api_roles, "leader_token", lambda: "tok")
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), bars_api_roles._LeaderHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = "http://127.0.0.1:%d" % srv.server_address[1]
+
+    def call(path):
+        req = urllib.request.Request(base + path, data=b"", method="POST", headers={"X-Bars-Leader-Token": "tok"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status, json.loads(r.read())
+    try:
+        assert call("/internal/reseal-cleanup/plan?limit=0&all=1") == (200, {"planning": True})
+        assert call("/internal/reseal-cleanup/plan?limit=7&all=0") == (200, {"planning": True})
+        assert call("/internal/reseal-cleanup/plan") == (200, {"planning": True})
+        assert calls == [(None, True), (7, False), (None, False)]
+    finally:
+        srv.shutdown()
+
+
+def test_the_follower_route_forwards_all():
+    """bars_api_main's plan route forwards `all` to the leader (a dropped query would verify nothing)."""
+    from api import bars_api_main
+    src = inspect.getsource(bars_api_main)
+    i = src.index('@app.post("/internal/reseal-cleanup/plan")')
+    body = src[i:src.index("@app.post", i + 10)]
+    assert "&all={int(all)}" in body and "all_series=bool(all)" in body
