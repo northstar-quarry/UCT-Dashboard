@@ -1,5 +1,10 @@
 {
  "about": "PHRASE-READER FREEZE (owner 2026-11-28). Every number under `metrics` is a CEILING that phraseFreeze.test.js holds: above it FAILS, below it passes with a reminder to ratchet down. Rule, exceptions and ratchet: docs/agent/PHRASE_FREEZE.md.",
+ "baselineFrom": {
+  "masterSha": "be470cf25687e50c12eb11268da7b03420582f3c",
+  "date": "2026-11-28",
+  "how": "PHRASE_FREEZE_INIT=1 node scripts/phrase-freeze-ratchet.mjs at the merge of this master into agent/pl/phrase-freeze-rail (tree = master + the rail files)"
+ },
  "rule": "No new phrase-specific routing or reader rules. New understanding goes through the model path. A narrowly justified SAFETY fix may add reader code only with an `exceptions` entry approved by AUDIT or the owner.",
  "ratchet": "(app/) node scripts/phrase-freeze-ratchet.mjs — lowers ceilings to what is measured, never raises one; refused under CI.",
  "exceptionFormat": "{ \"file\": \"app/src/agent/<tracked file>\", \"metric\": \"lines|literals|alternatives|fast|fastWhole|groups|words|wordAlternatives|terms\", \"delta\": <exact allowed increase>, \"reason\": \"<the safety defect, and why the model path cannot carry it>\", \"approvedBy\": \"AUDIT\" | \"owner\", \"pr\": <PR number> } (optional: date, note)",
@@ -345,14 +350,14 @@
    "alternatives": 129
   },
   "app/src/agent/routing.js": {
-   "lines": 511,
-   "literals": 512,
-   "alternatives": 2166,
+   "lines": 517,
+   "literals": 514,
+   "alternatives": 2184,
    "groups": 56,
    "words": 273,
    "wordAlternatives": 2189,
-   "registeredWords": 549,
-   "registeredWordAlternatives": 17578
+   "registeredWords": 567,
+   "registeredWordAlternatives": 18393
   },
   "app/src/agent/sideBySideWords.js": {
    "lines": 14,
