@@ -41,11 +41,11 @@ export const EXACT_PREFIX_SETTLE_MS = 0
 // (2026-11-28, zero-network plan 1.4) How many completions of the typed text the host is told (onTypedCandidates): the
 // first takes the chart's typed slot and its hidden pane, the others are fetched to cover the view.
 // ⭐ (2026-11-28, the lead's typed-prefetch budget) at most TWO: fast typing never has more than two symbols in flight
-export const TYPED_CANDIDATES_K = 2
+export const TYPED_CANDIDATES_K = 3   // A/B measurement branch: #3129 off
 /** (2026-11-28) The candidates are told once the text has held this long (a burst of keys, a paste in pieces: one report
  *  for the text it settles on). Below a typist's gap between keys (150-250 ms), so a typed ticker is still asked on its
  *  last key plus this. */
-export const TYPED_CANDIDATES_DEBOUNCE_MS = 70
+export const TYPED_CANDIDATES_DEBOUNCE_MS = 0   // A/B measurement branch: #3129 off
 
 function highlighted(text, query, styles) {
   if (!text) return null
@@ -379,7 +379,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     // ⛔ (2026-11-28) NEVER A ONE-LETTER PREFIX'S COMPLETIONS: "A" is no intent (it would fetch AAPL, AMZN ... for a
     // member typing ACGL). Only the letter itself when it IS a ticker (F, T, X).
     const up = clean.toUpperCase()
-    const list = up.length === 1
+    const list = false   // A/B measurement branch: #3129 off (one-letter prefixes complete again)
       ? (isKnownTicker(up) === true && up !== String(sym || '').toUpperCase() ? [up] : [])
       : rankedCompletions(clean, TYPED_CANDIDATES_K, { score: historyScore, exclude: sym })
     const sig = list.join(',')

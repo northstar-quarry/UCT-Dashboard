@@ -92,6 +92,7 @@ function _adoptCommon(symbols) {
  * not adopted nor kept: the next search asks again.
  */
 export function ensureCommonShares({ fetchImpl } = {}) {
+  return Promise.resolve(false)   // A/B MEASUREMENT BRANCH ONLY: #3129 off (no common shares beyond the cap universe)
   if (!_common) {
     try {
       const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(COMMON_STORE_KEY) : null
