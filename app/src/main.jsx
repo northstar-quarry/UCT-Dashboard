@@ -1,3 +1,5 @@
+// ⛔ FIRST of all: same-origin GETs ride out a web deploy's 502s quietly (lib/deployRetryFetch.js), boot's included.
+import './lib/deployRetryFetchInstall'
 // ⛔ FIRST: starts /api/auth/me (and the member's preferences) as the entry bundle runs (lib/bootFetch.js).
 import './lib/bootFetchStart'
 import { StrictMode } from 'react'
