@@ -272,12 +272,43 @@ describe('StockChart on a layer keep-alive board', () => {
     // (the front hears it too on this shared double: it is hidden first, so only the shadow could write it)
     act(() => { front.set('hidden') })
     await rangeTo({ from: 0, to: 100 })
+    lw.last = { from: 0, to: 8799 }                       // (the shared double's range is the front's own again)
     act(() => { front.set('visible') })
     expect(pageViewNeed('D'), 'the hidden shadow pane wrote its view as the member view').toBe(need)
     act(() => { shadow.set('visible'); front.set('hidden') })   // a flip inside the shown board, no new range note yet
     expect(pageViewNeed('D'), 'a flip inside a shown board dropped the member').toBe(need)
     act(() => { board.set('hidden') })                           // the whole board hidden (a kept board)
     expect(pageViewNeed('D')).toBeLessThan(need)
+    a.unmount(); b.unmount()
+    __resetPageViewForTests()
+  })
+
+  // (the lead, after #3137) a layer that becomes shown writes its view at once: a TIMEFRAME flip hands the member its new
+  // timeframe's view with no range change, so the next press's rows ahead are deepened for it
+  it('S9c a timeframe flip with no range change: the shown layer writes its view under its own timeframe at once', async () => {
+    const { PaintMemberContext, pageViewNeed, viewNeed, __resetPageViewForTests } = await import('./chart/paintLog')
+    __resetPageViewForTests()
+    const member = { m: 'tf' }
+    const board = createBoardVisibility({ layer: true })
+    const front = createBoardVisibility({ layer: true, parent: board })
+    const shadow = createBoardVisibility({ layer: true, parent: board })
+    act(() => { shadow.set('hidden') })
+    const Pane = ({ vis, id, tf }) => (
+      <PaintMemberContext.Provider value={member}>
+        <BoardVisibilityContext.Provider value={vis}>
+          <StockChart sym="AAPL" tf={tf} chartId={id} barsOverride={FIXTURE_BARS} />
+        </BoardVisibilityContext.Provider>
+      </PaintMemberContext.Provider>
+    )
+    const a = render(<Pane vis={front} id="tf-front" tf="D" />)
+    const b = render(<Pane vis={shadow} id="tf-shadow" tf="W" />)
+    await waitFor(() => expect(lw.setData).toBeGreaterThan(0))
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    lw.last = { from: 0, to: 8799 }
+    expect(pageViewNeed('W'), 'NON-VACUITY: nothing has written a W view yet').toBeLessThan(8799)
+    act(() => { shadow.set('visible'); front.set('hidden') })   // the timeframe flip: W in front, no range change
+    expect(pageViewNeed('W')).toBe(viewNeed(member))
+    expect(pageViewNeed('W')).toBeGreaterThan(8799)
     a.unmount(); b.unmount()
     __resetPageViewForTests()
   })

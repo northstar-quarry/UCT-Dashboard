@@ -1482,6 +1482,30 @@ function drawnBindingsReader(engineRef) {
 // refs they read and nothing else. Rail: StockChart.closureChains.test.jsx.
 /** (2026-11-28) Is a hidden layer's full pass split across tasks (updateChart `_split`)? Off with localStorage
  *  `uct.splitHidden.off` = '1'. */
+/** The view a member's SHOWN chart draws (range `lr`), for its next switch and the rows ahead (chart/paintLog
+ *  noteMemberView). ⛔ (review of #3137, F2) never from a hidden layer: the double buffer's shadow pane paints under the
+ *  same member, and its view is not the member's; `shown` reads the BOARD's handle (a slot's parent), so a flip inside a
+ *  shown board never drops the member while a hidden kept board still does. Out here, as the debug handle is: it holds
+ *  the refs it reads and nothing else (StockChart.closureChains). */
+function noteChartView(lr, memberRef, tfRef, visRef) {
+  if (!lr || boardHiddenNow(visRef.current)) return
+  noteMemberView(memberRef.current, lr.to - lr.from, { tf: tfRef.current, shown: () => { const v = visRef.current; return !boardHiddenNow(v?.parent ?? v) } })
+}
+
+/** Run `fn` in a task of its own, soon (a MessageChannel message: no 4 ms clamp of nested timers, never inside the
+ *  current task); returns the cancel. */
+function splitTask(fn) {
+  let live = true
+  if (typeof MessageChannel === 'function') {
+    const ch = new MessageChannel()
+    ch.port1.onmessage = () => { ch.port1.close(); if (live) fn() }
+    ch.port2.postMessage(0)
+    return () => { live = false; try { ch.port1.close() } catch { /* closed */ } }
+  }
+  const t = setTimeout(() => { if (live) fn() }, 0)
+  return () => { live = false; clearTimeout(t) }
+}
+
 function splitHiddenPassOn() {
   try { return typeof localStorage === 'undefined' || localStorage.getItem('uct.splitHidden.off') !== '1' } catch { return true }
 }
@@ -10941,13 +10965,8 @@ function StockChartBody({
     const apply = () => {
       let lr = null
       try { lr = ts.getVisibleLogicalRange() } catch { return }
-      // the view this member shows, for its next switch (chart/paintLog noteMemberView: a first paint holds this many bars)
-      // ⛔ (review of #3137, F2) not from a HIDDEN layer: the double buffer's shadow pane paints under the same member, and its
-      // view is not the member's; `shown` reads the BOARD's handle (a slot's parent), so a flip inside a shown board never
-      // drops the member while a hidden kept board still does
-      if (lr && !boardHiddenNow(boardVisibilityRef.current)) {
-        noteMemberView(paintMemberRef.current, lr.to - lr.from, { tf: activeTfRef.current, shown: () => { const v = boardVisibilityRef.current; return !boardHiddenNow(v?.parent ?? v) } })
-      }
+      // the view this member shows, for its next switch (noteChartView: never from a hidden layer)
+      if (lr) noteChartView(lr, paintMemberRef, activeTfRef, boardVisibilityRef)
       const N = barCountRef.current
       if (!lr || N < 1) return
       const lastIdx = N - 1
@@ -12437,27 +12456,27 @@ function StockChartBody({
     if (_splitQ) {
       // the series after candles and volume, one per task; the report after the last (or at once on a show / unmount: see
       // `flush`). A cancel (a newer pass) drops what is left and reports nothing: the newer pass reports its own row.
-      let timer = 0
+      let timer = null
       const done = () => { _splitQ.closed = true; if (splitApplyRef.current === state) splitApplyRef.current = null; _reportLayer?.() }
       const step = () => {
-        timer = 0
+        timer = null
         const it = _splitQ.items.shift()
         if (it) { try { it[0].setData(it[1]) } catch { /* the series went with a recreate */ } }
-        if (_splitQ.items.length) timer = setTimeout(step, 0)
+        if (_splitQ.items.length) timer = splitTask(step)
         else done()
       }
       const state = {
-        cancel: () => { if (timer) clearTimeout(timer); timer = 0; _splitQ.items.length = 0; _splitQ.closed = true },
+        cancel: () => { if (timer) timer(); timer = null; _splitQ.items.length = 0; _splitQ.closed = true },
         flush: () => {
-          if (timer) clearTimeout(timer)
-          timer = 0
+          if (timer) timer()
+          timer = null
           while (_splitQ.items.length) { const it = _splitQ.items.shift(); try { it[0].setData(it[1]) } catch { /* gone */ } }
           done()
         },
         pending: () => _splitQ.items.length,
       }
       splitApplyRef.current = state
-      timer = setTimeout(step, 0)
+      timer = splitTask(step)
     } else _reportLayer?.()
     // TEMP DIAGNOSTIC — log only when the painted ticker changes (transitions are
     // rare, so this is quiet). A phantom-chart blip = an unexpected extra hop here.
@@ -20047,6 +20066,9 @@ function StockChartBody({
       // resize's re-show: every one is this handle's change) while a split pass is running applies its remaining series
       // now, in the show's own task, before anything is drawn
       if (!hidden && splitApplyRef.current) splitApplyRef.current.flush()
+      // ...and a layer shown (a flip, a kept show) writes its view at once: a timeframe flip hands the member its new
+      // timeframe's view before any range change, so the next press's rows ahead are deepened for it (paintLog pageViewNeed)
+      if (!hidden) { let lr = null; try { lr = chart.timeScale().getVisibleLogicalRange() } catch { /* no view yet */ } noteChartView(lr, paintMemberRef, activeTfRef, boardVisibilityRef) }
       if (hidden && _layerRegisteredRef.current) {
         _layerRegisteredRef.current = false
         dropOwnDebugHandle()
