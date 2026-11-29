@@ -168,7 +168,7 @@ const DWELLS = String(arg('dwells', '')).split(',').filter((x) => x !== '').map(
 // (2026-11-29) --cpuprofile=all: a profile of EVERY switch of the pass (the slow ones are ticker-specific: fixed indices
 // missed every one). Each profiled switch is still graded PROFILED (never timed), so an `all` pass is for naming, not timing.
 const PROFILE_ALL = arg('cpuprofile', '') === 'all'
-const PROFILE_FLIPS = PROFILE_ALL ? { has: () => true } : new Set(arg('cpuprofile', '').split(',').filter(Boolean).map(Number))
+const PROFILE_FLIPS = PROFILE_ALL ? new Set(Array.from({ length: 1000 }, (_, i) => i)) : new Set(arg('cpuprofile', '').split(',').filter(Boolean).map(Number))
 // --heap-sample=i,j (owner3, 2026-11-26): V8's sampling heap profiler (HeapProfiler.startSampling, 16 KB interval) from
 // just before press i to the end of its dwell: what the press ALLOCATES, by function (<out>.flip<i>.heapprofile, the
 // `samplingHeapProfile` with every sample: includeObjectsCollectedByMajorGC/MinorGC so garbage counts too)
