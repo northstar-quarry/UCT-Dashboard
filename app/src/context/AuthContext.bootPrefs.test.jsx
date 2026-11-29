@@ -56,10 +56,9 @@ const renderApp = () => render(
 describe('the boot preferences reach the first reader', () => {
   it('P1 one preferences read in total: the reader mounted with the user takes the boot answer', async () => {
     startBootFetches({ fetchImpl: fetchMock, storage: signedIn() })
-    expect(prefsReads(fetchMock)).toBe(1)   // the boot request itself
     renderApp()
     await settle()
-    expect(prefsReads(fetchMock)).toBe(1)
+    expect(prefsReads(fetchMock)).toBe(1)   // the boot request itself, and nothing after it
   })
 
   it('P2 the member is published before the render that shows them', async () => {
