@@ -71,7 +71,7 @@ A kind added to the gateway shows up as a `card:<kind>` dataset automatically. O
 | `freshness` | `{"md1": live \| delayed \| periodic \| historical, "basis": live \| delayed \| intraday \| provisional \| final \| historical}` |
 | `source` | `(vendor, data_class)`. It feeds `provider_licensing_class` and `policy.AI_USE`. |
 | `member_source_name` | The product name the member already sees, for example "UCT breadth". No vendor is named (T-46). |
-| `gate` | Inherited arming. Every token must be open:<br>• `kind:<name>`: listed, plus its own isolation entry if the kind is isolated<br>• `scan`: `UCT_AGENT_SCAN`<br>• `flag:<ENV>` (`=1`)<br>• `envin:<ENV>=a\|b`<br>An unknown token is closed. |
+| `gate` | Inherited arming. Every token must be open:<br>• `kind:<name>`: listed, plus its own isolation entry if the kind is isolated<br>• `scan`: `UCT_AGENT_SCAN`<br>• `flag:<ENV>` (`=1`)<br>• `envin:<ENV>=a\|b` (case-folded, trimmed)<br>• `enveq:<ENV>=a\|b` (the raw value exactly; unset is closed): for a dataset whose loader reads the raw env value itself, e.g. `fundamental.pit`'s `FUNDAMENTALS_PIT_SOURCE`<br>An unknown token is closed. |
 | `loader` | The dotted path of a held-only reader. The executor (S2a) resolves it; the catalog never does. |
 | `ops` | The operators that accept the dataset (design §2.3) |
 | `inventory_rows` | The inventory rows this dataset covers, for the completeness report |
