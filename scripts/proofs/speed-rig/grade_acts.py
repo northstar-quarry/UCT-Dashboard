@@ -637,6 +637,34 @@ def g_open(a: dict) -> dict:
     return r
 
 
+def g_reopen(a: dict) -> dict:
+    """(2026-11-29) THE REPEAT VISIT (interactions.mjs kind 'reopen'): each document graded as an open (GAP, VISIBLE_CHANGE,
+    its bar: the cold bar for 'cold', the warm one for a repeat), plus
+    CHART_SHIFT  a layout shift whose source sits in a chart pane, after the first chart paint (the board snapshot or the
+                 server's board moved a chart: the member saw the chart jump);
+    WRONG_MEMBER the 'wrong member' document's board-snapshot record says it rendered the first member's board.
+    A 'wrong member' document without the product's record (window.__uctBoardSnapshot) is graded UNCHECKED, never passed."""
+    if a.get('skipped'):
+        r = _result(a, 'reopen', 0.0, None, None, {'NOT_RUN'}, untimed=True)
+        r['skipped'] = a['skipped']
+        return r
+    r = g_open(a)
+    r['kind'] = 'reopen'
+    flags = set(r.get('flags') or [])
+    first = r.get('first')
+    if any(sh.get('chart') and sh.get('v', 0) > 0 and (first is None or sh.get('t', 0) >= first) for sh in (a.get('shifts') or [])):
+        flags.add('CHART_SHIFT')
+    if a.get('sub') == 'wrong member':
+        snap = a.get('snapshot')
+        if not isinstance(snap, dict):
+            flags.add('UNCHECKED')
+        elif a.get('firstUser') and str(snap.get('renderedFor') or '') == str(a.get('firstUser')):
+            flags.add('WRONG_MEMBER')
+    r['flags'] = sorted(flags)
+    r['marks'] = {m.get('n'): m.get('t') for m in (a.get('marks') or [])}
+    return r
+
+
 def g_popup(a: dict) -> dict:
     key = _key(a, ('click',))
     info = a.get('info') or {}
@@ -767,6 +795,8 @@ def grade_pass(name: str, acts: list) -> list:
             r = [g_bg(a)]
         elif k == 'open':
             r = [g_open(a)]
+        elif k == 'reopen':
+            r = [g_reopen(a)]
         elif k == 'popup':
             r = [g_popup(a)]
         elif k == 'live':
@@ -994,6 +1024,16 @@ def self_check() -> None:
     assert not g_open(op)['flags'] and g_open(op)['complete'] == 600
     assert 'OVER_300MS' in g_open({**op, 'sub': 'warm 1'})['flags']
     assert 'GAP' in g_open({**op, 'frames': [fr(400, lr=(-50, 50)), fr(700)]})['flags']
+    # REOPEN (2026-11-29): a repeat open graded as a warm open; a chart pane's layout shift after the paint; the wrong member
+    ro = {**op, 'kind': 'reopen', 'sub': 'repeat 1', 'frames': [fr(200)], 'shifts': [{'t': 150, 'v': 0.01, 'chart': True}]}
+    assert g_reopen(ro)['flags'] == [] and g_reopen(ro)['complete'] == 200, g_reopen(ro)   # a shift BEFORE the paint: not seen
+    assert 'CHART_SHIFT' in g_reopen({**ro, 'shifts': [{'t': 260, 'v': 0.01, 'chart': True}]})['flags']
+    assert 'CHART_SHIFT' not in g_reopen({**ro, 'shifts': [{'t': 260, 'v': 0.01, 'chart': False}]})['flags']
+    wm = {**ro, 'sub': 'wrong member', 'firstUser': 'A', 'secondUser': 'B'}
+    assert 'UNCHECKED' in g_reopen(wm)['flags']                                    # no product record: never a pass
+    assert 'WRONG_MEMBER' in g_reopen({**wm, 'snapshot': {'renderedFor': 'A'}})['flags']
+    assert not g_reopen({**wm, 'snapshot': {'renderedFor': 'B'}})['flags']
+    assert 'NOT_RUN' in g_reopen({'i': 1, 'kind': 'reopen', 'sub': 'wrong member', 'skipped': 'no second member', 'frames': []})['flags']
     # THE PAINTED READ (2026-11-29): a chart's model read before the library drew it (pt null) is never on screen.
     # Trap 1, the open probe's: the default 66-bar view after setData, the framed range still pending, then the frame.
     unp = {**op, 'frames': [fr(600, lr=(33.3, 105)), fr(616, lr=(5, 425))]}
