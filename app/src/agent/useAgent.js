@@ -50,7 +50,12 @@ import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
 import { pendingLines as pendingWording } from './proposalWording'
 import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs } from './compose'
-import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutput, turnOutputMs, turnMarkMs, turnEnd } from './trace'
+import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutput, turnOutputMs, turnMarkMs, turnEnd, currentTurnId } from './trace'
+// ⭐ M1 REQUEST LEDGER (PR1, shadow; ledger/ledger.js): every hook below is ONE bare call on the ledger of the open request —
+// `L()`. Off (the default) it is the frozen NOOP: nothing is read, written, tagged or sent (ledger/offIdentity.test.jsx).
+// The hook list is frozen by PR1 (C:/w/M1-HOOKS.md; the hook census reads it from this file's AST).
+import { ledgerFor, ledgerEntry as ledgerEntryOf } from './ledger/ledger'
+import { compoundSeeds, stepPlanSeeds, followUpSeeds, notDoneSeeds, wholeSeeds } from './ledger/seeds'
 import { buildContext, refreshContext, manifestFor, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 // the widget's own filter chips are not set from the Agent here (open owner decision); the member is pointed at the control itself
@@ -68,7 +73,7 @@ import { endForNewRequest } from './guide/guideStore'
 import { createMemory, tickersOfAnswer, MEMORY_TTL_MS } from './memory'
 import { resolveReference, subjectTarget, pluralTarget, retargetCorrection } from './references'
 import { resolveFollowUp, resolvePicked } from './conversation'
-import { planCompound, resolveStep, chartsShowing, MAX_STEP_OPS, workspaceConflict, workspaceQuestion, workspaceSteps, WORKSPACE_CHOICES } from './compound'
+import { planCompound, resolveStep, chartsShowing, MAX_STEP_OPS, workspaceConflict, workspaceQuestion, workspaceSteps, WORKSPACE_CHOICES, CLAUSE_SEP } from './compound'
 import { screenDuplicateAdds, wantsCopy } from './duplicates'
 import { nl1Enabled, exactLane, buildNl1Request, correctionPlan, preflightFindings, repairDropped, repairDroppedLines, repairedDisposition, withoutWordingApprovals } from './nl1/interpreter'
 import { NL1_MAX_NEED } from './nl1/selection'
@@ -790,7 +795,19 @@ const chartsWrittenOn = (host, ops) => {
   return out
 }
 
+
 export default function useAgent({ host: workspaceHost, gridMode = false, surface = 'charts' }) {
+  // ⭐ M1: this panel's ledger — the rows of the requests THIS useAgent runs (an owner: a second panel, or a panel that unmounted
+  // mid-turn and a new one, never share a row). NOOP while the ledger is off.
+  const ledgerOwner = useRef(null)
+  if (!ledgerOwner.current) ledgerOwner.current = {}
+  const L = () => ledgerFor(currentTurnId(), ledgerOwner.current)
+  const ledgerEntry = (entry, fn, opts) => ledgerEntryOf(entry, fn, { ...opts, owner: ledgerOwner.current })
+  // (AUDIT 11-29) unmounted while a request runs: its row is closed as abandoned, never left open; mounted again (StrictMode): live
+  useEffect(() => {
+    L().attach()
+    return () => { L().abandon() }
+  }, [])   // eslint-disable-line react-hooks/exhaustive-deps -- the owner is this instance's, for its whole life
   // ⭐ Multi Chart: while the grid is on screen the Agent's charts are its cells, and the hidden board is not a target
   const host = useMemo(() => (gridMode ? scopeHostToGrid(workspaceHost) : workspaceHost), [gridMode, workspaceHost])
   // Create Indicator access — the button's own rule (Indicators' createIndicatorAccess: admin +
@@ -837,13 +854,16 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     for (const e of lateUndoRef.current.splice(0)) undoRef.current = atCommitOrder(undoRef.current, e)
     setBusy(false)
   }, [])
-  const exclusive = useCallback((fn) => async (...args) => {
-    if (lockRef.current) return undefined
+  // (M1: `entry` names the click's ledger row — undo / approve / choice / openChart)
+  const exclusive = useCallback((fn, entry) => async (...args) => {
+    if (lockRef.current) { L().busy(entry); return undefined }
     lockRef.current = true
     const traced = turnStart('click')
+    L().open(entry, null)
     setBusy(true)
-    try { return await fn(...args) } finally { releaseLock(); if (traced) turnEnd() }
-  }, [releaseLock])
+    // (AUDIT P1: never an `await` while off — a verify that returns nothing costs no tick before the lock opens)
+    try { return await fn(...args) } finally { const lv = L().verify(host); if (lv) await lv; L().accounting(); L().close(); releaseLock(); if (traced) turnEnd() }
+  }, [releaseLock, host])
   const [conversationId, setConversationIdState] = useState(() => readLocal(AGENT_CONVERSATION_KEY))
   const conversationRef = useRef(conversationId)
   noteConversation(conversationRef.current)   // W1-C C-01: the chat restored from localStorage counts from the first render
@@ -1009,6 +1029,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   // ⛔ Never an EMPTY Agent container: an agent / refusal / error line with nothing to show is not
   // added (a blank reply, an answer that came back empty). Cards and questions always carry content.
   const push = useCallback((item0) => {
+    L().onPush(item0)
     // review F3: after this turn's planned Undo went through, a refusal of the REST never says nothing changed
     const item = undoneFirstRef.current && ['refusal', 'error', 'agent'].includes(item0?.role) && DIDNT_CHANGE.test(String(item0.text || ''))
       ? { ...item0, text: String(item0.text).replace(DIDNT_CHANGE, 'I undid my earlier change (above), but I didn’t make the rest of your request') }
@@ -1113,10 +1134,14 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     if (!mark || !mark.sig || Date.now() - (mark.at || 0) > INFLIGHT_TTL_MS) return
     interruptedRef.current = mark
     const what = (mark.lines || []).join(' · ')
+    // M1: a SYSTEM line at mount (no member action): a closed row of its own, entry 'notice' — never an orphan
+    L().open('notice', null)
     push({ role: 'refusal', text: `Your last change was interrupted before it finished (the page reloaded or closed)${what ? `: ${what}` : ''}. Part of it may already be on the board — check it before asking again.` })
+    L().close()
   }, [push])
 
   const record = useCallback(async (body) => {
+    L().onRecord(body)
     // ⭐ PHASE 2: a multi-step request watches what each of its steps came to (runCompound) — synchronous, before any await
     if (tapRef.current && body?.outcomeData?.kind) tapRef.current.push(body.outcomeData.kind)
     if (v2TapRef.current) v2TapRef.current.push(body)
@@ -1136,7 +1161,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   // and a chart that faulted takes the success back, in words, with Undo only where the chart is still there to take it.
   const watchChartFaults = useCallback((refs, { receiptId, undoId, startedAt, label, actions }) => {
     if (!refs.length) return
+    const lateRow = L().rowId()
     const report = (ref) => {
+      L().late(lateRow)
       const alive = (() => { try { return !!host?.charts?.read?.(ref) } catch { return false } })()
       const text = `${label || 'That chart'} hit an error after that change, so it isn't showing it. ${alive ? 'Say “undo” to take the change back.' : 'Remove the chart and add it again.'}`
       patchItem(receiptId, alive ? { faulted: true } : { faulted: true, undoId: null })
@@ -1176,6 +1203,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     try { return await Promise.race([lookup, timeout]) } finally { clearTimeout(t) }
   }
   const executeInner = useCallback(async (opsIn, { path, mode: suggested, member, voice, approval = null, card = null, note = null, onTarget = null, lead = null, binding = null, subset = false, namePart = false, afterCommit = null, more = false }) => {
+    L().onPath(path, opsIn)
     // A follow-up step's refusal says what the earlier steps already did (`note`). `lead` (OWNER
     // 2026-10-12): the held receipt of the step before it (a Save) — said in THIS step's message,
     // first, so "save + apply" reads as ONE confirmation; `lead.used` tells the caller it was said.
@@ -1617,7 +1645,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     try {
       // (D19) the rows as they stand before this change: "do the same" next finds what the changed one WAS
       noteBeforeRows(memoryRef.current, plan)
-      res = await commitPlan(host, plan, { env, ctx: capCtx })
+      res = await commitPlan(host, plan, { env, ctx: capCtx, ...L().commitHooks() })
       mark('commit:end')
       if (res.ok && wholly) {
         res.lines = expansion.lines
@@ -1669,7 +1697,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           if (saying) patchItem(id, still)
           else push({ id, role: 'receipt', lines, ...still })
           const mark0 = readLocal(AGENT_INFLIGHT_KEY)
+          const lateRow = L().rowId()
           settleLate = (s, conversationId) => {
+            L().late(lateRow, { kind: 'save-late', ok: !!s.ok })
             if (readLocal(AGENT_INFLIGHT_KEY) === mark0) writeLocal(AGENT_INFLIGHT_KEY, null)      // never a later change's mark
             if (s.ok && res.undo) {
               if (lockRef.current) lateUndoRef.current.push(res.undo)
@@ -1725,6 +1755,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
 
   // Every execution is traced (agent/trace.js): phase timestamps, memory only.
   const execute = useCallback(async (opsIn, { path, mode: suggested, member, voice, chosen = false, approval = null, card = null, onTarget = null, binding = null, subset = false, noDuplicates = null, more = false, words = null, proposedWords = null, copyResolved = false }) => {
+    L().tag(opsIn, null)
+    L().onPath(path, opsIn)
     // ⛔ #988 (AUDIT GO): the words the excluded-chart gate reads — an approved card carries the words it was PROPOSED
     // from (its proposal stored them): "do it" / "yes" / the Apply click name no chart, so they could never re-check it.
     // (merge with #1029) `proposedWords` is its own option: #1029's `words` is the turn's message string for resolveArgs
@@ -1938,6 +1970,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const outer = tapRef.current
       let done = 0
       for (let i = 0; i < parts.length; i++) {
+        L().canRun(L().current())
         const kinds = []
         tapRef.current = kinds
         try {
@@ -1980,7 +2013,11 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     async function runFollowUps(out) {
     const held = out?.held || null                    // a Save's receipt waiting to lead its chart add
     const steps = out?.followUps || []
+    const fuOuter = L().current()
+    const fuIds = L().seed(followUpSeeds(steps, { parent: fuOuter }))
     for (let si = 0; si < steps.length; si++) {
+      L().enter(fuIds?.[si] ?? null)
+      L().canRun(fuIds?.[si] ?? null)
       const { awaitDefinition, ...op } = steps[si]
       if (awaitDefinition && !(await definitionListed(awaitDefinition))) {
         const chart = (() => { try { return host.charts.read(String(op.target).replace(/^ixe:/, ''))?.label || 'that chart' } catch { return 'that chart' } })()
@@ -2040,6 +2077,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         break
       }
     }
+    L().enter(fuOuter ?? null)
     // a held Save receipt is ALWAYS said — on its own if no step used it (never a silent save)
     if (held && !held.used) push({ role: 'receipt', lines: held.lines, undoId: null })
     }
@@ -2586,13 +2624,25 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const fallBack = async () => {
       mark('nlm1:whole-fallback', String(done))
       const fresh = undoRef.current.map(e => e.id).filter(id => !idsAtStart.includes(id))
-      if (!fresh.length) { memoryRef.current.restoreReferents(referentsAtStart); return { fallback: true, rolledBack: 0 } }
+      if (!fresh.length) {
+        memoryRef.current.restoreReferents(referentsAtStart)
+        const wholeIds = L().seed(wholeSeeds())                  // M1: the planner reads the request whole next
+        L().enter(wholeIds?.[0] ?? null)
+        return { fallback: true, rolledBack: 0 }
+      }
       // #806 LOW-1: the request's own entries are taken back as ONE group (newest first, each through its own exact Undo
       // and checks; one receipt) — never entry by entry through the plain Undo, which already takes the whole request
       // and then said "nothing of mine to undo" for the rest
       const ok = fresh.length === 1 ? await doUndoOne(fresh[0], { member: null, voice }) : await undoIds(fresh, { member: null, voice, what: 'from the steps I had started' })
       const left = fresh.filter(id => undoRef.current.some(e => e.id === id))
-      if (ok && !left.length && lastUndoRef.current !== 'unsaved') { memoryRef.current.restoreReferents(referentsAtStart); return { fallback: true, rolledBack: fresh.length } }
+      if (ok && !left.length && lastUndoRef.current !== 'unsaved') {
+        memoryRef.current.restoreReferents(referentsAtStart)
+        // M1: the steps that ran are TAKEN BACK (the board is as it was) — never done; the planner reads the request whole next
+        for (const sid of (stepIds || []).slice(0, done)) L().assign(sid, 'taken-back')
+        const wholeIds = L().seed(wholeSeeds())
+        L().enter(wholeIds?.[0] ?? null)
+        return { fallback: true, rolledBack: fresh.length }
+      }
       // the take-back did not fully go through: the board is NOT as the member left it, so the planner is never asked
       // to plan over it — said plainly, and nothing else runs
       const text = left.length
@@ -2611,8 +2661,11 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       record({ member, outcome: text, outcomeData: { kind: 'compound-stopped', step: i, of: steps.length }, telemetry: { path: 'fast', refused: true, voice } })
     }
     let prevIds = null                        // the Undo entries the step before committed (null = no step yet)
+    const stepIds = L().seed(compoundSeeds(steps, { whole }))
     for (let i = 0; i < steps.length; i++) {
       const step = steps[i]
+      L().enter(stepIds?.[i] ?? null)
+      L().canRun(stepIds?.[i] ?? null)
       // hotfix 2026-11-03: "change NVDA to weekly, then undo that" — the Undo of exactly what the step before committed,
       // through doUndo (its refusals and receipt); a first-step Undo is the ordinary Undo of the newest change
       if (step.kind === 'undo') {
@@ -2689,12 +2742,13 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
 
   const send = useCallback(async (raw, { voice = false, answering = false, asNew = false, echo = true } = {}) => {
     let text = String(raw || '').trim()       // NLM-1 D2/D3 may read it as its explicit form (below; dark)
-    if (!text || lockRef.current) return
+    if (!text || lockRef.current) { L().busy('send', text); return }
     lockRef.current = true
     // pl-teach round 6 (pl-auto new-command): a new request, from any input path, ends a walkthrough on screen (a guide request
     // then starts its own; "do it for me" still finds it: guideStore keeps what was last shown)
     endForNewRequest()
     turnStart('send')
+    L().open('send', text)
     saidRef.current = text
     // ⛔ PENDING TASK: "yes" / "no" typed to "Is that your answer to my question about …?" — exactly as the two choices
     const held = !answering && !asNew ? pendingRef.current?.continuity : null
@@ -2747,6 +2801,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const q = continueQuestion(askedFor0)
       push({ role: 'question', text: q, choices: [...CONTINUE_CHOICES, { label: 'Cancel', cancel: true }], local: true })
       record({ member: text, outcome: q, outcomeData: { kind: 'clarify-referent' }, telemetry: { path: 'fast', disposition: 'clarify', voice } })
+      L().close()
       releaseLock()
       turnEnd()
       return
@@ -3304,6 +3359,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       if (!nl1 && serverPlanner() === 'v2' && !isCoachMessage(text)) {
         if (!v2Ref.current) v2Ref.current = createStepRunner()
         turnPath('model')
+        L().onPath('v2')
         await v2Ref.current.send({ text, voice, manageIndicators, pending: p?.kind === 'proposal' ? p : null }, v2DepsRef.current())
         return
       }
@@ -3350,6 +3406,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           live.settle(null)
           const again = need.length <= NL1_MAX_NEED && (res.data.usage?.model_calls ?? 1) < 2 ? buildNl1Request({ ...nl1Args, need }) : null
           if (!again || !again.selection.needMet) {
+            L().note('too-many-parts')
             push({ role: 'agent', text: 'That touches too many parts of UCT for one request. Try asking for one part at a time.' })
             return
           }
@@ -3363,6 +3420,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           mark('reroute:received', res.ok ? stagesOf(res.data) : res.status || 'error')
           if (res.ok && (res.data.envelope?.need_groups || []).length) {
             live.settle(null)
+            L().note('too-many-parts')
             push({ role: 'agent', text: 'That needs more of UCT than I can plan in one step. Try asking for one part at a time.' })
             return
           }
@@ -3428,6 +3486,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         lastRoutedRef.current = routed.routing ? routed.routing.selected : null
         live.settle(null)
         if (!need.every(g => routed.routing?.selected?.includes(g) || !routed.routing)) {
+          L().note('too-many-parts')
           push({ role: 'agent', text: 'That touches too many parts of UCT for one request. Try asking for one part at a time.' })
           return
         }
@@ -3439,6 +3498,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         mark('reroute:received', res.ok ? stagesOf(res.data) : res.status || 'error')
         if (res.ok && (res.data.envelope?.need_groups || []).length) {
           live.settle(null)
+          L().note('too-many-parts')
           push({ role: 'agent', text: 'That needs more of UCT than I can plan in one step. Try asking for one part at a time.' })
           return
         }
@@ -3486,6 +3546,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         mark('escalate', unsentWords.join(','))
         env = { ...env, disposition: 'propose' }
       }
+      L().onEnvelope(env, 'model')
       const sources = res.data.usage?.citations || []
       const talk = env.disposition === 'answer' || env.disposition === 'unsupported'
       // the final reply replaces whatever streamed (or the streamed line goes, for anything else)
@@ -3577,6 +3638,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // ⭐ W2 audit (live 2026-11-04: "…to weekly and email me a screenshot of it" said only the weekly receipt): the parts
       // of THIS request no planned action covers are said after whatever runs — fixed sentences (notDone.js), never prose
       notDoneRef.current = [...repairLines, ...((env.ops || []).length ? notDoneLines(`${askedFor || ''} ${text}`, { actions: env.ops.map(o => o?.action) }) : [])]
+      L().remainder({ ops: env.ops || [], sep: CLAUSE_SEP, read: (t) => readStepRef.current({ text: t, kind: 'fast' }, null) })
       // ⛔ hotfix 2026-11-03 (live: "Put SPY, QQQ, NVDA, and TSLA on four charts…" planned as four TABS of the one chart,
       // overwriting its ticker): a plan that adds chart tabs when the member never said "tab" is a stand-in for what was
       // asked — nothing runs, said plainly (the member can ask for tabs, or for the charts again)
@@ -3619,6 +3681,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           return
         }
         stepPlan = { ...sp, before: snapshotInstances(host) }
+        L().seed(stepPlanSeeds(sp), stepPlan.ops)
         mark('nlm1:step-plan', String(sp.steps.length))
       }
       stepPlanRef.current = stepPlan
@@ -3874,9 +3937,16 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       undoneFirstRef.current = false
       questionSetAsideRef.current = false
       // W2 audit: a partly-possible request never reads as complete — what wasn't done is said last, in UCT's own words
+      const notDoneIds = L().seed(notDoneSeeds(notDoneRef.current))
+      L().enter(notDoneIds ?? null)
       for (const t of notDoneRef.current || []) push({ role: 'refusal', text: t })
       if (notDoneRef.current?.length) record({ member: null, outcome: notDoneRef.current.join(' '), outcomeData: { kind: 'not-done' }, telemetry: { path: 'model', voice } })
+      L().enter(null)
       notDoneRef.current = null
+      const lv = L().verify(host)
+      if (lv) await lv
+      L().accounting()
+      L().close()
       releaseLock()
       setActivity(null)
       turnEnd()
@@ -3931,6 +4001,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   }, [host, push])
 
   const newChat = useCallback(() => {
+    L().clear()
     setConversationId(null)
     pendingRef.current = null
     memoryRef.current.clear()             // GATE C: memory belongs to one chat
@@ -3941,6 +4012,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   const openConversation = useCallback(async (id) => {
     const conv = await agentConversation(id)
     if (!conv) return
+    L().clear()
     pendingRef.current = null
     memoryRef.current.clear()             // a reopened chat's old rows are history, not live references
     memberSaidRef.current = []
@@ -4008,10 +4080,11 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
 
   return {
     items, busy, activity, restoring, conversationId, send, newChat, openConversation,
-    undo: exclusive((undoId) => doUndo(undoId, { member: null })),
-    approve: exclusive(() => approve(null, { member: null })), dismiss: () => { if (!lockRef.current) dismiss({ member: null }) },
-    chooseTarget: (ref, label) => (String(ref || '').startsWith('pending:') ? pickContinuation(ref, label) : exclusive(chooseTarget)(ref, label)), canUndo, openChart: exclusive(openChart),
-    prompt, openDoor,
+    undo: exclusive((undoId) => doUndo(undoId, { member: null }), 'undo'),
+    approve: exclusive(() => approve(null, { member: null }), 'approve'),
+    dismiss: ledgerEntry('dismiss', () => dismiss({ member: null }), { busy: () => lockRef.current, voidReturn: true }),
+    chooseTarget: (ref, label) => (String(ref || '').startsWith('pending:') ? ledgerEntry('choice', pickContinuation)(ref, label) : exclusive(chooseTarget, 'choice')(ref, label)), canUndo, openChart: exclusive(openChart, 'openChart'),
+    prompt: ledgerEntry('door', prompt), openDoor: ledgerEntry('door', openDoor),
     hasPending: !!pendingRef.current,
   }
 }

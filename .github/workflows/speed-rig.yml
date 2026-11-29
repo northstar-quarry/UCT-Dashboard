@@ -7,7 +7,7 @@
 #                               ledger.py (the shared never-reuse ticker ledger, refs/speed-rig/ledger), lane.py (one
 #                               job's passes + the scrub), grade.py (the PC grader's rules + per-board p50/p100)
 #
-# CLOUD NUMBERS ARE NOT PC NUMBERS: another CPU (8-core Linux VM, software GL), GitHub's datacenter network, another
+# CLOUD NUMBERS ARE NOT PC NUMBERS: another CPU (a standard 4-core Linux VM since 2026-11-29, RIG_RUNNER below; 8-core before; software GL), GitHub's datacenter network, another
 # Cloudflare colo. Every result is labelled with its runner, CPU, Chrome build and colo (the cf-ray suffix). The PC rig
 # stays the reference for what the owner FEELS; this rig is breadth, parallelism and regression detection.
 #
@@ -142,6 +142,11 @@ env:
   NODE_VERSION: '24'
 
 jobs:
+  # ⛔ (2026-11-29, dated A/B 46223353998: both passes refused 'expected Ubuntu 24.04, got 26.04') THE RIG'S MACHINE IS ITS
+  # OWN VARIABLE, RIG_RUNNER, NEVER FAST_RUNNER. FAST_RUNNER is the account's test-speed knob: when its budget moved it
+  # from the 8-core pool to ubuntu-latest (26.04), every rig job followed and the image pin (rightly) refused. Unset,
+  # RIG_RUNNER is ubuntu-24.04, a standard 4-core runner: numbers from before this change (8-core) are not comparable to
+  # numbers after it; A and B of one run still are. RIG_RUNNER must name a 24.04 image (the pin step below).
   # A candidate front end, built BEFORE the plan takes tickers (a build that fails spends none). No secret reaches this
   # job: it runs the candidate's own install scripts and build, so it holds nothing but a read-only token.
   # Both sides, BEFORE the plan takes tickers (a build that fails spends none). No secret reaches this job, and the
@@ -149,7 +154,7 @@ jobs:
   build:
     name: build the candidate front ends
     if: github.event_name == 'workflow_dispatch' && inputs.build_ref != ''
-    runs-on: ${{ vars.FAST_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RIG_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 40
     permissions:
       contents: read
@@ -255,7 +260,7 @@ jobs:
     name: pass ${{ matrix.title }}
     needs: [plan, build]
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.plan.result == 'success' }}
-    runs-on: ${{ vars.FAST_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RIG_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 120   # one pass ~3 min; an account lane runs its passes one after another
     strategy:
       fail-fast: false
@@ -321,7 +326,7 @@ jobs:
           BENCH_PASSWORD: ${{ matrix.slot == 1 && secrets.BENCH_PASSWORD || secrets[format('BENCH_PASSWORD_{0}', matrix.slot)] }}
           SLOT: ${{ matrix.slot }}
           EVENT: ${{ github.event_name }}
-          SPEED_RIG_RUNNER: ${{ vars.FAST_RUNNER || 'ubuntu-24.04' }}
+          SPEED_RIG_RUNNER: ${{ vars.RIG_RUNNER || 'ubuntu-24.04' }}
           BUILD_REF: ${{ inputs.build_ref }}
           AB_REPS: ${{ inputs.ab_reps || '1' }}
         run: |
@@ -360,7 +365,7 @@ jobs:
     needs: plan
     # (status function: plan ran after a SKIPPED build, and a job whose ancestor was skipped is skipped by default)
     if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.plan.result == 'success' }}
-    runs-on: ${{ vars.FAST_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RIG_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -405,7 +410,7 @@ jobs:
         env:
           BENCH_EMAIL: ${{ matrix.slot == 1 && secrets.BENCH_EMAIL || secrets[format('BENCH_EMAIL_{0}', matrix.slot)] }}
           BENCH_PASSWORD: ${{ matrix.slot == 1 && secrets.BENCH_PASSWORD || secrets[format('BENCH_PASSWORD_{0}', matrix.slot)] }}
-          SPEED_RIG_RUNNER: ${{ vars.FAST_RUNNER || 'ubuntu-24.04' }}
+          SPEED_RIG_RUNNER: ${{ vars.RIG_RUNNER || 'ubuntu-24.04' }}
         run: |
           set -uo pipefail
           # (2026-11-28) the bench account's user id, for production's MARKET_DATA_RATE_EXEMPT_USER_IDS (an id, never a secret)

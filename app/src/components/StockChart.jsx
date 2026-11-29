@@ -34,6 +34,8 @@ function applyRenderWindow(chart, rw) {
 }
 import { createChart, createSeriesMarkers, CandlestickSeries, BarSeries, HistogramSeries, LineSeries, AreaSeries, BaselineSeries, ColorType, LineType, LineStyle } from 'lightweight-charts'
 import usePreferences from '../hooks/usePreferences'
+// every preference key StockChart's render reads (prefs.<key>): a key read and not listed renders as its default
+export const STOCKCHART_PREF_KEYS = ['chart_settings', 'default_chart_tf', 'theme']
 import {
   mergeChartSettings, mergeSettingsOverride,
   // The fixture tombstone: a moving average / volume pane the member REMOVED.
@@ -4393,7 +4395,8 @@ function StockChartBody({
   const layerPaint = useContext(LayerPaintContext)
   const ownNoticeScope = useId()
   const binderNoticeScope = typeof noticeScope === 'string' && noticeScope ? noticeScope : ownNoticeScope
-  const { prefs, setPref, loading: prefsLoading } = usePreferences()
+  // (2026-11-28) a KEYED preferences reader: it re-renders only when one of these keys changes (usePreferences.js)
+  const { prefs, setPref, loading: prefsLoading } = usePreferences(true, { keys: STOCKCHART_PREF_KEYS })
   // ═══ ECONOMIC PRIMARY CHART ═════════════════════════════════════════════
   // ⭐ `ECON:<SYMBOL>` is not an instrument: no bars, no OHLC, no quote, no feed.
   // Its host rows are the series' own timeline (`useEconomicPrimary`, via the
@@ -10255,7 +10258,12 @@ function StockChartBody({
     const chart = chartRef.current
     if (!chart) return
     const clear = () => { _futureWsSigRef.current = null; try { futureWsSeriesRef.current?.setData([]) } catch { /* series gone */ } }
-    if (!__heavy.committed.filteredBars?.length) { clear(); return }
+    // ⛔ (2026-11-29, master red StockChart.libraryWork: AAA D -> 30m, 7 -> 8 setData, after #3156) A TIMEFRAME HOLD KEEPS
+    // THE OLD FRAME, AXIS INCLUDED. While a switch holds, the chart is handed no bars and updateChart keeps the previous
+    // timeframe's series on screen; clearing the future-axis line there was one wasted FULL update (the time scale rebuilt)
+    // and shrank the held frame's axis under the member, only for the new timeframe's pass to set it again. Since #3156 every
+    // out-of-session timeframe press holds, so this ran on every one. The new timeframe's first pass writes its own axis.
+    if (!__heavy.committed.filteredBars?.length) { if (!tfSwitchHoldRef.current) clear(); return }
     const lastLwc = adjustTime(__heavy.committed.filteredBars[__heavy.committed.filteredBars.length - 1].t)
     const est = events.find(e => e.estimate)
     // For string tfs (D/W/M) the estimate is already bucketed to a slot; extend the

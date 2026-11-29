@@ -4229,6 +4229,23 @@ def register_bars_split_repair_sweep(scheduler):
     return True
 
 
+def register_agent_ledger_prune_job(scheduler):
+    """M1 request ledger: the daily retention prune of agent_ledger_stats (30 days; services/uct_agent/ledger_stats.py).
+    Runs whatever the flag says (a stopped flag still ages its rows out); never creates the table. Returns True."""
+    from apscheduler.triggers.cron import CronTrigger
+
+    def _run():
+        try:
+            from api.services.uct_agent import ledger_stats
+            print(f"[scheduler] agent_ledger_prune: {ledger_stats.prune()} row(s)")
+        except Exception as e:
+            print(f"[scheduler] agent_ledger_prune error (non-fatal): {e}")
+
+    scheduler.add_job(_run, trigger=CronTrigger(hour=3, minute=40, timezone=_ET),
+                      id="agent_ledger_prune", max_instances=1, replace_existing=True, coalesce=True, misfire_grace_time=3600)
+    return True
+
+
 def register_logo_miss_retry_job(scheduler):
     """Register the daily ticker-logo miss-retry pass (03:25 ET).
 
@@ -9027,6 +9044,12 @@ async def lifespan(app: FastAPI):
             )
         except Exception as e:
             print(f"[scheduler] activity retention registration error: {e}")
+
+        # -- M1 request ledger: daily retention prune of the content-free stats (30 days) --
+        try:
+            register_agent_ledger_prune_job(_scheduler)
+        except Exception as e:
+            print(f"[scheduler] agent ledger prune registration error: {e}")
 
         # -- Ticker logo miss-retry (2026-08-05 cache-poison sweep) ----------
         try:

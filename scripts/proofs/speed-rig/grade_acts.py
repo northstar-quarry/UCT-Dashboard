@@ -180,7 +180,7 @@ def _next_input(a: dict, key):
 
 
 def _result(a, kind, key, complete, settled, flags, **detail):
-    if a.get('profiled'):
+    if a.get('profiled') or a.get('traced'):   # a traced action is untimed too (the trace's own cost)
         flags = set(flags) | {'PROFILED'}
     timed = 'PROFILED' not in flags and not detail.pop('untimed', False)
     if timed and (complete is None or complete > BAR_MS):

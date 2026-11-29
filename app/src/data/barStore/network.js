@@ -49,7 +49,7 @@ import { barsSessionQuery } from '../../components/chart/barTime'
 import { ACTION, parseKey, isIntradayTf, isDateTf, PERIOD_SEC, unixToDateLabel, dateLabelToUnix } from './types'
 import { barsHistorySplitEnabled, historySealedDate } from '../../utils/barsHistorySplit'
 import { nextTask } from '../historyLake/source'
-import { lakeCopyAddsNothing } from './reducer'
+import { lakeCopyAddsNothing, answerReplacesHistory, answerOldestT } from './reducer'
 import { notePressure } from './serverPressure'
 import { _closeMismatch } from '../../utils/barsMerge'
 
@@ -135,6 +135,10 @@ export const EDGE_HOLD_LOOK_MS = 150
 /** A display waiting on a key's deep join (`deepPrime({ want: true })`) sends its history job at
  *  `visible` rank (never queued) for this long. */
 export const DEEP_WANT_MS = 5_000
+/** ⭐ (2026-11-29, the history-replace rule) How long a full answer of ANOTHER row series (a cache_key / adj_basis change, a
+ *  risen history_rev) is held while the new identity's deeper rows are fetched (`_stageDeep`), so the chart keeps its
+ *  frame and then swaps to the whole depth in one task. Past it the answer lands alone, as before. */
+export const STAGE_DEEP_MAX_MS = 800
 
 const finite = (x) => typeof x === 'number' && Number.isFinite(x)
 
@@ -490,10 +494,19 @@ export function createNetwork({
         return { error: true, retryAfterSec: json?.retry_after ?? null }
       }
       const type = delta ? ACTION.REST_DELTA : ACTION.REST_FULL
+      // ⛔⛔ (2026-11-29, the history-replace rule) A FULL ANSWER OF ANOTHER ROW SERIES NEVER MAKES HISTORY VANISH. The reducer
+      // resets the entry on it (rows held under the old cache_key / adj_basis / history_rev may be wrong under the new one),
+      // so the chart dropped to the answer's window and its depth came back through later windows: visible. Held here while
+      // the NEW identity's deeper rows are fetched (bounded, STAGE_DEEP_MAX_MS), then the answer and those rows land in ONE
+      // task: the old frame until then (never shown as the new series), the whole new depth after.
+      const stage = delta ? null : _stageDeep(r, gen, json)
+      const staged = stage ? await stage : null
+      if (stage && !registry.has(r.key)) return { aborted: true, evicted: true }   // (E1: the key went while it waited)
       // a device join waiting for idle on this key goes first, in this task, when this answer can keep some of it
       // (persist.flushJoins)
       try { beforeAnswer?.(r.key, json) } catch { /* a device copy is optional */ }
-      const after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : json })
+      const after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : json,
+        ...(staged ? { deeper: staged.lake ? { bars: staged.lake.bars } : { json: staged.server } } : {}) })
       // (#3034) the view's page from the origin landed (the cover, or ANY tail asked deeper than the cut: a retry's): no
       // longer a cut short, whatever it held (a 20-row listing IS its 20 rows; review 3 of #3034, a1). The settle is told
       // (a2): an answer the reducer leaves identical moves no entry, and the chart must read cutShort again.
@@ -1019,6 +1032,46 @@ export function createNetwork({
       if (!got || !Array.isArray(got.bars) || !got.bars.length) return { fallback: true, exhausted: got?.exhausted === true }
       return _landBackground(r, opts.priority || 'urgent', () => _joinLakeWindow(r, gen, got, oldest))
     }, { fetch: (signal) => history.olderBars(r.key, oldest, { bars: want, signal }) })
+  }
+
+  /**
+   * The deeper rows of the NEW identity a full answer `json` names (reducer.answerReplacesHistory), or null: the answer
+   * replaces nothing, the key has no left window (D/W/M, a dated window), or nothing came in STAGE_DEEP_MAX_MS. A
+   * risen history_rev asks the SERVER's window (the lake was built before the correction: its older rows may be the
+   * ones the new history rewrote), and so does 'basis' (held local rows that cannot be proven on the answer's basis:
+   * the answer's own deeper rows take their place, never a glue); another cache_key / adj_basis asks the lake first (split-adjusted to the present
+   * basis, as deep as the entry held), the server's window when the lake has none. Every row is still judged when it
+   * lands (reducer `_joinDeeper`, in the answer's own reduce: the window joins' seam rules), against the entry the answer leaves. Null (synchronously, no
+   * wait) when nothing is staged; else a promise of the rows or null. A stale answer (another gen) lands as before.
+   */
+  function _stageDeep(r, gen, json) {
+    const held = registry.getSnapshot(r.key)
+    const why = answerReplacesHistory(held, json, { gen })
+    if (!why) return null
+    const oldest = answerOldestT(held, json)
+    const url = historyUrl(r.key, oldest, { session: _session(r) })
+    if (!url) return null
+    return _fetchStaged(r, why, url, held, oldest)
+  }
+
+  async function _fetchStaged(r, why, url, held, oldest) {
+    let want = 0
+    for (const b of held.bars) { if (b.t < oldest) want++; else break }
+    const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
+    const signal = ac?.signal ?? null
+    const server = () => Promise.resolve(request(url, { priority: 'urgent', signal }))
+      .then((j) => (j && Array.isArray(j.bars) && j.bars.length ? { server: j } : null))
+    const read = why !== 'history_rev' && why !== 'basis' && history?.olderBars && _lakeCarries(r)
+      ? Promise.resolve(history.olderBars(r.key, oldest, { bars: want, signal }))
+        .then((got) => (got && Array.isArray(got.bars) && got.bars.length ? { lake: got } : server()))
+      : server()
+    let timer = null
+    const cap = new Promise((resolve) => { timer = setTimeout(() => resolve(null), STAGE_DEEP_MAX_MS) })
+    try {
+      const out = await Promise.race([read.catch(() => null), cap])
+      if (!out) ac?.abort()
+      return out
+    } finally { clearTimeout(timer) }
   }
 
   /** A lake window's join (the store's SCROLL_BACK), read against the entry as it is when it lands. */
