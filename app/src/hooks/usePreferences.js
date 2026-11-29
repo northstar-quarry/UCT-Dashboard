@@ -1,5 +1,5 @@
 import useSWR, { mutate as mutateGlobal, useSWRConfig } from 'swr'
-import { createCacheHelper } from 'swr/_internal'
+import { createCacheHelper, SWRGlobalState } from 'swr/_internal'
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { mergeSettingsOverride } from '../components/chart/instanceShape'
 import { noteWorkspaceDocResponse } from '../lib/workspaceDoc'
@@ -641,8 +641,18 @@ function selectPrefs(src, keys, last) {
   for (const k of keys) if (src[k] !== undefined) out[k] = src[k]
   return out
 }
+// (review of #3184) the keyed path needs SWR's config hook and cache helper; a module that stands in for 'swr' without
+// them (a test harness mocking only its default export: reading a missing export of a mock throws) reads unkeyed
+const KEYED_SWR = (() => {
+  try { return typeof useSWRConfig === 'function' && typeof createCacheHelper === 'function' && !!SWRGlobalState }
+  catch { return false }
+})()
 function useKeyedPrefsData(keys, enabled) {
-  const { cache } = useSWRConfig()
+  const cfg = KEYED_SWR ? useSWRConfig() : null   // KEYED_SWR is fixed for the module's life: the hook order holds
+  const cache = cfg?.cache ?? null
+  // a cache SWR has not set up (no global state for it) cannot be subscribed to: unkeyed
+  const usable = !!cache && typeof cache.get === 'function' && SWRGlobalState.has(cache)
+  if (!usable) keys = null
   const sig = keys ? keys.join('\u0000') : null
   const memo = useRef({ src: undefined, sel: undefined, sig: null })
   const subscribe = useCallback((cb) => {
@@ -660,18 +670,20 @@ function useKeyedPrefsData(keys, enabled) {
     return sel
   }
   const data = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
-  return { data, cache }
+  return { data, cache, usable }
 }
 
 export default function usePreferences(enabled = true, { keys = null } = {}) {
-  const keyed = Array.isArray(keys) && keys.length > 0
+  const asked = Array.isArray(keys) && keys.length > 0
   const swr = useSWR(enabled ? PREFS_URL : null, fetcher, {
     dedupingInterval: 300000, // 5 min
     revalidateOnFocus: false,
   })
   // ⛔ keyed: never read swr.data / swr.isLoading (a read field is a field SWR re-renders this caller for)
   const { mutate } = swr
-  const keyedData = useKeyedPrefsData(keyed ? keys : null, enabled)
+  const keyedData = useKeyedPrefsData(asked ? keys : null, enabled)
+  // keyed only where SWR's cache can be read directly; otherwise every key, as an unkeyed reader
+  const keyed = asked && keyedData.usable
   const data = keyed ? keyedData.data : swr.data
   const isLoading = keyed ? (enabled && keyedData.data === undefined && keyedData.cache.get(PREFS_URL)?.data === undefined) : swr.isLoading
 
