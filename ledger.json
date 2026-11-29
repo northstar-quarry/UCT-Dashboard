@@ -17916,6 +17916,36 @@
     "FLNG",
     "ASIC"
    ]
+  },
+  {
+   "id": "cloud/46273183117-1/COV-def-dd-arrows",
+   "at": "2026-11-29T14:30:31+00:00",
+   "source": "cloud",
+   "tickers": [
+    "OPRT",
+    "BHM",
+    "CRNT",
+    "DAAQ",
+    "CBRS",
+    "QADR",
+    "LINK",
+    "NDLS",
+    "ASTI",
+    "CITR",
+    "JVA",
+    "LUNG",
+    "XELB"
+   ]
+  },
+  {
+   "id": "cloud/46273183117-1/COV-def-tabs",
+   "at": "2026-11-29T14:30:31+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ENHA",
+    "KTWO",
+    "TTEC"
+   ]
   }
  ]
 }
