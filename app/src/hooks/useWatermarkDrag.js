@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { deriveWatermarkAnchor } from '../components/chart/watermarkPrimitive'
+import { sharedRaf, sharedCaf } from '../components/chart/adaptiveFrameLoop'
 
 const THRESHOLD = 4 // px before a press becomes a drag
 
@@ -100,9 +101,10 @@ export default function useWatermarkDrag({ containerRef, controllerRef, getActiv
         c.setOptions({ x: nx, y: ny })
         return
       }
-      // Hover-arm path (not dragging) — coalesce via rAF
+      // Hover-arm path (not dragging) — coalesce via rAF, on the chart's ONE frame chain (adaptiveFrameLoop sharedRaf:
+      // a hover asks one animation frame per frame however many of the chart's parts want one, 2026-11-29)
       hoverPending = p
-      if (hoverRaf == null) hoverRaf = requestAnimationFrame(flushHover)
+      if (hoverRaf == null) hoverRaf = sharedRaf(flushHover)
     }
 
     const onDown = (e) => {
@@ -154,7 +156,7 @@ export default function useWatermarkDrag({ containerRef, controllerRef, getActiv
       el.removeEventListener('pointerdown', onDown, true)
       el.removeEventListener('pointerup', onUp, true)
       el.removeEventListener('pointercancel', onCancel, true)
-      if (hoverRaf != null) { cancelAnimationFrame(hoverRaf); hoverRaf = null }
+      if (hoverRaf != null) { sharedCaf(hoverRaf); hoverRaf = null }
       hoverPending = null
     }
   }, [containerRef, controllerRef])
