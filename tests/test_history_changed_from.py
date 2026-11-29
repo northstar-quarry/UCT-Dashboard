@@ -567,3 +567,109 @@ def test_K_a_derived_answer_never_serves_half_a_pair():
     base["history_changed_from"] = 1795300200
     out = bar_contract.derive_for_grid("AAA", "60", "eth", [], base, "15")
     assert out["history_changed_from"] is not None and out["history_changed_since"] == 5
+
+
+# ── the BarStore client rule's fixture: real served answers before and after random writes ───────────────────────
+BARSTORE_FIXTURE = (pathlib.Path(__file__).resolve().parents[1] / "app" / "src" / "data" / "barStore" / "__fixtures__"
+                    / "history_changed_from.json")
+_KEEP_W = 8 * 3600                                       # barStore reducer KEEP_WINDOW_S (railed equal there)
+
+
+def _served_payload(tf, rows, now):
+    """A FULL answer as the route builds it: the served rows + the bar contract for them."""
+    meta = bs.series_meta("AAA", tf)
+    fields = bar_contract.compute("AAA", tf, "eth", rows, store_backed=True, meta=meta, now=now)
+    fields.pop("_bars", None)
+    return {"ticker": "AAA", "tf": tf, "bars": rows, **fields}
+
+
+def _served_rows(tf):
+    from api.services import bars_fetch
+    out = bars_fetch._fmt_sqlite_bars(bs.get_bars("AAA", tf, 10 ** 6), tf, "AAA")
+    return [{k: b[k] for k in ("t", "o", "h", "l", "c", "v")} for b in out]
+
+
+def _rule_keeps(tf, a0, a1):
+    """The client rule, written here independently of the reducer (bar_contract.changed_from_fields' doc)."""
+    if tf in ("D", "W", "M") or not a0["bars"] or not a1["bars"]:
+        return False
+    hcf, since, ep, h1 = (a1.get(k) for k in ("history_changed_from", "history_changed_since", "history_epoch",
+                                              "history_rev"))
+    h0, e0 = a0.get("history_rev"), a0.get("history_epoch")
+    if None in (hcf, since, ep, h1, h0, e0) or ep != e0 or not (since <= h0 < h1):
+        return False
+    oldest = min(int(b["t"]) for b in a1["bars"])
+    edge = int(a0["bars"][-1]["t"]) - _KEEP_W
+    return min(int(hcf), edge) >= oldest
+
+
+def _case(root, seed, tf, monkeypatch):
+    from datetime import date
+    rng = random.Random(seed)
+    monkeypatch.setattr(bs, "_DB_PATH", str(root / f"c{seed}_{tf}.db"))
+    bs.bump_db_epoch()
+    bs.reset_meta_state_for_tests()
+    bs.init_db()
+    keys = _grid({"15": "5"}.get(tf, tf), _days(4 if tf != "D" else 30, start=date(2026, 10, 1)))
+    keys = keys[::3] if tf == "15" else keys
+    bs.put_bars("AAA", tf, [bar(k, 20.0 + (i % 7) * 0.1, 100 + i) for i, k in enumerate(keys)])
+    now = float(keys[-1]) + 86400 * 3 if tf != "D" else 1795300000.0
+    a0 = _served_payload(tf, _served_rows(tf), now)
+    k_a1 = {"5": 200, "15": 60, "D": 15}[tf]                # the next answer: the newest k rows, deeper than a day
+    ops = []
+    for _ in range(rng.choice([1, 1, 1, 2])):
+        stored = [r[0] for r in bs.get_bars("AAA", tf, 10 ** 6)]
+        op = rng.choice(["in_answer", "in_answer", "deep", "delete", "identical", "window"])
+        if op == "in_answer":                            # older than the window, inside the next answer's span
+            k = stored[-rng.randint(110 if tf == "5" else 40 if tf == "15" else 3, k_a1 - 5)]
+            bs.put_bars("AAA", tf, [bar(k, 7.0 + rng.random(), 77)])
+        elif op == "deep":                               # older than the next answer reaches
+            k = stored[rng.randint(5, max(6, len(stored) - k_a1 - 20))]
+            bs.put_bars("AAA", tf, [bar(k, 5.0 + rng.random(), 55)])
+        elif op == "delete":
+            _delete_some(rng, tf)
+        elif op == "identical":
+            r = bs.get_bars("AAA", tf, 10 ** 6)[rng.randrange(len(stored))]
+            bs.put_bars("AAA", tf, [{"t": r[0], "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]}])
+        else:                                            # inside the mutable window: a delta's, not history
+            k = stored[-rng.randint(1, 20)]
+            bs.put_bars("AAA", tf, [bar(k, 9.0 + rng.random(), 99)])
+        ops.append(op)
+    server = _served_rows(tf)
+    a1 = _served_payload(tf, server[-k_a1:], now)
+    keep = _rule_keeps(tf, a0, a1)
+    rose = (a1.get("history_rev") or 0) > (a0.get("history_rev") or 0)
+    if keep:                                             # the claim the client leans on, checked here on the store
+        lo = min(int(b["t"]) for b in a1["bars"])
+        held = [b for b in a0["bars"] if b["t"] < lo]
+        assert held == [b for b in server if a0["bars"][0]["t"] <= b["t"] < lo], (seed, tf, ops)
+    if not rose:                                         # a same-history answer merges: the store equals the copy too
+        lo = min(b["t"] for b in a1["bars"])
+        assert [b for b in a0["bars"] if b["t"] < lo] == [b for b in server if a0["bars"][0]["t"] <= b["t"] < lo]
+
+    def pack(p):                                         # rows as [t, o, h, l, c, v] (the JS side rebuilds them)
+        return dict(p, bars=[[b["t"], b["o"], b["h"], b["l"], b["c"], b["v"]] for b in p["bars"]])
+    return {"name": f"{tf}-{seed}-{'+'.join(ops)}", "tf": tf, "now_ms": int(now * 1000), "a0": pack(a0),
+            "a1": pack(a1), "server": pack({"bars": server})["bars"], "expect_keep": keep, "rose": rose}
+
+
+def _barstore_cases(tmp_path, monkeypatch):
+    cases = [_case(tmp_path, seed, tf, monkeypatch) for tf in ("5", "15") for seed in range(10)]
+    cases += [_case(tmp_path, seed, "D", monkeypatch) for seed in range(3)]
+    return {"note": "generated by tests/test_history_changed_from.py (UPDATE_BARSTORE_FIXTURE=1)", "cases": cases}
+
+
+def test_the_barstore_fixture_is_current_and_exercises_both_outcomes(tmp_path, monkeypatch):
+    import json
+    import os
+    fx = _barstore_cases(tmp_path, monkeypatch)
+    outcomes = {c["expect_keep"] for c in fx["cases"] if c["tf"] != "D"}
+    assert outcomes == {True, False}, "the fixture must hold kept AND replaced cases"
+    assert not any(c["expect_keep"] for c in fx["cases"] if c["tf"] == "D")
+    want = json.dumps(fx, separators=(",", ":"), sort_keys=True) + "\n"
+    have = BARSTORE_FIXTURE.read_text(encoding="utf-8") if BARSTORE_FIXTURE.exists() else ""
+    if have != want:
+        if os.environ.get("UPDATE_BARSTORE_FIXTURE") == "1":
+            BARSTORE_FIXTURE.write_text(want, encoding="utf-8", newline="\n")
+            return
+        pytest.fail(f"{BARSTORE_FIXTURE} is stale: rerun with UPDATE_BARSTORE_FIXTURE=1")
