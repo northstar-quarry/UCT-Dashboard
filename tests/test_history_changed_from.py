@@ -507,7 +507,8 @@ def test_H1_the_serve_census_can_FAIL():
 
 # ── (4): the judgement and the write are one transaction ─────────────────────────────────────────────────────────
 
-def test_4_a_merge_chunk_cannot_commit_between_the_judgement_and_the_write(store, tmp_path, monkeypatch):
+@pytest.mark.parametrize("writer", ["put_bars", "put_bars_many"])
+def test_4_a_merge_chunk_cannot_commit_between_the_judgement_and_the_write(store, tmp_path, monkeypatch, writer):
     """put_bars judges which held rows it changes (`_history_keys`) and then writes. A data_sync merge chunk (its own
     connection) that committed between the two would change a row the write then rewrites, under a judgement that
     no longer holds: the recorded pair would be too new. With the judgement inside the write's BEGIN IMMEDIATE the
@@ -537,8 +538,12 @@ def test_4_a_merge_chunk_cannot_commit_between_the_judgement_and_the_write(store
     monkeypatch.setattr(bs, "_history_keys", judge_then_merge)
     # rewrite keys[3] with its ORIGINAL value (judged unchanged) and correct keys[8] (judged changed)
     orig3 = next(r for r in rows if r[0] == keys[3])
-    bs.put_bars("AAA", "5", [{"t": orig3[0], "o": orig3[1], "h": orig3[2], "l": orig3[3], "c": orig3[4],
-                              "v": orig3[5]}, bar(keys[8], 3.0)])
+    write = [{"t": orig3[0], "o": orig3[1], "h": orig3[2], "l": orig3[3], "c": orig3[4], "v": orig3[5]},
+             bar(keys[8], 3.0)]
+    if writer == "put_bars":
+        bs.put_bars("AAA", "5", write)
+    else:
+        bs.put_bars_many("5", {"AAA": write})
     copies.append((_meta()["history_rev"], _served()))
     fired[1].join(timeout=30)
     bs.bump_db_epoch()
@@ -550,3 +555,15 @@ def test_4_a_merge_chunk_cannot_commit_between_the_judgement_and_the_write(store
             top = min(hcf, _boundary("5", rows0[-1][0]))
             assert [r for r in rows0 if r[0] < top] == [r for r in now if rows0[0][0] <= r[0] < top], (h0, m)
     assert len(copies) == 2, "the merge committed inside put_bars' judgement window"
+
+
+
+def test_K_a_derived_answer_never_serves_half_a_pair():
+    """derive_for_grid (ETH 60m from 15m): a base with `since` but no key serves neither."""
+    base = {"series_rev": 1, "history_rev": 9, "history_epoch": 0, "history_changed_since": 5,
+            "history_changed_from": None}
+    out = bar_contract.derive_for_grid("AAA", "60", "eth", [], base, "15")
+    assert out["history_changed_from"] is None and out["history_changed_since"] is None
+    base["history_changed_from"] = 1795300200
+    out = bar_contract.derive_for_grid("AAA", "60", "eth", [], base, "15")
+    assert out["history_changed_from"] is not None and out["history_changed_since"] == 5
