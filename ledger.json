@@ -18389,6 +18389,60 @@
     "MKLY",
     "SLSN"
    ]
+  },
+  {
+   "id": "cloud/46281086703-1/COV-def-dd-typed",
+   "at": "2026-11-29T15:59:54+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ARCB",
+    "LOMA",
+    "UI",
+    "DDD",
+    "LULU",
+    "NMR",
+    "JCAP",
+    "TECK",
+    "FRSH"
+   ],
+   "reused": [
+    "ARCB",
+    "LOMA",
+    "UI",
+    "DDD",
+    "LULU",
+    "NMR",
+    "JCAP",
+    "TECK",
+    "FRSH"
+   ]
+  },
+  {
+   "id": "cloud/46281086703-1/COV-def-d30-typed",
+   "at": "2026-11-29T15:59:54+00:00",
+   "source": "cloud",
+   "tickers": [
+    "VACI",
+    "PGNY",
+    "WERN",
+    "AVD",
+    "TOYO",
+    "WMS",
+    "OCGN",
+    "FTAI",
+    "BCAR"
+   ],
+   "reused": [
+    "VACI",
+    "PGNY",
+    "WERN",
+    "AVD",
+    "TOYO",
+    "WMS",
+    "OCGN",
+    "FTAI",
+    "BCAR"
+   ]
   }
  ]
 }
