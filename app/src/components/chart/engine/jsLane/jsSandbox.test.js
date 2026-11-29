@@ -1,0 +1,76 @@
+// The UCT script lane's sandbox: values by hand, the conditional-history case, isolation, limits.
+import { describe, it, expect, beforeAll } from 'vitest'
+import { loadSandbox, runScript, ScriptLaneError } from './jsSandbox.js'
+
+let Q
+beforeAll(async () => { Q = await loadSandbox() })
+
+const closes = [10, 11, 12, 13, 14, 15, 14, 13, 16, 17, 18, 17, 16, 15, 19, 20]
+const BARS = closes.map((c, i) => ({ t: Date.UTC(2026, 0, 5 + i), o: c - 0.5, h: c + 1, l: c - 1, c, v: 1000 + i }))
+const vals = (col) => Array.from(col, (v) => (Number.isFinite(v) ? Math.round(v * 1e6) / 1e6 : null))
+const run = (src, extra = {}) => runScript(Q, src, { bars: BARS, ...extra })
+
+describe('the script lane', () => {
+  it('⭐ an SMA by hand, a null before its window is full, and the output metadata', () => {
+    const r = run(`indicator({ name: 'S', pane: 'price', outputs: { s: { type: 'line', label: 'SMA 3' } },
+      compute(bar) { return { s: bar.ta.sma('close', 3) } } })`)
+    expect(vals(r.columns.s).slice(0, 5)).toEqual([null, null, 11, 12, 13])
+    expect(r.meta).toMatchObject({ name: 'S', pane: 'price', outputs: { s: { type: 'line', label: 'SMA 3' } } })
+  })
+  it('⭐⭐ an EMA asked only on some bars equals the EMA asked on every bar (no conditional-history trap)', () => {
+    const every = run(`indicator({ outputs: { e: {} }, compute(bar) { return { e: bar.ta.ema('close', 4) } } })`)
+    const some = run(`indicator({ outputs: { e: {} }, compute(bar) { if (bar.index % 3 === 0) return { e: bar.ta.ema('close', 4) }; return {} } })`)
+    const a = vals(every.columns.e), b = vals(some.columns.e)
+    for (let i = 0; i < a.length; i++) if (i % 3 === 0) expect(b[i]).toBe(a[i])
+    // and the EMA itself, by hand: seeded by the first full SMA (bar 3: 11.5), then alpha 0.4
+    expect(a[3]).toBe(11.5)
+    expect(a[4]).toBeCloseTo(0.4 * 14 + 0.6 * 11.5, 9)
+  })
+  it('RSI on a rising-only stretch is 100, and bar.set makes a series the helpers read', () => {
+    const r = run(`indicator({ outputs: { r: {}, x: {} }, compute(bar) {
+      bar.set('rng', bar.high - bar.low); return { r: bar.ta.rsi('close', 3), x: bar.ta.sma('rng', 2) } } })`)
+    expect(vals(r.columns.r)[3]).toBe(100)
+    expect(vals(r.columns.x)[1]).toBe(2)
+  })
+  it('a running value in bar.state: the highest close since the last close above 15', () => {
+    const r = run(`indicator({ outputs: { hi: {} }, compute(bar) {
+      if (bar.close > 15 && !(bar.past('close') > 15)) bar.state.hi = bar.close
+      else if (bar.state.hi !== undefined) bar.state.hi = Math.max(bar.state.hi, bar.close)
+      return { hi: bar.state.hi === undefined ? null : bar.state.hi } } })`)
+    expect(vals(r.columns.hi).slice(7, 16)).toEqual([null, 16, 17, 18, 18, 18, 18, 19, 20])   // bar 14 (19 after a 15) restarts it
+  })
+  it('a data read is the declared, point-in-time column; an undeclared one is refused', () => {
+    const data = { 'EV-FRV-Q0': BARS.map((b, i) => (i < 4 ? null : 100 + i)) }
+    const r = run(`indicator({ data: ['EV-FRV-Q0'], outputs: { d: {} }, compute(bar) { return { d: bar.data('EV-FRV-Q0') } } })`, { data })
+    expect(vals(r.columns.d).slice(2, 6)).toEqual([null, null, 104, 105])
+    expect(() => run(`indicator({ outputs: { d: {} }, compute(bar) { return { d: bar.data('EV-FRV-Q0') } } })`, { data }))
+      .toThrow(/not declared/)
+  })
+  it('booleans are 1 / 0 and a non-finite value is null', () => {
+    const r = run(`indicator({ outputs: { up: { type: 'marker' }, bad: {} }, compute(bar) { return { up: bar.ta.crossover('close', 15.5), bad: 1 / 0 } } })`)
+    expect(vals(r.columns.up)[5]).toBe(0)
+    expect(vals(r.columns.up)[8]).toBe(1)
+    expect(vals(r.columns.bad)[0]).toBe(null)
+  })
+})
+
+describe('isolation and limits', () => {
+  it('⛔ there is no fetch, no window, no document, no setTimeout in the sandbox', () => {
+    const r = run(`indicator({ outputs: { f: {} }, compute() { return { f: [typeof fetch, typeof window, typeof document, typeof setTimeout, typeof XMLHttpRequest].every((t) => t === 'undefined') ? 1 : 0 } } })`)
+    expect(vals(r.columns.f)[0]).toBe(1)
+  })
+  it('⛔ an endless loop is stopped at the deadline, by name', () => {
+    expect(() => runScript(Q, `indicator({ outputs: { x: {} }, compute() { for (;;) {} } })`, { bars: BARS }, { deadlineMs: 200, memoryBytes: 64e6, stackBytes: 512e3 }))
+      .toThrow(expect.objectContaining({ code: 'script:deadline' }))
+  })
+  it('⛔ a syntax error and a missing indicator() are named', () => {
+    expect(() => run('indicator({ outputs: {}, compute(bar) { return { ')).toThrow(expect.objectContaining({ code: 'script:syntax' }))
+    expect(() => run('var x = 1')).toThrow(/never called indicator/)
+    expect(() => run('indicator(1)')).toThrow(ScriptLaneError)
+  })
+  it('⛔ memory over the ceiling is stopped', () => {
+    expect(() => runScript(Q, `indicator({ outputs: { x: {} }, compute() { var a = []; for (;;) a.push(new Array(100000).fill(1)) } })`,
+      { bars: BARS }, { deadlineMs: 5000, memoryBytes: 8e6, stackBytes: 512e3 }))
+      .toThrow(ScriptLaneError)
+  })
+})

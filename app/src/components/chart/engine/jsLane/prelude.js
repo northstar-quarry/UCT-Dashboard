@@ -1,0 +1,139 @@
+// app/src/components/chart/engine/jsLane/prelude.js
+//
+// ⭐⭐ THE UCT SCRIPT LANE (2026-11-29, owner ruling: "yes do it all" — the 2026-11-20 "second authority" ruling reversed).
+// The JavaScript that runs INSIDE the QuickJS sandbox before a member's indicator: the `indicator()` registration, the
+// per-bar `bar` object and its helpers, and the runner the host calls once with every bar. Nothing here can reach the
+// host: QuickJS has no network, no DOM, no storage, no timers; the host hands bars and data in as JSON and reads
+// columns back as JSON.
+//
+// ⛔ EVERY TA HELPER IS A FUNCTION OF THE SERIES' HISTORY, NEVER OF WHICH BARS IT WAS CALLED ON. A recursive average
+// (`ema`, `rma`, `rsi`, `atr`) keeps a memo that CATCHES UP over any bar it was not asked on, so a helper called inside
+// an `if` returns exactly what it would have returned called on every bar (Pine keeps such history per call site and
+// gets a different number; UCT's runtime refuses that form as `runtime:conditional-history`; here it is simply right).
+// ⛔ A value that cannot be computed is `null` (never 0, never carried): a window not yet full, a missing input, a
+// division by zero. The host draws nothing there.
+export const PRELUDE = String.raw`
+"use strict";
+var __def = null;
+function indicator(def) {
+  if (__def) throw new Error("indicator() was called twice");
+  if (!def || typeof def !== "object") throw new Error("indicator() takes one object");
+  if (typeof def.compute !== "function") throw new Error("indicator() needs a compute(bar) function");
+  if (!def.outputs || typeof def.outputs !== "object") throw new Error("indicator() needs outputs");
+  __def = def;
+}
+var __S = Object.create(null);      // series name -> array of values (the chart's own, and the member's from bar.set)
+var __memo = Object.create(null);   // recursive helper memo: key -> {i, v, ...}
+var __i = 0;
+var __n = 0;
+function __num(v) { return typeof v === "number" && isFinite(v) ? v : null; }
+function __src(src) {
+  if (typeof src === "number") return null;
+  var a = __S[src];
+  if (!a) throw new Error("unknown series '" + src + "': use open, high, low, close, volume, hl2, hlc3, ohlc4, or a name set with bar.set before this line");
+  return a;
+}
+function __at(src, j) {
+  if (typeof src === "number") return __num(src);
+  var a = __src(src);
+  return j >= 0 && j < a.length ? __num(a[j]) : null;
+}
+function __window(src, len, j) {
+  len = Math.floor(len);
+  if (!(len >= 1)) throw new Error("a length must be a whole number of at least 1");
+  if (j - len + 1 < 0) return null;
+  var out = new Array(len);
+  for (var k = 0; k < len; k++) { var v = __at(src, j - len + 1 + k); if (v === null) return null; out[k] = v; }
+  return out;
+}
+function __sma(src, len, j) { var w = __window(src, len, j); if (!w) return null; var s = 0; for (var k = 0; k < w.length; k++) s += w[k]; return s / w.length; }
+// a recursive average, caught up over every bar to j: alpha * x + (1 - alpha) * prev, seeded by the first full sma
+function __recursive(kind, src, len, alpha, j) {
+  var key = kind + "|" + src + "|" + len;
+  var m = __memo[key];
+  if (!m) { m = __memo[key] = { i: -1, v: null, vals: [] }; }
+  while (m.i < j) {
+    var t = m.i + 1;
+    var x = __at(src, t);
+    var v;
+    if (m.v === null) v = __sma(src, len, t);
+    else v = x === null ? null : alpha * x + (1 - alpha) * m.v;
+    m.v = v; m.vals[t] = v; m.i = t;
+  }
+  return __num(m.vals[j]);
+}
+var __ta = {
+  sma: function (src, len) { return __sma(src, len, __i); },
+  ema: function (src, len) { return __recursive("ema", src, len, 2 / (len + 1), __i); },
+  rma: function (src, len) { return __recursive("rma", src, len, 1 / len, __i); },
+  wma: function (src, len) { var w = __window(src, len, __i); if (!w) return null; var s = 0, d = 0; for (var k = 0; k < w.length; k++) { s += w[k] * (k + 1); d += k + 1; } return s / d; },
+  sum: function (src, len) { var w = __window(src, len, __i); if (!w) return null; var s = 0; for (var k = 0; k < w.length; k++) s += w[k]; return s; },
+  highest: function (src, len) { var w = __window(src, len, __i); return w ? Math.max.apply(null, w) : null; },
+  lowest: function (src, len) { var w = __window(src, len, __i); return w ? Math.min.apply(null, w) : null; },
+  stdev: function (src, len) { var w = __window(src, len, __i); if (!w) return null; var m = 0; for (var k = 0; k < w.length; k++) m += w[k]; m /= w.length; var s = 0; for (var k2 = 0; k2 < w.length; k2++) s += (w[k2] - m) * (w[k2] - m); return Math.sqrt(s / w.length); },
+  change: function (src, k) { k = k === undefined ? 1 : k; var a = __at(src, __i), b = __at(src, __i - k); return a === null || b === null ? null : a - b; },
+  rsi: function (src, len) {
+    __series("__up|" + src, function (j) { var a = __at(src, j), b = __at(src, j - 1); return a === null || b === null ? null : Math.max(a - b, 0); });
+    __series("__dn|" + src, function (j) { var a = __at(src, j), b = __at(src, j - 1); return a === null || b === null ? null : Math.max(b - a, 0); });
+    var u = __recursive("rma", "__up|" + src, len, 1 / len, __i), d = __recursive("rma", "__dn|" + src, len, 1 / len, __i);
+    if (u === null || d === null) return null;
+    return d === 0 ? (u === 0 ? 50 : 100) : 100 - 100 / (1 + u / d);
+  },
+  tr: function () { var h = __at("high", __i), l = __at("low", __i), pc = __at("close", __i - 1); if (h === null || l === null) return null; return pc === null ? h - l : Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)); },
+  atr: function (len) { __series("__tr", function (j) { var h = __at("high", j), l = __at("low", j), pc = __at("close", j - 1); if (h === null || l === null) return null; return pc === null ? h - l : Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)); }); return __recursive("rma", "__tr", len, 1 / len, __i); },
+  crossover: function (a, b) { var a0 = __at(a, __i), b0 = __at(b, __i), a1 = __at(a, __i - 1), b1 = __at(b, __i - 1); return a0 !== null && b0 !== null && a1 !== null && b1 !== null && a0 > b0 && a1 <= b1; },
+  crossunder: function (a, b) { var a0 = __at(a, __i), b0 = __at(b, __i), a1 = __at(a, __i - 1), b1 = __at(b, __i - 1); return a0 !== null && b0 !== null && a1 !== null && b1 !== null && a0 < b0 && a1 >= b1; },
+  barssince: function (name) { var a = __src(name); for (var j = __i; j >= 0; j--) { if (a[j]) return __i - j; } return null; }
+};
+// a helper's own derived series, filled for every bar up to the current one (pure in j)
+function __series(name, f) {
+  var a = __S[name];
+  if (!a) { a = __S[name] = []; a.__filled = -1; }
+  while (a.__filled < __i) { a.__filled += 1; a[a.__filled] = f(a.__filled); }
+}
+var __state = Object.create(null);
+function __run(IN) {
+  if (!__def) throw new Error("the script never called indicator({...})");
+  var bars = IN.bars, n = bars.length; __n = n;
+  var o = [], h = [], l = [], c = [], v = [], t = [], hl2 = [], hlc3 = [], ohlc4 = [];
+  for (var j = 0; j < n; j++) { var b = bars[j]; o[j] = b[0]; h[j] = b[1]; l[j] = b[2]; c[j] = b[3]; v[j] = b[4]; t[j] = b[5]; hl2[j] = (b[1] + b[2]) / 2; hlc3[j] = (b[1] + b[2] + b[3]) / 3; ohlc4[j] = (b[0] + b[1] + b[2] + b[3]) / 4; }
+  __S.open = o; __S.high = h; __S.low = l; __S.close = c; __S.volume = v; __S.time = t; __S.hl2 = hl2; __S.hlc3 = hlc3; __S.ohlc4 = ohlc4;
+  var keys = Object.keys(__def.outputs);
+  var out = {}; for (var k = 0; k < keys.length; k++) out[keys[k]] = new Array(n);
+  var inputs = Object.create(null);
+  var decl = __def.inputs || {};
+  for (var name in decl) inputs[name] = Object.prototype.hasOwnProperty.call(IN.inputs || {}, name) ? IN.inputs[name] : decl[name].default;
+  var data = IN.data || {};
+  var declaredData = Array.isArray(__def.data) ? __def.data : [];
+  var userSet = Object.create(null);
+  var bar = {
+    get index() { return __i; }, get count() { return n; },
+    get open() { return o[__i]; }, get high() { return h[__i]; }, get low() { return l[__i]; }, get close() { return c[__i]; },
+    get volume() { return v[__i]; }, get time() { return t[__i]; },
+    get isFirst() { return __i === 0; }, get isLast() { return __i === n - 1; },
+    input: inputs, state: __state, ta: __ta,
+    past: function (src, k) { return __at(src, __i - (k === undefined ? 1 : k)); },
+    set: function (name, value) {
+      if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error("bar.set needs a plain name");
+      if (__S[name] && !userSet[name]) throw new Error("'" + name + "' is a built-in series and cannot be set");
+      userSet[name] = true; if (!__S[name]) __S[name] = []; __S[name][__i] = typeof value === "boolean" ? (value ? 1 : 0) : __num(value);
+      return __S[name][__i];
+    },
+    data: function (id) {
+      if (declaredData.indexOf(id) < 0) throw new Error("bar.data('" + id + "') is not declared in the indicator's data list");
+      var col = data[id]; return col ? __num(col[__i]) : null;
+    }
+  };
+  for (__i = 0; __i < n; __i++) {
+    var r = __def.compute(bar);
+    if (r !== undefined && (r === null || typeof r !== "object")) throw new Error("compute(bar) must return an object of outputs (or nothing)");
+    for (var k2 = 0; k2 < keys.length; k2++) {
+      var val = r ? r[keys[k2]] : undefined;
+      out[keys[k2]][__i] = typeof val === "boolean" ? (val ? 1 : 0) : __num(val);
+    }
+  }
+  var meta = { name: String(__def.name || "Indicator"), pane: __def.pane === "price" ? "price" : "own", outputs: {}, inputs: decl, data: declaredData };
+  for (var k3 = 0; k3 < keys.length; k3++) { var od = __def.outputs[keys[k3]] || {}; meta.outputs[keys[k3]] = { type: String(od.type || "line"), label: od.label === undefined ? keys[k3] : String(od.label), color: od.color === undefined ? null : String(od.color), position: od.position === undefined ? null : String(od.position) }; }
+  return JSON.stringify({ meta: meta, columns: out });
+}
+`
