@@ -355,6 +355,10 @@ export default function WidgetHost({ widget, onRemove, onColorChange, onOptsChan
       }
       setWideHeader(head.clientWidth >= need)
     }
+    // ⭐ (2026-11-29, zero shifts: rig 46313061437) the FIRST fit is read here, in the layout effect, so the row is in the
+    // title row at the widget's first paint: left to the observer (its callback's update renders after the paint), the
+    // row painted in the body and moved up into the header, and the body jumped 36 px (a watchlist on every open)
+    check()
     const ro = new view.ResizeObserver(check)
     ro.observe(head)
     ro.observe(slotEl)
