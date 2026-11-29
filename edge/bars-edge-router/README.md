@@ -267,3 +267,23 @@ closed halves are keyed on the internal host (`bars-tail.internal`), so no zone 
 
 **Turn on (owner):** deploy bars-api (the tier params), then set the plain variable `TAIL_SPLIT=1` on the Worker.
 **Off:** `TAIL_SPLIT=0` (read on every request).
+
+## The tier origin secret (S1, 2026-11-29): who else reads bars-api
+
+bars-api's public Railway domain serves `/api/bars/*` and `/api/bars-history/*` UNGATED (the 2026-09-13 receipt in
+`api/bars_api_main.py`: a service gate there refused every member, because this Worker forwards member reads verbatim).
+Now this Worker adds `x-tier-origin-auth: <TIER_ORIGIN_SECRET>` (a Worker SECRET) to every tier fetch it makes (the
+routed path and the shared-tail entrypoint; never the web hedge, never a browser answer; a client's own copy of the
+header is stripped). bars-api (`api/services/tier_origin_gate.py`) classifies each data-route read `edge` / `service`
+(the PUSH_SECRET bearer the web pod's proxy already sends) / `unknown`:
+
+* `BARS_TIER_GATE` unset or `shadow` (default): counted, never refused. Read `GET /api/tier-gate/stats` on bars-api
+  with the service bearer: who the unknown callers are (route family, a 24-char user-agent prefix, via Cloudflare or
+  direct).
+* `enforce`: an unknown read is answered 401. FAILS OPEN (counted as `enforce-without-secret`) when bars-api has no
+  `TIER_ORIGIN_SECRET`, so a missing secret can never take the charts down.
+
+**Order (owner):** (1) generate one random value; set it as the Worker secret `TIER_ORIGIN_SECRET`
+(`npx wrangler@4.166.0 secret put TIER_ORIGIN_SECRET`) and as the bars-api variable of the same name; (2) deploy
+bars-api and the Worker; (3) watch `/api/tier-gate/stats` through a full market day: `unknown` should be zero or
+explained; (4) only then `BARS_TIER_GATE=enforce` on bars-api. Undo: `BARS_TIER_GATE=shadow` (or `off`).
