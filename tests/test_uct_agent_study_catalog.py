@@ -125,7 +125,7 @@ def test_every_dataset_conforms(ds_id):
     # gates resolve to known kinds / flags
     names = set(gw.registry().names())
     for g in s.gate:
-        assert (g.startswith("kind:") and g[5:] in names) or g == "scan" or g.startswith(("flag:", "envin:")), g
+        assert (g.startswith("kind:") and g[5:] in names) or g == "scan" or g.startswith(("flag:", "envin:", "enveq:")), g
     # the loader is a real callable, resolved by path only
     if s.loader:
         mod, _, attr = s.loader.rpartition(".")
@@ -726,9 +726,13 @@ def test_mutant_level_of_consulting_the_licensing_class_is_caught():
 
 
 # ── fundamental.pit: the SOURCE gate (AUDIT 11-29) ───────────────────────────────────────────────────────────────────
-# Its loader (series_adapters._fund_load) reads a LOCAL source only and refuses the production r2 read. Gated by
-# FUNDAMENTALS_PIT_ENABLED alone, a cloud-sourced server LISTED it as available while every read was refused. It now carries
-# the same source gate econ.series (ECON_SERVING_SOURCE) and market_cap.pit (MCAP_PIT_SOURCE) carry.
+# Its loader (series_adapters._fund_load) reads a LOCAL source only and refuses every other value of FUNDAMENTALS_PIT_SOURCE, as
+# fundamentals_pit.serving._mode() returns it: the RAW env value (unset = "r2"). Gated by FUNDAMENTALS_PIT_ENABLED alone, a
+# cloud-sourced server LISTED it as available while every read was refused. The gate is `enveq:` (the raw value, exactly), never
+# the case-folding `envin:`: "LOCAL" or " local" is refused by the loader, so it must be closed here too (AUDIT NO-GO 11-29).
+SOURCES = [None, "r2", "R2", "", "cloud", "db", "local", "LOCAL", " local", "local "]
+
+
 def _fund_pit_listed() -> bool:
     """catalog.describe's own view of the dataset (the list form is size-capped): `available` is what it is listed as."""
     out = catalog.describe(["fundamental.pit"])
@@ -743,31 +747,81 @@ def _fund_pit_refused() -> bool:
     return why == "UCT fundamentals isn't available for studies right now"
 
 
-@pytest.mark.parametrize("source", [None, "r2", "R2", "", "db", "local", "LOCAL", "cloud"])
-@pytest.mark.parametrize("enabled", [False, True])
-def test_fundamental_pit_is_available_only_on_a_local_source_with_its_flag(monkeypatch, source, enabled):
+class _ReachedTheRead(Exception):
+    """The loader got PAST its source check: it would now read (patched to raise — nothing is fetched or opened)."""
+
+
+def _loader_accepts_source(monkeypatch) -> bool:
+    """ASK the loader (series_adapters._fund_load) — never restate its rule: True when it does NOT refuse with
+    fundamentals_source_not_local. Its only IO past that check (serving.series_response) is patched to raise."""
+    from api.services.fundamentals_pit import serving as _F
+    from api.services.market_intel import series_adapters as sa
+
+    def _no_io(*_a, **_k):
+        raise _ReachedTheRead()
+    monkeypatch.setattr(_F, "series_response", _no_io)
+    try:
+        out = sa._fund_load({"symbol": "AAPL", "series_id": "x"})
+    except _ReachedTheRead:
+        return True
+    return out.get("reason") != "fundamentals_source_not_local"
+
+
+def _set(monkeypatch, source, enabled):
     if source is not None:
         monkeypatch.setenv("FUNDAMENTALS_PIT_SOURCE", source)
     if enabled:
         monkeypatch.setenv("FUNDAMENTALS_PIT_ENABLED", "1")
+
+
+@pytest.mark.parametrize("source", SOURCES)
+@pytest.mark.parametrize("enabled", [False, True])
+def test_fundamental_pit_availability_AGREES_with_its_loader(monkeypatch, source, enabled):
+    """The AGREEMENT: with the flag on, the catalog lists the dataset as available exactly when the loader does not refuse
+    its source; with the flag off, it is never available. Asked of the loader itself (above)."""
+    _set(monkeypatch, source, enabled)
     spec = catalog.registry().get("fundamental.pit")
-    assert "envin:FUNDAMENTALS_PIT_SOURCE=db|local" in spec.gate and "flag:FUNDAMENTALS_PIT_ENABLED" in spec.gate
-    want = enabled and (source or "").strip().lower() in ("db", "local")
+    accepts = _loader_accepts_source(monkeypatch)
+    assert catalog.available(spec) is (enabled and accepts), (source, enabled, accepts)
+    if enabled:
+        assert catalog.available(spec) is accepts
+
+
+@pytest.mark.parametrize("source", SOURCES)
+@pytest.mark.parametrize("enabled", [False, True])
+def test_fundamental_pit_is_available_only_on_a_local_source_with_its_flag(monkeypatch, source, enabled):
+    _set(monkeypatch, source, enabled)
+    spec = catalog.registry().get("fundamental.pit")
+    assert "enveq:FUNDAMENTALS_PIT_SOURCE=db|local" in spec.gate and "flag:FUNDAMENTALS_PIT_ENABLED" in spec.gate
+    # exactly "db" or "local" (raw): "LOCAL", " local", "local " are refused by the loader, so unavailable
+    want = enabled and source in ("db", "local")
     assert catalog.available(spec) is want
     assert _fund_pit_listed() is want
     assert _fund_pit_refused() is (not want)
 
 
 def test_fundamental_pit_without_its_source_gate_would_be_listed_on_r2_mutant(monkeypatch):
-    """The mutant (the gate this test file pins, dropped): on the production r2 source with the flag on, it reads as
-    AVAILABLE — the listed-but-every-read-refused state the gate exists to prevent. The real spec is not."""
+    """Mutant 1 (the source gate dropped): on the production r2 source with the flag on it reads as AVAILABLE while the
+    loader refuses — the listed-but-every-read-refused state the gate exists to prevent. The real spec is not."""
     import dataclasses
-    monkeypatch.setenv("FUNDAMENTALS_PIT_SOURCE", "r2")
-    monkeypatch.setenv("FUNDAMENTALS_PIT_ENABLED", "1")
+    _set(monkeypatch, "r2", True)
     spec = catalog.registry().get("fundamental.pit")
-    mutant = dataclasses.replace(spec, gate=tuple(g for g in spec.gate if not g.startswith("envin:FUNDAMENTALS_PIT_SOURCE")))
+    mutant = dataclasses.replace(spec, gate=tuple(g for g in spec.gate if not g.startswith("enveq:FUNDAMENTALS_PIT_SOURCE")))
     assert catalog.available(mutant) is True
     assert catalog.available(spec) is False
-    from api.services.market_intel import series_adapters as sa
-    # and the loader indeed refuses that source (the reason the gate must hold): never fetched
-    assert sa._fund_load({"symbol": "AAPL", "series_id": "x"})["reason"] == "fundamentals_source_not_local"
+    assert _loader_accepts_source(monkeypatch) is False
+
+
+@pytest.mark.parametrize("source", ["LOCAL", " local", "local "])
+def test_the_case_folding_envin_gate_would_disagree_with_the_loader_mutant(monkeypatch, source):
+    """Mutant 2 (back to the case-folding `envin:` of e9ed09deae): on "LOCAL" / " local" / "local " with the flag on it reads
+    as AVAILABLE while the loader refuses that source — the AGREEMENT above fails on it. The real (`enveq:`) spec agrees."""
+    import dataclasses
+    _set(monkeypatch, source, True)
+    spec = catalog.registry().get("fundamental.pit")
+    mutant = dataclasses.replace(spec, gate=tuple(g.replace("enveq:", "envin:", 1) if g.startswith("enveq:FUNDAMENTALS_PIT_SOURCE") else g
+                                                  for g in spec.gate))
+    accepts = _loader_accepts_source(monkeypatch)
+    assert accepts is False
+    assert catalog.available(mutant) is True            # the mutant lists what the loader refuses
+    assert catalog.available(spec) is accepts            # the real gate agrees

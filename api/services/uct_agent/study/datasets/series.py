@@ -100,8 +100,9 @@ def register(reg) -> None:
         freshness={"md1": "periodic", "basis": "final"},
         source=("sec_edgar", "fundamentals"), member_source_name="UCT fundamentals",
         # the loader reads a LOCAL source only (series_adapters._fund_load refuses the production r2 read): without this gate the
-        # dataset would be LISTED in prod while every read is refused (AUDIT 11-29; the same gate econ.series / market_cap.pit carry)
-        gate=("flag:FUNDAMENTALS_PIT_ENABLED", "envin:FUNDAMENTALS_PIT_SOURCE=db|local"),
+        # dataset would be LISTED in prod while every read is refused (AUDIT 11-29). `enveq:`, not `envin:`: the loader compares the
+        # RAW env value (serving._mode()), so the gate must too — "LOCAL" or " local" is refused there, so it is closed here
+        gate=("flag:FUNDAMENTALS_PIT_ENABLED", "enveq:FUNDAMENTALS_PIT_SOURCE=db|local"),
         loader="api.services.market_intel.series_adapters.load",
         ops=frozenset({"read", "values_at", "compare"}),
         inventory_rows=(21,), derived_from="api.services.fundamentals_pit.catalog.V1"))
