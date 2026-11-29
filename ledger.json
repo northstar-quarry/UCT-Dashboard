@@ -19287,6 +19287,41 @@
     "MOG-A",
     "SARO"
    ]
+  },
+  {
+   "id": "cloud/46297466021-1/ACT-open-m1",
+   "at": "2026-11-29T18:53:04+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CBRL",
+    "KNSA",
+    "SON",
+    "IBP",
+    "IFS",
+    "SMPL",
+    "OPK",
+    "INDB",
+    "AAOI",
+    "WSBC",
+    "SAIC",
+    "HPP",
+    "AVO"
+   ],
+   "reused": [
+    "CBRL",
+    "KNSA",
+    "SON",
+    "IBP",
+    "IFS",
+    "SMPL",
+    "OPK",
+    "INDB",
+    "AAOI",
+    "WSBC",
+    "SAIC",
+    "HPP",
+    "AVO"
+   ]
   }
  ]
 }
