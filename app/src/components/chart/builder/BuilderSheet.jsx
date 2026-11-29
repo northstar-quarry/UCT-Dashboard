@@ -80,6 +80,7 @@ import { useCreateIndicatorAccess } from './studio/createIndicatorFlag'
 import Sheet from '../../mobile/Sheet'
 import ChoiceMenu from '../ChoiceMenu'
 import UIcon from '../../ui/UIcon'
+import { RecheckBadge, RecheckNotice } from './RecheckNotice'
 import { PORTAL_POPUP_ATTR } from '../ColorPicker'
 import { MARKER_SHAPES, MARKER_POSITIONS } from '../engine/defSchema'
 import { lexPine } from '../engine/ast/pine'
@@ -105,7 +106,7 @@ import * as engineRegistry from '../engine/nativeRegistry'
 import { validateUserDefinitions, installUserDefinitions } from '../engine/nativeRegistry'
 import { addInstance } from '../engine/instanceControls'
 import {
-  useUserDefinitions, saveUserDefinition, deleteUserDefinition, recordStatusHeadline,
+  useUserDefinitions, saveUserDefinition, deleteUserDefinition, recordStatusHeadline, dismissRecheck,
 } from '../../../hooks/useUserDefinitions'
 import FormulaField, { evaluateFormula, canSaveFormula, SHEET } from './FormulaField'
 import { manifestFromPlacements } from './pineParamManifest'
@@ -2673,6 +2674,8 @@ export default function BuilderSheet({
                         <span className={styles.listBar} aria-hidden="true"
                           style={typeof bar === 'string' ? { background: bar } : undefined} />
                         <span className={styles.listName}>{rowName}</span>
+                        {/* H8 — the nightly re-check found values that moved (`RecheckNotice.jsx`) */}
+                        <RecheckBadge recheck={row.recheck} />
                         {/* ⭐ P1 HARDENING — a runtime document's source is a whole script, not a formula line */}
                         <span className={styles.listSource}>{row.definition?.compute?.kind === 'runtime'
                           ? 'Script drawn bar by bar' : row.definition?.compute?.source}</span>
@@ -2729,6 +2732,15 @@ export default function BuilderSheet({
               <p className={styles.pickerNote} role="status" data-testid="repaint-label-notice">
                 {withoutGuardIds(notice.sentence)}
               </p>
+            ) : null
+          })()}
+
+          {/* H8 — the nightly re-check's answer for the open definition: values that moved (bars, old vs new,
+              why) with a dismiss, or why the server could not re-check it. */}
+          {editing && (() => {
+            const openRow = (Array.isArray(rows) ? rows : []).find((r) => r && r.def_id === editing.defId)
+            return openRow ? (
+              <RecheckNotice recheck={openRow.recheck} onDismiss={() => { dismissRecheck(openRow.def_id) }} />
             ) : null
           })()}
 

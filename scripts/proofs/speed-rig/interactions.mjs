@@ -24,7 +24,7 @@
 // paint-probe.js's paint stamps. The sampler copies no series per frame (the indicator pass reads its new series until
 // it is found: that read is in its timings, and says so).
 
-export const ACT_KINDS = new Set(['pan', 'wheel', 'hover', 'ind', 'ext', 'range', 'search', 'wlswitch', 'layout', 'resize', 'bg', 'open', 'popup', 'live'])
+export const ACT_KINDS = new Set(['pan', 'wheel', 'hover', 'ind', 'ext', 'range', 'search', 'wlswitch', 'layout', 'resize', 'bg', 'open', 'reopen', 'popup', 'live'])
 
 // ── page side (serialised with Function.prototype.toString: each is self-contained) ───────────────────────────────────
 function actLib(armed = false, armHover = false) {
@@ -277,6 +277,20 @@ function extraModal() {
 function openProbe() {
   if (window.top !== window || window.__openProbe) return
   const O = (window.__openProbe = { frames: [], done: false, painted: {} })
+  // (2026-11-29, ACT-reopen) every layout shift of the document, and whether a CHART pane moved in it (a source node inside
+  // a chart widget): the repeat open's "no layout jump" read, beside the frames' own VISIBLE_CHANGE
+  O.shifts = []
+  try {
+    new PerformanceObserver((l) => {
+      for (const e of l.getEntries()) {
+        if (O.shifts.length >= 300 || e.hadRecentInput) continue
+        const chart = (e.sources || []).some((src) => { const n = src.node; const el = n && (n.nodeType === 1 ? n : n.parentElement); const w = el && el.closest && el.closest('[data-widget-id]'); return !!(w && (w.querySelector('canvas') || /chart/i.test(w.getAttribute('data-widget-type') || ''))) })
+        // which elements moved (class or tag, and the rect change): what to fix at the source
+        const who = (e.sources || []).slice(0, 4).map((src) => { const n = src.node; const el = n && (n.nodeType === 1 ? n : n.parentElement); const p = src.previousRect; const q = src.currentRect; return { el: el ? `${el.tagName.toLowerCase()}.${String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className || '').split(' ')[0].slice(0, 40)}` : null, d: p && q ? [Math.round(q.x - p.x), Math.round(q.y - p.y), Math.round(q.width - p.width), Math.round(q.height - p.height)] : null } })
+        O.shifts.push({ t: Math.round(e.startTime), v: Math.round(e.value * 10000) / 10000, chart, who })
+      }
+    }).observe({ type: 'layout-shift', buffered: true })
+  } catch (e) { /* no layout-shift entries */ }
   const tn = (t) => (t == null ? null : typeof t === 'number' ? t : typeof t === 'string' ? Date.parse(t) / 1000 : t.year ? Date.UTC(t.year, t.month - 1, t.day) / 1000 : null)
   const readChart = (h) => {
     const o = {}
@@ -378,15 +392,15 @@ export async function runActs(ctx) {
     'renderer.scheduler', 'disabled-by-default-input', 'disabled-by-default-latencyInfo',
     ...(arg('act-trace-stacks', '') === '1' ? ['disabled-by-default-devtools.timeline.stack'] : [])]
   let traceSink = null
-  const traceStart = async () => {
+  const traceStart = async (cats = TRACE_CATS) => {
     if (!traceSink) {
       traceSink = { on: false, events: [], done: null }
       c.on((m) => { if (!traceSink.on) return; if (m.method === 'Tracing.dataCollected') { for (const e of m.params.value) traceSink.events.push(e) } else if (m.method === 'Tracing.tracingComplete') { traceSink.on = false; if (traceSink.done) traceSink.done() } })
     }
     traceSink.events = []; traceSink.on = true; traceSink.done = null
-    await c.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible', includedCategories: TRACE_CATS } })
+    await c.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible', includedCategories: cats } })
     await sleep(50)
-    return run(`(()=>{const t=performance.now();performance.mark('__actAlign');return t})()`)
+    return run(`(()=>{const t=performance.now();performance.mark('__actAlign');return t})()`).catch(() => null)
   }
   const traceStop = async (i) => {
     const fin = new Promise((r) => { traceSink.done = r })
@@ -740,6 +754,67 @@ export async function runActs(ctx) {
       await c.send('Page.reload', {})
       await sleep(1500)
       await take(`warm ${r + 1}`)
+    }
+  } else if (kind === 'reopen') {
+    // ⭐ (2026-11-29) THE REPEAT VISIT: the first document (this profile's cold /charts), then --reopen-n NEW documents of
+    // /charts in the SAME profile (about:blank in between: no bfcache, no reload; the HTTP cache, localStorage, IndexedDB and
+    // the device store are kept): what a member returning on the same device opens. Each document is probed from its start
+    // (open probe frames, layout shifts with the chart pane flagged) with the page's own marks (first chart paint, and the
+    // repeat-open marks when the product makes them) and its board-snapshot diagnostics (window.__uctBoardSnapshot).
+    // ⛔ --reopen-wrong-member=1 (needs BENCH_EMAIL_2): LAST, the same profile is signed out and signed in as ANOTHER bench
+    // member, and /charts opened: the record must say the first member's board was never rendered (graded WRONG_MEMBER
+    // otherwise); then the first member signs back in, so the run's own end checks read the first member's account.
+    const take = async (label, extra = {}) => {
+      for (let k = 0; k < 120; k++) { if (await run('!!(window.__openProbe && window.__openProbe.done)').catch(() => false)) break; await sleep(500) }
+      const o = await run(`(()=>{const O=window.__openProbe;const r=(x)=>x==null?null:Math.round(x*10)/10;const res=performance.getEntriesByType('resource').filter(e=>e.startTime<6000).map(e=>({u:e.name.replace(location.origin,'').slice(0,120),it:e.initiatorType,s:r(e.startTime),rsE:r(e.responseEnd),tx:e.transferSize,dec:e.decodedBodySize}));const nav0=performance.getEntriesByType('navigation')[0];const navT=nav0?{rsE:r(nav0.responseEnd),di:r(nav0.domInteractive),dcl:r(nav0.domContentLoadedEventStart),dclEnd:r(nav0.domContentLoadedEventEnd)}:null;const nav=performance.getEntriesByType('navigation')[0];const marks=performance.getEntriesByType('mark').filter(m=>/^uct:/.test(m.name)).map(m=>({n:m.name,t:Math.round(m.startTime)}));let snap=null;try{snap=window.__uctBoardSnapshot?JSON.parse(JSON.stringify(window.__uctBoardSnapshot)):null}catch(e){snap='unreadable'}return O?{frames:O.frames,done:O.done,shifts:O.shifts||[],marks,snapshot:snap,res,navT,nav:nav?{type:nav.type,domContentLoaded:Math.round(nav.domContentLoadedEventEnd),load:Math.round(nav.loadEventEnd),transfer:nav.transferSize}:null}:null})()`)
+      acts.push({ i: ai++, kind, sub: label, from: 0, expect: ctx.chartCount, ...extra, ...(o || { frames: [] }) })
+      flush()
+    }
+    // --reopen-settle=gc (2026-11-29, the 812 ms CommitNavigation of a repeat document): on about:blank, wait and force a
+    // full GC before the next /charts, so the previous /charts document's teardown is paid THERE: a commit that is then
+    // fast was the old document's teardown (a new tab's renderer would not pay it), one that stays slow is the new one's
+    const SETTLE = arg('reopen-settle', '')
+    const openCharts = async () => {
+      await c.send('Page.navigate', { url: 'about:blank' })
+      await sleep(800)
+      if (SETTLE === 'gc') { await sleep(5000); try { await c.send('HeapProfiler.collectGarbage') } catch { /* none */ } await sleep(1000) }
+      await c.send('Page.navigate', { url: `${ctx.base}/charts` })
+      await sleep(1500)
+    }
+    await take('cold')
+    const n = Number(arg('reopen-n', '3'))
+    // --reopen-trace=1: a Chromium trace of the FIRST repeat document's boot (tasks, network, V8 samples, marks), beside the
+    // record as <out>.actreopen1.trace.json: what a repeat open does before DOMContentLoaded
+    const BOOT_CATS = ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'toplevel', 'v8.execute', 'blink.user_timing',
+      'loading', 'disabled-by-default-v8.cpu_profiler', 'scheduler', 'v8', 'v8.gc', 'disabled-by-default-v8.gc', 'navigation', 'blink.lifecycle']
+    for (let r = 0; r < n; r++) {
+      await sleep(Number(arg('reopen-gap-ms', '4000')))   // the copies the first document wrote (debounced, at idle) are in
+      const traced = r === 0 && arg('reopen-trace', '') === '1'
+      if (traced) await traceStart(BOOT_CATS)
+      await openCharts()
+      await take(`repeat ${r + 1}`)
+      if (traced) await traceStop('reopen1')
+    }
+    const altEmail = process.env.BENCH_EMAIL_2
+    const altPass = process.env.BENCH_PASSWORD_2
+    if (arg('reopen-wrong-member', '') === '1') {
+      if (!altEmail || !altPass || altEmail === process.env.BENCH_EMAIL) {
+        acts.push({ i: ai++, kind, sub: 'wrong member', from: 0, expect: ctx.chartCount, frames: [], skipped: 'no second bench member (BENCH_EMAIL_2)' })
+        flush()
+      } else {
+        const login = async (email, password) => run(`fetch('/api/auth/login',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:${JSON.stringify(JSON.stringify({ email, password }))}}).then(r=>r.status)`)
+        const firstUser = await run(`fetch('/api/auth/me',{credentials:'include'}).then(r=>r.json()).then(j=>j&&j.user?String(j.user.id):null).catch(()=>null)`)
+        await run(`fetch('/api/auth/logout',{method:'POST',credentials:'include'}).then(r=>r.status)`)
+        const st = await login(altEmail, altPass)
+        if (st !== 200) throw new Error(`wrong-member step: the second bench member's sign-in answered ${st}`)
+        const secondUser = await run(`fetch('/api/auth/me',{credentials:'include'}).then(r=>r.json()).then(j=>j&&j.user?String(j.user.id):null).catch(()=>null)`)
+        await openCharts()
+        await take('wrong member', { firstUser, secondUser })
+        await run(`fetch('/api/auth/logout',{method:'POST',credentials:'include'}).then(r=>r.status)`)
+        const back = await login(process.env.BENCH_EMAIL, process.env.BENCH_PASSWORD)
+        if (back !== 200) throw new Error(`wrong-member step: the first member's sign-in back answered ${back}`)
+        await openCharts()
+      }
     }
   } else if (kind === 'popup') {
     await run(`window.__act.start(${JSON.stringify({ allIds: true })})`)

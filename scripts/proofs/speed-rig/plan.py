@@ -125,6 +125,11 @@ ACT_PASSES = [
     ("resize-D", ["--tf=D", "--pattern=resize", "--act-n=5", "--act-fit=1"], 13, 0, False),
     ("bg-D5", ["--tf=D", "--tf2=5", "--pattern=bg", "--bg-ms=30000,180000"], 13, 0, True),
     ("open-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=open", "--open-reloads=2"], 13, 0, False),
+    # (2026-11-29) the repeat visit: the cold document, then 3 new /charts documents in the same profile, then (where a
+    # second bench member exists) the same profile signed in as another member (interactions.mjs kind 'reopen')
+    ("reopen-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=reopen", "--reopen-n=3", "--reopen-wrong-member=1", "--reopen-trace=1"], 13, 0, True),
+    # the same, the previous document's teardown paid on about:blank first (a forced GC): the new-tab-like repeat
+    ("reopen-gc-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=reopen", "--reopen-n=3", "--reopen-trace=1", "--reopen-settle=gc"], 13, 0, True),
     # (2026-11-29) the boot-garbage budget: the same opens, every allocated byte summed (grade_acts OPEN_ALLOC_MB); untimed
     ("openalloc-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=open", "--open-reloads=2", "--open-alloc=1"], 13, 0, False),
     ("popup", ["--tf=D", "--pattern=popup", "--act-n=4"], 13, 0, False),
@@ -388,7 +393,7 @@ def self_check() -> None:
     acts = [p for p in allp if p["name"].startswith("ACT-")]
     assert len(acts) == len(ACT_PASSES) and all(any(a.startswith("--pattern=") for a in p["args"]) for p in acts)
     assert not any(re.search("^COV-", p["name"]) for p in acts)
-    known = {"pan", "wheel", "hover", "ind", "ext", "range", "search", "wlswitch", "layout", "resize", "bg", "open", "popup", "live"}
+    known = {"pan", "wheel", "hover", "ind", "ext", "range", "search", "wlswitch", "layout", "resize", "bg", "open", "reopen", "popup", "live"}
     assert {next(a.split("=", 1)[1] for a in p["args"] if a.startswith("--pattern=")) for p in acts} == known, "a pattern without a pass or a pass without a pattern"
     names = [n for n in names if n.startswith("COV-")]   # the sweep checks below are the switch passes' own (475 tickers)
     led = L.empty()

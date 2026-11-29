@@ -1034,7 +1034,7 @@ try {
   // (interactions.mjs, 2026-11-28) the new categories' document-start probes: the paint probe stamps every chart widget
   // (layout, popup), the first open is sampled from the navigation's start (open), every stream message is stamped (live)
   if (UPDOWN === 'layout' || UPDOWN === 'popup') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: PAINT_ALL_JS })
-  if (UPDOWN === 'open') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: OPEN_PROBE_JS })
+  if (UPDOWN === 'open' || UPDOWN === 'reopen') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: OPEN_PROBE_JS })
   if (UPDOWN === 'live') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: LIVE_HOOK_JS })
   // THE PRESENTATION STAMP: every chart paint (lightweight-charts' rAF draw) and when its frame was presented
   if (PIXELS) await c.send('Page.addScriptToEvaluateOnNewDocument', { source: readFileSync(new URL('./paint-probe.js', import.meta.url), 'utf8') })
