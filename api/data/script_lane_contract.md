@@ -43,6 +43,7 @@ finite number is treated as `null`. Return only the declared keys.
 
 - `bar.open`, `bar.high`, `bar.low`, `bar.close`, `bar.volume`, `bar.time` (ms since 1970, UTC), `bar.index` (0 is the
   oldest loaded bar), `bar.count`, `bar.isFirst`, `bar.isLast`.
+- `bar.session`: the bar's NEW YORK trading session, never the UTC date: `day` ("2026-11-27"), `minute` (minutes after New York midnight; 570 is 09:30, 960 is 16:00; `null` on a daily or longer chart), `weekday` (0 is Sunday), `regular` (inside 09:30 to 16:00 on a weekday; always `true` on a daily chart) and `isNew` (the first bar of its day). Split, count and compare sessions with `bar.session.day` and `isNew`, and "the same time of day" with `minute`; never with `bar.time` arithmetic.
 - `bar.input.<key>`: the member's setting (its `default` unless changed).
 - `bar.past(source, k = 1)`: the value of a series `k` bars ago, or `null` before the history starts.
 - `bar.set(name, value)`: records `value` as this bar's value of a series called `name` (letters, digits, `_`), so the
