@@ -16,8 +16,8 @@ import { buildTerminalPageHost, useTerminalAgentHost } from '../pages/terminal/t
 registerBuiltins()
 const NAMES = ['terminal.board', 'terminal.runCommand', 'terminal.buildBoard', 'terminal.setPanelView']
 
-function world() {
-  const st = { layout: normalizeLayout(setCount(defaultLayout(), 4)), groups: { A: 'SPY', B: 'QQQ' }, writable: true, saves: [] }
+function world(count = 4) {
+  const st = { layout: normalizeLayout(setCount(defaultLayout(), count)), groups: { A: 'SPY', B: 'QQQ' }, writable: true, saves: [] }
   const host = buildTerminalPageHost({
     read: () => ({ layout: st.layout, syms: channelSyms(st.layout, st.groups), writable: st.writable, auth: {} }),
     save: (l) => { st.saves.push(serializeLayout(l)); st.layout = normalizeLayout(l); return true },
@@ -126,6 +126,39 @@ describe('writes: through the host\'s one door, receipted, and undone byte for b
     expect(plan.ok).toBe(false)
     expect(plan.refusals[0].reason).toMatch(/read-only/)
     expect(st.saves).toEqual([])
+  })
+})
+
+describe('AUDIT #3108 (a): a write that names no panel is asked back on a board of several, never put in the focused one', () => {
+  it('two panels + "show AMD dark pool" (runCommand, panel null) → asks which, listing the panels; 0 changes', async () => {
+    const { st, host } = world(2)
+    const before = serializeLayout(st.layout)
+    const groups = { ...st.groups }
+    const { plan, res } = await run(host, [{ action: 'terminal.runCommand', target: 'terminalBoard', args: { command: 'AMD DP', panel: null } }])
+    expect(plan.ok).toBe(false)
+    expect(res).toBeUndefined()
+    expect(plan.refusals[0].reason).toMatch(/^Which panel should AMD DP go in\? This board shows 2 panels \(1 \S.*, 2 \S.*\)/)
+    expect(plan.refusals[0].reason).toMatch(/nothing was changed/)
+    expect(st.saves).toEqual([])
+    expect(serializeLayout(st.layout)).toBe(before)
+    expect(st.groups).toEqual(groups)
+  })
+  it('setPanelView with no panel on a board of several asks too; 0 changes', async () => {
+    const { st, host } = world(2)
+    const { plan } = await run(host, [{ action: 'terminal.setPanelView', target: 'terminalBoard', args: { panel: null, sort: null, direction: null, hide: null, show: null, reset: true } }])
+    expect(plan.ok).toBe(false)
+    expect(plan.refusals[0].reason).toMatch(/^Which panel should change\?/)
+    expect(st.saves).toEqual([])
+  })
+  it('a board of exactly ONE panel has one place to put it: it runs there, with a receipt and Undo', async () => {
+    const { st, host } = world(1)
+    const before = serializeLayout(st.layout)
+    const { plan, res } = await run(host, [{ action: 'terminal.runCommand', target: 'terminalBoard', args: { command: 'AMD DP', panel: null } }])
+    expect(plan.ok).toBe(true)
+    expect(res.ok).toBe(true)
+    expect(st.layout.panels[0].code).toBe('DP')
+    await undoEntry(host, res.undo)
+    expect(serializeLayout(st.layout)).toBe(before)
   })
 })
 
