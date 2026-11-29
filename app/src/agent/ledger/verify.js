@@ -25,7 +25,7 @@
 // Content-free: every fact that reaches the row is an enum, a boolean or a step id (annotate's own rules); aspect VALUES
 // stay inside this module for the length of one row and are dropped at verify.
 
-import { registerVerifier, ledgerFor, peekRow } from './ledger'
+import { registerVerifier, ledgerFor } from './ledger'
 import { STEP_TAG } from './types'
 import { getTargetKind } from '../capabilities'
 import { READERS, effectOf, brokenAspects, overlaps } from './verifyReaders'
@@ -281,8 +281,11 @@ function verify(row, host, self) {
   const landings = b?.landings || []
   const run = () => {
     const t0 = now()
-    const vs = verifyRow(row.mode === 'on' ? (peekRow() || row) : row, host, landings)
-    enforce(row, vs, self)
+    // the row the ledger settled for THIS caller at verify() (its owner's slot); nothing records during the one-frame wait
+    // under `on`, and the default slot is never read (rev 6 owners). Enforce only while it is still the caller's open row.
+    const vs = verifyRow(row, host, landings)
+    const stillMine = !self || typeof self.rowId !== 'function' || self.rowId() === row.id
+    if (stillMine) enforce(row, vs, self)
     count(row, vs, landings)
     if (census.rowUs.length < 20000) census.rowUs.push((b?.us || 0) + Math.round((now() - t0) * 1000))
     lastRun = { row: row.id, vs: vs.map(v => ({ ...v })), landings: landings.map(l => ({ kind: l.kind, checked: !!READERS[l.kind] && !!l.effect, aspects: Object.keys(l.effect || {}), strays: l.strays })) }
@@ -293,8 +296,10 @@ function verify(row, host, self) {
   return run()
 }
 
-// a late save / chart fault after the row closed (ledger.late forwards it; what this returns is recorded on that row)
-function late(row, event) {
+// a late save / chart fault after the row closed (ledger.late forwards it; what this returns is recorded on that row).
+// `self` (the caller's view) is taken for the contract; late() reads NO ledger state — it is pure over the closed row it is
+// handed, so it can never read or write another owner's slot
+function late(row, event, self) {     // eslint-disable-line no-unused-vars
   const out = []
   for (const s of row?.steps || []) {
     if (!s.verify) continue
