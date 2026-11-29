@@ -75,9 +75,11 @@ function bufferOf(rowId) {
  * recorded on the follow-up's own step — so the landing is that step's too.
  */
 function stepsOfOps(rowId, ops, led) {
-  const c = safe(() => (led || L()).current(), null)
-  if (c) return [c]
+  // (V2) the step the loop entered AND the step(s) the landed ops were tagged with in this row: a follow-up that runs a
+  // step-plan op under its own step is that step's work and the op's own step's. One landing either way (counted once)
   const out = []
+  const c = safe(() => (led || L()).current(), null)
+  if (c) out.push(c)
   for (const op of ops || []) {
     const t = op && typeof op === 'object' ? op[STEP_TAG] : null
     if (t && t.row === rowId && !out.includes(t.step)) out.push(t.step)
@@ -280,6 +282,7 @@ export function verifyRow(row, host, landings) {
     if ([...want].some(r => !hit.has(r))) v.inPlace = false
   }
   const out = []
+  const parts = []
   for (const step of row?.steps || []) {
     // only a step the row CLAIMS as done is verified: a refused / failed one (a plan that compensated what it had landed)
     // is already said as not done, and its landings were taken back by design
@@ -293,6 +296,7 @@ export function verifyRow(row, host, landings) {
       out.push({ step: step.id, checked: false, inPlace: true, onTarget: true, saved: 'no' })
       continue
     }
+    if (!v && row.steps.some(s => s.parent === step.id)) { parts.push(step); continue }      // (V3) judged by its parts, below
     if (!v) {
       // recorded as applied, but nothing landed through commitPlan for it: nothing on the board to re-read → a mismatch
       out.push({ step: step.id, checked: true, inPlace: false, onTarget: true, saved: savedOf(step), noLanding: true })
@@ -302,15 +306,40 @@ export function verifyRow(row, host, landings) {
     out.push({ step: step.id, checked: v.checked, inPlace: v.checked ? v.inPlace && !v.supersededBy : true, onTarget: v.onTarget, saved: savedOf(step),
       ...(superseded ? { supersededBy: v.supersededBy } : {}) })
   }
+  // (V3, AUDIT 11-29) a step recorded applied with NO landing of its own but with parts (its follow-ups ran its ops) is
+  // VERIFIED only if ALL its parts are verified: a part that is not in place / off target makes it a mismatch; a part with
+  // no verification (not done, nothing re-read) or not checked makes it not verified — never "verified" on some of them.
+  // Deepest first, so a part that is itself a parent is decided before its parent reads it
+  const RANKS = { yes: 0, unknown: 1, no: 2 }
+  const depth = (s) => { let d = 0; for (let p = s; p?.parent; p = row.steps.find(x => x.id === p.parent)) d += 1; return d }
+  for (const step of parts.sort((a, b) => depth(b) - depth(a))) {
+    const kids = row.steps.filter(s => s.parent === step.id)
+    const vk = kids.map(k => out.find(v => v.step === k.id) || null)
+    const saved = [savedOf(step), ...vk.filter(Boolean).map(v => v.saved)].reduce((w, s) => (RANKS[s] > RANKS[w] ? s : w), 'yes')
+    if (vk.some(v => v && isMismatch(v))) {
+      out.push({ step: step.id, checked: true, inPlace: vk.every(v => !v || !isMismatch(v) || v.inPlace), onTarget: vk.every(v => !v || v.onTarget), saved })
+    } else if (vk.every(v => v && v.checked)) {
+      out.push({ step: step.id, checked: true, inPlace: true, onTarget: true, saved })
+    } else {
+      out.push({ step: step.id, checked: false, inPlace: true, onTarget: true, saved })
+    }
+  }
   // (IC-5) a parent step with no landing of its own (its children ran: one follow-up per chart) is what its children are:
   // checked if any is, in place / on target only if all are, saved the worst of theirs
-  const RANKS = { yes: 0, unknown: 1, no: 2 }
   for (const step of row?.steps || []) {
     if (step.outcome?.outcome !== 'done' || out.some(v => v.step === step.id)) continue
     const kids = out.filter(v => (row.steps.find(s => s.id === v.step) || {}).parent === step.id)
     if (!kids.length) continue
     const saved = kids.reduce((w, v) => (RANKS[v.saved] > RANKS[w] ? v.saved : w), 'yes')
     out.push({ step: step.id, checked: kids.some(v => v.checked), inPlace: kids.every(v => v.inPlace || !!v.supersededBy || !v.checked), onTarget: kids.every(v => v.onTarget), saved })
+  }
+  // (V2) a step whose outcome is its parts' (no record of its own) can now hold a landing of its own (its op's tag): what is
+  // SAVED of it is still its parts' — the worst of theirs, as IC-5 says, never "unknown" for want of its own record
+  for (const v of out) {
+    const st = stepById.get(v.step)
+    if ((st?.outcome?.kinds || []).length) continue
+    const kids = out.filter(x => stepById.get(x.step)?.parent === v.step)
+    if (kids.length) v.saved = kids.reduce((w, x) => (RANKS[x.saved] > RANKS[w] ? x.saved : w), 'yes')
   }
   return out
 }
