@@ -1,6 +1,6 @@
 // app/src/components/StockChart.jsx — TradingView Lightweight Charts v5 wrapper
 // Optimized: chart instance reuse, O(n) HVC, memoized data transforms
-import { anchorHistoryDone } from './chart/anchorHistory'
+import { anchorHistoryDone, anchorEarliestNote } from './chart/anchorHistory'
 import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
 import { recordPaint, PaintMemberContext, noteMemberView } from './chart/paintLog'
@@ -20580,9 +20580,10 @@ function StockChartBody({
       data-bar-tail={typeof _renderedTailT === 'number' ? _renderedTailT : undefined}
       data-live-badge={liveBadge}>
       {anchorEarliest && filteredBars?.length > 0 && (_anchorHistoryDone ? (
-        // (owner, 2026-11-27) the date box went to a date this symbol has no bar at: say so, and which bars are shown
+        // (owner, 2026-11-27) the date box went to a date this symbol has no bar at: say so, and which bars are shown.
+        // (owner rule 2026-11-29) intraday: "oldest bars loaded", never "showing the earliest" (not provable: anchorEarliestNote)
         <div className={styles.replayBadge} role="status" data-view-date-note="">
-          {`No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}: showing the earliest, ${_mdy(filteredBars[0].t)}`}
+          {anchorEarliestNote({ tf: tfWatermarkLabel(resolvedTf), date: _mdy(anchorDate), first: _mdy(filteredBars[0].t), intraday: !!isIntraday })}
         </div>
       ) : (
         // (review of #2947, M2) its history is still loading: the earliest bars HELD are not the earliest it has

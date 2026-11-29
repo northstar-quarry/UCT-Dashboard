@@ -926,8 +926,8 @@ describe('W14 — review of #2986 round 4: a chart joining a warm (F-E), an unkn
 
 // ⭐ (owner rule 2026-11-29; cloud dated A/B 46209241352 COV-date-15-arrows: every 15m chart sent to 1/3/2006 showed "No 15m
 // bars ... at this date" while its series holds years of 15m bars) A DATE BEFORE THE SERIES' FIRST BAR READS ITS EARLIEST
-// BARS, from the lake: the series' first `bars` bars, oldest first, so the chart frames them with its "showing the earliest"
-// note (StockChart anchorEarliest), as D/W/M do. A series the lake does not hold at all stays the origin's.
+// BARS, from the lake: the series' first `bars` bars, oldest first, so the chart frames them with its note (StockChart
+// anchorEarliest: "oldest bars loaded" on intraday, not proven the listing start), as D/W/M do. A series the lake does not hold at all stays the origin's.
 describe('W6 — a date before the series\' first bar: its EARLIEST bars, from the lake', () => {
   const YOUNG = { YNG: { 15: makeSeries(11, 15, '2006-02-01', '2006-12-29') } }
   it('lands the first bars of the series (oldest first, the asked count), no /api/bars', async () => {

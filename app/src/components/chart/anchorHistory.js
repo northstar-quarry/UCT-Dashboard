@@ -28,3 +28,21 @@ export function anchorHistoryDone({ anchorEarliest, hasOverride, overridePending
   try { due = !!deepPending?.() } catch { due = false }
   return !due
 }
+
+/**
+ * ⭐ (owner rule 2026-11-29) THE NOTE'S LABEL. D/W/M frame their earliest bars only once their full depth (the deep join,
+ * back to the listing) is here: "showing the earliest". An INTRADAY earliest is the oldest bars the lake (or the origin)
+ * holds, and the lake's index has NO per-series backfill-from-floor marker (tools/history_lake/FORMAT.md section 6): a
+ * series it started carrying late reads exactly like a listing, so the chart may only say what it knows.
+ * @param {object} o
+ * @param {string} o.tf        the timeframe's label (15m, 1D)
+ * @param {string} o.date      the date the member went to (M/D/YYYY)
+ * @param {string} o.first     the first shown bar's date (M/D/YYYY)
+ * @param {boolean} o.intraday
+ * @returns {string}
+ */
+export function anchorEarliestNote({ tf, date, first, intraday }) {
+  return intraday
+    ? `No ${tf} bars at ${date}; oldest bars loaded: ${first}`
+    : `No ${tf} bars at ${date}: showing the earliest, ${first}`
+}

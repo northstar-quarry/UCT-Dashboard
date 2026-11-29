@@ -183,8 +183,10 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     let bars = await windowRows(ls, index, want, signal, yieldTask)
     // ⭐ (owner rule 2026-11-29, cloud dated A/B 46209241352: every 15m chart sent to 1/3/2006 showed "No 15m bars ... at
     // this date" while its series holds years of them) A DATE BEFORE THE SERIES' FIRST BAR READS ITS EARLIEST BARS: the
-    // first `want` bars of the series, oldest first (`earliest`), so the chart frames them with its "showing the earliest"
-    // note, as D/W/M do. Only a series with no bars at all in the lake stays the origin's.
+    // first `want` bars of the series, oldest first (`earliest`), so the chart frames them with its note, as D/W/M do. The
+    // note reads "oldest bars loaded", never "showing the earliest": the index has no backfill-from-floor marker (FORMAT.md
+    // section 6), so these are not proven the listing's first bars (chart/anchorHistory anchorEarliestNote). Only a series
+    // with no bars at all in the lake stays the origin's.
     let earliest = false
     if (!bars.length) {
       const all = periodsFor(index, ls.series, {})
