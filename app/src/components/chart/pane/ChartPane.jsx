@@ -2,6 +2,7 @@ import {
   forwardRef, lazy, Suspense, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
 } from 'react'
 import { LayerFrontFocusContext } from '../layerPaint'
+import { HIDDEN_LAYER_SELECTOR } from '../boardLayer'
 import useHistoryUserId from '../useHistoryUserId'
 import { recordIndicatorChange } from '../indicatorHistoryStore'
 import { anyLabelFor as indicatorLabelFor } from '../indicatorCatalog'
@@ -1167,7 +1168,7 @@ function ChartPane({
     onSymbolChange?.(s)
     requestAnimationFrame(() => {
       const el = focusableRef.current
-      if (focusFront && el?.closest?.('[inert]')) focusFront()
+      if (focusFront && el?.closest?.(HIDDEN_LAYER_SELECTOR)) focusFront()
       else el?.focus({ preventScroll: true })
     })
   }, [onSymbolChange, focusFront])
