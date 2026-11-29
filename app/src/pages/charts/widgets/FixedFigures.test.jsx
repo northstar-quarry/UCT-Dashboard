@@ -14,7 +14,8 @@ import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import ChartDayGain from './ChartDayGain'
 import { __resetStickyShapesForTests, stickyShape, zeroShape } from './fixedFiguresShape'
 
-const sizerText = (c) => [...c.querySelectorAll('[data-fixed-figures-sizer]')].map((e) => e.textContent)
+// the sizer's shape, as it draws it (its pieces' data-sz, SizerText): it has no text of its own
+const sizerText = (c) => [...c.querySelectorAll('[data-fixed-figures-sizer]')].map((e) => [...e.querySelectorAll('[data-sz]')].map((z) => z.getAttribute('data-sz')).join(''))
 
 describe('zeroShape', () => {
   it('every digit 0, no sign, at least two integer digits', () => {
@@ -75,10 +76,21 @@ describe('ChartDayGain keeps its width', () => {
     expect(container.firstChild).toBeNull()
   })
 
+  // ⛔ (review: copy, the agent and tests read the readout's text) the readout's text is ONLY the visible value
+  it('textContent is the visible value only, never the hidden shape', () => {
+    const a = at({ price: 10, prev_close: 9, change: 0.42, change_pct: 4.4 })
+    expect(a.container.querySelector('[data-day-gain]').textContent).toBe('+0.42 (+4.40%)')
+    a.unmount()
+    const b = at({ price: 10, prev_close: 9, change: -0.5, change_pct: -5.26 }, { splitPct: true })
+    expect(b.container.querySelector('[data-day-gain]').textContent).toBe('-0.50 (-5.26%)')
+    expect(b.container.querySelector('[data-fixed-figures-sizer]').textContent).toBe('')
+  })
+
   it('the stylesheet stacks the shown figures and the hidden sizer in ONE cell, in tabular figures', () => {
     const css = readFileSync(join(process.cwd(), 'src/pages/charts/ChartsWorkspace.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     expect(css).toMatch(/\.fixedFigures\s*\{[^}]*display:\s*inline-grid;[^}]*font-variant-numeric:\s*tabular-nums;/)
     expect(css).toMatch(/\.fixedFigures > \*\s*\{[^}]*grid-area:\s*1 \/ 1;/)
     expect(css).toMatch(/\.fixedFiguresSizer\s*\{[^}]*visibility:\s*hidden;/)
+    expect(css).toMatch(/\.fixedFiguresSizer \[data-sz\]::before\s*\{\s*content:\s*attr\(data-sz\);/)
   })
 })

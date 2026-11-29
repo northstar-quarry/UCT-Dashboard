@@ -2,7 +2,7 @@ import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import useRealtimeBarPrices, { pickFreshPrice } from '../../../hooks/useRealtimeBarPrices'
 import { useWorkspace } from '../WorkspaceContext'
 import styles from '../ChartsWorkspace.module.css'
-import FixedFigures from './FixedFigures'
+import FixedFigures, { SizerText } from './FixedFigures'
 import { stickyShape } from './fixedFiguresShape'
 
 /**
@@ -99,7 +99,11 @@ export default function ChartDayGain({ sym, upOverride = null, downOverride = nu
   const regText = (a, p, up) => (splitPct
     ? <>{up ? '+' : ''}{a}<span data-dg-pct=""> <span data-dg-paren="">(</span>{up ? '+' : ''}{p}%<span data-dg-paren="">)</span></span></>
     : <>{up ? '+' : ''}{a} ({up ? '+' : ''}{p}%)</>)
-  const regSizer = regText(stickyShape(`${sym}|abs`, hasReg ? regAbs : 0), stickyShape(`${sym}|pct`, hasReg ? regPct : 0), true)
+  // the sizer in the same markup, but drawn from attributes (SizerText): no text of its own in the readout
+  const sizerOf = (a, p) => (splitPct
+    ? <><SizerText t={`+${a}`} /><span data-dg-pct=""><SizerText t={` (+${p}%)`} /></span></>
+    : <SizerText t={`+${a} (+${p}%)`} />)
+  const regSizer = sizerOf(stickyShape(`${sym}|abs`, hasReg ? regAbs : 0), stickyShape(`${sym}|pct`, hasReg ? regPct : 0))
   return (
     <span className={styles.chartDayGainWrap}>
       {hasReg && (
@@ -110,7 +114,7 @@ export default function ChartDayGain({ sym, upOverride = null, downOverride = nu
       {hasExt && (
         <span className={styles.chartDayGainExt} data-day-gain={extUp ? 'up' : 'down'} style={{ color: extUp ? upColor : downColor }}>
           <span className={styles.chartDayGainExtLabel}>{extLabel}</span>
-          <FixedFigures sizer={<>+{stickyShape(`${sym}|extAbs`, extAbs)} (+{stickyShape(`${sym}|extPct`, extPct)}%)</>}>
+          <FixedFigures sizer={<SizerText t={`+${stickyShape(`${sym}|extAbs`, extAbs)} (+${stickyShape(`${sym}|extPct`, extPct)}%)`} />}>
             {extUp ? '+' : ''}{extAbs.toFixed(2)} ({extUp ? '+' : ''}{extPct.toFixed(2)}%)
           </FixedFigures>
         </span>
