@@ -388,3 +388,24 @@ The model gets a handle `{type}` only; the kind is isolated and answer-only. The
 - **Sessions, not stored rows:** `min_gap` and `lookback` count NYSE sessions (the engine counts stored rows); when the window has sessions with no stored measure, the dates line says "N sessions missing from the store in this window".
 - **D3:** the output carries every input's sources; `distance` the most restrictive feature source; forward columns the outcome's.
 - **Template:** `similar.v1`, draft and unsigned.
+
+## 13. S6: custom metrics (dark)
+
+`study/expr.py` and `study/ops/metric.py`. Pure and deterministic, with no vendor or network call and no code execution.
+
+- **`metric`** takes a table, events or a series (a step or an inline series reference) and returns the same handle type with one new column: `{"expr": "(price - sma50) / price", "name": "ext"}`. The plan validator types the output like its input, so a series metric feeds `stats` but not `rank`.
+- **Grammar:** fields of the input, numbers (with `k` / `m` / `b` / `t`), `+ - * /`, unary minus and parentheses. The lexer is `study/expr_lex.py`, a verbatim copy of the screener grammar's `_TOKEN`, `Tok`, `SUFFIX`, `MAX_TEXT` and `_plain_number`. Its header names the origin file and its git blob, and a drift test compares each piece with the live module. No study module imports a private `screener.grammar._*` name, and an AST test enforces that. The grammar's `tokenize` gate, which refuses arithmetic while the screener's FT-029 v2 flag is off, is not applied (AUDIT S6 approved this). At most 20 AST nodes, depth 8, and a name of up to 40 characters (`[a-z][a-z0-9_]*`, not already a column). Functions (`abs`, `log`, `sma`, `zscore`, `pct_change`, `rank_pct`) are refused in this version.
+- **Fields:** a hidden field gets the F-16 sentence, from the plan validator (`hidden_field`) and again at run time. An unknown field lists the close names. A column that is not a number is refused.
+- **Units (AUDIT S6), under `+` and `-`:**
+  - Two different declared units are refused (a percent and a price).
+  - A column with **no declared unit** beside a unit-bearing side is **refused**, with a sentence naming the column (`price + volume`, `pct_change + eps * 2`).
+  - A **compound** side is refused beside any column (`price + price * shares`). A compound side is a product or ratio that involves a unit, so it is not one unit.
+  - A number scales any side, and columns without a declared unit combine with each other.
+  - A metric that reads an undeclared column states this rule in the answer's notes.
+  - The census test lists every numeric column across the queryable datasets with no declared unit, and the decision for each: 67 screener.snapshot fields, 2 earnings.dates fields and 1 analogs.breadth field (`vix`, added at integration with S7). A new undeclared column fails the census until it is listed.
+- **Nulls:** an unknown input gives null, and nulls propagate. Division by zero and a non-finite result give null. All three are counted (`null_input`, `div_by_zero`, `non_finite`, and the total `null`) and each one adds a note. Nothing is filled.
+- **D3:** the new column's source is the most restrictive of the columns it reads: the lowest `AI_USE` level, then the least displayable licensing class. A column with no stated source makes it unknown, which is default-deny. The table's sources gain every source the metric read.
+- **rank / filter / exclude / top** use the column by name (`rank by: <name>`).
+- **Push-down:** on the screener table, `metric.pushdown_filter` turns a filter over the metric into the screener's own `{key: "arith"}` leaves (`between` becomes two leaves, `-x` becomes `0 - x`, and numbers are sent as floats). It is only done when the screener's arithmetic switch is on, for a filter that drops unknown rows, over the metric column alone (a leaf or an `all`), with fields that are screener range fields. Anything else, every `exclude` included, is evaluated over the fetched rows. A sort is always local, because the screener sorts by a field key only. The test runs the real query path over a fixture screener.db: the pushed-down rows equal the metric evaluated and then filtered.
+- **Known divergence (infinity):** when an intermediate value overflows to infinity, SQLite compares the infinity, while the study gives null and counts it as `non_finite`. Only the study-local path can produce that null, so a pushed-down filter could match a row there that the local path leaves out. It needs values near 1e308, and no test fixture reaches it.
+- **Template:** `metric.v1`, which is a draft and unsigned. Each count line reads a `*_note` count that is set only when the count is not 0, so a zero count prints nothing.

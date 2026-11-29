@@ -69,6 +69,8 @@ class OpSpec:
     #: OpRefused. A saved screen's own spec is known only here, so its hidden or relative-strength criteria are
     #: refused without spending the turn's scan.
     precharge: Optional[Callable[[dict, dict, dict], None]] = None
+    #: when set, the output handle type is that INPUT's type (metric: a table, events or series in, the same out)
+    same_type_as: Optional[str] = None
 
 
 OPS: dict = {}
@@ -89,6 +91,7 @@ def _load_builtin() -> None:
     from api.services.uct_agent.study.ops import periods  # noqa: F401  (read_periods / period_change)
     from api.services.uct_agent.study.ops import scan  # noqa: F401  (scan.find / scan.explain / scan.run, S5)
     from api.services.uct_agent.study.ops import similar  # noqa: F401  (similar, the analogs.breadth preset)
+    from api.services.uct_agent.study.ops import metric  # noqa: F401  (metric)
 
 
 _load_builtin()

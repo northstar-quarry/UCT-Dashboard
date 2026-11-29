@@ -176,6 +176,20 @@
       "lines": [
         "The criteria of “{scan_explain.name}” ({scan_explain.lines} lines), in the table. Nothing was run."
       ]
+    },
+    "metric.v1": {
+      "requires": [
+        "metric"
+      ],
+      "lines": [
+        "Added the metric {metric.name} to each row.",
+        "{metric.computed_note}.",
+        "{metric.null_note}.",
+        "{metric.div_by_zero_note}.",
+        "{metric.non_finite_note}.",
+        "Ranked by {rank.by}.",
+        "Top {top.returned}: {top.tickers}."
+      ]
     }
   }
 }
