@@ -281,6 +281,32 @@ export async function runActs(ctx) {
   const DW = Number(arg('act-dwell', '0')) || null
   const SYMS = Math.max(1, Number(arg('act-syms', '1')))
   const PROF = new Set(String(arg('cpuprofile', '')).split(',').filter(Boolean).map(Number))
+  // --act-trace=i,j (2026-11-28, the wheel/drag input delay): a Chromium trace of those actions (from just before the input
+  // to the end of the dwell; input + latencyInfo + scheduler + frames), beside the record as <out>.act<i>.trace.json, with
+  // `traceAlign`: the performance.now() of a user-timing mark '__actAlign' in the trace (trace time onto page time)
+  const TRACE = new Set(String(arg('act-trace', '')).split(',').filter(Boolean).map(Number))
+  const TRACE_CATS = ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'disabled-by-default-devtools.timeline.frame',
+    'toplevel', 'v8.execute', 'blink.user_timing', 'latencyInfo', 'input', 'benchmark', 'blink', 'cc', 'viz', 'gpu', 'scheduler',
+    'renderer.scheduler', 'disabled-by-default-input', 'disabled-by-default-latencyInfo']
+  let traceSink = null
+  const traceStart = async () => {
+    if (!traceSink) {
+      traceSink = { on: false, events: [], done: null }
+      c.on((m) => { if (!traceSink.on) return; if (m.method === 'Tracing.dataCollected') { for (const e of m.params.value) traceSink.events.push(e) } else if (m.method === 'Tracing.tracingComplete') { traceSink.on = false; if (traceSink.done) traceSink.done() } })
+    }
+    traceSink.events = []; traceSink.on = true; traceSink.done = null
+    await c.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible', includedCategories: TRACE_CATS } })
+    await sleep(50)
+    return run(`(()=>{const t=performance.now();performance.mark('__actAlign');return t})()`)
+  }
+  const traceStop = async (i) => {
+    const fin = new Promise((r) => { traceSink.done = r })
+    await c.send('Tracing.end')
+    await Promise.race([fin, sleep(30000)])
+    traceSink.on = false
+    writeFileSync(OUT.replace(/\.json$/, '') + `.act${i}.trace.json`, JSON.stringify({ traceEvents: traceSink.events }))
+    traceSink.events = []
+  }
   const ids = ['flip-chart', ...(ctx.tf2 ? ['flip-chart-2'] : [])]
   const acts = []
   out.acts = { kind, n: 0, file: OUT.replace(/\.json$/, '') + '.act.json' }
@@ -310,13 +336,16 @@ export async function runActs(ctx) {
     const i = ai++
     const prof = PROF.has(i)
     if (prof) { await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 100 }); await c.send('Profiler.start') }
+    const traced = TRACE.has(i)
+    const traceAlign = traced ? await traceStart() : null
     const from = await run('window.__act.mark()')
     const info = await doInput()
     if (prof) { await sleep(1500); const { profile } = await c.send('Profiler.stop'); writeFileSync(OUT.replace(/\.json$/, '') + `.act${i}.cpuprofile`, JSON.stringify(profile)); await sleep(Math.max(0, dwell - 1500)) } else await sleep(dwell)
+    if (traced) await traceStop(i)
     const got = await run(`window.__act.take(${from})`)
     // --act-shot=1 (debugging a driver): what the page shows at the end of each action's dwell
     if (arg('act-shot', '') === '1') { try { const { data } = await c.send('Page.captureScreenshot', { format: 'png' }); writeFileSync(OUT.replace(/\.json$/, '') + `.act${i}.png`, Buffer.from(data, 'base64')) } catch { /* none */ } }
-    const rec = { i, kind, sub, from, ...(info && typeof info === 'object' ? { info } : {}), ...extra, ...got, ...(prof ? { profiled: true } : {}), deep: deep && deep.earliest != null ? deep.earliest : null }
+    const rec = { i, kind, sub, from, ...(info && typeof info === 'object' ? { info } : {}), ...extra, ...got, ...(prof ? { profiled: true } : {}), ...(traced ? { traced: true, traceAlign } : {}), deep: deep && deep.earliest != null ? deep.earliest : null }
     acts.push(rec)
     flush()
     return rec
