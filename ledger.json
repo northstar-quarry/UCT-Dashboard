@@ -18827,6 +18827,36 @@
     "ZEPP",
     "CNET"
    ]
+  },
+  {
+   "id": "cloud/46289661463-1/COV-def-dd-arrows",
+   "at": "2026-11-29T17:29:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FNKO",
+    "REFI",
+    "EURK",
+    "BCIC",
+    "BCDA",
+    "BANX",
+    "FAMI",
+    "CODA",
+    "BH-A",
+    "HRZN",
+    "KLRA",
+    "DRIO",
+    "BLRX"
+   ]
+  },
+  {
+   "id": "cloud/46289661463-1/COV-def-tabs",
+   "at": "2026-11-29T17:29:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CPOP",
+    "GRNQ",
+    "BLIN"
+   ]
   }
  ]
 }
