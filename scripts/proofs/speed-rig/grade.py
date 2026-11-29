@@ -46,7 +46,10 @@ import re
 import sys
 from datetime import datetime, timedelta, timezone
 
-ORDER = ['INVALID', 'DATE_NOT_MOVED', 'EARLIEST_BARS', 'NO_DATA', 'PROFILED', 'NO_MOVE', 'WRONG_CHART', 'BLANK', 'SHORT_PAINT', 'VISIBLE_CHANGE', 'LONE_CHART', 'STALE', 'CLOSE_MISMATCH', 'OVER_30MS']
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import grade_acts  # noqa: E402  (the interaction passes' grader)
+
+ORDER = ['INVALID', 'DATE_NOT_MOVED', 'EARLIEST_BARS', 'NO_DATA', 'PROFILED', 'NO_MOVE', 'WRONG_CHART', 'BLANK', 'SHORT_PAINT', 'VISIBLE_CHANGE', 'HISTORY_LOSS', 'LONE_CHART', 'STALE', 'CLOSE_MISMATCH', 'OVER_30MS']
 #: (2026-11-28) NO_MOVE: an arrow press whose selected row is the previous press's: the board never moved (A/B 46185601354:
 #: a click on a hidden board's list left 12 presses on one symbol, graded fast). A failure: nothing was switched.
 ARROW_DIRS = ('ArrowDown', 'ArrowUp')
@@ -163,7 +166,7 @@ def chart_tfs(rec: dict, root: str) -> dict:
 
 def expectations(passes: list, opts: dict) -> dict:
     """What STALE compares against: given, else derived from the freshest bars the sweep itself saw."""
-    best_d, best_i = None, {}
+    best_d, best_i, best_s = None, {}, {}
     for _name, rec, raw, tfs in passes:
         for p in raw:
             if not p['frames']:
@@ -178,13 +181,18 @@ def expectations(passes: list, opts: dict) -> dict:
                 t = nb[0]
                 if isinstance(t, (int, float)) and tf in INTRA_MIN:
                     best_i[tf] = max(best_i.get(tf, t), t)
+                    # (2026-11-28) and per SYMBOL: a thin name's own newest bar (EVGN 1m 12:53 on a 13:00 half day)
+                    sym = _first_word(x.get('ds') or x.get('hs'))
+                    if sym:
+                        k = f'{sym}|{tf}'
+                        best_s[k] = max(best_s.get(k, t), t)
                 elif tf in ('D', '1D') and day(t):
                     best_d = max(best_d or day(t), day(t))
     exp_day = opts.get('expect-day') or best_d or datetime.now(timezone.utc).strftime('%Y-%m-%d')
     exp_d = datetime.strptime(exp_day, '%Y-%m-%d')
     out = {'day': exp_day, 'week': (exp_d - timedelta(days=exp_d.weekday())).strftime('%Y-%m-%d'), 'month': exp_d.strftime('%Y-%m-01'),
            'dayHow': 'given' if opts.get('expect-day') else ('derived' if best_d else 'today'),
-           'intraday': {tf: t - 2 * INTRA_MIN[tf] * 60 for tf, t in best_i.items()}, 'intradayHow': 'derived'}
+           'intraday': {tf: t - 2 * INTRA_MIN[tf] * 60 for tf, t in best_i.items()}, 'intradayHow': 'derived', 'intradayBySym': best_s}
     if opts.get('expect-intraday'):
         v = float(opts['expect-intraday'])
         out['intraday'] = {tf: v for tf in INTRA_MIN}
@@ -192,12 +200,18 @@ def expectations(passes: list, opts: dict) -> dict:
     return out
 
 
-def stale(nb_time, tf, exp) -> bool:
+def stale(nb_time, tf, exp, sym=None) -> bool:
+    """(2026-11-28, cloud A/B 46211526393: STALE on every EVGN press, both sides) An intraday chart is stale when its newest
+    bar is older than the market's frontier... unless that is the SYMBOL's own newest bar anywhere in the sweep (a thin
+    name's last print is often before the close): then older than that."""
     if nb_time is None:
         return True
     tf = str(tf or 'D').upper()
     if isinstance(nb_time, (int, float)):
         want = exp['intraday'].get(tf)
+        own = (exp.get('intradayBySym') or {}).get(f'{str(sym or "").upper()}|{tf}') if sym else None
+        if want is not None and own is not None and own < want:
+            want = own
         return want is not None and nb_time < want
     d = day(nb_time)
     if tf in ('W', '1W'):
@@ -359,6 +373,10 @@ def grade_switch(p: dict, rec: dict, tfs: dict, exp: dict) -> dict:
             last = x
         if any(c[0] != 'history-changed' for c in changes):
             flags.add('VISIBLE_CHANGE')
+        # ⛔ (2026-11-28, cloud A/B 46211526393: EVGN D -> 1m rep 1, rows 14,743 -> 267 -> 4,309 -> 14,743 inside 280 ms) A
+        # SHRINKING HISTORY IS A FAIL, not a note: the member saw their history vanish and come back
+        if any(c[0] == 'history-changed' and c[2] is not None and c[2] < -1 for c in changes):
+            flags.add('HISTORY_LOSS')
         hs_pre = next((f['c'][cid].get('hs') for f in reversed([f for f in frames if f['t'] < key and f['c'].get(cid)]) if f['c'][cid].get('hs')), None)
         tgt = str(p.get('sym') or '').upper()
         same = lambda h, sym: bool(sym) and _first_word(h) == str(sym).upper()  # noqa: E731  (exact: AA is not AAPL)
@@ -381,7 +399,7 @@ def grade_switch(p: dict, rec: dict, tfs: dict, exp: dict) -> dict:
                     flags.add('WRONG_CHART')
                     break
         ctf = p.get('tf') if (p.get('dir') == 'tf' and cid == 'flip-chart' and p.get('tf')) else tfs.get(cid)   # a timeframe press (--pattern=tf): its own tf
-        if stale(fin.get('nb', [None])[0] if fin.get('nb') else None, ctf, exp):
+        if stale(fin.get('nb', [None])[0] if fin.get('nb') else None, ctf, exp, _first_word(fin.get('ds') or fin.get('hs')) or p.get('sym')):
             flags.add('STALE')
         vis = [c for c in changes if c[0] != 'history-changed']
         full = (vis[-1][1] + shown[cid]) if vis else shown[cid]
@@ -991,6 +1009,16 @@ def self_check() -> None:
     assert ti[0]['charts']['flip-chart']['shown'] == 40 and 'WRONG_CHART' not in ti[0]['flags'], ti[0]
     assert 'WRONG_CHART' in ti[1]['flags'], ti[1]
     assert 'WRONG_CHART' in ti[2]['flags'], ti[2]
+    # (2026-11-28, EVGN rep 1) HISTORY_LOSS: the held rows SHRINK after the first paint (14,743 -> 267): a FAIL; growth is not
+    hl = {'i': 26, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [tfd(990, 10, 300, '5'), tfd(1015, 10, 900, '15', ni=14742), tfd(1040, 10, 900, '15', ni=266), tfd(1080, 10, 900, '15', ni=14742)]}
+    hg = {'i': 27, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [tfd(990, 10, 300, '5'), tfd(1015, 10, 900, '15', ni=266), tfd(1040, 10, 900, '15', ni=14742)]}
+    th = [grade_switch(x, {'flips': []}, tfs, {**exp, 'intraday': {'5': 0, '15': 0}}) for x in (hl, hg)]
+    assert 'HISTORY_LOSS' in th[0]['flags'], th[0]
+    assert 'HISTORY_LOSS' not in th[1]['flags'], th[1]   # (growth is a history change, never a loss)
+    # (2026-11-28) a thin name's own newest bar is its frontier (EVGN 1m 12:53 on a 13:00 half day); older than it is stale
+    ex = {**exp, 'intraday': {'1': 1000}, 'intradayBySym': {'EVGN|1': 940, 'AAA|1': 1100}}
+    assert not stale(940, '1', ex, 'EVGN') and stale(930, '1', ex, 'EVGN') and stale(940, '1', ex, 'AAA') and stale(940, '1', ex)
+    assert not stale(1000, '1', ex, 'AAA')   # a name newer than the market frontier is judged by the frontier, never worse
     assert tf_paints('240', 14400) and not tf_paints('240', 3600) and tf_paints('M', 30 * 86400) and tf_paints('5', None) is None
     # (2026-11-28) a thin ticker: ACGLN M -> 1m drawn at 180 s (below the old interval), IMRN 5m -> 15m at 2700 s (the series
     # swapped: the old gap 300 is no multiple of 900, the rows moved); an old thin 5m chart still on screen is not 15m
@@ -1115,6 +1143,7 @@ def main() -> int:
     flags = {a for a in sys.argv[1:] if a.startswith('--') and '=' not in a}
     if '--self-check' in flags:
         self_check()
+        grade_acts.self_check()
         return 0
     if not args:
         print(__doc__)
@@ -1135,9 +1164,15 @@ def main() -> int:
         return 0
     g = grade_dir(d, opts)
     c = grade_dir(cmp_dir, opts) if cmp_dir else None
-    text = table(g, c, 'cloud sweep' if cmp_dir else 'sweep')
+    # (2026-11-28) the interaction passes (ACT-*) have their own grader and table (grade_acts.py); a sweep of only
+    # those prints no empty switch table
+    ga = grade_acts.grade_dir(d)
+    text = table(g, c, 'cloud sweep' if cmp_dir else 'sweep') if g['passes'] or not ga['actions'] else ''
     if c:
         text += '\n\n' + table(c, None, f'compared: {cmp_dir}')
+    if ga['actions'] or ga['problems']:
+        text = (text + '\n\n' if text else '') + grade_acts.table(ga)
+        json.dump(ga, open(os.path.join(d, 'acts.json'), 'w', encoding='utf-8'), indent=1, default=str)
     print(text)
     json.dump(g['results'], open(os.path.join(d, 'grade.json'), 'w', encoding='utf-8'), indent=1, default=str)
     json.dump({k: v for k, v in g.items() if k != 'results'}, open(os.path.join(d, 'summary.json'), 'w', encoding='utf-8'), indent=1, default=str)

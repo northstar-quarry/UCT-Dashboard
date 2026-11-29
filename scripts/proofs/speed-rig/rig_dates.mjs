@@ -62,6 +62,20 @@ export function viewAtEarliest(v, want, before, earliest) {
   const fitted = !!(before && before.lr && before.lr.from <= 0.5 && Number.isFinite(before.ni) && before.lr.to >= before.ni - 0.5)
   return viewMoved(v, before) || fitted ? { confirmed: false } : null
 }
+/**
+ * (dated A/B 46209241352) A DATED PASS'S NAMES: from its list, typed names and spares (in that order, a name once), the
+ * names whose first-listing day (`listDate[sym]`, 'YYYY-MM-DD' or null) is on or before the asked day come first; the
+ * list takes the first `list.length`, the typed names the next `typed.length`. Returns {list, typed, covers, young, unused}.
+ */
+export function datePick(list, typed, extra, listDate, day) {
+  const cand = [...new Set([...(list || []), ...(typed || []), ...(extra || [])])]
+  const covers = (s) => !!(day && listDate && listDate[s] && listDate[s] <= day)
+  const pick = [...cand.filter(covers), ...cand.filter((s) => !covers(s))]
+  const nL = (list || []).length, nT = (typed || []).length
+  const L = pick.slice(0, nL), T = pick.slice(nL, nL + nT)
+  const used = [...L, ...T]
+  return { list: L, typed: T, covers: used.filter(covers), young: used.filter((s) => !covers(s)), unused: pick.slice(nL + nT) }
+}
 /** Did the view leave the newest bar it showed before Enter (a go-to-date that left it on the present did not)? */
 export function viewMoved(v, before) {
   return !!(v && before && v.lr && before.lr && Number.isFinite(v.ni) && v.lr.to < v.ni - 0.5 && before.lr.to >= before.ni - 0.5)
@@ -78,11 +92,27 @@ export function viewMoved(v, before) {
  * state), so it needs no product hook; every read is guarded, and the answer is capped in size.
  */
 function pageDateState() {
+  // ⛔ (dated A/B 46209241352: props and reports came back null on production builds) THE CANVAS IS THE LIBRARY'S, NOT
+  // REACT'S (no fiber key on it), so a walk UP from it never met the StockChart. Each layer element IS React's: its
+  // StockChart is found by walking DOWN its fiber subtree (props matched by SHAPE: sym and tf with the chart's own
+  // props; minified names never read), its own Time Navigator api (getDateMeta) in that subtree's hook state, and the
+  // double buffer's reports by walking UP to the widget (a two-slot array of reports in hook state).
   const out = { at: performance.now(), widgets: [] }
-  const clip = (v, n = 1500) => { try { const s = JSON.stringify(v); return s && s.length > n ? JSON.parse(JSON.stringify(s.slice(0, n))) : v } catch (e) { return String(v).slice(0, n) } }
+  const clip = (v, n = 1500) => { try { const t = JSON.stringify(v); return t && t.length > n ? t.slice(0, n) : v } catch (e) { return String(v).slice(0, n) } }
   const barT = (b) => (b && typeof b === 'object' ? (b.t != null ? b.t : b.time != null ? b.time : null) : null)
   const summ = (bars) => (Array.isArray(bars) ? { n: bars.length, first: barT(bars[0]), last: barT(bars[bars.length - 1]) } : null)
   const fiberOf = (el) => { if (!el) return null; const k = Object.keys(el).find((x) => x.startsWith('__reactFiber$')); return k ? el[k] : null }
+  const hookValues = (f) => {
+    const vals = []
+    for (let h = f && f.memoizedState, k = 0; h && typeof h === 'object' && 'memoizedState' in h && k < 3000; h = h.next, k++) {
+      let v = h.memoizedState
+      if (v && typeof v === 'object' && 'current' in v && Object.keys(v).length === 1) v = v.current
+      vals.push(v)
+    }
+    return vals
+  }
+  const isReport = (x) => !!(x && typeof x === 'object' && 'bars' in x && 'sym' in x && 'tf' in x)
+  const chartProps = (p) => p && typeof p === 'object' && typeof p.sym === 'string' && 'tf' in p && ('height' in p || 'markers' in p || 'priceLines' in p || 'chartId' in p)
   const root = document.querySelector('[data-board-current]') || document
   for (const W of root.querySelectorAll('[data-widget-id]')) {
     const id = W.getAttribute('data-widget-id')
@@ -90,31 +120,48 @@ function pageDateState() {
     const layers = [...W.querySelectorAll('[data-db-layer]')]
     const targets = layers.length ? layers : [W]
     const w = { id, layers: [] }
-    for (const L of targets) {
-      const rec = { role: L.getAttribute('data-db-layer') || 'single', hidden: !!(L.closest('[inert]') || L.getAttribute('aria-hidden') === 'true'), props: null, dateMeta: null, reports: null }
-      const canvas = L.querySelector('canvas')
-      let f = fiberOf(canvas) || fiberOf(L)
-      for (let d = 0; f && d < 400; d++, f = f.return) {
+    targets.forEach((L, idx) => {
+      const rec = { role: L.getAttribute('data-db-layer') || 'single', index: idx, hidden: !!(L.closest('[inert]') || L.getAttribute('aria-hidden') === 'true'), props: null, dateMeta: null, reports: null, found: {} }
+      const f0 = fiberOf(L)
+      rec.found.fiber = !!f0
+      // DOWN: the layer's own StockChart props and its getDateMeta
+      const q = f0 && f0.child ? [f0.child] : []
+      let seen = 0
+      while (q.length && seen < 20000 && !(rec.props && rec.dateMeta)) {
+        const f = q.shift()
+        seen++
         const p = f.memoizedProps
-        if (!rec.props && p && typeof p === 'object' && ('anchorDate' in p || 'replayCutoff' in p) && ('sym' in p || 'symbol' in p)) {
-          rec.props = { anchorDate: p.anchorDate ?? null, anchorWidth: p.anchorWidth ?? null, replayCutoff: p.replayCutoff ?? null,
-            sym: p.sym ?? p.symbol ?? null, tf: p.resolvedTf ?? p.timeframe ?? p.tf ?? null, showExtended: p.showExtended ?? null, chartId: p.chartId ?? null }
+        if (!rec.props && chartProps(p)) {
+          const keys = Object.keys(p).filter((k) => /anchor|replay|cutoff|date|extended|session/i.test(k))
+          rec.props = { sym: p.sym, tf: p.tf ?? null, resolvedTf: p.resolvedTf ?? null, chartId: p.chartId ?? null }
+          for (const k of keys) { const v = p[k]; rec.props[k] = typeof v === 'function' ? 'fn' : clip(v, 200) }
         }
-        for (let h = f.memoizedState, k = 0; h && typeof h === 'object' && 'memoizedState' in h && k < 200; h = h.next, k++) {
-          let v = h.memoizedState
-          if (v && typeof v === 'object' && 'current' in v && Object.keys(v).length === 1) v = v.current
-          if (!rec.dateMeta && v && typeof v === 'object' && typeof v.getDateMeta === 'function') {
-            try { rec.dateMeta = clip(v.getDateMeta()) } catch (e) { rec.dateMeta = { error: String(e).slice(0, 80) } }
+        if (!rec.dateMeta) {
+          for (const v of hookValues(f)) {
+            if (v && typeof v === 'object' && typeof v.getDateMeta === 'function') {
+              try { rec.dateMeta = clip(v.getDateMeta()) } catch (e) { rec.dateMeta = { error: String(e).slice(0, 80) } }
+              break
+            }
           }
-          if (!rec.reports && Array.isArray(v) && v.length === 2 && v.some((x) => x && typeof x === 'object' && 'bars' in x && 'sym' in x)) {
+        }
+        if (f.child) q.push(f.child)
+        if (f.sibling && f !== f0) q.push(f.sibling)
+      }
+      rec.found.down = seen
+      // UP: the double buffer's reports (two slots, report-shaped or null)
+      let up = 0
+      for (let f = f0 && f0.return; f && up < 400 && !rec.reports; f = f.return, up++) {
+        for (const v of hookValues(f)) {
+          if (Array.isArray(v) && v.length === 2 && v.every((x) => x === null || isReport(x)) && v.some(isReport)) {
             rec.reports = v.map((x) => (x ? { sym: x.sym, tf: x.tf, ext: !!x.ext, cutoff: x.cutoff || null, anchor: x.anchor || null,
               key: [x.sym, x.tf, x.ext ? 'ext' : 'rth', x.cutoff || '', x.anchor || ''].join('|'), bars: summ(x.bars) } : null))
+            break
           }
         }
-        if (rec.props && rec.dateMeta && rec.reports) break
       }
+      rec.found.up = up
       w.layers.push(rec)
-    }
+    })
     const h = (window.__uctChartDebug || {})[id]
     if (h) {
       try { w.view = { lr: h.visibleRange(), vt: h.visibleTimeRange(), ni: h.newestIndex(), newest: h.newestBar(), plotWindow: h.plotWindow() } } catch (e) { w.view = { error: String(e).slice(0, 80) } }
@@ -125,6 +172,41 @@ function pageDateState() {
 }
 /** The page-state read as an expression for the rig's `run` (Runtime.evaluate). */
 export const PAGE_DATE_STATE_JS = `(${pageDateState.toString()})()`
+
+/**
+ * (dated A/B 46209241352: VISIBLE_CHANGE on 48/48 dated D switches, a present -> earliest shift 29-64 ms after shown, and
+ * the 15m chart never reading the date's window) THE PAGE STATE PER FRAME AFTER A DATED SWITCH. Armed right before the
+ * press: every animation frame for DATE_FRAMES_MS, each chart layer's hidden flag, its StockChart anchor props, the double
+ * buffer's report (key, rows, first and last bar) and the widget's visible logical range, so one run shows which layer
+ * (and which commit) frames at the present first. Read with DATE_FRAMES_TAKE_JS. Capped in frames and in size.
+ */
+export const DATE_FRAMES_MS = 300
+export const DATE_FRAMES_MAX = 40
+function armDateFrames(ms, max, readState) {
+  const S = window.__uctDateFrames = { t0: performance.now(), frames: [], on: true }
+  const slim = (st) => (st.widgets || []).map((w) => ({
+    id: w.id,
+    lr: w.view && w.view.lr ? [Math.round(w.view.lr.from * 10) / 10, Math.round(w.view.lr.to * 10) / 10] : null,
+    layers: (w.layers || []).map((L) => ({
+      role: L.role, hidden: L.hidden,
+      anchor: L.props ? [L.props.anchorDate ?? null, L.props.anchorWidth ?? null] : null,
+      sym: L.props ? L.props.sym : null,
+      reports: L.reports ? L.reports.map((r) => (r ? [r.key, r.bars && r.bars.n, r.bars && r.bars.first, r.bars && r.bars.last] : null)) : null,
+    })),
+  }))
+  const tick = () => {
+    if (!S.on) return
+    const at = Math.round(performance.now() - S.t0)
+    try { S.frames.push({ at, w: slim(readState()) }) } catch (e) { S.frames.push({ at, error: String(e).slice(0, 80) }) }
+    if (at < ms && S.frames.length < max) requestAnimationFrame(tick); else S.on = false
+  }
+  requestAnimationFrame(tick)
+  return true
+}
+/** Arm the per-frame sampler (an expression for `run`), right before a dated switch's press. */
+export const DATE_FRAMES_ARM_JS = `(${armDateFrames.toString()})(${DATE_FRAMES_MS}, ${DATE_FRAMES_MAX}, ${pageDateState.toString()})`
+/** Take what the sampler recorded (stops it), capped in size. */
+export const DATE_FRAMES_TAKE_JS = `(()=>{const S=window.__uctDateFrames;if(!S)return null;S.on=false;let t=JSON.stringify(S.frames);if(t.length>60000)t=t.slice(0,60000);try{return JSON.parse(t)}catch(e){return {truncated:true,text:t.slice(0,4000)}}})()`
 
 /**
  * The deep daily store's answer (/api/bars-history, read in the page: {ok, sealed, partial, header, first, n, want}) as a
@@ -155,6 +237,10 @@ export function lakeSeriesFor(tf) {
   if (s === '45') return '15'
   return null
 }
+
+/** (2026-11-28, NO_DATA) the deep earliest of `sym` at `tf` read in the page, as the go-to-date landing reads it (rig_dates
+ *  deepEarliest: D/W/M the sealed /api/bars-history, intraday the history lake's index): {sym, list, daily}. */
+export const deepEarliestJs = (sym, tf) => `(async()=>{const sym=${JSON.stringify(String(sym || ''))};if(!sym)return {sym:null,list:[]};const tf=${JSON.stringify(String(tf))};const series=${JSON.stringify(lakeSeriesFor(tf))};const list=[];let daily=null;try{if(tf==='D'||tf==='W'||tf==='M'){const want=12500;const r=await fetch('/api/bars-history/'+encodeURIComponent(sym)+'?tf='+tf+'&bars='+want+'&rig=deep',{credentials:'include',cache:'no-store'});let j=null;try{j=await r.json()}catch(e){j=null}const a=Array.isArray(j)?j:(j&&(j.bars||j.data||j.candles))||[];const x=a[0];daily={ok:r.ok,sealed:!!(j&&j.sealed===true),partial:!!(j&&j.partial),header:r.headers.get('X-Bars-History'),first:x?(x.t!=null?x.t:x.time):null,n:a.length,want}}else if(series){const enc='s-'+[...new TextEncoder().encode(sym.toUpperCase().replace(/-/g,'.'))].map((b)=>(b>=48&&b<=57)||(b>=65&&b<=90)?String.fromCharCode(b):'_'+b.toString(16).toUpperCase().padStart(2,'0')).join('');const r=await fetch('/api/hist/v1/index/'+enc+'.json?rig=deep',{credentials:'same-origin',cache:'no-store'});if(r.ok){const j=await r.json();const per=(j&&j.series&&j.series[series])||{};let lo=null;for(const e of Object.values(per)){if(!e||!Number.isFinite(e.first))continue;const f=Number.isFinite(e.from)?Math.max(e.first,e.from):e.first;if(lo==null||f<lo)lo=f}list.push({source:'lake',t:lo,exhausted:lo!=null})}else list.push({source:'lake',t:null,status:r.status})}}catch(e){list.push({source:'error',t:null,error:String(e).slice(0,80)})}return {sym,list,daily}})()`
 
 export function selfCheck() {
   const w = dateCoverOf('1/3/2006')
@@ -198,10 +284,67 @@ export function selfCheck() {
     ok(viewAtEarliest({ ...young, from: '2005-08-01' }, w, present, null) === null, 'a first bar before the date is not earliest')
     ok(!viewMoved(present, present) && viewMoved(young, present), 'moved: the newest bar left the view')
   }
-  // the page-state read parses as one expression, and answers an empty page without throwing
+  // the dated pick: names listed by the day first (list, then typed), spares replace later names, counts kept
+  {
+    const ld = { A: '2020-01-02', B: '2001-05-01', C: null, D: '1999-01-04', E: '2010-01-04', F: '2004-12-01' }
+    const p = datePick(['A', 'B'], ['C'], ['D', 'E', 'F'], ld, '2006-01-03')
+    ok(JSON.stringify(p.list) === '["B","D"]' && JSON.stringify(p.typed) === '["F"]', 'names listed by the day fill the list, then the typed: ' + JSON.stringify(p))
+    ok(p.young.length === 0 && JSON.stringify(p.unused) === '["A","C","E"]', 'the later or unknown names are the unused spares')
+    const q = datePick(['A'], ['C', 'E'], [], ld, '2006-01-03')
+    ok(JSON.stringify(q.list) === '["A"]' && JSON.stringify(q.young) === '["A","C","E"]', 'with no name listed by then, the pass keeps its own names, all young')
+  }
+  // the page-state read parses, and on a production-shaped page (the canvas has NO fiber; the StockChart is BELOW the
+  // layer; the reports are in the widget's hook state ABOVE it; minified component names) it finds all three
   {
     const fn = new Function(`return ${PAGE_DATE_STATE_JS}`)
     ok(typeof fn === 'function', 'the page-state expression parses')
+    const hooks = (...vals) => vals.reduceRight((next, v) => ({ memoizedState: v, next }), null)
+    const reports = [{ sym: 'UAC', tf: '15', ext: false, cutoff: null, anchor: '2006-01-03|300', bars: [{ t: 1 }, { t: 9 }] }, null]
+    const widget = { type: function a() {}, memoizedProps: { id: 'w' }, memoizedState: hooks(1, { current: 'x' }, { current: reports }), return: null }
+    const slot = { memoizedProps: {}, memoizedState: null, return: widget }
+    const chart = { type: function b() {}, memoizedProps: { sym: 'UAC', tf: '15', height: '100%', anchorDate: '2006-01-03', anchorWidth: 300, showExtended: false },
+      memoizedState: hooks({ current: null }), child: null, sibling: null }
+    const pane = { type: function c() {}, memoizedProps: { sym: 'UAC' }, memoizedState: hooks({ current: { getDateMeta: () => ({ firstMs: 1, lastMs: 2 }) } }), child: chart, sibling: null }
+    const layerF = { memoizedProps: {}, memoizedState: null, child: pane, sibling: null, return: slot }
+    const canvas = {}
+    const layer = { '__reactFiber$q': layerF, getAttribute: (k) => (k === 'data-db-layer' ? 'front' : null), closest: () => null, querySelector: () => canvas }
+    const W = { getAttribute: () => 'flip-chart', querySelectorAll: (sel) => (sel === '[data-db-layer]' ? [layer] : []) }
+    const g0 = { document: globalThis.document, window: globalThis.window, performance: globalThis.performance }
+    globalThis.document = { querySelector: () => null, querySelectorAll: () => [W] }
+    globalThis.window = { __uctChartDebug: {} }
+    let got = null
+    try { got = fn() } finally { globalThis.document = g0.document; globalThis.window = g0.window }
+    const L = got && got.widgets[0] && got.widgets[0].layers[0]
+    ok(L && L.props && L.props.anchorDate === '2006-01-03' && L.props.anchorWidth === '300' || (L && L.props && L.props.anchorWidth === 300), 'the StockChart props are found BELOW the layer by shape: ' + JSON.stringify(L && L.props))
+    ok(L && L.dateMeta && L.dateMeta.firstMs === 1, 'the layer\'s own getDateMeta is found below it')
+    ok(L && L.reports && L.reports[0] && L.reports[0].bars.n === 2 && L.reports[0].key === 'UAC|15|rth||2006-01-03|300', 'the reports are found ABOVE the layer: ' + JSON.stringify(L && L.reports))
+    // the per-frame sampler (armed before a dated switch): one frame per animation frame until DATE_FRAMES_MS or
+    // DATE_FRAMES_MAX, each layer's anchor props, report key and rows, and the view's logical range; then taken, stopped
+    {
+      const arm = new Function(`return ${DATE_FRAMES_ARM_JS}`)
+      const take = new Function(`return ${DATE_FRAMES_TAKE_JS}`)
+      let now = 0
+      const queue = []
+      const g1 = { document: globalThis.document, window: globalThis.window, rAF: globalThis.requestAnimationFrame, perf: globalThis.performance }
+      globalThis.document = { querySelector: () => null, querySelectorAll: () => [W] }
+      globalThis.window = { __uctChartDebug: { 'flip-chart': { visibleRange: () => ({ from: 10, to: 141 }), visibleTimeRange: () => null, newestIndex: () => 5, newestBar: () => null, plotWindow: () => null } } }
+      globalThis.requestAnimationFrame = (f) => { queue.push(f); return queue.length }
+      Object.defineProperty(globalThis, 'performance', { value: { now: () => now }, configurable: true, writable: true })
+      let frames = null
+      try {
+        arm()
+        for (let i = 0; i < 100 && queue.length; i++) { now += 16; queue.shift()() }
+        frames = take()
+      } finally {
+        globalThis.document = g1.document; globalThis.window = g1.window; globalThis.requestAnimationFrame = g1.rAF
+        Object.defineProperty(globalThis, 'performance', { value: g1.perf, configurable: true, writable: true })
+      }
+      ok(Array.isArray(frames) && frames.length >= 5 && frames.length <= DATE_FRAMES_MAX, 'the sampler records one frame per animation frame, capped: ' + (frames && frames.length))
+      ok(frames && frames[frames.length - 1].at >= DATE_FRAMES_MS - 16 && frames.every((f) => f.at <= DATE_FRAMES_MS + 16), 'it stops after DATE_FRAMES_MS')
+      const f0 = frames && frames[0] && frames[0].w && frames[0].w[0]
+      ok(f0 && f0.lr && f0.lr[0] === 10 && f0.layers[0].anchor[0] === '2006-01-03' && f0.layers[0].reports[0][0] === 'UAC|15|rth||2006-01-03|300' && f0.layers[0].reports[0][1] === 2,
+        'each frame carries the layer\'s anchor props, its report key and rows, and the view range: ' + JSON.stringify(f0))
+    }
   }
   return 'rig_dates self-check: ok (the page date-state read parses; chart-own earliest unconfirmed / confirmed / refused; covers: day strings, business-day objects, seconds; earliest bars need a move and the DEEP earliest; fitted only when exhausted)'
 }

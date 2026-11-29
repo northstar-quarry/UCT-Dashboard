@@ -91,8 +91,10 @@ def test_a_follower_never_starts_the_leaders_background_work(monkeypatch):
     asyncio.run(enter())
     assert "background" not in calls
     assert calls and calls[0][0] == "follower"
-    # what it would run if it is PROMOTED is exactly the leader's work
-    assert calls[0][1] is bam._start_background_work
+    # what it would run if it is PROMOTED is exactly the leader's work (after its CPU pin turns thread-level)
+    assert calls[0][1] is bam._promoted_background_work
+    calls[0][1]()
+    assert calls[-1] == "background"
 
 
 def test_the_leader_and_the_single_process_start_the_background_work(monkeypatch):
@@ -377,3 +379,27 @@ def test_the_listen_host_is_all_interfaces_unless_the_replay_pins_loopback(monke
     assert bam._listen_host() == "127.0.0.1"
     src = open(os.path.join(REPO, "tools", "capacity_replay", "run_topology.py"), encoding="utf-8").read()
     assert '"BARS_API_LISTEN_HOST": "127.0.0.1"' in src         # the sandboxed replay never listens on the LAN
+
+
+def test_a_follower_reports_each_manifest_reload_size_and_parse_time(monkeypatch, tmp_path):
+    """Review of #3144: a follower parses the rebuilt-history / corrections manifests on its serving CPU; each reload
+    records its size and parse time (`/api/health` reloads) and logs a WARNING past RELOAD_SLOW_MS."""
+    import json as _json
+    from api.services import bars_api_roles as roles, bars_corrections, bars_rebuild
+    (tmp_path / "manifest.json").write_text(_json.dumps({"revs": {"S%04d" % i: 1 for i in range(5000)}}))
+    calls = []
+    for mod in (bars_rebuild, bars_corrections):
+        monkeypatch.setattr(mod, "enabled", lambda: True)
+        monkeypatch.setattr(mod, "local_dir", lambda: tmp_path)
+        monkeypatch.setattr(mod, "load_local", lambda: calls.append(1) or True)
+    monkeypatch.setattr(roles, "_role", "follower")
+
+    def _stop(s):
+        monkeypatch.setattr(roles, "_role", "leader")
+    monkeypatch.setattr(roles.time, "sleep", _stop)
+    roles.RELOADS.clear()
+    roles._reload_loop()
+    assert len(calls) == 2
+    for name in (bars_rebuild.__name__, bars_corrections.__name__):
+        r = roles.RELOADS[name]
+        assert r["kb"] > 50 and r["ms"] >= 0

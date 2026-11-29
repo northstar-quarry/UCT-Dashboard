@@ -57,6 +57,15 @@ test("entry.js: LakePiece and BarsTail answer through serveLakePiece / serveTail
   assert.equal(t.headers.get("cache-control"), "no-store");
 });
 
+test("entry.js + wrangler.json: SeedPiece is an entrypoint with a cache in front of it, and answers through serveSeedPiece", async () => {
+  assert.equal(typeof entry.SeedPiece, "function");
+  assert.equal(CONFIG.exports.SeedPiece.cache.enabled, true);
+  const piece = new entry.SeedPiece({}, {});
+  const res = await piece.fetch(new Request("https://seed-piece.internal/not-a-piece"));
+  assert.equal(res.status, 404);
+  assert.equal(res.headers.get("cache-control"), "no-store");
+});
+
 test("⛔ wrangler.json: NO cache in front of the routed Worker (the entitlement check runs on every request)", () => {
   assert.equal(CONFIG.exports.default.cache.enabled, false);
   assert.equal(CONFIG.exports[LAKE_ENTRY].cache.enabled, true);
@@ -76,6 +85,8 @@ test("wrangler.json: the production routes, bindings and variables, so a deploy 
   assert.equal(CONFIG.keep_vars, true, "dashboard variables (LAKE_TIER, TAIL_CACHE switches) survive a deploy");
   assert.deepEqual(CONFIG.routes.map((r) => r.pattern).sort(), [
     "*.uctintelligence.com/*",
+    // 2026-11-29: the deep-history route, so only an entitled read meets the zone's cache (bars_history.js)
+    "uctintelligence.com/api/bars-history/*",
     "uctintelligence.com/api/bars/*",
     "uctintelligence.com/api/hist/*",
     "uctintelligence.com/api/seed/*",

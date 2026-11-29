@@ -280,10 +280,13 @@ describe('a timeframe press from a daily chart never empties the chart (real Sto
     await wait(250)
     expect(T.empties, 'an empty candle set was handed to the chart before the 1m rows landed').toEqual([])
     expect(blanks, 'a blank frame before the 1m rows landed').toEqual([])
-    await wait(700)
+    // (de-flake, 2026-11-28) the rows land ~400 ms after the press, but under a full parallel run the render after them can
+    // take longer than the fixed 700 ms this waited: wait on the CONDITION (bounded, 4 s), with the blank sampler running
+    const want = toChartTime(minutes().at(-1).t)
+    for (let i = 0; i < 400 && realCandles().at(-1)?.time !== want; i++) await wait(10)
     stop()
     const last = realCandles().at(-1)
-    expect(last?.time, 'the 1m rows painted').toBe(toChartTime(minutes().at(-1).t))
+    expect(last?.time, 'the 1m rows painted').toBe(want)
     expect(T.empties).toEqual([])
     expect(blanks).toEqual([])
   })

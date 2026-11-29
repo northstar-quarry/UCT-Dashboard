@@ -734,3 +734,49 @@ def test_THE_CONTROL_the_pin_sees_a_prefix_moved_to_another_family(monkeypatch):
     moved = rlp.build_index(fams)
     assert _family_of("/api/study/today", moved) == "public-intake"
     assert _family_of("/api/study/today") == "community-content"
+
+
+# ── the bench account's budget (2026-11-28): an operator's allow-list in the environment ──
+
+def test_exempt_a_LISTED_member_gets_the_higher_budget_an_unlisted_one_keeps_the_family_limit(app, monkeypatch):
+    fam = _probe_family()
+    _limit(monkeypatch, fam, "2/minute")
+    _mode(monkeypatch, "enforce")
+    monkeypatch.setitem(rlp.EXEMPT_LIMITS, fam, "4/minute")
+    monkeypatch.setenv(rlp.EXEMPT_ENV, f" other-id , {MEMBER_A['id']} ")
+    a, b = _client(app, "tok-a1"), _client(app, "tok-b")
+    assert [a.get(PROBE).status_code for _ in range(4)] == [200, 200, 200, 200]
+    assert a.get(PROBE).status_code == 429                                   # the higher budget, not unlimited
+    assert [b.get(PROBE).status_code for _ in range(3)] == [200, 200, 429]   # unlisted: the family's 2
+    assert [_client(app).get(PROBE).status_code for _ in range(3)] == [200, 200, 429]   # anonymous: never the list
+
+
+@pytest.mark.parametrize("value", [None, "", " , "])
+def test_exempt_UNSET_or_blank_changes_nothing(app, monkeypatch, value):
+    fam = _probe_family()
+    _limit(monkeypatch, fam, "2/minute")
+    _mode(monkeypatch, "enforce")
+    monkeypatch.setitem(rlp.EXEMPT_LIMITS, fam, "4/minute")
+    if value is None:
+        monkeypatch.delenv(rlp.EXEMPT_ENV, raising=False)
+    else:
+        monkeypatch.setenv(rlp.EXEMPT_ENV, value)
+    a = _client(app, "tok-a1")
+    assert [a.get(PROBE).status_code for _ in range(3)] == [200, 200, 429]
+
+
+def test_exempt_the_CLIENT_cannot_claim_it(app, monkeypatch):
+    fam = _probe_family()
+    _limit(monkeypatch, fam, "2/minute")
+    _mode(monkeypatch, "enforce")
+    monkeypatch.setitem(rlp.EXEMPT_LIMITS, fam, "4/minute")
+    monkeypatch.setenv(rlp.EXEMPT_ENV, MEMBER_A["id"])
+    # an anonymous caller naming the listed id (a header, a query, a fake cookie) is still its IP, under the family limit
+    c = _client(app, None, **{"X-User-Id": MEMBER_A["id"]})
+    c.cookies.set("uct_session", "not-a-session")
+    assert [c.get(PROBE + f"?user_id={MEMBER_A['id']}").status_code for _ in range(3)] == [200, 200, 429]
+
+
+def test_exempt_the_default_is_market_data_at_10000_and_nothing_else():
+    assert rlp.EXEMPT_LIMITS == {"market-data": "10000/minute"}
+    assert rlp.EXEMPT_ENV == "MARKET_DATA_RATE_EXEMPT_USER_IDS"

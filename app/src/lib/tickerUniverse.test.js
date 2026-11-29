@@ -128,14 +128,29 @@ describe('tickerUniverse: the common shares beyond the cap universe', () => {
     expect(rankedCompletions('CR', 3)).toEqual(['CRM', 'CRBG', 'CRBQ'])   // the cap list by popularity, then the rest
     expect(hasLongerCompletion('CRB')).toBe(true)
   })
-  it('a not-ready answer is never adopted nor kept: the next search asks again', async () => {
-    const f = common([['ZZSM', 'NYSE']], false)
-    expect(await ensureCommonShares({ fetchImpl: f })).toBe(false)
-    expect(isKnownTicker('ZZSM')).toBe(null)
-    expect(localStorage.getItem('uct.tickerUniverse.common')).toBe(null)
-    const g = common([['ZZSM', 'NYSE']])
-    expect(await ensureCommonShares({ fetchImpl: g })).toBe(true)
-    expect(g).toHaveBeenCalledTimes(1)
+  it('a not-ready answer is never adopted nor kept; it is asked again only after COMMON_RETRY_MS, never on every open', async () => {
+    const { COMMON_RETRY_MS } = await import('./tickerUniverse')
+    expect(COMMON_RETRY_MS).toBe(60000)
+    vi.useFakeTimers()
+    try {
+      const f = common([['ZZSM', 'NYSE']], false)
+      expect(await ensureCommonShares({ fetchImpl: f })).toBe(false)
+      expect(isKnownTicker('ZZSM')).toBe(null)
+      expect(localStorage.getItem('uct.tickerUniverse.common')).toBe(null)
+      const g = common([['ZZSM', 'NYSE']])
+      expect(await ensureCommonShares({ fetchImpl: g })).toBe(false)     // the next open, inside the backoff: no request
+      vi.advanceTimersByTime(COMMON_RETRY_MS - 1000)
+      expect(await ensureCommonShares({ fetchImpl: g })).toBe(false)
+      expect(g).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1001)
+      expect(await ensureCommonShares({ fetchImpl: g })).toBe(true)      // past it: asked, and adopted
+      expect(g).toHaveBeenCalledTimes(1)
+      const h = vi.fn(async () => { throw new Error('down') })
+      __resetTickerUniverseForTests()
+      expect(await ensureCommonShares({ fetchImpl: h })).toBe(false)     // a failure backs off too
+      expect(await ensureCommonShares({ fetchImpl: h })).toBe(false)
+      expect(h).toHaveBeenCalledTimes(1)
+    } finally { vi.useRealTimers() }
   })
   it('kept in this browser for a day: a reload reads the copy without a request; a failure never throws', async () => {
     await ensureCommonShares({ fetchImpl: common([['ZZSM', 'NYSE']]) })
