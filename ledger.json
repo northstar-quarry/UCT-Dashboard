@@ -16582,6 +16582,26 @@
     "BRFH",
     "AVXL"
    ]
+  },
+  {
+   "id": "cloud/46230379974-2/ACT-resize-D",
+   "at": "2026-11-29T06:46:11+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TTRX",
+    "SPEG",
+    "GAINZ",
+    "PFX",
+    "SMXT",
+    "RYOJ",
+    "ICG",
+    "ASRV",
+    "PEPG",
+    "IQST",
+    "FVN",
+    "DAIC",
+    "AVEX"
+   ]
   }
  ]
 }
