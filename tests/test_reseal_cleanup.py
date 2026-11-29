@@ -162,7 +162,7 @@ def test_F2_a_crash_after_the_5m_writes_is_finished_on_resume(world, monkeypatch
     st = sq._conn().execute("SELECT status FROM reseal_cleanup_state WHERE sym='THIN'").fetchone()
     assert st[0] == rc.DERIVE_PENDING and _rows(sq, "15") != _fresh15(sq)
     rc._reset_for_tests()
-    out = rc.run()                                           # the resume: no vendor read, the derived tier finished
+    out = rc.run()                                           # the resume: read again, the derived tier finished
     assert out["done"] == 1 and _rows(sq, "15") == _fresh15(sq)
     st = sq._conn().execute("SELECT status FROM reseal_cleanup_state WHERE sym='THIN'").fetchone()
     assert st[0] == "cleaned"
@@ -335,3 +335,31 @@ def test_2_the_planned_deletes_are_recorded_before_any_write(world, monkeypatch)
     want = {t: (float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(b["v"])) for t, b in genuine.items()}
     want[stream_only["t"]] = (1.0, 1.0, 1.0, 1.0, 1)
     assert _rows(sq) == want and _rows(sq, "15") == _fresh_from_store(sq, "15", "5")
+
+
+def test_LOW_a_resume_re_applies_the_replacements_too(world, monkeypatch):
+    """(review of #3279, LOW) A crash before the 5m replacements landed (derive-pending recorded, nothing written):
+    the resume reads again and re-applies the replace-type artifacts, not only the planned deletes."""
+    sq, mins, genuine, stream_only, lo, hi = world
+    a = rc.analyze("THIN", SEAL)
+    k = next(t for t, v in a["artifacts"].items() if v[2] is not None)
+    real_put = sq.put_bars
+    calls = {"n": 0}
+
+    def crash_on_first_5m_put(sym, tf, bars, **kw):
+        if sym == "THIN" and tf == "5":
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RuntimeError("crash before the replacements landed")
+        return real_put(sym, tf, bars, **kw)
+    monkeypatch.setattr(sq, "put_bars", crash_on_first_5m_put)
+    rc.run()
+    st = sq._conn().execute("SELECT status FROM reseal_cleanup_state WHERE sym='THIN'").fetchone()
+    assert st[0] == rc.DERIVE_PENDING and _rows(sq)[k] != _rows(sq).get(-1)
+    rc._reset_for_tests()
+    rc.run()
+    want = {t: (float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(b["v"])) for t, b in genuine.items()}
+    want[stream_only["t"]] = (1.0, 1.0, 1.0, 1.0, 1)
+    assert _rows(sq) == want and _rows(sq, "15") == _fresh_from_store(sq, "15", "5")
+    st = sq._conn().execute("SELECT status FROM reseal_cleanup_state WHERE sym='THIN'").fetchone()
+    assert st[0] == "cleaned"

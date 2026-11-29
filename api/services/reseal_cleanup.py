@@ -209,35 +209,31 @@ def _derived_window(sym: str, lo: int, hi: int, deleted5: list) -> int:
 def _clean_one(sym: str, sealed_from: float, pending_keys=None) -> dict:
     from api.services import bars_sqlite
     from api.services import reseal_backfill as rb
-    if pending_keys is None:
-        a = analyze(sym, sealed_from, take=rb._take)
-        arts = a["artifacts"]
-        lo, hi = a["lo"], a["hi"]
-        rep = [{"t": k, "o": v[2][0], "h": v[2][1], "l": v[2][2], "c": v[2][3], "v": v[2][4]}
-               for k, v in sorted(arts.items()) if v[2] is not None]
-        dele = sorted(k for k, v in arts.items() if v[2] is None)
-        if arts:
-            # F2 (review of #3279, 2): the PLANNED deletes are recorded BEFORE any write, so a crash anywhere after
-            # (between the 5m commits, or before the derived tier) is finished on resume; deleting a gone key is a
-            # no-op, and the derived tier is always re-derived
-            _record(sym, {"status": DERIVE_PENDING, "replaced": len(rep), "deleted": len(dele)}, deleted_keys=dele)
-        if rep:
-            bars_sqlite.put_bars(sym, "5", rep)
-        if dele:
-            bars_sqlite.delete_rows(sym, "5", dele)
-        n_art = len(arts)
-    else:
-        lo = int(min(BAD_RUN_FROM, sealed_from)) // STEP * STEP
-        hi = int(BAD_RUN_END)
-        rep, dele, n_art = [], list(pending_keys), max(1, len(pending_keys))
-        if dele:
-            bars_sqlite.delete_rows(sym, "5", dele)    # the planned 5m deletes (a no-op where they already landed)
+    # A resumed derive-pending series is ANALYZED AGAIN too (review of #3279, LOW): a crash before its replacements
+    # landed leaves replace-type artifacts that only a fresh read finds; the recorded planned deletes are unioned in
+    # (a delete that already landed is invisible to the read, and its derived buckets are still owed).
+    a = analyze(sym, sealed_from, take=rb._take)
+    arts = a["artifacts"]
+    lo, hi = a["lo"], a["hi"]
+    rep = [{"t": k, "o": v[2][0], "h": v[2][1], "l": v[2][2], "c": v[2][3], "v": v[2][4]}
+           for k, v in sorted(arts.items()) if v[2] is not None]
+    dele = sorted({k for k, v in arts.items() if v[2] is None} | {int(k) for k in (pending_keys or [])})
+    if arts or pending_keys is not None:
+        # F2 (review of #3279, 2): the PLANNED deletes are recorded BEFORE any write, so a crash anywhere after
+        # (between the 5m commits, or before the derived tier) is finished on resume; deleting a gone key is a
+        # no-op, and the derived tier is always re-derived
+        _record(sym, {"status": DERIVE_PENDING, "replaced": len(rep), "deleted": len(dele)}, deleted_keys=dele)
+    if rep:
+        bars_sqlite.put_bars(sym, "5", rep)
+    if dele:
+        bars_sqlite.delete_rows(sym, "5", dele)        # a no-op for a planned delete that already landed
+    n_art = len(arts) + (1 if pending_keys is not None else 0)
     derived = _derived_window(sym, lo, hi, dele)
     reverted = bars_sqlite.revert_seal(sym, "5", sealed_from)
     for tf in DERIVED:
         reverted += bars_sqlite.revert_seal(sym, tf, sealed_from)
     return {"status": "cleaned" if n_art else "clean", "replaced": len(rep), "deleted": len(dele),
-            "derived": derived, "reverted": reverted, "requests": 0 if pending_keys is not None else 1 + len(OFFSETS)}
+            "derived": derived, "reverted": reverted, "requests": 1 + len(OFFSETS)}
 
 
 def _record(sym: str, o: dict, deleted_keys=None) -> None:
