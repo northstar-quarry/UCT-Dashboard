@@ -189,10 +189,14 @@ describe('P3-M2 the chart\'s first mount and timeframe change consult the device
     p = { ...p, showExtended: true }                                    // the member turns extended hours on: same key
     h.rerender(p)
     expect(h.result.current.bars).toBeNull()                           // no pre-market bars in it: not shown
-    // the session change re-subscribes the key: the regular-session request is dropped and an extended one goes out
+    // ⚰️ (2026-11-29, restated) this said the session change re-subscribes the key and sends an extended request. #3187
+    // made a session press RETUNE the subscription instead (c348a58303, "retune asks nothing now"): the key holds both
+    // sessions' rows and the server's answer carries the extended hours either way, so the request in flight is kept and
+    // answers the extended view too. The invariant this rail exists for is unchanged and still asserted: the device copy
+    // is never shown on the extended view, before the answer or while it is unanswered
     await act(async () => { await vi.advanceTimersByTimeAsync(5) })
     h.rerender(p)
-    expect(w.request.mock.calls.length).toBeGreaterThan(sent)
+    expect(w.request.mock.calls.length, 'a session press asks nothing new (the retune keeps the request in flight)').toBe(sent)
     expect(h.result.current.bars).toBeNull()                           // still not shown while it is unanswered
     await answered(w, h, p)
     expect(h.result.current.bars?.some((b) => b.t === et(9, 0))).toBe(true)
