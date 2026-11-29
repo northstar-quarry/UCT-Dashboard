@@ -3266,17 +3266,22 @@
      "gaps": [],
      "modes": {}
     },
-    "leave replay mode": {
-     "digest": "44136fa355b3678a",
-     "gaps": [],
-     "modes": {}
-    },
     "stop the replay": {
      "digest": "44136fa355b3678a",
      "gaps": [],
      "modes": {}
     },
     "turn replay off": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "chart.replay.exit-card": {
+   "digest": "10206d0b38328ed0",
+   "phrasings": {
+    "leave replay mode": {
      "digest": "44136fa355b3678a",
      "gaps": [],
      "modes": {}

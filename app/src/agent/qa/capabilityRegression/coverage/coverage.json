@@ -1502,7 +1502,7 @@
      "chart.replay: \"go back to march 2 2026 and hide what came after\"",
      "chart.replay: \"start replay mode on 2026-03-02\"",
      "chart.replay.exit: \"exit replay\"",
-     "chart.replay.exit: \"leave replay mode\""
+     "chart.replay.exit: \"stop the replay\""
     ],
     "routing": [
      "chart.replay: \"show me this chart as of march 2 2026\"",
@@ -1510,25 +1510,29 @@
      "chart.replay: \"go back to march 2 2026 and hide what came after\"",
      "chart.replay: \"start replay mode on 2026-03-02\"",
      "chart.replay.exit: \"exit replay\"",
-     "chart.replay.exit: \"leave replay mode\""
+     "chart.replay.exit: \"stop the replay\""
     ],
     "args": [
      "corpus chart.replay",
-     "corpus chart.replay.exit"
+     "corpus chart.replay.exit",
+     "corpus chart.replay.exit-card"
     ],
     "execution": [
      "chart.replay (c)",
-     "chart.replay.exit (c)"
+     "chart.replay.exit (c)",
+     "chart.replay.exit-card (c)"
     ],
     "receipt": [
      "chart.replay (c)",
-     "chart.replay.exit (c)"
+     "chart.replay.exit (c)",
+     "chart.replay.exit-card (c)"
     ],
     "refusal": [],
     "permission": [],
     "undo": [],
     "multiStep": [
-     "chart.replay.exit: after an earlier turn"
+     "chart.replay.exit: after an earlier turn",
+     "chart.replay.exit-card: after an earlier turn"
     ],
     "phrasings": []
    }

@@ -7158,10 +7158,76 @@
       },
       "phrasings": [
         "exit replay",
-        "leave replay mode",
         "stop the replay",
         "turn replay off"
       ]
+    },
+    {
+      "id": "chart.replay.exit-card",
+      "source": "P0.2 v3 (2026-11-29): owner decision BASELINE:chart.replay.exit option (a) — \"leave replay mode\" right after setting Replay Mode reads as a revert of that change, so it is the confirmation card (Apply / Cancel: nothing changes until Apply, no receipt, no refusal); Apply exits Replay Mode with its receipt",
+      "capabilities": [
+        "chart.replay"
+      ],
+      "board": "TIMED",
+      "before": [
+        {
+          "say": "show me this chart as of march 2 2026",
+          "model": {
+            "ops": [
+              {
+                "action": "chart.replay",
+                "target": "$charts[0]",
+                "args": {
+                  "date": "2026-03-02"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "replay": "2026-03-02"
+          }
+        }
+      ],
+      "recentActions": [
+        "chart.replay"
+      ],
+      "needs": [
+        "chart.replay"
+      ],
+      "deterministic": {
+        "plan": [
+          {
+            "action": "chart.replay",
+            "args": {
+              "date": null
+            }
+          }
+        ]
+      },
+      "model": {
+        "ops": [
+          {
+            "action": "chart.replay",
+            "target": "$charts[0]",
+            "args": {
+              "date": null
+            }
+          }
+        ]
+      },
+      "expect": {
+        "replay": "2026-03-02",
+        "receipt": false,
+        "refusal": false
+      },
+      "phrasings": [
+        "leave replay mode"
+      ],
+      "approve": true,
+      "afterApprove": {
+        "replay": null,
+        "receipt": true
+      }
     },
     {
       "id": "chart.goToDate",

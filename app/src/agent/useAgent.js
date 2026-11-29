@@ -33,7 +33,7 @@ import { setOwnedDefinitionSource } from './capabilities/indicatorEdits'
 import { setAuthoringSources, setExceptSetReader, draftAmbiguity, selectDraft, isDraftAction, lastSaved, screenModelOps, PROPOSAL_TTL_MS, saveReferent, splitSaveAs, renameBeforeSave, explicitIndicatorCreate } from './capabilities/indicatorAuthoring'
 import { fastParse, matchPosition } from './fastPath'
 import { screenNewChart, screenEmptyBoardChart } from './capabilities/workspace'
-import { resolveDeictic, screenDeicticOps, screenUnnamedTargets, pickedChoice, chartRefOf, selectedChart, chartNameWord, clausesNameDifferentCharts, targetTickerConflict, lowerTickerCandidates, TARGET_CHECK_FAILED, timeframeSetOf, chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet, wordsNameAChart, wordsGroundWrites, anaphorsOnSubject, targetTickers } from './deixis'
+import { resolveDeictic, screenDeicticOps, screenUnnamedTargets, pickedChoice, chartRefOf, selectedChart, chartNameWord, clausesNameDifferentCharts, targetTickerConflict, lowerTickerCandidates, wordOnlyTickers, wordTickerQuestion, revertsLastChange, explicitRevertSpan, licensedReverts, actionNamedIn, earlierSymbolsOf, chartRevertCard, boardPrintOf, TARGET_CHECK_FAILED, timeframeSetOf, chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet, wordsNameAChart, wordsGroundWrites, anaphorsOnSubject, targetTickers } from './deixis'
 import { screenWatchlistWidget } from './watchlistTarget'
 import { whichListView, LIST_VIEW_WHICH } from './whichWidget'
 import { checkSpatialConstraints, excludedCharts, spatialConstraints, UNPLACED, withoutExcludedCharts, everyExceptSet, everyExceptNothing, nothingLeftText } from './spatialCheck'
@@ -2391,6 +2391,20 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         return await execute(pick.ops, { path: p.path, mode: p.mode === 'propose' ? 'propose' : 'apply', member: `${p.member || ''} → ${label}`, voice: p.voice })
       } finally { railPickedRef.current = null }
     }
+    if (p.revertChoice) {
+      // ⭐ NO SILENT REVERT: the member's pick on the revert card — the whole plan, or only the rest; exactly the ops the card showed,
+      // and only on the board it was asked on (the rest passed every target rail there)
+      const ops = ref === 'revert:all' ? p.revertChoice.all : ref === 'revert:just' ? p.revertChoice.others : null
+      if (!ops || !ops.length) return
+      if (boardPrintOf(host, p.revertChoice.all, { getCapability, getTargetKind }) !== p.revertChoice.board) {
+        const text = 'Your board changed since I asked, so I didn’t change anything — ask again.'
+        push({ role: 'refusal', text })
+        record({ member: label, outcome: text, outcomeData: { kind: 'refused-stale-pick' }, telemetry: { path: p.path, refused: true } })
+        return
+      }
+      lastActionsRef.current = ops.map(o => o.action)
+      return await execute(ops, { path: p.path, mode: 'apply', member: `${p.member || ''} → ${label}`, voice: p.voice })
+    }
     if (p.setChoice) {
       // #988 (option 2): the whole "every chart except …" set, exactly — or nothing
       if (ref !== p.setChoice.ref) return
@@ -2532,6 +2546,11 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         } catch {
           return { failed: true, ask: { text: TARGET_CHECK_FAILED } }        // ⛔ fail closed: an unread check never writes
         }
+      },
+      // ⭐ P0.2: a ticker the plan carries as a VALUE, typed only as an ordinary word in a verb / command position (deixis.wordOnlyTickers);
+      // fail closed (an unread check asks)
+      wordTicker: (ops) => {
+        try { return wordOnlyTickers({ ops, text, getCapability, ordinary: lexiconFor(host).words }) } catch { return [{ ticker: null }] }
       },
     }
   }
@@ -2756,9 +2775,37 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   }, [host, execute, push, record, doUndo, doUndoOne, undoIds])
   runCompoundRef.current = runCompound
   // PLANNER v2: the runner reads the CURRENT closures on every call (never captured when the panel opened)
+  // ⭐ P0.2 on PLANNER v2 (AUDIT 11-29, option (b)): the SAME no-silent-revert rule the v1 model path applies above — ops that put a
+  // chart the last turn changed back exactly as it was go on the revert card (Apply / Just the rest / Cancel), unless the member's
+  // words name the action (a revert-only plan, deixis.actionNamedIn) or explicitly license that undo (explicitRevertSpan +
+  // licensedReverts). The card is v1's own (chartRevertCard, the same pendingRef revertChoice, picked through chooseTarget).
+  // → true: the card is up and nothing ran (the step reports it asked); false: the step runs as before. Fails open, as v1's does.
+  const v2RevertCard = (ops, words, voice) => {
+    try {
+      const said = String(words || '')
+      const lastTurn = memoryRef.current?.lastTurn?.(epochOf(host)) || null
+      const undoItems = lastTurn?.undoIds?.length ? (undoRef.current || []).filter(e => lastTurn.undoIds.includes(e?.id)).flatMap(e => e.items || []) : []
+      const reverts = revertsLastChange({ items: undoItems, host, getCapability, getTargetKind })
+      const undoHalf = reverts ? (ops || []).filter(o => reverts(o)) : []
+      if (!undoHalf.length) return false
+      if (undoHalf.length === (ops || []).length && undoHalf.every(o => actionNamedIn(said, getCapability(o?.action)?.verbs, getCapability(o?.action)?.nouns))) return false
+      const span = explicitRevertSpan(said, earlierSymbolsOf(undoItems, host))
+      const licensed = span ? licensedReverts({ span, reverts: undoHalf, items: undoItems, host, getCapability, getTargetKind }) : []
+      if (licensed.length === undoHalf.length) return false
+      const all = canonicalIndicatorAdds(ops || [])
+      const others = all.filter(o => !undoHalf.some(u => u.action === o.action && u.target === o.target && JSON.stringify(u.args) === JSON.stringify(o.args)))
+      const card = chartRevertCard({ host, reverted: undoHalf, others, getCapability, getTargetKind })
+      mark('correction', `card:${undoHalf.length}`)
+      pendingRef.current = { kind: 'target', ops: [], path: 'model', member: said, voice, epoch: epochOf(host), revertChoice: { all, others, board: boardPrintOf(host, all, { getCapability, getTargetKind }) } }
+      push({ role: 'question', text: card.text, choices: card.choices, local: true })
+      return true
+    } catch { return false }
+  }
   v2DepsRef.current = () => ({ host, push, record, execute, memoryRef, conversationRef, setConversationId, capCtx, tapRef: v2TapRef, mark, patchItem, pendingRef,
     // v2-readiness-2: a v2 agent.undo step runs the receipt's own Undo (steps.js runUndoStep)
-    doUndo, undoTurn, undoRef })
+    doUndo, undoTurn, undoRef,
+    // P0.2 on v2: the revert card before a step's ops run (steps.js runGroup)
+    revertCard: v2RevertCard })
 
   const send = useCallback(async (raw, { voice = false, answering = false, asNew = false, echo = true } = {}) => {
     let text = String(raw || '').trim()       // NLM-1 D2/D3 may read it as its explicit form (below; dark)
@@ -3759,10 +3806,39 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           return
         }
       }
+      // ⭐ P0.2 correction design (owner + AUDIT 11-24): NO SILENT REVERT. An op that puts a chart the LAST turn changed back exactly as it
+      // was (deixis.revertsLastChange) is never run on the model's word: it goes on a card below (Apply / Just the rest), unless the
+      // member explicitly asked for that undo (deixis.explicitRevertRequested — never negated, never a question). Either way the
+      // target rails read the plan WITHOUT it: it is the member's to approve (card) or the member's own instruction (explicit).
+      let undoHalf = []
+      let undoExplicit = false
+      let railText = text           // the words the target rails read: without an explicit revert clause (it is about the undo)
+      try {
+        const lastTurn = memoryRef.current?.lastTurn?.(epochOf(host)) || null
+        const undoItems = lastTurn?.undoIds?.length ? (undoRef.current || []).filter(e => lastTurn.undoIds.includes(e?.id)).flatMap(e => e.items || []) : []
+        const reverts = revertsLastChange({ items: undoItems, host, getCapability, getTargetKind })
+        undoHalf = reverts ? (screened.ops || []).filter(o => reverts(o)) : []
+        // ...except a plan that is NOTHING BUT the revert AND whose words NAME its action — a verb its capability declares ("delete
+        // that line" right after drawing it, "leave replay mode", "close it", "collapse the tbd section": deixis.actionNamedIn, never
+        // negated or asked). That is the member's request, run as before with its Undo (owner rule 2026-10-27: a visible drawing is
+        // deleted at once). "fix that" / "that's wrong" / "try again" name no action: their revert-only plan is the card, as is every
+        // revert that rides WITH another change. (An explicit "undo that" / "put META back" runs below, as always.)
+        if (undoHalf.length && undoHalf.length === (screened.ops || []).length && undoHalf.every(o => actionNamedIn(String(raw || text), getCapability(o?.action)?.verbs, getCapability(o?.action)?.nouns))) undoHalf = []
+        // the words the member TYPED (NLM-1 may have rewritten `text` into its explicit form). ⭐ AUDIT X: the span licenses only the
+        // revert ops it is bound to (the named chart, or exactly the last turn's Undo set — deixis.licensedReverts); one revert it
+        // does not license puts every revert on the card
+        const span = undoHalf.length > 0 ? explicitRevertSpan(String(raw || text), earlierSymbolsOf(undoItems, host)) : null
+        const licensed = span ? licensedReverts({ span, reverts: undoHalf, items: undoItems, host, getCapability, getTargetKind }) : []
+        undoExplicit = undoHalf.length > 0 && licensed.length === undoHalf.length
+        if (undoExplicit && String(raw || text) === text) railText = `${text.slice(0, span.start)}${' '.repeat(span.end - span.start)}${text.slice(span.end)}`
+      } catch { undoHalf = []; undoExplicit = false; railText = text }
+      if (undoHalf.length) mark('correction', `${undoExplicit ? 'explicit' : 'card'}:${undoHalf.length}`)
+      const forRails = () => (undoHalf.length ? (screened.ops || []).filter(o => !undoHalf.includes(o)) : screened.ops)
+      const railsFor = railText === text ? rails : targetRailsRef.current(railText, { pickedRefs: answeredRefs, context: askedFor })
       // ⭐ Multi Chart: a plan aimed anywhere but "the one I just changed" is asked about, even when it aims at the clicked chart
       const deictic = onSubject ? null : sw0.changed
         ? { ask: { text: 'Which chart do you mean?', choices: (host?.charts?.list?.() || []).map(c => ({ ref: c.ref, label: c.label })) } }
-        : rails.deictic(screened.ops)
+        : railsFor.deictic(forRails())
       // ⛔ AUDIT probe 18 (G3) / GO bar (3): a chart the words EXCLUDE ("everything in this row except SPY"), or a relation's ANCHOR
       // that is not a target, is never offered by any question — the constraint check's own exclusions (spatialCheck)
       const dropExcluded = (ask) => {
@@ -3779,7 +3855,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         } catch { return ask }
       }
       if (deictic?.ask) deictic.ask = dropExcluded(deictic.ask)
-      if (deictic?.aim) screened.ops = deictic.aim
+      if (deictic?.aim) screened.ops = [...undoHalf, ...deictic.aim]
       if (deictic?.refuse) {
         const said = `I didn't change anything: ${deictic.refuse}`
         push({ role: 'refusal', text: said })
@@ -3815,7 +3891,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // (indicatorAuthoring.explicitIndicatorCreate: decided from their words, never by the model) is applied; its Save
       // still stops at a ready draft when an R1 condition fails after the build (an acknowledgement, a name they already use)
       if (!nl1 && disposition === 'propose' && explicitIndicatorCreate(screened.ops)) { mark('deescalate', 'explicit-create'); disposition = 'apply' }
-      const unnamed = onSubject ? null : rails.unnamed(screened.ops)
+      const unnamed = onSubject ? null : railsFor.unnamed(forRails())
       if (unnamed?.ask) unnamed.ask = dropExcluded(unnamed.ask)
       if (unnamed?.ask && askEveryExcept(disposition)) return
       if (unnamed?.ask) {
@@ -3841,7 +3917,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // ⛔ #988 (AUDIT probe 17): the LAST safety net behind the resolvers — every spatial constraint the words state (a line, a
       // place, a relation from a named anchor or the click, a count), checked on the plan's own targets. A violation is asked
       // (only the cells that satisfy them are offered, never an anchor) and nothing runs. spatialCheck.js
-      const spatial = onSubject ? null : rails.spatial(screened.ops)
+      const spatial = onSubject ? null : railsFor.spatial(forRails())
       if (spatial?.ask && askEveryExcept(disposition)) return
       if (spatial?.ask) {
         const kinds = kindsOf(screened.ops)
@@ -3859,10 +3935,36 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // A word NOT in capitals counts as a ticker only when the client knows it as one: a board symbol, or the ticker search's own
       // verdict (groundSymbols, cached; bounded like nameSearch — no answer in time is "not known here").
       // (targetRailsRef: the grounding of lowercase words first; ⛔ fail closed — an unread check never writes)
-      const tgtTicker = await rails.ticker(screened.ops)
+      const tgtTicker = await railsFor.ticker(forRails())
       if (tgtTicker?.ask) {
         push({ role: 'agent', text: tgtTicker.ask.text })
         record({ member: null, outcome: tgtTicker.ask.text, outcomeData: { kind: 'clarify-target-ticker', actions: screened.ops.map(o => o?.action) }, telemetry: { path: 'model', disposition: 'clarify', voice } })
+        return
+      }
+      // ⭐ P0.2 (INV1 C, assessment 11-23): a ticker the plan carries as a VALUE that the member only typed as an ordinary word in a
+      // verb / command position ("fix that" → chart.setSymbol FIX) is ASKED, never applied: the plan becomes a proposal card under the
+      // question, and nothing changes unless the member applies it (deixis.wordOnlyTickers states the rule). Fail closed.
+      let wordTicker = []
+      wordTicker = rails.wordTicker(screened.ops)
+      if (wordTicker.length) {
+        const q = wordTickerQuestion(wordTicker)
+        mark('escalate', 'word-ticker')
+        push({ role: 'agent', text: q })
+        record({ member: null, outcome: q, outcomeData: { kind: 'clarify-word-ticker', actions: screened.ops.map(o => o?.action), tickers: wordTicker.map(h => h.ticker) }, telemetry: { path: 'model', disposition: 'clarify', voice } })
+        disposition = 'propose'
+      }
+      // ⭐ NO SILENT REVERT (above): the rails have passed for everything else; the revert itself is the member's call — a card with
+      // fixed UCT sentences (deixis.chartRevertCard): [Apply] runs the whole plan, [Just <the other charts>] only the rest (which the
+      // rails just checked on this very board — the pick re-checks the board is unchanged), [Cancel]. A plan another rail already
+      // turned into a proposal (a ticker word, several unnamed charts) is that card instead: nothing runs before Apply either way.
+      if (undoHalf.length && !undoExplicit && !wordTicker.length && !unnamed?.propose) {
+        const all = canonicalIndicatorAdds(screened.ops || [])
+        const others = all.filter(o => !undoHalf.some(u => u.action === o.action && u.target === o.target && JSON.stringify(u.args) === JSON.stringify(o.args)))
+        const card = chartRevertCard({ host, reverted: undoHalf, others, getCapability, getTargetKind })
+        pendingRef.current = { kind: 'target', ops: [], path: 'model', member: text, voice, epoch: epochOf(host), revertChoice: { all, others, board: boardPrintOf(host, all, { getCapability, getTargetKind }) } }
+        push({ role: 'question', text: card.text, choices: card.choices, local: true })
+        record({ member: null, outcome: card.text, outcomeData: { kind: 'clarify-revert', actions: all.map(o => o?.action) }, telemetry: { path: 'model', disposition: 'clarify', voice } })
+        if (globalThis.process?.env?.UCT_AGENT_COUNT_REVERT_CARDS) console.info(`[revert-card] ${JSON.stringify(String(raw || text))}`)
         return
       }
       if (unnamed?.propose && disposition === 'apply') {
@@ -3915,6 +4017,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         // a plan held for approval (above) never reverses anything by itself: the earlier change stays
         const cp = unsentWords.length ? { ok: false, reason: 'part of your request needs actions I couldn’t include' }
           : unnamed?.propose ? { ok: false, reason: 'I wasn’t sure which charts you meant' }
+          : wordTicker.length ? { ok: false, reason: 'I wasn’t sure you meant a ticker' }
           : correctionPlan({ env, memory: memoryRef.current, epoch: epochOf(host), undoStack: undoRef.current })
         const reversed = cp?.ok ? await doUndo(cp.undoId, { member: null, voice }) : false
         if (!reversed) {

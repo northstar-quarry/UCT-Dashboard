@@ -893,6 +893,8 @@ export function targetTickers(text, charts = [], known = new Map(), ordinary = n
   for (const t of tickerTokens(text)) {
     const lower = t.upper.toLowerCase()
     if (t.dollar) { add(t.upper); continue }
+    // ⭐ P0.2, the other direction: a word in a verb / command role names no target ticker ("NOW the right one too" is no NOW)
+    if (wordInVerbRole(text, t.upper, isOrdinary(lower, ordinary))) continue
     if (t.caps) {
       // an ordinary word in capitals ("ALL", "NOW", "IT") is a word — unless it is a symbol on this board
       if (on.has(t.upper)) { add(t.upper); continue }
@@ -912,6 +914,331 @@ export function lowerTickerCandidates(text, charts = [], isSymbolWord = () => tr
   const on = new Set((charts || []).map(c => String(c?.symbol || '').toUpperCase()).filter(Boolean))
   return [...new Set(tickerTokens(text).filter(t => !t.caps && !t.dollar && !on.has(t.upper)).map(t => t.upper.toLowerCase())
     .filter(w => w.length >= 2 && !isOrdinary(w) && isSymbolWord(w)))]
+}
+
+// ── ⭐ P0.2 (INV1 C, assessment 2026-11-23): a ticker the PLAN carries as a VALUE, taken from an ordinary lowercase WORD ──
+// The model may read the member's own verb as a ticker ("fix that" → chart.setSymbol FIX; FIX is a listed ticker), and every check
+// above only questions a ticker the words name as a TARGET. This one questions the VALUE: a symbol the member typed only as a
+// lowercase word, in a verb / command position, and never as a ticker, is asked about — never applied. The rule (per symbol):
+//   • EXPLICIT (applies exactly as before): typed in capitals ("FIX"; a message typed ALL in capitals is not evidence), with a "$"
+//     ("$fix"), or in a ticker frame — "fix stock / shares / ticker / symbol / etf", "ticker / symbol / stock fix", "the fix chart".
+//   • VERB / COMMAND POSITION (asked): the head of a clause (after fillers like "ok", "now", "and") followed by an object or a
+//     particle ("fix that", "run it", "edit the chart", "go ahead", "try again"); right after a modal, a subject pronoun, "please",
+//     "let me" or "want to / need to / try to…" ("can you fix…", "please run it", "i want to edit that"); or a filler word itself
+//     at the head of a clause ("well, …", "now …", "next, …").
+//   • ANY OTHER POSITION is the existing rule, unchanged ("switch to fix", "pull up nvda", "nvda" alone): a word after a chart verb
+//     names what the chart shows.
+// A symbol the words never spell (a company name the model grounded, "apple" → AAPL) is not this rule's business.
+// ⛔ Not a phrase reader: it reads no request, only checks where a plan's ticker came from. Only writes are checked.
+const SYMBOL_KEYS = new Set(['symbol', 'symbols', 'ticker', 'tickers'])
+const WT_TOKEN = /\$?[A-Za-z][A-Za-z0-9'’]*/g
+const WT_CONNECT = new Set(['and', 'then', 'but', 'also', 'plus'])
+const WT_FILLER = new Set(['ok', 'okay', 'so', 'now', 'just', 'hey', 'um', 'uh', 'actually', 'alright', 'well', 'no', 'nope', 'nah', 'yeah', 'yes',
+  'yep', 'oh', 'hmm', 'next', 'first', 'and', 'then', 'also', 'but', 'plus'])
+// (a bare modal or "do" is no verb frame: "do msft instead", "can amd go weekly" — the frame is the SUBJECT after it: "can you fix")
+const WT_MODAL = new Set(['please', 'pls', 'plz',
+  'dont', 'don\'t', 'didnt', 'didn\'t', 'cant', 'can\'t', 'wont', 'won\'t', 'couldnt', 'couldn\'t', 'wouldnt', 'wouldn\'t', 'shouldnt',
+  'shouldn\'t', 'never', 'lets', 'let\'s', 'gonna', 'wanna', 'gotta', 'i', 'we', 'you', 'u', 'ya', 'they'])
+const WT_TO_HEAD = new Set(['want', 'wants', 'wanted', 'need', 'needs', 'needed', 'try', 'tried', 'trying', 'going', 'have', 'has', 'had',
+  'how', 'able', 'like', 'meant', 'time'])
+const WT_FOLLOW = new Set(['that', 'this', 'it', 'them', 'these', 'those', 'everything', 'all', 'the', 'my', 'a', 'an', 'your', 'its', 'his',
+  'her', 'our', 'their', 'again', 'ahead', 'up', 'back', 'over', 'out', 'off', 'already', 'properly', 'correctly'])
+const WT_DETERMINERS = new Set(['the', 'my', 'a', 'an', 'your', 'its', 'his', 'her', 'our', 'their'])
+const WT_NOUN_AFTER = new Set(['stock', 'stocks', 'share', 'shares', 'ticker', 'symbol', 'etf', 'equity'])
+const WT_NOUN_BEFORE = new Set(['ticker', 'symbol', 'tickers', 'symbols', 'stock'])
+const WT_DET = new Set(['the', 'a', 'my', 'that', 'this'])
+
+function wordTokens(text) {
+  const s = String(text || '').replace(/[’‘]/g, '\'')
+  const out = []
+  let clause = 0, last = 0
+  for (const m of s.matchAll(WT_TOKEN)) {
+    const raw = m[0].replace(/'+$/, '')
+    const bare = raw.replace(/^\$/, '')
+    const low = bare.toLowerCase()
+    if (/[.,;:!?\n()]/.test(s.slice(last, m.index)) || (out.length && WT_CONNECT.has(out[out.length - 1].low))) clause++
+    last = m.index + m[0].length
+    out.push({ raw, bare, low, dollar: raw.startsWith('$'), clause })
+  }
+  return out
+}
+/** The tickers the plan's WRITES carry as values: [{ ticker }] (keys symbol / symbols / ticker / tickers, at any depth). */
+function planTickerValues(ops, getCapability) {
+  const out = new Set()
+  const take = (v) => {
+    if (typeof v === 'string') { const t = v.trim().replace(/^\$/, '').toUpperCase(); if (/^[A-Z][A-Z0-9.]{0,9}$/.test(t)) out.add(t) } else if (Array.isArray(v)) v.forEach(take)
+    else if (v && typeof v === 'object') Object.values(v).forEach(take)
+  }
+  const walk = (v) => {
+    if (Array.isArray(v)) v.forEach(walk)
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { if (SYMBOL_KEYS.has(k)) take(x); else walk(x) }
+  }
+  for (const o of ops || []) {
+    const cap = getCapability ? getCapability(o?.action) : null
+    if (getCapability && (!cap || cap.query)) continue
+    walk(o?.args)
+  }
+  return [...out]
+}
+/**
+ * How the member's words carry `ticker`: 'explicit' | 'verb' | 'other' | null (never spelled).
+ * `capsExplicit: false` — capitals are not evidence (an ORDINARY word typed in capitals for emphasis: "NOW the right one too").
+ * `lone: true` — an ordinary word standing alone as a clause before more words is an interjection ("GO, the right one").
+ * `strong: true` — the head-of-clause role needs a pronoun object or a particle ("fix that", "go ahead"), not a determiner: used
+ * where the word would otherwise RAISE a question (a named target), so "nvda the daily" keeps its question.
+ */
+export function tickerWordRole(text, ticker, { capsExplicit = true, strong = false, lone = false } = {}) {
+  const T = String(ticker || '').replace(/^\$/, '').toUpperCase()
+  if (!T) return null
+  const toks = wordTokens(text)
+  const shouting = !/[a-z]/.test(String(text || ''))
+  let verb = false, seen = false
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i]
+    if (t.bare.toUpperCase() !== T) continue
+    seen = true
+    if (t.dollar) return 'explicit'
+    if (capsExplicit && t.bare === T && /[A-Z]/.test(t.bare) && !shouting) return 'explicit'
+    const prev = toks[i - 1] && toks[i - 1].clause === t.clause ? toks[i - 1] : null
+    const prev2 = prev && toks[i - 2] && toks[i - 2].clause === t.clause ? toks[i - 2] : null
+    const next = toks[i + 1] && toks[i + 1].clause === t.clause ? toks[i + 1] : null
+    if (next && WT_NOUN_AFTER.has(next.low)) return 'explicit'
+    if (prev && WT_NOUN_BEFORE.has(prev.low)) return 'explicit'
+    if (prev && WT_DET.has(prev.low) && next && /^charts?$/.test(next.low)) return 'explicit'
+    // the head of its clause: every word before it in the clause is a filler
+    let head = true
+    for (let j = i - 1; j >= 0 && toks[j].clause === t.clause; j--) if (!WT_FILLER.has(toks[j].low)) { head = false; break }
+    const first = !prev
+    if (head && next && WT_FOLLOW.has(next.low) && !(strong && WT_DETERMINERS.has(next.low))) verb = true
+    else if (prev && WT_MODAL.has(prev.low)) verb = true
+    else if (prev && prev.low === 'to' && prev2 && WT_TO_HEAD.has(prev2.low)) verb = true
+    else if (prev && prev.low === 'me' && prev2 && prev2.low === 'let') verb = true
+    // a filler word heading a clause that goes on ("now fix it", "NOW the right one too"); "NOW instead" is the word as an object
+    else if (first && WT_FILLER.has(t.low) && toks.filter(x => x.clause === t.clause).length >= 3) verb = true
+    // `lone`: an ORDINARY word that is a whole clause of its own, with more to come ("GO, the right one instead", "BE, …") — an
+    // interjection, never a name
+    else if (lone && first && !next && toks.length > i + 1) verb = true
+  }
+  return !seen ? null : verb ? 'verb' : 'other'
+}
+/** The plan's ticker values the member typed only as an ordinary word in a verb / command position → [{ ticker, word }]. */
+// ⭐ AUDIT NO-GO F2 (11-23): the role rules are about ORDINARY ENGLISH WORDS that happen to be tickers. A ticker that is no English
+// word ("nvda the right one", "amd back on the right chart", "pltr again …") is a ticker wherever it stands — never asked, never
+// dropped as a target. The words: the ticker pronouns / short request words (ORDINARY, PRONOUNS, the app's own lexicon: isOrdinary)
+// plus the common English words that ARE symbols in the universe /api/ticker-search serves (api/data/cap_universe.json, measured
+// 2026-11-23: agentWordTicker.test.js pins that each is listed there). A word outside the list keeps the existing rule.
+export const ENGLISH_TICKER_WORDS = new Set(('act ago air all am an are arm as ball band be bill bit boot box by cake can car care cash cat chef coin cold cost dash eat edit ' +
+  'ever eye fast fate five fix flex fly for form four fox fun gain gap glad go gold good grab has he hog hood hope hum ice iron it ' +
+  'key keys land leg life line lion lot low luck main man max mod net next nice now odd on onto open or out pack path pay pen play plus ' +
+  'pool post pump race rare real road rock root run safe ship shop site sky snap snow so son spot step sun swim talk tap task team ' +
+  'tech ten tree trip two unit up wash way well west wing wolf you').split(' '))
+export const isEnglishWord = (lower, extra = null) => isOrdinary(String(lower || '').toLowerCase(), extra) || ENGLISH_TICKER_WORDS.has(String(lower || '').toLowerCase())
+export function wordOnlyTickers({ ops, text, getCapability = null, ordinary = null }) {
+  const out = []
+  for (const T of planTickerValues(ops, getCapability)) {
+    if (isEnglishWord(T, ordinary) && tickerWordRole(text, T) === 'verb') out.push({ ticker: T, word: T.toLowerCase() })
+  }
+  return out
+}
+export function wordTickerQuestion(hits) {
+  const list = (hits || []).filter(h => h && h.ticker)
+  if (!list.length) return 'I wasn’t sure which ticker you meant, so nothing has changed yet. Which ticker do you mean?'
+  const t = list.map(h => h.ticker).join(' / ')
+  const w = list.map(h => `“${h.word}”`).join(', ')
+  return `Did you mean the ticker ${t}? You wrote ${w} as an ordinary word, so I haven’t changed anything — apply it below only if you meant the ticker ${t}, or tell me what you’d like instead.`
+}
+
+/**
+ * ⭐ P0.2, the other direction (PL 11-23, e2eBench e2-t11): does the member's word for `ticker` sit in a verb / command role, so that
+ * it names NO chart and NO target ticker? An ORDINARY word ("now", "on", "go", "it": `ordinary`) in any case — capitals are emphasis
+ * there ("NOW the right one too"); any other word only typed in lowercase and only in a strong role ("fix it on the right one";
+ * "nvda the daily" still names NVDA). A "$" or a ticker frame always names it.
+ */
+export function wordInVerbRole(text, ticker, ordinary = false) {
+  try {
+    if (ordinary) return tickerWordRole(text, ticker, { capsExplicit: false, lone: true }) === 'verb'
+    // (F2) any other word only when it IS an English word ("fix it on the right one"); a ticker that is no word is always a name
+    return ENGLISH_TICKER_WORDS.has(String(ticker || '').toLowerCase()) && tickerWordRole(text, ticker, { strong: true }) === 'verb'
+  } catch { return false }
+}
+
+// ── ⭐ P0.2 correction design (owner + AUDIT, 11-24): NO SILENT REVERT, EVER ──────────────────────────────────────────────────────
+// After three NO-GOs on a correction GRAMMAR (which words "license" putting the earlier change back), the design is: the browser never
+// reads the member's words to decide that the model may undo its last change. A model-plan op that REVERSES the last turn's change
+// (revertsLastChange: the chart the last turn changed, put back exactly as its Undo entry holds it, field by field) goes on a CARD —
+// "Apply" runs the whole plan, "Just <the other chart>" runs only the rest — on v1 and v2, apply and propose. The only words that run
+// it directly are an EXPLICIT revert of that change (explicitRevertRequested), never negated, never a question.
+const canonJson = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(key => [key, x[key]])) : x))
+const escRe = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** The symbols of the charts the last turn changed (`items`: its Undo entries' landed items), as they were or as they are now. */
+export function earlierSymbolsOf(items, host) {
+  const out = []
+  for (const i of items || []) {
+    const sym = i?.before?.symbol || (() => { try { return (host?.charts?.list?.() || []).find(c => c.ref === i?.ref)?.symbol } catch { return null } })()
+    if (sym && !out.includes(sym)) out.push(sym)
+  }
+  return out
+}
+/** → (op) => true when `op` puts a chart the LAST turn changed back exactly as that turn's Undo entry holds it; null when nothing to undo. */
+export function revertsLastChange({ items, host, getCapability, getTargetKind }) {
+  if (!Array.isArray(items) || !items.length) return null
+  return (o) => {
+    try {
+      const cap = getCapability(o?.action)
+      const kind = cap && !cap.query ? getTargetKind(cap.target) : null
+      if (!kind || typeof cap.apply !== 'function' || typeof kind.patch !== 'function' || typeof kind.stateOf !== 'function') return false
+      const item = [...items].reverse().find(i => i && i.ref === o.target && i.before)
+      if (!item) return false
+      const cur = kind.read(host, o.target)
+      if (!cur) return false
+      const st = kind.stateOf(cur)
+      const after = cap.apply(st, o.args || {})
+      if (!after || after === st) return false
+      const was = kind.stateOf(item.before)
+      // compared by VALUE, field by field (a snapshot's settings object is a new object on every read)
+      // …over the fields the kind actually WRITES (a field whose change makes no patch is derived — the chart's drawSym follows its
+      // symbol — and is no part of a change or of the way back)
+      const written = (k, y) => { try { return !!kind.patch(st, { ...st, [k]: y[k] }) } catch { return true } }
+      const differs = (x, y) => [...new Set([...Object.keys(x || {}), ...Object.keys(y || {})])].filter(k => typeof x?.[k] !== 'function' && canonJson(x?.[k]) !== canonJson(y?.[k]) && written(k, y)).sort()
+      const changed = differs(st, after)
+      const back = differs(st, was)
+      return changed.length > 0 && canonJson(changed) === canonJson(back) && changed.every(k => canonJson(after[k]) === canonJson(was[k]))
+    } catch { return false }
+  }
+}
+// The EXPLICIT revert: the words ask, in the imperative, for that change to be undone — "put <earlier> back", "undo / revert that | it |
+// this | the / my / your last change | <earlier>". Never when NEGATED or hypothetical ("don't undo META", "do not revert it", "never put
+// META back", "no need to undo that", "without undoing it", "rather than undo…", "if you undo…") or a QUESTION ("should I undo that?",
+// "can you put META back?"): those are asked on the card like any other revert. (The old hole: "don't undo META, make MSFT weekly"
+// matched "undo META".)
+const REVERT_NEGATION = /\b(?:don'?t|do\s+not|does\s+not|doesn'?t|didn'?t|never|no\s+need\s+to|without|not|nor|rather\s+than|instead\s+of|stop|avoid|if|unless|before|whether)\b/i
+const REVERT_QUESTION = /\?|^\s*(?:should|shall|can|could|would|will|do|does|did|is|are|may|might|must|why|how|what|when)\b|\b(?:should|shall)\s+(?:i|we)\b/i
+/**
+ * ⭐ AUDIT NO-GO R (11-24) + PL: the ONE no-card path for a plan that is nothing but a revert — the owner's 10-27 rule ("a visible
+ * drawing is deleted at once"). Only a capability that declares BOTH `verbs` and `nouns` (drawing.remove / drawing.clear) takes it, and
+ * only when, in one clause of the words, the verb HEADS the clause as an imperative (after fillers like "ok", "please", "now", "can you")
+ * and GOVERNS that capability's own object: a declared noun after at most a few modifiers ("delete that line", "erase the 200 line",
+ * "clear all my drawings"), or a lone pronoun ("delete it", "remove that"). Never negated, never a question. A verb used as a noun or
+ * an adjective, or with another object, governs nothing — the card. Every other kind's revert-only plan is the card.
+ */
+const GOVERN_FILLERS = new Set(['ok', 'okay', 'now', 'just', 'please', 'pls', 'so', 'yes', 'yeah', 'sure', 'go', 'ahead', 'and', 'then',
+  'can', 'could', 'would', 'will', 'you', 'u', 'let', "let's", 'lets', 'me', 'i', 'want', 'to', 'oh'])
+const GOVERN_MODS = new Set(['the', 'that', 'this', 'those', 'these', 'my', 'your', 'our', 'its', 'all', 'every', 'each', 'both', 'a', 'an', 'of'])
+const GOVERN_PRONOUNS = new Set(['it', 'that', 'this', 'them', 'those', 'these'])
+export function actionNamedIn(text, verbs, nouns) {
+  const s = String(text || '').replace(/[’‘]/g, '\'').toLowerCase()
+  if (!s.trim() || !Array.isArray(verbs) || !verbs.length || !Array.isArray(nouns) || !nouns.length || REVERT_QUESTION.test(s)) return false
+  const nounSet = new Set(nouns.map(n => String(n).toLowerCase()))
+  const verbToks = verbs.map(v => String(v).toLowerCase().trim().split(/\s+/))
+  for (const clause of s.split(/[.;!?,]|\b(?:but|and then)\b/)) {
+    const toks = clause.match(/[a-z0-9']+/g) || []
+    let i = 0
+    while (i < toks.length && GOVERN_FILLERS.has(toks[i])) i++
+    const v = verbToks.find(vt => vt.every((w, k) => toks[i + k] === w))
+    if (!v) continue
+    if (REVERT_NEGATION.test(toks.slice(0, i).join(' '))) continue
+    const rest = toks.slice(i + v.length).filter(t => t !== 'please' && t !== 'now')
+    if (!rest.length) continue                                            // a bare verb governs nothing
+    if (rest.length === 1 && GOVERN_PRONOUNS.has(rest[0])) return true      // "delete it", "remove that"
+    // a determiner / quantifier / number / up to two adjectives, then the declared noun
+    let j = 0, mods = 0
+    while (j < rest.length && (GOVERN_MODS.has(rest[j]) || /^\d/.test(rest[j]))) j++
+    while (j < rest.length && !nounSet.has(rest[j]) && mods < 2 && !GOVERN_PRONOUNS.has(rest[j])) { j++; mods++ }
+    if (j < rest.length && nounSet.has(rest[j])) return true
+  }
+  return false
+}
+/** Do the words EXPLICITLY ask to undo the last change on `earlier` (its chart symbols)? */
+export const explicitRevertRequested = (text, earlier = []) => !!explicitRevertSpan(text, earlier)
+/** …and where: { start, end } of the revert clause in the words, or null. (The rails read the words without it: they are about the
+ *  undo, not about where the rest of the plan goes — "put the NVDA chart back, AMD weekly" must not aim AMD's change at NVDA.) */
+export function explicitRevertSpan(text, earlier = []) {
+  const s = String(text || '').replace(/[’‘]/g, '\'')
+  if (!s.trim() || REVERT_QUESTION.test(s)) return null
+  const syms = (earlier || []).map(x => escRe(String(x || '').trim())).filter(Boolean)
+  const earlierRe = syms.length ? `(?:the\\s+)?\\$?(?:${syms.join('|')})\\b(?:\\s+(?:chart|one))?` : null
+  const forms = [
+    ...(earlierRe ? [new RegExp(`\\bput\\s+${earlierRe}\\s+back\\b`, 'i')] : []),
+    new RegExp(`\\b(?:undo|revert)\\s+(?:that|it|this|(?:the|my|your)\\s+last(?:\\s+change)?${earlierRe ? `|${earlierRe}` : ''})\\b`, 'i'),
+  ]
+  for (const re of forms) {
+    const m = re.exec(s)
+    if (!m) continue
+    // the clause the revert stands in must not be negated / hypothetical before it
+    const before = s.slice(0, m.index).split(/[.;!]|,\s*(?:and|then|but)?\s*|\b(?:and|then|but)\b/i).pop() || ''
+    if (REVERT_NEGATION.test(before)) continue
+    const said = m[0].toUpperCase()
+    const named = (earlier || []).filter(e => new RegExp(`(?:^|[^A-Z0-9])\\$?${escRe(String(e).toUpperCase())}(?![A-Z0-9])`).test(said))
+    return { start: m.index, end: m.index + m[0].length, named: named.length ? named : null }
+  }
+  return null
+}
+/**
+ * ⭐ AUDIT NO-GO X (11-24): WHICH revert ops an explicit revert licenses — by STRUCTURE, never by the words alone.
+ *  • a revert that NAMES the earlier chart ("put META back") licenses only the revert ops on THAT chart: the op's own target, bound to
+ *    the chart whose symbol the span names (as the Undo entry holds it, or as it shows now);
+ *  • "undo that / it / my last change" licenses only when the revert ops are EXACTLY the last turn's change set — the same targets as
+ *    its Undo entries, every one (each op already equals its entry's values field by field: revertsLastChange).
+ * → the licensed ops (a subset of `reverts`). Anything not licensed goes on the card.
+ */
+export function licensedReverts({ span, reverts, items, host, getCapability, getTargetKind }) {
+  if (!span || !Array.isArray(reverts) || !reverts.length) return []
+  const entries = (items || []).filter(i => i && i.before && i.ref)
+  if (!span.named) {
+    const want = new Set(entries.map(i => i.ref))
+    const got = new Set(reverts.map(o => o?.target))
+    return want.size && want.size === got.size && [...want].every(r => got.has(r)) ? [...reverts] : []
+  }
+  const names = new Set(span.named.map(n => String(n).toUpperCase()))
+  const charts = (() => { try { return host?.charts?.list?.() || [] } catch { return [] } })()
+  const chartOf = (o) => {
+    try {
+      const kind = getTargetKind(getCapability(o?.action)?.target)
+      const snap = (kind?.list?.(host) || []).find(x => x.ref === o.target)
+      return (snap && kind ? chartRefOf(kind, snap) : null) || o?.target
+    } catch { return o?.target }
+  }
+  return reverts.filter(o => {
+    const entry = entries.find(i => i.ref === o?.target)
+    const was = String(entry?.before?.symbol || '').toUpperCase()
+    const now = String(charts.find(c => c.ref === chartOf(o))?.symbol || '').toUpperCase()
+    return (was && names.has(was)) || (now && names.has(now))
+  })
+}
+// The revert card: FIXED UCT sentences only (never the model's prose) — what goes back, what else changes — and the three choices.
+export function chartRevertCard({ host, reverted, others, getCapability, getTargetKind }) {
+  const charts = (() => { try { return host?.charts?.list?.() || [] } catch { return [] } })()
+  const labelOf = (o) => {
+    try {
+      const kind = getTargetKind(getCapability(o?.action)?.target)
+      const snap = (kind?.list?.(host) || []).find(x => x.ref === o.target)
+      const ref = snap && kind ? chartRefOf(kind, snap) : o?.target
+      return charts.find(c => c.ref === ref)?.label || snap?.label || 'a chart'
+    } catch { return 'a chart' }
+  }
+  const uniq = (xs) => [...new Set(xs)]
+  const join = (xs) => (xs.length < 2 ? (xs[0] || '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
+  const back = uniq((reverted || []).map(labelOf))
+  const rest = uniq((others || []).map(labelOf))
+  return {
+    text: `That would put ${join(back)} back the way it was before my last change${rest.length ? `, and also change ${join(rest)}` : ''}. Nothing has changed yet.`,
+    choices: [{ ref: 'revert:all', label: 'Apply' }, ...(rest.length ? [{ ref: 'revert:just', label: `Just ${join(rest)}` }] : []), { label: 'Cancel', cancel: true }],
+  }
+}
+/** The board as a revert card was asked on (its charts, symbols and labels): a pick on another board is refused. */
+export function boardPrintOf(host, ops = [], { getCapability = null, getTargetKind = null } = {}) {
+  try {
+    const charts = (host?.charts?.list?.() || []).map(c => [c.ref, c.symbol, c.label, c.tf ?? null])
+    // (AUDIT 11-24: a widget option, a drawing set, replay, a list's columns drift too — each op's own target, as its kind reads it)
+    const targets = (ops || []).map(o => {
+      try {
+        const kind = getTargetKind?.(getCapability?.(o?.action)?.target)
+        const snap = kind?.read?.(host, o.target)
+        return [o?.action, o?.target, snap && typeof kind.stateOf === 'function' ? canonJson(kind.stateOf(snap)) : canonJson(snap ?? null)]
+      } catch { return [o?.action, o?.target, 'unreadable'] }
+    })
+    return JSON.stringify([charts, targets])
+  } catch { return '' }
 }
 const valuesOf = (ops) => {
   const out = new Set()
@@ -1212,7 +1539,9 @@ export function chartsNamedBySymbol(text, charts = []) {
     const objs = new Set(list.map(c => (typeof c.group === 'string' && c.group && !c.group.startsWith('N') ? `g:${c.group}` : `c:${c.ref}`)))
     if (objs.size !== 1) continue
     const re = new RegExp(`(?:^|[^A-Za-z0-9.])${escapeRe(sym)}(?![A-Za-z0-9])`, sym.length <= 2 ? '' : 'i')
-    if (re.test(s)) for (const c of list) named.add(c.ref)
+    // ⭐ P0.2, the other direction: the symbol said as a word in a verb / command role names no chart ("fix it on the right one",
+    // "NOW the right one too")
+    if (re.test(s) && !wordInVerbRole(s, sym, isOrdinary(sym.toLowerCase()))) for (const c of list) named.add(c.ref)
   }
   return named
 }

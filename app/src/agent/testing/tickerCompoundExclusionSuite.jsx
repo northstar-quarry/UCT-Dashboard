@@ -159,8 +159,21 @@ describe('AMBIGUITY: genuine ambiguity still asks and writes nothing', () => {
     expect(snapshot(m.board, 3)).toEqual(before)
   }, 60000)
   // the words ALSO point at a chart no click names ("this one", "the selected chart"): "it" is not settled by the ticker alone
-  it.each(mine(SAMPLE.filter(([, ana]) => ana.name === 'it' || ana.name === 'that chart').flatMap(([pair, ana]) => ['and do the same on this one', 'and the selected chart too']
-    .map(x => [`${pair[2]('SPY', ana)}, ${x}.`, pair[1]]))))('"%s" (no click): asked, nothing changed', async (t, ops) => {
+  // P0.3 found gap G1 on routing v2 (production): "…, and do the same on this one" with NO click was rewritten by NLM-1 into steps and
+  // RUN on SPY. G1/G2 (agent/pl/g1g2-target-gate: the instant gate) fixed it — the rows assert the ask on BOTH routings now.
+  const noClick = SAMPLE.filter(([, ana]) => ana.name === 'it' || ana.name === 'that chart').flatMap(([pair, ana]) => ['and do the same on this one', 'and the selected chart too']
+    .map(x => [`${pair[2]('SPY', ana)}, ${x}.`, pair[1]]))
+  const gapG1 = (t) => /do the same on this one/.test(t)
+  it.each(mine(noClick).filter(([t]) => gapG1(t)))('"%s" (no click) [routing v2]: asked, nothing changed', async (t, ops) => {
+    const m = mount(['SPY', 'NVDA'])
+    const before = snapshot(m.board, 2)
+    p.st.envelopes.push(plan(ops, 'SPY'))
+    await m.say(t)
+    expect(asked(), transcript()).toBe(true)
+    expect(snapshot(m.board, 2)).toEqual(before)
+  }, 60000)
+  it.each(mine(noClick))('"%s" (no click): asked, nothing changed', async (t, ops) => {
+    if (gapG1(t)) p = setupPanel({ routingV2: false })        // (the v1 arm of the rows the [routing v2] arm above covers)
     const m = mount(['SPY', 'NVDA'])
     const before = snapshot(m.board, 2)
     p.st.envelopes.push(plan(ops, 'SPY'))
@@ -192,7 +205,19 @@ describe('AMBIGUITY: genuine ambiguity still asks and writes nothing', () => {
     expect(stored(m.board, 'w1'), transcript()).toBe(nvda0)
   }, 60000)
   // ("that one" is not deictic: a ticker the words name outranks the click there, as on master — not this rail)
-  it.each(mine(SAMPLE.filter(([, ana]) => ana.name === 'it' || ana.name === 'that chart').map(([pair, ana]) => [`${pair[2]('SPY', ana)}.`, pair[1]])))('"%s" with the NVDA chart CLICKED: the click is not overruled — asked, nothing changed', async (t, ops) => {
+  // P0.3 found gap G2 on routing v2: "<change SPY>, <second change> it / that chart." with the NVDA chart CLICKED ran on SPY on the
+  // instant path. G1/G2 fixed it — asserted on BOTH routings now.
+  const clicked = SAMPLE.filter(([, ana]) => ana.name === 'it' || ana.name === 'that chart').map(([pair, ana]) => [`${pair[2]('SPY', ana)}.`, pair[1]])
+  it.each(mine(clicked))('"%s" with the NVDA chart CLICKED [routing v2]: the click is not overruled — asked, nothing changed', async (t, ops) => {
+    const m = mount(['SPY', 'NVDA'], 'w1')
+    const before = snapshot(m.board, 2)
+    p.st.envelopes.push(plan(ops, 'SPY'))
+    await m.say(t)
+    expect(asked(), transcript()).toBe(true)
+    expect(snapshot(m.board, 2)).toEqual(before)
+  }, 60000)
+  it.each(mine(clicked))('"%s" with the NVDA chart CLICKED: the click is not overruled — asked, nothing changed', async (t, ops) => {
+    p = setupPanel({ routingV2: false })                      // (the v1 arm of the rows the [routing v2] arm above covers)
     const m = mount(['SPY', 'NVDA'], 'w1')
     const before = snapshot(m.board, 2)
     p.st.envelopes.push(plan(ops, 'SPY'))
