@@ -38,7 +38,6 @@ MODES = ("off", "shadow", "enforce")
 
 _lock = threading.Lock()
 _counts: dict = {}
-_logged: set = set()
 
 
 def mode() -> str:
@@ -78,6 +77,41 @@ def _ua_prefix(headers) -> str:
     return "".join(ch for ch in ua[:24] if ch.isprintable()) or "-"
 
 
+#: Distinct count keys kept (review of #3166, H2): the user-agent comes from a PUBLIC caller, so past this every new
+#: key is counted under one `other` row instead of growing the map without bound.
+MAX_KEYS = 512
+OTHER_KEY = ("other", "-", "-", "-")
+#: Log lines this gate may write per minute (first-unknown warnings and the fail-open error together): attacker-driven
+#: requests must not become attacker-driven log volume.
+LOG_PER_MINUTE = 10
+_log_window = [0.0, 0]          # [window start (monotonic s), lines written in it]
+
+
+def _may_log() -> bool:
+    import time
+    now = time.monotonic()
+    with _lock:
+        if now - _log_window[0] >= 60.0:
+            _log_window[0], _log_window[1] = now, 0
+        if _log_window[1] >= LOG_PER_MINUTE:
+            return False
+        _log_window[1] += 1
+        return True
+
+
+def _bump(key) -> bool:
+    """Count one request under `key` (or `other` when the map is full). True when this key is NEW."""
+    with _lock:
+        if key in _counts:
+            _counts[key] += 1
+            return False
+        if len(_counts) >= MAX_KEYS:
+            _counts[OTHER_KEY] = _counts.get(OTHER_KEY, 0) + 1
+            return False
+        _counts[key] = 1
+        return True
+
+
 def note(path: str, headers) -> str:
     """Classify and count one request; return its class (`unknown` may then be refused by `decide`)."""
     fam = family(path)
@@ -85,12 +119,8 @@ def note(path: str, headers) -> str:
         return "not-data"
     cls = classify(headers)
     key = (cls, fam, _ua_prefix(headers), "cf" if headers.get("cf-ray") else "direct")
-    with _lock:
-        _counts[key] = _counts.get(key, 0) + 1
-        first = cls == "unknown" and key not in _logged
-        if first:
-            _logged.add(key)
-    if first:
+    new = _bump(key)
+    if new and cls == "unknown" and _may_log():
         _log.warning("[tier-gate] first unknown caller: family=%s ua=%r via=%s mode=%s", fam, key[2], key[3], mode())
     return cls
 
@@ -103,9 +133,9 @@ def decide(cls: str) -> int | None:
     if m != "enforce":
         return None
     if not _secret():
-        with _lock:
-            _counts[("enforce-without-secret", "-", "-", "-")] = _counts.get(("enforce-without-secret", "-", "-", "-"), 0) + 1
-        _log.error("[tier-gate] BARS_TIER_GATE=enforce but TIER_ORIGIN_SECRET is unset: NOT enforcing (fail open)")
+        _bump(("enforce-without-secret", "-", "-", "-"))
+        if _may_log():
+            _log.error("[tier-gate] BARS_TIER_GATE=enforce but TIER_ORIGIN_SECRET is unset: NOT enforcing (fail open)")
         return None
     return 401
 
@@ -113,29 +143,62 @@ def decide(cls: str) -> int | None:
 def stats() -> dict:
     with _lock:
         rows = [{"class": k[0], "family": k[1], "ua": k[2], "via": k[3], "n": n} for k, n in sorted(_counts.items())]
-    return {"mode": mode(), "secret_configured": bool(_secret()), "counts": rows}
+    return {"mode": mode(), "secret_configured": bool(_secret()), "counts": rows, "max_keys": MAX_KEYS}
 
 
 def reset_for_tests() -> None:
     with _lock:
         _counts.clear()
-        _logged.clear()
+        _log_window[0], _log_window[1] = 0.0, 0
+
+
+class _Headers:
+    """A case-insensitive view of an ASGI scope's raw headers (latin-1, as Starlette decodes them)."""
+
+    def __init__(self, raw):
+        self._d = {}
+        for k, v in raw or []:
+            try:
+                self._d.setdefault(k.decode("latin-1").lower(), v.decode("latin-1"))
+            except Exception:              # noqa: BLE001 - an undecodable header is absent
+                pass
+
+    def get(self, name, default=None):
+        return self._d.get(name.lower(), default)
+
+
+_REFUSAL = b'{"detail":"Not authenticated"}'
+
+
+class TierOriginGate:
+    """A PURE ASGI middleware (review of #3166, H1), never Starlette's BaseHTTPMiddleware (what
+    `app.middleware("http")` builds): that adds a task and a memory stream on every request of the hottest path and
+    CANCELS the app when the client disconnects (a single-flight bars-history leader cancelled mid-build; the edge's
+    8 s abort turned into in-app cancellation). Here a request that is served is `await self.app(scope, receive,
+    send)` with the SAME receive and send: byte-identical, no new task, no new cancel semantics. Only the data routes
+    are looked at; everything else (health, ready, lifespan, websockets) goes straight through."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http" or mode() == "off" or family(scope.get("path") or "") is None:
+            await self.app(scope, receive, send)
+            return
+        status = None
+        try:
+            status = decide(note(scope.get("path") or "", _Headers(scope.get("headers"))))
+        except Exception:                  # noqa: BLE001 - the gate failing is the old (open) behaviour
+            status = None
+        if status is None:
+            await self.app(scope, receive, send)
+            return
+        await send({"type": "http.response.start", "status": status,
+                    "headers": [(b"content-type", b"application/json"), (b"cache-control", b"no-store"),
+                                (b"content-length", str(len(_REFUSAL)).encode())]})
+        await send({"type": "http.response.body", "body": _REFUSAL})
 
 
 def install(app) -> None:
-    """The middleware on bars-api's app. Watches only the data routes; anything else passes untouched."""
-    from starlette.responses import JSONResponse
-
-    @app.middleware("http")
-    async def tier_origin_gate(request, call_next):
-        if mode() == "off":
-            return await call_next(request)
-        try:
-            cls = note(request.url.path, request.headers)
-            status = decide(cls)
-        except Exception:                  # noqa: BLE001 - the gate failing is the old (open) behaviour
-            status = None
-        if status is not None:
-            return JSONResponse({"detail": "Not authenticated"}, status_code=status,
-                                headers={"cache-control": "no-store"})
-        return await call_next(request)
+    """Add the gate to bars-api's app (outermost, before any route runs)."""
+    app.add_middleware(TierOriginGate)

@@ -124,3 +124,78 @@ def test_the_WORKER_sends_the_header_on_every_tier_fetch():
     assert "env.TIER_ORIGIN_SECRET" in tail
     assert "tierHeaders: tierAuthHeaders(env)" in worker, "the routed tier fetch must carry it"
     assert "...tierAuthHeaders(env)" in tail, "the shared-tail entrypoint's tier fetch must carry it"
+
+
+# ── review of #3166: H1 (pure ASGI, no new cancel semantics) and H2 (bounded keys, bounded logs) ─────────────────
+
+def test_H1_the_gate_is_PURE_ASGI_never_BaseHTTPMiddleware():
+    import inspect
+    from starlette.middleware.base import BaseHTTPMiddleware
+    assert not issubclass(G.TierOriginGate, BaseHTTPMiddleware)
+    assert inspect.iscoroutinefunction(G.TierOriginGate.__call__)
+    assert "add_middleware(TierOriginGate)" in inspect.getsource(G.install)
+    assert "@app.middleware" not in inspect.getsource(G)
+
+
+def test_H1_a_served_request_gets_the_SAME_receive_and_send(monkeypatch):
+    """Byte-identical: the app is called with the very callables the server passed in (no wrapper, no stream)."""
+    import asyncio
+    seen = {}
+
+    async def app(scope, receive, send):
+        seen["receive"], seen["send"] = receive, send
+
+    async def receive():
+        return {"type": "http.request"}
+
+    async def send(_m):
+        pass
+
+    monkeypatch.delenv("BARS_TIER_GATE", raising=False)
+    gate = G.TierOriginGate(app)
+    for path in ("/api/bars/AAPL", "/api/bars-history/AAPL", "/api/health"):
+        seen.clear()
+        asyncio.run(gate({"type": "http", "path": path, "headers": []}, receive, send))
+        assert seen["receive"] is receive and seen["send"] is send, path
+
+
+def test_H1_a_lifespan_or_websocket_scope_passes_straight_through():
+    import asyncio
+    calls = []
+
+    async def app(scope, receive, send):
+        calls.append(scope["type"])
+
+    gate = G.TierOriginGate(app)
+    for t in ("lifespan", "websocket"):
+        asyncio.run(gate({"type": t, "path": "/api/bars/A"}, None, None))
+    assert calls == ["lifespan", "websocket"]
+
+
+def test_H2_the_count_map_is_BOUNDED(client):
+    for i in range(G.MAX_KEYS + 50):
+        client.get("/api/bars/AAPL", headers={"User-Agent": f"bot-{i:05d}"})
+    rows = G.stats()["counts"]
+    assert len(rows) <= G.MAX_KEYS + 1
+    other = [r for r in rows if r["class"] == "other"]
+    assert other and other[0]["n"] >= 50
+
+
+def test_H2_the_first_unknown_LOGS_are_rate_limited(client, caplog):
+    import logging
+    with caplog.at_level(logging.WARNING, logger="tier_origin_gate"):
+        for i in range(100):
+            client.get("/api/bars/AAPL", headers={"User-Agent": f"scan-{i:03d}"})
+    lines = [r for r in caplog.records if "first unknown caller" in r.getMessage()]
+    assert 1 <= len(lines) <= G.LOG_PER_MINUTE
+
+
+def test_H2_the_fail_open_error_is_rate_limited_too(client, monkeypatch, caplog):
+    import logging
+    monkeypatch.setenv("BARS_TIER_GATE", "enforce")
+    monkeypatch.delenv("TIER_ORIGIN_SECRET")
+    with caplog.at_level(logging.ERROR, logger="tier_origin_gate"):
+        for _ in range(100):
+            assert client.get("/api/bars/AAPL").status_code == 200
+    lines = [r for r in caplog.records if "fail open" in r.getMessage()]
+    assert 1 <= len(lines) <= G.LOG_PER_MINUTE
