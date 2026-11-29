@@ -1,10 +1,9 @@
-// (2026-11-29, 3C) the board's watchlists and their first quotes, at boot: the lists are MEMBER DATA (tagged, one use,
-// this member's only); the quotes are market data, seeded into the shared store only where it has nothing yet.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+// (2026-11-29, 3C) the board's watchlists' first quotes, at boot: from the ONE lists read the app shell makes (never a
+// second one), only for the member the boot named, seeded into the shared store only where it has nothing yet.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { publishPrefsUser, __resetPrefsSessionForTests } from './prefsSession'
-import {
-  WATCHLISTS_URL, __resetBootWatchQuotesForTests, boardWatchListIds, startBootWatchQuotes, takeBootWatchlists, watchTickers,
-} from './bootWatchQuotes'
+import { __resetUserListsAnswerForTests, noteUserListsAnswer, onUserListsAnswer, USER_LISTS_URL } from './userListsUrl'
+import { __resetBootWatchQuotesForTests, boardWatchListIds, startBootWatchQuotes, watchTickers } from './bootWatchQuotes'
 
 const BOARD = { charts_workspace_layout: JSON.stringify({ widgets: [
   { id: 'c1', type: 'chart', color: 'A' },
@@ -22,57 +21,63 @@ describe('what the boot asks', () => {
     expect(watchTickers(LISTS, ['7'])).toEqual(['AAPL', 'MSFT'])
     expect(watchTickers(null, ['7'])).toEqual([])
   })
+  it('the shared read is the member’s own lists', () => {
+    expect(USER_LISTS_URL).toBe('/api/watchlists?include_prebuilt=0')
+  })
 })
 
-describe('the boot lists and first quotes', () => {
-  beforeEach(() => { __resetPrefsSessionForTests(); __resetBootWatchQuotesForTests() })
-  afterEach(() => vi.useRealTimers())
+describe('the boot quotes', () => {
+  beforeEach(() => { __resetPrefsSessionForTests(); __resetBootWatchQuotesForTests(); __resetUserListsAnswerForTests() })
 
-  it('on /charts: asks the lists, then the lists’ quotes, and seeds them; the lists go to this member’s read, once', async () => {
+  it('never asks the lists itself: it waits for the shell’s answer, then asks the lists’ quotes once and seeds them', async () => {
     publishPrefsUser('A')
     const seed = vi.fn()
-    const f = vi.fn((u) => (u === WATCHLISTS_URL ? ok(LISTS) : ok({ AAPL: { price: 1 }, MSFT: { price: 2 } })))
+    const f = vi.fn(() => ok({ AAPL: { price: 1 }, MSFT: { price: 2 } }))
     expect(startBootWatchQuotes(BOARD, { user: 'A', path: '/charts', fetchImpl: f, seed, schedule: noTimer })).toBe(true)
     await flush()
-    expect(f.mock.calls.map((c) => c[0])).toEqual([WATCHLISTS_URL, '/api/live-prices?tickers=AAPL,MSFT'])
+    expect(f).not.toHaveBeenCalled()                 // nothing before the shell's lists
+    noteUserListsAnswer(LISTS)
+    noteUserListsAnswer(LISTS)                       // a second answer (a revalidation) asks nothing more
+    await flush()
+    expect(f.mock.calls.map((c) => c[0])).toEqual(['/api/live-prices?tickers=AAPL,MSFT'])
     expect(seed).toHaveBeenCalledWith({ AAPL: { price: 1 }, MSFT: { price: 2 } })
-    expect(await takeBootWatchlists()).toEqual(LISTS)
-    expect(takeBootWatchlists()).toBeNull()
   })
 
-  it('⛔ another member gets nothing; a member change drops it', async () => {
+  it('a lists answer that landed just before the boot is used at once', async () => {
     publishPrefsUser('A')
-    startBootWatchQuotes(BOARD, { user: 'A', path: '/charts', fetchImpl: () => ok(LISTS), seed: () => {}, schedule: noTimer })
+    noteUserListsAnswer(LISTS)
+    const f = vi.fn(() => ok({}))
+    startBootWatchQuotes(BOARD, { user: 'A', path: '/charts', fetchImpl: f, seed: () => {}, schedule: noTimer })
     await flush()
+    expect(f).toHaveBeenCalledTimes(1)
+  })
+
+  it('⛔ the page’s member changed before the lists landed: nothing is asked', async () => {
+    publishPrefsUser('A')
+    const f = vi.fn(() => ok({}))
+    startBootWatchQuotes(BOARD, { user: 'A', path: '/charts', fetchImpl: f, seed: () => {}, schedule: noTimer })
     publishPrefsUser('B')
-    expect(takeBootWatchlists()).toBeNull()
-    publishPrefsUser('A')
-    expect(takeBootWatchlists()).toBeNull()
-  })
-
-  it('⛔ asked before the page published its member: handed only if that member is the one asked for', async () => {
-    startBootWatchQuotes(BOARD, { user: 'A', path: '/charts', fetchImpl: () => ok(LISTS), seed: () => {}, schedule: noTimer })
+    noteUserListsAnswer(LISTS)
     await flush()
-    publishPrefsUser('B')   // the first publish is not a "change": only the take-time check can refuse it
-    expect(takeBootWatchlists()).toBeNull()
-  })
-
-  it('asks nothing off /charts, without a member, or without a member watchlist on the board', () => {
-    const f = vi.fn(() => ok(LISTS))
-    expect(startBootWatchQuotes(BOARD, { user: 'A', path: '/dashboard', fetchImpl: f, schedule: noTimer })).toBe(false)
-    __resetBootWatchQuotesForTests()
-    expect(startBootWatchQuotes(BOARD, { user: null, path: '/charts', fetchImpl: f, schedule: noTimer })).toBe(false)
-    __resetBootWatchQuotesForTests()
-    expect(startBootWatchQuotes({ charts_workspace_layout: '{"widgets":[]}' }, { user: 'A', path: '/charts', fetchImpl: f, schedule: noTimer })).toBe(false)
     expect(f).not.toHaveBeenCalled()
   })
 
-  it('a failed lists read is no answer (the hook asks itself) and asks no quotes', async () => {
+  it('asks nothing off /charts, without a member, or without a member watchlist on the board', () => {
+    const on = vi.fn(onUserListsAnswer)
+    expect(startBootWatchQuotes(BOARD, { user: 'A', path: '/dashboard', fetchImpl: vi.fn(), onLists: on, schedule: noTimer })).toBe(false)
+    __resetBootWatchQuotesForTests()
+    expect(startBootWatchQuotes(BOARD, { user: null, path: '/charts', fetchImpl: vi.fn(), onLists: on, schedule: noTimer })).toBe(false)
+    __resetBootWatchQuotesForTests()
+    expect(startBootWatchQuotes({ charts_workspace_layout: '{"widgets":[]}' }, { user: 'A', path: '/charts', fetchImpl: vi.fn(), onLists: on, schedule: noTimer })).toBe(false)
+    expect(on).not.toHaveBeenCalled()
+  })
+
+  it('a non-array answer is not an answer', async () => {
     publishPrefsUser('A')
-    const f = vi.fn(() => Promise.resolve({ ok: false, status: 502 }))
+    const f = vi.fn(() => ok({}))
     startBootWatchQuotes(BOARD, { user: 'A', path: '/charts', fetchImpl: f, seed: () => {}, schedule: noTimer })
+    noteUserListsAnswer({ detail: 'nope' })
     await flush()
-    expect(await takeBootWatchlists()).toBeNull()
-    expect(f).toHaveBeenCalledTimes(1)
+    expect(f).not.toHaveBeenCalled()
   })
 })

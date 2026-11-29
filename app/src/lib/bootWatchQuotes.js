@@ -1,36 +1,33 @@
 // app/src/lib/bootWatchQuotes.js
 //
-// ─── ⭐ (2026-11-29, 3C: the watchlist's sort waits on its quotes) THE BOARD'S WATCHLIST AND ITS FIRST QUOTES, AT BOOT ────
+// ─── ⭐ (2026-11-29, 3C: the watchlist's sort waits on its quotes) THE BOARD'S WATCHLISTS' FIRST QUOTES, AT BOOT ─────────
 //
 // ⚰️ Measured (speed rig 46319469152, cold): a live-column-sorted watchlist holds its rows until its own tickers have
 // quotes (Watchlists.jsx `sortHold`). Those quotes left only after the /charts graph loaded, the Watchlists component
-// mounted, its `/api/watchlists` read answered and its tickers joined the price poll: ~1.1-1.25 s, against ~0.5 s for
-// the charts' quotes.
+// mounted and its tickers joined the price poll: ~1.1-1.25 s, against ~0.5 s for the charts' quotes.
 //
-// So the page's /charts boot, once /me and the preferences name the member and the board, asks (a) the member's lists
-// (`/api/watchlists`, the read Watchlists.jsx makes, adopted by its SWR fetcher: `takeBootWatchlists`) and, when it
-// lands, (b) `/api/live-prices` for the tickers of the lists the board's watchlist widgets show, and SEEDS the shared
-// price store with that answer (`seedPrices`: market data, never over a fresher entry). The widget's own poll then
-// starts from prices that are already there.
+// So the page's /charts boot, once /me and the preferences name the member and the board, waits for the member's lists
+// from the ONE read the app shell already makes (`/api/watchlists?include_prebuilt=0`, lib/userListsUrl.js: it leaves at
+// ~257-309 ms on a cold /charts; the boot never asks the lists a second time), and as it lands asks `/api/live-prices`
+// for the tickers of the lists the board's watchlist widgets show, and SEEDS the shared price store with that answer
+// (`seedPrices`: market data, never over an entry already there). The widget's own poll then starts from those prices.
 //
 // Rules, each one load-bearing:
-//  * ⛔ MEMBER DATA (the lists). Tagged with the member the boot /me named; handed only while that member is the page's
-//    (`prefsUser`); dropped on a member change. A failed or non-ok answer is "no answer" (the hook asks itself).
-//  * One use, one window (BOOT_WATCHLISTS_WINDOW_MS), once per document, only on /charts, only when the board has a
-//    watchlist widget on a member list (`user:<id>`).
-//  * The quotes are market data: the same for every member. At most BOOT_WATCH_QUOTES_MAX tickers, one request.
+//  * ⛔ THE MEMBER. The lists answer is used only while the member the boot /me named is the page's (`prefsUser`): an
+//    answer that lands after a member change asks nothing. (The quotes themselves are market data, the same for all.)
+//  * Once per document, only on /charts, only when the board has a watchlist widget on a member list (`user:<id>`), at
+//    most BOOT_WATCH_QUOTES_MAX tickers, one request, and only for a lists answer within BOOT_WATCH_WAIT_MS.
 
-import { prefsUser, onPrefsUserChange } from './prefsSession'
+import { prefsUser } from './prefsSession'
 import { seedPrices } from '../hooks/livePriceStore'
+import { onUserListsAnswer } from './userListsUrl'
 
-export const WATCHLISTS_URL = '/api/watchlists'
-export const BOOT_WATCHLISTS_WINDOW_MS = 30_000
 export const BOOT_WATCH_QUOTES_MAX = 250
+export const BOOT_WATCH_WAIT_MS = 30_000
 
-const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
-let entry = null
 let started = false
 const diag = { listIds: [], quotes: null, skipped: null }
+const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
 
 const parse = (v) => {
   if (v == null) return null
@@ -51,7 +48,7 @@ export function boardWatchListIds(prefs) {
   return out
 }
 
-/** The tickers of those lists in a `/api/watchlists` answer, in list order, at most `max`. Pure. */
+/** The tickers of those lists in a lists answer, in list order, at most `max`, no index pseudo-tickers. Pure. */
 export function watchTickers(lists, ids, max = BOOT_WATCH_QUOTES_MAX) {
   const out = []
   if (!Array.isArray(lists)) return out
@@ -66,11 +63,12 @@ export function watchTickers(lists, ids, max = BOOT_WATCH_QUOTES_MAX) {
   return out
 }
 
-/** bootFetch, once /me and the preferences landed, on /charts. Returns whether it asked. */
+/** bootFetch, once /me and the preferences landed. Returns whether it is waiting for the lists. */
 export function startBootWatchQuotes(prefs, {
   user, path = (typeof location !== 'undefined' ? location.pathname : ''),
   fetchImpl = (typeof fetch === 'function' ? fetch : null),
-  seed = null,
+  seed = seedPrices,
+  onLists = onUserListsAnswer,
   schedule = (fn, ms) => setTimeout(fn, ms),
 } = {}) {
   if (started) return false
@@ -82,48 +80,31 @@ export function startBootWatchQuotes(prefs, {
   const ids = boardWatchListIds(prefs)
   if (!ids.length) return skip('no member watchlist on the board')
   diag.listIds = ids
-  const e = { at: now(), user, p: null }
-  e.p = Promise.resolve()
-    .then(() => fetchImpl(WATCHLISTS_URL, { credentials: 'include' }))
-    .then((r) => (r && r.ok ? r.json() : null))
-    .then((j) => (Array.isArray(j) ? j : null), () => null)
-  entry = e
-  schedule(() => { if (entry === e) entry = null }, BOOT_WATCHLISTS_WINDOW_MS)
-  // (b) the lists' first quotes, as soon as the lists land: market data, seeded into the shared store
-  e.p.then((lists) => {
+  let done = false
+  const cancel = onLists((lists) => {
+    if (done) return
+    done = true
+    // ⛔ only for the member the boot /me named, still the page's
+    if (prefsUser() !== user) { diag.skipped = 'member changed'; return }
     const syms = watchTickers(lists, ids)
     if (!syms.length) return
-    diag.quotes = { asked: syms.length, at: Math.round(now()) }
-    return Promise.resolve(fetchImpl(`/api/live-prices?tickers=${syms.join(',')}`))
+    diag.quotes = { asked: syms.length, at: Math.round(nowMs()) }
+    Promise.resolve(fetchImpl(`/api/live-prices?tickers=${syms.join(',')}`))
       .then((r) => (r && r.ok ? r.json() : null))
       .then((body) => {
         if (!body || typeof body !== 'object') return
-        diag.quotes.landed = Math.round(now())
-        return (seed || seedPrices)(body)
+        diag.quotes.landed = Math.round(nowMs())
+        seed(body)
       })
-  }).catch(() => { /* a warm only */ })
+      .catch(() => { /* a warm only: the widget's own poll asks */ })
+  })
+  schedule(() => { if (!done) { done = true; try { cancel?.() } catch { /* */ } } }, BOOT_WATCH_WAIT_MS)
   return true
 }
-
-/** Watchlists.jsx's `/api/watchlists` fetcher: the boot's answer (a promise of the lists, null: none), this member's
- *  only, one use; null when there is none. */
-export function takeBootWatchlists() {
-  const e = entry
-  entry = null
-  if (!e) return null
-  if (!(now() - e.at <= BOOT_WATCHLISTS_WINDOW_MS)) return null
-  if (e.user == null || prefsUser() !== e.user) return null
-  return e.p
-}
-
-onPrefsUserChange((next, prev) => {
-  if (prev === undefined) return
-  entry = null
-})
 
 if (typeof window !== 'undefined') {
   try { window.__uctBootWatchQuotes = diag } catch { /* diagnostics only */ }
 }
 
 /** Tests only. */
-export function __resetBootWatchQuotesForTests() { entry = null; started = false; diag.listIds = []; diag.quotes = null; diag.skipped = null }
+export function __resetBootWatchQuotesForTests() { started = false; diag.listIds = []; diag.quotes = null; diag.skipped = null }
