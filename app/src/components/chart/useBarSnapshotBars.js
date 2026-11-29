@@ -30,7 +30,7 @@ import { forwardWhileShown, useLayerBoard } from './boardVisibility'
 import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf } from '../../data/barStore/adapter'
-import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, deviceRefusalOf, devWrittenStale } from '../../data/barStore/prefetch'
+import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, deviceRefusalOf, devWrittenStale, edgeSettled } from '../../data/barStore/prefetch'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
 import { keyOf, parseKey, STATUS, isDateTf, dateLabelToUnix } from '../../data/barStore/types'
@@ -51,6 +51,20 @@ export const LAKE_WARM_DWELL_MS = 2500
 const INTRADAY = new Set(['1', '5', '15', '30', '60'])
 const PRIOR_SESSION_S = 8 * 3600
 const PAINTS = new Set([STATUS.CONTEXT, STATUS.CURRENT, STATUS.UPDATING])
+// (2026-11-28) how the timeframe presses' right edges were settled, for the speed rig (`window.__uctTfEdge`): counted once
+// per press (per key a timeframe switch lands on): `current` (no hold: the copy was current), `closed` / `live` (released by
+// proof, prefetch edgeSettled), `asked` (held for the answer)
+const _tfEdge = { current: 0, closed: 0, live: 0, asked: 0 }
+if (typeof window !== 'undefined') window.__uctTfEdge = _tfEdge
+function _noteTfEdge(seen, key, wait, proof) {
+  if (!key) { seen.current = null; return }
+  if (seen.current === key) return
+  seen.current = key
+  if (!wait) _tfEdge.current += 1
+  else if (proof === 'closed') _tfEdge.closed += 1
+  else if (proof === 'live') _tfEdge.live += 1
+  else _tfEdge.asked += 1
+}
 /** (#3034) How long a chart shows a cut short D/W/M key as loading before it says the full history could not be loaded. */
 export const CUT_SHORT_GIVE_UP_MS = 15000
 /** How long a chart must rest on (symbol, timeframe) before its older history starts loading. */
@@ -278,7 +292,9 @@ export function useBarSnapshotBars({
   else if (_isCustomTf) chosen = _customBars
   else if (all?.length) {
     if (isDateTf(resolvedTf)) chosen = (_dailyLocalRefused || _cutShort) ? null : all
-    else if (status === STATUS.PROVISIONAL) chosen = _staleContext
+    // (2026-11-28) a local copy the server PROVED complete through the closed session's close (its saved `verified_through`,
+    // prefetch edgeSettled) is not stale context: it is painted whole, its last candle included
+    else if (status === STATUS.PROVISIONAL) chosen = (!_hasOverride && !replayCutoff && !!key && edgeSettled(key, { showExtended }) === 'closed') ? all : _staleContext
     else if (PAINTS.has(status)) chosen = all
   } else if (_aggBars?.length) chosen = _aggBars
 
@@ -420,7 +436,15 @@ export function useBarSnapshotBars({
     const id = setTimeout(() => { sw.done = true; _setLakeTick((n) => n + 1) }, left + 1)
     return () => clearTimeout(id)
   }, [_emptyHold, key])
-  const _tfSwitchHold = (_isTfSwitch && !!snap && ((!_answered && _edgeProvisional) || _lakeHold)) || _emptyHold
+  // ⭐⭐ (2026-11-28, the cloud A/B's ACGLN M -> 1m: 125-252 ms per press, every one of them the hold below waiting on a
+  // one-row `since=` delta, on a Saturday) A RIGHT EDGE SETTLED BY PROOF NEEDS NO ANSWER: the closed session's own server
+  // proof reaches its close, or the push stream has fed the key without a break since before the rows' first missing
+  // bucket (prefetch `edgeSettled`). Without that proof the press holds for its answer, as before.
+  const _edgeWait = _isTfSwitch && !!snap && !_answered && _edgeProvisional
+  const _edgeProof = _edgeWait && !!key ? edgeSettled(key, { showExtended }) : null
+  const _tfEdgeSeenRef = useRef(null)
+  _noteTfEdge(_tfEdgeSeenRef, _isTfSwitch && !!snap && !!key ? key : null, _edgeWait, _edgeProof)
+  const _tfSwitchHold = (_isTfSwitch && !!snap && ((_edgeWait && !_edgeProof) || _lakeHold)) || _emptyHold
   tfSwitchHoldRef.current = _tfSwitchHold
   // ⛔ (review of #3063) PAST THE BOUND, STILL BEHIND AND UNANSWERED: the honest loading state (no bars: the skeleton), never
   // the gapped copy the hold was keeping off the screen

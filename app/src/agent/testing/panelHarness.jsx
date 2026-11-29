@@ -100,7 +100,7 @@ export function setupPanel({ tickerEcho = false, tickers = [] } = {}) {
   const proposals = () => screen.queryAllByTestId('agent-proposal')
   const summaries = () => screen.queryAllByTestId('agent-receipt-summary').map(e => e.textContent)
 
-  function mount(widgets, groupSyms, { decorate = label, admin = true, layouts = null, watchlists = null, geometry = null, catalog = null } = {}) {
+  function mount(widgets, groupSyms, { decorate = label, admin = true, layouts = null, watchlists = null, geometry = null, catalog = null, surface = 'charts' } = {}) {
     const board = makeBoard(widgets, groupSyms, layouts || watchlists || geometry ? { ...(layouts ? { layouts } : {}), ...(watchlists ? { watchlists } : {}), ...(catalog ? { catalog } : {}), ...(geometry || {}) } : undefined)
     // a ticker a mounted chart shows is one the backend knows
     for (const v of Object.values(groupSyms || {})) if (typeof v === 'string' && v.trim()) st.known.add(v.trim().toUpperCase())
@@ -111,7 +111,7 @@ export function setupPanel({ tickerEcho = false, tickers = [] } = {}) {
       charts: { ...base, list: () => base.list().map(d), read: (ref) => d(base.read(ref)), canManageIndicators: () => true, canCreateIndicator: () => true, previewHost: () => null, selected: () => st.selected },
       persist: async (...a) => (st.persist ? st.persist(...a) : { ok: true }),   // st.persist: a test's own save
     }
-    render(<AuthContext.Provider value={{ user: { id: 1, role: admin ? 'admin' : 'member' } }}><AgentPanel host={h} onClose={() => {}} /></AuthContext.Provider>)
+    render(<AuthContext.Provider value={{ user: { id: 1, role: admin ? 'admin' : 'member' } }}><AgentPanel host={h} surface={surface} onClose={() => {}} /></AuthContext.Provider>)
     const box = screen.getByLabelText('Message UCT Agent')
     // → the text the turn added to the transcript (after the member's own line)
     const say = async (t) => {

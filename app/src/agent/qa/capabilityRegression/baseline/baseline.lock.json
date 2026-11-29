@@ -7338,6 +7338,146 @@
      "modes": {}
     }
    }
+  },
+  "terminal.runCommand": {
+   "digest": "c534023b77c56f44",
+   "phrasings": {
+    "put NVDA GEX in panel 2": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "open NVDA GEX in panel 2": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "show the NVDA gamma exposure in panel 2": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "terminal.buildBoard": {
+   "digest": "5bf5ba8cc39b2527",
+   "phrasings": {
+    "make it a 6-panel board with the NVDA chart, GEX and DP": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "build me a six panel board: NVDA chart, gamma exposure and dark pool": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "terminal.setPanelView": {
+   "digest": "4245dd064fe70c8a",
+   "phrasings": {
+    "sort panel 4 by time": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "in panel 4 sort by the time column": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "terminal.board": {
+   "digest": "3fcd96c0f3ca573c",
+   "phrasings": {
+    "what is on my board?": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "what's on the terminal board right now": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "stock.ftdMarket": {
+   "digest": "c3c6ce270b852a87",
+   "phrasings": {
+    "biggest FTDs": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "which stocks have the largest FTD balances": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "top FTDs across the market": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "largest FTD balances in the market": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "stock.oiChangeMarket": {
+   "digest": "27d6304c5618461a",
+   "phrasings": {
+    "biggest OI increases": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "largest OI increases across the market": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "top OI jumps today": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "biggest OI builds across the market": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "stock.relatedPeers": {
+   "digest": "308c5c48cf40b5d1",
+   "phrasings": {
+    "related companies for NVDA": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "NVDA's peers": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "who are the peers of NVDA": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "companies similar to NVDA": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
   }
  },
  "refusals": {

@@ -221,6 +221,7 @@ import { prefetchBars, prefetchAllTimeframes, prefetchBarOnIntent, warmMemFromID
 import { createListUrgentWarm, dropUrgentFamilies, sendUrgentNext, releaseUrgent } from './listUrgentWarm'
 import { scanNeighbors, jumpTarget, jumpStride, strideTarget } from '../utils/scanNeighbors'
 import { afterPaint } from '../utils/afterPaint'
+import { scrollRowWhenOut } from '../utils/scrollRowWhenOut'
 import { publishScanNeighbors } from '../components/chart/neighborFrames'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import Sheet from '../components/mobile/Sheet'
@@ -2244,9 +2245,13 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       }
       return
     }
-    if (row && typeof row.scrollIntoView === 'function') {
-      row.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    }
+    // ⚡ (2026-11-28, the zoomed-out tc flip profile: 8.4 ms of scrollIntoView in the arrow's key task, a synchronous layout
+    // of the whole board for a row that was already in view) A ROW OF A LIST RENDERED OUTRIGHT IS SCROLLED ONLY WHEN IT IS
+    // OUT OF VIEW, AND NEVER WITH A LAYOUT READ IN THE KEY TASK: an IntersectionObserver answers after the frame from the
+    // layout the browser computes anyway (no forced layout), and only a row not wholly visible is scrolled, one frame
+    // late at a list edge. Without IntersectionObserver: after paint (utils/afterPaint), when the layout is clean.
+    if (row && typeof row.scrollIntoView === 'function') return scrollRowWhenOut(row)
+    return undefined
   }, [selectedSym])
 
   // Warm the WHOLE visible list up front the moment it opens/changes, so scrolling

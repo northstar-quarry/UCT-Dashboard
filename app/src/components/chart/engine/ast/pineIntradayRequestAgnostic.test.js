@@ -15,7 +15,7 @@
 // bars) keeps its refusal; a resolver told the chart keeps its own decision.
 import { describe, it, expect, afterEach } from 'vitest'
 import { translatePine } from './pine.js'
-import { interpret } from './interpret.js'
+import { interpret, withheldReadMask } from './interpret.js'
 import { memberPaneDefinition } from '../../builder/memberPane/memberPaneDefinition'
 import * as registry from '../nativeRegistry'
 
@@ -77,8 +77,11 @@ describe('the saved document, drawn per chart', () => {
     expect(got.some(Number.isFinite)).toBe(true)
     expect(got.map((v) => (Number.isFinite(v) ? v : null))).toEqual(want.map((v) => (Number.isFinite(v) ? v : null)))
   })
-  it('⛔ on a daily chart it is refused by name, never drawn', () => {
-    expect(() => run('D')).toThrow(/minute|timeframe|day/i)
+  it('⛔ on a daily chart it is withheld by name, never drawn (its own minutes read the chart series)', () => {
+    expect(run('D').every((v) => !Number.isFinite(v))).toBe(true)
+    const named = new Map()
+    withheldReadMask(tree, bars, {}, undefined, undefined, { tf: 'D', historyFromListing: true, chartClockSink: named })
+    expect(named.has('request:other-timeframe')).toBe(true)
   })
 })
 

@@ -7,7 +7,7 @@ import { correctTypos, lexiconFor } from '../../../nl/lexicon'
 import { routeManifestV2 } from '../../../nlm1/routingV2'
 
 // NLM-1 D1: `v2: true` routes with routing v2 (the dark UCT_AGENT_ROUTING_V2 path); `after` = the pending question's groups
-export function routedNames(text, { host = null, recentActions = [], pendingActions = [], v2 = false, after = null, surface = 'charts' } = {}) {
+export function routedNames(text, { host = null, recentActions = [], pendingActions = [], v2 = false, after = null, surface = host?.surface || 'charts' } = {}) {
   const full = manifestFor({ surface, createIndicator: true, manageIndicators: true })
   const opts = { enabled: true, pendingActions, recentActions, limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: MANIFEST_CONTRACT.routingThreshold,
     names: routingNames(host), correct: (t) => (correctTypos(t, lexiconFor(host)) || []).map(v => v.text) }
