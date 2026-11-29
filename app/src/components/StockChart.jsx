@@ -1509,6 +1509,23 @@ function chartDebugHandle({
     // of main thread per 90 s with 4 charts, a quarter of the page's measured work). The newest
     // bar is one by-index lookup; `count` (rarely read) still walks the series, on demand.
     newestBar: () => { try { return newestSeriesBar(candleSeriesRef.current) } catch { return null } },
+    // ⭐ (2026-11-29, speed rig HISTORY_LOSS) The history the candle series holds: its oldest bar's time and its row count,
+    // the rows the app handed it (the render-window facade's `data()`: every row, not the library's window), so a
+    // window re-cut that renumbers the logical index never reads as history lost. The speed rig's jump probe reads it
+    // only when the newest index or bar moves (one `data()` per change, never per frame).
+    history: () => {
+      try {
+        const d = candleSeriesRef.current?.data?.() || []
+        let oldest = null
+        let count = 0
+        for (let i = 0; i < d.length; i++) {
+          if (isWhitespacePoint(d[i])) continue   // a whitespace slot (the D/W/M load reserve) is not a bar
+          if (oldest === null) oldest = d[i].time
+          count++
+        }
+        return { oldest, count }
+      } catch { return null }
+    },
     // Read-only: what each ENGINE series actually handed the renderer
     // (the fundamentals acceptance harness reads plotted values from here).
     engineSeries: () => {
