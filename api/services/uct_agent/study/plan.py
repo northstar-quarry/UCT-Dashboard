@@ -95,7 +95,7 @@ def validate(plan: Any) -> tuple:
                 return _refusal("bad_inputs", f"step {nid}: {op} takes {lo} to {hi} inputs")
             accepted = {k: spec.inputs["*"] for k in ins}
         else:
-            if set(ins) != set(spec.inputs):
+            if not set(spec.inputs) - set(spec.optional) <= set(ins) <= set(spec.inputs):
                 return _refusal("bad_inputs", f"step {nid}: {op} takes {', '.join(sorted(spec.inputs)) or 'no inputs'}")
             accepted = spec.inputs
         for name, ref in ins.items():

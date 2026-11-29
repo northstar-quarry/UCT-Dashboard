@@ -122,6 +122,44 @@
         "{period_change.unknown_note}.",
         "Figures as reported; the changes are computed by UCT. Descriptive, not predictive."
       ]
+    },
+    "scan_rank_exclude.v1": {
+      "requires": [
+        "scan.run",
+        "exclude",
+        "rank",
+        "top"
+      ],
+      "lines": [
+        "Ran {scan_run.label}: {scan_run.total} matches.",
+        "Only the first {scan_run.fetched} of {scan_run.truncated_total} matches, in the screen's own order, were read; the steps below cover those.",
+        "Excluded {exclude.excluded} with {exclude.window_field} {exclude.window_label} ({exclude.window_from} to {exclude.window_to}).",
+        "{exclude.window_shift}.",
+        "Kept {exclude.unknown_kept} with no known {exclude.window_field}.",
+        "Ranked by {rank.by_label}; {rank.null} without a value are {rank.null_placement}.",
+        "Top {top.returned}: {top.tickers}."
+      ]
+    },
+    "scan_run.v1": {
+      "requires": [
+        "scan.run"
+      ],
+      "lines": [
+        "Ran {scan_run.label}: {scan_run.total} matches, ordered by {scan_run.order_label}.",
+        "Only the first {scan_run.fetched} of {scan_run.truncated_total} matches were read.",
+        "Excluded {exclude.excluded} with {exclude.window_field} {exclude.window_label} ({exclude.window_from} to {exclude.window_to}); kept {exclude.unknown_kept} with no known date.",
+        "Kept {filter.matched} that match; {filter.unknown_dropped} without a value were left out.",
+        "Ranked by {rank.by_label}; {rank.null} without a value are {rank.null_placement}.",
+        "Top {top.returned}: {top.tickers}."
+      ]
+    },
+    "scan_explain.v1": {
+      "requires": [
+        "scan.explain"
+      ],
+      "lines": [
+        "The criteria of “{scan_explain.name}” ({scan_explain.lines} lines), in the table. Nothing was run."
+      ]
     }
   }
 }

@@ -48,6 +48,10 @@ AI_USE: dict = {
 RS_SORT_FIELD: Optional[str] = None
 RS_REFUSAL = ("UCT Agent can't rank by relative strength yet; that is waiting on an owner decision. "
               "You can rank by the 3-month price change instead")
+#: S5 (AUDIT Q-A1, D6): a SCREEN that selects or orders by a relative-strength field picks its list by RS, which is not
+#: allowed until the owner rules on O-2. Refused before the scan is charged; the member can still run it on the page.
+RS_SCREEN_REFUSAL = ("UCT Agent can't run a screen that selects or orders stocks by relative strength yet; that is "
+                     "waiting on an owner decision. You can run it on the Screener page")
 
 #: the keys a describe payload may carry to the model; anything else is dropped (default-deny on shape)
 SCHEMA_KEYS = frozenset({
@@ -102,16 +106,47 @@ def _stamp_model(v: Any) -> Any:
     return v
 
 
+MAX_EXPLAIN_LINES = 60
+MAX_TEXT = 240
+
+
+def _text(v: Any) -> Optional[str]:
+    return v[:MAX_TEXT] if isinstance(v, str) else None
+
+
+def _explain_only(p: dict) -> dict:
+    """scan.explain (S5, AUDIT Q-A3): the member's own screen name, its criteria lines (the member's own thresholds in
+    the screener's words) or the question with the member's own screen names. A closed shape: strings and a depth
+    integer only, never a float, a count of matches or a row."""
+    if isinstance(p.get("ask"), dict):
+        a = p["ask"]
+        return {"ask": {"text": _text(a.get("text")),
+                        "candidates": [c[:MAX_TEXT] for c in (a.get("candidates") or [])[:12] if isinstance(c, str)]}}
+    s = p.get("screen") if isinstance(p.get("screen"), dict) else {}
+    kind = s.get("kind") if s.get("kind") in ("yours", "starter") else None
+    lines = []
+    for x in (p.get("lines") or [])[:MAX_EXPLAIN_LINES]:
+        if isinstance(x, dict) and isinstance(x.get("line"), str):
+            d = x.get("depth")
+            lines.append({"text": x["line"][:MAX_TEXT],
+                          "depth": d if isinstance(d, int) and not isinstance(d, bool) and 0 <= d <= 8 else 0})
+    return {"screen": {"name": _text(s.get("name")), "kind": kind}, "lines": lines}
+
+
 def project_for_model(subject: str, payload: Any, *, level: Optional[str] = None) -> dict:
     """THE door (AUDIT D1). `subject` is "catalog.describe" or "handle"; anything else projects to nothing.
 
     * "catalog.describe": payload is the catalog's describe dict, whose fields carry a private `_source`; the
       result is the schema only (SCHEMA_KEYS) with `model` stamped per field from AI_USE.
+    * "scan.explain" (S5): the member's own screen name and criteria lines, or the question with their screen names
+      (`_explain_only`, a closed shape).
     * "handle": payload is `{type, rowCount?, columns?}` and `level` is the handle's min_level. The result
       follows projectDescribeForModel: none -> `{type}`, shape -> + columns, values -> + rowCount.
     """
     if subject == "catalog.describe":
         return _schema_only(_stamp_model(payload if isinstance(payload, dict) else {}))
+    if subject == "scan.explain":
+        return _explain_only(payload if isinstance(payload, dict) else {})
     if subject == "handle":
         p = payload if isinstance(payload, dict) else {}
         g = grant_for(level)

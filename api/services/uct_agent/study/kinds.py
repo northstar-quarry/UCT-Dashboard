@@ -83,17 +83,66 @@ def _run(params: dict, ctx: dict) -> dict:
     norm, why = P.validate(params)
     if why:
         return env.refused(RUN_KIND, params, why["detail"])
-    res = X.run(norm, user_id=ctx.get("user_id"), turn_id=ctx.get("turn_id"))
+    res = X.run(norm, user_id=ctx.get("user_id"), turn_id=ctx.get("turn_id"), role=ctx.get("role"))
     if res["status"] == "busy":
         return env.refused(RUN_KIND, params, "Another study is running; try again in a moment")
     ok = [n for n in res["nodes"] if n["status"] == "ok"]
-    log.info("uct_agent.study op=run status=%s ms=%d", "ok" if ok else "unavailable", int((time.monotonic() - t0) * 1000))
-    if not ok:
+    asked = [n for n in res["nodes"] if n["status"] == "asked"]
+    log.info("uct_agent.study op=run status=%s ms=%d", "ok" if ok else "asked" if asked else "unavailable",
+             int((time.monotonic() - t0) * 1000))
+    if not ok and not asked:
         return env.unavailable(RUN_KIND, params, RUN_SOURCE, "the study produced no result")
     return env.make_envelope(
         RUN_KIND, params, status="ok" if len(ok) == len(res["nodes"]) else "partial", freshness="periodic",
         as_of=None, source=RUN_SOURCE, data=present.for_member(res, norm, res["tables"]), notes=[RUN_NOTE],
         provider_calls=0)
+
+
+EXPLAIN_KIND = "study.explain"
+EXPLAIN_SOURCE = "uct-study-explain"
+EXPLAIN_NOTE = "The screen's own criteria, in words; nothing was run."
+KIND_LICENSING[EXPLAIN_KIND] = {
+    "source": ("uct", "member"), "class": "A",
+    "note": "The member's own screen names and thresholds (the request_note precedent); no market value, no SQL."}
+
+
+def explain_precheck(params) -> "str | None":
+    """study.explain's pre-admission hook: the switch first, then the shape."""
+    if os.environ.get(STUDY_ENV, "").strip() != "1":
+        return "UCT Agent studies are not switched on for this account"
+    from api.services.uct_agent.study.ops import scan
+    p = params if isinstance(params, dict) else {}
+    if not set(p) <= {"name", "scope"}:
+        return "study.explain takes a screen's name and an optional scope"
+    return scan._find_args(p)
+
+
+def _explain(params: dict, ctx: dict) -> dict:
+    """study.explain {name, scope?}: find the member's screen by name and say its criteria WITHOUT running it. NOT
+    model-isolated (design §3, AUDIT Q-A3): the payload is the member's own names and thresholds, projected through
+    the one door (`policy.project_for_model("scan.explain", ...)`). No scan is charged, no SQL runs, no provider."""
+    from api.services.uct_agent.marketdata import envelope as env
+    from api.services.uct_agent.study import policy
+    from api.services.uct_agent.study.ops import OpRefused, scan
+    t0 = time.monotonic()
+    if not _allowed(ctx):
+        log.info("uct_agent.study op=explain status=refused code=study_off")
+        return env.refused(EXPLAIN_KIND, params, "UCT Agent studies are not switched on for this account")
+    c = {"user_id": ctx.get("user_id"), "role": ctx.get("role")}
+    try:
+        found = scan._find({}, params, c)
+        res = scan._explain({"screen": found.table}, {}, c)
+        payload = {"screen": {"name": found.counts["name"], "kind": found.table.rows[0]["kind"]},
+                   "lines": res.table.rows}
+    except OpRefused as e:
+        if e.outcome != "asked":
+            log.info("uct_agent.study op=explain status=refused code=%s", e.code)
+            return env.refused(EXPLAIN_KIND, params, e.detail)
+        payload = {"ask": {"text": e.detail, "candidates": list(e.extra.get("ask", {}).get("candidates") or [])}}
+    log.info("uct_agent.study op=explain status=ok ms=%d", int((time.monotonic() - t0) * 1000))
+    return env.make_envelope(
+        EXPLAIN_KIND, params, status="ok", freshness="periodic", as_of=None, source=EXPLAIN_SOURCE,
+        data=policy.project_for_model("scan.explain", payload), notes=[EXPLAIN_NOTE], provider_calls=0)
 
 
 def run_precheck(params) -> "str | None":
@@ -116,3 +165,7 @@ def register(registry) -> None:
         name=RUN_KIND, fn=_run, freshness="periodic", category="market", owner="agent-lead",
         validate=run_precheck, model_isolated=True,
         description="Run a validated study plan on the server; the member sees the answer, the model never does."))
+    registry.register(Kind(
+        name=EXPLAIN_KIND, fn=_explain, freshness="periodic", category="market", owner="agent-lead",
+        validate=explain_precheck, model_isolated=False,
+        description="Find one of the member's saved screens by name and say its criteria in words; runs nothing."))

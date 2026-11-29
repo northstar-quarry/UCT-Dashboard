@@ -639,6 +639,9 @@ const AWAITING_A_DECISION = {
   'app/src/econHarness/captureScenarios.mjs':
     'NOT AN ORPHAN, NOT A PRODUCT — the node/CDP driver for app/econ-harness.html '
     + '(`node src/econHarness/captureScenarios.mjs`). Tooling, run by hand.',
+  'app/src/agent/capabilities/studyScan.js':
+    'NOT AN ORPHAN — dormant: the study ticker-list producer (S5, design §3.5) is registered at arming (S4), '
+    + 'with the study kinds, as an owner act after its T2 GO (AUDIT D7). Covered by agentStudyScanOutputs.test.js.',
   'app/src/pages/optionsFlow/flowBootstrap.js':
     'NOT AN ORPHAN — imported by flowFactsEntry.js (partsFrom) and covered by '
     + 'its own flowBootstrap.test.js. It is reached through a build-side entry '

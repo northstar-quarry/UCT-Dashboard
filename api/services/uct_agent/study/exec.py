@@ -55,18 +55,18 @@ def _node(n: dict, status: str, outcome: str, cause: str, code: Optional[str] = 
 
 
 def run(plan: dict, *, user_id: Any, turn_id: str, store: ResultStore = STORE,
-        clock: Callable[[], float] = time.monotonic) -> dict:
+        clock: Callable[[], float] = time.monotonic, role: Optional[str] = None) -> dict:
     """{"status": "ok" | "busy", "nodes": [...], "tables": {node_id: Table}, "provider_calls": 0}."""
     if not _slots.acquire(blocking=False):
         log.info("uct_agent.study op=run status=refused code=busy")
         return {"status": "busy", "nodes": [], "tables": {}, "provider_calls": 0}
     try:
-        return _run(plan, user_id, turn_id, store, clock)
+        return _run(plan, user_id, turn_id, store, clock, role)
     finally:
         _slots.release()
 
 
-def _run(plan: dict, user_id: Any, turn_id: str, store: ResultStore, clock) -> dict:
+def _run(plan: dict, user_id: Any, turn_id: str, store: ResultStore, clock, role: Optional[str] = None) -> dict:
     from api.services.uct_agent.marketdata import gateway
     from api.services.uct_agent.study import series as S
     start = clock()
@@ -103,27 +103,48 @@ def _run(plan: dict, user_id: Any, turn_id: str, store: ResultStore, clock) -> d
                 rec = _node(n, "refused", "refused", "dependency", "empty")
             elif load_err:
                 rec = _node(n, "unavailable", "unsupported", "data-unavailable", load_err["code"], detail=load_err["detail"])
-            elif spec.scan and not gateway.charge(user_id, turn_id, scans=1):
-                rec = _node(n, "refused", "refused", "limit", "scan_budget")
             else:
                 inputs.update({name: tables[d] for name, d in refs.items()})
-                rec, kept = _execute(n, spec, inputs, user_id, turn_id, store, clock, t0,
-                                     {d: tables[d] for d in arg_deps})
-                if kept is not None:
-                    tables[n["id"]] = kept
+                pre = _precharge(n, spec, inputs, user_id, turn_id, role) if spec.precharge else None
+                if pre is not None:
+                    rec = pre
+                elif spec.scan and not gateway.charge(user_id, turn_id, scans=1):
+                    rec = _node(n, "refused", "refused", "limit", "scan_budget")
+                else:
+                    rec, kept = _execute(n, spec, inputs, user_id, turn_id, store, clock, t0,
+                                         {d: tables[d] for d in arg_deps}, role)
+                    if kept is not None:
+                        tables[n["id"]] = kept
         nodes.append(rec)
         by_id[n["id"]] = rec
         log.info("uct_agent.study op=%s status=%s ms=%d", n["op"], rec["status"], int((clock() - t0) * 1000))
     return {"status": "ok", "nodes": nodes, "tables": tables, "provider_calls": 0}
 
 
-def _execute(n, spec, inputs, user_id, turn_id, store, clock, t0, arg_tables=None) -> tuple:
+#: M1 outcome -> the node's status (an `asked` step waits for the member: a question or a pick)
+_STATUS = {"refused": "refused", "asked": "asked"}
+
+
+def _refused_rec(n, e) -> dict:
+    return _node(n, _STATUS.get(e.outcome, "unavailable"), e.outcome, e.cause, e.code, detail=e.detail, **e.extra)
+
+
+def _precharge(n, spec, inputs, user_id, turn_id, role=None) -> Optional[dict]:
+    """S5: the check a scan step makes before it is charged; a refusal here spends nothing."""
+    try:
+        spec.precharge(inputs, n.get("args") or {}, {"user_id": user_id, "turn_id": turn_id, "role": role})
+    except O.OpRefused as e:
+        return _refused_rec(n, e)
+    return None
+
+
+def _execute(n, spec, inputs, user_id, turn_id, store, clock, t0, arg_tables=None, role=None) -> tuple:
     """(node record, the table kept for later steps or None)."""
     try:
-        res = spec.run(inputs, n.get("args") or {}, {"user_id": user_id, "turn_id": turn_id, "arg_tables": arg_tables or {}})
+        res = spec.run(inputs, n.get("args") or {}, {"user_id": user_id, "turn_id": turn_id, "arg_tables": arg_tables or {},
+                                                     "role": role})
     except O.OpRefused as e:
-        return _node(n, "refused" if e.outcome == "refused" else "unavailable", e.outcome, e.cause, e.code,
-                     detail=e.detail), None
+        return _refused_rec(n, e), None
     except Exception as e:  # noqa: BLE001 — an operator that breaks is an honest failure, never a crash
         log.warning("uct_agent.study op=%s failed: %s", n["op"], type(e).__name__)
         return _node(n, "unavailable", "unsupported", "data-unavailable", "failed"), None
