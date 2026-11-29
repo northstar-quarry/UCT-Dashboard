@@ -1,8 +1,11 @@
 // ⭐ The SPA's quiet ride-through of a web deploy (2026-11-28). web has a Railway volume, so the old container stops
-// before the new one serves: 33-63 s of 502s per deploy (measured over 8 deploys, Railway HTTP logs). The site Worker
-// (edge/site-edge-router) retries at the edge; this is the in-app layer under it, for when the Worker is not deployed
-// or has spent its budget. Loaded AFTER the page's load event (main.jsx, like perfBeacon), so it adds no first-open
-// bytes; boot's own requests are covered by the edge and AuthContext's transient state.
+// before the new one serves: 33-63 s of 502s per deploy (measured over 8 deploys, Railway HTTP logs). THE STACK:
+//   1. the front door (api/front_app.py, web-front) HOLDS reads, and replays writes that never reached web, within
+//      FRONT_HOLD_SECONDS (45 s in production, 65 s planned): the primary layer for web deploys, boot reads included;
+//   2. this module, the LAST layer: in-app GETs that still come back as a gateway 502 (the paths the front door does
+//      not hold, or a hold that ran out), ridden quietly so the "Updating" banner shows only after its budget;
+//   3. NO edge Worker is in the path (edge/site-edge-router, #3163, is parked).
+// Loaded AFTER the page's load event (main.jsx, like perfBeacon), so it adds no first-open bytes.
 //
 // What it does, for SAME-ORIGIN GET / HEAD only:
 //   * a 502 / 503 answer is ridden out for up to DEPLOY_BUDGET_MS; a network failure (TypeError) for only

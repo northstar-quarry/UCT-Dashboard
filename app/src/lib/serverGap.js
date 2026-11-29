@@ -9,16 +9,30 @@
 // a deploy), says so once (ServerUpdatingBanner), checks /api/health every POLL_MS, and the moment the new
 // pod answers it asks every SWR key on the page to revalidate, so the screen fills in by itself.
 // A 503 is NOT counted: endpoints answer 503 "warming" on purpose, and that is a different message.
+//
+// ⭐ ONLY A GATEWAY GAP (2026-11-29). The app answers 502 on purpose in many places (an upstream it reports: broker
+// sync, note sync, the notebook AI, voice) and stamps EVERY answer X-UCT-App: 1 (api/app_response_stamp.py); the
+// front door's own "web unreachable" 502 carries X-Front-Gap: 1 instead. So two gateway errors only make a CANDIDATE
+// gap: the banner shows once a /api/health probe confirms web is not answering (its answer is not app-stamped). An app
+// that is up and failing an upstream never says "updating". A reporter that knows the stamp passes it
+// (`report(status, { stamped: true })`) and is not counted at all.
 export const GAP_STATUSES = new Set([502, 504])
 export const GAP_WINDOW_MS = 15_000
 export const POLL_MS = 2_000
 export const GIVE_UP_MS = 5 * 60_000
+
+/** The default confirmation: is web really away? Yes unless /api/health came back stamped by the app. */
+export function confirmGapByHealth(fetchImpl = (...a) => fetch(...a)) {
+  return fetchImpl('/api/health', { cache: 'no-store' })
+    .then((r) => !(r.headers && r.headers.get && r.headers.get('x-uct-app')), () => true)
+}
 
 export function createServerGap({
   now = () => Date.now(),
   setTimer = (fn, ms) => setTimeout(fn, ms),
   checkHealth = () => fetch('/api/health', { cache: 'no-store' }).then((r) => r.ok, () => false),
   onBack = () => {},
+  confirmGap = null,           // () => Promise<boolean>: null = no confirmation (the candidate is the gap)
 } = {}) {
   let hits = []
   let state = 'ok' // 'ok' | 'updating'
@@ -43,16 +57,21 @@ export function createServerGap({
 
   return {
     /** Any failed request may report its status; only gateway errors count. */
-    report(status) {
-      if (!GAP_STATUSES.has(status) || state === 'updating') return
+    report(status, { stamped = false } = {}) {
+      if (!GAP_STATUSES.has(status) || stamped || state !== 'ok') return
       const t = now()
       hits = hits.filter((h) => t - h < GAP_WINDOW_MS)
       hits.push(t)
       if (hits.length < 2) return
-      state = 'updating'
-      since = t
-      emit()
-      poll()
+      const open = () => { state = 'updating'; since = now(); emit(); poll() }
+      if (!confirmGap) { open(); return }
+      state = 'checking'                                   // not shown: the banner waits for the confirmation
+      Promise.resolve().then(confirmGap).then((isGap) => {
+        if (state !== 'checking') return
+        if (isGap) { open(); return }
+        state = 'ok'
+        hits = []
+      }, () => { if (state === 'checking') open() })
     },
     getState: () => state,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
@@ -62,7 +81,7 @@ export function createServerGap({
 let _app = null
 /** The page's one detector. `onBack` revalidates every SWR key (wired in App.jsx). */
 export function appServerGap(onBack) {
-  if (!_app) _app = createServerGap({ onBack: () => _onBack() })
+  if (!_app) _app = createServerGap({ onBack: () => _onBack(), confirmGap: () => confirmGapByHealth() })
   if (onBack) _onBack = onBack
   return _app
 }
