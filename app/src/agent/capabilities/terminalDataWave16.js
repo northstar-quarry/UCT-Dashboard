@@ -16,12 +16,13 @@
 // isolated kind also needs its own UCT_AGENT_ISOLATED_KINDS entry). Nothing here arms anything.
 // ROUTING: no new group (all 56 of turn.MAX_GROUPS are in use). The volatility answer joins wave 3's EXISTING words-only
 // `marketBoards` (beside the gamma walls and max pain); the three filing answers join wave 12's `stockResearch` (beside the
-// filings feed), by action (routing.js). Each capability's own words (WAVE16_ROUTE_WORDS) are added to its group only while
-// it is registered, so on a dark server those groups' words are unchanged and routing is byte-identical to the base.
+// filings feed), as GUESTS (routing.js setGuestAction, AUDIT of #3066): ONLY WHILE IT IS REGISTERED is it listed there, are its
+// own words (WAVE16_ROUTE_WORDS) armed there and does the host's title name it (GUEST_PHRASES); with none of its guests a host
+// is exactly routing.js's, so each host keeps the size its own wave pins and a dark server routes as before.
 import { registerCapability } from '../capabilities'
 import { readData } from '../marketdata/client'
 import { currentTurnId } from '../trace'
-import { GROUPS } from '../routing'
+import { GROUPS, setGuestAction } from '../routing'
 import { stampET } from './marketDataFacts'
 import { kindServed, usable, noRead, plural, dayText, money, NO_TURN } from './terminalDataFormat'
 import { formatNumber, formatCompactTerminal } from '../../lib/presentation/presentationPrimitives'
@@ -306,10 +307,13 @@ export const WAVE16_ROUTE_WORDS = Object.freeze({
     new RegExp(`${OURS}.*\\bpoint[- ]in[- ]time fundamentals\\b`),
   ],
 })
-/** Adds (or takes back) ONE capability's words on its own existing group. */
+/** what each guest adds to its host's title while it is there (routing.js guestTitle) */
+export const GUEST_PHRASES = Object.freeze({ vol: 'options volatility', search: 'filing search', changes: 'filing changes', fund: 'fundamentals history' })
+/** Adds (or takes back) ONE capability on its own existing group: listed by action, its words, and the group's title. */
 function armRoutes(key, on) {
   const g = GROUPS.find(x => x.id === ROUTE_GROUPS[key])
   if (!g) return
+  setGuestAction(g.id, CAPABILITIES[key], on, GUEST_PHRASES[key])
   for (const re of WAVE16_ROUTE_WORDS[key]) {
     const i = g.words.indexOf(re)
     if (on && i < 0) g.words.push(re)
