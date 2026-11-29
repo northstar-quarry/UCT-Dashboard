@@ -14801,6 +14801,36 @@
     "CLLS",
     "OSS"
    ]
+  },
+  {
+   "id": "cloud/46214126247-1/COV-def-dd-arrows",
+   "at": "2026-11-29T02:05:27+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AMTD",
+    "IOR",
+    "POLA",
+    "BOTJ",
+    "MRAM",
+    "OPTH",
+    "SQNS",
+    "RMCF",
+    "FKWL",
+    "RAIL",
+    "IDAC",
+    "HUIZ",
+    "BBLG"
+   ]
+  },
+  {
+   "id": "cloud/46214126247-1/COV-def-tabs",
+   "at": "2026-11-29T02:05:27+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AGNCO",
+    "FLXS",
+    "ATPC"
+   ]
   }
  ]
 }
