@@ -27,7 +27,7 @@
  * @typedef {'applied' | 'noop' | 'answered' | 'undone'
  *   | 'question' | 'card' | 'pick'
  *   | 'rail' | 'policy' | 'protected' | 'stale' | 'excluded' | 'failed' | 'limit'
- *   | 'dependency' | 'stopped' | 'member-cancelled' | 'step-target' | 'verify-mismatch' | 'busy' | 'taken-back'
+ *   | 'dependency' | 'stopped' | 'member-cancelled' | 'step-target' | 'verify-mismatch' | 'busy' | 'taken-back' | 'abandoned'
  *   | 'no-capability' | 'repair-dropped' | 'data-unavailable' | 'not-acted-on'} Cause
  */
 /** @typedef {string} StepId  's1', 's2' … unique within a row */
@@ -89,6 +89,10 @@
  *   a late event (a save or a chart fault after the row closed): appended to THAT row (census.late++); the synchronous
  *   pushes / records that follow it in the same tick are attributed to that row too
  * @property {() => void} clear                a conversation switch (newChat / openConversation) drops every row
+ * @property {() => void} abandon              (AUDIT 11-29) this owner (one useAgent) UNMOUNTED: its open row is closed, every step
+ *   with no outcome refused/abandoned; what its still-running turn says lands on that row as late events — never an orphan,
+ *   never another owner's row
+ * @property {() => void} attach               this owner is mounted (again: React StrictMode runs cleanup + setup once)
  * ── census funnels (PR1): every member-visible line and every outcome passes these
  * @property {(item: { role: string, id?: string }) => void} onPush        from push()
  * @property {(body: { outcomeData?: { kind?: string } }) => void} onRecord from record()
@@ -119,7 +123,7 @@
 
 /** The method names on `Ledger`, frozen by PR1 (the NOOP and the hook census are built from this list). */
 export const LEDGER_METHODS = Object.freeze([
-  'open', 'close', 'busy', 'rowId', 'late', 'clear',
+  'open', 'close', 'busy', 'rowId', 'late', 'clear', 'abandon', 'attach',
   'onPush', 'onRecord', 'onEnvelope', 'onPath', 'note',
   'seed', 'enter', 'tag', 'stepOf', 'current', 'assign', 'annotate',
   'checkTargets', 'canRun', 'onLanded', 'commitHooks', 'verify', 'accounting', 'remainder',
@@ -247,7 +251,7 @@ export const CAUSES = Object.freeze({
   done: Object.freeze(['applied', 'noop', 'answered', 'undone']),
   asked: Object.freeze(['question', 'card', 'pick']),
   refused: Object.freeze(['rail', 'policy', 'protected', 'stale', 'excluded', 'failed', 'limit', 'dependency', 'stopped',
-    'member-cancelled', 'step-target', 'verify-mismatch', 'busy', 'taken-back']),
+    'member-cancelled', 'step-target', 'verify-mismatch', 'busy', 'taken-back', 'abandoned']),
   unsupported: Object.freeze(['no-capability', 'repair-dropped', 'data-unavailable', 'not-acted-on']),
 })
 export const ALL_CAUSES = Object.freeze(Object.values(CAUSES).flat())

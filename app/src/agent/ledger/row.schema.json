@@ -98,7 +98,8 @@
         "repair-dropped",
         "data-unavailable",
         "not-acted-on",
-        "taken-back"
+        "taken-back",
+        "abandoned"
       ]
     },
     "span": {
