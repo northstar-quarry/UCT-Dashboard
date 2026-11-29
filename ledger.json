@@ -17966,6 +17966,60 @@
     "GYGY",
     "IMPPP"
    ]
+  },
+  {
+   "id": "cloud/46274393172-1/COV-def-dd-typed",
+   "at": "2026-11-29T14:47:51+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TRNO",
+    "IBRX",
+    "RLMD",
+    "CBLL",
+    "ESNT",
+    "TNL",
+    "RNR",
+    "CRGY",
+    "INSW"
+   ],
+   "reused": [
+    "TRNO",
+    "IBRX",
+    "RLMD",
+    "CBLL",
+    "ESNT",
+    "TNL",
+    "RNR",
+    "CRGY",
+    "INSW"
+   ]
+  },
+  {
+   "id": "cloud/46274393172-1/COV-def-d30-typed",
+   "at": "2026-11-29T14:47:51+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FSLR",
+    "CBL",
+    "MMS",
+    "ESS",
+    "GETY",
+    "AX",
+    "AVBC",
+    "MZTI",
+    "KD"
+   ],
+   "reused": [
+    "FSLR",
+    "CBL",
+    "MMS",
+    "ESS",
+    "GETY",
+    "AX",
+    "AVBC",
+    "MZTI",
+    "KD"
+   ]
   }
  ]
 }
