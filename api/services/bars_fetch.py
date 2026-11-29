@@ -4959,7 +4959,7 @@ def _earliest_held(ticker_up: str, tf: str, bars: int):
         return None
     if not rows:
         return None
-    return {"bars": _fmt_sqlite_bars(rows, tf, ticker_up), "proven": False}
+    return {"bars": _fmt_sqlite_bars(rows, tf, ticker_up), "proven": True}
 
 
 #: (review of #3190) the earliest rows a pre-listing window carries beside its empty answer, at most
