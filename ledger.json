@@ -16956,6 +16956,36 @@
     "FVAV",
     "MFA"
    ]
+  },
+  {
+   "id": "cloud/46252512207-1/COV-def-dd-arrows",
+   "at": "2026-11-29T10:29:11+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ZYN",
+    "OXSQ",
+    "BIO-B",
+    "UTMD",
+    "OIG",
+    "PHOS",
+    "AMTX",
+    "QSEA",
+    "AMS",
+    "SLGB",
+    "HTT",
+    "XTIA",
+    "ADAMZ"
+   ]
+  },
+  {
+   "id": "cloud/46252512207-1/COV-def-tabs",
+   "at": "2026-11-29T10:29:11+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ARTL",
+    "RTSN",
+    "SBMT"
+   ]
   }
  ]
 }
