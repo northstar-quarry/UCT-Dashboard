@@ -38,25 +38,6 @@ import mp from '../../pages/terminal/panels/marketPanels.module.css'
 const isSortable = (c) => typeof c?.sort === 'function'
 const firstDirOf = (c) => c?.firstDir || (c?.type === 'text' ? ASC : DESC)
 
-/**
- * AUDIT #3108 (b): the table a panel draws DECLARES its columns up to the shell (`PanelViewContext.declare`), so a sort or
- * a column the UCT Agent writes into the panel's view is checked against the columns the panel really has, never guessed.
- * `cols`: `[{ key, label, store, sortable, hideable }]` (`store`: the key the view keeps a hidden column under). Only a
- * table whose state is the view's OWN `sort` / hidden list declares (a slotted second table keeps its state elsewhere).
- * Outside the shell (no `declare`) it does nothing; on unmount the declaration is taken back.
- */
-function useDeclareColumns(cols) {
-  const declare = useContext(PanelViewContext)?.declare || null
-  const token = useId()
-  const sig = cols ? JSON.stringify(cols) : ''
-  useEffect(() => {
-    if (!declare || !sig) return undefined
-    declare(token, JSON.parse(sig))
-    return () => declare(token, null)
-  }, [declare, token, sig])
-}
-const labelOf = (c) => (typeof c.label === 'string' && c.label ? c.label : String(c.key))
-
 // ── usePanelView: the panel's view, kept with the board (was usePanelView.js, which re-exports it)
 // UCT Terminal — `usePanelView(defaults)`: the panel's view (sort, hidden columns, filters), kept
 // with the board (customization pass 1, 2026-11-27). The shape and its bounds: panelView.js.
@@ -283,8 +264,6 @@ export function usePanelTable({ columns, defaultSort = null, filters = undefined
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [setRawView])
   const known = useMemo(() => new Set(columns.map((c) => c.key)), [columns])
-  useDeclareColumns(name ? null : columns.filter((c) => c.available !== false)
-    .map((c) => ({ key: c.key, label: labelOf(c), store: c.key, sortable: isSortable(c), hideable: !c.required })))
   // A stored sort on a column this table does not have (a newer build's column) is ignored.
   const sort = own.sort && known.has(own.sort.key) && isSortable(columns.find((c) => c.key === own.sort.key))
     ? own.sort : (defaultSort || null)
@@ -348,9 +327,6 @@ export function usePanelColumns({ columns, sortIn = null, sortIsDefault = true, 
   const required = useMemo(() => new Set(columns.filter((c) => c.required).map((c) => c.key)), [columns])
   // A column key is stored in the view's own alphabet (GRPS's `f:rev_growth` is kept as `f_rev_growth`).
   const byStore = useMemo(() => new Map(columns.map((c) => [columnStoreKey(c.key), c.key])), [columns])
-  // the panel sorts on its own: its columns are sortable through the view only when its sort IS the view's (`sortIn: 'view'`)
-  useDeclareColumns(name ? null : columns.filter((c) => c.available !== false)
-    .map((c) => ({ key: c.key, label: labelOf(c), store: columnStoreKey(c.key), sortable: sortIn === 'view', hideable: !c.required })))
   const raw = (name ? String(view.filters[name] || '').split(',') : view.hidden).map((k) => byStore.get(k)).filter(Boolean)
   const hiddenKey = raw.filter((k) => known.has(k) && !required.has(k)).sort().join(',')
   const hidden = useMemo(() => new Set(hiddenKey ? hiddenKey.split(',') : []), [hiddenKey])

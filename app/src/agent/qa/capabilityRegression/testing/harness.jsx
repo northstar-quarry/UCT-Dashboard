@@ -45,8 +45,6 @@ export const BOARDS = {
   // gap audit N-A1: the UCT TERMINAL page (surface 'terminal'): the panel mounts as the Terminal's, with the Terminal's page
   // host (testing/terminalStandIn.js: the real host over a four-panel board). The chart beside it is the fixture's, unused.
   TERMINAL: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA' }, { surface: 'terminal', terminal: true }],
-  // AUDIT #3108 (b): the same board with MOST (a table panel: its columns are declared) in panel 4
-  TERMINAL_MOST: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA' }, { surface: 'terminal', terminal: { codes: { 4: 'MOST' } } }],
   EMPTY: () => [[], {}],
   ONE: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA' }],
   // a chart with the PRODUCT DEFAULTS (EMA 9/20, SMA 50/200 overlays on), as a member's untouched chart is
@@ -1117,7 +1115,7 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
   const extra = spec[2] || {}
   if (extra.indicatorAlerts) mounted.h.indicatorAlerts = buildIndicatorAlertSource()
   if (extra.terminal) {
-    const t = terminalStandIn(extra.terminal === true ? {} : extra.terminal)
+    const t = terminalStandIn()
     st.terminal = t
     mounted.h.surface = 'terminal'
     mounted.h.terminalBoard = t.host.terminalBoard
@@ -1369,6 +1367,6 @@ export function panelHost(boardName) {
   const board = makeBoard(...spec)
   const base = board.host.charts
   const d = (x) => (x ? { ...x, label: `Chart (${x.symbol})` } : x)
-  const term = spec[2]?.terminal ? { surface: 'terminal', terminalBoard: terminalStandIn(spec[2].terminal === true ? {} : spec[2].terminal).host.terminalBoard } : {}
+  const term = spec[2]?.terminal ? { surface: 'terminal', terminalBoard: terminalStandIn().host.terminalBoard } : {}
   return { ...board.host, ...term, charts: { ...base, list: () => base.list().map(d), read: (r) => d(base.read(r)), canManageIndicators: () => true, canCreateIndicator: () => true, previewHost: () => null, selected: () => null } }
 }

@@ -17578,7 +17578,7 @@
     },
     {
       "id": "terminal.setPanelView",
-      "source": "Gap audit N-A1 (11-28): the UCT Agent inside the Terminal (the TERMINAL board: surface 'terminal', the Terminal's page host), plain member phrasings. AUDIT #3108 (b), 2026-11-28: panel 4 is CN (company news), which draws NO table, so \"sort panel 4 by time\" is REFUSED with the reason (it stored a sort key nothing reads); the sortable case is terminal.setPanelView.table",
+      "source": "Gap audit N-A1 (11-28): the UCT Agent inside the Terminal (the TERMINAL board: surface 'terminal', the Terminal's page host), plain member phrasings",
       "capabilities": [
         "terminal.setPanelView"
       ],
@@ -17603,45 +17603,6 @@
         ]
       },
       "expect": {
-        "unchanged": true,
-        "receipt": false,
-        "refusal": true,
-        "says": [
-          "shows no table whose sort or columns I can change"
-        ]
-      },
-      "phrasings": [
-        "sort panel 4 by time",
-        "in panel 4 sort by the time column"
-      ]
-    },
-    {
-      "id": "terminal.setPanelView.table",
-      "source": "AUDIT #3108 (b), 2026-11-28: the UCT Terminal board with MOST (a table panel: its columns are declared through PanelTable) in panel 4; the sort key is one of MOST's own columns",
-      "capabilities": [
-        "terminal.setPanelView"
-      ],
-      "board": "TERMINAL_MOST",
-      "needs": [
-        "terminal.setPanelView"
-      ],
-      "model": {
-        "ops": [
-          {
-            "action": "terminal.setPanelView",
-            "target": "$terminalBoard",
-            "args": {
-              "panel": 4,
-              "sort": "pct",
-              "direction": null,
-              "hide": null,
-              "show": null,
-              "reset": null
-            }
-          }
-        ]
-      },
-      "expect": {
         "terminal": {
           "views": [
             null,
@@ -17649,7 +17610,7 @@
             null,
             {
               "sort": {
-                "key": "pct",
+                "key": "time",
                 "dir": "desc"
               }
             }
@@ -17666,8 +17627,8 @@
         }
       },
       "phrasings": [
-        "sort panel 4 by % change",
-        "in panel 4 sort by the percent change column"
+        "sort panel 4 by time",
+        "in panel 4 sort by the time column"
       ]
     },
     {
