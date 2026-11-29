@@ -15,7 +15,8 @@ Run it on the `worker` service (the store the build reads). It prints one JSON o
   * the seconds each step took.
 
 ⛔ READ-ONLY BY CONSTRUCTION. It calls only readers (`last_ts` lookups, `store_read`, the in-memory pack builder); it
-never fetches from a provider, never writes the store, never uploads, never touches the ledgers. `run()` takes every
+never fetches from a provider, never writes the store, never uploads, never touches the ledgers, and reads
+the ext universe from the barspack SNAPSHOT on disk only (`snapshot_ext`: any age, refused when absent). `run()` takes every
 reader as a parameter, and the rail (tests/test_ffseed_measure.py) hands it readers that record, plus writers that
 fail the test if called.
 """
@@ -101,6 +102,18 @@ def run(asof: date, *, main: Iterable[str], ext: Iterable[str], tfs: Iterable[st
     return out
 
 
+def snapshot_ext(main: Iterable[str]) -> Optional[List[str]]:
+    """The ext symbols from the barspack universe SNAPSHOT as it is on disk, of ANY age (review of #3183): never
+    `barspack._universe()`, which on a missing or stale snapshot asks the live reference feed and WRITES the snapshot.
+    None when there is no readable snapshot (the measurement then refuses to run)."""
+    from api.services import barspack
+    snap = barspack._load_universe_snapshot(max_age_days=10 ** 9)
+    if not snap:
+        return None
+    have = {str(s).upper() for s in main}
+    return sorted({str(s).upper() for s in snap if s} - have)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--asof", default=None, help="the as-of session (default: the last closed one)")
@@ -108,11 +121,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--tfs", default="1,5,15,D")
     a = ap.parse_args(argv)
     from api.services import ffseed
-    from api.services.barspack import _universe
     asof = date.fromisoformat(a.asof) if a.asof else ffseed.last_closed_session()
     main_u = ffseed.universe()
-    have = set(main_u)
-    ext_u = sorted({str(s).upper() for s in _universe() if s} - have)
+    ext_u = snapshot_ext(main_u)
+    if ext_u is None:
+        print(json.dumps({"error": "no barspack universe snapshot on this service: nothing to measure "
+                                   "(this tool never builds one: that would ask the live reference feed)"}))
+        return 2
     print(json.dumps(run(asof, main=main_u, ext=ext_u, tfs=[t for t in a.tfs.split(",") if t], sample=a.sample),
                      indent=1, sort_keys=True))
     return 0

@@ -175,3 +175,45 @@ def test_the_measurement_samples_and_scales():
                              build_tf=lambda tf, syms, a, b, complete=None: (b"y" * (10 * len(syms)), {"symbols": len(syms)}))
     ext = out["packs"]["D"]["ext"]
     assert ext["sample"] == 100 and ext["est_symbols"] == 1000 and ext["est_bytes"] == 10_000
+
+
+# ── review of #3183: main() reads the universe SNAPSHOT only, and refuses without one ─────────────────────────
+
+def _no_live_feed(monkeypatch):
+    import api.services.barspack as bp
+
+    def boom(*a, **k):
+        raise AssertionError("the measurement must never ask the live reference feed or write the snapshot")
+    for n in ("_universe", "_reference_universe_syms", "_save_universe_snapshot"):
+        monkeypatch.setattr(bp, n, boom)
+    return bp
+
+
+def test_main_reads_the_snapshot_of_ANY_age_and_never_the_live_feed(monkeypatch, tmp_path):
+    import json as _json
+    import os
+    from api.services import ffseed_measure
+    bp = _no_live_feed(monkeypatch)
+    snap = tmp_path / "snap.json"
+    snap.write_text(_json.dumps(["AAA", "BBB"] + [f"X{i}" for i in range(bp.MIN_TICKERS)]), encoding="utf-8")
+    os.utime(snap, (1, 1))                                     # 1970: ancient, still read
+    monkeypatch.setattr(bp, "_universe_snapshot_path", lambda: str(snap))
+    monkeypatch.setattr(ffseed, "universe", lambda: ["AAA", "BBB"])
+    seen = {}
+    monkeypatch.setattr(ffseed_measure, "run", lambda asof, **kw: seen.update(kw) or {"ok": 1})
+    assert ffseed_measure.main(["--asof", "2026-11-18", "--tfs", "D"]) == 0
+    assert seen["main"] == ["AAA", "BBB"] and "AAA" not in seen["ext"] and len(seen["ext"]) == bp.MIN_TICKERS
+
+
+def test_main_REFUSES_without_a_snapshot_and_builds_none(monkeypatch, tmp_path, capsys):
+    from api.services import ffseed_measure
+    bp = _no_live_feed(monkeypatch)
+    monkeypatch.setattr(bp, "_universe_snapshot_path", lambda: str(tmp_path / "absent.json"))
+    monkeypatch.setattr(ffseed, "universe", lambda: ["AAA"])
+
+    def no_run(*a, **k):
+        raise AssertionError("ran without a universe")
+    monkeypatch.setattr(ffseed_measure, "run", no_run)
+    assert ffseed_measure.main(["--asof", "2026-11-18"]) == 2
+    assert "no barspack universe snapshot" in capsys.readouterr().out
+    assert not (tmp_path / "absent.json").exists()
