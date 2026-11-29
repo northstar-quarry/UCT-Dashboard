@@ -135,10 +135,13 @@ const WHOLE_SPAN = new Set(['whole', 'rewrite', 'stepPlan'])
 // `enforceT3` (AUDIT S5): T3 is SHADOW-ONLY until PR2b — recorded in `hits`, never part of the verdict (no card, no decline)
 export function checkSteps(steps, ctx, { writtenOf, recheck = null, messageSegments = null, enforceT3 = false } = {}) {
   const grounded = new Map()
+  const befores = new Map()       // each step's grounding context (the steps before it): T2 grounds its claims in the same one
   const hits = { T1: null, T2: null, T3: null }
   try {
     for (const st of steps || []) {
-      const g0 = groundSpan(st.span, { ...ctx, before: new Map(grounded) })
+      const before = new Map(grounded)
+      befores.set(st.id, before)
+      const g0 = groundSpan(st.span, { ...ctx, before })
       // a step that CREATES a chart (its op's alias, `creates`) is about that new chart: its placeholder ref (method 'created')
       grounded.set(st.id, st.creates && unresolvedOnly(g0) ? [ref('chart', String(st.creates), 'created')] : g0)
     }
@@ -187,11 +190,13 @@ export function checkSteps(steps, ctx, { writtenOf, recheck = null, messageSegme
       } else hits.T1 = 'card'
     }
     // ── T2: a target the model CLAIMED must be what its quote grounds to (PR2b supplies `claimed`) ──
+    // (NL corpus 11-29, finding 1) the claim is grounded in its STEP's context — the steps before it, so "it" / "that one"
+    // reach their antecedent as the step's own words did — and a claim whose words still ground to no chart is NOT judged
+    // (S8 ii: unresolved is never a hit). It used to be grounded alone, so every pronoun claim carded, honest or not.
     for (const s of steps || []) {
       for (const cl of s.claimed || []) {
-        const g = refsOf(groundSpan(cl.quote, { ...ctx, before: new Map() }))
-        if (!g.size) hits.T2 = 'card'
-        else if (!g.has(cl.ref)) hits.T2 = hits.T2 === 'card' ? 'card' : 'ask'
+        const g = refsOf(groundSpan(cl.quote, { ...ctx, before: befores.get(s.id) || new Map() }))
+        if (g.size && !g.has(cl.ref)) hits.T2 = 'ask'
       }
     }
     const methods = Object.fromEntries([...grounded].map(([k, v]) => [k, v.map(t => t.method)]))
