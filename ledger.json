@@ -16002,6 +16002,36 @@
     "SACH",
     "NA"
    ]
+  },
+  {
+   "id": "cloud/46223593545-1/COV-def-dd-arrows",
+   "at": "2026-11-29T04:10:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BCBP",
+    "EARN",
+    "BYAH",
+    "WKSP",
+    "AKTX",
+    "SRL",
+    "WYHG",
+    "EOCN",
+    "ELWT",
+    "OMEX",
+    "EWAV",
+    "NXTT",
+    "TLIH"
+   ]
+  },
+  {
+   "id": "cloud/46223593545-1/COV-def-tabs",
+   "at": "2026-11-29T04:10:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "OVLY",
+    "CLW",
+    "QRHC"
+   ]
   }
  ]
 }
