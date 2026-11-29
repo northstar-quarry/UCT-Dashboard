@@ -65,7 +65,7 @@ PR "agent/qa/capability-regression"._
 
 ### BASELINE:chart.replay.exit — "leave replay mode" right after setting Replay Mode is a confirmation card (Apply), not an instant exit
 - Date: 2026-11-29
-- Decided by: owner — option (a), "a confirmation card with an Apply button", relayed to the M1 worker by the Program Lead on 2026-11-29 ("the OWNER chose chart.replay.exit option (a): a confirmation card with an Apply button"); recorded by the worker, not decided by it
+- Decided by: owner, typed in AUDIT's terminal, 2026-11-29 (option A: a confirmation card with an Apply button)
 - Binds: d2e5b6b239c795ad->b55f1fb627258efb
 - Why: P0.2 v3 (no silent revert, owner + AUDIT 11-24). "leave replay mode" spoken right after the request that set Replay Mode puts the chart back exactly as the last change found it, and its words do not name the action the way the capability's own verbs do ("exit replay", "stop the replay", "turn replay off" still do and still exit at once). Such a revert is never run on the model's word: it is the member's to approve. The owner chose the card (Apply) over running it, or over a plain refusal.
 - Replacement protection: the phrasing moves to its own corpus intent `chart.replay.exit-card` (same board, same before step, same plans): the card is up with the cutoff still set and nothing done (no receipt, no refusal), Apply exits Replay Mode with its receipt. The other three phrasings keep `chart.replay.exit`'s instant exit unchanged.
