@@ -15352,6 +15352,36 @@
     "ALDX",
     "CLDI"
    ]
+  },
+  {
+   "id": "cloud/46217503027-1/COV-def-dd-arrows",
+   "at": "2026-11-29T02:48:49+00:00",
+   "source": "cloud",
+   "tickers": [
+    "WAFDP",
+    "TELO",
+    "KG",
+    "MNSBP",
+    "CHGA",
+    "ZOOZ",
+    "MAGH",
+    "AGEN",
+    "TVGN",
+    "CPSH",
+    "JELD",
+    "BFRI",
+    "MYSZ"
+   ]
+  },
+  {
+   "id": "cloud/46217503027-1/COV-def-tabs",
+   "at": "2026-11-29T02:48:49+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FLD",
+    "FLX",
+    "GTN-A"
+   ]
   }
  ]
 }
