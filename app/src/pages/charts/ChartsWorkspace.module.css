@@ -626,6 +626,8 @@
 .fixedFigures { display: inline-grid; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fixedFigures > * { grid-area: 1 / 1; display: inline-flex; align-items: center; white-space: nowrap; }
 .fixedFiguresSizer { visibility: hidden; pointer-events: none; user-select: none; }
+/* the sizer's pieces draw their text from an attribute (FixedFigures SizerText): no text node in the readout */
+.fixedFiguresSizer [data-sz]::before { content: attr(data-sz); white-space: pre; }
 /* Extended-hours (pre/post-market) change — shaded pill beside the regular number,
    neutral background so it reads on both light and dark canvases. */
 .chartDayGainExt {
