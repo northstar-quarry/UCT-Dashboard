@@ -15,7 +15,7 @@ const int = (v, max = 1e9) => (typeof v === 'number' && Number.isFinite(v) ? Mat
 const sum = (o) => Object.values(o || {}).reduce((a, n) => a + (Number(n) || 0), 0)
 
 /** The content-free summary of one exported row. */
-export function statsOf(row, { elapsedMs = null, ledgerUs = 0, outputMs = null } = {}) {
+export function statsOf(row, { elapsedMs = null, ledgerUs = 0, outputMs = null, visibleMs = null, verifiedMs = null } = {}) {
   const outcomes = Object.fromEntries([...OUTCOMES, 'unaccounted'].map(k => [k, 0]))
   const causes = {}
   const kinds = {}
@@ -28,6 +28,16 @@ export function statsOf(row, { elapsedMs = null, ledgerUs = 0, outputMs = null }
     if (s.saved === false) unsaved += 1
   }
   for (const [k, n] of Object.entries(row.census?.records || {})) if (Object.hasOwn(OUTCOME_MAP, k)) kinds[k] = int(n, 1e6)
+  // (rev 3, PR4) the OPTIONAL verify block: only when a step carries a verification — counts and two timings
+  const vs = (row.steps || []).map(s => s.verify).filter(Boolean)
+  const verify = vs.length ? {
+    verified: vs.filter(v => v.checked && v.inPlace && v.onTarget && v.saved !== 'no').length,
+    mismatch: vs.filter(v => v.checked && (!v.inPlace || !v.onTarget) && !v.supersededBy).length,
+    superseded: vs.filter(v => !!v.supersededBy).length,         // "done, then changed by step N" (design §1.5 (i)): no mismatch
+    unverifiable: vs.filter(v => !v.checked).length,
+    not_saved: vs.filter(v => v.saved === 'no').length,
+    visible_ms: int(visibleMs, 36e5), verified_ms: int(verifiedMs, 36e5),
+  } : null
   return {
     v: 1,
     mode: row.mode === 'on' ? 'on' : 'shadow',
@@ -41,6 +51,7 @@ export function statsOf(row, { elapsedMs = null, ledgerUs = 0, outputMs = null }
     final: FINAL_OUTCOMES.includes(row.final?.outcome) ? row.final.outcome : 'none',
     census: { pushes: int(sum(row.census?.pushes), 1e6), records: int(sum(row.census?.records), 1e6), unattributed: int(row.census?.unattributed, 1e6), late: int(row.census?.late, 1e6) },
     ms: { elapsed: int(elapsedMs, 36e5), output: int(outputMs, 36e5), ledger_us: int(ledgerUs, 1e9) },
+    ...(verify ? { verify } : {}),
   }
 }
 

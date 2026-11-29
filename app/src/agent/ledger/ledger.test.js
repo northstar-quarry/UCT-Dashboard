@@ -223,6 +223,62 @@ describe('rows (shadow)', () => {
     expect(r.steps[2].parent).toBeUndefined()
     expect(schemaProblems(r)).toEqual([])
   })
+  it('rev 3: annotate keeps targets and verify content-free; a registered verifier’s results land on the steps', async () => {
+    const { registerVerifier } = await import('./ledger')
+    L().open('send', 'make the NVDA chart weekly')
+    L().onRecord({ outcomeData: { kind: 'applied' } })
+    L().annotate('s1', { targets: [{ kind: 'chart', ref: 'c0', method: 'named', quote: { start: 9, end: 13 }, text: 'NVDA' }, { kind: 'chart', ref: 'NVDA chart!', method: 'named' }, { kind: 'x', ref: 'c1', method: 'named' }] })
+    registerVerifier({ verify: () => [{ step: 's1', checked: true, inPlace: false, onTarget: true, saved: 'yes', data: { source: 'quotes', rows: [182.4] } }] })
+    expect(L().verify({})).toBeNull()                    // a plain answer: recorded now, no Promise (no tick, P1 in shadow)
+    L().assign('s1', 'verify-mismatch')
+    const r = L().close()
+    registerVerifier(null)
+    expect(r.steps[0].targets).toEqual([{ kind: 'chart', ref: 'c0', method: 'named' }])
+    expect(r.steps[0].verify).toEqual({ checked: true, inPlace: false, onTarget: true, saved: 'yes' })
+    expect(r.steps[0].outcome).toMatchObject({ outcome: 'refused', cause: 'verify-mismatch' })
+    expect(schemaProblems(r)).toEqual([])
+    const st = statsOf(r, { visibleMs: 40, verifiedMs: 95 })
+    expect(st.verify).toEqual({ verified: 0, mismatch: 1, superseded: 0, unverifiable: 0, not_saved: 0, visible_ms: 40, verified_ms: 95 })
+    expect(schemaProblems(st, 'stats')).toEqual([])
+    expect(JSON.stringify(r) + JSON.stringify(st)).not.toMatch(/NVDA|182|quotes/)
+  })
+  it('rev 3 (AUDIT): annotate keeps only listed keys and closed values; garbage is dropped and counted', () => {
+    L().open('send', 'x'); L().onRecord({ outcomeData: { kind: 'applied' } })
+    const long = 'x'.repeat(500)
+    L().annotate('s1', { targets: [{ kind: 'chart', ref: 'NVDA', method: 'named' }, { kind: 'chart', ref: long, method: 'named' }, { kind: 'chart', ref: { a: 1 }, method: 'named' },
+      { kind: 'chart', ref: 7, method: 'named' }, { kind: 'chart', ref: 'c0', method: 'named', quote: 'NVDA 182.40' }, 'junk'], note: 'buy NVDA', nested: { a: { b: 1 } } })
+    L().annotate('s1', { verify: { checked: true, inPlace: true, onTarget: true, saved: 'yes', supersededBy: 'NVDA', late: 182.4, data: { x: 1 } } })
+    L().annotate('s1', { verify: { checked: 'yes', inPlace: true, onTarget: true, saved: 'yes' } })
+    L().annotate('s1', 'NVDA'); L().annotate('nope', { targets: [] })
+    const r = L().close()
+    expect(r.steps[0].targets).toEqual([{ kind: 'chart', ref: 'c0', method: 'named' }])
+    expect(r.steps[0].verify).toEqual({ checked: true, inPlace: true, onTarget: true, saved: 'yes' })
+    expect(ledgerCensus().annotateDropped).toBe(14)   // 6 targets/keys + 2 fact keys + 3 + 1 verify + 1 non-object + 1 unknown step
+    expect(JSON.stringify(r)).not.toMatch(/NVDA|182|xxxx/)
+    expect(schemaProblems(r)).toEqual([])
+  })
+  it('rev 3: a late save reaches the verifier synchronously and updates verify.saved / verify.late on the closed row', async () => {
+    const { registerVerifier } = await import('./ledger')
+    const heard = []
+    registerVerifier({ late: (row, event) => { heard.push([row.id, event]); return [{ step: 's1', checked: true, inPlace: true, onTarget: true, saved: event ? (event.ok ? 'yes' : 'no') : 'unknown', late: event ? 'save' : 'fault' }] } })
+    L().open('send', 'weekly'); const id = L().rowId(); L().onRecord({ outcomeData: { kind: 'applied' } }); L().close()
+    L().late(id, { kind: 'save-late', ok: false })
+    expect(heard).toEqual([[id, { kind: 'save-late', ok: false }]])                     // no tick: heard before any await
+    expect(ledgerCensus().rows[0].steps[0].verify).toEqual({ checked: true, inPlace: true, onTarget: true, saved: 'no', late: 'save' })
+    L().late(id)                                                                          // a chart fault: event undefined
+    expect(heard[1][1]).toBeUndefined()
+    expect(ledgerCensus().rows[0].steps[0].verify.late).toBe('fault')
+    registerVerifier(null)
+  })
+  it('a superseded step is no mismatch: its own closed count', () => {
+    const st = statsOf({ mode: 'shadow', entry: 'send', paths: [], steps: [{ verify: { checked: true, inPlace: false, onTarget: true, saved: 'yes', supersededBy: 's2' } }, { verify: { checked: true, inPlace: true, onTarget: true, saved: 'yes' } }], census: { pushes: {}, records: {}, unattributed: 0, late: 0 } })
+    expect(st.verify).toMatchObject({ verified: 1, mismatch: 0, superseded: 1 })
+    expect(schemaProblems(st, 'stats')).toEqual([])
+  })
+  it('a row with no verification sends no verify block (master-shaped stats)', () => {
+    L().open('send', 'x'); const r = L().close()
+    expect('verify' in statsOf(r)).toBe(false)
+  })
   it('stubs for PR2a–PR4 return null / undefined', () => {
     L().open('send', 'x')
     expect(L().checkTargets([], {})).toBeNull(); expect(L().canRun('s1')).toBeNull(); expect(L().accounting()).toBeNull()

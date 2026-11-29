@@ -17,7 +17,8 @@
 import { STEP_TAG, LEDGER_METHODS, PATH_TAGS, NOTE_KINDS } from './types'
 import { OUTCOME_MAP, ENVELOPE_MAP, PUSH_ROLE_MAP, ACCOUNTING_KINDS, outcomeOf } from './outcomes'
 import { ledgerMode, serverLedgerMode } from './flag'
-import { currentTurnId, turnOutputMs } from '../trace'
+import { currentTurnId, turnOutputMs, turnMarkMs } from '../trace'
+import { TARGET_KINDS, TARGET_METHODS } from './types'
 import { sendStats } from './stats'
 
 const KEEP = 200
@@ -30,6 +31,7 @@ const state = {
   rows: [],            // newest last, ≤ KEEP
   orphans: 0,          // pushes / records while NO row was open (the route census requires 0)
   orphanKinds: {},
+  annotateDropped: 0,  // facts annotate() dropped (not a listed key / not a closed value): AUDIT rev 3
   unmapped: 0,         // record kinds with no OUTCOME_MAP key at run time (the kind census makes this 0 statically)
   lateTarget: null,    // the closed row a late event is appending to (this tick only)
   seq: 0,
@@ -154,7 +156,8 @@ export function exportRow(row) {
     ...(row.resumes ? { resumes: { row: row.resumes.row, steps: [...row.resumes.steps] } } : {}),
     steps: row.steps.map(s => ({
       id: s.id, kind: s.kind, span: s.span ? { start: s.span.start, end: s.span.end } : null, spanSource: s.spanSource,
-      actions: [...s.actions], targets: [], depends_on: [], status: s.status,
+      actions: [...s.actions], targets: (s.targets || []).map(t => ({ ...t })), depends_on: [], status: s.status,
+      ...(s.verify ? { verify: { ...s.verify } } : {}),
       ...(s.outcome ? { outcome: { outcome: s.outcome.outcome, cause: s.outcome.cause, kinds: [...s.outcome.kinds] } } : {}),
       ...(s.saved === false ? { saved: false } : {}),
       ...(s.parent ? { parent: s.parent } : {}),
@@ -202,6 +205,38 @@ function waitingRow(exceptId) {
   return null
 }
 
+// (AUDIT rev 3) annotate keeps ONLY the listed keys, each a closed enum, a boolean, a step id or a context-ref-shaped ref;
+// anything else is dropped and counted (ledgerCensus().annotateDropped)
+const REF = /^[a-z][a-z0-9_-]{0,31}$/
+const STEP_ID = /^s[0-9]{1,3}$/
+const T_KEYS = ['kind', 'ref', 'method']
+const V_KEYS = ['step', 'checked', 'inPlace', 'onTarget', 'saved', 'supersededBy', 'late']
+const dropped = (n = 1) => { state.annotateDropped += n }
+function cleanTargets(ts) {
+  const out = []
+  for (const t of ts.slice(0, 16)) {
+    const ok = t && typeof t === 'object' && !Array.isArray(t) && TARGET_KINDS.includes(t.kind) && TARGET_METHODS.includes(t.method)
+      && (t.ref == null || (typeof t.ref === 'string' && REF.test(t.ref)))
+    if (!ok) { dropped(); continue }
+    const extra = Object.keys(t).filter(k => !T_KEYS.includes(k)).length
+    if (extra) dropped(extra)
+    out.push({ kind: t.kind, ref: t.ref ?? null, method: t.method })
+  }
+  if (ts.length > 16) dropped(ts.length - 16)
+  return out
+}
+function cleanVerify(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v) || typeof v.checked !== 'boolean' || typeof v.inPlace !== 'boolean'
+    || typeof v.onTarget !== 'boolean' || !['yes', 'no', 'unknown'].includes(v.saved)) { dropped(); return null }
+  const extra = Object.keys(v).filter(k => !V_KEYS.includes(k)).length
+  if (extra) dropped(extra)
+  if (v.supersededBy != null && !(typeof v.supersededBy === 'string' && STEP_ID.test(v.supersededBy))) dropped()
+  if (v.late != null && v.late !== 'fault' && v.late !== 'save') dropped()
+  return { checked: v.checked, inPlace: v.inPlace, onTarget: v.onTarget, saved: v.saved,
+    ...(typeof v.supersededBy === 'string' && STEP_ID.test(v.supersededBy) ? { supersededBy: v.supersededBy } : {}),
+    ...(v.late === 'fault' || v.late === 'save' ? { late: v.late } : {}) }
+}
+
 // ── the live ledger (shadow) ─────────────────────────────────────────────────────────────────────────────────────
 const live = {
   open(entry, message, opts) {
@@ -235,7 +270,7 @@ const live = {
       if (p0) { p0.resolved = new Set([...(p0.resolved || []), ...row.resumes.steps]); finalize(r0) }
     }
     const out = exportRow(row)
-    if (serverLedgerMode() !== 'off') sendStats(out, { elapsedMs: now() - priv.get(row).t0, ledgerUs: priv.get(row).us, outputMs: turnOutputMs() })
+    if (serverLedgerMode() !== 'off') sendStats(out, { elapsedMs: now() - priv.get(row).t0, ledgerUs: priv.get(row).us, outputMs: turnOutputMs(), visibleMs: turnMarkMs('commit:end'), verifiedMs: turnMarkMs('verify:end') })
     return out
   },
   busy(entry, message) {
@@ -275,6 +310,10 @@ const live = {
       try { queueMicrotask(settle) } catch { Promise.resolve().then(settle) }
     }
     finalize(row)
+    // PR4: the verifier hears the late event (event undefined = a chart fault), synchronously; what it returns is recorded on
+    // that closed row (annotate's rules) — never a tick, never a receipt patch here
+    const vs = ext.verifier?.late ? ext.verifier.late(exportRow(row), event) : null
+    if (Array.isArray(vs)) { for (const v of vs) live.annotate(v?.step, { verify: v }); finalize(row) }
   },
   clear() {
     const open = state.open
@@ -402,6 +441,15 @@ const live = {
     const c = state.open ? priv.get(state.open).current : null
     return Array.isArray(c) ? c[0] ?? null : c
   },
+  annotate(step, facts) {
+    const row = state.open || (state.lateTarget ? rowById(state.lateTarget) : null)
+    const s = row?.steps.find(x => x.id === step)
+    if (!s || !facts || typeof facts !== 'object' || Array.isArray(facts)) { dropped(); return }
+    const extra = Object.keys(facts).filter(k => k !== 'targets' && k !== 'verify').length
+    if (extra) dropped(extra)
+    if (facts.targets != null) { if (Array.isArray(facts.targets)) s.targets = cleanTargets(facts.targets); else dropped() }
+    if (facts.verify != null) { const v = cleanVerify(facts.verify); if (v) s.verify = v }
+  },
   assign(step, kind) {
     const row = state.open
     const m = OUTCOME_MAP[kind]
@@ -419,7 +467,17 @@ const live = {
   remainder(ctx) { return ext.accounting?.remainder ? ext.accounting.remainder(peekRow(), ctx, _wordsOf(state.open?.id)) ?? null : null },
   onLanded(item) { return ext.verifier?.onLanded ? ext.verifier.onLanded(peekRow(), item) : undefined },
   commitHooks() { return ext.verifier?.commitHooks ? ext.verifier.commitHooks(peekRow()) ?? undefined : undefined },
-  verify(host) { return state.depth === 1 && ext.verifier?.verify ? ext.verifier.verify(peekRow(), host) ?? null : null },
+  verify(host) {
+    if (!(state.depth === 1 && ext.verifier?.verify)) return null
+    const got = ext.verifier.verify(peekRow(), host)
+    if (!got) return null
+    const apply = (vs) => { for (const v of Array.isArray(vs) ? vs : []) live.annotate(v?.step, { verify: v }); return vs }
+    // a plain answer (shadow) is recorded NOW and nothing is returned: no tick before the lock opens (P1 in shadow too)
+    if (typeof got.then !== 'function') { apply(got); return null }
+    // what the verifier returns is RECORDED on the steps, content-free (annotate's rules). In shadow that is all: no outcome
+    // changes and no receipt is patched (AUDIT rev 3: applying a verification to what the member sees is `on` only, PR4)
+    return got.then(apply)
+  },
 }
 
 // ── extension points for PR3 / PR4 (no edit of this file needed): registered implementations get the open row as
@@ -487,10 +545,10 @@ export function ledgerEntry(entry, fn, { busy = null, voidReturn = false } = {})
 
 // ── census access (tests, the shadow report, the harness) ────────────────────────────────────────────────────────
 export function ledgerCensus() {
-  return { orphans: state.orphans, orphanKinds: { ...state.orphanKinds }, unmapped: state.unmapped, open: !!state.open, rows: state.rows.map(exportRow) }
+  return { orphans: state.orphans, orphanKinds: { ...state.orphanKinds }, unmapped: state.unmapped, annotateDropped: state.annotateDropped, open: !!state.open, rows: state.rows.map(exportRow) }
 }
 export function _resetLedger() {
-  state.open = null; state.depth = 0; state.rows = []; state.orphans = 0; state.orphanKinds = {}; state.unmapped = 0; state.lateTarget = null
+  state.open = null; state.depth = 0; state.rows = []; state.orphans = 0; state.orphanKinds = {}; state.unmapped = 0; state.annotateDropped = 0; state.lateTarget = null
   texts.clear()
 }
 /** The member's words of a row (browser memory only — for PR2a/PR3 span text at render time; never exported). */
