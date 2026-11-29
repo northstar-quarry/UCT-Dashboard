@@ -121,7 +121,12 @@ const unresolvedOnly = (targets) => !(targets || []).some(t => t.ref && t.method
  *   recheck    (ops) → a T0 rail objection, or null — re-run on remapped ops before an ask is shown (S4)
  * → { verdict: TargetCheck, grounded: Map<stepId, TargetRef[]>, hits: { T1, T2, T3 } }
  */
-export function checkSteps(steps, ctx, { writtenOf, recheck = null, messageSegments = null } = {}) {
+// a step whose span is the WHOLE message (a whole-message step, an NLM-1 rewrite run whole, a step plan's op): in a message of two
+// or more clauses it is no step's own words — T1 never judges it there (it is T3's case: the plan cannot be placed per step)
+const WHOLE_SPAN = new Set(['whole', 'rewrite', 'stepPlan'])
+
+// `enforceT3` (AUDIT S5): T3 is SHADOW-ONLY until PR2b — recorded in `hits`, never part of the verdict (no card, no decline)
+export function checkSteps(steps, ctx, { writtenOf, recheck = null, messageSegments = null, enforceT3 = false } = {}) {
   const grounded = new Map()
   const hits = { T1: null, T2: null, T3: null }
   try {
@@ -138,10 +143,10 @@ export function checkSteps(steps, ctx, { writtenOf, recheck = null, messageSegme
     const allOps = (steps || []).flatMap(s => s.ops || [])
     const written = writtenOf ? writtenOf(allOps) : new Set()
     const segments = messageSegments ?? segmentSpans(ctx.message).length
-    const untagged = (steps || []).some(s => s.ops?.length && (s.spanSource === 'whole' || s.unmapped)) && segments >= 2
+    const untagged = (steps || []).some(s => s.ops?.length && (WHOLE_SPAN.has(s.spanSource) || s.unmapped)) && segments >= 2
     if (written.size >= 2 && untagged) hits.T3 = 'card'
     // ── T1: every write on its own step's grounded charts; S8 (iii): every step unresolved → master's behaviour ──
-    const judged = (steps || []).filter(s => !unresolvedOnly(grounded.get(s.id)))
+    const judged = (steps || []).filter(s => !unresolvedOnly(grounded.get(s.id)) && !(segments >= 2 && (WHOLE_SPAN.has(s.spanSource) || s.unmapped)))
     let crossed = false
     let outside = false
     const wrong = []                                     // [{ step, op, chart }]
@@ -185,9 +190,10 @@ export function checkSteps(steps, ctx, { writtenOf, recheck = null, messageSegme
     const methods = Object.fromEntries([...grounded].map(([k, v]) => [k, v.map(t => t.method)]))
     const label = (r) => (typeof ctx.labelOf === 'function' ? ctx.labelOf(r) : r) || 'a chart'
     let verdict = { ok: true, methods }
-    const any = hits.T1 || hits.T2 || hits.T3
+    const t3 = enforceT3 ? hits.T3 : null
+    const any = hits.T1 || hits.T2 || t3
     if (any && instant) verdict = decline()            // an instant path never asks: the message goes to the model as v1 sends it
-    else if (hits.T1 === 'card' || hits.T2 === 'card' || hits.T3 === 'card') {
+    else if (hits.T1 === 'card' || hits.T2 === 'card' || t3 === 'card') {
       verdict = asCard(hits.T1 === 'card' ? 'T1' : hits.T2 === 'card' ? 'T2' : 'T3', 'Each part of this plan names the chart it is for — check them before it runs.')
     } else if (hits.T1 === 'ask' || hits.T2 === 'ask') {
       const lines = (steps || []).map(s => {

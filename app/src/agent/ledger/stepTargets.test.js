@@ -132,6 +132,16 @@ describe('T2 / T3', () => {
     whole[0].ops = [tf('c0', 'W')]
     expect(run(whole, { message: m }).hits.T3).toBeNull()
   })
+  it('a whole-message step in a multi-clause message is never judged by T1 (no false hit); T3 records it, shadow-only (S5)', () => {
+    const mw = 'add a 20 EMA to all and switch NVDA to bars'
+    const whole = [{ id: 's1', span: { start: 0, end: mw.length }, spanSource: 'rewrite', ops: [{ action: 'indicator.add', target: 'c0', args: {} }, { action: 'indicator.add', target: 'c1', args: {} }, { action: 'chart.setType', target: 'c0', args: {} }] }]
+    const r = run(whole, { message: mw })
+    expect(r.hits.T1).toBeNull()
+    expect(r.hits.T3).toBe('card')
+    expect(r.verdict.ok).toBe(true)                       // T3 is not part of the verdict before PR2b (S5)
+    expect(run(whole, { message: mw, instant: true }).verdict.ok).toBe(true)   // so an instant reading is NOT declined for it
+    expect(checkSteps(whole, { message: mw, live: TWO, disposition: 'apply' }, { writtenOf: writtenOf(TWO), enforceT3: true }).verdict.card).toBeTruthy()
+  })
   it('never throws: a broken writtenOf is a card under on (recorded only in shadow)', () => {
     const steps = two(m, 'make the NVDA chart weekly', 'switch the AMD chart to monthly'); steps[0].ops = [tf('c0', 'W')]
     const r = checkSteps(steps, { message: m, live: TWO }, { writtenOf: () => { throw new Error('x') } })
