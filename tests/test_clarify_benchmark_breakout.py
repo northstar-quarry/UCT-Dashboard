@@ -160,7 +160,9 @@ def test_naming_a_symbol_is_never_overridden_by_the_memory(conv, account, clean_
     client = model([emits(versus("QQQ"))])
     r = conv.converse("Show relative strength versus QQQ", user_id="u1", view=empty_view(0), chart=CHART, memory=mem)
     assert r["ok"] is True and "remembered" not in r
-    assert "SPY" not in json.dumps(client.calls[0]["messages"][0]["content"])
+    # (the remembered CHOICE is never sent: its own label. The bare letters "SPY" now also appear in the data notes,
+    # where UCT's own RSP/SPY ratio is listed among the series a formula may read, which says nothing about the memory)
+    assert "S&P 500 (SPY)" not in json.dumps(client.calls[0]["messages"][0]["content"])
     assert not any("as you chose before" in a.get("text", "") for a in r["envelope"].get("assumptions") or [])
     assert mem.choice("benchmark")["value"] == "spy"                          # a named symbol is not an ANSWER
 

@@ -2161,6 +2161,18 @@ _PICK_KIND = re.compile(
     r"|\b(?:type|kind|method)\s+(?:as\s+an?\s+)?(?:input|setting|parameter|option)s?\b", re.I)
 
 
+#: ⭐⭐ (2026-11-29, hidden set: questions asked of requests that had answered them) THE ANSWER ANYWHERE IN THE REQUEST.
+#: A kind of average said apart from the words "moving average" ("a simple 20 bar moving average", "exponential MA",
+#: "200 day MA, simple"), a length said in words ("ema twenty one"), an index named in words ("vs the S&P 500").
+_KIND_WORD = re.compile(r"\b(?:simple|exponential|weighted|hull|arithmetic|smoothed|wilder'?s?|triple|double|zero[- ]lag|"
+                        r"volume[- ]weighted)\b", re.I)
+_NUMBER_WORD = re.compile(r"\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|"
+                          r"sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|"
+                          r"hundred)\b", re.I)
+_INDEX_NAMED = re.compile(r"(?:\bS\s*&\s*P(?:\s*500)?\b|\bSPX\b|\bNasdaq(?:[- ]?100| composite)?\b|\bNDX\b|"
+                          r"\bRussell(?:\s*2000)?\b|\bDow(?:\s+Jones)?\b|\bDJIA\b)", re.I)
+
+
 def open_questions(understood: Mapping[str, Any]) -> List[str]:
     """The registry questions this request leaves OPEN, in the order they are asked.
 
@@ -2175,6 +2187,10 @@ def open_questions(understood: Mapping[str, Any]) -> List[str]:
     kinds = [n for n in names if n in AVERAGE_TERMS]
     numbers = (understood.get("notes") or {}).get("member_numbers") or []
     words = str(understood.get("request_text") or "")
+    if not kinds and _KIND_WORD.search(words):
+        kinds = ["named-in-words"]
+    if not numbers and _NUMBER_WORD.search(words):
+        numbers = ["named-in-words"]
     found = set()
     # (a choice the member asks to PICK is theirs to make in the settings: never a question, `_PICK_*`)
     if bare and not kinds and not library and not _PICK_KIND.search(words):
@@ -2186,7 +2202,7 @@ def open_questions(understood: Mapping[str, Any]) -> List[str]:
         found.add("average_length")
     if _CROSS_WORD.search(words) and _PRICE_WORD.search(words) and not _CROSS_SETTLED.search(words):
         found.add("cross_meaning")
-    if _benchmark_open(understood, words):
+    if _benchmark_open(understood, words) and not _INDEX_NAMED.search(words):
         found.add("benchmark")
     if _breakout_open(understood, words, numbers):
         found.add("breakout_window")
