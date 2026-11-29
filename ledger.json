@@ -14538,6 +14538,36 @@
     "BIVI",
     "AIIO"
    ]
+  },
+  {
+   "id": "cloud/46206775794-1/COV-def-dd-arrows",
+   "at": "2026-11-29T00:31:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TROO",
+    "CGCF",
+    "FRBT",
+    "JCSE",
+    "LFS",
+    "BAER",
+    "RGS",
+    "NREF",
+    "MNY",
+    "OXSQG",
+    "CARL",
+    "BSET",
+    "KBSX"
+   ]
+  },
+  {
+   "id": "cloud/46206775794-1/COV-def-tabs",
+   "at": "2026-11-29T00:31:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PTN",
+    "PINE",
+    "YHGJ"
+   ]
   }
  ]
 }
