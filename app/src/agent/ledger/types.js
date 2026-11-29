@@ -33,7 +33,8 @@
 /** @typedef {string} StepId  's1', 's2' … unique within a row */
 /** @typedef {{ row: string, step: StepId }} OpTag  the value under STEP_TAG */
 /** @typedef {'fast' | 'model' | 'card' | 'followup' | 'approved' | 'local' | 'v2' | 'undo' | 'error'} PathTag */
-/** @typedef {'send' | 'undo' | 'approve' | 'dismiss' | 'choice' | 'openChart' | 'door' | 'busy'} Entry */
+/** @typedef {'send' | 'undo' | 'approve' | 'dismiss' | 'choice' | 'openChart' | 'door' | 'busy' | 'notice'} Entry
+ *   notice  a system line the panel shows by itself at mount (the interrupted-change notice): no member action, one closed row */
 /** @typedef {'planned' | 'gated' | 'running' | 'waiting' | 'terminal'} StepStatus
  *   waiting = asked (a card or a question is open); it becomes terminal when the resuming row settles, or when withdrawn */
 
@@ -260,7 +261,7 @@ export const SPAN_SOURCES = Object.freeze(['model', 'stepPlan', 'compound', 'who
 /** (AUDIT P3) the ONLY kinds note() accepts: a closed enum, never free text. */
 export const NOTE_KINDS = Object.freeze(['too-many-parts'])
 export const STEP_STATUSES = Object.freeze(['planned', 'gated', 'running', 'waiting', 'terminal'])
-export const ENTRIES = Object.freeze(['send', 'undo', 'approve', 'dismiss', 'choice', 'openChart', 'door', 'busy'])
+export const ENTRIES = Object.freeze(['send', 'undo', 'approve', 'dismiss', 'choice', 'openChart', 'door', 'busy', 'notice'])
 export const PATH_TAGS = Object.freeze(['fast', 'model', 'card', 'followup', 'approved', 'local', 'v2', 'undo', 'error'])
 export const TARGET_KINDS = Object.freeze(['chart', 'widget', 'list', 'indicator', 'drawing', 'layout', 'workspace', 'dataset'])
 export const TARGET_METHODS = Object.freeze(['named', 'click', 'pronoun', 'set', 'created', 'answer', 'only', 'unresolved'])

@@ -31,7 +31,7 @@ ACCEPTED = ("shadow",)                      # S9: 'on' is unreachable in PR1
 RETENTION_DAYS = 30
 MAX_READ = 5000
 
-ENTRIES = ("send", "undo", "approve", "dismiss", "choice", "openChart", "door", "busy")
+ENTRIES = ("send", "undo", "approve", "dismiss", "choice", "openChart", "door", "busy", "notice")
 PATHS = ("fast", "model", "card", "followup", "approved", "local", "v2", "undo", "error")
 OUTCOME_KEYS = ("done", "asked", "refused", "unsupported", "unaccounted")
 FINALS = ("done", "asked", "refused", "unsupported", "partial", "none")

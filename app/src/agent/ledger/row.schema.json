@@ -39,7 +39,8 @@
         "choice",
         "openChart",
         "door",
-        "busy"
+        "busy",
+        "notice"
       ]
     },
     "path": {

@@ -1134,7 +1134,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     if (!mark || !mark.sig || Date.now() - (mark.at || 0) > INFLIGHT_TTL_MS) return
     interruptedRef.current = mark
     const what = (mark.lines || []).join(' · ')
+    // M1: a SYSTEM line at mount (no member action): a closed row of its own, entry 'notice' — never an orphan
+    L().open('notice', null)
     push({ role: 'refusal', text: `Your last change was interrupted before it finished (the page reloaded or closed)${what ? `: ${what}` : ''}. Part of it may already be on the board — check it before asking again.` })
+    L().close()
   }, [push])
 
   const record = useCallback(async (body) => {

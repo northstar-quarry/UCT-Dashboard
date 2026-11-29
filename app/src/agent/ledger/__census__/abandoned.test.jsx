@@ -71,3 +71,25 @@ describe('abandoned: never left open, never an orphan, never another panel\'s ro
     for (const r of sh.fresh.rows) expect(schemaProblems(r)).toEqual([])
   }, 60000)
 })
+
+describe('a system line at mount is a closed row of its own (entry notice), never an orphan', () => {
+  it('the interrupted-change notice', async () => {
+    for (const mode of ['off', 'shadow']) {
+      _resetLedger(); _setLedgerTestMode(mode)
+      const p = setupPanel()
+      localStorage.setItem('uct.agent.inflight', JSON.stringify({ sig: 'x', lines: ['Switched timeframe to Weekly'], at: Date.now() }))
+      p.mount(...ONE('QQQ'))
+      await settle()
+      expect(p.transcript()).toMatch(/interrupted before it finished/)
+      const c = ledgerCensus()
+      if (mode === 'off') expect(c.rows).toEqual([])
+      else {
+        expect(c.orphans).toBe(0)
+        expect(c.rows).toHaveLength(1)
+        expect(c.rows[0]).toMatchObject({ entry: 'notice', closed: true, steps: [{ outcome: { outcome: 'refused' } }] })
+        expect(schemaProblems(c.rows[0])).toEqual([])
+      }
+      cleanup(); _setLedgerTestMode(null)
+    }
+  }, 30000)
+})
