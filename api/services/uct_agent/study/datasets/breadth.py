@@ -43,4 +43,5 @@ def register(reg) -> None:
         source=("massive", "derived_analytics"), member_source_name="UCT breadth",
         gate=(), loader="api.services.market_intel.breadth_reads.sealed_series",
         ops=frozenset({"read", "find", "values_at", "compare", "forward", "stats", "similar"}),
-        inventory_rows=(58, 66)))
+        inventory_rows=(58, 66),
+        derived_from="api.services.market_intel.breadth_reads.SLICE1_METRICS + api.services.breadth_metrics"))

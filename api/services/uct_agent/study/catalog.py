@@ -87,6 +87,8 @@ class DatasetSpec:
     inventory_rows: tuple = ()             # DATA-INVENTORY-2026-11-28 row numbers this dataset covers
     member_only: bool = False              # served to the member only (a model-isolated kind's card)
     limits: Optional[dict] = None
+    #: the source registry the fields are derived from (dotted path), named when the pinned index drifts
+    derived_from: str = ""
 
 
 class CatalogRegistry:
@@ -110,6 +112,8 @@ class CatalogRegistry:
                 raise ValueError(f"dataset {spec.id!r} {name} must be digit-free text of 1-80 chars (AUDIT Q-A3)")
         if not (isinstance(spec.source, tuple) and len(spec.source) == 2):
             raise ValueError(f"dataset {spec.id!r} needs a (vendor, data_class) source")
+        if not spec.derived_from:
+            raise ValueError(f"dataset {spec.id!r} must name the registry it is derived_from")
         if not callable(spec.fields) or not callable(spec.history):
             raise ValueError(f"dataset {spec.id!r} fields and history must be callables")
         self._ds[spec.id] = spec
@@ -365,6 +369,43 @@ def coverage(inventory_rows: list) -> dict:
 def field_counts() -> dict:
     reg = registry()
     return {i: len(_fields(reg.get(i))) for i in reg.ids() if reg.get(i).grain != "card"}
+
+
+def _index_line_id(line: str) -> str:
+    if line == INDEX_HEADER:
+        return "(header)"
+    if line.startswith("cards "):
+        return "card:" + line[len("cards "):].split(":", 1)[0]
+    return line.split(" · ", 1)[0]
+
+
+def index_drift(pinned: str) -> list:
+    """[(index line id, the registry it is derived from)] for every line that differs from the pinned text."""
+    reg = registry()
+    now = index_text().split("\n")
+    old = pinned.rstrip("\n").split("\n")
+    ids = sorted({_index_line_id(x) for x in set(now) ^ set(old)})
+    cards = next((reg.get(i).derived_from for i in reg.ids() if reg.get(i).grain == "card"), "the gateway kinds")
+    out = []
+    for i in ids:
+        if i == "(header)":
+            out.append((i, "api.services.uct_agent.study.catalog (the index format)"))
+        elif i.startswith("card:"):
+            out.append((i, cards))
+        else:
+            s = reg.get(i)
+            out.append((i, s.derived_from if s else "a dataset that is no longer registered (DATASET_REGISTRARS)"))
+    return out
+
+
+WRITE_INDEX_CMD = "python -m api.services.uct_agent.study.catalog --write-index"
+
+
+def index_drift_message(pinned: str) -> str:
+    drift = index_drift(pinned)
+    lines = [f"  {i}: derived from {src}" for i, src in drift] or ["  (whitespace or line order only)"]
+    return ("The study catalog index drifted from tests/fixtures/study_catalog_index.txt:\n" + "\n".join(lines)
+            + f"\nReview the change (it is what the planner will read), then run from the repo root:\n  {WRITE_INDEX_CMD}")
 
 
 #: the pinned index text (tests compare it byte for byte, so AUDIT sees every index diff in the PR)

@@ -26,4 +26,5 @@ def register(reg) -> None:
             fields=lambda: [], alignment="none", history=lambda: {"since_year": None},
             cadence="as its panel states", freshness={"md1": d["freshness"], "basis": _BASIS[d["freshness"]]},
             source=("uct", "card"), member_source_name="UCT", gate=(f"kind:{name}",),
-            ops=frozenset({"show"}), member_only=bool(k and k.model_isolated)))
+            ops=frozenset({"show"}), member_only=bool(k and k.model_isolated),
+            derived_from="api.services.uct_agent.marketdata.gateway.REGISTRARS (gateway.describe kinds)"))

@@ -17,6 +17,7 @@ from api.services.uct_agent.study.catalog import DatasetSpec, FieldSpec
 
 SOURCE_MAP_PATH = Path(__file__).resolve().parents[1] / "source_map.json"
 PENDING_CATEGORIES = frozenset({"relative_strength"})
+_FROM = "api.services.screener.filters.FILTERS (field_catalog) + api.services.uct_agent.scan.hidden"
 _TYPE = {"range": "number", "bool": "bool", "enum": "enum"}
 
 
@@ -69,7 +70,7 @@ def register(reg) -> None:
         source=("uct", "screener"), member_source_name="UCT Screener",
         gate=("kind:screen.run", "scan"), loader="api.services.screener.query.run_scan",
         ops=frozenset({"scan", "rank", "filter", "exclude", "top", "metric"}),
-        inventory_rows=(128, 23)))
+        inventory_rows=(128, 23), derived_from=_FROM))
     reg.register(DatasetSpec(
         id="earnings.dates", family="earnings", title="Next earnings date and session per stock",
         grain="events", keys=({"name": "symbol", "type": "ticker"},), fields=_earnings_fields, alignment="snapshot",
@@ -79,4 +80,4 @@ def register(reg) -> None:
         source=("fmp", "earnings"), member_source_name="UCT Screener",
         gate=("kind:screen.run", "scan"), loader="api.services.screener.query.run_scan",
         ops=frozenset({"filter", "exclude", "join"}),
-        inventory_rows=(28,)))
+        inventory_rows=(28,), derived_from=_FROM))
