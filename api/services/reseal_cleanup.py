@@ -178,19 +178,27 @@ def plan(limit: Optional[int] = None) -> dict:
 
 
 def _derived_window(sym: str, lo: int, hi: int, deleted5: list) -> int:
-    """The derived tier over [lo, hi), ALWAYS (F2): re-derive the held 15m/30m/60m from the cleaned 5m (material
-    differences), then DELETE each stored derived row whose bucket held a deleted 5m key and that the remaining base no
-    longer produces (F1: a derived bar built only from artifacts). 15m first: 30m/60m derive from it. Rows written."""
+    """The derived tier over [lo, hi), ALWAYS (F2), ONE TF AT A TIME in the order 15m, 30m, 60m (review of #3279, 1):
+    each tf is re-derived (material differences) from the tf below it AFTER that one was cleaned, and then each of its
+    stored rows whose bucket held a deleted 5m key and that the cleaned base no longer produces is DELETED (F1: a
+    derived bar built only from artifacts). A 30m/60m bucket that mixed a genuine 15m with an artifact-only one is thus
+    derived from the cleaned 15m, never from the fake one. Rows written or deleted."""
     from api.services import bars_fetch
     from api.services import bars_live_store as bls
     from api.services import bars_sqlite
-    n, _held, _clean = bls._settle_rederive(sym, lo, hi, time.time())
+    checked = time.time()
+    n = 0
     for tf, base in (("15", "5"), ("30", "15"), ("60", "15")):
         b0 = bars_fetch._derived_bucket_start(tf, lo)
         stored = bls._stored_rows(sym, tf, b0, hi)
         if not stored:
-            continue
-        fresh = {int(b["t"]) for b in bars_fetch._derive_from_stored_base(sym, tf, b0, base) if int(b["t"]) < hi}
+            continue                                   # a series this tier does not hold is not started here
+        rows = [b for b in bars_fetch._derive_from_stored_base(sym, tf, b0, base) if int(b["t"]) < hi]
+        out = [b for b in rows if bls._material(b, stored.get(int(b["t"])))]
+        if out:
+            bars_sqlite.put_bars(sym, tf, out, checked_at=checked)
+            n += len(out)
+        fresh = {int(b["t"]) for b in rows}
         hit = {bars_fetch._derived_bucket_start(tf, int(k)) for k in deleted5}
         gone = sorted(t for t in stored if t in hit and t not in fresh)
         if gone:
@@ -208,17 +216,22 @@ def _clean_one(sym: str, sealed_from: float, pending_keys=None) -> dict:
         rep = [{"t": k, "o": v[2][0], "h": v[2][1], "l": v[2][2], "c": v[2][3], "v": v[2][4]}
                for k, v in sorted(arts.items()) if v[2] is not None]
         dele = sorted(k for k, v in arts.items() if v[2] is None)
+        if arts:
+            # F2 (review of #3279, 2): the PLANNED deletes are recorded BEFORE any write, so a crash anywhere after
+            # (between the 5m commits, or before the derived tier) is finished on resume; deleting a gone key is a
+            # no-op, and the derived tier is always re-derived
+            _record(sym, {"status": DERIVE_PENDING, "replaced": len(rep), "deleted": len(dele)}, deleted_keys=dele)
         if rep:
             bars_sqlite.put_bars(sym, "5", rep)
         if dele:
             bars_sqlite.delete_rows(sym, "5", dele)
-        # F2: the 5m is clean; the derived tier is owed until it is done (a crash here is finished on resume)
-        _record(sym, {"status": DERIVE_PENDING, "replaced": len(rep), "deleted": len(dele)}, deleted_keys=dele)
         n_art = len(arts)
     else:
         lo = int(min(BAD_RUN_FROM, sealed_from)) // STEP * STEP
         hi = int(BAD_RUN_END)
-        rep, dele, n_art = [], list(pending_keys), len(pending_keys)
+        rep, dele, n_art = [], list(pending_keys), max(1, len(pending_keys))
+        if dele:
+            bars_sqlite.delete_rows(sym, "5", dele)    # the planned 5m deletes (a no-op where they already landed)
     derived = _derived_window(sym, lo, hi, dele)
     reverted = bars_sqlite.revert_seal(sym, "5", sealed_from)
     for tf in DERIVED:

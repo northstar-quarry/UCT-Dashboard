@@ -149,7 +149,7 @@ def test_the_derived_15m_equals_a_fresh_derivation_of_the_cleaned_5m(world):
 
 def test_F2_a_crash_after_the_5m_writes_is_finished_on_resume(world, monkeypatch):
     sq, *_ = world
-    real = bls._settle_rederive
+    real = rc._derived_window
     calls = {"n": 0}
 
     def boom(*a, **k):
@@ -157,7 +157,7 @@ def test_F2_a_crash_after_the_5m_writes_is_finished_on_resume(world, monkeypatch
         if calls["n"] == 1:
             raise RuntimeError("crash between the 5m and the derived tier")
         return real(*a, **k)
-    monkeypatch.setattr(bls, "_settle_rederive", boom)
+    monkeypatch.setattr(rc, "_derived_window", boom)
     rc.run()
     st = sq._conn().execute("SELECT status FROM reseal_cleanup_state WHERE sym='THIN'").fetchone()
     assert st[0] == rc.DERIVE_PENDING and _rows(sq, "15") != _fresh15(sq)
@@ -280,3 +280,58 @@ def test_a_replace_only_series_gets_its_5m_seal_back(env, monkeypatch):
     assert out["replaced"] == 1 and out["deleted"] == 0, (gap, {k: v for k, v in a["artifacts"].items()})
     assert sq.series_meta("LIQ", "5")["sealed_through"] == SEAL
     assert sq.series_meta("LIQ", "15")["sealed_through"] == SEAL
+
+
+
+def _fresh_from_store(sq, tf, base):
+    rows = [{"t": int(r[0]), "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]}
+            for r in sq.get_bars("THIN", base, 10 ** 6)]
+    return {int(b["t"]): (float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(b["v"]))
+            for b in bars_fetch._resample_derived(tf, rows)}
+
+
+def test_1_30m_and_60m_derive_from_the_CLEANED_15m(world):
+    """(review of #3279, 1) A 30m/60m bucket mixing a genuine 15m and an artifact-only 15m: after run() the FULL
+    30m/60m sets equal a fresh derivation of the cleaned 15m (never the fake prices and volume)."""
+    sq, *_ = world
+    fifteen = [{"t": int(r[0]), "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]} for r in sq.get_bars("THIN", "15", 10 ** 6)]
+    for tf in ("30", "60"):
+        sq.put_bars("THIN", tf, bars_fetch._resample_derived(tf, fifteen))   # derived from the polluted 15m
+    polluted = {tf: _rows(sq, tf) for tf in ("30", "60")}
+    rc.run()
+    assert _rows(sq, "15") == _fresh_from_store(sq, "15", "5")
+    for tf in ("30", "60"):
+        got = _rows(sq, tf)
+        assert got == _fresh_from_store(sq, tf, "15"), tf
+        assert got != polluted[tf]                           # the mixed buckets really changed
+
+
+def test_2_the_planned_deletes_are_recorded_before_any_write(world, monkeypatch):
+    """(review of #3279, 2) A crash between the 5m commits (the replacements landed, the deletes not): the resume
+    finishes the planned deletes and the derived tier."""
+    sq, mins, genuine, stream_only, lo, hi = world
+    seen = []
+    real_put = sq.put_bars
+
+    def put_then_check(sym, tf, bars, **kw):
+        if sym == "THIN" and tf == "5" and not seen:
+            st = sq._conn().execute("SELECT status, deleted_keys FROM reseal_cleanup_state WHERE sym='THIN'").fetchone()
+            seen.append(st)
+        return real_put(sym, tf, bars, **kw)
+    monkeypatch.setattr(sq, "put_bars", put_then_check)
+    real_del = sq.delete_rows
+    calls = {"n": 0}
+
+    def crash_on_first_delete(sym, tf, keys):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("crash between the 5m commits")
+        return real_del(sym, tf, keys)
+    monkeypatch.setattr(sq, "delete_rows", crash_on_first_delete)
+    rc.run()
+    assert seen and seen[0][0] == rc.DERIVE_PENDING and seen[0][1] != "[]"   # recorded before the first write
+    rc._reset_for_tests()
+    rc.run()
+    want = {t: (float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(b["v"])) for t, b in genuine.items()}
+    want[stream_only["t"]] = (1.0, 1.0, 1.0, 1.0, 1)
+    assert _rows(sq) == want and _rows(sq, "15") == _fresh_from_store(sq, "15", "5")
