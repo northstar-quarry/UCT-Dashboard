@@ -31,7 +31,7 @@ function sandbox() {
   function Ctx(canvas) { this.canvas = canvas }
   for (const m of ['clearRect', 'fillRect', 'strokeRect', 'fill', 'stroke', 'drawImage', 'fillText', 'putImageData']) Ctx.prototype[m] = function () {}
   const el = (attrs = {}, parent = null) => ({
-    attrs, parent,
+    attrs, parent, isConnected: true,
     getAttribute(k) { return this.attrs[k] ?? null },
     closest(sel) {
       for (let e = this; e; e = e.parent) {

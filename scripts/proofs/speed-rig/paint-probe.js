@@ -48,11 +48,16 @@
   // [inert] layer) calls `window.__paintRead(widget, end)`, when a proof has installed one, right after that callback.
   // ⛔ Keyed on the library's canvas, never on "a canvas in the widget": the app's overlay canvases (drawings, legend
   // ink) draw in their own rAF, before the library's, and a read there is the first trap again.
+  // ⚡ No layout read while the library draws: a draw only records the chart's root (`.tv-lightweight-charts`, found once
+  // per canvas); after the callback each root is checked ONCE (not inert, a box), so a frame costs one rect per chart.
   const lwcOf = new WeakMap()
-  const lwcVisible = (cv) => {
+  const lwcRoot = (cv) => {
     let root = lwcOf.get(cv)
     if (root === undefined) { root = (cv.closest && cv.closest('.tv-lightweight-charts')) || null; lwcOf.set(cv, root) }
-    if (!root || root.closest('[inert]')) return false
+    return root
+  }
+  const lwcVisible = (root) => {
+    if (!root || !root.isConnected || root.closest('[inert]')) return false
     const r = root.getBoundingClientRect()
     return r.width > 0 && r.height > 0
   }
@@ -66,9 +71,9 @@
         const cur = P.cur
         if (cur) {
           const cv = this.canvas
-          if (cv !== P.lastCv) { P.lastCv = cv; P.lastW = widgetOf(cv); P.lastLwc = !!(P.lastW && typeof window.__paintRead === 'function' && lwcVisible(cv)) }
+          if (cv !== P.lastCv) { P.lastCv = cv; P.lastW = widgetOf(cv); P.lastRoot = P.lastW && typeof window.__paintRead === 'function' ? lwcRoot(cv) : null }
           if (P.lastW) cur.set(P.lastW, (cur.get(P.lastW) || 0) + 1)
-          if (P.lastLwc) (P.lwc || (P.lwc = new Set())).add(P.lastW)
+          if (P.lastRoot) { const m = P.lwc || (P.lwc = new Map()); let s = m.get(P.lastW); if (!s) m.set(P.lastW, (s = new Set())); s.add(P.lastRoot) }
         }
         return f.apply(this, arguments)
       }
@@ -90,7 +95,11 @@
         P.lastCv = null
         if (lwc && typeof window.__paintRead === 'function') {
           const at = performance.now()
-          for (const w of lwc) { try { window.__paintRead(w, at) } catch (e) { /* the proof's read */ } }
+          for (const [w, roots] of lwc) {
+            let vis = false
+            for (const r of roots) { if (lwcVisible(r)) { vis = true; break } }
+            if (vis) { try { window.__paintRead(w, at) } catch (e) { /* the proof's read */ } }
+          }
         }
         if (drew.size) {
           const end = performance.now()
