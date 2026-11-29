@@ -1,0 +1,73 @@
+"""⭐⭐ THE SCRIPT LANE'S DOCUMENTS (2026-11-29, owner ruling: a JavaScript lane beside the formula and Pine lanes).
+
+A ``compute.kind == "script"`` document is a member's JavaScript indicator, run in the browser's QuickJS sandbox
+(``app/src/components/chart/engine/jsLane/``). This module is the store's view of one: what it is, whether it is
+well formed, its handle, its repaint stamp.
+
+* ⛔ ITS DATA IS THE FORMULA VOCABULARY ONLY (``compute.data``: ids of ``definition_conversation.formula_data_reads``),
+  read point in time through the formula lane in the browser; any other id is refused here, before it is stored.
+* ⛔ ALERTS AND SCANS DO NOT RUN IT YET (no server sandbox): ``alert_user_series`` / the scan sweep key on
+  ``compute.kind == "ast"``, so a script document is never swept; the doors that bind one refuse it by name
+  (``SERVER_LANE_REFUSAL``).
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+from typing import Any
+
+SCRIPT_KIND = "script"
+HASH_PREFIX = "script:sha256:"
+MAX_SOURCE_CHARS = 60000
+MAX_DEFINITION_BYTES = 128 * 1024
+SERVER_LANE_REFUSAL = ("a JavaScript indicator draws on the chart; alerts and scans do not run JavaScript yet, so this "
+                       "indicator cannot be alerted on or scanned with")
+#: A script that reads the chart's length or its newest bar can compute differently there than on history.
+_LIVE_RX = re.compile(r"\bbar\s*\.\s*(isLast|count)\b")
+
+
+def is_script(definition: Any) -> bool:
+    compute = definition.get("compute") if isinstance(definition, dict) else None
+    return isinstance(compute, dict) and compute.get("kind") == SCRIPT_KIND
+
+
+def source_of(definition: dict) -> str:
+    return str((definition.get("compute") or {}).get("source") or "")
+
+
+def handle(definition: dict) -> str:
+    """The ``ast_hash`` column's value for a script document."""
+    return HASH_PREFIX + hashlib.sha256(source_of(definition).encode("utf-8")).hexdigest()
+
+
+def repaint_mode(definition: dict) -> str:
+    return "repaints" if _LIVE_RX.search(source_of(definition)) else "non-repainting"
+
+
+def repaint_stamp(definition: dict) -> dict:
+    """``{plotKey: mode}``, the shape the store keeps for every lane."""
+    mode = repaint_mode(definition)
+    return {p.get("key"): mode for p in definition.get("plots") or [] if isinstance(p, dict) and p.get("key")}
+
+
+def validate(definition: dict) -> None:
+    """Raise ValueError, by name, for a script document the store does not take."""
+    compute = definition.get("compute") or {}
+    src = compute.get("source")
+    if not isinstance(src, str) or not src.strip():
+        raise ValueError("compute.source: a JavaScript indicator needs its source")
+    if len(src) > MAX_SOURCE_CHARS:
+        raise ValueError(f"compute.source: a JavaScript indicator is at most {MAX_SOURCE_CHARS} characters")
+    if "indicator(" not in src:
+        raise ValueError("compute.source: a JavaScript indicator registers itself with indicator({...})")
+    data = compute.get("data", [])
+    if not isinstance(data, list) or not all(isinstance(d, str) for d in data):
+        raise ValueError("compute.data: a list of UCT data read ids")
+    from api.services import definition_conversation as dc
+    known = dc.formula_data_reads()
+    unknown = [d for d in data if d not in known]
+    if unknown:
+        raise ValueError(f"compute.data: {', '.join(unknown[:5])} is not a UCT data read")
+    plots = definition.get("plots")
+    if not isinstance(plots, list) or not plots or not all(isinstance(p, dict) and p.get("key") for p in plots):
+        raise ValueError("plots: a JavaScript indicator declares at least one plot, each with its output key")

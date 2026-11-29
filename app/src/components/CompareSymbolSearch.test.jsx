@@ -74,7 +74,7 @@ describe('CompareSymbolSearch', () => {
   })
 
   test('NON-VACUITY: the seven known compare doors all render the wrapper', () => {
-    const users = FILES.filter(([, src]) => /import CompareSymbolSearch from '[^']*CompareSymbolSearch'/.test(src)
+    const users = FILES.filter(([, src]) => /import CompareSymbolSearch(,\s*\{[^}]*\})? from '[^']*CompareSymbolSearch(Lazy)?'/.test(src)
       && /<CompareSymbolSearch\b/.test(src)).map(([rel]) => rel).sort()
     expect(users).toEqual([
       'components/TickerActions.jsx',

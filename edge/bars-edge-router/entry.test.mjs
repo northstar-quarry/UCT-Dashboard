@@ -57,6 +57,15 @@ test("entry.js: LakePiece and BarsTail answer through serveLakePiece / serveTail
   assert.equal(t.headers.get("cache-control"), "no-store");
 });
 
+test("entry.js + wrangler.json: SeedPiece is an entrypoint with a cache in front of it, and answers through serveSeedPiece", async () => {
+  assert.equal(typeof entry.SeedPiece, "function");
+  assert.equal(CONFIG.exports.SeedPiece.cache.enabled, true);
+  const piece = new entry.SeedPiece({}, {});
+  const res = await piece.fetch(new Request("https://seed-piece.internal/not-a-piece"));
+  assert.equal(res.status, 404);
+  assert.equal(res.headers.get("cache-control"), "no-store");
+});
+
 test("⛔ wrangler.json: NO cache in front of the routed Worker (the entitlement check runs on every request)", () => {
   assert.equal(CONFIG.exports.default.cache.enabled, false);
   assert.equal(CONFIG.exports[LAKE_ENTRY].cache.enabled, true);

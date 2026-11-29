@@ -1,5 +1,6 @@
-import useSWR, { mutate as mutateGlobal } from 'swr'
-import { useCallback, useEffect, useRef } from 'react'
+import useSWR, { mutate as mutateGlobal, useSWRConfig } from 'swr'
+import { createCacheHelper, SWRGlobalState } from 'swr/_internal'
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { mergeSettingsOverride } from '../components/chart/instanceShape'
 import { noteWorkspaceDocResponse } from '../lib/workspaceDoc'
 import { emitWorkspaceConflict } from '../lib/workspaceConflict'
@@ -624,18 +625,78 @@ export async function mergeIntoPreferenceCache(key, updater, op = beginPrefsOp()
 // unaffected — it exists for a root-mounted caller that renders for EVERY
 // visitor, signed in or not, so it can hold off this authed-only GET until a
 // member is actually signed in. `null` is SWR's own "don't fetch" key.
-export default function usePreferences(enabled = true) {
-  const { data, mutate, isLoading } = useSWR(enabled ? PREFS_URL : null, fetcher, {
+// ⭐ (2026-11-28, profile 46213931264: a board switch's preference writes re-rendered every chart on the page, 20-27
+// ms of a kept show's 33-43 ms task) A KEYED READER. `usePreferences(enabled, { keys })` re-renders its caller only when
+// one of `keys` changes (by value: the stored strings), and its `prefs` holds the defaults and those keys only.
+//   * it reads the SWR cache directly (useSyncExternalStore over SWR's own cache subscription), so a write of any other
+//     key, from anywhere, renders nothing;
+//   * it still calls useSWR with the very same options, so it loads, dedupes and revalidates exactly as an unkeyed
+//     reader does (with SWR's own compare: never a custom one, which would let ITS revalidation keep a stale cache), but
+//     it never reads that hook's state, so SWR never re-renders it (SWR re-renders only for the fields a caller read);
+//   * a cache that becomes empty (sign-out) is a change: the reader renders the defaults.
+function selectPrefs(src, keys, last) {
+  if (src === undefined || src === null) return undefined
+  if (last && keys.every((k) => last[k] === src[k])) return last
+  const out = {}
+  for (const k of keys) if (src[k] !== undefined) out[k] = src[k]
+  return out
+}
+// (review of #3184) the keyed path needs SWR's config hook and cache helper; a module that stands in for 'swr' without
+// them (a test harness mocking only its default export: reading a missing export of a mock throws) reads unkeyed
+const KEYED_SWR = (() => {
+  try { return typeof useSWRConfig === 'function' && typeof createCacheHelper === 'function' && !!SWRGlobalState }
+  catch { return false }
+})()
+function useKeyedPrefsData(keys, enabled) {
+  const cfg = KEYED_SWR ? useSWRConfig() : null   // KEYED_SWR is fixed for the module's life: the hook order holds
+  const cache = cfg?.cache ?? null
+  // a cache SWR has not set up (no global state for it) cannot be subscribed to: unkeyed
+  const usable = !!cache && typeof cache.get === 'function' && SWRGlobalState.has(cache)
+  if (!usable) keys = null
+  const sig = keys ? keys.join('\u0000') : null
+  const memo = useRef({ src: undefined, sel: undefined, sig: null })
+  const subscribe = useCallback((cb) => {
+    if (sig == null) return () => {}
+    const [, , subscribeCache] = createCacheHelper(cache, PREFS_URL)
+    return subscribeCache(PREFS_URL, () => cb())
+  }, [cache, sig])
+  const getSnapshot = () => {
+    if (sig == null || !enabled) return undefined
+    const src = cache.get(PREFS_URL)?.data
+    const m = memo.current
+    if (m.sig === sig && src === m.src) return m.sel
+    const sel = selectPrefs(src, keys, m.sig === sig ? m.sel : undefined)
+    m.src = src; m.sel = sel; m.sig = sig
+    return sel
+  }
+  const data = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  return { data, cache, usable }
+}
+
+export default function usePreferences(enabled = true, { keys = null } = {}) {
+  const asked = Array.isArray(keys) && keys.length > 0
+  const swr = useSWR(enabled ? PREFS_URL : null, fetcher, {
     dedupingInterval: 300000, // 5 min
     revalidateOnFocus: false,
   })
+  // ⛔ keyed: never read swr.data / swr.isLoading (a read field is a field SWR re-renders this caller for)
+  const { mutate } = swr
+  const keyedData = useKeyedPrefsData(asked ? keys : null, enabled)
+  // keyed only where SWR's cache can be read directly; otherwise every key, as an unkeyed reader
+  const keyed = asked && keyedData.usable
+  const data = keyed ? keyedData.data : swr.data
+  const isLoading = keyed ? (enabled && keyedData.data === undefined && keyedData.cache.get(PREFS_URL)?.data === undefined) : swr.isLoading
 
-  // Merge server prefs over defaults
-  const prefs = { ...DEFAULTS, ...(data || {}) }
+  // Merge server prefs over defaults (keyed: the same object while its keys hold, so a caller's memos keep)
+  const keyedPrefs = useMemo(() => (keyed ? { ...DEFAULTS, ...(data || {}) } : null), [keyed, data])
+  const prefs = keyed ? keyedPrefs : { ...DEFAULTS, ...(data || {}) }
   // The cache as of this render, for setPrefMerged's "has anything been read yet" check (a stable
-  // callback must not close over `data`).
+  // callback must not close over `data`). Keyed: the whole cache, read when asked.
   const dataRef = useRef(data)
   dataRef.current = data
+  const cacheNow = () => (keyed ? keyedData.cache.get(PREFS_URL)?.data : dataRef.current)
+  const cacheNowRef = useRef(cacheNow)
+  cacheNowRef.current = cacheNow
 
   // `givenOp` (optional): the operation a caller began BEFORE an await of its own (a door, an adopt
   // round trip). Given and stale — the member changed meanwhile — the write is refused with no side
@@ -771,7 +832,7 @@ export default function usePreferences(enabled = true) {
     // NOT POSTED, and `false` is returned. The next read that lands replaces the local value with
     // the server's, and a caller that re-asserts on `prefs` (TickerPopup's focus effect) then
     // writes properly, merged onto what the server actually holds.
-    if (dataRef.current === undefined && _inflightRead) {
+    if (cacheNowRef.current() === undefined && _inflightRead) {
       try { await _inflightRead } catch { /* a failed read is judged below */ }
     }
     if (op.stale()) return false          // the member changed while it waited: dropped
@@ -836,11 +897,26 @@ export default function usePreferences(enabled = true) {
   // the merges refused meanwhile, each onto the real base.
   const cacheIsServer = isServerBased(data)
   useEffect(() => {
-    if (!enabled || data === undefined) return
+    if (keyed || !enabled || data === undefined) return
     if (!cacheIsServer) { scheduleReread(() => mutate()); return }
     noteServerBase()
     flushPendingMerges()
-  }, [enabled, data, cacheIsServer, mutate])
+  }, [keyed, enabled, data, cacheIsServer, mutate])
+  // keyed: the same on every change of the whole cache (its render follows its keys only)
+  const keyedCache = keyedData.cache
+  useEffect(() => {
+    if (!keyed || !enabled) return undefined
+    const run = () => {
+      const d = keyedCache.get(PREFS_URL)?.data
+      if (d === undefined) return
+      if (!isServerBased(d)) { scheduleReread(() => mutate()); return }
+      noteServerBase()
+      flushPendingMerges()
+    }
+    run()
+    const [, , subscribeCache] = createCacheHelper(keyedCache, PREFS_URL)
+    return subscribeCache(PREFS_URL, run)
+  }, [keyed, enabled, keyedCache, mutate])
 
   // `readFailed`: the last read of the preferences was refused or never arrived, so the cached value is NOT the
   // server's (see `_lastReadOk`). Read at render; every read that answers re-renders the consumers.

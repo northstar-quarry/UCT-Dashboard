@@ -1,5 +1,7 @@
 // app/src/components/StockChart.jsx — TradingView Lightweight Charts v5 wrapper
 // Optimized: chart instance reuse, O(n) HVC, memoized data transforms
+// ⭐⭐ the script lane's sandbox, installed for the chart (never in a worker's graph)
+import './chart/engine/jsLane/install.js'
 import { anchorHistoryDone } from './chart/anchorHistory'
 import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
@@ -34,6 +36,8 @@ function applyRenderWindow(chart, rw) {
 }
 import { createChart, createSeriesMarkers, CandlestickSeries, BarSeries, HistogramSeries, LineSeries, AreaSeries, BaselineSeries, ColorType, LineType, LineStyle } from 'lightweight-charts'
 import usePreferences from '../hooks/usePreferences'
+// every preference key StockChart's render reads (prefs.<key>): a key read and not listed renders as its default
+export const STOCKCHART_PREF_KEYS = ['chart_settings', 'default_chart_tf', 'theme']
 import {
   mergeChartSettings, mergeSettingsOverride,
   // The fixture tombstone: a moving average / volume pane the member REMOVED.
@@ -104,6 +108,7 @@ import useMarketOpen from '../hooks/useMarketOpen'
 import { useIsPhone } from '../hooks/useBreakpoint'
 import { getExtSessionCached, anchorNoonSec } from '../utils/extSession'
 import useSessionExtBars from '../hooks/useSessionExtBars'
+import { attachDragStartFollow } from './chart/dragStartFollow'
 import EarningsMarkerPopover from './chart/EarningsMarkerPopover'
 import IpoFirstTradeTag from './chart/IpoFirstTradeTag'
 import { createEarningsBadgePrimitive } from './chart/earningsBadgePrimitive'
@@ -1482,7 +1487,7 @@ function drawnBindingsReader(engineRef) {
 // refs they read and nothing else. Rail: StockChart.closureChains.test.jsx.
 function chartDebugHandle({
   chartRef, candleSeriesRef, plotWindowRef, engineRef, priceManualRangeRef, priceManualRef,
-  userLockedViewRef, userViewLockedRef, vertMarginsRef, drawnSeriesRef,
+  userLockedViewRef, userViewLockedRef, vertMarginsRef, drawnSeriesRef, bigRef = null,
 }) {
   // StockChart's `mainPriceScale`, off the same refs (the price pane's scale, via the candle series)
   const mainPriceScale = () => candleSeriesRef.current?.priceScale?.() ?? chartRef.current?.priceScale('right') ?? null
@@ -1504,6 +1509,32 @@ function chartDebugHandle({
     // of main thread per 90 s with 4 charts, a quarter of the page's measured work). The newest
     // bar is one by-index lookup; `count` (rarely read) still walks the series, on demand.
     newestBar: () => { try { return newestSeriesBar(candleSeriesRef.current) } catch { return null } },
+    // ⭐ (2026-11-29, speed rig HISTORY_LOSS) The history the candle series holds: its oldest bar's time and its row count,
+    // the rows the app handed it (the render-window facade's `data()`: every row, not the library's window), so a
+    // window re-cut that renumbers the logical index never reads as history lost. The speed rig's jump probe reads it
+    // only when the newest index or bar moves (one `data()` per change, never per frame).
+    history: () => {
+      try {
+        const d = candleSeriesRef.current?.data?.() || []
+        let oldest = null
+        let count = 0
+        for (let i = 0; i < d.length; i++) {
+          if (isWhitespacePoint(d[i])) continue   // a whitespace slot (the D/W/M load reserve) is not a bar
+          if (oldest === null) oldest = d[i].time
+          count++
+        }
+        return { oldest, count }
+      } catch { return null }
+    },
+    // ⭐ (review of #3228) O(1): the length and first time of the candle array the chart handed the series (every row, the
+    // facade cuts the library's window from it), as one string. The speed rig keys its `history()` re-read on it, so an
+    // older-only drop (rows lost before the view, newest bar unchanged) is sampled the frame it happens.
+    historyKey: () => {
+      try {
+        const a = bigRef?.current?.ohlcData
+        return Array.isArray(a) ? `${a.length}|${a.length ? a[0].time : ''}` : ''
+      } catch { return '' }
+    },
     // Read-only: what each ENGINE series actually handed the renderer
     // (the fundamentals acceptance harness reads plotted values from here).
     engineSeries: () => {
@@ -4392,7 +4423,8 @@ function StockChartBody({
   const layerPaint = useContext(LayerPaintContext)
   const ownNoticeScope = useId()
   const binderNoticeScope = typeof noticeScope === 'string' && noticeScope ? noticeScope : ownNoticeScope
-  const { prefs, setPref, loading: prefsLoading } = usePreferences()
+  // (2026-11-28) a KEYED preferences reader: it re-renders only when one of these keys changes (usePreferences.js)
+  const { prefs, setPref, loading: prefsLoading } = usePreferences(true, { keys: STOCKCHART_PREF_KEYS })
   // ═══ ECONOMIC PRIMARY CHART ═════════════════════════════════════════════
   // ⭐ `ECON:<SYMBOL>` is not an instrument: no bars, no OHLC, no quote, no feed.
   // Its host rows are the series' own timeline (`useEconomicPrimary`, via the
@@ -5808,6 +5840,7 @@ function StockChartBody({
     try { wmCtrlRef.current?.setOptions?.({ logoEnabled: wmLogoEnabled, logoImg: wmLogoRef.current, logoScale: watermarkBrandMark ? 1.35 : 1 }) } catch { /* noop */ }
   }, [wmLogoEnabled, watermarkBrandMark])
   const chartRef = useRef(null)
+  const dragFollowOffRef = useRef(null)   // the detach of chart/dragStartFollow.js for the chart in chartRef
   const candleSeriesRef = useRef(null)
   const volumeSeriesRef = useRef(null)
 
@@ -9578,7 +9611,7 @@ function StockChartBody({
     bars, data, error, mutate, isValidating, compareData, idbReadyForRef, idbBarsRef,
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
-    _histPrependOn, _loadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold,
+    _histPrependOn, _loadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold, _historyStaging,
   } = useChartBars({
     sym, resolvedTf, _barsTf, _econId, showExtended, isIntraday, dedupMs, breadthSeries, replayCutoff,
     // (owner, 2026-11-27) the date box's anchor: an intraday chart reads the window ending at the date (the key the
@@ -9729,6 +9762,8 @@ function StockChartBody({
         pending: !!isValidating,
         retriesExhausted: tailRetriesExhausted(_tailCatchupRef.current, `${sym}_${_barsTf}`),
         terminalNoData: !!(data?.no_data && !(Array.isArray(bars) && bars.length)),
+        // ⛔ (#3227) a corrected history held for its deeper rows: the old frame is shown, never as complete (UPDATING)
+        historyStaging: !!_historyStaging,
       })
     : null
   // LIVE is the COMPLETE user-facing truth only when BOTH hold: the feed is live AND
@@ -10253,7 +10288,12 @@ function StockChartBody({
     const chart = chartRef.current
     if (!chart) return
     const clear = () => { _futureWsSigRef.current = null; try { futureWsSeriesRef.current?.setData([]) } catch { /* series gone */ } }
-    if (!__heavy.committed.filteredBars?.length) { clear(); return }
+    // ⛔ (2026-11-29, master red StockChart.libraryWork: AAA D -> 30m, 7 -> 8 setData, after #3156) A TIMEFRAME HOLD KEEPS
+    // THE OLD FRAME, AXIS INCLUDED. While a switch holds, the chart is handed no bars and updateChart keeps the previous
+    // timeframe's series on screen; clearing the future-axis line there was one wasted FULL update (the time scale rebuilt)
+    // and shrank the held frame's axis under the member, only for the new timeframe's pass to set it again. Since #3156 every
+    // out-of-session timeframe press holds, so this ran on every one. The new timeframe's first pass writes its own axis.
+    if (!__heavy.committed.filteredBars?.length) { if (!tfSwitchHoldRef.current) clear(); return }
     const lastLwc = adjustTime(__heavy.committed.filteredBars[__heavy.committed.filteredBars.length - 1].t)
     const est = events.find(e => e.estimate)
     // For string tfs (D/W/M) the estimate is already bucketed to a slot; extend the
@@ -11989,7 +12029,12 @@ function StockChartBody({
   // VIRTUAL length (anchorIdx+1) to computeDefaultLogicalRange frames the anchor bar at
   // LAST_CANDLE_POS exactly like the newest bar normally is — later bars run off-screen
   // right. Returns false when no bar qualifies (caller falls through to normal framing).
-  const applyAnchorFrame = (chart) => {
+  // ⛔⛔ (2026-11-29, cloud dated A/B 46209241352: VISIBLE_CHANGE on 48/48 dated D switches) `setFrame`: updateChart's
+  // `_setFrame`, so its RESTATE step restates THIS range as a distance from the newest bar. Set behind its back, the
+  // restate read the re-based range back (the previous view's right offset on the new axis) and queued that offset AFTER
+  // this range: lightweight-charts applies both at its next draw, in order, so the switch's first frame kept the
+  // anchor's width at the OLD margin, and the re-assert moved it two frames later (StockChart.viewDatePaint.test).
+  const applyAnchorFrame = (chart, setFrame = null) => {
     const c = anchorCfgRef.current
     if (!chart || c.anchorIdx < 0) return false
     // (owner, 2026-11-27) the date box's anchor: the day's last bar AT the right edge (+0.5 bar, Go to date's own
@@ -12001,7 +12046,7 @@ function StockChartBody({
         { dailyDefaultBars: c.dailyDefaultBars, leftBarPad: c.leftBarPad, rightPadBars: c.rightPadBars,
           visibleBarsOverride: c.visibleBarsOverride, plotWidthPx: plotWidthOf(chart, containerRef.current) })
     anchorRangeRef.current = { from, to }
-    try { chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { return false }
+    try { if (setFrame) setFrame({ from, to }); else chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { return false }
     scheduleAnchorReassert()
     return true
   }
@@ -12661,6 +12706,8 @@ function StockChartBody({
         hoveredSeriesOnTop: false,
       }))
       chartRef.current = chart
+      // (2026-11-28) a mouse pan follows the pointer from its first move, not the library's third (chart/dragStartFollow.js)
+      try { dragFollowOffRef.current?.(); dragFollowOffRef.current = attachDragStartFollow(chart) } catch { dragFollowOffRef.current = null }
       // The library's layout <table> is not a data table (utils/chartLayoutTable.js).
       markChartLayoutPresentational(chart)
       if (plotWindowRef.current?.rw) { plotWindowRef.current.rw.applied = false; applyRenderWindow(chart, plotWindowRef.current.rw) }
@@ -12673,7 +12720,7 @@ function StockChartBody({
         window.__uctChartDebug = window.__uctChartDebug || {}
         const _dbg = chartDebugHandle({
           chartRef, candleSeriesRef, plotWindowRef, engineRef, priceManualRangeRef, priceManualRef,
-          userLockedViewRef, userViewLockedRef, vertMarginsRef, drawnSeriesRef,
+          userLockedViewRef, userViewLockedRef, vertMarginsRef, drawnSeriesRef, bigRef: _bigRef,
         })
         chartDebugHandleRef.current = _dbg
         // ⭐ (2026-11-27, the double-buffered next row) a chart CREATED on a hidden layer (a shadow pane, a board laid
@@ -15085,7 +15132,7 @@ function StockChartBody({
           const fromBar = Math.max(0, (entryIdx >= 0 ? entryIdx : 0) - 20)
           const toBar   = (exitIdx >= 0 ? exitIdx : __heavy.committed.filteredBars.length - 1) + 28
           _setFrame({ from: fromBar, to: toBar })
-        } else if (anchorOwnsFrame() && applyAnchorFrame(chart)) {
+        } else if (anchorOwnsFrame() && applyAnchorFrame(chart, _setFrame)) {
           // Anchored+reveal handled — nothing else to frame.
         } else {
           const _pt = pendingTfReframeRef.current
@@ -15132,7 +15179,7 @@ function StockChartBody({
       // Anchored chart: a backfill prepends older bars, shifting the anchor's index —
       // recompute the anchor frame from data instead of preserving relative position.
       // The moment the user moves the view, userViewMovedRef latches and this stops.
-      if (anchorOwnsFrame() && applyAnchorFrame(chart)) { /* framed */ } else {
+      if (anchorOwnsFrame() && applyAnchorFrame(chart, _setFrame)) { /* framed */ } else {
       // SAME ticker/tf, but the bar COUNT changed since the last render — the
       // IDB-cache → network full-fetch swap OR a viewport-first older-history
       // backfill / dwell-warm (FIRST_PAINT→full, 600→12025). A backfill only
@@ -15180,7 +15227,7 @@ function StockChartBody({
       const preLastIdx = oldBarCount - 1
       const prePad = oldRange.to - preLastIdx      // empty bars right of the last bar, BEFORE the update
       const preWidth = oldRange.to - oldRange.from
-      if (anchorOwnsFrame() && applyAnchorFrame(chart)) {
+      if (anchorOwnsFrame() && applyAnchorFrame(chart, _setFrame)) {
         // ANCHOR WINS over both settling guards, and this is the SINGLE place that
         // enforces it against them. A TF flip / keepPresent symbol switch arms
         // pendingTfReframeRef, whose arm below re-asserts NEWEST-at-right on every
@@ -19893,6 +19940,8 @@ function StockChartBody({
         // Safe unconditionally (zero calls when it holds nothing); no render follows.
         try { engineRef.current?.binder?.teardown?.() } catch { /* disposed */ }
         engineRef.current = null
+        try { dragFollowOffRef.current?.() } catch { /* gone */ }
+        dragFollowOffRef.current = null
         if (chartRef.current) {
           dropOwnDebugHandle()
           chartRef.current.remove()
