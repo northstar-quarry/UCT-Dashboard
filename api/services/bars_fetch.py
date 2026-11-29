@@ -3013,6 +3013,9 @@ def _fetch_intraday_range(ticker: str, tf: str, from_ymd: str, to_ymd: str,
     FETCH TIME — a future split on the ticker would make cached pre-split intraday stale until
     re-fetched (same class the daily reconciliation worker handles for D/W/M)."""
     _roles.leader_only("provider fetch")   # a follower hands this request to the leader
+    # ⚠ (review of #3277, LOW, left on purpose) a ms `from` inside a 30m/60m bucket reads the 15m base from that
+    # point, so the FIRST derived bucket can be partial (missing its earlier 15m); callers read from a session start
+    # or a seal they then re-derive past, never one they serve as complete.
     if tf == "60":
         src = _fetch_intraday_range(ticker, "15", from_ymd, to_ymd, raise_errors)   # 15m base, session-anchored
         return _resample_derived("60", src) if src else []

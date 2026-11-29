@@ -681,6 +681,10 @@ class _LeaderHandler(BaseHTTPRequestHandler):
         if path == "/internal/live-status":
             from api.services import bars_live_store
             return self._reply(200, bars_live_store.status())
+        if path == "/internal/reseal-cleanup":
+            # bars_api_main's route in a FOLLOWER forwards here: the plan and the run are the leader's
+            from api.services import reseal_cleanup
+            return self._reply(200, {"plan": reseal_cleanup.last_plan(), "status": reseal_cleanup.status()})
         return self._reply(404, {"detail": "not found"})
 
     def do_POST(self):
@@ -712,6 +716,17 @@ class _LeaderHandler(BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001 - best effort
                 _log.info("[bars-api] kick %s failed: %s", payload.get("kind"), e)
             return self._reply(200, {"ok": True})
+        if path in ("/internal/reseal-cleanup/plan", "/internal/reseal-cleanup/start", "/internal/reseal-cleanup/stop"):
+            from urllib.parse import parse_qs, urlsplit
+            from api.services import reseal_cleanup
+            if path.endswith("/stop"):
+                return self._reply(200, reseal_cleanup.stop())
+            try:
+                limit = int((parse_qs(urlsplit(self.path).query).get("limit") or ["0"])[0])
+            except ValueError:
+                return self._reply(400, {"detail": "bad limit"})
+            fn = reseal_cleanup.start_plan if path.endswith("/plan") else reseal_cleanup.start
+            return self._reply(200, fn(limit=limit if limit > 0 else None))
         if path == "/internal/index-refresh":
             # A follower served a stale cash-index copy (stale-while-revalidate): the refresh is the leader's.
             from api import index_bars
