@@ -581,6 +581,40 @@ def _build_app() -> FastAPI:
             return Response(content=out, status_code=code, media_type="application/json")
         return bars_live_store.status()
 
+    # The one-off reseal backfill (api/services/reseal_backfill.py): READ-ONLY plan + status on GET, start / stop on
+    # POST, service bearer only, always in the LEADER (the process that fetches): a follower forwards.
+    def _reseal(request: Request, method: str, path: str):
+        from api.services import bars_api_roles
+        if bars_api_roles.role() == "follower":
+            code, out = bars_api_roles.forward_to_leader(method, path, b"", request.headers.get("authorization", ""))
+            return Response(content=out, status_code=code, media_type="application/json")
+        return None
+
+    @app.get("/internal/reseal-backfill")
+    def reseal_backfill_plan(request: Request, _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "GET", "/internal/reseal-backfill")
+        if fwd is not None:
+            return fwd
+        from api.services import reseal_backfill
+        return {"plan": reseal_backfill.plan(), "status": reseal_backfill.status()}
+
+    @app.post("/internal/reseal-backfill/start")
+    def reseal_backfill_start(request: Request, limit: int = Query(default=0, ge=0),
+                              _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", f"/internal/reseal-backfill/start?limit={int(limit)}")
+        if fwd is not None:
+            return fwd
+        from api.services import reseal_backfill
+        return reseal_backfill.start(limit=limit or None)
+
+    @app.post("/internal/reseal-backfill/stop")
+    def reseal_backfill_stop(request: Request, _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", "/internal/reseal-backfill/stop")
+        if fwd is not None:
+            return fwd
+        from api.services import reseal_backfill
+        return reseal_backfill.stop()
+
     # ⛔ NO GATE HERE ON PURPOSE — the edge routes member browsers to this route.
     # See the block at the top of `_build_app`. Re-adding a credential here is a
     # production outage, not a hardening.

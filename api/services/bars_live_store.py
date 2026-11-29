@@ -1700,12 +1700,29 @@ def _settle_rederive(sym: str, lo: int, hi: int, checked_at: float) -> tuple[int
     return n, held, clean
 
 
+#: how long the settle waits for a running reseal backfill before it goes ahead anyway (its writes then interleave)
+RESEAL_WAIT_MAX_S = float(os.environ.get("BARS_LIVE_SETTLE_RESEAL_WAIT_S", str(3 * 3600)))
+
+
+def _wait_for_reseal(poll_s: float = 5.0) -> None:
+    """The settle and the one-off reseal backfill re-read the same series and seal them: never at once (review of
+    #3256, F2). The backfill refuses to start while the settle runs; the settle waits here while it runs."""
+    try:
+        from api.services import reseal_backfill
+    except Exception:  # noqa: BLE001
+        return
+    t0 = time.monotonic()
+    while reseal_backfill.running() and time.monotonic() - t0 < RESEAL_WAIT_MAX_S:
+        time.sleep(poll_s)
+
+
 def settle_pass(now: Optional[datetime] = None) -> dict:
     """One settle of `now`'s trading day (see the block above). Returns the counts."""
     from api.services import bars_fetch
     d = (now or datetime.now(_ET)).astimezone(_ET)
     ymd = int(d.strftime("%Y%m%d"))
     lo, hi = bars_fetch._session_window(d, "eth")      # the one session clock: 04:00 to 20:00 (17:00 on a half day)
+    _wait_for_reseal()
     with _lock:
         work = [(s_, "5") for s_ in sorted(_covered5)] + [(s_, "1") for s_ in sorted(_covered1)]
     counts = {"tickers": len(work), "changed_tickers": 0, "rows_replaced": 0, "rows_vendor_lacks": 0,
