@@ -1,3 +1,4 @@
+import { HIDDEN_LAYER_JS } from './hidden_layer.mjs'
 // The date step's arithmetic (rig.mjs --go-to-date), on its own so it has a rail: `node rig_dates.mjs --self-check`.
 // Importing this file runs nothing; importing rig.mjs runs a pass (never import rig.mjs to test it).
 
@@ -121,7 +122,7 @@ function pageDateState() {
     const targets = layers.length ? layers : [W]
     const w = { id, layers: [] }
     targets.forEach((L, idx) => {
-      const rec = { role: L.getAttribute('data-db-layer') || 'single', index: idx, hidden: !!(L.closest('[inert]') || L.getAttribute('aria-hidden') === 'true'), props: null, dateMeta: null, reports: null, found: {} }
+      const rec = { role: L.getAttribute('data-db-layer') || 'single', index: idx, hidden: __inHidden(L), props: null, dateMeta: null, reports: null, found: {} }
       const f0 = fiberOf(L)
       rec.found.fiber = !!f0
       // DOWN: the layer's own StockChart props and its getDateMeta
@@ -349,6 +350,8 @@ export function selfCheck() {
     const g0 = { document: globalThis.document, window: globalThis.window, performance: globalThis.performance }
     globalThis.document = { querySelector: () => null, querySelectorAll: () => [W] }
     globalThis.window = { __uctChartDebug: {} }
+    // the rig installs the one hidden-layer test at document start (hidden_layer.mjs: __inHidden)
+    new Function(HIDDEN_LAYER_JS)()   // stays installed for the samplers below, as on the page
     let got = null
     try { got = fn() } finally { globalThis.document = g0.document; globalThis.window = g0.window }
     const L = got && got.widgets[0] && got.widgets[0].layers[0]
