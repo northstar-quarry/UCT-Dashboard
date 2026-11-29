@@ -2,6 +2,7 @@
 // the FIRST panel is accounted on the first panel's row only — its block in the first panel, nothing in the second; the
 // second panel's own request later gets its own row and block. (The PR3 helpers are handed the instance's owner.)
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import process from 'node:process'
 import { cleanup, render, fireEvent, waitFor, within } from '@testing-library/react'
 import { registerBuiltins } from '../builtins'
 import { setupPanel, ONE } from '../testing/panelHarness'
@@ -34,7 +35,7 @@ async function sayIn(root, text) {
   await idle()
 }
 
-describe('two panels mounted (PR1 rev 6 owners)', () => {
+describe.skipIf(!!process.env.UCT_TEST_LEDGER)('two panels mounted (PR1 rev 6 owners) (skipped under the shadow census: these tests set the ledger mode themselves, which the census forces to shadow by design)', () => {
   it('a request in one panel is accounted on that panel only', async () => {
     const { h } = p.mount(...ONE())
     const first = document.body.firstElementChild

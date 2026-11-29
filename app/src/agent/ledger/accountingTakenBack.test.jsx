@@ -1,6 +1,7 @@
 // M1 PR3 — a whole reading taken back (runCompound fallBack, routing v2; the G1/G2 F2 shape): the step that ran and was
 // taken back is said as taken back, never as done; the request then goes on to the model as one whole step.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import process from 'node:process'
 import { cleanup, screen } from '@testing-library/react'
 import { registerBuiltins } from '../builtins'
 import { setupPanel, bareSettings } from '../testing/panelHarness'
@@ -49,7 +50,7 @@ async function run(mode) {
   return { blocks: blocks(), transcript: plain(p.transcript()), board: stored(m.board), before, rows: ledgerCensus().rows }
 }
 
-describe('taken back (G1/G2 F2 shape, routing v2)', () => {
+describe.skipIf(!!process.env.UCT_TEST_LEDGER)('taken back (G1/G2 F2 shape, routing v2) (skipped under the shadow census: these tests set the ledger mode themselves, which the census forces to shadow by design)', () => {
   it('on: the step that ran and was taken back is said as taken back (never done); the board is as it was', async () => {
     const on = await run('on')
     expect(on.board).toBe(on.before)

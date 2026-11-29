@@ -3,6 +3,7 @@
 // Criterion D: every requested step ends done / asked / refused / unsupported and the reply says which; 0 silent drops on
 // the exclusion, dependency, compound-stop, unsaved, not-done and dropped-clause classes. Shadow: transcripts equal off.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import process from 'node:process'
 import { cleanup, screen } from '@testing-library/react'
 import { registerBuiltins } from '../builtins'
 import { setupPanel, ONE, bareSettings } from '../testing/panelHarness'
@@ -119,7 +120,7 @@ const EXPECT = {
 // the aggregate sentences the block replaces under `on` (M1-D12) — never said twice
 const AGGREGATE = /^(?:All \d+ steps done\.|Done in \d+ steps|Done \d+ of \d+ steps, then stopped|Stopped at “|I stopped there, so I didn’t start)/
 
-describe('M1 PR3 · accounting through the real panel (criterion D)', () => {
+describe.skipIf(!!process.env.UCT_TEST_LEDGER)('M1 PR3 · accounting through the real panel (criterion D) (skipped under the shadow census: these tests set the ledger mode themselves, which the census forces to shadow by design)', () => {
   for (const name of Object.keys(CASES)) {
     it(`${name}: on → the block says what every step came to; off → no block; shadow → transcript and records equal off`, async () => {
       const off = await run(name, 'off')
