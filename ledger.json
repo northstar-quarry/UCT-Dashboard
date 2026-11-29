@@ -18020,6 +18020,41 @@
     "MZTI",
     "KD"
    ]
+  },
+  {
+   "id": "cloud/46275485414-1/COV-def-m1-arrows",
+   "at": "2026-11-29T15:00:12+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PAA",
+    "GFI",
+    "ECPG",
+    "FTV",
+    "ATAT",
+    "CHCO",
+    "MBLY",
+    "CNP",
+    "GKOS",
+    "SMBC",
+    "PARR",
+    "SSRM",
+    "BELFA"
+   ],
+   "reused": [
+    "PAA",
+    "GFI",
+    "ECPG",
+    "FTV",
+    "ATAT",
+    "CHCO",
+    "MBLY",
+    "CNP",
+    "GKOS",
+    "SMBC",
+    "PARR",
+    "SSRM",
+    "BELFA"
+   ]
   }
  ]
 }
