@@ -1,0 +1,57 @@
+// THE COLD FIT BISECTS (2026-11-29, the cold first open of /charts: ~95 ms of forced layouts on the paint path, rig
+// 46290894220). A pane fitting from nothing (a mount, a wider pane; no remembered level) used to climb one level per read.
+//   B1  EQUALITY: for every ladder length and every level the row first fits at (and "never fits"), the level chosen is the
+//       one the one-per-read climb chose: min(need, max). The levels are cumulative (ChartPane: every step is
+//       `rowLevel >= n`), so "clipped at l" is monotone in l; B4 pins that.
+//   B2  FEWER READS: at most ceil(log2(max + 1)) + 2 reads; for a fit at least that deep, never more than the climb's
+//       (a fit within the first level or two can take a read or two more than the climb did: the price of the bound).
+//   B3  NO HEADER JUMP: every probe is a layout-effect re-render of the mount's own commit chain (no frame, no timer is
+//       asked for), so the browser cannot paint a level before the final one: the fit is complete when the mount returns.
+//   B4  the ladder's levels in ChartPane are all `rowLevel >= <n>` (cumulative): the monotonicity B1 rests on.
+// A switch (a content change at the same width) still climbs one level per read: useRowLadder.frame.test.js F3.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { renderHook } from '@testing-library/react'
+import { useState } from 'react'
+import useRowLadder from './useRowLadder'
+
+let rafAsked = 0
+let origRaf
+beforeEach(() => { vi.useFakeTimers(); rafAsked = 0; origRaf = globalThis.requestAnimationFrame; globalThis.requestAnimationFrame = () => { rafAsked++; return 0 } })
+afterEach(() => { vi.useRealTimers(); globalThis.requestAnimationFrame = origRaf })
+
+function run(max, need) {
+  let reads = 0
+  const { result } = renderHook(() => {
+    const [level, setLevel] = useState(0)
+    useRowLadder({ on: true, max, level, setLevel, width: 800, content: 'AAPL', isClipped: () => { reads++; return level < need } })
+    return level
+  })
+  return { level: result.current, reads }
+}
+
+describe('the cold fit bisects the ladder', () => {
+  it('B1/B2/B3 every ladder length x every first-fitting level', () => {
+    for (let max = 1; max <= 16; max++) {
+      const bound = Math.ceil(Math.log2(max + 1)) + 2
+      for (let need = 0; need <= max + 1; need++) {
+        const { level, reads } = run(max, need)   // no timer advanced, no frame run: B3
+        const climb = Math.min(need, max)
+        expect(level, `max ${max} need ${need}`).toBe(climb)                       // B1
+        expect(reads, `reads max ${max} need ${need}`).toBeLessThanOrEqual(Math.max(bound, 1))  // B2
+        if (climb + 1 >= bound) expect(reads).toBeLessThanOrEqual(climb + 1)   // a deep fit: never more than the climb
+      }
+    }
+    expect(rafAsked).toBe(0)   // B3: no probe waits for a frame
+  })
+  it('B2 the board measured on the rig (~12 levels climbed): 13 reads before, at most 6 now', () => {
+    expect(run(14, 12).reads).toBeLessThanOrEqual(6)
+  })
+  it('B4 the ladder levels in ChartPane are cumulative (`rowLevel >= n`)', () => {
+    const src = fs.readFileSync(path.resolve(__dirname, './ChartPane.jsx'), 'utf8')
+    const uses = src.match(/rowLevel\s*(>=|<=|===|==|<|>|!==)/g) || []
+    expect(uses.length).toBeGreaterThan(8)
+    expect(uses.filter((u) => !/>=$/.test(u))).toEqual([])
+  })
+})

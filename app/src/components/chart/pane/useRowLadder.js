@@ -62,6 +62,8 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   levelRef.current = level
   // a rested re-fit walking down: the content it started on (a new switch, a wider pane or the mode ends it)
   const descentRef = useRef(null)
+  const searchRef = useRef(null)   // the ascent's bisection: { key, lo (clipped), hi (fits or the last level) }
+  const coldRef = useRef(null)     // the content|width a fit-from-nothing (startFrom at level 0) is for
   // a start at a remembered level, set this commit: the fit is checked from the render that shows it
   const pendingStartRef = useRef(null)
   const contentRef = useRef(content)
@@ -87,9 +89,42 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
       settled?.(l)
       return
     }
-    if (l >= mx) { settled?.(l); return }
-    if (clipped) apply(() => set((x) => Math.min(mx, x + 1)))
-    else settled?.(l)
+    // ⚡ (2026-11-29, the cold first open: ~95 ms of forced layouts on the rig's first paint path, 46290894220) THE ASCENT
+    // BISECTS. A cold pane (no remembered fit) climbed ONE level per read: up to ROW_LEVEL_MAX + 1 renders, each followed
+    // by a forced layout (12 per chart measured). The levels are CUMULATIVE (ChartPane: every step is `rowLevel >= n`, each
+    // hides or shortens more), so "clipped at level l" can only turn false once as l grows: the first level that fits is
+    // found by halving [lo known clipped, hi known to fit or the last level], ~log2(max) reads, the SAME level the climb
+    // stopped at (rail: useRowLadder.bisect.test.js, every threshold at every max). Every probe is a level rendered and
+    // read in this same layout-effect chain (or the switch's frame), before paint, as the climb's were: the first painted
+    // level is the final one.
+    const key = `${contentRef.current}|${widthRef.current}`
+    const S = searchRef.current && searchRef.current.key === key ? searchRef.current : null
+    if (l >= mx) { searchRef.current = null; coldRef.current = null; settled?.(l); return }
+    // ...only for a FIT FROM NOTHING (a mount, or a wider pane, with no remembered level: `startFrom` at 0). A switch's
+    // climb is a level or two: one level per read is fewest there (a bisection over the whole ladder costs more reads),
+    // and it climbs exactly as before.
+    if (!S && coldRef.current !== key) {
+      if (clipped) apply(() => set((x) => Math.min(mx, x + 1)))
+      else settled?.(l)
+      return
+    }
+    coldRef.current = null
+    let lo
+    let hi
+    if (clipped) { lo = l; hi = S && S.hi > l ? S.hi : mx } else {
+      if (!S || S.lo >= l) { searchRef.current = null; settled?.(l); return }
+      lo = S.lo
+      hi = l
+    }
+    if (hi - lo <= 1) {
+      searchRef.current = null
+      if (hi === l) settled?.(l)
+      else apply(() => set(() => hi))   // known to fit (or the last level): the next read settles it
+      return
+    }
+    const mid = Math.floor((lo + hi) / 2)
+    searchRef.current = { key, lo, hi }
+    apply(() => set(() => mid))
   }
   const inFrame = () => {
     rafRef.current = null
@@ -98,9 +133,10 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     try { act(read(), (fn) => flushSync(fn)) } finally { inFrameRef.current = false }
   }
   const startFrom = () => {
+    searchRef.current = null
     const l = startLevelFor ? Math.min(max, Math.max(0, Math.floor(startLevelFor(width) || 0))) : 0
     if (l > 0) { descentRef.current = contentRef.current; pendingStartRef.current = l; setLevel(() => l) }
-    else { descentRef.current = null; pendingStartRef.current = null; setLevel(() => 0) }
+    else { descentRef.current = null; pendingStartRef.current = null; coldRef.current = `${contentRef.current}|${width}`; setLevel(() => 0) }
   }
   // a wider pane (or the first measure) re-fits at once, from the level it last fitted at this width (else the full
   // row); narrowing keeps the steps taken
