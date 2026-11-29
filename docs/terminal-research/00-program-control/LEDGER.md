@@ -5476,3 +5476,16 @@ the unchanged full path. There are 2 deleted `api/` lines, both the rewritten ro
 - **What changed.** Company name, sector, industry and exchange read FMP `stable/profile` and Massive ticker details first (`licensed_reference`, FMP's industry words mapped onto Yahoo's where FMP names a group differently; the `ticker_meta` disk row gains `_v: 2` and a per-field `_src`, older rows are rebuilt). The catalyst metadata, the leveraged-ETF test (movers) and the news cap gate read the same licensed sources before Yahoo. Logos try Massive's ticker-details branding before logo.dev, Parqet, FMP's image CDN and Finnhub. DES's average volume is Massive's 10-session average before Finnhub. The Estimates tab's revisions card reads UCT's own daily FMP consensus snapshots (`estimate_history`) where they reach back 30 days, Yahoo labelled as the fallback otherwise. No new environment variable.
 - **Flow-worker.** Its closure reaches these modules statically (the Massive client through `bars_fetch`, `engine` through `flow_explain`, the rest through the function-level import chains the pass-1 row names), but flow-worker serves no ticker-meta, logo, movers, news, catalyst, DES or Estimates route and runs none of their jobs; `massive_ws_worker`'s own ticker metadata is a local `flow.db` read. The one changed function in `massive.py` (`_is_leveraged_etf`) is called only by the movers filter. (`tools/flow_worker_watch_coverage.py` `verdict()` on the working tree of this change: those eight offenders, no watched file.)
 - **No marker bump.** A restart drops the OPRA socket for zero behavioural difference.
+
+
+
+## UCT Agent data wave 16 (gap audit ranked items 6 and 7: VOL with OVS, FSRC, FIL and FUND as four dark, model-isolated Agent kinds) · `feat/agent-wave16` · 2026-11-28
+
+| | |
+|---|---|
+| classification | **flow-worker stranded: NOT EXERCISED, safe; NO marker bump** |
+| stranded files | `api/services/uct_agent/turn.py` |
+
+- **What changed.** Four new Agent data kinds (`options.volatility`, `filings.search`, `filings.blackline`, `fundamentals.history`), each a held-only reader, all default OFF and model-isolated (MD-1 v1.22 §4.25); in `turn.py` only the `LOCAL_ONLY_ACTIONS` set gains the four capability names (and a comment).
+- **Flow-worker.** Reaches `turn.py` only through `api/routers/uct_agent.py`'s function-level imports; flow-worker serves no Agent turn, so the larger set is never read there. The new reader modules (`options_volatility_read`, `filing_search_read`, `filing_blackline_read`, `fundamentals_history_read`, `options_analytics/vol_held`, `filing_search_held`, `filing_blackline_held`, `fundamentals_pit/serving_held`) are new files outside its closure. `tools/flow_worker_watch_coverage.py` `verdict()` over this change's working tree: that one offender, nothing else.
+- **No marker bump.** A restart drops the OPRA socket for zero behavioural difference.

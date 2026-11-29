@@ -363,7 +363,7 @@ describe('routing words', () => {
       expect(g.actions, key).toContain(CAPABILITIES[key])
       for (const other of GROUPS.filter(x => x.id !== g.id)) expect(other.actions || [], `${other.id}: ${key}`).not.toContain(CAPABILITIES[key])
     }
-    expect(HOSTS.map(id => GROUPS.find(x => x.id === id).actions.length)).toEqual([6, 8, 6])
+    expect(HOSTS.map(id => GROUPS.find(x => x.id === id).actions.length)).toEqual([7, 11, 6])   // wave 16 (2026-11-28) added one action to marketBoards and three to stockResearch
   })
 
   it.each([[null, 'data off'], [[], 'nothing activated'], [['quote', 'levels.gamma', 'company.deals', 'group.drill'], 'other kinds only']])('dark (%j, %s): the host groups carry none of these words', async (kinds) => {

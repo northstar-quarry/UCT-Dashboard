@@ -1,41 +1,41 @@
 {
  "generatedBy": "app/src/agent/qa/capabilityRegression/inventory.test.js (UPDATE_CAPREG=1)",
  "catalog": {
-  "all": 295,
+  "all": 299,
   "withProductionKinds": 271,
-  "darkGated": 24
+  "darkGated": 28
  },
  "totals": {
-  "capabilities": 295,
-  "withAnyRegressionCase": 244,
+  "capabilities": 299,
+  "withAnyRegressionCase": 248,
   "perProtection": {
    "nl": {
-    "covered": 241,
-    "applicable": 295
+    "covered": 245,
+    "applicable": 299
    },
    "routing": {
-    "covered": 238,
-    "applicable": 295
+    "covered": 242,
+    "applicable": 299
    },
    "args": {
-    "covered": 244,
-    "applicable": 295
+    "covered": 248,
+    "applicable": 299
    },
    "execution": {
-    "covered": 241,
-    "applicable": 295
+    "covered": 245,
+    "applicable": 299
    },
    "receipt": {
-    "covered": 210,
-    "applicable": 295
+    "covered": 214,
+    "applicable": 299
    },
    "refusal": {
     "covered": 35,
-    "applicable": 295
+    "applicable": 299
    },
    "permission": {
-    "covered": 287,
-    "applicable": 295
+    "covered": 291,
+    "applicable": 299
    },
    "undo": {
     "covered": 86,
@@ -43,11 +43,11 @@
    },
    "multiStep": {
     "covered": 43,
-    "applicable": 295
+    "applicable": 299
    },
    "phrasings": {
-    "covered": 234,
-    "applicable": 295
+    "covered": 238,
+    "applicable": 299
    }
   }
  },
@@ -10697,6 +10697,60 @@
     "phrasings": []
    }
   },
+  "stock.edgarChanges": {
+   "domain": "stock",
+   "group": "stockResearch",
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": false,
+    "phrasings": true
+   },
+   "phrasings": 4,
+   "evidence": {
+    "nl": [
+     "stock.edgarChanges: \"what changed in NVDA's 10-K\"",
+     "stock.edgarChanges: \"NVDA 10-K changes\"",
+     "stock.edgarChanges: \"what changed in NVDA's annual report\"",
+     "stock.edgarChanges: \"compare NVDA's last two 10-Ks\""
+    ],
+    "routing": [
+     "stock.edgarChanges: \"what changed in NVDA's 10-K\"",
+     "stock.edgarChanges: \"NVDA 10-K changes\"",
+     "stock.edgarChanges: \"what changed in NVDA's annual report\"",
+     "stock.edgarChanges: \"compare NVDA's last two 10-Ks\""
+    ],
+    "args": [
+     "corpus stock.edgarChanges"
+    ],
+    "execution": [
+     "stock.edgarChanges (c)"
+    ],
+    "receipt": [
+     "stock.edgarChanges (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
   "stock.edgarFeed": {
    "domain": "stock",
    "group": "stockResearch",
@@ -10743,6 +10797,60 @@
     ],
     "receipt": [
      "stock.edgarFeed (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "stock.edgarSearch": {
+   "domain": "stock",
+   "group": "stockResearch",
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": false,
+    "phrasings": true
+   },
+   "phrasings": 4,
+   "evidence": {
+    "nl": [
+     "stock.edgarSearch: \"search NVDA filings for tariffs\"",
+     "stock.edgarSearch: \"search NVDA's 10-K for tariffs\"",
+     "stock.edgarSearch: \"NVDA filings that mention tariffs\"",
+     "stock.edgarSearch: \"mentions of tariffs in NVDA filings\""
+    ],
+    "routing": [
+     "stock.edgarSearch: \"search NVDA filings for tariffs\"",
+     "stock.edgarSearch: \"search NVDA's 10-K for tariffs\"",
+     "stock.edgarSearch: \"NVDA filings that mention tariffs\"",
+     "stock.edgarSearch: \"mentions of tariffs in NVDA filings\""
+    ],
+    "args": [
+     "corpus stock.edgarSearch"
+    ],
+    "execution": [
+     "stock.edgarSearch (c)"
+    ],
+    "receipt": [
+     "stock.edgarSearch (c)"
     ],
     "refusal": [],
     "permission": [],
@@ -11229,6 +11337,60 @@
     ],
     "receipt": [
      "stock.ftdMarket (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "stock.fundamentalsHistory": {
+   "domain": "stock",
+   "group": "stockResearch",
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": false,
+    "phrasings": true
+   },
+   "phrasings": 4,
+   "evidence": {
+    "nl": [
+     "stock.fundamentalsHistory: \"NVDA revenue history\"",
+     "stock.fundamentalsHistory: \"NVDA margins over time\"",
+     "stock.fundamentalsHistory: \"eps history for NVDA\"",
+     "stock.fundamentalsHistory: \"history of NVDA revenue\""
+    ],
+    "routing": [
+     "stock.fundamentalsHistory: \"NVDA revenue history\"",
+     "stock.fundamentalsHistory: \"NVDA margins over time\"",
+     "stock.fundamentalsHistory: \"eps history for NVDA\"",
+     "stock.fundamentalsHistory: \"history of NVDA revenue\""
+    ],
+    "args": [
+     "corpus stock.fundamentalsHistory"
+    ],
+    "execution": [
+     "stock.fundamentalsHistory (c)"
+    ],
+    "receipt": [
+     "stock.fundamentalsHistory (c)"
     ],
     "refusal": [],
     "permission": [],
@@ -12147,6 +12309,60 @@
     ],
     "receipt": [
      "stock.optionsPositioning (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "stock.optionsVolatility": {
+   "domain": "stock",
+   "group": "marketBoards",
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": false,
+    "phrasings": true
+   },
+   "phrasings": 4,
+   "evidence": {
+    "nl": [
+     "stock.optionsVolatility: \"NVDA vol surface\"",
+     "stock.optionsVolatility: \"volatility surface for NVDA\"",
+     "stock.optionsVolatility: \"NVDA options skew\"",
+     "stock.optionsVolatility: \"variance risk premium for NVDA\""
+    ],
+    "routing": [
+     "stock.optionsVolatility: \"NVDA vol surface\"",
+     "stock.optionsVolatility: \"volatility surface for NVDA\"",
+     "stock.optionsVolatility: \"NVDA options skew\"",
+     "stock.optionsVolatility: \"variance risk premium for NVDA\""
+    ],
+    "args": [
+     "corpus stock.optionsVolatility"
+    ],
+    "execution": [
+     "stock.optionsVolatility (c)"
+    ],
+    "receipt": [
+     "stock.optionsVolatility (c)"
     ],
     "refusal": [],
     "permission": [],
