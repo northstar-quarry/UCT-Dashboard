@@ -247,3 +247,12 @@ def test_unarmed_settle_role_does_nothing(box, monkeypatch):
 def test_too_few_cpus_off_the_serving_cores_falls_back_to_excluding_only_serving(box, monkeypatch):
     monkeypatch.setattr(pin, "_serving_workers", lambda: 3)          # serving 2, 4, 1: every core holds one
     assert pin.background_set(set(SIB)) == {0, 3, 5}
+
+
+def test_a_promotion_turns_the_pin_thread_level_before_the_leaders_work(monkeypatch):
+    order = []
+    monkeypatch.setattr(pin, "settle_role", lambda role: order.append("role:" + role))
+    monkeypatch.setattr(pin, "to_background", lambda: order.append("bg"))
+    monkeypatch.setattr(bam, "_start_background_work", lambda: order.append("work"))
+    bam._promoted_background_work()
+    assert order == ["role:leader", "bg", "work"]

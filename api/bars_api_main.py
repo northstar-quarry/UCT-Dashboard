@@ -796,10 +796,19 @@ def main() -> None:
         # each builds the app itself through the factory and elects its role in the lifespan.
         _log.info("[bars-api] starting %d worker processes on one socket (BARS_API_WORKERS)", n)
         uvicorn.run("api.bars_api_main:_build_worker_app", factory=True, workers=n, host=_listen_host(),
-                    port=port, log_level="info", timeout_graceful_shutdown=5)
+                    port=port, log_level="info", timeout_graceful_shutdown=5, access_log=_access_log())
         return
     uvicorn.run(_build_app(), host=_listen_host(), port=port, log_level="info",
-                timeout_graceful_shutdown=5)
+                timeout_graceful_shutdown=5, access_log=_access_log())
+
+
+def _access_log() -> bool:
+    """uvicorn's per-request access line, OFF unless BARS_API_ACCESS_LOG_ENABLED=1 (2026-11-28). Every process
+    writes it synchronously from its event loop to one shared stdout, which Railway rate-limits (~500 lines/s per
+    replica): at 500 members (~1,500 req/s) a blocked stdout would stall every request OUTSIDE its handler (the bench's
+    night run measured seconds of exactly that). Railway's own HTTP logs carry each request's path, status and
+    duration (`railway logs --http`), and a slow answer still logs itself (`[bars-slow]`, api/routers/bars.py)."""
+    return os.environ.get("BARS_API_ACCESS_LOG_ENABLED") == "1"
 
 
 def _listen_host() -> str:
