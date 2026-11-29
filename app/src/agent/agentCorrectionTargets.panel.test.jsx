@@ -244,7 +244,8 @@ describe('a revert-only plan with an EXPLICIT revert runs with no card', () => {
   it.each(rows)('%s: "%s"', async (_t, text, c) => {
     const { m, reply, model } = await dialogue({ ...c, text, ops: [tf(c.A, 'D')] })
     expect(reply).not.toContain(CARD)
-    if (!model) return
+    // a plain explicit Undo never asks the model: the Undo stack takes back its newest entry (A) itself — asserted, never skipped
+    if (!model) { expect(reply).toContain('Undid'); expect(tfOf(m.board, 'cl')).toBe('D'); return }
     if (c.mode === 'propose' && p.proposals().length) await m.click('Apply')
     expect(tfOf(m.board, 'cl')).toBe('D')
   }, 40000)
@@ -271,19 +272,33 @@ async function bothThen({ A, B, v2, mode, text, ops }) {
 }
 const xCombos = []
 for (const [kind, A, B] of X_PAIRS) for (const v2 of [false, true]) for (const mode of ['apply', 'propose']) xCombos.push({ kind, A, B, v2, mode })
+// A trailer the deterministic Undo (fastPath.controlWord) does not claim, so the turn reaches the model WITH the explicit span intact
+// (the plain forms are the Undo stack's own: they never read the model's plan at all — asserted below, never skipped)
+const LAST_TRAILERS = [', both of them', ' so the charts match again', ', I changed my mind', ' on those two']
 describe('X: a named explicit revert licenses only the named chart; "undo that" only the exact last change set', () => {
   const rows = []
   xCombos.forEach((c, i) => {
     const named = NAMED_FORMS[i % NAMED_FORMS.length](cased(c.kind, c.A, i))
     rows.push([`crossed · ${tag(c)}`, named, c, 'crossed'], [`both · ${tag(c)}`, named, c, 'both'], [`correct · ${tag(c)}`, named, c, 'correct'])
     const last = LAST_FORMS[i % LAST_FORMS.length]
-    rows.push([`last-exact · ${tag(c)}`, last, c, 'last-exact'], [`last-partial · ${tag(c)}`, last, c, 'last-partial'])
+    rows.push([`last-exact · plain · ${tag(c)}`, last, c, 'last-exact', 'plain'], [`last-partial · plain · ${tag(c)}`, last, c, 'last-partial', 'plain'])
+    const trailed = `${last}${LAST_TRAILERS[i % LAST_TRAILERS.length]}`
+    rows.push([`last-exact · model · ${tag(c)}`, trailed, c, 'last-exact', 'model'], [`last-partial · model · ${tag(c)}`, trailed, c, 'last-partial', 'model'])
   })
-  it.each(rows)('%s: "%s"', async (_t, text, c, shape) => {
+  it.each(rows)('%s: "%s"', async (_t, text, c, shape, path = 'model') => {
     const ops = { crossed: [tf(c.B, 'D')], both: [tf(c.A, 'D'), tf(c.B, 'D')], correct: [tf(c.A, 'D')],
       'last-exact': [tf(c.A, 'D'), tf(c.B, 'D')], 'last-partial': [tf(c.A, 'D')] }[shape]
     const { m, reply, model, a0, b0 } = await bothThen({ ...c, text, ops })
-    if (!model) return
+    if (path === 'plain') {
+      // the plain explicit Undo never asks the model: the Undo stack takes back exactly its newest entry (both charts), whatever
+      // plan was queued
+      expect(model).toBe(0)
+      expect(reply).toContain('Undid')
+      expect(reply).not.toContain(CARD)
+      expect(tfs(m)).toEqual(['D', 'D'])
+      return
+    }
+    expect(model).toBeGreaterThan(0)                                     // every other row reaches the model's plan: never vacuous
     if (shape === 'correct' || shape === 'last-exact') {
       expect(reply).not.toContain(CARD)
       if (c.mode === 'propose' && p.proposals().length) await m.click('Apply')
