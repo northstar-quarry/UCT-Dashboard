@@ -27,13 +27,17 @@
 export const ACT_KINDS = new Set(['pan', 'wheel', 'hover', 'ind', 'ext', 'range', 'search', 'wlswitch', 'layout', 'resize', 'bg', 'open', 'popup', 'live'])
 
 // ── page side (serialised with Function.prototype.toString: each is self-contained) ───────────────────────────────────
-function actLib() {
+function actLib(armed = false, armHover = false) {
   if (window.__act) return true
-  const A = (window.__act = { ev: [], frames: [], last: null, on: false, opts: {}, extra: null, max: 8000 })
+  const A = (window.__act = { ev: [], frames: [], last: null, on: false, opts: {}, extra: null, max: 8000, armed: !!armed, armHover: !!armHover, until: Infinity, looping: false })
   for (const ty of ['pointerdown', 'pointermove', 'pointerup', 'click', 'wheel', 'keydown', 'visibilitychange', 'resume']) {
     const tgt = ty === 'visibilitychange' || ty === 'resume' ? document : window
     tgt.addEventListener(ty, (e) => {
       if (A.ev.length < 20000) A.ev.push({ ty, ts: Math.round(e.timeStamp * 10) / 10, h: Math.round(performance.now() * 10) / 10, b: e.buttons || 0, k: e.key || null, vis: document.visibilityState })
+      // (2026-11-29, ARMED SAMPLING) an action's own input starts the per-frame sampler (a hover move with no button does not)
+      // (hover: its own move arms it; every other kind: a press, click, key, wheel or a PRESSED move, never the hover move a
+      // driver makes before its input, e.g. the wheel's)
+      if (A.armed && ty !== 'visibilitychange' && ty !== 'resume' && (ty !== 'pointermove' || e.buttons || A.armHover)) A.arm()
       // the first frame after a return (bg): when the page is on screen again, even if nothing on it changes
       if ((ty === 'visibilitychange' && document.visibilityState === 'visible') || ty === 'resume') requestAnimationFrame(() => { const n = performance.now(); A.ev.push({ ty: 'raf-after-' + ty, ts: Math.round(n * 10) / 10, h: Math.round(n * 10) / 10 }) })
     }, { capture: true, passive: true })
@@ -101,7 +105,22 @@ function actLib() {
     if (A.ch) { try { A.ch.port1.close() } catch (e) { /* */ } }
     const ch = (A.ch = new MessageChannel())
     let pend = null
-    const tick = (t) => { if (!A.on) return; pend = t; ch.port2.postMessage(0); requestAnimationFrame(tick) }
+    // ⭐⭐ (2026-11-29, the wheel's late arrival, traced) ARMED SAMPLING: a page with a frame callback pending at every frame
+    // gets its input aligned to the frame (Chrome's main-thread event queue dispatches it at the next BeginMainFrame; the
+    // browser forwards it at a frame too): a bare lightweight-charts page measured 1-18 ms from a wheel's timeStamp to its
+    // handler, 21-34 ms with one requestAnimationFrame loop beside it, and the rig's sampler IS such a loop. A member's
+    // idle chart has none (chart/adaptiveFrameLoop.js). So with `armed`, the loop runs only from the action's own input
+    // (A.arm, from the capture listeners above) to A.until, and stops between actions (A.take): the input reaches the page
+    // as it reaches a member's, and every frame after it is still sampled.
+    const tick = (t) => {
+      if (!A.on) return
+      if (A.armed && performance.now() > A.until) { A.looping = false; return }
+      pend = t; ch.port2.postMessage(0); requestAnimationFrame(tick)
+    }
+    A.arm = () => {
+      A.until = performance.now() + (A.opts.armMs || 5000)
+      if (!A.looping && A.on) { A.looping = true; requestAnimationFrame(tick) }
+    }
     A.sample = (t) => {
       if (!A.on || t == null) return
       const c = {}
@@ -116,7 +135,9 @@ function actLib() {
     }
     ch.port1.onmessage = () => A.sample(pend)
     A.sample(performance.now())
-    requestAnimationFrame(tick)
+    A.until = A.armed ? 0 : Infinity
+    A.looping = !A.armed
+    if (!A.armed) requestAnimationFrame(tick)
     return true
   }
   A.stop = () => { A.on = false; return true }
@@ -124,6 +145,7 @@ function actLib() {
   A.mark = () => { if (A.sample) A.sample(performance.now()); return Math.round(performance.now() * 10) / 10 }
   // everything recorded since the previous take: the frame in force at `from` is the base
   A.take = (from) => {
+    if (A.armed) A.until = 0   // the loop stops at its next frame; the next action's input starts it again
     const fr = A.frames.splice(0)
     const pre = fr.filter((f) => f.n < from)
     const base = pre.length ? pre[pre.length - 1] : A.prevLast || null
@@ -287,7 +309,8 @@ export async function runActs(ctx) {
   const TRACE = new Set(String(arg('act-trace', '')).split(',').filter(Boolean).map(Number))
   const TRACE_CATS = ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'disabled-by-default-devtools.timeline.frame',
     'toplevel', 'v8.execute', 'blink.user_timing', 'latencyInfo', 'input', 'benchmark', 'blink', 'cc', 'viz', 'gpu', 'scheduler',
-    'renderer.scheduler', 'disabled-by-default-input', 'disabled-by-default-latencyInfo']
+    'renderer.scheduler', 'disabled-by-default-input', 'disabled-by-default-latencyInfo',
+    ...(arg('act-trace-stacks', '') === '1' ? ['disabled-by-default-devtools.timeline.stack'] : [])]
   let traceSink = null
   const traceStart = async () => {
     if (!traceSink) {
@@ -309,8 +332,11 @@ export async function runActs(ctx) {
   }
   const ids = ['flip-chart', ...(ctx.tf2 ? ['flip-chart-2'] : [])]
   const acts = []
-  out.acts = { kind, n: 0, file: OUT.replace(/\.json$/, '') + '.act.json' }
-  await run(`(${actLib.toString()})()`)
+  // (2026-11-29) armed sampling for the input-driven kinds (actLib `A.arm`); live ticks, a background return and a first open
+  // have no input of their own and keep the always-on loop. --act-armed=0: the always-on loop everywhere (as before).
+  const ARMED = !['live', 'bg', 'open'].includes(kind) && arg('act-armed', '1') !== '0'
+  out.acts = { kind, n: 0, file: OUT.replace(/\.json$/, '') + '.act.json', armed: ARMED }
+  await run(`(${actLib.toString()})(${ARMED}, ${kind === 'hover'})`)
   // the switch passes' per-frame sampler would read every chart on every frame of these passes too: off
   await run('(()=>{if(window.__flip)window.__flip.on=false;return true})()')
   const flush = () => { writeFileSync(out.acts.file, JSON.stringify(acts)); out.acts.n = acts.length; save() }
@@ -483,7 +509,7 @@ export async function runActs(ctx) {
     await c.send('Page.reload', {})
     for (let k = 0; k < 120; k++) { await sleep(500); if (await run(`!!(window.__uctChartDebug&&window.__uctChartDebug['flip-chart']&&window.__uctChartDebug['flip-chart'].newestBar())&&(document.querySelector('[data-board-current]')||document).querySelectorAll('[data-watch-sym]').length>0`).catch(() => false)) break }
     await sleep(4000)
-    await run(`(${actLib.toString()})()`)
+    await run(`(${actLib.toString()})(${ARMED}, ${kind === 'hover'})`)
     await run('(()=>{if(window.__flip)window.__flip.on=false;return true})()')
     await run(`window.__act.start(${JSON.stringify({ ids })})`)
     await run(call(extraRows))
@@ -619,7 +645,7 @@ export async function runActs(ctx) {
       if (links.length) break
       await c.send('Page.navigate', { url: ctx.base + path })
       await sleep(9000)
-      await run(`(${actLib.toString()})()`)
+      await run(`(${actLib.toString()})(${ARMED}, ${kind === 'hover'})`)
       await run(`window.__act.start(${JSON.stringify({ allIds: true })})`)
       await run(call(extraModal))
       links = await run(`[...document.querySelectorAll('[data-testid^="ticker-"]')].filter(e=>e.getBoundingClientRect().width>0&&!e.closest('[inert]')).map(e=>e.getAttribute('data-testid').slice(7)).slice(0,40)`)
