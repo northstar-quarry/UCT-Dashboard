@@ -100,7 +100,7 @@ def _workers(q):
 def _variant(q):
     """Diagnosis (run 4): restart bars-api pinned to `cpus` (Linux affinity, every thread inherits it) and/or with
     PY_SWITCH_INTERVAL_MS=`switch`. Empty = the default (all CPUs, the code's 0.5 ms)."""
-    cpus, sw, mode = q.get("cpus", ""), q.get("switch", ""), q.get("mode", "")
+    cpus, sw, mode, alog = q.get("cpus", ""), q.get("switch", ""), q.get("mode", ""), q.get("alog", "")
     if mode not in ("", "auto", "thread", "process"):
         return 400, {"error": "mode auto|thread|process"}
     if cpus and not all(p.isdigit() for p in cpus.replace("-", ",").split(",")):
@@ -108,8 +108,8 @@ def _variant(q):
     if sw and not sw.replace(".", "", 1).isdigit():
         return 400, {"error": "switch in ms"}
     with open(VARIANT, "w") as f:
-        f.write("cpus=%s;switch=%s;mode=%s" % (cpus, sw, mode))
-    return 200, {"ok": True, "cpus": cpus, "switch": sw, "mode": mode}
+        f.write("cpus=%s;switch=%s;mode=%s;alog=%s" % (cpus, sw, mode, "1" if alog == "1" else ""))
+    return 200, {"ok": True, "cpus": cpus, "switch": sw, "mode": mode, "alog": alog == "1"}
 
 
 def _read_variant():
@@ -117,7 +117,7 @@ def _read_variant():
         kv = dict(x.split("=", 1) for x in open(VARIANT).read().strip().split(";") if "=" in x)
     except OSError:
         kv = {}
-    return kv.get("cpus", ""), kv.get("switch", ""), kv.get("mode", "")
+    return kv.get("cpus", ""), kv.get("switch", ""), kv.get("mode", ""), kv.get("alog", "")
 
 
 def _cpuset(spec):
@@ -208,7 +208,7 @@ def _diag(q):
         out["store_mount"] = {"mount": best[1], "fstype": best[2]}
     except (OSError, ValueError, IndexError):
         pass
-    out["variant"] = dict(zip(("cpus", "switch", "mode"), _read_variant()))
+    out["variant"] = dict(zip(("cpus", "switch", "mode", "alog"), _read_variant()))
     out["sqlite_settings"] = {"connection": "one per thread (bars_sqlite._conn, threading.local)",
                               "cache_size_kib": 8192, "mmap_size": 268435456, "busy_timeout_ms": 30000,
                               "sandbox_open": "file:...?mode=ro&immutable=1"}
@@ -608,8 +608,8 @@ def main():
     proc, cur = None, None
     while True:
         workers = (open(CTL).read().strip() or "1")
-        vcpus, vswitch, vmode = _read_variant()
-        want = "%s|%s|%s|%s" % (workers, vcpus, vswitch, vmode)
+        vcpus, vswitch, vmode, valog = _read_variant()
+        want = "%s|%s|%s|%s|%s" % (workers, vcpus, vswitch, vmode, valog)
         if want != cur or proc is None or proc.poll() is not None:
             if proc is not None and proc.poll() is None:
                 proc.send_signal(signal.SIGTERM)
@@ -647,6 +647,8 @@ def main():
                 env["PY_SWITCH_INTERVAL_MS"] = vswitch
             if vmode:
                 env["BARS_API_PIN_MODE"] = vmode
+            if valog:
+                env["BARS_API_ACCESS_LOG_ENABLED"] = "1"     # the log A/B: run 7's access lines back on
             pin = _cpuset(vcpus) if vcpus else None
             SELF["stage"] = "bars-api workers=%s" % workers
             print("[bench] starting bars-api with BARS_API_WORKERS=%s on :%d (cpus=%s switch=%s)"

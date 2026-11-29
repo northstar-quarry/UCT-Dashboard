@@ -535,11 +535,17 @@ def log_ab():
     except Exception as e:  # noqa: BLE001
         emit({"phase": "log_ab", "error": str(e)})
         return
+    _ctl_safe("/bench/variant?cpus=&switch=&mode=&alog=1")       # run 7's access lines on (production: off)
+    _wait_restarted(14)
     for allp in ("1", "0"):
         _ctl_safe("/bench/tee?stdout=%s" % allp)
         c = run_case(280, 16, 120, 15, "edge")
-        emit({"phase": "log_ab", "stdout_all": allp == "1", **{k: c.get(k) for k in _KEEP}})
+        emit({"phase": "log_ab", "access_log": True, "stdout_all": allp == "1", **{k: c.get(k) for k in _KEEP}})
     _ctl_safe("/bench/tee?stdout=0")
+    _ctl_safe("/bench/variant?cpus=&switch=&mode=&alog=")          # production's default: access log off
+    _wait_restarted(14)
+    c = run_case(280, 16, 120, 15, "edge")
+    emit({"phase": "log_ab", "access_log": False, "stdout_all": False, **{k: c.get(k) for k in _KEEP}})
 
 
 def pin_mode_ab():
