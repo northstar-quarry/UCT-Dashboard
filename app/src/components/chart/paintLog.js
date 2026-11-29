@@ -19,9 +19,31 @@ export const PaintMemberContext = createContext(null)
 // right margin included) on every visible-range change, and the member's switch reads it: a new symbol's first paint
 // must already hold the bars that view will show (hooks/useSymbolHandoff `viewNeed`). Kept per identity, weakly.
 const _views = new WeakMap()
+// (2026-11-28) the members that wrote a view, held weakly, so the page's widest view can be read (pageViewNeed)
+const _viewMembers = new Set()
 /** The chart painting under `member` shows `span` bars across (the right margin included). */
 export function noteMemberView(member, span) {
-  if (member && typeof member === 'object' && Number.isFinite(span) && span > 0) _views.set(member, span)
+  if (member && typeof member === 'object' && Number.isFinite(span) && span > 0) {
+    if (!_views.has(member) && typeof WeakRef === 'function') _viewMembers.add(new WeakRef(member))
+    _views.set(member, span)
+  }
+}
+/**
+ * ⭐ (2026-11-28, the zoomed-out tc flip profile: 3 of 13 presses refused 'view-short', the row ahead's hidden chart holding
+ * 1,635-4,201 rows under an 8,799-bar zoomed-out view) THE ROWS THE PAGE'S WIDEST VIEW NEEDS (viewNeed of every member
+ * that wrote a view, at least COVER_ROWS): what the rows ahead must hold for a flip to show them as the front shows its
+ * own (prefetch createNeighborHold `deepen`).
+ */
+/** (tests) forget the members that wrote a view */
+export function __resetPageViewForTests() { _viewMembers.clear() }
+export function pageViewNeed() {
+  let need = COVER_ROWS
+  for (const ref of _viewMembers) {
+    const m = ref.deref()
+    if (!m) { _viewMembers.delete(ref); continue }
+    need = Math.max(need, viewNeed(m))
+  }
+  return need
 }
 /** The logical width the chart painting under `member` last showed, or null (none written yet). */
 export function memberViewSpan(member) {

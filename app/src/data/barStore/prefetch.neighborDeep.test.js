@@ -61,9 +61,28 @@ async function boot(opts = {}) {
   return { ...st, pf, fire, k, seed, timers, NEIGHBOR_DEEP_MS }
 }
 
-beforeEach(() => { try { localStorage.clear() } catch { /* no storage */ } })
+beforeEach(async () => {
+  try { localStorage.clear() } catch { /* no storage */ }
+  ;(await import('../../components/chart/paintLog')).__resetPageViewForTests()
+})
 
 describe('the neighbor hold deepens the next rows once the member rests', () => {
+  it('(2026-11-28) as deep as the widest view on the page: a zoomed-out front (8,799 bars) deepens the rows ahead past the chart own target', async () => {
+    const { noteMemberView, viewNeed } = await import('../../components/chart/paintLog')
+    const member = {}
+    noteMemberView(member, 8799)
+    const need = viewNeed(member)
+    expect(need, 'NON-VACUITY: the view needs more than the chart own target').toBeGreaterThan(HISTORY_PREFETCH_TARGET_BARS)
+    const t = await boot()
+    t.seed('AAA'); t.seed('BBB')
+    const hold = t.pf.createNeighborHold()
+    hold.set(['AAA', 'BBB'], '5', { deep: ['AAA'] })
+    await t.fire()
+    const asked = t.scrolls.filter(([key]) => key === t.k('AAA')).length
+    expect(asked).toBe(Math.ceil((need - 470) / HISTORY_WINDOW_BARS))
+    expect(t.snaps.get(t.k('AAA')).depth).toBeGreaterThanOrEqual(need)
+    expect(member).toBeTruthy()   // (held until here: the page's view is this member's)
+  })
   it('asks the chart\'s own windows for each deep row, in order, at grid rank, up to its target', async () => {
     const t = await boot()
     t.seed('AAA'); t.seed('BBB'); t.seed('CCC')
