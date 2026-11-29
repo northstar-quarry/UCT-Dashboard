@@ -8,6 +8,11 @@
 //   L3 the next text aborts a load still running for the previous text's linked key (its signal), and that key stays due
 //   L4 at most LINKED_LAKE_MAX linked lake loads a text (the byte budget)
 //   L5 a load joined by another caller (already running) never carries the typed warm's signal into it
+//   L6 (review of #3254) typed start -> an AWAITED caller joins -> the typed text moves on: the awaited caller still gets
+//      the join (the typed signal no longer aborts a load someone waits on)
+//   L7 typed start -> aborted -> a later awaited caller starts a NEW load at once and gets the join
+//   L8 (review of #3254) no typed join lands within TYPED_JOIN_QUIET_MS of a keystroke (a text input); an awaited caller
+//      takes it at once
 // Through the real store and facade, against the fake bars server and a fake lake.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
@@ -29,7 +34,7 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); localStorage.removeItem('barspack.version'); localStorage.removeItem('uct.barsHistory.enabled') })
 
 // the lake: every intraday key's deep rows on the fake server's own grid and prices (so they join), after `ms`
-function lakeOf({ ms = 0 } = {}) {
+function lakeOf({ ms = 0, deaf = false } = {}) {
   const calls = []
   const olderBars = vi.fn((key, beforeT, opts = {}) => {
     calls.push({ key, signal: opts.signal || null })
@@ -40,7 +45,8 @@ function lakeOf({ ms = 0 } = {}) {
       const done = () => resolve({ bars: out })
       if (!ms) return done()
       const id = setTimeout(done, ms)
-      opts.signal?.addEventListener?.('abort', () => { clearTimeout(id); reject(new Error('aborted')) }, { once: true })
+      // (`deaf`: a request that does not stop at once on abort, as a fetch already on the wire can linger)
+      if (!deaf) opts.signal?.addEventListener?.('abort', () => { clearTimeout(id); reject(new Error('aborted')) }, { once: true })
     })
   })
   return { olderBars, prime: vi.fn(), hasSymbol: vi.fn(async () => true), calls }
@@ -51,13 +57,14 @@ async function boot({ lake }) {
   const server = installFakeBarsServer()
   const { createBarStore } = await import('./index')
   const { createPrefetch, LINKED_LAKE_MAX } = await import('./prefetch')
+  const { TYPED_JOIN_QUIET_MS } = await import('./network')
   const { keyOf } = await import('./types')
   const store = createBarStore({
     stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(),
     isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(), history: lake,
   })
   const pf = createPrefetch({ store, tickerMeta: () => {} })
-  return { server, store, pf, LINKED_LAKE_MAX, k: (sym, tf) => keyOf({ sym, tf }) }
+  return { server, store, pf, LINKED_LAKE_MAX, TYPED_JOIN_QUIET_MS, k: (sym, tf) => keyOf({ sym, tf }) }
 }
 const tick = (ms) => vi.advanceTimersByTimeAsync(ms)
 // hold `keys` answered and current, with their lake depth still due (as a list's warm leaves them)
@@ -138,5 +145,60 @@ describe('a typed ticker\'s linked intraday keys get their lake depth before Ent
     await expect(theirs).resolves.toBe('join')                      // the running load finished regardless
     expect(lake.calls.filter((c) => c.key === k30).length).toBe(1)
     expect(w.store.lakePending(k30)).toBe(false)
+  })
+
+  it('L6 typed start, an awaited caller joins, the text moves on: the awaited caller still gets the join', async () => {
+    const lake = lakeOf({ ms: 300 })
+    const w = await boot({ lake })
+    const k30 = w.k('REAL', '30')
+    await holdAnswered(w, [w.k('REAL', 'D'), k30, w.k('OTHR', 'D')])
+    w.pf.warmTypedSymbol('REAL', 'D', { alsoTfs: ['30'] })        // the typed load starts (with its signal)
+    await tick(20)
+    const awaited = w.store.lakeSeed(k30, { awaited: true })        // the press's handoff waits on it
+    w.pf.warmTypedSymbol('OTHR', 'D', { alsoTfs: ['30'] })          // the typed signal aborts
+    await tick(400)
+    await expect(awaited).resolves.toBe('join')
+    expect(w.store.lakePending(k30)).toBe(false)
+    expect(lake.calls.filter((c) => c.key === k30).length).toBe(1) // the one shared load, not restarted
+  })
+
+  it('L7 a typed load already aborted is not joined: an awaited caller starts its own at once and gets the join', async () => {
+    const lake = lakeOf({ ms: 300, deaf: true })                  // the aborted load is still in flight when the press joins
+    const w = await boot({ lake })
+    const k30 = w.k('REAL', '30')
+    await holdAnswered(w, [w.k('REAL', 'D'), k30, w.k('OTHR', 'D')])
+    w.pf.warmTypedSymbol('REAL', 'D', { alsoTfs: ['30'] })
+    await tick(20)
+    w.pf.warmTypedSymbol('OTHR', 'D', { alsoTfs: ['30'] })          // aborted before anyone joined
+    await tick(5)
+    const awaited = w.store.lakeSeed(k30, { awaited: true })
+    await tick(400)
+    await expect(awaited).resolves.toBe('join')
+    expect(w.store.lakePending(k30)).toBe(false)
+    expect(lake.calls.filter((c) => c.key === k30).length).toBe(2)  // its own load, not the aborted one
+  })
+
+  it('L8 no typed join lands within TYPED_JOIN_QUIET_MS of a keystroke; an awaited caller takes it at once', async () => {
+    const lake = lakeOf()
+    const w = await boot({ lake })
+    const k30 = w.k('REAL', '30')
+    await holdAnswered(w, [w.k('REAL', 'D'), k30])
+    const key = () => window.dispatchEvent(new Event('input'))
+    key()                                                           // the member is typing
+    w.pf.warmTypedSymbol('REAL', 'D', { alsoTfs: ['30'] })
+    await tick(120); key()                                          // ...and types on
+    await tick(w.TYPED_JOIN_QUIET_MS - 20)
+    expect(w.store.lakePending(k30)).toBe(true)                     // loaded, decoded: not joined while typing
+    await tick(60)
+    expect(w.store.lakePending(k30)).toBe(false)                    // joined once the input was quiet
+    // an awaited caller (the press) does not wait for quiet
+    const k5 = w.k('REAL', '5')
+    await holdAnswered(w, [k5])
+    key()
+    w.pf.warmTypedSymbol('REAL', 'D', { alsoTfs: ['5'] })
+    await tick(5)
+    const awaited = w.store.lakeSeed(k5, { awaited: true })
+    await tick(20)
+    await expect(awaited).resolves.toBe('join')
   })
 })
