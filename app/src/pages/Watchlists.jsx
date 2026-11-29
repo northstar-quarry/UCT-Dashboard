@@ -278,6 +278,7 @@ const PERF_COLS = [['1d', '1D'], ['1w', '1W'], ['1m', '1M'], ['3m', '3M'], ['ytd
 // hydrated once when prefs load, written on every change, unknown keys dropped on
 // read so a stale blob can never render a column that no longer exists.
 const WATCHLIST_PERF_COLS_KEY = 'watchlist_perf_cols'
+const WATCHLISTS_PREF_KEYS = [WATCHLIST_SETTINGS_KEY, WATCHLIST_PERF_COLS_KEY]
 const PERF_KEYS = new Set(PERF_COLS.map(([k]) => k))
 
 // The SAME chart the /charts workspace renders — identity row, session toggle,
@@ -1153,7 +1154,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const markActiveWidget = () => { if (activeRef && widgetKey) activeRef.current = widgetKey }
 
   // ── Watchlist appearance settings (⚙ panel) ────────────────────────────────
-  const { prefs, setPref, loading: prefsLoading } = usePreferences()
+  // (2026-11-28) a KEYED preferences reader: it re-renders only when one of these keys changes (usePreferences.js)
+  const { prefs, setPref, loading: prefsLoading } = usePreferences(true, { keys: WATCHLISTS_PREF_KEYS })
   // In the /charts workspace, each watchlist WIDGET owns its own appearance
   // settings (passed as settingsOverride + onSettingsPersist), so changing one
   // widget's canvas/colors never touches another. Absent (the standalone page)

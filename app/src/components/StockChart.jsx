@@ -34,6 +34,8 @@ function applyRenderWindow(chart, rw) {
 }
 import { createChart, createSeriesMarkers, CandlestickSeries, BarSeries, HistogramSeries, LineSeries, AreaSeries, BaselineSeries, ColorType, LineType, LineStyle } from 'lightweight-charts'
 import usePreferences from '../hooks/usePreferences'
+// every preference key StockChart's render reads (prefs.<key>): a key read and not listed renders as its default
+export const STOCKCHART_PREF_KEYS = ['chart_settings', 'default_chart_tf', 'theme']
 import {
   mergeChartSettings, mergeSettingsOverride,
   // The fixture tombstone: a moving average / volume pane the member REMOVED.
@@ -4393,7 +4395,8 @@ function StockChartBody({
   const layerPaint = useContext(LayerPaintContext)
   const ownNoticeScope = useId()
   const binderNoticeScope = typeof noticeScope === 'string' && noticeScope ? noticeScope : ownNoticeScope
-  const { prefs, setPref, loading: prefsLoading } = usePreferences()
+  // (2026-11-28) a KEYED preferences reader: it re-renders only when one of these keys changes (usePreferences.js)
+  const { prefs, setPref, loading: prefsLoading } = usePreferences(true, { keys: STOCKCHART_PREF_KEYS })
   // ═══ ECONOMIC PRIMARY CHART ═════════════════════════════════════════════
   // ⭐ `ECON:<SYMBOL>` is not an instrument: no bars, no OHLC, no quote, no feed.
   // Its host rows are the series' own timeline (`useEconomicPrimary`, via the
