@@ -18055,6 +18055,26 @@
     "SSRM",
     "BELFA"
    ]
+  },
+  {
+   "id": "cloud/46275860847-1/ACT-open-m1",
+   "at": "2026-11-29T15:05:28+00:00",
+   "source": "cloud",
+   "tickers": [
+    "EFTY",
+    "PLSM",
+    "BMRA",
+    "SILC",
+    "ASPE",
+    "RCON",
+    "BNR",
+    "BHFAN",
+    "TAOP",
+    "NMFCZ",
+    "MTVA",
+    "GOOGM",
+    "SECZ"
+   ]
   }
  ]
 }
