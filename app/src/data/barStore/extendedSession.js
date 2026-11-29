@@ -15,7 +15,7 @@
 // the breadth registry has loaded (`breadthRecord`). ⚠️ BEFORE the registry loads a breadth series is judged by name
 // like an equity, so a breadth row outside 04:00-20:00 ET (none exists today: breadth intraday runs inside the regular
 // session) would be dropped from that load; the next load after the registry arrives keeps it.
-import { etDateOf, etMinuteOfDay } from '../../components/chart/barTime'
+import { etDateOf, etOffsetSec } from '../../components/chart/barTime'
 import { closeTime } from '../../lib/marketClock/sessionCalendar.js'
 import { breadthRecord } from '../../hooks/useBreadthSymbols'
 
@@ -39,23 +39,32 @@ export function sessionClampApplies(sym) {
   return true
 }
 
-// UTC hour index -> inside the session. Every session boundary (04:00, 17:00, 20:00 ET) is a whole ET hour and ET's
-// offset is a whole number of hours, so a UTC hour is wholly in or wholly out: one calendar read per hour, ever.
-const _hours = new Map()
+// ⭐ (2026-11-29, F7: profile run 46281086703, a cold deep ingest: 43-80 ms in `ingestRows`) ONE ET DAY'S WINDOW, KEPT.
+// "Inside" was read per UTC hour (`close !== null && etMinuteOfDay(hourStart) >= 240 && hourStart < close + 4 h`, one
+// Map entry per hour, a Date, an ISO date and a close per new hour). Every session boundary (04:00 ET, close + 4 h) is a
+// whole ET hour, so for one ET date it is exactly `_wOpen <= sec < _wEnd`, every second, and a series walks its bars in
+// time order: each bar after a day's first pays two compares. Railed to the second against the per-hour read
+// (extendedSession.window.test.js).
+// A DST change needs no case of its own: US changes happen at 02:00 ET on a Sunday, a day with no session, so a window
+// built across one answers "out" for every second of it, as the per-hour read does (railed second by minute on both
+// 2026 changes, extendedSession.window.test.js).
+let _wLo = NaN, _wHi = NaN, _wOpen = NaN, _wEnd = NaN
+function _keepWindow(s) {
+  const e = etOffsetSec(s)
+  const lo = Math.floor((s + e) / 86400) * 86400 - e   // the ET date's midnight, as a unix second
+  const close = closeTime(etDateOf(lo))              // null on a weekend or an exchange holiday (server: close_time)
+  _wOpen = lo + 4 * 3600                              // (a closed day: `_wEnd` is -Infinity, nothing is inside)
+  _wEnd = close === null ? -Infinity : close.getTime() / 1000 + 4 * 3600
+  _wLo = lo; _wHi = lo + 86400
+}
 
 /** Does unix second `sec` lie inside its ET trading day's extended session? (mirror of `extended_session.inside`) */
 export function inExtendedSession(sec) {
-  const h = Math.floor(Number(sec) / 3600)
-  if (!Number.isFinite(h)) return true
-  let v = _hours.get(h)
-  if (v === undefined) {
-    const start = h * 3600
-    const close = closeTime(etDateOf(start))          // null on a weekend or an exchange holiday (server: close_time)
-    v = close !== null && etMinuteOfDay(start) >= 240 && start < close.getTime() / 1000 + 4 * 3600
-    if (_hours.size > 400000) _hours.clear()
-    _hours.set(h, v)
-  }
-  return v
+  const n = Number(sec)
+  if (n >= _wLo && n < _wHi) return n >= _wOpen && n < _wEnd
+  if (!Number.isFinite(n)) return true
+  _keepWindow(Math.floor(n))                          // always holds `n`: [the ET date's midnight, + 24 h)
+  return n >= _wOpen && n < _wEnd
 }
 
 /** `rows` ({t: unix seconds, ...}) without the ones outside the session, for a name the session governs. The SAME

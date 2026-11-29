@@ -75,6 +75,9 @@ const CONSUMERS = [
   { file: 'components/chart/pane/useChartSurfaceSettings.js', list: 'OWN_SURFACE_PREF_KEYS', ident: 'prefs', must: ['chart_settings', 'charts_workspace_layout'] },
   { file: 'pages/charts/widgets/ChartWidget.jsx', list: 'CHART_WIDGET_PREF_KEYS', ident: 'uctPrefs', must: ['chart_templates'] },
   { file: 'pages/Watchlists.jsx', list: 'WATCHLISTS_PREF_KEYS', ident: 'prefs', mustBracket: ['WATCHLIST_SETTINGS_KEY', 'WATCHLIST_PERF_COLS_KEY'] },
+  // (2026-11-29) mounted in every chart: keyed, so the /charts group-symbol save re-renders no chart body
+  { file: 'components/chart/useIndicatorTours.js', list: 'TOURS_PREF_KEYS', ident: 'prefs', mustBracket: ['INDICATOR_TOURS_PREF'] },
+  { file: 'components/chart/ChartSettingsModal.jsx', list: 'CHART_SETTINGS_MODAL_PREF_KEYS', ident: 'prefs', mustBracket: ['CHART_TEMPLATES_KEY'] },
 ]
 
 describe('keyed preference readers account for every use of their prefs object', () => {

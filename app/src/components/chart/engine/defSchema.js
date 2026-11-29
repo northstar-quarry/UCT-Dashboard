@@ -1272,6 +1272,59 @@ function validateMetaLearn(learn, errors) {
   })
 }
 
+// ─── `meta.expectations` (H5 expected-signal tests, 2026-11-29) ──────────────
+//
+// The member's own test cases: bars where a signal output SHOULD fire and bars where it should NOT,
+// re-checked on every edit (`builder/inspect/expectations.js`). Each mark is keyed to the bar's own
+// time, the symbol and the timeframe, never a bar index: an index moves the day a new bar lands.
+// Behavioural (they hold a save back until the member saves anyway), so checked, closed set.
+// ⛔ An EMPTY list is refused: a definition with no marks declares no `meta.expectations`, so every
+// document without marks stays byte-identical to the one written before H5.
+
+/** The closed set of fields a `meta.expectations[]` mark may carry. */
+export const META_EXPECTATION_FIELDS = Object.freeze(['t', 'symbol', 'tf', 'output', 'expect'])
+/** How many marks one definition may carry. */
+export const META_EXPECTATIONS_MAX = 200
+
+function validateMetaExpectations(marks, errors) {
+  if (!Array.isArray(marks)) {
+    errors.push(`meta.expectations: expected an array of marks [{t, symbol, tf, output, expect}], got ${fmt(marks)}`)
+    return
+  }
+  if (marks.length === 0) {
+    errors.push('meta.expectations: expected at least one mark — a definition with no marks declares no meta.expectations')
+    return
+  }
+  if (marks.length > META_EXPECTATIONS_MAX) {
+    errors.push(`meta.expectations: ${marks.length} marks — at most ${META_EXPECTATIONS_MAX}`)
+    return
+  }
+  const seen = new Set()
+  marks.forEach((m, i) => {
+    const path = `meta.expectations[${i}]`
+    if (!isPlainObject(m)) {
+      errors.push(`${path}: expected an object {t, symbol, tf, output, expect}, got ${fmt(m)}`)
+      return
+    }
+    for (const k of Object.keys(m)) {
+      if (!META_EXPECTATION_FIELDS.includes(k)) {
+        errors.push(`${path}.${k}: unknown mark field — expected one of: ${list(META_EXPECTATION_FIELDS)}`)
+      }
+    }
+    const tOk = isNonEmptyString(m.t) || (typeof m.t === 'number' && Number.isFinite(m.t))
+    if (!tOk) errors.push(`${path}.t: required — the bar's own time (an ISO date string or a unix time), got ${fmt(m.t)}`)
+    if (!isNonEmptyString(m.symbol)) errors.push(`${path}.symbol: required non-empty string, got ${fmt(m.symbol)}`)
+    if (typeof m.tf !== 'string' || !isValidTf(m.tf)) errors.push(`${path}.tf: expected a timeframe code such as "D", got ${fmt(m.tf)}`)
+    if (!isNonEmptyString(m.output)) errors.push(`${path}.output: required non-empty string (the output's key), got ${fmt(m.output)}`)
+    if (typeof m.expect !== 'boolean') errors.push(`${path}.expect: expected true (should fire) or false (should not), got ${fmt(m.expect)}`)
+    if (tOk && isNonEmptyString(m.symbol) && isNonEmptyString(m.output)) {
+      const key = `${m.symbol}|${m.tf}|${String(m.t)}|${m.output}`
+      if (seen.has(key)) errors.push(`${path}: a second mark on the same bar, symbol, timeframe and output`)
+      seen.add(key)
+    }
+  })
+}
+
 // ─── `meta.tour` and `meta.searchHint` (UCT RS Phase 4, unit 4-03) ───────────
 //
 // Definition-level onboarding, read by the indicator library and its host. The
@@ -1632,6 +1685,10 @@ function validateMeta(meta, def, errors) {
   // an unknown key renders no link (`learnHref` → null), never a broken one.
   if (meta.learn !== undefined && meta.learn !== null) {
     validateMetaLearn(meta.learn, errors)
+  }
+  // ⭐ H5 — the member's expected-signal marks (`validateMetaExpectations`). Absent is the default.
+  if (meta.expectations !== undefined) {
+    validateMetaExpectations(meta.expectations, errors)
   }
   // `tour` and `searchHint` (Phase 4, unit 4-03): first-add onboarding cards and
   // the library's exact-query disambiguation row. Behavioural, so checked —

@@ -16,7 +16,7 @@
 // ⛔ ONE ADDITION, INERT ON THE CHART: `ctx.workSink` reaches every `interpret` here as
 // `opts.workSink`, where the evaluator counts its node evaluations (`interpret.js::evalNode`).
 // No chart sets it, so the chart's `interpret` options are the ones they were.
-import { interpret, listingSeedIsUnpinned, SERIES_EVENT_RECORD, SERIES_UNKNOWN_BEFORE_FIRST } from './ast/interpret'
+import { interpret, listingSeedIsUnpinned, SERIES_EVENT_RECORD, SERIES_UNKNOWN_BEFORE_FIRST, SERIES_FRESHNESS, isoDay } from './ast/interpret'
 import { ENGINE_ERROR, isRefusal } from './ast/parse'
 import { foldBound, bindConstsFor } from './ast/bind'
 import { boundDocument, boundAtInputs, armRefusalOfTree } from './knobBind.js'
@@ -436,7 +436,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
       }
     }
     refuseColourReaders(def, out, errors)
-    return withWithheldBars(withLowerTf(withChartClock(withOtherSymbols(withColumnErrors(out, errors), other), clock), lower), withheldBars)
+    return withWithheldBars(withLowerTf(withChartClock(withOtherSymbols(withColumnErrors(out, errors), other, bars), clock), lower), withheldBars)
   }
   if (keys.length !== 1) {
     throw new Error(
@@ -466,7 +466,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
   if (soleArmWhy) return withColumnErrors({}, { [keys[0]]: soleArmWhy })
   // ⭐⭐ ENGINE 55 — the single tree's settled other-symbol refusal, by name.
   const soleSymWhy = otherSymbolRefusalOfTree(def.compute.ast, other)
-  if (soleSymWhy) return withOtherSymbols(withColumnErrors({}, { [keys[0]]: soleSymWhy }), other)
+  if (soleSymWhy) return withOtherSymbols(withColumnErrors({}, { [keys[0]]: soleSymWhy }), other, bars)
   const clock = { [keys[0]]: new Map() }
   const soleWithheld = { [keys[0]]: new Map() }
   const sole = interpret(bound(def.compute.ast), bars, inputs, def.compute.budget,
@@ -490,7 +490,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
       ...(lower ? { lowerTf: lower.supply } : {}), ...dailyFramesOf(ctx),
       ...workSinkOf(ctx), chartClockSink: new Map() }))
   if (soleRunsWhy) return withColumnErrors({}, { [keys[0]]: { guard: BLOCK_RUNS_GUARD, message: soleRunsWhy } })
-  return withWithheldBars(withLowerTf(withChartClock(withOtherSymbols({ [keys[0]]: sole }, other), clock), lower), soleWithheld)
+  return withWithheldBars(withLowerTf(withChartClock(withOtherSymbols({ [keys[0]]: sole }, other, bars), clock), lower), soleWithheld)
 }
 
 /** ⭐⭐ C41 — the lower-timeframe codes THIS binding may read
@@ -546,12 +546,14 @@ export function otherSymbolsFor(def, ctx) {
  *  for the same reason `__columnErrors` is (a visible key is a phantom plot). */
 const OTHER_SYMBOLS = '__otherSymbols'
 
-function withOtherSymbols(out, other) {
+function withOtherSymbols(out, other, bars = null) {
   if (other) {
     const events = eventRecordsOf(other.symbols)
     const beforeHeld = beforeHeldOf(other.symbols)
+    const freshness = freshnessRecordsOf(other.symbols, bars)
     Object.defineProperty(out, OTHER_SYMBOLS, {
       value: Object.freeze({ served: other.served, refused: other.refused, ...(events.length ? { events } : {}),
+        ...(freshness.length ? { freshness } : {}),
         ...(beforeHeld.length ? { beforeHeld } : {}) }),
       enumerable: false,
     })
@@ -575,6 +577,25 @@ function eventRecordsOf(symbols) {
           unknown: r.unknown ? { why: r.unknown.why, day: r.unknown.day } : null } : {}),
         // ⭐⭐ T4 B2 — a breadth spelling's record: its per-bar code and what the strip names it by
         ...(typeof r.code === 'string' ? { code: r.code, spelling: r.spelling || null, exchange: r.exchange || null } : {}) })
+    }
+  }
+  return out
+}
+
+/** ⭐⭐ H10 (2026-11-29) — each served UCT data series' freshness record (`SERIES_FRESHNESS`: `{ticker, family, words,
+ *  lastUpdated, historyBegins, nextDue, lateFrom}`) as PLAIN DATA, so it rides the record across the host worker's
+ *  `postMessage` and the strip says when each read last updated and where its history begins, and why a late bar is
+ *  withheld (`nativeRegistry.externalReadNotices`). ⛔ Not frozen per entry (a worker's answer is a structured clone). */
+function freshnessRecordsOf(symbols, bars = null) {
+  const out = []
+  // `late`: the chart holds a bar on or after the record's `lateFrom` (the strip says why those bars are withheld)
+  const newest = Array.isArray(bars) && bars.length && bars[bars.length - 1] ? isoDay(bars[bars.length - 1].t) : null
+  for (const series of Object.values(symbols || {})) {
+    const r = Array.isArray(series) ? series[SERIES_FRESHNESS] : null
+    if (r && typeof r === 'object') {
+      out.push({ ticker: r.ticker, family: r.family || null, words: r.words || null, rule: r.rule || null,
+        lastUpdated: r.lastUpdated, historyBegins: r.historyBegins || null, nextDue: r.nextDue || null, lateFrom: r.lateFrom,
+        late: newest !== null && typeof r.lateFrom === 'string' && newest >= r.lateFrom })
     }
   }
   return out

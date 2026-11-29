@@ -2,6 +2,8 @@ import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import useRealtimeBarPrices, { pickFreshPrice } from '../../../hooks/useRealtimeBarPrices'
 import { useWorkspace } from '../WorkspaceContext'
 import styles from '../ChartsWorkspace.module.css'
+import FixedFigures from './FixedFigures'
+import { stickyShape } from './fixedFiguresShape'
 
 /**
  * Live day gain ($ + %) shown big beside the ticker, split into TWO readouts:
@@ -83,23 +85,34 @@ export default function ChartDayGain({ sym, upOverride = null, downOverride = nu
 
   const hasReg = regAbs != null && regPct != null
   const hasExt = extAbs != null && extPct != null
+  // ⛔ (2026-11-29, rig 46313061437) NO room is reserved before the first quote: an empty reserved readout on a chart whose
+  // quote never came made the one-row header take a ladder step after the paint (the timeframe strip moved -104 px, on
+  // B only). Nothing before the quote, as before; once it is in, its width is reserved and sticky.
   if (!hasReg && !hasExt) return null
 
   const regUp = (regPct ?? 0) >= 0
   const extUp = (extPct ?? 0) >= 0
+  // ⭐ (2026-11-29, zero shifts) THE REGULAR NUMBER'S WIDTH IS RESERVED. Tabular figures alone keep a digit's width, not the
+  // readout's: a sign flip, a wider magnitude, or the quote ARRIVING after the paint moved everything after it in the row
+  // (the timeframe strip, the stats: rig 46308953737). So the readout always lays out at least as wide as its widest
+  // like-shaped value (`fixedFigures`: '+', every digit 0, at least two integer digits), sticky per symbol.
+  const regText = (a, p, up) => (splitPct
+    ? <>{up ? '+' : ''}{a}<span data-dg-pct=""> <span data-dg-paren="">(</span>{up ? '+' : ''}{p}%<span data-dg-paren="">)</span></span></>
+    : <>{up ? '+' : ''}{a} ({up ? '+' : ''}{p}%)</>)
+  const regSizer = regText(stickyShape(`${sym}|abs`, hasReg ? regAbs : 0), stickyShape(`${sym}|pct`, hasReg ? regPct : 0), true)
   return (
     <span className={styles.chartDayGainWrap}>
       {hasReg && (
         <span className={styles.chartDayGain} data-day-gain={regUp ? 'up' : 'down'} style={{ color: regUp ? upColor : downColor }}>
-          {splitPct
-            ? <>{regUp ? '+' : ''}{regAbs.toFixed(2)}<span data-dg-pct=""> <span data-dg-paren="">(</span>{regUp ? '+' : ''}{regPct.toFixed(2)}%<span data-dg-paren="">)</span></span></>
-            : <>{regUp ? '+' : ''}{regAbs.toFixed(2)} ({regUp ? '+' : ''}{regPct.toFixed(2)}%)</>}
+          <FixedFigures sizer={regSizer}>{regText(regAbs.toFixed(2), regPct.toFixed(2), regUp)}</FixedFigures>
         </span>
       )}
       {hasExt && (
         <span className={styles.chartDayGainExt} data-day-gain={extUp ? 'up' : 'down'} style={{ color: extUp ? upColor : downColor }}>
           <span className={styles.chartDayGainExtLabel}>{extLabel}</span>
-          {extUp ? '+' : ''}{extAbs.toFixed(2)} ({extUp ? '+' : ''}{extPct.toFixed(2)}%)
+          <FixedFigures sizer={<>+{stickyShape(`${sym}|extAbs`, extAbs)} (+{stickyShape(`${sym}|extPct`, extPct)}%)</>}>
+            {extUp ? '+' : ''}{extAbs.toFixed(2)} ({extUp ? '+' : ''}{extPct.toFixed(2)}%)
+          </FixedFigures>
         </span>
       )}
     </span>

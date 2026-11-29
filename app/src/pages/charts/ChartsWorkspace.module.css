@@ -621,6 +621,11 @@
   margin: 0;
   flex-shrink: 0;   /* see .chartDayGainWrap — overflow, don't squeeze */
 }
+/* (2026-11-29, zero shifts) a live number in its reserved width (widgets/FixedFigures.jsx): the shown figures and the
+   hidden widest-shape sizer share one grid cell, so a tick never changes the readout's width */
+.fixedFigures { display: inline-grid; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fixedFigures > * { grid-area: 1 / 1; display: inline-flex; align-items: center; white-space: nowrap; }
+.fixedFiguresSizer { visibility: hidden; pointer-events: none; user-select: none; }
 /* Extended-hours (pre/post-market) change — shaded pill beside the regular number,
    neutral background so it reads on both light and dark canvases. */
 .chartDayGainExt {
@@ -1246,12 +1251,12 @@
   background: var(--pg-bg-elevated);
   border-color: var(--pg-border);
 }
-/* The chart widget's drag bar (grip, link dot, widget tabs, window buttons), named by
-   `:has()` so it follows the ACTIVE tab: a slot showing its watchlist tab keeps the
-   workspace look. Its own rule, because a browser without `:has()` (the floor is Chrome
-   and Firefox 100) drops a whole selector list over one selector it cannot parse, and
-   the three rows above must not go with it. It carries the tokens its children read. */
-:global([data-theme='light']) [data-charts-theme='default'] .widget:has(.chartWidget) > .widgetHeader {
+/* The chart widget's drag bar (grip, link dot, widget tabs, window buttons). It follows the ACTIVE tab: a slot showing
+   its watchlist tab keeps the workspace look. ⛔ (2026-11-29, typed press trace: a 246 ms forced style recalc) NAMED BY
+   A CLASS THE HOST SETS (WidgetHost `.widgetHasChart`: its active tab is a mounted chart), never by `:has(.chartWidget)`:
+   a `:has()` over the whole widget subtree is re-searched on every restyle of an ancestor. It carries the tokens its
+   children read. */
+:global([data-theme='light']) [data-charts-theme='default'] .widget.widgetHasChart > .widgetHeader {
   --bg-elevated: var(--pg-bg-elevated);
   --bg-hover: var(--pg-bg-hover);
   --border: var(--pg-border);
@@ -2166,8 +2171,9 @@
   border-left: 1px solid var(--widget-divider, var(--border, #2a2c31));
   background: transparent;
 }
-/* One row → the hairline moves under the title row itself. */
-.widgetIntegrated .chartHeaderTop:has(> .tfBar) {
+/* One row → the hairline moves under the title row itself. (ChartIdentityRow `.chartHeaderTopOneRow`: the timeframe
+   bar is its middle slot; a class, never `:has(> .tfBar)`.) */
+.widgetIntegrated .chartHeaderTop.chartHeaderTopOneRow {
   height: 40px;
   min-height: 40px;
   border-bottom: 1px solid var(--widget-divider, var(--border, #2a2c31));
@@ -2474,11 +2480,13 @@
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 26px rgba(0, 0, 0, 0.28);
 }
 :global([data-theme='light']) .widgetUct { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.08); }
-:global(.react-grid-item):has(.widgetUct) .rzCorner::after,
-:global(.react-grid-item:hover):has(.widgetUct) .rzCorner::after { border-color: transparent; }
-:global(.react-grid-item):has(.widgetUct) .rzCorner:hover::after { border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
-:global(.react-grid-item.react-draggable-dragging):has(.widgetUct)::after { border-radius: 10px; }
-:global(.react-grid-item):has(.widgetUct) .rzPlaceholder { border-radius: 10px; }
+/* (2026-11-29) the grid item of a UCT-framed widget carries `data-uct-frame` (WidgetHost sets it on its grid item), never
+   `:has(.widgetUct)`: a `:has()` over the widget's whole subtree is re-searched on every restyle of the grid item */
+:global(.react-grid-item[data-uct-frame]) .rzCorner::after,
+:global(.react-grid-item[data-uct-frame]:hover) .rzCorner::after { border-color: transparent; }
+:global(.react-grid-item[data-uct-frame]) .rzCorner:hover::after { border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
+:global(.react-grid-item.react-draggable-dragging[data-uct-frame])::after { border-radius: 10px; }
+:global(.react-grid-item[data-uct-frame]) .rzPlaceholder { border-radius: 10px; }
 /* Merged board (owner 11-14): the same UCT widgets tiled flush into one surface: no
    gaps, no rounded cards, no shadows; one hairline seam (right + bottom, as
    .widgetMerged) between neighbours, the outer top/left/bottom from .workspaceBodyMerged. */
@@ -2490,8 +2498,8 @@
   box-shadow: none;
 }
 :global([data-theme='light']) .widgetUct.widgetMerged { box-shadow: none; }
-:global(.react-grid-item.react-draggable-dragging):has(.widgetMerged)::after,
-:global(.react-grid-item):has(.widgetMerged) .rzPlaceholder { border-radius: 0; }
+:global(.react-grid-item.react-draggable-dragging[data-uct-merged])::after,
+:global(.react-grid-item[data-uct-merged]) .rzPlaceholder { border-radius: 0; }
 
 .uctHeader {
   /* --uct-head-bg = the colour the widget's body paints (WidgetHost / uctSurface.js). */

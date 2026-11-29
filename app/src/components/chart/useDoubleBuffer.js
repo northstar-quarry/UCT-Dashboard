@@ -27,7 +27,7 @@
 // (its handle is no layer), the store off, the touch tier: never double-buffered (`eligible` false), one pane as before.
 
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { createBoardVisibility, flushCurrentNow, hasPendingCurrent } from './boardVisibility'
+import { createBoardVisibility, flushCurrentNow, hasPendingCurrent, runSyncPass, whenInputQuiet } from './boardVisibility'
 import { flushSync } from 'react-dom'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars } from '../../data/barStore/adapter'
@@ -363,7 +363,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       run: (s) => {
         const shadow = handles[shadowOf(s)]
         let ran = 0
-        flushSync(() => { ran = flushCurrentNow(shadow) })
+        // (review of #3141) a synchronous pass: the hidden chart applies every series and reports inside it, never split
+        runSyncPass(() => flushSync(() => { ran = flushCurrentNow(shadow) }))
         const after = ran > 0 ? ask(s) : null
         noteFreshen(ran > 0, !!(after && after.flip))
         return ran > 0
@@ -589,7 +590,13 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     const schedule = () => {
       if (!alive) return
       if (pending) pending()
-      pending = afterPaint(() => { pending = null; requestRetarget(owner, run) })
+      // ⭐ (2026-11-29) ...and once the page is input-quiet (boardVisibility.whenInputQuiet): the hidden layer's first pass of
+      // the row ahead is one long task, never started in front of a press made 60-220 ms after this one
+      let quiet = null
+      const painted = afterPaint(() => {
+        quiet = whenInputQuiet(() => { pending = null; requestRetarget(owner, run) }, { sync: true })
+      })
+      pending = () => { painted(); if (quiet) quiet() }
     }
     retargetKickRef.current = schedule
     if (!firstRetargetRef.current && !reportsRef.current[bufRef.current.front]) waitFrontRef.current = schedule

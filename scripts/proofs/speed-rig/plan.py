@@ -11,7 +11,7 @@ every stocks, test using different ones each time to make sure they are cold"), 
   (f) memory after 50 arrows over a fresh 51-ticker list
 45 passes, 475 tickers (37 + the 4 timeframe-change passes, lane C, + the 2 re-open passes, + the kept-board arrows pass, + the zoomed-out fast-repeat arrows pass). Every pass gets its OWN tickers from the shared ledger (ledger.py), recorded there BEFORE
 the sweep starts: no ticker is shared between two passes of a sweep, nor between two sweeps (or a sweep and a PC run)
-inside the REUSE WINDOW (REUSE_AFTER_DAYS, 14 by default, 2026-11-28): never-used tickers are handed out first, then
+inside the REUSE WINDOW (REUSE_AFTER_DAYS, 2 by default since 2026-11-29; 14 before): never-used tickers are handed out first, then
 names whose last run is older than the window. A reused name is cold on the CLIENT (every pass's browser profile is
 fresh) but maybe not on the server, so each pass names its reused tickers (--reused, the ledger run's `reused`) and
 grade.py grades them apart from the never-used ones.
@@ -36,6 +36,7 @@ Writes <out>/plan.json and <out>/matrix.json, and (in Actions) the step outputs 
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import os
 import random
@@ -93,6 +94,10 @@ def passes() -> list[dict]:
     for name, extra in (("def", []), ("zo", ["--zoom-out-max=1"]), ("date", ["--go-to-date=6/14/2016"]), ("nolist", ["--tf-nolist=1"])):
         add(f"COV-tf-{name}", ["--tf=D", "--pattern=tf", "--tf-syms=3", "--dwell=2500", *extra, *J], 4, 0, "tf", f"tf-{name}", "date" if name == "date" else ("zo" if name == "zo" else "def"))
     add("COV-MEM50", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=50", "--dwell=1000", "--mem-probe=1", *J], 51, 0, "mem", "m1", "mem")
+    # (2026-11-29, E1's cost) the same memory probe on boards of 1, 4 and 9 linked charts (boards/mem<N>-board.json): what
+    # the double buffer's hidden layers (and E1's session pane) cost per chart as a board grows
+    for n in (1, 4, 9):
+        add(f"COV-MEM50-{n}", [f"--board={BOARDS_DIR}/mem{n}-board.json", "--pattern=down", "--flips=50", "--dwell=1000", "--mem-probe=1", *J], 51, 0, "mem", "m1", "mem")
     # (2026-11-28, the new categories: interactions.mjs drives them, grade_acts.py grades them) every member-felt
     # interaction that is not a switch: panning into older history, wheel zoom, the crosshair legend, indicators, the
     # session toggle, the range buttons, the search list, a list switch, Multi Chart layouts, a pane resize, a return from
@@ -111,6 +116,8 @@ ACT_PASSES = [
     ("hover-D", ["--tf=D", "--pattern=hover", "--act-n=24", "--act-syms=2"], 13, 0, False),
     ("ind-D", ["--tf=D", "--pattern=ind", "--ind-defs=rsi,macd,bb"], 13, 0, False),
     ("ext-5", ["--tf=5", "--pattern=ext", "--act-syms=2"], 13, 0, False),
+    # (2026-11-29, E1 #3295) the same toggles pressed from the KEYBOARD, the pointer off the chart: no hover to prepare on
+    ("ext-5-key", ["--tf=5", "--pattern=ext", "--act-syms=2", "--ext-press=key"], 13, 0, False),
     ("range-D", ["--tf=D", "--pattern=range"], 13, 0, False),
     ("search-D", ["--tf=D", "--pattern=search"], 13, 3, False),
     ("wlswitch-D", ["--tf=D", "--pattern=wlswitch"], 13, 6, False),
@@ -118,6 +125,13 @@ ACT_PASSES = [
     ("resize-D", ["--tf=D", "--pattern=resize", "--act-n=5", "--act-fit=1"], 13, 0, False),
     ("bg-D5", ["--tf=D", "--tf2=5", "--pattern=bg", "--bg-ms=30000,180000"], 13, 0, True),
     ("open-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=open", "--open-reloads=2"], 13, 0, False),
+    # (2026-11-29) the repeat visit: the cold document, then 3 new /charts documents in the same profile, then (where a
+    # second bench member exists) the same profile signed in as another member (interactions.mjs kind 'reopen')
+    ("reopen-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=reopen", "--reopen-n=3", "--reopen-wrong-member=1", "--reopen-trace=1"], 13, 0, True),
+    # the same, the previous document's teardown paid on about:blank first (a forced GC): the new-tab-like repeat
+    ("reopen-gc-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=reopen", "--reopen-n=3", "--reopen-trace=1", "--reopen-settle=gc"], 13, 0, True),
+    # (2026-11-29) the boot-garbage budget: the same opens, every allocated byte summed (grade_acts OPEN_ALLOC_MB); untimed
+    ("openalloc-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=open", "--open-reloads=2", "--open-alloc=1"], 13, 0, False),
     ("popup", ["--tf=D", "--pattern=popup", "--act-n=4"], 13, 0, False),
     ("live-m5h1", [f"--board={BOARDS_DIR}/m5h1-board.json", "--pattern=live", "--live-ms=240000", "--live-synthetic=20"], 13, 0, True),
 ]
@@ -127,7 +141,10 @@ ACT_PASSES = [
 #: fresh, so the CLIENT side (IndexedDB, the HTTP cache, the bars pack) is cold again; the server-side stores (the
 #: origin's bars, the edge, R2) may still be warm, so a reused ticker is recorded per pass and graded apart (grade.py
 #: "TICKERS reused"), and never-used names are always handed out first. --reuse-after-days -1 = never reuse.
-REUSE_AFTER_DAYS = 14.0
+#: (the lead's policy call, 2026-11-29: 14 -> 2) the server and edge caches cool within hours, so a name last used two or
+#: more days ago is still a cold path; it stays graded apart as 'reused', and never-used names still go first while they last.
+#: Never add OTC or other venues to the pool to make more never-used names: members do not chart them. Railed in self_check.
+REUSE_AFTER_DAYS = 2.0
 
 
 #: (2026-11-28, the lead) which part of the pool a sweep draws from: "all" (never-used first, the default) or "cap" (the
@@ -141,6 +158,20 @@ POOLS = ("all", "cap")
 #: first (their /api/ticker-ipo first-listing day) and uses the spares only to replace names listed after it. Every spare
 #: is recorded in the ledger as used (the rig read its listing day; never cold-claimed again).
 DATE_EXTRA_X = 2
+
+#: (the lead, 2026-11-29: the pool ran dry, 5,800 of 5,742 names used in ~1.5 days) FRESH NAMES ONLY WHERE COLDNESS IS
+#: MEASURED. A WARM interaction (every ACT- pass except the opens: pan, wheel, hover, ext, range, resize, search, ...)
+#: acts on a chart already loaded, so its names come from the cap universe with reuse, used names FIRST, never-used ones
+#: only when no used name is left; each is recorded and graded 'reused'. Cold passes (every COV- pass, ACT-open*, the
+#: dated ones) keep the never-used-first rule and the reuse window.
+#: the memory probes on boards of 1/4/9 charts measure what the layers HOLD, not a cold load: warm too
+WARM_PASSES = {"COV-MEM50-1", "COV-MEM50-4", "COV-MEM50-9"}
+
+
+def is_warm(p: dict) -> bool:
+    if str(p.get("name", "")) in WARM_PASSES:
+        return True
+    return str(p.get("kind", "")).startswith("act") and not str(p.get("name", "")).startswith("ACT-open")
 
 
 def allocate(sel: list[dict], led: dict, sweep: str, reuse_after_days=REUSE_AFTER_DAYS, pool_sel: str = "all") -> tuple[dict, dict]:
@@ -159,6 +190,8 @@ def allocate(sel: list[dict], led: dict, sweep: str, reuse_after_days=REUSE_AFTE
     never = [t for t in pool if t not in ever]
     again = [t for t in pool if t in ever and t not in recent]
     extra_n = lambda p: (p["list"] + p["typed"]) * DATE_EXTRA_X if p.get("kind") == "date" else 0  # noqa: E731
+    warm_sel = [p for p in sel if is_warm(p)]
+    sel = [p for p in sel if not is_warm(p)]
     need = sum(p["list"] + p["typed"] + extra_n(p) for p in sel)
     if len(never) + len(again) < need:
         raise SystemExit(f"REFUSED: {len(never)} never-used and {len(again)} reusable (last used over {reuse_after_days} days ago) tickers "
@@ -180,6 +213,28 @@ def allocate(sel: list[dict], led: dict, sweep: str, reuse_after_days=REUSE_AFTE
         # (2026-11-28, the wide pool) the names from outside the cap universe (ledger `pool.wide`): graded apart too
         wide = [t for t in allp if t in wide_pool]
         picks[p["name"]] = {"list": lst, "typed": typed, "reused": reused, **({"wide": wide} if wide else {}), **({"dateExtra": spare} if spare else {})}
+        run = {"id": f"cloud/{sweep}/{p['name']}", "at": at, "source": "cloud", "tickers": allp}
+        if reused:
+            run["reused"] = reused
+        led.setdefault("runs", []).append(run)
+    # the warm passes: cap names not taken by this sweep's cold passes, USED first (shuffled), never-used last
+    taken = set(free[:k])
+    cap = [t for t in pool if t not in wide_pool] if pool_sel != "cap" else pool
+    used_cap = [t for t in cap if t in ever and t not in taken]
+    fresh_cap = [t for t in cap if t not in ever and t not in taken]
+    rnd.shuffle(used_cap)
+    rnd.shuffle(fresh_cap)
+    wfree = used_cap + fresh_cap
+    wneed = sum(p["list"] + p["typed"] for p in warm_sel)
+    if len(wfree) < wneed:
+        raise SystemExit(f"REFUSED: {len(wfree)} cap names left for {wneed} warm-interaction names")
+    wk = 0
+    for p in warm_sel:
+        lst, typed = wfree[wk:wk + p["list"]], wfree[wk + p["list"]:wk + p["list"] + p["typed"]]
+        wk += p["list"] + p["typed"]
+        allp = lst + typed
+        reused = [t for t in allp if t in ever]
+        picks[p["name"]] = {"list": lst, "typed": typed, "reused": reused, "warm": True}
         run = {"id": f"cloud/{sweep}/{p['name']}", "at": at, "source": "cloud", "tickers": allp}
         if reused:
             run["reused"] = reused
@@ -331,14 +386,14 @@ def self_check() -> None:
     assert {"--cpuprofile=3,4,5", "--typed-profile=3,4,5"} <= set(ra["args"]) and "--pattern=typed" in ra["args"]
     allp = passes()
     names = [p["name"] for p in allp]
-    assert len(names) == 45 + len(ACT_PASSES) and len(set(names)) == len(names), len(names)
+    assert len(names) == 48 + len(ACT_PASSES) and len(set(names)) == len(names), len(names)
     need = sum(p["list"] + p["typed"] for p in allp)
-    assert need == 475 + sum(a[2] + a[3] for a in ACT_PASSES), need
+    assert need == 475 + 3 * 51 + sum(a[2] + a[3] for a in ACT_PASSES), need
     # the interaction passes: their own names (a ^COV- select never runs them), each a known rig pattern
     acts = [p for p in allp if p["name"].startswith("ACT-")]
     assert len(acts) == len(ACT_PASSES) and all(any(a.startswith("--pattern=") for a in p["args"]) for p in acts)
     assert not any(re.search("^COV-", p["name"]) for p in acts)
-    known = {"pan", "wheel", "hover", "ind", "ext", "range", "search", "wlswitch", "layout", "resize", "bg", "open", "popup", "live"}
+    known = {"pan", "wheel", "hover", "ind", "ext", "range", "search", "wlswitch", "layout", "resize", "bg", "open", "reopen", "popup", "live"}
     assert {next(a.split("=", 1)[1] for a in p["args"] if a.startswith("--pattern=")) for p in acts} == known, "a pattern without a pass or a pass without a pattern"
     names = [n for n in names if n.startswith("COV-")]   # the sweep checks below are the switch passes' own (475 tickers)
     led = L.empty()
@@ -349,7 +404,7 @@ def self_check() -> None:
         sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days = "s1", ".*", 0, "browser", 1, 8, False, None
     plan, led2 = build(A, json.loads(json.dumps(led)))
     got = [t for p in plan["passes"].values() for t in p["tickers"]["list"] + p["tickers"]["typed"]]
-    assert len(got) == 475 and len(set(got)) == 475, "two passes share a ticker"
+    assert len(got) == 475 + 3 * 51 and len(set(got)) == len(got), "two passes share a ticker"
     # (dated A/B 46209241352) each DATED pass also draws DATE_EXTRA_X times its names as spares, told to the rig; no name is
     # shared with any other pass's names or spares, and the ledger records the spares as used
     spares = [t for p in plan["passes"].values() for t in p["tickers"].get("dateExtra", [])]
@@ -357,12 +412,15 @@ def self_check() -> None:
     assert dated and all(len(plan["passes"][n]["tickers"].get("dateExtra", [])) == DATE_EXTRA_X * (len(plan["passes"][n]["tickers"]["list"]) + len(plan["passes"][n]["tickers"]["typed"])) for n in dated)
     assert all(any(a == "--date-extra=" + ",".join(plan["passes"][n]["tickers"]["dateExtra"]) for a in plan["passes"][n]["args"]) for n in dated), "the rig is not told the spares"
     assert not any(p["tickers"].get("dateExtra") for n, p in plan["passes"].items() if n not in dated), "a pass that is not dated drew spares"
-    assert len(set(got + spares)) == len(got) + len(spares) == 563, "a spare is shared"
+    assert len(set(got + spares)) == len(got) + len(spares) == 563 + 3 * 51, "a spare is shared"
     assert set(spares) <= {t for r in led2["runs"] for t in r["tickers"]}, "a spare was not recorded in the ledger"
-    assert not set(got) & {f"T{i:04d}" for i in range(100)}, "a ticker an earlier run used was handed out"
+    cold_got = [t for n, p in plan["passes"].items() if n not in WARM_PASSES for t in p["tickers"]["list"] + p["tickers"]["typed"]]
+    assert not set(cold_got) & {f"T{i:04d}" for i in range(100)}, "a ticker an earlier run used was handed out to a cold pass"
+    warm_got = [t for n in WARM_PASSES for t in plan["passes"][n]["tickers"]["list"]]
+    assert set(warm_got) >= {f"T{i:04d}" for i in range(100)}, "the warm memory passes did not take the used names first"
     # browser lanes on ONE account: PER_ACCOUNT lanes, every pass once, never more lanes per account than it may carry
     flat1 = [n for ln in plan["lanes"] for n in ln["passes"]]
-    assert len(led2["runs"]) == 1 + 45 and len(plan["lanes"]) == PER_ACCOUNT and plan["maxParallel"] == PER_ACCOUNT, plan["lanes"]
+    assert len(led2["runs"]) == 1 + 48 and len(plan["lanes"]) == PER_ACCOUNT and plan["maxParallel"] == PER_ACCOUNT, plan["lanes"]
     assert sorted(flat1) == sorted(names) and {ln["slot"] for ln in plan["lanes"]} == {1}
     A.sweep_id, A.accounts = "s1b", 4
     planb, _ = build(A, json.loads(json.dumps(led)))
@@ -375,8 +433,8 @@ def self_check() -> None:
     # a second sweep on the updated ledger never meets the first
     A.sweep_id = "s2"
     plan2, _ = build(A, json.loads(json.dumps(led2)))
-    got2 = {t for p in plan2["passes"].values() for t in p["tickers"]["list"] + p["tickers"]["typed"]}
-    assert not got2 & set(got)
+    got2 = {t for n, p in plan2["passes"].items() if n not in WARM_PASSES for t in p["tickers"]["list"] + p["tickers"]["typed"]}
+    assert not got2 & set(cold_got), "a second sweep's cold pass met the first sweep's names"
     # and a third has too few names left: refused, never reused
     A.sweep_id = "s3"
     led3 = json.loads(json.dumps(led2))
@@ -388,8 +446,8 @@ def self_check() -> None:
         assert "REFUSED" in str(e)
     # THE WIDE POOL: a pick names its outside-cap names (the ledger's pool.wide) and the rig is told them
     ledw = L.empty()
-    ledw["pool"]["tickers"] = [f"W{i:04d}" for i in range(1200)]
-    ledw["pool"]["wide"] = [f"W{i:04d}" for i in range(600, 1200)]
+    ledw["pool"]["tickers"] = [f"W{i:04d}" for i in range(1700)]
+    ledw["pool"]["wide"] = [f"W{i:04d}" for i in range(1100, 1700)]
     A.sweep_id = "w1"
     planw, _ = build(A, ledw)
     wset = set(ledw["pool"]["wide"])
@@ -445,6 +503,8 @@ def self_check() -> None:
     ledr["runs"] = [{"id": "pc/old", "at": old, "tickers": [f"R{i:04d}" for i in range(0, 300)]},
                     {"id": "pc/recent", "at": L.now(), "tickers": [f"R{i:04d}" for i in range(300, 400)]},
                     {"id": "pc/both", "at": old, "tickers": ["R0350"]}]
+    # (the reuse rule's counts are the 45 cold-capable passes'; the warm memory passes are railed above)
+    A.select = r"^(?!COV-MEM50-\d).*"
     A.sweep_id, A.reuse_after_days = "r1", 14.0
     planr, ledr2 = build(A, json.loads(json.dumps(ledr)))
     allr = [t for p in planr["passes"].values() for t in p["tickers"]["list"] + p["tickers"]["typed"] + p["tickers"].get("dateExtra", [])]
@@ -467,6 +527,44 @@ def self_check() -> None:
     except SystemExit as e:
         assert "REFUSED" in str(e)
     A.reuse_after_days = None
+    # (2026-11-29) THE DEFAULT WINDOW IS 2 DAYS (the lead's policy call): the constant, the CLI default, and the behaviour.
+    # A name last used 3 days ago is handed out (tagged 'reused') after the never-used; one used 1 day ago never is.
+    assert REUSE_AFTER_DAYS == 2.0, f"REUSE_AFTER_DAYS is {REUSE_AFTER_DAYS}: the lead's ruling (2026-11-29) is 2 days"
+    assert build_parser().get_default("reuse_after_days") == REUSE_AFTER_DAYS, "--reuse-after-days does not default to REUSE_AFTER_DAYS"
+    ago = lambda d: (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=d)).isoformat(timespec="seconds")  # noqa: E731
+    ledd = L.empty()
+    ledd["pool"]["tickers"] = [f"D{i:04d}" for i in range(700)]
+    ledd["runs"] = [{"id": "pc/3d", "at": ago(3), "tickers": [f"D{i:04d}" for i in range(0, 300)]},
+                    {"id": "pc/1d", "at": ago(1), "tickers": [f"D{i:04d}" for i in range(300, 400)]}]
+    A.sweep_id, A.reuse_after_days = "r3", REUSE_AFTER_DAYS
+    pland, _ = build(A, json.loads(json.dumps(ledd)))
+    alld = [t for p in pland["passes"].values() for t in p["tickers"]["list"] + p["tickers"]["typed"] + p["tickers"].get("dateExtra", [])]
+    reusedd = {t for p in pland["passes"].values() for t in p["tickers"]["reused"]}
+    assert set(range(400, 700)) <= nums(alld), "the never-used names did not all go first"
+    assert reusedd and nums(reusedd) <= set(range(0, 300)) and reusedd == {t for t in alld if int(t[1:]) < 400}, "a 3-day-old name was not reused, or went untagged"
+    assert not nums(alld) & set(range(300, 400)), "a name used 1 day ago was handed out inside the 2-day window"
+    A.reuse_after_days = None
+    # (2026-11-29) WARM INTERACTIONS REUSE, COLD PASSES STAY FRESH: on a pool whose never-used names are nearly gone, a warm
+    # ACT pass is planned from used cap names (graded 'reused'), takes no never-used name while a used one is left, and
+    # never refuses; a cold pass (COV- or ACT-open) still gets the never-used names and still refuses when they run out
+    ledw2 = L.empty()
+    ledw2["pool"]["tickers"] = [f"W{i:03d}" for i in range(300)]
+    ledw2["runs"] = [{"id": "spent", "at": L.now(), "tickers": [f"W{i:03d}" for i in range(290)]}]
+    warm = [{"name": "ACT-pan-D", "kind": "act", "list": 13, "typed": 0}, {"name": "ACT-hover-D", "kind": "act", "list": 13, "typed": 0}]
+    cold = [{"name": "COV-x", "kind": "arrows", "list": 10, "typed": 0}]
+    pk, _ = allocate(warm + cold, json.loads(json.dumps(ledw2)), "wr1", 2.0)
+    fresh = {f"W{i:03d}" for i in range(290, 300)}
+    assert set(pk["COV-x"]["list"]) == fresh, "the cold pass did not get the never-used names"
+    wn = pk["ACT-pan-D"]["list"] + pk["ACT-hover-D"]["list"]
+    assert len(wn) == 26 and not set(wn) & fresh and set(wn) == set(pk["ACT-pan-D"]["reused"] + pk["ACT-hover-D"]["reused"]), "a warm pass took a fresh name or went untagged"
+    assert not set(wn) & set(pk["COV-x"]["list"]) and len(set(wn)) == 26, "a name was shared inside the sweep"
+    try:
+        allocate([{"name": "ACT-open-m1", "kind": "act", "list": 13, "typed": 0}], json.loads(json.dumps(ledw2)), "wr2", 2.0)
+        raise AssertionError("a cold open on a spent pool was planned")
+    except SystemExit as e:
+        assert "REFUSED" in str(e)
+    assert is_warm({"name": "ACT-ext-5", "kind": "act"}) and not is_warm({"name": "ACT-openalloc-m1", "kind": "act"}) and not is_warm({"name": "COV-a", "kind": "arrows"})
+    A.select = ".*"
     # (2026-11-28) a sweep on another account: its lanes sign in from that slot on, the same lanes otherwise
     lb = lanes([{"name": f"p{i}", "kind": "arrows"} for i in range(5)], "browser", 2, 2, 3)
     assert sorted({ln["slot"] for ln in lb}) == [3, 4] and len(lb) == 4, lb
@@ -493,7 +591,7 @@ def self_check() -> None:
     print("plan self-check: ok (45 passes, 475 tickers + 88 dated spares, no ticker shared, exhaustion refused, never-used first, reuse only past the window, at most 2 browsers per account)")
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sweep-id")
     ap.add_argument("--out")
@@ -512,6 +610,11 @@ def main() -> int:
     ap.add_argument("--pool", default="all", choices=list(POOLS), help="all = never-used first (default); cap = the cap universe only")
     ap.add_argument("--cpu-profile", default="", help="switch indices to CPU-profile in every selected pass (e.g. 3,4,5); trace:i,j = a Chromium trace of those ACT actions instead; empty = none")
     ap.add_argument("--self-check", action="store_true")
+    return ap
+
+
+def main() -> int:
+    ap = build_parser()
     a = ap.parse_args()
     if a.cpu_profile and not CPU_PROFILE_RE.fullmatch(a.cpu_profile):
         ap.error(f"--cpu-profile takes switch indices like 3,4,5 or trace:0,1 (at most {CPU_PROFILE_MAX}), not {a.cpu_profile!r}")

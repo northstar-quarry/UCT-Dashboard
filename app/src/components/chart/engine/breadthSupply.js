@@ -21,6 +21,7 @@
 //   a switch-abort          forgotten: the next ensure asks again
 
 import { BREADTH_SPELLINGS, breadthBaseOf } from './pineBreadth.js'
+import { publicationScheduleOf } from './secondaryBars.js'
 
 /** How long a held answer is served before the next ensure asks again (B1's own copy refreshes every 6 hours). */
 export const BREADTH_MAX_AGE_MS = 6 * 3600 * 1000
@@ -143,6 +144,10 @@ export function fetchBreadth(ticker, fetcher) {
       const entry = { status: 'available', spelling: base, bars, at: Date.now(), newestBarIsForming: false,
         knownFrom: typeof doc.knownFrom === 'string' ? doc.knownFrom.slice(0, 10) : bars[0].t,
         rev: `${bars.length}:${bars[bars.length - 1].t}:${bars[bars.length - 1].c}` }
+      // ⭐⭐ H10 (2026-11-29) — the door's freshness block (`pine_breadth.read`, `api/services/data_freshness.py`), read by
+      // `otherSymbols.js::markBreadthSeries`: a bar past the day the next session's counts were due is withheld by name
+      const fresh = publicationScheduleOf(doc)
+      if (fresh) entry.freshness = fresh
       _cache.set(base, entry)
       return entry
     })
