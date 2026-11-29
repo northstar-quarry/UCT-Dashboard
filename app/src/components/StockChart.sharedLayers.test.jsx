@@ -116,21 +116,25 @@ async function mountTwo() {
   const M = await loadWithBarStore(true, async () => ({
     StockChart: (await import('./StockChart')).default,
     nf: await import('./chart/neighborFrames'),
+    binder: await import('./chart/engine/binder'),
   }))
   M.nf.__setNeighborFramesForTests(true)
   M.nf.__resetNeighborFramesStatsForTests()
+  M.binder.__resetSharedColumnsForTests()
   const first = render(<M.StockChart sym="AAA" tf="D" backgroundWarm={false} settingsOverride={SETTINGS} onSettingsPersist={noop} />)
   await wait(900)
   const afterFirst = JSON.parse(JSON.stringify(M.nf.neighborFramesStats()))
+  const colsFirst = { ...M.binder.sharedColumnStats() }
   // the second layer: the same symbol, timeframe and settings (what a shadow set to this row, or a preparer, asks)
   const second = render(<M.StockChart sym="AAA" tf="D" backgroundWarm={false} settingsOverride={SETTINGS} onSettingsPersist={noop} />)
   await wait(900)
   const afterSecond = JSON.parse(JSON.stringify(M.nf.neighborFramesStats()))
+  const colsSecond = { ...M.binder.sharedColumnStats() }
   const candles = S.log.length
   first.unmount(); second.unmount()
   cleanup()
   M.nf.__setNeighborFramesForTests(null)
-  return { afterFirst, afterSecond, candles }
+  return { afterFirst, afterSecond, candles, colsFirst, colsSecond }
 }
 
 describe('a second chart on the same bars finds the first chart’s derived arrays', () => {
@@ -143,5 +147,10 @@ describe('a second chart on the same bars finds the first chart’s derived arra
     expect(r.afterSecond.timesHit - r.afterFirst.timesHit).toBeGreaterThan(0)
     // and its candles / closes / volume / average were the first one's arrays (deriveFrom hits)
     expect(r.afterSecond.derivedHit - r.afterFirst.derivedHit).toBeGreaterThanOrEqual(4)
+    // ⭐ (2026-11-29) and its indicators (three natives, an average of close, an average OF the RSI): the first chart
+    // computed them, the second computed NONE of them (binder.takeShared)
+    expect(r.colsFirst.computes).toBeGreaterThanOrEqual(5)
+    expect(r.colsSecond.computes - r.colsFirst.computes).toBe(0)
+    expect(r.colsSecond.hits - r.colsFirst.hits).toBeGreaterThanOrEqual(5)
   }, 30_000)
 })
