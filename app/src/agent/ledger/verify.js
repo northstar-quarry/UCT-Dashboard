@@ -180,6 +180,39 @@ function judge(l, host) {
   return { checked: true, inPlace: hasEffect ? (!!now && broken.length === 0) : landed, onTarget: l.identityOk && (now ? identity : true) && l.strays === 0, broken }
 }
 
+// (V4, AUDIT 11-29 narrowed) a landing judged inside its row, where only ITS OWN later rewrites can stand in for it:
+//  * effect: an aspect key (aspect + sub-key: one field / one indicator instance) that a LATER landing of the SAME step(s) on
+//    the SAME target (kind + ref) also changed is judged by that later landing, not here; every other key is still judged
+//    here — a different field, another target or another step never silences this check (all keys rewritten → in place)
+//  * born: a created target's birth read-back (the kind's verifyBorn) is checked against its as-born settings with exactly the
+//    fields a LATER landing in this row wrote on that target (its patch keys) taken at that later value — every other
+//    as-born field is still checked
+const sameSteps = (a, b) => a.length > 0 && a.length === b.length && a.every(x => b.includes(x))
+function judgeInRow(landings, att, i, host) {
+  const l = landings[i]
+  const later = landings.slice(i + 1).map((m, k) => ({ m, steps: att[i + 1 + k] })).filter(x => x.m.kind === l.kind && String(x.m.ref) === String(l.ref))
+  let own = l
+  if (l.born && later.length) {
+    const born = { ...l.born }
+    for (const { m } of later) for (const key of Object.keys(born)) if (m.patch && typeof m.patch === 'object' && Object.hasOwn(m.patch, key)) born[key] = m.patch[key]
+    own = { ...own, born }
+  }
+  const mine = later.filter(x => sameSteps(x.steps, att[i]))
+  if (mine.length && l.effect && Object.keys(l.effect).length) {
+    const kept = {}
+    for (const [a, keys] of Object.entries(l.effect)) {
+      const k2 = Object.fromEntries(Object.entries(keys).filter(([k]) => !mine.some(x => x.m.effect?.[a] && Object.hasOwn(x.m.effect[a], k))))
+      if (Object.keys(k2).length) kept[a] = k2
+    }
+    if (!Object.keys(kept).length) {
+      const j = judge(own, host)
+      return j.checked ? { ...j, inPlace: true, broken: [], rewritten: true } : j
+    }
+    own = { ...own, effect: kept }
+  }
+  return judge(own, host)
+}
+
 // (design §1.5 onTarget: the landing's ref ∈ refs(step.targets)) — which landing kinds a TargetRef kind names. A step that
 // carries targets (PR2a grounds them; empty today, so nothing changes until it does) is judged against THEM: a landing outside
 // them is off target, and an intended target its step never landed on is not in place. Kinds not mapped here are not judged
@@ -198,7 +231,8 @@ export function verifyRow(row, host, landings) {
   const hitTargets = new Map()          // step → the intended target refs its landings reached
   const only = row?.steps?.length === 1 ? row.steps[0].id : null
   const per = new Map()
-  const judged = landings.map(l => ({ l, j: judge(l, host), steps: l.steps.filter(s => ids.has(s)).length ? l.steps.filter(s => ids.has(s)) : (only ? [only] : []) }))
+  const att = landings.map(l => (l.steps.filter(s => ids.has(s)).length ? l.steps.filter(s => ids.has(s)) : (only ? [only] : [])))
+  const judged = landings.map((l, i) => ({ l, j: judgeInRow(landings, att, i, host), steps: att[i] }))
   judged.forEach(({ l, j, steps }, i) => {
     let supersededBy = null
     if (j.checked && !j.inPlace) {
