@@ -1,61 +1,83 @@
 /**
  * site-edge-router: the Cloudflare Worker in front of the WHOLE site (uctintelligence.com/*), separate from
- * bars-edge-router so bars routing risk stays isolated (Cloudflare picks the most specific route, so
- * /api/bars/*, /api/hist/*, /api/seed/* and /api/stream/bars* stay on bars-edge-router).
+ * bars-edge-router so bars routing risk stays isolated (Cloudflare picks the most specific route, so every
+ * bars-edge-router route keeps its requests).
  *
  * ⭐ WHY (2026-11-28). web has a volume, so Railway stops the old container before the new one serves: every web
- * deploy gave members ~30-60 s of 502s (measured: 33-63 s over 8 deploys) on everything web serves (sign-in, pages, prefs, watchlists, every non-bars
- * API). This Worker rides out that window:
- *   * GET / HEAD: an answer of 502 / 503 / 504 / Cloudflare 52x / 530 is retried with backoff inside RETRY_BUDGET_MS (60 s: measured below),
- *     unless it is the APP's own deliberate answer (a 503 carrying Retry-After or X-Bars-Shed: the app is saying
- *     "later", and the client already handles that).
- *   * POST / PUT / PATCH / DELETE: retried ONLY when the origin was UNREACHABLE (no app response byte exists): the
- *     subrequest threw, or Cloudflare answered 521/522/523/525/526/530 itself, or Railway's edge answered its own
- *     fallback (`x-railway-fallback: true`). The body is buffered first, at most MAX_RETRY_BODY bytes; a bigger or
- *     unknown-length body is passed through once, never retried.
- *   * SSE (`Accept: text/event-stream`, /api/stream/*) and WebSocket upgrades: passed through untouched, once.
+ * deploy gave members ~30-60 s of 502s (measured: 33-63 s over 8 deploys) on everything web serves (sign-in, pages,
+ * prefs, watchlists, every non-bars API). This Worker rides out that window, and only that:
+ *   * GET / HEAD: retried on 502 (Railway's "no instance" answer, measured during every deploy) and on Cloudflare's
+ *     PRE-CONNECT codes (521/522/523/525/526/530: the origin was never reached), and when the subrequest itself
+ *     throws. NOT on 503 (the app's own "later", with or without a marker, until Railway's own 503 is measured), 504,
+ *     520 or 524 (the app HAD the request: a retry multiplies load on an overloaded pod and replays one-shot GETs).
+ *   * POST / PUT / PATCH / DELETE: retried ONLY on Cloudflare's pre-connect codes. Never on a thrown subrequest (a
+ *     throw can follow the app receiving and committing the body: a notebook save, a watchlist edit, a billing call)
+ *     and never on any 502 (Railway's header semantics are not measured). The body is buffered first, at most
+ *     MAX_RETRY_BODY bytes of known length; otherwise it is sent once.
+ *   * SSE (`Accept: text/event-stream`), /api/stream/*, WebSocket upgrades, and the static / polling paths in
+ *     PASS_THROUGH_PREFIXES: passed through once (those paths should also carry a no-Worker route so they are not
+ *     billed: README).
+ *   * Bounds: full jitter on every delay, at most MAX_ATTEMPTS attempts, inside RETRY_BUDGET_MS; and an
+ *     AMPLIFICATION GUARD per isolate: after GUARD_EXHAUSTED requests in GUARD_WINDOW_MS ran out of retries, every
+ *     request passes through unretried for GUARD_OPEN_MS (a real outage is not multiplied by retries).
  *   * Never retried once an app response began: an answer is only retried on its STATUS, before any of its body is
- *     handed to the member; anything else (incl. a 500 from the app) is returned as it came.
- *   * Every answer this Worker had to retry carries `X-Site-Edge-Retry: <attempts>` (and the total wait in
- *     `X-Site-Edge-Wait-Ms`) for metrics.
- * The client side (app/src) retries quietly too; this layer also covers page loads, assets and sign-in.
+ *     handed to the member.
+ *   * Every answer that needed retries carries `X-Site-Edge-Retry: <attempts>` and `X-Site-Edge-Wait-Ms` (metrics).
+ * The SPA (app/src/lib/deployRetryFetch.js) retries quietly too and skips anything that carries X-Site-Edge-Retry.
  */
 
 //: Sized from production (2026-11-28/29, 8 web deploys, Railway HTTP logs): the old container's last 2xx to the new
 //: one's first 2xx took 33-63 s (median ~55 s), with Railway answering 502 "Retried single replica" in between.
 export const RETRY_BUDGET_MS = 60000;
-export const BACKOFF_MS = [250, 500, 1000, 2000, 3000, 4000, 4000, 4000];
+export const MAX_ATTEMPTS = 8;
+export const BACKOFF_MS = [500, 1000, 2000, 4000, 8000, 10000];
 export const MAX_RETRY_BODY = 1024 * 1024;
+export const GUARD_EXHAUSTED = 20;
+export const GUARD_WINDOW_MS = 10000;
+export const GUARD_OPEN_MS = 10000;
 const IDEMPOTENT = new Set(["GET", "HEAD"]);
-/** Answers a GET/HEAD may be retried on (origin restarting, gateway errors, Cloudflare's own origin errors). */
-export const RETRYABLE_STATUS = new Set([502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 530]);
-/** Answers that prove the origin was never reached (Cloudflare generated them): safe to replay any method. */
-export const UNREACHABLE_STATUS = new Set([521, 522, 523, 525, 526, 530]);
+/** Cloudflare answered itself: the origin was never reached (safe to replay any method). */
+export const PRE_CONNECT_STATUS = new Set([521, 522, 523, 525, 526, 530]);
+/** GET/HEAD: Railway's no-instance 502 plus the pre-connect codes. */
+export const RETRYABLE_GET_STATUS = new Set([502, ...PRE_CONNECT_STATUS]);
+/** Paths a retry adds little to (static assets the browser re-asks, high-frequency polls the app re-asks itself). */
+export const PASS_THROUGH_PREFIXES = ["/assets/", "/api/stream/", "/api/live-prices", "/api/snapshot", "/api/movers",
+  "/favicon", "/sw.js"];
 
 export function isPassThrough(request) {
   const url = new URL(request.url);
   if ((request.headers.get("upgrade") || "").toLowerCase() === "websocket") return true;
   if ((request.headers.get("accept") || "").includes("text/event-stream")) return true;
-  if (url.pathname.startsWith("/api/stream/")) return true;
-  return false;
-}
-
-/** The app's own deliberate "come back later" (never retried here: the app chose it, the client handles it). */
-export function isDeliberateAppAnswer(resp) {
-  return resp.status === 503 && (resp.headers.has("retry-after") || resp.headers.has("x-bars-shed"));
-}
-
-/** An answer that proves no app byte exists: Cloudflare's origin-unreachable codes or Railway's own fallback. */
-export function originUnreachable(resp) {
-  if (UNREACHABLE_STATUS.has(resp.status)) return true;
-  return resp.status === 502 && (resp.headers.get("x-railway-fallback") || "").toLowerCase() === "true";
+  return PASS_THROUGH_PREFIXES.some((p) => url.pathname.startsWith(p));
 }
 
 export function shouldRetry(method, resp) {
-  if (isDeliberateAppAnswer(resp)) return false;
-  if (IDEMPOTENT.has(method)) return RETRYABLE_STATUS.has(resp.status);
-  return originUnreachable(resp);
+  if (IDEMPOTENT.has(method)) return RETRYABLE_GET_STATUS.has(resp.status);
+  return PRE_CONNECT_STATUS.has(resp.status);
 }
+
+/** A thrown subrequest: GET/HEAD may replay (idempotent); a write never (the app may have committed it). */
+export function retryOnThrow(method) {
+  return IDEMPOTENT.has(method);
+}
+
+/** The per-isolate amplification guard (module state lives as long as the isolate). */
+export function makeGuard({ now = () => Date.now(), limit = GUARD_EXHAUSTED, windowMs = GUARD_WINDOW_MS,
+  openMs = GUARD_OPEN_MS } = {}) {
+  let marks = [];
+  let openUntil = 0;
+  return {
+    open() { return now() < openUntil; },
+    exhausted() {
+      const t = now();
+      marks = marks.filter((m) => t - m < windowMs);
+      marks.push(t);
+      if (marks.length >= limit) { openUntil = t + openMs; marks = []; }
+    },
+    reset() { marks = []; openUntil = 0; },
+  };
+}
+export const GUARD = makeGuard();
 
 async function bufferedBody(request) {
   if (IDEMPOTENT.has(request.method)) return { ok: true, body: undefined };
@@ -79,33 +101,36 @@ function tagged(resp, attempts, waitedMs) {
 }
 
 export async function serve(request, { fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
-  now = () => Date.now(), budgetMs = RETRY_BUDGET_MS } = {}) {
-  if (isPassThrough(request)) return fetchImpl(request);
+  now = () => Date.now(), random = Math.random, budgetMs = RETRY_BUDGET_MS, maxAttempts = MAX_ATTEMPTS,
+  guard = GUARD } = {}) {
+  if (isPassThrough(request) || guard.open()) return fetchImpl(request);
   const { ok: canReplay, body } = await bufferedBody(request);
   if (!canReplay) {
     return fetchImpl(body === undefined ? request : rebuild(request, body));
   }
   const t0 = now();
-  let attempts = 0;
   let waited = 0;
-  for (let i = 0; ; i++) {
-    attempts += 1;
+  for (let attempt = 1; ; attempt++) {
     let resp = null;
     let err = null;
     try {
       resp = await fetchImpl(rebuild(request, body));
     } catch (e) {
-      err = e;                                   // the subrequest threw: no app byte exists, any method may replay
+      err = e;
     }
-    const retry = err ? true : shouldRetry(request.method, resp);
-    const delay = BACKOFF_MS[Math.min(i, BACKOFF_MS.length - 1)];
-    if (!retry || now() - t0 + delay > budgetMs || (request.signal && request.signal.aborted)) {
+    const retry = err ? retryOnThrow(request.method) : shouldRetry(request.method, resp);
+    const cap = BACKOFF_MS[Math.min(attempt - 1, BACKOFF_MS.length - 1)];
+    const delay = Math.floor(random() * cap);                         // full jitter
+    const outOfRoom = attempt >= maxAttempts || now() - t0 + delay > budgetMs;
+    if (!retry || outOfRoom || guard.open() || (request.signal && request.signal.aborted)) {
+      if (retry && outOfRoom) guard.exhausted();
       if (err) {
+        if (attempt === 1) throw err;                                  // a write that threw: as it came
         return tagged(new Response(JSON.stringify({ error: "origin unavailable", reason: "site_edge_unreachable" }), {
           status: 502, headers: { "Content-Type": "application/json", "Retry-After": "2" },
-        }), Math.max(attempts, 2), waited);
+        }), attempt, waited);
       }
-      return tagged(resp, attempts, waited);
+      return tagged(resp, attempt, waited);
     }
     if (resp && resp.body) {
       try { await resp.body.cancel(); } catch { /* the discarded error page */ }

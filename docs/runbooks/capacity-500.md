@@ -300,3 +300,16 @@ When the topology run lands, record here per case: offered / OK req/s, p50 / p95
 | (after #2962 merges AND section 7 measures the topology) | `railway variables --service bars-api --set BARS_API_WORKERS=12`. This restarts bars-api for ~10-20 s, during which the edge serves from web. Do it outside market hours, then verify the boot: `/api/health` on the bars-api service ×20 shows one `role: leader`, several `pid`s, and `workers` = the value set. | `railway variables --service bars-api --set BARS_API_WORKERS=1` (restart). A delete does not restart: redeploy after it. |
 
 No Railway resource or replica change was made by this work. The limits are already at the plan maximum, and the processes change needs #2962 on master first.
+
+
+## Edge Workers: what they cost (2026-11-29)
+
+There are two Workers on the zone: `bars-edge-router` (the chart data routes) and `site-edge-router` (everything else, riding out web's deploy gap; `edge/site-edge-router/README.md`).
+
+**Price.** Cloudflare Workers Paid is **$5/month**, including **10 M requests**, then **$0.30 per extra million**. CPU time is not the cost driver here: both Workers mostly wait on the origin.
+
+**What the site Worker adds.** Every page and API request that is not on a bars route and not on a no-Worker route (assets, live-prices, snapshot, movers, streams, favicon). Rough estimates:
+- At today's load: well under 10 M/month, so inside the $5.
+- At 500 members: assume ~20 non-polling API calls and page loads per member-minute over ~6.5 market hours x 21 days. That is ~500 x 20 x 390 x 21 ≈ **82 M/month**, so **$5 + ~$21 ≈ $26/month**.
+
+**Without the no-Worker routes** for assets and polls, the count roughly doubles to triples. Add those routes when the Worker is deployed.
