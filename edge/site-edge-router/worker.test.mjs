@@ -194,9 +194,8 @@ test("the amplification guard is per route family: one stuck route never switche
   assert.equal(routeFamily(`${SITE}/dashboard`), "dashboard");
 });
 
-test("one-shot GETs (verification / reset links, OAuth callbacks, smoke login) pass through once", async () => {
-  for (const p of ["/api/auth/verify?token=a", "/api/auth/reset?token=b", "/api/auth/oauth/google/callback?code=c",
-    "/api/auth/smoke-login"]) {
+test("one-shot GETs (OAuth callbacks: single-use codes) pass through once", async () => {
+  for (const p of ["/api/j2/notes/connectors/notion/callback?code=c", "/api/j2/notes/connectors/evernote/callback/"]) {
     const o = origin(502, 200);
     assert.equal((await serve(new Request(`${SITE}${p}`), opts(o))).status, 502, p);
     assert.equal(o.seen.length, 1, p);

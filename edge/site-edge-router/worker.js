@@ -41,18 +41,21 @@ const IDEMPOTENT = new Set(["GET", "HEAD"]);
 export const PRE_CONNECT_STATUS = new Set([521, 522, 523, 525, 526, 530]);
 /** GET/HEAD: Railway's no-instance 502 plus the pre-connect codes. */
 export const RETRYABLE_GET_STATUS = new Set([502, ...PRE_CONNECT_STATUS]);
-/** Paths a retry adds little to (static assets the browser re-asks, high-frequency polls the app re-asks itself), and
- *  ONE-SHOT GETs a replay could spend twice (email verification and reset links, OAuth callbacks, smoke logins). */
+/** Paths a retry adds little to (static assets the browser re-asks, high-frequency polls the app re-asks itself). */
 export const PASS_THROUGH_PREFIXES = ["/assets/", "/api/stream/", "/api/live-prices", "/api/snapshot", "/api/movers",
-  "/favicon", "/sw.js",
-  "/api/auth/verify", "/verify-email", "/api/auth/reset", "/reset-password", "/api/auth/oauth", "/oauth",
-  "/api/auth/callback", "/api/auth/smoke"];
+  "/favicon", "/sw.js"];
+/** ONE-SHOT GETs a replay could spend twice: OAuth callbacks (the code is single-use:
+ *  /api/j2/notes/connectors/{provider}/callback, and any future `.../callback`). Email verification, password reset and
+ *  smoke login are POSTs (api/routers/auth.py), which are only ever replayed on Cloudflare's pre-connect codes. */
+export function isOneShotGet(pathname) {
+  return /\/callback\/?$/.test(pathname);
+}
 
 export function isPassThrough(request) {
   const url = new URL(request.url);
   if ((request.headers.get("upgrade") || "").toLowerCase() === "websocket") return true;
   if ((request.headers.get("accept") || "").includes("text/event-stream")) return true;
-  return PASS_THROUGH_PREFIXES.some((p) => url.pathname.startsWith(p));
+  return isOneShotGet(url.pathname) || PASS_THROUGH_PREFIXES.some((p) => url.pathname.startsWith(p));
 }
 
 /** The app stamps EVERY answer it sends (`X-UCT-App: 1`, api/app_response_stamp.py): a stamped 502 is the app's own

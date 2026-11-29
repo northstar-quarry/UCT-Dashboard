@@ -10,7 +10,7 @@ A Cloudflare Worker on `uctintelligence.com/*`, the whole site. It is separate f
 | --- | --- |
 | GET / HEAD answered **502**, or Cloudflare's pre-connect **521/522/523/525/526/530**, or a thrown subrequest | retried, full jitter on backoff 0.5 / 1 / 2 / 4 / 8 / 10 s, at most **8 attempts**, within a **60 s** budget |
 | any answer the APP stamped (`X-UCT-App: 1`, `api/app_response_stamp.py`), whatever its status | passed through: an app 502 is its own report of an upstream (OI fetch, catalysts AI, note_sync, broker_sync, flow_proxy, voice; front_app passes the stamp through), so replaying it would re-run vendor or AI work |
-| one-shot GETs (verification and reset links, OAuth callbacks, smoke login) | passed through once |
+| one-shot GETs: OAuth callbacks (`.../callback`, single-use codes, e.g. `/api/j2/notes/connectors/{provider}/callback`) | passed through once (verification, reset and smoke login are POSTs) |
 | GET / HEAD answered 503, 504, 520 or 524, or any app 4xx / 500 | passed through. The app had the request: a retry would multiply load on an overloaded pod and replay one-shot GETs. 503 stays excluded until Railway's own 503 is measured |
 | POST / PUT / PATCH / DELETE | retried **only** on the pre-connect codes. Never on a thrown subrequest (the app may have committed the body) and never on any 502. The body is buffered (at most 1 MB, known length only); otherwise it is sent once |
 | SSE, `/api/stream/*`, WebSocket upgrades, `/assets/*`, `/api/live-prices*`, `/api/snapshot*`, `/api/movers*` | passed straight through, once |
