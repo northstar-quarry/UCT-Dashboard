@@ -672,7 +672,7 @@ export default function usePreferences(enabled = true, { keys = null } = {}) {
   // ⛔ keyed: never read swr.data / swr.isLoading (a read field is a field SWR re-renders this caller for)
   const { mutate } = swr
   const keyedData = useKeyedPrefsData(keyed ? keys : null, enabled)
-  const data = keyed ? keyedData.data : swr.data
+  const data = keyed ? (keyedData.data, swr.data) : swr.data
   const isLoading = keyed ? (enabled && keyedData.data === undefined && keyedData.cache.get(PREFS_URL)?.data === undefined) : swr.isLoading
 
   // Merge server prefs over defaults (keyed: the same object while its keys hold, so a caller's memos keep)
