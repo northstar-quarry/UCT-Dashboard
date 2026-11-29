@@ -320,6 +320,10 @@ def main(argv=None) -> int:
     ap.add_argument("--items", default=None, help="a file of item ids (key or key@set, one per line): run only those; "
                                                    "an unknown id refuses the whole run")
     a = ap.parse_args(argv)
+    if a.items and not a.out:
+        # (AUDIT 11-29) an --items run always leaves its ids in a file beside the run id: refused, nothing read or run
+        print("refused: --items needs --out (the selected ids are recorded there, beside the run id)")
+        return 2
     prices = load_prices()
     os.environ[turn.NL1_CATALOG_ENV] = a.catalog          # this process only (estimate and run use the same variant)
     if a.model not in prices["models"]:
@@ -461,7 +465,7 @@ def _run(a, items: list[dict], prices: dict) -> int:  # pragma: no cover - paid 
           f"   truncated {sum(1 for c in reads if c['stop'] == 'max_tokens')}" + (f"   ABORTED: {stopped}" if stopped else ""))
     if a.out:
         json.dump({"model": a.model, "mode": a.mode, "effort": a.effort, "spent_usd": spent["usd"], "aborted": stopped,
-                   **({"items": item_ids_of(items)} if a.item_ids is not None else {}),
+                   **({"run_id": run_id, "items": item_ids_of(items)} if a.item_ids is not None else {}),
                    "calls": calls, "results": out}, open(a.out, "w", encoding="utf-8"), indent=1)
     return 1 if stopped else 0
 

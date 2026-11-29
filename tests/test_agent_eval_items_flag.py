@@ -82,7 +82,7 @@ def test_main_unknown_id_exits_non_zero_and_runs_nothing(tmp_path, capsys, no_pa
     p.write_text(json.dumps(ITEMS), encoding="utf-8")
     with pytest.raises(SystemExit) as e:
         r.main([str(p), "--model", "claude-haiku-5-5", "--mode", "nl1", "--items", _file(tmp_path, "a\nzz\n"),
-                "--run", "--max-usd", "1"])
+                "--out", str(tmp_path / "out.json"), "--run", "--max-usd", "1"])
     assert e.value.code not in (0, None)
     assert "nothing was run" in str(e.value.code)
 
@@ -90,11 +90,22 @@ def test_main_unknown_id_exits_non_zero_and_runs_nothing(tmp_path, capsys, no_pa
 def test_main_dry_run_prints_the_ids_and_count_and_estimates_only_them(tmp_path, capsys, no_paid_run):
     p = tmp_path / "bodies.json"
     p.write_text(json.dumps(ITEMS), encoding="utf-8")
-    assert r.main([str(p), "--model", "claude-haiku-5-5", "--mode", "nl1", "--items", _file(tmp_path, "a\nc@dev-nl1-b.json\n")]) == 0
+    assert r.main([str(p), "--model", "claude-haiku-5-5", "--mode", "nl1", "--items", _file(tmp_path, "a\nc@dev-nl1-b.json\n"),
+                   "--out", str(tmp_path / "out.json")]) == 0
     out = capsys.readouterr().out
     assert "requests 2 " in out
     assert "items 2: a@dev-nl1.json, c@dev-nl1-b.json" in out
     assert "DRY RUN" in out
+
+
+def test_items_without_out_is_refused_and_nothing_is_read_or_run(tmp_path, capsys, monkeypatch, no_paid_run):
+    """AUDIT 11-29: an --items run always records its ids in a file beside the run id; without --out, refused."""
+    monkeypatch.setattr(r, "load_prices", lambda *a, **k: pytest.fail("nothing may be read"))
+    monkeypatch.setattr(r, "select", lambda *a, **k: pytest.fail("nothing may be selected"))
+    for extra in ([], ["--run", "--max-usd", "1"]):
+        assert r.main(["bodies-never-read.json", "--model", "claude-haiku-5-5", "--mode", "nl1",
+                       "--items", _file(tmp_path, "a\n"), *extra]) == 2
+        assert "--items needs --out" in capsys.readouterr().out
 
 
 def test_main_without_items_prints_no_items_line(tmp_path, capsys, no_paid_run):
