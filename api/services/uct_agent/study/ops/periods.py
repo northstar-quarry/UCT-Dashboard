@@ -284,6 +284,14 @@ def _period_change(inputs: dict, a: dict, ctx: dict) -> Result:
                 out_rows.append(row)
     counts = {"basis_words": " and ".join(BASIS_WORDS[b] for b in bases), "fields": ", ".join(fields),
               "computed": computed}
+    if out_rows:                                # the span SHOWN (earlier periods read only as comparison bases)
+        shown = sorted(r["period_end"] for r in out_rows)
+        counts.update(periods=max(sum(1 for r in out_rows if r.get("symbol") == s) for s in by_sym),
+                      first_period=shown[0], last_period=shown[-1])
+        restated = sum(1 for r in out_rows if r.get("restated"))
+        if restated:
+            counts["restated_note"] = (f"{restated} period(s) shown were restated by a later filing; the latest "
+                                       "figures are used")
     if blanks["no_prior"]:
         counts["no_prior_note"] = (f"{blanks['no_prior']} change(s) have no comparable earlier period held (a missing "
                                    "period or the start of the history) and are left blank")
