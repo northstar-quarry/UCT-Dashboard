@@ -631,6 +631,15 @@ const AWAITING_A_DECISION = {
     'NOT AN ORPHAN, NOT A PRODUCT — the dev-only Vite entry for app/econ-harness.html '
     + '(Economic Data Phase 1 acceptance). Never built (vite build takes index.html '
     + 'only; railed by econHarnessAbsent.test.js) and never reachable from App.jsx by design.',
+  'app/src/agent/qa/phraseFreeze.js':
+    'NOT AN ORPHAN — the phrase-reader freeze measurer, imported only by the freeze rail (phraseFreeze.test.js, phraseFreeze.routing.test.js) '
+    + 'and its hand-run ratchet; CI-only tooling by design, never shipped (docs/agent/PHRASE_FREEZE.md).',
+  'app/src/agent/qa/phraseFreezeRepo.js':
+    'NOT AN ORPHAN — the freeze rail repo walk / measure / enforce helpers, imported only by the freeze rail tests; '
+    + 'CI-only tooling by design, never shipped (docs/agent/PHRASE_FREEZE.md).',
+  'app/src/agent/qa/phraseFreezeRatchet.mjs':
+    'NOT AN ORPHAN — the phrase-reader freeze ratchet (`node src/agent/qa/phraseFreezeRatchet.mjs`, docs/agent/PHRASE_FREEZE.md), '
+    + 'run by hand to LOWER the signed ceilings in a reviewed PR; refused under CI, never shipped.',
   'app/src/econHarness/captureUiAcceptance.mjs':
     'NOT AN ORPHAN — the Economic UI acceptance driver (`node src/econHarness/captureUiAcceptance.mjs`), '
     + 'dev-only tooling against a LOCAL server; run by hand, never shipped.',
@@ -639,6 +648,35 @@ const AWAITING_A_DECISION = {
   'app/src/econHarness/captureScenarios.mjs':
     'NOT AN ORPHAN, NOT A PRODUCT — the node/CDP driver for app/econ-harness.html '
     + '(`node src/econHarness/captureScenarios.mjs`). Tooling, run by hand.',
+  // M1 request ledger (PR1): test- and census-only modules — the product ledger (ledger.js, flag, types, outcomes, seeds,
+  // stats) IS reached from App.jsx through useAgent; these are not, by design
+  'app/src/agent/ledger/validate.js':
+    'NOT AN ORPHAN — the closed-schema validator of the M1 ledger rows; imported by the ledger tests and the shadow census '
+    + '(shadowSetup.js), never by the product (the server re-validates what it stores). Tooling.',
+  'app/src/agent/ledger/__census__/census.config.mjs':
+    'NOT AN ORPHAN — run by hand for the ledger census / capture runs (`npx vitest run <files> --config '
+    + 'src/agent/ledger/__census__/census.config.mjs`): master vite.config.js plus the two self-gating setup files.',
+  'app/src/agent/ledger/__census__/shadowSetup.js':
+    'NOT AN ORPHAN — a vitest setup file of census.config.mjs only (UCT_TEST_LEDGER=shadow); a no-op otherwise. Tooling.',
+  'app/src/agent/ledger/__census__/captureSetup.js':
+    'NOT AN ORPHAN — a vitest setup file of census.config.mjs only (UCT_TEST_CAPTURE_DIR, the S1 capture); a no-op otherwise.',
+  'app/src/agent/ledger/__census__/census.js':
+    'NOT AN ORPHAN — the AST censuses (entry, return, hook, kind, clone) the ledger census tests and revert-alone runs read.',
+  'app/src/agent/ledger/__census__/captureCompare.mjs':
+    'NOT AN ORPHAN — run by hand (`node src/agent/ledger/__census__/captureCompare.mjs <base> <branch>`): the S1 comparison.',
+  'app/src/agent/ledger/__census__/shadowReport.mjs':
+    'NOT AN ORPHAN — run by hand (`node src/agent/ledger/__census__/shadowReport.mjs <dir>`): the S9 shadow report.',
+  'app/src/agent/ledger/__census__/revertAlone.mjs':
+    'NOT AN ORPHAN — run by hand (`node src/agent/ledger/__census__/revertAlone.mjs`): the PR1 revert-alone table.',
+  'app/src/agent/ledger/__gen__/shapes.js':
+    'NOT AN ORPHAN — the generated row shapes the ledger generatedRows test runs (design §5). Tooling.',
+  // M1 PR3 (task accounting): its test- and census-only modules (accounting.js / accountingView.js / accountingRun.js /
+  // fillerWords.js ARE reached from App.jsx through useAgent)
+  'app/src/agent/ledger/__census__/accountingShadowSetup.js':
+    'NOT AN ORPHAN — a vitest setup file of census.config.mjs only (UCT_TEST_ACCOUNTING_OUT, the PR3 accounting shadow '
+    + 'report); a no-op with no imports otherwise. Tooling.',
+  'app/src/agent/ledger/__gen__/accountingShapes.js':
+    'NOT AN ORPHAN — the generated accounting row shapes accountingShapes.test.js runs (design §5, criterion D). Tooling.',
   'app/src/pages/optionsFlow/flowBootstrap.js':
     'NOT AN ORPHAN — imported by flowFactsEntry.js (partsFrom) and covered by '
     + 'its own flowBootstrap.test.js. It is reached through a build-side entry '

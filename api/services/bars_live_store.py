@@ -1480,7 +1480,7 @@ HALFDAY_GAP_ENABLED = os.environ.get("BARS_LIVE_HALFDAY_GAP_ENABLED", "1") == "1
 SPIKE_REPAIR_ENABLED = os.environ.get("BARS_LIVE_SPIKE_REPAIR_ENABLED", "1") == "1"
 _settle: dict = {"done_ymd": None, "running": False, "tickers": 0, "changed_tickers": 0, "rows_replaced": 0,
                  "rows_vendor_lacks": 0, "rows_immaterial": 0, "derived_rows": 0, "failed": 0, "seals_touched": 0,
-                 "started_at": None, "finished_at": None}
+                 "seals_advanced": 0, "started_at": None, "finished_at": None}
 _SETTLE_DDL = ("CREATE TABLE IF NOT EXISTS live_settle_done ("
                "id INTEGER PRIMARY KEY CHECK (id = 1), ymd INTEGER NOT NULL, saved_at REAL NOT NULL)")
 _settle_bucket = {"tokens": None, "at": None}
@@ -1565,6 +1565,57 @@ def _settle_touch_seal(sym: str, tf: str, checked_at: float) -> bool:
     return True
 
 
+# ⭐ THE SETTLE ADVANCES THE SEAL (2026-11-29). A covered series is never healed from the provider on the read path (the
+# stream's proof keeps it current, bars_fetch._needs_fresh), and a seal is written only by a provider rewrite, so from
+# the day coverage was armed (bars-api 2026-11-17) every covered series' `sealed_through` stood still: `complete_through`
+# was null for every covered intraday answer, nothing a member held ever sealed, and the edge's tail split never had a
+# closed half. The settle IS a provider rewrite of the whole day, so it now advances the seal over that day, under two
+# conditions, each necessary:
+#   (i)  THE DAY CAME FROM THE PROVIDER. The vendor answered (a paginated, raising fetch of the whole extended session:
+#        a failure never reads as an answer) and holds every row we store for the day (`lacks == 0`): a row only the
+#        stream wrote is not the vendor's word and is never sealed. Rows that differed materially were replaced; the
+#        rest agree with the vendor within the settle's own tolerance.
+#   (ii) CONTIGUITY. The series' seal already reaches the previous session's end (`_prev_session_end`): no bucket exists
+#        between that end and this day's start, so the vendor's rewrite of the day continues the proof. The seal op's
+#        window starts at that end and the store's own rule enforces it (`bars_sqlite._apply_seal`: window start <=
+#        current seal; one guard, not two). A series with NO seal is not sealed here (nothing below the day was proven).
+# A derived series this settle re-derived from the corrected 5m (15m/30m/60m) advances on the same day under the same
+# two conditions, its own seal judged, AND only when every row it stores for the day is one the 5m derives
+# (`_settle_rederive` "clean"): a stored row with no base behind it is not the provider's word.
+# ⚠ TOLERANCE: the settle writes only MATERIAL differences (SETTLE_VOL_REL / SETTLE_VOL_ABS on volume, PRICE_DP on
+# prices), so a sealed row may carry the stream's volume within that tolerance of the vendor's. A later exact write of
+# such a row (a heal, a merge) is then a change inside the seal: a HISTORY write that moves history_rev, as any change
+# to sealed rows does. The seal stops at the session's end (`hi`), never past the check minus SEAL_LAG_S.
+# A seal that fell behind before this (the 11-17 gap) is caught up by the one-off reseal backfill, not here.
+def _prev_session_end(d: datetime) -> Optional[float]:
+    """The end (unix s) of the extended session of the trading day before `d`'s, or None (no calendar answer)."""
+    from datetime import timedelta
+    from api.services import bars_fetch
+    day = d.astimezone(_ET)
+    for _ in range(14):
+        day = day - timedelta(days=1)
+        if bars_fetch._is_trading_day_ymd(day):
+            return float(bars_fetch._session_window(day, "eth")[1])
+    return None
+
+
+def _settle_advance_seal(sym: str, tf: str, hi: int, prev_end: Optional[float], checked_at: float) -> bool:
+    """Advance `sym`'s `tf` seal over the settled day (conditions in the block above; the caller proved (i))."""
+    from api.services import bars_sqlite
+    from api.services.bar_contract import SEAL_LAG_S
+    if prev_end is None:
+        return False
+    cur = bars_sqlite.series_meta(sym, tf).get("sealed_through")
+    if cur is None:
+        return False                                  # never STARTS a seal: nothing below the day was proven
+    sealed = min(float(hi), float(checked_at) - SEAL_LAG_S)
+    # (ii) is the store's own rule, applied once (`_apply_seal`: the window, which starts at the previous session's
+    # end, must start at or before the current seal); this reads back whether it took
+    bars_sqlite.record_sealed(sym, tf, sealed, float(prev_end), float(checked_at))
+    now = bars_sqlite.series_meta(sym, tf).get("sealed_through")
+    return now is not None and float(now) > float(cur)
+
+
 def _settle_due(now: datetime) -> bool:
     """A trading day whose extended session closed SETTLE_AFTER_CLOSE_MIN ago, not yet settled by this process."""
     if not (SETTLE_ENABLED and enabled()):
@@ -1622,13 +1673,16 @@ def _same_exact(b: dict, r) -> bool:
     return bars_fetch._same_row(b, r)
 
 
-def _settle_rederive(sym: str, lo: int, hi: int, checked_at: float) -> tuple[int, list]:
+def _settle_rederive(sym: str, lo: int, hi: int, checked_at: float) -> tuple[int, list, list]:
     """15m from the stored 5m, then 30m/60m from that 15m, for the day: only series the store already holds, only
     material differences. Runs for EVERY covered 5m ticker each pass (#2774 review, M1): a restart between a pass's 5m
     write and this would otherwise leave the day's 15m/30m/60m derived from the stream's 5m for good, because the next
-    pass finds the 5m already equal to the vendor's. Local reads only, no vendor call. (rows written, tfs held)."""
+    pass finds the 5m already equal to the vendor's. Local reads only, no vendor call.
+    (rows written, tfs held, tfs CLEAN): a held tf is clean when every row it stores in the range is one the base
+    derives (review of #3249, 4): a stored row with no base behind it (a provider 15m/60m write, an older derivation, an
+    off-grid leftover) is not the base's word, and that tf's seal is not advanced over it."""
     from api.services import bars_fetch, bars_sqlite
-    n, held = 0, []
+    n, held, clean = 0, [], []
     for tf, base in (("15", "5"), ("30", "15"), ("60", "15")):
         b0 = bars_fetch._derived_bucket_start(tf, lo)
         stored = _stored_rows(sym, tf, b0, hi)
@@ -1640,7 +1694,26 @@ def _settle_rederive(sym: str, lo: int, hi: int, checked_at: float) -> tuple[int
         if out:
             bars_sqlite.put_bars(sym, tf, out, checked_at=checked_at)
             n += len(out)
-    return n, held
+        lacks_tf = len(set(stored) - {int(b["t"]) for b in rows})
+        if lacks_tf == 0:
+            clean.append(tf)
+    return n, held, clean
+
+
+#: how long the settle waits for a running reseal backfill before it goes ahead anyway (its writes then interleave)
+RESEAL_WAIT_MAX_S = float(os.environ.get("BARS_LIVE_SETTLE_RESEAL_WAIT_S", str(3 * 3600)))
+
+
+def _wait_for_reseal(poll_s: float = 5.0) -> None:
+    """The settle and the one-off reseal backfill re-read the same series and seal them: never at once (review of
+    #3256, F2). The backfill refuses to start while the settle runs; the settle waits here while it runs."""
+    try:
+        from api.services import reseal_backfill
+    except Exception:  # noqa: BLE001
+        return
+    t0 = time.monotonic()
+    while reseal_backfill.running() and time.monotonic() - t0 < RESEAL_WAIT_MAX_S:
+        time.sleep(poll_s)
 
 
 def settle_pass(now: Optional[datetime] = None) -> dict:
@@ -1649,10 +1722,12 @@ def settle_pass(now: Optional[datetime] = None) -> dict:
     d = (now or datetime.now(_ET)).astimezone(_ET)
     ymd = int(d.strftime("%Y%m%d"))
     lo, hi = bars_fetch._session_window(d, "eth")      # the one session clock: 04:00 to 20:00 (17:00 on a half day)
+    _wait_for_reseal()
     with _lock:
         work = [(s_, "5") for s_ in sorted(_covered5)] + [(s_, "1") for s_ in sorted(_covered1)]
     counts = {"tickers": len(work), "changed_tickers": 0, "rows_replaced": 0, "rows_vendor_lacks": 0,
-              "rows_immaterial": 0, "derived_rows": 0, "failed": 0, "seals_touched": 0}
+              "rows_immaterial": 0, "derived_rows": 0, "failed": 0, "seals_touched": 0, "seals_advanced": 0}
+    prev_end = _prev_session_end(d)
     _settle.update(running=True, started_at=time.time(), finished_at=None)
     pos = [0]
     guard = threading.Lock()
@@ -1666,16 +1741,24 @@ def settle_pass(now: Optional[datetime] = None) -> dict:
                 pos[0] += 1
             try:
                 replaced, lacks, immaterial, answered, checked_at = _settle_one(sym, tf, lo, hi)
-                derived, held = _settle_rederive(sym, lo, hi, checked_at) if tf == "5" else (0, [])
-                touched = 0
+                derived, held, clean = _settle_rederive(sym, lo, hi, checked_at) if tf == "5" else (0, [], [])
+                touched = advanced = 0
+                # (i): the vendor answered the whole day and holds every row we store for it
+                from_provider = answered and lacks == 0
                 for tf_ in ([tf] if answered else []) + held:
-                    touched += 1 if _settle_touch_seal(sym, tf_, checked_at) else 0
+                    # a derived tf also needs its OWN rows to be the base's (`clean`)
+                    if from_provider and (tf_ == tf or tf_ in clean) and _settle_advance_seal(
+                            sym, tf_, hi, prev_end, checked_at):
+                        advanced += 1
+                    elif _settle_touch_seal(sym, tf_, checked_at):
+                        touched += 1
                 with guard:
                     counts["rows_replaced"] += replaced
                     counts["rows_vendor_lacks"] += lacks
                     counts["rows_immaterial"] += immaterial
                     counts["derived_rows"] += derived
                     counts["seals_touched"] += touched
+                    counts["seals_advanced"] += advanced
                     counts["changed_tickers"] += 1 if (replaced or derived) else 0
             except Exception as e:  # noqa: BLE001 - one ticker's failure leaves its rows as they are
                 with guard:

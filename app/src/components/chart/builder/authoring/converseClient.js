@@ -164,7 +164,8 @@ export function converseBody({ message, state, gateCtx = {}, snippets = [], brow
     // composer counts as the member types (`messageLengthNote`).
     message: String(message || ''),
     view,
-    accepts: [...ACCEPTS, ...(gateCtx && gateCtx.showsScripts === true ? [ACCEPTS_SCRIPT] : [])],
+    // ⭐⭐ (2026-11-29) a window that opens scripts also runs a JavaScript indicator (`jsScriptAnswer.settleJs`)
+    accepts: [...ACCEPTS, ...(gateCtx && gateCtx.showsScripts === true ? [ACCEPTS_SCRIPT, 'js'] : [])],
     authoring: { assumptions: view.assumptions, openQuestions: view.openQuestions },
     snippets: boundedSnippets(snippets),
     chart: {

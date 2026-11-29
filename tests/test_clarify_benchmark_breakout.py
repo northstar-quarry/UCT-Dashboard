@@ -127,31 +127,33 @@ def test_every_benchmark_offered_is_a_symbol_a_formula_may_read(conv):
 
 # ═══ 2. the benchmark: asked once, then used and SAID ════════════════════════
 
-def test_the_benchmark_is_asked_once_then_used_and_said(conv, account, clean_env, model):
+def test_the_benchmark_is_built_with_the_standard_then_a_remembered_choice_wins_and_each_is_said(conv, account, clean_env, model):
+    """(was: "asked once, then used and SAID": the first time the door asked, the tapped choice was remembered, the next
+    time it was used and said.) ⭐⭐ OWNER RULING 2026-11-29: a benchmark has a standard (SPY), so the first time is
+    BUILT against it, in one call, and the member is told it is UCT's standard; nothing is remembered from it. A choice
+    the member did make (remembered) still wins over the standard, and is said as theirs."""
     mem = memory_of(account)
-    # 1. the first time: asked, with no call, and nothing remembered yet
-    client = model([])
+    # 1. the first time: built against the standard, in ONE call, said as UCT's standard; nothing remembered
+    client = model([emits(versus("SPY"))])
     r = conv.converse("Show relative strength", user_id="u1", view=empty_view(0), chart=CHART, memory=mem)
-    assert r["disposition"] == "clarify" and r["asked"] == "benchmark" and client.calls == [] and account == {}
-    assert r["envelope"]["questions"][0] == {
-        "id": "benchmark", "text": BENCH_Q,
-        "choices": ["S&P 500 (SPY)", "Nasdaq 100 (QQQ)", "Russell 2000 (IWM)", "S&P 500 equal weight (RSP)"]}
-    # 2. the tapped choice builds in one call, and is remembered
-    client = model([emits(versus("SPY"))])
-    r = conv.converse("S&P 500 (SPY)", user_id="u1", view=empty_view(0), chart=CHART,
-                      snippets=asked(BENCH_Q, "Show relative strength"), memory=mem)
     assert r["ok"] is True and r["disposition"] == "change" and len(client.calls) == 1, r
+    assert r["standard"] == ["benchmark"] and "remembered" not in r and account == {}
     assert told(client, "Show relative strength. S&P 500 (SPY)")           # the assistant is told the symbol, as words
-    assert mem.choice("benchmark") == {"value": "spy", "label": "S&P 500 (SPY)", "times": 1, "last": "2026-11-18", "from": "answer"}
-    # 3. next time it is open: NOT asked; built against it; and the member is told
-    client = model([emits(versus("SPY"))])
+    assert {"text": "Comparing with SPY, UCT's standard benchmark. Name another symbol to change it."} in r["envelope"]["assumptions"]
+    assert conv.check_envelope(r["envelope"], 0, empty_view(0))
+    # 2. the member's own choice (remembered) wins over the standard, and is said as theirs
+    mem.remember("benchmark", "qqq", "Nasdaq 100 (QQQ)")
+    client = model([emits(versus("QQQ"))])
     r = conv.converse("Plot the RS line", user_id="u1", view=empty_view(0), chart=CHART, memory=mem)
     assert r["ok"] is True and r["disposition"] == "change" and len(client.calls) == 1, r
-    assert r["remembered"] == ["benchmark"]
+    assert r["remembered"] == ["benchmark"] and "standard" not in r
     assert r["envelope"]["assumptions"][0] == {
-        "text": "Comparing with SPY, as you chose before. Name another symbol to change it."}
-    assert told(client, "Plot the RS line. S&P 500 (SPY)")
-    assert conv.check_envelope(r["envelope"], 0, empty_view(0))
+        "text": "Comparing with QQQ, as you chose before. Name another symbol to change it."}
+    assert told(client, "Plot the RS line. Nasdaq 100 (QQQ)")
+    # 3. the question's own text and choices are unchanged (the settings page and a pending answer read them)
+    assert conv.clarify_question("benchmark") == {
+        "id": "benchmark", "text": BENCH_Q,
+        "choices": ["S&P 500 (SPY)", "Nasdaq 100 (QQQ)", "Russell 2000 (IWM)", "S&P 500 equal weight (RSP)"]}
 
 
 def test_naming_a_symbol_is_never_overridden_by_the_memory(conv, account, clean_env, model):
@@ -160,7 +162,9 @@ def test_naming_a_symbol_is_never_overridden_by_the_memory(conv, account, clean_
     client = model([emits(versus("QQQ"))])
     r = conv.converse("Show relative strength versus QQQ", user_id="u1", view=empty_view(0), chart=CHART, memory=mem)
     assert r["ok"] is True and "remembered" not in r
-    assert "SPY" not in json.dumps(client.calls[0]["messages"][0]["content"])
+    # (the remembered CHOICE is never sent: its own label. The bare letters "SPY" now also appear in the data notes,
+    # where UCT's own RSP/SPY ratio is listed among the series a formula may read, which says nothing about the memory)
+    assert "S&P 500 (SPY)" not in json.dumps(client.calls[0]["messages"][0]["content"])
     assert not any("as you chose before" in a.get("text", "") for a in r["envelope"].get("assumptions") or [])
     assert mem.choice("benchmark")["value"] == "spy"                          # a named symbol is not an ANSWER
 
@@ -188,31 +192,30 @@ def test_a_typed_symbol_settles_it_and_only_the_questions_own_are_remembered(con
 
 # ═══ 3. the breakout window: offered last-first, never applied ═══════════════
 
-def test_the_breakout_window_is_offered_with_the_members_last_first_and_never_applied(conv, account, clean_env, model):
+def test_the_breakout_window_is_built_with_the_standard_and_a_last_answer_is_offered_first_never_applied(conv, account, clean_env, model):
+    """(was: "offered with the member's last first and never applied": the door asked each time, the member's last
+    answer first.) ⭐⭐ OWNER RULING 2026-11-29: a breakout's window has a standard (252 bars, about 52 weeks), so it is
+    BUILT with it and said, every time; the member's last answer is still never applied on its own, and the question,
+    where it is shown (`offered_first`), still lists it first."""
     mem = memory_of(account)
-    client = model([])
-    r = conv.converse("Mark breakouts", user_id="u1", view=empty_view(0), chart=CHART, memory=mem)
-    assert r["disposition"] == "clarify" and r["asked"] == "breakout_window" and client.calls == []
-    assert r["envelope"]["questions"][0] == {"id": "breakout_window", "text": BREAK_Q,
-                                             "choices": ["20", "50", "100", "252 (about 52 weeks)"]}
-    # the choice that says more than its number: read as 252 (not as 52), and kept under its own label
     client = model([emits(breakout(252))])
-    r = conv.converse("252 (about 52 weeks)", user_id="u1", view=empty_view(0), chart=CHART,
-                      snippets=asked(BREAK_Q, "Mark breakouts"), memory=mem)
+    r = conv.converse("Mark breakouts", user_id="u1", view=empty_view(0), chart=CHART, memory=mem)
     assert r["ok"] is True and r["disposition"] == "change" and len(client.calls) == 1, r
+    assert r["standard"] == ["breakout_window"] and account == {}
     assert "Mark breakouts. 252 (about 52 weeks)" in json.dumps(client.calls[0]["messages"][0]["content"])
-    assert mem.choice("breakout_window") == {"value": 252, "label": "252 (about 52 weeks)", "times": 1,
-                                             "last": "2026-11-18", "from": "answer"}
-    # asked AGAIN next time (a window changes from one indicator to the next), theirs first, not listed twice
-    client = model([])
+    assert any("UCT's standard for a new high" in a.get("text", "") for a in r["envelope"]["assumptions"])
+    # a window the member chose before is NOT applied in its place (a window changes from one indicator to the next)
+    mem.remember("breakout_window", 20, "20")
+    client = model([emits(breakout(252))])
     r = conv.converse("mark new highs", user_id="u1", view=empty_view(0), chart=CHART, memory=mem)
-    assert r["disposition"] == "clarify" and r["asked"] == "breakout_window" and client.calls == [] and "remembered" not in r
-    assert r["envelope"]["questions"][0]["choices"] == ["252 (about 52 weeks) (your last)", "20", "50", "100"]
-    assert conv.check_envelope(r["envelope"], 0, empty_view(0))
+    assert r["ok"] is True and r["standard"] == ["breakout_window"] and "remembered" not in r
+    # the question, where it is shown, still lists the member's last first, and not twice
+    q = conv.offered_first(conv.clarify_question("breakout_window"), mem)
+    assert q["choices"] == ["20 (your last)", "50", "100", "252 (about 52 weeks)"]
     # a number kept under its bare label (set before the choice said more) is shown as that choice too
     mem.remember("breakout_window", 252, "252")
-    r = conv.converse("mark new highs", user_id="u1", view=empty_view(0), chart=CHART, memory=mem)
-    assert r["envelope"]["questions"][0]["choices"] == ["252 (about 52 weeks) (your last)", "20", "50", "100"]
+    q = conv.offered_first(conv.clarify_question("breakout_window"), mem)
+    assert q["choices"] == ["252 (about 52 weeks) (your last)", "20", "50", "100"]
     # tapping it back is that number again
     got = conv.pending_answer("252 (about 52 weeks) (your last)", asked(BREAK_Q, "mark new highs"), CHART)
     assert conv.answer_value("breakout_window", got, CHART) == (252, "252 (about 52 weeks)")
@@ -220,12 +223,11 @@ def test_the_breakout_window_is_offered_with_the_members_last_first_and_never_ap
     got = conv.pending_answer("30", asked(BREAK_Q, "Mark breakouts"), CHART)
     assert conv.answer_value("breakout_window", got, CHART) == (30, "30")
     mem.remember("breakout_window", 30, "30")
-    r = conv.converse("Mark breakouts", user_id="u1", view=empty_view(0), chart=CHART, memory=mem)
-    assert r["envelope"]["questions"][0]["choices"] == ["30 (your last)", "20", "50", "100", "252 (about 52 weeks)"]
+    q = conv.offered_first(conv.clarify_question("breakout_window"), mem)
+    assert q["choices"] == ["30 (your last)", "20", "50", "100", "252 (about 52 weeks)"]
     # CONTROL: the average's length keeps its own memory; one is never offered for the other
     assert mem.choice("average_length") is None
-    r = conv.converse("Add an EMA", user_id="u1", view=empty_view(0), chart=CHART, memory=mem)
-    assert r["asked"] == "average_length" and r["envelope"]["questions"][0]["choices"] == ["10", "20", "50", "200"]
+    assert conv.offered_first(conv.clarify_question("average_length"), mem)["choices"] == ["10", "20", "50", "200"]
 
 
 def test_a_window_outside_what_a_formula_can_reach_is_not_remembered(conv):

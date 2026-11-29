@@ -20,13 +20,18 @@ def test_put_bars_many_names_the_refused_tickers(monkeypatch):
     monkeypatch.setattr(bars_sqlite, "_grid_rows", lambda ticker, tf, keep, _x: (keep, []))
 
     class _C:
+        in_transaction = False
+
+        def execute(self, *_a):                         # BEGIN IMMEDIATE (the judgement + write transaction)
+            return None
+
         def executemany(self, *_a):
             return None
 
         def commit(self):
             return None
     monkeypatch.setattr(bars_sqlite, "_conn", lambda: _C())
-    monkeypatch.setattr(bars_sqlite, "_history_keys", lambda *a, **k: set())
+    monkeypatch.setattr(bars_sqlite, "_history_keys", lambda *a, **k: {})
     monkeypatch.setattr(bars_sqlite, "bump_series_revs", lambda *a, **k: None)
     out = set()
     n = bars_sqlite.put_bars_many("1", {"GOOD": [_bar(1795530300)], "BAD": [_bar(1795530300)]}, rejected_out=out)

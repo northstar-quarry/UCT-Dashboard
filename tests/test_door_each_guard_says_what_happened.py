@@ -95,7 +95,7 @@ def test_THE_RAIL_no_guard_borrows_another_gates_sentence():
     # what it read is real: sixteen guard gates (E101 added the intraday read's placement), each with its one owner, and the fourteen ways a reference can be wrong
     # (U-DAILY (e96) added the daily read's two: `check_daily_reads` had borrowed `envelope:reference`)
     raised = raisers()
-    assert set(dc.GUARD_REFUSALS) <= set(raised) and len(dc.GUARD_REFUSALS) == 18
+    assert set(dc.GUARD_REFUSALS) <= set(raised) and len(dc.GUARD_REFUSALS) == 19  # (2026-11-29) + envelope:input-unwired, check_unwired_inputs
     assert {gate: next(iter(raised[gate])) for gate in dc.GUARD_REFUSALS} == {
         "envelope:days-as-bars": "check_day_lengths", "envelope:days-choice-in-days": "check_day_lengths",
         "envelope:date-number": "check_date_numbers", "envelope:bars-back-sign": "_refuse_negative_bars_back",
@@ -112,7 +112,7 @@ def test_THE_RAIL_no_guard_borrows_another_gates_sentence():
         # ⭐⭐ E101 (2026-11-28): the intraday read's placement
         "envelope:intraday-read-placement": "check_intraday_reads",
         # ⭐⭐ E106 (2026-11-28): a UCT data read's placement and its field
-        "envelope:data-read-placement": "check_data_reads", "envelope:data-field": "_check_scopes"}
+        "envelope:data-read-placement": "check_data_reads", "envelope:input-unwired": "check_unwired_inputs", "envelope:data-field": "_check_scopes"}
 
 
 @pytest.mark.parametrize("gate", sorted(dc.GUARD_REFUSALS))

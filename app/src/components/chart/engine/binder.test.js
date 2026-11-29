@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { createBinder } from './binder'
+import { createBinder , __resetSharedColumnsForTests } from './binder'
 import { resolvePlacement as realPlacement, MAIN_PRICE_SCALE_ID } from './placement'
 import { AUTOSCALE_EXCLUDE, AUTOSCALE_DEFAULT, fixedRangeProvider } from './pool'
 import { createFakeChart, makeBars } from './__tests__/fakeChart'
@@ -685,6 +685,9 @@ describe('compute and point-mapping memo', () => {
     const reg = countingRegistry()
     binder.sync({ ...ctxFor([inst('rsi')]), registry: reg })
     binder.sync({ ...ctxFor([]), registry: reg })
+    // (2026-11-29) the columns every binder shares for these bars (binder.takeShared, weakly held under the bars array)
+    // would answer the re-added instance; THIS binder's own memo is what must have let go
+    __resetSharedColumnsForTests()
     binder.sync({ ...ctxFor([inst('rsi')]), registry: reg })
     expect(reg.computes, 'a dropped instance must not stay memoised').toEqual(['rsi', 'rsi'])
   })
@@ -693,6 +696,7 @@ describe('compute and point-mapping memo', () => {
     const reg = countingRegistry()
     binder.sync({ ...ctxFor([inst('rsi')]), registry: reg })
     binder.teardown()
+    __resetSharedColumnsForTests()   // (as above: the binder's own memos are what teardown drops)
     binder.sync({ ...ctxFor([inst('rsi')]), registry: reg })
     expect(reg.computes).toEqual(['rsi', 'rsi'])
   })

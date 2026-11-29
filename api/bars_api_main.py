@@ -314,6 +314,16 @@ def _start_background_work() -> None:
     from api.services import bars_boot_warm
     bars_boot_warm.start(_install)
     bars_boot_warm.start_hotset_persist()
+    # ⭐ The per-write contract stamp (api/services/contract_stamp.py): the leader's work only (the writers run here),
+    # OFF unless CONTRACT_STAMP_ENABLED=1, after the install so its first full describes the installed store.
+    def _stamp_after_install():
+        _install.join()
+        try:
+            from api.services import contract_stamp
+            contract_stamp.start()
+        except Exception as e:  # noqa: BLE001 - the stamp never stops the tier
+            _log.warning(f"contract stamp did not start (non-fatal): {e}")
+    bars_cpu_pin.background_thread(_stamp_after_install, "bars-api-contract-stamp").start()
 
     def _offgrid_sweep_after_install():
         # Off-grid intraday rows (intraday_grid): repair the installed store once the
@@ -410,6 +420,8 @@ def _pair_handed_to_web(ticker):
 
 def _build_app() -> FastAPI:
     app = FastAPI(title="UCT Bars API", docs_url=None, redoc_url=None, lifespan=_lifespan)
+    from api.app_response_stamp import AppResponseStamp
+    app.add_middleware(AppResponseStamp)     # X-UCT-App: 1 on every answer: an app 502/503 is never "the gateway"
     from api.routers.bars import serve_bars, serve_bars_history
     from api.routers.bars import serve_bars_http   # edge-budgeted HTTP entry (8 s abort)
     # 🔴 THIS SERVICE IS PUBLICLY ROUTABLE. Railway serves it at a public domain as
@@ -568,6 +580,40 @@ def _build_app() -> FastAPI:
                                                          request.headers.get("authorization", ""))
             return Response(content=out, status_code=code, media_type="application/json")
         return bars_live_store.status()
+
+    # The one-off reseal backfill (api/services/reseal_backfill.py): READ-ONLY plan + status on GET, start / stop on
+    # POST, service bearer only, always in the LEADER (the process that fetches): a follower forwards.
+    def _reseal(request: Request, method: str, path: str):
+        from api.services import bars_api_roles
+        if bars_api_roles.role() == "follower":
+            code, out = bars_api_roles.forward_to_leader(method, path, b"", request.headers.get("authorization", ""))
+            return Response(content=out, status_code=code, media_type="application/json")
+        return None
+
+    @app.get("/internal/reseal-backfill")
+    def reseal_backfill_plan(request: Request, _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "GET", "/internal/reseal-backfill")
+        if fwd is not None:
+            return fwd
+        from api.services import reseal_backfill
+        return {"plan": reseal_backfill.plan(), "status": reseal_backfill.status()}
+
+    @app.post("/internal/reseal-backfill/start")
+    def reseal_backfill_start(request: Request, limit: int = Query(default=0, ge=0),
+                              _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", f"/internal/reseal-backfill/start?limit={int(limit)}")
+        if fwd is not None:
+            return fwd
+        from api.services import reseal_backfill
+        return reseal_backfill.start(limit=limit or None)
+
+    @app.post("/internal/reseal-backfill/stop")
+    def reseal_backfill_stop(request: Request, _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", "/internal/reseal-backfill/stop")
+        if fwd is not None:
+            return fwd
+        from api.services import reseal_backfill
+        return reseal_backfill.stop()
 
     # ⛔ NO GATE HERE ON PURPOSE — the edge routes member browsers to this route.
     # See the block at the top of `_build_app`. Re-adding a credential here is a
