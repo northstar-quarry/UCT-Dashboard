@@ -454,6 +454,8 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:daily-read-on-days": (
         "the assistant read the last finished day on a chart whose bars already are days, where the value itself "
         "is that reading, so nothing was offered to apply"),
+    "envelope:adjustable-claim": (
+        "the assistant called a number adjustable that is not one of this indicator's settings, so nothing was offered to apply"),
     "envelope:input-unwired": (
         "the assistant added a setting that no part of the formula reads, so nothing was offered to apply"),
     "envelope:data-read-placement": (
@@ -2013,6 +2015,83 @@ def check_unwired_inputs(envelope: Mapping[str, Any], view: Any) -> None:
             "is never a declared setting: every number written in the formula is already a setting the member can change, "
             f"so drop {k} and keep the number in the formula. Declare a setting only for a threshold or a multiple the "
             "formula then reads by name.")
+
+
+_ADJUSTABLE_WORDS = re.compile(
+    r"\b(?:adjustable|adjust(?:ed)?|tunable|tune|configurable|editable|changeable|you can change|can be changed|"
+    r"in (?:the|its) settings|as a setting|a setting)\b", re.I)
+#: a number a sentence says is adjustable; a timeframe ("the 15-minute chart") is a chart, never a setting
+_CLAIMED_NUMBER = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)(?!\.?\d)(?!\s*-?\s*(?:minute|min\b|hour|hr\b|h\b|m\b|week chart|day chart))")
+
+
+def _settable_numbers(trees: List[Any]) -> List[float]:
+    """Every literal a member sees as a setting: a number in a tree (a ``num`` node, or an offset's bars back) that no
+    running value owns (``running_value_owns``)."""
+    out: List[float] = []
+
+    def go(node: Any, segs: List[Any], root_tree: Any) -> None:
+        if not isinstance(node, Mapping):
+            return
+        if node.get("type") == "num" and isinstance(node.get("value"), (int, float)) and not isinstance(node.get("value"), bool):
+            if not running_value_owns(root_tree, segs):
+                out.append(float(node["value"]))
+        if node.get("type") == "offset" and isinstance(node.get("value"), (int, float)):
+            out.append(float(node["value"]))
+        for i, a in enumerate(node.get("args") or []):
+            go(a, segs + [i], root_tree)
+
+    for t in trees:
+        go(t, [], t)
+    return out
+
+
+def check_adjustable_claims(envelope: Mapping[str, Any], view: Any) -> None:
+    """⭐⭐ (2026-11-29, hidden set H22 / H30 / H38) A NUMBER THE REPLY CALLS ADJUSTABLE IS A SETTING THE MEMBER WILL SEE.
+    The settings are the formula's own literals (``derivedSettings.js``), less those a running value owns. A count of
+    terms ("the 3 closes" of offsets 0, 1, 2) has no literal; a percent stored as a multiplier (0.2% as 0.998) shows
+    0.998. Either claim sends the member looking for a number that is not there, so the reply is refused with the
+    repair: say only what the settings will show, or say the number is fixed by the formula."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    reply = envelope.get("reply")
+    if not isinstance(reply, str) or not reply.strip():
+        return
+    trees = [t for _w, t in _trees_of(envelope)]
+    definition = view.get("definition") if isinstance(view, Mapping) else None
+    declared: List[float] = []
+    for op in envelope.get("ops") or []:
+        if isinstance(op, Mapping):
+            for i in (op.get("inputs") or []) + ([op["input"]] if isinstance(op.get("input"), Mapping) else []):
+                if isinstance(i, Mapping) and isinstance(i.get("default"), (int, float)):
+                    declared.append(float(i["default"]))
+    if isinstance(definition, Mapping):
+        compute = definition.get("compute") or {}
+        if isinstance(compute.get("ast"), Mapping):
+            trees.append(compute["ast"])
+        if isinstance(compute.get("trees"), Mapping):
+            trees += list(compute["trees"].values())
+        for i in definition.get("inputs") or []:
+            if isinstance(i, Mapping) and isinstance(i.get("default"), (int, float)):
+                declared.append(float(i["default"]))
+    if not trees:
+        return
+    settable = _settable_numbers(trees) + declared
+
+    def shown(n: float) -> bool:
+        return any(abs(v - n) < 1e-9 or abs(v - n / 100.0) < 1e-9 for v in settable)
+
+    for sentence in re.split(r"(?<=[.!?;])\s+", reply):
+        if not _ADJUSTABLE_WORDS.search(sentence):
+            continue
+        for m in _CLAIMED_NUMBER.finditer(sentence):
+            n = float(m.group(1))
+            if not shown(n):
+                raise _Refused(
+                    "envelope:adjustable-claim",
+                    f"`reply` says {m.group(1)} is adjustable, but no setting of this indicator shows {m.group(1)}: the "
+                    "settings are the formula's own numbers (a count of terms or a percent written as a multiplier is not "
+                    "one, nor a number a running value owns). Say only what the settings will show (the number as the "
+                    "formula writes it), or say the number is fixed by the formula.")
 
 
 def intraday_turn_notes(chart: Any) -> Dict[str, Any]:
@@ -7044,6 +7123,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_intraday_reads(envelope, chart)              # a read of minutes is for a chart below them (E101)
             check_data_reads(envelope, chart)                  # a data read is for a chart it is served on (E106)
             check_unwired_inputs(envelope, view)               # a setting it adds is read by a formula (hidden set)
+            check_adjustable_claims(envelope, view)            # a number called adjustable is a setting (hidden set)
             check_output_renames(envelope, message, view, turns)
             check_named(envelope, view, named)                 # a named indicator is its checked formula, or nothing
             check_withheld(envelope, withheld, understood_turn.get("member_names"))   # an unchecked name is never written
