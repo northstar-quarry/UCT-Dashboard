@@ -239,5 +239,9 @@ row and length exact); a refusal reads the full answer. Members never get a spli
 (through the routed Worker against a simulated tier: the member's answer IS the tier's at the copy's read instant, at
 every instant; one tail read per TTL per data center; a correction refuses; a stale or passed tail half is never used).
 
+**Intraday only** (review of #3161, M1): D/W/M never split, at the Worker (`SPLIT_TFS`) and at the tier, because W/M's
+newest periods are derived on read from the stored daily rows while their identity is W/M's own `history_rev`. The
+closed halves are keyed on the internal host (`bars-tail.internal`), so no zone request can match one.
+
 **Turn on (owner):** deploy bars-api (the tier params), then set the plain variable `TAIL_SPLIT=1` on the Worker.
 **Off:** `TAIL_SPLIT=0` (read on every request).

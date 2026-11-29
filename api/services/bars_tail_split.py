@@ -172,6 +172,9 @@ def apply_to_response(response, tf: str, *, after: str = "", split: int = 0, sin
     old path, so a split can make a read faster, never different."""
     if not (after or split) or since or to:
         return response
+    from api.services.bar_contract import INTRADAY_TFS
+    if tf not in INTRADAY_TFS:
+        return response                    # review of #3161, M1: D/W/M are never split (W/M are derived from D on read)
     if getattr(response, "status_code", 200) != 200:
         return response
     try:

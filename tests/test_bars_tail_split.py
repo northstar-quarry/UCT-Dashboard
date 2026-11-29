@@ -253,13 +253,23 @@ def test_a_non_200_or_a_no_data_answer_is_unchanged():
     assert S.apply_to_response(r2, "5", split=1) is r2
 
 
-def test_daily_after_is_a_DATE():
+@pytest.mark.parametrize("tf", ["D", "W", "M"])
+def test_D_W_M_are_NEVER_split_at_the_tier(tf):
+    """Review of #3161, M1: W/M's newest periods are derived on read from the stored daily rows while their identity
+    is W/M's own history_rev, so a daily correction could leave a closed half valid-looking and stale. D/W/M answers
+    come back unchanged whatever is asked."""
     daily = _daily_rows()
     a = _answer("D", "plain", daily, bucket_bounds("D", daily[30]["t"], "plain")[0] + 50000, 20)
-    p = S.apply_to_response(_resp(a), "D", after=daily[25]["t"]).payload
-    assert all(r["t"] > daily[25]["t"] for r in p["bars"])
     r = _resp(a)
-    assert S.apply_to_response(r, "D", after="1795771499") is r     # a unix stamp is not a daily key: unchanged
+    assert S.apply_to_response(r, tf, after=daily[25]["t"]) is r
+    assert S.apply_to_response(r, tf, split=1) is r
+
+
+def test_the_pure_functions_still_handle_a_DATE_key():
+    daily = _daily_rows()
+    a = _answer("D", "plain", daily, bucket_bounds("D", daily[30]["t"], "plain")[0] + 50000, 20)
+    p = S.strip_after(a, daily[25]["t"])
+    assert all(r["t"] > daily[25]["t"] for r in p["bars"])
 
 
 def test_the_tier_route_takes_after_and_split():

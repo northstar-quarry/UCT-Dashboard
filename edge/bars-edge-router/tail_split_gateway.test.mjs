@@ -249,3 +249,41 @@ test("⛔ A TAIL HALF OLDER THAN ITS TTL IS NEVER STITCHED, even from a cache th
   const body = await res.json();
   assert.deepEqual(body, expectedFor(r, res));                     // expectedFor refuses an age past 3 s
 });
+
+test("⛔ A D/W/M READ NEVER SPLITS (review of #3161, M1: W/M are derived from the daily on read)", async () => {
+  for (const tf of ["D", "W", "M", null]) {
+    const r = rig();
+    const realFetch = globalThis.fetch;
+    const realNow = Date.now;
+    const realCaches = globalThis.caches;
+    globalThis.caches = { default: r.cache };
+    Date.now = r.now;
+    globalThis.fetch = async () => { throw new Error("old path"); };
+    try {
+      const cookie = `uct_session=abc; uct_chart_edge=${await mint()}`;
+      const q = tf ? `tf=${tf}&bars=600` : "bars=600";
+      for (let i = 0; i < 2; i++) {
+        r.clock.t += 400_000;
+        await worker.fetch(new Request(`https://uctintelligence.com/api/bars/SYNT?${q}`, { headers: { cookie } }), r.env, r.ctx);
+        await Promise.all(r.waits.splice(0));
+      }
+    } finally {
+      globalThis.fetch = realFetch; Date.now = realNow; globalThis.caches = realCaches;
+    }
+    assert.ok(r.calls.length > 0, `tf=${tf}: the tier was asked`);
+    for (const u of r.calls) {
+      const sp = new URL(u).searchParams;
+      assert.ok(!sp.has("split") && !sp.has("after"), `tf=${tf}: ${u}`);
+    }
+    assert.equal(r.cache.m.size, 0, `tf=${tf}: no closed half kept`);
+  }
+});
+
+test("the closed half's key lives on the internal host, never the zone's", async () => {
+  const r = rig();
+  r.clock.t = (T0 + 5 * STEP + 10) * 1000;
+  await ask(r);
+  const keys = [...r.cache.m.keys()];
+  assert.equal(keys.length, 1);
+  assert.ok(keys[0].startsWith("https://bars-tail.internal/"), keys[0]);
+});

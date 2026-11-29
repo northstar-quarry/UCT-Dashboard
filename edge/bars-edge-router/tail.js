@@ -257,15 +257,22 @@ function defaultCache() {
   try { return typeof caches !== "undefined" && caches.default ? caches.default : null; } catch (_e) { return null; }
 }
 
-/** Only an ordinary full read is split: no `since=` delta, no `to=` replay. */
+/** The timeframes a read may be split on: INTRADAY only (review of #3161, M1). W/M's newest periods are derived on
+ *  read from the stored DAILY rows (#3001 `_wm_overlay`) while their identity is W/M's own `history_rev`, so a daily
+ *  correction inside a derived period would leave a W/M closed half "valid" and stale for up to CLOSED_TTL_S. D/W/M
+ *  keep the whole-answer copy (the gain is intraday anyway). A missing `tf` is D. */
+export const SPLIT_TFS = new Set(["1", "5", "15", "30", "60"]);
+
+/** Only an ordinary INTRADAY full read is split: no `since=` delta, no `to=` replay, no D/W/M. */
 export function splitEligible(url) {
   const u = url instanceof URL ? url : new URL(url);
-  return !u.searchParams.get("since") && !u.searchParams.get("to");
+  return SPLIT_TFS.has(u.searchParams.get("tf") || "D") && !u.searchParams.get("since") && !u.searchParams.get("to");
 }
 
-function closedKey(url, plan) {
-  const u = url instanceof URL ? url : new URL(url);
-  return `${u.origin}${CLOSED_KEY_PATH}${plan.path}`;
+/** The closed half's Cache API key: on the internal host (never the zone's), so no zone request or same-zone fetch
+ *  could ever match it. */
+function closedKey(_url, plan) {
+  return `${TAIL_ORIGIN}${CLOSED_KEY_PATH}${plan.path}`;
 }
 
 async function readClosed(cache, key) {
