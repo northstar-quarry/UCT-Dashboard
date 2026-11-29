@@ -12,6 +12,8 @@
 // tickers and firms.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, within, waitFor } from '@testing-library/react'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
+import { proveColumnsMenu } from '../__tests__/columnsMenuProbe'
 import { SWRConfig } from 'swr'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -45,8 +47,8 @@ const PAYLOAD = {
 }
 const EMPTY = { upgrades: [], downgrades: [], pt_changes: [], summary: { upgrades: 0, downgrades: 0, pt_changes: 0 } }
 
-function renderPanel(props = {}, { run = vi.fn(), rerun = vi.fn(), publishRows = vi.fn(), setFreshness = vi.fn(), code = null } = {}) {
-  const body = <UpgradesPanel {...props} />
+function renderPanel(props = {}, { run = vi.fn(), rerun = vi.fn(), publishRows = vi.fn(), setFreshness = vi.fn(), code = null, saved = null } = {}) {
+  const body = saved ? <ViewHost saved={saved}><UpgradesPanel {...props} /></ViewHost> : <UpgradesPanel {...props} />
   render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <PanelFreshnessContext.Provider value={setFreshness}>
@@ -508,4 +510,12 @@ describe('UPDG by day (gap audit P1 + R3)', () => {
     await screen.findByTestId('terminal-updg-table')
     await expectNoAxeViolations(document.body.firstElementChild)
   }, 20_000)
+})
+
+// Polish pass 3: the shared Columns menu over this panel's own sort, end to end (__tests__/columnsMenuProbe).
+describe('UPDG Columns menu (polish pass 3)', () => {
+  it('the stock cannot be hidden; a hidden column leaves the header and every row and survives a remount', async () => {
+    await proveColumnsMenu({ mount: async (saved) => { jsonFetcher.mockResolvedValue(PAYLOAD); renderPanel({}, { saved }) }, prefix: 'terminal-updg', tableId: 'terminal-updg-table',
+      required: 'sym', hide: 'firm', hideLabel: 'Firm', expectView: { cols: { hidden: ['firm'] } } })
+  })
 })

@@ -116,7 +116,7 @@ export function setupPanel({ tickerEcho = false, tickers = [], routingV2 = true 
   const proposals = () => screen.queryAllByTestId('agent-proposal')
   const summaries = () => screen.queryAllByTestId('agent-receipt-summary').map(e => e.textContent)
 
-  function mount(widgets, groupSyms, { decorate = label, admin = true, layouts = null, watchlists = null, geometry = null, catalog = null } = {}) {
+  function mount(widgets, groupSyms, { decorate = label, admin = true, layouts = null, watchlists = null, geometry = null, catalog = null, surface = 'charts' } = {}) {
     const board = makeBoard(widgets, groupSyms, layouts || watchlists || geometry ? { ...(layouts ? { layouts } : {}), ...(watchlists ? { watchlists } : {}), ...(catalog ? { catalog } : {}), ...(geometry || {}) } : undefined)
     // a ticker a mounted chart shows is one the backend knows
     for (const v of Object.values(groupSyms || {})) if (typeof v === 'string' && v.trim()) st.known.add(v.trim().toUpperCase())
@@ -145,7 +145,7 @@ export function setupPanel({ tickerEcho = false, tickers = [], routingV2 = true 
       Object.defineProperty(outer, 'mock', { get: () => inner.mock, configurable: true })
       globalThis.fetch = outer
     }
-    render(<AuthContext.Provider value={{ user: { id: 1, role: admin ? 'admin' : 'member' } }}><AgentPanel host={h} onClose={() => {}} /></AuthContext.Provider>)
+    render(<AuthContext.Provider value={{ user: { id: 1, role: admin ? 'admin' : 'member' } }}><AgentPanel host={h} surface={surface} onClose={() => {}} /></AuthContext.Provider>)
     const box = screen.getByLabelText('Message UCT Agent')
     // P0.3: the routing this mount runs is the one this setup asked for (checked once, before its first turn)
     let routingChecked = false

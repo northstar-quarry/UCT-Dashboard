@@ -132,6 +132,21 @@ JS_PROTOTYPE_KEYS = frozenset((
 SCOPE_NODES: Tuple[str, ...] = ("sym", "tf", "tf_live")
 
 
+#: ⭐⭐ E106 -- the formula data vocabulary (`engine/ast/formulaDataReads.json`, generated from the engine's served lists):
+#: a ``sym`` of one of these tickers is a DATA read the chart's evaluator places point in time, served on its ``charts``.
+FORMULA_DATA_READS_PATH = (PATCH_SCHEMA_PATH.parent.parent.parent / "engine" / "ast" / "formulaDataReads.json")
+
+
+@functools.lru_cache(maxsize=1)
+def formula_data_reads() -> Dict[str, Dict[str, Any]]:
+    """``{ticker: entry}`` of the formula data vocabulary, read once."""
+    out: Dict[str, Dict[str, Any]] = {}
+    # ⭐ Unit 2: and UCT's own breadth / regime / sentiment series (``formula_data_reads_uct``), on the bars path
+    for path in (FORMULA_DATA_READS_PATH, FORMULA_DATA_READS_PATH.with_name("formulaDataReadsUct.json")):
+        out.update({r["ticker"]: r for r in json.loads(path.read_text(encoding="utf-8")).get("reads") or []})
+    return out
+
+
 @functools.lru_cache(maxsize=1)
 def cross_context() -> Dict[str, Any]:
     """``crossContext.json``, parsed once (a fresh dict is never needed: read-only)."""
@@ -158,7 +173,9 @@ def _scope_defs() -> Dict[str, Any]:
                 "properties": {"type": {"const": kind}, "value": value,
                                "args": copy.deepcopy(child)}}
     return {
-        "sym": wrapper("sym", {"type": "string", "pattern": cc["tickerPattern"]}),
+        # ⭐⭐ E106 -- or a ticker of the formula data vocabulary (financials, earnings, dividends, splits, breadth)
+        "sym": wrapper("sym", {"anyOf": [{"type": "string", "pattern": cc["tickerPattern"]},
+                                         {"type": "string", "enum": sorted(formula_data_reads())}]}),
         # ⭐⭐ U-DAILY (e96) -- and D, the last finished day, on a chart below a day only (``check_daily_reads``)
         # ⭐⭐ E101 INTRADAY-HTF (2026-11-28) -- and 30 / 60 / 120 / 240 minutes, the last closed bucket, on a chart below a
         # day whose minutes divide the code (``check_intraday_reads``)
@@ -437,6 +454,10 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:daily-read-on-days": (
         "the assistant read the last finished day on a chart whose bars already are days, where the value itself "
         "is that reading, so nothing was offered to apply"),
+    "envelope:data-read-placement": (
+        "the assistant read UCT data that is not served on this chart's timeframe, so nothing was offered to apply"),
+    "envelope:data-field": (
+        "the assistant read a UCT data series as something other than its value, so nothing was offered to apply"),
     "envelope:intraday-read-placement": (
         "the assistant read a higher intraday timeframe that this chart cannot read inside a formula, so nothing was "
         "offered to apply"),
@@ -854,7 +875,12 @@ DAY_LENGTH_CHOICE_RULE = (
     "If `uct_language_notes.intraday_reads_inside` lists minute codes, a formula of this chart can read each of them "
     "inside it: `tf(x, \"60\")` is x on 60 minute bars of this chart's own symbol, as of the last CLOSED 60 minute bar "
     "(the daily read's rule, one rung down), so \"the 1 hour 50 EMA\" on a 15 minute chart is tf(ema(close, 50), \"60\"), "
-    "and the rest of the formula stays on this chart's bars. Use only the codes it lists. ")
+    "and the rest of the formula stays on this chart's bars. Use only the codes it lists. "
+    # ⭐⭐ E106 -- UCT data inside a formula
+    "If `uct_language_notes.data_reads_inside` lists UCT data reads, a formula of this chart can read each as "
+    "`sym(<ticker>, close)`: the value UCT knew on that bar (point in time: a figure appears on the bar its filing or "
+    "report became public, and is carried until the next), e.g. a P/E line is close / sym(\"EV-FED-T0\", close). Use "
+    "only the tickers it lists, always with `close`, and say in the reply what each one means (its `means`). ")
 
 #: ⭐ 2026-11-23 -- THE SAME FACT, WHERE THE FIRST ATTEMPT READS IT. `WHICH_BAR_EXIT` reached the assistant only in a
 #: repair note, after a guard had refused its formula. Six live samples of one request ("how many bars back the most
@@ -1820,6 +1846,47 @@ def intraday_codes_on_chart(chart: Any) -> List[str]:
         return []
     base = int(str(tf))
     return [c for c in cross_context()["tfIntradayCodes"] if int(c) > base and int(c) % base == 0]
+
+
+def _data_chart_code(chart: Any) -> Optional[str]:
+    tf = str(chart.get("tf") or "").strip().upper() if isinstance(chart, Mapping) else ""
+    return {"D": "D", "1D": "D", "W": "W", "1W": "W", "M": "M", "1M": "M"}.get(tf)
+
+
+def data_turn_notes(chart: Any) -> Dict[str, Any]:
+    """⭐⭐ E106 -- what a turn is told about the UCT data a formula may read: each read served on THIS chart (its ticker
+    and its words), or, on a chart below a day, that the data reads are served on daily, weekly and monthly charts."""
+    code = _data_chart_code(chart)
+    if code is None:
+        if isinstance(chart, Mapping) and chart.get("tf"):
+            return {"data_reads_inside": [], "data_reads_where": "UCT data reads (financials, earnings, dividends, "
+                    "splits, breadth) are served on daily, weekly and monthly charts, not on this one"}
+        return {}
+    here = [{"ticker": t, "means": r["words"]} for t, r in sorted(formula_data_reads().items()) if code in r["charts"]]
+    return {"data_reads_inside": here} if here else {}
+
+
+def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
+    """⭐⭐ E106 -- A DATA READ IS FOR A CHART TIMEFRAME IT IS SERVED ON (the vocabulary's ``charts``). Refused here so the
+    model gets its repair; the browser gate (``applyPatch.js``) holds the same rule."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    data = formula_data_reads()
+    code = _data_chart_code(chart)
+    words = {"D": "daily", "W": "weekly", "M": "monthly"}
+    for where, tree in _trees_of(envelope):
+        for node in _walk(tree):
+            if node.get("type") != "sym" or node.get("value") not in data:
+                continue
+            entry = data[node["value"]]
+            if code in entry["charts"]:
+                continue
+            said = chart.get("tf") if isinstance(chart, Mapping) and chart.get("tf") else None
+            raise _Refused(
+                "envelope:data-read-placement",
+                f"{where}: sym {node['value']} ({entry['words']}) is served on a "
+                f"{', '.join(words[c] for c in entry['charts'])} chart, and this chart is "
+                f"{said if said else 'not said'}. Build it for a chart it is served on, or without that read.")
 
 
 def intraday_turn_notes(chart: Any) -> Dict[str, Any]:
@@ -3868,8 +3935,10 @@ def _unscoped(tree: Any) -> Any:
 
 def scope_tickers(trees: List[Tuple[str, Any]]) -> List[str]:
     """Every distinct ticker the trees read through ``sym`` (uppercased, sorted)."""
+    # ⭐⭐ E106 -- a data read (`formula_data_reads`) is no symbol: never counted, never an "unasked" ticker
+    data = formula_data_reads()
     return sorted({str(n.get("value")).strip().upper() for _, t in trees for n in _walk(t)
-                   if n.get("type") == "sym" and isinstance(n.get("value"), str)})
+                   if n.get("type") == "sym" and isinstance(n.get("value"), str) and n.get("value") not in data})
 
 
 _VIEW_SYM_TEXT = re.compile(r"""sym\(\s*['"]([A-Za-z0-9.\-]{1,12})['"]""")
@@ -3935,6 +4004,13 @@ def _check_scopes(where: str, tree: Any) -> None:
         if not isinstance(args, list) or len(args) != 1:
             raise _Refused("schema:node", f"{where}: a {kind} node carries exactly one child")
         value = node.get("value")
+        if kind == "sym" and isinstance(value, str) and value in formula_data_reads():
+            # ⭐⭐ E106 -- a data read is its value (close); WHERE it is served is ``check_data_reads``'s
+            child = args[0] if isinstance(args[0], Mapping) else {}
+            if child.get("type") != "series" or child.get("name") != "close":
+                raise _Refused("envelope:data-field", f"{where}: sym {value} reads {child.get('name')!r}",
+                               member=f"it reads {formula_data_reads()[value]['words']} as something other than its value")
+            continue
         if kind == "sym":
             if not isinstance(value, str) or not _ticker_re().match(value):
                 raise _Refused("schema:name", f"{where}: {value!r} is not a ticker spelling")
@@ -6616,6 +6692,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     if days_as_bars:
         notes = {**notes, **days_as_bars}
         trace["day_lengths"] = len(days_as_bars["day_lengths"])       # how many, never which
+    data_notes = data_turn_notes(chart)                             # ⭐⭐ E106: the UCT data this chart's formula reads
+    if data_notes:
+        notes = {**notes, **data_notes}
     intraday_notes = intraday_turn_notes(chart)                     # ⭐⭐ E101: the minute codes this chart reads
     if intraday_notes:
         notes = {**notes, **intraday_notes}
@@ -6749,6 +6828,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_day_lengths(envelope, message, chart)        # below a day, a length in days is never that many bars
             check_daily_reads(envelope, message, chart)        # a daily read is for a chart below a day (U-DAILY)
             check_intraday_reads(envelope, chart)              # a read of minutes is for a chart below them (E101)
+            check_data_reads(envelope, chart)                  # a data read is for a chart it is served on (E106)
             check_output_renames(envelope, message, view, turns)
             check_named(envelope, view, named)                 # a named indicator is its checked formula, or nothing
             check_withheld(envelope, withheld, understood_turn.get("member_names"))   # an unchecked name is never written

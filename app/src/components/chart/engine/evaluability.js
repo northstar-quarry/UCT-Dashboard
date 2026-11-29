@@ -279,7 +279,11 @@ export function otherSymbolsDecision(def, ctx) {
   if (!def) return null
   if (!isPineOriginDoc(def)) {
     if (!symTickersOf(def).length) return null
-    return resolveFormulaSymbols(def, { secondary: ctx && ctx.secondary, framed: !!(ctx && ctx.framed) })
+    // ⭐⭐ E106 — a formula's vouched data reads are decided by the Pine lane's own decision, which reads the chart's
+    // symbol and timeframe (`otherSymbols.js::formulaDataReadsOf`); its store tickers read nothing more than before
+    return resolveFormulaSymbols(def, { secondary: ctx && ctx.secondary, framed: !!(ctx && ctx.framed),
+      exchangeOf: ctx && ctx.exchangeOf, symbol: ctx && ctx.symbol, tf: ctx && ctx.tf,
+      chartNewestDay: ctx && ctx.chartNewestDay, chartBars: ctx && ctx.chartBars })
   }
   if (!def.meta || !(symTickersOf(def).length || (def.meta.otherSymbols || []).length)) return null
   return resolveOtherSymbols(def, {

@@ -64,6 +64,7 @@ import { registerScreenerPageCapabilities } from './capabilities/screenerPage'
 import { registerBreadthPageCapabilities } from './capabilities/breadthPage'
 import { registerCalendarCapabilities } from './capabilities/calendar'
 import { registerJournalCapabilities } from './capabilities/journal'
+import { registerTerminalBoardCapabilities } from './capabilities/terminalBoard'   // gap audit N-A1: the UCT Terminal board (surface 'terminal')
 import { registerCoachCapabilities } from './capabilities/coach'
 // C3-205..207 (pl-exec6): Tools → Custom-Period Sort — run a sort, dock its panel
 import { registerPeriodSortCapabilities } from './capabilities/periodSort'
@@ -119,6 +120,7 @@ export function registerBuiltins() {
   registerBreadthPageCapabilities()
   registerCalendarCapabilities()
   registerJournalCapabilities()
+  registerTerminalBoardCapabilities()
   registerPeriodSortCapabilities()
   registerNewsLibraryCapabilities()         // newsLibrary.*: the UCT News library's own writers (lib/tradeExchangeNewsLibrary.js)
   registerRecentlyDeletedCapabilities()     // recentlyDeleted.*: the Recently deleted panel's own routes (/api/artifact-versions)

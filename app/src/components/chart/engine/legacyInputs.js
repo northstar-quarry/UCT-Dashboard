@@ -69,7 +69,6 @@ function mapsOf(def) {
  */
 export function inputsAsRead(def, stored) {
   if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return stored
-  stored = untouchedAsCreateInputs(def, stored)
   const maps = mapsOf(def)
   if (!maps.length) return stored
   let out = null
@@ -80,30 +79,6 @@ export function inputsAsRead(def, stored) {
     out[m.key] = m.value
   }
   return out || stored
-}
-
-// ─── ⭐ AN UNTOUCHED HOUSE COPY READS UCT'S VALUES (owner, 2026-11-28) ─────────────────────────────────────────
-//
-// A UCT house copy (Fred RS) declares `meta.untouchedReadsCreateInputs` beside its `meta.createInputs` (the owner's
-// TradingView values for a NEW copy, `house/houseNames.withHouseCreateInputs`). A copy made BEFORE those values existed
-// kept the script's own: Fred's RS line then sat at about half the price, far under the candles, and off the pane once the
-// price scale fit the candles only. ⭐ ONE RULE: when EVERY `createInputs` key is still the declared default (stored that
-// way, or not stored), the copy reads all of them as `createInputs`; one moved by the member keeps every value it holds.
-// ⛔ READ-TIME ONLY, like the legacy maps above: the stored object is never written (a fresh copy, or the same object).
-function untouchedAsCreateInputs(def, stored) {
-  const meta = def && def.meta
-  const ci = meta && meta.untouchedReadsCreateInputs === true ? meta.createInputs : null
-  if (!ci || typeof ci !== 'object') return stored
-  const decl = new Map((Array.isArray(def.inputs) ? def.inputs : []).filter((i) => i && typeof i.key === 'string').map((i) => [i.key, i]))
-  const keys = Object.keys(ci).filter((k) => decl.has(k))
-  if (!keys.length) return stored
-  for (const k of keys) {
-    if (hasOwn(stored, k) && stored[k] !== undefined && stored[k] !== decl.get(k).default) return stored
-  }
-  if (keys.every((k) => hasOwn(stored, k) && stored[k] === ci[k])) return stored
-  const out = { ...stored }
-  for (const k of keys) out[k] = ci[k]
-  return out
 }
 
 // ─── THE STORED INPUTS AS THE LIVE SERVER READS THEM (UCT RS 3-14) ──────────

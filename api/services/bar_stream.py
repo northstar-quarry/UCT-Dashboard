@@ -23,6 +23,7 @@ Lifecycle:
   set is resubscribed from scratch (Massive protocol does not persist subs)
 """
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import asyncio
 import json
@@ -1075,8 +1076,8 @@ def start_stream(on_bar: OnBarCallback) -> None:
         loop.create_task(_loop_beat())
         loop.run_until_complete(_run_websocket(on_bar))
 
-    threading.Thread(target=_thread_target, daemon=True, name="bar-stream").start()
-    threading.Thread(target=_stall_watch, daemon=True, name="bar-stream-stallwatch").start()
+    threading.Thread(target=_cpu_pin.bg(_thread_target), daemon=True, name="bar-stream").start()
+    threading.Thread(target=_cpu_pin.bg(_stall_watch), daemon=True, name="bar-stream-stallwatch").start()
     _logger.info("[bar_stream] thread started")
 
 

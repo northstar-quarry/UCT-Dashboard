@@ -4,6 +4,14 @@ import sys
 # Bars series meta (bar contract): no background flusher in tests — a test that needs
 # persistence calls `bars_sqlite.flush_meta()` itself (see `_isolate_bars_series_meta`).
 os.environ.setdefault("BARS_META_FLUSH_SECONDS", "0")
+# bars-api's boot warm-up (api/services/bars_boot_warm.py): OFF in tests. ⚰️ 2026-11-29, master deploy gate run
+# 46206670563 ("Bars rails"): tests/test_bars_index_daily_warm.py enters the bars-api lifespan, and the lifespan started
+# the REAL warm-up thread (`bars-api-boot-warm`): a serve of the top tickers and up to 45 s of row reads over 300 hot
+# tickers, through `bars_sqlite._conn()`, i.e. into whatever store `_DB_PATH` names at that moment. The next file's
+# fixture (tests/test_bars_integrity_repair_tool.py) created its fresh store meanwhile and its `PRAGMA journal_mode=WAL`
+# met that thread's connection: "database is locked". A test that exercises the warm-up sets `WARM_ENABLED` itself
+# (tests/test_bars_boot_warm.py); the thread is also joined with its test (`BARS_REFRESH_THREADS` below).
+os.environ.setdefault("BARS_API_WARMUP", "0")
 
 import pytest
 
@@ -691,7 +699,13 @@ def pytest_runtest_teardown(item, nextitem):
 #: The refresh threads, by the names `bars_fetch` gives them:
 #:   bars-bg-<SYM>-<tf>[-partial]   `_get_bars_inner`'s stale-while-revalidate refresh
 #:   bars-sincebg-<SYM>-<tf>        `_enqueue_since_bg_heal`: the same refresh, started by the `since=` poll
-BARS_REFRESH_THREADS = ("bars-bg-", "bars-sincebg-")
+#:   ... and EVERY other thread `bars_fetch` starts that asks a provider and writes the store (2026-11-29, gate run
+#:   46206670563: a store write from a thread a test left running locked a LATER test's fresh store). Rail:
+#:   tests/test_bars_background_threads_end_with_their_test.py derives the prefixes from bars_fetch's own source.
+#:   bars-api-boot-warm             bars_boot_warm.start (the bars-api lifespan)
+BARS_REFRESH_THREADS = ("bars-bg-", "bars-sincebg-", "bars-job-", "bars-replaycold-", "bars-reqdelta-",
+                        "bars-datedelta-", "bars-gapfill-", "bars-deepfetch-", "deepfill-", "snapwarm-",
+                        "bars-api-boot-warm")
 #: A refresh ends when its provider answers or gives up (the daily tail-fill gives Yahoo 3.5 s, a deep fetch
 #: 20 s). One that outlasts this is not slow: its provider is held and nothing will release it.
 BARS_REFRESH_ENDS_WITHIN_S = 30.0

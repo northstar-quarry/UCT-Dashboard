@@ -17460,6 +17460,341 @@
         "best performers from 1/2/2025 to 3/31/2025",
         "between jan 2 and mar 31 who were the top gainers"
       ]
+    },
+    {
+      "id": "terminal.runCommand",
+      "source": "Gap audit N-A1 (11-28): the UCT Agent inside the Terminal (the TERMINAL board: surface 'terminal', the Terminal's page host), plain member phrasings",
+      "capabilities": [
+        "terminal.runCommand"
+      ],
+      "board": "TERMINAL",
+      "needs": [
+        "terminal.runCommand"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "terminal.runCommand",
+            "target": "$terminalBoard",
+            "args": {
+              "command": "NVDA GEX",
+              "panel": 2
+            }
+          }
+        ]
+      },
+      "expect": {
+        "terminal": {
+          "count": 4,
+          "codes": [
+            "CAL",
+            "GEX",
+            "GP",
+            "CN"
+          ],
+          "groups": {
+            "A": "NVDA"
+          }
+        },
+        "receipt": true,
+        "undoable": true,
+        "refusal": false
+      },
+      "undo": {
+        "say": "undo",
+        "expect": {
+          "restored": true
+        }
+      },
+      "phrasings": [
+        "put NVDA GEX in panel 2",
+        "open NVDA GEX in panel 2",
+        "show the NVDA gamma exposure in panel 2"
+      ]
+    },
+    {
+      "id": "terminal.buildBoard",
+      "source": "Gap audit N-A1 (11-28): the UCT Agent inside the Terminal (the TERMINAL board: surface 'terminal', the Terminal's page host), plain member phrasings",
+      "capabilities": [
+        "terminal.buildBoard"
+      ],
+      "board": "TERMINAL",
+      "needs": [
+        "terminal.buildBoard"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "terminal.buildBoard",
+            "target": "$terminalBoard",
+            "args": {
+              "count": 6,
+              "arrangement": null,
+              "panels": [
+                {
+                  "panel": 1,
+                  "command": "NVDA GP"
+                },
+                {
+                  "panel": 2,
+                  "command": "NVDA GEX"
+                },
+                {
+                  "panel": 3,
+                  "command": "NVDA DP"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "proposal": true,
+        "unchanged": true
+      },
+      "approve": true,
+      "afterApprove": {
+        "terminal": {
+          "count": 6,
+          "arrangement": "6a",
+          "codes": [
+            "GP",
+            "GEX",
+            "DP",
+            "CN",
+            "FA",
+            "MOST"
+          ],
+          "groups": {
+            "A": "NVDA"
+          }
+        },
+        "receipt": true
+      },
+      "phrasings": [
+        "make it a 6-panel board with the NVDA chart, GEX and DP",
+        "build me a six panel board: NVDA chart, gamma exposure and dark pool"
+      ]
+    },
+    {
+      "id": "terminal.setPanelView",
+      "source": "Gap audit N-A1 (11-28): the UCT Agent inside the Terminal (the TERMINAL board: surface 'terminal', the Terminal's page host), plain member phrasings",
+      "capabilities": [
+        "terminal.setPanelView"
+      ],
+      "board": "TERMINAL",
+      "needs": [
+        "terminal.setPanelView"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "terminal.setPanelView",
+            "target": "$terminalBoard",
+            "args": {
+              "panel": 4,
+              "sort": "time",
+              "direction": null,
+              "hide": null,
+              "show": null,
+              "reset": null
+            }
+          }
+        ]
+      },
+      "expect": {
+        "terminal": {
+          "views": [
+            null,
+            null,
+            null,
+            {
+              "sort": {
+                "key": "time",
+                "dir": "desc"
+              }
+            }
+          ]
+        },
+        "receipt": true,
+        "undoable": true,
+        "refusal": false
+      },
+      "undo": {
+        "say": "undo",
+        "expect": {
+          "restored": true
+        }
+      },
+      "phrasings": [
+        "sort panel 4 by time",
+        "in panel 4 sort by the time column"
+      ]
+    },
+    {
+      "id": "terminal.board",
+      "source": "Gap audit N-A1 (11-28): the UCT Agent inside the Terminal (the TERMINAL board: surface 'terminal', the Terminal's page host), plain member phrasings",
+      "capabilities": [
+        "terminal.board"
+      ],
+      "board": "TERMINAL",
+      "needs": [
+        "terminal.board"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "terminal.board",
+            "target": "$terminalBoard",
+            "args": {}
+          }
+        ]
+      },
+      "expect": {
+        "says": [
+          "Panel 2: SPY DES"
+        ],
+        "unchanged": true,
+        "modelTurns": 1,
+        "refusal": false
+      },
+      "phrasings": [
+        "what is on my board?",
+        "what's on the terminal board right now"
+      ]
+    },
+    {
+      "id": "stock.ftdMarket",
+      "source": "Terminal data wave 15 (11-28): the Agent half of the bare FTD, the bare OIC and PEER's licensed list (gap audit N-A4 / N-A5), plain member phrasings",
+      "kinds": "ALL",
+      "capabilities": [
+        "stock.ftdMarket"
+      ],
+      "board": "ONE",
+      "needs": [
+        "stock.ftdMarket"
+      ],
+      "ownWords": [
+        "marketTables"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "stock.ftdMarket",
+            "target": "$stockData",
+            "args": {
+              "rank": null,
+              "rows": null
+            }
+          }
+        ]
+      },
+      "expect": {
+        "reads": [
+          "^POST /api/agent/data .*market\\.failsToDeliver.*\"params\":\\{\"rank\":\"shares\",\"rows\":15\\}"
+        ],
+        "says": [
+          "• QZFT \\(MADE-UP FAILS INC\\): 1,250,000 shares"
+        ],
+        "unchanged": true,
+        "modelTurns": 1,
+        "refusal": false
+      },
+      "phrasings": [
+        "biggest FTDs",
+        "which stocks have the largest FTD balances",
+        "top FTDs across the market",
+        "largest FTD balances in the market"
+      ]
+    },
+    {
+      "id": "stock.oiChangeMarket",
+      "source": "Terminal data wave 15 (11-28): the Agent half of the bare FTD, the bare OIC and PEER's licensed list (gap audit N-A4 / N-A5), plain member phrasings",
+      "kinds": "ALL",
+      "capabilities": [
+        "stock.oiChangeMarket"
+      ],
+      "board": "ONE",
+      "needs": [
+        "stock.oiChangeMarket"
+      ],
+      "ownWords": [
+        "marketTables"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "stock.oiChangeMarket",
+            "target": "$stockData",
+            "args": {
+              "view": null,
+              "side": null,
+              "rows": null
+            }
+          }
+        ]
+      },
+      "expect": {
+        "reads": [
+          "^POST /api/agent/data .*options\\.oiChangeMarket.*\"params\":\\{\"view\":\"stocks\",\"side\":\"any\",\"rows\":15\\}"
+        ],
+        "says": [
+          "• QZOI: \\+12,000 contracts"
+        ],
+        "unchanged": true,
+        "modelTurns": 1,
+        "refusal": false
+      },
+      "phrasings": [
+        "biggest OI increases",
+        "largest OI increases across the market",
+        "top OI jumps today",
+        "biggest OI builds across the market"
+      ]
+    },
+    {
+      "id": "stock.relatedPeers",
+      "source": "Terminal data wave 15 (11-28): the Agent half of the bare FTD, the bare OIC and PEER's licensed list (gap audit N-A4 / N-A5), plain member phrasings",
+      "kinds": "ALL",
+      "capabilities": [
+        "stock.relatedPeers"
+      ],
+      "board": "ONE",
+      "needs": [
+        "stock.relatedPeers"
+      ],
+      "ownWords": [
+        "marketTables"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "stock.relatedPeers",
+            "target": "$stockData",
+            "args": {
+              "symbol": "NVDA",
+              "rows": null
+            }
+          }
+        ]
+      },
+      "expect": {
+        "reads": [
+          "^POST /api/agent/data .*peers\\.related.*\"params\":\\{\"symbol\":\"NVDA\",\"rows\":10\\}"
+        ],
+        "says": [
+          "QZPA, QZPB, QZPC"
+        ],
+        "unchanged": true,
+        "modelTurns": 1,
+        "refusal": false
+      },
+      "phrasings": [
+        "related companies for NVDA",
+        "NVDA's peers",
+        "who are the peers of NVDA",
+        "companies similar to NVDA"
+      ]
     }
   ],
   "refusals": [
