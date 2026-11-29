@@ -405,7 +405,12 @@ const live = {
     // (rev 4) the automatic whole-message step is KEPT: every step seeded after it is its child (unless the seed names its own
     // parent); with no evidence of its own it takes the worst of its children's outcomes (finalize)
     const len = texts.get(row.id)?.length ?? 0
-    const ids = seeds.map((s00) => {
+    // (rev 5) a DepRef inside ONE seed() call may name a SIBLING by its index, { sibling: i, field } — resolved to that
+    // sibling's id here (the ids exist only once seeded); anything that resolves to no earlier sibling is dropped
+    const base = row.steps.length
+    const sib = (d) => (d && Number.isInteger(d.sibling) && d.sibling >= 0 && d.sibling < seeds.length ? { ...d, step: `s${base + d.sibling + 1}`, sibling: undefined } : d)
+    const ids = seeds.map((s01, k) => {
+      const s00 = Array.isArray(s01?.depends_on) ? { ...s01, depends_on: s01.depends_on.filter(d => !(d && Number.isInteger(d.sibling) && d.sibling >= k)).map(sib) } : s01
       const s0 = p.auto && !s00?.parent ? { ...s00, parent: p.auto } : s00
       // a span outside the words this row holds is no span of them: the whole message, derived
       const bad = s0?.span && !(Number.isInteger(s0.span.start) && Number.isInteger(s0.span.end) && s0.span.start >= 0 && s0.span.end <= len && s0.span.start <= s0.span.end)
