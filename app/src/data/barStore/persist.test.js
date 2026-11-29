@@ -148,10 +148,12 @@ describe('S8 invalidation rules of the provenance envelope', () => {
   })
 
   // ⭐ (2026-11-29, boot garbage, item E) an intraday write hands the caches the store's own rows: no copy per write
-  it("an intraday snapshot is written as the store's own row array (no per-write copy); its rows read back the same", () => {
+  it("a write reuses each stored row's cache row (no per-write copy), writes t o h l c v only, and reads back the same", () => {
     const s = sealedState()
     const rows = toCacheRows(s)
-    expect(rows).toBe(s.bars)
+    expect(rows.every((r) => Object.keys(r).sort().join() === 'c,h,l,o,t,v')).toBe(true)   // no rev / fin / src / ab persisted
+    const again = toCacheRows(s)
+    expect(again.every((r, i) => r === rows[i])).toBe(true)                               // the same rows: built once
     const h = hydrate({ bars: rows, meta: encodeMeta(s) })
     expect(sealedOf(h).length).toBe(sealedOf(s).length)
     expect(h.bars.map((b) => [b.t, b.o, b.h, b.l, b.c, b.v])).toEqual(s.bars.map((b) => [b.t, b.o, b.h, b.l, b.c, b.v]))
