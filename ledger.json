@@ -18175,6 +18175,60 @@
     "RIVN",
     "JJSF"
    ]
+  },
+  {
+   "id": "cloud/46277921028-1/COV-def-dd-typed",
+   "at": "2026-11-29T15:25:36+00:00",
+   "source": "cloud",
+   "tickers": [
+    "LAMR",
+    "EVER",
+    "TROW",
+    "FUL",
+    "KEYS",
+    "ZG",
+    "VCYT",
+    "FORM",
+    "CEPV"
+   ],
+   "reused": [
+    "LAMR",
+    "EVER",
+    "TROW",
+    "FUL",
+    "KEYS",
+    "ZG",
+    "VCYT",
+    "FORM",
+    "CEPV"
+   ]
+  },
+  {
+   "id": "cloud/46277921028-1/COV-def-d30-typed",
+   "at": "2026-11-29T15:25:36+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GBX",
+    "NNE",
+    "TTI",
+    "FCRS",
+    "ASML",
+    "MATW",
+    "WU",
+    "LXRX",
+    "UFPI"
+   ],
+   "reused": [
+    "GBX",
+    "NNE",
+    "TTI",
+    "FCRS",
+    "ASML",
+    "MATW",
+    "WU",
+    "LXRX",
+    "UFPI"
+   ]
   }
  ]
 }
