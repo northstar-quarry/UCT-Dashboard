@@ -196,6 +196,11 @@ def finalize_rows(ds_id: str, rows: list, now: Optional[datetime] = None) -> tup
 
 def label(info: dict) -> str:
     """The member's freshness label for one dataset: "final · {date}", plus how far behind and STALE."""
+    if info.get("period_type"):         # company results by fiscal period (study/periods.py)
+        s = f"latest {'fiscal year' if info['period_type'] == 'annual' else 'quarter'} ended {info['today']}"
+        if info.get("filed"):
+            s += f", filed {info['filed']}"
+        return s + (", stale" if info.get("stale") else "")
     s = f"final · {info['today']}"
     if info.get("behind"):
         s += f", {info['behind']} session{'s' if info['behind'] != 1 else ''} behind"

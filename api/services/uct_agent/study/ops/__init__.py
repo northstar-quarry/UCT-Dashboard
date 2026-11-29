@@ -78,6 +78,7 @@ def _load_builtin() -> None:
     from api.services.uct_agent.study.ops import table  # noqa: F401  (registers rank / filter / exclude / top / join)
     from api.services.uct_agent.study.ops import series_ops  # noqa: F401  (read / find / values_at / compare / forward)
     from api.services.uct_agent.study.ops import outcomes  # noqa: F401  (backward / stats / event_study)
+    from api.services.uct_agent.study.ops import periods  # noqa: F401  (read_periods / period_change)
 
 
 _load_builtin()

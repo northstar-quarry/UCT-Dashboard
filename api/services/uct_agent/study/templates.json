@@ -91,6 +91,37 @@
         "{backward.small_sample_note}.",
         "Descriptive, not predictive."
       ]
+    },
+    "periods.v1": {
+      "requires": [
+        "read_periods"
+      ],
+      "lines": [
+        "{read_periods.symbols}: {read_periods.periods} {read_periods.period_words}, from the period ended {read_periods.first_period} to the period ended {read_periods.last_period}. Source: {read_periods.source_words}.",
+        "Dates: {read_periods.filed_words}.",
+        "{read_periods.restated_note}.",
+        "{read_periods.stale_note}.",
+        "{read_periods.missing_note}.",
+        "Figures as reported, in the table. Descriptive, not predictive."
+      ]
+    },
+    "period_change.v1": {
+      "requires": [
+        "read_periods",
+        "period_change"
+      ],
+      "lines": [
+        "{read_periods.symbols}: {read_periods.periods} {read_periods.period_words}, from the period ended {read_periods.first_period} to the period ended {read_periods.last_period}. Source: {read_periods.source_words}.",
+        "Dates: {read_periods.filed_words}.",
+        "{read_periods.restated_note}.",
+        "{read_periods.stale_note}.",
+        "{read_periods.missing_note}.",
+        "Change {period_change.basis_words} for {period_change.fields}: in the table. Margins and rates change in percentage points; amounts as growth in percent.",
+        "{period_change.no_prior_note}.",
+        "{period_change.negative_base_note}.",
+        "{period_change.unknown_note}.",
+        "Figures as reported; the changes are computed by UCT. Descriptive, not predictive."
+      ]
     }
   }
 }
