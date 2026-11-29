@@ -92,7 +92,9 @@ describe('the copy\'s own window is never kept', () => {
   it('an answer shallower than the copy\'s mutable window replaces (the rows inside it were never trusted)', () => {
     const c = FX.cases.find((x) => x.expect_keep)
     const tail = unixT(c.a0.bars[c.a0.bars.length - 1][0])
-    const shallow = { ...c.a1, bars: c.a1.bars.filter((r) => unixT(r[0]) > tail - KEEP_WINDOW_S + 300) }
+    // "nothing changed" (a rev-only adoption: one past the newest key): only the window edge can refuse it here
+    const shallow = { ...c.a1, bars: c.a1.bars.filter((r) => unixT(r[0]) > tail - KEEP_WINDOW_S + 300),
+      history_changed_from: unixT(c.server[c.server.length - 1][0]) + 1 }
     expect(shallow.bars.length).toBeGreaterThan(0)
     const { s0, s1, a1 } = play({ ...c, a1: shallow })
     expect(Number.isFinite(keepsHeldBelow(s0, a1))).toBe(false)
