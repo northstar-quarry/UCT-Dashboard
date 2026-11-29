@@ -34,6 +34,9 @@ let _cap = null          // the cap universe's own sorted symbols (the server's 
 let _common = null       // the common shares beyond it (sorted), or null
 let _commonLoading = null
 let _commonAt = 0
+/** (review of #3129) A "not ready" (or failed) answer is asked again only after this: never on every search open. */
+export const COMMON_RETRY_MS = 60 * 1000
+let _commonMissAt = 0
 
 /** The readers' list: the cap universe and the common shares, one sorted array (a symbol once). */
 function _rebuild() {
@@ -89,21 +92,23 @@ export function ensureCommonShares({ fetchImpl } = {}) {
   }
   if (_common && Date.now() - _commonAt < FRESH_MS) return Promise.resolve(true)
   if (_commonLoading) return _commonLoading
+  if (_commonMissAt && Date.now() - _commonMissAt < COMMON_RETRY_MS) return Promise.resolve(!!_common)
   const f = fetchImpl || (typeof fetch === 'function' ? fetch : null)
   if (!f) return Promise.resolve(!!_common)
   _commonLoading = Promise.resolve()
     .then(() => f(COMMON_URL, { credentials: 'same-origin' }))
     .then((r) => (r && r.ok ? r.json() : null))
     .then((j) => {
-      if (!j || j.ready !== true || !Array.isArray(j.rows)) return !!_common
+      if (!j || j.ready !== true || !Array.isArray(j.rows)) { _commonMissAt = Date.now(); return !!_common }
       const syms = j.rows.map((r) => (Array.isArray(r) ? r[0] : r)).filter((s) => typeof s === 'string')
       if (_adoptCommon(syms)) {
+        _commonMissAt = 0
         _commonAt = Date.now()
         try { localStorage.setItem(COMMON_STORE_KEY, JSON.stringify({ at: _commonAt, symbols: _common })) } catch { /* memory only */ }
       }
       return !!_common
     })
-    .catch(() => !!_common)
+    .catch(() => { _commonMissAt = Date.now(); return !!_common })
     .finally(() => { _commonLoading = null })
   return _commonLoading
 }
@@ -208,6 +213,6 @@ export function rankedCompletions(prefix, k = 3, { score = null, exclude = null 
 /** Tests: forget the list (and, with `cache`, this browser's copy). */
 export function __resetTickerUniverseForTests({ cache = true } = {}) {
   _list = null; _set = null; _loading = null; _checkedAt = 0; _v = null; _pop = new Map()
-  _cap = null; _common = null; _commonLoading = null; _commonAt = 0
+  _cap = null; _common = null; _commonLoading = null; _commonAt = 0; _commonMissAt = 0
   if (cache) { try { localStorage.removeItem(STORE_KEY); localStorage.removeItem(COMMON_STORE_KEY) } catch { /* */ } }
 }

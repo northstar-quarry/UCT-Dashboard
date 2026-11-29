@@ -749,6 +749,12 @@ const NO_KEPT_BOARDS = []
  * A layout saved elsewhere meanwhile (another tab or window: the opened layout differs from `openedAs`) still mounts
  * fresh, unless it equals what the board shows (the deep-equal rule, kept as the second way in).
  */
+/** The board a dock open of `tpl` shows (applyTemplate's parse): the layout without the template's settings blobs. */
+export function templateBoardLayout(tpl) {
+  if (!tpl?.layout) return null
+  const { chartSettings: _cs, watchlistSettings: _ws, themeTrackerSettings: _tt, fundamentalsSettings: _fs, breadthSettings: _bs, watchlistColumns: _wc, ...board } = parseLayout(tpl.layout) || tpl.layout
+  return board
+}
 export function keptBoardFor(kept, key, next) {
   const k = (kept || []).find((b) => String(b.key) === String(key)) || null
   if (!k) return null
@@ -1141,6 +1147,10 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   const boardSwitchSeqRef = useRef(0)
   // `fresh` (review of #3117): an explicit open of a PREBUILT layout (menu, reset) shows it pristine: no kept board of it is
   // reused; the kept one is disposed and the board mounts fresh
+  // (2026-11-28) the dock's templates as of the last render, and the board the page LOADED with as its tab opened it AS OF
+  // THE LOAD: { key, openedAs } once its template is first known, false once settled without one (below)
+  const templatesRef = useRef([])
+  const loadedOpenedRef = useRef(null)
   const switchLayout = useCallback((next, { user = false, key, fresh = false } = {}) => {
     boardSwitchSeqRef.current += 1
     const body = bodyRef.current
@@ -1157,6 +1167,14 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
         const reuse = !!kept
         // a slot's record carries what is its for life (the handle; in the layer mode its views, made at its first render)
         const leaving = { ...cur, key: prevKey, layout: layoutRef.current }
+        // ⭐ (2026-11-28, A/B 46199740407: the FIRST return to the board the page loaded with was still a fresh mount, 231-329
+        // ms) the board the page loads with comes from the stored board, never from a switch, so it has no `openedAs`: it is
+        // the board of its dock tab as that tab's layout stood WHEN THE PAGE LOADED. ⛔ (review of #3128) never the template
+        // as of the leave: a save on another device adopted meanwhile would name the OLD board as opened from the NEW layout,
+        // and the return would show the stale board
+        const loaded = loadedOpenedRef.current
+        if (leaving.openedAs == null && loaded && loaded.key === String(prevKey)) leaving.openedAs = loaded.openedAs
+        if (loadedOpenedRef.current == null) loadedOpenedRef.current = false   // the loaded board is left: settled
         layerSwitch = !!leaving.vis.layer
         leaving.vis.set('hidden')
         leaving.hiddenAt = Date.now()
@@ -1233,10 +1251,16 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   const boardOriginRef = useRef(undefined)
   // If prefs arrive AFTER initial render (async fetch), pick them up.
   const loadedFromPrefsRef = useRef(false)
+  // (2026-11-28, review of #3128) the board as the page ADOPTED it from the stored board, before any edit on screen
+  const loadedLayoutRef = useRef(null)
+  // (review of #3128) the adoption as a render input: the record below may first run before prefs land (the library
+  // answered first), and nothing else it reads need change when they do
+  const [loadedBoardSeq, setLoadedBoardSeq] = useState(0)
   useEffect(() => {
     if (loadedFromPrefsRef.current) return
     const parsed = parseLayout(prefs?.charts_workspace_layout)
     if (parsed) {
+      if (loadedLayoutRef.current == null) { loadedLayoutRef.current = parsed; setLoadedBoardSeq((n) => n + 1) }
       boardOriginRef.current = parsePref(prefs?.charts_active_template, null)?.id ?? null
       switchLayout(parsed)
       loadedFromPrefsRef.current = true
@@ -2663,6 +2687,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   const { user, addressSpaceEnabled } = auth
   const isAdmin = user?.role === 'admin'
   const { global: globalLayouts, mine: myLayouts, saveLayout, renameLayout, deleteLayout, adoptRow: adoptLayoutRow, refresh: refreshLayouts, isLoading: templatesLoading } = useChartLayouts()
+  templatesRef.current = [...(globalLayouts || []), ...(myLayouts || [])]
 
   const [, setOpenMenuOpen] = useState(false)  // menu now nested under Layouts ▾
   const [, setSaveMenuOpen] = useState(false)  // nested under Layouts ▾
@@ -3719,6 +3744,23 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   const dockActiveId = dockActiveTpl?.id ?? null
   const dockActiveIdRef = useRef(null)
   dockActiveIdRef.current = dockActiveId
+  // (2026-11-28, #3128) the loaded board's tab layout AS OF THE LOAD: decided once, the first render its template is known
+  // and before any switch (a later adoption of a save elsewhere never rewrites it). ⛔ (re-review of #3128) the loaded board
+  // is named as opened from its tab ONLY when it IS that tab's board: the template as first known must be the same board
+  // as the one the page adopted from the stored board (never layoutRef: an edit before the library answered must not
+  // block it). A stored board that differs (a save elsewhere since, an edit kept in the stored board only) is settled
+  // `false`: its first return mounts the tab's layout fresh
+  useEffect(() => {
+    if (loadedOpenedRef.current != null || dockActiveId == null) return
+    const loadedLayout = loadedLayoutRef.current
+    if (!loadedLayout) return
+    const tpl = (templatesRef.current || []).find((t) => t && String(t.id) === String(dockActiveId))
+    const opened = tpl ? templateBoardLayout(tpl) : null
+    if (!opened) return
+    loadedOpenedRef.current = sameBoard(opened, loadedLayout, serializeLayout)
+      ? { key: String(dockActiveId), openedAs: serializeLayout(opened) }
+      : false
+  }, [globalLayouts, myLayouts, dockActiveId, loadedBoardSeq])
 
   // Does the board differ from what is STORED for the open layout?
   //
