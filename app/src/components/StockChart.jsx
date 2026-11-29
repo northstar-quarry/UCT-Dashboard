@@ -17077,6 +17077,7 @@ function StockChartBody({
       if (pointerOverRef.current) legendHoveringRef.current = true
       // The crosshair owns the readout again: a hold kept for the legend is settled.
       legendHoldRef.current.settle()
+      legendLive = true
       setCrosshairData({
         time: param.time,
         open: o, high: h, low: l, close: c,
@@ -17108,18 +17109,44 @@ function StockChartBody({
       processCrosshair(param)
     }
 
+    // ⛔ (2026-11-29, LoAF on every press of the cloud rig: a 292 ms `CANVAS.onmouseleave` inside an arrow press) A CHART
+    // ON A HIDDEN LAYER TAKES NO CROSSHAIR EVENT. A double-buffered flip swaps the layers under a still pointer, so the
+    // browser sends the OLD front's canvas a mouseleave: the empty-state branch below then re-rendered the whole hidden
+    // chart (and told the linked charts) inside the press. Instead the hidden chart notes that its legend may hold a
+    // crosshair readout (`legendLive`), clears it in idle time while hidden, and, if that has not run yet, clears it
+    // synchronously when its layer is shown, in the same task (StockChart.hiddenCrosshair.test.jsx).
+    let legendLive = false
+    let cancelIdle = null
+    const legendOff = () => {
+      legendLive = false
+      legendHoveringRef.current = false
+      setCrosshairData(offHoverCrosshair())
+      refreshOffHoverEndTags(alwaysShowLegend && !compactLegendRef.current)
+    }
+    const vis = boardVisibilityRef.current
+    const unVis = vis && vis.layer && typeof vis.subscribe === 'function' ? vis.subscribe(() => {
+      if (boardHiddenNow(vis)) {
+        if (crosshairRafRef.current != null) { cancelAnimationFrame(crosshairRafRef.current); crosshairRafRef.current = null }
+        crosshairParamRef.current = null
+        if (legendLive && !cancelIdle) {
+          const run = () => { cancelIdle = null; if (legendLive && boardHiddenNow(vis)) legendOff() }
+          if (typeof requestIdleCallback === 'function') { const id = requestIdleCallback(run, { timeout: 1000 }); cancelIdle = () => { try { cancelIdleCallback(id) } catch { /* gone */ } } }
+          else { const t = setTimeout(run, 200); cancelIdle = () => clearTimeout(t) }
+        }
+        return
+      }
+      if (cancelIdle) { cancelIdle(); cancelIdle = null }
+      if (legendLive) legendOff()
+    }) : null
     const handler = (param) => {
+      if (boardHiddenNow(boardVisibilityRef.current)) return
       // Empty-state events bypass the rAF queue so the legend clears immediately
       if (!param.point || !param.time) {
         if (crosshairRafRef.current != null) { cancelAnimationFrame(crosshairRafRef.current); crosshairRafRef.current = null }
         crosshairParamRef.current = null
         // ⭐ The pointer moved onto the hover-only legend: keep the readout it is reading
         // (`legendPointerHold`). The sync bus is still told the chart was left.
-        if (!legendHoldRef.current.keepsReadout()) {
-          legendHoveringRef.current = false
-          setCrosshairData(offHoverCrosshair())
-          refreshOffHoverEndTags(alwaysShowLegend && !compactLegendRef.current)
-        }
+        if (!legendHoldRef.current.keepsReadout()) legendOff()
         // Tell the sync bus the local user left the chart — but not when this
         // empty event was self-induced by applying an external crosshair.
         if (!applyingExternalRef.current && typeof onCrosshairMoveRef.current === 'function') {
@@ -17138,6 +17165,8 @@ function StockChartBody({
 
     return () => {
       try { chart.unsubscribeCrosshairMove(handler) } catch {}
+      if (unVis) unVis()
+      if (cancelIdle) { cancelIdle(); cancelIdle = null }
       if (crosshairRafRef.current != null) {
         cancelAnimationFrame(crosshairRafRef.current)
         crosshairRafRef.current = null
