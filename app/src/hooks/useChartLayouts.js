@@ -1,4 +1,6 @@
+import { useRef } from 'react'
 import useSWR from 'swr'
+import { CHART_LAYOUTS_URL, peekBootChartLayouts, takeBootChartLayouts } from '../lib/bootChartLayouts'
 
 // Named Charts-workspace layouts: admin-built PREBUILT templates (global) + the
 // user's own saved layouts (mine). Backed by /api/charts/layouts.
@@ -9,8 +11,12 @@ import useSWR from 'swr'
 // than the network being slow. Save/rename get the full row back from the
 // server, so a refetch would tell us nothing we do not already have; delete has
 // nothing to learn at all.
-const fetcher = (url) =>
-  fetch(url, { credentials: 'include' }).then(r => (r.ok ? r.json() : { global: [], mine: [] }))
+const fetcher = (url) => {
+  // the page's /charts boot asked this list already (lib/bootChartLayouts.js): its answer, one use, this member's only
+  const boot = url === CHART_LAYOUTS_URL ? takeBootChartLayouts() : null
+  const own = () => fetch(url, { credentials: 'include' }).then(r => (r.ok ? r.json() : { global: [], mine: [] }))
+  return boot ? boot.then(j => j || own()) : own()
+}
 
 const EMPTY = { global: [], mine: [] }
 
@@ -37,7 +43,16 @@ function withoutId(cur, id) {
 }
 
 export default function useChartLayouts() {
-  const { data, mutate, isLoading } = useSWR('/api/charts/layouts', fetcher, { revalidateOnFocus: false })
+  // ⭐ (2026-11-29, the toolbar jump) the boot's answer, once landed, is the first render's list (SWR's fallback): the
+  // Layout Dock's tabs are there when the board paints, never 300-600 ms later in front of Add widget / Tools
+  const seed = peekBootChartLayouts()
+  const { data: swrData, mutate, isLoading: swrLoading } = useSWR(CHART_LAYOUTS_URL, fetcher, { revalidateOnFocus: false, fallbackData: seed })
+  const data = swrData
+  // ...and a mutation reads `cur ?? dataRef.current`: the seeded list, never an empty one, until SWR's cache holds it
+  // a fallback is not in SWR's cache: until its fetch lands, SWR reports loading (and a mutation's `cur` is undefined)
+  const isLoading = swrLoading && swrData === undefined
+  const dataRef = useRef(data)
+  dataRef.current = data
 
   // `createOnly`: refuse (409) rather than replace a layout that already has this
   // name. Without it, POST is the name-keyed upsert every existing caller uses.
@@ -53,7 +68,7 @@ export default function useChartLayouts() {
       throw new Error(body.detail || 'Save failed')
     }
     const saved = await r.json()
-    await mutate(cur => withRow(cur, saved), { revalidate: false })
+    await mutate(cur => withRow(cur ?? dataRef.current, saved), { revalidate: false })
     return saved
   }
 
@@ -67,7 +82,7 @@ export default function useChartLayouts() {
   const renameLayout = async (id, name) => {
     const before = data
     await mutate((cur) => {
-      const base = cur || EMPTY
+      const base = cur ?? dataRef.current ?? EMPTY
       const patch = list => (list || []).map(t => (t.id === id ? { ...t, name } : t))
       return { ...base, global: patch(base.global), mine: patch(base.mine) }
     }, { revalidate: false })
@@ -83,7 +98,7 @@ export default function useChartLayouts() {
         throw new Error(body.detail || 'Rename failed')
       }
       const saved = await r.json()
-      await mutate(cur => withRow(cur, saved), { revalidate: false })
+      await mutate(cur => withRow(cur ?? dataRef.current, saved), { revalidate: false })
       return saved
     } catch (e) {
       await mutate(before, { revalidate: false })
@@ -97,7 +112,7 @@ export default function useChartLayouts() {
   // refuses, so a failed delete can never silently lose a layout from the UI.
   const deleteLayout = async (id) => {
     const before = data
-    await mutate(cur => withoutId(cur, id), { revalidate: false })
+    await mutate(cur => withoutId(cur ?? dataRef.current, id), { revalidate: false })
     try {
       const r = await fetch(`/api/charts/layouts/${id}`, { method: 'DELETE', credentials: 'include' })
       if (!r.ok) throw new Error('Delete failed')
@@ -109,7 +124,7 @@ export default function useChartLayouts() {
 
   // COV-06: put a row the SERVER already wrote (a version-history restore) into
   // the cache. No request — the restore route answered with the row.
-  const adoptRow = (saved) => mutate(cur => withRow(cur, saved), { revalidate: false })
+  const adoptRow = (saved) => mutate(cur => withRow(cur ?? dataRef.current, saved), { revalidate: false })
 
   return {
     global: data?.global || [],

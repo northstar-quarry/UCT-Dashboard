@@ -4965,7 +4965,10 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
         )}
         {/* Top-bar menu rows (owner 11-14): the widgets' menu look — a gold glyph, the label,
             and on the right a ✓ for an active mode or a › for a submenu. */}
-        <header className={styles.workspaceHeader}>
+        {/* ⭐ (2026-11-29, the toolbar jump) `data-layouts-pending`: until the layout list is known, the tabs and the left
+            cluster after them are laid out but not shown (CSS), so the tabs' arrival can never move a visible button. The
+            boot asks the list early (lib/bootChartLayouts.js), so a member normally never sees this state. */}
+        <header className={styles.workspaceHeader} data-layouts-pending={templatesLoading ? '' : undefined}>
           {/* PINNED LAYOUT TABS (owner 11-16): the Layout Dock moved up here from its rail under the
               board — same tabs, ＋, ⋯ overflow, right-click menu and library. */}
           <LayoutDock
@@ -5082,22 +5085,6 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
               </div>
             )}
           </div>
-          {/* SAVE STATE (owner 11-16): after the tabs; at rest the open tab's own dot says it (option 2). Words only while saving or after a
-              failed save, so the row never shifts at rest; the dot's tooltip says the rest. */}
-          {saveState && saveState !== 'saved' && saveState !== 'auto' && (
-            <span
-              className={`${styles.tbState}${saveState === 'dirty' ? ' ' + styles.tbStateDirty : ''}${saveState === 'failed' ? ' ' + styles.tbStateFailed : ''}`}
-              data-testid="layout-save-state"
-              data-state={saveState}
-              title={SAVE_STATE_TIPS[saveState]}
-            >
-              <span className={styles.tbStateDot} aria-hidden="true" />
-              {saveState === 'saving' ? 'Saving…'
-                : saveState === 'failed' ? <button type="button" className={styles.tbStateSave} onClick={runNamedSave}>Couldn’t save — retry</button>
-                : (saveState === 'dirty' && canSaveActive) ? <button type="button" className={styles.tbStateSave} onClick={() => handleSaveLayout()}>Save</button>
-                : <span className="sr-only">{SAVE_STATE_TIPS[saveState]}</span>}
-            </span>
-          )}
           {/* Owner 11-16: Add widget + Tools sit on the LEFT, right after the tabs' ▾. */}
           <span className={styles.tbSep} aria-hidden="true" />
           {/* WIDGETS — add a widget (opens the widget-type menu) or merge the board. */}
@@ -5221,7 +5208,29 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
               Workspace
             </button>
           )}
-          <span className={styles.tbSpacer} aria-hidden="true" />
+          {/* ⭐ (2026-11-29, the toolbar jump: rig 46308953737 saw Add widget / Tools move +40 px and back on a save) the save
+              state's words sit IN the free space, out of the flow (`.tbStateSeat`, absolute): showing or hiding them never
+              moves a button. Owner 11-16's rule kept: words only while saving or after a failed save. */}
+          <span className={styles.tbSpacer}>
+            <span className={styles.tbStateSeat}>
+            {/* SAVE STATE (owner 11-16): after the tabs; at rest the open tab's own dot says it (option 2). Words only while saving or after a
+                failed save, so the row never shifts at rest; the dot's tooltip says the rest. */}
+            {saveState && saveState !== 'saved' && saveState !== 'auto' && (
+              <span
+                className={`${styles.tbState}${saveState === 'dirty' ? ' ' + styles.tbStateDirty : ''}${saveState === 'failed' ? ' ' + styles.tbStateFailed : ''}`}
+                data-testid="layout-save-state"
+                data-state={saveState}
+                title={SAVE_STATE_TIPS[saveState]}
+              >
+                <span className={styles.tbStateDot} aria-hidden="true" />
+                {saveState === 'saving' ? 'Saving…'
+                  : saveState === 'failed' ? <button type="button" className={styles.tbStateSave} onClick={runNamedSave}>Couldn’t save — retry</button>
+                  : (saveState === 'dirty' && canSaveActive) ? <button type="button" className={styles.tbStateSave} onClick={() => handleSaveLayout()}>Save</button>
+                  : <span className="sr-only">{SAVE_STATE_TIPS[saveState]}</span>}
+              </span>
+            )}
+            </span>
+          </span>
           {/* Screenshot workspace (owner 11-16): captures ONLY <main> (bodyRef) — never the site rail,
               or this top row (with its layout tabs). Capture code is loaded on the click (workspaceShot.js). */}
           <WorkspaceShotButton getBoard={() => bodyRef.current} layoutName={layoutTitle} excludeClasses={SHOT_EXCLUDE_CLASSES} onBeforeCapture={closeToolbarMenus} />

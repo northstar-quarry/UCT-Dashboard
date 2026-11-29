@@ -1350,6 +1350,35 @@ test('save dot: "Saving…" while the auto-save is pending, "Couldn’t save —
   expect(saveDot().getAttribute('data-state')).not.toBe('failed')
 })
 
+// (2026-11-29, the /charts toolbar jump: rig 46308953737 saw Add widget / Tools move +40 px as "Saving…" showed and -40 px
+// as it went) the save state's words sit IN the free space, out of the flow: never a header child of its own, after every
+// button of the left cluster, inside the seat the CSS takes out of the flow.
+test('save state: its words sit in the free space, out of the flow, so showing them never moves a button', () => {
+  tabsSetup({ widgets: [], cols: 24 })   // stored is empty, so the live board is dirty: "Saving…"
+  renderWS()
+  const header = document.querySelector('header')
+  const dot = saveDot()
+  expect(dot).toHaveAttribute('data-state', 'saving')
+  expect(dot.parentElement).not.toBe(header)
+  const seat = dot.parentElement
+  expect(seat.className).toMatch(/tbStateSeat/)
+  expect(seat.parentElement.parentElement).toBe(header)
+  expect(seat.parentElement.className).toMatch(/tbSpacer/)
+  const addBtn = header.querySelector('[data-guide="workspace.widgets"]')
+  expect(addBtn.compareDocumentPosition(dot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+test('the layout tabs and the left cluster are hidden, not moved, until the layout list is known', () => {
+  tabsSetup()
+  mockLayouts.isLoading = true
+  const { unmount } = renderWS()
+  expect(document.querySelector('header')).toHaveAttribute('data-layouts-pending')
+  unmount()
+  mockLayouts.isLoading = false
+  renderWS()
+  expect(document.querySelector('header')).not.toHaveAttribute('data-layouts-pending')
+})
+
 // ── TERM-001 — the board-size bound ─────────────────────────────────────────
 // The number is boardBound.json's (read through boardBound.js); these tests read it from
 // there and never type it, so moving the bound moves every expectation below.
