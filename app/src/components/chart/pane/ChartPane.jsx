@@ -90,7 +90,7 @@ const TYPED_INTENT_SAME_MS = 10_000
 import styles from '../../../pages/charts/ChartsWorkspace.module.css'
 
 import { STUDIO_DOCK_W_MAX, STUDIO_DOCK_W_MIN, STUDIO_DOCK_MIN_CHART_W, studioDockWidth } from './studioDock'
-import { resolveShowExtended } from '../../../utils/viewSession'
+import { resolveShowExtended, sessionToggleWrite } from '../../../utils/viewSession'
 
 // Letters only, no modifier combos. Period allowed for class-share tickers
 // (BRK.B). Digits are deliberately EXCLUDED — they are timeframe shortcuts,
@@ -513,7 +513,9 @@ function ChartPane({
   // Written over what the canvas SHOWS (canvasCs), so flipping EXT changes nothing else the member sees
   // (a partial blob would otherwise take the defaults for every key it lacked).
   const setExtHours = useCallback((on) => {
-    writeActiveSettings({ ...canvasCs, extendedHoursShading: on, preset: 'custom' })
+    // (E1) the one derivation of this write (utils/viewSession.sessionToggleWrite): the double buffer's session layer is
+    // drawn with exactly this blob
+    writeActiveSettings(sessionToggleWrite(canvasCs, on))
   }, [canvasCs, writeActiveSettings])
 
   // ── UCT breadth line-chart quick-toggle ──
