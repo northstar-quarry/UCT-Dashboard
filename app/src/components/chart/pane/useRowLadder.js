@@ -42,6 +42,16 @@ import { flushSync } from 'react-dom'
 /** How long the header content must stay the same before the row re-fits from its full width. */
 export const REFIT_REST_MS = 1500
 
+// (2026-11-29, the zero-shift trace) a step log only when a diagnostic run asks for it (`window.__uctLadderTrace` set to
+// an array before the page loads: the speed rig's --ladder-trace). Nothing is recorded otherwise. Bounded.
+function trace(rec) {
+  try {
+    const T = typeof window !== 'undefined' ? window.__uctLadderTrace : null
+    if (!Array.isArray(T) || T.length >= 400) return
+    T.push({ t: Math.round(performance.now()), ...rec })
+  } catch { /* diagnostics only */ }
+}
+
 /**
  * @param {object} o
  * @param {boolean} o.on        one-row mode
@@ -80,6 +90,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   const act = (clipped, apply) => {
     const { max: mx, onSettled: settled, setLevel: set } = live.current
     const l = levelRef.current
+    trace({ k: 'act', l, clipped, descent: descentRef.current !== null, w: widthRef.current, c: String(contentRef.current).slice(0, 120) })
     if (descentRef.current !== null) {
       if (clipped) { descentRef.current = null; apply(() => set((x) => Math.min(mx, x + 1))); return }
       if (l > 0) { apply(() => set((x) => Math.max(0, x - 1))); return }
@@ -99,6 +110,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   }
   const startFrom = () => {
     const l = startLevelFor ? Math.min(max, Math.max(0, Math.floor(startLevelFor(width) || 0))) : 0
+    trace({ k: 'start', l, w: width })
     if (l > 0) { descentRef.current = contentRef.current; pendingStartRef.current = l; setLevel(() => l) }
     else { descentRef.current = null; pendingStartRef.current = null; setLevel(() => 0) }
   }
@@ -117,6 +129,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     if (!on) return undefined
     const t = setTimeout(() => {
       if (levelRef.current <= 0) return
+      trace({ k: 'refit', l: levelRef.current, c: String(content).slice(0, 120) })
       descentRef.current = content
       setLevel((l) => Math.max(0, l - 1))
     }, REFIT_REST_MS)
