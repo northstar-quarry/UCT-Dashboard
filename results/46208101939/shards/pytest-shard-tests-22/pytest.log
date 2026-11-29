@@ -1,0 +1,73 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  3%]
+........................................................................ [  6%]
+........................................................................ [ 10%]
+........................................................................ [ 13%]
+........................................................................ [ 17%]
+........................................................................ [ 20%]
+........................................................................ [ 24%]
+........................................................................ [ 27%]
+..............................F......................................... [ 31%]
+........................................................................ [ 34%]
+........................................................................ [ 38%]
+........................................................................ [ 41%]
+........................................................................ [ 45%]
+........................................................................ [ 48%]
+........................................................................ [ 52%]
+........................................................................ [ 55%]
+........................................................................ [ 59%]
+.............................................................s.......... [ 62%]
+........................................................................ [ 66%]
+..........................s....................s........................ [ 69%]
+........................................................................ [ 73%]
+........................................................................ [ 76%]
+........................................................................ [ 80%]
+........................................................................ [ 83%]
+........................................................................ [ 86%]
+........................................................................ [ 90%]
+........................................................................ [ 93%]
+........................................................................ [ 97%]
+.......................................s.............                    [100%]
+=================================== FAILURES ===================================
+_____________ test_every_module_stream_edge_loads_is_a_watch_path ______________
+
+    def test_every_module_stream_edge_loads_is_a_watch_path():
+        out = subprocess.run([sys.executable, "-c", PROBE, str(ROOT)], cwd=ROOT, capture_output=True,
+                             text=True, timeout=120, check=True).stdout.split()
+        loaded = {p for p in out if not p.endswith("__init__.py")}
+        watched = set(json.loads((ROOT / "railway.edge.json").read_text(encoding="utf-8"))["build"]["watchPatterns"])
+        assert "api/stream_edge_main.py" in loaded
+        missing = sorted(loaded - watched)
+>       assert not missing, f"add to railway.edge.json watchPatterns: {missing}"
+E       AssertionError: add to railway.edge.json watchPatterns: ['api/services/bars_api_roles.py', 'api/services/bars_payload.py', 'api/services/live_price_source.py', 'api/services/realtime_candle_feed.py', 'api/services/stream_prev_close.py']
+E       assert not ['api/services/bars_api_roles.py', 'api/services/bars_payload.py', 'api/services/live_price_source.py', 'api/services/realtime_candle_feed.py', 'api/services/stream_prev_close.py']
+
+tests/test_stream_edge_watch_paths.py:39: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_study_flags.py::test_no_default_off_study_gate_is_undeclared
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_study_flags.py::test_no_default_off_study_gate_is_undeclared
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_study_generators.py:163: needs the PRIVATE uct-intelligence checkout (prompts/01_methodology_bible.txt), which is not on this box: looked under ['/home/runner/work/UCT-Dashboard/UCT-Dashboard/external/uct-intelligence', 'C:\\Users\\Patrick\\uct-intelligence', 'C:\\Users\\pgosz\\projects\\uct-intelligence']. Point UCT_INTEL_PATH at a checkout to run it; it runs on the owner's dev box (C:\Users\Patrick\uct-intelligence). Every other bible assertion in this file still ran, on the committed bank's own quotes.
+SKIPPED [1] tests/test_study_index_charts.py:222: the guard is the Windows box's
+SKIPPED [1] tests/test_study_intraday_charts.py:124: the refusal is the Windows box's guard
+SKIPPED [1] tests/test_survivorship_is_declared.py:91: no local screener.db to measure against
+FAILED tests/test_stream_edge_watch_paths.py::test_every_module_stream_edge_loads_is_a_watch_path - AssertionError: add to railway.edge.json watchPatterns: ['api/services/bars_api_roles.py', 'api/services/bars_payload.py', 'api/services/live_price_source.py', 'api/services/realtime_candle_feed.py', 'api/services/stream_prev_close.py']
+assert not ['api/services/bars_api_roles.py', 'api/services/bars_payload.py', 'api/services/live_price_source.py', 'api/services/realtime_candle_feed.py', 'api/services/stream_prev_close.py']
+1 failed, 2064 passed, 4 skipped, 4 warnings in 435.18s (0:07:15)

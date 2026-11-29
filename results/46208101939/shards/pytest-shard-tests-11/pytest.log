@@ -1,0 +1,191 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  7%]
+........................................................................ [  9%]
+........................................................................ [ 12%]
+........................................................................ [ 14%]
+........................................................................ [ 17%]
+........................................................................ [ 19%]
+........................................................................ [ 22%]
+........................................................................ [ 24%]
+.............................................................ss......... [ 26%]
+......................................................ssss.............. [ 29%]
+........................................................................ [ 31%]
+........................................................................ [ 34%]
+........................................................................ [ 36%]
+........................................................................ [ 39%]
+........................................................................ [ 41%]
+.......................................
+BEFORE   200 users x  50 tickers ( 2567 distinct) cap=1000   steady-state upstream fetches=6922    tier1 hits=0     per-ticker miss=13836/16860 (82.1%)
+.
+BEFORE   250 users x  50 tickers ( 3000 distinct) cap=1000   steady-state upstream fetches=9124    tier1 hits=0     per-ticker miss=18158/21509 (84.4%)
+.
+BEFORE   200 users x 250 tickers ( 4000 distinct) cap=1000   steady-state upstream fetches=37272   tier1 hits=0     per-ticker miss=74548/85891 (86.8%)
+.AFTER    200 users x  50 tickers ( 2567 distinct) cap=9000   steady-state upstream fetches=0       tier1 hits=200   per-ticker miss=0/9892 (0.0%)
+.AFTER    250 users x  50 tickers ( 3000 distinct) cap=9000   steady-state upstream fetches=0       tier1 hits=250   per-ticker miss=0/12430 (0.0%)
+.AFTER    200 users x 250 tickers ( 4000 distinct) cap=9000   steady-state upstream fetches=0       tier1 hits=200   per-ticker miss=0/48372 (0.0%)
+........
+MEMORY  live-prices cache at full saturation (9000 entries): 21.0 MB
+.................... [ 44%]
+........................................................................ [ 46%]
+........s............................................................... [ 48%]
+........................................................................ [ 51%]
+........................................................................ [ 53%]
+........................................................................ [ 56%]
+........................................................................ [ 58%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+........................................................................ [ 66%]
+........................................................................ [ 68%]
+.........F.............................................................. [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+........................................................................ [ 83%]
+.............F.......................................................... [ 85%]
+........................................................................ [ 88%]
+........................................................................ [ 90%]
+........................................................................ [ 92%]
+........................................................................ [ 95%]
+........................................................................ [ 97%]
+...............................................................          [100%]
+=================================== FAILURES ===================================
+___ test_the_history_proxy_never_sends_a_market_indicator_to_the_bars_worker ___
+
+    def test_the_history_proxy_never_sends_a_market_indicator_to_the_bars_worker():
+        """⚰️ THE THIRD SEAM. Both doors branched correctly and members still saw blank
+        charts, because `/api/bars-history` PROXIES to the bars worker when
+        BARS_HISTORY_PROXY_ENABLED=1 — a pod holding the deep `bars.db` and none of the
+        market-indicator stores. It answered `bars: []` with a 200.
+    
+        ⛔ A capability that depends on WHICH POD serves it must be excluded at EVERY
+        routing decision, not only the ones named "route".
+        """
+        import inspect
+        from api.routers import bars as barsmod
+        src = inspect.getsource(barsmod.get_bars_history)
+        assert "_is_market_indicator(ticker)" in src, (
+            "the history proxy must exclude market indicators")
+        i = src.index("BARS_HISTORY_PROXY_ENABLED")
+>       j = src.index("_proxy_bars_history_to_worker")
+E       ValueError: substring not found
+
+tests/test_market_indicators_edge_routing.py:121: ValueError
+________________ test_real_repo_has_zero_unexempted_violations _________________
+
+    def test_real_repo_has_zero_unexempted_violations():
+        base = census_mod.repo_root()
+        hits = census_mod.census(base)
+>       assert hits == [], f"unexempted api.massive.com hits: {hits}"
+E       AssertionError: unexempted api.massive.com hits: [UrlLiteralHit(path='api/services/options_universe_log.py', line=47, col=7, snippet='BASE = "https://api.massive.com"'), UrlLiteralHit(path='api/services/uct_agent/marketdata/earnings_expected_move.py', line=1, col=0, snippet='"""MD-1 kind `earnings.expectedMove` (owner: terminal-data, data wave 2) — what the options market p')]
+E       assert [UrlLiteralHi...ns market p')] == []
+E         
+E         Left contains 2 more items, first extra item: UrlLiteralHit(path='api/services/options_universe_log.py', line=47, col=7, snippet='BASE = "https://api.massive.com"')
+E         
+E         Full diff:
+E         - []
+E         + [
+E         +     UrlLiteralHit(
+E         +         path='api/services/options_universe_log.py',
+E         +         line=47,
+E         +         col=7,
+E         +         snippet='BASE = "https://api.massive.com"',
+E         +     ),
+E         +     UrlLiteralHit(
+E         +         path='api/services/uct_agent/marketdata/earnings_expected_move.py',
+E         +         line=1,
+E         +         col=0,
+E         +         snippet='"""MD-1 kind `earnings.expectedMove` (owner: terminal-data, '
+E         +                 'data wave 2) — what the options market p',
+E         +     ),
+E         + ]
+
+tests/test_massive_guard_census.py:15: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_journal_two_task_digest.py::test_every_body_writer_in_the_code_is_driven_here_or_exempt_with_a_reason
+tests/test_member_store_erasure.py::test_the_store_census_reads_each_store_from_the_modules_that_open_it
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_llm_timeout_census.py::test_no_llm_client_is_constructed_without_an_explicit_timeout
+  api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+  <unknown>:186: SyntaxWarning: invalid escape sequence '\['
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+  <unknown>:968: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+  <unknown>:262: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+  <unknown>:55: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+  <unknown>:3: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+  <unknown>:1347: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+  <unknown>:627: SyntaxWarning: invalid escape sequence '\w'
+
+tests/test_market_intel_event_study.py::test_fundamentals_point_in_time_through_the_real_pipeline
+tests/test_market_intel_event_study.py::test_fundamentals_point_in_time_through_the_real_pipeline
+tests/test_market_intel_event_study.py::test_fundamental_is_unknown_between_period_end_and_filing
+tests/test_market_intel_event_study.py::test_fundamental_is_unknown_between_period_end_and_filing
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=2368) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+tests/test_massive_guard_census.py::test_real_repo_has_zero_unexempted_violations
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_levels_v2_lab_parity.py:40: UCT_LAB_DIR unset, or lab/levels_v2 or bars.db not present
+SKIPPED [1] tests/test_levels_v2_lab_parity.py:60: UCT_LAB_DIR unset, or lab/levels_v2 or bars.db not present
+SKIPPED [1] tests/test_levels_v3_lab_parity.py:49: UCT_LAB_DIR unset, or lab/levels_v3, its keys or bars.db not present
+SKIPPED [1] tests/test_levels_v3_lab_parity.py:95: UCT_LAB_DIR unset, or lab/levels_v3, its keys or bars.db not present
+SKIPPED [1] tests/test_levels_v3_lab_parity.py:101: UCT_LAB_DIR unset, or lab/levels_v3, its keys or bars.db not present
+SKIPPED [1] tests/test_levels_v3_lab_parity.py:109: UCT_LAB_DIR unset, or lab/levels_v3, its keys or bars.db not present
+SKIPPED [1] tests/test_live_trading_room_page.py:483: app/dist not built (the gate builds it)
+FAILED tests/test_market_indicators_edge_routing.py::test_the_history_proxy_never_sends_a_market_indicator_to_the_bars_worker - ValueError: substring not found
+FAILED tests/test_massive_guard_census.py::test_real_repo_has_zero_unexempted_violations - AssertionError: unexempted api.massive.com hits: [UrlLiteralHit(path='api/services/options_universe_log.py', line=47, col=7, snippet='BASE = "https://api.massive.com"'), UrlLiteralHit(path='api/services/uct_agent/marketdata/earnings_expected_move.py', line=1, col=0, snippet='"""MD-1 kind `earnings.expectedMove` (owner: terminal-data, data wave 2) — what the options market p')]
+assert [UrlLiteralHi...ns market p')] == []
+  
+  Left contains 2 more items, first extra item: UrlLiteralHit(path='api/services/options_universe_log.py', line=47, col=7, snippet='BASE = "https://api.massive.com"')
+  
+  Full diff:
+  - []
+  + [
+  +     UrlLiteralHit(
+  +         path='api/services/options_universe_log.py',
+  +         line=47,
+  +         col=7,
+  +         snippet='BASE = "https://api.massive.com"',
+  +     ),
+  +     UrlLiteralHit(
+  +         path='api/services/uct_agent/marketdata/earnings_expected_move.py',
+  +         line=1,
+  +         col=0,
+  +         snippet='"""MD-1 kind `earnings.expectedMove` (owner: terminal-data, '
+  +                 'data wave 2) — what the options market p',
+  +     ),
+  + ]
+2 failed, 2934 passed, 7 skipped, 17 warnings in 441.90s (0:07:21)

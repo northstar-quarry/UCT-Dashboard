@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 2069,
+  "passed": 2064,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 4,
+  "wall_s": 435.18,
+  "failed_files": [
+    "tests/test_stream_edge_watch_paths.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 2064 passed, 4 skipped, 4 warnings in 435.18s (0:07:15)",
+  "ok": true
+}
