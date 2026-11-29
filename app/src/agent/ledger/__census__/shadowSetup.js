@@ -19,13 +19,18 @@ if (MODE) {
   const { schemaProblems } = await import('../validate')
 
   const out = globalThis.process?.env?.UCT_TEST_LEDGER_OUT || ''
-  const acc = { tests: 0, rows: [], timingsUs: [], annotateDropped: 0, orphans: 0, orphanKinds: {}, unmapped: 0, openAtEnd: 0, schemaProblems: 0, problemSamples: [] }
+  const acc = { tests: 0, rows: [], timingsUs: [], annotateDropped: 0, orphans: 0, afterAbandon: 0, abandonedRows: 0, orphanKinds: {}, unmapped: 0, openAtEnd: 0, schemaProblems: 0, problemSamples: [] }
 
+  // a test that ENDS while its turn still runs unmounts the panel (Testing Library's cleanup): the ledger closes that row as
+  // ABANDONED (refused/abandoned), and what the turn still says lands on it as late events, or — once a reset dropped it — is
+  // counted as afterAbandon (explained). An ORPHAN is only ever an event no owner can explain (AUDIT: 0 before any `on`).
   beforeEach(() => { _resetLedger(); _setLedgerTestMode(MODE) })
   afterEach((ctx) => {
     const c = ledgerCensus()
     acc.tests += 1
     acc.orphans += c.orphans
+    acc.afterAbandon += c.afterAbandon
+    acc.abandonedRows += c.abandonedRows
     for (const [k, n] of Object.entries(c.orphanKinds)) acc.orphanKinds[k] = (acc.orphanKinds[k] || 0) + n
     acc.unmapped += c.unmapped
     acc.annotateDropped += c.annotateDropped

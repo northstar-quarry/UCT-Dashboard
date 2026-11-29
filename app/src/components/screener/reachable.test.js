@@ -639,6 +639,28 @@ const AWAITING_A_DECISION = {
   'app/src/econHarness/captureScenarios.mjs':
     'NOT AN ORPHAN, NOT A PRODUCT — the node/CDP driver for app/econ-harness.html '
     + '(`node src/econHarness/captureScenarios.mjs`). Tooling, run by hand.',
+  // M1 request ledger (PR1): test- and census-only modules — the product ledger (ledger.js, flag, types, outcomes, seeds,
+  // stats) IS reached from App.jsx through useAgent; these are not, by design
+  'app/src/agent/ledger/validate.js':
+    'NOT AN ORPHAN — the closed-schema validator of the M1 ledger rows; imported by the ledger tests and the shadow census '
+    + '(shadowSetup.js), never by the product (the server re-validates what it stores). Tooling.',
+  'app/src/agent/ledger/__census__/census.config.mjs':
+    'NOT AN ORPHAN — run by hand for the ledger census / capture runs (`npx vitest run <files> --config '
+    + 'src/agent/ledger/__census__/census.config.mjs`): master vite.config.js plus the two self-gating setup files.',
+  'app/src/agent/ledger/__census__/shadowSetup.js':
+    'NOT AN ORPHAN — a vitest setup file of census.config.mjs only (UCT_TEST_LEDGER=shadow); a no-op otherwise. Tooling.',
+  'app/src/agent/ledger/__census__/captureSetup.js':
+    'NOT AN ORPHAN — a vitest setup file of census.config.mjs only (UCT_TEST_CAPTURE_DIR, the S1 capture); a no-op otherwise.',
+  'app/src/agent/ledger/__census__/census.js':
+    'NOT AN ORPHAN — the AST censuses (entry, return, hook, kind, clone) the ledger census tests and revert-alone runs read.',
+  'app/src/agent/ledger/__census__/captureCompare.mjs':
+    'NOT AN ORPHAN — run by hand (`node src/agent/ledger/__census__/captureCompare.mjs <base> <branch>`): the S1 comparison.',
+  'app/src/agent/ledger/__census__/shadowReport.mjs':
+    'NOT AN ORPHAN — run by hand (`node src/agent/ledger/__census__/shadowReport.mjs <dir>`): the S9 shadow report.',
+  'app/src/agent/ledger/__census__/revertAlone.mjs':
+    'NOT AN ORPHAN — run by hand (`node src/agent/ledger/__census__/revertAlone.mjs`): the PR1 revert-alone table.',
+  'app/src/agent/ledger/__gen__/shapes.js':
+    'NOT AN ORPHAN — the generated row shapes the ledger generatedRows test runs (design §5). Tooling.',
   'app/src/pages/optionsFlow/flowBootstrap.js':
     'NOT AN ORPHAN — imported by flowFactsEntry.js (partsFrom) and covered by '
     + 'its own flowBootstrap.test.js. It is reached through a build-side entry '

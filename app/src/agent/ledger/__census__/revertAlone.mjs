@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import { execSync } from 'node:child_process'
 
 const UA = 'src/agent/useAgent.js'
-const TESTS = ['src/agent/ledger/__census__/census.test.js', 'src/agent/ledger/__census__/routeCensus.test.jsx', 'src/agent/ledger/__census__/hookEntries.test.jsx']
+const TESTS = ['src/agent/ledger/__census__/census.test.js', 'src/agent/ledger/__census__/routeCensus.test.jsx', 'src/agent/ledger/__census__/hookEntries.test.jsx', 'src/agent/ledger/__census__/abandoned.test.jsx']
 const MUTATIONS = [
   { guard: 'the dismiss wrap', expect: 'entry census', file: UA,
     from: "    dismiss: ledgerEntry('dismiss', () => dismiss({ member: null }), { busy: () => lockRef.current, voidReturn: true }),",
@@ -16,6 +16,8 @@ const MUTATIONS = [
   { guard: 'a new unmapped record kind', expect: 'kind census', file: UA, from: "outcomeData: { kind: 'dismissed' }", to: "outcomeData: { kind: 'dismissed-quietly' }" },
   { guard: 'the busy row on the send lock', expect: 'return census / hook entries (busy)', file: UA,
     from: "    if (!text || lockRef.current) { L().busy('send', text); return }", to: '    if (!text || lockRef.current) return' },
+  { guard: 'the abandon-on-unmount hook', expect: 'abandoned (row left open)', file: UA,
+    from: '    return () => { L().abandon() }\n', to: '    return () => {}\n' },
 ]
 
 const results = []
