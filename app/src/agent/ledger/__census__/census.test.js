@@ -3,12 +3,14 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { entryCensus, returnCensus, hookCensus, kindCensus, cloneSites, ENTRY_EXEMPT } from './census'
 import { OUTCOME_MAP, ACCOUNTING_KINDS } from '../outcomes'
 import { NOTE_KINDS } from '../types'
 
-const AGENT = path.resolve(__dirname, '../..')
-const USE_AGENT = fs.readFileSync(path.join(AGENT, 'useAgent.js'), 'utf8')
+const AGENT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+// (CRLF-proof: a Windows checkout with core.autocrlf=true has CRLF; the mutations below use LF anchors)
+const USE_AGENT = fs.readFileSync(path.join(AGENT, 'useAgent.js'), 'utf8').replace(/\r\n/g, '\n')
 
 describe('entry census — every member action opens one row', () => {
   it('the real useAgent.js passes', () => expect(entryCensus(USE_AGENT)).toEqual([]))

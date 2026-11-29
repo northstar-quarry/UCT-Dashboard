@@ -1,7 +1,7 @@
 // M1 PR1 — the ledger module: the frozen NOOP (S1), the flag (S9), rows and their census, step tags across clones (S7),
 // the closed schemas, the content-free statistics and the conversation switch.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { NOOP, ledgerFor, ledgerEntry, ledgerCensus, _resetLedger, exportRow, sigOf, _wordsOf } from './ledger'
+import { NOOP, ledgerFor, ledgerEntry, ledgerCensus, _resetLedger, sigOf, _wordsOf } from './ledger'
 import { _setLedgerTestMode, ledgerMode, LEDGER_KEY, ACCEPTED_MODES } from './flag'
 import { LEDGER_METHODS, STEP_TAG, projectDescribeForModel } from './types'
 import { OUTCOME_MAP } from './outcomes'

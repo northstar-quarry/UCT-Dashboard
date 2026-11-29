@@ -3,7 +3,7 @@
 // shapes (set word in a later clause, instant split dropping one chart's op, one op dropped), pane-multistep and
 // exclusion. S2 on every unsaved row; S3: 0 "Not acted on" lines on ideal rows.
 import { describe, it, expect } from 'vitest'
-import { shapes, VARIANTS } from './__gen__/shapes.js'
+import { shapes, VARIANTS } from './__gen__/accountingShapes.js'
 import { accountingBlock } from './accounting.js'
 import { accountingView } from './accountingView.js'
 
