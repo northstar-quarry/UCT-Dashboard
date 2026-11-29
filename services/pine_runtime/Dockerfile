@@ -27,7 +27,7 @@ ARG VITE_PINE_RUNTIME_PANE_ENABLED
 ENV VITE_PINE_LOWER_TF_ENABLED=$VITE_PINE_LOWER_TF_ENABLED \
     VITE_PINE_RUNTIME_PANE_ENABLED=$VITE_PINE_RUNTIME_PANE_ENABLED
 COPY . .
-RUN cd app && npm install && NODE_OPTIONS='--max-old-space-size=4096' npm run build && node scripts/build-pine-runtime.mjs
+RUN cd app && npm install && NODE_OPTIONS='--max-old-space-size=6144' npm run build && node scripts/build-pine-runtime.mjs
 
 # STAGE 2 - the runtime. Only the node binary, the bundle and the service's own files.
 FROM debian:bookworm-slim AS runtime
