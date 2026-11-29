@@ -60,7 +60,8 @@ export function parsePiecePath(rest) {
   if (parts.length !== 4 || !BUILD_RE.test(parts[0]) || !Object.hasOwn(TUNIT, parts[1]) || parts[2] !== "sym") return null;
   const sym = decodeSymbol(parts[3]);
   if (!sym) return null;
-  return { kind: "piece", build: parts[0], tf: parts[1], enc: parts[3], sym, key: `${parts[0]}/${parts[1]}.ffs` };
+  return { kind: "piece", build: parts[0], tf: parts[1], enc: parts[3], sym, key: `${parts[0]}/${parts[1]}.ffs`,
+           extKey: `${parts[0]}/ext/${parts[1]}.ffs` };
 }
 
 /** Parse and check a trailer's bytes; the trailer object or null. */
@@ -148,14 +149,14 @@ export function pieceCacheKey(key, enc, e) { return `/s/v1/${key}/${enc}/${e.len
 
 /** The `SeedPiece` entrypoint: one ranged R2 read, kept only when it validates. Never routed. */
 export async function serveSeedPiece(request, env) {
-  const m = /^\/s\/v1\/(\d{8}T\d{4}Z)\/(1|5|15|30|60|D)\.ffs\/(s-[A-Z0-9_]{1,200})\/(\d+)\/(\d+)\/(\d+)$/.exec(new URL(request.url).pathname);
+  const m = /^\/s\/v1\/(\d{8}T\d{4}Z)\/((?:ext\/)?(?:1|5|15|30|60|D))\.ffs\/(s-[A-Z0-9_]{1,200})\/(\d+)\/(\d+)\/(\d+)$/.exec(new URL(request.url).pathname);
   const no = (s) => new Response(null, { status: s, headers: { "cache-control": "no-store" } });
   if (!m) return no(404);
   const bucket = env && (env.SEED || env.HISTORY);
   if (!bucket) return no(503);
   const prefix = typeof env.SEED_PREFIX === "string" ? env.SEED_PREFIX : "ffseed/";
   const key = `${m[1]}/${m[2]}.ffs`;
-  const tr = await loadTrailer(bucket, prefix + key, m[2]);
+  const tr = await loadTrailer(bucket, prefix + key, m[2].replace(/^ext\//, ""));
   const sym = decodeSymbol(m[3]);
   const e = tr && sym ? entryOf(tr, sym) : null;
   if (!e || e.off !== Number(m[4]) || e.len !== Number(m[5]) || e.crc !== Number(m[6])) return no(409);
@@ -181,19 +182,27 @@ export async function handleSeedPiece(request, env, what, ctx, { cache = null } 
   const bucket = env.SEED || env.HISTORY;
   if (!bucket) return plain(503, "seed_not_configured", { "retry-after": "30" });
   const prefix = typeof env.SEED_PREFIX === "string" ? env.SEED_PREFIX : "ffseed/";
-  let tr;
-  try { tr = await loadTrailer(bucket, prefix + what.key, what.tf, { cache }); } catch (_e) { tr = null; }
-  if (!tr) return plain(404, "no_such_pack", { "cache-control": "private, max-age=60" });
-  if (tr.build && tr.build !== what.build) return plain(409, "trailer_build_mismatch");
-  const e = entryOf(tr, what.sym);
+  // the device pack first, then the EXT pack (api/services/ffseed.py `ext_universe`: the symbols no device pack holds)
+  let tr = null;
+  let e = null;
+  let packKey = what.key;
+  for (const k of [what.key, what.extKey]) {
+    if (!k) continue;
+    let t;
+    try { t = await loadTrailer(bucket, prefix + k, what.tf, { cache }); } catch (_e) { t = null; }
+    if (!t) { if (k === what.key) return plain(404, "no_such_pack", { "cache-control": "private, max-age=60" }); continue; }
+    if (t.build && t.build !== what.build) return plain(409, "trailer_build_mismatch");
+    const hit = entryOf(t, what.sym);
+    if (hit) { tr = t; e = hit; packKey = k; break; }
+  }
   if (!e) return plain(404, "symbol_not_in_pack", { "cache-control": "private, max-age=300" });
   let blob = null;
   let from = "seed-piece";
   const entry = ctx && ctx.exports && ctx.exports[SEED_PIECE_ENTRY];
   if (entry && typeof entry.fetch === "function") {
     try {
-      const r = await entry.fetch(new Request("https://seed-piece.internal" + piecePath(what.key, what.enc, e)),
-                                  { cf: { cacheKey: pieceCacheKey(what.key, what.enc, e) } });
+      const r = await entry.fetch(new Request("https://seed-piece.internal" + piecePath(packKey, what.enc, e)),
+                                  { cf: { cacheKey: pieceCacheKey(packKey, what.enc, e) } });
       if (r.status === 200 && r.headers.get("x-ffseed-crc") === String(e.crc)) {
         blob = new Uint8Array(await r.arrayBuffer());
         from = "seed-piece-tier";
@@ -205,7 +214,7 @@ export async function handleSeedPiece(request, env, what, ctx, { cache = null } 
     } catch (_e) { blob = null; }
   }
   if (!blob) {
-    const obj = await bucket.get(prefix + what.key, { range: { offset: e.off, length: e.len } });
+    const obj = await bucket.get(prefix + packKey, { range: { offset: e.off, length: e.len } });
     if (!obj) return plain(404, "no_such_pack");
     blob = new Uint8Array(await obj.arrayBuffer());
     from = "seed-piece";
@@ -214,7 +223,8 @@ export async function handleSeedPiece(request, env, what, ctx, { cache = null } 
   if (!(await blobValid(blob, e, tr))) return plain(409, "piece_mismatch");
   // the entry's own `asof` (YYYYMMDD, this symbol's series) is kept as `sym_asof`; `asof` is the pack's session
   const header = JSON.stringify({ ...e, sym_asof: e.asof, tf: what.tf, tunit: tr.tunit, asof: tr.asof,
-                                  build: tr.build || what.build, grid: tr.grid, comp: tr.comp, sym: what.sym });
+                                  build: tr.build || what.build, grid: tr.grid, comp: tr.comp, sym: what.sym,
+                                  pack: packKey === what.key ? "main" : "ext" });
   const headers = { "content-type": PIECE_TYPE, "cache-control": FOREVER, [ENTRY_HEADER]: header, "x-bars-edge": from };
   if (request.method === "HEAD") return new Response(null, { status: 200, headers });
   if (tr.comp === "gzip") {
