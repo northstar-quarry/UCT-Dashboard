@@ -61,6 +61,11 @@ _STATE_DDL = ("CREATE TABLE IF NOT EXISTS reseal_backfill_state (sym TEXT NOT NU
 #: a recorded outcome a run does not redo WHILE the series' seal still reaches the recorded `sealed_to` (a seal lost
 #: after the record, e.g. a deploy before the flush, makes it a candidate again); `failed` and `refused` are retried
 _FINAL = ("sealed", "stream-only")
+#: a recorded outcome counts only if recorded AT OR AFTER the aligned read (#3277) reached production: the bad run's
+#: rows (misanchored reads; its `stream-only` has sealed_to NULL, so the F1 seal check never re-opens them) would keep
+#: those series out of candidates() forever. Default: the first promote-production run carrying #3277 (5824f22d35)
+#: completed, 2026-11-29T18:06:04Z; env-overridable. Read at CALL time (a test or the operator can move it).
+RESEAL_STATE_VALID_FROM = float(os.environ.get("RESEAL_STATE_VALID_FROM") or 1795975564.0)
 #: `partial` is NOT final (review of #3256, 2): its seal stops at the first session the vendor lacked a row of, the
 #: settle cannot advance it past that gap, and a later run re-reads from there and seals once the vendor fills it
 #: the stream-only / partial series, with the first session that holds a row the vendor lacks (status(), capped)
@@ -118,10 +123,10 @@ def last_closed_session_end(now: Optional[datetime] = None) -> Optional[float]:
 
 
 def _read_state(c) -> dict:
-    """{(sym, tf): (status, sealed_to)} recorded so far; READ-ONLY (no table yet = nothing done)."""
+    """{(sym, tf): (status, sealed_to, at)} recorded so far; READ-ONLY (no table yet = nothing done)."""
     try:
-        return {(r[0], r[1]): (r[2], r[3]) for r in
-                c.execute("SELECT sym, tf, status, sealed_to FROM reseal_backfill_state").fetchall()}
+        return {(r[0], r[1]): (r[2], r[3], r[4]) for r in
+                c.execute("SELECT sym, tf, status, sealed_to, at FROM reseal_backfill_state").fetchall()}
     except Exception:                        # noqa: BLE001 - no table yet
         return {}
 
@@ -150,7 +155,9 @@ def candidates(now: Optional[datetime] = None, *, include_done: bool = False) ->
     out = []
     for sym, tf in work:
         cur = bars_sqlite.series_meta(sym, tf).get("sealed_through")
-        st, sealed_to = done.get((sym, tf), (None, None))
+        st, sealed_to, at = done.get((sym, tf), (None, None, None))
+        if at is not None and float(at) < RESEAL_STATE_VALID_FROM:
+            st = None                        # recorded by the bad (pre-#3277) run: not an outcome, redo it
         if st in _FINAL and (sealed_to is None or (cur is not None and float(cur) >= float(sealed_to))):
             continue                         # done, and the seal it recorded is still there (F1)
         if cur is not None and float(cur) < end:
