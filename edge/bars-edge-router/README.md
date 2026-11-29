@@ -218,3 +218,26 @@ both.** A renderer that is denied does not error: it drops every chart that fail
 its judge and ships the letter WITHOUT it — which is how the wire lost every
 chart 2026-09-14..25 when the web pod's `/api/bars` gate landed, unnoticed for
 ten drafts.
+
+## The split tail (tail.js `readSplit` + tail_split.js, 2026-11-29; OFF until `TAIL_SPLIT=1`)
+
+**Why.** The whole-answer copy lives 3-5 s because its forming bar moves, so 49% of member reads found it expired and
+paid a full tier read (cloud rig 2026-11-28/29: p50 78.9 ms, p100 813 ms). Nearly all of an answer is CLOSED bars,
+final until `history_rev` changes (`docs/architecture/bar-contract.md`).
+
+**How.** The tier answers two new internal parameters (`api/services/bars_tail_split.py`; no client can send them):
+`split=1` (the full answer + `complete_t`, the row whose bucket ends at `complete_through`) and `after=<t>` (the full
+answer computed as always, minus its rows at or before `t`, plus `window_start`/`window_len`). The gateway keeps each
+path's CLOSED half in this data center's Cache API (6 h; it is validated, never trusted, so age cannot make it wrong),
+asks the shared copy for the TAIL half only, and stitches. `stitch` refuses unless the result is provably the full
+answer (same `history_rev`/`adj_basis`/`cache_key`/grid/session, `complete_through` not backwards, the window's first
+row and length exact); a refusal reads the full answer. Members never get a split field or a stripped half.
+`X-Bars-Edge: tail-stitch | tail-stitch-fill` (stitched), `tail-cache | tail-fill` (whole), as before otherwise.
+
+**Rails.** `tests/test_bars_tail_split.py` (the property over random instants, every close edge, overnight, D; writes
+`__fixtures__/tail_split.json`), `tail_split.test.mjs` (the JS copy against those cases), `tail_split_gateway.test.mjs`
+(through the routed Worker against a simulated tier: the member's answer IS the tier's at the copy's read instant, at
+every instant; one tail read per TTL per data center; a correction refuses; a stale or passed tail half is never used).
+
+**Turn on (owner):** deploy bars-api (the tier params), then set the plain variable `TAIL_SPLIT=1` on the Worker.
+**Off:** `TAIL_SPLIT=0` (read on every request).

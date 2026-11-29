@@ -570,15 +570,24 @@ def _build_app() -> FastAPI:
         to: str = "",
         warm: int = 0,
         session: str = "",
+        after: str = "",
+        split: int = 0,
     ):
         if _pair_is_webs(ticker):
             return _pair_handed_to_web(ticker)
         # ⛔ No `Request` parameter: this route takes no identity input (tests/test_bars_tail_edge_cache.py); a
         # hand-off rebuilds the query from the route's own parameters.
-        return _served_here_or_by_leader(
+        resp = _served_here_or_by_leader(
             "/api/bars/%s" % _q(ticker),
             {"tf": tf, "bars": bars, "since": since, "to": to, "warm": warm, "session": session},
             lambda: serve_bars_http(ticker, tf, bars, since=since, to=to, warm=warm, session=session))
+        # ⭐ The edge's two halves (api/services/bars_tail_split.py, zero-network F): the SAME full answer, computed as
+        # always, then `split=1` adds `complete_t` or `after=<t>` drops the rows at or before it. Neither param changes
+        # how the answer is computed, and any doubt returns it unchanged.
+        if after or split:
+            from api.services import bars_tail_split
+            resp = bars_tail_split.apply_to_response(resp, tf, after=after, split=split, since=since, to=to)
+        return resp
 
     # ⛔ NO GATE HERE ON PURPOSE — same reason as `/api/bars/{ticker}` above.
     # ⛔ ASYNC, ON THE ROUTE'S OWN LIMITER, ONE BUILD PER URL (2026-11-28): never behind `/api/bars` serves in anyio's
