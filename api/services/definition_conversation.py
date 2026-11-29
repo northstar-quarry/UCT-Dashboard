@@ -880,7 +880,11 @@ DAY_LENGTH_CHOICE_RULE = (
     "If `uct_language_notes.data_reads_inside` lists UCT data reads, a formula of this chart can read each as "
     "`sym(<ticker>, close)`: the value UCT knew on that bar (point in time: a figure appears on the bar its filing or "
     "report became public, and is carried until the next), e.g. a P/E line is close / sym(\"EV-FED-T0\", close). Use "
-    "only the tickers it lists, always with `close`, and say in the reply what each one means (its `means`). ")
+    "only the tickers it lists, always with `close`, and say in the reply what each one means (its `means`). "
+    # ⭐⭐ E106 (2026-11-29) -- the lag form: an earlier period's figure is a read of its own, never a bar offset
+    "A ticker ending `B1` is the figure for the quarter before the latest one and `B4` the same quarter a year earlier, "
+    "each as UCT knew it on that bar, so growth versus a year ago is sym(\"EV-FRV-Q0\", close) / sym(\"EV-FRV-QB4\", close) - 1; "
+    "never reach back to an earlier period with a bar offset (a bar offset counts chart bars, not quarters). ")
 
 #: ⭐ 2026-11-23 -- THE SAME FACT, WHERE THE FIRST ATTEMPT READS IT. `WHICH_BAR_EXIT` reached the assistant only in a
 #: repair note, after a guard had refused its formula. Six live samples of one request ("how many bars back the most
