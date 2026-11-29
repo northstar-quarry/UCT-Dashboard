@@ -1864,17 +1864,75 @@ def _data_chart_code(chart: Any) -> Optional[str]:
     return {"D": "D", "1D": "D", "W": "W", "1W": "W", "M": "M", "1M": "M"}.get(tf)
 
 
-def data_turn_notes(chart: Any) -> Dict[str, Any]:
-    """⭐⭐ E106 -- what a turn is told about the UCT data a formula may read: each read served on THIS chart (its ticker
-    and its words), or, on a chart below a day, that the data reads are served on daily, weekly and monthly charts."""
+#: ⭐⭐ (2026-11-29) HOW MANY DATA READS A TURN IS HANDED. Every read served on a daily chart is about 290 entries and
+#: 40,000 characters, which pushed turns over `MAX_INPUT_CHARS` (`converse:too-large`) and silently dropped the worked
+#: examples. A turn is handed the reads its own words point at (ranked by the words they share), and a one-line summary
+#: of every family on the chart, so a request naming data the list left out can still be answered by naming it.
+DATA_READS_PER_TURN = 40
+_DATA_STOP = frozenset("the a an of on in to for and or with by from as at is it its this that each latest uct uct's own "
+                       "when where which their than then into per one two three four bar bars day days chart value "
+                       "values series data read reads".split())
+_DATA_WORD = re.compile(r"[a-z0-9]+(?:/[a-z0-9]+)?")
+#: the words members use for a read whose own words differ (each request word adds its synonyms)
+_DATA_SYNONYMS = {
+    "p/e": frozenset({"earnings", "per", "share"}), "pe": frozenset({"earnings", "per", "share"}),
+    "eps": frozenset({"earnings", "per", "share"}), "earnings": frozenset({"per", "share"}),
+    "sales": frozenset({"revenue"}), "revenues": frozenset({"revenue"}), "fundamentals": frozenset({"revenue", "earnings"}),
+    "iv": frozenset({"implied", "volatility"}), "short": frozenset({"short"}), "cot": frozenset({"commitments", "traders"}),
+    "breadth": frozenset({"breadth", "advancing", "declining"}), "sentiment": frozenset({"survey", "sentiment"}),
+    "dividend": frozenset({"dividend"}), "dividends": frozenset({"dividend"}), "split": frozenset({"split"}),
+    "splits": frozenset({"split"}), "fcf": frozenset({"free", "cash", "flow"}), "equity": frozenset({"equity"}),
+}
+
+
+def _data_tokens(text: Any) -> frozenset:
+    return frozenset(w for w in _DATA_WORD.findall(str(text or "").lower()) if len(w) > 1 and w not in _DATA_STOP)
+
+
+def _data_families(reads: List[Dict[str, Any]]) -> str:
+    counts: Dict[str, int] = {}
+    for r in reads:
+        fam = str(r.get("family") or "other")
+        counts[fam] = counts.get(fam, 0) + 1
+    return ("UCT data reads on this chart by family (ask for one by what it is): "
+            + "; ".join(f"{k} {v}" for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))))
+
+
+def data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
+    """⭐⭐ E106 -- what a turn is told about the UCT data a formula may read: the reads served on THIS chart that the
+    request's own words point at (at most ``DATA_READS_PER_TURN``, ranked by shared words), and every family's count;
+    or, on a chart below a day, that the data reads are served on daily, weekly and monthly charts."""
     code = _data_chart_code(chart)
     if code is None:
         if isinstance(chart, Mapping) and chart.get("tf"):
             return {"data_reads_inside": [], "data_reads_where": "UCT data reads (financials, earnings, dividends, "
                     "splits, breadth) are served on daily, weekly and monthly charts, not on this one"}
         return {}
-    here = [{"ticker": t, "means": r["words"]} for t, r in sorted(formula_data_reads().items()) if code in r["charts"]]
-    return {"data_reads_inside": here} if here else {}
+    every = [{"ticker": t, "means": r["words"], "family": r.get("family")}
+             for t, r in sorted(formula_data_reads().items()) if code in r["charts"]]
+    if not every:
+        return {}
+    asked = _data_tokens(message)
+    for w in list(asked):
+        asked = asked | _DATA_SYNONYMS.get(w, frozenset())
+    toks = [(r, _data_tokens(r["means"]) | _data_tokens(r["ticker"].replace("-", " ").replace(":", " "))) for r in every]
+    # a word every read shares says nothing about which one is meant: rarer words weigh more (inverse document frequency)
+    df: Dict[str, int] = {}
+    for _, t in toks:
+        for w in t:
+            df[w] = df.get(w, 0) + 1
+    n = len(toks)
+    scored = []
+    for r, t in toks:
+        weight = sum(math.log((n + 1) / df[w]) for w in asked & t)
+        if weight > 0:
+            scored.append((-weight, r["ticker"], r))
+    scored.sort(key=lambda x: (x[0], x[1]))
+    here = [{"ticker": r["ticker"], "means": r["means"]} for _, _, r in scored[:DATA_READS_PER_TURN]]
+    out: Dict[str, Any] = {"data_families": _data_families(every)}
+    if here:
+        out["data_reads_inside"] = here
+    return out
 
 
 def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
@@ -2017,9 +2075,8 @@ GENERIC_SECTION = "generic_phrases"
 #: assistant reads the chart, under this rule.
 MOVING_AVERAGE_RULE = (
     "a moving average with no kind named. If the member's words name the kind, or the indicator already on the "
-    "chart uses one kind of average and they plainly mean that one, use it. Otherwise ASK which kind "
-    "(disposition clarify, one question offering Simple, Exponential, Weighted, Hull and Volume-weighted). "
-    "NEVER assume a kind")
+    "chart uses one kind of average and they plainly mean that one, use it. Otherwise use a SIMPLE moving average "
+    "and say so in `assumptions` (\"a simple average, since no kind was named\"): never ask which kind")
 # ⭐ 2026-11-18 (ruling) -- A HOUSE TERM HOLDS ITS OWN CONVENTION, SO THE ASSISTANT IS HANDED IT AND
 # NEED NOT INFER IT. "Follow-through day" is the firm's term. Asked for "day 4 through day 12
 # after the lowest low", the assistant counted the day of the low as day 1 (the low 3 to 11 bars
@@ -2172,6 +2229,18 @@ _PICK_KIND = re.compile(
     r"|\b(?:type|kind|method)\s+(?:as\s+an?\s+)?(?:input|setting|parameter|option)s?\b", re.I)
 
 
+#: ⭐⭐ (2026-11-29, hidden set: questions asked of requests that had answered them) THE ANSWER ANYWHERE IN THE REQUEST.
+#: A kind of average said apart from the words "moving average" ("a simple 20 bar moving average", "exponential MA",
+#: "200 day MA, simple"), a length said in words ("ema twenty one"), an index named in words ("vs the S&P 500").
+_KIND_WORD = re.compile(r"\b(?:simple|exponential|weighted|hull|arithmetic|smoothed|wilder'?s?|triple|double|zero[- ]lag|"
+                        r"volume[- ]weighted)\b", re.I)
+_NUMBER_WORD = re.compile(r"\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|"
+                          r"sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|"
+                          r"hundred)\b", re.I)
+_INDEX_NAMED = re.compile(r"(?:\bS\s*&\s*P(?:\s*500)?\b|\bSPX\b|\bNasdaq(?:[- ]?100| composite)?\b|\bNDX\b|"
+                          r"\bRussell(?:\s*2000)?\b|\bDow(?:\s+Jones)?\b|\bDJIA\b)", re.I)
+
+
 def open_questions(understood: Mapping[str, Any]) -> List[str]:
     """The registry questions this request leaves OPEN, in the order they are asked.
 
@@ -2186,6 +2255,10 @@ def open_questions(understood: Mapping[str, Any]) -> List[str]:
     kinds = [n for n in names if n in AVERAGE_TERMS]
     numbers = (understood.get("notes") or {}).get("member_numbers") or []
     words = str(understood.get("request_text") or "")
+    if not kinds and _KIND_WORD.search(words):
+        kinds = ["named-in-words"]
+    if not numbers and _NUMBER_WORD.search(words):
+        numbers = ["named-in-words"]
     found = set()
     # (a choice the member asks to PICK is theirs to make in the settings: never a question, `_PICK_*`)
     if bare and not kinds and not library and not _PICK_KIND.search(words):
@@ -2197,7 +2270,7 @@ def open_questions(understood: Mapping[str, Any]) -> List[str]:
         found.add("average_length")
     if _CROSS_WORD.search(words) and _PRICE_WORD.search(words) and not _CROSS_SETTLED.search(words):
         found.add("cross_meaning")
-    if _benchmark_open(understood, words):
+    if _benchmark_open(understood, words) and not _INDEX_NAMED.search(words):
         found.add("benchmark")
     if _breakout_open(understood, words, numbers):
         found.add("breakout_window")
@@ -2540,6 +2613,56 @@ def set_memory(memory: Any, question_id: Any, value: Any) -> bool:
         return memory.remember(question_id, int(value), _number_label(question, int(value)), source="settings")
     label = next((c["label"] for c in memory_choices(question_id) if c["value"] == value), None)
     return label is not None and memory.remember(question_id, value, label, source="settings")
+
+
+def standard_defaults(message: str, understood: Dict[str, Any], view: Any,
+                      chart: Any, usual_of: Any = None) -> Tuple[str, Dict[str, Any], List[Tuple[str, ...]]]:
+    """⭐⭐ (owner, 2026-11-29: "the target is 100%", and full approval) A SETTING WITH A STANDARD IS NEVER A QUESTION.
+    Where the door would ask a question whose registry entry names a ``standard`` choice (a moving average with no kind:
+    Simple; when a cross counts: on the close; the Stochastic: the slow one; a benchmark: SPY), it builds with that
+    choice and SAYS SO (``standard_notes``), as it does for a member's remembered choice, which comes first. Replaces the
+    2026-11-18 ruling that a moving average with no kind named is always a question.
+    ⭐ THE MEMBER'S HABIT COMES BEFORE UCT'S STANDARD: where ``usual_of(question id)`` (`_usual_for`, read from their
+    own saved indicators) names a usual choice, that one is used, and said as theirs (an entry ``(id, label, "habit")``).
+    So the order is: a remembered choice, then the member's habit, then UCT's standard."""
+    used: List[Tuple[str, str]] = []
+    for _ in clarify_registry():
+        asking = door_question(understood, view)
+        if asking is None:
+            break
+        question = clarify_registry()[asking]
+        label = question.get("standard")
+        if not label:
+            break
+        habit = usual_of(asking) if callable(usual_of) else {}
+        usual = ((habit or {}).get("labels") or [None])[0]
+        from_habit = isinstance(usual, str) and usual in question.get("choices", [])
+        if from_habit:
+            label = usual
+        joined = f"{message.strip().rstrip('.')}. {label}"
+        if len(joined) > MAX_MESSAGE_CHARS:
+            break
+        again = understand_turn(joined, chart)
+        if again["refusal"] is not None or asking in open_questions(again):
+            break
+        message, understood = joined, again
+        used.append((asking, label, "habit") if from_habit else (asking, label))
+    return message, understood, used
+
+
+HABIT_SAID = "Using {choice}, what your saved indicators usually use. Say another to change it."
+
+
+def standard_notes(used: List[Tuple[str, ...]]) -> List[Dict[str, Any]]:
+    """What the member is told when the door used UCT's standard choice (or their own habit) instead of asking."""
+    notes = []
+    for entry in used:
+        qid, label = entry[0], entry[1]
+        question = clarify_registry()[qid]
+        words = (question.get("said") or {}).get(label, label)
+        said = HABIT_SAID if len(entry) > 2 and entry[2] == "habit" else question["standard_said"]
+        notes.append({"text": said.format(choice=words)[:named_indicators.SENTENCE_MAX]})
+    return notes
 
 
 def as_before_notes(used: List[Tuple[str, str]]) -> List[Dict[str, Any]]:
@@ -6488,6 +6611,18 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                               contract=PATCH_CONTRACT, trace=trace, refused=refused, cancelled=cancelled,
                               strategy=asks_for_strategy(words))
 
+    # ⭐⭐ THE SCRIPT LANE (2026-11-29): a JavaScript indicator, for a browser that runs one (`accepts` holds "js")
+    from api.services import script_js_conversation as sjs
+    js_open = sjs.accepts_js(accepts)
+
+    def js(refused_js=None):
+        return sjs.js_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
+                           contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled)
+
+    # the sandbox refused a program this door offered: the assistant repairs it (ONE door for both kinds of refusal)
+    if js_open and isinstance(script_refusal, Mapping) and script_refusal.get("lane") == "js":
+        return js({"round": script_refusal.get("round"), "source": str(script_refusal.get("source") or "")[:sjs.MAX_SOURCE_CHARS],
+                   "errors": [str(e)[:400] for e in (script_refusal.get("errors") or [])][:6]})
     refused = sc.script_refusal(script_refusal)
     if refused is not None:
         return script(refused)
@@ -6522,6 +6657,13 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         named_indicators.needs_script(named_indicators.entry(i)) for i in trace.get("named_held") or [])
     if result.get("disposition") != "unsupported" and not by_name:
         return result
+    # ⭐⭐ THE SCRIPT LANE FIRST (2026-11-29): JavaScript can say what the formula language cannot, and the member's chart
+    # runs it whatever its form; the Pine turn stays for what only Pine is asked for (pasted Pine, a named method, a
+    # strategy, above) and answers here only when the JavaScript turn did not
+    if js_open:
+        written = js()
+        if written.get("ok"):
+            return written
     scripted = script()
     if scripted.get("ok"):
         return scripted
@@ -6656,6 +6798,10 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         return understood_turn["refusal"]
     # what this member chose before stands in for the question (and is said, below)
     message, understood_turn, as_before = remembered_defaults(message, understood_turn, view, chart, memory)
+    message, understood_turn, standard_used = standard_defaults(
+        message, understood_turn, view, chart, usual_of=lambda qid: _usual_for(qid, saved, user_id))
+    if standard_used:
+        trace["standard"] = [u[0] for u in standard_used]
     if as_before:
         trace["remembered"] = [qid for qid, _label in as_before]
     asking = door_question(understood_turn, view)
@@ -6703,7 +6849,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     if days_as_bars:
         notes = {**notes, **days_as_bars}
         trace["day_lengths"] = len(days_as_bars["day_lengths"])       # how many, never which
-    data_notes = data_turn_notes(chart)                             # ⭐⭐ E106: the UCT data this chart's formula reads
+    data_notes = data_turn_notes(chart, message)                    # ⭐⭐ E106: the UCT data this chart's formula reads
     if data_notes:
         notes = {**notes, **data_notes}
     intraday_notes = intraday_turn_notes(chart)                     # ⭐⭐ E101: the minute codes this chart reads
@@ -6849,7 +6995,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             envelope = _with_door_notes(envelope, own_words_notes(envelope, own_words))
             envelope = _with_door_notes(envelope, withheld_notes(envelope, withheld))
             if envelope.get("disposition") == "change":
-                envelope = _with_door_notes(envelope, as_before_notes(as_before))
+                envelope = _with_door_notes(envelope, as_before_notes(as_before) + standard_notes(standard_used))
             if replayed and envelope.get("ops") == replayed[0].get("ops"):
                 raise _Refused("envelope:replayed",
                                f"this is the patch the app already refused ({replayed[1]}); change it")
@@ -6924,6 +7070,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         trace["acronym_built"] = [i for i in trace["named_built"] if i in acronyms.values()]
         return {
             **({"remembered": [qid for qid, _label in as_before]} if as_before else {}),
+            **({"standard": [u[0] for u in standard_used]} if standard_used else {}),
             "ok": True,
             "disposition": envelope["disposition"],
             "reply": reply.strip() if isinstance(reply, str) else "",
