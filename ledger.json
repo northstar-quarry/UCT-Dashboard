@@ -18897,6 +18897,66 @@
     "BPYPN",
     "NFE"
    ]
+  },
+  {
+   "id": "cloud/46290483026-1/ACT-pan-D",
+   "at": "2026-11-29T17:44:55+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TRAD",
+    "AZTR",
+    "HOLO",
+    "ATTO",
+    "XLAB",
+    "CCM",
+    "TACT",
+    "ELDN",
+    "CJMB",
+    "PLX",
+    "REF",
+    "DUO",
+    "JUNS"
+   ]
+  },
+  {
+   "id": "cloud/46290483026-1/ACT-pan-15",
+   "at": "2026-11-29T17:44:55+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NNBR",
+    "EXOD",
+    "EHGO",
+    "MSGM",
+    "TOP",
+    "HYAC",
+    "TNMG",
+    "XRX",
+    "GTBP",
+    "GNLX",
+    "MAIA",
+    "KIDZ",
+    "NWCL"
+   ]
+  },
+  {
+   "id": "cloud/46290483026-1/ACT-ext-5",
+   "at": "2026-11-29T17:44:55+00:00",
+   "source": "cloud",
+   "tickers": [
+    "HAPN",
+    "ERNA",
+    "SVRN",
+    "MNOV",
+    "AIM",
+    "GRCE",
+    "WHG",
+    "ACCV",
+    "SAMG",
+    "WHLR",
+    "BPRN",
+    "JXG",
+    "VLOS"
+   ]
   }
  ]
 }
