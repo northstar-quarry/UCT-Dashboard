@@ -105,11 +105,13 @@ export default function ChartDayGain({ sym, upOverride = null, downOverride = nu
   // header decides its fit with it before the paint, and the quote landing in the same shape changes nothing. A quote
   // that never comes leaves the room empty, which is not a jump. The extended-hours pill is reserved the same way
   // whenever the MARKET CLOCK says pre- or post-market (its quote can come later than the regular one).
-  // the quote's own session says it once a quote is in; before any quote, the market clock
-  const hasQuote = Object.keys(q).length > 0
-  let clock = isPre ? 'pre' : isPost ? 'post' : null
-  if (!hasQuote) { try { clock = sessionState(now ? now() : new Date()).session } catch { clock = null } }
-  const extExpected = clock === 'pre' || clock === 'post'
+  // ⛔ (review of #3327) the UNION of the quote's session and the MARKET CLOCK: a hand-over from one to the other flipped
+  // the room at 09:30 and 16:00 whenever the feed lagged the clock. The room goes only when BOTH say regular / closed.
+  let clockSession = null
+  try { clockSession = sessionState(now ? now() : new Date()).session } catch { clockSession = null }
+  const clockExt = clockSession === 'pre' || clockSession === 'post'
+  const extExpected = isPre || isPost || clockExt
+  const clock = isPre ? 'pre' : isPost ? 'post' : clockSession
   const regSizer = hasReg
     ? sizerOf(stickyShape(`${sym}|abs`, regAbs), stickyShape(`${sym}|pct`, regPct))
     : sizerOf(rememberedShape(`${sym}|abs`), rememberedShape(`${sym}|pct`))

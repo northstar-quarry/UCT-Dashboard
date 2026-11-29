@@ -111,6 +111,24 @@ describe('ChartDayGain keeps its width', () => {
     expect(sizerText(at({ price: 10, prev_close: 9, change: 10.25, change_pct: 10.5 }).container)).toEqual(shape)
   })
 
+  // ⛔ (review of #3327) THE UNION of the quote's session and the clock, around the bell (the feed lags the clock)
+  it('09:29:59: a first quote with ext_session null keeps the room the clock reserved', () => {
+    const r = at({ price: 10, prev_close: 9, change: 0.42, change_pct: 4.4, ext_session: null }, { now: () => new Date('2026-11-25T14:29:59Z') })
+    expect(r.container.querySelectorAll('[data-day-gain-pending][style*="hidden"]')).toHaveLength(1)
+  })
+  it('09:30:05: a quote still saying pre_market (no ext price yet) lands in the room it already had', () => {
+    const r = at({ price: 10, prev_close: 9, prev_change: 0.42, prev_change_pct: 4.4, ext_session: 'pre_market' }, { now: () => new Date('2026-11-25T14:30:05Z') })
+    const pill = r.container.querySelector('[data-day-gain-pending][style*="hidden"]')
+    expect(pill).not.toBeNull()
+    expect(pill.textContent).toBe('Pre')
+  })
+  it('16:00:xx: the room stays reserved through the null gap of the feed (the clock says post)', () => {
+    const r = at({ price: 10, prev_close: 9, change: 0.42, change_pct: 4.4, ext_session: null }, { now: () => new Date('2026-11-25T21:00:20Z') })
+    const pill = r.container.querySelector('[data-day-gain-pending][style*="hidden"]')
+    expect(pill).not.toBeNull()
+    expect(pill.textContent).toBe('Post')
+  })
+
   it('pre- and post-market: the extended pill\'s room is reserved (hidden) before its quote, at the remembered shape; not in regular hours', () => {
     // a quote in, without its ext price yet: the quote's session says pre / post
     for (const [sess, label] of [['pre_market', 'Pre'], ['post_market', 'Post']]) {
@@ -121,7 +139,7 @@ describe('ChartDayGain keeps its width', () => {
       expect(pills[0].textContent).toBe(label)
       r.unmount()
     }
-    const reg = at({ price: 10, prev_close: 9, change: 0.42, change_pct: 4.4 }, { now: PRE })   // the quote outranks the clock
+    const reg = at({ price: 10, prev_close: 9, change: 0.42, change_pct: 4.4 })   // both regular: no room
     expect(reg.container.querySelectorAll('[data-day-gain-pending]')).toHaveLength(0)
     reg.unmount()
     // no quote at all: the market clock decides
