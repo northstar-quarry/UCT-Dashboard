@@ -15442,6 +15442,186 @@
     "ACRV",
     "PLCI"
    ]
+  },
+  {
+   "id": "cloud/46219296687-1/ACT-pan-D",
+   "at": "2026-11-29T03:12:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CCCC",
+    "ALEC",
+    "XXII",
+    "NYC",
+    "CDIO",
+    "OSTX",
+    "OKUR",
+    "ZSQR",
+    "NCNA",
+    "IGAC",
+    "ATOM",
+    "GAIA",
+    "PLUT"
+   ]
+  },
+  {
+   "id": "cloud/46219296687-1/ACT-pan-15",
+   "at": "2026-11-29T03:12:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ATYR",
+    "CMT",
+    "AIXI",
+    "TKNO",
+    "QCLS",
+    "FF",
+    "WCCB",
+    "TJGC",
+    "EMPD",
+    "MUZE",
+    "PSHG",
+    "SLNH",
+    "SPRU"
+   ]
+  },
+  {
+   "id": "cloud/46219296687-1/ACT-wheel-D",
+   "at": "2026-11-29T03:12:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ALIS",
+    "NCO",
+    "ARBK",
+    "METCB",
+    "THRY",
+    "HDSN",
+    "ONFO",
+    "PIII",
+    "NEXM",
+    "EONR",
+    "PDCC",
+    "CVRX",
+    "MOLN"
+   ]
+  },
+  {
+   "id": "cloud/46219296687-1/ACT-wheel-5",
+   "at": "2026-11-29T03:12:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "VOC",
+    "SEV",
+    "BHFAM",
+    "LITB",
+    "IPVV",
+    "CAST",
+    "GUER",
+    "NIVF",
+    "LCUT",
+    "CIG-C",
+    "MSAI",
+    "CLRB",
+    "MBOT"
+   ]
+  },
+  {
+   "id": "cloud/46219296687-1/ACT-ind-D",
+   "at": "2026-11-29T03:12:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "LGHL",
+    "SEG",
+    "RTB",
+    "AZI",
+    "RNAQ",
+    "VNCE",
+    "BGSF",
+    "XBP",
+    "BEEP",
+    "PDSB",
+    "CRGO",
+    "MKZR",
+    "ECHO"
+   ]
+  },
+  {
+   "id": "cloud/46219296687-1/ACT-ext-5",
+   "at": "2026-11-29T03:12:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RVSN",
+    "WW",
+    "OBX",
+    "DSC",
+    "SUGP",
+    "CCHH",
+    "GIPR",
+    "MENS",
+    "KPRX",
+    "EML",
+    "AIRS",
+    "MCRB",
+    "GWRS"
+   ]
+  },
+  {
+   "id": "cloud/46219296687-1/ACT-layout-D",
+   "at": "2026-11-29T03:12:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MMED",
+    "AKAN",
+    "IVAI",
+    "EHLD",
+    "YAAS",
+    "OCCIN",
+    "NTCL",
+    "AMAN",
+    "ANT",
+    "BHFAO",
+    "QSPC",
+    "GUNN",
+    "NEOV"
+   ]
+  },
+  {
+   "id": "cloud/46219296687-1/ACT-resize-D",
+   "at": "2026-11-29T03:12:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MB",
+    "JZXN",
+    "QNT",
+    "TDTH",
+    "ESYN",
+    "PRFX",
+    "ALGS",
+    "PNNT",
+    "NVCT",
+    "IZM",
+    "XBIO",
+    "CFBK",
+    "AURE"
+   ]
+  },
+  {
+   "id": "cloud/46219296687-1/ACT-popup",
+   "at": "2026-11-29T03:12:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FLNA",
+    "LIVE",
+    "GNPX",
+    "CHRN",
+    "AP",
+    "API",
+    "MWC",
+    "PTHS",
+    "SWAG",
+    "STI",
+    "PLUR",
+    "IMNN",
+    "FINW"
+   ]
   }
  ]
 }
