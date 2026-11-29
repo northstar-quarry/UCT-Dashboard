@@ -255,6 +255,12 @@ import { chordById, matchesChord } from './command/chords.js'
 // its `{detail}` body is truthy, so every `!data` loading guard below is
 // skipped and the consumer throws on an error object. See utils/jsonFetcher.js.
 import fetcher from '../utils/jsonFetcher'
+import { takeBootWatchlists, WATCHLISTS_URL } from '../lib/bootWatchQuotes'
+// the member's lists: the boot's answer when it asked them (this member's, one use), else the read
+const watchlistsFetcher = (url) => {
+  const boot = url === WATCHLISTS_URL ? takeBootWatchlists() : null
+  return boot ? boot.then((j) => j || fetcher(url)) : fetcher(url)
+}
 import { readSuccessBody } from '../lib/responseBody'
 import { nextSort } from '../lib/presentation/dataGrid'
 // (review of #3024) the warmers this list's urgent rows go through, as THIS list (listUrgentWarm: an owner per list)
@@ -1607,7 +1613,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const { user, watchlistCopyOrLinkEnabled } = useAuth()
   const isTouch = useIsTouch()
   const { flagged, toggle: toggleFlag, remove: removeFlagged, isFlagged, isShared, toggleShare, flaggedName, renameFlagged } = useFlagged()
-  const { data: myLists, mutate: mutateMine } = useSWR('/api/watchlists', fetcher, { refreshInterval: 60000 })
+  // ⭐ (2026-11-29, 3C) the page's /charts boot may have asked this read already (lib/bootWatchQuotes.js): its answer, once
+  const { data: myLists, mutate: mutateMine } = useSWR('/api/watchlists', watchlistsFetcher, { refreshInterval: 60000 })
   // ⭐ (2026-11-28) A SCOPED LIST THE LOADED READ DOES NOT HOLD (made on another device, or in a tab whose write this page
   // never saw) is read again ONCE, and shows as loading meanwhile, never as "0 stocks". A list still absent after that
   // read is gone (deleted): it shows empty, as before.
