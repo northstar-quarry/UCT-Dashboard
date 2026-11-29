@@ -40,6 +40,7 @@ import { _resetTerminalWave10ForTest, WAVE10_ROUTE_WORDS } from './capabilities/
 import { _resetTerminalWave11ForTest, WAVE11_ROUTE_WORDS } from './capabilities/terminalDataWave11'
 import { _resetTerminalWave12ForTest, WAVE12_ROUTE_WORDS, KINDS as W12_KINDS, CAPABILITIES as W12_CAPS } from './capabilities/terminalDataWave12'
 import { _resetTerminalWave13ForTest, WAVE13_ROUTE_WORDS } from './capabilities/terminalDataWave13'
+import * as W16 from './capabilities/terminalDataWave16'
 import {
   KINDS, CAPABILITIES, ROUTE_GROUPS, STRADDLE_DEFAULT_ROWS, STRADDLE_MAX_ROWS, FILINGS_DEFAULT_ROWS, FILINGS_MAX_ROWS,
   CONGRESS_DEFAULT_ROWS, CONGRESS_MAX_ROWS, DEALS_DEFAULT_ROWS, DEALS_MAX_ROWS, PERIOD_DEFAULT_ROWS, PERIOD_MAX_ROWS,
@@ -603,6 +604,82 @@ describe("the hosts' waves armed together (waves 3, 4, 12 and 14)", () => {
     for (const n of ALL) expect(full.map(c => c.name)).not.toContain(n)
     for (const w of HOST_WAVES) for (const [key, asks] of Object.entries(w.asks)) for (const q of asks) {
       expect(routeManifest(full, q, ROUTE_OPTS()).manifest.map(c => c.name), q).toContain(w.caps[key])
+    }
+  })
+})
+
+// ⭐ (AUDIT of #3118, the #3066 rule for wave 16) THE SAME HOSTS WITH WAVE 16'S GUESTS TOO: waves 3, 4, 12, 14 and 16 served at
+// once. Wave 16 is a guest on marketBoards (stock.optionsVolatility) and stockResearch (its three filing answers), beside
+// wave 14's. Each host holds its own wave's members and exactly both waves' guests, every ask of the five waves routes its
+// own capability under v1 and v2 (never cut) and is named by its own wave's words only, and taking wave 16 and then wave 14
+// back leaves each host first with wave 14's guests alone, then exactly its own wave's.
+const W16_ASKS = { vol: ['NVDA vol surface', 'skew on SPY options', 'variance risk premium for QQQ'], search: ['search NVDA filings for tariffs', 'filings that mention buybacks'],
+  changes: ["what changed in NVDA's 10-K", 'new risk factors for TSLA'], fund: ['NVDA revenue history', 'free cash flow trend for MSFT'] }
+const W16_KINDS = () => [...HOST_WAVE_KINDS(), ...Object.values(W16.KINDS)]
+const guestsOn = (id, keys, caps, hosts) => keys.filter(k => hosts[k] === id).map(k => caps[k])
+
+describe("the hosts' waves armed together with wave 16 (waves 3, 4, 12, 14 and 16)", () => {
+  const realFetch = globalThis.fetch
+  beforeEach(() => { reset(); W16._resetTerminalWave16ForTest(); vi.restoreAllMocks() })
+  afterEach(() => { reset(); W16._resetTerminalWave16ForTest(); globalThis.fetch = realFetch })
+
+  it("each host holds its own wave's members and exactly waves 14's and 16's guests; each title names them, under 160", async () => {
+    wire(W16_KINDS())
+    await loadAgentConfig()
+    registerServerGatedBuiltins()
+    for (const w of HOST_WAVES) {
+      const g = GROUPS.find(x => x.id === w.group)
+      const g14 = guestsOn(w.group, KEYS, CAPABILITIES, ROUTE_GROUPS)
+      const g16 = guestsOn(w.group, Object.keys(W16.CAPABILITIES), W16.CAPABILITIES, W16.ROUTE_GROUPS)
+      expect([...g.actions].sort(), `wave ${w.wave}`).toEqual([...Object.values(w.caps), ...g14, ...g16].sort())
+      for (const n of g16) expect(groupOfAction(n), n).toBe(w.group)
+      for (const k of KEYS.filter(k => ROUTE_GROUPS[k] === w.group)) expect(g.title, `${w.group}: ${k}`).toContain(`; ${GUEST_PHRASES[k]}`)
+      for (const k of Object.keys(W16.CAPABILITIES).filter(k => W16.ROUTE_GROUPS[k] === w.group)) expect(g.title, `${w.group}: ${k}`).toContain(`; ${W16.GUEST_PHRASES[k]}`)
+      expect(g.title.length, w.group).toBeLessThanOrEqual(160)
+    }
+    const all = GROUPS.flatMap(x => x.actions || [])
+    expect(all.length).toBe(new Set(all).size)
+  })
+
+  it("every ask of each of the five waves routes its own capability under v1 and v2, never cut, named by its own wave's words only", async () => {
+    wire(W16_KINDS())
+    await loadAgentConfig()
+    registerServerGatedBuiltins()
+    const full = manifestFor({ surface: 'charts', createIndicator: true, manageIndicators: true })
+    const waves = [...HOST_WAVES, { wave: 14, words: WAVE14_ROUTE_WORDS, caps: CAPABILITIES, asks: ASKS, hosts: ROUTE_GROUPS },
+      { wave: 16, words: W16.WAVE16_ROUTE_WORDS, caps: W16.CAPABILITIES, asks: W16_ASKS, hosts: W16.ROUTE_GROUPS }]
+    for (const w of waves) {
+      for (const [key, asks] of Object.entries(w.asks)) {
+        const group = w.hosts ? w.hosts[key] : w.group
+        for (const q of asks) {
+          for (const other of waves) expect(namedBy(other.words)(q), `wave ${w.wave} ask named by wave ${other.wave}: ${q}`).toEqual(other === w ? [key] : [])
+          expect(selectGroups(q).selected, q).toContain(group)
+          for (const route of [routeManifest, routeManifestV2]) {
+            const r = route(full, q, ROUTE_OPTS())
+            expect(r.manifest.map(c => c.name), `${route.name}: ${q}`).toContain(w.caps[key])
+            expect(r.overBudget || [], `${route.name}: ${q}`).not.toContain(group)
+          }
+        }
+      }
+    }
+  })
+
+  it('taking wave 16 back leaves wave 14\'s guests alone on each host; then wave 14 back, each host exactly its own wave\'s', async () => {
+    wire(W16_KINDS())
+    await loadAgentConfig()
+    registerServerGatedBuiltins()
+    W16._resetTerminalWave16ForTest()
+    for (const w of HOST_WAVES) {
+      const g = GROUPS.find(x => x.id === w.group)
+      expect([...g.actions].sort(), `wave ${w.wave}`).toEqual([...Object.values(w.caps), ...guestsOn(w.group, KEYS, CAPABILITIES, ROUTE_GROUPS)].sort())
+      expect(g.title, `wave ${w.wave}`).toBe(hostTitle(w.group, KEYS.filter(k => ROUTE_GROUPS[k] === w.group)))
+      for (const re of Object.values(W16.WAVE16_ROUTE_WORDS).flat()) expect(g.words, `wave ${w.wave}`).not.toContain(re)
+    }
+    _resetTerminalWave14ForTest()
+    for (const w of HOST_WAVES) {
+      const g = GROUPS.find(x => x.id === w.group)
+      expect([...g.actions].sort(), `wave ${w.wave}`).toEqual(Object.values(w.caps).sort())
+      expect(g.title, `wave ${w.wave}`).toBe(HOST_BASE_TITLES[HOSTS.indexOf(w.group)])
     }
   })
 })
