@@ -264,3 +264,102 @@ def test_the_master_deploy_gate_never_cancels_a_running_gate():
     for name, job in (doc.get("jobs") or {}).items():
         conc = (job or {}).get("concurrency")
         assert conc is None or (isinstance(conc, dict) and conc.get("cancel-in-progress") is False), name
+
+
+# ── the event-driven door: the gate's last job kicks the backup ─────────────────
+
+KICK_SHIM = r'''
+import json, os, sys
+args = sys.argv[1:]
+log = os.environ["DISPATCH_LOG"]
+if args[:2] == ["workflow", "run"]:
+    with open(log, "a") as fh: fh.write(json.dumps(args) + "\n")
+    sys.exit(int(os.environ.get("DISPATCH_EXIT", "0")))
+if args[0] == "api" and "/actions/runs/" in args[1]:
+    n = int(open(os.environ["POLLS"]).read() or 0) + 1 if os.path.exists(os.environ["POLLS"]) else 1
+    open(os.environ["POLLS"], "w").write(str(n))
+    print("completed" if n >= int(os.environ["COMPLETE_AFTER"]) else "in_progress"); sys.exit(0)
+sys.exit(8)
+'''
+
+
+def _bash_step(tmp_path, script, **env_extra):
+    """Run one real `run:` block under bash with `gh` stubbed and `sleep` a no-op (the waits are real, the clock is not)."""
+    if not shutil.which("bash"):
+        pytest.skip("bash is required for the workflow dry run")
+    shim = tmp_path / "shim"
+    shim.mkdir()
+    (shim / "gh_shim.py").write_text(KICK_SHIM, encoding="utf-8")
+    py = pathlib.Path(sys.executable).as_posix()
+    for name, body in (("gh", f'exec "{py}" "{(shim / "gh_shim.py").as_posix()}" "$@"'), ("sleep", "exit 0")):
+        f = shim / name
+        f.write_text(f"#!/usr/bin/env bash\n{body}\n", encoding="utf-8", newline="\n")
+        f.chmod(0o755)
+    (tmp_path / "step.sh").write_text(script, encoding="utf-8", newline="\n")
+    log = tmp_path / "dispatch.log"
+    env = dict(os.environ, DISPATCH_LOG=str(log), POLLS=str(tmp_path / "polls"), GITHUB_REPOSITORY="o/r",
+               GITHUB_STEP_SUMMARY=str(tmp_path / "summary.md"), SHIM_DIR=shim.as_posix(), **env_extra)
+    cmd = ["bash", "-c", 'export PATH="$(cygpath -u "$SHIM_DIR" 2>/dev/null || echo "$SHIM_DIR"):$PATH"; bash step.sh']
+    r = subprocess.run(cmd, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60)
+    sent = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    polls = int((tmp_path / "polls").read_text()) if (tmp_path / "polls").exists() else 0
+    return r, sent, polls
+
+
+def _kick_job():
+    return yaml.safe_load(GATE.read_text(encoding="utf-8"))["jobs"]["kick-promotion-backup"]
+
+
+def test_the_gate_kick_job_runs_last_only_on_a_green_master_push_with_dispatch_rights_only():
+    doc = yaml.safe_load(GATE.read_text(encoding="utf-8"))
+    job = _kick_job()
+    assert list(doc["jobs"])[-1] == "kick-promotion-backup"
+    assert job["needs"] == "verdict"                                   # after the verdict: green means EVERY job green
+    cond = job["if"]
+    assert "success()" in cond and "github.event_name == 'push'" in cond and "github.ref == 'refs/heads/master'" in cond
+    assert job["permissions"] == {"actions": "write"}
+    assert "continue-on-error" not in job and all("continue-on-error" not in s for s in job["steps"])
+    assert len(job["steps"]) == 1
+    run = job["steps"][0]["run"]
+    assert run.count("gh workflow run") == 1 and "promote-resume-hourly.yml" in run and 'after_run="$RUN_ID"' in run
+    assert job["steps"][0]["env"]["RUN_ID"] == "${{ github.run_id }}"
+    assert "promote-production" not in run                             # it kicks the BACKUP (queue-guarded), never a promotion
+    # the gate's expected job count includes it, so gate_ok stays satisfiable only because it always succeeds
+    assert pd.expected_jobs(GATE.read_text(encoding="utf-8")) == pd.expected_jobs(
+        yaml.safe_dump({"jobs": {k: v for k, v in doc["jobs"].items() if k != "kick-promotion-backup"}})) + 1
+
+
+@pytest.mark.parametrize("dispatch_exit", ["0", "1"])
+def test_dry_run_the_kick_dispatches_the_backup_and_can_never_fail_the_gate(tmp_path, dispatch_exit):
+    r, sent, _ = _bash_step(tmp_path, _kick_job()["steps"][0]["run"], RUN_ID="46237185617", DISPATCH_EXIT=dispatch_exit)
+    assert r.returncode == 0, r.stdout + r.stderr                     # a failed dispatch is a warning, never a red gate
+    assert sent == [["workflow", "run", "promote-resume-hourly.yml", "-R", "o/r", "--ref", "master", "-f",
+                     "after_run=46237185617"]]
+    if dispatch_exit != "0":
+        assert "::warning" in r.stdout
+
+
+def _wait_step():
+    steps = yaml.safe_load(HOURLY.read_text(encoding="utf-8"))["jobs"]["resume"]["steps"]
+    names = [s.get("name") for s in steps]
+    i = names.index("Wait for the kicking gate run to complete")
+    assert i < len(steps) - 1                                          # it precedes the resume/catch-up step
+    return steps[i]
+
+
+def test_the_backup_takes_after_run_and_waits_only_when_given_it():
+    h = yaml.safe_load(HOURLY.read_text(encoding="utf-8"))
+    on = h.get("on", h.get(True))
+    assert "after_run" in on["workflow_dispatch"]["inputs"]
+    assert _wait_step()["if"] == "inputs.after_run != ''"             # the cron and a blank dispatch never wait
+
+
+def test_dry_run_the_backup_waits_until_the_kicking_gate_run_completes(tmp_path):
+    r, sent, polls = _bash_step(tmp_path, _wait_step()["run"], AFTER_RUN="46237185617", COMPLETE_AFTER="3")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert polls == 3 and "gate run 46237185617: completed" in r.stdout and sent == []
+
+
+def test_dry_run_the_backup_refuses_a_non_numeric_run_id(tmp_path):
+    r, _, polls = _bash_step(tmp_path, _wait_step()["run"], AFTER_RUN="1; rm -rf /", COMPLETE_AFTER="1")
+    assert r.returncode != 0 and polls == 0

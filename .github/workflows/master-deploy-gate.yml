@@ -801,3 +801,32 @@ jobs:
           echo "  (cd app && npm ci && npx vitest run $AGENT_VITEST_PATHS)  # CI runs this as 10 runtime-balanced shards + an equivalence rail"
           echo "  (cd app && npx vitest run \$(python ../tools/ci_whole_app_rails.py --print-list))  # the engine's whole-app rails"
           echo "  python -m pytest $(python tools/bars_gate_rails.py) -q -p no:cacheprovider   # the bars-rails job (remote: python tools/remote_tests.py --pytest $(python tools/bars_gate_rails.py))"
+
+  # ⭐ THE EVENT-DRIVEN BACKUP DOOR (2026-11-29). On 11-29 eight green gates produced NO workflow_run promotion and the
+  # cron backup barely fired, so production sat six hours behind. This last job, only after a GREEN verdict on a
+  # master push, dispatches promote-resume-hourly.yml with after_run=<this run>: it waits for this run to complete,
+  # then resumes a pending SHA or catches production up to the newest fully gated master SHA. Idempotent: its queue
+  # guard no-ops while the workflow_run promotion is active or queued. Depends on neither cron nor workflow_run.
+  # ⛔ IT CAN NEVER FAIL THE GATE. promote_decision.gate_ok counts this job among the expected successful jobs, so a
+  # failed dispatch would REFUSE the very promotion it backs up: the dispatch is best-effort (a warning, exit 0), and
+  # the step carries no `continue-on-error` (that still records the job as failed). Rail: tests/test_promote_catchup.py.
+  kick-promotion-backup:
+    name: kick the promotion backup
+    needs: verdict
+    if: success() && github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write      # workflow_dispatch of promote-resume-hourly.yml, nothing else
+    steps:
+      - name: Dispatch the promotion backup for this green gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          if gh workflow run promote-resume-hourly.yml -R "$GITHUB_REPOSITORY" --ref master -f after_run="$RUN_ID"; then
+            echo "dispatched promote-resume-hourly.yml after_run=$RUN_ID" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning title=Promotion backup not kicked::the dispatch failed; the 15-min cron backup still covers this SHA"
+          fi
+          exit 0
