@@ -1480,7 +1480,11 @@ export function createNetwork({
     // own (historyLake/source `yieldTask`), so a join landing after the chart painted leaves room for frames. A caller that
     // WAITS on the load to paint (`awaited`: the handoff, prefetch._lakeLoad) marks the key, and from then on every piece
     // of that load decodes at once, as before: a first frame is never later for it. Unmarked when the load settles.
-    lakeSeed(key, { awaited = false } = {}) {
+    // (2026-11-29, the typed linked join) `signal`: a load THIS call starts is abandoned when it aborts (the typed text
+    // moved on: the next text's warm aborts it); an aborted load settles nothing (still due, like a failed one). A call that
+    // joins a load already running never carries its signal into it.
+    lakeSeed(key, { awaited = false, signal = null } = {}) {
+      if (signal?.aborted) return Promise.resolve(false)
       if (!history?.olderBars || !lakeCarriesKey(key)) return Promise.resolve(false)
       const target = lakeTargetBars(parseKey(key)?.tf)
       const held0 = registry.peek(key)
@@ -1501,7 +1505,8 @@ export function createNetwork({
       let complete = false
       let joined = false
       const p = Promise.resolve()
-        .then(() => history.olderBars(key, Math.floor(now() / 1000) + 1, { bars: target, yieldTask }))
+        .then(() => history.olderBars(key, Math.floor(now() / 1000) + 1, { bars: target, yieldTask, ...(signal ? { signal } : {}) }))
+        .then((got) => { if (signal?.aborted) throw new Error('aborted'); return got })
         .then((got) => {
           complete = got?.complete === true
           const cur = registry.peek(key)
