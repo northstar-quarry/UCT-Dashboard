@@ -105,6 +105,7 @@ import Input from '../../components/ui/Input'
 import { isSuspendedGroup } from './colorGroups'
 import useExtraGroupsEnabled from './useExtraGroupsEnabled'
 import { planLayoutUndo, layoutUndoDecision } from './layoutUndo'
+import { commitResizeBoxes } from './resizeCommit'
 import { createBoardGroupSymsView, createGroupSymsStore } from './groupSymsStore'
 import { beginGroupSwitch, chartGroupKey } from '../../hooks/handoffGroups'
 // Owner 11-16: the "Switched to “X” · Undo" banner on a member's layout switch is OFF.
@@ -1995,15 +1996,15 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
       // Pin every element we moved (the active one + each neighbour) to its RESOLVED
       // pixel box, so the DOM already matches the committed grid geometry — React may
       // skip a no-op style write (a neighbour that ended where it began), and must never
-      // be left showing an interim drag box. Then restore transitions.
+      // be left showing an interim drag box. Then restore transitions — ⭐ (2026-11-29) only once the first frame has
+      // painted the snapped box (resizeCommit.js): restored in this task, the snap ANIMATED over 200 ms after release.
+      const landed = []
       for (const w of resolved) {
         if (w.id !== st.id && !st.touched.has(w.id)) continue
         const node = elOf(w.id)
-        if (!node) continue
-        writeBox(node, boxOf(w))
-        node.style.zIndex = ''
-        node.style.transition = ''
+        if (node) landed.push([node, boxOf(w)])
       }
+      commitResizeBoxes(landed, { stillOff: () => resizeRef.current != null })
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
