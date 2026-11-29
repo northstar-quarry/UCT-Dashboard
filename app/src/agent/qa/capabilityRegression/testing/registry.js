@@ -14,6 +14,7 @@ import { allCapabilityNames } from '../../../capabilities'
 import { loadAgentConfig, _resetAgentConfig } from '../../../agentClient'
 
 // ⚠ keep equal to agentProdKinds.test.js PROD_KINDS (inventory.test.js pins the two by reading that file's text)
+// ⛔ (owner temporary disable 2026-11-28, until the #3066 follow-up GO) wave 13's six kinds are out of it, as in production; ALL_KINDS still holds them and wave 14's
 export const PROD_KINDS = ['instrument.resolve', 'quote', 'quotes', 'bars.daily', 'fundamentals', 'earnings',
   'news.company', 'themes', 'screen.run', 'screen.count', 'screen.saved', 'cot.positioning', 'history.eventStudy',
   'breadth.current', 'ratings', 'rs.leadership', 'analyst.actions', 'highsLows.session', 'levels.darkpool',
@@ -25,8 +26,7 @@ export const PROD_KINDS = ['instrument.resolve', 'quote', 'quotes', 'bars.daily'
   'rates.realYields', 'stock.stats', 'stock.volumeFootprint', 'stock.factorExposure', 'stock.setupHistory',
   'company.publicRecords', 'ownership.funds', 'groups.rank', 'groups.crowding', 'earnings.seasonBySector',
   'estimates.revisionBreadth', 'options.ivRankLeaders', 'ipo.lockups', 'cot.byTrader', 'estimates.history',
-  'analyst.ratings', 'company.segments', 'stock.failsToDeliver', 'company.deals', 'insider.market', 'market.history',
-  'econ.latest', 'market.liquidity', 'market.oil', 'market.analogs']
+  'analyst.ratings', 'company.segments', 'stock.failsToDeliver', 'company.deals']
 // every kind once (since 2026-11-24 most of the dark kinds below are in PROD_KINDS too)
 export const ALL_KINDS = [...new Set([...PROD_KINDS, 'history.eventStudy', 'research.company', 'knowledge.search', 'setup.playbook', 'setup.record',
   'index.quote', 'commodity.quote', 'crypto.quote', 'cot.positioning', 'rs.leadership', 'catalysts.board',
