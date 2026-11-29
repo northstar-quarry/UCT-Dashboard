@@ -17,6 +17,7 @@ import { _setLedgerTestMode } from './flag'
 import { ledgerCensus, _resetLedger, ledgerFor, NOOP, registerVerifier } from './ledger'
 import { _lastVerify, _resetVerify, _verifyBuffers, isMismatch, templateOf, verifyRow, VERIFIER } from './verify'
 import { dataVerificationOf, dataOk, dataTemplateOf } from './verifyData'
+import { OUTCOME_MAP } from './outcomes'
 
 pinClock()
 vi.mock('../../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
@@ -111,16 +112,24 @@ describe('real-path shapes found by the shadow census (G1/G2)', () => {
     expect(vsNow().filter(isMismatch)).toEqual([])
   }, 30000)
 
-  it('a compound step TAKEN BACK (the step after it refused) is not in place — never verified as done', async () => {
+  it('a compound step TAKEN BACK (the step after it refused) is never verified as done (refused/taken-back once PR1 maps it)', async () => {
     const m = mountCase('TWO', { kinds: kindsFor({}) })
     await m.say('Change NVDA to the 1-hour timeframe and then change it to QQQZ')
     await m.p.idle()
     const s1 = lastRow().steps[0]
-    // the board shows the take-back (G1/G2 F2); the row (PR1/PR3 accounting) still records step 1 applied → NOT in place
+    // the board shows the take-back (G1/G2 F2)
     expect(tfOf(m, 'c1')).toBe('D')
-    expect(s1.outcome).toMatchObject({ outcome: 'done', cause: 'applied' })
-    expect(isMismatch(vsNow().find(v => v.step === s1.id))).toBe(true)
-    expect(s1.verify).toMatchObject({ checked: true, inPlace: false })
+    if (Object.hasOwn(OUTCOME_MAP, 'taken-back')) {
+      // PR1 records the take-back (refused/taken-back): the step is not claimed done, so it is not verified — no mismatch
+      expect(s1.outcome?.outcome).toBe('refused')
+      expect(vsNow().find(v => v.step === s1.id)).toBe(undefined)
+      expect(vsNow().filter(isMismatch)).toEqual([])
+    } else {
+      // until then the row still records step 1 applied, and the re-read says NOT in place (never verified as done)
+      expect(s1.outcome).toMatchObject({ outcome: 'done', cause: 'applied' })
+      expect(isMismatch(vsNow().find(v => v.step === s1.id))).toBe(true)
+      expect(s1.verify).toMatchObject({ checked: true, inPlace: false })
+    }
   }, 30000)
 })
 
