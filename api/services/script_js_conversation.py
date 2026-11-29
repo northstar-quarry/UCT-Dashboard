@@ -1,0 +1,236 @@
+"""⭐⭐ THE SCRIPT LANE'S AUTHORING TURN (2026-11-29): the assistant writes a UCT JavaScript indicator.
+
+Asked when the formula turn declines and the browser says it can run one (``accepts`` holds ``"js"``). The model fills
+``emit_js_indicator`` against ``api/data/script_lane_contract.md``; the browser runs the source in its sandbox on the
+member's chart and, when it fails, sends the sandbox's own error back (``refused``) for ONE repair round, as the Pine
+script turn does. This server checks only shape (a source that registers ``indicator()``, within the size, reading only
+vocabulary ids it declares); the values are the sandbox's.
+
+NEVER raises out of ``js_turn``.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import pathlib
+import re
+from typing import Any, Dict, List, Mapping, Optional
+
+from api.services.catalyst import cost_guard
+from api.services import definition_concierge as dc
+from api.services import definition_conversation as dconv
+
+logger = logging.getLogger(__name__)
+
+ACCEPTS_JS = "js"
+CONTRACT_PATH = pathlib.Path(__file__).resolve().parents[1] / "data" / "script_lane_contract.md"
+TOOL_NAME = "emit_js_indicator"
+MAX_CALLS = 2
+MAX_REPAIR_ROUNDS = 2
+MAX_SOURCE_CHARS = 60000
+REPLY_MAX_CHARS = 1200
+NAME_MAX_CHARS = 60
+DECLINED_GATE = "unsupported:js-declined"
+SHAPE_GATE = "model:js-shape"
+ROUNDS_GATE = "converse:js-rounds"
+REFUSED_TOOL_USE_ID = "toolu_js_refused"
+
+TOOL = {
+    "name": TOOL_NAME,
+    "description": "Return the member's indicator as one UCT JavaScript program, or say it cannot be built.",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "disposition": {"type": "string", "enum": ["script", "unsupported"]},
+            "name": {"type": "string", "description": "a short indicator name"},
+            "source": {"type": "string", "description": "the whole program, calling indicator({...}) once"},
+            "reply": {"type": "string", "description": "two or three plain sentences for the member"},
+        },
+        "required": ["disposition", "reply"],
+    },
+}
+
+
+def accepts_js(accepts: Any) -> bool:
+    return isinstance(accepts, list) and ACCEPTS_JS in accepts
+
+
+def contract() -> str:
+    return CONTRACT_PATH.read_text(encoding="utf-8")
+
+
+def system_blocks() -> List[Dict[str, Any]]:
+    return [{"type": "text", "text": contract(), "cache_control": {"type": "ephemeral"}}]
+
+
+_DATA_LIST_RX = re.compile(r"\bdata\s*:\s*\[([^\]]*)\]")
+_DATA_CALL_RX = re.compile(r"\bbar\s*\.\s*data\s*\(\s*['\"]([^'\"]+)['\"]")
+
+
+def declared_data(source: str) -> List[str]:
+    """The ids a source declares in ``data: [...]`` (a literal list of strings), in order, without repeats."""
+    m = _DATA_LIST_RX.search(source or "")
+    if not m:
+        return []
+    seen: List[str] = []
+    for s in re.findall(r"['\"]([^'\"]+)['\"]", m.group(1)):
+        if s not in seen:
+            seen.append(s)
+    return seen
+
+
+def shape_problem(source: Any) -> Optional[str]:
+    """Why this source cannot be handed to the sandbox, or None."""
+    if not isinstance(source, str) or not source.strip():
+        return "the source is empty"
+    if len(source) > MAX_SOURCE_CHARS:
+        return f"the source is longer than {MAX_SOURCE_CHARS} characters"
+    if source.count("indicator(") < 1:
+        return "the program never calls indicator({...})"
+    if re.search(r"\b(import\s|require\s*\(|fetch\s*\(|XMLHttpRequest|eval\s*\(|Function\s*\()", source):
+        return "the program uses import, require, fetch, eval or Function, which the sandbox does not have"
+    known = dconv.formula_data_reads()
+    data = declared_data(source)
+    unknown = [d for d in data if d not in known]
+    if unknown:
+        return f"data lists {', '.join(unknown[:5])}, which is not a UCT data read; use only the listed ids"
+    used = set(_DATA_CALL_RX.findall(source))
+    undeclared = sorted(used - set(data))
+    if undeclared:
+        return f"bar.data reads {', '.join(undeclared[:5])} without listing it in data: [...]"
+    return None
+
+
+def _request_text(message: str, chart: Any) -> str:
+    sym = chart.get("sym") if isinstance(chart, Mapping) else None
+    tf = chart.get("tf") if isinstance(chart, Mapping) else None
+    on = (f" The member's chart shows {sym}" + (f" on the {tf} timeframe." if tf else ".")) if sym else ""
+    notes = dconv.data_turn_notes(chart)
+    reads = notes.get("data_reads_inside") or []
+    where = notes.get("data_reads_where")
+    data = (" UCT data reads on this chart (id: meaning): " + "; ".join(f"{r['ticker']}: {r['means']}" for r in reads) + "."
+            if reads else (f" {where}." if where else " No UCT data reads are served on this chart."))
+    return (f"<member_request>{dc.escape_json(message)}</member_request>{on}{data} "
+            f"Write the indicator with the {TOOL_NAME} tool.")
+
+
+def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]]) -> List[dict]:
+    out: List[dict] = [{"role": "user", "content": _request_text(message, chart)}]
+    if refused:
+        words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused.get("errors") or []))
+        out += [
+            {"role": "assistant", "content": [{"type": "tool_use", "id": REFUSED_TOOL_USE_ID, "name": TOOL_NAME,
+                                               "input": {"disposition": "script", "source": refused.get("source") or "",
+                                                         "reply": ""}}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": REFUSED_TOOL_USE_ID, "is_error": True,
+                                          "content": ("[sandbox:refused] UCT ran this program on the member's chart and "
+                                                      f"it failed: {words} Fix exactly that and return the WHOLE "
+                                                      "corrected program. If it cannot be done, say so "
+                                                      "(disposition unsupported).")}]},
+        ]
+    return out
+
+
+def _call_model(messages: List[dict]):
+    from api.services.engine import _get_anthropic_client
+    client = _get_anthropic_client().with_options(max_retries=dc.MAX_HTTP_RETRIES)
+    msg = client.messages.create(model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(), tools=[TOOL],
+                                 tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages)
+    usage = getattr(msg, "usage", None)
+    return msg, int(getattr(usage, "input_tokens", 0) or 0), int(getattr(usage, "output_tokens", 0) or 0)
+
+
+def _tool_use(msg: Any):
+    for block in getattr(msg, "content", None) or []:
+        if getattr(block, "type", None) == "tool_use" and getattr(block, "name", None) == TOOL_NAME:
+            value = getattr(block, "input", None)
+            if isinstance(value, dict):
+                return getattr(block, "id", None), value
+    return None, None
+
+
+def _refused(gate: str, reason: Optional[str] = None, **extra: Any) -> Dict[str, Any]:
+    return {"ok": False, "gate": gate, "reason": reason or dc.REFUSALS.get(gate) or gate, **extra}
+
+
+def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: List[Dict[str, Any]], revision: int,
+            contract_id: str, trace: Optional[Dict[str, Any]] = None, refused: Optional[Mapping[str, Any]] = None,
+            cancelled: Any = None) -> Dict[str, Any]:
+    """One JavaScript authoring turn. NEVER raises. On success ``{ok, disposition: "answer", turn: "js", reply,
+    script: {name, source, data, round}, envelope}``; the envelope changes nothing (the browser runs the program)."""
+    trace = trace if trace is not None else {}
+    rnd = int((refused or {}).get("round") or 0)
+    trace["js"] = {"round": rnd}
+    extra_state = {"tokens": {"input": 0, "output": 0}, "cost": 0.0, "attempts": 0}
+    extra = lambda: {"tokens": dict(extra_state["tokens"]), "cost_usd": round(extra_state["cost"], 6),  # noqa: E731
+                     "attempts": extra_state["attempts"], "model": dc.MODEL}
+    try:
+        if refused and rnd > MAX_REPAIR_ROUNDS:
+            return _refused(ROUNDS_GATE, "the program was repaired as many times as a turn allows", **extra())
+        if dc.forced_tool_choice_unsupported():
+            return _refused(dc.FORCED_TOOL_CHOICE_GATE, **extra())
+        market_date = dc._market_date()
+        messages = _messages(message, chart, refused)
+        while extra_state["attempts"] < MAX_CALLS:
+            if cancelled is not None and cancelled.is_set():
+                return _refused("internal:timeout", **extra())
+            if not cost_guard.may_member_spend(market_date):
+                return _refused("cost:global", **extra())
+            if dc.spend_for(user_id, market_date) >= cap_usd:
+                return _refused("cost:user", **extra())
+            extra_state["attempts"] += 1
+            request = {"system": system_blocks(), "tools": [TOOL], "messages": messages}
+            try:
+                msg, in_tokens, out_tokens = _call_model(messages)
+                dc.note_model_answered()
+            except Exception as exc:                   # noqa: BLE001 -- never raises out
+                gate = dc.model_failure_gate(exc)
+                logger.warning("[converse:js] model call failed: %s", type(exc).__name__)
+                dc.charge_unreported(exc, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, request)
+                return _refused(gate, **extra())
+            usage = getattr(msg, "usage", None)
+            cache_read = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
+            cache_write = int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
+            extra_state["tokens"]["input"] += in_tokens
+            extra_state["tokens"]["output"] += out_tokens
+            if not (in_tokens or out_tokens or cache_read or cache_write):
+                spent = dc.charge_unreported(None, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, request)
+            else:
+                spent = cost_guard.record(market_date, f"concierge:{user_id}", dc.MODEL, in_tokens, out_tokens,
+                                          cache_read_tokens=cache_read, cache_creation_tokens=cache_write)
+                dc._record_spend(user_id, market_date, spent)
+            extra_state["cost"] += spent
+            calls.append({"input_tokens": in_tokens, "output_tokens": out_tokens, "cache_read_tokens": cache_read,
+                          "cache_creation_tokens": cache_write, "usd": round(spent, 6), "js": True})
+            tool_use_id, answer = _tool_use(msg)
+            reply = answer.get("reply") if isinstance(answer, dict) else None
+            reply = reply.strip()[:REPLY_MAX_CHARS] if isinstance(reply, str) else ""
+            if isinstance(answer, dict) and answer.get("disposition") == "unsupported":
+                trace["js"]["declined"] = True
+                return _refused(DECLINED_GATE, reply or None, disposition="unsupported", **extra())
+            source = answer.get("source") if isinstance(answer, dict) else None
+            problem = shape_problem(source)
+            if problem is None:
+                name = answer.get("name")
+                name = re.sub(r"\s+", " ", name).strip()[:NAME_MAX_CHARS] if isinstance(name, str) else ""
+                said = reply or "Here is the indicator. Your chart runs it now."
+                trace["js"]["chars"] = len(source)
+                return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
+                        "script": {"name": name, "source": source, "data": declared_data(source), "round": rnd},
+                        "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [],
+                                     "disposition": "answer", "reply": said},
+                        "answered_by": "assistant", "not_understood": [], "unavailable": [], **extra()}
+            trace["js"]["shape"] = problem
+            if tool_use_id:
+                messages = messages + [
+                    {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
+                                                       "input": answer or {}}]},
+                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "is_error": True,
+                                                  "content": f"[js:shape] {problem}. Return the whole corrected program."}]},
+                ]
+            else:
+                messages = messages + [{"role": "user", "content": f"[js:shape] {problem}. Use the {TOOL_NAME} tool."}]
+        return _refused(SHAPE_GATE, "the assistant did not return a program the sandbox can run", **extra())
+    except Exception:                                   # noqa: BLE001 -- NEVER raises out
+        logger.exception("[converse:js] turn failed")
+        return _refused("internal:error", **extra())

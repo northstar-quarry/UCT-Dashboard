@@ -6477,6 +6477,18 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                               contract=PATCH_CONTRACT, trace=trace, refused=refused, cancelled=cancelled,
                               strategy=asks_for_strategy(words))
 
+    # ⭐⭐ THE SCRIPT LANE (2026-11-29): a JavaScript indicator, for a browser that runs one (`accepts` holds "js")
+    from api.services import script_js_conversation as sjs
+    js_open = sjs.accepts_js(accepts)
+
+    def js(refused_js=None):
+        return sjs.js_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
+                           contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled)
+
+    # the sandbox refused a program this door offered: the assistant repairs it (ONE door for both kinds of refusal)
+    if js_open and isinstance(script_refusal, Mapping) and script_refusal.get("lane") == "js":
+        return js({"round": script_refusal.get("round"), "source": str(script_refusal.get("source") or "")[:sjs.MAX_SOURCE_CHARS],
+                   "errors": [str(e)[:400] for e in (script_refusal.get("errors") or [])][:6]})
     refused = sc.script_refusal(script_refusal)
     if refused is not None:
         return script(refused)
@@ -6511,6 +6523,13 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         named_indicators.needs_script(named_indicators.entry(i)) for i in trace.get("named_held") or [])
     if result.get("disposition") != "unsupported" and not by_name:
         return result
+    # ⭐⭐ THE SCRIPT LANE FIRST (2026-11-29): JavaScript can say what the formula language cannot, and the member's chart
+    # runs it whatever its form; the Pine turn stays for what only Pine is asked for (pasted Pine, a named method, a
+    # strategy, above) and answers here only when the JavaScript turn did not
+    if js_open:
+        written = js()
+        if written.get("ok"):
+            return written
     scripted = script()
     if scripted.get("ok"):
         return scripted
