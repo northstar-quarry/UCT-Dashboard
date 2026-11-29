@@ -115,7 +115,7 @@ export function createBarStore(o = {}) {
   function _start(key, { session = 'rth', priority = 'visible', depth = 0 } = {}) {
     let a = active.get(key)
     if (!a) {
-      a = { n: 0, stops: [] }
+      a = { n: 0, stops: [], sessions: new Map() }
       active.set(key, a)
       registry.acquire(key)
       // Saved copy first; with none (and no server answer yet) the lake's newest bars paint at once
@@ -130,8 +130,8 @@ export function createBarStore(o = {}) {
         try { network.lakeSeed?.(key, { awaited }) } catch { /* paint only */ }
       })
       a.stops.push(persist.attach(key))
-      // the live feed is attached in the first subscriber's session; `retune` re-attaches it when the key's only
-      // subscriber changes session (a chart's Extended / Regular hours press)
+      // the live feed streams in the session its subscribers need (`_fitLive`: extended when any of them shows the
+      // extended hours, whose stream carries the regular session too); re-fitted when one subscribes, retunes or leaves
       a.live = { off: live.attach(key, { session }), session }
       a.stops.push(() => { try { a.live?.off?.() } catch { /* ignore */ } a.live = null })
       // P3-S2b: a live gap (reducer.liveGapStart) asks the server NOW — once per gap; the answer
@@ -149,13 +149,16 @@ export function createBarStore(o = {}) {
     let net = network.start(key, { session, priority, depth })
     let cur = session
     a.n++
+    _countSession(a, cur, +1)
+    _fitLive(key, a)
     let done = false
     const stop = () => {
       if (done) return
       done = true
       try { net?.() } catch { /* ignore */ }
       net = null
-      if (--a.n > 0) return
+      _countSession(a, cur, -1)
+      if (--a.n > 0) { _fitLive(key, a); return }
       for (const f of a.stops.splice(0).reverse()) { try { f?.() } catch { /* ignore */ } }
       active.delete(key)
       registry.release(key)
@@ -170,21 +173,37 @@ export function createBarStore(o = {}) {
      * IndexedDB read and a new request). `retune` changes only what the session changes: this subscriber's network
      * ref (the key's NEXT request asks the new session; nothing is asked now: the rows the key holds are both sessions'
      * (the server's answer carries the extended hours either way; the view filters them, adapter.toSeries), so the
-     * press paints from them), and the live feed when this is the key's only subscriber (it streams in the first
-     * subscriber's session, as before; re-attached, it delivers the new session's ticks).
+     * press paints from them), and the live feed (`_fitLive`).
+     * ⛔ (review of #3187, F1) THE ROWS ARE SHARED, THEIR FRESHNESS IS NOT: a key held in the regular session after the
+     * close was polled against the REGULAR frontier and streamed regular ticks, so at 17:30 its rows can end near 16:00.
+     * The view decides (chart/useBarSnapshotBars.js, the session-switch hold): a held tail that reaches the new
+     * session's frontier paints at once; one behind it keeps the frame on screen and asks the key once
+     * (network.kick), and the new session paints when its answer lands (`network.answeredIn`).
      */
     stop.retune = ({ session: next = cur } = {}) => {
       if (done || next === cur) return
       const n = network.start(key, { session: next, priority, depth })
       try { net?.() } catch { /* ignore */ }
       net = n
+      _countSession(a, cur, -1)
       cur = next
-      if (a.n === 1 && a.live && a.live.session !== next) {
-        try { a.live.off?.() } catch { /* ignore */ }
-        a.live = { off: live.attach(key, { session: next }), session: next }
-      }
+      _countSession(a, cur, +1)
+      _fitLive(key, a)
     }
     return stop
+  }
+
+  function _countSession(a, session, d) {
+    const n = (a.sessions.get(session) || 0) + d
+    if (n > 0) a.sessions.set(session, n); else a.sessions.delete(session)
+  }
+  /** The key's live feed in the session its subscribers need: extended when any shows the extended hours. */
+  function _fitLive(key, a) {
+    if (!a.live || !a.sessions.size) return
+    const want = a.sessions.has('eth') ? 'eth' : 'rth'
+    if (a.live.session === want) return
+    try { a.live.off?.() } catch { /* ignore */ }
+    a.live = { off: live.attach(key, { session: want }), session: want }
   }
 
   const api = {

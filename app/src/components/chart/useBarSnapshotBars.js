@@ -139,6 +139,9 @@ function lastDailyBarInsane(arr) {
 /** (2026-11-28) How long a timeframe press keeps the frame on screen while the new key holds no rows at all: the symbol
  *  hand-off's own budget (HANDOFF_HANG_MS, hooks/handoffBudget.js), one number for both. */
 export const TF_SWITCH_EMPTY_HOLD_MS = HANDOFF_HANG_MS
+/** (review of #3187) The longest the frame on screen is kept on an Extended / Regular hours press whose held rows stop
+ *  short of the new session's frontier, waiting for the key's answer in that session (the timeframe press's bound). */
+export const SESSION_SWITCH_HOLD_MS = TF_SWITCH_EMPTY_HOLD_MS
 
 /** (review of #3081) A dated D/W/M key holds fewer rows at or before the date (`dateUnix`: its day, unix seconds) than the
  *  dated frame draws there (paintLog rowsLeftOfDate: the frame's width and the lookback; the date is the right edge) while
@@ -442,6 +445,48 @@ export function useBarSnapshotBars({
     // D key only); a key the stream really feeds has a forming bar written seconds ago, which this rule already passes.
     return f != null && !!snap.developing && snap.developing.t >= f && devWrittenStale(snap.developing, snap, serverNow())
   })()
+  // ⭐⭐ (review of #3187, F1) AN EXTENDED / REGULAR HOURS PRESS NEVER PAINTS A SHORT SESSION. The press keeps the key
+  // (barStore index.js `retune`): its rows are both sessions', but their FRESHNESS was judged for the session it was
+  // shown in. A key shown in the regular session after the close was polled against the 16:00 frontier and streamed the
+  // regular ticks, so at 17:30 its rows can end near 16:00, and painting them as the extended chart would show a short
+  // chart. So, on a press (the same symbol and timeframe on screen in the OTHER session, `_onScreenSrcRef`):
+  //   * a held tail that reaches the new session's frontier (its forming bucket in session; out of it, the server's proof
+  //     through that session's close, prefetch edgeSettled) paints at once: the speed of the press;
+  //   * one behind it keeps the frame on screen (the regular chart), asks the key once (network.kick: its request now
+  //     carries the new session), and the new session paints when an answer IN that session lands (network.answeredIn),
+  //     for SESSION_SWITCH_HOLD_MS at most; after it, the rows held (the chart's own stale state).
+  const _sessSwitch = isIntraday && !_isCustomTf && !_hasOverride && !replayCutoff && !!key && !!snap
+    && !!_onScr && _onScr.sym === sym && String(_onScr.tf) === String(resolvedTf) && !!_onScr.ext !== !!showExtended
+  const _sessAnswered = useSyncExternalStore(
+    useCallback((cb) => (key && _sessSwitch && store.network?.subscribeAnswered ? store.network.subscribeAnswered(key, cb) : () => {}),
+      [store, key, _sessSwitch]),
+    () => (key && store.network?.answeredIn ? store.network.answeredIn(key, _session) : false),
+    () => false,
+  )
+  const _sessBehind = _sessSwitch && !_sessAnswered && (() => {
+    const tail = snap.developing?.t ?? (snap.bars.length ? snap.bars[snap.bars.length - 1].t : null)
+    // eslint-disable-next-line react-hooks/purity
+    const f = expectedFormingBar(resolvedTf, serverNow(), { session: showExtended ? 'extended' : 'rth' })
+    if (f != null) return !(typeof tail === 'number' && tail >= f)
+    return snap.deviceRows !== true && edgeSettled(key, { showExtended }) !== 'closed'
+  })()
+  const _sessSwitchRef = useRef({ id: null, t0: 0, done: false })
+  const _sessId = _sessSwitch ? `${key}|${_session}` : null
+  if (_sessSwitchRef.current.id !== _sessId) {
+    // eslint-disable-next-line react-hooks/purity
+    _sessSwitchRef.current = { id: _sessId, t0: Date.now(), done: false }
+  }
+  const _sessHold = _sessBehind && !_sessSwitchRef.current.done
+  useEffect(() => {
+    if (!_sessHold) return undefined
+    const sw = _sessSwitchRef.current
+    // the key asked once, in the new session (its subscription was retuned in the same commit)
+    try { store.network?.kick?.(key) } catch { /* not started */ }
+    const left = Math.max(0, SESSION_SWITCH_HOLD_MS - (Date.now() - sw.t0))
+    const id = setTimeout(() => { sw.done = true; _setLakeTick((n) => n + 1) }, left + 1)
+    return () => clearTimeout(id)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per press (`_sessId`), not per render of the hold
+  }, [_sessHold, _sessId])
   const _emptyHold = _fromOtherTf && _emptySwitchRef.current.key === key && !_emptySwitchRef.current.done
     && (!(Array.isArray(chosen) && chosen.length > 0) || _behindForming) && !_settledEmpty
   useEffect(() => {
@@ -459,7 +504,7 @@ export function useBarSnapshotBars({
   const _edgeProof = _edgeWait && !!key ? edgeSettled(key, { showExtended }) : null
   const _tfEdgeSeenRef = useRef(null)
   _noteTfEdge(_tfEdgeSeenRef, _isTfSwitch && !!snap && !!key ? key : null, _edgeWait, _edgeProof)
-  const _tfSwitchHold = (_isTfSwitch && !!snap && ((_edgeWait && !_edgeProof) || _lakeHold)) || _emptyHold
+  const _tfSwitchHold = (_isTfSwitch && !!snap && ((_edgeWait && !_edgeProof) || _lakeHold)) || _emptyHold || _sessHold
   tfSwitchHoldRef.current = _tfSwitchHold
   // ⛔ (review of #3063) PAST THE BOUND, STILL BEHIND AND UNANSWERED: the honest loading state (no bars: the skeleton), never
   // the gapped copy the hold was keeping off the screen

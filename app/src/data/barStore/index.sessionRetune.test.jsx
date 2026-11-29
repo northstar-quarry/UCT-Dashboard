@@ -6,7 +6,8 @@
  *   T1 a retune swaps only this subscriber's network ref (the next request asks the new session; nothing is asked now)
  *      and re-attaches the live feed in it; nothing is hydrated again and the key stays active
  *   T2 a retune to the session it already has does nothing
- *   T3 with a second subscriber on the key, the live feed is left as it is (it streams in the first one's session)
+ *   T3 the live feed streams in the session the key's subscribers need (extended when any shows the extended hours)
+ *   T6 an extended subscriber leaving re-fits it to those left (review of #3187, c)
  *   T4 the unsubscribe after a retune stops the NEW network ref and the NEW live attach, then tears the key down
  *   T5 each subscriber stops its OWN network ref (a stop no longer pops whichever ref was pushed last)
  *   I1 ON THE REAL STORE (network, persist, registry, a mocked server): after the answer lands, a session press makes
@@ -75,13 +76,27 @@ describe('a session press retunes the subscription', () => {
     expect(log).toEqual([])
   })
 
-  it('T3 a second subscriber on the key: the live feed is left alone', () => {
+  it('T3 the live feed streams in the session its subscribers need: extended when any shows the extended hours', () => {
     const { store, log } = fakes()
     store.subscribe(K, () => {}, { session: 'rth' })
     const b = store.subscribe(K, () => {}, { session: 'rth' })
     log.length = 0
     b.retune({ session: 'eth' })
-    expect(log.map((e) => e[0])).toEqual(['net+', 'net-'])
+    expect(log.map((e) => e.slice(0, 2).join(':'))).toEqual(['net+:' + K, 'net-:' + K, 'live-:rth', 'live+:eth'])
+    log.length = 0
+    store.subscribe(K, () => {}, { session: 'rth' })   // a third, regular: extended still wanted
+    expect(log.filter((e) => e[0].startsWith('live'))).toEqual([])
+  })
+
+  it('T6 (review of #3187, c) an extended subscriber leaving re-fits the live feed to those left', () => {
+    const { store, log } = fakes()
+    store.subscribe(K, () => {}, { session: 'rth' })
+    const e = store.subscribe(K, () => {}, { session: 'eth' })
+    expect(log).toContainEqual(['live+', 'eth'])
+    log.length = 0
+    e()
+    expect(log.filter((x) => x[0].startsWith('live'))).toEqual([['live-', 'eth'], ['live+', 'rth']])
+    expect(store.isActive(K)).toBe(true)
   })
 
   it('T4 the unsubscribe after a retune stops the new refs and tears the key down', () => {
@@ -104,7 +119,7 @@ describe('a session press retunes the subscription', () => {
     store.subscribe(K, () => {}, { session: 'rth' })
     log.length = 0
     a()
-    expect(log).toEqual([['net-', K, 'eth', expect.any(Number)]])
+    expect(log.filter((e) => e[0].startsWith('net'))).toEqual([['net-', K, 'eth', expect.any(Number)]])
   })
 })
 
@@ -194,3 +209,25 @@ describe('I1 a session press on the real store', () => {
     expect(String(reqA.mock.calls[reqA.mock.calls.length - 1][0])).toMatch(/session=eth/)
   })
 })
+
+describe('I2 network.answeredIn: answered in a session since it was last entered', () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(NOW) })
+  afterEach(() => { vi.useRealTimers() })
+  it('an earlier stretch in a session proves nothing after the key leaves it and comes back', async () => {
+    const req = vi.fn(async (url) => serverAnswer(url))
+    const A = realStore(req)
+    const off = A.subscribe(K, () => {}, { session: 'rth' })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(A.network.answeredIn(K, 'rth')).toBe(true)
+    expect(A.network.answeredIn(K, 'eth')).toBe(false)
+    off.retune({ session: 'eth' })
+    A.network.kick(K)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(A.network.answeredIn(K, 'eth')).toBe(true)
+    off.retune({ session: 'rth' })
+    expect(A.network.answeredIn(K, 'rth')).toBe(false)       // the 17:30 regular answer is from before the stretch
+    off.retune({ session: 'eth' })
+    expect(A.network.answeredIn(K, 'eth')).toBe(false)
+  })
+})
+

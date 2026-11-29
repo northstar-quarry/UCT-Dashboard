@@ -356,6 +356,18 @@ export function createNetwork({
     if (limitTimers.size > 500) { const [k0, t0] = limitTimers.entries().next().value; clearTimer(t0); limitTimers.delete(k0) }
   }
 
+  /** (review of #3187) A tail answer of `url`'s session (`&session=rth|eth`, intraday keys): `answeredIn` reads it. A
+   *  session newly answered wakes the answered watchers (a chart holding a session switch for it). */
+  function _noteSessionAnswered(r, url) {
+    const m = /[?&]session=(rth|eth)\b/.exec(String(url || ''))
+    if (!m || keys.get(r.key) !== r) return
+    if (!r.answeredIn) r.answeredIn = new Set()
+    if (r.answeredIn.has(m[1])) return
+    r.answeredIn.add(m[1])
+    if (!r.answered) return   // _noteAnswered, next, wakes them
+    for (const cb of [...(answerSubs.get(r.key) || [])]) { try { cb() } catch { /* ignore */ } }
+  }
+
   function _noteAnswered(r) {
     if (r.answered || keys.get(r.key) !== r) return
     r.answered = true
@@ -1113,6 +1125,7 @@ export function createNetwork({
         const gen = registry.getSnapshot(r.key).gen
         if (kind === 'tail') {
           registry.dispatch(r.key, { type: ACTION.REST_ERROR, key: r.key, gen, payload: { error: e?.warming ? 'warming' : String(e?.status || 'network') } })
+          _noteSessionAnswered(r, url)
           _noteAnswered(r)
         }
         return { error: true, retryAfterMs: e?.retryAfterMs ?? null }
@@ -1134,6 +1147,7 @@ export function createNetwork({
         limitRounds.delete(r.key)
         const was = r.filling || fillRounds.has(r.key)   // (the record may be a new one: a one-shot's is collected)
         r.filling = json?.filling === true
+        _noteSessionAnswered(r, url)
         _noteAnswered(r)
         if (r.filling && (!rec.warm || r.refs > 0)) _armFillRetry(r.key)
         else if (!r.filling) fillRounds.delete(r.key)
@@ -1261,6 +1275,9 @@ export function createNetwork({
       const r = _rec(key)
       r.refs++
       _partialPoke(key)
+      // (review of #3187) a session this key had no subscriber in is not answered until a request in it settles again:
+      // an answer from an earlier stretch in that session proves nothing about now
+      if (!r.sessions.get(session)) r.answeredIn?.delete(session)
       r.sessions.set(session, (r.sessions.get(session) || 0) + 1)
       r.priority = _best(r.priority, priority)
       r.depth = Math.max(r.depth, depth || 0)
@@ -1682,6 +1699,8 @@ export function createNetwork({
      * The chart's timeframe-switch hold keys on it (useBarSnapshotBars).
      */
     answered(key) { return !!keys.get(key)?.answered },
+    /** (review of #3187) Has a tail request of `session` ('rth' | 'eth') settled for `key` in this life? */
+    answeredIn(key, session) { return !!keys.get(key)?.answeredIn?.has(session) },
     /** (review of #2947, M1) The key's last tail answer was the server's `filling` one: a window still landing, its rows
      *  short of what it will hold. A later complete answer clears it. */
     // (N1) ...also after the key's record went (a one-shot ask's record is collected when it settles): a repeat still due
