@@ -18683,6 +18683,46 @@
     "MXC",
     "IMMP"
    ]
+  },
+  {
+   "id": "cloud/46286468224-1/COV-def-m1-arrows",
+   "at": "2026-11-29T16:55:45+00:00",
+   "source": "cloud",
+   "tickers": [
+    "EPOW",
+    "RAYA",
+    "AFCG",
+    "UAVS",
+    "NBRG",
+    "XAIR",
+    "FUND",
+    "HHS",
+    "TARA",
+    "EROK",
+    "LYNX",
+    "XYF",
+    "UPLD"
+   ]
+  },
+  {
+   "id": "cloud/46286468224-1/COV-zo-m1-arrows",
+   "at": "2026-11-29T16:55:45+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RBNE",
+    "CNXU",
+    "SONM",
+    "DAVI",
+    "TLSA",
+    "SST",
+    "RMBI",
+    "NSPR",
+    "HYPR",
+    "PEBK",
+    "ADAMK",
+    "MDAI",
+    "DGICB"
+   ]
   }
  ]
 }
