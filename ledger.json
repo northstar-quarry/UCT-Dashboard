@@ -16132,6 +16132,46 @@
     "QNRX",
     "IOTR"
    ]
+  },
+  {
+   "id": "cloud/46225687574-1/ACT-pan-D",
+   "at": "2026-11-29T04:38:41+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TGEN",
+    "PCYO",
+    "GMEX",
+    "TWAV",
+    "GDC",
+    "RGCO",
+    "CHPT",
+    "GFAI",
+    "GEF-B",
+    "INDO",
+    "WFF",
+    "FIRY",
+    "SDEV"
+   ]
+  },
+  {
+   "id": "cloud/46225687574-1/ACT-wheel-D",
+   "at": "2026-11-29T04:38:41+00:00",
+   "source": "cloud",
+   "tickers": [
+    "JBDI",
+    "IDAI",
+    "PPBT",
+    "ROMA",
+    "BLIV",
+    "ADGM",
+    "IDN",
+    "PFXNZ",
+    "SLN",
+    "IVF",
+    "SAIQ",
+    "MCHX",
+    "DRMA"
+   ]
   }
  ]
 }
