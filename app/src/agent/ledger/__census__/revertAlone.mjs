@@ -17,9 +17,7 @@ const MUTATIONS = [
   { guard: 'the busy row on the send lock', expect: 'return census / hook entries (busy)', file: UA,
     from: "    if (!text || lockRef.current) { L().busy('send', text); return }", to: '    if (!text || lockRef.current) return' },
   { guard: 'the abandon-on-unmount hook', expect: 'abandoned (row left open)', file: UA,
-    from: '    return () => { L().abandon() }
-', to: '    return () => {}
-' },
+    from: '    return () => { L().abandon() }\n', to: '    return () => {}\n' },
 ]
 
 const results = []
