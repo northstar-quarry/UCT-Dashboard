@@ -693,12 +693,11 @@ export const GROUPS = [
   // agentTerminalDataWave11.test.js). This is the 53rd of the 56 groups the server keeps (turn.MAX_GROUPS); the cap is not
   // changed here.
   { id: 'marketTables', title: 'Sector and industry weekly rank and crowding, earnings season by sector, estimate revisions by sector, IV rank leaders, IPO lockups, COT by trader type',
-    // Terminal data wave 15 (2026-11-28, gap audit N-A4 / N-A5): stock.ftdMarket / stock.oiChangeMarket / stock.relatedPeers join
-    // this words-only group by action (no group is free); their words are armed only while each is registered
-    // (capabilities/terminalDataWave15.js), so a dark server routes as before. The title is unchanged.
+    // Terminal data wave 15 (2026-11-28, gap audit N-A4 / N-A5): stock.ftdMarket / stock.oiChangeMarket / stock.relatedPeers are
+    // GUESTS of this group (no group is free): listed, word-armed and named in its title only while each is registered
+    // (setGuestAction, capabilities/terminalDataWave15.js; AUDIT of #3066), so a dark server routes and sends as before.
     domains: [], actions: ['stock.groupRank', 'stock.groupOwnership', 'stock.sectorEarnings', 'stock.estimatesBreadth', 'stock.ivRankLeaders',
-      'stock.ipoUnlock', 'stock.positionTypes',
-      'stock.ftdMarket', 'stock.oiChangeMarket', 'stock.relatedPeers'], fillLast: true, wordsOnly: true,
+      'stock.ipoUnlock', 'stock.positionTypes'], fillLast: true, wordsOnly: true,
     words: [] },
   // Terminal data wave 12 (stock.uctRating / stock.estimatesHistory / stock.consensusRating / stock.revenueSplit /
   // stock.failsToDeliver / stock.companyDeals): one stock's UCT composite rating, its estimate history, its analyst ratings
