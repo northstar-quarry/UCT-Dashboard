@@ -565,7 +565,7 @@ export function createNetwork({
       (got) => {
         if (got && got.newestUnknown && plainHeld) transient = true
         return got && Array.isArray(got.bars) && got.bars.length && _windowSeamOk(r.key, got)
-          ? { ticker: p.sym, tf: p.tf, bars: got.bars, source: 'lake' } : null
+          ? { ticker: p.sym, tf: p.tf, bars: got.bars, source: 'lake', ...(got.earliest ? { earliest: true } : {}) } : null
       },
     ).catch((e) => { if (signal?.aborted) throw e; return null })   // the caller's abort; any other failure falls back
     lake.catch(() => {})
@@ -584,7 +584,8 @@ export function createNetwork({
     // UNFLAGGED (a read >= 0.9 x asked counts as covered and is cached an hour; a cold fetch with no slot, or a failed
     // fetch thread, re-reads what is stored; nothing stored serves recent bars, an EMPTY window after the cutoff), and the
     // lake can be short too (its 2003-09 floor, the deficit passes' cap). Only a whole answer wins outright.
-    const lakeWhole = (x) => !!x && x.bars.length >= bars
+    // (a window before the series' first bar: the lake's EARLIEST bars, all it has from the first bar on, are whole)
+    const lakeWhole = (x) => !!x && (x.bars.length >= bars || x.earliest === true)
     const originWhole = (o) => !!o && o.filling !== true && Array.isArray(o.bars) && o.bars.length >= bars
     // ⭐ (measured 2026-11-28, 12 cold tickers at random dates, production) A COLD LAKE IS SLOWER THAN THE ORIGIN: the
     // index and a piece from R2 took 380-650 ms, the origin's `to=` 138-214 ms. A WARM lake (the date warm, a neighbour's

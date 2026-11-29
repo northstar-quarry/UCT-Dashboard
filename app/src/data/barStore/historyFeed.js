@@ -158,7 +158,8 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
    *   - the lake has no index or no such series for the symbol;
    *   - ⛔ THE LAKE HAS NOT REACHED THE WINDOW'S DAY (its newest bar is older than that ET day's midnight). The lake is
    *     published a session behind (a holiday or a missed daily build: more); a window it does not hold whole is the origin's;
-   *   - nothing at or before the cutoff (before the listing, or before 2003-09).
+   *   - nothing at or before the cutoff AND no bars of the series at all (a date before the series' first bar resolves
+   *     its EARLIEST bars instead, `earliest: true`: below).
    * Rejects as the source does (an error, an abort): the caller falls back on anything but an abort.
    */
   // `newest` (review of #2986, residual): also read the series' NEWEST session (`newest`: its bars), beside the window, so
@@ -179,13 +180,24 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     const newestP = newest
       ? newestSession(ls, index, through, signal).then((rows) => (rows && rows.length ? rows : UNKNOWN), () => (signal?.aborted ? null : UNKNOWN))
       : null
-    const bars = await windowRows(ls, index, want, signal, yieldTask)
-    if (!bars.length) return null
+    let bars = await windowRows(ls, index, want, signal, yieldTask)
+    // ⭐ (owner rule 2026-11-29, cloud dated A/B 46209241352: every 15m chart sent to 1/3/2006 showed "No 15m bars ... at
+    // this date" while its series holds years of them) A DATE BEFORE THE SERIES' FIRST BAR READS ITS EARLIEST BARS: the
+    // first `want` bars of the series, oldest first (`earliest`), so the chart frames them with its "showing the earliest"
+    // note, as D/W/M do. Only a series with no bars at all in the lake stays the origin's.
+    let earliest = false
+    if (!bars.length) {
+      const all = periodsFor(index, ls.series, {})
+      if (!all.length || !(all[0].first > ls.to)) return null
+      bars = await earliestRows(ls, all, want, signal, yieldTask)
+      if (!bars.length) return null
+      earliest = true
+    }
     const asOf = typeof index.splits_as_of === 'string' ? Date.parse(`${index.splits_as_of}T00:00:00Z`) / 1000 : NaN
     // (review of #2986, F-C) measured against the wall clock too: a lake whose publishing stopped stalls its newest bar
     // AND its stamp together, and through - asOf alone would never see it
     const splitsStale = Number.isFinite(asOf) && Math.max(through, now() / 1000) - asOf > LAKE_SPLITS_STALE_DAYS * 86400
-    const out = { bars, through, splitsStale }
+    const out = { bars, through, splitsStale, ...(earliest ? { earliest: true } : {}) }
     // (F-A) the newest-session read is bounded like the window's wait: no answer in time, no check (the other checks stand)
     if (newestP) {
       let t = null
@@ -238,6 +250,28 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
       rows = more.concat(rows)
     }
     return rows.length > want ? rows.slice(rows.length - want) : rows
+  }
+  /** The first `want` bars of the series (pieces `all`, oldest first), oldest first: a window before its first bar. */
+  async function earliestRows(ls, all, want, signal, yieldTask) {
+    const ok = (b) => b.o > 0 && b.h > 0 && b.l > 0 && b.c > 0
+    let rows = []
+    let i = 0
+    for (let pass = 0; pass < 8 && i < all.length && rows.length < want; pass++) {
+      const pick = []
+      let have = rows.length
+      for (; i < all.length && have < want; i++) { pick.push(all[i]); have += all[i].bars || 0 }
+      const from = rows.length ? rows[rows.length - 1].t + 1 : pick[0].first
+      const got = await source.loadBars(ls.sym, ls.tf, { from, to: pick[pick.length - 1].last, extended: ls.extended, signal, ...(yieldTask !== undefined ? { yieldTask } : {}) })
+      if (signal?.aborted) throw signal.reason ?? new DOMException('The load was aborted', 'AbortError')
+      if (!got || !got.t.length) break
+      const { t, o, h, l, c, v } = got
+      for (let k = 0; k < t.length && rows.length < want; k++) {
+        if (t[k] < from) continue
+        const b = { t: t[k], o: o[k], h: h[k], l: l[k], c: c[k], v: v[k] }
+        if (ok(b)) rows.push(b)
+      }
+    }
+    return rows
   }
   /** Does the lake hold `sym` at all (its index exists)? A 404 is "no such ticker": the typed warm's
    *  second authority when the daily pack does not know a real ticker. Never rejects. */
