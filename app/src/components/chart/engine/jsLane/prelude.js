@@ -83,6 +83,46 @@ var __ta = {
   atr: function (len) { __series("__tr", function (j) { var h = __at("high", j), l = __at("low", j), pc = __at("close", j - 1); if (h === null || l === null) return null; return pc === null ? h - l : Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)); }); return __recursive("rma", "__tr", len, 1 / len, __i); },
   crossover: function (a, b) { var a0 = __at(a, __i), b0 = __at(b, __i), a1 = __at(a, __i - 1), b1 = __at(b, __i - 1); return a0 !== null && b0 !== null && a1 !== null && b1 !== null && a0 > b0 && a1 <= b1; },
   crossunder: function (a, b) { var a0 = __at(a, __i), b0 = __at(b, __i), a1 = __at(a, __i - 1), b1 = __at(b, __i - 1); return a0 !== null && b0 !== null && a1 !== null && b1 !== null && a0 < b0 && a1 >= b1; },
+  macd: function (src, fast, slow, sig) {
+    fast = fast || 12; slow = slow || 26; sig = sig || 9;
+    var key = "__macd|" + src + "|" + fast + "|" + slow;
+    __series(key, function (j) { var f = __recursive("ema", src, fast, 2 / (fast + 1), j), s = __recursive("ema", src, slow, 2 / (slow + 1), j); return f === null || s === null ? null : f - s; });
+    var m = __num(__S[key][__i]); var sg = __recursive("ema", key, sig, 2 / (sig + 1), __i);
+    return { macd: m, signal: sg, hist: m === null || sg === null ? null : m - sg };
+  },
+  bb: function (src, len, mult) {
+    mult = mult === undefined ? 2 : mult; var b = __sma(src, len, __i); var w = __window(src, len, __i);
+    if (b === null || !w) return { basis: null, upper: null, lower: null };
+    var s = 0; for (var k = 0; k < w.length; k++) s += (w[k] - b) * (w[k] - b); var d = Math.sqrt(s / w.length) * mult;
+    return { basis: b, upper: b + d, lower: b - d };
+  },
+  stoch: function (len) {
+    var hh = __window("high", len, __i), ll = __window("low", len, __i), c0 = __at("close", __i);
+    if (!hh || !ll || c0 === null) return null; var hi = Math.max.apply(null, hh), lo = Math.min.apply(null, ll);
+    return hi === lo ? null : 100 * (c0 - lo) / (hi - lo);
+  },
+  wpr: function (len) {
+    var hh = __window("high", len, __i), ll = __window("low", len, __i), c0 = __at("close", __i);
+    if (!hh || !ll || c0 === null) return null; var hi = Math.max.apply(null, hh), lo = Math.min.apply(null, ll);
+    return hi === lo ? null : -100 * (hi - c0) / (hi - lo);
+  },
+  cci: function (len) {
+    __series("__hlc3", function (j) { return __at("hlc3", j); });
+    var w = __window("hlc3", len, __i); if (!w) return null; var m = 0; for (var k = 0; k < w.length; k++) m += w[k]; m /= w.length;
+    var dev = 0; for (var k2 = 0; k2 < w.length; k2++) dev += Math.abs(w[k2] - m); dev /= w.length;
+    return dev === 0 ? null : (w[w.length - 1] - m) / (0.015 * dev);
+  },
+  obv: function () {
+    var key = "__obv"; var a = __S[key];
+    if (!a) { a = __S[key] = []; a.__filled = -1; }
+    while (a.__filled < __i) {
+      var j = a.__filled + 1, c0 = __at("close", j), c1 = __at("close", j - 1), v0 = __at("volume", j);
+      var prev = j === 0 ? 0 : a[j - 1];
+      a[j] = j === 0 || c0 === null || c1 === null || v0 === null || prev === null ? (j === 0 ? 0 : prev) : prev + (c0 > c1 ? v0 : c0 < c1 ? -v0 : 0);
+      a.__filled = j;
+    }
+    return a[__i];
+  },
   barssince: function (name) { var a = __src(name); for (var j = __i; j >= 0; j--) { if (a[j]) return __i - j; } return null; }
 };
 // a helper's own derived series, filled for every bar up to the current one (pure in j)

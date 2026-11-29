@@ -59,7 +59,10 @@ gave `bar.set`.
 `sma(src, len)`, `ema(src, len)` (seeded by the first full SMA, as TradingView's), `rma(src, len)` (Wilder's),
 `wma(src, len)`, `sum(src, len)`, `highest(src, len)`, `lowest(src, len)`, `stdev(src, len)` (population),
 `change(src, k = 1)`, `rsi(src, len)`, `tr()`, `atr(len)`, `crossover(a, b)`, `crossunder(a, b)` (a, b are sources or
-numbers), `barssince(name)` (bars since the series `name` was last non-zero, or `null`).
+numbers), `barssince(name)` (bars since the series `name` was last non-zero, or `null`),
+`macd(src, fast = 12, slow = 26, signal = 9)` → `{macd, signal, hist}`, `bb(src, len, mult = 2)` → `{basis, upper,
+lower}` (population deviation, as TradingView's), `stoch(len)` (%K, unsmoothed), `wpr(len)` (Williams %R),
+`cci(len)` (on hlc3), `obv()`.
 
 Each returns `null` until it has enough history. A helper's answer depends only on the series' history, never on which
 bars you called it on, so it is safe inside an `if`. Anything else (VWAP, bands, pivots, a custom average) you write

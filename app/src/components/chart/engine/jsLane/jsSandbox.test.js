@@ -74,3 +74,27 @@ describe('isolation and limits', () => {
       .toThrow(ScriptLaneError)
   })
 })
+
+describe('more helpers, by hand', () => {
+  it('Bollinger, stochastic, Williams %R, OBV on the fixture', () => {
+    const r = run(`indicator({ outputs: { u: {}, l: {}, k: {}, w: {}, o: {} }, compute(bar) {
+      const b = bar.ta.bb('close', 4, 2); return { u: b.upper, l: b.lower, k: bar.ta.stoch(4), w: bar.ta.wpr(4), o: bar.ta.obv() } } })`)
+    // closes 10..13 at bar 3: mean 11.5, population sd sqrt(1.25)
+    expect(vals(r.columns.u)[3]).toBeCloseTo(11.5 + 2 * Math.sqrt(1.25), 6)
+    expect(vals(r.columns.l)[3]).toBeCloseTo(11.5 - 2 * Math.sqrt(1.25), 6)
+    // bar 3: highs 11..14, lows 9..12, close 13 -> (13 - 9) / (14 - 9) = 80; %R = -100 * (14 - 13) / 5 = -20
+    expect(vals(r.columns.k)[3]).toBe(80)
+    expect(vals(r.columns.w)[3]).toBe(-20)
+    // OBV: +1001 +1002 +1003 +1004 +1005 (bars 1..5 up), then bar 6 down -1006
+    expect(vals(r.columns.o).slice(0, 7)).toEqual([0, 1001, 2003, 3006, 4010, 5015, 4009])
+  })
+  it('MACD is the fast EMA less the slow EMA, its signal an EMA of it, its histogram the difference', () => {
+    const r = run(`indicator({ outputs: { m: {}, s: {}, h: {}, f: {}, sl: {} }, compute(bar) {
+      const x = bar.ta.macd('close', 3, 5, 2); return { m: x.macd, s: x.signal, h: x.hist, f: bar.ta.ema('close', 3), sl: bar.ta.ema('close', 5) } } })`)
+    const m = vals(r.columns.m), f = vals(r.columns.f), sl = vals(r.columns.sl), s = vals(r.columns.s), h = vals(r.columns.h)
+    for (let i = 4; i < m.length; i++) expect(m[i]).toBeCloseTo(f[i] - sl[i], 5)
+    expect(s[4]).toBe(null)
+    expect(s[5]).toBeCloseTo((m[4] + m[5]) / 2, 5)            // the signal EMA(2) seeds with the SMA of its first 2
+    expect(h[6]).toBeCloseTo(m[6] - s[6], 5)
+  })
+})
