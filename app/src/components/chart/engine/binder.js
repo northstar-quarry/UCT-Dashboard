@@ -1149,6 +1149,56 @@ export function prepKeyOf(registry, def, inst, sourceCols, { sym, tf, forming, o
   return { key, token, lane }
 }
 
+// ─── ⭐⭐ A NATIVE INDICATOR'S COLUMNS, SHARED BY EVERY BINDER (2026-11-29, the chart's boot garbage) ─────────────────────
+// Each chart layer has its own binder, and each binder kept its own memo (`computeMemo`, per instance) and its own
+// prepared answers (`preparedCols`). So the chart in front, its hidden double-buffer layer and the preparer of the next
+// rows each computed the SAME native indicator over the SAME bars array (since #3210 the layers read one bars array):
+// one Float64Array per plot per compute (a Moving Average over 16k rows is 128 KB), some 100 computes per /charts open.
+// A native's columns are now ALSO filed here, under exactly what a prepared answer is filed under (`prepKeyOf`: the lane,
+// the definition, its inputs and the identity of every source column) and the bars array itself, and any binder that
+// asks the same question of the same bars takes them. What a native reads is its bars, its inputs and its sources
+// (`computeFor`: `fn(series, inputs, ctx)`, ctx.source / ctx.sources), so the same key IS the same answer; anything
+// else (server, runtime, AST lanes; a framed or daily-read instance; another-symbol or lower-timeframe reads) is never
+// filed and computes as before.
+// ⛔ WEAKLY HELD: filed under the bars array in a WeakMap, so the columns live exactly as long as those bars (a layer's
+// own memo holds what it draws). ⛔ FROZEN: the column SET handed out is frozen (a typed array cannot be), and no binder
+// writes into a column it was handed. A different session, basis, re-cut or deeper load is a different bars array: a
+// miss. Rails: binder.sharedColumns.test.js.
+export const SHARED_COLUMNS_PER_BARS = 64
+let _sharedCols = new WeakMap()   // bars -> Map(key -> {registry, def, cols})
+const _sharedStats = { computes: 0, hits: 0, filed: 0 }
+/** Native computes and hits on the shared columns (a live object: read it, never write it). */
+export function sharedColumnStats() { return _sharedStats }
+export function __resetSharedColumnsForTests() { _sharedCols = new WeakMap(); for (const k of Object.keys(_sharedStats)) _sharedStats[k] = 0 }
+function _sharedKey(registry, def, inst, sourceCols, keyCtx) {
+  if (!def || computeLaneOf(def) !== COMPUTE_LANE.NATIVE) return null
+  const k = prepKeyOf(registry, def, inst, sourceCols, keyCtx)
+  return k ? k.key : null
+}
+/** The columns a binder filed for this very question over these very bars, or null. */
+function takeShared(registry, def, inst, bars, sourceCols, keyCtx) {
+  const key = _sharedKey(registry, def, inst, sourceCols, keyCtx)
+  if (key === null) return null
+  const byKey = _sharedCols.get(bars)
+  const e = byKey ? byKey.get(key) : null
+  if (!e || e.registry !== registry || e.def !== def) return null
+  _sharedStats.hits += 1
+  return e.cols
+}
+/** File a native's columns for every binder asking the same question of the same bars; returns what to hand out. */
+function fileShared(registry, def, inst, bars, sourceCols, keyCtx, cols) {
+  const key = _sharedKey(registry, def, inst, sourceCols, keyCtx)
+  if (key === null || !cols || typeof cols !== 'object') return cols
+  if (!Object.isFrozen(cols)) Object.freeze(cols)
+  let byKey = _sharedCols.get(bars)
+  if (!byKey) { byKey = new Map(); _sharedCols.set(bars, byKey) }
+  byKey.delete(key)
+  byKey.set(key, { registry, def, cols })
+  while (byKey.size > SHARED_COLUMNS_PER_BARS) byKey.delete(byKey.keys().next().value)
+  _sharedStats.filed += 1
+  return cols
+}
+
 /**
  * Everything `toPoints` reads for one binding, besides the bars and `adjustTime` — ONE reading, used by the
  * sync's `pointsFor` and by `prepare`, so a prepared point array is filed under exactly what the switch asks.
@@ -2685,9 +2735,13 @@ export function createBinder({ chart, LWC, scope = '' }) {
         // 16-cell Multi-Chart grid has sixteen symbols and one module.
         // ⭐⭐ NEIGHBOR FRAMES — the same compute over these very bars, done ahead in idle time (`prepare`)
         if (!frame) nfMisses += 1
-        const pre = frame || daily ? null : takePrepared(registry, def, inst, calcBars, sourceCols,
-          { sym: ctx.sym, tf: ctx.tf, forming: formingNow, otherSig, lowerSig })
+        const keyCtxNow = { sym: ctx.sym, tf: ctx.tf, forming: formingNow, otherSig, lowerSig }
+        let pre = frame || daily ? null : takePrepared(registry, def, inst, calcBars, sourceCols, keyCtxNow)
         if (pre) nfHits += 1
+        // ⭐⭐ (2026-11-29) and what another binder (the other layer, a preparer) computed for these bars (`takeShared`)
+        const sharable = nf && !frame && !daily
+        if (!pre && sharable) pre = takeShared(registry, def, inst, calcBars, sourceCols, keyCtxNow)
+        if (!pre && sharable && computeLaneOf(def) === COMPUTE_LANE.NATIVE) _sharedStats.computes += 1
         const r = pre ? { ok: true, value: pre } : attempt(() => registry.computeFor(def, calcBars, inst.inputs,
           // ⭐ MERGED 2026-09-15 AS A UNION: master's `source`/`sources` (the
           // universal-data seam) and this branch's `symbol`/`newestBarIsForming`
@@ -2765,6 +2819,7 @@ export function createBinder({ chart, LWC, scope = '' }) {
         // ⛔ HOST WORKER — and a PENDING host answer is never memoised either: its columns are the
         // pane's last picture, and the landing (`notifyColumnsLanded`) must find no memo to repaint.
         if ((Object.keys(cols).length || runtimeObjectsOf(cols)) && !halfPending && !isHostLanePending(cols)) {
+          if (sharable) cols = fileShared(registry, def, inst, calcBars, sourceCols, keyCtxNow, cols)
           computeMemo.set(inst.instanceId, { registry, def, bars: calcBars, sig, cols })
           drawnPictures.set(inst.instanceId, { registry, def, sig, pic })
         } else {
@@ -3903,6 +3958,11 @@ export function createBinder({ chart, LWC, scope = '' }) {
       const had = byInst.get(inst.instanceId)
       let answer = had && had.registry === registry && had.def === def && had.key === k.key && had.token === k.token
         ? had.cols : null
+      // ⭐⭐ (2026-11-29) what a binder (this chart's other layer, or the one in front) already computed for these bars
+      if (!answer) {
+        const shared = takeShared(registry, def, inst, bars, sourceCols, keyCtx)
+        if (shared) { answer = shared; byInst.set(inst.instanceId, { registry, def, key: k.key, token: k.token, cols: answer }) }
+      }
       if (!answer) {
         const primarySource = sourceCols ? sourceCols[Object.keys(sourceCols)[0]] : null
         // ⛔ THE SAME CALL THE SYNC MAKES (same arguments, same ctx keys), with this row's symbol, bars and
@@ -3921,7 +3981,8 @@ export function createBinder({ chart, LWC, scope = '' }) {
         // ⛔ the envelope may have been replaced while this piece waited: file under what was computed
         const k2 = prepKeyOf(registry, def, inst, sourceCols, keyCtx)
         if (!k2 || k2.key !== k.key || k2.token !== k.token) continue
-        answer = r.value
+        answer = fileShared(registry, def, inst, bars, sourceCols, keyCtx, r.value)
+        if (computeLaneOf(def) === COMPUTE_LANE.NATIVE) _sharedStats.computes += 1
         byInst.set(inst.instanceId, { registry, def, key: k.key, token: k.token, cols: answer })
         nfCount('colsPrepared')
       }
