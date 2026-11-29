@@ -19497,6 +19497,41 @@
     "SFNC",
     "RAL"
    ]
+  },
+  {
+   "id": "cloud/46303167642-1/ACT-open-m1",
+   "at": "2026-11-29T19:55:06+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TUYA",
+    "NQP",
+    "CLSK",
+    "GILD",
+    "CHRW",
+    "LPBB",
+    "ELA",
+    "ETD",
+    "PAHC",
+    "VEL",
+    "AEAQ",
+    "SEB",
+    "KNTK"
+   ],
+   "reused": [
+    "TUYA",
+    "NQP",
+    "CLSK",
+    "GILD",
+    "CHRW",
+    "LPBB",
+    "ELA",
+    "ETD",
+    "PAHC",
+    "VEL",
+    "AEAQ",
+    "SEB",
+    "KNTK"
+   ]
   }
  ]
 }
