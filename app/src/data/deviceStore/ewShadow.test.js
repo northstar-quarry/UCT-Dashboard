@@ -1,3 +1,4 @@
+// @vitest-environment node
 // The edge-window shadow week (ewShadow.js): compare the edge's seed window with the painted /api/bars answer, count,
 // and NEVER touch the chart. Pieces are cut from the Python-encoded fixture packs the Worker's own rails use
 // (edge/bars-edge-router/__fixtures__/ffseed.json), so a decode here is the decode the browser will run.
@@ -47,12 +48,21 @@ function edge({ status = 200, corrupt = false } = {}) {
 }
 
 const key = (sym, tf) => `${sym}_${tf}`
-const flush = () => new Promise((r) => setTimeout(r, 20))
+// waits until every check this test started has settled (decode is async: the inflate is a stream)
+let _live = []
+const flush = async () => {
+  for (let i = 0; i < 200; i++) {
+    if (_live.every((sh) => sh._state().inflight === 0)) break
+    await new Promise((r) => setTimeout(r, 10))
+  }
+  await new Promise((r) => setTimeout(r, 5))
+}
+const track = (sh) => { _live.push(sh); return sh }
 
 describe('ewShadow', () => {
   it('⭐ the painted answer IS the window: every fixture symbol x tf counts ok', async () => {
     const e = edge()
-    const sh = createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null })
+    const sh = track(createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null }))
     let n = 0
     for (const tf of Object.keys(FIX.expected)) {
       for (const [sym, bars] of Object.entries(FIX.expected[tf])) {
@@ -73,7 +83,7 @@ describe('ewShadow', () => {
       [(b) => { b.splice(1, 1) }, 'missing'],
     ]) {
       const e = edge()
-      const sh = createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null })
+      const sh = track(createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null }))
       const rows = bars.map((b) => ({ ...b }))
       mutate(rows)
       sh.observe(key(sym, 'D'), { bars: rows })
@@ -87,18 +97,23 @@ describe('ewShadow', () => {
   })
 
   it('an intraday answer\'s extended-hours bars are NOT extra (the window is the regular-session view)', () => {
-    // 2026-11-24 09:30 ET = 14:30Z; 08:00 ET pre-market inside the span is skipped, a missing 09:35 RTH bar is extra
-    const t0 = Date.UTC(2026, 10, 24, 14, 30) / 1000
-    const w = [{ t: t0, o: 1, h: 1, l: 1, c: 1, v: 1 }, { t: t0 + 600, o: 1, h: 1, l: 1, c: 1, v: 1 }]
-    expect(compareWindow(w, [...w, { t: t0 - 5400, o: 1, h: 1, l: 1, c: 1, v: 1 }], '5').outcome).toBe('ok')
-    expect(compareWindow(w, [...w, { t: t0 + 300, o: 1, h: 1, l: 1, c: 1, v: 1 }], '5').outcome).toBe('extra')
+    // a window from 2026-11-24 15:55 ET (20:55Z) to 2026-11-25 09:30 ET (14:30Z): the 17:00 ET after-hours bar and the
+    // 08:00 ET pre-market bar INSIDE that span are not differences; a missing 09:35-style regular bar is
+    const a = Date.UTC(2026, 10, 24, 20, 55) / 1000
+    const b = Date.UTC(2026, 10, 25, 14, 30) / 1000
+    const bar = (t) => ({ t, o: 1, h: 1, l: 1, c: 1, v: 1 })
+    const w = [bar(a), bar(b)]
+    expect(compareWindow(w, [...w, bar(Date.UTC(2026, 10, 24, 22, 0) / 1000), bar(Date.UTC(2026, 10, 25, 13, 0) / 1000)], '5').outcome).toBe('ok')
+    // a REGULAR bar inside the span the window lacks (15:55 ET, with the window starting 15:45 ET) is extra
+    const w3 = [bar(Date.UTC(2026, 10, 24, 20, 45) / 1000), bar(b)]
+    expect(compareWindow(w3, [...w3, bar(a)], '5').outcome).toBe('extra')
   })
 
   it('⛔⛔ NEVER touches the answer, and observe returns before any read', async () => {
     const e = edge()
-    const sh = createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null })
+    const sh = track(createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null }))
     const [sym, bars] = Object.entries(FIX.expected.D)[0]
-    const answer = Object.freeze({ bars: Object.freeze(bars.map((b) => Object.freeze({ ...b }))) })
+    const answer = { bars: bars.map((b) => ({ ...b })) }
     const snapshot = JSON.stringify(answer)
     expect(sh.observe(key(sym, 'D'), answer)).toBeUndefined()
     expect(e.calls.length).toBe(0)                     // nothing ran inside the dispatch
@@ -108,7 +123,7 @@ describe('ewShadow', () => {
 
   it('off: nothing is fetched', async () => {
     const e = edge()
-    const sh = createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => false, win: null })
+    const sh = track(createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => false, win: null }))
     sh.observe(key('ZZA', 'D'), { bars: FIX.expected.D.ZZA })
     await flush()
     expect(e.calls).toEqual([])
@@ -116,7 +131,7 @@ describe('ewShadow', () => {
 
   it('a delta, a window (@to=), the clock-hour 60e grid, W/M and an empty answer are never compared', async () => {
     const e = edge()
-    const sh = createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null })
+    const sh = track(createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null }))
     const bars = FIX.expected.D.ZZA
     sh.observe(key('ZZA', 'D'), { bars, delta: true })
     sh.observe('ZZA_D@to=1795700000', { bars })
@@ -128,8 +143,11 @@ describe('ewShadow', () => {
   })
 
   it('once per key per page, and at most MAX_INFLIGHT at once', async () => {
+    const once = track(createEwShadow({ fetchImpl: edge().fetchImpl, enabled: () => true, win: null }))
+    for (let i = 0; i < 3; i++) { once.observe(key('ZZA', 'D'), { bars: FIX.expected.D.ZZA }); await flush() }
+    expect(once.report().counts).toEqual({ 'D:ok': 1 })
     const e = edge()
-    const sh = createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null })
+    const sh = track(createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null }))
     for (let i = 0; i < 3; i++) sh.observe(key('ZZA', 'D'), { bars: FIX.expected.D.ZZA })
     sh.observe(key('ZZC', 'D'), { bars: FIX.expected.D.ZZC })
     sh.observe(key('ZZA', '5'), { bars: FIX.expected['5'].ZZA })     // a third at once: skipped
@@ -141,7 +159,7 @@ describe('ewShadow', () => {
   it('a symbol the pack lacks is ABSENT, a 409 REFUSED, a corrupt body an ERROR (never a crash)', async () => {
     for (const [opts, outcome, sym] of [[{}, 'absent', 'NOPE'], [{ status: 409 }, 'refused', 'ZZA'], [{ corrupt: true }, 'error', 'ZZA']]) {
       const e = edge(opts)
-      const sh = createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null })
+      const sh = track(createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null }))
       sh.observe(key(sym, 'D'), { bars: FIX.expected.D.ZZA })
       await flush()
       expect(sh.report().counts).toEqual({ [`D:${outcome}`]: 1 })
