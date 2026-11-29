@@ -247,8 +247,11 @@ def compute(ticker: str, tf: str, session, rows: list, *, delta: bool = False,
     # + the no-trade filler epoch (bars_fillers, 2026-11-29): every daily series once, so a browser holding a copy with
     # the filler days replaces it whole.
     from api.services import bars_fillers as _fill
+    # + the serve-code epoch (serve_epoch): a deploy that changes an intraday serve transform (the session calendar,
+    # the clamp, the off-grid fold) changes served rows with no stored write; it moves every intraday history_rev.
+    from api.services import serve_epoch as _se
     epoch = (_bid.history_epoch(tkr, tf) + _reb.history_epoch(tkr, tf) + _cor.history_epoch(tkr, tf)
-             + _fill.history_epoch(tf))
+             + _fill.history_epoch(tf) + (0 if str(tf).upper() in PAIR_UNSAFE_TFS else _se.EPOCH))
     out["history_rev"] = int(meta.get("history_rev") or 0) + epoch
     out.update(changed_from_fields(tf, grid, meta, epoch, derived=(src != tf)))
     # The basis the stored rows are on, read with (before) the rows like every claim here:
