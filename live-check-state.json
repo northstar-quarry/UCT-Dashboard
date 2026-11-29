@@ -1,5 +1,5 @@
 {
-  "fingerprint": "pipeline:master -> production=7 master commits not promoted yet (oldest landed 87 min ago): more than 60 min outside any hold and checks are still running|tests:nightly NEW failures=run 45066472928 found 4 NEW failures against the previous valid master run|tests:nightly full suite=no VALID master run for over 36 h (newest valid is run 45066472928)",
-  "posted_at": "2026-11-29T21:57:37.774585+00:00",
+  "fingerprint": "pipeline:master -> production=7 master commits not promoted yet (oldest landed 110 min ago): the deploy checks FAILED on eb604a3072, so nothing new goes live until a fix lands on master|tests:nightly NEW failures=run 45066472928 found 4 NEW failures against the previous valid master run|tests:nightly full suite=no VALID master run for over 36 h (newest valid is run 45066472928)",
+  "posted_at": "2026-11-29T22:20:09.588886+00:00",
   "reason": "new stuck item"
 }
