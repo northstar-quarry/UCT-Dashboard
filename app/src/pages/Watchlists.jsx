@@ -2735,7 +2735,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   }, [])
   // ⛔ (2026-11-29, rig 46319469152) a LIVE-column sort's snapshot waits for the LIST'S OWN quotes: the first quotes the page
   // gets are often other tickers' (the charts', the header's, ~0.5 s), and a snapshot taken then ranked the list on
-  // missing keys, then re-ranked it when its quotes landed (~1.2 s): every row moved. Until LIVE_SORT_HOLD_MAX_MS.
+  // missing keys, then re-ranked it when its quotes landed (~1.2 s): every row moved. It is taken once the list's own
+  // quote request has ANSWERED (`quotesLoading` false: a ticker it did not quote counts as answered), or every list
+  // ticker has a quote, or LIVE_SORT_HOLD_MAX_MS (review of #3328, F1).
   const listKeysKnown = useMemo(() => {
     const syms = (allTickers || []).filter((t) => typeof t === 'string' && !t.startsWith('$IDX:'))
     if (!syms.length) return true
@@ -2743,7 +2745,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   }, [allTickers, prices])
   useEffect(() => {
     if (sortBasis == null && colSort && prices && Object.keys(prices).length
-        && (listKeysKnown || sortHoldExpired || !isLiveSortKey(colSort.key))) {
+        && (!quotesLoading || listKeysKnown || sortHoldExpired || !isLiveSortKey(colSort.key))) {
       setSortBasis({ ...prices })
     }
   }, [prices, sortBasis, colSort, listKeysKnown, sortHoldExpired])
@@ -2756,7 +2758,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // then disappeared, waiting on keys, would be a flicker; its re-rank then is the live sort's, as before)
   const sortHoldOverRef = useRef(false)
   const sortHoldNow = !feedAnsweredEmpty && !scanMode && !sortHoldExpired && sortBasis == null && isLiveSortKey(colSort?.key)
-  if (!sortHoldNow) sortHoldOverRef.current = true
+  // (review of #3328, F2) latched only by a REAL release: a list with tickers and a sort. A first render with no lists yet
+  // (or no sort) is not a release, or the hold would never run on a cold open
+  if (!sortHoldNow && allTickers.length && colSort) sortHoldOverRef.current = true
   const sortHold = sortHoldNow && !sortHoldOverRef.current
   const colWidth = (k) => {
     if (liveResize?.key === k) return liveResize.width
