@@ -44,6 +44,7 @@
 //     and the exchange rule are the ordinary ones. Any other punctuated spelling
 //     keeps its refusal (`other-symbol:class-share`).
 
+import { FORMULA_DATA_READS } from './ast/parse.js'
 import { SYMBOL_EXCHANGE_CONFIRMED } from './ast/bind'
 import { isoDay, SERIES_GAPS_READ_NA, SERIES_UNKNOWN_BEFORE_FIRST, isoWeekDayOf, isoDayPlus, tfBucket, EVENT_BEFORE_RECORD_CODE,
   SERIES_EVENT_RECORD, BREADTH_BEFORE_RECORD_CODE } from './ast/interpret'
@@ -1417,12 +1418,33 @@ export function isPineOriginDoc(def) {
   return !!(def && def.meta && def.meta.recurrenceOrigin === PINE_ORIGIN)
 }
 
+/** ⭐⭐ E106 (2026-11-28) — THE DATA READS A FORMULA'S BUILDER VOUCHED FOR. A formula document (not a Pine translation)
+ *  whose patch gate minted a read of the formula data vocabulary (`ast/formulaDataReads.json`) carries it in
+ *  `meta.formulaDataReads` (`applyPatch.js`); only a ticker that is in the vocabulary AND in the document's own trees is
+ *  read. ⛔ An internal name typed into a formula with no such record (the Builder sheet's Pine tab saves a translation as
+ *  an ordinary formula) is still refused by name below, never fetched. */
+export const FORMULA_DATA_READS_META = 'formulaDataReads'
+export function formulaDataReadsOf(def) {
+  if (!def || isPineOriginDoc(def) || !def.meta || !Array.isArray(def.meta[FORMULA_DATA_READS_META])) return []
+  const inTree = new Set(symTickersOf(def))
+  return [...new Set(def.meta[FORMULA_DATA_READS_META].map(String))]
+    .filter((t) => Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, t) && inTree.has(t)).sort()
+}
+/** The document as the Pine lane's own decision reads it: its vouched reads, each with the venue the vocabulary names
+ *  (`@event` for a financial or corporate-events read, `USI` for a breadth read). ONE decision for both doors. */
+function vouchedDataDoc(def, reads) {
+  return { ...def, meta: { ...def.meta, recurrenceOrigin: PINE_ORIGIN,
+    otherSymbols: reads.map((t) => ({ ticker: t, spellings: [FORMULA_DATA_READS[t].venue] })) } }
+}
+
 /** ⭐ P0 — the store tickers a FORMULA document (not a Pine translation) reads.
  *  [] for a Pine document: its tickers are decided by its spellings above. */
 export function formulaOtherSymbols(def) {
   if (!def || isPineOriginDoc(def)) return []
   // ⛔ T4 E2 — the engine's internal event name is never a ticker to fetch (`resolveFormulaSymbols` refuses it)
-  return [...new Set(symTickersOf(def).filter((t) => !BARE_AMBIGUOUS.has(t) && !EVENT_TICKER.test(t)).map(storeTickerOf))].sort()
+  const vouched = new Set(formulaDataReadsOf(def))
+  return [...new Set(symTickersOf(def).filter((t) => !BARE_AMBIGUOUS.has(t) && !EVENT_TICKER.test(t) && !vouched.has(t))
+    .map(storeTickerOf))].sort()
 }
 
 /** Is a refusal row a bind that is still WAITING for its bars (the secondary
@@ -1444,7 +1466,9 @@ export function resolveFormulaSymbols(def, ctx = {}) {
   const served = []
   const refused = []
   const secondary = ctx.secondary && typeof ctx.secondary.get === 'function' ? ctx.secondary : null
+  const vouched = formulaDataReadsOf(def)
   for (const ticker of symTickersOf(def)) {
+    if (vouched.includes(ticker)) continue                  // ⭐⭐ E106: decided below, by the Pine lane's own decision
     if (ctx.framed === true) {
       refused.push({ ticker, code: OTHER_SYMBOL_REFUSAL.FRAMED, reason: `This indicator reads \`${ticker}\` `
         + "on the chart's own timeframe, and it computes on a different calculation timeframe, so its "
@@ -1482,6 +1506,12 @@ export function resolveFormulaSymbols(def, ctx = {}) {
     symbols[ticker] = bars
     served.push(ticker)
   }
+  if (vouched.length) {
+    const r = resolveOtherSymbols(vouchedDataDoc(def, vouched), ctx)
+    Object.assign(symbols, r.symbols)
+    served.push(...r.served)
+    refused.push(...r.refused)
+  }
   return { symbols, served, refused }
 }
 
@@ -1492,7 +1522,11 @@ export function resolveFormulaSymbols(def, ctx = {}) {
  *  decided (and named) by `resolveOtherSymbols`; this only saves the request. */
 export function fetchableOtherSymbols(def) {
   // ⭐ P0 — a formula document reads our store's tickers: every one is fetched.
-  if (def && !isPineOriginDoc(def)) return formulaOtherSymbols(def)
+  if (def && !isPineOriginDoc(def)) {
+    const vouched = formulaDataReadsOf(def)
+    if (!vouched.length) return formulaOtherSymbols(def)
+    return [...new Set([...formulaOtherSymbols(def), ...fetchableOtherSymbols(vouchedDataDoc(def, vouched))])].sort()
+  }
   if (!def || !def.meta || !Array.isArray(def.meta.otherSymbols)) return []
   const out = []
   for (const { ticker, spellings } of otherSymbolRequestsOf(def)) {
@@ -1550,6 +1584,10 @@ export function financialNeeded(def) {
 }
 
 function dataReadsNeeded(def, financial) {
+  if (def && !isPineOriginDoc(def)) {                       // ⭐⭐ E106: a formula's vouched reads, as the Pine lane's
+    const vouched = formulaDataReadsOf(def)
+    return vouched.length > 0 && dataReadsNeeded(vouchedDataDoc(def, vouched), financial)
+  }
   if (!def || !isPineOriginDoc(def) || !def.meta || !Array.isArray(def.meta.otherSymbols)) return false
   return otherSymbolRequestsOf(def).some(({ ticker, spellings }) => spellings.length > 0
     && spellings.every((v) => v === EVENT_VENUE) && !!financialReadOf(ticker) === financial

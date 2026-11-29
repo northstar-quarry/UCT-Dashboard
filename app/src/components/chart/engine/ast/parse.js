@@ -39,6 +39,13 @@ import { doorTick } from './doorDeadline.js'
 /** ⭐⭐ E101 INTRADAY-HTF — the intraday codes a higher-timeframe read may name above an intraday chart (30 / 60 / 120 /
  *  240 minutes). Declared here, in the grammar every reader imports (`interpret.js` re-exports it, `sentence.js` words
  *  it), so no reader holds a copy. */
+import FORMULA_DATA_READS_DOC from './formulaDataReads.json'
+/** ⭐⭐ E106 — the data a formula may read beyond price, by ticker (`formulaDataReads.json`, generated from the engine's
+ *  served lists by `engine/formulaDataReads.test.js`): `{family, field, period, venue, words, charts}`. A `sym` node
+ *  naming one of these is a DATA read, supplied and placed point in time by the host evaluator, served on `charts` only. */
+export const FORMULA_DATA_READS = Object.freeze(Object.fromEntries((FORMULA_DATA_READS_DOC.reads || [])
+  .map((r) => [r.ticker, Object.freeze({ ...r, charts: Object.freeze([...(r.charts || [])]) })])))
+
 export const INTRADAY_HTF_CODES = Object.freeze(['30', '60', '120', '240'])
 
 export { withoutGuardIds, GUARD_NAMESPACES, GUARD_ID_SOURCE } from './guardIdText.js'
