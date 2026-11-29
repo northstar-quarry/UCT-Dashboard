@@ -19087,6 +19087,36 @@
     "NEN",
     "KPLT"
    ]
+  },
+  {
+   "id": "cloud/46295529440-1/COV-def-dd-arrows",
+   "at": "2026-11-29T18:29:54+00:00",
+   "source": "cloud",
+   "tickers": [
+    "LVO",
+    "COOK",
+    "SLNG",
+    "SHIM",
+    "RKTO",
+    "WLDS",
+    "MNTS",
+    "BMMX",
+    "SEGG",
+    "DIT",
+    "IPXG",
+    "CHAR",
+    "FISN"
+   ]
+  },
+  {
+   "id": "cloud/46295529440-1/COV-def-tabs",
+   "at": "2026-11-29T18:29:54+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AARD",
+    "CRIS",
+    "ENGS"
+   ]
   }
  ]
 }
