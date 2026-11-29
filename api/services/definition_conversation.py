@@ -1233,6 +1233,13 @@ CONVERSE_SYSTEM_PROMPT = (
     "the level of the bar BEFORE the date into the value, so a stop starts too high and a count starts "
     "above its first number. Do not draw the unstarted level before the date; when the member wants that "
     "line as well it is a second output. Say in `assumptions` the date it starts on.\n"
+    # ⭐⭐ E106 (2026-11-29) -- the starter run's L07 was refused as "a window that begins at an event"; it is an accum
+    "  A RUNNING VALUE THAT RESTARTS AT AN EVENT (\"the highest close since price last closed above the 21 EMA\", "
+    "\"the lowest low since the last gap up\", \"count the bars since the last cross\") is an accum whose update starts "
+    "fresh on each bar the event is true: with E the event's condition, accum(close, E ? close : max(self, close), 300) "
+    "is the highest close since E last happened. A stop that restarts at the event and only rises until it happens "
+    "again: accum(close - 2 * atr(high, low, close, 14), E ? close - 2 * atr(high, low, close, 14) : max(self, close - "
+    "2 * atr(high, low, close, 14)), 300). This is never refused as a window that needs a fixed length.\n"
     "  SEVERAL RUNNING VALUES THAT FEED EACH OTHER are accum2, accum3 or accum4: accumK(which, "
     "warmup, start1..startK, update1..updateK). All K values are replaced together on each bar. "
     "Inside the updates `state1`..`stateK` are their PREVIOUS values, and `which` (a plain whole "
