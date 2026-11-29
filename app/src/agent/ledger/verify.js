@@ -185,6 +185,15 @@ export function verifyRow(row, host, landings) {
         if (overlaps(l.effect, m.l.effect) || patchKeys(l.patch).some(x => patchKeys(m.l.patch).includes(x))) { supersededBy = m.steps.find(s => !steps.includes(s)); break }
       }
     }
+    if (j.checked && !j.inPlace && !supersededBy) {
+      // undone in this same request ("…, then undo it"): the Undo stack is not a commitPlan, so it never lands — the later
+      // step that UNDID it supersedes it; an undo inside one whole step supersedes it by that step itself
+      const at = (row?.steps || []).findIndex(x => steps.includes(x.id))
+      const undoer = (row?.steps || []).slice(at + 1).find(x => x.outcome?.cause === 'undone')
+      const undos = (row?.census?.records?.undo || 0) + (row?.census?.records?.['undo-turn'] || 0)
+      if (undoer) supersededBy = undoer.id
+      else if (undos > 0 && steps.length) supersededBy = steps[0]
+    }
     for (const s of steps) {
       const v = per.get(s) || { step: s, checked: false, inPlace: true, onTarget: true, n: 0 }
       v.n += 1
@@ -235,6 +244,7 @@ export const isMismatch = (v) => !!v && v.checked && !v.supersededBy && (!v.inPl
  *   'verify.mismatch'      "Not in place: '<span>'"
  *   'verify.offTarget'     "Not in place: '<span>' — it changed a different chart"
  *   'verify.superseded'    "Done, then changed by step N: '<span>'"
+ *   'verify.undone'        "Done, then undone in this request: '<span>'"
  *   'verify.notSaved'      "On screen, NOT saved: '<span>'"        (never counted as done: S2)
  *   'verify.unverified'    "Done (not verified): '<span>'"
  *   null                   verified: no extra line (a clean row says nothing more)
@@ -244,7 +254,7 @@ export function templateOf(v) {
   if (v.checked && !v.supersededBy && !v.onTarget) return 'verify.offTarget'
   if (isMismatch(v)) return 'verify.mismatch'
   if (v.saved === 'no') return 'verify.notSaved'
-  if (v.supersededBy) return 'verify.superseded'
+  if (v.supersededBy) return v.supersededBy === v.step ? 'verify.undone' : 'verify.superseded'
   if (!v.checked) return 'verify.unverified'
   return null
 }

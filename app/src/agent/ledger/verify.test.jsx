@@ -112,6 +112,25 @@ describe('real-path shapes found by the shadow census (G1/G2)', () => {
     expect(vsNow().filter(isMismatch)).toEqual([])
   }, 30000)
 
+  it('"…, then undo that" in one request: step 1 is done, then undone — superseded, never a mismatch', async () => {
+    const m = mountCase('ONE', { kinds: kindsFor({}) })
+    await m.say('make it weekly and then undo that')
+    await m.p.idle()
+    expect(tfOf(m, 'c1')).toBe('D')
+    const v = vsNow().find(x => x.step === 's1')
+    expect(v).toMatchObject({ checked: true, supersededBy: expect.stringMatching(/^s\d+$/) })
+    expect(isMismatch(v)).toBe(false)
+    expect(vsNow().filter(isMismatch)).toEqual([])
+  }, 30000)
+
+  it('a style change on a chart that stored nothing before is verified (no settings → a keyed look of no keys)', async () => {
+    const m = mountCase('ONE', { kinds: kindsFor({}) })
+    m.board.state.widgets = m.board.state.widgets.map(w => ({ ...w, opts: {} }))
+    await m.say('make it a line chart')
+    await m.p.idle()
+    expect(vsNow()).toEqual([{ step: 's1', checked: true, inPlace: true, onTarget: true, saved: 'yes' }])
+  }, 30000)
+
   it('a compound step TAKEN BACK (the step after it refused) is never verified as done (refused/taken-back once PR1 maps it)', async () => {
     const m = mountCase('TWO', { kinds: kindsFor({}) })
     await m.say('Change NVDA to the 1-hour timeframe and then change it to QQQZ')

@@ -29,7 +29,7 @@ function instancesOf(cs) {
 // keyed per top-level settings key: a step's look effect is the keys IT changed (a later step re-storing the blob with other
 // keys normalised does not break it; one rewriting the same key supersedes it)
 function lookOf(stored) {
-  if (!stored || typeof stored !== 'object') return { '': json(stored ?? null) }
+  if (!stored || typeof stored !== 'object') return {}            // nothing stored: no keys (a map, never the scalar sentinel)
   const out = {}
   for (const [k, v] of Object.entries(stored)) if (!PANE_KEYS.includes(k)) out[k] = json(v)
   return out
@@ -75,7 +75,12 @@ const board = {
     const tickers = {}
     for (const [id, c] of Object.entries(charts)) tickers[String(id)] = String(c?.symbol ?? '').toUpperCase()
     const widgets = {}
-    for (const w of raw) if (w && w.id != null) widgets[String(w.id)] = json(w)
+    // a widget's place, link and own options — a chart's settings / timeframe are the CHART kind's aspects, not the board's
+    for (const w of raw) {
+      if (!w || w.id == null) continue
+      const { settings, tf, ...opts } = w.opts || {}         // eslint-disable-line no-unused-vars
+      widgets[String(w.id)] = json({ type: w.type, x: w.x, y: w.y, w: w.w, h: w.h, color: w.color ?? null, opts })
+    }
     return { chartCount: String(raw.filter(w => w?.type === 'chart').length), tickers, widgets, theme: json(snap.layoutTheme ?? null) }
   },
   refOf: () => 'board',
