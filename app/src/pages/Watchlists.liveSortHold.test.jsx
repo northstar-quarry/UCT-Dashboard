@@ -171,3 +171,17 @@ test('a list already shown is never hidden again by the hold (no flicker)', () =
   r.rerender(<Watchlists pickList="user:wl1" pickName="Momentum Plays" />)
   expect(held()).toBe(0)
 })
+
+// (review of #3329, LOW) the list's request answering WITHOUT changing the prices still ends the wait (not the 2 s cap)
+// ...and the charts' quotes already in the store when the list mounts are not its keys (no snapshot on them at mount)
+test('the request answers with no new price (prices unchanged): the snapshot is taken at once', () => {
+  vi.useFakeTimers()
+  live.prices = { MSFT: Q.MSFT, NVDA: Q.NVDA }   // already there before the list's own request answers
+  const r = render(<Watchlists pickList="user:wl1" pickName="Momentum Plays" />)
+  expect(held()).toBe(3)
+  live.loading = false                            // it answers: AAPL never quoted, nothing else changed
+  r.rerender(<Watchlists pickList="user:wl1" pickName="Momentum Plays" />)
+  act(() => { vi.advanceTimersByTime(0) })
+  expect(held()).toBe(0)
+  expect(rows().slice(0, 2)).toEqual(['MSFT', 'NVDA'])
+})
