@@ -74,6 +74,7 @@
 // `compute.ast` is not expressible without a parser, and D-A1 rules that there is
 // exactly ONE. A second comparison written here by hand would be a second
 // grammar, which is the thing that ruling exists to prevent.
+import { FORMULA_DATA_READS } from './ast/parse.js'
 import { astHash, KEY_RE } from './ast/parse'
 // ⭐ THE THIRD IMPORT, ADDED WITH THE TC2000 READER, AND IT REPLACES A DIRECT
 // `parseFormula` CALL RATHER THAN ADDING A SECOND ONE.
@@ -832,6 +833,8 @@ function validateCompute(compute, errors, inputScope, meta) {
     validateAstCompute(compute, errors, inputScope)
   } else if (compute.kind === 'runtime') {
     validateRuntimeCompute(compute, errors, meta)
+  } else if (compute.kind === 'script') {
+    validateScriptCompute(compute, errors)
   } else {
     // ⛔ THE MULTI-TREE KEYS BELONG TO THE `ast` LANE ALONE. On any other kind
     // they would be preserved by the unknown-key policy and read by nothing —
@@ -842,6 +845,19 @@ function validateCompute(compute, errors, inputScope, meta) {
         `compute.${k}: only an "ast" definition carries it — the tree is the implementation on that ` +
         `lane alone, and kind ${fmt(compute.kind)} names a compute handle, not a tree. Got ${fmt(compute[k])}.`,
       )
+    }
+  }
+}
+
+/** ⭐⭐ THE `script` LANE'S SHAPE (2026-11-29): the member's JavaScript (`compute.source`, run in the QuickJS sandbox by
+ *  `scriptColumns.js`) and the formula vocabulary reads it declares (`compute.data`, each one an id of
+ *  `ast/parse.js::FORMULA_DATA_READS`, so a script reads UCT data only point in time, through the formula lane). */
+function validateScriptCompute(compute, errors) {
+  if (!isNonEmptyString(compute.source)) errors.push(`compute.source: a script document's JavaScript, got ${fmt(compute.source)}`)
+  else if (compute.source.length > 60000) errors.push('compute.source: a script is at most 60000 characters')
+  if (compute.data !== undefined) {
+    if (!Array.isArray(compute.data) || !compute.data.every((d) => isNonEmptyString(d) && Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, d))) {
+      errors.push(`compute.data: a list of UCT data read ids (the formula vocabulary), got ${fmt(compute.data)}`)
     }
   }
 }
