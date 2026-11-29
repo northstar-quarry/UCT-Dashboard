@@ -339,8 +339,12 @@ export function verifyRow(row, host, landings) {
       ...(superseded ? { supersededBy: v.supersededBy } : {}) })
   }
   // (V3, AUDIT 11-29) a step recorded applied with NO landing of its own but with parts (its follow-ups ran its ops) is
-  // VERIFIED only if ALL its parts are verified: a part that is not in place / off target makes it a mismatch; a part with
-  // no verification (not done, nothing re-read) or not checked makes it not verified — never "verified" on some of them.
+  // VERIFIED only if ALL its parts are verified. Precedence (AUDIT 11-29 rev 2), mismatch > not verified > verified:
+  //  * ANY part that never LANDED (refused, asked, not done: no verification; or done with nothing landed: noLanding) — the
+  //    step claims done and nothing landed for that part anywhere → the noLanding mismatch (the only part or one of several);
+  //  * a part not in place / off target → a mismatch;
+  //  * a part that LANDED but could not be re-read (a kind with no reader: not checked) → not verified;
+  //  * all parts verified → verified.
   // Deepest first, so a part that is itself a parent is decided before its parent reads it
   const RANKS = { yes: 0, unknown: 1, no: 2 }
   const depth = (s) => { let d = 0; for (let p = s; p?.parent; p = row.steps.find(x => x.id === p.parent)) d += 1; return d }
@@ -348,7 +352,9 @@ export function verifyRow(row, host, landings) {
     const kids = row.steps.filter(s => s.parent === step.id)
     const vk = kids.map(k => out.find(v => v.step === k.id) || null)
     const saved = [savedOf(step), ...vk.filter(Boolean).map(v => v.saved)].reduce((w, s) => (RANKS[s] > RANKS[w] ? s : w), 'yes')
-    if (vk.some(v => v && isMismatch(v))) {
+    if (vk.some(v => !v || v.noLanding)) {
+      out.push({ step: step.id, checked: true, inPlace: false, onTarget: true, saved, noLanding: true })
+    } else if (vk.some(v => isMismatch(v))) {
       out.push({ step: step.id, checked: true, inPlace: vk.every(v => !v || !isMismatch(v) || v.inPlace), onTarget: vk.every(v => !v || v.onTarget), saved })
     } else if (vk.every(v => v && v.checked)) {
       out.push({ step: step.id, checked: true, inPlace: true, onTarget: true, saved })

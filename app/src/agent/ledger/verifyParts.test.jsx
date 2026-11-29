@@ -50,9 +50,42 @@ it('V3: ONE verified part and one unverified part: the step is NOT verified (all
   expect(vs.find(v => v.step === 's3')).toMatchObject({ checked: false })
 })
 
-it('V3: a part that was NOT done (no verification) makes the step not verified, not a pass', () => {
+// (AUDIT 11-29 rev 2) precedence, deepest first: a part that never LANDED → the noLanding mismatch > a part landed but not
+// re-read → not verified > all verified → verified
+const twoParts = (b, c) => ({ id: 'r-p3', mode: 'shadow', steps: [{ id: 's3', outcome: DONE }, { id: 's4', parent: 's3', outcome: b }, { id: 's5', parent: 's3', outcome: c }] })
+
+it('V3: the ONLY part refused (never landed) — the P6 shape — the step is the noLanding mismatch', () => {
   const vs = verifyRow(stepPlanRow(REFUSED), hostOf({}), [])
-  expect(vs.find(v => v.step === 's3')).toMatchObject({ checked: false })
+  const s3 = vs.find(v => v.step === 's3')
+  expect(s3).toMatchObject({ checked: true, inPlace: false, noLanding: true })
+  expect(isMismatch(s3)).toBe(true)
+})
+
+it('V3: one verified part + one refused part — a mismatch', () => {
+  const host = hostOf({ c1: { symbol: 'AMD', tf: 'W' } })
+  const vs = verifyRow(twoParts(DONE, REFUSED), host, [landing({ ref: 'c1', steps: ['s4'], patch: { tf: 'W' }, effect: tf('W') })])
+  expect(vs.find(v => v.step === 's4')).toMatchObject({ checked: true, inPlace: true })
+  expect(isMismatch(vs.find(v => v.step === 's3'))).toBe(true)
+})
+
+it('V3: one landed-unchecked part + one part done with nothing landed — a mismatch', () => {
+  const vs = verifyRow(twoParts(DONE, DONE), hostOf({}), [landing({ kind: 'layouts', ref: 'layouts', steps: ['s4'], effect: null })])
+  expect(vs.find(v => v.step === 's5')).toMatchObject({ noLanding: true })
+  expect(isMismatch(vs.find(v => v.step === 's3'))).toBe(true)
+})
+
+it('V3: ALL parts landed but unchecked (kinds with no reader) — not verified, never a mismatch', () => {
+  const vs = verifyRow(twoParts(DONE, DONE), hostOf({}), [landing({ kind: 'layouts', ref: 'layouts', steps: ['s4'], effect: null }), landing({ kind: 'layouts', ref: 'layouts', steps: ['s5'], effect: null })])
+  const s3 = vs.find(v => v.step === 's3')
+  expect(s3).toMatchObject({ checked: false })
+  expect(isMismatch(s3)).toBe(false)
+  expect(templateOf(s3)).toBe('verify.unverified')
+})
+
+it('V3: ALL parts verified — verified', () => {
+  const host = hostOf({ c1: { symbol: 'AMD', tf: 'W' }, c2: { symbol: 'NVDA', tf: 'M' } })
+  const vs = verifyRow(twoParts(DONE, DONE), host, [landing({ ref: 'c1', steps: ['s4'], patch: { tf: 'W' }, effect: tf('W') }), landing({ ref: 'c2', steps: ['s5'], patch: { tf: 'M' }, effect: tf('M') })])
+  expect(vs.find(v => v.step === 's3')).toEqual({ step: 's3', checked: true, inPlace: true, onTarget: true, saved: 'yes' })
 })
 
 it('V3 CONTROL: a step with no parts and nothing landed is still the noLanding mismatch', () => {
