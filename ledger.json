@@ -14735,6 +14735,36 @@
     "BNED",
     "BOC"
    ]
+  },
+  {
+   "id": "cloud/46209931961-1/COV-def-dd-arrows",
+   "at": "2026-11-29T01:10:49+00:00",
+   "source": "cloud",
+   "tickers": [
+    "LFCR",
+    "NTRB",
+    "MCHPP",
+    "WKHS",
+    "GOAI",
+    "SGA",
+    "ZOAR",
+    "WHK",
+    "SLMT",
+    "AIMD",
+    "RFL",
+    "CXDO",
+    "PN"
+   ]
+  },
+  {
+   "id": "cloud/46209931961-1/COV-def-tabs",
+   "at": "2026-11-29T01:10:49+00:00",
+   "source": "cloud",
+   "tickers": [
+    "VLN",
+    "OFS",
+    "WLCO"
+   ]
   }
  ]
 }
