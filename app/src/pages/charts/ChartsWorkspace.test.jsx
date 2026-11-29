@@ -1368,6 +1368,14 @@ test('save state: its words sit in the free space, out of the flow, so showing t
   expect(addBtn.compareDocumentPosition(dot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
+// (2026-11-29, rig 46316744763) with nothing to say, no seat exists: an empty seat's box moved with the spacer's edge
+test('save state: no words, no seat (nothing in the free space that could move)', () => {
+  tabsSetup()
+  renderWS()
+  expect(saveDot()).toBeNull()
+  expect(document.querySelector('header [class*="tbStateSeat"]')).toBeNull()
+})
+
 test('the layout tabs and the left cluster are hidden, not moved, until the layout list is known', () => {
   tabsSetup()
   mockLayouts.isLoading = true

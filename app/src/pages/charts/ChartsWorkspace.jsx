@@ -5222,11 +5222,14 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
           {/* ⭐ (2026-11-29, the toolbar jump: rig 46308953737 saw Add widget / Tools move +40 px and back on a save) the save
               state's words sit IN the free space, out of the flow (`.tbStateSeat`, absolute): showing or hiding them never
               moves a button. Owner 11-16's rule kept: words only while saving or after a failed save. */}
+          {/* (2026-11-29, rig 46316744763) the seat EXISTS only while it holds words: an empty seat's box tracked the spacer's
+              left edge and was the one thing that moved (336 px) when the hidden tabs arrived */}
           <span className={styles.tbSpacer}>
+            {saveState && saveState !== 'saved' && saveState !== 'auto' && (
             <span className={styles.tbStateSeat}>
             {/* SAVE STATE (owner 11-16): after the tabs; at rest the open tab's own dot says it (option 2). Words only while saving or after a
                 failed save, so the row never shifts at rest; the dot's tooltip says the rest. */}
-            {saveState && saveState !== 'saved' && saveState !== 'auto' && (
+            {(
               <span
                 className={`${styles.tbState}${saveState === 'dirty' ? ' ' + styles.tbStateDirty : ''}${saveState === 'failed' ? ' ' + styles.tbStateFailed : ''}`}
                 data-testid="layout-save-state"
@@ -5241,6 +5244,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
               </span>
             )}
             </span>
+            )}
           </span>
           {/* Screenshot workspace (owner 11-16): captures ONLY <main> (bodyRef) — never the site rail,
               or this top row (with its layout tabs). Capture code is loaded on the click (workspaceShot.js). */}
