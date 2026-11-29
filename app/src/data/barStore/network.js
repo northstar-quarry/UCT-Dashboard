@@ -1110,12 +1110,20 @@ export function createNetwork({
     // than the answer) is now what every staged window asks, the server's and the lake's alike.
     let want = 0
     for (const b of held.bars) { if (b.t < oldest) want++; else break }
-    // the window ends WITH the answer's oldest ET day (it carries that day's rows the answer already has, the seam): asked
-    // for as many more rows as that day holds, so the rows older than the answer come back in full
+    // the window ends WITH the answer's oldest ET day (it carries the SERVER's rows of that day, the seam): asked for as many
+    // more rows as that day holds, so the rows older than the answer come back in full.
+    // ⛔ (lane C, follow-up of #3227) THE SERVER'S DAY, NOT THE HELD COPY'S. Counted from the held entry, a copy holding only
+    // 09:30-10:29 of a day the answer carries to 12:59 asked 150 rows too few, and the oldest 150 held rows were lost. The
+    // seam day counts the larger of the answer's rows and the held rows on it (the answer's developing bar too, when it
+    // falls on that day: a window may carry it as a row).
     const seamDay = etDateOf(oldest)
-    let seamRows = 0
-    for (let i = want; i < held.bars.length && etDateOf(held.bars[i].t) === seamDay; i++) seamRows++
-    want += seamRows
+    let heldSeam = 0
+    for (let i = want; i < held.bars.length && etDateOf(held.bars[i].t) === seamDay; i++) heldSeam++
+    let answerSeam = 0
+    for (const row of json?.bars || []) { const t = row?.t ?? row?.time; if (typeof t === 'number' && etDateOf(t) === seamDay) answerSeam++ }
+    const devT = json?.developing?.t ?? json?.developing?.time
+    if (typeof devT === 'number' && etDateOf(devT) === seamDay) answerSeam++
+    want += Math.max(heldSeam, answerSeam)
     const url = historyUrl(r.key, oldest, { session: _session(r), bars: Math.min(STAGE_DEEP_MAX_BARS, Math.max(HISTORY_WINDOW_BARS, want)) })
     if (!url) return null
     return _fetchStaged(r, why, url, held, oldest, want)

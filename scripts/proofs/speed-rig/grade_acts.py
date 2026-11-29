@@ -48,11 +48,15 @@ import sys
 BAR_MS = 40
 OPEN_COLD_MS = 1000
 OPEN_WARM_MS = 300
+# ⭐ (2026-11-29) THE BOOT-GARBAGE BUDGET: MB the page allocates during one /charts open (ACT-openalloc-*, garbage
+# included). Set at the level measured on 2026-11-29 (production dd7570ee4c: cold 1,125 MB, warm 989 MB, local) and
+# ONLY EVER LOWERED as the cuts land (target under 30 MB of garbage). Over it: ALLOC_OVER.
+OPEN_ALLOC_MB = {'cold': 1300, 'warm': 1150}
 FILL_TOL_S = 4 * 86400   # the view's first bar within 4 days of the deep earliest = the earliest bars (no gap)
 RANGE_DAYS = {'3M': 91, '6M': 182, '1Y': 365, '5Y': 1826}
 FLAGS = ['INVALID', 'PROFILED', 'NO_MOVE', 'WRONG_CHART', 'WRONG_DIRECTION', 'BLANK', 'GAP', 'PILL', 'JUMP', 'VISIBLE_CHANGE',
          'LEGEND_WRONG', 'NO_PAINT', 'IND_MISSING', 'IND_PARTIAL', 'WRONG_SESSION', 'RANGE_WRONG', 'SUGGEST_MISSING',
-         'SUGGEST_STALE', 'CANVAS_MISFIT', 'ROWS_EMPTY', 'ROWS_WRONG', 'STALE_ON_RETURN', 'CLOSE_MISMATCH', 'MISSED', 'OVER_1S', 'OVER_300MS', 'OVER_40MS']
+         'SUGGEST_STALE', 'CANVAS_MISFIT', 'ROWS_EMPTY', 'ROWS_WRONG', 'STALE_ON_RETURN', 'CLOSE_MISMATCH', 'MISSED', 'OVER_1S', 'OVER_300MS', 'ALLOC_OVER', 'OVER_40MS']
 
 
 # ── helpers ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -618,10 +622,17 @@ def g_open(a: dict) -> dict:
                 flags.add('VISIBLE_CHANGE')
                 break
     lim = OPEN_COLD_MS if cold else OPEN_WARM_MS
-    if complete is None or complete > lim:
+    alloc = a.get('alloc') or None
+    if a.get('allocOnly'):
+        # a sampled open: the allocation is graded, the times are not (sampling slows the page)
+        flags = {f for f in flags if f in ('GAP',)}
+        mb = alloc.get('MB') if alloc else None
+        if mb is None or mb > OPEN_ALLOC_MB['cold' if cold else 'warm']:
+            flags.add('ALLOC_OVER')
+    elif complete is None or complete > lim:
         flags.add('OVER_1S' if cold else 'OVER_300MS')
     r = _result(a, 'open', 0.0, complete, round(frames[-1]['n'], 1) if frames else None, flags, untimed=True,
-                first=round(first['n'], 1) if first else None, nav=a.get('nav'))
+                first=round(first['n'], 1) if first else None, nav=a.get('nav'), allocMB=(alloc or {}).get('MB'))
     r['complete'] = complete   # reported in ms from navigation start, against its own bar, never the 40 ms one
     return r
 
@@ -850,6 +861,10 @@ def table(g: dict) -> str:
         worst = '; '.join(f"{w['pass']}#{w['i']} {w['sub']} {w['complete']}" for w in r['worst'][:2])
         out.append(f"| {k} | {r['actions']} | {r['failed']} | {r['p50']} | {r['p100'] if r['p100'] is not None else 'NEVER'} | {r['neverComplete']} | "
                    f"{r['settledP100']} | {r['firstP100'] if r['firstP100'] is not None else '-'} | " + ' | '.join(str(r['flags'].get(f, 0)) for f in used) + f" | {worst} |")
+    al = [r for r in g.get('results') or [] if r.get('allocMB') is not None or (r.get('kind') == 'open' and 'ALLOC_OVER' in r['flags'])]
+    if al:
+        out += ['', f"Boot garbage (MB allocated per open, budget cold {OPEN_ALLOC_MB['cold']} / warm {OPEN_ALLOC_MB['warm']}; it only goes down):"]
+        out += [f"- {r['pass']} {r['sub']}: {r.get('allocMB')} MB{' ALLOC_OVER' if 'ALLOC_OVER' in r['flags'] else ''}" for r in al]
     if g['problems']:
         out += ['', 'Problems (interaction passes):'] + [f'- {p}' for p in g['problems']]
     return '\n'.join(out)
@@ -992,6 +1007,13 @@ def self_check() -> None:
     rz2 = json.loads(json.dumps(rz))
     rz2['frames'][1]['c']['flip-chart']['pt'] = 1020
     assert 'VISIBLE_CHANGE' in grade_pass('t', [rz2])[0]['flags'], 'control: a painted mid-action view change passed'
+    # THE BOOT-GARBAGE BUDGET: a sampled open is graded on its allocated MB only (never its time), by cold / warm
+    al = {**op, 'allocOnly': True, 'alloc': {'MB': OPEN_ALLOC_MB['cold'] - 1, 's': 9}, 'frames': [fr(5000)]}
+    assert grade_pass('t', [al])[0]['flags'] == [] and grade_pass('t', [al])[0]['allocMB'] == OPEN_ALLOC_MB['cold'] - 1
+    assert 'ALLOC_OVER' in grade_pass('t', [{**al, 'alloc': {'MB': OPEN_ALLOC_MB['cold'] + 1}}])[0]['flags']
+    assert 'ALLOC_OVER' in grade_pass('t', [{**al, 'sub': 'warm 1', 'alloc': {'MB': OPEN_ALLOC_MB['warm'] + 1}}])[0]['flags']
+    assert 'ALLOC_OVER' in grade_pass('t', [{**al, 'alloc': None}])[0]['flags'], 'an open that measured nothing passed the budget'
+    assert 'OVER_1S' in grade_pass('t', [{**op, 'frames': [fr(5000)]}])[0]['flags'], 'control: an unsampled slow open is still timed'
     # POPUP: the clicked symbol's chart; another symbol's
     pp = {'i': 13, 'kind': 'popup', 'info': {'sym': 'AAA', 'keysBefore': ['flip-chart']}, 'base': fr(990), 'ev': [ev('click', 1000)],
           'frames': [{'t': 1030, 'n': 1030, 'c': {'flip-chart': fr(0)['c']['flip-chart'], 'main': fr(0)['c']['flip-chart']}, 'x': {'modal': 1, 'sym': 'AAA'}}], 'paints': []}
