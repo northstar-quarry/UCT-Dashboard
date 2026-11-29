@@ -19,7 +19,9 @@ const NAMES = ['terminal.board', 'terminal.runCommand', 'terminal.buildBoard', '
 function world(count = 4) {
   const st = { layout: normalizeLayout(setCount(defaultLayout(), count)), groups: { A: 'SPY', B: 'QQQ' }, writable: true, saves: [] }
   const host = buildTerminalPageHost({
-    read: () => ({ layout: st.layout, syms: channelSyms(st.layout, st.groups), writable: st.writable, auth: {} }),
+    read: () => ({ layout: st.layout, syms: channelSyms(st.layout, st.groups), writable: st.writable, auth: {},
+      // the shell's declared columns: those of the panel ON SCREEN (the stored board), as PanelTable declares them
+      columnsOf: (id) => DECLARED[st.layout.panels.find(p => p.id === id)?.code] || null }),
     save: (l) => { st.saves.push(serializeLayout(l)); st.layout = normalizeLayout(l); return true },
     setGroupSym: (c, s) => { st.groups = { ...st.groups, [c]: s || undefined } },
   })
@@ -33,6 +35,21 @@ const run = async (host, ops) => {
   const plan = planOps(targets(host), ops)
   if (!plan.ok) return { plan }
   return { plan, res: await commitPlan(host, plan) }
+}
+
+// AUDIT #3108 (b): what a mounted table panel declares through the shell (PanelTable): MOST's columns (MoversPanel's own)
+const MOST_COLS = [
+  { key: 'sym', label: 'Symbol', store: 'sym', sortable: true, hideable: false },
+  { key: 'last', label: 'Last ($)', store: 'last', sortable: true, hideable: true },
+  { key: 'pct', label: '% Chg', store: 'pct', sortable: true, hideable: true },
+  { key: 'volume', label: 'Volume', store: 'volume', sortable: true, hideable: true },
+  { key: 'volVsAvg', label: 'Vol × avg', store: 'volVsAvg', sortable: true, hideable: true },
+]
+const DECLARED = { MOST: MOST_COLS }
+/** the world with other codes on screen ({ 4: 'MOST' }) */
+const onBoard = (w, codes) => {
+  w.st.layout = normalizeLayout({ ...w.st.layout, panels: w.st.layout.panels.map((p, i) => (codes[i + 1] ? { ...p, code: codes[i + 1], args: [] } : p)) })
+  return w
 }
 
 describe('registration: offered on the Terminal only', () => {
@@ -86,22 +103,23 @@ describe('writes: through the host\'s one door, receipted, and undone byte for b
   })
 
   it('setPanelView: sorts and hides on the view slot, and Undo removes the view key again', async () => {
-    const { st, host } = world()
+    const { st, host } = onBoard(world(), { 4: 'MOST' })
     const before = serializeLayout(st.layout)
-    const { res } = await run(host, [{ action: 'terminal.setPanelView', target: 'terminalBoard', args: { panel: 4, sort: 'time', direction: null, hide: ['source'], show: null, reset: null } }])
+    const { res } = await run(host, [{ action: 'terminal.setPanelView', target: 'terminalBoard', args: { panel: 4, sort: 'pct', direction: null, hide: ['volume'], show: null, reset: null } }])
     expect(res.ok).toBe(true)
-    expect(st.layout.panels[3].view).toEqual({ sort: { key: 'time', dir: 'desc' }, cols: { hidden: ['source'] } })
+    expect(st.layout.panels[3].view).toEqual({ sort: { key: 'pct', dir: 'desc' }, cols: { hidden: ['volume'] } })
     await undoEntry(host, res.undo)
     expect(serializeLayout(st.layout)).toBe(before)
   })
 
   it('two steps of one plan stack on each other, and one Undo takes both back', async () => {
-    const { st, host } = world()
+    const { st, host } = onBoard(world(), { 4: 'MOST' })
     const before = serializeLayout(st.layout)
     const { res } = await run(host, [
-      { action: 'terminal.runCommand', target: 'terminalBoard', args: { command: 'MOST', panel: 1 } },
-      { action: 'terminal.setPanelView', target: 'terminalBoard', args: { panel: 1, sort: 'change', direction: 'asc', hide: null, show: null, reset: null } }])
-    expect(st.layout.panels[0]).toMatchObject({ code: 'MOST', view: { sort: { key: 'change', dir: 'asc' } } })
+      { action: 'terminal.runCommand', target: 'terminalBoard', args: { command: 'NVDA GEX', panel: 2 } },
+      { action: 'terminal.setPanelView', target: 'terminalBoard', args: { panel: 4, sort: 'pct', direction: 'asc', hide: null, show: null, reset: null } }])
+    expect(st.layout.panels[1]).toMatchObject({ code: 'GEX' })
+    expect(st.layout.panels[3]).toMatchObject({ code: 'MOST', view: { sort: { key: 'pct', dir: 'asc' } } })
     await undoEntry(host, res.undo)
     expect(serializeLayout(st.layout)).toBe(before)
   })
@@ -181,6 +199,32 @@ describe('the query and routing', () => {
     const full = manifestFor({ surface: 'terminal', createIndicator: true })
     const r = routeManifest(full, 'make it a 6 panel board with nvda gex', { enabled: true, names, limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: MANIFEST_CONTRACT.routingThreshold })
     expect(r.manifest.map(c => c.name)).toEqual(expect.arrayContaining(NAMES))
+  })
+})
+
+describe('AUDIT #3108 (b): column keys are the target panel\'s DECLARED columns, never a regex guess', () => {
+  const view = (args) => ({ action: 'terminal.setPanelView', target: 'terminalBoard', args: { panel: 4, sort: null, direction: null, hide: null, show: null, reset: null, ...args } })
+  it('an unknown key is refused with the panel\'s real column names; nothing is written', async () => {
+    const { st, host } = onBoard(world(), { 4: 'MOST' })
+    const { plan } = await run(host, [view({ sort: 'change' })])
+    expect(plan.ok).toBe(false)
+    expect(plan.refusals[0].reason).toMatch(/“change” is not a column panel 4 \(MOST\) can sort by\. It sorts by: Symbol \(sym\), Last \(\$\) \(last\), % Chg \(pct\)/)
+    const hidden = await run(host, [view({ hide: ['vol'] })])
+    expect(hidden.plan.refusals[0].reason).toMatch(/“vol” is not a column panel 4 \(MOST\) can hide/)
+    expect(st.saves).toEqual([])
+  })
+  it('a panel with no table (CN, company news) is refused: the key the old check let through is never stored', async () => {
+    const { st, host } = world()
+    const { plan } = await run(host, [view({ sort: 'time', hide: ['source'] })])
+    expect(plan.ok).toBe(false)
+    expect(plan.refusals[0].reason).toBe('Panel 4 (CN) shows no table whose sort or columns I can change.')
+    expect(st.saves).toEqual([])
+  })
+  it('the board entry names each table panel\'s columns for the model, and none for a panel without a table', () => {
+    const { host } = onBoard(world(), { 4: 'MOST' })
+    const s = getTargetKind('terminalBoard').read(host, 'terminalBoard')
+    expect(s.panels[3].columns.map(c => c.key)).toEqual(['sym', 'last', 'pct', 'volume', 'volVsAvg'])
+    expect(s.panels[1].columns).toBeUndefined()
   })
 })
 

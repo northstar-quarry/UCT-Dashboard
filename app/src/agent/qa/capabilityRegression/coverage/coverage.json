@@ -46,7 +46,7 @@
     "applicable": 299
    },
    "phrasings": {
-    "covered": 238,
+    "covered": 239,
     "applicable": 299
    }
   }
@@ -14158,31 +14158,37 @@
     "permission": true,
     "undo": true,
     "multiStep": false,
-    "phrasings": false
+    "phrasings": true
    },
-   "phrasings": 2,
+   "phrasings": 4,
    "evidence": {
     "nl": [
      "terminal.setPanelView: \"sort panel 4 by time\"",
-     "terminal.setPanelView: \"in panel 4 sort by the time column\""
+     "terminal.setPanelView: \"in panel 4 sort by the time column\"",
+     "terminal.setPanelView.table: \"sort panel 4 by % change\"",
+     "terminal.setPanelView.table: \"in panel 4 sort by the percent change column\""
     ],
     "routing": [
      "terminal.setPanelView: \"sort panel 4 by time\"",
-     "terminal.setPanelView: \"in panel 4 sort by the time column\""
+     "terminal.setPanelView: \"in panel 4 sort by the time column\"",
+     "terminal.setPanelView.table: \"sort panel 4 by % change\"",
+     "terminal.setPanelView.table: \"in panel 4 sort by the percent change column\""
     ],
     "args": [
-     "corpus terminal.setPanelView"
+     "corpus terminal.setPanelView",
+     "corpus terminal.setPanelView.table"
     ],
     "execution": [
-     "terminal.setPanelView (c)"
+     "terminal.setPanelView (c)",
+     "terminal.setPanelView.table (c)"
     ],
     "receipt": [
-     "terminal.setPanelView (c)"
+     "terminal.setPanelView.table (c)"
     ],
     "refusal": [],
     "permission": [],
     "undo": [
-     "terminal.setPanelView: undo restores"
+     "terminal.setPanelView.table: undo restores"
     ],
     "multiStep": [],
     "phrasings": []

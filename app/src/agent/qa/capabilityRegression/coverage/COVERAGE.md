@@ -16,7 +16,7 @@ Catalog: **299** capabilities (every server-gated kind on; 271 with production's
 | permission | 291 / 299 |
 | undo | 86 / 146 |
 | multiStep | 43 / 299 |
-| phrasings | 238 / 299 |
+| phrasings | 239 / 299 |
 
 ## Known gaps (10)
 
@@ -298,7 +298,7 @@ Catalog: **299** capabilities (every server-gated kind on; 271 with production's
 | terminal.board | workspace | local | none | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | ✓ | · | ✗ | ✗ |
 | terminal.buildBoard | workspace | confirm | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ |
 | terminal.runCommand | workspace | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |
-| terminal.setPanelView | workspace | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✗ |
+| terminal.setPanelView | workspace | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |
 | uctIntelligence.set | uctIntelligence | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |
 | volume.setState | charts | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |
 | volumeProfile.set | volumeProfile | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |

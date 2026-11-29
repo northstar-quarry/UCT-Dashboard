@@ -190,9 +190,25 @@ export function planBoard(layout, syms, { count = null, arrangement = null, pane
   return { ok: true, layout: { ...next, focus: Math.min(layout.focus, next.count - 1) }, groups, lines }
 }
 
+// ── AUDIT #3108 (b): a sort or a column is checked against the columns the panel's table DECLARES (PanelTable, through the
+// shell's `columnsOf`), never guessed. `liveColumns(live, panel)` → `[{ key, label, store, sortable, hideable }]` while that
+// panel's table is on screen, `[]` when the panel draws no such table, or `{ pending: true }` when the plan being worked out
+// changed what the panel shows (its table is not open yet). An unknown key, or a panel with no table, is refused with the
+// panel's real column names.
+// a key the stored view keeps (boardModel.normalizeView's own rule: a key outside it is dropped from the stored board)
+const VIEW_KEY_RE = /^[A-Za-z][A-Za-z0-9_.-]{0,39}$/
+const colText = (c) => (c.label && c.label !== c.key ? `${c.label} (${c.key})` : c.key)
+const listCols = (cols) => cols.map(colText).join(', ')
+export function liveColumns(live, panel) {
+  const on = live?.layout?.panels?.find((x) => x.id === panel.id)
+  if (!on || on.code !== panel.code || JSON.stringify(on.args || []) !== JSON.stringify(panel.args || [])) return { pending: true }
+  try { return (typeof live.columnsOf === 'function' && live.columnsOf(panel.id)) || [] } catch { return [] }
+}
+
 const keyOk = (k) => typeof k === 'string' && /^[A-Za-z0-9_.:-]{1,40}$/.test(k)
 /** Pure: one panel's view (sort / hidden columns / back to its defaults). → { ok, layout, line } | { ok: false, error } */
-export function planView(layout, { panel = null, sort = null, direction = null, hide = null, show = null, reset = false } = {}) {
+// `live` (AUDIT #3108 (b)): the host's state now: the board on screen and the shell's `columnsOf`
+export function planView(layout, { panel = null, sort = null, direction = null, hide = null, show = null, reset = false } = {}, { live = null } = {}) {
   const n = panel == null ? Math.min(layout.focus, layout.count - 1) + 1 : panel
   if (!Number.isInteger(n) || n < 1 || n > layout.count) return { ok: false, error: `This board shows ${layout.count} panel${layout.count === 1 ? '' : 's'}: say a panel from 1 to ${layout.count}.` }
   // AUDIT #3108 (a): no panel named on a board of several → ask which, never the focused one in silence
@@ -203,24 +219,55 @@ export function planView(layout, { panel = null, sort = null, direction = null, 
     if (!p.view) return { ok: true, layout, line: null }
     return { ok: true, layout: setPanelView(layout, p.id, undefined), line: `Put panel ${n} (${p.code}) back to its default sort and columns` }
   }
+  const wantsSort = sort != null && !!plain(sort)
+  const hides = Array.isArray(hide) ? hide : []
+  const shows = Array.isArray(show) ? show : []
+  if (!wantsSort && direction != null) return { ok: false, error: 'Which column should it sort by?' }
+  if (!wantsSort && !hides.length && !shows.length) return { ok: false, error: 'Say how the panel should change: a column to sort by, columns to hide or show, or back to its defaults.' }
+  const got = liveColumns(live, p)
+  if (got && got.pending) return { ok: false, error: `Panel ${n} shows ${p.code} only once this change is made, so I can't see its columns yet: ask me to sort it once it is open.` }
+  const cols = Array.isArray(got) ? got.filter((c) => c && typeof c.key === 'string') : []
+  if (!cols.length) return { ok: false, error: `Panel ${n} (${p.code}) shows no table whose sort or columns I can change.` }
+  // the declared column `name` names: its key or stored key, or its label in any case
+  const findCol = (name) => {
+    const w = plain(name)
+    const lw = w.toLowerCase()
+    return (keyOk(w) && (cols.find((c) => c.key === w) || cols.find((c) => c.store === w)))
+      || cols.find((c) => String(c.label || '').toLowerCase() === lw) || cols.find((c) => c.key.toLowerCase() === lw) || null
+  }
   const view = { ...cur }
   const said = []
-  if (sort != null && plain(sort)) {
-    if (!keyOk(plain(sort))) return { ok: false, error: `“${sort}” is not a column name I can sort by.` }
+  if (wantsSort) {
+    const c = findCol(sort)
+    const sortable = cols.filter((x) => x.sortable && VIEW_KEY_RE.test(x.key))
+    if (!c || !c.sortable || !VIEW_KEY_RE.test(c.key)) {
+      return { ok: false, error: `“${plain(sort)}” is not a column panel ${n} (${p.code}) can sort by. ${sortable.length ? `It sorts by: ${listCols(sortable)}.` : 'It has no column I can sort by.'}` }
+    }
     const dir = direction == null ? 'desc' : direction
     if (!SORT_DIRS.includes(dir)) return { ok: false, error: 'Sort up (asc) or down (desc).' }
-    view.sort = { key: plain(sort), dir }
-    said.push(`sorted by ${plain(sort)} ${dir === 'asc' ? 'low to high' : 'high to low'}`)
-  } else if (direction != null) return { ok: false, error: 'Which column should it sort by?' }
-  const hidden = new Set(cur.cols?.hidden || [])
-  for (const k of Array.isArray(hide) ? hide : []) { if (!keyOk(k)) return { ok: false, error: `“${k}” is not a column name.` }; hidden.add(k) }
-  for (const k of Array.isArray(show) ? show : []) { if (!keyOk(k)) return { ok: false, error: `“${k}” is not a column name.` }; hidden.delete(k) }
-  if ((hide && hide.length) || (show && show.length)) {
-    view.cols = { hidden: [...hidden] }
-    if (hide?.length) said.push(`hid ${hide.join(', ')}`)
-    if (show?.length) said.push(`showed ${show.join(', ')}`)
+    view.sort = { key: c.key, dir }
+    said.push(`sorted by ${c.label || c.key} ${dir === 'asc' ? 'low to high' : 'high to low'}`)
   }
-  if (!said.length) return { ok: false, error: 'Say how the panel should change: a column to sort by, columns to hide or show, or back to its defaults.' }
+  const hidden = new Set(cur.cols?.hidden || [])
+  const hideable = cols.filter((x) => x.hideable && VIEW_KEY_RE.test(x.store || x.key))
+  const names = { hid: [], showed: [] }
+  for (const [list, add, word] of [[hides, true, 'hid'], [shows, false, 'showed']]) {
+    for (const k of list) {
+      const c = findCol(k)
+      const store = c ? (c.store || c.key) : null
+      if (!c || !c.hideable || !VIEW_KEY_RE.test(store)) {
+        return { ok: false, error: `“${plain(k)}” is not a column panel ${n} (${p.code}) can ${add ? 'hide' : 'show'}. ${hideable.length ? `Its columns: ${listCols(hideable)}.` : 'It has no column I can hide or show.'}` }
+      }
+      if (add) hidden.add(store)
+      else hidden.delete(store)
+      names[word].push(c.label || c.key)
+    }
+  }
+  if (hides.length || shows.length) {
+    view.cols = { hidden: [...hidden] }
+    if (names.hid.length) said.push(`hid ${names.hid.join(', ')}`)
+    if (names.showed.length) said.push(`showed ${names.showed.join(', ')}`)
+  }
   const next = setPanelView(layout, p.id, view)
   return { ok: true, layout: next, line: `Panel ${n} (${p.code}): ${said.join('; ')}` }
 }
@@ -230,7 +277,9 @@ export function buildTerminalPageHost({ read, save, setGroupSym, location, navig
   const now = () => {
     const v = read() || {}
     const layout = v.layout ? normalizeLayout(v.layout) : null
-    return { layout, syms: v.syms || {}, writable: v.writable === true, auth: v.auth || null }
+    return { layout, syms: v.syms || {}, writable: v.writable === true, auth: v.auth || null,
+      // AUDIT #3108 (b): the columns each on-screen panel's table declares (TerminalShell's per-panel registry)
+      columnsOf: typeof v.columnsOf === 'function' ? v.columnsOf : null }
   }
   return {
     surface: TERMINAL_SURFACE,
@@ -239,9 +288,16 @@ export function buildTerminalPageHost({ read, save, setGroupSym, location, navig
     terminalBoard: {
       /** null while the board has not loaded */
       snapshot() {
-        const { layout, syms, writable } = now()
+        const live = now()
+        const { layout, syms, writable } = live
         if (!layout) return null
-        return { ...boardSnapshot(layout, syms), serial: serializeLayout(layout), groups: compatSyms(syms), writable, shapes: boardShapes() }
+        const snap = boardSnapshot(layout, syms)
+        // AUDIT #3108 (b): each panel's declared table columns (what setPanelView may name), when it draws one
+        const panels = snap.panels.map((p) => {
+          const c = liveColumns(live, layout.panels[p.panel - 1])
+          return Array.isArray(c) && c.length ? { ...p, columns: c.map((x) => ({ key: x.key, label: x.label || x.key, sortable: !!x.sortable, hideable: !!x.hideable })) } : p
+        })
+        return { ...snap, panels, serial: serializeLayout(layout), groups: compatSyms(syms), writable, shapes: boardShapes() }
       },
       // the pure planners over a STATE (a serial + groups), so several steps of one plan stack
       planner: {
@@ -266,7 +322,7 @@ export function buildTerminalPageHost({ read, save, setGroupSym, location, navig
           const { layout } = now()
           const base = serial ? normalizeLayout(JSON.parse(serial)) : layout
           if (!base) return { ok: false, error: 'The Terminal board has not loaded yet.' }
-          const r = planView(base, args)
+          const r = planView(base, args, { live: now() })
           return r.ok ? { ...r, serial: serializeLayout(r.layout), groups: {} } : r
         },
       },
@@ -285,7 +341,7 @@ export function buildTerminalPageHost({ read, save, setGroupSym, location, navig
 
 const here = () => { try { return window.location.pathname } catch { return null } }
 
-/** TerminalShell's one line: `useTerminalAgentHost({ layout, syms, save, setGroupSym, writable, auth, off })`. */
+/** TerminalShell's one line: `useTerminalAgentHost({ layout, syms, save, setGroupSym, writable, auth, off, columnsOf })`. */
 export function useTerminalAgentHost(values) {
   const app = useAgentApp()
   const [made] = useState(() => {

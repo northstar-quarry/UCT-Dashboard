@@ -283,6 +283,9 @@ export function Panel({
   // `(panelId) => view`: the panel's view as the board holds it NOW (two hooks in one panel write
   // from it, so neither writes over the other's change).
   onViewGet = null,
+  // AUDIT #3108 (b): `(panelId, token, columns | null)`: the table this panel draws declares its columns (PanelTable), so
+  // the UCT Agent's sort / hidden columns are checked against them. null (a pop-out) declares nothing.
+  onColumns = null,
   // The new shell (boards in tabs): `{ editing }` draws the one-line header and shows the layout
   // controls only while "Edit board" is on. null (the default) is today's header, untouched.
   tabsHeader = null,
@@ -358,8 +361,10 @@ export function Panel({
   const panelId = panel.id
   const writeView = useCallback((v) => onView?.(panelId, v), [onView, panelId])
   const readView = useCallback(() => onViewGet?.(panelId), [onViewGet, panelId])
-  const viewApi = useMemo(() => ({ view: panel.view || null, setView: onView ? writeView : null, get: onViewGet ? readView : null }),
-    [panel.view, onView, writeView, onViewGet, readView])
+  const declareColumns = useCallback((token, cols) => onColumns?.(panelId, token, cols), [onColumns, panelId])
+  const viewApi = useMemo(() => ({ view: panel.view || null, setView: onView ? writeView : null, get: onViewGet ? readView : null,
+    ...(onColumns ? { declare: declareColumns } : {}) }),
+  [panel.view, onView, writeView, onViewGet, readView, onColumns, declareColumns])
   // On a phone the switcher is an ARIA tablist whose tabs `aria-controls` this section, so it
   // is that tab's tabpanel (a11y audit 2026-10-06); elsewhere it is a labelled region.
   return (
@@ -596,7 +601,21 @@ export default function TerminalShell() {
   // The UCT Agent on the Terminal (gap audit N-A1): the page host it reads and writes the board through, the layout
   // hook's own `save` and `setGroupSym`. Registers nothing outside an AgentProvider, for a member the Agent is not open
   // to, or in a pop-out window; read-only while the stored board is unreadable or newer (never written over).
-  useTerminalAgentHost({ layout, syms, save, setGroupSym, auth, off: !!popoutToken,
+  // AUDIT #3108 (b): each mounted panel's declared table columns, by panel id (its table declares them: PanelTable), read
+  // by the Agent's setPanelView so a sort or column it writes is one the panel really has.
+  const panelColumnsRef = useRef(new Map())
+  const onPanelColumns = useCallback((panelId, token, cols) => {
+    const per = new Map(panelColumnsRef.current.get(panelId) || [])
+    if (cols) per.set(token, cols)
+    else per.delete(token)
+    if (per.size) panelColumnsRef.current.set(panelId, per)
+    else panelColumnsRef.current.delete(panelId)
+  }, [])
+  const columnsOf = useCallback((panelId) => {
+    const per = panelColumnsRef.current.get(panelId)
+    return per ? [...per.values()].flat() : null
+  }, [])
+  useTerminalAgentHost({ layout, syms, save, setGroupSym, auth, off: !!popoutToken, columnsOf,
     writable: !loading && layoutStatus !== 'unreadable' && layoutStatus !== 'newer' })
   // The Boards menu's "open now" marks and its save field follow the selected tab.
   const onTabCurrent = useCallback(({ board, starter }) => { setCurrentBoard(board); setCurrentStarter(starter) }, [])
@@ -2172,6 +2191,7 @@ export default function TerminalShell() {
                 tabsHeader={tabsOn ? { editing: boardEditing } : null}
                 onView={onPanelView}
                 onViewGet={onPanelViewGet}
+                onColumns={onPanelColumns}
               />
           ))}
           {arranged && count > 1 && (

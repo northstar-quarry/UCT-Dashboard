@@ -66,17 +66,55 @@ describe('planBoard', () => {
   })
 })
 
+// what a table panel declares through the shell (PanelTable's usePanelTable / usePanelColumns): MOST's own columns
+const MOST_COLS = [
+  { key: 'sym', label: 'Symbol', store: 'sym', sortable: true, hideable: false },
+  { key: 'last', label: 'Last ($)', store: 'last', sortable: true, hideable: true },
+  { key: 'pct', label: '% Chg', store: 'pct', sortable: true, hideable: true },
+  { key: 'volume', label: 'Volume', store: 'volume', sortable: true, hideable: true },
+]
+const withMost = () => { const l = four(); return { ...l, panels: l.panels.map((p, i) => (i === 1 ? { ...p, code: 'MOST', args: [] } : p)) } }
+// the host's live state as the shell gives it: the board on screen and the columns its table panels declare
+const liveOn = (layout, byCode) => ({ live: { layout, columnsOf: (id) => byCode[layout.panels.find(p => p.id === id)?.code] || null } })
+
 describe('planView', () => {
-  it('sort, hide and show; reset removes the view key so the panel stores what it stored before', () => {
-    const r = planView(four(), { panel: 2, sort: 'change', direction: 'asc', hide: ['vol'] })
-    expect(r.layout.panels[1].view).toEqual({ sort: { key: 'change', dir: 'asc' }, cols: { hidden: ['vol'] } })
+  it('sort, hide and show by the panel\'s DECLARED columns (key or label); reset removes the view key again', () => {
+    const r = planView(withMost(), { panel: 2, sort: '% chg', direction: 'asc', hide: ['volume'] }, liveOn(withMost(), { MOST: MOST_COLS }))
+    expect(r.ok).toBe(true)
+    expect(r.layout.panels[1].view).toEqual({ sort: { key: 'pct', dir: 'asc' }, cols: { hidden: ['volume'] } })
+    expect(r.line).toBe('Panel 2 (MOST): sorted by % Chg low to high; hid Volume')
     const back = planView(r.layout, { panel: 2, reset: true })
     expect('view' in back.layout.panels[1]).toBe(false)
-    expect(serializeLayout(back.layout)).toBe(serializeLayout(four()))
+    expect(serializeLayout(back.layout)).toBe(serializeLayout(withMost()))
   })
-  it('refuses nothing to change and a bad key', () => {
-    expect(planView(four(), { panel: 1 }).ok).toBe(false)
-    expect(planView(four(), { panel: 1, sort: 'a b c' }).ok).toBe(false)
+  it('refuses nothing to change', () => {
+    expect(planView(four(), { panel: 1 }, liveOn(four(), {})).ok).toBe(false)
+  })
+})
+
+describe('AUDIT #3108 (b): planView checks keys against the target panel\'s declared columns', () => {
+  const opts = (l) => liveOn(l, { MOST: MOST_COLS })
+  it('an unknown sort key is refused, naming the panel\'s real columns; nothing changes', () => {
+    const r = planView(withMost(), { panel: 2, sort: 'change' }, opts(withMost()))
+    expect(r.ok).toBe(false)
+    expect(r.error).toMatch(/“change” is not a column panel 2 \(MOST\) can sort by/)
+    expect(r.error).toMatch(/Symbol \(sym\), Last \(\$\) \(last\), % Chg \(pct\), Volume \(volume\)/)
+  })
+  it('an unknown or required column to hide / show is refused with the real names', () => {
+    expect(planView(withMost(), { panel: 2, hide: ['vol'] }, opts(withMost())).error).toMatch(/“vol” is not a column panel 2 \(MOST\) can hide\. Its columns: Last/)
+    expect(planView(withMost(), { panel: 2, hide: ['sym'] }, opts(withMost())).error).toMatch(/“sym” is not a column panel 2 \(MOST\) can hide/)
+    expect(planView(withMost(), { panel: 2, show: ['nope'] }, opts(withMost())).error).toMatch(/can show/)
+  })
+  it('a panel that draws no table is refused (the key the old regex let through: time on CN)', () => {
+    const r = planView(four(), { panel: 4, sort: 'time', hide: ['source'] }, opts(four()))
+    expect(r.ok).toBe(false)
+    expect(r.error).toBe('Panel 4 (CN) shows no table whose sort or columns I can change.')
+    // and with no columns source at all, nothing is written either
+    expect(planView(four(), { panel: 4, sort: 'time' }).ok).toBe(false)
+  })
+  it('a panel this plan just changed is not guessed: its table is not open yet', () => {
+    const r = planView(withMost(), { panel: 2, sort: 'pct' }, { live: { layout: four(), columnsOf: () => MOST_COLS } })
+    expect(r.error).toMatch(/only once this change is made/)
   })
 })
 
@@ -84,7 +122,8 @@ describe('the page host: one door, byte for byte', () => {
   function world(start = four()) {
     const st = { layout: start, groups: { ...SYMS }, saves: 0, writable: true }
     const host = buildTerminalPageHost({
-      read: () => ({ layout: st.layout, syms: channelSyms(st.layout, st.groups), writable: st.writable, auth: {} }),
+      read: () => ({ layout: st.layout, syms: channelSyms(st.layout, st.groups), writable: st.writable, auth: {},
+        columnsOf: (id) => (st.layout.panels.find(p => p.id === id)?.code === 'MOST' ? MOST_COLS : null) }),
       save: (l) => { st.saves += 1; st.layout = normalizeLayout(l); return true },
       setGroupSym: (c, s) => { st.groups = { ...st.groups, [c]: s || null } },
     })
@@ -100,6 +139,17 @@ describe('the page host: one door, byte for byte', () => {
     expect(host.terminalBoard.apply(before.serial, { A: 'SPY' })).toBe(true)
     expect(host.terminalBoard.snapshot().serial).toBe(before.serial)
     expect(st.groups.A).toBe('SPY')
+  })
+  it('(b) the host reads the shell\'s declared columns for the panel ON SCREEN, and says them in the snapshot', () => {
+    const { host } = world(withMost())
+    expect(host.terminalBoard.planner.view(null, {}, { panel: 2, sort: 'pct' })).toMatchObject({ ok: true })
+    expect(host.terminalBoard.planner.view(null, {}, { panel: 2, sort: 'bogus' }).error).toMatch(/It sorts by: Symbol \(sym\)/)
+    expect(host.terminalBoard.planner.view(null, {}, { panel: 4, sort: 'time' }).error).toMatch(/shows no table/)
+    expect(host.terminalBoard.snapshot().panels[1].columns.map(c => c.key)).toEqual(['sym', 'last', 'pct', 'volume'])
+    expect('columns' in host.terminalBoard.snapshot().panels[3]).toBe(false)
+    // a plan step that put MOST in panel 1 first: its table is not open, so its columns are not guessed
+    const step = host.terminalBoard.planner.command(null, {}, 'MOST', 1)
+    expect(host.terminalBoard.planner.view(step.serial, step.groups, { panel: 1, sort: 'pct' }).error).toMatch(/only once this change is made/)
   })
   it('never writes while the stored board is read-only', () => {
     const { st, host } = world()

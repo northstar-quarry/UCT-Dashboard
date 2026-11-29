@@ -106,7 +106,10 @@ export function registerTerminalBoardCapabilities() {
       return [{
         ref: refFor('terminalBoard', REF), label: 'The UCT Terminal board (open a code in a panel, build a board, sort a panel)',
         count: s.count, arrangement: s.arrangement?.label, focusedPanel: s.focus,
-        panels: (s.panels || []).map(p => ({ panel: p.panel, command: p.command, ...(p.view ? { view: p.view } : {}) })),
+        // AUDIT #3108 (b): a panel whose table declares its columns names them (`key` or `key (Label)`): the only keys
+        // terminal.setPanelView takes; a panel with no `columns` draws no table, so it cannot be sorted
+        panels: (s.panels || []).map(p => ({ panel: p.panel, command: p.command, ...(p.view ? { view: p.view } : {}),
+          ...(p.columns?.length ? { columns: p.columns.map(c => (c.label && c.label !== c.key ? `${c.key} (${c.label})` : c.key)) } : {}) })),
         shapes: (s.shapes || []).map(x => `${x.count}: ${x.arrangements.map(a => a.label).join(' / ')}`),
         ...(s.writable ? {} : { readOnly: true }),
       }]
