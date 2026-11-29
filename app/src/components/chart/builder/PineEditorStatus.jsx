@@ -32,7 +32,7 @@ import { drawingLossOf, LOST_DRAWINGS_HEADLINE, PENDING_REASON_LINES, CHECKING_I
 // ⛔ NAMED, STATIC imports: an engine function renamed under this file fails the BUILD, by name.
 import { subscribeRuntimeLists, runtimeConsultPendingOf, runtimePendingReasonOf } from '../engine/runtimeKill'
 import { useIsTouch } from '../../../hooks/useBreakpoint'
-// ⭐⭐ G10 (pillar 5) — a script that runs nowhere yet carries the "Not yet" verdict, naming this panel's blocker.
+// ⭐⭐ G10 (pillar 5): a script that runs nowhere yet carries the "Not yet" verdict, naming this panel's blocker.
 import ProofBadges from '../proof/ProofBadges'
 import styles from './PineEditorStatus.module.css'
 
