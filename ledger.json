@@ -14943,6 +14943,335 @@
     "CISO",
     "PLAG"
    ]
+  },
+  {
+   "id": "cloud/46215464324-1/ACT-pan-D",
+   "at": "2026-11-29T02:22:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "INLX",
+    "MBINN",
+    "AAME",
+    "IRIX",
+    "PRLD",
+    "SERA",
+    "ECOR",
+    "NEUP",
+    "EVAX",
+    "HLP",
+    "PROF",
+    "SAIH",
+    "AREC"
+   ]
+  },
+  {
+   "id": "cloud/46215464324-1/ACT-pan-15",
+   "at": "2026-11-29T02:22:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MNTK",
+    "SMWB",
+    "NCPL",
+    "AGNCL",
+    "SKYD",
+    "ICCC",
+    "YSWY",
+    "YHC",
+    "ACB",
+    "NKTX",
+    "ONCH",
+    "TAOX",
+    "DETX"
+   ]
+  },
+  {
+   "id": "cloud/46215464324-1/ACT-wheel-D",
+   "at": "2026-11-29T02:22:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FFAI",
+    "FBGL",
+    "VVVV",
+    "ASPS",
+    "SMTK",
+    "SNTI",
+    "METCI",
+    "WTF",
+    "FTCI",
+    "SMJF",
+    "IMCC",
+    "TISI",
+    "ECBK"
+   ]
+  },
+  {
+   "id": "cloud/46215464324-1/ACT-wheel-5",
+   "at": "2026-11-29T02:22:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "JZ",
+    "MRKR",
+    "CGEN",
+    "KRKR",
+    "MPU",
+    "EFSI",
+    "WHWK",
+    "OMH",
+    "KSCP",
+    "ANGH",
+    "CRVO",
+    "CLAR",
+    "XE"
+   ]
+  },
+  {
+   "id": "cloud/46215464324-1/ACT-hover-D",
+   "at": "2026-11-29T02:22:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FUSE",
+    "NMP",
+    "WYY",
+    "FWAC",
+    "GLND",
+    "PRZO",
+    "TDAC",
+    "AQMS",
+    "SVCO",
+    "PPLI",
+    "REFR",
+    "PLRX",
+    "LCU"
+   ]
+  },
+  {
+   "id": "cloud/46215464324-1/ACT-ind-D",
+   "at": "2026-11-29T02:22:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SHOT",
+    "INAC",
+    "SAGU",
+    "PGAC",
+    "GDHG",
+    "YRD",
+    "SKYQ",
+    "LICN",
+    "KRSA",
+    "FCBM",
+    "NKSH",
+    "BZFD",
+    "JG"
+   ]
+  },
+  {
+   "id": "cloud/46215464324-1/ACT-ext-5",
+   "at": "2026-11-29T02:22:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ITOC",
+    "BTMD",
+    "BRBI",
+    "AUXX",
+    "NDRA",
+    "FTHA",
+    "EEIQ",
+    "ICMB",
+    "OXSQH",
+    "CURR",
+    "FXAC",
+    "SILO",
+    "NXGL"
+   ]
+  },
+  {
+   "id": "cloud/46215464324-1/ACT-range-D",
+   "at": "2026-11-29T02:22:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NRSN",
+    "FDBC",
+    "LSF",
+    "MTNB",
+    "BLZE",
+    "MI",
+    "HYFM",
+    "GDEV",
+    "DBCA",
+    "FBDT",
+    "OXLCZ",
+    "CHSN",
+    "FDGX"
+   ]
+  },
+  {
+   "id": "cloud/46215464324-1/ACT-search-D",
+   "at": "2026-11-29T02:22:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "JYD",
+    "FTHM",
+    "LIQT",
+    "CHR",
+    "ACET",
+    "CULP",
+    "FHTX",
+    "FOFO",
+    "EXFY",
+    "TC",
+    "BDSX",
+    "PDEX",
+    "GRRR",
+    "ORKT",
+    "FORR",
+    "SYNX"
+   ]
+  },
+  {
+   "id": "cloud/46215464324-1/ACT-wlswitch-D",
+   "at": "2026-11-29T02:22:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SPWH",
+    "ALPS",
+    "SUIG",
+    "FUSB",
+    "CGTL",
+    "FTRA",
+    "MDRR",
+    "CCEL",
+    "PMI",
+    "HTOO",
+    "SJT",
+    "DDC",
+    "ADAMI",
+    "LRE",
+    "SCNI",
+    "BIII",
+    "EMIS",
+    "BSBK",
+    "YSG"
+   ]
+  },
+  {
+   "id": "cloud/46215464324-1/ACT-layout-D",
+   "at": "2026-11-29T02:22:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PHIO",
+    "XWEL",
+    "JILL",
+    "TBI",
+    "DMC",
+    "JFIN",
+    "XGN",
+    "ACU",
+    "DTI",
+    "ACTU",
+    "ROC",
+    "GBR",
+    "VTGN"
+   ]
+  },
+  {
+   "id": "cloud/46215464324-1/ACT-resize-D",
+   "at": "2026-11-29T02:22:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AGMH",
+    "MTAK",
+    "AEMD",
+    "ADIG",
+    "ILLU",
+    "TEAD",
+    "NSRX",
+    "FULTP",
+    "SPPL",
+    "MINE",
+    "VELO",
+    "NTIP",
+    "PULM"
+   ]
+  },
+  {
+   "id": "cloud/46215464324-1/ACT-bg-D5",
+   "at": "2026-11-29T02:22:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NORD",
+    "TRVG",
+    "MGNX",
+    "PLG",
+    "HUCK",
+    "GANX",
+    "LAKE",
+    "PRTS",
+    "FRSX",
+    "PC",
+    "CRE",
+    "HURA",
+    "GDTC"
+   ]
+  },
+  {
+   "id": "cloud/46215464324-1/ACT-open-m1",
+   "at": "2026-11-29T02:22:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "JMSB",
+    "RAND",
+    "WXM",
+    "GSRF",
+    "MRBK",
+    "YI",
+    "PROV",
+    "MRDN",
+    "ASBH",
+    "FCUV",
+    "LYCA",
+    "VSXY",
+    "RGP"
+   ]
+  },
+  {
+   "id": "cloud/46215464324-1/ACT-popup",
+   "at": "2026-11-29T02:22:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "APVO",
+    "PESI",
+    "BKYI",
+    "CPHC",
+    "TULP",
+    "CNTN",
+    "IFRX",
+    "UK",
+    "WNW",
+    "TCX",
+    "SUNS",
+    "TONX",
+    "ALZN"
+   ]
+  },
+  {
+   "id": "cloud/46215464324-1/ACT-live-m5h1",
+   "at": "2026-11-29T02:22:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TGE",
+    "ZJYL",
+    "BLRK",
+    "AESP",
+    "AGLT",
+    "YICC",
+    "ELAB",
+    "RKDA",
+    "CTSO",
+    "BCCQ",
+    "MLCIL",
+    "QTEX",
+    "GSHR"
+   ]
   }
  ]
 }
