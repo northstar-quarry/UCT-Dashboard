@@ -20680,6 +20680,56 @@
     "EPAM",
     "JPM"
    ]
+  },
+  {
+   "id": "cloud/46325123446-1/COV-def-dd-arrows",
+   "at": "2026-11-29T23:46:42+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MT",
+    "TFII",
+    "AMSC",
+    "BBW",
+    "OFG",
+    "SHEL",
+    "TXN",
+    "BGC",
+    "PRU",
+    "EXR",
+    "AG",
+    "WWW",
+    "GTX"
+   ],
+   "reused": [
+    "MT",
+    "TFII",
+    "AMSC",
+    "BBW",
+    "OFG",
+    "SHEL",
+    "TXN",
+    "BGC",
+    "PRU",
+    "EXR",
+    "AG",
+    "WWW",
+    "GTX"
+   ]
+  },
+  {
+   "id": "cloud/46325123446-1/COV-def-tabs",
+   "at": "2026-11-29T23:46:42+00:00",
+   "source": "cloud",
+   "tickers": [
+    "EXE",
+    "SUNB",
+    "CARR"
+   ],
+   "reused": [
+    "EXE",
+    "SUNB",
+    "CARR"
+   ]
   }
  ]
 }
