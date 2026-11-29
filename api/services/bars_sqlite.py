@@ -460,6 +460,27 @@ _VERIFIED_UPSERT_SQL = (
 #: STARTS at or before the current value (a contiguous proof), to its instant minus the
 #: seal lag (`record_sealed`). A series with no value yet trusts the rows below the
 #: window: they are the repair's own "already-final history" (`_DELTA_HEAL_WINDOW_SECONDS`).
+# ⭐ THE CONTRACT STAMP (api/services/contract_stamp.py, 2026-11-29): every function here that changes what
+# `series_meta` serves tells it which series (`_stamp`), or that every series may have changed (`_stamp_all`). Both are
+# a set insert that never raises and never does I/O; off (a flag check) unless CONTRACT_STAMP_ENABLED=1.
+# tests/test_contract_stamp.py reads this module: a new writer of series_meta / store_meta / the pending proofs that
+# does not call one of them fails there.
+def _stamp(keys) -> None:
+    try:
+        from api.services import contract_stamp as _cs
+        _cs.note(keys)
+    except Exception:                                    # noqa: BLE001 - the stamp owes the writer nothing
+        pass
+
+
+def _stamp_all() -> None:
+    try:
+        from api.services import contract_stamp as _cs
+        _cs.note_all()
+    except Exception:                                    # noqa: BLE001
+        pass
+
+
 #: store_meta keys: wholesale-change floors (see `bump_store_floor`).
 REV_FLOOR_KEY = "rev_floor_ms"
 PROOF_FLOOR_KEY = "proof_floor_s"
@@ -583,6 +604,7 @@ def bump_series_revs(c: sqlite3.Connection, keys, *, deleted: bool = False,
             c.executemany(sql, params)
     if deleted:
         _drop_pending_verified(keys)
+    _stamp(keys)
 
 
 def _differs(old: tuple, new: tuple) -> bool:
@@ -771,6 +793,7 @@ _pending_floors: dict = {}
 def _persist_floors_now(vals: dict) -> None:
     """Write the floors to store_meta at once (max-merge), on a short-lived connection of its own."""
     _roles.leader_only("store floor write")
+    _stamp_all()
     c = sqlite3.connect(_DB_PATH, timeout=5)
     try:
         c.executemany("INSERT INTO store_meta(k, v) VALUES (?, ?) "
@@ -788,6 +811,7 @@ def bump_store_floor(reason: str = "", deleted_from: int | None = None, persist:
     `deleted_from` = the oldest key a bulk DELETE removed (every series may now have a
     hole from there): no series is sealed again until a repair / fill reaches back to it."""
     _roles.leader_only("store floor bump")
+    _stamp_all()                                         # every series' served rev moves (the next stamp is a full)
     now_ms, now_s = float(_now_ms()), time.time()
     with _floor_lock:
         _mem_floors[REV_FLOOR_KEY] = max(_mem_floors[REV_FLOOR_KEY], now_ms)
@@ -832,6 +856,7 @@ _meta_flush_stats = {"flushes": 0, "rows": 0, "lock_ms_max": 0.0, "lock_ms_total
 
 
 def _drop_pending_verified(keys) -> None:
+    _stamp(keys)
     with _pending_lock:
         for k in keys:
             _pending_verified.pop(k, None)
@@ -850,6 +875,7 @@ def _queue_seal_op(key, op: tuple) -> None:
             lst.clear()
             return
         lst.append(op)
+    _stamp([key])
     _ensure_meta_flusher()
 
 
@@ -930,6 +956,7 @@ def record_verified(ticker: str, tf: str, checked_at: float) -> None:
         prev = _pending_verified.get(key)
         if prev is None or checked_at > prev:
             _pending_verified[key] = float(checked_at)
+    _stamp([key])
     _ensure_meta_flusher()
 
 
@@ -947,6 +974,9 @@ def flush_meta() -> int:
         pfloor = _mem_floors[PROOF_FLOOR_KEY]
     if not batch and not floors and not seals:
         return 0
+    _stamp(list(batch) + list(seals))
+    if floors:
+        _stamp_all()
     seal_params = sum(len(v) for v in seals.values())
 
     def _write(c):
@@ -1010,6 +1040,7 @@ def _persist_seals(c: sqlite3.Connection, seals: dict) -> None:
     under the caller's write transaction — the rule exists once, in Python)."""
     rev_floor, store_pfloor = _store_floors(c)
     glob = _store_unsealed(c)
+    _stamp(list(seals))
     for (t, tf), ops in seals.items():
         row = c.execute("SELECT sealed_through, sealed_checked_at, unsealed_from, covered_at, "
                         "proof_floor FROM series_meta WHERE ticker=? AND tf=?", (t, tf)).fetchone()
@@ -1669,6 +1700,7 @@ def apply_split_basis(ticker: str, plans: dict) -> dict:
                             first = c.execute("SELECT MIN(ts) FROM ohlcv WHERE ticker=? AND tf=?",
                                               (tkr, tf)).fetchone()[0]
                             stamp = _ab.bind_stamp(p["adj_events"], hrev, first)
+                        _stamp([(tkr, tf)])
                         try:
                             c.execute(_ADJ_STAMP_SQL, (tkr, tf, stamp))
                         except sqlite3.OperationalError as e:
@@ -1769,6 +1801,7 @@ def undo_split_basis(ticker: str, tf: str, healed_at_ms: int | None = None) -> d
             if restored:
                 bump_series_revs(c, [(tkr, tf)], history=True)
             c.execute(_ADJ_STAMP_SQL, (tkr, tf, None))
+            _stamp([(tkr, tf)])
             c.execute("UPDATE split_heal_undo_log SET reverted_at_ms=?, restored=?, skipped=? "
                       "WHERE ticker=? AND tf=? AND healed_at_ms=?",
                       (_now_ms(), restored, total - restored, tkr, tf, int(healed_at_ms)))
