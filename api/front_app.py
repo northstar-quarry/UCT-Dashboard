@@ -122,6 +122,9 @@ def hold_max() -> int:
 #: chunked or bigger body is sent once, as before. Measured: 1-3 member writes per web deploy failed fast here
 #: (POST /api/j2 saves, DELETE /api/watchlists, POST /api/auth sign-in) while reads were held.
 REPLAY_BODY_MAX = 1 << 20
+#: ...and at most this much across ALL in-flight buffered writes (review of #3188): a write that would take the total
+#: past it is streamed once, without the replay, exactly as before this change.
+REPLAY_BUFFER_TOTAL_MAX = 64 << 20
 WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
 
 
@@ -317,6 +320,7 @@ def create_app(dist: str | None = None, upstream: str | None = None,
         for _default in ("accept", "accept-encoding", "user-agent"):
             app.state.client.headers.pop(_default, None)
         app.state.held = 0
+        app.state.buffered_bytes = 0
         logger.info("[front] serving %s, passing the rest to %s", dist, app.state.upstream)
         try:
             yield
@@ -386,10 +390,19 @@ def create_app(dist: str | None = None, upstream: str | None = None,
         # A write that may be replayed is BUFFERED (bounded), so a second attempt sends the same bytes; it is only
         # ever replayed after a connect failure, when the first attempt sent nothing.
         replay_body: bytes | None = None
-        if hold_seconds() > 0 and may_replay_write(request.method, scope["path"], _known_length(request.headers)):
-            replay_body = await request.body()
+        reserved = 0                                   # this write's share of REPLAY_BUFFER_TOTAL_MAX, released below
+        length = _known_length(request.headers)
+        if (hold_seconds() > 0 and may_replay_write(request.method, scope["path"], length)
+                and app_state.buffered_bytes + length <= REPLAY_BUFFER_TOTAL_MAX):
+            reserved = length
+            app_state.buffered_bytes += reserved
+            try:
+                replay_body = await request.body()
+            except BaseException:
+                app_state.buffered_bytes -= reserved
+                raise
             if len(replay_body) > REPLAY_BODY_MAX:
-                replay_body = None                     # cannot happen with a truthful length; never replay then
+                app_state.buffered_bytes -= reserved   # cannot happen with a truthful length; never replay then
                 return Response("request too large to forward", status_code=413, media_type="text/plain")
         try:
             while True:
@@ -431,6 +444,9 @@ def create_app(dist: str | None = None, upstream: str | None = None,
         finally:
             if hold_until is not None:
                 app_state.held -= 1
+            if reserved:
+                app_state.buffered_bytes -= reserved   # the body has been sent (or the request ended)
+                reserved = 0
         waited_ms = (time.perf_counter() - started) * 1000
         if hold_until is not None:
             logger.info("[front] %s %s held %.0f ms until web answered", request.method,
