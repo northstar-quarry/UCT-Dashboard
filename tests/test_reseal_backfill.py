@@ -178,3 +178,20 @@ def test_nothing_starts_it_but_the_route():
     src = (root / "bars_api_main.py").read_text(encoding="utf-8")
     i = src.index('@app.post("/internal/reseal-backfill/start")')
     assert "Depends(require_bars_service)" in src[i:i + 300]
+
+
+def test_a_derived_tf_with_a_row_no_base_produces_keeps_its_seal(rbenv):
+    from api.services import bars_fetch
+    sq, vendor = rbenv
+    rows = _two_days(sq, vendor)
+    gap = (_ts(11, 0, day=D2), _ts(11, 15, day=D2))
+    sq.put_bars("SPY", "15", bars_fetch._resample_derived("15", rows))   # the 15m holds the 11:00 bucket
+    c = sq._conn()
+    c.execute("DELETE FROM ohlcv WHERE ticker='SPY' AND tf='5' AND ts>=? AND ts<?", gap)
+    c.commit()
+    vendor["rows"][("SPY", "5")] = [dict(b) for b in rows if not gap[0] <= b["t"] < gap[1]]
+    _seal(sq, "SPY", "5", STALE)
+    _seal(sq, "SPY", "15", STALE)
+    out = rb.run(NOW)
+    assert out["sealed"] == 1 and out["derived_sealed"] == 0
+    assert _sealed(sq, "SPY", "5") == END and _sealed(sq, "SPY", "15") == STALE

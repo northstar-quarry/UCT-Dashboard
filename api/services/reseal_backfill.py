@@ -189,9 +189,9 @@ def _one(sym: str, tf: str, cur: float, end: float) -> dict:
     if diff:
         bars_sqlite.put_bars(sym, tf, diff, checked_at=checked_at)
     out["replaced"] = len(diff)
-    held = []
+    clean = []
     if tf == "5":
-        out["derived"], held = bls._settle_rederive(sym, lo, hi, checked_at)
+        out["derived"], _held, clean = bls._settle_rederive(sym, lo, hi, checked_at)
     if lacks:
         out["status"], out["note"] = "stream-only", f"{lacks} stored row(s) the vendor lacks: not sealed"
         return out
@@ -200,7 +200,7 @@ def _one(sym: str, tf: str, cur: float, end: float) -> dict:
     now_sealed = bars_sqlite.series_meta(sym, tf).get("sealed_through")
     out["status"] = "sealed" if now_sealed is not None and float(now_sealed) > cur else "current"
     from api.services import bars_fetch
-    for tf_ in held:                          # a derived series: its own seal, the same contiguity rule
+    for tf_ in clean:     # a derived series whose rows are all the base's: its own seal, the same contiguity rule
         dcur = bars_sqlite.series_meta(sym, tf_).get("sealed_through")
         if dcur is None:
             continue
