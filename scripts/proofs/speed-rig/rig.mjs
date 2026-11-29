@@ -177,7 +177,10 @@ const TRACE_FLIPS = new Set(arg('trace', '').split(',').filter(Boolean).map(Numb
 // (2026-11-27) no 'disabled-by-default-devtools.timeline.stack': it doubles the key task it is meant to measure
 const TRACE_CATS = ['devtools.timeline', 'disabled-by-default-devtools.timeline',
   'disabled-by-default-devtools.timeline.frame', 'toplevel', 'v8.execute', 'blink.user_timing', 'latencyInfo', 'input',
-  'loading', 'disabled-by-default-v8.cpu_profiler', 'blink', 'cc', 'gpu', 'scheduler', 'renderer.scheduler']
+  'loading', 'disabled-by-default-v8.cpu_profiler', 'blink', 'cc', 'gpu', 'scheduler', 'renderer.scheduler',
+  // --trace-invalidation=1 (2026-11-29): Chromium's style and layout INVALIDATION tracking (which element was restyled or
+  // relaid, and why: the attribute, class or selector), for naming what a switch's commit restyles; off by default (size)
+  ...(arg('trace-invalidation', '') === '1' ? ['disabled-by-default-devtools.timeline.invalidationTracking'] : [])]
 const UPDOWN = arg('pattern', 'down') // down | downup (down N then back up N: revisits) | typed | jump
 // --pattern=tf (lane C, 2026-11-28, goal A4): on --tf-syms fresh rows in turn (the first selected at start, then the next
 // row clicked, untimed), click EVERY timeframe of --tf-seq on the chart's own toolbar (custom 45m / 2h / 4h included: the

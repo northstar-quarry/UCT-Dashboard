@@ -618,10 +618,13 @@ def test_F1_r1_peek_exchange_reads_memory_then_disk_and_nothing_else(monkeypatch
     monkeypatch.setattr(tm, "_mem", tm.TTLCache())  # a fresh memory layer, nothing leaks
     tm._mem.set("tmeta_ZZMEM", {"exchange": "NASDAQ"}, ttl=60)
     assert tm.peek_exchange("zzmem") == "NASDAQ"
-    (tmp_path / "ZZDISK.json").write_text(json.dumps({"name": "x", "exchange": "NYSE Arca"}), encoding="utf-8")
+    # A CURRENT-format disk row: `_disk_get` serves only rows of `_DISK_VERSION` (2026-11-28, b327058963:
+    # an unversioned row is Yahoo-first and is rebuilt), so an unversioned fixture would read as cold.
+    v = tm._DISK_VERSION
+    (tmp_path / "ZZDISK.json").write_text(json.dumps({"name": "x", "exchange": "NYSE Arca", "_v": v}), encoding="utf-8")
     assert tm.peek_exchange("ZZDISK") == "NYSE Arca"
     assert tm.peek_exchange("ZZCOLD") is None
-    (tmp_path / "ZZNOEX.json").write_text(json.dumps({"name": "x", "exchange": None}), encoding="utf-8")
+    (tmp_path / "ZZNOEX.json").write_text(json.dumps({"name": "x", "exchange": None, "_v": v}), encoding="utf-8")
     assert tm.peek_exchange("ZZNOEX") is None
     assert tm.peek_exchange("") is None
 

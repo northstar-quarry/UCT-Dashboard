@@ -115,7 +115,7 @@ ACT_PASSES = [
     ("search-D", ["--tf=D", "--pattern=search"], 13, 3, False),
     ("wlswitch-D", ["--tf=D", "--pattern=wlswitch"], 13, 6, False),
     ("layout-D", ["--tf=D", "--pattern=layout"], 13, 0, False),
-    ("resize-D", ["--tf=D", "--pattern=resize", "--act-n=5"], 13, 0, False),
+    ("resize-D", ["--tf=D", "--pattern=resize", "--act-n=5", "--act-fit=1"], 13, 0, False),
     ("bg-D5", ["--tf=D", "--tf2=5", "--pattern=bg", "--bg-ms=30000,180000"], 13, 0, True),
     ("open-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=open", "--open-reloads=2"], 13, 0, False),
     ("popup", ["--tf=D", "--pattern=popup", "--act-n=4"], 13, 0, False),
@@ -247,10 +247,16 @@ def build(args, led: dict) -> tuple[dict, dict]:
         cp = getattr(args, "cpu_profile", "") or ""
         # (2026-11-28, the interactions lane) `trace:i,j`: a Chromium TRACE of those actions instead of a profile, on the
         # interaction passes only (interactions.mjs --act-trace: input + latencyInfo + scheduler; the action is untimed)
+        # `trace+inv:i,j` (2026-11-29): the same trace with Chromium's invalidation tracking (rig.mjs --trace-invalidation=1)
+        inv = cp.startswith("trace+inv:")
+        if inv:
+            cp = "trace:" + cp[len("trace+inv:"):]
         if cp.startswith("trace:"):
             if p["name"].startswith("ACT-"):
                 extra += [f"--act-trace={cp[6:]}"]
             else:
+                if inv:
+                    extra += ["--trace-invalidation=1"]
                 # (2026-11-29) a COV pass: rig.mjs --trace=i,j, a Chromium trace of those switches (devtools timeline:
                 # style, layout, paint, raster), saved beside the record as <name>.flip<i>.trace.json
                 extra += [f"--trace={cp[6:]}"]
@@ -268,7 +274,7 @@ def build(args, led: dict) -> tuple[dict, dict]:
 
 # at most this many profiled switches per pass: each profile is 1-4 MB (100 us samples for 1.5 s)
 CPU_PROFILE_MAX = 6
-CPU_PROFILE_RE = re.compile(r"(trace:)?\d{1,2}(,\d{1,2}){0," + str(CPU_PROFILE_MAX - 1) + r"}")
+CPU_PROFILE_RE = re.compile(r"(trace(\+inv)?:)?\d{1,2}(,\d{1,2}){0," + str(CPU_PROFILE_MAX - 1) + r"}")
 
 
 def self_check() -> None:
@@ -285,6 +291,11 @@ def self_check() -> None:
     ptr, _ = build(Tr, json.loads(json.dumps(led0)))
     assert "--trace=3,4,5" in ptr["passes"]["COV-zo-m1-arrows"]["args"], ptr["passes"]["COV-zo-m1-arrows"]["args"]
     assert not any(a.startswith("--cpuprofile") for a in ptr["passes"]["COV-zo-m1-arrows"]["args"])
+    assert "--trace-invalidation=1" not in ptr["passes"]["COV-zo-m1-arrows"]["args"]
+    Tr.cpu_profile = "trace+inv:3,4,5"
+    pti, _ = build(Tr, json.loads(json.dumps(led0)))
+    assert {"--trace=3,4,5", "--trace-invalidation=1"} <= set(pti["passes"]["COV-zo-m1-arrows"]["args"]), pti["passes"]["COV-zo-m1-arrows"]["args"]
+    assert CPU_PROFILE_RE.fullmatch("trace+inv:3,4,5")
 
     class C:
         sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days, cpu_profile = "cp", "^COV-def-dd-typed$", 0, "browser", 1, 8, False, None, "3,4,5"
