@@ -16172,6 +16172,36 @@
     "MCHX",
     "DRMA"
    ]
+  },
+  {
+   "id": "cloud/46228513539-1/COV-def-dd-arrows",
+   "at": "2026-11-29T05:17:57+00:00",
+   "source": "cloud",
+   "tickers": [
+    "OBTC",
+    "AVAT",
+    "ALMU",
+    "SMSI",
+    "LUCY",
+    "SOAR",
+    "TRLV",
+    "SLE",
+    "OWLT",
+    "NCEL",
+    "BRCC",
+    "STKH",
+    "PAL"
+   ]
+  },
+  {
+   "id": "cloud/46228513539-1/COV-def-tabs",
+   "at": "2026-11-29T05:17:57+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CMTL",
+    "CGTX",
+    "XFLH"
+   ]
   }
  ]
 }
