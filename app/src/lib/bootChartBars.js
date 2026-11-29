@@ -92,8 +92,12 @@ export function firstBoardAsks(prefs, max = BOOT_CHART_BARS_MAX) {
 function pathNow() {
   try { return typeof location !== 'undefined' ? location.pathname : '' } catch { return '' }
 }
-const defaultLoad = () => Promise.all([import('../data/barStore/network'), import('../data/barStore/types')])
-  .then(([n, t]) => ({ barsUrl: n.barsUrl, barsCountFor: n.barsCountFor, keyOf: t.keyOf }))
+const defaultLoad = () => Promise.all([import('../data/barStore/network'), import('../data/barStore/types'), import('../data/barStore/index')])
+  .then(([n, t, store]) => ({
+    barsUrl: n.barsUrl, barsCountFor: n.barsCountFor, keyOf: t.keyOf,
+    // the page's ONE BarStore (the chart's): its history lake primed for the key (network.primeLake -> historyFeed.prime)
+    primeLake: (key) => store.getBarStore().primeLake(key),
+  }))
 
 /** usePreferences, on EVERY successful read: only the document's first one does anything (see the header). Returns a
  *  promise of the URLs asked (tests, diagnostics). */
@@ -108,7 +112,7 @@ export function startBootChartBars(prefs, {
   if (!/^\/charts\/?$/i.test(path || '')) return skip('not /charts')
   const asks = firstBoardAsks(prefs)
   if (!asks.length) return skip('no intraday chart')
-  return load().then(({ barsUrl, barsCountFor, keyOf }) => {
+  return load().then(({ barsUrl, barsCountFor, keyOf, primeLake }) => {
     const urls = []
     for (const a of asks) {
       let url = null
@@ -116,6 +120,14 @@ export function startBootChartBars(prefs, {
         const session = a.ext ? 'eth' : 'rth'
         const key = keyOf({ sym: a.sym, tf: a.tf, session })
         url = barsUrl(key, { bars: barsCountFor(key, { session }), session })
+        // ⭐ (2026-11-29) ...AND ITS HISTORY LAKE, beside the tail: the chart's first paint waits on its one-paint depth
+        // hold (the lake's newest pieces joined), whose pieces it asked only after its mount and tail answer (rig A
+        // runs: ~1,245 ms, the bars at ~900). Primed through the STORE's own door (network.primeLake, the typed warm's):
+        // the index is kept by the page's one history source and each piece is one request (readPiece shares one in
+        // flight; a settled one is answered `immutable` from the browser's cache), so the chart's lakeSeed reads the same
+        // index and pieces with no second request. Only bytes are fetched: nothing joins any store entry until the
+        // chart's own subscribe seeds it, and its hold still never paints shallow.
+        try { primeLake?.(key) } catch { /* a warm only */ }
       } catch { url = null }
       if (!url || entries.has(url) || chartAsked.has(url)) continue
       const sentAt = monoNow()

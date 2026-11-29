@@ -37,8 +37,11 @@ function answerFor(sym) {
 }
 const okResponse = (body) => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => body, clone() { return this } })
 const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve() }
+// the real builders; the lake prime recorded (its own rail is below, on the real history feed)
+const primed = []
+const load = async () => ({ barsUrl, barsCountFor, keyOf, primeLake: (k) => primed.push(k) })
 
-beforeEach(() => { __resetBootChartBarsForTests(); vi.useFakeTimers(); vi.setSystemTime(T0) })
+beforeEach(() => { __resetBootChartBarsForTests(); primed.length = 0; vi.useFakeTimers(); vi.setSystemTime(T0) })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('firstBoardAsks: the charts as the mounted widget derives them', () => {
@@ -73,7 +76,7 @@ describe('firstBoardAsks: the charts as the mounted widget derives them', () => 
 describe('the chart adopts the early ask: one request, the same answer', () => {
   it('the chart lane request of the same URL takes the early answer and sends nothing', async () => {
     const early = vi.fn(async () => okResponse(answerFor('NVDA')))
-    const urls = await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', fetchImpl: early })
+    const urls = await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', load, fetchImpl: early })
     expect(urls).toEqual([urlOf('NVDA', '1', false)])
     const net = vi.fn(async () => { throw new Error('the chart must not send its own request') })
     vi.stubGlobal('fetch', net)
@@ -90,7 +93,7 @@ describe('the chart adopts the early ask: one request, the same answer', () => {
   it('END TO END: a subscribed key in the BarStore network sends ONE request and holds the early rows', async () => {
     const sent = []
     const early = vi.fn(async (u) => { sent.push(u); return okResponse(answerFor('NVDA')) })
-    await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', fetchImpl: early })
+    await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', load, fetchImpl: early })
     const page = vi.fn(async (u) => { sent.push(u); return okResponse(answerFor('NVDA')) })
     vi.stubGlobal('fetch', page)
     const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
@@ -110,7 +113,7 @@ describe('the chart adopts the early ask: one request, the same answer', () => {
 
   it('a chart that asks another URL never gets it (another symbol, another session, a deeper read)', async () => {
     const early = vi.fn(async () => okResponse(answerFor('NVDA')))
-    await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', fetchImpl: early })
+    await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', load, fetchImpl: early })
     vi.stubGlobal('fetch', vi.fn(async (u) => okResponse(answerFor(decodeURIComponent(u.split('/api/bars/')[1].split('?')[0])))))
     const key = keyOf({ sym: 'NVDA', tf: '1', session: 'rth' })
     for (const other of [urlOf('AMD', '1', false), urlOf('NVDA', '1', true), barsUrl(key, { bars: 5000, session: 'rth' })]) {
@@ -123,7 +126,7 @@ describe('the chart adopts the early ask: one request, the same answer', () => {
 
   it('a failed or non-ok early answer is no answer: the chart sends its own', async () => {
     const early = vi.fn(async () => ({ ok: false, status: 429, headers: { get: () => '1' } }))
-    const [u] = await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', fetchImpl: early })
+    const [u] = await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', load, fetchImpl: early })
     vi.stubGlobal('fetch', vi.fn(async () => okResponse(answerFor('NVDA'))))
     const j = await _chartLaneFetch(u, null)
     expect(globalThis.fetch).toHaveBeenCalledTimes(1)
@@ -131,7 +134,7 @@ describe('the chart adopts the early ask: one request, the same answer', () => {
   })
 
   it('an answer not adopted within the window is never handed out', async () => {
-    const [u] = await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', fetchImpl: vi.fn(async () => okResponse(answerFor('NVDA'))) })
+    const [u] = await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', load, fetchImpl: vi.fn(async () => okResponse(answerFor('NVDA'))) })
     vi.advanceTimersByTime(BOOT_CHART_BARS_ADOPT_WINDOW_MS + 1)
     expect(takeBootChartBars(u)).toBe(null)
   })
@@ -140,15 +143,48 @@ describe('the chart adopts the early ask: one request, the same answer', () => {
 describe('when nothing is asked early', () => {
   it('once per document: only the first preferences read', async () => {
     const f = vi.fn(async () => okResponse(answerFor('NVDA')))
-    await startBootChartBars(board([chart('c1', 'A', '5')]), { path: '/dashboard', fetchImpl: f })
-    expect(await startBootChartBars(board([chart('c1', 'A', '5')]), { path: '/charts', fetchImpl: f })).toEqual([])
+    await startBootChartBars(board([chart('c1', 'A', '5')]), { path: '/dashboard', load, fetchImpl: f })
+    expect(await startBootChartBars(board([chart('c1', 'A', '5')]), { path: '/charts', load, fetchImpl: f })).toEqual([])
     expect(f).not.toHaveBeenCalled()
   })
   it('a URL the chart already asked is never asked again beside it', async () => {
     const u = urlOf('NVDA', '5', false)
     expect(takeBootChartBars(u)).toBe(null)   // the chart's own request went first
     const f = vi.fn(async () => okResponse(answerFor('NVDA')))
-    expect(await startBootChartBars(board([chart('c1', 'A', '5')]), { path: '/charts', fetchImpl: f })).toEqual([])
+    expect(await startBootChartBars(board([chart('c1', 'A', '5')]), { path: '/charts', load, fetchImpl: f })).toEqual([])
     expect(f).not.toHaveBeenCalled()
+  })
+})
+
+describe('the history lake beside the early bars', () => {
+  it('each asked key is primed through the store door (network.primeLake), and only those', async () => {
+    await startBootChartBars(board([chart('c1', 'A', '1'), chart('d', 'A', 'D')]), { path: '/charts', load, fetchImpl: vi.fn(async () => okResponse(answerFor('NVDA'))) })
+    expect(primed).toEqual([keyOf({ sym: 'NVDA', tf: '1', session: 'rth' })])
+  })
+  it('NO SECOND LAKE REQUEST: the chart\'s read of a primed key joins the prime (one index, one request per piece)', async () => {
+    vi.useRealTimers()
+    const { createHistoryFeed } = await import('../data/barStore/historyFeed')
+    const { createHistorySource } = await import('../data/historyLake/source')
+    const idx = { symbol: 'AAA', v: 1, series: { 5: { '2026Q4': { bars: 4000, bytes: 90, crc: 3, first: 5, last: 6, off: 210 } } } }
+    const urls = []
+    let release
+    const held = new Promise((r) => { release = r })
+    const fetch = vi.fn(async (url) => {
+      urls.push(String(url))
+      if (String(url).includes('/index/')) return { ok: true, status: 200, json: async () => idx }
+      await held
+      return { ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(4), headers: { get: () => null } }
+    })
+    const source = createHistorySource({ fetch })
+    const feed = createHistoryFeed({ source })
+    feed.prime(keyOf({ sym: 'AAA', tf: '5' }))
+    for (let i = 0; i < 20; i++) await Promise.resolve()
+    const read = source.loadBars('AAA', '5', { from: 5 }).catch(() => {})   // the chart's read, the prime still in flight
+    for (let i = 0; i < 20; i++) await Promise.resolve()
+    release()
+    await read
+    const count = (u) => urls.filter((x) => x === u).length
+    expect(count('/api/hist/v1/index/s-AAA.json')).toBe(1)
+    expect(count('/api/hist/v1/5/s-AAA/2026Q4.ubh?c=3&o=210&n=90')).toBe(1)
   })
 })
