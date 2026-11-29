@@ -128,15 +128,16 @@ describe('F2 — A\'s revision, refusal and backoff do not follow B', () => {
     postAnswer = () => ({ ok: false, status: 409, headers: { get: () => null }, json: async () => ({ detail: { code: 'workspace_conflict' } }) })
     await act(async () => { await result.current.setPref(GROUPS, 'x') })
     expect(posts.at(-1)).toMatchObject({ account: 'a', base_version: 7 })
-    // A is now refused on K for the session; a second A write is not even sent
+    // A's save and its 3 bounded re-applies (2026-11-29); A is now refused on K for the session, a second write not sent
+    expect(posts).toHaveLength(4)
     await act(async () => { await result.current.setPref(GROUPS, 'y') })
-    expect(posts).toHaveLength(1)
+    expect(posts).toHaveLength(4)
     postAnswer = null
     who = 'b'
     await switchTo('b')
     let ok
     await act(async () => { ok = await result.current.setPref(GROUPS, JSON.stringify({ A: 'B9' })) })
-    expect(posts).toHaveLength(2)
+    expect(posts).toHaveLength(5)
     expect(posts.at(-1)).toMatchObject({ account: 'b', base_version: 3 })
     expect(ok).toBe(true)
   })
