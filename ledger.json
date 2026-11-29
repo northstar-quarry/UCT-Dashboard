@@ -15902,6 +15902,66 @@
     "GRI",
     "OVBC"
    ]
+  },
+  {
+   "id": "cloud/46222352580-1/ACT-layout-D",
+   "at": "2026-11-29T03:53:35+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TRAK",
+    "YDKG",
+    "TVRD",
+    "BGM",
+    "WPAC",
+    "FRGT",
+    "ESCA",
+    "KOSS",
+    "APUS",
+    "CAAS",
+    "BNY",
+    "BRIA",
+    "BOOM"
+   ]
+  },
+  {
+   "id": "cloud/46222352580-1/ACT-resize-D",
+   "at": "2026-11-29T03:53:35+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CAES",
+    "STLN",
+    "INTG",
+    "YMT",
+    "SEER",
+    "EGG",
+    "OBIO",
+    "YOUL",
+    "EGHA",
+    "LNKS",
+    "UNCY",
+    "SVA",
+    "TSQ"
+   ]
+  },
+  {
+   "id": "cloud/46222352580-1/ACT-open-m1",
+   "at": "2026-11-29T03:53:35+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AGNT",
+    "FRTT",
+    "RWAY",
+    "PNBK",
+    "APRE",
+    "ELTX",
+    "LEDS",
+    "VANI",
+    "AIRG",
+    "XTND",
+    "MCAH",
+    "CANG",
+    "BOT"
+   ]
   }
  ]
 }
