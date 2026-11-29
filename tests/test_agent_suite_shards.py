@@ -216,7 +216,7 @@ def test_small_tickets_cap_is_two_box_wide(tmp_path):
         import agent_suite_lock as lk
         lk = importlib.reload(lk)
         a, b = lk.acquire_small("a"), lk.acquire_small("b")
-        assert {a.name, b.name} == {"small-0.json", "small-1.json"}
+        assert {a.name, b.name} == {"small-0.lock", "small-1.lock"}
         lk.TIMEOUT_S, lk.SMALL_WAIT_S = 0, 0
         with pytest.raises(SystemExit):
             lk.acquire_small("c")                       # a third concurrent small run waits (here: times out)
@@ -231,3 +231,161 @@ def test_quick_last_line_says_not_t2_evidence():
 
 def test_reports_are_kept_at_a_stated_path():
     assert sh.RUNS_DIR.name == "agent-shard-runs"
+
+
+def _lockmod(tmp_path):
+    import importlib
+    os.environ["UCT_AGENT_SUITE_LOCK_DIR"] = str(tmp_path)
+    sys.path.insert(0, str(ROOT / "tools"))
+    import agent_suite_lock as lk
+    return importlib.reload(lk)
+
+
+_HOLD = """
+import os, sys, time
+sys.path.insert(0, %r)
+import agent_suite_lock as lk
+t = lk.try_acquire_small("child")
+print("got" if t else "none", flush=True)
+if sys.argv[1] == "hold":
+    time.sleep(60)
+"""
+
+
+def test_small_ticket_of_a_live_holder_is_never_reclaimed_and_a_dead_ones_is_freed_by_the_os(tmp_path):
+    """AUDIT T2 item 2: no waiter-side reclaim. A live holder keeps its ticket whatever its info file says (here an
+    'at' of 0, i.e. ancient); a holder that exits (here: without releasing) frees it with no cleanup at all."""
+    env = dict(os.environ, UCT_AGENT_SUITE_LOCK_DIR=str(tmp_path))
+    code = _HOLD % str(ROOT / "tools")
+    holders = [subprocess.Popen([sys.executable, "-c", code, "hold"], env=env, stdout=subprocess.PIPE, text=True)
+               for _ in range(2)]
+    try:
+        assert [h.stdout.readline().strip() for h in holders] == ["got", "got"]
+        for i in range(2):  # make both info files look ancient: must not matter
+            (tmp_path / f"small-{i}.json").write_text(json.dumps({"who": "x", "pid": 1, "at": 0}))
+        lk = _lockmod(tmp_path)
+        assert lk.try_acquire_small("third") is None      # a 3rd concurrent small run is impossible
+        assert len(lk.small_held()) == 2
+    finally:
+        for h in holders:
+            h.kill()
+            h.wait()
+        os.environ.pop("UCT_AGENT_SUITE_LOCK_DIR", None)
+    lk = _lockmod(tmp_path)
+    try:
+        t = lk.try_acquire_small("after")                  # the killed holders' tickets came back with no reclaim
+        assert t is not None
+        t.unlink()
+    finally:
+        os.environ.pop("UCT_AGENT_SUITE_LOCK_DIR", None)
+
+
+class _Done:
+    def __init__(self, rc, out=""):
+        self.returncode, self.stdout, self.stderr = rc, out, "boom"
+
+
+def test_small_refuses_when_vitest_list_fails_or_selects_nothing(monkeypatch):
+    f = "src/agent/agentAfterEvent.test.jsx"
+    monkeypatch.setattr(sh.subprocess, "run", lambda *a, **k: _Done(1))
+    with pytest.raises(SystemExit, match="vitest list"):
+        sh.small("t", [f])
+    monkeypatch.setattr(sh.subprocess, "run", lambda *a, **k: _Done(0, ""))
+    with pytest.raises(SystemExit, match="0 files"):
+        sh.small("t", [f])
+    six = chr(10).join("src/agent/f%d.test.jsx" % i for i in range(6))
+    monkeypatch.setattr(sh.subprocess, "run", lambda *a, **k: _Done(0, six))
+    with pytest.raises(SystemExit, match="6 files"):
+        sh.small("t", [f])
+
+
+def test_small_runs_with_its_own_cache_dir_and_no_cache(tmp_path):
+    cfg = sh.shard_config(tmp_path, tmp_path / "vite-cache")
+    cmd = sh.small_cmd(["src/agent/a.test.jsx"], cfg, tmp_path / "r.json")
+    assert f"--config={cfg}" in cmd and "--no-cache" in cmd and f"--maxWorkers={sh.SMALL_FORKS}" in cmd
+    assert (tmp_path / "vite-cache").as_posix() in cfg.read_text(encoding="utf-8")
+
+
+def test_t2_verdict_needs_compare_for_the_first_uses():
+    assert sh.t2_verdict(True, False, 0) == "NEEDS-COMPARE"
+    assert sh.t2_verdict(True, False, None) == "NEEDS-COMPARE"   # no history = 0 uses, never looser
+    assert sh.t2_verdict(True, True, 0) == "OK"
+    assert sh.t2_verdict(True, False, sh.COMPARE_REQUIRED_USES) == "OK"
+    assert sh.t2_verdict(False, True, 9) == "NO"
+
+
+def test_compared_uses_count_missing_history_is_zero(tmp_path):
+    lk = _lockmod(tmp_path)
+    try:
+        assert lk._compared_uses() == 0
+        (tmp_path / "history.jsonl").write_text(chr(10).join(json.dumps(d) for d in [
+            {"mode": "shard-run", "full": True, "compare_ok": True, "rc": 0},
+            {"mode": "shard-run", "full": True, "compare_ok": False, "rc": 0},
+            {"mode": "shard-run", "full": True, "compare_ok": True, "rc": 1}, "junk"]))
+        assert lk._compared_uses() == 1
+    finally:
+        os.environ.pop("UCT_AGENT_SUITE_LOCK_DIR", None)
+
+
+def _summary(d, tree, shards=1, files=("src/agent/a.test.jsx",)):
+    d.mkdir(parents=True, exist_ok=True)
+    rep = d / "report.json"
+    rep.write_text(json.dumps(_report(list(files))))
+    (d / "summary.json").write_text(json.dumps({"tree": tree, "shards": shards, "results": [{"report": str(rep)}]}))
+    return d
+
+
+def test_compare_binds_to_the_tree_and_to_an_unsharded_run(tmp_path):
+    bare = tmp_path / "bare.json"
+    bare.write_text(json.dumps(_report(["src/agent/a.test.jsx"])))
+    assert sh.load_compare(bare, "t" * 40)[0] is None                       # no tree hash: refused
+    assert "tree" in sh.load_compare(_summary(tmp_path / "a", "x" * 40), "t" * 40)[1]
+    assert "UNSHARDED" in sh.load_compare(_summary(tmp_path / "b", "t" * 40, shards=3), "t" * 40)[1]
+    rep, why = sh.load_compare(_summary(tmp_path / "c", "t" * 40), "t" * 40)
+    assert why is None and len(rep["testResults"]) == 1
+
+
+def test_tree_hash_moves_with_an_uncommitted_edit(tmp_path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "f.txt").write_text("a")
+    h1 = sh.tree_hash(tmp_path)
+    (tmp_path / "f.txt").write_text("b")
+    assert sh.tree_hash(tmp_path) != h1
+
+
+def test_workdirs_are_fresh_and_unique(tmp_path):
+    assert sh.run_id("w") != sh.run_id("w")
+    d = tmp_path / "run"
+    assert sh.new_workdir(d).is_dir()
+    with pytest.raises(SystemExit, match="already exists"):
+        sh.new_workdir(d)
+
+
+def test_a_shard_past_its_wall_timeout_is_killed_and_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr(sh, "SHARD_TIMEOUT_S", 2)
+    monkeypatch.setattr(sh, "vitest_cmd", lambda: [sys.executable, "-c", "import time; time.sleep(60)"])
+    t0 = __import__("time").time()
+    res = sh.run_shards([["x"]], [1], tmp_path, tmp_path / "c", log=lambda m: None)
+    assert res[0]["rc"] == sh.TIMEOUT_RC and __import__("time").time() - t0 < 30
+
+
+def test_run_passes_spaces_and_quotes_through_a_cmd_script(tmp_path):
+    """`run --who x -- npx vitest run f -t "some name"`: npx is a .cmd under a path with a space (C:\Program Files).
+    The old ["cmd", "/c", exe, ...] list broke there ('C:\Program' is not recognized)."""
+    d = tmp_path / "dir with space"
+    d.mkdir()
+    out = tmp_path / "argv.json"
+    echo = d / "echo.py"
+    echo.write_text("import json, sys\njson.dump(sys.argv[1:], open(%r, 'w'))\n" % str(out))
+    script = d / "fake npx.cmd"
+    script.write_text('@"%s" "%s" %%*\r\n' % (sys.executable, echo))
+    args = ["vitest", "run", "src/agent/a b.test.jsx", "-t", "some name", 'say "hi"', "x&y", "a|b"]
+    r = _lock(tmp_path / "lk", "run", "--who", "t", "--", str(script), *args)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert json.loads(out.read_text()) == args
+
+
+def test_run_still_takes_a_plain_list_for_an_exe():
+    sys.path.insert(0, str(ROOT / "tools"))
+    import agent_suite_lock as lk
+    assert lk.command_line([sys.executable, "-c", "pass"]) == [sys.executable, "-c", "pass"]

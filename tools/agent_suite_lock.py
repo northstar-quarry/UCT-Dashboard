@@ -25,7 +25,8 @@ SHARDED + QUICK MODES (2026-11-28, owner: remove the single-run bottleneck witho
   python tools/agent_suite_lock.py small --who <you> -- <1..5 test files, app-relative>
       A TARGETED run outside the full-suite slots: at most 2 box-wide at once (small-<i>.json tickets), at most 5 files
       (counted after vitest's substring matching), always `--maxWorkers=2 --no-cache` (nothing written under
-      node_modules). Use it instead of a raw `npx vitest run <files>`.
+      node_modules). Use it instead of a raw `npx vitest run <files>`. The cap is per UCT_AGENT_SUITE_LOCK_DIR:
+      workers must NOT set that variable (it exists for this tool's own tests); a private lock dir is a private cap.
 
 `run` is unchanged (same arguments, same one-slot behaviour). Every `run` / `shard-run` now appends a line to
 <LOCK_DIR>/history.jsonl (who, mode, queued/started/ended, rc), so queue waits are measurable.
@@ -162,7 +163,9 @@ def main(argv: list[str] | None = None) -> int:
     sr.add_argument("--shards", type=int, default=3)
     sr.add_argument("--slots", choices=["auto", "1", "2"], default="auto")
     sr.add_argument("--paths", nargs="+", default=None, help="vitest path filters (default: agent-ci.yml AGENT_VITEST_PATHS)")
-    sr.add_argument("--compare", default=None, help="an unsharded vitest JSON report of the same tree: per-file counts must match")
+    sr.add_argument("--compare", default=None,
+                    help="workdir of an UNSHARDED run of the same tree (shard-run --shards 1): counts, tests and "
+                         "pass/fail sets must match; a different tree hash is refused")
     sr.add_argument("--workdir", default=None)
     sr.add_argument("--tree", default=None, help="worktree to test (default: this tool's checkout)")
     q = sub.add_parser("quick", help="INNER LOOP ONLY: Agent tests related to changed files (not full coverage)")
@@ -179,8 +182,8 @@ def main(argv: list[str] | None = None) -> int:
         LOCK_DIR.mkdir(parents=True, exist_ok=True)
         _reclaim()
         held = [_read(p) for p in sorted(LOCK_DIR.glob("slot-*.json"))]
-        smalls = [_read(p) for p in sorted(LOCK_DIR.glob("small-*.json"))]
-        print(f"small-run tickets: {len(smalls)}/2" + "".join(f" [{d.get('who')}]" for d in smalls))
+        smalls = small_held()
+        print(f"small-run tickets: {len(smalls)}/2" + "".join(f" [{d.get('who')}]" for _, d in smalls))
         print(f"{len(held)}/{SLOTS} slots in use" + "".join(f"\n  {d.get('who')} pid={d.get('pid')} since {time.strftime('%H:%M:%S', time.localtime(d.get('at', 0)))}" + (f" mode={d['mode']}" if d.get("mode") else "") for d in held))
         return 0
     if a.cmd == "shard-run":
@@ -192,10 +195,7 @@ def main(argv: list[str] | None = None) -> int:
     cmd = a.command[1:] if a.command[:1] == ["--"] else a.command
     if not cmd:
         ap.error("run needs a command after --")
-    # Windows: `npx`/`npm` are .cmd scripts CreateProcess cannot start by bare name — resolve, and run
-    # .cmd/.bat through cmd /c (arguments stay a list, no shell string is built)
-    exe = shutil.which(cmd[0]) or cmd[0]
-    cmd = (["cmd", "/c", exe] if os.name == "nt" and exe.lower().endswith((".cmd", ".bat")) else [exe]) + cmd[1:]
+    cmd = command_line(cmd)
     queued = time.time()
     slot = acquire(a.who)
     started, rc = time.time(), None
@@ -208,6 +208,37 @@ def main(argv: list[str] | None = None) -> int:
         except OSError:
             pass
         _history(a.who, "run", queued, started, rc, slots=1)
+
+
+_CMD_META = set('&|<>^()%!,;=')
+
+
+def _cmd_quote(a: str) -> str:
+    """One argument for a cmd.exe line that a .cmd's %* hands on to its program (MSVCRT parsing). An argument with a
+    space or a cmd metacharacter is double-quoted; embedded quotes are backslash-escaped as list2cmdline does. cmd
+    cannot hold a metacharacter safely next to an embedded quote, so that one combination is refused."""
+    if '"' in a and _CMD_META & set(a):
+        raise SystemExit(f"run: an argument with both a double quote and one of {''.join(sorted(_CMD_META))} cannot "
+                         f"pass through a .cmd script safely: {a!r}")
+    q = subprocess.list2cmdline([a])
+    if q.startswith('"') or not (_CMD_META & set(a)) and a:
+        return q
+    return '"' + q + '"'
+
+
+def command_line(cmd: list):
+    r"""What subprocess runs for `run`'s command: the list itself, or on Windows for a .cmd/.bat ONE string for cmd.
+
+    Windows: `npx`/`npm` are .cmd scripts CreateProcess cannot start by bare name, so they are resolved and run through
+    cmd. Until 2026-11-28 this passed ["cmd", "/c", exe, *args]; subprocess quoted that into
+    `cmd /c "C:\Program Files\nodejs\npx.cmd" ... -t "some name"`, and cmd's /c rule (first AND last quote of the line
+    stripped when it holds more than two) cut it into 'C:\Program' is not recognized. Now the line is wrapped in ONE
+    extra pair of quotes under /s, which strips exactly that pair, and each argument is quoted for cmd (_cmd_quote),
+    so it reaches the script's program unchanged. /d skips AutoRun. cmd still expands %VAR% inside quotes."""
+    exe = shutil.which(cmd[0]) or cmd[0]
+    if os.name == "nt" and exe.lower().endswith((".cmd", ".bat")):
+        return 'cmd /d /s /c "' + " ".join(_cmd_quote(x) for x in [exe, *cmd[1:]]) + '"'
+    return [exe, *cmd[1:]]
 
 
 def _history(who: str, mode: str, queued: float, started: float, rc, **extra) -> None:
@@ -262,7 +293,8 @@ def _shard_run(a) -> int:
         _release(slots)
         _history(a.who, "shard-run", queued, started, rc, slots=len(slots), shards=a.shards,
                  full=summary.get("full"), compare_ok=summary.get("compare_ok"), totals=summary.get("totals"),
-                 workdir=summary.get("workdir"), peak_commit_gb=summary.get("peak_commit_gb"))
+                 workdir=summary.get("workdir"), peak_commit_gb=summary.get("peak_commit_gb"),
+                 tree=summary.get("tree"), t2=summary.get("t2"))
 
 
 def _quick(a) -> int:
@@ -283,7 +315,7 @@ def _compared_uses() -> int:
                 d = json.loads(line)
             except ValueError:
                 continue
-            n += bool(d.get("mode") == "shard-run" and d.get("full") and d.get("compare_ok") and d.get("rc") == 0)
+            n += isinstance(d, dict) and bool(d.get("mode") == "shard-run" and d.get("full") and d.get("compare_ok") and d.get("rc") == 0)
     except OSError:
         pass
     return n
@@ -292,33 +324,101 @@ def _compared_uses() -> int:
 SMALL_WAIT_S = 3
 
 
-def acquire_small(who: str) -> Path:
-    """One of the box-wide small-run tickets (small-<i>.json, i < agent_suite_shards.SMALL_SLOTS); waits for one.
-    Separate from the full-suite slots, so a targeted run never holds a slot that a full run needs."""
+class SmallTicket:
+    """A held small-run ticket: an OS byte-range lock on <LOCK_DIR>/small-<i>.lock, held open for the run.
+
+    AUDIT T2 item 2 (2026-11-28): a ticket is NEVER reclaimed by a waiter. The operating system drops the lock when
+    the holding process exits (crash included), so there is no stale-ticket cleanup to race (two waiters deleting
+    one dead file and then a fresh one) and no age limit that could take a live run's ticket. small-<i>.json beside
+    it is information for `status` only; nothing decides on it."""
+
+    def __init__(self, i: int, fh, info: Path):
+        self.i, self.fh, self.info = i, fh, info
+        self.name = f"small-{i}.lock"
+
+    def unlink(self) -> None:  # the _release() interface
+        try:
+            self.info.unlink()
+        except OSError:
+            pass
+        try:
+            _unlock(self.fh)
+        finally:
+            self.fh.close()
+
+
+def _try_lock(fh) -> bool:
+    fh.seek(0)
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+def _unlock(fh) -> None:
+    fh.seek(0)
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+    except OSError:
+        pass
+
+
+def try_acquire_small(who: str):
+    """A free small-run ticket now, or None. The cap (agent_suite_shards.SMALL_SLOTS) is per LOCK_DIR."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import agent_suite_shards as sh
     LOCK_DIR.mkdir(parents=True, exist_ok=True)
+    for i in range(sh.SMALL_SLOTS):
+        fh = open(LOCK_DIR / f"small-{i}.lock", "a+b")
+        if not _try_lock(fh):
+            fh.close()
+            continue
+        info = LOCK_DIR / f"small-{i}.json"
+        info.write_text(json.dumps({"who": who, "pid": os.getpid(), "at": time.time(), "cwd": os.getcwd(),
+                                    "mode": "small"}), encoding="utf-8")
+        return SmallTicket(i, fh, info)
+    return None
+
+
+def small_held() -> list:
+    """[(i, info)] for tickets whose lock is held right now (probed with a non-blocking lock, released at once)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import agent_suite_shards as sh
+    out = []
+    for i in range(sh.SMALL_SLOTS):
+        p = LOCK_DIR / f"small-{i}.lock"
+        if not p.exists():
+            continue
+        with open(p, "a+b") as fh:
+            if _try_lock(fh):
+                _unlock(fh)
+                continue
+        out.append((i, _read(LOCK_DIR / f"small-{i}.json")))
+    return out
+
+
+def acquire_small(who: str) -> SmallTicket:
+    """Wait for one of the box-wide small-run tickets. Separate from the full-suite slots, so a targeted run never
+    holds a slot that a full run needs."""
     t0 = time.time()
     while True:
-        for p in LOCK_DIR.glob("small-*.json"):
-            d = _read(p)
-            if not d or not _alive(int(d.get("pid", 0))) or time.time() - float(d.get("at", 0)) > STALE_S:
-                try:
-                    p.unlink()
-                except OSError:
-                    pass
-        for i in range(sh.SMALL_SLOTS):
-            p = LOCK_DIR / f"small-{i}.json"
-            try:
-                fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            except FileExistsError:
-                continue
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump({"who": who, "pid": os.getpid(), "at": time.time(), "cwd": os.getcwd(), "mode": "small"}, f)
-            return p
+        t = try_acquire_small(who)
+        if t is not None:
+            return t
         if time.time() - t0 > TIMEOUT_S:
             raise SystemExit("timed out waiting for a small-run ticket")
-        holders = ", ".join(_read(p).get("who", "?") for p in LOCK_DIR.glob("small-*.json"))
+        holders = ", ".join(d.get("who", "?") for _, d in small_held())
         print(f"[suite-lock] both small-run tickets busy ({holders}); waiting {SMALL_WAIT_S}s", flush=True)
         time.sleep(SMALL_WAIT_S)
 

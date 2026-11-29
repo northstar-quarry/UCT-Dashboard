@@ -64,6 +64,10 @@ SMALL_FORKS = 2
 SMALL_SLOTS = 2
 #: AUDIT condition 2: the first uses of shard-run as T2 evidence each carry --compare against an unsharded run
 COMPARE_REQUIRED_USES = 3
+#: AUDIT T2 item 6: a shard that runs longer than this is killed and the run FAILS (never a skip); the lock's TIMEOUT_S
+#: (90 min) is the queue's, this is the run's. CI's browser shard cap is 40 min for 1/12 of the set at 2 forks.
+SHARD_TIMEOUT_S = int(os.environ.get("UCT_AGENT_SHARD_TIMEOUT_S") or 75 * 60)
+TIMEOUT_RC = 124
 
 
 def _say(msg: str) -> None:
@@ -99,7 +103,7 @@ def vitest_cmd() -> list:
 
 
 def list_files(paths: list) -> list:
-    out = subprocess.run(vitest_cmd() + ["list", *paths, "--filesOnly"], cwd=APP, capture_output=True,
+    out = subprocess.run(vitest_cmd() + ["list", *paths, "--filesOnly", "--no-cache"], cwd=APP, capture_output=True,
                          text=True, encoding="utf-8", errors="replace")
     if out.returncode != 0:
         raise SystemExit("vitest list failed:\n" + out.stdout[-2000:] + out.stderr[-2000:])
@@ -158,6 +162,10 @@ class _Job:
             k.CloseHandle(ctypes.c_void_p(ph))
         return ok
 
+    def terminate(self, code: int = 124) -> bool:
+        """Kill the whole shard tree (vitest and its forks) — the per-shard wall timeout."""
+        return bool(self.h) and bool(ctypes.windll.kernel32.TerminateJobObject(ctypes.c_void_p(self.h), code))
+
     def peak_gb(self):
         if not self.h:
             return None
@@ -200,6 +208,43 @@ def _safe(s: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]", "_", s)
 
 
+def run_id(who: str, kind: str = "") -> str:
+    """<who>[-kind]-<yyyymmdd-hhmmss>-<pid>-<random>: unique beyond the second and across processes."""
+    import secrets
+    return "-".join(x for x in (_safe(who), kind, time.strftime("%Y%m%d-%H%M%S"), str(os.getpid()),
+                                secrets.token_hex(3)) if x)
+
+
+def new_workdir(workdir=None, kind: str = "", who: str = "run") -> pathlib.Path:
+    """A fresh run directory; an existing --workdir is refused (its old reports would read as this run's)."""
+    wd = pathlib.Path(workdir) if workdir else RUNS_DIR / run_id(who, kind)
+    if wd.exists():
+        raise SystemExit(f"workdir {wd} already exists; pass a new one (old reports would read as this run's)")
+    wd.mkdir(parents=True)
+    return wd
+
+
+def tree_hash(root=None) -> str:
+    """The git tree of the worktree AS IT IS ON DISK (tracked + untracked, not ignored), via a throwaway index:
+    two runs with the same hash ran the same sources. --compare refuses reports whose hashes differ."""
+    root = pathlib.Path(root or TARGET)
+    import shutil
+    real = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-path", "index"], cwd=root,
+                          capture_output=True, text=True).stdout.strip()
+    with tempfile.TemporaryDirectory() as td:
+        idx = pathlib.Path(td) / "index"
+        if real and pathlib.Path(real).is_file():
+            shutil.copyfile(real, idx)  # a copy of the real index: its stat cache makes `add -A` fast; never written
+        env = dict(os.environ, GIT_INDEX_FILE=str(idx))
+        if not idx.exists():  # no index yet: start from HEAD's tree, or from empty in a repo with no commit
+            subprocess.run(["git", "read-tree", "HEAD"], cwd=root, env=env, capture_output=True)
+        for cmd in (["git", "add", "-A", "--", "."], ["git", "write-tree"]):
+            r = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True)
+            if r.returncode != 0:
+                raise SystemExit(f"tree hash: {' '.join(cmd)} failed: {r.stderr.strip()[:300]}")
+        return r.stdout.strip()
+
+
 def run_shards(shard_args: list, forks: list, workdir: pathlib.Path, caches: pathlib.Path, log=None) -> list:
     """Run len(shard_args) vitest processes at once. Returns one result dict per shard."""
     log = log or _say
@@ -210,6 +255,8 @@ def run_shards(shard_args: list, forks: list, workdir: pathlib.Path, caches: pat
         d = workdir / f"shard-{i + 1}"
         d.mkdir(parents=True, exist_ok=True)
         js = d / "report.json"
+        if js.exists():
+            js.unlink()  # a stale report must never be read as this run's
         cfg = shard_config(d, caches / f"{len(shard_args)}x-shard-{i + 1}")
         cmd = vitest_cmd() + ["run", *args, f"--config={cfg}", f"--maxWorkers={forks[i]}", "--reporter=dot",
                               "--reporter=json", f"--outputFile.json={js}"]
@@ -231,7 +278,14 @@ def run_shards(shard_args: list, forks: list, workdir: pathlib.Path, caches: pat
             samples.append(free_gb())
     threading.Thread(target=sampler, daemon=True).start()
     def waiter(i, p, job, t0, logf, js, in_job):
-        rc = p.wait()  # each shard is waited on by its own thread, so its wall is its own
+        try:
+            rc = p.wait(timeout=SHARD_TIMEOUT_S)  # each shard is waited on by its own thread, so its wall is its own
+        except subprocess.TimeoutExpired:
+            log(f"[shard-run] shard {i + 1} exceeded the {SHARD_TIMEOUT_S}s shard timeout: killing its tree; the run FAILS")
+            if not job.terminate(TIMEOUT_RC):
+                p.kill()
+            p.wait()
+            rc = TIMEOUT_RC
         wall = time.time() - t0
         logf.close()
         results[i] = {"shard": i + 1, "rc": rc, "wall_s": round(wall, 1), "report": str(js),
@@ -352,6 +406,33 @@ def timeout_hint(files: list, who: str, log) -> None:
             f"python tools/agent_suite_lock.py small --who {who} -- {f}")
 
 
+def t2_verdict(full: bool, compare_ok: bool, compared_uses) -> str:
+    """OK = this run is T2 evidence; NEEDS-COMPARE = full and green, but the first-uses rule wants --compare;
+    NO = not full coverage or not green. A missing/unreadable history counts as 0 uses (stricter, never looser)."""
+    if not full:
+        return "NO"
+    if compare_ok or (compared_uses or 0) >= COMPARE_REQUIRED_USES:
+        return "OK"
+    return "NEEDS-COMPARE"
+
+
+def load_compare(path, tree: str) -> tuple:
+    """(the unsharded run's merged report, None) or (None, why). `path` is the workdir (or its summary.json) of a
+    `shard-run --shards 1` of the SAME tree; a bare vitest JSON carries no tree and is refused."""
+    p = pathlib.Path(path)
+    summ = _load(p / "summary.json" if p.is_dir() else p)
+    if not summ or "tree" not in summ or "results" not in summ:
+        return None, f"--compare {path}: not a shard-run workdir/summary.json (a bare vitest JSON has no tree hash)"
+    if summ.get("shards") != 1:
+        return None, f"--compare {path}: that run had {summ.get('shards')} shards; compare against an UNSHARDED run (--shards 1)"
+    if summ["tree"] != tree:
+        return None, f"--compare {path}: tree {summ['tree'][:12]} != this run's {tree[:12]} (different sources)"
+    reps = [_load(r["report"]) for r in summ["results"]]
+    if any(r is None for r in reps):
+        return None, f"--compare {path}: its report.json is missing"
+    return {"testResults": [t for r in reps for t in r.get("testResults", [])]}, None
+
+
 def _load(p):
     try:
         return json.loads(pathlib.Path(p).read_text(encoding="utf-8"))
@@ -377,13 +458,13 @@ def shard_run(who: str, n: int, forks_total: int, paths=None, workdir=None, comp
     # one shard runs the original paths (the file list would overflow the command line); N>1 run their file lists
     shard_args = [paths] if n == 1 else plan
     forks = split_forks(forks_total, n)
-    wd = pathlib.Path(workdir) if workdir else RUNS_DIR / f"{_safe(who)}-{time.strftime('%Y%m%d-%H%M%S')}"
-    wd.mkdir(parents=True, exist_ok=True)
+    wd = new_workdir(workdir, "", who)
+    tree0 = tree_hash()
     (wd / "expected.txt").write_text("\n".join(expected) + "\n", encoding="utf-8")
     for i, b in enumerate(plan):
         (wd / f"shard-{i + 1}.files").write_text("\n".join(b) + "\n", encoding="utf-8")
-    log(f"[shard-run] MODE=sharded-full shards={n} forks={forks} files={len(expected)} "
-        f"plan={[len(b) for b in plan]} workdir={wd}")
+    log(f"[shard-run] MODE={'sharded-full' if n > 1 else 'unsharded-full'} shards={n} forks={forks} "
+        f"files={len(expected)} plan={[len(b) for b in plan]} tree={tree0[:12]} workdir={wd}")
     res = run_shards(shard_args, forks, wd, cache_root(who), log=log)
     reports = [_load(r["report"]) for r in res]
     rec = reconcile(expected, plan, reports)
@@ -391,9 +472,13 @@ def shard_run(who: str, n: int, forks_total: int, paths=None, workdir=None, comp
     if nonzero:
         rec["errors"].append(f"shards exited non-zero: {nonzero}")
         rec["ok"] = False
+    tree1 = tree_hash()
+    if tree1 != tree0:
+        rec["errors"].append(f"the worktree changed during the run (tree {tree0[:12]} -> {tree1[:12]})")
+        rec["ok"] = False
     if compare:
-        other = _load(compare)
-        diffs = ["cannot read --compare report"] if other is None else compare_to(rec["files"], other, reports)
+        other, why = load_compare(compare, tree0)
+        diffs = [why] if why else compare_to(rec["files"], other, reports)
         log(f"[shard-run] COMPARE vs {compare}: "
             f"{'IDENTICAL per-file counts, test set and pass/fail sets' if not diffs else str(len(diffs)) + ' differences'}")
         for d in diffs[:20]:
@@ -417,18 +502,18 @@ def shard_run(who: str, n: int, forks_total: int, paths=None, workdir=None, comp
         f"expected.txt, summary.json)")
     full = rec["ok"] and floor == 30
     compare_ok = bool(compare) and rec["ok"]
-    if full and compared_uses is not None:
-        n_done = compared_uses + (1 if compare_ok else 0)
-        if n_done < COMPARE_REQUIRED_USES:
-            log(f"[shard-run] T2 FIRST-USES RULE: {n_done}/{COMPARE_REQUIRED_USES} compared runs so far; until "
-                f"{COMPARE_REQUIRED_USES}, a shard-run is T2 evidence only WITH --compare <unsharded vitest JSON of the "
-                f"same tree>{'' if compare else ' (this run had none)'}")
+    t2 = t2_verdict(full, compare_ok, compared_uses)
+    if t2 == "NEEDS-COMPARE":
+        log(f"[shard-run] T2 FIRST-USES RULE: {compared_uses or 0}/{COMPARE_REQUIRED_USES} compared runs on record; "
+            f"until {COMPARE_REQUIRED_USES}, a shard-run is T2 evidence only WITH --compare <the workdir of an "
+            f"unsharded run of the same tree: shard-run --shards 1>")
     log(f"RECONCILE={'OK' if rec['ok'] else 'FAIL'} "
         f"COVERAGE={'FULL' if full else ('PATHS-ONLY (explicit --paths, not the full Agent set)' if rec['ok'] else 'UNPROVEN')} "
-        f"RESULT={'PASS' if rec['ok'] else 'FAIL'} wall={wall:.0f}s sum_peak_commit={round(sum(peaks), 2)}GB "
+        f"RESULT={'PASS' if rec['ok'] else 'FAIL'} T2={t2} tree={tree0[:12]} wall={wall:.0f}s "
+        f"sum_peak_commit={round(sum(peaks), 2)}GB "
         f"min_free={res[0]['min_free_gb']}GB")
     summary = {"who": who, "shards": n, "forks": forks, "wall_s": round(wall, 1), "workdir": str(wd),
-               "full": full, "compare": compare, "compare_ok": compare_ok, "totals": t,
+               "tree": tree0, "full": full, "compare": compare, "compare_ok": compare_ok, "t2": t2, "totals": t,
                "peak_commit_gb": peaks, "results": res,
                "reconcile": {k: v for k, v in rec.items() if k != "files"}}
     (wd / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
@@ -456,7 +541,7 @@ def quick(who: str, since: str, paths=None, acquire_slot=None, release=None, acq
     base = merge_base(since)
     log(f"[quick] {QUICK_BANNER}")
     t0 = time.time()
-    lst = subprocess.run(vitest_cmd() + ["list", *paths, f"--changed={base}", "--filesOnly", "--passWithNoTests"],
+    lst = subprocess.run(vitest_cmd() + ["list", *paths, f"--changed={base}", "--filesOnly", "--passWithNoTests", "--no-cache"],
                          cwd=APP, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if lst.returncode != 0:
         log(lst.stdout[-2000:] + lst.stderr[-2000:])
@@ -491,6 +576,11 @@ def quick(who: str, since: str, paths=None, acquire_slot=None, release=None, acq
     return rc
 
 
+def small_cmd(selected: list, cfg, js) -> list:
+    return vitest_cmd() + ["run", *selected, f"--config={cfg}", f"--maxWorkers={SMALL_FORKS}", "--no-cache",
+                           "--reporter=default", "--reporter=json", f"--outputFile.json={js}"]
+
+
 def small(who: str, filters: list, log=None) -> tuple:
     """An unlocked targeted run: <= SMALL_MAX_FILES test files, --maxWorkers=SMALL_FORKS, --no-cache (writes nothing
     under node_modules). The caller holds one of SMALL_SLOTS box-wide small-run tickets. Returns (exit code, files)."""
@@ -506,19 +596,25 @@ def small(who: str, filters: list, log=None) -> tuple:
         raise SystemExit(f"small: not existing test files (paths are relative to app/): {not_tests}")
     files = sorted(set(files))
     # vitest's positional filter is a substring match: list what these filters really select
-    lst = subprocess.run(vitest_cmd() + ["list", *files, "--filesOnly"], cwd=APP, capture_output=True, text=True,
+    lst = subprocess.run(vitest_cmd() + ["list", *files, "--filesOnly", "--no-cache"], cwd=APP, capture_output=True, text=True,
                          encoding="utf-8", errors="replace")
-    selected = avs.read_files_list(lst.stdout) if lst.returncode == 0 else files
+    if lst.returncode != 0:
+        raise SystemExit(f"small: `vitest list` failed, so the real selection is unknown; refusing:\n"
+                         f"{(lst.stdout + lst.stderr)[-1500:]}")
+    selected = avs.read_files_list(lst.stdout)
+    if not selected:
+        raise SystemExit(f"small: vitest selects 0 files for {files}; refusing")
     if len(selected) > SMALL_MAX_FILES:
         raise SystemExit(f"small: {len(selected)} files selected > {SMALL_MAX_FILES}; use `run` or `shard-run` "
                          f"(the lock) for that: {selected[:8]}")
-    wd = RUNS_DIR / f"{_safe(who)}-small-{time.strftime('%Y%m%d-%H%M%S')}"
-    wd.mkdir(parents=True, exist_ok=True)
+    wd = new_workdir(None, "small", who)
     js = wd / "report.json"
-    log(f"[small] {len(selected)} files, --maxWorkers={SMALL_FORKS} --no-cache, report {js}")
-    rc = subprocess.call(vitest_cmd() + ["run", *selected, f"--maxWorkers={SMALL_FORKS}", "--no-cache",
-                                         "--reporter=default", "--reporter=json", f"--outputFile.json={js}"],
-                         cwd=APP, env=_shard_env(wd), creationflags=0x4000 if os.name == "nt" else 0)
+    # the shard wrapper config: vite's cacheDir lives in this run's own directory, so nothing is written under
+    # node_modules (and --no-cache keeps vitest's results cache off as well)
+    cfg = shard_config(wd, wd / "vite-cache")
+    log(f"[small] {len(selected)} files, --maxWorkers={SMALL_FORKS} --no-cache, own cacheDir, report {js}")
+    rc = subprocess.call(small_cmd(selected, cfg, js), cwd=APP, env=_shard_env(wd),
+                         creationflags=0x4000 if os.name == "nt" else 0)
     rep = _load(js)
     if rep is not None:
         t = timed_out([rep])
