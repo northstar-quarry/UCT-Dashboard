@@ -16032,6 +16032,26 @@
     "CLW",
     "QRHC"
    ]
+  },
+  {
+   "id": "cloud/46223714780-1/ACT-open-m1",
+   "at": "2026-11-29T04:11:55+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BHFAL",
+    "SGRX",
+    "BFLR",
+    "OSG",
+    "TCXB",
+    "TAYD",
+    "KLTR",
+    "RUSHB",
+    "VIP",
+    "STG",
+    "MAIR",
+    "CEPO",
+    "AYA"
+   ]
   }
  ]
 }
