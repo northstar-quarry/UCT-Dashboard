@@ -1060,7 +1060,10 @@ export function createNetwork({
     const oldest = answerOldestT(held, json)
     let want = 0
     for (const b of held.bars) { if (b.t < oldest) want++; else break }
-    const url = historyUrl(r.key, oldest, { session: _session(r), bars: Math.min(STAGE_WINDOW_MAX_BARS, Math.max(HISTORY_WINDOW_BARS, want + 1)) })
+    // (the window ends at the END of the oldest bar's ET day, so it also carries the answer's own rows of that day: asked on
+    // top of the depth below, or it falls that many bars short of it)
+    const sameDay = Array.isArray(json.bars) ? json.bars.length : 0
+    const url = historyUrl(r.key, oldest, { session: _session(r), bars: Math.min(STAGE_WINDOW_MAX_BARS, Math.max(HISTORY_WINDOW_BARS, want + sameDay + 1)) })
     if (!url) return null
     return _fetchStaged(r, why, url, want, oldest)
   }
