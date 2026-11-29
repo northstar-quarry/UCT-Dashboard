@@ -15272,6 +15272,36 @@
     "QTEX",
     "GSHR"
    ]
+  },
+  {
+   "id": "cloud/46215791072-1/COV-def-dd-arrows",
+   "at": "2026-11-29T02:26:36+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SKYE",
+    "DGXX",
+    "ELOX",
+    "GIGM",
+    "MEDS",
+    "ELOG",
+    "AMAC",
+    "AVZO",
+    "GVH",
+    "TPGXL",
+    "AIFF",
+    "AHMA",
+    "OXLCI"
+   ]
+  },
+  {
+   "id": "cloud/46215791072-1/COV-def-tabs",
+   "at": "2026-11-29T02:26:36+00:00",
+   "source": "cloud",
+   "tickers": [
+    "APMC",
+    "JRVR",
+    "TXMD"
+   ]
   }
  ]
 }
