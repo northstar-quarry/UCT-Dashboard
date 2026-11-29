@@ -151,13 +151,29 @@ export function remainderSpans(words, { ops = [], read, sep } = {}) {
     at += t.length
   }
   if (segs.length < 2) return []
-  const out = []
-  for (const sg of segs) {
-    let r = null
-    try { r = read(sg.text) } catch { r = null }
-    if (!r || r.noop || r.say || !r.ops?.length) continue
-    if (!r.ops.some(o => planned.has(o?.action))) out.push({ start: sg.start, end: sg.end })
+  // S3 (0 false "Not acted on" lines on ideal plans — measured on the capabilityRegression corpus): a model plan often
+  // carries several clauses in ONE op (a grid with its timeframe, one column op that shows one and hides another), so an
+  // action missing from the plan proves nothing by itself. A clause is named only when the plan clearly speaks the
+  // readers' own vocabulary and left exactly it out:
+  //   (a) every clause reads on its own (a clause no reader takes: nothing can be said about any of them);
+  //   (b) the plan carries none of that clause's actions;
+  //   (c) the plan carries EVERY other clause.
+  // A clause is carried by the plan when the plan has one of its reading's actions, OR every value its reading sets (a
+  // ticker, a timeframe, a column) is among the plan ops' arguments — a composite op carries the clause in its args.
+  const leaves = (v, out) => {
+    if (v == null) return out
+    if (typeof v === 'string' || typeof v === 'number') { const s = String(v).trim().toLowerCase(); if (s) out.add(s); return out }
+    if (Array.isArray(v)) { for (const x of v) leaves(x, out); return out }
+    if (typeof v === 'object') for (const x of Object.values(v)) leaves(x, out)
+    return out
   }
+  const planValues = new Set()
+  for (const o of ops) leaves(o?.args, planValues)
+  const reads = segs.map(sg => { let r = null; try { r = read(sg.text) } catch { r = null }; return r && !r.noop && !r.say && r.ops?.length ? r.ops : null })
+  if (reads.some(r => !r)) return []
+  const covered = reads.map(rops => rops.some(o => planned.has(o?.action)) || (() => { const vs = [...leaves(rops.map(o => o?.args), new Set())]; return vs.length > 0 && vs.every(v => planValues.has(v)) })())
+  const out = []
+  segs.forEach((sg, i) => { if (!covered[i] && covered.every((c, j) => j === i || c)) out.push({ start: sg.start, end: sg.end }) })
   return out
 }
 

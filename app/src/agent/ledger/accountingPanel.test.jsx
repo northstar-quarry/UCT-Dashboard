@@ -109,7 +109,9 @@ const EXPECT = {
   dependency: ['1 of 3 steps done, 2 not done.', 'Done: the first part of your request (above).', 'Not done: the change to Chart (AMD) — it would have changed a chart you asked me to leave alone.', 'Not done: the change to Chart (AMD) — it needed the change to Chart (AMD), which didn’t go through.'],
   unsaved: ['0 of 1 step done, 1 on screen but NOT saved.', 'On screen, NOT saved: “make this monthly”.'],
   notDone: ['1 of 2 steps done, 1 I can’t do.', 'Done: the first part of your request (above).', 'Not done: I can’t send email — UCT Agent can’t email screenshots, charts or anything else.'],
-  droppedClause: ['1 of 1 step done.', 'Done: the rest of your request (above).', 'Not acted on: “add rsi”.'],
+  // S3: a clause no reader takes ("tell me what you think…") means nothing is said about any clause (report-only, 0 false
+  // lines on ideal plans) — this legacy drop of "add rsi" is left to PR2b's model items (accountingRemainder.test.js)
+  droppedClause: null,
   deferredDrop: ['1 of 2 steps done, 1 not done.', 'Done: the rest of your request (above).', 'Not done: the change to Chart (QQQ) — That target is not on the workspace.'],
   // the ideal plan (the RSI add runs as its follow-up): every step done; S3 — no "Not acted on" line on an ideal plan
   idealModel: ['All 2 steps done.', 'Done: the first part of your request (above).', 'Done: the change to Chart (QQQ).'],
