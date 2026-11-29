@@ -282,7 +282,11 @@ def _shard_run(a) -> int:
         print(f"[suite-lock] holding a slot; free RAM {sh.free_gb():.1f} GB < {want_mem(sh.RUN_FORKS):.1f} GB needed; "
               f"waiting {WAIT_S}s", flush=True)
         time.sleep(WAIT_S)
-    if a.slots in ("auto", "2") and sh.free_gb() >= want_mem(2 * sh.RUN_FORKS):
+    # the second slot is opportunistic: only when nobody is queued for one (a live ticket) and RAM allows
+    waiting = _tickets()
+    if a.slots in ("auto", "2") and waiting:
+        print(f"[suite-lock] {len(waiting)} waiter(s) queued: not taking a second slot", flush=True)
+    if a.slots in ("auto", "2") and not waiting and sh.free_gb() >= want_mem(2 * sh.RUN_FORKS):
         extra = try_acquire(a.who, mode="shard-run")
         if extra is None and a.slots == "2":
             print("[suite-lock] --slots 2: second slot busy; running on one", flush=True)
