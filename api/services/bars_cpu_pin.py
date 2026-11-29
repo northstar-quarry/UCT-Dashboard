@@ -140,11 +140,31 @@ def _pin_every_thread(cpu: int) -> int:
     return n
 
 
+#: Thread names that SERVE: anyio's request workers and asyncio's default executor (`asyncio_N`), besides the loop.
+SERVING_THREAD_PREFIXES = ("AnyIO worker thread", "asyncio_")
+
+
+def serving(fn):
+    """The wrapper for a SERVING thread's callable (the leader's hand-off port): it first puts itself on the serving
+    CPU, whatever the starting thread's mask (after a promotion the port is started from the promote watch, which is
+    already on the background set); the per-request threads it starts inherit it. Unarmed: `fn` itself."""
+    if fn is None or STATE["cpu"] is None:
+        return fn
+
+    def _run(*a, **k):
+        try:
+            os.sched_setaffinity(0, {STATE["cpu"]})
+        except OSError:
+            pass
+        return fn(*a, **k)
+    return _run
+
+
 def _serving_tids() -> set:
     """Native ids of the serving threads: the event-loop (main) thread and anyio's request worker threads."""
     out = set()
     for t in threading.enumerate():
-        if t is threading.main_thread() or str(t.name).startswith("AnyIO worker thread"):
+        if t is threading.main_thread() or str(t.name).startswith(SERVING_THREAD_PREFIXES):
             if getattr(t, "native_id", None):
                 out.add(t.native_id)
     return out
