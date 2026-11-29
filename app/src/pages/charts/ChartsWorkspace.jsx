@@ -1020,7 +1020,22 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   // set html[data-mobile-chart-shell]); the pop-outs keep running from the desktop branch below.
   const isMobile = isMobileViewport && !boardHidden
   const shellTablet = isTabletTouch && !isPhonePortrait && !isPhoneLandscape
-  const { prefs, setPref, setPrefMerged, loading: prefsLoading, readFailed: prefsReadFailed } = usePreferences()
+  const { prefs, setPref: setPrefRaw, setPrefMerged, loading: prefsLoading, readFailed: prefsReadFailed } = usePreferences()
+  // ⛔ (2026-11-29, NO7 on #3309) THE BOARDS THIS PAGE WROTE ITSELF (the stored strings, the last few): the "preferences
+  // arrived after the first render" adoption below must never take one of them for a load. It did: a first visit's
+  // default board was auto-saved, the adoption read that OWN write as a late stored board and re-read the origin from
+  // the pointer AS IT WAS THEN (a stale one: MAIN -> TWO), and the next save wrote the default board into TWO's row.
+  // ⛔ Not "after a default, adopt nothing": a FAILED first read looks like "nothing stored" too, and the member's real
+  // board arriving on a later read must still be adopted.
+  const ownBoardWritesRef = useRef([])
+  const setPref = useCallback((key, value, ...rest) => {
+    if (key === 'charts_workspace_layout' && typeof value === 'string') {
+      const own = ownBoardWritesRef.current
+      own.push(value)
+      if (own.length > 8) own.shift()
+    }
+    return setPrefRaw(key, value, ...rest)
+  }, [setPrefRaw])
   // Read at WRITE time by the Watchlist-columns fold below (it runs from the autosave, 500 ms
   // after the render that scheduled it), so it must be the latest prefs, not a closure's.
   const prefsRef = useRef(prefs)
@@ -1278,6 +1293,11 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   const [loadedBoardSeq, setLoadedBoardSeq] = useState(0)
   useEffect(() => {
     if (loadedFromPrefsRef.current) return
+    // this page's own write coming back is not a load (above): the board on screen and its origin stand
+    if (typeof prefs?.charts_workspace_layout === 'string' && ownBoardWritesRef.current.includes(prefs.charts_workspace_layout)) {
+      loadedFromPrefsRef.current = true
+      return
+    }
     const parsed = parseLayout(prefs?.charts_workspace_layout)
     if (parsed) {
       if (loadedLayoutRef.current == null) { loadedLayoutRef.current = parsed; setLoadedBoardSeq((n) => n + 1) }
@@ -3153,12 +3173,6 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
       boardOriginRef.current = parsePref(prefs?.charts_active_template, null)?.id ?? null
       switchLayout(d.layout)
     }
-    // ⛔ (2026-11-29, NO7 on #3309) THE BOARD ON SCREEN IS NOW THIS PAGE'S OWN, so a stored board that appears LATER is
-    // this page's own auto-save, never a load: without this, the "prefs arrived after the first render" adoption above
-    // took the page's first board write as a load and re-read the origin from the pointer AS IT WAS THEN, a stale one
-    // included (origin MAIN -> TWO), and the next save wrote the default board into the stale pointer's row (another
-    // layout's saved arrangement, overwritten)
-    loadedFromPrefsRef.current = true
     if (d.groups) setGroupSymsState({ A: null, B: null, C: null, D: null, ...d.groups })
   }, [prefsLoading, templatesLoading, prefs?.charts_workspace_layout, prefs?.chart_settings, prefs?.charts_active_template, resolveDefaultLayout, applyUctDefault, setGroupSymsState, switchLayout])
 

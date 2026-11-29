@@ -39,6 +39,8 @@ import { useVirtualizer, observeElementOffset } from '@tanstack/react-virtual'
 // every batch AND renders outright, or takes the windowed path for both — rather
 // than straddling the two and behaving differently column by column.
 const VIRTUALIZE_MIN_ROWS = 120
+// (2026-11-29, zero shifts) the longest a live-column sort holds its rows hidden waiting for its first quotes
+export const LIVE_SORT_HOLD_MAX_MS = 800
 // A virtualized list's MOVED window (which rows stream live prices) is stored in idle time, at the latest this
 // many ms after the scroll that moved it (Watchlists `handleListVisible`).
 export const VISIBLE_IDLE_MS = 100
@@ -356,6 +358,11 @@ const PERF_KEY_MAP = { perf5d: '5d', perf30d: '30d', perf60d: '60d', perf90d: '9
 const PERF_COL_KEYS = new Set(Object.keys(PERF_KEY_MAP))
 // Intraday quote-derived column VALUES (numbers or null). Shared by row rendering
 // AND column sorting so the two never drift. Each takes the live quote (prices[sym]).
+/** Whether a column sort ranks by the live quote (its order is unknown until the first quotes land). Pure. */
+function isLiveSortKey(key) {
+  if (!key || key === 'sym') return false
+  return key === 'price' || key === 'vol' || key === 'chg' || !!colDerived[key] || !!LIVE_COLUMNS[key]
+}
 const colDerived = {
   dchg: (q) => {
     if (!q) return null
@@ -1877,7 +1884,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     if (scanVisibleNeeded) setScanVisibleSyms(lastScanVisibleRef.current)
   }, [scanVisibleNeeded])
 
-  const { prices: feedPrices } = useRealtimePrices(allTickers)
+  const { prices: feedPrices, isLoading: quotesLoading } = useRealtimePrices(allTickers)
   // The whole-list SORT VECTOR — one slow pass at 15 s, matching the server's own
   // quote-cache TTL. The fast feed above wins for any row you can actually see.
   //
@@ -2725,6 +2732,16 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       setSortBasis({ ...prices })
     }
   }, [prices, sortBasis, colSort])
+  // ⭐ (2026-11-29) the hold (renderTickerRow): a sort by a LIVE column whose snapshot has not been taken yet, for at most
+  // LIVE_SORT_HOLD_MAX_MS from the list's mount; after that the stored order shows (and re-ranks as today when the keys land)
+  const [sortHoldExpired, setSortHoldExpired] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setSortHoldExpired(true), LIVE_SORT_HOLD_MAX_MS)
+    return () => clearTimeout(t)
+  }, [])
+  // only while the quotes are still LOADING: once the feed has answered (even with nothing, a closed weekend) the order is
+  // as known as it will be, and the stored order shows
+  const sortHold = !!quotesLoading && !scanMode && !sortHoldExpired && sortBasis == null && isLiveSortKey(colSort?.key)
   const colWidth = (k) => {
     if (liveResize?.key === k) return liveResize.width
     return colCfg.widths?.[k] ?? COL_META[k]?.def ?? scanColumns?.[k]?.width ?? 80
@@ -3386,7 +3403,16 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // Thin wrapper: compute this row's primitive props + hand it the stable callbacks.
   // `wlId` (owner watchlist rows only) enables the right-click row menu, which is
   // where notes / price alerts / remove all live.
-  function renderTickerRow({ sym, name = null, isOwner = false, wlId = null, isGroup = false, isMember = false, expanded = false, entity = null, deferLogo = false }) {
+  // ⭐ (2026-11-29, zero shifts: rig 46313061437, rows moved y -247 ~2 s after open as the live sort took its first
+  // quotes) WHILE A LIVE-COLUMN SORT WAITS FOR ITS KEYS, THE ROWS ARE LAID OUT BUT NOT SHOWN (`sortHold`): the same rows,
+  // same heights, in the stored order, hidden; when the keys land (or LIVE_SORT_HOLD_MAX_MS passes) they are remounted
+  // in their sorted place (a new node is drawn, never moved), so the list's height never jumps and no row jumps either.
+  function renderTickerRow(args) {
+    const row = renderTickerRowInner(args)
+    if (!sortHold || !row) return row
+    return <div key={row.key ?? args.sym} className={styles.rowHold} aria-hidden="true" data-row-hold="">{row}</div>
+  }
+  function renderTickerRowInner({ sym, name = null, isOwner = false, wlId = null, isGroup = false, isMember = false, expanded = false, entity = null, deferLogo = false }) {
     // Thematic-index row: no market feed — pull its live daily % from the batch
     // quotes map (keyed by lowercase slug), and show the theme's name instead of
     // the raw "$IDX:CYBERSECURITY" pseudo-ticker.

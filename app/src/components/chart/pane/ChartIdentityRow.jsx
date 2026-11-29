@@ -1,5 +1,7 @@
 import SymbolSearch from '../SymbolSearch'
 import ChartDayGain from '../../../pages/charts/widgets/ChartDayGain'
+import FixedFigures from '../../../pages/charts/widgets/FixedFigures'
+import { stickyShape } from '../../../pages/charts/widgets/fixedFiguresShape'
 import ChartMarketClock from '../../../pages/charts/widgets/ChartMarketClock'
 
 /** The chart's session switch (Regular / Extended hours). Rendered by the identity row,
@@ -133,7 +135,10 @@ export default function ChartIdentityRow({
           </span>
         ) : showChange && (dayGain ? (
           <span className={styles.chartDayGain} data-day-gain={dayGain.up ? 'up' : 'down'} style={{ color: dayGain.up ? dayGainColors.up : dayGainColors.down }}>
-            {dayGain.up ? '+' : ''}{dayGain.abs.toFixed(2)} ({dayGain.up ? '+' : ''}{dayGain.pct.toFixed(2)}%)
+            {/* (2026-11-29, zero shifts) in its reserved width, like ChartDayGain's (widgets/FixedFigures.jsx) */}
+            <FixedFigures sizer={<>+{stickyShape(`${sym}|idxAbs`, dayGain.abs)} (+{stickyShape(`${sym}|idxPct`, dayGain.pct)}%)</>}>
+              {dayGain.up ? '+' : ''}{dayGain.abs.toFixed(2)} ({dayGain.up ? '+' : ''}{dayGain.pct.toFixed(2)}%)
+            </FixedFigures>
           </span>
         ) : (
           <ChartDayGain sym={sym} upOverride={dayGainColors.up || null} downOverride={dayGainColors.down || null} splitPct={!!dragHandleClass} />

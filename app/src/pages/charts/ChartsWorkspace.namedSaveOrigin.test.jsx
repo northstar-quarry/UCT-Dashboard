@@ -229,3 +229,40 @@ test('NO8 (red first) the first visit’s own board write is never re-adopted: a
   await wait(100)
   expect(into(TWO.name).map(widgetIds), 'the default board was written into the stale pointer’s row').toEqual([])
 })
+
+// ⛔ the same for the OTHER default branch: no template and no chart settings (the UCT Default / blank board). Two member
+// Saves: the first writes the board into the preferences (and, the pointer being stale, no row); the second must not
+// find that write re-adopted with the stale pointer as its origin
+const saveNow = async () => {
+  await act(async () => { document.querySelector('[data-guide="workspace.layoutsMenuBtn"]').click() })
+  await act(async () => { document.querySelector('[data-guide="workspace.saveLayout"]').click() })
+  await act(async () => { document.querySelector('[data-guide="workspace.saveCurrent"]').click() })
+  await wait(100)
+}
+test('NO9 (red first) the blank first-visit board: a second Save writes nothing into a stale pointer’s row', async () => {
+  st.mine = [MAIN, TWO]
+  mount(null, pointer(MAIN))
+  await wait(50)
+  await act(async () => { prefStore.write('charts_active_template', pointer(TWO)) })   // a stale read
+  await saveNow()
+  expect(prefStore.get().charts_workspace_layout, 'NON-VACUITY: the first Save wrote the board').toBeTruthy()
+  await wait(100)
+  await saveNow()
+  expect(into(TWO.name).length, 'the first-visit board was written into the stale pointer’s row').toBe(0)
+})
+
+// ⛔ AND THE OTHER DIRECTION: a stored board that is NOT this page's own write is still a load. A failed first read looks
+// like "nothing stored" (the default board shows); the member's real board arriving on a later read is adopted, with
+// ITS pointer as the origin. (A fix that simply stopped adopting after a default would strand the member's board.)
+test('NO10 a real stored board arriving after a default-board first render is still adopted', async () => {
+  st.mine = [MAIN, TWO, CHARTTPL]
+  mount(null, pointer(MAIN))
+  await wait(50)
+  expect(document.querySelector('[data-testid="host-tpl-1"]'), 'NON-VACUITY: the default template is on screen').toBeTruthy()
+  await act(async () => {
+    prefStore.write('charts_active_template', pointer(TWO))
+    prefStore.write('charts_workspace_layout', JSON.stringify(TWO.layout))   // a later, good read: the member's own board
+  })
+  await wait(50)
+  expect(document.querySelector('[data-testid="host-chart-1"]'), 'the member’s stored board was adopted').toBeTruthy()
+})
