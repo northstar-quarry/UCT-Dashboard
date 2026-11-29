@@ -39,7 +39,8 @@
         "choice",
         "openChart",
         "door",
-        "busy"
+        "busy",
+        "notice"
       ]
     },
     "path": {
@@ -98,7 +99,8 @@
         "repair-dropped",
         "data-unavailable",
         "not-acted-on",
-        "taken-back"
+        "taken-back",
+        "abandoned"
       ]
     },
     "span": {

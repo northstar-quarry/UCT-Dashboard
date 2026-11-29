@@ -31,13 +31,13 @@ ACCEPTED = ("shadow",)                      # S9: 'on' is unreachable in PR1
 RETENTION_DAYS = 30
 MAX_READ = 5000
 
-ENTRIES = ("send", "undo", "approve", "dismiss", "choice", "openChart", "door", "busy")
+ENTRIES = ("send", "undo", "approve", "dismiss", "choice", "openChart", "door", "busy", "notice")
 PATHS = ("fast", "model", "card", "followup", "approved", "local", "v2", "undo", "error")
 OUTCOME_KEYS = ("done", "asked", "refused", "unsupported", "unaccounted")
 FINALS = ("done", "asked", "refused", "unsupported", "partial", "none")
 CAUSES = ("applied", "noop", "answered", "undone", "question", "card", "pick", "rail", "policy", "protected", "stale",
           "excluded", "failed", "limit", "dependency", "stopped", "member-cancelled", "step-target", "verify-mismatch",
-          "busy", "taken-back", "no-capability", "repair-dropped", "data-unavailable", "not-acted-on")
+          "busy", "taken-back", "abandoned", "no-capability", "repair-dropped", "data-unavailable", "not-acted-on")
 TOP_KEYS = ("v", "mode", "entry", "paths", "steps", "outcomes", "causes", "kinds", "unsaved", "final", "census", "ms")
 CENSUS_KEYS = ("pushes", "records", "unattributed", "late")
 MS_KEYS = ("elapsed", "output", "ledger_us")

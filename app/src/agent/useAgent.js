@@ -54,7 +54,7 @@ import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutpu
 // ⭐ M1 REQUEST LEDGER (PR1, shadow; ledger/ledger.js): every hook below is ONE bare call on the ledger of the open request —
 // `L()`. Off (the default) it is the frozen NOOP: nothing is read, written, tagged or sent (ledger/offIdentity.test.jsx).
 // The hook list is frozen by PR1 (C:/w/M1-HOOKS.md; the hook census reads it from this file's AST).
-import { ledgerFor, ledgerEntry } from './ledger/ledger'
+import { ledgerFor, ledgerEntry as ledgerEntryOf } from './ledger/ledger'
 import { compoundSeeds, stepPlanSeeds, followUpSeeds, notDoneSeeds, wholeSeeds } from './ledger/seeds'
 import { buildContext, refreshContext, manifestFor, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
@@ -795,10 +795,19 @@ const chartsWrittenOn = (host, ops) => {
   return out
 }
 
-/** M1: the ledger of the open request (NOOP while the ledger is off). */
-const L = () => ledgerFor(currentTurnId())
 
 export default function useAgent({ host: workspaceHost, gridMode = false, surface = 'charts' }) {
+  // ⭐ M1: this panel's ledger — the rows of the requests THIS useAgent runs (an owner: a second panel, or a panel that unmounted
+  // mid-turn and a new one, never share a row). NOOP while the ledger is off.
+  const ledgerOwner = useRef(null)
+  if (!ledgerOwner.current) ledgerOwner.current = {}
+  const L = () => ledgerFor(currentTurnId(), ledgerOwner.current)
+  const ledgerEntry = (entry, fn, opts) => ledgerEntryOf(entry, fn, { ...opts, owner: ledgerOwner.current })
+  // (AUDIT 11-29) unmounted while a request runs: its row is closed as abandoned, never left open; mounted again (StrictMode): live
+  useEffect(() => {
+    L().attach()
+    return () => { L().abandon() }
+  }, [])   // eslint-disable-line react-hooks/exhaustive-deps -- the owner is this instance's, for its whole life
   // ⭐ Multi Chart: while the grid is on screen the Agent's charts are its cells, and the hidden board is not a target
   const host = useMemo(() => (gridMode ? scopeHostToGrid(workspaceHost) : workspaceHost), [gridMode, workspaceHost])
   // Create Indicator access — the button's own rule (Indicators' createIndicatorAccess: admin +
@@ -1125,7 +1134,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     if (!mark || !mark.sig || Date.now() - (mark.at || 0) > INFLIGHT_TTL_MS) return
     interruptedRef.current = mark
     const what = (mark.lines || []).join(' · ')
+    // M1: a SYSTEM line at mount (no member action): a closed row of its own, entry 'notice' — never an orphan
+    L().open('notice', null)
     push({ role: 'refusal', text: `Your last change was interrupted before it finished (the page reloaded or closed)${what ? `: ${what}` : ''}. Part of it may already be on the board — check it before asking again.` })
+    L().close()
   }, [push])
 
   const record = useCallback(async (body) => {

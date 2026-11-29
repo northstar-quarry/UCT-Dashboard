@@ -29,7 +29,10 @@ const state = {
   open: null,          // the open row
   depth: 0,            // nested opens (an entry inside an entry: a pending-task pick that calls send)
   rows: [],            // newest last, ≤ KEEP
-  orphans: 0,          // pushes / records while NO row was open (the route census requires 0)
+  orphans: 0,          // pushes / records while NO row was open (the route census requires 0; AUDIT: 0 before any `on`)
+  afterAbandon: 0,     // events of an ABANDONED owner (unmounted mid-turn) whose row is no longer held (explained, not orphans)
+  abandonedRows: 0,    // rows closed as abandoned (an owner unmounted, or a test ended, while the row was open)
+  slot: null,          // the owner slot of the call in progress (views swap it in: see view())
   orphanKinds: {},
   annotateDropped: 0,
   timings: [],         // the ledger's own µs per closed row (the < 2 ms p95 budget; the census report reads it)  // facts annotate() dropped (not a listed key / not a closed value): AUDIT rev 3
@@ -188,7 +191,9 @@ function keep(row) {
   while (state.rows.length > KEEP) texts.delete(state.rows.shift().id)
 }
 function newRow(entry, message, mode) {
-  const id = currentTurnId() || newRowId()
+  // (the turn id, unless a row already has it: a turn an unmounted owner left open is still trace's current turn)
+  const tid = currentTurnId()
+  const id = tid && !rowById(tid) ? tid : newRowId()
   const row = {
     v: 1, id, mode, entry, at: Date.now(),
     message: message == null ? null : { len: String(message).length, h: hash32(message) },
@@ -204,9 +209,17 @@ function purge() {
   texts.clear()
   state.lateTarget = null
 }
-/** The row a funnel event lands on: a late event's row this tick, else the open row. */
-const target = () => (state.lateTarget ? rowById(state.lateTarget) : state.open)
+/** The row a funnel event lands on: a late event's row this tick, else the open row, else (an owner that unmounted
+ *  mid-turn: its turn still runs) that owner's abandoned row, as a late event. */
+function target() {
+  if (state.lateTarget) return rowById(state.lateTarget)
+  if (state.open) return state.open
+  const sl = state.slot
+  if (sl?.abandoned && sl.lastRow) { const r = rowById(sl.lastRow); if (r) { r.census.late += 1; return r } }
+  return null
+}
 function orphan(what) {
+  if (state.slot?.abandoned) { state.afterAbandon += 1; return }     // the abandoned row is no longer held (a reset): explained
   state.orphans += 1
   state.orphanKinds[what] = (state.orphanKinds[what] || 0) + 1
 }
@@ -264,6 +277,7 @@ function cleanVerify(v) {
 // ── the live ledger (shadow) ─────────────────────────────────────────────────────────────────────────────────────
 const live = {
   open(entry, message, opts) {
+    if (state.slot?.abandoned) return                     // an unmounted owner opens nothing (its turn's events are late)
     if (state.open) { state.depth += 1; return }
     const mode = ledgerMode()
     if (mode === 'off') { purge(); return }
@@ -314,6 +328,26 @@ const live = {
     keep(row)
   },
   rowId() { return state.open?.id ?? null },
+  // ── an owner (one useAgent) unmounted while its request ran: the row is CLOSED as abandoned — every step with no outcome
+  // ends refused/abandoned — never left open; what that turn still says lands on it as late events (AUDIT 11-29)
+  abandon() {
+    const sl = state.slot
+    if (!sl) return
+    sl.abandoned = true
+    const row = state.open
+    if (!row) return
+    const p = priv.get(row)
+    if (!row.steps.length) defaultStep(row)
+    finalize(row)
+    for (const st of row.steps) if (!st.outcome) p.evidence.get(st.id).push({ src: 'note', kind: 'abandoned', outcome: 'refused', cause: 'abandoned' })
+    finalize(row)
+    row.closed = true
+    sl.lastRow = row.id
+    state.open = null
+    state.depth = 0
+    state.abandonedRows += 1
+  },
+  attach() { if (state.slot) state.slot.abandoned = false },   // (re)mounted: React StrictMode runs cleanup + setup once
   late(rowId, event) {
     const row = rowId ? rowById(rowId) : null
     if (!row) return
@@ -502,7 +536,8 @@ const live = {
     if (typeof got.then !== 'function') { apply(got); return null }
     // what the verifier returns is RECORDED on the steps, content-free (annotate's rules). In shadow that is all: no outcome
     // changes and no receipt is patched (AUDIT rev 3: applying a verification to what the member sees is `on` only, PR4)
-    return got.then(apply)
+    const sl = state.slot
+    return got.then((vs) => withSlot(sl, () => apply(vs)))        // (later: on this owner's row, not whoever is open then)
   },
 }
 
@@ -520,27 +555,56 @@ export function peekRow() {
   return exportRow(row)
 }
 
-// every live method is timed (the ledger's own cost per row, for the < 2 ms p95 budget) and can never throw into a turn
-const LIVE = Object.create(null)
-for (const m of LEDGER_METHODS) {
-  LIVE[m] = function timed(...args) {
-    const t0 = now()
-    const row = state.open
-    try { return live[m](...args) } catch { return m === 'tag' ? args[0] : (m === 'stepOf' || m === 'current' || m === 'rowId' ? null : undefined) } finally {
-      const r = row || state.open
-      const p = r && priv.get(r)
-      if (p) p.us += Math.round((now() - t0) * 1000)
+// ── OWNERS (AUDIT 11-29): each useAgent instance owns its rows. Two panels (or a panel that unmounted mid-turn and a new one)
+// never close, attribute to or reuse each other's row. A view is the ledger as one owner calls it: it swaps that owner's slot
+// (its open row and depth) in for the call. Every method is timed (the < 2 ms p95 budget) and can never throw into a turn.
+const DEFAULT_OWNER = Object.freeze({ name: 'default' })
+const slots = new Map()          // owner → { open, depth, abandoned, lastRow }
+const views = new WeakMap()      // owner → its frozen view
+const slotOf = (owner) => { let sl = slots.get(owner); if (!sl) { sl = { open: null, depth: 0, abandoned: false, lastRow: null }; slots.set(owner, sl) } return sl }
+function view(owner) {
+  let v = views.get(owner)
+  if (v) return v
+  v = Object.create(null)
+  for (const m of LEDGER_METHODS) {
+    v[m] = function timed(...args) {
+      const t0 = now()
+      const sl = slotOf(owner)
+      const saved = [state.open, state.depth, state.slot]
+      state.open = sl.open; state.depth = sl.depth; state.slot = sl
+      const row = state.open
+      try { return live[m](...args) } catch { return m === 'tag' ? args[0] : (m === 'stepOf' || m === 'current' || m === 'rowId' ? null : undefined) } finally {
+        sl.open = state.open; sl.depth = state.depth
+        const r = row || state.open
+        const p = r && priv.get(r)
+        if (p) p.us += Math.round((now() - t0) * 1000)
+        ;[state.open, state.depth, state.slot] = saved
+      }
     }
   }
+  Object.defineProperty(v, 'mode', { get: () => slotOf(owner).open?.mode || ledgerMode(), enumerable: true })
+  Object.defineProperty(v, 'on', { get: () => false, enumerable: true })        // S9: enforcement is unreachable in PR1
+  Object.freeze(v)
+  views.set(owner, v)
+  return v
 }
-Object.defineProperty(LIVE, 'mode', { get: () => state.open?.mode || ledgerMode(), enumerable: true })
-Object.defineProperty(LIVE, 'on', { get: () => false, enumerable: true })        // S9: enforcement is unreachable in PR1
-Object.freeze(LIVE)
+const LIVE = view(DEFAULT_OWNER)
+function withSlot(sl, fn) {
+  const saved = [state.open, state.depth, state.slot]
+  if (sl) { state.open = sl.open; state.depth = sl.depth; state.slot = sl }
+  try { return fn() } finally {
+    if (sl) { sl.open = state.open; sl.depth = state.depth }
+    ;[state.open, state.depth, state.slot] = saved
+  }
+}
+const anyOpen = () => { for (const sl of slots.values()) if (sl.open) return true; return false }
 
-/** The ledger a hook site calls: LIVE while a row is open (or rows are held), else NOOP when the effective mode is off. */
-export function ledgerFor(turnId) {   // eslint-disable-line no-unused-vars -- the design's signature (§1.2): the row is the open turn
-  if (state.open || state.lateTarget || state.rows.length) return LIVE
-  return ledgerMode() === 'off' ? NOOP : LIVE
+/** The ledger a hook site calls, as `owner` (a useAgent instance; the default owner otherwise): its view while anything is held
+ *  (an open row, rows, a late event, an abandoned owner), else NOOP when the effective mode is off. */
+export function ledgerFor(turnId, owner = DEFAULT_OWNER) {   // eslint-disable-line no-unused-vars -- the design's signature (§1.2)
+  const o = owner || DEFAULT_OWNER
+  if (state.rows.length || state.lateTarget || slots.get(o)?.abandoned || anyOpen()) return view(o)
+  return ledgerMode() === 'off' ? NOOP : view(o)
 }
 
 /**
@@ -548,9 +612,10 @@ export function ledgerFor(turnId) {   // eslint-disable-line no-unused-vars -- t
  * one row per call. Off → the very function (same return value, same timing). `busy()`: the lock is held → a busy row,
  * and `fn` is not called (exactly as the entry points' own lock checks return nothing).
  */
-export function ledgerEntry(entry, fn, { busy = null, voidReturn = false } = {}) {
+export function ledgerEntry(entry, fn, { busy = null, voidReturn = false, owner = DEFAULT_OWNER } = {}) {
+  const lf = (t) => ledgerFor(t, owner)
   return function ledgered(...args) {
-    const L = ledgerFor(currentTurnId())
+    const L = lf(currentTurnId())
     if (L === NOOP) {
       if (busy && busy()) return undefined
       const r0 = fn(...args)
@@ -559,21 +624,27 @@ export function ledgerEntry(entry, fn, { busy = null, voidReturn = false } = {})
     if (busy && busy()) { L.busy(entry, null); return undefined }
     L.open(entry, null)
     let r
-    try { r = fn(...args) } catch (e) { ledgerFor(currentTurnId()).close(); throw e }
+    try { r = fn(...args) } catch (e) { lf(currentTurnId()).close(); throw e }
     if (r && typeof r.then === 'function') {
-      const done = r.finally(() => { ledgerFor(currentTurnId()).close() })
+      const done = r.finally(() => { lf(currentTurnId()).close() })
       return voidReturn ? undefined : done
     }
-    ledgerFor(currentTurnId()).close()
+    lf(currentTurnId()).close()
     return voidReturn ? undefined : r
   }
 }
 
 // ── census access (tests, the shadow report, the harness) ────────────────────────────────────────────────────────
 export function ledgerCensus() {
-  return { orphans: state.orphans, orphanKinds: { ...state.orphanKinds }, unmapped: state.unmapped, annotateDropped: state.annotateDropped, timings: [...state.timings], open: !!state.open, rows: state.rows.map(exportRow) }
+  return { orphans: state.orphans, orphanKinds: { ...state.orphanKinds }, unmapped: state.unmapped, annotateDropped: state.annotateDropped, timings: [...state.timings],
+    afterAbandon: state.afterAbandon, abandonedRows: state.abandonedRows, open: anyOpen(), rows: state.rows.map(exportRow) }
 }
 export function _resetLedger() {
+  // a row still open (its owner never unmounted) is closed as abandoned first; owners keep their abandoned mark, so what their
+  // turns still say after the reset is counted as afterAbandon, never as an orphan
+  for (const [owner, sl] of slots) if (sl.open) view(owner).abandon()
+  for (const [owner, sl] of slots) if (!sl.abandoned) slots.delete(owner)
+  state.afterAbandon = 0; state.abandonedRows = 0
   state.open = null; state.depth = 0; state.rows = []; state.orphans = 0; state.orphanKinds = {}; state.unmapped = 0; state.annotateDropped = 0; state.timings = []; state.lateTarget = null
   texts.clear()
 }
