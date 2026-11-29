@@ -99,6 +99,31 @@ describe('the four fault classes (design §5 PR4) and the clean row', () => {
   }, 30000)
 })
 
+describe('real-path shapes found by the shadow census (G1/G2)', () => {
+  it('a follow-up per chart lands on ITS step; a chart-type change then an indicator on the same chart: all verified', async () => {
+    const m = mountCase('TWO', { kinds: kindsFor({}) })
+    await m.say('switch the left chart to bars and add a 20 EMA to both')
+    await m.p.idle()
+    const row = lastRow()
+    const done = row.steps.filter(s => s.outcome?.cause === 'applied')
+    expect(done.length).toBeGreaterThanOrEqual(3)
+    for (const s of done) expect(s.verify, s.id).toEqual({ checked: true, inPlace: true, onTarget: true, saved: 'yes' })
+    expect(vsNow().filter(isMismatch)).toEqual([])
+  }, 30000)
+
+  it('a compound step TAKEN BACK (the step after it refused) is not in place — never verified as done', async () => {
+    const m = mountCase('TWO', { kinds: kindsFor({}) })
+    await m.say('Change NVDA to the 1-hour timeframe and then change it to QQQZ')
+    await m.p.idle()
+    const s1 = lastRow().steps[0]
+    // the board shows the take-back (G1/G2 F2); the row (PR1/PR3 accounting) still records step 1 applied → NOT in place
+    expect(tfOf(m, 'c1')).toBe('D')
+    expect(s1.outcome).toMatchObject({ outcome: 'done', cause: 'applied' })
+    expect(isMismatch(vsNow().find(v => v.step === s1.id))).toBe(true)
+    expect(s1.verify).toMatchObject({ checked: true, inPlace: false })
+  }, 30000)
+})
+
 describe('not verified, no landing, and the pure re-read', () => {
   const doneRow = (steps) => ({ id: 'r-x', mode: 'shadow', steps: steps.map(id => ({ id, outcome: { outcome: 'done', cause: 'applied', kinds: ['applied'] } })) })
 
