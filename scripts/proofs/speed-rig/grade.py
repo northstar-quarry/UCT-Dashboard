@@ -1079,14 +1079,18 @@ def self_check() -> None:
     lc = {'i': 30, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [pre15, tfh(1015, 23291, 1_700_000_000, 23292), tfh(1040, 23291, 1_700_000_000, 23000)]}
     gr = {'i': 31, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [pre15, tfh(1015, 10975, 1_750_000_000, 10976), tfh(1040, 23291, 1_700_000_000, 23292)]}
     lm = {'i': 33, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [pre15, tfh(1015, 23291, 1_700_000_000, 23292), tfh(1040, 23291, 1_700_090_000, 23292)]}
+    # (review of #3228) ONLY THE OLDEST ROWS DROP: the newest index, the newest bar and the view all unchanged, the loss seen
+    # only by the re-sampled extent (#3227's shape: rows before the view gone, the frame the member sees untouched)
+    od = {'i': 34, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [pre15, tfh(1015, 23291, 1_700_000_000, 23292), tfh(1265, 23291, 1_700_000_000, 23292, hx=False), tfh(1290, 23291, 1_740_000_000, 10976)]}
     dd = {'i': 32, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [pre15, tfh(1015, 4999, '2006-01-03', 5000), tfh(1040, 4999, '2014-01-02', 5000)]}
-    tx = [grade_switch(x, {'flips': []}, tfs, {**exp, 'intraday': {'5': 0, '15': 0}}) for x in (rc, lo, lc, gr, dd, lm)]
+    tx = [grade_switch(x, {'flips': []}, tfs, {**exp, 'intraday': {'5': 0, '15': 0}}) for x in (rc, lo, lc, gr, dd, lm, od)]
     assert 'HISTORY_LOSS' not in tx[0]['flags'], tx[0]   # the index moved, the history did not
     assert 'HISTORY_LOSS' in tx[1]['flags'], tx[1]
     assert 'HISTORY_LOSS' in tx[2]['flags'], tx[2]
     assert 'HISTORY_LOSS' not in tx[3]['flags'], tx[3]
     assert 'HISTORY_LOSS' in tx[4]['flags'], tx[4]       # daily date strings compare as dates
     assert 'HISTORY_LOSS' in tx[5]['flags'], tx[5]       # the oldest bar moved later with the count kept: rows lost
+    assert 'HISTORY_LOSS' in tx[6]['flags'], tx[6]       # only the oldest rows dropped: newest index and bar unchanged
     # (2026-11-28) a thin name's own newest bar is its frontier (EVGN 1m 12:53 on a 13:00 half day); older than it is stale
     ex = {**exp, 'intraday': {'1': 1000}, 'intradayBySym': {'EVGN|1': 940, 'AAA|1': 1100}}
     assert not stale(940, '1', ex, 'EVGN') and stale(930, '1', ex, 'EVGN') and stale(940, '1', ex, 'AAA') and stale(940, '1', ex)

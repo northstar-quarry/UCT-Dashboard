@@ -1487,7 +1487,7 @@ function drawnBindingsReader(engineRef) {
 // refs they read and nothing else. Rail: StockChart.closureChains.test.jsx.
 function chartDebugHandle({
   chartRef, candleSeriesRef, plotWindowRef, engineRef, priceManualRangeRef, priceManualRef,
-  userLockedViewRef, userViewLockedRef, vertMarginsRef, drawnSeriesRef,
+  userLockedViewRef, userViewLockedRef, vertMarginsRef, drawnSeriesRef, bigRef = null,
 }) {
   // StockChart's `mainPriceScale`, off the same refs (the price pane's scale, via the candle series)
   const mainPriceScale = () => candleSeriesRef.current?.priceScale?.() ?? chartRef.current?.priceScale('right') ?? null
@@ -1525,6 +1525,15 @@ function chartDebugHandle({
         }
         return { oldest, count }
       } catch { return null }
+    },
+    // ⭐ (review of #3228) O(1): the length and first time of the candle array the chart handed the series (every row, the
+    // facade cuts the library's window from it), as one string. The speed rig keys its `history()` re-read on it, so an
+    // older-only drop (rows lost before the view, newest bar unchanged) is sampled the frame it happens.
+    historyKey: () => {
+      try {
+        const a = bigRef?.current?.ohlcData
+        return Array.isArray(a) ? `${a.length}|${a.length ? a[0].time : ''}` : ''
+      } catch { return '' }
     },
     // Read-only: what each ENGINE series actually handed the renderer
     // (the fundamentals acceptance harness reads plotted values from here).
@@ -12704,7 +12713,7 @@ function StockChartBody({
         window.__uctChartDebug = window.__uctChartDebug || {}
         const _dbg = chartDebugHandle({
           chartRef, candleSeriesRef, plotWindowRef, engineRef, priceManualRangeRef, priceManualRef,
-          userLockedViewRef, userViewLockedRef, vertMarginsRef, drawnSeriesRef,
+          userLockedViewRef, userViewLockedRef, vertMarginsRef, drawnSeriesRef, bigRef: _bigRef,
         })
         chartDebugHandleRef.current = _dbg
         // ⭐ (2026-11-27, the double-buffered next row) a chart CREATED on a hidden layer (a shadow pane, a board laid
