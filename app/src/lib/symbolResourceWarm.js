@@ -130,6 +130,12 @@ function _drop(key, raw) {
   if (p && p[key] === raw) delete p[key]
 }
 
+// ⭐ (2026-11-29, F6: trace 46274393172, a typed CBLL) A TYPED TEXT THAT MOVED ON IS NOT ASKED FOR. Typing CBLL passes
+// C and CB, both real tickers, and each settled long enough to be told here (`opts.typed`): their snapshot, delisted and
+// single-stock-ETF reads sat in the queue and went out AFTER Enter (+155 to +240 ms), beside the chart's own requests.
+// A typed call now drops every queued ask of an earlier typed text; an ask already out is left to land (SWR's preload
+// has no cancel, and it costs no more than it already has).
+
 /**
  * A mounted surface says "I read this per-symbol resource". Returns the release.
  *
@@ -191,6 +197,8 @@ function _pump() {
 export function warmSymbolResources(syms, _tf, opts = {}) {
   if (!opts.priority || !Array.isArray(syms) || !syms.length || syms.length > NEAR_MAX) return 0
   if (_disabled()) return 0
+  const typed = opts.typed ? String(syms[0]) : null
+  if (typed) for (let i = _queue.length - 1; i >= 0; i--) if (_queue[i].typed && _queue[i].typed !== typed) _queue.splice(i, 1)
   _noteStep()
   const now = Date.now()
   if (_failed.size > 256) for (const [k, at] of _failed) if (now - at >= _retryMs) _failed.delete(k)
@@ -207,7 +215,7 @@ export function warmSymbolResources(syms, _tf, opts = {}) {
       if (_held(id) || _busy(id)) continue
       const at = _queue.findIndex((j) => j.id === id)
       if (at >= 0) _queue.splice(at, 1)                  // already waiting: it moves to the front
-      fresh.push({ key, id, fetcher: r.fetcher })
+      fresh.push({ key, id, fetcher: r.fetcher, typed })
     }
   }
   if (!fresh.length) return 0
