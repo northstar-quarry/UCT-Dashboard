@@ -115,7 +115,7 @@ _DATA_DIR = os.environ.get("DATA_DIR", "/data")
 _DISK_DIR = os.environ.get("INDEX_BARS_CACHE_DIR", os.path.join(_DATA_DIR, "index_bars_cache"))
 
 # Bounded background pool for stale-while-revalidate refreshes (dedup by key).
-_bg_pool = _cpu_pin.BackgroundExecutor(max_workers=2, thread_name_prefix="index-bars-refresh")
+_bg_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="index-bars-refresh", initializer=_cpu_pin.to_background)
 _bg_inflight: set[str] = set()
 _bg_lock = threading.Lock()
 #: "SYM_tf" -> set when the refresh holding that key in `_bg_inflight` finishes, so a request that finds the
@@ -1475,7 +1475,7 @@ def start_deep_backfill() -> None:
             except Exception:  # noqa: BLE001
                 logger.exception("[index_bars] deep backfill pass error")
             time.sleep(DEEP_PASS_S)
-    _cpu_pin.BackgroundThread(target=_loop, name="index-deep-backfill", daemon=True).start()
+    threading.Thread(target=_cpu_pin.bg(_loop), name="index-deep-backfill", daemon=True).start()
 
 
 # ── Disk snapshot (cross-restart warmth) ─────────────────────────────────────
@@ -2167,4 +2167,4 @@ def start_index_warm(interval_seconds: int = 300, tfs=None) -> None:
             time.sleep(interval_seconds)
     # The deep settled history's backfill (FMP), on its OWN thread, after the boot settles (never this loop).
     start_deep_backfill()
-    _cpu_pin.BackgroundThread(target=_loop, name="index-bars-warm", daemon=True).start()
+    threading.Thread(target=_cpu_pin.bg(_loop), name="index-bars-warm", daemon=True).start()

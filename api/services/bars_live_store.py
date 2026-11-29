@@ -1134,7 +1134,7 @@ def _backfill_pass() -> None:
             with _lock:
                 _state["backfill_done" if ok else "backfill_failed"] += 1
 
-    workers = [_cpu_pin.BackgroundThread(target=_worker, daemon=True, name=f"bars-live-bf-{i}")
+    workers = [threading.Thread(target=_cpu_pin.bg(_worker), daemon=True, name=f"bars-live-bf-{i}")
                for i in range(BACKFILL_WORKERS)]
     for w in workers:
         w.start()
@@ -1276,7 +1276,7 @@ def _m1_pass() -> int:
                 else:
                     _retry1_after[sym] = _now_mono() + RETRY1_S
 
-    workers = [_cpu_pin.BackgroundThread(target=_worker, daemon=True, name=f"bars-live-1m-{i}")
+    workers = [threading.Thread(target=_cpu_pin.bg(_worker), daemon=True, name=f"bars-live-1m-{i}")
                for i in range(max(1, REPAIR1_WORKERS))]
     for w in workers:
         w.start()
@@ -1436,12 +1436,12 @@ def _start_daily() -> str:
         p = ctx.Process(target=_daily_child, args=(q, DAILY_POLL_S), daemon=True,
                         name="bars-live-daily")
         p.start()
-        _cpu_pin.BackgroundThread(target=_daily_listener, args=(q,), daemon=True,
+        threading.Thread(target=_cpu_pin.bg(_daily_listener), args=(q,), daemon=True,
                          name="bars-live-daily-listener").start()
         return f"process pid={p.pid}"
     except Exception as e:  # noqa: BLE001
         _log.warning("[bars-live] daily child process failed (%s); polling in-process", e)
-        _cpu_pin.BackgroundThread(target=_daily_loop, daemon=True, name="bars-live-daily").start()
+        threading.Thread(target=_cpu_pin.bg(_daily_loop), daemon=True, name="bars-live-daily").start()
         return "thread"
 
 
@@ -1683,7 +1683,7 @@ def settle_pass(now: Optional[datetime] = None) -> dict:
                 from api.services.log_redaction import redact
                 _log.debug("[bars-live] settle %s tf=%s failed: %s", sym, tf, redact(str(e)))
 
-    threads = [_cpu_pin.BackgroundThread(target=_worker, daemon=True, name=f"bars-live-settle-{i}")
+    threads = [threading.Thread(target=_cpu_pin.bg(_worker), daemon=True, name=f"bars-live-settle-{i}")
                for i in range(min(SETTLE_WORKERS, max(1, len(work))))]
     for t_ in threads:
         t_.start()
@@ -1786,14 +1786,14 @@ def start() -> None:
             load_checkpoint()
         except Exception as e:  # noqa: BLE001
             _log.warning("[bars-live] checkpoint read failed: %s", e)
-    _cpu_pin.BackgroundThread(target=_backfill_loop, daemon=True, name="bars-live-backfill").start()
+    threading.Thread(target=_cpu_pin.bg(_backfill_loop), daemon=True, name="bars-live-backfill").start()
     if enabled1():
-        _cpu_pin.BackgroundThread(target=_m1_loop, daemon=True, name="bars-live-1m").start()
+        threading.Thread(target=_cpu_pin.bg(_m1_loop), daemon=True, name="bars-live-1m").start()
     try:
         _load_settle_marker()
     except Exception as e:  # noqa: BLE001
         _log.warning("[bars-live] settle marker read failed: %s", e)
-    _cpu_pin.BackgroundThread(target=_settle_loop, daemon=True, name="bars-live-settle").start()
+    threading.Thread(target=_cpu_pin.bg(_settle_loop), daemon=True, name="bars-live-settle").start()
     how = _start_daily()
     _log.info("[bars-live] started (enabled=%s, 1m=%s, daily poll in %s)", enabled(), enabled1(), how)
 

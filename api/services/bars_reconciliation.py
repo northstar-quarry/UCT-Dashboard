@@ -519,7 +519,7 @@ def start():
     if getattr(start, "_started", False):
         return
     start._started = True
-    t = _cpu_pin.BackgroundThread(target=_run_forever, daemon=True, name="bars-reconciliation")
+    t = threading.Thread(target=_cpu_pin.bg(_run_forever), daemon=True, name="bars-reconciliation")
     t.start()
 
 

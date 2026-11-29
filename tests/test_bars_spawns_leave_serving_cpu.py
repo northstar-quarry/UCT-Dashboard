@@ -2,8 +2,9 @@
 
 With BARS_API_PIN_CPUS_ENABLED=1 the serving threads sit on one CPU and a new thread inherits its creator's CPU, so work
 spawned LAZILY from a request thread (cold fetch, deepfill kick, SWR refresh, lazy flushers, the yfinance pool) would
-run on the serving CPU. The census (`tools/bars_spawn_census.py`) fails on any bare `threading.Thread(` /
-`ThreadPoolExecutor(` (any alias) / `Timer(` in bars-api's modules; the helpers' own behaviour is railed below."""
+run on the serving CPU. Every spawn in bars-api's modules wraps its callable in `bars_cpu_pin.bg(...)` (threads, timers)
+or takes `initializer=bars_cpu_pin.to_background` (pools), keeping its own `threading.Thread` / `ThreadPoolExecutor`
+so tests that swap those still see it. The census (`tools/bars_spawn_census.py`) fails on any other form."""
 import threading
 
 import pytest
@@ -14,8 +15,8 @@ from api.services import bars_cpu_pin as pin
 
 def test_no_bars_api_module_starts_an_unwrapped_thread():
     bad = census.census()
-    assert not bad, "a thread started here would stay on the serving CPU; use bars_cpu_pin.BackgroundThread / " \
-                    "BackgroundExecutor / background_thread:\n" + "\n".join(
+    assert not bad, "a thread started here would stay on the serving CPU; wrap its callable in _cpu_pin.bg(...) " \
+                    "or give the pool initializer=_cpu_pin.to_background:\n" + "\n".join(
                         "  %(module)s:%(line)d bare %(call)s(%(label)s)" % b for b in bad)
 
 
@@ -32,9 +33,12 @@ def test_the_census_covers_the_lazy_spawners_the_review_named():
     assert "api/main.py" not in sc, "web's app module is excluded on purpose (see EXCLUDE)"
     import ast
     src = open(census.REPO / "api/services/bars_fetch.py", encoding="utf-8").read()
-    calls = [n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-             and n.func.attr in ("BackgroundThread", "BackgroundExecutor")]
-    assert len(calls) >= 10, "bars_fetch's spawns (deepfill, sincebg, reqdelta, datedelta, snapwarm, the pools...)"
+    tree = ast.parse(src)
+    wraps = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+             and n.func.attr == "bg"]
+    inits = [n for n in ast.walk(tree) if isinstance(n, ast.keyword) and n.arg == "initializer"
+             and isinstance(n.value, ast.Attribute) and n.value.attr == "to_background"]
+    assert len(wraps) >= 8 and len(inits) >= 3, "bars_fetch's spawns (deepfill, sincebg, reqdelta, snapwarm, pools)"
 
 
 def test_the_scope_is_derived_not_typed():
@@ -57,22 +61,26 @@ def test_the_census_catches_every_bare_form(src):
     assert census.findings_in("api/services/bars_x.py", src), src
 
 
-def test_the_census_passes_the_helpers_and_the_one_allowed_server():
-    ok = ("from api.services import bars_cpu_pin as _cpu_pin\n_cpu_pin.BackgroundThread(target=f, name='x')\n"
-          "_cpu_pin.BackgroundExecutor(max_workers=2)\n"
-          "import concurrent.futures as cf\ncf.ThreadPoolExecutor(2, initializer=g)\n")
+def test_the_census_passes_the_wrapped_forms_and_the_one_allowed_server():
+    ok = ("import threading\nfrom api.services import bars_cpu_pin as _cpu_pin\n"
+          "threading.Thread(target=_cpu_pin.bg(f), name='x')\n"
+          "threading.Timer(1, _cpu_pin.bg(f))\n"
+          "import concurrent.futures as cf\ncf.ThreadPoolExecutor(2, initializer=_cpu_pin.to_background)\n")
     assert census.findings_in("api/services/bars_x.py", ok) == []
+    assert census.findings_in("api/services/bars_x.py",
+                              "import concurrent.futures as cf\ncf.ThreadPoolExecutor(2, initializer=g)\n"), \
+        "an initializer of its own does not leave the serving CPU"
     srv = "import threading\nthreading.Thread(target=s.serve_forever, name='bars-api-leader-port')\n"
     assert census.findings_in("api/services/bars_api_roles.py", srv) == []
     assert census.findings_in("api/services/bars_fetch.py", srv), "the allowance is per module, not per name"
 
 
-def test_a_lazy_thread_leaves_the_serving_cpu_when_armed(monkeypatch):
+def test_armed_a_wrapped_thread_leaves_the_serving_cpu_on_itself(monkeypatch):
     moved = []
     monkeypatch.setattr(pin, "to_background", lambda: moved.append(threading.current_thread().name))
     pin.STATE["cpu"] = 3
     try:
-        t = pin.BackgroundThread(target=lambda: None, name="lazy-x", daemon=True)
+        t = threading.Thread(target=pin.bg(lambda: None), name="lazy-x", daemon=True)
         t.start()
         t.join(5)
     finally:
@@ -80,26 +88,22 @@ def test_a_lazy_thread_leaves_the_serving_cpu_when_armed(monkeypatch):
     assert moved == ["lazy-x"], "its first act, on the new thread"
 
 
-def test_unarmed_the_target_is_passed_through_untouched(monkeypatch):
-    seen = {}
-
-    class _Fake:
-        def __init__(self, *a, **k):
-            seen.update(k)
-    monkeypatch.setattr(threading, "Thread", _Fake)       # resolved at call time: a test's swap keeps working
+def test_unarmed_bg_returns_the_callable_itself():
     f = lambda: None  # noqa: E731
-    pin.BackgroundThread(target=f, name="x")
-    assert seen["target"] is f and seen["name"] == "x"
+    assert pin.bg(f) is f and pin.bg(None) is None
 
 
 def test_a_pool_built_before_the_claim_still_moves_its_workers(monkeypatch):
-    moved = []
-    monkeypatch.setattr(pin, "to_background", lambda: moved.append(threading.current_thread().name))
-    chained = []
-    ex = pin.BackgroundExecutor(max_workers=1, thread_name_prefix="pool-x", initializer=chained.append,
-                                initargs=("ran",))
+    """`initializer=_cpu_pin.to_background` runs as each worker STARTS: a pool built at import, before the claim,
+    moves the workers it starts lazily after it."""
+    from concurrent.futures import ThreadPoolExecutor
+    ex = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pool-x", initializer=pin.to_background)
+    calls = []
+    monkeypatch.setattr(pin.os, "sched_setaffinity", lambda tid, cpus: calls.append(set(cpus)), raising=False)
+    pin.STATE.update({"cpu": 3, "background": [0, 1, 2]})
     try:
         assert ex.submit(lambda: 7).result(5) == 7
     finally:
         ex.shutdown(wait=True)
-    assert moved and moved[0].startswith("pool-x") and chained == ["ran"], "to_background, then the caller's own"
+        pin.STATE.update({"cpu": None, "background": None})
+    assert calls == [{0, 1, 2}], "the worker moved to the background set as it started"

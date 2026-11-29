@@ -402,7 +402,7 @@ def request_repair(ticker: str, tf, lo: int) -> None:
         start = not _worker_started
         _worker_started = True
     if start:
-        _cpu_pin.BackgroundThread(target=_repair_loop, daemon=True, name="bars-offgrid-repair").start()
+        threading.Thread(target=_cpu_pin.bg(_repair_loop), daemon=True, name="bars-offgrid-repair").start()
     _queue_event.set()
 
 
@@ -589,5 +589,5 @@ def sweep_async(delay_s: float = 0.0) -> bool:
             with _sweep_lock:
                 _sweep_running = False
 
-    _cpu_pin.BackgroundThread(target=_run, daemon=True, name="bars-offgrid-sweep").start()
+    threading.Thread(target=_cpu_pin.bg(_run), daemon=True, name="bars-offgrid-sweep").start()
     return True

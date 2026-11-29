@@ -242,7 +242,7 @@ def start() -> bool:
     with _lock:
         if _started:
             return False
-        _thread = _cpu_pin.BackgroundThread(target=_loop, daemon=True, name="disk-watchdog")
+        _thread = threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="disk-watchdog")
         _thread.start()
         _started = True
     return True

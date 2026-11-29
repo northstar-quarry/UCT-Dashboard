@@ -159,7 +159,7 @@ def start_background_sync() -> None:
             sync()
             time.sleep(SYNC_EVERY_S)
 
-    _thread = _cpu_pin.BackgroundThread(target=_loop, name="bars-rebuild-sync", daemon=True)
+    _thread = threading.Thread(target=_cpu_pin.bg(_loop), name="bars-rebuild-sync", daemon=True)
     _thread.start()
 
 

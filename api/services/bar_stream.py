@@ -1076,8 +1076,8 @@ def start_stream(on_bar: OnBarCallback) -> None:
         loop.create_task(_loop_beat())
         loop.run_until_complete(_run_websocket(on_bar))
 
-    _cpu_pin.BackgroundThread(target=_thread_target, daemon=True, name="bar-stream").start()
-    _cpu_pin.BackgroundThread(target=_stall_watch, daemon=True, name="bar-stream-stallwatch").start()
+    threading.Thread(target=_cpu_pin.bg(_thread_target), daemon=True, name="bar-stream").start()
+    threading.Thread(target=_cpu_pin.bg(_stall_watch), daemon=True, name="bar-stream-stallwatch").start()
     _logger.info("[bar_stream] thread started")
 
 

@@ -4605,6 +4605,6 @@ def start_internal_link_projection_backfill(connect=None):
             logger.warning("[note-links-internal-href] aborted (the next boot resumes)",
                            exc_info=True)
 
-    t = _cpu_pin.BackgroundThread(target=run, name="note-links-internal-href-backfill", daemon=True)
+    t = threading.Thread(target=_cpu_pin.bg(run), name="note-links-internal-href-backfill", daemon=True)
     t.start()
     return t

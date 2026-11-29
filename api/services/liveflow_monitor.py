@@ -628,7 +628,7 @@ def start_liveflow_monitor() -> bool:
         return False
     if _thread is not None and _thread.is_alive():
         return False
-    _thread = _cpu_pin.BackgroundThread(target=_loop, daemon=True, name="liveflow-monitor")
+    _thread = threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="liveflow-monitor")
     _thread.start()
     log.info("[liveflow-monitor] thread started")
     return True

@@ -170,7 +170,7 @@ def start(install_thread: Optional[threading.Thread] = None) -> None:
         if STATE.get("_started"):
             return
         STATE["_started"] = True
-    _cpu_pin.BackgroundThread(target=run, args=(install_thread,), daemon=True, name="bars-api-boot-warm").start()
+    threading.Thread(target=_cpu_pin.bg(run), args=(install_thread,), daemon=True, name="bars-api-boot-warm").start()
 
 
 def start_hotset_persist(every_s: float = 300.0) -> None:
@@ -185,7 +185,7 @@ def start_hotset_persist(every_s: float = 300.0) -> None:
             except Exception as e:  # noqa: BLE001
                 _log.warning("[bars-api] hot-set persist error (non-fatal): %s", e)
 
-    _cpu_pin.BackgroundThread(target=_loop, daemon=True, name="bars-api-hotset-persist").start()
+    threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="bars-api-hotset-persist").start()
 
 
 def _reset_for_tests(enabled: bool = True) -> None:

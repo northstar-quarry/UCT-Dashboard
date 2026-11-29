@@ -680,7 +680,7 @@ class DailyFeed:
         self._proc = self._ctx.Process(target=_daily_child, args=(q, self.poll_s), daemon=True,
                                        name="minute-frames-daily")
         self._proc.start()
-        _cpu_pin.BackgroundThread(target=self._listen, args=(q,), daemon=True, name="minute-frames-daily-listener").start()
+        threading.Thread(target=_cpu_pin.bg(self._listen), args=(q,), daemon=True, name="minute-frames-daily-listener").start()
 
     def _supervise(self) -> None:
         """Replace a dead or silent child (never more than once a minute)."""

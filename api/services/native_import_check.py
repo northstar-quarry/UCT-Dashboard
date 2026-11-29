@@ -69,5 +69,5 @@ def start_once(service: str) -> bool:
         res = check()
         line = f"{summary(res)} [service={service}]"
         print(line, flush=True)            # stdout: every service's log stream, whatever its logging config
-    _cpu_pin.BackgroundThread(target=_go, daemon=True, name="native-import-check").start()
+    threading.Thread(target=_cpu_pin.bg(_go), daemon=True, name="native-import-check").start()
     return True

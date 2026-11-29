@@ -493,8 +493,8 @@ def _stream_rev_kick(key) -> None:
         _stream_rev_inflight.add((gen, key))
         if _stream_rev_pool is None:
             from concurrent.futures import ThreadPoolExecutor
-            _stream_rev_pool = _cpu_pin.BackgroundExecutor(max_workers=_STREAM_REV_WORKERS,
-                                                  thread_name_prefix="stream-rev")
+            _stream_rev_pool = ThreadPoolExecutor(max_workers=_STREAM_REV_WORKERS,
+                                                  thread_name_prefix="stream-rev", initializer=_cpu_pin.to_background)
         pool = _stream_rev_pool
     try:
         pool.submit(_stream_rev_read, key, gen)

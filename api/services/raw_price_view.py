@@ -93,7 +93,7 @@ def raw_view(ticker: str, around: str | None) -> dict:
     from api.services import massive
     f, t = start.isoformat(), end.isoformat()
     try:
-        with _cpu_pin.BackgroundExecutor(max_workers=2) as ex:
+        with ThreadPoolExecutor(max_workers=2, initializer=_cpu_pin.to_background) as ex:
             raw_f = ex.submit(massive.get_daily_agg, ticker, f, t, adjusted=False)
             adj_f = ex.submit(massive.get_daily_agg, ticker, f, t, adjusted=True)
             rows = pair_rows(raw_f.result(), adj_f.result())

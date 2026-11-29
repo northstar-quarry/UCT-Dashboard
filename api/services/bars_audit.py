@@ -210,7 +210,7 @@ def audit_universe(
             parallelism = 1
     else:
         _one = audit_ticker
-    with _cpu_pin.BackgroundExecutor(max_workers=parallelism) as ex:
+    with ThreadPoolExecutor(max_workers=parallelism, initializer=_cpu_pin.to_background) as ex:
         futures = {
             ex.submit(_one, t, tuple(tfs), tuple(bars_counts)): t
             for t in tickers

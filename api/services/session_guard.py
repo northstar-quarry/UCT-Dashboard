@@ -162,7 +162,7 @@ def device_kick_alert(conn, user_id: str, email: str, keep_token: str, kicked: l
     for ip, ua in other[:5]:
         lines.append(f"Signed out: {ip} ({(ua or 'unknown browser')[:80]})")
     lines.append("Different networks can mean a shared login. Check the account in Admin.")
-    _cpu_pin.BackgroundThread(target=_post_owner_alert, args=("\n".join(lines),), daemon=True).start()
+    threading.Thread(target=_cpu_pin.bg(_post_owner_alert), args=("\n".join(lines),), daemon=True).start()
     return True
 
 
@@ -229,7 +229,7 @@ def check_sharing(conn, user_id: str, email: str, keep_token: str) -> bool:
         f"Signed out {signed_out} other device(s). Review the account in Admin and "
         f"suspend it if it is being shared."
     )
-    _cpu_pin.BackgroundThread(target=_post_owner_alert, args=(text,), daemon=True).start()
+    threading.Thread(target=_cpu_pin.bg(_post_owner_alert), args=(text,), daemon=True).start()
     return True
 
 

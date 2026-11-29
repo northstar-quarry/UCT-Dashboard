@@ -55,7 +55,7 @@ def _run_tier(label: str, jobs: list[tuple], workers: int) -> None:
     total = len(jobs)
     done = succeeded = errors = 0
     _log.info(f"[seeder/{label}] starting — {total} jobs, {workers} workers")
-    with _cpu_pin.BackgroundExecutor(max_workers=workers, thread_name_prefix=f"seed-{label}") as ex:
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix=f"seed-{label}", initializer=_cpu_pin.to_background) as ex:
         futures = {ex.submit(_seed_one, sym, tf): (sym, tf) for sym, tf in jobs}
         for fut in as_completed(futures):
             ok = False
@@ -217,6 +217,6 @@ def seed_full_universe() -> None:
 
 def start_background_seeder() -> None:
     """Launch seed_priority() in a daemon thread (non-blocking startup)."""
-    t = _cpu_pin.BackgroundThread(target=seed_priority, daemon=True, name="bars-seeder")
+    t = threading.Thread(target=_cpu_pin.bg(seed_priority), daemon=True, name="bars-seeder")
     t.start()
     _log.info("[seeder] background seeder started")

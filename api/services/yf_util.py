@@ -103,7 +103,7 @@ def _env_int(name: str, default: int) -> int:
 # busiest path. `YFINANCE_POOL_WORKERS` is honoured for back-compat with the
 # env already set in production.
 _MAX_WORKERS = _env_int("YF_POOL_WORKERS", _env_int("YFINANCE_POOL_WORKERS", 8))
-_POOL = _cpu_pin.BackgroundExecutor(max_workers=_MAX_WORKERS, thread_name_prefix="yf-util")
+_POOL = _cf.ThreadPoolExecutor(max_workers=_MAX_WORKERS, thread_name_prefix="yf-util", initializer=_cpu_pin.to_background)
 
 # ── LANES: isolation WITHOUT a second guard ──────────────────────────────────
 # A burst caller (the earnings enrichment sweep: 6 workers × 2 dates, plus a
@@ -134,8 +134,8 @@ def _lane(name: str) -> _cf.ThreadPoolExecutor:
     with _LANES_LOCK:
         pool = _LANES.get(name)
         if pool is None:
-            pool = _cpu_pin.BackgroundExecutor(
-                max_workers=_LANE_WORKERS[name], thread_name_prefix=f"yf-{name}"
+            pool = _cf.ThreadPoolExecutor(
+                max_workers=_LANE_WORKERS[name], thread_name_prefix=f"yf-{name}", initializer=_cpu_pin.to_background
             )
             _LANES[name] = pool
         return pool

@@ -96,7 +96,7 @@ _QUEUE_MAX = 32
 #: junction — stop collecting (the plan is refused anyway).
 _MAX_STEP_MATCHES = 8
 
-_pool = _cpu_pin.BackgroundExecutor(max_workers=1, thread_name_prefix="intraday-split-heal")
+_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="intraday-split-heal", initializer=_cpu_pin.to_background)
 _lock = threading.Lock()
 _inflight: set[str] = set()
 _checked: dict[tuple, float] = {}

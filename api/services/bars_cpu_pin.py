@@ -26,7 +26,6 @@ DEFAULT OFF: armed by BARS_API_PIN_CPUS_ENABLED=1, only in the bars-api service 
 """
 from __future__ import annotations
 
-import concurrent.futures as _futures
 import contextlib
 import logging
 import os
@@ -189,46 +188,20 @@ def background_thread(target, name: str, args=(), daemon: bool = True) -> thread
     return threading.Thread(target=_run, daemon=daemon, name=name)   # census: the helper itself
 
 
-def BackgroundThread(*args, **kwargs):  # noqa: N802 - a drop-in for the `threading.Thread(...)` it replaces
-    """`threading.Thread(...)`, same arguments, whose target first leaves the serving CPU (review of #3120, M1: work
-    spawned LAZILY from a request thread would otherwise inherit the serving CPU). Every thread a bars-api module starts
-    goes through this or `background_thread()`; `tools/bars_spawn_census.py` is the census.
+def bg(fn):
+    """THE wrapper every bars-api spawn applies to its thread's callable: `threading.Thread(target=_cpu_pin.bg(fn))`,
+    `threading.Timer(s, _cpu_pin.bg(fn))`. Unarmed (the pin off, or before the claim) it returns `fn` ITSELF, so the
+    call is byte-for-byte what it was; armed, the thread leaves the serving CPU first. Thread pools take
+    `initializer=_cpu_pin.to_background` instead (checked as each worker starts). The call sites keep their own
+    `threading.Thread` / `ThreadPoolExecutor`, so a test that swaps those still sees every spawn.
+    `tools/bars_spawn_census.py` is the census."""
+    if fn is None or STATE["cpu"] is None:
+        return fn
 
-    `threading.Thread` is looked up AT CALL TIME (a test that swaps it keeps working), and while the pin is not armed
-    the target is passed through untouched (the same object), so an unarmed process behaves exactly as before."""
-    target = kwargs.get("target")
-    if target is not None and STATE["cpu"] is not None:
-        def _run(*a, **k):
-            to_background()
-            return target(*a, **k)
-        kwargs["target"] = _run
-    return threading.Thread(*args, **kwargs)
-
-
-def BackgroundTimer(interval, function, args=None, kwargs=None):  # noqa: N802 - drop-in for threading.Timer
-    """`threading.Timer(...)`, same arguments, whose function first leaves the serving CPU (armed only)."""
-    if STATE["cpu"] is not None:
-        inner = function
-
-        def function(*a, **k):  # noqa: F811 - the wrapped callable
-            to_background()
-            return inner(*a, **k)
-    return threading.Timer(interval, function, args=args, kwargs=kwargs)
-
-
-def _initializer(chain=None):
-    def _init(*args):
+    def _run(*a, **k):
         to_background()
-        if chain is not None:
-            chain(*args)
-    return _init
-
-
-def BackgroundExecutor(*args, initializer=None, initargs=(), **kwargs):  # noqa: N802 - drop-in for ThreadPoolExecutor
-    """`ThreadPoolExecutor(...)`, same arguments, whose worker threads leave the serving CPU as they start: the
-    initializer runs `to_background()` (a no-op until the pin is armed; checked when each worker STARTS, so a pool
-    built at import time, before the claim, still moves its lazily-started workers), then the caller's initializer."""
-    return _futures.ThreadPoolExecutor(*args, initializer=_initializer(initializer), initargs=initargs, **kwargs)
+        return fn(*a, **k)
+    return _run
 
 
 def report() -> dict:

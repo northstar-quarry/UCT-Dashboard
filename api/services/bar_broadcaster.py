@@ -1036,7 +1036,7 @@ class BarBroadcaster:
         try:
             asyncio.get_running_loop().call_later(delay_s, fn)
         except RuntimeError:
-            t = _cpu_pin.BackgroundTimer(delay_s, fn)
+            t = threading.Timer(delay_s, _cpu_pin.bg(fn))
             t.daemon = True
             t.start()
 

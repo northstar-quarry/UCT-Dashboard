@@ -2,10 +2,10 @@
 
 With BARS_API_PIN_CPUS_ENABLED=1 the serving threads sit on one CPU (api/services/bars_cpu_pin.py) and a thread
 inherits its creator's CPU. Work spawned LAZILY from a request thread (a cold fetch, a deepfill kick, an SWR refresh,
-a lazy flusher) would otherwise run on the serving CPU. So in every module on bars-api's paths (SCOPE), a thread
-or thread pool is constructed ONLY as `bars_cpu_pin.BackgroundThread(...)`, `bars_cpu_pin.BackgroundExecutor(...)`,
-`bars_cpu_pin.background_thread(...)`, or with an explicit `initializer=` that the census can see; a bare
-`threading.Thread(` / `ThreadPoolExecutor(` (under any alias) / `threading.Timer(` is a finding, unless ALLOWED
+a lazy flusher) would otherwise run on the serving CPU. So in every module on bars-api's paths (SCOPE), a thread's
+callable goes through `bars_cpu_pin.bg(...)` (`Thread(target=_cpu_pin.bg(f))`, `Timer(s, _cpu_pin.bg(f))`) and a
+pool takes `initializer=_cpu_pin.to_background`; any other `Thread(` / `ThreadPoolExecutor(` (under any alias) /
+`Timer(` is a finding, unless ALLOWED
 below with its reason. CODE, never prose: an AST walk, so a docstring naming `Thread(` is not a finding.
 
     python tools/bars_spawn_census.py          # exit 1 and list every unwrapped spawn (scope: the import graph)
@@ -124,6 +124,24 @@ def _label(call) -> str:
     return ""
 
 
+def _is_bg_call(v) -> bool:
+    """`<x>.bg(...)` / `bg(...)`: the callable leaves the serving CPU first (bars_cpu_pin.bg)."""
+    return isinstance(v, ast.Call) and ((isinstance(v.func, ast.Attribute) and v.func.attr == "bg")
+                                        or (isinstance(v.func, ast.Name) and v.func.id == "bg"))
+
+
+def _leaves_serving_cpu(call, name: str) -> bool:
+    kw = {k.arg: k.value for k in call.keywords if k.arg}
+    if name == "Thread":
+        return _is_bg_call(kw.get("target"))
+    if name == "Timer":
+        fn = kw.get("function", call.args[1] if len(call.args) > 1 else None)
+        return _is_bg_call(fn)
+    init = kw.get("initializer")                    # an executor: its workers run to_background() as they start
+    return ((isinstance(init, ast.Attribute) and init.attr == "to_background")
+            or (isinstance(init, ast.Name) and init.id == "to_background") or _is_bg_call(init))
+
+
 def findings_in(rel: str, src: str) -> list:
     tree = ast.parse(src, filename=rel)
     aliases = _aliases(tree)
@@ -138,8 +156,8 @@ def findings_in(rel: str, src: str) -> list:
         bare = (isinstance(f, ast.Attribute) and name in _FORBIDDEN) or (isinstance(f, ast.Name) and name in aliases)
         if not bare:
             continue
-        if any(kw.arg == "initializer" for kw in node.keywords):
-            continue                                  # an explicit initializer is the caller's own declaration
+        if _leaves_serving_cpu(node, name):
+            continue
         label = _label(node)
         if any(rel == m and label.startswith(n) for m, n in ALLOWED):
             continue

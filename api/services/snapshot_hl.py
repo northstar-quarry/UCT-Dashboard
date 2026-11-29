@@ -34,10 +34,15 @@ from __future__ import annotations
 try:  # spawned threads leave the serving CPU (census); this file also runs as the helper CHILD, without `api`
     from api.services import bars_cpu_pin as _cpu_pin
 except ImportError:  # the child: no serving CPU to leave
-    import threading as _th_fallback
 
-    class _cpu_pin:  # noqa: N801 - the same two names the parent uses
-        BackgroundThread = _th_fallback.Thread
+    class _cpu_pin:  # noqa: N801 - the names the parent's spawns use
+        @staticmethod
+        def bg(fn):
+            return fn
+
+        @staticmethod
+        def to_background():
+            return None
 
 import array
 import os
@@ -180,7 +185,7 @@ class _Child:
         self.proc = subprocess.Popen(_command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=_child_stderr, bufsize=0)
         self.answers: "queue.Queue" = queue.Queue()
-        _cpu_pin.BackgroundThread(target=self._read, name="snapshot-child-reader", daemon=True).start()
+        threading.Thread(target=_cpu_pin.bg(self._read), name="snapshot-child-reader", daemon=True).start()
 
     def _read_exact(self, n: int) -> bytes:
         chunks, got = [], 0
