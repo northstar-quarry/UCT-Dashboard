@@ -3,11 +3,12 @@
 // (edge/bars-edge-router/__fixtures__/ffseed.json), so a decode here is the decode the browser will run.
 import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import path from 'node:path'
 import { createEwShadow, compareWindow, buildFor, pieceRows, SEED_TFS, OUTCOMES } from './ewShadow'
 import { encodeSymbol } from '../historyLake/piece'
 
-const FIX = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../edge/bars-edge-router/__fixtures__/ffseed.json', import.meta.url)), 'utf8'))
+// vitest runs from app/ (the network.lakeAwaited.test.js idiom: jsdom's URL is not a file: URL)
+const FIX = JSON.parse(readFileSync(path.resolve(process.cwd(), '../edge/bars-edge-router/__fixtures__/ffseed.json'), 'utf8'))
 const FIELDS = ['off', 'len', 'bars', 'first', 'last', 'asof', 'crc', 'body', 'pscale', 'vscale']
 
 function trailerOf(bytes) {
