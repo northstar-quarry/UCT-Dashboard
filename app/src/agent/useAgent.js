@@ -58,6 +58,7 @@ import { ledgerFor, ledgerEntry as ledgerEntryOf } from './ledger/ledger'
 import { compoundSeeds, stepPlanSeeds, followUpSeeds, notDoneSeeds, wholeSeeds } from './ledger/seeds'
 // M1 PR2a: the per-step target check registers itself with the ledger (shadow only: it fills step.targets and counts verdicts)
 import './ledger/targetCheck'
+import './ledger/items'
 import { inheritStep } from './ledger/inherit'
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
 import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid } from './ledger/accountingRun.js'
@@ -3576,7 +3577,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         mark('escalate', unsentWords.join(','))
         env = { ...env, disposition: 'propose' }
       }
-      L().onEnvelope(env, 'model')
+      L().onEnvelope(env, 'model', refMap)
       const sources = res.data.usage?.citations || []
       const talk = env.disposition === 'answer' || env.disposition === 'unsupported'
       // the final reply replaces whatever streamed (or the streamed line goes, for anything else)

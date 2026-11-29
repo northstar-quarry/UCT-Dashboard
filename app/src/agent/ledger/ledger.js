@@ -41,7 +41,7 @@ const state = {
   lateTarget: null,    // the closed row a late event is appending to (this tick only)
   seq: 0,
 }
-const freshTargetChecks = () => ({ calls: 0, judged: 0, ok: 0, decline: 0, failed: 0, T1: {}, T2: {}, T3: {}, byPath: {} })
+const freshTargetChecks = () => ({ calls: 0, judged: 0, ok: 0, decline: 0, failed: 0, T1: {}, T2: {}, T3: {}, byPath: {}, items: 0, itemsRejected: 0 })
 state.targetChecks = freshTargetChecks()
 const copyChecks = (t) => ({ ...t, T1: { ...t.T1 }, T2: { ...t.T2 }, T3: { ...t.T3 }, byPath: { ...t.byPath } })
 const priv = new WeakMap()      // row → { current, executing, auto, entered, stopped, evidence, sig, side, t0, us }
@@ -204,7 +204,7 @@ function newRow(entry, message, mode) {
     paths: [], steps: [], remainder: [], census: { pushes: {}, records: {}, unattributed: 0, late: 0 }, closed: false,
   }
   priv.set(row, { current: null, lastEntered: null, executing: null, auto: null, entered: new Set(), stopped: false,
-    evidence: new Map(), sig: new Map(), side: new WeakMap(), t0: now(), us: 0, resolved: null })
+    evidence: new Map(), sig: new Map(), side: new WeakMap(), t0: now(), us: 0, resolved: null, claimed: new Map() })
   if (message != null) texts.set(id, String(message))
   return row
 }
@@ -409,12 +409,22 @@ const live = {
     addEvidence(row, { src: 'record', kind, outcome: m.outcome, cause: m.cause, ...(m.saved === false ? { saved: false } : {}) })
     if (state.lateTarget === row.id) finalize(row)
   },
-  onEnvelope(env, path) {
+  onEnvelope(env, path, refMap) {
     const row = state.open
     if (!row) return
     addPath(row, path || 'model')
     const m = ENVELOPE_MAP[env?.disposition]
     if (m) addEvidence(row, { src: 'envelope', outcome: m.outcome, cause: m.cause })
+    // PR2b: the model's step items (only an `on` request is ever sent them — unreachable, S9): each becomes a step (source 1),
+    // its ops tagged to it, its claimed targets kept for T2. Items that fail the checks → none: the derived steps, as before.
+    if (!Array.isArray(env?.items) || !ext.items?.steps) return
+    let got = null
+    try { got = ext.items.steps(env, texts.get(row.id) ?? '', refMap || {}) } catch { got = null }
+    if (!got) { state.targetChecks.itemsRejected += 1; return }
+    state.targetChecks.items += 1
+    const ids = live.seed(got.seeds)
+    got.ops.forEach((idx, k) => { if (ids[k]) live.tag(idx.map(i => env.ops[i]).filter(o => o && typeof o === 'object'), ids[k]) })
+    got.claimed.forEach((c, k) => { if (ids[k] && c.length) priv.get(row).claimed.set(ids[k], c) })
   },
   onPath(path, ops) {
     const row = state.open
@@ -534,7 +544,8 @@ const live = {
     const own = (op) => { const t = tagOf(op); return t && t.row === row.id ? t.step : null }
     let res = null
     const cur = (() => { const c = priv.get(row).current; return Array.isArray(c) ? c[0] ?? null : c })()   // the step a loop entered
-    try { res = ext.targets.check(peekRow(), ops, ctx || {}, { words: texts.get(row.id) ?? '', stepOf: own, current: cur }) } catch { res = { failed: true } }
+    const claimedOf = (sid) => priv.get(row).claimed.get(sid) || null                   // PR2b: the model's claimed targets (T2)
+    try { res = ext.targets.check(peekRow(), ops, ctx || {}, { words: texts.get(row.id) ?? '', stepOf: own, current: cur, claimedOf }) } catch { res = { failed: true } }
     const tc = state.targetChecks
     tc.calls += 1
     if (!res || res.failed) { tc.failed += 1; return null }
@@ -575,8 +586,9 @@ const live = {
 // ── extension points for PR3 / PR4 (no edit of this file needed): registered implementations get the open row as
 // peekRow() exports it — settled first (finalize), content-free, a copy — and decide with their own logic; an outcome
 // they decide goes back through assign(step, kind). Nothing is registered in PR1: every one of these stays a stub.
-const ext = { accounting: null, verifier: null, targets: null }
+const ext = { accounting: null, verifier: null, targets: null, items: null }
 export function registerTargets(impl) { ext.targets = impl || null }
+export function registerItems(impl) { ext.items = impl || null }
 export function registerAccounting(impl) { ext.accounting = impl || null }
 export function registerVerifier(impl) { ext.verifier = impl || null }
 /** The open row, settled now (its steps' outcomes as they stand), exported (no words, no private state); null when none. */

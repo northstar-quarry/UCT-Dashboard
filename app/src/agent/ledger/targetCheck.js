@@ -11,7 +11,7 @@ import { selectedChart } from '../deixis'
 
 const OWN_SOURCES = new Set(['compound', 'rewrite', 'stepPlan', 'derived', 'model', 'plan'])
 
-export function checkRowTargets(row, ops, ctx, { words, stepOf, current = null }) {
+export function checkRowTargets(row, ops, ctx, { words, stepOf, current = null, claimedOf = () => null }) {
   const host = ctx.host
   const message = String(words || ctx.typed || '')
   const live = (() => { try { return host?.charts?.list?.() || [] } catch { return [] } })()
@@ -37,7 +37,7 @@ export function checkRowTargets(row, ops, ctx, { words, stepOf, current = null }
     steps = [...groups].map(([k, o]) => {
       const st = byId.get(k)
       return { id: k, span: st?.span ?? (st?.spanSource === 'click' ? null : { start: 0, end: message.length }), spanSource: st?.spanSource || 'whole', ops: o,
-        creates: o.find(x => x?.args?.as)?.args?.as || null, unmapped: k === '(none)' }
+        creates: o.find(x => x?.args?.as)?.args?.as || null, unmapped: k === '(none)', ...(claimedOf(k) ? { claimed: claimedOf(k) } : {}) }
     })
   }
   const labelOf = (r) => live.find(c => c.ref === r)?.label || null
