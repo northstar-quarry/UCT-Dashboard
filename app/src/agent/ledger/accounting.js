@@ -131,8 +131,10 @@ export function finalize(row) {
 export function countsOf(row) {
   const c = { done: 0, asked: 0, refused: 0, unsupported: 0, unsaved: 0 }
   for (const s of row?.steps || []) {
-    if (isUnsaved(s)) c.unsaved += 1
-    else if (s.outcome?.outcome && c[s.outcome.outcome] != null) c[s.outcome.outcome] += 1
+    if (isUnsaved(s)) { c.unsaved += 1; continue }
+    // a step with no outcome at all was never acted on: counted as such, exactly as its line says it (never left out)
+    const o = outcomeOf(s)?.outcome || 'unsupported'
+    if (c[o] != null) c[o] += 1
   }
   return c
 }
@@ -142,7 +144,7 @@ export function finalOf(row) {
   const steps = row?.steps || []
   if (!steps.length) return 'done'
   if (steps.some(isUnsaved)) return 'partial'
-  const os = new Set(steps.map(s => s.outcome?.outcome || 'unsupported'))
+  const os = new Set(steps.map(s => outcomeOf(s)?.outcome || 'unsupported'))
   return os.size === 1 ? [...os][0] : 'partial'
 }
 

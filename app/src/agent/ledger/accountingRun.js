@@ -5,21 +5,27 @@
 // (H12) and per not-done line (H23). Every function takes the turn's Ledger (L()) and does nothing when it is the NOOP
 // (mode off): nothing is assigned, nothing labelled, no item returned — with the flag off the panel is master, byte for byte.
 //
-//   dependencyStop(L, step, ctx)  the dependency stop: true when the step must not run (under `on`; shadow only notes it)
-//   markStep(L, step, kind)       an outcome the accounting decides (step-noop / step-refused / step-waits-card)
-//   droppedStep(L, op, …)         a deferred step the pre-check dropped → its own refused step
-//   accountingItem(L, words)      the ONE accounting item (M1-D12) to push under `on`; shadow keeps it for the report only
-//   aggregateSaid(L)              false under `on`: the block replaces the loops' aggregate sentences ("All N steps done" …)
+// S1 (PR1's hook census): useAgent.js touches the ledger only as `L().<method>(…)` statements / const initializers, so the
+// hook lines are `const dep = L().canRun(id)` and `const acc = L().accounting()`; the logic is in the callbacks registered
+// below. The helpers here never take the ledger as an argument — they find the open row themselves:
+//   followUpDeps(ids, ops, ctx)   declares which follow-up depends on which (read by the registered canRun)
+//   canRun (registered)           the dependency stop: { ok:false } only under `on` (its outcome assigned); shadow notes it
+//   accounting (registered)       the block + { item }: the ONE accounting item (M1-D12) to push under `on`
+//   remainder (registered)        the derived "Not acted on" spans of a model plan with no items (report-only)
+//   droppedStep(op, …)            a deferred step the pre-check dropped → its own refused step
+//   labelSteps / reasonStep       how a step without a span is said; UCT's own reason it was not done
+//   aggregateSaid()               false under `on`: the block replaces the loops' aggregate sentences ("All N steps done" …)
 // What a step is SAID with when it has no span (a follow-up, a not-done line, a dropped step) and UCT's own reason it was
 // not done are kept HERE, beside the row (by row id, in this browser's memory only) — never in the row: it stays text-free.
 
-import { registerAccounting, peekRow, _wordsOf } from './ledger.js'
+import { registerAccounting, peekRow, ledgerFor, _wordsOf } from './ledger.js'
+import { currentTurnId } from '../trace'
 import { canRun as canRunRow, accountingBlock } from './accounting.js'
 import { accountingView } from './accountingView.js'
 
 // ── this module's side table: row id → { labels, reasons, deps, remainder, shadow } (the last few rows only) ──
 const SIDE = new Map()
-const SIDE_KEEP = 20
+const SIDE_KEEP = 200
 function sideOf(id) {
   if (!id) return null
   let s = SIDE.get(id)
@@ -30,10 +36,11 @@ function sideOf(id) {
   }
   return s
 }
-const rowIdOf = (L) => { try { return L?.rowId?.() ?? null } catch { return null } }
-const live = (L) => !!L && L.mode !== 'off' && !!rowIdOf(L)
-/** Under `on` (the flag's enforce mode), PR3 acts: the block is said, a dependency stop skips its step. */
-export const enforcing = (L) => live(L) && L.mode === 'on'
+const ledgerNow = () => ledgerFor(currentTurnId())
+const openRow = () => { try { return peekRow() } catch { return null } }
+const rowIdNow = () => openRow()?.id ?? null
+/** Under `on` (the row's mode, decided once at open), PR3 acts: the block is said, a dependency stop skips its step. */
+const enforcingRow = (row) => !!row && row.mode === 'on'
 /** For the shadow report and tests: what this module knows about a row (never exported off the browser). */
 export const accountingSide = (id) => SIDE.get(id) || null
 export const _clearAccountingSide = () => SIDE.clear()
@@ -45,49 +52,57 @@ function withSide(row) {
   return { ...row, steps: row.steps.map(st => (s.deps.has(st.id) ? { ...st, depends_on: [...(st.depends_on || []), ...s.deps.get(st.id)] } : st)) }
 }
 
-export function labelSteps(L, ids, labels) {
-  if (!live(L) || !ids) return
-  const s = sideOf(rowIdOf(L))
+export function labelSteps(ids, labels) {
+  const id0 = ids ? rowIdNow() : null
+  if (!id0) return
+  const s = sideOf(id0)
   ;(Array.isArray(ids) ? ids : [ids]).forEach((id, i) => { const l = Array.isArray(labels) ? labels[i] : labels; if (id && l) s.labels.set(id, String(l)) })
 }
 /** UCT's own reason a step was not done (the sentence a loop's stop said, which the block replaces under `on`). */
-export function reasonStep(L, step, why) {
-  if (!live(L) || !step || !why) return
-  sideOf(rowIdOf(L)).reasons.set(step, String(why))
+export function reasonStep(step, why) {
+  const id0 = step && why ? rowIdNow() : null
+  if (id0) sideOf(id0).reasons.set(step, String(why))
 }
 
 /**
- * THE DEPENDENCY STOP for one follow-up (H12) or loop step (H14). A follow-up's producer is any EARLIER follow-up of the same
- * request on the same chart that adds to it or creates it (design §1.4 DepRef sources: a creates-alias target, a
- * sequential step on a chart an earlier step grows). Two sibling follow-ups on different charts never depend on each
- * other — one refused never stops the other (master's `continue`). → true when the step must not run: under `on` its
- * outcome is assigned (refused/dependency) and the caller skips it; under shadow the would-be stop is only noted.
+ * WHICH FOLLOW-UP DEPENDS ON WHICH (H12). A follow-up's producer is any EARLIER follow-up of the same request on the same
+ * chart that adds to it or creates it (design §1.4 DepRef sources: a creates-alias target, a sequential step on a chart an
+ * earlier step grows). Two sibling follow-ups on different charts never depend on each other — one refused never stops
+ * the other (master's `continue`). Declared beside the row; the registered canRun reads it.
  */
-export function dependencyStop(L, step, { op = null, earlier = [], producesFor = () => false, sameTarget = (a, b) => String(a?.target) === String(b?.target) } = {}) {
-  if (!live(L) || !step) return false
-  const s = sideOf(rowIdOf(L))
-  if (op) {
-    const deps = earlier.filter(e => e?.step && e.step !== step && e.op && producesFor(e.op) && sameTarget(e.op, op)).map(e => ({ step: e.step, field: 'done' }))
-    if (deps.length) s.deps.set(step, deps)
-  }
-  const r = L.canRun(step)
-  if (!r || r.ok) return false
-  if (!enforcing(L)) { s.shadow.push({ would: 'dependency-stop', step, dep: r.because?.dep ?? null }); return false }
-  L.assign(step, 'dependency-stopped')
-  return true
+export function followUpDeps(ids, ops, { producesFor = () => false, sameTarget = (a, b) => String(a?.target) === String(b?.target) } = {}) {
+  const id0 = Array.isArray(ids) && ids.length ? rowIdNow() : null
+  if (!id0) return
+  const s = sideOf(id0)
+  ;(ops || []).forEach((op, i) => {
+    const deps = []
+    for (let j = 0; j < i; j++) if (ids[j] && producesFor(ops[j]) && sameTarget(ops[j], op)) deps.push({ step: ids[j], field: 'done' })
+    if (ids[i] && deps.length) s.deps.set(ids[i], deps)
+  })
 }
 
-/** An outcome the accounting decides for a step that recorded nothing of its own (ACCOUNTING_KINDS). */
-export function markStep(L, step, kind) { if (live(L) && step) L.assign(step, kind) }
+/** THE DEPENDENCY STOP (registered canRun; H11/H12/H14 `const dep = L().canRun(id)`). → { ok:false, because } only under
+ *  `on` — the step's outcome is assigned (refused/dependency) and the caller skips it; under shadow the would-be stop is
+ *  noted beside the row and null comes back (the step runs exactly as master); a step free to run → null. */
+function canRunNow(row, step) {
+  if (!row || !step) return null
+  const r = canRunRow(withSide(row), step)
+  if (!r || r.ok) return null
+  const s = sideOf(row.id)
+  if (!enforcingRow(row)) { s.shadow.push({ would: 'dependency-stop', step, dep: r.because?.dep ?? null }); return null }
+  ledgerNow().assign(step, 'dependency-stopped')
+  return r
+}
 
 /** A deferred step the pre-check dropped before anything ran ("I'll do the rest, but not this part: …") → its own refused
  *  step, said with UCT's own reason, entered so the `partial` record lands on it. → a token for droppedStepDone.
  *  (PR1's seed() replaces the automatic whole-message step while nothing was said on it — it is seeded again beside the
  *  dropped one, so the rest of the request still has its own step.) */
-export function droppedStep(L, op, { label = null, reason = null } = {}) {
-  if (!live(L)) return null
+export function droppedStep(op, { label = null, reason = null } = {}) {
+  const before = openRow()
+  if (!before) return null
+  const L = ledgerNow()
   const at = L.current()
-  const before = peekRow()
   const autoOnly = before?.steps?.length === 1 && before.steps[0].spanSource === 'whole' && !before.steps[0].outcome
   const seeds = [...(autoOnly ? [{ kind: 'write', span: null, spanSource: 'whole' }] : []), { kind: 'write', span: null, spanSource: 'derived', actions: [op?.action].filter(Boolean) }]
   const ids = L.seed(seeds) || []
@@ -95,15 +110,16 @@ export function droppedStep(L, op, { label = null, reason = null } = {}) {
   if (!id) return null
   const whole = autoOnly ? ids[0] : (before?.steps || []).find(st => st.spanSource === 'whole')?.id || null
   L.assign(id, 'step-refused')
-  labelSteps(L, id, label)
-  reasonStep(L, id, reason)
-  sideOf(rowIdOf(L)).dropped = true
+  labelSteps(id, label)
+  reasonStep(id, reason)
+  sideOf(before.id).dropped = true
   L.enter(id)
   return { id, whole, at }
 }
 /** After the dropped step's record: the rest of the request is again what later records land on. */
-export function droppedStepDone(L, tok) {
-  if (!live(L) || !tok) return
+export function droppedStepDone(tok) {
+  if (!tok || !openRow()) return
+  const L = ledgerNow()
   if (tok.whole) L.enter(tok.whole)
   L.enter(tok.at ?? null)
 }
@@ -154,32 +170,31 @@ function labelsFor(row, side) {
 }
 
 /**
- * M1-D12: the ONE accounting item, at the outermost entry only (H3, H24). `words` = the typed message (the browser holds it;
- * the row does not). Under `on` → the item to push; under shadow → null (the block is kept beside the row for the shadow
- * report); off → null.
+ * M1-D12: THE ACCOUNTING BLOCK (registered accounting; H3/H24 `const acc = L().accounting()`, outermost entry only).
+ * → the block, plus `item` — the ONE accounting item to push — only under `on`; under shadow the block is kept beside the
+ * row for the shadow report and no item comes back. The member's words come from the row's own in-browser text
+ * (_wordsOf): never from the exported row, which holds none.
  */
-export function accountingItem(L, words = null) {
-  if (!live(L)) return null
-  const row0 = peekRow()
+function accountingNow(row0) {
   if (!row0) return null
   const side = sideOf(row0.id)
   const row = withSide({ ...row0, remainder: [...(row0.remainder || []), ...side.remainder] })
-  const w = typeof words === 'string' ? words : (_wordsOf(row0.id) ?? undefined)
+  const w = _wordsOf(row0.id) ?? undefined
   const block = accountingBlock(row, w)
   if (!block) { side.view = { shown: false }; return null }
   const view = accountingView(block, w ?? null, row, labelsFor(row, side), side.reasons)
-  side.view = { shown: true, final: block.final, counts: block.counts, templates: block.lines.map(l => l.template), remainder: block.remainder.length }
-  if (!enforcing(L)) return null
-  return { role: 'accounting', text: view.text, summary: view.summary, lines: view.lines }
+  side.view = { shown: true, final: block.final, counts: block.counts, templates: block.lines.map(l => l.template), remainder: block.remainder.length, text: view.text }
+  if (!enforcingRow(row0)) return block
+  return { ...block, item: { role: 'accounting', text: view.text, summary: view.summary, lines: view.lines } }
 }
 
 /** Under `on`, the accounting block replaces the loops' aggregate sentences; off and shadow, they are said as on master. */
-export const aggregateSaid = (L) => !enforcing(L)
+export const aggregateSaid = () => !enforcingRow(openRow())
 
 // ── registration with PR1's ledger (rev 2 extension points) ──
 registerAccounting({
-  canRun: (row, step) => canRunRow(withSide(row), step),
-  accounting: (row) => { const s = SIDE.get(row?.id); return accountingBlock(withSide({ ...row, remainder: [...(row?.remainder || []), ...(s?.remainder || [])] })) },
+  canRun: canRunNow,
+  accounting: accountingNow,
   remainder: (row, ctx, words) => {
     const spans = remainderSpans(words, ctx || {})
     if (spans.length && row?.id) sideOf(row.id).remainder.push(...spans)
