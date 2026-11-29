@@ -15,7 +15,7 @@ import { getCapability, allCapabilityNames, manifestFor, MANIFEST_CONTRACT } fro
 import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
 import { loadAgentConfig, _resetAgentConfig } from './agentClient'
 import { turnStart, turnEnd, _resetTurns } from './trace'
-import { GROUPS, groupOfAction, routeManifest, selectGroups, wordsSelect } from './routing'
+import { GROUPS, GUEST_LEADS, groupOfAction, routeManifest, selectGroups, wordsSelect } from './routing'
 import { routeManifestV2 } from './nlm1/routingV2'
 import { correctTypos, lexiconFor } from './nl/lexicon'
 import { allPhrasings } from './qa/capabilityRegression/testing/corpus'
@@ -45,7 +45,7 @@ import {
   CONGRESS_DEFAULT_ROWS, CONGRESS_MAX_ROWS, DEALS_DEFAULT_ROWS, DEALS_MAX_ROWS, PERIOD_DEFAULT_ROWS, PERIOD_MAX_ROWS,
   STRADDLE_RECORD, POSITIONING_RECORD, FILINGS_RECORD, CONGRESS_RECORD, DEALS_RECORD, STUDY_RECORD, PERIOD_RECORD,
   answerFromStraddle, answerFromPositioning, answerFromFilings, answerFromCongress, answerFromDeals, answerFromStudy, answerFromPeriod,
-  registerTerminalWave14Capabilities, _resetTerminalWave14ForTest, WAVE14_ROUTE_WORDS, HOST_TITLES, hostTitle,
+  registerTerminalWave14Capabilities, _resetTerminalWave14ForTest, WAVE14_ROUTE_WORDS, GUEST_PHRASES, hostTitle,
 } from './capabilities/terminalDataWave14'
 
 registerBuiltins()
@@ -400,14 +400,13 @@ describe('routing words', () => {
   it('titles: with no guest routing.js\'s own; with each mix of guests every guest on it named, none off it, under 160', async () => {
     for (const id of HOSTS) {
       const keys = KEYS.filter(k => ROUTE_GROUPS[k] === id)
-      expect(Object.keys(HOST_TITLES[id].guests).sort(), id).toEqual([...keys].sort())
       expect(hostTitle(id, []), id).toBe(HOST_BASE_TITLES[HOSTS.indexOf(id)])
       for (let mask = 1; mask < 1 << keys.length; mask++) {
         const on = keys.filter((_, i) => mask & (1 << i))
         const t = hostTitle(id, on)
         expect(t.length, `${id} ${on}`).toBeLessThanOrEqual(160)
-        expect(t.startsWith(HOST_TITLES[id].lead), `${id} ${on}`).toBe(true)
-        for (const k of keys) expect(t.includes(HOST_TITLES[id].guests[k]), `${id} ${on}: ${k}`).toBe(on.includes(k))
+        expect(t.startsWith(GUEST_LEADS[id]), `${id} ${on}`).toBe(true)
+        for (const k of keys) expect(t.includes(`; ${GUEST_PHRASES[k]}`), `${id} ${on}: ${k}`).toBe(on.includes(k))
       }
     }
     // registered one at a time: each group's title follows exactly what is on it, and goes back

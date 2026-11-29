@@ -588,11 +588,10 @@ export const GROUPS = [
   // GUEST of an existing words-only group (marketBoards, stockResearch, marketViews), listed there only while it is registered
   // (setGuestAction below, called by capabilities/terminalDataWave14.js), so each host keeps the size its own wave pins and a
   // dark server sends exactly these lists (AUDIT of #3066).
-  // Terminal data wave 16 (2026-11-28, gap audit A1 / A2): stock.optionsVolatility joins `marketBoards`, and
-  // stock.edgarSearch / stock.edgarChanges / stock.fundamentalsHistory join `stockResearch` (capabilities/terminalDataWave16.js).
+  // Terminal data wave 16 (2026-11-28, gap audit A1 / A2) is a guest the same way: stock.optionsVolatility on `marketBoards`,
+  // stock.edgarSearch / stock.edgarChanges / stock.fundamentalsHistory on `stockResearch` (capabilities/terminalDataWave16.js).
   { id: 'marketBoards', title: 'Gamma walls of a stock (call wall, put wall, zero gamma), UCT\'s Top Flow picks and Flow Record win rates, how a day\'s earnings reporters moved',
-    domains: [], actions: ['stock.gammaLevels', 'stock.topFlowPicks', 'stock.flowRecord', 'stock.earningsReactions',
-      'stock.optionsVolatility'], fillLast: true, wordsOnly: true,
+    domains: [], actions: ['stock.gammaLevels', 'stock.topFlowPicks', 'stock.flowRecord', 'stock.earningsReactions'], fillLast: true, wordsOnly: true,
     words: [] },
   // Terminal data wave 4 (stock.earningsSeason / stock.callThemes / stock.groupDrill): one day's earnings season, the phrases rising
   // across earnings calls and the stocks inside one sector, industry or theme, in their OWN group for wave 3's reasons: WORDS-ONLY
@@ -713,8 +712,7 @@ export const GROUPS = [
   // server keeps (turn.MAX_GROUPS); the cap is not changed here.
   { id: 'stockResearch', title: 'One stock: UCT composite rating, estimate history, analyst ratings and price targets, revenue by segment, fails to deliver, deals and index changes',
     domains: [], actions: ['stock.uctRating', 'stock.estimatesHistory', 'stock.consensusRating', 'stock.revenueSplit', 'stock.failsToDeliver',
-      'stock.companyDeals',
-      'stock.edgarSearch', 'stock.edgarChanges', 'stock.fundamentalsHistory'], fillLast: true, wordsOnly: true,
+      'stock.companyDeals'], fillLast: true, wordsOnly: true,
     words: [] },
   // Terminal data wave 13 (stock.insiderBuying / stock.marketHistory / stock.economyBoard / stock.liquidityBoard /
   // stock.oilReport / stock.daysLikeToday): the market's insider buying and insider clusters, the S&P 500's and the
@@ -782,7 +780,7 @@ export const groupOfAction = (name) => {
  * registered. The group's `actions`, the action -> group map and the memo move together, so `groupOfAction` names the host
  * only while the guest is there; with no guest a group is exactly what this file lists. Returns false for an unknown group.
  */
-export function setGuestAction(id, action, on) {
+export function setGuestAction(id, action, on, phrase = null) {
   const g = GROUPS.find(x => x.id === id)
   if (!g || !action) return false
   const list = g.actions || (g.actions = [])
@@ -790,7 +788,25 @@ export function setGuestAction(id, action, on) {
   if (on && i < 0) { list.push(action); BY_ACTION.set(action, id) }
   if (!on && i >= 0) { list.splice(i, 1); if (BY_ACTION.get(action) === id) BY_ACTION.delete(action) }
   GROUP_MEMO.delete(String(action))
+  if (on && phrase) GUEST_PHRASE.set(action, phrase)
+  if (!on) GUEST_PHRASE.delete(action)
+  g.title = guestTitle(id, list.filter(a => GUEST_PHRASE.has(a)).map(a => GUEST_PHRASE.get(a)))
   return true
+}
+/** (AUDIT of #3066, c) A host group's title while guests are on it: its own members shortened (GUEST_LEADS), then each guest's
+ *  phrase in the order it joined, so the title names exactly what the group holds (the server cuts a title at 160
+ *  characters: every mix of every wave's guests is pinned under it, agentRoutingGuests.test.js). No guest: routing.js's own. */
+export const GUEST_LEADS = Object.freeze({
+  marketBoards: 'A stock\'s gamma walls, Top Flow picks, Flow Record win rates, earnings reactions',
+  stockResearch: 'One stock: UCT rating, estimates, analyst targets, segments, FTDs, deals',
+  marketViews: 'Earnings season by day, phrases rising on calls, stocks in a sector, industry or theme',
+  marketTables: 'Group rank and crowding, sector earnings and revisions, IV rank leaders, IPO lockups, COT by trader',
+})
+const GUEST_PHRASE = new Map()
+const BASE_TITLE = new Map(GROUPS.map(g => [g.id, g.title]))
+/** The title group `id` carries with the guest `phrases` on it (none: its own title). */
+export function guestTitle(id, phrases = []) {
+  return phrases.length && GUEST_LEADS[id] ? GUEST_LEADS[id] + phrases.map(p => `; ${p}`).join('') : BASE_TITLE.get(id)
 }
 
 export function routingEnabled() {
