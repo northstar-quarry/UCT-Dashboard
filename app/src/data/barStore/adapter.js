@@ -162,6 +162,10 @@ function _legacySlot(snapshot, tf) {
 // values by Object.is, and nothing else on it); any other row is copied as before. The output equals a full copy, row
 // by row: a wrong or stale prior only costs reuse. A copied row is never written (each is frozen by its reader or read
 // only), so two revisions may share one. Rail: adapter.legacyReuse.test.js.
+// ⛔ (review of #3208) Reused rows are shared by two revisions' arrays: every copied row is frozen (as the store's own rows
+// already are, freezeBar), so a write to one throws where it is made instead of changing the other revision. On in every
+// build: 0.17 ms per 8,000 rows (chartDerived's measurement, the same freeze), under the review's 1 ms bar.
+const _freezeRows = true
 const _legacyStats = { built: 0, reused: 0 }
 /** Legacy rows copied and reused (a live object; tests and the open-alloc rig read it). */
 export function legacyRowStats() { return _legacyStats }
@@ -186,7 +190,8 @@ function _legacyCopy(bars, tf, prior) {
       while (j < m && prior[j].t < t) j++
       if (j < m && _isLegacyCopyOf(prior[j], t, b)) { out.push(prior[j]); reused++; continue }
     }
-    out.push({ t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })
+    const row = { t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }
+    out.push(_freezeRows ? Object.freeze(row) : row)
     built++
   }
   _legacyStats.built += built

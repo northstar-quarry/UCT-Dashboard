@@ -8,7 +8,7 @@
 //
 // ⛔ RED ON THE PARENT (76ec253a7f): there every phase builds every row (`built === n`), so each `built` bound fails.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, derivedRowStats, __resetDerivedRowStatsForTests } from './chartDerived'
+import { ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, derivedRowStats, __resetDerivedRowStatsForTests, pointsFrozen } from './chartDerived'
 import { deriveOhlcBase, deriveClose, deriveVol, deriveVolMa, deriveHvc, deriveVolExtremes } from './useNeighborFrames'
 import { toChartTime } from './barTime'
 import {
@@ -247,6 +247,48 @@ describe('computeHVC without an object per bar', () => {
             : (i % 97 === 0 ? 1e7 : Math.floor(rand() * 1000)),
         }))
         expect([...computeHVC(bars)], `${shape} ${n}`).toEqual([...oracleHVC(bars)])
+      }
+    }
+  })
+})
+
+describe('daily bars: the chart time is the date STRING itself (a primitive), so a D chart reuses like an intraday one', () => {
+  // D/W/M legacy bars carry `t` as 'YYYY-MM-DD' (adapter legacyT) and adjustTime hands a non-number back unchanged:
+  // never a BusinessDay object, which would compare by identity and make a daily chart reuse nothing
+  const isoAt = (i) => new Date(Date.UTC(2000, 0, 3) + i * DAY * 1000).toISOString().slice(0, 10)
+  const drows = (a, b) => rows(a, b).map((r, k) => ({ ...r, t: isoAt(a + k) }))
+  it('the network answer builds nothing, a tail its new rows, a prepend its older rows', () => {
+    const r = recipesFor()
+    const p1 = deriveAll(drows(3000, 7000), r)
+    expect(typeof p1.ohlc[0].time).toBe('string')
+    expect(p1.ohlc[0].time).toBe(isoAt(3000))
+    const b2 = drows(3000, 7000)
+    const p2 = deriveAll(b2, r)
+    expect(builtSince(p1, p2)).toEqual({ ohlc: 0, close: 0, vol: 0, volMa: 0 })
+    expectExact(p2, fullDerive(b2, r))
+    const b3 = drows(3000, 7001)
+    const p3 = deriveAll(b3, r)
+    const t3 = builtSince(p2, p3)
+    for (const k of ['ohlc', 'close', 'vol', 'volMa']) expect(t3[k], k).toBeLessThanOrEqual(3)
+    expectExact(p3, fullDerive(b3, r))
+    const b4 = drows(1000, 7001)
+    const p4 = deriveAll(b4, r)
+    expect(builtSince(p3, p4).ohlc).toBeLessThanOrEqual(2000 + 1)
+    expectExact(p4, fullDerive(b4, r))
+  })
+})
+
+describe('a shared point is never written (dev / test builds freeze every handed-out point)', () => {
+  it('the build freezes, and a write to a built or a REUSED point throws', () => {
+    expect(pointsFrozen()).toBe(true)
+    const r = recipesFor({ sunrise: true })
+    const p1 = deriveAll(rows(0, 500), r)
+    const p2 = deriveAll(rows(0, 501), r)   // its first 500 points are p1's, reused
+    expect(p2.ohlc[10]).toBe(p1.ohlc[10])
+    for (const k of ['ohlc', 'close', 'vol', 'volMa']) {
+      for (const pt of [p1[k][0], p2[k][100], p2[k][p2[k].length - 1]]) {
+        expect(Object.isFrozen(pt), k).toBe(true)
+        expect(() => { pt.time = 0 }, k).toThrow(TypeError)
       }
     }
   })

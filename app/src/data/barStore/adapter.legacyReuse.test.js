@@ -58,3 +58,12 @@ describe('legacyBars across the phases of one key', () => {
     expect(copiedSince(a, b)).toBe(0)
   })
 })
+
+describe('a shared legacy row is never written (dev / test builds freeze every copied row)', () => {
+  it('a write to a copied or a REUSED row throws', () => {
+    const a = legacyBars(snap(storeRows(0, 100), '60'))
+    const b = legacyBars(snap(storeRows(0, 101), '60'))
+    expect(b[5]).toBe(a[5])
+    for (const r of [a[0], b[5], b[100]]) expect(() => { r.c = 1 }).toThrow(TypeError)
+  })
+})

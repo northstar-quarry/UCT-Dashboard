@@ -41,6 +41,18 @@ const timeAt = (bars, i, adjustTime, times) => (times ? times[i] : adjustTime(ba
 // Rails: chartDerived.reuse.test.js (points built per phase; equality with a full derive over random append / prepend /
 // patch / rescale sequences).
 
+// ⛔ (review of #3208) A SHARED POINT IS NEVER WRITTEN, AND EVERY BUILD ENFORCES IT. One point object can now sit in the
+// arrays of several phases, layers and charts, so an in-place write would change a sibling chart's picture. Every point
+// these functions build is frozen: such a write throws (strict mode) where it is made, in a rail, instead of silently
+// corrupting a sibling. Kept on in production too, by the review's rule (freeze only if it costs <= 1 ms per 8k rows):
+// measured 0.17 ms per 8,000 points (Node 24 / V8, best of 30), against 0.05 ms to build them.
+// Rail: chartDerived.reuse.test.js ('a write to a built or a REUSED point throws').
+let _freeze = true
+/** Tests: force the freeze on / off (null: on). */
+export function __setFreezePointsForTests(v) { _freeze = v === null || v === undefined ? true : !!v }
+/** Are handed-out points frozen in this build? */
+export function pointsFrozen() { return _freeze }
+
 const _rowStats = { built: 0, reused: 0 }
 /** Points built and reused by the functions below (a live object: read it, never write it). */
 export function derivedRowStats() { return _rowStats }
@@ -97,7 +109,7 @@ function _walk(n, keyAt, prior, sameAt, build) {
       while (j < m && prior[j].time < k) j++
       if (j < m && prior[j].time === k && sameAt(prior[j], i)) o = prior[j]
     }
-    if (o === null) { o = build(i); built += 1 }
+    if (o === null) { o = build(i); if (_freeze) Object.freeze(o); built += 1 }
     out.push(o)
   }
   _rowStats.built += built
