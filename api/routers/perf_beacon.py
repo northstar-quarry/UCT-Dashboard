@@ -1,8 +1,12 @@
 """Real-user speed doors (desktop speed plan Step 10.1).
 
   POST /api/perf/beacon   — one page-load report, sent with navigator.sendBeacon.
-                            No session needed and none is read: the report is
-                            anonymous by construction (api/services/perf_beacon.py).
+                            No session needed: the report is anonymous by
+                            construction (api/services/perf_beacon.py). ONE
+                            exception: an edge-window shadow report (`kind: "ew"`)
+                            that has passed validation is asked whether a member
+                            sent it (the 60 s member cache), because its counts
+                            gate a product decision.
                             Also the chart-switch counts (`kind: "switches"`),
                             sent when a page is hidden or left.
   GET  /api/admin/perf    — admin: per page, per API route, per country percentiles;
@@ -48,21 +52,31 @@ async def post_perf_beacon(request: Request) -> dict[str, Any]:
     # ⛔ (review of #3179, F3) the edge-window shadow's counts gate a product decision: say whether a member sent them
     # (a valid session cookie; sendBeacon is same-origin and carries it). Every other kind stays anonymous: the
     # session is never read for them.
+    # ⛔ ONLY AFTER THE REPORT VALIDATES (review of #3179): a malformed or junk report never costs a session read, and
+    # the read goes through rate_limit_policy's 60 s token -> member cache (negative answers cached too), so a flood
+    # with one garbage cookie costs one read a minute.
     authed = False
     if isinstance(body, dict) and body.get("kind") == "ew":
-        authed = await run_in_threadpool(_has_member_session, request.cookies.get("uct_session"))
+        try:
+            perf_beacon.validate_ew_report(body)
+            valid = True
+        except ValueError:
+            valid = False
+        token = request.cookies.get("uct_session")
+        if valid and token:
+            authed = await _has_member_session(token)
     result = await run_in_threadpool(
         perf_beacon.record, body, ip=client_ip(request), country_header=request.headers.get("cf-ipcountry"),
         authed=authed)
     return {"ok": True, "enabled": True, **result}
 
 
-def _has_member_session(token) -> bool:
+async def _has_member_session(token) -> bool:
     if not token:
         return False
     try:
-        from api.services.auth_service import validate_session
-        return validate_session(token) is not None
+        from api.rate_limit_policy import _member_id
+        return (await _member_id(token)) is not None
     except Exception:  # noqa: BLE001 - a session that cannot be read is not a member
         return False
 

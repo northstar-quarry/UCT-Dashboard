@@ -90,6 +90,12 @@ def test_F3_only_anonymous_reports_means_NO_clean_pct(store):
     assert day["counts"] == {} and day["compared"] == 0 and day["clean_pct"] is None
 
 
+@pytest.fixture(autouse=True)
+def _fresh_member_cache(monkeypatch):
+    from api import rate_limit_policy as rlp
+    monkeypatch.setattr(rlp, "_member_cache", {})
+
+
 def _app():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -118,3 +124,23 @@ def test_F3_the_session_is_read_ONLY_for_the_ew_kind(store, monkeypatch):
     assert asked == []
     client.post("/api/perf/beacon", json=_ew({"D:ok": 1}), cookies={"uct_session": "s"})
     assert asked == ["s"]
+
+
+def test_F3_a_malformed_ew_report_never_costs_a_session_read(store, monkeypatch):
+    import api.services.auth_service as auth
+    asked = []
+    monkeypatch.setattr(auth, "validate_session", lambda tok: asked.append(tok) or None)
+    client, _ = _app()
+    client.post("/api/perf/beacon", json=_ew({"D:nonsense": 1}), cookies={"uct_session": "s"})
+    client.post("/api/perf/beacon", json={**_ew({"D:ok": 1}), "extra": 1}, cookies={"uct_session": "s"})
+    assert asked == []
+
+
+def test_F3_one_token_is_read_at_most_once_a_minute(store, monkeypatch):
+    import api.services.auth_service as auth
+    asked = []
+    monkeypatch.setattr(auth, "validate_session", lambda tok: asked.append(tok) or None)
+    client, _ = _app()
+    for _ in range(5):
+        client.post("/api/perf/beacon", json=_ew({"D:ok": 1}), cookies={"uct_session": "garbage"})
+    assert asked == ["garbage"]

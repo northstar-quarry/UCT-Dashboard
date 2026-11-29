@@ -1,6 +1,6 @@
 /**
- * THE EDGE-WINDOW SHADOW WEEK (zero-network A, 2026-11-29). OFF unless `localStorage['uct.ewShadow'] === '1'` (or the
- * build flag VITE_EW_SHADOW=1, for the rig).
+ * THE EDGE-WINDOW SHADOW WEEK (zero-network A, 2026-11-29). OFF unless `localStorage['uct.ewShadow'] === '1'` (the rig
+ * sets that key in its own browser; there is no build flag).
  *
  * WHAT. When a chart's FULL `/api/bars` answer lands (the network's `beforeAnswer`, barStore/index.js), this asks the
  * edge for the same symbol's seed window (`/api/seed/v1/<build>/<tf>/sym/<s-SYMBOL>`, edge/bars-edge-router/
