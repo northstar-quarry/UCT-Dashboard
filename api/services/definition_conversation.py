@@ -880,7 +880,11 @@ DAY_LENGTH_CHOICE_RULE = (
     "If `uct_language_notes.data_reads_inside` lists UCT data reads, a formula of this chart can read each as "
     "`sym(<ticker>, close)`: the value UCT knew on that bar (point in time: a figure appears on the bar its filing or "
     "report became public, and is carried until the next), e.g. a P/E line is close / sym(\"EV-FED-T0\", close). Use "
-    "only the tickers it lists, always with `close`, and say in the reply what each one means (its `means`). ")
+    "only the tickers it lists, always with `close`, and say in the reply what each one means (its `means`). "
+    # ⭐⭐ E106 (2026-11-29) -- the lag form: an earlier period's figure is a read of its own, never a bar offset
+    "A ticker ending `B1` is the figure for the quarter before the latest one and `B4` the same quarter a year earlier, "
+    "each as UCT knew it on that bar, so growth versus a year ago is sym(\"EV-FRV-Q0\", close) / sym(\"EV-FRV-QB4\", close) - 1; "
+    "never reach back to an earlier period with a bar offset (a bar offset counts chart bars, not quarters). ")
 
 #: ⭐ 2026-11-23 -- THE SAME FACT, WHERE THE FIRST ATTEMPT READS IT. `WHICH_BAR_EXIT` reached the assistant only in a
 #: repair note, after a guard had refused its formula. Six live samples of one request ("how many bars back the most
@@ -1229,6 +1233,13 @@ CONVERSE_SYSTEM_PROMPT = (
     "the level of the bar BEFORE the date into the value, so a stop starts too high and a count starts "
     "above its first number. Do not draw the unstarted level before the date; when the member wants that "
     "line as well it is a second output. Say in `assumptions` the date it starts on.\n"
+    # ⭐⭐ E106 (2026-11-29) -- the starter run's L07 was refused as "a window that begins at an event"; it is an accum
+    "  A RUNNING VALUE THAT RESTARTS AT AN EVENT (\"the highest close since price last closed above the 21 EMA\", "
+    "\"the lowest low since the last gap up\", \"count the bars since the last cross\") is an accum whose update starts "
+    "fresh on each bar the event is true: with E the event's condition, accum(close, E ? close : max(self, close), 300) "
+    "is the highest close since E last happened. A stop that restarts at the event and only rises until it happens "
+    "again: accum(close - 2 * atr(high, low, close, 14), E ? close - 2 * atr(high, low, close, 14) : max(self, close - "
+    "2 * atr(high, low, close, 14)), 300). This is never refused as a window that needs a fixed length.\n"
     "  SEVERAL RUNNING VALUES THAT FEED EACH OTHER are accum2, accum3 or accum4: accumK(which, "
     "warmup, start1..startK, update1..updateK). All K values are replaced together on each bar. "
     "Inside the updates `state1`..`stateK` are their PREVIOUS values, and `which` (a plain whole "
