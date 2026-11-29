@@ -369,6 +369,7 @@ def test_a_shard_past_its_wall_timeout_is_killed_and_fails(tmp_path, monkeypatch
     assert res[0]["rc"] == sh.TIMEOUT_RC and __import__("time").time() - t0 < 30
 
 
+@pytest.mark.skipif(os.name != "nt", reason="a .cmd script only runs through cmd.exe on Windows (the local lock's platform)")
 def test_run_passes_spaces_and_quotes_through_a_cmd_script(tmp_path):
     """`run --who x -- npx vitest run f -t "some name"`: npx is a .cmd under a path with a space (C:\Program Files).
     The old ["cmd", "/c", exe, ...] list broke there ('C:\Program' is not recognized)."""
