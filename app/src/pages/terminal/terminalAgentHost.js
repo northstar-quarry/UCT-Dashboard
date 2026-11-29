@@ -332,8 +332,24 @@ export function buildTerminalPageHost({ read, save, setGroupSym, location, navig
         if (!writable) return false
         let next
         try { next = normalizeLayout(JSON.parse(serial)) } catch { return false }
-        for (const [ch, s] of Object.entries(groups || {})) if (COMPAT.includes(ch)) setGroupSym(ch, s || null)
-        return save(next) !== false
+        // AUDIT #3108 (c): the board is SAVED FIRST, and the /charts groups move only once it took the save: a refused save
+        // (loading, or a guarded board: useTerminalLayout `save` → false) leaves the groups and the board as they were.
+        const { layout: was, syms: had } = now()
+        if (save(next) === false) return false
+        const moved = []
+        try {
+          for (const [ch, s] of Object.entries(groups || {})) {
+            if (!COMPAT.includes(ch)) continue
+            moved.push(ch)
+            setGroupSym(ch, s || null)
+          }
+        } catch {
+          // a group that would not move: put back the groups already moved and the board as it was, so nothing is half done
+          for (const ch of moved) { try { setGroupSym(ch, had?.[ch] || null) } catch { /* keep going */ } }
+          if (was) { try { save(was) } catch { /* the save door threw: nothing more can be done here */ } }
+          return false
+        }
+        return true
       },
     },
   }

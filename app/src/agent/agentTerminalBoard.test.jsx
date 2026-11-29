@@ -243,3 +243,47 @@ describe('the hook registers the host with the provider only while the Agent may
     expect(result.current).toBe(null)
   })
 })
+
+describe('AUDIT #3108 (c): the board is saved FIRST; the /charts groups move only when the save took', () => {
+  // the same host over the same board, with fault injection: `failSave` = the layout hook refuses the save (useTerminalLayout's
+  // `save` returns false while loading or guarded); `failGroup` = that group's setter throws
+  function faulty() {
+    const st = { layout: normalizeLayout(setCount(defaultLayout(), 4)), groups: { A: 'SPY', B: 'QQQ' }, writable: true, saves: [], failSave: false, failGroup: null }
+    const host = buildTerminalPageHost({
+      read: () => ({ layout: st.layout, syms: channelSyms(st.layout, st.groups), writable: st.writable, auth: {} }),
+      save: (l) => { if (st.failSave) return false; st.saves.push(serializeLayout(l)); st.layout = normalizeLayout(l); return true },
+      setGroupSym: (c, s) => { if (st.failGroup === c && s !== st.groups[c]) throw new Error('group refused'); st.groups = { ...st.groups, [c]: s || undefined } },
+    })
+    return { st, host }
+  }
+  it('fault injection: save → false leaves the groups AND the board unchanged (host apply)', () => {
+    const { st, host } = faulty()
+    const before = serializeLayout(st.layout)
+    const groups = { ...st.groups }
+    const r = host.terminalBoard.planner.command(null, {}, 'NVDA GEX', 2)
+    expect(r.groups).toEqual({ A: 'NVDA' })                 // this write WOULD move group A
+    st.failSave = true
+    expect(host.terminalBoard.apply(r.serial, r.groups)).toBe(false)
+    expect(st.groups).toEqual(groups)
+    expect(serializeLayout(st.layout)).toBe(before)
+  })
+  it('fault injection through the runtime: the commit fails, nothing moved', async () => {
+    const { st, host } = faulty()
+    const before = serializeLayout(st.layout)
+    st.failSave = true
+    const { plan, res } = await run(host, [{ action: 'terminal.runCommand', target: 'terminalBoard', args: { command: 'NVDA GEX', panel: 2 } }])
+    expect(plan.ok).toBe(true)
+    expect(res.ok).toBe(false)
+    expect(st.groups.A).toBe('SPY')
+    expect(serializeLayout(st.layout)).toBe(before)
+  })
+  it('a group that will not move after the save puts back the board and the groups already moved', () => {
+    const { st, host } = faulty()
+    const before = serializeLayout(st.layout)
+    st.failGroup = 'B'
+    // B is moved second: A moves, B throws → A goes back, and the board is saved back as it was
+    expect(host.terminalBoard.apply(host.terminalBoard.planner.command(null, {}, 'NVDA GEX', 2).serial, { A: 'NVDA', B: 'AMD' })).toBe(false)
+    expect(st.groups).toMatchObject({ A: 'SPY', B: 'QQQ' })
+    expect(serializeLayout(st.layout)).toBe(before)
+  })
+})
