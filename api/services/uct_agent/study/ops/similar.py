@@ -6,10 +6,11 @@ session, over up to sixteen measures, with what followed each one.
             "horizons": [...]?, "kind": "return" | "change", "entry": "event_close" | "next_close"}}
   {"op": "similar", "in": {"fwd": …?}, "args": {"preset": "analogs.breadth", "top_n": 1-10, "horizons": …?}}
 
-THE ENGINE'S DEFINITION, NOT A COPY (DR-6). Distance is `breadth_analogues._normalized_distance` and the z-score
-statistics are `breadth_analogues._compute_stats` (population variance over the window, a 0.01 floor on the deviation,
-mean 0 / deviation 1 for a measure with fewer than two values), CALLED here: each feature occupies one of the engine's
-sixteen positions (its `ANALOGUE_METRICS` order), and a weight is carried by scaling that position's deviation by
+THE ENGINE'S DEFINITION (DR-6), FROM A DRIFT-TESTED COPY (AUDIT S7, option c). Distance is `_normalized_distance` and
+the z-score statistics are `_compute_stats` of `breadth_analogues`, copied verbatim into `similar_math.py` (with the blob
+sha they came from; a parity test against the live engine turns Agent CI red on any drift): population variance over
+the window, a 0.01 floor on the deviation, mean 0 / deviation 1 for a measure with fewer than two values. Here each
+feature occupies one of the engine's sixteen positions (its `ANALOGUE_METRICS` order), and a weight is carried by scaling that position's deviation by
 sqrt(engine weight / weight) and the result by sqrt(Σ engine weight / Σ weight) over the measures both sessions have,
 which is algebraically the weighted z-scored Euclidean distance sqrt(Σ w·z² / Σ w). With the engine's own weights in
 its own order both factors are exactly 1, so the preset's arithmetic is the engine's, bit for bit (parity-tested).
@@ -19,13 +20,17 @@ counted); otherwise a measure either session lacks is left out of that pair's su
 SELECTION follows `find_analogues`: candidates sorted by distance (ties: the earlier session first, its stable sort),
 then taken greedily while each is at least `min_gap` sessions from every one already taken. A candidate is at least
 `min_gap` sessions before the reference: the reference and anything closer to it are never candidates (the engine skips
-only the newest five; this op uses the gap itself, stated in the answer). Candidates are the `lookback` sessions ending at the reference, which are also the
-sessions the statistics are computed over (the engine's window: the reference is its newest row), so no later session
+only the newest five; this op uses the gap itself, stated in the answer). Candidates are the `lookback` sessions
+ending at the reference, which are also the sessions the statistics are computed over (the engine's window: the reference is its newest row), so no later session
 shapes the comparison.
 
 FORWARD COLUMNS (optional `fwd` input + `horizons`): S2b's `forward` over the analog dates, its definitions unchanged
 (exit / entry - 1; a window ending after the last STORED value is INCOMPLETE, "too recent to measure"; a missing value
 MISSING; both excluded and counted, never filled).
+
+SESSIONS, NOT STORED ROWS (AUDIT S7): `min_gap` and `lookback` count NYSE sessions, the engine counts stored rows; the
+two differ only where the store lacks sessions, and then the dates line says "N sessions missing from the store in
+this window".
 
 PRESET `analogs.breadth`: the Breadth Monitor's sixteen weighted measures (`ANALOGUE_METRICS`), for `ref: today` served
 HELD-ONLY from `breadth_analogues_held` (never a search, never a store read); its own lookback and gap only. It inherits
@@ -63,7 +68,8 @@ FWD_ARGS = ("horizons", "kind", "entry")
 
 
 def _engine():
-    from api.services import breadth_analogues as ba
+    """The analogue math: the study layer's verbatim copy of the engine's (similar_math.py, drift-tested)."""
+    from api.services.uct_agent.study.ops import similar_math as ba
     return ba
 
 
@@ -294,12 +300,24 @@ def _generic(inputs: dict, a: dict) -> Result:
             {"key": "distance", "type": "number", **({"source": dist_src} if dist_src else {})}]
     rows = [{"date": window[i], "distance": round(d, 3)} for i, d in got["selected"]]
     missing_cells = sum(1 for v in values for x in v if x is None)
+    # AUDIT S7: min_gap and lookback count NYSE sessions; the engine counts stored rows. A session no measure has a
+    # stored row for is a gap in the store, and the dates line says how many the window holds.
+    stored = set()
+    for k, f in pairs:
+        stored.update(r["date"] for r in inputs[k].rows if r.get(f) is not None)
+    store_gaps = sum(1 for d in window if d not in stored)
     counts = {"ref": ref, "returned": len(rows), "measures": len(pairs), "sessions": len(window),
               "window_from": window[0], "window_to": window[-1], "min_gap": gap, "skipped": got["skipped"],
               "missing_values": missing_cells}
     if rows:
         counts["dates"] = ", ".join(r["date"] for r in rows)
     notes = [f"each similar session is at least {gap} sessions before {ref} and at least {gap} sessions from the others"]
+    if store_gaps:
+        counts["store_gaps"] = store_gaps
+        counts["store_gap_note"] = f"{store_gaps} sessions missing from the store in this window"
+        if rows:
+            counts["dates"] += f" ({counts['store_gap_note']})"
+        notes.append(counts["store_gap_note"] + "; the gaps and lookback count market sessions, not stored rows")
     if got["skipped"]:
         counts["skipped_note"] = (f"{got['skipped']} session(s) lack too many of these measures to compare and were "
                                   "left out")

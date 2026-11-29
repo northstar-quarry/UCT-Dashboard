@@ -32,6 +32,7 @@ from api.services.uct_agent.study import policy, present
 from api.services.uct_agent.study import today as T
 from api.services.uct_agent.study.datasets import analogs as AN
 from api.services.uct_agent.study.ops import similar as SIM
+from api.services.uct_agent.study.ops import similar_math as SM
 from api.services.uct_agent.study.store import STORE
 
 from tests.test_uct_agent_study_series import BREADTH, NOW, SPY_CLOSE, world  # noqa: F401  (the S2b fixture)
@@ -569,3 +570,101 @@ def test_each_mutant_is_caught(name, old, new):
     _check_all(_mutant_module(src))                             # the unmutated copy passes
     with pytest.raises((AssertionError, TypeError, KeyError, ValueError, IndexError)):
         _check_all(_mutant_module(src.replace(old, new)))
+
+
+# ── the copied math (AUDIT S7 option c): drift from the engine goes red here ─────────────────────────────────────
+
+DRIFT_ROWS = [
+    {"breadth_score": 40.0, "uct_exposure": 50.0, "vix": 18.5, "pct_above_50sma": 55.0, "aaii_spread": -4.0},
+    {"breadth_score": 62.5, "uct_exposure": 50.0, "vix": None, "pct_above_50sma": 71.0, "aaii_spread": 12.5,
+     "stage2_count": 900.0},
+    {"breadth_score": 51.0, "uct_exposure": 50.0, "vix": 31.0, "pct_above_50sma": 33.0, "aaii_spread": 0.0,
+     "stage2_count": 400.0},
+    {"breadth_score": 51.0, "uct_exposure": 50.0, "vix": 31.0, "pct_above_50sma": 33.0, "hi_ratio": 2.0},
+]
+_KEYS = [k for k, _w in BA.ANALOGUE_METRICS]
+
+
+def _vec(r):
+    return [r.get(k) for k in _KEYS]
+
+
+def _check_drift_math(copy):
+    """The copy's arithmetic against the LIVE engine's, bit-equal, on fixed vectors and on the live-parity fixture
+    (and its metric list and weights)."""
+    assert copy.ANALOGUE_METRICS == BA.ANALOGUE_METRICS
+    for rows in (DRIFT_ROWS, _monitor_rows()[-500:]):
+        mc, sc = copy._compute_stats(rows)
+        me, se = BA._compute_stats(rows)
+        assert mc == me and sc == se
+        vecs = [_vec(r) for r in rows]
+        for a in vecs[-3:]:
+            for b in vecs:
+                assert copy._normalized_distance(a, b, mc, sc) == BA._normalized_distance(a, b, me, se)
+
+
+def test_the_copied_math_equals_the_live_engine():
+    import textwrap
+    _check_drift_math(SM)
+    for name in ("_compute_stats", "_normalized_distance"):         # and the text itself: verbatim
+        assert textwrap.dedent(inspect.getsource(getattr(SM, name))) ==                textwrap.dedent(inspect.getsource(getattr(BA, name))), name
+    assert SIM._engine() is SM                                   # the op computes with the copy, never the engine
+    assert re.search(r"blob [0-9a-f]{40}", inspect.getsource(SM))   # the header names the engine blob it came from
+    # no study module touches a private engine name (the preset reads only the public ANALOGUE_METRICS): AST, not text
+    import ast
+    from tests.test_uct_agent_study_catalog import _study_files
+    for p in _study_files():
+        tree = ast.parse(p.read_text(encoding="utf-8"))
+        aliases = {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module == "api.services"
+                   for a in n.names if a.name == "breadth_analogues"}
+        bad = [n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
+               and n.value.id in aliases and n.attr.startswith("_")]
+        assert bad == [], (p.name, bad)
+
+
+DRIFT_MUTANTS = [
+    ("deviation floor", "max(math.sqrt(max(var, 0)), 0.01)", "max(math.sqrt(max(var, 0)), 0.1)"),
+    ("sample variance", "var = (sq_sums[key] / n) - (mu * mu)", "var = (sq_sums[key] / (n - 1)) - (mu * mu)"),
+    ("weight dropped", "total += weight * (diff * diff)", "total += (diff * diff)"),
+    ("a metric weight", '("vix",                2.0)', '("vix",                2.5)'),
+]
+
+
+@pytest.mark.parametrize("name,old,new", DRIFT_MUTANTS, ids=[m[0] for m in DRIFT_MUTANTS])
+def test_a_drifted_copy_is_caught(name, old, new):
+    src = inspect.getsource(SM)
+    assert src.count(old) == 1, name
+
+    def load(text):
+        ns: dict = {"__name__": "similar_math_mutant"}
+        exec(compile(text, "similar_math_mutant.py", "exec"), ns)  # noqa: S102 — a test mutant of our own module
+        return type("M", (), {"ANALOGUE_METRICS": ns["ANALOGUE_METRICS"],
+                              "_compute_stats": staticmethod(ns["_compute_stats"]),
+                              "_normalized_distance": staticmethod(ns["_normalized_distance"])})
+    _check_drift_math(load(src))                                  # the unmutated copy passes
+    with pytest.raises(AssertionError):
+        _check_drift_math(load(src.replace(old, new)))
+
+
+# ── sessions, not stored rows (AUDIT S7) ───────────────────────────────────────────────────────────────────────
+
+def test_sessions_missing_from_the_store_are_said_on_the_dates_line():
+    cal = _sessions(40)
+    x = [float(i % 10) for i in range(40)]
+    y = [float(i % 4) for i in range(40)]
+    for i in (12, 13, 21):
+        x[i] = y[i] = None                       # no measure stored on three sessions: gaps in the store
+    y[30] = None                                 # one measure missing on one session is not a store gap
+    res = _run({"a": _feat({"x": x, "y": y}, cal)}, {"min_gap": "2S", "top_n": 3})
+    assert res.counts["store_gaps"] == 3
+    assert res.counts["dates"].endswith("(3 sessions missing from the store in this window)")
+    assert any(n.startswith("3 sessions missing from the store in this window") for n in res.notes)
+    clean = _run({"a": _feat({"x": [float(i % 10) for i in range(40)]}, cal)}, {"min_gap": "2S", "top_n": 3})
+    assert "store_gaps" not in clean.counts and "missing from the store" not in clean.counts["dates"]
+
+
+def test_the_store_gap_reaches_the_member_answer(world):
+    world.breadth_skip = {"2026-06-01", "2026-06-02"}
+    norm, res = _e2e("t-gap", fwd=False)
+    text = " ".join(present.for_member(res, norm, res["tables"])["answer"]["text"])
+    assert "(2 sessions missing from the store in this window)." in text
