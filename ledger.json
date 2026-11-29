@@ -17772,6 +17772,26 @@
     "AMRC",
     "KEX"
    ]
+  },
+  {
+   "id": "cloud/46272458850-1/ACT-open-m1",
+   "at": "2026-11-29T14:25:45+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FFTT",
+    "ORBS",
+    "TNXP",
+    "WAFU",
+    "CKX",
+    "ACCS",
+    "TVAI",
+    "BWIV",
+    "EDVA",
+    "FVCB",
+    "TRXB",
+    "TOMZ",
+    "OPBK"
+   ]
   }
  ]
 }
