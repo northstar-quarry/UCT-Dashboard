@@ -45,6 +45,7 @@ def _isolated(tmp_path, monkeypatch):
     # nothing (hermetic: no vendor or store is reached), and their own rails are tests/test_pine_financial_options.py
     monkeypatch.setattr(pf, "_read_iv", lambda sym: None)
     monkeypatch.setattr(pf, "_read_short", lambda sym: None)
+    monkeypatch.setattr(pf, "_read_tide", lambda: None)
     yield
     pf._MEM.clear()
 
@@ -198,7 +199,8 @@ def test_the_map_is_the_catalogs_seven_pairs_each_a_stored_series():
     # ⭐ E106 Unit 3 (2026-11-28): a field another UCT store serves (the options log) is not a filings series
     every = pf.field_map()
     assert {k: v["series"] for k, v in every.items() if v.get("store")} == {"UCT_ATM_IV:D": "atm_iv",
-        "UCT_SHORT_INTEREST:D": "short_interest", "UCT_DAYS_TO_COVER:D": "days_to_cover", "UCT_SHORT_VOLUME_RATIO:D": "short_volume_ratio"}
+        "UCT_SHORT_INTEREST:D": "short_interest", "UCT_DAYS_TO_COVER:D": "days_to_cover", "UCT_SHORT_VOLUME_RATIO:D": "short_volume_ratio",
+        "UCT_MARKET_TIDE_NET:D": "net_premium", "UCT_MARKET_TIDE_CALLS:D": "net_call_premium", "UCT_MARKET_TIDE_PUTS:D": "net_put_premium"}
     got = {k: v for k, v in every.items() if not v.get("store")}
     assert {k: v["series"] for k, v in got.items()} == {
         "TOTAL_REVENUE:FQ": "revenue_q", "TOTAL_REVENUE:TTM": "revenue_ttm",

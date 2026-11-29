@@ -73,3 +73,18 @@ def test_no_short_data_held_is_none_by_name():
         for s in ("short_interest", "days_to_cover", "short_volume_ratio"):
             r = pf.short_field(_blk(s), doc)
             assert r["state"] == "none" and "FINRA" in r["why"]
+
+
+# ── ⭐⭐ E106 Unit 3b: the market tide ────────────────────────────────────────────────────────────────────────
+
+def test_a_tide_session_is_known_from_when_it_was_stored_never_its_own_session():
+    from datetime import datetime, timezone
+    stored = datetime(2026, 1, 8, 22, 5, tzinfo=timezone.utc).timestamp()      # 17:05 ET, after the close of 01-08
+    doc = {"sessions": [{"session": "2026-01-08", "net_premium": 1.5e9, "net_call_premium": 2e9, "net_put_premium": 5e8,
+                         "stored_at": stored},
+                        {"session": "2026-01-07", "net_premium": None, "net_call_premium": None, "net_put_premium": None,
+                         "stored_at": stored - 86400}]}
+    r = pf.tide_field({"id": "X", "period": "D", "series": "net_premium", "unit": "usd"}, doc)
+    assert r["state"] == "ok" and [(p["periodEnd"], p["knownFrom"], p["v"]) for p in r["points"]] == [
+        ("2026-01-08", "2026-01-09", 1.5e9)]
+    assert pf.tide_field({"id": "X", "period": "D", "series": "net_premium", "unit": "usd"}, None)["state"] == "none"

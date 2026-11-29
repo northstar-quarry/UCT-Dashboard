@@ -25,6 +25,8 @@ const FIN_WORDS = {
   TOTAL_REVENUE: 'revenue', EARNINGS_PER_SHARE_DILUTED: 'diluted earnings per share', TOTAL_EQUITY: "shareholders' equity",
   TOTAL_SHARES_OUTSTANDING: 'shares outstanding', FREE_CASH_FLOW: 'free cash flow',
   UCT_ATM_IV: 'at-the-money implied volatility', UCT_SHORT_INTEREST: 'short interest (shares)',
+  UCT_MARKET_TIDE_NET: "market tide's net options premium (calls less puts)",
+  UCT_MARKET_TIDE_CALLS: "market tide's net call premium", UCT_MARKET_TIDE_PUTS: "market tide's net put premium",
   UCT_DAYS_TO_COVER: 'days to cover', UCT_SHORT_VOLUME_RATIO: 'short volume ratio (percent of the day\'s volume)',
 }
 const PERIOD_WORDS = { FQ: 'quarterly', TTM: 'trailing twelve months', D: 'daily' }

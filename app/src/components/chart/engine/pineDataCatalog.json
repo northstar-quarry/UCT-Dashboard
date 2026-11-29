@@ -199,6 +199,36 @@
           "store": "short_data",
           "formulaOnly": true,
           "disclosure": "FINRA's daily off-exchange short sale volume as a percent of the day's volume, from the session after its date, for the last 60 sessions"
+        },
+        "UCT_MARKET_TIDE_NET": {
+          "code": "MT",
+          "unit": "usd",
+          "periods": {
+            "D": "net_premium"
+          },
+          "store": "market_tide",
+          "formulaOnly": true,
+          "disclosure": "UCT's market tide: the whole market's options flow premium of one session, computed and stored after that session's close, known from the next session"
+        },
+        "UCT_MARKET_TIDE_CALLS": {
+          "code": "MC",
+          "unit": "usd",
+          "periods": {
+            "D": "net_call_premium"
+          },
+          "store": "market_tide",
+          "formulaOnly": true,
+          "disclosure": "UCT's market tide: the whole market's options flow premium of one session, computed and stored after that session's close, known from the next session"
+        },
+        "UCT_MARKET_TIDE_PUTS": {
+          "code": "MP",
+          "unit": "usd",
+          "periods": {
+            "D": "net_put_premium"
+          },
+          "store": "market_tide",
+          "formulaOnly": true,
+          "disclosure": "UCT's market tide: the whole market's options flow premium of one session, computed and stored after that session's close, known from the next session"
         }
       },
       "fieldsRefused": {

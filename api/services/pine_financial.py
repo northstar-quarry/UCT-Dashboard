@@ -303,6 +303,41 @@ def short_field(block: dict, short_doc: Optional[dict]) -> dict:
     return {**block, "state": "ok", "points": pts, "knownFrom": first["knownFrom"]}
 
 
+def tide_points_of(series: str, tide_doc: Optional[dict]) -> list[dict]:
+    """⭐⭐ E106 Unit 3b -- the market tide's stored sessions (``tide_history.history``) as this route's points: each
+    session's figure is known from when it was STORED (``stored_at``, after that session's close), so from the next
+    session (``known_from``); a session with no figure is a gap; stale 5 days on."""
+    out = []
+    for r in (tide_doc or {}).get("sessions") or []:
+        t = _num(r.get("stored_at"))
+        kf = known_from(t) if t is not None else None
+        if kf is None:
+            continue
+        v = _num(r.get(series))
+        out.append({"publicAt": int(t), "knownFrom": kf, "v": v, "periodEnd": str(r.get("session"))[:10],
+                    "method": "gap" if v is None else "direct",
+                    "staleFrom": None if v is None else (date.fromisoformat(kf) + timedelta(days=5)).isoformat()})
+    out.sort(key=lambda q: q["publicAt"])
+    return out
+
+
+def tide_field(block: dict, tide_doc: Optional[dict]) -> dict:
+    """One market-tide field's block: ``ok`` from its first value, ``none`` (named) when no session is stored."""
+    pts = tide_points_of(block["series"], tide_doc)
+    first = next((p for p in pts if p["v"] is not None), None)
+    if first is None:
+        return {**block, "state": "none", "points": [], "knownFrom": None,
+                "why": "UCT has stored no market tide session yet"}
+    pts = pts[pts.index(first):]
+    return {**block, "state": "ok", "points": pts, "knownFrom": first["knownFrom"]}
+
+
+def _read_tide() -> Optional[dict]:
+    """The market tide's stored sessions (all scopes' ``all``), up to the store's cap."""
+    from api.services.options_analytics import tide_history
+    return tide_history.history("all", tide_history.MAX_SESSIONS)
+
+
 def _read_short(sym: str) -> Optional[dict]:
     """FINRA short data for ``sym`` as UCT holds it (``short_data.get_stock``: never builds on this thread)."""
     from api.services import short_data
@@ -333,6 +368,10 @@ def build_fields(store: dict, catalog: Optional[dict] = None) -> dict:
         if spec.get("store") == "iv_history":
             # ⭐⭐ E106 Unit 3 -- the options log, not the filings store (``options_points_of``)
             out[key] = options_field(block, store.get("iv"))
+            continue
+        if spec.get("store") == "market_tide":
+            # ⭐⭐ E106 Unit 3b -- the whole market's options premium per session (``tide_points_of``)
+            out[key] = tide_field(block, store.get("tide"))
             continue
         if spec.get("store") == "short_data":
             # ⭐⭐ E106 Unit 4 -- FINRA short interest / short volume (``short_points_of``)
@@ -376,6 +415,11 @@ def refresh(sym: str, now: Optional[float] = None) -> dict:
             except Exception:  # noqa: BLE001 -- the options fields say so by name
                 log.exception("pine_financial options log read failed for %s", sym)
                 store["iv"] = None
+            try:
+                store["tide"] = _read_tide()              # ⭐⭐ E106 Unit 3b
+            except Exception:  # noqa: BLE001 -- the tide fields say so by name
+                log.exception("pine_financial market tide read failed")
+                store["tide"] = None
             try:
                 store["short"] = _read_short(sym)        # ⭐⭐ E106 Unit 4
             except Exception:  # noqa: BLE001 -- the short fields say so by name
