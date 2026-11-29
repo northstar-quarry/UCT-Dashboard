@@ -36,5 +36,5 @@ def register(reg) -> None:
         freshness={"md1": "historical", "basis": "final"},
         source=("massive", "bars"), member_source_name="UCT price history",
         gate=("kind:bars.daily",), loader="api.services.market_intel.series_adapters.load",
-        ops=frozenset({"read", "find", "values_at", "compare", "forward", "stats", "event_study"}),
+        ops=frozenset({"read", "find", "values_at", "compare", "forward", "backward", "stats", "event_study"}),
         inventory_rows=(1,)))

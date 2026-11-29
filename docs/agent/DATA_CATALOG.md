@@ -359,3 +359,17 @@ The model gets a handle `{type}` only; the kind is isolated and answer-only. The
 - a slow store bounded;
 - the era cut;
 - no universe substitution.
+
+## 11. S3: outcome operators (dark)
+
+`study/ops/outcomes.py`. Pure and deterministic, with no vendor or network call. Inputs are handles from S2b's source operators.
+
+| Operator | What it does |
+|---|---|
+| `backward` | The change **into** each event over N sessions, calendar days or calendar months: the session N before, or the last session **on or before** the event date minus N days or months (months clamp to the month's end). A start before the history is counted as `before_history`, and a missing start or event value as `missing`. Nothing is snapped or interpolated. |
+| `stats` | Over one to six columns: n, mean, median, min, max, quantiles (linear interpolation between order statistics), sample stdev, hits with a 95% Wilson interval (`knowledge/stats.py`), and the best and worst dates (ties: the later date is best, the earlier worst). Below 10 values it carries a small-sample flag. Unknown cells are counted. With `baseline: true` it adds the baseline rows an `event_study` step kept. |
+| `event_study` | event_study's per-event study over a `find` step's events. It uses a copy of the engine's definitions, because the study layer imports nothing from `event_study.py`: entry at the event close or the next close; sessions, days or months horizons; incomplete and missing values excluded **and counted**; no-entry-close events excluded and counted; `non_overlapping`; `last` by date only; an all-session baseline over the span where the condition is known. **Its per-event rows are kept for the member:** date, entry, entry close, the condition's columns, and each horizon's exit date, outcome and return. |
+
+- **Differential test:** `event_study`, its `stats`, and S2b's `forward` equal `market_intel.event_study.run` on shared horizons (sessions and months), using invented stores. Events, entries, exits, outcomes, returns, exclusion counts, per-horizon n, positives, median, mean, best and worst, and the baseline n and median all match.
+- **D3:** every output carries its inputs' sources. `stats` stamps its figures with the summarised column's source, or none (default-deny).
+- **Templates:** `event_study.v1`, `stats.v1` and `backward_then_forward.v1`. All are draft and unsigned: AUDIT and the owner sign them before arming (Q-A5).

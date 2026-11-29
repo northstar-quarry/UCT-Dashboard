@@ -3,7 +3,7 @@
 * Keyed `(user_id, turn_id, node_id)`; the handle ref is `rs:<turn_id>:<node_id>` (M1's `rs:<row>:<step>`).
   A lookup ALWAYS takes the caller's user id, so another user's ref (same turn id, forged node) finds nothing (D2).
 * In memory only: never written to disk, never logged, gone on restart. TTL 10 minutes; LRU capped at 64 entries
-  and about 32 MB (JSON size of the rows).
+  and about 32 MB (JSON size of the rows plus the meta, which holds an event study's baseline values).
 * `describe(..., for_model=True)` is the IC-7 projection through `policy.project_for_model` (default-deny): at
   `none` it is `{type}` only. Without `for_model` it is UCT's own view (type, rowCount, columns).
 """
@@ -20,8 +20,11 @@ MAX_ENTRIES = 64
 MAX_BYTES = 32 * 1024 * 1024
 
 
-def _size(rows: list) -> int:
-    return len(json.dumps(rows, separators=(",", ":"), default=str))
+def _size(rows) -> int:
+    try:
+        return len(json.dumps(rows, separators=(",", ":"), default=str))
+    except (TypeError, ValueError):          # e.g. a non-string dict key in meta: still counted, never free
+        return len(repr(rows))
 
 
 def ref_for(turn_id: str, node_id: str) -> str:
@@ -54,7 +57,8 @@ class ResultStore:
 
     def put(self, user_id: Any, turn_id: str, node_id: str, table) -> Optional[str]:
         """Store a table; returns its ref, or None when it alone exceeds the byte cap (then it is not kept)."""
-        size = _size(table.rows)
+        # rows AND meta (AUDIT S3: event_study keeps its baseline values in meta), so the byte cap bounds both
+        size = _size(table.rows) + _size(table.meta or {})
         if size > self.max_bytes:
             return None
         key = (str(user_id), turn_id, node_id)

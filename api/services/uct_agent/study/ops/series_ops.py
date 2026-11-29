@@ -203,7 +203,13 @@ def _find(inputs: dict, a: dict, ctx: dict) -> Result:
             meta.update(selected=None, premise_met=False)
     if events:
         counts["dates"] = ", ".join(events)
-    cols = [{"key": "date", "type": "date"}, {"key": "run_len", "type": "count"}]
+    # lineage (AUDIT S3): run_len counts the condition, so it carries the condition's source; with several inputs, the
+    # most restrictive one (the table's level is the min over every source anyway)
+    from api.services.uct_agent.study import policy
+    cond_srcs = sorted({tuple(c["source"]) for k in names for c in inputs[k].columns
+                        if c["key"] == fields[k] and c.get("source")})
+    run_src = min(cond_srcs, key=lambda x: policy.LEVELS.index(policy.level_of(x))) if cond_srcs else None
+    cols = [{"key": "date", "type": "date"}, {"key": "run_len", "type": "count", **({"source": run_src} if run_src else {})}]
     used = set()
     for k in names:
         f = fields[k]
@@ -402,6 +408,9 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
     kind, hs = a.get("kind", "return"), a["horizons"]
     fields = _field(s)
     known = {f: _aligned(s, f, cal)[0] for f in fields}
+    # AUDIT S3: the last STORED value per field (event_study's price_last), not the dataset's "today": a store that
+    # stopped short of its calendar makes a window ending (or an entry falling) in that gap INCOMPLETE, never MISSING
+    last = {f: max((d for d, v in known[f].items() if v is not None), default="") for f in fields}
     cols = [{"key": "date", "type": "date"}, {"key": "entry", "type": "date"}]
     for f in fields:
         for h in hs:
@@ -420,7 +429,7 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
                         missing += 1
                     continue
                 ex = _exit(cal, idx, entry, h)
-                if ex is None:
+                if ex is None or ex > last[f]:          # (an entry in the gap has its exit there too)
                     row[key] = None
                     if f == fields[0] and hn == 0:
                         incomplete += 1
@@ -447,7 +456,7 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
         base = []
         for e in cal:
             ex = _exit(cal, idx, e, hs[0])
-            if ex is None:
+            if ex is None or ex > last[fields[0]]:
                 break
             v = _measure(kind, known[fields[0]].get(e), known[fields[0]].get(ex))
             if v is not None:

@@ -42,5 +42,5 @@ def register(reg) -> None:
         freshness={"md1": "periodic", "basis": "final"},
         source=("massive", "derived_analytics"), member_source_name="UCT breadth",
         gate=(), loader="api.services.market_intel.breadth_reads.sealed_series",
-        ops=frozenset({"read", "find", "values_at", "compare", "forward", "stats", "similar"}),
+        ops=frozenset({"read", "find", "values_at", "compare", "forward", "backward", "stats", "similar"}),
         inventory_rows=(58, 66)))

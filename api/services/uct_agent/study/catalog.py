@@ -38,7 +38,7 @@ ALIGNMENTS = ("session", "as_of", "snapshot", "none")
 BASES = ("live", "delayed", "intraday", "provisional", "final", "historical")
 MD1_FRESHNESS = ("live", "delayed", "periodic", "historical")
 FIELD_TYPES = ("number", "percent", "count", "ratio", "date", "enum", "bool", "text")
-OPS = frozenset({"read", "find", "values_at", "compare", "forward", "stats", "similar", "event_study", "scan", "rank",
+OPS = frozenset({"read", "find", "values_at", "compare", "forward", "backward", "stats", "similar", "event_study", "scan", "rank",
                  "filter", "exclude", "top", "metric", "join", "show"})
 DISPLAY_CLASSES = ("A", "LA")
 #: = turn_v2.MAX_RESULT_CHARS (pinned by test): the most a describe may put in front of the model

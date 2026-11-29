@@ -77,7 +77,7 @@ def register(reg) -> None:
         freshness={"md1": "periodic", "basis": "final"},
         source=("cftc", "cot"), member_source_name="CFTC Commitments of Traders",
         gate=("kind:cot.positioning",), loader="api.services.market_intel.series_adapters.load",
-        ops=frozenset({"read", "find", "values_at", "compare", "forward", "stats"}),
+        ops=frozenset({"read", "find", "values_at", "compare", "forward", "backward", "stats"}),
         inventory_rows=(103,)))
     reg.register(DatasetSpec(
         id="econ.series", family="macro", title="Economic series, point in time by release",
@@ -88,7 +88,7 @@ def register(reg) -> None:
         source=("econ", "public_domain"), member_source_name="UCT economic data",
         gate=("kind:econ.latest", "envin:ECON_SERVING_SOURCE=db|local"),
         loader="api.services.market_intel.series_adapters.load",
-        ops=frozenset({"read", "find", "values_at", "compare", "forward", "stats"}),
+        ops=frozenset({"read", "find", "values_at", "compare", "forward", "backward", "stats"}),
         inventory_rows=(110,)))
     reg.register(DatasetSpec(
         id="fundamental.pit", family="fundamentals", title="Company fundamentals as known at each filing",
