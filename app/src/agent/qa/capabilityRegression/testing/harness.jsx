@@ -37,10 +37,14 @@ import { _resetNewsLibraryForTests, _setNewsFeedForTests } from '../../../capabi
 import { ECON_SYMBOLS } from '../../../../pages/terminal/panels/economyModel'
 import { LIQ_SYMBOLS } from '../../../../pages/terminal/panels/liquidityModel'
 import { OIL_SYMBOLS } from '../../../../pages/terminal/panels/oilModel'
+import { terminalStandIn } from './terminalStandIn'
 
 const chart = (id, x, y, w, h) => ({ id, type: 'chart', x, y, w, h, color: 'N', opts: { settings: bareSettings() } })
 /** Named fixture boards. Charts are bare (the default 9/20/50/200 overlays removed, as a member's removal leaves them). */
 export const BOARDS = {
+  // gap audit N-A1: the UCT TERMINAL page (surface 'terminal'): the panel mounts as the Terminal's, with the Terminal's page
+  // host (testing/terminalStandIn.js: the real host over a four-panel board). The chart beside it is the fixture's, unused.
+  TERMINAL: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA' }, { surface: 'terminal', terminal: true }],
   EMPTY: () => [[], {}],
   ONE: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA' }],
   // a chart with the PRODUCT DEFAULTS (EMA 9/20, SMA 50/200 overlays on), as a member's untouched chart is
@@ -809,6 +813,19 @@ const TERMINAL_DATA = {
   'market.periodChange': (p) => ({ freshness: 'periodic', as_of: null, data: { start: p.start, end: p.end, start_day: p.start, end_day: p.end, side: p.side || 'gainers',
     held: 'fresh', built_at: '2025-10-31T21:00:00Z', partial: false, count: 1, total: 1, cut: false,
     rows: [{ sym: 'QZUP', period_change: 42.5, start_close: 10, end_close: 14.25, sector: 'Made-up' }] } }),
+  // Terminal data wave 15 (dark kinds `market.failsToDeliver`, `options.oiChangeMarket`, `peers.related`; MD-1 §4.24): the same
+  // rule, each adapter's own data shape with made-up figures, names and 2025 dates.
+  'market.failsToDeliver': (p) => ({ freshness: 'historical', as_of: '2025-10-15T04:00:00Z', data: { rank: p.rank || 'shares', state: 'ok', file: 'cnsfails202510a.zip',
+    period: { from: '2025-10-01', through: '2025-10-15' }, read_at: '2025-10-31T10:00:00Z', count_mismatch: false, securities: 900, settle_dates: 11, no_price: 0, total: 50, shown: 1, cut: true,
+    rows: [{ symbol: 'QZFT', description: 'MADE-UP FAILS INC', days_listed: 9, peak: { settle_date: '2025-10-08', quantity: 1250000, price: 4, value: 5000000 },
+      peak_value: { settle_date: '2025-10-08', quantity: 1250000, price: 4, value: 5000000 }, latest: { settle_date: '2025-10-15', quantity: 800000, price: 4.1, value: 3280000 } }].slice(0, p.rows || 15) } }),
+  'options.oiChangeMarket': (p) => ({ freshness: 'historical', as_of: '2025-10-31T04:00:00Z', data: { view: p.view || 'stocks', side: p.side || 'any', session: '2025-10-31', prior_session: '2025-10-30',
+    skipped_sessions: [], shown: 1, matched: 1, left_out: 0, max_rows: 50, underlyings: 4000, compared: 900000, new: { contracts: 10, oi: 100 }, gone: { contracts: 5, prior_oi: 50 },
+    volume_present: true, volume_session: '2025-10-30', read_at: '2025-10-31T12:00:00Z', refreshing: false,
+    rows: p.view === 'contracts' ? [{ contract: 'O:QZOI251121C00050000', symbol: 'QZOI', expiration: '2025-11-21', strike: 50, type: 'call', oi: 12000, prior_oi: 2000, change: 10000, change_pct: 500, volume: 9000 }]
+      : [{ symbol: 'QZOI', contracts: 300, oi: 52000, prior_oi: 40000, change: 12000, change_pct: 30, call_change: 10000, put_change: 2000 }] } }),
+  'peers.related': (p) => ({ freshness: 'periodic', as_of: '2025-10-28T02:00:00Z', data: { symbol: p.symbol, peers: ['QZPA', 'QZPB', 'QZPC'].slice(0, p.rows || 10), shown: 3,
+    source_name: 'fixture', group_name: 'Related companies', asked_at: '2025-10-28T02:00:00Z' } }),
 }
 // wave 13's econ rows: the econ routes' own shape over the registry's real series symbols, made-up meta and figures (2025)
 const W13_T = 1760531400                                                      // 2025-10-15 12:30 UTC, a made-up release time
@@ -1068,7 +1085,7 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
     if (u === '/api/agent/data' && ['index.quote', 'commodity.quote', 'crypto.quote'].includes(body?.kind)) {
       return json({ contract: 'MD-1.0', kind: body.kind, params_echo: body.params, status: 'refused', freshness: 'unavailable', as_of: null, stale: false, notes: ['no licensed source'], data: null })
     }
-    // terminal data waves 1 to 14 (dark): a SYNTHETIC answer in each kind's own data shape (TERMINAL_DATA above; no market value)
+    // terminal data waves 1 to 15 (dark): a SYNTHETIC answer in each kind's own data shape (TERMINAL_DATA above; no market value)
     if (u === '/api/agent/data' && TERMINAL_DATA[body?.kind]) {
       return json({ contract: 'MD-1.0', kind: body.kind, params_echo: body.params, status: 'ok', freshness: 'periodic', as_of: null, fetched_at: '2026-11-03T16:00:00Z', delay_s: null,
         stale: false, source: 'fixture', coverage: null, notes: [], provider_calls: 0, ...TERMINAL_DATA[body.kind](body.params || {}) })
@@ -1083,6 +1100,12 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
   mounted = p.mount(...spec)
   const extra = spec[2] || {}
   if (extra.indicatorAlerts) mounted.h.indicatorAlerts = buildIndicatorAlertSource()
+  if (extra.terminal) {
+    const t = terminalStandIn()
+    st.terminal = t
+    mounted.h.surface = 'terminal'
+    mounted.h.terminalBoard = t.host.terminalBoard
+  }
   if (seed.boards) {
     // C1-167..170: the member's Drawing Boards in the REAL drawings store (seed.boards: { names, active, drawings }: names by
     // position, '' = unnamed ("Board N"); `drawings`: { boardIndex: count } horizontal lines on NVDA), written only through
@@ -1326,8 +1349,10 @@ export const proposalsNow = () => screen.queryAllByTestId('agent-proposal').filt
 /** The host the deterministic readers see in the panel (setupPanel.mount's decoration: indicators manageable, a label
  *  per chart). A bare fixture host hides every indicator edit phrase from the fast path (it needs canManageIndicators). */
 export function panelHost(boardName) {
-  const board = makeBoard(...BOARDS[boardName]())
+  const spec = BOARDS[boardName]()
+  const board = makeBoard(...spec)
   const base = board.host.charts
   const d = (x) => (x ? { ...x, label: `Chart (${x.symbol})` } : x)
-  return { ...board.host, charts: { ...base, list: () => base.list().map(d), read: (r) => d(base.read(r)), canManageIndicators: () => true, canCreateIndicator: () => true, previewHost: () => null, selected: () => null } }
+  const term = spec[2]?.terminal ? { surface: 'terminal', terminalBoard: terminalStandIn().host.terminalBoard } : {}
+  return { ...board.host, ...term, charts: { ...base, list: () => base.list().map(d), read: (r) => d(base.read(r)), canManageIndicators: () => true, canCreateIndicator: () => true, previewHost: () => null, selected: () => null } }
 }

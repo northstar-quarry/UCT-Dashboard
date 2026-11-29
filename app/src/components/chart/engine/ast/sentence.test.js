@@ -3294,7 +3294,7 @@ describe('sentence.js is a pure function of (ast, inputs) — by AST over its ow
     expect(got.imports).toEqual(['./parse.js'])
     const parseImports = scan(acorn.parse(readSource('parse.js'), { ecmaVersion: 2023, sourceType: 'module' })).imports
     // ⭐ E106 (2026-11-28): and the formula data vocabulary, a generated JSON manifest (data, no code)
-    expect(parseImports).toEqual(['./callExpansions.js', './closedTable.json', './doorDeadline.js', './formulaDataReads.json', 'jsep'])
+    expect(parseImports).toEqual(['./callExpansions.js', './closedTable.json', './doorDeadline.js', './formulaDataReads.json', './formulaDataReadsUct.json', 'jsep'])
     // ⭐ BATCH 2 — `parse.js` expands the exact-identity functions with
     // `callExpansions.js`, which is SCANNED here rather than allowed: no findings
     // and no imports of its own, so the closure stays exactly as narrow as before.

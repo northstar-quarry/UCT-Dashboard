@@ -1401,6 +1401,31 @@ function runOps(input, ops, ctx) {
  *  `mom(close, 10)` → `momentum#1` — and a formula function is stored as the tree it
  *  IS (`close - close[10]`), where that path names nothing (measured 10-09, production
  *  real model: a correct four-state momentum turn was refused `assumption:unknown-slot`). */
+/** ⭐⭐ E106 (G5 / H10) — WHAT A DATA READ ASSUMES ABOUT TIME, SAID BY THE ENGINE. Each formula data read this patch
+ *  authored (`FORMULA_DATA_READS`) is stated once, in its vocabulary words, with the rule that keeps it honest: every
+ *  value is used from the day it was public, never on an earlier bar. One note per read and output, so a member sees
+ *  what their indicator knows and when, and an edit that does not touch a read says nothing new about it. */
+function dataReadAssumptions(trees) {
+  const out = []
+  for (const [key, tree] of trees) {
+    const seen = new Set()
+    const walk = (n) => {
+      if (!n || typeof n !== 'object') return
+      if (Array.isArray(n)) { n.forEach(walk); return }
+      if (n.type === 'sym' && typeof n.value === 'string' && Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, n.value)) {
+        seen.add(n.value)
+      }
+      for (const v of Object.values(n)) if (v && typeof v === 'object') walk(v)
+    }
+    walk(tree)
+    for (const t of [...seen].sort()) {
+      out.push({ output: key, source: 'engine',
+        text: `reads ${FORMULA_DATA_READS[t].words}; each value is used from the day it was public, never on an earlier bar` })
+    }
+  }
+  return out
+}
+
 function authoredTrees(ops) {
   const out = new Map()
   for (const op of ops || []) {
@@ -1500,7 +1525,9 @@ export function applyPatch(definition, patch, ctx = {}) {
   }
   let assumptions
   try {
-    assumptions = [...checkAssumptions(patch.assumptions, run.def, authoredTrees(patch.ops)), ...run.st.engineAssumptions]
+    const trees = authoredTrees(patch.ops)
+    assumptions = [...checkAssumptions(patch.assumptions, run.def, trees), ...run.st.engineAssumptions,
+      ...dataReadAssumptions(trees)]
   } catch (e) {
     if (e instanceof AuthoringError) return refused([{ op: null, code: e.code, message: e.message }])
     throw e

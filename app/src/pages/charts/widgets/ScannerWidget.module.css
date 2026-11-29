@@ -30,3 +30,59 @@
 }
 .root:hover .gearBtn { opacity: 0.85; }
 .gearBtn:hover { opacity: 1; color: var(--accent, #dcbb5e); background: var(--bg-hover, rgba(255, 255, 255, 0.06)); }
+
+/* ── Board (UCT frame) layout, owner 11-28: the builder and the empty pane beside the scan rail ── */
+.builderWrap, .emptyPane { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--wl-bg-solid, var(--widget-canvas, #111214)); }
+.builderHead {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--widget-divider, var(--border, #24262b));
+  font-family: var(--font-sans);
+}
+.builderTitle { font-size: 13.5px; font-weight: 700; color: var(--widget-text-strong, #f8f7f3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.builderSub { font-size: 12px; color: var(--widget-text, #a9a59b); white-space: nowrap; }
+.builderBody { flex: 1; min-height: 0; }
+.empty { padding: 16px; font-size: 12.5px; color: var(--widget-text, #a9a59b); font-family: var(--font-sans); }
+.emptyBody { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; text-align: center; font-family: var(--font-sans); }
+.emptyTitle { font-size: 14px; font-weight: 700; color: var(--widget-text-strong, #f8f7f3); }
+.emptyHint { font-size: 12.5px; color: var(--widget-text, #a9a59b); max-width: 320px; line-height: 1.5; }
+.emptyNew {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 7px;
+  background: var(--widget-text-strong, #ededed);
+  color: var(--widget-canvas, #111214);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.emptyNew svg, .emptyNew svg * { stroke: currentColor !important; filter: none !important; }
+/* "Edit criteria" beside the open scan's count */
+.editBtn {
+  flex-shrink: 0;
+  margin-left: 8px;
+  height: 22px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: rgba(248, 247, 243, 0.06);
+  color: var(--widget-text-strong, #ededed);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.editBtn:hover { background: rgba(248, 247, 243, 0.11); }
+.editBtn:focus-visible { outline: 2px solid var(--accent, #dcbb5e); outline-offset: 1px; }

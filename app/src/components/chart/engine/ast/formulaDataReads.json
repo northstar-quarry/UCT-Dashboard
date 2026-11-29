@@ -96,12 +96,51 @@
       ]
     },
     {
+      "ticker": "EV-FDC-D0",
+      "family": "financial",
+      "field": "UCT_DAYS_TO_COVER",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily days to cover (FINRA's short interest as UCT receives it, each report from the session after FINRA's publication (estimated: after the close of the 7th business day after its settlement date))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FED-Q0",
       "family": "financial",
       "field": "EARNINGS_PER_SHARE_DILUTED",
       "period": "FQ",
       "venue": "@event",
       "words": "the latest quarterly diluted earnings per share (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FED-QB1",
+      "family": "financial",
+      "field": "EARNINGS_PER_SHARE_DILUTED",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly diluted earnings per share one quarter before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FED-QB4",
+      "family": "financial",
+      "field": "EARNINGS_PER_SHARE_DILUTED",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly diluted earnings per share a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
       "charts": [
         "D",
         "W",
@@ -122,12 +161,64 @@
       ]
     },
     {
+      "ticker": "EV-FED-TB1",
+      "family": "financial",
+      "field": "EARNINGS_PER_SHARE_DILUTED",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months diluted earnings per share one quarter before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FED-TB4",
+      "family": "financial",
+      "field": "EARNINGS_PER_SHARE_DILUTED",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months diluted earnings per share a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FEQ-Q0",
       "family": "financial",
       "field": "TOTAL_EQUITY",
       "period": "FQ",
       "venue": "@event",
       "words": "the latest quarterly shareholders' equity (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FEQ-QB1",
+      "family": "financial",
+      "field": "TOTAL_EQUITY",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly shareholders' equity one quarter before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FEQ-QB4",
+      "family": "financial",
+      "field": "TOTAL_EQUITY",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly shareholders' equity a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
       "charts": [
         "D",
         "W",
@@ -148,12 +239,116 @@
       ]
     },
     {
+      "ticker": "EV-FFC-TB1",
+      "family": "financial",
+      "field": "FREE_CASH_FLOW",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months free cash flow one quarter before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FFC-TB4",
+      "family": "financial",
+      "field": "FREE_CASH_FLOW",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months free cash flow a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FIV-D0",
+      "family": "financial",
+      "field": "UCT_ATM_IV",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily at-the-money implied volatility (UCT's own options log: the at-the-money implied volatility recorded at each session's close, from the day UCT's logging began)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FMC-D0",
+      "family": "financial",
+      "field": "UCT_MARKET_TIDE_CALLS",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily market tide's net call premium (UCT's market tide: the whole market's options flow premium of one session, computed and stored after that session's close, known from the next session)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FMP-D0",
+      "family": "financial",
+      "field": "UCT_MARKET_TIDE_PUTS",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily market tide's net put premium (UCT's market tide: the whole market's options flow premium of one session, computed and stored after that session's close, known from the next session)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FMT-D0",
+      "family": "financial",
+      "field": "UCT_MARKET_TIDE_NET",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily market tide's net options premium (calls less puts) (UCT's market tide: the whole market's options flow premium of one session, computed and stored after that session's close, known from the next session)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FRV-Q0",
       "family": "financial",
       "field": "TOTAL_REVENUE",
       "period": "FQ",
       "venue": "@event",
       "words": "the latest quarterly revenue (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRV-QB1",
+      "family": "financial",
+      "field": "TOTAL_REVENUE",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly revenue one quarter before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRV-QB4",
+      "family": "financial",
+      "field": "TOTAL_REVENUE",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly revenue a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
       "charts": [
         "D",
         "W",
@@ -174,12 +369,103 @@
       ]
     },
     {
+      "ticker": "EV-FRV-TB1",
+      "family": "financial",
+      "field": "TOTAL_REVENUE",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months revenue one quarter before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FRV-TB4",
+      "family": "financial",
+      "field": "TOTAL_REVENUE",
+      "period": "TTM",
+      "venue": "@event",
+      "words": "the trailing twelve months revenue a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FSI-D0",
+      "family": "financial",
+      "field": "UCT_SHORT_INTEREST",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily short interest (shares) (FINRA's short interest as UCT receives it, each report from the session after FINRA's publication (estimated: after the close of the 7th business day after its settlement date))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FSO-Q0",
       "family": "financial",
       "field": "TOTAL_SHARES_OUTSTANDING",
       "period": "FQ",
       "venue": "@event",
       "words": "the latest quarterly shares outstanding (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FSO-QB1",
+      "family": "financial",
+      "field": "TOTAL_SHARES_OUTSTANDING",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly shares outstanding one quarter before the latest one, as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FSO-QB4",
+      "family": "financial",
+      "field": "TOTAL_SHARES_OUTSTANDING",
+      "period": "FQ",
+      "venue": "@event",
+      "words": "the quarterly shares outstanding a year earlier (four quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FSP-D0",
+      "family": "financial",
+      "field": "UCT_ATM_STRADDLE_PCT",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily front at-the-money straddle (percent of price) (UCT's own options log: the front at-the-money straddle as a percent of the stock's price, recorded at each session's close, from the day UCT's logging began)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FSR-D0",
+      "family": "financial",
+      "field": "UCT_SHORT_VOLUME_RATIO",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily short volume ratio (percent of the day's volume) (FINRA's daily off-exchange short sale volume as a percent of the day's volume, from the session after its date, for the last 60 sessions)",
       "charts": [
         "D",
         "W",
