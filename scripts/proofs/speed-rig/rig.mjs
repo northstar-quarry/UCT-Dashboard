@@ -1285,7 +1285,7 @@ try {
   if (MEM_PROBE) { out.memStart = await memNow(); console.log(`memory at the start: ${JSON.stringify(out.memStart)}`); save() }
   // (2026-11-28) how the timeframe presses' right edges settled (useBarSnapshotBars `window.__uctTfEdge`): current / closed / live / asked
   out.tfEdgeStart = await run(`(()=>{const s=window.__uctTfEdge;return s?{...s}:null})()`)
-  if (DB_STATS) { out.dbStart = await run(`(()=>{const s=window.__uctDoubleBuffer;return s?JSON.parse(JSON.stringify({flips:s.flips,switches:s.switches,why:s.why,retargets:s.retargets,freshened:s.freshened,freshenRefused:s.freshenRefused,freshenMissed:s.freshenMissed,log:Array.isArray(s.log)?s.log.slice(-300):undefined,last:Array.isArray(s.last)?s.last.slice(-32):undefined})):null})()`); save() }
+  if (DB_STATS) { out.dbStart = await run(`(()=>{const s=window.__uctDoubleBuffer;return s?JSON.parse(JSON.stringify({flips:s.flips,switches:s.switches,why:s.why,retargets:s.retargets,freshened:s.freshened,freshenRefused:s.freshenRefused,freshenMissed:s.freshenMissed,extFlips:s.extFlips,extFallbacks:s.extFallbacks,log:Array.isArray(s.log)?s.log.slice(-300):undefined,last:Array.isArray(s.last)?s.last.slice(-32):undefined})):null})()`); save() }
   if (replay) {
     out.replay = await replay.finalReport(); save()
     replay.assertSane()   // stops the run when the page cannot have been replaying (wrong day, nothing rewritten)
@@ -1776,7 +1776,7 @@ try {
     save()
   }
   if (DB_STATS) {
-    out.dbEnd = await run(`(()=>{const s=window.__uctDoubleBuffer;return s?JSON.parse(JSON.stringify({flips:s.flips,switches:s.switches,why:s.why,retargets:s.retargets,freshened:s.freshened,freshenRefused:s.freshenRefused,freshenMissed:s.freshenMissed,log:Array.isArray(s.log)?s.log.slice(-300):undefined,last:Array.isArray(s.last)?s.last.slice(-32):undefined})):null})()`)
+    out.dbEnd = await run(`(()=>{const s=window.__uctDoubleBuffer;return s?JSON.parse(JSON.stringify({flips:s.flips,switches:s.switches,why:s.why,retargets:s.retargets,freshened:s.freshened,freshenRefused:s.freshenRefused,freshenMissed:s.freshenMissed,extFlips:s.extFlips,extFallbacks:s.extFallbacks,log:Array.isArray(s.log)?s.log.slice(-300):undefined,last:Array.isArray(s.last)?s.last.slice(-32):undefined})):null})()`)
     const s0 = out.dbStart || { flips: 0, switches: 0, why: {} }
     const s1 = out.dbEnd || { flips: 0, switches: 0, why: {} }
     const why = {}
@@ -1785,7 +1785,7 @@ try {
     const switches = (s1.switches || 0) - (s0.switches || 0)
     // (2026-11-28) the stale-shadow freshen (#3082): brought current in the press; refused anyway after it; nothing waiting
     const dd = (k) => (s1[k] == null ? null : (s1[k] || 0) - (s0[k] || 0))
-    out.dbPass = { flips, switches, flipRate: flips + switches ? Math.round(1000 * flips / (flips + switches)) / 10 : null, why, freshened: dd('freshened'), freshenRefused: dd('freshenRefused'), freshenMissed: dd('freshenMissed'), present: !!out.dbEnd }
+    out.dbPass = { flips, switches, flipRate: flips + switches ? Math.round(1000 * flips / (flips + switches)) / 10 : null, why, freshened: dd('freshened'), freshenRefused: dd('freshenRefused'), freshenMissed: dd('freshenMissed'), extFlips: dd('extFlips'), extFallbacks: dd('extFallbacks'), present: !!out.dbEnd }
     { const e0 = out.tfEdgeStart || {}, e1 = await run(`(()=>{const s=window.__uctTfEdge;return s?{...s}:null})()`) || null
       out.tfEdgePass = e1 ? Object.fromEntries(['current', 'closed', 'live', 'asked'].map((k) => [k, (e1[k] || 0) - (e0[k] || 0)])) : null }
     console.log(`double buffer this pass: ${JSON.stringify(out.dbPass)}`)
