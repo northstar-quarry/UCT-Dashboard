@@ -9,7 +9,8 @@ import { readDockPref, DOCK_PREF } from './layoutDockPins'
 import { msSincePressure } from '../../data/barStore/serverPressure'
 import { createGroupTfRegistry } from './groupTfRegistry'
 import { dropAverages } from '../../components/chart/maAdoption'
-import { Responsive, WidthProvider } from 'react-grid-layout'
+import { Responsive } from 'react-grid-layout'
+import syncWidthProvider from './grid/syncWidthProvider'
 import 'react-grid-layout/css/styles.css'
 import usePreferences, { parsePref, refreshPreferences, mergeIntoPreferenceCache, settlePreferenceWrites } from '../../hooks/usePreferences'
 import { beginPrefsOp, onPrefsUserChange, prefsUser } from '../../lib/prefsSession'
@@ -113,7 +114,10 @@ const LAYOUT_SWITCH_BANNER = false
 // (review of #3309) the longest the toolbar's tabs and left cluster stay hidden waiting for the layout list
 export const LAYOUTS_PENDING_MAX_MS = 2000
 
-const ResponsiveGridLayout = WidthProvider(Responsive)
+// ⭐ (2026-11-29, zero shifts) not react-grid-layout's WidthProvider: it painted the board at 1280 px and moved every widget
+// to the real width a throttled polyfill reported after the paint (rig 46308953737). ./grid/syncWidthProvider.jsx reads
+// the width before the first paint.
+const ResponsiveGridLayout = syncWidthProvider(Responsive)
 
 
 // 24-col grid (doubled from the original 12) so widgets can size in half-of-the-
@@ -1091,7 +1095,9 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     [merged],
   )
 
-  useEffect(() => {
+  // ⭐ (2026-11-29, zero shifts) a LAYOUT effect: the row height is the measured one at the board's first paint (as an
+  // effect, the board painted at 34 px rows and every widget then moved and grew vertically: rig 46308953737)
+  useLayoutEffect(() => {
     const el = bodyRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
     const measure = () => {
