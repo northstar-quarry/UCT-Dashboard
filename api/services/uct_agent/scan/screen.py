@@ -212,9 +212,15 @@ def run(params: dict, ctx: dict) -> dict:
     rows = _project((out.get("rows") or [])[:scan_spec.ROW_CAP], fields)
     snap = out.get("snapshot") or {}
     notes += _coverage_notes(cov) + _live_note(snap.get("live"))
-    if spec.get("sort") == scan_spec.DEFAULT_SORT:
-        notes.append(scan_spec.DEFAULT_ORDER_NOTE)
     total = int(out.get("total") or 0)
+    if origin.get("order"):
+        # H-b: said, so the order is never mistaken for the saved screen's own, and never for a re-ranked page
+        o = origin["order"]
+        what = (f"{o['sort']['key']} ({'lowest' if o['sort'].get('dir') == 'asc' else 'highest'} first)"
+                if o.get("sort") else "the weighted rank asked for")
+        notes.append(f"Ordered by {what} across all {total} matches of the saved screen, before any row was cut.")
+    elif spec.get("sort") == scan_spec.DEFAULT_SORT:
+        notes.append(scan_spec.DEFAULT_ORDER_NOTE)
     if total > len(rows):
         notes.append(f"Showing {len(rows)} of {total} matches.")
     data = {"spec": spec, "rows": rows, "total_matches": total, "fields": [f for f in fields if f != "ticker"],
