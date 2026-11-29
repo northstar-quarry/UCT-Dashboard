@@ -209,6 +209,31 @@ export const DATE_FRAMES_ARM_JS = `(${armDateFrames.toString()})(${DATE_FRAMES_M
 export const DATE_FRAMES_TAKE_JS = `(()=>{const S=window.__uctDateFrames;if(!S)return null;S.on=false;let t=JSON.stringify(S.frames);if(t.length>60000)t=t.slice(0,60000);try{return JSON.parse(t)}catch(e){return {truncated:true,text:t.slice(0,4000)}}})()`
 
 /**
+ * (2026-11-29) THE FRAME SAMPLER FORCES NO LAYOUT: rig.mjs's per-frame samplers (the --jump-probe `tick`) read no
+ * geometry inside the frame callback (getBoundingClientRect, offsetTop/Left/Width/Height, getComputedStyle, scrollTop,
+ * clientHeight): a read there forces style and layout before the frame's own rendering, and the m1 profile charged
+ * 13.7 ms of it to every press. Geometry is read in the task posted from the frame (`J.geo`), after the frame rendered.
+ * Returns the list of offending samplers ([] = clean). Reads rig.mjs as text: importing it would run a pass.
+ */
+export function samplerGeometryInFrame(rigText) {
+  const bad = []
+  const GEO = /getBoundingClientRect|offset(Top|Left|Width|Height)|getComputedStyle|scrollTop|clientHeight|clientWidth/
+  let i = 0, n = 0
+  while ((i = rigText.indexOf('const tick=()=>{', i)) >= 0) {
+    const end = rigText.indexOf('J.frames.push(f)', i)
+    const body = end > i ? rigText.slice(i, end) : rigText.slice(i, i + 4000)
+    // the helpers the tick calls are DEFINED before it; only what the tick itself runs counts, so expand the calls it makes
+    const calls = ['rect(', 'scroller(', 'rowSel(']
+    const direct = GEO.test(body.replace(/const \w+=\([^)]*\)=>\{[^]*?\};/g, ''))
+    const viaCall = calls.filter((c) => c !== 'rowSel(' && body.includes(c))
+    if (direct || viaCall.length) bad.push({ at: i, direct, viaCall })
+    n++
+    i = i + 16
+  }
+  return { samplers: n, bad }
+}
+
+/**
  * The deep daily store's answer (/api/bars-history, read in the page: {ok, sealed, partial, header, first, n, want}) as a
  * source: only a SEALED, non-partial answer counts. When the worker's deep origin does not answer, the route serves the
  * web's own shallow store marked `partial: true` / `X-Bars-History: partial`; its first bar is recent and must never
@@ -242,6 +267,7 @@ export function lakeSeriesFor(tf) {
  *  deepEarliest: D/W/M the sealed /api/bars-history, intraday the history lake's index): {sym, list, daily}. */
 export const deepEarliestJs = (sym, tf) => `(async()=>{const sym=${JSON.stringify(String(sym || ''))};if(!sym)return {sym:null,list:[]};const tf=${JSON.stringify(String(tf))};const series=${JSON.stringify(lakeSeriesFor(tf))};const list=[];let daily=null;try{if(tf==='D'||tf==='W'||tf==='M'){const want=12500;const r=await fetch('/api/bars-history/'+encodeURIComponent(sym)+'?tf='+tf+'&bars='+want+'&rig=deep',{credentials:'include',cache:'no-store'});let j=null;try{j=await r.json()}catch(e){j=null}const a=Array.isArray(j)?j:(j&&(j.bars||j.data||j.candles))||[];const x=a[0];daily={ok:r.ok,sealed:!!(j&&j.sealed===true),partial:!!(j&&j.partial),header:r.headers.get('X-Bars-History'),first:x?(x.t!=null?x.t:x.time):null,n:a.length,want}}else if(series){const enc='s-'+[...new TextEncoder().encode(sym.toUpperCase().replace(/-/g,'.'))].map((b)=>(b>=48&&b<=57)||(b>=65&&b<=90)?String.fromCharCode(b):'_'+b.toString(16).toUpperCase().padStart(2,'0')).join('');const r=await fetch('/api/hist/v1/index/'+enc+'.json?rig=deep',{credentials:'same-origin',cache:'no-store'});if(r.ok){const j=await r.json();const per=(j&&j.series&&j.series[series])||{};let lo=null;for(const e of Object.values(per)){if(!e||!Number.isFinite(e.first))continue;const f=Number.isFinite(e.from)?Math.max(e.first,e.from):e.first;if(lo==null||f<lo)lo=f}list.push({source:'lake',t:lo,exhausted:lo!=null})}else list.push({source:'lake',t:null,status:r.status})}}catch(e){list.push({source:'error',t:null,error:String(e).slice(0,80)})}return {sym,list,daily}})()`
 
+function require_fs() { return globalThis.__rigFs }
 export function selfCheck() {
   const w = dateCoverOf('1/3/2006')
   const ok = (c, m) => { if (!c) throw new Error(`rig_dates self-check: ${m}`) }
@@ -283,6 +309,17 @@ export function selfCheck() {
     ok(viewAtEarliest(young, w, { ...young }, null) === null, 'a view that did not move (and did not fit): refused')
     ok(viewAtEarliest({ ...young, from: '2005-08-01' }, w, present, null) === null, 'a first bar before the date is not earliest')
     ok(!viewMoved(present, present) && viewMoved(young, present), 'moved: the newest bar left the view')
+  }
+  // the frame samplers force no layout: rig.mjs (read as text) has samplers, and none reads geometry in its frame callback
+  {
+    const fs = require_fs()
+    const here = new URL('./rig.mjs', import.meta.url)
+    const rig = fs.readFileSync(here, 'utf8')
+    const got = samplerGeometryInFrame(rig)
+    ok(got.samplers >= 4 && got.bad.length === 0, 'a frame sampler reads geometry inside its frame callback: ' + JSON.stringify(got))
+    // the control: the sampler as it was (rect() and the row's rect read in the tick) is caught
+    const before = "const tick=()=>{if(!J.on)return;const f={};f.c.x={r:rect(id)};const sel=rowSel();f.wl={top:Math.round(sel.getBoundingClientRect().top)};J.frames.push(f)"
+    ok(samplerGeometryInFrame(before).bad.length === 1, 'the check cannot see a geometry read in the tick')
   }
   // the dated pick: names listed by the day first (list, then typed), spares replace later names, counts kept
   {
@@ -350,5 +387,6 @@ export function selfCheck() {
 }
 
 if (process.argv.includes('--self-check') && String(process.argv[1] || '').endsWith('rig_dates.mjs')) {
+  globalThis.__rigFs = (await import('node:fs')).default
   console.log(selfCheck())
 }

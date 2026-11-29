@@ -167,8 +167,18 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
           sparse-checkout-cone-mode: false
+          # (2026-11-29) + the repo's one frontend heap cap (tools/build_heap.py and the files it reads): build_candidate.py
+          # derives the candidate build's cap from it
           sparse-checkout: |
             scripts/proofs/speed-rig/
+            tools/build_heap.py
+            tools/__init__.py
+            Dockerfile.web
+            services/pine_runtime/Dockerfile
+            nixpacks.toml
+            railway.json
+            railway.econ.json
+            .github/workflows/notebook-bytes.yml
       - name: Build A and B inside the pinned node container
         id: build
         # the refs and build_env are read by the script from the event payload, never through an env: block
