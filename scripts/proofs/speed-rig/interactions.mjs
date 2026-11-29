@@ -391,6 +391,8 @@ function openProbe() {
   requestAnimationFrame(tick)
 }
 export const OPEN_PROBE_JS = `(${openProbe.toString()})()`
+/** The ACT probe's page library, as source (paint_read_check.mjs loads it into a sandbox to rail A.read). */
+export const ACT_LIB_SRC = actLib.toString()
 
 // document-start: every stream message's arrival (EventSource / WebSocket), before any app listener sees it
 function liveHook() {
