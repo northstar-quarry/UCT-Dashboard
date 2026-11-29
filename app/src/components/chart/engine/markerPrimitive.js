@@ -23,6 +23,7 @@
 // `location.absolute` is for) would then mark every bar with a non-zero price,
 // which is every bar. So the test is explicit rather than truthy.
 
+import { formatCompact, formatNumberMax } from '../../../lib/presentation/presentationPrimitives'
 import { createWindowedMarkers } from '../windowedChart'
 
 /** Does this column value mark its bar?
@@ -56,15 +57,11 @@ const marks = (v) => Number.isFinite(v) && v > 0
  *   ⛔ An unknown MARKER column already draws no marker (`marks`), on every lane.
  * @returns {Array<object>} LWC marker objects, ascending by time
  */
-/** ⭐⭐ (2026-11-29) a value written on a marker, compactly: 1.23M, 45.6K, 12.34, -0.5. */
+/** ⭐⭐ (2026-11-29) a value written on a marker, compactly, in the house format (`presentationPrimitives`):
+ *  1.2M, 45.6K, 2.5B from 1,000 up, the number itself to two decimals below. */
 export function compactValue(v) {
   if (!Number.isFinite(v)) return ''
-  const a = Math.abs(v)
-  const trim = (x) => String(Number(x.toFixed(2)))
-  if (a >= 1e9) return `${trim(v / 1e9)}B`
-  if (a >= 1e6) return `${trim(v / 1e6)}M`
-  if (a >= 1e4) return `${trim(v / 1e3)}K`
-  return trim(v)
+  return Math.abs(v) >= 1000 ? formatCompact(v, { trim: true, absent: '' }) : formatNumberMax(v, { maxDecimals: 2, absent: '' })
 }
 
 export function markersFor({ column, times, marker, color,
