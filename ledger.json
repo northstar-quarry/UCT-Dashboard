@@ -18777,6 +18777,26 @@
     "TTC",
     "CSIQ"
    ]
+  },
+  {
+   "id": "cloud/46288938105-1/ACT-open-m1",
+   "at": "2026-11-29T17:24:17+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BIYA",
+    "SVAQ",
+    "ARAI",
+    "OGEN",
+    "MX",
+    "CTGG",
+    "CHCI",
+    "CFND",
+    "ACGC",
+    "MEI",
+    "XPON",
+    "CALC",
+    "ABTS"
+   ]
   }
  ]
 }
