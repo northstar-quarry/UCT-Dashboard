@@ -16,6 +16,8 @@
 //    dropped unread, so another member's settings can never land.
 //  * A failed boot request is "no answer": the caller fetches as it always did.
 
+import { startBootChartBars } from './bootChartBars'
+
 export const BOOT_MAX_AGE_MS = 10_000
 export const ME_URL = '/api/auth/me'
 export const PREFS_URL = '/api/auth/preferences'
@@ -47,6 +49,13 @@ export function startBootFetches({ fetchImpl = (typeof fetch === 'function' ? fe
   try { signedInLastTime = storage?.getItem(SIGNED_IN_HINT) === '1' } catch { /* storage blocked */ }
   if (signedInLastTime) {
     start(PREFS_URL)
+    // ⭐ (2026-11-29, the cold first open) the board's first chart bars leave the moment this answer lands
+    // (lib/bootChartBars.js), not when the preferences hook first reads it (the board's mount, ~0.5 s later on the rig:
+    // A/B 46275860847). A CLONE, taken before any reader can consume the body; only market-data URLs are asked from it,
+    // so no member data is handed anywhere (the answer itself still goes only to the member the boot /me names).
+    entries.get(PREFS_URL).p.then((r) => {
+      try { if (r?.response?.ok && typeof r.response.clone === 'function') r.response.clone().json().then((j) => { if (j && typeof j === 'object') startBootChartBars(j) }, () => {}) } catch { /* the hook's read still starts them */ }
+    })
     start(MAINTENANCE_URL, { signal: maintenanceSignal() })
   }
 }
