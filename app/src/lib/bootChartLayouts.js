@@ -24,6 +24,9 @@ import { prefsUser, onPrefsUserChange } from './prefsSession'
 
 export const CHART_LAYOUTS_URL = '/api/charts/layouts'
 export const BOOT_CHART_LAYOUTS_WINDOW_MS = 30_000
+// ⛔ (review of #3309) a HUNG request is no answer: after this the boot ask is aborted and answers null, so SWR's own fetch
+// asks (and the workspace's pending cap, ChartsWorkspace LAYOUTS_PENDING_MAX_MS, has already shown the toolbar)
+export const BOOT_CHART_LAYOUTS_TIMEOUT_MS = 4_000
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
 
@@ -35,11 +38,14 @@ export function startBootChartLayouts({ user, fetchImpl = (typeof fetch === 'fun
   if (started || user == null || !fetchImpl) return false
   started = true
   const e = { at: now(), user, value: undefined, p: null }
-  e.p = Promise.resolve()
-    .then(() => fetchImpl(CHART_LAYOUTS_URL, { credentials: 'include' }))
+  const ac = typeof AbortController === 'function' ? new AbortController() : null
+  const asked = Promise.resolve()
+    .then(() => fetchImpl(CHART_LAYOUTS_URL, ac ? { credentials: 'include', signal: ac.signal } : { credentials: 'include' }))
     .then((r) => (r && r.ok ? r.json() : null))
     .then((j) => (j && typeof j === 'object' && Array.isArray(j.global) && Array.isArray(j.mine) ? j : null), () => null)
-    .then((j) => { e.value = j; return j })
+  // the timeout RACES the request (a fetch that ignores its signal cannot hold the answer either)
+  const timedOut = new Promise((resolve) => { schedule(() => { try { ac?.abort() } catch { /* */ } resolve(null) }, BOOT_CHART_LAYOUTS_TIMEOUT_MS) })
+  e.p = Promise.race([asked, timedOut]).then((j) => { e.value = j; return j })
   entry = e
   schedule(() => { if (entry === e) entry = null }, BOOT_CHART_LAYOUTS_WINDOW_MS)
   return true
