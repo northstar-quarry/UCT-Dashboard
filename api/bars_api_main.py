@@ -263,9 +263,11 @@ async def _lifespan(app: FastAPI):
     # single process did; every other process is a FOLLOWER that only serves reads (api/services/bars_api_roles.py
     # says why each piece must stay single). Unset / 1 = "solo": the same work, in the same order, as before.
     from api.services import bars_api_roles
-    if bars_api_roles.elect() == "follower":
+    role = bars_api_roles.elect()
+    bars_cpu_pin.settle_role(role)          # a follower: process-level (every thread on its CPU); leader/solo: thread-level
+    if role == "follower":
         with bars_cpu_pin.background_spawning():
-            bars_api_roles.start_follower_services(_start_background_work)
+            bars_api_roles.start_follower_services(_promoted_background_work)
             from api.services import bars_boot_warm
             bars_boot_warm.start(None)     # the page cache is shared: a follower's own pass is short (background)
         _log.info("[bars-api] serving tier UP (follower) - /api/bars + /api/bars-history")
@@ -275,6 +277,15 @@ async def _lifespan(app: FastAPI):
         _start_background_work()
     bars_api_roles.start_leader_services()      # a no-op in the single process; its hand-off port SERVES (this CPU)
     yield
+
+
+def _promoted_background_work() -> None:
+    """A follower PROMOTED to leader (its leader died): its pin turns thread-level before the leader's background work
+    starts, so the heavy jobs run on the background set, not on its serving CPU."""
+    from api.services import bars_cpu_pin
+    bars_cpu_pin.settle_role("leader")
+    bars_cpu_pin.to_background()             # this (the promote-watch) thread starts them: they inherit its set
+    _start_background_work()
 
 
 def _cpu_pin():
