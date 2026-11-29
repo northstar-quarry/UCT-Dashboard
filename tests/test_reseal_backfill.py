@@ -195,3 +195,16 @@ def test_a_derived_tf_with_a_row_no_base_produces_keeps_its_seal(rbenv):
     out = rb.run(NOW)
     assert out["sealed"] == 1 and out["derived_sealed"] == 0
     assert _sealed(sq, "SPY", "5") == END and _sealed(sq, "SPY", "15") == STALE
+
+
+def test_a_series_sealed_once_is_not_read_again_on_a_later_run(rbenv):
+    """Once: after a series is sealed, a run on a later day (its seal now behind the newer session again) leaves it to
+    the settle (which chains it day by day), never a second backfill read."""
+    sq, vendor = rbenv
+    _two_days(sq, vendor)
+    _seal(sq, "SPY", "5", STALE)
+    assert rb.run(NOW)["sealed"] == 1
+    calls = len(vendor["calls"])
+    later = datetime(2026, 11, 12, 21, 0, tzinfo=_ET)       # the next session has closed: SPY's seal is behind it
+    assert rb.candidates(later) == [] and rb.run(later)["done"] == 0
+    assert len(vendor["calls"]) == calls
