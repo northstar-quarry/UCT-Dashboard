@@ -32,3 +32,19 @@ def held_market_buys() -> tuple[Optional[list], str]:
     if not isinstance(got, list):
         return None, "not_held"
     return [dict(r) for r in got if isinstance(r, dict)], "held"
+
+def held_market_trades(side: str, days: int) -> tuple[Optional[dict], str]:
+    """READ ONLY: `(answer, how)` for `INS SELLS` / `INS BOTH` / `INS 30D` / `INS 90D` (gap audit N-A3): the answer
+    `insider.get_market_insider_trades` holds for (side, days), copied, or nothing. `how` is `held` (the last build: its
+    `status` is `ok` or `failed`) or `not_held` (no build has finished for that pair). Never starts the build the route
+    starts on a miss, never pages the vendor and never writes anything."""
+    from api.services import insider
+    if side not in insider.MARKET_SIDES or days not in insider.MARKET_WINDOWS:
+        return None, "not_held"
+    with insider._held_lock:
+        got = insider._held.get((side, days))
+        building = insider._held_building.get("key") == (side, days)
+    if not isinstance(got, dict):
+        return None, "not_held"
+    rows = [dict(r) for r in got["rows"] if isinstance(r, dict)] if isinstance(got.get("rows"), list) else None
+    return {**got, "rows": rows, "refreshing": building}, "held"

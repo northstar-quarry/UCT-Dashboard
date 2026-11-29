@@ -456,7 +456,7 @@ describe('routing words', () => {
     expect(GROUPS.map(x => x.id).slice(51, 54)).toEqual([WAVE10_GROUP, WAVE11_GROUP, ROUTE_GROUP])
     expect(new Set(GROUPS.map(x => x.id)).size).toBe(GROUPS.length)
     for (const other of GROUPS.filter(x => x.id !== ROUTE_GROUP)) for (const n of ALL) expect(other.actions || [], `${other.id}: ${n}`).not.toContain(n)
-    expect([WAVE10_GROUP, WAVE11_GROUP].map(id => GROUPS.find(x => x.id === id).actions.length)).toEqual([6, 7])   // held at their sizes
+    expect([WAVE10_GROUP, WAVE11_GROUP].map(id => GROUPS.find(x => x.id === id).actions.length)).toEqual([6, 10])   // held at their sizes (wave 15, 2026-11-28, added three actions to wave 11's group)
   })
 
   // (analyst.actions is not among the other kinds here: served, wave 1 arms its own words on the data group)
