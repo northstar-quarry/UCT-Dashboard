@@ -420,6 +420,8 @@ def _pair_handed_to_web(ticker):
 
 def _build_app() -> FastAPI:
     app = FastAPI(title="UCT Bars API", docs_url=None, redoc_url=None, lifespan=_lifespan)
+    from api.app_response_stamp import AppResponseStamp
+    app.add_middleware(AppResponseStamp)     # X-UCT-App: 1 on every answer: an app 502/503 is never "the gateway"
     from api.routers.bars import serve_bars, serve_bars_history
     from api.routers.bars import serve_bars_http   # edge-budgeted HTTP entry (8 s abort)
     # 🔴 THIS SERVICE IS PUBLICLY ROUTABLE. Railway serves it at a public domain as

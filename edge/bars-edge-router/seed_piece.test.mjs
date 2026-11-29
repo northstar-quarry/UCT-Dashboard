@@ -222,3 +222,67 @@ test("decodeSymbol inverts encodeSymbol, and refuses anything else", () => {
   for (const s of ["AAPL", "s-", "s-aapl", "s-_G1", "s-A/B"]) assert.equal(decodeSymbol(s), null, s);
   assert.equal(parsePiecePath(`${FIX.build}/D/sym/${encodeSymbol("BRK-B")}`).sym, "BRK-B");
 });
+
+// ── the EXT pack (zero-network E): a symbol no device pack holds, read from ffseed/<build>/ext/<tf>.ffs ──────────
+
+/** An ext pack holding ONE symbol `as`, whose blob is `from`'s blob in the fixture's `tf` pack (a real encoder blob). */
+function extPack(tf, from, as, { build = FIX.build } = {}) {
+  const main = PACKS[tf];
+  const n = main.length;
+  const tlen = Number(new DataView(main.buffer, main.byteOffset, n).getBigUint64(n - 16, true));
+  const tr = JSON.parse(new TextDecoder().decode(main.subarray(n - 16 - tlen, n - 16)));
+  const row = tr.symbols[from];
+  const blob = main.subarray(row[0], row[0] + row[1]);
+  const t2 = { ...tr, build, symbols: { [as]: [0, ...row.slice(1)] } };
+  const tb = new TextEncoder().encode(JSON.stringify(t2));
+  const out = new Uint8Array(blob.length + tb.length + 16);
+  out.set(blob, 0);
+  out.set(tb, blob.length);
+  new DataView(out.buffer).setBigUint64(blob.length + tb.length, BigInt(tb.length), true);
+  out.set(new TextEncoder().encode("UFFSEED1"), blob.length + tb.length + 8);
+  return out;
+}
+
+test("⭐ E: a symbol the device pack lacks is read from the EXT pack, and decodes to its bars", async () => {
+  const b = bucket();
+  b.store.set(`ffseed/${FIX.build}/ext/D.ffs`, extPack("D", "ZZC", "SMALLX"));
+  const env = { CHART_EDGE_SECRET: SECRET, SEED: b, SEED_PIECE: "1" };
+  for (const ctxExports of [false, true]) {
+    _forgetTrailers();
+    const { res, body } = await ask(`/api/seed/v1/${FIX.build}/D/sym/${encodeSymbol("SMALLX")}`, { env, ctxExports });
+    assert.equal(res.status, 200, `ctxExports=${ctxExports}`);
+    const hdr = JSON.parse(res.headers.get(ENTRY_HEADER));
+    assert.equal(hdr.pack, "ext");
+    assert.equal(hdr.sym, "SMALLX");
+    const got = await decodePiece(res, body);
+    assert.deepEqual(got, FIX.expected.D.ZZC.map((x) => ({ t: x.t, o: x.o, h: x.h, l: x.l, c: x.c, v: x.v })));
+  }
+});
+
+test("E: a device-pack symbol is served from the MAIN pack (the ext pack is not even read)", async () => {
+  const b = bucket();
+  b.store.set(`ffseed/${FIX.build}/ext/D.ffs`, extPack("D", "ZZC", "SMALLX"));
+  const env = { CHART_EDGE_SECRET: SECRET, SEED: b, SEED_PIECE: "1" };
+  const { res } = await ask(`/api/seed/v1/${FIX.build}/D/sym/${encodeSymbol("ZZA")}`, { env, ctxExports: false });
+  assert.equal(JSON.parse(res.headers.get(ENTRY_HEADER)).pack, "main");
+  assert.ok(!b.asked.some((a) => a.includes("/ext/")), b.asked.join("\n"));
+});
+
+test("E: in neither pack is 404; no ext pack at all is still a clean 404", async () => {
+  for (const withExt of [true, false]) {
+    _forgetTrailers();
+    const b = bucket();
+    if (withExt) b.store.set(`ffseed/${FIX.build}/ext/D.ffs`, extPack("D", "ZZC", "SMALLX"));
+    const env = { CHART_EDGE_SECRET: SECRET, SEED: b, SEED_PIECE: "1" };
+    const { res } = await ask(`/api/seed/v1/${FIX.build}/D/sym/${encodeSymbol("NOPE")}`, { env, ctxExports: false });
+    assert.equal(res.status, 404, `withExt=${withExt}`);
+  }
+});
+
+test("⛔ E: an ext pack whose trailer names another build is 409, never served", async () => {
+  const b = bucket();
+  b.store.set(`ffseed/${FIX.build}/ext/D.ffs`, extPack("D", "ZZC", "SMALLX", { build: "20990101T0000Z" }));
+  const env = { CHART_EDGE_SECRET: SECRET, SEED: b, SEED_PIECE: "1" };
+  const { res } = await ask(`/api/seed/v1/${FIX.build}/D/sym/${encodeSymbol("SMALLX")}`, { env, ctxExports: false });
+  assert.equal(res.status, 409);
+});

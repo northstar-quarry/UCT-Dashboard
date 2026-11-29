@@ -1,5 +1,7 @@
 // app/src/components/StockChart.jsx — TradingView Lightweight Charts v5 wrapper
 // Optimized: chart instance reuse, O(n) HVC, memoized data transforms
+// ⭐⭐ the script lane's sandbox, installed for the chart (never in a worker's graph)
+import './chart/engine/jsLane/install.js'
 import { anchorHistoryDone } from './chart/anchorHistory'
 import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
@@ -34,6 +36,8 @@ function applyRenderWindow(chart, rw) {
 }
 import { createChart, createSeriesMarkers, CandlestickSeries, BarSeries, HistogramSeries, LineSeries, AreaSeries, BaselineSeries, ColorType, LineType, LineStyle } from 'lightweight-charts'
 import usePreferences from '../hooks/usePreferences'
+// every preference key StockChart's render reads (prefs.<key>): a key read and not listed renders as its default
+export const STOCKCHART_PREF_KEYS = ['chart_settings', 'default_chart_tf', 'theme']
 import {
   mergeChartSettings, mergeSettingsOverride,
   // The fixture tombstone: a moving average / volume pane the member REMOVED.
@@ -104,6 +108,7 @@ import useMarketOpen from '../hooks/useMarketOpen'
 import { useIsPhone } from '../hooks/useBreakpoint'
 import { getExtSessionCached, anchorNoonSec } from '../utils/extSession'
 import useSessionExtBars from '../hooks/useSessionExtBars'
+import { attachDragStartFollow } from './chart/dragStartFollow'
 import EarningsMarkerPopover from './chart/EarningsMarkerPopover'
 import IpoFirstTradeTag from './chart/IpoFirstTradeTag'
 import { createEarningsBadgePrimitive } from './chart/earningsBadgePrimitive'
@@ -4392,7 +4397,8 @@ function StockChartBody({
   const layerPaint = useContext(LayerPaintContext)
   const ownNoticeScope = useId()
   const binderNoticeScope = typeof noticeScope === 'string' && noticeScope ? noticeScope : ownNoticeScope
-  const { prefs, setPref, loading: prefsLoading } = usePreferences()
+  // (2026-11-28) a KEYED preferences reader: it re-renders only when one of these keys changes (usePreferences.js)
+  const { prefs, setPref, loading: prefsLoading } = usePreferences(true, { keys: STOCKCHART_PREF_KEYS })
   // ═══ ECONOMIC PRIMARY CHART ═════════════════════════════════════════════
   // ⭐ `ECON:<SYMBOL>` is not an instrument: no bars, no OHLC, no quote, no feed.
   // Its host rows are the series' own timeline (`useEconomicPrimary`, via the
@@ -5808,6 +5814,7 @@ function StockChartBody({
     try { wmCtrlRef.current?.setOptions?.({ logoEnabled: wmLogoEnabled, logoImg: wmLogoRef.current, logoScale: watermarkBrandMark ? 1.35 : 1 }) } catch { /* noop */ }
   }, [wmLogoEnabled, watermarkBrandMark])
   const chartRef = useRef(null)
+  const dragFollowOffRef = useRef(null)   // the detach of chart/dragStartFollow.js for the chart in chartRef
   const candleSeriesRef = useRef(null)
   const volumeSeriesRef = useRef(null)
 
@@ -10253,7 +10260,12 @@ function StockChartBody({
     const chart = chartRef.current
     if (!chart) return
     const clear = () => { _futureWsSigRef.current = null; try { futureWsSeriesRef.current?.setData([]) } catch { /* series gone */ } }
-    if (!__heavy.committed.filteredBars?.length) { clear(); return }
+    // ⛔ (2026-11-29, master red StockChart.libraryWork: AAA D -> 30m, 7 -> 8 setData, after #3156) A TIMEFRAME HOLD KEEPS
+    // THE OLD FRAME, AXIS INCLUDED. While a switch holds, the chart is handed no bars and updateChart keeps the previous
+    // timeframe's series on screen; clearing the future-axis line there was one wasted FULL update (the time scale rebuilt)
+    // and shrank the held frame's axis under the member, only for the new timeframe's pass to set it again. Since #3156 every
+    // out-of-session timeframe press holds, so this ran on every one. The new timeframe's first pass writes its own axis.
+    if (!__heavy.committed.filteredBars?.length) { if (!tfSwitchHoldRef.current) clear(); return }
     const lastLwc = adjustTime(__heavy.committed.filteredBars[__heavy.committed.filteredBars.length - 1].t)
     const est = events.find(e => e.estimate)
     // For string tfs (D/W/M) the estimate is already bucketed to a slot; extend the
@@ -12661,6 +12673,8 @@ function StockChartBody({
         hoveredSeriesOnTop: false,
       }))
       chartRef.current = chart
+      // (2026-11-28) a mouse pan follows the pointer from its first move, not the library's third (chart/dragStartFollow.js)
+      try { dragFollowOffRef.current?.(); dragFollowOffRef.current = attachDragStartFollow(chart) } catch { dragFollowOffRef.current = null }
       // The library's layout <table> is not a data table (utils/chartLayoutTable.js).
       markChartLayoutPresentational(chart)
       if (plotWindowRef.current?.rw) { plotWindowRef.current.rw.applied = false; applyRenderWindow(chart, plotWindowRef.current.rw) }
@@ -19893,6 +19907,8 @@ function StockChartBody({
         // Safe unconditionally (zero calls when it holds nothing); no render follows.
         try { engineRef.current?.binder?.teardown?.() } catch { /* disposed */ }
         engineRef.current = null
+        try { dragFollowOffRef.current?.() } catch { /* gone */ }
+        dragFollowOffRef.current = null
         if (chartRef.current) {
           dropOwnDebugHandle()
           chartRef.current.remove()

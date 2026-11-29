@@ -749,6 +749,12 @@ const OPS = {
     // (`defSchema.MARKER_SIZE_RANGE`; the marker wears its output's own colour).
     const marker = { shape: op.shape, position: op.position || SIGNAL_MARKER_DEFAULT.position,
       ...(op.text ? { text: op.text } : {}), ...(op.size !== undefined ? { size: op.size } : {}) }
+    // ⭐⭐ (2026-11-29, hidden set H38) a label that shows ANOTHER OUTPUT's value on each marked bar
+    if (op.textFrom !== undefined) {
+      const src = rowOf(st, op.textFrom)
+      if (src.key === row.key) throw err('marker:text-from', 'A marker\'s label reads another output, not its own yes/no.', { output: row.key })
+      marker.textFrom = src.key
+    }
     const problem = markerRequestProblem(marker)
     if (problem) throw err('marker:unrepresentable', problem, { output: row.key })
     if (op.size !== undefined && !(typeof op.size === 'number' && op.size >= MARKER_SIZE_RANGE.min && op.size <= MARKER_SIZE_RANGE.max)) {

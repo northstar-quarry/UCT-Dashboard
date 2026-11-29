@@ -91,3 +91,22 @@ def test_the_ci_build_loads_the_gc_preload():
 def test_a_log_without_the_preload_is_refused():
     with pytest.raises(ValueError, match="did not run with tools/trace_gc_preload.cjs"):
         bh.peak_live_mb("vite v5 building for production...\n")
+
+
+# (2026-11-29) the speed rig's candidate builds use the repo's one cap, derived, not restated
+def test_the_speed_rig_candidate_build_uses_the_repos_cap():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("build_candidate", ROOT / "scripts/proofs/speed-rig/build_candidate.py")
+    bc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bc)
+    assert bc.heap_mb() == bh.one_value()
+    text = (ROOT / "scripts/proofs/speed-rig/build_candidate.py").read_text(encoding="utf-8")
+    assert not bh._FLAG.search(text.replace("--max-old-space-size={heap_mb()}", "")), "the rig restates a heap cap"
+
+
+
+def test_the_speed_rig_build_job_checks_out_what_the_cap_is_read_from():
+    # build_candidate.py derives the cap at run time from a SPARSE checkout: every file one_value() reads must be in it
+    wf = (ROOT / ".github/workflows/speed-rig.yml").read_text(encoding="utf-8")
+    for rel in ("tools/build_heap.py", "tools/__init__.py", *bh.BUILD_FILES):
+        assert f"            {rel}\n" in wf, f"speed-rig.yml's build checkout lacks {rel}"

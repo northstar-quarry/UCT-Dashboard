@@ -190,11 +190,13 @@ def test_an_answer_that_is_none_of_the_choices_is_not_remembered(conv, account, 
 
 def test_the_first_time_it_asks_the_answer_is_remembered_and_next_time_it_is_used_and_SAID(conv, account, clean_env, model):
     mem = memory_of(account)
-    # 1. the first time: asked
-    client = model([])
+    # (was: "1. the first time: asked")
+    # ⭐⭐ OWNER RULING 2026-11-29: a question with a standard is never asked; the door builds with the standard.
+    # 1. the first time: built with the standard (Simple), said so; nothing is remembered from a standard
+    client = model([emits(ema(50))])
     r = conv.converse("Add a 50 day moving average", user_id="u1", view=empty_view(0), chart=CHART, memory=mem)
-    assert r["disposition"] == "clarify" and r["asked"] == "average_kind" and client.calls == [] and account == {}
-    # 2. the answer builds, and is remembered on this first use
+    assert r["ok"] is True and r["standard"] == ["average_kind"] and len(client.calls) == 1 and account == {}
+    # 2. an answer the member gives (to a pending question) builds, and is remembered on this first use
     client = model([emits(ema(50))])
     r = conv.converse("Exponential (EMA)", user_id="u1", view=empty_view(0), chart=CHART,
                       snippets=KIND("Add a 50 day moving average"), memory=mem)
@@ -231,10 +233,12 @@ def test_a_different_answer_later_replaces_the_remembered_one(conv, account, cle
     mem.remember("cross_meaning", "close", "When the bar closes across it")
     mem.forget("cross_meaning")
     words = "mark where price crosses above the 50 day EMA"
-    client = model([])
-    assert conv.converse(words, user_id="u1", view=empty_view(0), chart=CHART, memory=mem)["asked"] == "cross_meaning"
     cross = env(0, [{"op": "create", "name": "Cross", "placement": "pane",
                      "outputs": [{"key": "x", "tree": call("crossOver", S("high"), call("ema", S("close"), num(50)))}]}])
+    # (was: the door asked "cross_meaning")
+    # ⭐⭐ OWNER RULING 2026-11-29: a question with a standard is never asked; the door builds with the standard.
+    model([emits(cross)])
+    assert conv.converse(words, user_id="u1", view=empty_view(0), chart=CHART, memory=mem)["standard"] == ["cross_meaning"]
     model([emits(cross)])
     conv.converse("As soon as price trades through it", user_id="u1", view=empty_view(0), chart=CHART,
                   snippets=CROSS(words), memory=mem)
@@ -248,20 +252,20 @@ def test_a_different_answer_later_replaces_the_remembered_one(conv, account, cle
 
 def test_a_length_is_offered_first_never_applied(conv, account, clean_env, model):
     """A length a member used before is the likeliest again, but lengths change from one indicator
-    to the next: it is asked again, with theirs first."""
+    to the next: (was: it is asked again, with theirs first) ⭐⭐ 2026-11-29: it is never applied in place of the
+    standard (50), and where the question is shown it lists theirs first."""
     mem = memory_of(account)
     model([emits(ema(21))])
     conv.converse("21", user_id="u1", view=empty_view(0), chart=CHART, snippets=LENGTH("Add an EMA"), memory=mem)
     assert mem.choice("average_length") == {"value": 21, "label": "21", "times": 1, "last": "2026-11-18", "from": "answer"}
-    client = model([])
+    client = model([emits(ema(50))])
     r = conv.converse("Add an EMA", user_id="u1", view=empty_view(0), chart=CHART, memory=mem)
-    assert r["disposition"] == "clarify" and r["asked"] == "average_length" and client.calls == []
-    assert r["envelope"]["questions"][0]["choices"] == ["21 (your last)", "10", "20", "50", "200"]
+    assert r["ok"] is True and r["standard"] == ["average_length"] and len(client.calls) == 1 and "remembered" not in r
+    assert "Add an EMA. 50" in json.dumps(client.calls[0]["messages"][0]["content"])
+    assert conv.offered_first(conv.clarify_question("average_length"), mem)["choices"] == ["21 (your last)", "10", "20", "50", "200"]
     # a remembered length that IS one of the usual choices is not listed twice
     mem.remember("average_length", 50, "50")
-    r = conv.converse("Add an EMA", user_id="u1", view=empty_view(0), chart=CHART, memory=mem)
-    assert r["envelope"]["questions"][0]["choices"] == ["50 (your last)", "10", "20", "200"]
-    assert conv.check_envelope(r["envelope"], 0, empty_view(0))
+    assert conv.offered_first(conv.clarify_question("average_length"), mem)["choices"] == ["50 (your last)", "10", "20", "200"]
 
 
 def test_two_remembered_defaults_are_both_used_and_both_said(conv, account, clean_env, model):
@@ -300,29 +304,33 @@ def test_a_remembered_choice_is_said_beside_the_assistants_own_note(conv, accoun
 def test_a_remembered_choice_the_registry_no_longer_offers_is_not_used(conv, account, clean_env, model):
     mem = memory_of(account)
     mem.remember("average_kind", "tma", "Triangular")                        # not one of the choices
-    client = model([])
+    # (was: so the door asks) ⭐⭐ 2026-11-29: so the standard is used, never the stale choice
+    client = model([emits(ema(20))])
     r = conv.converse("Add a 20 day moving average", user_id="u1", view=empty_view(0), chart=CHART, memory=mem)
-    assert r["disposition"] == "clarify" and r["asked"] == "average_kind" and client.calls == []
+    assert r["ok"] is True and r["standard"] == ["average_kind"] and "remembered" not in r
+    assert "Triangular" not in json.dumps(client.calls[0]["messages"][0]["content"])
 
 
 def test_a_turn_given_no_memory_remembers_nothing_and_uses_nothing(conv, account, clean_env, model):
     memory_of(account).remember("average_kind", "ema", "Exponential (EMA)")
     before = dict(account)
-    client = model([])
+    model([emits(ema(20))])
     r = conv.converse("Add a 20 day moving average", user_id="u1", view=empty_view(0), chart=CHART)
-    assert r["disposition"] == "clarify" and r["asked"] == "average_kind"    # asked: no memory was handed in
+    # (was: asked, no memory was handed in) ⭐⭐ 2026-11-29: the standard, no memory was handed in
+    assert r["standard"] == ["average_kind"] and "remembered" not in r
     model([emits(ema(50))])
     conv.converse("Simple (SMA)", user_id="u1", view=empty_view(0), chart=CHART, snippets=KIND("Add a 50 day moving average"))
-    assert account == before and client.calls == []
+    assert account == before
 
 
-def test_a_memory_that_cannot_be_read_just_means_the_door_asks(conv, clean_env, model):
+def test_a_memory_that_cannot_be_read_just_means_the_standard(conv, clean_env, model):
+    """(was: "...just means the door asks") ⭐⭐ 2026-11-29: it just means UCT's standard; the turn is not failed."""
     def boom(*_a):
         raise RuntimeError("down")
-    client = model([])
+    model([emits(ema(20))])
     r = conv.converse("Add a 20 day moving average", user_id="u1", view=empty_view(0), chart=CHART,
                       memory=im.Memory("u1", reader=boom, writer=boom))
-    assert r["ok"] is True and r["asked"] == "average_kind" and client.calls == []
+    assert r["ok"] is True and r["standard"] == ["average_kind"]
 
 
 def test_the_pieces(conv, account):
@@ -357,8 +365,10 @@ def test_through_the_route_each_member_has_their_own(conv, account, clean_env, m
     monkeypatch.setattr(im, "_account_writer",
                         lambda u, text: account.pop(str(u), None) if text is None else account.__setitem__(str(u), text))
     base = {"view": empty_view(0), "chart": CHART}
+    # (was: the first time, asked) ⭐⭐ OWNER RULING 2026-11-29: built with the standard, said so
+    model([emits(ema(50))])
     r = http_as(MEMBER).post("/api/user-definitions/converse", json={**base, "message": "Add a 50 day moving average"}).json()
-    assert r["disposition"] == "clarify" and r["envelope"]["questions"][0]["id"] == "average_kind"
+    assert r["disposition"] == "change" and "UCT's standard" in r["envelope"]["assumptions"][0]["text"] and account == {}
     model([emits(ema(50))])
     r = http_as(MEMBER).post("/api/user-definitions/converse", json={
         **base, "message": "Exponential (EMA)", "snippets": KIND("Add a 50 day moving average")}).json()
@@ -368,7 +378,8 @@ def test_through_the_route_each_member_has_their_own(conv, account, clean_env, m
     model([emits(ema(20))])
     r = http_as(MEMBER).post("/api/user-definitions/converse", json={**base, "message": "Add a 20 day moving average"}).json()
     assert r["disposition"] == "change" and "as you chose before" in r["envelope"]["assumptions"][0]["text"]
-    # ANOTHER member is asked: nothing of the first member's is theirs
-    model([])
+    # ANOTHER member gets the standard (was: is asked): nothing of the first member's is theirs
+    model([emits(ema(20))])
     r = http_as(MEMBER2).post("/api/user-definitions/converse", json={**base, "message": "Add a 20 day moving average"}).json()
-    assert r["disposition"] == "clarify" and set(account) == {MEMBER["id"]}
+    assert r["disposition"] == "change" and "UCT's standard" in r["envelope"]["assumptions"][0]["text"]
+    assert set(account) == {MEMBER["id"]}

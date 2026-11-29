@@ -299,6 +299,13 @@ export function AuthProvider({ children }) {
       if (res.ok) {
         const data = await res.json()
         if (fromBoot) noteBootUser(data.user?.id ?? null)
+        // ⭐ (2026-11-29, /charts first open) the member is published BEFORE React renders them. The readers gated on
+        // the user (usePreferences(!loading && !!user), the board) mount in the commit that sets it, and SWR fetches
+        // from a layout effect, which runs before this provider's passive effect below: with the member unpublished
+        // the preferences fetcher refused (and consumed) the boot answer and asked again, ~160-230 ms of every open
+        // (AuthContext.bootPrefs.test.jsx). The effect below still publishes on every committed change; this is the
+        // same value, earlier.
+        publishPrefsUser(data.user?.id ?? null)
         setSignedInHint(!!data.user)
         setUser(data.user)
         setPlan(data.plan)
@@ -314,6 +321,7 @@ export function AuthProvider({ children }) {
         // Definitive rejection — 401/403 (and every other 4xx, unchanged
         // from today's behavior): logged out, and any transient flag clears.
         if (fromBoot) noteBootUser(null)
+        publishPrefsUser(null)
         setSignedInHint(false)
         clearCachedDefinitions()     // (2026-11-26) the member's kept definitions list is forgotten (`lib/userDefsForget.js`)
         setUser(null)

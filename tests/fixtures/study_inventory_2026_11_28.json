@@ -1,0 +1,1322 @@
+{
+ "source": "C:/w/DATA-INVENTORY-2026-11-28.md (master c6eece4d5d), parsed; no market values",
+ "rows": [
+  {
+   "row": 1,
+   "family": "prices",
+   "dataset": "Equity daily / weekly / monthly bars",
+   "status": "P",
+   "kinds": [
+    "bars.daily"
+   ]
+  },
+  {
+   "row": 2,
+   "family": "prices",
+   "dataset": "Intraday bars 1/5/15/30/60m",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 3,
+   "family": "prices",
+   "dataset": "Live quotes / snapshot",
+   "status": "A-vis",
+   "kinds": [
+    "quote",
+    "quotes"
+   ]
+  },
+  {
+   "row": 4,
+   "family": "prices",
+   "dataset": "Price / bar / quote streams, developing candle",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 5,
+   "family": "prices",
+   "dataset": "Time & sales",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 6,
+   "family": "prices",
+   "dataset": "R2 packs (barspack, intradaypack, todaypack, ffseed)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 7,
+   "family": "prices",
+   "dataset": "Cash index bars (SPX, NDX, VIX, RUT, DJX, XSP, XND)",
+   "status": "N(off)",
+   "kinds": [
+    "index.quote"
+   ]
+  },
+  {
+   "row": 8,
+   "family": "prices",
+   "dataset": "Crypto bars / quote (BTCUSD)",
+   "status": "N(off)",
+   "kinds": [
+    "crypto.quote"
+   ]
+  },
+  {
+   "row": 9,
+   "family": "prices",
+   "dataset": "Delisted registry and bars",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 10,
+   "family": "prices",
+   "dataset": "Per-stock splits and dividends",
+   "status": "P",
+   "kinds": [
+    "stock.corporateActions"
+   ]
+  },
+  {
+   "row": 11,
+   "family": "prices",
+   "dataset": "Dividend / split calendar (forward, market)",
+   "status": "A-iso",
+   "kinds": [
+    "calendar.dividends"
+   ]
+  },
+  {
+   "row": 12,
+   "family": "prices",
+   "dataset": "Ticker meta / company profile",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 13,
+   "family": "prices",
+   "dataset": "Symbol index, search, entity master, ticker types",
+   "status": "P",
+   "kinds": [
+    "instrument.resolve"
+   ]
+  },
+  {
+   "row": 14,
+   "family": "prices",
+   "dataset": "Index constituents and ETF holdings (FMP)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 15,
+   "family": "prices",
+   "dataset": "Index changes (S&P 500, NDX, Dow adds / removes)",
+   "status": "P",
+   "kinds": [
+    "company.deals",
+    "market.deals"
+   ]
+  },
+  {
+   "row": 16,
+   "family": "prices",
+   "dataset": "Single-stock ETFs, ETF look-through exposure",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 17,
+   "family": "prices",
+   "dataset": "Last-session close / volume / dollar volume (grouped daily)",
+   "status": "P",
+   "kinds": []
+  },
+  {
+   "row": 18,
+   "family": "fundamentals",
+   "dataset": "Financial statements",
+   "status": "A-vis",
+   "kinds": [
+    "fundamentals"
+   ]
+  },
+  {
+   "row": 19,
+   "family": "fundamentals",
+   "dataset": "Fundamental metrics, ratios, peers",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 20,
+   "family": "fundamentals",
+   "dataset": "Annual financials + forward estimates",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 21,
+   "family": "fundamentals",
+   "dataset": "Fundamentals PIT (V5)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 22,
+   "family": "fundamentals",
+   "dataset": "Market cap PIT (MCAP_V1)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 23,
+   "family": "fundamentals",
+   "dataset": "Current market cap",
+   "status": "A-vis",
+   "kinds": [
+    "screen.run"
+   ]
+  },
+  {
+   "row": 24,
+   "family": "fundamentals",
+   "dataset": "Revenue segments",
+   "status": "A-iso",
+   "kinds": [
+    "company.segments"
+   ]
+  },
+  {
+   "row": 25,
+   "family": "fundamentals",
+   "dataset": "Stock brief (YTD stats + AI profile)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 26,
+   "family": "earnings",
+   "dataset": "Earnings table (reported + next report)",
+   "status": "A-vis",
+   "kinds": [
+    "earnings"
+   ]
+  },
+  {
+   "row": 27,
+   "family": "earnings",
+   "dataset": "Earnings calendar (week / month)",
+   "status": "P",
+   "kinds": [
+    "earnings.season"
+   ]
+  },
+  {
+   "row": 28,
+   "family": "earnings",
+   "dataset": "Screener earnings dates",
+   "status": "A-vis",
+   "kinds": [
+    "screen.run"
+   ]
+  },
+  {
+   "row": 29,
+   "family": "earnings",
+   "dataset": "Consensus, beat history, price targets (Finnhub)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 30,
+   "family": "earnings",
+   "dataset": "Earnings intel (unified quarters)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 31,
+   "family": "earnings",
+   "dataset": "Estimate history (own snapshots)",
+   "status": "A-iso",
+   "kinds": [
+    "estimates.history"
+   ]
+  },
+  {
+   "row": 32,
+   "family": "earnings",
+   "dataset": "Estimate revision breadth by sector",
+   "status": "A-iso",
+   "kinds": [
+    "estimates.revisionBreadth"
+   ]
+  },
+  {
+   "row": 33,
+   "family": "earnings",
+   "dataset": "Earnings reactions (week movers EMOV; per-stock ERX)",
+   "status": "P",
+   "kinds": [
+    "earnings.reactions"
+   ]
+  },
+  {
+   "row": 34,
+   "family": "earnings",
+   "dataset": "Earnings season, by-sector beat / miss",
+   "status": "A-iso",
+   "kinds": [
+    "earnings.season",
+    "earnings.seasonBySector"
+   ]
+  },
+  {
+   "row": 35,
+   "family": "earnings",
+   "dataset": "Analyst grades / consensus / targets",
+   "status": "A-iso",
+   "kinds": [
+    "analyst.ratings"
+   ]
+  },
+  {
+   "row": 36,
+   "family": "earnings",
+   "dataset": "Analyst actions from the wire (UPDG)",
+   "status": "A-iso",
+   "kinds": [
+    "analyst.actions"
+   ]
+  },
+  {
+   "row": 37,
+   "family": "earnings",
+   "dataset": "Broker estimate dispersion",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 38,
+   "family": "earnings",
+   "dataset": "Implied / expected move into earnings",
+   "status": "A-iso",
+   "kinds": [
+    "earnings.expectedMove"
+   ]
+  },
+  {
+   "row": 39,
+   "family": "earnings",
+   "dataset": "Earnings-call transcripts (full text)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 40,
+   "family": "earnings",
+   "dataset": "Transcript index, call search, call themes",
+   "status": "N(off)",
+   "kinds": [
+    "earnings.callSearch"
+   ]
+  },
+  {
+   "row": 41,
+   "family": "corporate",
+   "dataset": "Recent SEC filings per ticker + EFTS full text",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 42,
+   "family": "corporate",
+   "dataset": "SEC filings feed (FEED)",
+   "status": "N(off)",
+   "kinds": [
+    "filings.feed"
+   ]
+  },
+  {
+   "row": 43,
+   "family": "corporate",
+   "dataset": "Filing section search (10-K 1A / 7, MD&A)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 44,
+   "family": "corporate",
+   "dataset": "Insider trades per ticker",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 45,
+   "family": "corporate",
+   "dataset": "Market insider buying + SEC clusters (INS)",
+   "status": "N(off)",
+   "kinds": [
+    "insider.market"
+   ]
+  },
+  {
+   "row": 46,
+   "family": "corporate",
+   "dataset": "13F institutional holdings + SEC 13(f) list",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 47,
+   "family": "corporate",
+   "dataset": "N-PORT fund holders",
+   "status": "A-iso",
+   "kinds": [
+    "ownership.funds"
+   ]
+  },
+  {
+   "row": 48,
+   "family": "corporate",
+   "dataset": "Congressional trades",
+   "status": "N(off)",
+   "kinds": [
+    "congress.trades"
+   ]
+  },
+  {
+   "row": 49,
+   "family": "corporate",
+   "dataset": "Public records (contracts, trials, FDA, lobbying)",
+   "status": "A-iso",
+   "kinds": [
+    "company.publicRecords"
+   ]
+  },
+  {
+   "row": 50,
+   "family": "corporate",
+   "dataset": "Fails to deliver",
+   "status": "A-iso",
+   "kinds": [
+    "stock.failsToDeliver"
+   ]
+  },
+  {
+   "row": 51,
+   "family": "corporate",
+   "dataset": "Short interest + daily short volume",
+   "status": "A-iso",
+   "kinds": [
+    "short.interest",
+    "short.list"
+   ]
+  },
+  {
+   "row": 52,
+   "family": "corporate",
+   "dataset": "Dilution watch",
+   "status": "A-iso",
+   "kinds": [
+    "dilution.watch"
+   ]
+  },
+  {
+   "row": 53,
+   "family": "corporate",
+   "dataset": "IPO calendar",
+   "status": "A-iso",
+   "kinds": [
+    "calendar.ipos"
+   ]
+  },
+  {
+   "row": 54,
+   "family": "corporate",
+   "dataset": "IPO lockups",
+   "status": "A-iso",
+   "kinds": [
+    "ipo.lockups"
+   ]
+  },
+  {
+   "row": 55,
+   "family": "corporate",
+   "dataset": "Mergers and acquisitions",
+   "status": "P",
+   "kinds": [
+    "company.deals",
+    "market.deals"
+   ]
+  },
+  {
+   "row": 56,
+   "family": "corporate",
+   "dataset": "EDGAR ownership direct (Form 4 / 13F)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 57,
+   "family": "breadth",
+   "dataset": "UCT Breadth Monitor daily row (UCT universe)",
+   "status": "P",
+   "kinds": [
+    "highsLows.yearly"
+   ]
+  },
+  {
+   "row": 58,
+   "family": "breadth",
+   "dataset": "Canonical daily breadth series, US / NYSE / Nasdaq (US V2 + Exchange V1 authorities)",
+   "status": "P",
+   "kinds": []
+  },
+  {
+   "row": 59,
+   "family": "breadth",
+   "dataset": "Live intraday UCT breadth",
+   "status": "P",
+   "kinds": []
+  },
+  {
+   "row": 60,
+   "family": "breadth",
+   "dataset": "Live / provisional US-NYSE-Nasdaq + current-reading contract",
+   "status": "A-iso",
+   "kinds": [
+    "breadth.current"
+   ]
+  },
+  {
+   "row": 61,
+   "family": "breadth",
+   "dataset": "Intraday session path",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 62,
+   "family": "breadth",
+   "dataset": "Intraday-basis new highs / lows",
+   "status": "P",
+   "kinds": []
+  },
+  {
+   "row": 63,
+   "family": "breadth",
+   "dataset": "HOD / LOD session scanner",
+   "status": "A-iso",
+   "kinds": [
+    "highsLows.session"
+   ]
+  },
+  {
+   "row": 64,
+   "family": "breadth",
+   "dataset": "UCT PIT breadth history 2008-2025",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 65,
+   "family": "breadth",
+   "dataset": "Universe extras (Up Vol, HVC, >7×ATR)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 66,
+   "family": "breadth",
+   "dataset": "MA extras (% above 20 / 150 SMA)",
+   "status": "A-iso",
+   "kinds": []
+  },
+  {
+   "row": 67,
+   "family": "breadth",
+   "dataset": "Per-universe Monitor rows",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 68,
+   "family": "breadth",
+   "dataset": "Breadth pack (about 173 series)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 69,
+   "family": "breadth",
+   "dataset": "Sentiment history (AAII, NAAIM, Cboe put/call, CNN F&G) + fills",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 70,
+   "family": "breadth",
+   "dataset": "External breadth references (WSJ, StockCharts)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 71,
+   "family": "breadth",
+   "dataset": "Breadth analogues (\"days like today\")",
+   "status": "N(off)",
+   "kinds": [
+    "market.analogs"
+   ]
+  },
+  {
+   "row": 72,
+   "family": "breadth",
+   "dataset": "Breadth reading percentile + SPY forward moves",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 73,
+   "family": "breadth",
+   "dataset": "Pine breadth supply",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 74,
+   "family": "breadth",
+   "dataset": "Engine breadth (Morning Wire push)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 75,
+   "family": "indicators",
+   "dataset": "Breadth-derived indicators (McClellan MCO / MCS, A/D line, ZBT, ADR / ADP / RHP / HLI; NYMO / NYSI / NAMO…)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 76,
+   "family": "indicators",
+   "dataset": "Cboe volatility indices (VIX 1990, SKEW, VVIX, VIX3M / 6M / 9D, VXN, RVX)",
+   "status": "N(none)",
+   "kinds": [
+    "index.quote"
+   ]
+  },
+  {
+   "row": 77,
+   "family": "indicators",
+   "dataset": "Market regime (5 regimes, bands)",
+   "status": "P",
+   "kinds": [
+    "market.regime"
+   ]
+  },
+  {
+   "row": 78,
+   "family": "indicators",
+   "dataset": "UCT Exposure Rating + model backfill",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 79,
+   "family": "options",
+   "dataset": "Options flow tape",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 80,
+   "family": "options",
+   "dataset": "Flow derivatives (top conviction, per-strike exposure history, print explainer, weekly conviction)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 81,
+   "family": "options",
+   "dataset": "Live flow alerts (legacy) + Notable Flow",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 82,
+   "family": "options",
+   "dataset": "Top flow picks + Flow Record scoreboard",
+   "status": "A-iso",
+   "kinds": [
+    "flow.record",
+    "flow.topPicks"
+   ]
+  },
+  {
+   "row": 83,
+   "family": "options",
+   "dataset": "Cream of the crop, flow board, repeat-hit contracts (ACCUM)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 84,
+   "family": "options",
+   "dataset": "Dark pool prints, aggregates, records",
+   "status": "P",
+   "kinds": [
+    "levels.darkpool"
+   ]
+  },
+  {
+   "row": 85,
+   "family": "options",
+   "dataset": "Confluence board (dark pool × LEAP flow)",
+   "status": "A-iso",
+   "kinds": [
+    "confluence.board"
+   ]
+  },
+  {
+   "row": 86,
+   "family": "options",
+   "dataset": "GEX (gamma exposure)",
+   "status": "P",
+   "kinds": [
+    "levels.gamma"
+   ]
+  },
+  {
+   "row": 87,
+   "family": "options",
+   "dataset": "Dealer positioning (flow-attributed)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 88,
+   "family": "options",
+   "dataset": "OI snapshots (contract OI; OCC-accurate OI Massive)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 89,
+   "family": "options",
+   "dataset": "Options universe log (every contract daily)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 90,
+   "family": "options",
+   "dataset": "IV history, IV rank, implied vs realized",
+   "status": "A-iso",
+   "kinds": [
+    "options.ivHistory"
+   ]
+  },
+  {
+   "row": 91,
+   "family": "options",
+   "dataset": "IV rank leaders (rich / cheap)",
+   "status": "A-iso",
+   "kinds": [
+    "options.ivRankLeaders"
+   ]
+  },
+  {
+   "row": 92,
+   "family": "options",
+   "dataset": "Options screener, unusual volume, IV percentile, OI change",
+   "status": "P",
+   "kinds": [
+    "options.oiChange"
+   ]
+  },
+  {
+   "row": 93,
+   "family": "options",
+   "dataset": "Straddle history, daily implied move, IV crush (OHIS)",
+   "status": "N(off)",
+   "kinds": [
+    "options.straddleHistory"
+   ]
+  },
+  {
+   "row": 94,
+   "family": "options",
+   "dataset": "Positioning analytics (levels, max pain, heatmaps, NOPE)",
+   "status": "N(off)",
+   "kinds": [
+    "options.positioning"
+   ]
+  },
+  {
+   "row": 95,
+   "family": "options",
+   "dataset": "Vol analytics and surface (term structure, VRP, RR / BF)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 96,
+   "family": "options",
+   "dataset": "Options chain (OMON)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 97,
+   "family": "options",
+   "dataset": "Options strategy screens (STRS, sizzle, multi-leg)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 98,
+   "family": "options",
+   "dataset": "Market Tide (live)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 99,
+   "family": "options",
+   "dataset": "Market Tide history",
+   "status": "A-iso",
+   "kinds": [
+    "options.tideHistory"
+   ]
+  },
+  {
+   "row": 100,
+   "family": "options",
+   "dataset": "Options backtest dataset (historical aggs, NBBO)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 101,
+   "family": "options",
+   "dataset": "Unusual Whales",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 102,
+   "family": "options",
+   "dataset": "Signature signal ledger, RS envelopes",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 103,
+   "family": "cot",
+   "dataset": "COT legacy",
+   "status": "A-vis",
+   "kinds": [
+    "cot.positioning"
+   ]
+  },
+  {
+   "row": 104,
+   "family": "cot",
+   "dataset": "COT finer (TFF / disaggregated)",
+   "status": "A-iso",
+   "kinds": [
+    "cot.byTrader"
+   ]
+  },
+  {
+   "row": 105,
+   "family": "cot",
+   "dataset": "COT weekly narratives (LLM, grounded)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 106,
+   "family": "macro",
+   "dataset": "Treasury par yields",
+   "status": "A-iso",
+   "kinds": [
+    "rates.treasury"
+   ]
+  },
+  {
+   "row": 107,
+   "family": "macro",
+   "dataset": "Real yields + breakevens",
+   "status": "A-iso",
+   "kinds": [
+    "rates.realYields"
+   ]
+  },
+  {
+   "row": 108,
+   "family": "macro",
+   "dataset": "Treasury auctions",
+   "status": "A-iso",
+   "kinds": [
+    "rates.auctions"
+   ]
+  },
+  {
+   "row": 109,
+   "family": "macro",
+   "dataset": "Fed watch (statements redline, speeches, SEP, EFFR, headlines)",
+   "status": "N(off)",
+   "kinds": [
+    "fed.watch"
+   ]
+  },
+  {
+   "row": 110,
+   "family": "macro",
+   "dataset": "Economic series (237 in registry, 141 enabled: CPI, PCE, NFP, GDP, M2, Fed balance sheet, TGA, RRP, SOFR, EIA oil, net liquidity)",
+   "status": "N(off)",
+   "kinds": [
+    "econ.latest",
+    "market.liquidity",
+    "market.oil"
+   ]
+  },
+  {
+   "row": 111,
+   "family": "macro",
+   "dataset": "Economic calendar",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 112,
+   "family": "macro",
+   "dataset": "Market / session calendar",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 113,
+   "family": "news",
+   "dataset": "Company news store",
+   "status": "A-vis",
+   "kinds": [
+    "news.company"
+   ]
+  },
+  {
+   "row": 114,
+   "family": "news",
+   "dataset": "Market news, RSS, Polygon news",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 115,
+   "family": "news",
+   "dataset": "Trade Exchange News wire",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 116,
+   "family": "news",
+   "dataset": "Curated tweets",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 117,
+   "family": "news",
+   "dataset": "Discord buzz, social polarity",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 118,
+   "family": "news",
+   "dataset": "Reddit / TheFly / Stocktwits",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 119,
+   "family": "news",
+   "dataset": "Catalyst engine board",
+   "status": "N(off)",
+   "kinds": [
+    "catalysts.board"
+   ]
+  },
+  {
+   "row": 120,
+   "family": "news",
+   "dataset": "Significant catalysts widget",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 121,
+   "family": "news",
+   "dataset": "Morning Wire (rundown, archive, intraday update)",
+   "status": "P",
+   "kinds": [
+    "analyst.actions",
+    "uct20.list"
+   ]
+  },
+  {
+   "row": 122,
+   "family": "news",
+   "dataset": "Earnings wire (detector table)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 123,
+   "family": "news",
+   "dataset": "Brain Pack + semantic index (playbook, winrates, analogs)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 124,
+   "family": "news",
+   "dataset": "Agent knowledge pack",
+   "status": "N(off)",
+   "kinds": [
+    "knowledge.search",
+    "setup.playbook",
+    "setup.record"
+   ]
+  },
+  {
+   "row": 125,
+   "family": "news",
+   "dataset": "Wisdom (trader archive, team calls)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 126,
+   "family": "news",
+   "dataset": "Desk articles, sessions, education videos and transcripts",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 127,
+   "family": "news",
+   "dataset": "Web research (Perplexity)",
+   "status": "N(off)",
+   "kinds": [
+    "research.company"
+   ]
+  },
+  {
+   "row": 128,
+   "family": "screener",
+   "dataset": "Screener snapshot (`screener_rows`)",
+   "status": "A-vis",
+   "kinds": [
+    "screen.count",
+    "screen.run"
+   ]
+  },
+  {
+   "row": 129,
+   "family": "screener",
+   "dataset": "Saved screens + starters",
+   "status": "A-vis",
+   "kinds": [
+    "screen.saved"
+   ]
+  },
+  {
+   "row": 130,
+   "family": "screener",
+   "dataset": "Screen membership history (\"new today\")",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 131,
+   "family": "screener",
+   "dataset": "Indicator-formula scans, scan hits, sweeps",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 132,
+   "family": "screener",
+   "dataset": "Live scans (volume, gainers, IPO) + live volume scan",
+   "status": "N(none)",
+   "kinds": [
+    "screen.run"
+   ]
+  },
+  {
+   "row": 133,
+   "family": "screener",
+   "dataset": "Period change (every US stock between two dates, PCHG)",
+   "status": "N(off)",
+   "kinds": [
+    "market.periodChange"
+   ]
+  },
+  {
+   "row": 134,
+   "family": "rs_themes_lists",
+   "dataset": "Fast UCT RS ranking (hourly)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 135,
+   "family": "rs_themes_lists",
+   "dataset": "Nightly IBD-style RS history",
+   "status": "A-iso",
+   "kinds": [
+    "rs.leadership",
+    "screen.run"
+   ]
+  },
+  {
+   "row": 136,
+   "family": "rs_themes_lists",
+   "dataset": "RS Leaders / RS Emerging managed lists",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 137,
+   "family": "rs_themes_lists",
+   "dataset": "RS evidence (PIT forward-return measurement of RS signals)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 138,
+   "family": "rs_themes_lists",
+   "dataset": "Themes taxonomy + theme performance",
+   "status": "A-vis",
+   "kinds": [
+    "themes"
+   ]
+  },
+  {
+   "row": 139,
+   "family": "rs_themes_lists",
+   "dataset": "Theme rotation signals",
+   "status": "A-iso",
+   "kinds": [
+    "themes.rotation"
+   ]
+  },
+  {
+   "row": 140,
+   "family": "rs_themes_lists",
+   "dataset": "Theme index candles",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 141,
+   "family": "rs_themes_lists",
+   "dataset": "Theme engine AI memberships, member theme sets",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 142,
+   "family": "rs_themes_lists",
+   "dataset": "Industry map",
+   "status": "P",
+   "kinds": [
+    "rs.leadership"
+   ]
+  },
+  {
+   "row": 143,
+   "family": "rs_themes_lists",
+   "dataset": "Group stats, group rank, crowding, positioning",
+   "status": "A-iso",
+   "kinds": [
+    "group.drill",
+    "groups.crowding",
+    "groups.rank"
+   ]
+  },
+  {
+   "row": 144,
+   "family": "rs_themes_lists",
+   "dataset": "Sector strength (11 SPDRs)",
+   "status": "N(off)",
+   "kinds": [
+    "sectors.performance"
+   ]
+  },
+  {
+   "row": 145,
+   "family": "rs_themes_lists",
+   "dataset": "UCT 20",
+   "status": "P",
+   "kinds": [
+    "uct20.list"
+   ]
+  },
+  {
+   "row": 146,
+   "family": "rs_themes_lists",
+   "dataset": "Member watchlists",
+   "status": "P",
+   "kinds": []
+  },
+  {
+   "row": 147,
+   "family": "rs_themes_lists",
+   "dataset": "Prebuilt watchlists",
+   "status": "P",
+   "kinds": []
+  },
+  {
+   "row": 148,
+   "family": "rs_themes_lists",
+   "dataset": "Watchlist performance / intelligence / grades",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 149,
+   "family": "studies",
+   "dataset": "Pattern engine detections and outcomes; confirmed setups",
+   "status": "A-iso",
+   "kinds": [
+    "stock.setups"
+   ]
+  },
+  {
+   "row": 150,
+   "family": "studies",
+   "dataset": "Earnings setup grade",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 151,
+   "family": "studies",
+   "dataset": "UCT Ratings (composite 0-99 + components)",
+   "status": "A-iso",
+   "kinds": [
+    "ratings"
+   ]
+  },
+  {
+   "row": 152,
+   "family": "studies",
+   "dataset": "Setup history / study (SETH)",
+   "status": "P",
+   "kinds": [
+    "market.setupStudy",
+    "stock.setupHistory"
+   ]
+  },
+  {
+   "row": 153,
+   "family": "studies",
+   "dataset": "Stock stats (ATR, HV, beta, drawdowns, returns)",
+   "status": "A-iso",
+   "kinds": [
+    "stock.stats"
+   ]
+  },
+  {
+   "row": 154,
+   "family": "studies",
+   "dataset": "Volume footprint",
+   "status": "A-iso",
+   "kinds": [
+    "stock.volumeFootprint"
+   ]
+  },
+  {
+   "row": 155,
+   "family": "studies",
+   "dataset": "Factor exposure (6 ETF spreads)",
+   "status": "A-iso",
+   "kinds": [
+    "stock.factorExposure"
+   ]
+  },
+  {
+   "row": 156,
+   "family": "studies",
+   "dataset": "Seasonality (stock; board of 15 ETFs)",
+   "status": "A-iso",
+   "kinds": [
+    "seasonality.board",
+    "seasonality.stock"
+   ]
+  },
+  {
+   "row": 157,
+   "family": "studies",
+   "dataset": "Market history (SPX / NDX corrections and bears)",
+   "status": "N(off)",
+   "kinds": [
+    "market.history"
+   ]
+  },
+  {
+   "row": 158,
+   "family": "studies",
+   "dataset": "Long-run leaders (LEAD)",
+   "status": "N(off)",
+   "kinds": [
+    "leaders.longRun"
+   ]
+  },
+  {
+   "row": 159,
+   "family": "studies",
+   "dataset": "Events timeline per stock",
+   "status": "A-iso",
+   "kinds": [
+    "stock.eventsTimeline"
+   ]
+  },
+  {
+   "row": 160,
+   "family": "studies",
+   "dataset": "Event study engine outputs (EVST)",
+   "status": "P",
+   "kinds": [
+    "history.eventStudy"
+   ]
+  },
+  {
+   "row": 161,
+   "family": "studies",
+   "dataset": "Since-mention ticker returns (Desk)",
+   "status": "N(none)",
+   "kinds": []
+  },
+  {
+   "row": 162,
+   "family": "studies",
+   "dataset": "Backtest result sets (screener / strategy / Pine / pattern)",
+   "status": "N(none)",
+   "kinds": []
+  }
+ ]
+}
