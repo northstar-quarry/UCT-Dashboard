@@ -18279,6 +18279,76 @@
     "MYPS",
     "CLNN"
    ]
+  },
+  {
+   "id": "cloud/46278687531-1/COV-def-m1-arrows",
+   "at": "2026-11-29T15:46:03+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TACH",
+    "PRAA",
+    "PAM",
+    "GME",
+    "MIAX",
+    "FUFU",
+    "VPG",
+    "COHR",
+    "DRS",
+    "SFBS",
+    "NKTR",
+    "CDNA",
+    "BELFB"
+   ],
+   "reused": [
+    "TACH",
+    "PRAA",
+    "PAM",
+    "GME",
+    "MIAX",
+    "FUFU",
+    "VPG",
+    "COHR",
+    "DRS",
+    "SFBS",
+    "NKTR",
+    "CDNA",
+    "BELFB"
+   ]
+  },
+  {
+   "id": "cloud/46278687531-1/COV-zo-m1-arrows",
+   "at": "2026-11-29T15:46:03+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TEAM",
+    "IMAX",
+    "GFR",
+    "NINE",
+    "UPB",
+    "WDC",
+    "BEN",
+    "PODD",
+    "NAGE",
+    "TLNC",
+    "SAIC",
+    "CXT",
+    "TXG"
+   ],
+   "reused": [
+    "TEAM",
+    "IMAX",
+    "GFR",
+    "NINE",
+    "UPB",
+    "WDC",
+    "BEN",
+    "PODD",
+    "NAGE",
+    "TLNC",
+    "SAIC",
+    "CXT",
+    "TXG"
+   ]
   }
  ]
 }
