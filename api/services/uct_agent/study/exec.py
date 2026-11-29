@@ -3,8 +3,10 @@
 * BUDGETS inside one admission (one `study.run` is one gateway read): ≤12 steps, ≤8 dataset loads, ≤2 scans (the
   validator); each scan step is charged to the gateway turn record through `gateway.charge` before it runs, and is
   `refused/limit` when the turn's allowance is spent; 0 provider calls (no operator has a provider path).
-* DEADLINES: a step that takes longer than 2.5 s is `unsupported/data-unavailable` (code `deadline`) and its output is
-  discarded; once the plan passes 6 s every remaining step is the same. What finished is still shown.
+* DEADLINES are MEASURED, NOT INTERRUPTED: a pure operator runs to completion, and a step measured over 2.5 s is
+  `unsupported/data-unavailable` (code `deadline`) with its output discarded; once the plan passes 6 s every remaining
+  step is the same. What finished is still shown. So every source loader (S2b+) must BOUND ITS OWN I/O: a timeout on
+  each store read and a row cap, never relying on this measurement to stop it.
 * CONCURRENCY: two studies at a time; a third is refused as busy, never queued.
 * DEPENDENCIES: a step whose input failed is `refused/dependency`; an EMPTY input is `refused/dependency` with code
   `empty` (M1 PR3). Nothing is substituted.
@@ -30,6 +32,13 @@ NODE_DEADLINE_S = 2.5
 PLAN_DEADLINE_S = 6.0
 MAX_CONCURRENT = 2
 _slots = threading.BoundedSemaphore(MAX_CONCURRENT)
+
+
+def model_level(t) -> str:
+    """The model-facing level of a result: the MIN over the table's sources AND every column's own source (AUDIT S2a).
+    A column whose source is not stated counts as a `none` source (default-deny)."""
+    srcs = list(t.sources) + [c.get("source") for c in t.columns if c.get("key") not in ("symbol", "date")]
+    return policy.min_level(srcs)
 
 
 def digest(rows: list) -> str:
@@ -128,5 +137,5 @@ def _execute(n, spec, inputs, user_id, turn_id, store, clock, t0, arg_tables=Non
         return _node(n, "refused", "refused", "limit", "too_large"), None
     handle = {"type": t.type, "ref": ref,
               "columns": [{k: c[k] for k in ("key", "type", "unit") if c.get(k) is not None} for c in t.columns],
-              "rowCount": len(t.rows), "digest": digest(t.rows), "level": policy.min_level(t.sources)}
+              "rowCount": len(t.rows), "digest": digest(t.rows), "level": model_level(t)}
     return _node(n, "ok", "done", "answered", handle=handle, counts=dict(res.counts), notes=list(res.notes)), t

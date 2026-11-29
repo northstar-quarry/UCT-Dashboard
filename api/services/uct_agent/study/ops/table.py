@@ -78,8 +78,10 @@ def _rank(inputs: dict, a: dict, ctx: dict) -> Result:
     tail = [dict(r, rank=None) for r in unknown]
     rows = (tail + ranked) if nulls == "first" else ranked if nulls == "drop" else ranked + tail
     cols = [c for c in t.columns if c["key"] != "rank"] + [{"key": "rank", "type": "count"}]
+    placement = {"last": "listed last", "first": "listed first", "drop": "left out"}[nulls]
     return Result(_derived(t, rows, columns=cols, ordered=True, used=(by,)),
-                  counts={"ranked": len(ranked), "null": len(unknown), "null_dropped": len(unknown) if nulls == "drop" else 0})
+                  counts={"ranked": len(ranked), "null": len(unknown), "null_placement": placement,
+                          "null_dropped": len(unknown) if nulls == "drop" else 0})
 
 
 # ── filter / exclude ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -147,10 +149,15 @@ def _top(inputs: dict, a: dict, ctx: dict) -> Result:
         raise OpRefused("not_ranked", "first-N needs a ranked table (rank it first)", "refused", "rail")
     if t.column("symbol") is None:
         raise OpRefused("no_symbols", "top needs a symbol column", "refused", "rail")
-    picked = [r for r in t.rows if isinstance(r.get("symbol"), str) and r["symbol"]][: a["n"]]
+    # AUDIT S2a: only RANKED rows are top results; a row ranked None (no value for the key) never is, and is counted
+    ranked_col = t.column("rank") is not None
+    eligible = [r for r in t.rows if isinstance(r.get("symbol"), str) and r["symbol"]
+                and (not ranked_col or r.get("rank") is not None)]
+    picked = eligible[: a["n"]]
     rows = [{"symbol": r["symbol"]} for r in picked]
+    unranked = sum(1 for r in t.rows if ranked_col and r.get("rank") is None)
     return Result(_derived(t, rows, columns=[{"key": "symbol", "type": "text"}], type_="tickerList"),
-                  counts={"requested": a["n"], "returned": len(rows)},
+                  counts={"requested": a["n"], "returned": len(rows), "unranked_skipped": unranked},
                   notes=(["fewer rows than requested"] if len(rows) < a["n"] else []))
 
 

@@ -5,7 +5,7 @@
     "tables.v1": {
       "requires": [],
       "lines": [
-        "Ranked by {rank.by}; {rank.null} without a value are listed last.",
+        "Ranked by {rank.by}; {rank.null} without a value are {rank.null_placement}.",
         "Kept {filter.matched} that match; {filter.unknown_dropped} without a value were left out.",
         "Excluded {exclude.excluded}; kept {exclude.unknown_kept} with no value for that field.",
         "Top {top.returned}: {top.tickers}."
@@ -19,7 +19,7 @@
       ],
       "lines": [
         "Excluded {exclude.excluded}; kept {exclude.unknown_kept} with no value for that field.",
-        "Ranked by {rank.by}; {rank.null} without a value are listed last.",
+        "Ranked by {rank.by}; {rank.null} without a value are {rank.null_placement}.",
         "Top {top.returned}: {top.tickers}."
       ]
     },

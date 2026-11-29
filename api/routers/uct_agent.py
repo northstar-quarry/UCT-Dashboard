@@ -944,7 +944,8 @@ def agent_data(body: DataReadIn, user: dict = Depends(require_admin_dark)):
     model call; research.company may run one metered web lookup. Gated twice: the Agent's door like every route here
     (admin-only unless UCT_AGENT_MEMBERS_ENABLED=1), and refused unless UCT_AGENT_DATA=1 with the kind listed."""
     from api.services.uct_agent.marketdata import gateway
-    return gateway.read(body.kind, body.params, user_id=user.get("id"), turn_id=body.turn_id, purpose=body.purpose)
+    return gateway.read(body.kind, body.params, user_id=user.get("id"), turn_id=body.turn_id, purpose=body.purpose,
+                        role=user.get("role"))
 
 
 # ── Market Intelligence breadth slice 1 — LOCAL-RESULT BOUNDARY ────────────────────────────────────
