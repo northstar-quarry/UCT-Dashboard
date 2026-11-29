@@ -707,9 +707,26 @@ def test_CONTROL_two_unrelated_constants_are_not_a_lookback_table():
     assert _module_declares_rs_lookbacks(ast.parse('PERIODS = {"1M": 21, "3M": 63, "6M": 126}\n'))
 
 
+#: Modules whose 63 + 126 table is NOT an RS weighting, each with what it is. A path here must still
+#: trip the detector (test_every_rs_exemption_still_needs_it), so an exemption cannot outlive its reason.
+NOT_RS_LOOKBACK_TABLES = {
+    # 2026-11-28 (d2d3241d78, past-date "As of" scans): FORWARD = 1w/1m/3m/6m forward-return horizons
+    # measured AFTER a past match (5, 21, 63, 126 bars). No weights, nothing renormalised or substituted.
+    "api/services/screener/asof_scan.py": "forward-return horizons after a past-date match",
+}
+
+
+def test_every_rs_exemption_still_needs_it():
+    flagged = {path.relative_to(ROOT).as_posix()
+               for path, tree in _trees() if _module_declares_rs_lookbacks(tree)}
+    stale = sorted(set(NOT_RS_LOOKBACK_TABLES) - flagged)
+    assert not stale, f"no longer a 63+126 table, so drop it from NOT_RS_LOOKBACK_TABLES: {stale}"
+    assert RS_AUTHORITY not in NOT_RS_LOOKBACK_TABLES
+
+
 def test_the_rs_lookbacks_and_weights_live_in_exactly_one_module():
     found = {path.relative_to(ROOT).as_posix()
-             for path, tree in _trees() if _module_declares_rs_lookbacks(tree)}
+             for path, tree in _trees() if _module_declares_rs_lookbacks(tree)} - set(NOT_RS_LOOKBACK_TABLES)
     assert found == {RS_AUTHORITY}, (
         f"the RS weighting table is no longer in one module.\n  expected: "
         f"{RS_AUTHORITY}\n  found:    " + ", ".join(sorted(found) or ["<nothing>"])
