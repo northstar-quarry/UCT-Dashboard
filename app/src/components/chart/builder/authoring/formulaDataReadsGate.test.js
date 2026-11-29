@@ -5,7 +5,7 @@
 // on, read back in its own words, kept out of the other-symbol bound, and stamped on the definition (the vouch the host
 // bind reads, `otherSymbols.js::formulaDataReadsOf`). Anything else keeps the refusal it had.
 import { describe, it, expect } from 'vitest'
-import { gateTree, stampFormulaDataReads } from './applyPatch'
+import { applyPatch, gateTree, stampFormulaDataReads } from './applyPatch'
 import { FORMULA_DATA_READS } from '../../engine/ast/parse.js'
 
 const S = (name) => ({ type: 'series', name })
@@ -49,5 +49,48 @@ describe('the vouch', () => {
   it('⭐ a patch that removes the last read takes the record with it (a carried record is never trusted)', () => {
     const d = stampFormulaDataReads(def({ a: S('close') }, { formulaDataReads: ['EV-FED-T0'], other: 1 }))
     expect(d.meta).toEqual({ other: 1 })
+  })
+})
+
+describe('Unit 2 — UCT\'s own breadth, regime and sentiment series', () => {
+  it('⭐ the UCT Breadth Health Score is admitted on a daily chart, in its own words, and refused on a weekly one', () => {
+    const score = DATA('UCTHS')
+    const g = gateTree(O('>', score, { type: 'num', value: 60 }), {}, 'value', { tf: 'D' })
+    expect(g.readback).toContain('UCT Breadth Health Score')
+    expect(codeOf(() => gateTree(score, {}, 'value', { tf: 'W' }))).toBe('tree:data-read')
+  })
+  it('⭐ a six-letter UCT symbol (`UCTA50`) passes the gate, though no plain ticker of that shape would', () => {
+    expect(codeOf(() => gateTree(DATA('UCTA50'), {}, 'value', { tf: 'D' }))).toBe(null)
+    expect(codeOf(() => gateTree({ type: 'sym', value: 'ABCD50', args: [S('close')] }, {}, 'value', { tf: 'D' }))).toBe('tree:symbol-spelling')
+  })
+})
+
+describe('Units 3-4 — the Market Indicators library (COT, Cboe volatility, sentiment)', () => {
+  it('⭐ a COT series is admitted on daily and weekly charts and read back in its words; a colon in its id is sayable', () => {
+    const cot = DATA('COT:ES:COMM')
+    for (const tf of ['D', 'W']) expect(codeOf(() => gateTree(cot, {}, 'value', { tf }))).toBe(null)
+    expect(gateTree(cot, {}, 'value', { tf: 'D' }).readback).toContain('Commitments of Traders')
+    expect(codeOf(() => gateTree(cot, {}, 'value', { tf: '60' }))).toBe('tree:data-read')
+  })
+})
+
+describe('G5 — a data read states what it assumes about time', () => {
+  it('⭐ the applied patch carries one engine note per data read, in its words, with the point-in-time rule', () => {
+    const tree = { type: 'sym', value: 'COT:ES:COMM', args: [{ type: 'series', name: 'close' }] }
+    const env = { contract: 'uct.authoring.patch/1', baseRevision: 0, assumptions: [],
+      ops: [{ op: 'create', name: 'COT', placement: 'pane', outputs: [{ key: 'cot', label: 'COT', tree }] }] }
+    const r = applyPatch(null, env, { gateCtx: { tf: 'D', symbol: 'SPY' } })
+    expect(r.status, JSON.stringify(r.errors)).toBe('applied')
+    const notes = r.assumptions.filter((a) => a.source === 'engine' && /from the day it was public/.test(a.text))
+    expect(notes).toHaveLength(1)
+    expect(notes[0]).toMatchObject({ output: 'cot' })
+    expect(notes[0].text).toContain('Commitments of Traders')
+  })
+  it('a patch with no data read says nothing about data', () => {
+    const tree = { type: 'series', name: 'close' }
+    const env = { contract: 'uct.authoring.patch/1', baseRevision: 0, assumptions: [],
+      ops: [{ op: 'create', name: 'c', placement: 'pane', outputs: [{ key: 'c', label: 'c', tree }] }] }
+    const r = applyPatch(null, env, { gateCtx: { tf: 'D', symbol: 'SPY' } })
+    expect(r.assumptions.some((a) => /day it was public/.test(a.text || ''))).toBe(false)
   })
 })
