@@ -392,10 +392,10 @@ export function deriveFrom(src, name, sig, fn) {
 // array it reads), newest first, and reuses each point it would build again exactly (chartDerived `pickPrior`). Held
 // WEAKLY: an array no chart and no cache keeps is collected as before; this list keeps nothing alive.
 export const LINEAGE_KEPT = 8
-const _lineage = new Map()   // `${name}${lineage}` -> weak handles, oldest first
+const _lineage = new Map()   // `${name}\u0001${lineage}` -> weak handles, oldest first
 /** The arrays derived last under (`name`, `lineage`) still alive, newest first. */
 export function priorDerived(name, lineage) {
-  const l = _lineage.get(`${name}${lineage}`)
+  const l = _lineage.get(`${name}\u0001${lineage}`)
   if (!l) return []
   const out = []
   for (let i = l.length - 1; i >= 0; i--) { const v = l[i].deref(); if (v) out.push(v) }
@@ -404,7 +404,7 @@ export function priorDerived(name, lineage) {
 /** `out` was derived under (`name`, `lineage`): the next array asking that recipe may reuse its points. */
 export function noteDerived(name, lineage, out) {
   if (!Array.isArray(out) || !out.length) return
-  const k = `${name}${lineage}`
+  const k = `${name}\u0001${lineage}`
   let l = _lineage.get(k)
   if (!l) {
     l = []
