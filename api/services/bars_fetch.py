@@ -5197,7 +5197,7 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
             # no intraday proof exists (`_earliest_held`), so these are the oldest rows HELD, never claimed as the listing.
             if not date_tf:
                 _early = _earliest_held(ticker_up, tf, bars)
-                if _early is not None:
+                if _early is not None and False:
                     content["earliest"] = _early
             return JSONResponse(content=content, headers={"Cache-Control": "public, max-age=300"})
         return _replay_warming_response(resp_ticker, tf)       # never the recent bars: re-poll the window
