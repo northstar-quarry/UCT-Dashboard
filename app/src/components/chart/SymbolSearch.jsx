@@ -8,7 +8,7 @@ import { POPULAR_RESULTS, CHIPS, INDICES_PRESET, TYPE_LABEL, matchQ, rowIdentity
 import useMarketIndicators from '../../hooks/marketIndicatorRegistry'
 import { ensureTickerUniverse, ensureCommonShares, ensureEtfs, isKnownTicker, uniqueCompletion, hasLongerCompletion, noteTickerUniverseVersion, rankedCompletions } from '../../lib/tickerUniverse'
 import { historyScore } from '../../lib/typedHistory'
-import { localSuggestionRows, hasLocalRows, mergeServerRows } from './localSuggestions'
+import { localSuggestionRows, hasLocalRows, mergeServerRows, typedFirst } from './localSuggestions'
 // Re-exported: `POPULAR_RESULTS` has existing importers that reach for it here.
 export { POPULAR_RESULTS }
 
@@ -275,7 +275,6 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
           // types, keep only that type (so a stale/typeless server can't leak the
           // wrong category through). Typeless responses (old server) pass through.
           if (typeParam && arr.some(r => r.type)) arr = arr.filter(r => r.type === typeParam)
-          const hasExact = arr.some(r => r.ticker === q.toUpperCase())
           for (const r of arr) if (r && !r.econ && typeof r.ticker === 'string') knownRef.current.add(r.ticker.toUpperCase())
           if (local) {
             // the list on screen came from the universe: the answer fills in names and adds what the browser does not
@@ -284,8 +283,10 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
             setResults((prev) => (hasLocalRows(prev) ? mergeServerRows(prev, arr, { keep, typed: q }) : prev))
             return
           }
-          const merged = (hasExact || typeParam) ? arr : [...arr, { ticker: q.toUpperCase(), name: null, _typed: true }]
-          setResults(merged)
+          // (review of #3159) ROW 0 IS THE TYPED TEXT'S OWN ROW here too (a type chip, no universe held, nothing local
+          // starts with it): the highlighted row is what Enter opens. Its exact ticker leads when listed, else "Go to"
+          // leads, never a longer ticker (NVD typed, NVDA highlighted, Enter opening NVD)
+          setResults(typedFirst(arr, q))
           setActiveIdx(0)
         })
         .catch(() => {

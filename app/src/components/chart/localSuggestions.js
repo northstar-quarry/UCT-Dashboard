@@ -74,3 +74,17 @@ export function mergeServerRows(current, serverRows, { keep = 0, typed = '' } = 
   }
   return out
 }
+
+/**
+ * (review of #3159) A server answer for text the universe did not answer: the typed text's own row first (its exact
+ * ticker moved to the top when listed, else the "Go to {text}" row), then the answer in its order. Row 0 is what Enter
+ * opens, on every path.
+ */
+export function typedFirst(serverRows, typed) {
+  const up = String(typed || '').trim().toUpperCase()
+  const arr = (Array.isArray(serverRows) ? serverRows : []).filter((r) => r && typeof r.ticker === 'string')
+  if (!up) return arr
+  const i = arr.findIndex((r) => keyOf(r) === up)
+  if (i >= 0) return [arr[i], ...arr.slice(0, i), ...arr.slice(i + 1)]
+  return [{ ticker: up, name: null, _typed: true }, ...arr]
+}

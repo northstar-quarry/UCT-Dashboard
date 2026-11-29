@@ -1,7 +1,7 @@
 // localSuggestions.js: the rows the universe gives at the keystroke, and the server answer merged without moving an
 // arrowed row or taking a row off the screen; the typed text's own row (Go to / its exact ticker) is row 0.
 import { test, expect, beforeEach } from 'vitest'
-import { localSuggestionRows, mergeServerRows, hasLocalRows } from './localSuggestions'
+import { localSuggestionRows, mergeServerRows, hasLocalRows, typedFirst } from './localSuggestions'
 import { ensureTickerUniverse, ensureEtfs, __resetTickerUniverseForTests } from '../../lib/tickerUniverse'
 
 const hold = async (symbols, pop) => {
@@ -86,4 +86,10 @@ test('merge: an empty or failed-shape answer changes nothing on screen', () => {
   const cur = [{ ticker: 'NVD', name: null, _typed: true }, { ticker: 'NVDA', name: null, _local: true }]
   expect(tickers(mergeServerRows(cur, [], { typed: 'NVD' }))).toEqual(['>NVD', 'NVDA'])
   expect(tickers(mergeServerRows(cur, null, { typed: 'NVD' }))).toEqual(['>NVD', 'NVDA'])
+})
+
+test("the non-local path: the typed text own row first (its exact ticker moved up, else Go to), then the answer", () => {
+  expect(tickers(typedFirst([{ ticker: 'NVDA' }, { ticker: 'NVDL' }], 'nvd'))).toEqual(['>NVD', 'NVDA', 'NVDL'])
+  expect(tickers(typedFirst([{ ticker: 'GLDD' }, { ticker: 'GLD' }, { ticker: 'GLDM' }], 'gld'))).toEqual(['GLD', 'GLDD', 'GLDM'])
+  expect(tickers(typedFirst([], 'zzq'))).toEqual(['>ZZQ'])
 })

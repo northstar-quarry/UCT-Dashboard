@@ -111,6 +111,22 @@ test('CONTROL: a type chip (Stocks) keeps the server-only list: the instant "Go 
   expect(rows()).toEqual(['>NV'])
 })
 
+// (review of #3159) highlight == Enter on the server-only path too: a type chip's answer for NVD (no NVD ticker) keeps
+// "Go to NVD" highlighted, never NVDA
+test('a type chip: the answer lands under "Go to NVD" (highlighted), and Enter opens NVD', async () => {
+  const onSymbolChange = vi.fn()
+  await open({ onSymbolChange })
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Stocks' }))
+  fireEvent.change(input(), { target: { value: 'nvd' } })
+  await flush(150)
+  searches[0].answer([{ ticker: 'NVDA', name: 'NVIDIA', type: 'stock' }])
+  await flush(0)
+  expect(rows()).toEqual(['>NVD', 'NVDA'])
+  expect(active()).toBe('Go to NVD')
+  fireEvent.keyDown(input(), { key: 'Enter' })
+  expect(onSymbolChange).toHaveBeenCalledWith('NVD')
+})
+
 test('CONTROL: a search that does not warm the typed symbol (no universe) keeps the instant row until the answer', async () => {
   render(<SymbolSearch sym="AAPL" onSymbolChange={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: /AAPL — click to search/i }))

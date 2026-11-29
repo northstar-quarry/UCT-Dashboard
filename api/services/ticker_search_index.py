@@ -483,9 +483,13 @@ def etfs() -> dict:
     the index holds no rows."""
     with _LOCK:
         rows = list(_INDEX)
-        at = _BUILT_AT
+        v, at = _SNAP_V, _BUILT_AT
+    # (review of #3159) the common shares' gate: an index from an older snapshot layout, or one with no ETF rows, answers
+    # NOT ready (never cached): a ready-but-empty list sent public for an hour would keep every browser's ETF text cold
+    if v < SNAPSHOT_V or not rows:
+        return {"ready": False, "built_at": at or None, "count": 0, "rows": []}
     out = sorted([r["sym"], r.get("exch") or ""] for r in rows if r.get("type") == "etf" and r.get("sym"))
-    return {"ready": bool(rows), "built_at": at or None, "count": len(out), "rows": out}
+    return {"ready": bool(out), "built_at": at or None, "count": len(out), "rows": out}
 
 
 def common_stocks() -> dict:

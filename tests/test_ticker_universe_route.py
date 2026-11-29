@@ -144,6 +144,7 @@ def test_etfs_are_the_index_rows_typed_etf_sorted_and_not_cached_until_ready(mon
             for s, t, e in (("SLV", "etf", "NYSE Arca"), ("GLDD", "stock", "NASDAQ"), ("GLD", "etf", "NYSE Arca"), ("SPX", "index", ""))]
     monkeypatch.setattr(tsi, "_INDEX", rows)
     monkeypatch.setattr(tsi, "_BUILT_AT", 7.0)
+    monkeypatch.setattr(tsi, "_SNAP_V", tsi.SNAPSHOT_V)
     monkeypatch.setattr(tsi, "_ETF_CACHE", {"key": None, "body": None, "ready": False})
     r = _client().get("/api/ticker-universe/etfs")
     assert r.json() == {"ready": True, "built_at": 7.0, "count": 2, "rows": [["GLD", "NYSE Arca"], ["SLV", "NYSE Arca"]]}, r.json()
@@ -152,3 +153,10 @@ def test_etfs_are_the_index_rows_typed_etf_sorted_and_not_cached_until_ready(mon
     monkeypatch.setattr(tsi, "_ETF_CACHE", {"key": None, "body": None, "ready": False})
     r = _client().get("/api/ticker-universe/etfs")
     assert r.json()["ready"] is False and r.headers["cache-control"] == "no-store", "an empty index answer was made cacheable"
+    # (review of #3159) an older snapshot layout, and an index holding no ETF row, are NOT ready (never cached)
+    for snap, idx in ((1, rows), (tsi.SNAPSHOT_V, [r for r in rows if r["type"] != "etf"])):
+        monkeypatch.setattr(tsi, "_SNAP_V", snap)
+        monkeypatch.setattr(tsi, "_INDEX", idx)
+        monkeypatch.setattr(tsi, "_ETF_CACHE", {"key": None, "body": None, "ready": False})
+        r = _client().get("/api/ticker-universe/etfs")
+        assert r.json()["ready"] is False and r.json()["count"] == 0 and r.headers["cache-control"] == "no-store", (snap, r.json())
