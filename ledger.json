@@ -16252,6 +16252,36 @@
     "SEAT",
     "QMCO"
    ]
+  },
+  {
+   "id": "cloud/46232349685-1/COV-def-dd-arrows",
+   "at": "2026-11-29T06:11:27+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PPCB",
+    "TCGX",
+    "TURB",
+    "ELBM",
+    "MBAI",
+    "OACC",
+    "FRAF",
+    "QUIK",
+    "REPL",
+    "JLHL",
+    "ZCMD",
+    "EDTK",
+    "IMMR"
+   ]
+  },
+  {
+   "id": "cloud/46232349685-1/COV-def-tabs",
+   "at": "2026-11-29T06:11:27+00:00",
+   "source": "cloud",
+   "tickers": [
+    "EDRY",
+    "PED",
+    "FUNC"
+   ]
   }
  ]
 }
