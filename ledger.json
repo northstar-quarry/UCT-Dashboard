@@ -16602,6 +16602,36 @@
     "DAIC",
     "AVEX"
    ]
+  },
+  {
+   "id": "cloud/46235598314-1/COV-def-dd-arrows",
+   "at": "2026-11-29T06:55:35+00:00",
+   "source": "cloud",
+   "tickers": [
+    "LFVN",
+    "LOVE",
+    "ONCO",
+    "BLNK",
+    "EMP",
+    "GAING",
+    "ONEG",
+    "HPAI",
+    "HIND",
+    "RFIL",
+    "PETS",
+    "HOST",
+    "DOYU"
+   ]
+  },
+  {
+   "id": "cloud/46235598314-1/COV-def-tabs",
+   "at": "2026-11-29T06:55:35+00:00",
+   "source": "cloud",
+   "tickers": [
+    "UONEK",
+    "LZMH",
+    "IMPP"
+   ]
   }
  ]
 }
