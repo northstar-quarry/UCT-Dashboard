@@ -31,7 +31,7 @@ const ema = (n) => ({ defId: 'movingAverage', inputs: [{ key: 'period', value: n
 const TOP = () => [[{ id: 'c', type: 'chart', x: 0, y: 0, w: 24, h: 10, color: 'N', opts: { settings: bareSettings() } }], { 'N:c': 'SPY' }]
 // the transcript with its clock times taken out (two runs differ only by the minute)
 const plain = (t) => String(t).replace(/\d{1,2}:\d{2}\s?[AP]M/g, '')
-const DROP = process.env.M1_DROP || 'make the qqq chart weekly, then add rsi, and tell me what you think of the setup'
+const DROP = 'make the qqq chart weekly, then add rsi, and tell me what you think of the setup'
 const recordKinds = () => p.st.calls.filter(c => c[1] === '/api/agent/record').map(c => c[2]?.outcomeData?.kind)
 
 // ── the classes, each a function of the mounted panel → the transcript ──

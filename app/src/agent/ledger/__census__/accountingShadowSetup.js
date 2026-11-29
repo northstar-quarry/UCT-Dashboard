@@ -12,7 +12,7 @@ import crypto from 'node:crypto'
 import { ledgerCensus } from '../ledger'
 import { accountingSide } from '../accountingRun'
 
-const out = process.env.UCT_TEST_ACCOUNTING_OUT || ''
+const out = globalThis.process?.env?.UCT_TEST_ACCOUNTING_OUT || ''
 const acc = { tests: 0, rows: 0, multiStep: 0, shown: 0, templates: {}, notActedOn: 0, notActedOnRows: 0, dependencyWould: 0, remainderRows: 0, remainderSpans: 0, s2Violations: 0, finals: {}, samples: [] }
 
 afterEach((ctx) => {

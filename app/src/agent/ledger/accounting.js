@@ -193,7 +193,7 @@ export function accountingBlock(row, text = undefined) {
 
 // ── THE REMAINDER (design §1.4 part (c); S3: report-only, frozen filler, never gates) ──
 const FILLER = new Set(FILLER_WORDS)
-const WORD = /[\p{L}\p{N}][\p{L}\p{N}'’$%.\-]*/gu
+const WORD = /[\p{L}\p{N}][\p{L}\p{N}'’$%.-]*/gu
 const overlaps = (a, b) => a.start < b.end && b.start < a.end
 function mergeSpans(spans) {
   const xs = spans.filter(s => s && s.end > s.start).map(s => ({ start: s.start, end: s.end })).sort((a, b) => a.start - b.start)
@@ -214,7 +214,7 @@ export function remainderOf(row, text = undefined) {
   const runs = []
   let run = null
   for (const m of msg.matchAll(WORD)) {
-    const w = { start: m.index, end: m.index + m[0].replace(/[.\-]+$/, '').length, word: m[0].replace(/[.\-'’]+$/, '').toLowerCase() }
+    const w = { start: m.index, end: m.index + m[0].replace(/[.-]+$/, '').length, word: m[0].replace(/[.'’-]+$/, '').toLowerCase() }
     if (spans.some(sp => overlaps(w, sp))) { if (run) { runs.push(run); run = null }; continue }
     if (!run) run = [w]
     else run.push(w)
