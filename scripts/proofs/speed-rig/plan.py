@@ -148,6 +148,14 @@ POOLS = ("all", "cap")
 #: is recorded in the ledger as used (the rig read its listing day; never cold-claimed again).
 DATE_EXTRA_X = 2
 
+#: (the lead, 2026-11-29: the pool ran dry, 5,800 of 5,742 names used in ~1.5 days) FRESH NAMES ONLY WHERE COLDNESS IS
+#: MEASURED. A WARM interaction (every ACT- pass except the opens: pan, wheel, hover, ext, range, resize, search, ...)
+#: acts on a chart already loaded, so its names come from the cap universe with reuse, used names FIRST, never-used ones
+#: only when no used name is left; each is recorded and graded 'reused'. Cold passes (every COV- pass, ACT-open*, the
+#: dated ones) keep the never-used-first rule and the reuse window.
+def is_warm(p: dict) -> bool:
+    return str(p.get("kind", "")).startswith("act") and not str(p.get("name", "")).startswith("ACT-open")
+
 
 def allocate(sel: list[dict], led: dict, sweep: str, reuse_after_days=REUSE_AFTER_DAYS, pool_sel: str = "all") -> tuple[dict, dict]:
     """(tickers per pass, the ledger with this sweep's runs appended). Seeded by the sweep id, so a re-plan of the
@@ -165,6 +173,8 @@ def allocate(sel: list[dict], led: dict, sweep: str, reuse_after_days=REUSE_AFTE
     never = [t for t in pool if t not in ever]
     again = [t for t in pool if t in ever and t not in recent]
     extra_n = lambda p: (p["list"] + p["typed"]) * DATE_EXTRA_X if p.get("kind") == "date" else 0  # noqa: E731
+    warm_sel = [p for p in sel if is_warm(p)]
+    sel = [p for p in sel if not is_warm(p)]
     need = sum(p["list"] + p["typed"] + extra_n(p) for p in sel)
     if len(never) + len(again) < need:
         raise SystemExit(f"REFUSED: {len(never)} never-used and {len(again)} reusable (last used over {reuse_after_days} days ago) tickers "
@@ -186,6 +196,28 @@ def allocate(sel: list[dict], led: dict, sweep: str, reuse_after_days=REUSE_AFTE
         # (2026-11-28, the wide pool) the names from outside the cap universe (ledger `pool.wide`): graded apart too
         wide = [t for t in allp if t in wide_pool]
         picks[p["name"]] = {"list": lst, "typed": typed, "reused": reused, **({"wide": wide} if wide else {}), **({"dateExtra": spare} if spare else {})}
+        run = {"id": f"cloud/{sweep}/{p['name']}", "at": at, "source": "cloud", "tickers": allp}
+        if reused:
+            run["reused"] = reused
+        led.setdefault("runs", []).append(run)
+    # the warm passes: cap names not taken by this sweep's cold passes, USED first (shuffled), never-used last
+    taken = set(free[:k])
+    cap = [t for t in pool if t not in wide_pool] if pool_sel != "cap" else pool
+    used_cap = [t for t in cap if t in ever and t not in taken]
+    fresh_cap = [t for t in cap if t not in ever and t not in taken]
+    rnd.shuffle(used_cap)
+    rnd.shuffle(fresh_cap)
+    wfree = used_cap + fresh_cap
+    wneed = sum(p["list"] + p["typed"] for p in warm_sel)
+    if len(wfree) < wneed:
+        raise SystemExit(f"REFUSED: {len(wfree)} cap names left for {wneed} warm-interaction names")
+    wk = 0
+    for p in warm_sel:
+        lst, typed = wfree[wk:wk + p["list"]], wfree[wk + p["list"]:wk + p["list"] + p["typed"]]
+        wk += p["list"] + p["typed"]
+        allp = lst + typed
+        reused = [t for t in allp if t in ever]
+        picks[p["name"]] = {"list": lst, "typed": typed, "reused": reused, "warm": True}
         run = {"id": f"cloud/{sweep}/{p['name']}", "at": at, "source": "cloud", "tickers": allp}
         if reused:
             run["reused"] = reused
@@ -490,6 +522,26 @@ def self_check() -> None:
     assert reusedd and nums(reusedd) <= set(range(0, 300)) and reusedd == {t for t in alld if int(t[1:]) < 400}, "a 3-day-old name was not reused, or went untagged"
     assert not nums(alld) & set(range(300, 400)), "a name used 1 day ago was handed out inside the 2-day window"
     A.reuse_after_days = None
+    # (2026-11-29) WARM INTERACTIONS REUSE, COLD PASSES STAY FRESH: on a pool whose never-used names are nearly gone, a warm
+    # ACT pass is planned from used cap names (graded 'reused'), takes no never-used name while a used one is left, and
+    # never refuses; a cold pass (COV- or ACT-open) still gets the never-used names and still refuses when they run out
+    ledw2 = L.empty()
+    ledw2["pool"]["tickers"] = [f"W{i:03d}" for i in range(300)]
+    ledw2["runs"] = [{"id": "spent", "at": L.now(), "tickers": [f"W{i:03d}" for i in range(290)]}]
+    warm = [{"name": "ACT-pan-D", "kind": "act", "list": 13, "typed": 0}, {"name": "ACT-hover-D", "kind": "act", "list": 13, "typed": 0}]
+    cold = [{"name": "COV-x", "kind": "arrows", "list": 10, "typed": 0}]
+    pk, _ = allocate(warm + cold, json.loads(json.dumps(ledw2)), "wr1", 2.0)
+    fresh = {f"W{i:03d}" for i in range(290, 300)}
+    assert set(pk["COV-x"]["list"]) == fresh, "the cold pass did not get the never-used names"
+    wn = pk["ACT-pan-D"]["list"] + pk["ACT-hover-D"]["list"]
+    assert len(wn) == 26 and not set(wn) & fresh and set(wn) == set(pk["ACT-pan-D"]["reused"] + pk["ACT-hover-D"]["reused"]), "a warm pass took a fresh name or went untagged"
+    assert not set(wn) & set(pk["COV-x"]["list"]) and len(set(wn)) == 26, "a name was shared inside the sweep"
+    try:
+        allocate([{"name": "ACT-open-m1", "kind": "act", "list": 13, "typed": 0}], json.loads(json.dumps(ledw2)), "wr2", 2.0)
+        raise AssertionError("a cold open on a spent pool was planned")
+    except SystemExit as e:
+        assert "REFUSED" in str(e)
+    assert is_warm({"name": "ACT-ext-5", "kind": "act"}) and not is_warm({"name": "ACT-openalloc-m1", "kind": "act"}) and not is_warm({"name": "COV-a", "kind": "arrows"})
     # (2026-11-28) a sweep on another account: its lanes sign in from that slot on, the same lanes otherwise
     lb = lanes([{"name": f"p{i}", "kind": "arrows"} for i in range(5)], "browser", 2, 2, 3)
     assert sorted({ln["slot"] for ln in lb}) == [3, 4] and len(lb) == 4, lb
