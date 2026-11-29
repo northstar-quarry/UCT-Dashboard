@@ -20788,6 +20788,41 @@
     "DXC",
     "UMC"
    ]
+  },
+  {
+   "id": "cloud/46325511210-1/ACT-reopen-shift-m1",
+   "at": "2026-11-29T23:57:19+00:00",
+   "source": "cloud",
+   "tickers": [
+    "VITL",
+    "AAT",
+    "TLX",
+    "XYZ",
+    "VZ",
+    "CHH",
+    "ELPC",
+    "IE",
+    "PB",
+    "TSM",
+    "RRC",
+    "AAOI",
+    "ODFL"
+   ],
+   "reused": [
+    "VITL",
+    "AAT",
+    "TLX",
+    "XYZ",
+    "VZ",
+    "CHH",
+    "ELPC",
+    "IE",
+    "PB",
+    "TSM",
+    "RRC",
+    "AAOI",
+    "ODFL"
+   ]
   }
  ]
 }
