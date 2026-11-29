@@ -17,9 +17,10 @@
 // ⛔ NO NETWORK (M1-D10): kind.read / kind.list / kind.landed / kind.verifyBorn are synchronous reads of the host's state.
 //   widgetInSync is never called here.
 // ⛔ OFF: never reached — ledgerFor() is NOOP, commitHooks() gives commitPlan nothing, verify() is never called (AUDIT P1).
-// ⛔ SHADOW (S9): the re-read is SYNCHRONOUS at the end of the row (after the save wait), verify() returns null — no
-//   await, no tick, no timer before the lock opens; the result is written on the row only (annotate / assign), nothing
-//   the member sees changes. ON (unreachable until the flag accepts it): one afterRender frame first, then the same.
+// ⛔ SHADOW (S9): the re-read is SYNCHRONOUS at the end of the row (after the save wait) and verify() returns a plain array:
+//   the ledger records it on the steps (step.verify) and gives the hook site null — no await, no tick, no timer before the
+//   lock opens. No outcome changes and nothing the member sees changes. ON (unreachable until the flag accepts it): one
+//   afterRender frame first; a mismatch then moves its step to refused/verify-mismatch (assign).
 // Content-free: every fact that reaches the row is an enum, a boolean or a step id (annotate's own rules); aspect VALUES
 // stay inside this module for the length of one row and are dropped at verify.
 
@@ -225,15 +226,18 @@ export function templateOf(v) {
   return null
 }
 
-function apply(row, vs) {
+// ON only (AUDIT rev 3: applying a verification to what the row SAYS is enforcement): a mismatch moves its step to
+// refused/verify-mismatch. In shadow the verifications are only RECORDED on the steps (the ledger annotates what verify returns).
+function enforce(row, vs) {
+  if (row?.mode !== 'on') return
   const led = L()
-  for (const v of vs) {
-    if (typeof led.annotate === 'function') led.annotate(v.step, { verify: v })
-    if (isMismatch(v)) led.assign(v.step, 'verify-mismatch')
-  }
+  for (const v of vs) if (isMismatch(v)) led.assign(v.step, 'verify-mismatch')
 }
 
-/** The registered verify(row, host): shadow → synchronous, returns null (no tick); on → after one frame. */
+/**
+ * The registered verify(row, host) → Verification[]. Shadow: synchronous, a plain array (the ledger records it on the steps
+ * and returns null to the hook site: no tick before the lock opens, AUDIT P1). On: a Promise, after one afterRender frame.
+ */
 function verify(row, host) {
   if (!row?.id) return null
   const b = buffers.get(row.id)
@@ -241,27 +245,25 @@ function verify(row, host) {
   const landings = b?.landings || []
   const run = () => {
     const vs = verifyRow(row.mode === 'on' ? (peekRow() || row) : row, host, landings)
-    apply(row, vs)
+    enforce(row, vs)
     count(row, vs, landings)
     lastRun = { row: row.id, vs: vs.map(v => ({ ...v })), landings: landings.map(l => ({ kind: l.kind, checked: !!READERS[l.kind] && !!l.effect, aspects: Object.keys(l.effect || {}), strays: l.strays })) }
     turnMark('verify:end')
     return vs
   }
   if (row.mode === 'on') return afterRender().then(run)
-  run()
-  return null
+  return run()
 }
 
-// a late save / chart fault after the row closed (ledger.late forwards it once rev 3+ wires ext.verifier.late)
+// a late save / chart fault after the row closed (ledger.late forwards it; what this returns is recorded on that row)
 function late(row, event) {
-  const led = L()
-  if (!row || typeof led.annotate !== 'function') return
-  for (const s of row.steps || []) {
+  const out = []
+  for (const s of row?.steps || []) {
     if (!s.verify) continue
-    const saved = event?.kind === 'save-late' ? (event.ok ? 'yes' : 'no') : s.verify.saved
-    const v = { ...s.verify, saved, late: event?.kind === 'save-late' ? 'save' : 'fault', ...(event?.kind === 'save-late' ? {} : { inPlace: false }) }
-    led.annotate(s.id, { verify: v })
+    const save = event?.kind === 'save-late'
+    out.push({ step: s.id, ...s.verify, saved: save ? (event.ok ? 'yes' : 'no') : s.verify.saved, late: save ? 'save' : 'fault', ...(save ? {} : { inPlace: false }) })
   }
+  return out
 }
 
 export const VERIFIER = Object.freeze({ commitHooks: hooksFor, verify, late })
@@ -272,4 +274,5 @@ export const _verifyBuffers = () => buffers
 export const _lastVerify = () => lastRun
 export const _resetVerify = () => { buffers.clear(); lastRun = null }
 /** The content-free verification census (the shadow report; ledger/verifyShadow.setup.js). */
-export const verifyCensus = () => JSON.parse(JSON.stringify(census))
+export const verifyCensus = () => ({ rows: census.rows, steps: census.steps, byTemplate: { ...census.byTemplate }, landings: { ...census.landings },
+  mismatch: { ...census.mismatch }, unattributedLandings: census.unattributedLandings })

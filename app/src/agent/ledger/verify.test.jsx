@@ -197,16 +197,46 @@ describe('AUDIT P1 and flag OFF', () => {
     expect(ledgerCensus().rows).toEqual([])
   }, 30000)
 
-  it('SHADOW: verify returns null synchronously — the H24/H3 sites never await (no tick before the lock opens)', async () => {
+  it('SHADOW: the verifier answers a plain array, the ledger records it and gives the hook site null (no tick: P1)', async () => {
     const m = mountCase('M1V_ONE', { kinds: kindsFor({}) })
     let got = 'unset'
     const v0 = VERIFIER.verify
     registerVerifier({ ...VERIFIER, verify: (row, host) => { got = v0(row, host); return got } })
     await m.say('weekly')
     await m.p.idle()
-    expect(got).toBe(null)
-    expect(vsNow().length).toBe(1)
+    expect(Array.isArray(got) && typeof got.then).toBe('undefined')
+    expect(lastRow().steps[0].verify).toEqual({ checked: true, inPlace: true, onTarget: true, saved: 'yes' })
+    // the ledger level: an open shadow row, a registered verifier → L().verify() is null, synchronously (H3 / H24 never await)
+    _resetLedger()
+    const L = ledgerFor(null)
+    L.open('send', 'x')
+    expect(ledgerFor(null).verify({ charts: { list: () => [], read: () => null } })).toBe(null)
+    ledgerFor(null).close()
   }, 30000)
+
+  it('SHADOW records, never enforces: a mismatch leaves the outcome as master said it (refused/verify-mismatch is `on`)', async () => {
+    const m = mountCase('M1V_ONE', { kinds: kindsFor({}) })
+    m.p.st.persist = async () => { m.h.charts.commit('c1', { tf: 'D' }); return { ok: true } }
+    await m.say('weekly')
+    await m.p.idle()
+    const s = lastRow().steps[0]
+    expect(s.verify).toMatchObject({ checked: true, inPlace: false })
+    expect(s.outcome).toMatchObject({ outcome: 'done', cause: 'applied' })
+  }, 30000)
+
+  it('ON (unit; the flag cannot reach it yet): verify is a Promise after one frame, resolving to the same verifications', async () => {
+    const row = { id: 'r-on', mode: 'on', steps: [{ id: 's1', outcome: { outcome: 'done', cause: 'applied', kinds: ['applied'] } }] }
+    const got = VERIFIER.verify(row, {})
+    expect(typeof got?.then).toBe('function')
+    expect(await got).toEqual([{ step: 's1', checked: true, inPlace: false, onTarget: true, saved: 'yes', noLanding: true }])
+  })
+
+  it('late events: a late save settles saved; a late fault takes in-place back (returned for the ledger to record)', () => {
+    const row = { steps: [{ id: 's1', verify: { checked: true, inPlace: true, onTarget: true, saved: 'unknown' } }, { id: 's2' }] }
+    expect(VERIFIER.late(row, { kind: 'save-late', ok: false })).toEqual([{ step: 's1', checked: true, inPlace: true, onTarget: true, saved: 'no', late: 'save' }])
+    expect(VERIFIER.late(row, { kind: 'save-late', ok: true })[0]).toMatchObject({ saved: 'yes', late: 'save' })
+    expect(VERIFIER.late(row, undefined)[0]).toMatchObject({ inPlace: false, late: 'fault' })
+  })
 
   for (const mode of ['off', 'shadow']) {
     it(`${mode}: a second send in the SAME tick is refused exactly as master (one turn, one member line)`, async () => {

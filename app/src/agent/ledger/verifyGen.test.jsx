@@ -7,8 +7,8 @@
 //                          late    — a late writer puts the board back after the commit, as the outcome is recorded
 //                          unsaved — the save fails
 //                          stray   — the host's writer also writes the other chart (a misrouted commit)
-// ⛔ A fault row is NEVER reported as done-and-verified: every step is either not done, or its verification says
-//   mismatch / NOT saved (and, once the ledger maps it, its outcome is refused/verify-mismatch).
+// ⛔ A fault row is NEVER reported as done-and-verified: every step is either not done, or its verification (recorded on the
+//   row as step.verify) says mismatch / NOT saved. In shadow the outcome itself is not changed (that is `on`).
 import { it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { cleanup } from '@testing-library/react'
 import { registerCatalog, kindsFor } from '../qa/capabilityRegression/testing/registry'
@@ -16,7 +16,6 @@ import { pinClock } from '../qa/capabilityRegression/testing/clock'
 import { mountCase, BOARDS } from '../qa/capabilityRegression/testing/harness'
 import { _setLedgerTestMode } from './flag'
 import { ledgerCensus, _resetLedger } from './ledger'
-import { ACCOUNTING_KINDS } from './outcomes'
 import { _lastVerify, _resetVerify, isMismatch, templateOf } from './verify'
 
 pinClock()
@@ -81,6 +80,7 @@ for (const c of cases) {
       for (const s of done) {
         expect(verified(byStep.get(s.id)), `step ${s.id} verified`).toBe(true)
         expect(templateOf(byStep.get(s.id))).toBe(null)
+        expect(s.verify).toMatchObject({ checked: true, inPlace: true, onTarget: true })
       }
       return
     }
@@ -96,8 +96,8 @@ for (const c of cases) {
       else expect(isMismatch(v), `step ${s.id} is a mismatch (${c.variant})`).toBe(true)
       if (c.variant === 'stray') expect(v.onTarget).toBe(false)
       expect(templateOf(v)).not.toBe(null)
-      // once the ledger maps the reserved kind (PR1 rev 3), a mismatch is refused/verify-mismatch on the row itself
-      if (isMismatch(v) && ACCOUNTING_KINDS.includes('verify-mismatch')) expect(s.outcome).toMatchObject({ outcome: 'refused', cause: 'verify-mismatch' })
+      // the row RECORDS it (step.verify, content-free); in shadow the outcome stays master's (AUDIT rev 3: enforcing is `on`)
+      expect(s.verify).toMatchObject({ checked: v.checked, inPlace: v.inPlace, onTarget: v.onTarget, saved: v.saved })
     }
   }, 30000)
 }
