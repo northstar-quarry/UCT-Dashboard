@@ -20472,6 +20472,56 @@
     "AEBI",
     "ATRC"
    ]
+  },
+  {
+   "id": "cloud/46324152290-1/COV-def-dd-arrows",
+   "at": "2026-11-29T23:35:54+00:00",
+   "source": "cloud",
+   "tickers": [
+    "STNE",
+    "PVH",
+    "O",
+    "ADP",
+    "KBH",
+    "IOT",
+    "AVTX",
+    "MUSA",
+    "PAX",
+    "ENVA",
+    "WINA",
+    "EXP",
+    "TILE"
+   ],
+   "reused": [
+    "STNE",
+    "PVH",
+    "O",
+    "ADP",
+    "KBH",
+    "IOT",
+    "AVTX",
+    "MUSA",
+    "PAX",
+    "ENVA",
+    "WINA",
+    "EXP",
+    "TILE"
+   ]
+  },
+  {
+   "id": "cloud/46324152290-1/COV-def-tabs",
+   "at": "2026-11-29T23:35:54+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MDGL",
+    "LYV",
+    "NVTS"
+   ],
+   "reused": [
+    "MDGL",
+    "LYV",
+    "NVTS"
+   ]
   }
  ]
 }
