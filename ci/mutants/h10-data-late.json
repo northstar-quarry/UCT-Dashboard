@@ -1,0 +1,51 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "H10 data health (2026-11-29): a UCT data feed that stopped is withheld BY NAME on the chart from the day its next update was due plus slack (other-symbol:data-late), never drawn from its last value as if current; the server never carries a weekly survey or COT report past that day; a feed on schedule draws byte-identical. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "H10-1",
+   "mutant": "the deadline check is removed on the chart (a late bar is never past its due day): the stale value is drawn",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  return day !== null && day >= from",
+   "to": "  return false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/dataFreshness.test.js",
+   "expectRed": "withholds from the first late session on"
+  },
+  {
+   "id": "H10-2",
+   "mutant": "the alignment mask ignores a late bar a row was handed for (a stale server's carried value drawn as current)",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "      const missing = unreadable || (!held.has(key) && key > first) || before || late",
+   "to": "      const missing = unreadable || (!held.has(key) && key > first) || before",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/dataFreshness.test.js",
+   "expectRed": "withholds from the first late session on"
+  },
+  {
+   "id": "H10-3",
+   "mutant": "the late bars are withheld but never named per bar (a silent blank)",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  sinkPerBar(opts, DATA_LATE_CODE, dataLateMask(ast, bars, opts))",
+   "to": "  void dataLateMask",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/dataFreshness.test.js",
+   "expectRed": "names exactly those bars per bar"
+  },
+  {
+   "id": "H10-4",
+   "mutant": "the server carries a weekly observation past its deadline again (the old 12-day carry alone)",
+   "file": "api/services/market_indicators/series.py",
+   "from": "        if age > max_carry_days or (through is not None and day > through):",
+   "to": "        if age > max_carry_days:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_data_freshness.py",
+   "expectRed": "test_a_survey_that_stops_is_withheld_from_the_first_late_session"
+  },
+  {
+   "id": "H10-5",
+   "mutant": "the bars answer's freshness block never reaches the chart entry",
+   "file": "app/src/components/chart/engine/secondaryBars.js",
+   "from": "    if (f) asks.freshness = f",
+   "to": "    void f",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/dataFreshness.test.js",
+   "expectRed": "the bars answer's block crosses to the entry, end to end"
+  }
+ ]
+}
