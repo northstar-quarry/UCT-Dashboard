@@ -20144,6 +20144,76 @@
     "ABNB",
     "ETN"
    ]
+  },
+  {
+   "id": "cloud/46308953737-1/ACT-reopen-m1",
+   "at": "2026-11-29T20:52:45+00:00",
+   "source": "cloud",
+   "tickers": [
+    "IVZ",
+    "SGP",
+    "ANIP",
+    "AB",
+    "GT",
+    "AVAV",
+    "KRC",
+    "ARMP",
+    "CVS",
+    "LYG",
+    "EOLS",
+    "BY",
+    "BLDR"
+   ],
+   "reused": [
+    "IVZ",
+    "SGP",
+    "ANIP",
+    "AB",
+    "GT",
+    "AVAV",
+    "KRC",
+    "ARMP",
+    "CVS",
+    "LYG",
+    "EOLS",
+    "BY",
+    "BLDR"
+   ]
+  },
+  {
+   "id": "cloud/46308953737-1/ACT-reopen-gc-m1",
+   "at": "2026-11-29T20:52:45+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PLD",
+    "SENEA",
+    "FTS",
+    "GDS",
+    "THG",
+    "NRIX",
+    "CUK",
+    "CNXN",
+    "CRBU",
+    "STTK",
+    "VRRM",
+    "GIC",
+    "AIN"
+   ],
+   "reused": [
+    "PLD",
+    "SENEA",
+    "FTS",
+    "GDS",
+    "THG",
+    "NRIX",
+    "CUK",
+    "CNXN",
+    "CRBU",
+    "STTK",
+    "VRRM",
+    "GIC",
+    "AIN"
+   ]
   }
  ]
 }
