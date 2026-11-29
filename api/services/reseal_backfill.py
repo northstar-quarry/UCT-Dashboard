@@ -21,8 +21,9 @@ covered series ONCE from its seal to the last closed session, the settle's way:
 
 ONCE, RESUMABLE, IDEMPOTENT. Each series' outcome is kept in `reseal_backfill_state` (bars.db): `sealed` / `partial`
 (with the seal it reached), `stream-only` (nothing sealable), `failed` (the read) and `refused` (the seal op did not
-take: an older check, a floor, a delete). A run skips sealed / partial / stream-only WHILE the series' seal still
-reaches what was recorded (a seal lost after the record makes it a candidate again) and retries failed / refused.
+take: an older check, a floor, a delete). A run skips sealed / stream-only WHILE the series' seal still reaches what
+was recorded (a seal lost after the record makes it a candidate again) and retries failed / refused / partial (a
+partial series is re-read from where its seal stopped, and seals once the vendor fills the gap).
 The settle waits while a run is in progress (`bars_live_store._wait_for_reseal`); a run refuses to start during the
 settle. Vendor pacing is one token per PAGE of the read.
 
@@ -59,7 +60,9 @@ _STATE_DDL = ("CREATE TABLE IF NOT EXISTS reseal_backfill_state (sym TEXT NOT NU
               "PRIMARY KEY (sym, tf)) WITHOUT ROWID")
 #: a recorded outcome a run does not redo WHILE the series' seal still reaches the recorded `sealed_to` (a seal lost
 #: after the record, e.g. a deploy before the flush, makes it a candidate again); `failed` and `refused` are retried
-_FINAL = ("sealed", "partial", "stream-only")
+_FINAL = ("sealed", "stream-only")
+#: `partial` is NOT final (review of #3256, 2): its seal stops at the first session the vendor lacked a row of, the
+#: settle cannot advance it past that gap, and a later run re-reads from there and seals once the vendor fills it
 #: the stream-only / partial series, with the first session that holds a row the vendor lacks (status(), capped)
 _LACKING_MAX = 500
 
@@ -163,9 +166,9 @@ def plan(now: Optional[datetime] = None) -> dict:
     requests = 0
     rows_max = 0
     for _sym, tf, cur in work:
-        n = int(max(0.0, (end or cur) - cur) // step[tf]) + 1          # an upper bound: every bucket of every day
-        rows_max = max(rows_max, n)
-        requests += max(1, -(-n // _ROWS_PER_PAGE))
+        span = max(0.0, (end or cur) - cur)
+        rows_max = max(rows_max, int(span // step[tf]) + 1)              # rows held in memory: every bucket
+        requests += max(1, -(-(int(span // 60) + 1) // _ROWS_PER_PAGE))  # pages count base minutes (see _one)
     rate = _rate_per_min()
     by_tf = {}
     for _s, tf, _c in work:
@@ -186,8 +189,9 @@ def _one(sym: str, tf: str, cur: float, end: float) -> dict:
     from api.services.bar_contract import SEAL_LAG_S
     bls = _bls()
     lo, hi = int(cur), int(end)
-    step = {"1": 60, "5": 300}.get(str(tf), 300)
-    pages = max(1, -(-((hi - lo) // step + 1) // _ROWS_PER_PAGE))   # the fetch's own pages, at most
+    # the vendor's 50k page limit counts BASE MINUTES (a 5m range of N buckets reads ~5N minute aggregates), so a
+    # page holds 50k minutes whatever the multiplier (review of #3256, 3)
+    pages = max(1, -(-((hi - lo) // 60 + 1) // _ROWS_PER_PAGE))
     for _ in range(pages):                   # one token per PAGE (each page is one vendor call)
         _take()
         bls._settle_take()                   # and the settle's shared pacing, never more than the bucket allows
@@ -216,7 +220,9 @@ def _one(sym: str, tf: str, cur: float, end: float) -> dict:
         sess_lo = float(bars_fetch._session_window(first, "eth")[0])
         out["first_lacking"] = int(first.strftime("%Y%m%d"))
         out["note"] = f"{len(lacking)} stored row(s) the vendor lacks, from session {out['first_lacking']}"
-        target = min(target, sess_lo)
+        # never past the lacking row itself either: one stored before its session's 04:00 (an overnight or
+        # non-trading-date stream write) lies before `sess_lo` (review of #3256, 1)
+        target = min(target, sess_lo, float(lacking[0]))
         if target <= cur:
             out["status"] = "stream-only"
             return out
@@ -309,13 +315,31 @@ def run(now: Optional[datetime] = None, limit: Optional[int] = None) -> dict:
         _run_lock.release()
 
 
-def start(limit: Optional[int] = None) -> dict:
+#: start() refuses this close to the settle being due (a run would then hold the settle back for its whole length)
+SETTLE_GUARD_MIN = 30
+
+
+def settle_due_soon(now: Optional[datetime] = None) -> bool:
+    """A trading day whose settle falls due within SETTLE_GUARD_MIN minutes of `now` (bars_live_store's own clock:
+    the extended close + SETTLE_AFTER_CLOSE_MIN)."""
+    from api.services import bars_fetch
+    d = (now or datetime.now(_ET)).astimezone(_ET)
+    if not bars_fetch._is_trading_day_ymd(d):
+        return False
+    due = bars_fetch._ext_close_minutes(int(d.strftime("%Y%m%d"))) + _bls().SETTLE_AFTER_CLOSE_MIN
+    m = d.hour * 60 + d.minute
+    return due - SETTLE_GUARD_MIN <= m < due
+
+
+def start(limit: Optional[int] = None, now: Optional[datetime] = None) -> dict:
     """Run in the background (leader only); returns at once."""
     from api.services import bars_api_roles
     from api.services import bars_cpu_pin as _cpu_pin
     bars_api_roles.leader_only("reseal backfill")
     if _status.get("running"):
         return dict(_status, refused="already running")
+    if settle_due_soon(now):
+        return dict(_status, refused=f"the settle is due within {SETTLE_GUARD_MIN} min")
     threading.Thread(target=_cpu_pin.bg(lambda: run(limit=limit)), daemon=True, name="reseal-run").start()
     return {"started": True}
 

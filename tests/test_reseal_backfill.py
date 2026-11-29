@@ -129,7 +129,11 @@ def test_R1_a_stream_only_row_later_seals_up_to_its_session_start(rbenv):
     assert out["partial"] == 1 and _sealed(sq) == d2_start
     assert out["lacking"][0]["first_lacking_session"] == 20261111 and out["lacking"][0]["sealed_to"] == d2_start
     assert _state(sq) == {("SPY", "5"): "partial"}
-    assert rb.run(NOW)["done"] == 0                         # its seal still reaches what it recorded: not redone
+    # (review of #3256, 2) NOT final: the next run re-reads from where the seal stopped, and seals once the vendor
+    # fills the gap
+    vendor["rows"][("SPY", "5")] = [dict(b) for b in rows]
+    again = rb.run(NOW)
+    assert again["done"] == 1 and again["sealed"] == 1 and _sealed(sq) == END
 
 
 def test_a_failed_read_is_recorded_and_retried(rbenv):
@@ -291,5 +295,31 @@ def test_LOW_one_token_per_page(rbenv, monkeypatch):
     _two_days(sq, vendor)
     _seal(sq, "SPY", "5", STALE)
     out = rb.run(NOW)
-    n = int((END - STALE) // 300 + 1)
+    n = int((END - STALE) // 60 + 1)                          # the page limit counts base MINUTES, for 5m too
     assert len(taken) == -(-n // 100) == out["requests"] > 1
+
+
+
+def test_1_a_lacking_row_before_its_session_start_is_never_sealed_over(rbenv):
+    """(review of #3256, 1) A stream row stored at 03:55 ET (before the 04:00 session; an overnight write) that the
+    vendor lacks: the seal stops at or before it, never at its session's 04:00."""
+    sq, vendor = rbenv
+    rows = _two_days(sq, vendor)
+    early = _ts(3, 55, day=D2)
+    c = sq._conn()                                         # as the stream wrote it (the write door would clamp it)
+    c.execute("INSERT OR REPLACE INTO ohlcv(ticker,tf,ts,o,h,l,c,v) VALUES('SPY','5',?,10,10.1,9.9,10,5)", (early,))
+    c.commit()
+    vendor["rows"][("SPY", "5")] = [dict(b) for b in rows]  # the vendor holds every session row, not the 03:55 one
+    _seal(sq, "SPY", "5", STALE)
+    out = rb.run(NOW)
+    assert out["partial"] == 1
+    assert _sealed(sq) <= early                             # the 03:55 bucket (ends 04:00) is not sealed
+    assert _sealed(sq) < float(_ts(4, 0, day=D2))
+
+
+def test_start_refuses_when_the_settle_is_due_soon(rbenv, monkeypatch):
+    monkeypatch.setattr(rb, "run", lambda **k: pytest.fail("a run started"))
+    soon = datetime(2026, 11, 11, 20, 10, tzinfo=_ET)       # the settle is due at 20:30 ET (close + 30 min)
+    assert rb.settle_due_soon(soon) and "refused" in rb.start(now=soon)
+    assert not rb.settle_due_soon(datetime(2026, 11, 11, 19, 0, tzinfo=_ET))
+    assert not rb.settle_due_soon(datetime(2026, 11, 14, 20, 10, tzinfo=_ET))   # a Saturday
