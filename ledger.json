@@ -14590,6 +14590,36 @@
     "NTRP",
     "XHG"
    ]
+  },
+  {
+   "id": "cloud/46208384880-1/COV-def-dd-arrows",
+   "at": "2026-11-29T00:51:30+00:00",
+   "source": "cloud",
+   "tickers": [
+    "OIO",
+    "TGL",
+    "TNON",
+    "LTGO",
+    "SENS",
+    "SCYX",
+    "BYFC",
+    "NEWTI",
+    "JOB",
+    "CNTB",
+    "LCFY",
+    "BTBD",
+    "RICK"
+   ]
+  },
+  {
+   "id": "cloud/46208384880-1/COV-def-tabs",
+   "at": "2026-11-29T00:51:30+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CELZ",
+    "FOXX",
+    "HOWL"
+   ]
   }
  ]
 }
