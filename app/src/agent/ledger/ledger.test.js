@@ -210,6 +210,53 @@ describe('rows (shadow)', () => {
     expect(c.rows.find(r => r.id === b.id).census.pushes).toEqual({ agent: 1 })
     for (const r of c.rows) expect(schemaProblems(r)).toEqual([])
   })
+  it('follow-up (AUDIT CHANGES): the tail is bound to the closed row\u2019s own turn — another turn stays an ORPHAN', () => {
+    turnStart('click')
+    L().open('approve', null)
+    L().onRecord({ outcomeData: { kind: 'applied' } })
+    const a = L().close()
+    L().onPush({ role: 'outcome' })                          // the same turn (its read-back): late on that row
+    turnEnd()
+    turnStart('send')                                        // ANOTHER request's turn, no row of this owner open
+    L().onPush({ role: 'agent' })                            // → an orphan, never a silent late event of row a
+    turnEnd()
+    const c = ledgerCensus()
+    expect(c.rows.find(r => r.id === a.id).census.late).toBe(1)
+    expect(c.rows.find(r => r.id === a.id).census.pushes).toEqual({ outcome: 1 })
+    expect(c.orphans).toBe(1)
+    expect(c.orphanKinds).toEqual({ 'push:agent': 1 })
+  })
+  it('follow-up (AUDIT CHANGES): a turn-less row (dismiss) takes a turn-less tail only within TAIL_MS of its close', async () => {
+    const { TAIL_MS } = await import('./ledger')
+    expect(TAIL_MS).toBeLessThanOrEqual(2000)
+    const t0 = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(t0)
+    L().open('dismiss', null); L().onRecord({ outcomeData: { kind: 'dismissed' } })
+    const a = L().close()
+    clock.mockReturnValue(t0 + TAIL_MS - 1)
+    L().onPush({ role: 'outcome' })                          // the read-back: late
+    clock.mockReturnValue(t0 + TAIL_MS + 60_000)
+    L().onPush({ role: 'agent' })                            // an idle panel a minute later: an orphan
+    clock.mockRestore()
+    const c = ledgerCensus()
+    expect(c.rows.find(r => r.id === a.id).census.late).toBe(1)
+    expect(c.orphans).toBe(1)
+  })
+  it('follow-up (AUDIT CHANGES): a late event never flips a done step — only a real fault does', () => {
+    turnStart('send')
+    L().open('send', 'make it weekly')
+    L().onRecord({ outcomeData: { kind: 'applied' } })
+    const a = L().close()
+    L().onPush({ role: 'refusal' })                          // late: counted, the outcome stands
+    L().onRecord({ outcomeData: { kind: 'refused' } })
+    L().onRecord({ outcomeData: { kind: 'proposed' } })
+    let s1 = ledgerCensus().rows.find(r => r.id === a.id).steps[0]
+    expect(s1.outcome).toMatchObject({ outcome: 'done', cause: 'applied' })
+    L().onRecord({ outcomeData: { kind: 'failed' } })         // a real fault (the chart faulted after the change)
+    s1 = ledgerCensus().rows.find(r => r.id === a.id).steps[0]
+    expect(s1.outcome).toMatchObject({ outcome: 'refused', cause: 'failed' })
+    turnEnd()
+  })
   it('assign (PR3) only moves a step toward not-done (AUDIT rev 2)', () => {
     L().open('send', 'a, b, c, d, e')
     L().seed(['s1', 's2', 's3', 's4', 's5'].map(() => ({ kind: 'write', span: null, spanSource: 'derived' })))
