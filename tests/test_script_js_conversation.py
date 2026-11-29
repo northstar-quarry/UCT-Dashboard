@@ -91,3 +91,10 @@ def test_repair_rounds_are_bounded_and_spend_caps_hold(model, monkeypatch):
     assert _turn(refused={"round": sjs.MAX_REPAIR_ROUNDS + 1, "source": "x", "errors": []})["gate"] == sjs.ROUNDS_GATE
     monkeypatch.setattr(dc, "spend_for", lambda u, d: 99.0)
     assert _turn()["gate"] == "cost:user"
+
+
+def test_a_pine_script_on_unserved_data_says_so_in_ucts_words():
+    from api.services import script_conversation as sc
+    line = sc.DATA_NOT_SERVED_LINE.format(what=sc.DATA_CAPABILITY_WORDS["request-events"])
+    out = sc.said_with_line("Here is a script.", line)
+    assert "does not run earnings" in out and out.startswith("Here is a script.")
