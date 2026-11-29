@@ -27,7 +27,13 @@ export function definitionFromScript({ source, data = [], name = '', reply = '' 
   const plots = outputs.map(([key, o]) => {
     const base = { key, label: o.label || key, ...(o.color ? { color: o.color } : {}) }
     if (o.type === 'histogram') return { ...base, style: 'histogram' }
-    if (o.type === 'marker') return { ...base, style: 'markers', marker: { ...(MARKER[o.position] || MARKER.below) } }
+    if (o.type === 'marker') {
+      // ⭐⭐ a marker whose label shows another output's value (`text: '<key>'`, `plots[].marker.textFrom`)
+      const from = typeof o.text === 'string' && Object.prototype.hasOwnProperty.call(meta.outputs, o.text) ? { textFrom: o.text } : {}
+      return { ...base, style: 'markers', marker: { ...(MARKER[o.position] || MARKER.below), ...from } }
+    }
+    // a value computed for a label or another output, never drawn itself
+    if (o.type === 'value') return { ...base, style: 'line', hidden: true }
     return { ...base, style: 'line', width: 2 }
   })
   const inputs = Object.entries((meta && meta.inputs) || {})

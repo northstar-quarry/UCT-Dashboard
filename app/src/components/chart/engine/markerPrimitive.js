@@ -56,8 +56,19 @@ const marks = (v) => Number.isFinite(v) && v > 0
  *   ⛔ An unknown MARKER column already draws no marker (`marks`), on every lane.
  * @returns {Array<object>} LWC marker objects, ascending by time
  */
+/** ⭐⭐ (2026-11-29) a value written on a marker, compactly: 1.23M, 45.6K, 12.34, -0.5. */
+export function compactValue(v) {
+  if (!Number.isFinite(v)) return ''
+  const a = Math.abs(v)
+  const trim = (x) => String(Number(x.toFixed(2)))
+  if (a >= 1e9) return `${trim(v / 1e9)}B`
+  if (a >= 1e6) return `${trim(v / 1e6)}M`
+  if (a >= 1e4) return `${trim(v / 1e3)}K`
+  return trim(v)
+}
+
 export function markersFor({ column, times, marker, color,
-  condColumn = null, colorUp = null, colorDown = null, unknownNone = false, colourAt = null }) {
+  condColumn = null, colorUp = null, colorDown = null, unknownNone = false, colourAt = null, textColumn = null }) {
   const out = []
   if (!column || !times || !marker) return out
   const n = Math.min(
@@ -83,6 +94,10 @@ export function markersFor({ column, times, marker, color,
       color: c,
     }
     if (marker.text) m.text = marker.text
+    // ⭐⭐ (2026-11-29) the label's value on THIS bar (`marker.textFrom`); a bar with no value keeps the fixed text only
+    if (textColumn && i < textColumn.length && Number.isFinite(textColumn[i])) {
+      m.text = marker.text ? `${marker.text} ${compactValue(textColumn[i])}` : compactValue(textColumn[i])
+    }
     if (Number.isFinite(marker.size)) m.size = marker.size
     out.push(m)
   }

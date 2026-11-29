@@ -33,7 +33,10 @@ indicator({
 ```
 
 Output types: `line`, `histogram` (a number per bar), `marker` (true/false per bar: a marker is drawn on the true bars,
-`position` `'above'` or `'below'`). Return `null` for "no value on this bar": it is not drawn. A value that is not a
+`position` `'above'` or `'below'`; `text: '<key>'` writes that output's value on each marker, compactly, as 1.2M), and
+`value` (a number per bar that is NOT drawn: the source of a marker's text). A volume label over the day it happened:
+`outputs: { big: { type: 'marker', position: 'above', text: 'vol' }, vol: { type: 'value' } }`, returning
+`{ big: isBiggest, vol: bar.volume }`. Return `null` for "no value on this bar": it is not drawn. A value that is not a
 finite number is treated as `null`. Return only the declared keys.
 
 ## The `bar` object

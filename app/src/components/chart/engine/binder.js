@@ -3532,6 +3532,9 @@ export function createBinder({ chart, LWC, scope = '' }) {
             // series colour, the sheet's gold.
             colourAt: cc && !cc.up && markCond
               ? (i) => pointColour(cc, markCond, i, unknownNone) : null,
+            // ⭐⭐ (2026-11-29) a label that shows another column's value (`plots[].marker.textFrom`)
+            textColumn: markerSpec.textFrom
+              ? displacedColumn(columns.get(bindingKey(b.instanceId, markerSpec.textFrom)), markShift) : null,
           })))
         }
       }

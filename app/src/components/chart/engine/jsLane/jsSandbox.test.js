@@ -98,3 +98,11 @@ describe('more helpers, by hand', () => {
     expect(h[6]).toBeCloseTo(m[6] - s[6], 5)
   })
 })
+
+describe('a marker that shows a value', () => {
+  it('the output metadata carries the marker\'s text key', () => {
+    const r = run(`indicator({ outputs: { m: { type: 'marker', text: 'v' }, v: { type: 'value' } }, compute(bar) { return { m: true, v: bar.volume } } })`)
+    expect(r.meta.outputs.m.text).toBe('v')
+    expect(r.meta.outputs.v.type).toBe('value')
+  })
+})

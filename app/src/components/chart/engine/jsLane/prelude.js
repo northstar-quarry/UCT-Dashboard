@@ -173,7 +173,7 @@ function __run(IN) {
     }
   }
   var meta = { name: String(__def.name || "Indicator"), pane: __def.pane === "price" ? "price" : "own", outputs: {}, inputs: decl, data: declaredData };
-  for (var k3 = 0; k3 < keys.length; k3++) { var od = __def.outputs[keys[k3]] || {}; meta.outputs[keys[k3]] = { type: String(od.type || "line"), label: od.label === undefined ? keys[k3] : String(od.label), color: od.color === undefined ? null : String(od.color), position: od.position === undefined ? null : String(od.position) }; }
+  for (var k3 = 0; k3 < keys.length; k3++) { var od = __def.outputs[keys[k3]] || {}; meta.outputs[keys[k3]] = { type: String(od.type || "line"), label: od.label === undefined ? keys[k3] : String(od.label), color: od.color === undefined ? null : String(od.color), position: od.position === undefined ? null : String(od.position), text: od.text === undefined ? null : String(od.text) }; }
   return JSON.stringify({ meta: meta, columns: out });
 }
 `

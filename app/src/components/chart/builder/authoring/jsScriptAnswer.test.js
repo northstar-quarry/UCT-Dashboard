@@ -48,3 +48,12 @@ describe('the JavaScript answer in the builder', () => {
     expect(definitionFromScript({ source: 'x' }, { pane: 'own', outputs: { a: { type: 'histogram' } } }).placement.target).toBe('pane')
   })
 })
+
+describe('a marker label from a value', () => {
+  it('maps to marker.textFrom with the value output hidden, and validates', () => {
+    const d = definitionFromScript({ source: 'x' }, { pane: 'price', outputs: {
+      m: { type: 'marker', position: 'above', text: 'v' }, v: { type: 'value', label: 'Volume' } } })
+    expect(d.plots[0].marker).toEqual({ position: 'aboveBar', shape: 'arrowDown', textFrom: 'v' })
+    expect(d.plots[1]).toMatchObject({ key: 'v', hidden: true })
+  })
+})

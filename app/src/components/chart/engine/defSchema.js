@@ -319,6 +319,11 @@ function validateMarker(plot, path, errors) {
   if (typeof m.text === 'string' && m.text.length > 24) {
     errors.push(`${path}.marker.text: at most 24 characters, got ${m.text.length}`)
   }
+  // ⭐⭐ (2026-11-29) A LABEL THAT SHOWS A VALUE: the key of another column of this definition, whose value on each marked
+  // bar is written beside the marker (compactly: 1.2M), after `text` if it has one
+  if (m.textFrom !== undefined && !(typeof m.textFrom === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(m.textFrom))) {
+    errors.push(`${path}.marker.textFrom: the key of another output of this indicator, got ${fmt(m.textFrom)}`)
+  }
 }
 
 export const RESERVED_PLOT_STYLES = Object.freeze(['zones', 'bgband', 'barcolor', 'fill', 'cross'])
