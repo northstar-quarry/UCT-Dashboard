@@ -1258,7 +1258,6 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     if (loadedFromPrefsRef.current) return
     const parsed = parseLayout(prefs?.charts_workspace_layout)
     if (parsed) {
-      if (loadedLayoutRef.current == null) loadedLayoutRef.current = parsed
       boardOriginRef.current = parsePref(prefs?.charts_active_template, null)?.id ?? null
       switchLayout(parsed)
       loadedFromPrefsRef.current = true
