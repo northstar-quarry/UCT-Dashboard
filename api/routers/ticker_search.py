@@ -317,6 +317,18 @@ def ticker_universe_common_stocks():
     return _Raw(content=body, media_type="application/json", headers={"Cache-Control": cc})
 
 
+@router.get("/api/ticker-universe/etfs")
+def ticker_universe_etfs():
+    """(2026-11-29) `{"ready", "built_at", "count", "rows": [[sym, exchange], ...]}`: every symbol of the search index typed
+    as an ETF, from the index in memory (no vendor call), open like /api/ticker-universe. The chart's symbol search adds
+    them to its local list so ETF text completes at the keystroke (app/src/lib/tickerUniverse.js ensureEtfs)."""
+    from fastapi.responses import Response as _Raw
+    from api.services import ticker_search_index as _tsi
+    body, ready = _tsi.etfs_encoded()
+    cc = "public, max-age=3600, s-maxage=3600" if ready else "no-store"
+    return _Raw(content=body, media_type="application/json", headers={"Cache-Control": cc})
+
+
 @router.get("/api/ticker-search")
 def ticker_search(
     q: str = Query("", max_length=48),
