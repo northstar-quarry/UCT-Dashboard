@@ -9,10 +9,12 @@ import useFilingWatch from '../../hooks/useFilingWatch'
 import useTickerTweets from '../../hooks/useTickerTweets'
 import CompassAssistButton from '../voice/CompassAssistButton'
 import UIcon from '../ui/UIcon'
-import CompareSymbolSearch from '../CompareSymbolSearch'
 import styles from './TickerHubSheet.module.css'
 import Input from '../ui/Input'
 import Select from '../ui/Select'
+// (2026-11-29, first-open bytes) the compare picker is its own chunk, and its failed load never reloads the page
+// (CompareSymbolSearchLazy.jsx / lazyDoor.jsx)
+import CompareSymbolSearch from '../CompareSymbolSearchLazy'
 
 // The SAME chart the /charts workspace renders — identity row, session toggle,
 // market clock, timeframe bar, market-cap/earnings/UCT-rating meta, settings

@@ -18,7 +18,8 @@ import { prefetchAllTimeframes, prefetchBar } from '../utils/prefetchBars'
 import JournalBacklinks from './JournalBacklinks'
 import useAppFocus from '../hooks/useAppFocus'
 import useFocusTrap, { focusableWithin, inertBeneath } from './mobile/useFocusTrap'
-import CompareSymbolSearch from './CompareSymbolSearch'
+// (2026-11-29, first-open bytes) the header's "+ Compare" door, its own chunk (CompareSymbolSearchLazy.jsx says why)
+import CompareSymbolSearch, { preloadCompareSymbolSearch } from './CompareSymbolSearchLazy'
 import styles from './TickerPopup.module.css'
 import { CHART_FIT_TARGET, fitChartHeightPx, chartHeightCss, shouldUpdateFit } from './tickerPopupChartFit'
 import { chordById, matchesChord } from '../pages/command/chords.js'
@@ -145,6 +146,9 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
   const controlled = openProp !== undefined
   const modalOpen = controlled ? openProp : modalOpenState
   const closeModal = () => { if (controlled) onClose?.(); else setModalOpen(false) }
+  // the header's "+ Compare" door loads as the popup opens (CompareSymbolSearchLazy.jsx): its placeholder is drawn
+  // identically until then
+  useEffect(() => { if (modalOpen) preloadCompareSymbolSearch().catch(() => {}) }, [modalOpen])
   // A2R-05 (a11y second review, 2026-10-01): the trigger below used to render
   // as `<Tag role="button">` with no tabIndex and no key handler — reachable
   // by mouse only, on every call site that did not pass `as="button"` (26 of
@@ -475,6 +479,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
       <Tag
         ref={triggerRef}
         className={`${styles.trigger}${className ? ` ${className}` : ''}`}
+        onPointerEnter={() => { preloadCompareSymbolSearch().catch(() => {}) }}
         onClick={() => {
           // On touch, a tap opens the universal Ticker Hub sheet; desktop keeps
           // the full chart modal.
