@@ -1708,11 +1708,13 @@ def _wait_for_reseal(poll_s: float = 5.0) -> None:
     """The settle and the one-off reseal backfill re-read the same series and seal them: never at once (review of
     #3256, F2). The backfill refuses to start while the settle runs; the settle waits here while it runs."""
     try:
-        from api.services import reseal_backfill
+        from api.services import reseal_backfill, reseal_cleanup
     except Exception:  # noqa: BLE001
         return
     t0 = time.monotonic()
-    while reseal_backfill.running() and time.monotonic() - t0 < RESEAL_WAIT_MAX_S:
+    # ...and the one-off reseal CLEANUP (review of #3279, F3): it rewrites the same series and seals
+    while ((reseal_backfill.running() or reseal_cleanup.running())
+           and time.monotonic() - t0 < RESEAL_WAIT_MAX_S):
         time.sleep(poll_s)
 
 
