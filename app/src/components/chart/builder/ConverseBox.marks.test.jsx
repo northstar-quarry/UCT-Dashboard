@@ -44,8 +44,9 @@ async function say(text) {
 const transcriptText = () => screen.getByTestId('converse-transcript').textContent
 const revision = () => screen.getByTestId('converse-identity').dataset.revision
 
-beforeEach(async () => { clearUserDefinitions(); await loadMarkCompute() })
-afterEach(() => { cleanup(); clearUserDefinitions() })
+// the check runs behind the member-script gate (`markCompute.js`); these rails run with it on
+beforeEach(async () => { vi.stubEnv('VITE_PINE_MEMBER_PANE_ENABLED', '1'); clearUserDefinitions(); await loadMarkCompute() })
+afterEach(() => { cleanup(); clearUserDefinitions(); vi.unstubAllEnvs() })
 
 function mountOpened() {
   const prior = priorWithMark()

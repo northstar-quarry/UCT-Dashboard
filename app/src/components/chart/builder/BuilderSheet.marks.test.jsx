@@ -72,6 +72,8 @@ const puts = () => H.requests.filter((r) => r.method === 'PUT')
 const rowStatuses = () => screen.getAllByTestId('mark-row').map((r) => r.dataset.status)
 
 beforeEach(async () => {
+  // the check runs behind the member-script gate (`markCompute.js`); these rails run with it on
+  vi.stubEnv('VITE_PINE_MEMBER_PANE_ENABLED', '1')
   await loadMarkCompute()
   vi.useFakeTimers()
   stubFetch()
@@ -82,6 +84,7 @@ afterEach(() => {
   clearUserDefinitions()
   vi.useRealTimers()
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
   delete globalThis.fetch
 })
 

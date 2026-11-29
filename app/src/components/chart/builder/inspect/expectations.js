@@ -147,7 +147,12 @@ export function checkMarks(definition, marks, { bars = null, symbol = null, tf =
     if (!out) {
       return { ...base, status: MARK_STATUS.FAIL, reason: `the indicator no longer has the output "${mark.output}"` }
     }
-    const got = firedAt(out.values || [], index)
+    const values = out.values || []
+    // ⛔ a column with no value on any bar is an output that drew nothing here, never a "did not fire"
+    if (!values.some((v) => Number.isFinite(v))) {
+      return { ...base, status: MARK_STATUS.NOT_CHECKED, reason: `"${mark.output}" has no value on any bar of this chart` }
+    }
+    const got = firedAt(values, index)
     if (got === null) {
       return { ...base, status: MARK_STATUS.NOT_CHECKED, reason: `the indicator has no value on ${date}` }
     }

@@ -3,13 +3,26 @@
 // ⭐ H5 — the ONE output-reading path the marks are checked through (`engine/headlessCompute.js::
 // computeHeadless`, the lane router the chart computes by), loaded on demand: it brings the engine's
 // headless export, which a window with no marks never needs (the reason Inspect a bar loads it lazily).
+//
+// ⛔ BEHIND THE MEMBER-SCRIPT GATE. That export carries the runtime lane (a member's own script), so it
+// is loaded only where a member's script may run at all (`memberPaneEnabled()`, the rail in
+// `engine/__tests__/memberPaneGate.test.js`). Where it may not, every mark is "not checked here" with
+// that reason, never passed and never held.
 import { useEffect, useState } from 'react'
+import { memberPaneEnabled } from '../../engine/memberPaneGate'
 
 let loaded = null
 let pending = null
 
-/** A promise of `computeHeadless`. */
+/** What the marks read where the engine that checks them is not switched on: a refusal, by name. */
+const UNAVAILABLE = Object.freeze(() => ({
+  outputs: null,
+  refusal: { message: 'the check runs on the engine that runs member scripts, which is not switched on here' },
+}))
+
+/** A promise of `computeHeadless` (or of the named refusal, where the gate is off). */
 export function loadMarkCompute() {
+  if (!memberPaneEnabled()) return Promise.resolve(UNAVAILABLE)
   if (!pending) {
     pending = import('../../engine/headlessCompute.js').then((m) => { loaded = m.computeHeadless; return loaded })
       .catch((err) => { pending = null; throw err })
@@ -17,12 +30,12 @@ export function loadMarkCompute() {
   return pending
 }
 
-/** `computeHeadless` if it has loaded, else `null`. */
-export const markComputeNow = () => loaded
+/** `computeHeadless` if it has loaded, the named refusal where the gate is off, else `null` (loading). */
+export const markComputeNow = () => (memberPaneEnabled() ? loaded : UNAVAILABLE)
 
-/** `computeHeadless` once loaded, starting the load while `active`; `null` until then. */
+/** The check once loaded, starting the load while `active`; `null` until then. */
 export function useMarkCompute(active) {
-  const [fn, setFn] = useState(() => loaded)
+  const [fn, setFn] = useState(() => markComputeNow())
   useEffect(() => {
     if (!active || fn) return undefined
     let live = true

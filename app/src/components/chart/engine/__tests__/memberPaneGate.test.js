@@ -285,8 +285,14 @@ describe('the member-pane gate', () => {
         // lane, and says so by name (`NOT_RUN`: no run, so no verdict from one). The path rail above
         // went red on its pull request; this consult is its fix.
         'src/components/chart/builder/runsHere.js',
+        // ⭐ 2026-11-29 — ASKED A FOURTH TIME, AND THE CENSUS IS FIVE (H5 expected-signal tests). `builder/inspect/
+        // markCompute.js` loads the engine's headless export to re-check a member's marked bars on every edit: the same
+        // kind as the doors above (it COMPUTES through the engine, script lane included), not a surface that discloses
+        // something already drawn. With the switch off it never loads the export, and every mark says by name that it
+        // is not checked here. The path rail above went red on its pull request; this consult is its fix.
+        'src/components/chart/builder/inspect/markCompute.js',
       ]))
-    expect(known, 'a fifth importer of the gate is a question, not a formality').toHaveLength(4)
+    expect(known, 'a sixth importer of the gate is a question, not a formality').toHaveLength(5)
 
     // ⛔ IMPORTING IT IS NOT CONSULTING IT, AND THAT IS ASSERTED OF EVERY
     // IMPORTER RATHER THAN OF THE ONE THIS CASE WAS WRITTEN FOR. A component that

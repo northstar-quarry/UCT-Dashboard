@@ -1,7 +1,7 @@
 // ⭐⭐ H5 — the expected-signal rails, on hand-built fixtures: a mark that passes; one that fails after an
 // edit, naming the bar; a bar the chart does not hold, named "not checked"; a definition without marks
 // unchanged; and the schema's own answer on the stored field.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { parseFormula } from '../../engine/ast/parse'
 import { evaluateFormula } from '../evaluateFormula'
 import { buildDefinition } from '../buildDefinition'
@@ -12,6 +12,7 @@ import { validateUserDefinitions } from '../../engine/nativeRegistry'
 import {
   MARK_STATUS, checkMarks, withMarks, marksOf, markFor, addMark, removeMark, newlyFailing, failureLines, barDate,
 } from './expectations'
+import { loadMarkCompute, markComputeNow } from './markCompute'
 
 const closes = [10, 11, 12, 13, 14, 15, 14, 13, 16, 17]
 const BARS = closes.map((c, i) => ({ t: `2026-01-${String(5 + i).padStart(2, '0')}`, o: c, h: c + 1, l: c - 1, c, v: 1000 }))
@@ -79,6 +80,28 @@ describe('H5 checkMarks', () => {
     const chk = checkMarks(docOf('close > 12'), [mark('2026-01-08', true)], { ...CHART, compute: null })
     expect(chk.results[0].status).toBe(MARK_STATUS.NOT_CHECKED)
     expect(chk.results[0].reason).toContain('still loading')
+  })
+
+  it('an output that drew nothing on any bar is "not checked here", never "did not fire"', () => {
+    const blank = () => ({ outputs: [{ key: 'value', values: BARS.map(() => NaN) }] })
+    const chk = checkMarks(docOf('close > 12'), [mark('2026-01-08', false)], { ...CHART, compute: blank })
+    expect(chk.results[0].status).toBe(MARK_STATUS.NOT_CHECKED)
+    expect(chk.results[0].reason).toContain('has no value on any bar')
+  })
+
+  it('⛔ behind the member-script gate: off, every mark is "not checked here" with the reason, never passed', async () => {
+    vi.stubEnv('VITE_PINE_MEMBER_PANE_ENABLED', '')
+    try {
+      const compute = await loadMarkCompute()
+      expect(markComputeNow()).toBe(compute)
+      const chk = checkMarks(docOf('close > 12'), [mark('2026-01-08', true)], { ...CHART, compute })
+      expect(chk.results[0].status).toBe(MARK_STATUS.NOT_CHECKED)
+      expect(chk.results[0].reason).toContain('not switched on here')
+      vi.stubEnv('VITE_PINE_MEMBER_PANE_ENABLED', '1')
+      expect(await loadMarkCompute()).toBe(computeHeadless)
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('an output the edit removed fails, by name', () => {
