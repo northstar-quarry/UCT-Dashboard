@@ -18075,6 +18075,36 @@
     "GOOGM",
     "SECZ"
    ]
+  },
+  {
+   "id": "cloud/46276454523-1/COV-def-dd-arrows",
+   "at": "2026-11-29T15:06:03+00:00",
+   "source": "cloud",
+   "tickers": [
+    "OMSE",
+    "YDDL",
+    "HIT",
+    "BAFN",
+    "ZSTK",
+    "CIA",
+    "SBFG",
+    "FRMM",
+    "MDIA",
+    "KALA",
+    "ATNM",
+    "EVTL",
+    "RACC"
+   ]
+  },
+  {
+   "id": "cloud/46276454523-1/COV-def-tabs",
+   "at": "2026-11-29T15:06:03+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AIB",
+    "DH",
+    "SGLD"
+   ]
   }
  ]
 }
