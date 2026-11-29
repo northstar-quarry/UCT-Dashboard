@@ -78,3 +78,10 @@ def test_the_serve_door_drops_them(on, monkeypatch):
     monkeypatch.setattr(S, "_clamp_wicks", lambda b, keep: b)
     out = S.sanitize_daily_bars("AACI", [dict(b) for b in AACI], "D")
     assert [b["t"] for b in out] == ["2026-04-22", "2026-04-23", "2026-04-28", "2026-04-29"]
+
+
+def test_a_flat_zero_volume_FIRST_bar_is_dropped_GLOO(on):
+    # GLOO, live 2025-11-18: 8.00 x4, volume 0, the day before its first trade (TradingView's GLOO starts 11-19)
+    gloo = [bar("2025-11-18", 8, 8, 8, 8, 0), bar("2025-11-19", 8.05, 8.48, 7.96, 8.1, 1974670),
+            bar("2025-11-20", 8, 9.35, 8, 9.05, 986079)]
+    assert [b["t"] for b in F.drop(gloo, "D")] == ["2025-11-19", "2025-11-20"]

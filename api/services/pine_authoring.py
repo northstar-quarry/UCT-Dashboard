@@ -373,7 +373,7 @@ CONTRACT = """You write ONE complete Pine Script indicator for UCT's chart engin
 THE RULES
 1. Write Pine v5: the first line is `//@version=5`, then `indicator("<name>", overlay=<true|false>)`. Never `strategy(...)`, never `library(...)`, never `import`.
 2. Use ONLY the functions, constants, outputs and language features listed in this document. This engine is not TradingView: a built-in that is not listed here is refused, and a script that uses one does not run. If the request cannot be met with what is listed, say so (disposition `unsupported`) and name the closest thing that can be built. Never substitute a different indicator under the same name.
-3. UCT's engine checks the script after you write it, and the member is shown the ENGINE's verdict, not yours. Do not claim it runs. In `reply`, say in one or two plain sentences what the script draws and which numbers a member can change.
+3. UCT's engine checks the script after you write it, and the member is shown the ENGINE's verdict, not yours. Do not claim it runs. In `reply`, say in one or two plain sentences what the script draws and which numbers a member can change. When the script builds only PART of the request (a delivery, a data source or a capability this engine does not have), `reply` names the part left out and why, in one plain sentence: never a silent substitute.
 4. Every number a member might want to change is an `input.*` with a title. Every `plot` has a title.
 5. A drawing that shows only the newest state (a summary table, a set of levels, a range box) is made ONCE, kept in a `var` handle, and UPDATED ON EVERY BAR with its setters (`table.cell`, `label.set_xy`, `label.set_text`, `line.set_xy1`, `line.set_xy2`, `box.set_lefttop`, `box.set_rightbottom`). Do not delete and remake it on every bar.{last_bar}
 6. Stay inside the limits listed below. A script is at most a few hundred lines.
@@ -386,7 +386,8 @@ THE RULES
 13. {percent_format}
 14. {fill_in}
 15. {strict_pivot}
-16. {financial_period}"""
+16. N BARS, DAYS OR SESSIONS IS N VALUES. "The 20-day average" reads 20 values: the current bar and the 19 before it (ta.sma(x, 20), or a loop over offsets 0 to 19). "The 20 days BEFORE today" is offsets 1 to 20. A loop or a buffer over history runs over exactly N rows; count them before you return the script (19 is the usual slip).
+17. {financial_period}"""
 
 #: ⭐ RULE 15: STRICT WORDS ON BOTH SIDES OF A BAR ARE NOT ta.pivothigh (coordinator's ruling, 2026-11-25). cap-03's
 #: words ("a swing high is a bar whose high is above the highs of the 3 bars before it and the 3 bars after it") came
@@ -676,7 +677,7 @@ def contract(ref: Optional[Mapping[str, Any]] = None) -> str:
     """The contract as the assistant reads it: the rules, with rule 10's examples taken from the reference.
     Rule 16 names `request.financial`, so it is there only while the financial door answers every member
     (`financial_open_to_members`): a read whose door is dark is never handed over, in a rule or anywhere else."""
-    rules = CONTRACT if financial_open_to_members() else CONTRACT.replace("\n16. {financial_period}", "")
+    rules = CONTRACT if financial_open_to_members() else CONTRACT.replace("\n17. {financial_period}", "")
     return (rules.replace("{own_functions}", _own_functions_said(ref)).replace("{last_bar}", _last_bar_said(ref))
             .replace("{number_on_bars}", NUMBER_ON_BARS_RULE)
             .replace("{percent_format}", PERCENT_FORMAT_RULE).replace("{fill_in}", FILL_IN_RULE)

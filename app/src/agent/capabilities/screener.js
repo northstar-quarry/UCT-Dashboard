@@ -56,6 +56,7 @@ import { WIDGET_REGISTRY } from '../../widgets/registry'
 import { widgetControls } from '../../widgets/widgetControls'
 import { isHidden, refusalFor, DEFAULT_SORT, DEFAULT_ORDER_WORDS, hiddenPhraseIn, FLOW_FIELDS } from './scanHidden'
 import { composeRefine, refineRefusal, persistLastScreen, restoreLastScreen, NO_LAST_SCREEN, UNIVERSE_KEYS } from './scanRefine'
+import { keepPlan, withValue, unknownNotes } from './scanUnknowns'
 
 // W1.1 R-05: a message shaped like a screen or a refinement of one (a screen verb, "only / just", a universe noun, a
 // "which stocks" question) — the gate for claiming a hidden-field PHRASE before the planner (screener.run `fast`)
@@ -700,16 +701,33 @@ function coverageNotes(spec) {
   return out
 }
 
-/** The full result of a spec: the engine's rows, then any measure conditions. */
+/** The engine's own count for a spec (`/api/screener/count`, the same planner as the scan). */
+const countOf = async (spec) => Number((await json(await post('/api/screener/count', {
+  filters: (spec.filters || []).map(f => wireOf(f)), sort: spec.sort || DEFAULT_SORT, ...(spec.rank ? { rank: spec.rank } : {}),
+  ...(spec.logic ? { logic: spec.logic } : {}),
+}), 'Counting the screen')).count) || 0
+
+/** The full result of a spec: the engine's rows, then any measure conditions.
+ *  H-a (scanUnknowns.js): an exclusion on a date the snapshot may not hold keeps the stocks with no date, and the
+ *  notes say how many; with grouped criteria off it runs unchanged and says how many it left out. */
 async function resultOf(spec, columns, max) {
+  const { spec: run, plan } = keepPlan(spec, typeof cache.meta?.logic === 'boolean' ? cache.meta.logic : null)
+  const keys = plan ? plan.keys : []
   if (!(spec.post || []).length) {
-    const r = await scanAll(spec, columns, max)
-    return { rows: r.rows, total: r.total, res: r.res, cut: r.cut, asOf: null, values: {}, notes: [] }
+    const r = await scanAll(run, columns, max)
+    const counts = {}
+    for (const k of keys) {
+      const base = plan.mode === 'kept' ? run : plan.without
+      counts[k] = Math.max(0, (plan.mode === 'kept' ? r.total : await countOf(base)) - await countOf(withValue(base, k)))
+    }
+    return { rows: r.rows, total: r.total, res: r.res, cut: r.cut, asOf: null, values: {}, notes: unknownNotes(plan, counts) }
   }
-  const r = await scanAll(spec, columns, CANDIDATES_MAX)
+  const r = await scanAll(run, keys.length ? [...new Set([...columns, ...keys])] : columns, CANDIDATES_MAX)
   if (r.cut) throw new Error(`that screen has ${r.total.toLocaleString()} candidates before the latest-session conditions — more than I check at once (${CANDIDATES_MAX.toLocaleString()}). Add a condition (an industry, a price floor…)`)
-  const m = await applyMeasures(spec, r.rows)
-  return { rows: m.rows.slice(0, max), total: m.rows.length, res: r.res, cut: m.rows.length > max, asOf: m.asOf, values: m.values, notes: m.notes, candidates: r.total }
+  const m = await applyMeasures(run, r.rows)
+  // kept: counted over the complete result, after the measures; left out: never fetched, so said without a number
+  const counts = Object.fromEntries(keys.map(k => [k, plan.mode === 'kept' ? m.rows.filter(x => x[k] == null).length : null]))
+  return { rows: m.rows.slice(0, max), total: m.rows.length, res: r.res, cut: m.rows.length > max, asOf: m.asOf, values: m.values, notes: [...m.notes, ...unknownNotes(plan, counts)], candidates: r.total }
 }
 
 /** How many of `rows` carry a usable value (a finite number) of the sort field. A value of 0 counts. */

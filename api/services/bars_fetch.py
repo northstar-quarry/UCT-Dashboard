@@ -3000,6 +3000,15 @@ def _fetch_intraday_massive(ticker: str, tf: str, max_bars: int) -> list[dict]:
         return []
 
 
+def _grid_from(frm: str, multiplier: int) -> str:
+    """A ms-timestamp `from` floored to the start of its `multiplier`-minute bucket (see `_fetch_intraday_range`)."""
+    if not frm.isdigit():
+        return frm
+    step = max(1, int(multiplier)) * 60_000
+    v = int(frm)
+    return str(v - v % step)
+
+
 def _fetch_intraday_range(ticker: str, tf: str, from_ymd: str, to_ymd: str,
                           raise_errors: bool = False) -> list[dict]:
     """Deep intraday OHLCV for an EXPLICIT date range [from_ymd, to_ymd] (YYYY-MM-DD),
@@ -3013,6 +3022,9 @@ def _fetch_intraday_range(ticker: str, tf: str, from_ymd: str, to_ymd: str,
     FETCH TIME — a future split on the ticker would make cached pre-split intraday stale until
     re-fetched (same class the daily reconciliation worker handles for D/W/M)."""
     _roles.leader_only("provider fetch")   # a follower hands this request to the leader
+    # ⚠ (review of #3277, LOW, left on purpose) a ms `from` inside a 30m/60m bucket reads the 15m base from that
+    # point, so the FIRST derived bucket can be partial (missing its earlier 15m); callers read from a session start
+    # or a seal they then re-derive past, never one they serve as complete.
     if tf == "60":
         src = _fetch_intraday_range(ticker, "15", from_ymd, to_ymd, raise_errors)   # 15m base, session-anchored
         return _resample_derived("60", src) if src else []
@@ -3020,6 +3032,10 @@ def _fetch_intraday_range(ticker: str, tf: str, from_ymd: str, to_ymd: str,
         src = _fetch_intraday_range(ticker, "15", from_ymd, to_ymd, raise_errors)   # 15m base (native 30m is sparse)
         return _resample_derived("30", src) if src else []
     multiplier = int(tf)
+    # ⛔ AN N-MINUTE RANGE IS ANCHORED AT ITS `from` (2026-11-29, the reseal canary): a ms `from` that is not on the
+    # tf's grid (a seal at 15:39:39) comes back as 15:39, 15:44, ... buckets, none on the store's grid. Floor it to the
+    # bucket that holds it; a date `from` (YYYY-MM-DD) starts at midnight, on every grid.
+    from_ymd = _grid_from(str(from_ymd), multiplier)
     try:
         client = _get_client()
         url = (
@@ -4945,6 +4961,27 @@ def _to_window_filling_response(resp_ticker: str, tf: str, bars_out: list) -> JS
     return r
 
 
+def _earliest_held(ticker_up: str, tf: str, bars: int):
+    """`{bars, proven}` for an INTRADAY window before the series' first bar: the series' first rows HELD (oldest first,
+    the window's row shape; at most `min(bars, EARLIEST_MAX_ROWS)`), or None when nothing is held.
+
+    ⛔ `proven` IS ALWAYS FALSE. No intraday proof exists yet: the `history_proof` table (#3053) holds D/W/M series only,
+    and a DAILY listing date is not the intraday series' start (the vendor's intraday history can begin later), so it is
+    never borrowed. The client labels these "oldest bars loaded: <date>", never "first bar". An intraday proof, when one
+    exists, is what may set it."""
+    try:
+        rows = _sqlite.get_bars_first(ticker_up, tf, max(1, min(int(bars), EARLIEST_MAX_ROWS)))
+    except Exception:
+        return None
+    if not rows:
+        return None
+    return {"bars": _fmt_sqlite_bars(rows, tf, ticker_up), "proven": False}
+
+
+#: (review of #3190) the earliest rows a pre-listing window carries beside its empty answer, at most
+EARLIEST_MAX_ROWS = 1199
+
+
 def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bool = False) -> JSONResponse:
     """Serve up to `bars` bars ENDING AT `to_str` (YYYY-MM-DD) from SQLite — the
     replay-mode PRE-CUTOFF window. This history is static, so there's NO freshness check
@@ -5168,9 +5205,17 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
         if _proven:
             # the fetch answered and nothing exists before the cutoff: an honest, settled empty answer
             _mark_serve("to-no-data")
-            return JSONResponse(content={"ticker": resp_ticker, "tf": tf, "bars": [],
-                                         "no_data": True, "reason": "no_provider_data"},
-                                headers={"Cache-Control": "public, max-age=300"})
+            content = {"ticker": resp_ticker, "tf": tf, "bars": [], "no_data": True, "reason": "no_provider_data"}
+            # ⭐ (owner rule 2026-11-29, cloud dated A/B 46209241352: a 15m chart at 1/3/2006 showed "No 15m bars at this
+            # date" while its series holds years of them) AN INTRADAY WINDOW BEFORE THE SERIES' FIRST BAR CARRIES ITS
+            # EARLIEST BARS beside the empty answer. ⛔ The empty answer stays: scroll-back asks `to=` its oldest bar's
+            # date and reads it as "nothing older" (later rows would be bars it already holds). `proven` is always false:
+            # no intraday proof exists (`_earliest_held`), so these are the oldest rows HELD, never claimed as the listing.
+            if not date_tf:
+                _early = _earliest_held(ticker_up, tf, bars)
+                if _early is not None:
+                    content["earliest"] = _early
+            return JSONResponse(content=content, headers={"Cache-Control": "public, max-age=300"})
         return _replay_warming_response(resp_ticker, tf)       # never the recent bars: re-poll the window
     if not date_tf and not _proven and (_intraday_window_missing or len(rows) < int(bars)):
         if _intraday_window_missing:

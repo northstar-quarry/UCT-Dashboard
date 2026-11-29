@@ -622,6 +622,15 @@ export function useBarSnapshotBars({
     () => (key ? store.network.tailExhausted(key) : false),
     () => false,
   )
+  // ⛔⛔ (2026-11-29, #3227) A CORRECTED HISTORY HELD FOR ITS DEEPER ROWS IS NEVER PAINTED AS COMPLETE. While the store holds
+  // a full answer of another row series (a risen history_rev) for the new identity's deeper rows (network.historyStaging),
+  // the chart still shows the OLD frame, whose rows predate the correction: StockChart reads this into the currentness
+  // verdict as UPDATING (the badge the chart already shows for unverified data) until the whole new depth lands.
+  const _historyStaging = useSyncExternalStore(
+    useCallback((cb) => (key && store.network.subscribeHistoryStaging ? store.network.subscribeHistoryStaging(key, cb) : () => {}), [store, key]),
+    () => (key && store.network.historyStaging ? store.network.historyStaging(key) : false),
+    () => false,
+  )
   const _tailCatchupRef = useRef(null)
   if (_tailCatchupRef.current == null) _tailCatchupRef.current = createTailPollState()
   _tailCatchupRef.current.key = key ?? ''
@@ -827,6 +836,6 @@ export function useBarSnapshotBars({
     bars, data, error, mutate, isValidating, compareData, idbReadyForRef, idbBarsRef,
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
-    _histPrependOn, _loadOlder, _symU, _idbBasisMismatch: false, _staleContext, _tfSwitchHold,
+    _histPrependOn, _loadOlder, _symU, _idbBasisMismatch: false, _staleContext, _tfSwitchHold, _historyStaging,
   }
 }

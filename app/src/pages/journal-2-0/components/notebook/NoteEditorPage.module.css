@@ -773,7 +773,7 @@
      message's own module class. */
   .headerControls .headerMsg { flex-basis: 100%; order: 3; white-space: normal; }
   /* An icon whose word is hidden sits centred (its inline 4 px gap was for the word). */
-  .chromeBtn:has(> .phoneIconLabel) > svg { margin-right: 0 !important; }
+  .chromeBtn:has(> .phoneIconLabel) > :not(.phoneIconLabel) { margin-right: 0 !important; }   /* (the icon: no type selector right of a :has(), styles/hasNoTypeOnRight.test.js) */
   /* .folderInline: its finger floor lives in the <=1024px block (tablet is touch too). */
   .column { padding: 0 16px; margin: 16px auto 72px; }
   /* Final polish (WebKit at 390 px): the floating "+" covered the last chart's corner. The column can scroll clear of

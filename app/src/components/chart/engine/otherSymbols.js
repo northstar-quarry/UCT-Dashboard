@@ -47,7 +47,7 @@
 import { FORMULA_DATA_READS } from './ast/parse.js'
 import { SYMBOL_EXCHANGE_CONFIRMED } from './ast/bind'
 import { isoDay, SERIES_GAPS_READ_NA, SERIES_UNKNOWN_BEFORE_FIRST, isoWeekDayOf, isoDayPlus, tfBucket, EVENT_BEFORE_RECORD_CODE,
-  SERIES_EVENT_RECORD, BREADTH_BEFORE_RECORD_CODE } from './ast/interpret'
+  SERIES_EVENT_RECORD, BREADTH_BEFORE_RECORD_CODE, SERIES_FRESHNESS, DATA_LATE_CODE } from './ast/interpret'
 // ⭐ RS RATING L13 — the exchange's sessions (a month's first session, a row's next session)
 import { isTradingDay, closeTime, isHalfDay } from '../../../lib/marketClock/sessionCalendar.js'
 import { DEFAULT_LIMITS } from './runtime/limits.js'
@@ -123,6 +123,8 @@ export const OTHER_SYMBOL_REFUSAL = Object.freeze({
   BREADTH_INTRADAY: 'other-symbol:breadth-intraday',    // an intraday chart: UCT holds one count per session
   BREADTH_NOT_AVAILABLE: 'other-symbol:breadth-not-available', // the breadth door is dark or refused for this member
   BREADTH_BEFORE_RECORD: BREADTH_BEFORE_RECORD_CODE,     // PER BAR: a bar before UCT's breadth counts begin
+  // ⭐⭐ H10 — a UCT data read whose feed is late (`interpret.js::SERIES_FRESHNESS`):
+  DATA_LATE: DATA_LATE_CODE,                             // PER BAR: a bar past the day the feed's next update was due
 })
 
 const CONFIRMED_PINE = new Set(Object.values(SYMBOL_EXCHANGE_CONFIRMED))
@@ -1505,7 +1507,11 @@ export function resolveFormulaSymbols(def, ctx = {}) {
           + `timeframe are not in hand${status ? ` (${status})` : ''}, so every value that reads it is left blank` })
       continue
     }
-    symbols[ticker] = bars
+    // ⭐⭐ H10 — a UCT data read (the vocabulary's `bars` venue: UCT breadth, Market Indicators) carries its feed's
+    // freshness: a bar past the day its next value was due is withheld and named, never drawn from the last one
+    const read = Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, ticker) ? FORMULA_DATA_READS[ticker] : null
+    const fresh = read && read.venue === 'bars' ? dataFreshnessRecordOf(ticker, entry, read) : null
+    symbols[ticker] = fresh ? markDataFreshness(bars, fresh) : bars
     served.push(ticker)
   }
   if (vouched.length) {
@@ -1612,7 +1618,51 @@ export function markBreadthSeries(series, ticker, entry) {
   Object.defineProperty(series, SERIES_EVENT_RECORD, { value: Object.freeze({ code: BREADTH_BEFORE_RECORD_CODE,
     family: 'breadth', ticker: String(ticker).trim().toUpperCase(), spelling: base, exchange, knownFrom, from: first }),
   enumerable: false, configurable: true })
+  // ⭐⭐ H10 — and the door's freshness (`pine_breadth.read`'s block): a bar past the day the next session's counts were
+  // due is withheld and named `data:late`. The series is this bind's own (`witnessedBarsOf`), so it is marked in place.
+  const fresh = dataFreshnessRecordOf(String(ticker).trim().toUpperCase(), entry,
+    FORMULA_DATA_READS[base] || { family: 'breadth', words: `UCT breadth \`USI:${base}\`` })
+  if (fresh) markDataFreshness(series, fresh, { inPlace: true })
   return series
+}
+
+/** ⭐⭐ H10 (2026-11-29, data health) — THE FRESHNESS RECORD OF A SUPPLIED UCT DATA SERIES, or null: the server's
+ *  `freshness` block (`api/services/data_freshness.py`: `{rule, lastUpdated, historyBegins, nextDue, lateFrom}`, carried
+ *  on the entry by `secondaryBars.js::_read` / `breadthSupply.js`) with the read's own words. Plain data (it rides the
+ *  other-symbol record across the host worker's `postMessage`). ⛔ A block whose days cannot be read is no record: no
+ *  late bar is decided from a guess. */
+const FRESH_DAY = /^\d{4}-\d{2}-\d{2}$/
+export function dataFreshnessRecordOf(ticker, entry, read = null) {
+  const f = entry && entry.freshness && typeof entry.freshness === 'object' ? entry.freshness : null
+  if (!f || !FRESH_DAY.test(String(f.lateFrom || '')) || !FRESH_DAY.test(String(f.lastUpdated || ''))) return null
+  const t = String(ticker).trim().toUpperCase()
+  const r = read || FORMULA_DATA_READS[t] || null
+  return { ticker: t, family: (r && r.family) || null, words: (r && r.words) || null, rule: f.rule || null,
+    lastUpdated: f.lastUpdated, historyBegins: FRESH_DAY.test(String(f.historyBegins || '')) ? f.historyBegins : null,
+    nextDue: FRESH_DAY.test(String(f.nextDue || '')) ? f.nextDue : null, lateFrom: f.lateFrom }
+}
+/** ⭐⭐ H10 — mark a served series with its freshness record (`interpret.js::SERIES_FRESHNESS`): its bars on or after
+ *  `lateFrom` are withheld and named `data:late`. The HELD array is never marked (another read may share it): a copy,
+ *  one per held array and record (so a bind made twice hands the evaluator the same series). */
+const _freshCopies = new WeakMap()
+export function markDataFreshness(series, record, { inPlace = false } = {}) {
+  if (!Array.isArray(series) || !record) return series
+  if (inPlace && Object.isExtensible(series)) {
+    Object.defineProperty(series, SERIES_FRESHNESS, { value: Object.freeze({ ...record }), enumerable: false, configurable: true })
+    return series
+  }
+  const key = `${record.ticker}|${record.lastUpdated}|${record.lateFrom}|${record.historyBegins}|${record.nextDue}`
+  const had = _freshCopies.get(series)
+  if (had && had.key === key) return had.copy
+  const copy = series.slice()
+  for (const k of [SERIES_UNKNOWN_BEFORE_FIRST, SERIES_EVENT_RECORD, SERIES_GAPS_READ_NA, SERIES_NEWEST_FORMING, SERIES_PAGE_FILLED]) {
+    if (Object.prototype.hasOwnProperty.call(series, k)) {
+      Object.defineProperty(copy, k, { value: series[k], enumerable: false, configurable: true })
+    }
+  }
+  Object.defineProperty(copy, SERIES_FRESHNESS, { value: Object.freeze({ ...record }), enumerable: false, configurable: true })
+  _freshCopies.set(series, { key, copy })
+  return copy
 }
 
 /** The sentences the bind says for an event read on a chart timeframe its placement is not witnessed on. */

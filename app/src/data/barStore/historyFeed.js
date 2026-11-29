@@ -19,23 +19,9 @@ import { parseKey, isIntradayTf } from './types'
 import { lakeTargetBars, etDateOf } from '../../utils/historyPrepend'
 import { etMidnightEpoch } from '../historyLake/adjust'
 
-export const HISTORY_LAKE_KEY = 'uct.historyLake'
-
-/** The per-browser switch ('1' on, '0' off) or, when it is unset or unreadable, `byDefault`. */
-export function historyLakeEnabled({ byDefault = false } = {}) {
-  let v = null
-  try { v = typeof localStorage !== 'undefined' ? localStorage.getItem(HISTORY_LAKE_KEY) : null } catch { v = null }
-  if (v === '1') return true
-  if (v === '0') return false
-  return !!byDefault
-}
-
-/** The app's store defaults the lake ON; the test runner's default store does not (`mode` 'test'). */
-export function lakeOnByDefault(mode) {
-  let m = mode
-  if (m === undefined) { try { m = import.meta.env.MODE } catch { m = undefined } }
-  return m !== 'test'
-}
+// (the lake's per-browser switch: data/historyLake/lakeIndex.js, a leaf the page's boot imports too; re-exported here)
+export { HISTORY_LAKE_KEY, historyLakeEnabled, lakeOnByDefault } from '../historyLake/lakeIndex'
+import { historyLakeEnabled, lakeOnByDefault } from '../historyLake/lakeIndex'
 
 /** The history feed the APP's store is built with (index.js getBarStore): a feed unless this browser
  *  says '0' (or, in the test runner, unless a suite says '1'); null otherwise. */

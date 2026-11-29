@@ -50,14 +50,33 @@ const dispatch = (action) => act(() => {
 })
 
 describe('useBarSnapshotBars — status → frame (intraday)', () => {
-  it('returns the 24-binding shape of useLegacyChartBars', () => {
+  // (2026-11-29, #3227) 25 bindings: `_historyStaging` (a corrected history held for its deeper rows: StockChart's currentness
+  // reads it as UPDATING). The legacy source returns it too (always false), so the two hooks keep ONE binding list.
+  const BINDINGS = [
+    '_customBaseIntraday', '_hasOverride', '_histMutateRef', '_histPrependOn', '_historyStaging', '_idbBasisMismatch',
+    '_intradayLike', '_isCustomTf', '_lastTailStatusRef', '_loadOlder', '_resolveDailyTodaySeed',
+    '_staleContext', '_symU', '_tailCatchupRef', '_tfSwitchHold', 'bars', 'compareData', 'dailyRepairTodayRef',
+    'data', 'error', 'idbBarsRef', 'idbReadyForRef', 'isValidating', 'mutate', 'paintSymRef',
+  ]
+  it('returns the 25-binding shape of useLegacyChartBars', () => {
     const { result } = renderHook(() => useBarSnapshotBars(params()))
-    expect(Object.keys(result.current).sort()).toEqual([
-      '_customBaseIntraday', '_hasOverride', '_histMutateRef', '_histPrependOn', '_idbBasisMismatch',
-      '_intradayLike', '_isCustomTf', '_lastTailStatusRef', '_loadOlder', '_resolveDailyTodaySeed',
-      '_staleContext', '_symU', '_tailCatchupRef', '_tfSwitchHold', 'bars', 'compareData', 'dailyRepairTodayRef',
-      'data', 'error', 'idbBarsRef', 'idbReadyForRef', 'isValidating', 'mutate', 'paintSymRef',
-    ])
+    expect(Object.keys(result.current).sort()).toEqual(BINDINGS)
+  })
+  it('the legacy source returns the very same 25 bindings (its return object, read from the source)', async () => {
+    // (a source read: the legacy hook needs SWR, IndexedDB and a dozen loaders to mount; its binding list is its return)
+    const { readFileSync } = await import('node:fs')
+    const { resolve } = await import('node:path')
+    const src = readFileSync(resolve(process.cwd(), 'src/components/chart/useLegacyChartBars.js'), 'utf8')
+    const start = src.lastIndexOf('  return {')
+    const body = src.slice(start + '  return {'.length, src.indexOf('  }', start))
+    const keys = body.split('\n')
+      .map((line) => line.replace(/\/\/.*$/, ''))
+      .join(' ')
+      .split(',')
+      .map((part) => part.trim().split(':')[0].trim())
+      .filter(Boolean)
+    expect([...new Set(keys)].sort()).toEqual(BINDINGS)
+    expect(body).toMatch(/_historyStaging:\s*false/)
   })
 
   it('empty → nothing; provisional → CONTEXT minus its last candle, developing channel FROZEN (null)', () => {

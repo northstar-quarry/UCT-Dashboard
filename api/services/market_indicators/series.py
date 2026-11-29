@@ -82,7 +82,8 @@ def scalar_to_bars(points: list[dict]) -> list[dict]:
 
 
 def step_to_daily(points: list[dict], calendar: list[str],
-                  max_carry_days: int = MAX_CARRY_DAYS) -> list[dict]:
+                  max_carry_days: int = MAX_CARRY_DAYS, rule: Optional[str] = None,
+                  last_out: Optional[dict] = None) -> list[dict]:
     """A WEEKLY observation series rendered across a DAILY session calendar.
 
     ⭐⭐ HOLD-LAST-KNOWN-VALUE, AND THAT IS NOT INTERPOLATION. NAAIM's Wednesday reading
@@ -97,11 +98,18 @@ def step_to_daily(points: list[dict], calendar: list[str],
     standing level — one reading must never paper over a source that stopped. That is
     the rule `breadth_sentiment_history` already applies server-side, and the rule the
     put/call series was removed from the fill list for violating.
+
+    ⭐⭐ H10 (2026-11-29) -- AND NEVER PAST THE NEXT OBSERVATION'S DEADLINE. With ``rule`` (a
+    `data_freshness` cadence) an observation stands only through the day before its ``lateFrom``
+    (`data_freshness.carry_through`): a survey whose next week never came is a hole from the day the
+    next one was due plus slack, never the old reading drawn as if it were current. On schedule the
+    next observation lands first, so no carried bar changes. ``last_out`` (a dict) is filled with the
+    newest observation placed on a bar (``{t, asof}``), the one the series' freshness is read from.
     """
     if not points:
         return []
-    obs = sorted(({"t": p["t"], "v": _finite(p.get("v"))} for p in points),
-                 key=lambda p: p["t"])
+    obs = sorted(({"t": p["t"], "v": _finite(p.get("v")), "asof": p.get("asof")} for p in points),
+                 key=lambda p: (p["t"], p["asof"] or ""))
     obs = [p for p in obs if p["v"] is not None]
     if not obs:
         return []
@@ -124,14 +132,25 @@ def step_to_daily(points: list[dict], calendar: list[str],
             age = (_dt.date.fromisoformat(day) - _dt.date.fromisoformat(cur["t"])).days
         except ValueError:
             continue
-        if age > max_carry_days:
+        through = _carry_through_of(rule, cur) if rule else None
+        if age > max_carry_days or (through is not None and day > through):
             prev_close = None                          # the hole breaks the body chain
             continue
         v = cur["v"]
         o = prev_close if prev_close is not None else v
         out.append({"t": day, "o": o, "h": max(o, v), "l": min(o, v), "c": v, "v": 0})
+        if last_out is not None:
+            last_out["t"], last_out["asof"] = cur["t"], cur.get("asof")
         prev_close = v
     return out
+
+
+def _carry_through_of(rule: str, point: dict) -> Optional[str]:
+    """The last day ``point`` may stand on a daily bar under ``rule`` (memoised on the point: one walk per point)."""
+    if "_through" not in point:
+        from api.services import data_freshness
+        point["_through"] = data_freshness.carry_through(rule, point["t"], point.get("asof"))
+    return point["_through"]
 
 
 def session_calendar(universe: str = "us", since: str = "") -> list[str]:
@@ -313,21 +332,54 @@ def cot_observations(row) -> list[dict]:
     return out
 
 
-def cot_daily_bars(row) -> list[dict]:
+def cot_daily_bars(row, last_out: Optional[dict] = None) -> list[dict]:
     pts = cot_observations(row)
     if not pts:
         return []
-    return step_to_daily(pts, weekday_calendar(pts[0]["t"]))
+    return step_to_daily(pts, weekday_calendar(pts[0]["t"]), rule=freshness_rule_of(row), last_out=last_out)
 
 
 # ── The one builder ──────────────────────────────────────────────────────────
 
-def daily_bars(series_id: str) -> list[dict]:
+def freshness_rule_of(row) -> Optional[str]:
+    """⭐⭐ H10 -- the `data_freshness` cadence of a registry row: a weekly survey, a COT report, or a daily
+    series (Cboe's end-of-day values, the breadth store's sessions). None for a source type this module does not
+    serve (no rule is guessed)."""
+    from api.services import data_freshness as df
+    st = getattr(row, "source_type", None)
+    if st == reg.SRC_SURVEY:
+        return df.RULE_WEEKLY_SURVEY
+    if st == reg.SRC_COT:
+        return df.RULE_WEEKLY_COT
+    if st in (reg.SRC_VOLATILITY, reg.SRC_BREADTH_DERIVED):
+        return df.RULE_DAILY
+    return None
+
+
+def daily_bars(series_id: str, last_out: Optional[dict] = None) -> list[dict]:
     """Daily bars for a canonical series id, oldest first. `[]` when unavailable.
 
     ⛔ AN EMPTY LIST IS "WE CANNOT SERVE THIS", never "the market was flat". Every
     caller renders empty as an absence, and nothing here fabricates a point to avoid it.
+    ``last_out``: filled with the newest observation a bar carries (``{t, asof}``, `freshness_of`).
     """
+    out = _daily_bars(series_id, last_out)
+    if last_out is not None and "t" not in last_out and out:
+        last_out["t"], last_out["asof"] = out[-1]["t"], None      # a series that is its observations
+    return out
+
+
+def freshness_of(row, daily: list[dict], last: dict) -> Optional[dict]:
+    """⭐⭐ H10 -- the `freshness` block a bars answer carries for ``row`` (`data_freshness.block`): when its newest
+    observation was, where its history begins, when the next was due and from which day a bar is late."""
+    rule = freshness_rule_of(row)
+    if not rule or not daily or not last.get("t"):
+        return None
+    from api.services import data_freshness
+    return data_freshness.block(rule, last["t"], daily[0]["t"], last.get("asof"))
+
+
+def _daily_bars(series_id: str, last_out: Optional[dict] = None) -> list[dict]:
     row = reg.get(series_id)
     if row is None:
         return []
@@ -341,10 +393,10 @@ def daily_bars(series_id: str) -> list[dict]:
         if not pts:
             return []
         cal = session_calendar("us", since=pts[0]["t"])
-        return step_to_daily(pts, cal)
+        return step_to_daily(pts, cal, rule=freshness_rule_of(row), last_out=last_out)
 
     if row.source_type == reg.SRC_COT:
-        return cot_daily_bars(row)
+        return cot_daily_bars(row, last_out=last_out)
 
     if row.source_type == reg.SRC_BREADTH_DERIVED:
         from api.services.market_indicators import producers
@@ -388,15 +440,19 @@ def build_bars(symbol: str, tf: str = "D", bars: int = 5000) -> dict:
         if prod is not None:
             comp = reg.get(prod.primary_component)
             if comp is not None:
-                out = resample(daily_bars(comp.id), tf)
+                last: dict = {}
+                daily = daily_bars(comp.id, last)
+                out = resample(daily, tf)
                 if bars and len(out) > bars:
                     out = out[-int(bars):]
-                return {"ticker": prod.id, "tf": tf, "bars": out}
+                return _with_freshness({"ticker": prod.id, "tf": tf, "bars": out}, comp, daily, last)
             return {"ticker": prod.id, "tf": tf, "bars": []}
         # ⛔ An unresolved or DORMANT identity serves an empty series, never another
         # series' numbers. `resolve()` hides dormant rows, so NYMO lands here.
         return {"ticker": (symbol or "").upper(), "tf": tf, "bars": []}
-    out = resample(daily_bars(row.id), tf)
+    last = {}
+    daily = daily_bars(row.id, last)
+    out = resample(daily, tf)
     if bars and len(out) > bars:
         out = out[-int(bars):]
     # ⛔⛔ THE TICKER ECHOES THE REQUEST, exactly as the product branch above and
@@ -405,7 +461,19 @@ def build_bars(symbol: str, tf: str = "D", bars: int = 5000) -> dict:
     # spelling other than the member-facing symbol a blank chart: a typed alias (`$NYMO`,
     # `SENT:NAAIM`) and — once the exchange rows' symbol became `NYMO` (2026-10-07) — every
     # saved chart holding the canonical id `NYSE:MCO`. Same series, whichever key resolved it.
-    return {"ticker": (symbol or "").strip().upper(), "tf": tf, "bars": out}
+    return _with_freshness({"ticker": (symbol or "").strip().upper(), "tf": tf, "bars": out}, row, daily, last)
+
+
+def _with_freshness(res: dict, row, daily: list[dict], last: dict) -> dict:
+    """⭐⭐ H10 -- the answer with its `freshness` block (additive: a client that reads none is unchanged)."""
+    try:
+        f = freshness_of(row, daily, last)
+    except Exception:
+        _log.exception("market indicators: freshness of %s failed", getattr(row, "id", "?"))
+        f = None
+    if f:
+        res["freshness"] = f
+    return res
 
 
 #: How long a computed availability snapshot stays servable.

@@ -346,6 +346,7 @@ export function chartTimesFor(bars, adjustTime) {
   if (hit) { _stats.timesHit += 1; return hit }
   const out = new Array(bars.length)
   for (let i = 0; i < bars.length; i++) out[i] = adjustTime(bars[i].t)
+  Object.freeze(out)   // shared read-only by every reader (review of #3210): a write throws instead of moving a sibling's times
   byFn.set(adjustTime, out)
   _stats.timesBuilt += 1
   _times.weigh(rowOf(bars), out.length)
@@ -367,6 +368,11 @@ export function deriveFrom(src, name, sig, fn) {
   const k = `${name}\u0001${sig}`
   if (m.has(k)) { _stats.derivedHit += 1; return m.get(k) }
   const v = fn()
+  // ⛔ (review of #3210) A FILED ARRAY IS SHARED, SO IT IS FROZEN. Every layer that reads the same bars now gets the SAME
+  // array object (one adjustTime identity), so a push or an index write by one reader would change what every other
+  // layer draws. An array this call built is frozen: such a write throws (strict mode) where it is made. The source
+  // array itself (a session filter that had nothing to drop answers with `src`) is not ours to freeze.
+  if (Array.isArray(v) && v !== src) Object.freeze(v)
   m.set(k, v)
   let n = _barsOf(v)
   while (m.size > DERIVED_PER_SOURCE) {
@@ -376,6 +382,53 @@ export function deriveFrom(src, name, sig, fn) {
   }
   _derived.weigh(rowOf(src), n)
   return v
+}
+
+// ─── ⭐⭐ WHAT A DERIVATION BUILT LAST, FOR ITS NEXT ARRAY (2026-11-29, the chart's boot garbage, lane B) ─────────────
+// `deriveFrom` answers the same array again; every data phase of an open (the device copy, the network answer, its tail,
+// the deeper history, the re-cut) is a NEW array, so each was derived from nothing: 6-10 full re-derives of every row,
+// per chart, per open. A per-bar derivation (chartDerived: candles, closes, volume, its average) now also gets the arrays
+// it built most recently under the same name and recipe (`lineage`: the recipe's signature without the identity of the
+// array it reads), newest first, and reuses each point it would build again exactly (chartDerived `pickPrior`). Held
+// WEAKLY: an array no chart and no cache keeps is collected as before; this list keeps nothing alive.
+export const LINEAGE_KEPT = 8
+const _lineage = new Map()   // `${name}\u0001${lineage}` -> weak handles, oldest first
+/** The arrays derived last under (`name`, `lineage`) still alive, newest first. */
+export function priorDerived(name, lineage) {
+  const l = _lineage.get(`${name}\u0001${lineage}`)
+  if (!l) return []
+  const out = []
+  for (let i = l.length - 1; i >= 0; i--) { const v = l[i].deref(); if (v) out.push(v) }
+  return out
+}
+/** `out` was derived under (`name`, `lineage`): the next array asking that recipe may reuse its points. */
+export function noteDerived(name, lineage, out) {
+  if (!Array.isArray(out) || !out.length) return
+  const k = `${name}\u0001${lineage}`
+  let l = _lineage.get(k)
+  if (!l) {
+    l = []
+    _lineage.set(k, l)
+    while (_lineage.size > LINEAGE_KEYS) _lineage.delete(_lineage.keys().next().value)
+  }
+  for (let i = l.length - 1; i >= 0; i--) { const v = l[i].deref(); if (!v || v === out) l.splice(i, 1) }
+  l.push(_weak(out))
+  // without WeakRef a handle is strong: keep only the newest two then
+  const keep = _WeakRef ? LINEAGE_KEPT : 2
+  if (l.length > keep) l.splice(0, l.length - keep)
+}
+const LINEAGE_KEYS = 64
+/**
+ * `deriveFrom(src, name, sig, …)` for a per-bar derivation: on a miss `fn(priors)` is handed the arrays built last under
+ * (`name`, `lineage`), and what it builds is noted for the next. `lineage` must name every value `fn` reads besides
+ * `src` and what it compares exactly (chartDerived reuses a point only when it equals the one it would build).
+ */
+export function deriveRows(src, name, sig, lineage, fn) {
+  return deriveFrom(src, name, sig, () => {
+    const v = fn(priorDerived(name, lineage))
+    noteDerived(name, lineage, v)
+    return v
+  })
 }
 
 /** The derived bars held now, and the rows holding them: the derived values and the chart times (each its own cache,
@@ -395,7 +448,7 @@ registerBarHolder('derived', () => {
 })
 
 /** Tests: forget every derived value and chart-time array. */
-export function __resetDerivedForTests() { _derived.clear(); _times.clear(); _held.clear() }
+export function __resetDerivedForTests() { _derived.clear(); _times.clear(); _held.clear(); _lineage.clear() }
 
 // ─── an object named by identity, inside a content signature ─────────────────────────────────────────
 const _serials = new WeakMap()

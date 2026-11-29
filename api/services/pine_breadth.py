@@ -232,6 +232,15 @@ def read(spelling: str, now: Optional[float] = None) -> dict:
     age = now - float(doc.get("refreshedAt") or 0)
     if age > TTL_S:
         kick(*key)
-    return {**head, "state": "ready", "source": doc.get("state"), "rows": doc.get("rows") or [],
+    rows = doc.get("rows") or []
+    # ⭐⭐ H10 (2026-11-29) -- when these counts last updated and when the next session's were due (`data_freshness`, a
+    # daily series): the chart withholds and names a bar past `lateFrom`. Additive.
+    try:
+        from api.services import data_freshness as _df
+        fresh = _df.block(_df.RULE_DAILY, rows[-1].get("d"), rows[0].get("d")) if rows else None
+    except Exception:
+        fresh = None
+    return {**head, "state": "ready", "source": doc.get("state"), "rows": rows,
             "knownFrom": doc.get("knownFrom"), "ageS": int(age), "refreshing": age > TTL_S,
-            **({"staleSince": doc["staleSince"]} if doc.get("staleSince") else {})}
+            **({"staleSince": doc["staleSince"]} if doc.get("staleSince") else {}),
+            **({"freshness": fresh} if fresh else {})}

@@ -1007,3 +1007,24 @@ def test_the_front_doors_own_502_says_it_is_a_gap(dist, http):
         r = http.get(url + "/api/auth/me")
     assert r.status_code == 502
     assert r.headers.get("x-front-gap") == "1" and r.headers.get("retry-after") == "2"
+
+
+def test_buffered_writes_are_bounded_in_aggregate_and_released(dist, http, monkeypatch):
+    """Review of #3188: every eligible write is buffered up front, so the buffers are bounded IN AGGREGATE too. Over
+    the total, a write is streamed once without the replay (here: a fast 502, never held); the count returns to zero."""
+    monkeypatch.setenv(front_app.HOLD_ENV, "20")
+    monkeypatch.setattr(front_app, "REPLAY_BUFFER_TOTAL_MAX", 100)
+    app = front_app.create_app(dist=str(dist), upstream=f"127.0.0.1:{_free_port()}")
+    with _Server(app) as url:
+        app.state.buffered_bytes = 60                  # as if another write already held 60 of the 100
+        started = time.perf_counter()
+        r = http.post(url + "/api/j2/notes", content=b"x" * 50, headers={"Content-Type": "application/json"})
+        elapsed = time.perf_counter() - started
+        assert r.status_code == 502 and "x-uct-front-held" not in r.headers, "over the total: no replay, no hold"
+        assert elapsed < front_app.CONNECT_TIMEOUT_S + 2
+        assert app.state.buffered_bytes == 60, "nothing reserved for the write that was not buffered"
+        app.state.buffered_bytes = 0
+        monkeypatch.setenv(front_app.HOLD_ENV, "1")
+        r2 = http.post(url + "/api/j2/notes", content=b"x" * 50, headers={"Content-Type": "application/json"})
+        assert r2.status_code == 502 and "x-uct-front-held" in r2.headers, "under the total: buffered and held"
+        assert app.state.buffered_bytes == 0, "its reservation is released when the request ends"

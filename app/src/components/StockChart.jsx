@@ -7,8 +7,8 @@ import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
 import { recordPaint, PaintMemberContext, noteMemberView } from './chart/paintLog'
 import { LayerPaintContext } from './chart/layerPaint'
-import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate } from './chart/boardVisibility'
-import { computeBarTime, toChartTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
+import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning } from './chart/boardVisibility'
+import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
 import { lastCandlePos, pinNewestRange } from './chart/rightMargin'
 // (`foldOffGridBars` / `keepRthBars`: the session filter is `chart/chartDerived.sessionBarsOf`)
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
@@ -1485,9 +1485,39 @@ function drawnBindingsReader(engineRef) {
 // written in the creation effect it pinned the creation render's bars for good (a heap snapshot of a jsdom
 // mount: `__uctChartDebug.main.visibleRange -> context -> sessionAppliedBars`). Here its closures hold the
 // refs they read and nothing else. Rail: StockChart.closureChains.test.jsx.
+/** (2026-11-28) Is a hidden layer's full pass split across tasks (updateChart `_split`)? Off with localStorage
+ *  `uct.splitHidden.off` = '1'. */
+/** The view a member's SHOWN chart draws (range `lr`), for its next switch and the rows ahead (chart/paintLog
+ *  noteMemberView). ⛔ (review of #3137, F2) never from a hidden layer: the double buffer's shadow pane paints under the
+ *  same member, and its view is not the member's; `shown` reads the BOARD's handle (a slot's parent), so a flip inside a
+ *  shown board never drops the member while a hidden kept board still does. Out here, as the debug handle is: it holds
+ *  the refs it reads and nothing else (StockChart.closureChains). */
+function noteChartView(lr, memberRef, tfRef, visRef) {
+  if (!lr || boardHiddenNow(visRef.current)) return
+  noteMemberView(memberRef.current, lr.to - lr.from, { tf: tfRef.current, shown: () => { const v = visRef.current; return !boardHiddenNow(v?.parent ?? v) } })
+}
+
+/** Run `fn` in a task of its own, soon (a MessageChannel message: no 4 ms clamp of nested timers, never inside the
+ *  current task); returns the cancel. */
+function splitTask(fn) {
+  let live = true
+  if (typeof MessageChannel === 'function') {
+    const ch = new MessageChannel()
+    ch.port1.onmessage = () => { ch.port1.close(); if (live) fn() }
+    ch.port2.postMessage(0)
+    return () => { live = false; try { ch.port1.close() } catch { /* closed */ } }
+  }
+  const t = setTimeout(() => { if (live) fn() }, 0)
+  return () => { live = false; clearTimeout(t) }
+}
+
+function splitHiddenPassOn() {
+  try { return typeof localStorage === 'undefined' || localStorage.getItem('uct.splitHidden.off') !== '1' } catch { return true }
+}
+
 function chartDebugHandle({
   chartRef, candleSeriesRef, plotWindowRef, engineRef, priceManualRangeRef, priceManualRef,
-  userLockedViewRef, userViewLockedRef, vertMarginsRef, drawnSeriesRef,
+  userLockedViewRef, userViewLockedRef, vertMarginsRef, drawnSeriesRef, bigRef = null,
 }) {
   // StockChart's `mainPriceScale`, off the same refs (the price pane's scale, via the candle series)
   const mainPriceScale = () => candleSeriesRef.current?.priceScale?.() ?? chartRef.current?.priceScale('right') ?? null
@@ -1509,6 +1539,32 @@ function chartDebugHandle({
     // of main thread per 90 s with 4 charts, a quarter of the page's measured work). The newest
     // bar is one by-index lookup; `count` (rarely read) still walks the series, on demand.
     newestBar: () => { try { return newestSeriesBar(candleSeriesRef.current) } catch { return null } },
+    // ⭐ (2026-11-29, speed rig HISTORY_LOSS) The history the candle series holds: its oldest bar's time and its row count,
+    // the rows the app handed it (the render-window facade's `data()`: every row, not the library's window), so a
+    // window re-cut that renumbers the logical index never reads as history lost. The speed rig's jump probe reads it
+    // only when the newest index or bar moves (one `data()` per change, never per frame).
+    history: () => {
+      try {
+        const d = candleSeriesRef.current?.data?.() || []
+        let oldest = null
+        let count = 0
+        for (let i = 0; i < d.length; i++) {
+          if (isWhitespacePoint(d[i])) continue   // a whitespace slot (the D/W/M load reserve) is not a bar
+          if (oldest === null) oldest = d[i].time
+          count++
+        }
+        return { oldest, count }
+      } catch { return null }
+    },
+    // ⭐ (review of #3228) O(1): the length and first time of the candle array the chart handed the series (every row, the
+    // facade cuts the library's window from it), as one string. The speed rig keys its `history()` re-read on it, so an
+    // older-only drop (rows lost before the view, newest bar unchanged) is sampled the frame it happens.
+    historyKey: () => {
+      try {
+        const a = bigRef?.current?.ohlcData
+        return Array.isArray(a) ? `${a.length}|${a.length ? a[0].time : ''}` : ''
+      } catch { return '' }
+    },
     // Read-only: what each ENGINE series actually handed the renderer
     // (the fundamentals acceptance harness reads plotted values from here).
     engineSeries: () => {
@@ -6309,6 +6365,10 @@ function StockChartBody({
   const liveBarRef = useRef(null)     // Developing bar OHLCV tracked tick-by-tick (survives setData)
   const respNewestTRef = useRef(null)    // newest bar t (unix) in the latest /api/bars answer for THIS sym (I8 seal proof)
   const heldPushRef = useRef(null)      // { key: `${sym}|${tf}`, frames: Map<bar.t, frame> } — push frames held during a tf-switch hold
+  // (2026-11-28) a HIDDEN layer's full pass, split: the series still to apply in their own tasks (see updateChart)
+  const splitApplyRef = useRef(null)
+  // (an unmount mid-split applies nothing more and reports nothing)
+  useEffect(() => () => { if (splitApplyRef.current) { splitApplyRef.current.cancel(); splitApplyRef.current = null } }, [])
   const tfSwitchHoldRef = useRef(false)  // render → updateChart: a tf-switch hold is active (keep the old series)
   const liveBarSeriesRef = useRef(null) // `${sym}|${tf}` the held liveBarRef was seeded for (see the updateChart seed)
   const _onScreenSrcRef = useRef(null)   // { sym, tf, ext, bars } — the intraday series last on screen
@@ -9585,7 +9645,7 @@ function StockChartBody({
     bars, data, error, mutate, isValidating, compareData, idbReadyForRef, idbBarsRef,
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
-    _histPrependOn, _loadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold,
+    _histPrependOn, _loadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold, _historyStaging,
   } = useChartBars({
     sym, resolvedTf, _barsTf, _econId, showExtended, isIntraday, dedupMs, breadthSeries, replayCutoff,
     // (owner, 2026-11-27) the date box's anchor: an intraday chart reads the window ending at the date (the key the
@@ -9736,6 +9796,8 @@ function StockChartBody({
         pending: !!isValidating,
         retriesExhausted: tailRetriesExhausted(_tailCatchupRef.current, `${sym}_${_barsTf}`),
         terminalNoData: !!(data?.no_data && !(Array.isArray(bars) && bars.length)),
+        // ⛔ (#3227) a corrected history held for its deeper rows: the old frame is shown, never as complete (UPDATING)
+        historyStaging: !!_historyStaging,
       })
     : null
   // LIVE is the COMPLETE user-facing truth only when BOTH hold: the feed is live AND
@@ -9796,10 +9858,13 @@ function StockChartBody({
   // ── Memoized data transforms (only recompute when bars change) ─────────────
 
   // Offset intraday timestamps from UTC → ET so chart axis shows Eastern Time
-  const adjustTime = useCallback(
-    (t) => typeof t === 'number' ? toChartTime(t) : t,
-    []
-  )
+  // ⭐⭐ (2026-11-29, the chart's boot garbage, lane A) ONE FUNCTION FOR EVERY CHART (`chartAdjustTime`, module scope).
+  // It was a `useCallback` per instance: the same pure conversion, a different identity per chart, and the per-bar
+  // arrays (neighborFrames.deriveFrom) and the chart times (chartTimesFor) are filed under the recipe's signature, which
+  // names `adjustTime` by identity. So the chart in front, its hidden double-buffer layer and the preparer of the next
+  // rows each derived the SAME bars array into their own copy. One identity: a layer asking what another already
+  // derived finds it. Rail: StockChart.sharedLayers.test.jsx.
+  const adjustTime = chartAdjustTime
 
   // Extend the MA overlays out to the developing/live bar so they NEVER lag behind
   // the live candle. The live writers advance the candle series tick-by-tick (and
@@ -10944,13 +11009,8 @@ function StockChartBody({
     const apply = () => {
       let lr = null
       try { lr = ts.getVisibleLogicalRange() } catch { return }
-      // the view this member shows, for its next switch (chart/paintLog noteMemberView: a first paint holds this many bars)
-      // ⛔ (review of #3137, F2) not from a HIDDEN layer: the double buffer's shadow pane paints under the same member, and its
-      // view is not the member's; `shown` reads the BOARD's handle (a slot's parent), so a flip inside a shown board never
-      // drops the member while a hidden kept board still does
-      if (lr && !boardHiddenNow(boardVisibilityRef.current)) {
-        noteMemberView(paintMemberRef.current, lr.to - lr.from, { tf: activeTfRef.current, shown: () => { const v = boardVisibilityRef.current; return !boardHiddenNow(v?.parent ?? v) } })
-      }
+      // the view this member shows, for its next switch (noteChartView: never from a hidden layer)
+      if (lr) noteChartView(lr, paintMemberRef, activeTfRef, boardVisibilityRef)
       const N = barCountRef.current
       if (!lr || N < 1) return
       const lastIdx = N - 1
@@ -12001,7 +12061,12 @@ function StockChartBody({
   // VIRTUAL length (anchorIdx+1) to computeDefaultLogicalRange frames the anchor bar at
   // LAST_CANDLE_POS exactly like the newest bar normally is — later bars run off-screen
   // right. Returns false when no bar qualifies (caller falls through to normal framing).
-  const applyAnchorFrame = (chart) => {
+  // ⛔⛔ (2026-11-29, cloud dated A/B 46209241352: VISIBLE_CHANGE on 48/48 dated D switches) `setFrame`: updateChart's
+  // `_setFrame`, so its RESTATE step restates THIS range as a distance from the newest bar. Set behind its back, the
+  // restate read the re-based range back (the previous view's right offset on the new axis) and queued that offset AFTER
+  // this range: lightweight-charts applies both at its next draw, in order, so the switch's first frame kept the
+  // anchor's width at the OLD margin, and the re-assert moved it two frames later (StockChart.viewDatePaint.test).
+  const applyAnchorFrame = (chart, setFrame = null) => {
     const c = anchorCfgRef.current
     if (!chart || c.anchorIdx < 0) return false
     // (owner, 2026-11-27) the date box's anchor: the day's last bar AT the right edge (+0.5 bar, Go to date's own
@@ -12013,7 +12078,7 @@ function StockChartBody({
         { dailyDefaultBars: c.dailyDefaultBars, leftBarPad: c.leftBarPad, rightPadBars: c.rightPadBars,
           visibleBarsOverride: c.visibleBarsOverride, plotWidthPx: plotWidthOf(chart, containerRef.current) })
     anchorRangeRef.current = { from, to }
-    try { chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { return false }
+    try { if (setFrame) setFrame({ from, to }); else chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { return false }
     scheduleAnchorReassert()
     return true
   }
@@ -12216,6 +12281,11 @@ function StockChartBody({
   // ── Chart update — reuses chart instance, swaps data via setData() ─────────
   const updateChart = useCallback(() => {
     if (!containerRef.current) return
+    // ⛔ (2026-11-28) A NEWER PASS ENDS THE LAST PASS'S SPLIT: its remaining series are never applied (they would put the
+    // previous row's studies onto this one), and this pass applies every series in full (no 'noop' / 'incr' plan over
+    // series the cancelled split never filled)
+    let _splitCancelled = false
+    if (splitApplyRef.current) { splitApplyRef.current.cancel(); splitApplyRef.current = null; _splitCancelled = true }
     // The geometry of the frame ON SCREEN, measured against the series it was painted from,
     // BEFORE this pass empties or replaces anything: the newest real bar's offset from the
     // right edge (bars, net of that series' D/W/M developing-slot reserve) and the zoom width.
@@ -12394,7 +12464,7 @@ function StockChartBody({
     // a 'noop'/'incremental' plan (latched from a destroyed predecessor with
     // content-identical bars) must never skip its first real paint.
     const _freshChart = !chartRef.current || !candleSeriesRef.current
-    const _incr = _cfgSame && _plan.mode === 'incremental' && !_freshChart
+    const _incr = _cfgSame && _plan.mode === 'incremental' && !_freshChart && !_splitCancelled
     // Bars AND config byte-identical to the last paint → the series already hold
     // exactly this data; re-`setData`ing would be a pure wipe/repaint. CRITICAL in
     // EXTENDED HOURS: the live session price-tag (intradaySessionTagLines → allPriceLines)
@@ -12404,8 +12474,19 @@ function StockChartBody({
     // re-added every tick, shaking the chart. Skipping the no-op paint leaves the
     // developing bar (and the live-extended MAs) untouched; the price tags still
     // re-apply below.
-    const _noop = _cfgSame && _plan.mode === 'noop' && !_freshChart
+    const _noop = _cfgSame && _plan.mode === 'noop' && !_freshChart && !_splitCancelled
     lastCfgSigRef.current = _cfgSig
+    // ⭐⭐ (2026-11-28, the zoomed-out tc flip profile: after each flip a 56-75 ms task, the hidden layer's full pass of its
+    // new row setting ~11k rows on candles, volume and every average in ONE task, blocking a press made inside 60-220 ms)
+    // A HIDDEN LAYER'S FULL PASS IS SPLIT: candles and volume here, every other series in its own task after this one,
+    // and the layer reports its row (layerPaint: the double buffer flips only to a layer that reported) only once the
+    // last of them is applied. A press in between runs between those tasks and takes the normal switch. Nothing visible
+    // changes: a visible pass is never split, and a show while a split is running applies the rest first, in the
+    // show's own task (the layer follow below). `uct.splitHidden.off` = '1' turns it off.
+    // ⛔ (review of #3141, F1) ...never inside a SYNCHRONOUS pass (the press's freshener: it decides on this pass's report
+    // in the same flushSync, chart/boardVisibility runSyncPass)
+    const _split = !_noop && !_incr && boardHiddenNow(boardVisibilityRef.current) && splitHiddenPassOn() && !syncPassRunning()
+    const _splitQ = _split ? { items: [], closed: false } : null
     // (2026-11-27) a pass on a hidden layer (the double buffer's shadow pane) is no group member's paint: the member is
     // the chart on screen, and a flip records its own (chart/useDoubleBuffer.js)
     recordPaint(sym, resolvedTf, __heavy.committed.displayBars?.length ?? 0, _noop ? 'noop' : _incr ? 'incr' : 'full',
@@ -12417,26 +12498,21 @@ function StockChartBody({
     // (owner, 2026-11-27) and the replay cutoff it drew under: in change-date mode a hidden chart flips only under the front's
     // (review of #2936, INFO: the COMMITTED render's cutoff, as its bars are)
     // (owner, 2026-11-27) and the date box's anchor it framed under (`date|width`)
-    if (layerPaint) {
-      const _ac = anchorCfgRef.current
-      const anchor = _ac?.anchorWidth > 0 && _ac.anchorDate ? `${_ac.anchorDate}|${_ac.anchorWidth}` : null
-      try { layerPaint({ sym, tf: resolvedTf, ext: !!showExtended, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null, anchor }) } catch { /* a proof never costs a paint */ }
-    }
-    // TEMP DIAGNOSTIC — log only when the painted ticker changes (transitions are
-    // rare, so this is quiet). A phantom-chart blip = an unexpected extra hop here.
-    if (typeof window !== 'undefined' && window.__uctBarsDebug && paintSymRef.current !== `${sym}_${resolvedTf}`) {
-      console.log('[bars-paint]', 'PAINT', `${sym}_${resolvedTf}`, 'prev:', paintSymRef.current,
-        '| bars:', __heavy.committed.filteredBars.length, 'firstT:', __heavy.committed.filteredBars[0]?.t, 'lastT:', __heavy.committed.filteredBars[__heavy.committed.filteredBars.length - 1]?.t,
-        '| mode:', _incr ? 'incremental' : 'full')
-      paintSymRef.current = `${sym}_${resolvedTf}`
-    }
     // (returns whether the series now holds `data`: false when there was nothing to apply or setData threw)
-    const _applyData = (series, data) => {
+    // (`queued`: a split hidden pass's series applied now, in its own task: never queued again. Every series write of this
+    // pass goes through here, the one setData site the writer censuses count.)
+    // (review of #3191) declared ABOVE the split block below: its step / flush closures call it, and a synchronous flush
+    // there would otherwise meet it in its temporal dead zone (a ReferenceError)
+    const _applyData = (series, data, queued = false) => {
       if (!series || !data) return false
       // Nothing changed since the last paint — don't touch the series (see _noop).
       // A redundant setData here is what wiped the developing bar every tick in
       // extended hours; leaving the series as-is preserves the live-writer bar.
       if (_noop) return true
+      if (!queued && _splitQ && !_splitQ.closed && series !== candleSeriesRef.current && series !== volumeSeriesRef.current) {
+        _splitQ.items.push([series, data])
+        return true
+      }
       // A trailing WHITESPACE point means this series has nothing ON the newest
       // bar — Ichimoku's chikou is the real case: it plots each close 26 bars
       // BACK, so its head value sits 26 bars from the right and `update()` with
@@ -12447,6 +12523,45 @@ function StockChartBody({
         try { series.update(data[data.length - 1]); return true } catch { /* fall through to full setData */ }
       }
       try { series.setData(data); return true } catch { return false }
+    }
+    const _reportLayer = !layerPaint ? null : (() => {
+      const _ac = anchorCfgRef.current
+      const report = { sym, tf: resolvedTf, ext: !!showExtended, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
+        anchor: _ac?.anchorWidth > 0 && _ac.anchorDate ? `${_ac.anchorDate}|${_ac.anchorWidth}` : null }
+      return () => { try { layerPaint(report) } catch { /* a proof never costs a paint */ } }
+    })()
+    if (_splitQ) {
+      // the series after candles and volume, one per task; the report after the last (or at once on a show / unmount: see
+      // `flush`). A cancel (a newer pass) drops what is left and reports nothing: the newer pass reports its own row.
+      let timer = null
+      const done = () => { _splitQ.closed = true; if (splitApplyRef.current === state) splitApplyRef.current = null; _reportLayer?.() }
+      const step = () => {
+        timer = null
+        const it = _splitQ.items.shift()
+        if (it) _applyData(it[0], it[1], true)   // (a series that went with a recreate throws: caught there)
+        if (_splitQ.items.length) timer = splitTask(step)
+        else done()
+      }
+      const state = {
+        cancel: () => { if (timer) timer(); timer = null; _splitQ.items.length = 0; _splitQ.closed = true },
+        flush: () => {
+          if (timer) timer()
+          timer = null
+          while (_splitQ.items.length) { const it = _splitQ.items.shift(); _applyData(it[0], it[1], true) }
+          done()
+        },
+        pending: () => _splitQ.items.length,
+      }
+      splitApplyRef.current = state
+      timer = splitTask(step)
+    } else _reportLayer?.()
+    // TEMP DIAGNOSTIC — log only when the painted ticker changes (transitions are
+    // rare, so this is quiet). A phantom-chart blip = an unexpected extra hop here.
+    if (typeof window !== 'undefined' && window.__uctBarsDebug && paintSymRef.current !== `${sym}_${resolvedTf}`) {
+      console.log('[bars-paint]', 'PAINT', `${sym}_${resolvedTf}`, 'prev:', paintSymRef.current,
+        '| bars:', __heavy.committed.filteredBars.length, 'firstT:', __heavy.committed.filteredBars[0]?.t, 'lastT:', __heavy.committed.filteredBars[__heavy.committed.filteredBars.length - 1]?.t,
+        '| mode:', _incr ? 'incremental' : 'full')
+      paintSymRef.current = `${sym}_${resolvedTf}`
     }
 
     let chart = chartRef.current
@@ -12687,7 +12802,7 @@ function StockChartBody({
         window.__uctChartDebug = window.__uctChartDebug || {}
         const _dbg = chartDebugHandle({
           chartRef, candleSeriesRef, plotWindowRef, engineRef, priceManualRangeRef, priceManualRef,
-          userLockedViewRef, userViewLockedRef, vertMarginsRef, drawnSeriesRef,
+          userLockedViewRef, userViewLockedRef, vertMarginsRef, drawnSeriesRef, bigRef: _bigRef,
         })
         chartDebugHandleRef.current = _dbg
         // ⭐ (2026-11-27, the double-buffered next row) a chart CREATED on a hidden layer (a shadow pane, a board laid
@@ -15099,7 +15214,7 @@ function StockChartBody({
           const fromBar = Math.max(0, (entryIdx >= 0 ? entryIdx : 0) - 20)
           const toBar   = (exitIdx >= 0 ? exitIdx : __heavy.committed.filteredBars.length - 1) + 28
           _setFrame({ from: fromBar, to: toBar })
-        } else if (anchorOwnsFrame() && applyAnchorFrame(chart)) {
+        } else if (anchorOwnsFrame() && applyAnchorFrame(chart, _setFrame)) {
           // Anchored+reveal handled — nothing else to frame.
         } else {
           const _pt = pendingTfReframeRef.current
@@ -15146,7 +15261,7 @@ function StockChartBody({
       // Anchored chart: a backfill prepends older bars, shifting the anchor's index —
       // recompute the anchor frame from data instead of preserving relative position.
       // The moment the user moves the view, userViewMovedRef latches and this stops.
-      if (anchorOwnsFrame() && applyAnchorFrame(chart)) { /* framed */ } else {
+      if (anchorOwnsFrame() && applyAnchorFrame(chart, _setFrame)) { /* framed */ } else {
       // SAME ticker/tf, but the bar COUNT changed since the last render — the
       // IDB-cache → network full-fetch swap OR a viewport-first older-history
       // backfill / dwell-warm (FIRST_PAINT→full, 600→12025). A backfill only
@@ -15194,7 +15309,7 @@ function StockChartBody({
       const preLastIdx = oldBarCount - 1
       const prePad = oldRange.to - preLastIdx      // empty bars right of the last bar, BEFORE the update
       const preWidth = oldRange.to - oldRange.from
-      if (anchorOwnsFrame() && applyAnchorFrame(chart)) {
+      if (anchorOwnsFrame() && applyAnchorFrame(chart, _setFrame)) {
         // ANCHOR WINS over both settling guards, and this is the SINGLE place that
         // enforces it against them. A TF flip / keepPresent symbol switch arms
         // pendingTfReframeRef, whose arm below re-asserts NEWEST-at-right on every
@@ -17041,6 +17156,7 @@ function StockChartBody({
       if (pointerOverRef.current) legendHoveringRef.current = true
       // The crosshair owns the readout again: a hold kept for the legend is settled.
       legendHoldRef.current.settle()
+      legendLive = true
       setCrosshairData({
         time: param.time,
         open: o, high: h, low: l, close: c,
@@ -17072,18 +17188,50 @@ function StockChartBody({
       processCrosshair(param)
     }
 
+    // ⛔ (2026-11-29, LoAF on every press of the cloud rig: a 292 ms `CANVAS.onmouseleave` inside an arrow press) A CHART
+    // ON A HIDDEN LAYER TAKES NO CROSSHAIR EVENT. A double-buffered flip swaps the layers under a still pointer, so the
+    // browser sends the OLD front's canvas a mouseleave: the empty-state branch below then re-rendered the whole hidden
+    // chart (and told the linked charts) inside the press. Instead the hidden chart notes that its legend may hold a
+    // crosshair readout (`legendLive`), clears it in idle time while hidden, and, if that has not run yet, clears it
+    // synchronously when its layer is shown, in the same task (StockChart.hiddenCrosshair.test.jsx).
+    let legendLive = false
+    let cancelIdle = null
+    const legendOff = () => {
+      legendLive = false
+      legendHoveringRef.current = false
+      setCrosshairData(offHoverCrosshair())
+      refreshOffHoverEndTags(alwaysShowLegend && !compactLegendRef.current)
+    }
+    const vis = boardVisibilityRef.current
+    const unVis = vis && vis.layer && typeof vis.subscribe === 'function' ? vis.subscribe(() => {
+      if (boardHiddenNow(vis)) {
+        if (crosshairRafRef.current != null) { cancelAnimationFrame(crosshairRafRef.current); crosshairRafRef.current = null }
+        crosshairParamRef.current = null
+        // the flip itself tells the linked charts ONCE that the local user left this chart (the hidden chart takes no
+        // leave of its own now), so none of them keeps a stale crosshair until the new front's first mousemove. Only a
+        // chart the pointer was hovering tells it: a chart showing a synced crosshair never clears another's.
+        if (legendHoveringRef.current && !applyingExternalRef.current && typeof onCrosshairMoveRef.current === 'function') {
+          try { onCrosshairMoveRef.current(null) } catch { /* a linked chart mid-unmount */ }
+        }
+        if (legendLive && !cancelIdle) {
+          const run = () => { cancelIdle = null; if (legendLive && boardHiddenNow(vis)) legendOff() }
+          if (typeof requestIdleCallback === 'function') { const id = requestIdleCallback(run, { timeout: 1000 }); cancelIdle = () => { try { cancelIdleCallback(id) } catch { /* gone */ } } }
+          else { const t = setTimeout(run, 200); cancelIdle = () => clearTimeout(t) }
+        }
+        return
+      }
+      if (cancelIdle) { cancelIdle(); cancelIdle = null }
+      if (legendLive) legendOff()
+    }) : null
     const handler = (param) => {
+      if (boardHiddenNow(boardVisibilityRef.current)) return
       // Empty-state events bypass the rAF queue so the legend clears immediately
       if (!param.point || !param.time) {
         if (crosshairRafRef.current != null) { cancelAnimationFrame(crosshairRafRef.current); crosshairRafRef.current = null }
         crosshairParamRef.current = null
         // ⭐ The pointer moved onto the hover-only legend: keep the readout it is reading
         // (`legendPointerHold`). The sync bus is still told the chart was left.
-        if (!legendHoldRef.current.keepsReadout()) {
-          legendHoveringRef.current = false
-          setCrosshairData(offHoverCrosshair())
-          refreshOffHoverEndTags(alwaysShowLegend && !compactLegendRef.current)
-        }
+        if (!legendHoldRef.current.keepsReadout()) legendOff()
         // Tell the sync bus the local user left the chart — but not when this
         // empty event was self-induced by applying an external crosshair.
         if (!applyingExternalRef.current && typeof onCrosshairMoveRef.current === 'function') {
@@ -17102,6 +17250,8 @@ function StockChartBody({
 
     return () => {
       try { chart.unsubscribeCrosshairMove(handler) } catch {}
+      if (unVis) unVis()
+      if (cancelIdle) { cancelIdle(); cancelIdle = null }
       if (crosshairRafRef.current != null) {
         cancelAnimationFrame(crosshairRafRef.current)
         crosshairRafRef.current = null
@@ -20006,6 +20156,13 @@ function StockChartBody({
       const chart = chartRef.current
       if (!chart) return
       const hidden = boardHiddenNow(vis)
+      // ⛔ (2026-11-28) A HALF-APPLIED LAYER NEVER REACHES THE SCREEN: a show (a flip, a board tab's return, a kept show, a
+      // resize's re-show: every one is this handle's change) while a split pass is running applies its remaining series
+      // now, in the show's own task, before anything is drawn
+      if (!hidden && splitApplyRef.current) splitApplyRef.current.flush()
+      // ...and a layer shown (a flip, a kept show) writes its view at once: a timeframe flip hands the member its new
+      // timeframe's view before any range change, so the next press's rows ahead are deepened for it (paintLog pageViewNeed)
+      if (!hidden) { let lr = null; try { lr = chart.timeScale().getVisibleLogicalRange() } catch { /* no view yet */ } noteChartView(lr, paintMemberRef, activeTfRef, boardVisibilityRef) }
       if (hidden && _layerRegisteredRef.current) {
         _layerRegisteredRef.current = false
         dropOwnDebugHandle()

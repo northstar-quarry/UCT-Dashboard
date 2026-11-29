@@ -25,6 +25,45 @@ describe('boot fetches: the sign-in check and the member preferences start as th
     expect(f2.mock.calls.map((c) => c[0])).toEqual([ME_URL, PREFS_URL, MAINTENANCE_URL])
   })
 
+  // (2026-11-29, the cold first open) /charts asks preferences with the page even without the mark
+  it('a member-only page asks preferences with /me without the mark; the maintenance check keeps the mark rule', async () => {
+    const f = vi.fn((u) => Promise.resolve(res(u)))
+    startBootFetches({ fetchImpl: f, storage: memStorage(), path: '/charts' })
+    await Promise.resolve(); await Promise.resolve()
+    expect(f.mock.calls.map((c) => c[0])).toEqual([ME_URL, PREFS_URL])
+    __resetBootFetchForTests()
+    const g = vi.fn((u) => Promise.resolve(res(u)))
+    startBootFetches({ fetchImpl: g, storage: memStorage(), path: '/dashboard' })
+    await Promise.resolve(); await Promise.resolve()
+    expect(g.mock.calls.map((c) => c[0])).toEqual([ME_URL])
+    __resetBootFetchForTests()
+    const h = vi.fn((u) => Promise.resolve(res(u)))
+    startBootFetches({ fetchImpl: h, storage: memStorage(), path: '/Charts/' })
+    await Promise.resolve(); await Promise.resolve()
+    expect(h.mock.calls.map((c) => c[0])).toEqual([ME_URL, PREFS_URL])
+  })
+
+  it('without the mark, a signed-out visit costs one 401 and its answer is never handed out', async () => {
+    const f = vi.fn((u) => Promise.resolve(u === PREFS_URL ? { ok: false, status: 401 } : res(u)))
+    startBootFetches({ fetchImpl: f, storage: memStorage(), path: '/charts' })
+    await Promise.resolve(); await Promise.resolve()
+    noteBootUser(null)   // the boot /me said signed out
+    expect(takeBootPreferences('A')).toBeNull()
+    expect(takeBootPreferences(null)).toBeNull()
+    expect(f.mock.calls.filter((c) => c[0] === PREFS_URL)).toHaveLength(1)
+  })
+
+  it('without the mark, the answer goes to the member the boot /me named, once', async () => {
+    startBootFetches({ fetchImpl: (u) => Promise.resolve(res(u)), storage: memStorage(), path: '/charts' })
+    noteBootUser('A')
+    expect(takeBootPreferences('B')).toBeNull()
+    __resetBootFetchForTests()
+    startBootFetches({ fetchImpl: (u) => Promise.resolve(res(u)), storage: memStorage(), path: '/charts' })
+    noteBootUser('A')
+    expect((await takeBootPreferences('A')).tag).toBe(PREFS_URL)
+    expect(takeBootPreferences('A')).toBeNull()
+  })
+
   it('starts the maintenance check with the page when signed in last time, bounded, taken once', async () => {
     const f = vi.fn((u) => Promise.resolve(res(u)))
     startBootFetches({ fetchImpl: f, storage: memStorage({ [SIGNED_IN_HINT]: '1' }) })

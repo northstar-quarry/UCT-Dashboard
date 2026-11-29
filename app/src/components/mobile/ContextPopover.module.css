@@ -141,7 +141,10 @@
 .menu.signature:not(:has([data-legend-head="readout"])) .item.danger { color: var(--danger-ink); }
 .menu.signature:not(:has([data-legend-head="readout"])) .item:disabled { opacity: 1; color: #6e6e75; }
 .menu.signature:not(:has([data-legend-head="readout"])) .icon { width: auto; margin-right: 8px; font-size: 13px; }
-.menu.signature:not(:has([data-legend-head="readout"])) .icon svg { width: 13px; height: 13px; }
+/* ⛔ `> *`, never `svg`: a type selector to the right of a `:has()` joins the document's ONE shared `:has()` invalidation
+   set, and every `:has()` subject restyle then restyled every svg in the app (trace 46277921028: 864-994 svgs, 136-226 ms
+   per typed press). Rail: styles/hasNoTypeOnRight.test.js. The icon slot holds the caller's icon (an svg) directly. */
+.menu.signature:not(:has([data-legend-head="readout"])) .icon > * { width: 13px; height: 13px; }
 .menu.signature:not(:has([data-legend-head="readout"])) .groupLabel { padding: 8px 10px 3px; font: 600 10.5px var(--font-sans); color: #93939a; opacity: 1; }
 .menu.signature:not(:has([data-legend-head="readout"])) .separator { background: #2a2c31; margin: 4px 6px; }
 /* a checked toggle row ("Value in header"): bold label, white ✓ (spec "Floating menu"; gold ✓ is for a chosen option, §2b.3) */

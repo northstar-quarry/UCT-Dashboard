@@ -99,6 +99,8 @@
   "other-symbol:breadth-unknown",
   "other-symbol:chart-prefix-unconfirmed",
   "other-symbol:class-share",
+  "other-symbol:data-freshness",
+  "other-symbol:data-late",
   "other-symbol:event-argument",
   "other-symbol:event-before-record",
   "other-symbol:event-currency",

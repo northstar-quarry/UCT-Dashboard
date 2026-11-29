@@ -53,6 +53,8 @@ import SettingsFields from './studio/SettingsFields'
 import { keepAssistantName, keepAssistantLabel } from './authoring/readableName'
 import { renamePatch } from './authoring/memberNamePatch'
 import { ackCheckboxText } from './authoring/repaintWarning'
+import { marksOf, checkMarks, newlyFailing, failureLines } from './inspect/expectations'
+import { useMarkCompute, markComputeNow, loadMarkCompute } from './inspect/markCompute'
 
 // ⭐ UCT Signature (Direction A, owner 2026-11-16): sentence-case labels, an input well,
 // soft buttons — the primary one step brighter, never gold. Gold is only the ✦ mark.
@@ -137,6 +139,8 @@ export default function ConverseBox({
   settings = null, onChange = null, sym = null, tf = null, editing = null, disabled = false,
   converse = converseTurn, onSaved = null, sessionKey = null, onCommitState = null, commitRef = null,
   variant = 'ask', prefill = null, onOpenScript = null, engineChart = null, onAttachScript = null,
+  /* ⭐⭐ H5 — the chart's bars, oldest first: the member's marked bars are re-checked on them */
+  bars = null,
 }) {
   // whether this box is still on screen: a script answer that is being checked when the sheet closes stops
   // waiting and sends no more repair calls (`scriptAnswer.settleScript`, `cancelled`)
@@ -183,6 +187,11 @@ export default function ConverseBox({
   const [acked, setAcked] = useState(false)
   /** The last refused envelope, for the explicit "apply just the valid part". */
   const [partial, setPartial] = useState(null)
+  /** ⭐⭐ H5 — a change held back because it breaks a marked bar: `{apply}`, or null. Nothing is applied
+   *  while it is set; "Apply anyway" is the member's explicit act, "Keep it as it was" changes nothing. */
+  const [markHold, setMarkHold] = useState(null)
+  const barsRef = useRef(bars)
+  useEffect(() => { barsRef.current = bars }, [bars])
   /** The stored document this session last opened or saved — the `prior` the
    *  preview's semantics rule reads, exactly as the sheet's preview does. */
   const storedRef = useRef(null)
@@ -199,6 +208,30 @@ export default function ConverseBox({
   const chartRef = useRef(engineChart)
   useEffect(() => { chartRef.current = engineChart }, [engineChart])
   const say = useCallback((entry) => setTranscript((t) => [...t, { id: t.length, ...entry }]), [])
+
+  // ⭐⭐ H5 — THE MEMBER'S MARKS ARE RE-RUN ON EVERY CHANGE, BEFORE IT IS APPLIED. `applyTurn` and
+  // `settingTurn` are pure, so the change's own working definition is checked against the one on screen;
+  // a mark it BREAKS (failing after, not before) holds the change with the bar, what was expected, what
+  // the change gives and the condition's parts named. ⛔ Never fixed for them, never held without words.
+  useMarkCompute(marksOf(state.working).length > 0)
+  const heldForMarks = useCallback((cur, nextWorking, apply) => {
+    const marks = marksOf(cur.working).length ? marksOf(cur.working) : marksOf(nextWorking)
+    if (!marks.length) return false
+    const compute = markComputeNow()
+    if (!compute) {
+      say({ role: 'uct', kind: 'marks', lines: [`Your ${marks.length} marked bar${marks.length === 1 ? ' is' : 's are'} not checked on this change: the check is still loading.`] })
+      return false
+    }
+    const chart = { bars: barsRef.current, symbol: sym, tf, compute }
+    const broken = newlyFailing(checkMarks(cur.working, marks, chart), checkMarks(nextWorking, marks, chart))
+    if (!broken.length) return false
+    say({ role: 'uct', kind: 'marks', lines: [
+      `Not applied yet: this change breaks ${broken.length === 1 ? 'one of your marked bars' : `${broken.length} of your marked bars`}.`,
+      ...broken.flatMap(failureLines),
+    ] })
+    setMarkHold({ apply, revision: cur.revision })
+    return true
+  }, [say, sym, tf])
 
   const rb = useMemo(() => readback(state.working, state, gateCtx), [state, gateCtx])
   // ⭐ SLICE 2 — the ONE dirty authority (definition vs persisted base).
@@ -222,6 +255,23 @@ export default function ConverseBox({
 
   // A fresh ack per working definition: the member acknowledges what they see.
   useEffect(() => { setAcked(false) }, [state.working])
+
+  /** A change the engine applied (and the marks let through, or the member applied anyway): commit and report. */
+  const finishApplied = useCallback((out, extra = {}) => {
+    const { result } = out
+    commit(out.state)
+    // ⭐ P3: a CLARIFY's reply rides beside its questions. ⛔ P3S: a CHANGE carries
+    // none -- the deterministic readback of the result is the whole entry (the model
+    // once claimed "Its name still says 'EMA 20'" beside a readback of EMA 50).
+    const reply = typeof extra.reply === 'string' ? extra.reply.trim() : ''
+    if (result.status === 'question') {
+      say({ role: 'uct', kind: 'question', questions: out.state.questions, reply, lines: out.readback.questions })
+      return
+    }
+    const disclosed = (result.changes || []).map(changeLine).filter(Boolean)
+    logStudioAction(out.state.lineage, 'preview', { surface: 'sheet' })
+    say({ role: 'uct', kind: extra.kind || 'readback', updated: true, lines: ['Updated preview.', ...disclosed, ...out.readback.lines] })
+  }, [commit, say])
 
   /** Run one envelope through the engine and report. */
   const applyEnvelope = useCallback((envelope, extra = {}) => {
@@ -249,19 +299,9 @@ export default function ConverseBox({
       return
     }
     setPartial(null)
-    commit(out.state)
-    // ⭐ P3: a CLARIFY's reply rides beside its questions. ⛔ P3S: a CHANGE carries
-    // none -- the deterministic readback of the result is the whole entry (the model
-    // once claimed "Its name still says 'EMA 20'" beside a readback of EMA 50).
-    const reply = typeof extra.reply === 'string' ? extra.reply.trim() : ''
-    if (result.status === 'question') {
-      say({ role: 'uct', kind: 'question', questions: out.state.questions, reply, lines: out.readback.questions })
-      return
-    }
-    const disclosed = (result.changes || []).map(changeLine).filter(Boolean)
-    logStudioAction(out.state.lineage, 'preview', { surface: 'sheet' })
-    say({ role: 'uct', kind: extra.kind || 'readback', updated: true, lines: ['Updated preview.', ...disclosed, ...out.readback.lines] })
-  }, [gateCtx, commit, say])
+    if (result.status !== 'question' && heldForMarks(cur, out.state.working, () => finishApplied(out, extra))) return
+    finishApplied(out, extra)
+  }, [gateCtx, say, heldForMarks, finishApplied])
 
   /** The envelope as this sheet applies it: the turn that CREATES the indicator keeps the
    *  assistant's name when the derived one is unreadable. */
@@ -287,7 +327,10 @@ export default function ConverseBox({
       return
     }
     setBusy(true)
+    setMarkHold(null)
     try {
+      // ⭐⭐ H5 — the check is loaded before the turn lands, so the turn's marks are never "still loading"
+      if (marksOf(before.working).length) await loadMarkCompute().catch(() => null)
       let res = await converse({ message: words, state: before, gateCtx, snippets })
       let turn = classifyTurn(res)
       // ⭐ THE ANSWER IS A SCRIPT: this window's own engine judges it. While it does not run fully the
@@ -393,12 +436,34 @@ export default function ConverseBox({
     if (busy || saving || !cur.working) return { ok: false }
     const out = settingTurn(cur, setting, value, { gateCtx })
     if (!out.ok) return out
-    commit(out.state)
-    setPartial(null)
-    setAcked(false)
-    for (const e of out.entries) say(e)
+    const apply = () => {
+      commit(out.state)
+      setPartial(null)
+      setAcked(false)
+      for (const e of out.entries) say(e)
+    }
+    if (heldForMarks(cur, out.state.working, apply)) {
+      return { ok: false, message: 'Not applied yet: it breaks a marked bar (named in the conversation).' }
+    }
+    apply()
     return out
-  }, [busy, saving, commit, say, gateCtx])
+  }, [busy, saving, commit, say, gateCtx, heldForMarks])
+
+  const applyHeld = useCallback(() => {
+    const hold = markHold
+    setMarkHold(null)
+    if (!hold) return
+    if (stateRef.current.revision !== hold.revision) {
+      say({ role: 'uct', kind: 'marks', lines: ['That change was for an earlier version; nothing was applied.'] })
+      return
+    }
+    say({ role: 'member', text: 'Apply it anyway.' })
+    hold.apply()
+  }, [markHold, say])
+  const dropHeld = useCallback(() => {
+    setMarkHold(null)
+    say({ role: 'uct', kind: 'marks', lines: ['Nothing was changed.'] })
+  }, [say])
 
   const openEditing = useCallback(() => {
     if (!editing || !editing.prior) return
@@ -521,7 +586,7 @@ export default function ConverseBox({
             style={t.role === 'member' ? S.member : (t.kind === 'refusal' ? S.refusal : S.uct)}>
             {t.role === 'member' ? t.text : (
               <>
-                <ul style={S.list}>{(t.lines || []).map((l, i) => <li key={i}>{l}</li>)}</ul>
+                <ul style={S.list}>{(t.lines || []).map((l, i) => <li key={i} style={t.kind === 'marks' ? { whiteSpace: 'pre-wrap' } : undefined}>{l}</li>)}</ul>
                 {t.reply && t.kind !== 'answer' && (
                   <p style={S.assistantReply} data-testid="converse-assistant-reply">UCT Agent: {t.reply}</p>
                 )}
@@ -579,6 +644,13 @@ export default function ConverseBox({
           {lastQuestions.flatMap((q) => (q.choices || []).map((c) => (
             <button key={`${q.id}:${c}`} type="button" style={S.button} disabled={busy} onClick={() => send(c)}>{c}</button>
           )))}
+        </div>
+      )}
+
+      {markHold && (
+        <div style={S.row} role="alertdialog" data-testid="converse-marks-hold">
+          <button type="button" style={S.button} data-testid="converse-marks-keep" onClick={dropHeld}>Keep it as it was</button>
+          <button type="button" style={S.button} data-testid="converse-marks-apply" onClick={applyHeld}>Apply anyway</button>
         </div>
       )}
 

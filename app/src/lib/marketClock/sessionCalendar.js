@@ -33,6 +33,7 @@
 
 import RAW from './market_calendar.json'
 import { expandCalendar } from './calendarCompact.js'
+import { etOffsetAtSec } from './etOffset.js'
 
 // The production bundle carries the file with its row names interned
 // (`calendarCompact.js`, applied by the vite build); this rebuilds the exact rows.
@@ -65,12 +66,6 @@ export const EARLY_CLOSE_ROWS = Object.freeze(
   DATA.early_closes.map((e) => Object.freeze({ date: e.date, name: e.name, close: e.close })),
 )
 
-const _ET_PARTS = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/New_York',
-  year: 'numeric', month: '2-digit', day: '2-digit',
-  hour: '2-digit', minute: '2-digit', second: '2-digit',
-  hourCycle: 'h23',
-})
 
 function _toDate(ts) {
   const d = ts instanceof Date ? ts : new Date(ts)
@@ -78,15 +73,19 @@ function _toDate(ts) {
   return d
 }
 
-/** ET wall-clock parts of an instant: { isoDate, minutes, epochAsUtcWall }. */
+const _pad2 = (n) => (n < 10 ? '0' : '') + n
+/** ET wall-clock parts of an instant: { isoDate, minutes, wallAsUtcMs }.
+ *  ⭐ (2026-11-29, F7) from the offset table (lib/marketClock/etOffset.js), not one formatToParts per call: the ET wall
+ *  clock is the instant's whole second plus the offset, read in UTC. The same parts Intl gives (etOffset.test.js). */
 function _etParts(instant) {
-  const p = Object.fromEntries(_ET_PARTS.formatToParts(instant).map((x) => [x.type, x.value]))
-  const hour = Number(p.hour) % 24
+  const sec = Math.floor(instant.getTime() / 1000)
+  const w = new Date((sec + etOffsetAtSec(sec)) * 1000)
+  const y = w.getUTCFullYear()
   return {
-    isoDate: `${p.year}-${p.month}-${p.day}`,
-    minutes: hour * 60 + Number(p.minute),
+    isoDate: `${y < 1000 ? String(y).padStart(4, '0') : y}-${_pad2(w.getUTCMonth() + 1)}-${_pad2(w.getUTCDate())}`,
+    minutes: w.getUTCHours() * 60 + w.getUTCMinutes(),
     // The ET wall clock read as if it were UTC — used to measure the offset.
-    wallAsUtcMs: Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), hour, Number(p.minute), Number(p.second)),
+    wallAsUtcMs: w.getTime(),
   }
 }
 

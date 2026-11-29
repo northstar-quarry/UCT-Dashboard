@@ -131,6 +131,24 @@ function __series(name, f) {
   if (!a) { a = __S[name] = []; a.__filled = -1; }
   while (a.__filled < __i) { a.__filled += 1; a[a.__filled] = f(a.__filled); }
 }
+// ⭐⭐ (2026-11-29, hidden set H13) THE EXCHANGE'S SESSION, NOT THE UTC DATE. A script that split sessions by the UTC
+// date put a New York evening in the next day. bar.session is the New York trading day, worked out here (QuickJS has
+// no time zones): US Eastern is UTC-5, and UTC-4 from the second Sunday of March 02:00 to the first Sunday of
+// November 02:00. Bars a day or longer are stamped at UTC midnight of their trading date, so their day IS that date.
+function __usDst(ms) {
+  var y = new Date(ms).getUTCFullYear();
+  var m = new Date(Date.UTC(y, 2, 1)).getUTCDay(), nv = new Date(Date.UTC(y, 10, 1)).getUTCDay();
+  var start = Date.UTC(y, 2, 1 + ((7 - m) % 7) + 7, 7), end = Date.UTC(y, 10, 1 + ((7 - nv) % 7), 6);
+  return ms >= start && ms < end;
+}
+function __pad2(x) { return x < 10 ? "0" + x : "" + x; }
+function __sessionOf(ms, daily) {
+  if (typeof ms !== "number" || !isFinite(ms)) return null;
+  var d = new Date(daily ? ms : ms + (__usDst(ms) ? -4 : -5) * 3600000);
+  var minute = daily ? null : d.getUTCHours() * 60 + d.getUTCMinutes(), wd = d.getUTCDay();
+  return { day: d.getUTCFullYear() + "-" + __pad2(d.getUTCMonth() + 1) + "-" + __pad2(d.getUTCDate()), minute: minute,
+           weekday: wd, regular: daily ? true : (wd >= 1 && wd <= 5 && minute >= 570 && minute < 960) };
+}
 var __state = Object.create(null);
 function __run(IN) {
   if (!__def) throw new Error("the script never called indicator({...})");
@@ -146,11 +164,24 @@ function __run(IN) {
   var data = IN.data || {};
   var declaredData = Array.isArray(__def.data) ? __def.data : [];
   var userSet = Object.create(null);
+  var __gap = Infinity; for (var g = 1; g < Math.min(n, 6); g++) if (t[g] - t[g - 1] > 0) __gap = Math.min(__gap, t[g] - t[g - 1]);
+  var __daily = n > 1 ? __gap >= 72000000 : (typeof t[0] === "number" && t[0] % 86400000 === 0);
+  var __sess = [];
+  function __session(i) {   // filled oldest to newest, never by recursion (a script may first ask on the last bar)
+    if (i < 0) return null;
+    for (var q = __sess.length; q <= i; q++) {
+      var s0 = __sessionOf(t[q], __daily), prev = q > 0 ? __sess[q - 1] : null;
+      if (s0) s0.isNew = !prev || prev.day !== s0.day;
+      __sess[q] = s0;
+    }
+    return __sess[i];
+  }
   var bar = {
     get index() { return __i; }, get count() { return n; },
     get open() { return o[__i]; }, get high() { return h[__i]; }, get low() { return l[__i]; }, get close() { return c[__i]; },
     get volume() { return v[__i]; }, get time() { return t[__i]; },
     get isFirst() { return __i === 0; }, get isLast() { return __i === n - 1; },
+    get session() { return __session(__i); },
     input: inputs, state: __state, ta: __ta,
     past: function (src, k) { return __at(src, __i - (k === undefined ? 1 : k)); },
     set: function (name, value) {

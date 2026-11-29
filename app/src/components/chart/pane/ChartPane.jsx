@@ -2,6 +2,7 @@ import {
   forwardRef, lazy, Suspense, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
 } from 'react'
 import { LayerFrontFocusContext } from '../layerPaint'
+import { HIDDEN_LAYER_SELECTOR } from '../boardLayer'
 import useHistoryUserId from '../useHistoryUserId'
 import { recordIndicatorChange } from '../indicatorHistoryStore'
 import { anyLabelFor as indicatorLabelFor } from '../indicatorCatalog'
@@ -851,6 +852,10 @@ function ChartPane({
     max: ROW_LEVEL_MAX,
     startLevelFor: (w) => ladderFitAt(chartId, w),
     onSettled: (l) => rememberLadderFit(chartId, paneWidth, l),
+    // ⚡ (2026-11-29) a new symbol's fit is read in the next frame, before paint, not inside the commit (useRowLadder)
+    deferMeasure: true,
+    // ...a SWITCH only (review of #3175): a live field's change reads at once, whatever task it commits in
+    deferKey: `${headerLabel}|${sym}`,
     isClipped: () => {
       // ⭐ (2026-11-21, the switch-task trace) the layout read only when the row's text, the timeframe strip's,
       // the width or the level moved since the last read; otherwise the last answer stands (it was taken on this
@@ -1163,7 +1168,7 @@ function ChartPane({
     onSymbolChange?.(s)
     requestAnimationFrame(() => {
       const el = focusableRef.current
-      if (focusFront && el?.closest?.('[inert]')) focusFront()
+      if (focusFront && el?.closest?.(HIDDEN_LAYER_SELECTOR)) focusFront()
       else el?.focus({ preventScroll: true })
     })
   }, [onSymbolChange, focusFront])
