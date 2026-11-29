@@ -473,8 +473,10 @@ export function clearSecondaryBars() {
   _retry.clear()
 }
 
-/** ⭐⭐ H10 — a payload's `freshness` block as plain fields, or null. */
-export function freshnessOf(payload) {
+/** ⭐⭐ H10 — a payload's `freshness` block (its publication schedule) as plain fields, or null. It JUDGES nothing:
+ *  the server's `api/services/data_freshness.py` decides the dates; this only reads them, so it is not a freshness
+ *  classifier in `oneKey.census.test.js`'s sense (that one owner stays `utils/marketSession.js`). */
+export function publicationScheduleOf(payload) {
   const f = payload && payload.freshness && typeof payload.freshness === 'object' ? payload.freshness : null
   if (!f) return null
   const day = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null)
@@ -506,7 +508,7 @@ function _read(payload, asked) {
     // `api/services/data_freshness.py`): when the feed last updated, where its history begins, when the next update was
     // due and from which day a bar is late. Plain fields only (it crosses the worker with the entry);
     // `otherSymbols.js::dataFreshnessRecordOf` reads it, nothing else does.
-    const f = freshnessOf(payload)
+    const f = publicationScheduleOf(payload)
     if (f) asks.freshness = f
     // ⭐ 2026-09-28 — THE NEWEST BAR'S CLOSE STATE TRAVELS WITH THE BARS IT
     // DESCRIBES. A calculation-timeframe frame (`mtfProjection.js`) may only treat
