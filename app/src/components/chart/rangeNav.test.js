@@ -1,0 +1,67 @@
+// rangeNav.js: a range press lands on the span asked or holds while its history loads, and a newer press always wins
+// (the speed rig's range pass, run 46215464324: 5Y pending on a young listing, Origin ignored, then 5Y's stall timer laid
+// a five-year frame over the member's later 1Y).
+import { test, expect } from 'vitest'
+import { rangePressPlan, stallStillOurs } from './rangeNav'
+
+const DAY = 86400000
+const young = { firstMs: 1000 * DAY, fetchDepth: 600, fullTarget: 12500 }   // 910 bars: the listing is ~3.6 years back
+
+test('history proved whole: a range reaching past the listing frames NOW (blank before it), never "loads again"', () => {
+  expect(rangePressPlan({ val: 60, cutoffMs: 0, historyComplete: true, ...young })).toEqual({ action: 'frame', supersede: false })
+})
+
+test('CONTROL: history not proved whole and not at full depth: the press loads first (and holds the pill)', () => {
+  expect(rangePressPlan({ val: 60, cutoffMs: 0, historyComplete: false, ...young }).action).toBe('load')
+})
+
+test('a range inside the loaded bars frames at once', () => {
+  expect(rangePressPlan({ val: 12, cutoffMs: 2000 * DAY, ...young }).action).toBe('frame')
+})
+
+test('a NEWER press supersedes the pending one; only a repeat of the same pending press is ignored', () => {
+  const pending5Y = { kind: 'range', target: 60 }
+  expect(rangePressPlan({ val: 12, pending: pending5Y, cutoffMs: 2000 * DAY, ...young })).toEqual({ action: 'frame', supersede: true })
+  expect(rangePressPlan({ val: 'origin', pending: pending5Y, ...young })).toEqual({ action: 'load', supersede: true })
+  expect(rangePressPlan({ val: 60, pending: pending5Y, cutoffMs: 0, ...young })).toEqual({ action: 'repeat', supersede: false })
+  expect(rangePressPlan({ val: 'origin', pending: { kind: 'origin' }, ...young }).action).toBe('repeat')
+  expect(rangePressPlan({ val: 6, pending: { kind: 'date', target: '2016-06-14' }, cutoffMs: 2000 * DAY, ...young }).supersede).toBe(true)
+})
+
+test('Origin frames at once when history is whole or the deep rows are here; else it loads', () => {
+  expect(rangePressPlan({ val: 'origin', historyComplete: true, ...young }).action).toBe('frame')
+  expect(rangePressPlan({ val: 'origin', deepLoaded: true, ...young }).action).toBe('frame')
+  expect(rangePressPlan({ val: 'origin', ...young }).action).toBe('load')
+})
+
+test('intraday never loads for a range (a 30,000-bar pull for an ordinary press): it frames', () => {
+  expect(rangePressPlan({ val: 3, cutoffMs: 0, intraday: true, ...young }).action).toBe('frame')
+})
+
+test('a stall timer applies only the press that is still pending', () => {
+  const a = { kind: 'range', target: 60 }
+  expect(stallStillOurs(a, a)).toBe(true)
+  expect(stallStillOurs({ kind: 'range', target: 12 }, a)).toBe(false)   // a newer press replaced it
+  expect(stallStillOurs(null, a)).toBe(false)                            // superseded and framed
+})
+
+// THE WIRING (StockChart.jsx): the decisions above are the ones the chart takes. Read from the source because the chart's
+// range path needs a whole board to drive; dailyFirstPaintAcceptance / dailyDeepHistoryClock drive the clicks end to end.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+const SRC = readFileSync(join(process.cwd(), 'src/components/StockChart.jsx'), 'utf8')
+const body = (name) => { const i = SRC.indexOf(`const ${name} = (`); return i < 0 ? '' : SRC.slice(i, SRC.indexOf('\n  }\n', i)) }
+
+test('wiring: a press is planned by rangePressPlan, and a superseded pending press is dropped before anything else', () => {
+  const ar = body('applyRange')
+  expect(ar).toMatch(/rangePressPlan\(\{ val, pending: pendingNavRef\.current/)
+  expect(ar).toMatch(/if \(_plan\.action === 'repeat'\) return/)
+  expect(ar).toMatch(/if \(_plan\.supersede\) \{ pendingNavRef\.current = null/)
+  expect(ar).toMatch(/_plan && _plan\.action === 'load'\) \{\s*\n\s*startNavLoad\(\{ kind: 'range'/)
+  expect(ar).toMatch(/storeHistoryComplete\(sym, resolvedTf/)
+})
+
+test('wiring: the stall timer applies only its own press; the landing applies the pending press as itself', () => {
+  expect(body('startNavLoad')).toMatch(/if \(stallStillOurs\(pendingNavRef\.current, nav\)\)/)
+  expect(body('applyPendingNav')).toMatch(/applyRange\(nav\.target, true\)/)
+})

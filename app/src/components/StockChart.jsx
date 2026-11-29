@@ -1951,7 +1951,8 @@ import { armSymbolResourceWarm, useSymbolResource } from '../lib/symbolResourceW
 import { useRestedSWR } from '../lib/symbolPace'
 import { useLegacyChartBars } from './chart/useLegacyChartBars'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
-import { deepPending as storeDeepPending } from '../data/barStore/prefetch'
+import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete } from '../data/barStore/prefetch'
+import { rangePressPlan, stallStillOurs } from './chart/rangeNav'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20, `localStorage['uct.neighborframes']`): the per-bar arrays below are pure
 // functions (`chart/chartDerived.js`), and with the switch on they are filed under the array they came from,
 // so the rows a member is about to reach are derived in idle time and found on the switch.
@@ -20110,7 +20111,7 @@ function StockChartBody({
   const applyPendingNav = () => {
     const nav = pendingNavRef.current
     if (!nav) return false
-    if (nav.kind === 'range') { applyRange(nav.target); return true }
+    if (nav.kind === 'range') { applyRange(nav.target, true); return true }
     if (nav.kind === 'date') return goToDateRightEdge(nav.target)
     if (nav.kind === 'year') return frameYear(nav.target)
     return centerFirstBar()   // 'origin'
@@ -20132,7 +20133,9 @@ function StockChartBody({
     // key to revalidate rather than waiting out a backoff they cannot see.
     try { _histMutateRef.current?.() } catch { /* unbound mid-mount */ }
     setTimeout(() => {
-      if (pendingNavRef.current) {   // stalled fetch — apply on whatever loaded so it can't trap the pill
+      // stalled fetch — apply on whatever loaded so it can't trap the pill. ⛔ Only THIS press (rangeNav.stallStillOurs):
+      // a newer press replaced or framed past it, and an older press landing after it moved the view the member asked for
+      if (stallStillOurs(pendingNavRef.current, nav)) {
         applyPendingNav()
         pendingNavRef.current = null
         originSawFetchRef.current = false
@@ -20163,11 +20166,37 @@ function StockChartBody({
 
   // The window the last range button framed: getDateMeta reports that range only while the chart still shows it.
   const appliedRangeRef = useRef(null)
-  const applyRange = (val) => {
+  // `fromPending`: the pending press itself, applied by applyPendingNav once its history landed (or its stall timer)
+  const applyRange = (val, fromPending = false) => {
     // (owner, 2026-11-27) a range button frames from the present: the date box's anchor is handed back
     if (anchorCfgRef.current?.anchorWidth > 0) { try { onAnchorRelease?.() } catch { /* the host's */ } }
+    // ⭐⭐ (2026-11-29, the speed rig's range pass: 5Y pending on a young listing, Origin IGNORED, then 5Y's stall timer laid
+    // a five-year frame over the member's later 1Y) A NEWER PRESS WINS: a different pending press is dropped here (it is
+    // never applied later), a repeat of the same one changes nothing, and history the store has PROVED whole frames at
+    // once (chart/rangeNav.js rangePressPlan).
+    let _plan = null
+    if (!fromPending) {
+      let _complete = false
+      try { _complete = !!storeHistoryComplete(sym, resolvedTf, { showExtended }) } catch { _complete = false }
+      const _rows = __heavy.committed.filteredBars || []
+      const _first = _rows.length ? _dateToMs(_rows[0].t) : NaN
+      const _last = _rows.length ? _dateToMs(_rows[_rows.length - 1].t) : NaN
+      let _cut = NaN
+      if (Number.isFinite(_last) && val !== 'origin') {
+        const d0 = new Date(_last)
+        _cut = val === 'ytd' ? Date.UTC(d0.getUTCFullYear(), 0, 1) : Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth() - val, d0.getUTCDate())
+      }
+      const _loadedRows0 = _rows.length
+      const _deepLoaded0 = isIntraday
+        ? (barCount === _fullTarget && !isValidating && _loadedRows0 > 1)
+        : (_loadedRows0 > _fpBars && !isValidating && _loadedRows0 > 1)
+      _plan = rangePressPlan({ val, pending: pendingNavRef.current, historyComplete: _complete, deepLoaded: _deepLoaded0,
+        cutoffMs: _cut, firstMs: _first, fetchDepth, fullTarget: _fullTarget, intraday: isIntraday })
+      if (_plan.action === 'repeat') return
+      if (_plan.supersede) { pendingNavRef.current = null; originSawFetchRef.current = false; setOriginLoading(false) }
+    }
     if (val === 'origin') {
-      if (pendingNavRef.current) return   // already loading — ignore repeat clicks
+      if (pendingNavRef.current) return   // (the pending press is this one: applied by its own landing)
       // ⛔⛔ LOADED DEPTH, NOT DESIRED DEPTH. This read `barCount === _fullTarget`,
       // and `barCount` is forced to `_fullTarget` by `_deepFirstPaint` -- which is
       // `backgroundWarm && !barsOverridePending`, i.e. TRUE on every standalone
@@ -20196,9 +20225,9 @@ function StockChartBody({
       // Intraday keeps master's behaviour byte for byte; the same constant is wrong
       // there too, but that is a separate change with its own acceptance.
       const _loadedRows = __heavy.committed.filteredBars?.length || 0
-      const deepLoaded = isIntraday
+      const deepLoaded = (_plan && _plan.action === 'frame') || (isIntraday
         ? (barCount === _fullTarget && !isValidating && _loadedRows > 1)
-        : (_loadedRows > _fpBars && !isValidating && _loadedRows > 1)
+        : (_loadedRows > _fpBars && !isValidating && _loadedRows > 1))
       if (deepLoaded) {
         pendingNavRef.current = { kind: 'origin' }
         requestAnimationFrame(() => { if (pendingNavRef.current && centerFirstBar()) pendingNavRef.current = null })
@@ -20242,7 +20271,7 @@ function StockChartBody({
       // harder here: on a 5m chart only ~1,199 bars are ever loaded, so `cutoffMs <
       // firstMs` is true for EVERY pill from 3M up, and each of those ordinary clicks
       // would newly pull 30,000 bars where before it framed blank space for free.
-      if (!isIntraday && cutoffMs < firstMs && fetchDepth !== _fullTarget && !pendingNavRef.current) {
+      if (!fromPending && _plan && _plan.action === 'load') {
         startNavLoad({ kind: 'range', target: val })
         return
       }
