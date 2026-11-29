@@ -15732,6 +15732,146 @@
     "ELUT",
     "GROV"
    ]
+  },
+  {
+   "id": "cloud/46221991680-1/ACT-pan-D",
+   "at": "2026-11-29T03:48:24+00:00",
+   "source": "cloud",
+   "tickers": [
+    "YTRA",
+    "CDT",
+    "AOMR",
+    "RVSB",
+    "INUV",
+    "OLB",
+    "GLED",
+    "EGHT",
+    "AKA",
+    "MFIN",
+    "ATTT",
+    "CHMI",
+    "TOUR"
+   ]
+  },
+  {
+   "id": "cloud/46221991680-1/ACT-pan-15",
+   "at": "2026-11-29T03:48:24+00:00",
+   "source": "cloud",
+   "tickers": [
+    "KVHI",
+    "ABLV",
+    "HMR",
+    "KYNB",
+    "MDBH",
+    "FGBI",
+    "XPER",
+    "PLRZ",
+    "AIBZ",
+    "CTXR",
+    "MCRP",
+    "WLII",
+    "YIBO"
+   ]
+  },
+  {
+   "id": "cloud/46221991680-1/ACT-wheel-D",
+   "at": "2026-11-29T03:48:24+00:00",
+   "source": "cloud",
+   "tickers": [
+    "EDBL",
+    "BOLD",
+    "CWD",
+    "HAO",
+    "MYFW",
+    "VECA",
+    "PXS",
+    "OXBR",
+    "GBC",
+    "INKT",
+    "RYDE",
+    "ODTX",
+    "APT"
+   ]
+  },
+  {
+   "id": "cloud/46221991680-1/ACT-wheel-5",
+   "at": "2026-11-29T03:48:24+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RDIB",
+    "MOG-B",
+    "VRA",
+    "YYAI",
+    "RILYL",
+    "VTSI",
+    "GSIW",
+    "ABVC",
+    "SPHL",
+    "DTST",
+    "INHD",
+    "GRSD",
+    "HWCPZ"
+   ]
+  },
+  {
+   "id": "cloud/46221991680-1/ACT-ext-5",
+   "at": "2026-11-29T03:48:24+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NWGL",
+    "JONE",
+    "KFFB",
+    "IBIO",
+    "LOVI",
+    "NIPG",
+    "VWAV",
+    "CHAI",
+    "VAI",
+    "VUZI",
+    "AZR",
+    "SGLY",
+    "BZAI"
+   ]
+  },
+  {
+   "id": "cloud/46221991680-1/ACT-resize-D",
+   "at": "2026-11-29T03:48:24+00:00",
+   "source": "cloud",
+   "tickers": [
+    "IPHA",
+    "BGDE",
+    "MITT",
+    "VRSA",
+    "NSLR",
+    "RCBC",
+    "FBLA",
+    "JCTC",
+    "BCHT",
+    "RDNW",
+    "RPT",
+    "HFBL",
+    "KARD"
+   ]
+  },
+  {
+   "id": "cloud/46221991680-1/ACT-popup",
+   "at": "2026-11-29T03:48:24+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AXNX",
+    "ZENA",
+    "RDAC",
+    "NNOX",
+    "MVIS",
+    "SCNX",
+    "LFMD",
+    "PNAQ",
+    "EBON",
+    "MSN",
+    "SNSC",
+    "BCYC",
+    "ACCO"
+   ]
   }
  ]
 }
