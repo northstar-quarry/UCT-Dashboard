@@ -25,10 +25,11 @@
 // Sends no OS keys: key presses are DevTools-dispatched into this run's own page.
 // ⛔ The repo is PUBLIC and Actions logs are public: nothing here prints or writes a credential, a cookie or a token
 // (scrub() below runs over every line printed and every file written; the workflow scans the artifacts again).
-import { dateCoverOf, viewCovers, viewBeforeListing, viewAtEarliest, viewMoved, deepEarliest, lakeSeriesFor, dailySource, PAGE_DATE_STATE_JS } from './rig_dates.mjs'
+import { dateCoverOf, viewCovers, viewBeforeListing, viewAtEarliest, viewMoved, deepEarliest, lakeSeriesFor, dailySource, deepEarliestJs, PAGE_DATE_STATE_JS } from './rig_dates.mjs'
 import { readFileSync, writeFileSync as writeFileSyncRaw, openSync, writeSync, closeSync, mkdirSync } from 'node:fs'
 import os from 'node:os'
 import { startApp, sleep, BASE, browserVersion } from './launch.mjs'
+import { ACT_KINDS, runActs, OPEN_PROBE_JS, LIVE_HOOK_JS, PAINT_ALL_JS } from './interactions.mjs'
 
 // ── THE SCRUB: every line printed and every file written passes through it ─────────────────────────────────────────
 const SECRETS = [process.env.BENCH_PASSWORD, process.env.PROOF_PASSWORD, process.env.BENCH_EMAIL, process.env.PROOF_EMAIL]
@@ -77,6 +78,7 @@ const LEGEND_STATS = arg('legend-stats', '') === '1'   // (2026-11-26) count leg
 const USER_DEF_ID = arg('user-def-id', '')   // <owner id>:<bench id>: point his instances at a definition already made on the bench account
 let tabsCleanup = null
 let freshCleanup = null   // --fresh-tickers: deletes this run's temporary watchlist (set inside the run)
+const actCleanups = []   // (interactions.mjs) what an interaction pass made on the account (a second list), undone at the end
 let activeTemplate = 'null'
 const SET = arg('set', 'mixed')
 const PORT = Number(arg('port', '9441'))
@@ -150,9 +152,6 @@ const ZOOM_TO = arg('zoom-out-to', '')
 const TYPED_PROF = new Set(arg('typed-profile', '').split(',').filter(Boolean).map(Number))   // (cold-arch) CPU profile around these typed Enters
 const PHASE_JS = `(()=>{const P=window.__phase;if(!P)return null;const F=window.__flip;const k=(F&&F.keys&&F.keys[0])||performance.now();const req=P.req.filter((r)=>r.call>=k-3000).map((r)=>({...r,call:Math.round((r.call-k)*10)/10,hdr:r.hdr==null?null:Math.round((r.hdr-k)*10)/10,bodyS:r.bodyS==null?null:Math.round((r.bodyS-k)*10)/10,bodyE:r.bodyE==null?null:Math.round((r.bodyE-k)*10)/10,parseS:r.parseS==null?null:Math.round((r.parseS-k)*10)/10,parseE:r.parseE==null?null:Math.round((r.parseE-k)*10)/10}));const res=performance.getEntriesByType('resource').filter((e)=>e.startTime>=k-3000&&(e.name.indexOf('/api/bars')>=0||e.name.indexOf('/api/hist/')>=0)).map((e)=>({u:e.name.replace(location.origin,'').slice(0,160),s:Math.round((e.startTime-k)*10)/10,rqS:Math.round((e.requestStart-k)*10)/10,rsS:Math.round((e.responseStart-k)*10)/10,rsE:Math.round((e.responseEnd-k)*10)/10,conn:Math.round((e.connectEnd-e.connectStart)*10)/10,proto:e.nextHopProtocol,tx:e.transferSize,enc:e.encodedBodySize,dec:e.decodedBodySize,rs:e.responseStatus,st:(e.serverTiming||[]).map((x)=>x.name+(x.description?'('+x.description+')':'')+'='+Math.round(x.duration)).join(',')}));let up=null;try{const U=window.__uctPaints;const a=Array.isArray(U)?U:(U&&(U.ring||U.list||U.items||(typeof U.slice==='function'?U:null)));up=a?a.slice(-40).map((x)=>({...x,at:typeof x.at==='number'?Math.round((x.at-k)*10)/10:x.at})):(U?Object.keys(U).slice(0,10):null)}catch(e){up=String(e)}return {key:k,req,res,uctPaints:up}})()`
 const GO_TO_DATE = arg('go-to-date', '')
-/** (2026-11-28, NO_DATA) the deep earliest of `sym` at `tf` read in the page, as the go-to-date landing reads it (rig_dates
- *  deepEarliest: D/W/M the sealed /api/bars-history, intraday the history lake's index): {sym, list, daily}. */
-const deepEarliestJs = (sym, tf) => `(async()=>{const sym=${JSON.stringify(String(sym || ''))};if(!sym)return {sym:null,list:[]};const tf=${JSON.stringify(String(tf))};const series=${JSON.stringify(lakeSeriesFor(tf))};const list=[];let daily=null;try{if(tf==='D'||tf==='W'||tf==='M'){const want=12500;const r=await fetch('/api/bars-history/'+encodeURIComponent(sym)+'?tf='+tf+'&bars='+want+'&rig=deep',{credentials:'include',cache:'no-store'});let j=null;try{j=await r.json()}catch(e){j=null}const a=Array.isArray(j)?j:(j&&(j.bars||j.data||j.candles))||[];const x=a[0];daily={ok:r.ok,sealed:!!(j&&j.sealed===true),partial:!!(j&&j.partial),header:r.headers.get('X-Bars-History'),first:x?(x.t!=null?x.t:x.time):null,n:a.length,want}}else if(series){const enc='s-'+[...new TextEncoder().encode(sym.toUpperCase().replace(/-/g,'.'))].map((b)=>(b>=48&&b<=57)||(b>=65&&b<=90)?String.fromCharCode(b):'_'+b.toString(16).toUpperCase().padStart(2,'0')).join('');const r=await fetch('/api/hist/v1/index/'+enc+'.json?rig=deep',{credentials:'same-origin',cache:'no-store'});if(r.ok){const j=await r.json();const per=(j&&j.series&&j.series[series])||{};let lo=null;for(const e of Object.values(per)){if(!e||!Number.isFinite(e.first))continue;const f=Number.isFinite(e.from)?Math.max(e.first,e.from):e.first;if(lo==null||f<lo)lo=f}list.push({source:'lake',t:lo,exhausted:lo!=null})}else list.push({source:'lake',t:null,status:r.status})}}catch(e){list.push({source:'error',t:null,error:String(e).slice(0,80)})}return {sym,list,daily}})()`
 // --zoom-out-max=1 (owner, 2026-11-27: "it needs to be fully zoomed out"): before the pass, wheel EVERY chart of the
 // board out to its limit (until the view stops widening: D to its max, W/M to their whole history, intraday to its max)
 const ZOOM_MAX = arg('zoom-out-max', '') === '1'
@@ -1003,6 +1002,11 @@ try {
   // default; the buffer is raised before the page loads and the whole timeline is kept as
   // out.allRes after the flips (same clock as each flip's `key`).
   await c.send('Page.addScriptToEvaluateOnNewDocument', { source: `try{performance.setResourceTimingBufferSize(50000)}catch(e){}` })
+  // (interactions.mjs, 2026-11-28) the new categories' document-start probes: the paint probe stamps every chart widget
+  // (layout, popup), the first open is sampled from the navigation's start (open), every stream message is stamped (live)
+  if (UPDOWN === 'layout' || UPDOWN === 'popup') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: PAINT_ALL_JS })
+  if (UPDOWN === 'open') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: OPEN_PROBE_JS })
+  if (UPDOWN === 'live') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: LIVE_HOOK_JS })
   // THE PRESENTATION STAMP: every chart paint (lightweight-charts' rAF draw) and when its frame was presented
   if (PIXELS) await c.send('Page.addScriptToEvaluateOnNewDocument', { source: readFileSync(new URL('./paint-probe.js', import.meta.url), 'utf8') })
   await c.send('Page.addScriptToEvaluateOnNewDocument', { source: readFileSync(new URL('./phase-hooks.js', import.meta.url), 'utf8') })   // (cold-arch) per-request phases
@@ -1595,7 +1599,13 @@ try {
       }
     }
   }
-  const total = UPDOWN === 'tf' || UPDOWN === 'typed' || UPDOWN === 'jump' || UPDOWN === 'tabs' ? 0 : (UPDOWN === 'downup' ? FLIPS * 2 : FLIPS)
+  // ---- (2026-11-28) THE NEW CATEGORIES: pan, wheel, hover, ind, ext, range, search, wlswitch, layout, resize, bg, open, popup, live
+  if (ACT_KINDS.has(UPDOWN)) {
+    await runActs({ kind: UPDOWN, c, run, sleep, arg, out, save, OUT, writeFileSync, tf: TF, tf2: TF2 || null, typed: TYPED, base: BASE,
+      listName: pick && pick.name, listSyms: listPicks, chartCount: layout.widgets.filter((w) => w.type === 'chart').length,
+      deepEarliestJs, dailySource, deepEarliest, addCleanup: (fn) => actCleanups.push(fn) })
+  }
+  const total = UPDOWN === 'tf' || UPDOWN === 'typed' || UPDOWN === 'jump' || UPDOWN === 'tabs' || ACT_KINDS.has(UPDOWN) ? 0 : (UPDOWN === 'downup' ? FLIPS * 2 : FLIPS)
   let cadOverhead = 8, cadSleepEnd = null
   out.cadence = CADENCE || null
   for (let i = 0; i < total; i++) {
@@ -1831,6 +1841,7 @@ try {
       exitCode = 1
     }
   }
+  for (const fn of actCleanups) { try { out.actCleanup = [...(out.actCleanup || []), await fn()] } catch (e) { out.actCleanup = [...(out.actCleanup || []), 'FAILED'] } }
   // the fresh watchlist goes whatever happened to the board (it holds this run's tickers only)
   if (freshCleanup) {
     try { out.freshListDeleted = await freshCleanup() } catch (e) { out.freshListDeleted = 'FAILED' }

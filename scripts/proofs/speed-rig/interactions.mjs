@@ -1,0 +1,519 @@
+// THE NEW CATEGORIES (2026-11-28): every member-felt chart interaction the switch passes do not measure, driven on the
+// real member path (DevTools-dispatched mouse and keys into this run's own page) and sampled per animation frame.
+// rig.mjs runs one of these per pass with --pattern=<kind>; grade_acts.py grades them.
+//
+//   pan      drag the plot right (older history comes in from the left), --act-n drags, --act-dwell apart
+//   wheel    mouse-wheel zoom: --act-n steps IN, then twice as many OUT (out reaches the lazy history load)
+//   hover    the crosshair + legend: pointer moves across the visible bars
+//   ind      an indicator ADDED and REMOVED through the Indicators library (Alt+Shift+A, a click on its row)
+//   ext      the intraday chart's Extended Hours / Regular Hours buttons
+//   range    the range buttons (3M 6M YTD 1Y 5Y Origin)
+//   search   type-to-search: each character's key to the suggestion list for that prefix
+//   wlswitch the watchlist widget switched to another list (and back) through its own list picker
+//   layout   Multi Chart: one board -> 2 charts -> 4 charts -> 2 -> back to the board
+//   resize   the chart's edge dragged narrower and wider
+//   bg       another tab in front for --bg-ms, then back: freshness and paint on return
+//   open     the first open of /charts (cold: this fresh profile's first document) and reloads (warm)
+//   popup    a ticker's chart popup (TickerPopup) opened from the page's ticker links
+//   live     tick-to-screen: every stream message's arrival to the frame whose close equals its price (RTH only)
+//
+// Each ACTION is recorded as { i, kind, sub, from, base, frames, ev, paints, ... }: `from` is the page clock just before
+// the input was dispatched, `ev` the page's own input events (their timeStamp is the key), `frames` every animation frame
+// whose sampled state changed (per chart: visible logical range, newest bar, newest index, visible time range, price
+// scale rows, the plot canvas rect, the header symbol, the history pill), `base` the frame before the input, `paints`
+// paint-probe.js's paint stamps. The sampler copies no series per frame (the indicator pass reads its new series until
+// it is found: that read is in its timings, and says so).
+
+export const ACT_KINDS = new Set(['pan', 'wheel', 'hover', 'ind', 'ext', 'range', 'search', 'wlswitch', 'layout', 'resize', 'bg', 'open', 'popup', 'live'])
+
+// ── page side (serialised with Function.prototype.toString: each is self-contained) ───────────────────────────────────
+function actLib() {
+  if (window.__act) return true
+  const A = (window.__act = { ev: [], frames: [], last: null, on: false, opts: {}, extra: null, max: 8000 })
+  for (const ty of ['pointerdown', 'pointermove', 'pointerup', 'click', 'wheel', 'keydown', 'visibilitychange', 'resume']) {
+    const tgt = ty === 'visibilitychange' || ty === 'resume' ? document : window
+    tgt.addEventListener(ty, (e) => {
+      if (A.ev.length < 20000) A.ev.push({ ty, ts: Math.round(e.timeStamp * 10) / 10, h: Math.round(performance.now() * 10) / 10, b: e.buttons || 0, k: e.key || null, vis: document.visibilityState })
+    }, { capture: true, passive: true })
+  }
+  const tnum = (t) => (t == null ? null : typeof t === 'number' ? t : typeof t === 'string' ? Date.parse(t) / 1000 : t.year ? Date.UTC(t.year, t.month - 1, t.day) / 1000 : null)
+  A.tnum = tnum
+  A.front = (id) => [...document.querySelectorAll(`[data-widget-id="${CSS.escape(id)}"]`)].find((w) => !w.closest('[inert]')) || null
+  A.rect = (W) => {
+    if (!W) return null
+    let best = null, area = 0
+    for (const c of W.querySelectorAll('canvas')) { if (c.closest('[inert]')) continue; const r = c.getBoundingClientRect(); if (r.width * r.height > area) { area = r.width * r.height; best = r } }
+    return best ? [Math.round(best.x), Math.round(best.y), Math.round(best.width), Math.round(best.height)] : null
+  }
+  A.read = (id) => {
+    const h = (window.__uctChartDebug || {})[id]
+    if (!h) return null
+    const o = {}
+    try { const lr = h.visibleRange(); o.lr = lr ? [Math.round(lr.from * 100) / 100, Math.round(lr.to * 100) / 100] : null } catch (e) { o.lr = null }
+    try { const nb = h.newestBar(); o.nb = nb ? [tnum(nb.time), nb.close] : null } catch (e) { o.nb = null }
+    try { o.ni = h.newestIndex() } catch (e) { o.ni = null }
+    try { const v = h.visibleTimeRange(); o.vt = v ? [tnum(v.from), tnum(v.to)] : null } catch (e) { o.vt = null }
+    if (o.nb && o.nb[1] != null) { try { o.y0 = Math.round(h.priceToY(o.nb[1]) * 10) / 10; o.y1 = Math.round(h.priceToY(o.nb[1] * 1.01) * 10) / 10 } catch (e) { /* */ } }
+    const W = A.front(id)
+    o.r = A.rect(W)
+    if (W) {
+      const hl = [...W.querySelectorAll('[data-testid="sym-label"]')].find((e) => !e.closest('[inert]'))
+      o.hs = hl ? hl.textContent.trim().split(/\s+/)[0].slice(0, 16) : null
+      o.pill = !!W.querySelector('[class*="originSpinner"]')
+    }
+    return o
+  }
+  A.ids = () => {
+    if (A.opts.allIds) return Object.keys(window.__uctChartDebug || {})
+    return (A.opts.ids || ['flip-chart']).filter((id) => (window.__uctChartDebug || {})[id])
+  }
+  A.start = (opts) => {
+    A.opts = opts || {}
+    A.on = true
+    A.ev.length = 0
+    A.frames.length = 0
+    let prev = ''
+    const tick = (t) => {
+      if (!A.on) return
+      const c = {}
+      for (const id of A.ids()) { const o = A.read(id); if (o) c[id] = o }
+      let x = null
+      try { x = A.extra ? A.extra() : null } catch (e) { x = { err: String(e).slice(0, 60) } }
+      const j = JSON.stringify([c, x])
+      if (j !== prev) { const f = { t: Math.round(t * 10) / 10, n: Math.round(performance.now() * 10) / 10, c, x }; if (A.frames.length < A.max) A.frames.push(f); A.last = f; prev = j }
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+    return true
+  }
+  A.stop = () => { A.on = false; return true }
+  A.mark = () => Math.round(performance.now() * 10) / 10
+  // everything recorded since the previous take: the frame in force at `from` is the base
+  A.take = (from) => {
+    const fr = A.frames.splice(0)
+    const pre = fr.filter((f) => f.n < from)
+    const base = pre.length ? pre[pre.length - 1] : A.prevLast || null
+    A.prevLast = A.last
+    const PP = window.__paintProbe
+    const paints = PP ? PP.paints.splice(0).filter((p) => p.end >= from - 50).map((p) => ({ w: p.w, t: Math.round(p.t * 10) / 10, end: Math.round(p.end * 10) / 10, c: p.complete == null ? null : Math.round(p.complete * 10) / 10 })) : null
+    return { base, frames: fr.filter((f) => f.n >= from), ev: A.ev.splice(0).filter((e) => e.h >= from - 5), paints }
+  }
+  return true
+}
+
+// the extra per-frame reads, by kind (installed as __act.extra)
+function extraHover(id) {
+  const A = window.__act
+  A.extra = () => {
+    const W = A.front(id)
+    if (!W) return null
+    return { leg: [...W.querySelectorAll('[class*="legendVal"],[class*="barVal"]')].filter((e) => !e.closest('[inert]')).map((e) => e.textContent.trim()).slice(0, 10) }
+  }
+  return true
+}
+function extraInd(id, pre) {
+  const A = window.__act
+  const preSet = new Set(pre)
+  A.extra = () => {
+    const h = (window.__uctChartDebug || {})[id]
+    if (!h) return null
+    const es = h.engineSeries() || []
+    const inst = [...new Set(es.map((s) => s.instanceId))]
+    const cov = {}
+    let vr = null
+    try { vr = h.visibleTimeRange() } catch (e) { vr = null }
+    const tn = A.tnum
+    const lo = vr ? tn(vr.from) : null, hi = vr ? tn(vr.to) : null
+    for (const s of es) {
+      if (preSet.has(s.instanceId)) continue
+      const rows = [s.data, ...(s.runs || [])]
+      let n = 0, fin = 0
+      for (const d of rows) for (const r of d) { const t = tn(r.time); if (lo != null && (t < lo || t > hi)) continue; n++; if (typeof r.value === 'number' && Number.isFinite(r.value)) fin++ }
+      const k = s.instanceId
+      const c = cov[k] || (cov[k] = { n: 0, fin: 0 })
+      c.n = Math.max(c.n, n); c.fin = Math.max(c.fin, fin)
+    }
+    return { inst, cov }
+  }
+  return true
+}
+function extraSearch() {
+  const A = window.__act
+  A.extra = () => ({ opts: [...document.querySelectorAll('[class*="resultSym"]')].filter((e) => e.offsetParent && !e.closest('[inert]')).map((e) => e.textContent.trim()).slice(0, 12) })
+  return true
+}
+function extraRows() {
+  const A = window.__act
+  A.extra = () => {
+    const root = document.querySelector('[data-board-current]') || document
+    return { rows: [...root.querySelectorAll('[data-watch-sym]')].filter((e) => !e.closest('[inert]')).map((e) => e.getAttribute('data-watch-sym')).slice(0, 12) }
+  }
+  return true
+}
+function extraModal() {
+  const A = window.__act
+  A.extra = () => {
+    const m = document.querySelector('[data-testid="chart-modal"]')
+    if (!m) return { modal: 0 }
+    const s = m.querySelector('[class*="modalSym"]')
+    return { modal: 1, sym: s ? s.textContent.trim() : null, canvases: m.querySelectorAll('canvas').length }
+  }
+  return true
+}
+
+// document-start: the first open of the page. Per animation frame for 45 s (or until 6 s after every chart is stable),
+// every chart handle's state, from the navigation's start (performance.now() 0)
+function openProbe() {
+  if (window.top !== window || window.__openProbe) return
+  const O = (window.__openProbe = { frames: [], done: false })
+  const tn = (t) => (t == null ? null : typeof t === 'number' ? t : typeof t === 'string' ? Date.parse(t) / 1000 : t.year ? Date.UTC(t.year, t.month - 1, t.day) / 1000 : null)
+  let prev = ''
+  const tick = (t) => {
+    const c = {}
+    const d = window.__uctChartDebug || {}
+    for (const id of Object.keys(d)) {
+      const h = d[id]
+      const o = {}
+      try { const lr = h.visibleRange(); o.lr = lr ? [Math.round(lr.from * 100) / 100, Math.round(lr.to * 100) / 100] : null } catch (e) { o.lr = null }
+      try { const nb = h.newestBar(); o.nb = nb ? [tn(nb.time), nb.close] : null } catch (e) { o.nb = null }
+      try { o.ni = h.newestIndex() } catch (e) { o.ni = null }
+      try { const v = h.visibleTimeRange(); o.vt = v ? [tn(v.from), tn(v.to)] : null } catch (e) { o.vt = null }
+      if (o.nb && o.nb[1] != null) { try { o.y0 = Math.round(h.priceToY(o.nb[1]) * 10) / 10; o.y1 = Math.round(h.priceToY(o.nb[1] * 1.01) * 10) / 10 } catch (e) { /* */ } }
+      c[id] = o
+    }
+    const widgets = document.querySelectorAll('[data-board-current] [data-widget-id], [data-widget-id]').length
+    const j = JSON.stringify(c)
+    const n = performance.now()
+    if (j !== prev) { if (O.frames.length < 6000) O.frames.push({ t: Math.round(t * 10) / 10, n: Math.round(n * 10) / 10, c, widgets }); prev = j; O.lastChange = n }
+    if (n < 45000 && !(O.lastChange && n - O.lastChange > 6000 && Object.keys(c).length && Object.values(c).every((o) => o.nb))) requestAnimationFrame(tick)
+    else O.done = true
+  }
+  requestAnimationFrame(tick)
+}
+export const OPEN_PROBE_JS = `(${openProbe.toString()})()`
+
+// document-start: every stream message's arrival (EventSource / WebSocket), before any app listener sees it
+function liveHook() {
+  if (window.top !== window || window.__liveHook) return
+  const L = (window.__liveHook = { msgs: [], max: 20000 })
+  const rec = (src, type, data) => {
+    if (L.msgs.length >= L.max) return
+    L.msgs.push({ t: Math.round(performance.now() * 10) / 10, src, type, d: typeof data === 'string' ? data.slice(0, 600) : null })
+  }
+  const E = window.EventSource
+  if (E) {
+    const seen = new WeakSet()
+    const wrap = (es, type, fn) => function (ev) { if (!seen.has(ev)) { seen.add(ev); rec(es.__url || '', type, ev && ev.data) } return fn.apply(this, arguments) }
+    const add = E.prototype.addEventListener
+    E.prototype.addEventListener = function (type, fn, o) { return add.call(this, type, typeof fn === 'function' ? wrap(this, type, fn) : fn, o) }
+    const W = function (url, o) { const es = new E(url, o); try { es.__url = String(url).replace(location.origin, '').split('?')[0] } catch (e) { /* */ } return es }
+    W.prototype = E.prototype
+    Object.assign(W, { CONNECTING: 0, OPEN: 1, CLOSED: 2 })
+    const d = Object.getOwnPropertyDescriptor(E.prototype, 'onmessage')
+    if (d && d.set) Object.defineProperty(E.prototype, 'onmessage', { configurable: true, get() { return d.get.call(this) }, set(fn) { d.set.call(this, typeof fn === 'function' ? wrap(this, 'message', fn) : fn) } })
+    window.EventSource = W
+  }
+  const WS = window.WebSocket
+  if (WS) {
+    const W2 = function (...a) { const s = new WS(...a); s.addEventListener('message', (ev) => rec('ws:' + String(a[0]).replace(/^wss?:\/\/[^/]+/, '').split('?')[0], 'message', typeof ev.data === 'string' ? ev.data : null)); return s }
+    W2.prototype = WS.prototype
+    Object.assign(W2, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 })
+    window.WebSocket = W2
+  }
+}
+export const LIVE_HOOK_JS = `(${liveHook.toString()})()`
+// (layout / popup) the paint probe stamps every chart widget, not only the flip charts
+export const PAINT_ALL_JS = 'window.__paintProbeAllWidgets = true'
+
+const call = (fn, ...args) => `(${fn.toString()})(${args.map((a) => JSON.stringify(a)).join(',')})`
+
+// ── node side ─────────────────────────────────────────────────────────────────────────────────────────────────────
+export async function runActs(ctx) {
+  const { kind, c, run, sleep, arg, out, save, OUT, writeFileSync, tf } = ctx
+  const N = Number(arg('act-n', '0')) || null
+  const DW = Number(arg('act-dwell', '0')) || null
+  const SYMS = Math.max(1, Number(arg('act-syms', '1')))
+  const PROF = new Set(String(arg('cpuprofile', '')).split(',').filter(Boolean).map(Number))
+  const ids = ['flip-chart', ...(ctx.tf2 ? ['flip-chart-2'] : [])]
+  const acts = []
+  out.acts = { kind, n: 0, file: OUT.replace(/\.json$/, '') + '.act.json' }
+  await run(`(${actLib.toString()})()`)
+  // the switch passes' per-frame sampler would read every chart on every frame of these passes too: off
+  await run('(()=>{if(window.__flip)window.__flip.on=false;return true})()')
+  const flush = () => { writeFileSync(out.acts.file, JSON.stringify(acts)); out.acts.n = acts.length; save() }
+  const mouse = (type, x, y, extra = {}) => c.send('Input.dispatchMouseEvent', { type, x, y, ...extra })
+  const clickAt = async (x, y) => { await mouse('mouseMoved', x, y); await mouse('mousePressed', x, y, { button: 'left', buttons: 1, clickCount: 1 }); await mouse('mouseReleased', x, y, { button: 'left', buttons: 0, clickCount: 1 }) }
+  const key = async (k, code, vk, mods = 0, text) => { await c.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: mods, ...(text ? { text, unmodifiedText: text } : {}) }); await c.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: mods }) }
+  // the center of the first visible, non-inert element matching `sel` (inside `within`, a widget id, when given) whose
+  // text (trimmed) passes `textRe`
+  const elAt = (sel, within, textRe) => run(`(()=>{const root=${within ? `[...document.querySelectorAll('[data-widget-id=${JSON.stringify(JSON.stringify(within)).slice(1, -1)}]')].find(w=>!w.closest('[inert]'))` : 'document'};if(!root)return null;const re=${textRe ? `new RegExp(${JSON.stringify(textRe)})` : 'null'};const el=[...root.querySelectorAll(${JSON.stringify(sel)})].find(e=>!e.closest('[inert]')&&e.getBoundingClientRect().width>0&&(!re||re.test((e.textContent||'').trim())||re.test(e.getAttribute('title')||'')||re.test(e.getAttribute('aria-label')||'')));if(!el)return null;const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,text:(el.textContent||'').trim().slice(0,40),disabled:!!el.disabled}})()`)
+  const plot = async (id = 'flip-chart') => run(`(()=>{const A=window.__act;const o=A.read(${JSON.stringify(id)});return o&&o.r?{x:o.r[0],y:o.r[1],w:o.r[2],h:o.r[3],lr:o.lr,ni:o.ni,nb:o.nb,hs:o.hs}:null})()`)
+  const symNow = async () => run(`(()=>{const o=window.__act.read('flip-chart');return o&&o.hs})()`)
+  const focusChart = () => run(`(()=>{const W=window.__act.front('flip-chart');const all=W?[...W.querySelectorAll('[tabindex="0"]')].filter((e)=>!e.closest('[inert]')):[];const el=all.find(e=>e.querySelector('canvas'))||all[0]||W;if(el&&el.focus){el.focus({preventScroll:true});return document.activeElement===el}return false})()`)
+  const nextRow = async () => { await focusChart(); await key('ArrowDown', 'ArrowDown', 40); await sleep(3500) }
+  let deep = null
+  const readDeep = async () => {
+    const sym = await symNow()
+    try { const dr = await run(ctx.deepEarliestJs(sym, tf)); if (dr && dr.daily) dr.list.push(ctx.dailySource(dr.daily)); deep = { sym, tf, earliest: ctx.deepEarliest(dr && dr.list) } } catch (e) { deep = { sym, tf, earliest: null, error: String(e).slice(0, 80) } }
+    return deep
+  }
+  // one action: mark, the input, the dwell, then everything the page recorded for it
+  let ai = 0
+  const act = async (sub, doInput, dwell, extra = {}) => {
+    const i = ai++
+    const prof = PROF.has(i)
+    if (prof) { await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 100 }); await c.send('Profiler.start') }
+    const from = await run('window.__act.mark()')
+    const info = await doInput()
+    if (prof) { await sleep(1500); const { profile } = await c.send('Profiler.stop'); writeFileSync(OUT.replace(/\.json$/, '') + `.act${i}.cpuprofile`, JSON.stringify(profile)); await sleep(Math.max(0, dwell - 1500)) } else await sleep(dwell)
+    const got = await run(`window.__act.take(${from})`)
+    const rec = { i, kind, sub, from, ...(info && typeof info === 'object' ? { info } : {}), ...extra, ...got, ...(prof ? { profiled: true } : {}), deep: deep && deep.earliest != null ? deep.earliest : null }
+    acts.push(rec)
+    flush()
+    return rec
+  }
+  const perSym = (n) => Math.max(1, Math.ceil(n / SYMS))
+
+  if (kind === 'pan' || kind === 'wheel' || kind === 'hover' || kind === 'range') {
+    await run(`window.__act.start(${JSON.stringify({ ids })})`)
+    if (kind === 'hover') await run(call(extraHover, 'flip-chart'))
+    const n = N || (kind === 'pan' ? 8 : kind === 'wheel' ? 6 : kind === 'hover' ? 20 : 6)
+    for (let s = 0; s < SYMS; s++) {
+      if (s > 0) await nextRow()
+      await readDeep()
+      await sleep(400)
+      if (kind === 'pan') {
+        for (let k = 0; k < perSym(n); k++) {
+          const p = await plot()
+          if (!p) throw new Error('no plot to drag')
+          const y = p.y + p.h * 0.5, x0 = p.x + p.w * 0.25, dx = p.w * 0.6
+          await act('drag', async () => {
+            await mouse('mouseMoved', x0, y)
+            await mouse('mousePressed', x0, y, { button: 'left', buttons: 1, clickCount: 1 })
+            for (let q = 1; q <= 6; q++) { await mouse('mouseMoved', x0 + (dx * q) / 6, y, { button: 'left', buttons: 1 }); await sleep(16) }
+            await mouse('mouseReleased', x0 + dx, y, { button: 'left', buttons: 0, clickCount: 1 })
+            return { x0, dx, sym: p.hs }
+          }, DW || 1500)
+        }
+      } else if (kind === 'wheel') {
+        const steps = [...Array(perSym(n)).fill(-240), ...Array(perSym(n) * 2).fill(240)]
+        for (const dy of steps) {
+          const p = await plot()
+          const x = p.x + p.w * 0.6, y = p.y + p.h * 0.5
+          await mouse('mouseMoved', x, y)
+          await sleep(60)
+          await act(dy < 0 ? 'in' : 'out', async () => { await mouse('mouseWheel', x, y, { deltaX: 0, deltaY: dy }); return { dy, sym: p.hs, w: p.lr ? p.lr[1] - p.lr[0] : null } }, DW || 700)
+        }
+      } else if (kind === 'hover') {
+        const p = await plot()
+        // the bars under the pointer, read once (a series copy, untimed): the legend's truth
+        const bars = await run(`(()=>{const h=window.__uctChartDebug['flip-chart'];const t=h.renderedTail(4000)||[];const ni=h.newestIndex();return {ni,first:ni-t.length+1,bars:t.map(b=>[window.__act.tnum(b.time),b.open,b.high,b.low,b.close])}})()`)
+        const m = perSym(n)
+        await mouse('mouseMoved', p.x + p.w * 0.1, p.y + p.h * 0.45)
+        await sleep(300)
+        for (let k = 0; k < m; k++) {
+          const x = p.x + p.w * (0.12 + (0.8 * k) / Math.max(1, m - 1)), y = p.y + p.h * (0.4 + 0.1 * (k % 3))
+          await act('move', async () => { await mouse('mouseMoved', x, y); return { x, y, plot: [p.x, p.y, p.w, p.h], sym: p.hs } }, DW || 250, { bars: k === 0 ? bars : undefined })
+        }
+        await mouse('mouseMoved', p.x + p.w + 200, p.y - 40)   // off the chart
+        await sleep(400)
+      } else if (kind === 'range') {
+        for (const label of ['3M', '6M', 'YTD', '1Y', '5Y', 'Origin', '1Y']) {
+          const b = await elAt('[data-guide="chart.range"] button', 'flip-chart', `^${label}$`)
+          if (!b) throw new Error(`no range button ${label}`)
+          await act(label, async () => { await clickAt(b.x, b.y); return { label } }, DW || 2500)
+        }
+      }
+    }
+  } else if (kind === 'ind') {
+    await run(`window.__act.start(${JSON.stringify({ ids })})`)
+    const defs = String(arg('ind-defs', 'rsi,macd,bb')).split(',').filter(Boolean)
+    for (let s = 0; s < SYMS; s++) {
+      if (s > 0) await nextRow()
+      for (const def of defs) {
+        for (const what of ['add', 'remove']) {
+          const pre = await run(`(()=>{const h=window.__uctChartDebug['flip-chart'];return [...new Set((h.engineSeries()||[]).map(s=>s.instanceId))]})()`)
+          await run(call(extraInd, 'flip-chart', pre))
+          await focusChart()
+          await key('A', 'KeyA', 65, 1 | 8)   // Alt+Shift+A: the chart's "add indicator"
+          let row = null
+          for (let k = 0; k < 20 && !row; k++) { await sleep(150); row = await elAt(`li[data-def-id="${def}"]`, null, null) }
+          if (!row) throw new Error(`the Indicators library did not open with a ${def} row`)
+          await act(`${what} ${def}`, async () => { await clickAt(row.x, row.y); return { def, pre } }, DW || 3000)
+          await key('Escape', 'Escape', 27)
+          await sleep(600)
+        }
+      }
+    }
+  } else if (kind === 'ext') {
+    await run(`window.__act.start(${JSON.stringify({ ids })})`)
+    for (let s = 0; s < SYMS; s++) {
+      if (s > 0) await nextRow()
+      for (const which of ['ext', 'rth', 'ext', 'rth']) {
+        const b = await elAt('[data-guide="chart.session"] button', 'flip-chart', which === 'ext' ? 'pre-market|^EXT$|Extended' : 'Regular session|^RTH$|Regular Hours')
+        if (!b) throw new Error(`no ${which} session button on the chart`)
+        const rec = await act(which, async () => { await clickAt(b.x, b.y); return { which } }, DW || 3000)
+        // the session the chart ends on: its bars' times (one copy, after the dwell)
+        rec.endTimes = await run(`(()=>{const h=window.__uctChartDebug['flip-chart'];const t=h.renderedTail(600)||[];return t.map(b=>window.__act.tnum(b.time))})()`)
+        flush()
+      }
+    }
+  } else if (kind === 'search') {
+    await run(`window.__act.start(${JSON.stringify({ ids })})`)
+    await run(call(extraSearch))
+    const syms = (ctx.typed && ctx.typed.length ? ctx.typed : ['AAPL'])
+    let seed = 11
+    const gap = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return 150 + Math.floor((seed / 4294967296) * 101) }
+    for (const sym of syms) {
+      if (!(await focusChart())) throw new Error('could not focus the chart to type')
+      for (let k = 0; k < sym.length; k++) {
+        const ch = sym[k]
+        await act(`char ${k + 1}`, async () => { await key(ch, /[A-Z]/.test(ch) ? `Key${ch}` : '', ch.charCodeAt(0), 0, ch); return { prefix: sym.slice(0, k + 1), sym } }, k === sym.length - 1 ? 1200 : gap())
+      }
+      await key('Escape', 'Escape', 27)
+      await sleep(800)
+    }
+  } else if (kind === 'wlswitch') {
+    // a second list of this pass's own (planned) tickers, deleted at the end
+    const symsB = (ctx.typed && ctx.typed.length ? ctx.typed : []).slice(0, 12)
+    if (symsB.length < 2) throw new Error('--pattern=wlswitch needs --typed= tickers for its second list')
+    const nameB = `rigB-${Date.now().toString(36)}`
+    let made = await run(`fetch('/api/watchlists',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:${JSON.stringify(nameB)}})}).then(r=>r.json())`)
+    made = made && (made.watchlist || made)
+    if (!made || made.id == null) throw new Error('could not make the second watchlist')
+    ctx.addCleanup(async () => run(`fetch('/api/watchlists/${made.id}',{method:'DELETE',credentials:'include'}).then(r=>r.status).catch(()=>null)`))
+    const st = await run(`fetch('/api/watchlists/${made.id}/items/bulk',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbols:${JSON.stringify(symsB)}})}).then(r=>r.status)`)
+    if (st !== 200) throw new Error('could not fill the second watchlist: ' + st)
+    out.acts.lists = { A: { name: ctx.listName, syms: ctx.listSyms }, B: { name: nameB, syms: symsB } }
+    await run(`window.__act.start(${JSON.stringify({ ids })})`)
+    await run(call(extraRows))
+    for (const to of ['B', 'A', 'B', 'A']) {
+      const L = out.acts.lists[to]
+      // open the widget's list picker (untimed): its "Lists" button, else its title
+      let opener = await elAt('[data-guide="watchlist.lists"]', 'flip-wl', null)
+      if (!opener) opener = await elAt('[data-guide="watchlist.title"]', 'flip-wl', null)
+      if (!opener) throw new Error('no list picker opener on the watchlist widget')
+      await clickAt(opener.x, opener.y)
+      let row = null
+      for (let k = 0; k < 20 && !row; k++) { await sleep(150); row = await elAt('[data-guide="watchlist.picker"] button', null, L.name.replace(/[^\w-]/g, '')) }
+      if (!row) throw new Error(`list ${L.name} not offered by the picker`)
+      await act(`to ${to}`, async () => { await clickAt(row.x, row.y); return { to, name: L.name, syms: L.syms } }, DW || 3000)
+    }
+  } else if (kind === 'layout') {
+    await run(`window.__act.start(${JSON.stringify({ allIds: true })})`)
+    const openMenu = async () => {
+      const b = await elAt('[data-guide="workspace.layoutsMenuBtn"]', null, null)
+      if (!b) throw new Error('no layouts menu button')
+      await clickAt(b.x, b.y); await sleep(300)
+      const m = await elAt('[data-guide="workspace.multiChart"]', null, null)
+      if (!m) throw new Error('no Multi Chart entry in the layouts menu')
+      await clickAt(m.x, m.y); await sleep(300)
+    }
+    for (const [preset, cells] of [['1x2', 2], ['2x2', 4], ['1x2', 2], ['exit', null], ['2x2', 4], ['exit', null]]) {
+      await openMenu()
+      const sel = preset === 'exit' ? '[data-guide="workspace.exitGrid"]' : `[data-guide="multiChart.preset.${preset}"]`
+      const b = await elAt(sel, null, null)
+      if (!b) throw new Error(`no ${sel}`)
+      await act(preset, async () => { await clickAt(b.x, b.y); return { preset, cells } }, DW || 4000)
+      await key('Escape', 'Escape', 27)
+      await sleep(400)
+    }
+  } else if (kind === 'resize') {
+    await run(`window.__act.start(${JSON.stringify({ ids })})`)
+    // the edge between the chart and its neighbour: the merged seam, else the chart's own corner handle
+    let h = await elAt('[data-guide="workspace.seam"][aria-orientation="vertical"]', null, null)
+    if (!h) h = await elAt('.react-resizable-handle-se, .react-resizable-handle-ne', 'flip-chart', null)
+    if (!h) throw new Error('no resize edge for the chart')
+    out.acts.handle = h
+    for (const dir of [-1, 1]) {
+      await mouse('mouseMoved', h.x, h.y)
+      await mouse('mousePressed', h.x, h.y, { button: 'left', buttons: 1, clickCount: 1 })
+      let x = h.x
+      for (let k = 0; k < (N || 5); k++) {
+        x += dir * 45
+        await act(dir < 0 ? 'narrower' : 'wider', async () => { await mouse('mouseMoved', x, h.y, { button: 'left', buttons: 1 }); return { x } }, DW || 400)
+      }
+      await act('release', async () => { await mouse('mouseReleased', x, h.y, { button: 'left', buttons: 0, clickCount: 1 }); return { x } }, 1500)
+      h = { ...h, x }
+    }
+  } else if (kind === 'bg') {
+    await run(`window.__act.start(${JSON.stringify({ ids })})`)
+    const { targetInfos } = await c.send('Target.getTargets')
+    const me = targetInfos.find((t) => t.type === 'page' && /\/charts/.test(t.url))
+    if (!me) throw new Error('the chart page target was not found')
+    for (const ms of String(arg('bg-ms', '30000,180000')).split(',').map(Number).filter((x) => x > 0)) {
+      const { targetId } = await c.send('Target.createTarget', { url: 'about:blank', background: false })
+      await c.send('Target.activateTarget', { targetId })
+      let hidden = false
+      for (let k = 0; k < 20 && !hidden; k++) { await sleep(250); hidden = await run('document.visibilityState === "hidden"') }
+      let how = hidden ? 'tab' : null
+      if (!hidden) { await c.send('Page.setWebLifecycleState', { state: 'frozen' }).then(() => { how = 'frozen' }).catch(() => { how = 'not-hidden' }) }
+      const before = await run(`(()=>{const o={};for(const id of ${JSON.stringify(ids)}){o[id]=window.__act.read(id)}return o})()`).catch(() => null)
+      await sleep(ms)
+      const rec = await act(`back after ${Math.round(ms / 1000)} s`, async () => {
+        if (how === 'frozen') await c.send('Page.setWebLifecycleState', { state: 'active' })
+        await c.send('Target.activateTarget', { targetId: me.targetId })
+        await c.send('Target.closeTarget', { targetId }).catch(() => {})
+        return { ms, how, before }
+      }, DW || 4000)
+      // the server's newest bar per chart now (an independent read): the freshness truth
+      rec.server = await run(`(async()=>{const o={};for(const id of ${JSON.stringify(ids)}){const h=window.__uctChartDebug[id];const W=window.__act.front(id);const hl=W&&W.querySelector('[data-testid="sym-label"]');const sym=hl?hl.textContent.trim().split(/\\s+/)[0]:null;const tf=${JSON.stringify({ 'flip-chart': tf, 'flip-chart-2': ctx.tf2 || null })}[id];if(!sym||!tf)continue;try{const r=await fetch('/api/bars/'+encodeURIComponent(sym)+'?tf='+tf+'&bars=3',{credentials:'include',cache:'no-store'});const j=await r.json();const a=Array.isArray(j)?j:(j&&(j.bars||j.data||j.candles))||[];const x=a[a.length-1];o[id]={sym,tf,newest:x?window.__act.tnum(x.t!=null?x.t:x.time):null,close:x?(x.c!=null?x.c:x.close):null}}catch(e){o[id]={sym,tf,error:String(e).slice(0,60)}}}return o})()`)
+      flush()
+    }
+  } else if (kind === 'open') {
+    // the first document (cold: this profile's first /charts) was probed from its start; then reloads (warm)
+    const take = async (label) => {
+      for (let k = 0; k < 120; k++) { if (await run('!!(window.__openProbe && window.__openProbe.done)').catch(() => false)) break; await sleep(500) }
+      const o = await run(`(()=>{const O=window.__openProbe;const nav=performance.getEntriesByType('navigation')[0];return O?{frames:O.frames,done:O.done,nav:nav?{type:nav.type,domContentLoaded:Math.round(nav.domContentLoadedEventEnd),load:Math.round(nav.loadEventEnd),transfer:nav.transferSize}:null}:null})()`)
+      acts.push({ i: ai++, kind, sub: label, from: 0, expect: ctx.chartCount, ...(o || { frames: [] }) })
+      flush()
+    }
+    await take('cold')
+    for (let r = 0; r < Number(arg('open-reloads', '2')); r++) {
+      await c.send('Page.reload', {})
+      await sleep(1500)
+      await take(`warm ${r + 1}`)
+    }
+  } else if (kind === 'popup') {
+    await run(`window.__act.start(${JSON.stringify({ allIds: true })})`)
+    await run(call(extraModal))
+    let links = await run(`[...document.querySelectorAll('[data-testid^="ticker-"]')].filter(e=>e.getBoundingClientRect().width>0&&!e.closest('[inert]')&&!e.closest('[data-widget-id^="flip-"]')).map(e=>e.getAttribute('data-testid').slice(7)).slice(0,40)`)
+    if (!links.length) {
+      await c.send('Page.navigate', { url: ctx.base + '/' })
+      await sleep(9000)
+      await run(`(${actLib.toString()})()`)
+      await run(`window.__act.start(${JSON.stringify({ allIds: true })})`)
+      await run(call(extraModal))
+      links = await run(`[...document.querySelectorAll('[data-testid^="ticker-"]')].filter(e=>e.getBoundingClientRect().width>0&&!e.closest('[inert]')).map(e=>e.getAttribute('data-testid').slice(7)).slice(0,40)`)
+      out.acts.page = await run('location.pathname')
+    } else out.acts.page = await run('location.pathname')
+    if (!links.length) throw new Error('no ticker links (TickerPopup) on the page')
+    const picks = [...new Set(links)].slice(0, N || 4)
+    for (const sym of picks) {
+      const el = await elAt(`[data-testid="ticker-${sym}"]`, null, null)
+      if (!el) continue
+      const keys = await run('Object.keys(window.__uctChartDebug||{})')
+      await act(`open ${sym}`, async () => { await clickAt(el.x, el.y); return { sym, keysBefore: keys } }, DW || 3500)
+      await key('Escape', 'Escape', 27)
+      await sleep(1200)
+    }
+  } else if (kind === 'live') {
+    const ms = Number(arg('live-ms', '120000'))
+    await run(`window.__act.start(${JSON.stringify({ ids })})`)
+    const from = await run('window.__act.mark()')
+    const t0 = Date.now()
+    const checks = []
+    while (Date.now() - t0 < ms) {
+      await sleep(5000)
+      // the chart's developing close against the 1m API's forming bar, every 5 s
+      checks.push(await run(`(async()=>{const o={t:Math.round(performance.now())};for(const id of ${JSON.stringify(ids)}){const r0=window.__act.read(id);if(!r0)continue;try{const r=await fetch('/api/bars/'+encodeURIComponent(r0.hs)+'?tf=1&bars=2',{credentials:'include',cache:'no-store'});const j=await r.json();const a=Array.isArray(j)?j:(j&&(j.bars||j.data||j.candles))||[];const x=a[a.length-1];o[id]={sym:r0.hs,chart:r0.nb,api:x?[window.__act.tnum(x.t!=null?x.t:x.time),x.c!=null?x.c:x.close]:null}}catch(e){o[id]={error:String(e).slice(0,60)}}}return o})()`))
+    }
+    const got = await run(`window.__act.take(${from})`)
+    const msgs = await run('(window.__liveHook&&window.__liveHook.msgs.splice(0))||null')
+    acts.push({ i: ai++, kind, sub: `live ${Math.round(ms / 1000)} s`, from, ...got, msgs, checks, hooked: msgs != null })
+    flush()
+  } else throw new Error(`unknown act kind ${kind}`)
+  await run('window.__act && window.__act.stop()').catch(() => {})
+  flush()
+  console.log(`${kind}: ${acts.length} actions -> ${out.acts.file}`)
+}
