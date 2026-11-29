@@ -55,6 +55,7 @@ import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutpu
 // `L()`. Off (the default) it is the frozen NOOP: nothing is read, written, tagged or sent (ledger/offIdentity.test.jsx).
 // The hook list is frozen by PR1 (C:/w/M1-HOOKS.md; the hook census reads it from this file's AST).
 import { ledgerFor, ledgerEntry as ledgerEntryOf } from './ledger/ledger'
+import { STEP_TAG } from './ledger/types'
 import { compoundSeeds, stepPlanSeeds, followUpSeeds, notDoneSeeds, wholeSeeds } from './ledger/seeds'
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
 import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, withStepParents } from './ledger/accountingRun.js'
@@ -665,6 +666,9 @@ function landDeferred(ops, created, names, approved = false) {
     args: Object.fromEntries(Object.entries(o.args || {}).map(([k, v]) => [k, real(v)])),
     pendingLists, followNote,
     ...(o.pin ? { pin: o.pin } : {}),
+    // M1 (ledger attribution): the rebuilt op keeps the ORIGINAL op's step tag (row + step), so a deferred step-plan op stays a
+    // part of its own step (withStepParents) and is never seeded as a second, top-level step. Off: no op carries a tag (NOOP)
+    ...(o && o[STEP_TAG] ? { [STEP_TAG]: o[STEP_TAG] } : {}),
     // a step that was ON the card the member approved runs as approved (re-validated, never re-asked). Not saving over the open
     // layout: that replaces its saved copy with no Undo, and what was on the card was the board before this request changed it
     ...(approved && o.action !== 'layout.saveCurrent' ? { approvedStep: true } : {}),
