@@ -1862,11 +1862,14 @@ def _merge_pair(conn, ticker: str, tf: str) -> tuple[int, int]:
     # older than the mutable window or sealed => history; inside the window => a delta.
     # A forward add (or the tail itself) never is.
     history = False
+    changed_from = None                                  # the oldest bucket the merge changes in held history
     if interior:
         from api.services import bars_sqlite as _bs
         cand = conn.execute(_MERGE_HISTORY_SQL,
                             (ticker, tf, floor, mx, ticker, tf, floor, mx)).fetchall()
-        history = bool(cand and _bs._history_keys(conn, tf, cand))
+        hk = _bs._history_keys(conn, tf, cand) if cand else {}
+        history = bool(hk)
+        changed_from = min(hk.values()) if hk else None
     # D1: a history change this merge makes takes the WORKER's number when that RISES above what this pod
     # serves now (read before the writes); then every pod that merges the same delta carries the same number.
     shipped = _shipped_hrev(conn, ticker, tf) if history else None
@@ -1883,13 +1886,27 @@ def _merge_pair(conn, ticker: str, tf: str) -> tuple[int, int]:
         corrected = conn.total_changes - before
     if added or corrected:
         if shipped is not None:
+            from api.services import bars_sqlite as _bs
             _bump_merged_rev(conn, ticker, tf, history=False)
             _bs_stamp()._stamp_txn(conn, [(ticker, tf)])          # the contract stamp: released at the chunk's commit
-            conn.execute("UPDATE main.series_meta SET history_rev = max(history_rev, ?) WHERE ticker=? AND tf=?",
-                         (shipped, ticker, tf))
+            # the history change this merge made, under the worker's number (bars_sqlite _HCF_SET): `since` is what
+            # this pod served before it (the old row, raised to the floors)
+            args = (changed_from, _bs._served_floor(conn), shipped, ticker, tf)
+            try:
+                conn.execute(_SHIPPED_HISTORY_SQL, args)
+            except sqlite3.OperationalError as e:
+                if "no such column" not in str(e).lower():
+                    raise
+                _bs._create_meta_tables(conn)                # a store that predates the columns
+                conn.execute(_SHIPPED_HISTORY_SQL, args)
         else:
-            _bump_merged_rev(conn, ticker, tf, history=history)
+            _bump_merged_rev(conn, ticker, tf, history=history, changed_from=changed_from)
     return added, corrected
+
+
+_SHIPPED_HISTORY_SQL = ("UPDATE main.series_meta SET history_changed_from = ?, "
+                        "history_changed_since = max(history_rev, ?), "
+                        "history_rev = max(history_rev, ?) WHERE ticker=? AND tf=?")
 
 
 #: The rows this pair's merge writes strictly BELOW the local tail (holes + corrections),
@@ -1912,11 +1929,20 @@ _MERGE_HISTORY_SQL = (
 #: 70 of 70 series differed between web and bars-api). A delta without this table (an older worker) merges
 #: exactly as before. Never lowers anything: adoption is a max, and a merge that changes held history still
 #: RISES above what this pod served (the worker's number when it is higher, this pod's clock otherwise).
+#: ⭐ HISTORY_CHANGED_FROM (2026-11-29): adoption is a REV-ONLY raise -- it writes no row. So it states exactly
+#: that: history_changed_from = one past the newest stored key (NO held row changed) since the history_rev this pod
+#: served before it. A client polling this pod keeps its whole copy (below its own delta boundary) instead of
+#: re-reading deep history for a number that moved with nothing under it (the snapshot merge stamps the pod's clock,
+#: the next delta then ships the worker's higher number for the same rows: a second rise for one change).
+#: A row inserted for a series this pod held without meta has no pair (NULL: everything may have changed).
 SHIP_META_TABLE = "ship_meta"
 SHIP_META_DDL = (f"CREATE TABLE IF NOT EXISTS {SHIP_META_TABLE} (ticker TEXT NOT NULL, tf TEXT NOT NULL, "
                  "history_rev INTEGER NOT NULL, PRIMARY KEY (ticker, tf)) WITHOUT ROWID")
 _SHIP_ADOPT_SQL = (
-    f"UPDATE main.series_meta SET history_rev = (SELECT s.history_rev FROM snap.{SHIP_META_TABLE} s "
+    "UPDATE main.series_meta SET history_changed_from = (SELECT MAX(o.ts) + 1 FROM main.ohlcv o "
+    "WHERE o.ticker = series_meta.ticker AND o.tf = series_meta.tf), "
+    "history_changed_since = max(series_meta.history_rev, ?), "
+    f"history_rev = (SELECT s.history_rev FROM snap.{SHIP_META_TABLE} s "
     "WHERE s.ticker = series_meta.ticker AND s.tf = series_meta.tf) "
     f"WHERE EXISTS (SELECT 1 FROM snap.{SHIP_META_TABLE} s WHERE s.ticker = series_meta.ticker "
     "AND s.tf = series_meta.tf AND s.history_rev > series_meta.history_rev)")
@@ -1937,10 +1963,11 @@ def _shipped_hrev(conn, ticker: str, tf: str):
     return None if r is None else int(r[0])
 
 
-def _bump_merged_rev(conn, ticker: str, tf: str, history: bool = False) -> None:
-    """series_rev for a pair the merge changed, in the merge's own transaction."""
+def _bump_merged_rev(conn, ticker: str, tf: str, history: bool = False, changed_from=None) -> None:
+    """series_rev for a pair the merge changed, in the merge's own transaction (`changed_from`: the oldest bucket a
+    history change touched, None = unknown)."""
     from api.services.bars_sqlite import bump_series_revs
-    bump_series_revs(conn, [(ticker, tf)], history=[(ticker, tf)] if history else ())
+    bump_series_revs(conn, [(ticker, tf)], history=[(ticker, tf)] if history else (), changed_from=changed_from)
 
 
 def _merge_history_proofs(conn) -> None:
@@ -2090,8 +2117,15 @@ def _merge_ohlcv_from(src_db: str, local_db: Optional[str] = None, *,
                     "SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = 'series_meta'").fetchone():
                 conn.execute("BEGIN IMMEDIATE")
                 try:
+                    from api.services import bars_sqlite as _bs
                     _bs_stamp()._stamp_txn_all(conn)                  # many series' history_rev may move
-                    conn.execute(_SHIP_ADOPT_SQL)
+                    try:
+                        conn.execute(_SHIP_ADOPT_SQL, (_bs._served_floor(conn),))
+                    except sqlite3.OperationalError as e:
+                        if "no such column" not in str(e).lower():
+                            raise
+                        _bs._create_meta_tables(conn)        # a store that predates the columns
+                        conn.execute(_SHIP_ADOPT_SQL, (_bs._served_floor(conn),))
                     conn.execute(_SHIP_INSERT_SQL)
                     conn.execute("COMMIT")
                     _bs_stamp()._committed(conn)     # the contract stamp's commit generation

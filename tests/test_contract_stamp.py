@@ -597,9 +597,11 @@ def test_GEN_every_commit_and_rollback_of_the_store_names_its_connection():
 def test_GEN_the_data_sync_meta_writes_are_stamped():
     merge = inspect.getsource(data_sync._merge_ohlcv_from)
     assert "_stamp_txn_all(conn)" in merge and "_SHIP_ADOPT_SQL" in merge
-    full = inspect.getsource(data_sync)
-    i = full.index("UPDATE main.series_meta SET history_rev = max(history_rev, ?)")
-    assert "_stamp_txn(conn, [(ticker, tf)])" in full[i - 200:i], "the shipped history_rev adoption must be stamped"
+    # the shipped history_rev adoption inside a chunk (`_SHIPPED_HISTORY_SQL`, #3232): stamped before it runs
+    pair = inspect.getsource(data_sync._merge_pair)
+    i = pair.index("conn.execute(_SHIPPED_HISTORY_SQL")
+    assert "_stamp_txn(conn, [(ticker, tf)])" in pair[:i], "the shipped history_rev adoption must be stamped"
+    assert "history_rev = max(history_rev, ?)" in data_sync._SHIPPED_HISTORY_SQL
 
 
 def test_GEN_the_commit_census_can_FAIL():
