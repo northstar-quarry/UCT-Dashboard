@@ -29,6 +29,9 @@ sealed_through    float (unix s) | null
 complete_through  int (unix s) | null
 developing        {t, o, h, l, c, v, rev} | null
 adj_basis         "s0" | "s1:<12 hex>" | null          (P4, additive — see below)
+history_changed_from   int (bucket key) | null           (additive, 2026-11-29 — see below)
+history_changed_since  int | null                        (same units as history_rev)
+history_epoch          int | null                        (the epoch part of history_rev)
 ```
 
 **Version rule.** `contract` changes only when an EXISTING field changes meaning. A new
@@ -136,6 +139,30 @@ rewrites it: both sides use ONE boundary, `bars_sqlite.is_held_history` (the rep
 - Legacy StockChart tail poll (not BarStore): it asks `since = held tail - 1` and never
   reads `history_rev`, so it misses ANY interior change (inside the window too) until a
   full reload — `history_rev` cannot help it; BarStore is the fix.
+
+### history_changed_from, history_changed_since, history_epoch (2026-11-29)
+
+Which held rows a `history_rev` rise left alone. `history_changed_from` = the oldest bucket key
+the store's NEWEST history-changing write may have changed; `history_changed_since` = the
+`history_rev` this store served just before it (in contract units: + `history_epoch`, the
+identity / rebuild / corrections / fillers terms of `history_rev`).
+
+**The client rule.** A copy held at `history_rev` H with epoch E, on an answer whose
+`history_rev` is higher, keeps its rows keyed strictly before
+`min(history_changed_from, its own delta boundary)` (its newest row - the mutable window;
+D/W/M: its newest row) iff `E == history_epoch` and `history_changed_since <= H`. It
+re-reads the rest. Any of the three `null` or missing, or either condition false, means
+EVERYTHING may have changed: replace the copy (the pre-2026-11-29 behaviour).
+
+- Recorded by every writer that moves `history_rev` (`bump_series_revs`: `changed_from` with
+  `history`, `deleted_from` with `deleted`; the R2 merge under the worker's number). Unknown
+  (a whole-series replace, a split rescale, a delete of every row) is `null`.
+- A rev-only raise (the D1 adoption of a worker number for rows already merged) keeps the
+  pair: it changes no row.
+- A store floor above the series' own `history_rev` (an install) makes it `null`.
+- A derived tf (ETH 60m from 15m) floors the key to the bucket that contains it.
+- Railed by `tests/test_history_changed_from.py` (a property test over random writes:
+  every copy in `[since, history_rev)` holds rows identical to the store's below the key).
 
 ### verified_through
 Unix seconds at which the provider (or, for live-covered 5m series, the universe live
