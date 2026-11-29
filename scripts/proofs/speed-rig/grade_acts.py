@@ -67,6 +67,26 @@ def _post(a: dict, key):
     return [f for f in a.get('frames') or [] if f.get('n') is not None and key is not None and f['n'] >= key]
 
 
+def _painted(o) -> bool:
+    """A chart read the member could have seen. interactions.mjs reads each chart right after the library DREW it
+    (paint-probe.js __paintRead) and marks a chart that has not painted since with pt null: its model can hold a view
+    no frame drew (a range set with the data is applied at the library's own draw). Older recordings carry no pt:
+    they are graded as before."""
+    return bool(o) and not ('pt' in o and o['pt'] is None)
+
+
+def painted_only(a: dict) -> dict:
+    """The action with every unpainted chart read removed (frames, base): what was on screen, not what was modelled."""
+    def strip(f):
+        if not f or not isinstance(f.get('c'), dict):
+            return f
+        c = {k: o for k, o in f['c'].items() if _painted(o)}
+        return f if len(c) == len(f['c']) else {**f, 'c': c}
+    if not any(not _painted(o) for f in [a.get('base'), *(a.get('frames') or [])] if f and isinstance(f.get('c'), dict) for o in f['c'].values()):
+        return a
+    return {**a, 'base': strip(a.get('base')), 'frames': [strip(f) for f in a.get('frames') or []]}
+
+
 def _c(f, cid='flip-chart'):
     return ((f or {}).get('c') or {}).get(cid)
 
@@ -703,6 +723,7 @@ def g_live(a: dict) -> list:
 def grade_pass(name: str, acts: list) -> list:
     out, bars, rth = [], None, None
     for a in acts:
+        a = painted_only(a)
         k = a.get('kind')
         if a.get('bars'):
             bars = a['bars']
@@ -938,6 +959,27 @@ def self_check() -> None:
     assert not g_open(op)['flags'] and g_open(op)['complete'] == 600
     assert 'OVER_300MS' in g_open({**op, 'sub': 'warm 1'})['flags']
     assert 'GAP' in g_open({**op, 'frames': [fr(400, lr=(-50, 50)), fr(700)]})['flags']
+    # THE PAINTED READ (2026-11-29): a chart's model read before the library drew it (pt null) is never on screen.
+    # Trap 1, the open probe's: the default 66-bar view after setData, the framed range still pending, then the frame.
+    unp = {**op, 'frames': [fr(600, lr=(33.3, 105)), fr(616, lr=(5, 425))]}
+    unp['frames'][0]['c']['flip-chart']['pt'] = None
+    unp['frames'][1]['c']['flip-chart']['pt'] = 616
+    go = grade_pass('t', [unp])[0]
+    assert 'VISIBLE_CHANGE' not in go['flags'] and go['complete'] == 616, go
+    # control: the same two states both PAINTED is a real movement, and still fails
+    both = json.loads(json.dumps(unp))
+    both['frames'][0]['c']['flip-chart']['pt'] = 600
+    assert 'VISIBLE_CHANGE' in grade_pass('t', [both])[0]['flags'], 'a painted view change after the complete frame passed'
+    # and a recording from before the painted read (no pt at all) grades exactly as it always did
+    assert 'VISIBLE_CHANGE' in grade_pass('t', [{**op, 'frames': [fr(600, lr=(33.3, 105)), fr(616, lr=(5, 425))]}])[0]['flags']
+    # trap 1 on a timed action (resize): an unpainted read between two painted frames is no visible change
+    rz = {'i': 20, 'kind': 'resize', 'sub': 'narrower', 'base': fr(990), 'ev': [ev('pointermove', 1000, 1), ev('pointerup', 1050)],
+          'frames': [fr(1012, r=(0, 0, 700, 400)), fr(1020, lr=(40, 110), r=(0, 0, 700, 400)), fr(1030, r=(0, 0, 700, 400))], 'paints': []}
+    rz['frames'][1]['c']['flip-chart']['pt'] = None
+    assert 'VISIBLE_CHANGE' not in grade_pass('t', [rz])[0]['flags'], grade_pass('t', [rz])[0]
+    rz2 = json.loads(json.dumps(rz))
+    rz2['frames'][1]['c']['flip-chart']['pt'] = 1020
+    assert 'VISIBLE_CHANGE' in grade_pass('t', [rz2])[0]['flags'], 'control: a painted mid-action view change passed'
     # POPUP: the clicked symbol's chart; another symbol's
     pp = {'i': 13, 'kind': 'popup', 'info': {'sym': 'AAA', 'keysBefore': ['flip-chart']}, 'base': fr(990), 'ev': [ev('click', 1000)],
           'frames': [{'t': 1030, 'n': 1030, 'c': {'flip-chart': fr(0)['c']['flip-chart'], 'main': fr(0)['c']['flip-chart']}, 'x': {'modal': 1, 'sym': 'AAA'}}], 'paints': []}
