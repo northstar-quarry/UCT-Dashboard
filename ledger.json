@@ -16222,6 +16222,36 @@
     "OIMAU",
     "OCAC"
    ]
+  },
+  {
+   "id": "cloud/46230390859-1/COV-def-dd-arrows",
+   "at": "2026-11-29T05:44:01+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MEGL",
+    "FDSB",
+    "GLBS",
+    "NEPH",
+    "NOMA",
+    "PMA",
+    "GIBO",
+    "SPTX",
+    "BIAF",
+    "BRT",
+    "EQ",
+    "ZVIA",
+    "DOMH"
+   ]
+  },
+  {
+   "id": "cloud/46230390859-1/COV-def-tabs",
+   "at": "2026-11-29T05:44:01+00:00",
+   "source": "cloud",
+   "tickers": [
+    "POCI",
+    "SEAT",
+    "QMCO"
+   ]
   }
  ]
 }
