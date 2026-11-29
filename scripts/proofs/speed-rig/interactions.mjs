@@ -305,7 +305,11 @@ function openProbe() {
         const cause = O.muts ? O.muts.filter((m) => m.t <= e.startTime + 1 && m.t >= e.startTime - 120).slice(-6).map((m) => ({ el: m.el, k: m.k, x: m.x })) : undefined
         // which elements moved (class or tag, and the rect change): what to fix at the source
         const who = (e.sources || []).slice(0, 4).map((src) => { const n = src.node; const el = n && (n.nodeType === 1 ? n : n.parentElement); const p = src.previousRect; const q = src.currentRect; return { el: el ? `${el.tagName.toLowerCase()}.${String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className || '').split(' ')[0].slice(0, 40)}` : null, d: p && q ? [Math.round(q.x - p.x), Math.round(q.y - p.y), Math.round(q.width - p.width), Math.round(q.height - p.height)] : null } })
-        O.shifts.push({ t: Math.round(e.startTime), v: Math.round(e.value * 10000) / 10000, chart, area, areas, who, ...(cause ? { cause } : {}) })
+        // (2026-11-29) a TEXT LEAF moved by its OWN text changing (a value replacing a blank in a right-aligned cell), and
+        // nothing else in the entry: `ownText` (needs --shift-cause's ring of text changes, `O.lastText`). Graded apart.
+        const ownOf = (src) => { const n = src.node; const el = n && (n.nodeType === 1 ? n : n.parentElement); if (!el || el.children.length || !O.lastText) return false; const at = O.lastText.get(el); return at != null && at >= e.startTime - 120 && at <= e.startTime + 1 }
+        const ownText = !!(e.sources && e.sources.length && e.sources.every(ownOf))
+        O.shifts.push({ t: Math.round(e.startTime), v: Math.round(e.value * 10000) / 10000, chart, area, areas, who, ownText, ...(cause ? { cause } : {}) })
       }
     }).observe({ type: 'layout-shift', buffered: true })
   } catch (e) { /* no layout-shift entries */ }
@@ -313,6 +317,7 @@ function openProbe() {
   // class, so a shift can name what changed width in front of it (a countdown, a price, a list arriving)
   if (window.__shiftCause) {
     O.muts = []
+    O.lastText = new WeakMap()   // element -> when its own text last changed
     const nm = (el) => (el && el.tagName ? `${el.tagName.toLowerCase()}.${String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className || '').split(' ')[0].slice(0, 40)}` : null)
     const mask = (t) => String(t || '').slice(0, 16).replace(/[A-Za-z]/g, 'a').replace(/[0-9]/g, '9')
     const start = () => {
@@ -322,6 +327,7 @@ function openProbe() {
           for (const m of list) {
             const el = m.target.nodeType === 1 ? m.target : m.target.parentElement
             if (!el || el.tagName === 'CANVAS' || el.closest('canvas')) continue
+            if (m.type === 'characterData' || (m.type === 'childList' && [...m.addedNodes, ...m.removedNodes].some((x) => x.nodeType === 3))) O.lastText.set(el, t)
             O.muts.push({ t, el: nm(el), k: m.type === 'characterData' ? 'text' : m.type === 'attributes' ? `@${m.attributeName}` : `+${m.addedNodes.length}-${m.removedNodes.length}`, x: m.type === 'characterData' ? mask(m.target.data) : undefined })
           }
           if (O.muts.length > 4000) O.muts.splice(0, O.muts.length - 2000)

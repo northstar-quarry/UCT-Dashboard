@@ -654,7 +654,10 @@ def g_reopen(a: dict) -> dict:
     r['kind'] = 'reopen'
     flags = set(r.get('flags') or [])
     first = r.get('first')
-    shifts = [sh for sh in (a.get('shifts') or []) if sh.get('v', 0) > 0]
+    allShifts = [sh for sh in (a.get('shifts') or []) if sh.get('v', 0) > 0]
+    # (2026-11-29, the lead's ruling) a text leaf moved ONLY by its own text changing, with no other node moved in that entry
+    # (`ownText`, the probe's): counted, never failed
+    shifts = [sh for sh in allShifts if sh.get('ownText') is not True]
     # (2026-11-29, zero shifts) by AREA (interactions.mjs openProbe): a chart widget or any board widget / grid cell moving
     # after the first chart paint is CHART_SHIFT; the workspace's own toolbar moving at ANY time is TOOLBAR_SHIFT (it paints
     # before the charts: a jump there is seen). A record without `area` (an older probe) is read by its `chart` flag.
@@ -679,6 +682,7 @@ def g_reopen(a: dict) -> dict:
     if want and not (isinstance(a.get('watched'), (int, float)) and a['watched'] >= want):
         flags.add('SHORT_WATCH')
     r['shiftAreas'] = {k: sum(1 for sh in shifts if _area(sh) == k) for k in ('chart', 'board', 'toolbar', 'page')}
+    r['shiftAreas']['ownText'] = sum(1 for sh in allShifts if sh.get('ownText') is True)
     if a.get('sub') == 'wrong member':
         snap = a.get('snapshot')
         if not isinstance(snap, dict):
@@ -1063,8 +1067,14 @@ def self_check() -> None:
     assert 'TOOLBAR_SHIFT' in mixed['flags'] and 'CHART_SHIFT' not in mixed['flags'], mixed   # chart before the paint: not seen
     assert 'CHART_SHIFT' in g_reopen({**ro, 'shifts': [{'t': 300, 'v': 0.01, 'area': 'toolbar', 'areas': ['page', 'board']}]})['flags']
     assert not g_reopen({**ro, 'shifts': [{'t': 300, 'v': 0.01, 'area': 'page', 'areas': ['page']}]})['flags']
+    # (2026-11-29) a text leaf moved by its own text alone: counted, not failed; any other node moved too: failed
+    own = g_reopen({**ro, 'shifts': [{'t': 300, 'v': 0.001, 'area': 'board', 'areas': ['board'], 'ownText': True}]})
+    assert 'CHART_SHIFT' not in own['flags'] and own['shiftAreas']['ownText'] == 1, own
+    assert 'CHART_SHIFT' in g_reopen({**ro, 'shifts': [{'t': 300, 'v': 0.001, 'area': 'board', 'areas': ['board'], 'ownText': False}]})['flags']
+    assert 'CHART_SHIFT' in g_reopen({**ro, 'shifts': [{'t': 300, 'v': 0.001, 'area': 'board', 'areas': ['board']}]})['flags']   # unknown: failed
+    assert 'TOOLBAR_SHIFT' not in g_reopen({**ro, 'shifts': [{'t': 300, 'v': 0.001, 'areas': ['toolbar'], 'ownText': True}]})['flags']
     assert not g_reopen({**ro, 'shifts': [{'t': 400, 'v': 0.01, 'area': 'page'}]})['flags']
-    assert g_reopen({**ro, 'shifts': [{'t': 400, 'v': 0.01, 'area': 'page'}]})['shiftAreas'] == {'chart': 0, 'board': 0, 'toolbar': 0, 'page': 1}
+    assert g_reopen({**ro, 'shifts': [{'t': 400, 'v': 0.01, 'area': 'page'}]})['shiftAreas'] == {'chart': 0, 'board': 0, 'toolbar': 0, 'page': 1, 'ownText': 0}
     # a document asked to be watched 30 s and watched less (or never painted) cannot pass
     assert 'SHORT_WATCH' in g_reopen({**ro, 'watchMs': 30000, 'watched': 12000})['flags']
     assert 'SHORT_WATCH' in g_reopen({**ro, 'watchMs': 30000, 'watched': None})['flags']
