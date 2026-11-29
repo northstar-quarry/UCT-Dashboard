@@ -11,6 +11,8 @@ from typing import Any, Callable, Optional
 
 #: M1 handle types (ledger/types.js HandleType) plus IC-2's `events`
 HANDLE_TYPES = ("table", "events", "tickerList", "series", "scalar")
+#: an input written inline as a series reference (study/series.py): up to four fields, or exactly one
+SERIES_REF, SERIES_REF1 = "seriesRef", "seriesRef1"
 
 
 @dataclass
@@ -55,6 +57,10 @@ class OpSpec:
     loads: Callable[[dict], frozenset] = lambda node: frozenset()  # dataset ids this node loads (budget)
     scan: bool = False                          # charged to the gateway turn's scan allowance (gateway.charge)
     columns_used: Callable[[dict], tuple] = lambda a: ()           # column keys the args name (hidden / taint checks)
+    n_inputs: tuple = (2, 4)                    # how many inputs a "*" operator takes
+    check_node: Callable[[dict], Optional[str]] = lambda n: None   # pure, sees the whole node (inputs + args)
+    #: earlier steps the ARGS refer to, as (node id, attribute) — e.g. compare's then: "$n1.selected"
+    arg_refs: Callable[[dict], tuple] = lambda a: ()
 
 
 OPS: dict = {}
@@ -70,6 +76,7 @@ def register_op(spec: OpSpec) -> None:
 
 def _load_builtin() -> None:
     from api.services.uct_agent.study.ops import table  # noqa: F401  (registers rank / filter / exclude / top / join)
+    from api.services.uct_agent.study.ops import series_ops  # noqa: F401  (read / find / values_at / compare / forward)
 
 
 _load_builtin()

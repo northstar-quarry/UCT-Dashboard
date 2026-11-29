@@ -1,0 +1,163 @@
+"""Series references and their loading (design §2.1 seriesRef; DR-6 reuse).
+
+  {"ds": "breadth.daily", "key": {"universe": "us"}, "field": "pct_above_50sma" | [≤4 fields]}
+  {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "day_pct", "params": {"n": 50}}
+
+* `check_ref` is PURE: the dataset is registered in the catalog, is a series / panel, is ARMED (its inherited gates),
+  the key matches the dataset's keys, every field is the dataset's own and DISPLAYABLE, a period is given exactly
+  where the field takes one.
+* `load` reads through the engines that already exist, never a provider:
+    breadth.daily -> series_adapters (breadth) -> breadth_reads.sealed_series (finalized only)
+    price.daily   -> series_adapters (technical: day_pct, rsi, …) and price_reads.daily_closes / daily_open_close
+                     (close / open), a pure bars.db read
+    cot.positioning, econ.series -> series_adapters (cot / econ)
+  Each load runs under a bounded timeout (a slow store is `unavailable/warming`, never waited on), then
+  `today.finalize_rows` (developing bar dropped, closed era cut, staleness labelled). Values stay on the server.
+"""
+from __future__ import annotations
+
+import concurrent.futures as cf
+from typing import Any, Optional
+
+from api.services.uct_agent.study import today as T
+from api.services.uct_agent.study.ops import Table
+
+MAX_FIELDS = 4
+LOAD_TIMEOUT_S = 2.5
+_pool = cf.ThreadPoolExecutor(max_workers=2, thread_name_prefix="uct-study-load")
+SERIES_GRAINS = ("series", "panel")
+
+
+def fields_of(ref: dict) -> list:
+    f = ref.get("field")
+    return list(f) if isinstance(f, list) else [f]
+
+
+def check_ref(ref: Any, *, single: bool = False) -> Optional[str]:
+    from api.services.uct_agent.study import catalog
+    if not isinstance(ref, dict) or not set(ref) <= {"ds", "key", "field", "params"} or "ds" not in ref:
+        return "a series is {ds, key, field}"
+    spec = catalog.registry().get(ref["ds"]) if isinstance(ref["ds"], str) else None
+    if spec is None or spec.grain not in SERIES_GRAINS:
+        return "unknown series dataset"
+    if not catalog.available(spec):
+        return f"{spec.member_source_name} isn't available for studies right now"
+    key = ref.get("key") or {}
+    if not isinstance(key, dict) or set(key) != {k["name"] for k in spec.keys}:
+        return f"{ref['ds']} is keyed by {', '.join(k['name'] for k in spec.keys)}"
+    for k in spec.keys:
+        v = key[k["name"]]
+        if "enum" in k and v not in k["enum"]:
+            return f"{k['name']} must be one of {', '.join(k['enum'])}"
+        if k.get("type") == "ticker":
+            from api.services.market_intel import price_reads
+            if not price_reads.normalize_symbol(v):
+                return "that isn't a valid ticker symbol"
+    fs = fields_of(ref)
+    if not fs or len(fs) > (1 if single else MAX_FIELDS) or len(set(fs)) != len(fs):
+        return "name one field" if single else f"name one to {MAX_FIELDS} fields"
+    by_key = {f.key: f for f in spec.fields()}
+    params = ref.get("params") or {}
+    if not isinstance(params, dict) or not set(params) <= {"n"}:
+        return "params is {n}"
+    for f in fs:
+        fd = by_key.get(f) if isinstance(f, str) else None
+        if fd is None:
+            return f"{ref['ds']} has no field {f!r}"
+        if not catalog.displayable(fd.source or spec.source):
+            return f"{fd.label} can't be shown to members"
+        if fd.params and not isinstance(params.get("n"), int):
+            return f"{fd.label} needs a period n"
+        if not fd.params and "n" in params:
+            return f"{fd.label} takes no period"
+    return None
+
+
+def load_keys(ref: dict) -> set:
+    """The distinct dataset loads a ref costs (the ≤ 8 budget): one per (dataset, key, field, params)."""
+    key = tuple(sorted((ref.get("key") or {}).items()))
+    n = (ref.get("params") or {}).get("n")
+    return {(ref["ds"], key, f, n) for f in fields_of(ref)}
+
+
+def _adapter_spec(ds: str, key: dict, field: str, n) -> Optional[dict]:
+    if ds == "breadth.daily":
+        return {"kind": "breadth", "universe": key["universe"], "metric": field}
+    if ds == "price.daily":
+        return {"kind": "technical", "symbol": key["symbol"], "indicator": field, "period": n}
+    if ds == "cot.positioning":
+        return {"kind": "cot", "market": key["market"], "group": key["group"]}
+    if ds == "econ.series":
+        return {"kind": "econ", "symbol": field}
+    return None
+
+
+def _raw(ds: str, key: dict, field: str, n) -> dict:
+    """One field as the normalized series: {"status", "rows": [(date, value)], "alignment", "max_staleness_days"}."""
+    from api.services.market_intel import price_reads, series_adapters as sa
+    if ds == "price.daily" and field in ("close", "open"):
+        if field == "close":
+            ps = price_reads.daily_closes(key["symbol"])
+            if ps.get("status") != "ok":
+                return ps
+            rows = [(d, float(c)) for d, c in ps["closes"]]
+        else:
+            oc = price_reads.daily_open_close(key["symbol"])
+            if oc.get("status") != "ok":
+                return oc
+            rows = [(d, float(o)) for d, o, _c in oc["rows"]]
+        return {"status": "ok", "rows": rows, "alignment": "session", "max_staleness_days": None}
+    spec = _adapter_spec(ds, key, field, n)
+    desc, why = sa.describe(spec)
+    if why:
+        return why
+    return sa.load(desc)
+
+
+def load(ref: dict, *, now=None, timeout: float = LOAD_TIMEOUT_S) -> tuple:
+    """(Table of type `series` with a date column and one column per field, None) or (None, {code, detail})."""
+    from api.services.uct_agent.study import catalog
+    spec = catalog.registry().get(ref["ds"])
+    by_key = {f.key: f for f in spec.fields()}
+    key = ref.get("key") or {}
+    n = (ref.get("params") or {}).get("n")
+    merged: dict = {}
+    columns = [{"key": "date", "type": "date"}]
+    align: dict = {}
+    info = None
+    notes: list = []
+    for f in fields_of(ref):
+        fut = _pool.submit(_raw, ref["ds"], key, f, n)
+        try:
+            raw = fut.result(timeout=timeout)
+        except cf.TimeoutError:
+            return None, {"code": "warming", "detail": f"{spec.member_source_name} is still loading; try again shortly"}
+        except Exception:  # noqa: BLE001
+            return None, {"code": "read_failed", "detail": f"{spec.member_source_name} could not be read"}
+        if raw.get("status") != "ok":
+            return None, {"code": raw.get("reason") or "unavailable",
+                          "detail": raw.get("detail") or f"{spec.member_source_name} isn't available"}
+        rows, fi, fnotes = T.finalize_rows(ref["ds"], sorted(raw["rows"]), now)
+        if fi is None:
+            return None, {"code": "no_history", "detail": f"{spec.member_source_name} has no usable history"}
+        info = fi if info is None else {**info, "today": min(info["today"], fi["today"]),
+                                        "first": max(info["first"], fi["first"]),
+                                        "behind": max(info["behind"], fi["behind"]), "stale": info["stale"] or fi["stale"]}
+        notes += [x for x in fnotes + list(raw.get("notes") or []) if x not in notes]
+        fd = by_key[f]
+        columns.append({"key": f, "type": fd.type, "unit": fd.unit, "source": tuple(fd.source or spec.source)})
+        align[f] = (raw.get("alignment") or "session", raw.get("max_staleness_days"))
+        for d, v in rows:
+            merged.setdefault(d, {"date": d})[f] = v
+    rows = [merged[d] for d in sorted(merged)]
+    label = " · ".join(str(v) for v in key.values())
+    meta = {"datasets": {ref["ds"]: {**info, "member_source": spec.member_source_name}},
+            "member_sources": [spec.member_source_name], "align": align, "ds": ref["ds"], "key_label": label,
+            "notes": notes, "as_of": None}
+    return Table(type="series", columns=columns, rows=rows, ordered=False,
+                 sources=frozenset(c["source"] for c in columns[1:]), meta=meta), None
+
+
+def values(t: Table, field: str) -> list:
+    """[(date, value)] ascending for one column of a series table (unknown cells left out)."""
+    return [(r["date"], r[field]) for r in t.rows if r.get(field) is not None]

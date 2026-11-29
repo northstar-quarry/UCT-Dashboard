@@ -19,7 +19,8 @@ TEMPLATES_PATH = Path(__file__).resolve().parent / "templates.json"
 DEFAULT_TEMPLATE = "tables.v1"
 SHOWN_ROWS = {"events": 60}
 DEFAULT_SHOWN = 50
-_PH = re.compile(r"\{([a-z_]+)\.([a-z_]+)\}")
+#: {op.name} = the first step with that operator; {op.K.name} = its K-th step (1-9)
+_PH = re.compile(r"\{([a-z_]+)(?:\.([1-9]))?\.([a-z_]+)\}")
 
 
 @functools.lru_cache(maxsize=1)
@@ -35,9 +36,10 @@ def check_template(tid, ops: list) -> Optional[str]:
     return f"that summary needs {', '.join(missing)}" if missing else None
 
 
-def _value(op: str, name: str, nodes: list, tables: dict):
-    node = next((n for n in nodes if n["op"] == op and n["status"] == "ok"), None)
-    if node is None:
+def _value(op: str, k: int, name: str, nodes: list, tables: dict):
+    same = [n for n in nodes if n["op"] == op]
+    node = same[k - 1] if len(same) >= k else None
+    if node is None or node["status"] != "ok":
         return None
     if name in (node.get("counts") or {}):
         return node["counts"][name]
@@ -55,7 +57,7 @@ def summary(tid: str, nodes: list, tables: dict) -> list:
 
         def fill(m):
             nonlocal missing
-            v = _value(m.group(1), m.group(2), nodes, tables)
+            v = _value(m.group(1), int(m.group(2) or 1), m.group(3), nodes, tables)
             if v is None:
                 missing = True
                 return ""
@@ -84,9 +86,18 @@ def for_member(result: dict, plan: dict, tables: dict) -> dict:
         node = next(n for n in nodes if n["id"] == nid)
         if node["status"] == "ok" and nid in tables:
             shown.append(page(tables[nid], nid, node["handle"]["ref"]))
+    from api.services.uct_agent.study import today as T
     sources = sorted({s for t in tables.values() for s in (t.meta.get("member_sources") or ())})
     as_of = sorted({t.meta["as_of"] for t in tables.values() if t.meta.get("as_of")})
+    datasets: dict = {}
+    for t in tables.values():
+        for ds, info in (t.meta.get("datasets") or {}).items():
+            datasets.setdefault(ds, info)
     header = []
+    if datasets:
+        et = next(iter(datasets.values())).get("today_et")
+        header.append(f"Dates: today is {et}." + "".join(
+            f" {i['member_source']}: {T.label(i)}." for _ds, i in sorted(datasets.items())))
     if sources:
         header.append("Source: " + ", ".join(sources) + ".")
     if as_of:

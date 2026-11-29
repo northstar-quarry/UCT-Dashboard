@@ -7,7 +7,8 @@ nothing (the gateway's `validate` hook).
 
 Checked: version; plan ≤ 8 KB; 1-12 nodes; ids `n1`..`n99`, unique; operators registered; input names match the
 operator; every reference points to an EARLIER node (so the DAG is acyclic by construction) and its handle type is
-accepted; operator args well formed; ≤ 8 distinct dataset loads; ≤ 2 scan nodes; no hidden field (F-16 sentence)
+accepted; an inline series reference (study/series.py) names an ARMED catalog dataset, its own key and displayable
+fields; argument references (compare's `then: "$nK.selected"`) point to an earlier find; operator args well formed; ≤ 8 distinct dataset loads; ≤ 2 scan nodes; no hidden field (F-16 sentence)
 and no relative-strength field while `policy.RS_SORT_FIELD` is unset (AUDIT D6, fails closed); `show` names ≤ 4
 existing nodes and a known template whose required operators are present.
 The model never computes a date and never types a ticker here: tickers move between nodes by reference only.
@@ -56,6 +57,7 @@ def validate(plan: Any) -> tuple:
     """(normalised plan, None) or (None, {"code", "detail"}). Pure: reads no data."""
     from api.services.uct_agent.study import ops as O
     from api.services.uct_agent.study import present
+    from api.services.uct_agent.study import series as S
     if not isinstance(plan, dict) or not set(plan) <= {"v", "nodes", "show"}:
         return _refusal("bad_plan", "a study plan is {v, nodes, show}")
     if plan.get("v") != PLAN_VERSION:
@@ -88,22 +90,35 @@ def validate(plan: Any) -> tuple:
         if not isinstance(ins, dict) or not isinstance(args, dict):
             return _refusal("bad_node", f"step {nid}: in and args are objects")
         if "*" in spec.inputs:
-            if not 2 <= len(ins) <= 4 or not all(isinstance(k, str) and INPUT_RE.match(k) for k in ins):
-                return _refusal("bad_inputs", f"step {nid}: {op} takes two to four inputs")
+            lo, hi = spec.n_inputs
+            if not lo <= len(ins) <= hi or not all(isinstance(k, str) and INPUT_RE.match(k) for k in ins):
+                return _refusal("bad_inputs", f"step {nid}: {op} takes {lo} to {hi} inputs")
             accepted = {k: spec.inputs["*"] for k in ins}
         else:
             if set(ins) != set(spec.inputs):
                 return _refusal("bad_inputs", f"step {nid}: {op} takes {', '.join(sorted(spec.inputs)) or 'no inputs'}")
             accepted = spec.inputs
         for name, ref in ins.items():
+            if isinstance(ref, dict):
+                kinds = accepted[name]
+                if O.SERIES_REF not in kinds and O.SERIES_REF1 not in kinds:
+                    return _refusal("bad_ref", f"step {nid}: input {name} must name an earlier step")
+                why = S.check_ref(ref, single=O.SERIES_REF not in kinds)
+                if why:
+                    return _refusal("bad_series", f"step {nid}: {why}")
+                loads |= S.load_keys(ref)
+                continue
             m = REF_RE.match(ref) if isinstance(ref, str) else None
             if not m or m.group(1) not in out_type:
                 return _refusal("bad_ref", f"step {nid}: input {name} must name an earlier step")
             if out_type[m.group(1)] not in accepted[name]:
                 return _refusal("type_mismatch", f"step {nid}: input {name} cannot take a {out_type[m.group(1)]}")
-        why = spec.check_args(args)
+        why = spec.check_args(args) or spec.check_node({"in": ins, "args": args})
         if why:
             return _refusal("bad_args", f"step {nid}: {why}")
+        for dep, _attr in spec.arg_refs(args):
+            if dep not in out_type or out_type[dep] != "events":
+                return _refusal("bad_ref", f"step {nid}: its arguments must refer to an earlier find step")
         col = _column_refusal(tuple(spec.columns_used(args) or ()))
         if col:
             return None, col

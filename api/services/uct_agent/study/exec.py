@@ -59,28 +59,47 @@ def run(plan: dict, *, user_id: Any, turn_id: str, store: ResultStore = STORE,
 
 def _run(plan: dict, user_id: Any, turn_id: str, store: ResultStore, clock) -> dict:
     from api.services.uct_agent.marketdata import gateway
+    from api.services.uct_agent.study import series as S
     start = clock()
     nodes: list = []
     tables: dict = {}
     by_id: dict = {}
+    loaded: dict = {}                      # one load per distinct series reference in a plan
     for n in plan["nodes"]:
         spec = O.OPS[n["op"]]
         t0 = clock()
         if t0 - start > PLAN_DEADLINE_S:
             rec = _node(n, "unavailable", "unsupported", "data-unavailable", "deadline")
         else:
-            refs = {name: ref[1:] for name, ref in (n.get("in") or {}).items()}
-            failed = [d for d in refs.values() if by_id[d]["status"] != "ok"]
+            refs = {name: ref[1:] for name, ref in (n.get("in") or {}).items() if isinstance(ref, str)}
+            series_in = {name: ref for name, ref in (n.get("in") or {}).items() if isinstance(ref, dict)}
+            arg_deps = [d for d, _a in spec.arg_refs(n.get("args") or {})]
+            failed = [d for d in list(refs.values()) + arg_deps if by_id[d]["status"] != "ok"]
             empty = [d for d in refs.values() if d not in failed and not tables[d].rows]
+            load_err = None
+            inputs = {}
+            if not failed and not empty:
+                for name, ref in series_in.items():
+                    k = json.dumps(ref, sort_keys=True)
+                    if k not in loaded:
+                        loaded[k] = S.load(ref)
+                    t, err = loaded[k]
+                    if err:
+                        load_err = err
+                        break
+                    inputs[name] = t
             if failed:
                 rec = _node(n, "refused", "refused", "dependency", "dependency")
             elif empty:
                 rec = _node(n, "refused", "refused", "dependency", "empty")
+            elif load_err:
+                rec = _node(n, "unavailable", "unsupported", "data-unavailable", load_err["code"], detail=load_err["detail"])
             elif spec.scan and not gateway.charge(user_id, turn_id, scans=1):
                 rec = _node(n, "refused", "refused", "limit", "scan_budget")
             else:
-                rec, kept = _execute(n, spec, {name: tables[d] for name, d in refs.items()}, user_id, turn_id, store,
-                                     clock, t0)
+                inputs.update({name: tables[d] for name, d in refs.items()})
+                rec, kept = _execute(n, spec, inputs, user_id, turn_id, store, clock, t0,
+                                     {d: tables[d] for d in arg_deps})
                 if kept is not None:
                     tables[n["id"]] = kept
         nodes.append(rec)
@@ -89,10 +108,10 @@ def _run(plan: dict, user_id: Any, turn_id: str, store: ResultStore, clock) -> d
     return {"status": "ok", "nodes": nodes, "tables": tables, "provider_calls": 0}
 
 
-def _execute(n, spec, inputs, user_id, turn_id, store, clock, t0) -> tuple:
+def _execute(n, spec, inputs, user_id, turn_id, store, clock, t0, arg_tables=None) -> tuple:
     """(node record, the table kept for later steps or None)."""
     try:
-        res = spec.run(inputs, n.get("args") or {}, {"user_id": user_id, "turn_id": turn_id})
+        res = spec.run(inputs, n.get("args") or {}, {"user_id": user_id, "turn_id": turn_id, "arg_tables": arg_tables or {}})
     except O.OpRefused as e:
         return _node(n, "refused" if e.outcome == "refused" else "unavailable", e.outcome, e.cause, e.code,
                      detail=e.detail), None

@@ -12,11 +12,34 @@
       ]
     },
     "rank_exclude_top.v1": {
-      "requires": ["rank", "exclude", "top"],
+      "requires": [
+        "rank",
+        "exclude",
+        "top"
+      ],
       "lines": [
         "Excluded {exclude.excluded}; kept {exclude.unknown_kept} with no value for that field.",
         "Ranked by {rank.by}; {rank.null} without a value are listed last.",
         "Top {top.returned}: {top.tickers}."
+      ]
+    },
+    "compare_then_events.v1": {
+      "requires": [
+        "find",
+        "compare",
+        "forward"
+      ],
+      "lines": [
+        "The qualifying day nearest to {find.anchor} was {find.selected} ({find.selected_value}).",
+        "No qualifying day was found near {find.no_match_anchor}, so the comparison uses that date itself: the premise was not met.",
+        "Today ({compare.now_date}) compared with {compare.then_date}: {compare.fields} measures, in the first table.",
+        "{compare.missing_note}.",
+        "The last {find.2.events} qualifying days (the first day of each run): {find.2.dates}.",
+        "{forward.horizon} later, the price was higher {forward.positive} of {forward.n} times (median {forward.median}); over every session in the same history: median {forward.baseline_median}.",
+        "{forward.incomplete_note}.",
+        "{forward.small_sample_note}.",
+        "{forward.2.missing_note} in the breadth columns.",
+        "Descriptive, not predictive."
       ]
     }
   }

@@ -1,0 +1,451 @@
+"""Series operators (design §2.3, increment S2b): read, find, values_at, compare, forward.
+
+Deterministic and pure over the series the executor loaded (study/series.py: cache-only stores, bounded timeout,
+0 provider calls). Dates are resolved by code (study/today.py), never by the model. Nothing is filled or substituted:
+an unknown value stays unknown and is COUNTED, and a date outside a series' history is stated, not moved.
+`forward` follows event_study's definitions (exit / entry - 1; an exit past the series' last session is INCOMPLETE,
+a missing value MISSING, both excluded and counted; `days` = the first session on or after entry + N calendar days).
+"""
+from __future__ import annotations
+
+import math
+import re
+import statistics
+from typing import Optional
+
+from api.services.uct_agent.study import conditions as C
+from api.services.uct_agent.study import series as S
+from api.services.uct_agent.study import today as T
+from api.services.uct_agent.study.ops import (SERIES_REF, SERIES_REF1, OpRefused, OpSpec, Result, Table,
+                                              register_op)
+
+SERIES_IN = (SERIES_REF, "series")
+MAX_LAST = 60
+MAX_HORIZONS = 6
+MAX_SESSIONS_H = 504
+MAX_DAYS_H = 730
+MAX_MONTHS_H = 24
+COOLDOWN_RE = re.compile(r"^(\d{1,3})S$")
+SELECT_RE = re.compile(r"^nearest\((.+)\)$")
+REF_ARG_RE = re.compile(r"^\$(n[1-9][0-9]?)\.selected$")
+
+
+# ── shared ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _field(t: Table) -> list:
+    return [c["key"] for c in t.columns if c["key"] != "date"]
+
+
+def _today(t: Table) -> dict:
+    """The (most conservative) today info of a series table."""
+    infos = list((t.meta.get("datasets") or {}).values())
+    if not infos:
+        raise OpRefused("no_today", "the series has no resolved date", "unsupported", "data-unavailable")
+    return {"today": min(i["today"] for i in infos), "first": max(i["first"] for i in infos)}
+
+
+def _span(tables: list) -> list:
+    today = min(_today(t)["today"] for t in tables)
+    first = max(_today(t)["first"] for t in tables)
+    return [d for d in T.calendar_through(today) if first <= d <= today]
+
+
+def _merge_meta(*tables) -> dict:
+    out = {"datasets": {}, "member_sources": [], "notes": []}
+    for t in tables:
+        out["datasets"].update(t.meta.get("datasets") or {})
+        out["member_sources"] += [s for s in t.meta.get("member_sources") or () if s not in out["member_sources"]]
+        out["notes"] += [n for n in t.meta.get("notes") or () if n not in out["notes"]]
+    return out
+
+
+def _fmt(v: Optional[float], unit: Optional[str], *, signed: bool = False) -> str:
+    if v is None:
+        return "n/a"
+    s = f"{v:+.2f}" if signed else f"{v:.2f}"
+    return s + ("%" if unit in ("percent", "percent_change") else "")
+
+
+def _aligned(t: Table, field: str, cal: list) -> tuple:
+    kind, stale = (t.meta.get("align") or {}).get(field, ("session", None))
+    return C.align(S.values(t, field), kind, stale, cal)
+
+
+# ── read ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _read_args(a: dict) -> Optional[str]:
+    if not set(a) <= {"window", "want"}:
+        return "read takes window and want"
+    if "window" in a:
+        why = T.check_window(a["window"])
+        if why:
+            return why
+    return None if a.get("want", "final") in ("final", "current", "any") else "want is final, current or any"
+
+
+def _read(inputs: dict, a: dict, ctx: dict) -> Result:
+    t = inputs["s"]
+    info = _today(t)
+    cal = [d for d in T.calendar_through(info["today"]) if d >= info["first"]]
+    rows = t.rows
+    notes = []
+    if "window" in a:
+        w = T.resolve_window(a["window"], info["today"], cal)
+        if w is None:
+            raise OpRefused("bad_window", "that window is outside the series' history", "refused", "rail")
+        rows = [r for r in rows if w[0] <= r["date"] <= w[1]]
+    if a.get("want") == "current":
+        notes.append(f"a live reading is not offered here; this is the final close of {info['today']}")
+    out = Table(type="series", columns=list(t.columns), rows=[dict(r) for r in rows], sources=t.sources,
+                meta={**_merge_meta(t), "align": t.meta.get("align"), "notes": _merge_meta(t)["notes"] + notes})
+    return Result(out, counts={"rows": len(rows), "from": rows[0]["date"] if rows else None,
+                               "to": rows[-1]["date"] if rows else None}, notes=notes)
+
+
+# ── find ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _find_args(a: dict) -> Optional[str]:
+    if not set(a) <= {"cond", "window", "episodes", "cooldown", "last", "first", "select", "on_empty"}:
+        return "find takes cond, window, episodes, cooldown, last, first, select, on_empty"
+    if "window" in a and T.check_window(a["window"]):
+        return T.check_window(a["window"])
+    if a.get("episodes", "first") not in ("first", "all"):
+        return "episodes is first or all"
+    if "cooldown" in a and (not isinstance(a["cooldown"], str) or not COOLDOWN_RE.match(a["cooldown"])):
+        return "cooldown is NS (sessions)"
+    for k in ("last", "first"):
+        if k in a and (not isinstance(a[k], int) or isinstance(a[k], bool) or not 1 <= a[k] <= MAX_LAST):
+            return f"{k} is 1 to {MAX_LAST}"
+    if "last" in a and "first" in a:
+        return "use last or first, not both"
+    if "select" in a:
+        m = SELECT_RE.match(a["select"]) if isinstance(a["select"], str) else None
+        if not m or T.check_token(m.group(1)):
+            return "select is nearest(<date>)"
+    if a.get("on_empty", "stop") not in ("stop", "anchor"):
+        return "on_empty is stop or anchor"
+    if a.get("on_empty") == "anchor" and "select" not in a:
+        return "on_empty anchor needs select"
+    return None
+
+
+def _find_node(n: dict) -> Optional[str]:
+    return C.check((n.get("args") or {}).get("cond"), set(n.get("in") or {}))
+
+
+def _find(inputs: dict, a: dict, ctx: dict) -> Result:
+    names = list(inputs)
+    tabs = [inputs[k] for k in names]
+    cal = _span(tabs)
+    if not cal:
+        raise OpRefused("no_overlap", "the series have no sessions in common", "unsupported", "data-unavailable")
+    fields = {k: _field(inputs[k])[0] for k in names}
+    aligned = {k: _aligned(inputs[k], fields[k], cal) for k in names}
+    tr = C.truth(a["cond"], cal, aligned)
+    today = cal[-1]
+    ws, we = cal[0], cal[-1]
+    if "window" in a:
+        w = T.resolve_window(a["window"], today, cal)
+        if w is None:
+            raise OpRefused("bad_window", "that window is outside the series' common history", "refused", "rail")
+        ws, we = w
+    idx = {d: i for i, d in enumerate(cal)}
+    events, qualifying, gaps, in_run = [], 0, 0, False
+    for d in cal:
+        if d < ws or d > we:
+            continue
+        v = tr[d]
+        if v is None:
+            gaps += 1
+            in_run = False
+            continue
+        if v:
+            qualifying += 1
+            if a.get("episodes", "first") == "all" or not in_run:
+                events.append(d)
+        in_run = bool(v)
+    run_len = {}
+    for e in events:
+        k, i = 0, idx[e]
+        while i + k < len(cal) and tr[cal[i + k]] is True:
+            k += 1
+        run_len[e] = k
+    if "cooldown" in a:
+        gap_n, kept = int(a["cooldown"][:-1]), []
+        for e in events:
+            if not kept or idx[e] - idx[kept[-1]] >= gap_n:
+                kept.append(e)
+        events = kept
+    n_all = len(events)
+    if "last" in a:
+        events = events[-a["last"]:]
+    elif "first" in a:
+        events = events[: a["first"]]
+    counts = {"events": len(events), "qualifying_sessions": qualifying, "gaps": gaps, "span_from": cal[0],
+              "span_to": cal[-1]}
+    meta = _merge_meta(*tabs)
+    first_field, first_name = fields[names[0]], names[0]
+    unit = next((c.get("unit") for c in inputs[first_name].columns if c["key"] == first_field), None)
+    if "select" in a:
+        anchor = T.resolve(SELECT_RE.match(a["select"]).group(1), today, cal)
+        counts["anchor"] = anchor
+        if events:
+            sel = min(events, key=lambda e: (abs(idx[e] - idx.get(anchor, 0)), e))
+            known = aligned[first_name][0]
+            counts.update(selected=sel, selected_value=_fmt(known.get(sel), unit, signed=True), premise_met=True,
+                          in_window=n_all)
+            meta.update(selected=sel, premise_met=True)
+            events = [sel]
+        elif a.get("on_empty") == "anchor" and anchor:
+            counts.update(no_match_anchor=anchor, premise_met=False)
+            meta.update(selected=anchor, premise_met=False)
+        else:
+            meta.update(selected=None, premise_met=False)
+    if events:
+        counts["dates"] = ", ".join(events)
+    cols = [{"key": "date", "type": "date"}, {"key": "run_len", "type": "count"}]
+    used = set()
+    for k in names:
+        f = fields[k]
+        key = f if f not in used else f"{k}.{f}"
+        used.add(key)
+        src = next((c for c in inputs[k].columns if c["key"] == f), {})
+        cols.append({**src, "key": key})
+    rows = []
+    for e in events:
+        r = {"date": e, "run_len": run_len.get(e)}
+        for c, k in zip(cols[2:], names):
+            r[c["key"]] = aligned[k][0].get(e)
+        rows.append(r)
+    out = Table(type="events", columns=cols, rows=rows, ordered=True,
+                sources=frozenset().union(*(t.sources for t in tabs)), meta=meta)
+    return Result(out, counts=counts, notes=list(meta["notes"]))
+
+
+# ── values_at ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _gap_arg(a: dict, default: str = "3S") -> Optional[str]:
+    g = a.get("max_gap", default)
+    return None if isinstance(g, str) and COOLDOWN_RE.match(g) and int(g[:-1]) <= 10 else "max_gap is NS, at most 10"
+
+
+def _snap(cal: list, known: dict, d: str, max_gap: int, first: str):
+    """(value, the session it is from) on or before d within max_gap sessions, else (None, reason)."""
+    if d < first:
+        return None, "before"
+    s = T.on_or_before(cal, d)
+    if s is None:
+        return None, "before"
+    i = cal.index(s)
+    for k in range(0, max_gap + 1):
+        if i - k < 0:
+            break
+        v = known.get(cal[i - k])
+        if v is not None:
+            return v, cal[i - k]
+    return None, "gap"
+
+
+def _values_at(inputs: dict, a: dict, ctx: dict) -> Result:
+    s, at = inputs["s"], inputs["at"]
+    info = _today(s)
+    cal = [d for d in T.calendar_through(info["today"])]
+    gap_n = int(a.get("max_gap", "3S")[:-1])
+    cols = [{"key": "date", "type": "date"}]
+    rows = [{"date": r["date"]} for r in at.rows if r.get("date")]
+    before = missing = 0
+    for f in _field(s):
+        known, _p = _aligned(s, f, cal)
+        src = next(c for c in s.columns if c["key"] == f)
+        cols += [dict(src), {"key": f"{f}.date", "type": "date"}]
+        for r in rows:
+            v, why = _snap(cal, known, r["date"], gap_n, info["first"])
+            r[f], r[f"{f}.date"] = (v, why) if v is not None else (None, None)
+            before += why == "before"
+            missing += why == "gap"
+    counts = {"rows": len(rows), "before_history": before, "missing": missing}
+    return Result(Table(type="table", columns=cols, rows=rows, sources=s.sources | at.sources,
+                        meta=_merge_meta(s, at)), counts=counts)
+
+
+# ── compare ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _compare_args(a: dict) -> Optional[str]:
+    if not set(a) <= {"now", "then", "pctile"}:
+        return "compare takes now, then and pctile"
+    if a.get("now", "today") != "today" and T.check_token(a.get("now")):
+        return T.check_token(a.get("now"))
+    then = a.get("then")
+    if not (isinstance(then, str) and (REF_ARG_RE.match(then) or not T.check_token(then))):
+        return "then is a date token or $nK.selected"
+    return None if isinstance(a.get("pctile", False), bool) else "pctile is true or false"
+
+
+def _compare_refs(a: dict) -> tuple:
+    m = REF_ARG_RE.match(a.get("then") or "") if isinstance(a.get("then"), str) else None
+    return ((m.group(1), "selected"),) if m else ()
+
+
+def _compare(inputs: dict, a: dict, ctx: dict) -> Result:
+    from api.services.uct_agent.study import catalog
+    b = inputs["b"]
+    info = _today(b)
+    cal = [d for d in T.calendar_through(info["today"])]
+    now_d = T.resolve(a.get("now", "today"), info["today"], cal)
+    m = REF_ARG_RE.match(a["then"])
+    if m:
+        then_d = (ctx.get("arg_tables") or {})[m.group(1)].meta.get("selected")
+        if then_d is None:
+            raise OpRefused("no_date", "the step this compares against found no date", "refused", "dependency")
+        then_d = T.on_or_before(cal, then_d)
+    else:
+        then_d = T.resolve(a["then"], info["today"], cal)
+    spec = catalog.registry().get(b.meta.get("ds"))
+    labels = {f.key: f.label for f in spec.fields()} if spec else {}
+    rows, missing = [], 0
+    for f in _field(b):
+        known, _p = _aligned(b, f, cal)
+        unit = next((c.get("unit") for c in b.columns if c["key"] == f), None)
+        now_v, _w1 = _snap(cal, known, now_d, 0, info["first"]) if now_d else (None, None)
+        then_v, _w2 = _snap(cal, known, then_d, 3, info["first"]) if then_d else (None, None)
+        missing += now_v is None or then_v is None
+        change = None if now_v is None or then_v is None else now_v - then_v
+        pct = None if change is None or not then_v else change / abs(then_v) * 100.0
+        row = {"field": f, "label": labels.get(f, f), "now_date": now_d, "now": now_v, "then_date": then_d,
+               "then": then_v, "change": change, "change_pct": pct}
+        if a.get("pctile") and now_v is not None:
+            hist = [v for _d, v in S.values(b, f)]
+            row["now_pctile"] = round(sum(1 for v in hist if v <= now_v) / len(hist) * 100.0, 1) if hist else None
+        rows.append(row)
+    cols = [{"key": "field", "type": "text"}, {"key": "label", "type": "text"}, {"key": "now_date", "type": "date"},
+            {"key": "now", "type": "number"}, {"key": "then_date", "type": "date"}, {"key": "then", "type": "number"},
+            {"key": "change", "type": "number"}, {"key": "change_pct", "type": "percent"}]
+    if a.get("pctile"):
+        cols.append({"key": "now_pctile", "type": "percent"})
+    counts = {"now_date": now_d, "then_date": then_d, "fields": len(rows)}
+    if missing:
+        counts["missing_note"] = (f"{missing} measure(s) have no value on one of the two dates "
+                                  "(for example before that history starts)")
+    return Result(Table(type="table", columns=cols, rows=rows, sources=b.sources, meta=_merge_meta(b)), counts=counts)
+
+
+# ── forward ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _h_ok(h) -> bool:
+    if not isinstance(h, dict) or len(h) != 1:
+        return False
+    (k, v), = h.items()
+    lim = {"sessions": MAX_SESSIONS_H, "days": MAX_DAYS_H, "months": MAX_MONTHS_H}.get(k)
+    return lim is not None and isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= lim
+
+
+def _forward_args(a: dict) -> Optional[str]:
+    if not set(a) <= {"horizons", "kind", "entry", "baseline"}:
+        return "forward takes horizons, kind, entry and baseline"
+    hs = a.get("horizons")
+    if not isinstance(hs, list) or not 1 <= len(hs) <= MAX_HORIZONS or not all(_h_ok(h) for h in hs):
+        return f"one to {MAX_HORIZONS} horizons of sessions, days or months"
+    if a.get("kind", "return") not in ("return", "change"):
+        return "kind is return or change"
+    if a.get("entry", "event_close") not in ("event_close", "next_close"):
+        return "entry is event_close or next_close"
+    return None if isinstance(a.get("baseline", False), bool) else "baseline is true or false"
+
+
+def _hl(h: dict) -> tuple:
+    (k, v), = h.items()
+    return {"sessions": f"{v}s", "days": f"{v}d", "months": f"{v}m"}[k], {
+        "sessions": f"{v} session{'s' if v != 1 else ''}", "days": f"{v} calendar days",
+        "months": f"{v} month{'s' if v != 1 else ''}"}[k]
+
+
+def _exit(cal: list, idx: dict, entry: str, h: dict) -> Optional[str]:
+    from datetime import date, timedelta
+    from api.services import session_calendar as sc
+    (k, v), = h.items()
+    if k == "sessions":
+        j = idx[entry] + v
+        return cal[j] if j < len(cal) else None
+    target = (date.fromisoformat(entry) + timedelta(days=v)) if k == "days" else sc.add_months(date.fromisoformat(entry), v)
+    return T.first_on_or_after(cal, target.isoformat())
+
+
+def _measure(kind: str, p0, p1) -> Optional[float]:
+    if p0 is None or p1 is None:
+        return None
+    if kind == "return":
+        return None if p0 <= 0 else (p1 / p0 - 1.0) * 100.0
+    return p1 - p0
+
+
+def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
+    s, at = inputs["s"], inputs["at"]
+    info = _today(s)
+    cal = [d for d in T.calendar_through(info["today"]) if d >= info["first"]]
+    idx = {d: i for i, d in enumerate(cal)}
+    kind, hs = a.get("kind", "return"), a["horizons"]
+    fields = _field(s)
+    known = {f: _aligned(s, f, cal)[0] for f in fields}
+    cols = [{"key": "date", "type": "date"}, {"key": "entry", "type": "date"}]
+    for f in fields:
+        for h in hs:
+            cols.append({"key": f"{f}.{_hl(h)[0]}", "type": "percent" if kind == "return" else "number"})
+    rows, firsts, incomplete, missing = [], [], 0, 0
+    for r in at.rows:
+        d = r.get("date")
+        entry = d if a.get("entry", "event_close") == "event_close" else (cal[idx[d] + 1] if d in idx and idx[d] + 1 < len(cal) else None)
+        row = {"date": d, "entry": entry}
+        for f in fields:
+            for hn, h in enumerate(hs):
+                key = f"{f}.{_hl(h)[0]}"
+                if entry is None or entry not in idx:
+                    row[key] = None
+                    if f == fields[0] and hn == 0:
+                        missing += 1
+                    continue
+                ex = _exit(cal, idx, entry, h)
+                if ex is None:
+                    row[key] = None
+                    if f == fields[0] and hn == 0:
+                        incomplete += 1
+                    continue
+                val = _measure(kind, known[f].get(entry), known[f].get(ex))
+                row[key] = val
+                if f == fields[0] and hn == 0:
+                    if val is None:
+                        missing += 1
+                    else:
+                        firsts.append(val)
+        rows.append(row)
+    unit = "percent" if kind == "return" else next((c.get("unit") for c in s.columns if c["key"] == fields[0]), None)
+    counts = {"n": len(firsts), "positive": sum(1 for v in firsts if v > 0), "negative": sum(1 for v in firsts if v < 0),
+              "horizon": _hl(hs[0])[1]}
+    if firsts:
+        counts["median"] = _fmt(statistics.median(firsts), unit, signed=True)
+    if incomplete:
+        counts["incomplete_note"] = f"{incomplete} too recent to measure"
+    if missing:
+        counts["missing_note"] = f"{missing} have no value at the start or the end (for example before that history starts)"
+    if a.get("baseline") and kind == "return":
+        base = []
+        for e in cal:
+            ex = _exit(cal, idx, e, hs[0])
+            if ex is None:
+                break
+            v = _measure(kind, known[fields[0]].get(e), known[fields[0]].get(ex))
+            if v is not None:
+                base.append(v)
+        if base:
+            counts["baseline_median"] = _fmt(statistics.median(base), unit, signed=True)
+    if len(firsts) and len(firsts) < 10:
+        counts["small_sample_note"] = "a small sample: read it as a description, not a tendency"
+    return Result(Table(type="table", columns=cols, rows=rows, sources=s.sources | at.sources, meta=_merge_meta(s, at)),
+                  counts=counts)
+
+
+register_op(OpSpec("read", {"s": SERIES_IN}, "series", _read, _read_args))
+register_op(OpSpec("find", {"*": (SERIES_REF1, "series")}, "events", _find, _find_args, n_inputs=(1, 4),
+                   check_node=_find_node))
+register_op(OpSpec("values_at", {"s": SERIES_IN, "at": ("events", "table")}, "table", _values_at, _gap_arg))
+register_op(OpSpec("compare", {"b": SERIES_IN}, "table", _compare, _compare_args, arg_refs=_compare_refs))
+register_op(OpSpec("forward", {"s": SERIES_IN, "at": ("events", "table")}, "table", _forward, _forward_args))
