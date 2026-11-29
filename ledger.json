@@ -17429,6 +17429,36 @@
     "DCGO",
     "INIO"
    ]
+  },
+  {
+   "id": "cloud/46253092095-1/COV-def-dd-arrows",
+   "at": "2026-11-29T10:35:58+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BXBL",
+    "DWSN",
+    "CENN",
+    "AACO",
+    "LCCC",
+    "MTEX",
+    "AIAI",
+    "MSS",
+    "FRVO",
+    "LOBO",
+    "CETX",
+    "TBCH",
+    "DXR"
+   ]
+  },
+  {
+   "id": "cloud/46253092095-1/COV-def-tabs",
+   "at": "2026-11-29T10:35:58+00:00",
+   "source": "cloud",
+   "tickers": [
+    "WAVE",
+    "HITI",
+    "FLYE"
+   ]
   }
  ]
 }
