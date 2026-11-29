@@ -2722,6 +2722,15 @@ def get_bars_before(ticker: str, tf: str, max_bars: int, to_key: int) -> list[tu
     ).fetchall())
 
 
+def get_bars_first(ticker: str, tf: str, max_bars: int) -> list[tuple]:
+    """The series' FIRST max_bars rows held, oldest-first (a past-date window before its first bar: the earliest bars
+    the chart shows beside the empty answer, bars_fetch._get_bars_to_response). D/W/M rows pass the read door."""
+    return _door(ticker, tf, _conn().execute(
+        "SELECT ts,o,h,l,c,v FROM ohlcv WHERE ticker=? AND tf=? ORDER BY ts ASC LIMIT ?",
+        (ticker.upper(), tf, int(max_bars)),
+    ).fetchall())
+
+
 def get_bars_since(ticker: str, tf: str, since_ts: int) -> list[tuple]:
     """Return bars with ts > since_ts, oldest-first (for browser delta sync). D/W/M rows pass the read door."""
     return _door(ticker, tf, _conn().execute(

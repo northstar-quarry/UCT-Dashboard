@@ -4945,6 +4945,27 @@ def _to_window_filling_response(resp_ticker: str, tf: str, bars_out: list) -> JS
     return r
 
 
+def _earliest_held(ticker_up: str, tf: str, bars: int):
+    """`{bars, proven}`: the series' first `bars` rows held (oldest first, the window's row shape), `proven` only when a
+    live history proof (history_complete.proven_first) names the first row's ET date; None when nothing is held."""
+    try:
+        rows = _sqlite.get_bars_first(ticker_up, tf, bars)
+    except Exception:
+        return None
+    if not rows:
+        return None
+    proven = False
+    try:
+        from api.services import history_complete as _hc
+        first = _hc.proven_first(ticker_up, tf)
+        if first is not None:
+            ymd = int(datetime.fromtimestamp(int(rows[0][0]), _ZI("America/New_York")).strftime("%Y%m%d"))
+            proven = int(first) == ymd
+    except Exception:
+        proven = False
+    return {"bars": _fmt_sqlite_bars(rows, tf, ticker_up), "proven": bool(proven)}
+
+
 def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bool = False) -> JSONResponse:
     """Serve up to `bars` bars ENDING AT `to_str` (YYYY-MM-DD) from SQLite — the
     replay-mode PRE-CUTOFF window. This history is static, so there's NO freshness check
@@ -5168,9 +5189,17 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
         if _proven:
             # the fetch answered and nothing exists before the cutoff: an honest, settled empty answer
             _mark_serve("to-no-data")
-            return JSONResponse(content={"ticker": resp_ticker, "tf": tf, "bars": [],
-                                         "no_data": True, "reason": "no_provider_data"},
-                                headers={"Cache-Control": "public, max-age=300"})
+            content = {"ticker": resp_ticker, "tf": tf, "bars": [], "no_data": True, "reason": "no_provider_data"}
+            # ⭐ (owner rule 2026-11-29, cloud dated A/B 46209241352: a 15m chart at 1/3/2006 showed "No 15m bars at this
+            # date" while its series holds years of them) AN INTRADAY WINDOW BEFORE THE SERIES' FIRST BAR CARRIES ITS
+            # EARLIEST BARS beside the empty answer. ⛔ The empty answer stays: scroll-back asks `to=` its oldest bar's
+            # date and reads it as "nothing older" (later rows would be bars it already holds). `proven` only on a live
+            # history proof (#3053) naming the first row's ET date: else the oldest row HELD, never claimed as the listing.
+            if not date_tf:
+                _early = _earliest_held(ticker_up, tf, bars)
+                if _early is not None:
+                    content["earliest"] = _early
+            return JSONResponse(content=content, headers={"Cache-Control": "public, max-age=300"})
         return _replay_warming_response(resp_ticker, tf)       # never the recent bars: re-poll the window
     if not date_tf and not _proven and (_intraday_window_missing or len(rows) < int(bars)):
         if _intraday_window_missing:
