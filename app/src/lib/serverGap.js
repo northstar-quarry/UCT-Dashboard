@@ -12,7 +12,7 @@
 //
 // ⭐ ONLY A GATEWAY GAP (2026-11-29). The app answers 502 on purpose in many places (an upstream it reports: broker
 // sync, note sync, the notebook AI, voice) and stamps EVERY answer X-UCT-App: 1 (api/app_response_stamp.py); the
-// front door's own "web unreachable" 502 carries X-Front-Gap: 1 instead. So two gateway errors only make a CANDIDATE
+// front door's own "web unreachable" 502 carries X-Front-Gap: 1 instead (added by #3188, api/front_app.py). So two gateway errors only make a CANDIDATE
 // gap: the banner shows once a /api/health probe confirms web is not answering (its answer is not app-stamped). An app
 // that is up and failing an upstream never says "updating". A reporter that knows the stamp passes it
 // (`report(status, { stamped: true })`) and is not counted at all.
@@ -21,10 +21,13 @@ export const GAP_WINDOW_MS = 15_000
 export const POLL_MS = 2_000
 export const GIVE_UP_MS = 5 * 60_000
 
-/** The default confirmation: is web really away? Yes unless /api/health came back stamped by the app. */
-export function confirmGapByHealth(fetchImpl = (...a) => fetch(...a)) {
+/** The default confirmation: is web really away? Yes unless /api/health came back stamped by the app. A probe that
+ *  FAILS while the browser is offline is not a deploy: the member's own network is down, which the offline state
+ *  already says, so the banner stays away. */
+export function confirmGapByHealth(fetchImpl = (...a) => fetch(...a),
+  isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false) {
   return fetchImpl('/api/health', { cache: 'no-store' })
-    .then((r) => !(r.headers && r.headers.get && r.headers.get('x-uct-app')), () => true)
+    .then((r) => !(r.headers && r.headers.get && r.headers.get('x-uct-app')), () => !isOffline())
 }
 
 export function createServerGap({

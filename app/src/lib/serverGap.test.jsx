@@ -114,6 +114,16 @@ describe('only a GATEWAY gap says "updating" (the app stamps its own answers)', 
     expect(await confirmGapByHealth(() => res(200, { 'X-UCT-App': '1' }))).toBe(false)
     expect(await confirmGapByHealth(() => res(502, { 'X-UCT-App': '1' }))).toBe(false)
     expect(await confirmGapByHealth(() => res(502, { 'X-Front-Gap': '1' }))).toBe(true)
-    expect(await confirmGapByHealth(() => Promise.reject(new TypeError('Failed to fetch')))).toBe(true)
+    expect(await confirmGapByHealth(() => Promise.reject(new TypeError('Failed to fetch')), () => false)).toBe(true)
+  })
+
+  it('a probe that fails while the browser is OFFLINE is not a deploy: the banner stays away', async () => {
+    const fail = () => Promise.reject(new TypeError('Failed to fetch'))
+    expect(await confirmGapByHealth(fail, () => true)).toBe(false)
+    const gap = createServerGap({ setTimer: () => {}, checkHealth: () => Promise.resolve(false),
+      confirmGap: () => confirmGapByHealth(fail, () => true) })
+    gap.report(502); gap.report(502)
+    await flush()
+    expect(gap.getState()).toBe('ok')
   })
 })
