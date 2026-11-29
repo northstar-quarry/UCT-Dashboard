@@ -9,7 +9,7 @@
   ],
   "summary": {
     "named_access_count": 2,
-    "positional_count": 58,
+    "positional_count": 59,
     "named_access": [
       "api/services/canonical/resolver.py",
       "api/services/ticker_returns.py"
@@ -55,6 +55,7 @@
       "api/services/scan_gainers.py",
       "api/services/scan_ipo.py",
       "api/services/scan_volume.py",
+      "api/services/screener/asof_scan.py",
       "api/services/screener/rs_history.py",
       "api/services/screener/snapshot_builder.py",
       "api/services/screener/sparks.py",
@@ -674,6 +675,27 @@
       "calls": [
         {
           "function": "get_bars"
+        }
+      ],
+      "evidence": {
+        "pattern": "int-subscript",
+        "index": 0
+      }
+    },
+    "api/services/screener/asof_scan.py": {
+      "classification": "positional",
+      "calls": [
+        {
+          "function": "get_bars_before"
+        },
+        {
+          "function": "get_bars"
+        },
+        {
+          "function": "get_bars_before"
+        },
+        {
+          "function": "get_bars_before"
         }
       ],
       "evidence": {
