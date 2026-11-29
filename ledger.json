@@ -18349,6 +18349,26 @@
     "CXT",
     "TXG"
    ]
+  },
+  {
+   "id": "cloud/46278428739-1/ACT-open-m1",
+   "at": "2026-11-29T15:48:49+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CUE",
+    "XELLL",
+    "BYSI",
+    "PMVP",
+    "PS",
+    "MFICL",
+    "GPMT",
+    "INDP",
+    "CMCM",
+    "FTFT",
+    "ADVB",
+    "EPM",
+    "YCBD"
+   ]
   }
  ]
 }
