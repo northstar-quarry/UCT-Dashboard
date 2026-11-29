@@ -165,7 +165,7 @@ ENV VITE_BARSTORE=$VITE_BARSTORE \
 # is `vite build` PLUS two esbuild bundles (`scripts/build-cot-facts.mjs`,
 # `scripts/build-flow-facts.mjs`) whose outputs the BACKEND shells out to.
 COPY . .
-RUN cd app && npm install && NODE_OPTIONS='--max-old-space-size=4096' npm run build
+RUN cd app && npm install && NODE_OPTIONS='--max-old-space-size=6144' npm run build
 # Track 6 (2026-11-22): THE SERVER BUNDLE, built here exactly as services/pine_runtime/Dockerfile builds it
 # (same Node, same sources, same two VITE_* build args read from this service's variables). web's runtime
 # client hashes it into the engine identity it signs every run with (pine_runtime_client.caller_identity,

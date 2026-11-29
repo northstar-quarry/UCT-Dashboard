@@ -12,7 +12,7 @@ cmds = [
 
 [phases.build]
 cmds = [
-  "cd app && npm install && NODE_OPTIONS='--max-old-space-size=4096' npm run build"
+  "cd app && npm install && NODE_OPTIONS='--max-old-space-size=6144' npm run build"
 ]
 
 [start]

@@ -31,11 +31,37 @@
     if (w === undefined) {
       const el = cv.closest('[data-widget-id]')
       w = el ? el.getAttribute('data-widget-id') : null
-      if (w && !/^flip-chart/.test(w)) w = null
+      // (2026-11-28) a pass that opens other chart hosts (Multi Chart cells, the ticker popup) sets
+      // window.__paintProbeAllWidgets before this file runs: then every widget's paints are stamped
+      if (w && !/^flip-chart/.test(w) && !window.__paintProbeAllWidgets) w = null
+      if (!w && window.__paintProbeAllWidgets) w = el ? el.getAttribute('data-widget-id') : (cv.closest('[data-testid="chart-modal"]') ? 'popup' : null)
       wOf.set(cv, w)
     }
     return w
   }
+  // ⭐ (2026-11-29) THE PAINTED STATE. lightweight-charts applies a new view (setVisibleLogicalRange) lazily, inside its own
+  // rAF draw, so a read of the chart's model at any other moment can see a state that is never drawn: a read from a rAF
+  // callback that runs BEFORE the library's (the open probe's, measured: the default 66-bar view after setData, before
+  // the framed range landed) and a read in a task that runs after the frame but behind the app's next setData (the
+  // MessageChannel read). The one moment the model IS what is on screen is right after the library's own draw. So a
+  // callback that drew into a VISIBLE lightweight-charts canvas (inside `.tv-lightweight-charts`, with a box, not in an
+  // [inert] layer) calls `window.__paintRead(widget, end)`, when a proof has installed one, right after that callback.
+  // ⛔ Keyed on the library's canvas, never on "a canvas in the widget": the app's overlay canvases (drawings, legend
+  // ink) draw in their own rAF, before the library's, and a read there is the first trap again.
+  // ⚡ No layout read while the library draws: a draw only records the chart's root (`.tv-lightweight-charts`, found once
+  // per canvas); after the callback each root is checked ONCE (not inert, a box), so a frame costs one rect per chart.
+  const lwcOf = new WeakMap()
+  const lwcRoot = (cv) => {
+    let root = lwcOf.get(cv)
+    if (root === undefined) { root = (cv.closest && cv.closest('.tv-lightweight-charts')) || null; lwcOf.set(cv, root) }
+    return root
+  }
+  const lwcVisible = (root) => {
+    if (!root || !root.isConnected || root.closest('[inert]')) return false
+    const r = root.getBoundingClientRect()
+    return r.width > 0 && r.height > 0
+  }
+  P.lwcVisible = lwcVisible
   const proto = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype
   if (proto) {
     for (const m of ['clearRect', 'fillRect', 'strokeRect', 'fill', 'stroke', 'drawImage', 'fillText', 'putImageData']) {
@@ -45,8 +71,9 @@
         const cur = P.cur
         if (cur) {
           const cv = this.canvas
-          if (cv !== P.lastCv) { P.lastCv = cv; P.lastW = widgetOf(cv) }
+          if (cv !== P.lastCv) { P.lastCv = cv; P.lastW = widgetOf(cv); P.lastRoot = P.lastW && typeof window.__paintRead === 'function' ? lwcRoot(cv) : null }
           if (P.lastW) cur.set(P.lastW, (cur.get(P.lastW) || 0) + 1)
+          if (P.lastRoot) { const m = P.lwc || (P.lwc = new Map()); let s = m.get(P.lastW); if (!s) m.set(P.lastW, (s = new Set())); s.add(P.lastRoot) }
         }
         return f.apply(this, arguments)
       }
@@ -57,11 +84,23 @@
       const s0 = performance.now()   // (cold-arch copy) the callback's start: paint cost = end - s
       const outer = P.cur
       P.cur = new Map()
+      const outerLwc = P.lwc
+      P.lwc = null
       P.lastCv = null
       try { return cb(t) } finally {
         const drew = P.cur
+        const lwc = P.lwc
         P.cur = outer
+        P.lwc = outerLwc
         P.lastCv = null
+        if (lwc && typeof window.__paintRead === 'function') {
+          const at = performance.now()
+          for (const [w, roots] of lwc) {
+            let vis = false
+            for (const r of roots) { if (lwcVisible(r)) { vis = true; break } }
+            if (vis) { try { window.__paintRead(w, at) } catch (e) { /* the proof's read */ } }
+          }
+        }
         if (drew.size) {
           const end = performance.now()
           const A = P.armed

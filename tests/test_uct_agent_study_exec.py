@@ -128,7 +128,10 @@ def test_hidden_and_rs_fields_are_refused_before_anything_runs():
     _n, why = P.validate(_plan([EX2[0], {"id": "n2", "op": "rank", "in": {"t": "$n1"}, "args": {"by": "rs_rank"}}]))
     assert why == {"code": "hidden_field", "detail": hidden.RATINGS_REFUSAL}
     assert policy.RS_SORT_FIELD is None
+    # master #3142 hid rs_rating_ibd (EXTRA_RATINGS): it is refused as hidden, which wins over the RS-pending rule
     _n, why = P.validate(_plan([EX2[0], {"id": "n2", "op": "rank", "in": {"t": "$n1"}, "args": {"by": "rs_rating_ibd"}}]))
+    assert why == {"code": "hidden_field", "detail": hidden.RATINGS_REFUSAL}
+    _n, why = P.validate(_plan([EX2[0], {"id": "n2", "op": "rank", "in": {"t": "$n1"}, "args": {"by": "rs_rating_6m"}}]))
     assert why == {"code": "rs_pending", "detail": policy.RS_REFUSAL}
     _n, why = P.validate(_plan([EX2[0], {"id": "n2", "op": "filter", "in": {"t": "$n1"},
                                          "args": {"where": {"all": [{"s": "score", "op": "gt", "v": 1}, {"s": "rs_rating_3m", "op": "gt", "v": 80}]}}}]))

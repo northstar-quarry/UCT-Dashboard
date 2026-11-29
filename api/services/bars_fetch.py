@@ -19,6 +19,7 @@ Request deduplication: if N concurrent requests arrive for the same
 (ticker, tf, bars) while a Massive call is in-flight, all waiters
 share the result of a single API call instead of stampeding.
 """
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import json as _json
 import os as _os
 import threading as _threading
@@ -459,7 +460,7 @@ def _maybe_kick_deepfill(ticker: str, tf: str, bars: int) -> None:
         finally:
             _deepfill_sem.release()
 
-    _threading.Thread(target=_run, daemon=True, name=f"deepfill-{ticker_up}-{tf}").start()
+    _threading.Thread(target=_cpu_pin.bg(_run), daemon=True, name=f"deepfill-{ticker_up}-{tf}").start()
 
 # ── Usage-driven intraday hot-set ─────────────────────────────────────────────
 # The prewarmer only refreshes intraday for a static ticker_list[:200].
@@ -947,7 +948,7 @@ def _fetch_market_reference_end():
     if len(refs) == 1:
         ends = [_one(refs[0])]
     else:
-        with ThreadPoolExecutor(max_workers=len(refs), thread_name_prefix="bars-mkt-probe") as ex:
+        with ThreadPoolExecutor(max_workers=len(refs), thread_name_prefix="bars-mkt-probe", initializer=_cpu_pin.to_background) as ex:
             ends = list(ex.map(_one, refs))
     ends = [int(e) for e in ends if e is not None]
     return max(ends) if ends else None
@@ -2475,7 +2476,7 @@ def _enqueue_since_bg_heal(cache_key: str, ticker: str, tf: str, last_ts: int, d
             _bg_delta_sem.release()
 
     try:
-        _threading.Thread(target=_run, daemon=True, name=f"bars-sincebg-{ticker}-{tf}").start()
+        _threading.Thread(target=_cpu_pin.bg(_run), daemon=True, name=f"bars-sincebg-{ticker}-{tf}").start()
     except Exception:
         with _inflight_lock:
             _inflight.pop(cache_key, None)
@@ -4922,7 +4923,7 @@ def _bounded_job(key: str, fn, deadline: float, sem=None, slot_wait: float = 0.0
                     _inflight.pop(key, None)
                 ev.set()
         try:
-            _threading.Thread(target=_run, daemon=True, name=f"bars-job-{key[:40]}").start()
+            _threading.Thread(target=_cpu_pin.bg(_run), daemon=True, name=f"bars-job-{key[:40]}").start()
         except Exception:                 # noqa: BLE001
             if sem is not None:
                 sem.release()
@@ -5119,7 +5120,7 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                                 _inflight.pop(_key, None)
                             _ev.set()
                     try:
-                        _threading.Thread(target=_replay_job, daemon=True,
+                        _threading.Thread(target=_cpu_pin.bg(_replay_job), daemon=True,
                                           name=f"bars-replaycold-{ticker_up}-{tf}").start()
                     except Exception:         # noqa: BLE001
                         _replay_cold_sem.release()
@@ -5234,7 +5235,7 @@ def kick_snapshot_warm(ticker: str, tf: str, need_before_ymd: int | None = None)
         finally:
             _deepfill_sem.release()
 
-    _threading.Thread(target=_run, daemon=True, name=f"snapwarm-{tu}").start()
+    _threading.Thread(target=_cpu_pin.bg(_run), daemon=True, name=f"snapwarm-{tu}").start()
     return True
 
 
@@ -5470,7 +5471,7 @@ from concurrent.futures import ThreadPoolExecutor as _BarsWarmExecutor
 def _new_bars_warm_pool():
     """The bars-warm pool: 4 workers named "bars-warm_N". The ONE factory (import, the admin stop's fresh pool,
     the test suite's reopen in tests/conftest.py)."""
-    return _BarsWarmExecutor(max_workers=4, thread_name_prefix="bars-warm")
+    return _BarsWarmExecutor(max_workers=4, thread_name_prefix="bars-warm", initializer=_cpu_pin.to_background)
 
 
 _bars_warm_pool = _new_bars_warm_pool()
@@ -5518,7 +5519,7 @@ def shutdown_bars_warm_pool() -> None:
 # fast "warming" 503 (below) — the client re-polls in ~3s and reads the SQLite
 # layer the moment the bg fetch lands. No request thread is ever held on a provider.
 _cold_bg_pool = _BarsWarmExecutor(max_workers=_COLD_FETCH_CONCURRENCY,
-                                  thread_name_prefix="bars-cold-bg")
+                                  thread_name_prefix="bars-cold-bg", initializer=_cpu_pin.to_background)
 _cold_bg_inflight: set[str] = _roles.LeaderOnlySet(what="cold bg fetch")
 _cold_bg_lock = _threading.Lock()
 _COLD_BG_QUEUE_MAX = _COLD_FETCH_CONCURRENCY * 4   # running + a small queue; drop beyond
@@ -5833,7 +5834,7 @@ def _start_bounded_delta(ticker_up: str, tf: str, last_ts: int, date_tf: bool):
             _kick_tail_gapfill(ticker_up, tf)
 
     try:
-        _threading.Thread(target=_job, daemon=True,
+        _threading.Thread(target=_cpu_pin.bg(_job), daemon=True,
                           name=f"bars-reqdelta-{ticker_up}-{tf}").start()
     except Exception:                     # noqa: BLE001 — thread exhaustion → serve local
         _slot.release()
@@ -5919,7 +5920,7 @@ def _bounded_date_delta(ticker_up: str, tf: str, last_ts, deadline: float | None
             done.set()
 
     try:
-        _threading.Thread(target=_job, daemon=True,
+        _threading.Thread(target=_cpu_pin.bg(_job), daemon=True,
                           name=f"bars-datedelta-{ticker_up}-{tf}").start()
     except Exception:                     # noqa: BLE001
         _date_delta_sem.release()
@@ -6022,7 +6023,7 @@ def _start_tail_gapfill(key) -> bool:
                     _tail_gapfill_sem.release()
 
     try:
-        _threading.Thread(target=_run, daemon=True,
+        _threading.Thread(target=_cpu_pin.bg(_run), daemon=True,
                           name=f"bars-gapfill-{key[0]}-{key[1]}").start()
     except Exception:                     # noqa: BLE001
         _tail_gapfill_sem.release()
@@ -6086,7 +6087,7 @@ def _start_bounded_fetch_intraday(ticker_up: str, tf: str, bars: int):
             done.set()
 
     try:
-        _threading.Thread(target=_job, daemon=True,
+        _threading.Thread(target=_cpu_pin.bg(_job), daemon=True,
                           name=f"bars-deepfetch-{ticker_up}-{tf}").start()
     except Exception:                     # noqa: BLE001
         _bg_delta_sem.release()
@@ -6884,7 +6885,7 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
 
                 try:
                     _threading.Thread(
-                        target=_bg_delta, daemon=True,
+                        target=_cpu_pin.bg(_bg_delta), daemon=True,
                         name=f"bars-bg-{ticker_up}-{tf}{'-partial' if is_partial else ''}",
                     ).start()
                 except Exception:

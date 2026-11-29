@@ -94,7 +94,7 @@
 // this file has, it is the only one, and `sentence.test.js` measures it by
 // rendering through a manifest whose keys were rebuilt in reverse order.
 
-import { TABLE, NODE_TYPES, RECURRENCE_BINDINGS, MULTI_STATES, TICKER_SHAPE, INTRADAY_HTF_CODES } from './parse.js'
+import { TABLE, NODE_TYPES, RECURRENCE_BINDINGS, MULTI_STATES, TICKER_SHAPE, INTRADAY_HTF_CODES, FORMULA_DATA_READS } from './parse.js'
 
 // --------------------------------------------------------------------------- //
 // the refusals
@@ -1136,6 +1136,14 @@ function renderSym(node, rules, inputs, depth, path, trace) {
   // the plain uppercase forms a symbol actually takes are sayable; anything else
   // refuses rather than being interpolated into English unchecked.
   const ticker = String(node.value)
+  // ⭐⭐ E106 — A DATA READ (`FORMULA_DATA_READS`): its value is the series' close, said in its own words; any other
+  // field of it keeps the plain form, so nothing is said that the vocabulary does not state
+  const data = FORMULA_DATA_READS[ticker]
+  const child = node.args[0]
+  if (data && child && child.type === 'series' && child.name === 'close') {
+    trace.push({ path, rule: 'sym:data' })
+    return data.words
+  }
   // ⭐ READ, NEVER RE-TYPED — and this copy had drifted in SPELLING already
   // (`[A-Z0-9.\-]` against the others' `[A-Z0-9.-]`). Equivalent here, but two
   // spellings of one rule is how the next edit makes them differ for real.

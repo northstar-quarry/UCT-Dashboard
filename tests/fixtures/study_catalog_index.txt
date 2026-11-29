@@ -26,9 +26,9 @@ cards earnings: callSearch, callThemes, earnings, expectedMove, reactions, seaso
 cards econ: latest
 cards estimates: history, revisionBreadth
 cards fed: watch
-cards filings: feed
+cards filings: blackline, feed, search
 cards flow: record, topPicks
-cards fundamentals: fundamentals
+cards fundamentals: fundamentals, history
 cards group: drill
 cards groups: crowding, rank
 cards highsLows: session, yearly
@@ -40,10 +40,11 @@ cards ipo: lockups
 cards knowledge: search
 cards leaders: longRun
 cards levels: darkpool, gamma
-cards market: analogs, deals, history, liquidity, oil, periodChange, regime, setupStudy
+cards market: analogs, deals, failsToDeliver, history, liquidity, oil, periodChange, regime, setupStudy
 cards news: company
-cards options: ivHistory, ivRankLeaders, oiChange, positioning, straddleHistory, tideHistory
+cards options: ivHistory, ivRankLeaders, oiChange, oiChangeMarket, positioning, straddleHistory, tideHistory, volatility
 cards ownership: funds
+cards peers: related
 cards quote: quote
 cards quotes: quotes
 cards rates: auctions, realYields, treasury

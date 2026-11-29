@@ -61,7 +61,9 @@ export function answerFromAnalystActions(envl, panel, { side = 'all' } = {}) {
   }))
   const counts = { upgrades: view.counts.upgrades, downgrades: view.counts.downgrades, targets: view.counts.targets }
   const facts = { side, wire_date: day, wire_day: dayText(day), stale: !!envl.stale, counts, shown: Math.min(rows.length, TEXT_ROWS), more_in_table: Math.max(rows.length - TEXT_ROWS, 0), rows }
-  const which = day ? `the morning wire of ${facts.wire_day}` : 'the last morning wire held on this server'
+  // gap audit N-A2: a DATED read is that day's record in UCT's dated store (the wire's list and the nightly FMP grades)
+  const dated = envl.data.latest === false
+  const which = dated ? `UCT's record for ${facts.wire_day || dayText(envl.data.date) || 'the day asked'}` : day ? `the morning wire of ${facts.wire_day}` : 'the last morning wire held on this server'
   const lines = []
   if (!rows.length) {
     const none = side === 'all' ? 'no analyst actions' : `no ${panel.UPGRADE_KINDS[side].plural}`
@@ -77,9 +79,21 @@ export function answerFromAnalystActions(envl, panel, { side = 'all' } = {}) {
     }
     if (rows.length > TEXT_ROWS) lines.push(`(${facts.more_in_table} more in the table.)`)
   }
-  if (!day) lines.push('This list carries no date, so I cannot say which morning it is from.')
-  else if (envl.stale) lines.push(`Stale: a newer morning wire was due after ${facts.wire_day}, so this is not the latest list.`)
-  lines.push('The list is served unchanged until the next morning wire arrives.')
+  const src = envl.data.sources
+  if (src && typeof src === 'object') {
+    const w = Number.isInteger(src.wire?.count) ? src.wire.count : 0
+    const f = Number.isInteger(src.fmp?.count) ? src.fmp.count : 0
+    if (f) lines.push(`Sources: ${plural(w, 'action')} from the morning wire and ${plural(f, 'grade')} from UCT's nightly analyst pass (FMP grades carry no price target).`)
+    if (src.fmp?.may_grow) lines.push('The nightly pass reaches every stock only once a week, so this day\'s list may still grow.')
+  }
+  const cut = envl.data.cut
+  if (cut && Array.isArray(cut.lists) && cut.lists.length) lines.push(`More than ${cut.limit} are held in ${andList(cut.lists.map(b => b === 'pt_changes' ? 'price-target changes' : b))}: the list is cut from the end.`)
+  if (dated) lines.push('A record of that day, not today\'s list.')
+  else {
+    if (!day) lines.push('This list carries no date, so I cannot say which morning it is from.')
+    else if (envl.stale) lines.push(`Stale: a newer morning wire was due after ${facts.wire_day}, so this is not the latest list.`)
+    lines.push('The list is served unchanged until the next morning wire arrives.')
+  }
   lines.push(WIRE_SOURCE)
   const table = rows.length ? {
     columns: [{ key: 'symbol', label: 'Symbol' }, { key: 'action', label: 'Action' }, { key: 'firm', label: 'Firm' }, { key: 'rating', label: 'Rating' }, { key: 'target', label: 'Target' }],
@@ -96,12 +110,16 @@ export function answerFromAnalystActions(envl, panel, { side = 'all' } = {}) {
   }
 }
 
+const ANALYST_DAY = /^\d{4}-\d{2}-\d{2}$/
 export async function answerAnalystActions(args = {}) {
   const side = ANALYST_SIDES.includes(args.side) ? args.side : 'all'
+  const date = typeof args.date === 'string' && args.date.trim() ? args.date.trim() : null
+  if (date && (!ANALYST_DAY.test(date) || Number.isNaN(Date.parse(`${date}T12:00:00Z`)) || new Date(`${date}T12:00:00Z`).toISOString().slice(0, 10) !== date)) return { text: `“${date}” is not a date I can read: say it as YYYY-MM-DD. ${NONE_STATED}` }
   const turnId = currentTurnId()
   if (!turnId) return { text: `I couldn't read the morning wire's analyst actions: ${NO_TURN}.` }
   const panel = await import('../../pages/terminal/panels/UpgradesPanel')
-  const envl = await readData('analyst.actions', { side: panel.UPGRADE_KINDS[side].bucket || 'all' }, { purpose: 'answer', turnId })   // a LITERAL: qa/modelIsolation reads it
+  // the latest list is the request it always was; a day is UPDG's dated store (gap audit N-A2)
+  const envl = await readData('analyst.actions', { side: panel.UPGRADE_KINDS[side].bucket || 'all', ...(date ? { date } : {}) }, { purpose: 'answer', turnId })   // a LITERAL: qa/modelIsolation reads it
   return answerFromAnalystActions(envl, panel, { side })
 }
 
@@ -360,8 +378,10 @@ export function registerTerminalLocalCapabilities() {
       summary: 'Analyst UPGRADES, DOWNGRADES, new coverage and PRICE-TARGET changes across the market, from the last UCT morning wire: ticker, firm, rating change, target. '
         + 'For "any upgrades this morning", "who got downgraded", "analyst price target changes".',
       hints: `${TARGET_HINT} side: all|upgrades|downgrades|targets (null = all). Market-wide and dated by its morning wire: it is not a live feed and not one stock's rating history `
-        + `(UCT's own rating: stock.profile). ${NO_FIGURES}`,
-      args: { type: 'object', properties: { side: { type: ['string', 'null'], enum: [...ANALYST_SIDES, null] } }, required: ['side'], additionalProperties: false },
+        + `(UCT's own rating: stock.profile). DATE = a PAST DAY as YYYY-MM-DD, or null for the LATEST WIRE. ${NO_FIGURES}`,
+      // gap audit N-A2: `date` added (a plan from before it reads as null: the latest wire, the request it always was)
+      args: { type: 'object', properties: { side: { type: ['string', 'null'], enum: [...ANALYST_SIDES, null] }, date: { type: ['string', 'null'] } }, required: ['side', 'date'], additionalProperties: false },
+      absentAsNull: ['date'],
       answer: (_snap, args) => answerAnalystActions(args || {}),
     })
     armRoutes('analyst', true)

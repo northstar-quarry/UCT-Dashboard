@@ -65,13 +65,13 @@ def _strength(i: int):
 
 def ROWS():
     return [dict(_ROW, ticker=f"T{i:02d}", chg_pct_3m=_strength(i), next_earnings_date=_earn(i), rsi14=i % 60,
-                 market_cap=1e9 + i * 1e7, rs_rating_ibd=50 + i % 40) for i in range(N_ROWS)]
+                 market_cap=1e9 + i * 1e7, rs_rating_6m=50 + i % 40) for i in range(N_ROWS)]
 
 
 SCREENS = {
     "Momentum Leaders": {"filters": [{"key": "chg_pct_3m", "op": "gte", "min": 5}]},
     "Swing Board": {"filters": [{"key": "rsi14", "op": "gte", "min": 10}], "sort": {"key": "rsi14", "dir": "desc"}},
-    "RS Picks": {"filters": [{"key": "rs_rating_ibd", "op": "gte", "min": 80}]},
+    "RS Picks": {"filters": [{"key": "rs_rating_6m", "op": "gte", "min": 80}]},
     "Sneaky Order": {"filters": [{"key": "price", "op": "gte", "min": 1}],
                      "sort": {"key": "price", "dir": "desc", "then": {"key": "rs_rank", "dir": "desc"}}},
     "Big Caps": {"filters": [{"key": "market_cap", "op": "gte", "min": 1.5e9},
@@ -448,7 +448,7 @@ def test_window_tokens_are_closed_and_never_evaluated_unresolved():
 
 def test_an_unparseable_date_is_unknown_and_kept_and_counted(world):
     from api.services.screener import snapshot_db
-    snapshot_db.upsert_rows([dict(_ROW, ticker="ODD", chg_pct_3m=99.0, next_earnings_date="soon", rs_rating_ibd=1,
+    snapshot_db.upsert_rows([dict(_ROW, ticker="ODD", chg_pct_3m=99.0, next_earnings_date="soon", rs_rating_6m=1,
                                   market_cap=1e9)])
     res = _run(_family("momentum leaders"))
     assert res["tables"]["n2"].rows and any(r["symbol"] == "ODD" and r["next_earnings_date"] is None
@@ -505,6 +505,7 @@ def test_the_screener_switch_off_refuses_before_the_charge(monkeypatch):
     {"spec": {"filters": [], "logic": {"all": [{"key": "rs_rank", "op": "gte", "min": 90}]}}},
     {"text": "price > 5 and rs rank over 90"},
     {"spec": {"filters": []}, "columns": ["opt_net_premium_1d"]},
+    {"spec": {"filters": []}, "columns": ["rs_rating_ibd"]},           # hidden on master by #3142 (EXTRA_RATINGS)
 ])
 def test_f16_a_hidden_field_anywhere_in_the_step_is_refused_with_the_owners_sentence(args):
     _norm, why = P.validate(_plan([{"id": "n1", "op": "scan.run", "args": args}]))
@@ -513,7 +514,7 @@ def test_f16_a_hidden_field_anywhere_in_the_step_is_refused_with_the_owners_sent
 
 
 @pytest.mark.parametrize("node", [
-    {"id": "n2", "op": "rank", "in": {"t": "$n1"}, "args": {"by": "rs_rating_ibd"}},
+    {"id": "n2", "op": "rank", "in": {"t": "$n1"}, "args": {"by": "rs_rating_6m"}},
     {"id": "n2", "op": "filter", "in": {"t": "$n1"}, "args": {"where": {"s": "rs_rating_3m", "op": "gt", "v": 80}}},
 ])
 def test_rs_ranking_is_refused_plainly_while_the_policy_field_is_unset(node):
@@ -524,8 +525,8 @@ def test_rs_ranking_is_refused_plainly_while_the_policy_field_is_unset(node):
 
 
 @pytest.mark.parametrize("args", [
-    {"spec": {"filters": []}, "columns": ["rs_rating_ibd"]},
-    {"spec": {"filters": []}, "compose": {"sort": {"key": "rs_rating_ibd", "dir": "desc"}}},
+    {"spec": {"filters": []}, "columns": ["rs_rating_6m"]},
+    {"spec": {"filters": []}, "compose": {"sort": {"key": "rs_rating_6m", "dir": "desc"}}},
     {"spec": {"filters": [{"key": "mansfield", "op": "gte", "min": 0}]}},
 ])
 def test_rs_fields_in_a_scan_step_are_refused_while_the_policy_field_is_unset(args):
@@ -534,8 +535,12 @@ def test_rs_fields_in_a_scan_step_are_refused_while_the_policy_field_is_unset(ar
 
 def test_rs_refusal_is_the_constant_and_fails_closed(monkeypatch):
     assert policy.RS_SORT_FIELD is None
-    monkeypatch.setattr(policy, "RS_SORT_FIELD", "rs_rating_ibd")       # the owner's act (O-2), simulated
-    assert P.validate(_plan([{"id": "n1", "op": "scan.run", "args": {"spec": {"filters": []}, "columns": ["rs_rating_ibd"]}}]))[1] is None
+    monkeypatch.setattr(policy, "RS_SORT_FIELD", "rs_rating_6m")        # the owner's act (O-2), simulated
+    assert P.validate(_plan([{"id": "n1", "op": "scan.run", "args": {"spec": {"filters": []}, "columns": ["rs_rating_6m"]}}]))[1] is None
+    # a hidden field stays hidden even if it were named the RS field (master #3142: rs_rating_ibd)
+    monkeypatch.setattr(policy, "RS_SORT_FIELD", "rs_rating_ibd")
+    assert P.validate(_plan([{"id": "n1", "op": "scan.run", "args": {"spec": {"filters": []}, "columns": ["rs_rating_ibd"]}}]))[1]["code"] == "hidden_field"
+    monkeypatch.setattr(policy, "RS_SORT_FIELD", "rs_rating_6m")
     assert P.validate(_plan([{"id": "n1", "op": "scan.run", "args": {"spec": {"filters": []}, "columns": ["rs_rating_3m"]}}]))[1]["code"] == "rs_pending"
 
 
