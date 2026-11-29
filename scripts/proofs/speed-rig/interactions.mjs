@@ -87,6 +87,7 @@ function actLib(armed = false, armHover = false) {
   // marked unpainted (pt null): grade_acts.py never times or compares an unpainted read. Charts not on the board (the
   // ticker popup's, keyed 'popup' by the probe) are matched by elimination: the registered charts with no widget box.
   A.painted = {}
+  A.paintedH = {}   // the debug handle each painted read was taken from
   // (chained: the open probe's own reader, installed at document start, keeps reading)
   const prevRead = typeof window.__paintRead === 'function' ? window.__paintRead : null
   window.__paintRead = (w, at) => {
@@ -94,12 +95,20 @@ function actLib(armed = false, armHover = false) {
     if (!A.on) return
     const d = window.__uctChartDebug || {}
     const ids = d[w] ? [w] : Object.keys(d).filter((id) => !document.querySelector(`[data-widget-id="${CSS.escape(id)}"]`))
-    for (const id of ids) { const o = A.readChart(d[id]); o.pt = Math.round(at * 10) / 10; A.painted[id] = o }
+    for (const id of ids) { const o = A.readChart(d[id]); o.pt = Math.round(at * 10) / 10; A.painted[id] = o; A.paintedH[id] = d[id] }
   }
   A.read = (id) => {
     const h = (window.__uctChartDebug || {})[id]
     if (!h) return null
-    const p = window.__paintProbe ? A.painted[id] : null
+    let p = window.__paintProbe ? A.painted[id] : null
+    // ⭐ (2026-11-29, E1 #3295 S6) A LAYER FLIP SHOWS A CHART THAT IS ALREADY DRAWN: the debug handle moves to the new
+    // front, but nothing repaints, so __paintRead never fires and the painted snapshot stays the OLD front's (every E1
+    // ext flip read "never complete"). When the handle differs from the one the snapshot was taken from, the new front
+    // is read now and stamped at this frame, the first one the swap is on screen (A.read runs once per frame).
+    if (p && A.paintedH[id] && A.paintedH[id] !== h) {
+      const o2 = A.readChart(h); o2.pt = Math.round(performance.now() * 10) / 10; o2.swap = 1
+      A.painted[id] = o2; A.paintedH[id] = h; p = o2
+    }
     const o = p ? { ...p } : { ...A.readChart(h), pt: window.__paintProbe ? null : -1 }
     const W = A.front(id)
     o.r = A.rect(W, id)
@@ -138,7 +147,8 @@ function actLib(armed = false, armHover = false) {
     A.frames.length = 0
     // the charts as they stand at the start, settled (the action's base): painted already, nothing pending (pt -1)
     A.painted = {}
-    for (const id of A.ids()) { const h = (window.__uctChartDebug || {})[id]; if (h) A.painted[id] = { ...A.readChart(h), pt: -1 } }
+    A.paintedH = {}
+    for (const id of A.ids()) { const h = (window.__uctChartDebug || {})[id]; if (h) { A.painted[id] = { ...A.readChart(h), pt: -1 }; A.paintedH[id] = h } }
     let prev = ''
     // the state is read AFTER the frame's own work (a message posted from the frame's callback runs once its rendering
     // is done): the chart applies a new view inside its own frame callback, so a read at the frame's start saw the old
