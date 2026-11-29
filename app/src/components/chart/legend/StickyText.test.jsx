@@ -40,6 +40,7 @@ describe('StickyText', () => {
   it('the stylesheet draws the shape hidden in the same cell, in tabular figures', () => {
     const css = readFileSync(join(process.cwd(), 'src/components/chart/legend/StickyText.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     expect(css).toMatch(/\.box\s*\{[^}]*display:\s*inline-grid;[^}]*font-variant-numeric:\s*tabular-nums;/)
+    expect(css).toMatch(/\.box\s*\{[^}]*text-decoration:\s*inherit;[^}]*text-decoration-color:\s*inherit;/)   // a hidden row's strike-through
     expect(css).toMatch(/\.box::after\s*\{[^}]*content:\s*attr\(data-sticky-shape\);[^}]*grid-area:\s*1 \/ 1;[^}]*visibility:\s*hidden;/)
   })
 })
