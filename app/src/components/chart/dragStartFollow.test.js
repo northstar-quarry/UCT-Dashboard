@@ -6,8 +6,10 @@ import { attachDragStartFollow, libraryChart } from './dragStartFollow'
 function fakeChart({ handleScroll = { mouseWheel: true, pressedMouseMove: true } } = {}) {
   const el = document.createElement('div')
   const pane = document.createElement('canvas')
-  const overlay = document.createElement('div')
+  const overlay = document.createElement('div')       // drawn over the chart, outside the library's element
+  const inner = document.createElement('div')         // a non-canvas element inside it (a legend, a primitive's box)
   el.appendChild(pane)
+  el.appendChild(inner)
   document.body.appendChild(el)
   document.body.appendChild(overlay)
   el.getBoundingClientRect = () => ({ left: 100, top: 50, width: 1000, height: 600, right: 1100, bottom: 650 })
@@ -27,7 +29,7 @@ function fakeChart({ handleScroll = { mouseWheel: true, pressedMouseMove: true }
     priceScale: () => ({ width: () => 0 }),
     options: () => opts,
   }
-  return { lib, el, pane, overlay, writes, opts, ts }
+  return { lib, el, pane, overlay, inner, writes, opts, ts }
 }
 
 const ev = (type, init) => new MouseEvent(type, { bubbles: true, cancelable: true, ...init })
@@ -66,9 +68,18 @@ describe('dragStartFollow: a mouse pan follows the pointer from its first move',
     expect(f.writes).toEqual([[3 - 9, false]])
   })
 
-  it('never for a press off the library canvases (an overlay drawn over the chart)', () => {
+  it('never for a press off the library canvases (an overlay drawn over the chart, a non-canvas box inside it)', () => {
     press(f.overlay); move(490)
+    press(f.inner); move(580)
     expect(f.writes).toEqual([])
+  })
+
+  it('a release ends it even when the next pressed move comes from a press elsewhere', () => {
+    press(); move(490)
+    window.dispatchEvent(ev('mouseup', { clientX: 490, clientY: 300 }))
+    f.overlay.dispatchEvent(ev('mousedown', { clientX: 490, clientY: 300, button: 0, buttons: 1 }))
+    move(600)
+    expect(f.writes).toEqual([[3 - 9, false]])
   })
 
   it('never on the time axis (bottom 30 px) or right of the time scale (the price axis)', () => {
