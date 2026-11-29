@@ -35,7 +35,9 @@ const KEEP_ROWS = 8
 const buffers = new Map()            // row id → { seq, landings: [], plan: { seq, pre, refs } | null }
 let lastRun = null                   // tests / the shadow report: the last row's verifications (content-free)
 // the shadow report's counts (content-free: template ids, kind names, booleans — never refs, words or values)
-const census = { rows: 0, steps: 0, byTemplate: {}, landings: {}, mismatch: { inPlace: 0, onTarget: 0, noLanding: 0 }, unattributedLandings: 0 }
+const census = { rows: 0, steps: 0, byTemplate: {}, landings: {}, mismatch: { inPlace: 0, onTarget: 0, noLanding: 0 }, unattributedLandings: 0, rowUs: [] }
+const now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
+const timed = (b, fn) => { const t0 = now(); try { return fn() } finally { if (b) b.us = (b.us || 0) + Math.round((now() - t0) * 1000) } }
 const bump = (o, k, n = 1) => { o[k] = (o[k] || 0) + n }
 function count(row, vs, landings) {
   census.rows += 1
@@ -84,7 +86,7 @@ function hooksFor(row) {
   const b = bufferOf(rowId)
   return {
     // the board as the plan found it: every target of the plan's kinds (for the stray-write check)
-    onPlan(host, plan) {
+    onPlan(host, plan) { timed(b, () => {
       b.seq += 1
       const refs = new Set((plan?.plans || []).filter(p => !p.virtual).map(p => String(p.ref)))
       const pre = {}
@@ -99,8 +101,8 @@ function hooksFor(row) {
         }
       }
       b.plan = { seq: b.seq, pre, refs, strayed: new Set(), host }
-    },
-    onLanded(item) {
+    }) },
+    onLanded(item) { timed(b, () => {
       const kn = item?.kind
       const kind = kn && getTargetKind(kn)
       if (!kind) return
@@ -130,7 +132,7 @@ function hooksFor(row) {
         steps: stepsOfOps(rowId, item.ops), patch: item.patch ?? null, born: item.born ?? null, virtual: !!item.virtual,
         effect, strays, identityOk, at: Date.now(),
       })
-    },
+    }) },
   }
 }
 
@@ -244,9 +246,11 @@ function verify(row, host) {
   buffers.delete(row.id)
   const landings = b?.landings || []
   const run = () => {
+    const t0 = now()
     const vs = verifyRow(row.mode === 'on' ? (peekRow() || row) : row, host, landings)
     enforce(row, vs)
     count(row, vs, landings)
+    if (census.rowUs.length < 20000) census.rowUs.push((b?.us || 0) + Math.round((now() - t0) * 1000))
     lastRun = { row: row.id, vs: vs.map(v => ({ ...v })), landings: landings.map(l => ({ kind: l.kind, checked: !!READERS[l.kind] && !!l.effect, aspects: Object.keys(l.effect || {}), strays: l.strays })) }
     turnMark('verify:end')
     return vs
@@ -275,4 +279,4 @@ export const _lastVerify = () => lastRun
 export const _resetVerify = () => { buffers.clear(); lastRun = null }
 /** The content-free verification census (the shadow report; ledger/verifyShadow.setup.js). */
 export const verifyCensus = () => ({ rows: census.rows, steps: census.steps, byTemplate: { ...census.byTemplate }, landings: { ...census.landings },
-  mismatch: { ...census.mismatch }, unattributedLandings: census.unattributedLandings })
+  mismatch: { ...census.mismatch }, unattributedLandings: census.unattributedLandings, rowUs: [...census.rowUs] })
