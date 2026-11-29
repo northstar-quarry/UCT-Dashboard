@@ -55,7 +55,7 @@ import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutpu
 // `L()`. Off (the default) it is the frozen NOOP: nothing is read, written, tagged or sent (ledger/offIdentity.test.jsx).
 // The hook list is frozen by PR1 (C:/w/M1-HOOKS.md; the hook census reads it from this file's AST).
 import { ledgerFor, ledgerEntry } from './ledger/ledger'
-import { compoundSeeds, stepPlanSeeds, followUpSeeds, notDoneSeeds } from './ledger/seeds'
+import { compoundSeeds, stepPlanSeeds, followUpSeeds, notDoneSeeds, wholeSeeds } from './ledger/seeds'
 import { buildContext, refreshContext, manifestFor, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 // the widget's own filter chips are not set from the Agent here (open owner decision); the member is pointed at the control itself
@@ -2612,13 +2612,25 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const fallBack = async () => {
       mark('nlm1:whole-fallback', String(done))
       const fresh = undoRef.current.map(e => e.id).filter(id => !idsAtStart.includes(id))
-      if (!fresh.length) { memoryRef.current.restoreReferents(referentsAtStart); return { fallback: true, rolledBack: 0 } }
+      if (!fresh.length) {
+        memoryRef.current.restoreReferents(referentsAtStart)
+        const wholeIds = L().seed(wholeSeeds())                  // M1: the planner reads the request whole next
+        L().enter(wholeIds?.[0] ?? null)
+        return { fallback: true, rolledBack: 0 }
+      }
       // #806 LOW-1: the request's own entries are taken back as ONE group (newest first, each through its own exact Undo
       // and checks; one receipt) — never entry by entry through the plain Undo, which already takes the whole request
       // and then said "nothing of mine to undo" for the rest
       const ok = fresh.length === 1 ? await doUndoOne(fresh[0], { member: null, voice }) : await undoIds(fresh, { member: null, voice, what: 'from the steps I had started' })
       const left = fresh.filter(id => undoRef.current.some(e => e.id === id))
-      if (ok && !left.length && lastUndoRef.current !== 'unsaved') { memoryRef.current.restoreReferents(referentsAtStart); return { fallback: true, rolledBack: fresh.length } }
+      if (ok && !left.length && lastUndoRef.current !== 'unsaved') {
+        memoryRef.current.restoreReferents(referentsAtStart)
+        // M1: the steps that ran are TAKEN BACK (the board is as it was) — never done; the planner reads the request whole next
+        for (const sid of (stepIds || []).slice(0, done)) L().assign(sid, 'taken-back')
+        const wholeIds = L().seed(wholeSeeds())
+        L().enter(wholeIds?.[0] ?? null)
+        return { fallback: true, rolledBack: fresh.length }
+      }
       // the take-back did not fully go through: the board is NOT as the member left it, so the planner is never asked
       // to plan over it — said plainly, and nothing else runs
       const text = left.length

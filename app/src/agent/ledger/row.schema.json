@@ -97,7 +97,8 @@
         "no-capability",
         "repair-dropped",
         "data-unavailable",
-        "not-acted-on"
+        "not-acted-on",
+        "taken-back"
       ]
     },
     "span": {

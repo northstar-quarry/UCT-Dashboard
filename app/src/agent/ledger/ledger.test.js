@@ -208,6 +208,17 @@ describe('rows (shadow)', () => {
     expect(r.steps.map(s => [s.id, s.outcome?.outcome, s.outcome?.cause])).toEqual([
       ['s1', 'refused', 'rail'], ['s2', 'refused', 'failed'], ['s3', 'done', 'noop'], ['s4', 'refused', 'dependency'], ['s5', 'asked', 'card']])
   })
+  it('taken-back (worker C): a step that ran and was taken back ends refused/taken-back, never done', () => {
+    L().open('send', 'change SPY to 1h and then change it to QQQZ')
+    L().seed([{ kind: 'write', span: null, spanSource: 'rewrite' }, { kind: 'write', span: null, spanSource: 'rewrite' }])
+    L().enter('s1'); L().onRecord({ outcomeData: { kind: 'applied' } })
+    L().enter('s2'); L().onRecord({ outcomeData: { kind: 'refused' } })
+    L().assign('s1', 'taken-back')
+    const r = L().close()
+    expect(r.steps[0].outcome).toMatchObject({ outcome: 'refused', cause: 'taken-back' })
+    expect(schemaProblems(r)).toEqual([])
+    expect(schemaProblems(statsOf(r), 'stats')).toEqual([])
+  })
   it('note() takes the closed NOTE_KINDS enum only (P3)', () => {
     L().open('send', 'x')
     L().note('too-many-parts'); L().note('applied'); L().note('add rsi to NVDA')

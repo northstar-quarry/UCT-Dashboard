@@ -37,6 +37,9 @@ export function notDoneSeeds(lines) {
   return (lines || []).map(() => ({ kind: 'write', span: null, spanSource: 'derived' }))
 }
 
+/** One whole-message step (what the request goes on as after a whole reading was taken back: the planner reads it whole). */
+export const wholeSeeds = () => [{ kind: 'write', span: null, spanSource: 'whole' }]
+
 /** Seeds for an NLM-1 structured step plan (prepareStepPlan → { steps }): one per op, aligned with `ops` by index. */
 export function stepPlanSeeds(plan) {
   return (plan?.steps || []).map(st => ({ kind: 'write', span: null, spanSource: 'stepPlan', actions: st?.action ? [String(st.action)] : [] }))
