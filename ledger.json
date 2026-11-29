@@ -17574,6 +17574,41 @@
     "TOPS",
     "FGL"
    ]
+  },
+  {
+   "id": "cloud/46270895146-1/COV-zo-m1-arrows",
+   "at": "2026-11-29T14:05:43+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TNL",
+    "HROW",
+    "EFC",
+    "URI",
+    "CPRI",
+    "BSBR",
+    "TGB",
+    "TBPH",
+    "PTCT",
+    "HBNB",
+    "BTG",
+    "ANAB",
+    "KNX"
+   ],
+   "reused": [
+    "TNL",
+    "HROW",
+    "EFC",
+    "URI",
+    "CPRI",
+    "BSBR",
+    "TGB",
+    "TBPH",
+    "PTCT",
+    "HBNB",
+    "BTG",
+    "ANAB",
+    "KNX"
+   ]
   }
  ]
 }
