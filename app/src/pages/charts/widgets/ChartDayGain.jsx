@@ -2,7 +2,8 @@ import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import useRealtimeBarPrices, { pickFreshPrice } from '../../../hooks/useRealtimeBarPrices'
 import { useWorkspace } from '../WorkspaceContext'
 import styles from '../ChartsWorkspace.module.css'
-import FixedFigures, { stickyShape } from './FixedFigures'
+import FixedFigures from './FixedFigures'
+import { stickyShape } from './fixedFiguresShape'
 
 /**
  * Live day gain ($ + %) shown big beside the ticker, split into TWO readouts:

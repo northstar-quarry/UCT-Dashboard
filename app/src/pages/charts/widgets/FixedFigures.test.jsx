@@ -12,7 +12,7 @@ vi.mock('../../../hooks/useRealtimeBarPrices', () => ({ default: vi.fn(() => ({}
 vi.mock('../WorkspaceContext', () => ({ useWorkspace: () => ({ chartsTheme: 'dark' }) }))
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import ChartDayGain from './ChartDayGain'
-import { __resetStickyShapesForTests, stickyShape, zeroShape } from './FixedFigures'
+import { __resetStickyShapesForTests, stickyShape, zeroShape } from './fixedFiguresShape'
 
 const sizerText = (c) => [...c.querySelectorAll('[data-fixed-figures-sizer]')].map((e) => e.textContent)
 

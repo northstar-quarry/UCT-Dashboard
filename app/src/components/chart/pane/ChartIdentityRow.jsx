@@ -1,6 +1,7 @@
 import SymbolSearch from '../SymbolSearch'
 import ChartDayGain from '../../../pages/charts/widgets/ChartDayGain'
-import FixedFigures, { stickyShape } from '../../../pages/charts/widgets/FixedFigures'
+import FixedFigures from '../../../pages/charts/widgets/FixedFigures'
+import { stickyShape } from '../../../pages/charts/widgets/fixedFiguresShape'
 import ChartMarketClock from '../../../pages/charts/widgets/ChartMarketClock'
 
 /** The chart's session switch (Regular / Extended hours). Rendered by the identity row,
