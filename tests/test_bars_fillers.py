@@ -34,9 +34,15 @@ def test_the_newest_bar_is_kept_a_session_not_traded_yet_is_the_present(on):
     assert F.drop(AACI, "D")[-1]["t"] == "2026-04-29"
 
 
-def test_CONTROL_a_zero_volume_day_whose_price_MOVED_is_kept(on):
-    moved = [AACI[0], bar("2026-04-23", 9.93, 9.93, 9.93, 9.95, 0), AACI[4], AACI[5]]   # flat but not at the prior close
-    assert F.drop(moved, "D") is moved
+def test_CONTROL_a_zero_volume_day_with_a_RANGE_is_kept(on):
+    ranged = [AACI[0], bar("2026-04-23", 9.93, 9.96, 9.92, 9.95, 0), AACI[4], AACI[5]]   # no volume, but prices moved
+    assert F.drop(ranged, "D") is ranged
+
+
+def test_a_flat_zero_volume_day_AWAY_from_the_prior_close_is_dropped_too(on):
+    # AACI 2026-05-06, live after the first version: 9.93 flat, volume 0, after a 9.92 close; TradingView has no bar
+    away = [AACI[0], bar("2026-04-23", 9.95, 9.95, 9.95, 9.95, 0), AACI[4], AACI[5]]
+    assert [b["t"] for b in F.drop(away, "D")] == ["2026-04-22", "2026-04-28", "2026-04-29"]
 
 
 def test_CONTROL_a_flat_day_with_volume_is_kept(on):
