@@ -18259,6 +18259,26 @@
     "BANL",
     "AUUD"
    ]
+  },
+  {
+   "id": "cloud/46278210467-1/ACT-open-m1",
+   "at": "2026-11-29T15:30:00+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NEWTH",
+    "TII",
+    "ONBPO",
+    "CSTE",
+    "AGM-A",
+    "PCLA",
+    "XHLD",
+    "AACG",
+    "CRT",
+    "ANNA",
+    "IQMX",
+    "MYPS",
+    "CLNN"
+   ]
   }
  ]
 }
