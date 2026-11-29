@@ -1,0 +1,156 @@
+// M1 PR2a — stepTargets.js: groundSpan (each grounding method), T1 (crossed swap / rotate / click-agree / explicit-revert /
+// outside every step / unresolved), T2 (a claimed target its quote does not ground), T3 (unmapped multi-chart), the S4 remap
+// rules, disposition (propose → card) and the instant decline. Pure: fixture boards, no panel.
+import { describe, it, expect } from 'vitest'
+import { groundSpan, checkSteps, deriveSteps, segmentSpans } from './stepTargets'
+
+const TWO = [{ ref: 'c0', label: 'Chart (NVDA)', symbol: 'NVDA', position: 'left' }, { ref: 'c1', label: 'Chart (AMD)', symbol: 'AMD', position: 'right' }]
+const FOUR = [
+  { ref: 'c0', label: 'Chart (SPY)', symbol: 'SPY', position: 'top-left' }, { ref: 'c1', label: 'Chart (QQQ)', symbol: 'QQQ', position: 'top-right' },
+  { ref: 'c2', label: 'Chart (NVDA)', symbol: 'NVDA', position: 'bottom-left' }, { ref: 'c3', label: 'Chart (TSLA)', symbol: 'TSLA', position: 'bottom-right' },
+]
+const span = (msg, words) => { const i = msg.indexOf(words); if (i < 0) throw new Error(`no "${words}" in "${msg}"`); return { start: i, end: i + words.length } }
+const tf = (target, timeframe) => ({ action: 'chart.setTimeframe', target, args: { timeframe } })
+const writtenOf = (live) => (ops) => new Set((ops || []).map(o => o.target).filter(t => live.some(c => c.ref === t)))
+const g = (msg, words, extra = {}) => groundSpan(span(msg, words), { message: msg, live: TWO, ...extra })
+const refsOf = (ts) => ts.filter(t => t.ref).map(t => `${t.method}:${t.ref}`)
+
+describe('groundSpan — each method, composed from the existing resolvers', () => {
+  it('named by ticker and by place', () => {
+    const m = 'make the NVDA chart weekly and the right chart monthly'
+    expect(refsOf(g(m, 'make the NVDA chart weekly'))).toEqual(['named:c0'])
+    expect(refsOf(g(m, 'the right chart monthly'))).toEqual(['named:c1'])
+  })
+  it('the click: a pointer at it, or a bare command naming no chart; a set word is no click', () => {
+    expect(refsOf(g('make this one weekly', 'make this one weekly', { sel: 'c1' }))).toEqual(['click:c1'])
+    expect(refsOf(g('switch to weekly', 'switch to weekly', { sel: 'c0' }))).toEqual(['click:c0'])
+    expect(refsOf(g('switch both to weekly', 'switch both to weekly', { sel: 'c0' }))).toEqual(['set:c0', 'set:c1'])
+  })
+  it('a pronoun: the earlier step of this request first, then (no click) the conversation subject', () => {
+    const m = 'make the AMD chart weekly and add RSI to it'
+    const before = new Map([['s1', [{ kind: 'chart', ref: 'c1', method: 'named' }]]])
+    expect(refsOf(groundSpan(span(m, 'add RSI to it'), { message: m, live: TWO, sel: 'c0', before }))).toEqual(['pronoun:c1'])
+    expect(refsOf(g('add RSI to it', 'add RSI to it', { subject: 'c1' }))).toEqual(['pronoun:c1'])
+    expect(refsOf(g('add RSI to it', 'add RSI to it', { subject: 'c1', sel: 'c0' }))).toEqual(['click:c0'])   // the click outranks memory
+  })
+  it('a set word minus the WHOLE message’s exclusions', () => {
+    const m = 'make all charts weekly except the TSLA one'
+    const r = groundSpan(span(m, 'make all charts weekly'), { message: m, live: FOUR })
+    expect(r.map(t => t.ref).sort()).toEqual(['c0', 'c1', 'c2'])
+    expect(r[0].method).toBe('set')
+  })
+  it('an answer pick, the only chart, and unresolved', () => {
+    expect(refsOf(g('that one', 'that one', { pickedRefs: ['c1'] }))).toEqual(['answer:c1'])
+    expect(refsOf(groundSpan(span('make it weekly', 'make it weekly'), { message: 'make it weekly', live: [TWO[0]] }))).toEqual(['only:c0'])
+    expect(g('make it weekly', 'make it weekly')).toEqual([{ kind: 'chart', ref: null, quote: null, method: 'unresolved' }])
+  })
+  it('a click entry (span null) is the click', () => {
+    expect(refsOf(groundSpan(null, { message: '', live: TWO, sel: 'c1' }))).toEqual(['click:c1'])
+  })
+})
+
+const two = (m, a, b) => [{ id: 's1', span: span(m, a), spanSource: 'compound' }, { id: 's2', span: span(m, b), spanSource: 'compound' }]
+const run = (steps, ctx, live = TWO, opts = {}) => checkSteps(steps, { live, disposition: 'apply', labelOf: (r) => live.find(c => c.ref === r)?.label, ...ctx }, { writtenOf: writtenOf(live), ...opts })
+
+describe('T1 — every write on its own step’s chart', () => {
+  const m = 'make the NVDA chart weekly and switch the AMD chart to monthly'
+  const [A, B] = ['make the NVDA chart weekly', 'switch the AMD chart to monthly']
+  it('ideal: ok, no ask', () => {
+    const steps = two(m, A, B); steps[0].ops = [tf('c0', 'W')]; steps[1].ops = [tf('c1', 'M')]
+    const r = run(steps, { message: m })
+    expect(r.verdict).toEqual({ ok: true, methods: { s1: ['named'], s2: ['named'] } })
+    expect(r.hits).toEqual({ T1: null, T2: null, T3: null })
+  })
+  it('crossed-swap: an ask "Apply as I read it" whose ops are re-aimed to each step’s own chart', () => {
+    const steps = two(m, A, B); steps[0].ops = [tf('c1', 'W')]; steps[1].ops = [tf('c0', 'M')]
+    const r = run(steps, { message: m })
+    expect(r.hits.T1).toBe('ask')
+    expect(r.verdict.rule).toBe('T1')
+    expect(r.verdict.ask.choices[0]).toMatchObject({ label: 'Apply as I read it', ops: [tf('c0', 'W'), tf('c1', 'M')] })
+    expect(r.verdict.ask.lines.map(l => l.label)).toEqual(['“make the NVDA chart weekly” → Chart (NVDA)', '“switch the AMD chart to monthly” → Chart (AMD)'])
+  })
+  it('crossed-rotate over three steps', () => {
+    const m3 = 'make the SPY chart weekly, switch the QQQ chart to monthly, and make the NVDA chart daily'
+    const steps = [['s1', 'make the SPY chart weekly', 'c1', 'W'], ['s2', 'switch the QQQ chart to monthly', 'c2', 'M'], ['s3', 'make the NVDA chart daily', 'c0', 'D']]
+      .map(([id, w, t, x]) => ({ id, span: span(m3, w), spanSource: 'compound', ops: [tf(t, x)] }))
+    const r = run(steps, { message: m3 }, FOUR)
+    expect(r.hits.T1).toBe('ask')
+    expect(r.verdict.ask.choices[0].ops).toEqual([tf('c0', 'W'), tf('c1', 'M'), tf('c2', 'D')])
+  })
+  it('click-agree crossed: the right SET of charts (the click and a named one), the ops swapped between them', () => {
+    const mc = 'make this chart weekly and switch the AMD chart to monthly'
+    const steps = two(mc, 'make this chart weekly', 'switch the AMD chart to monthly'); steps[0].ops = [tf('c1', 'W')]; steps[1].ops = [tf('c0', 'M')]
+    const r = run(steps, { message: mc, sel: 'c0' })
+    expect(r.grounded.get('s1')[0].method).toBe('click')
+    expect(r.hits.T1).toBe('ask')
+  })
+  it('explicit-revert crossed: a revert on a chart other than the one its words name', () => {
+    const mr = 'put the NVDA chart back to daily and make the AMD chart weekly'
+    const steps = two(mr, 'put the NVDA chart back to daily', 'make the AMD chart weekly'); steps[0].ops = [tf('c1', 'D')]; steps[1].ops = [tf('c1', 'W')]
+    expect(run(steps, { message: mr }).hits.T1).toBe('ask')
+  })
+  it('S8 (i): a write on a chart NO step grounds to is at least a card', () => {
+    const steps = two(m, A, B); steps[0].ops = [tf('c0', 'W')]; steps[1].ops = [tf('c1', 'M'), tf('c2', 'D')]
+    const r = run(steps, { message: m }, FOUR.map((c, i) => (i < 2 ? TWO[i] : c)))
+    expect(r.hits.T1).toBe('card')
+    expect(r.verdict.card).toBeTruthy()
+  })
+  it('S8 (ii)/(iii): unresolved steps are not judged; all unresolved → master’s behaviour (ok)', () => {
+    const mu = 'make it weekly and switch it to bars'
+    const steps = two(mu, 'make it weekly', 'switch it to bars'); steps[0].ops = [tf('c1', 'W')]; steps[1].ops = [{ action: 'chart.setType', target: 'c0', args: { type: 'bars' } }]
+    const r = run(steps, { message: mu })
+    expect(r.verdict.ok).toBe(true)
+    expect(r.hits.T1).toBeNull()
+  })
+  it('S4: a chart-scoped id is never re-aimed (a card); a T0 objection on the remap is a card', () => {
+    const steps = two(m, A, B); steps[0].ops = [{ action: 'indicator.remove', target: 'ixe:c1', args: { instance: 'i9' } }]; steps[1].ops = [tf('c0', 'M')]
+    const wr = (ops) => new Set(ops.map(o => String(o.target).replace(/^ixe:/, '')))
+    expect(checkSteps(steps, { message: m, live: TWO, disposition: 'apply' }, { writtenOf: wr }).hits.T1).toBe('card')
+    const s2 = two(m, A, B); s2[0].ops = [tf('c1', 'W')]; s2[1].ops = [tf('c0', 'M')]
+    expect(run(s2, { message: m }, TWO, { recheck: () => 'protected' }).hits.T1).toBe('card')
+  })
+  it('propose: the ask becomes the card with per-step lines; an instant path declines (never a new question)', () => {
+    const steps = two(m, A, B); steps[0].ops = [tf('c1', 'W')]; steps[1].ops = [tf('c0', 'M')]
+    const p = run(steps, { message: m, disposition: 'propose' })
+    expect(p.verdict.card.note).toContain('“make the NVDA chart weekly” → Chart (NVDA)')
+    expect(run(steps, { message: m, instant: true }).verdict).toEqual({ decline: 'step-target' })
+  })
+})
+
+describe('T2 / T3', () => {
+  const m = 'make the NVDA chart weekly and switch the AMD chart to monthly'
+  it('T2: a claimed ref its quote grounds elsewhere is asked; a quote that grounds nothing is a card', () => {
+    const steps = two(m, 'make the NVDA chart weekly', 'switch the AMD chart to monthly'); steps[0].ops = [tf('c0', 'W')]; steps[1].ops = [tf('c1', 'M')]
+    steps[0].claimed = [{ quote: span(m, 'the NVDA chart'), ref: 'c1' }]
+    expect(run(steps, { message: m }).hits.T2).toBe('ask')
+    steps[0].claimed = [{ quote: span(m, 'weekly'), ref: 'c0' }]
+    expect(run(steps, { message: m }).hits.T2).toBe('card')
+  })
+  it('T3: a whole-message step writing two charts in a two-clause message is a card; one chart is never T3', () => {
+    const whole = [{ id: 's1', span: { start: 0, end: m.length }, spanSource: 'whole', ops: [tf('c0', 'W'), tf('c1', 'M')] }]
+    expect(run(whole, { message: m }).hits.T3).toBe('card')
+    whole[0].ops = [tf('c0', 'W')]
+    expect(run(whole, { message: m }).hits.T3).toBeNull()
+  })
+  it('never throws: a broken writtenOf is a card under on (recorded only in shadow)', () => {
+    const steps = two(m, 'make the NVDA chart weekly', 'switch the AMD chart to monthly'); steps[0].ops = [tf('c0', 'W')]
+    const r = checkSteps(steps, { message: m, live: TWO }, { writtenOf: () => { throw new Error('x') } })
+    expect(r.failed).toBe(true); expect(r.verdict.card).toBeTruthy()
+  })
+})
+
+describe('derived steps (source 5) and clause spans', () => {
+  it('segmentSpans cuts at compound’s separator, offsets into the typed words', () => {
+    const m = 'make NVDA weekly, then make AMD monthly; add RSI'
+    expect(segmentSpans(m).map(s => m.slice(s.start, s.end))).toEqual(['make NVDA weekly', 'make AMD monthly', 'add RSI'])
+  })
+  it('each plan op goes to the clause whose own reading has its action (a target or args break a tie); a tie is unmapped', () => {
+    const m = 'make the NVDA chart weekly and switch the AMD chart to monthly'
+    const read = (t) => (/NVDA/.test(t) ? [tf('c0', 'W')] : /AMD/.test(t) ? [tf('c1', 'M')] : [])
+    const d = deriveSteps(m, [tf('c1', 'M'), tf('c0', 'W'), { action: 'chart.setType', target: 'c0', args: {} }], read)
+    expect(d.steps.map(s => s.ops)).toEqual([[tf('c0', 'W')], [tf('c1', 'M')]])
+    expect(d.unmapped).toEqual([{ action: 'chart.setType', target: 'c0', args: {} }])
+    const same = () => [tf('c9', 'W')]
+    expect(deriveSteps(m, [tf('c0', 'W')], same).unmapped).toHaveLength(1)    // both clauses read it alike: never guessed
+  })
+})

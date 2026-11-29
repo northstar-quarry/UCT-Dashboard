@@ -1,0 +1,195 @@
+// ── M1 PR2a · PER-STEP TARGETS (design §1.3; AUDIT S4 / S5 / S8) — pure: the board, the words and the plan in, a verdict out ──
+//
+// groundSpan   which chart(s) ONE step's own words point at, composing the resolvers that already exist (M1-D6, no word list):
+//                named   chartsNamedBy(changeWordsOf(span))            deixis
+//                click   the selected chart, when the span points at it (pointsAtClick) or names no chart at all
+//                pronoun an anaphor in the span → an earlier step's chart in the same row; else the conversation's subject
+//                set     wordsNameASet(span) → the board minus excludedCharts(WHOLE message) (exclusions stay whole-message)
+//                answer  the member's pick on UCT's own question (pickedRefs)
+//                only    the board has one chart
+//                unresolved — none of the above (S8 ii: such a step is never judged by T1)
+// checkSteps   T1 crossed plan · T2 a claimed target vs its quote's grounding · T3 an unmapped multi-chart plan
+//              → { ok, methods } | { ask, rule } | { card, rule } | { decline: 'step-target' } (instant paths)
+//
+// Nothing here writes, asks or runs anything: the caller decides what a verdict does (in PR2a: SHADOW only — `on` is
+// unreachable, S9; the verdicts are recorded for the shadow report). Never throws: a surprise is { card } under `on`, and is
+// only recorded under shadow (design §1.3 "a check that throws").
+
+import { chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet } from '../deixis'
+import { excludedCharts } from '../spatialCheck'
+import { CLAUSE_SEP } from '../compound'
+
+const ANAPHOR = /\b(?:it|its|that\s+(?:chart|one|ticker|stock|symbol|name)|them|those)\b/i
+const CHART_WORD = /\b(?:chart|charts|one|ones|cell|pane|left|right|top|bottom|upper|lower|middle|first|second|third|fourth|last)\b/i
+const slice = (message, span) => (span ? String(message || '').slice(span.start, span.end) : '')
+const ref = (kind, r, method, extra = {}) => ({ kind, ref: r, quote: null, method, ...extra })
+
+/**
+ * The charts ONE step's span points at.
+ * ctx: { message, live: [{ ref, label, symbol, position, group }], sel, subject, pickedRefs, before: Map<stepId, TargetRef[]> }
+ * → TargetRef[] (never empty: [{ method: 'unresolved', ref: null }] when nothing grounds it)
+ */
+export function groundSpan(span, ctx = {}) {
+  try {
+    const message = String(ctx.message || '')
+    const live = Array.isArray(ctx.live) ? ctx.live : []
+    const sel = ctx.sel || null
+    const text = span ? slice(message, span) : ''
+    if (!span) {                                       // a click entry: the click is what it is about
+      if (sel) return [ref('chart', sel, 'click')]
+      return [ref('chart', null, 'unresolved')]
+    }
+    const named = chartsNamedBy(changeWordsOf(text), live, sel)
+    if (named.size) return [...named].map(r => ref('chart', r, 'named'))
+    // a pronoun naming an EARLIER STEP of this request ("…add a chart for AMD and put RSI on it") is that step's chart — the words'
+    // own antecedent outranks the click; the click outranks the conversation's memory (S6)
+    const anaphor = ANAPHOR.test(text)
+    if (anaphor) {
+      const prior = [...(ctx.before?.entries?.() || [])].flatMap(([sid, ts]) => ts.filter(t => t.ref && t.method !== 'unresolved').map(t => ({ ...t, from: sid })))
+      if (prior.length) {
+        const last = prior[prior.length - 1]
+        return [ref('chart', last.ref, 'pronoun', { antecedent: { step: last.from } })]
+      }
+    }
+    if (sel && (pointsAtClick(text) || !CHART_WORD.test(text)) && !wordsNameASet(text)) return [ref('chart', sel, 'click')]
+    if (anaphor && ctx.subject && live.some(c => c.ref === ctx.subject)) return [ref('chart', ctx.subject, 'pronoun', { antecedent: { memory: 'subject' } })]
+    if (wordsNameASet(text)) {
+      const ex = (() => { try { return excludedCharts(message, live, sel, { subject: ctx.subject || null }) } catch { return new Set() } })()
+      const members = live.map(c => c.ref).filter(r => !ex.has(r))
+      return members.map(r => ref('chart', r, 'set', { set: { members, excluded: [...ex].filter(x => typeof x === 'string') } }))
+    }
+    if (Array.isArray(ctx.pickedRefs) && ctx.pickedRefs.length) return ctx.pickedRefs.map(r => ref('chart', String(r), 'answer'))
+    if (live.length === 1) return [ref('chart', live[0].ref, 'only')]
+    return [ref('chart', null, 'unresolved')]
+  } catch {
+    return [ref('chart', null, 'unresolved')]
+  }
+}
+
+/** The clause spans of a message (compound.js's own separator): offsets only. */
+export function segmentSpans(message) {
+  const s = String(message || '')
+  const parts = s.split(CLAUSE_SEP)
+  const out = []
+  for (let i = 0, pos = 0; i < parts.length; i++) {
+    const p = parts[i]
+    if (i % 2 === 0 && p.trim()) {
+      const lead = p.length - p.trimStart().length
+      out.push({ start: pos + lead, end: pos + p.trimEnd().length })
+    }
+    pos += p.length
+  }
+  return out
+}
+
+/**
+ * Derived steps (design M1-D7 source 5) for a plan with no step tags: each clause span read by the panel's own step reader
+ * (`read(text) → ops`) and each plan op given to the clause whose reading has the same action — the same target or args break a
+ * tie. An op no clause claims, or one two clauses claim alike, is UNMAPPED (never guessed). → { steps: [{ span, ops }], unmapped }
+ */
+export function deriveSteps(message, ops, read) {
+  const spans = segmentSpans(message)
+  const steps = spans.map(span => ({ span, ops: [], reads: (() => { try { return read ? read(slice(message, span)) || [] : [] } catch { return [] } })() }))
+  const unmapped = []
+  for (const op of ops || []) {
+    const by = (pred) => steps.filter(st => st.reads.some(r => r?.action === op?.action && pred(r)))
+    let hits = by(() => true)
+    if (hits.length > 1) hits = by(r => r.target && r.target === op.target).length ? by(r => r.target && r.target === op.target) : hits
+    if (hits.length > 1) { const j = JSON.stringify(op?.args ?? null); const h = by(r => JSON.stringify(r.args ?? null) === j); if (h.length) hits = h }
+    if (hits.length === 1) hits[0].ops.push(op)
+    else unmapped.push(op)
+  }
+  return { steps: steps.map(({ span, ops: o }) => ({ span, ops: o })), unmapped }
+}
+
+// (S4) args that hold a CHART-SCOPED id — an indicator instance, a drawing, an edits ref, a pane — are never re-aimed: a card
+const CHART_SCOPED_ARGS = ['instance', 'instanceId', 'drawing', 'drawingId', 'id', 'pane', 'paneId', 'edits', 'ref']
+const chartScoped = (op) => !!op && (/^[a-z]+:/i.test(String(op.target || '')) || CHART_SCOPED_ARGS.some(k => op.args && op.args[k] != null))
+const refsOf = (targets) => new Set((targets || []).filter(t => t.ref && t.method !== 'unresolved').map(t => t.ref))
+const unresolvedOnly = (targets) => !(targets || []).some(t => t.ref && t.method !== 'unresolved')
+
+/**
+ * T1–T3 over a plan split into steps.
+ *   steps      [{ id, span, spanSource, ops, claimed?: [{ quote: Span, ref }] }]   (claimed: PR2b's model items; T2)
+ *   ctx        groundSpan's ctx + { disposition: 'apply' | 'propose', instant: bool, labelOf(ref) }
+ *   writtenOf  (ops) → Set<chart ref> the ops write (useAgent's chartsWrittenOn)
+ *   recheck    (ops) → a T0 rail objection, or null — re-run on remapped ops before an ask is shown (S4)
+ * → { verdict: TargetCheck, grounded: Map<stepId, TargetRef[]>, hits: { T1, T2, T3 } }
+ */
+export function checkSteps(steps, ctx, { writtenOf, recheck = null, messageSegments = null } = {}) {
+  const grounded = new Map()
+  const hits = { T1: null, T2: null, T3: null }
+  try {
+    for (const st of steps || []) grounded.set(st.id, groundSpan(st.span, { ...ctx, before: new Map(grounded) }))
+    const instant = !!ctx.instant
+    const propose = ctx.disposition === 'propose'
+    const asCard = (rule, note) => ({ card: { note }, rule })
+    const decline = () => ({ decline: 'step-target' })
+    // ── T3: a plan writing ≥ 2 charts with an op the steps cannot place (shadow-only until PR2b, S5) ──
+    const allOps = (steps || []).flatMap(s => s.ops || [])
+    const written = writtenOf ? writtenOf(allOps) : new Set()
+    const segments = messageSegments ?? segmentSpans(ctx.message).length
+    const untagged = (steps || []).some(s => s.ops?.length && (s.spanSource === 'whole' || s.unmapped)) && segments >= 2
+    if (written.size >= 2 && untagged) hits.T3 = 'card'
+    // ── T1: every write on its own step's grounded charts; S8 (iii): every step unresolved → master's behaviour ──
+    const judged = (steps || []).filter(s => !unresolvedOnly(grounded.get(s.id)))
+    let crossed = false
+    let outside = false
+    const wrong = []                                     // [{ step, op, chart }]
+    if (judged.length) {
+      for (const s of judged) {
+        const mine = refsOf(grounded.get(s.id))
+        for (const op of s.ops || []) {
+          for (const c of writtenOf ? writtenOf([op]) : []) {
+            if (mine.has(c)) continue
+            const other = (steps || []).some(t => t.id !== s.id && refsOf(grounded.get(t.id)).has(c))
+            if (other) crossed = true; else outside = true              // S8 (i): outside every step → at least a card
+            wrong.push({ step: s.id, op, chart: c })
+          }
+        }
+      }
+    }
+    if (outside) hits.T1 = 'card'
+    else if (crossed) {
+      // the ONE assignment that satisfies T1: each crossed step grounds to exactly one chart, and its ops are re-aimed there (S4:
+      // only plain chart refs; a chart-scoped id → a card). Every T0 rail is re-run on the remapped ops; an objection → a card.
+      const single = judged.every(s => refsOf(grounded.get(s.id)).size === 1)
+      const plain = wrong.every(w => !chartScoped(w.op))
+      if (single && plain) {
+        const remap = (steps || []).flatMap(s => {
+          const g = [...refsOf(grounded.get(s.id))][0]
+          return (s.ops || []).map(op => (wrong.some(w => w.op === op) && g ? { ...op, target: g } : op))
+        })
+        const objection = recheck ? (() => { try { return recheck(remap) } catch { return 'failed' } })() : null
+        hits.T1 = objection ? 'card' : 'ask'
+        if (!objection) hits.remap = remap
+      } else hits.T1 = 'card'
+    }
+    // ── T2: a target the model CLAIMED must be what its quote grounds to (PR2b supplies `claimed`) ──
+    for (const s of steps || []) {
+      for (const cl of s.claimed || []) {
+        const g = refsOf(groundSpan(cl.quote, { ...ctx, before: new Map() }))
+        if (!g.size) hits.T2 = 'card'
+        else if (!g.has(cl.ref)) hits.T2 = hits.T2 === 'card' ? 'card' : 'ask'
+      }
+    }
+    const methods = Object.fromEntries([...grounded].map(([k, v]) => [k, v.map(t => t.method)]))
+    const label = (r) => (typeof ctx.labelOf === 'function' ? ctx.labelOf(r) : r) || 'a chart'
+    let verdict = { ok: true, methods }
+    const any = hits.T1 || hits.T2 || hits.T3
+    if (any && instant) verdict = decline()            // an instant path never asks: the message goes to the model as v1 sends it
+    else if (hits.T1 === 'card' || hits.T2 === 'card' || hits.T3 === 'card') {
+      verdict = asCard(hits.T1 === 'card' ? 'T1' : hits.T2 === 'card' ? 'T2' : 'T3', 'Each part of this plan names the chart it is for — check them before it runs.')
+    } else if (hits.T1 === 'ask' || hits.T2 === 'ask') {
+      const lines = (steps || []).map(s => {
+        const g = [...refsOf(grounded.get(s.id))]
+        return { ref: s.id, label: `“${slice(ctx.message, s.span)}” → ${g.map(label).join(', ') || 'no chart'}` }
+      })
+      const ask = { text: 'I read each part of your request as being about these charts:', choices: [{ ref: 'steps:apply', label: 'Apply as I read it', ops: hits.remap || [] }, { ref: 'steps:cancel', label: 'Cancel', ops: [] }], lines }
+      verdict = propose ? asCard(hits.T1 === 'ask' ? 'T1' : 'T2', lines.map(l => l.label).join(' · ')) : { ask, rule: hits.T1 === 'ask' ? 'T1' : 'T2' }
+    }
+    return { verdict, grounded, hits: { T1: hits.T1, T2: hits.T2, T3: hits.T3 } }
+  } catch {
+    return { verdict: { card: { note: 'I could not check which chart each part is for.' }, rule: 'T1' }, grounded, hits: { T1: 'error', T2: null, T3: null }, failed: true }
+  }
+}
