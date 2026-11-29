@@ -35,6 +35,18 @@ import stat
 import subprocess
 import sys
 import tarfile
+
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
+
+
+def heap_mb() -> int:
+    """(2026-11-29, sweep 46242698620: side B's vite build died at 3,825 MB of a 4,096 cap, exit 134) the candidate
+    build's Node heap cap: the REPO'S ONE cap (tools/build_heap.one_value, every Railway frontend build and the CI build
+    that measures it), never a number restated here. Read from the rig's own checkout."""
+    if _REPO not in sys.path:
+        sys.path.insert(0, _REPO)
+    from tools import build_heap
+    return int(build_heap.one_value())
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -210,7 +222,7 @@ def build_side(side: str, ref: str, sha: str, extra: str, out_root: str, tmp: st
     os.makedirs(dist)
     uid, gid = os.getuid(), os.getgid()
     cmd = ["docker", "run", "--rm", "--user", f"{uid}:{gid}", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-           "--pids-limit", "4096", "-e", "HOME=/tmp", "-e", "npm_config_cache=/tmp/.npm", "-e", "NODE_OPTIONS=--max-old-space-size=4096",
+           "--pids-limit", "4096", "-e", "HOME=/tmp", "-e", "npm_config_cache=/tmp/.npm", "-e", f"NODE_OPTIONS=--max-old-space-size={heap_mb()}",
            "--env-file", env_file, "-v", f"{os.path.join(src, 'app')}:/app", "-v", f"{dist}:/out", "-w", "/app", IMAGE,
            "sh", "-c", "npm ci --no-audit --no-fund && npx vite build --outDir /out --emptyOutDir --logLevel warn"]
     import secrets
