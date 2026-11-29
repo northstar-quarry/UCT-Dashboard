@@ -100,14 +100,16 @@ def _workers(q):
 def _variant(q):
     """Diagnosis (run 4): restart bars-api pinned to `cpus` (Linux affinity, every thread inherits it) and/or with
     PY_SWITCH_INTERVAL_MS=`switch`. Empty = the default (all CPUs, the code's 0.5 ms)."""
-    cpus, sw = q.get("cpus", ""), q.get("switch", "")
+    cpus, sw, mode = q.get("cpus", ""), q.get("switch", ""), q.get("mode", "")
+    if mode not in ("", "auto", "thread", "process"):
+        return 400, {"error": "mode auto|thread|process"}
     if cpus and not all(p.isdigit() for p in cpus.replace("-", ",").split(",")):
         return 400, {"error": "cpus like 0-1 or 0,2"}
     if sw and not sw.replace(".", "", 1).isdigit():
         return 400, {"error": "switch in ms"}
     with open(VARIANT, "w") as f:
-        f.write("cpus=%s;switch=%s" % (cpus, sw))
-    return 200, {"ok": True, "cpus": cpus, "switch": sw}
+        f.write("cpus=%s;switch=%s;mode=%s" % (cpus, sw, mode))
+    return 200, {"ok": True, "cpus": cpus, "switch": sw, "mode": mode}
 
 
 def _read_variant():
@@ -115,7 +117,7 @@ def _read_variant():
         kv = dict(x.split("=", 1) for x in open(VARIANT).read().strip().split(";") if "=" in x)
     except OSError:
         kv = {}
-    return kv.get("cpus", ""), kv.get("switch", "")
+    return kv.get("cpus", ""), kv.get("switch", ""), kv.get("mode", "")
 
 
 def _cpuset(spec):
@@ -129,9 +131,29 @@ def _cpuset(spec):
     return out
 
 
+def _thread_masks(pid):
+    """{cpu mask: thread count} over a process's threads (/proc/<pid>/task/*/status Cpus_allowed_list): with the pin
+    armed, the serving threads' one CPU vs the background set; a whole process on one CPU shows a single mask."""
+    masks = {}
+    try:
+        for tid in os.listdir("/proc/%d/task" % pid):
+            try:
+                with open("/proc/%d/task/%s/status" % (pid, tid)) as f:
+                    for ln in f:
+                        if ln.startswith("Cpus_allowed_list:"):
+                            m = ln.split(":", 1)[1].strip()
+                            masks[m] = masks.get(m, 0) + 1
+                            break
+            except OSError:
+                pass
+    except OSError:
+        pass
+    return masks
+
+
 def _proc_stats(pid):
     """utime+stime (s), threads, voluntary/nonvoluntary context switches, read bytes of one process."""
-    st = {}
+    st = {"masks": _thread_masks(pid)}
     try:
         with open("/proc/%d/stat" % pid) as f:
             parts = f.read().rsplit(")", 1)[1].split()
@@ -165,7 +187,7 @@ def _diag(q):
         pass
     out["ncpu"] = os.cpu_count()
     try:
-        out["affinity_n"] = len(os.sched_getaffinity(_JOBS.get("bars_pid") or 0))
+        out["affinity_n"] = len(os.sched_getaffinity(_JOBS.get("bars_pid") or 0))   # the MAIN thread only: see masks
     except (OSError, AttributeError):
         pass
     for name in ("memory.max", "memory.current", "cpu.max"):
@@ -186,7 +208,7 @@ def _diag(q):
         out["store_mount"] = {"mount": best[1], "fstype": best[2]}
     except (OSError, ValueError, IndexError):
         pass
-    out["variant"] = dict(zip(("cpus", "switch"), _read_variant()))
+    out["variant"] = dict(zip(("cpus", "switch", "mode"), _read_variant()))
     out["sqlite_settings"] = {"connection": "one per thread (bars_sqlite._conn, threading.local)",
                               "cache_size_kib": 8192, "mmap_size": 268435456, "busy_timeout_ms": 30000,
                               "sandbox_open": "file:...?mode=ro&immutable=1"}
@@ -384,6 +406,27 @@ CONTROL = {"/bench/health": _health, "/bench/local/start": _local_start, "/bench
            "/bench/stream/start": _stream_start, "/bench/stream/stop": _stream_stop}
 
 
+def _write_hotset():
+    """The boot warm-up reads DATA_DIR/.bars-hotset.json (the leader persists it in production every 5 min); the bench's
+    store holds synthetic tickers, so the default list (SPY, QQQ, ...) warms nothing here (run 7's smoke: first D top
+    250 ms). Write the store's own top tickers, ranked like the member model ranks them (universe D order)."""
+    import json as _json
+    uni = os.path.join(BENCH, "universe-local.json")
+    try:
+        if not os.path.exists(uni):
+            subprocess.run([sys.executable, os.path.join(HERE, "build_universe.py"), os.path.join(STORE_DIR, "bars.db")],
+                           check=True, cwd=BENCH, timeout=900)
+            os.replace(os.path.join(HERE, "universe.json"), uni)
+        tickers = [s for s, _ in _json.load(open(uni))["D"]][:300]
+        tmp = os.path.join(DATA, ".bars-hotset.json.tmp")
+        with open(tmp, "w") as f:
+            _json.dump({"saved_at": int(time.time()), "tickers": tickers}, f)
+        os.replace(tmp, os.path.join(DATA, ".bars-hotset.json"))
+        print("[bench] hot set written: %d tickers (top %s)" % (len(tickers), tickers[:3]), flush=True)
+    except Exception as e:  # noqa: BLE001
+        print("[bench] hot set not written: %s" % e, flush=True)
+
+
 def _tee(proc):
     """Pass bars-api's output through to this service's log, and stamp when its boot install ends (the drive's smoke
     starts after it; the window before it is measured apart)."""
@@ -510,8 +553,8 @@ def main():
     proc, cur = None, None
     while True:
         workers = (open(CTL).read().strip() or "1")
-        vcpus, vswitch = _read_variant()
-        want = "%s|%s|%s" % (workers, vcpus, vswitch)
+        vcpus, vswitch, vmode = _read_variant()
+        want = "%s|%s|%s|%s" % (workers, vcpus, vswitch, vmode)
         if want != cur or proc is None or proc.poll() is not None:
             if proc is not None and proc.poll() is None:
                 proc.send_signal(signal.SIGTERM)
@@ -544,8 +587,11 @@ def main():
                         "no_proxy": "127.0.0.1,localhost,::1"})
             os.makedirs(env["TMPDIR"], exist_ok=True)
             os.makedirs(env["BENCH_STACKS_DIR"], exist_ok=True)
+            _write_hotset()
             if vswitch:
                 env["PY_SWITCH_INTERVAL_MS"] = vswitch
+            if vmode:
+                env["BARS_API_PIN_MODE"] = vmode
             pin = _cpuset(vcpus) if vcpus else None
             SELF["stage"] = "bars-api workers=%s" % workers
             print("[bench] starting bars-api with BARS_API_WORKERS=%s on :%d (cpus=%s switch=%s)"

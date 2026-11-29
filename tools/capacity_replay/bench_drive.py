@@ -138,6 +138,10 @@ def _tail(m, d0, d1, ru0, ru1, wall, stacks):
     out["loadgen_cores"] = round(((ru1.ru_utime - ru0.ru_utime) + (ru1.ru_stime - ru0.ru_stime)) / wall, 2)
     out["loadgen_ncpu"] = os.cpu_count()
     try:
+        out["thread_masks"] = {k: v.get("masks") for k, v in ((d1 or {}).get("procs") or {}).items()}
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         out["busiest_frames"] = {pid: (v.get("innermost") or [])[:4] for pid, v in
                                  ((stacks or {}).get("stacks") or {}).items() if (v.get("threads") or 0) > 3}
     except Exception:  # noqa: BLE001
@@ -506,6 +510,37 @@ def worker_levels():
     return best
 
 
+#: Run 7: the thread-level split was 2-6x worse than process-level with 8-14 workers. A/B the pin MODES on the same
+#: cases (BARS_API_PIN_MODE): auto (followers process-level, leader thread-level), thread (every role), process (every
+#: role: run 6's semantics).
+PIN_MODE_CASES = ((8, 80), (14, 140), (14, 280))
+
+
+def pin_mode_ab():
+    rows = []
+    for mode in ("auto", "thread", "process"):
+        r = _ctl_safe("/bench/variant?cpus=&switch=&mode=%s" % mode)
+        if not r.get("ok"):
+            emit({"phase": "pin_mode", "mode": mode, "error": r})
+            continue
+        for n, m in PIN_MODE_CASES:
+            try:
+                set_workers(n)
+                time.sleep(5)
+                _wait_restarted(n)
+            except Exception as e:  # noqa: BLE001
+                emit({"phase": "pin_mode", "mode": mode, "workers": n, "error": str(e)})
+                continue
+            c = run_case(m, 16, 45, 15, "edge")
+            row = {"mode": mode, "workers": n, **{k: c.get(k) for k in _KEEP}}
+            rows.append(row)
+            emit({"phase": "pin_mode", **row})
+    _ctl_safe("/bench/variant?cpus=&switch=&mode=")
+    emit({"phase": "pin_mode_summary", "cols": ["mode", "workers", "members", "p50", "p99", "server_p99"],
+          "rows": [[r["mode"], r["workers"], r["members"], r.get("p50"), r.get("p99"), r.get("server_p99")]
+                   for r in rows]})
+
+
 def night_phase(best12):
     """The night-style job with 12 pinned workers, under a member load the 12 measured to carry (80% of the level's
     max at the bar; 300 when it had none): the container's memory peak is the number."""
@@ -546,6 +581,7 @@ def sweep():
     smoke()
     ramp_phase()
     best = worker_levels()
+    pin_mode_ab()
     night_phase(best.get(12))
     # the live-chart SSE phase
     set_workers(1)
