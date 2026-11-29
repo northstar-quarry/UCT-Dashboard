@@ -8,8 +8,9 @@ read a different history. The price-data unit's own rule says the same thing (`t
 D4: "a zero-volume bar with o = h = l = c = the previous close (the stock did not trade that day) is dropped") but
 applies it only to the Yahoo-sourced segment, through the offline ledger; these were in the vendor segment.
 
-THE RULE (D4's own test, `corrections_rules.is_filler`): a daily bar with volume 0 whose four prices are equal and equal
-the previous bar's close. Never the first bar (nothing to compare with) and never the NEWEST bar (a session that has
+THE RULE: a daily bar with volume 0 whose four prices are equal (no trade, no range). ⭐ (2026-11-29, measured live after
+the first version) NOT only at the previous close: D4's own test asks that too, and it left AACI with 4 such days
+(9.93 after a 9.92 close, a quoted price, not a trade) that TradingView draws no bar for either. Never the first bar (nothing to compare with) and never the NEWEST bar (a session that has
 not traded yet, or a forming bar seeded at the previous close, is the chart's present: it stays). Only `D`: stored
 W/M rows are left as they are (a filler moves no high or low of its week).
 
@@ -30,7 +31,7 @@ _log = logging.getLogger(__name__)
 ENV = "BARS_DROP_NO_TRADE_FILLERS"
 #: Added to every daily series' history_rev while the rule is on (a distinct step from the identity, rebuild and
 #: corrections epochs, so no sum of theirs can equal a sum with it).
-EPOCH = 1_000_000
+EPOCH = 2_000_000   # 2026-11-29: raised from 1_000_000 when the rule widened, so browsers replace their copies again
 
 
 def enabled() -> bool:
@@ -42,7 +43,7 @@ def _num(x):
 
 
 def is_filler(prev: dict, bar: dict) -> bool:
-    """D4: volume 0 and o = h = l = c = the previous bar's close."""
+    """Volume 0 and o = h = l = c (`prev` is read only so a bar the previous one cannot be compared with is kept)."""
     try:
         o, h, l, c = (_num(bar.get(k)) for k in ("o", "h", "l", "c"))
         pc = _num(prev.get("c"))
@@ -50,7 +51,7 @@ def is_filler(prev: dict, bar: dict) -> bool:
         if None in (o, h, l, c, pc) or v is None or _num(v) != 0:
             return False
         tol = 1e-9 * max(1.0, abs(c))
-        return abs(o - c) <= tol and abs(h - c) <= tol and abs(l - c) <= tol and abs(pc - c) <= tol
+        return abs(o - c) <= tol and abs(h - c) <= tol and abs(l - c) <= tol
     except Exception:  # noqa: BLE001 - a bar we cannot read is kept
         return False
 

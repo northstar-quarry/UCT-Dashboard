@@ -4028,7 +4028,7 @@
       "kind": "config",
       "status": "armed",
       "default": "1",
-      "note": "2026-11-29 (owner, after Q-FRED-DOTS100: Fred RS vs TradingView on 100 random stocks): a daily bar with volume 0 and open = high = low = close = the previous close (a day the stock did not trade; the price-data unit's D4 test, corrections_rules.is_filler) is dropped from served daily history, as TradingView draws no bar for it. AACI held 48 such days, CCII 36, NPAC 24; every bar-counting indicator read a different history. Never the first or the newest bar. D only. While on, every daily series' history_rev carries bars_fillers.EPOCH once, so each browser replaces its cached daily copies one time. Off under pytest unless a test turns it on (conftest.py). Rails: tests/test_bars_fillers.py."
+      "note": "2026-11-29 (owner, after Q-FRED-DOTS100: Fred RS vs TradingView on 100 random stocks): a daily bar with volume 0 and open = high = low = close (a day the stock did not trade; widened 2026-11-29 from the price-data unit's D4 test, which also asks for the previous close and left AACI with 4 quoted-price days TradingView omits too) is dropped from served daily history, as TradingView draws no bar for it. AACI held 48 such days, CCII 36, NPAC 24; every bar-counting indicator read a different history. Never the first or the newest bar. D only. While on, every daily series' history_rev carries bars_fillers.EPOCH once, so each browser replaces its cached daily copies one time. Off under pytest unless a test turns it on (conftest.py). Rails: tests/test_bars_fillers.py."
     },
     "RS_PACKED_READS": {
       "repo": "uct-dashboard",
