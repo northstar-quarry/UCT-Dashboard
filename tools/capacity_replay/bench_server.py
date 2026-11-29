@@ -421,6 +421,28 @@ def _stacks(q):
     return 200, {"pids": pids, "stacks": out}
 
 
+TEE = {"stdout_all": False}
+TEE_STDOUT_MAX_PER_S = 50
+LOGSTAT = {"lines": 0, "access": 0, "stdout_lines": 0, "stdout_s": 0.0}
+_budget = {"t": 0.0, "n": 0}
+
+
+def _stdout_budget(now) -> bool:
+    if int(now) != int(_budget["t"]):
+        _budget["t"], _budget["n"] = now, 0
+    _budget["n"] += 1
+    return _budget["n"] <= TEE_STDOUT_MAX_PER_S
+
+
+def _tee_ctl(q):
+    TEE["stdout_all"] = q.get("stdout", "0") == "1"
+    return 200, {"ok": True, **TEE}
+
+
+def _logstat(q):
+    return 200, {**LOGSTAT, **TEE, "t": time.time()}
+
+
 CONTROL = {"/bench/health": _health, "/bench/local/start": _local_start, "/bench/local/status": _local_status,
            "/bench/stacks": _stacks, "/bench/diag": _diag, "/bench/variant": _variant,
            "/bench/tee": _tee_ctl, "/bench/logstat": _logstat, "/bench/workers": _workers, "/bench/peaks": _peaks,
@@ -447,28 +469,6 @@ def _write_hotset():
         print("[bench] hot set written: %d tickers (top %s)" % (len(tickers), tickers[:3]), flush=True)
     except Exception as e:  # noqa: BLE001
         print("[bench] hot set not written: %s" % e, flush=True)
-
-
-TEE = {"stdout_all": False}
-TEE_STDOUT_MAX_PER_S = 50
-LOGSTAT = {"lines": 0, "access": 0, "stdout_lines": 0, "stdout_s": 0.0}
-_budget = {"t": 0.0, "n": 0}
-
-
-def _stdout_budget(now) -> bool:
-    if int(now) != int(_budget["t"]):
-        _budget["t"], _budget["n"] = now, 0
-    _budget["n"] += 1
-    return _budget["n"] <= TEE_STDOUT_MAX_PER_S
-
-
-def _tee_ctl(q):
-    TEE["stdout_all"] = q.get("stdout", "0") == "1"
-    return 200, {"ok": True, **TEE}
-
-
-def _logstat(q):
-    return 200, {**LOGSTAT, **TEE, "t": time.time()}
 
 
 def _tee(proc):
