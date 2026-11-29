@@ -20583,7 +20583,7 @@ function StockChartBody({
         // (owner, 2026-11-27) the date box went to a date this symbol has no bar at: say so, and which bars are shown.
         // (owner rule 2026-11-29) intraday: "oldest bars loaded", never "showing the earliest" (not provable: anchorEarliestNote)
         <div className={styles.replayBadge} role="status" data-view-date-note="">
-          {anchorEarliestNote({ tf: tfWatermarkLabel(resolvedTf), date: _mdy(anchorDate), first: _mdy(filteredBars[0].t), intraday: !!isIntraday })}
+          {anchorEarliestNote({ tf: tfWatermarkLabel(resolvedTf), date: _mdy(anchorDate), first: _mdy(filteredBars[0].t), intraday: false })}
         </div>
       ) : (
         // (review of #2947, M2) its history is still loading: the earliest bars HELD are not the earliest it has
