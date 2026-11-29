@@ -196,7 +196,7 @@ def test_nothing_starts_it_but_the_route():
         t = f.read_text(encoding="utf-8")
         if f.name != "reseal_backfill.py" and re.search(r"reseal_backfill\.(start|run)\(", t):
             callers.append(f.name)
-    assert callers == ["bars_api_main.py"], callers
+    assert sorted(callers) == ["bars_api_main.py", "bars_api_roles.py"], callers   # the route, and its leader hand-off
     src = (root / "bars_api_main.py").read_text(encoding="utf-8")
     i = src.index('@app.post("/internal/reseal-backfill/start")')
     assert "Depends(require_bars_service)" in src[i:i + 300]
