@@ -48,6 +48,17 @@ describe('dragStartFollow: a mouse pan follows the pointer from its first move',
     expect(f.writes).toEqual([[3 - 9, false], [3 - 18, false], [3 - 27, false]])
   })
 
+  it('a zoom during the drag (a new bar spacing) re-anchors at the view now and the last move, at the new spacing', () => {
+    press()
+    move(490)                                   // 3 - 90/10
+    // a wheel zoom: 20 px a bar (47 bars on 940 px), the library left the view at offset -2
+    f.ts.getVisibleLogicalRange = () => ({ from: 953, to: 999 })
+    f.ts.pos = -2
+    move(530)                                   // -2 - (530 - 490) / 20
+    move(570)                                   // -2 - (570 - 490) / 20
+    expect(f.writes).toEqual([[3 - 9, false], [-2 - 2, false], [-2 - 4, false]])
+  })
+
   it('moves under the library 5 px click distance move nothing; the first past it does', () => {
     press()
     move(402, 302)        // Manhattan 4
@@ -143,7 +154,7 @@ describe('StockChart wires it to every chart it creates and lets it go with the 
     const path = await import('node:path')
     const src = fs.readFileSync(path.resolve(__dirname, '../StockChart.jsx'), 'utf8')
     expect(src).toMatch(/import \{ attachDragStartFollow \} from '\.\/chart\/dragStartFollow'/)
-    const made = src.indexOf('chartRef.current = chart\n')
+    const made = src.search(/chartRef\.current = chart\r?\n/)   // (a Windows checkout ends lines in CRLF)
     const attach = src.indexOf('dragFollowOffRef.current = attachDragStartFollow(chart)')
     expect(made).toBeGreaterThan(0)
     expect(attach).toBeGreaterThan(made)
