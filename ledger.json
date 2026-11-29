@@ -17792,6 +17792,60 @@
     "TOMZ",
     "OPBK"
    ]
+  },
+  {
+   "id": "cloud/46272652572-1/COV-def-dd-typed",
+   "at": "2026-11-29T14:29:24+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CNXC",
+    "METC",
+    "CSR",
+    "LAC",
+    "DAKT",
+    "IAG",
+    "BDX",
+    "LEU",
+    "REGN"
+   ],
+   "reused": [
+    "CNXC",
+    "METC",
+    "CSR",
+    "LAC",
+    "DAKT",
+    "IAG",
+    "BDX",
+    "LEU",
+    "REGN"
+   ]
+  },
+  {
+   "id": "cloud/46272652572-1/COV-def-d30-typed",
+   "at": "2026-11-29T14:29:24+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TDS",
+    "OBT",
+    "BSVN",
+    "KRT",
+    "CLBR",
+    "ABVX",
+    "SM",
+    "TWI",
+    "PEBO"
+   ],
+   "reused": [
+    "TDS",
+    "OBT",
+    "BSVN",
+    "KRT",
+    "CLBR",
+    "ABVX",
+    "SM",
+    "TWI",
+    "PEBO"
+   ]
   }
  ]
 }
