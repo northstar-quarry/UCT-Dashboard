@@ -242,6 +242,74 @@ def options_field(block: dict, iv_doc: Optional[dict]) -> dict:
     return {**block, "state": "ok", "points": pts, "knownFrom": first["knownFrom"]}
 
 
+def _after_close_of(day: date) -> Optional[int]:
+    """The instant just after session ``day``'s close (unix seconds), or None when ``day`` is not a session: a value
+    published after a close is known from the NEXT session (``known_from``)."""
+    close = _session_close_utc(day)
+    return int(close.timestamp()) + 60 if close is not None else None
+
+
+def short_points_of(series: str, short_doc: Optional[dict]) -> list[dict]:
+    """⭐⭐ E106 Unit 4 -- FINRA short data (``short_data.get_stock``) as this route's points, point in time:
+    * ``short_interest`` / ``days_to_cover``: each report known from the session AFTER FINRA's estimated publication
+      (``short_data.publication_estimate``: after the close of the 7th business day after its settlement date); a report
+      whose publication cannot be estimated is dropped (never placed on a guessed bar); stale 30 days on;
+    * ``short_volume_ratio``: each day's figure known from the session after that day; stale 5 days on."""
+    from api.services import short_data
+    out = []
+    doc = short_doc or {}
+    if series in ("short_interest", "days_to_cover"):
+        rows = ((doc.get("interest") or {}).get("reports") or []) if (doc.get("interest") or {}).get("state") == "ok" else []
+        stale_days = 30
+        for r in rows:
+            pub = short_data.publication_estimate(r.get("settlement_date"))
+            if not pub:
+                continue
+            t = _after_close_of(date.fromisoformat(pub))
+            kf = known_from(t) if t is not None else None
+            if kf is None:
+                continue
+            v = _num(r.get(series))
+            out.append({"publicAt": t, "knownFrom": kf, "v": v, "periodEnd": str(r.get("settlement_date"))[:10],
+                        "method": "gap" if v is None else "direct",
+                        "staleFrom": None if v is None else (date.fromisoformat(kf) + timedelta(days=stale_days)).isoformat()})
+    else:
+        rows = ((doc.get("volume") or {}).get("days") or []) if (doc.get("volume") or {}).get("state") == "ok" else []
+        for r in rows:
+            try:
+                day = date.fromisoformat(str(r.get("date"))[:10])
+            except ValueError:
+                continue
+            t = _after_close_of(day)
+            kf = known_from(t) if t is not None else None
+            if kf is None:
+                continue
+            v = _num(r.get("short_volume_ratio"))
+            out.append({"publicAt": t, "knownFrom": kf, "v": v, "periodEnd": day.isoformat(),
+                        "method": "gap" if v is None else "direct",
+                        "staleFrom": None if v is None else (date.fromisoformat(kf) + timedelta(days=5)).isoformat()})
+    out.sort(key=lambda q: q["publicAt"])
+    return out
+
+
+def short_field(block: dict, short_doc: Optional[dict]) -> dict:
+    """One short-data field's block: ``ok`` from its first value, ``none`` (named) when FINRA's data is not held."""
+    pts = short_points_of(block["series"], short_doc)
+    first = next((p for p in pts if p["v"] is not None), None)
+    if first is None:
+        return {**block, "state": "none", "points": [], "knownFrom": None,
+                "why": "UCT holds no FINRA short data for this symbol yet"}
+    pts = pts[pts.index(first):]
+    return {**block, "state": "ok", "points": pts, "knownFrom": first["knownFrom"]}
+
+
+def _read_short(sym: str) -> Optional[dict]:
+    """FINRA short data for ``sym`` as UCT holds it (``short_data.get_stock``: never builds on this thread)."""
+    from api.services import short_data
+    d = short_data.get_stock(sym, wait_s=0)
+    return d if isinstance(d, dict) and d.get("status") == "ok" else None
+
+
 def _read_iv(sym: str) -> Optional[dict]:
     """The options log's history for ``sym`` (``research.iv_history``), or None when it cannot be read."""
     from api.services.research import iv_history
@@ -265,6 +333,10 @@ def build_fields(store: dict, catalog: Optional[dict] = None) -> dict:
         if spec.get("store") == "iv_history":
             # ⭐⭐ E106 Unit 3 -- the options log, not the filings store (``options_points_of``)
             out[key] = options_field(block, store.get("iv"))
+            continue
+        if spec.get("store") == "short_data":
+            # ⭐⭐ E106 Unit 4 -- FINRA short interest / short volume (``short_points_of``)
+            out[key] = short_field(block, store.get("short"))
             continue
         if company is None:
             out[key] = {**block, "state": "none", "points": [], "knownFrom": None}
@@ -304,6 +376,11 @@ def refresh(sym: str, now: Optional[float] = None) -> dict:
             except Exception:  # noqa: BLE001 -- the options fields say so by name
                 log.exception("pine_financial options log read failed for %s", sym)
                 store["iv"] = None
+            try:
+                store["short"] = _read_short(sym)        # ⭐⭐ E106 Unit 4
+            except Exception:  # noqa: BLE001 -- the short fields say so by name
+                log.exception("pine_financial short data read failed for %s", sym)
+                store["short"] = None
         except Exception as e:  # noqa: BLE001 - any store failure keeps the copy we have, by name
             log.warning("pine_financial refresh FAILED %s: %s", sym, type(e).__name__)
             if prev and prev.get("familyState") in ("ok", "none", "unavailable") and prev.get("fields"):

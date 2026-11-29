@@ -35,3 +35,41 @@ def test_build_fields_reads_the_options_log_beside_the_filings_and_a_missing_log
     assert f["UCT_ATM_IV:D"]["state"] == "ok"
     assert f["TOTAL_REVENUE:FQ"]["state"] == "none"                 # the filings' own answer, unchanged
     assert pf.build_fields({**store, "iv": None})["UCT_ATM_IV:D"]["state"] == "none"
+
+
+# ── ⭐⭐ E106 Unit 4: FINRA short interest, days to cover, short volume ratio ──────────────────────────────────────
+
+SHORT = {"interest": {"state": "ok", "reports": [
+             {"settlement_date": "2026-01-15", "short_interest": 1000, "days_to_cover": 2.5},
+             {"settlement_date": "2025-12-31", "short_interest": 900, "days_to_cover": None}]},
+         "volume": {"state": "ok", "days": [{"date": "2026-01-09", "short_volume_ratio": 41.2},
+                                            {"date": "2026-01-08", "short_volume_ratio": 39.0}]}}
+
+
+def _blk(series):
+    return {"id": "X", "period": "D", "series": series, "unit": "u"}
+
+
+def test_a_short_interest_report_is_known_from_the_session_after_finras_publication_never_its_settlement():
+    r = pf.short_field(_blk("short_interest"), SHORT)
+    # settlement 12-31 is published after the close of the 7th business day (01-12, New Year's Day skipped): 01-13;
+    # settlement 01-15 is published 01-27 (Martin Luther King Jr. Day skipped): 01-28
+    assert [(p["periodEnd"], p["knownFrom"], p["v"]) for p in r["points"]] == [
+        ("2025-12-31", "2026-01-13", 900.0), ("2026-01-15", "2026-01-28", 1000.0)]
+
+
+def test_days_to_cover_keeps_a_missing_figure_as_a_gap_and_starts_at_its_first_value():
+    r = pf.short_field(_blk("days_to_cover"), SHORT)
+    assert r["knownFrom"] == "2026-01-28" and [p["v"] for p in r["points"]] == [2.5]
+
+
+def test_a_days_short_volume_ratio_is_known_from_the_next_session():
+    r = pf.short_field(_blk("short_volume_ratio"), SHORT)
+    assert [(p["periodEnd"], p["knownFrom"]) for p in r["points"]] == [("2026-01-08", "2026-01-09"), ("2026-01-09", "2026-01-12")]
+
+
+def test_no_short_data_held_is_none_by_name():
+    for doc in (None, {"interest": {"state": "unavailable"}, "volume": {"state": "failed"}}):
+        for s in ("short_interest", "days_to_cover", "short_volume_ratio"):
+            r = pf.short_field(_blk(s), doc)
+            assert r["state"] == "none" and "FINRA" in r["why"]

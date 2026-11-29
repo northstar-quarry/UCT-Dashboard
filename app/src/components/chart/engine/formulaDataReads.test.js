@@ -24,7 +24,8 @@ const FILE = path.resolve(process.cwd(), 'src/components/chart/engine/ast/formul
 const FIN_WORDS = {
   TOTAL_REVENUE: 'revenue', EARNINGS_PER_SHARE_DILUTED: 'diluted earnings per share', TOTAL_EQUITY: "shareholders' equity",
   TOTAL_SHARES_OUTSTANDING: 'shares outstanding', FREE_CASH_FLOW: 'free cash flow',
-  UCT_ATM_IV: 'at-the-money implied volatility',
+  UCT_ATM_IV: 'at-the-money implied volatility', UCT_SHORT_INTEREST: 'short interest (shares)',
+  UCT_DAYS_TO_COVER: 'days to cover', UCT_SHORT_VOLUME_RATIO: 'short volume ratio (percent of the day\'s volume)',
 }
 const PERIOD_WORDS = { FQ: 'quarterly', TTM: 'trailing twelve months', D: 'daily' }
 const EVENT_WORDS = {

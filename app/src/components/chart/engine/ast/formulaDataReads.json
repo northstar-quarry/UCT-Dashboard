@@ -96,6 +96,19 @@
       ]
     },
     {
+      "ticker": "EV-FDC-D0",
+      "family": "financial",
+      "field": "UCT_DAYS_TO_COVER",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily days to cover (FINRA's short interest as UCT receives it, each report from the session after FINRA's publication (estimated: after the close of the 7th business day after its settlement date))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FED-Q0",
       "family": "financial",
       "field": "EARNINGS_PER_SHARE_DILUTED",
@@ -187,12 +200,38 @@
       ]
     },
     {
+      "ticker": "EV-FSI-D0",
+      "family": "financial",
+      "field": "UCT_SHORT_INTEREST",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily short interest (shares) (FINRA's short interest as UCT receives it, each report from the session after FINRA's publication (estimated: after the close of the 7th business day after its settlement date))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FSO-Q0",
       "family": "financial",
       "field": "TOTAL_SHARES_OUTSTANDING",
       "period": "FQ",
       "venue": "@event",
       "words": "the latest quarterly shares outstanding (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FSR-D0",
+      "family": "financial",
+      "field": "UCT_SHORT_VOLUME_RATIO",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily short volume ratio (percent of the day's volume) (FINRA's daily off-exchange short sale volume as a percent of the day's volume, from the session after its date, for the last 60 sessions)",
       "charts": [
         "D",
         "W",
