@@ -12504,9 +12504,6 @@ function StockChartBody({
         anchor: _ac?.anchorWidth > 0 && _ac.anchorDate ? `${_ac.anchorDate}|${_ac.anchorWidth}` : null }
       return () => { try { layerPaint(report) } catch { /* a proof never costs a paint */ } }
     })()
-    // THE ONE full-series write of this pass (writerCensus counts its call sites): the immediate path (`_applyData`) and a
-    // split hidden pass's queued series (below) both go through it. Returns whether the series now holds `data`.
-    const _writeSeries = (series, data) => { try { series.setData(data); return true } catch { return false } }
     if (_splitQ) {
       // the series after candles and volume, one per task; the report after the last (or at once on a show / unmount: see
       // `flush`). A cancel (a newer pass) drops what is left and reports nothing: the newer pass reports its own row.
@@ -12515,7 +12512,7 @@ function StockChartBody({
       const step = () => {
         timer = null
         const it = _splitQ.items.shift()
-        if (it) _writeSeries(it[0], it[1])   // (a series that went with a recreate throws: caught there)
+        if (it) _applyData(it[0], it[1], true)   // (a series that went with a recreate throws: caught there)
         if (_splitQ.items.length) timer = splitTask(step)
         else done()
       }
@@ -12524,7 +12521,7 @@ function StockChartBody({
         flush: () => {
           if (timer) timer()
           timer = null
-          while (_splitQ.items.length) { const it = _splitQ.items.shift(); _writeSeries(it[0], it[1]) }
+          while (_splitQ.items.length) { const it = _splitQ.items.shift(); _applyData(it[0], it[1], true) }
           done()
         },
         pending: () => _splitQ.items.length,
@@ -12541,13 +12538,15 @@ function StockChartBody({
       paintSymRef.current = `${sym}_${resolvedTf}`
     }
     // (returns whether the series now holds `data`: false when there was nothing to apply or setData threw)
-    const _applyData = (series, data) => {
+    // (`queued`: a split hidden pass's series applied now, in its own task: never queued again. Every series write of this
+    // pass goes through here, the one setData site the writer censuses count.)
+    const _applyData = (series, data, queued = false) => {
       if (!series || !data) return false
       // Nothing changed since the last paint — don't touch the series (see _noop).
       // A redundant setData here is what wiped the developing bar every tick in
       // extended hours; leaving the series as-is preserves the live-writer bar.
       if (_noop) return true
-      if (_splitQ && !_splitQ.closed && series !== candleSeriesRef.current && series !== volumeSeriesRef.current) {
+      if (!queued && _splitQ && !_splitQ.closed && series !== candleSeriesRef.current && series !== volumeSeriesRef.current) {
         _splitQ.items.push([series, data])
         return true
       }
@@ -12560,7 +12559,7 @@ function StockChartBody({
       if (_incr && data.length && !isWhitespacePoint(data[data.length - 1])) {
         try { series.update(data[data.length - 1]); return true } catch { /* fall through to full setData */ }
       }
-      return _writeSeries(series, data)
+      try { series.setData(data); return true } catch { return false }
     }
 
     let chart = chartRef.current
