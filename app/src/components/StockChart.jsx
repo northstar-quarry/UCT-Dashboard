@@ -104,6 +104,7 @@ import useMarketOpen from '../hooks/useMarketOpen'
 import { useIsPhone } from '../hooks/useBreakpoint'
 import { getExtSessionCached, anchorNoonSec } from '../utils/extSession'
 import useSessionExtBars from '../hooks/useSessionExtBars'
+import { attachDragStartFollow } from './chart/dragStartFollow'
 import EarningsMarkerPopover from './chart/EarningsMarkerPopover'
 import IpoFirstTradeTag from './chart/IpoFirstTradeTag'
 import { createEarningsBadgePrimitive } from './chart/earningsBadgePrimitive'
@@ -5808,6 +5809,7 @@ function StockChartBody({
     try { wmCtrlRef.current?.setOptions?.({ logoEnabled: wmLogoEnabled, logoImg: wmLogoRef.current, logoScale: watermarkBrandMark ? 1.35 : 1 }) } catch { /* noop */ }
   }, [wmLogoEnabled, watermarkBrandMark])
   const chartRef = useRef(null)
+  const dragFollowOffRef = useRef(null)   // the detach of chart/dragStartFollow.js for the chart in chartRef
   const candleSeriesRef = useRef(null)
   const volumeSeriesRef = useRef(null)
 
@@ -12661,6 +12663,8 @@ function StockChartBody({
         hoveredSeriesOnTop: false,
       }))
       chartRef.current = chart
+      // (2026-11-28) a mouse pan follows the pointer from its first move, not the library's third (chart/dragStartFollow.js)
+      try { dragFollowOffRef.current?.(); dragFollowOffRef.current = attachDragStartFollow(chart) } catch { dragFollowOffRef.current = null }
       // The library's layout <table> is not a data table (utils/chartLayoutTable.js).
       markChartLayoutPresentational(chart)
       if (plotWindowRef.current?.rw) { plotWindowRef.current.rw.applied = false; applyRenderWindow(chart, plotWindowRef.current.rw) }
@@ -19893,6 +19897,8 @@ function StockChartBody({
         // Safe unconditionally (zero calls when it holds nothing); no render follows.
         try { engineRef.current?.binder?.teardown?.() } catch { /* disposed */ }
         engineRef.current = null
+        try { dragFollowOffRef.current?.() } catch { /* gone */ }
+        dragFollowOffRef.current = null
         if (chartRef.current) {
           dropOwnDebugHandle()
           chartRef.current.remove()
