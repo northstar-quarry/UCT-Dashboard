@@ -343,7 +343,8 @@ FAMILIES: dict[str, Family] = {
         "error reports, the Q1 probe sink, the live trading room call request, and the "
         "two telemetry beacons): a few per page view at most. The beacons -- the speed "
         "report (/api/perf/beacon, one sendBeacon per page load plus the chart-switch counts when a "
-        "page is hidden or left, at most one per 5 minutes; no session read) and "
+        "page is hidden or left, at most one per 5 minutes; no session read, except that an edge-window shadow report "
+        "(kind ew) that has validated is asked whether a member sent it, through the 60 s member cache) and "
         "the desktop shell's event door (/api/desktop/event, session optional: launch "
         "and crash come before sign-in) -- each keep their OWN hourly quota per "
         "key (the speed report's starts again with the process: its keys live in memory only, so nothing "
@@ -577,6 +578,31 @@ _MEMBER_MAX = 20_000
 _member_cache: dict[str, tuple[float, str | None]] = {}
 
 
+# ── the bench account's budget (2026-11-28, owner-approved) ──────────────────
+#
+# The speed rig signs in as ONE synthetic bench member, and production's per-member market-data limit (1,200 a minute)
+# capped it at two browsers at once, so sweeps could not run side by side (no second account can be made: signup is
+# closed). An operator lists member ids in the environment variable EXEMPT_ENV (comma-separated); a listed member gets
+# EXEMPT_LIMITS[family] for those families instead of the family's limit. ⛔ Server-side only: the client can neither
+# name nor change the list (it is the deploy's environment, read here per request), an id it does not hold is no use
+# (the key is the member behind a VALID session), and with the variable unset or blank nothing changes for anyone.
+EXEMPT_ENV = "MARKET_DATA_RATE_EXEMPT_USER_IDS"
+EXEMPT_LIMITS: dict[str, str] = {"market-data": "10000/minute"}
+
+
+def _exempt_ids() -> frozenset:
+    raw = os.environ.get(EXEMPT_ENV, "") or ""
+    return frozenset(x.strip() for x in raw.split(",") if x.strip())
+
+
+def _exempt_member(key: str) -> bool:
+    """Is the principal `member:<id>` on the operator's list? False for an IP key and while the list is unset."""
+    if not key.startswith("member:"):
+        return False
+    ids = _exempt_ids()
+    return bool(ids) and key[len("member:"):] in ids
+
+
 def ip_label(ip: str) -> str:
     """A salted hash of the client IP -- the only form an IP takes here."""
     return "ip:" + hashlib.sha256(_SALT + (ip or "unknown").encode("utf-8")).hexdigest()[:16]
@@ -697,6 +723,8 @@ async def evaluate(scope, m: str):
             return None
         key = await principal_key(request)
         limit = FAMILIES[family].limit
+        if family in EXEMPT_LIMITS and _exempt_member(key):
+            limit = EXEMPT_LIMITS[family]
         item = _item(limit)
         ns = SCOPE_PREFIX + family
         if limiter.limiter.hit(item, ns, key):

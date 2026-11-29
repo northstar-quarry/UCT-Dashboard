@@ -82,7 +82,9 @@ def precheck(params: Any) -> Optional[str]:
                 int(p["saved_id"])
             except (TypeError, ValueError):
                 raise scan_spec.SpecError("a saved screen id is a number") from None
-            _order(p)                         # a bad or hidden order is refused before admission, spending nothing
+            # a bad or hidden order is refused before admission, spending nothing: _order validates it by the spec's own
+            # rules (F-16 and #3204's `sort.then` included) — the same check master's precheck ran on {sort, rank}
+            _order(p)
         else:
             t = p["text"]
             if not isinstance(t, str) or not t.strip():

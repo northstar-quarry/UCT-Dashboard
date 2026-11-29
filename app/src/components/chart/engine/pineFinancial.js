@@ -35,7 +35,11 @@ export const FINANCIAL_KEY = '@financial'
 /** A financial read's ticker: `EV-F<id code>-<period letter><gaps>` (served shape) or `EV-F<id code>-X<why>` (refused by
  *  name: `S` another symbol, `C` another currency, `A` an argument not written as a constant, `P` a period not written as
  *  one of TradingView's). TICKER_SHAPE-safe (9 characters). */
-export const FINANCIAL_TICKER = /^EV-F([A-Z]{2})-([QTYHD][01]|X[SCAP])$/
+export const FINANCIAL_TICKER = /^EV-F([A-Z]{2})-([QTYHD][01]|X[SCAP]|[QT]B[14])$/
+/** ⭐⭐ E106 (2026-11-29) — THE LAG FORM, a FORMULA's read only (Pine never writes it: `request.financial` has no such
+ *  argument): `EV-F<code>-<Q|T>B<k>` is the figure for the period k quarters before the latest one known on each bar
+ *  (`B1` the previous quarter, `B4` the same quarter a year earlier), point in time (`lagFinancialField`). */
+const LAG_FORM = /^[QT]B([14])$/
 /** The id codes of an id UCT does not know, and of an id not written as a constant string. */
 const UNKNOWN_ID = 'ZZ'
 const UNREAD_ID = 'XX'
@@ -46,6 +50,9 @@ const FIN = (CATALOG && CATALOG.families && CATALOG.families.financial) || {}
 const own = (o) => Object.entries(o || {}).filter(([k, v]) => !k.startsWith('_') && v && typeof v === 'object')
 /** id -> {code, unit, periods: {FQ: series}} (served) or {code, why} (refused by name). One authority: the catalog. */
 const SERVED = Object.freeze(Object.fromEntries(own(FIN.fields)))
+/** ⭐⭐ E106 Unit 3 — the ids a PINE script may name: a `formulaOnly` field (UCT's own options log) is read by a formula's
+ *  data vocabulary only, never by `request.financial` (TradingView has no such id). */
+const PINE_SERVED = Object.freeze(Object.fromEntries(own(FIN.fields).filter(([, s]) => !s.formulaOnly)))
 const REFUSED = Object.freeze(Object.fromEntries(own(FIN.fieldsRefused)))
 const ID_BY_CODE = Object.freeze(Object.fromEntries([...own(FIN.fields), ...own(FIN.fieldsRefused)].map(([id, s]) => [s.code, id])))
 const PERIODS = Object.freeze(Object.fromEntries(own(FIN.periods)))
@@ -54,7 +61,7 @@ const ARGS = Object.freeze(['symbol', 'financial_id', 'period', 'gaps', 'ignore_
 
 /** What UCT serves, in the member's words: `TOTAL_REVENUE` (`FQ`, `TTM`), … */
 export function financialServedList() {
-  return Object.entries(SERVED).map(([id, s]) => `\`${id}\` (${Object.keys(s.periods || {}).map((p) => `\`${p}\``).join(', ')})`)
+  return Object.entries(PINE_SERVED).map(([id, s]) => `\`${id}\` (${Object.keys(s.periods || {}).map((p) => `\`${p}\``).join(', ')})`)
     .join(', ')
 }
 
@@ -97,7 +104,7 @@ export function financialCallParts(node) {
   const [symbol, idNode, periodNode, gapsNode, , currencyNode] = slots
   const id = constString(idNode)
   let code = UNREAD_ID
-  if (id !== null) code = (SERVED[id] || REFUSED[id]) ? (SERVED[id] || REFUSED[id]).code : UNKNOWN_ID
+  if (id !== null) code = (PINE_SERVED[id] || REFUSED[id]) ? (PINE_SERVED[id] || REFUSED[id]).code : UNKNOWN_ID
   const periodName = constString(periodNode)
   const period = periodName !== null && PERIODS[periodName] ? PERIODS[periodName].letter : null
   const gaps = gapsOf(gapsNode)
@@ -152,6 +159,8 @@ export function financialReadOf(ticker) {
   const code = m[1]
   const id = ID_BY_CODE[code] || null
   if (!id && code !== UNKNOWN_ID && code !== UNREAD_ID) return null
+  const lagM = LAG_FORM.exec(m[2])
+  const lag = lagM ? Number(lagM[1]) : null
   const shaped = !m[2].startsWith('X')
   const period = shaped ? PERIOD_BY_LETTER[m[2][0]] || null : null
   if (shaped && !period) return null
@@ -168,7 +177,7 @@ export function financialReadOf(ticker) {
   }
   return { code: `F${code}`, family: 'financial', field: id, period, series, unit: served ? served.unit || null : null,
     value: null, float32: false, gaps: shaped ? m[2][1] === '1' : null, lookahead: null, why: shaped ? null : m[2][1],
-    refused, periodRefused: !!(refused && served && period && !series) }
+    refused, periodRefused: !!(refused && served && period && !series), lag }
 }
 export const isFinancialTicker = (ticker) => financialReadOf(ticker) !== null
 
@@ -300,6 +309,45 @@ function firstWhere(n, pick) {
  * derivable from the newest filing"), or when its session close is on or after the figure's `staleFrom`. `unknown`
  * says why the newest unknown bar is unknown (`before` / `gap` / `stale`) and its day, for the member's sentence.
  */
+const DAY_MS = 86400000
+const MATCH_DAYS = 20                 // fiscal periods end on varying days (52/53-week years): a period within 20 days is it
+const dayNum = (iso) => Date.parse(`${String(iso).slice(0, 10)}T00:00:00Z`) / DAY_MS
+function monthsBefore(iso, months) {
+  const d = new Date(`${String(iso).slice(0, 10)}T00:00:00Z`)
+  const day = d.getUTCDate()
+  d.setUTCDate(1)
+  d.setUTCMonth(d.getUTCMonth() - months)
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()
+  d.setUTCDate(Math.min(day, last))
+  return d.toISOString().slice(0, 10)
+}
+
+/**
+ * ⭐⭐ E106 — the LAG FORM's points (`EV-F<code>-<Q|T>B<k>`): each point of the field, in publication order, carries the
+ * figure for the fiscal period `3k` months before ITS OWN period, as UCT held it AT THAT POINT'S publication (the newest
+ * point published no later, whose period ends within `MATCH_DAYS` of that date). Matched by PERIOD END, never by counting
+ * points: an amended filing is one more point for the same period and must not shift "four quarters back". A period UCT
+ * did not hold is a gap. The result is placed by `placeFinancial` exactly like the field itself.
+ */
+export function lagFinancialField(field, lag) {
+  const pts = (field && Array.isArray(field.points) ? field.points : [])
+    .filter((p) => p && typeof p.periodEnd === 'string' && ISO.test(p.periodEnd))
+  const out = pts.map((p) => {
+    const target = dayNum(monthsBefore(p.periodEnd, 3 * lag))
+    let best = null
+    for (const q of pts) {
+      if (!(typeof q.v === 'number' && Number.isFinite(q.v))) continue
+      if (!(q.publicAt <= p.publicAt)) continue
+      if (Math.abs(dayNum(q.periodEnd) - target) > MATCH_DAYS) continue
+      if (!best || q.publicAt >= best.publicAt) best = q
+    }
+    const v = best ? best.v : null
+    return { ...p, v, method: v === null ? 'gap' : p.method, staleFrom: v === null ? null : p.staleFrom,
+      lagPeriodEnd: best ? best.periodEnd : null }
+  })
+  return { ...field, points: out }
+}
+
 export function placeFinancial(gaps, field, bars, tfCode) {
   const sessions = financialBarSessions(bars, tfCode)
   if (!sessions) return { why: 'a chart bar\'s date cannot be read' }

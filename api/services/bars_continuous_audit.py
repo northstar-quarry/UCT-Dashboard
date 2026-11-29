@@ -7,6 +7,7 @@ Runs on a single background thread. Three rolling cadences:
 
 Each pass runs validation + reconciliation + self-heal in sequence.
 """
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import threading
 import time
 import logging
@@ -23,7 +24,7 @@ def start():
     if _running.is_set():
         return
     _running.set()
-    _thread = threading.Thread(target=_loop, daemon=True, name="bars-continuous-audit")
+    _thread = threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="bars-continuous-audit")
     _thread.start()
     # TERM-013 — the push-rail drop-counter reader rides this boot call (lane A touches
     # api/main.py only at TERM-014) on its OWN thread, so an hour-long sweep in `_loop`

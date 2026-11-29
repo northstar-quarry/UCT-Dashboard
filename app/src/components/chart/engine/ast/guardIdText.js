@@ -39,6 +39,9 @@ export const GUARD_NAMESPACES = Object.freeze([
   // STRATEGY GATE (2026-11-26): `door:not-installed` / `door:threw:...`, the walls of the census predicate, now in
   // the product (`builder/authoring/strategyGate.js`); never a member's sentence, stripped like every other id
   'door',
+  // SCRIPT LANE (2026-11-29): `script:syntax` / `script:runtime` / `script:deadline` / `script:sandbox-unavailable` ...,
+  // a JavaScript indicator's sandbox refusal (`scriptColumns.js`, `jsLane/jsSandbox.js`), stripped like every other id
+  'script',
 ])
 
 const GUARD_NS_ALT = GUARD_NAMESPACES.join('|')

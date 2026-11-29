@@ -56,10 +56,12 @@ def learned(p):
 
 def test_the_doors_question_its_answer_and_the_memory_are_each_recorded_by_id(store, conv, account, clean_env, model):
     mem = memory_of(account)
+    # (was: "Add a 50 day moving average" asked average_kind) ⭐⭐ OWNER RULING 2026-11-29: that question has a standard
+    # and is never asked; the door's question is recorded where it still asks one (an acronym naming two indicators)
     model([])
-    r = conv.converse("Add a 50 day moving average", user_id="u1", view=empty_view(0), chart=CHART, memory=mem)
+    r = conv.converse("Add ADL", user_id="u1", view=empty_view(0), chart=CHART, memory=mem)
     assert r["disposition"] == "clarify"
-    assert learned(last_turn()) == {"asked": "average_kind"}
+    assert learned(last_turn()) == {"asked": "acronym_adl"}
 
     model([emits(ema(50))])
     r = conv.converse("Exponential (EMA)", user_id="u1", view=empty_view(0), chart=CHART,

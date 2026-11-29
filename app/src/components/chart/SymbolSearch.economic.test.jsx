@@ -126,8 +126,10 @@ describe('entitled + enabled (catalogue 200)', () => {
     await waitFor(() => expect(within(dialog).getAllByTestId('econ-glyph').length).toBe(1))
     fireEvent.keyDown(input, { key: 'ArrowDown' })
     fireEvent.keyDown(input, { key: 'ArrowUp' })
-    // row 0 is the econ row (exact synonym leads); Enter with keyboard selection on row>0 only,
-    // so step down to the stock row and back is a no-op: pick row 1 explicitly
+    // (review of #3159) row 0 is the typed text's own row ("Go to CPI": what Enter opens with no arrow), then the answer
+    // in its order: the econ row (exact synonym leads it), then the stock row. Enter honours a keyboard selection on
+    // row>0 only: step to the stock row (row 2) explicitly
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
     fireEvent.keyDown(input, { key: 'ArrowDown' })
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(onSymbolChange).toHaveBeenCalledWith('CPIX')

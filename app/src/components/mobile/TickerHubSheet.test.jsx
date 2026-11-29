@@ -121,25 +121,25 @@ test('Ask AI action navigates to the same route with ?section=ai, never a second
   expect(navigateMock).toHaveBeenCalledWith('/research/AAPL?section=ai')
 })
 
-test('Compare action reveals the "+ Compare" symbol picker', () => {
+test('Compare action reveals the "+ Compare" symbol picker', async () => {
   render(<Harness />)
   fireEvent.click(screen.getByText('open AAPL'))
   fireEvent.click(screen.getByText('Compare'))
-  expect(screen.getByRole('button', { name: '+ Compare' })).toBeInTheDocument()
+  expect((await screen.findByRole('button', { name: '+ Compare' }))).toBeInTheDocument()
 })
 
-test('the Compare picker receives the real current sym, not null (Identity Normalization Hardening V1)', () => {
+test('the Compare picker receives the real current sym, not null (Identity Normalization Hardening V1)', async () => {
   render(<Harness />)
   fireEvent.click(screen.getByText('open AAPL'))
   fireEvent.click(screen.getByText('Compare'))
-  expect(screen.getByRole('button', { name: '+ Compare' })).toHaveAttribute('data-sym', 'AAPL')
+  expect((await screen.findByRole('button', { name: '+ Compare' }))).toHaveAttribute('data-sym', 'AAPL')
 })
 
-test('picking a comparator navigates to the exact canonical compare route (uppercased) and closes the sheet', () => {
+test('picking a comparator navigates to the exact canonical compare route (uppercased) and closes the sheet', async () => {
   render(<Harness />)
   fireEvent.click(screen.getByText('open AAPL'))
   fireEvent.click(screen.getByText('Compare'))
-  fireEvent.click(screen.getByRole('button', { name: '+ Compare' }))
+  fireEvent.click((await screen.findByRole('button', { name: '+ Compare' })))
   expect(navigateMock).toHaveBeenCalledWith('/research/AAPL/compare/MSFT')
   // Sheet closes after navigating — same go() helper Research/Ask AI use.
   expect(screen.queryByText('AAPL')).toBeNull()

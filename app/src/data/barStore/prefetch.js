@@ -65,7 +65,8 @@ import { bucketOf } from './reducer'
 import { DAILY_POLL_MS } from './network'
 import { legacyBars } from './adapter'
 import { fullBarsFor, firstPaintBarsFor } from '../../utils/barsBackfill'
-import { PREFETCH_WINDOWS, prefetchTargetBars } from '../../utils/historyPrepend'
+import { PREFETCH_WINDOWS, HISTORY_WINDOW_BARS, prefetchTargetBars } from '../../utils/historyPrepend'
+import { pageViewNeed } from '../../components/chart/paintLog'
 import { viewShowExtended } from '../../utils/viewSession'
 import { isNativeTf, fetchTf } from '../../components/chart/timeframes'
 import { isCacheCurrentForView, expectedBarsBehind, isHolidayISO, sessionCloseMinuteOfUnix } from '../../utils/marketSession'
@@ -110,7 +111,7 @@ export const HANDOFF_PAINTS = Object.freeze([STATUS.CONTEXT, STATUS.CURRENT, STA
 export const LINKED_TYPED_MAX = 3
 /** (2026-11-28, zero-network plan 1.4) How many of the typed text's likeliest completions are warmed at once
  *  (warmTypedCandidates). The top one also takes the typed slot (warmTypedSymbol: linked charts, the hidden pane). */
-export const CANDIDATE_POOL_K = 3
+export const CANDIDATE_POOL_K = 2   // (2026-11-28, the lead's budget: at most two symbols in flight; SymbolSearch tells two)
 /** `until` for an ensure that must ask the server whatever the held status says (no status satisfies it). */
 const ASK_AGAIN = Object.freeze([])
 /** ⚰️ (2026-11-25) How long the handoff USED to wait for the tail of a copy behind the clock before it painted the copy as
@@ -206,6 +207,8 @@ export const INTENT_HYDRATE_RACE_MS = 60
  *  `deep`). Past the chart's own DEEP_ARM_MS (250) and its first window, so the visible chart's
  *  deep history always goes first. */
 export const NEIGHBOR_DEEP_MS = 500
+/** The most server windows the hold asks per row ahead, deepening it to the page's widest view (pageViewNeed). */
+export const NEIGHBOR_DEEP_MAX_WINDOWS = 6
 /** D/W/M: how long a list selection must rest before the hold fetches the next rows' deep sealed
  *  history (createNeighborHold `deepenDates`). The visible daily chart joins its own history before
  *  it paints (~100 ms after the key when nothing was primed), so this follows it; a held key (rows
@@ -2068,7 +2071,13 @@ export function createPrefetch(o = {}) {
     }
     async function deepen(keys, gen) {
       for (const k of keys) {
-        for (let i = 0; i < PREFETCH_WINDOWS; i++) {
+        // ⭐ (2026-11-28, the zoomed-out tc flip profile: the rows ahead held 1,635-4,201 rows under an 8,799-bar view, and the
+        // flip refused 'view-short') AS DEEP AS THE PAGE'S WIDEST VIEW: the chart's own prefetch target, or the rows that
+        // view draws (paintLog pageViewNeed) when it is wider, in at most NEIGHBOR_DEEP_MAX_WINDOWS server windows
+        const need = pageViewNeed(parseKey(k)?.tf)
+        const d0 = S().peek(k)?.depth || 0
+        const windows = Math.min(NEIGHBOR_DEEP_MAX_WINDOWS, Math.max(PREFETCH_WINDOWS, Math.ceil(Math.max(0, need - d0) / HISTORY_WINDOW_BARS)))
+        for (let i = 0; i < windows; i++) {
           if (gen !== deepGen || !held.has(k)) return
           let s = S().peek(k)
           // A window prepends to a SERVER answer (the urgent warm's), never to a local copy alone.
@@ -2089,7 +2098,7 @@ export function createPrefetch(o = {}) {
             await Promise.resolve().then(() => S().lakeSeed?.(k)).catch(() => false)
             break
           }
-          if (!s?.restSeen || !s.bars?.length || s.status === STATUS.UNAVAILABLE || s.depth >= prefetchTargetBars(lakeCarries, parseKey(k)?.tf)) break
+          if (!s?.restSeen || !s.bars?.length || s.status === STATUS.UNAVAILABLE || s.depth >= Math.max(prefetchTargetBars(lakeCarries, parseKey(k)?.tf), need)) break
           // ⭐ Where the lake carries it, the WHOLE depth in one load (store.lakeSeed), so the flip paints
           // the row as deep as the chart will ever hold it (2026-11-17: two windows left it at ~13,000 of
           // 20,000, and the chart's own deepening then showed in view). Server windows otherwise.

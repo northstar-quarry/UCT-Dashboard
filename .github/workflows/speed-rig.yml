@@ -7,7 +7,7 @@
 #                               ledger.py (the shared never-reuse ticker ledger, refs/speed-rig/ledger), lane.py (one
 #                               job's passes + the scrub), grade.py (the PC grader's rules + per-board p50/p100)
 #
-# CLOUD NUMBERS ARE NOT PC NUMBERS: another CPU (8-core Linux VM, software GL), GitHub's datacenter network, another
+# CLOUD NUMBERS ARE NOT PC NUMBERS: another CPU (a standard 4-core Linux VM since 2026-11-29, RIG_RUNNER below; 8-core before; software GL), GitHub's datacenter network, another
 # Cloudflare colo. Every result is labelled with its runner, CPU, Chrome build and colo (the cf-ray suffix). The PC rig
 # stays the reference for what the owner FEELS; this rig is breadth, parallelism and regression detection.
 #
@@ -105,6 +105,20 @@ on:
         description: "A/B: ABBA repetitions per pass (each repetition is 4 runs: A B B A, then B A A B)"
         required: false
         default: '1'
+      source_maps:
+        description: "A/B only (build_ref set): 1 = keep each candidate build's source maps as the speed-rig-maps artifact (maps-A.tar, maps-B.tar; never served), to read a CPU profile by name"
+        required: false
+        type: choice
+        options: ['0', '1']
+        default: '0'
+      lane:
+        description: "the queue this sweep waits in (2026-11-28): sweeps of DIFFERENT lanes run side by side, one lane runs one sweep at a time; default main (one queue, as before). Sweeps in parallel share production's load and, on one account, its rate limit (see account)"
+        required: false
+        default: 'main'
+      account:
+        description: "the first bench account this sweep signs in as: 1 = BENCH_EMAIL, 2 = BENCH_EMAIL_2 ... (its lanes use accounts account..account+accounts-1); a sweep refuses when a secret it needs is not set. Two sweeps at once on ONE account share its rate limit: keep their max_parallel summed at 2 or less"
+        required: false
+        default: '1'
       build_env:
         description: "B side only: VITE_* flags laid over production's (KEY=VAL,KEY=VAL; values 0, 1, empty or a short word; no TOKEN/KEY/SECRET/PASSWORD names)"
         required: false
@@ -114,10 +128,12 @@ on:
       - 'scripts/proofs/speed-rig/**'
       - '.github/workflows/speed-rig.yml'
 
-# A pull request's superseded dry runs are cancelled; sweeps QUEUE (two sweeps planning at once would still never share
-# a ticker, the ledger is compare-and-swap, but two sweeps at once would double the load on production).
+# A pull request's superseded dry runs are cancelled; sweeps QUEUE per LANE (2026-11-28, the `lane` input): one lane runs
+# one sweep at a time and holds one pending, different lanes run side by side. Two sweeps at once never share a ticker:
+# each plan claims its tickers by a compare-and-swap commit on refs/speed-rig/ledger (ledger.update: a writer that lost
+# the race re-reads and allocates again from what the winner left), and both double production's load.
 concurrency:
-  group: speed-rig-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'sweep' }}
+  group: speed-rig-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('sweep-{0}', inputs.lane || 'main') }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -132,6 +148,11 @@ env:
   NODE_VERSION: '24'
 
 jobs:
+  # ⛔ (2026-11-29, dated A/B 46223353998: both passes refused 'expected Ubuntu 24.04, got 26.04') THE RIG'S MACHINE IS ITS
+  # OWN VARIABLE, RIG_RUNNER, NEVER FAST_RUNNER. FAST_RUNNER is the account's test-speed knob: when its budget moved it
+  # from the 8-core pool to ubuntu-latest (26.04), every rig job followed and the image pin (rightly) refused. Unset,
+  # RIG_RUNNER is ubuntu-24.04, a standard 4-core runner: numbers from before this change (8-core) are not comparable to
+  # numbers after it; A and B of one run still are. RIG_RUNNER must name a 24.04 image (the pin step below).
   # A candidate front end, built BEFORE the plan takes tickers (a build that fails spends none). No secret reaches this
   # job: it runs the candidate's own install scripts and build, so it holds nothing but a read-only token.
   # Both sides, BEFORE the plan takes tickers (a build that fails spends none). No secret reaches this job, and the
@@ -139,7 +160,7 @@ jobs:
   build:
     name: build the candidate front ends
     if: github.event_name == 'workflow_dispatch' && inputs.build_ref != ''
-    runs-on: ${{ vars.FAST_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RIG_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 40
     permissions:
       contents: read
@@ -152,8 +173,18 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
           sparse-checkout-cone-mode: false
+          # (2026-11-29) + the repo's one frontend heap cap (tools/build_heap.py and the files it reads): build_candidate.py
+          # derives the candidate build's cap from it
           sparse-checkout: |
             scripts/proofs/speed-rig/
+            tools/build_heap.py
+            tools/__init__.py
+            Dockerfile.web
+            services/pine_runtime/Dockerfile
+            nixpacks.toml
+            railway.json
+            railway.econ.json
+            .github/workflows/notebook-bytes.yml
       - name: Build A and B inside the pinned node container
         id: build
         # the refs and build_env are read by the script from the event payload, never through an env: block
@@ -164,6 +195,13 @@ jobs:
           path: ${{ runner.temp }}/speed-rig-dist/dist-*.tar
           if-no-files-found: error
           retention-days: 1
+      - uses: actions/upload-artifact@v4
+        if: inputs.source_maps == '1'
+        with:
+          name: speed-rig-maps
+          path: ${{ runner.temp }}/speed-rig-dist/maps-*.tar
+          if-no-files-found: warn
+          retention-days: 3
 
   plan:
     name: plan the sweep
@@ -193,9 +231,11 @@ jobs:
       - name: Self-checks (the planner, the ledger and the grader can each fail)
         run: |
           python scripts/proofs/speed-rig/plan.py --self-check
+          python scripts/proofs/speed-rig/whoami.py --self-check
           python scripts/proofs/speed-rig/grade.py --self-check
           python scripts/proofs/speed-rig/lane.py --self-check
           node scripts/proofs/speed-rig/rig_dates.mjs --self-check
+          node scripts/proofs/speed-rig/paint_read_check.mjs --self-check
           python scripts/proofs/speed-rig/vite_env.py --self-check
           python scripts/proofs/speed-rig/build_candidate.py --self-check
       - name: Plan (and record the tickers in the shared ledger)
@@ -207,6 +247,7 @@ jobs:
           MAX_PARALLEL: ${{ inputs.max_parallel || '8' }}
           ISOLATION: ${{ inputs.isolation || 'browser' }}
           ACCOUNTS: ${{ inputs.accounts || '1' }}
+          ACCOUNT: ${{ inputs.account || '1' }}
           BUILD_REF: ${{ inputs.build_ref || '' }}
           BASE_REF: ${{ inputs.base_ref || '' }}
           CPU_PROFILE: ${{ inputs.cpu_profile || '' }}
@@ -227,6 +268,8 @@ jobs:
             [ "$HAVE_BENCH" = "true" ] || extra=(--dry)
           fi
           [ -n "$CPU_PROFILE" ] && extra+=(--cpu-profile "$CPU_PROFILE")
+          [[ "${ACCOUNT:-1}" =~ ^[1-9]$ ]] || { echo "::error::account: 1 to 9 (BENCH_EMAIL, BENCH_EMAIL_2 ...)"; exit 1; }
+          extra+=(--account-base "${ACCOUNT:-1}")
           extra+=(--pool "${POOL:-all}")
           python scripts/proofs/speed-rig/plan.py --sweep-id "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --out "$RUNNER_TEMP/plan" \
             --select "$PASSES" --isolate "$ISOLATION" --accounts "$ACCOUNTS" --max-parallel "$MAX_PARALLEL" "${extra[@]}"
@@ -240,7 +283,7 @@ jobs:
     name: pass ${{ matrix.title }}
     needs: [plan, build]
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.plan.result == 'success' }}
-    runs-on: ${{ vars.FAST_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RIG_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 120   # one pass ~3 min; an account lane runs its passes one after another
     strategy:
       fail-fast: false
@@ -304,11 +347,19 @@ jobs:
         env:
           BENCH_EMAIL: ${{ matrix.slot == 1 && secrets.BENCH_EMAIL || secrets[format('BENCH_EMAIL_{0}', matrix.slot)] }}
           BENCH_PASSWORD: ${{ matrix.slot == 1 && secrets.BENCH_PASSWORD || secrets[format('BENCH_PASSWORD_{0}', matrix.slot)] }}
-          SPEED_RIG_RUNNER: ${{ vars.FAST_RUNNER || 'ubuntu-24.04' }}
+          SLOT: ${{ matrix.slot }}
+          EVENT: ${{ github.event_name }}
+          SPEED_RIG_RUNNER: ${{ vars.RIG_RUNNER || 'ubuntu-24.04' }}
           BUILD_REF: ${{ inputs.build_ref }}
           AB_REPS: ${{ inputs.ab_reps || '1' }}
         run: |
           set -uo pipefail
+          # (2026-11-28) a sweep signed in as an account whose secrets are not set fails HERE, named (never a silent
+          # signed-out pass); a pull request's dry run signs in as nobody
+          if [ "$EVENT" != "pull_request" ] && { [ -z "$BENCH_EMAIL" ] || [ -z "$BENCH_PASSWORD" ]; }; then
+            if [ "$SLOT" = "1" ]; then n=""; else n="_$SLOT"; fi
+            echo "::error::account slot $SLOT: the repository secrets BENCH_EMAIL$n / BENCH_PASSWORD$n are not set (inputs account / accounts)"; exit 1
+          fi
           sides=()
           if [ -n "$BUILD_REF" ]; then
             # A/B: both sides are builds (A = base_ref or production's own commit); each side's build record beside its runs
@@ -337,7 +388,7 @@ jobs:
     needs: plan
     # (status function: plan ran after a SKIPPED build, and a job whose ancestor was skipped is skipped by default)
     if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.plan.result == 'success' }}
-    runs-on: ${{ vars.FAST_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RIG_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -380,11 +431,13 @@ jobs:
           echo "UCT_CHROME=$RUNNER_TEMP/cft/chrome-linux64/chrome" >> "$GITHUB_ENV"
       - name: Check lane ${{ matrix.lane }}
         env:
-          BENCH_EMAIL: ${{ secrets.BENCH_EMAIL }}
-          BENCH_PASSWORD: ${{ secrets.BENCH_PASSWORD }}
-          SPEED_RIG_RUNNER: ${{ vars.FAST_RUNNER || 'ubuntu-24.04' }}
+          BENCH_EMAIL: ${{ matrix.slot == 1 && secrets.BENCH_EMAIL || secrets[format('BENCH_EMAIL_{0}', matrix.slot)] }}
+          BENCH_PASSWORD: ${{ matrix.slot == 1 && secrets.BENCH_PASSWORD || secrets[format('BENCH_PASSWORD_{0}', matrix.slot)] }}
+          SPEED_RIG_RUNNER: ${{ vars.RIG_RUNNER || 'ubuntu-24.04' }}
         run: |
           set -uo pipefail
+          # (2026-11-28) the bench account's user id, for production's MARKET_DATA_RATE_EXEMPT_USER_IDS (an id, never a secret)
+          python3 scripts/proofs/speed-rig/whoami.py || true
           python3 scripts/proofs/speed-rig/lane.py --plan "$RUNNER_TEMP/plan/plan.json" --lane "${{ matrix.lane }}" --out "$RUNNER_TEMP/out"
           rc=$?
           python3 - "$RUNNER_TEMP/out" <<'EOF'
