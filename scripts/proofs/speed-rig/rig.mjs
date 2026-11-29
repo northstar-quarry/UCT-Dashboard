@@ -25,7 +25,7 @@
 // Sends no OS keys: key presses are DevTools-dispatched into this run's own page.
 // ⛔ The repo is PUBLIC and Actions logs are public: nothing here prints or writes a credential, a cookie or a token
 // (scrub() below runs over every line printed and every file written; the workflow scans the artifacts again).
-import { dateCoverOf, viewCovers, viewBeforeListing, viewAtEarliest, viewMoved, deepEarliest, lakeSeriesFor, dailySource, deepEarliestJs, PAGE_DATE_STATE_JS } from './rig_dates.mjs'
+import { dateCoverOf, viewCovers, viewBeforeListing, viewAtEarliest, viewMoved, deepEarliest, lakeSeriesFor, dailySource, deepEarliestJs, PAGE_DATE_STATE_JS, datePick } from './rig_dates.mjs'
 import { readFileSync, writeFileSync as writeFileSyncRaw, openSync, writeSync, closeSync, mkdirSync } from 'node:fs'
 import os from 'node:os'
 import { startApp, sleep, BASE, browserVersion } from './launch.mjs'
@@ -710,18 +710,24 @@ try {
   // so the names whose official first-listing day (/api/ticker-ipo, the chart's own IPO-badge read: metadata, no bars) is
   // on or before the asked day come first (the go-to-date lands on the first row); the others (listed later, or no known
   // day) follow and are graded apart ('young-at-date' rows, grade.py)
-  if (GO_TO_DATE && listPicks.length) {
+  // ⛔ (dated A/B 46209241352) THE TYPED NAMES TOO, AND SPARES: the reorder covered only the list, and a pass's own names
+  // were all listed after 2006, so every typed switch was EARLIEST_BARS. The plan now hands a dated pass spare names
+  // (--date-extra); the list and the typed names are filled from the names listed by the date first, then the rest.
+  const DATE_EXTRA = arg('date-extra', '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean)
+  if (GO_TO_DATE && (listPicks.length || TYPED.length)) {
     const want0 = dateCoverOf(GO_TO_DATE)
+    const cand = [...new Set([...listPicks, ...TYPED, ...DATE_EXTRA])]
     let ld = {}
     try {
-      ld = await run(`(async()=>{const out={};for(const s of ${JSON.stringify(listPicks)}){try{const r=await fetch('/api/ticker-ipo/'+encodeURIComponent(s),{credentials:'include'});const j=r.ok?await r.json():null;out[s]=j&&j.list_date?String(j.list_date).slice(0,10):null}catch(e){out[s]=null}}return out})()`) || {}
+      ld = await run(`(async()=>{const out={};for(const s of ${JSON.stringify(cand)}){try{const r=await fetch('/api/ticker-ipo/'+encodeURIComponent(s),{credentials:'include'});const j=r.ok?await r.json():null;out[s]=j&&j.list_date?String(j.list_date).slice(0,10):null}catch(e){out[s]=null}}return out})()`) || {}
     } catch (e) { ld = {} }
-    const covers = (s) => !!(want0 && ld[s] && ld[s] <= want0.day)
-    const old = listPicks.filter(covers)
-    const young = listPicks.filter((s) => !covers(s))
-    listPicks = [...old, ...young]
-    out.dateCover = { day: want0 && want0.day, listDate: ld, covers: old, young }
-    console.log(`date cover at ${want0 && want0.day}: ${old.length} listed by then first, ${young.length} later or unknown after`)
+    const dp = datePick(listPicks, TYPED, DATE_EXTRA, ld, want0 && want0.day)
+    listPicks = dp.list
+    TYPED.length = 0; TYPED.push(...dp.typed)
+    const old = dp.covers, young = dp.young, used = [...dp.list, ...dp.typed]
+    out.dateCover = { day: want0 && want0.day, listDate: ld, covers: old, young, unused: dp.unused }
+    if (out.freshTickers) { out.freshTickers.list = listPicks.slice(); out.freshTickers.typed = TYPED.slice() }
+    console.log(`date cover at ${want0 && want0.day}: ${old.length} of ${used.length} names listed by then (from ${cand.length} candidates), ${young.length} later or unknown`)
   }
   {
     if (listPicks.length) {
