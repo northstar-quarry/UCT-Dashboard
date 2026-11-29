@@ -20,14 +20,8 @@
 // only opens a 1h gap. `barTime.dst.test.js` proves both 2026 transitions.
 
 import { earlyCloseOn } from '../../lib/marketClock/nyseCalendar.js'
+import { etOffsetAtSec, etTransitionIn } from '../../lib/marketClock/etOffset.js'
 
-const _ET_PARTS = typeof Intl !== 'undefined'
-  ? new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/New_York', hourCycle: 'h23',
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-  })
-  : null
 
 // ⭐ ONE ET-DATE FORMATTER (2026-11-19, measured live). `toLocaleDateString('en-CA', { timeZone })`
 // builds a fresh Intl formatter on EVERY call; the per-bar date tests (IDB gap scans, the replay
@@ -44,19 +38,9 @@ export function etDateLabel(unixSec) {
   return _ET_DATE_FMT ? _ET_DATE_FMT.format(d) : d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
 }
 
-// The slow, authoritative read (one Intl call). Whole seconds.
-function _rawEtOffsetSec(sec) {
-  const p = {}
-  for (const x of _ET_PARTS.formatToParts(new Date(sec * 1000))) {
-    if (x.type !== 'literal') p[x.type] = Number(x.value)
-  }
-  const hour = p.hour === 24 ? 0 : p.hour
-  return Date.UTC(p.year, p.month - 1, p.day, hour, p.minute, p.second) / 1000 - sec
-}
-
 // UTC day -> offset (a number) or, on a transition day, {a, b, at}: offset `a`
-// before second `at`, `b` from it on. Two Intl calls per new day (+~17 on the
-// two transition days a year), then a Map hit per bar.
+// before second `at`, `b` from it on. A new day is resolved from the year's transition table
+// (lib/marketClock/etOffset.js: ~57 Intl calls per UTC year, once; it was two per day, F7 2026-11-29), then a Map hit per bar.
 const _OFFSET_DAY_CACHE_MAX = 20000
 const _offsetByDay = new Map()
 
@@ -73,19 +57,9 @@ export function etOffsetSec(unixSec) {
   let e = day === _lastOffsetDay ? _lastOffset : _offsetByDay.get(day)
   if (e === undefined) {
     const start = day * 86400
-    const a = _rawEtOffsetSec(start)
-    const b = _rawEtOffsetSec(start + 86399)
-    if (a === b) {
-      e = a
-    } else {
-      let lo = start, hi = start + 86399   // offset(lo) === a, offset(hi) === b
-      while (hi - lo > 1) {
-        const mid = Math.floor((lo + hi) / 2)
-        if (_rawEtOffsetSec(mid) === a) lo = mid
-        else hi = mid
-      }
-      e = { a, b, at: hi }
-    }
+    const a = etOffsetAtSec(start)
+    const b = etOffsetAtSec(start + 86399)
+    e = a === b ? a : { a, b, at: etTransitionIn(start, start + 86399) }
     if (_offsetByDay.size >= _OFFSET_DAY_CACHE_MAX) _offsetByDay.clear()
     _offsetByDay.set(day, e)
   }

@@ -8,6 +8,8 @@ Mutation proof (each run 2026-11-28 before calling these done):
     5. one real build file's cap edited back to 4096            -> test_the_repo_has_one_cap RED
     6. `peak_live_mb` takes the FIRST value, not the largest    -> test_the_largest_live_value_wins_across_processes RED
     7. `_MC` loses its line anchor (any "N MB" counts)          -> test_a_line_that_is_not_the_preloads_is_ignored RED
+    8. (2026-11-29) the preload reads the heap in its async GC observer (master's)
+                                                                -> test_the_preload_reads_the_heap_v8_left_after_the_gc_not_later RED
 """
 import shutil
 from pathlib import Path
@@ -110,3 +112,36 @@ def test_the_speed_rig_build_job_checks_out_what_the_cap_is_read_from():
     wf = (ROOT / ".github/workflows/speed-rig.yml").read_text(encoding="utf-8")
     for rel in ("tools/build_heap.py", "tools/__init__.py", *bh.BUILD_FILES):
         assert f"            {rel}\n" in wf, f"speed-rig.yml's build checkout lacks {rel}"
+
+
+
+def test_the_preload_reads_the_heap_v8_left_after_the_gc_not_later(tmp_path):
+    # (2026-11-29) The reading must be the heap AT THE END of each full GC. The old preload read it in an async GC
+    # observer: the live heap PLUS whatever the build allocated before the callback ran (the same master code read
+    # 4,424..4,946 MB, and PRs that touched no build input tripped the alarm). Here 64 MB stays live (32 packed arrays
+    # of 262,144 doubles, 2 MB each ON the JS heap; Buffers live off it), a forced full GC runs, then 96 MB more is made in the
+    # same task before anything can yield: a read after the GC sees ~160 MB, the heap V8 left after it ~64 MB.
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not on PATH")
+    import os
+    import subprocess
+    script = tmp_path / "alloc.js"
+    script.write_text(
+        "const keep = []; for (let i = 0; i < 32; i++) keep.push(new Array(262144).fill(1.5 + i))\n"
+        "global.gc()\n"
+        "let after = []; for (let i = 0; i < 48; i++) after.push(new Array(262144).fill(2.5 + i))\n"
+        "setTimeout(() => { globalThis.__k = [keep.length, after.length]; after = null }, 50)\n",
+        encoding="utf-8")
+    log = tmp_path / "heap.log"
+    env = dict(os.environ, UCT_BUILD_HEAP_LOG=str(log))
+    subprocess.run([node, "--expose-gc", "--require", str(ROOT / "tools/trace_gc_preload.cjs"), str(script)],
+                   env=env, check=True, timeout=60)
+    text = log.read_text(encoding="utf-8")
+    assert "fallback" not in text, text   # this Node has v8.GCProfiler: the exact reading is the one used
+    # the FORCED collection's reading is the 64 MB live set (a natural one later, while the 96 MB is still referenced,
+    # may rightly read ~160); the old preload read every line after the 96 MB was made, so none of its lines is near 64
+    import re
+    readings = [float(x) for x in re.findall(r"^major-gc live ([\d.]+) MB", text, re.M)]
+    assert readings and bh.peak_live_mb(text) == max(readings), text
+    assert any(40 < r < 110 for r in readings), text

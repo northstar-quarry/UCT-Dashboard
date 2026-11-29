@@ -147,7 +147,7 @@ describe('the facade announces what the legacy warmer announces', () => {
       await tick(50)
     }, { splitOff: true })
     for (const side of ['legacy', 'facade']) {
-      expect(r[side], side).toEqual([{ syms: ['AA'], tf: 'D', opts: { priority: true } }])
+      expect(r[side], side).toEqual([{ syms: ['AA'], tf: 'D', opts: { priority: true, typed: true } }])   // typed: the companion queue drops an earlier text's asks (F6)
     }
   })
 })

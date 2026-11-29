@@ -993,6 +993,10 @@ CONVERSE_SYSTEM_PROMPT = (
     "solid/dashed/dotted/largeDashed, breaks true where a line has no value on some bars by "
     "design -- a level kept N bars after an event -- so it is not joined across them), "
     "set_marker / remove_marker, set_paint / "
+    # ⭐⭐ (2026-11-29, hidden set H38) `reply` calls a number adjustable only if the member will see it as a setting
+    "(`reply` calls a number adjustable or a setting ONLY if it is one: the numbers a running value owns are not settings, "
+    "namely the warm-up of an `accum` and its gain when the update settles, and every number inside `accum2` to `accum4`; "
+    "say those are fixed by the formula and changed by asking, never that they are adjustable) "
     # ⭐⭐ (2026-11-29, hidden set H05 / H26) an adjustable LENGTH is the formula's own number, never a declared setting
     "(an adjustable length, window or period is NEVER a set_input: every number written in the formula is already a setting the "
     "member can change, so write the length as a number and say in `reply` that it is adjustable in the settings; a set_input is "

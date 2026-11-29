@@ -16,6 +16,112 @@ import { foldOffGridBars } from './offGridBars'
 
 const timeAt = (bars, i, adjustTime, times) => (times ? times[i] : adjustTime(bars[i].t))
 
+// ─── ⭐⭐ WHAT IS ALREADY DERIVED IS KEPT (2026-11-29, the chart's boot garbage, lane B) ─────────────────────────
+//
+// Measured on production (dd7570ee4c, /charts m1: two charts and a list): one open allocated ~1,000 MB and kept ~100 MB,
+// and ~116 MB of the garbage was these functions building a fresh `{time, ...}` object for EVERY bar of EVERY array the
+// chart was handed. The derived arrays are filed by the identity of the bars array (neighborFrames.deriveFrom), and every
+// data phase of one open hands a NEW array (the device copy, the network answer, its tail, the deeper history, the
+// re-cut), on the front and the hidden double-buffer layers: 6-10 full re-derives of 8k-16k rows per chart per open, of
+// rows nearly all of which were already derived, the same numbers.
+//
+// So each function takes `priors`: arrays it (the same function, the same parameters) built before. The one that already
+// holds this row set is picked by content (`pickPrior`: a probed row must be exactly what this call would build), and the
+// walk then reuses an earlier point object for a row whenever that object is EXACTLY the point this call would build for
+// it (`sameAt`: every field, by Object.is, and no field it would not have). Otherwise the row is built, as always. A tail
+// answer builds its new rows, a deeper answer its older ones, a split re-adjustment exactly the rows whose prices moved,
+// a palette change every row.
+//
+// ⛔ CORRECTNESS NEVER DEPENDS ON WHICH PRIOR IS PICKED, OR ON ALIGNMENT. A reused object is one whose every field equals
+// what the full derive builds for that row from these inputs, so the output equals a full re-derive, element by element;
+// a wrong prior (another symbol, an older basis) only means fewer rows are reused. Every value is still computed for
+// every row (the same arithmetic, in the same order: a running sum is still summed over every bar); only the objects are
+// not built again. ⛔ A point object is never written after it is built (the chart writes its tail into a COPY of the
+// array, StockChart `ohlcData`), which is what makes sharing one between two arrays safe.
+// Rails: chartDerived.reuse.test.js (points built per phase; equality with a full derive over random append / prepend /
+// patch / rescale sequences).
+
+// ⛔ (review of #3208) A SHARED POINT IS NEVER WRITTEN, AND EVERY BUILD ENFORCES IT. One point object can now sit in the
+// arrays of several phases, layers and charts, so an in-place write would change a sibling chart's picture. Every point
+// these functions build is frozen: such a write throws (strict mode) where it is made, in a rail, instead of silently
+// corrupting a sibling. Kept on in production too, by the review's rule (freeze only if it costs <= 1 ms per 8k rows):
+// measured 0.17 ms per 8,000 points (Node 24 / V8, best of 30), against 0.05 ms to build them.
+// Rail: chartDerived.reuse.test.js ('a write to a built or a REUSED point throws').
+let _freeze = true
+/** Tests: force the freeze on / off (null: on). */
+export function __setFreezePointsForTests(v) { _freeze = v === null || v === undefined ? true : !!v }
+/** Are handed-out points frozen in this build? */
+export function pointsFrozen() { return _freeze }
+
+const _rowStats = { built: 0, reused: 0 }
+/** Points built and reused by the functions below (a live object: read it, never write it). */
+export function derivedRowStats() { return _rowStats }
+export function __resetDerivedRowStatsForTests() { _rowStats.built = 0; _rowStats.reused = 0 }
+
+const _same = Object.is
+
+/** Index of the row whose key is `k` in rows 0..n-1 keyed by `keyAt` (ascending), or -1. */
+function _findKey(n, keyAt, k) {
+  let lo = 0, hi = n - 1
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    const km = keyAt(mid)
+    if (km === k) return mid
+    if (km < k) lo = mid + 1
+    else if (km > k) hi = mid - 1
+    else return -1   // incomparable keys (mixed types): no alignment
+  }
+  return -1
+}
+
+/**
+ * The prior (an earlier output of the same function and parameters) that already holds these rows: the first (callers
+ * pass the newest first) one of whose probed points (its middle, its last but one, its first) is exactly what this call
+ * builds for the row of the same time. null when none is (another symbol, another basis): every row is built.
+ */
+export function pickPrior(priors, n, keyAt, sameAt) {
+  if (!priors || !n) return null
+  for (const cand of priors) {
+    if (!Array.isArray(cand) || !cand.length) continue
+    const m = cand.length
+    for (const p of [m >> 1, m - 2, 0]) {
+      if (p < 0 || p >= m) continue
+      const o = cand[p]
+      const i = o && typeof o === 'object' ? _findKey(n, keyAt, o.time) : -1
+      if (i >= 0 && sameAt(o, i)) return cand
+    }
+  }
+  return null
+}
+
+/**
+ * Rows 0..n-1: the prior's point for the row of the same time when it is exactly the one `build(i)` would make
+ * (`sameAt(o, i)`), else `build(i)`. Both series ascend by time; a key out of order only costs a reuse.
+ */
+function _walk(n, keyAt, prior, sameAt, build) {
+  const out = []
+  const m = prior ? prior.length : 0
+  let j = 0, built = 0
+  for (let i = 0; i < n; i++) {
+    let o = null
+    if (j < m) {
+      const k = keyAt(i)
+      while (j < m && prior[j].time < k) j++
+      if (j < m && prior[j].time === k && sameAt(prior[j], i)) o = prior[j]
+    }
+    if (o === null) { o = build(i); if (_freeze) Object.freeze(o); built += 1 }
+    out.push(o)
+  }
+  _rowStats.built += built
+  _rowStats.reused += n - built
+  return out
+}
+
+/** Rows derived from `n` bars with reuse from `priors` (see above). */
+function _derive(n, keyAt, priors, sameAt, build) {
+  return _walk(n, keyAt, pickPrior(priors, n, keyAt, sameAt), sameAt, build)
+}
+
 /**
  * StockChart `sessionBars`: an off-grid bar folded into its bucket (intraday), and the regular session
  * only when extended hours are off. The SAME array when the series is already clean.
@@ -37,23 +143,33 @@ export function sessionBarsOf(bars, p) {
  * BAR (its whole high–low within the previous bar's, wicks included) painted solid black. The tail
  * (session preview, load-anchor seeds) is applied by the chart over a COPY, never over this array.
  */
-export function ohlcBaseOf(displayBars, sunrise, adjustTime, times = null) {
-  const arr = displayBars.map((b, i) => ({ time: timeAt(displayBars, i, adjustTime, times), open: b.o, high: b.h, low: b.l, close: b.c }))
+export function ohlcBaseOf(displayBars, sunrise, adjustTime, times = null, priors = null) {
   // Sunrise: an INSIDE BAR (its whole high–low sits within the PREVIOUS bar's
   // high–low, wicks included) is painted solid black regardless of direction.
   // Data-level (uses displayBars directly) so it's deterministic for every bar,
   // including today's developing bar. The net-change paint wrapper preserves an
   // explicit color, so this black survives.
-  if (sunrise) {
-    for (let i = 1; i < arr.length; i++) {
-      const cur = arr[i], prev = arr[i - 1]
-      if (cur.high != null && cur.low != null && prev.high != null && prev.low != null
-          && cur.high <= prev.high && cur.low >= prev.low) {
-        arr[i] = { ...cur, color: '#000000', borderColor: '#000000', wickColor: '#000000' }
-      }
-    }
+  const inside = (i) => {
+    if (!sunrise || i < 1) return false
+    const cur = displayBars[i], prev = displayBars[i - 1]
+    return cur.h != null && cur.l != null && prev.h != null && prev.l != null && cur.h <= prev.h && cur.l >= prev.l
   }
-  return arr
+  const keyAt = (i) => timeAt(displayBars, i, adjustTime, times)
+  const build = (i) => {
+    const b = displayBars[i]
+    const time = keyAt(i)
+    return inside(i)
+      ? { time, open: b.o, high: b.h, low: b.l, close: b.c, color: '#000000', borderColor: '#000000', wickColor: '#000000' }
+      : { time, open: b.o, high: b.h, low: b.l, close: b.c }
+  }
+  const sameAt = (o, i) => {
+    const b = displayBars[i]
+    if (!_same(o.open, b.o) || !_same(o.high, b.h) || !_same(o.low, b.l) || !_same(o.close, b.c) || !_same(o.time, keyAt(i))) return false
+    return inside(i)
+      ? o.color === '#000000' && o.borderColor === '#000000' && o.wickColor === '#000000'
+      : !('color' in o) && !('borderColor' in o) && !('wickColor' in o)
+  }
+  return _derive(displayBars.length, keyAt, priors, sameAt, build)
 }
 
 /**
@@ -61,20 +177,31 @@ export function ohlcBaseOf(displayBars, sunrise, adjustTime, times = null) {
  * colour (and every non-line/area type, and a breadth line) stays a plain value series.
  * @param {{plain: boolean, mode: string, up: string, down: string}} p
  */
-export function closeDataOf(displayBars, p, adjustTime, times = null) {
+export function closeDataOf(displayBars, p, adjustTime, times = null, priors = null) {
+  const keyAt = (i) => timeAt(displayBars, i, adjustTime, times)
   if (p.plain) {
-    return displayBars.map((b, i) => ({ time: timeAt(displayBars, i, adjustTime, times), value: b.c }))
+    return _derive(displayBars.length, keyAt, priors,
+      (o, i) => _same(o.value, displayBars[i].c) && _same(o.time, keyAt(i)) && !('color' in o) && !('lineColor' in o),
+      (i) => ({ time: keyAt(i), value: displayBars[i].c }))
   }
-  let prevClose = null
-  return displayBars.map((b, i) => {
+  // up / down: net change against the PREVIOUS bar's close (none for the first bar), or close against open
+  const colAt = (i) => {
+    const b = displayBars[i]
     let up
-    if (p.mode === 'netchange') up = prevClose == null ? true : b.c >= prevClose
-    else up = (b.o != null) ? b.c >= b.o : true
-    prevClose = b.c
-    const col = up ? p.up : p.down
+    if (p.mode === 'netchange') {
+      const prevClose = i > 0 ? displayBars[i - 1].c : null
+      up = prevClose == null ? true : b.c >= prevClose
+    } else up = (b.o != null) ? b.c >= b.o : true
+    return up ? p.up : p.down
+  }
+  return _derive(displayBars.length, keyAt, priors,
+    (o, i) => {
+      if (!_same(o.value, displayBars[i].c) || !_same(o.time, keyAt(i)) || !('color' in o) || !('lineColor' in o)) return false
+      const col = colAt(i)
+      return _same(o.color, col) && _same(o.lineColor, col)
+    },
     // `color` is read by LineSeries, `lineColor` by AreaSeries — set both.
-    return { time: timeAt(displayBars, i, adjustTime, times), value: b.c, color: col, lineColor: col }
-  })
+    (i) => { const col = colAt(i); return { time: keyAt(i), value: displayBars[i].c, color: col, lineColor: col } })
 }
 
 /** O(n) HVC detection via monotonic deque — replaces O(n × lookback) slice+spread (StockChart `hvcSet`). */
@@ -83,24 +210,27 @@ export function computeHVC(bars) {
   const lb = Math.min(252, bars.length - 1)
   const startIdx = Math.max(20, lb)
   if (startIdx >= bars.length) return hvcSet
-  // Monotonic decreasing deque: front holds index of max volume in window
-  const deque = [] // [{idx, vol}]
+  // Monotonic decreasing deque: front holds index of max volume in window.
+  // (2026-11-29) Two typed arrays with a head index, not an object per bar plus `shift()`: the same deque, no garbage.
+  const dIdx = new Int32Array(bars.length)
+  const dVol = new Float64Array(bars.length)
+  let head = 0, tail = 0   // live entries are [head, tail)
   // Pre-fill deque with bars before the check window
   for (let i = 0; i < startIdx; i++) {
     const vol = bars[i].v || 0
-    while (deque.length && deque[deque.length - 1].vol <= vol) deque.pop()
-    deque.push({ idx: i, vol })
+    while (tail > head && dVol[tail - 1] <= vol) tail--
+    dIdx[tail] = i; dVol[tail] = vol; tail++
   }
   for (let i = startIdx; i < bars.length; i++) {
     const windowStart = Math.max(0, i - lb)
     // Expire elements outside the lookback window
-    while (deque.length && deque[0].idx < windowStart) deque.shift()
+    while (tail > head && dIdx[head] < windowStart) head++
     const vol = bars[i].v || 0
     // Front of deque = max of [windowStart .. i-1] (prior bars only)
-    if (deque.length && vol > deque[0].vol) hvcSet.add(bars[i].t)
+    if (tail > head && vol > dVol[head]) hvcSet.add(bars[i].t)
     // Maintain decreasing invariant
-    while (deque.length && deque[deque.length - 1].vol <= vol) deque.pop()
-    deque.push({ idx: i, vol })
+    while (tail > head && dVol[tail - 1] <= vol) tail--
+    dIdx[tail] = i; dVol[tail] = vol; tail++
   }
   return hvcSet
 }
@@ -110,39 +240,45 @@ export function computeHVC(bars) {
  * gold for the highest-volume-ever bar, the legacy HVC gold for a 52-week volume high.
  * @param {{blank: boolean, upC: string, downC: string, netChange: boolean, dwm: boolean, liveVol: number, bold: boolean}} p
  */
-export function volDataOf(bars, p, hvcSet, volExtremes, adjustTime, times = null) {
+export function volDataOf(bars, p, hvcSet, volExtremes, adjustTime, times = null, priors = null) {
+  const keyAt = (i) => timeAt(bars, i, adjustTime, times)
   // blankVolume (breadth): feed the series WHITESPACE (time-only points). Nothing
   // draws, and a scale with no values renders no axis labels — so no flat 0-line and
   // no "0" tag, while the pane itself is still reserved. See the blankVolume prop.
-  if (p.blank) return bars.map((b, i) => ({ time: timeAt(bars, i, adjustTime, times) }))
+  if (p.blank) {
+    return _derive(bars.length, keyAt, priors,
+      (o, i) => _same(o.time, keyAt(i)) && !('value' in o) && !('color' in o),
+      (i) => ({ time: keyAt(i) }))
+  }
   const upC = p.upC
   const downC = p.downC
   const gold = '#e6b800'
   const lastIdx = bars.length - 1
-  return bars.map((b, i) => {
-    // Up/down follows the SAME rule as the candles: net change (close vs the
-    // PREVIOUS close) when colorByNetChange is on, else close-vs-open. This is
-    // why a gap-up-then-fade day (AEHR +22% on the day but red open→close) shows
-    // a GREEN volume bar — it's up on net change. First bar has no prior close.
+  // Up/down follows the SAME rule as the candles: net change (close vs the
+  // PREVIOUS close) when colorByNetChange is on, else close-vs-open. This is
+  // why a gap-up-then-fade day (AEHR +22% on the day but red open→close) shows
+  // a GREEN volume bar — it's up on net change. First bar has no prior close.
+  const colorAt = (i) => {
+    const b = bars[i]
+    if (volExtremes?.goldTimes.has(b.t)) return gold      // HVE / HV1 bars → gold
+    if (!p.bold && hvcSet.has(b.t)) return 'rgba(201,168,76,0.9)'   // legacy HVC highlight
     const prevC = i > 0 ? bars[i - 1].c : b.o
     const isUp = p.netChange ? (b.c >= prevC) : (b.c >= b.o)
-    // Developing (last) bar: prefer the live feed volume when it's ahead of the
-    // fetched value (intraday volume only grows), so the pane tracks the
-    // watchlist in real time. Historical bars keep their own volume.
-    // Overlay the live DAY volume ONLY on D/W/M (where the developing bar spans
-    // the whole day). On intraday the day total is NOT the bucket's volume.
+    return isUp ? upC : downC
+  }
+  // Developing (last) bar: prefer the live feed volume when it's ahead of the
+  // fetched value (intraday volume only grows), so the pane tracks the
+  // watchlist in real time. Historical bars keep their own volume.
+  // Overlay the live DAY volume ONLY on D/W/M (where the developing bar spans
+  // the whole day). On intraday the day total is NOT the bucket's volume.
+  const valueAt = (i) => {
+    const b = bars[i]
     const useLiveDayVol = p.dwm && Number.isFinite(p.liveVol) && p.liveVol > (b.v || 0)
-    const value = (i === lastIdx && useLiveDayVol) ? p.liveVol : b.v
-    return {
-      time: timeAt(bars, i, adjustTime, times),
-      value,
-      color: volExtremes?.goldTimes.has(b.t)        // HVE / HV1 bars → gold
-        ? gold
-        : (!p.bold && hvcSet.has(b.t))              // legacy HVC highlight
-          ? 'rgba(201,168,76,0.9)'
-          : isUp ? upC : downC,
-    }
-  })
+    return (i === lastIdx && useLiveDayVol) ? p.liveVol : b.v
+  }
+  return _derive(bars.length, keyAt, priors,
+    (o, i) => 'value' in o && _same(o.value, valueAt(i)) && _same(o.time, keyAt(i)) && _same(o.color, colorAt(i)),
+    (i) => ({ time: keyAt(i), value: valueAt(i), color: colorAt(i) }))
 }
 
 /**
@@ -159,7 +295,28 @@ export function volExtremesOf(bars, entryDate, exitDate) {
 }
 
 /** StockChart `volMaData`: the smooth N-SMA line for the volume pane. */
-export function volMaDataOf(bars, period, adjustTime, times = null) {
+export function volMaDataOf(bars, period, adjustTime, times = null, priors = null) {
+  // the running sum over every bar, in the order it always ran (add the bar, then drop the one `period` back), so each
+  // value is the very float a walk from the first bar gives; only the point objects come from `priors`
+  const n = bars.length
+  const first = period - 1
+  if (!Number.isInteger(period) || period < 1) return _volMaWalk(bars, period, adjustTime, times)   // the walk it always was
+  if (n <= first) return []
+  const sums = new Float64Array(n - first)
+  let sum = 0
+  for (let i = 0; i < n; i++) {
+    sum += bars[i].v || 0
+    if (i >= period) sum -= bars[i - period].v || 0
+    if (i >= first) sums[i - first] = sum / period
+  }
+  const keyAt = (k) => timeAt(bars, k + first, adjustTime, times)
+  return _derive(n - first, keyAt, priors,
+    (o, k) => _same(o.value, sums[k]) && _same(o.time, keyAt(k)),
+    (k) => ({ time: keyAt(k), value: sums[k] }))
+}
+
+/** The volume average's walk as it always ran (a period that is not a whole number >= 1 is never one the chart asks). */
+function _volMaWalk(bars, period, adjustTime, times) {
   const out = []
   const q = []
   let sum = 0

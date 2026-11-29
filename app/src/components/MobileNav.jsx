@@ -5,7 +5,7 @@
 // fixed top header: a menu trigger, the current page title, a movers shortcut,
 // and the alert bell.
 import { useState, Suspense } from 'react'
-import { lazyDoor, DoorBoundary } from './lazyDoor'
+import { lazyDoor, DoorBoundary, DoorBody } from './lazyDoor'
 import { SkeletonTable } from './Skeleton'
 import { useLocation } from 'react-router-dom'
 import AlertBell from './AlertBell'
@@ -107,7 +107,7 @@ export default function MobileNav({ onMenu, onOpenPalette }) {
       {moversOpen && (
         <Sheet open onClose={() => setMoversOpen(false)} variant="bottom-sheet" title="Movers">
           <DoorBoundary door={moversDoor} fallback={(retry) => <MoversRetry retry={retry} />}>
-            <Suspense fallback={<SkeletonTable rows={8} />}><moversDoor.Component /></Suspense>
+            <Suspense fallback={<SkeletonTable rows={8} />}><DoorBody door={moversDoor} /></Suspense>
           </DoorBoundary>
         </Sheet>
       )}

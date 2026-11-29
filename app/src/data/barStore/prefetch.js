@@ -2377,14 +2377,15 @@ export function createPrefetch(o = {}) {
    *  nothing for a timeframe no chart draws server columns at, nothing cached or in flight twice, a struggling server
    *  left alone). Never for a prefix: only where this warm itself tells its own timeframe. */
   function _tellTyped(T, tf, alsoTfs) {
-    tellSymbolWarmers([T], tf, { priority: true })
+    // `typed`: a companion queue drops an earlier typed text's asks (lib/symbolResourceWarm.js, F6)
+    tellSymbolWarmers([T], tf, { priority: true, typed: true })
     const own = String(tf)
     const seen = new Set([own, String(fetchTf(own))])
     for (const t of Array.isArray(alsoTfs) ? alsoTfs : []) {
       const k = String(t)
       if (!t || seen.has(k)) continue
       seen.add(k)
-      tellSymbolWarmers([T], k, { priority: true })
+      tellSymbolWarmers([T], k, { priority: true, typed: true })
     }
   }
 
