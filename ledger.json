@@ -16891,6 +16891,36 @@
     "HOFT",
     "IHT"
    ]
+  },
+  {
+   "id": "cloud/46252133542-1/COV-def-dd-arrows",
+   "at": "2026-11-29T10:24:23+00:00",
+   "source": "cloud",
+   "tickers": [
+    "WLYB",
+    "COCH",
+    "HTCO",
+    "COAG",
+    "OABI",
+    "LCNB",
+    "BUDA",
+    "LITS",
+    "PMAX",
+    "TMUSL",
+    "TLPH",
+    "ENTX",
+    "BEBE"
+   ]
+  },
+  {
+   "id": "cloud/46252133542-1/COV-def-tabs",
+   "at": "2026-11-29T10:24:23+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FEDU",
+    "FAC",
+    "MAMO"
+   ]
   }
  ]
 }
