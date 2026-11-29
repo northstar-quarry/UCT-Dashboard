@@ -4,9 +4,9 @@
  * /api/bars/*, /api/hist/*, /api/seed/* and /api/stream/bars* stay on bars-edge-router).
  *
  * ⭐ WHY (2026-11-28). web has a volume, so Railway stops the old container before the new one serves: every web
- * deploy gave members ~10-20 s of 502s on everything web serves (sign-in, pages, prefs, watchlists, every non-bars
+ * deploy gave members ~30-60 s of 502s (measured: 33-63 s over 8 deploys) on everything web serves (sign-in, pages, prefs, watchlists, every non-bars
  * API). This Worker rides out that window:
- *   * GET / HEAD: an answer of 502 / 503 / 504 / Cloudflare 52x / 530 is retried with backoff inside RETRY_BUDGET_MS,
+ *   * GET / HEAD: an answer of 502 / 503 / 504 / Cloudflare 52x / 530 is retried with backoff inside RETRY_BUDGET_MS (60 s: measured below),
  *     unless it is the APP's own deliberate answer (a 503 carrying Retry-After or X-Bars-Shed: the app is saying
  *     "later", and the client already handles that).
  *   * POST / PUT / PATCH / DELETE: retried ONLY when the origin was UNREACHABLE (no app response byte exists): the
@@ -21,7 +21,9 @@
  * The client side (app/src) retries quietly too; this layer also covers page loads, assets and sign-in.
  */
 
-export const RETRY_BUDGET_MS = 18000;
+//: Sized from production (2026-11-28/29, 8 web deploys, Railway HTTP logs): the old container's last 2xx to the new
+//: one's first 2xx took 33-63 s (median ~55 s), with Railway answering 502 "Retried single replica" in between.
+export const RETRY_BUDGET_MS = 60000;
 export const BACKOFF_MS = [250, 500, 1000, 2000, 3000, 4000, 4000, 4000];
 export const MAX_RETRY_BODY = 1024 * 1024;
 const IDEMPOTENT = new Set(["GET", "HEAD"]);
