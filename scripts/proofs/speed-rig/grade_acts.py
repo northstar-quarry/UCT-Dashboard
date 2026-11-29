@@ -79,9 +79,17 @@ def _paint_ms(a: dict, f: dict, key, wids=('flip-chart',)):
     """The paint that put frame f's state on screen: the first stamped paint of one of `wids` in or after f's frame
     (its completion time), else f's own time."""
     best = None
-    for p in a.get('paints') or []:
-        if p.get('w') in wids and p.get('c') is not None and p.get('t') is not None and p['t'] >= f['t'] - 0.5:
-            best = p['c'] if best is None else min(best, p['c'])
+    ps = [{**p, 'end': p.get('end', p.get('t'))} for p in a.get('paints') or [] if p.get('w') in wids and p.get('c') is not None and p.get('t') is not None]
+    if f.get('p') is not None:
+        # the sampler reads after each frame's work: the paint that drew f's state ended after the previous read
+        # (which still saw the old state) and by f's read; its completion is when that frame was done
+        for p in ps:
+            if f['p'] < p['end'] <= f['n'] + 0.5 and p['end'] >= key:
+                best = p['c'] if best is None else min(best, p['c'])
+    else:
+        for p in ps:
+            if p.get('t') is not None and p['t'] >= f['t'] - 0.5:
+                best = p['c'] if best is None else min(best, p['c'])
     t = best if best is not None else f['n']
     return round(t - key, 1)
 
@@ -96,7 +104,9 @@ def _gap(o, deep) -> bool:
 
 
 def _settled(post, key, pick):
-    last, prev = None, None
+    """The last sampled change of what pick() reads, after the key (the first post-key frame is a change: frames are
+    recorded only when something changed)."""
+    last, prev = (post[0] if post else None), None
     for f in post:
         s = json.dumps(pick(f))
         if prev is not None and s != prev:
@@ -163,6 +173,13 @@ def _result(a, kind, key, complete, settled, flags, **detail):
 def g_view(a: dict, kind: str) -> dict:
     """pan (a drag), wheel (one step), range (a button): the view moves to a COMPLETE frame with no gap, in one paint"""
     deep = a.get('deep')
+    if isinstance(deep, dict):
+        deep = deep.get('t')
+    if isinstance(deep, str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', deep):
+        import datetime as _dt
+        deep = _dt.datetime.strptime(deep, '%Y-%m-%d').replace(tzinfo=_dt.timezone.utc).timestamp()
+    if not isinstance(deep, (int, float)):
+        deep = None
     key = _key(a, ('pointermove',), need_button=True) if kind == 'pan' else _key(a, ('wheel',)) if kind == 'wheel' else _key(a, ('click',))
     if key is None:
         return _result(a, kind, None, None, None, {'NO_MOVE'}, note='no input event recorded')
@@ -194,6 +211,23 @@ def g_view(a: dict, kind: str) -> dict:
     done = next((f for f in moved if not _gap(_c(f), deep) and (last_gap is None or f['n'] > last_gap) and not _c(f).get('pill')), None)
     complete = _paint_ms(a, done, key) if done else None
     detail = {'first': _paint_ms(a, moved[0], key), 'fill': complete if gaps else None, 'gapFrames': len(gaps)}
+    if kind == 'pan' and done and not gaps:
+        # a drag is many moves: what the member feels is each move's lag once the view follows the pointer (the first
+        # change is reported apart as `first`: the chart's own drag start). Each move after the view began to follow:
+        # the first frame whose view differs from the view at that move, as painted, minus the move
+        moves = [e['ts'] for e in a.get('ev') or [] if e.get('ty') == 'pointermove' and (e.get('b') or 0) & 1 and e.get('ts') is not None]
+        lags = []
+        for m, m2 in zip(moves, moves[1:] + [None]):
+            if m < moved[0]['n'] and m2 is not None and m2 <= moved[0]['n']:
+                continue   # before the view began to follow
+            at = [f for f in post if f['n'] < m]
+            lr_at = _c(at[-1]).get('lr') if at else lr0
+            nxt_f = next((f for f in post if f['n'] >= m and _c(f).get('lr') != lr_at), None)
+            if nxt_f is not None and (m2 is None or nxt_f['n'] <= m2 + 34):
+                lags.append(_paint_ms(a, nxt_f, m))
+        if lags:
+            detail['moveLags'] = lags
+            complete = max(lags)
     # after the input ends (the drag's release, the wheel step, the click) nothing may move without input
     end = _key(a, ('pointerup',)) if kind == 'pan' else key
     if done:
@@ -226,8 +260,8 @@ def g_view(a: dict, kind: str) -> dict:
                 ok = abs(days - want) <= max(10, 0.15 * want) or (at_earliest and days < want)
             elif lab == 'YTD':
                 import datetime as _dt
-                y = _dt.datetime.utcfromtimestamp(vt[1]).year
-                jan1 = _dt.datetime(y, 1, 1).timestamp()
+                y = _dt.datetime.fromtimestamp(vt[1], _dt.timezone.utc).year
+                jan1 = _dt.datetime(y, 1, 1, tzinfo=_dt.timezone.utc).timestamp()
                 ok = abs(vt[0] - jan1) <= 10 * 86400 or at_earliest
             elif lab == 'Origin':
                 ok = at_earliest
@@ -259,7 +293,10 @@ def g_hover(a: dict, bars: dict | None) -> dict:
         px, _py, pw, _ph = info['plot']
         lo, hi = o['lr']
         exp_i = lo + (info['x'] - px) / pw * (hi - lo)
-        for i in range(int(round(exp_i)) - 2, int(round(exp_i)) + 3):
+        # the plot canvas also holds the price axis, so the pointer's bar is known to a few bars: +-7% of the view
+        # (a legend left on the previous move's bar, 15+ bars back, still fails)
+        tol = max(3, int(round(0.07 * (hi - lo))))
+        for i in range(int(round(exp_i)) - tol, int(round(exp_i)) + tol + 1):
             j = i - bars['first']
             if 0 <= j < len(bars['bars']):
                 want.add(f"{bars['bars'][j][4]:.2f}")
@@ -337,7 +374,8 @@ def g_ext(a: dict, rth_minutes: set | None) -> dict:
         done = None
     else:
         done = ch[0]
-        later = _after_change([f for f in post if f['n'] >= done['n']], lambda f: [pick(f), _view(_c(f))[0]])
+        # older history arriving left of the view (the newest index grows, the view moves with it) is not on screen
+        later = _after_change([f for f in post if f['n'] >= done['n']], lambda f: _view(_c(f)), tol=_same_view)
         if later:
             flags.add('VISIBLE_CHANGE')
     if any(_c(f).get('nb') is None for f in post) and base.get('nb'):
@@ -411,6 +449,11 @@ def g_layout(a: dict) -> dict:
     post = _post(a, key)
     want = info.get('cells')
     flags = set()
+    if want is not None and post:
+        # a new grid's extra cells start EMPTY ("Add ticker": no chart): the cells that carry a chart are the ones the
+        # grid ends the dwell with, each of which must draw (never more than the preset holds)
+        last = [k for k in (post[-1].get('c') or {}) if not k.startswith('flip-')]
+        want = max(1, min(want, len(last))) if last else want
 
     def ok(f):
         c = f.get('c') or {}
@@ -475,11 +518,10 @@ def g_bg(a: dict) -> dict:
     info = a.get('info') or {}
     if info.get('how') == 'not-hidden':
         return _result(a, 'bg', None, None, None, {'INVALID'}, note='the page never went hidden')
-    key = None
-    for e in a.get('ev') or []:
-        if (e.get('ty') == 'visibilitychange' and e.get('vis') == 'visible') or e.get('ty') == 'resume':
-            key = e.get('ts') if e.get('ts') is not None else e.get('h')
-            break
+    # the key: the page shown again (visibilitychange to visible), else its resume from frozen
+    evs = a.get('ev') or []
+    hit = next((e for e in evs if e.get('ty') == 'visibilitychange' and e.get('vis') == 'visible'), None) or next((e for e in evs if e.get('ty') == 'resume'), None)
+    key = None if hit is None else (hit.get('ts') if hit.get('ts') is not None else hit.get('h'))
     if key is None:
         return _result(a, 'bg', None, None, None, {'INVALID'}, note='no return to visible recorded')
     post = _post(a, key)
@@ -492,15 +534,22 @@ def g_bg(a: dict) -> dict:
             o = (f.get('c') or {}).get(cid)
             if not o or not o.get('nb'):
                 return False
-            if s.get('newest') is not None and o['nb'][0] is not None and o['nb'][0] < s['newest']:
+            # an intraday chart's bar times are the ET wall clock written as UTC: the server's newest bar is compared
+            # in both forms (newestEt = the same instant on the chart's clock)
+            if s.get('newest') is not None and o['nb'][0] is not None and o['nb'][0] < s['newest'] and not (s.get('newestEt') is not None and o['nb'][0] >= s['newestEt']):
                 return False
         return True
     done = next((f for f in post if fresh(f)), None)
-    if done is None:
+    first_raf = next((e.get('ts') for e in a.get('ev') or [] if str(e.get('ty') or '').startswith('raf-after-') and e.get('ts') is not None and e['ts'] >= key), None)
+    unchanged_fresh = done is None and not post and a.get('base') and fresh(a['base'])
+    if done is None and not unchanged_fresh:
         flags.add('STALE_ON_RETURN')
     if any(o.get('nb') is None for f in post for o in (f.get('c') or {}).values()) and all(o.get('nb') for o in base.values()):
         flags.add('BLANK')
     complete = None
+    if unchanged_fresh:
+        # nothing on the page changed and it was already fresh: on screen at the first frame after the return
+        complete = round(first_raf - key, 1) if first_raf is not None else None
     if done:
         changed = any(json.dumps((done.get('c') or {}).get(k, {}).get('nb')) != json.dumps(o.get('nb')) for k, o in base.items())
         complete = _paint_ms(a, done, key, tuple(server) or ('flip-chart',)) if changed else round(done['n'] - key, 1)
@@ -611,27 +660,35 @@ def g_live(a: dict) -> list:
     msgs = a.get('msgs') or []
     frames = a.get('frames') or []
     per = {}
-    for f in frames:
+    for f in ([a['base']] if a.get('base') else []) + frames:
         for cid, o in (f.get('c') or {}).items():
             if o and o.get('nb') and o.get('hs'):
                 per.setdefault(o['hs'].upper(), []).append((f['n'], o['nb'][1], cid, f))
     res = []
-    ticks = [(m['t'], s, p) for m in msgs for s, p in _ticks(m)]
-    for j, (t, s, p) in enumerate(ticks):
+    ticks = [(m['t'], s, p, bool(m.get('syn'))) for m in msgs for s, p in _ticks(m)]
+    for j, (t, s, p, syn) in enumerate(ticks):
         if s not in per:
             continue
-        nxt = next((t2 for t2, s2, _ in ticks[j + 1:] if s2 == s and t2 > t), None)
+        # a price map repeats every symbol of its bucket: a tick equal to what the chart already shows is no change
+        before = [x for x in per[s] if x[0] < t]
+        if before and abs((before[-1][1] or 0) - p) <= max(1e-9, 1e-7 * abs(p)):
+            continue
+        nxt = next((t2 for t2, s2, _, _s in ticks[j + 1:] if s2 == s and t2 > t), None)
         shown = next((x for x in per[s] if x[0] >= t and abs((x[1] or 0) - p) <= max(1e-9, 1e-7 * abs(p))), None)
         if shown and (nxt is None or shown[0] < nxt):
             ms = _paint_ms({'paints': a.get('paints')}, shown[3], t, (shown[2],))
-            res.append(_result({'i': a.get('i'), 'sub': f'tick {s}'}, 'live', t, ms, ms, set(), sym=s))
+            res.append(_result({'i': a.get('i'), 'sub': f'{"synthetic " if syn else ""}tick {s}'}, 'live', t, ms, ms, set(), sym=s, synthetic=syn))
         elif nxt is not None and nxt - t < 2000:
             continue   # replaced by a newer tick before it was due
         else:
-            res.append(_result({'i': a.get('i'), 'sub': f'tick {s}'}, 'live', t, None, None, {'MISSED'}, sym=s))
+            res.append(_result({'i': a.get('i'), 'sub': f'{"synthetic " if syn else ""}tick {s}'}, 'live', t, None, None, {'MISSED'}, sym=s, synthetic=syn))
     for ch in a.get('checks') or []:
         for cid, x in ch.items():
             if not isinstance(x, dict) or not x.get('chart') or not x.get('api'):
+                continue
+            # only a LIVE regular session compares: the 1m (RTH) forming bar opened within the last 3 minutes. Off
+            # hours the chart rightly shows the close and there is nothing forming to compare with
+            if ch.get('wall') is None or x['api'][0] is None or ch['wall'] - x['api'][0] > 180:
                 continue
             c0, c1 = x['chart'][1], x['api'][1]
             if c0 and c1 and abs(c0 - c1) / abs(c1) > 0.002:
@@ -725,8 +782,8 @@ def grade_dir(d: str) -> dict:
             problems.append(f'{n}: unreadable')
     rows = {}
     for r in results:
-        for k in (r['pass'], 'ACT ' + r['kind']):
-            g = rows.setdefault(k, {'n': 0, 'failed': 0, 'flags': {}, 'complete': [], 'settled': [], 'worst': []})
+        for k in (r['pass'] + (' synthetic' if r.get('synthetic') else ''), 'ACT ' + r['kind'] + (' synthetic' if r.get('synthetic') else '')):
+            g = rows.setdefault(k, {'n': 0, 'failed': 0, 'flags': {}, 'complete': [], 'settled': [], 'worst': [], 'first': []})
             g['n'] += 1
             g['failed'] += 1 if r['flags'] else 0
             for f in r['flags']:
@@ -734,6 +791,8 @@ def grade_dir(d: str) -> dict:
             if r.get('timed') or r['kind'] == 'open':
                 g['complete'].append(r.get('complete'))
                 g['settled'].append(r.get('settled'))
+                if r.get('first') is not None:
+                    g['first'].append(r['first'])
                 g['worst'].append((r.get('complete') if r.get('complete') is not None else 1e9, r['pass'], r.get('i'), r.get('sub')))
     out = {}
     for k, g in rows.items():
@@ -741,6 +800,7 @@ def grade_dir(d: str) -> dict:
         w = sorted(g['worst'], reverse=True)[:3]
         out[k] = {'actions': g['n'], 'failed': g['failed'], 'flags': g['flags'], 'p50': pct(g['complete'], 0.5),
                   'p100': None if never else pct(g['complete'], 1), 'neverComplete': never, 'settledP100': pct(g['settled'], 1),
+                  'firstP100': pct(g['first'], 1),
                   'worst': [{'pass': p, 'i': i, 'sub': s, 'complete': None if c >= 1e9 else c} for c, p, i, s in w]}
     return {'dir': d, 'actions': len(results), 'failed': sum(1 for r in results if r['flags']), 'rows': out, 'problems': problems, 'results': results}
 
@@ -751,8 +811,8 @@ def table(g: dict) -> str:
     out = [f"### NEW CATEGORIES: {g['actions']} actions, {g['failed']} failed (bar: first complete paint <= {BAR_MS} ms p100; "
            f"open: ms from navigation start, cold <= {OPEN_COLD_MS}, warm <= {OPEN_WARM_MS})", '']
     used = [f for f in FLAGS if any(f in r['flags'] for r in g['rows'].values())]
-    out += ['| category / pass | actions | FAILED | complete p50 | complete p100 | never complete | settled p100 | ' + ' | '.join(used) + ' | worst |',
-            '|' + '---|' * (8 + len(used))]
+    out += ['| category / pass | actions | FAILED | complete p50 | complete p100 | never complete | settled p100 | first change p100 | ' + ' | '.join(used) + ' | worst |',
+            '|' + '---|' * (9 + len(used))]
 
     def over(r):
         return (r['p100'] if r['p100'] is not None else 1e9) - (OPEN_COLD_MS if False else BAR_MS)
@@ -761,7 +821,7 @@ def table(g: dict) -> str:
         r = g['rows'][k]
         worst = '; '.join(f"{w['pass']}#{w['i']} {w['sub']} {w['complete']}" for w in r['worst'][:2])
         out.append(f"| {k} | {r['actions']} | {r['failed']} | {r['p50']} | {r['p100'] if r['p100'] is not None else 'NEVER'} | {r['neverComplete']} | "
-                   f"{r['settledP100']} | " + ' | '.join(str(r['flags'].get(f, 0)) for f in used) + f" | {worst} |")
+                   f"{r['settledP100']} | {r['firstP100'] if r['firstP100'] is not None else '-'} | " + ' | '.join(str(r['flags'].get(f, 0)) for f in used) + f" | {worst} |")
     if g['problems']:
         out += ['', 'Problems (interaction passes):'] + [f'- {p}' for p in g['problems']]
     return '\n'.join(out)
@@ -779,8 +839,14 @@ def self_check() -> None:
              'frames': [fr(1012, lr=(-20, 80), vt=(100 * D, 200 * D)), fr(1110, lr=(-20, 80), vt=(100 * D, 200 * D))], 'paints': [{'w': 'flip-chart', 't': 1012, 'c': 1020}]}
     clean['frames'][0]['c']['flip-chart']['lr'] = [5, 105]
     clean['frames'][1]['c']['flip-chart']['lr'] = [5, 105]
+    w_in0 = {'i': 1, 'kind': 'wheel', 'sub': 'in', 'base': fr(990), 'ev': [ev('wheel', 1000)], 'frames': [], 'paints': []}
     g = g_view(clean, 'pan')
     assert not g['flags'] and g['complete'] == 20.0, g
+    # the paint attribution: the read at n=1066 (previous read 1016) saw the new view; the paint that drew it started in
+    # an earlier frame (t=1012), ran long and ended at 1060: it is that paint (complete 1066.6), not the next one
+    long_f = {**w_in0, 'frames': [{**fr(1066, lr=(20, 100), t=1062), 'p': 1016}],
+              'paints': [{'w': 'flip-chart', 't': 1012, 'end': 1060, 'c': 1066.6}, {'w': 'flip-chart', 't': 1178, 'end': 1180, 'c': 1182}]}
+    assert g_view(long_f, 'wheel')['complete'] == 66.6, g_view(long_f, 'wheel')
     gap = {**clean, 'frames': [fr(1012, lr=(-30, 70), vt=(500 * D, 600 * D)), fr(1200, lr=(10, 110), ni=400, vt=(400 * D, 600 * D))], 'paints': []}
     g = g_view(gap, 'pan')
     assert 'GAP' in g['flags'] and 'OVER_40MS' in g['flags'] and g['fill'] == 200.0, g
@@ -861,7 +927,12 @@ def self_check() -> None:
           'frames': [fr(1008)], 'server': {'flip-chart': {'newest': 1000}}, 'paints': []}
     assert not g_bg(bg)['flags'] and g_bg(bg)['complete'] == 8.0, g_bg(bg)
     assert 'STALE_ON_RETURN' in g_bg({**bg, 'server': {'flip-chart': {'newest': 2000}}})['flags']
+    assert not g_bg({**bg, 'server': {'flip-chart': {'newest': 19000, 'newestEt': 1000}}})['flags'], 'the ET-clock form of the newest bar read as stale'
+    assert 'STALE_ON_RETURN' in g_bg({**bg, 'server': {'flip-chart': {'newest': 19000, 'newestEt': 1300}}})['flags']
     assert 'INVALID' in g_bg({**bg, 'info': {'how': 'not-hidden'}})['flags']
+    still = {**bg, 'frames': [], 'ev': bg['ev'] + [{'ty': 'raf-after-visibilitychange', 'ts': 1011, 'h': 1011}]}
+    assert not g_bg(still)['flags'] and g_bg(still)['complete'] == 11.0, g_bg(still)
+    assert 'STALE_ON_RETURN' in g_bg({**still, 'server': {'flip-chart': {'newest': 2000}}})['flags']
     # OPEN: cold under 1 s, warm over 300 ms; a short first paint that filled
     op = {'i': 12, 'kind': 'open', 'sub': 'cold', 'expect': 1, 'frames': [fr(600)]}
     assert not g_open(op)['flags'] and g_open(op)['complete'] == 600
@@ -880,9 +951,12 @@ def self_check() -> None:
     g = g_live(lv)
     assert len(g) == 1 and not g[0]['flags'] and g[0]['complete'] == 12.0, g
     assert 'MISSED' in g_live({**lv, 'frames': [fr(990, nb=(1, 10.0))]})[0]['flags']
+    same = {**lv, 'msgs': [{'t': 1000, 'd': json.dumps({'AAA': {'price': 10.0}})}], 'frames': [fr(990, nb=(1, 10.0))]}
+    assert not any('MISSED' in x['flags'] for x in g_live(same)), 'an unchanged price in a bucket map read as a missed tick'
     rep = {**lv, 'msgs': [{'t': 1000, 'd': json.dumps({'sym': 'AAA', 'price': 10.4})}, {'t': 1005, 'd': json.dumps({'sym': 'AAA', 'price': 10.5})}]}
     assert [x['flags'] for x in g_live(rep)] == [[]], g_live(rep)
-    assert 'CLOSE_MISMATCH' in g_live({**lv, 'msgs': [], 'checks': [{'flip-chart': {'sym': 'AAA', 'chart': [1, 10.0], 'api': [1, 10.5]}}]})[0]['flags']
+    assert 'CLOSE_MISMATCH' in g_live({**lv, 'msgs': [], 'checks': [{'wall': 100, 'flip-chart': {'sym': 'AAA', 'chart': [1, 10.0], 'api': [60, 10.5]}}]})[0]['flags']
+    assert not g_live({**lv, 'msgs': [], 'checks': [{'wall': 9000, 'flip-chart': {'sym': 'AAA', 'chart': [1, 10.0], 'api': [60, 10.5]}}]})[0]['flags'], 'an off-hours close compared'
     # PROFILED actions are never timed
     assert 'PROFILED' in g_view({**w_in, 'profiled': True}, 'wheel')['flags'] and g_view({**w_in, 'profiled': True}, 'wheel')['complete'] is None
     # the 40 ms bar itself

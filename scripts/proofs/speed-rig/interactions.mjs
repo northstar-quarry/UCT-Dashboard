@@ -34,6 +34,8 @@ function actLib() {
     const tgt = ty === 'visibilitychange' || ty === 'resume' ? document : window
     tgt.addEventListener(ty, (e) => {
       if (A.ev.length < 20000) A.ev.push({ ty, ts: Math.round(e.timeStamp * 10) / 10, h: Math.round(performance.now() * 10) / 10, b: e.buttons || 0, k: e.key || null, vis: document.visibilityState })
+      // the first frame after a return (bg): when the page is on screen again, even if nothing on it changes
+      if ((ty === 'visibilitychange' && document.visibilityState === 'visible') || ty === 'resume') requestAnimationFrame(() => { const n = performance.now(); A.ev.push({ ty: 'raf-after-' + ty, ts: Math.round(n * 10) / 10, h: Math.round(n * 10) / 10 }) })
     }, { capture: true, passive: true })
   }
   const tnum = (t) => (t == null ? null : typeof t === 'number' ? t : typeof t === 'string' ? Date.parse(t) / 1000 : t.year ? Date.UTC(t.year, t.month - 1, t.day) / 1000 : null)
@@ -73,21 +75,33 @@ function actLib() {
     A.ev.length = 0
     A.frames.length = 0
     let prev = ''
-    const tick = (t) => {
-      if (!A.on) return
+    // the state is read AFTER the frame's own work (a message posted from the frame's callback runs once its rendering
+    // is done): the chart applies a new view inside its own frame callback, so a read at the frame's start saw the old
+    // view and the paint that drew the new one was one frame earlier than the read (a 16 ms over-count)
+    if (A.ch) { try { A.ch.port1.close() } catch (e) { /* */ } }
+    const ch = (A.ch = new MessageChannel())
+    let pend = null
+    const tick = (t) => { if (!A.on) return; pend = t; ch.port2.postMessage(0); requestAnimationFrame(tick) }
+    A.sample = (t) => {
+      if (!A.on || t == null) return
       const c = {}
       for (const id of A.ids()) { const o = A.read(id); if (o) c[id] = o }
       let x = null
       try { x = A.extra ? A.extra() : null } catch (e) { x = { err: String(e).slice(0, 60) } }
       const j = JSON.stringify([c, x])
-      if (j !== prev) { const f = { t: Math.round(t * 10) / 10, n: Math.round(performance.now() * 10) / 10, c, x }; if (A.frames.length < A.max) A.frames.push(f); A.last = f; prev = j }
-      requestAnimationFrame(tick)
+      // p: the previous read (same state as before): the paint that drew this state ran between p and n
+      const now = performance.now()
+      if (j !== prev) { const f = { t: Math.round(t * 10) / 10, n: Math.round(now * 10) / 10, p: A.lastN == null ? null : Math.round(A.lastN * 10) / 10, c, x }; if (A.frames.length < A.max) A.frames.push(f); A.last = f; prev = j }
+      A.lastN = now
     }
+    ch.port1.onmessage = () => A.sample(pend)
+    A.sample(performance.now())
     requestAnimationFrame(tick)
     return true
   }
   A.stop = () => { A.on = false; return true }
-  A.mark = () => Math.round(performance.now() * 10) / 10
+  // the mark first samples the page as it is now (with the action's own extra read in place): the action's base
+  A.mark = () => { if (A.sample) A.sample(performance.now()); return Math.round(performance.now() * 10) / 10 }
   // everything recorded since the previous take: the frame in force at `from` is the base
   A.take = (from) => {
     const fr = A.frames.splice(0)
@@ -198,7 +212,7 @@ function liveHook() {
   const L = (window.__liveHook = { msgs: [], max: 20000 })
   const rec = (src, type, data) => {
     if (L.msgs.length >= L.max) return
-    L.msgs.push({ t: Math.round(performance.now() * 10) / 10, src, type, d: typeof data === 'string' ? data.slice(0, 600) : null })
+    L.msgs.push({ t: Math.round(performance.now() * 10) / 10, src, type, d: typeof data === 'string' ? data.slice(0, 600) : null, ...(L.syn ? { syn: 1 } : {}) })
   }
   const E = window.EventSource
   if (E) {
@@ -206,7 +220,11 @@ function liveHook() {
     const wrap = (es, type, fn) => function (ev) { if (!seen.has(ev)) { seen.add(ev); rec(es.__url || '', type, ev && ev.data) } return fn.apply(this, arguments) }
     const add = E.prototype.addEventListener
     E.prototype.addEventListener = function (type, fn, o) { return add.call(this, type, typeof fn === 'function' ? wrap(this, type, fn) : fn, o) }
-    const W = function (url, o) { const es = new E(url, o); try { es.__url = String(url).replace(location.origin, '').split('?')[0] } catch (e) { /* */ } return es }
+    L.es = []
+    const W = function (url, o) { const es = new E(url, o); try { es.__url = String(url).replace(location.origin, '').split('?')[0] } catch (e) { /* */ } L.es.push(es); return es }
+    // (--live-synthetic) a SYNTHETIC message, in the stream's own format, dispatched on the page's open stream of that
+    // path: the app's own listeners handle it exactly as a server message (the client half of tick-to-screen, off hours)
+    window.__rigEmit = (path, type, data) => { let n = 0; for (const es of L.es) { if (es.readyState === 2 || String(es.__url).indexOf(path) < 0) continue; L.syn = true; try { es.dispatchEvent(new MessageEvent(type, { data: JSON.stringify(data) })) } finally { L.syn = false } n++ } return n }
     W.prototype = E.prototype
     Object.assign(W, { CONNECTING: 0, OPEN: 1, CLOSED: 2 })
     const d = Object.getOwnPropertyDescriptor(E.prototype, 'onmessage')
@@ -246,7 +264,7 @@ export async function runActs(ctx) {
   const key = async (k, code, vk, mods = 0, text) => { await c.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: mods, ...(text ? { text, unmodifiedText: text } : {}) }); await c.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: mods }) }
   // the center of the first visible, non-inert element matching `sel` (inside `within`, a widget id, when given) whose
   // text (trimmed) passes `textRe`
-  const elAt = (sel, within, textRe) => run(`(()=>{const root=${within ? `[...document.querySelectorAll('[data-widget-id=${JSON.stringify(JSON.stringify(within)).slice(1, -1)}]')].find(w=>!w.closest('[inert]'))` : 'document'};if(!root)return null;const re=${textRe ? `new RegExp(${JSON.stringify(textRe)})` : 'null'};const el=[...root.querySelectorAll(${JSON.stringify(sel)})].find(e=>!e.closest('[inert]')&&e.getBoundingClientRect().width>0&&(!re||re.test((e.textContent||'').trim())||re.test(e.getAttribute('title')||'')||re.test(e.getAttribute('aria-label')||'')));if(!el)return null;const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,text:(el.textContent||'').trim().slice(0,40),disabled:!!el.disabled}})()`)
+  const elAt = (sel, within, textRe, scroll = false) => run(`(()=>{const root=${within ? `[...document.querySelectorAll('[data-widget-id=${JSON.stringify(JSON.stringify(within)).slice(1, -1)}]')].find(w=>!w.closest('[inert]'))` : 'document'};if(!root)return null;const re=${textRe ? `new RegExp(${JSON.stringify(textRe)})` : 'null'};const el=[...root.querySelectorAll(${JSON.stringify(sel)})].find(e=>!e.closest('[inert]')&&e.getBoundingClientRect().width>0&&(!re||re.test((e.textContent||'').trim())||re.test(e.getAttribute('title')||'')||re.test(e.getAttribute('aria-label')||'')));if(!el)return null;if(${scroll ? 'true' : 'false'})el.scrollIntoView({block:'center'});const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,text:(el.textContent||'').trim().slice(0,40),disabled:!!el.disabled}})()`)
   const plot = async (id = 'flip-chart') => run(`(()=>{const A=window.__act;const o=A.read(${JSON.stringify(id)});return o&&o.r?{x:o.r[0],y:o.r[1],w:o.r[2],h:o.r[3],lr:o.lr,ni:o.ni,nb:o.nb,hs:o.hs}:null})()`)
   const symNow = async () => run(`(()=>{const o=window.__act.read('flip-chart');return o&&o.hs})()`)
   const focusChart = () => run(`(()=>{const W=window.__act.front('flip-chart');const all=W?[...W.querySelectorAll('[tabindex="0"]')].filter((e)=>!e.closest('[inert]')):[];const el=all.find(e=>e.querySelector('canvas'))||all[0]||W;if(el&&el.focus){el.focus({preventScroll:true});return document.activeElement===el}return false})()`)
@@ -254,7 +272,7 @@ export async function runActs(ctx) {
   let deep = null
   const readDeep = async () => {
     const sym = await symNow()
-    try { const dr = await run(ctx.deepEarliestJs(sym, tf)); if (dr && dr.daily) dr.list.push(ctx.dailySource(dr.daily)); deep = { sym, tf, earliest: ctx.deepEarliest(dr && dr.list) } } catch (e) { deep = { sym, tf, earliest: null, error: String(e).slice(0, 80) } }
+    try { const dr = await run(ctx.deepEarliestJs(sym, tf)); if (dr && dr.daily) dr.list.push(ctx.dailySource(dr.daily)); const e = ctx.deepEarliest(dr && dr.list); const t = e && e.t != null ? (typeof e.t === 'number' ? e.t : Date.parse(String(e.t).length === 10 ? e.t + 'T00:00:00Z' : e.t) / 1000) : null; deep = { sym, tf, earliest: Number.isFinite(t) ? t : null, source: e } } catch (e) { deep = { sym, tf, earliest: null, error: String(e).slice(0, 80) } }
     return deep
   }
   // one action: mark, the input, the dwell, then everything the page recorded for it
@@ -267,12 +285,23 @@ export async function runActs(ctx) {
     const info = await doInput()
     if (prof) { await sleep(1500); const { profile } = await c.send('Profiler.stop'); writeFileSync(OUT.replace(/\.json$/, '') + `.act${i}.cpuprofile`, JSON.stringify(profile)); await sleep(Math.max(0, dwell - 1500)) } else await sleep(dwell)
     const got = await run(`window.__act.take(${from})`)
+    // --act-shot=1 (debugging a driver): what the page shows at the end of each action's dwell
+    if (arg('act-shot', '') === '1') { try { const { data } = await c.send('Page.captureScreenshot', { format: 'png' }); writeFileSync(OUT.replace(/\.json$/, '') + `.act${i}.png`, Buffer.from(data, 'base64')) } catch { /* none */ } }
     const rec = { i, kind, sub, from, ...(info && typeof info === 'object' ? { info } : {}), ...extra, ...got, ...(prof ? { profiled: true } : {}), deep: deep && deep.earliest != null ? deep.earliest : null }
     acts.push(rec)
     flush()
     return rec
   }
   const perSym = (n) => Math.max(1, Math.ceil(n / SYMS))
+  try { await drive() } catch (e) {
+    // a driver that could not find its control: what the page showed, for the record (a screenshot and the controls'
+    // labels; never a value from the page's data)
+    try { const { data } = await c.send('Page.captureScreenshot', { format: 'png' }); writeFileSync(OUT.replace(/\.json$/, '') + '.fail.png', Buffer.from(data, 'base64')) } catch { /* none */ }
+    try { out.acts.failPage = await run(`(()=>({path:location.pathname,dialogs:[...document.querySelectorAll('[role=dialog]')].map(d=>(d.getAttribute('aria-label')||'').slice(0,40)),guides:[...new Set([...document.querySelectorAll('[data-guide]')].filter(e=>e.getBoundingClientRect().width>0).map(e=>e.getAttribute('data-guide')))].slice(0,80),tickers:document.querySelectorAll('[data-testid^="ticker-"]').length,rgl:document.querySelectorAll('.react-resizable-handle').length}))()`) } catch { /* none */ }
+    flush()
+    throw e
+  }
+  async function drive() {
 
   if (kind === 'pan' || kind === 'wheel' || kind === 'hover' || kind === 'range') {
     await run(`window.__act.start(${JSON.stringify({ ids })})`)
@@ -337,9 +366,13 @@ export async function runActs(ctx) {
           await focusChart()
           await key('A', 'KeyA', 65, 1 | 8)   // Alt+Shift+A: the chart's "add indicator"
           let row = null
-          for (let k = 0; k < 20 && !row; k++) { await sleep(150); row = await elAt(`li[data-def-id="${def}"]`, null, null) }
+          for (let k = 0; k < 20 && !row; k++) { await sleep(150); row = await elAt(`li[data-def-id="${def}"]`, null, null, true) }
+          await sleep(250)   // the list scrolled to the row (untimed): read its place again
+          row = (await elAt(`li[data-def-id="${def}"]`, null, null)) || row
           if (!row) throw new Error(`the Indicators library did not open with a ${def} row`)
-          await act(`${what} ${def}`, async () => { await clickAt(row.x, row.y); return { def, pre } }, DW || 3000)
+          const rec = await act(`${what} ${def}`, async () => { await clickAt(row.x, row.y); return { def, pre, row: row.text } }, DW || 3000)
+          rec.rowAfter = await run(`(()=>{const li=[...document.querySelectorAll('li[data-def-id=${JSON.stringify(def)}]')].find(e=>e.getBoundingClientRect().width>0);return li?{cls:String(li.className).slice(0,80),pressed:li.getAttribute('aria-pressed')||li.getAttribute('aria-checked')||li.getAttribute('aria-selected'),text:li.textContent.trim().slice(0,60),dialogs:document.querySelectorAll('[role=dialog]').length}:null})()`)
+          flush()
           await key('Escape', 'Escape', 27)
           await sleep(600)
         }
@@ -349,7 +382,9 @@ export async function runActs(ctx) {
     await run(`window.__act.start(${JSON.stringify({ ids })})`)
     for (let s = 0; s < SYMS; s++) {
       if (s > 0) await nextRow()
-      for (const which of ['ext', 'rth', 'ext', 'rth']) {
+      // start from the session the chart is NOT in (a click on the active button changes nothing)
+      const extOn = await run(`(()=>{const W=window.__act.front('flip-chart');const b=W&&[...W.querySelectorAll('[data-guide="chart.session"] button')].find(x=>/Active/.test(String(x.className)));return !!(b&&/EXT|Extended/i.test(b.textContent))})()`)
+      for (const which of extOn ? ['rth', 'ext', 'rth', 'ext'] : ['ext', 'rth', 'ext', 'rth']) {
         const b = await elAt('[data-guide="chart.session"] button', 'flip-chart', which === 'ext' ? 'pre-market|^EXT$|Extended' : 'Regular session|^RTH$|Regular Hours')
         if (!b) throw new Error(`no ${which} session button on the chart`)
         const rec = await act(which, async () => { await clickAt(b.x, b.y); return { which } }, DW || 3000)
@@ -385,18 +420,37 @@ export async function runActs(ctx) {
     const st = await run(`fetch('/api/watchlists/${made.id}/items/bulk',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbols:${JSON.stringify(symsB)}})}).then(r=>r.status)`)
     if (st !== 200) throw new Error('could not fill the second watchlist: ' + st)
     out.acts.lists = { A: { name: ctx.listName, syms: ctx.listSyms }, B: { name: nameB, syms: symsB } }
+    // the page read its lists when it loaded: a list made after that opens with 0 stocks (measured 2026-11-28, 3 s and
+    // more), so the page is reloaded (untimed) to hold list B as a member's page holds the lists they already have
+    await c.send('Page.reload', {})
+    for (let k = 0; k < 120; k++) { await sleep(500); if (await run(`!!(window.__uctChartDebug&&window.__uctChartDebug['flip-chart']&&window.__uctChartDebug['flip-chart'].newestBar())&&(document.querySelector('[data-board-current]')||document).querySelectorAll('[data-watch-sym]').length>0`).catch(() => false)) break }
+    await sleep(4000)
+    await run(`(${actLib.toString()})()`)
+    await run('(()=>{if(window.__flip)window.__flip.on=false;return true})()')
     await run(`window.__act.start(${JSON.stringify({ ids })})`)
     await run(call(extraRows))
     for (const to of ['B', 'A', 'B', 'A']) {
       const L = out.acts.lists[to]
-      // open the widget's list picker (untimed): its "Lists" button, else its title
-      let opener = await elAt('[data-guide="watchlist.lists"]', 'flip-wl', null)
-      if (!opener) opener = await elAt('[data-guide="watchlist.title"]', 'flip-wl', null)
-      if (!opener) throw new Error('no list picker opener on the watchlist widget')
-      await clickAt(opener.x, opener.y)
+      // open the widget's list library (untimed): the rail toggle in its header (the /charts frame), else the older
+      // "Lists" picker; then the My Lists tab, then the list's row
+      const inLib = await elAt('[data-guide="watchlist.library"]', null, null)
+      let lib = !!inLib
+      if (!lib) {
+        const tog = await elAt('[data-guide="watchlist.libraryToggle"]', 'flip-wl', null)
+        const opener = tog || (await elAt('[data-guide="watchlist.lists"]', 'flip-wl', null))
+        if (!opener) throw new Error('no list library or picker opener on the watchlist widget')
+        await clickAt(opener.x, opener.y)
+        lib = !!tog
+        await sleep(300)
+      }
+      const scope = lib ? '[data-guide="watchlist.library"]' : '[data-guide="watchlist.picker"]'
+      const mine = await elAt(`${scope} [role="tab"]`, null, '^My')
+      if (mine) { await clickAt(mine.x, mine.y); await sleep(250) }
       let row = null
-      for (let k = 0; k < 20 && !row; k++) { await sleep(150); row = await elAt('[data-guide="watchlist.picker"] button', null, L.name.replace(/[^\w-]/g, '')) }
-      if (!row) throw new Error(`list ${L.name} not offered by the picker`)
+      for (let k = 0; k < 20 && !row; k++) { await sleep(150); row = await elAt(`${scope} button:not([aria-label])`, null, L.name.replace(/[^\w-]/g, ''), true) }
+      if (!row) throw new Error(`list ${L.name} not offered by the ${lib ? 'library' : 'picker'}`)
+      await sleep(200)
+      row = (await elAt(`${scope} button:not([aria-label])`, null, L.name.replace(/[^\w-]/g, ''))) || row
       await act(`to ${to}`, async () => { await clickAt(row.x, row.y); return { to, name: L.name, syms: L.syms } }, DW || 3000)
     }
   } else if (kind === 'layout') {
@@ -420,9 +474,12 @@ export async function runActs(ctx) {
     }
   } else if (kind === 'resize') {
     await run(`window.__act.start(${JSON.stringify({ ids })})`)
-    // the edge between the chart and its neighbour: the merged seam, else the chart's own corner handle
-    let h = await elAt('[data-guide="workspace.seam"][aria-orientation="vertical"]', null, null)
-    if (!h) h = await elAt('.react-resizable-handle-se, .react-resizable-handle-ne', 'flip-chart', null)
+    // the edge between the chart and its neighbour: the merged seam, else the chart's own right-edge handle (the board's
+    // custom handles, `widget.resize.e`: the neighbour shrinks live), else its corner
+    const findEdge = async () => { let e = await elAt('[data-guide="workspace.seam"][aria-orientation="vertical"]', null, null)
+    if (!e) e = await run(`(()=>{const W=window.__act.front('flip-chart');const it=W&&W.closest('.react-grid-item');const el=it&&[it.querySelector('[data-guide="widget.resize.e"]'),it.querySelector('[data-guide="widget.resize.se"]'),it.querySelector('.react-resizable-handle-se')].find(e=>e&&e.getBoundingClientRect().width>0);if(!el)return null;const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,cls:String(el.className).slice(0,60)}})()`)
+    return e }
+    let h = await findEdge()
     if (!h) throw new Error('no resize edge for the chart')
     out.acts.handle = h
     for (const dir of [-1, 1]) {
@@ -434,7 +491,9 @@ export async function runActs(ctx) {
         await act(dir < 0 ? 'narrower' : 'wider', async () => { await mouse('mouseMoved', x, h.y, { button: 'left', buttons: 1 }); return { x } }, DW || 400)
       }
       await act('release', async () => { await mouse('mouseReleased', x, h.y, { button: 'left', buttons: 0, clickCount: 1 }); return { x } }, 1500)
-      h = { ...h, x }
+      // the edge lands where the grid put it (it snaps to a column): read it again for the other direction
+      const again = await findEdge()
+      h = again ? { ...again } : { ...h, x }
     }
   } else if (kind === 'bg') {
     await run(`window.__act.start(${JSON.stringify({ ids })})`)
@@ -442,22 +501,35 @@ export async function runActs(ctx) {
     const me = targetInfos.find((t) => t.type === 'page' && /\/charts/.test(t.url))
     if (!me) throw new Error('the chart page target was not found')
     for (const ms of String(arg('bg-ms', '30000,180000')).split(',').map(Number).filter((x) => x > 0)) {
-      const { targetId } = await c.send('Target.createTarget', { url: 'about:blank', background: false })
-      await c.send('Target.activateTarget', { targetId })
+      // a real background tab first (another tab in front); headless Chrome may keep the page 'visible' then, and the
+      // page is EMULATED hidden instead: document.visibilityState / hidden answer 'hidden' and visibilitychange fires
+      // (the app's own visibility code runs as for a real hide), and the page is FROZEN (timers and frames stop, as
+      // Chrome does to a background tab). The record says which (`how`); a page neither could hide is INVALID.
+      // (2026-11-28, measured) headless Chrome hides the page a few seconds after another tab comes to the front and
+      // never shows it again (no frames after the return): the cloud rig therefore EMULATES the hide by default;
+      // --bg-tab=1 (a headful run) uses a real tab in front
+      const realTab = arg('bg-tab', '0') === '1'
+      const targetId = realTab ? (await c.send('Target.createTarget', { url: 'about:blank', background: false })).targetId : null
+      if (realTab) await c.send('Target.activateTarget', { targetId })
       let hidden = false
-      for (let k = 0; k < 20 && !hidden; k++) { await sleep(250); hidden = await run('document.visibilityState === "hidden"') }
+      for (let k = 0; realTab && k < 40 && !hidden; k++) { await sleep(250); hidden = await run('document.visibilityState === "hidden"') }
       let how = hidden ? 'tab' : null
-      if (!hidden) { await c.send('Page.setWebLifecycleState', { state: 'frozen' }).then(() => { how = 'frozen' }).catch(() => { how = 'not-hidden' }) }
+      if (!hidden) {
+        await run(`(()=>{for(const [k,v] of [['visibilityState','hidden'],['hidden',true]])Object.defineProperty(document,k,{configurable:true,get:()=>v});document.dispatchEvent(new Event('visibilitychange'));return document.visibilityState})()`)
+        await c.send('Page.setWebLifecycleState', { state: 'frozen' }).then(() => { how = 'emulated+frozen' }).catch(() => { how = 'emulated' })
+      }
       const before = await run(`(()=>{const o={};for(const id of ${JSON.stringify(ids)}){o[id]=window.__act.read(id)}return o})()`).catch(() => null)
       await sleep(ms)
       const rec = await act(`back after ${Math.round(ms / 1000)} s`, async () => {
-        if (how === 'frozen') await c.send('Page.setWebLifecycleState', { state: 'active' })
-        await c.send('Target.activateTarget', { targetId: me.targetId })
-        await c.send('Target.closeTarget', { targetId }).catch(() => {})
-        return { ms, how, before }
+        // the other tab closes, this one comes to the front, and (emulated) the page's own visibility is handed back: the
+        // browser fires visibilitychange when the page is shown; if it already is, the event is fired here
+        if (targetId) { await c.send('Target.closeTarget', { targetId }).catch(() => {}); await c.send('Target.activateTarget', { targetId: me.targetId }); await c.send('Page.bringToFront').catch(() => {}) }
+        if (how === 'emulated+frozen') await c.send('Page.setWebLifecycleState', { state: 'active' })
+        if (how && how.startsWith('emulated')) await run(`(async()=>{delete document.visibilityState;delete document.hidden;for(let k=0;k<40&&document.visibilityState!=='visible';k++)await new Promise(r=>setTimeout(r,50));if(document.visibilityState==='visible'&&!window.__act.ev.some(e=>e.ty==='visibilitychange'&&e.vis==='visible'))document.dispatchEvent(new Event('visibilitychange'));return document.visibilityState})()`)
+        return { ms, how: how || 'not-hidden', before }
       }, DW || 4000)
       // the server's newest bar per chart now (an independent read): the freshness truth
-      rec.server = await run(`(async()=>{const o={};for(const id of ${JSON.stringify(ids)}){const h=window.__uctChartDebug[id];const W=window.__act.front(id);const hl=W&&W.querySelector('[data-testid="sym-label"]');const sym=hl?hl.textContent.trim().split(/\\s+/)[0]:null;const tf=${JSON.stringify({ 'flip-chart': tf, 'flip-chart-2': ctx.tf2 || null })}[id];if(!sym||!tf)continue;try{const r=await fetch('/api/bars/'+encodeURIComponent(sym)+'?tf='+tf+'&bars=3',{credentials:'include',cache:'no-store'});const j=await r.json();const a=Array.isArray(j)?j:(j&&(j.bars||j.data||j.candles))||[];const x=a[a.length-1];o[id]={sym,tf,newest:x?window.__act.tnum(x.t!=null?x.t:x.time):null,close:x?(x.c!=null?x.c:x.close):null}}catch(e){o[id]={sym,tf,error:String(e).slice(0,60)}}}return o})()`)
+      rec.server = await run(`(async()=>{const o={};for(const id of ${JSON.stringify(ids)}){const h=window.__uctChartDebug[id];const W=window.__act.front(id);const hl=W&&W.querySelector('[data-testid="sym-label"]');const sym=hl?hl.textContent.trim().split(/\\s+/)[0]:null;const tf=${JSON.stringify({ 'flip-chart': tf, 'flip-chart-2': ctx.tf2 || null })}[id];if(!sym||!tf)continue;const sb=W&&[...W.querySelectorAll('[data-guide="chart.session"] button')].find(b=>/Active/.test(String(b.className)));const ext=!!(sb&&/EXT|Extended|PM|PRE|Post|Pre/i.test(sb.textContent));const sess=(tf==='D'||tf==='W'||tf==='M')?'':(ext?'':'&session=rth');try{const r=await fetch('/api/bars/'+encodeURIComponent(sym)+'?tf='+tf+'&bars='+(sess?'200':'3')+sess,{credentials:'include',cache:'no-store'});const j=await r.json();const a=Array.isArray(j)?j:(j&&(j.bars||j.data||j.candles))||[];const etMin=(t)=>{const p=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour12:false,hour:'2-digit',minute:'2-digit'}).formatToParts(new Date(t*1000));const g=(k)=>Number((p.find(q=>q.type===k)||{}).value);return (g('hour')%24)*60+g('minute')};const rows=a.filter(b=>{if(!sess)return true;const t=window.__act.tnum(b.t!=null?b.t:b.time);const m=etMin(t);return m>=570&&m<960});const x=rows[rows.length-1];const nt=x?window.__act.tnum(x.t!=null?x.t:x.time):null;const off=(t)=>{const p=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',timeZoneName:'shortOffset'}).formatToParts(new Date(t*1000)).find(q=>q.type==='timeZoneName');const m=p&&/GMT([+-]\\d+)/.exec(p.value);return m?Number(m[1])*3600:0};o[id]={sym,tf,session:sess?'rth':'all',newest:nt,newestEt:nt!=null&&!(tf==='D'||tf==='W'||tf==='M')?nt+off(nt):null,close:x?(x.c!=null?x.c:x.close):null}}catch(e){o[id]={sym,tf,error:String(e).slice(0,60)}}}return o})()`)
       flush()
     }
   } else if (kind === 'open') {
@@ -478,15 +550,17 @@ export async function runActs(ctx) {
     await run(`window.__act.start(${JSON.stringify({ allIds: true })})`)
     await run(call(extraModal))
     let links = await run(`[...document.querySelectorAll('[data-testid^="ticker-"]')].filter(e=>e.getBoundingClientRect().width>0&&!e.closest('[inert]')&&!e.closest('[data-widget-id^="flip-"]')).map(e=>e.getAttribute('data-testid').slice(7)).slice(0,40)`)
-    if (!links.length) {
-      await c.send('Page.navigate', { url: ctx.base + '/' })
+    // the ticker links (TickerPopup) live on the market pages, not on /charts: the first of these that shows some
+    for (const path of String(arg('popup-pages', '/dashboard,/uct-20,/morning-wire,/screener')).split(',').filter(Boolean)) {
+      if (links.length) break
+      await c.send('Page.navigate', { url: ctx.base + path })
       await sleep(9000)
       await run(`(${actLib.toString()})()`)
       await run(`window.__act.start(${JSON.stringify({ allIds: true })})`)
       await run(call(extraModal))
       links = await run(`[...document.querySelectorAll('[data-testid^="ticker-"]')].filter(e=>e.getBoundingClientRect().width>0&&!e.closest('[inert]')).map(e=>e.getAttribute('data-testid').slice(7)).slice(0,40)`)
-      out.acts.page = await run('location.pathname')
-    } else out.acts.page = await run('location.pathname')
+    }
+    out.acts.page = await run('location.pathname')
     if (!links.length) throw new Error('no ticker links (TickerPopup) on the page')
     const picks = [...new Set(links)].slice(0, N || 4)
     for (const sym of picks) {
@@ -503,16 +577,26 @@ export async function runActs(ctx) {
     const from = await run('window.__act.mark()')
     const t0 = Date.now()
     const checks = []
+    // --live-synthetic=N: N synthetic trade ticks on the charted symbol, 400 ms apart, each a new price (0.1-0.5% off the
+    // chart's close), sent as the prices stream's own 'tick' event ({sym, price, vol, ts}): measures the page's own
+    // tick-to-screen when no market is open. Graded in their own rows ('synthetic'); this page only, nothing is sent.
+    const SYN = Number(arg('live-synthetic', '0'))
+    out.acts.synthetic = []
+    for (let k = 0; k < SYN; k++) {
+      out.acts.synthetic.push(await run(`(()=>{const o=window.__act.read('flip-chart');if(!o||!o.nb||!o.hs)return null;const p=Math.round(o.nb[1]*(1+(${k % 2 ? -1 : 1})*0.001*(1+${k % 5}))*100)/100;return {n:window.__rigEmit?window.__rigEmit('/api/stream/prices','tick',{sym:o.hs,price:p,vol:100,ts:${arg('live-synthetic-ts', 'bar') === 'now' ? 'Math.floor(Date.now()/1000)' : 'o.nb[0]+30'}}):-1,sym:o.hs,price:p}})()`))
+      await sleep(400)
+    }
     while (Date.now() - t0 < ms) {
       await sleep(5000)
       // the chart's developing close against the 1m API's forming bar, every 5 s
-      checks.push(await run(`(async()=>{const o={t:Math.round(performance.now())};for(const id of ${JSON.stringify(ids)}){const r0=window.__act.read(id);if(!r0)continue;try{const r=await fetch('/api/bars/'+encodeURIComponent(r0.hs)+'?tf=1&bars=2',{credentials:'include',cache:'no-store'});const j=await r.json();const a=Array.isArray(j)?j:(j&&(j.bars||j.data||j.candles))||[];const x=a[a.length-1];o[id]={sym:r0.hs,chart:r0.nb,api:x?[window.__act.tnum(x.t!=null?x.t:x.time),x.c!=null?x.c:x.close]:null}}catch(e){o[id]={error:String(e).slice(0,60)}}}return o})()`))
+      checks.push(await run(`(async()=>{const o={t:Math.round(performance.now()),wall:Math.round(Date.now()/1000)};for(const id of ${JSON.stringify(ids)}){const r0=window.__act.read(id);if(!r0)continue;try{const r=await fetch('/api/bars/'+encodeURIComponent(r0.hs)+'?tf=1&bars=2&session=rth',{credentials:'include',cache:'no-store'});const j=await r.json();const a=Array.isArray(j)?j:(j&&(j.bars||j.data||j.candles))||[];const x=a[a.length-1];o[id]={sym:r0.hs,chart:r0.nb,api:x?[window.__act.tnum(x.t!=null?x.t:x.time),x.c!=null?x.c:x.close]:null}}catch(e){o[id]={error:String(e).slice(0,60)}}}return o})()`))
     }
     const got = await run(`window.__act.take(${from})`)
     const msgs = await run('(window.__liveHook&&window.__liveHook.msgs.splice(0))||null')
     acts.push({ i: ai++, kind, sub: `live ${Math.round(ms / 1000)} s`, from, ...got, msgs, checks, hooked: msgs != null })
     flush()
   } else throw new Error(`unknown act kind ${kind}`)
+  }
   await run('window.__act && window.__act.stop()').catch(() => {})
   flush()
   console.log(`${kind}: ${acts.length} actions -> ${out.acts.file}`)
