@@ -12,12 +12,13 @@ import { createHistorySource, HIST_BASE as SOURCE_BASE, lakeSymbol as sourceLake
 import { encodeSymbol } from './piece'
 import { historyLakeEnabled as feedEnabled } from '../barStore/historyFeed'
 import { historyLakeEnabled } from './lakeIndex'
+import { publishPrefsUser, __resetPrefsSessionForTests } from '../../lib/prefsSession'
 
 const doc = (symbol) => ({ symbol, v: 1, series: { 5: {} } })
 const ok = (body) => ({ ok: true, status: 200, json: async () => body, headers: { get: () => null } })
 const on = () => true
 
-beforeEach(() => { __resetBootLakeIndexForTests() })
+beforeEach(() => { __resetBootLakeIndexForTests(); __resetPrefsSessionForTests(); publishPrefsUser('A') })
 afterEach(() => { vi.useRealTimers() })
 
 describe('one spelling', () => {
@@ -96,6 +97,25 @@ describe('no retained answers', () => {
     await vi.advanceTimersByTimeAsync(BOOT_LAKE_INDEX_ADOPT_WINDOW_MS + 1)
     expect(cancel).toHaveBeenCalledTimes(1)
     expect(takeBootLakeIndex(url)).toBe(null)
+  })
+})
+
+describe('review of #3278: never across members (the edge answers by entitlement)', () => {
+  it('asked for A, taken while B is the page member: nothing handed, the body released, the source asks for itself', async () => {
+    const cancel = vi.fn()
+    startBootLakeIndex('SPY', { fetchImpl: vi.fn(async () => ({ ...ok(doc('SPY')), body: { cancel } })), enabled: on, user: 'A' })
+    publishPrefsUser('B')
+    const late = vi.fn(async () => ok(doc('SPY')))
+    expect((await createHistorySource({ fetch: late }).loadIndex('SPY')).symbol).toBe('SPY')
+    expect(late).toHaveBeenCalledTimes(1)
+    await Promise.resolve(); await Promise.resolve()
+    expect(cancel).toHaveBeenCalledTimes(1)
+  })
+  it('no member named: nothing is asked', () => {
+    __resetPrefsSessionForTests()
+    const f = vi.fn()
+    expect(startBootLakeIndex('SPY', { fetchImpl: f, enabled: on })).toBe(null)
+    expect(f).not.toHaveBeenCalled()
   })
 })
 

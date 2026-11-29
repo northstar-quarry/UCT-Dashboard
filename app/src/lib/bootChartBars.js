@@ -143,7 +143,7 @@ export function startBootChartBars(prefs, {
     // ⭐ (2026-11-29) THE LAKE INDEX LEAVES NOW TOO, without the store's graph (data/historyLake/lakeIndex.js, the leaf the
     // store's history source takes its index URL from and adopts this answer through): the prime below starts only when
     // the store has loaded (rig 46284075759: index asked at ~820-960 ms, the bars at ~600)
-    try { const iu = lakeIndex?.(a.sym); if (iu) diag.lakeIndex.push(iu) } catch { /* a warm only */ }
+    try { const iu = lakeIndex?.(a.sym, { user }); if (iu) diag.lakeIndex.push(iu) } catch { /* a warm only */ }
     try { prime?.(a) } catch { /* a warm only */ }
     if (entries.has(url) || chartAsked.has(url)) continue
     const sentAt = monoNow()

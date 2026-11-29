@@ -1,7 +1,7 @@
 // app/src/data/historyLake/lakeIndex.js — the history lake's symbol paths, its index URL, its per-browser switch, and the
 // page boot's early index ask (2026-11-29, the cold first open of /charts).
 //
-// ⭐ A LEAF (no imports), so lib/bootChartBars.js imports it STATICALLY. The store's history source (source.js), the piece
+// ⭐ A LEAF (its one import, lib/prefsSession.js, imports nothing), so lib/bootChartBars.js imports it STATICALLY. The store's history source (source.js), the piece
 // codec (piece.js) and the feed (barStore/historyFeed.js) take these from here: one spelling of each, never two.
 //
 // ⚰️ Measured (rig A/B 46284075759, PR #3252): the first chart's bars left at the preferences answer (~600 ms), but its
@@ -17,8 +17,13 @@
 //    404 or any other status IS the answer the source would have had (it reads the status itself).
 //  * Nothing is decoded or stored here: the source reads the body, checks it, and keeps it as it always did.
 //  * Only where the lake is on in this browser (`historyLakeEnabled`, the store's own rule).
-//  * Market data only: an index is the same for every member (it carries no member state, so it needs no member tag).
+//  * ⛔ (review of #3278) ONLY THE MEMBER IT WAS ASKED FOR: the edge's /api/hist answer depends on the member's
+//    entitlement, so each answer carries the member it was asked for (`user`, the boot /me's id) and a take while another
+//    member is the page's (`prefsUser`) gets nothing (the body released): the source then asks for itself. No member
+//    named, nothing is asked.
 //  * An untaken answer is dropped when the window closes, its body released.
+
+import { prefsUser } from '../../lib/prefsSession'
 
 export const HIST_BASE = '/api/hist'
 export const HISTORY_LAKE_KEY = 'uct.historyLake'
@@ -70,14 +75,16 @@ export function startBootLakeIndex(sym, {
   fetchImpl = (typeof fetch === 'function' ? fetch : null),
   enabled = () => historyLakeEnabled({ byDefault: lakeOnByDefault() }),
   schedule = (fn, ms) => setTimeout(fn, ms),
+  user = prefsUser(),
 } = {}) {
+  if (user == null) return null
   if (!fetchImpl || !enabled()) return null
   const symbol = lakeSymbol(sym)
   if (!symbol) return null
   const url = lakeIndexUrl(symbol)
   if (entries.has(url)) return null
   // the source's own init (source.js `get`): same-origin credentials
-  const entry = { at: now(), p: Promise.resolve().then(() => fetchImpl(url, { credentials: 'same-origin' })).then((r) => r || null, () => null) }
+  const entry = { user, at: now(), p: Promise.resolve().then(() => fetchImpl(url, { credentials: 'same-origin' })).then((r) => r || null, () => null) }
   entries.set(url, entry)
   // ⛔ AN UNTAKEN ANSWER IS NOT KEPT: dropped when the adopt window closes, its body released (never read)
   schedule(() => {
@@ -94,7 +101,9 @@ export function takeBootLakeIndex(url) {
   const e = entries.get(url)
   if (!e) return null
   entries.delete(url)
-  if (!(now() - e.at <= BOOT_LAKE_INDEX_ADOPT_WINDOW_MS)) return null
+  const release = () => { e.p.then((r) => { try { r?.body?.cancel?.() } catch { /* nothing to release */ } }, () => {}) }
+  if (!(now() - e.at <= BOOT_LAKE_INDEX_ADOPT_WINDOW_MS)) { release(); return null }
+  if (e.user == null || prefsUser() !== e.user) { release(); return null }   // another member: never handed across
   return e.p
 }
 
