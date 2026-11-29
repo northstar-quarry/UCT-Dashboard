@@ -270,7 +270,7 @@ def _page_discord(alert_key, message):
             pass
 
     try:
-        _cpu_pin.BackgroundThread(target=_post, daemon=True, name="chart-health-discord").start()
+        threading.Thread(target=_cpu_pin.bg(_post), daemon=True, name="chart-health-discord").start()
     except Exception:
         pass
 
@@ -309,7 +309,7 @@ def _email_second_transport(alert_key, message, recipients):
             pass
 
     try:
-        _cpu_pin.BackgroundThread(target=_send, daemon=True, name="chart-health-ops-email").start()
+        threading.Thread(target=_cpu_pin.bg(_send), daemon=True, name="chart-health-ops-email").start()
     except Exception:
         pass
 

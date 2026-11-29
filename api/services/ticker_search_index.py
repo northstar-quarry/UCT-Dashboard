@@ -433,10 +433,10 @@ def start_background_build() -> None:
             except Exception:
                 logger.exception("[ticker_search_index] periodic rebuild failed")
 
-    _cpu_pin.BackgroundThread(target=_loop, name="ticker-search-index", daemon=True).start()
+    threading.Thread(target=_cpu_pin.bg(_loop), name="ticker-search-index", daemon=True).start()
     # L6 fix: the dollar-volume ranking keeps its OWN loop, so a boot-time read of a
     # not-yet-downloaded bars.db is retried in minutes instead of a day later.
-    _cpu_pin.BackgroundThread(target=_liquidity_loop, name="ticker-search-liquidity", daemon=True).start()
+    threading.Thread(target=_cpu_pin.bg(_liquidity_loop), name="ticker-search-liquidity", daemon=True).start()
 
 
 def ready() -> bool:

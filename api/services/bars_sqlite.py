@@ -1063,7 +1063,7 @@ def _ensure_meta_flusher() -> None:
                 except Exception:                        # noqa: BLE001
                     pass
 
-        _cpu_pin.BackgroundThread(target=_loop, name="bars-meta-flush", daemon=True).start()
+        threading.Thread(target=_cpu_pin.bg(_loop), name="bars-meta-flush", daemon=True).start()
 
 
 _FLOORS_TTL_S = 1.0
@@ -2126,7 +2126,7 @@ def purge_off_session_async(budget_s: float | None = None, delay_s: float = 0.0)
             with _off_session_lock:
                 _off_session_running = False
 
-    _cpu_pin.BackgroundThread(target=_run, daemon=True, name="off-session-purge").start()
+    threading.Thread(target=_cpu_pin.bg(_run), daemon=True, name="off-session-purge").start()
 
 
 def _off_calendar_window_start() -> int:
@@ -2260,7 +2260,7 @@ def purge_mis_keyed_weekly_rows_async() -> None:
             with _purge_weekly_thread_lock:
                 _purge_weekly_running = False
 
-    _cpu_pin.BackgroundThread(target=_run, daemon=True, name="weekly-key-purge").start()
+    threading.Thread(target=_cpu_pin.bg(_run), daemon=True, name="weekly-key-purge").start()
 
 
 #: A SUPERSET of `bar_validation.possible_bar_reasons`, spelled in SQL so the
@@ -3300,8 +3300,8 @@ def _trigger_corruption_recovery() -> None:
             with _recovery_lock:
                 _recovery_active = False
 
-    _cpu_pin.BackgroundThread(
-        target=_run, daemon=True, name="sqlite-recovery"
+    threading.Thread(
+        target=_cpu_pin.bg(_run), daemon=True, name="sqlite-recovery"
     ).start()
 
 

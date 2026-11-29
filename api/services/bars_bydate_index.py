@@ -120,7 +120,7 @@ def start_scheduled_builder() -> bool:
         if _scheduler_started:
             return False
         _scheduler_started = True
-    _cpu_pin.BackgroundThread(target=_scheduled_loop, daemon=True, name="bydate-index-scheduled").start()
+    threading.Thread(target=_cpu_pin.bg(_scheduled_loop), daemon=True, name="bydate-index-scheduled").start()
     a, b = window()
     print(f"[startup] by-date index scheduled build ARMED: window {a:02d}-{b:02d} ET, "
           f"not before +{BOOT_GRACE_S // 60} min, busy_timeout short")
@@ -148,7 +148,7 @@ def trigger_build_async() -> dict:
             with _manual_lock:
                 _manual_running = False
 
-    _cpu_pin.BackgroundThread(target=_run, daemon=True, name="bydate-index-admin").start()
+    threading.Thread(target=_cpu_pin.bg(_run), daemon=True, name="bydate-index-admin").start()
     return {"started": True, "reason": "started", "state": status()}
 
 

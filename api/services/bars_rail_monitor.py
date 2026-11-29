@@ -421,7 +421,7 @@ def start() -> bool:
     if _running.is_set():
         return False
     _running.set()
-    _thread = _cpu_pin.BackgroundThread(target=_loop, daemon=True, name="bars-rail-monitor")
+    _thread = threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="bars-rail-monitor")
     _thread.start()
     return True
 

@@ -147,7 +147,7 @@ def start_bars_wal_checkpointer() -> None:
         if _started:
             return
         _started = True
-    t = _cpu_pin.BackgroundThread(target=_loop, name="bars-wal-checkpointer", daemon=True)
+    t = threading.Thread(target=_cpu_pin.bg(_loop), name="bars-wal-checkpointer", daemon=True)
     t.start()
     _log.info("[bars-wal] checkpointer started (interval=%ss, truncate_hwm=%s frames)",
               _INTERVAL_S, _TRUNCATE_HWM)

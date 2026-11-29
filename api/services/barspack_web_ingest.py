@@ -183,6 +183,6 @@ def start_web_ingest() -> None:
     if os.environ.get("BARSPACK_WEB_INGEST_ENABLED") != "1":
         return
     interval = int(os.environ.get("BARSPACK_WEB_INGEST_INTERVAL_SECS", "10800"))  # 3h
-    _cpu_pin.BackgroundThread(target=_loop, args=(interval,), daemon=True,
+    threading.Thread(target=_cpu_pin.bg(_loop), args=(interval,), daemon=True,
                      name="barspack-web-ingest").start()
     log.info("[barspack-web-ingest] daemon started (interval=%ds)", interval)

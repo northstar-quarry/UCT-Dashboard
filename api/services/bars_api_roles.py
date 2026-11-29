@@ -659,7 +659,7 @@ class _LeaderHandler(BaseHTTPRequestHandler):
                     _log.info("[bars-api] background replay %s failed: %s", pq.split("?")[0], e)
                 finally:
                     _defer_sem.release()
-            _cpu_pin.BackgroundThread(target=_bg, daemon=True, name="bars-api-bg-replay").start()
+            threading.Thread(target=_cpu_pin.bg(_bg), daemon=True, name="bars-api-bg-replay").start()
             return self._reply(202, {"ok": True})
         if path.startswith("/api/bars/") or path.startswith("/api/bars-history/"):
             # A follower's request that needs leader-only work (`LeaderOnly`): answered here, in full, exactly as
@@ -883,7 +883,7 @@ def _replay_in_background(path_qs: str) -> None:
 def _send_async(item: tuple) -> None:
     global _want_thread
     if _want_thread is None:
-        _want_thread = _cpu_pin.BackgroundThread(target=_want_loop, daemon=True, name="bars-api-want")
+        _want_thread = threading.Thread(target=_cpu_pin.bg(_want_loop), daemon=True, name="bars-api-want")
         _want_thread.start()
     if len(_want_q) < 5000:
         _want_q.append(item)
@@ -983,7 +983,7 @@ def start_follower_services(promote: Callable[[], None]) -> None:
     """A follower reads the leader's coverage, follows its synced copies, and takes over if the leader dies."""
     from api.services import bars_live_store
     bars_live_store.install_view(FollowerView())
-    _cpu_pin.BackgroundThread(target=_reload_loop, daemon=True, name="bars-api-follow-copies").start()
+    threading.Thread(target=_cpu_pin.bg(_reload_loop), daemon=True, name="bars-api-follow-copies").start()
 
     def _watch():
         global _role
@@ -1005,6 +1005,6 @@ def start_follower_services(promote: Callable[[], None]) -> None:
                 start_leader_services()
                 return
 
-    _cpu_pin.BackgroundThread(target=_watch, daemon=True, name="bars-api-promote-watch").start()
+    threading.Thread(target=_cpu_pin.bg(_watch), daemon=True, name="bars-api-promote-watch").start()
     _log.info("[bars-api] FOLLOWER pid=%d (of %d processes): serving reads; coverage from %s",
               os.getpid(), workers(), view_path())

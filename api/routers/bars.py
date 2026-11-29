@@ -2456,8 +2456,8 @@ def warm_universe(request: Request, tf: str = None, bars: int = 5000, tfs: str =
     if not tickers:
         raise HTTPException(status_code=503, detail="Universe ticker list empty — breadth_monitor.db or cap_universe.json missing?")
 
-    _cpu_pin.BackgroundThread(
-        target=_run_universe_warm_multi_tf,
+    _threading.Thread(
+        target=_cpu_pin.bg(_run_universe_warm_multi_tf),
         args=(tickers, tf_list, bars),
         daemon=True,
         name="warm-universe-runner",
@@ -2590,7 +2590,7 @@ def bars_regraft(request: Request, payload: dict = Body(...)):
         raise HTTPException(status_code=400, detail="interval_s: a number of seconds")
     if not _rg.claim(len(tickers), tfs, dry_run):
         return JSONResponse(status_code=409, content={"status": "already-running", **_rg.status()})
-    _cpu_pin.BackgroundThread(target=_rg.run, args=(tickers, tfs, dry_run, interval_s), daemon=True,
+    _threading.Thread(target=_cpu_pin.bg(_rg.run), args=(tickers, tfs, dry_run, interval_s), daemon=True,
                       name="bars-regraft").start()
     return {"status": "started", "dry_run": dry_run, "tickers": len(tickers), "tfs": tfs,
             "interval_s": max(_rg.MIN_INTERVAL_S, interval_s), "poll": "/api/admin/bars/regraft-status"}
@@ -2685,7 +2685,7 @@ def ticker_liveness_endpoint(request: Request, payload: dict = Body(...)):
 
     live: dict[str, bool] = {}
     if uniq:
-        with _cpu_pin.BackgroundExecutor(max_workers=8) as ex:
+        with ThreadPoolExecutor(max_workers=8, initializer=_cpu_pin.to_background) as ex:
             for sym, is_live in zip(uniq, ex.map(_recent_bars, uniq)):
                 live[sym] = bool(is_live)
     return {"live": live, "checked": len(uniq)}

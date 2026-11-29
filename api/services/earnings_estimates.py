@@ -107,7 +107,7 @@ def _schedule_markers_refresh(ticker: str) -> None:
             with _markers_refresh_lock:
                 _markers_refresh_inflight.discard(ticker)
 
-    _cpu_pin.BackgroundThread(target=_run, daemon=True, name=f"markers-refresh-{ticker}").start()
+    threading.Thread(target=_cpu_pin.bg(_run), daemon=True, name=f"markers-refresh-{ticker}").start()
 
 
 # ── Shared Finnhub REST coordination (moved 2026-08-05) ─────────────────────

@@ -296,7 +296,7 @@ def deep_warm_history_once():
 
     warmed = skipped = failed = 0
     t0 = time.time()
-    with _cpu_pin.BackgroundExecutor(max_workers=_WORKERS, thread_name_prefix="deep-warm") as ex:
+    with ThreadPoolExecutor(max_workers=_WORKERS, thread_name_prefix="deep-warm", initializer=_cpu_pin.to_background) as ex:
         for i, status in enumerate(ex.map(_warm_one, jobs), start=1):
             if status == "warmed":
                 warmed += 1

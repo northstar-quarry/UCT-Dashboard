@@ -878,7 +878,7 @@ _WARM_GAP = 0.4          # seconds slept between warm builds so a cold pass neve
 #: shares ONE store; a per-call instance would be a cache that never hits.
 from api.services.cache import TTLCache as _TTLCache   # noqa: E402
 _breadth_cache = _TTLCache(max_size=_BREADTH_CACHE_MAX)
-_bg_pool = _cpu_pin.BackgroundExecutor(max_workers=2, thread_name_prefix="breadth-bars-refresh")
+_bg_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="breadth-bars-refresh", initializer=_cpu_pin.to_background)
 _bg_inflight: set[str] = set()
 _bg_lock = threading.Lock()
 
@@ -1711,7 +1711,7 @@ def start_breadth_warm(interval_seconds: int = 90) -> None:
             except Exception:
                 _log.exception("[breadth_symbols] warm loop error")
             time.sleep(interval_seconds)
-    _cpu_pin.BackgroundThread(target=_loop, name="breadth-bars-warm", daemon=True).start()
+    threading.Thread(target=_cpu_pin.bg(_loop), name="breadth-bars-warm", daemon=True).start()
 
 
 # ─── Discovery over the library (Phase 5) ────────────────────────────────────

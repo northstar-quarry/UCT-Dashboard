@@ -300,7 +300,7 @@ def repair_at_boot(port: int, run: Callable = subprocess.run,
     _tell(notify, "**Worker bars database unreadable.** Moving it aside and restoring "
                   "the newest verified R2 snapshot.")
     server = ThreadingHTTPServer(("0.0.0.0", port), _HealthHandler)
-    thread = _cpu_pin.BackgroundThread(target=server.serve_forever, daemon=True,
+    thread = threading.Thread(target=_cpu_pin.bg(server.serve_forever), daemon=True,
                               name="bars-restore-health")
     thread.start()
     try:

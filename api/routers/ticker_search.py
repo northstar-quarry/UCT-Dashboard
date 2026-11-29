@@ -97,7 +97,7 @@ def _name_from_cache(ticker: str):
 # Background name backfill — when autocomplete returns a match with no
 # cached name, schedule a fetch so the next request resolves it. Bounded
 # pool keeps the worker thread count safe even under autocomplete bursts.
-_BACKFILL_POOL = _cpu_pin.BackgroundExecutor(max_workers=2, thread_name_prefix="ticker-name-bf")
+_BACKFILL_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ticker-name-bf", initializer=_cpu_pin.to_background)
 _BACKFILL_INFLIGHT = set()
 _BACKFILL_LOCK = threading.Lock()
 _BACKFILL_CAP = 8  # max in-flight at once
