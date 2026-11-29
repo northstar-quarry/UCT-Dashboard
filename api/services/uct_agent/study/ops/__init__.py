@@ -61,6 +61,8 @@ class OpSpec:
     check_node: Callable[[dict], Optional[str]] = lambda n: None   # pure, sees the whole node (inputs + args)
     #: earlier steps the ARGS refer to, as (node id, attribute) — e.g. compare's then: "$n1.selected"
     arg_refs: Callable[[dict], tuple] = lambda a: ()
+    #: when set, the output handle type is that INPUT's type (metric: a table, events or series in, the same out)
+    same_type_as: Optional[str] = None
 
 
 OPS: dict = {}
@@ -78,6 +80,7 @@ def _load_builtin() -> None:
     from api.services.uct_agent.study.ops import table  # noqa: F401  (registers rank / filter / exclude / top / join)
     from api.services.uct_agent.study.ops import series_ops  # noqa: F401  (read / find / values_at / compare / forward)
     from api.services.uct_agent.study.ops import outcomes  # noqa: F401  (backward / stats / event_study)
+    from api.services.uct_agent.study.ops import metric  # noqa: F401  (metric)
 
 
 _load_builtin()

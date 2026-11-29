@@ -125,6 +125,10 @@ def validate(plan: Any) -> tuple:
         loads |= set(spec.loads(n))
         scans += 1 if spec.scan else 0
         out_type[nid] = spec.out_type
+        if spec.same_type_as is not None:
+            src = ins.get(spec.same_type_as)
+            m = REF_RE.match(src) if isinstance(src, str) else None
+            out_type[nid] = out_type[m.group(1)] if m else "series" if isinstance(src, dict) else spec.out_type
     if len(loads) > MAX_LOADS:
         return _refusal("too_many_loads", f"a plan reads at most {MAX_LOADS} datasets")
     if scans > MAX_SCANS:

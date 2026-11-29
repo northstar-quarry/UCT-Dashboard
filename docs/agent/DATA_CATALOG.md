@@ -373,3 +373,16 @@ The model gets a handle `{type}` only; the kind is isolated and answer-only. The
 - **Differential test:** `event_study`, its `stats`, and S2b's `forward` equal `market_intel.event_study.run` on shared horizons (sessions and months), using invented stores. Events, entries, exits, outcomes, returns, exclusion counts, per-horizon n, positives, median, mean, best and worst, and the baseline n and median all match.
 - **D3:** every output carries its inputs' sources. `stats` stamps its figures with the summarised column's source, or none (default-deny).
 - **Templates:** `event_study.v1`, `stats.v1` and `backward_then_forward.v1`. All are draft and unsigned: AUDIT and the owner sign them before arming (Q-A5).
+
+## 12. S6: custom metrics (dark)
+
+`study/expr.py` and `study/ops/metric.py`. Pure and deterministic, with no vendor or network call and no code execution.
+
+- **`metric`** takes a table, events or a series (a step or an inline series reference) and returns the same handle type with one new column: `{"expr": "(price - sma50) / price", "name": "ext"}`. The plan validator types the output like its input, so a series metric feeds `stats` but not `rank`.
+- **Grammar:** fields of the input, numbers (with `k` / `m` / `b` / `t`), `+ - * /`, unary minus and parentheses, over the screener grammar's own lexer definitions. `grammar.tokenize` itself is not called, because it refuses arithmetic while the screener's FT-029 v2 flag is off. At most 20 AST nodes, depth 8, and a name of up to 40 characters (`[a-z][a-z0-9_]*`, not already a column). Functions (`abs`, `log`, `sma`, `zscore`, `pct_change`, `rank_pct`) are refused in this version.
+- **Fields:** a hidden field gets the F-16 sentence, from the plan validator (`hidden_field`) and again at run time. An unknown field lists the close names. A column that is not a number is refused, and so is adding or subtracting two different units (a percent and a price).
+- **Nulls:** an unknown input gives null, and nulls propagate. Division by zero and a non-finite result give null. All three are counted (`null_input`, `div_by_zero`, `non_finite`, and the total `null`) and each one adds a note. Nothing is filled.
+- **D3:** the new column's source is the most restrictive of the columns it reads: the lowest `AI_USE` level, then the least displayable licensing class. A column with no stated source makes it unknown, which is default-deny. The table's sources gain every source the metric read.
+- **rank / filter / exclude / top** use the column by name (`rank by: <name>`).
+- **Push-down:** on the screener table, `metric.pushdown_filter` turns a filter over the metric into the screener's own `{key: "arith"}` leaves (`between` becomes two leaves, `-x` becomes `0 - x`, and numbers are sent as floats). It is only done when the screener's arithmetic switch is on, for a filter that drops unknown rows, over the metric column alone (a leaf or an `all`), with fields that are screener range fields. Anything else, every `exclude` included, is evaluated over the fetched rows. A sort is always local, because the screener sorts by a field key only. The test runs the real query path over a fixture screener.db: the pushed-down rows equal the metric evaluated and then filtered.
+- **Template:** `metric.v1`, which is a draft and unsigned.
