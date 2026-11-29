@@ -7,6 +7,8 @@
 //   * the registry: `BRKO` resolves to this panel, market-only, and is not a ticker in the universe.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, within, waitFor } from '@testing-library/react'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
+import { proveColumnsMenu } from '../__tests__/columnsMenuProbe'
 import { SWRConfig } from 'swr'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -32,11 +34,11 @@ const SCAN = {
   ],
 }
 
-function renderPanel({ open = vi.fn(), run = vi.fn(), publishRows = vi.fn() } = {}) {
+function renderPanel({ open = vi.fn(), run = vi.fn(), publishRows = vi.fn(), saved = null } = {}) {
   render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <PanelListContext.Provider value={{ open, run, publish: vi.fn(), publishRows }}>
-        <BreakoutPanel />
+        {saved ? <ViewHost saved={saved}><BreakoutPanel /></ViewHost> : <BreakoutPanel />}
       </PanelListContext.Provider>
     </SWRConfig>,
   )
@@ -207,5 +209,13 @@ describe('BRKO registry', () => {
     expect(RETIRED.BRKO).toBeUndefined()
     const uni = fs.readFileSync(path.join(process.cwd(), '..', 'api', 'data', 'cap_universe.json'), 'utf8')
     expect(uni).not.toMatch(/"BRKO"/)
+  })
+})
+
+// Polish pass 3: the shared Columns menu over this panel's own sort, end to end (__tests__/columnsMenuProbe).
+describe('BRKO Columns menu (polish pass 3)', () => {
+  it('the stock cannot be hidden; a hidden column leaves the header and every row and survives a remount', async () => {
+    await proveColumnsMenu({ mount: async (saved) => { jsonFetcher.mockResolvedValue(SCAN); renderPanel({ saved }) }, prefix: 'terminal-brko', tableId: 'terminal-brko-table',
+      required: 'sym', hide: 'tight', hideLabel: 'Tightness', expectView: { cols: { hidden: ['tight'] } } })
   })
 })

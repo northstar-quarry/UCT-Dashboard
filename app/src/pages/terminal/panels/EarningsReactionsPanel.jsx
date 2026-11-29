@@ -20,6 +20,7 @@ import {
   PanelSkeleton, PanelSymbol, PanelState, panelAsOf, useInTerminalPanel, usePanelFreshness, usePanelRerun, usePanelSymbolRows,
 } from '../../../components/terminal'
 import { usePanelSort } from '../../../components/terminal/usePanelView'
+import { PanelColumns, usePanelColumns } from '../../../components/terminal/PanelTable'
 import { formatNumber, formatPercent, formatTimeEt } from '../../../lib/presentation/presentationPrimitives'
 import { formatSessionDate } from '../../../lib/presentation/presentationDates'
 import { ariaSortFor, nextSort, sortCaretFor, sortRows } from '../../../lib/presentation/dataGrid'
@@ -72,7 +73,7 @@ export function epsText(r) {
 }
 
 const COLUMNS = [
-  { key: 'sym', label: 'Symbol', title: 'Click a symbol to load it into the linked panels' },
+  { key: 'sym', label: 'Symbol', title: 'Click a symbol to load it into the linked panels', required: true },
   { key: 'name', label: 'Company', phoneHide: true },
   { key: 'session', label: 'Reported', phoneHide: true, title: 'Before the open or after the close' },
   { key: 'epsActual', label: 'EPS', phoneHide: true, title: 'Earnings per share: reported, and what was expected' },
@@ -99,6 +100,8 @@ function Scoreboard({ date, today, live }) {
   // Customization pass 1: the sort is kept with the board (the panel's view), so a reload, a saved
   // board and a share link keep it (components/terminal/usePanelView.js `usePanelSort`).
   const [sort, setSort] = usePanelSort(BY_SIZE)
+  // Polish pass 3: the shared Columns menu over this panel's own sort (Reset puts both back).
+  const cols = usePanelColumns({ columns: COLUMNS, sortIn: 'view', sortIsDefault: sort.key === BY_SIZE.key && sort.dir === BY_SIZE.dir })
   const rows = useMemo(() => sortRows(base, sort, { valueOf, isNumeric, tiebreak: byOrder }), [base, sort])
   const tally = useMemo(() => reactionTally(base), [base])
   const label = dayLabel(date)
@@ -177,17 +180,18 @@ function Scoreboard({ date, today, live }) {
           <button type="button" className={styles.linkBtn} onClick={() => moves.retry()}>Retry the moves</button>
         </p>
       ) : null}
-      {sort.key !== 'size' ? (
-        <div className={styles.toolbar}>
+      <div className={styles.toolbar}>
+        {sort.key !== 'size' ? (
           <button type="button" className={styles.chip} onClick={() => setSort(BY_SIZE)}
             data-testid="terminal-ernr-sort-reset">Biggest move first</button>
-        </div>
-      ) : null}
+        ) : null}
+        <PanelColumns table={cols} testId="terminal-ernr-columns" />
+      </div>
       <div className={styles.tableBox}>
         <table className={styles.table} data-testid="terminal-ernr-table" aria-label={`Earnings reactions for ${label}, sortable`}>
           <thead>
             <tr>
-              {COLUMNS.map((c) => {
+              {cols.visible.map((c) => {
                 // The opening order is by the SIZE of the move, which is no column: the Move header says so.
                 const bySize = c.key === 'move' && sort.key === 'size'
                 return (
@@ -212,11 +216,11 @@ function Scoreboard({ date, today, live }) {
                   <span className={styles.rowNum} aria-hidden="true">{i + 1}</span>
                   <PanelSymbol sym={r.sym} className={styles.sym} />
                 </td>
-                <td className={`${styles.phoneHide} ${styles.wrapCell}`}>{r.name || NA}</td>
-                <td className={styles.phoneHide}>{SESSION_TEXT[r.session] || NA}</td>
-                <td className={styles.phoneHide}>{epsText(r)}</td>
-                <td className={tone(r.surprisePct)}>{signedPct(r.surprisePct, 1)}</td>
-                <td className={tone(r.move)}>{signedPct(r.move)}</td>
+                {cols.shows('name') && <td className={`${styles.phoneHide} ${styles.wrapCell}`}>{r.name || NA}</td>}
+                {cols.shows('session') && <td className={styles.phoneHide}>{SESSION_TEXT[r.session] || NA}</td>}
+                {cols.shows('epsActual') && <td className={styles.phoneHide}>{epsText(r)}</td>}
+                {cols.shows('surprisePct') && <td className={tone(r.surprisePct)}>{signedPct(r.surprisePct, 1)}</td>}
+                {cols.shows('move') && <td className={tone(r.move)}>{signedPct(r.move)}</td>}
               </tr>
             ))}
           </tbody>

@@ -8,6 +8,7 @@
 // Fixtures are the shapes api/services/scan_gainers.py, scan_volume.py and scan_ipo.py return.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react'
+import { proveColumnsMenu } from '../__tests__/columnsMenuProbe'
 import { SWRConfig } from 'swr'
 
 vi.mock('../../../utils/jsonFetcher', () => ({ default: vi.fn() }))
@@ -377,5 +378,13 @@ describe('LEAD remembers a sort the member picked, per lens (customization pass 
     await screen.findByTestId('terminal-lead-table')
     expect(symsInTable()).toEqual(['CCC', 'BBB', 'AAA'])
     expect(screen.getByTestId('terminal-lead-sort-gainPct').closest('th').getAttribute('aria-sort')).toBe('ascending')
+  })
+})
+
+// Polish pass 3: the shared Columns menu over this panel's own sort, end to end (__tests__/columnsMenuProbe).
+describe('LEAD Columns menu (polish pass 3)', () => {
+  it('the stock cannot be hidden; a hidden column leaves the header and every row and survives a remount', async () => {
+    await proveColumnsMenu({ mount: async (saved) => { serve({ [longRunUrl('30D')]: GAINERS }); renderPanel({}, { saved }) }, prefix: 'terminal-lead', tableId: 'terminal-lead-table',
+      required: 'sym', hide: 'todayPct', hideLabel: 'Today', sortClick: 'terminal-lead-sort-gainPct', expectView: { filters: { 's.30D': 'gainPct|asc' }, cols: { hidden: ['todayPct'] } } })
   })
 })

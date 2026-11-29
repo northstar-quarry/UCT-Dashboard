@@ -6,6 +6,7 @@
 import { useMemo } from 'react'
 import { PanelSkeleton, PanelState, PanelSymbol, usePanelSymbolRows } from '../../../components/terminal'
 import { usePanelSortSlot } from '../../../components/terminal/usePanelView'
+import { PanelColumns, usePanelColumns } from '../../../components/terminal/PanelTable'
 import { formatNumber } from '../../../lib/presentation/presentationPrimitives'
 import { ariaSortFor, nextSort, sortCaretFor } from '../../../lib/presentation/dataGrid'
 import SidewaysScroll from '../../../components/research/fmpDepth/SidewaysScroll'
@@ -20,6 +21,8 @@ import local from './groupStats.module.css'
 import pos from './groupPositioning.module.css'
 
 const count = (n) => formatNumber(n, { decimals: 0 })
+// Polish pass 3: the stock list's columns for the shared Columns menu (the stock is always shown).
+const MENU_COLUMNS = [{ key: 'sym', label: 'Stock', required: true }, ...MEMBER_COLUMNS]
 
 function MemberCell({ cell }) {
   if (!cell.text) return <td><span className="sr-only">{cell.words}</span></td>
@@ -39,6 +42,11 @@ export default function GroupPositioningMembers({ kind, name, onBack }) {
   // Customization pass 1: the stocks' sort is kept with the board under its own slot (`s.members`),
   // beside the group table's own sort, so neither replaces the other.
   const [sort, setSort] = usePanelSortSlot('members', DEFAULT_MEMBERS_SORT)
+  // Polish pass 3: the Columns menu, its hidden columns kept under their own slot (`c.members`) beside the group
+  // table's, and Reset puts this list's sort (`s.members`) back with them.
+  const cols = usePanelColumns({ columns: MENU_COLUMNS, slot: 'members', sortIn: { slot: 'members' },
+    sortIsDefault: sort.key === DEFAULT_MEMBERS_SORT.key && sort.dir === DEFAULT_MEMBERS_SORT.dir })
+  const shownColumns = MEMBER_COLUMNS.filter((c) => cols.shows(c.key))
   const rows = useMemo(() => (view.state === 'ok' ? sortMembers(view.rows, sort, view.sources) : []), [view, sort])
   usePanelSymbolRows(rows.map((r) => r.sym), `GRPS ${name}`, { total: view.state === 'ok' ? view.total : null })
 
@@ -112,6 +120,7 @@ export default function GroupPositioningMembers({ kind, name, onBack }) {
           {`Showing the ${count(rows.length)} most shorted of ${count(view.total)}; the rest are left off.`}
         </p>
       ) : null}
+      <div className={styles.toolbar}><PanelColumns table={cols} testId="terminal-grps-members-columns" /></div>
       <div className={styles.tableBox}>
         <SidewaysScroll label={`The stocks of ${name}, scrolls sideways`}>
           <table className={`${styles.table} ${local.board}`} data-testid="terminal-grps-members-table" data-sort={`${sort.key}:${sort.dir}`}
@@ -119,14 +128,14 @@ export default function GroupPositioningMembers({ kind, name, onBack }) {
             <thead>
               <tr>
                 {header('sym', 'Stock', 'Click a symbol to load it into the linked panels')}
-                {MEMBER_COLUMNS.map((c) => header(c.key, c.label, c.title))}
+                {shownColumns.map((c) => header(c.key, c.label, c.title))}
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.sym} data-testid={`terminal-grps-member-${r.sym}`}>
                   <td className={local.nameCell}><span className={local.main}><PanelSymbol sym={r.sym} /></span></td>
-                  {MEMBER_COLUMNS.map((c) => <MemberCell key={c.key} cell={memberCell(r, c, view.sources)} />)}
+                  {shownColumns.map((c) => <MemberCell key={c.key} cell={memberCell(r, c, view.sources)} />)}
                 </tr>
               ))}
             </tbody>

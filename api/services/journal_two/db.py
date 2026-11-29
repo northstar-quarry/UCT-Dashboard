@@ -7,6 +7,7 @@ never touched.
 
 Spec §4 (data model), audit §5 (schema commitment).
 """
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import json
 import logging
@@ -4604,6 +4605,6 @@ def start_internal_link_projection_backfill(connect=None):
             logger.warning("[note-links-internal-href] aborted (the next boot resumes)",
                            exc_info=True)
 
-    t = threading.Thread(target=run, name="note-links-internal-href-backfill", daemon=True)
+    t = _cpu_pin.BackgroundThread(target=run, name="note-links-internal-href-backfill", daemon=True)
     t.start()
     return t

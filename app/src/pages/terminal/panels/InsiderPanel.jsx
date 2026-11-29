@@ -31,6 +31,7 @@ import {
   PanelSkeleton, PanelSymbol, PanelState, panelAsOf, useInTerminalPanel, usePanelFreshness, usePanelSymbolRows,
 } from '../../../components/terminal'
 import { usePanelSort } from '../../../components/terminal/usePanelView'
+import { PanelColumns, usePanelColumns } from '../../../components/terminal/PanelTable'
 import { formatCompactTerminal, formatCurrency, formatNumber } from '../../../lib/presentation/presentationPrimitives'
 import { ariaSortFor, nextSort, sortCaretFor, sortRows } from '../../../lib/presentation/dataGrid'
 import { canRetry, failureText, useMarketRead } from './marketRead'
@@ -50,7 +51,7 @@ const builtText = (t) => (t ? new Date(t * 1000).toLocaleString('en-US', {
 // own: on one line it was the widest cell and pushed Value through Traded out of a 592px desktop panel (part 5,
 // 2026-11-21: the table was 911px in a 567px box). The second line wraps; every number column stays in view.
 const COLUMNS = [
-  { key: 'sym', label: 'Symbol', title: 'Click a symbol to open its DES' },
+  { key: 'sym', label: 'Symbol', title: 'Click a symbol to open its DES', required: true },
   { key: 'name', label: 'Insider', title: 'The insider, with their role under the name' },
   { key: 'amount', label: 'Value', title: 'Shares times price' },
   { key: 'shares', label: 'Shares', phoneHide: true },
@@ -62,6 +63,7 @@ const valueOf = (key, r) => r[key]
 const isNumeric = (key) => !TEXT_KEYS.has(key)
 const firstDirFor = (key) => (key === 'sym' || key === 'name' ? 'asc' : 'desc')
 const byOrder = (a, b) => a.order - b.order
+const INS_DEFAULT_SORT = { key: 'amount', dir: 'desc' }
 
 /** `INS` (all buys, below) or `INS CLUSTER` (the cluster list). Outside the shell the cluster view's
  *  chip back to all buys switches here, in this panel's own state. */
@@ -89,7 +91,9 @@ function InsiderBuysView({ side: sideProp, window: windowProp }) {
   useEffect(() => { setPolling(computing) }, [computing])
   // Customization pass 1: the sort is kept with the board (the panel's view), so a reload, a saved
   // board and a share link keep it (components/terminal/usePanelView.js `usePanelSort`).
-  const [sort, setSort] = usePanelSort({ key: 'amount', dir: 'desc' })
+  const [sort, setSort] = usePanelSort(INS_DEFAULT_SORT)
+  // Polish pass 3: the shared Columns menu over this panel's own sort (Reset puts both back).
+  const cols = usePanelColumns({ columns: COLUMNS, sortIn: 'view', sortIsDefault: sort.key === INS_DEFAULT_SORT.key && sort.dir === INS_DEFAULT_SORT.dir })
   const rows = useMemo(() => sortRows(base, sort, { valueOf, isNumeric, tiebreak: byOrder }), [base, sort])
   const asOf = newestFiling(base)
   usePanelFreshness(base.length ? panelAsOf(INS_SOURCE, asOf) : null)
@@ -157,11 +161,12 @@ function InsiderBuysView({ side: sideProp, window: windowProp }) {
       {read.error && <p className={styles.note} role="status">{failureText(read.error, `Insider ${INS_SIDES[side].short}`)} Showing the last read.</p>}
       {answer.meta.lastFailed && <p className={styles.note} role="status" data-testid="terminal-insider-stale">The newest build could not read the vendor. Showing the last read.</p>}
       {notes.map((n) => <p key={n} className={styles.note} data-testid="terminal-insider-cut">{n}</p>)}
+      <div className={styles.toolbar}><PanelColumns table={cols} testId="terminal-insider-columns" /></div>
       <div className={styles.tableBox} data-fold="550">
         <table className={styles.table} data-testid="terminal-insider-table" aria-label={`${Name === 'Buys' ? 'Insider buys' : Name === 'Sales' ? 'Insider sales' : 'Insider buys and sales'}, last ${window} days, sortable`}>
           <thead>
             <tr>
-              {COLUMNS.map((c) => (
+              {cols.visible.map((c) => (
                 <th scope="col" key={c.key} title={c.title} aria-sort={ariaSortFor(sort, c.key, 'none')}
                   className={c.phoneHide ? styles.phoneHide : undefined}>
                   <button type="button" className={styles.sortBtn} onClick={() => setSort((s) => nextSort(s, c.key, firstDirFor))}
@@ -180,15 +185,17 @@ function InsiderBuysView({ side: sideProp, window: windowProp }) {
                   <span className={styles.rowNum} aria-hidden="true">{i + 1}</span>
                   <PanelSymbol sym={r.sym} className={styles.sym} />
                 </td>
-                <td className={styles.wrapCell}>
-                  {r.name}
-                  <br />
-                  <span className={styles.muted} data-testid={`terminal-insider-role-${r.sym}`}>{side === 'buys' ? r.role : `${sideWord(r.type)} \u00B7 ${r.role}`}</span>
-                </td>
-                <td>{formatCompactTerminal(r.amount, { money: true })}</td>
-                <td className={styles.phoneHide}>{formatNumber(r.shares, { decimals: 0 })}</td>
-                <td className={styles.phoneHide}>{formatCurrency(r.price)}</td>
-                <td>{r.date || 'not given'}</td>
+                {cols.shows('name') && (
+                  <td className={styles.wrapCell}>
+                    {r.name}
+                    <br />
+                    <span className={styles.muted} data-testid={`terminal-insider-role-${r.sym}`}>{side === 'buys' ? r.role : `${sideWord(r.type)} \u00B7 ${r.role}`}</span>
+                  </td>
+                )}
+                {cols.shows('amount') && <td>{formatCompactTerminal(r.amount, { money: true })}</td>}
+                {cols.shows('shares') && <td className={styles.phoneHide}>{formatNumber(r.shares, { decimals: 0 })}</td>}
+                {cols.shows('price') && <td className={styles.phoneHide}>{formatCurrency(r.price)}</td>}
+                {cols.shows('date') && <td>{r.date || 'not given'}</td>}
               </tr>
             ))}
           </tbody>

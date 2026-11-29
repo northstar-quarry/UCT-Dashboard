@@ -10,6 +10,8 @@
 // The route has no "building" answer, so there is no warming state to test.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react'
+import { ViewHost, savedView } from '../__tests__/panelViewHarness'
+import { proveColumnsMenu } from '../__tests__/columnsMenuProbe'
 import { SWRConfig } from 'swr'
 
 vi.mock('../../../utils/jsonFetcher', () => ({ default: vi.fn() }))
@@ -68,12 +70,12 @@ function serve(routes) {
   })
 }
 
-function renderPanel(props = {}, { run = vi.fn(), rerun = vi.fn(), publishRows = vi.fn(), freshness = vi.fn(), code = null } = {}) {
+function renderPanel(props = {}, { run = vi.fn(), rerun = vi.fn(), publishRows = vi.fn(), freshness = vi.fn(), code = null, saved = null } = {}) {
   const tree = (
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <PanelFreshnessContext.Provider value={freshness}>
         <PanelListContext.Provider value={{ open: vi.fn(), run, rerun, publish: vi.fn(), publishRows }}>
-          <EarningsReactionsPanel {...props} />
+          {saved ? <ViewHost saved={saved}><EarningsReactionsPanel {...props} /></ViewHost> : <EarningsReactionsPanel {...props} />}
         </PanelListContext.Provider>
       </PanelFreshnessContext.Provider>
     </SWRConfig>
@@ -404,5 +406,13 @@ describe('EMOV panel', () => {
     renderPanel({ date: '2026-12-01' })
     await screen.findByTestId('terminal-ernr-table')
     expect(screen.getByTestId('terminal-ernr').getAttribute('data-date')).toBe(FRI)
+  })
+})
+
+// Polish pass 3: the shared Columns menu over this panel's own sort, end to end (__tests__/columnsMenuProbe).
+describe('ERNR Columns menu (polish pass 3)', () => {
+  it('the stock cannot be hidden; a hidden column leaves the header and every row and survives a remount', async () => {
+    await proveColumnsMenu({ mount: async (saved) => { serve({ [WEEK_URL]: WEEK, [reactionsUrl(FRI)]: MOVES_FRI }); renderPanel({}, { saved }) }, prefix: 'terminal-ernr', tableId: 'terminal-ernr-table',
+      required: 'sym', hide: 'name', hideLabel: 'Company', expectView: { cols: { hidden: ['name'] } } })
   })
 })

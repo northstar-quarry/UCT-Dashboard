@@ -39,7 +39,19 @@ import {
   countRows, filterRows, normTopFlowDirection, normTopFlowSort, normTopFlowStatus, priceFreshness, sortRows, topFlowCommandArgs,
   topFlowRead,
 } from './topFlowModel'
+import { PanelColumns, usePanelColumns } from '../../../components/terminal/PanelTable'
 import styles from './marketPanels.module.css'
+
+// Polish pass 3: the table's columns, for the shared Columns menu. The order is a command argument (the chips above
+// the table, written back), so the menu's Reset puts only the columns back.
+const TOPF_COLUMNS = [
+  { key: 'sym', label: 'Symbol', required: true, title: 'Click a symbol to load it into the linked panels' },
+  { key: 'contract', label: 'Contract', title: 'The option contract: strike, call or put, and its expiry as the flow tape carried it' },
+  { key: 'grade', label: 'Grade', phoneHide: true, title: 'The flow grade when it was picked, A+ best, and which way the pick leans' },
+  { key: 'entry', label: 'Entry', phoneHide: true, title: 'The average contract price of the flagged trades, per share, and the day it was picked' },
+  { key: 'latest', label: 'Latest price', title: "The newest daily price of the contract and its gain against the entry, with that price's date. For an expired pick, its last daily price." },
+  { key: 'peak', label: 'Peak', phoneHide: true, title: 'The best daily price against the entry, and the days from the first daily price to the latest' },
+]
 
 export {
   DEFAULT_TOP_FLOW_DIRECTION, DEFAULT_TOP_FLOW_SORT, DEFAULT_TOP_FLOW_STATUS, GRADE_ORDER, MIN_HISTORY_SNAPSHOTS, OI_RISE_FACTOR,
@@ -120,7 +132,7 @@ function FailedRead({ read, code }) {
   )
 }
 
-function PickRow({ r, i }) {
+function PickRow({ r, i, shows }) {
   const [why, detail] = r.scored ? [null, null] : unscoredWords(r)
   return (
     <tr data-testid="terminal-topf-row" data-sym={r.sym} data-status={r.status} data-scored={r.scored ? 'yes' : 'no'}>
@@ -128,58 +140,68 @@ function PickRow({ r, i }) {
         <span className={styles.rowNum} aria-hidden="true">{i + 1}</span>
         <PanelSymbol sym={r.sym} className={styles.sym} />
       </td>
-      <td>
-        {contractText(r)}
-        <br />
-        <span className={styles.muted}>{expiryText(r)}</span>
-        {r.stopped ? (
-          <>
-            <br />
-            <span className={styles.muted}>stopped early</span>
-          </>
-        ) : null}
-      </td>
-      <td className={styles.phoneHide}>
-        {r.grade || 'Not graded'}
-        <br />
-        <span className={r.direction ? toneOf(r.direction) : styles.muted}>{r.direction ? DIRECTION_WORDS[r.direction] : 'No direction'}</span>
-      </td>
-      <td className={styles.phoneHide}>
-        {r.entry == null ? 'Not recorded' : money(r.entry)}
-        {r.entryFromFirstPrice ? <span className={styles.muted}> (first price)</span> : null}
-        <br />
-        <span className={styles.muted}>{r.savedDay || r.savedText ? `on ${unbroken(r.savedDay || r.savedText)}` : 'pick date not given'}</span>
-      </td>
-      <td>
-        {r.scored ? (
-          <>
-            {money(r.latestPrice)} <span className={tone(r.currentGainPct)}>{signedPct(r.currentGainPct)}</span>
-            <br />
-            <span className={styles.muted}>{r.latestDay ? `as of ${unbroken(r.latestDay)}` : 'date not given'}</span>
-            {r.laterQuoteNoPrice ? (
-              <>
-                <br />
-                <span className={styles.muted}>later quote had no price</span>
-              </>
-            ) : null}
-          </>
-        ) : (
-          <>
-            {why}
-            <br />
-            <span className={styles.muted}>{detail}</span>
-          </>
-        )}
-      </td>
-      <td className={styles.phoneHide}>
-        {r.scored ? (
-          <>
-            <span className={tone(r.maxGainPct)}>{signedPct(r.maxGainPct)}</span>
-            <br />
-            <span className={styles.muted}>{count(r.daysTracked)} {plural(r.daysTracked, 'day', 'days')}</span>
-          </>
-        ) : NA}
-      </td>
+      {shows('contract') && (
+        <td>
+          {contractText(r)}
+          <br />
+          <span className={styles.muted}>{expiryText(r)}</span>
+          {r.stopped ? (
+            <>
+              <br />
+              <span className={styles.muted}>stopped early</span>
+            </>
+          ) : null}
+        </td>
+      )}
+      {shows('grade') && (
+        <td className={styles.phoneHide}>
+          {r.grade || 'Not graded'}
+          <br />
+          <span className={r.direction ? toneOf(r.direction) : styles.muted}>{r.direction ? DIRECTION_WORDS[r.direction] : 'No direction'}</span>
+        </td>
+      )}
+      {shows('entry') && (
+        <td className={styles.phoneHide}>
+          {r.entry == null ? 'Not recorded' : money(r.entry)}
+          {r.entryFromFirstPrice ? <span className={styles.muted}> (first price)</span> : null}
+          <br />
+          <span className={styles.muted}>{r.savedDay || r.savedText ? `on ${unbroken(r.savedDay || r.savedText)}` : 'pick date not given'}</span>
+        </td>
+      )}
+      {shows('latest') && (
+        <td>
+          {r.scored ? (
+            <>
+              {money(r.latestPrice)} <span className={tone(r.currentGainPct)}>{signedPct(r.currentGainPct)}</span>
+              <br />
+              <span className={styles.muted}>{r.latestDay ? `as of ${unbroken(r.latestDay)}` : 'date not given'}</span>
+              {r.laterQuoteNoPrice ? (
+                <>
+                  <br />
+                  <span className={styles.muted}>later quote had no price</span>
+                </>
+              ) : null}
+            </>
+          ) : (
+            <>
+              {why}
+              <br />
+              <span className={styles.muted}>{detail}</span>
+            </>
+          )}
+        </td>
+      )}
+      {shows('peak') && (
+        <td className={styles.phoneHide}>
+          {r.scored ? (
+            <>
+              <span className={tone(r.maxGainPct)}>{signedPct(r.maxGainPct)}</span>
+              <br />
+              <span className={styles.muted}>{count(r.daysTracked)} {plural(r.daysTracked, 'day', 'days')}</span>
+            </>
+          ) : NA}
+        </td>
+      )}
     </tr>
   )
 }
@@ -195,6 +217,7 @@ export default function TopFlowPanel({ status: statusProp = null, direction: dir
   const [direction, setDirection] = useState(() => normTopFlowDirection(directionProp))
   const [sort, setSort] = useState(() => normTopFlowSort(sortProp))
   const [limit, setLimit] = useState(PAGE_ROWS)
+  const cols = usePanelColumns({ columns: TOPF_COLUMNS })
   // A pick writes itself into the command (`TOPF OPEN BULL PEAK`) where the registry takes the
   // words, so a reload keeps it; otherwise it is plain component state (commandWriteBack.js).
   const pick = (next) => {
@@ -256,6 +279,7 @@ export default function TopFlowPanel({ status: statusProp = null, direction: dir
               data-testid={`terminal-topf-sort-${key}`}>{s.chip}</button>
           ))}
         </div>
+        {matched.length ? <PanelColumns table={cols} testId="terminal-topf-columns" /> : null}
       </div>
       {read.error ? <p className={styles.note} role="status" data-testid="terminal-topf-stale-read">{failureText(read.error, WHAT)} Showing the last read.</p> : null}
       {!fresh.newestDay ? (
@@ -291,16 +315,13 @@ export default function TopFlowPanel({ status: statusProp = null, direction: dir
             aria-label={`Top Flow picks, ${TOP_FLOW_SORTS[sort].words}, ${shown.length} of ${matched.length}`}>
             <thead>
               <tr>
-                <th scope="col" title="Click a symbol to load it into the linked panels">Symbol</th>
-                <th scope="col" title="The option contract: strike, call or put, and its expiry as the flow tape carried it">Contract</th>
-                <th scope="col" className={styles.phoneHide} title="The flow grade when it was picked, A+ best, and which way the pick leans">Grade</th>
-                <th scope="col" className={styles.phoneHide} title="The average contract price of the flagged trades, per share, and the day it was picked">Entry</th>
-                <th scope="col" title="The newest daily price of the contract and its gain against the entry, with that price's date. For an expired pick, its last daily price.">Latest price</th>
-                <th scope="col" className={styles.phoneHide} title="The best daily price against the entry, and the days from the first daily price to the latest">Peak</th>
+                {cols.visible.map((c) => (
+                  <th key={c.key} scope="col" className={c.phoneHide ? styles.phoneHide : undefined} title={c.title}>{c.label}</th>
+                ))}
               </tr>
             </thead>
             <tbody>
-              {shown.map((r, i) => <PickRow key={r.key} r={r} i={i} />)}
+              {shown.map((r, i) => <PickRow key={r.key} r={r} i={i} shows={cols.shows} />)}
             </tbody>
           </table>
         </div>

@@ -284,6 +284,11 @@ def _cpu_pin():
 
 def _start_background_work() -> None:
     """Everything the single process starts after the interpreter tuning (the leader's work)."""
+    try:   # one boot line: can THIS process's environment import numpy/pandas/curl_cffi/yfinance (child process)
+        from api.services import native_import_check
+        native_import_check.start_once("bars-api")
+    except Exception as e:  # noqa: BLE001
+        _log.warning(f"native import check did not start (non-fatal): {e}")
     # ⭐ Install the DB in a BACKGROUND THREAD (uvicorn has already bound the port,
     # so Railway's readiness check is satisfied — running the install BEFORE uvicorn
     # made the port bind too late and Railway restart-looped the container at ~40s).

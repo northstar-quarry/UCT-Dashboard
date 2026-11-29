@@ -43,6 +43,7 @@ Nothing here may break a sign-in: every entry point swallows its own errors.
 """
 
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import ipaddress
 import os
@@ -161,7 +162,7 @@ def device_kick_alert(conn, user_id: str, email: str, keep_token: str, kicked: l
     for ip, ua in other[:5]:
         lines.append(f"Signed out: {ip} ({(ua or 'unknown browser')[:80]})")
     lines.append("Different networks can mean a shared login. Check the account in Admin.")
-    threading.Thread(target=_post_owner_alert, args=("\n".join(lines),), daemon=True).start()
+    _cpu_pin.BackgroundThread(target=_post_owner_alert, args=("\n".join(lines),), daemon=True).start()
     return True
 
 
@@ -228,7 +229,7 @@ def check_sharing(conn, user_id: str, email: str, keep_token: str) -> bool:
         f"Signed out {signed_out} other device(s). Review the account in Admin and "
         f"suspend it if it is being shared."
     )
-    threading.Thread(target=_post_owner_alert, args=(text,), daemon=True).start()
+    _cpu_pin.BackgroundThread(target=_post_owner_alert, args=(text,), daemon=True).start()
     return True
 
 
