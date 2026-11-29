@@ -149,10 +149,18 @@ const derive = (prev, next) => { if (prev && _serverBased.has(prev)) _serverBase
 // and is tagged on sight.
 let _lastGoodAnswer = null
 const _stableKey = (o) => JSON.stringify(Object.keys(o).sort().map((k) => [k, o[k]]))
+// (2026-11-29, the m1 flip profile: 1.6 ms of JSON.stringify per press) the last good answer's key, made once per answer
+// (the answer object is the server's JSON, replaced, never changed in place)
+let _lastGoodKeyOf = null
+let _lastGoodKey = ''
+const _lastGoodKeyNow = () => {
+  if (_lastGoodKeyOf !== _lastGoodAnswer) { _lastGoodKeyOf = _lastGoodAnswer; _lastGoodKey = _lastGoodAnswer ? _stableKey(_lastGoodAnswer) : '' }
+  return _lastGoodKey
+}
 const isServerBased = (obj) => {
   if (!obj || typeof obj !== 'object') return false
   if (_serverBased.has(obj)) return true
-  if (_lastGoodAnswer && _stableKey(obj) === _stableKey(_lastGoodAnswer)) { _serverBased.add(obj); return true }
+  if (_lastGoodAnswer && _stableKey(obj) === _lastGoodKeyNow()) { _serverBased.add(obj); return true }
   return false
 }
 
@@ -895,7 +903,9 @@ export default function usePreferences(enabled = true, { keys = null } = {}) {
   // A cache that is NOT the server's answer (a refused read served as `{}`, or an answer SWR
   // discarded under an optimistic write) schedules the bounded re-read; a cache that IS re-applies
   // the merges refused meanwhile, each onto the real base.
-  const cacheIsServer = isServerBased(data)
+  // ⭐ (2026-11-29) a KEYED reader never uses it (its effects read the whole cache, below): asked only for an unkeyed one,
+  // so a keyed render (every chart pane's) stringifies nothing
+  const cacheIsServer = !keyed && isServerBased(data)
   useEffect(() => {
     if (keyed || !enabled || data === undefined) return
     if (!cacheIsServer) { scheduleReread(() => mutate()); return }
