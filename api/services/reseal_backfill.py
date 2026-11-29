@@ -274,6 +274,9 @@ def run(now: Optional[datetime] = None, limit: Optional[int] = None) -> dict:
         bls = _bls()
         if bls._settle.get("running"):
             return dict(_status, refused="the settle is running")
+        from api.services import reseal_cleanup
+        if reseal_cleanup.running():
+            return dict(_status, refused="the reseal cleanup is running")
         end = last_closed_session_end(now)
         work = candidates(now)[: limit or None]
         _stop.clear()

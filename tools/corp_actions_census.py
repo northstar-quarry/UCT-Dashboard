@@ -254,6 +254,10 @@ REGISTER: dict[tuple, tuple] = {
                      "served payload does not say so. CP7's label."),
     ("api/services/massive.py", VENDOR_ADJUSTED): (
         OUTSTANDING, "the adapter passes the flag through. CP7's label."),
+    ("api/services/reseal_cleanup.py", VENDOR_ADJUSTED): (
+        OUTSIDE, "a one-off cleanup that reads the vendor's adjusted 5m and "
+                 "writes only aligned adjusted vendor bars, the same basis as "
+                 "_fetch_intraday_range."),
     ("api/gex_service.py", VENDOR_ADJUSTED): (
         OUTSIDE, "options GEX surface; an equity split basis is not a claim it "
                  "makes, and it renders no adjusted equity price to a member."),
