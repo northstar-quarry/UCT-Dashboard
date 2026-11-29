@@ -894,6 +894,23 @@ test('LK25 (red first) the library first answers a tab layout that is not the st
   } finally { lib.adopt(null) }
 })
 
+// ⭐ LK26 (red first on master) the loaded board as it stands on screen differs from the stored board (an edit, or the
+// grid's own first layout callback normalising it) while the stored board IS its tab's layout: the first return is a kept
+// show of the board as left (master compared the board on screen with the tab layout and mounted it fresh)
+test('LK26 (red first) the loaded board moved on screen after the load: the first return to it is a kept show', async () => {
+  loadBoard(MAIN.layout)
+  render(<MemoryRouter><ChartsWorkspace /></MemoryRouter>)
+  await settle()
+  expect(hosts.created['watchlist-1'], 'NON-VACUITY: the loaded board is on screen').toBe(1)
+  const moved = [{ i: 'watchlist-1', x: 3, y: 0, w: 6, h: 8 }]
+  await act(async () => { hosts.gridProps['watchlist-1'].onLayoutChange(moved, { lg: moved }) })
+  await act(async () => { await new Promise((r) => setTimeout(r, 700)) })
+  await go('Two Charts')
+  await go('Main Trading')
+  expect(hosts.created['watchlist-1'], 'the first return to the loaded board, moved on screen, mounted it fresh').toBe(1)
+  expect(hosts.cleanups['watchlist-1'] || 0).toBe(0)
+})
+
 // ⛔ (review of #3128) LK24 (red first): the loaded board's tab layout is the one AS OF THE LOAD. A save on another device
 // adopted while the member is on the loaded board is a NEW layout: the return mounts it fresh, never the old board
 test('LK24 (red first) a save elsewhere adopted before the leave: the return to the loaded board mounts the new layout', async () => {
