@@ -98,6 +98,15 @@ describe('the neighbor hold deepens the next rows once the member rests', () => 
     expect(t.snaps.get(t.k('AAA')).depth).toBe(470 + PREFETCH_WINDOWS * HISTORY_WINDOW_BARS)
     expect(daily && hidden).toBeTruthy()
   })
+  it('(review of #3137, F2) both sides name the timeframe one way (normTf): a 60e view counts for the 60 rows, a d view for D', async () => {
+    const { noteMemberView, pageViewNeed, viewNeed } = await import('../../components/chart/paintLog')
+    const m60 = {}
+    const mD = {}
+    noteMemberView(m60, 8799, { tf: '60e', shown: () => true })
+    noteMemberView(mD, 5000, { tf: 'd', shown: () => true })
+    expect(pageViewNeed('60')).toBe(viewNeed(m60))
+    expect(pageViewNeed('D')).toBe(viewNeed(mD))
+  })
   it('asks the chart\'s own windows for each deep row, in order, at grid rank, up to its target', async () => {
     const t = await boot()
     t.seed('AAA'); t.seed('BBB'); t.seed('CCC')

@@ -236,6 +236,52 @@ describe('StockChart on a layer keep-alive board', () => {
     view.unmount()
   })
 
+  // (review of #3137, F2) the double buffer paints its front and its shadow pane under ONE member (ChartWidget): only the
+  // shown layer's view is the member's, and after a flip inside a shown board the member still counts
+  it('S9b a double-buffered member: the hidden shadow writes no view; a flip inside the shown board keeps the member counted', async () => {
+    const { PaintMemberContext, pageViewNeed, viewNeed, __resetPageViewForTests } = await import('./chart/paintLog')
+    __resetPageViewForTests()
+    const member = { m: 'db' }
+    const board = createBoardVisibility({ layer: true })
+    const front = createBoardVisibility({ layer: true, parent: board })
+    const shadow = createBoardVisibility({ layer: true, parent: board })
+    act(() => { shadow.set('hidden') })
+    const Pane = ({ vis, id }) => (
+      <PaintMemberContext.Provider value={member}>
+        <BoardVisibilityContext.Provider value={vis}>
+          <StockChart sym="AAPL" tf="D" chartId={id} barsOverride={FIXTURE_BARS} />
+        </BoardVisibilityContext.Provider>
+      </PaintMemberContext.Provider>
+    )
+    // a range change the charts hear (the library's own: every chart on the shared timeScale double), read a frame later
+    const rangeTo = async (r) => {
+      lw.last = r
+      act(() => { for (const fn of [...(lw.subs.get('VisibleLogicalRangeChange') || [])]) fn(r) })
+      await act(async () => { await new Promise((res) => requestAnimationFrame(() => res())); await new Promise((res) => setTimeout(res, 20)) })
+    }
+    const a = render(<Pane vis={front} id="db-front" />)
+    await waitFor(() => expect(lw.setData).toBeGreaterThan(0))
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    await rangeTo({ from: 0, to: 8799 })                  // the front, zoomed out
+    const need = pageViewNeed('D')
+    expect(need, 'NON-VACUITY: the front wrote its zoomed-out view').toBe(viewNeed(member))
+    expect(need).toBeGreaterThan(8799)
+    const b = render(<Pane vis={shadow} id="db-shadow" />)
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    // the shadow pane hears a narrow view; the front's own note is the member's
+    // (the front hears it too on this shared double: it is hidden first, so only the shadow could write it)
+    act(() => { front.set('hidden') })
+    await rangeTo({ from: 0, to: 100 })
+    act(() => { front.set('visible') })
+    expect(pageViewNeed('D'), 'the hidden shadow pane wrote its view as the member view').toBe(need)
+    act(() => { shadow.set('visible'); front.set('hidden') })   // a flip inside the shown board, no new range note yet
+    expect(pageViewNeed('D'), 'a flip inside a shown board dropped the member').toBe(need)
+    act(() => { board.set('hidden') })                           // the whole board hidden (a kept board)
+    expect(pageViewNeed('D')).toBeLessThan(need)
+    a.unmount(); b.unmount()
+    __resetPageViewForTests()
+  })
+
   it("S9 (red first) a pass on a hidden layer is no group member's paint; on a shown one it is", async () => {
     const { PaintMemberContext, onChartPaint } = await import('./chart/paintLog')
     const seen = []

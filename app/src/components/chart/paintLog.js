@@ -10,6 +10,7 @@
 import { createContext } from 'react'
 import { COVER_ROWS } from '../../data/barStore/coverRows'
 import { memberViewDate } from './viewDate'
+import { normTf } from '../../data/barStore/types'
 
 /** The identity a chart paints under (an opaque token), or null: this chart is no group's member. */
 export const PaintMemberContext = createContext(null)
@@ -29,7 +30,7 @@ export function noteMemberView(member, span, { tf = null, shown = null } = {}) {
   if (member && typeof member === 'object' && Number.isFinite(span) && span > 0) {
     if (!_views.has(member) && typeof globalThis.WeakRef === 'function') _viewMembers.add(new globalThis.WeakRef(member))
     _views.set(member, span)
-    _viewMeta.set(member, { tf: tf == null ? null : String(tf), shown })
+    _viewMeta.set(member, { tf: tf == null ? null : normTf(tf), shown })
   }
 }
 /**
@@ -43,7 +44,7 @@ export function noteMemberView(member, span, { tf = null, shown = null } = {}) {
 export function __resetPageViewForTests() { _viewMembers.clear() }
 export function pageViewNeed(tf) {
   let need = COVER_ROWS
-  const want = tf == null ? null : String(tf)
+  const want = tf == null ? null : normTf(tf)
   for (const ref of _viewMembers) {
     const m = ref.deref()
     if (!m) { _viewMembers.delete(ref); continue }
