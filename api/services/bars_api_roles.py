@@ -681,6 +681,10 @@ class _LeaderHandler(BaseHTTPRequestHandler):
         if path == "/internal/live-status":
             from api.services import bars_live_store
             return self._reply(200, bars_live_store.status())
+        if path == "/internal/reseal-backfill":
+            # bars_api_main's route in a FOLLOWER forwards here: the plan and the run are the leader's
+            from api.services import reseal_backfill
+            return self._reply(200, {"plan": reseal_backfill.plan(), "status": reseal_backfill.status()})
         return self._reply(404, {"detail": "not found"})
 
     def do_POST(self):
@@ -712,6 +716,16 @@ class _LeaderHandler(BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001 - best effort
                 _log.info("[bars-api] kick %s failed: %s", payload.get("kind"), e)
             return self._reply(200, {"ok": True})
+        if path in ("/internal/reseal-backfill/start", "/internal/reseal-backfill/stop"):
+            from urllib.parse import parse_qs, urlsplit
+            from api.services import reseal_backfill
+            if path.endswith("/stop"):
+                return self._reply(200, reseal_backfill.stop())
+            try:
+                limit = int((parse_qs(urlsplit(self.path).query).get("limit") or ["0"])[0])
+            except ValueError:
+                return self._reply(400, {"detail": "bad limit"})
+            return self._reply(200, reseal_backfill.start(limit=limit if limit > 0 else None))
         if path == "/internal/index-refresh":
             # A follower served a stale cash-index copy (stale-while-revalidate): the refresh is the leader's.
             from api import index_bars
