@@ -29,7 +29,7 @@ const TRUSTED = { chart: [], board: [], workspace: [], drawing: [], watchlist: [
 const UNREAD = ['about', 'alert', 'alertLibrary', 'app', 'breadth', 'breadthPage', 'calendar', 'chartTemplates', 'coach', 'comparePanel',
   'definitionLibrary', 'digest', 'drawingBoards', 'flaggedList', 'gridCell', 'guide', 'indicatorAlert', 'indicatorAlertLibrary', 'indicatorTemplates',
   'indicators', 'journal', 'layoutDock', 'layouts', 'listView', 'market', 'multiChart', 'newsLibrary', 'periodSort', 'playbook',
-  'recentlyDeleted', 'savedScreens', 'screener', 'screenerPage', 'settings', 'watchlistLibrary']
+  'recentlyDeleted', 'savedScreens', 'screener', 'screenerPage', 'settings', 'terminalBoard', 'watchlistLibrary']
 const DECLARED = { ...TRUSTED, indicatorEdits: 'untrusted', indicatorDrafts: 'untrusted', ...Object.fromEntries(UNREAD.map(k => [k, 'unread'])) }
 
 // each trusted kind's own patch shapes (the keys its patch() / undoPatch() write), beside what the real rows land
