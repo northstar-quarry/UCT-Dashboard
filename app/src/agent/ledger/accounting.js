@@ -151,7 +151,7 @@ export function finalOf(row) {
 // ── THE TEMPLATE a step's line is said with (accountingView.js holds the words) ──
 export function templateOf(step) {
   const o = step?.outcome || {}
-  if (o.outcome === 'done') return o.saved === false ? 'done-unsaved' : step.kind === 'read' && o.label ? `done-${o.label}` : 'done'
+  if (o.outcome === 'done') return o.saved === false ? 'done-unsaved' : step.kind === 'read' && o.label ? `done-${o.label}` : o.cause === 'answered' ? 'done-answered' : 'done'
   if (o.outcome === 'asked') return o.cause === 'card' ? 'asked-card' : 'asked-question'
   if (o.outcome === 'refused') {
     if (o.cause === 'dependency') return 'refused-dependency'
@@ -159,6 +159,7 @@ export function templateOf(step) {
     if (o.cause === 'stopped') return 'refused-stopped'
     if (o.cause === 'member-cancelled') return 'refused-cancelled'
     if (o.cause === 'limit') return 'refused-limit'
+    if (o.cause === 'taken-back') return 'refused-taken-back'
     return 'refused'
   }
   if (o.cause === 'data-unavailable') return 'unsupported-data'
@@ -205,11 +206,14 @@ export function accountingBlock(row, text = undefined) {
  * it unsaved), and it is counted once. → { top: row with the top-level steps only, parts: Map(stepId → part steps) }.
  */
 export function folded(row) {
-  const ids = new Set((row?.steps || []).map(s => s.id))
+  // only a parent with words of its OWN (a clause, an NLM-1 step, a step-plan step) has parts; the whole-message step's
+  // children (its follow-ups, the not-done lines, a dropped step) ARE the request's parts — each said as a step of its own
+  const own = new Set((row?.steps || []).filter(s => s.spanSource !== 'whole' && s.spanSource !== 'click').map(s => s.id))
+  const isPart = (s) => !!s.parent && s.parent !== s.id && own.has(s.parent)
   const parts = new Map()
-  for (const s of row?.steps || []) if (s.parent && ids.has(s.parent) && s.parent !== s.id) parts.set(s.parent, [...(parts.get(s.parent) || []), s])
+  for (const s of row?.steps || []) if (isPart(s)) parts.set(s.parent, [...(parts.get(s.parent) || []), s])
   if (!parts.size) return { top: row, parts }
-  const steps = row.steps.filter(s => !(s.parent && ids.has(s.parent) && s.parent !== s.id)).map(s => {
+  const steps = row.steps.filter(s => !isPart(s)).map(s => {
     const ks = parts.get(s.id)
     if (!ks) return s
     let o = outcomeOf(s)

@@ -102,20 +102,17 @@ function canRunNow(row, step) {
 }
 
 /** A deferred step the pre-check dropped before anything ran ("I'll do the rest, but not this part: …") → its own refused
- *  step, said with UCT's own reason, entered so the `partial` record lands on it. → a token for droppedStepDone.
- *  (PR1's seed() replaces the automatic whole-message step while nothing was said on it — it is seeded again beside the
- *  dropped one, so the rest of the request still has its own step.) */
+ *  step, said with UCT's own reason, entered so the `partial` record lands on it. → a token for droppedStepDone (which
+ *  returns later records to the whole-message step — PR1 rev 4 keeps it beside seeded steps). */
 export function droppedStep(op, { label = null, reason = null } = {}) {
   const before = openRow()
   if (!before) return null
   const L = ledgerNow()
   const at = L.current()
-  const autoOnly = before?.steps?.length === 1 && before.steps[0].spanSource === 'whole' && !before.steps[0].outcome
-  const seeds = [...(autoOnly ? [{ kind: 'write', span: null, spanSource: 'whole' }] : []), { kind: 'write', span: null, spanSource: 'derived', actions: [op?.action].filter(Boolean) }]
-  const ids = L.seed(seeds) || []
-  const id = ids[ids.length - 1] || null
+  const ids = L.seed([{ kind: 'write', span: null, spanSource: 'derived', actions: [op?.action].filter(Boolean) }]) || []
+  const id = ids[0] || null
   if (!id) return null
-  const whole = autoOnly ? ids[0] : (before?.steps || []).find(st => st.spanSource === 'whole')?.id || null
+  const whole = (peekRow()?.steps || []).find(st => st.spanSource === 'whole')?.id || null
   L.assign(id, 'step-refused')
   labelSteps(id, label)
   reasonStep(id, reason)

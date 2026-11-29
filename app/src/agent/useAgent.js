@@ -2667,6 +2667,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     }
     let prevIds = null                        // the Undo entries the step before committed (null = no step yet)
     const stepIds = L().seed(compoundSeeds(steps, { whole }))
+    if (whole) labelSteps(stepIds, steps.map(s => (s.text ? `“${s.text}”` : null)))                    // M1 PR3: an NLM-1 reading's step is said by its own clause
     for (let i = 0; i < steps.length; i++) {
       const step = steps[i]
       L().enter(stepIds?.[i] ?? null)
