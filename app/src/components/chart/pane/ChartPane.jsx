@@ -851,6 +851,10 @@ function ChartPane({
     max: ROW_LEVEL_MAX,
     startLevelFor: (w) => ladderFitAt(chartId, w),
     onSettled: (l) => rememberLadderFit(chartId, paneWidth, l),
+    // ⚡ (2026-11-29) a new symbol's fit is read in the next frame, before paint, not inside the commit (useRowLadder)
+    deferMeasure: true,
+    // ...a SWITCH only (review of #3175): a live field's change reads at once, whatever task it commits in
+    deferKey: `${headerLabel}|${sym}`,
     isClipped: () => {
       // ⭐ (2026-11-21, the switch-task trace) the layout read only when the row's text, the timeframe strip's,
       // the width or the level moved since the last read; otherwise the last answer stands (it was taken on this
