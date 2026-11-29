@@ -17846,6 +17846,76 @@
     "TWI",
     "PEBO"
    ]
+  },
+  {
+   "id": "cloud/46272769016-1/COV-def-m1-arrows",
+   "at": "2026-11-29T14:30:24+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SNDX",
+    "PDM",
+    "KGC",
+    "SNDA",
+    "WSBF",
+    "RGC",
+    "AX",
+    "RSVR",
+    "BEP",
+    "HNRG",
+    "NCMI",
+    "GLBE",
+    "APG"
+   ],
+   "reused": [
+    "SNDX",
+    "PDM",
+    "KGC",
+    "SNDA",
+    "WSBF",
+    "RGC",
+    "AX",
+    "RSVR",
+    "BEP",
+    "HNRG",
+    "NCMI",
+    "GLBE",
+    "APG"
+   ]
+  },
+  {
+   "id": "cloud/46272769016-1/COV-zo-m1-arrows",
+   "at": "2026-11-29T14:30:24+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TYRA",
+    "IEAG",
+    "OSPN",
+    "RGNX",
+    "AAL",
+    "HAL",
+    "XPO",
+    "PTCT",
+    "ADSK",
+    "DBX",
+    "FOR",
+    "FLNG",
+    "ASIC"
+   ],
+   "reused": [
+    "TYRA",
+    "IEAG",
+    "OSPN",
+    "RGNX",
+    "AAL",
+    "HAL",
+    "XPO",
+    "PTCT",
+    "ADSK",
+    "DBX",
+    "FOR",
+    "FLNG",
+    "ASIC"
+   ]
   }
  ]
 }
