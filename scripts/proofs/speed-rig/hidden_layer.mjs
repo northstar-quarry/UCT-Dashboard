@@ -3,11 +3,11 @@
 //   a kept board's slot: `inert` (+ aria-hidden, the .boardSlotLayer class)
 //   a double-buffered chart slot (#3259): NO inert (toggling it restyled both layers' subtrees on every flip), only the
 //     .boardSlotLayer class (visibility hidden; CSS-module hashed as `_boardSlotLayer_<hash>`) and aria-hidden on the
-//     `[data-db-layer]` element
+//     `[data-db-layer]` element; since 2026-11-29 its class is `.slotLayerHidden` (a clip, no visibility)
 // `aria-hidden` counts ONLY on a layer element: charts hold decorative aria-hidden icons that are on screen.
 // Every read installs window.__HL (the selector) and window.__inHidden(el) at document start and calls __inHidden:
 // an un-installed helper THROWS (a ReferenceError), never silently reads the shadow layer.
-export const HIDDEN_LAYER_SELECTOR = '[inert],[data-db-layer][aria-hidden="true"],[class*="boardSlotLayer"]'
+export const HIDDEN_LAYER_SELECTOR = '[inert],[data-db-layer][aria-hidden="true"],[class*="boardSlotLayer"],[class*="slotLayerHidden"]'
 export const HIDDEN_LAYER_JS = `(()=>{const g=globalThis;g.__HL=${JSON.stringify(HIDDEN_LAYER_SELECTOR)};g.__inHidden=(el)=>!!(el&&el.closest&&el.closest(g.__HL))})()`
 
 // ── self-check: node scripts/proofs/speed-rig/hidden_layer.mjs --self-check ─────────────────────────────────────────
@@ -48,6 +48,7 @@ async function selfCheck() {
   const KINDS = {
     'chart slot (no inert: class + aria-hidden, #3259)': { class: '_layer_u9nol_12 _boardSlotLayer_1idwe_4', 'aria-hidden': 'true' },
     'kept board (inert)': { inert: true },
+    'chart slot (clip class only, 2026-11-29)': { class: '_layer_u9nol_12 _slotLayerHidden_1idwe_9' },
   }
   for (const [kind, attrs] of Object.entries(KINDS)) {
     const doc = board(attrs)

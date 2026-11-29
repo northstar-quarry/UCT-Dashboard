@@ -11,3 +11,11 @@
   /* nothing inside affects the layout or paint of anything outside */
   contain: strict;
 }
+
+/* The double-buffered chart slot's hidden layer (boardLayer.js boardLayerProps keepLayout): NON-INHERITED properties
+   only, so a flip restyles the two layer elements and not their subtrees. The clip paints nothing and hit-tests
+   nothing; the layer keeps its box (canvases keep their size). ⛔ Never add visibility, pointer-events or any other
+   INHERITED property here: with custom properties, svg, canvas or buttons inside, Blink restyles the whole subtree. */
+.slotLayerHidden {
+  clip-path: inset(50%);
+}

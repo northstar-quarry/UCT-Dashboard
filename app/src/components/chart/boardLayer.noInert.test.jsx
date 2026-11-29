@@ -10,7 +10,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { render } from '@testing-library/react'
 import fs from 'node:fs'
 import path from 'node:path'
-import { boardLayerProps, useLayerFocusFixup, HIDDEN_LAYER_SELECTOR, BOARD_LAYER_CLASS } from './boardLayer'
+import { boardLayerProps, useLayerFocusFixup, HIDDEN_LAYER_SELECTOR, BOARD_LAYER_CLASS, SLOT_HIDDEN_CLASS } from './boardLayer'
 
 describe('the chart slot flips without inert', () => {
   it('N1 (red first) a keepLayout flip changes no inert: hidden and shown both carry inert false', () => {
@@ -19,7 +19,7 @@ describe('the chart slot flips without inert', () => {
     expect(hidden.inert).toBe(false)
     expect(shown.inert).toBe(false)
     expect(hidden['aria-hidden']).toBe(true)
-    expect(hidden.className).toContain(BOARD_LAYER_CLASS)
+    expect(hidden.className).toContain(SLOT_HIDDEN_CLASS)
   })
 
   it('N2 a kept board (no keepLayout) is still inert', () => {
