@@ -251,7 +251,14 @@ def build(args, led: dict) -> tuple[dict, dict]:
         inv = cp.startswith("trace+inv:")
         if inv:
             cp = "trace:" + cp[len("trace+inv:"):]
-        if cp.startswith("trace:"):
+        if cp in ("boot", "boot+hint"):
+            # (2026-11-29, the cold first open) `boot`: a Chromium trace of this profile's FIRST /charts document, from just
+            # before the navigation to the first chart's newest bar + 1.5 s (rig.mjs --boot-trace: every chunk and request,
+            # main-thread tasks, V8 samples), saved as <name>.boot.trace.json, and out.bootRes: every resource of that document
+            # `boot+hint`: the same, with the browser marked signed-in-last-time first (uct.signedIn.v1, what AuthContext
+            # writes on every signed-in /me): a RETURNING member's cold open, whose boot asks preferences beside /me
+            extra += ["--boot-trace=1", *(["--signed-in-hint=1"] if cp == "boot+hint" else [])]
+        elif cp.startswith("trace:"):
             if p["name"].startswith("ACT-"):
                 extra += [f"--act-trace={cp[6:]}"]
             else:
@@ -274,7 +281,7 @@ def build(args, led: dict) -> tuple[dict, dict]:
 
 # at most this many profiled switches per pass: each profile is 1-4 MB (100 us samples for 1.5 s)
 CPU_PROFILE_MAX = 6
-CPU_PROFILE_RE = re.compile(r"(trace(\+inv)?:)?\d{1,2}(,\d{1,2}){0," + str(CPU_PROFILE_MAX - 1) + r"}")
+CPU_PROFILE_RE = re.compile(r"boot(\+hint)?|(trace(\+inv)?:)?\d{1,2}(,\d{1,2}){0," + str(CPU_PROFILE_MAX - 1) + r"}")
 
 
 def self_check() -> None:
@@ -296,6 +303,16 @@ def self_check() -> None:
     pti, _ = build(Tr, json.loads(json.dumps(led0)))
     assert {"--trace=3,4,5", "--trace-invalidation=1"} <= set(pti["passes"]["COV-zo-m1-arrows"]["args"]), pti["passes"]["COV-zo-m1-arrows"]["args"]
     assert CPU_PROFILE_RE.fullmatch("trace+inv:3,4,5")
+    # (2026-11-29) `boot` traces the first document of every selected pass, and nothing else
+    Tr.cpu_profile = "boot"
+    pbt, _ = build(Tr, json.loads(json.dumps(led0)))
+    ba = pbt["passes"]["COV-zo-m1-arrows"]["args"]
+    assert "--boot-trace=1" in ba and not any(a.startswith(("--trace=", "--cpuprofile", "--act-trace")) for a in ba), ba
+    assert "--signed-in-hint=1" not in ba, ba
+    Tr.cpu_profile = "boot+hint"
+    pbh, _ = build(Tr, json.loads(json.dumps(led0)))
+    assert {"--boot-trace=1", "--signed-in-hint=1"} <= set(pbh["passes"]["COV-zo-m1-arrows"]["args"])
+    assert CPU_PROFILE_RE.fullmatch("boot+hint") and CPU_PROFILE_RE.fullmatch("boot") and not CPU_PROFILE_RE.fullmatch("boot:1") and not CPU_PROFILE_RE.fullmatch("boot,1")
 
     class C:
         sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days, cpu_profile = "cp", "^COV-def-dd-typed$", 0, "browser", 1, 8, False, None, "3,4,5"

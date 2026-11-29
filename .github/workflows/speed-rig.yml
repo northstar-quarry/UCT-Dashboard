@@ -91,7 +91,7 @@ on:
         required: false
         default: ''
       cpu_profile:
-        description: "switch indices to CPU-profile in every selected pass (e.g. 3,4,5 = a typed pass's three re-opens); empty = none. Each profile is a .cpuprofile in the pass's artifact"
+        description: "switch indices to CPU-profile in every selected pass (e.g. 3,4,5 = a typed pass's three re-opens); empty = none. Each profile is a .cpuprofile in the pass's artifact. boot = a trace of each pass's FIRST /charts document (<name>.boot.trace.json + out.boot); boot+hint = the same as a returning member (signed-in mark set)"
         required: false
         default: ''
         type: string
