@@ -14765,6 +14765,42 @@
     "OFS",
     "WLCO"
    ]
+  },
+  {
+   "id": "cloud/46209241352-1/COV-date-D-typed",
+   "at": "2026-11-29T01:30:04+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NICM",
+    "VYGR",
+    "OPTT",
+    "CNCK",
+    "BBCI",
+    "BNGO",
+    "SKYA",
+    "SMX",
+    "WTG"
+   ]
+  },
+  {
+   "id": "cloud/46209241352-1/COV-date-15-arrows",
+   "at": "2026-11-29T01:30:04+00:00",
+   "source": "cloud",
+   "tickers": [
+    "IRLA",
+    "AIIA",
+    "LUD",
+    "RILYT",
+    "USAU",
+    "PROP",
+    "SCQC",
+    "GOVX",
+    "FMFC",
+    "CUPR",
+    "DSWL",
+    "CLLS",
+    "OSS"
+   ]
   }
  ]
 }
