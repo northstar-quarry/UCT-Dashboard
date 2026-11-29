@@ -238,12 +238,18 @@ def test_freshness_honesty(world, monkeypatch, ds, rule):
             assert info["behind"] == d["behind_ok"] <= d["limit"]
     elif rule == "range_gap_stated":
         # a forward / compare reaching before this dataset's history is counted and stated, never filled
+        # the event dates come from the OTHER dataset, and this dataset's history is made to start after them
+        if ds == "price.daily":
+            dates_from = {"x": {"ds": "breadth.daily", "key": {"universe": "us"}, "field": "pct_above_50sma"}}
+            cond = {"s": "x", "op": "gt", "v": -1}
+            world.price_first = "2009-01-02"
+        else:
+            dates_from, cond = {"x": SPY_DAY}, {"s": "x", "op": "lte", "v": -5}
+            world.breadth_first = "2010-01-04"
         early = {"v": 1, "nodes": [
-            {"id": "n1", "op": "find", "in": {"x": SPY_DAY}, "args": {"cond": {"s": "x", "op": "lte", "v": -5}, "first": 2}},
+            {"id": "n1", "op": "find", "in": dates_from, "args": {"cond": cond, "first": 2}},
             {"id": "n2", "op": "values_at", "in": {"s": d["ref"], "at": "$n1"}, "args": {}}],
             "show": {"tables": ["$n2"]}}
-        if ds == "price.daily":
-            world.price_first = "2009-01-02"                    # history starts after the 2008 event
         _n, res = _run(early, f"t-{ds}-{rule}")
         c = res["nodes"][1]["counts"]
         assert c["before_history"] >= 1
@@ -329,11 +335,14 @@ def test_an_unknown_session_never_qualifies_and_ends_a_run(world, monkeypatch):
     real = price_reads._load_bars
 
     def holes(*a, **k):
-        return [b for b in real(*a, **k) if b["t"] != "2025-04-03"]        # the day before the run's 2nd day goes missing
+        return [b for b in real(*a, **k) if b["t"] != "2025-04-03"]        # the run's first session goes missing
     monkeypatch.setattr(price_reads, "_load_bars", holes)
     _n, t = _find({"cond": {"s": "x", "op": "lte", "v": -5}}, turn="th")
     dates = [r["date"] for r in t.rows]
-    assert "2025-04-03" not in dates and "2025-04-04" not in dates      # no previous close: no change, a gap
+    # the missing session never qualifies, and it ENDS the run: the next session starts a new one (it is an event of
+    # its own). series_adapters measures day_pct against the previous STORED close, so after a missing bar that
+    # change spans two sessions (an existing adapter rule, reported to its owner, not changed here).
+    assert "2025-04-03" not in dates and "2025-04-04" in dates
     assert _n["counts"]["gaps"] >= 1
 
 

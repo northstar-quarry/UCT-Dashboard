@@ -24,6 +24,8 @@ from api.services.uct_agent.study.ops import Table
 
 MAX_FIELDS = 4
 LOAD_TIMEOUT_S = 2.5
+#: a row cap per field read (AUDIT S2a: loaders bound their own I/O): daily history since 2000 is about 6,800 sessions
+MAX_ROWS = 10000
 _pool = cf.ThreadPoolExecutor(max_workers=2, thread_name_prefix="uct-study-load")
 SERIES_GRAINS = ("series", "panel")
 
@@ -114,9 +116,11 @@ def _raw(ds: str, key: dict, field: str, n) -> dict:
     return sa.load(desc)
 
 
-def load(ref: dict, *, now=None, timeout: float = LOAD_TIMEOUT_S) -> tuple:
-    """(Table of type `series` with a date column and one column per field, None) or (None, {code, detail})."""
+def load(ref: dict, *, now=None, timeout: Optional[float] = None) -> tuple:
+    """(Table of type `series` with a date column and one column per field, None) or (None, {code, detail}).
+    Each field's read is bounded by `timeout` (default LOAD_TIMEOUT_S, read at call time) and MAX_ROWS."""
     from api.services.uct_agent.study import catalog
+    timeout = LOAD_TIMEOUT_S if timeout is None else timeout
     spec = catalog.registry().get(ref["ds"])
     by_key = {f.key: f for f in spec.fields()}
     key = ref.get("key") or {}
@@ -137,6 +141,8 @@ def load(ref: dict, *, now=None, timeout: float = LOAD_TIMEOUT_S) -> tuple:
         if raw.get("status") != "ok":
             return None, {"code": raw.get("reason") or "unavailable",
                           "detail": raw.get("detail") or f"{spec.member_source_name} isn't available"}
+        if len(raw["rows"]) > MAX_ROWS:
+            return None, {"code": "too_many_rows", "detail": f"{spec.member_source_name} returned more history than a study reads"}
         rows, fi, fnotes = T.finalize_rows(ref["ds"], sorted(raw["rows"]), now)
         if fi is None:
             return None, {"code": "no_history", "detail": f"{spec.member_source_name} has no usable history"}

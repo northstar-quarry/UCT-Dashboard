@@ -278,3 +278,76 @@ Field rules:
 ### 9.6 Not in S2a
 
 Source operators (`read`, `find`, `values_at`, `compare`: S2b; `scan.*`: S5). The tests use a test-only source operator. Until S2b lands, no real plan has data to run on.
+
+---
+
+## 10. S2b: series operators, "today", and freshness labels (dark)
+
+**Code:** `study/{series,today,conditions}.py`, `study/ops/series_ops.py`, plus two public aliases added to `market_intel/event_study.py` (`align`, `trading_days`). **Tests:** `tests/test_uct_agent_study_series.py`.
+
+### 10.1 Series inputs
+
+A step's input may be an inline series reference:
+
+```
+{ds, key, field | [≤4 fields], params?: {n}}
+```
+
+The validator checks it against the catalog:
+- the dataset is registered and **armed** (for example, `price.daily` inherits `bars.daily`);
+- the key is the dataset's own (`universe` ∈ us / nyse / nasdaq, or a valid ticker);
+- every field is the dataset's own and displayable;
+- a period is given exactly where a field takes one.
+
+The ≤8 load budget counts distinct (dataset, key, field, period) loads across the plan. Each one is loaded once per run.
+
+### 10.2 Loading
+
+Loading goes through the engines that already exist, never a provider:
+- `series_adapters`: breadth through `breadth_reads.sealed_series`, finalized only; technicals such as `day_pct` through the bars store;
+- `price_reads.daily_closes` / `daily_open_close` for close and open.
+
+Every field read is **bounded**: `LOAD_TIMEOUT_S` = 2.5 s gives `unavailable/warming`, and `MAX_ROWS` = 10,000.
+
+### 10.3 "Today" (`today.py`)
+
+The model never computes a date. The tokens are:
+- `today`;
+- `-NM`, `-NW`, `-NS`: months, weeks or sessions back, snapped on or before;
+- `YYYY-MM-DD`;
+- windows `{from, to}` or `{around, tol: "NS"}`.
+
+What "today" means per dataset:
+- **price.daily:** the latest **completed** session. A developing bar is dropped, and that is stated.
+- **breadth.daily:** the sealed watermark.
+
+Every table carries, per dataset: `today`, `basis: final`, `behind` (completed sessions it trails by) and `stale` (past `MAX_BEHIND_SESSIONS`: price 1, breadth 2). The answer opens with:
+
+> Dates: today is {today_et}. {source}: final · {date}[, k sessions behind][, stale].
+
+**Eras:** price history before 2003-09-10 is cut (O-5's default), and that is stated.
+
+### 10.4 Operators
+
+| Operator | What it does |
+|---|---|
+| `read` | A series over a window. With `want: current`, it **states** that a live reading is not offered; it never substitutes one. |
+| `find` | Occurrences over 1–4 single-field series: AND / OR / NOT, three-valued.<br>• Alignment is event_study's own. An unknown session never qualifies and ends a run, and gaps are counted. Crossings need the previous observation known. The span is where every input is known, and it is stated.<br>• `episodes` first / all, `cooldown "NS"` (kept events at least N sessions apart), `last` / `first` N.<br>• `select: nearest(<token>)`. With `on_empty: anchor`, it uses the anchor date and says the premise was not met. |
+| `values_at` | Snaps on or before, within `max_gap`. Dates before a history starts are counted. |
+| `compare` | Now vs `then`, a token or `$nK.selected`, per field: change, change %, and the percentile of now within the history. Missing values are stated. |
+| `forward` (needed for example 1) | event_study's definitions: return = exit / entry − 1; `days` = the first session on or after entry + N calendar days.<br>• Incomplete and missing values are excluded **and counted**.<br>• An optional all-session baseline median.<br>• A small-sample note when n < 10. |
+
+### 10.5 Example 1, on invented fixtures
+
+The plan in §2.6 validates and runs to a member answer: the dates line, the sources, the two tables and the `compare_then_events.v1` summary. The template is draft and unsigned.
+
+The model gets a handle `{type}` only; the kind is isolated and answer-only. The premise-not-met path is stated.
+
+**D5** is a set of generated vectors over every series dataset:
+- stale labelled / fresh not labelled;
+- range gaps stated;
+- a requested basis not substituted;
+- a developing bar dropped;
+- a slow store bounded;
+- the era cut;
+- no universe substitution.
