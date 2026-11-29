@@ -90,3 +90,13 @@ def test_an_alert_on_a_script_document_is_refused_by_name_where_the_server_canno
     with pytest.raises(aus.AdmissionRefused) as e:
         aus._gate_lane({"def_id": "u_a1a1a1a1a1a1", "definition": _doc()})
     assert "cannot run a JavaScript indicator" in str(e.value)
+
+
+def test_a_marker_label_from_another_output_is_valid_and_its_own_key_is_not():
+    from api.services import presentation_schema as ps
+    ok = {"key": "big", "style": "markers", "marker": {"shape": "circle", "textFrom": "vol"}}
+    bad = {"key": "big", "style": "markers", "marker": {"shape": "circle", "textFrom": "big"}}
+    out_ok, out_bad = [], []
+    ps._check_marker(ok, "plots[0]", "fp", out_ok)
+    ps._check_marker(bad, "plots[0]", "fp", out_bad)
+    assert out_ok == [] and any(e["code"] == "marker-text-from" for e in out_bad)
