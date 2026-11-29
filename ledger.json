@@ -20630,6 +20630,56 @@
     "VIAV",
     "PAGS"
    ]
+  },
+  {
+   "id": "cloud/46325017783-1/COV-def-dd-arrows",
+   "at": "2026-11-29T23:45:31+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MBC",
+    "AM",
+    "TOWN",
+    "CMPR",
+    "PBR",
+    "ARGX",
+    "HON",
+    "VST",
+    "QSR",
+    "GRC",
+    "CIFR",
+    "EW",
+    "DX"
+   ],
+   "reused": [
+    "MBC",
+    "AM",
+    "TOWN",
+    "CMPR",
+    "PBR",
+    "ARGX",
+    "HON",
+    "VST",
+    "QSR",
+    "GRC",
+    "CIFR",
+    "EW",
+    "DX"
+   ]
+  },
+  {
+   "id": "cloud/46325017783-1/COV-def-tabs",
+   "at": "2026-11-29T23:45:31+00:00",
+   "source": "cloud",
+   "tickers": [
+    "DD",
+    "EPAM",
+    "JPM"
+   ],
+   "reused": [
+    "DD",
+    "EPAM",
+    "JPM"
+   ]
   }
  ]
 }
