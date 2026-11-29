@@ -80,6 +80,8 @@ import { STOCK_BOARD_WORD, defaultStockBoard, findStockBoard, stockBoardCommand 
 import { buildStockBoard, stockBoardNotice, stockBoardRefusal, stockBoardTicker } from './stockBoardModel'
 import { brandedTitle } from '../../surfaces/brand'
 import styles from './TerminalShell.module.css'
+import { AgentDockButton } from '../../agent/AgentProvider'
+import { useTerminalAgentHost } from './terminalAgentHost'
 
 /** Pure: what a stored panel renders — the variant, the panel it names (a component, or a
  *  panel-set page), its security, the props its honoured args produce, and why not if it can't.
@@ -591,6 +593,11 @@ export default function TerminalShell() {
   const popoutToken = useMemo(() => new URLSearchParams(location.search).get('popout'), [location.search])
   const popoutPanel = useMemo(() => (popoutToken ? decodePopout(popoutToken) : null), [popoutToken])
   const tabsOn = auth?.terminalBoardTabsEnabled === true && !popoutToken
+  // The UCT Agent on the Terminal (gap audit N-A1): the page host it reads and writes the board through, the layout
+  // hook's own `save` and `setGroupSym`. Registers nothing outside an AgentProvider, for a member the Agent is not open
+  // to, or in a pop-out window; read-only while the stored board is unreadable or newer (never written over).
+  useTerminalAgentHost({ layout, syms, save, setGroupSym, auth, off: !!popoutToken,
+    writable: !loading && layoutStatus !== 'unreadable' && layoutStatus !== 'newer' })
   // The Boards menu's "open now" marks and its save field follow the selected tab.
   const onTabCurrent = useCallback(({ board, starter }) => { setCurrentBoard(board); setCurrentStarter(starter) }, [])
 
@@ -1982,6 +1989,7 @@ export default function TerminalShell() {
           aria-keyshortcuts="Alt+O" title="Boards (Alt+O)">
           {currentBoard ? `Board: ${currentBoard}` : 'Boards'}
         </button>
+        <AgentDockButton className={styles.barBtn} />
         {!isPhone && layout.closed.length > 0 && (
           <button type="button" className={styles.barBtn} onClick={onUndoClose} data-testid="terminal-undo-close"
             aria-keyshortcuts="Alt+Z" title={`Re-open ${layout.closed[0].panel.code} (Alt+Z)`}>Undo close</button>

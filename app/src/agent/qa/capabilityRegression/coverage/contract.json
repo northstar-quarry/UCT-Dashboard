@@ -2541,7 +2541,33 @@
    ],
    "fast": false
   },
+  "stock.edgarChanges": {
+   "domain": "stock",
+   "group": "stockResearch",
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false
+  },
   "stock.edgarFeed": {
+   "domain": "stock",
+   "group": "stockResearch",
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false
+  },
+  "stock.edgarSearch": {
    "domain": "stock",
    "group": "stockResearch",
    "target": "market",
@@ -2648,6 +2674,32 @@
   "stock.fomcWatch": {
    "domain": "stock",
    "group": "marketRates",
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false
+  },
+  "stock.ftdMarket": {
+   "domain": "stock",
+   "group": "marketTables",
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false
+  },
+  "stock.fundamentalsHistory": {
+   "domain": "stock",
+   "group": "stockResearch",
    "target": "market",
    "risk": "local",
    "reversible": true,
@@ -2840,6 +2892,19 @@
    ],
    "fast": false
   },
+  "stock.oiChangeMarket": {
+   "domain": "stock",
+   "group": "marketTables",
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false
+  },
   "stock.oilReport": {
    "domain": "stock",
    "group": "marketMacro",
@@ -2854,6 +2919,19 @@
    "fast": false
   },
   "stock.optionsPositioning": {
+   "domain": "stock",
+   "group": "marketBoards",
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false
+  },
+  "stock.optionsVolatility": {
    "domain": "stock",
    "group": "marketBoards",
    "target": "market",
@@ -2934,6 +3012,19 @@
   "stock.realCurve": {
    "domain": "stock",
    "group": "marketRates",
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false
+  },
+  "stock.relatedPeers": {
+   "domain": "stock",
+   "group": "marketTables",
    "target": "market",
    "risk": "local",
    "reversible": true,
@@ -3240,6 +3331,58 @@
    "query": true,
    "surfaces": [
     "*"
+   ],
+   "fast": false
+  },
+  "terminal.board": {
+   "domain": "terminal",
+   "group": "workspace",
+   "target": "terminalBoard",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "terminal"
+   ],
+   "fast": false
+  },
+  "terminal.buildBoard": {
+   "domain": "terminal",
+   "group": "workspace",
+   "target": "terminalBoard",
+   "risk": "confirm",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "terminal"
+   ],
+   "fast": false
+  },
+  "terminal.runCommand": {
+   "domain": "terminal",
+   "group": "workspace",
+   "target": "terminalBoard",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "terminal"
+   ],
+   "fast": false
+  },
+  "terminal.setPanelView": {
+   "domain": "terminal",
+   "group": "workspace",
+   "target": "terminalBoard",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "terminal"
    ],
    "fast": false
   },

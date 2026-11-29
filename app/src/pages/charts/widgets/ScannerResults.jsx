@@ -142,7 +142,7 @@ export const SCAN_ENDPOINTS = {
   'top-gainers-90d': '/api/scans/top-gainers-90d',
 }
 
-export default function ScannerResults({ scanKey, scanName, color, settingsOverride = null, onSettingsPersist = null, onExit }) {
+export default function ScannerResults({ scanKey, scanName, color, settingsOverride = null, onSettingsPersist = null, onExit, titleBefore = null, titleAfter = null, onCount = null }) {
   const { groupSyms, setGroupSym, groupTfs, activeWatchlistRef } = useWorkspace() || {}
   const listSubscribeEnabled = useListSubscribeEnabled()
   // Stable per-instance key for the wrapped watchlist table (arrow-nav / active id).
@@ -183,6 +183,8 @@ export default function ScannerResults({ scanKey, scanName, color, settingsOverr
   // the whole table (the scan endpoint returns a fresh object each poll).
   const symKey = (data?.results || []).map(r => r.sym).join(',')
   const symbols = useMemo(() => (symKey ? symKey.split(',') : []), [symKey])
+  // the library rail's header count (Scanner widget on the board)
+  useEffect(() => { onCount?.(data ? symbols.length : null) }, [data, symbols.length, onCount])
   // Door state: prices ride the SHARED polling store (the wrapped table
   // already polls these symbols — same slice, no extra request).
   const { prices: doorPrices } = useLivePrices(symbols)
@@ -317,7 +319,9 @@ export default function ScannerResults({ scanKey, scanName, color, settingsOverr
         pickList="__scan__"
         scanSymbols={symbols}
         pickName={scanName || 'Scan'}
-        backLabel="‹ Scanners"
+        backLabel={titleBefore ? null : '‹ Scanners'}
+        pickTitleBefore={titleBefore}
+        pickTitleAfter={titleAfter}
         onExitPick={onExit}
         settingsOverride={settingsOverride}
         onSettingsPersist={onSettingsPersist}

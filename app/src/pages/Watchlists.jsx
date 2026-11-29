@@ -212,6 +212,7 @@ import { sendCaptureToJournal } from './journal-2-0/lib/sendToJournal'
 import { buildWatchlistCapture } from './charts/widgets/captures/watchlistCapture'
 import { useJournalToast, JournalToast } from './journal-2-0/lib/useJournalToast'
 import CaptureMenu from './journal-2-0/components/CaptureMenu'
+import { writeListIntoCaches, addItemInCaches, removeItemInCaches } from '../lib/watchlistCache'
 import { menuThemeVars } from '../utils/dividerColor'
 import useTickerTags from '../hooks/useTickerTags'
 import useWatchlistAlerts from '../hooks/useWatchlistAlerts'
@@ -336,7 +337,7 @@ function sameLibCells(a, b, keys) {
   if (n !== keys.length) return false
   for (const k of keys) {
     const x = a[k], y = b[k]
-    if (!x || !y || !Object.is(x.v, y.v) || x.t !== y.t || x.signed !== y.signed || x.bar !== y.bar || x.text !== y.text) return false
+    if (!x || !y || !Object.is(x.v, y.v) || x.t !== y.t || x.signed !== y.signed || x.bar !== y.bar || x.text !== y.text || x.check !== y.check) return false
   }
   return true
 }
@@ -636,6 +637,7 @@ const WatchRow = React.memo(function WatchRow({
           {c.v != null ? <span className={styles.rangeBar}><i style={{ left: `calc(${(c.v * 100).toFixed(0)}% - 1px)` }} /></span> : '—'}
         </span>
       )
+      if (c.check) return <span key={key} className={`${styles.metaCell} ${styles.checkCell}`} aria-label={c.v ? 'Meets this criterion' : 'No value'}>{c.t}</span>
       if (c.text) return <span key={key} className={styles.textCell} title={c.t}>{c.t}</span>
       return (
         <span key={key} className={c.signed ? `${styles.changeCell} ${c.v != null ? (c.v >= 0 ? styles.gain : styles.loss) : ''}` : styles.metaCell}>{c.t}</span>
@@ -1080,7 +1082,7 @@ const SCAN_DWELL_MS = 600
 /** The rows ahead a list's hold keeps resident (barStore prefetch NEIGHBOR_KEEP_AHEAD caps it). */
 const SCAN_KEEP_AHEAD = 30
 
-export default function Watchlists({ embedded = false, pickList = null, pickName = null, onExitPick = null, activeRef = null, widgetKey = null, listView = null, settingsOverride = null, onSettingsPersist = null, scanSymbols = null, backLabel = null, colStorageKey = null, scanEmptyText = null, defaultColCfg = null, metaOverride = null, perfOverride = null, scanFooter = null, scanCriteria = null, scanActions = null, ephemeralCols = false, scanGroups = null, onScanVisibleSyms = null, groupExpand = 'accordion', quoteOverride = null, pickTitleSlot = null, pickTitleBefore = null, pickTitleAfter = null, pickSubHeader = null, renderGroupRow = null, groupAccent = null, openFirstGroup = false, stableGutter = false,
+export default function Watchlists({ embedded = false, pickList = null, pickName = null, onExitPick = null, activeRef = null, widgetKey = null, listView = null, settingsOverride = null, onSettingsPersist = null, scanSymbols = null, backLabel = null, colStorageKey = null, scanEmptyText = null, defaultColCfg = null, metaOverride = null, perfOverride = null, scanFooter = null, scanCriteria = null, scanActions = null, scanColumns = null, ephemeralCols = false, scanGroups = null, onScanVisibleSyms = null, groupExpand = 'accordion', quoteOverride = null, pickTitleSlot = null, pickTitleBefore = null, pickTitleAfter = null, pickSubHeader = null, renderGroupRow = null, groupAccent = null, openFirstGroup = false, stableGutter = false,
   // RTH · EXT switch (owner 11-14, /charts board Watchlist widget): 'ext' shows pre-market /
   // after-hours numbers in Price + % Chg (and sorts by them); onSessionMode draws the switch.
   sessionMode = 'rth', onSessionMode = null }) {
@@ -1596,6 +1598,21 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const isTouch = useIsTouch()
   const { flagged, toggle: toggleFlag, remove: removeFlagged, isFlagged, isShared, toggleShare, flaggedName, renameFlagged } = useFlagged()
   const { data: myLists, mutate: mutateMine } = useSWR('/api/watchlists', fetcher, { refreshInterval: 60000 })
+  // ⭐ (2026-11-28) A SCOPED LIST THE LOADED READ DOES NOT HOLD (made on another device, or in a tab whose write this page
+  // never saw) is read again ONCE, and shows as loading meanwhile, never as "0 stocks". A list still absent after that
+  // read is gone (deleted): it shows empty, as before.
+  const pickMissingId = (pickList && pickList.startsWith('user:') && Array.isArray(myLists)
+    && !myLists.some((w) => `user:${w.id}` === pickList)) ? pickList.slice(5) : null
+  const [missPending, setMissPending] = useState(null)
+  const mutateMineRef = useRef(mutateMine)
+  mutateMineRef.current = mutateMine
+  // once per missing list (the effect keys on its id alone): a list still absent after the read is not asked again
+  useEffect(() => {
+    if (!pickMissingId) return
+    setMissPending(pickMissingId)
+    Promise.resolve(mutateMineRef.current()).catch(() => {}).finally(() => setMissPending((p) => (p === pickMissingId ? null : p)))
+  }, [pickMissingId])
+  const pickLoading = !!pickMissingId && missPending === pickMissingId
   const { data: communityLists, mutate: mutateCommunity } = useSWR('/api/watchlists/public', fetcher, { refreshInterval: 60000 })
   // COV-06: version history on the member's own lists + Recently deleted. Both
   // controls are HIDDEN unless ARTIFACT_VERSIONS_ENABLED answers; the probe runs
@@ -2459,6 +2476,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       if (res.ok) {
         setShowCreate(false)
         setCreateForm({ name: '', description: '', is_public: false })
+        // (2026-11-28) the server's answer is the new list: in every cached read at once (lib/watchlistCache)
+        try { const wl = await res.clone().json(); if (wl?.id) writeListIntoCaches(wl) } catch { /* the revalidation below reads it */ }
         mutateMine()
         mutateCommunity()
       }
@@ -2530,6 +2549,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     // landed either way; an unreadable body answers with the symbol it added, and the
     // revalidation reads the row itself.
     const read = await readSuccessBody(res)
+    // (2026-11-28) the added row on screen at once, from the server's answer (its item id included); the revalidation confirms it
+    if (read.ok && read.body && read.body.id) addItemInCaches(listId, read.body)
     mutateMine()
     return read.ok ? read.body : { sym: clean }
   }
@@ -2552,7 +2573,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   }
 
   async function handleRemoveItem(listId, itemId) {
-    await fetch(`/api/watchlists/${listId}/items/${itemId}`, { method: 'DELETE' })
+    const res = await fetch(`/api/watchlists/${listId}/items/${itemId}`, { method: 'DELETE' })
+    if (res && res.ok !== false) removeItemInCaches(listId, itemId)
     mutateMine()
   }
 
@@ -2703,7 +2725,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   }, [prices, sortBasis, colSort])
   const colWidth = (k) => {
     if (liveResize?.key === k) return liveResize.width
-    return colCfg.widths?.[k] ?? COL_META[k]?.def
+    return colCfg.widths?.[k] ?? COL_META[k]?.def ?? scanColumns?.[k]?.width ?? 80
   }
   // Columns in the user's chosen ORDER; flag + sym always shown, price/vol/chg unless hidden.
   // Memoized so its reference is stable across selection-change re-renders (WatchRow is
@@ -2712,12 +2734,13 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     // Thematic-index list → Symbol + % Change only (price/volume are always "—").
     if (isAllIdxList) return uctCtrlSlot ? ['sym', 'chg'] : ['flag', 'sym', 'chg']
     const hidden = colCfg.hidden || {}
-    const order = (Array.isArray(colCfg.order) && colCfg.order.length ? colCfg.order : DEFAULT_COL_ORDER).filter(k => COL_META[k])
+    // A scan can supply its own columns (`scanColumns`: the Scanner widget's criteria columns).
+    const order = (Array.isArray(colCfg.order) && colCfg.order.length ? colCfg.order : DEFAULT_COL_ORDER).filter(k => COL_META[k] || scanColumns?.[k])
     const ks = order.filter(k => (k === 'flag' || k === 'sym') || !hidden[k])
     DEFAULT_COL_ORDER.forEach(k => { if ((k === 'flag' || k === 'sym') && !ks.includes(k)) ks.unshift(k) })  // never lose flag/sym
     // On the board the star lives inside the symbol cell (inlineFlag), so no star column.
     return uctCtrlSlot ? ks.filter(k => k !== 'flag') : ks
-  }, [colCfg, isAllIdxList, uctCtrlSlot])
+  }, [colCfg, isAllIdxList, uctCtrlSlot, scanColumns])
   const visibleOptional = OPTIONAL_COLS.filter(c => !colHidden[c.key])
   // Everything that sets a list row's height, for the virtualized list's remembered row sizes (`rowSizeCacheKey`).
   const rowGeometry = {
@@ -2767,7 +2790,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // The column library's nightly-snapshot columns: fetched only while one is showing.
   const factKeys = useMemo(() => orderedKeys.filter(k => FACT_COLUMNS[k]), [orderedKeys])
   const factFields = useMemo(() => factFieldsFor(factKeys), [factKeys])
-  const libKeys = useMemo(() => orderedKeys.filter(k => FACT_COLUMNS[k] || LIVE_COLUMNS[k]), [orderedKeys])
+  const libKeys = useMemo(() => orderedKeys.filter(k => FACT_COLUMNS[k] || LIVE_COLUMNS[k] || scanColumns?.[k]), [orderedKeys, scanColumns])
   const { metaData: rawMetaData } = useWatchlistMeta(extraVisible ? listUniverseOrScan : [])
   const factsData = useWatchlistFacts(factKeys.length ? listUniverseOrScan : [], factFields)
   // RVOL's time-of-day curve: ONE batch request for the whole list (each symbol's own
@@ -2829,6 +2852,14 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const libCellsFor = (sym, q) => {
     const out = {}
     for (const k of libKeys) {
+      const sc = scanColumns?.[k]
+      if (sc) {
+        // A scan's own column: the value the scan itself measured (or ✓ for a yes/no criterion).
+        const cell = sc.cells?.[sym]
+        if (sc.check) out[k] = { v: cell ? 1 : null, t: cell ? '✓' : '—', check: true }
+        else out[k] = { v: cell?.v ?? null, t: cell?.t ?? '—', signed: !!sc.signed, text: !!sc.text }
+        continue
+      }
       const live = LIVE_COLUMNS[k]
       if (live) {
         const v = q?._sessBlank ? null : live.value(q, metaData?.[sym])
@@ -2988,6 +3019,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       if (colDerived[key]) return colDerived[key](q)
       if (LIVE_COLUMNS[key]) return LIVE_COLUMNS[key].value(q, metaData?.[s])
       if (FACT_COLUMNS[key]) return factValue(key, factsData?.[s], q)
+      if (scanColumns?.[key] && !scanColumns[key].text) { const v = scanColumns[key].cells?.[s]?.v; return Number.isFinite(v) ? v : (scanColumns[key].check && scanColumns[key].cells?.[s] ? 1 : null) }
       // Extra columns sort off the meta batch, not the quote feed. Market cap arrives
       // as a display string ("$1.2T") → parse it back to a number; next earnings sorts
       // by calendar date; rating is already numeric.
@@ -3027,13 +3059,14 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       if (key === 'industry') return metaData?.[s]?.industry || ''
       if (key === 'theme') return themeData?.[s] || ''
       if (FACT_COLUMNS[key]) return factValue(key, factsData?.[s], null) || ''
+      if (scanColumns?.[key]?.text) return String(scanColumns[key].cells?.[s]?.t ?? '')
       return ''
     }
     // Blanks always sink to the bottom in BOTH directions (they'd otherwise lead the
     // list when sorting ascending) — same rule the per-list sort already uses.
     return [...syms].sort((a, b) => {
       if (key === 'sym') return mul * String(a).localeCompare(String(b))
-      if (TEXT_COLS.has(key)) {
+      if (TEXT_COLS.has(key) || scanColumns?.[key]?.text) {
         const sa = textVal(a), sb = textVal(b)
         if (!sa && !sb) return 0
         if (!sa) return 1
@@ -3056,7 +3089,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       return mul * (va - vb)
     })
   // eslint-disable-next-line react-hooks/exhaustive-deps -- sessionQuote reads only extMode / onSessionMode
-  }, [colSort, sortBasis, prices, metaData, perfData, themeData, intelData, volCurve, extMode, factsData, rsExitData])
+  }, [colSort, sortBasis, prices, metaData, perfData, themeData, intelData, volCurve, extMode, factsData, rsExitData, scanColumns])
 
   // ── The sorted order of every expanded list, computed ONCE ──────────────────
   //
@@ -3258,8 +3291,10 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     onDragEnd: () => { dragColRef.current = null },
   })
   const labelFor = (key) => {
-    const [full, abbr] = COL_LABELS[key] || [key, key]
-    return colWidth(key) >= (COL_FULL_MINW[key] ?? 0) ? full : abbr
+    const sc = scanColumns?.[key]
+    const [full, abbr] = COL_LABELS[key] || (sc ? [sc.label, sc.short || sc.label] : [key, key])
+    const fullMin = COL_FULL_MINW[key] ?? (sc ? Math.round(sc.label.length * 6.6 + 20) : 0)
+    return colWidth(key) >= fullMin ? full : abbr
   }
   const renderHeaderCell = (key) => {
     if (key === 'flag') return (
@@ -4101,7 +4136,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                   </div>
                 )
               })}
-              {!myLists ? (
+              {(!myLists || pickLoading) ? (
                 (!pickList || pickList.startsWith('user:')) && <div className={styles.loading}>Loading…</div>
               ) : (() => {
                 const shown = pickList
@@ -4183,7 +4218,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         {/* Watchlist widget footer — just the stock count (no refresh / last-updated). */}
         {pickList && !scanMode && (
           <div className={styles.wlCountFooter}>
-            <span className={styles.wlCountText}>{pickCount} {pickCount === 1 ? 'stock' : 'stocks'}</span>
+            <span className={styles.wlCountText}>{pickLoading ? 'Loading…' : `${pickCount} ${pickCount === 1 ? 'stock' : 'stocks'}`}</span>
             {copiedNote && <span className={styles.wlCopied} role="status">{copiedNote}</span>}
             {/* List options (UCT frame): the list's own menu — the one on its name — from the
                 footer; a list with no menu of its own (a prebuilt list) still gets Copy. */}
