@@ -281,7 +281,8 @@ def start() -> bool:
                 log.exception("[contract-stamp] publish loop")
             time.sleep(pub.delay_s())
     note_all(bs.commit_generation())                 # the first object of a life is a full
-    _thread = threading.Thread(target=loop, name="contract-stamp", daemon=True)
+    from api.services import bars_cpu_pin as _cpu_pin   # spawned threads leave the serving CPU (census)
+    _thread = threading.Thread(target=_cpu_pin.bg(loop), name="contract-stamp", daemon=True)
     _thread.start()
     log.info("[contract-stamp] publishing every %.1fs", FLUSH_S)
     return True
