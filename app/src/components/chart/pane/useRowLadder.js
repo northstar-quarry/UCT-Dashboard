@@ -32,6 +32,10 @@
 // clipped: when the read says it clips, the steps are taken there synchronously (flushSync), before the paint. When it
 // fits (two stocks of one list, almost always) nothing renders at all. A width change, the mode turning on and the rested
 // re-fit read at once, as before (their commits can come from a ResizeObserver or a timer, after the frame's callbacks).
+// ⛔ (review of #3175) ONLY A SWITCH IS DEFERRED (`deferKey`: the symbol and its label). A commit made INSIDE an animation
+// frame callback (the live price store's per-frame flushSync, adaptiveFrameLoop) would push its read to the NEXT frame, so
+// a live value whose length changes (99.99 -> 100.01) could paint the row clipped for one frame: any other content change
+// (the info fields, the timeframe strip) reads at once, as before. A switch commits in an input or scheduler task.
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
 
@@ -49,9 +53,10 @@ export const REFIT_REST_MS = 1500
  * @param {() => boolean} o.isClipped  is anything in the row clipped right now (read in a layout effect)
  * @param {(width: number) => number} [o.startLevelFor]  the level this pane last fitted at `width` (0: none)
  * @param {(level: number) => void} [o.onSettled]  the row fits at `level` (no step pending)
- * @param {boolean} [o.deferMeasure]  a CONTENT change reads its fit in the next frame, before paint (above)
+ * @param {boolean} [o.deferMeasure]  a SWITCH reads its fit in the next frame, before paint (above)
+ * @param {string}  [o.deferKey]  what makes a content change a switch (the symbol and its label); default `content`
  */
-export default function useRowLadder({ on, width, content, level, setLevel, max, isClipped, startLevelFor = null, onSettled = null, deferMeasure = false }) {
+export default function useRowLadder({ on, width, content, level, setLevel, max, isClipped, startLevelFor = null, onSettled = null, deferMeasure = false, deferKey = content }) {
   const widthRef = useRef(null)
   const levelRef = useRef(level)
   levelRef.current = level
@@ -61,14 +66,16 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   const pendingStartRef = useRef(null)
   const contentRef = useRef(content)
   contentRef.current = content
-  // (deferMeasure) the content the last layout read was taken on; the frame callback pending, and whether it is running
+  const deferKeyRef = useRef(deferKey)
+  deferKeyRef.current = deferKey
+  // (deferMeasure) the switch key the last layout read was taken on; the frame callback pending, and whether it is running
   const measuredRef = useRef(null)
   const rafRef = useRef(null)
   const inFrameRef = useRef(false)
   const live = useRef({})
   live.current = { on, max, isClipped, onSettled, setLevel }
   useEffect(() => () => { if (rafRef.current != null) cancelAnimationFrame(rafRef.current); rafRef.current = null }, [])
-  const read = () => { measuredRef.current = contentRef.current; return live.current.isClipped() }
+  const read = () => { measuredRef.current = deferKeyRef.current; return live.current.isClipped() }
   // one decision of the fit, given whether the row clips at the level it has (`apply` wraps the level change)
   const act = (clipped, apply) => {
     const { max: mx, onSettled: settled, setLevel: set } = live.current
@@ -127,7 +134,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     if (descentRef.current !== null && descentRef.current !== content) descentRef.current = null
     if (descentRef.current === null && level >= max) { onSettled?.(level); return }
     // a new content's read waits for the frame (one pending at a time; the frame reads the content it then has)
-    if (deferMeasure && !inFrameRef.current && measuredRef.current !== null && measuredRef.current !== content &&
+    if (deferMeasure && !inFrameRef.current && measuredRef.current !== null && measuredRef.current !== deferKey &&
         typeof requestAnimationFrame === 'function') {
       if (rafRef.current == null) rafRef.current = requestAnimationFrame(inFrame)
       return

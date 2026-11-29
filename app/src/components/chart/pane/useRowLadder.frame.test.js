@@ -93,4 +93,28 @@ describe('useRowLadder deferMeasure', () => {
     expect(reads).toBeGreaterThan(0)
     expect(frames.length).toBe(0)
   })
+
+  it('F6 (review of #3175) a NON-switch change (a live field), committed inside a frame callback, steps before that paint', () => {
+    need = 2
+    const { result, rerender } = renderHook((p) => useHarness(p), { initialProps: { width: 800, content: 'AAPL|99.99', deferKey: 'AAPL' } })
+    expect(result.current).toBe(2)
+    need = 3                                         // 100.01 is one character longer: the row clips at level 2
+    reads = 0
+    rerender({ width: 800, content: 'AAPL|100.01', deferKey: 'AAPL' })   // (as the live store's per-frame flushSync commits)
+    expect(result.current, 'stepped in that very commit').toBe(3)
+    expect(frames.length, 'nothing left for a later frame').toBe(0)
+    expect(reads).toBeGreaterThan(0)
+  })
+
+  it('F7 a switch (the key changes) with live fields is still deferred to the frame', () => {
+    need = 2
+    const { result, rerender } = renderHook((p) => useHarness(p), { initialProps: { width: 800, content: 'AAPL|99.99', deferKey: 'AAPL' } })
+    reads = 0
+    rerender({ width: 800, content: 'MSFT|410.00', deferKey: 'MSFT' })
+    expect([reads, frames.length]).toEqual([0, 1])
+    need = 4
+    act(() => runFrame())
+    expect(result.current).toBe(4)
+  })
 })
+

@@ -197,3 +197,25 @@ test('R10 (2026-11-29) a symbol switch on a shown pane reads its fit in the next
     view.unmount()
   } finally { raf.mockRestore(); caf.mockRestore() }
 })
+
+test('R11 (review of #3175) a live info field whose length changes reads its fit IN its commit (never a frame later)', async () => {
+  const { default: useFundamentalSnapshot } = await import('../../../hooks/useFundamentalSnapshot')
+  const base = useFundamentalSnapshot.getMockImplementation()
+  const props = { chartId: 'r11-chart', sym: 'NVDA', tf: 'D', onSymbolChange: noop, onTfChange: noop, slots: ONE_ROW }
+  const q = []
+  const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { q.push(cb); return q.length })
+  const caf = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {})
+  try {
+    const view = render(<ChartPane {...props} />)
+    q.length = 0
+    useFundamentalSnapshot.mockImplementation(() => ({
+      data: { metrics: { market_cap: '$12.25T' }, next_earnings: '2026-08-28', composite: 61 }, isLoading: false,
+    }))
+    READS.n = 0; READS.on = true
+    view.rerender(<ChartPane {...props} />)
+    READS.on = false
+    expect(READS.n, 'the longer value is measured in its own commit').toBeGreaterThan(0)
+    expect(q.length, 'nothing deferred to a later frame').toBe(0)
+    view.unmount()
+  } finally { raf.mockRestore(); caf.mockRestore(); useFundamentalSnapshot.mockImplementation(base) }
+})
