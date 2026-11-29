@@ -12648,6 +12648,11 @@ if os.environ.get("SCREEN_BACKTEST_ENABLED", "0") == "1":
 # unset = off = nobody), before the plan gate and before any read. No flag of its own.
 from api.routers import pine_strategy_backtest as pine_strategy_backtest_router
 app.include_router(pine_strategy_backtest_router.router)
+# G10 (pillar 5) -- the stored TradingView capture verdict for one Pine script, by its source sha256:
+# a signed-in read of the committed evidence ledger (`tv_capture_verdict`), so the proof badges say
+# "matches TradingView" only with a fresh capture for that exact script and engine path.
+from api.routers import pine_tv_verdict as pine_tv_verdict_router
+app.include_router(pine_tv_verdict_router.router)
 # W9-T11-F1 -- the chart lane's strategy window (design 3.4 "The chart", section 9 item 6): a
 # signed-in read of `bars_window.HISTORY_WINDOW_BARS`. Asked only by a build with the broker gate on.
 from api.routers import pine_history_window as pine_history_window_router

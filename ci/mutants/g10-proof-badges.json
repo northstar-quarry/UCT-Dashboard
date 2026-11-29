@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "G10 proof badges (pillar 5): the repaint label is the machine linter's (any plot measured to repaint names it; every plot measured clean is non-repainting; anything else is Not checked, never Non-repainting); point-in-time is derived from the label, the freshness reader and the data reads; 'matches TradingView' only from a served fresh MATCH capture for this exact script and lane.",
+ "mutants": [
+  {
+   "id": "G10-1",
+   "mutant": "a plot measured to repaint no longer makes the label repaint",
+   "file": "app/src/components/chart/engine/repaintVerdict.js",
+   "from": "  if (dirty.length) {",
+   "to": "  if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/proofBadges.test.js",
+   "expectRed": "FORMING weekly bar"
+  },
+  {
+   "id": "G10-2",
+   "mutant": "one measured clean plot labels the whole definition non-repainting over plots nobody measured",
+   "file": "app/src/components/chart/engine/repaintVerdict.js",
+   "from": "  if (all.length && measured.length === all.length) {",
+   "to": "  if (all.length && measured.length > 0) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/proofBadges.test.js",
+   "expectRed": "still Not checked"
+  },
+  {
+   "id": "G10-3",
+   "mutant": "a tree the linter could not bound is read as a measurement",
+   "file": "app/src/components/chart/engine/repaintVerdict.js",
+   "from": "r.decidability === 'decided' && r.mode && r.forward !== UNKNOWN)",
+   "to": "r.decidability === 'decided' && r.mode)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/proofBadges.test.js",
+   "expectRed": "cannot bound"
+  },
+  {
+   "id": "G10-4",
+   "mutant": "point-in-time stops reading the repaint label (a value that reads later bars is not called out)",
+   "file": "app/src/components/chart/engine/proofBadges.js",
+   "from": "  if (repaint.mode === 'preview-repaints' || repaint.mode === 'repaints') {",
+   "to": "  if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/proofBadges.test.js",
+   "expectRed": "NOT point-in-time"
+  },
+  {
+   "id": "G10-5",
+   "mutant": "a snapshot scalar (today's value on every past bar) passes as point-in-time",
+   "file": "app/src/components/chart/engine/proofBadges.js",
+   "from": "    if (f.mode === 'as-of-snapshot') {",
+   "to": "    if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/proofBadges.test.js",
+   "expectRed": "snapshot scalar"
+  },
+  {
+   "id": "G10-6",
+   "mutant": "'matches TradingView' is said for a definition with no script identity",
+   "file": "app/src/components/chart/engine/proofBadges.js",
+   "from": "  } else if (s.pine && s.identity && tv && tv.state === 'match'",
+   "to": "  } else if (tv && tv.state === 'match'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/proofBadges.test.js",
+   "expectRed": "no script identity"
+  },
+  {
+   "id": "G10-7",
+   "mutant": "a failed read of the served verdict becomes a match",
+   "file": "app/src/components/chart/engine/tvVerdictClient.js",
+   "from": "    () => Object.freeze({ state: 'unavailable' }))",
+   "to": "    () => Object.freeze({ state: 'match', lane: identity.lane, engine: 98, captures: [{ id: 'mutant', engine: 98 }] }))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/ProofBadges.test.jsx",
+   "expectRed": "never a match"
+  },
+  {
+   "id": "G10-8",
+   "mutant": "a capture graded at an older engine counts as fresh",
+   "file": "api/services/tv_capture_verdict.py",
+   "from": "    fresh = [r for r in rows if today is not None and r.get(\"scriptEngineVersion\") == today]",
+   "to": "    fresh = list(rows)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_tv_capture_verdict.py",
+   "expectRed": "stale"
+  },
+  {
+   "id": "G10-9",
+   "mutant": "a fresh DIVERGE no longer beats a fresh MATCH",
+   "file": "api/services/tv_capture_verdict.py",
+   "from": "    if diverging:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_tv_capture_verdict.py",
+   "expectRed": "diverge"
+  },
+  {
+   "id": "G10-10",
+   "mutant": "a capture graded on the other door vouches for this one",
+   "file": "api/services/tv_capture_verdict.py",
+   "from": "            if v.get(\"door\") not in (None, door):",
+   "to": "            if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_tv_capture_verdict.py",
+   "expectRed": "never_vouch"
+  }
+ ]
+}
