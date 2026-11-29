@@ -3,20 +3,28 @@
  *
  * 5/15/30m hold both sessions under one key (types.keyOf), and a chart's session press used to unsubscribe and
  * resubscribe that key: its whole life cycle stopped and started again in the press (hydrate, persist, live, network).
- *   T1 a retune swaps only this subscriber's network ref, asks the new session at once (kick, aborting one in flight)
+ *   T1 a retune swaps only this subscriber's network ref (the next request asks the new session; nothing is asked now)
  *      and re-attaches the live feed in it; nothing is hydrated again and the key stays active
  *   T2 a retune to the session it already has does nothing
  *   T3 with a second subscriber on the key, the live feed is left as it is (it streams in the first one's session)
  *   T4 the unsubscribe after a retune stops the NEW network ref and the NEW live attach, then tears the key down
  *   T5 each subscriber stops its OWN network ref (a stop no longer pops whichever ref was pushed last)
+ *   I1 ON THE REAL STORE (network, persist, registry, a mocked server): after the answer lands, a session press makes
+ *      no request, no hydrate and no teardown; the snapshot is the SAME object; and the series the chart is handed in
+ *      the new session is EXACTLY the one a chart subscribed in that session from the start is handed (the extended
+ *      hours' bars included: the series differ between the sessions, so the comparison can tell)
  *   H1 useBarSnapshot: a session change retunes the subscription, it never resubscribes; a key change resubscribes in
  *      the session of that render
  */
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook } from '@testing-library/react'
 import { createBarStore } from './index'
 import { keyOf } from './types'
 import { useBarSnapshot } from './useBarSnapshot'
+import { toSeries } from './adapter'
+import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
+import { bucketStartUnix } from '../../components/chart/barTime'
+import { bucketEndUnix } from '../../components/chart/liveBuckets'
 
 function fakes() {
   const log = []
@@ -43,7 +51,7 @@ function fakes() {
 const K = keyOf({ sym: 'AIRS', tf: '5' })
 
 describe('a session press retunes the subscription', () => {
-  it('T1 swaps the network ref, asks at once, re-attaches live; no second hydrate; the key stays active', () => {
+  it('T1 swaps the network ref (nothing asked now), re-attaches live; no second hydrate; the key stays active', () => {
     const { store, persist, liveFeed, log } = fakes()
     const off = store.subscribe(K, () => {}, { session: 'rth' })
     expect(persist.hydrate).toHaveBeenCalledTimes(1)
@@ -52,7 +60,6 @@ describe('a session press retunes the subscription', () => {
     expect(log).toEqual([
       ['net+', K, 'eth', 0], ['net-', K, 'rth', expect.any(Number)],
       ['live-', 'rth'], ['live+', 'eth'],
-      ['kick', K, true],
     ])
     expect(persist.hydrate).toHaveBeenCalledTimes(1)
     expect(liveFeed.attach).toHaveBeenLastCalledWith(K, { session: 'eth' })
@@ -74,7 +81,7 @@ describe('a session press retunes the subscription', () => {
     const b = store.subscribe(K, () => {}, { session: 'rth' })
     log.length = 0
     b.retune({ session: 'eth' })
-    expect(log.map((e) => e[0])).toEqual(['net+', 'net-', 'kick'])
+    expect(log.map((e) => e[0])).toEqual(['net+', 'net-'])
   })
 
   it('T4 the unsubscribe after a retune stops the new refs and tears the key down', () => {
@@ -123,5 +130,67 @@ describe('useBarSnapshot retunes on a session change and resubscribes only on a 
     expect(offs[0]).toHaveBeenCalledTimes(1)
     expect(offs[1].key).toBe(K2)
     expect(offs[1].session).toBe('eth')
+  })
+})
+
+// Tue 2026-11-10 17:30 ET: the regular session closed, post-market trading; the server's 5m answer holds 04:00 to now
+const NOW = Date.UTC(2026, 10, 10, 22, 30)
+function serverAnswer(url) {
+  const m = /\/api\/bars\/([A-Z]+)/.exec(String(url))
+  const sym = m ? m[1] : 'AIRS'
+  const now = Math.floor(Date.now() / 1000)
+  const from = Date.UTC(2026, 10, 10, 9, 0) / 1000          // 04:00 ET
+  const bars = []
+  for (let t = from; bucketEndUnix(t, 5, {}) <= now; t = bucketEndUnix(t, 5, {})) {
+    const s0 = bucketStartUnix(t, 5, {})
+    bars.push({ t: s0, o: 100 + (s0 % 7), h: 102, l: 98, c: 100.5, v: 10 })
+  }
+  return {
+    bars, contract: 1, grid: 'eth-clock', session: /session=eth/.test(String(url)) ? 'eth' : 'rth', cache_key: `b1:${sym}:5:eth-clock`,
+    series_rev: 1, history_rev: 1, verified_through: now, complete_through: bars.length ? bucketEndUnix(bars[bars.length - 1].t, 5, {}) : null,
+    developing: null, tail_status: 'verified',
+  }
+}
+const realStore = (request) => createBarStore({
+  request, stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(), history: null, minuteFeed: null,
+  isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(), device: null,
+})
+const seriesTimes = (sn, ext) => {
+  const v = toSeries(sn, { tf: '5', showExtended: ext })
+  return v.filteredBars().map((b) => [b.time ?? b.t, b.open ?? b.o, b.high ?? b.h, b.low ?? b.l, b.close ?? b.c, b.volume ?? b.v])
+}
+
+describe('I1 a session press on the real store', () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(NOW) })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('no request, no hydrate, no teardown; the new session series is exactly the fresh subscription', async () => {
+    const reqA = vi.fn(async (url) => serverAnswer(url))
+    const A = realStore(reqA)
+    const hydrate = vi.spyOn(A.persist, 'hydrate')
+    const offA = A.subscribe(K, () => {}, { session: 'rth' })
+    await vi.advanceTimersByTimeAsync(50)
+    const asked = reqA.mock.calls.length
+    expect(asked).toBeGreaterThan(0)
+    const before = A.getSnapshot(K)
+    expect(before.bars.length).toBeGreaterThan(0)
+    const hydrated = hydrate.mock.calls.length
+    offA.retune({ session: 'eth' })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(reqA.mock.calls.length).toBe(asked)                 // no new request
+    expect(hydrate.mock.calls.length).toBe(hydrated)           // no re-hydrate
+    expect(A.isActive(K)).toBe(true)                           // no teardown
+    expect(A.getSnapshot(K)).toBe(before)                      // the same snapshot object
+    const reqB = vi.fn(async (url) => serverAnswer(url))
+    const B = realStore(reqB)
+    B.subscribe(K, () => {}, { session: 'eth' })
+    await vi.advanceTimersByTimeAsync(50)
+    const ethA = seriesTimes(A.getSnapshot(K), true), ethB = seriesTimes(B.getSnapshot(K), true)
+    const rthA = seriesTimes(A.getSnapshot(K), false)
+    expect(ethA).toEqual(ethB)                                  // exact: every time and value
+    expect(ethA.length).toBeGreaterThan(rthA.length)            // the sessions differ (pre/post bars), so this can tell
+    // and the next request asks the new session
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(String(reqA.mock.calls[reqA.mock.calls.length - 1][0])).toMatch(/session=eth/)
   })
 })

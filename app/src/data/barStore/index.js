@@ -168,8 +168,10 @@ export function createBarStore(o = {}) {
      * subscriber's stop tore its life cycle down (registry release, persist, live feed, network) and the new subscribe
      * started it again in the press (hydrate: the mem record decoded and reduced again, ~30% of the press, plus an
      * IndexedDB read and a new request). `retune` changes only what the session changes: this subscriber's network
-     * ref (the request asks the new session at once, as the restart did: kick, aborting one in flight), and the live
-     * feed when this is the key's only subscriber (it streams in the first subscriber's session, as before).
+     * ref (the key's NEXT request asks the new session; nothing is asked now: the rows the key holds are both sessions'
+     * (the server's answer carries the extended hours either way; the view filters them, adapter.toSeries), so the
+     * press paints from them), and the live feed when this is the key's only subscriber (it streams in the first
+     * subscriber's session, as before; re-attached, it delivers the new session's ticks).
      */
     stop.retune = ({ session: next = cur } = {}) => {
       if (done || next === cur) return
@@ -181,7 +183,6 @@ export function createBarStore(o = {}) {
         try { a.live.off?.() } catch { /* ignore */ }
         a.live = { off: live.attach(key, { session: next }), session: next }
       }
-      try { network.kick(key, { abort: true }) } catch { /* not started */ }
     }
     return stop
   }
