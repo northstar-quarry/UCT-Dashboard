@@ -16362,6 +16362,66 @@
     "CAPS",
     "IMA"
    ]
+  },
+  {
+   "id": "cloud/46224869858-2/ACT-pan-D",
+   "at": "2026-11-29T06:29:52+00:00",
+   "source": "cloud",
+   "tickers": [
+    "JTAI",
+    "TMCI",
+    "ATER",
+    "BVFL",
+    "ORIO",
+    "KITT",
+    "NAMM",
+    "CHEC",
+    "SCAT",
+    "GTIM",
+    "CNSP",
+    "OPHI",
+    "MPAA"
+   ]
+  },
+  {
+   "id": "cloud/46224869858-2/ACT-pan-15",
+   "at": "2026-11-29T06:29:52+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SSEA",
+    "INBK",
+    "JWEL",
+    "KUST",
+    "LOAN",
+    "BACC",
+    "LFT",
+    "UONE",
+    "CANF",
+    "LIDR",
+    "AACP",
+    "OESX",
+    "NVNO"
+   ]
+  },
+  {
+   "id": "cloud/46224869858-2/ACT-ext-5",
+   "at": "2026-11-29T06:29:52+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RC",
+    "SSBI",
+    "SSAC",
+    "ANTA",
+    "III",
+    "DLXY",
+    "INSE",
+    "CTOR",
+    "SCOR",
+    "CLST",
+    "TLAC",
+    "KRRO",
+    "HUBC"
+   ]
   }
  ]
 }
