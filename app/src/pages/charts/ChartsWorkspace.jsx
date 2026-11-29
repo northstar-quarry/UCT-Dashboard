@@ -111,6 +111,8 @@ import { createBoardGroupSymsView, createGroupSymsStore } from './groupSymsStore
 import { beginGroupSwitch, chartGroupKey } from '../../hooks/handoffGroups'
 // Owner 11-16: the "Switched to “X” · Undo" banner on a member's layout switch is OFF.
 const LAYOUT_SWITCH_BANNER = false
+// (review of #3309) the longest the toolbar's tabs and left cluster stay hidden waiting for the layout list
+export const LAYOUTS_PENDING_MAX_MS = 2000
 
 // ⭐ (2026-11-29, zero shifts) not react-grid-layout's WidthProvider: it painted the board at 1280 px and moved every widget
 // to the real width a throttled polyfill reported after the paint (rig 46308953737). ./grid/syncWidthProvider.jsx reads
@@ -3805,6 +3807,15 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   // the same reason they do there (their {widgets:[]} shape applies as a blank
   // board). Defined here, above the mobile return, only because wsGlobal/wsMy
   // are; the dock itself renders in the desktop branch alone.
+  // ⛔ (review of #3309) THE HIDDEN TOOLBAR IS CAPPED: a hung or slow layout list never keeps the tabs and Add widget /
+  // Tools hidden for more than LAYOUTS_PENDING_MAX_MS from the workspace's mount; after it they show whatever the list's state
+  const [layoutsPendingExpired, setLayoutsPendingExpired] = useState(false)
+  useEffect(() => {
+    if (!templatesLoading || layoutsPendingExpired) return undefined
+    const t = setTimeout(() => setLayoutsPendingExpired(true), LAYOUTS_PENDING_MAX_MS)
+    return () => clearTimeout(t)
+  }, [templatesLoading, layoutsPendingExpired])
+  const layoutsPending = templatesLoading && !layoutsPendingExpired
   const dockEntries = useMemo(() => ([
     ...(UCT_DEFAULT_OFFERED ? [{ id: UCT_DEFAULT_ID, name: 'UCT Default', scope: 'global' }] : []),
     ...wsGlobalLayouts.map(t => ({ id: t.id, name: t.name, scope: 'global' })),
@@ -4974,7 +4985,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
         {/* ⭐ (2026-11-29, the toolbar jump) `data-layouts-pending`: until the layout list is known, the tabs and the left
             cluster after them are laid out but not shown (CSS), so the tabs' arrival can never move a visible button. The
             boot asks the list early (lib/bootChartLayouts.js), so a member normally never sees this state. */}
-        <header className={styles.workspaceHeader} data-layouts-pending={templatesLoading ? '' : undefined}>
+        <header className={styles.workspaceHeader} data-layouts-pending={layoutsPending ? '' : undefined}>
           {/* PINNED LAYOUT TABS (owner 11-16): the Layout Dock moved up here from its rail under the
               board — same tabs, ＋, ⋯ overflow, right-click menu and library. */}
           <LayoutDock

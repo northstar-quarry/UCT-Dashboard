@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { publishPrefsUser, __resetPrefsSessionForTests } from './prefsSession'
 import {
-  BOOT_CHART_LAYOUTS_WINDOW_MS, CHART_LAYOUTS_URL, __resetBootChartLayoutsForTests,
+  BOOT_CHART_LAYOUTS_TIMEOUT_MS, BOOT_CHART_LAYOUTS_WINDOW_MS, CHART_LAYOUTS_URL, __resetBootChartLayoutsForTests,
   peekBootChartLayouts, startBootChartLayouts, takeBootChartLayouts,
 } from './bootChartLayouts'
 
@@ -24,7 +24,7 @@ describe('the boot layout list', () => {
     expect(peekBootChartLayouts()).toBeUndefined()   // not landed yet
     await flush()
     expect(f).toHaveBeenCalledTimes(1)
-    expect(f.mock.calls[0]).toEqual([CHART_LAYOUTS_URL, { credentials: 'include' }])
+    expect(f.mock.calls[0]).toEqual([CHART_LAYOUTS_URL, expect.objectContaining({ credentials: 'include' })])
     expect(peekBootChartLayouts()).toEqual(LIST)
     expect(peekBootChartLayouts()).toEqual(LIST)   // a peek is not a use
     expect(await takeBootChartLayouts()).toEqual(LIST)
@@ -67,6 +67,22 @@ describe('the boot layout list', () => {
       expect(peekBootChartLayouts()).toBeUndefined()
       expect(await takeBootChartLayouts()).toBeNull()
     }
+  })
+
+  it('⛔ a HUNG request (never answers, ignores its signal) is no answer after the timeout, and the request is aborted', async () => {
+    vi.useFakeTimers()
+    publishPrefsUser('A')
+    let signal = null
+    startBootChartLayouts({ user: 'A', fetchImpl: (u, init) => { signal = init && init.signal; return new Promise(() => {}) } })
+    const p = takeBootChartLayouts()
+    let got = 'pending'
+    p.then((v) => { got = v })
+    await flush()
+    expect(got).toBe('pending')
+    vi.advanceTimersByTime(BOOT_CHART_LAYOUTS_TIMEOUT_MS + 1)
+    await flush()
+    expect(got).toBeNull()
+    if (signal) expect(signal.aborted).toBe(true)
   })
 
   it('an answer older than the window is never handed out', async () => {

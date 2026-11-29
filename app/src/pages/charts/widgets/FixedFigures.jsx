@@ -7,15 +7,6 @@
 // the reserved shape (a change of $100 or 100%) widens it, once.
 import styles from '../ChartsWorkspace.module.css'
 
-/** `v` (a number, or a fixed-2 string) as its widest like shape: digits 0, no sign, at least 2 integer digits. Pure. */
-export function zeroShape(v) {
-  const t = typeof v === 'number' ? (Number.isFinite(v) ? Math.abs(v).toFixed(2) : '0.00') : String(v ?? '0.00').replace(/^[+\-−]/, '')
-  const [i, f] = t.split('.')
-  const int = (i || '0').replace(/[0-9]/g, '0')
-  const frac = f == null ? '' : `.${f.replace(/[0-9]/g, '0')}`
-  return `${int.length < 2 ? '0'.repeat(2 - int.length) + int : int}${frac}`
-}
-
 export default function FixedFigures({ children, sizer }) {
   return (
     <span className={styles.fixedFigures}>

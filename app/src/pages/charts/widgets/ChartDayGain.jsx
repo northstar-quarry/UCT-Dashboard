@@ -2,7 +2,8 @@ import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import useRealtimeBarPrices, { pickFreshPrice } from '../../../hooks/useRealtimeBarPrices'
 import { useWorkspace } from '../WorkspaceContext'
 import styles from '../ChartsWorkspace.module.css'
-import FixedFigures, { zeroShape } from './FixedFigures'
+import FixedFigures from './FixedFigures'
+import { stickyShape } from './fixedFiguresShape'
 
 /**
  * Live day gain ($ + %) shown big beside the ticker, split into TWO readouts:
@@ -95,7 +96,7 @@ export default function ChartDayGain({ sym, upOverride = null, downOverride = nu
   const regText = (a, p, up) => (splitPct
     ? <>{up ? '+' : ''}{a}<span data-dg-pct=""> <span data-dg-paren="">(</span>{up ? '+' : ''}{p}%<span data-dg-paren="">)</span></span></>
     : <>{up ? '+' : ''}{a} ({up ? '+' : ''}{p}%)</>)
-  const regSizer = regText(zeroShape(hasReg ? regAbs : 0), zeroShape(hasReg ? regPct : 0), true)
+  const regSizer = regText(stickyShape(`${sym}|abs`, hasReg ? regAbs : 0), stickyShape(`${sym}|pct`, hasReg ? regPct : 0), true)
   return (
     <span className={styles.chartDayGainWrap}>
       {hasReg ? (
@@ -111,7 +112,7 @@ export default function ChartDayGain({ sym, upOverride = null, downOverride = nu
       {hasExt && (
         <span className={styles.chartDayGainExt} data-day-gain={extUp ? 'up' : 'down'} style={{ color: extUp ? upColor : downColor }}>
           <span className={styles.chartDayGainExtLabel}>{extLabel}</span>
-          <FixedFigures sizer={<>+{zeroShape(extAbs)} (+{zeroShape(extPct)}%)</>}>
+          <FixedFigures sizer={<>+{stickyShape(`${sym}|extAbs`, extAbs)} (+{stickyShape(`${sym}|extPct`, extPct)}%)</>}>
             {extUp ? '+' : ''}{extAbs.toFixed(2)} ({extUp ? '+' : ''}{extPct.toFixed(2)}%)
           </FixedFigures>
         </span>

@@ -84,7 +84,7 @@ vi.mock('../../hooks/useChartLayouts', () => ({
   }),
 }))
 
-import ChartsWorkspace, { uctDefaultChartSettings } from './ChartsWorkspace'
+import ChartsWorkspace, { LAYOUTS_PENDING_MAX_MS, uctDefaultChartSettings } from './ChartsWorkspace'
 import { MAX_BOARD_WIDGETS } from './boardBound'
 import { UCT_DEFAULT_OFFERED } from './layoutDockPins'
 import { CHART_DEFAULTS, mergeChartSettings } from '../../components/chart/chartDefaults'
@@ -1377,6 +1377,19 @@ test('the layout tabs and the left cluster are hidden, not moved, until the layo
   mockLayouts.isLoading = false
   renderWS()
   expect(document.querySelector('header')).not.toHaveAttribute('data-layouts-pending')
+})
+
+// ⛔ (review of #3309) a HUNG layout list (never answers) cannot keep the toolbar hidden: the pending state is capped
+test('a layout list that never answers shows the tabs and the left cluster after LAYOUTS_PENDING_MAX_MS', () => {
+  tabsSetup()
+  mockLayouts.isLoading = true   // never resolves in this test
+  renderWS()
+  const header = document.querySelector('header')
+  expect(header).toHaveAttribute('data-layouts-pending')
+  act(() => { vi.advanceTimersByTime(LAYOUTS_PENDING_MAX_MS - 50) })
+  expect(header).toHaveAttribute('data-layouts-pending')
+  act(() => { vi.advanceTimersByTime(100) })
+  expect(header).not.toHaveAttribute('data-layouts-pending')
 })
 
 // ── TERM-001 — the board-size bound ─────────────────────────────────────────

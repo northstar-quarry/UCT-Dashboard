@@ -12,7 +12,7 @@ vi.mock('../../../hooks/useRealtimeBarPrices', () => ({ default: vi.fn(() => ({}
 vi.mock('../WorkspaceContext', () => ({ useWorkspace: () => ({ chartsTheme: 'dark' }) }))
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import ChartDayGain from './ChartDayGain'
-import { zeroShape } from './FixedFigures'
+import { __resetStickyShapesForTests, stickyShape, zeroShape } from './fixedFiguresShape'
 
 const sizerText = (c) => [...c.querySelectorAll('[data-fixed-figures-sizer]')].map((e) => e.textContent)
 
@@ -26,8 +26,19 @@ describe('zeroShape', () => {
   })
 })
 
+describe('stickyShape', () => {
+  beforeEach(() => __resetStickyShapesForTests())
+  it('keeps the widest shape a key has had: crossing 99.99 -> 100.00 widens once and never narrows back', () => {
+    expect(stickyShape('X|abs', 99.99)).toBe('00.00')
+    expect(stickyShape('X|abs', 100.0)).toBe('000.00')
+    expect(stickyShape('X|abs', 99.99)).toBe('000.00')
+    expect(stickyShape('X|abs', 1.5)).toBe('000.00')
+    expect(stickyShape('Y|abs', 1.5)).toBe('00.00')   // per key
+  })
+})
+
 describe('ChartDayGain keeps its width', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => { vi.clearAllMocks(); __resetStickyShapesForTests() })
   const at = (q, props = {}) => {
     useRealtimePrices.mockReturnValue({ prices: { AAA: q } })
     return render(<ChartDayGain sym="AAA" {...props} />)
@@ -49,6 +60,14 @@ describe('ChartDayGain keeps its width', () => {
     expect(sizer.querySelector('[data-dg-pct]')).not.toBeNull()
     expect(sizer.getAttribute('aria-hidden')).toBe('true')
     expect(sizer.closest('[data-day-gain]').getAttribute('data-day-gain')).toBe('down')
+  })
+
+  it('⛔ after a wider value, a narrower one keeps the wider sizer (the readout never narrows back)', () => {
+    const wide = at({ price: 10, prev_close: 9, change: 100.0, change_pct: 1.2 })
+    expect(sizerText(wide.container)).toEqual(['+000.00 (+00.00%)'])
+    wide.unmount()
+    const back = at({ price: 10, prev_close: 9, change: 99.99, change_pct: 1.2 })
+    expect(sizerText(back.container)).toEqual(['+000.00 (+00.00%)'])
   })
 
   it('before the first quote: the room is reserved, empty, with nothing to read', () => {
