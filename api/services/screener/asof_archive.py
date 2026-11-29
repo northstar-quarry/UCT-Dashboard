@@ -196,7 +196,11 @@ def load(session: int):
             data = f.read()
     except FileNotFoundError:
         data = _r2_get(session_key(s))
-        if data:
+        if not data and os.path.exists(path):
+            # R2 had nothing newer (or could not be read): the local copy still stands
+            with open(path, "rb") as f:
+                data = f.read()
+        elif data:
             tmp = _tmp(path)
             with open(tmp, "wb") as f:
                 f.write(data)

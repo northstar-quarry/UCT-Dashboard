@@ -50,7 +50,7 @@ RS_CHG = (("rs_rating_chg_5", 5), ("rs_rating_chg_20", 20))
 PRICE_LEVEL_COLUMNS = ("price", "base_pivot_px", "prev_day_open", "prev_day_high", "prev_day_low", "prev_day_close",
                        "live_base_close_1w", "live_base_close_1m", "live_base_close_1y")
 SHARE_COUNT_COLUMNS = ("avg_volume_10d", "avg_volume_30d", "avg_volume_50d", "min_volume_3d_prior",
-                       "live_base_min_volume_3d")
+                       "live_base_min_volume_3d", "shares_outstanding")
 
 
 def split_factor(splits, session: int):
