@@ -20074,6 +20074,41 @@
     "LMB",
     "INMD"
    ]
+  },
+  {
+   "id": "cloud/46308221164-1/ACT-reopen-m1",
+   "at": "2026-11-29T20:44:56+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BSRR",
+    "OGN",
+    "HP",
+    "CVX",
+    "VSNT",
+    "KRNT",
+    "AFRM",
+    "MUFG",
+    "TEN",
+    "GVA",
+    "ITGR",
+    "AHR",
+    "RM"
+   ],
+   "reused": [
+    "BSRR",
+    "OGN",
+    "HP",
+    "CVX",
+    "VSNT",
+    "KRNT",
+    "AFRM",
+    "MUFG",
+    "TEN",
+    "GVA",
+    "ITGR",
+    "AHR",
+    "RM"
+   ]
   }
  ]
 }
