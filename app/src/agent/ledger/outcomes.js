@@ -35,8 +35,10 @@ export const OUTCOME_MAP = Object.freeze({
   'clarify-save-target': o('asked', 'question'),
   'clarify-spatial': o('asked', 'question'),
   'clarify-target': o('asked', 'pick'),
+  'clarify-revert': o('asked', 'pick'),           // P0.2: the no-silent-revert card's choices (Apply / Just the rest / Cancel), a pendingRef 'target' pick
   'clarify-target-ticker': o('asked', 'question'),
   'clarify-unnamed-chart': o('asked', 'question'),
+  'clarify-word-ticker': o('asked', 'question'),  // P0.2: a ticker typed only as an ordinary word is asked (its plan waits on a card)
   'clarify-watchlist-widget': o('asked', 'question'),
   'clarify-workspace': o('asked', 'question'),
   // refused
