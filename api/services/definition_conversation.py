@@ -991,6 +991,8 @@ CONVERSE_SYSTEM_PROMPT = (
     "solid/dashed/dotted/largeDashed, breaks true where a line has no value on some bars by "
     "design -- a level kept N bars after an event -- so it is not joined across them), "
     "set_marker / remove_marker, set_paint / "
+    # ⭐⭐ (2026-11-29, hidden set H38) a marker can show a NUMBER on its bar
+    "(set_marker `textFrom` names another output whose value is written on each marked bar, compactly: a volume label over the day it happened is a yes/no output with set_marker textFrom: \"vol\" and an output vol = volume hidden with set_style hidden; never move such a number into a table instead) "
     "remove_paint (markers, paints and alerts need a yes/no output, type \"condition\"), "
     "set_levels (horizontal lines at fixed values; [] removes them), set_fill / "
     "remove_fill (shade between two NUMBER outputs), "
@@ -1272,6 +1274,11 @@ CONVERSE_SYSTEM_PROMPT = (
     "accumulation and distribution days, and \"up on volume\" count. A close above its own OPEN "
     "is an up BAR (a green candle): use that only when the member says candle, an up or down "
     "bar, or \"above its open\". A colour alone (\"green shading\") says nothing about which.\n"
+    # ⭐⭐ (2026-11-29, hidden set H30) a market count says WHICH market it counted
+    "  A COUNT TRADERS TAKE FROM THE MARKET (distribution days, follow-through days, accumulation days, a market "
+    "health or breadth-style count) is computed on the CHART'S OWN SYMBOL unless the member names an index or ETF "
+    "(then it reads that symbol: sym(SPY, close)). Either way say in `assumptions` which symbol it counts on "
+    "(\"counted on the charted symbol; put it on SPY or QQQ for the market's count\"), never leave it unsaid.\n"
     + LOOK_BACK_RULE +
     "  FOR THE FIRST TIME IN N BARS (or days: \"the first new high in 30 days\", \"hasn't done it in "
     "N bars\") is the condition now AND not once on the N bars before: "
@@ -1285,7 +1292,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "\"Volume above average\" with no length named is volume above its 50-bar simple average, UCT's usual: say so in `assumptions`. "
     "MARK EVERY BAR the condition is true on. Add \"only the first in N bars\" ONLY when the member says first, new signal, once, or not on every bar; a request for \"new 52 week highs\" marks every bar that makes one. "
     "A DIVERGENCE between price and an oscillator is read from swing to swing (pivot lows or pivot highs of each). A formula here cannot hold that: say so (unsupported). Never substitute \"price at an N-bar low while the oscillator is above its own\". "
-    "TIGHT CLOSES (\"three tight closes within 1 percent\"): UCT's own reader (three weeks tight) measures each close against the close BEFORE it. N tight closes within X% is every one of the last N closes within X% of the close before it (N - 1 comparisons), and nothing else. With no percent named use 1.5%, the Screener's own tolerance, and say so. "
+    "TIGHT CLOSES: THE MEMBER'S OWN WORDS DECIDE WHICH TEST. \"Within X% OF EACH OTHER\" (or \"of one another\", \"in a X% range\", \"spread\", \"all within X%\") is a SPREAD: the highest of the last N closes less the lowest, divided by the lowest, at most X% (highest(close, N) / lowest(close, N) - 1 <= X / 100). \"Each within X% of the close BEFORE it\" (or \"of the prior close\") is the step test: every one of the last N closes within X% of the close before it (N - 1 comparisons). Only the BARE term (\"three tight closes\", \"tight weekly closes\" with no comparison named) takes UCT's own reader (three weeks tight), which is the step test; say in `assumptions` which test you used. With no percent named use 1.5%, the Screener's own tolerance, and say so. "
     "kcUpper / kcLower are the EMA plus and minus the multiple times the EMA OF TRUE RANGE over the same length (Pine's ta.kc). Describe them as that, not as \"ATR\": Wilder's ATR is a different number. "
     "A correlation between two symbols is of their closes over N bars, as TradingView's Correlation Coefficient is; say so. "
     "A TRAILING STOP measured from \"the highest close\" (or the highest high) with no window and no start date: ASK \"the highest close over how many bars, or since what date?\". Never pick a window silently.\n"
