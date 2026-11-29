@@ -13,10 +13,15 @@
  */
 
 export const CONTRACT_FIELDS = ["rev", "history_rev", "verified_through", "sealed_through", "adj_basis"];
+/** A head older than this is UNKNOWN (review of #3202): its `at_ms` is the publisher's heartbeat (contract_stamp.py
+ *  HEARTBEAT_S), so a stopped publisher reads as "ask the tier", never as a stamp that has silently frozen. */
+export const MAX_AGE_MS = 5000;
 
-/** The stamp as of `head`, or null (UNKNOWN). `get(seq)` -> the parsed object or null (may be async). */
-export async function foldContract(head, get) {
+/** The stamp as of `head`, or null (UNKNOWN). `get(seq)` -> the parsed object or null (may be async).
+ *  `now` (ms) given: a head older than `maxAgeMs` is unknown too. */
+export async function foldContract(head, get, { now = null, maxAgeMs = MAX_AGE_MS } = {}) {
   if (!head || head.v !== 1) return null;
+  if (now != null && (typeof head.at_ms !== "number" || now - head.at_ms > maxAgeMs)) return null;
   const { seq, full_seq: fseq } = head;
   if (!Number.isInteger(seq) || !Number.isInteger(fseq) || fseq < 1 || fseq > seq) return null;
   const base = await get(fseq);
@@ -34,7 +39,8 @@ export async function foldContract(head, get) {
  * One isolate's reader: re-reads the head at most every `headTtlMs` and applies only the objects it has not applied.
  * A gap (or a head whose full is newer than what it holds) folds again from the head's full.
  */
-export function createContractReader({ fetchHead, fetchObject, now = () => Date.now(), headTtlMs = 2000 } = {}) {
+export function createContractReader({ fetchHead, fetchObject, now = () => Date.now(), headTtlMs = 2000,
+                                       maxAgeMs = MAX_AGE_MS } = {}) {
   let state = null;          // {seq, series} or null
   let headAt = -Infinity;
   let lastHead = null;
@@ -67,6 +73,7 @@ export function createContractReader({ fetchHead, fetchObject, now = () => Date.
     async contractOf(sym, tf) {
       await refresh();
       if (!state || !lastHead) return null;
+      if (typeof lastHead.at_ms !== "number" || now() - lastHead.at_ms > maxAgeMs) return null;   // a stale head
       const row = state.series[`${String(sym).toUpperCase()}:${tf}`];
       if (!Array.isArray(row)) return null;
       const out = Object.fromEntries(CONTRACT_FIELDS.map((k, i) => [k, row[i] ?? null]));

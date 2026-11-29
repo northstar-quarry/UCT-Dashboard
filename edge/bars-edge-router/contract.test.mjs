@@ -109,3 +109,18 @@ test("⛔ a NEWER full that cannot be read makes the stamp UNKNOWN (the old stat
   clock.t += 3000;
   assert.equal(await r.contractOf(sym, tf), null);
 });
+
+
+test("⛔ a head OLDER than 5 s is unknown, in the fold and in the reader (a stopped publisher)", async () => {
+  const c = FIX.cases.find((x) => x.name === "whole");
+  const at = c.head.at_ms;
+  const get = async (s) => c.objects[String(s)] || null;
+  assert.ok(await foldContract(c.head, get, { now: at + 4000 }));
+  assert.equal(await foldContract(c.head, get, { now: at + 6000 }), null);
+  const clock = { t: at + 1000 };
+  const r = createContractReader({ fetchHead: async () => c.head, fetchObject: get, now: () => clock.t });
+  const [sym, tf] = Object.keys(c.expected)[0].split(":");
+  assert.ok(await r.contractOf(sym, tf));
+  clock.t = at + 6000;                                    // the head never advanced: the publisher stopped
+  assert.equal(await r.contractOf(sym, tf), null);
+});

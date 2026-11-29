@@ -1140,7 +1140,10 @@ _META_SELECT = ("SELECT rev, history_rev, verified_through, proof_floor, sealed_
                 "WHERE ticker=? AND tf=?")
 
 
-def series_meta(ticker: str, tf: str, _conn_override=None) -> dict:
+_NO_ROW = object()
+
+
+def series_meta(ticker: str, tf: str, _conn_override=None, _row=_NO_ROW) -> dict:
     """{"rev", "history_rev", "verified_through", "sealed_through", "adj_basis"} for a stored
     series, as THIS store states it (persisted value merged with this process's unflushed
     proofs). rev 0 = no write recorded since the meta table existed (still a valid rev; it
@@ -1157,15 +1160,18 @@ def series_meta(ticker: str, tf: str, _conn_override=None) -> dict:
     try:
         c = _conn_override if _conn_override is not None else _conn()
         rev_floor, store_pfloor = _store_floors(c)
-        try:
-            row = c.execute(_META_SELECT.format(", adj_basis"), key).fetchone()
-        except sqlite3.OperationalError:
-            # A store installed from a snapshot that predates the column (never ALTERed on
-            # a read path): every other field still reads; the basis is unknown.
+        if _row is not _NO_ROW:
+            row = _row             # series_meta_many: the row of its ONE bulk read (same columns, same order)
+        else:
             try:
-                row = c.execute(_META_SELECT.format(""), key).fetchone()
+                row = c.execute(_META_SELECT.format(", adj_basis"), key).fetchone()
             except sqlite3.OperationalError:
-                row = None
+                # A store installed from a snapshot that predates the column (never ALTERed on
+                # a read path): every other field still reads; the basis is unknown.
+                try:
+                    row = c.execute(_META_SELECT.format(""), key).fetchone()
+                except sqlite3.OperationalError:
+                    row = None
         if row:
             if len(row) > 8:
                 adj = row[8]           # canonical applied-event text (adjustment_basis)
@@ -1211,6 +1217,22 @@ def series_meta(ticker: str, tf: str, _conn_override=None) -> dict:
     return {"rev": rev, "history_rev": hrev, "verified_through": vt,
             "sealed_through": sealed, "sealed_checked_at": sealed_ck,
             "adj_basis": adj_id, "adj_events": adj_events}
+
+
+def series_meta_many(keys=None) -> dict:
+    """{(TICKER, tf): series_meta(...)} for every series in the store (or for `keys`), from ONE bulk SELECT of
+    series_meta (the contract stamp's full, api/services/contract_stamp.py). Each value is `series_meta`'s own answer
+    for that row (the same function, handed the row), so the two can never differ. A key with no row answers as
+    `series_meta` does for a series with no row."""
+    c = _conn()
+    cols = "rev, history_rev, verified_through, proof_floor, sealed_through, sealed_checked_at, unsealed_from, covered_at"
+    try:
+        rows = c.execute(f"SELECT ticker, tf, {cols}, adj_basis FROM series_meta").fetchall()
+    except sqlite3.OperationalError:
+        rows = c.execute(f"SELECT ticker, tf, {cols} FROM series_meta").fetchall()
+    by = {(str(r[0]).upper(), str(r[1])): tuple(r[2:]) for r in rows}
+    want = sorted(by) if keys is None else sorted({(str(t).upper(), str(tf)) for t, tf in keys})
+    return {k: series_meta(k[0], k[1], _conn_override=c, _row=by.get(k)) for k in want}
 
 
 def daily_bydate_index_ready() -> bool:

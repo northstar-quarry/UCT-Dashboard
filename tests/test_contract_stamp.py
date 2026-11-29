@@ -53,6 +53,10 @@ class Bucket:
         self.objs[key] = data
         return True
 
+    def delete(self, key):
+        self.objs.pop(key, None)
+        return True
+
     def head(self):
         raw = self.objs.get(cs.PREFIX + "head.json")
         return json.loads(raw) if raw else None
@@ -73,8 +77,9 @@ def _truth(stamped=None):
     return {f"{t}:{tf}": cs.entry(bs.series_meta(t, tf)) for t, tf in sorted(keys)}
 
 
-def _publisher(b, start=0):
-    return cs.Publisher(put=b.put, meta=bs.series_meta, all_keys=_keys, start_seq=start)
+def _publisher(b, start=0, now=None):
+    kw = {"now": now} if now else {}
+    return cs.Publisher(put=b.put, meta_many=bs.series_meta_many, delete=b.delete, start_seq=start, **kw)
 
 
 SYMS = ["AAA", "BBB", "CCC"]
@@ -299,18 +304,18 @@ def _fixture_cases(tmp_path, monkeypatch):
     bs.init_db()
     cs.reset_for_tests()
     b = Bucket()
-    pub = cs.Publisher(put=b.put, meta=bs.series_meta, all_keys=_keys, start_seq=100, now=lambda: 1795900000.0)
+    pub = cs.Publisher(put=b.put, meta_many=bs.series_meta_many, delete=b.delete, start_seq=100, now=lambda: 1795900000.0)
     rng = random.Random(42)
     for _ in range(12):
         _random_write(rng)
         pub.publish_once()
     objs = {str(s): b.get(s) for s in range(101, pub.seq + 1) if b.get(s)}
     head = b.head()
-    cases = [{"name": "whole", "head": head, "objects": objs, "expected": cs.fold(head, b.get)}]
+    cases = [{"name": "whole", "head": head, "objects": objs, "expected": cs.fold(head, b.get, max_age_s=None)}]
     gap = dict(objs)
     gap.pop(str(head["seq"] - 1), None)
     cases.append({"name": "gap", "head": head, "objects": gap,
-                  "expected": cs.fold(head, lambda s: gap.get(str(s)))})
+                  "expected": cs.fold(head, lambda s: gap.get(str(s)), max_age_s=None)})
     cases.append({"name": "foreign-version", "head": {**head, "v": 2}, "objects": objs, "expected": None})
     cs.reset_for_tests()
     bs.reset_meta_state_for_tests()
@@ -329,3 +334,100 @@ def test_the_JS_fixture_is_current(tmp_path, monkeypatch):
             FIXTURE.write_text(want, encoding="utf-8", newline="\n")
             return
         pytest.fail("edge/bars-edge-router/__fixtures__/contract_stamp.json is stale: rerun with UPDATE_CONTRACT_FIXTURE=1")
+
+
+
+# ── review of #3202 ─────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_H1_a_tick_BETWEEN_the_note_and_the_commit_still_ends_equal_to_the_committed_meta(store, monkeypatch):
+    """The writer notes inside its transaction; a publisher tick on ANOTHER connection (another thread) lands before
+    the commit and reads the OLD values. The settling re-read on the next tick publishes the committed ones."""
+    import threading
+    b = Bucket()
+    pub = _publisher(b)
+    bs.put_bars("AAA", "5", _rows("5", 3, 2, 10.0))
+    pub.publish_once()
+    real_note = cs.note
+    fired = []
+
+    def note_then_tick(keys):
+        real_note(keys)
+        if not fired:
+            fired.append(1)
+            th = threading.Thread(target=pub.publish_once)      # its own thread: its own connection (committed state)
+            th.start()
+            th.join()
+    monkeypatch.setattr(cs, "note", note_then_tick)
+    bs.put_bars("AAA", "5", _rows("5", 4, 3, 12.0))             # the tick above ran before this write committed
+    assert fired
+    pub.publish_once()                                          # the next tick: AAA:5 is still settling, re-read
+    got = cs.fold(b.head(), b.get)
+    assert got == _truth(got)
+
+
+def test_H1_settling_ends_after_SETTLE_S(store):
+    clock = {"t": 1_000.0}
+    b = Bucket()
+    pub = _publisher(b, now=lambda: clock["t"])
+    bs.put_bars("AAA", "5", _rows("5", 3, 2, 10.0))
+    pub.publish_once()
+    assert ("AAA", "5") in pub.settling
+    clock["t"] += cs.SETTLE_S + 1
+    pub.publish_once()
+    assert ("AAA", "5") not in pub.settling
+
+
+def test_M1_failures_back_off_1s_to_60s_and_reset_on_success(store):
+    b = Bucket()
+    pub = _publisher(b)
+    bs.put_bars("AAA", "5", _rows("5", 3, 2, 10.0))
+    b.fail = True
+    seen = []
+    for _ in range(9):
+        pub.publish_once()
+        seen.append(pub.delay_s())
+    assert seen[:6] == [2.0, 4.0, 8.0, 16.0, 32.0, 60.0] and seen[-1] == cs.BACKOFF_MAX_S
+    b.fail = False
+    pub.publish_once()
+    assert pub.delay_s() == cs.FLUSH_S
+
+
+def test_M1_a_full_is_ONE_bulk_read_and_the_bulk_read_IS_series_meta(store):
+    for s_, tf in (("AAA", "5"), ("BBB", "5"), ("CCC", "D")):
+        bs.put_bars(s_, tf, _rows(tf, 3, 2, 10.0), date_tf=(tf == "D"))
+    bs.record_verified("AAA", "5", float(et(2026, 11, 3, 16)))
+    calls = []
+    b = Bucket()
+    pub = cs.Publisher(put=b.put, meta_many=lambda keys: calls.append(keys) or bs.series_meta_many(keys),
+                       delete=b.delete)
+    pub.publish_once()
+    assert calls == [None]                                       # the full: one call, the whole store
+    many = bs.series_meta_many()
+    assert many and all(many[k] == bs.series_meta(*k) for k in many)
+
+
+def test_M2_a_new_full_prunes_the_window_before_the_previous_full(store, monkeypatch):
+    monkeypatch.setattr(cs, "FULL_EVERY", 3)
+    b = Bucket()
+    pub = _publisher(b)
+    for d in range(3, 13):
+        bs.put_bars("AAA", "5", _rows("5", d, 2, 10.0 + d))
+        pub.publish_once()
+    head = b.head()
+    kept = sorted(int(k.rsplit("/", 1)[1].split(".")[0]) for k in b.objs if "/s/" in k)
+    assert kept[0] == pub.prev_full_seq                           # the previous full's window survives
+    assert all(s_ >= pub.prev_full_seq for s_ in kept)
+    assert cs.fold(head, b.get) is not None
+
+
+def test_a_STALE_head_is_unknown_and_the_heartbeat_keeps_a_quiet_one_fresh(store):
+    clock = {"t": 2_000.0}
+    b = Bucket()
+    pub = _publisher(b, now=lambda: clock["t"])
+    bs.put_bars("AAA", "5", _rows("5", 3, 2, 10.0))
+    pub.publish_once()
+    assert cs.fold(b.head(), b.get, now=clock["t"]) is not None
+    assert cs.fold(b.head(), b.get, now=clock["t"] + cs.MAX_AGE_S + 1) is None    # a publisher that stopped
+    clock["t"] += cs.SETTLE_S + cs.HEARTBEAT_S                    # quiet: nothing changes
+    pub.publish_once()
+    assert cs.fold(b.head(), b.get, now=clock["t"]) is not None   # the heartbeat rewrote the head's at_ms

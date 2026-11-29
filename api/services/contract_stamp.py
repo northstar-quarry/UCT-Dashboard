@@ -17,6 +17,9 @@ A reader folds the newest full at or below `head.full_seq`... `head.seq`; a miss
 the stamp UNKNOWN until the next full. Fulls are written every FULL_EVERY sequences and after any store-wide change
 (a wholesale floor: `bump_store_floor`), so a reader that lost its place recovers within one full.
 
+RETENTION. After each new full the publisher deletes the objects older than the previous full's window (M2). As a
+backstop, the owner adds an R2 lifecycle rule on the DATA_SYNC bucket: expire `contract/v1/s/` objects after 2 days.
+
 HOW A WRITE REACHES IT. `bars_sqlite` calls `note(keys)` from every function that changes what `series_meta` serves
 (rev bumps, proofs, seals, flushes, adjustment stamps) and `note_all()` from a store-wide change;
 `tests/test_contract_stamp.py` pins that census by reading the module. `note` is a set insert under a lock: it never
@@ -108,52 +111,121 @@ def object_key(seq: int) -> str:
     return f"{PREFIX}s/{seq}.json.gz"
 
 
-class Publisher:
-    """One publishing state (the process's; tests make their own). `put(key, bytes, ctype) -> bool`;
-    `meta(ticker, tf) -> dict` (bars_sqlite.series_meta); `all_keys() -> iterable of (ticker, tf)`."""
+#: ⛔ THE STAMP IS TAKEN BEFORE THE WRITE COMMITS (review of #3202, H1). A writer notes its series inside its
+#: transaction, and this publisher reads committed state on its own connection, so a tick that lands between the
+#: note and the commit reads the OLD values. So every noted series stays "settling" for SETTLE_S after its last note
+#: and is re-read on every tick until then (a changed value is published again): the stamp catches the commit on the
+#: first tick after it, as long as the transaction is shorter than SETTLE_S. The periodic full (FULL_EVERY) bounds
+#: anything longer.
+SETTLE_S = 10.0
+#: R2 down (review of #3202, M1): the loop backs off 1 s -> 60 s, doubling per failure, back to FLUSH_S on success.
+BACKOFF_MAX_S = 60.0
+#: The head is rewritten at least this often when nothing changed: its `at_ms` is the publisher's heartbeat, and a
+#: reader refuses a head older than MAX_AGE_S (the stamp's freshness), so a dead publisher reads as UNKNOWN.
+HEARTBEAT_S = 2.0
+MAX_AGE_S = 5.0
 
-    def __init__(self, put: Callable[[str, bytes, str], bool], meta: Callable[[str, str], dict],
-                 all_keys: Callable[[], Iterable[Tuple[str, str]]], now: Callable[[], float] = time.time,
-                 start_seq: int = 0):
-        self.put, self.meta, self.all_keys, self.now = put, meta, all_keys, now
+
+class Publisher:
+    """One publishing state (the process's; tests make their own).
+    `put(key, bytes, ctype) -> bool`; `delete(key) -> bool` (best effort, the R2 prune);
+    `meta_many(keys or None) -> {(ticker, tf): series_meta dict}` (bars_sqlite.series_meta_many: ONE bulk read)."""
+
+    def __init__(self, put: Callable[[str, bytes, str], bool], meta_many: Callable, delete: Callable = None,
+                 now: Callable[[], float] = time.time, start_seq: int = 0):
+        self.put, self.meta_many, self.delete, self.now = put, meta_many, delete, now
         self.seq = int(start_seq)
         self.full_seq = 0
+        self.prev_full_seq = 0
+        self.published: Dict[str, list] = {}       # what readers hold, per series (a settling re-read compares to it)
+        self.settling: Dict[Tuple[str, str], float] = {}
+        self.head_at = 0.0
+        self.failures = 0
+
+    def delay_s(self) -> float:
+        """The loop's next sleep: FLUSH_S, or the back-off after failures."""
+        return FLUSH_S if not self.failures else min(BACKOFF_MAX_S, FLUSH_S * (2 ** self.failures))
 
     def publish_once(self) -> Optional[dict]:
-        """Publish what changed since the last call (or a full). Returns the head written, or None (nothing to do,
-        or a failed put: the changes are kept for the next call)."""
+        """Publish what changed since the last call (or a full), re-reading every series still settling. Returns the
+        head written, or None (nothing to do, or a failed put: the changes are kept for the next call)."""
         d, a = _take()
+        t = self.now()
+        for k in d:
+            self.settling[k] = t
+        self.settling = {k: at for k, at in self.settling.items() if t - at <= SETTLE_S}
         seq = self.seq + 1
         full = a or self.full_seq == 0 or (seq - self.full_seq) >= FULL_EVERY
-        if not full and not d:
-            return None
         try:
-            keys = sorted({(str(t).upper(), str(tf)) for t, tf in self.all_keys()}) if full else sorted(d)
-            series = {f"{t}:{tf}": entry(self.meta(t, tf)) for t, tf in keys}
-            at_ms = int(self.now() * 1000)
+            if full:
+                metas = self.meta_many(None)
+                series = {f"{tk}:{tf}": entry(m) for (tk, tf), m in metas.items()}
+            else:
+                keys = set(d) | set(self.settling)
+                metas = self.meta_many(sorted(keys)) if keys else {}
+                series = {}
+                for (tk, tf), m in metas.items():
+                    name, e = f"{tk}:{tf}", entry(m)
+                    if self.published.get(name) != e:
+                        series[name] = e
+            if not full and not series:
+                if t - self.head_at >= HEARTBEAT_S and self.seq:
+                    self._put_head(self.seq, self.full_seq, t)       # the heartbeat: same seq, a fresh at_ms
+                self.failures = 0
+                return None
             obj = {"v": 1, "seq": seq, "prev_seq": self.seq, "kind": "full" if full else "delta",
-                   "at_ms": at_ms, "series": series}
+                   "at_ms": int(t * 1000), "series": series}
             if not self.put(object_key(seq), gzip.compress(json.dumps(obj, separators=(",", ":")).encode()),
                             "application/json"):
                 raise RuntimeError("object put failed")
-            head = {"v": 1, "seq": seq, "full_seq": seq if full else self.full_seq, "at_ms": at_ms}
-            if not self.put(PREFIX + "head.json", json.dumps(head).encode(), "application/json"):
-                raise RuntimeError("head put failed")
+            head = self._put_head(seq, seq if full else self.full_seq, t)
         except Exception as e:  # noqa: BLE001 - kept for the next try; the writers never see it
-            log.warning("[contract-stamp] publish %d failed (%s): retrying next tick", seq, type(e).__name__)
+            self.failures += 1
+            log.warning("[contract-stamp] publish %d failed (%s): retrying in %.0fs", seq, type(e).__name__,
+                        self.delay_s())
             _give_back(d, a or full)
             return None
+        self.failures = 0
         self.seq = seq
         if full:
-            self.full_seq = seq
+            self.published = dict(series)
+            self._prune(self.prev_full_seq, self.full_seq)
+            self.prev_full_seq, self.full_seq = self.full_seq, seq
+        else:
+            self.published.update(series)
         return head
 
+    def _put_head(self, seq: int, full_seq: int, t: float) -> dict:
+        head = {"v": 1, "seq": seq, "full_seq": full_seq, "at_ms": int(t * 1000)}
+        if not self.put(PREFIX + "head.json", json.dumps(head).encode(), "application/json"):
+            raise RuntimeError("head put failed")
+        self.head_at = t
+        return head
 
-def fold(head: Optional[dict], get: Callable[[int], Optional[dict]]) -> Optional[Dict[str, list]]:
-    """The reference reader: the stamp as of `head`, or None (UNKNOWN) when any object from `head.full_seq` to
-    `head.seq` is missing or out of order. `get(seq)` -> the parsed object or None."""
+    def _prune(self, lo: int, hi: int) -> None:
+        """(review of #3202, M2) After a NEW full: delete the objects of the window before the previous full, [lo, hi).
+        A reader folds from the newest full, so the previous full's window stays (a reader in the middle of it) and
+        everything older goes. Best effort: a failed delete is left to the bucket's lifecycle rule."""
+        if not self.delete or not lo or hi <= lo:
+            return
+        for s_ in range(lo, hi):
+            try:
+                self.delete(object_key(s_))
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def fold(head: Optional[dict], get: Callable[[int], Optional[dict]], *, now: Optional[float] = None,
+         max_age_s: Optional[float] = MAX_AGE_S) -> Optional[Dict[str, list]]:
+    """The reference reader: the stamp as of `head`, or None (UNKNOWN) when the head is older than `max_age_s` (a
+    publisher that stopped), or any object from `head.full_seq` to `head.seq` is missing or out of order."""
     if not head or head.get("v") != 1:
         return None
+    if max_age_s is not None:
+        at = head.get("at_ms")
+        t = time.time() if now is None else now
+        if not isinstance(at, (int, float)) or t * 1000 - at > max_age_s * 1000:
+            return None
     seq, fseq = head.get("seq"), head.get("full_seq")
     if not isinstance(seq, int) or not isinstance(fseq, int) or fseq < 1 or fseq > seq:
         return None
@@ -161,9 +233,9 @@ def fold(head: Optional[dict], get: Callable[[int], Optional[dict]]) -> Optional
     if not base or base.get("kind") != "full" or base.get("seq") != fseq:
         return None
     state = dict(base["series"])
-    for s in range(fseq + 1, seq + 1):
-        o = get(s)
-        if not o or o.get("seq") != s or o.get("prev_seq") != s - 1:
+    for s_ in range(fseq + 1, seq + 1):
+        o = get(s_)
+        if not o or o.get("seq") != s_ or o.get("prev_seq") != s_ - 1:
             return None
         if o.get("kind") == "full":
             state = dict(o["series"])
@@ -177,10 +249,13 @@ def fold(head: Optional[dict], get: Callable[[int], Optional[dict]]) -> Optional
 _thread: Optional[threading.Thread] = None
 
 
-def _store_keys() -> List[Tuple[str, str]]:
-    from api.services import bars_sqlite as bs
-    c = bs._conn()
-    return [(str(t), str(tf)) for t, tf in c.execute("SELECT ticker, tf FROM series_meta").fetchall()]
+def _delete(key: str) -> bool:
+    from api.services import data_sync
+    cl, bkt = data_sync._client(), data_sync._bucket()
+    if not cl or not bkt:
+        return False
+    cl.delete_object(Bucket=bkt, Key=key)
+    return True
 
 
 def start() -> bool:
@@ -190,8 +265,8 @@ def start() -> bool:
         return False
     from api.services import bars_sqlite as bs
     from api.services import data_sync
-    pub = Publisher(put=lambda k, b, ct: bool(data_sync.put_bytes(k, b, ct)), meta=bs.series_meta,
-                    all_keys=_store_keys, start_seq=int(time.time()))   # a restart starts past every earlier seq
+    pub = Publisher(put=lambda k, b, ct: bool(data_sync.put_bytes(k, b, ct)), meta_many=bs.series_meta_many,
+                    delete=_delete, start_seq=int(time.time()))   # a restart starts past every earlier seq
 
     def loop():
         while True:
@@ -199,7 +274,7 @@ def start() -> bool:
                 pub.publish_once()
             except Exception:  # noqa: BLE001 - never dies
                 log.exception("[contract-stamp] publish loop")
-            time.sleep(FLUSH_S)
+            time.sleep(pub.delay_s())
     note_all()                                       # the first object of a life is a full
     _thread = threading.Thread(target=loop, name="contract-stamp", daemon=True)
     _thread.start()
