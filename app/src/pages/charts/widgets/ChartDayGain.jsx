@@ -3,7 +3,7 @@ import useRealtimeBarPrices, { pickFreshPrice } from '../../../hooks/useRealtime
 import { useWorkspace } from '../WorkspaceContext'
 import styles from '../ChartsWorkspace.module.css'
 import FixedFigures from './FixedFigures'
-import { stickyShape } from './fixedFiguresShape'
+import { rememberedShape, stickyShape } from './fixedFiguresShape'
 
 /**
  * Live day gain ($ + %) shown big beside the ticker, split into TWO readouts:
@@ -85,20 +85,27 @@ export default function ChartDayGain({ sym, upOverride = null, downOverride = nu
 
   const hasReg = regAbs != null && regPct != null
   const hasExt = extAbs != null && extPct != null
-  // ⛔ (2026-11-29, rig 46313061437) NO room is reserved before the first quote: an empty reserved readout on a chart whose
-  // quote never came made the one-row header take a ladder step after the paint (the timeframe strip moved -104 px, on
-  // B only). Nothing before the quote, as before; once it is in, its width is reserved and sticky.
-  if (!hasReg && !hasExt) return null
-
   const regUp = (regPct ?? 0) >= 0
   const extUp = (extPct ?? 0) >= 0
   // ⭐ (2026-11-29, zero shifts) THE REGULAR NUMBER'S WIDTH IS RESERVED. Tabular figures alone keep a digit's width, not the
   // readout's: a sign flip, a wider magnitude, or the quote ARRIVING after the paint moved everything after it in the row
   // (the timeframe strip, the stats: rig 46308953737). So the readout always lays out at least as wide as its widest
-  // like-shaped value (`fixedFigures`: '+', every digit 0, at least two integer digits), sticky per symbol.
+  // like-shaped value (`fixedFigures`: '+', every digit 0), sticky per symbol and remembered on the device.
   const regText = (a, p, up) => (splitPct
     ? <>{up ? '+' : ''}{a}<span data-dg-pct=""> <span data-dg-paren="">(</span>{up ? '+' : ''}{p}%<span data-dg-paren="">)</span></span></>
     : <>{up ? '+' : ''}{a} ({up ? '+' : ''}{p}%)</>)
+  // ⭐ (2026-11-29, reserve-for-fit; the lead, rig 46316744763) BEFORE THE FIRST QUOTE the readout's room is laid out,
+  // empty (aria-hidden), at the shape this symbol's readout last had on this device (`rememberedShape`, '0.00' first time):
+  // the one-row header decides its fit with it before the paint, and the quote landing in the same shape changes nothing.
+  // A quote that never comes leaves the room empty, which is not a jump.
+  if (!hasReg && !hasExt) {
+    const pendingSizer = regText(rememberedShape(`${sym}|abs`), rememberedShape(`${sym}|pct`), true)
+    return (
+      <span className={styles.chartDayGainWrap} data-day-gain-pending="" aria-hidden="true">
+        <span className={styles.chartDayGain}><FixedFigures sizer={pendingSizer}>{null}</FixedFigures></span>
+      </span>
+    )
+  }
   const regSizer = regText(stickyShape(`${sym}|abs`, hasReg ? regAbs : 0), stickyShape(`${sym}|pct`, hasReg ? regPct : 0), true)
   return (
     <span className={styles.chartDayGainWrap}>

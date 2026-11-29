@@ -12,46 +12,54 @@ vi.mock('../../../hooks/useRealtimeBarPrices', () => ({ default: vi.fn(() => ({}
 vi.mock('../WorkspaceContext', () => ({ useWorkspace: () => ({ chartsTheme: 'dark' }) }))
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import ChartDayGain from './ChartDayGain'
-import { __resetStickyShapesForTests, stickyShape, zeroShape } from './fixedFiguresShape'
+import { __resetStickyShapesForTests, rememberedShape, stickyShape, zeroShape } from './fixedFiguresShape'
 
 const sizerText = (c) => [...c.querySelectorAll('[data-fixed-figures-sizer]')].map((e) => e.textContent)
 
 describe('zeroShape', () => {
-  it('every digit 0, no sign, at least two integer digits', () => {
-    expect(zeroShape(9.66)).toBe('00.00')
-    expect(zeroShape(-1.2)).toBe('00.00')
+  it('every digit 0, no sign, no padding (the shown width, not a wider one)', () => {
+    expect(zeroShape(9.66)).toBe('0.00')
+    expect(zeroShape(-1.2)).toBe('0.00')
+    expect(zeroShape(12.3)).toBe('00.00')
     expect(zeroShape(123.456)).toBe('000.00')
     expect(zeroShape('-11.75')).toBe('00.00')
-    expect(zeroShape(NaN)).toBe('00.00')
+    expect(zeroShape(NaN)).toBe('0.00')
   })
 })
 
 describe('stickyShape', () => {
-  beforeEach(() => __resetStickyShapesForTests())
+  beforeEach(() => { localStorage.clear(); __resetStickyShapesForTests() })
   it('keeps the widest shape a key has had: crossing 99.99 -> 100.00 widens once and never narrows back', () => {
     expect(stickyShape('X|abs', 99.99)).toBe('00.00')
     expect(stickyShape('X|abs', 100.0)).toBe('000.00')
     expect(stickyShape('X|abs', 99.99)).toBe('000.00')
     expect(stickyShape('X|abs', 1.5)).toBe('000.00')
-    expect(stickyShape('Y|abs', 1.5)).toBe('00.00')   // per key
+    expect(stickyShape('Y|abs', 1.5)).toBe('0.00')   // per key
+  })
+  it('is remembered on the device (a repeat open reserves the last shape before its first quote)', () => {
+    vi.useFakeTimers()
+    try {
+      stickyShape('X|pct', 12.5)
+      vi.advanceTimersByTime(1500)
+      __resetStickyShapesForTests()              // a new document
+      expect(rememberedShape('X|pct')).toBe('00.00')
+      expect(rememberedShape('Z|pct')).toBe('0.00')
+    } finally { vi.useRealTimers() }
   })
 })
 
 describe('ChartDayGain keeps its width', () => {
-  beforeEach(() => { vi.clearAllMocks(); __resetStickyShapesForTests() })
+  beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); __resetStickyShapesForTests() })
   const at = (q, props = {}) => {
     useRealtimePrices.mockReturnValue({ prices: { AAA: q } })
     return render(<ChartDayGain sym="AAA" {...props} />)
   }
 
-  it('the sizer is the same for an up tick, a down tick and a wider one: the width cannot move with the value', () => {
+  it('the sizer is the same for an up tick and a down tick of the same shape', () => {
     const a = at({ price: 10, prev_close: 9, change: 0.12, change_pct: 1.2 })
     const b = at({ price: 10, prev_close: 9, change: -9.87, change_pct: -9.99 })
-    const c = at({ price: 10, prev_close: 9, change: 1.0, change_pct: 10.01 })
-    const shapes = [a, b, c].map((r) => sizerText(r.container))
-    expect(shapes[0]).toEqual(['+00.00 (+00.00%)'])
-    expect(shapes[1]).toEqual(shapes[0])
-    expect(shapes[2]).toEqual(shapes[0])
+    expect(sizerText(a.container)).toEqual(['+0.00 (+0.00%)'])
+    expect(sizerText(b.container)).toEqual(sizerText(a.container))
   })
 
   it('split readout (the integrated header): the sizer carries the same markup as the shown figures', () => {
@@ -64,15 +72,34 @@ describe('ChartDayGain keeps its width', () => {
 
   it('⛔ after a wider value, a narrower one keeps the wider sizer (the readout never narrows back)', () => {
     const wide = at({ price: 10, prev_close: 9, change: 100.0, change_pct: 1.2 })
-    expect(sizerText(wide.container)).toEqual(['+000.00 (+00.00%)'])
+    expect(sizerText(wide.container)).toEqual(['+000.00 (+0.00%)'])
     wide.unmount()
     const back = at({ price: 10, prev_close: 9, change: 99.99, change_pct: 1.2 })
-    expect(sizerText(back.container)).toEqual(['+000.00 (+00.00%)'])
+    expect(sizerText(back.container)).toEqual(['+000.00 (+0.00%)'])
   })
 
-  it('before the first quote: nothing (no reserved room a quote that never comes would hold open)', () => {
-    const { container } = at({})
-    expect(container.firstChild).toBeNull()
+  // ⭐ reserve-for-fit (the lead's ruling): the room before the quote IS the room after it, so the one-row header's fit
+  // (its ladder level) cannot change when the quote lands. The sizer is the only thing that sizes the readout.
+  it('before the first quote the room is laid out, empty and unreadable, at the shape the readout will have', () => {
+    const pending = at({})
+    const p = pending.container.querySelector('[data-day-gain-pending]')
+    expect(p).not.toBeNull()
+    expect(p.getAttribute('aria-hidden')).toBe('true')
+    expect(pending.container.querySelectorAll('[data-day-gain]')).toHaveLength(0)
+    const before = sizerText(pending.container)
+    pending.unmount()
+    const landed = at({ price: 10, prev_close: 9, change: 0.42, change_pct: 4.4 })
+    expect(sizerText(landed.container)).toEqual(before)   // the same room: the fit cannot change
+  })
+
+  it('a repeat open: the remembered shape is reserved before the quote, and the quote lands in it', () => {
+    const first = at({ price: 10, prev_close: 9, change: 12.5, change_pct: 11.1 })
+    const shape = sizerText(first.container)
+    first.unmount()
+    const pending = at({})
+    expect(sizerText(pending.container)).toEqual(shape)
+    pending.unmount()
+    expect(sizerText(at({ price: 10, prev_close: 9, change: 10.25, change_pct: 10.5 }).container)).toEqual(shape)
   })
 
   it('the stylesheet stacks the shown figures and the hidden sizer in ONE cell, in tabular figures', () => {
