@@ -842,3 +842,24 @@ test('LK22 (red first) a menu open of a moved prebuilt layout is pristine; a tab
   } finally { TWO.scope = scope0 }
 })
 
+// ⭐ (2026-11-28, A/B 46199740407: the first return to the board the page loaded with was a fresh mount) LK23 (red first)
+// the board the page LOADS with (the stored board, which may differ from its tab's layout) is kept as that tab's board:
+// the first return to it shows the same instances
+test('LK23 (red first) the first return to the board the page loaded with is a kept show, though it differs from its tab layout', async () => {
+  localStorage.setItem('uct.boardKeepAlive', '2')
+  localStorage.setItem('uct.boardPremount', '0')
+  const storedBoard = { ...MAIN.layout, widgets: MAIN.layout.widgets.map((w) => ({ ...w, x: 3 })) }   // moved in an earlier session
+  prefStore.set({
+    charts_workspace_layout: JSON.stringify(storedBoard),
+    charts_active_template: JSON.stringify({ id: MAIN.id, name: MAIN.name, scope: MAIN.scope }),
+    charts_workspace_groups: JSON.stringify({ A: 'AAPL', B: 'MSFT', C: null, D: null }),
+  })
+  render(<MemoryRouter><ChartsWorkspace /></MemoryRouter>)
+  await settle()
+  expect(hosts.created['watchlist-1'], 'NON-VACUITY: the loaded board is on screen').toBe(1)
+  await go('Two Charts')
+  await go('Main Trading')
+  expect(hosts.created['watchlist-1'], 'the first return to the loaded board mounted it fresh').toBe(1)
+  expect(hosts.cleanups['watchlist-1'] || 0).toBe(0)
+})
+
