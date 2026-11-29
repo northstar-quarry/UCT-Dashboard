@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, cleanup, act } from '@testing-library/react'
+import { render, cleanup, act, fireEvent } from '@testing-library/react'
 import bars200 from '../../../../pages/parityBars/ramp200.json'
 import { legendTextOf } from './legendProbe'
 
@@ -133,9 +133,9 @@ const eventAt = (close) => {
 const LEAVE = { point: undefined, time: undefined, seriesData: new Map() }
 const fire = (ev) => { for (const fn of [...H.crosshairHandlers]) fn(ev) }
 const pump = async (n = 12) => { for (let i = 0; i < n; i++) { await act(async () => { await new Promise(r => setTimeout(r, 20)) }) } }
-const draw = (vis) => render(
+const draw = (vis, onCrosshairMove = null) => render(
   <BoardVisibilityContext.Provider value={vis}>
-    <StockChart sym="AAPL" tf="D" barsOverride={BARS} alwaysShowLegend />
+    <StockChart sym="AAPL" tf="D" barsOverride={BARS} alwaysShowLegend onCrosshairMove={onCrosshairMove} />
   </BoardVisibilityContext.Provider>,
 )
 const hovered = async (close) => { await act(async () => { fire(eventAt(close)) }); await pump(3) }
@@ -180,5 +180,29 @@ describe('a chart on a hidden layer takes no crosshair event', () => {
     expect(legendTextOf(view), 'cleared in the hide itself: it must wait for idle time').toContain('7.77')
     await pump(20)
     expect(legendTextOf(view), 'never cleared while hidden').not.toContain('7.77')
+  })
+
+  it('H4 (red first) the flip tells the linked charts ONCE that the hovered chart was left; a synced-only chart tells nothing', async () => {
+    const vis = createBoardVisibility({ layer: true })
+    const bus = vi.fn()
+    const view = draw(vis, bus)
+    await pump(3)
+    fireEvent.mouseEnter(H.chartContainers.at(-1))
+    await hovered(7.77)
+    expect(bus.mock.calls.some(([p]) => p != null), 'the harness never sent a hover to the bus: vacuous').toBe(true)
+    bus.mockClear()
+    act(() => { vis.flip('hidden') })
+    expect(bus.mock.calls.filter(([p]) => p == null).length, 'the flip did not tell the bus once').toBe(1)
+    await act(async () => { fire(LEAVE) })
+    await pump(3)
+    expect(bus.mock.calls.filter(([p]) => p == null).length, 'the hidden chart told the bus again').toBe(1)
+    // control: a chart that was never hovered by the local pointer tells nothing at its hide
+    const vis2 = createBoardVisibility({ layer: true })
+    const bus2 = vi.fn()
+    cleanup(); H.reset()
+    draw(vis2, bus2)
+    await pump(3)
+    act(() => { vis2.flip('hidden') })
+    expect(bus2).not.toHaveBeenCalledWith(null)
   })
 })

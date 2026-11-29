@@ -17128,6 +17128,12 @@ function StockChartBody({
       if (boardHiddenNow(vis)) {
         if (crosshairRafRef.current != null) { cancelAnimationFrame(crosshairRafRef.current); crosshairRafRef.current = null }
         crosshairParamRef.current = null
+        // the flip itself tells the linked charts ONCE that the local user left this chart (the hidden chart takes no
+        // leave of its own now), so none of them keeps a stale crosshair until the new front's first mousemove. Only a
+        // chart the pointer was hovering tells it: a chart showing a synced crosshair never clears another's.
+        if (legendHoveringRef.current && !applyingExternalRef.current && typeof onCrosshairMoveRef.current === 'function') {
+          try { onCrosshairMoveRef.current(null) } catch { /* a linked chart mid-unmount */ }
+        }
         if (legendLive && !cancelIdle) {
           const run = () => { cancelIdle = null; if (legendLive && boardHiddenNow(vis)) legendOff() }
           if (typeof requestIdleCallback === 'function') { const id = requestIdleCallback(run, { timeout: 1000 }); cancelIdle = () => { try { cancelIdleCallback(id) } catch { /* gone */ } } }
