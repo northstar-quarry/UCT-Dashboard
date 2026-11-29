@@ -14508,6 +14508,36 @@
     "PXLW",
     "FEMY"
    ]
+  },
+  {
+   "id": "cloud/46204518263-1/COV-def-dd-arrows",
+   "at": "2026-11-29T00:03:36+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SSM",
+    "SCPQ",
+    "CETY",
+    "KULR",
+    "UTSI",
+    "NCEW",
+    "GPRO",
+    "ASYS",
+    "ATLCL",
+    "CRMT",
+    "PRQR",
+    "PCSA",
+    "IH"
+   ]
+  },
+  {
+   "id": "cloud/46204518263-1/COV-def-tabs",
+   "at": "2026-11-29T00:03:36+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AMCI",
+    "BIVI",
+    "AIIO"
+   ]
   }
  ]
 }
