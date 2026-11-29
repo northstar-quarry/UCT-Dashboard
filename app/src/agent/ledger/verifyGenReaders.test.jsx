@@ -14,14 +14,14 @@ import { pinClock } from '../qa/capabilityRegression/testing/clock'
 import { mountCase, BOARDS } from '../qa/capabilityRegression/testing/harness'
 import * as drawingsStore from '../../components/chart/drawingsStore'
 import { _setLedgerTestMode } from './flag'
-import { ledgerCensus, _resetLedger } from './ledger'
-import { _lastVerify, _resetVerify, isMismatch, templateOf } from './verify'
+import { ledgerCensus, _resetLedger, registerVerifier } from './ledger'
+import { _lastVerify, _resetVerify, isMismatch, templateOf, VERIFIER } from './verify'
 
 pinClock()
 vi.mock('../../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 await registerCatalog()
 beforeEach(() => { _resetLedger(); _resetVerify(); _setLedgerTestMode('shadow') })
-afterEach(() => { _setLedgerTestMode(null); vi.restoreAllMocks(); cleanup() })
+afterEach(() => { registerVerifier(VERIFIER); _setLedgerTestMode(null); vi.restoreAllMocks(); cleanup() })
 
 const chart = (id, x, w) => ({ id, type: 'chart', x, y: 0, w, h: 20, color: 'N', opts: {} })
 BOARDS.M1R_DRAW2 = () => [[chart('c1', 0, 12), chart('c2', 12, 12)], { 'N:c1': 'NVDA', 'N:c2': 'AMD' }, { drawings: true }]
@@ -185,3 +185,68 @@ for (const phrase of ['delete my Earnings watchlist', 'delete the watchlist call
     expect(run.vs.filter(isMismatch)).toEqual([])
   }, 30000)
 }
+
+// AUDIT 11-29: a WRONG-LIST delete through the card.
+//   (a) the PLAN names the wrong list (the words say Earnings, the plan deletes Swing): an existing rail refuses it before
+//       anything lands ("…would delete your “Swing” watchlist, and you didn't ask for that") — nothing deleted, nothing verified.
+//   (b) the plan is RIGHT (Earnings) and the HOST's delete removes Swing (a misrouted write): Earnings still there is NOT IN
+//       PLACE (watchlist.landed(snap, deleteList) is false), and Swing vanishing is a STRAY (onTarget false) — a mismatch.
+BOARDS.M1C_WATCH3 = () => [[{ id: 'c1', type: 'chart', x: 0, y: 0, w: 24, h: 20, color: 'N', opts: {} }], { 'N:c1': 'NVDA' },
+  { watchlists: [{ id: 'w1', name: 'Momentum', symbols: ['NVDA', 'TSLA'] }, { id: 'w2', name: 'Earnings', symbols: ['AAPL'] }, { id: 'w3', name: 'Swing', symbols: ['AMD'] }] }]
+const refOfList = (body, name) => (body.context?.watchlists || []).find(l => (l.name ?? l.label) === name)?.ref
+it('(a) a wrong-list PLAN (the words name Earnings, the plan deletes Swing) is refused by the existing rail: nothing lands', async () => {
+  const m = mountCase('M1C_WATCH3', { kinds: kindsFor({}) })
+  m.p.st.envelopes.push((body) => ({ disposition: 'apply', reply: '', question: null, unsupported_category: null, ops: [{ action: 'watchlist.delete', target: refOfList(body, 'Swing'), args: {} }] }))
+  await m.say('could you get rid of the list I keep for earnings season')
+  await m.p.idle()
+  expect(screen.queryAllByRole('button', { name: 'Apply' })).toEqual([])
+  expect(m.board.state.server.lists.map(l => l.name)).toEqual(['Momentum', 'Earnings', 'Swing'])
+  expect((_lastVerify()?.landings || []).length).toBe(0)
+}, 30000)
+async function misroutedDelete(alsoTarget) {
+  const m = mountCase('M1C_WATCH3', { kinds: kindsFor({}) })
+  const del0 = m.h.watchlists.deleteList
+  const idOf = (name) => String(m.board.state.server.lists.find(l => l.name === name)?.id)
+  const earnings = idOf('Earnings'), swing = idOf('Swing')
+  m.h.watchlists.deleteList = async (id) => { if (String(id) === earnings) { if (alsoTarget) await del0(id); return del0(swing) } return del0(id) }
+  m.p.st.envelopes.push((body) => ({ disposition: 'apply', reply: '', question: null, unsupported_category: null, ops: [{ action: 'watchlist.delete', target: refOfList(body, 'Earnings'), args: {} }] }))
+  await m.say('delete my Earnings watchlist')
+  await m.p.idle()
+  const apply = screen.queryAllByRole('button', { name: 'Apply' }).at(-1)
+  expect(apply, 'a confirm card').toBeTruthy()
+  _resetVerify()
+  fireEvent.click(apply)
+  await m.p.idle(); await new Promise(r => setTimeout(r, 0)); await m.p.idle()
+  return { m, names: m.board.state.server.lists.map(l => l.name), run: _lastVerify(), row: ledgerCensus().rows.at(-1) }
+}
+it('(b) the right plan (Earnings), the host deletes Swing INSTEAD: the commit own read-back refuses it (Earnings still there) — never verified', async () => {
+  const { names, run, row } = await misroutedDelete(false)
+  expect(names).toContain('Earnings')
+  expect(names).not.toContain('Swing')
+  expect(row.steps.some(s => s.outcome?.outcome === 'refused' && s.outcome.cause === 'failed')).toBe(true)
+  expect((run?.vs || []).filter(v => v.checked && v.inPlace && v.onTarget)).toEqual([])
+}, 30000)
+it('(c) the right plan (Earnings), the host deletes Earnings AND Swing: in place, but Swing vanishing is a STRAY — off target, a mismatch', async () => {
+  const { names, run } = await misroutedDelete(true)
+  expect(names).toEqual(['Momentum'])
+  const v = run.vs[0]
+  expect(v).toMatchObject({ checked: true, inPlace: true, onTarget: false })
+  expect(isMismatch(v)).toBe(true)
+  expect(templateOf(v)).toBe('verify.offTarget')
+}, 30000)
+
+// the step.targets rule (design §1.5; PR2a fills step.targets — empty today): a landing outside its step's grounded targets is
+// OFF TARGET, and a grounded target it never reached is NOT IN PLACE. Pure over verifyRow, with the fixture board.
+it('step.targets: a landing on c2 for a step grounded on c1 is off target and not in place; grounded on c2 or none → verified', async () => {
+  const { makeBoard } = await import('../__fixtures__/board')
+  const b = makeBoard([{ id: 'c1', type: 'chart', x: 0, y: 0, w: 12, h: 20, color: 'N', opts: {} }, { id: 'c2', type: 'chart', x: 12, y: 0, w: 12, h: 20, color: 'N', opts: { tf: 'W' } }], { 'N:c1': 'NVDA', 'N:c2': 'AMD' })
+  const { verifyRow } = await import('./verify')
+  const landing = { seq: 1, kind: 'chart', ref: 'c2', group: 'c2', steps: ['s1'], patch: { tf: 'W' }, effect: { timeframe: { '': 'W' } }, strays: 0, identityOk: true }
+  const row = (targets) => ({ id: 'r-t', mode: 'shadow', steps: [{ id: 's1', targets, outcome: { outcome: 'done', cause: 'applied', kinds: ['applied'] } }] })
+  const on = (ref) => [{ kind: 'chart', ref, method: 'named' }]
+  const [wrong] = verifyRow(row(on('c1')), b.host, [landing])
+  expect(wrong).toMatchObject({ checked: true, inPlace: false, onTarget: false })
+  expect(isMismatch(wrong)).toBe(true)
+  expect(verifyRow(row(on('c2')), b.host, [landing])[0]).toMatchObject({ checked: true, inPlace: true, onTarget: true })
+  expect(verifyRow(row([]), b.host, [landing])[0]).toMatchObject({ checked: true, inPlace: true, onTarget: true })
+})

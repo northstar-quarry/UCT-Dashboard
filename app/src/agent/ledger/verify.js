@@ -131,7 +131,10 @@ function hooksFor(row, self) {
         // a stray write: another target of this kind (not in the plan) changed an aspect this commit changed
         for (const [r, pre] of b.plan?.pre?.[kn] || []) {
           if (r === ref || b.plan.strayed.has(r)) continue
-          const cur = safe(() => reader.aspects(kind.read(host, r)), null)
+          const curSnap = safe(() => kind.read(host, r), null)
+          // a target NOT in the plan that VANISHED during this commit (a misrouted delete) is a stray, whatever the effect
+          if (!curSnap && pre.snap) { strays += 1; b.plan.strayed.add(r); continue }
+          const cur = safe(() => reader.aspects(curSnap), null)
           if (!cur || !pre.aspects) continue
           const moved = Object.keys(effect).some(a => json(cur[a]) !== json(pre.aspects[a]) && !safe(() => reader.shares(item.before || now, pre.snap, a), false))
           if (moved) { strays += 1; b.plan.strayed.add(r) }
@@ -177,9 +180,22 @@ function judge(l, host) {
   return { checked: true, inPlace: hasEffect ? (!!now && broken.length === 0) : landed, onTarget: l.identityOk && (now ? identity : true) && l.strays === 0, broken }
 }
 
+// (design §1.5 onTarget: the landing's ref ∈ refs(step.targets)) — which landing kinds a TargetRef kind names. A step that
+// carries targets (PR2a grounds them; empty today, so nothing changes until it does) is judged against THEM: a landing outside
+// them is off target, and an intended target its step never landed on is not in place. Kinds not mapped here are not judged
+// by targets (a drawing is keyed by symbol, its target by chart).
+export const TARGET_KINDS_OF = Object.freeze({ chart: Object.freeze(['chart', 'indicatorEdits']), list: Object.freeze(['watchlist']) })
+function targetRefsOf(step, landingKind) {
+  const out = new Set()
+  for (const t of step?.targets || []) if (t?.ref != null && (TARGET_KINDS_OF[t.kind] || []).includes(landingKind)) out.add(String(t.ref))
+  return out
+}
+
 /** The verifications of one row's steps (pure over the row as peekRow exports it, the buffered landings and the host). */
 export function verifyRow(row, host, landings) {
   const ids = new Set((row?.steps || []).map(s => s.id))
+  const stepById = new Map((row?.steps || []).map(s => [s.id, s]))
+  const hitTargets = new Map()          // step → the intended target refs its landings reached
   const only = row?.steps?.length === 1 ? row.steps[0].id : null
   const per = new Map()
   const judged = landings.map(l => ({ l, j: judge(l, host), steps: l.steps.filter(s => ids.has(s)).length ? l.steps.filter(s => ids.has(s)) : (only ? [only] : []) }))
@@ -205,6 +221,12 @@ export function verifyRow(row, host, landings) {
     for (const s of steps) {
       const v = per.get(s) || { step: s, checked: false, inPlace: true, onTarget: true, n: 0 }
       v.n += 1
+      const want = targetRefsOf(stepById.get(s), l.kind)
+      if (want.size) {
+        const hit = want.has(String(l.group)) || want.has(String(l.ref))
+        if (hit) { const h = hitTargets.get(s) || new Set(); h.add(want.has(String(l.group)) ? String(l.group) : String(l.ref)); hitTargets.set(s, h) }
+        else if (j.checked) { v.onTarget = false; v.offTargets = true }
+      }
       if (j.checked) {
         v.checked = true
         if (supersededBy) v.supersededBy = supersededBy
@@ -214,6 +236,15 @@ export function verifyRow(row, host, landings) {
       per.set(s, v)
     }
   })
+  // an intended target (of a mapped kind its landings had) that none of its landings reached: the effect is not where it was asked
+  for (const [sid, v] of per) {
+    if (!v.checked) continue
+    const st = stepById.get(sid)
+    const kinds = new Set(judged.filter(x => x.steps.includes(sid)).map(x => x.l.kind))
+    const want = new Set([...kinds].flatMap(k => [...targetRefsOf(st, k)]))
+    const hit = hitTargets.get(sid) || new Set()
+    if ([...want].some(r => !hit.has(r))) v.inPlace = false
+  }
   const out = []
   for (const step of row?.steps || []) {
     // only a step the row CLAIMS as done is verified: a refused / failed one (a plan that compensated what it had landed)
