@@ -20039,6 +20039,41 @@
     "EVOX",
     "WEC"
    ]
+  },
+  {
+   "id": "cloud/46307547142-1/ACT-reopen-m1",
+   "at": "2026-11-29T20:37:46+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GRNT",
+    "SAFE",
+    "BDX",
+    "ATO",
+    "ORC",
+    "BLND",
+    "HTZ",
+    "RIO",
+    "CIB",
+    "SIFY",
+    "SJW",
+    "LMB",
+    "INMD"
+   ],
+   "reused": [
+    "GRNT",
+    "SAFE",
+    "BDX",
+    "ATO",
+    "ORC",
+    "BLND",
+    "HTZ",
+    "RIO",
+    "CIB",
+    "SIFY",
+    "SJW",
+    "LMB",
+    "INMD"
+   ]
   }
  ]
 }
