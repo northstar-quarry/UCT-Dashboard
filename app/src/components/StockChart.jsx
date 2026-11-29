@@ -35,7 +35,7 @@ function applyRenderWindow(chart, rw) {
 import { createChart, createSeriesMarkers, CandlestickSeries, BarSeries, HistogramSeries, LineSeries, AreaSeries, BaselineSeries, ColorType, LineType, LineStyle } from 'lightweight-charts'
 import usePreferences from '../hooks/usePreferences'
 // every preference key StockChart's render reads (prefs.<key>): a key read and not listed renders as its default
-export const STOCKCHART_PREF_KEYS = ['chart_settings', 'default_chart_tf', 'theme']
+export const STOCKCHART_PREF_KEYS = ['chart_settings', 'theme']
 import {
   mergeChartSettings, mergeSettingsOverride,
   // The fixture tombstone: a moving average / volume pane the member REMOVED.
