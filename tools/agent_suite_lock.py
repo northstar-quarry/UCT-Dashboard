@@ -8,6 +8,22 @@ Why: several Claude sessions share one PC and one node_modules. Three concurrent
 
 Slots are files in C:\\UCT\\.agent-suite-locks (UCT_AGENT_SUITE_LOCK_DIR overrides), created atomically.
 A slot whose process is gone, or older than STALE_S, is reclaimed. Stdlib only.
+
+SHARDED + QUICK MODES (2026-11-28, owner: remove the single-run bottleneck without weakening coverage):
+
+  python tools/agent_suite_lock.py shard-run --who <you> [--shards 3] [--slots auto|1|2] [--paths ...]
+      FULL coverage. The same `vitest list $AGENT_VITEST_PATHS` file set, cut by CI's time-balanced partition
+      (tools/agent_vitest_shards.py) into <= 3 concurrent vitest processes, then reconciled (every file exactly once,
+      TOTALS = sum of the shards; any mismatch fails). Holds ordinary slot files, so older copies of this tool see it.
+      `--slots auto` takes a second slot only if one is free at that moment and free RAM allows it (each slot = the
+      forks one plain run uses), so an idle box finishes faster and a busy one is never oversubscribed.
+      Counts as the full run before T2 / merge only when it prints `RECONCILE=OK COVERAGE=FULL RESULT=PASS`.
+  python tools/agent_suite_lock.py quick --who <you> [--since origin/master]
+      INNER LOOP ONLY: the Agent test files that depend on the files changed since <since>. Prints
+      `MODE=related-only COVERAGE=PARTIAL`. NEVER a substitute for the full run required before T2 or merge.
+
+`run` is unchanged (same arguments, same one-slot behaviour). Every `run` / `shard-run` now appends a line to
+<LOCK_DIR>/history.jsonl (who, mode, queued/started/ended, rc), so queue waits are measurable.
 """
 from __future__ import annotations
 
@@ -64,25 +80,69 @@ def _reclaim() -> None:
                 pass
 
 
-def acquire(who: str) -> Path:
+def try_acquire(who: str, **extra) -> Path | None:
+    """One free slot, or None right now (never waits)."""
+    LOCK_DIR.mkdir(parents=True, exist_ok=True)
+    _reclaim()
+    for i in range(SLOTS):
+        p = LOCK_DIR / f"slot-{i}.json"
+        try:
+            fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            continue
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"who": who, "pid": os.getpid(), "at": time.time(), "cwd": os.getcwd(), **extra}, f)
+        return p
+    return None
+
+
+def _tickets() -> list:
+    """Live waiting tickets, oldest first (a ticket whose process is gone is removed)."""
+    out = []
+    for t in LOCK_DIR.glob("ticket-*.json"):
+        d = _read(t)
+        if not d or not _alive(int(d.get("pid", 0))) or time.time() - float(d.get("at", 0)) > STALE_S:
+            try:
+                t.unlink()
+            except OSError:
+                pass
+            continue
+        out.append(t)
+    return sorted(out, key=lambda t: t.name)
+
+
+def acquire(who: str, **extra) -> Path:
+    """Wait for a slot, FIRST COME FIRST SERVED among copies of this tool that take tickets.
+
+    WHY (2026-11-28): with plain 15 s polling, a worker that releases and re-runs grabs the slot it just freed before
+    a waiter's next poll; measured that evening, a full run queued 20+ min while one holder re-acquired three times.
+    A waiter writes ticket-<ns>-<pid>.json and may take a slot only while fewer live tickets are older than its own
+    than there are free slots. Older copies of this tool write no ticket and can still jump the queue; they see the
+    same slot files, so the slot ceiling itself never changes."""
     LOCK_DIR.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
-    while True:
-        _reclaim()
-        for i in range(SLOTS):
-            p = LOCK_DIR / f"slot-{i}.json"
-            try:
-                fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            except FileExistsError:
-                continue
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump({"who": who, "pid": os.getpid(), "at": time.time(), "cwd": os.getcwd()}, f)
-            return p
-        if time.time() - t0 > TIMEOUT_S:
-            raise SystemExit("timed out waiting for an Agent suite slot")
-        holders = ", ".join(_read(p).get("who", "?") for p in LOCK_DIR.glob("slot-*.json"))
-        print(f"[suite-lock] all {SLOTS} slots busy ({holders}); waiting {WAIT_S}s", flush=True)
-        time.sleep(WAIT_S)
+    ticket = LOCK_DIR / f"ticket-{time.time_ns():020d}-{os.getpid()}.json"
+    ticket.write_text(json.dumps({"who": who, "pid": os.getpid(), "at": time.time()}), encoding="utf-8")
+    try:
+        while True:
+            _reclaim()
+            free = SLOTS - len(list(LOCK_DIR.glob("slot-*.json")))
+            ahead = [t for t in _tickets() if t.name < ticket.name]
+            if len(ahead) < free:
+                p = try_acquire(who, **extra)
+                if p is not None:
+                    return p
+            if time.time() - t0 > TIMEOUT_S:
+                raise SystemExit("timed out waiting for an Agent suite slot")
+            holders = ", ".join(_read(p).get("who", "?") for p in LOCK_DIR.glob("slot-*.json"))
+            print(f"[suite-lock] all {SLOTS} slots busy ({holders}); {len(ahead)} ahead in queue; waiting {WAIT_S}s",
+                  flush=True)
+            time.sleep(WAIT_S if len(ahead) or free <= 0 else 2)
+    finally:
+        try:
+            ticket.unlink()
+        except OSError:
+            pass
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -92,13 +152,28 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--who", required=True)
     r.add_argument("command", nargs=argparse.REMAINDER)
     sub.add_parser("status")
+    sr = sub.add_parser("shard-run", help="FULL coverage: the Agent vitest set in <= 3 reconciled shards")
+    sr.add_argument("--who", required=True)
+    sr.add_argument("--shards", type=int, default=3)
+    sr.add_argument("--slots", choices=["auto", "1", "2"], default="auto")
+    sr.add_argument("--paths", nargs="+", default=None, help="vitest path filters (default: agent-ci.yml AGENT_VITEST_PATHS)")
+    sr.add_argument("--compare", default=None, help="an unsharded vitest JSON report of the same tree: per-file counts must match")
+    sr.add_argument("--workdir", default=None)
+    q = sub.add_parser("quick", help="INNER LOOP ONLY: Agent tests related to changed files (not full coverage)")
+    q.add_argument("--who", required=True)
+    q.add_argument("--since", default="origin/master")
+    q.add_argument("--paths", nargs="+", default=None)
     a = ap.parse_args(argv)
     if a.cmd == "status":
         LOCK_DIR.mkdir(parents=True, exist_ok=True)
         _reclaim()
         held = [_read(p) for p in sorted(LOCK_DIR.glob("slot-*.json"))]
-        print(f"{len(held)}/{SLOTS} slots in use" + "".join(f"\n  {d.get('who')} pid={d.get('pid')} since {time.strftime('%H:%M:%S', time.localtime(d.get('at', 0)))}" for d in held))
+        print(f"{len(held)}/{SLOTS} slots in use" + "".join(f"\n  {d.get('who')} pid={d.get('pid')} since {time.strftime('%H:%M:%S', time.localtime(d.get('at', 0)))}" + (f" mode={d['mode']}" if d.get("mode") else "") for d in held))
         return 0
+    if a.cmd == "shard-run":
+        return _shard_run(a)
+    if a.cmd == "quick":
+        return _quick(a)
     cmd = a.command[1:] if a.command[:1] == ["--"] else a.command
     if not cmd:
         ap.error("run needs a command after --")
@@ -106,14 +181,76 @@ def main(argv: list[str] | None = None) -> int:
     # .cmd/.bat through cmd /c (arguments stay a list, no shell string is built)
     exe = shutil.which(cmd[0]) or cmd[0]
     cmd = (["cmd", "/c", exe] if os.name == "nt" and exe.lower().endswith((".cmd", ".bat")) else [exe]) + cmd[1:]
+    queued = time.time()
     slot = acquire(a.who)
+    started, rc = time.time(), None
     try:
-        return subprocess.call(cmd)
+        rc = subprocess.call(cmd)
+        return rc
     finally:
         try:
             slot.unlink()
         except OSError:
             pass
+        _history(a.who, "run", queued, started, rc, slots=1)
+
+
+def _history(who: str, mode: str, queued: float, started: float, rc, **extra) -> None:
+    """Append one line to <LOCK_DIR>/history.jsonl; never fails the run."""
+    try:
+        with open(LOCK_DIR / "history.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"who": who, "mode": mode, "queued": round(queued, 1), "started": round(started, 1),
+                                "ended": round(time.time(), 1), "wait_s": round(started - queued, 1), "rc": rc,
+                                "cwd": os.getcwd(), **extra}) + "\n")
+    except OSError:
+        pass
+
+
+def _release(slots) -> None:
+    for p in slots:
+        try:
+            p.unlink()
+        except OSError:
+            pass
+
+
+def _shard_run(a) -> int:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import agent_suite_shards as sh
+    queued = time.time()
+    want_mem = lambda forks: forks * sh.PER_FORK_GB + sh.RESERVE_GB  # noqa: E731
+    slots = [acquire(a.who, mode="shard-run")]
+    # memory guard (admission): one slot's worth of forks must fit above the reserve, or wait for it
+    while sh.free_gb() < want_mem(sh.RUN_FORKS):
+        if time.time() - queued > TIMEOUT_S:
+            _release(slots)
+            raise SystemExit("timed out waiting for free memory")
+        print(f"[suite-lock] holding a slot; free RAM {sh.free_gb():.1f} GB < {want_mem(sh.RUN_FORKS):.1f} GB needed; "
+              f"waiting {WAIT_S}s", flush=True)
+        time.sleep(WAIT_S)
+    if a.slots in ("auto", "2") and sh.free_gb() >= want_mem(2 * sh.RUN_FORKS):
+        extra = try_acquire(a.who, mode="shard-run")
+        if extra is None and a.slots == "2":
+            print("[suite-lock] --slots 2: second slot busy; running on one", flush=True)
+        if extra is not None:
+            slots.append(extra)
+    started, rc = time.time(), None
+    print(f"[suite-lock] shard-run holds {len(slots)}/{SLOTS} slots (queued {started - queued:.0f}s); "
+          f"forks={len(slots) * sh.RUN_FORKS} free RAM {sh.free_gb():.1f} GB", flush=True)
+    try:
+        rc = sh.shard_run(a.who, a.shards, len(slots) * sh.RUN_FORKS, paths=a.paths, workdir=a.workdir,
+                          compare=a.compare)
+        return rc
+    finally:
+        _release(slots)
+        _history(a.who, "shard-run", queued, started, rc, slots=len(slots), shards=a.shards)
+
+
+def _quick(a) -> int:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import agent_suite_shards as sh
+    return sh.quick(a.who, a.since, paths=a.paths, acquire_slot=lambda: acquire(a.who, mode="quick"),
+                    release=lambda p: _release([p]))
 
 
 if __name__ == "__main__":

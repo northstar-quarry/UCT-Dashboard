@@ -1,0 +1,409 @@
+"""Local sharded Agent vitest runs with a coverage reconciliation, plus a related-files inner loop.
+
+Entry points live in tools/agent_suite_lock.py (`shard-run`, `quick`); this module holds the logic.
+
+    # FULL coverage, sharded (counts for T2 / merge only if it prints COVERAGE=FULL and RESULT=PASS):
+    python tools/agent_suite_lock.py shard-run --who <you>
+    # inner loop only (NEVER a substitute for the full run before T2 or merge):
+    python tools/agent_suite_lock.py quick --who <you> [--since origin/master]
+
+WHY (2026-11-28, owner): one full `vitest run $AGENT_VITEST_PATHS` holds a suite-lock slot for the whole run and
+every other worker queues behind it. A sharded run cuts the SAME file set into N <= 3 parts with the same
+time-balanced partition CI uses (tools/agent_vitest_shards.assign over tools/agent_vitest_shard_timings.json),
+runs each part in its own vitest process, and then PROVES coverage instead of assuming it:
+
+  * expected = `vitest list <paths> --filesOnly` of this tree (the list the CI union rail uses);
+  * the plan is a partition of expected (union equal, no file twice);
+  * each shard's vitest JSON report lists exactly the files that shard was given;
+  * the union of the reports equals expected, and no file appears in two reports;
+  * each report's numTotalTests equals the sum of its files' test results, and the printed TOTALS line is the sum
+    of the shards' counts;
+  * every shard exited 0 with numFailedTests == 0 and numFailedTestSuites == 0.
+
+Any mismatch prints RECONCILE=FAIL and exits non-zero. Nothing is filtered, sampled or skipped: the only knobs are
+how many processes (`--shards`) and how many forks each one gets (`--maxWorkers`), which change scheduling, not the
+set of tests or their timeouts. Each shard gets its own vite cacheDir (a generated wrapper config that imports
+app/vite.config.js unchanged) and its own TEMP/TMP/TMPDIR, so concurrent shards never write the same cache file.
+
+Memory: each shard process runs in a Windows job object, so the reported peak is the whole process tree's peak
+committed memory (forks included), not an estimate. Admission is guarded by free physical memory.
+"""
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+APP = REPO / "app"
+sys.path.insert(0, str(REPO / "tools"))
+import agent_vitest_shards as avs  # noqa: E402  (the CI partition, reused verbatim)
+
+MAX_SHARDS = 3
+#: forks one legacy full run uses: app/vite.config.js maxWorkers '50%' of the logical CPUs.
+RUN_FORKS = max(1, (os.cpu_count() or 2) // 2)
+#: free-RAM floor (GB) kept for the other sessions on the box, and the admission estimate per fork (GB).
+RESERVE_GB = float(os.environ.get("UCT_AGENT_SHARD_RESERVE_GB") or 8)
+PER_FORK_GB = float(os.environ.get("UCT_AGENT_SHARD_PER_FORK_GB") or 1.5)
+CMDLINE_MAX = 30000  # CreateProcess caps a command line at 32767 chars
+
+
+def _say(msg: str) -> None:
+    print(msg, flush=True)  # flushed: callers pipe this through tail/grep while shards run
+
+
+# --------------------------------------------------------------------------- the file set
+def agent_paths() -> list:
+    """AGENT_VITEST_PATHS from .github/workflows/agent-ci.yml: the one list the CI shards and union rail use."""
+    text = (REPO / ".github" / "workflows" / "agent-ci.yml").read_text(encoding="utf-8")
+    m = re.search(r"^\s+AGENT_VITEST_PATHS:\s*(.+)$", text, re.M)
+    if not m:
+        raise SystemExit("AGENT_VITEST_PATHS not found in agent-ci.yml")
+    return m.group(1).split()
+
+
+def vitest_cmd() -> list:
+    return ["node", str(APP / "node_modules" / "vitest" / "vitest.mjs")]
+
+
+def list_files(paths: list) -> list:
+    out = subprocess.run(vitest_cmd() + ["list", *paths, "--filesOnly"], cwd=APP, capture_output=True,
+                         text=True, encoding="utf-8", errors="replace")
+    if out.returncode != 0:
+        raise SystemExit("vitest list failed:\n" + out.stdout[-2000:] + out.stderr[-2000:])
+    return avs.read_files_list(out.stdout)
+
+
+def plan_shards(files: list, n: int) -> list:
+    timings, _errors = avs.read_timings_with_fallback(REPO / avs.TIMINGS_FILE)
+    return avs.assign(files, timings, n)
+
+
+def split_forks(total: int, n: int) -> list:
+    base, extra = divmod(max(total, n), n)
+    return [base + (1 if i < extra else 0) for i in range(n)]
+
+
+# --------------------------------------------------------------------------- Windows memory accounting
+class _MemStat(ctypes.Structure):
+    _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong)] + \
+               [(n, ctypes.c_ulonglong) for n in ("total", "avail", "tpf", "apf", "tv", "av", "aev")]
+
+
+def free_gb() -> float:
+    if os.name != "nt":
+        try:
+            for line in open("/proc/meminfo"):
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) / 2**20
+        except OSError:
+            pass
+        return float("inf")
+    m = _MemStat()
+    m.dwLength = ctypes.sizeof(_MemStat)
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+    return m.avail / 2**30
+
+
+class _Job:
+    """A Windows job object around one shard's process tree; peak() = the tree's peak committed bytes."""
+
+    def __init__(self):
+        self.h = None
+        if os.name == "nt":
+            k = ctypes.windll.kernel32
+            k.CreateJobObjectW.restype = ctypes.c_void_p
+            self.h = k.CreateJobObjectW(None, None)
+
+    def add(self, pid: int) -> bool:
+        if not self.h:
+            return False
+        k = ctypes.windll.kernel32
+        k.OpenProcess.restype = ctypes.c_void_p
+        ph = k.OpenProcess(0x0101, False, pid)  # PROCESS_SET_QUOTA | PROCESS_TERMINATE
+        ok = bool(ph) and bool(k.AssignProcessToJobObject(ctypes.c_void_p(self.h), ctypes.c_void_p(ph)))
+        if ph:
+            k.CloseHandle(ctypes.c_void_p(ph))
+        return ok
+
+    def peak_gb(self):
+        if not self.h:
+            return None
+        buf = (ctypes.c_ubyte * 144)()  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION (x64: 144 bytes)
+        if not ctypes.windll.kernel32.QueryInformationJobObject(ctypes.c_void_p(self.h), 9, buf, 144, None):
+            return None
+        return round(int.from_bytes(bytes(buf[136:144]), "little") / 2**30, 2)  # PeakJobMemoryUsed
+
+
+# --------------------------------------------------------------------------- running
+def _shard_env(d: pathlib.Path) -> dict:
+    env = dict(os.environ)
+    (d / "tmp").mkdir(parents=True, exist_ok=True)
+    for k in ("TEMP", "TMP", "TMPDIR"):
+        env[k] = str(d / "tmp")
+    return env
+
+
+def shard_config(d: pathlib.Path, cache_dir: pathlib.Path) -> pathlib.Path:
+    """A wrapper vitest config for one shard: app/vite.config.js unchanged, plus its own `cacheDir`.
+
+    vite.config.js is imported natively (app/package.json is "type": "module"), so its import.meta.url and its plugin
+    imports resolve exactly as in a plain run; only `root` (pinned to app/) and `cacheDir` are added."""
+    cfg = d / "vitest.shard.config.mjs"
+    cfg.write_text("import base from %s\nexport default { ...base, root: %s, cacheDir: %s }\n" % (
+        json.dumps((APP / "vite.config.js").as_uri()), json.dumps(APP.as_posix()), json.dumps(cache_dir.as_posix())),
+        encoding="utf-8")
+    return cfg
+
+
+def cache_root(who: str) -> pathlib.Path:
+    """Persistent per-(worktree, worker) cache root, so a shard keeps vitest's duration history between runs
+    without ever sharing a cache file with another concurrent process."""
+    import hashlib
+    key = hashlib.sha1(str(APP).lower().encode()).hexdigest()[:10]
+    return pathlib.Path(tempfile.gettempdir()) / "uct-agent-shards" / "cache" / f"{_safe(who)}-{key}"
+
+
+def _safe(s: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", s)
+
+
+def run_shards(shard_args: list, forks: list, workdir: pathlib.Path, caches: pathlib.Path, log=None) -> list:
+    """Run len(shard_args) vitest processes at once. Returns one result dict per shard."""
+    log = log or _say
+    results = [None] * len(shard_args)
+    procs = []
+    below_normal = 0x4000 if os.name == "nt" else 0
+    for i, args in enumerate(shard_args):
+        d = workdir / f"shard-{i + 1}"
+        d.mkdir(parents=True, exist_ok=True)
+        js = d / "report.json"
+        cfg = shard_config(d, caches / f"{len(shard_args)}x-shard-{i + 1}")
+        cmd = vitest_cmd() + ["run", *args, f"--config={cfg}", f"--maxWorkers={forks[i]}", "--reporter=dot",
+                              "--reporter=json", f"--outputFile.json={js}"]
+        if len(subprocess.list2cmdline(cmd)) > CMDLINE_MAX:
+            raise SystemExit(f"shard {i + 1}: command line too long; use more shards")
+        logf = open(d / "vitest.log", "w", encoding="utf-8", errors="replace")
+        job = _Job()
+        t0 = time.time()
+        p = subprocess.Popen(cmd, cwd=APP, env=_shard_env(d), stdout=logf, stderr=subprocess.STDOUT,
+                             creationflags=below_normal)
+        in_job = job.add(p.pid)
+        procs.append((i, p, job, t0, logf, js, in_job))
+        log(f"[shard-run] shard {i + 1}/{len(shard_args)} pid={p.pid} forks={forks[i]} log={d / 'vitest.log'}")
+    samples = [free_gb()]
+    done = threading.Event()
+
+    def sampler():
+        while not done.wait(5):
+            samples.append(free_gb())
+    threading.Thread(target=sampler, daemon=True).start()
+    def waiter(i, p, job, t0, logf, js, in_job):
+        rc = p.wait()  # each shard is waited on by its own thread, so its wall is its own
+        wall = time.time() - t0
+        logf.close()
+        results[i] = {"shard": i + 1, "rc": rc, "wall_s": round(wall, 1), "report": str(js),
+                      "peak_commit_gb": job.peak_gb() if in_job else None, "forks": forks[i]}
+        log(f"[shard-run] shard {i + 1} exit={rc} wall={wall:.0f}s peak_commit={results[i]['peak_commit_gb']}GB")
+    threads = [threading.Thread(target=waiter, args=t) for t in procs]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    done.set()
+    for r in results:
+        r["min_free_gb"] = round(min(samples), 2)
+    return results
+
+
+# --------------------------------------------------------------------------- reconciliation
+def _rel(name: str) -> str:
+    return avs.norm(name)
+
+
+def reconcile(expected: list, plan: list, reports: list) -> dict:
+    """Pure: expected file list, the shard plan, and each shard's parsed vitest JSON (None = missing).
+
+    Returns {"ok": bool, "errors": [...], "totals": {...}, "per_shard": [...], "files": {file: tests}}."""
+    errors = []
+    exp = set(expected)
+    planned = [f for b in plan for f in b]
+    if set(planned) != exp:
+        errors.append(f"plan union != expected: missing {sorted(exp - set(planned))[:5]} extra {sorted(set(planned) - exp)[:5]}")
+    if len(planned) != len(set(planned)):
+        errors.append("plan assigns a file to more than one shard")
+    where, per_file, per_shard = {}, {}, []
+    totals = {"files": 0, "tests": 0, "passed": 0, "failed": 0, "skipped": 0, "todo": 0, "failed_suites": 0}
+    for i, (assigned, rep) in enumerate(zip(plan, reports)):
+        if rep is None:
+            errors.append(f"shard {i + 1}: no JSON report")
+            per_shard.append(None)
+            continue
+        ran = [_rel(t["name"]) for t in rep.get("testResults", [])]
+        for f in ran:
+            where.setdefault(f, []).append(i + 1)
+        if sorted(ran) != sorted(assigned):
+            errors.append(f"shard {i + 1}: ran {len(ran)} files, assigned {len(assigned)}; "
+                          f"missing {sorted(set(assigned) - set(ran))[:5]} extra {sorted(set(ran) - set(assigned))[:5]}")
+        counted = 0
+        for t in rep.get("testResults", []):
+            n = len(t.get("assertionResults", []))
+            per_file[_rel(t["name"])] = n
+            counted += n
+        s = {"files": len(ran), "tests": rep.get("numTotalTests", 0), "passed": rep.get("numPassedTests", 0),
+             "failed": rep.get("numFailedTests", 0), "skipped": rep.get("numPendingTests", 0),
+             "todo": rep.get("numTodoTests", 0), "failed_suites": rep.get("numFailedTestSuites", 0)}
+        if counted != s["tests"]:
+            errors.append(f"shard {i + 1}: numTotalTests {s['tests']} != sum of per-file results {counted}")
+        if s["passed"] + s["failed"] + s["skipped"] + s["todo"] != s["tests"]:
+            errors.append(f"shard {i + 1}: passed+failed+skipped+todo != numTotalTests")
+        if s["failed"] or s["failed_suites"]:
+            errors.append(f"shard {i + 1}: {s['failed']} failed tests, {s['failed_suites']} failed files")
+        per_shard.append(s)
+        for k in totals:
+            totals[k] += s[k]
+    ran_all = set(where)
+    if ran_all != exp:
+        errors.append(f"union of reports != expected: missing {sorted(exp - ran_all)[:5]} extra {sorted(ran_all - exp)[:5]}")
+    dupes = sorted(f for f, s in where.items() if len(s) > 1)
+    if dupes:
+        errors.append(f"files run by more than one shard: {dupes[:5]}")
+    if totals["files"] != len(exp):
+        errors.append(f"TOTALS files {totals['files']} != expected {len(exp)}")
+    if sum(per_file.values()) != totals["tests"]:
+        errors.append("TOTALS tests != sum of per-file tests")
+    return {"ok": not errors, "errors": errors, "totals": totals, "per_shard": per_shard, "files": per_file}
+
+
+def compare_to(per_file: dict, other_report: dict) -> list:
+    """Per-file test counts of a sharded run vs an unsharded vitest JSON of the same tree: [] when identical."""
+    other = {_rel(t["name"]): len(t.get("assertionResults", [])) for t in other_report.get("testResults", [])}
+    diffs = [f"{f}: sharded {per_file.get(f)} vs single {other.get(f)}"
+             for f in sorted(set(per_file) | set(other)) if per_file.get(f) != other.get(f)]
+    return diffs
+
+
+def _load(p):
+    try:
+        return json.loads(pathlib.Path(p).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def shard_run(who: str, n: int, forks_total: int, paths=None, workdir=None, compare=None, log=None) -> int:
+    """The full-coverage sharded run. Caller holds the suite-lock slot(s). Returns the exit code."""
+    log = log or _say
+    if not 1 <= n <= MAX_SHARDS:
+        raise SystemExit(f"--shards must be 1..{MAX_SHARDS}")
+    floor = 1 if paths else 30  # the CI union rail's floor, for the default (full) set
+    paths = paths or agent_paths()
+    t0 = time.time()
+    expected = list_files(paths)
+    if len(expected) < floor:
+        log(f"RECONCILE=FAIL fewer than {floor} test files listed ({len(expected)})")
+        return 1
+    plan = plan_shards(expected, n)
+    # one shard runs the original paths (the file list would overflow the command line); N>1 run their file lists
+    shard_args = [paths] if n == 1 else plan
+    forks = split_forks(forks_total, n)
+    wd = pathlib.Path(workdir) if workdir else pathlib.Path(tempfile.gettempdir()) / "uct-agent-shards" / \
+        f"{_safe(who)}-{time.strftime('%Y%m%d-%H%M%S')}"
+    wd.mkdir(parents=True, exist_ok=True)
+    (wd / "expected.txt").write_text("\n".join(expected) + "\n", encoding="utf-8")
+    for i, b in enumerate(plan):
+        (wd / f"shard-{i + 1}.files").write_text("\n".join(b) + "\n", encoding="utf-8")
+    log(f"[shard-run] MODE=sharded-full shards={n} forks={forks} files={len(expected)} "
+        f"plan={[len(b) for b in plan]} workdir={wd}")
+    res = run_shards(shard_args, forks, wd, cache_root(who), log=log)
+    rec = reconcile(expected, plan, [_load(r["report"]) for r in res])
+    nonzero = [r["shard"] for r in res if r["rc"] != 0]
+    if nonzero:
+        rec["errors"].append(f"shards exited non-zero: {nonzero}")
+        rec["ok"] = False
+    if compare:
+        other = _load(compare)
+        diffs = ["cannot read --compare report"] if other is None else compare_to(rec["files"], other)
+        log(f"[shard-run] COMPARE vs {compare}: {'IDENTICAL per-file test counts' if not diffs else str(len(diffs)) + ' differences'}")
+        for d in diffs[:20]:
+            log("  " + d)
+        if diffs:
+            rec["errors"].append("per-file test counts differ from --compare")
+            rec["ok"] = False
+    wall = time.time() - t0
+    t = rec["totals"]
+    peaks = [r["peak_commit_gb"] for r in res if r["peak_commit_gb"] is not None]
+    for i, s in enumerate(rec["per_shard"]):
+        if s:
+            log(f"  shard {i + 1}: files={s['files']} tests={s['tests']} passed={s['passed']} failed={s['failed']} "
+                f"skipped={s['skipped']} todo={s['todo']} wall={res[i]['wall_s']}s peak_commit={res[i]['peak_commit_gb']}GB")
+    log(f"TOTALS files={t['files']}/{len(expected)} tests={t['tests']} passed={t['passed']} failed={t['failed']} "
+        f"skipped={t['skipped']} todo={t['todo']} failed_files={t['failed_suites']}")
+    for e in rec["errors"]:
+        log("  ERROR " + e)
+    full = rec["ok"] and floor == 30
+    log(f"RECONCILE={'OK' if rec['ok'] else 'FAIL'} "
+        f"COVERAGE={'FULL' if full else ('PATHS-ONLY (explicit --paths, not the full Agent set)' if rec['ok'] else 'UNPROVEN')} "
+        f"RESULT={'PASS' if rec['ok'] else 'FAIL'} wall={wall:.0f}s sum_peak_commit={round(sum(peaks), 2)}GB "
+        f"min_free={res[0]['min_free_gb']}GB")
+    (wd / "summary.json").write_text(json.dumps({"who": who, "shards": n, "forks": forks, "wall_s": round(wall, 1),
+                                                 "results": res, "reconcile": {k: v for k, v in rec.items() if k != "files"}},
+                                                indent=1), encoding="utf-8")
+    return 0 if rec["ok"] else 1
+
+
+#: a quick selection larger than this many files takes a suite-lock slot (it is no longer a "targeted" run)
+QUICK_UNLOCKED_MAX = 40
+QUICK_BANNER = ("MODE=related-only COVERAGE=PARTIAL - inner loop only; does NOT count as the full run required "
+                "before T2 or merge (run `shard-run`, or the full `run`, for that)")
+
+
+def merge_base(since: str) -> str:
+    r = subprocess.run(["git", "merge-base", since, "HEAD"], cwd=REPO, capture_output=True, text=True)
+    if r.returncode != 0 or not r.stdout.strip():
+        raise SystemExit(f"git merge-base {since} HEAD failed: {r.stderr.strip()}")
+    return r.stdout.strip()
+
+
+def quick(who: str, since: str, paths=None, acquire_slot=None, release=None, log=None) -> int:
+    """Inner loop: the Agent test files that import (directly or transitively) a file changed since the merge-base
+    with `since`, committed or not (vitest `--changed`, intersected with the Agent path filters). NOT full coverage.
+    A change to a force-rerun trigger (vite config, package.json, setup files) makes vitest select everything."""
+    log = log or _say
+    paths = paths or agent_paths()
+    base = merge_base(since)
+    log(f"[quick] {QUICK_BANNER}")
+    t0 = time.time()
+    lst = subprocess.run(vitest_cmd() + ["list", *paths, f"--changed={base}", "--filesOnly", "--passWithNoTests"],
+                         cwd=APP, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if lst.returncode != 0:
+        log(lst.stdout[-2000:] + lst.stderr[-2000:])
+        raise SystemExit("[quick] vitest list --changed failed")
+    sel = avs.read_files_list(lst.stdout)
+    t_sel = time.time() - t0
+    log(f"[quick] since={since} (merge-base {base[:10]}) selected {len(sel)} Agent test files in {t_sel:.0f}s")
+    if not sel:
+        log(f"[quick] nothing to run. {QUICK_BANNER}")
+        return 0
+    slot = None
+    forks = max(1, RUN_FORKS // 2)
+    if len(sel) > QUICK_UNLOCKED_MAX and acquire_slot is not None:
+        log(f"[quick] {len(sel)} files > {QUICK_UNLOCKED_MAX}: taking a suite-lock slot")
+        slot, forks = acquire_slot(), RUN_FORKS
+    try:
+        args = sel if len(" ".join(sel)) < CMDLINE_MAX - 2000 else [*paths, f"--changed={base}"]
+        t1 = time.time()
+        rc = subprocess.call(vitest_cmd() + ["run", *args, f"--maxWorkers={forks}", "--reporter=dot"], cwd=APP,
+                             creationflags=0x4000 if os.name == "nt" else 0)
+    finally:
+        if slot is not None and release is not None:
+            release(slot)
+    log(f"[quick] exit={rc} select={t_sel:.0f}s run={time.time() - t1:.0f}s total={time.time() - t0:.0f}s "
+        f"files={len(sel)}. {QUICK_BANNER}")
+    return rc
