@@ -56,7 +56,8 @@ import {
 } from './types'
 import { deriveStatus } from './status'
 import { clampToExtendedSession } from './extendedSession'
-import { historyReachesTail } from '../../utils/historyPrepend'
+import { historyReachesTail, prependOlder } from '../../utils/historyPrepend'
+import { _closeMismatch } from '../../utils/barsMerge'
 
 // ── source ranks (tie-break among equal revs) ────────────────────────────────
 const RANK = Object.freeze({ local: 0, tick: 1, push: 2, final: 3, rest: 4 })
@@ -674,6 +675,41 @@ function _formingOf(p, state) {
   return held && held.t === t && held.forming === f ? held : Object.freeze({ t, forming: f })
 }
 
+/** Does answer `p` name ANOTHER row series than `state` holds: another cache_key or adj_basis (`ckChanged`, `ckWhy`),
+ *  or a risen history_rev (`histRose`)? The ONE test applyRest resets on and `answerReplacesHistory` reads. */
+function _identityChange(state, p) {
+  const inCk = p.cache_key ?? null
+  const inHist = numOrNull(p.history_rev)
+  const inAdj = _stampOf(p)
+  const ckDiff = inCk != null && state.cacheKey != null && inCk !== state.cacheKey
+  const ckChanged = ckDiff || (inAdj != null && state.adjBasis != null && inAdj !== state.adjBasis)
+  return { ckChanged, ckWhy: ckDiff ? 'cache_key' : 'adj_basis', histRose: inHist != null && state.historyRev != null && inHist > state.historyRev }
+}
+
+/**
+ * ⭐ (2026-11-29, the history-replace rule) WOULD A FULL ANSWER REPLACE THIS ENTRY'S HISTORY WITH A SHALLOWER ONE? The
+ * answer's reason ('cache_key' | 'adj_basis' | 'history_rev') when it names another row series (applyRest then resets the
+ * entry: rows held under the old identity may be wrong under the new one) AND the entry holds rows older than the answer's
+ * oldest bar (the reset would make them vanish), else null. network.js holds such an answer while it fetches the new
+ * identity's deeper rows (bounded) and lands both in one task: the chart keeps its frame, then swaps to the whole depth.
+ * A refused answer (another series, a stale gen / history_rev) is null: it lands nowhere. Pure, O(log rows).
+ */
+export function answerReplacesHistory(state, p, action = null) {
+  if (!state || !p || !Array.isArray(p.bars) || !p.bars.length || !state.bars.length) return null
+  if (isForeign(state, p) || staleReason(state, p, action || {})) return null
+  const { ckChanged, ckWhy, histRose } = _identityChange(state, p)
+  if (!ckChanged && !histRose) return null
+  const oldest = answerOldestT(state, p)
+  return finite(oldest) && state.bars[0].t < oldest ? (ckChanged ? ckWhy : 'history_rev') : null
+}
+
+/** The oldest bar time of answer `p` on `state`'s timeframe (NaN when it carries none). */
+export function answerOldestT(state, p) {
+  let m = Infinity
+  for (const r of p?.bars || []) { const t = normT(r?.t ?? r?.time, state.tf); if (finite(t) && t < m) m = t }
+  return finite(m) ? m : NaN
+}
+
 function applyRest(state, action, ctx, kind) {
   const p = action.payload || {}
   if (isForeign(state, p) || staleReason(state, p, action)) return state
@@ -701,10 +737,7 @@ function applyRest(state, action, ctx, kind) {
 
   // Identity / history change. A different price basis (P4 adj_basis) is a different row
   // series exactly like a different cache_key: nothing held on the old one is kept.
-  const ckChanged = (inCk != null && state.cacheKey != null && inCk !== state.cacheKey) ||
-    (inAdj != null && state.adjBasis != null && inAdj !== state.adjBasis)
-  const ckWhy = inCk != null && state.cacheKey != null && inCk !== state.cacheKey ? 'cache_key' : 'adj_basis'
-  const histRose = inHist != null && state.historyRev != null && inHist > state.historyRev
+  const { ckChanged, ckWhy, histRose } = _identityChange(state, p)
   if ((ckChanged || histRose) && kind === 'delta') {
     // The held window is no longer the server's history. Keep showing it (no blank chart)
     // while a FULL read is fetched; refuse further deltas until it lands, and bump the
@@ -753,7 +786,13 @@ function applyRest(state, action, ctx, kind) {
       return applyRest(reset, action, ctx, kind)
     }
     if (inAdj != null && unproven.length && (verdict === 'same' || kind === 'full')) {
-      const keep = verdict === 'same'
+      // ⛔ (2026-11-29, sweep 46211526393, EVGN D -> 1m: 14,743 rows -> 267 -> back) 'unknown' IS NOT 'changed'. A lake
+      // copy that MEETS the answer (a row at its oldest bar whose close agrees: the lake window join's own seam rule,
+      // network _joinLakeWindow) but whose shared minutes differ non-uniformly (an illiquid name: live-aggregated vs the
+      // lake's rows) was discarded whole, the chart shrinking to the answer's window, and the very same rows came back
+      // through two scroll-back windows a few frames later. The identity did not change: the rows are MERGED (the answer
+      // owns every bucket it carries) and stamped. Rows that never reach the answer (a hole) or are rescaled still go.
+      const keep = verdict === 'same' || (kind === 'full' && verdict === 'unknown' && _meetsAnswer(unproven, rows))
       const bars = Object.freeze(state.bars.flatMap((b) => {
         if (b.src !== 'local' || trusted(b)) return [b]
         return keep ? [freezeBar({ ...b, ab: inAdj })] : []
@@ -916,6 +955,15 @@ function applyRest(state, action, ctx, kind) {
     awaitingClosed: null,   // ...and its own status says whether it is current (review of #2721)
     newestForming: _formingOf(p, state),
   }, ctx)
+}
+
+/** Do held rows MEET an answer: one of them at the answer's oldest bar, its close within 2% of the answer's (the lake
+ *  window join's seam rule, historyPrepend.prependOlder / barsMerge._closeMismatch)? */
+function _meetsAnswer(held, rows) {
+  if (!rows.length) return false
+  const first = rows[0]
+  const seam = _rowAtOf(held)(first.t)
+  return !!seam && !_closeMismatch(seam, first)
 }
 
 /** The fields of `state` without any seal: spans, claim and server provenance dropped. */
@@ -1394,6 +1442,18 @@ function applyScrollBack(state, action, ctx) {
   return finalize(state, { bars, restFrom, depthFloor: Math.max(state.depthFloor || 0, bars.length) }, ctx)
 }
 
+/** Join `deeper` ({ bars, lake } | { json }: a lake load or a server window, network._stageDeep) onto the entry a held
+ *  full answer just left, under the window joins' own seam rules (network _joinLakeWindow / _joinServerWindow): a lake
+ *  load must hold the entry's oldest bar, and a window whose seam close disagrees (prependOlder) is refused whole. */
+function _joinDeeper(state, deeper, ctx) {
+  const bars = deeper.json ? deeper.json.bars : deeper.bars
+  if (!Array.isArray(bars) || !bars.length || !state.bars.length) return state
+  const joinT = state.bars[0].t
+  if (!deeper.json && !bars.some((b) => b.t === joinT)) return state
+  if (prependOlder(state.bars, bars) === state.bars) return state
+  return applyScrollBack(state, { payload: deeper.json ? deeper.json : { bars } }, ctx)
+}
+
 /** Drop everything held for the key (the one exception to S2's monotonicity). */
 export function invalidate(state, reason, ctx = {}) {
   const fresh = initialState(state.key, ctx)
@@ -1445,7 +1505,12 @@ export function reduce(state, action, ctx = {}) {
     // The on-device store's copy: an unstamped local copy under the lake's join rules (applyLocal).
     case ACTION.DEVICE_HIT: return applyLocal(state, action, ctx, 'device')
     case ACTION.MEM_HIT: return applyLocal(state, action, ctx, 'mem')
-    case ACTION.REST_FULL: return _notLakeOnly(state, applyRest(state, action, ctx, 'full'))
+    case ACTION.REST_FULL: {
+      const out = _notLakeOnly(state, applyRest(state, action, ctx, 'full'))
+      // ⭐ (2026-11-29, the history-replace rule) the new identity's deeper rows the network fetched while it held this
+      // answer (network._stageDeep) join in the SAME reduce: one snapshot, so no reader ever sees the answer alone
+      return action.deeper && out !== state ? _joinDeeper(out, action.deeper, ctx) : out
+    }
     case ACTION.REST_DELTA: return _notLakeOnly(state, applyRest(state, action, ctx, 'delta'))
     case ACTION.REST_ERROR: return applyError(state, action, ctx)
     case ACTION.PUSH_BAR: return applyPush(state, action, ctx, false)
