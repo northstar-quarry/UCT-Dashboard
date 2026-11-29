@@ -14831,6 +14831,28 @@
     "FLXS",
     "ATPC"
    ]
+  },
+  {
+   "id": "cloud/46211526393-1/COV-tf-def",
+   "at": "2026-11-29T02:08:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "WSHP",
+    "HNVR",
+    "MIST",
+    "FURY"
+   ]
+  },
+  {
+   "id": "cloud/46211526393-1/COV-tf-nolist",
+   "at": "2026-11-29T02:08:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "QTTB",
+    "FABC",
+    "NTHI",
+    "EVGN"
+   ]
   }
  ]
 }
