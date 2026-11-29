@@ -17399,6 +17399,36 @@
     "ASAN",
     "LYFT"
    ]
+  },
+  {
+   "id": "cloud/46252928587-1/COV-def-dd-arrows",
+   "at": "2026-11-29T10:33:58+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ONMD",
+    "MGYR",
+    "PAVS",
+    "CMTV",
+    "BWEN",
+    "INMB",
+    "DLTH",
+    "UPC",
+    "AMOD",
+    "PECE",
+    "TRAW",
+    "MYX",
+    "FMBM"
+   ]
+  },
+  {
+   "id": "cloud/46252928587-1/COV-def-tabs",
+   "at": "2026-11-29T10:33:58+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SY",
+    "DCGO",
+    "INIO"
+   ]
   }
  ]
 }
