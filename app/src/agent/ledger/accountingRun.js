@@ -1,7 +1,7 @@
 // ── M1 PR3: THE ACCOUNTING HOOKS' LOGIC (what useAgent.js calls at its PR3 hook lines; one call per line) ─────────────────
 //
 // Built on PR1's extension points (C:/w/M1-HOOKS.md rev 2): registerAccounting({ canRun, accounting, remainder }), the
-// settled content-free peekRow(), assign(step, kind) with the reserved ACCOUNTING_KINDS, one seeded step per follow-up
+// settled content-free row the callbacks get (peekRow), assign(step, kind) with the reserved ACCOUNTING_KINDS, one seeded step per follow-up
 // (H12) and per not-done line (H23). Every function takes the turn's Ledger (L()) and does nothing when it is the NOOP
 // (mode off): nothing is assigned, nothing labelled, no item returned — with the flag off the panel is master, byte for byte.
 //
@@ -18,7 +18,7 @@
 // What a step is SAID with when it has no span (a follow-up, a not-done line, a dropped step) and UCT's own reason it was
 // not done are kept HERE, beside the row (by row id, in this browser's memory only) — never in the row: it stays text-free.
 
-import { registerAccounting, peekRow, ledgerFor, _wordsOf } from './ledger.js'
+import { registerAccounting, ledgerFor, _wordsOf } from './ledger.js'
 import { currentTurnId } from '../trace'
 import { canRun as canRunRow, accountingBlock } from './accounting.js'
 import { accountingView } from './accountingView.js'
@@ -36,9 +36,10 @@ function sideOf(id) {
   }
   return s
 }
-const ledgerNow = () => ledgerFor(currentTurnId())
-const openRow = () => { try { return peekRow() } catch { return null } }
-const rowIdNow = () => openRow()?.id ?? null
+// PR1 rev 6: rows are owned per useAgent instance — a helper called from useAgent is handed that instance's OWNER and works
+// through the owner's own ledger view (never the default slot, never another panel's row)
+const ledgerOf = (owner) => ledgerFor(currentTurnId(), owner || undefined)
+const rowIdOf = (owner) => { try { return ledgerOf(owner).rowId() ?? null } catch { return null } }
 /** Under `on` (the row's mode, decided once at open), PR3 acts: the block is said, a dependency stop skips its step. */
 const enforcingRow = (row) => !!row && row.mode === 'on'
 /** For the shadow report and tests: what this module knows about a row (never exported off the browser). */
@@ -46,15 +47,15 @@ export const accountingSide = (id) => SIDE.get(id) || null
 export const _clearAccountingSide = () => SIDE.clear()
 
 
-export function labelSteps(ids, labels) {
-  const id0 = ids ? rowIdNow() : null
+export function labelSteps(owner, ids, labels) {
+  const id0 = ids ? rowIdOf(owner) : null
   if (!id0) return
   const s = sideOf(id0)
   ;(Array.isArray(ids) ? ids : [ids]).forEach((id, i) => { const l = Array.isArray(labels) ? labels[i] : labels; if (id && l) s.labels.set(id, String(l)) })
 }
 /** UCT's own reason a step was not done (the sentence a loop's stop said, which the block replaces under `on`). */
-export function reasonStep(step, why) {
-  const id0 = step && why ? rowIdNow() : null
+export function reasonStep(owner, step, why) {
+  const id0 = step && why ? rowIdOf(owner) : null
   if (id0) sideOf(id0).reasons.set(step, String(why))
 }
 
@@ -83,35 +84,31 @@ function canRunNow(row, step) {
   if (!r || r.ok) return null
   const s = sideOf(row.id)
   if (!enforcingRow(row)) { s.shadow.push({ would: 'dependency-stop', step, dep: r.because?.dep ?? null }); return null }
-  ledgerNow().assign(step, 'dependency-stopped')
-  return r
+  return r                            // the hook line assigns refused/dependency (on its owner's row) and skips the step
 }
 
 /** A deferred step the pre-check dropped before anything ran ("I'll do the rest, but not this part: …") → its own refused
  *  step, said with UCT's own reason, entered so the `partial` record lands on it. → a token for droppedStepDone (which
  *  returns later records to the whole-message step — PR1 rev 4 keeps it beside seeded steps). */
-export function droppedStep(op, { label = null, reason = null } = {}) {
-  const before = openRow()
-  if (!before) return null
-  const L = ledgerNow()
+export function droppedStep(owner, op, { label = null, reason = null } = {}) {
+  const L = ledgerOf(owner)
+  const rid = rowIdOf(owner)
+  if (!rid) return null
   const at = L.current()
   const ids = L.seed([{ kind: 'write', span: null, spanSource: 'derived', actions: [op?.action].filter(Boolean) }]) || []
   const id = ids[0] || null
   if (!id) return null
-  const whole = (peekRow()?.steps || []).find(st => st.spanSource === 'whole')?.id || null
   L.assign(id, 'step-refused')
-  labelSteps(id, label)
-  reasonStep(id, reason)
-  sideOf(before.id).dropped = true
+  labelSteps(owner, id, label)
+  reasonStep(owner, id, reason)
+  sideOf(rid).dropped = true
   L.enter(id)
-  return { id, whole, at }
+  return { owner, id, at }
 }
-/** After the dropped step's record: the rest of the request is again what later records land on. */
+/** After the dropped step's record: later records land where they did before (PR1 rev 4: enter(null) is the whole step). */
 export function droppedStepDone(tok) {
-  if (!tok || !openRow()) return
-  const L = ledgerNow()
-  if (tok.whole) L.enter(tok.whole)
-  L.enter(tok.at ?? null)
+  if (!tok) return
+  ledgerOf(tok.owner).enter(tok.at ?? null)
 }
 
 // ── THE REMAINDER OF A MODEL PLAN WITH NO ITEMS (registered: H21 L().remainder(ctx)) ──
@@ -195,7 +192,7 @@ function accountingNow(row0) {
 }
 
 /** Under `on`, the accounting block replaces the loops' aggregate sentences; off and shadow, they are said as on master. */
-export const aggregateSaid = () => !enforcingRow(openRow())
+export const aggregateSaid = (owner) => { try { const L = ledgerOf(owner); return !(L.rowId() && L.mode === 'on') } catch { return true } }
 
 // ── registration with PR1's ledger (rev 2 extension points) ──
 registerAccounting({

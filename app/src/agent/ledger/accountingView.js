@@ -55,6 +55,9 @@ export function lineText(line, text, row, labels = null, reasons = null) {
     case 'refused-stopped': return `Not started: ${it} — I stopped at an earlier step.`
     case 'refused-cancelled': return `Not done: ${it} — you cancelled it.`
     case 'refused-taken-back': return `Taken back: ${it} — the request did not go through as a whole, so I undid it.`
+    // (PR1 rev 6: abandon() — the panel unmounted mid-request. No block is ever pushed for such a row (the panel that would
+    // show it is gone); the template exists so the shadow report and any later reader name it, never as done)
+    case 'refused-abandoned': return `Not finished: ${it} — the panel closed before it ran.`
     case 'refused-limit': return `Not done: ${it} — it was too big for one request.`
     case 'refused': return why ? `Not done: ${it} — ${why}.` : `Not done: ${it} — it didn’t go through (see above).`
     case 'unsupported': if (/^Not done:/.test(it)) return /[.!]$/.test(it) ? it : `${it}.`; return `Not done: ${it} — UCT Agent can’t do that.`

@@ -1281,7 +1281,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           // said AND recorded, before anything runs: a reload, or a failure later in this request, still shows what was dropped.
           // Awaited, so this row lands first (and a new chat's id is known); the member's words ride on the first row only.
           const text = `I'll do the rest, but not this part: ${[...new Set(dp.refusals.map(r => r.reason))].join(' ')}`
-          const drop = droppedStep(d, { label: partLabel([d], host), reason: [...new Set(dp.refusals.map(r => r.reason))].join(' ') })   // M1 PR3: its own step
+          const drop = droppedStep(ledgerOwner.current, d, { label: partLabel([d], host), reason: [...new Set(dp.refusals.map(r => r.reason))].join(' ') })   // M1 PR3: its own step
           push({ role: 'agent', text })
           try { await record({ member, outcome: text, outcomeData: { kind: 'partial', actions: [d?.action] }, telemetry: { path, refused: true, actions: [d?.action], voice } }) } catch { /* the words above still say it */ }
           droppedStepDone(drop)                                                                            // M1 PR3
@@ -1999,13 +1999,13 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
             : made.length
               ? `I made ${q(made)} (above), then stopped: ${q([here])} didn’t go through (see above), so it isn’t on your board${notStarted}. Say “undo” to take back ${q(made)}.`
               : `I stopped there: ${q([here])} didn’t go through (see above)${notStarted}. Nothing else was changed.`
-          if (aggregateSaid()) push({ role: 'agent', text })                                           // M1 PR3: the block says it under `on`
+          if (aggregateSaid(ledgerOwner.current)) push({ role: 'agent', text })                                           // M1 PR3: the block says it under `on`
           record({ member: null, outcome: text, outcomeData: { kind: 'split-stopped', step: i, of: parts.length }, telemetry: { path, refused: true, voice } })
           break
         }
         done += 1
       }
-      if (done === parts.length && groupFresh(idsBefore) > 1 && aggregateSaid()) push({ role: 'outcome', text: `Done in ${parts.length} steps (above) — say “undo” to take back the whole request.` })
+      if (done === parts.length && groupFresh(idsBefore) > 1 && aggregateSaid(ledgerOwner.current)) push({ role: 'outcome', text: `Done in ${parts.length} steps (above) — say “undo” to take back the whole request.` })
       return undefined
     }
     await runFollowUps(out)
@@ -2026,12 +2026,12 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       sameTarget: (a, b) => { const x = chartsWrittenOn(host, [a]); const y = chartsWrittenOn(host, [b]); return [...x].some(c => y.has(c)) || String(a?.target).replace(/^ixe:/, '') === String(b?.target).replace(/^ixe:/, '') },
     })
     const fuIds = L().seed(followUpSeeds(steps, { parent: fuOuter, dependsOn: fuDependsOn }))
-    labelSteps(fuIds, steps.map(x => partLabel([x], host)))                                            // M1 PR3: how each is said
+    labelSteps(ledgerOwner.current, fuIds, steps.map(x => partLabel([x], host)))                                            // M1 PR3: how each is said
     for (let si = 0; si < steps.length; si++) {
       L().enter(fuIds?.[si] ?? null)
       // M1 PR3 (H12, at the top of the step): a follow-up whose producer did not finish done never runs (said by the block)
       const fuDep = L().canRun(fuIds?.[si] ?? null)
-      if (fuDep?.ok === false) continue
+      if (fuDep?.ok === false) { L().assign(fuIds?.[si] ?? null, 'dependency-stopped'); continue }
       const { awaitDefinition, ...op } = steps[si]
       if (awaitDefinition && !(await definitionListed(awaitDefinition))) {
         const chart = (() => { try { return host.charts.read(String(op.target).replace(/^ixe:/, ''))?.label || 'that chart' } catch { return 'that chart' } })()
@@ -2086,7 +2086,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const left = steps.length - si - 1
       if (left > 0 && (kinds.includes('failed') || kinds.includes('applied-unsaved'))) {
         const text = followUpsStopped(left)
-        if (aggregateSaid()) push({ role: 'agent', text })                                               // M1 PR3: the block says it under `on`
+        if (aggregateSaid(ledgerOwner.current)) push({ role: 'agent', text })                                               // M1 PR3: the block says it under `on`
         record({ member: null, outcome: text, outcomeData: { kind: 'followups-stopped', step: si + 1, of: steps.length }, telemetry: { path: 'followup', refused: true, voice } })
         break
       }
@@ -2668,22 +2668,22 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     }
     const stop = (i, why) => {
       L().assign(stepIds?.[i] ?? null, 'step-refused')                                                  // M1 PR3: the step it stopped AT
-      reasonStep(stepIds?.[i] ?? null, why)
+      reasonStep(ledgerOwner.current, stepIds?.[i] ?? null, why)
       const rest = steps.slice(i).map(s => `“${s.text}”`)
       const text = done
         ? `Done ${done} of ${steps.length} steps, then stopped at ${rest[0]}: ${why}. Not done: ${rest.join(', ')}.`
         : `Stopped at ${rest[0]}: ${why}. ${rest.length > 1 ? `Nothing after it was started: ${rest.slice(1).join(', ')}.` : ''}`.trim()
-      if (aggregateSaid()) push({ role: 'agent', text })                                               // M1 PR3: the block says it under `on`
+      if (aggregateSaid(ledgerOwner.current)) push({ role: 'agent', text })                                               // M1 PR3: the block says it under `on`
       record({ member, outcome: text, outcomeData: { kind: 'compound-stopped', step: i, of: steps.length }, telemetry: { path: 'fast', refused: true, voice } })
     }
     let prevIds = null                        // the Undo entries the step before committed (null = no step yet)
     const stepIds = L().seed(compoundSeeds(steps, { whole }))
-    if (whole) labelSteps(stepIds, steps.map(s => (s.text ? `“${s.text}”` : null)))                    // M1 PR3: an NLM-1 reading's step is said by its own clause
+    if (whole) labelSteps(ledgerOwner.current, stepIds, steps.map(s => (s.text ? `“${s.text}”` : null)))                    // M1 PR3: an NLM-1 reading's step is said by its own clause
     for (let i = 0; i < steps.length; i++) {
       const step = steps[i]
       L().enter(stepIds?.[i] ?? null)
       const stepDep = L().canRun(stepIds?.[i] ?? null)                                                  // M1 PR3 (H14)
-      if (stepDep?.ok === false) continue
+      if (stepDep?.ok === false) { L().assign(stepIds?.[i] ?? null, 'dependency-stopped'); continue }
       // hotfix 2026-11-03: "change NVDA to weekly, then undo that" — the Undo of exactly what the step before committed,
       // through doUndo (its refusals and receipt); a first-step Undo is the ordinary Undo of the newest change
       if (step.kind === 'undo') {
@@ -2747,7 +2747,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       }
     }
     // one step ("put rsi underneath"): its own receipt says it all
-    if (steps.length > 1 && aggregateSaid()) push({ role: 'agent', text: `All ${steps.length} steps done.` })
+    if (steps.length > 1 && aggregateSaid(ledgerOwner.current)) push({ role: 'agent', text: `All ${steps.length} steps done.` })
     // ⭐ NLM-1 D2 (dark): every step of ONE request is ONE Undo group — "undo" takes the whole request back, newest first
     // (doUndo's group path: each entry's own exact Undo and checks). Off: each step keeps its own entry, as before.
     if (routingV2Active()) groupFresh(idsAtStart)
@@ -3957,7 +3957,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       questionSetAsideRef.current = false
       // W2 audit: a partly-possible request never reads as complete — what wasn't done is said last, in UCT's own words
       const notDoneIds = L().seed(notDoneSeeds(notDoneRef.current))
-      labelSteps(notDoneIds, notDoneRef.current)                                                       // M1 PR3: each said by its own sentence
+      labelSteps(ledgerOwner.current, notDoneIds, notDoneRef.current)                                                       // M1 PR3: each said by its own sentence
       L().enter(notDoneIds ?? null)
       for (const t of notDoneRef.current || []) push({ role: 'refusal', text: t })
       if (notDoneRef.current?.length) record({ member: null, outcome: notDoneRef.current.join(' '), outcomeData: { kind: 'not-done' }, telemetry: { path: 'model', voice } })

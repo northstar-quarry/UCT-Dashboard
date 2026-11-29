@@ -160,6 +160,7 @@ export function templateOf(step) {
     if (o.cause === 'member-cancelled') return 'refused-cancelled'
     if (o.cause === 'limit') return 'refused-limit'
     if (o.cause === 'taken-back') return 'refused-taken-back'
+    if (o.cause === 'abandoned') return 'refused-abandoned'
     return 'refused'
   }
   if (o.cause === 'data-unavailable') return 'unsupported-data'

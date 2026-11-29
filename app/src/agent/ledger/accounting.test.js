@@ -108,6 +108,16 @@ describe('the block and its words (S2, M1-D12)', () => {
   })
 })
 
+describe('the abandoned cause (PR1 rev 6: the panel unmounted mid-request)', () => {
+  it('is said as not finished, never done, and counted as not done', () => {
+    const t = 'make NVDA weekly and add RSI to AAPL'
+    const r = finalize(row([step('s1', span(t, 'make NVDA weekly'), ['applied']), step('s2', span(t, 'add RSI to AAPL'), null, { outcome: { outcome: 'refused', cause: 'abandoned', kinds: [] } })]))
+    const v = accountingView(accountingBlock(r, t), t, r)
+    expect(v.lines[1]).toBe('Not finished: “add RSI to AAPL” — the panel closed before it ran.')
+    expect(v.summary).toBe('1 of 2 steps done, 1 not done.')
+  })
+})
+
 describe('remainder — report-only, filler-free', () => {
   it('the joiners between clauses are never named', () => {
     const t = 'make NVDA weekly, and then add RSI to AAPL; please'
