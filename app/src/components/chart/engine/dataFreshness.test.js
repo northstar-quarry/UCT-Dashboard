@@ -19,7 +19,7 @@ import { describe, it, expect } from 'vitest'
 import { computeFor, columnErrors, externalReadNotices } from './nativeRegistry'
 import { withheldBarsReport } from './astColumns'
 import { storeTickerOf, OTHER_SYMBOL_REFUSAL as R, dataFreshnessRecordOf, resolveFormulaSymbols } from './otherSymbols'
-import { freshnessOf, fetchSecondaryBars, clearSecondaryBars } from './secondaryBars'
+import { publicationScheduleOf, fetchSecondaryBars, clearSecondaryBars } from './secondaryBars'
 import { DATA_LATE_CODE, DATA_FRESHNESS_CODE, SERIES_FRESHNESS, dataLateMask } from './ast/interpret'
 
 // The chart: every session 2026-11-16 .. 2026-12-04 (Thanksgiving, 11-26, is not one).
@@ -119,9 +119,9 @@ describe('the record is read, never guessed', () => {
     clearSecondaryBars()
   })
   it('the bars answer\'s block crosses to the entry as plain ISO days only', () => {
-    expect(freshnessOf({ freshness: { ...LATE, extra: 1 } })).toEqual(LATE)
-    expect(freshnessOf({ freshness: { ...LATE, lateFrom: 'soon' } }).lateFrom).toBe(null)
-    expect(freshnessOf({})).toBe(null)
+    expect(publicationScheduleOf({ freshness: { ...LATE, extra: 1 } })).toEqual(LATE)
+    expect(publicationScheduleOf({ freshness: { ...LATE, lateFrom: 'soon' } }).lateFrom).toBe(null)
+    expect(publicationScheduleOf({})).toBe(null)
   })
   it('⛔ a block whose late day cannot be read is no record: nothing is withheld on a guess', () => {
     expect(dataFreshnessRecordOf(TICKER, { freshness: { ...LATE, lateFrom: null } })).toBe(null)
