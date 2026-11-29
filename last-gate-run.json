@@ -1,10 +1,10 @@
 {
-  "master_sha": "3b60a798e0696360292f5bdc5336fabc61d60e49",
-  "gate_run_id": "46204643873",
-  "gate_conclusion": "success",
+  "master_sha": null,
+  "gate_run_id": "46206670563",
+  "gate_conclusion": "failure",
   "promoted": "no",
-  "production_head_after": "e5c65feb2aff4888061bf44002128342ddc152ed",
+  "production_head_after": null,
   "held_by_freeze": false,
-  "decision": "REFUSE_GATE",
-  "ts": "2026-11-29T00:21:17.299188Z"
+  "decision": null,
+  "ts": "2026-11-29T00:44:01.377967Z"
 }
