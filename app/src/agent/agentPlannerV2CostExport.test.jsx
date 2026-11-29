@@ -47,19 +47,23 @@ describe('planner v2 cost export — the corpus requests as the browser builds t
     const boards = {}
     const groupsSeen = new Map()
     for (const intent of PROD_INTENTS) {
-      for (const op of intent.model.ops) expect(names.has(op.action), `${intent.id}: ${op.action} in the v2 manifest`).toBe(true)
       const host = panelHost(intent.board)
+      // a board that IS another page (the TERMINAL board, gap audit N-A1) is that page's request: its own surface's manifest
+      const page = host.surface && host.surface !== 'charts' ? manifestFor({ ...CAP_CTX, surface: host.surface }) : null
+      const here = page || full
+      const hereNames = page ? new Set(page.map(c => c.name)) : names
+      for (const op of intent.model.ops) expect(hereNames.has(op.action), `${intent.id}: ${op.action} in the v2 manifest`).toBe(true)
       await refreshContext(50)
       const phrasings = phrasingsOf(intent).map(ph => {
         const opts = { enabled: true, pendingActions: [], recentActions: intent.recentActions || [], limit: MANIFEST_CONTRACT.limits.maxCapabilities,
           budget: MANIFEST_CONTRACT.routingThreshold, names: routingNames(host), correct: (t) => (correctTypos(t, lexiconFor(host)) || []).map(v => v.text) }
-        const r = routeManifest(full, ph.text, opts)
-        // the routing block's group catalog is the same for every request: stored once (`routing_groups`), `selected` per phrasing
-        if (r.routing?.groups) groupsSeen.set(JSON.stringify(r.routing.groups), r.routing.groups)
+        const r = routeManifest(here, ph.text, opts)
+        // the routing block's group catalog is the same for every /charts request: stored once (`routing_groups`), `selected` per phrasing
+        if (r.routing?.groups && !page) groupsSeen.set(JSON.stringify(r.routing.groups), r.routing.groups)
         return { text: ph.text, routed: r.manifest.map(c => c.name), routing: r.routing ? { ...r.routing, groups: null } : null }
       })
       if (!boards[intent.board]) boards[intent.board] = buildContext(host, { ...CAP_CTX, message: SCREENING_MESSAGE }).context
-      intents.push({ id: intent.id, board: intent.board, ops: intent.model.ops, phrasings })
+      intents.push({ id: intent.id, board: intent.board, ...(page ? { surface: host.surface } : {}), ops: intent.model.ops, phrasings })
     }
     expect(groupsSeen.size).toBeLessThanOrEqual(1)
     for (const b of Object.values(boards)) expect(b.screener[0].fields.length, 'the real catalog, never "loading"').toBeGreaterThan(4000)

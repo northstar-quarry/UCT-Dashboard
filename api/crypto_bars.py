@@ -37,6 +37,7 @@ build pages the whole history; after that a refresh reads only the newest days a
 them, and the whole history is read again once a week.
 """
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import datetime as _dt
 import json
@@ -102,7 +103,7 @@ _lock = threading.Lock()
 _held: Dict[str, dict] = {}           # pair -> {saved_at, full_at, series}
 _failed_at: Dict[str, float] = {}     # pair -> unix s of the newest refresh that got nothing
 _inflight: set = set()
-_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="crypto-bars")
+_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="crypto-bars", initializer=_cpu_pin.to_background)
 
 _quotes: Dict[str, dict] = {}         # pair -> the quote payload last read
 _quote_failed_at: Dict[str, float] = {}
@@ -579,7 +580,7 @@ def _read_quote(pair: str, now: float) -> Optional[dict]:
 
 def _spawn(job) -> None:
     """Run `job` off the request thread (tests replace this to run it where they choose)."""
-    threading.Thread(target=job, name="crypto-quote", daemon=True).start()
+    threading.Thread(target=_cpu_pin.bg(job), name="crypto-quote", daemon=True).start()
 
 
 def _kick_quote(pair: str) -> threading.Event:

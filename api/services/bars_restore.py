@@ -22,6 +22,7 @@ The hard edges, each from a recorded incident:
   over at each boot might never finish. A kill costs only the stage in progress.
 """
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import glob
 import json
@@ -299,7 +300,7 @@ def repair_at_boot(port: int, run: Callable = subprocess.run,
     _tell(notify, "**Worker bars database unreadable.** Moving it aside and restoring "
                   "the newest verified R2 snapshot.")
     server = ThreadingHTTPServer(("0.0.0.0", port), _HealthHandler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True,
+    thread = threading.Thread(target=_cpu_pin.bg(server.serve_forever), daemon=True,
                               name="bars-restore-health")
     thread.start()
     try:

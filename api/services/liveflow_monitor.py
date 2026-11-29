@@ -36,6 +36,7 @@ measured absent on the worker service (`railway variables --service worker
 --kv`, with `DISCORD_WEBHOOK_URL`'s own presence as the positive control that
 the read was real), so today's resolution is byte-identical either way.
 """
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import json
 import logging
 import os
@@ -627,7 +628,7 @@ def start_liveflow_monitor() -> bool:
         return False
     if _thread is not None and _thread.is_alive():
         return False
-    _thread = threading.Thread(target=_loop, daemon=True, name="liveflow-monitor")
+    _thread = threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="liveflow-monitor")
     _thread.start()
     log.info("[liveflow-monitor] thread started")
     return True

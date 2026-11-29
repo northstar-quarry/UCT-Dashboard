@@ -28,6 +28,7 @@ Design notes, all learned from the incident:
   - Read-only. It never deletes anything — deciding what is expendable belongs to
     the subsystem that wrote it, not to a monitor.
 """
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import os
 import shutil
 import threading
@@ -241,7 +242,7 @@ def start() -> bool:
     with _lock:
         if _started:
             return False
-        _thread = threading.Thread(target=_loop, daemon=True, name="disk-watchdog")
+        _thread = threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="disk-watchdog")
         _thread.start()
         _started = True
     return True

@@ -6,8 +6,9 @@ import uctMark from '../intro/assets/compass-mark.webp'
 import styles from './SymbolSearch.module.css'
 import { POPULAR_RESULTS, CHIPS, INDICES_PRESET, TYPE_LABEL, matchQ, rowIdentity, shownTicker, isBreadthRow, breadthChipRows, canonicalTicker } from './symbolSearchModel'
 import useMarketIndicators from '../../hooks/marketIndicatorRegistry'
-import { ensureTickerUniverse, isKnownTicker, uniqueCompletion, hasLongerCompletion, noteTickerUniverseVersion, rankedCompletions } from '../../lib/tickerUniverse'
+import { ensureTickerUniverse, ensureCommonShares, ensureEtfs, isKnownTicker, uniqueCompletion, hasLongerCompletion, noteTickerUniverseVersion, rankedCompletions } from '../../lib/tickerUniverse'
 import { historyScore } from '../../lib/typedHistory'
+import { localSuggestionRows, hasLocalRows, mergeServerRows, typedFirst } from './localSuggestions'
 // Re-exported: `POPULAR_RESULTS` has existing importers that reach for it here.
 export { POPULAR_RESULTS }
 
@@ -39,7 +40,12 @@ export const HIGHLIGHT_INTENT_MS = 0
 export const EXACT_PREFIX_SETTLE_MS = 0
 // (2026-11-28, zero-network plan 1.4) How many completions of the typed text the host is told (onTypedCandidates): the
 // first takes the chart's typed slot and its hidden pane, the others are fetched to cover the view.
-export const TYPED_CANDIDATES_K = 3
+// ⭐ (2026-11-28, the lead's typed-prefetch budget) at most TWO: fast typing never has more than two symbols in flight
+export const TYPED_CANDIDATES_K = 2
+/** (2026-11-28) The candidates are told once the text has held this long (a burst of keys, a paste in pieces: one report
+ *  for the text it settles on). Below a typist's gap between keys (150-250 ms), so a typed ticker is still asked on its
+ *  last key plus this. */
+export const TYPED_CANDIDATES_DEBOUNCE_MS = 70
 
 function highlighted(text, query, styles) {
   if (!text) return null
@@ -77,6 +83,11 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   const [query, setQuery] = useState('')
   const [results, setResults] = useState(POPULAR_RESULTS)
   const [activeIdx, setActiveIdx] = useState(0)
+  // the highlighted row, for a server answer that lands after the arrow keys moved it (localSuggestions: kept in place)
+  const activeIdxRef = useRef(0)
+  activeIdxRef.current = activeIdx
+  // a search that warms the typed symbol holds the universe (a boolean: a new handler each render re-runs nothing)
+  const warmsTyped = !!onTypedIntent
   const [chip, setChip] = useState('all')
   const [breadthPayload, setBreadthPayload] = useState(null)
   // ⭐ The breadth-derived market indicators (NYMO, NASI, US:MCO, the A/D ratios…) belong in
@@ -236,7 +247,13 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
       return undefined
     }
     // Instant lock so "Go to {typed}" + Enter always work with no network wait.
-    setResults([{ ticker: q.toUpperCase(), name: null, _typed: true }])
+    // ⭐ (2026-11-28) ...and the tickers the text can become, from this browser's universe, in this same update
+    // (localSuggestions.js): the list is right at the keystroke; the answer below only enriches it, never re-orders
+    // what is under the cursor.
+    // (this browser's copy is adopted synchronously here: the open's own effect below runs after this one)
+    if (warmsTyped) { ensureTickerUniverse(); ensureCommonShares(); ensureEtfs() }
+    const local = localSuggestionRows(q, { typeParam, score: historyScore })
+    setResults(local || [{ ticker: q.toUpperCase(), name: null, _typed: true }])
     setActiveIdx(0)
     if (abortRef.current) abortRef.current.abort()
     const ctl = new AbortController()
@@ -258,22 +275,31 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
           // types, keep only that type (so a stale/typeless server can't leak the
           // wrong category through). Typeless responses (old server) pass through.
           if (typeParam && arr.some(r => r.type)) arr = arr.filter(r => r.type === typeParam)
-          const hasExact = arr.some(r => r.ticker === q.toUpperCase())
           for (const r of arr) if (r && !r.econ && typeof r.ticker === 'string') knownRef.current.add(r.ticker.toUpperCase())
-          const merged = (hasExact || typeParam) ? arr : [...arr, { ticker: q.toUpperCase(), name: null, _typed: true }]
-          setResults(merged)
+          if (local) {
+            // the list on screen came from the universe: the answer fills in names and adds what the browser does not
+            // hold; the highlighted row (and every row above it) keeps its place
+            const keep = navByKbdRef.current ? activeIdxRef.current : 0
+            setResults((prev) => (hasLocalRows(prev) ? mergeServerRows(prev, arr, { keep, typed: q }) : prev))
+            return
+          }
+          // (review of #3159) ROW 0 IS THE TYPED TEXT'S OWN ROW here too (a type chip, no universe held, nothing local
+          // starts with it): the highlighted row is what Enter opens. Its exact ticker leads when listed, else "Go to"
+          // leads, never a longer ticker (NVD typed, NVDA highlighted, Enter opening NVD)
+          setResults(typedFirst(arr, q))
           setActiveIdx(0)
         })
         .catch(() => {
           // ...and its AbortError is not a failure: written, it rendered the search again right after Enter's switch,
           // and while typing it put "Go to {earlier text}" back under the newer text. A real failure still clears.
           if (ctl.signal.aborted) return
+          if (local) return   // the universe's rows stay: a failed enrichment takes nothing off the screen
           setResults(typeParam ? [] : [{ ticker: q.toUpperCase(), name: null, _typed: true }])
           setActiveIdx(0)
         })
     }, 150)
     return () => { clearTimeout(t); ctl.abort() }
-  }, [query, open, chip, breadthAll, econ, chips])
+  }, [query, open, chip, breadthAll, econ, chips, warmsTyped])
 
   // ⭐ TYPE-TO-SEARCH WARM (2026-11-11): tell the host what is being typed, so the chart can
   // start fetching that symbol BEFORE Enter (see `warmTypedSymbol`), once the text has held
@@ -350,16 +376,26 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     const q = query.trim()
     const clean = q ? canonicalTicker(q, breadthAll) : ''
     if (!clean || !/^[A-Z0-9][A-Z0-9.^-]{0,11}$/i.test(clean)) return
-    const list = rankedCompletions(clean, TYPED_CANDIDATES_K, { score: historyScore, exclude: sym })
+    // ⛔ (2026-11-28) NEVER A ONE-LETTER PREFIX'S COMPLETIONS: "A" is no intent (it would fetch AAPL, AMZN ... for a
+    // member typing ACGL). Only the letter itself when it IS a ticker (F, T, X).
+    const up = clean.toUpperCase()
+    const list = up.length === 1
+      ? (isKnownTicker(up) === true && up !== String(sym || '').toUpperCase() ? [up] : [])
+      : rankedCompletions(clean, TYPED_CANDIDATES_K, { score: historyScore, exclude: sym })
     const sig = list.join(',')
-    if (!list.length || sig === lastCandidatesRef.current) return
-    lastCandidatesRef.current = sig
-    try { onTypedCandidates(list) } catch { /* a warm never breaks search */ }
+    if (!list.length || sig === lastCandidatesRef.current) return undefined
+    const t = setTimeout(() => {
+      if (!openRef.current) return   // Enter (or a close) came first
+      lastCandidatesRef.current = sig
+      try { onTypedCandidates(list) } catch { /* a warm never breaks search */ }
+    }, TYPED_CANDIDATES_DEBOUNCE_MS)
+    return () => clearTimeout(t)
   }, [query, open, chip, onTypedCandidates, breadthAll, sym])
   // A new search session may warm the same text again.
   useEffect(() => { if (!open) { lastIntentRef.current = null; knownRef.current = new Set(); lastCandidatesRef.current = '' } }, [open])
   // the universe the keystroke reads (lib/tickerUniverse): fetched the first time a search that warms opens, never before
-  useEffect(() => { if (open && onTypedIntent) ensureTickerUniverse() }, [open, onTypedIntent])
+  // (2026-11-28) and the common shares beyond the cap universe (a small cap is known at its last key too)
+  useEffect(() => { if (open && onTypedIntent) { ensureTickerUniverse(); ensureCommonShares() } }, [open, onTypedIntent])
 
   // Auto-scroll active item into view during keyboard navigation
   useEffect(() => {
