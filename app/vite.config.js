@@ -294,9 +294,12 @@ export default defineConfig({
     env: { VITE_BOARD_KEEPALIVE: process.env.UCT_TEST_KEEPALIVE || '0' },
     // + the read capture, ONLY when asked (pine heavy's legs set UCT_READ_CAPTURE_DIR): which files each
     // test file reads, for tools/ci_whole_app_rails.py. Header: src/test-read-capture.cjs.
-    setupFiles: process.env.UCT_READ_CAPTURE_DIR
-      ? ['./src/test-setup.js', './src/test-read-capture.js']
-      : './src/test-setup.js',
+    // + the M1 ledger's shadow census, ONLY when asked (UCT_TEST_LEDGER=shadow; src/agent/ledger/__census__/shadowSetup.js)
+    setupFiles: [
+      './src/test-setup.js',
+      ...(process.env.UCT_READ_CAPTURE_DIR ? ['./src/test-read-capture.js'] : []),
+      ...(process.env.UCT_TEST_LEDGER ? ['./src/agent/ledger/__census__/shadowSetup.js'] : []),
+    ],
     pool: 'forks',
     // The full suite (~3,100 tests under jsdom + echarts/recharts) peaks near
     // the default ~4GB worker heap and OOMs a fork mid-run ("Ineffective
