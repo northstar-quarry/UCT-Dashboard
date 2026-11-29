@@ -17459,6 +17459,26 @@
     "HITI",
     "FLYE"
    ]
+  },
+  {
+   "id": "cloud/46261167285-1/COV-zo-m1-arrows",
+   "at": "2026-11-29T12:18:28+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ATLX",
+    "NUR",
+    "PMTS",
+    "QMLS",
+    "VEEA",
+    "TPST",
+    "PSIG",
+    "NMTC",
+    "MMA",
+    "WBUY",
+    "RWAYL",
+    "VTIX",
+    "AUBN"
+   ]
   }
  ]
 }
