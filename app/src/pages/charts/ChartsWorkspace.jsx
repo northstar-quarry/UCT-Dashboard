@@ -1148,8 +1148,10 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   const boardSwitchSeqRef = useRef(0)
   // `fresh` (review of #3117): an explicit open of a PREBUILT layout (menu, reset) shows it pristine: no kept board of it is
   // reused; the kept one is disposed and the board mounts fresh
-  // (2026-11-28) the dock's templates as of the last render, for the board the page LOADED with (below)
+  // (2026-11-28) the dock's templates as of the last render, and the board the page LOADED with as its tab opened it AS OF
+  // THE LOAD: { key, openedAs } once its template is first known, false once settled without one (below)
   const templatesRef = useRef([])
+  const loadedOpenedRef = useRef(null)
   const switchLayout = useCallback((next, { user = false, key, fresh = false } = {}) => {
     boardSwitchSeqRef.current += 1
     const body = bodyRef.current
@@ -1168,12 +1170,12 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
         const leaving = { ...cur, key: prevKey, layout: layoutRef.current }
         // ⭐ (2026-11-28, A/B 46199740407: the FIRST return to the board the page loaded with was still a fresh mount, 231-329
         // ms) the board the page loads with comes from the stored board, never from a switch, so it has no `openedAs`: it is
-        // the board of its dock tab, opened from that tab's layout as the dock gives it now
-        if (leaving.openedAs == null) {
-          const tpl = (templatesRef.current || []).find((t) => t && String(t.id) === String(prevKey))
-          const opened = tpl ? templateBoardLayout(tpl) : null
-          if (opened) leaving.openedAs = serializeLayout(opened)
-        }
+        // the board of its dock tab as that tab's layout stood WHEN THE PAGE LOADED. ⛔ (review of #3128) never the template
+        // as of the leave: a save on another device adopted meanwhile would name the OLD board as opened from the NEW layout,
+        // and the return would show the stale board
+        const loaded = loadedOpenedRef.current
+        if (leaving.openedAs == null && loaded && loaded.key === String(prevKey)) leaving.openedAs = loaded.openedAs
+        if (loadedOpenedRef.current == null) loadedOpenedRef.current = false   // the loaded board is left: settled
         layerSwitch = !!leaving.vis.layer
         leaving.vis.set('hidden')
         leaving.hiddenAt = Date.now()
@@ -3730,6 +3732,14 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   const dockActiveId = dockActiveTpl?.id ?? null
   const dockActiveIdRef = useRef(null)
   dockActiveIdRef.current = dockActiveId
+  // (2026-11-28, #3128) the loaded board's tab layout AS OF THE LOAD: recorded once, the first render its template is known
+  // and before any switch (a later adoption of a save elsewhere never rewrites it)
+  useEffect(() => {
+    if (loadedOpenedRef.current != null || dockActiveId == null) return
+    const tpl = (templatesRef.current || []).find((t) => t && String(t.id) === String(dockActiveId))
+    const opened = tpl ? templateBoardLayout(tpl) : null
+    if (opened) loadedOpenedRef.current = { key: String(dockActiveId), openedAs: serializeLayout(opened) }
+  }, [globalLayouts, myLayouts, dockActiveId])
 
   // Does the board differ from what is STORED for the open layout?
   //
