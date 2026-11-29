@@ -160,28 +160,35 @@ def test_F_a_store_floor_makes_it_unknown_until_the_next_write(store):
     assert m2["history_changed_from"] == keys[6] and m2["history_changed_since"] == m["history_rev"]
 
 
-def test_F_a_rev_only_adoption_keeps_the_pair(store, tmp_path, monkeypatch):
-    """D1: a delta ships the worker's history_rev for a pair whose rows this pod already holds; adopting it writes no
-    row, so the pair (and its claim) stays."""
+def test_F_a_rev_only_adoption_says_NOTHING_changed(store, tmp_path, monkeypatch):
+    """The double rise (lead, 2026-11-29: 15m history_rev rising with nothing visible changed): a snapshot merge
+    corrects rows under this pod's clock, then the next delta ships the worker's HIGHER number for the same rows and
+    D1 adopts it. That adoption writes no row: the pair says so (one past the newest key, since the pod's previous
+    number), so a client polling this pod keeps its copy."""
     monkeypatch.setattr(data_sync, "_merge_split_near", lambda *a, **k: False)
     keys = _grid("5", _days(3))
     bs.put_bars("AAA", "5", [bar(k) for k in keys])
-    bs.put_bars("AAA", "5", [bar(keys[5], 5.0)])
-    m0 = _meta()
     rows = bs.get_bars("AAA", "5", 10 ** 6)
-    snap = str(tmp_path / "ship.db")
-    _snap(snap, [("AAA", "5", *r) for r in rows])
-    c = sqlite3.connect(snap)
+    snap = str(tmp_path / "snapshot.db")                     # no ship_meta: the pod's own clock
+    _snap(snap, [("AAA", "5", r[0], r[1], r[2], r[3], r[4], r[5] + (5 if r[0] == keys[4] else 0)) for r in rows])
+    data_sync._merge_ohlcv_from(snap, local_db=bs._DB_PATH)
+    bs.bump_db_epoch()
+    m0, held = _meta(), _rows()
+    assert m0["history_changed_from"] == keys[4]
+    delta = str(tmp_path / "delta.db")                       # the same rows, the worker's higher number
+    _snap(delta, [("AAA", "5", *r) for r in held])
+    c = sqlite3.connect(delta)
     c.execute(data_sync.SHIP_META_DDL)
     c.execute(f"INSERT INTO {data_sync.SHIP_META_TABLE} VALUES ('AAA', '5', ?)", (m0["history_rev"] + 10 ** 6,))
     c.commit()
     c.close()
-    data_sync._merge_ohlcv_from(snap, local_db=bs._DB_PATH)
+    data_sync._merge_ohlcv_from(delta, local_db=bs._DB_PATH)
     bs.bump_db_epoch()
     m1 = _meta()
-    assert m1["history_rev"] == m0["history_rev"] + 10 ** 6
-    assert (m1["history_changed_from"], m1["history_changed_since"]) == (keys[5], m0["history_changed_since"])
-    assert _rows() == [tuple(r) for r in rows]
+    assert _rows() == held                                    # byte-identical: nothing changed
+    assert m1["history_rev"] == m0["history_rev"] + 10 ** 6    # D1 still aligns the number across pods
+    assert m1["history_changed_since"] == m0["history_rev"]
+    assert m1["history_changed_from"] == held[-1][0] + 1      # every held row unchanged
 
 
 def test_F_a_merge_under_the_workers_number_names_its_bucket(store, tmp_path, monkeypatch):
@@ -270,7 +277,6 @@ def test_C1_the_bump_census_can_FAIL():
 
 #: SQL that raises history_rev WITHOUT writing the pair, each with its reason
 REV_ONLY = {
-    ("data_sync", "_SHIP_ADOPT_SQL"): "a rev-only raise for rows already merged: keeps the pair (test_F_..._keeps)",
     ("data_sync", "_SHIP_INSERT_SQL"): "a new meta row: the pair is NULL (unknown)",
     ("bars_sqlite", "_HIST_SET"): "a fragment: every statement that uses it also uses _HCF_SET",
 }
@@ -381,3 +387,46 @@ def test_one_unknown_part_makes_the_whole_unknown(store):
                             changed_from=keys[2])
         c.commit()
     assert _meta()["history_changed_from"] == keys[2]
+
+
+def test_the_two_judgements_of_one_write_combine_to_the_OLDER_key():
+    """put_bars judges its rows and its snapped rows separately; the series' key is the older of the two."""
+    k = ("AAA", "5")
+    assert bs._min_merge({k: 300}, {k: 100, ("BBB", "5"): 7}) == {k: 100, ("BBB", "5"): 7}
+    assert bs._min_merge({k: 100}, {k: 300}) == {k: 100}
+
+
+# ── I: a write that changes no value moves no history_rev (lead, 2026-11-29) ──────────────────────────────────────
+
+@pytest.mark.parametrize("tf", ["5", "15", "60", "D"])
+def test_I_a_byte_identical_rewrite_by_every_writer_moves_nothing(store, tmp_path, monkeypatch, tf):
+    from api.services import intraday_grid
+    monkeypatch.setattr(data_sync, "_merge_split_near", lambda *a, **k: False)
+    keys = _grid({"15": "5"}.get(tf, tf), _days(6))
+    keys = keys[::3] if tf == "15" else keys
+    bs.put_bars("AAA", tf, [bar(k, 10.123456789, 1000) for k in keys])
+    rows = _rows("AAA", tf)
+    m0 = _meta("AAA", tf)
+    as_bars = [{"t": r[0], "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]} for r in rows]
+    snap = str(tmp_path / "same.db")
+    _snap(snap, [("AAA", tf, *r) for r in rows])
+    writers = {
+        "put_bars": lambda: bs.put_bars("AAA", tf, as_bars),
+        "put_bars same input": lambda: bs.put_bars("AAA", tf, [bar(k, 10.123456789, 1000) for k in keys]),
+        "put_bars ignore": lambda: bs.put_bars("AAA", tf, as_bars, on_conflict="ignore"),
+        "put_bars_many": lambda: bs.put_bars_many(tf, {"AAA": as_bars}),
+        "replace_ticker_tf_rows": lambda: bs.replace_ticker_tf_rows("AAA", tf, as_bars),
+        "merge (R2 snapshot)": lambda: (data_sync._merge_ohlcv_from(snap, local_db=bs._DB_PATH), bs.bump_db_epoch()),
+    }
+    if tf != "D":
+        writers["intraday_grid.repair_pair"] = lambda: intraday_grid.repair_pair("AAA", tf)
+        writers["purge_off_session_intraday"] = lambda: bs.purge_off_session_intraday("AAA", apply=True)
+    else:
+        writers["purge_off_calendar_daily"] = lambda: bs.purge_off_calendar_daily("AAA")
+    for name, w in writers.items():
+        w()
+        m = _meta("AAA", tf)
+        assert _rows("AAA", tf) == rows, name
+        assert m["history_rev"] == m0["history_rev"], f"{name} moved history_rev with no value changed"
+        assert (m["history_changed_from"], m["history_changed_since"]) == \
+            (m0["history_changed_from"], m0["history_changed_since"]), name

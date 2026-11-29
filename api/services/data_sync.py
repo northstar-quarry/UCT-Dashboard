@@ -1928,14 +1928,20 @@ _MERGE_HISTORY_SQL = (
 #: 70 of 70 series differed between web and bars-api). A delta without this table (an older worker) merges
 #: exactly as before. Never lowers anything: adoption is a max, and a merge that changes held history still
 #: RISES above what this pod served (the worker's number when it is higher, this pod's clock otherwise).
-#: ⭐ HISTORY_CHANGED_FROM (2026-11-29): adoption is a REV-ONLY raise. It writes no row, so it keeps this pod's
-#: (history_changed_from, history_changed_since): every row older than it is still what this pod served since then.
+#: ⭐ HISTORY_CHANGED_FROM (2026-11-29): adoption is a REV-ONLY raise -- it writes no row. So it states exactly
+#: that: history_changed_from = one past the newest stored key (NO held row changed) since the history_rev this pod
+#: served before it. A client polling this pod keeps its whole copy (below its own delta boundary) instead of
+#: re-reading deep history for a number that moved with nothing under it (the snapshot merge stamps the pod's clock,
+#: the next delta then ships the worker's higher number for the same rows: a second rise for one change).
 #: A row inserted for a series this pod held without meta has no pair (NULL: everything may have changed).
 SHIP_META_TABLE = "ship_meta"
 SHIP_META_DDL = (f"CREATE TABLE IF NOT EXISTS {SHIP_META_TABLE} (ticker TEXT NOT NULL, tf TEXT NOT NULL, "
                  "history_rev INTEGER NOT NULL, PRIMARY KEY (ticker, tf)) WITHOUT ROWID")
 _SHIP_ADOPT_SQL = (
-    f"UPDATE main.series_meta SET history_rev = (SELECT s.history_rev FROM snap.{SHIP_META_TABLE} s "
+    "UPDATE main.series_meta SET history_changed_from = (SELECT MAX(o.ts) + 1 FROM main.ohlcv o "
+    "WHERE o.ticker = series_meta.ticker AND o.tf = series_meta.tf), "
+    "history_changed_since = max(series_meta.history_rev, ?), "
+    f"history_rev = (SELECT s.history_rev FROM snap.{SHIP_META_TABLE} s "
     "WHERE s.ticker = series_meta.ticker AND s.tf = series_meta.tf) "
     f"WHERE EXISTS (SELECT 1 FROM snap.{SHIP_META_TABLE} s WHERE s.ticker = series_meta.ticker "
     "AND s.tf = series_meta.tf AND s.history_rev > series_meta.history_rev)")
@@ -2097,7 +2103,14 @@ def _merge_ohlcv_from(src_db: str, local_db: Optional[str] = None, *,
                     "SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = 'series_meta'").fetchone():
                 conn.execute("BEGIN IMMEDIATE")
                 try:
-                    conn.execute(_SHIP_ADOPT_SQL)
+                    from api.services import bars_sqlite as _bs
+                    try:
+                        conn.execute(_SHIP_ADOPT_SQL, (_bs._served_floor(conn),))
+                    except sqlite3.OperationalError as e:
+                        if "no such column" not in str(e).lower():
+                            raise
+                        _bs._create_meta_tables(conn)        # a store that predates the columns
+                        conn.execute(_SHIP_ADOPT_SQL, (_bs._served_floor(conn),))
                     conn.execute(_SHIP_INSERT_SQL)
                     conn.execute("COMMIT")
                 except BaseException:

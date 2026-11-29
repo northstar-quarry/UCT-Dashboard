@@ -1614,6 +1614,13 @@ def replace_ticker_tf_rows(ticker: str, tf: str, bars: list[dict]) -> tuple[int,
              int(b.get("v") or 0)) for b in keep]
     c = _conn()
     with _WRITE_LOCK:
+        # ⛔ A rewrite that changes no value moves nothing (lead, 2026-11-29): the same rows -> no write, no rev, no
+        # history_rev (every client holding the series would otherwise re-read all of it for nothing).
+        old = c.execute("SELECT ticker, tf, ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? ORDER BY ts",
+                        (tkr, tf)).fetchall()
+        if len(old) == len(rows) and all(o[2] == n[2] and not _differs(tuple(o[3:8]), tuple(n[3:8]))
+                                         for o, n in zip(old, sorted(rows, key=lambda r: r[2]))):
+            return 0, 0
         try:
             cur = c.execute("DELETE FROM ohlcv WHERE ticker=? AND tf=?", (tkr, tf))
             deleted = cur.rowcount
