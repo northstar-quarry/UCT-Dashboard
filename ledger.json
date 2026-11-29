@@ -18369,6 +18369,26 @@
     "EPM",
     "YCBD"
    ]
+  },
+  {
+   "id": "cloud/46280179137-1/ACT-open-m1",
+   "at": "2026-11-29T15:49:31+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ANVS",
+    "TCRT",
+    "KINS",
+    "WHF",
+    "STDN",
+    "SPCX",
+    "GSRV",
+    "ASTC",
+    "SNOA",
+    "LARK",
+    "SCLX",
+    "MKLY",
+    "SLSN"
+   ]
   }
  ]
 }
