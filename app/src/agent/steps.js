@@ -342,6 +342,13 @@ export function createStepRunner() {
       } else {
         for (const n of screened.notes || []) deps.push?.({ role: 'agent', text: n })
       }
+      // ⭐ P0.2 (AUDIT 11-29, option (b)): NO SILENT REVERT on v2 either. Ops that put a chart the last turn changed back exactly as
+      // it was are the member's to approve: v1's revert card (useAgent v2RevertCard) is put up and nothing runs — the step reports
+      // that UCT asked first, exactly as a screen's question above does.
+      if (!bodies && bound.length && typeof deps.revertCard === 'function' && deps.revertCard(bound, words, active.voice)) {
+        bodies = [{ outcome: 'UCT asked the member first: the change would put a chart back the way it was before the last change', outcomeData: { kind: 'clarify-revert', actions: ops.map(o => o.action) } }]
+        bound = []
+      }
       const mode = run.some(r => r.ev.mode === 'propose') && !explicitIndicatorCreate(bound) ? 'propose' : 'apply'
       if (!bodies && !bound.length) bodies = [{ outcome: 'UCT dropped that step before it ran (see above)', outcomeData: { kind: 'refused', actions: ops.map(o => o.action) } }]
       const pre = active.stepRefs && !bodies ? snapshotInstances(host) : null

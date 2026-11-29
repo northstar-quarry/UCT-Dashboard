@@ -2775,9 +2775,37 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   }, [host, execute, push, record, doUndo, doUndoOne, undoIds])
   runCompoundRef.current = runCompound
   // PLANNER v2: the runner reads the CURRENT closures on every call (never captured when the panel opened)
+  // ⭐ P0.2 on PLANNER v2 (AUDIT 11-29, option (b)): the SAME no-silent-revert rule the v1 model path applies above — ops that put a
+  // chart the last turn changed back exactly as it was go on the revert card (Apply / Just the rest / Cancel), unless the member's
+  // words name the action (a revert-only plan, deixis.actionNamedIn) or explicitly license that undo (explicitRevertSpan +
+  // licensedReverts). The card is v1's own (chartRevertCard, the same pendingRef revertChoice, picked through chooseTarget).
+  // → true: the card is up and nothing ran (the step reports it asked); false: the step runs as before. Fails open, as v1's does.
+  const v2RevertCard = (ops, words, voice) => {
+    try {
+      const said = String(words || '')
+      const lastTurn = memoryRef.current?.lastTurn?.(epochOf(host)) || null
+      const undoItems = lastTurn?.undoIds?.length ? (undoRef.current || []).filter(e => lastTurn.undoIds.includes(e?.id)).flatMap(e => e.items || []) : []
+      const reverts = revertsLastChange({ items: undoItems, host, getCapability, getTargetKind })
+      const undoHalf = reverts ? (ops || []).filter(o => reverts(o)) : []
+      if (!undoHalf.length) return false
+      if (undoHalf.length === (ops || []).length && undoHalf.every(o => actionNamedIn(said, getCapability(o?.action)?.verbs, getCapability(o?.action)?.nouns))) return false
+      const span = explicitRevertSpan(said, earlierSymbolsOf(undoItems, host))
+      const licensed = span ? licensedReverts({ span, reverts: undoHalf, items: undoItems, host, getCapability, getTargetKind }) : []
+      if (licensed.length === undoHalf.length) return false
+      const all = canonicalIndicatorAdds(ops || [])
+      const others = all.filter(o => !undoHalf.some(u => u.action === o.action && u.target === o.target && JSON.stringify(u.args) === JSON.stringify(o.args)))
+      const card = chartRevertCard({ host, reverted: undoHalf, others, getCapability, getTargetKind })
+      mark('correction', `card:${undoHalf.length}`)
+      pendingRef.current = { kind: 'target', ops: [], path: 'model', member: said, voice, epoch: epochOf(host), revertChoice: { all, others, board: boardPrintOf(host, all, { getCapability, getTargetKind }) } }
+      push({ role: 'question', text: card.text, choices: card.choices, local: true })
+      return true
+    } catch { return false }
+  }
   v2DepsRef.current = () => ({ host, push, record, execute, memoryRef, conversationRef, setConversationId, capCtx, tapRef: v2TapRef, mark, patchItem, pendingRef,
     // v2-readiness-2: a v2 agent.undo step runs the receipt's own Undo (steps.js runUndoStep)
-    doUndo, undoTurn, undoRef })
+    doUndo, undoTurn, undoRef,
+    // P0.2 on v2: the revert card before a step's ops run (steps.js runGroup)
+    revertCard: v2RevertCard })
 
   const send = useCallback(async (raw, { voice = false, answering = false, asNew = false, echo = true } = {}) => {
     let text = String(raw || '').trim()       // NLM-1 D2/D3 may read it as its explicit form (below; dark)
