@@ -121,6 +121,8 @@ const dailyOf = (fromIso, toIso) => weekdays(fromIso, toIso).map((t, i) => ({ t,
 const AAA = dailyOf('2005-01-03', '2007-12-31')
 const BBB = dailyOf('2004-06-01', '2008-06-30')
 const LATE = dailyOf('2010-01-04', '2012-12-31')   // listed after the date: no bar at 2006
+// ...with a history of another length than the symbol before it (equal counts re-base to the same numbers: no restate)
+const LATE5 = dailyOf('2010-01-04', '2014-12-31')
 const idxOn = (bars, iso) => { let k = -1; const end = Date.parse(`${iso}T23:59:59Z`); bars.forEach((b, i) => { if (Date.parse(`${b.t}T00:00:00Z`) <= end) k = i }); return k }
 const W = 120
 const atDate = (bars) => { const to = idxOn(bars, '2006-01-03') + 0.5; return { from: to - W, to } }
@@ -173,7 +175,7 @@ describe('StockChart at a date: the FIRST frame the library draws after a switch
     view.unmount()
   })
   for (const [label, from, to, want] of [
-    ['P1 a symbol listed after the date: its earliest bars', ['AAA', AAA], ['LATE', LATE], () => EARLIEST],
+    ['P1 a symbol listed after the date: its earliest bars', ['AAA', AAA], ['LATE5', LATE5], () => EARLIEST],
     ['P2 a symbol that holds the date: the date', ['AAA', AAA], ['BBB', BBB], () => atDate(BBB)],
     ['P3 from an earliest frame back to a symbol that holds the date: the date', ['LATE', LATE], ['BBB', BBB], () => atDate(BBB)],
   ]) {
