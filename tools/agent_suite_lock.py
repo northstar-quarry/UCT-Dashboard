@@ -46,6 +46,7 @@ LOCK_DIR = Path(os.environ.get("UCT_AGENT_SUITE_LOCK_DIR") or r"C:\UCT\.agent-su
 SLOTS = int(os.environ.get("UCT_AGENT_SUITE_SLOTS") or 2)
 STALE_S = 2 * 3600
 WAIT_S = 15
+POLL_S = 1
 TIMEOUT_S = 90 * 60
 
 
@@ -129,6 +130,7 @@ def acquire(who: str, **extra) -> Path:
     t0 = time.time()
     ticket = LOCK_DIR / f"ticket-{time.time_ns():020d}-{os.getpid()}.json"
     ticket.write_text(json.dumps({"who": who, "pid": os.getpid(), "at": time.time()}), encoding="utf-8")
+    said = 0.0
     try:
         while True:
             _reclaim()
@@ -140,10 +142,14 @@ def acquire(who: str, **extra) -> Path:
                     return p
             if time.time() - t0 > TIMEOUT_S:
                 raise SystemExit("timed out waiting for an Agent suite slot")
-            holders = ", ".join(_read(p).get("who", "?") for p in LOCK_DIR.glob("slot-*.json"))
-            print(f"[suite-lock] all {SLOTS} slots busy ({holders}); {len(ahead)} ahead in queue; waiting {WAIT_S}s",
-                  flush=True)
-            time.sleep(WAIT_S if len(ahead) or free <= 0 else 2)
+            if time.time() - said >= WAIT_S:
+                said = time.time()
+                holders = ", ".join(_read(p).get("who", "?") for p in LOCK_DIR.glob("slot-*.json"))
+                print(f"[suite-lock] all {SLOTS} slots busy ({holders}); {len(ahead)} ahead in queue; waiting",
+                      flush=True)
+            # the HEAD of the queue polls every POLL_S: older copies of this tool (no tickets) poll every 15 s and
+            # would otherwise win every freed slot (measured 11-28: 0 ahead, still waiting 40+ min behind them)
+            time.sleep(POLL_S if not ahead else WAIT_S)
     finally:
         try:
             ticket.unlink()
