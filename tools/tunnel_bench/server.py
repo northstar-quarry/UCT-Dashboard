@@ -12,9 +12,11 @@ from __future__ import annotations
 import json
 import os
 import signal
+import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 BODY = json.dumps({"ticker": "BENCH", "tf": "D",
                    "bars": [{"t": 1795000000 + i * 86400, "o": 100.0 + i, "h": 101.0 + i, "l": 99.0 + i,
                              "c": 100.5 + i, "v": 1000 + i} for i in range(12)]}).encode()
@@ -65,6 +67,13 @@ class H(BaseHTTPRequestHandler):
         t0 = time.perf_counter()
         if self.path.startswith("/ok"):
             self._send(200, BODY, extra={"server-timing": "app;dur=%.2f" % ((time.perf_counter() - t0) * 1000)})
+        elif self.path.startswith("/bench/probe?"):
+            # the REMOTE-REGION vantage (bench only): probe a URL from inside this container, return the summary
+            from urllib.parse import parse_qs, urlparse
+            q = parse_qs(urlparse(self.path).query)
+            url, n, fresh = q["url"][0], min(int(q.get("n", ["100"])[0]), 300), q.get("mode", ["reused"])[0] == "fresh"
+            import probe as _p
+            self._send(200, json.dumps(_p.summarize(_p.probe(url, n, fresh=fresh))).encode())
         elif self.path == "/bench/health":
             self._send(200, b'{"ok":true}')
         elif self.path == "/bench/stats":
