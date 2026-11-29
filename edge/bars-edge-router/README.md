@@ -287,3 +287,19 @@ header is stripped). bars-api (`api/services/tier_origin_gate.py`) classifies ea
 (`npx wrangler@4.166.0 secret put TIER_ORIGIN_SECRET`) and as the bars-api variable of the same name; (2) deploy
 bars-api and the Worker; (3) watch `/api/tier-gate/stats` through a full market day: `unknown` should be zero or
 explained; (4) only then `BARS_TIER_GATE=enforce` on bars-api. Undo: `BARS_TIER_GATE=shadow` (or `off`).
+
+## One symbol's seed window: `/api/seed/v1/<build>/<tf>/sym/<s-SYMBOL>` (seed_piece.js, 2026-11-29; OFF until `SEED_PIECE=1`)
+
+A symbol a device does not hold (outside the cap universe, or before the packs downloaded) went to the tier (cloud
+rig: cold fill p50 95 ms, p100 1,996 ms). This answers that ONE symbol's first-frame window from the PoP with no new
+object written: the pack's trailer (kept per isolate and in the Cache API) gives the blob's place, and the blob is ONE
+ranged R2 read, behind the `SeedPiece` entrypoint (Workers Cache, tiered, keyed by content: pack, symbol, length,
+CRC). The bytes are validated (inflated length + the full column decode and CRC, `piece.js decodeBody`) before they
+are kept or sent, at the entrypoint AND at the gateway; anything else is 409, a symbol the pack lacks 404.
+Entitlement is enforced first (seed.js). The body is the stored blob (`Content-Encoding: gzip` for a gzip pack), the
+trailer entry in `X-Ffseed-Entry` (`asof` = the pack's session, `sym_asof` = the symbol's own). Nothing in the app asks
+for it yet: the client's shadow week comes next (`uct.ewShadow`).
+
+**Deploy (owner):** `npx wrangler@4.166.0 deploy` from here (adds the `SeedPiece` entrypoint; inert), then the plain
+variable `SEED_PIECE=1`. **Check:** a signed-in `GET /api/seed/v1/<build from latest.json>/D/sym/s-AAPL` answers 200
+with `X-Ffseed-Entry`, a second ask shows `X-Bars-Edge: seed-piece-tier`; `s-NOPE` answers 404. **Off:** `SEED_PIECE=0`.
