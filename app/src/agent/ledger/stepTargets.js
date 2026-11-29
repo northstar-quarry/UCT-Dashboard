@@ -194,6 +194,25 @@ export function checkSteps(steps, ctx, { writtenOf, recheck = null, messageSegme
         else if (!g.has(cl.ref)) hits.T2 = hits.T2 === 'card' ? 'card' : 'ask'
       }
     }
+    // ── instant coverage (NL corpus 11-29, deixis#60): an INSTANT reading of a message of two or more clauses that writes a chart,
+    // while a clause POINTS at a chart (names it, or "this" with a click) the reading never writes — that clause was not served
+    // (v2: "make TSLA 60m, also swtich this to 1M" wrote TSLA alone, with the other clause's value). Instant paths never ask:
+    // the message goes to the model (decline). A chart the message EXCLUDES is not pointed at (changeWordsOf drops "…but leave
+    // TSLA alone" before naming — the exclusion rows pin it); a reading that writes nothing (a lookup) is never judged here.
+    // ONLY a single reading of the WHOLE message (spanSource 'whole'): one step of an NLM-1 multi-step reading (`rewrite`, run
+    // step by step by runCompound) is checked with that step's ops alone — the other clauses are its siblings', not unserved.
+    const oneReading = (steps || []).length > 0 && (steps || []).every(s => s.spanSource === 'whole')
+    if (instant && oneReading && !hits.T1 && segments >= 2 && written.size) {
+      const msg = String(ctx.message || '')
+      const live = Array.isArray(ctx.live) ? ctx.live : []
+      const uncovered = segmentSpans(msg).some((seg) => {
+        const text = slice(msg, seg)
+        const named = chartsNamedBy(changeWordsOf(text), live, ctx.sel || null)
+        const pointed = named.size ? [...named] : (ctx.sel && pointsAtClick(text) && !wordsNameASet(text) ? [ctx.sel] : [])
+        return pointed.length > 0 && !pointed.some(r => written.has(r))
+      })
+      if (uncovered) hits.T1 = 'uncovered'
+    }
     const methods = Object.fromEntries([...grounded].map(([k, v]) => [k, v.map(t => t.method)]))
     const label = (r) => (typeof ctx.labelOf === 'function' ? ctx.labelOf(r) : r) || 'a chart'
     let verdict = { ok: true, methods }
