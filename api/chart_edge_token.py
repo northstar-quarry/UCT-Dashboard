@@ -99,8 +99,19 @@ SEED_COOKIE_PATH = "/api/seed"
 #: session and the extra cookie is ignored. `tests/test_chart_edge_token.py` reads both files.
 QUOTES_COOKIE_PATH = "/api/stream/quotes"
 
+#: ⭐ DEEP SEALED HISTORY (2026-11-29, the anonymous-HIT finding). `/api/bars-history/*` is cached by the zone, and a
+#: cache HIT never reached the origin's gate: an anonymous read of a history any member had filled answered 200 HIT
+#: (MSFT D, 195,794 bytes, no cookie). The route now runs the Worker (edge/bars-edge-router/bars_history.js), which
+#: lets ONLY an entitled request meet the cache, so the member needs the token there too. None of the paths above
+#: reaches it (RFC 6265: after `/api/bars` comes `-`). Exactly that one path: it never reaches `/api/bars-today-pack`
+#: or `/api/barspack/*`. `BARS_HISTORY_PREFIX` in bars_history.js must stay this path + "/"
+#: (`tests/test_chart_edge_token.py` reads both). Until the route exists the origin ignores the extra cookie, and a
+#: member without it is still served by the origin from the session (uncached), never refused.
+BARS_HISTORY_COOKIE_PATH = "/api/bars-history"
+
 #: Every path the entitlement cookie is issued AND revoked on (auth.py `_set_chart_edge_cookie`).
-COOKIE_PATHS = (COOKIE_PATH, HIST_COOKIE_PATH, STREAM_COOKIE_PATH, SEED_COOKIE_PATH, QUOTES_COOKIE_PATH)
+COOKIE_PATHS = (COOKIE_PATH, HIST_COOKIE_PATH, STREAM_COOKIE_PATH, SEED_COOKIE_PATH, QUOTES_COOKIE_PATH,
+                BARS_HISTORY_COOKIE_PATH)
 
 #: Entitlement class — WHO the bearer is, not what they may read.
 #:

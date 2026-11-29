@@ -109,9 +109,12 @@ export const PREPARED = Object.freeze([STATUS.CONTEXT, STATUS.CURRENT, STATUS.UN
 export const HANDOFF_PAINTS = Object.freeze([STATUS.CONTEXT, STATUS.CURRENT, STATUS.UPDATING])
 /** The most linked charts' keys a typed warm fetches beside its own (_fetchLinked): a board's linked group is 2-4 charts. */
 export const LINKED_TYPED_MAX = 3
+/** (2026-11-29) The linked intraday keys a typed text joins the lake depth of before Enter (the typed warm's byte budget:
+ *  each is one key's lake target, network lakeTargetBars). */
+export const LINKED_LAKE_MAX = 2
 /** (2026-11-28, zero-network plan 1.4) How many of the typed text's likeliest completions are warmed at once
  *  (warmTypedCandidates). The top one also takes the typed slot (warmTypedSymbol: linked charts, the hidden pane). */
-export const CANDIDATE_POOL_K = 3
+export const CANDIDATE_POOL_K = 2   // (2026-11-28, the lead's budget: at most two symbols in flight; SymbolSearch tells two)
 /** `until` for an ensure that must ask the server whatever the held status says (no status satisfies it). */
 const ASK_AGAIN = Object.freeze([])
 /** ⚰️ (2026-11-25) How long the handoff USED to wait for the tail of a copy behind the clock before it painted the copy as
@@ -1340,8 +1343,8 @@ export function createPrefetch(o = {}) {
   }
 
   /** A warm's best-effort join of the lake's whole depth (store.lakeSeed). Never rejects. */
-  function _joinLake(key) {
-    try { if (S().lakeCarries?.(key)) Promise.resolve(S().lakeSeed?.(key)).catch(() => {}) } catch { /* a warm only */ }
+  function _joinLake(key, signal = null) {
+    try { if (S().lakeCarries?.(key)) Promise.resolve(S().lakeSeed?.(key, signal ? { signal } : undefined)).catch(() => {}) } catch { /* a warm only */ }
   }
 
   /** D/W/M: fetch `key`'s deep sealed history now and join it, the daily handoff's way with no
@@ -2427,6 +2430,23 @@ export function createPrefetch(o = {}) {
     const own = String(tf)
     const seen = new Set([own, String(fetchTf(own))])
     let n = 0
+    // ⭐⭐ (2026-11-29, the typed Enter's 300-850 ms on a daily chart linked to intraday ones, profiled) A LINKED KEY THAT IS
+    // ALREADY HELD STILL GETS ITS LAKE DEPTH. A held, current linked key was skipped here, so its depth (the lake: ~2,000
+    // rows the 30m / 5m chart shows zoomed out) was loaded only after Enter: the pieces were asked 70-120 ms after the
+    // key, decoded, joined (21-29 ms a join), and the switch's one-paint hold waited on them. The typing chart's own key
+    // and the held keys of an intraday typing chart already joined theirs (_joinLinked); a DAILY typing chart's linked
+    // intraday keys did not. Now every linked intraday key whose depth is due is joined while the member types, under the
+    // linked fetches' own signal (the next text aborts the load: store.lakeSeed `signal`), at most LINKED_LAKE_MAX keys a
+    // text (the byte budget: each load is one key's lake target, lakeTargetBars), its pieces decoded one per task
+    // (an unawaited load yields). The join only adds older rows to the typed ticker's keys: nothing a visible chart holds
+    // is replaced or evicted (a chart's own keys are pinned while it shows them).
+    let lakes = 0
+    const joinDepth = (k) => {
+      if (lakes >= LINKED_LAKE_MAX || signal.aborted) return
+      if (!S().lakePending?.(k)) return
+      lakes++
+      _joinLake(k, signal)
+    }
     for (const t of Array.isArray(alsoTfs) ? alsoTfs : []) {
       const k0 = String(t)
       if (!t || seen.has(k0)) continue
@@ -2436,15 +2456,15 @@ export function createPrefetch(o = {}) {
       const p = k ? parseKey(k) : null
       if (!p || p.window) continue
       const held = S().peek(k)
-      if (held?.restSeen && HANDOFF_PAINTS.includes(held.status) && !_behindClock(k, held)) continue
-      n++
       const date = !isIntradayTf(p.tf)
+      if (held?.restSeen && HANDOFF_PAINTS.includes(held.status) && !_behindClock(k, held)) { if (!date) joinDepth(k); continue }
+      n++
       Promise.resolve().then(async () => {
         if (signal?.aborted) return
         if (date) { _joinDeepDate(k, { priority: 'visible', cover, signal }).catch(() => {}); return }
         try { S().primeLake?.(k) } catch { /* a warm only */ }
         const s = await ensure(k, { until: DISPLAYABLE, priority: 'visible', signal, local: false, _s0: S().peek(k) || {} })
-        if (!signal?.aborted && s?.restSeen && !s.error) _joinLake(k)
+        if (!signal?.aborted && s?.restSeen && !s.error) joinDepth(k)
       }).catch(() => {})
     }
     return n

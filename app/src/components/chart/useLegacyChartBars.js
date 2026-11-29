@@ -1653,5 +1653,7 @@ export function useLegacyChartBars({
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
     _histPrependOn, _loadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold,
+    // (the BarStore source's held corrected history, #3227; the legacy source never holds one)
+    _historyStaging: false,
   }
 }

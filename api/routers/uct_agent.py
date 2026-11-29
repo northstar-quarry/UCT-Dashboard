@@ -244,7 +244,16 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             # NLM-1 D1: registry-derived routing v2, UCT_AGENT_ROUTING_V2 (default ON; 0 = kill switch) -- the browser has its own kill switch
             "routing_v2": routing_v2_enabled(),
             # the member door (UCT_AGENT_MEMBERS_ENABLED=1): paid members are let in
-            "members": members_enabled()}
+            "members": members_enabled(),
+            # M1 request ledger (UCT_AGENT_LEDGER, admin on UCT_AGENT_LEDGER_USERS only): the key is ABSENT while off, so
+            # this body is byte for byte master's
+            **_ledger_config(user)}
+
+
+def _ledger_config(user: dict) -> dict:
+    from api.services.uct_agent import ledger_stats
+    mode = ledger_stats.ledger_mode(user)
+    return {} if mode == "off" else {"ledger": mode}
 
 
 # ── COACH (Wave 3, UCT_AGENT_COACH, default off): the curated concept knowledge base the browser explains from ──
@@ -817,6 +826,33 @@ def agent_record(body: RecordIn, user: dict = Depends(require_admin_dark)):
     return {"conversationId": cid}
 
 
+# ── M1 REQUEST LEDGER (PR1, shadow): the content-free row summaries (services/uct_agent/ledger_stats.py) ──
+# POST: one closed summary per ledger row, accepted ONLY while ledger_mode(user) is on (an admin on UCT_AGENT_LEDGER_USERS
+# with UCT_AGENT_LEDGER=shadow) -- 404 otherwise, as if the route did not exist. GET: admins only (403 otherwise).
+# Both behind require_admin_always (AUDIT P4): admin-only whatever UCT_AGENT_MEMBERS_ENABLED says.
+# No text, no values, no identifiers are stored; retention 30 days (purged on every write and read).
+@router.post("/api/agent/ledger")
+def agent_ledger_stat(body: Any = Body(...), user: dict = Depends(require_admin_always)):
+    from api.services.uct_agent import ledger_stats
+    if ledger_stats.ledger_mode(user) == "off":
+        raise HTTPException(status_code=404, detail="Not found")
+    try:
+        stats = ledger_stats.validate_stats(body)
+    except ledger_stats.StatsError:
+        raise HTTPException(status_code=400, detail="Not a ledger summary.")
+    try:
+        ledger_stats.add(stats)
+    except Exception:  # noqa: BLE001 -- statistics never break a turn
+        log.exception("[uct-agent] could not store a ledger summary")
+    return {"ok": True}
+
+
+@router.get("/api/agent/ledger/stats")
+def agent_ledger_stats(limit: int = 1000, user: dict = Depends(require_admin_always)):
+    from api.services.uct_agent import ledger_stats
+    return {"retention_days": ledger_stats.RETENTION_DAYS, "rows": ledger_stats.rows(limit)}
+
+
 @router.get("/api/agent/conversations")
 def agent_conversations(user: dict = Depends(require_admin_dark)):
     from api.services.uct_agent import store
@@ -944,7 +980,8 @@ def agent_data(body: DataReadIn, user: dict = Depends(require_admin_dark)):
     model call; research.company may run one metered web lookup. Gated twice: the Agent's door like every route here
     (admin-only unless UCT_AGENT_MEMBERS_ENABLED=1), and refused unless UCT_AGENT_DATA=1 with the kind listed."""
     from api.services.uct_agent.marketdata import gateway
-    return gateway.read(body.kind, body.params, user_id=user.get("id"), turn_id=body.turn_id, purpose=body.purpose)
+    return gateway.read(body.kind, body.params, user_id=user.get("id"), turn_id=body.turn_id, purpose=body.purpose,
+                        role=user.get("role"))
 
 
 # ── Market Intelligence breadth slice 1 — LOCAL-RESULT BOUNDARY ────────────────────────────────────

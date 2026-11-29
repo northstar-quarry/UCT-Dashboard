@@ -47,7 +47,8 @@ import { parseColor } from '../../../utils/dividerColor'
 import { isVisibleOnTimeframe } from './instanceTimeframe'
 import { resolveInstanceFrames } from './calcTimeframeCapability'
 import { orderByDependency } from './sourceRef'
-import { joinsPriceScaleOf, pinScaleOf, PIN_SCALE_NONE } from './placement'
+import { joinsPriceScaleOf, pinScaleOf, PIN_SCALE_PRICE } from './placement'
+import { isHouseCopyMeta } from '../house/houseNames'
 
 /** `VWAP_TFS`, verbatim and in order — from `StockChart.jsx`, which no longer
  *  has it: VWAP is FLIPPED (B3 Task 11) and this is the only copy left.
@@ -162,7 +163,7 @@ export function eligibleInstances(instances, registry, ctx) {
     const fold = FOLDS[def.id]
     let out = fold ? fold(inst, c) : inst
     if (def.meta && Array.isArray(def.meta.appearance)) out = averageLook(out, c, def)
-    else if (joinsPriceScaleOf(def)) out = priceScaleJoinLook(out, c)
+    else if (joinsPriceScaleOf(def)) out = priceScaleJoinLook(out, c, def)
 
     // ⭐⭐ HIDDEN HERE ≠ GONE. Visibility (the member's "Show on") and a gated
     // calculation frame (a 1h RSI on a Daily chart) both HIDE rather than DROP:
@@ -220,9 +221,13 @@ export function eligibleInstances(instances, registry, ctx) {
  * keeps doing so, and only an instance actually drawn on price is touched (a member who moved
  * it to its own pane gets that pane's rules). In-memory, like every `renderLook`.
  */
-function priceScaleJoinLook(inst, c) {
+function priceScaleJoinLook(inst, c, def) {
   const onPrice = typeof c.targetOf === 'function' ? c.targetOf(inst) === 'price' : false
-  if (!onPrice || c.fitPriceToCandles) return inst
+  // ⭐ (owner, 2026-11-29: the line "far too low away from the candles" / off the bottom) an unedited UCT house copy
+  // (Fred RS) on the candles' scale joins the autoscale EVEN while the surface fits price to the candles: its line can
+  // never leave the pane. Its own-scale picks ("Under the bars", "No scale") already autoscale on their own values.
+  const house = !!(def && isHouseCopyMeta(def.meta)) && pinScaleOf(inst, def) === PIN_SCALE_PRICE
+  if (!onPrice || (c.fitPriceToCandles && !house)) return inst
   return { ...inst, renderLook: { ...(inst.renderLook || {}), autoscale: 'default' } }
 }
 
@@ -233,7 +238,7 @@ function averageLook(inst, c, def) {
     curved: !!(c.boldCandles || c.modelBookLook),
     // ⛔ PINNED TO "No scale" the average is the only thing on its own scale: 'exclude' there would
     // collapse it to the library's empty range (`placement.pinScaleOf`).
-    autoscale: c.fitPriceToCandles && pinScaleOf(inst, def) !== PIN_SCALE_NONE ? 'exclude' : 'default',
+    autoscale: c.fitPriceToCandles && pinScaleOf(inst, def) === PIN_SCALE_PRICE ? 'exclude' : 'default',
   }
   if (typeof c.showMaLabels === 'boolean') look.lastValue = c.showMaLabels && !c.lastBarOff
   let inputs = inst.inputs

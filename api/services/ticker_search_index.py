@@ -21,6 +21,7 @@ Design:
   • Best-effort everywhere — a build failure keeps the prior index (or the bare
     cap_universe fallback in the router); it never raises onto the request path.
 """
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import json
 import logging
 import os
@@ -432,10 +433,10 @@ def start_background_build() -> None:
             except Exception:
                 logger.exception("[ticker_search_index] periodic rebuild failed")
 
-    threading.Thread(target=_loop, name="ticker-search-index", daemon=True).start()
+    threading.Thread(target=_cpu_pin.bg(_loop), name="ticker-search-index", daemon=True).start()
     # L6 fix: the dollar-volume ranking keeps its OWN loop, so a boot-time read of a
     # not-yet-downloaded bars.db is retried in minutes instead of a day later.
-    threading.Thread(target=_liquidity_loop, name="ticker-search-liquidity", daemon=True).start()
+    threading.Thread(target=_cpu_pin.bg(_liquidity_loop), name="ticker-search-liquidity", daemon=True).start()
 
 
 def ready() -> bool:
@@ -457,6 +458,38 @@ def common_stocks_encoded() -> tuple[bytes, bool]:
     with _LOCK:
         _COMMON_CACHE.update({"key": key, "body": enc, "ready": bool(body["ready"])})
     return enc, bool(body["ready"])
+
+
+_ETF_CACHE: dict = {"key": None, "body": None, "ready": False}
+
+
+def etfs_encoded() -> tuple[bytes, bool]:
+    """(2026-11-29) (the JSON bytes of `etfs()`, ready?), built once per index build like `common_stocks_encoded`."""
+    with _LOCK:
+        key = (_BUILT_AT, _SNAP_V, len(_INDEX))
+        if _ETF_CACHE["key"] == key and _ETF_CACHE["body"] is not None:
+            return _ETF_CACHE["body"], _ETF_CACHE["ready"]
+    body = etfs()
+    enc = json.dumps(body, separators=(",", ":")).encode("utf-8")
+    with _LOCK:
+        _ETF_CACHE.update({"key": key, "body": enc, "ready": bool(body["ready"])})
+    return enc, bool(body["ready"])
+
+
+def etfs() -> dict:
+    """(2026-11-29, the chart search's local list) every symbol the index classifies as an ETF, with its exchange label:
+    {"ready", "built_at", "count", "rows": [[sym, exch], ...]}, sorted. The browser's symbol search completes ETF text
+    (GLD, SLV) from it at the keystroke, as it does stocks from the cap universe and the common shares. Not ready while
+    the index holds no rows."""
+    with _LOCK:
+        rows = list(_INDEX)
+        v, at = _SNAP_V, _BUILT_AT
+    # (review of #3159) the common shares' gate: an index from an older snapshot layout, or one with no ETF rows, answers
+    # NOT ready (never cached): a ready-but-empty list sent public for an hour would keep every browser's ETF text cold
+    if v < SNAPSHOT_V or not rows:
+        return {"ready": False, "built_at": at or None, "count": 0, "rows": []}
+    out = sorted([r["sym"], r.get("exch") or ""] for r in rows if r.get("type") == "etf" and r.get("sym"))
+    return {"ready": bool(out), "built_at": at or None, "count": len(out), "rows": out}
 
 
 def common_stocks() -> dict:

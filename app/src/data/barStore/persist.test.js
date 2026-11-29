@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { reduce, initialState, isSealedRow } from './reducer'
 import { createRegistry } from './registry'
-import { createPersist, toCacheRows, encodeMeta, decodeEntry, rowHash, histStamp, PERSIST_DEBOUNCE_MS } from './persist'
+import { createPersist, toCacheRows, encodeMeta, decodeEntry, rowHash, rowHashLegacy, histStamp, PERSIST_DEBOUNCE_MS } from './persist'
 import { forSeeds, simulateIntraday, rng, etUnix } from './__fixtures__/seededSeries'
 import { isHolidayISO } from '../../utils/marketSession'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
@@ -97,7 +97,7 @@ describe('S8 invalidation rules of the provenance envelope', () => {
   it('a stored row changed by another writer cuts the span that covers it', () => {
     const s = sealedState()
     expect(sealedOf(s).length).toBe(4)
-    const rows = toCacheRows(s)
+    const rows = [...toCacheRows(s)]   // (the store's own rows: copied before this test edits one)
     rows[2] = { ...rows[2], c: rows[2].c + 0.5, h: rows[2].h + 0.5 }
     const h = hydrate({ bars: rows, meta: encodeMeta(s) })
     expect(sealedOf(h)).toEqual([])                 // the one span is gone — rows hydrate as local
@@ -112,6 +112,51 @@ describe('S8 invalidation rules of the provenance envelope', () => {
     const extra = [...rows, bar(T(2), 1)].sort((a, b) => a.t - b.t)   // off-grid stray inside the span
     const h = hydrate({ bars: extra, meta: encodeMeta(s) })
     expect(sealedOf(h).length).toBeLessThanOrEqual(4)
+  })
+
+  // ⭐ (2026-11-29, boot garbage) the fingerprint is FNV-1a over the values' float64 bits, building no string (the string
+  // form was ~28 MB of garbage per /charts open); a copy written before it (no `hk`) still verifies: no re-fetch on deploy
+  it('rowHash is FNV-1a over the float64 bits of o h l c v (-0 as 0, every NaN as one)', () => {
+    const ref = (b) => {
+      const f = new Float64Array(1), u = new Uint32Array(f.buffer)
+      let h = 0x811c9dc5
+      for (let x of [b.o, b.h, b.l, b.c, b.v ?? 0]) {
+        x = +x; f[0] = x === 0 ? 0 : (x !== x ? NaN : x)
+        h = Math.imul(h ^ u[0], 0x01000193) >>> 0
+        h = Math.imul(h ^ u[1], 0x01000193) >>> 0
+      }
+      return h
+    }
+    const b = { o: 101.25, h: 102.5, l: 99.875, c: 100.125, v: 123456 }
+    expect(rowHash(b)).toBe(ref(b))
+    expect(rowHash({ ...b, o: -0 })).toBe(rowHash({ ...b, o: 0 }))
+    expect(rowHash({ ...b, v: undefined })).toBe(rowHash({ ...b, v: 0 }))
+    expect(rowHash(b)).not.toBe(rowHashLegacy(b))
+  })
+
+  it('a copy fingerprinted the old way (no hk) still verifies its spans; a changed row in it still cuts them', () => {
+    const s = sealedState()
+    const rows = toCacheRows(s)
+    const meta = encodeMeta(s)
+    expect(meta.sealed.hk).toBe(2)
+    const legacy = { ...meta, sealed: { t: meta.sealed.t, h: meta.sealed.t.map((t) => rowHashLegacy(rows.find((r) => r.t === t))) } }
+    expect(sealedOf(hydrate({ bars: rows, meta: legacy })).length).toBe(sealedOf(s).length)
+    const bad = rows.map((r, i) => (i === 2 ? { ...r, c: r.c + 0.5 } : r))
+    expect(sealedOf(hydrate({ bars: bad, meta: legacy }))).toEqual([])
+    // and a new-kind copy is read with the new fingerprint only (an old-kind hash under hk 2 does not verify)
+    expect(sealedOf(hydrate({ bars: rows, meta: { ...legacy, sealed: { ...legacy.sealed, hk: 2 } } }))).toEqual([])
+  })
+
+  // ⭐ (2026-11-29, boot garbage, item E) an intraday write hands the caches the store's own rows: no copy per write
+  it("a write reuses each stored row's cache row (no per-write copy), writes t o h l c v only, and reads back the same", () => {
+    const s = sealedState()
+    const rows = toCacheRows(s)
+    expect(rows.every((r) => Object.keys(r).sort().join() === 'c,h,l,o,t,v')).toBe(true)   // no rev / fin / src / ab persisted
+    const again = toCacheRows(s)
+    expect(again.every((r, i) => r === rows[i])).toBe(true)                               // the same rows: built once
+    const h = hydrate({ bars: rows, meta: encodeMeta(s) })
+    expect(sealedOf(h).length).toBe(sealedOf(s).length)
+    expect(h.bars.map((b) => [b.t, b.o, b.h, b.l, b.c, b.v])).toEqual(s.bars.map((b) => [b.t, b.o, b.h, b.l, b.c, b.v]))
   })
 
   it('a span is clipped to the stored depth (the IDB cap trims the oldest rows)', () => {

@@ -97,12 +97,16 @@ def test_the_bare_word_is_never_a_spelling_of_it(conv):
 
 def test_it_is_asked_once_and_the_choice_builds_the_librarys_formula_and_is_remembered(conv, account, clean_env, model):
     mem = memory_of(account)
+    # (was: each is asked which, with no call) ⭐⭐ OWNER RULING 2026-11-29: the slow one is UCT's standard, so each is
+    # BUILT to the library's formula with K smoothing 3, in one call, and said; nothing is remembered from a standard
     for words in ("Add the Stochastic", "Add the Stochastic Oscillator"):
-        client = model([])
+        client = model([emits(library(3))])
         r = conv.converse(words, user_id="u1", view=empty_view(0), chart=CHART, memory=mem)
-        assert r["disposition"] == "clarify" and r["asked"] == "stochastic_kind" and client.calls == [], words
-        assert r["envelope"]["questions"][0] == {"id": "stochastic_kind", "text": QUESTION, "choices": [SLOW, FAST]}
+        assert r["ok"] is True and r["disposition"] == "change" and len(client.calls) == 1, (words, r)
+        assert r["standard"] == ["stochastic_kind"]
+        assert any("UCT's standard" in a.get("text", "") for a in r["envelope"]["assumptions"])
     assert account == {}
+    assert conv.clarify_question("stochastic_kind") == {"id": "stochastic_kind", "text": QUESTION, "choices": [SLOW, FAST]}
     # the fast one, tapped: built to the library's formula with K smoothing 1, in one call
     client = model([emits(library(1))])
     r = conv.converse(FAST, user_id="u1", view=empty_view(0), chart=CHART, snippets=asked("Add the Stochastic"), memory=mem)

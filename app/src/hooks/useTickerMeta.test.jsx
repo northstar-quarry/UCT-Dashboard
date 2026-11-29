@@ -43,6 +43,31 @@ describe('useTickerMeta', () => {
     await waitFor(() => expect(result.current).toEqual(NULL_META))
   })
 
+  // ⭐⭐ (Q-FRED-DOTS100, 2026-11-29) one empty answer from a cold server left Fred RS blank on 6 of 100 random charts
+  it('⭐ an EMPTY answer is "not yet": the fetcher throws, and the hook re-asks until the real answer lands', async () => {
+    const empty = { name: null, sector: null, industry: null, theme: null, exchange: null, security_type: null }
+    global.fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => empty })
+      .mockResolvedValue({ ok: true, json: async () => ({ name: 'NOVANTA', industry: 'Hardware', exchange: 'NASDAQ' }) })
+    await expect(fetcher('/api/ticker-meta/NOVT')).rejects.toThrow(/not yet answered/)
+    const retrying = ({ children }) => (
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, errorRetryInterval: 10, shouldRetryOnError: true }}>{children}</SWRConfig>
+    )
+    global.fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => empty })
+      .mockResolvedValue({ ok: true, json: async () => ({ name: 'NOVANTA', industry: 'Hardware', exchange: 'NASDAQ' }) })
+    const { result } = renderHook(() => useTickerMeta('NOVT'), { wrapper: retrying })
+    // the hook's own `errorRetryInterval` (4 s, SWR jitter 0.5-1.5x) spaces the re-ask: 2-6 s after the empty answer
+    await waitFor(() => expect(result.current.industry).toBe('Hardware'), { timeout: 9000 })
+    expect(global.fetch).toHaveBeenCalledTimes(2)                       // the empty answer, then the re-ask
+  }, 15000)
+
+  it('⛔ CONTROL: a definite miss (`not_found`, not a ticker) is an answer: kept, never retried', async () => {
+    global.fetch = vi.fn().mockResolvedValue({ ok: true,
+      json: async () => ({ name: null, sector: null, industry: null, exchange: null, not_found: true, message: 'No data for ZZQXV' }) })
+    await expect(fetcher('/api/ticker-meta/ZZQXV')).resolves.toEqual(NULL_META)
+  })
+
   it('null-safe when JSON parsing throws', async () => {
     global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => { throw new Error('bad json') } })
     const { result } = renderHook(() => useTickerMeta('TSLA'), { wrapper })

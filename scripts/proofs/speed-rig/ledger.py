@@ -5,7 +5,7 @@ every pass measures COLD names (never opened by an earlier run, so no edge, orig
 Parallel passes of one sweep must not share a ticker either.
 THE REUSE WINDOW (the lead, 2026-11-28, when 199 runs had used 2,268 of the 2,269-ticker pool in ten hours and every
 sweep was refused): plan.py hands out every never-used ticker first, then a ticker whose last run is older than
-plan.REUSE_AFTER_DAYS (14). The browser side of a reused name is cold (every pass's profile is fresh); the server side
+plan.REUSE_AFTER_DAYS (2 since 2026-11-29; it was 14). The browser side of a reused name is cold (every pass's profile is fresh); the server side
 may be warm, so the run records its reused names (`reused`) and grade.py grades them apart.
 THE POOL (`repool`, 2026-11-28): the app's whole listed universe (/api/ticker-universe = api/data/cap_universe.json,
 ~3.6k $300M+ symbols), most liquid first (its `pop` rank), WITHOUT the ETFs and indexes (production's classifier,
@@ -165,7 +165,7 @@ def write(ledger: dict, parent: str | None, message: str, git_dir: str | None = 
     return commit
 
 
-def update(fn, message: str, git_dir: str | None = None, remote: str = "origin", tries: int = 6):
+def update(fn, message: str, git_dir: str | None = None, remote: str = "origin", tries: int = 12):
     """Read, apply fn(ledger) -> (new ledger, result), write; on a lost race re-read and apply again."""
     last = None
     for _ in range(tries):
@@ -391,6 +391,36 @@ def self_check() -> None:
             raise AssertionError(f"a bad answer was taken ({why})")
         except SystemExit as e:
             assert why in str(e), e
+    # (2026-11-28, parallel sweeps) THE CLAIM IS ATOMIC: two writers that read the same ledger both allocate; the second
+    # push is refused (not a fast-forward), it re-reads the winner's ledger and allocates again from what is left, so the
+    # two claims never share a ticker. Proved on a real bare repository.
+    with tempfile.TemporaryDirectory() as td:
+        bare = os.path.join(td, "r.git")
+        _git(["init", "--bare", "-q", bare], git_dir=None)
+        base = empty()
+        base["pool"]["tickers"] = [f"Q{i:02d}" for i in range(10)]
+        write(base, None, "seed", bare, bare)
+        sha0, led0 = read(bare, bare)
+
+        def claim(n, tag):
+            def fn(led):
+                taken = used(led)
+                got = [t for t in led["pool"]["tickers"] if t not in taken][:n]
+                new = json.loads(json.dumps(led))
+                new["runs"].append({"id": tag, "at": now(), "tickers": got})
+                return new, got
+            return fn
+        # writer 1 wins with the ledger both read; writer 2, holding that same old read, is refused, then retries
+        new1, got1 = claim(4, "w1")(json.loads(json.dumps(led0)))
+        write(new1, sha0, "w1", bare, bare)
+        stale2, _ = claim(4, "w2")(json.loads(json.dumps(led0)))
+        try:
+            write(stale2, sha0, "w2-stale", bare, bare)
+            raise AssertionError("a push on a stale ledger was accepted")
+        except Conflict:
+            pass
+        _, _, got2 = update(claim(4, "w2"), "w2", bare, bare)
+        assert got1 == ["Q00", "Q01", "Q02", "Q03"] and got2 == ["Q04", "Q05", "Q06", "Q07"] and not set(got1) & set(got2), (got1, got2)
     print("ledger self-check: ok")
 
 

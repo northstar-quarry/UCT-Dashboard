@@ -89,6 +89,8 @@ def test_the_lifespan_tunes_the_interpreter_before_it_starts_any_thread(monkeypa
 
     monkeypatch.setattr(bam, "_tune_interpreter", tune)
     monkeypatch.setattr(bam, "threading", types.SimpleNamespace(Thread=thread))
+    from api.services import bars_cpu_pin            # the boot threads start through its spawn helper
+    monkeypatch.setattr(bars_cpu_pin, "threading", types.SimpleNamespace(Thread=thread))
 
     async def enter():
         async with bam._lifespan(None):
@@ -99,3 +101,18 @@ def test_the_lifespan_tunes_the_interpreter_before_it_starts_any_thread(monkeypa
     except _Stop:
         pass
     assert order[:2] == ["tune", "thread"]
+
+def test_the_access_log_is_off_unless_armed(monkeypatch):
+    """Every process's per-request line goes from its event loop to one rate-limited stdout: off by default."""
+    monkeypatch.delenv("BARS_API_ACCESS_LOG_ENABLED", raising=False)
+    assert bam._access_log() is False
+    monkeypatch.setenv("BARS_API_ACCESS_LOG_ENABLED", "1")
+    assert bam._access_log() is True
+
+
+def test_both_uvicorn_runs_pass_the_access_log_switch():
+    import ast
+    import inspect
+    tree = ast.parse(inspect.getsource(bam.main))
+    runs = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "run"]
+    assert len(runs) == 2 and all(any(k.arg == "access_log" for k in r.keywords) for r in runs)

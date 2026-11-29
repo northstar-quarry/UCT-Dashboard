@@ -728,10 +728,12 @@ def test_the_named_cases_answer_with_the_librarys_own_formulas_and_one_substitut
     # ONLY THE NAME IS WITHHELD: a held name alone is a control; with the member's own rule it is an example
     held = controls.pop("ctl-held-name")["turns"][0]
     assert held["expect"] == {"kind": "refused", "gate_prefix": "named:unchecked", "max_model_calls": 0}
-    # OWNER RULING 2026-11-18: a moving average with no kind named is a question the door asks itself
+    # (was: OWNER RULING 2026-11-18: a moving average with no kind named is a question the door asks itself)
+    # ⭐⭐ OWNER RULING 2026-11-29: that has a standard now; the control is a question the door still asks itself, with no
+    # model call: an acronym naming two indicators and no standard between them
     which = controls.pop("ctl-which-average")["turns"][0]
     assert which["expect"] == {"kind": "clarify", "max_model_calls": 0} and "ctl-which-average#0" not in script
-    assert "moving average" in which["words"] and not any(k in which["words"].lower() for k in ("simple", "exponential", "sma", "ema"))
+    assert which["words"] == "Add ADL"
     held_ids = {e["id"] for e in ni.held_names()}
     assert [i for a, i in ni.phrases() if a in held["words"].lower() and i in held_ids] == ["ttm_squeeze"]
     own = next(c for c in doc["cases"] if c["id"] == "held-own-words")["turns"][0]
@@ -778,10 +780,12 @@ def test_a_named_indicator_is_built_to_its_checked_formula_in_one_call_and_a_sub
     held = rows["ctl-held-name"]
     assert held["grade"]["ok"] is True and held["model_calls"] == 0 and held["server"]["gate"] == "named:unchecked"
     assert "in your own words" in held["server"]["reason"] and held["client"]["changed"] is False
+    # (was: "Add a 50 day moving average" was asked which kind) ⭐⭐ OWNER RULING 2026-11-29: that has a standard now;
+    # the control is a question the door still asks, with no call: an acronym naming two indicators
     asked = rows["ctl-which-average"]
     assert asked["grade"]["ok"] is True and asked["model_calls"] == 0 and asked["client"]["changed"] is False
     assert asked["server"]["disposition"] == "clarify" and asked["server"]["attempts"] == 0
-    assert asked["server"]["envelope"]["questions"][0]["text"] == "Which kind of moving average?"
+    assert asked["server"]["envelope"]["questions"][0]["text"] == "ADL could mean two indicators. Which one?"
     own = rows["held-own-words"]
     assert own["grade"]["ok"] is True and own["server"]["attempts"] == 1 and own["client"]["changed"] is True
     (label,) = own["server"]["envelope"]["assumptions"]
@@ -802,15 +806,24 @@ def test_every_registry_question_has_a_case_that_asks_it_and_a_choice_that_answe
     doc = json.loads(io.open(CLARIFY_CASES, encoding="utf-8").read())
     script = json.loads(io.open(CLARIFY_SCRIPT, encoding="utf-8").read())["turns"]
     cases = {c["id"]: c for c in doc["cases"] if c["group"] == "example"}
+    # ⭐⭐ OWNER RULING 2026-11-29: a question with a STANDARD is never asked: its case is ONE turn, built in one call
+    # with the standard, and it must SAY so; a question without one (an acronym naming two indicators) is still
+    # asked, then answered by one of its own choices.
     for q in registry:
         case = cases["clarify-" + q["id"].replace("_", "-")]
+        if q.get("standard"):
+            (built,) = case["turns"]
+            assert built["expect"]["kind"] == "change" and built["expect"]["max_model_calls"] == 1, q["id"]
+            assert built["expect"]["says"], q["id"]                               # the standard is said
+            assert len(script[f"{case['id']}#0"]) == 1 and f"{case['id']}#1" not in script
+            continue
         ask, answer = case["turns"]
         assert ask["expect"] == {"kind": "clarify", "max_model_calls": 0} and ask["model_expected"] is False
         assert answer["words"] in q["choices"], (q["id"], answer["words"])          # answered by one of its OWN choices
         assert answer["expect"]["kind"] == "change" and answer["expect"]["max_model_calls"] == 1
         assert f"{case['id']}#0" not in script and len(script[f"{case['id']}#1"]) == 1   # no answer armed for the question turn
     both = cases["clarify-kind-then-length"]["turns"]
-    assert [t["expect"]["kind"] for t in both] == ["clarify", "clarify", "change"]
+    assert [t["expect"]["kind"] for t in both] == ["change"]                       # (was: clarify, clarify, change)
     assert cases["clarify-nothing-open"]["turns"][0]["expect"]["kind"] == "change"
     controls = {c["id"]: c for c in doc["cases"] if c["group"] == "control"}
     base = {c["id"]: c for c in json.loads(io.open(ROOT / "tests" / "fixtures" / "authoring" / "converse_eval_cases.json", encoding="utf-8").read())["cases"]}
@@ -829,24 +842,25 @@ def test_the_door_asks_one_question_at_a_time_and_an_answer_builds(tmp_path):
     rows = {}
     for r in _records(out):
         rows.setdefault(r["case"], []).append(r)
-    for cid, want in (("clarify-average-kind", "Which kind of moving average?"),
-                      ("clarify-average-length", "How many bars should the average use?"),
-                      ("clarify-cross-meaning", "When should a cross count?"),
-                      ("clarify-benchmark", "Compared with which symbol?"),
-                      ("clarify-breakout-window", "How many bars back should a breakout look?")):
+    # ⭐⭐ OWNER RULING 2026-11-29: (was: each registry question asked with no call, then answered in ONE) each
+    # question with a standard is BUILT with it in ONE call, and the case's `says` holds that it was said
+    for cid in ("clarify-average-kind", "clarify-average-length", "clarify-cross-meaning", "clarify-benchmark",
+                "clarify-breakout-window", "clarify-stochastic-kind", "clarify-acronym-dmi"):
+        (built,) = rows[cid]
+        assert built["model_calls"] == 1 and built["server"]["disposition"] == "change", cid
+        assert built["grade"]["ok"] is True and built["client"]["changed"] is True, (cid, built["grade"].get("problems"))
+    for cid, want in (("clarify-acronym-adl", "ADL could mean two indicators. Which one?"),
+                      ("clarify-acronym-ad", "AD could mean two indicators. Which one?")):
         asked, answered = rows[cid]
         assert asked["model_calls"] == 0 and asked["server"]["disposition"] == "clarify" and asked["client"]["changed"] is False
         assert asked["server"]["envelope"]["questions"][0]["text"] == want and len(asked["server"]["envelope"]["questions"]) == 1
         assert answered["model_calls"] == 1 and answered["grade"]["ok"] is True and answered["client"]["changed"] is True, cid
-    first, second, built = rows["clarify-kind-then-length"]
-    assert [r["model_calls"] for r in (first, second, built)] == [0, 0, 1]
-    assert first["server"]["envelope"]["questions"][0]["id"] == "average_kind"
-    assert second["server"]["envelope"]["questions"][0]["id"] == "average_length"
-    assert built["grade"]["ok"] is True and built["client"]["changed"] is True
+    (built,) = rows["clarify-kind-then-length"]                                   # both standards, one call
+    assert built["model_calls"] == 1 and built["grade"]["ok"] is True and built["client"]["changed"] is True
     (direct,) = rows["clarify-nothing-open"]
     assert direct["model_calls"] == 1 and direct["server"]["disposition"] == "change"
-    # the benchmark's answer reads another symbol, which these bars cannot value: matched by hash
-    _asked, answered = rows["clarify-benchmark"]
+    # the benchmark's build reads another symbol, which these bars cannot value: matched by hash
+    (answered,) = rows["clarify-benchmark"]
     assert [d["match"] for d in answered["grade"]["match"]] == ["hash"]
 
 
@@ -856,9 +870,9 @@ def test_CONTROL_a_wrong_formula_that_reads_another_symbol_fails_grading(tmp_pat
     and two different formulas are "equal" bar for bar. The benchmark case can still fail: the
     answer scripted as a DIFFERENCE where the reference is a ratio is not accepted."""
     script = json.loads(io.open(CLARIFY_SCRIPT, encoding="utf-8").read())
-    text = json.dumps(script["turns"]["clarify-benchmark#1"])
+    text = json.dumps(script["turns"]["clarify-benchmark#0"])                     # (#1 before the 2026-11-29 ruling)
     assert text.count('"name": "/"') == 1
-    script["turns"]["clarify-benchmark#1"] = json.loads(text.replace('"name": "/"', '"name": "-"'))
+    script["turns"]["clarify-benchmark#0"] = json.loads(text.replace('"name": "/"', '"name": "-"'))
     bad = tmp_path / "bad_benchmark.json"
     bad.write_text(json.dumps(script), encoding="utf-8")
     proc, _work, out = _run(tmp_path, "--cases", str(CLARIFY_CASES), "--script", str(bad), "--only", "clarify-benchmark")
@@ -926,8 +940,8 @@ def test_a_remembered_choice_is_used_and_said_beside_the_assistants_note_and_bes
 @needs_node
 def test_a_case_fails_when_the_answer_does_not_say_what_it_must_and_when_nothing_was_chosen_before(tmp_path):
     """The two new fields can FAIL a case. (1) A phrase the answer does not carry fails it, by name.
-    (2) Without `remembers` the same request is a question, not a build: so the case really does
-    run on what the member chose before."""
+    (2) Without `remembers` the same request is built with UCT's standard (2026-11-29; it was a question) and does
+    not say what the case requires: so the case really does run on what the member chose before."""
     doc = json.loads(io.open(CLARIFY_CASES, encoding="utf-8").read())
     case = next(c for c in doc["cases"] if c["id"] == "remembered-kind-with-a-note")
     wrong = json.loads(json.dumps(case))
@@ -950,8 +964,11 @@ def test_a_case_fails_when_the_answer_does_not_say_what_it_must_and_when_nothing
     assert said["server"]["disposition"] == "change" and said["client"]["changed"] is True      # it built ...
     assert said["grade"]["ok"] is False                                                          # ... and still failed
     assert any("does not say 'Using a simple average, as you chose before'" in p for p in said["grade"]["problems"])
+    # (was: without `remembers` it is a question) ⭐⭐ 2026-11-29: it is built with UCT's standard instead, so it does not
+    # say "as you chose before", and the case still FAILS: it really does run on what the member chose before
     asked = rows["nothing-chosen-before"]
-    assert asked["server"]["disposition"] == "clarify" and asked["model_calls"] == 0 and asked["grade"]["ok"] is False
+    assert asked["server"]["disposition"] == "change" and asked["grade"]["ok"] is False
+    assert any("as you chose before" in p for p in asked["grade"]["problems"])
 
 
 @needs_node

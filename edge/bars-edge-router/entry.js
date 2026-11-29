@@ -14,6 +14,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import worker from "./worker.js";
 import { serveLakePiece } from "./history.js";
 import { serveTail } from "./tail.js";
+import { serveSeedPiece } from "./seed_piece.js";
 
 export class LakePiece extends WorkerEntrypoint {
   fetch(request) { return serveLakePiece(request, this.env); }
@@ -21,6 +22,12 @@ export class LakePiece extends WorkerEntrypoint {
 
 export class BarsTail extends WorkerEntrypoint {
   fetch(request) { return serveTail(request, this.env); }
+}
+
+/** One symbol's validated seed window out of R2 (seed_piece.js serveSeedPiece). CACHED, tiered, a year: the key is
+ *  the content (pack, symbol, length, CRC). Reached only by `ctx.exports`, after the entitlement check. */
+export class SeedPiece extends WorkerEntrypoint {
+  fetch(request) { return serveSeedPiece(request, this.env); }
 }
 
 export default worker;

@@ -67,7 +67,17 @@ describe('placement', () => {
     const i = inst('u_plain', { placement: { pinScale: 'none' } })
     expect(resolvePlacement(i, PLAIN, { mainScaleMargins: MARGINS })).toEqual(EXPECTED('u_plain:1'))
     expect(PIN_SCALE_PREFIX).toBe('pin:')
-    expect(PIN_SCALE_LABELS).toEqual({ price: 'Same as price', none: 'No scale' })
+    expect(PIN_SCALE_LABELS).toEqual({ price: 'Same as price', none: 'No scale', under: 'Under the bars (like UCT RS)' })
+  })
+
+  it("⭐ 'Under the bars' (owner, 2026-11-28) is UCT RS Line's own-scale framing: its own invisible scale in the lowest third", () => {
+    const i = inst('u_fred1', { placement: { pinScale: 'under' } })
+    const ownRs = resolvePlacement({ instanceId: 'rs:1', defId: 'own', inputs: {} }, OWN, { mainScaleMargins: MARGINS })
+    const fred = resolvePlacement(i, FRED, { mainScaleMargins: MARGINS })
+    expect(fred).toEqual({ ...ownRs, scaleId: 'own:u_fred1:1' })      // the very band UCT RS draws in
+    expect(fred.scaleOptions.scaleMargins).toEqual({ top: 0.62, bottom: 0.04 })
+    expect(isInstanceScaleId(fred.scaleId)).toBe(true)               // its labels and dots follow the line
+    expect(pinScaleOf(i, FRED)).toBe('under')
   })
 
   it('two instances get two scales (two lines never autoscale together)', () => {
@@ -125,16 +135,19 @@ describe('placement', () => {
   })
 })
 
-describe("the Fred RS default (owner's live TradingView chart, 2026-11-27: the main price scale)", () => {
-  it("an unedited Fred RS copy with nothing stored is 'Same as price': the candles' scale, joining the price autoscale", () => {
+describe("the Fred RS default (owner, 2026-11-29, after the TradingView side by side: 'Same as price')", () => {
+  it("an unedited Fred RS copy with nothing stored is 'Same as price': the candles' scale, where TradingView draws it", () => {
     expect(defaultPinScaleOf(FRED)).toBe(PIN_SCALE_PRICE)
     expect(pinScaleOf(inst('u_fred1'), FRED)).toBe(PIN_SCALE_PRICE)
     expect(resolvePlacement(inst('u_fred1'), FRED, { mainScaleMargins: MARGINS }).scaleId).toBe(MAIN_PRICE_SCALE_ID)
-    // the real Fred document declares `joinPriceScale` (its plots take part in the candles' autoscale, as an
-    // `overlay = true` study's do on TradingView)
     const JOIN = { ...FRED, placement: { target: 'price', joinPriceScale: true } }
-    const pl = resolvePlacement(inst('u_fred1'), JOIN, { mainScaleMargins: MARGINS })
-    expect(pl.scaleId).toBe(MAIN_PRICE_SCALE_ID)
+    expect(resolvePlacement(inst('u_fred1'), JOIN, { mainScaleMargins: MARGINS }).scaleId).toBe(MAIN_PRICE_SCALE_ID)
+  })
+
+  it("'Under the bars' is still a member's pick: a stored pick wins", () => {
+    const i = inst('u_fred1', { placement: { pinScale: 'under' } })
+    expect(pinScaleOf(i, FRED)).toBe('under')
+    expect(resolvePlacement(i, FRED, { mainScaleMargins: MARGINS }).scaleId).toBe('own:u_fred1:1')
   })
 
   it('a member who picked "No scale" keeps it, and "Same as price" too', () => {
@@ -296,11 +309,19 @@ describe('through the binder (a recording chart)', () => {
     applyData: (series, data) => { if (series && data) series.setData(data) },
   })
 
-  it("a Fred copy with nothing stored binds on the candles' scale and writes no scale (the owner's TradingView default)", () => {
+  it("a Fred copy with nothing stored binds on the candles' scale and writes no scale (the owner's TradingView look)", () => {
     const fake = createFakeChart()
     const r = createBinder({ chart: fake.chart, LWC: fake.LWC }).sync(ctxFor([inst('u_fred1')], reg(FRED)))
     expect(r && r.bound).toBeGreaterThan(0)
     expect(fake.seriesCreated.length).toBeGreaterThan(0)
+    for (const x of fake.seriesCreated) expect(x.__options.priceScaleId).toBe(MAIN_PRICE_SCALE_ID)
+    expect(fake.calls.filter((c) => c.method === 'priceScale.applyOptions')).toEqual([])
+  })
+
+  it("a Fred copy the member pinned 'Same as price' binds on the candles' scale and writes no scale (the owner's TradingView look)", () => {
+    const fake = createFakeChart()
+    const r = createBinder({ chart: fake.chart, LWC: fake.LWC }).sync(ctxFor([inst('u_fred1', { placement: { pinScale: 'price' } })], reg(FRED)))
+    expect(r && r.bound).toBeGreaterThan(0)
     for (const x of fake.seriesCreated) expect(x.__options.priceScaleId).toBe(MAIN_PRICE_SCALE_ID)
     expect(fake.calls.filter((c) => c.method === 'priceScale.applyOptions')).toEqual([])
   })
@@ -365,5 +386,27 @@ describe('the writer, and the round trip', () => {
     const round = normalizeInstances(JSON.parse(JSON.stringify(a.indicatorInstances)))
     const list = round.kept
     expect(list.find((i) => i.instanceId === 'atr:1').placement.pinScale).toBe('none')
+  })
+})
+
+
+// ─── ⭐ (owner, 2026-11-29: the line "far too low away from the candles", off the bottom at UCT's zoom) — A HOUSE FRED ON
+// THE CANDLES' SCALE IS ALWAYS IN VIEW ────────────────────────────────────────────────────────────────────────────────
+describe('the house Fred on the candles\' scale joins the autoscale even while the chart fits price to the candles', () => {
+  const JOIN = { ...FRED, placement: { target: 'price', joinPriceScale: true } }
+  const PLAIN_JOIN = { ...PLAIN, placement: { target: 'price', joinPriceScale: true } }
+  const look = (def, i, fit) => {
+    const get = (id) => (id === def.id ? def : null)
+    const kept = eligibleInstances([i], get, { targetOf: () => 'price', fitPriceToCandles: fit }).kept[0]
+    return (kept && kept.renderLook) || {}
+  }
+  it('Fred, nothing stored, Scale price chart only ON: autoscale "default" (its line stretches the axis, never cut off)', () => {
+    expect(look(JOIN, inst('u_fred1'), true).autoscale).toBe('default')
+  })
+  it('⛔ CONTROL: another overlay script under the same surface keeps the candles-only fit (no render look)', () => {
+    expect(look(PLAIN_JOIN, inst('u_plain'), true).autoscale).toBeUndefined()
+  })
+  it('⛔ CONTROL: Fred pinned under the bars is not joined to the candles (it is on its own scale)', () => {
+    expect(look(JOIN, inst('u_fred1', { placement: { pinScale: 'under' } }), true).autoscale).toBeUndefined()
   })
 })

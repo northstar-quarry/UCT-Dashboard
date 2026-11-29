@@ -56,7 +56,7 @@ import {
 } from './types'
 import { deriveStatus } from './status'
 import { clampToExtendedSession } from './extendedSession'
-import { historyReachesTail } from '../../utils/historyPrepend'
+import { historyReachesTail, prependOlder } from '../../utils/historyPrepend'
 
 // ── source ranks (tie-break among equal revs) ────────────────────────────────
 const RANK = Object.freeze({ local: 0, tick: 1, push: 2, final: 3, rest: 4 })
@@ -529,6 +529,10 @@ function settleDeveloping(state, bars, dev) {
 /** Relative tolerance of the basis test: a row pair's four price ratios must agree to it
  *  (one uniform rescale), and |r - 1| must exceed it for a rescale to count. Wide enough for
  *  4-decimal rounding on a cheap name, far below any split / re-adjustment. */
+// ⛔ (review of #3170) `adj_basis` is a SPLIT basis only: the server adjusts for splits, never for dividends, so two copies
+// of one series differ by a split ratio (far above BASIS_EPS) or not at all. If dividend-adjusted series are ever
+// introduced (re-adjustments of well under 1%), BASIS_EPS must tighten, or basis stamps become mandatory on every copy,
+// FIRST: an unstamped copy's proof (`_basisProven`) and basisVerdict both read a 0.5% re-basing as the same basis.
 export const BASIS_EPS = 0.005
 /** Volume tolerance of a rescaled pair: server v / local v ≈ 1/r (a split moves volume) or
  *  ≈ 1 (a price-only re-adjustment). */
@@ -674,6 +678,52 @@ function _formingOf(p, state) {
   return held && held.t === t && held.forming === f ? held : Object.freeze({ t, forming: f })
 }
 
+/** Does answer `p` name ANOTHER row series than `state` holds: another cache_key or adj_basis (`ckChanged`, `ckWhy`),
+ *  or a risen history_rev (`histRose`)? The ONE test applyRest resets on and `answerReplacesHistory` reads. */
+function _identityChange(state, p) {
+  const inCk = p.cache_key ?? null
+  const inHist = numOrNull(p.history_rev)
+  const inAdj = _stampOf(p)
+  const ckDiff = inCk != null && state.cacheKey != null && inCk !== state.cacheKey
+  const ckChanged = ckDiff || (inAdj != null && state.adjBasis != null && inAdj !== state.adjBasis)
+  return { ckChanged, ckWhy: ckDiff ? 'cache_key' : 'adj_basis', histRose: inHist != null && state.historyRev != null && inHist > state.historyRev }
+}
+
+/**
+ * ⭐ (2026-11-29, the history-replace rule) WOULD A FULL ANSWER REPLACE THIS ENTRY'S HISTORY WITH A SHALLOWER ONE? The
+ * answer's reason ('cache_key' | 'adj_basis' | 'history_rev') when it names another row series (applyRest then resets the
+ * entry: rows held under the old identity may be wrong under the new one) AND the entry holds rows older than the answer's
+ * oldest bar (the reset would make them vanish), else null. network.js holds such an answer while it fetches the new
+ * identity's deeper rows (bounded) and lands both in one task: the chart keeps its frame, then swaps to the whole depth.
+ * 'basis' too: the same identity, but the held local rows older than the answer cannot be proven on its price basis
+ * (applyRest would drop them): the answer's OWN deeper rows are fetched to take their place, never a glue.
+ * A refused answer (another series, a stale gen / history_rev) is null: it lands nowhere. Pure, O(log rows).
+ */
+export function answerReplacesHistory(state, p, action = null) {
+  if (!state || !p || !Array.isArray(p.bars) || !p.bars.length || !state.bars.length) return null
+  if (isForeign(state, p) || staleReason(state, p, action || {})) return null
+  const oldest = answerOldestT(state, p)
+  if (!finite(oldest) || !(state.bars[0].t < oldest)) return null
+  const { ckChanged, ckWhy, histRose } = _identityChange(state, p)
+  if (ckChanged || histRose) return ckChanged ? ckWhy : 'history_rev'
+  // the same identity, but applyRest's basis judgement (_judgeLocal) would drop the local rows older than the answer:
+  // 'changed' (a rescale), or 'unknown' without proof
+  if (!state.bars.some((b) => b.src === 'local' && b.t < oldest)) return null
+  const inAdj = _stampOf(p)
+  const rows = ingestRows(p.bars, answerFrame(state, p), { rev: numOrNull(p.series_rev), fin: false, src: 'rest' })
+  if (!rows.length) return null
+  const { verdict, proven, unproven } = _judgeLocal(state.bars.filter((b) => b.src === 'local'), rows, inAdj)
+  if (verdict === 'changed') return 'basis'
+  return inAdj != null && verdict === 'unknown' && !proven && unproven.some((b) => b.t < oldest) ? 'basis' : null
+}
+
+/** The oldest bar time of answer `p` on `state`'s timeframe (NaN when it carries none). */
+export function answerOldestT(state, p) {
+  let m = Infinity
+  for (const r of p?.bars || []) { const t = normT(r?.t ?? r?.time, state.tf); if (finite(t) && t < m) m = t }
+  return finite(m) ? m : NaN
+}
+
 function applyRest(state, action, ctx, kind) {
   const p = action.payload || {}
   if (isForeign(state, p) || staleReason(state, p, action)) return state
@@ -701,10 +751,7 @@ function applyRest(state, action, ctx, kind) {
 
   // Identity / history change. A different price basis (P4 adj_basis) is a different row
   // series exactly like a different cache_key: nothing held on the old one is kept.
-  const ckChanged = (inCk != null && state.cacheKey != null && inCk !== state.cacheKey) ||
-    (inAdj != null && state.adjBasis != null && inAdj !== state.adjBasis)
-  const ckWhy = inCk != null && state.cacheKey != null && inCk !== state.cacheKey ? 'cache_key' : 'adj_basis'
-  const histRose = inHist != null && state.historyRev != null && inHist > state.historyRev
+  const { ckChanged, ckWhy, histRose } = _identityChange(state, p)
   if ((ckChanged || histRose) && kind === 'delta') {
     // The held window is no longer the server's history. Keep showing it (no blank chart)
     // while a FULL read is fetched; refuse further deltas until it lands, and bump the
@@ -743,9 +790,7 @@ function applyRest(state, action, ctx, kind) {
   const localRows = rows.length ? state.bars.filter((b) => b.src === 'local') : EMPTY_BARS
   if (localRows.length) {
     const trusted = (b) => inAdj != null && b.ab === inAdj
-    const unproven = localRows.filter((b) => !trusted(b))
-    const verdict = (inAdj != null && localRows.some((b) => b.ab != null && b.ab !== inAdj)) ? 'changed'
-      : (unproven.length ? basisVerdict(unproven, rows) : 'same')
+    const { unproven, verdict, proven } = _judgeLocal(localRows, rows, inAdj)
     if (verdict === 'changed') {
       if (kind === 'delta') return finalize(state, { needsFull: true, invalidatedFor: 'basis', gen: state.gen + 1 }, ctx)
       const reset = Object.freeze({ ...initialState(state.key, ctx), baseRev: state.baseRev + 1, devRev: state.devRev + 1,
@@ -753,7 +798,14 @@ function applyRest(state, action, ctx, kind) {
       return applyRest(reset, action, ctx, kind)
     }
     if (inAdj != null && unproven.length && (verdict === 'same' || kind === 'full')) {
-      const keep = verdict === 'same'
+      // ⛔ (2026-11-29, sweep 46211526393, EVGN D -> 1m: 14,743 rows -> 267 -> back) 'unknown' IS NOT 'changed'. A lake
+      // copy whose shared minutes differ non-uniformly from the answer (an illiquid name: live-aggregated vs the lake's
+      // h/l/v) was discarded whole, the chart shrinking to the answer's window, and the very same rows came back through
+      // two scroll-back windows a few frames later. It is MERGED (the answer owns every bucket it carries) and stamped
+      // only on PROOF of the same basis (`_basisProven`: closes agree to BASIS_EPS at the seam and on >= BASIS_PROOF_PAIRS
+      // shared rows, no shared row a uniform rescale). Unproven rows still go here; the network holds such an answer
+      // while it fetches the answer's own deeper rows (answerReplacesHistory 'basis'), so nothing visibly vanishes.
+      const keep = verdict === 'same' || (kind === 'full' && verdict === 'unknown' && proven)
       const bars = Object.freeze(state.bars.flatMap((b) => {
         if (b.src !== 'local' || trusted(b)) return [b]
         return keep ? [freezeBar({ ...b, ab: inAdj })] : []
@@ -916,6 +968,48 @@ function applyRest(state, action, ctx, kind) {
     awaitingClosed: null,   // ...and its own status says whether it is current (review of #2721)
     newestForming: _formingOf(p, state),
   }, ctx)
+}
+
+/** Shared rows whose closes agree that prove an 'unknown' copy is on the answer's basis (`_basisProven`). */
+export const BASIS_PROOF_PAIRS = 3
+
+/** The basis judgement of an entry's LOCAL rows against an answer's rows: the unstamped (`unproven`) ones, the verdict
+ *  ('changed' also when a row is stamped with another basis) and, for 'unknown', whether `_basisProven` holds. One owner
+ *  for applyRest and answerReplacesHistory. */
+function _judgeLocal(localRows, rows, inAdj) {
+  const unproven = localRows.filter((b) => !(inAdj != null && b.ab === inAdj))
+  const verdict = (inAdj != null && localRows.some((b) => b.ab != null && b.ab !== inAdj)) ? 'changed'
+    : (unproven.length ? basisVerdict(unproven, rows) : 'same')
+  return { unproven, verdict, proven: verdict === 'unknown' && _basisProven(unproven, rows) }
+}
+
+/**
+ * ⛔ (review of #3170) PROOF that unstamped local rows sharing no 'same' pair are on the answer's price basis. A dividend
+ * re-adjustment or a small re-basing moves every older close by well under 2%, so a seam check at 2% would glue an
+ * unadjusted copy to an adjusted answer and stamp it trusted (older candles ~1% wrong for good). Proof needs ALL of:
+ *   - no shared row is ONE uniform rescale (o/h/l/c share r, |r - 1| > BASIS_EPS): one is enough to refuse;
+ *   - the answer's OLDEST bar is held (the copies meet: no hole) and its close agrees to BASIS_EPS;
+ *   - at least BASIS_PROOF_PAIRS shared rows whose closes agree to BASIS_EPS, and at most one in ten that do not (a
+ *     bucket caught while forming), so a re-basing, which moves them all, never passes.
+ * An illiquid name whose live-aggregated minutes differ from the lake's in h/l/v only (EVGN) passes. Pure.
+ */
+function _basisProven(local, ref) {
+  if (!ref.length || !local.length) return false
+  const rowAt = _rowAtOf(local)
+  const first = rowAt(ref[0].t)
+  if (!first || !(Math.abs(ref[0].c / first.c - 1) <= BASIS_EPS)) return false
+  let agree = 0, off = 0
+  for (const b of ref) {
+    const a = rowAt(b.t)
+    if (!a) continue
+    const rs = [b.o / a.o, b.h / a.h, b.l / a.l, b.c / a.c]
+    if (!rs.every((x) => finite(x) && x > 0)) continue
+    const lo = Math.min(...rs), hi = Math.max(...rs)
+    if (hi / lo - 1 <= BASIS_EPS && Math.abs(Math.sqrt(lo * hi) - 1) > BASIS_EPS) return false
+    if (Math.abs(rs[3] - 1) <= BASIS_EPS) agree++
+    else off++
+  }
+  return agree >= BASIS_PROOF_PAIRS && off * 10 <= agree
 }
 
 /** The fields of `state` without any seal: spans, claim and server provenance dropped. */
@@ -1394,6 +1488,19 @@ function applyScrollBack(state, action, ctx) {
   return finalize(state, { bars, restFrom, depthFloor: Math.max(state.depthFloor || 0, bars.length) }, ctx)
 }
 
+/** Join `deeper` ({ bars, lake } | { json }: a lake load or a server window, network._stageDeep) onto the entry a held
+ *  full answer just left, under the window joins' seam rules: the deeper rows must HOLD the entry's oldest bar (they meet
+ *  the answer: never a hole, for a server window too, review of #3170) and agree on its close (prependOlder), else they
+ *  are refused whole and the answer stands alone. */
+function _joinDeeper(state, deeper, ctx) {
+  const bars = deeper.json ? deeper.json.bars : deeper.bars
+  if (!Array.isArray(bars) || !bars.length || !state.bars.length) return state
+  const joinT = state.bars[0].t
+  if (!bars.some((b) => normT(b.t ?? b.time, state.tf) === joinT)) return state
+  if (prependOlder(state.bars, bars) === state.bars) return state
+  return applyScrollBack(state, { payload: deeper.json ? deeper.json : { bars } }, ctx)
+}
+
 /** Drop everything held for the key (the one exception to S2's monotonicity). */
 export function invalidate(state, reason, ctx = {}) {
   const fresh = initialState(state.key, ctx)
@@ -1445,7 +1552,12 @@ export function reduce(state, action, ctx = {}) {
     // The on-device store's copy: an unstamped local copy under the lake's join rules (applyLocal).
     case ACTION.DEVICE_HIT: return applyLocal(state, action, ctx, 'device')
     case ACTION.MEM_HIT: return applyLocal(state, action, ctx, 'mem')
-    case ACTION.REST_FULL: return _notLakeOnly(state, applyRest(state, action, ctx, 'full'))
+    case ACTION.REST_FULL: {
+      const out = _notLakeOnly(state, applyRest(state, action, ctx, 'full'))
+      // ⭐ (2026-11-29, the history-replace rule) the new identity's deeper rows the network fetched while it held this
+      // answer (network._stageDeep) join in the SAME reduce: one snapshot, so no reader ever sees the answer alone
+      return action.deeper && out !== state ? _joinDeeper(out, action.deeper, ctx) : out
+    }
     case ACTION.REST_DELTA: return _notLakeOnly(state, applyRest(state, action, ctx, 'delta'))
     case ACTION.REST_ERROR: return applyError(state, action, ctx)
     case ACTION.PUSH_BAR: return applyPush(state, action, ctx, false)

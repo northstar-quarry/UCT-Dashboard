@@ -150,6 +150,16 @@ def names_a_method(message: Any) -> Optional[str]:
     return None
 
 
+#: The data a Pine script asks for that UCT does not serve to scripts yet (capability id -> the member's words).
+DATA_CAPABILITY_WORDS = {
+    "request-events": "earnings, dividend and split events (request.earnings / request.dividends / request.splits)",
+    "request-financial": "company financials (request.financial)",
+    "request-breadth": "exchange breadth (USI: symbols)",
+}
+DATA_NOT_SERVED_LINE = ("UCT does not run {what} inside a script yet, so this script cannot draw on this chart as written. "
+                        "The same data reads in a formula or a JavaScript indicator, point in time.")
+
+
 def said_with_line(said: Any, line: str) -> str:
     """The assistant's words with UCT's own line after them: never cut, never said twice."""
     text = str(said or "").strip()
@@ -463,6 +473,11 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                 script_out["admission"] = admission
                 trace["script"]["admission"] = {"admitted": admission["admitted"],
                                                 "missing": list(admission["missing"])}
+                # ⭐⭐ (2026-11-29, hidden set) A SCRIPT ON DATA SCRIPTS ARE NOT SERVED YET SAYS SO, in UCT's words, whatever
+                # the assistant wrote: the member is never left to find a blank pane
+                unserved = [DATA_CAPABILITY_WORDS[m] for m in admission.get("missing") or [] if m in DATA_CAPABILITY_WORDS]
+                if not admission.get("admitted") and unserved:
+                    said = said_with_line(said, DATA_NOT_SERVED_LINE.format(what=" and ".join(unserved)))
             return {"ok": True, "disposition": "answer", "turn": "script", "reply": said,
                     "script": script_out,
                     "envelope": {"contract": contract, "baseRevision": revision, "ops": [], "disposition": "answer",

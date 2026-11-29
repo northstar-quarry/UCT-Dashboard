@@ -30,15 +30,26 @@ _BASE = os.environ.get("HISTORY_PREWARM_BASE", "https://uctintelligence.com").rs
 
 
 def _svc_headers() -> dict:
-    """The service token — `/api/bars-history` is paid now.
+    """The credentials for one sweep request — `/api/bars-history` is paid.
 
-    ⚠️ This sweep stocks the SHARED edge cache, which still serves cache HITs with
-    no entitlement check. That gap is the secure-edge phase’s to close; the sweep is
-    default-OFF (`HISTORY_PREWARM_ENABLED=0`) and the credential here only lets it
-    reach the now-gated origin when it is deliberately enabled.
+    * The service BEARER, which the ORIGIN checks (`require_bars_access`).
+    * ⭐ (2026-11-29) A render/service EDGE token (`X-Chart-Edge-Token`, `chart_edge_token.mint_service`), which the
+      Worker checks. The route now runs the Worker (edge/bars-edge-router/bars_history.js), and only an entitled read
+      meets the zone's cache: a bearer the edge cannot verify goes to the origin with the cache BYPASSED, so without
+      this token the sweep would still get its answers but would stock nothing, which is the sweep's whole purpose.
+      Minted per request (it lives 120 s); absent when `CHART_EDGE_SECRET` is unset (then nothing is stocked, and
+      nothing is refused either).
     """
     from api.bars_auth import bars_service_headers
-    return bars_service_headers()
+    h = bars_service_headers()
+    try:
+        from api import chart_edge_token
+        tok = chart_edge_token.mint_service()
+        if tok:
+            h["X-Chart-Edge-Token"] = tok
+    except Exception:  # noqa: BLE001 - a token that cannot be minted only means the sweep stocks nothing
+        pass
+    return h
 _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
        "(KHTML, like Gecko) Chrome/120.0 Safari/537.36 uct-history-prewarm")
 _PACE = float(os.environ.get("HISTORY_PREWARM_PACE_SECS", "0.4"))          # gap between requests
@@ -109,6 +120,11 @@ def _market_last_sealed(cli, tf: str) -> str:
     return ""
 
 
+#: The history URL's revision, the same as the chart's (`app/src/data/barStore/network.js::HISTORY_URL_REV`): the sweep
+#: must warm the very URL members ask for (tests/test_history_url_rev_parity.py).
+URL_REV = "2"
+
+
 def prewarm_pass() -> dict:
     """One full sweep of the universe × D/W/M through Cloudflare. Returns counts."""
     syms = _universe()
@@ -124,7 +140,7 @@ def prewarm_pass() -> dict:
                 _log.warning("[history_prewarm] no sealed boundary for tf=%s — skipping", tf)
                 continue
             for sym in syms:
-                url = f"{_BASE}/api/bars-history/{sym}?tf={tf}&bars={_FULL[tf]}&d={d}"
+                url = f"{_BASE}/api/bars-history/{sym}?tf={tf}&bars={_FULL[tf]}&d={d}&r={URL_REV}"
                 try:
                     r = cli.get(url, headers=_svc_headers())
                     stats["requests"] += 1

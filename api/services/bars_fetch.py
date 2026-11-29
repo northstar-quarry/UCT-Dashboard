@@ -19,6 +19,7 @@ Request deduplication: if N concurrent requests arrive for the same
 (ticker, tf, bars) while a Massive call is in-flight, all waiters
 share the result of a single API call instead of stampeding.
 """
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import json as _json
 import os as _os
 import threading as _threading
@@ -459,7 +460,7 @@ def _maybe_kick_deepfill(ticker: str, tf: str, bars: int) -> None:
         finally:
             _deepfill_sem.release()
 
-    _threading.Thread(target=_run, daemon=True, name=f"deepfill-{ticker_up}-{tf}").start()
+    _threading.Thread(target=_cpu_pin.bg(_run), daemon=True, name=f"deepfill-{ticker_up}-{tf}").start()
 
 # ── Usage-driven intraday hot-set ─────────────────────────────────────────────
 # The prewarmer only refreshes intraday for a static ticker_list[:200].
@@ -947,7 +948,7 @@ def _fetch_market_reference_end():
     if len(refs) == 1:
         ends = [_one(refs[0])]
     else:
-        with ThreadPoolExecutor(max_workers=len(refs), thread_name_prefix="bars-mkt-probe") as ex:
+        with ThreadPoolExecutor(max_workers=len(refs), thread_name_prefix="bars-mkt-probe", initializer=_cpu_pin.to_background) as ex:
             ends = list(ex.map(_one, refs))
     ends = [int(e) for e in ends if e is not None]
     return max(ends) if ends else None
@@ -2475,7 +2476,7 @@ def _enqueue_since_bg_heal(cache_key: str, ticker: str, tf: str, last_ts: int, d
             _bg_delta_sem.release()
 
     try:
-        _threading.Thread(target=_run, daemon=True, name=f"bars-sincebg-{ticker}-{tf}").start()
+        _threading.Thread(target=_cpu_pin.bg(_run), daemon=True, name=f"bars-sincebg-{ticker}-{tf}").start()
     except Exception:
         with _inflight_lock:
             _inflight.pop(cache_key, None)
@@ -4922,7 +4923,7 @@ def _bounded_job(key: str, fn, deadline: float, sem=None, slot_wait: float = 0.0
                     _inflight.pop(key, None)
                 ev.set()
         try:
-            _threading.Thread(target=_run, daemon=True, name=f"bars-job-{key[:40]}").start()
+            _threading.Thread(target=_cpu_pin.bg(_run), daemon=True, name=f"bars-job-{key[:40]}").start()
         except Exception:                 # noqa: BLE001
             if sem is not None:
                 sem.release()
@@ -4942,6 +4943,27 @@ def _to_window_filling_response(resp_ticker: str, tf: str, bars_out: list) -> JS
                      headers={"Cache-Control": "no-store"})
     r.headers["Retry-After"] = "3"
     return r
+
+
+def _earliest_held(ticker_up: str, tf: str, bars: int):
+    """`{bars, proven}` for an INTRADAY window before the series' first bar: the series' first rows HELD (oldest first,
+    the window's row shape; at most `min(bars, EARLIEST_MAX_ROWS)`), or None when nothing is held.
+
+    ⛔ `proven` IS ALWAYS FALSE. No intraday proof exists yet: the `history_proof` table (#3053) holds D/W/M series only,
+    and a DAILY listing date is not the intraday series' start (the vendor's intraday history can begin later), so it is
+    never borrowed. The client labels these "oldest bars loaded: <date>", never "first bar". An intraday proof, when one
+    exists, is what may set it."""
+    try:
+        rows = _sqlite.get_bars_first(ticker_up, tf, max(1, min(int(bars), EARLIEST_MAX_ROWS)))
+    except Exception:
+        return None
+    if not rows:
+        return None
+    return {"bars": _fmt_sqlite_bars(rows, tf, ticker_up), "proven": False}
+
+
+#: (review of #3190) the earliest rows a pre-listing window carries beside its empty answer, at most
+EARLIEST_MAX_ROWS = 1199
 
 
 def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bool = False) -> JSONResponse:
@@ -5119,7 +5141,7 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                                 _inflight.pop(_key, None)
                             _ev.set()
                     try:
-                        _threading.Thread(target=_replay_job, daemon=True,
+                        _threading.Thread(target=_cpu_pin.bg(_replay_job), daemon=True,
                                           name=f"bars-replaycold-{ticker_up}-{tf}").start()
                     except Exception:         # noqa: BLE001
                         _replay_cold_sem.release()
@@ -5167,9 +5189,17 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
         if _proven:
             # the fetch answered and nothing exists before the cutoff: an honest, settled empty answer
             _mark_serve("to-no-data")
-            return JSONResponse(content={"ticker": resp_ticker, "tf": tf, "bars": [],
-                                         "no_data": True, "reason": "no_provider_data"},
-                                headers={"Cache-Control": "public, max-age=300"})
+            content = {"ticker": resp_ticker, "tf": tf, "bars": [], "no_data": True, "reason": "no_provider_data"}
+            # ⭐ (owner rule 2026-11-29, cloud dated A/B 46209241352: a 15m chart at 1/3/2006 showed "No 15m bars at this
+            # date" while its series holds years of them) AN INTRADAY WINDOW BEFORE THE SERIES' FIRST BAR CARRIES ITS
+            # EARLIEST BARS beside the empty answer. ⛔ The empty answer stays: scroll-back asks `to=` its oldest bar's
+            # date and reads it as "nothing older" (later rows would be bars it already holds). `proven` is always false:
+            # no intraday proof exists (`_earliest_held`), so these are the oldest rows HELD, never claimed as the listing.
+            if not date_tf:
+                _early = _earliest_held(ticker_up, tf, bars)
+                if _early is not None:
+                    content["earliest"] = _early
+            return JSONResponse(content=content, headers={"Cache-Control": "public, max-age=300"})
         return _replay_warming_response(resp_ticker, tf)       # never the recent bars: re-poll the window
     if not date_tf and not _proven and (_intraday_window_missing or len(rows) < int(bars)):
         if _intraday_window_missing:
@@ -5234,7 +5264,7 @@ def kick_snapshot_warm(ticker: str, tf: str, need_before_ymd: int | None = None)
         finally:
             _deepfill_sem.release()
 
-    _threading.Thread(target=_run, daemon=True, name=f"snapwarm-{tu}").start()
+    _threading.Thread(target=_cpu_pin.bg(_run), daemon=True, name=f"snapwarm-{tu}").start()
     return True
 
 
@@ -5470,7 +5500,7 @@ from concurrent.futures import ThreadPoolExecutor as _BarsWarmExecutor
 def _new_bars_warm_pool():
     """The bars-warm pool: 4 workers named "bars-warm_N". The ONE factory (import, the admin stop's fresh pool,
     the test suite's reopen in tests/conftest.py)."""
-    return _BarsWarmExecutor(max_workers=4, thread_name_prefix="bars-warm")
+    return _BarsWarmExecutor(max_workers=4, thread_name_prefix="bars-warm", initializer=_cpu_pin.to_background)
 
 
 _bars_warm_pool = _new_bars_warm_pool()
@@ -5518,7 +5548,7 @@ def shutdown_bars_warm_pool() -> None:
 # fast "warming" 503 (below) — the client re-polls in ~3s and reads the SQLite
 # layer the moment the bg fetch lands. No request thread is ever held on a provider.
 _cold_bg_pool = _BarsWarmExecutor(max_workers=_COLD_FETCH_CONCURRENCY,
-                                  thread_name_prefix="bars-cold-bg")
+                                  thread_name_prefix="bars-cold-bg", initializer=_cpu_pin.to_background)
 _cold_bg_inflight: set[str] = _roles.LeaderOnlySet(what="cold bg fetch")
 _cold_bg_lock = _threading.Lock()
 _COLD_BG_QUEUE_MAX = _COLD_FETCH_CONCURRENCY * 4   # running + a small queue; drop beyond
@@ -5833,7 +5863,7 @@ def _start_bounded_delta(ticker_up: str, tf: str, last_ts: int, date_tf: bool):
             _kick_tail_gapfill(ticker_up, tf)
 
     try:
-        _threading.Thread(target=_job, daemon=True,
+        _threading.Thread(target=_cpu_pin.bg(_job), daemon=True,
                           name=f"bars-reqdelta-{ticker_up}-{tf}").start()
     except Exception:                     # noqa: BLE001 — thread exhaustion → serve local
         _slot.release()
@@ -5919,7 +5949,7 @@ def _bounded_date_delta(ticker_up: str, tf: str, last_ts, deadline: float | None
             done.set()
 
     try:
-        _threading.Thread(target=_job, daemon=True,
+        _threading.Thread(target=_cpu_pin.bg(_job), daemon=True,
                           name=f"bars-datedelta-{ticker_up}-{tf}").start()
     except Exception:                     # noqa: BLE001
         _date_delta_sem.release()
@@ -6022,7 +6052,7 @@ def _start_tail_gapfill(key) -> bool:
                     _tail_gapfill_sem.release()
 
     try:
-        _threading.Thread(target=_run, daemon=True,
+        _threading.Thread(target=_cpu_pin.bg(_run), daemon=True,
                           name=f"bars-gapfill-{key[0]}-{key[1]}").start()
     except Exception:                     # noqa: BLE001
         _tail_gapfill_sem.release()
@@ -6086,7 +6116,7 @@ def _start_bounded_fetch_intraday(ticker_up: str, tf: str, bars: int):
             done.set()
 
     try:
-        _threading.Thread(target=_job, daemon=True,
+        _threading.Thread(target=_cpu_pin.bg(_job), daemon=True,
                           name=f"bars-deepfetch-{ticker_up}-{tf}").start()
     except Exception:                     # noqa: BLE001
         _bg_delta_sem.release()
@@ -6884,7 +6914,7 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
 
                 try:
                     _threading.Thread(
-                        target=_bg_delta, daemon=True,
+                        target=_cpu_pin.bg(_bg_delta), daemon=True,
                         name=f"bars-bg-{ticker_up}-{tf}{'-partial' if is_partial else ''}",
                     ).start()
                 except Exception:

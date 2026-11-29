@@ -47,6 +47,7 @@ separate `is_old_grid_60m_ts` migration's business, not this one's. Snap target 
 Kill switch: `BARS_OFFGRID_GUARD=0` (escape hatch, not a mode).
 """
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import json
 import logging
@@ -364,6 +365,8 @@ def repair_pair(ticker: str, tf, lo: int = 0) -> dict:
         bars_sqlite.bump_series_revs(c, [(ticker, tf)], deleted=True,
                                      deleted_from=min(int(r[0]) for r in bad))
         c.commit()
+        from api.services import bars_sqlite as _bs_gen
+        _bs_gen._committed(c)     # the contract stamp's commit generation
     res["deleted"] = len(bad)
     res["snapped"] = len(inserts)
     _bump(repair_pairs=1, repair_deleted=len(bad), repair_snapped=len(inserts))
@@ -401,7 +404,7 @@ def request_repair(ticker: str, tf, lo: int) -> None:
         start = not _worker_started
         _worker_started = True
     if start:
-        threading.Thread(target=_repair_loop, daemon=True, name="bars-offgrid-repair").start()
+        threading.Thread(target=_cpu_pin.bg(_repair_loop), daemon=True, name="bars-offgrid-repair").start()
     _queue_event.set()
 
 
@@ -588,5 +591,5 @@ def sweep_async(delay_s: float = 0.0) -> bool:
             with _sweep_lock:
                 _sweep_running = False
 
-    threading.Thread(target=_run, daemon=True, name="bars-offgrid-sweep").start()
+    threading.Thread(target=_cpu_pin.bg(_run), daemon=True, name="bars-offgrid-sweep").start()
     return True

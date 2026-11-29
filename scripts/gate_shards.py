@@ -360,6 +360,10 @@ GATE_READ_PATHS = (
     # READ BY app/src/lib/persistence/persistenceManifest.test.js (TERM-076): the vitest suite
     # imports the census tool itself, so a change to it can change a suite result.
     "tools/persistence_census.mjs",
+    # READ BY app/src/data/deviceStore/ewShadow.test.js (#3179, the edge-window shadow week): it
+    # readFileSync()s the edge route's own seed fixture so the decode it tests is the decode the browser
+    # runs. A change to the fixture CAN change a suite result. Exact path.
+    "edge/bars-edge-router/__fixtures__/ffseed.json",
     # ⛔ READ BY app/src/pages/journal-2-0/lib/offline/doorEnumeration.test.js (wave 10,
     # lane 10C): the write-door census classifies every note door as loss / fork / none and
     # CITES its evidence -- it statSync()s each cited file and readFileSync()s the Python
@@ -600,6 +604,8 @@ GATE_READ_PATHS = (
     "api/services/uct_agent/marketdata/leaders_long_run.py",
     "api/services/uct_agent/turn.py",
     "api/services/voice_regime_classifier.py",
+    # -- Agent data wave 16 (`agentTerminalDataWave16.test.js` pins its metric word map to the store's series ids)
+    "api/services/fundamentals_pit/catalog.py",
     # -- the terminal panel models (`listAlertModel.test.js`, `groupDrillModel.test.js`)
     "api/services/list_alerts.py",
     "api/services/rs_benchmarks.py",
