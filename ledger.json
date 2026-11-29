@@ -18463,6 +18463,26 @@
     "CTY",
     "CMMB"
    ]
+  },
+  {
+   "id": "cloud/46281418076-1/ACT-open-m1",
+   "at": "2026-11-29T16:04:53+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SVIV",
+    "RRGB",
+    "FIEE",
+    "NMAD",
+    "ISPC",
+    "LIEN",
+    "AIFA",
+    "DXLG",
+    "QVCG",
+    "SGMT",
+    "AEI",
+    "WSO-B",
+    "OPHC"
+   ]
   }
  ]
 }
