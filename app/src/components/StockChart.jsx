@@ -8,7 +8,7 @@ import { withoutGuardIds } from './chart/engine/ast/guardIdText'
 import { recordPaint, PaintMemberContext, noteMemberView } from './chart/paintLog'
 import { LayerPaintContext } from './chart/layerPaint'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning } from './chart/boardVisibility'
-import { computeBarTime, toChartTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
+import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
 import { lastCandlePos, pinNewestRange } from './chart/rightMargin'
 // (`foldOffGridBars` / `keepRthBars`: the session filter is `chart/chartDerived.sessionBarsOf`)
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
@@ -9858,10 +9858,13 @@ function StockChartBody({
   // ── Memoized data transforms (only recompute when bars change) ─────────────
 
   // Offset intraday timestamps from UTC → ET so chart axis shows Eastern Time
-  const adjustTime = useCallback(
-    (t) => typeof t === 'number' ? toChartTime(t) : t,
-    []
-  )
+  // ⭐⭐ (2026-11-29, the chart's boot garbage, lane A) ONE FUNCTION FOR EVERY CHART (`chartAdjustTime`, module scope).
+  // It was a `useCallback` per instance: the same pure conversion, a different identity per chart, and the per-bar
+  // arrays (neighborFrames.deriveFrom) and the chart times (chartTimesFor) are filed under the recipe's signature, which
+  // names `adjustTime` by identity. So the chart in front, its hidden double-buffer layer and the preparer of the next
+  // rows each derived the SAME bars array into their own copy. One identity: a layer asking what another already
+  // derived finds it. Rail: StockChart.sharedLayers.test.jsx.
+  const adjustTime = chartAdjustTime
 
   // Extend the MA overlays out to the developing/live bar so they NEVER lag behind
   // the live candle. The live writers advance the candle series tick-by-tick (and
@@ -12058,7 +12061,12 @@ function StockChartBody({
   // VIRTUAL length (anchorIdx+1) to computeDefaultLogicalRange frames the anchor bar at
   // LAST_CANDLE_POS exactly like the newest bar normally is — later bars run off-screen
   // right. Returns false when no bar qualifies (caller falls through to normal framing).
-  const applyAnchorFrame = (chart) => {
+  // ⛔⛔ (2026-11-29, cloud dated A/B 46209241352: VISIBLE_CHANGE on 48/48 dated D switches) `setFrame`: updateChart's
+  // `_setFrame`, so its RESTATE step restates THIS range as a distance from the newest bar. Set behind its back, the
+  // restate read the re-based range back (the previous view's right offset on the new axis) and queued that offset AFTER
+  // this range: lightweight-charts applies both at its next draw, in order, so the switch's first frame kept the
+  // anchor's width at the OLD margin, and the re-assert moved it two frames later (StockChart.viewDatePaint.test).
+  const applyAnchorFrame = (chart, setFrame = null) => {
     const c = anchorCfgRef.current
     if (!chart || c.anchorIdx < 0) return false
     // (owner, 2026-11-27) the date box's anchor: the day's last bar AT the right edge (+0.5 bar, Go to date's own
@@ -12070,7 +12078,7 @@ function StockChartBody({
         { dailyDefaultBars: c.dailyDefaultBars, leftBarPad: c.leftBarPad, rightPadBars: c.rightPadBars,
           visibleBarsOverride: c.visibleBarsOverride, plotWidthPx: plotWidthOf(chart, containerRef.current) })
     anchorRangeRef.current = { from, to }
-    try { chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { return false }
+    try { if (setFrame) setFrame({ from, to }); else chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { return false }
     scheduleAnchorReassert()
     return true
   }
@@ -15205,7 +15213,7 @@ function StockChartBody({
           const fromBar = Math.max(0, (entryIdx >= 0 ? entryIdx : 0) - 20)
           const toBar   = (exitIdx >= 0 ? exitIdx : __heavy.committed.filteredBars.length - 1) + 28
           _setFrame({ from: fromBar, to: toBar })
-        } else if (anchorOwnsFrame() && applyAnchorFrame(chart)) {
+        } else if (anchorOwnsFrame() && applyAnchorFrame(chart, _setFrame)) {
           // Anchored+reveal handled — nothing else to frame.
         } else {
           const _pt = pendingTfReframeRef.current
@@ -15252,7 +15260,7 @@ function StockChartBody({
       // Anchored chart: a backfill prepends older bars, shifting the anchor's index —
       // recompute the anchor frame from data instead of preserving relative position.
       // The moment the user moves the view, userViewMovedRef latches and this stops.
-      if (anchorOwnsFrame() && applyAnchorFrame(chart)) { /* framed */ } else {
+      if (anchorOwnsFrame() && applyAnchorFrame(chart, _setFrame)) { /* framed */ } else {
       // SAME ticker/tf, but the bar COUNT changed since the last render — the
       // IDB-cache → network full-fetch swap OR a viewport-first older-history
       // backfill / dwell-warm (FIRST_PAINT→full, 600→12025). A backfill only
@@ -15300,7 +15308,7 @@ function StockChartBody({
       const preLastIdx = oldBarCount - 1
       const prePad = oldRange.to - preLastIdx      // empty bars right of the last bar, BEFORE the update
       const preWidth = oldRange.to - oldRange.from
-      if (anchorOwnsFrame() && applyAnchorFrame(chart)) {
+      if (anchorOwnsFrame() && applyAnchorFrame(chart, _setFrame)) {
         // ANCHOR WINS over both settling guards, and this is the SINGLE place that
         // enforces it against them. A TF flip / keepPresent symbol switch arms
         // pendingTfReframeRef, whose arm below re-asserts NEWEST-at-right on every

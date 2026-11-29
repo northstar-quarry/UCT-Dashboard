@@ -273,6 +273,8 @@ function declareInput(st, spec, i) {
     throw err('input:kind', `"${key}" is an imported setting of another kind; it is not changed here.`)
   }
   const from = at >= 0 ? m.memberInputs[at] : null
+  // ⭐⭐ (2026-11-29, hidden set H05 / H26) a setting this patch ADDS must be read by a formula (`unwiredInputs`)
+  if (at < 0) (st.declaredInputs || (st.declaredInputs = new Set())).add(key)
   if (at >= 0) m.memberInputs[at] = next
   else m.memberInputs.push(next)
   st.changes.push({ op: i, kind: from ? 'input-changed' : 'input-added', key, from, to: next })
@@ -1528,6 +1530,14 @@ export function applyPatch(definition, patch, ctx = {}) {
       ? patch.ops.map((op, i) => (runOps(input, [op], ctx).ok ? i : -1)).filter((i) => i >= 0)
       : []
     return refused(run.errors, { wouldApplyAlone: alone })
+  }
+  // ⭐⭐ (2026-11-29, hidden set H05 / H26) A SETTING NO FORMULA READS IS REFUSED BY NAME. The member asked for an
+  // adjustable length; a setting declared beside a formula that keeps the number fixed changes nothing when they move it.
+  const unwired = [...(run.st.declaredInputs || [])].filter((k) => !((run.st.model && run.st.model.rows) || [])
+    .some((r) => r && r.ast && treeReadsName(r.ast, k)))
+  if (unwired.length) {
+    return refused(unwired.map((k) => ({ op: null, code: 'input:unwired',
+      message: `The setting "${k}" is declared but no formula reads it, so moving it would change nothing. A LENGTH or a window is never a declared setting: every number written in the formula (14, 2.5, 50) is already a setting the member can change, so drop "${k}" and keep the number in the formula. Declare a setting only for a threshold or a multiple the formula then reads by name.` })))
   }
   let assumptions
   try {

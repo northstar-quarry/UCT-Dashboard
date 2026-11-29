@@ -314,6 +314,16 @@ def _start_background_work() -> None:
     from api.services import bars_boot_warm
     bars_boot_warm.start(_install)
     bars_boot_warm.start_hotset_persist()
+    # ⭐ The per-write contract stamp (api/services/contract_stamp.py): the leader's work only (the writers run here),
+    # OFF unless CONTRACT_STAMP_ENABLED=1, after the install so its first full describes the installed store.
+    def _stamp_after_install():
+        _install.join()
+        try:
+            from api.services import contract_stamp
+            contract_stamp.start()
+        except Exception as e:  # noqa: BLE001 - the stamp never stops the tier
+            _log.warning(f"contract stamp did not start (non-fatal): {e}")
+    bars_cpu_pin.background_thread(_stamp_after_install, "bars-api-contract-stamp").start()
 
     def _offgrid_sweep_after_install():
         # Off-grid intraday rows (intraday_grid): repair the installed store once the

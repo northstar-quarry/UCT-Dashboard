@@ -223,7 +223,8 @@ def compute(ticker: str, tf: str, session, rows: list, *, delta: bool = False,
     out = {"contract": CONTRACT_VERSION, "grid": grid, "session": sess,
            "cache_key": cache_key(ticker, tf, sess), "series_rev": None,
            "history_rev": None, "verified_through": None, "sealed_through": None,
-           "complete_through": None, "developing": None, "adj_basis": None}
+           "complete_through": None, "developing": None, "adj_basis": None,
+           "history_changed_from": None, "history_changed_since": None, "history_epoch": None}
     rows = [r for r in (rows or []) if isinstance(r, dict)]
     src = source_series(tf, sess)
     if not store_backed:
@@ -246,8 +247,10 @@ def compute(ticker: str, tf: str, session, rows: list, *, delta: bool = False,
     # + the no-trade filler epoch (bars_fillers, 2026-11-29): every daily series once, so a browser holding a copy with
     # the filler days replaces it whole.
     from api.services import bars_fillers as _fill
-    out["history_rev"] = (int(meta.get("history_rev") or 0) + _bid.history_epoch(tkr, tf)
-                          + _reb.history_epoch(tkr, tf) + _cor.history_epoch(tkr, tf) + _fill.history_epoch(tf))
+    epoch = (_bid.history_epoch(tkr, tf) + _reb.history_epoch(tkr, tf) + _cor.history_epoch(tkr, tf)
+             + _fill.history_epoch(tf))
+    out["history_rev"] = int(meta.get("history_rev") or 0) + epoch
+    out.update(changed_from_fields(tf, grid, meta, epoch, derived=(src != tf)))
     # The basis the stored rows are on, read with (before) the rows like every claim here:
     # the heal writes rows + stamp in one transaction, so a stamp read first never names a
     # basis newer than the rows that follow (a racing heal also moves history_rev).
@@ -424,6 +427,41 @@ def _live_partial(ticker: str, tf: str, sess, grid: str, now: float):
     return _bar_out(dict(bar, t=t), int(bar.get("trade_ts") or now * 1000))
 
 
+#: ⛔ The tfs whose SERVED rows are rewritten at read time from state no rev or epoch tracks, so "rows before X are
+#: unchanged in the store" does not mean "served unchanged": the pair is never served for them (review of #3232, H1).
+#: D/W/M: `bars_sanitize.sanitize_daily_bars` (pre-listing drop, split-gap self-heal, wick clamp) reads an in-process
+#: corporate-action cache. An intraday serve transform that reads such state puts its tfs here
+#: (tests/test_history_changed_from.py census of `bars_fetch._fmt_sqlite_bars`).
+PAIR_UNSAFE_TFS = frozenset({"D", "W", "M"})
+
+
+def changed_from_fields(tf: str, grid, meta: dict, epoch: int, *, derived: bool = False) -> dict:
+    """⭐ HISTORY_CHANGED_FROM (2026-11-29): which held rows a history_rev rise left alone.
+    `history_changed_from` = the oldest bucket key (of THIS tf) the store's newest history-changing write may have
+    changed; `history_changed_since` = the served history_rev (this contract's units) from which that holds;
+    `history_epoch` = the epoch part of history_rev (identity / rebuild / corrections / fillers terms).
+    THE CLIENT RULE: a copy held at history_rev H with epoch E keeps its rows keyed strictly before
+    min(`history_changed_from`, the copy's own delta boundary: its newest row - the mutable window; D/W/M its newest
+    row) iff E == history_epoch and history_changed_since <= H < history_rev. The rows it held inside its window were
+    never trusted (its `since` poll re-reads them), so they are re-read here too. Anything else, and any of the
+    three missing (None), means everything may have changed (replace the copy). A derived tf floors the key to the
+    bucket that contains it (a bucket straddling it may change). Railed by tests/test_history_changed_from.py P."""
+    hcf, hcs = meta.get("history_changed_from"), meta.get("history_changed_since")
+    out = {"history_changed_from": None, "history_changed_since": None, "history_epoch": int(epoch)}
+    if hcf is None or hcs is None or str(tf).upper() in PAIR_UNSAFE_TFS:
+        return out
+    hcf = int(hcf)
+    # The SERVED key: the serve guard folds an off-grid stored row into its bucket (intraday_grid.fold_for_serve),
+    # and a derived tf serves buckets of another series, so a change at `hcf` reaches the served bucket holding it.
+    b = bucket_bounds(tf, hcf, grid)
+    if b is None:
+        return out
+    hcf = min(hcf, int(b[0]))
+    out["history_changed_from"] = hcf
+    out["history_changed_since"] = int(hcs) + int(epoch)
+    return out
+
+
 def derive_for_grid(ticker: str, tf: str, session, rows: list, base: dict,
                     base_tf: str, now: float | None = None) -> dict:
     """Contract for an answer DERIVED on read from another stored series (the ETH 60m
@@ -440,7 +478,15 @@ def derive_for_grid(ticker: str, tf: str, session, rows: list, base: dict,
            "sealed_through": base.get("sealed_through"),
            "verified_through": base.get("verified_through"), "complete_through": None,
            "developing": _developing(tf, grid, rows, base.get("series_rev"), now),
-           "adj_basis": base.get("adj_basis")}
+           "adj_basis": base.get("adj_basis"),
+           "history_epoch": base.get("history_epoch"), "history_changed_since": base.get("history_changed_since"),
+           "history_changed_from": None}
+    if (base.get("history_changed_from") is not None and base.get("history_changed_since") is not None
+            and str(tf).upper() not in PAIR_UNSAFE_TFS):
+        b = bucket_bounds(tf, base["history_changed_from"], grid)   # the derived bucket containing it
+        out["history_changed_from"] = None if b is None else int(b[0])
+    if out["history_changed_from"] is None:
+        out["history_changed_since"] = None             # never half a pair
     bct = base.get("complete_through")
     if bct is not None:
         for r in reversed(rows):
