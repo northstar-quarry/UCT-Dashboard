@@ -126,7 +126,8 @@ function hooksFor(row, self) {
         // a target this request CREATED is checked by the kind's own birth read-back (verifyBorn / landed on the re-planned
         // patch) — its settings normalise once it mounts; the board's chart count is the workspace landing's effect
         effect = item.virtual ? {} : effectOf(safe(() => reader.aspects(item.before), null), safe(() => reader.aspects(now), null))
-        identityOk = !!now && safe(() => reader.identity(now, ref), false)
+        // a target GONE after its own commit (a deleted list) is a deletion, not a misroute: identity is judged only on a snapshot
+        identityOk = now ? safe(() => reader.identity(now, ref), false) : true
         // a stray write: another target of this kind (not in the plan) changed an aspect this commit changed
         for (const [r, pre] of b.plan?.pre?.[kn] || []) {
           if (r === ref || b.plan.strayed.has(r)) continue
@@ -160,8 +161,10 @@ function judge(l, host) {
   const reader = READERS[l.kind]
   if (!kind || !reader || !l.effect) return { checked: false, inPlace: true, onTarget: true }
   const now = safe(() => kind.read(host, l.ref), null)
-  const landed = !!now && (l.born && kind.verifyBorn ? safe(() => kind.verifyBorn(host, l.ref, l.born), false)
-    : l.patch ? safe(() => kind.landed(now, l.patch), false) : true)
+  // the kind's own read-back decides on whatever is there now — a deletion lands with NO snapshot (watchlist.landed:
+  // deleteList → !snap); a kind that needs one says so itself (chart.landed(null) is false)
+  const landed = l.born && kind.verifyBorn ? safe(() => kind.verifyBorn(host, l.ref, l.born), false)
+    : l.patch ? safe(() => kind.landed(now, l.patch), false) : !!now
   const broken = now ? brokenAspects(l.effect, safe(() => reader.aspects(now), null)) : Object.keys(l.effect)
   const identity = !!now && safe(() => reader.identity(now, l.ref), false)
   // the step's OWN effect (the aspect keys its commit changed) decides: the kind's read-back of the whole patch is exact at
@@ -171,7 +174,7 @@ function judge(l, host) {
   const hasEffect = Object.keys(l.effect).length > 0
   // a kind whose own read-back is always true, with no effect its reader can see: nothing was checked (never "verified")
   if (!hasEffect && reader.trivialLanded) return { checked: false, inPlace: true, onTarget: true }
-  return { checked: true, inPlace: !!now && (hasEffect ? broken.length === 0 : landed), onTarget: l.identityOk && (now ? identity : true) && l.strays === 0, broken }
+  return { checked: true, inPlace: hasEffect ? (!!now && broken.length === 0) : landed, onTarget: l.identityOk && (now ? identity : true) && l.strays === 0, broken }
 }
 
 /** The verifications of one row's steps (pure over the row as peekRow exports it, the buffered landings and the host). */

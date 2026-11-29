@@ -162,3 +162,26 @@ for (const variant of ['clean', 'late']) {
     }
   }, 45000)
 }
+
+// shadow sample 11-29 (readers branch): a target GONE after its own commit is a deletion, not a stray / misroute — the 4
+// corpus "delete my Earnings watchlist" phrasings (approved through the card) read onTarget:false before the fix
+for (const phrase of ['delete my Earnings watchlist', 'delete the watchlist called Earnings']) {
+  it(`watchlist deleted through its card ("${phrase}") is verified: in place (gone) and on target`, async () => {
+    const m = mountCase('WATCH', { kinds: kindsFor({}) })
+    // the corpus's model plan (watchlist.delete on $watchlists[1]: baseline corpus.json), used if the words reach the model
+    m.p.st.envelopes.push((body) => ({ disposition: 'apply', reply: '', question: null, unsupported_category: null,
+      ops: [{ action: 'watchlist.delete', target: body.context?.watchlists?.[1]?.ref, args: {} }] }))
+    await m.say(phrase)
+    await m.p.idle()
+    const apply = screen.queryAllByRole('button', { name: 'Apply' }).at(-1)
+    expect(apply, 'a confirm card').toBeTruthy()
+    _resetVerify()
+    fireEvent.click(apply)
+    await m.p.idle(); await new Promise(r => setTimeout(r, 0)); await m.p.idle()
+    expect(m.board.state.server.lists.map(l => l.name)).not.toContain('Earnings')
+    const run = _lastVerify()
+    expect(run.landings.map(l => [l.kind, l.checked])).toEqual([['watchlist', true]])
+    expect(run.vs.map(({ step, ...v }) => v)).toEqual([{ checked: true, inPlace: true, onTarget: true, saved: 'yes' }])
+    expect(run.vs.filter(isMismatch)).toEqual([])
+  }, 30000)
+}
