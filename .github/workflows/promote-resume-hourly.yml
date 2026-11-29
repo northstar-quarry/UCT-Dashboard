@@ -30,7 +30,15 @@ name: promote resume (hourly)
 on:
   schedule:
     - cron: '2,17,32,47 * * * *'
+  # ⭐ THE EVENT-DRIVEN DOOR (2026-11-29). master-deploy-gate.yml's verdict job (its last step, `Kick the promotion
+  # backup`, only on a green master push) dispatches this workflow with after_run=<that gate's run id>, so a green gate reaches this backup
+  # without depending on cron OR on GitHub creating the workflow_run promotion. Idempotent: the queue guard no-ops
+  # when that promotion is already active or queued.
   workflow_dispatch:
+    inputs:
+      after_run:
+        description: "a master deploy gate run id: wait for it to complete (and the workflow_run promotion to register) first"
+        required: false
 
 concurrency:
   group: promote-resume-hourly
@@ -43,8 +51,28 @@ permissions:
 jobs:
   resume:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # 15: the wait for the kicking gate run below (at most 10 min, normally seconds) plus the few-second job itself
+    timeout-minutes: 15
     steps:
+      # The kick runs INSIDE the gate run, so that run is still in progress when this starts: its own gate is not yet
+      # green, and a catch-up now would pick an OLDER sha (two deploys for one push). Wait until the run completes, then
+      # give GitHub a moment to register the workflow_run promotion, so the queue guard sees it and no-ops.
+      - name: Wait for the kicking gate run to complete
+        if: inputs.after_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AFTER_RUN: ${{ inputs.after_run }}
+        run: |
+          set -uo pipefail
+          case "$AFTER_RUN" in *[!0-9]*) echo "::error::after_run must be a run id"; exit 1 ;; esac
+          for i in $(seq 1 60); do
+            S=$(gh api "/repos/$GITHUB_REPOSITORY/actions/runs/$AFTER_RUN" --jq .status 2>/dev/null || echo unknown)
+            [ "$S" = completed ] && break
+            sleep 10
+          done
+          echo "gate run $AFTER_RUN: $S"
+          sleep "${PROMOTION_REGISTER_GRACE_S:-30}"
+
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
