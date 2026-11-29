@@ -848,7 +848,7 @@ export function warmTypedSymbol(sym, tf = 'D') {
   }
   const saved = memPeekSavedAt(S, tf)
   if (memHas(S, tf) && Number.isFinite(saved) && Date.now() - saved < TYPED_REASK_MS) {
-    tellSymbolWarmers([S], tf, { priority: true })   // a known name, bars current: its companions may not be
+    tellSymbolWarmers([S], tf, { priority: true, typed: true })   // a known name, bars current: its companions may not be
     return null
   }
   if (_typedLatest && _typedLatest.url === url) return null   // this text is already being warmed
@@ -873,7 +873,7 @@ export function warmTypedSymbol(sym, tf = 'D') {
     }
     // A cached set exists, so the text IS a ticker (a prefix has none, see below): its companion
     // lanes are told now, whether the bars then paint from cache or wait on the request.
-    if (lastT != null) tellSymbolWarmers([S], tf, { priority: true })
+    if (lastT != null) tellSymbolWarmers([S], tf, { priority: true, typed: true })
     if (lastT != null && _typedCachePaints(S, tf, lastT, savedAt)) return 'cache'
     // ⛔ A PREFIX IS NOT A TICKER. Typing GOOGL settles on G, GO, GOO, GOOG on the way; on a
     // browser holding the whole-universe pack, text with NO cached set is almost always a
@@ -891,7 +891,7 @@ export function warmTypedSymbol(sym, tf = 'D') {
     const curSaved = memPeekSavedAt(S, tf)
     const stale = Number.isFinite(curSaved) && curSaved > startedAt
     memPut(S, tf, json.bars, { startedAt })
-    if (lastT == null && !_typedSuperseded(url)) tellSymbolWarmers([S], tf, { priority: true })   // the authority just said it is real
+    if (lastT == null && !_typedSuperseded(url)) tellSymbolWarmers([S], tf, { priority: true, typed: true })   // the authority just said it is real
     return stale ? 'stale-answer' : 'network'
   })().catch(() => false).finally(() => {
     if (_typedLatest && _typedLatest.url === url && _typedLatest.ctl === ctl) _typedLatest = null
