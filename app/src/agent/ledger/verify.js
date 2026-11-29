@@ -49,7 +49,7 @@ function count(row, vs, landings) {
     if (isMismatch(v)) { if (v.noLanding) census.mismatch.noLanding += 1; else if (!v.onTarget) census.mismatch.onTarget += 1; else census.mismatch.inPlace += 1 }
   }
   for (const l of landings) {
-    bump(census.landings, `${l.kind}:${READERS[l.kind] && l.effect ? 'checked' : 'unchecked'}`)
+    bump(census.landings, `${l.kind}:${READERS[l.kind] && l.effect && (Object.keys(l.effect).length > 0 || !READERS[l.kind].trivialLanded) ? 'checked' : 'unchecked'}`)
     if (!l.steps.some(s => ids.has(s)) && (row?.steps || []).length !== 1) census.unattributedLandings += 1
   }
 }
@@ -169,6 +169,8 @@ function judge(l, host) {
   // indicator added after a chart-type change re-stores the settings). Only a commit whose effect the reader cannot see (a
   // view jump, a dialog) falls back to the kind's own landed / verifyBorn.
   const hasEffect = Object.keys(l.effect).length > 0
+  // a kind whose own read-back is always true, with no effect its reader can see: nothing was checked (never "verified")
+  if (!hasEffect && reader.trivialLanded) return { checked: false, inPlace: true, onTarget: true }
   return { checked: true, inPlace: !!now && (hasEffect ? broken.length === 0 : landed), onTarget: l.identityOk && (now ? identity : true) && l.strays === 0, broken }
 }
 
@@ -288,7 +290,7 @@ function verify(row, host, self) {
     if (stillMine) enforce(row, vs, self)
     count(row, vs, landings)
     if (census.rowUs.length < 20000) census.rowUs.push((b?.us || 0) + Math.round((now() - t0) * 1000))
-    lastRun = { row: row.id, vs: vs.map(v => ({ ...v })), landings: landings.map(l => ({ kind: l.kind, checked: !!READERS[l.kind] && !!l.effect, aspects: Object.keys(l.effect || {}), strays: l.strays })) }
+    lastRun = { row: row.id, vs: vs.map(v => ({ ...v })), landings: landings.map(l => ({ kind: l.kind, checked: !!READERS[l.kind] && !!l.effect && (Object.keys(l.effect).length > 0 || !READERS[l.kind].trivialLanded), aspects: Object.keys(l.effect || {}), strays: l.strays })) }
     turnMark('verify:end')
     return vs
   }

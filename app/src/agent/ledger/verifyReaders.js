@@ -102,11 +102,58 @@ const workspace = {
   shares: () => false,
 }
 
-/** The readers, by target kind name. A kind absent here has no postcondition reader ("done (not verified)"). */
-export const READERS = Object.freeze({ chart, indicatorEdits, board, workspace })
+/** drawing: one SYMBOL's drawings (capabilities/drawings.js drawingKind — the drawings store, in this tab): each drawing by id,
+ *  and the symbol's drawing defaults. A drawing the step ADDED must still be there, one it REMOVED still gone, one it CHANGED
+ *  still as it left it. */
+const drawing = {
+  aspects: (snap) => {
+    if (!snap) return null
+    const drawings = {}
+    for (const d of Array.isArray(snap.drawings) ? snap.drawings : []) if (d && d.id != null) drawings[String(d.id)] = json(d)
+    return { drawings, defaults: json(snap.defaults ?? null) }
+  },
+  refOf: (snap) => (snap?.ref != null ? String(snap.ref) : snap?.symbol != null ? String(snap.symbol) : null),
+  identity: (snap, ref) => String(snap?.ref ?? snap?.symbol ?? '') === String(ref),
+  shares: () => false,
+}
+
+/** watchlist: one saved list (capabilities/watchlist.js watchlistKind — the host's list snapshot, no request): its name, each
+ *  item by id (ticker and note) and the order. */
+const watchlist = {
+  aspects: (snap) => {
+    if (!snap) return null
+    const items = {}
+    for (const i of Array.isArray(snap.items) ? snap.items : []) if (i && i.id != null) items[String(i.id)] = json({ sym: String(i.sym ?? '').toUpperCase(), notes: i.notes ?? '' })
+    return { name: String(snap.name ?? ''), items, order: json((snap.items || []).map(i => String(i?.sym ?? '').toUpperCase())) }
+  },
+  refOf: (snap) => (snap?.ref != null ? String(snap.ref) : null),
+  identity: (snap, ref) => snap?.ref == null || String(snap.ref) === String(ref),
+  shares: () => false,
+}
+
+/** indicatorDrafts: one indicator draft in THIS tab (capabilities/indicatorAuthoring.js — the authoring store, no request): its
+ *  revision, name, dirty flag and read-back lines. The "new draft" placeholder target has nothing to read (a draft it creates
+ *  gets a ref of its own), and the kind's `landed` is always true — so such a step is "done (not verified)", never verified. */
+const indicatorDrafts = {
+  aspects: (snap) => {
+    if (!snap) return null
+    const st = snap.status
+    if (!st || snap.new) return {}
+    return { draft: { [String(snap.ref)]: json({ revision: st.revision ?? null, name: st.name ?? null, dirty: !!st.dirty, lines: Array.isArray(st.lines) ? st.lines : [] }) } }
+  },
+  refOf: (snap) => (snap?.ref != null ? String(snap.ref) : null),
+  identity: (snap, ref) => snap?.ref == null || String(snap.ref) === String(ref),
+  shares: () => false,
+  trivialLanded: true,
+}
+
+/** The readers, by target kind name. A kind absent here has no postcondition reader ("done (not verified)").
+ *  `trivialLanded`: the kind's own landed() is always true — a landing whose effect no aspect shows is NOT verified. */
+export const READERS = Object.freeze({ chart, indicatorEdits: { ...indicatorEdits, trivialLanded: true }, board, workspace, drawing, watchlist, indicatorDrafts })
 export const READER_KINDS = Object.freeze(Object.keys(READERS))
 /** The aspect names a report may carry (content-free enums). */
-export const ASPECTS = Object.freeze(['symbol', 'timeframe', 'indicators', 'paneOrder', 'paneHeight', 'look', 'chartCount', 'tickers', 'widgets', 'theme'])
+export const ASPECTS = Object.freeze(['symbol', 'timeframe', 'indicators', 'paneOrder', 'paneHeight', 'look', 'chartCount', 'tickers', 'widgets', 'theme',
+  'drawings', 'defaults', 'name', 'items', 'order', 'draft'])
 
 const isMap = (v) => v != null && typeof v === 'object'
 

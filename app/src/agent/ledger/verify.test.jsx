@@ -163,13 +163,14 @@ describe('not verified, no landing, and the pure re-read', () => {
   })
 
   it('a real run on a kind with no reader is counted as not verified', async () => {
-    const m = mountCase('WATCH', { kinds: kindsFor({}) })
-    await m.say('add TSLA to Earnings')
+    // (layouts have no reader: a layout switch is the Layout Dock's own state)
+    const m = mountCase('LAYOUTS', { kinds: kindsFor({}) })
+    await m.say('open my Momentum layout')
     await m.p.idle()
     const run = _lastVerify()
-    expect(run.landings.map(l => [l.kind, l.checked])).toEqual([['watchlist', false]])
-    expect(vsNow()).toEqual([{ step: 's1', checked: false, inPlace: true, onTarget: true, saved: 'yes' }])
-    expect(templateOf(vsNow()[0])).toBe('verify.unverified')
+    expect(run.landings.some(l => !l.checked), 'a landing on a kind with no reader').toBe(true)
+    expect(vsNow().some(v => v.checked === false && templateOf(v) === 'verify.unverified')).toBe(true)
+    expect(vsNow().filter(isMismatch)).toEqual([])
   }, 30000)
 
   it('a step recorded applied with nothing landed for it is a mismatch (nothing to re-read)', () => {
