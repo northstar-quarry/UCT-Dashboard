@@ -68,6 +68,10 @@ KEPT = {
         "agent_inflight": "the global in-flight limit counts every live lease: user_id cleared; the lease "
                           "expires on its own",
         "agent_replicas": "web replicas seen per deployment; no member column",
+        "agent_ledger_stats": "M1 ledger: content-free per-request summaries (counts, enums, timings); NO member, "
+                              "user, account, conversation or row id by design (closed schema, "
+                              "tests/test_uct_agent_ledger_pr1.py::test_the_stats_table_holds_no_member_key); "
+                              "pruned after 30 days",
     },
     "study": {
         "study_items": "the shared drill bank; reviewed_by (the admin who reviewed) is cleared",

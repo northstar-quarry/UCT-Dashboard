@@ -107,18 +107,47 @@ def _agent_routes():
     return [r for r in rx.router.routes if isinstance(r, APIRoute) and r.path.startswith("/api/agent")]
 
 
+#: EXACTLY these routes are admin-only whatever the switch says: the budget, and the M1 ledger statistics (AUDIT P4 +
+#: rev-2 condition, 11-28). Every other route is behind require_admin_dark. A new admin_always route fails below.
+ADMIN_ALWAYS = frozenset({"/api/agent/budget", "/api/agent/ledger", "/api/agent/ledger/stats"})
+
+
+def _door_violations(routes) -> list[str]:
+    out = []
+    seen_always = set()
+    for r in routes:
+        calls = set(_calls(r.dependant))
+        if rx.require_paid not in calls:
+            out.append(f"{r.path}: no paid check")
+        always, dark = rx.require_admin_always in calls, rx.require_admin_dark in calls
+        if r.path in ADMIN_ALWAYS:
+            if not (always and not dark):
+                out.append(f"{r.path}: must be require_admin_always only")
+            seen_always.add(r.path)
+        elif always or not dark:
+            out.append(f"{r.path}: must be require_admin_dark only")
+    if seen_always != ADMIN_ALWAYS:
+        out.append(f"admin_always routes missing: {sorted(ADMIN_ALWAYS - seen_always)}")
+    return out
+
+
 def test_every_agent_route_is_behind_the_paid_check_and_one_door():
     routes = _agent_routes()
     assert len(routes) >= 20, [r.path for r in routes]               # non-vacuity: the whole router is walked
-    budget = [r for r in routes if r.path == "/api/agent/budget"]
-    assert len(budget) == 1
-    for r in routes:
-        calls = set(_calls(r.dependant))
-        assert rx.require_paid in calls, f"{r.path}: no paid check"
-        if r.path == "/api/agent/budget":
-            assert rx.require_admin_always in calls and rx.require_admin_dark not in calls, r.path
-        else:
-            assert rx.require_admin_dark in calls and rx.require_admin_always not in calls, r.path
+    assert _door_violations(routes) == []
+
+
+def test_a_fourth_admin_always_route_fails_the_door_rule():
+    from fastapi import APIRouter, Depends
+    extra = APIRouter()
+
+    @extra.get("/api/agent/sneaky")
+    def _sneaky(user: dict = Depends(rx.require_admin_always)):  # noqa: ARG001
+        return {}
+    routes = _agent_routes() + [r for r in extra.routes if isinstance(r, APIRoute)]
+    assert _door_violations(routes) == ["/api/agent/sneaky: must be require_admin_dark only"]
+
+
 
 
 def _member_app(user):
