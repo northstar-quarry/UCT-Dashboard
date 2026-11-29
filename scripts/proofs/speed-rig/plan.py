@@ -142,6 +142,7 @@ REUSE_AFTER_DAYS = 2.0
 #: name is recorded and graded 'reused', and both sides of an A/B get the same names, so the comparison stays fair. The
 #: default "all" keeps the window (cold coverage is the default sweep's job).
 POOLS = ("all", "cap")
+FIXED_TICKER_RE = re.compile(r"[A-Z][A-Z0-9.-]{0,7}")
 #: (2026-11-28, dated A/B 46209241352: every COV-date-D-typed switch was EARLIEST_BARS) a DATED pass draws this many times
 #: its names again as spare candidates (`dateExtra`, the rig's --date-extra): the rig puts the names listed by the date
 #: first (their /api/ticker-ipo first-listing day) and uses the spares only to replace names listed after it. Every spare
@@ -257,7 +258,19 @@ def build(args, led: dict) -> tuple[dict, dict]:
     if not sel:
         raise SystemExit(f"REFUSED: --select {args.select!r} matches no pass")
     rad = getattr(args, "reuse_after_days", REUSE_AFTER_DAYS)
-    picks, led = allocate(sel, led, args.sweep_id, None if rad is None or rad < 0 else rad, getattr(args, "pool", "all") or "all")
+    fixed = [t for t in (getattr(args, "fixed_tickers", "") or "").upper().replace(" ", "").split(",") if t]
+    if fixed:
+        # (2026-11-29, the arrow p100 hunt) --fixed-tickers: EVERY selected pass walks exactly these names (a profiling
+        # run on known repeat offenders: BTBT, EVO, FVR ...), recorded in the ledger as reused; never a cold claim
+        bad = [t for t in fixed if not FIXED_TICKER_RE.fullmatch(t)]
+        if bad or len(fixed) > 60:
+            raise SystemExit(f"REFUSED: --fixed-tickers takes up to 60 symbols (A-Z, digits, '.', '-'), not {bad or len(fixed)}")
+        picks = {p["name"]: {"list": list(fixed), "typed": [], "reused": list(fixed), "fixed": True} for p in sel}
+        at = L.now()
+        for p in sel:
+            led.setdefault("runs", []).append({"id": f"cloud/{args.sweep_id}/{p['name']}", "at": at, "source": "cloud", "tickers": list(fixed), "reused": list(fixed)})
+    else:
+        picks, led = allocate(sel, led, args.sweep_id, None if rad is None or rad < 0 else rad, getattr(args, "pool", "all") or "all")
     plan = {"sweep": args.sweep_id, "created": L.now(), "isolate": args.isolate, "dry": bool(args.dry), "common": COMMON,
             "passes": {}, "lanes": lanes(sel, args.isolate, args.accounts, getattr(args, "per_account", PER_ACCOUNT), getattr(args, "account_base", 1))}
     for p in sel:
@@ -319,13 +332,14 @@ def build(args, led: dict) -> tuple[dict, dict]:
 
 # at most this many profiled switches per pass: each profile is 1-4 MB (100 us samples for 1.5 s)
 CPU_PROFILE_MAX = 6
-CPU_PROFILE_RE = re.compile(r"boot(\+first)?|(trace(\+inv)?:)?\d{1,2}(,\d{1,2}){0," + str(CPU_PROFILE_MAX - 1) + r"}")
+CPU_PROFILE_RE = re.compile(r"all|boot(\+first)?|(trace(\+inv)?:)?\d{1,2}(,\d{1,2}){0," + str(CPU_PROFILE_MAX - 1) + r"}")
 
 
 def self_check() -> None:
     # --cpu-profile: indices only, bounded; reaches each selected pass's rig arguments, and nothing when unset
     assert CPU_PROFILE_RE.fullmatch("3,4,5") and CPU_PROFILE_RE.fullmatch("0")
     assert CPU_PROFILE_RE.fullmatch("trace:0,1,2")
+    assert CPU_PROFILE_RE.fullmatch("all") and not CPU_PROFILE_RE.fullmatch("all,1") and not CPU_PROFILE_RE.fullmatch("trace:all")
     for bad in ("", "3;rm -rf /", "1,2,3,4,5,6,7", "a", "3,", "--x", "trace:", "trace:a", "tracex:1", "trace:1;x"):
         assert not CPU_PROFILE_RE.fullmatch(bad), bad
     led0 = L.empty()
@@ -542,6 +556,19 @@ def self_check() -> None:
     except SystemExit as e:
         assert "REFUSED" in str(e)
     assert is_warm({"name": "ACT-ext-5", "kind": "act"}) and not is_warm({"name": "ACT-openalloc-m1", "kind": "act"}) and not is_warm({"name": "COV-a", "kind": "arrows"})
+    # (2026-11-29) --fixed-tickers: every selected pass walks exactly the names given, tagged reused; a bad symbol refuses
+    A.sweep_id, A.select, A.fixed_tickers = "fx", "^COV-zo-m1-arrows$", "btbt,EVO, FVR"
+    planf, ledf = build(A, json.loads(json.dumps(ledr)))
+    pf = planf["passes"]["COV-zo-m1-arrows"]
+    assert pf["tickers"]["list"] == ["BTBT", "EVO", "FVR"] and "--fresh-list=BTBT,EVO,FVR" in pf["args"] and "--reused=BTBT,EVO,FVR" in pf["args"], pf
+    assert ledf["runs"][-1]["tickers"] == ["BTBT", "EVO", "FVR"]
+    A.fixed_tickers = "BTBT,evil;rm"
+    try:
+        build(A, json.loads(json.dumps(ledr)))
+        raise AssertionError("a bad fixed ticker was accepted")
+    except SystemExit as e:
+        assert "REFUSED" in str(e)
+    A.fixed_tickers, A.select = "", ".*"
     # (2026-11-28) a sweep on another account: its lanes sign in from that slot on, the same lanes otherwise
     lb = lanes([{"name": f"p{i}", "kind": "arrows"} for i in range(5)], "browser", 2, 2, 3)
     assert sorted({ln["slot"] for ln in lb}) == [3, 4] and len(lb) == 4, lb
@@ -584,6 +611,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="a ticker last used more than this many days ago is eligible again, after every never-used one (-1 = never)")
     ap.add_argument("--git-dir", default=None)
     ap.add_argument("--account-base", type=int, default=1, help="the first bench account slot this sweep signs in as (1 = BENCH_EMAIL)")
+    ap.add_argument("--fixed-tickers", default="", help="every selected pass walks exactly these symbols (comma list; profiling known offenders)")
     ap.add_argument("--pool", default="all", choices=list(POOLS), help="all = never-used first (default); cap = the cap universe only")
     ap.add_argument("--cpu-profile", default="", help="switch indices to CPU-profile in every selected pass (e.g. 3,4,5); trace:i,j = a Chromium trace of those ACT actions instead; empty = none")
     ap.add_argument("--self-check", action="store_true")
