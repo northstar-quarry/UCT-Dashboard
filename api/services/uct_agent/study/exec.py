@@ -1,0 +1,162 @@
+"""The study executor (design §2.3, DR-8): runs a VALIDATED plan deterministically on the server.
+
+* BUDGETS inside one admission (one `study.run` is one gateway read): ≤12 steps, ≤8 dataset loads, ≤2 scans (the
+  validator); each scan step is charged to the gateway turn record through `gateway.charge` before it runs, and is
+  `refused/limit` when the turn's allowance is spent; 0 provider calls (no operator has a provider path).
+* DEADLINES are MEASURED, NOT INTERRUPTED: a pure operator runs to completion, and a step measured over 2.5 s is
+  `unsupported/data-unavailable` (code `deadline`) with its output discarded; once the plan passes 6 s every remaining
+  step is the same. What finished is still shown. So every source loader (S2b+) must BOUND ITS OWN I/O: a timeout on
+  each store read and a row cap, never relying on this measurement to stop it.
+* CONCURRENCY: two studies at a time; a third is refused as busy, never queued.
+* DEPENDENCIES: a step whose input failed is `refused/dependency`; an EMPTY input is `refused/dependency` with code
+  `empty` (M1 PR3). Nothing is substituted.
+* DETERMINISM: the same plan over the same inputs gives the same rows; `digest` = sha256 of the rows.
+* LOGS are value-free: `uct_agent.study op=<op> status=<status> ms=<n>` per step.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import threading
+import time
+from typing import Any, Callable, Optional
+
+from api.services.uct_agent.study import ops as O
+from api.services.uct_agent.study import policy
+from api.services.uct_agent.study.store import STORE, ResultStore
+
+log = logging.getLogger("uct_agent.study")
+
+NODE_DEADLINE_S = 2.5
+PLAN_DEADLINE_S = 6.0
+MAX_CONCURRENT = 2
+_slots = threading.BoundedSemaphore(MAX_CONCURRENT)
+
+
+def model_level(t) -> str:
+    """The model-facing level of a result: the MIN over the table's sources AND every column's own source (AUDIT S2a).
+    A column whose source is not stated counts as a `none` source (default-deny)."""
+    srcs = list(t.sources) + [c.get("source") for c in t.columns if c.get("key") not in ("symbol", "date")]
+    return policy.min_level(srcs)
+
+
+def digest(rows: list) -> str:
+    return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
+
+
+def _node(n: dict, status: str, outcome: str, cause: str, code: Optional[str] = None, **extra) -> dict:
+    rec = {"id": n["id"], "op": n["op"], "args": n.get("args") or {}, "status": status, "outcome": outcome,
+           "cause": cause}
+    if code:
+        rec["code"] = code
+    rec.update(extra)
+    return rec
+
+
+def run(plan: dict, *, user_id: Any, turn_id: str, store: ResultStore = STORE,
+        clock: Callable[[], float] = time.monotonic, role: Optional[str] = None) -> dict:
+    """{"status": "ok" | "busy", "nodes": [...], "tables": {node_id: Table}, "provider_calls": 0}."""
+    if not _slots.acquire(blocking=False):
+        log.info("uct_agent.study op=run status=refused code=busy")
+        return {"status": "busy", "nodes": [], "tables": {}, "provider_calls": 0}
+    try:
+        return _run(plan, user_id, turn_id, store, clock, role)
+    finally:
+        _slots.release()
+
+
+def _run(plan: dict, user_id: Any, turn_id: str, store: ResultStore, clock, role: Optional[str] = None) -> dict:
+    from api.services.uct_agent.marketdata import gateway
+    from api.services.uct_agent.study import series as S
+    start = clock()
+    nodes: list = []
+    tables: dict = {}
+    by_id: dict = {}
+    loaded: dict = {}                      # one load per distinct series reference in a plan
+    for n in plan["nodes"]:
+        spec = O.OPS[n["op"]]
+        t0 = clock()
+        if t0 - start > PLAN_DEADLINE_S:
+            rec = _node(n, "unavailable", "unsupported", "data-unavailable", "deadline")
+        else:
+            refs = {name: ref[1:] for name, ref in (n.get("in") or {}).items() if isinstance(ref, str)}
+            series_in = {name: ref for name, ref in (n.get("in") or {}).items() if isinstance(ref, dict)}
+            arg_deps = [d for d, _a in spec.arg_refs(n.get("args") or {})]
+            failed = [d for d in list(refs.values()) + arg_deps if by_id[d]["status"] != "ok"]
+            empty = [d for d in refs.values() if d not in failed and not tables[d].rows]
+            load_err = None
+            inputs = {}
+            if not failed and not empty:
+                for name, ref in series_in.items():
+                    k = json.dumps(ref, sort_keys=True)
+                    if k not in loaded:
+                        loaded[k] = S.load(ref)
+                    t, err = loaded[k]
+                    if err:
+                        load_err = err
+                        break
+                    inputs[name] = t
+            if failed:
+                rec = _node(n, "refused", "refused", "dependency", "dependency")
+            elif empty:
+                rec = _node(n, "refused", "refused", "dependency", "empty")
+            elif load_err:
+                rec = _node(n, "unavailable", "unsupported", "data-unavailable", load_err["code"], detail=load_err["detail"])
+            else:
+                inputs.update({name: tables[d] for name, d in refs.items()})
+                pre = _precharge(n, spec, inputs, user_id, turn_id, role) if spec.precharge else None
+                if pre is not None:
+                    rec = pre
+                elif spec.scan and not gateway.charge(user_id, turn_id, scans=1):
+                    rec = _node(n, "refused", "refused", "limit", "scan_budget")
+                else:
+                    rec, kept = _execute(n, spec, inputs, user_id, turn_id, store, clock, t0,
+                                         {d: tables[d] for d in arg_deps}, role)
+                    if kept is not None:
+                        tables[n["id"]] = kept
+        nodes.append(rec)
+        by_id[n["id"]] = rec
+        log.info("uct_agent.study op=%s status=%s ms=%d", n["op"], rec["status"], int((clock() - t0) * 1000))
+    return {"status": "ok", "nodes": nodes, "tables": tables, "provider_calls": 0}
+
+
+#: M1 outcome -> the node's status (an `asked` step waits for the member: a question or a pick)
+_STATUS = {"refused": "refused", "asked": "asked"}
+
+
+def _refused_rec(n, e) -> dict:
+    return _node(n, _STATUS.get(e.outcome, "unavailable"), e.outcome, e.cause, e.code, detail=e.detail, **e.extra)
+
+
+def _precharge(n, spec, inputs, user_id, turn_id, role=None) -> Optional[dict]:
+    """S5: the check a scan step makes before it is charged; a refusal here spends nothing."""
+    try:
+        spec.precharge(inputs, n.get("args") or {}, {"user_id": user_id, "turn_id": turn_id, "role": role})
+    except O.OpRefused as e:
+        return _refused_rec(n, e)
+    return None
+
+
+def _execute(n, spec, inputs, user_id, turn_id, store, clock, t0, arg_tables=None, role=None) -> tuple:
+    """(node record, the table kept for later steps or None)."""
+    try:
+        res = spec.run(inputs, n.get("args") or {}, {"user_id": user_id, "turn_id": turn_id, "arg_tables": arg_tables or {},
+                                                     "role": role})
+    except O.OpRefused as e:
+        return _refused_rec(n, e), None
+    except Exception as e:  # noqa: BLE001 — an operator that breaks is an honest failure, never a crash
+        log.warning("uct_agent.study op=%s failed: %s", n["op"], type(e).__name__)
+        return _node(n, "unavailable", "unsupported", "data-unavailable", "failed"), None
+    if clock() - t0 > NODE_DEADLINE_S:
+        return _node(n, "unavailable", "unsupported", "data-unavailable", "deadline"), None
+    t = res.table
+    if t is None:
+        return _node(n, "unavailable", "unsupported", "data-unavailable", "no_result"), None
+    ref = store.put(user_id, turn_id, n["id"], t)
+    if ref is None:
+        return _node(n, "refused", "refused", "limit", "too_large"), None
+    handle = {"type": t.type, "ref": ref,
+              "columns": [{k: c[k] for k in ("key", "type", "unit") if c.get(k) is not None} for c in t.columns],
+              "rowCount": len(t.rows), "digest": digest(t.rows), "level": model_level(t)}
+    return _node(n, "ok", "done", "answered", handle=handle, counts=dict(res.counts), notes=list(res.notes)), t

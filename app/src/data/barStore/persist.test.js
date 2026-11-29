@@ -97,7 +97,7 @@ describe('S8 invalidation rules of the provenance envelope', () => {
   it('a stored row changed by another writer cuts the span that covers it', () => {
     const s = sealedState()
     expect(sealedOf(s).length).toBe(4)
-    const rows = toCacheRows(s)
+    const rows = [...toCacheRows(s)]   // (the store's own rows: copied before this test edits one)
     rows[2] = { ...rows[2], c: rows[2].c + 0.5, h: rows[2].h + 0.5 }
     const h = hydrate({ bars: rows, meta: encodeMeta(s) })
     expect(sealedOf(h)).toEqual([])                 // the one span is gone — rows hydrate as local
@@ -145,6 +145,18 @@ describe('S8 invalidation rules of the provenance envelope', () => {
     expect(sealedOf(hydrate({ bars: bad, meta: legacy }))).toEqual([])
     // and a new-kind copy is read with the new fingerprint only (an old-kind hash under hk 2 does not verify)
     expect(sealedOf(hydrate({ bars: rows, meta: { ...legacy, sealed: { ...legacy.sealed, hk: 2 } } }))).toEqual([])
+  })
+
+  // ⭐ (2026-11-29, boot garbage, item E) an intraday write hands the caches the store's own rows: no copy per write
+  it("a write reuses each stored row's cache row (no per-write copy), writes t o h l c v only, and reads back the same", () => {
+    const s = sealedState()
+    const rows = toCacheRows(s)
+    expect(rows.every((r) => Object.keys(r).sort().join() === 'c,h,l,o,t,v')).toBe(true)   // no rev / fin / src / ab persisted
+    const again = toCacheRows(s)
+    expect(again.every((r, i) => r === rows[i])).toBe(true)                               // the same rows: built once
+    const h = hydrate({ bars: rows, meta: encodeMeta(s) })
+    expect(sealedOf(h).length).toBe(sealedOf(s).length)
+    expect(h.bars.map((b) => [b.t, b.o, b.h, b.l, b.c, b.v])).toEqual(s.bars.map((b) => [b.t, b.o, b.h, b.l, b.c, b.v]))
   })
 
   it('a span is clipped to the stored depth (the IDB cap trims the oldest rows)', () => {

@@ -34,9 +34,15 @@ def test_the_newest_bar_is_kept_a_session_not_traded_yet_is_the_present(on):
     assert F.drop(AACI, "D")[-1]["t"] == "2026-04-29"
 
 
-def test_CONTROL_a_zero_volume_day_whose_price_MOVED_is_kept(on):
-    moved = [AACI[0], bar("2026-04-23", 9.93, 9.93, 9.93, 9.95, 0), AACI[4], AACI[5]]   # flat but not at the prior close
-    assert F.drop(moved, "D") is moved
+def test_CONTROL_a_zero_volume_day_with_a_RANGE_is_kept(on):
+    ranged = [AACI[0], bar("2026-04-23", 9.93, 9.96, 9.92, 9.95, 0), AACI[4], AACI[5]]   # no volume, but prices moved
+    assert F.drop(ranged, "D") is ranged
+
+
+def test_a_flat_zero_volume_day_AWAY_from_the_prior_close_is_dropped_too(on):
+    # AACI 2026-05-06, live after the first version: 9.93 flat, volume 0, after a 9.92 close; TradingView has no bar
+    away = [AACI[0], bar("2026-04-23", 9.95, 9.95, 9.95, 9.95, 0), AACI[4], AACI[5]]
+    assert [b["t"] for b in F.drop(away, "D")] == ["2026-04-22", "2026-04-28", "2026-04-29"]
 
 
 def test_CONTROL_a_flat_day_with_volume_is_kept(on):
@@ -72,3 +78,10 @@ def test_the_serve_door_drops_them(on, monkeypatch):
     monkeypatch.setattr(S, "_clamp_wicks", lambda b, keep: b)
     out = S.sanitize_daily_bars("AACI", [dict(b) for b in AACI], "D")
     assert [b["t"] for b in out] == ["2026-04-22", "2026-04-23", "2026-04-28", "2026-04-29"]
+
+
+def test_a_flat_zero_volume_FIRST_bar_is_dropped_GLOO(on):
+    # GLOO, live 2025-11-18: 8.00 x4, volume 0, the day before its first trade (TradingView's GLOO starts 11-19)
+    gloo = [bar("2025-11-18", 8, 8, 8, 8, 0), bar("2025-11-19", 8.05, 8.48, 7.96, 8.1, 1974670),
+            bar("2025-11-20", 8, 9.35, 8, 9.05, 986079)]
+    assert [b["t"] for b in F.drop(gloo, "D")] == ["2025-11-19", "2025-11-20"]
