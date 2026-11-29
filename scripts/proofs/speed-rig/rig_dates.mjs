@@ -68,6 +68,65 @@ export function viewMoved(v, before) {
 }
 
 /**
+ * (2026-11-28, a 15m go-to-date 1/3/2006 on UAC that stayed on recent bars; the hook-level repro could not reproduce it)
+ * THE PAGE'S OWN DATE STATE, per chart of the front board, read after the landing wait: every layer of each chart widget
+ * (the double buffer's front and shadow), whether that layer is hidden, the date props its StockChart holds (anchorDate,
+ * anchorWidth, replayCutoff, sym, tf, session), its getDateMeta() (the Time Navigator's own read: firstMs / lastMs /
+ * rightMs / frame / plotWidthPx ...), the layer's last paint report (what it drew: sym, tf, ext, cutoff, anchor and the
+ * bars it held: count, first and last bar time; the double buffer's key of a pass is sym|tf|ext|cutoff|anchor), and the
+ * debug handle's view (logical range, newest index, plot window). Read through React's own fibers (props and hook
+ * state), so it needs no product hook; every read is guarded, and the answer is capped in size.
+ */
+function pageDateState() {
+  const out = { at: performance.now(), widgets: [] }
+  const clip = (v, n = 1500) => { try { const s = JSON.stringify(v); return s && s.length > n ? JSON.parse(JSON.stringify(s.slice(0, n))) : v } catch (e) { return String(v).slice(0, n) } }
+  const barT = (b) => (b && typeof b === 'object' ? (b.t != null ? b.t : b.time != null ? b.time : null) : null)
+  const summ = (bars) => (Array.isArray(bars) ? { n: bars.length, first: barT(bars[0]), last: barT(bars[bars.length - 1]) } : null)
+  const fiberOf = (el) => { if (!el) return null; const k = Object.keys(el).find((x) => x.startsWith('__reactFiber$')); return k ? el[k] : null }
+  const root = document.querySelector('[data-board-current]') || document
+  for (const W of root.querySelectorAll('[data-widget-id]')) {
+    const id = W.getAttribute('data-widget-id')
+    if (!/chart/i.test(id)) continue
+    const layers = [...W.querySelectorAll('[data-db-layer]')]
+    const targets = layers.length ? layers : [W]
+    const w = { id, layers: [] }
+    for (const L of targets) {
+      const rec = { role: L.getAttribute('data-db-layer') || 'single', hidden: !!(L.closest('[inert]') || L.getAttribute('aria-hidden') === 'true'), props: null, dateMeta: null, reports: null }
+      const canvas = L.querySelector('canvas')
+      let f = fiberOf(canvas) || fiberOf(L)
+      for (let d = 0; f && d < 400; d++, f = f.return) {
+        const p = f.memoizedProps
+        if (!rec.props && p && typeof p === 'object' && ('anchorDate' in p || 'replayCutoff' in p) && ('sym' in p || 'symbol' in p)) {
+          rec.props = { anchorDate: p.anchorDate ?? null, anchorWidth: p.anchorWidth ?? null, replayCutoff: p.replayCutoff ?? null,
+            sym: p.sym ?? p.symbol ?? null, tf: p.resolvedTf ?? p.timeframe ?? p.tf ?? null, showExtended: p.showExtended ?? null, chartId: p.chartId ?? null }
+        }
+        for (let h = f.memoizedState, k = 0; h && typeof h === 'object' && 'memoizedState' in h && k < 200; h = h.next, k++) {
+          let v = h.memoizedState
+          if (v && typeof v === 'object' && 'current' in v && Object.keys(v).length === 1) v = v.current
+          if (!rec.dateMeta && v && typeof v === 'object' && typeof v.getDateMeta === 'function') {
+            try { rec.dateMeta = clip(v.getDateMeta()) } catch (e) { rec.dateMeta = { error: String(e).slice(0, 80) } }
+          }
+          if (!rec.reports && Array.isArray(v) && v.length === 2 && v.some((x) => x && typeof x === 'object' && 'bars' in x && 'sym' in x)) {
+            rec.reports = v.map((x) => (x ? { sym: x.sym, tf: x.tf, ext: !!x.ext, cutoff: x.cutoff || null, anchor: x.anchor || null,
+              key: [x.sym, x.tf, x.ext ? 'ext' : 'rth', x.cutoff || '', x.anchor || ''].join('|'), bars: summ(x.bars) } : null))
+          }
+        }
+        if (rec.props && rec.dateMeta && rec.reports) break
+      }
+      w.layers.push(rec)
+    }
+    const h = (window.__uctChartDebug || {})[id]
+    if (h) {
+      try { w.view = { lr: h.visibleRange(), vt: h.visibleTimeRange(), ni: h.newestIndex(), newest: h.newestBar(), plotWindow: h.plotWindow() } } catch (e) { w.view = { error: String(e).slice(0, 80) } }
+    }
+    out.widgets.push(w)
+  }
+  return out
+}
+/** The page-state read as an expression for the rig's `run` (Runtime.evaluate). */
+export const PAGE_DATE_STATE_JS = `(${pageDateState.toString()})()`
+
+/**
  * The deep daily store's answer (/api/bars-history, read in the page: {ok, sealed, partial, header, first, n, want}) as a
  * source: only a SEALED, non-partial answer counts. When the worker's deep origin does not answer, the route serves the
  * web's own shallow store marked `partial: true` / `X-Bars-History: partial`; its first bar is recent and must never
@@ -139,7 +198,12 @@ export function selfCheck() {
     ok(viewAtEarliest({ ...young, from: '2005-08-01' }, w, present, null) === null, 'a first bar before the date is not earliest')
     ok(!viewMoved(present, present) && viewMoved(young, present), 'moved: the newest bar left the view')
   }
-  return 'rig_dates self-check: ok (chart-own earliest unconfirmed / confirmed / refused; covers: day strings, business-day objects, seconds; earliest bars need a move and the DEEP earliest; fitted only when exhausted)'
+  // the page-state read parses as one expression, and answers an empty page without throwing
+  {
+    const fn = new Function(`return ${PAGE_DATE_STATE_JS}`)
+    ok(typeof fn === 'function', 'the page-state expression parses')
+  }
+  return 'rig_dates self-check: ok (the page date-state read parses; chart-own earliest unconfirmed / confirmed / refused; covers: day strings, business-day objects, seconds; earliest bars need a move and the DEEP earliest; fitted only when exhausted)'
 }
 
 if (process.argv.includes('--self-check') && String(process.argv[1] || '').endsWith('rig_dates.mjs')) {

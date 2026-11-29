@@ -94,7 +94,7 @@
 // this file has, it is the only one, and `sentence.test.js` measures it by
 // rendering through a manifest whose keys were rebuilt in reverse order.
 
-import { TABLE, NODE_TYPES, RECURRENCE_BINDINGS, MULTI_STATES, TICKER_SHAPE, INTRADAY_HTF_CODES } from './parse.js'
+import { TABLE, NODE_TYPES, RECURRENCE_BINDINGS, MULTI_STATES, TICKER_SHAPE, INTRADAY_HTF_CODES, FORMULA_DATA_READS } from './parse.js'
 
 // --------------------------------------------------------------------------- //
 // the refusals
@@ -1149,6 +1149,14 @@ function renderSym(node, rules, inputs, depth, path, trace) {
     refuse('sentence:unsayable-name',
       `at ${path}: ${JSON.stringify(node.value)} is not a symbol this grammar can `
       + 'say — a ticker is up to ten characters of A-Z, 0-9, dot or dash')
+  }
+  // ⭐⭐ E106 — A DATA READ (`FORMULA_DATA_READS`): its value is the series' close, said in its own words; any other
+  // field of it keeps the plain form, so nothing is said that the vocabulary does not state
+  const data = FORMULA_DATA_READS[ticker]
+  const child = node.args[0]
+  if (data && child && child.type === 'series' && child.name === 'close') {
+    trace.push({ path, rule: 'sym:data' })
+    return data.words
   }
   trace.push({ path, rule: 'sym' })
   const inner = renderArg(node.args[0], rules, inputs, depth, `${path}.args[0]`, trace)

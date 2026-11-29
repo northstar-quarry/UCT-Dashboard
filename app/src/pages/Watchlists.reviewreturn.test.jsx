@@ -102,6 +102,9 @@ beforeEach(() => {
     scrolled.push(this.getAttribute('data-watch-sym'))
   }
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) })))
+  // (2026-11-28) the selection scroll waits for an IntersectionObserver's answer (utils/scrollRowWhenOut): here every
+  // row it asks about is out of view, as a review returning deep in the list is
+  vi.stubGlobal('IntersectionObserver', class { constructor(cb) { this.cb = cb } observe(t) { queueMicrotask(() => this.cb([{ target: t, intersectionRatio: 0 }])) } disconnect() {} })
 })
 afterEach(() => { vi.unstubAllGlobals(); HUB = null })
 

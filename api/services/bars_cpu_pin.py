@@ -33,7 +33,8 @@ import threading
 
 _log = logging.getLogger("uvicorn.error")
 
-STATE: dict = {"cpu": None, "shared": False, "reason": None, "allowed": None, "background": None,
+STATE: dict = {"cpu": None, "shared": False, "reason": None, "allowed": None, "background": None, "role": None,
+               "mode": None,
                "cgroup_cpuset": None, "cgroup_cpu_max": None}
 _held = []          # the open lock file of the claimed CPU: kept for the process's life
 
@@ -95,15 +96,70 @@ def _serving_workers() -> int:
 
 def background_set(allowed=None) -> set:
     """Where background threads run: the allowed CPUs minus the ones the serving threads of this container claim
-    (every process claims from the same order, so they are the first N of it); the full set in the single process."""
+    (every process claims from the same order, so they are the first N of it) AND minus those CPUs' hyperthread
+    siblings (run 7: a busy thread on a serving core's sibling slows that core's serving thread); the full set in the
+    single process. If excluding the siblings leaves fewer than 2 CPUs, only the serving CPUs are excluded."""
     if allowed is None:
         allowed = STATE["allowed"] if STATE["allowed"] is not None else os.sched_getaffinity(0)
     allowed = sorted(allowed)
     n = _serving_workers()
     if n <= 1:
         return set(allowed)
-    rest = set(allowed) - set(claim_order(allowed)[:n])
+    serving = set(claim_order(allowed)[:n])
+    cores = set()
+    for c in serving:
+        cores |= set(_siblings(c))
+    rest = set(allowed) - serving - cores
+    if len(rest) >= 2:
+        return rest
+    rest = set(allowed) - serving
     return rest or set(allowed)
+
+
+#: How a process's threads are pinned once its role is known (`settle_role`):
+#:   "auto" (default): a FOLLOWER pins every thread to its serving CPU (process-level: run 7 measured the thread-level
+#:     split 2-6x WORSE than process-level with 8-14 workers; a follower's background is light, and any of its threads on
+#:     another core contends for its GIL across cores); the LEADER and the single process stay thread-level (their
+#:     background is the heavy C work that must stay parallel: install, R2 pull, merges, checkpointer);
+#:   "thread": every role thread-level;  "process": every role process-level (run 6's semantics).
+PIN_MODE = os.environ.get("BARS_API_PIN_MODE", "auto").strip().lower() or "auto"
+
+
+def _pin_every_thread(cpu: int) -> int:
+    n = 0
+    try:
+        tids = [int(t) for t in os.listdir("/proc/self/task")]
+    except OSError:
+        tids = [0]
+    for tid in tids:
+        try:
+            os.sched_setaffinity(tid, {cpu})
+            n += 1
+        except OSError:
+            pass
+    return n
+
+
+def settle_role(role: str) -> dict:
+    """Once the role is elected (or changes, on a follower's promotion): a process-level role puts every thread on the
+    serving CPU and makes the background set that CPU (so later spawns stay there too); a thread-level role keeps
+    `background_set()`. No-op unless the serving thread holds a claim. Never raises."""
+    if STATE["cpu"] is None:
+        return STATE
+    try:
+        mode = PIN_MODE if PIN_MODE in ("thread", "process") else ("process" if role == "follower" else "thread")
+        STATE["role"], STATE["mode"] = role, mode
+        if mode == "process":
+            STATE["background"] = [STATE["cpu"]]
+            moved = _pin_every_thread(STATE["cpu"])
+        else:
+            STATE["background"] = sorted(background_set(STATE["allowed"]))
+            moved = 0
+        _log.info("[bars-api] cpu pin: pid %d is %s -> %s-level (background on %s%s)", os.getpid(), role, mode,
+                  _spec(STATE["background"]), "; %d threads moved" % moved if moved else "")
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-api] cpu pin settle_role failed (non-fatal): %s", e)
+    return STATE
 
 
 def claim_serving(data_dir: str | None = None) -> dict:
@@ -205,8 +261,8 @@ def bg(fn):
 
 
 def report() -> dict:
-    return {k: STATE.get(k) for k in ("cpu", "shared", "allowed", "background", "reason", "cgroup_cpuset",
-                                      "cgroup_cpu_max")}
+    return {k: STATE.get(k) for k in ("cpu", "shared", "allowed", "background", "role", "mode", "reason",
+                                      "cgroup_cpuset", "cgroup_cpu_max")}
 
 
 def _reset_for_tests() -> None:
@@ -216,5 +272,5 @@ def _reset_for_tests() -> None:
         except OSError:
             pass
     _held.clear()
-    STATE.update({"cpu": None, "shared": False, "reason": None, "allowed": None, "background": None,
-                  "cgroup_cpuset": None, "cgroup_cpu_max": None})
+    STATE.update({"cpu": None, "shared": False, "reason": None, "allowed": None, "background": None, "role": None,
+                  "mode": None, "cgroup_cpuset": None, "cgroup_cpu_max": None})
