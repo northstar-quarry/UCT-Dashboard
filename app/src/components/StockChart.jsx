@@ -1480,6 +1480,12 @@ function drawnBindingsReader(engineRef) {
 // written in the creation effect it pinned the creation render's bars for good (a heap snapshot of a jsdom
 // mount: `__uctChartDebug.main.visibleRange -> context -> sessionAppliedBars`). Here its closures hold the
 // refs they read and nothing else. Rail: StockChart.closureChains.test.jsx.
+/** (2026-11-28) Is a hidden layer's full pass split across tasks (updateChart `_split`)? Off with localStorage
+ *  `uct.splitHidden.off` = '1'. */
+function splitHiddenPassOn() {
+  try { return typeof localStorage === 'undefined' || localStorage.getItem('uct.splitHidden.off') !== '1' } catch { return true }
+}
+
 function chartDebugHandle({
   chartRef, candleSeriesRef, plotWindowRef, engineRef, priceManualRangeRef, priceManualRef,
   userLockedViewRef, userViewLockedRef, vertMarginsRef, drawnSeriesRef,
@@ -6301,6 +6307,10 @@ function StockChartBody({
   const liveBarRef = useRef(null)     // Developing bar OHLCV tracked tick-by-tick (survives setData)
   const respNewestTRef = useRef(null)    // newest bar t (unix) in the latest /api/bars answer for THIS sym (I8 seal proof)
   const heldPushRef = useRef(null)      // { key: `${sym}|${tf}`, frames: Map<bar.t, frame> } — push frames held during a tf-switch hold
+  // (2026-11-28) a HIDDEN layer's full pass, split: the series still to apply in their own tasks (see updateChart)
+  const splitApplyRef = useRef(null)
+  // (an unmount mid-split applies nothing more and reports nothing)
+  useEffect(() => () => { if (splitApplyRef.current) { splitApplyRef.current.cancel(); splitApplyRef.current = null } }, [])
   const tfSwitchHoldRef = useRef(false)  // render → updateChart: a tf-switch hold is active (keep the old series)
   const liveBarSeriesRef = useRef(null) // `${sym}|${tf}` the held liveBarRef was seeded for (see the updateChart seed)
   const _onScreenSrcRef = useRef(null)   // { sym, tf, ext, bars } — the intraday series last on screen
@@ -12198,6 +12208,11 @@ function StockChartBody({
   // ── Chart update — reuses chart instance, swaps data via setData() ─────────
   const updateChart = useCallback(() => {
     if (!containerRef.current) return
+    // ⛔ (2026-11-28) A NEWER PASS ENDS THE LAST PASS'S SPLIT: its remaining series are never applied (they would put the
+    // previous row's studies onto this one), and this pass applies every series in full (no 'noop' / 'incr' plan over
+    // series the cancelled split never filled)
+    let _splitCancelled = false
+    if (splitApplyRef.current) { splitApplyRef.current.cancel(); splitApplyRef.current = null; _splitCancelled = true }
     // The geometry of the frame ON SCREEN, measured against the series it was painted from,
     // BEFORE this pass empties or replaces anything: the newest real bar's offset from the
     // right edge (bars, net of that series' D/W/M developing-slot reserve) and the zoom width.
@@ -12376,7 +12391,7 @@ function StockChartBody({
     // a 'noop'/'incremental' plan (latched from a destroyed predecessor with
     // content-identical bars) must never skip its first real paint.
     const _freshChart = !chartRef.current || !candleSeriesRef.current
-    const _incr = _cfgSame && _plan.mode === 'incremental' && !_freshChart
+    const _incr = _cfgSame && _plan.mode === 'incremental' && !_freshChart && !_splitCancelled
     // Bars AND config byte-identical to the last paint → the series already hold
     // exactly this data; re-`setData`ing would be a pure wipe/repaint. CRITICAL in
     // EXTENDED HOURS: the live session price-tag (intradaySessionTagLines → allPriceLines)
@@ -12386,8 +12401,17 @@ function StockChartBody({
     // re-added every tick, shaking the chart. Skipping the no-op paint leaves the
     // developing bar (and the live-extended MAs) untouched; the price tags still
     // re-apply below.
-    const _noop = _cfgSame && _plan.mode === 'noop' && !_freshChart
+    const _noop = _cfgSame && _plan.mode === 'noop' && !_freshChart && !_splitCancelled
     lastCfgSigRef.current = _cfgSig
+    // ⭐⭐ (2026-11-28, the zoomed-out tc flip profile: after each flip a 56-75 ms task, the hidden layer's full pass of its
+    // new row setting ~11k rows on candles, volume and every average in ONE task, blocking a press made inside 60-220 ms)
+    // A HIDDEN LAYER'S FULL PASS IS SPLIT: candles and volume here, every other series in its own task after this one,
+    // and the layer reports its row (layerPaint: the double buffer flips only to a layer that reported) only once the
+    // last of them is applied. A press in between runs between those tasks and takes the normal switch. Nothing visible
+    // changes: a visible pass is never split, and a show while a split is running applies the rest first, in the
+    // show's own task (the layer follow below). `uct.splitHidden.off` = '1' turns it off.
+    const _split = !_noop && !_incr && boardHiddenNow(boardVisibilityRef.current) && splitHiddenPassOn()
+    const _splitQ = _split ? { items: [], closed: false } : null
     // (2026-11-27) a pass on a hidden layer (the double buffer's shadow pane) is no group member's paint: the member is
     // the chart on screen, and a flip records its own (chart/useDoubleBuffer.js)
     recordPaint(sym, resolvedTf, __heavy.committed.displayBars?.length ?? 0, _noop ? 'noop' : _incr ? 'incr' : 'full',
@@ -12399,11 +12423,37 @@ function StockChartBody({
     // (owner, 2026-11-27) and the replay cutoff it drew under: in change-date mode a hidden chart flips only under the front's
     // (review of #2936, INFO: the COMMITTED render's cutoff, as its bars are)
     // (owner, 2026-11-27) and the date box's anchor it framed under (`date|width`)
-    if (layerPaint) {
+    const _reportLayer = !layerPaint ? null : (() => {
       const _ac = anchorCfgRef.current
-      const anchor = _ac?.anchorWidth > 0 && _ac.anchorDate ? `${_ac.anchorDate}|${_ac.anchorWidth}` : null
-      try { layerPaint({ sym, tf: resolvedTf, ext: !!showExtended, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null, anchor }) } catch { /* a proof never costs a paint */ }
-    }
+      const report = { sym, tf: resolvedTf, ext: !!showExtended, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
+        anchor: _ac?.anchorWidth > 0 && _ac.anchorDate ? `${_ac.anchorDate}|${_ac.anchorWidth}` : null }
+      return () => { try { layerPaint(report) } catch { /* a proof never costs a paint */ } }
+    })()
+    if (_splitQ) {
+      // the series after candles and volume, one per task; the report after the last (or at once on a show / unmount: see
+      // `flush`). A cancel (a newer pass) drops what is left and reports nothing: the newer pass reports its own row.
+      let timer = 0
+      const done = () => { _splitQ.closed = true; if (splitApplyRef.current === state) splitApplyRef.current = null; _reportLayer?.() }
+      const step = () => {
+        timer = 0
+        const it = _splitQ.items.shift()
+        if (it) { try { it[0].setData(it[1]) } catch { /* the series went with a recreate */ } }
+        if (_splitQ.items.length) timer = setTimeout(step, 0)
+        else done()
+      }
+      const state = {
+        cancel: () => { if (timer) clearTimeout(timer); timer = 0; _splitQ.items.length = 0; _splitQ.closed = true },
+        flush: () => {
+          if (timer) clearTimeout(timer)
+          timer = 0
+          while (_splitQ.items.length) { const it = _splitQ.items.shift(); try { it[0].setData(it[1]) } catch { /* gone */ } }
+          done()
+        },
+        pending: () => _splitQ.items.length,
+      }
+      splitApplyRef.current = state
+      timer = setTimeout(step, 0)
+    } else _reportLayer?.()
     // TEMP DIAGNOSTIC — log only when the painted ticker changes (transitions are
     // rare, so this is quiet). A phantom-chart blip = an unexpected extra hop here.
     if (typeof window !== 'undefined' && window.__uctBarsDebug && paintSymRef.current !== `${sym}_${resolvedTf}`) {
@@ -12419,6 +12469,10 @@ function StockChartBody({
       // A redundant setData here is what wiped the developing bar every tick in
       // extended hours; leaving the series as-is preserves the live-writer bar.
       if (_noop) return true
+      if (_splitQ && !_splitQ.closed && series !== candleSeriesRef.current && series !== volumeSeriesRef.current) {
+        _splitQ.items.push([series, data])
+        return true
+      }
       // A trailing WHITESPACE point means this series has nothing ON the newest
       // bar — Ichimoku's chikou is the real case: it plots each close 26 bars
       // BACK, so its head value sits 26 bars from the right and `update()` with
@@ -19984,6 +20038,10 @@ function StockChartBody({
       const chart = chartRef.current
       if (!chart) return
       const hidden = boardHiddenNow(vis)
+      // ⛔ (2026-11-28) A HALF-APPLIED LAYER NEVER REACHES THE SCREEN: a show (a flip, a board tab's return, a kept show, a
+      // resize's re-show: every one is this handle's change) while a split pass is running applies its remaining series
+      // now, in the show's own task, before anything is drawn
+      if (!hidden && splitApplyRef.current) splitApplyRef.current.flush()
       if (hidden && _layerRegisteredRef.current) {
         _layerRegisteredRef.current = false
         dropOwnDebugHandle()
