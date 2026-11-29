@@ -1489,13 +1489,14 @@ function applyScrollBack(state, action, ctx) {
 }
 
 /** Join `deeper` ({ bars, lake } | { json }: a lake load or a server window, network._stageDeep) onto the entry a held
- *  full answer just left, under the window joins' own seam rules (network _joinLakeWindow / _joinServerWindow): a lake
- *  load must hold the entry's oldest bar, and a window whose seam close disagrees (prependOlder) is refused whole. */
+ *  full answer just left, under the window joins' seam rules: the deeper rows must HOLD the entry's oldest bar (they meet
+ *  the answer: never a hole, for a server window too, review of #3170) and agree on its close (prependOlder), else they
+ *  are refused whole and the answer stands alone. */
 function _joinDeeper(state, deeper, ctx) {
   const bars = deeper.json ? deeper.json.bars : deeper.bars
   if (!Array.isArray(bars) || !bars.length || !state.bars.length) return state
   const joinT = state.bars[0].t
-  if (!deeper.json && !bars.some((b) => b.t === joinT)) return state
+  if (!bars.some((b) => normT(b.t ?? b.time, state.tf) === joinT)) return state
   if (prependOlder(state.bars, bars) === state.bars) return state
   return applyScrollBack(state, { payload: deeper.json ? deeper.json : { bars } }, ctx)
 }
