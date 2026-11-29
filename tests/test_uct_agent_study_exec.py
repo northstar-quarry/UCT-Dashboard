@@ -8,6 +8,7 @@ H-b (rank over the full set, not a 50-row page), Q-A4 (gateway.charge), ADR-005 
 """
 from __future__ import annotations
 
+import inspect
 import json
 import re
 import socket
@@ -397,8 +398,12 @@ def _arm(monkeypatch, isolated=True):
         monkeypatch.setenv(gw.ISOLATED_KINDS_ENV, skinds.RUN_KIND)
 
 
+#: the admin's role, once the gateway takes one (agent/pl/study-role-check); this file runs on either side of that change
+_ROLE = {"role": "admin"} if "role" in inspect.signature(gw.read).parameters else {}
+
+
 def _read(plan, user=7, turn="t-k", purpose="answer"):
-    return gw.read(skinds.RUN_KIND, plan, user_id=user, turn_id=turn, purpose=purpose)
+    return gw.read(skinds.RUN_KIND, plan, user_id=user, turn_id=turn, purpose=purpose, **_ROLE)
 
 
 def test_the_kind_is_registered_isolated_and_dormant():

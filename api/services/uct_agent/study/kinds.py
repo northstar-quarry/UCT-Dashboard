@@ -64,11 +64,19 @@ def _describe(params: dict, ctx: dict) -> dict:
     return out
 
 
+def _allowed(ctx: dict) -> bool:
+    """The study switch for the caller in `ctx`. When the gateway hands study kinds the caller's role (the
+    study-role-check change), it is checked too; until then the mandatory uid allowlist is the admin rail."""
+    if "role" in ctx:
+        return study_allowed(ctx.get("user_id"), ctx.get("role"))
+    return study_allowed(ctx.get("user_id"))
+
+
 def _run(params: dict, ctx: dict) -> dict:
     from api.services.uct_agent.marketdata import envelope as env
     from api.services.uct_agent.study import exec as X, plan as P, present
     t0 = time.monotonic()
-    if not study_allowed(ctx.get("user_id")):
+    if not _allowed(ctx):
         log.info("uct_agent.study op=run status=refused code=study_off")
         return env.refused(RUN_KIND, params, "UCT Agent studies are not switched on for this account")
     norm, why = P.validate(params)
