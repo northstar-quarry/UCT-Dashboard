@@ -24,7 +24,7 @@ const _viewMembers = new Set()
 /** The chart painting under `member` shows `span` bars across (the right margin included). */
 export function noteMemberView(member, span) {
   if (member && typeof member === 'object' && Number.isFinite(span) && span > 0) {
-    if (!_views.has(member) && typeof WeakRef === 'function') _viewMembers.add(new WeakRef(member))
+    if (!_views.has(member) && typeof globalThis.WeakRef === 'function') _viewMembers.add(new globalThis.WeakRef(member))
     _views.set(member, span)
   }
 }
