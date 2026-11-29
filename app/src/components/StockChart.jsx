@@ -10255,7 +10255,12 @@ function StockChartBody({
     const chart = chartRef.current
     if (!chart) return
     const clear = () => { _futureWsSigRef.current = null; try { futureWsSeriesRef.current?.setData([]) } catch { /* series gone */ } }
-    if (!__heavy.committed.filteredBars?.length) { clear(); return }
+    // ⛔ (2026-11-29, master red StockChart.libraryWork: AAA D -> 30m, 7 -> 8 setData, after #3156) A TIMEFRAME HOLD KEEPS
+    // THE OLD FRAME, AXIS INCLUDED. While a switch holds, the chart is handed no bars and updateChart keeps the previous
+    // timeframe's series on screen; clearing the future-axis line there was one wasted FULL update (the time scale rebuilt)
+    // and shrank the held frame's axis under the member, only for the new timeframe's pass to set it again. Since #3156 every
+    // out-of-session timeframe press holds, so this ran on every one. The new timeframe's first pass writes its own axis.
+    if (!__heavy.committed.filteredBars?.length) { if (!tfSwitchHoldRef.current) clear(); return }
     const lastLwc = adjustTime(__heavy.committed.filteredBars[__heavy.committed.filteredBars.length - 1].t)
     const est = events.find(e => e.estimate)
     // For string tfs (D/W/M) the estimate is already bucketed to a slot; extend the
