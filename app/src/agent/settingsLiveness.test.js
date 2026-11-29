@@ -86,6 +86,24 @@ export function optsReadsOf(rel, seen = new Set()) {
   return reads
 }
 
+describe('localImports: every code-split form a mounted widget may use resolves to its file', () => {
+  const HOST = 'pages/charts/WidgetHost.jsx'
+  it('a plain lazy(() => import(…)) still resolves', () => {
+    expect(localImports(HOST, "const NotebookWidget = lazy(() => import('./widgets/NotebookWidget'))\n")).toEqual({ NotebookWidget: 'pages/charts/widgets/NotebookWidget.jsx' })
+  })
+  it('lazyDoor with the door alias, and without it, resolve', () => {
+    expect(localImports(HOST, "const ScatterWidget = (scatterDoor = lazyDoor(() => import('./widgets/ScatterWidget'))).Component\n")).toEqual({ ScatterWidget: 'pages/charts/widgets/ScatterWidget.jsx' })
+    expect(localImports(HOST, "const NhnlPulseWidget = lazyDoor(() => import('./widgets/NhnlPulseWidget')).Component\n")).toEqual({ NhnlPulseWidget: 'pages/charts/widgets/NhnlPulseWidget.jsx' })
+  })
+  it('all three forms side by side in one file, and an import of a file that does not exist resolves to nothing', () => {
+    const src = ["const NotebookWidget = lazy(() => import('./widgets/NotebookWidget'))",
+      "const ScatterWidget = (scatterDoor = lazyDoor(() => import('./widgets/ScatterWidget'))).Component",
+      "const NhnlPulseWidget = lazyDoor(() => import('./widgets/NhnlPulseWidget')).Component",
+      "const GhostWidget = lazy(() => import('./widgets/NoSuchWidget'))"].join('\n')
+    expect(localImports(HOST, src)).toEqual({ NotebookWidget: 'pages/charts/widgets/NotebookWidget.jsx', ScatterWidget: 'pages/charts/widgets/ScatterWidget.jsx', NhnlPulseWidget: 'pages/charts/widgets/NhnlPulseWidget.jsx' })
+  })
+})
+
 describe('widget.setOption: exactly what the widget reads', () => {
   // every type mounted on /charts → its component file, from WidgetHost's own table, so a new widget is covered the day it exists
   const host = read('pages/charts/WidgetHost.jsx')
