@@ -16422,6 +16422,26 @@
     "KRRO",
     "HUBC"
    ]
+  },
+  {
+   "id": "cloud/46225051707-2/COV-zo-tc-arrows",
+   "at": "2026-11-29T06:30:31+00:00",
+   "source": "cloud",
+   "tickers": [
+    "HCWB",
+    "TMDE",
+    "LEE",
+    "ICU",
+    "CATL",
+    "MTR",
+    "FC",
+    "GRML",
+    "TG",
+    "FGII",
+    "MKTW",
+    "PMEC",
+    "CPBI"
+   ]
   }
  ]
 }
