@@ -5,18 +5,21 @@
   unary  := "-" unary | atom
   atom   := number | field | "(" expr ")"
 
-* TOKENS: the screener grammar's own lexer definitions (`screener.grammar._TOKEN`, `Tok`, `SUFFIX`, `MAX_TEXT` and
-  `_plain_number`): fields, numbers with k / m / b / t suffixes, `+ - * /`, parentheses. `grammar.tokenize` itself
-  is not called because it refuses `+ - * /` while the screener's FT-029 v2 flag is off (a screener switch, not a
-  study one); this reads the SAME regex with the same rules (`-` is an operator only before a space or `(`, so
-  `a-b` reads as one name and `-5` as a number). Strings, comparisons, scopes and lists are refused.
+* TOKENS: study/expr_lex.py, a drift-tested COPY of the screener grammar's lexer pieces (`_TOKEN`, `Tok`, `SUFFIX`,
+  `MAX_TEXT`, `_plain_number`): fields, numbers with k / m / b / t suffixes, `+ - * /`, parentheses. The grammar's
+  `tokenize` gate (arithmetic refused while the screener's FT-029 v2 flag is off) is not applied (AUDIT S6: approved).
+  Same rules: `-` is an operator only before a space or `(`, so `a-b` reads as one name and `-5` as a number.
+  Strings, comparisons, scopes and lists are refused.
 * NO CODE EXECUTION: no eval, no attribute access, no strings, no loops, no regex of the member's. Functions
   (`abs`, `log`, `sma`, …) are not in this version and are refused with a sentence.
 * BOUNDS: at most 20 AST nodes and depth 8 (a number, a field, a unary minus and each operator are one node each;
   parentheses are not nodes). Anything else is refused with a clear sentence.
 * FIELDS: only the input table's numeric columns. A hidden field (scan/hidden.py, F-16 and flow) is refused with
-  the F-16 sentence BEFORE anything else, an unknown one with the nearest names. Adding or subtracting columns with
-  two different units (a percent and a price) is refused.
+  the F-16 sentence BEFORE anything else, an unknown one with the nearest names.
+* UNITS (AUDIT S6), under + and -: two different declared units are refused (a percent and a price); a column with
+  NO declared unit beside a unit-bearing side is refused, naming the column; a COMPOUND side (a product or ratio
+  that involves a unit, which is not one unit) beside any column is refused. A number scales any side; columns
+  without a declared unit combine with each other. `UNITS_RULE` is the member's sentence.
 * NULL SEMANTICS (the grammar's rule): an unknown input gives null and nulls propagate; division by zero gives null
   and is COUNTED; a non-finite result (overflow) gives null and is COUNTED. Never 0, never an error.
 * DETERMINISTIC: evaluation is left to right over IEEE doubles; the same row gives the same value.
@@ -37,6 +40,11 @@ MAX_NAME = 40
 ADD_OPS, MUL_OPS = ("+", "-"), ("*", "/")
 #: column types that are not numbers (a metric can't read them)
 NON_NUMERIC = frozenset({"text", "date", "bool", "enum", "ticker"})
+#: unit kinds (bind): a bare number, one declared unit, a column with NO declared unit, a product / ratio with a unit
+BARE, UNIT, UNDECLARED, COMPOUND = "bare", "unit", "undeclared", "compound"
+#: the units rule, as the member reads it (a note on every metric that reads a column with no declared unit)
+UNITS_RULE = ("a column with no declared unit can be added to or subtracted from numbers and other columns without a "
+              "unit, never from a column that has a unit or from a product or ratio that involves one")
 #: row-level reasons a value is null (counted by the metric operator)
 NULL_INPUT, DIV_ZERO, NON_FINITE = "null_input", "div_by_zero", "non_finite"
 
@@ -54,7 +62,7 @@ class Expr:
 
 
 def _lex(text: str) -> list:
-    from api.services.screener import grammar as G
+    from api.services.uct_agent.study import expr_lex as G
     if not isinstance(text, str) or not text.strip():
         raise ExprError("a metric needs an expression, like price * avg_volume_30d")
     if len(text) > G.MAX_TEXT:
@@ -125,7 +133,7 @@ class _Parser:
         return self.atom()
 
     def atom(self) -> dict:
-        from api.services.screener import grammar as G
+        from api.services.uct_agent.study import expr_lex as G
         t = self.peek()
         if t is None:
             raise ExprError("the metric ends too early")
@@ -202,7 +210,8 @@ def _unit(col: dict) -> Optional[str]:
 
 def bind(e: Expr, columns: list) -> dict:
     """{field: column} for every field the metric reads, checked against the input's columns, plus `unit` of the
-    result (None when it is not one unit). Refuses unknown and non-numeric fields and mixed units under + / -."""
+    result (None when it is not one declared unit) and `undeclared` (the columns read with no declared unit).
+    Refuses unknown and non-numeric fields and the unit combinations the UNITS rule refuses."""
     by_key = {c["key"].lower(): c for c in columns if isinstance(c.get("key"), str)}
     numeric = sorted(k for k, c in by_key.items() if c.get("type") not in NON_NUMERIC)
     out = {}
@@ -216,26 +225,46 @@ def bind(e: Expr, columns: list) -> dict:
             raise ExprError(f"'{f}' is not a number, so it cannot be used in a metric")
         out[f] = c
 
-    def unit(n):
-        """(unit or None, is a bare number). A number scales a unit; it never carries one."""
+    undeclared: list = []
+
+    def unit(n) -> tuple:
+        """(kind, detail): (BARE, None) a number; (UNIT, u) one declared unit; (UNDECLARED, column) a column with no
+        declared unit; (COMPOUND, None) a product or ratio that involves a unit (it is not one unit)."""
         if "f" in n:
-            return _unit(out[n["f"]]), False
+            u = _unit(out[n["f"]])
+            if u is None:
+                if n["f"] not in undeclared:
+                    undeclared.append(n["f"])
+                return UNDECLARED, n["f"]
+            return UNIT, u
         if "n" in n:
-            return None, True
+            return BARE, None
         if "neg" in n:
             return unit(n["neg"])
-        (ua, la), (ub, lb) = unit(n["a"]), unit(n["b"])
+        (ka, va), (kb, vb) = unit(n["a"]), unit(n["b"])
         if n["o"] in ADD_OPS:
-            if ua is not None and ub is not None and ua != ub:
-                raise ExprError(f"a metric can't add or subtract a {ua} and a {ub} value")
-            return (ua if ua is not None else ub), la and lb
-        if lb:                                   # x * 2, x / 2: still x's unit
-            return ua, la
-        if la and n["o"] == "*":                 # 2 * x
-            return ub, False
-        return None, False                       # a product or ratio of two columns is not one unit
+            if ka == BARE:                                   # a number added to anything keeps its kind
+                return kb, vb
+            if kb == BARE:
+                return ka, va
+            if {ka, kb} == {UNIT, UNDECLARED}:
+                col, u = (va, vb) if ka == UNDECLARED else (vb, va)
+                raise ExprError(f"a metric can't add or subtract {col}, which has no declared unit, and a {u} value")
+            if COMPOUND in (ka, kb):
+                raise ExprError("a metric can't add or subtract a product or ratio of columns and another column")
+            if ka == kb == UNIT and va != vb:
+                raise ExprError(f"a metric can't add or subtract a {va} and a {vb} value")
+            return ka, va
+        if kb == BARE:                                       # x * 2, x / 2: still x's kind
+            return ka, va
+        if ka == BARE and n["o"] == "*":                     # 2 * x
+            return kb, vb
+        if ka in (BARE, UNDECLARED) and kb == UNDECLARED:    # nothing declared: still nothing declared
+            return UNDECLARED, va if ka == UNDECLARED else vb
+        return COMPOUND, None
 
-    return {"columns": out, "unit": unit(e.ast)[0]}
+    kind, detail = unit(e.ast)
+    return {"columns": out, "unit": detail if kind == UNIT else None, "undeclared": list(undeclared)}
 
 
 def _cell(v) -> Optional[float]:

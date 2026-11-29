@@ -149,7 +149,7 @@ def test_null_propagates_and_division_by_zero_and_overflow_are_counted():
     assert vals == [3.0, None, None, None, None, None, None, None]
     assert {k: v for k, v in res.counts.items() if not k.endswith("_note")} == {
         "name": "m", "computed": 1, "null": 7, "null_input": 4, "div_by_zero": 2, "non_finite": 1}
-    assert len(res.notes) == 3
+    assert len(res.notes) == 4 and res.notes[-1] == f"a, b, c have no declared unit: {E.UNITS_RULE}"
     # nothing is filled and the input rows are not changed
     assert "m" not in rows[0]
     # a null numerator beside a zero divisor is a null input (the first reason, left to right)
@@ -207,6 +207,160 @@ def test_units_a_percent_plus_a_price_is_refused():
     assert _run(t, "price * 2 + 1").table.column("m")["unit"] == "$"
     assert _run(t, "2 * price / 4").table.column("m")["unit"] == "$"
     assert "unit" not in _run(t, "1 / price").table.column("m")
+
+
+def _units_table():
+    cols = [{"key": "symbol", "type": "text"}, {"key": "price", "type": "number", "unit": "$", "source": SRC_A},
+            {"key": "shares", "type": "number", "source": SRC_A}, {"key": "volume", "type": "number", "source": SRC_A},
+            {"key": "pct_change", "type": "number", "unit": "%", "source": SRC_A},
+            {"key": "eps", "type": "number", "source": SRC_A}]
+    return _t([{"symbol": "AAA", "price": 10.0, "shares": 5.0, "volume": 7.0, "pct_change": 1.0, "eps": 2.0}], cols)
+
+
+def _check_units(e):
+    """The AUDIT S6 vectors, against a module's bind (the real one or a mutant)."""
+    t = _units_table()
+
+    def refused(text, needle):
+        try:
+            e.bind(e.parse(text), t.columns)
+        except e.ExprError as err:
+            assert needle in str(err), (text, str(err))
+            return
+        raise AssertionError(f"{text!r} was accepted")
+
+    refused("price + price * shares", "product or ratio")       # a unit beside a COMPOUND side
+    refused("price + volume", "volume, which has no declared unit")   # UNDECLARED beside a unit
+    refused("pct_change + eps * 2", "eps, which has no declared unit")
+    refused("volume - pct_change", "volume, which has no declared unit")
+    refused("shares + price / volume", "product or ratio")      # an undeclared column beside a COMPOUND side
+    refused("price * shares - price * volume", "product or ratio")
+    refused("price + pct_change", "a $ and a % value")
+    ok = {"price * shares": None, "volume + shares": None, "volume * shares - eps": None, "price * 2 + 1": "$",
+          "(price - 1) / 2": "$", "pct_change - pct_change * 3": "%", "price / shares": None, "1 / volume + eps": None}
+    for text, u in ok.items():
+        assert e.bind(e.parse(text), t.columns)["unit"] == u, text
+
+
+def test_units_compound_and_undeclared_sides_are_refused_beside_a_unit():
+    _check_units(E)
+    # the rule is stated in the answer's notes whenever an undeclared column is read
+    res = _run(_units_table(), "volume + shares")
+    assert res.notes == [f"volume, shares have no declared unit: {E.UNITS_RULE}"]
+    assert _run(_units_table(), "price * 2").notes == []
+
+
+#: every numeric column, across the queryable datasets, with NO declared unit, and its decision under the units rule:
+#: refused beside a unit-bearing side or a product / ratio under + and -; combinable with numbers and with each other.
+#: A new one fails this census until it is listed here (or its registry row declares a unit).
+UNDECLARED_CENSUS = dict.fromkeys([
+    "earnings.dates.next_earnings_date", "earnings.dates.days_to_earnings", "screener.snapshot.beta",
+    "screener.snapshot.avg_volume_30d", "screener.snapshot.pe_fwd", "screener.snapshot.peg",
+    "screener.snapshot.pe_ttm", "screener.snapshot.ps", "screener.snapshot.pb", "screener.snapshot.debt_to_equity",
+    "screener.snapshot.current_ratio", "screener.snapshot.quick_ratio", "screener.snapshot.p_fcf",
+    "screener.snapshot.p_ocf", "screener.snapshot.lt_debt_to_capital", "screener.snapshot.enterprise_value",
+    "screener.snapshot.ev_sales", "screener.snapshot.ev_ebitda", "screener.snapshot.ev_fcf",
+    "screener.snapshot.eps_ttm", "screener.snapshot.revenue_ps", "screener.snapshot.fcf_ps",
+    "screener.snapshot.book_value_ps", "screener.snapshot.cash_ps", "screener.snapshot.working_capital",
+    "screener.snapshot.income_quality", "screener.snapshot.interest_coverage",
+    "screener.snapshot.net_debt_to_ebitda", "screener.snapshot.cash_ratio", "screener.snapshot.asset_turnover",
+    "screener.snapshot.ipo_date", "screener.snapshot.ipo_age_days", "screener.snapshot.rsi14",
+    "screener.snapshot.run_close_ema20", "screener.snapshot.run_close_sma50", "screener.snapshot.run_close_sma200",
+    "screener.snapshot.run_ema9_ema20", "screener.snapshot.run_sma20_sma50", "screener.snapshot.run_sma50_sma200",
+    "screener.snapshot.avg_volume_10d", "screener.snapshot.avg_volume_50d", "screener.snapshot.min_volume_3d_prior",
+    "screener.snapshot.vol_up_run", "screener.snapshot.vol_down_run", "screener.snapshot.new_high_lookback",
+    "screener.snapshot.new_low_lookback", "screener.snapshot.breakout_20d_age", "screener.snapshot.high_52w_age",
+    "screener.snapshot.low_52w_age", "screener.snapshot.close_position", "screener.snapshot.candle_recent_bars_ago",
+    "screener.snapshot.inside_bar_run", "screener.snapshot.higher_lows_run", "screener.snapshot.consecutive_up",
+    "screener.snapshot.vol_nweek_low", "screener.snapshot.avg_body_pct_5", "screener.snapshot.ema_touch_count",
+    "screener.snapshot.consecutive_down", "screener.snapshot.body_pct", "screener.snapshot.upper_wick_pct",
+    "screener.snapshot.lower_wick_pct", "screener.snapshot.shares_outstanding", "screener.snapshot.float_shares",
+    "screener.snapshot.short_ratio", "screener.snapshot.insider_cluster_days",
+    "screener.snapshot.next_earnings_date", "screener.snapshot.days_to_earnings", "screener.snapshot.upgrades_30d",
+    "screener.snapshot.downgrades_30d",
+], "refuse_beside_unit")
+
+
+def test_census_of_numeric_columns_with_no_declared_unit():
+    from api.services.uct_agent.study import catalog
+    reg = catalog.registry()
+    live = [f"{i}.{f.key}" for i in reg.ids() for f in reg.get(i).fields()
+            if f.type not in E.NON_NUMERIC and E._unit({"type": f.type, "unit": f.unit}) is None]
+    assert sorted(live) == sorted(UNDECLARED_CENSUS)
+    assert set(UNDECLARED_CENSUS.values()) == {"refuse_beside_unit"}
+    # the decision holds for each one: beside a unit it is refused, beside a number and another undeclared it is not
+    for ref in UNDECLARED_CENSUS:
+        key = ref.rsplit(".", 1)[1]
+        cols = [{"key": key, "type": "number"}, {"key": "price", "type": "number", "unit": "$"},
+                {"key": "zz_other", "type": "number"}]
+        with pytest.raises(E.ExprError, match="no declared unit"):
+            E.bind(E.parse(f"{key} + price"), cols)
+        assert E.bind(E.parse(f"{key} * 2 - zz_other + 1"), cols)["unit"] is None
+
+
+# ── the copied lexer: drift against the live screener grammar, and no private screener import ──────────────────
+
+def test_expr_lex_matches_the_live_screener_grammar():
+    from api.services.screener import grammar as G
+    from api.services.uct_agent.study import expr_lex as L
+    assert inspect.getsource(L._plain_number) == inspect.getsource(G._plain_number)
+    assert L._TOKEN.pattern == G._TOKEN.pattern and L._TOKEN.flags == G._TOKEN.flags
+    assert L.SUFFIX == G.SUFFIX and L.MAX_TEXT == G.MAX_TEXT
+    assert [f.name for f in __import__("dataclasses").fields(L.Tok)] == [f.name for f in __import__("dataclasses").fields(G.Tok)]
+    text = """(price - sma50) / price * 1.5k + -2 - x.y >= 3% "s" 'q' $AAPL #wl:1 [a, b] 2m a-b 0.5t == != <= 7B9"""
+
+    def vec(mod):
+        out, i = [], 0
+        while i < len(text):
+            m = mod._TOKEN.match(text, i)
+            assert m, i
+            out.append((m.lastgroup, m.group(), m.start()))
+            i = m.end()
+        return out
+    assert vec(L) == vec(G)
+    nums = [(k, t) for k, t, _p in vec(L) if k == "num" and not t.endswith("%")]
+    assert [L._plain_number(L.Tok("num", t, 0)) for _k, t in nums] == [G._plain_number(G.Tok("num", t, 0)) for _k, t in nums]
+    head = (STUDY_DIR / "expr_lex.py").read_text(encoding="utf-8")
+    assert "api/services/screener/grammar.py" in head and re.search(r"git blob [0-9a-f]{40}", head)
+
+
+STUDY_DIR = __import__("pathlib").Path(E.__file__).resolve().parent
+
+
+def _private_screener_imports(path, source: str) -> list:
+    """`from …screener.grammar import _x`, or `<alias of screener.grammar>._x`, anywhere in a study module."""
+    import ast
+    bad, aliases = [], set()
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            mod = node.module or ""
+            if mod.endswith("screener.grammar"):
+                bad += [f"{path.name}:{node.lineno} imports {a.name}" for a in node.names if a.name.startswith("_")]
+            if mod.endswith("screener"):
+                aliases |= {a.asname or a.name for a in node.names if a.name == "grammar"}
+        if isinstance(node, ast.Import):
+            aliases |= {a.asname for a in node.names if a.name.endswith("screener.grammar") and a.asname}
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Attribute) and node.attr.startswith("_") and not node.attr.startswith("__")
+                and isinstance(node.value, ast.Name) and node.value.id in aliases):
+            bad.append(f"{path.name}:{node.lineno} reads grammar.{node.attr}")
+        if (isinstance(node, ast.Attribute) and node.attr.startswith("_") and not node.attr.startswith("__")
+                and isinstance(node.value, ast.Attribute) and node.value.attr == "grammar"):
+            bad.append(f"{path.name}:{node.lineno} reads grammar.{node.attr}")
+    return bad
+
+
+def test_no_study_module_imports_a_private_screener_grammar_name():
+    files = sorted(STUDY_DIR.rglob("*.py"))
+    assert any(p.name == "expr.py" for p in files)
+    for p in files:
+        assert _private_screener_imports(p, p.read_text(encoding="utf-8")) == [], p
+    src = (STUDY_DIR / "expr.py").read_text(encoding="utf-8")
+    for mutant in (src.replace("import math\n", "import math\nfrom api.services.screener.grammar import _TOKEN\n", 1),
+                   src.replace("from api.services.uct_agent.study import expr_lex as G",
+                               "from api.services.screener import grammar as G")):
+        assert mutant != src and _private_screener_imports(STUDY_DIR / "expr.py", mutant)
 
 
 # ── D3: taint ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -519,6 +673,11 @@ EXPR_MUTANTS = [
     ("divide by zero gives 0", "return None, DIV_ZERO", "return 0.0, None", _check_div_zero),
     ("node bound one too strict", "if self.nodes > MAX_NODES:", "if self.nodes >= MAX_NODES:", _check_node_bound),
     ("node bound one too loose", "if self.nodes > MAX_NODES:", "if self.nodes > MAX_NODES + 1:", _check_node_bound),
+    ("units: an undeclared column is compatible with a unit", "if {ka, kb} == {UNIT, UNDECLARED}:", "if False:",
+     _check_units),
+    ("units: a compound side is compatible", "if COMPOUND in (ka, kb):", "if False:", _check_units),
+    ("units: a product of a unit and a column is undeclared", "        return COMPOUND, None\n",
+     "        return UNDECLARED, None\n", _check_units),
 ]
 
 

@@ -105,8 +105,11 @@ def _metric(inputs: dict, a: dict, ctx: dict) -> Result:
         counts["div_by_zero_note"] = f"{reasons[E.DIV_ZERO]} rows divided by zero, so their metric is empty"
     if reasons[E.NON_FINITE]:
         counts["non_finite_note"] = f"{reasons[E.NON_FINITE]} rows gave a number too large to show, so their metric is empty"
-    return Result(out, counts=counts,
-                  notes=[_NOTES[k] for k in (E.NULL_INPUT, E.DIV_ZERO, E.NON_FINITE) if reasons[k]])
+    notes = [_NOTES[k] for k in (E.NULL_INPUT, E.DIV_ZERO, E.NON_FINITE) if reasons[k]]
+    if bound["undeclared"]:
+        notes.append(f"{', '.join(bound['undeclared'])} {'has' if len(bound['undeclared']) == 1 else 'have'} no "
+                     f"declared unit: {E.UNITS_RULE}")
+    return Result(out, counts=counts, notes=notes)
 
 
 def _rekey(ast: dict, keymap: dict) -> dict:
