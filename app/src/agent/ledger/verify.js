@@ -1,0 +1,275 @@
+// ── M1 PR4 · EXECUTION VERIFICATION: the board re-read after execute (design §1.5; AUDIT criterion E, S9) ─────────────
+//
+// After a row's last execution the board is RE-READ and compared with what each step's commit did. A step whose effect
+// is no longer there, or that landed on the wrong target, is a MISMATCH — reported, never claimed as done:
+//
+//   inPlace       the step's effect still holds at the end of the row: the kind's own read-back (kind.landed / verifyBorn)
+//                 on the patch it committed, AND every aspect its commit changed (verifyReaders.js) still as it left it
+//   onTarget      the write is on the step's target: the snapshot read under the ref IS that target (identity), and no
+//                 OTHER target of the same kind changed in the commit's window on an aspect the step changed (a stray
+//                 write). Until PR2a fills step.targets, the target is the op's intended ref (the plan's).
+//   supersededBy  a LATER step of the same row changed the same aspect key on the same target: "done, then changed by
+//                 step N" — the earlier effect is gone by design, so it is not a mismatch
+//   saved         from the persist result the turn already awaited (the row's step.saved / its record kinds); no request
+//   checked       false for a kind with no reader: "done (not verified)", counted — never reported as verified
+//   a step recorded done/applied that landed NOTHING through commitPlan is a mismatch too (nothing to re-read)
+//
+// ⛔ NO NETWORK (M1-D10): kind.read / kind.list / kind.landed / kind.verifyBorn are synchronous reads of the host's state.
+//   widgetInSync is never called here.
+// ⛔ OFF: never reached — ledgerFor() is NOOP, commitHooks() gives commitPlan nothing, verify() is never called (AUDIT P1).
+// ⛔ SHADOW (S9): the re-read is SYNCHRONOUS at the end of the row (after the save wait), verify() returns null — no
+//   await, no tick, no timer before the lock opens; the result is written on the row only (annotate / assign), nothing
+//   the member sees changes. ON (unreachable until the flag accepts it): one afterRender frame first, then the same.
+// Content-free: every fact that reaches the row is an enum, a boolean or a step id (annotate's own rules); aspect VALUES
+// stay inside this module for the length of one row and are dropped at verify.
+
+import { registerVerifier, ledgerFor, peekRow } from './ledger'
+import { STEP_TAG } from './types'
+import { getTargetKind } from '../capabilities'
+import { READERS, effectOf, brokenAspects, overlaps } from './verifyReaders'
+import { currentTurnId, turnMark } from '../trace'
+import { afterRender } from '../frames'
+
+const KEEP_ROWS = 8
+const buffers = new Map()            // row id → { seq, landings: [], plan: { seq, pre, refs } | null }
+let lastRun = null                   // tests / the shadow report: the last row's verifications (content-free)
+// the shadow report's counts (content-free: template ids, kind names, booleans — never refs, words or values)
+const census = { rows: 0, steps: 0, byTemplate: {}, landings: {}, mismatch: { inPlace: 0, onTarget: 0, noLanding: 0 }, unattributedLandings: 0 }
+const bump = (o, k, n = 1) => { o[k] = (o[k] || 0) + n }
+function count(row, vs, landings) {
+  census.rows += 1
+  census.steps += vs.length
+  const ids = new Set((row?.steps || []).map(s => s.id))
+  for (const v of vs) {
+    bump(census.byTemplate, templateOf(v) || 'verified')
+    if (isMismatch(v)) { if (v.noLanding) census.mismatch.noLanding += 1; else if (!v.onTarget) census.mismatch.onTarget += 1; else census.mismatch.inPlace += 1 }
+  }
+  for (const l of landings) {
+    bump(census.landings, `${l.kind}:${READERS[l.kind] && l.effect ? 'checked' : 'unchecked'}`)
+    if (!l.steps.some(s => ids.has(s)) && (row?.steps || []).length !== 1) census.unattributedLandings += 1
+  }
+}
+
+const L = () => ledgerFor(currentTurnId())
+const safe = (fn, dflt) => { try { return fn() } catch { return dflt } }
+const json = (v) => { try { return JSON.stringify(v ?? null) } catch { return null } }
+
+function bufferOf(rowId) {
+  let b = buffers.get(rowId)
+  if (!b) {
+    b = { seq: 0, landings: [], plan: null }
+    buffers.set(rowId, b)
+    while (buffers.size > KEEP_ROWS) buffers.delete(buffers.keys().next().value)
+  }
+  return b
+}
+
+/** The step ids of this row the landed ops were tagged with (STEP_TAG), else the step the loop is running, else none. */
+function stepsOfOps(rowId, ops) {
+  const out = []
+  for (const op of ops || []) {
+    const t = op && typeof op === 'object' ? op[STEP_TAG] : null
+    if (t && t.row === rowId && !out.includes(t.step)) out.push(t.step)
+  }
+  if (out.length) return out
+  const c = safe(() => L().current(), null)
+  return c ? [c] : []
+}
+
+// ── commitPlan's hooks (runtime.js): onPlan before the first write, onLanded at each landed read-back ──────────────
+function hooksFor(row) {
+  if (!row?.id) return undefined
+  const rowId = row.id
+  const b = bufferOf(rowId)
+  return {
+    // the board as the plan found it: every target of the plan's kinds (for the stray-write check)
+    onPlan(host, plan) {
+      b.seq += 1
+      const refs = new Set((plan?.plans || []).filter(p => !p.virtual).map(p => String(p.ref)))
+      const pre = {}
+      for (const kn of new Set((plan?.plans || []).map(p => p.kind))) {
+        const reader = READERS[kn]
+        const kind = getTargetKind(kn)
+        if (!reader || !kind) continue
+        pre[kn] = new Map()
+        for (const s of safe(() => kind.list(host), []) || []) {
+          const r = reader.refOf(s)
+          if (r && !refs.has(r)) pre[kn].set(r, { snap: s, aspects: safe(() => reader.aspects(s), null) })
+        }
+      }
+      b.plan = { seq: b.seq, pre, refs, strayed: new Set(), host }
+    },
+    onLanded(item) {
+      const kn = item?.kind
+      const kind = kn && getTargetKind(kn)
+      if (!kind) return
+      const host = b.plan?.host
+      const ref = String(item.virtual ? item.realRef : item.ref)
+      const reader = READERS[kn]
+      const now = host ? safe(() => kind.read(host, ref), null) : null
+      let effect = null
+      let strays = 0
+      let identityOk = true
+      if (reader && host) {
+        const before = item.virtual ? null : safe(() => reader.aspects(item.before), null)
+        const after = safe(() => reader.aspects(now), null)
+        effect = effectOf(before, after)
+        identityOk = !!now && safe(() => reader.identity(now, ref), false)
+        // a stray write: another target of this kind (not in the plan) changed an aspect this commit changed
+        for (const [r, pre] of b.plan?.pre?.[kn] || []) {
+          if (r === ref || b.plan.strayed.has(r)) continue
+          const cur = safe(() => reader.aspects(kind.read(host, r)), null)
+          if (!cur || !pre.aspects) continue
+          const moved = Object.keys(effect).some(a => json(cur[a]) !== json(pre.aspects[a]) && !safe(() => reader.shares(item.before || now, pre.snap, a), false))
+          if (moved) { strays += 1; b.plan.strayed.add(r) }
+        }
+      }
+      b.landings.push({
+        seq: b.plan?.seq ?? b.seq, kind: kn, ref, group: String(safe(() => kind.groupOf?.(ref), null) ?? ref),
+        steps: stepsOfOps(rowId, item.ops), patch: item.patch ?? null, born: item.born ?? null, virtual: !!item.virtual,
+        effect, strays, identityOk, at: Date.now(),
+      })
+    },
+  }
+}
+
+// ── the re-read ──────────────────────────────────────────────────────────────────────────────────────────────────
+function savedOf(step) {
+  if (!step) return 'unknown'
+  if (step.saved === false) return 'no'
+  const k = step.outcome?.kinds || []
+  if (k.includes('applied') || k.includes('save-late') || k.includes('undo')) return 'yes'
+  return 'unknown'
+}
+const patchKeys = (p) => (p && typeof p === 'object' ? Object.keys(p) : [])
+
+function judge(l, host) {
+  const kind = getTargetKind(l.kind)
+  const reader = READERS[l.kind]
+  if (!kind || !reader || !l.effect) return { checked: false, inPlace: true, onTarget: true }
+  const now = safe(() => kind.read(host, l.ref), null)
+  const landed = !!now && (l.born && kind.verifyBorn ? safe(() => kind.verifyBorn(host, l.ref, l.born), false)
+    : l.patch ? safe(() => kind.landed(now, l.patch), false) : true)
+  const broken = now ? brokenAspects(l.effect, safe(() => reader.aspects(now), null)) : Object.keys(l.effect)
+  const identity = !!now && safe(() => reader.identity(now, l.ref), false)
+  return { checked: true, inPlace: landed && broken.length === 0, onTarget: l.identityOk && (now ? identity : true) && l.strays === 0, broken }
+}
+
+/** The verifications of one row's steps (pure over the row as peekRow exports it, the buffered landings and the host). */
+export function verifyRow(row, host, landings) {
+  const ids = new Set((row?.steps || []).map(s => s.id))
+  const only = row?.steps?.length === 1 ? row.steps[0].id : null
+  const per = new Map()
+  const judged = landings.map(l => ({ l, j: judge(l, host), steps: l.steps.filter(s => ids.has(s)).length ? l.steps.filter(s => ids.has(s)) : (only ? [only] : []) }))
+  judged.forEach(({ l, j, steps }, i) => {
+    let supersededBy = null
+    if (j.checked && !j.inPlace) {
+      // a later commit of ANOTHER step of this row on the same target that changed the same aspect key (or patch key)
+      for (let k = judged.length - 1; k > i; k--) {
+        const m = judged[k]
+        if (m.l.seq === l.seq || m.l.group !== l.group || m.steps.every(s => steps.includes(s))) continue
+        if (overlaps(l.effect, m.l.effect) || patchKeys(l.patch).some(x => patchKeys(m.l.patch).includes(x))) { supersededBy = m.steps.find(s => !steps.includes(s)); break }
+      }
+    }
+    for (const s of steps) {
+      const v = per.get(s) || { step: s, checked: false, inPlace: true, onTarget: true, n: 0 }
+      v.n += 1
+      if (j.checked) {
+        v.checked = true
+        if (supersededBy) v.supersededBy = supersededBy
+        else if (!j.inPlace) v.inPlace = false
+        if (!j.onTarget) v.onTarget = false
+      }
+      per.set(s, v)
+    }
+  })
+  const out = []
+  for (const step of row?.steps || []) {
+    // only a step the row CLAIMS as done is verified: a refused / failed one (a plan that compensated what it had landed)
+    // is already said as not done, and its landings were taken back by design
+    if (step.outcome?.outcome !== 'done') continue
+    const v = per.get(step.id)
+    const applied = step.outcome?.outcome === 'done' && step.outcome.cause === 'applied' && (step.outcome.kinds || []).some(k => k === 'applied' || k === 'applied-unsaved')
+    if (!v && !applied) continue
+    if (!v) {
+      // recorded as applied, but nothing landed through commitPlan for it: nothing on the board to re-read → a mismatch
+      out.push({ step: step.id, checked: true, inPlace: false, onTarget: true, saved: savedOf(step), noLanding: true })
+      continue
+    }
+    const superseded = v.supersededBy && v.inPlace
+    out.push({ step: step.id, checked: v.checked, inPlace: v.checked ? v.inPlace && !v.supersededBy : true, onTarget: v.onTarget, saved: savedOf(step),
+      ...(superseded ? { supersededBy: v.supersededBy } : {}) })
+  }
+  return out
+}
+
+/** A verification that says NOT done: checked, and off its place or off its target (a superseded step is not one). */
+export const isMismatch = (v) => !!v && v.checked && !v.supersededBy && (!v.inPlace || !v.onTarget)
+
+/**
+ * The fixed template a step's verification reads as (PR3's accounting renders it with the member's own words):
+ *   'verify.mismatch'      "Not in place: '<span>'"
+ *   'verify.offTarget'     "Not in place: '<span>' — it changed a different chart"
+ *   'verify.superseded'    "Done, then changed by step N: '<span>'"
+ *   'verify.notSaved'      "On screen, NOT saved: '<span>'"        (never counted as done: S2)
+ *   'verify.unverified'    "Done (not verified): '<span>'"
+ *   null                   verified: no extra line (a clean row says nothing more)
+ */
+export function templateOf(v) {
+  if (!v) return null
+  if (v.checked && !v.supersededBy && !v.onTarget) return 'verify.offTarget'
+  if (isMismatch(v)) return 'verify.mismatch'
+  if (v.saved === 'no') return 'verify.notSaved'
+  if (v.supersededBy) return 'verify.superseded'
+  if (!v.checked) return 'verify.unverified'
+  return null
+}
+
+function apply(row, vs) {
+  const led = L()
+  for (const v of vs) {
+    if (typeof led.annotate === 'function') led.annotate(v.step, { verify: v })
+    if (isMismatch(v)) led.assign(v.step, 'verify-mismatch')
+  }
+}
+
+/** The registered verify(row, host): shadow → synchronous, returns null (no tick); on → after one frame. */
+function verify(row, host) {
+  if (!row?.id) return null
+  const b = buffers.get(row.id)
+  buffers.delete(row.id)
+  const landings = b?.landings || []
+  const run = () => {
+    const vs = verifyRow(row.mode === 'on' ? (peekRow() || row) : row, host, landings)
+    apply(row, vs)
+    count(row, vs, landings)
+    lastRun = { row: row.id, vs: vs.map(v => ({ ...v })), landings: landings.map(l => ({ kind: l.kind, checked: !!READERS[l.kind] && !!l.effect, aspects: Object.keys(l.effect || {}), strays: l.strays })) }
+    turnMark('verify:end')
+    return vs
+  }
+  if (row.mode === 'on') return afterRender().then(run)
+  run()
+  return null
+}
+
+// a late save / chart fault after the row closed (ledger.late forwards it once rev 3+ wires ext.verifier.late)
+function late(row, event) {
+  const led = L()
+  if (!row || typeof led.annotate !== 'function') return
+  for (const s of row.steps || []) {
+    if (!s.verify) continue
+    const saved = event?.kind === 'save-late' ? (event.ok ? 'yes' : 'no') : s.verify.saved
+    const v = { ...s.verify, saved, late: event?.kind === 'save-late' ? 'save' : 'fault', ...(event?.kind === 'save-late' ? {} : { inPlace: false }) }
+    led.annotate(s.id, { verify: v })
+  }
+}
+
+export const VERIFIER = Object.freeze({ commitHooks: hooksFor, verify, late })
+registerVerifier(VERIFIER)
+
+/** Tests only. */
+export const _verifyBuffers = () => buffers
+export const _lastVerify = () => lastRun
+export const _resetVerify = () => { buffers.clear(); lastRun = null }
+/** The content-free verification census (the shadow report; ledger/verifyShadow.setup.js). */
+export const verifyCensus = () => JSON.parse(JSON.stringify(census))
