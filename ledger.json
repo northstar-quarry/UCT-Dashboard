@@ -15702,6 +15702,36 @@
     "AMRO",
     "CAQ"
    ]
+  },
+  {
+   "id": "cloud/46221692613-1/COV-def-dd-arrows",
+   "at": "2026-11-29T03:44:17+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SZZL",
+    "STHO",
+    "SAGT",
+    "ATOS",
+    "IRHO",
+    "TREO",
+    "PYXS",
+    "POM",
+    "BJDX",
+    "JEM",
+    "EFOR",
+    "BRVE",
+    "OPXS"
+   ]
+  },
+  {
+   "id": "cloud/46221692613-1/COV-def-tabs",
+   "at": "2026-11-29T03:44:17+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RGNT",
+    "ELUT",
+    "GROV"
+   ]
   }
  ]
 }
