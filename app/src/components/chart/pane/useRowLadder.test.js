@@ -168,3 +168,22 @@ describe('useRowLadder: a remounted pane starts at its last fit', () => {
     expect(reads).toBe(4)
   })
 })
+
+// (2026-11-29, the zero-shift trace) the step log is opt-in: nothing without window.__uctLadderTrace, the steps with it
+describe('the opt-in step log', () => {
+  afterEach(() => { delete window.__uctLadderTrace })
+  it('records nothing unless a diagnostic run asked for it', () => {
+    need = 2
+    renderHook((p) => useHarness(p), { initialProps: { width: 800, content: 'AAPL' } })
+    expect(window.__uctLadderTrace).toBeUndefined()
+  })
+  it('records the start and every decision when asked', () => {
+    window.__uctLadderTrace = []
+    need = 2
+    renderHook((p) => useHarness(p), { initialProps: { width: 800, content: 'AAPL' } })
+    const kinds = window.__uctLadderTrace.map((r) => r.k)
+    expect(kinds[0]).toBe('start')
+    expect(kinds.filter((k) => k === 'act').length).toBeGreaterThanOrEqual(3)
+    expect(window.__uctLadderTrace.some((r) => r.k === 'act' && r.clipped === true && r.l === 0)).toBe(true)
+  })
+})
