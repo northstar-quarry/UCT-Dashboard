@@ -20580,6 +20580,56 @@
     "DXC",
     "UMC"
    ]
+  },
+  {
+   "id": "cloud/46324713323-1/COV-def-dd-arrows",
+   "at": "2026-11-29T23:42:14+00:00",
+   "source": "cloud",
+   "tickers": [
+    "WMG",
+    "DOX",
+    "VICI",
+    "CIGI",
+    "OVV",
+    "NTNX",
+    "HLI",
+    "SANM",
+    "VC",
+    "YOU",
+    "RSKD",
+    "AWI",
+    "DSGR"
+   ],
+   "reused": [
+    "WMG",
+    "DOX",
+    "VICI",
+    "CIGI",
+    "OVV",
+    "NTNX",
+    "HLI",
+    "SANM",
+    "VC",
+    "YOU",
+    "RSKD",
+    "AWI",
+    "DSGR"
+   ]
+  },
+  {
+   "id": "cloud/46324713323-1/COV-def-tabs",
+   "at": "2026-11-29T23:42:14+00:00",
+   "source": "cloud",
+   "tickers": [
+    "HNGE",
+    "VIAV",
+    "PAGS"
+   ],
+   "reused": [
+    "HNGE",
+    "VIAV",
+    "PAGS"
+   ]
   }
  ]
 }
