@@ -17,7 +17,8 @@
 //    404 or any other status IS the answer the source would have had (it reads the status itself).
 //  * Nothing is decoded or stored here: the source reads the body, checks it, and keeps it as it always did.
 //  * Only where the lake is on in this browser (`historyLakeEnabled`, the store's own rule).
-//  * Market data only: an index is the same for every member.
+//  * Market data only: an index is the same for every member (it carries no member state, so it needs no member tag).
+//  * An untaken answer is dropped when the window closes, its body released.
 
 export const HIST_BASE = '/api/hist'
 export const HISTORY_LAKE_KEY = 'uct.historyLake'
@@ -68,6 +69,7 @@ const now = () => (typeof performance !== 'undefined' && performance.now ? perfo
 export function startBootLakeIndex(sym, {
   fetchImpl = (typeof fetch === 'function' ? fetch : null),
   enabled = () => historyLakeEnabled({ byDefault: lakeOnByDefault() }),
+  schedule = (fn, ms) => setTimeout(fn, ms),
 } = {}) {
   if (!fetchImpl || !enabled()) return null
   const symbol = lakeSymbol(sym)
@@ -75,7 +77,14 @@ export function startBootLakeIndex(sym, {
   const url = lakeIndexUrl(symbol)
   if (entries.has(url)) return null
   // the source's own init (source.js `get`): same-origin credentials
-  entries.set(url, { at: now(), p: Promise.resolve().then(() => fetchImpl(url, { credentials: 'same-origin' })).then((r) => r || null, () => null) })
+  const entry = { at: now(), p: Promise.resolve().then(() => fetchImpl(url, { credentials: 'same-origin' })).then((r) => r || null, () => null) }
+  entries.set(url, entry)
+  // ⛔ AN UNTAKEN ANSWER IS NOT KEPT: dropped when the adopt window closes, its body released (never read)
+  schedule(() => {
+    if (entries.get(url) !== entry) return
+    entries.delete(url)
+    entry.p.then((r) => { try { r?.body?.cancel?.() } catch { /* nothing to release */ } }, () => {})
+  }, BOOT_LAKE_INDEX_ADOPT_WINDOW_MS)
   return url
 }
 

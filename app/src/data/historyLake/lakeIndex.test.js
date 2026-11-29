@@ -87,3 +87,15 @@ describe('when nothing is asked', () => {
     expect(startBootLakeIndex('spy', { fetchImpl: f, enabled: on })).toBe(null)
   })
 })
+
+describe('no retained answers', () => {
+  it('an untaken index answer is dropped when the window closes, its body released', async () => {
+    vi.useFakeTimers()
+    const cancel = vi.fn()
+    const url = startBootLakeIndex('SPY', { fetchImpl: vi.fn(async () => ({ ...ok(doc('SPY')), body: { cancel } })), enabled: on })
+    await vi.advanceTimersByTimeAsync(BOOT_LAKE_INDEX_ADOPT_WINDOW_MS + 1)
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(takeBootLakeIndex(url)).toBe(null)
+  })
+})
+
