@@ -427,6 +427,14 @@ def _live_partial(ticker: str, tf: str, sess, grid: str, now: float):
     return _bar_out(dict(bar, t=t), int(bar.get("trade_ts") or now * 1000))
 
 
+#: ⛔ The tfs whose SERVED rows are rewritten at read time from state no rev or epoch tracks, so "rows before X are
+#: unchanged in the store" does not mean "served unchanged": the pair is never served for them (review of #3232, H1).
+#: D/W/M: `bars_sanitize.sanitize_daily_bars` (pre-listing drop, split-gap self-heal, wick clamp) reads an in-process
+#: corporate-action cache. An intraday serve transform that reads such state puts its tfs here
+#: (tests/test_history_changed_from.py census of `bars_fetch._fmt_sqlite_bars`).
+PAIR_UNSAFE_TFS = frozenset({"D", "W", "M"})
+
+
 def changed_from_fields(tf: str, grid, meta: dict, epoch: int, *, derived: bool = False) -> dict:
     """⭐ HISTORY_CHANGED_FROM (2026-11-29): which held rows a history_rev rise left alone.
     `history_changed_from` = the oldest bucket key (of THIS tf) the store's newest history-changing write may have
@@ -440,14 +448,15 @@ def changed_from_fields(tf: str, grid, meta: dict, epoch: int, *, derived: bool 
     bucket that contains it (a bucket straddling it may change). Railed by tests/test_history_changed_from.py P."""
     hcf, hcs = meta.get("history_changed_from"), meta.get("history_changed_since")
     out = {"history_changed_from": None, "history_changed_since": None, "history_epoch": int(epoch)}
-    if hcf is None or hcs is None:
+    if hcf is None or hcs is None or str(tf).upper() in PAIR_UNSAFE_TFS:
         return out
     hcf = int(hcf)
-    if derived:
-        b = bucket_bounds(tf, hcf, grid)
-        if b is None:
-            return out
-        hcf = int(b[0])
+    # The SERVED key: the serve guard folds an off-grid stored row into its bucket (intraday_grid.fold_for_serve),
+    # and a derived tf serves buckets of another series, so a change at `hcf` reaches the served bucket holding it.
+    b = bucket_bounds(tf, hcf, grid)
+    if b is None:
+        return out
+    hcf = min(hcf, int(b[0]))
     out["history_changed_from"] = hcf
     out["history_changed_since"] = int(hcs) + int(epoch)
     return out
@@ -472,11 +481,12 @@ def derive_for_grid(ticker: str, tf: str, session, rows: list, base: dict,
            "adj_basis": base.get("adj_basis"),
            "history_epoch": base.get("history_epoch"), "history_changed_since": base.get("history_changed_since"),
            "history_changed_from": None}
-    if base.get("history_changed_from") is not None and base.get("history_changed_since") is not None:
+    if (base.get("history_changed_from") is not None and base.get("history_changed_since") is not None
+            and str(tf).upper() not in PAIR_UNSAFE_TFS):
         b = bucket_bounds(tf, base["history_changed_from"], grid)   # the derived bucket containing it
         out["history_changed_from"] = None if b is None else int(b[0])
-        if b is None:
-            out["history_changed_since"] = None
+    if out["history_changed_from"] is None:
+        out["history_changed_since"] = None             # never half a pair
     bct = base.get("complete_through")
     if bct is not None:
         for r in reversed(rows):

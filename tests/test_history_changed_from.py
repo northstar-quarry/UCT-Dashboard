@@ -41,6 +41,14 @@ def _rows(t="AAA", tf="5"):
     return [tuple(r) for r in bs.get_bars(t, tf, 10 ** 6)]
 
 
+def _served(t="AAA", tf="5"):
+    """The CLIENT's view: the rows as the serve path formats them (bars_fetch._fmt_sqlite_bars, with the ticker, so
+    every serve-time transform runs), as (t, o, h, l, c, v) tuples."""
+    from api.services import bars_fetch
+    return [(b["t"], b["o"], b["h"], b["l"], b["c"], b["v"])
+            for b in bars_fetch._fmt_sqlite_bars(bs.get_bars(t, tf, 10 ** 6), tf, t)]
+
+
 def _delete_some(rng, tf, ticker="AAA"):
     """A purge / heal: some stored rows deleted, `deleted_from` = the oldest (every delete writer's shape)."""
     stored = [r[0] for r in bs.get_bars(ticker, tf, 10 ** 6)]
@@ -102,12 +110,15 @@ def test_P_rows_older_than_history_changed_from_are_byte_identical(store, tmp_pa
     keys = _grid(tf, _days(_DAYS[tf], **({"start": date(2025, 9, 1)} if tf in ("W", "M") else {})))
     start = len(keys) // 3
     bs.put_bars("AAA", tf, [bar(k, 20.0) for k in keys[start:start + len(keys) // 3] if rng.random() > 0.15])
-    served = [(_meta("AAA", tf)["history_rev"], _rows("AAA", tf))]     # every copy a client could hold
+    served = [(_meta("AAA", tf)["history_rev"], _served("AAA", tf))]   # every copy a client could hold
     claims = 0
     for step in range(50):
         op = _op(rng, tf, keys, tmp_path, step)
-        m, now = _meta("AAA", tf), _rows("AAA", tf)
-        h, hcf, since = m["history_rev"], m["history_changed_from"], m["history_changed_since"]
+        m, now = _meta("AAA", tf), _served("AAA", tf)
+        pair = bar_contract.changed_from_fields(tf, bar_contract.grid_for(tf), m, 0)   # what the contract serves
+        h, hcf, since = m["history_rev"], pair["history_changed_from"], pair["history_changed_since"]
+        if tf in bar_contract.PAIR_UNSAFE_TFS:
+            assert hcf is None and since is None, (seed, step, op)       # H1: never served for D/W/M
         if hcf is not None:
             assert since is not None and since < h, (seed, step, op, m)
             for h0, rows0 in served:
@@ -121,7 +132,8 @@ def test_P_rows_older_than_history_changed_from_are_byte_identical(store, tmp_pa
                     assert [r for r in rows0 if r[0] < top] == [r for r in now if lo <= r[0] < top], \
                         (seed, step, op, hcf, since, h0, h)
         served.append((h, now))
-    assert claims > 0, "the pair never applied: a store that always answers None passes vacuously"
+    if tf not in bar_contract.PAIR_UNSAFE_TFS:
+        assert claims > 0, "the pair never applied: a store that always answers None passes vacuously"
 
 
 def test_a_deep_correction_names_its_bucket_and_the_rev_before_it(store):
@@ -343,13 +355,30 @@ def test_C2_the_sql_census_can_FAIL():
 # ── K: the bars contract ─────────────────────────────────────────────────────────────────────────────────────────
 
 def test_K_contract_units_add_the_epoch_and_unknown_stays_unknown():
-    meta = {"history_changed_from": 20261020, "history_changed_since": 1795231900000}
-    out = bar_contract.changed_from_fields("D", bar_contract.grid_for("D"), meta, 2_000_000)
-    assert out == {"history_changed_from": 20261020, "history_changed_since": 1795231900000 + 2_000_000,
+    k = 1795300200                                       # a 5m bucket start
+    meta = {"history_changed_from": k, "history_changed_since": 1795231900000}
+    out = bar_contract.changed_from_fields("5", bar_contract.grid_for("5"), meta, 2_000_000)
+    assert out == {"history_changed_from": k, "history_changed_since": 1795231900000 + 2_000_000,
                    "history_epoch": 2_000_000}
-    for missing in ({}, {"history_changed_from": 1}, {"history_changed_since": 1}):
-        o = bar_contract.changed_from_fields("D", bar_contract.grid_for("D"), missing, 5)
+    for missing in ({}, {"history_changed_from": k}, {"history_changed_since": 1}):
+        o = bar_contract.changed_from_fields("5", bar_contract.grid_for("5"), missing, 5)
         assert o["history_changed_from"] is None and o["history_changed_since"] is None
+
+
+@pytest.mark.parametrize("tf", ["D", "W", "M"])
+def test_K_H1_DWM_never_serve_the_pair(tf):
+    """sanitize_daily_bars rewrites served D/W/M rows from an in-process cache no rev tracks (review of #3232 H1)."""
+    o = bar_contract.changed_from_fields(tf, bar_contract.grid_for(tf),
+                                         {"history_changed_from": 20261020, "history_changed_since": 1}, 0)
+    assert o["history_changed_from"] is None and o["history_changed_since"] is None
+
+
+def test_K_an_off_grid_key_floors_to_its_served_bucket():
+    """The serve guard folds an off-grid stored row into its bucket: a change there reaches the bucket's start."""
+    k = 1795300200 + 95                                  # 95 s into a 5m bucket
+    o = bar_contract.changed_from_fields("5", bar_contract.grid_for("5"),
+                                         {"history_changed_from": k, "history_changed_since": 1}, 0)
+    assert o["history_changed_from"] == 1795300200
 
 
 def test_K_a_derived_tf_floors_it_to_the_bucket_that_contains_it():
@@ -430,3 +459,94 @@ def test_I_a_byte_identical_rewrite_by_every_writer_moves_nothing(store, tmp_pat
         assert m["history_rev"] == m0["history_rev"], f"{name} moved history_rev with no value changed"
         assert (m["history_changed_from"], m["history_changed_since"]) == \
             (m0["history_changed_from"], m0["history_changed_since"]), name
+
+
+
+# ── H1 census: every serve-time transform of `_fmt_sqlite_bars` is classified ────────────────────────────────────
+#: name called in bars_fetch._fmt_sqlite_bars -> why the pair may still be served for the tfs it touches.
+#: "pure": a function of the stored rows and the bundled code/calendar only (a change needs a deploy, and moves
+#: nothing a client keeps without also being a stored change). "dwm": D/W/M only (bar_contract.PAIR_UNSAFE_TFS).
+#: "read-only": never changes the rows. A NEW call must be added here; one that reads a cache or other state no rev
+#: tracks must put its tfs in bar_contract.PAIR_UNSAFE_TFS.
+SERVE_TRANSFORMS = {
+    "calendar_applies": "pure (ticker string)", "key_ok": "pure (date key rule)", "key_guard": "dwm (key_ok)",
+    "_clamp_exempt": "pure (ticker string)", "_clamp_to_extended_session": "pure (bundled session calendar)",
+    "fold_for_serve": "pure (rows; queues a repair, which is a stored write)", "_reconcile_developing_week": "dwm",
+    "_reconcile_developing_month": "dwm", "sanitize_daily_bars": "dwm (corporate-action cache)",
+    "note_served": "read-only (detect + log)",
+}
+_BUILTINS = {"str", "int", "len", "float", "isinstance", "sorted", "min", "max", "list", "dict", "tuple", "set",
+             "append", "get"}
+
+
+def _serve_calls(src: str) -> set:
+    tree = ast.parse(src)
+    fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_fmt_sqlite_bars")
+    names = set()
+    for n in ast.walk(fn):
+        if isinstance(n, ast.Call):
+            f = n.func
+            names.add(f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", None))
+    return {x for x in names if x and x not in _BUILTINS}
+
+
+def test_H1_every_serve_transform_is_classified():
+    src = (API / "services" / "bars_fetch.py").read_text(encoding="utf-8")
+    calls = _serve_calls(src)
+    assert calls, "census found no calls: it is reading the wrong function"
+    unknown = calls - set(SERVE_TRANSFORMS)
+    assert not unknown, (f"_fmt_sqlite_bars calls {sorted(unknown)}: classify each in SERVE_TRANSFORMS; one that reads "
+                         "state no rev or epoch tracks must put its tfs in bar_contract.PAIR_UNSAFE_TFS")
+    assert {"D", "W", "M"} <= bar_contract.PAIR_UNSAFE_TFS          # what "dwm" relies on
+
+
+def test_H1_the_serve_census_can_FAIL():
+    src = "def _fmt_sqlite_bars(rows, tf, ticker=None):\n    out = _cache.rewrite(rows)\n    return sanitize_daily_bars(out)\n"
+    assert _serve_calls(src) - set(SERVE_TRANSFORMS) == {"rewrite"}
+
+
+# ── (4): the judgement and the write are one transaction ─────────────────────────────────────────────────────────
+
+def test_4_a_merge_chunk_cannot_commit_between_the_judgement_and_the_write(store, tmp_path, monkeypatch):
+    """put_bars judges which held rows it changes (`_history_keys`) and then writes. A data_sync merge chunk (its own
+    connection) that committed between the two would change a row the write then rewrites, under a judgement that
+    no longer holds: the recorded pair would be too new. With the judgement inside the write's BEGIN IMMEDIATE the
+    merge waits for the commit. Every served copy then satisfies the claim."""
+    import threading
+    monkeypatch.setattr(data_sync, "_merge_split_near", lambda *a, **k: False)
+    keys = _grid("5", _days(3))
+    bs.put_bars("AAA", "5", [bar(k) for k in keys])
+    rows = bs.get_bars("AAA", "5", 10 ** 6)
+    snap = str(tmp_path / "chunk.db")                     # the merge corrects keys[3] (more volume)
+    _snap(snap, [("AAA", "5", r[0], r[1], r[2], r[3], r[4], r[5] + (50 if r[0] == keys[3] else 0)) for r in rows])
+    copies = [(_meta()["history_rev"], _served())]
+    real = bs._history_keys
+    fired = []
+
+    def judge_then_merge(c, tf, written, **kw):
+        out = real(c, tf, written, **kw)
+        if not fired:
+            fired.append(1)
+            th = threading.Thread(target=data_sync._merge_ohlcv_from, args=(snap,), kwargs={"local_db": bs._DB_PATH})
+            th.start()
+            th.join(timeout=1.5)                         # with the fix it waits on our transaction
+            if not th.is_alive():                         # without it, it committed: a client could read this copy
+                copies.append((_meta()["history_rev"], _served()))
+            fired.append(th)
+        return out
+    monkeypatch.setattr(bs, "_history_keys", judge_then_merge)
+    # rewrite keys[3] with its ORIGINAL value (judged unchanged) and correct keys[8] (judged changed)
+    orig3 = next(r for r in rows if r[0] == keys[3])
+    bs.put_bars("AAA", "5", [{"t": orig3[0], "o": orig3[1], "h": orig3[2], "l": orig3[3], "c": orig3[4],
+                              "v": orig3[5]}, bar(keys[8], 3.0)])
+    copies.append((_meta()["history_rev"], _served()))
+    fired[1].join(timeout=30)
+    bs.bump_db_epoch()
+    m, now = _meta(), _served()
+    for h0, rows0 in copies:
+        pair = bar_contract.changed_from_fields("5", bar_contract.grid_for("5"), m, 0)
+        hcf, since = pair["history_changed_from"], pair["history_changed_since"]
+        if hcf is not None and since <= h0 < m["history_rev"]:
+            top = min(hcf, _boundary("5", rows0[-1][0]))
+            assert [r for r in rows0 if r[0] < top] == [r for r in now if rows0[0][0] <= r[0] < top], (h0, m)
+    assert len(copies) == 2, "the merge committed inside put_bars' judgement window"

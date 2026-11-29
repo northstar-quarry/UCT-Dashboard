@@ -732,6 +732,24 @@ def _series_ends(c: sqlite3.Connection, tf: str, tickers: list, *, newest: bool)
     return out
 
 
+def _begin_immediate(c: sqlite3.Connection) -> bool:
+    """Open the write transaction BEFORE a writer reads what it judges its write by (`_history_keys`, the sealed
+    span): another connection (a data_sync merge chunk) cannot commit between the judgement and the write, so the
+    `history_changed_from` it records is the one the write makes (review of #3232, 4)."""
+    if c.in_transaction:
+        return False                                     # a caller's transaction: it already holds the lock
+    c.execute("BEGIN IMMEDIATE")
+    return True
+
+
+def _rollback_quietly(c) -> None:
+    try:
+        if c is not None and c.in_transaction:
+            c.rollback()
+    except Exception:                                    # noqa: BLE001
+        pass
+
+
 def _min_merge(*ds) -> dict:
     """{key: min value} over several `_history_keys` answers."""
     out: dict = {}
@@ -3495,9 +3513,11 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
         return 0
     last_lock_err: sqlite3.OperationalError | None = None
     for attempt in range(3):
+        c, began = None, False
         try:
             with _WRITE_LOCK:
                 c = _conn()
+                began = _begin_immediate(c)              # the judgement and the write: one transaction
                 _hist = _min_merge(_history_keys(c, tf, rows), _history_keys(c, tf, snapped_rows, replace=False))
                 c.executemany(
                     "INSERT OR REPLACE INTO ohlcv(ticker,tf,ts,o,h,l,c,v) VALUES(?,?,?,?,?,?,?,?)",
@@ -3514,6 +3534,8 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
             _track({(r[0], tf) for r in rows} | {(r[0], tf) for r in snapped_rows})
             return len(rows) + len(snapped_rows)
         except sqlite3.OperationalError as e:
+            if began:
+                _rollback_quietly(c)
             if "locked" not in str(e).lower():
                 raise
             last_lock_err = e
@@ -3711,13 +3733,17 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
     _verb = "INSERT OR IGNORE" if on_conflict == "ignore" else "INSERT OR REPLACE"
     last_lock_err: sqlite3.OperationalError | None = None
     for attempt in range(3):
+        c, began = None, False
         try:
             with _WRITE_LOCK:
                 c = _conn()
+                began = _begin_immediate(c)              # the judgements and the write: one transaction
                 _ck = checked_at if checked_at is not None else getattr(_check_ctx, "at", None)
                 if _ck is not None and not date_tf:
                     rows, snapped_rows = _drop_stale_sealed(c, ticker, tf, rows, snapped_rows, _ck)
                     if not rows and not snapped_rows:
+                        if began:
+                            c.rollback()                 # nothing to write: release the write lock
                         return 0
                 _hist = _min_merge(_history_keys(c, tf, rows, replace=(on_conflict != "ignore")),
                                    _history_keys(c, tf, snapped_rows, replace=False))
@@ -3739,6 +3765,8 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
             _track(((ticker, tf),))
             return len(rows) + len(snapped_rows)
         except sqlite3.OperationalError as e:
+            if began:
+                _rollback_quietly(c)
             # OperationalError covers "locked" (contention) and a few non-
             # corruption cases; only retry the locked variant. Other
             # OperationalErrors propagate immediately so callers see them.
@@ -3748,6 +3776,8 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
             time.sleep(0.05 * (attempt + 1))
             continue
         except sqlite3.DatabaseError as e:
+            if began:
+                _rollback_quietly(c)
             if _is_malformed_error(e):
                 _logger.error(
                     f"[sqlite] put_bars hit malformed image for {ticker} tf={tf}; "

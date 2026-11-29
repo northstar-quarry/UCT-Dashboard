@@ -160,7 +160,13 @@ EVERYTHING may have changed: replace the copy (the pre-2026-11-29 behaviour).
 - A rev-only raise (the D1 adoption of a worker number for rows already merged) keeps the
   pair: it changes no row.
 - A store floor above the series' own `history_rev` (an install) makes it `null`.
-- A derived tf (ETH 60m from 15m) floors the key to the bucket that contains it.
+- A derived tf (ETH 60m from 15m), and an off-grid stored key, floor to the served bucket that contains it.
+- ⛔ Never served for D/W/M (`bar_contract.PAIR_UNSAFE_TFS`): their served rows are rewritten at read time by
+  `bars_sanitize.sanitize_daily_bars` from an in-process corporate-action cache no rev tracks. Daily history is
+  small to re-read; intraday is where the pair pays. A new serve transform is classified by the census in
+  `tests/test_history_changed_from.py`; one that reads untracked state puts its tfs in `PAIR_UNSAFE_TFS`.
+- A writer judges what it changes inside its own write transaction (`BEGIN IMMEDIATE` before `_history_keys`), so a
+  merge on another connection cannot land between the judgement and the write.
 - Railed by `tests/test_history_changed_from.py` (a property test over random writes:
   every copy in `[since, history_rev)` holds rows identical to the store's below the key).
 

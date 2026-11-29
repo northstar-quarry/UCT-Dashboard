@@ -20,6 +20,11 @@ def test_put_bars_many_names_the_refused_tickers(monkeypatch):
     monkeypatch.setattr(bars_sqlite, "_grid_rows", lambda ticker, tf, keep, _x: (keep, []))
 
     class _C:
+        in_transaction = False
+
+        def execute(self, *_a):                         # BEGIN IMMEDIATE (the judgement + write transaction)
+            return None
+
         def executemany(self, *_a):
             return None
 
