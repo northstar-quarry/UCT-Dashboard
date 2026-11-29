@@ -45,9 +45,26 @@ async def post_perf_beacon(request: Request) -> dict[str, Any]:
         body = json.loads(bytes(raw).decode("utf-8") or "{}")
     except (ValueError, UnicodeDecodeError, RecursionError):
         raise HTTPException(status_code=400, detail="Body must be JSON")
+    # ⛔ (review of #3179, F3) the edge-window shadow's counts gate a product decision: say whether a member sent them
+    # (a valid session cookie; sendBeacon is same-origin and carries it). Every other kind stays anonymous: the
+    # session is never read for them.
+    authed = False
+    if isinstance(body, dict) and body.get("kind") == "ew":
+        authed = await run_in_threadpool(_has_member_session, request.cookies.get("uct_session"))
     result = await run_in_threadpool(
-        perf_beacon.record, body, ip=client_ip(request), country_header=request.headers.get("cf-ipcountry"))
+        perf_beacon.record, body, ip=client_ip(request), country_header=request.headers.get("cf-ipcountry"),
+        authed=authed)
     return {"ok": True, "enabled": True, **result}
+
+
+def _has_member_session(token) -> bool:
+    if not token:
+        return False
+    try:
+        from api.services.auth_service import validate_session
+        return validate_session(token) is not None
+    except Exception:  # noqa: BLE001 - a session that cannot be read is not a member
+        return False
 
 
 @router.get("/api/admin/perf")

@@ -5,7 +5,8 @@
 import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { createEwShadow, compareWindow, buildFor, pieceRows, SEED_TFS, OUTCOMES } from './ewShadow'
+import { createEwShadow, compareWindow, buildFor, pieceRows, SEED_TFS, OUTCOMES, idleSlot, IDLE_TIMEOUT_MS } from './ewShadow'
+import { ewShadowHook, _resetEwShadowHook } from './ewShadowFlag'
 import { encodeSymbol } from '../historyLake/piece'
 
 // vitest runs from app/ (the network.lakeAwaited.test.js idiom: jsdom's URL is not a file: URL)
@@ -62,7 +63,7 @@ const track = (sh) => { _live.push(sh); return sh }
 describe('ewShadow', () => {
   it('⭐ the painted answer IS the window: every fixture symbol x tf counts ok', async () => {
     const e = edge()
-    const sh = track(createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null }))
+    const sh = track(createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null, idle: (fn) => setTimeout(fn, 0) }))
     let n = 0
     for (const tf of Object.keys(FIX.expected)) {
       for (const [sym, bars] of Object.entries(FIX.expected[tf])) {
@@ -83,7 +84,7 @@ describe('ewShadow', () => {
       [(b) => { b.splice(1, 1) }, 'missing'],
     ]) {
       const e = edge()
-      const sh = track(createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null }))
+      const sh = track(createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null, idle: (fn) => setTimeout(fn, 0) }))
       const rows = bars.map((b) => ({ ...b }))
       mutate(rows)
       sh.observe(key(sym, 'D'), { bars: rows })
@@ -111,7 +112,7 @@ describe('ewShadow', () => {
 
   it('⛔⛔ NEVER touches the answer, and observe returns before any read', async () => {
     const e = edge()
-    const sh = track(createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null }))
+    const sh = track(createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null, idle: (fn) => setTimeout(fn, 0) }))
     const [sym, bars] = Object.entries(FIX.expected.D)[0]
     const answer = { bars: bars.map((b) => ({ ...b })) }
     const snapshot = JSON.stringify(answer)
@@ -123,7 +124,7 @@ describe('ewShadow', () => {
 
   it('off: nothing is fetched', async () => {
     const e = edge()
-    const sh = track(createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => false, win: null }))
+    const sh = track(createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => false, win: null, idle: (fn) => setTimeout(fn, 0) }))
     sh.observe(key('ZZA', 'D'), { bars: FIX.expected.D.ZZA })
     await flush()
     expect(e.calls).toEqual([])
@@ -131,7 +132,7 @@ describe('ewShadow', () => {
 
   it('a delta, a window (@to=), the clock-hour 60e grid, W/M and an empty answer are never compared', async () => {
     const e = edge()
-    const sh = track(createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null }))
+    const sh = track(createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null, idle: (fn) => setTimeout(fn, 0) }))
     const bars = FIX.expected.D.ZZA
     sh.observe(key('ZZA', 'D'), { bars, delta: true })
     sh.observe('ZZA_D@to=1795700000', { bars })
@@ -143,11 +144,11 @@ describe('ewShadow', () => {
   })
 
   it('once per key per page, and at most MAX_INFLIGHT at once', async () => {
-    const once = track(createEwShadow({ fetchImpl: edge().fetchImpl, enabled: () => true, win: null }))
+    const once = track(createEwShadow({ fetchImpl: edge().fetchImpl, enabled: () => true, win: null, idle: (fn) => setTimeout(fn, 0) }))
     for (let i = 0; i < 3; i++) { once.observe(key('ZZA', 'D'), { bars: FIX.expected.D.ZZA }); await flush() }
     expect(once.report().counts).toEqual({ 'D:ok': 1 })
     const e = edge()
-    const sh = track(createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null }))
+    const sh = track(createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null, idle: (fn) => setTimeout(fn, 0) }))
     for (let i = 0; i < 3; i++) sh.observe(key('ZZA', 'D'), { bars: FIX.expected.D.ZZA })
     sh.observe(key('ZZC', 'D'), { bars: FIX.expected.D.ZZC })
     sh.observe(key('ZZA', '5'), { bars: FIX.expected['5'].ZZA })     // a third at once: skipped
@@ -159,7 +160,7 @@ describe('ewShadow', () => {
   it('a symbol the pack lacks is ABSENT, a 409 REFUSED, a corrupt body an ERROR (never a crash)', async () => {
     for (const [opts, outcome, sym] of [[{}, 'absent', 'NOPE'], [{ status: 409 }, 'refused', 'ZZA'], [{ corrupt: true }, 'error', 'ZZA']]) {
       const e = edge(opts)
-      const sh = track(createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null }))
+      const sh = track(createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null, idle: (fn) => setTimeout(fn, 0) }))
       sh.observe(key(sym, 'D'), { bars: FIX.expected.D.ZZA })
       await flush()
       expect(sh.report().counts).toEqual({ [`D:${outcome}`]: 1 })
@@ -178,4 +179,58 @@ describe('ewShadow', () => {
     expect(typeof pieceRows).toBe('function')
     expect(vi).toBeTruthy()
   })
+
+  // ── review of #3179: F1 (nothing ships or runs while off) and F2 (nothing in the answer's task) ─────────────────
+
+  it('F1: barStore imports only the flag; the shadow module is loaded on demand, once, and only when on', async () => {
+    const src = readFileSync(path.resolve(process.cwd(), 'src/data/barStore/index.js'), 'utf8')
+    expect(src).not.toMatch(/from ['"]\.\.\/deviceStore\/ewShadow['"]/)
+    expect(src).toMatch(/from ['"]\.\.\/deviceStore\/ewShadowFlag['"]/)
+    const flag = readFileSync(path.resolve(process.cwd(), 'src/data/deviceStore/ewShadowFlag.js'), 'utf8')
+    expect(flag).not.toMatch(/^import /m)
+    _resetEwShadowHook()
+    const load = vi.fn(async () => ({ ewShadowObserve: vi.fn() }))
+    ewShadowHook('ZZA_D', { bars: [] }, { load, enabled: () => false })
+    await flush()
+    expect(load).not.toHaveBeenCalled()
+    ewShadowHook('ZZA_D', { bars: [] }, { load, enabled: () => true })
+    ewShadowHook('ZZA_D', { bars: [] }, { load, enabled: () => true })
+    await flush()
+    expect(load).toHaveBeenCalledTimes(1)
+    const mod = await load.mock.results[0].value
+    ewShadowHook('ZZC_D', { bars: [1] }, { load, enabled: () => true })
+    expect(mod.ewShadowObserve).toHaveBeenCalledTimes(1)     // once loaded, every answer is forwarded
+    expect(mod.ewShadowObserve.mock.calls[0][0]).toBe('ZZC_D')
+    _resetEwShadowHook()
+  })
+
+  it('F2: the COPY is not taken in the answer task, and the decode waits for its own idle slot', async () => {
+    const e = edge()
+    const slots = []
+    const idle = (fn) => { slots.push(fn) }
+    const sh = createEwShadow({ fetchImpl: e.fetchImpl, enabled: () => true, win: null, idle })
+    const bars = FIX.expected.D.ZZA.map((b) => ({ ...b }))
+    const slice = vi.spyOn(bars, 'slice')
+    sh.observe(key('ZZA', 'D'), { bars })
+    expect(slice).not.toHaveBeenCalled()
+    expect(e.calls.length).toBe(0)
+    expect(slots.length).toBe(1)
+    slots.shift()()                                          // idle slot 1: the copy, then the reads
+    expect(slice).toHaveBeenCalledTimes(1)
+    for (let i = 0; i < 50 && !slots.length; i++) await new Promise((r) => setTimeout(r, 10))
+    expect(slots.length).toBe(1)                             // the decode is waiting for idle slot 2
+    expect(sh.report().counts).toEqual({})
+    slots.shift()()
+    for (let i = 0; i < 50 && !Object.keys(sh.report().counts).length; i++) await new Promise((r) => setTimeout(r, 10))
+    expect(sh.report().counts).toEqual({ 'D:ok': 1 })
+  })
+
+  it('F2: the default slot is requestIdleCallback with a timeout, when the browser has one', () => {
+    const real = globalThis.requestIdleCallback
+    const seen = []
+    globalThis.requestIdleCallback = (cb, opts) => { seen.push(opts); return 1 }
+    try { idleSlot(() => {}) } finally { globalThis.requestIdleCallback = real }
+    expect(seen).toEqual([{ timeout: IDLE_TIMEOUT_MS }])
+  })
 })
+

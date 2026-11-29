@@ -19,7 +19,7 @@
 // module-level functions use one lazily created default store (no side effect on import).
 
 import { createRegistry } from './registry'
-import { ewShadowObserve } from '../deviceStore/ewShadow'
+import { ewShadowHook } from '../deviceStore/ewShadowFlag'
 import { createPersist } from './persist'
 import { createNetwork } from './network'
 import { createHistoryFeed, historyLakeEnabled, appHistoryFeed } from './historyFeed'
@@ -75,7 +75,7 @@ export function createBarStore(o = {}) {
     beforeAnswer: (key, answer) => {
       persist?.flushJoins?.(key, answer)
       // the edge-window shadow week (deviceStore/ewShadow.js): OFF unless switched on; reads a COPY, never paints
-      try { ewShadowObserve(key, answer) } catch { /* the shadow owes the chart nothing */ }
+      try { ewShadowHook(key, answer) } catch { /* the shadow owes the chart nothing */ }
     },
     // a device copy that is the symbol's WHOLE series needs no deep history join (zero-network PR 3.2)
     wholeHistory: (key) => persist?.deviceWhole?.(key) === true,

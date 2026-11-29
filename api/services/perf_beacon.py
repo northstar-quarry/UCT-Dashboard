@@ -151,6 +151,11 @@ EW_VERSION = 1
 EW_TFS = ("1", "5", "15", "30", "60", "D")
 EW_OUTCOMES = ("ok", "mismatch", "missing", "extra", "absent", "refused", "error", "nopack")
 MAX_EW_COUNT = 10_000
+#: ⛔ (review of #3179, F3) the beacon is anonymous by construction, so anyone can post counts. The shadow week GATES
+#: painting from the edge, so only reports sent WITH a valid member session count toward it (`ew:`); the rest are
+#: kept apart (`ewanon:`) and shown, never used in `clean_pct`.
+EW_AUTHED_PREFIX = "ew:"
+EW_ANON_PREFIX = "ewanon:"
 SWITCH_VERSION = 1
 SWITCH_TF = ("intraday-1m", "intraday-other", "daily-plus")
 SWITCH_TRIGGER = ("list-key", "click", "typed", "other")
@@ -446,15 +451,17 @@ def validate_ew_report(report: Any) -> dict[str, Any]:
             raise ValueError("ew name")
         if type(n) is not int or not 1 <= n <= MAX_EW_COUNT:
             raise ValueError("ew count")
-        names.append((f"ew:{tf}:{outcome}", n))
+        names.append((f"{tf}:{outcome}", n))
     if sum(n for _, n in names) > MAX_SWITCH_TOTAL:
         raise ValueError("ew total")
     return {"client": client, "names": names}
 
 
-def _record_ew(row: dict[str, Any], ip: str | None, now: float) -> dict[str, int]:
-    """Add one shadow report's counts to its day, under the switch reports' quotas (one send, `held` = its counts)."""
+def _record_ew(row: dict[str, Any], ip: str | None, now: float, authed: bool = False) -> dict[str, int]:
+    """Add one shadow report's counts to its day, under the switch reports' quotas (one send, `held` = its counts).
+    `authed`: the report came with a valid member session (the router decides); only those count toward the gate."""
     held = sum(n for _, n in row["names"])
+    prefix = EW_AUTHED_PREFIX if authed else EW_ANON_PREFIX
     key, key_before = _rate_keys(ip, now)
     with _report_lock() as locked:
         if not locked:
@@ -473,7 +480,7 @@ def _record_ew(row: dict[str, Any], ip: str | None, now: float) -> dict[str, int
                 conn.executemany(
                     "INSERT INTO perf_switch_counters (day, client, name, n) VALUES (?,?,?,?)"
                     " ON CONFLICT(day, client, name) DO UPDATE SET n = n + excluded.n",
-                    [(day, client, name, n) for name, n in row["names"]])
+                    [(day, client, prefix + name, n) for name, n in row["names"]])
             return {"stored": 1, "dropped": 0, "invalid": 0}
         finally:
             conn.close()
@@ -485,14 +492,18 @@ def ew_summary(days: int = 7, now: float | None = None) -> list[dict[str, Any]]:
     first = switch_day(now - (max(1, days) - 1) * 86400)
     conn = _connect()
     try:
-        rows = conn.execute("SELECT day, name, SUM(n) FROM perf_switch_counters WHERE day >= ? AND name LIKE 'ew:%'"
+        rows = conn.execute("SELECT day, name, SUM(n) FROM perf_switch_counters WHERE day >= ?"
+                            " AND (name LIKE 'ew:%' OR name LIKE 'ewanon:%')"
                             " GROUP BY day, name ORDER BY day DESC, name", (first,)).fetchall()
     finally:
         conn.close()
     out: dict[str, dict[str, Any]] = {}
     for day, name, n in rows:
-        d = out.setdefault(day, {"day": day, "counts": {}})
-        d["counts"][name[3:]] = n
+        d = out.setdefault(day, {"day": day, "counts": {}, "unauthenticated": {}})
+        if name.startswith(EW_AUTHED_PREFIX):
+            d["counts"][name[len(EW_AUTHED_PREFIX):]] = n
+        else:
+            d["unauthenticated"][name[len(EW_ANON_PREFIX):]] = n
     for d in out.values():
         c = d["counts"]
         compared = sum(n for k, n in c.items() if k.split(":")[1] in ("ok", "mismatch", "missing", "extra"))
@@ -830,7 +841,8 @@ def _record_switches(row: dict[str, Any], ip: str | None, now: float) -> dict[st
             conn.close()
 
 
-def record(report: Any, *, ip: str | None, country_header: str | None, now: float | None = None) -> dict[str, int]:
+def record(report: Any, *, ip: str | None, country_header: str | None, now: float | None = None,
+           authed: bool = False) -> dict[str, int]:
     """Store one report: a page load, or the chart-switch counts (`kind`). {'stored','dropped','invalid'};
     never raises for bad input."""
     global _last_prune
@@ -845,7 +857,7 @@ def record(report: Any, *, ip: str | None, country_header: str | None, now: floa
     if kind == "switches":
         return _record_switches(row, ip, now)
     if kind == "ew":
-        return _record_ew(row, ip, now)
+        return _record_ew(row, ip, now, authed=authed)
     key, key_before = _rate_keys(ip, now)
     with _report_lock() as locked:
         if not locked:

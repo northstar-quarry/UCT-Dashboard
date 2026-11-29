@@ -18,8 +18,9 @@
 import { parseKey } from '../barStore/types'
 import { decodeBody, encodeSymbol } from '../historyLake/piece'
 import { isRthBar } from '../../components/chart/barTime'
+import { ewShadowEnabled, EW_SHADOW_KEY } from './ewShadowFlag'
 
-export const EW_SHADOW_KEY = 'uct.ewShadow'
+export { ewShadowEnabled, EW_SHADOW_KEY }
 export const EW_MANIFEST = '/api/seed/v1/latest.json'
 export const SEED_TFS = Object.freeze(['1', '5', '15', '30', '60', 'D'])
 export const OUTCOMES = Object.freeze(['ok', 'mismatch', 'missing', 'extra', 'absent', 'refused', 'error', 'nopack'])
@@ -29,10 +30,15 @@ export const MANIFEST_TTL_MS = 30 * 60_000
 const ENTRY_HEADER = 'x-ffseed-entry'
 const FIELDS = ['o', 'h', 'l', 'c', 'v']
 
-export function ewShadowEnabled() {
-  try { if (import.meta.env?.VITE_EW_SHADOW === '1') return true } catch { /* no env */ }
-  try { return globalThis.localStorage?.getItem(EW_SHADOW_KEY) === '1' } catch { return false }
+/** IDLE TIME, never the answer's task (review of #3179, F2): the copy, the piece reads and the decode wait for an
+ *  idle slot (requestIdleCallback, at most IDLE_TIMEOUT_MS late), so none of it competes with a switch or a paint. */
+export const IDLE_TIMEOUT_MS = 2000
+export function idleSlot(fn) {
+  const ric = globalThis.requestIdleCallback
+  if (typeof ric === 'function') return ric(() => fn(), { timeout: IDLE_TIMEOUT_MS })
+  return setTimeout(fn, 300)
 }
+const idleP = (idle) => new Promise((res) => idle(res))
 
 /** The build a manifest names for `tf` (its per-timeframe url `/api/seed/v1/<build>/<tf>.ffs`), or null. */
 export function buildFor(manifest, tf) {
@@ -89,7 +95,7 @@ export function compareWindow(rows, answerRows, tf) {
 
 /** One page's shadow: `observe(key, answer)` (index.js beforeAnswer). Everything injectable for the rails. */
 export function createEwShadow({ fetchImpl = (u, o) => fetch(u, o), enabled = ewShadowEnabled, now = () => Date.now(),
-                                 schedule = (fn) => Promise.resolve().then(fn), win = globalThis.window } = {}) {
+                                 idle = idleSlot, win = globalThis.window } = {}) {
   const seen = new Set()
   const counts = {}               // `${tf}:${outcome}` -> n
   const samples = []              // the first few differences, for a person reading window.__uctEwShadow
@@ -129,7 +135,9 @@ export function createEwShadow({ fetchImpl = (u, o) => fetch(u, o), enabled = ew
     try {
       const entry = JSON.parse(r.headers.get(ENTRY_HEADER) || 'null')
       if (!entry || entry.tf !== p.tf) throw new Error('entry')
-      rows = pieceRows(entry, new Uint8Array(await r.arrayBuffer()))
+      const bytes = new Uint8Array(await r.arrayBuffer())
+      await idleP(idle)                          // the decode, in an idle slot of its own
+      rows = pieceRows(entry, bytes)
     } catch { bump(p.tf, 'error'); return }
     const res = compareWindow(rows, answerRows, p.tf)
     bump(p.tf, res.outcome)
@@ -146,9 +154,13 @@ export function createEwShadow({ fetchImpl = (u, o) => fetch(u, o), enabled = ew
       if (inflight >= MAX_INFLIGHT) return
       seen.add(key)
       if (seen.size > MAX_KEYS) seen.delete(seen.values().next().value)
-      const rows = answer.bars.slice()            // a COPY: the answer itself is never touched
+      const bars = answer.bars                    // a REFERENCE: nothing is copied in the answer's task
       inflight++
-      schedule(() => _check(p, rows).catch(() => bump(p.tf, 'error')).finally(() => { inflight-- }))
+      idle(() => {
+        let rows
+        try { rows = bars.slice() } catch { inflight--; bump(p.tf, 'error'); return }   // the COPY, in idle time
+        _check(p, rows).catch(() => bump(p.tf, 'error')).finally(() => { inflight-- })
+      })
     } catch { /* the shadow owes the chart nothing */ }
   }
 
@@ -160,7 +172,7 @@ export function createEwShadow({ fetchImpl = (u, o) => fetch(u, o), enabled = ew
 }
 
 let _shadow = null
-/** The page's one shadow (index.js). */
+/** The page's one shadow (ewShadowFlag.js `ewShadowHook` forwards here once the module is loaded). */
 export function ewShadowObserve(key, answer) {
   if (!_shadow) {
     if (!ewShadowEnabled()) return
