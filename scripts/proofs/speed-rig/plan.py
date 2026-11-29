@@ -116,6 +116,8 @@ ACT_PASSES = [
     ("hover-D", ["--tf=D", "--pattern=hover", "--act-n=24", "--act-syms=2"], 13, 0, False),
     ("ind-D", ["--tf=D", "--pattern=ind", "--ind-defs=rsi,macd,bb"], 13, 0, False),
     ("ext-5", ["--tf=5", "--pattern=ext", "--act-syms=2"], 13, 0, False),
+    # (2026-11-29, E1 #3295) the same toggles pressed from the KEYBOARD, the pointer off the chart: no hover to prepare on
+    ("ext-5-key", ["--tf=5", "--pattern=ext", "--act-syms=2", "--ext-press=key"], 13, 0, False),
     ("range-D", ["--tf=D", "--pattern=range"], 13, 0, False),
     ("search-D", ["--tf=D", "--pattern=search"], 13, 3, False),
     ("wlswitch-D", ["--tf=D", "--pattern=wlswitch"], 13, 6, False),
