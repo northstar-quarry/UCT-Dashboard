@@ -3,6 +3,10 @@
 //   V1 daily: 1/3/2006 at the right edge (+0.5 bar) with the member's span; the next symbol opens there too
 //   V2 15m: the right edge is the last 15m bar of that day, the span in 15m bars
 //   V3 a symbol with no bar at the date: its EARLIEST bars, with a note naming both dates (never the present, never blank)
+//   V3c (owner rule 2026-11-29) the label: D/W/M say "showing the earliest" (their deep join holds the listing); an
+//       INTRADAY earliest cannot be proven the listing start (the lake's index has no backfill-from-floor marker,
+//       tools/history_lake/FORMAT.md section 6), so a 15m series the lake started carrying late reads "oldest bars
+//       loaded: <date>", never "showing the earliest"
 //   V4 the date cleared: the present again
 //   V5 a range button / Reset view hand the date back (onAnchorRelease); the pass reports its anchor; getDateMeta reads
 //      the anchor and the frame it gives (the double buffer's proof)
@@ -124,6 +128,7 @@ const AAA = dailyOf('2005-01-03', '2007-12-31')
 const BBB = dailyOf('2004-06-01', '2008-06-30')
 const LATE = dailyOf('2010-01-04', '2012-12-31')   // listed after the date: no bar at 2006
 const Q15 = quarterHoursOf('2005-12-27', '2006-01-10')
+const Q15LATE = quarterHoursOf('2019-03-04', '2019-03-15')   // a 15m series the lake started carrying in 2019
 const idxOn = (bars, iso) => { let k = -1; const end = Date.parse(`${iso}T23:59:59Z`); bars.forEach((b, i) => { const ms = typeof b.t === 'number' ? b.t * 1000 : Date.parse(`${b.t}T00:00:00Z`); if (ms <= end) k = i }); return k }
 
 beforeEach(() => {
@@ -179,6 +184,16 @@ describe('StockChart: the date the member went to (the date box anchor, owner 20
     const note = await waitFor(() => { const n = document.querySelector('[data-view-date-note]'); expect(n).toBeTruthy(); return n })
     expect(note.textContent).toMatch(/1\/3\/2006/)
     expect(note.textContent).toMatch(/1\/4\/2010/)
+    expect(note.textContent, 'D: its deep join holds the listing').toMatch(/showing the earliest, 1\/4\/2010/)
+    expect(note.textContent).not.toMatch(/oldest bars loaded/)
+    view.unmount()
+  })
+  it('V3c an INTRADAY series the lake started carrying late: "oldest bars loaded: <date>", never "showing the earliest"', async () => {
+    const view = render(<Chart sym="LATE" tf="15" bars={Q15LATE} width={78} />)
+    const note = await waitFor(() => { const n = document.querySelector('[data-view-date-note]'); expect(n).toBeTruthy(); return n })
+    expect(note.textContent).toMatch(/1\/3\/2006/)
+    expect(note.textContent).toMatch(/oldest bars loaded: 3\/4\/2019/)
+    expect(note.textContent, 'an intraday earliest is not proven the listing start').not.toMatch(/showing the earliest/)
     view.unmount()
   })
   // ⛔⛔ (2026-11-28, cloud A/B 46156650194 B runs 7-8: VISIBLE_CHANGE on 12 dated typed switches, a -3,208-bar time shift
