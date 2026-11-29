@@ -680,11 +680,72 @@ def test_mutant_contains_tier_picking_on_its_own_is_caught(monkeypatch):
         test_scan_find_asks_with_candidates_and_never_runs_a_guess("leaders", "pick", ["Momentum Leaders"])
 
 
-def test_mutant_window_never_shifts_is_caught(monkeypatch):
-    real = weeks._week
-    monkeypatch.setattr(weeks, "_week", lambda monday: (real(monday)[0], [d for d in real(monday)[0]]))
-    w = weeks.resolve("this_week", datetime(2026, 12, 25, 12, tzinfo=T.ET))
-    assert (w["from"], w["shifted"]) != ("2026-12-28", True)
+#: AUDIT S5 (before arming): the shift vectors with their EXACT dates, in the result AND in the member's answer
+SHIFT_VECTORS = [
+    # (now ET, the window's stated first and last day, the reason)
+    (datetime(2026, 12, 25, 12, tzinfo=T.ET), "2026-12-28", "2027-01-01", "holiday Friday"),
+    (datetime(2026, 12, 5, 12, tzinfo=T.ET), "2026-12-07", "2026-12-11", "Saturday"),
+    (datetime(2026, 12, 6, 12, tzinfo=T.ET), "2026-12-07", "2026-12-11", "Sunday"),
+]
+
+
+def _assert_shift_dates(monkeypatch, now, frm, to):
+    """The window's dates, exactly, on the resolver, on the exclude step's counts and in the answer's lines."""
+    w = weeks.resolve("this_week", now)
+    assert (w["from"], w["to"]) == (frm, to), f"WINDOW DATES {w['from']}..{w['to']} != {frm}..{to}"
+    assert w["shifted"] is True, "WINDOW NOT MARKED SHIFTED"
+    monkeypatch.setattr(T, "now_et", lambda: now)
+    plan = _family("momentum leaders")
+    res = _run(plan, turn=f"shift-{frm}")
+    c = _by(res, "n3")["counts"]
+    assert (c["window_from"], c["window_to"]) == (frm, to), f"COUNTS DATES {c['window_from']}..{c['window_to']} != {frm}..{to}"
+    _want, excluded, unknown = _expected(lambda r: r["chg_pct_3m"] is not None and r["chg_pct_3m"] >= 5, 4, frm, to)
+    assert c["excluded"] == excluded and c["unknown_kept"] == unknown
+    text = present.for_member(res, P.validate(plan)[0], res["tables"])["answer"]["text"]
+    want_line = f"Excluded {excluded} with Next Earnings Date this week ({frm} to {to})."
+    assert want_line in text, f"ANSWER DATES: {want_line!r} not in {text!r}"
+    shift_line = (f"Today ({now.date().isoformat()}) is past the last session of its week, so "
+                  "“this week” is counted from the next trading week.")
+    assert shift_line in text, f"ANSWER SHIFT LINE missing from {text!r}"
+
+
+@pytest.mark.parametrize("now,frm,to,why", SHIFT_VECTORS, ids=[v[3] for v in SHIFT_VECTORS])
+def test_a_shifted_window_states_its_exact_dates_in_the_result_and_the_answer(monkeypatch, now, frm, to, why):
+    _assert_shift_dates(monkeypatch, now, frm, to)
+
+
+def _mutate_weeks(monkeypatch, fn: str, old: str, new: str) -> None:
+    """A TEXTUAL mutant of one weeks.py function: its own source with one line changed, compiled into the module."""
+    import textwrap
+    src = textwrap.dedent(inspect.getsource(getattr(weeks, fn)))
+    assert src.count(old) == 1, old
+    ns = vars(weeks)
+    saved = ns[fn]
+    exec(compile(src.replace(old, new), weeks.__file__, "exec"), ns)  # noqa: S102 - test-only mutant of our own code
+    mutated = ns[fn]
+    ns[fn] = saved
+    monkeypatch.setattr(weeks, fn, mutated)
+
+
+@pytest.mark.parametrize("mutant,fn,old,new,vector", [
+    # holidays ignored: every weekday is a session, so Christmas Friday is "still this week"
+    ("holidays ignored", "_is_session", "return bool(sc.is_trading_day(d))", "return True", 0),
+    # never shifts: a weekend or a holiday Friday keeps the week that just ended
+    ("never shifts", "resolve", "shifted = not any(d >= today for d in sessions)", "shifted = False", 0),
+    ("never shifts", "resolve", "shifted = not any(d >= today for d in sessions)", "shifted = False", 1),
+    ("never shifts", "resolve", "shifted = not any(d >= today for d in sessions)", "shifted = False", 2),
+    # shifts one week too far
+    ("shifts two weeks", "resolve", "    if shifted:\n        monday += timedelta(days=7)",
+     "    if shifted:\n        monday += timedelta(days=14)", 1),
+    # off by one: the window starts on the Sunday before
+    ("starts a day early", "resolve", '"from": days[0].isoformat()', '"from": (days[0] - timedelta(days=1)).isoformat()', 2),
+])
+def test_mutant_window_shift_fails_on_a_date_assertion(monkeypatch, mutant, fn, old, new, vector):
+    now, frm, to, _why = SHIFT_VECTORS[vector]
+    _mutate_weeks(monkeypatch, fn, old, new)
+    with pytest.raises(AssertionError) as e:
+        _assert_shift_dates(monkeypatch, now, frm, to)
+    assert str(e.value).startswith(("WINDOW DATES", "COUNTS DATES", "ANSWER DATES")), (mutant, str(e.value))
 
 
 def test_mutant_rs_precharge_removed_is_caught(monkeypatch):
@@ -692,3 +753,22 @@ def test_mutant_rs_precharge_removed_is_caught(monkeypatch):
     with pytest.raises(AssertionError):
         test_a_saved_screens_own_hidden_or_rs_criteria_are_refused_before_the_charge(
             "rs picks", "rs_pending", policy.RS_SCREEN_REFUSAL, monkeypatch)
+
+
+@pytest.mark.parametrize("old,new,first", [
+    # the step states the wrong dates though the resolver is right: caught on the counts and the answer
+    ('"window_from": w["from"]', '"window_from": w["today"]', "COUNTS DATES"),
+    # the step evaluates a window one day short: the stated dates are caught
+    ('"window_to": w["to"]', '"window_to": w["from"]', "COUNTS DATES"),
+])
+def test_mutant_stated_window_fails_on_a_date_assertion_past_the_resolver(monkeypatch, old, new, first):
+    import textwrap
+    src = textwrap.dedent(inspect.getsource(TB._window_counts))
+    assert src.count(old) == 1
+    ns = dict(vars(TB))
+    exec(compile(src.replace(old, new), TB.__file__, "exec"), ns)  # noqa: S102 - test-only mutant of our own code
+    monkeypatch.setattr(TB, "_window_counts", ns["_window_counts"])
+    now, frm, to, _why = SHIFT_VECTORS[0]
+    with pytest.raises(AssertionError) as e:
+        _assert_shift_dates(monkeypatch, now, frm, to)
+    assert str(e.value).startswith(first), str(e.value)
