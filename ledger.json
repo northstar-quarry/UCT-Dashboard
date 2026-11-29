@@ -18105,6 +18105,76 @@
     "DH",
     "SGLD"
    ]
+  },
+  {
+   "id": "cloud/46275686583-1/COV-def-m1-arrows",
+   "at": "2026-11-29T15:15:03+00:00",
+   "source": "cloud",
+   "tickers": [
+    "IONS",
+    "FOXA",
+    "TRDA",
+    "KGC",
+    "AB",
+    "BAND",
+    "STEP",
+    "GIII",
+    "MESH",
+    "ARCO",
+    "AUB",
+    "BANC",
+    "HRL"
+   ],
+   "reused": [
+    "IONS",
+    "FOXA",
+    "TRDA",
+    "KGC",
+    "AB",
+    "BAND",
+    "STEP",
+    "GIII",
+    "MESH",
+    "ARCO",
+    "AUB",
+    "BANC",
+    "HRL"
+   ]
+  },
+  {
+   "id": "cloud/46275686583-1/COV-zo-m1-arrows",
+   "at": "2026-11-29T15:15:03+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PFS",
+    "GFL",
+    "PLYX",
+    "PAYX",
+    "TT",
+    "COMP",
+    "UNTY",
+    "VSEC",
+    "SONO",
+    "NBIS",
+    "KGS",
+    "RIVN",
+    "JJSF"
+   ],
+   "reused": [
+    "PFS",
+    "GFL",
+    "PLYX",
+    "PAYX",
+    "TT",
+    "COMP",
+    "UNTY",
+    "VSEC",
+    "SONO",
+    "NBIS",
+    "KGS",
+    "RIVN",
+    "JJSF"
+   ]
   }
  ]
 }
