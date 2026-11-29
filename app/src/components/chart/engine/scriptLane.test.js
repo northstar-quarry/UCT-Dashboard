@@ -5,6 +5,7 @@ import { validateDefinition } from './defSchema'
 import { computeLaneOf } from './computeLane'
 import { resetScriptColumns, warmScriptLane, scriptRunPendingOf } from './scriptColumns'
 import { FINANCIAL_KEY } from './pineFinancial'
+import './jsLane/install.js'
 
 const closes = [10, 11, 12, 13, 14, 15]
 const BARS = ['2025-11-03', '2025-11-04', '2025-11-21', '2025-11-24', '2026-02-02', '2026-02-03']
