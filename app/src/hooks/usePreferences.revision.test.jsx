@@ -127,7 +127,9 @@ describe('board writes carry the revision this tab last saw — and only the ser
     expect(posts[0].base_version).toBe(7)                // still the version the tab LOADED at, not 20
   })
 
-  it('a 409 is NOT a save: false, the workspace is told once, the key stops writing, other keys still save', async () => {
+  // ⭐ (2026-11-29) a 409 is first RE-APPLIED onto the server's copy (up to 3 fresh tries, each on the server's newest
+  // revision: see the rebase tests below); only a key that STILL refuses is not a save
+  it('a 409 that keeps refusing through the re-applies is NOT a save: false, told once, the key stops writing, other keys still save', async () => {
     const { result } = await mount()
     const seen = []
     const off = onWorkspaceConflict(e => seen.push(e))
@@ -139,7 +141,9 @@ describe('board writes carry the revision this tab last saw — and only the ser
     off()
     expect([r1, r2, r3]).toEqual([false, false, true])
     expect(seen).toEqual([{ key: 'charts_workspace_layout', code: 'workspace_conflict', message: 'm' }])
-    expect(posts.map(p => p.key)).toEqual(['charts_workspace_layout', 'chart_settings'])   // no 2nd stale POST
+    // the refused save, its 3 re-applies on the server's fresh revision, then no further write of the key
+    expect(posts.map(p => p.key)).toEqual(['charts_workspace_layout', 'charts_workspace_layout', 'charts_workspace_layout',
+      'charts_workspace_layout', 'chart_settings'])
     expect(result.current.prefs.charts_workspace_layout).toBe('{"w":"mine2"}')             // local work kept on screen
   })
 
@@ -172,5 +176,82 @@ describe('board writes carry the revision this tab last saw — and only the ser
     const { result } = await mount()
     await act(async () => { await result.current.setPref('charts_workspace_layout', '{}') })
     expect(posts[0].base_version).toBe(0)
+  })
+})
+
+// ─── ⭐⭐ (owner, 2026-11-29: "changes don't stick" with the desktop app and a browser open) — A REFUSED SAVE IS RE-APPLIED ──
+describe('a save refused because another window saved first is re-applied onto the server copy, never lost', () => {
+  const board = (sym, offset, extra = []) => JSON.stringify({ widgets: [{ id: 'w1', opts: { symbol: sym,
+    indicators: [{ instanceId: 'fred:1', inputs: { offset } }] } }, ...extra] })
+  let server
+  function installServer() {
+    global.fetch = vi.fn(async (url, init) => {
+      if (init && init.method === 'POST') { const body = JSON.parse(init.body); posts.push(body); return answer(body) }
+      const v = readVersion
+      return { ok: true, status: 200, headers: { get: (n) => (n.toLowerCase() === 'x-workspace-doc' ? `document; v=${v}` : null) },
+        json: async () => ({ ...server }) }
+    })
+  }
+  beforeEach(() => { server = { charts_workspace_layout: board('STX', 90), chart_settings: '{}' }; installServer() })
+
+  it('⭐ the desktop switched symbol; this window changed Fred\'s offset: the save lands with BOTH', async () => {
+    const { result } = await mount()
+    const seen = []
+    const off = onWorkspaceConflict(e => seen.push(e))
+    // the other device saves first: STX -> FLYW at v=12
+    server.charts_workspace_layout = board('FLYW', 90); readVersion = 12
+    answer = (body) => (body.base_version === 12 ? ok(13) : conflict())
+    let r
+    await act(async () => { r = await result.current.setPref('charts_workspace_layout', board('STX', 80)) })
+    off()
+    expect(r).toBe(true)
+    expect(seen).toEqual([])                                               // no banner: nothing was lost
+    const sent = JSON.parse(posts.at(-1).value)
+    expect(posts.at(-1).base_version).toBe(12)
+    expect(sent.widgets[0].opts.symbol).toBe('FLYW')                        // theirs kept
+    expect(sent.widgets[0].opts.indicators[0].inputs.offset).toBe(80)       // ours kept
+  })
+
+  it('after a merged save, the NEXT save is re-applied onto the server copy too (never sent whole)', async () => {
+    const { result } = await mount()
+    server.charts_workspace_layout = board('FLYW', 90); readVersion = 12
+    let v = 12
+    answer = (body) => (body.base_version === v ? ok(++v) : conflict())
+    await act(async () => { await result.current.setPref('charts_workspace_layout', board('STX', 80)) })
+    // this window's next change (its screen still shows STX): the other window's FLYW must survive it
+    await act(async () => { await result.current.setPref('charts_workspace_layout', board('STX', 70)) })
+    const last = JSON.parse(posts.at(-1).value)
+    expect(last.widgets[0].opts.symbol).toBe('FLYW')
+    expect(last.widgets[0].opts.indicators[0].inputs.offset).toBe(70)
+  })
+
+  it('both changed the same value: this window\'s newest action wins', async () => {
+    const { result } = await mount()
+    server.charts_workspace_layout = board('STX', 60); readVersion = 12
+    answer = (body) => (body.base_version === 12 ? ok(13) : conflict())
+    await act(async () => { await result.current.setPref('charts_workspace_layout', board('STX', 85)) })
+    expect(JSON.parse(posts.at(-1).value).widgets[0].opts.indicators[0].inputs.offset).toBe(85)
+  })
+
+  it('⛔ CONTROL: a key this window never read is refused as before (nothing to merge from)', async () => {
+    const { result } = await mount()
+    const seen = []
+    const off = onWorkspaceConflict(e => seen.push(e))
+    answer = (body) => (body.key === 'never_read' ? conflict() : ok(8))
+    let r
+    await act(async () => { r = await result.current.setPref('never_read', '{"a":1}') })
+    off()
+    expect(r).toBe(false)
+    expect(posts.filter((p) => p.key === 'never_read')).toHaveLength(1)
+    expect(seen.map((e) => e.key)).toEqual(['never_read'])
+  })
+
+  it('⛔ CONTROL: an out-of-date page (workspace_revision_required) is never re-applied', async () => {
+    const { result } = await mount()
+    answer = () => conflict('workspace_revision_required')
+    let r
+    await act(async () => { r = await result.current.setPref('charts_workspace_layout', board('STX', 80)) })
+    expect(r).toBe(false)
+    expect(posts).toHaveLength(1)
   })
 })
