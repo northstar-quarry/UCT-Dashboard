@@ -20437,6 +20437,41 @@
     "CZR",
     "BWIN"
    ]
+  },
+  {
+   "id": "cloud/46323514191-1/ACT-reopen-shift-m1",
+   "at": "2026-11-29T23:33:28+00:00",
+   "source": "cloud",
+   "tickers": [
+    "VAC",
+    "GLAD",
+    "ZWS",
+    "OGC",
+    "SOUN",
+    "RELX",
+    "COLM",
+    "UUUU",
+    "SUNC",
+    "SIG",
+    "CMCL",
+    "AEBI",
+    "ATRC"
+   ],
+   "reused": [
+    "VAC",
+    "GLAD",
+    "ZWS",
+    "OGC",
+    "SOUN",
+    "RELX",
+    "COLM",
+    "UUUU",
+    "SUNC",
+    "SIG",
+    "CMCL",
+    "AEBI",
+    "ATRC"
+   ]
   }
  ]
 }
