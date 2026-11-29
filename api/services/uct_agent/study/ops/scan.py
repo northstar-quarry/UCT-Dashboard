@@ -128,12 +128,14 @@ def _base_spec(inputs: dict, a: dict, ctx: dict) -> tuple:
             if not isinstance(raw, dict):
                 raise OpRefused("bad_screen", "that screen has no criteria the Agent can read", "refused", "rail")
             _hidden_check(raw)
+            origin["asked_order"] = bool(raw.get("sort") or raw.get("rank"))
             return scan_spec.validate(_criteria(raw)), origin
         if a.get("spec") is not None:
             _hidden_check(a["spec"])
-            return scan_spec.validate(_criteria(a["spec"])), {"source": "spec"}
+            return (scan_spec.validate(_criteria(a["spec"])),
+                    {"source": "spec", "asked_order": bool(a["spec"].get("sort") or a["spec"].get("rank"))})
         spec, origin = sources.resolve({"text": a["text"]}, ctx.get("user_id"))
-        return spec, {"source": "text"}
+        return spec, {"source": "text", "asked_order": False}
     except scan_spec.SpecError as e:
         raise OpRefused("bad_spec", str(e), "refused", "rail") from None
 
@@ -165,8 +167,9 @@ def _compose(spec: dict, delta: Optional[dict]) -> dict:
         raise OpRefused("bad_compose", str(e), "refused", "rail") from None
     if c.get("post"):
         raise OpRefused("bad_compose", "a session measure can't be added to a scan step", "refused", "rail")
-    out = {k: v for k, v in spec.items() if k not in ("filters", "sort", "rank", "logic")}
-    out.update({k: c[k] for k in ("filters", "sort", "rank", "logic") if c.get(k) is not None})
+    # the criteria only: a `view` named explicitly would be checked for its display columns (spec.validate), and the
+    # Agent returns its own columns anyway
+    out = {k: c[k] for k in ("filters", "sort", "rank", "logic") if c.get(k) is not None}
     try:
         return scan_spec.validate(out)
     except scan_spec.SpecError as e:
@@ -211,7 +214,7 @@ def _leaf_line(f: dict) -> str:
         return f"{_label(str(f.get('key')))} (a condition the Agent can't put in words)"
 
 
-def _order_lines(spec: dict) -> list:
+def _order_lines(spec: dict, asked_order: bool = True) -> list:
     from api.services.uct_agent.scan import spec as scan_spec
     rank = spec.get("rank")
     if isinstance(rank, dict) and rank.get("criteria"):
@@ -227,7 +230,7 @@ def _order_lines(spec: dict) -> list:
     sort = spec.get("sort")
     if not isinstance(sort, dict):
         return []
-    if sort == scan_spec.DEFAULT_SORT:
+    if not asked_order and sort == scan_spec.DEFAULT_SORT:
         return [scan_spec.DEFAULT_ORDER_NOTE.rstrip(".")]
     words, level, depth = [], sort, 0
     while isinstance(level, dict) and depth < 8:
@@ -236,7 +239,7 @@ def _order_lines(spec: dict) -> list:
     return ["Ordered by " + "; then by ".join(words)]
 
 
-def explain_lines(spec: dict) -> list:
+def explain_lines(spec: dict, asked_order: bool = False) -> list:
     """[{depth, text}]: the criteria of a VALIDATED spec in the screener's words, then its order. Pure: no SQL."""
     from api.services.screener import grammar
     out = [{"depth": 0, "text": _leaf_line(f)} for f in spec.get("filters") or []]
@@ -247,12 +250,12 @@ def explain_lines(spec: dict) -> list:
             out.append({"depth": 0, "text": "A group of conditions the Agent can't put in words"})
     if not out:
         out.append({"depth": 0, "text": "No conditions: every stock in the Screener"})
-    return out + [{"depth": 0, "text": t} for t in _order_lines(spec)]
+    return out + [{"depth": 0, "text": t} for t in _order_lines(spec, asked_order)]
 
 
 def _explain(inputs: dict, a: dict, ctx: dict) -> Result:
     spec, origin = _base_spec(inputs, a, ctx)
-    lines = explain_lines(spec)
+    lines = explain_lines(spec, origin.get("asked_order", False))
     rows = [{"line": x["text"], "depth": int(x.get("depth") or 0)} for x in lines]
     t = Table(type="table", columns=[{"key": "line", "type": "text"}, {"key": "depth", "type": "count"}], rows=rows,
               sources=frozenset({NAMES_SOURCE}), meta={"screen": origin})
