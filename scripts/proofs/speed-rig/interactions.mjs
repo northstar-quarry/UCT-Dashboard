@@ -749,9 +749,14 @@ export async function runActs(ctx) {
       acts.push({ i: ai++, kind, sub: label, from: 0, expect: ctx.chartCount, ...extra, ...(o || { frames: [] }) })
       flush()
     }
+    // --reopen-settle=gc (2026-11-29, the 812 ms CommitNavigation of a repeat document): on about:blank, wait and force a
+    // full GC before the next /charts, so the previous /charts document's teardown is paid THERE: a commit that is then
+    // fast was the old document's teardown (a new tab's renderer would not pay it), one that stays slow is the new one's
+    const SETTLE = arg('reopen-settle', '')
     const openCharts = async () => {
       await c.send('Page.navigate', { url: 'about:blank' })
       await sleep(800)
+      if (SETTLE === 'gc') { await sleep(5000); try { await c.send('HeapProfiler.collectGarbage') } catch { /* none */ } await sleep(1000) }
       await c.send('Page.navigate', { url: `${ctx.base}/charts` })
       await sleep(1500)
     }
@@ -760,7 +765,7 @@ export async function runActs(ctx) {
     // --reopen-trace=1: a Chromium trace of the FIRST repeat document's boot (tasks, network, V8 samples, marks), beside the
     // record as <out>.actreopen1.trace.json: what a repeat open does before DOMContentLoaded
     const BOOT_CATS = ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'toplevel', 'v8.execute', 'blink.user_timing',
-      'loading', 'disabled-by-default-v8.cpu_profiler', 'scheduler']
+      'loading', 'disabled-by-default-v8.cpu_profiler', 'scheduler', 'v8', 'v8.gc', 'disabled-by-default-v8.gc', 'navigation', 'blink.lifecycle']
     for (let r = 0; r < n; r++) {
       await sleep(Number(arg('reopen-gap-ms', '4000')))   // the copies the first document wrote (debounced, at idle) are in
       const traced = r === 0 && arg('reopen-trace', '') === '1'
