@@ -606,6 +606,12 @@ def _rule_keeps(tf, a0, a1):
 def _case(root, seed, tf, monkeypatch):
     from datetime import date
     rng = random.Random(seed)
+    clock = [1795400000000]                              # a deterministic write clock: the fixture is byte-stable
+
+    def now_ms():
+        clock[0] += 1000
+        return clock[0]
+    monkeypatch.setattr(bs, "_now_ms", now_ms)
     monkeypatch.setattr(bs, "_DB_PATH", str(root / f"c{seed}_{tf}.db"))
     bs.bump_db_epoch()
     bs.reset_meta_state_for_tests()
