@@ -19462,6 +19462,41 @@
     "FND",
     "PK"
    ]
+  },
+  {
+   "id": "cloud/46301485661-1/ACT-open-m1",
+   "at": "2026-11-29T19:38:22+00:00",
+   "source": "cloud",
+   "tickers": [
+    "DOLE",
+    "WEAV",
+    "FNLC",
+    "TWFG",
+    "ULTA",
+    "TGLS",
+    "CD",
+    "GLXY",
+    "EDN",
+    "ALKS",
+    "HZO",
+    "SFNC",
+    "RAL"
+   ],
+   "reused": [
+    "DOLE",
+    "WEAV",
+    "FNLC",
+    "TWFG",
+    "ULTA",
+    "TGLS",
+    "CD",
+    "GLXY",
+    "EDN",
+    "ALKS",
+    "HZO",
+    "SFNC",
+    "RAL"
+   ]
   }
  ]
 }
