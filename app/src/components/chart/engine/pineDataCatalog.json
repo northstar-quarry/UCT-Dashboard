@@ -229,6 +229,16 @@
           "store": "market_tide",
           "formulaOnly": true,
           "disclosure": "UCT's market tide: the whole market's options flow premium of one session, computed and stored after that session's close, known from the next session"
+        },
+        "UCT_ATM_STRADDLE_PCT": {
+          "code": "SP",
+          "unit": "percent",
+          "periods": {
+            "D": "straddle_pct"
+          },
+          "store": "options_straddle",
+          "formulaOnly": true,
+          "disclosure": "UCT's own options log: the front at-the-money straddle as a percent of the stock's price, recorded at each session's close, from the day UCT's logging began"
         }
       },
       "fieldsRefused": {

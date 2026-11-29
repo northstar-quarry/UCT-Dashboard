@@ -88,3 +88,15 @@ def test_a_tide_session_is_known_from_when_it_was_stored_never_its_own_session()
     assert r["state"] == "ok" and [(p["periodEnd"], p["knownFrom"], p["v"]) for p in r["points"]] == [
         ("2026-01-08", "2026-01-09", 1.5e9)]
     assert pf.tide_field({"id": "X", "period": "D", "series": "net_premium", "unit": "usd"}, None)["state"] == "none"
+
+
+# ── ⭐⭐ E106 Unit 3c: the front ATM straddle as a percent of price ────────────────────────────────────────────
+
+def test_the_straddle_is_placed_like_the_iv_and_a_session_without_one_is_a_gap():
+    doc = {"points": [{"date": "2026-01-08", "straddle_pct": 4.2}, {"date": "2026-01-06", "straddle_pct": 3.9}],
+           "sessions_without_straddle": ["2026-01-07"]}
+    r = pf.straddle_field({"id": "X", "period": "D", "series": "straddle_pct", "unit": "percent"}, doc)
+    assert r["state"] == "ok" and [(p["periodEnd"], p["v"]) for p in r["points"]] == [
+        ("2026-01-06", 3.9), ("2026-01-07", None), ("2026-01-08", 4.2)]
+    none = pf.straddle_field({"id": "X", "period": "D", "series": "straddle_pct", "unit": "percent"}, None)
+    assert none["state"] == "none" and "straddle" in none["why"]

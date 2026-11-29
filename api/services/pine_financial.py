@@ -332,6 +332,25 @@ def tide_field(block: dict, tide_doc: Optional[dict]) -> dict:
     return {**block, "state": "ok", "points": pts, "knownFrom": first["knownFrom"]}
 
 
+def straddle_field(block: dict, straddle_doc: Optional[dict]) -> dict:
+    """The front ATM straddle (``log_history.straddle_history``) placed exactly like the ATM IV (``options_points_of``:
+    public at its session's close, a session with no straddle a gap, stale after ``_IV_STALE_DAYS``)."""
+    pts = [{"date": p.get("date"), "atm_iv": p.get("straddle_pct")} for p in (straddle_doc or {}).get("points") or []]
+    pts += [{"date": d, "atm_iv": None} for d in (straddle_doc or {}).get("sessions_without_straddle") or []]
+    r = options_field(block, {"points": pts})
+    if r["state"] == "none":
+        r["why"] = "UCT's options log holds no straddle for this symbol yet"
+    return r
+
+
+def _read_straddle(sym: str) -> Optional[dict]:
+    """The options log's front straddle history for ``sym`` (``options_analytics.log_history``)."""
+    from api.services.options_analytics import log_history
+    from api.services.research import iv_history
+    s = iv_history.normalize_symbol(sym)
+    return log_history.straddle_history(s) if s else None
+
+
 def _read_tide() -> Optional[dict]:
     """The market tide's stored sessions (all scopes' ``all``), up to the store's cap."""
     from api.services.options_analytics import tide_history
@@ -368,6 +387,10 @@ def build_fields(store: dict, catalog: Optional[dict] = None) -> dict:
         if spec.get("store") == "iv_history":
             # ⭐⭐ E106 Unit 3 -- the options log, not the filings store (``options_points_of``)
             out[key] = options_field(block, store.get("iv"))
+            continue
+        if spec.get("store") == "options_straddle":
+            # ⭐⭐ E106 Unit 3c -- the options log's front ATM straddle, as a percent of the price (``straddle_field``)
+            out[key] = straddle_field(block, store.get("straddle"))
             continue
         if spec.get("store") == "market_tide":
             # ⭐⭐ E106 Unit 3b -- the whole market's options premium per session (``tide_points_of``)
@@ -415,6 +438,11 @@ def refresh(sym: str, now: Optional[float] = None) -> dict:
             except Exception:  # noqa: BLE001 -- the options fields say so by name
                 log.exception("pine_financial options log read failed for %s", sym)
                 store["iv"] = None
+            try:
+                store["straddle"] = _read_straddle(sym)   # ⭐⭐ E106 Unit 3c
+            except Exception:  # noqa: BLE001 -- the straddle field says so by name
+                log.exception("pine_financial straddle read failed for %s", sym)
+                store["straddle"] = None
             try:
                 store["tide"] = _read_tide()              # ⭐⭐ E106 Unit 3b
             except Exception:  # noqa: BLE001 -- the tide fields say so by name
