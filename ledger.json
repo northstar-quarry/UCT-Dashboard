@@ -15872,6 +15872,36 @@
     "BCYC",
     "ACCO"
    ]
+  },
+  {
+   "id": "cloud/46222305534-1/COV-def-dd-arrows",
+   "at": "2026-11-29T03:52:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BLUW",
+    "CPZ",
+    "RML",
+    "BDAI",
+    "MGX",
+    "QNTM",
+    "BRLT",
+    "UZX",
+    "ONEW",
+    "THH",
+    "CPIX",
+    "WETO",
+    "WETH"
+   ]
+  },
+  {
+   "id": "cloud/46222305534-1/COV-def-tabs",
+   "at": "2026-11-29T03:52:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "KXIN",
+    "GRI",
+    "OVBC"
+   ]
   }
  ]
 }
