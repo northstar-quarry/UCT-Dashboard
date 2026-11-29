@@ -1,53 +1,53 @@
 {
  "generatedBy": "app/src/agent/qa/capabilityRegression/inventory.test.js (UPDATE_CAPREG=1)",
  "catalog": {
-  "all": 288,
-  "withProductionKinds": 267,
-  "darkGated": 21
+  "all": 299,
+  "withProductionKinds": 271,
+  "darkGated": 28
  },
  "totals": {
-  "capabilities": 288,
-  "withAnyRegressionCase": 237,
+  "capabilities": 299,
+  "withAnyRegressionCase": 248,
   "perProtection": {
    "nl": {
-    "covered": 234,
-    "applicable": 288
+    "covered": 245,
+    "applicable": 299
    },
    "routing": {
-    "covered": 231,
-    "applicable": 288
+    "covered": 242,
+    "applicable": 299
    },
    "args": {
-    "covered": 237,
-    "applicable": 288
+    "covered": 248,
+    "applicable": 299
    },
    "execution": {
-    "covered": 234,
-    "applicable": 288
+    "covered": 245,
+    "applicable": 299
    },
    "receipt": {
-    "covered": 204,
-    "applicable": 288
+    "covered": 214,
+    "applicable": 299
    },
    "refusal": {
     "covered": 35,
-    "applicable": 288
+    "applicable": 299
    },
    "permission": {
-    "covered": 280,
-    "applicable": 288
+    "covered": 291,
+    "applicable": 299
    },
    "undo": {
-    "covered": 84,
-    "applicable": 143
+    "covered": 86,
+    "applicable": 146
    },
    "multiStep": {
     "covered": 43,
-    "applicable": 288
+    "applicable": 299
    },
    "phrasings": {
-    "covered": 230,
-    "applicable": 288
+    "covered": 238,
+    "applicable": 299
    }
   }
  },
@@ -10697,6 +10697,60 @@
     "phrasings": []
    }
   },
+  "stock.edgarChanges": {
+   "domain": "stock",
+   "group": "stockResearch",
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": false,
+    "phrasings": true
+   },
+   "phrasings": 4,
+   "evidence": {
+    "nl": [
+     "stock.edgarChanges: \"what changed in NVDA's 10-K\"",
+     "stock.edgarChanges: \"NVDA 10-K changes\"",
+     "stock.edgarChanges: \"what changed in NVDA's annual report\"",
+     "stock.edgarChanges: \"compare NVDA's last two 10-Ks\""
+    ],
+    "routing": [
+     "stock.edgarChanges: \"what changed in NVDA's 10-K\"",
+     "stock.edgarChanges: \"NVDA 10-K changes\"",
+     "stock.edgarChanges: \"what changed in NVDA's annual report\"",
+     "stock.edgarChanges: \"compare NVDA's last two 10-Ks\""
+    ],
+    "args": [
+     "corpus stock.edgarChanges"
+    ],
+    "execution": [
+     "stock.edgarChanges (c)"
+    ],
+    "receipt": [
+     "stock.edgarChanges (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
   "stock.edgarFeed": {
    "domain": "stock",
    "group": "stockResearch",
@@ -10743,6 +10797,60 @@
     ],
     "receipt": [
      "stock.edgarFeed (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "stock.edgarSearch": {
+   "domain": "stock",
+   "group": "stockResearch",
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": false,
+    "phrasings": true
+   },
+   "phrasings": 4,
+   "evidence": {
+    "nl": [
+     "stock.edgarSearch: \"search NVDA filings for tariffs\"",
+     "stock.edgarSearch: \"search NVDA's 10-K for tariffs\"",
+     "stock.edgarSearch: \"NVDA filings that mention tariffs\"",
+     "stock.edgarSearch: \"mentions of tariffs in NVDA filings\""
+    ],
+    "routing": [
+     "stock.edgarSearch: \"search NVDA filings for tariffs\"",
+     "stock.edgarSearch: \"search NVDA's 10-K for tariffs\"",
+     "stock.edgarSearch: \"NVDA filings that mention tariffs\"",
+     "stock.edgarSearch: \"mentions of tariffs in NVDA filings\""
+    ],
+    "args": [
+     "corpus stock.edgarSearch"
+    ],
+    "execution": [
+     "stock.edgarSearch (c)"
+    ],
+    "receipt": [
+     "stock.edgarSearch (c)"
     ],
     "refusal": [],
     "permission": [],
@@ -11175,6 +11283,114 @@
     ],
     "receipt": [
      "stock.fomcWatch (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "stock.ftdMarket": {
+   "domain": "stock",
+   "group": "marketTables",
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": false,
+    "phrasings": true
+   },
+   "phrasings": 4,
+   "evidence": {
+    "nl": [
+     "stock.ftdMarket: \"biggest FTDs\"",
+     "stock.ftdMarket: \"which stocks have the largest FTD balances\"",
+     "stock.ftdMarket: \"top FTDs across the market\"",
+     "stock.ftdMarket: \"largest FTD balances in the market\""
+    ],
+    "routing": [
+     "stock.ftdMarket: \"biggest FTDs\"",
+     "stock.ftdMarket: \"which stocks have the largest FTD balances\"",
+     "stock.ftdMarket: \"top FTDs across the market\"",
+     "stock.ftdMarket: \"largest FTD balances in the market\""
+    ],
+    "args": [
+     "corpus stock.ftdMarket"
+    ],
+    "execution": [
+     "stock.ftdMarket (c)"
+    ],
+    "receipt": [
+     "stock.ftdMarket (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "stock.fundamentalsHistory": {
+   "domain": "stock",
+   "group": "stockResearch",
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": false,
+    "phrasings": true
+   },
+   "phrasings": 4,
+   "evidence": {
+    "nl": [
+     "stock.fundamentalsHistory: \"NVDA revenue history\"",
+     "stock.fundamentalsHistory: \"NVDA margins over time\"",
+     "stock.fundamentalsHistory: \"eps history for NVDA\"",
+     "stock.fundamentalsHistory: \"history of NVDA revenue\""
+    ],
+    "routing": [
+     "stock.fundamentalsHistory: \"NVDA revenue history\"",
+     "stock.fundamentalsHistory: \"NVDA margins over time\"",
+     "stock.fundamentalsHistory: \"eps history for NVDA\"",
+     "stock.fundamentalsHistory: \"history of NVDA revenue\""
+    ],
+    "args": [
+     "corpus stock.fundamentalsHistory"
+    ],
+    "execution": [
+     "stock.fundamentalsHistory (c)"
+    ],
+    "receipt": [
+     "stock.fundamentalsHistory (c)"
     ],
     "refusal": [],
     "permission": [],
@@ -11939,6 +12155,60 @@
     "phrasings": []
    }
   },
+  "stock.oiChangeMarket": {
+   "domain": "stock",
+   "group": "marketTables",
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": false,
+    "phrasings": true
+   },
+   "phrasings": 4,
+   "evidence": {
+    "nl": [
+     "stock.oiChangeMarket: \"biggest OI increases\"",
+     "stock.oiChangeMarket: \"largest OI increases across the market\"",
+     "stock.oiChangeMarket: \"top OI jumps today\"",
+     "stock.oiChangeMarket: \"biggest OI builds across the market\""
+    ],
+    "routing": [
+     "stock.oiChangeMarket: \"biggest OI increases\"",
+     "stock.oiChangeMarket: \"largest OI increases across the market\"",
+     "stock.oiChangeMarket: \"top OI jumps today\"",
+     "stock.oiChangeMarket: \"biggest OI builds across the market\""
+    ],
+    "args": [
+     "corpus stock.oiChangeMarket"
+    ],
+    "execution": [
+     "stock.oiChangeMarket (c)"
+    ],
+    "receipt": [
+     "stock.oiChangeMarket (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
   "stock.oilReport": {
    "domain": "stock",
    "group": "marketMacro",
@@ -12039,6 +12309,60 @@
     ],
     "receipt": [
      "stock.optionsPositioning (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "stock.optionsVolatility": {
+   "domain": "stock",
+   "group": "marketBoards",
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": false,
+    "phrasings": true
+   },
+   "phrasings": 4,
+   "evidence": {
+    "nl": [
+     "stock.optionsVolatility: \"NVDA vol surface\"",
+     "stock.optionsVolatility: \"volatility surface for NVDA\"",
+     "stock.optionsVolatility: \"NVDA options skew\"",
+     "stock.optionsVolatility: \"variance risk premium for NVDA\""
+    ],
+    "routing": [
+     "stock.optionsVolatility: \"NVDA vol surface\"",
+     "stock.optionsVolatility: \"volatility surface for NVDA\"",
+     "stock.optionsVolatility: \"NVDA options skew\"",
+     "stock.optionsVolatility: \"variance risk premium for NVDA\""
+    ],
+    "args": [
+     "corpus stock.optionsVolatility"
+    ],
+    "execution": [
+     "stock.optionsVolatility (c)"
+    ],
+    "receipt": [
+     "stock.optionsVolatility (c)"
     ],
     "refusal": [],
     "permission": [],
@@ -12370,6 +12694,60 @@
     ],
     "receipt": [
      "stock.realCurve (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "stock.relatedPeers": {
+   "domain": "stock",
+   "group": "marketTables",
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": false,
+    "phrasings": true
+   },
+   "phrasings": 4,
+   "evidence": {
+    "nl": [
+     "stock.relatedPeers: \"related companies for NVDA\"",
+     "stock.relatedPeers: \"NVDA's peers\"",
+     "stock.relatedPeers: \"who are the peers of NVDA\"",
+     "stock.relatedPeers: \"companies similar to NVDA\""
+    ],
+    "routing": [
+     "stock.relatedPeers: \"related companies for NVDA\"",
+     "stock.relatedPeers: \"NVDA's peers\"",
+     "stock.relatedPeers: \"who are the peers of NVDA\"",
+     "stock.relatedPeers: \"companies similar to NVDA\""
+    ],
+    "args": [
+     "corpus stock.relatedPeers"
+    ],
+    "execution": [
+     "stock.relatedPeers (c)"
+    ],
+    "receipt": [
+     "stock.relatedPeers (c)"
     ],
     "refusal": [],
     "permission": [],
@@ -13600,6 +13978,212 @@
     "refusal": [],
     "permission": [],
     "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "terminal.board": {
+   "domain": "terminal",
+   "group": "workspace",
+   "target": "terminalBoard",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "terminal"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": false,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": false,
+    "phrasings": false
+   },
+   "phrasings": 2,
+   "evidence": {
+    "nl": [
+     "terminal.board: \"what is on my board?\"",
+     "terminal.board: \"what's on the terminal board right now\""
+    ],
+    "routing": [
+     "terminal.board: \"what is on my board?\"",
+     "terminal.board: \"what's on the terminal board right now\""
+    ],
+    "args": [
+     "corpus terminal.board"
+    ],
+    "execution": [
+     "terminal.board (c)"
+    ],
+    "receipt": [],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "terminal.buildBoard": {
+   "domain": "terminal",
+   "group": "workspace",
+   "target": "terminalBoard",
+   "risk": "confirm",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "terminal"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": false,
+    "multiStep": false,
+    "phrasings": false
+   },
+   "phrasings": 2,
+   "evidence": {
+    "nl": [
+     "terminal.buildBoard: \"make it a 6-panel board with the NVDA chart, GEX and DP\"",
+     "terminal.buildBoard: \"build me a six panel board: NVDA chart, gamma exposure and dark pool\""
+    ],
+    "routing": [
+     "terminal.buildBoard: \"make it a 6-panel board with the NVDA chart, GEX and DP\"",
+     "terminal.buildBoard: \"build me a six panel board: NVDA chart, gamma exposure and dark pool\""
+    ],
+    "args": [
+     "corpus terminal.buildBoard"
+    ],
+    "execution": [
+     "terminal.buildBoard (c)"
+    ],
+    "receipt": [
+     "terminal.buildBoard (c)"
+    ],
+    "refusal": [],
+    "permission": [
+     "terminal.buildBoard: waits for Apply"
+    ],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "terminal.runCommand": {
+   "domain": "terminal",
+   "group": "workspace",
+   "target": "terminalBoard",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "terminal"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": true,
+    "multiStep": false,
+    "phrasings": true
+   },
+   "phrasings": 3,
+   "evidence": {
+    "nl": [
+     "terminal.runCommand: \"put NVDA GEX in panel 2\"",
+     "terminal.runCommand: \"open NVDA GEX in panel 2\"",
+     "terminal.runCommand: \"show the NVDA gamma exposure in panel 2\""
+    ],
+    "routing": [
+     "terminal.runCommand: \"put NVDA GEX in panel 2\"",
+     "terminal.runCommand: \"open NVDA GEX in panel 2\"",
+     "terminal.runCommand: \"show the NVDA gamma exposure in panel 2\""
+    ],
+    "args": [
+     "corpus terminal.runCommand"
+    ],
+    "execution": [
+     "terminal.runCommand (c)"
+    ],
+    "receipt": [
+     "terminal.runCommand (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [
+     "terminal.runCommand: undo restores"
+    ],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "terminal.setPanelView": {
+   "domain": "terminal",
+   "group": "workspace",
+   "target": "terminalBoard",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "terminal"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": true,
+    "multiStep": false,
+    "phrasings": false
+   },
+   "phrasings": 2,
+   "evidence": {
+    "nl": [
+     "terminal.setPanelView: \"sort panel 4 by time\"",
+     "terminal.setPanelView: \"in panel 4 sort by the time column\""
+    ],
+    "routing": [
+     "terminal.setPanelView: \"sort panel 4 by time\"",
+     "terminal.setPanelView: \"in panel 4 sort by the time column\""
+    ],
+    "args": [
+     "corpus terminal.setPanelView"
+    ],
+    "execution": [
+     "terminal.setPanelView (c)"
+    ],
+    "receipt": [
+     "terminal.setPanelView (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [
+     "terminal.setPanelView: undo restores"
+    ],
     "multiStep": [],
     "phrasings": []
    }

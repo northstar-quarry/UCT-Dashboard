@@ -65,6 +65,7 @@ the SINK sends things. ⛔ With `DISCORD_OPS_WEBHOOK_URL` unset or blank, which 
 how it ships, that call returns exactly what the literal read returned, so every
 page lands where it landed before, byte for byte.
 """
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import os
 import time
 import json as _json
@@ -269,7 +270,7 @@ def _page_discord(alert_key, message):
             pass
 
     try:
-        threading.Thread(target=_post, daemon=True, name="chart-health-discord").start()
+        threading.Thread(target=_cpu_pin.bg(_post), daemon=True, name="chart-health-discord").start()
     except Exception:
         pass
 
@@ -308,7 +309,7 @@ def _email_second_transport(alert_key, message, recipients):
             pass
 
     try:
-        threading.Thread(target=_send, daemon=True, name="chart-health-ops-email").start()
+        threading.Thread(target=_cpu_pin.bg(_send), daemon=True, name="chart-health-ops-email").start()
     except Exception:
         pass
 

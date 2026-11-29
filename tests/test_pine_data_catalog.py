@@ -50,9 +50,9 @@ def test_esc03_reaches_exactly_the_three_families_on_derived_analytics():
     (test_today_by_name holds every family's decision by name, so a widened flip goes red there)."""
     c = _cat()
     assert {f for f, s in c["families"].items() if (s["vendor"], s["dataClass"]) == ("massive", "derived_analytics")}         == {"uct_breadth", "uct_rs_rating", "uct_rs_line"}
-    # the catalogue's own O2 rule is untouched: a value never leaves the member's chart (alerts, exports, shares,
-    # model prompts are their own rows)
-    assert c["rules"]["valuesLeaveProduct"] is False
+    # ⚰️ O2 (a value never leaves the member's chart) was LIFTED by the owner, 2026-11-28 (register: AI USE AND VALUES
+    # LEAVING THE CHART): a data value may reach a model prompt, an alert message, an export or a share
+    assert c["rules"]["valuesLeaveProduct"] is True   # owner answer 2026-11-28: O2 lifted
 
 
 def test_every_generated_licence_block_equals_the_live_table():
@@ -207,4 +207,4 @@ def test_every_pine_name_has_one_family():
 
 
 def test_values_never_leave_the_product_by_default():
-    assert _cat()["rules"]["valuesLeaveProduct"] is False
+    assert _cat()["rules"]["valuesLeaveProduct"] is True   # owner answer 2026-11-28: O2 lifted

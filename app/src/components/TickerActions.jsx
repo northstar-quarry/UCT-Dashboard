@@ -18,6 +18,7 @@ import { targetsFor } from '../pages/journal-2-0/lib/captureTargets'
 import { loadJournalCapture, peekJournalCapture } from './journalCaptureLoader'
 import { captureEnabled } from '../widgets/captureRelease'
 import styles from './TickerActions.module.css'
+import { writeListIntoCaches, addItemInCaches } from '../lib/watchlistCache'
 
 // ─── Wave R (R-2e): "Send chart to note" ─────────────────────────────────────
 //
@@ -199,12 +200,14 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
   const goToCompare = (comparator) => { navigate(`/research/${sym}/compare/${comparator.toUpperCase()}`); onClose() }
 
   async function handleAddToList(listId) {
-    await fetch(`/api/watchlists/${listId}/items`, {
+    const r = await fetch(`/api/watchlists/${listId}/items`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
       body: JSON.stringify({ sym, notes: '' }),
     })
+    // (2026-11-28) the added row in every cached read at once, from the server's answer (lib/watchlistCache)
+    try { if (r && r.ok) { const item = await r.clone().json(); if (item && item.id) addItemInCaches(listId, item) } } catch { /* the revalidation reads it */ }
     if (effMutate) effMutate()
     setShowAddList(false)
     onClose()
@@ -225,6 +228,7 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
       })
       if (!r.ok) throw new Error('create failed')
       const created = await r.json()
+      if (created?.id) writeListIntoCaches(created)
       await handleAddToList(created.id)
       setNewListName('')
     } catch { /* leave the picker open so the user can retry */ } finally {

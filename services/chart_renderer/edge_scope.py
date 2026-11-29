@@ -11,15 +11,19 @@ lived credential sprayed at every host is still a credential sprayed at every
 host. So the token is attached per-request, and only when this function says so.
 
 THE RULE: same scheme, same host, same port as the page being rendered, AND a
-path under `/api/bars/` — exactly the Worker Route's scope (`/api/bars/*`) and no
-wider.
+path under `/api/bars/` or `/api/bars-history/` — exactly two Worker Routes'
+scope (`/api/bars/*`, `/api/bars-history/*`) and no wider.
+
+⭐ `/api/bars-history/` (2026-11-29). That route now runs the Worker
+(edge/bars-edge-router/bars_history.js), which lets ONLY an entitled request meet
+the zone's shared cache: before it, a cache HIT was served to anyone, the signed-out
+render page included. A render that reads deep history therefore needs the
+capability there, or every such read becomes the origin's 401 (it was a HIT before).
+Both prefixes keep their trailing slash: `/api/bars-today-pack` and
+`/api/bars-historyX` are not routes and get nothing.
 
 ⭐ NOTE WHAT THIS DELIBERATELY EXCLUDES, each one asserted in
 `tests/test_chart_edge_render_scope.py`:
-  * `/api/bars-history/...` — a different path family with its own cached, shared
-    edge behaviour that this phase must not touch. `"/api/bars-history/"` does
-    NOT start with `"/api/bars/"`, which is the whole reason the prefix is
-    written with its trailing slash.
   * `/api/auth/me`, `/api/bars-today-pack`, `/api/barspack/*` and every other UCT
     path — none of them are behind the Worker, so a token there is pure leak.
   * any other host, http, or a different port.
@@ -32,8 +36,10 @@ from urllib.parse import urlparse
 #: `edge/bars-edge-router/worker.js`; a rail pins the two together.
 EDGE_TOKEN_HEADER = "X-Chart-Edge-Token"
 
-#: Trailing slash is load-bearing — see the module docstring.
+#: Trailing slashes are load-bearing — see the module docstring.
 _BARS_PREFIX = "/api/bars/"
+_BARS_HISTORY_PREFIX = "/api/bars-history/"
+_TOKEN_PREFIXES = (_BARS_PREFIX, _BARS_HISTORY_PREFIX)
 
 
 def edge_token_targets(request_url: str, page_url: str) -> bool:
@@ -60,7 +66,7 @@ def edge_token_targets(request_url: str, page_url: str) -> bool:
     if (r.port or 443) != (p.port or 443):
         return False
 
-    return (r.path or "/").startswith(_BARS_PREFIX)
+    return (r.path or "/").startswith(_TOKEN_PREFIXES)
 
 
 # ── calls the rendered page makes that only a signed-in member can use ────────

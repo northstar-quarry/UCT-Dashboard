@@ -50,7 +50,8 @@ import { validateUserDefinitions } from '../../engine/nativeRegistry'
 import { NEW_LINE_FLAG } from '../../engine/lineIdentity'
 import { MARKER_SIZE_RANGE } from '../../engine/defSchema'
 import { reconcileParams, ATTACHED } from '../paramEdit'
-import { symTickersOf, storeTickerOf } from '../../engine/otherSymbols'
+import { symTickersOf, storeTickerOf, FORMULA_DATA_READS_META } from '../../engine/otherSymbols'
+import { FORMULA_DATA_READS } from '../../engine/ast/parse.js'
 import { calcTimeframeCapability } from '../../engine/calcTimeframeCapability'
 import { frameRelation } from '../../engine/instanceTimeframe'
 import CROSS from './crossContext.json'
@@ -136,6 +137,21 @@ export function gateTree(tree, scope, key, gateCtx = null) {
       throw err('tree:unsupported-node', `${key}: a "${n.type}" node cannot be authored by conversation yet.`, { output: key })
     }
     // ⭐ PHASE 5 — THE SCOPE WRAPPERS' BOUNDS (the server's `_check_scopes`, same file).
+    if (n.type === 'sym' && Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, String(n.value))) {
+      // ⭐⭐ E106 — A DATA READ of the formula data vocabulary (`ast/formulaDataReads.json`): its value (`close`), on a
+      // chart timeframe it is served on; the host evaluator places it point in time (`otherSymbols.js::formulaDataReadsOf`)
+      const data = FORMULA_DATA_READS[String(n.value)]
+      const child = Array.isArray(n.args) ? n.args[0] : null
+      if (!child || child.type !== 'series' || child.name !== 'close' || n.args.length !== 1) {
+        throw err('tree:data-read', `${key}: ${data.words} is read as its value (close), nothing else.`, { output: key })
+      }
+      const tfCode = dataReadTimeframe(gateCtx && gateCtx.tf)
+      if (!tfCode || !data.charts.includes(tfCode)) {
+        throw err('tree:data-read', `${key}: ${data.words} is served on a ${data.charts.map(chartWord).join(', ')} chart`
+          + `${tfCode ? `, not this ${chartWord(tfCode)} one` : (gateCtx && gateCtx.tf ? ', not one below a day' : ', and this chart is not said')}.`, { output: key })
+      }
+      continue
+    }
     if (n.type === 'sym') {
       const t = typeof n.value === 'string' ? n.value : ''
       if (!CROSS_CONTEXT.tickerRe.test(t)) {
@@ -1135,6 +1151,29 @@ const OPS = {
 /** The ops this engine implements — a rail holds it equal to the schema's `OP_NAMES`. */
 export const HANDLED_OPS = Object.freeze(Object.keys(OPS))
 
+/** ⭐⭐ E106 — the chart timeframe code a data read is served on (`D` / `W` / `M`), or null below a day / unsaid. */
+function dataReadTimeframe(tf) {
+  const s = String(tf == null ? '' : tf).trim().toUpperCase()
+  if (s === 'D' || s === '1D') return 'D'
+  if (s === 'W' || s === '1W') return 'W'
+  if (s === 'M' || s === '1M') return 'M'
+  return null
+}
+const chartWord = (c) => ({ D: 'daily', W: 'weekly', M: 'monthly' }[c] || c)
+/** ⭐⭐ E106 — THE VOUCH: the definition carries exactly the data reads its own trees hold (recomputed on every patch,
+ *  so a removed read takes its record with it). The host bind reads only these (`otherSymbols.js::formulaDataReadsOf`). */
+export function stampFormulaDataReads(def) {
+  if (!def || typeof def !== 'object') return def
+  const reads = [...new Set(symTickersOf(def).filter((t) => Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, t)))].sort()
+  // ⛔ a document with no data read is left EXACTLY as it was (byte-identical: no `meta` created, nothing rewritten)
+  const had = !!(def.meta && Object.prototype.hasOwnProperty.call(def.meta, FORMULA_DATA_READS_META))
+  if (!reads.length && !had) return def
+  def.meta = { ...(def.meta || {}) }
+  if (reads.length) def.meta[FORMULA_DATA_READS_META] = reads
+  else delete def.meta[FORMULA_DATA_READS_META]
+  return def
+}
+
 // ─── the whole-result checks ─────────────────────────────────────────────────
 
 const guardOf = (v) => (v && (v.guard || (v.gate && v.gate.guard) || v.status)) || 'refused'
@@ -1200,7 +1239,10 @@ function finalChecks(st, input, gateCtx) {
   // ⭐ PHASE 5 — THE FAN-OUT BOUND, over the whole RESULT: at most N other symbols
   // (counted as the store loads them). An imported definition already over it is
   // left alone; a patch that ADDS one more is refused.
-  const named = new Set(symTickersOf(def).map(storeTickerOf))
+  // ⭐⭐ E106 — a data read is no other symbol: it is stamped on the definition, never counted against the bound
+  stampFormulaDataReads(def)
+  const named = new Set(symTickersOf(def).filter((t) => !Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, t))
+    .map(storeTickerOf))
   if (named.size > CROSS_CONTEXT.maxOtherSymbols) {
     const had = new Set((input ? symTickersOf(input) : []).map(storeTickerOf))
     if ([...named].some((t) => !had.has(t))) {
@@ -1359,6 +1401,31 @@ function runOps(input, ops, ctx) {
  *  `mom(close, 10)` → `momentum#1` — and a formula function is stored as the tree it
  *  IS (`close - close[10]`), where that path names nothing (measured 10-09, production
  *  real model: a correct four-state momentum turn was refused `assumption:unknown-slot`). */
+/** ⭐⭐ E106 (G5 / H10) — WHAT A DATA READ ASSUMES ABOUT TIME, SAID BY THE ENGINE. Each formula data read this patch
+ *  authored (`FORMULA_DATA_READS`) is stated once, in its vocabulary words, with the rule that keeps it honest: every
+ *  value is used from the day it was public, never on an earlier bar. One note per read and output, so a member sees
+ *  what their indicator knows and when, and an edit that does not touch a read says nothing new about it. */
+function dataReadAssumptions(trees) {
+  const out = []
+  for (const [key, tree] of trees) {
+    const seen = new Set()
+    const walk = (n) => {
+      if (!n || typeof n !== 'object') return
+      if (Array.isArray(n)) { n.forEach(walk); return }
+      if (n.type === 'sym' && typeof n.value === 'string' && Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, n.value)) {
+        seen.add(n.value)
+      }
+      for (const v of Object.values(n)) if (v && typeof v === 'object') walk(v)
+    }
+    walk(tree)
+    for (const t of [...seen].sort()) {
+      out.push({ output: key, source: 'engine',
+        text: `reads ${FORMULA_DATA_READS[t].words}; each value is used from the day it was public, never on an earlier bar` })
+    }
+  }
+  return out
+}
+
 function authoredTrees(ops) {
   const out = new Map()
   for (const op of ops || []) {
@@ -1458,7 +1525,9 @@ export function applyPatch(definition, patch, ctx = {}) {
   }
   let assumptions
   try {
-    assumptions = [...checkAssumptions(patch.assumptions, run.def, authoredTrees(patch.ops)), ...run.st.engineAssumptions]
+    const trees = authoredTrees(patch.ops)
+    assumptions = [...checkAssumptions(patch.assumptions, run.def, trees), ...run.st.engineAssumptions,
+      ...dataReadAssumptions(trees)]
   } catch (e) {
     if (e instanceof AuthoringError) return refused([{ op: null, code: e.code, message: e.message }])
     throw e

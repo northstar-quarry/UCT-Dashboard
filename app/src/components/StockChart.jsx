@@ -1482,7 +1482,7 @@ function drawnBindingsReader(engineRef) {
 // refs they read and nothing else. Rail: StockChart.closureChains.test.jsx.
 function chartDebugHandle({
   chartRef, candleSeriesRef, plotWindowRef, engineRef, priceManualRangeRef, priceManualRef,
-  userLockedViewRef, userViewLockedRef, vertMarginsRef,
+  userLockedViewRef, userViewLockedRef, vertMarginsRef, drawnSeriesRef,
 }) {
   // StockChart's `mainPriceScale`, off the same refs (the price pane's scale, via the candle series)
   const mainPriceScale = () => candleSeriesRef.current?.priceScale?.() ?? chartRef.current?.priceScale('right') ?? null
@@ -1534,6 +1534,10 @@ function chartDebugHandle({
     visibleTimeRange: () => {
       try { return chartRef.current?.timeScale().getVisibleRange() || null } catch { return null }
     },
+    // (2026-11-28, the speed rig's timeframe presses) the series the chart's last pass DREW: its symbol and timeframe,
+    // as that pass's paint log records them (a held frame is not a pass). A thin ticker's bars are not one interval
+    // apart, so the rig grades the press on this identity, never on the gaps between bars.
+    drawnSeries: () => (drawnSeriesRef?.current ? { ...drawnSeriesRef.current } : null),
     // (economic acceptance) the PRIMARY series' own type — never candles on ECON:*
     primarySeriesType: () => {
       try { return candleSeriesRef.current?.seriesType?.() || null } catch { return null }
@@ -6300,6 +6304,7 @@ function StockChartBody({
   const tfSwitchHoldRef = useRef(false)  // render → updateChart: a tf-switch hold is active (keep the old series)
   const liveBarSeriesRef = useRef(null) // `${sym}|${tf}` the held liveBarRef was seeded for (see the updateChart seed)
   const _onScreenSrcRef = useRef(null)   // { sym, tf, ext, bars } — the intraday series last on screen
+  const drawnSeriesRef = useRef(null)    // { sym, tf } — the series the last chart pass drew (the debug handle's drawnSeries)
   const _shownTfRef = useRef(null)       // { sym, tf } — what the chart last painted, ANY timeframe (the empty-switch hold)
   const _switchSrcRef = useRef(null)     // the outgoing tf's series captured at a tf switch (see _switchSourceFor)
   const lastServerCloseRef = useRef(null)  // Last close from CLEAN server bars — poison-proof live-tick baseline
@@ -10927,7 +10932,12 @@ function StockChartBody({
       let lr = null
       try { lr = ts.getVisibleLogicalRange() } catch { return }
       // the view this member shows, for its next switch (chart/paintLog noteMemberView: a first paint holds this many bars)
-      if (lr) noteMemberView(paintMemberRef.current, lr.to - lr.from)
+      // ⛔ (review of #3137, F2) not from a HIDDEN layer: the double buffer's shadow pane paints under the same member, and its
+      // view is not the member's; `shown` reads the BOARD's handle (a slot's parent), so a flip inside a shown board never
+      // drops the member while a hidden kept board still does
+      if (lr && !boardHiddenNow(boardVisibilityRef.current)) {
+        noteMemberView(paintMemberRef.current, lr.to - lr.from, { tf: activeTfRef.current, shown: () => { const v = boardVisibilityRef.current; return !boardHiddenNow(v?.parent ?? v) } })
+      }
       const N = barCountRef.current
       if (!lr || N < 1) return
       const lastIdx = N - 1
@@ -12407,12 +12417,13 @@ function StockChartBody({
         '| mode:', _incr ? 'incremental' : 'full')
       paintSymRef.current = `${sym}_${resolvedTf}`
     }
+    // (returns whether the series now holds `data`: false when there was nothing to apply or setData threw)
     const _applyData = (series, data) => {
-      if (!series || !data) return
+      if (!series || !data) return false
       // Nothing changed since the last paint — don't touch the series (see _noop).
       // A redundant setData here is what wiped the developing bar every tick in
       // extended hours; leaving the series as-is preserves the live-writer bar.
-      if (_noop) return
+      if (_noop) return true
       // A trailing WHITESPACE point means this series has nothing ON the newest
       // bar — Ichimoku's chikou is the real case: it plots each close 26 bars
       // BACK, so its head value sits 26 bars from the right and `update()` with
@@ -12420,9 +12431,9 @@ function StockChartBody({
       // paint. Fall through to setData for those; every other series still takes
       // the incremental path, which is the 30s-full-repaint fix.
       if (_incr && data.length && !isWhitespacePoint(data[data.length - 1])) {
-        try { series.update(data[data.length - 1]); return } catch { /* fall through to full setData */ }
+        try { series.update(data[data.length - 1]); return true } catch { /* fall through to full setData */ }
       }
-      try { series.setData(data) } catch {}
+      try { series.setData(data); return true } catch { return false }
     }
 
     let chart = chartRef.current
@@ -12661,7 +12672,7 @@ function StockChartBody({
         window.__uctChartDebug = window.__uctChartDebug || {}
         const _dbg = chartDebugHandle({
           chartRef, candleSeriesRef, plotWindowRef, engineRef, priceManualRangeRef, priceManualRef,
-          userLockedViewRef, userViewLockedRef, vertMarginsRef,
+          userLockedViewRef, userViewLockedRef, vertMarginsRef, drawnSeriesRef,
         })
         chartDebugHandleRef.current = _dbg
         // ⭐ (2026-11-27, the double-buffered next row) a chart CREATED on a hidden layer (a shadow pane, a board laid
@@ -13082,7 +13093,11 @@ function StockChartBody({
     // as a dep), so we keep plain data here — pulling highlightTimeSet into THIS
     // effect's deps would re-run the whole updateChart (incl. the visible-range /
     // zoom logic) on every focus change and fight the setup focus zoom.
-    _applyData(candleSeriesRef.current, isOhlcType(cs.chartType) ? __heavy.committed._big.ohlcData : __heavy.committed._big.closeData)
+    // (the debug handle's drawnSeries: the identity moves only once the candle series really holds this pass's rows; a
+    // setData that threw leaves the series, and so the identity, as they were)
+    if (_applyData(candleSeriesRef.current, isOhlcType(cs.chartType) ? __heavy.committed._big.ohlcData : __heavy.committed._big.closeData)) {
+      drawnSeriesRef.current = { sym, tf: String(resolvedTf) }
+    }
     // ⭐ THE HEADLINE METRIC. Candles are now on the canvas for this (sym, tf) — the
     // moment a scanning member stops seeing the previous chart and starts seeing this
     // one. Marked HERE rather than at a React state change because `loading === false`

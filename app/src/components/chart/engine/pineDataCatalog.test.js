@@ -120,6 +120,6 @@ describe('pineDataCatalog (S4-0)', () => {
   })
 
   it('values never leave the product by default (owner item O2)', () => {
-    expect(PINE_DATA_CATALOG.rules.valuesLeaveProduct).toBe(false)
+    expect(PINE_DATA_CATALOG.rules.valuesLeaveProduct).toBe(true)   // owner answer 2026-11-28: O2 lifted
   })
 })

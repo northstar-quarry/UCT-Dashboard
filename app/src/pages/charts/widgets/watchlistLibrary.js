@@ -3,6 +3,7 @@
 // and the library rail beside an open list (LibraryRail, owner 11-13). ONE grouping and ONE
 // pick key per row, so the two surfaces can never disagree about what a list is or opens to.
 import useSWR, { mutate as swrMutate } from 'swr'
+import { writeListIntoCaches } from '../../../lib/watchlistCache'
 import { useFlagged } from '../../../hooks/useFlagged'
 import { aliasKey } from '../../watchlist/communityPick'
 import { PREBUILT_DIRECTORY_URL, PICKER_MY_LISTS_URL } from '../../watchlist/prebuiltDirectory'
@@ -110,6 +111,9 @@ export async function createWatchlist(name) {
   const wl = await res.json()
   // A 2xx with no id is still a FAILED create (picking it would scope to `user:undefined`).
   if (!wl?.id) throw new Error('no id')
+  // (2026-11-28) every cached read of the member's lists holds it at once (lib/watchlistCache): the widget scoped to it
+  // finds its rows in the same task, not after the full read's 60 s refresh
+  writeListIntoCaches(wl)
   return wl
 }
 export async function renameWatchlist(id, name) {

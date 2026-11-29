@@ -891,7 +891,10 @@ describe('C49 · 9 — ONE answer for `request.security(syminfo.tickerid, <tf>, 
   const TABLE = {
     5: [LOWER_OFF, LOWER_OFF, LOWER_OFF, LOWER_OFF],
     15: [LOWER_OFF, LOWER_OFF, LOWER_OFF, LOWER_OFF],
-    60: [LOWER_OFF, LOWER_OFF, LOWER_OFF, LOWER_OFF],
+    // ⭐⭐ E105 (2026-11-28): `"60"` is the intraday higher-timeframe read the door places per chart
+    // (`pine.js::chartAgnosticIntradayRead`): above the 5-minute chart it is served (the merge), on the 60-minute chart it
+    // is the chart's own series (Pine's identity), and on the daily and weekly charts it is withheld by name
+    60: ['served', 'served', GATE, GATE],
     D: [GATE, GATE, 'served', GATE],
     W: [GATE, GATE, 'served', GATE],
     M: [GATE, GATE, 'served', GATE],

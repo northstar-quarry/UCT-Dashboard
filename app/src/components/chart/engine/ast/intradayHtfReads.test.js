@@ -86,8 +86,18 @@ describe('⭐ the one decision — whole multiples above a stated intraday chart
     expect(intradayHtfRefusal('60', 'D')).toMatch(/intraday chart/)
     expect(intradayHtfRefusal('60', null)).toMatch(/no stated timeframe/)
   })
-  it('the evaluator refuses each by name, an unstated chart is withheld by name, and formula `tf` shares the decision', () => {
-    expect(() => col(node(TF_MERGE, '60'), BARS, { ...OPTS, tf: '45' })).toThrow(/whole number/)
+  it('the evaluator withholds a Pine read by name, an unstated chart is withheld by name, and formula `tf` refuses', () => {
+    // ⭐⭐ E105 (2026-11-28): Pine's merge / forming read of minutes is placed per chart (the door's chart-agnostic
+    // translation): a chart it cannot sit above draws nothing and names `request:other-timeframe`; its own minutes are
+    // the chart's own series (Pine's identity)
+    expect(col(node(TF_MERGE, '60'), BARS, { ...OPTS, tf: '45' }).every((v) => v === null)).toBe(true)
+    const other = new Map()
+    withheldReadMask(node(TF_MERGE, '60'), BARS, {}, undefined, undefined, { ...OPTS, tf: '45', chartClockSink: other })
+    expect(other.has('request:other-timeframe')).toBe(true)
+    const own = col(node(TF_MERGE, '60'), BARS, { ...OPTS, tf: '60' })
+    // every bar is the chart's own close, the newest withheld by the merge's own newest-bar rule (blank, never a value)
+    expect(own.slice(0, -1)).toEqual(BARS.slice(0, -1).map((b) => b.c))
+    expect(own[own.length - 1]).toBe(null)
     // a chart that states no timeframe (the Builder's chart-free probe) computes nothing: withheld whole, by name
     expect(col(node(TF_MERGE, '60'), BARS, { ...OPTS, tf: undefined }).every((v) => v === null)).toBe(true)
     const named = new Map()

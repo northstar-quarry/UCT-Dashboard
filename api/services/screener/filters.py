@@ -1997,7 +1997,7 @@ def _build_shared_filters(dist):
         entry = {"key": key, "label": f["label"],
                  "category": f["category"], "type": f["type"],
                  "presets": presets, "allow_custom": f["allow_custom"],
-                 "unit": f["unit"]}
+                 "unit": f["unit"], "column": f["column"]}
         # A custom control (e.g. the Type filter's Include/Exclude multi-select)
         # rides beside the standard fields; the rail picks the renderer off it.
         if f.get("control"):
