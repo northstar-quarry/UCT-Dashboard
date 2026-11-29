@@ -31,7 +31,10 @@
     if (w === undefined) {
       const el = cv.closest('[data-widget-id]')
       w = el ? el.getAttribute('data-widget-id') : null
-      if (w && !/^flip-chart/.test(w)) w = null
+      // (2026-11-28) a pass that opens other chart hosts (Multi Chart cells, the ticker popup) sets
+      // window.__paintProbeAllWidgets before this file runs: then every widget's paints are stamped
+      if (w && !/^flip-chart/.test(w) && !window.__paintProbeAllWidgets) w = null
+      if (!w && window.__paintProbeAllWidgets) w = el ? el.getAttribute('data-widget-id') : (cv.closest('[data-testid="chart-modal"]') ? 'popup' : null)
       wOf.set(cv, w)
     }
     return w
