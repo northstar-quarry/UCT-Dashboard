@@ -34,7 +34,7 @@ import { toHeikinAshi } from './indicators'
 import { deriveCustomTf, customSpecOf } from './customTfRows'
 import {
   neighborFramesOn, scanNeighborsFor, subscribeScanNeighbors, scheduleIdle, cancelIdleFor,
-  deriveFrom, hasDerived, identitySig, stableSig, chartTimesFor, nfCount, idleSupported, linkDerivedSource,
+  deriveFrom, deriveRows, hasDerived, identitySig, stableSig, chartTimesFor, nfCount, idleSupported, linkDerivedSource,
   holdRow, releaseRows,
 } from './neighborFrames'
 import { habitualTfs } from './tfHabit'
@@ -80,14 +80,16 @@ export function deriveHvc(filtered, r) {
   return r.hvcOn && filtered?.length > 20 ? deriveFrom(filtered, 'hvc', '', () => computeHVC(filtered)) : EMPTY_HVC
 }
 export function deriveOhlcBase(display, r) {
-  return deriveFrom(display, 'ohlcBase', r.ohlc.sig, () => ohlcBaseOf(display, r.ohlc.sunrise, r.adjustTime, chartTimesFor(display, r.adjustTime)))
+  return deriveRows(display, 'ohlcBase', r.ohlc.sig, r.ohlc.sig, (priors) => ohlcBaseOf(display, r.ohlc.sunrise, r.adjustTime, chartTimesFor(display, r.adjustTime), priors))
 }
 export function deriveClose(display, r) {
-  return deriveFrom(display, 'close', r.close.sig, () => closeDataOf(display, r.close.p, r.adjustTime, chartTimesFor(display, r.adjustTime)))
+  return deriveRows(display, 'close', r.close.sig, r.close.sig, (priors) => closeDataOf(display, r.close.p, r.adjustTime, chartTimesFor(display, r.adjustTime), priors))
 }
 export function deriveVol(sessionApplied, hvcSet, volExtremes, r) {
   const sig = `${r.vol.sig}|hvc${identitySig(hvcSet)}|vx${identitySig(volExtremes)}`
-  return deriveFrom(sessionApplied, 'vol', sig, () => volDataOf(sessionApplied, r.vol.p, hvcSet, volExtremes, r.adjustTime, chartTimesFor(sessionApplied, r.adjustTime)))
+  // (lineage: the recipe without the HVC set's and the extremes' identity, a new object per array; each point's colour is
+  // compared with the one THESE sets give it, chartDerived.volDataOf)
+  return deriveRows(sessionApplied, 'vol', sig, r.vol.sig, (priors) => volDataOf(sessionApplied, r.vol.p, hvcSet, volExtremes, r.adjustTime, chartTimesFor(sessionApplied, r.adjustTime), priors))
 }
 /**
  * The chart's volume recipe (`p`: chartDerived.volDataOf's plain values; `at`: the adjustTime signature).
@@ -114,7 +116,7 @@ export function deriveVolExtremes(filtered, r) {
   return deriveFrom(filtered, 'volExtremes', r.vx.sig, () => volExtremesOf(filtered, r.vx.entryDate, r.vx.exitDate))
 }
 export function deriveVolMa(sessionApplied, r) {
-  return deriveFrom(sessionApplied, 'volMa', r.volMa.sig, () => volMaDataOf(sessionApplied, r.volMa.period, r.adjustTime, chartTimesFor(sessionApplied, r.adjustTime)))
+  return deriveRows(sessionApplied, 'volMa', r.volMa.sig, r.volMa.sig, (priors) => volMaDataOf(sessionApplied, r.volMa.period, r.adjustTime, chartTimesFor(sessionApplied, r.adjustTime), priors))
 }
 
 /**

@@ -1278,11 +1278,21 @@ describe('the interpreter is PURE', () => {
     // the leaf that unpacks it (scanned below).
     const scTree = acorn.parse(fs.readFileSync(path.join(CLOCK_LIB, 'sessionCalendar.js'), 'utf8'),
       { ecmaVersion: 2023, sourceType: 'module' })
-    const SC_WIDENED = ['Date', 'Intl', 'TypeError']
+    // (2026-11-29, F7) its ET wall clock now comes from `etOffset.js` (below), so it no longer names `Intl` itself
+    const SC_WIDENED = ['Date', 'TypeError']
     const scScan = scan(scTree, SC_WIDENED)
     expect(scScan.findings, 'sessionCalendar.js reached something outside pure arithmetic').toEqual([])
-    expect(scScan.imports).toEqual(['./market_calendar.json', './calendarCompact.js'])
+    expect(scScan.imports).toEqual(['./market_calendar.json', './calendarCompact.js', './etOffset.js'])
     expect(scan(scTree).findings).toEqual(SC_WIDENED.map((n) => `free identifier: ${n}`).sort())
+    // …and the ET offset table it reads (F7): `Date` and `Intl` over instants it is HANDED, exactly as the calendar used
+    // them before; a leaf.
+    const eoTree = acorn.parse(fs.readFileSync(path.join(CLOCK_LIB, 'etOffset.js'), 'utf8'),
+      { ecmaVersion: 2023, sourceType: 'module' })
+    const EO_WIDENED = ['Date', 'Intl']
+    const eoScan = scan(eoTree, EO_WIDENED)
+    expect(eoScan.findings, 'etOffset.js reached something outside pure arithmetic').toEqual([])
+    expect(eoScan.imports).toEqual([])
+    expect(scan(eoTree).findings).toEqual(EO_WIDENED.map((n) => `free identifier: ${n}`).sort())
     // …and the one code edge beside the dataset: `calendarCompact.js` rebuilds the
     // dataset's rows from the bundle's compact form (dates as day numbers). It
     // needs `Date` only as `Date.UTC` over dates it is HANDED — measured both

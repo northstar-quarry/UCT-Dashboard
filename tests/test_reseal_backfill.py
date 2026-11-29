@@ -196,7 +196,7 @@ def test_nothing_starts_it_but_the_route():
         t = f.read_text(encoding="utf-8")
         if f.name != "reseal_backfill.py" and re.search(r"reseal_backfill\.(start|run)\(", t):
             callers.append(f.name)
-    assert callers == ["bars_api_main.py"], callers
+    assert sorted(callers) == ["bars_api_main.py", "bars_api_roles.py"], callers   # the route, and its leader hand-off
     src = (root / "bars_api_main.py").read_text(encoding="utf-8")
     i = src.index('@app.post("/internal/reseal-backfill/start")')
     assert "Depends(require_bars_service)" in src[i:i + 300]
@@ -300,9 +300,10 @@ def test_LOW_one_token_per_page(rbenv, monkeypatch):
 
 
 
-def test_1_a_lacking_row_before_its_session_start_is_never_sealed_over(rbenv):
-    """(review of #3256, 1) A stream row stored at 03:55 ET (before the 04:00 session; an overnight write) that the
-    vendor lacks: the seal stops at or before it, never at its session's 04:00."""
+def test_c_a_stored_row_outside_the_session_does_not_block_the_seal(rbenv):
+    """(review of #3256, c; supersedes the 03:55 cap) The stream stores a 03:55 ET bucket on every mega cap (overnight
+    prints the vendor's aggregates never hold, the serve clamp never serves). Only keys INSIDE [04:00, close) count as
+    lacking: the seal covers the sessions; an in-session lacking row still stops it (test_R1_...)."""
     sq, vendor = rbenv
     rows = _two_days(sq, vendor)
     early = _ts(3, 55, day=D2)
@@ -312,9 +313,7 @@ def test_1_a_lacking_row_before_its_session_start_is_never_sealed_over(rbenv):
     vendor["rows"][("SPY", "5")] = [dict(b) for b in rows]  # the vendor holds every session row, not the 03:55 one
     _seal(sq, "SPY", "5", STALE)
     out = rb.run(NOW)
-    assert out["partial"] == 1
-    assert _sealed(sq) <= early                             # the 03:55 bucket (ends 04:00) is not sealed
-    assert _sealed(sq) < float(_ts(4, 0, day=D2))
+    assert out["sealed"] == 1 and _sealed(sq) == END and out["lacking"] == []
 
 
 def test_start_refuses_when_the_settle_is_due_soon(rbenv, monkeypatch):
@@ -323,3 +322,46 @@ def test_start_refuses_when_the_settle_is_due_soon(rbenv, monkeypatch):
     assert rb.settle_due_soon(soon) and "refused" in rb.start(now=soon)
     assert not rb.settle_due_soon(datetime(2026, 11, 11, 19, 0, tzinfo=_ET))
     assert not rb.settle_due_soon(datetime(2026, 11, 14, 20, 10, tzinfo=_ET))   # a Saturday
+
+
+def _anchored_vendor(vendor, rows, step=300):
+    """The vendor as Massive answers an N-minute range: buckets ANCHORED AT `from` (a read from 15:39:39 comes back
+    as 15:39, 15:44, ...): each bar's minutes re-bucketed from the request's start."""
+    def fetch(sym, mult, frm, to):
+        vendor["calls"].append((sym, mult, frm, to))
+        f = int(frm) // 1000 // 60 * 60
+        out = {}
+        for b in rows:
+            if b["t"] < f or b["t"] * 1000 > int(to):
+                continue
+            k = f + (b["t"] - f) // step * step
+            out.setdefault(k, dict(b, t=k))
+        return [out[k] for k in sorted(out)]
+    return fetch
+
+
+def test_the_read_starts_on_the_grid_even_from_an_off_grid_seal(rbenv, monkeypatch):
+    """(2026-11-29, the canary) A seal at 10:01:39 read from there: the vendor's 5m buckets anchored at 10:01 matched
+    no stored key, every stored row read as 'lacking' and every vendor bar was written as a new off-grid row."""
+    sq, vendor = rbenv
+    rows = _two_days(sq, vendor)
+    monkeypatch.setattr(bls, "_fetch", _anchored_vendor(vendor, rows))
+    off = STALE + 99                                          # 10:01:39 ET: never on the 5m grid
+    _seal(sq, "SPY", "5", off)
+    out = rb.run(NOW)
+    assert out["sealed"] == 1 and out["stream_only"] == 0 and out["partial"] == 0 and out["rows_replaced"] == 0
+    assert _sealed(sq) == END
+    offgrid = sq._conn().execute("SELECT COUNT(*) FROM ohlcv WHERE ticker='SPY' AND tf='5' AND ts % 300 != 0").fetchone()
+    assert offgrid[0] == 0
+    assert vendor["calls"][0][2] == (int(off) - int(off) % 300) * 1000   # asked from the bucket holding the seal
+
+
+def test_off_grid_vendor_bars_are_never_written(rbenv, monkeypatch):
+    sq, vendor = rbenv
+    rows = _two_days(sq, vendor)
+    vendor["rows"][("SPY", "5")] = [dict(b, t=b["t"] + 60) for b in rows]   # a vendor answer off the grid
+    _seal(sq, "SPY", "5", STALE)
+    out = rb.run(NOW)
+    assert out["failed"] == 1 and out["rows_replaced"] == 0 and _sealed(sq) == STALE
+    offgrid = sq._conn().execute("SELECT COUNT(*) FROM ohlcv WHERE ticker='SPY' AND tf='5' AND ts % 300 != 0").fetchone()
+    assert offgrid[0] == 0

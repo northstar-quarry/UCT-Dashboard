@@ -223,7 +223,9 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify()) {
     const prompt = Number.isFinite(vis.promptUntil) && (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) < vis.promptUntil
     const run = () => { cancel = null; pending().delete(runNow); if (vis.state !== 'disposed') notify() }
     let taskCancel
-    if (prompt) { const t = setTimeout(run, 0); taskCancel = () => clearTimeout(t) } else taskCancel = idleTask(run)
+    // (2026-11-29) ...and never in front of a press (whenInputQuiet)
+    if (prompt) taskCancel = whenInputQuiet(run)
+    else taskCancel = idleTask(run)
     cancel = () => { taskCancel(); pending().delete(runNow) }
     pending().add(runNow)
   }
@@ -292,6 +294,56 @@ function ensureInputClock() {
 }
 /** Note a press by hand (the workspace's own switch, a test). */
 export function noteBoardInput(at = Date.now()) { _lastInput = at }
+
+// ⭐⭐ (2026-11-29, cloud profile 46219051597: after every flip a 50-110 ms task, the hidden layer's first pass of the row
+// ahead, its candles one atomic ~11k-row setData) A HIDDEN LAYER'S FULL PASS NEVER STARTS IN FRONT OF A PRESS. It starts
+// only once no press is waiting (navigator.scheduling.isInputPending, where the browser has it) and the last key, pointer
+// or wheel press is HIDDEN_QUIET_MS old: a member pressing again 60-220 ms after a flip finds the main thread free and
+// takes the normal switch, instead of waiting behind the next row's draw. A member who pauses gets the row ahead drawn
+// before the next press as before. Held input (a key repeat) holds it at most HIDDEN_GATE_MAX_MS.
+/** How long after a press a hidden layer's full pass waits to start. */
+export const HIDDEN_QUIET_MS = 220
+/** The longest continuous input holds a hidden pass back. */
+export const HIDDEN_GATE_MAX_MS = 2000
+const _inputPending = () => {
+  try { return !!globalThis.navigator?.scheduling?.isInputPending?.() } catch { return false }
+}
+const _gateStats = { held: 0 }
+/** (rails, the rig) how many hidden passes the input gate held back on this page */
+export function inputGateStats() { return { ..._gateStats } }
+/**
+ * Run `fn` once the page is input-quiet (no press waiting, the last one HIDDEN_QUIET_MS old), in a task of its own; with
+ * `sync` (the caller is already in a task of its own, after a paint) at once when it is quiet now. Returns the cancel.
+ */
+// (review of #3191) the HIDDEN_GATE_MAX_MS cap is MONOTONIC: the hold's elapsed time adds only forward steps of the clock
+// between its checks, so a wall clock set back mid-hold never extends it
+export function whenInputQuiet(fn, { sync = false } = {}) {
+  ensureInputClock()
+  let last = Date.now()
+  let held = 0
+  let timer = null
+  let live = true
+  let heldOnce = false
+  const check = () => {
+    timer = null
+    if (!live) return
+    const now = Date.now()
+    held += Math.max(0, now - last)
+    last = now
+    if (_lastInput > now) _lastInput = now - HIDDEN_QUIET_MS   // (a clock set back: the press is not in the future)
+    const left = _lastInput + HIDDEN_QUIET_MS - now
+    if ((left > 0 || _inputPending()) && held < HIDDEN_GATE_MAX_MS) {
+      if (!heldOnce) { heldOnce = true; _gateStats.held++ }
+      timer = setTimeout(check, Math.max(0, Math.min(left, HIDDEN_QUIET_MS)))
+      return
+    }
+    live = false
+    fn()
+  }
+  if (sync) check()
+  else timer = setTimeout(check, 0)
+  return () => { live = false; if (timer != null) clearTimeout(timer); timer = null }
+}
 const _boardQueues = new WeakMap()
 const _stats = { batches: 0, runs: 0, deferredInput: 0 }
 /** What the kept boards' catch-up did on this page: batches (one per board per run), feed runs, deferrals for input. */
