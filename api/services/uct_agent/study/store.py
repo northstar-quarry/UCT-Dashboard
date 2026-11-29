@@ -88,7 +88,8 @@ class ResultStore:
             return None
         view = {"type": t.type, "rowCount": len(t.rows), "columns": t.keys()}
         if for_model:
-            return policy.project_for_model("handle", view, level=policy.min_level(t.sources))
+            from api.services.uct_agent.study.exec import model_level
+            return policy.project_for_model("handle", view, level=model_level(t))
         return view
 
     def __len__(self) -> int:

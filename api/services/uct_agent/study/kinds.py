@@ -96,6 +96,15 @@ def _run(params: dict, ctx: dict) -> dict:
         provider_calls=0)
 
 
+def run_precheck(params) -> "str | None":
+    """study.run's pre-admission hook. The study SWITCH is checked first, so while studies are off no caller ever sees
+    plan-validation text (AUDIT S2a). The per-user allowlist and role need the caller, so they stay in `_run`."""
+    if os.environ.get(STUDY_ENV, "").strip() != "1":
+        return "UCT Agent studies are not switched on for this account"
+    from api.services.uct_agent.study import plan
+    return plan.check(params)
+
+
 def register(registry) -> None:
     from api.services.uct_agent.marketdata.gateway import Kind
     from api.services.uct_agent.study import catalog
@@ -103,8 +112,7 @@ def register(registry) -> None:
         name=KIND, fn=_describe, freshness="periodic", category="market", owner="agent-lead",
         validate=catalog.check_request, model_isolated=False,
         description="Dataset and field schema for UCT Agent studies (ids, labels, units, cadence); never a value."))
-    from api.services.uct_agent.study import plan
     registry.register(Kind(
         name=RUN_KIND, fn=_run, freshness="periodic", category="market", owner="agent-lead",
-        validate=plan.check, model_isolated=True,
+        validate=run_precheck, model_isolated=True,
         description="Run a validated study plan on the server; the member sees the answer, the model never does."))

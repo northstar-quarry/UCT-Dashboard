@@ -220,7 +220,8 @@ def test_top_needs_a_ranked_table_and_says_when_short():
     assert e.value.code == "not_ranked"
     ranked = _run_op("rank", FIXTURES["screen"], {"by": "score"}).table
     short = O.OPS["top"].run({"t": ranked}, {"n": 9}, {})
-    assert short.counts == {"requested": 9, "returned": 5} and short.notes and short.table.type == "tickerList"
+    assert short.counts == {"requested": 9, "returned": 4, "unranked_skipped": 1}       # CCC has no score: not a top row
+    assert short.notes == ["fewer rows than requested"] and short.table.type == "tickerList"
 
 
 def test_join_keeps_the_left_spine_and_counts_missing_cells():
@@ -448,3 +449,62 @@ def test_partial_and_unavailable_outcomes(monkeypatch):
     FIXTURES["empty"] = _table([])
     nothing = _read(_plan([{"id": "n1", "op": "t.load", "args": {"name": "nope"}}]), turn="t-u")
     assert nothing["status"] == "unavailable" and nothing["data"] is None
+
+
+# ── AUDIT S2a CHANGES ───────────────────────────────────────────────────────────────────────────────────────
+
+def test_top_takes_only_ranked_rows_and_says_it_returned_fewer():
+    """AUDIT S2a item 1: 10 rows, 2 without a value, nulls last, top 10 -> the 8 ranked symbols and the note."""
+    rows = [{"symbol": f"S{i}", "score": (None if i in (3, 7) else float(i))} for i in range(10)]
+    ranked = _run_op("rank", _table(rows), {"by": "score", "nulls": "last"}).table
+    top = O.OPS["top"].run({"t": ranked}, {"n": 10}, {})
+    assert [r["symbol"] for r in top.table.rows] == ["S9", "S8", "S6", "S5", "S4", "S2", "S1", "S0"]
+    assert top.counts == {"requested": 10, "returned": 8, "unranked_skipped": 2}
+    assert top.notes == ["fewer rows than requested"]
+    first = O.OPS["top"].run({"t": _run_op("rank", _table(rows), {"by": "score", "nulls": "first"}).table}, {"n": 3}, {})
+    assert [r["symbol"] for r in first.table.rows] == ["S9", "S8", "S6"]          # nulls first are still not "top"
+
+
+def test_the_kind_checks_the_role_it_is_handed(monkeypatch):
+    """AUDIT S2a item 2 (after merging study-role-check): admin ok, member refused, on the kind's own ctx."""
+    monkeypatch.setenv(skinds.STUDY_ENV, "1")
+    monkeypatch.setenv(skinds.STUDY_USERS_ENV, "7")
+    plan = _plan(EX2, ["$n3", "$n4"], "rank_exclude_top.v1")
+    ok = skinds._run(plan, {"user_id": 7, "turn_id": "t", "role": "admin"})
+    assert ok["status"] == "ok" and ok["data"]["answer"]["text"][-1] == "Top 2: BBB, EEE."
+    for role in ("member", None, "Admin"):
+        out = skinds._run(plan, {"user_id": 7, "turn_id": "t2", "role": role})
+        assert out["status"] == "refused" and out["data"] is None
+
+
+@pytest.mark.parametrize("nulls,words", [("last", "listed last"), ("first", "listed first"), ("drop", "left out")])
+def test_the_rank_line_says_where_the_nulls_went(nulls, words):
+    nodes = [EX2[0], EX2[1], {**EX2[2], "args": {**EX2[2]["args"], "nulls": nulls}}, EX2[3]]
+    norm = _ok(_plan(nodes, ["$n3", "$n4"], "rank_exclude_top.v1"))
+    res = X.run(norm, user_id=7, turn_id=f"t-nulls-{nulls}")
+    assert f"Ranked by score; 1 without a value are {words}." in present.for_member(res, norm, res["tables"])["answer"]["text"]
+
+
+def test_the_model_level_is_the_min_over_table_and_column_sources(monkeypatch):
+    monkeypatch.setitem(policy.AI_USE, SRC_A, "values")
+    monkeypatch.setitem(policy.AI_USE, SRC_B, "values")
+    t = FIXTURES["screen"]
+    assert X.model_level(t) == "values"
+    t2 = O.Table(type="table", columns=t.columns + [{"key": "x", "type": "number", "source": ("fmp", "earnings")}],
+                 rows=t.rows, sources=t.sources)
+    assert X.model_level(t2) == "none"                       # one none column taints the whole result
+    t3 = O.Table(type="table", columns=t.columns + [{"key": "y", "type": "number"}], rows=t.rows, sources=t.sources)
+    assert X.model_level(t3) == "none"                       # a column with no stated source is none (default-deny)
+    s = ResultStore()
+    ref = s.put(7, "t", "n1", t2)
+    assert s.describe(7, ref, for_model=True) == {"type": "table"}
+
+
+def test_while_studies_are_off_no_caller_sees_validation_text(monkeypatch):
+    monkeypatch.setenv(gw.DATA_ENV, "1")
+    monkeypatch.setenv(gw.KINDS_ENV, skinds.RUN_KIND)
+    monkeypatch.setenv(gw.ISOLATED_ENV, "1")
+    monkeypatch.setenv(gw.ISOLATED_KINDS_ENV, skinds.RUN_KIND)
+    out = _read(BAD["forward ref"])
+    assert out["status"] == "refused" and out["notes"] == ["UCT Agent studies are not switched on for this account"]
+    assert skinds.run_precheck(BAD["forward ref"]) == "UCT Agent studies are not switched on for this account"
