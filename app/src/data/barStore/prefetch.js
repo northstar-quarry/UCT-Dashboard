@@ -251,6 +251,55 @@ export function devWrittenStale(dev, s, nowMs) {
   const at = Number.isFinite(dev.rev) ? dev.rev : (Number.isFinite(s?.verifiedThrough) ? s.verifiedThrough * 1000 : null)
   return at == null || nowMs - at > DEV_STALE_MS
 }
+// ── THE CLOSED SESSION'S EDGE (2026-11-28, the cloud A/B's ACGLN M -> 1m presses: 125-252 ms, all of it the hold waiting on
+// a 570-byte `since=` delta answered with one row, on a Saturday) ────────────────────────────────────────────────────
+/** The close (unix s) of the last trading session that ENDED before the session that holds `fromSec` (16:00, the half
+ *  day's 13:00, or the extended 20:00 / 17:00), or null when none is found within ten days. NYSE calendar (holidays). */
+export function prevSessionCloseUnix(fromSec, ext) {
+  for (let back = 1; back <= 10; back++) {
+    const probe = fromSec - back * 86400
+    const iso = etDateOf(probe)
+    const dow = new Date(`${iso}T12:00:00Z`).getUTCDay()
+    if (dow === 0 || dow === 6 || isHolidayISO(iso)) continue
+    const closeMin = sessionCloseMinuteOfUnix(probe, { extended: ext })   // (17:00 extended on a half day)
+    // ⛔ (2026-11-28) from the probe's MINUTE: a probe with seconds (the clock, not a session open) put them on the close
+    // (16:00:56), so a proof stamped at the close itself read short of it
+    let c = probe - (((probe % 60) + 60) % 60) - etMinuteOfDay(probe) * 60 + closeMin * 60
+    c += (closeMin - etMinuteOfDay(c)) * 60      // (a DST change in between)
+    return c
+  }
+  return null
+}
+/** Is the view's session (regular 09:30 to the close, extended 04:00 to the extended close; early closes, weekends and
+ *  NYSE holidays) running at `sec`? */
+export function sessionRunningAt(sec, ext) {
+  const iso = etDateOf(sec)
+  const dow = new Date(`${iso}T12:00:00Z`).getUTCDay()
+  const m = etMinuteOfDay(sec)
+  return !(dow === 0 || dow === 6 || isHolidayISO(iso)) && m >= (ext ? 240 : 570)
+    && m < sessionCloseMinuteOfUnix(sec, { extended: ext })
+}
+/** The close (unix s) of the view's last CLOSED session at `sec` while its session is not running: today's close once it
+ *  has passed, else the previous trading session's. null while the session runs (or no close is found). */
+export function closedSessionCloseUnix(sec, ext) {
+  if (sessionRunningAt(sec, ext)) return null
+  const iso = etDateOf(sec)
+  const dow = new Date(`${iso}T12:00:00Z`).getUTCDay()
+  const m = etMinuteOfDay(sec)
+  const closeMin = sessionCloseMinuteOfUnix(sec, { extended: ext })
+  if (!(dow === 0 || dow === 6 || isHolidayISO(iso)) && m >= closeMin) return sec - (sec % 60) - m * 60 + closeMin * 60
+  return prevSessionCloseUnix(sec, ext)
+}
+/** Does snapshot `s` carry the SERVER'S PROOF that its rows are complete through the close `closeUnix`: `verified_through`
+ *  (the provider asked after that close and nothing newer was published: server bars_fetch `_mark_tail_verified`) at or
+ *  past it, its newest answer not `unverified`? Never rows alone: a thin name's last print is often not the session's last
+ *  bucket (ACGLN 1m 12:58 on a 13:00 half day). The proof is the snapshot's own (one key: one symbol, timeframe and
+ *  session) and travels with its saved copy (persist encodeMeta / decodeEntry `verified_through`). */
+export function provenThroughClose(s, closeUnix) {
+  return closeUnix != null && !!s && Number.isFinite(s.verifiedThrough) && s.verifiedThrough >= closeUnix
+    && s.tailStatus !== 'unverified'
+}
+
 export const LAKE_JOIN_WAIT_MS = 550
 /** D/W/M: the longest the daily handoff's prepare waits, from Enter, for the deep history to join
  *  the tail answer (prepareDailyForDisplay). Just under the handoff's own bound (useSymbolHandoff
@@ -707,21 +756,28 @@ export function createPrefetch(o = {}) {
     // the server's clock, lib/serverClock, and so is the stream's `liveSince`; the first bucket a copy from an EARLIER
     // session lacks is today's open, never the bucket after its tail: the overnight gap is not buckets.)
     if (live && now() - _rollMs(p.tf) >= RULE_A_MARGIN_MS) {
-      let first = bucketEndUnix(tailT, p.tf)
-      const opened = _sessionOpenUnix(now(), ext)
-      // ⛔ (review of the merge) ONLY A COPY THAT REACHED THE PREVIOUS SESSION'S CLOSE skips the overnight gap: one whose tail
-      // stopped mid-session yesterday (14:00) still lacks 14:01-15:59, and a stream live since this morning proves
-      // nothing about them. Reached = its last bucket ends at that close, or the server's proof / seal covers it.
-      if (opened != null && Number.isFinite(first) && first < opened) {
-        const prevClose = _prevSessionCloseUnix(opened, ext)
-        const covered = prevClose != null && (first >= prevClose
-          || (Number.isFinite(s.verifiedThrough) && s.verifiedThrough >= prevClose)
-          || (Number.isFinite(s.completeThrough) && s.completeThrough >= prevClose))
-        if (covered) first = opened
-      }
+      const first = _firstMissingUnix(tailT, s, p.tf, ext)
       if (Number.isFinite(first) && live.since <= first * 1000 && !(Number.isFinite(live.lastBarT) && live.lastBarT >= first * 1000)) return 0
     }
     return n
+  }
+  /** The start (unix s) of the first bucket a copy whose newest row is `tailT` lacks: the bucket after it, or, for a copy
+   *  that reached the previous session's close (its last bucket ends there, or the server's proof / seal covers it), today's
+   *  open: the overnight gap is not buckets. */
+  function _firstMissingUnix(tailT, s, tf, ext) {
+    let first = bucketEndUnix(tailT, tf)
+    const opened = _sessionOpenUnix(now(), ext)
+    // ⛔ (review of the merge) ONLY A COPY THAT REACHED THE PREVIOUS SESSION'S CLOSE skips the overnight gap: one whose tail
+    // stopped mid-session yesterday (14:00) still lacks 14:01-15:59, and a stream live since this morning proves
+    // nothing about them. Reached = its last bucket ends at that close, or the server's proof / seal covers it.
+    if (opened != null && Number.isFinite(first) && first < opened) {
+      const prevClose = _prevSessionCloseUnix(opened, ext)
+      const covered = prevClose != null && (first >= prevClose
+        || (Number.isFinite(s.verifiedThrough) && s.verifiedThrough >= prevClose)
+        || (Number.isFinite(s.completeThrough) && s.completeThrough >= prevClose))
+      if (covered) first = opened
+    }
+    return first
   }
   /** Today's open (unix s) of the view's session (09:30 regular, 04:00 extended) once it has opened on a trading day; else
    *  null (a weekend, a holiday, before the open). */
@@ -737,19 +793,7 @@ export function createPrefetch(o = {}) {
   }
   /** The close (unix s) of the trading session before the one that opened at `opened` (16:00, the half-day 13:00, or the
    *  extended 20:00), or null when none is found within ten days. */
-  function _prevSessionCloseUnix(opened, ext) {
-    for (let back = 1; back <= 10; back++) {
-      const probe = opened - back * 86400
-      const iso = etDateOf(probe)
-      const dow = new Date(`${iso}T12:00:00Z`).getUTCDay()
-      if (dow === 0 || dow === 6 || isHolidayISO(iso)) continue
-      const closeMin = sessionCloseMinuteOfUnix(probe, { extended: ext })   // (17:00 extended on a half day)
-      let c = probe - etMinuteOfDay(probe) * 60 + closeMin * 60
-      c += (closeMin - etMinuteOfDay(c)) * 60      // (a DST change in between)
-      return c
-    }
-    return null
-  }
+  function _prevSessionCloseUnix(opened, ext) { return prevSessionCloseUnix(opened, ext) }
   /** `key`'s push stream while it delivers without a break: { since, lastBarT } (liveFeed pushState), else null. */
   function _pushState(key, showExtended) {
     try {
@@ -797,17 +841,58 @@ export function createPrefetch(o = {}) {
     const p = parseKey(key)
     const ext = p?.session ? p.session === 'eth' : session(showExtended) === 'eth'
     const sec = Math.floor(now() / 1000)
-    const iso = etDateOf(sec)
-    const dow = new Date(`${iso}T12:00:00Z`).getUTCDay()
-    const day = !(dow === 0 || dow === 6 || isHolidayISO(iso))
-    const m = etMinuteOfDay(sec)
-    const open = ext ? 240 : 570
-    const closeMin = sessionCloseMinuteOfUnix(sec, { extended: ext })     // (marketSession: the one session close)
-    if (day && m >= open && m < closeMin) return { ms: clock, out: false }   // in the session: the clock's roll IS the frontier's
-    const close = day && m >= closeMin
-      ? (sec - (sec % 60) - m * 60 + closeMin * 60) * 1000
-      : (_prevSessionCloseUnix(sec, ext) ?? NaN) * 1000
+    if (sessionRunningAt(sec, ext)) return { ms: clock, out: false }   // in the session: the clock's roll IS the frontier's
+    const close = (closedSessionCloseUnix(sec, ext) ?? NaN) * 1000       // (the one closed-session reader)
     return { ms: Number.isFinite(close) && close < clock ? close : clock, out: true }
+  }
+  /**
+   * ⭐⭐ (2026-11-28, the cloud A/B's ACGLN M -> 1m: 125-252 ms per press, the hold waiting on a one-row `since=` delta on a
+   * Saturday) IS THE HELD RIGHT EDGE OF `key` SETTLED, so that no answer can change it and a timeframe press may paint it
+   * without asking (useBarSnapshotBars: the hold's `_edgeProvisional` term)? 'closed' | 'live' | null (ask). From proof:
+   *   * the view's session is CLOSED: the snapshot's own server proof reaches that session's close (provenThroughClose:
+   *     `verified_through` at or past 16:00 / the half day's 13:00 / the extended 20:00: the session the chart shows). A
+   *     proof from an EARLIER session does not reach the last close, nor an RTH proof the extended one; no proof: ask.
+   *   * the session is RUNNING: the push stream has delivered without a break (`pushState.since`, reset by any reconnect)
+   *     since before the first bucket the stored rows lack (so also before the forming one opened), AND the copy is no
+   *     bucket behind on that stream's proof
+   *     (_bucketsBehind rule a: the stream delivered since before the first bucket the stored rows lack, so there is no
+   *     gap between the rows and the stream). A key the stream does not feed, or one it joined late: ask.
+   * Off (null) for a window, a device-only copy, an extended view of 1h+ (_bucketsBehind does not judge those), D / W / M.
+   */
+  function edgeSettled(key, { showExtended } = {}) {
+    const p = parseKey(key)
+    if (!p || p.window || !isIntradayTf(p.tf)) return null
+    const s = S().peek(key)
+    if (!s?.bars?.length || _deviceRows(s)) return null
+    const ext = p.session ? p.session === 'eth' : session(showExtended) === 'eth'
+    const sec = Math.floor(now() / 1000)
+    if (!sessionRunningAt(sec, ext)) {
+      const close = closedSessionCloseUnix(sec, ext)
+      return close != null && provenThroughClose(s, close) && _closeProofLanded(key, s, close * 1000) ? 'closed' : null
+    }
+    if (ext && Number(p.tf) >= 60) return null
+    const live = _pushState(key, showExtended)
+    if (!live) return null
+    // ⛔ NO GAP BETWEEN THE STORED ROWS AND THE STREAM: it has delivered since before the first bucket the ROWS lack (their
+    // newest row, never the developing bar: a stream joined at 10:25 over rows ending 10:20 holds a current forming bar
+    // and still lacks 10:21-10:24)
+    const first = _firstMissingUnix(s.bars[s.bars.length - 1].t, s, p.tf, ext)
+    if (!(Number.isFinite(first) && live.since <= first * 1000)) return null
+    return _bucketsBehind(key, s, showExtended) === 0 ? 'live' : null
+  }
+  /**
+   * ⛔ THE ONE AFTER-CLOSE LAG GUARD (2026-11-28; shared by _ownGrace's out-of-session proof and edgeSettled 'closed'): a
+   * proof reaching the close `closeMs` counts only from an answer the server built at least TAIL_LAG_WINDOW_MS after that
+   * close. The server can stamp `verified_through` at or past the roll before it has stored the session's last bucket (a
+   * heal asked at close+1 s), and such an answer paints the chart short. With this facade's record of the key's answer
+   * (`asked`: when ensure noted it landed) that is its landing time; with none (a saved copy, another door's answer) the
+   * proof itself must reach that far past the close (the server stamps it no later than its ask instant less its lag).
+   */
+  function _closeProofLanded(key, s, closeMs) {
+    if (!Number.isFinite(s?.verifiedThrough) || s.verifiedThrough * 1000 < closeMs) return false
+    const a = asked.get(key)
+    if (a?.answered && Number.isFinite(a.at)) return a.at - closeMs >= TAIL_LAG_WINDOW_MS
+    return s.verifiedThrough * 1000 - closeMs >= TAIL_LAG_WINDOW_MS
   }
   /** The switch's own answer, still `n` buckets behind: is it the name not printing (painted as it is), see below. */
   function _ownGrace(key, s, n, showExtended) {
@@ -839,8 +924,8 @@ export function createPrefetch(o = {}) {
       // ⛔ (2026-11-28, hardening) OUTSIDE THE SESSION the roll stands still (the close), so "TAIL_LAG_WINDOW_MS since the
       // roll" is true all evening of any answer, even one the server built before it had stored the session's last
       // bucket. There the ANSWER itself must have landed that long after the close (`a.at`: when ensure noted it).
-      const settled = out ? a.at - roll >= TAIL_LAG_WINDOW_MS : now() - roll >= TAIL_LAG_WINDOW_MS
-      if (settled && s.verifiedThrough * 1000 >= roll) return true
+      if (out) { if (_closeProofLanded(key, s, roll)) return true }
+      else if (now() - roll >= TAIL_LAG_WINDOW_MS && s.verifiedThrough * 1000 >= roll) return true
     }
     // ⛔ ...BUT, WITHOUT THAT PROOF, NOT WHERE IT CANNOT MEAN THAT (live session 2026-11-24: AMD and AMAT 3-5 s after a roll,
     // RDDT two closed bars short; each painted short for 166 ms to ~1 s):
@@ -2626,7 +2711,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, peekDisplayable, peekBars, holdsBars, heldRows, prepareForDisplay, prepareDailyForDisplay, lakePending, lakeJoined, deepPending, deepJoinedFor, coverIfCut, historyComplete, devicePaints, deviceVerdict, deviceWarm, watch,
+    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, heldRows, prepareForDisplay, prepareDailyForDisplay, lakePending, lakeJoined, deepPending, deepJoinedFor, coverIfCut, historyComplete, devicePaints, deviceVerdict, deviceWarm, watch,
     deviceHold, askForDisplay,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -2645,6 +2730,8 @@ export const peek = (key) => _f().peek(key)
 export const ensure = (key, opts) => _f().ensure(key, opts)
 export const prefetch = (keys, opts) => _f().prefetch(keys, opts)
 export function peekDisplayable(sym, tf, opts = {}) { return _f().peekDisplayable(sym, tf, opts) }
+/** Is `key`'s held right edge settled by proof ('closed' | 'live'), or null (ask)? (createPrefetch `edgeSettled`) */
+export function edgeSettled(key, opts = {}) { return _f().edgeSettled(key, opts) }
 export function peekBars(sym, tf, opts = {}) { return _f().peekBars(sym, tf, opts) }
 export function holdsBars(sym, tf, opts = {}) { return _f().holdsBars(sym, tf, opts) }
 export function heldRows(sym, tf, opts = {}) { return _f().heldRows(sym, tf, opts) }

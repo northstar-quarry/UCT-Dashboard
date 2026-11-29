@@ -89,7 +89,7 @@ describe('StockChart hands --time-axis-min-height to the time scale', () => {
 
   it('with the reserve declared, minimumHeight 80 is applied once the chart is ready', async () => {
     declareReserve('.reserve-host { --time-axis-min-height: 80px; }')
-    render(<StockChart sym="QQQ" tf="D" barsOverride={bars} className="reserve-host" />)
+    render(<div data-axis-reserve-host=""><StockChart sym="QQQ" tf="D" barsOverride={bars} className="reserve-host" /></div>)
     await vi.waitFor(() => expect(minimumHeights()).toContain(80), { timeout: 5000 })
   })
 
@@ -104,7 +104,7 @@ describe('StockChart hands --time-axis-min-height to the time scale', () => {
       }
       return Promise.resolve({ ok: true, json: () => Promise.resolve({}) })
     }))
-    render(<StockChart sym="LATE" tf="D" className="reserve-host" />)
+    render(<div data-axis-reserve-host=""><StockChart sym="LATE" tf="D" className="reserve-host" /></div>)
     await vi.waitFor(() => expect(built).toBe(true), { timeout: 5000 })
     await vi.waitFor(() => expect(minimumHeights()).toContain(80), { timeout: 5000 })
   })
@@ -117,3 +117,28 @@ describe('StockChart hands --time-axis-min-height to the time scale', () => {
     expect(minimumHeights().filter((v) => v !== 0)).toEqual([])
   })
 })
+
+// ⭐ (2026-11-28, the tab-click CPU profile) THE RESERVE IS READ ONLY UNDER A HOST THAT DECLARES ONE: on any other chart (the
+// /charts board) the answer is 0 and no style is read (TIME_AXIS_RESERVE_HOSTS)
+describe('readTimeAxisMinHeight', () => {
+  it('R1 (red first) no reserve host: 0 without a style read; under a host: the declared reserve', async () => {
+    const { readTimeAxisMinHeight } = await import('./StockChart')
+    declareReserve('.reserve-host { --time-axis-min-height: 80px; }')
+    const plain = document.createElement('div')
+    plain.className = 'reserve-host'
+    document.body.appendChild(plain)
+    const host = document.createElement('div')
+    host.setAttribute('data-axis-reserve-host', '')
+    const inner = document.createElement('div')
+    inner.className = 'reserve-host'
+    host.appendChild(inner)
+    document.body.appendChild(host)
+    const spy = vi.spyOn(window, 'getComputedStyle')
+    try {
+      expect(readTimeAxisMinHeight(plain), 'a chart under no reserve host').toBe(0)
+      expect(spy, 'a chart under no reserve host read its style').not.toHaveBeenCalled()
+      expect(readTimeAxisMinHeight(inner), 'NON-VACUITY: under a host the reserve is read').toBe(80)
+    } finally { spy.mockRestore(); plain.remove(); host.remove() }
+  })
+})
+

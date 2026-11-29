@@ -25,6 +25,7 @@ import {
   BoardFromList, PanelSkeleton, PanelState, useInTerminalPanel, usePanelFreshness, usePanelList, usePanelLinkedSym,
 } from '../../../components/terminal'
 import { usePanelSort } from '../../../components/terminal/usePanelView'
+import { PanelColumns, usePanelColumns } from '../../../components/terminal/PanelTable'
 import {
   formatCompactTerminal, formatNumber, formatPercent, formatTimeEt,
 } from '../../../lib/presentation/presentationPrimitives'
@@ -101,7 +102,7 @@ export function pickList(lists, pick) {
 }
 
 const COLUMNS = [
-  { key: 'sym', label: 'Symbol', title: 'Click a symbol to load it into the linked panels' },
+  { key: 'sym', label: 'Symbol', title: 'Click a symbol to load it into the linked panels', required: true },
   { key: 'last', label: 'Last' },
   { key: 'pct', label: '% Chg' },
   { key: 'volume', label: 'Volume', phoneHide: true, title: 'Shares traded today' },
@@ -165,6 +166,8 @@ export default function WatchlistPanel({ list: pick = null, onRun, onRows }) {
   // Customization pass 1: the sort is kept with the board (the panel's view), so a reload, a saved
   // board and a share link keep it (components/terminal/usePanelView.js `usePanelSort`).
   const [sort, setSort] = usePanelSort({ key: 'order', dir: 'asc' })
+  // Polish pass 3: the shared Columns menu over this panel's own sort (Reset puts both back).
+  const cols = usePanelColumns({ columns: COLUMNS, sortIn: 'view', sortIsDefault: sort.key === 'order' && sort.dir === 'asc' })
   const rows = useMemo(() => {
     const base = syms.map((s, i) => {
       const p = prices[s] || {}
@@ -241,6 +244,7 @@ export default function WatchlistPanel({ list: pick = null, onRun, onRows }) {
           <button type="button" className={styles.chip} onClick={() => setSort({ key: 'order', dir: 'asc' })}
             data-testid="terminal-watchlist-sort-reset">List order</button>
         ) : null}
+        {rows.length ? <PanelColumns table={cols} testId="terminal-watchlist-columns" /> : null}
         <BoardFromList syms={rowSyms} label={current ? `watchlist ${current.name}` : 'watchlist'} testId="terminal-watchlist-board" />
       </div>
 
@@ -256,7 +260,7 @@ export default function WatchlistPanel({ list: pick = null, onRun, onRows }) {
           <table className={styles.table} data-testid="terminal-watchlist-table" aria-label={`${current.name}, sortable`}>
             <thead>
               <tr>
-                {COLUMNS.map((c) => (
+                {cols.visible.map((c) => (
                   <th scope="col" key={c.key} title={c.title} aria-sort={ariaSortFor(sort, c.key, 'none')}
                     className={c.phoneHide ? styles.phoneHide : undefined}>
                     <button type="button" className={styles.sortBtn} onClick={() => toggleSort(c.key)}
@@ -284,11 +288,11 @@ export default function WatchlistPanel({ list: pick = null, onRun, onRows }) {
                         ) : null}
                       </button>
                     </td>
-                    <td>{formatNumber(r.last, { decimals: 2 })}</td>
-                    <td className={tone(r.pct)}>{formatPercent(r.pct, { decimals: 2, signed: true })}</td>
-                    <td className={styles.phoneHide}>{formatCompactTerminal(r.volume)}</td>
-                    <td className={`${styles.phoneHide} ${tone(r.w1) || ''}`}>{formatPercent(r.w1, { decimals: 1, signed: true })}</td>
-                    <td className={`${styles.phoneHide} ${tone(r.m1) || ''}`}>{formatPercent(r.m1, { decimals: 1, signed: true })}</td>
+                    {cols.shows('last') && <td>{formatNumber(r.last, { decimals: 2 })}</td>}
+                    {cols.shows('pct') && <td className={tone(r.pct)}>{formatPercent(r.pct, { decimals: 2, signed: true })}</td>}
+                    {cols.shows('volume') && <td className={styles.phoneHide}>{formatCompactTerminal(r.volume)}</td>}
+                    {cols.shows('w1') && <td className={`${styles.phoneHide} ${tone(r.w1) || ''}`}>{formatPercent(r.w1, { decimals: 1, signed: true })}</td>}
+                    {cols.shows('m1') && <td className={`${styles.phoneHide} ${tone(r.m1) || ''}`}>{formatPercent(r.m1, { decimals: 1, signed: true })}</td>}
                   </tr>
                 )
               })}

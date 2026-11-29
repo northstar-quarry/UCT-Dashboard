@@ -121,7 +121,7 @@ describe('the lookback bar appears only at the anchor it keeps', () => {
     document.head.appendChild(style)
     try {
       S.paneHeights = [240, 60]; S.volPane = 1; S.axisH = 28
-      render(<StockChart sym="ENPH" tf="D" barsOverride={bars} showRangeSelector volumeSeparatePane className="axis-host" />)
+      render(<div data-axis-reserve-host=""><StockChart sym="ENPH" tf="D" barsOverride={bars} showRangeSelector volumeSeparatePane className="axis-host" /></div>)
       await vi.waitFor(() => expect(rangeBar()).not.toBeNull(), { timeout: 5000 })
       await frames()
       expect(rangeBar().hasAttribute('data-placed')).toBe(false)

@@ -83,7 +83,5 @@ export function withHouseCreateInputs(def) {
     if (key) out[key] = value
   }
   if (!Object.keys(out).length) return def
-  // ⭐ (owner, 2026-11-28) `untouchedReadsCreateInputs`: a copy whose values are ALL still the script's reads these
-  // (`legacyInputs.inputsAsRead`), so a Fred RS added before 2026-11-27 sits where the owner's TradingView has it
-  return { ...def, meta: { ...def.meta, createInputs: out, untouchedReadsCreateInputs: true } }
+  return { ...def, meta: { ...def.meta, createInputs: out } }
 }

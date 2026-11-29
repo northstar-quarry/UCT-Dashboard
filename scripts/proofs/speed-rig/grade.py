@@ -57,14 +57,68 @@ CLOSE_TOL = 0.005
 INTRA_MIN = {'1': 1, '5': 5, '15': 15, '30': 30, '45': 45, '60': 60, '120': 120, '240': 240}
 
 
-def tf_paints(tf, sp):
+def tf_secs(tf):
+    """The bar interval of timeframe `tf` in seconds (M: 28 days, its shortest), or None."""
+    if tf is None:
+        return None
+    t = str(tf).upper()
+    if t in INTRA_MIN:
+        return INTRA_MIN[t] * 60
+    return {'D': 86400, '1D': 86400, 'W': 7 * 86400, '1W': 7 * 86400, 'M': 28 * 86400, '1M': 28 * 86400}.get(t)
+
+
+_TF_ALIAS = {'1D': 'D', '1W': 'W', '1M': 'M', '1H': '60', '2H': '120', '4H': '240'}
+
+
+def tf_code(tf):
+    """A timeframe code as the product's own series identity spells it ('1h' / '60' -> '60', '1D' -> 'D')."""
+    if tf is None:
+        return None
+    t = str(tf).strip().upper()
+    return _TF_ALIAS.get(t, t)
+
+
+def frame_paints(tf, c, from_tf=None, pre=None, sym=None):
+    """Does the chart frame `c` (one rig.mjs sample of a chart) show timeframe `tf`?
+    ⭐ (2026-11-28, review of #3115) BY THE SERIES' OWN IDENTITY: `dt` is the timeframe of the series the chart's last pass
+    drew (StockChart's debug handle `drawnSeries`, what its paint log records). Bar gaps cannot say it: a thin ticker's
+    15m bars 2700 s apart are exactly 45m bars. Only a frame without `dt` (an older build) falls back to the gaps.
+    (review of #3115) and by its SYMBOL when the frame names it (`ds`): the pressed timeframe of another symbol fails."""
+    if sym and c.get('ds') and str(c['ds']).strip().upper() != str(sym).strip().upper():
+        return False
+    if c.get('dt') is not None and tf is not None:
+        return tf_code(c['dt']) == tf_code(tf)
+    return tf_paints(tf, c.get('sp'), from_tf, pre, c.get('ni'))
+
+
+def tf_paints(tf, sp, from_tf=None, pre=None, ni=None):
     """(F6) Does a frame whose smallest gap between its newest bars is `sp` seconds (rig.mjs --pattern=tf samples it per
-    frame) show timeframe `tf`? None: not sampled / unknown, so the frame cannot be told apart."""
+    frame) show timeframe `tf`? None: not sampled / unknown, so the frame cannot be told apart. The FALLBACK for a frame
+    without the series' identity (`frame_paints`).
+    (2026-11-28, run 46189223283: ACGLN 1m drawn at sp 180) A THIN TICKER'S LAST BARS ARE NOT ADJACENT, so its smallest gap
+    is a MULTIPLE of the interval. Such a gap passes only when no other timeframe can have drawn it: it is no whole multiple
+    of any LARGER intraday interval (2700 s is 45m's, 1800 s 30m's: ambiguous, so it fails), and the old series cannot
+    have drawn it: the gap is below the old timeframe's interval (`from_tf`), or the series was swapped (`pre`, the last
+    frame before the key: its gap was no multiple of `tf`, and the row count `ni` moved by more than a live bar or two)."""
     if sp is None or tf is None:
         return None
     t = str(tf).upper()
     if t in INTRA_MIN:
-        return abs(sp - INTRA_MIN[t] * 60) < 1
+        iv = INTRA_MIN[t] * 60
+        if abs(sp - iv) < 1:
+            return True
+        if sp < iv or abs(sp / iv - round(sp / iv)) > 1e-9:
+            return False
+        if any(v * 60 > iv and abs(sp / (v * 60) - round(sp / (v * 60))) < 1e-9 for v in INTRA_MIN.values()):
+            return False
+        fs = tf_secs(from_tf)
+        if fs and sp < fs - 1:
+            return True
+        if pre and pre.get('sp') is not None and ni is not None and pre.get('ni') is not None:
+            psp = pre['sp']
+            if abs(psp / iv - round(psp / iv)) > 1e-9 and abs(ni - pre['ni']) > 2:
+                return True
+        return False
     if t in ('D', '1D'):
         return abs(sp - 86400) < 1
     if t in ('W', '1W'):
@@ -251,11 +305,13 @@ def grade_switch(p: dict, rec: dict, tfs: dict, exp: dict) -> dict:
         # and the newest bar's time, the row count and the view are the pre-key frame's, and its close is not the close the
         # chart shows once the header names the target (that would be the new bars under a late header: WRONG_CHART stands).
         tfpress = p.get('dir') == 'tf' and cid == 'flip-chart' and p.get('tf')
-        sampled = tfpress and any(f['c'][cid].get('sp') is not None for f in post)
+        sampled = tfpress and any(f['c'][cid].get('sp') is not None or f['c'][cid].get('dt') is not None for f in post)
         if sampled:
             # (F6/F8) a timeframe press keeps its header: the new chart is the first frame AT THE TIMEFRAME PRESSED (a tick on
             # the old timeframe's chart, or the old chart itself still on screen, is not it); _skip_old_ticks reads headers
-            k0 = next((k for k, f in enumerate(post) if f['c'][cid].get('nb') and tf_paints(p['tf'], f['c'][cid].get('sp'))), None)
+            pre_tf = pre[-1] if pre else None
+            paints = lambda c: frame_paints(p['tf'], c, p.get('fromTf'), pre_tf, p.get('sym'))  # noqa: E731
+            k0 = next((k for k, f in enumerate(post) if f['c'][cid].get('nb') and paints(f['c'][cid])), None)
             if k0 is None:
                 flags.add('WRONG_CHART')   # the pressed timeframe never painted within the probe
         else:
@@ -320,7 +376,7 @@ def grade_switch(p: dict, rec: dict, tfs: dict, exp: dict) -> dict:
             flags.add('WRONG_CHART')
         if sampled:
             for j2, f in enumerate(post[k0 + 1:]):
-                if tf_paints(p['tf'], f['c'][cid].get('sp')) is False:
+                if paints(f['c'][cid]) is False:
                     wrong.append({'kind': 'other-tf-after-the-press-painted', 'frame': k0 + 1 + j2, 'dt': round(f['t'] - key), 'sp': f['c'][cid].get('sp')})
                     flags.add('WRONG_CHART')
                     break
@@ -921,7 +977,37 @@ def self_check() -> None:
     assert tg[0]['charts']['flip-chart']['shown'] == 272 and 'WRONG_CHART' not in tg[0]['flags'] and 'VISIBLE_CHANGE' not in tg[0]['flags'], tg[0]
     assert 'WRONG_CHART' in tg[1]['flags'] and tg[1]['charts']['flip-chart']['wrong'][0]['kind'] == 'other-tf-after-the-press-painted', tg[1]
     assert 'WRONG_CHART' in tg[2]['flags'], tg[2]
+    # (review of #3115) by the series' identity: IMRN-like 15m bars 2700 s apart (45m's gap) under dt '15' paint the press;
+    # a 5m series drawn after the key whose gaps happen to be 900 s (dt '5') is the wrong chart, whatever the gaps say
+    def tfd(t, close, sp, dt, ni=999):
+        f = tfr(t, close, sp, ni=ni)
+        f['c']['flip-chart']['dt'] = dt
+        return f
+    idok = {'i': 23, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [tfd(990, 10, 300, '5'), tfd(1015, 10, 300, '5'), tfd(1040, 11, 2700, '15', ni=600)]}
+    idbad = {'i': 24, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [tfd(990, 10, 300, '5'), tfd(1015, 10, 900, '5', ni=600), tfd(1040, 10, 900, '5', ni=600)]}
+    idsym = {'i': 25, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [tfd(990, 10, 300, '5'), tfd(1015, 10, 300, '5'), tfd(1040, 11, 900, '15', ni=600)]}
+    idsym['frames'][2]['c']['flip-chart']['ds'] = 'BBB'
+    ti = [grade_switch(x, {'flips': []}, tfs, {**exp, 'intraday': {'5': 0, '15': 0}}) for x in (idok, idbad, idsym)]
+    assert ti[0]['charts']['flip-chart']['shown'] == 40 and 'WRONG_CHART' not in ti[0]['flags'], ti[0]
+    assert 'WRONG_CHART' in ti[1]['flags'], ti[1]
+    assert 'WRONG_CHART' in ti[2]['flags'], ti[2]
     assert tf_paints('240', 14400) and not tf_paints('240', 3600) and tf_paints('M', 30 * 86400) and tf_paints('5', None) is None
+    # (2026-11-28) a thin ticker: ACGLN M -> 1m drawn at 180 s (below the old interval), IMRN 5m -> 15m at 2700 s (the series
+    # swapped: the old gap 300 is no multiple of 900, the rows moved); an old thin 5m chart still on screen is not 15m
+    assert tf_paints('1', 180, 'M') and tf_paints('15', 4500, '5', {'sp': 300, 'ni': 16080}, 21598)   # 4500 = 5 x 900
+    assert not tf_paints('15', 4500, '5', {'sp': 4500, 'ni': 21598}, 21598)   # the old thin 5m series itself (4500 = 15 x 300)
+    assert not tf_paints('15', 4500, '5', {'sp': 300, 'ni': 16080}, 16081)    # rows moved by a live bar only
+    assert not tf_paints('15', 4500, '5') and not tf_paints('15', 1000, 'D') and not tf_paints('5', 60, 'D')
+    # (review of #3115) a gap that is a whole multiple of a LARGER interval is that interval's as much as the pressed one's:
+    # 30m, 1h, 5m and 45m (IMRN's 2700 s) never grade as the pressed timeframe
+    assert not tf_paints('15', 1800, 'D') and not tf_paints('15', 3600, 'D') and not tf_paints('1', 300, 'D')
+    assert not tf_paints('15', 1800, '5', {'sp': 300, 'ni': 16080}, 8040) and not tf_paints('15', 2700, '5', {'sp': 300, 'ni': 16080}, 5000)
+    # the series' identity decides when the frame carries it, whatever the gaps say
+    assert frame_paints('15', {'dt': '15', 'sp': 2700}) and not frame_paints('15', {'dt': '5', 'sp': 900}) and frame_paints('60', {'dt': '1h'})
+    assert frame_paints('15', {'sp': 900}) and frame_paints('15', {'sp': None}) is None
+    # (review of #3115) the right timeframe of the WRONG symbol is not the press; the right one (any case) is
+    assert not frame_paints('15', {'dt': '15', 'ds': 'BBB'}, sym='AAA') and frame_paints('15', {'dt': '15', 'ds': 'aaa'}, sym='AAA')
+    assert not frame_paints('15', {'sp': 900, 'ds': 'BBB'}, sym='AAA')
     # (F7) STALE on a timeframe press is judged at its own timeframe
     e7 = expectations([('x', {}, [{'dir': 'tf', 'tf': '45', 'frames': [{'c': {'flip-chart': {'nb': [5000, 1]}}}]}], {'flip-chart': 'D'})], {})
     assert '45' in e7['intraday'], e7

@@ -31,7 +31,7 @@ const track = vi.hoisted(() => (obj) => {
 
 vi.mock('lightweight-charts', () => {
   const series = {
-    setData: () => { lw.setData++ }, update: () => {}, applyOptions: () => {}, priceScale: () => ({ applyOptions: () => {} }),
+    setData: () => { lw.setData++; if (lw.throwSetData) throw new Error('setData refused') }, update: () => {}, applyOptions: () => {}, priceScale: () => ({ applyOptions: () => {} }),
     createPriceLine: () => ({}), removePriceLine: () => {}, setMarkers: () => {}, attachPrimitive: () => {},
     detachPrimitive: () => {}, priceToCoordinate: () => 0, coordinateToPrice: () => 0, options: () => ({}),
     dataByIndex: () => { lw.reads++; return null }, getPane: () => { lw.reads++; return { getHeight: () => 300, paneIndex: () => 0 } },
@@ -102,7 +102,7 @@ const FIXTURE_BARS = BAR_DATES.map((t, i) => ({ t, o: 10 + i, h: 11 + i, l: 9 + 
 
 beforeEach(() => {
   cleanup()
-  Object.assign(lw, { created: 0, removed: 0, setData: 0, autoSize: [], resize: [], last: null, subs: new Map(), reads: 0 })
+  Object.assign(lw, { throwSetData: false, created: 0, removed: 0, setData: 0, autoSize: [], resize: [], last: null, subs: new Map(), reads: 0 })
   loops.length = 0
   try { localStorage.clear() } catch { /* jsdom always has it */ }
   vi.stubGlobal('fetch', vi.fn((url) => Promise.resolve({
@@ -283,6 +283,31 @@ describe('StockChart on a layer keep-alive board', () => {
     expect(last.bars, 'the report names the very bars array the pass committed').toBe(FIXTURE_BARS)
     expect(last.cutoff).toBe(null)
     view.unmount()
+  })
+
+  // (2026-11-28, review of #3115) the speed rig grades a timeframe press on the series the chart DREW, never on bar gaps
+  it('S10b the debug handle names the series its last pass drew (drawnSeries): symbol and timeframe', async () => {
+    const vis = createBoardVisibility({ layer: true })
+    const view = await mounted(vis)
+    await waitFor(() => expect(lw.setData).toBeGreaterThan(0))
+    const h = window.__uctChartDebug?.['layer-hide']
+    expect(h, 'NON-VACUITY: the chart registers its handle').toBeTruthy()
+    expect(h.drawnSeries()).toEqual({ sym: 'AAPL', tf: 'D' })
+    act(() => { vis.dispose(); view.unmount() })
+    delete window.__uctChartDebug['layer-hide']
+  })
+
+  it('S10c (review of #3115) a candle setData that threw moves no identity: drawnSeries stays what the series holds', async () => {
+    lw.throwSetData = true
+    const vis = createBoardVisibility({ layer: true })
+    const view = await mounted(vis)
+    await waitFor(() => expect(lw.setData).toBeGreaterThan(0))
+    const h = window.__uctChartDebug?.['layer-hide']
+    expect(h, 'NON-VACUITY: the chart registers its handle').toBeTruthy()
+    expect(h.drawnSeries(), 'a refused setData was recorded as drawn').toBe(null)
+    lw.throwSetData = false
+    act(() => { vis.dispose(); view.unmount() })
+    delete window.__uctChartDebug['layer-hide']
   })
 
   it('S11 (owner, 2026-11-27) the mode a hidden chart is prepared in: its cutoff reported, its rows and replay lock read, a replay lock restored', async () => {

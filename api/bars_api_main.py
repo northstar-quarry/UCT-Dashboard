@@ -257,6 +257,8 @@ async def _lifespan(app: FastAPI):
     from api.services import bars_api_roles
     if bars_api_roles.elect() == "follower":
         bars_api_roles.start_follower_services(_start_background_work)
+        from api.services import bars_boot_warm
+        bars_boot_warm.start(None)     # the page cache is shared: a follower's own pass is short (background)
         _log.info("[bars-api] serving tier UP (follower) - /api/bars + /api/bars-history")
         yield
         return
@@ -267,6 +269,11 @@ async def _lifespan(app: FastAPI):
 
 def _start_background_work() -> None:
     """Everything the single process starts after the interpreter tuning (the leader's work)."""
+    try:   # one boot line: can THIS process's environment import numpy/pandas/curl_cffi/yfinance (child process)
+        from api.services import native_import_check
+        native_import_check.start_once("bars-api")
+    except Exception as e:  # noqa: BLE001
+        _log.warning(f"native import check did not start (non-fatal): {e}")
     # ⭐ Install the DB in a BACKGROUND THREAD (uvicorn has already bound the port,
     # so Railway's readiness check is satisfied — running the install BEFORE uvicorn
     # made the port bind too late and Railway restart-looped the container at ~40s).
@@ -275,6 +282,12 @@ def _start_background_work() -> None:
     _install = threading.Thread(target=_ensure_local_db_installed, daemon=True,
                                 name="bars-api-boot-install")
     _install.start()
+    # ⭐ Boot warm-up (api/services/bars_boot_warm.py), in the BACKGROUND from process start: the hottest tickers x
+    # D/5 first, so the first member requests after a restart meet a warm cache. Bounded (install wait <= 60 s,
+    # reads <= 45 s). It never gates /api/health (that would hard-down a volume service on every deploy).
+    from api.services import bars_boot_warm
+    bars_boot_warm.start(_install)
+    bars_boot_warm.start_hotset_persist()
 
     def _offgrid_sweep_after_install():
         # Off-grid intraday rows (intraday_grid): repair the installed store once the
@@ -425,9 +438,19 @@ def _build_app() -> FastAPI:
                 "role": bars_api_roles.role(), "pid": os.getpid(), "workers": bars_api_roles.workers(),
                 "swap_refused": bars_api_roles.SWAP_REFUSALS[0]}
 
+    def _warm_state():
+        from api.services import bars_boot_warm
+        return {k: v for k, v in bars_boot_warm.STATE.items() if not k.startswith("_")}
+
     @app.get("/api/health")
     def health():
-        return _health()
+        # ⛔⛔ NEVER GATED (review of #3105, H1): bars-api has a VOLUME, so Railway stops the old container before the
+        # new one is healthy; a not-ready answer here makes every deploy/restart HARD-DOWN and the edge then breaks
+        # every bars read to web (the 2026-07-26 3-minute outage). 200 at once, always; the boot warm-up
+        # (bars_boot_warm) runs in the background from process start and its state is only REPORTED here.
+        body = _health()
+        body["warm"] = _warm_state()
+        return body
 
     @app.get("/internal/health")
     def internal_health():
@@ -435,7 +458,7 @@ def _build_app() -> FastAPI:
 
     @app.get("/api/ready")
     def ready():
-        return {"ready": True, "service": "bars-api", "pending": []}
+        return {"ready": True, "service": "bars-api", "pending": [], "warm": _warm_state()}   # observability only
 
     @app.get("/api/coverage")
     def coverage(_svc: dict = Depends(require_bars_service)):

@@ -774,3 +774,71 @@ test('PM16 (red first; review of #3089) a warm still pending with nothing in fli
   } finally { vi.useRealTimers() }
 }, 40000)
 
+// ⭐ (2026-11-28, the cloud A/B + the tab-click CPU profile: every return to a kept board was a fresh mount)
+//   LK20 (red first) a return to a board whose layout CHANGED ON SCREEN since it was opened (a widget moved) shows the
+//        kept board, the same instances, as it was left (and stores that layout), not a fresh mount of the template
+//   LK21 a board whose layout was SAVED ELSEWHERE meanwhile (another tab: the layout opened differs from the one the kept
+//        board was opened from) mounts fresh
+test('LK20 (red first) a return to a board changed on screen since it was opened shows the kept board', async () => {
+  mount()
+  await settle()
+  await go('Two Charts')
+  // the board in front changes on screen: a widget moved (a grid pass)
+  const moved = [{ i: 'chart-1', x: 2, y: 0, w: 8, h: 20 }, { i: 'chart-2', x: 10, y: 0, w: 8, h: 20 }]
+  await act(async () => { hosts.gridProps['chart-1,chart-2'].onLayoutChange(moved, { lg: moved }) })
+  await settle()
+  await go('Main Trading')
+  setPref.mockClear()
+  await go('Two Charts')
+  expect(hosts.created['chart-1'], 'the return mounted the board fresh (its layout had changed on screen)').toBe(1)
+  expect(hosts.effects['chart-1'], 'the return re-ran the board effects').toBe(1)
+  const stored = setPref.mock.calls.filter(([k]) => k === 'charts_workspace_layout').map(([, v]) => String(v)).pop() || ''
+  expect(stored.includes('"x":2'), 'the stored board is not the board shown (the template overwrote the moved widget)').toBe(true)
+})
+
+test('LK21 a board whose layout was saved elsewhere meanwhile mounts fresh', async () => {
+  const original = TWO.layout
+  try {
+    mount()
+    await settle()
+    await go('Two Charts')
+    await go('Main Trading')
+    // another tab saved TWO: the layout a dock open gives is not the one the kept board was opened from
+    TWO.layout = { ...original, widgets: original.widgets.map((w) => (w.id === 'chart-2' ? { ...w, x: 12 } : w)) }
+    await go('Two Charts')
+    expect(hosts.created['chart-1'], 'a board saved elsewhere was shown from the kept copy').toBe(2)
+  } finally { TWO.layout = original }
+})
+
+// (review of #3117) LK22 (red first) a PREBUILT (locked, scope 'global') layout: a dock TAB return shows it as it was left
+// (LK20), but an explicit open from the Layouts menu shows it PRISTINE (a fresh mount of the template)
+test('LK22 (red first) a menu open of a moved prebuilt layout is pristine; a tab return keeps it', async () => {
+  const scope0 = TWO.scope
+  TWO.scope = 'global'
+  try {
+    mount()
+    await settle()
+    await go('Two Charts')
+    const moved = [{ i: 'chart-1', x: 2, y: 0, w: 8, h: 20 }, { i: 'chart-2', x: 10, y: 0, w: 8, h: 20 }]
+    await act(async () => { hosts.gridProps['chart-1,chart-2'].onLayoutChange(moved, { lg: moved }) })
+    await settle()
+    await go('Main Trading')
+    await go('Two Charts')   // a TAB return: kept
+    expect(hosts.created['chart-1'], 'NON-VACUITY: a tab return of a prebuilt keeps the board as left').toBe(1)
+    await go('Main Trading')
+    // the Layouts menu: Open layout > Two Charts
+    const menuBtn = [...document.querySelectorAll('button[aria-haspopup="menu"]')].find((b) => /^Layouts/.test(b.getAttribute('aria-label') || ''))
+    expect(menuBtn, 'NON-VACUITY: the Layouts menu').toBeTruthy()
+    await act(async () => { menuBtn.click() })
+    await act(async () => { document.querySelector('[data-guide="workspace.openLayout"]').click() })
+    const item = [...document.querySelectorAll('[data-guide="workspace.layoutsMenu"] button')].find((b) => b.textContent.trim().startsWith('Two Charts'))
+    expect(item, 'NON-VACUITY: the menu lists the layout').toBeTruthy()
+    setPref.mockClear()
+    await act(async () => { item.click() })
+    await settle()
+    expect(hosts.created['chart-1'], 'a menu open of a prebuilt reused the moved kept board').toBe(2)
+    const stored = setPref.mock.calls.filter(([k]) => k === 'charts_workspace_layout').map(([, v]) => String(v)).pop() || ''
+    expect(stored.includes('"x":2'), 'the stored board kept the moved widget (not pristine)').toBe(false)
+  } finally { TWO.scope = scope0 }
+})
+

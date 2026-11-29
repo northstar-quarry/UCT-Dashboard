@@ -27,6 +27,7 @@ import {
   PanelSkeleton, PanelState, PanelSymbol, panelAsOf, useInTerminalPanel, usePanelFreshness, usePanelSymbolRows,
 } from '../../../components/terminal'
 import { usePanelSort } from '../../../components/terminal/usePanelView'
+import { PanelColumns, usePanelColumns } from '../../../components/terminal/PanelTable'
 import { formatCurrency, formatTimeEt } from '../../../lib/presentation/presentationPrimitives'
 import { ariaSortFor, nextSort, sortCaretFor, sortRows } from '../../../lib/presentation/dataGrid'
 import { canRetry, failureKind, failureText, useMarketRead } from './marketRead'
@@ -160,7 +161,7 @@ export function analystActions(body) {
 export const rowsOfKind = (rows, kind) => (normKind(kind) === 'all' ? rows : rows.filter((r) => r.kind === normKind(kind)))
 
 const COLUMNS = [
-  { key: 'sym', label: 'Symbol', title: 'Click a symbol to load it into the linked panels' },
+  { key: 'sym', label: 'Symbol', title: 'Click a symbol to load it into the linked panels', required: true },
   { key: 'firm', label: 'Firm', phoneHide: true },
   { key: 'action', label: 'Action' },
   { key: 'rating', label: 'Rating', title: 'The rating before and after, where the firm gave both' },
@@ -210,6 +211,8 @@ function UpgradesDay({ date, kind, onPick }) {
   // Customization pass 1: the sort is kept with the board (the panel's view), so a reload, a saved
   // board and a share link keep it (components/terminal/usePanelView.js `usePanelSort`).
   const [sort, setSort] = usePanelSort(LIST_ORDER)
+  // Polish pass 3: the shared Columns menu over this panel's own sort (Reset puts both back).
+  const cols = usePanelColumns({ columns: COLUMNS, sortIn: 'view', sortIsDefault: sort.key === LIST_ORDER.key && sort.dir === LIST_ORDER.dir })
   const rows = useMemo(() => sortRows(rowsOfKind(base.rows, kind), sort, { valueOf, isNumeric, tiebreak: byOrder }), [base.rows, kind, sort])
   const asOf = date ? (meta.date || date) : base.builtOn
   const report = panelAsOf(meta.full ? SOURCE_FULL : SOURCE, asOf)
@@ -269,6 +272,7 @@ function UpgradesDay({ date, kind, onPick }) {
         {sort.key !== 'order' ? (
           <button type="button" className={styles.chip} onClick={() => setSort(LIST_ORDER)} data-testid="terminal-updg-sort-reset">List order</button>
         ) : null}
+        {rows.length ? <PanelColumns table={cols} testId="terminal-updg-columns" /> : null}
       </div>
       {read.error && <p className={styles.note} role="status">{failureText(read.error, 'Analyst actions')} Showing the last read.</p>}
       {!date && base.wireStatus === 'stale' && (
@@ -297,7 +301,7 @@ function UpgradesDay({ date, kind, onPick }) {
           <table className={styles.table} data-testid="terminal-updg-table" aria-label={`${sentence(UPGRADE_KINDS[kind].plural)}, sortable`}>
             <thead>
               <tr>
-                {COLUMNS.map((c) => (
+                {cols.visible.map((c) => (
                   <th scope="col" key={c.key} title={c.title} aria-sort={ariaSortFor(sort, c.key, 'none')}
                     className={c.phoneHide ? styles.phoneHide : undefined}>
                     <button type="button" className={styles.sortBtn} onClick={() => setSort((s) => nextSort(s, c.key, firstDirFor))}
@@ -316,13 +320,15 @@ function UpgradesDay({ date, kind, onPick }) {
                     <span className={styles.rowNum} aria-hidden="true">{i + 1}</span>
                     <PanelSymbol sym={r.sym} className={styles.sym} />
                   </td>
-                  <td className={`${styles.phoneHide} ${styles.wrapCell}`}>{r.firm || 'Not given'}</td>
-                  <td className={r.tone === 'up' ? styles.up : r.tone === 'down' ? styles.down : undefined}>
-                    {r.action}
-                    {sourceTag(r.source) ? <><br /><span className={styles.muted} data-testid="terminal-updg-source">{sourceTag(r.source)}</span></> : null}
-                  </td>
-                  <td className={`${styles.wrapCell} ${styles.phoneTight}`}>{r.rating || 'Not given'}</td>
-                  <td>{r.target != null ? formatCurrency(r.target) : r.targetText || 'Not given'}</td>
+                  {cols.shows('firm') && <td className={`${styles.phoneHide} ${styles.wrapCell}`}>{r.firm || 'Not given'}</td>}
+                  {cols.shows('action') && (
+                    <td className={r.tone === 'up' ? styles.up : r.tone === 'down' ? styles.down : undefined}>
+                      {r.action}
+                      {sourceTag(r.source) ? <><br /><span className={styles.muted} data-testid="terminal-updg-source">{sourceTag(r.source)}</span></> : null}
+                    </td>
+                  )}
+                  {cols.shows('rating') && <td className={`${styles.wrapCell} ${styles.phoneTight}`}>{r.rating || 'Not given'}</td>}
+                  {cols.shows('target') && <td>{r.target != null ? formatCurrency(r.target) : r.targetText || 'Not given'}</td>}
                 </tr>
               ))}
             </tbody>
