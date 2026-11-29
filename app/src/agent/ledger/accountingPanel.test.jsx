@@ -13,6 +13,13 @@ const ledgerRows = () => ledgerCensus().rows
 const clearLedgerRows = () => { _resetLedger(); _clearAccountingSide() }
 
 vi.mock('../../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
+// S9: PR1's flag accepts only off | shadow, so `on` (PR3's enforce mode) is unreachable in the product until AUDIT signs
+// part (c)'s enforcement. This test reaches it through the flag's own test seam with the cap lifted, in this file only.
+vi.mock('./flag', async (orig) => {
+  const m = await orig()
+  let forced = null
+  return { ...m, ledgerMode: () => forced ?? m.ledgerMode(), _setLedgerTestMode: (x) => { forced = x } }
+})
 registerBuiltins()
 
 let p

@@ -299,6 +299,8 @@ export default defineConfig({
       './src/test-setup.js',
       ...(process.env.UCT_READ_CAPTURE_DIR ? ['./src/test-read-capture.js'] : []),
       ...(process.env.UCT_TEST_LEDGER ? ['./src/agent/ledger/__census__/shadowSetup.js'] : []),
+      // + M1 PR3: what the accounting WOULD say, beside the shadow census (UCT_TEST_ACCOUNTING_OUT; accountingShadowSetup.js)
+      ...(process.env.UCT_TEST_ACCOUNTING_OUT ? ['./src/agent/ledger/__census__/accountingShadowSetup.js'] : []),
     ],
     pool: 'forks',
     // The full suite (~3,100 tests under jsdom + echarts/recharts) peaks near
