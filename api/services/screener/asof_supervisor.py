@@ -284,7 +284,7 @@ def _repair_and_coverage() -> dict:
         out["repair"] = asof_archive.repair_index()
     except Exception as e:                                             # noqa: BLE001
         out["repair_error"] = f"{type(e).__name__}: {e}"[:200]
-        _alert("broken", f"The scanner history index could not be checked: {out['repair_error']}. "
+        _alert("broken", 1, 1, f"The scanner history index could not be checked: {out['repair_error']}. "
                "New past-date history is not being written until this clears.", {})
     try:
         cal = [int(r[0]) for r in bars_sqlite._conn().execute(
@@ -295,17 +295,19 @@ def _repair_and_coverage() -> dict:
         latest = cov.get("latest")
         behind = len([s for s in cal if latest and s > latest]) if latest else len(cal)
         out["sessions_behind"] = behind
-        if behind > ALERT_BEHIND:
-            _alert_behind(behind, cov)
+        _alert_behind(behind, cov)
     except Exception as e:                                             # noqa: BLE001
         out["coverage_error"] = f"{type(e).__name__}: {e}"[:200]
         if "repair_error" not in out:
-            _alert("broken", f"The scanner history coverage could not be read: {out['coverage_error']}.", {})
+            _alert("broken", 1, 1, f"The scanner history coverage could not be read: {out['coverage_error']}.", {})
     return out
 
 
-def _alert(kind: str, text: str, extra: dict) -> None:
-    """One chart_health_alerts warning per kind per day (the emitter de-duplicates by key)."""
+def _alert(kind: str, count: int, threshold: int, text: str, extra: dict) -> None:
+    """THE GUARD: a chart_health_alerts warning once `count` reaches `threshold` (sessions behind, failures
+    or memory stops in a row, an unreadable index); below it, nothing. One key per kind per day."""
+    if count < threshold:
+        return
     try:
         from api.services import chart_health_alerts
         chart_health_alerts.emit(f"screener_history_{kind}:{time.strftime('%Y-%m-%d')}", "warning", text, extra)
@@ -314,7 +316,7 @@ def _alert(kind: str, text: str, extra: dict) -> None:
 
 
 def _alert_behind(behind: int, cov: dict) -> None:
-    _alert("behind",
+    _alert("behind", behind, ALERT_BEHIND + 1,
            f"The scanner's past-date history is {behind} sessions behind (newest archived {cov.get('latest')}). "
            "Past-date scans on the newest days answer 'not prepared yet' until it catches up.",
            {k: cov.get(k) for k in ("sessions", "calendar", "earliest", "latest", "missing")})
@@ -343,9 +345,8 @@ def tick() -> float:
         n = int(read_status().get("mem_stops") or 0) + 1
         st.update(workers_after_mem_stop=max(MIN_WORKERS, workers - 2), mem_stops=n)
         _save_status(**st)
-        if n >= 3:
-            _alert("memory", f"The scanner history backfill was stopped for memory {n} times in a row "
-                   f"(now {st['workers_after_mem_stop']} processes).", {})
+        _alert("memory", n, 3, f"The scanner history backfill was stopped for memory {n} times in a row "
+               f"(now {st['workers_after_mem_stop']} processes).", {})
         return min(3600.0, 120.0 * (2 ** (n - 1)))     # back off: 2, 4, 8 … 60 min
     _save_status(**st)
     if res.get("hung") or res["rc"] != 0:
@@ -353,10 +354,9 @@ def tick() -> float:
         _save_status(failures=n)
         log.warning("[history-supervisor] backfill %s (failure %d); retrying later",
                     "hung" if res.get("hung") else f"exited rc={res['rc']}", n)
-        if n >= 3:
-            _alert("failing", f"The scanner history backfill has failed {n} times in a row (last: "
-                   f"{'hung' if res.get('hung') else 'rc=' + str(res['rc'])}). See /data/screener_history_backfill.log "
-                   "on the worker.", {})
+        _alert("failing", n, 3, f"The scanner history backfill has failed {n} times in a row (last: "
+               f"{'hung' if res.get('hung') else 'rc=' + str(res['rc'])}). See /data/screener_history_backfill.log "
+               "on the worker.", {})
         return min(3600.0, 300.0 * n)
     # a clean run: the failure and memory counters reset, and the full process count comes back
     _save_status(failures=0, mem_stops=0, workers_after_mem_stop=None)

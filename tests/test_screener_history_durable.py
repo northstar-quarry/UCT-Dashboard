@@ -249,15 +249,34 @@ def test_r6_no_launch_while_the_pod_is_near_its_limit(ticking, monkeypatch):
     assert sup.tick() == 600.0 and runs == []
 
 
-def test_r7_repeated_failures_alert(ticking, monkeypatch):
+def _capture_emits(monkeypatch):
+    from api.services import chart_health_alerts
+    sent = []
+    monkeypatch.setattr(chart_health_alerts, "emit", lambda key, sev, text, extra=None: sent.append(key.split(":")[0]))
+    return sent
+
+
+def test_r7_repeated_failures_alert_on_the_third_only(ticking, monkeypatch):
     install, _ = ticking
-    alerts = []
-    monkeypatch.setattr(sup, "_alert", lambda kind, text, extra: alerts.append(kind))
+    sent = _capture_emits(monkeypatch)
     monkeypatch.setattr(sup, "memory_fraction", lambda: 0.2)
     install({"rc": 1, "mem_stopped": False, "receipt": {}, "minutes": 1})
     for _ in range(3):
         sup.tick()
-    assert alerts == ["failing"]
+    assert sent == ["screener_history_failing"]
+
+
+def test_g1_history_behind_its_threshold_alerts(monkeypatch):
+    sent = _capture_emits(monkeypatch)
+    sup._alert_behind(sup.ALERT_BEHIND + 1, {"latest": 20261120})
+    assert sent == ["screener_history_behind"]
+
+
+def test_g2_CONTROL_history_within_its_threshold_alerts_nobody(monkeypatch):
+    sent = _capture_emits(monkeypatch)
+    sup._alert_behind(sup.ALERT_BEHIND, {"latest": 20261120})
+    sup._alert_behind(0, {"latest": 20261127})
+    assert sent == []
 
 
 def test_r8_the_child_is_first_for_the_oom_killer_and_niced():
