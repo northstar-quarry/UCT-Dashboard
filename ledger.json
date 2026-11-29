@@ -20214,6 +20214,41 @@
     "GIC",
     "AIN"
    ]
+  },
+  {
+   "id": "cloud/46310032843-1/ACT-open-m1",
+   "at": "2026-11-29T21:08:41+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GOOS",
+    "FDX",
+    "UPWK",
+    "TSCO",
+    "PRGO",
+    "LKQ",
+    "FOA",
+    "HUBG",
+    "WRD",
+    "MP",
+    "WSBF",
+    "RJET",
+    "AAUC"
+   ],
+   "reused": [
+    "GOOS",
+    "FDX",
+    "UPWK",
+    "TSCO",
+    "PRGO",
+    "LKQ",
+    "FOA",
+    "HUBG",
+    "WRD",
+    "MP",
+    "WSBF",
+    "RJET",
+    "AAUC"
+   ]
   }
  ]
 }
