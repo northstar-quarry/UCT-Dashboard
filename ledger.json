@@ -19252,6 +19252,41 @@
     "PBR-A",
     "HLIT"
    ]
+  },
+  {
+   "id": "cloud/46297202768-1/ACT-open-m1",
+   "at": "2026-11-29T18:52:59+00:00",
+   "source": "cloud",
+   "tickers": [
+    "HLNE",
+    "ELV",
+    "RZLT",
+    "BXSL",
+    "PI",
+    "SEPN",
+    "FDUS",
+    "EGY",
+    "GSK",
+    "UE",
+    "IGIC",
+    "MOG-A",
+    "SARO"
+   ],
+   "reused": [
+    "HLNE",
+    "ELV",
+    "RZLT",
+    "BXSL",
+    "PI",
+    "SEPN",
+    "FDUS",
+    "EGY",
+    "GSK",
+    "UE",
+    "IGIC",
+    "MOG-A",
+    "SARO"
+   ]
   }
  ]
 }
