@@ -34,7 +34,7 @@ KIND = skinds.KIND
 
 ENVS = (gw.DATA_ENV, gw.SCAN_ENV, gw.ISOLATED_ENV, gw.ISOLATED_KINDS_ENV, gw.KINDS_ENV, skinds.STUDY_ENV,
         skinds.STUDY_USERS_ENV, catalog.DATASETS_ENV, "UCT_AGENT_MEMBERS_ENABLED", "ECON_SERVING_SOURCE",
-        "FUNDAMENTALS_PIT_ENABLED", "MCAP_PIT_ENABLED", "MCAP_PIT_SOURCE", "UCT_AGENT_KNOWLEDGE")
+        "FUNDAMENTALS_PIT_ENABLED", "FUNDAMENTALS_PIT_SOURCE", "MCAP_PIT_ENABLED", "MCAP_PIT_SOURCE", "UCT_AGENT_KNOWLEDGE")
 
 
 @pytest.fixture(autouse=True)
@@ -723,3 +723,51 @@ def test_mutant_level_of_consulting_the_licensing_class_is_caught():
                  '    import api.services.provider_licensing_class\n',
                  '    x = displayable\n', '    x = obj.display_rank\n'):
         assert _class_reads(src.replace(good, leak + good)), leak
+
+
+# ── fundamental.pit: the SOURCE gate (AUDIT 11-29) ───────────────────────────────────────────────────────────────────
+# Its loader (series_adapters._fund_load) reads a LOCAL source only and refuses the production r2 read. Gated by
+# FUNDAMENTALS_PIT_ENABLED alone, a cloud-sourced server LISTED it as available while every read was refused. It now carries
+# the same source gate econ.series (ECON_SERVING_SOURCE) and market_cap.pit (MCAP_PIT_SOURCE) carry.
+def _fund_pit_listed() -> bool:
+    """catalog.describe's own view of the dataset (the list form is size-capped): `available` is what it is listed as."""
+    out = catalog.describe(["fundamental.pit"])
+    row = [d for d in out["datasets"] if d["id"] == "fundamental.pit"]
+    assert len(row) == 1, out
+    return row[0]["available"]
+
+
+def _fund_pit_refused() -> bool:
+    from api.services.uct_agent.study import series as study_series
+    why = study_series.check_ref({"ds": "fundamental.pit", "key": {"symbol": "AAPL"}, "field": "x"})
+    return why == "UCT fundamentals isn't available for studies right now"
+
+
+@pytest.mark.parametrize("source", [None, "r2", "R2", "", "db", "local", "LOCAL", "cloud"])
+@pytest.mark.parametrize("enabled", [False, True])
+def test_fundamental_pit_is_available_only_on_a_local_source_with_its_flag(monkeypatch, source, enabled):
+    if source is not None:
+        monkeypatch.setenv("FUNDAMENTALS_PIT_SOURCE", source)
+    if enabled:
+        monkeypatch.setenv("FUNDAMENTALS_PIT_ENABLED", "1")
+    spec = catalog.registry().get("fundamental.pit")
+    assert "envin:FUNDAMENTALS_PIT_SOURCE=db|local" in spec.gate and "flag:FUNDAMENTALS_PIT_ENABLED" in spec.gate
+    want = enabled and (source or "").strip().lower() in ("db", "local")
+    assert catalog.available(spec) is want
+    assert _fund_pit_listed() is want
+    assert _fund_pit_refused() is (not want)
+
+
+def test_fundamental_pit_without_its_source_gate_would_be_listed_on_r2_mutant(monkeypatch):
+    """The mutant (the gate this test file pins, dropped): on the production r2 source with the flag on, it reads as
+    AVAILABLE — the listed-but-every-read-refused state the gate exists to prevent. The real spec is not."""
+    import dataclasses
+    monkeypatch.setenv("FUNDAMENTALS_PIT_SOURCE", "r2")
+    monkeypatch.setenv("FUNDAMENTALS_PIT_ENABLED", "1")
+    spec = catalog.registry().get("fundamental.pit")
+    mutant = dataclasses.replace(spec, gate=tuple(g for g in spec.gate if not g.startswith("envin:FUNDAMENTALS_PIT_SOURCE")))
+    assert catalog.available(mutant) is True
+    assert catalog.available(spec) is False
+    from api.services.market_intel import series_adapters as sa
+    # and the loader indeed refuses that source (the reason the gate must hold): never fetched
+    assert sa._fund_load({"symbol": "AAPL", "series_id": "x"})["reason"] == "fundamentals_source_not_local"

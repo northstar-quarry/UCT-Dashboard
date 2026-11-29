@@ -6,7 +6,9 @@
   `econ/registry/series.json` + `publish.servable`), one field per series, licensing per series from the registry's
   own class (GREEN = public domain -> A). Off while `econ.latest` is off and the local econ source is unset (O-8).
 * fundamental.pit (row 21) and market_cap.pit (row 22): listed with their gates; fundamentals expose only metrics the
-  fundamentals catalog marks `formula_eligible` (none today), so the dataset is honest about having no fields yet.
+  fundamentals catalog marks `formula_eligible` (none today), so the dataset is honest about having no fields yet. Both are
+  available only on a LOCAL source (FUNDAMENTALS_PIT_SOURCE=db|local, MCAP_PIT_SOURCE=local): their loaders refuse the
+  production cloud read, so a cloud-sourced server never lists them as available.
 """
 from __future__ import annotations
 
@@ -97,7 +99,10 @@ def register(reg) -> None:
         cadence="per filing; effective when the filing became public",
         freshness={"md1": "periodic", "basis": "final"},
         source=("sec_edgar", "fundamentals"), member_source_name="UCT fundamentals",
-        gate=("flag:FUNDAMENTALS_PIT_ENABLED",), loader="api.services.market_intel.series_adapters.load",
+        # the loader reads a LOCAL source only (series_adapters._fund_load refuses the production r2 read): without this gate the
+        # dataset would be LISTED in prod while every read is refused (AUDIT 11-29; the same gate econ.series / market_cap.pit carry)
+        gate=("flag:FUNDAMENTALS_PIT_ENABLED", "envin:FUNDAMENTALS_PIT_SOURCE=db|local"),
+        loader="api.services.market_intel.series_adapters.load",
         ops=frozenset({"read", "values_at", "compare"}),
         inventory_rows=(21,), derived_from="api.services.fundamentals_pit.catalog.V1"))
     reg.register(DatasetSpec(
