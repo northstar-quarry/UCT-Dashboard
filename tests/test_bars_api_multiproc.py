@@ -91,8 +91,10 @@ def test_a_follower_never_starts_the_leaders_background_work(monkeypatch):
     asyncio.run(enter())
     assert "background" not in calls
     assert calls and calls[0][0] == "follower"
-    # what it would run if it is PROMOTED is exactly the leader's work
-    assert calls[0][1] is bam._start_background_work
+    # what it would run if it is PROMOTED is exactly the leader's work (after its CPU pin turns thread-level)
+    assert calls[0][1] is bam._promoted_background_work
+    calls[0][1]()
+    assert calls[-1] == "background"
 
 
 def test_the_leader_and_the_single_process_start_the_background_work(monkeypatch):

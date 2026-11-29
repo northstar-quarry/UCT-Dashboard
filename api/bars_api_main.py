@@ -263,9 +263,11 @@ async def _lifespan(app: FastAPI):
     # single process did; every other process is a FOLLOWER that only serves reads (api/services/bars_api_roles.py
     # says why each piece must stay single). Unset / 1 = "solo": the same work, in the same order, as before.
     from api.services import bars_api_roles
-    if bars_api_roles.elect() == "follower":
+    role = bars_api_roles.elect()
+    bars_cpu_pin.settle_role(role)          # a follower: process-level (every thread on its CPU); leader/solo: thread-level
+    if role == "follower":
         with bars_cpu_pin.background_spawning():
-            bars_api_roles.start_follower_services(_start_background_work)
+            bars_api_roles.start_follower_services(_promoted_background_work)
             from api.services import bars_boot_warm
             bars_boot_warm.start(None)     # the page cache is shared: a follower's own pass is short (background)
         _log.info("[bars-api] serving tier UP (follower) - /api/bars + /api/bars-history")
@@ -275,6 +277,15 @@ async def _lifespan(app: FastAPI):
         _start_background_work()
     bars_api_roles.start_leader_services()      # a no-op in the single process; its hand-off port SERVES (this CPU)
     yield
+
+
+def _promoted_background_work() -> None:
+    """A follower PROMOTED to leader (its leader died): its pin turns thread-level before the leader's background work
+    starts, so the heavy jobs run on the background set, not on its serving CPU."""
+    from api.services import bars_cpu_pin
+    bars_cpu_pin.settle_role("leader")
+    bars_cpu_pin.to_background()             # this (the promote-watch) thread starts them: they inherit its set
+    _start_background_work()
 
 
 def _cpu_pin():
@@ -785,10 +796,19 @@ def main() -> None:
         # each builds the app itself through the factory and elects its role in the lifespan.
         _log.info("[bars-api] starting %d worker processes on one socket (BARS_API_WORKERS)", n)
         uvicorn.run("api.bars_api_main:_build_worker_app", factory=True, workers=n, host=_listen_host(),
-                    port=port, log_level="info", timeout_graceful_shutdown=5)
+                    port=port, log_level="info", timeout_graceful_shutdown=5, access_log=_access_log())
         return
     uvicorn.run(_build_app(), host=_listen_host(), port=port, log_level="info",
-                timeout_graceful_shutdown=5)
+                timeout_graceful_shutdown=5, access_log=_access_log())
+
+
+def _access_log() -> bool:
+    """uvicorn's per-request access line, OFF unless BARS_API_ACCESS_LOG_ENABLED=1 (2026-11-28). Every process
+    writes it synchronously from its event loop to one shared stdout, which Railway rate-limits (~500 lines/s per
+    replica): at 500 members (~1,500 req/s) a blocked stdout would stall every request OUTSIDE its handler (the bench's
+    night run measured seconds of exactly that). Railway's own HTTP logs carry each request's path, status and
+    duration (`railway logs --http`), and a slow answer still logs itself (`[bars-slow]`, api/routers/bars.py)."""
+    return os.environ.get("BARS_API_ACCESS_LOG_ENABLED") == "1"
 
 
 def _listen_host() -> str:
