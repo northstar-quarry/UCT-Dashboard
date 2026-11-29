@@ -20367,6 +20367,41 @@
     "REZI",
     "APD"
    ]
+  },
+  {
+   "id": "cloud/46316744763-1/ACT-reopen-shift-m1",
+   "at": "2026-11-29T22:20:35+00:00",
+   "source": "cloud",
+   "tickers": [
+    "QLYS",
+    "MLTX",
+    "BABA",
+    "CPT",
+    "SBH",
+    "SHOO",
+    "RCKY",
+    "ESTA",
+    "BAH",
+    "XRAY",
+    "GEVO",
+    "HCSG",
+    "CCOI"
+   ],
+   "reused": [
+    "QLYS",
+    "MLTX",
+    "BABA",
+    "CPT",
+    "SBH",
+    "SHOO",
+    "RCKY",
+    "ESTA",
+    "BAH",
+    "XRAY",
+    "GEVO",
+    "HCSG",
+    "CCOI"
+   ]
   }
  ]
 }
