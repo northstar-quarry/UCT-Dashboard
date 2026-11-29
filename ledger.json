@@ -18723,6 +18723,60 @@
     "MDAI",
     "DGICB"
    ]
+  },
+  {
+   "id": "cloud/46288853500-1/COV-def-dd-typed",
+   "at": "2026-11-29T17:23:10+00:00",
+   "source": "cloud",
+   "tickers": [
+    "DIOD",
+    "REXR",
+    "NCDL",
+    "TITN",
+    "NXT",
+    "SHLS",
+    "SNEX",
+    "ROST",
+    "ICFI"
+   ],
+   "reused": [
+    "DIOD",
+    "REXR",
+    "NCDL",
+    "TITN",
+    "NXT",
+    "SHLS",
+    "SNEX",
+    "ROST",
+    "ICFI"
+   ]
+  },
+  {
+   "id": "cloud/46288853500-1/COV-def-d30-typed",
+   "at": "2026-11-29T17:23:10+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SAAQ",
+    "MTCH",
+    "KNTK",
+    "ERII",
+    "ARIS",
+    "CAPR",
+    "SKE",
+    "TTC",
+    "CSIQ"
+   ],
+   "reused": [
+    "SAAQ",
+    "MTCH",
+    "KNTK",
+    "ERII",
+    "ARIS",
+    "CAPR",
+    "SKE",
+    "TTC",
+    "CSIQ"
+   ]
   }
  ]
 }
