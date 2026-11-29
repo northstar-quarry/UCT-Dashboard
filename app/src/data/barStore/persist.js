@@ -99,10 +99,26 @@ export function rowHashLegacy(b) {
   return h >>> 0
 }
 
-/** Snapshot → the cache's legacy row shape (closed rows only). */
+/** Snapshot → the cache's legacy row shape ({t, o, h, l, c, v} only).
+ *  ⭐ (2026-11-29, boot garbage, item E) a store row is frozen and kept across snapshots (only new or changed rows are new
+ *  objects), so its cache row is built ONCE and remembered (`_cacheRowOf`): a write allocates only its array and the rows
+ *  it has not seen, never a copy of every row on every write (persist encode was 26-57 MB of garbage per /charts open).
+ *  Only t o h l c v are written: the store's own rows also carry rev / fin / src / ab, and persisting those would enlarge
+ *  every record and every boot read (12k-row 5m series, measured: 1.25 MB against 0.79 MB serialized, +0.6 MB per read). */
+const _cacheRows = new WeakMap()   // store row -> its cache row (intraday)
+const _dateRows = new WeakMap()    // store row -> its cache row (D/W/M: t as the date label)
+function _cacheRowOf(b, date) {
+  const memo = date ? _dateRows : _cacheRows
+  let r = memo.get(b)
+  if (!r) {
+    r = Object.freeze({ t: date ? unixToDateLabel(b.t) : b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })
+    if (Object.isFrozen(b)) memo.set(b, r)   // a row that can still change is never remembered
+  }
+  return r
+}
 export function toCacheRows(s) {
   const date = isDateTf(s.tf)
-  return s.bars.map((b) => ({ t: date ? unixToDateLabel(b.t) : b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }))
+  return s.bars.map((b) => _cacheRowOf(b, date))
 }
 
 /** The provenance envelope of snapshot `s`. */

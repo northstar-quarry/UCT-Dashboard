@@ -386,7 +386,8 @@ THE RULES
 13. {percent_format}
 14. {fill_in}
 15. {strict_pivot}
-16. {financial_period}"""
+16. N BARS, DAYS OR SESSIONS IS N VALUES. "The 20-day average" reads 20 values: the current bar and the 19 before it (ta.sma(x, 20), or a loop over offsets 0 to 19). "The 20 days BEFORE today" is offsets 1 to 20. A loop or a buffer over history runs over exactly N rows; count them before you return the script (19 is the usual slip).
+17. {financial_period}"""
 
 #: ⭐ RULE 15: STRICT WORDS ON BOTH SIDES OF A BAR ARE NOT ta.pivothigh (coordinator's ruling, 2026-11-25). cap-03's
 #: words ("a swing high is a bar whose high is above the highs of the 3 bars before it and the 3 bars after it") came
@@ -676,7 +677,7 @@ def contract(ref: Optional[Mapping[str, Any]] = None) -> str:
     """The contract as the assistant reads it: the rules, with rule 10's examples taken from the reference.
     Rule 16 names `request.financial`, so it is there only while the financial door answers every member
     (`financial_open_to_members`): a read whose door is dark is never handed over, in a rule or anywhere else."""
-    rules = CONTRACT if financial_open_to_members() else CONTRACT.replace("\n16. {financial_period}", "")
+    rules = CONTRACT if financial_open_to_members() else CONTRACT.replace("\n17. {financial_period}", "")
     return (rules.replace("{own_functions}", _own_functions_said(ref)).replace("{last_bar}", _last_bar_said(ref))
             .replace("{number_on_bars}", NUMBER_ON_BARS_RULE)
             .replace("{percent_format}", PERCENT_FORMAT_RULE).replace("{fill_in}", FILL_IN_RULE)

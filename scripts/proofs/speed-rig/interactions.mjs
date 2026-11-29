@@ -103,6 +103,21 @@ function actLib(armed = false, armHover = false) {
     const o = p ? { ...p } : { ...A.readChart(h), pt: window.__paintProbe ? null : -1 }
     const W = A.front(id)
     o.r = A.rect(W, id)
+    // (2026-11-29, --act-fit=1) THE CANVAS FITS ITS BOX: every visible canvas of the chart, its backing size against its CSS
+    // box x devicePixelRatio. A frame painted with a canvas whose bitmap is still the old size is a stretched (or squashed)
+    // chart; `fit` = [the worst |bitmap - box| over width and height in device px, the canvases read]
+    if (W && A.opts.fit) {
+      let worst = 0, n = 0
+      const dpr = window.devicePixelRatio || 1
+      for (const cv of W.querySelectorAll('canvas')) {
+        if (cv.closest('[inert]')) continue
+        const r = cv.getBoundingClientRect()
+        if (!(r.width > 0 && r.height > 0)) continue
+        n++
+        worst = Math.max(worst, Math.abs(cv.width - Math.round(r.width * dpr)), Math.abs(cv.height - Math.round(r.height * dpr)))
+      }
+      o.fit = [worst, n]
+    }
     if (W) {
       const c = A.cache.get(id)
       let hl = c && live(c.hl) && W.contains(c.hl) ? c.hl : null
@@ -603,7 +618,7 @@ export async function runActs(ctx) {
       await sleep(400)
     }
   } else if (kind === 'resize') {
-    await run(`window.__act.start(${JSON.stringify({ ids })})`)
+    await run(`window.__act.start(${JSON.stringify({ ids, fit: arg('act-fit', '') === '1' })})`)
     // the edge between the chart and its neighbour: the merged seam, else the chart's own right-edge handle (the board's
     // custom handles, `widget.resize.e`: the neighbour shrinks live), else its corner
     const findEdge = async () => { let e = await elAt('[data-guide="workspace.seam"][aria-orientation="vertical"]', null, null)

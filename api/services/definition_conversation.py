@@ -991,6 +991,10 @@ CONVERSE_SYSTEM_PROMPT = (
     "solid/dashed/dotted/largeDashed, breaks true where a line has no value on some bars by "
     "design -- a level kept N bars after an event -- so it is not joined across them), "
     "set_marker / remove_marker, set_paint / "
+    # ⭐⭐ (2026-11-29, hidden set H05 / H26) an adjustable LENGTH is the formula's own number, never a declared setting
+    "(an adjustable length, window or period is NEVER a set_input: every number written in the formula is already a setting the "
+    "member can change, so write the length as a number and say in `reply` that it is adjustable in the settings; a set_input is "
+    "only for a threshold or a multiple the formula then reads by name, and one no formula reads is refused) "
     # ⭐⭐ (2026-11-29, hidden set H38) a marker can show a NUMBER on its bar
     "(set_marker `textFrom` names another output whose value is written on each marked bar, compactly: a volume label over the day it happened is a yes/no output with set_marker textFrom: \"vol\" and an output vol = volume hidden with set_style hidden; never move such a number into a table instead) "
     "remove_paint (markers, paints and alerts need a yes/no output, type \"condition\"), "
