@@ -14883,6 +14883,36 @@
     "XLO",
     "MCGA"
    ]
+  },
+  {
+   "id": "cloud/46215330068-1/COV-def-dd-arrows",
+   "at": "2026-11-29T02:20:41+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AUC",
+    "GECCI",
+    "AETR",
+    "NAKA",
+    "UPXI",
+    "SNAL",
+    "FNWB",
+    "LKSP",
+    "GHXI",
+    "CSBR",
+    "ATHE",
+    "CUVL",
+    "SPRB"
+   ]
+  },
+  {
+   "id": "cloud/46215330068-1/COV-def-tabs",
+   "at": "2026-11-29T02:20:41+00:00",
+   "source": "cloud",
+   "tickers": [
+    "VRAX",
+    "BBGI",
+    "NXPL"
+   ]
   }
  ]
 }
