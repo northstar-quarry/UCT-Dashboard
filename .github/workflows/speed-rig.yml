@@ -203,6 +203,7 @@ jobs:
       - name: Self-checks (the planner, the ledger and the grader can each fail)
         run: |
           python scripts/proofs/speed-rig/plan.py --self-check
+          python scripts/proofs/speed-rig/whoami.py --self-check
           python scripts/proofs/speed-rig/grade.py --self-check
           python scripts/proofs/speed-rig/lane.py --self-check
           node scripts/proofs/speed-rig/rig_dates.mjs --self-check
@@ -406,6 +407,8 @@ jobs:
           SPEED_RIG_RUNNER: ${{ vars.FAST_RUNNER || 'ubuntu-24.04' }}
         run: |
           set -uo pipefail
+          # (2026-11-28) the bench account's user id, for production's MARKET_DATA_RATE_EXEMPT_USER_IDS (an id, never a secret)
+          python3 scripts/proofs/speed-rig/whoami.py || true
           python3 scripts/proofs/speed-rig/lane.py --plan "$RUNNER_TEMP/plan/plan.json" --lane "${{ matrix.lane }}" --out "$RUNNER_TEMP/out"
           rc=$?
           python3 - "$RUNNER_TEMP/out" <<'EOF'
