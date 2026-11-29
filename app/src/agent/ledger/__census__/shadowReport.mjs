@@ -7,15 +7,16 @@ import path from 'node:path'
 const dir = process.argv[2]
 if (!dir) { console.error('usage: shadowReport.mjs <dir> [--json]'); process.exit(2) }
 const files = fs.readdirSync(dir).filter(f => f.endsWith('.json')).map(f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')))
-const R = { files: files.length, tests: 0, rows: 0, steps: 0, orphans: 0, orphanKinds: {}, unattributedInRows: 0, unmapped: 0, openAtEnd: 0, schemaProblems: 0,
+const R = { files: files.length, tests: 0, rows: 0, steps: 0, orphans: 0, spill: 0, spillKinds: {}, orphanKinds: {}, unattributedInRows: 0, unmapped: 0, openAtEnd: 0, schemaProblems: 0,
   annotateDropped: 0, entries: {}, paths: {}, outcomes: {}, causes: {}, spanSources: {}, unaccounted: 0, unaccountedByEntry: {}, waiting: 0, final: {}, late: 0,
   rowsWithTargets: 0, filesWithOrphans: [], us: [] }
 const inc = (o, k, n = 1) => { o[k] = (o[k] || 0) + n }
 for (const f of files) {
-  R.tests += f.tests; R.orphans += f.orphans; R.unmapped += f.unmapped; R.openAtEnd += f.openAtEnd; R.schemaProblems += f.schemaProblems
+  R.tests += f.tests; R.orphans += f.orphans; R.spill += f.spill || 0; R.unmapped += f.unmapped; R.openAtEnd += f.openAtEnd; R.schemaProblems += f.schemaProblems
   R.annotateDropped += f.annotateDropped || 0
   if (f.orphans) R.filesWithOrphans.push(`${f.file}:${f.orphans}`)
   for (const [k, n] of Object.entries(f.orphanKinds || {})) inc(R.orphanKinds, k, n)
+  for (const [k, n] of Object.entries(f.spillKinds || {})) inc(R.spillKinds, k, n)
   R.us.push(...(f.timingsUs || []))
   for (const r of f.rows) {
     R.rows += 1; inc(R.entries, r.entry); inc(R.final, r.final?.outcome || 'none')
@@ -44,7 +45,7 @@ R.pathsMissing = ALL_PATHS.filter(p => !R.paths[p])
 if (process.argv.includes('--json')) console.log(JSON.stringify(R, null, 2))
 else {
   console.log(`M1 shadow report — ${R.files} files, ${R.tests} tests, ${R.rows} rows, ${R.steps} steps`)
-  console.log(`  unattributed ${R.unattributed} (orphans ${R.orphans} ${JSON.stringify(R.orphanKinds)}; in-row ${R.unattributedInRows}) · rows open at test end ${R.openAtEnd} · schema problems ${R.schemaProblems} · unmapped kinds ${R.unmapped}`)
+  console.log(`  unattributed ${R.unattributed} (orphans ${R.orphans} ${JSON.stringify(R.orphanKinds)}; in-row ${R.unattributedInRows}) · spill after a test that ended mid-turn ${R.spill} ${JSON.stringify(R.spillKinds)} · rows open at test end ${R.openAtEnd} · schema problems ${R.schemaProblems} · unmapped kinds ${R.unmapped}`)
   console.log(`  unaccounted steps ${R.unaccounted} (${JSON.stringify(R.unaccountedByEntry)}) · accounted ${R.accountedRate} · waiting ${R.waiting} · late events ${R.late}`)
   console.log(`  outcomes ${JSON.stringify(R.outcomes)} · final ${JSON.stringify(R.final)}`)
   console.log(`  entries ${JSON.stringify(R.entries)} · paths ${JSON.stringify(R.paths)} · paths never seen ${JSON.stringify(R.pathsMissing)}`)

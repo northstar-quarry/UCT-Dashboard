@@ -19,14 +19,20 @@ if (MODE) {
   const { schemaProblems } = await import('../validate')
 
   const out = globalThis.process?.env?.UCT_TEST_LEDGER_OUT || ''
-  const acc = { tests: 0, rows: [], timingsUs: [], annotateDropped: 0, orphans: 0, orphanKinds: {}, unmapped: 0, openAtEnd: 0, schemaProblems: 0, problemSamples: [] }
+  const acc = { tests: 0, rows: [], timingsUs: [], annotateDropped: 0, orphans: 0, spill: 0, spillKinds: {}, orphanKinds: {}, unmapped: 0, openAtEnd: 0, schemaProblems: 0, problemSamples: [] }
 
+  // a test that ENDS while its turn still runs (it did not wait for idle) leaves a row open; the next test's reset drops it, and
+  // what that abandoned turn still pushes lands with no row. Counted apart as SPILL (a harness boundary), never as an orphan.
+  let spillWindow = false
   beforeEach(() => { _resetLedger(); _setLedgerTestMode(MODE) })
   afterEach((ctx) => {
     const c = ledgerCensus()
     acc.tests += 1
-    acc.orphans += c.orphans
-    for (const [k, n] of Object.entries(c.orphanKinds)) acc.orphanKinds[k] = (acc.orphanKinds[k] || 0) + n
+    const bucket = spillWindow ? 'spill' : 'orphans'
+    acc[bucket] += c.orphans
+    const kinds = spillWindow ? acc.spillKinds : acc.orphanKinds
+    for (const [k, n] of Object.entries(c.orphanKinds)) kinds[k] = (kinds[k] || 0) + n
+    spillWindow = c.open
     acc.unmapped += c.unmapped
     acc.annotateDropped += c.annotateDropped
     acc.timingsUs.push(...c.timings)
