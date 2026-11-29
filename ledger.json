@@ -18633,6 +18633,36 @@
     "CHRS",
     "MF"
    ]
+  },
+  {
+   "id": "cloud/46286458186-1/COV-def-dd-arrows",
+   "at": "2026-11-29T16:53:09+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TUSK",
+    "TONT",
+    "CAMP",
+    "TPET",
+    "GAINI",
+    "VCRE",
+    "LTRX",
+    "ARXS",
+    "WHFCL",
+    "VTVT",
+    "MGLD",
+    "CRDF",
+    "NHP"
+   ]
+  },
+  {
+   "id": "cloud/46286458186-1/COV-def-tabs",
+   "at": "2026-11-29T16:53:09+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AUDC",
+    "CGABL",
+    "WATR"
+   ]
   }
  ]
 }
