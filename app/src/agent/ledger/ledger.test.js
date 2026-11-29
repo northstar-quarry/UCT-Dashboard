@@ -1,7 +1,7 @@
 // M1 PR1 — the ledger module: the frozen NOOP (S1), the flag (S9), rows and their census, step tags across clones (S7),
 // the closed schemas, the content-free statistics and the conversation switch.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { NOOP, ledgerFor, ledgerEntry, ledgerCensus, _resetLedger, sigOf, _wordsOf } from './ledger'
+import { NOOP, ledgerFor, ledgerEntry, ledgerCensus, _resetLedger, sigOf, _wordsOf, registerAccounting, registerVerifier } from './ledger'
 import { _setLedgerTestMode, ledgerMode, LEDGER_KEY, ACCEPTED_MODES } from './flag'
 import { LEDGER_METHODS, STEP_TAG, projectDescribeForModel } from './types'
 import { OUTCOME_MAP } from './outcomes'
@@ -13,7 +13,8 @@ import { turnStart, turnEnd, _resetTurns } from '../trace'
 import * as client from '../agentClient'
 
 const L = () => ledgerFor(null)
-beforeEach(() => { _resetLedger(); _setLedgerTestMode(null); _resetTurns(); client._resetAgentConfig(); try { localStorage.clear() } catch { /* */ } })
+// (follow-up: deterministic) no accounting / verifier a test (or another PR's module) registered survives into the next test
+beforeEach(() => { registerAccounting(null); registerVerifier(null); _resetLedger(); _setLedgerTestMode(null); _resetTurns(); client._resetAgentConfig(); try { localStorage.clear() } catch { /* */ } })
 
 describe('S1 — the NOOP', () => {
   it('is frozen, carries every method, and returns undefined for garbage without touching it', () => {
@@ -191,6 +192,24 @@ describe('rows (shadow)', () => {
     L().clear()
     expect(ledgerCensus().rows).toEqual([]); expect(_wordsOf(id)).toBeNull()
   })
+  it('follow-up (AUDIT 2b): an async tail after the row closed is that row\u2019s LATE event, never an orphan — until the next row', () => {
+    L().open('dismiss', null)
+    L().onRecord({ outcomeData: { kind: 'dismissed' } })
+    const a = L().close()
+    L().onPush({ role: 'outcome' })                          // dismiss's un-awaited read-back of a step plan, after close
+    let c = ledgerCensus()
+    expect(c.orphans).toBe(0)
+    const ra = c.rows.find(r => r.id === a.id)
+    expect(ra.census.late).toBe(1)
+    expect(ra.census.pushes).toEqual({ outcome: 1 })
+    L().open('send', 'next request')                       // the next row ends the tail
+    L().onPush({ role: 'agent' })
+    const b = L().close()
+    c = ledgerCensus()
+    expect(c.rows.find(r => r.id === a.id).census.late).toBe(1)
+    expect(c.rows.find(r => r.id === b.id).census.pushes).toEqual({ agent: 1 })
+    for (const r of c.rows) expect(schemaProblems(r)).toEqual([])
+  })
   it('assign (PR3) only moves a step toward not-done (AUDIT rev 2)', () => {
     L().open('send', 'a, b, c, d, e')
     L().seed(['s1', 's2', 's3', 's4', 's5'].map(() => ({ kind: 'write', span: null, spanSource: 'derived' })))
@@ -267,15 +286,19 @@ describe('rows (shadow)', () => {
   it('rev 3 (AUDIT): annotate keeps only listed keys and closed values; garbage is dropped and counted', () => {
     L().open('send', 'x'); L().onRecord({ outcomeData: { kind: 'applied' } })
     const long = 'x'.repeat(500)
+    // (follow-up) a DELTA around exactly these calls, taken before close() (where a registered extension could run): nothing
+    // an earlier test left running can count into it
+    const d0 = ledgerCensus().annotateDropped
     L().annotate('s1', { targets: [{ kind: 'chart', ref: 'NVDA', method: 'named' }, { kind: 'chart', ref: long, method: 'named' }, { kind: 'chart', ref: { a: 1 }, method: 'named' },
       { kind: 'chart', ref: 7, method: 'named' }, { kind: 'chart', ref: 'c0', method: 'named', quote: 'NVDA 182.40' }, 'junk'], note: 'buy NVDA', nested: { a: { b: 1 } } })
     L().annotate('s1', { verify: { checked: true, inPlace: true, onTarget: true, saved: 'yes', supersededBy: 'NVDA', late: 182.4, data: { x: 1 } } })
     L().annotate('s1', { verify: { checked: 'yes', inPlace: true, onTarget: true, saved: 'yes' } })
     L().annotate('s1', 'NVDA'); L().annotate('nope', { targets: [] })
+    const dropped = ledgerCensus().annotateDropped - d0
     const r = L().close()
     expect(r.steps[0].targets).toEqual([{ kind: 'chart', ref: 'c0', method: 'named' }])
     expect(r.steps[0].verify).toEqual({ checked: true, inPlace: true, onTarget: true, saved: 'yes' })
-    expect(ledgerCensus().annotateDropped).toBe(14)   // 6 targets/keys + 2 fact keys + 3 + 1 verify + 1 non-object + 1 unknown step
+    expect(dropped).toBe(14)   // 6 targets/keys + 2 fact keys + 3 + 1 verify + 1 non-object + 1 unknown step
     expect(JSON.stringify(r)).not.toMatch(/NVDA|182|xxxx/)
     expect(schemaProblems(r)).toEqual([])
   })

@@ -216,6 +216,9 @@ function target() {
   if (state.open) return state.open
   const sl = state.slot
   if (sl?.abandoned && sl.lastRow) { const r = rowById(sl.lastRow); if (r) { r.census.late += 1; return r } }
+  // (follow-up, AUDIT 2b) the owner's row CLOSED and its request left an async tail (dismiss's un-awaited read-back of a step
+  // plan): until that owner opens its next row, what it still says is that row's — a late event, never an orphan
+  if (sl?.lastClosed) { const r = rowById(sl.lastClosed); if (r) { r.census.late += 1; return r } }
   return null
 }
 function orphan(what) {
@@ -289,6 +292,7 @@ const live = {
     }
     if (entry !== 'send') defaultStep(row)
     state.open = row
+    if (state.slot) state.slot.lastClosed = null
     state.depth = 1
     keep(row)
   },
@@ -301,6 +305,7 @@ const live = {
     row.closed = true
     state.open = null
     state.depth = 0
+    if (state.slot) state.slot.lastClosed = row.id   // its async tail (until this owner's next row) lands here, late
     // the asked steps of the row this one continued are settled by it (they stay "asked" in their own row's account)
     if (row.resumes) {
       const r0 = rowById(row.resumes.row)
@@ -389,7 +394,7 @@ const live = {
     if (role === 'error') addPath(row, 'error')
     const m = PUSH_ROLE_MAP[role]
     if (m) addEvidence(row, { src: 'push', outcome: m.outcome, cause: m.cause, ...(item?.unsaved ? { saved: false } : {}) })
-    if (state.lateTarget === row.id) finalize(row)
+    if (row.closed) finalize(row)
   },
   onRecord(body) {
     const row = target()
@@ -403,7 +408,7 @@ const live = {
     if (!m) { if (kind !== '(none)') state.unmapped += 1; return }
     if (m.stop) { priv.get(row).stopped = true; return }
     addEvidence(row, { src: 'record', kind, outcome: m.outcome, cause: m.cause, ...(m.saved === false ? { saved: false } : {}) })
-    if (state.lateTarget === row.id) finalize(row)
+    if (row.closed) finalize(row)
   },
   onEnvelope(env, path) {
     const row = state.open
@@ -561,7 +566,7 @@ export function peekRow() {
 const DEFAULT_OWNER = Object.freeze({ name: 'default' })
 const slots = new Map()          // owner → { open, depth, abandoned, lastRow }
 const views = new WeakMap()      // owner → its frozen view
-const slotOf = (owner) => { let sl = slots.get(owner); if (!sl) { sl = { open: null, depth: 0, abandoned: false, lastRow: null }; slots.set(owner, sl) } return sl }
+const slotOf = (owner) => { let sl = slots.get(owner); if (!sl) { sl = { open: null, depth: 0, abandoned: false, lastRow: null, lastClosed: null }; slots.set(owner, sl) } return sl }
 function view(owner) {
   let v = views.get(owner)
   if (v) return v
