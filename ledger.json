@@ -17718,6 +17718,60 @@
     "CHPG",
     "LONA"
    ]
+  },
+  {
+   "id": "cloud/46271982288-1/COV-def-dd-typed",
+   "at": "2026-11-29T14:23:17+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RMIX",
+    "CRBG",
+    "GHRS",
+    "MGNI",
+    "KGC",
+    "ASC",
+    "PAGP",
+    "FHI",
+    "GRAL"
+   ],
+   "reused": [
+    "RMIX",
+    "CRBG",
+    "GHRS",
+    "MGNI",
+    "KGC",
+    "ASC",
+    "PAGP",
+    "FHI",
+    "GRAL"
+   ]
+  },
+  {
+   "id": "cloud/46271982288-1/COV-def-d30-typed",
+   "at": "2026-11-29T14:23:17+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FORM",
+    "FN",
+    "ROAD",
+    "OYSE",
+    "BLZR",
+    "THC",
+    "AI",
+    "AMRC",
+    "KEX"
+   ],
+   "reused": [
+    "FORM",
+    "FN",
+    "ROAD",
+    "OYSE",
+    "BLZR",
+    "THC",
+    "AI",
+    "AMRC",
+    "KEX"
+   ]
   }
  ]
 }
