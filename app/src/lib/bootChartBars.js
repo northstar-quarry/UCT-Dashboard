@@ -27,8 +27,11 @@
 //    asked first is never started (`noteChartAsked`).
 //  * Intraday native timeframes only (1/5/15/30/60): a D/W/M tail is split, cut and covered by state only the mounted
 //    chart has (network.js `_tailJob`). At most BOOT_CHART_BARS_MAX charts.
-//  * Not where device-store copies may exist (`uct.deviceStore.files` '1'): such a chart asks a `since=` delta, never this
-//    URL, so the early ask would only be waste.
+//  * ⛔ NOT GATED ON THE DEVICE STORE'S MARKER (`uct.deviceStore.files`). The store is on by default on a desktop and writes
+//    the marker on its first run, on ANY page (the rig's front page, a member's login page): the gate turned the early
+//    ask off for every desktop browser, a fresh one included (A/B 46274072527: B asked its bars at the same ~900 ms as A).
+//    A chart that holds a local copy asks a `since=` delta instead of this URL, and the early answer then goes unused:
+//    at most BOOT_CHART_BARS_MAX small requests per cold /charts document (`window.__uctBootChartBars` counts them).
 //  * Market data only: a bars window is the same for every member, and the request carries the session cookie exactly as
 //    the chart's own would (the same `fetch(url)` init as `_chartLaneFetch`).
 
@@ -36,8 +39,6 @@ import { monoNow } from './serverClock'
 
 export const BOOT_CHART_BARS_MAX = 2
 export const BOOT_CHART_BARS_ADOPT_WINDOW_MS = 10_000
-// (the device store's own marker, data/deviceStore/residue.js DEVICE_FILES_KEY; restated: residue.js may import nothing)
-export const DEVICE_FILES_KEY = 'uct.deviceStore.files'
 const NATIVE_INTRADAY = new Set(['1', '5', '15', '30', '60'])
 const GROUP_RE = /^[A-H]$/
 
@@ -88,9 +89,6 @@ export function firstBoardAsks(prefs, max = BOOT_CHART_BARS_MAX) {
   return out
 }
 
-function safeStorage() {
-  try { return typeof window !== 'undefined' ? window.localStorage : null } catch { return null }
-}
 function pathNow() {
   try { return typeof location !== 'undefined' ? location.pathname : '' } catch { return '' }
 }
@@ -100,7 +98,7 @@ const defaultLoad = () => Promise.all([import('../data/barStore/network'), impor
 /** usePreferences, on EVERY successful read: only the document's first one does anything (see the header). Returns a
  *  promise of the URLs asked (tests, diagnostics). */
 export function startBootChartBars(prefs, {
-  path = pathNow(), storage = safeStorage(), load = defaultLoad,
+  path = pathNow(), load = defaultLoad,
   fetchImpl = (typeof fetch === 'function' ? fetch : null),
 } = {}) {
   if (started) return Promise.resolve([])
@@ -108,7 +106,6 @@ export function startBootChartBars(prefs, {
   const skip = (why) => { diag.skipped = why; asksOut = true; return Promise.resolve([]) }
   if (!fetchImpl) return skip('no fetch')
   if (!/^\/charts\/?$/i.test(path || '')) return skip('not /charts')
-  try { if (storage?.getItem(DEVICE_FILES_KEY) === '1') return skip('device copies') } catch { /* storage blocked: ask */ }
   const asks = firstBoardAsks(prefs)
   if (!asks.length) return skip('no intraday chart')
   return load().then(({ barsUrl, barsCountFor, keyOf }) => {
