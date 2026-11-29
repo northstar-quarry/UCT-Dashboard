@@ -550,3 +550,85 @@ def test_GEN_the_data_sync_meta_writes_are_stamped():
 
 def test_GEN_the_commit_census_can_FAIL():
     assert len(re.findall(r'\.commit\(\)|execute\("COMMIT"\)', 'c.commit()\nx.execute("COMMIT")')) == 2
+
+
+def test_GEN_a_commit_landing_DURING_a_delta_read_keeps_the_key_pending(store):
+    """The race the generation closes: the publisher reads the generation, reads the store, and a writer commits (and
+    releases its note) before the publisher resolves. Its note was taken at the generation the publisher read, so it
+    is NOT resolved (strictly greater only) and the next tick publishes the committed value."""
+    b = Bucket()
+    bs.put_bars("AAA", "5", _rows("5", 3, 2, 10.0))
+    conn = sqlite3.connect(bs._DB_PATH, timeout=5, isolation_level=None)
+    fired = []
+
+    def meta_many(keys):
+        out = bs.series_meta_many(keys)
+        if keys is not None and fired == [0]:
+            fired[0] = 1
+            conn.execute("COMMIT")                        # lands after the read, before the resolve
+            bs._committed()
+        return out
+    pub = cs.Publisher(put=b.put, meta_many=meta_many, delete=b.delete)
+    pub.publish_once()                                    # the first full
+    bs.record_verified("AAA", "5", 1.0)                   # AAA:5 pending: the next tick is a delta that reads it
+    conn.execute("BEGIN IMMEDIATE")
+    _open_txn_write(conn, "AAA", "5", 77.0)
+    fired.append(0)                                       # arm: the next delta read commits mid-tick
+    pub.publish_once()
+    assert fired == [1] and ("AAA", "5") in cs._dirty     # read below the commit's generation: still pending
+    pub.publish_once()
+    conn.close()
+    got = cs.fold(b.head(), b.get)
+    assert got == _truth(got) and got["AAA:5"] == cs.entry(bs.series_meta("AAA", "5"))
+
+
+def test_GEN_a_floor_bumped_during_a_PENDING_full_keeps_it_pending(store):
+    """A full that is pending (a floor) is being read when ANOTHER floor lands: noted at the generation the read
+    started at, so the full stays pending and the next tick reads every series again."""
+    b = Bucket()
+    for s_ in SYMS:
+        bs.put_bars(s_, "5", _rows("5", 3, 2, 10.0))
+    armed = []
+
+    def meta_many(keys):
+        out = bs.series_meta_many(keys)
+        if keys is None and armed == [1]:
+            armed[0] = 2
+            bs.bump_store_floor("second floor, mid-full")
+        return out
+    pub = cs.Publisher(put=b.put, meta_many=meta_many, delete=b.delete)
+    pub.publish_once()                                    # the first full (nothing pending after it)
+    assert cs._full[0] is None
+    bs.bump_store_floor("first floor")                    # a pending full
+    armed.append(1)
+    pub.publish_once()
+    assert armed == [2] and cs._full[0] is not None
+    pub.publish_once()
+    got = cs.fold(b.head(), b.get)
+    assert got == _truth(got) and cs._full[0] is None
+
+
+def test_GEN_a_note_AT_the_read_generation_is_not_resolved_by_that_read(store):
+    """A note taken at generation G may belong to a change made between a writer's note and its bump (an in-memory
+    stamp, then `_bump_gen`), so a read that started at G does not resolve it: strictly greater only. And the
+    generation is read BEFORE the store read: a commit that lands during the read moves it, but not for this read."""
+    b = Bucket()
+    gen = {"g": 5}
+
+    def meta_many(keys):
+        out = bs.series_meta_many(keys)
+        gen["g"] += 1                                     # a commit lands while the store is being read
+        return out
+    pub = cs.Publisher(put=b.put, meta_many=meta_many, delete=b.delete, gen=lambda: gen["g"])
+    bs.put_bars("AAA", "5", _rows("5", 3, 2, 10.0))
+    cs.reset_for_tests()
+    cs.note_all(gen["g"])
+    pub.publish_once()                                    # a full read at 5, the full noted at 5: still pending
+    assert cs._full[0] == 5
+    pub.publish_once()                                    # read at 6 > 5: resolved
+    assert cs._full[0] is None
+    cs.note([("AAA", "5")], gen["g"])
+    pub.publish_once()                                    # a delta read at 7, the key noted at 7: still pending
+    assert cs._dirty.get(("AAA", "5")) == 7
+    pub.publish_once()
+    assert ("AAA", "5") not in cs._dirty
