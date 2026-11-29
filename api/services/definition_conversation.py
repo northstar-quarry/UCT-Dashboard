@@ -1853,17 +1853,75 @@ def _data_chart_code(chart: Any) -> Optional[str]:
     return {"D": "D", "1D": "D", "W": "W", "1W": "W", "M": "M", "1M": "M"}.get(tf)
 
 
-def data_turn_notes(chart: Any) -> Dict[str, Any]:
-    """⭐⭐ E106 -- what a turn is told about the UCT data a formula may read: each read served on THIS chart (its ticker
-    and its words), or, on a chart below a day, that the data reads are served on daily, weekly and monthly charts."""
+#: ⭐⭐ (2026-11-29) HOW MANY DATA READS A TURN IS HANDED. Every read served on a daily chart is about 290 entries and
+#: 40,000 characters, which pushed turns over `MAX_INPUT_CHARS` (`converse:too-large`) and silently dropped the worked
+#: examples. A turn is handed the reads its own words point at (ranked by the words they share), and a one-line summary
+#: of every family on the chart, so a request naming data the list left out can still be answered by naming it.
+DATA_READS_PER_TURN = 40
+_DATA_STOP = frozenset("the a an of on in to for and or with by from as at is it its this that each latest uct uct's own "
+                       "when where which their than then into per one two three four bar bars day days chart value "
+                       "values series data read reads".split())
+_DATA_WORD = re.compile(r"[a-z0-9]+(?:/[a-z0-9]+)?")
+#: the words members use for a read whose own words differ (each request word adds its synonyms)
+_DATA_SYNONYMS = {
+    "p/e": frozenset({"earnings", "per", "share"}), "pe": frozenset({"earnings", "per", "share"}),
+    "eps": frozenset({"earnings", "per", "share"}), "earnings": frozenset({"per", "share"}),
+    "sales": frozenset({"revenue"}), "revenues": frozenset({"revenue"}), "fundamentals": frozenset({"revenue", "earnings"}),
+    "iv": frozenset({"implied", "volatility"}), "short": frozenset({"short"}), "cot": frozenset({"commitments", "traders"}),
+    "breadth": frozenset({"breadth", "advancing", "declining"}), "sentiment": frozenset({"survey", "sentiment"}),
+    "dividend": frozenset({"dividend"}), "dividends": frozenset({"dividend"}), "split": frozenset({"split"}),
+    "splits": frozenset({"split"}), "fcf": frozenset({"free", "cash", "flow"}), "equity": frozenset({"equity"}),
+}
+
+
+def _data_tokens(text: Any) -> frozenset:
+    return frozenset(w for w in _DATA_WORD.findall(str(text or "").lower()) if len(w) > 1 and w not in _DATA_STOP)
+
+
+def _data_families(reads: List[Dict[str, Any]]) -> str:
+    counts: Dict[str, int] = {}
+    for r in reads:
+        fam = str(r.get("family") or "other")
+        counts[fam] = counts.get(fam, 0) + 1
+    return ("UCT data reads on this chart by family (ask for one by what it is): "
+            + "; ".join(f"{k} {v}" for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))))
+
+
+def data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
+    """⭐⭐ E106 -- what a turn is told about the UCT data a formula may read: the reads served on THIS chart that the
+    request's own words point at (at most ``DATA_READS_PER_TURN``, ranked by shared words), and every family's count;
+    or, on a chart below a day, that the data reads are served on daily, weekly and monthly charts."""
     code = _data_chart_code(chart)
     if code is None:
         if isinstance(chart, Mapping) and chart.get("tf"):
             return {"data_reads_inside": [], "data_reads_where": "UCT data reads (financials, earnings, dividends, "
                     "splits, breadth) are served on daily, weekly and monthly charts, not on this one"}
         return {}
-    here = [{"ticker": t, "means": r["words"]} for t, r in sorted(formula_data_reads().items()) if code in r["charts"]]
-    return {"data_reads_inside": here} if here else {}
+    every = [{"ticker": t, "means": r["words"], "family": r.get("family")}
+             for t, r in sorted(formula_data_reads().items()) if code in r["charts"]]
+    if not every:
+        return {}
+    asked = _data_tokens(message)
+    for w in list(asked):
+        asked = asked | _DATA_SYNONYMS.get(w, frozenset())
+    toks = [(r, _data_tokens(r["means"]) | _data_tokens(r["ticker"].replace("-", " ").replace(":", " "))) for r in every]
+    # a word every read shares says nothing about which one is meant: rarer words weigh more (inverse document frequency)
+    df: Dict[str, int] = {}
+    for _, t in toks:
+        for w in t:
+            df[w] = df.get(w, 0) + 1
+    n = len(toks)
+    scored = []
+    for r, t in toks:
+        weight = sum(math.log((n + 1) / df[w]) for w in asked & t)
+        if weight > 0:
+            scored.append((-weight, r["ticker"], r))
+    scored.sort(key=lambda x: (x[0], x[1]))
+    here = [{"ticker": r["ticker"], "means": r["means"]} for _, _, r in scored[:DATA_READS_PER_TURN]]
+    out: Dict[str, Any] = {"data_families": _data_families(every)}
+    if here:
+        out["data_reads_inside"] = here
+    return out
 
 
 def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
@@ -6727,7 +6785,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     if days_as_bars:
         notes = {**notes, **days_as_bars}
         trace["day_lengths"] = len(days_as_bars["day_lengths"])       # how many, never which
-    data_notes = data_turn_notes(chart)                             # ⭐⭐ E106: the UCT data this chart's formula reads
+    data_notes = data_turn_notes(chart, message)                    # ⭐⭐ E106: the UCT data this chart's formula reads
     if data_notes:
         notes = {**notes, **data_notes}
     intraday_notes = intraday_turn_notes(chart)                     # ⭐⭐ E101: the minute codes this chart reads

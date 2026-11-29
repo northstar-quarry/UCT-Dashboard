@@ -105,7 +105,7 @@ def _request_text(message: str, chart: Any) -> str:
     sym = chart.get("sym") if isinstance(chart, Mapping) else None
     tf = chart.get("tf") if isinstance(chart, Mapping) else None
     on = (f" The member's chart shows {sym}" + (f" on the {tf} timeframe." if tf else ".")) if sym else ""
-    notes = dconv.data_turn_notes(chart)
+    notes = dconv.data_turn_notes(chart, message)
     reads = notes.get("data_reads_inside") or []
     where = notes.get("data_reads_where")
     data = (" UCT data reads on this chart (id: meaning): " + "; ".join(f"{r['ticker']}: {r['means']}" for r in reads) + "."

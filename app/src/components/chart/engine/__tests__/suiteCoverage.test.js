@@ -52,6 +52,8 @@ const ACKNOWLEDGED = [
   'src/components/chart/engine/__truth__',
   'src/components/chart/engine/ast',
   'src/components/chart/engine/ast/__tests__',
+  // ⭐⭐ The script lane's sandbox (2026-11-29): run green (12 tests) before this line was added.
+  'src/components/chart/engine/jsLane',
   'src/components/chart/engine/runtime/__tests__',
 ]
 
@@ -174,6 +176,8 @@ const CHART = path.join(APP, 'src/components/chart')
  *  Measured on disk 2026-09-11; eleven rows. Adding one means somebody looked. */
 const ACKNOWLEDGED_CHART = [
   'src/components/chart',
+  // ⭐⭐ the script lane's sandbox (2026-11-29), run green before this line was added
+  'src/components/chart/engine/jsLane',
   // ⭐ MASTER'S, ARRIVING WITH THE 2026-09-15 MERGE (683 commits). Ten files —
   // priceAxisPin, volumePeerPane, chromeGeometry and their neighbours. **Run
   // green (10 files / 74 tests, EXIT 0) BEFORE this line was added**, which is
