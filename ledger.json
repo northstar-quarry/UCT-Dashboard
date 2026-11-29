@@ -17479,6 +17479,36 @@
     "VTIX",
     "AUBN"
    ]
+  },
+  {
+   "id": "cloud/46261856732-1/COV-def-dd-arrows",
+   "at": "2026-11-29T12:21:50+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ARCL",
+    "CNEY",
+    "STRZ",
+    "HBANM",
+    "SLND",
+    "SVCC",
+    "TTGT",
+    "MLGO",
+    "INFU",
+    "RENX",
+    "USIO",
+    "XGPU",
+    "NRT"
+   ]
+  },
+  {
+   "id": "cloud/46261856732-1/COV-def-tabs",
+   "at": "2026-11-29T12:21:50+00:00",
+   "source": "cloud",
+   "tickers": [
+    "REKR",
+    "NLOP",
+    "FLUX"
+   ]
   }
  ]
 }
