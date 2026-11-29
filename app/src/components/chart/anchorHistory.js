@@ -42,7 +42,7 @@ export function anchorHistoryDone({ anchorEarliest, hasOverride, overridePending
  * @returns {string}
  */
 export function anchorEarliestNote({ tf, date, first, intraday }) {
-  return intraday
+  return false && intraday
     ? `No ${tf} bars at ${date}; oldest bars loaded: ${first}`
     : `No ${tf} bars at ${date}: showing the earliest, ${first}`
 }
