@@ -65,6 +65,9 @@ import {
 // the modal's onChange (→ the active surface's own settings), never the global
 // pref, so it lands on exactly the tab/widget you opened settings from.
 const CHART_TEMPLATES_KEY = 'chart_templates'
+// (2026-11-29) KEYED: the modal is mounted (closed) in every ChartPane, so an unkeyed read re-rendered it on every
+// preference write anywhere (the /charts group-symbol save among them)
+const CHART_SETTINGS_MODAL_PREF_KEYS = [CHART_TEMPLATES_KEY]
 
 /**
  * Chart Settings — the new, centered, OLED-black settings modal for the Charts
@@ -410,7 +413,7 @@ export default function ChartSettingsModal({
   }, [])
 
   // ── Settings templates (save the whole look, reuse on any tab) ──────────────
-  const { prefs, setPref } = usePreferences()
+  const { prefs, setPref } = usePreferences(true, { keys: CHART_SETTINGS_MODAL_PREF_KEYS })
   const templates = useMemo(() => {
     const arr = parsePref(prefs?.[CHART_TEMPLATES_KEY], [])
     return Array.isArray(arr) ? arr : []
