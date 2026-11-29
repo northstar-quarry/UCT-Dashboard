@@ -11,6 +11,9 @@
  *   V3 control: a row of a list rendered outright (no ScanRows) is still scrollIntoView'd, as before
  *   V4 (review of #2982) a CLICK on a virtualized row nudges it into view a frame later (as on a short list), never in
  *      the click's task; an arrow-style selection (the hub symbol) still is not nudged
+ *   V5 (2026-11-28, the zoomed-out tc flip profile: 8.4 ms of scrollIntoView in the key task) a row of a list rendered
+ *      outright is never scrolled in the selection's task: an IntersectionObserver answers after the frame, and only a
+ *      row not wholly visible is scrolled (V5b: one in view is not scrolled at all)
  */
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import { vi, beforeEach, afterEach, test, expect } from 'vitest'
@@ -113,6 +116,19 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllGlobals(); HUB = null })
 
+/** An IntersectionObserver double: records what is observed; `fire(ratio)` answers every observer as the browser would
+ *  after the frame. */
+function stubIO() {
+  const obs = []
+  class IO {
+    constructor(cb) { this.cb = cb; this.targets = []; this.off = false; obs.push(this) }
+    observe(t) { this.targets.push(t) }
+    disconnect() { this.off = true }
+  }
+  vi.stubGlobal('IntersectionObserver', IO)
+  return { obs, fire: (ratio) => { for (const o of obs) if (!o.off) o.cb(o.targets.map((target) => ({ target, intersectionRatio: ratio }))) } }
+}
+
 test("V1 a selected row of a virtualized list is not scrollIntoView'd (ScanRows placed it)", async () => {
   HUB = 'S5'
   render(<Watchlists embedded pickList="user:wl1" pickName="Long List" />)
@@ -133,13 +149,38 @@ test('V2 control: a selection far down the virtualized list is still brought int
   expect(V.calls).toContainEqual({ index: 150, align: 'center' })
 })
 
-test("V3 control: a row of a list rendered outright is still scrollIntoView'd", async () => {
+test("V3 control: a row of a list rendered outright, out of view, is still scrollIntoView'd", async () => {
+  const io = stubIO()
   HUB = 'AVGO'
   render(<Watchlists embedded pickList="user:wl2" pickName="Short List" />)
   await screen.findAllByText('Short List')
   await new Promise((r) => setTimeout(r, 50))
   expect(document.querySelector('[data-watch-sym="AVGO"]')?.closest('[data-index]')).toBeNull()
+  act(() => io.fire(0))
   expect(scrolled[scrolled.length - 1]).toBe('AVGO')
+})
+
+test('V5 a row of a list rendered outright is scrolled only after the frame, and only when it is out of view', async () => {
+  const io = stubIO()
+  HUB = 'AVGO'
+  render(<Watchlists embedded pickList="user:wl2" pickName="Short List" />)
+  await screen.findAllByText('Short List')
+  await new Promise((r) => setTimeout(r, 50))
+  expect(document.querySelector('[data-watch-sym="AVGO"]')?.closest('[data-index]')).toBeNull()
+  expect(scrolled, 'scrolled before the observer answered (a layout read in the selection task)').toEqual([])
+  expect(io.obs.some((o) => !o.off && o.targets.some((t) => t.getAttribute('data-watch-sym') === 'AVGO')), 'NON-VACUITY: the row is observed').toBe(true)
+  act(() => io.fire(0.4))
+  expect(scrolled).toEqual(['AVGO'])
+})
+
+test('V5b ...a row wholly in view is not scrolled at all', async () => {
+  const io = stubIO()
+  HUB = 'AVGO'
+  render(<Watchlists embedded pickList="user:wl2" pickName="Short List" />)
+  await screen.findAllByText('Short List')
+  await new Promise((r) => setTimeout(r, 50))
+  act(() => io.fire(1))
+  expect(scrolled).toEqual([])
 })
 
 test('V4 a click on a virtualized row nudges it into view after one frame, not in the click task', async () => {

@@ -2,6 +2,7 @@
 
 Cached 6 hours per ticker via the shared TTLCache singleton.
 """
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import os
 import logging
@@ -106,7 +107,7 @@ def _schedule_markers_refresh(ticker: str) -> None:
             with _markers_refresh_lock:
                 _markers_refresh_inflight.discard(ticker)
 
-    threading.Thread(target=_run, daemon=True, name=f"markers-refresh-{ticker}").start()
+    threading.Thread(target=_cpu_pin.bg(_run), daemon=True, name=f"markers-refresh-{ticker}").start()
 
 
 # ── Shared Finnhub REST coordination (moved 2026-08-05) ─────────────────────

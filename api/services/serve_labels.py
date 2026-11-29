@@ -47,6 +47,10 @@ _LABELS: dict[str, tuple[str, str]] = {
     "stale-swr":        ("stale",    "stale-while-revalidate: cached rows served, refresh behind"),
     "replay-warming":   ("deadline", "replay window still warming"),
     "to-filling":       ("deadline", "to= window shorter than asked: stored part served (filling), the older stretch is landing"),
+    "to-no-data":       ("warm",     "to= window: the fetch answered and nothing exists before the cutoff (settled empty, #3011)"),
+    "delisted-mem":     ("warm",     "delisted registry entity: frozen bars from the in-memory cache (#2937)"),
+    "delisted":         ("warm",     "delisted registry entity: frozen D/W/M bars from the registry (#2937)"),
+    "delisted-no-intraday": ("route", "delisted registry entity asked for intraday: 200 no_data reason=delisted (#2937)"),
     "fetch":            ("cold",     "this request is the designated upstream fetcher"),
     "inflight-wait":    ("cold",     "waited on another request's in-flight fetch"),
     "cold-bg":          ("cold",     "cold symbol: background fetch spawned, empty/no_data answered"),
@@ -59,6 +63,7 @@ _LABELS: dict[str, tuple[str, str]] = {
     "index":            ("route",    "index series routed through /api/bars"),
     "warm-shed":        ("shed",     "warm request shed under load (503)"),
     "history-read":     ("warm",     "/api/bars-history sealed read (Server-Timing literal)"),
+    "history-fallback": ("deadline", "/api/bars-history answered by the web's own store as partial, no-store (Server-Timing literal, #3013)"),
     # ── api/index_bars.py  (_cached_series tier) ───────────────────────────────
     "index-mem":        ("warm",     "index series memory cache"),
     "index-mem-stale":  ("stale",    "index series memory cache, stale"),

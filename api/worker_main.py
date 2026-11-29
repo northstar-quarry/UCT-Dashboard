@@ -1246,6 +1246,11 @@ def main():
         _hpb.start_background()
     except Exception as e:
         log.warning(f"history proof backfill did not start (non-fatal): {e}")
+    try:   # one boot line: can THIS process's environment import numpy/pandas/curl_cffi/yfinance (child process)
+        from api.services import native_import_check
+        native_import_check.start_once("worker")
+    except Exception as e:
+        log.warning(f"native import check did not start (non-fatal): {e}")
     _start_massive_ws()
     _start_keepwarm()
     # Global history pre-warm (instant-charts Phase 5): sweep every symbol's sealed D/W/M

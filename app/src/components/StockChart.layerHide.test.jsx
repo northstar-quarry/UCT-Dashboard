@@ -31,7 +31,7 @@ const track = vi.hoisted(() => (obj) => {
 
 vi.mock('lightweight-charts', () => {
   const series = {
-    setData: () => { lw.setData++ }, update: () => {}, applyOptions: () => {}, priceScale: () => ({ applyOptions: () => {} }),
+    setData: () => { lw.setData++; if (lw.throwSetData) throw new Error('setData refused') }, update: () => {}, applyOptions: () => {}, priceScale: () => ({ applyOptions: () => {} }),
     createPriceLine: () => ({}), removePriceLine: () => {}, setMarkers: () => {}, attachPrimitive: () => {},
     detachPrimitive: () => {}, priceToCoordinate: () => 0, coordinateToPrice: () => 0, options: () => ({}),
     dataByIndex: () => { lw.reads++; return null }, getPane: () => { lw.reads++; return { getHeight: () => 300, paneIndex: () => 0 } },
@@ -102,7 +102,7 @@ const FIXTURE_BARS = BAR_DATES.map((t, i) => ({ t, o: 10 + i, h: 11 + i, l: 9 + 
 
 beforeEach(() => {
   cleanup()
-  Object.assign(lw, { created: 0, removed: 0, setData: 0, autoSize: [], resize: [], last: null, subs: new Map(), reads: 0 })
+  Object.assign(lw, { throwSetData: false, created: 0, removed: 0, setData: 0, autoSize: [], resize: [], last: null, subs: new Map(), reads: 0 })
   loops.length = 0
   try { localStorage.clear() } catch { /* jsdom always has it */ }
   vi.stubGlobal('fetch', vi.fn((url) => Promise.resolve({
@@ -236,6 +236,52 @@ describe('StockChart on a layer keep-alive board', () => {
     view.unmount()
   })
 
+  // (review of #3137, F2) the double buffer paints its front and its shadow pane under ONE member (ChartWidget): only the
+  // shown layer's view is the member's, and after a flip inside a shown board the member still counts
+  it('S9b a double-buffered member: the hidden shadow writes no view; a flip inside the shown board keeps the member counted', async () => {
+    const { PaintMemberContext, pageViewNeed, viewNeed, __resetPageViewForTests } = await import('./chart/paintLog')
+    __resetPageViewForTests()
+    const member = { m: 'db' }
+    const board = createBoardVisibility({ layer: true })
+    const front = createBoardVisibility({ layer: true, parent: board })
+    const shadow = createBoardVisibility({ layer: true, parent: board })
+    act(() => { shadow.set('hidden') })
+    const Pane = ({ vis, id }) => (
+      <PaintMemberContext.Provider value={member}>
+        <BoardVisibilityContext.Provider value={vis}>
+          <StockChart sym="AAPL" tf="D" chartId={id} barsOverride={FIXTURE_BARS} />
+        </BoardVisibilityContext.Provider>
+      </PaintMemberContext.Provider>
+    )
+    // a range change the charts hear (the library's own: every chart on the shared timeScale double), read a frame later
+    const rangeTo = async (r) => {
+      lw.last = r
+      act(() => { for (const fn of [...(lw.subs.get('VisibleLogicalRangeChange') || [])]) fn(r) })
+      await act(async () => { await new Promise((res) => requestAnimationFrame(() => res())); await new Promise((res) => setTimeout(res, 20)) })
+    }
+    const a = render(<Pane vis={front} id="db-front" />)
+    await waitFor(() => expect(lw.setData).toBeGreaterThan(0))
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    await rangeTo({ from: 0, to: 8799 })                  // the front, zoomed out
+    const need = pageViewNeed('D')
+    expect(need, 'NON-VACUITY: the front wrote its zoomed-out view').toBe(viewNeed(member))
+    expect(need).toBeGreaterThan(8799)
+    const b = render(<Pane vis={shadow} id="db-shadow" />)
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    // the shadow pane hears a narrow view; the front's own note is the member's
+    // (the front hears it too on this shared double: it is hidden first, so only the shadow could write it)
+    act(() => { front.set('hidden') })
+    await rangeTo({ from: 0, to: 100 })
+    act(() => { front.set('visible') })
+    expect(pageViewNeed('D'), 'the hidden shadow pane wrote its view as the member view').toBe(need)
+    act(() => { shadow.set('visible'); front.set('hidden') })   // a flip inside the shown board, no new range note yet
+    expect(pageViewNeed('D'), 'a flip inside a shown board dropped the member').toBe(need)
+    act(() => { board.set('hidden') })                           // the whole board hidden (a kept board)
+    expect(pageViewNeed('D')).toBeLessThan(need)
+    a.unmount(); b.unmount()
+    __resetPageViewForTests()
+  })
+
   it("S9 (red first) a pass on a hidden layer is no group member's paint; on a shown one it is", async () => {
     const { PaintMemberContext, onChartPaint } = await import('./chart/paintLog')
     const seen = []
@@ -283,6 +329,31 @@ describe('StockChart on a layer keep-alive board', () => {
     expect(last.bars, 'the report names the very bars array the pass committed').toBe(FIXTURE_BARS)
     expect(last.cutoff).toBe(null)
     view.unmount()
+  })
+
+  // (2026-11-28, review of #3115) the speed rig grades a timeframe press on the series the chart DREW, never on bar gaps
+  it('S10b the debug handle names the series its last pass drew (drawnSeries): symbol and timeframe', async () => {
+    const vis = createBoardVisibility({ layer: true })
+    const view = await mounted(vis)
+    await waitFor(() => expect(lw.setData).toBeGreaterThan(0))
+    const h = window.__uctChartDebug?.['layer-hide']
+    expect(h, 'NON-VACUITY: the chart registers its handle').toBeTruthy()
+    expect(h.drawnSeries()).toEqual({ sym: 'AAPL', tf: 'D' })
+    act(() => { vis.dispose(); view.unmount() })
+    delete window.__uctChartDebug['layer-hide']
+  })
+
+  it('S10c (review of #3115) a candle setData that threw moves no identity: drawnSeries stays what the series holds', async () => {
+    lw.throwSetData = true
+    const vis = createBoardVisibility({ layer: true })
+    const view = await mounted(vis)
+    await waitFor(() => expect(lw.setData).toBeGreaterThan(0))
+    const h = window.__uctChartDebug?.['layer-hide']
+    expect(h, 'NON-VACUITY: the chart registers its handle').toBeTruthy()
+    expect(h.drawnSeries(), 'a refused setData was recorded as drawn').toBe(null)
+    lw.throwSetData = false
+    act(() => { vis.dispose(); view.unmount() })
+    delete window.__uctChartDebug['layer-hide']
   })
 
   it('S11 (owner, 2026-11-27) the mode a hidden chart is prepared in: its cutoff reported, its rows and replay lock read, a replay lock restored', async () => {

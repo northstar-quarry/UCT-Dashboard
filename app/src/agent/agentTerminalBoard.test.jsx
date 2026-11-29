@@ -1,0 +1,168 @@
+// Gap audit N-A1: the UCT Agent working INSIDE the Terminal — terminal.board / runCommand / buildBoard / setPanelView over
+// the Terminal's page host, through the registry, the planner, the runtime's commit (read-back ACK) and its Undo.
+import { describe, it, expect } from 'vitest'
+import { renderHook } from '@testing-library/react'
+import { registerBuiltins } from './builtins'
+import { getCapability, getTargetKind, manifestFor } from './capabilities'
+import { planOps } from './executor'
+import { decideMode } from './policy'
+import { commitPlan, undoEntry } from './runtime'
+import { groupOfAction, routeManifest, routingNames, selectGroups, TERMINAL_WORDS } from './routing'
+import { MANIFEST_CONTRACT } from './capabilities'
+import { AgentContext } from './agentApp'
+import { channelSyms, defaultLayout, normalizeLayout, serializeLayout, setCount } from '../pages/terminal/boardModel'
+import { buildTerminalPageHost, useTerminalAgentHost } from '../pages/terminal/terminalAgentHost'
+
+registerBuiltins()
+const NAMES = ['terminal.board', 'terminal.runCommand', 'terminal.buildBoard', 'terminal.setPanelView']
+
+function world() {
+  const st = { layout: normalizeLayout(setCount(defaultLayout(), 4)), groups: { A: 'SPY', B: 'QQQ' }, writable: true, saves: [] }
+  const host = buildTerminalPageHost({
+    read: () => ({ layout: st.layout, syms: channelSyms(st.layout, st.groups), writable: st.writable, auth: {} }),
+    save: (l) => { st.saves.push(serializeLayout(l)); st.layout = normalizeLayout(l); return true },
+    setGroupSym: (c, s) => { st.groups = { ...st.groups, [c]: s || undefined } },
+  })
+  return { st, host }
+}
+const targets = (host) => {
+  const kind = getTargetKind('terminalBoard')
+  return new Map(kind.list(host).map(s => [s.ref, { kind: 'terminalBoard', snap: s }]))
+}
+const run = async (host, ops) => {
+  const plan = planOps(targets(host), ops)
+  if (!plan.ok) return { plan }
+  return { plan, res: await commitPlan(host, plan) }
+}
+
+describe('registration: offered on the Terminal only', () => {
+  it('the four capabilities exist, name the terminal surface only, and reach neither /charts nor another page', () => {
+    for (const n of NAMES) expect(getCapability(n)?.surfaces, n).toEqual(['terminal'])
+    const on = (surface) => manifestFor({ surface, createIndicator: true }).map(c => c.name)
+    for (const n of NAMES) {
+      expect(on('terminal'), n).toContain(n)
+      for (const s of ['charts', 'screener', 'breadth', 'calendar', 'journal']) expect(on(s), `${n} on ${s}`).not.toContain(n)
+    }
+    expect(getCapability('terminal.buildBoard').risk).toBe('confirm')
+    expect(getCapability('terminal.runCommand').risk).toBe('local')
+    for (const n of NAMES) expect(groupOfAction(n), n).toBe('workspace')
+  })
+})
+
+describe('writes: through the host\'s one door, receipted, and undone byte for byte', () => {
+  it('runCommand: NVDA GEX lands in panel 2, its group follows, and Undo restores the stored board and the group exactly', async () => {
+    const { st, host } = world()
+    const before = serializeLayout(st.layout)
+    const { plan, res } = await run(host, [{ action: 'terminal.runCommand', target: 'terminalBoard', args: { command: 'NVDA GEX', panel: 2 } }])
+    expect(plan.ok).toBe(true)
+    expect(decideMode('apply', plan)).toBe('apply')
+    expect(res.ok).toBe(true)
+    expect(res.lines.join(' ')).toMatch(/Opened NVDA GEX in panel 2/)
+    expect(st.layout.panels[1].code).toBe('GEX')
+    expect(st.groups.A).toBe('NVDA')
+    const back = await undoEntry(host, res.undo)
+    expect(back.ok).toBe(true)
+    expect(serializeLayout(st.layout)).toBe(before)
+    expect(st.groups.A).toBe('SPY')
+  })
+
+  it('buildBoard: a 6-panel board is PROPOSED, then built; Undo restores it byte for byte', async () => {
+    const { st, host } = world()
+    const before = serializeLayout(st.layout)
+    const ops = [{ action: 'terminal.buildBoard', target: 'terminalBoard', args: { count: 6, arrangement: 'Two by three', panels: [
+      { panel: 1, command: 'NVDA GP' }, { panel: 2, command: 'NVDA GEX' }, { panel: 3, command: 'NVDA DP' }] } }]
+    const plan = planOps(targets(host), ops)
+    expect(plan.ok).toBe(true)
+    expect(decideMode('apply', plan)).toBe('propose')        // risk confirm: the member approves it first
+    const res = await commitPlan(host, plan)
+    expect(res.ok).toBe(true)
+    expect(st.layout.count).toBe(6)
+    expect(st.layout.arr).toEqual({ 6: '6b' })
+    expect(st.layout.panels.slice(0, 3).map(p => p.code)).toEqual(['GP', 'GEX', 'DP'])
+    const back = await undoEntry(host, res.undo)
+    expect(back.ok).toBe(true)
+    expect(serializeLayout(st.layout)).toBe(before)
+    expect(st.groups.A).toBe('SPY')
+  })
+
+  it('setPanelView: sorts and hides on the view slot, and Undo removes the view key again', async () => {
+    const { st, host } = world()
+    const before = serializeLayout(st.layout)
+    const { res } = await run(host, [{ action: 'terminal.setPanelView', target: 'terminalBoard', args: { panel: 4, sort: 'time', direction: null, hide: ['source'], show: null, reset: null } }])
+    expect(res.ok).toBe(true)
+    expect(st.layout.panels[3].view).toEqual({ sort: { key: 'time', dir: 'desc' }, cols: { hidden: ['source'] } })
+    await undoEntry(host, res.undo)
+    expect(serializeLayout(st.layout)).toBe(before)
+  })
+
+  it('two steps of one plan stack on each other, and one Undo takes both back', async () => {
+    const { st, host } = world()
+    const before = serializeLayout(st.layout)
+    const { res } = await run(host, [
+      { action: 'terminal.runCommand', target: 'terminalBoard', args: { command: 'MOST', panel: 1 } },
+      { action: 'terminal.setPanelView', target: 'terminalBoard', args: { panel: 1, sort: 'change', direction: 'asc', hide: null, show: null, reset: null } }])
+    expect(st.layout.panels[0]).toMatchObject({ code: 'MOST', view: { sort: { key: 'change', dir: 'asc' } } })
+    await undoEntry(host, res.undo)
+    expect(serializeLayout(st.layout)).toBe(before)
+  })
+
+  it('Undo is refused when the member changed the board since (never overwrites their edit)', async () => {
+    const { st, host } = world()
+    const { res } = await run(host, [{ action: 'terminal.runCommand', target: 'terminalBoard', args: { command: 'NVDA FA', panel: 3 } }])
+    st.layout = normalizeLayout({ ...st.layout, density: 'dense' })
+    const back = await undoEntry(host, res.undo)
+    expect(back.ok).toBe(false)
+    expect(st.layout.density).toBe('dense')
+  })
+
+  it('refusals are said: a door, an unknown code, a read-only board; nothing is written', async () => {
+    const { st, host } = world()
+    for (const command of ['LIVE', 'NVDA ZZQX']) {
+      const { plan } = await run(host, [{ action: 'terminal.runCommand', target: 'terminalBoard', args: { command, panel: 1 } }])
+      expect(plan.ok, command).toBe(false)
+    }
+    st.writable = false
+    const { plan } = await run(host, [{ action: 'terminal.runCommand', target: 'terminalBoard', args: { command: 'MOST', panel: 1 } }])
+    expect(plan.ok).toBe(false)
+    expect(plan.refusals[0].reason).toMatch(/read-only/)
+    expect(st.saves).toEqual([])
+  })
+})
+
+describe('the query and routing', () => {
+  it('terminal.board says each panel\'s command', async () => {
+    const { host } = world()
+    const s = getTargetKind('terminalBoard').read(host, 'terminalBoard')
+    const out = await getCapability('terminal.board').answer(s, {})
+    expect(out).toMatch(/4 panels/)
+    expect(out).toMatch(/Panel 2: SPY DES/)
+  })
+  it('on the Terminal the board words bring the workspace group; on every other page routing is unchanged', () => {
+    const { host } = world()
+    const names = routingNames(host)
+    expect(names.terminal).toBe(true)
+    expect(selectGroups('put NVDA GEX in panel 2', { names }).selected).toContain('workspace')
+    expect('terminal' in routingNames({ charts: { list: () => [] } })).toBe(false)
+    expect(selectGroups('put the gamma levels in panel 2', { names: routingNames({}) }).selected).not.toContain('workspace')
+    expect(TERMINAL_WORDS.test('what is on my board')).toBe(true)
+    const full = manifestFor({ surface: 'terminal', createIndicator: true })
+    const r = routeManifest(full, 'make it a 6 panel board with nvda gex', { enabled: true, names, limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: MANIFEST_CONTRACT.routingThreshold })
+    expect(r.manifest.map(c => c.name)).toEqual(expect.arrayContaining(NAMES))
+  })
+})
+
+describe('the hook registers the host with the provider only while the Agent may show', () => {
+  it('registers as surface terminal, and nothing when off (a pop-out) or outside a provider', () => {
+    const regs = []
+    const app = { allowed: true, registerPage: (p) => { regs.push(p); return () => {} }, navigate: () => {} }
+    const wrap = ({ children }) => <AgentContext.Provider value={app}>{children}</AgentContext.Provider>
+    const values = { layout: defaultLayout(), syms: {}, save: () => true, setGroupSym: () => {}, writable: true }
+    renderHook(() => useTerminalAgentHost(values), { wrapper: wrap })
+    expect(regs.map(r => r.surface)).toEqual(['terminal'])
+    expect(regs[0].host.terminalBoard.snapshot().count).toBe(1)
+    renderHook(() => useTerminalAgentHost({ ...values, off: true }), { wrapper: wrap })
+    expect(regs.length).toBe(1)
+    const { result } = renderHook(() => useTerminalAgentHost(values))
+    expect(result.current).toBe(null)
+  })
+})
