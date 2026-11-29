@@ -461,8 +461,8 @@ try {
   }
   board = {
     head: () => run(`fetch('/api/workspace/doc?board=charts',{credentials:'include'}).then(r=>r.json()).then(j=>j.version)`),
-    apply: (base, prefs) => run(`fetch('/api/workspace/doc/apply',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:${JSON.stringify(JSON.stringify({ base_version: base, board: 'charts', prefs }))}}).then(async r=>({status:r.status,body:await r.json().catch(()=>null)}))`),
-    restore: (version, base) => run(`fetch('/api/workspace/doc/restore',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:${version},base_version:${base},board:'charts'})}).then(r=>r.status)`),
+    apply: (base, prefs) => run(`fetch('/api/workspace/doc/apply',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-UCT-Rig':'1'},body:${JSON.stringify(JSON.stringify({ base_version: base, board: 'charts', prefs }))}}).then(async r=>({status:r.status,body:await r.json().catch(()=>null)}))`),
+    restore: (version, base) => run(`fetch('/api/workspace/doc/restore',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-UCT-Rig':'1'},body:JSON.stringify({version:${version},base_version:${base},board:'charts'})}).then(r=>r.status)`),
   }
   const me = await run(`fetch('/api/auth/me',{credentials:'include'}).then(r=>r.json()).then(j=>String((j.user||j).email||'').split('@')[1])`)
   const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(BASE)
@@ -650,9 +650,9 @@ try {
     const all = Array.isArray(mine) ? mine : (mine.watchlists || mine.lists || [])
     pick = all.find((l) => l.name === 'flip-proof')
     if (!pick) {
-      pick = await run(`fetch('/api/watchlists',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'flip-proof'})}).then(r=>r.json())`)
+      pick = await run(`fetch('/api/watchlists',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-UCT-Rig':'1'},body:JSON.stringify({name:'flip-proof'})}).then(r=>r.json())`)
       pick = pick.watchlist || pick
-      const added = await run(`fetch('/api/watchlists/${pick.id}/items/bulk',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbols:${JSON.stringify(SYMS)}})}).then(r=>r.status)`)
+      const added = await run(`fetch('/api/watchlists/${pick.id}/items/bulk',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-UCT-Rig':'1'},body:JSON.stringify({symbols:${JSON.stringify(SYMS)}})}).then(r=>r.status)`)
       if (added !== 200) throw new Error('could not fill the sandbox watchlist: ' + added)
     }
     watchKey = `user:${pick.id}`
@@ -751,13 +751,13 @@ try {
   {
     if (listPicks.length) {
       const name = `rig-${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`
-      let made = await run(`fetch('/api/watchlists',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:${JSON.stringify(name)}})}).then(r=>r.json())`)
+      let made = await run(`fetch('/api/watchlists',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-UCT-Rig':'1'},body:JSON.stringify({name:${JSON.stringify(name)}})}).then(r=>r.json())`)
       made = made && (made.watchlist || made)
       if (!made || made.id == null) throw new Error('could not make the fresh watchlist')
-      const added = await run(`fetch('/api/watchlists/${made.id}/items/bulk',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbols:${JSON.stringify(listPicks)}})}).then(r=>r.status)`)
+      const added = await run(`fetch('/api/watchlists/${made.id}/items/bulk',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-UCT-Rig':'1'},body:JSON.stringify({symbols:${JSON.stringify(listPicks)}})}).then(r=>r.status)`)
       if (added !== 200) throw new Error('could not fill the fresh watchlist: ' + added)
       freshList = { id: made.id, name }
-      freshCleanup = async () => run(`fetch('/api/watchlists/${made.id}',{method:'DELETE',credentials:'include'}).then(r=>r.status).catch(()=>null)`)
+      freshCleanup = async () => run(`fetch('/api/watchlists/${made.id}',{method:'DELETE',credentials:'include',headers:{'X-UCT-Rig':'1'}}).then(r=>r.status).catch(()=>null)`)
       pick = { id: made.id, name }
       watchKey = `user:${made.id}`
       console.log(`fresh watchlist ${name} (${made.id}) with ${listPicks.length} tickers (deleted at the end)`)
@@ -784,7 +784,7 @@ try {
     iso = {
       mode: 'browser', store: {}, version: vm ? Number(vm[1]) : (/reason=absent/.test(stamp) ? 0 : null),
       rttMs: Math.max(20, Math.min(400, Math.round(rtt || 80))), reads: reads.map((r) => ({ st: r.st, ms: r.ms })),
-      answered: { prefsRead: 0, prefsWrite: 0, docRead: 0, docApply: 0, docOther: 0 }, passedWrites: [], errors: [],
+      answered: { prefsRead: 0, prefsWrite: 0, docRead: 0, docApply: 0, docOther: 0 }, passedWrites: [], rigWrites: [], errors: [],
     }
     iso.accountVersionStart = iso.version
     // api/services/workspace_doc_store.py WORKSPACE_PREF_KEYS: the keys a write answers with a board revision
@@ -885,7 +885,11 @@ try {
       let p = ''
       try { const u = new URL(rq.url); if (u.origin !== origin || !u.pathname.startsWith('/api/')) return; p = u.pathname } catch { return }
       if (p === '/api/auth/preferences' || p.startsWith('/api/workspace/doc')) return
-      if (iso.passedWrites.length < 300) iso.passedWrites.push(`${rq.method} ${p.replace(/\/[0-9a-f-]{16,}(?=\/|$)/gi, '/<id>')}`)
+      const w = `${rq.method} ${p.replace(/\/[0-9a-f-]{16,}(?=\/|$)/gi, '/<id>')}`
+      // (2026-11-29) the rig's OWN writes (its bench watchlists, layouts, sign-ins: sent with X-UCT-Rig) are listed apart, so
+      // a product write on open can never hide among them, nor a rig cleanup read as the product deleting member data
+      const rig = Object.keys(rq.headers || {}).some((h) => h.toLowerCase() === 'x-uct-rig')
+      if (rig) { if (iso.rigWrites.length < 300) iso.rigWrites.push(w) } else if (iso.passedWrites.length < 300) iso.passedWrites.push(w)
     })
     out.isolation = iso
     console.log(`isolation: browser (board revision ${iso.version}, board writes answered after ${iso.rttMs} ms, the measured board-read round trip)`)
@@ -915,11 +919,11 @@ try {
       const oldId = ud.def_id || ud.id || (ud.definition && ud.definition.id)
       const def = { ...(ud.definition || ud) }
       delete def.id
-      const made = await run(`fetch('/api/user-definitions',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:${JSON.stringify(JSON.stringify({ definition: def }))}}).then(async r=>({st:r.status,j:await r.json().catch(()=>null)}))`)
+      const made = await run(`fetch('/api/user-definitions',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-UCT-Rig':'1'},body:${JSON.stringify(JSON.stringify({ definition: def }))}}).then(async r=>({st:r.status,j:await r.json().catch(()=>null)}))`)
       const newId = made && made.j && (made.j.def_id || made.j.id || (made.j.definition && made.j.definition.id))
       if (made.st !== 200 || !newId) throw new Error(`user definition not created: ${made.st} ${JSON.stringify(made.j).slice(0, 300)}`)
       renames.push([oldId, newId])
-      deleteCreatedDefs = async () => run(`fetch('/api/user-definitions/${newId}',{method:'DELETE',credentials:'include'}).then(r=>r.status)`)
+      deleteCreatedDefs = async () => run(`fetch('/api/user-definitions/${newId}',{method:'DELETE',credentials:'include',headers:{'X-UCT-Rig':'1'}}).then(r=>r.status)`)
       out.userDef = { from: oldId, created: newId }
       console.log(`user definition ${oldId} created on the bench account as ${newId} (deleted at the end)`)
     }
@@ -949,12 +953,12 @@ try {
     let nChart = 0
     const layoutB = { widgets: wsB.map((w) => (TAB_B_IDS === 'own' ? { ...w, id: `b-${w.id}`, color: 'A' } : (w.type === 'chart' ? { ...w, id: nChart++ ? 'flip-chart-2' : 'flip-chart', color: 'A' } : (w.type === 'watchlist' ? { ...w, id: 'flip-wl', color: 'A' } : w)))), cols: srcB.cols || 24, version: 1 }
     out.tabBIds = TAB_B_IDS
-    const mk = async (name, lay) => run(`fetch('/api/charts/layouts',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:${JSON.stringify(JSON.stringify({ scope: 'user', name, layout: lay, groups, create_only: true }))}}).then(async r=>({st:r.status,j:await r.json().catch(()=>null)}))`)
+    const mk = async (name, lay) => run(`fetch('/api/charts/layouts',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-UCT-Rig':'1'},body:${JSON.stringify(JSON.stringify({ scope: 'user', name, layout: lay, groups, create_only: true }))}}).then(async r=>({st:r.status,j:await r.json().catch(()=>null)}))`)
     // (owner3, 2026-11-27) a run a server boot stopped leaves its two layouts behind, and every later run is refused 409
     // ("You already have a layout with that name"): the bench account's own leftovers of those two names are deleted first
     const leftovers = await run(`fetch('/api/charts/layouts',{credentials:'include'}).then(r=>r.json()).then(j=>(j.mine||[]).filter(t=>t.name===${JSON.stringify(TAB_A_NAME)}||t.name===${JSON.stringify(TAB_B_NAME)}).map(t=>t.id))`)
     for (const id of leftovers || []) {
-      const st = await run(`fetch('/api/charts/layouts/${id}',{method:'DELETE',credentials:'include'}).then(r=>r.status)`)
+      const st = await run(`fetch('/api/charts/layouts/${id}',{method:'DELETE',credentials:'include',headers:{'X-UCT-Rig':'1'}}).then(r=>r.status)`)
       console.log(`leftover tab layout ${id} deleted: ${st}`)
     }
     out.tabsLeftoversDeleted = leftovers || []
@@ -964,14 +968,14 @@ try {
     const dockBefore = await run(`fetch('/api/auth/preferences',{credentials:'include'}).then(r=>r.json()).then(p=>{const q=p.preferences||p;return q.charts_layout_dock===undefined?null:q.charts_layout_dock})`)
     tabsCleanup = async () => {
       const del = []
-      for (const id of made) del.push(await run(`fetch('/api/charts/layouts/${id}',{method:'DELETE',credentials:'include'}).then(r=>r.status)`))
+      for (const id of made) del.push(await run(`fetch('/api/charts/layouts/${id}',{method:'DELETE',credentials:'include',headers:{'X-UCT-Rig':'1'}}).then(r=>r.status)`))
       const v = dockBefore == null ? '' : (typeof dockBefore === 'string' ? dockBefore : JSON.stringify(dockBefore))
-      const st = await run(`fetch('/api/auth/preferences',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:${JSON.stringify(JSON.stringify({ key: 'charts_layout_dock', value: v }))}}).then(r=>r.status)`)
+      const st = await run(`fetch('/api/auth/preferences',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-UCT-Rig':'1'},body:${JSON.stringify(JSON.stringify({ key: 'charts_layout_dock', value: v }))}}).then(r=>r.status)`)
       return { deleted: del, dockRestored: st }
     }
     if (a.st !== 200 || z.st !== 200 || made.length !== 2) throw new Error(`tab layouts not made: ${a.st} ${z.st} ${JSON.stringify([a.j, z.j]).slice(0, 300)}`)
     const dock = JSON.stringify({ pins: made, known: made, hidden: false })
-    const dst = await run(`fetch('/api/auth/preferences',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:${JSON.stringify(JSON.stringify({ key: 'charts_layout_dock', value: dock }))}}).then(r=>r.status)`)
+    const dst = await run(`fetch('/api/auth/preferences',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-UCT-Rig':'1'},body:${JSON.stringify(JSON.stringify({ key: 'charts_layout_dock', value: dock }))}}).then(r=>r.status)`)
     if (dst !== 200) throw new Error(`dock pref refused: ${dst}`)
     activeTemplate = JSON.stringify({ id: made[0], name: TAB_A_NAME, scope: 'user' })
     out.tabs = { layouts: made, dockBefore }
@@ -980,7 +984,7 @@ try {
   if (LOCAL) {
     // the sandbox has no document store: the two board keys are written through the preferences door
     for (const [key, value] of [['charts_workspace_layout', JSON.stringify(layout)], ['charts_workspace_groups', JSON.stringify(groups)]]) {
-      const st = await run(`fetch('/api/auth/preferences',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:${JSON.stringify(JSON.stringify({ key, value }))}}).then(r=>r.status)`)
+      const st = await run(`fetch('/api/auth/preferences',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-UCT-Rig':'1'},body:${JSON.stringify(JSON.stringify({ key, value }))}}).then(r=>r.status)`)
       if (st !== 200) throw new Error(`sandbox preference ${key} refused: ${st}`)
     }
   } else {
@@ -1034,6 +1038,8 @@ try {
   // (interactions.mjs, 2026-11-28) the new categories' document-start probes: the paint probe stamps every chart widget
   // (layout, popup), the first open is sampled from the navigation's start (open), every stream message is stamped (live)
   if (UPDOWN === 'layout' || UPDOWN === 'popup') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: PAINT_ALL_JS })
+  // --shift-cause=1 (2026-11-29): the open probe also rings the DOM's changes, so each layout shift names what changed before it
+  if ((UPDOWN === 'open' || UPDOWN === 'reopen') && arg('shift-cause', '') === '1') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__shiftCause = true' })
   if (UPDOWN === 'open' || UPDOWN === 'reopen') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: OPEN_PROBE_JS })
   if (UPDOWN === 'live') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: LIVE_HOOK_JS })
   // THE PRESENTATION STAMP: every chart paint (lightweight-charts' rAF draw) and when its frame was presented
@@ -1934,7 +1940,7 @@ try {
       I.accountVersionStart = I.accountVersionStart ?? null
       I.accountVersionEnd = await app.run(`fetch('/api/workspace/doc?board=charts',{credentials:'include',cache:'no-store'}).then(r=>r.ok?r.json().then(j=>j.version):'status '+r.status).catch(e=>'failed')`)
       I.accountUntouched = I.accountVersionStart == null ? null : I.accountVersionEnd === I.accountVersionStart
-      console.log(`isolation: the account's own board revision ${I.accountVersionStart} before, ${I.accountVersionEnd} after (${I.accountUntouched ? 'untouched' : 'MOVED'}); answered here ${JSON.stringify(I.answered)}; other writes the page sent: ${JSON.stringify([...new Set(I.passedWrites)])}${I.errors.length ? `; ERRORS ${JSON.stringify(I.errors)}` : ''}`)
+      console.log(`isolation: the account's own board revision ${I.accountVersionStart} before, ${I.accountVersionEnd} after (${I.accountUntouched ? 'untouched' : 'MOVED'}); answered here ${JSON.stringify(I.answered)}; other writes the page sent: ${JSON.stringify([...new Set(I.passedWrites)])}; the rig's own: ${JSON.stringify([...new Set(I.rigWrites || [])])}${I.errors.length ? `; ERRORS ${JSON.stringify(I.errors)}` : ''}`)
     } catch (e) { I.accountVersionEnd = `unread: ${String(e && e.message).slice(0, 80)}` }
   }
   if (replay) {

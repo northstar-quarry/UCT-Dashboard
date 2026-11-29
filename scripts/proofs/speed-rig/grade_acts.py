@@ -640,8 +640,10 @@ def g_open(a: dict) -> dict:
 def g_reopen(a: dict) -> dict:
     """(2026-11-29) THE REPEAT VISIT (interactions.mjs kind 'reopen'): each document graded as an open (GAP, VISIBLE_CHANGE,
     its bar: the cold bar for 'cold', the warm one for a repeat), plus
-    CHART_SHIFT  a layout shift whose source sits in a chart pane, after the first chart paint (the board snapshot or the
-                 server's board moved a chart: the member saw the chart jump);
+    CHART_SHIFT  a layout shift whose source sits in a chart pane or any board widget, after the first chart paint (the
+                 member saw the board jump);
+    TOOLBAR_SHIFT a layout shift in the workspace's own toolbar, at any time;
+    SHORT_WATCH  a document asked to be watched N ms past its first chart paint (--reopen-watch) and watched less;
     WRONG_MEMBER the 'wrong member' document's board-snapshot record says it rendered the first member's board.
     A 'wrong member' document without the product's record (window.__uctBoardSnapshot) is graded UNCHECKED, never passed."""
     if a.get('skipped'):
@@ -652,8 +654,21 @@ def g_reopen(a: dict) -> dict:
     r['kind'] = 'reopen'
     flags = set(r.get('flags') or [])
     first = r.get('first')
-    if any(sh.get('chart') and sh.get('v', 0) > 0 and (first is None or sh.get('t', 0) >= first) for sh in (a.get('shifts') or [])):
+    shifts = [sh for sh in (a.get('shifts') or []) if sh.get('v', 0) > 0]
+    # (2026-11-29, zero shifts) by AREA (interactions.mjs openProbe): a chart widget or any board widget / grid cell moving
+    # after the first chart paint is CHART_SHIFT; the workspace's own toolbar moving at ANY time is TOOLBAR_SHIFT (it paints
+    # before the charts: a jump there is seen). A record without `area` (an older probe) is read by its `chart` flag.
+    def _area(sh):
+        return sh.get('area') or ('chart' if sh.get('chart') else 'page')
+    if any(_area(sh) in ('chart', 'board') and (first is None or sh.get('t', 0) >= first) for sh in shifts):
         flags.add('CHART_SHIFT')
+    if any(_area(sh) == 'toolbar' for sh in shifts):
+        flags.add('TOOLBAR_SHIFT')
+    # a document asked to be watched (--reopen-watch) but watched less, or never painted, cannot pass on its shifts
+    want = a.get('watchMs')
+    if want and not (isinstance(a.get('watched'), (int, float)) and a['watched'] >= want):
+        flags.add('SHORT_WATCH')
+    r['shiftAreas'] = {k: sum(1 for sh in shifts if _area(sh) == k) for k in ('chart', 'board', 'toolbar', 'page')}
     if a.get('sub') == 'wrong member':
         snap = a.get('snapshot')
         if not isinstance(snap, dict):
@@ -1029,6 +1044,16 @@ def self_check() -> None:
     assert g_reopen(ro)['flags'] == [] and g_reopen(ro)['complete'] == 200, g_reopen(ro)   # a shift BEFORE the paint: not seen
     assert 'CHART_SHIFT' in g_reopen({**ro, 'shifts': [{'t': 260, 'v': 0.01, 'chart': True}]})['flags']
     assert 'CHART_SHIFT' not in g_reopen({**ro, 'shifts': [{'t': 260, 'v': 0.01, 'chart': False}]})['flags']
+    # (2026-11-29) by area: a board widget is a chart shift; the toolbar at any time; the page (rail, tape) is not graded
+    assert 'CHART_SHIFT' in g_reopen({**ro, 'shifts': [{'t': 260, 'v': 0.01, 'chart': False, 'area': 'board'}]})['flags']
+    assert 'CHART_SHIFT' not in g_reopen({**ro, 'shifts': [{'t': 150, 'v': 0.01, 'area': 'board'}]})['flags']
+    assert 'TOOLBAR_SHIFT' in g_reopen({**ro, 'shifts': [{'t': 100, 'v': 0.003, 'area': 'toolbar'}]})['flags']
+    assert not g_reopen({**ro, 'shifts': [{'t': 400, 'v': 0.01, 'area': 'page'}]})['flags']
+    assert g_reopen({**ro, 'shifts': [{'t': 400, 'v': 0.01, 'area': 'page'}]})['shiftAreas'] == {'chart': 0, 'board': 0, 'toolbar': 0, 'page': 1}
+    # a document asked to be watched 30 s and watched less (or never painted) cannot pass
+    assert 'SHORT_WATCH' in g_reopen({**ro, 'watchMs': 30000, 'watched': 12000})['flags']
+    assert 'SHORT_WATCH' in g_reopen({**ro, 'watchMs': 30000, 'watched': None})['flags']
+    assert 'SHORT_WATCH' not in g_reopen({**ro, 'watchMs': 30000, 'watched': 30400})['flags']
     wm = {**ro, 'sub': 'wrong member', 'firstUser': 'A', 'secondUser': 'B'}
     assert 'UNCHECKED' in g_reopen(wm)['flags']                                    # no product record: never a pass
     assert 'WRONG_MEMBER' in g_reopen({**wm, 'snapshot': {'renderedFor': 'A'}})['flags']

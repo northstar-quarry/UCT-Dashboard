@@ -285,12 +285,49 @@ function openProbe() {
       for (const e of l.getEntries()) {
         if (O.shifts.length >= 300 || e.hadRecentInput) continue
         const chart = (e.sources || []).some((src) => { const n = src.node; const el = n && (n.nodeType === 1 ? n : n.parentElement); const w = el && el.closest && el.closest('[data-widget-id]'); return !!(w && (w.querySelector('canvas') || /chart/i.test(w.getAttribute('data-widget-type') || ''))) })
+        // (2026-11-29, zero shifts) WHERE it moved: 'chart' (a chart widget), 'board' (any other widget, a grid cell), 'toolbar'
+        // (the workspace's own header row) or 'page' (the rail, the tape...). Graded: chart / board / toolbar must be 0
+        const areaOf = (src) => {
+          const n = src.node; const el = n && (n.nodeType === 1 ? n : n.parentElement)
+          if (!el || !el.closest) return 'page'
+          const w = el.closest('[data-widget-id]')
+          if (w && (w.querySelector('canvas') || /chart/i.test(w.getAttribute('data-widget-type') || ''))) return 'chart'
+          if (w || el.closest('.react-grid-item')) return 'board'
+          const h = el.closest('header')
+          if (h && h.querySelector('[data-guide="workspace.layouts"],[data-guide="workspace.layoutsMenuBtn"],[data-guide="workspace.widgets"]')) return 'toolbar'
+          return 'page'
+        }
+        const RANK = { chart: 3, board: 2, toolbar: 1, page: 0 }
+        const area = (e.sources || []).map(areaOf).sort((a, b) => RANK[b] - RANK[a])[0] || 'page'
+        // --shift-cause=1: the DOM changes just before it (masked text: letters a, digits 9; never the words themselves)
+        const cause = O.muts ? O.muts.filter((m) => m.t <= e.startTime + 1 && m.t >= e.startTime - 120).slice(-6).map((m) => ({ el: m.el, k: m.k, x: m.x })) : undefined
         // which elements moved (class or tag, and the rect change): what to fix at the source
         const who = (e.sources || []).slice(0, 4).map((src) => { const n = src.node; const el = n && (n.nodeType === 1 ? n : n.parentElement); const p = src.previousRect; const q = src.currentRect; return { el: el ? `${el.tagName.toLowerCase()}.${String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className || '').split(' ')[0].slice(0, 40)}` : null, d: p && q ? [Math.round(q.x - p.x), Math.round(q.y - p.y), Math.round(q.width - p.width), Math.round(q.height - p.height)] : null } })
-        O.shifts.push({ t: Math.round(e.startTime), v: Math.round(e.value * 10000) / 10000, chart, who })
+        O.shifts.push({ t: Math.round(e.startTime), v: Math.round(e.value * 10000) / 10000, chart, area, who, ...(cause ? { cause } : {}) })
       }
     }).observe({ type: 'layout-shift', buffered: true })
   } catch (e) { /* no layout-shift entries */ }
+  // --shift-cause=1 (window.__shiftCause set before this probe): a ring of the DOM's text and child changes, by element
+  // class, so a shift can name what changed width in front of it (a countdown, a price, a list arriving)
+  if (window.__shiftCause) {
+    O.muts = []
+    const nm = (el) => (el && el.tagName ? `${el.tagName.toLowerCase()}.${String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className || '').split(' ')[0].slice(0, 40)}` : null)
+    const mask = (t) => String(t || '').slice(0, 16).replace(/[A-Za-z]/g, 'a').replace(/[0-9]/g, '9')
+    const start = () => {
+      try {
+        new MutationObserver((list) => {
+          const t = performance.now()
+          for (const m of list) {
+            const el = m.target.nodeType === 1 ? m.target : m.target.parentElement
+            if (!el || el.tagName === 'CANVAS' || el.closest('canvas')) continue
+            O.muts.push({ t, el: nm(el), k: m.type === 'characterData' ? 'text' : m.type === 'attributes' ? `@${m.attributeName}` : `+${m.addedNodes.length}-${m.removedNodes.length}`, x: m.type === 'characterData' ? mask(m.target.data) : undefined })
+          }
+          if (O.muts.length > 4000) O.muts.splice(0, O.muts.length - 2000)
+        }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style', 'class'] })
+      } catch (e) { /* no observer */ }
+    }
+    if (document.documentElement) start(); else document.addEventListener('readystatechange', start, { once: true })
+  }
   const tn = (t) => (t == null ? null : typeof t === 'number' ? t : typeof t === 'string' ? Date.parse(t) / 1000 : t.year ? Date.UTC(t.year, t.month - 1, t.day) / 1000 : null)
   const readChart = (h) => {
     const o = {}
@@ -593,11 +630,11 @@ export async function runActs(ctx) {
     const symsB = (ctx.typed && ctx.typed.length ? ctx.typed : []).slice(0, 12)
     if (symsB.length < 2) throw new Error('--pattern=wlswitch needs --typed= tickers for its second list')
     const nameB = `rigB-${Date.now().toString(36)}`
-    let made = await run(`fetch('/api/watchlists',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:${JSON.stringify(nameB)}})}).then(r=>r.json())`)
+    let made = await run(`fetch('/api/watchlists',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-UCT-Rig':'1'},body:JSON.stringify({name:${JSON.stringify(nameB)}})}).then(r=>r.json())`)
     made = made && (made.watchlist || made)
     if (!made || made.id == null) throw new Error('could not make the second watchlist')
-    ctx.addCleanup(async () => run(`fetch('/api/watchlists/${made.id}',{method:'DELETE',credentials:'include'}).then(r=>r.status).catch(()=>null)`))
-    const st = await run(`fetch('/api/watchlists/${made.id}/items/bulk',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbols:${JSON.stringify(symsB)}})}).then(r=>r.status)`)
+    ctx.addCleanup(async () => run(`fetch('/api/watchlists/${made.id}',{method:'DELETE',credentials:'include',headers:{'X-UCT-Rig':'1'}}).then(r=>r.status).catch(()=>null)`))
+    const st = await run(`fetch('/api/watchlists/${made.id}/items/bulk',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-UCT-Rig':'1'},body:JSON.stringify({symbols:${JSON.stringify(symsB)}})}).then(r=>r.status)`)
     if (st !== 200) throw new Error('could not fill the second watchlist: ' + st)
     out.acts.lists = { A: { name: ctx.listName, syms: ctx.listSyms }, B: { name: nameB, syms: symsB } }
     // the page read its lists when it loaded: a list made after that opens with 0 stocks (measured 2026-11-28, 3 s and
@@ -743,8 +780,20 @@ export async function runActs(ctx) {
     // ⛔ --reopen-wrong-member=1 (needs BENCH_EMAIL_2): LAST, the same profile is signed out and signed in as ANOTHER bench
     // member, and /charts opened: the record must say the first member's board was never rendered (graded WRONG_MEMBER
     // otherwise); then the first member signs back in, so the run's own end checks read the first member's account.
+    // --reopen-watch=<ms> (2026-11-29, zero shifts): each document is watched at least this long after its first chart paint
+    // (the live tail's updates, the countdown, the late fields), and the record says how long it was watched (`watched`)
+    const WATCH = Number(arg('reopen-watch', '0'))
     const take = async (label, extra = {}) => {
       for (let k = 0; k < 120; k++) { if (await run('!!(window.__openProbe && window.__openProbe.done)').catch(() => false)) break; await sleep(500) }
+      if (WATCH > 0) {
+        for (let k = 0; k < 240; k++) {
+          const st = await run(`(()=>{const m=performance.getEntriesByName('uct:first-chart-paint')[0];return {now:performance.now(),fp:m?m.startTime:null}})()`).catch(() => null)
+          if (!st || st.now >= (st.fp == null ? 0 : st.fp) + WATCH) break
+          await sleep(500)
+        }
+      }
+      const watched = await run(`(()=>{const m=performance.getEntriesByName('uct:first-chart-paint')[0];return m?Math.round(performance.now()-m.startTime):null})()`).catch(() => null)
+      extra = { ...extra, watched, ...(WATCH > 0 ? { watchMs: WATCH } : {}) }
       const o = await run(`(()=>{const O=window.__openProbe;const r=(x)=>x==null?null:Math.round(x*10)/10;const res=performance.getEntriesByType('resource').filter(e=>e.startTime<6000).map(e=>({u:e.name.replace(location.origin,'').slice(0,120),it:e.initiatorType,s:r(e.startTime),rsE:r(e.responseEnd),tx:e.transferSize,dec:e.decodedBodySize}));const nav0=performance.getEntriesByType('navigation')[0];const navT=nav0?{rsE:r(nav0.responseEnd),di:r(nav0.domInteractive),dcl:r(nav0.domContentLoadedEventStart),dclEnd:r(nav0.domContentLoadedEventEnd)}:null;const nav=performance.getEntriesByType('navigation')[0];const marks=performance.getEntriesByType('mark').filter(m=>/^uct:/.test(m.name)).map(m=>({n:m.name,t:Math.round(m.startTime)}));let snap=null;try{snap=window.__uctBoardSnapshot?JSON.parse(JSON.stringify(window.__uctBoardSnapshot)):null}catch(e){snap='unreadable'}return O?{frames:O.frames,done:O.done,shifts:O.shifts||[],marks,snapshot:snap,res,navT,nav:nav?{type:nav.type,domContentLoaded:Math.round(nav.domContentLoadedEventEnd),load:Math.round(nav.loadEventEnd),transfer:nav.transferSize}:null}:null})()`)
       acts.push({ i: ai++, kind, sub: label, from: 0, expect: ctx.chartCount, ...extra, ...(o || { frames: [] }) })
       flush()
@@ -781,15 +830,15 @@ export async function runActs(ctx) {
         acts.push({ i: ai++, kind, sub: 'wrong member', from: 0, expect: ctx.chartCount, frames: [], skipped: 'no second bench member (BENCH_EMAIL_2)' })
         flush()
       } else {
-        const login = async (email, password) => run(`fetch('/api/auth/login',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:${JSON.stringify(JSON.stringify({ email, password }))}}).then(r=>r.status)`)
+        const login = async (email, password) => run(`fetch('/api/auth/login',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-UCT-Rig':'1'},body:${JSON.stringify(JSON.stringify({ email, password }))}}).then(r=>r.status)`)
         const firstUser = await run(`fetch('/api/auth/me',{credentials:'include'}).then(r=>r.json()).then(j=>j&&j.user?String(j.user.id):null).catch(()=>null)`)
-        await run(`fetch('/api/auth/logout',{method:'POST',credentials:'include'}).then(r=>r.status)`)
+        await run(`fetch('/api/auth/logout',{method:'POST',credentials:'include',headers:{'X-UCT-Rig':'1'}}).then(r=>r.status)`)
         const st = await login(altEmail, altPass)
         if (st !== 200) throw new Error(`wrong-member step: the second bench member's sign-in answered ${st}`)
         const secondUser = await run(`fetch('/api/auth/me',{credentials:'include'}).then(r=>r.json()).then(j=>j&&j.user?String(j.user.id):null).catch(()=>null)`)
         await openCharts()
         await take('wrong member', { firstUser, secondUser })
-        await run(`fetch('/api/auth/logout',{method:'POST',credentials:'include'}).then(r=>r.status)`)
+        await run(`fetch('/api/auth/logout',{method:'POST',credentials:'include',headers:{'X-UCT-Rig':'1'}}).then(r=>r.status)`)
         const back = await login(process.env.BENCH_EMAIL, process.env.BENCH_PASSWORD)
         if (back !== 200) throw new Error(`wrong-member step: the first member's sign-in back answered ${back}`)
         await openCharts()
