@@ -153,7 +153,7 @@ import * as nf from '../../../components/chart/neighborFrames'
 import * as dbm from '../../../components/chart/doubleBuffer'
 import { __setDoubleBufferBarsSourceForTests, __setDoubleBufferStoreForTests } from '../../../components/chart/useDoubleBuffer'
 import { chartKeyFor } from '../../../components/chart/useBarSnapshotBars'
-import { BoardVisibilityContext, createBoardVisibility } from '../../../components/chart/boardVisibility'
+import { BoardVisibilityContext, createBoardVisibility, __resetKeptCatchUpForTests, noteBoardInput, HIDDEN_QUIET_MS } from '../../../components/chart/boardVisibility'
 
 const NOW = new Date('2026-09-16T15:55:00-04:00').getTime()
 
@@ -195,6 +195,7 @@ const symIn = (el) => el?.querySelector('[data-testid="chart-sym"]')?.textConten
 
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(NOW)
+  __resetKeptCatchUpForTests()   // (a press noted by an earlier test is no press of this one: boardVisibility.whenInputQuiet)
   vi.stubGlobal('requestIdleCallback', undefined)
   for (const s of ['AAA', 'BBB', 'CCC']) { renders.storeBars[s] = Object.freeze([s, 1]); renders.storeBars[`${s}@W`] = Object.freeze([s, 'W', 1]) }
   dbm.__setDoubleBufferForTests(true)
@@ -276,6 +277,21 @@ test('W2 THE FLIP: the layer that held the row is shown, every surface agrees, n
   expect(layer('shadow').hasAttribute('inert')).toBe(true)
   expect(renders.bySym.BBB, `the flip rendered the chart: props changed ${changedProps('BBB')}`).toBe(before)   // no chart render
   expect(dbm.doubleBufferStats().flips).toBe(1)
+})
+
+// ⭐ (2026-11-29, cloud profile 46219051597) the hidden layer's first pass of the row ahead (one long task) never starts in
+// front of a press: after a flip the retarget waits until the page is input-quiet (boardVisibility.whenInputQuiet)
+test('W2q after a flip the next retarget waits HIDDEN_QUIET_MS after the press, then takes the row ahead', async () => {
+  render(<Wrap />)
+  await settle()
+  const front0 = layer('front')
+  act(() => { setGroup('BBB') })
+  noteBoardInput()                                          // the press (the keyboard clock notes it the same way)
+  await settle(HIDDEN_QUIET_MS - 60)
+  expect(layer('front')).not.toBe(front0)                   // flipped
+  expect(symIn(front0), 'the retarget started in front of a press').toBe('AAA')
+  await settle(200)
+  expect(symIn(front0)).toBe('CCC')                         // then the row ahead
 })
 
 test('W3 STALE: the row moved on after the shadow was set -> the front pane switches', async () => {

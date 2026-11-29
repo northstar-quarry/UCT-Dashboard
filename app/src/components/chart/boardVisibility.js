@@ -325,6 +325,7 @@ export function whenInputQuiet(fn, { sync = false } = {}) {
     timer = null
     if (!live) return
     const now = Date.now()
+    if (_lastInput > now) _lastInput = now - HIDDEN_QUIET_MS   // (a clock set back: the press is not in the future)
     const left = _lastInput + HIDDEN_QUIET_MS - now
     if ((left > 0 || _inputPending()) && now - t0 < HIDDEN_GATE_MAX_MS) {
       if (!heldOnce) { heldOnce = true; _gateStats.held++ }
