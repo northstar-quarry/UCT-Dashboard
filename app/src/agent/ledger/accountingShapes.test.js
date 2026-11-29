@@ -1,4 +1,4 @@
-// M1 PR3 — criterion D on GENERATED rows (ledger/__gen__/shapes.js): every requested step ends as one of the four outcomes
+// M1 PR3 — criterion D on GENERATED rows (ledger/__gen__/accountingShapes.js): every requested step ends as one of the four outcomes
 // and the block says which, in the template the generator computes from the shape. 0 silent drops on the SILENT-PARTIAL
 // shapes (set word in a later clause, instant split dropping one chart's op, one op dropped), pane-multistep and
 // exclusion. S2 on every unsaved row; S3: 0 "Not acted on" lines on ideal rows.
