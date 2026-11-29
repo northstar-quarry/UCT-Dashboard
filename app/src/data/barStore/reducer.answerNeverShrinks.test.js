@@ -120,6 +120,9 @@ describe('a full answer of the same series never makes history vanish', () => {
     // a server window (json) joins by the server window rule (seam close)
     const win = reduce(deep, act({ json: { bars: older, history_rev: 6 } }), ctx)
     expect(win.bars[0].t).toBe(deep.bars[0].t)
+    // ...and a server window that does NOT hold the answer's oldest bar (it could end before it: a hole) is refused too
+    const short = older.filter((b) => b.t < ans[0].t - 3600)
+    expect(reduce(deep, act({ json: { bars: short, history_rev: 6 } }), ctx).bars[0].t, 'a server window joined across a hole').toBe(ans[0].t)
   })
 
   // ⛔ (review of #3170) a dividend re-adjustment / small re-basing moves older closes by well under 2%: an 'unknown'
