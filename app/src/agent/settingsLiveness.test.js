@@ -64,6 +64,8 @@ function localImports(rel, src) {
   }
   // a code-split component: `const X = lazy(() => import('./y'))`
   for (const m of src.matchAll(/^const (\w+) = lazy\(\(\) => import\('(\.[^']+)'\)\)/gm)) { const file = resolve(m[2]); if (file) out[m[1]] = file }
+  // …and through lazyDoor (#3180): `const X = (xDoor = lazyDoor(() => import('./y'))).Component` (or without the door alias)
+  for (const m of src.matchAll(/^const (\w+) = \(?(?:\w+ = )?lazyDoor\(\(\) => import\('(\.[^']+)'\)\)\)?\.Component/gm)) { const file = resolve(m[2]); if (file) out[m[1]] = file }
   return out
 }
 /** Every key read from `opts`: opts.key, opts?.key, opts['key'], `const { key } = opts`, through an alias (`const o = opts || {}`),
@@ -88,10 +90,18 @@ describe('widget.setOption: exactly what the widget reads', () => {
   // every type mounted on /charts → its component file, from WidgetHost's own table, so a new widget is covered the day it exists
   const host = read('pages/charts/WidgetHost.jsx')
   const hostImports = localImports('pages/charts/WidgetHost.jsx', host)
-  const mounted = [...host.matchAll(/^ {2}(\w+): \{\s*component: (\w+)/gm)].map(m => [m[1], hostImports[m[2]]])
+  const table = [...host.matchAll(/^ {2}(\w+): \{\s*component: (\w+)/gm)].map(m => [m[1], hostImports[m[2]], m[2]])
+  // a mounted widget whose component file this test cannot find is a FAILURE that names it (never a TypeError at load, never
+  // skipped): a new import form in WidgetHost has to be taught to localImports above
+  const unresolved = table.filter(([, file]) => !file).map(([t, , comp]) => `${t} (${comp})`)
+  const mounted = table.filter(([, file]) => file).map(([t, file]) => [t, file])
   const name = (t, f) => `${t}.${f.key}`
   const rows = mounted.flatMap(([t, file]) => { const reads = optsReadsOf(file); return widgetOptionFields(t).map(f => ({ t, f, read: reads.has(f.key) })) })
 
+  it('every widget WidgetHost mounts has its component file resolved (an unknown import form fails here, by name)', () => {
+    expect(unresolved, `WidgetHost mounts ${unresolved.join(', ')} through an import form localImports cannot read — teach it that form`).toEqual([])
+    expect(mounted.length).toBeGreaterThan(5)
+  })
   it('every field its mounted widget reads is live (a read option is never refused)', () => {
     expect(rows.filter(r => r.read && r.f.live !== true).map(r => name(r.t, r.f))).toEqual([])
   })
