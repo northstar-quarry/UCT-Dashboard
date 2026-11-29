@@ -248,6 +248,37 @@ def test_a_yahoo_built_stored_copy_is_refused_never_shown(world, monkeypatch):
     assert res["nodes"][1]["code"] == "dependency"
 
 
+_ABSENT = object()
+
+
+def _with_source(payload, source):
+    meta = {k: v for k, v in payload["meta"].items() if k != "source"}
+    if source is not _ABSENT:
+        meta["source"] = source
+    return {**payload, "meta": meta}
+
+
+@pytest.mark.parametrize("source", [_ABSENT, "", "Other Vendor"], ids=["absent", "empty", "other_vendor"])
+def test_a_statements_copy_with_no_recognized_source_is_refused(world, source):
+    """AUDIT 71aaec03ea: an unrecognized `meta.source` is never assumed to be the licensed vendor."""
+    cache.set(f"{fs._KIND}::{SYM}", _with_source(world.payload, source), 600)
+    _n, res = _run(eight_quarters(ST_FIELDS), f"t-src-{source if isinstance(source, str) else 'absent'}")
+    n1 = res["nodes"][0]
+    assert (n1["status"], n1["code"]) == ("unavailable", "not_licensed") and "n1" not in res["tables"]
+    assert res["nodes"][1]["code"] == "dependency"
+    rec, err = PR._read(F.QUARTERLY, SYM, ["revenue"], NOW)
+    assert rec is None and err["code"] == "not_licensed"
+
+
+@pytest.mark.parametrize("source", [_ABSENT, "", "Other Vendor"], ids=["absent", "empty", "other_vendor"])
+def test_mutant_unknown_source_assumed_licensed_is_caught(world, source):
+    ns = _mutant(PR, '("unknown", "fundamentals"))', "F.STATEMENTS_SOURCE)")
+    cache.set(f"{fs._KIND}::{SYM}", _with_source(world.payload, source), 600)
+    rec, err = ns["_read"](F.QUARTERLY, SYM, ["revenue"], NOW)
+    assert err is None and rec["served"] == F.STATEMENTS_SOURCE        # the mutant would show it
+    assert PR._read(F.QUARTERLY, SYM, ["revenue"], NOW)[1]["code"] == "not_licensed"
+
+
 # ── the example family, end to end ───────────────────────────────────────────────────────────────────────────
 
 def test_eight_quarters_from_sec_filings_end_to_end(world):
