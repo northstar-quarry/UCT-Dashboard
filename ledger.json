@@ -16202,6 +16202,26 @@
     "CGTX",
     "XFLH"
    ]
+  },
+  {
+   "id": "cloud/46230103633-1/ACT-openalloc-m1",
+   "at": "2026-11-29T05:40:02+00:00",
+   "source": "cloud",
+   "tickers": [
+    "INVE",
+    "RDZN",
+    "DNMX",
+    "REED",
+    "NL",
+    "AMBO",
+    "ESP",
+    "MLCI",
+    "ACCL",
+    "NARA",
+    "FOIL",
+    "OIMAU",
+    "OCAC"
+   ]
   }
  ]
 }
