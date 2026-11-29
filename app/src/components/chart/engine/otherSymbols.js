@@ -61,7 +61,7 @@ import { BREADTH_VENUE, BREADTH_SPELLINGS, BREADTH_COVERAGE_FROM, BREADTH_DATA_W
 import { EVENT_VENUE, EVENTS_KEY, EVENT_TICKER, eventReadOf, eventStaticRefusal, eventSpellingReason, eventLabel,
   eventTimeframeCode, placeEvents, markEventSeries, EARNINGS_WINDOW_FROM, EVENT_DATE_KEY } from './pineEvents.js'
 // ⭐⭐ T4 F1b — the chart's own financial figures (`request.financial`), as UCT data from company filings
-import { FINANCIAL_KEY, FINANCIAL_UNKNOWN_CODE, financialReadOf, financialLabel, financialTimeframeCode, placeFinancial,
+import { FINANCIAL_KEY, FINANCIAL_UNKNOWN_CODE, financialReadOf, financialLabel, financialTimeframeCode, placeFinancial, lagFinancialField,
   markFinancialSeries } from './pineFinancial.js'
 
 /** The venue spelling `pine.js::otherSymbolOf` records for the chart's own
@@ -1428,7 +1428,9 @@ export function formulaDataReadsOf(def) {
   if (!def || isPineOriginDoc(def) || !def.meta || !Array.isArray(def.meta[FORMULA_DATA_READS_META])) return []
   const inTree = new Set(symTickersOf(def))
   return [...new Set(def.meta[FORMULA_DATA_READS_META].map(String))]
-    .filter((t) => Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, t) && inTree.has(t)).sort()
+    // ⭐ Unit 2: a `bars` read (UCT's own breadth series) is fetched like any symbol; only a supplied read is vouched
+    .filter((t) => Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, t) && FORMULA_DATA_READS[t].venue !== 'bars'
+      && inTree.has(t)).sort()
 }
 /** The document as the Pine lane's own decision reads it: its vouched reads, each with the venue the vocabulary names
  *  (`@event` for a financial or corporate-events read, `USI` for a breadth read). ONE decision for both doors. */
@@ -1779,7 +1781,8 @@ export function financialDecision(ticker, ctx = {}) {
     return { code: R.FINANCIAL_ARGUMENT, reason: `${label} lands each figure on one of the chart's own bars, and this read is `
       + 'not handed them, so what it reads is not computed' }
   }
-  const placed = placeFinancial(read.gaps, field, bars, tfCode)
+  // ⭐⭐ E106 — the lag form reads the figure k quarters before the latest one, point in time (`lagFinancialField`)
+  const placed = placeFinancial(read.gaps, read.lag ? lagFinancialField(field, read.lag) : field, bars, tfCode)
   if (placed.why) return { code: R.FINANCIAL_ARGUMENT, reason: `${label} cannot be placed: ${placed.why}` }
   const first = placed.series.length ? isoDay(placed.series[0].t) : null
   return { series: markFinancialSeries(placed.series, { ticker, symbol: who, field: read.field, period: read.period,
