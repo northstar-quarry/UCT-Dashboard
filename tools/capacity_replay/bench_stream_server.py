@@ -77,6 +77,12 @@ def main():
     app.dependency_overrides[require_bars_access] = lambda: {"via": "bench"}   # no members here: allow all
     t0c = time.process_time()
 
+    @app.get("/bench/clock")
+    def clock():
+        """This machine's wall clock (ms), for the load generator's clock-offset estimate (run 8: the loadgen and this
+        server are different machines, so `now - sent_ms` read NEGATIVE latencies at low load)."""
+        return {"now_ms": time.time() * 1000.0}
+
     @app.get("/bench/proc")
     def proc():
         ru = resource.getrusage(resource.RUSAGE_SELF) if resource else None

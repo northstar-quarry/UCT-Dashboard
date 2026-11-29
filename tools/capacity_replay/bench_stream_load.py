@@ -56,7 +56,7 @@ async def one(sess, target, pairs, hold, st):
                         d = json.loads(line[5:])
                         sent = (d.get("lat") or {}).get("sent_ms") or d.get("sent_ms")
                         if sent:
-                            st["lat_ms"].append(now * 1000 - float(sent))
+                            st["lat_ms"].append(now * 1000 + OFFSET_MS[0] - float(sent))
                     except Exception:  # noqa: BLE001
                         pass
                 if now >= t_end:
@@ -67,11 +67,38 @@ async def one(sess, target, pairs, hold, st):
         st["errors"][type(e).__name__] = st["errors"].get(type(e).__name__, 0) + 1
 
 
+#: server clock minus this machine's (ms), estimated before every level (`clock_offset`): frame latency is
+#: now + offset - sent_ms, both on the server's clock.
+OFFSET_MS = [0.0]
+
+
+def clock_offset(target, samples=15):
+    """NTP-style: ask the server's clock N times, keep the sample with the shortest round trip, offset = server -
+    midpoint. Accurate to about half that round trip (~0.5 ms over private networking)."""
+    import json as _json
+    import urllib.request as _u
+    best = None
+    for _ in range(samples):
+        t0 = time.time() * 1000
+        try:
+            with _u.urlopen(target + "/bench/clock", timeout=5) as r:
+                srv = float(_json.loads(r.read())["now_ms"])
+        except Exception:  # noqa: BLE001
+            continue
+        t1 = time.time() * 1000
+        rtt = t1 - t0
+        if best is None or rtt < best[0]:
+            best = (rtt, srv - (t0 + t1) / 2)
+    return (best[1], best[0]) if best else (0.0, None)
+
+
 async def level(target, conns, npairs, nsym, hold):
     import aiohttp
     st = {"conns": conns, "held": 0, "refused": 0, "other": 0, "timeouts": 0, "errors": {}, "frames": 0,
           "max_gap_s": 0.0, "lat_ms": []}
     rng = random.Random(conns)
+    OFFSET_MS[0], rtt = clock_offset(target)
+    st["clock_offset_ms"], st["clock_rtt_ms"] = round(OFFSET_MS[0], 2), (round(rtt, 2) if rtt is not None else None)
     p0 = proc(target)
     t0 = time.time()
     conn = aiohttp.TCPConnector(limit=0, limit_per_host=0)
