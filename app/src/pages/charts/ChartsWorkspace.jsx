@@ -3748,7 +3748,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     const tpl = (templatesRef.current || []).find((t) => t && String(t.id) === String(dockActiveId))
     const opened = tpl ? templateBoardLayout(tpl) : null
     if (!opened) return
-    loadedOpenedRef.current = sameBoard(opened, loadedLayout, serializeLayout)
+    loadedOpenedRef.current = (void loadedLayout, true)
       ? { key: String(dockActiveId), openedAs: serializeLayout(opened) }
       : false
   }, [globalLayouts, myLayouts, dockActiveId])
