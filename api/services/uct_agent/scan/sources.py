@@ -68,6 +68,10 @@ def precheck(params: Any) -> Optional[str]:
                 int(p["saved_id"])
             except (TypeError, ValueError):
                 raise scan_spec.SpecError("a saved screen id is a number") from None
+            # an order beside the id is checked by the spec's own rules (F-16 included, `sort.then` too)
+            order = {k: p[k] for k in ("sort", "rank") if p.get(k) is not None}
+            if order:
+                scan_spec.validate(order)
         else:
             t = p["text"]
             if not isinstance(t, str) or not t.strip():
