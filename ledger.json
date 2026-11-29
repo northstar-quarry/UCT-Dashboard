@@ -20402,6 +20402,41 @@
     "HCSG",
     "CCOI"
    ]
+  },
+  {
+   "id": "cloud/46319469152-1/ACT-reopen-shift-m1",
+   "at": "2026-11-29T22:49:20+00:00",
+   "source": "cloud",
+   "tickers": [
+    "VIX",
+    "MGNI",
+    "NP",
+    "SLI",
+    "KSPI",
+    "MMS",
+    "ICFI",
+    "NINE",
+    "HHH",
+    "IESC",
+    "TXRH",
+    "CZR",
+    "BWIN"
+   ],
+   "reused": [
+    "VIX",
+    "MGNI",
+    "NP",
+    "SLI",
+    "KSPI",
+    "MMS",
+    "ICFI",
+    "NINE",
+    "HHH",
+    "IESC",
+    "TXRH",
+    "CZR",
+    "BWIN"
+   ]
   }
  ]
 }
