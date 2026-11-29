@@ -10,8 +10,8 @@
 // answer (a row at its oldest bar, closes agree: the window join's seam rule) are kept and stamped; rows that do not reach
 // it (a hole) or that are rescaled ('changed', a split) still go. Synthetic prices.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { reduce, initialState, basisVerdict } from './reducer'
-import { keyOf } from './types'
+import { reduce, initialState, basisVerdict, answerReplacesHistory } from './reducer'
+import { keyOf, dateLabelToUnix } from './types'
 import { etUnix } from './__fixtures__/seededSeries'
 
 const DAYS = ['2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-23']
@@ -121,4 +121,95 @@ describe('a full answer of the same series never makes history vanish', () => {
     const win = reduce(deep, act({ json: { bars: older, history_rev: 6 } }), ctx)
     expect(win.bars[0].t).toBe(deep.bars[0].t)
   })
+
+  // ⛔ (review of #3170) a dividend re-adjustment / small re-basing moves older closes by well under 2%: an 'unknown'
+  // copy is merged only on PROOF of the same basis (closes agree to BASIS_EPS at the seam and on >= 3 shared rows, no
+  // shared row a uniform rescale), never on a 2% seam. Each shape on 1m AND on D.
+  const SHAPES = {
+    '1m': {
+      key: K,
+      older: () => lakeRows(),                                    // the lake, through yesterday's close
+      answer: (dh = 0.002) => answerRows(dh),                      // 267 rows: yesterday's last 57 minutes + today
+      full: (bars, x) => full(bars, x),
+    },
+    D: {
+      key: keyOf({ sym: 'SIM', tf: 'D' }),
+      older: () => DLAKE.map((d, i) => dbar(d, i)),
+      answer: (dh = 0.02) => DANS.map((d, i) => dbar(d, i + DLAKE.length - 3, dh)),   // shares the lake's last 3 days
+      full: (bars, x = {}) => full(bars, { cache_key: 'b1:SIM:D:plain', grid: 'plain', complete_through: null, ...x }),
+    },
+  }
+  const scaleRow = (b, r) => ({ ...b, o: b.o * r, h: b.h * r, l: b.l * r, c: b.c * r })
+  const lakeOnto = (shape, rows) => reduce(initialState(shape.key, ctx), { type: 'lake-hit', key: shape.key, payload: { sym: 'SIM', bars: rows } }, ctx)
+
+  for (const [name, shape] of Object.entries(SHAPES)) {
+    it(`P1 ${name}: closes equal, h/l differ (EVGN) -> merged`, () => {
+      const s1 = lakeOnto(shape, shape.older())
+      const ans = shape.answer()
+      const s2 = reduce(s1, shape.full(ans), ctx)
+      expect(s2.bars[0].t).toBe(s1.bars[0].t)
+      expect(s2.invalidatedFor).not.toBe('basis')
+    })
+
+    it(`P2 ${name}: meeting at ONE row whose close is x0.99 (a dividend re-adjustment) -> not glued`, () => {
+      const ans = shape.answer(0)
+      const older = shape.older().filter((b) => rowT(shape, b) <= rowT(shape, ans[0])).map((b) => scaleRow(b, 0.99))
+      const s2 = reduce(lakeOnto(shape, older), shape.full(ans), ctx)
+      expect(s2.bars[0].t).toBe(rowT(shape, ans[0]))
+    })
+
+    it(`P3 ${name}: two shared rows, noisy h/l, closes x0.99 -> not glued`, () => {
+      const ans = shape.answer()
+      const shared = new Set(ans.slice(0, 2).map((b) => rowT(shape, b)))
+      const older = shape.older().filter((b) => rowT(shape, b) <= rowT(shape, ans[1])).map((b) => (shared.has(rowT(shape, b)) ? { ...b, c: b.c * 0.99, h: b.h * 1.004 } : { ...b, c: b.c * 0.99 }))
+      const s2 = reduce(lakeOnto(shape, older), shape.full(ans), ctx)
+      expect(s2.bars[0].t).toBe(rowT(shape, ans[0]))
+    })
+  }
+
+  // each condition of the proof, alone (1m; the answer's 57 shared minutes differ from the lake in h/l only)
+  const proofCase = (edit, lake = lakeRows()) => {
+    const ans = answerRows()
+    const shared = ans.filter((b) => b.t < T(TODAY, 0))
+    const at = new Map(shared.map((b, i) => [b.t, i]))
+    const rows = lake.map((b) => (at.has(b.t) ? edit(b, at.get(b.t), shared[at.get(b.t)]) : b))
+    const s1 = lakeOnto(SHAPES['1m'], rows)
+    return reduce(s1, full(ans), ctx).bars[0].t === s1.bars[0].t   // glued (merged) or not
+  }
+  it('P5 CONTROL: all 57 shared closes agree -> merged', () => {
+    expect(proofCase((b) => b)).toBe(true)
+  })
+  it('P6 ONE shared row a uniform rescale (x0.99 on o/h/l/c), the other 56 agreeing -> not glued', () => {
+    expect(proofCase((b, i, a) => (i === 10 ? { ...b, o: a.o / 0.99, h: a.h / 0.99, l: a.l / 0.99, c: a.c / 0.99 } : b))).toBe(false)
+  })
+  it('P7 the seam close off by 1% (within 2%), the other 56 agreeing -> not glued', () => {
+    expect(proofCase((b, i) => (i === 0 ? { ...b, c: b.c * 1.01 } : b))).toBe(false)
+  })
+  it('P8 ten of 57 shared closes off by 1% -> not glued', () => {
+    expect(proofCase((b, i) => (i >= 20 && i < 30 ? { ...b, c: b.c * 1.01 } : b))).toBe(false)
+  })
+  it('P9 TWO shared rows agreeing is not proof; THREE is', () => {
+    const ans = answerRows()
+    const upTo = (n) => lakeRows().filter((b) => b.t <= ans[n - 1].t)
+    expect(proofCase((b) => b, upTo(2))).toBe(false)
+    expect(proofCase((b) => b, upTo(3))).toBe(true)
+  })
+
+  it('P4 the network is told: an unproven copy deeper than the answer is a replace ("basis"), a proven one is not', () => {
+    const ans = answerRows(0)
+    const off = lakeOnto(SHAPES['1m'], lakeRows().filter((b) => b.t <= ans[0].t).map((b) => scaleRow(b, 0.99)))
+    expect(answerReplacesHistory(off, full(ans).payload)).toBe('basis')
+    const ok = heldBeforeAnswer().s1
+    expect(answerReplacesHistory(ok, full(answerRows()).payload)).toBe(null)
+  })
 })
+
+// the D shape: 30 sessions of lake, an answer of the last 3 lake days + 5 newer
+const DDAYS = []
+for (let d = new Date('2026-10-12T12:00:00Z'); DDAYS.length < 35; d.setUTCDate(d.getUTCDate() + 1)) {
+  if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) DDAYS.push(d.toISOString().slice(0, 10))
+}
+const DLAKE = DDAYS.slice(0, 30)
+const DANS = DDAYS.slice(27, 33)
+function dbar(day, i, dh = 0) { const p = 40 + (i % 7) * 0.5; return { t: day, o: p, h: p + 0.6 + dh, l: p - 0.6 - dh, c: p + 0.2, v: 1e5 } }
+function rowT(shape, b) { return typeof b.t === 'string' ? dateLabelToUnix(b.t) : b.t }

@@ -57,7 +57,6 @@ import {
 import { deriveStatus } from './status'
 import { clampToExtendedSession } from './extendedSession'
 import { historyReachesTail, prependOlder } from '../../utils/historyPrepend'
-import { _closeMismatch } from '../../utils/barsMerge'
 
 // ── source ranks (tie-break among equal revs) ────────────────────────────────
 const RANK = Object.freeze({ local: 0, tick: 1, push: 2, final: 3, rest: 4 })
@@ -692,15 +691,26 @@ function _identityChange(state, p) {
  * entry: rows held under the old identity may be wrong under the new one) AND the entry holds rows older than the answer's
  * oldest bar (the reset would make them vanish), else null. network.js holds such an answer while it fetches the new
  * identity's deeper rows (bounded) and lands both in one task: the chart keeps its frame, then swaps to the whole depth.
+ * 'basis' too: the same identity, but the held local rows older than the answer cannot be proven on its price basis
+ * (applyRest would drop them): the answer's OWN deeper rows are fetched to take their place, never a glue.
  * A refused answer (another series, a stale gen / history_rev) is null: it lands nowhere. Pure, O(log rows).
  */
 export function answerReplacesHistory(state, p, action = null) {
   if (!state || !p || !Array.isArray(p.bars) || !p.bars.length || !state.bars.length) return null
   if (isForeign(state, p) || staleReason(state, p, action || {})) return null
-  const { ckChanged, ckWhy, histRose } = _identityChange(state, p)
-  if (!ckChanged && !histRose) return null
   const oldest = answerOldestT(state, p)
-  return finite(oldest) && state.bars[0].t < oldest ? (ckChanged ? ckWhy : 'history_rev') : null
+  if (!finite(oldest) || !(state.bars[0].t < oldest)) return null
+  const { ckChanged, ckWhy, histRose } = _identityChange(state, p)
+  if (ckChanged || histRose) return ckChanged ? ckWhy : 'history_rev'
+  // the same identity, but applyRest's basis judgement (_judgeLocal) would drop the local rows older than the answer:
+  // 'changed' (a rescale), or 'unknown' without proof
+  if (!state.bars.some((b) => b.src === 'local' && b.t < oldest)) return null
+  const inAdj = _stampOf(p)
+  const rows = ingestRows(p.bars, answerFrame(state, p), { rev: numOrNull(p.series_rev), fin: false, src: 'rest' })
+  if (!rows.length) return null
+  const { verdict, proven, unproven } = _judgeLocal(state.bars.filter((b) => b.src === 'local'), rows, inAdj)
+  if (verdict === 'changed') return 'basis'
+  return inAdj != null && verdict === 'unknown' && !proven && unproven.some((b) => b.t < oldest) ? 'basis' : null
 }
 
 /** The oldest bar time of answer `p` on `state`'s timeframe (NaN when it carries none). */
@@ -776,9 +786,7 @@ function applyRest(state, action, ctx, kind) {
   const localRows = rows.length ? state.bars.filter((b) => b.src === 'local') : EMPTY_BARS
   if (localRows.length) {
     const trusted = (b) => inAdj != null && b.ab === inAdj
-    const unproven = localRows.filter((b) => !trusted(b))
-    const verdict = (inAdj != null && localRows.some((b) => b.ab != null && b.ab !== inAdj)) ? 'changed'
-      : (unproven.length ? basisVerdict(unproven, rows) : 'same')
+    const { unproven, verdict, proven } = _judgeLocal(localRows, rows, inAdj)
     if (verdict === 'changed') {
       if (kind === 'delta') return finalize(state, { needsFull: true, invalidatedFor: 'basis', gen: state.gen + 1 }, ctx)
       const reset = Object.freeze({ ...initialState(state.key, ctx), baseRev: state.baseRev + 1, devRev: state.devRev + 1,
@@ -787,12 +795,13 @@ function applyRest(state, action, ctx, kind) {
     }
     if (inAdj != null && unproven.length && (verdict === 'same' || kind === 'full')) {
       // ⛔ (2026-11-29, sweep 46211526393, EVGN D -> 1m: 14,743 rows -> 267 -> back) 'unknown' IS NOT 'changed'. A lake
-      // copy that MEETS the answer (a row at its oldest bar whose close agrees: the lake window join's own seam rule,
-      // network _joinLakeWindow) but whose shared minutes differ non-uniformly (an illiquid name: live-aggregated vs the
-      // lake's rows) was discarded whole, the chart shrinking to the answer's window, and the very same rows came back
-      // through two scroll-back windows a few frames later. The identity did not change: the rows are MERGED (the answer
-      // owns every bucket it carries) and stamped. Rows that never reach the answer (a hole) or are rescaled still go.
-      const keep = verdict === 'same' || (kind === 'full' && verdict === 'unknown' && _meetsAnswer(unproven, rows))
+      // copy whose shared minutes differ non-uniformly from the answer (an illiquid name: live-aggregated vs the lake's
+      // h/l/v) was discarded whole, the chart shrinking to the answer's window, and the very same rows came back through
+      // two scroll-back windows a few frames later. It is MERGED (the answer owns every bucket it carries) and stamped
+      // only on PROOF of the same basis (`_basisProven`: closes agree to BASIS_EPS at the seam and on >= BASIS_PROOF_PAIRS
+      // shared rows, no shared row a uniform rescale). Unproven rows still go here; the network holds such an answer
+      // while it fetches the answer's own deeper rows (answerReplacesHistory 'basis'), so nothing visibly vanishes.
+      const keep = verdict === 'same' || (kind === 'full' && verdict === 'unknown' && proven)
       const bars = Object.freeze(state.bars.flatMap((b) => {
         if (b.src !== 'local' || trusted(b)) return [b]
         return keep ? [freezeBar({ ...b, ab: inAdj })] : []
@@ -957,13 +966,46 @@ function applyRest(state, action, ctx, kind) {
   }, ctx)
 }
 
-/** Do held rows MEET an answer: one of them at the answer's oldest bar, its close within 2% of the answer's (the lake
- *  window join's seam rule, historyPrepend.prependOlder / barsMerge._closeMismatch)? */
-function _meetsAnswer(held, rows) {
-  if (!rows.length) return false
-  const first = rows[0]
-  const seam = _rowAtOf(held)(first.t)
-  return !!seam && !_closeMismatch(seam, first)
+/** Shared rows whose closes agree that prove an 'unknown' copy is on the answer's basis (`_basisProven`). */
+export const BASIS_PROOF_PAIRS = 3
+
+/** The basis judgement of an entry's LOCAL rows against an answer's rows: the unstamped (`unproven`) ones, the verdict
+ *  ('changed' also when a row is stamped with another basis) and, for 'unknown', whether `_basisProven` holds. One owner
+ *  for applyRest and answerReplacesHistory. */
+function _judgeLocal(localRows, rows, inAdj) {
+  const unproven = localRows.filter((b) => !(inAdj != null && b.ab === inAdj))
+  const verdict = (inAdj != null && localRows.some((b) => b.ab != null && b.ab !== inAdj)) ? 'changed'
+    : (unproven.length ? basisVerdict(unproven, rows) : 'same')
+  return { unproven, verdict, proven: verdict === 'unknown' && _basisProven(unproven, rows) }
+}
+
+/**
+ * ⛔ (review of #3170) PROOF that unstamped local rows sharing no 'same' pair are on the answer's price basis. A dividend
+ * re-adjustment or a small re-basing moves every older close by well under 2%, so a seam check at 2% would glue an
+ * unadjusted copy to an adjusted answer and stamp it trusted (older candles ~1% wrong for good). Proof needs ALL of:
+ *   - no shared row is ONE uniform rescale (o/h/l/c share r, |r - 1| > BASIS_EPS): one is enough to refuse;
+ *   - the answer's OLDEST bar is held (the copies meet: no hole) and its close agrees to BASIS_EPS;
+ *   - at least BASIS_PROOF_PAIRS shared rows whose closes agree to BASIS_EPS, and at most one in ten that do not (a
+ *     bucket caught while forming), so a re-basing, which moves them all, never passes.
+ * An illiquid name whose live-aggregated minutes differ from the lake's in h/l/v only (EVGN) passes. Pure.
+ */
+function _basisProven(local, ref) {
+  if (!ref.length || !local.length) return false
+  const rowAt = _rowAtOf(local)
+  const first = rowAt(ref[0].t)
+  if (!first || !(Math.abs(ref[0].c / first.c - 1) <= BASIS_EPS)) return false
+  let agree = 0, off = 0
+  for (const b of ref) {
+    const a = rowAt(b.t)
+    if (!a) continue
+    const rs = [b.o / a.o, b.h / a.h, b.l / a.l, b.c / a.c]
+    if (!rs.every((x) => finite(x) && x > 0)) continue
+    const lo = Math.min(...rs), hi = Math.max(...rs)
+    if (hi / lo - 1 <= BASIS_EPS && Math.abs(Math.sqrt(lo * hi) - 1) > BASIS_EPS) return false
+    if (Math.abs(rs[3] - 1) <= BASIS_EPS) agree++
+    else off++
+  }
+  return agree >= BASIS_PROOF_PAIRS && off * 10 <= agree
 }
 
 /** The fields of `state` without any seal: spans, claim and server provenance dropped. */

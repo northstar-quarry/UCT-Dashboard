@@ -113,5 +113,35 @@ describe('a full answer of another row series is held until its deeper rows land
     expect(registry.getSnapshot(K).historyRev).toBe(6)
     expect(calls.filter((u) => /[?&]to=/.test(u))).toEqual([])
   })
+
+  it('S6 the SAME identity, an unproven local copy (closes x0.99): never glued, never shrunk, the server window instead', async () => {
+    const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
+    registry.acquire(K)
+    const ans0 = recent()
+    // a lake copy before any answer, on an older basis (every close x0.99), meeting the answer at its oldest bar
+    const old = deepRows().filter((b) => b.t <= ans0[0].t).map((b) => ({ ...b, o: b.o * 0.99, h: b.h * 0.99, l: b.l * 0.99, c: b.c * 0.99 }))
+    registry.dispatch(K, { type: ACTION.LAKE_HIT, key: K, payload: { sym: 'SIM', bars: old } })
+    const held = registry.getSnapshot(K)
+    const seen = []
+    registry.subscribe(K, () => { const x = registry.getSnapshot(K); seen.push({ n: x.bars.length, rest: x.restSeen, c0: x.bars[0]?.c }) })
+    const calls = []
+    const olderBars = vi.fn(async () => ({ bars: old }))
+    const request = vi.fn(async (url) => {
+      calls.push(url)
+      if (/[?&]to=/.test(url)) return ans(deepRows().filter((b) => b.t <= etUnix('2026-11-23', 959)), { complete_through: null })
+      return ans(ans0)
+    })
+    const net = createNetwork({ registry, isHidden: () => false, onVisible: () => () => {}, request, history: { olderBars } })
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    const s = registry.getSnapshot(K)
+    expect(s.restSeen).toBe(true)
+    expect(s.bars[0].t, 'the whole depth').toBe(held.bars[0].t)
+    expect(s.bars[0].c, "the server's rows, not the x0.99 copy").toBeCloseTo(50.1, 6)
+    const answered = seen.filter((x) => x.rest)
+    expect(Math.min(...answered.map((x) => x.n)), 'no shallow answered frame').toBeGreaterThanOrEqual(held.bars.length)
+    expect(calls.some((u) => /[?&]to=/.test(u))).toBe(true)
+    expect(olderBars).not.toHaveBeenCalled()
+  })
 })
 

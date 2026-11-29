@@ -1026,7 +1026,8 @@ export function createNetwork({
    * The deeper rows of the NEW identity a full answer `json` names (reducer.answerReplacesHistory), or null: the answer
    * replaces nothing, the key has no left window (D/W/M, a dated window), or nothing came in STAGE_DEEP_MAX_MS. A
    * risen history_rev asks the SERVER's window (the lake was built before the correction: its older rows may be the
-   * ones the new history rewrote); another cache_key / adj_basis asks the lake first (split-adjusted to the present
+   * ones the new history rewrote), and so does 'basis' (held local rows that cannot be proven on the answer's basis:
+   * the answer's own deeper rows take their place, never a glue); another cache_key / adj_basis asks the lake first (split-adjusted to the present
    * basis, as deep as the entry held), the server's window when the lake has none. Every row is still judged when it
    * lands (reducer `_joinDeeper`, in the answer's own reduce: the window joins' seam rules), against the entry the answer leaves. Null (synchronously, no
    * wait) when nothing is staged; else a promise of the rows or null. A stale answer (another gen) lands as before.
@@ -1048,7 +1049,7 @@ export function createNetwork({
     const signal = ac?.signal ?? null
     const server = () => Promise.resolve(request(url, { priority: 'urgent', signal }))
       .then((j) => (j && Array.isArray(j.bars) && j.bars.length ? { server: j } : null))
-    const read = why !== 'history_rev' && history?.olderBars && _lakeCarries(r)
+    const read = why !== 'history_rev' && why !== 'basis' && history?.olderBars && _lakeCarries(r)
       ? Promise.resolve(history.olderBars(r.key, oldest, { bars: want, signal }))
         .then((got) => (got && Array.isArray(got.bars) && got.bars.length ? { lake: got } : server()))
       : server()
