@@ -20249,6 +20249,41 @@
     "RJET",
     "AAUC"
    ]
+  },
+  {
+   "id": "cloud/46313061437-1/ACT-reopen-shift-m1",
+   "at": "2026-11-29T21:40:58+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PEB",
+    "IRS",
+    "KMI",
+    "TCPC",
+    "CZFS",
+    "PNRG",
+    "ELVN",
+    "CBLL",
+    "CPRT",
+    "ALTI",
+    "CARG",
+    "ARCB",
+    "BEPC"
+   ],
+   "reused": [
+    "PEB",
+    "IRS",
+    "KMI",
+    "TCPC",
+    "CZFS",
+    "PNRG",
+    "ELVN",
+    "CBLL",
+    "CPRT",
+    "ALTI",
+    "CARG",
+    "ARCB",
+    "BEPC"
+   ]
   }
  ]
 }
