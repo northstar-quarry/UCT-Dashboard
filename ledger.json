@@ -14568,6 +14568,28 @@
     "PINE",
     "YHGJ"
    ]
+  },
+  {
+   "id": "cloud/46203910042-1/COV-tf-def",
+   "at": "2026-11-29T00:42:17+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RPGL",
+    "HYFT",
+    "ACON",
+    "UG"
+   ]
+  },
+  {
+   "id": "cloud/46203910042-1/COV-tf-nolist",
+   "at": "2026-11-29T00:42:17+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TOON",
+    "CZWI",
+    "NTRP",
+    "XHG"
+   ]
   }
  ]
 }
