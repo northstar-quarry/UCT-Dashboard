@@ -294,16 +294,11 @@ export default defineConfig({
     env: { VITE_BOARD_KEEPALIVE: process.env.UCT_TEST_KEEPALIVE || '0' },
     // + the read capture, ONLY when asked (pine heavy's legs set UCT_READ_CAPTURE_DIR): which files each
     // test file reads, for tools/ci_whole_app_rails.py. Header: src/test-read-capture.cjs.
-    // + the M1 ledger's shadow census, ONLY when asked (UCT_TEST_LEDGER=shadow; src/agent/ledger/__census__/shadowSetup.js)
-    setupFiles: [
-      './src/test-setup.js',
-      ...(process.env.UCT_READ_CAPTURE_DIR ? ['./src/test-read-capture.js'] : []),
-      ...(globalThis.process?.env?.UCT_TEST_LEDGER ? ['./src/agent/ledger/__census__/shadowSetup.js'] : []),
-      // + the S1 off-identity capture (UCT_TEST_CAPTURE_DIR; master-compatible: AUDIT re-runs it at the merge base)
-      ...(globalThis.process?.env?.UCT_TEST_CAPTURE_DIR ? ['./src/agent/ledger/__census__/captureSetup.js'] : []),
-      // + M1 PR3: what the accounting WOULD say, beside the shadow census (UCT_TEST_ACCOUNTING_OUT; accountingShadowSetup.js)
-      ...(globalThis.process?.env?.UCT_TEST_ACCOUNTING_OUT ? ['./src/agent/ledger/__census__/accountingShadowSetup.js'] : []),
-    ],
+    // + the M1 ledger's shadow census and S1 capture: ALWAYS listed (literals the CI rail can read), each a no-op unless its
+    // own env var is set — UCT_TEST_LEDGER=shadow / UCT_TEST_CAPTURE_DIR / UCT_TEST_ACCOUNTING_OUT (M1 PR3) (src/agent/ledger/__census__/*Setup.js)
+    setupFiles: process.env.UCT_READ_CAPTURE_DIR
+      ? ['./src/test-setup.js', './src/test-read-capture.js', './src/agent/ledger/__census__/shadowSetup.js', './src/agent/ledger/__census__/captureSetup.js', './src/agent/ledger/__census__/accountingShadowSetup.js']
+      : ['./src/test-setup.js', './src/agent/ledger/__census__/shadowSetup.js', './src/agent/ledger/__census__/captureSetup.js', './src/agent/ledger/__census__/accountingShadowSetup.js'],
     pool: 'forks',
     // The full suite (~3,100 tests under jsdom + echarts/recharts) peaks near
     // the default ~4GB worker heap and OOMs a fork mid-run ("Ineffective

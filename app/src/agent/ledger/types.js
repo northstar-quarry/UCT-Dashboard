@@ -27,7 +27,7 @@
  * @typedef {'applied' | 'noop' | 'answered' | 'undone'
  *   | 'question' | 'card' | 'pick'
  *   | 'rail' | 'policy' | 'protected' | 'stale' | 'excluded' | 'failed' | 'limit'
- *   | 'dependency' | 'stopped' | 'member-cancelled' | 'step-target' | 'verify-mismatch' | 'busy'
+ *   | 'dependency' | 'stopped' | 'member-cancelled' | 'step-target' | 'verify-mismatch' | 'busy' | 'taken-back'
  *   | 'no-capability' | 'repair-dropped' | 'data-unavailable' | 'not-acted-on'} Cause
  */
 /** @typedef {string} StepId  's1', 's2' … unique within a row */
@@ -245,7 +245,7 @@ export const CAUSES = Object.freeze({
   done: Object.freeze(['applied', 'noop', 'answered', 'undone']),
   asked: Object.freeze(['question', 'card', 'pick']),
   refused: Object.freeze(['rail', 'policy', 'protected', 'stale', 'excluded', 'failed', 'limit', 'dependency', 'stopped',
-    'member-cancelled', 'step-target', 'verify-mismatch', 'busy']),
+    'member-cancelled', 'step-target', 'verify-mismatch', 'busy', 'taken-back']),
   unsupported: Object.freeze(['no-capability', 'repair-dropped', 'data-unavailable', 'not-acted-on']),
 })
 export const ALL_CAUSES = Object.freeze(Object.values(CAUSES).flat())

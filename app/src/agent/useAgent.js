@@ -55,7 +55,7 @@ import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutpu
 // `L()`. Off (the default) it is the frozen NOOP: nothing is read, written, tagged or sent (ledger/offIdentity.test.jsx).
 // The hook list is frozen by PR1 (C:/w/M1-HOOKS.md; the hook census reads it from this file's AST).
 import { ledgerFor, ledgerEntry } from './ledger/ledger'
-import { compoundSeeds, stepPlanSeeds, followUpSeeds, notDoneSeeds } from './ledger/seeds'
+import { compoundSeeds, stepPlanSeeds, followUpSeeds, notDoneSeeds, wholeSeeds } from './ledger/seeds'
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
 import { followUpDeps, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid } from './ledger/accountingRun.js'
 import { buildContext, refreshContext, manifestFor, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
@@ -2008,11 +2008,11 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const held = out?.held || null                    // a Save's receipt waiting to lead its chart add
     const steps = out?.followUps || []
     const fuOuter = L().current()
-    const fuIds = L().seed(followUpSeeds(steps))
-    // M1 PR3: how each follow-up is said, and which depends on which (an earlier follow-up that adds to / creates its chart)
+    const fuIds = L().seed(followUpSeeds(steps, { parent: fuOuter }))
+    // M1 PR3: how each follow-up is said, and which depends on which (an earlier follow-up that adds to / creates its chart;
+    // declared beside the row: a DepRef names a step id, and a sibling's id exists only once seeded)
     labelSteps(fuIds, steps.map(x => partLabel([x], host)))
     followUpDeps(fuIds, steps, {
-      parent: fuOuter,
       producesFor: (o) => !!(getCapability(o?.action)?.addsIndicators || getCapability(o?.action)?.creates?.(o.args || {})),
       sameTarget: (a, b) => { const x = chartsWrittenOn(host, [a]); const y = chartsWrittenOn(host, [b]); return [...x].some(c => y.has(c)) || String(a?.target).replace(/^ixe:/, '') === String(b?.target).replace(/^ixe:/, '') },
     })
@@ -2627,13 +2627,25 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const fallBack = async () => {
       mark('nlm1:whole-fallback', String(done))
       const fresh = undoRef.current.map(e => e.id).filter(id => !idsAtStart.includes(id))
-      if (!fresh.length) { memoryRef.current.restoreReferents(referentsAtStart); return { fallback: true, rolledBack: 0 } }
+      if (!fresh.length) {
+        memoryRef.current.restoreReferents(referentsAtStart)
+        const wholeIds = L().seed(wholeSeeds())                  // M1: the planner reads the request whole next
+        L().enter(wholeIds?.[0] ?? null)
+        return { fallback: true, rolledBack: 0 }
+      }
       // #806 LOW-1: the request's own entries are taken back as ONE group (newest first, each through its own exact Undo
       // and checks; one receipt) — never entry by entry through the plain Undo, which already takes the whole request
       // and then said "nothing of mine to undo" for the rest
       const ok = fresh.length === 1 ? await doUndoOne(fresh[0], { member: null, voice }) : await undoIds(fresh, { member: null, voice, what: 'from the steps I had started' })
       const left = fresh.filter(id => undoRef.current.some(e => e.id === id))
-      if (ok && !left.length && lastUndoRef.current !== 'unsaved') { memoryRef.current.restoreReferents(referentsAtStart); return { fallback: true, rolledBack: fresh.length } }
+      if (ok && !left.length && lastUndoRef.current !== 'unsaved') {
+        memoryRef.current.restoreReferents(referentsAtStart)
+        // M1: the steps that ran are TAKEN BACK (the board is as it was) — never done; the planner reads the request whole next
+        for (const sid of (stepIds || []).slice(0, done)) L().assign(sid, 'taken-back')
+        const wholeIds = L().seed(wholeSeeds())
+        L().enter(wholeIds?.[0] ?? null)
+        return { fallback: true, rolledBack: fresh.length }
+      }
       // the take-back did not fully go through: the board is NOT as the member left it, so the planner is never asked
       // to plan over it — said plainly, and nothing else runs
       const text = left.length

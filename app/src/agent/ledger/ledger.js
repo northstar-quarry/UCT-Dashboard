@@ -70,7 +70,7 @@ function addStep(row, seed) {
   const step = {
     id, kind: seed?.kind || 'write', span: seed?.span ?? null, spanSource: seed?.spanSource || 'none',
     actions: Array.isArray(seed?.actions) ? seed.actions.filter(a => typeof a === 'string').slice(0, 16) : [],
-    targets: [], depends_on: Array.isArray(seed?.depends_on) ? seed.depends_on : [], status: 'planned',
+    targets: [], depends_on: cleanDeps(seed?.depends_on), status: 'planned',
     ...(seed?.parent && row.steps.some(s => s.id === seed.parent) ? { parent: seed.parent } : {}),
   }
   row.steps.push(step)
@@ -79,7 +79,9 @@ function addStep(row, seed) {
 }
 function defaultStep(row) {
   const p = priv.get(row)
-  if (row.steps.length) return row.steps.find(s => s.id === p.lastEntered) || row.steps[0]
+  // (PR1 rule, rev 4) with no step entered, an event is the request's as a whole: the automatic whole-message step when there
+  // is one (it is the parent of every step seeded after it), else the step entered last, else the first
+  if (row.steps.length) return row.steps.find(s => s.id === p.auto) || row.steps.find(s => s.id === p.lastEntered) || row.steps[0]
   const len = texts.get(row.id)?.length ?? 0
   const s = row.entry === 'send' ? addStep(row, { kind: 'write', span: { start: 0, end: len }, spanSource: 'whole' })
     : addStep(row, { kind: clickKind(row.entry), span: null, spanSource: 'click' })
@@ -144,6 +146,17 @@ function finalize(row) {
     else delete step.saved
     step.status = step.outcome?.outcome === 'asked' && !p.resolved?.has(step.id) ? 'waiting' : 'terminal'
   }
+  // (rev 4) a parent with no evidence of its own (the whole-message step, a study op) takes the WORST of its children's outcomes
+  for (const step of [...row.steps].reverse()) {
+    if (step.outcome) continue
+    const kids = row.steps.filter(s => s.parent === step.id && s.outcome)
+    if (!kids.length) continue
+    let pick = null
+    for (const k of kids) if (!pick || RANK[k.outcome.outcome] > RANK[pick.outcome]) pick = k.outcome
+    step.outcome = { outcome: pick.outcome, cause: pick.cause, kinds: [] }
+    counts[pick.outcome] += 1
+    step.status = pick.outcome === 'asked' && !p.resolved?.has(step.id) ? 'waiting' : 'terminal'
+  }
   const seen = Object.entries(counts).filter(([, n]) => n > 0).map(([k]) => k)
   if (seen.length) row.final = { outcome: seen.length === 1 ? seen[0] : 'partial', counts }
   else delete row.final
@@ -157,7 +170,7 @@ export function exportRow(row) {
     ...(row.resumes ? { resumes: { row: row.resumes.row, steps: [...row.resumes.steps] } } : {}),
     steps: row.steps.map(s => ({
       id: s.id, kind: s.kind, span: s.span ? { start: s.span.start, end: s.span.end } : null, spanSource: s.spanSource,
-      actions: [...s.actions], targets: (s.targets || []).map(t => ({ ...t })), depends_on: [], status: s.status,
+      actions: [...s.actions], targets: (s.targets || []).map(t => ({ ...t })), depends_on: (s.depends_on || []).map(d => ({ ...d, ...(d.projection ? { projection: { ...d.projection } } : {}) })), status: s.status,
       ...(s.verify ? { verify: { ...s.verify } } : {}),
       ...(s.outcome ? { outcome: { outcome: s.outcome.outcome, cause: s.outcome.cause, kinds: [...s.outcome.kinds] } } : {}),
       ...(s.saved === false ? { saved: false } : {}),
@@ -209,6 +222,16 @@ function waitingRow(exceptId) {
 // (AUDIT rev 3) annotate keeps ONLY the listed keys, each a closed enum, a boolean, a step id or a context-ref-shaped ref;
 // anything else is dropped and counted (ledgerCensus().annotateDropped)
 const REF = /^[a-z][a-z0-9_-]{0,31}$/
+const DEP_FIELDS = ['chart', 'indicator', 'result', 'done']
+/** DepRef[] kept closed: { step, field, projection?: { top?, column? } } (IC-8). Anything else is dropped. */
+function cleanDeps(ds) {
+  if (!Array.isArray(ds)) return []
+  return ds.slice(0, 16).filter(d => d && /^s[0-9]{1,3}$/.test(String(d.step)) && DEP_FIELDS.includes(d.field)).map((d) => {
+    const pr = d.projection && typeof d.projection === 'object' ? d.projection : null
+    const projection = pr ? { ...(Number.isInteger(pr.top) && pr.top >= 0 && pr.top <= 1000 ? { top: pr.top } : {}), ...(typeof pr.column === 'string' && REF.test(pr.column) ? { column: pr.column } : {}) } : null
+    return { step: String(d.step), field: d.field, ...(projection && Object.keys(projection).length ? { projection } : {}) }
+  })
+}
 const STEP_ID = /^s[0-9]{1,3}$/
 const T_KEYS = ['kind', 'ref', 'method']
 const V_KEYS = ['step', 'checked', 'inPlace', 'onTarget', 'saved', 'supersededBy', 'late']
@@ -379,16 +402,11 @@ const live = {
     const row = state.open
     if (!row || !Array.isArray(seeds) || !seeds.length) return []
     const p = priv.get(row)
-    // the automatic whole-message step gives way to real steps when nothing was said on it yet
-    if (p.auto && row.steps.length === 1 && row.steps[0].id === p.auto && !(p.evidence.get(p.auto) || []).length && !p.entered.size) {
-      row.steps.length = 0
-      p.evidence.clear()
-      p.sig.clear()
-      p.auto = null
-      p.executing = null
-    }
+    // (rev 4) the automatic whole-message step is KEPT: every step seeded after it is its child (unless the seed names its own
+    // parent); with no evidence of its own it takes the worst of its children's outcomes (finalize)
     const len = texts.get(row.id)?.length ?? 0
-    const ids = seeds.map((s0) => {
+    const ids = seeds.map((s00) => {
+      const s0 = p.auto && !s00?.parent ? { ...s00, parent: p.auto } : s00
       // a span outside the words this row holds is no span of them: the whole message, derived
       const bad = s0?.span && !(Number.isInteger(s0.span.start) && Number.isInteger(s0.span.end) && s0.span.start >= 0 && s0.span.end <= len && s0.span.start <= s0.span.end)
       if (bad) return addStep(row, { ...s0, span: { start: 0, end: len }, spanSource: 'derived' }).id
@@ -405,7 +423,7 @@ const live = {
     const row = state.open
     if (!row) return
     const p = priv.get(row)
-    if (step == null) { p.current = null; return }
+    if (step == null) { p.current = null; p.executing = null; return }      // back to the request as a whole
     if (Array.isArray(step)) {
       const ids = step.filter(id => row.steps.some(x => x.id === id))
       p.current = ids.length ? ids : null
