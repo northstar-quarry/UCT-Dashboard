@@ -377,6 +377,10 @@
   flex-shrink: 0;
 }
 
+/* (2026-11-29, zero shifts) a row held while a live sort waits for its first quotes: laid out exactly as shown (no box of
+   its own), not painted, not reachable */
+.rowHold { display: contents; visibility: hidden; pointer-events: none; }
+
 .listRow:hover {
   /* A step AWAY from the canvas, so a white list gets a faint grey instead of the
      dark-theme --bg-hover slab. */
