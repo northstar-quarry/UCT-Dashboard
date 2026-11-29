@@ -4,21 +4,33 @@
 // or has spent its budget. Installed FIRST (main.jsx), so bootFetch's /api/auth/me goes through it too.
 //
 // What it does, for SAME-ORIGIN GET / HEAD only:
-//   * a 502 / 503 / 504 answer, or a network failure (TypeError), is retried with backoff inside
-//     CLIENT_RETRY_BUDGET_MS, and the caller's promise simply resolves later: the view stays as it is, no error state,
-//     no toast. AuthContext's transient handling (a 5xx on /api/auth/me is "transient", never "logged out") still
-//     applies if the budget runs out.
-//   * NOT retried: the app's own deliberate 503 (Retry-After or X-Bars-Shed: the callers handle "warming" already), an
-//     answer the edge already rode out (X-Site-Edge-Retry), streams (/api/stream/*, Accept: text/event-stream), any
-//     other method (a POST may have reached the app), cross-origin requests, and an aborted request (its own signal
-//     ends the wait at once).
-//   * While a retry waits, window gets `uct:deploy-retry` events ({ detail: { active, url } }) for an optional, quiet
+//   * a 502 / 503 answer is ridden out for up to DEPLOY_BUDGET_MS; a network failure (TypeError) for only
+//     NETWORK_BUDGET_MS (a real outage or offline must reach the callers' own fallbacks quickly: the notebook offline
+//     layer, the device lake, AuthContext's transient state, lib/recovery.js). The caller's promise simply resolves later:
+//     the view stays as it is, no error state, no toast.
+//   * OFFLINE (`navigator.onLine === false`, or an `offline` event while waiting): no retry at all, the answer or the
+//     failure goes straight to the caller.
+//   * ONE PROBE PER PAGE (review of #3169, F2): the first request to fail becomes the page's probe and retries (full
+//     jitter on every delay, at most MAX_ATTEMPTS); every other request that fails, or starts, while the probe is out
+//     WAITS for it and then tries once more. N requests after a deploy cost one retrying request, not N, and members
+//     do not retry in lockstep.
+//   * NOT retried: 504 (often a real slow endpoint the app already had), the app's own deliberate 503 (Retry-After or
+//     X-Bars-Shed), an answer the edge already rode out (X-Site-Edge-Retry), streams (/api/stream/*, Accept:
+//     text/event-stream), the bars data path (/api/bars*, /api/hist/, /api/seed/: its hedges, breakers and lake hold
+//     bounds own its timing), any other method (a POST may have reached the app), cross-origin requests, an aborted
+//     request (its own signal ends the wait at once), and a request that OPTS OUT: `init.deployRetry === false` or the
+//     header `X-No-Deploy-Retry` (stripped before it is sent).
+//   * While a probe waits, window gets `uct:deploy-retry` events ({ detail: { active, url } }) for an optional, quiet
 //     indicator; nothing listens by default.
 // Off with localStorage 'uct.deployRetry.disabled' = '1'.
 
-export const CLIENT_RETRY_BUDGET_MS = 45000
-export const CLIENT_BACKOFF_MS = [300, 600, 1200, 2400, 4000]
-const RETRY_STATUS = new Set([502, 503, 504])
+export const DEPLOY_BUDGET_MS = 45000
+export const NETWORK_BUDGET_MS = 6000
+export const MAX_ATTEMPTS = 10
+export const CLIENT_BACKOFF_MS = [400, 800, 1600, 3200, 5000]
+export const OPT_OUT_HEADER = 'X-No-Deploy-Retry'
+const RETRY_STATUS = new Set([502, 503])
+const BARS_PATHS = ['/api/bars', '/api/hist/', '/api/seed/']
 
 export function shouldRetryResponse(resp) {
   if (!resp || !RETRY_STATUS.has(resp.status)) return false
@@ -38,58 +50,129 @@ function requestFacts(input, init, origin) {
     return null
   }
   const headers = new Headers((init && init.headers) || (isReq ? input.headers : undefined))
-  return { method, url, accept: headers.get('accept') || '', signal: (init && init.signal) || (isReq ? input.signal : null) }
+  const optOut = (init && init.deployRetry === false) || headers.has(OPT_OUT_HEADER)
+  return { method, url, accept: headers.get('accept') || '', optOut,
+    signal: (init && init.signal) || (isReq ? input.signal : null) }
 }
 
 export function isRetryable(facts, origin) {
-  if (!facts) return false
+  if (!facts || facts.optOut) return false
   if (facts.method !== 'GET' && facts.method !== 'HEAD') return false
   if (facts.url.origin !== origin) return false
-  if (facts.url.pathname.startsWith('/api/stream/')) return false
+  const p = facts.url.pathname
+  if (p.startsWith('/api/stream/')) return false
+  if (BARS_PATHS.some((b) => p.startsWith(b))) return false
   if (facts.accept.includes('text/event-stream')) return false
   return true
 }
 
-function abortableSleep(ms, signal, sleep) {
-  if (!signal) return sleep(ms)
-  if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'))
+/** The request as it should be SENT: the opt-out header and flag removed (they are this wrapper's, not the server's). */
+function stripOptOut(input, init) {
+  if (!init) return [input, init]
+  const out = { ...init }
+  delete out.deployRetry
+  if (out.headers) {
+    const h = new Headers(out.headers)
+    if (h.has(OPT_OUT_HEADER)) { h.delete(OPT_OUT_HEADER); out.headers = h }
+  }
+  return [input, out]
+}
+
+function waitFor(ms, signal, sleep, offline) {
   return new Promise((resolve, reject) => {
-    const onAbort = () => reject(new DOMException('Aborted', 'AbortError'))
-    signal.addEventListener('abort', onAbort, { once: true })
-    sleep(ms).then(() => { signal.removeEventListener('abort', onAbort); resolve() })
+    let done = false
+    const finish = (fn) => { if (!done) { done = true; cleanup(); fn() } }
+    const onAbort = () => finish(() => reject(new DOMException('Aborted', 'AbortError')))
+    const onOffline = () => finish(() => resolve('offline'))
+    const cleanup = () => {
+      if (signal) signal.removeEventListener('abort', onAbort)
+      if (offline) offline.off(onOffline)
+    }
+    if (signal) {
+      if (signal.aborted) return onAbort()
+      signal.addEventListener('abort', onAbort, { once: true })
+    }
+    if (offline) offline.on(onOffline)
+    sleep(ms).then(() => finish(() => resolve('slept')))
   })
 }
 
 export function makeRetryFetch(baseFetch, {
-  origin, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now(),
-  budgetMs = CLIENT_RETRY_BUDGET_MS, emit = () => {}, disabled = () => false,
+  origin, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now(), random = Math.random,
+  deployBudgetMs = DEPLOY_BUDGET_MS, networkBudgetMs = NETWORK_BUDGET_MS, maxAttempts = MAX_ATTEMPTS,
+  emit = () => {}, disabled = () => false, isOffline = () => false, offline = null,
 } = {}) {
-  return async function retryFetch(input, init) {
-    const facts = disabled() ? null : requestFacts(input, init, origin)
-    if (!isRetryable(facts, origin)) return baseFetch(input, init)
+  let probe = null           // the page's one in-flight retrying request: Promise<void> that settles when it ends
+
+  async function ride(send, facts, resp, err) {
+    // this request is the probe (its first answer `resp` / failure `err` already in hand): wait, retry with full
+    // jitter, until a good answer, the budget, the attempt cap, offline or abort
     const t0 = now()
     let waiting = false
     try {
-      for (let i = 0; ; i++) {
-        let resp = null
-        let err = null
-        try {
-          resp = await baseFetch(input, init)
-        } catch (e) {
-          if (e && e.name === 'AbortError') throw e
-          err = e
-        }
-        const retry = err ? true : shouldRetryResponse(resp)
-        const delay = CLIENT_BACKOFF_MS[Math.min(i, CLIENT_BACKOFF_MS.length - 1)]
-        if (!retry || now() - t0 + delay > budgetMs || (facts.signal && facts.signal.aborted)) {
+      for (let attempt = 1; ; attempt++) {
+        const budget = err ? networkBudgetMs : deployBudgetMs
+        const cap = CLIENT_BACKOFF_MS[Math.min(attempt - 1, CLIENT_BACKOFF_MS.length - 1)]
+        const delay = Math.floor(random() * cap)                       // full jitter
+        if (attempt >= maxAttempts || isOffline() || now() - t0 + delay > budget
+            || (facts.signal && facts.signal.aborted)) {
           if (err) throw err
           return resp
         }
         if (!waiting) { waiting = true; emit({ active: true, url: facts.url.pathname }) }
-        await abortableSleep(delay, facts.signal, sleep)
+        if (await waitFor(delay, facts.signal, sleep, offline) === 'offline') {
+          if (err) throw err
+          return resp
+        }
+        resp = null
+        err = null
+        try {
+          resp = await send()
+        } catch (e) {
+          if (e && e.name === 'AbortError') throw e
+          err = e
+        }
+        if (!(err || shouldRetryResponse(resp))) return resp
       }
     } finally {
       if (waiting) emit({ active: false, url: facts.url.pathname })
+    }
+  }
+
+  return async function retryFetch(input, init) {
+    const facts = disabled() ? null : requestFacts(input, init, origin)
+    const [sendInput, sendInit] = stripOptOut(input, init)
+    const send = () => baseFetch(sendInput, sendInit)
+    if (!isRetryable(facts, origin) || isOffline()) return send()
+    if (probe) {                                       // the page is riding out a failure: wait for the probe
+      await probe.catch(() => {})
+      return send()
+    }
+    let resp = null
+    let err = null
+    try {
+      resp = await send()
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw e
+      err = e
+    }
+    if (!(err || shouldRetryResponse(resp)) || isOffline()) {
+      if (err) throw err
+      return resp
+    }
+    if (probe) {                                       // someone else became the probe meanwhile: wait, then once more
+      await probe.catch(() => {})
+      return send()
+    }
+    let release
+    probe = new Promise((r) => { release = r })
+    try {
+      return await ride(send, facts, resp, err)
+    } finally {
+      const p = probe
+      probe = null
+      release()
+      void p
     }
   }
 }
@@ -101,6 +184,11 @@ export function installDeployRetryFetch(win = typeof window !== 'undefined' ? wi
     origin: win.location.origin,
     emit: (detail) => { try { win.dispatchEvent(new CustomEvent('uct:deploy-retry', { detail })) } catch { /* ignore */ } },
     disabled: () => { try { return win.localStorage.getItem('uct.deployRetry.disabled') === '1' } catch { return false } },
+    isOffline: () => { try { return win.navigator && win.navigator.onLine === false } catch { return false } },
+    offline: {
+      on: (fn) => { try { win.addEventListener('offline', fn) } catch { /* ignore */ } },
+      off: (fn) => { try { win.removeEventListener('offline', fn) } catch { /* ignore */ } },
+    },
   })
   wrapped.__uctDeployRetry = true
   win.fetch = wrapped

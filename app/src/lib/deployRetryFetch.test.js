@@ -1,15 +1,17 @@
-// The SPA's deploy ride-through (lib/deployRetryFetch.js): one rail per class.
+// The SPA's deploy ride-through (lib/deployRetryFetch.js): one rail per class (review of #3169: offline, jitter,
+// one probe per page, 504, opt-out, the bars path).
 import { describe, it, expect, vi } from 'vitest'
-import { makeRetryFetch, shouldRetryResponse, isRetryable, installDeployRetryFetch, CLIENT_RETRY_BUDGET_MS } from './deployRetryFetch'
+import { makeRetryFetch, shouldRetryResponse, isRetryable, installDeployRetryFetch, DEPLOY_BUDGET_MS,
+  NETWORK_BUDGET_MS, MAX_ATTEMPTS, CLIENT_BACKOFF_MS, OPT_OUT_HEADER } from './deployRetryFetch'
 
 const ORIGIN = 'https://uctintelligence.com'
-const res = (status, headers = {}) => new Response(status === 204 ? null : `s${status}`, { status, headers })
+const res = (status, headers = {}) => new Response(`s${status}`, { status, headers })
 
 function scripted(...answers) {
   const calls = []
   const base = vi.fn(async (input, init) => {
     calls.push([input, init])
-    if (calls.length > 60) throw new Error('runaway retry loop')
+    if (calls.length > 80) throw new Error('runaway retry loop')
     const a = answers.length > 1 ? answers.shift() : answers[0]
     if (a instanceof Error) throw a
     return typeof a === 'number' ? res(a) : a
@@ -18,31 +20,95 @@ function scripted(...answers) {
 }
 function clock() {
   let t = 0
-  return { now: () => t, sleep: async (ms) => { t += ms } }
+  const sleeps = []
+  return { now: () => t, sleep: async (ms) => { sleeps.push(ms); t += ms }, sleeps }
 }
 const make = (base, extra = {}) => makeRetryFetch(base, { origin: ORIGIN, ...clock(), ...extra })
 
 describe('deployRetryFetch', () => {
-  it('a GET answered 502 / 503 / 504 during a deploy resolves later with the good answer', async () => {
-    const { base, calls } = scripted(502, 503, 504, res(200))
+  it('a GET answered 502 / 503 during a deploy resolves later with the good answer', async () => {
+    const { base, calls } = scripted(502, 503, 502, res(200))
     const r = await make(base)(`${ORIGIN}/api/auth/me`)
     expect(r.status).toBe(200)
     expect(calls.length).toBe(4)
   })
 
-  it('a network failure (TypeError) is retried too', async () => {
-    const { base } = scripted(new TypeError('Failed to fetch'), res(200))
-    expect((await make(base)('/api/watchlists')).status).toBe(200)
+  it('504 is NOT retried (often a real slow endpoint the app already had)', async () => {
+    const { base, calls } = scripted(504, res(200))
+    expect((await make(base)('/api/x')).status).toBe(504)
+    expect(calls.length).toBe(1)
   })
 
-  it('the budget ends it: the last answer is returned (callers keep their own transient handling)', async () => {
+  it('offline: no retry at all, the failure reaches the caller at once', async () => {
+    const { base, calls } = scripted(new TypeError('Failed to fetch'), res(200))
+    await expect(make(base, { isOffline: () => true })('/api/x')).rejects.toThrow('Failed to fetch')
+    expect(calls.length).toBe(1)
+    const s2 = scripted(502, res(200))
+    expect((await make(s2.base, { isOffline: () => true })('/api/x')).status).toBe(502)
+    expect(s2.calls.length).toBe(1)
+  })
+
+  it('an `offline` event during the wait ends the ride at once', async () => {
+    let fire = null
+    const offline = { on: (fn) => { fire = fn }, off: () => { fire = null } }
+    const { base, calls } = scripted(502, res(200))
+    const f = makeRetryFetch(base, { origin: ORIGIN, offline,
+      sleep: () => new Promise((r) => setTimeout(r, 10000)), random: () => 0.5 })
+    const p = f('/api/x')
+    await new Promise((r) => setTimeout(r, 0))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(fire).toBeTypeOf('function')
+    fire()
+    expect((await p).status).toBe(502)
+    expect(calls.length).toBe(1)
+  })
+
+  it('a network failure gets the SHORT budget, a 502 the long one', async () => {
+    const c1 = clock()
+    const s1 = scripted(new TypeError('Failed to fetch'))
+    await expect(makeRetryFetch(s1.base, { origin: ORIGIN, ...c1, random: () => 0.99 })('/api/x')).rejects.toThrow()
+    expect(c1.now()).toBeLessThanOrEqual(NETWORK_BUDGET_MS)
+    const c2 = clock()
+    const s2 = scripted(502)
+    await makeRetryFetch(s2.base, { origin: ORIGIN, ...c2, random: () => 0.99, maxAttempts: 1000 })('/api/x')
+    expect(c2.now()).toBeGreaterThan(NETWORK_BUDGET_MS)
+    expect(c2.now()).toBeLessThanOrEqual(DEPLOY_BUDGET_MS)
+  })
+
+  it('full jitter: every delay lies in [0, the backoff step)', async () => {
     const c = clock()
-    const { base, calls } = scripted(502)
-    const r = await makeRetryFetch(base, { origin: ORIGIN, ...c })('/api/x')
-    expect(r.status).toBe(502)
-    expect(c.now()).toBeLessThanOrEqual(CLIENT_RETRY_BUDGET_MS)
-    expect(calls.length).toBeGreaterThan(4)
-    expect(calls.length).toBeLessThan(60)
+    const seq = [0.0, 0.5, 0.999, 0.25, 0.75]
+    let i = 0
+    const s = scripted(502)
+    await makeRetryFetch(s.base, { origin: ORIGIN, ...c, random: () => seq[i++ % seq.length] })('/api/x')
+    expect(c.sleeps.length).toBeGreaterThan(2)
+    c.sleeps.forEach((ms, k) => {
+      const step = CLIENT_BACKOFF_MS[Math.min(k, CLIENT_BACKOFF_MS.length - 1)]
+      expect(ms).toBeGreaterThanOrEqual(0)
+      expect(ms).toBeLessThan(step)
+    })
+    expect(new Set(c.sleeps).size).toBeGreaterThan(1)
+  })
+
+  it('the attempt cap ends a long ride', async () => {
+    const s = scripted(502)
+    await makeRetryFetch(s.base, { origin: ORIGIN, ...clock(), random: () => 0 })('/api/x')
+    expect(s.calls.length).toBe(MAX_ATTEMPTS)
+  })
+
+  it('N requests failing together coalesce into ONE probe; the rest wait and try once', async () => {
+    let up = false
+    const calls = []
+    const base = vi.fn(async (u) => { calls.push(u); return up ? res(200) : res(502) })
+    let tick = 0
+    const sleep = async () => { tick += 1; if (tick === 3) up = true; await new Promise((r) => setTimeout(r, 0)) }
+    const f = makeRetryFetch(base, { origin: ORIGIN, sleep, now: () => 0, random: () => 0 })
+    const rs = await Promise.all(['/api/a', '/api/b', '/api/c', '/api/d', '/api/e'].map((u) => f(u)))
+    expect(rs.every((r) => r.status === 200)).toBe(true)
+    // the probe asked /api/a until up (1 + 3 retries); the others asked once before it, once after it
+    const others = calls.filter((u) => u !== '/api/a').length
+    expect(others).toBeLessThanOrEqual(8)
+    expect(calls.filter((u) => u === '/api/a').length).toBe(4)
   })
 
   it('NOT retried: the app\'s deliberate 503 (Retry-After / X-Bars-Shed) and an answer the edge already rode out', async () => {
@@ -54,13 +120,15 @@ describe('deployRetryFetch', () => {
     }
   })
 
-  it('NOT retried: POST / PUT / DELETE, cross-origin, streams, SSE', async () => {
+  it('NOT retried: POST / DELETE, cross-origin, streams, SSE, the bars data path', async () => {
     const cases = [
       ['/api/auth/login', { method: 'POST', body: '{}' }],
       ['/api/x', { method: 'DELETE' }],
       ['https://other.example.com/api/x', undefined],
       ['/api/stream/prices?tickers=SPY', undefined],
       ['/api/x', { headers: { Accept: 'text/event-stream' } }],
+      ['/api/bars/SPY?tf=D', undefined], ['/api/bars-history/SPY?tf=D', undefined],
+      ['/api/hist/SPY/D/1', undefined], ['/api/seed/x', undefined],
     ]
     for (const [u, init] of cases) {
       const { base, calls } = scripted(502, res(200))
@@ -68,6 +136,19 @@ describe('deployRetryFetch', () => {
       expect(r.status).toBe(502)
       expect(calls.length).toBe(1)
     }
+  })
+
+  it('an opt-out request is not retried, and its marker never reaches the server', async () => {
+    const s1 = scripted(502, res(200))
+    expect((await make(s1.base)('/api/x', { headers: { [OPT_OUT_HEADER]: '1', 'X-Keep': 'y' } })).status).toBe(502)
+    expect(s1.calls.length).toBe(1)
+    const sent = new Headers(s1.calls[0][1].headers)
+    expect(sent.has(OPT_OUT_HEADER)).toBe(false)
+    expect(sent.get('X-Keep')).toBe('y')
+    const s2 = scripted(502, res(200))
+    expect((await make(s2.base)('/api/x', { deployRetry: false })).status).toBe(502)
+    expect(s2.calls.length).toBe(1)
+    expect('deployRetry' in s2.calls[0][1]).toBe(false)
   })
 
   it('NOT retried: app 4xx / 500 answers', async () => {
@@ -82,12 +163,12 @@ describe('deployRetryFetch', () => {
     const ac = new AbortController()
     let n = 0
     const base = vi.fn(async () => { n += 1; if (n === 1) setTimeout(() => ac.abort(), 0); return res(502) })
-    const f = makeRetryFetch(base, { origin: ORIGIN, sleep: (ms) => new Promise((r) => setTimeout(r, 50)) })
+    const f = makeRetryFetch(base, { origin: ORIGIN, sleep: () => new Promise((r) => setTimeout(r, 50)), random: () => 0.5 })
     await expect(f('/api/x', { signal: ac.signal })).rejects.toMatchObject({ name: 'AbortError' })
     expect(n).toBe(1)
   })
 
-  it('emits a quiet active/inactive pair while it waits, and nothing for a first-time answer', async () => {
+  it('emits a quiet active/inactive pair while the probe waits, and nothing for a first-time answer', async () => {
     const seen = []
     const { base } = scripted(502, res(200))
     await make(base, { emit: (d) => seen.push(d.active) })('/api/x')
@@ -100,13 +181,14 @@ describe('deployRetryFetch', () => {
 
   it('the kill switch passes everything straight through', async () => {
     const { base, calls } = scripted(502, res(200))
-    const r = await make(base, { disabled: () => true })('/api/x')
-    expect(r.status).toBe(502)
+    expect((await make(base, { disabled: () => true })('/api/x')).status).toBe(502)
     expect(calls.length).toBe(1)
   })
 
-  it('installs once on window.fetch', () => {
-    const win = { fetch: vi.fn(), location: { origin: ORIGIN }, dispatchEvent: () => {}, localStorage: { getItem: () => null } }
+  it('installs once on window.fetch, offline-aware', () => {
+    const win = { fetch: vi.fn(), location: { origin: ORIGIN }, dispatchEvent: () => {},
+      localStorage: { getItem: () => null }, navigator: { onLine: true }, addEventListener: () => {},
+      removeEventListener: () => {} }
     installDeployRetryFetch(win)
     const first = win.fetch
     installDeployRetryFetch(win)
@@ -115,8 +197,8 @@ describe('deployRetryFetch', () => {
   })
 
   it('the classifiers', () => {
-    expect(shouldRetryResponse(res(504))).toBe(true)
-    expect(shouldRetryResponse(res(200))).toBe(false)
+    expect(shouldRetryResponse(res(502))).toBe(true)
+    expect(shouldRetryResponse(res(504))).toBe(false)
     expect(isRetryable({ method: 'GET', url: new URL('/api/x', ORIGIN), accept: '', signal: null }, ORIGIN)).toBe(true)
   })
 })
