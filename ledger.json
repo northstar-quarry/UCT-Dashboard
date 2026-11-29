@@ -18857,6 +18857,26 @@
     "GRNQ",
     "BLIN"
    ]
+  },
+  {
+   "id": "cloud/46289712005-1/COV-def-m1-arrows",
+   "at": "2026-11-29T17:32:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "COPR",
+    "AIRI",
+    "OTAI",
+    "RMCO",
+    "GEOS",
+    "ODYS",
+    "SNES",
+    "INTJ",
+    "OBAI",
+    "NODK",
+    "DERM",
+    "NHTC",
+    "BESS"
+   ]
   }
  ]
 }
