@@ -8,7 +8,7 @@ import { withoutGuardIds } from './chart/engine/ast/guardIdText'
 import { recordPaint, PaintMemberContext, noteMemberView } from './chart/paintLog'
 import { LayerPaintContext } from './chart/layerPaint'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate } from './chart/boardVisibility'
-import { computeBarTime, toChartTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
+import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
 import { lastCandlePos, pinNewestRange } from './chart/rightMargin'
 // (`foldOffGridBars` / `keepRthBars`: the session filter is `chart/chartDerived.sessionBarsOf`)
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
@@ -9824,10 +9824,13 @@ function StockChartBody({
   // ── Memoized data transforms (only recompute when bars change) ─────────────
 
   // Offset intraday timestamps from UTC → ET so chart axis shows Eastern Time
-  const adjustTime = useCallback(
-    (t) => typeof t === 'number' ? toChartTime(t) : t,
-    []
-  )
+  // ⭐⭐ (2026-11-29, the chart's boot garbage, lane A) ONE FUNCTION FOR EVERY CHART (`chartAdjustTime`, module scope).
+  // It was a `useCallback` per instance: the same pure conversion, a different identity per chart, and the per-bar
+  // arrays (neighborFrames.deriveFrom) and the chart times (chartTimesFor) are filed under the recipe's signature, which
+  // names `adjustTime` by identity. So the chart in front, its hidden double-buffer layer and the preparer of the next
+  // rows each derived the SAME bars array into their own copy. One identity: a layer asking what another already
+  // derived finds it. Rail: StockChart.sharedLayers.test.jsx.
+  const adjustTime = chartAdjustTime
 
   // Extend the MA overlays out to the developing/live bar so they NEVER lag behind
   // the live candle. The live writers advance the candle series tick-by-tick (and
