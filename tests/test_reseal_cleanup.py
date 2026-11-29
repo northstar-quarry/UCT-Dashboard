@@ -427,3 +427,17 @@ def test_b_start_refuses_once_every_target_is_done(world, monkeypatch):
     started = []
     monkeypatch.setattr(rc.threading, "Thread", lambda *a, **k: started.append(k) or type("T", (), {"start": lambda s: None})())
     assert "complete" in rc.start()["refused"] and started == []
+
+
+def test_plan_all_checks_each_tier_against_the_tier_below_it(world):
+    """30m/60m are checked against the STORED 15m (their base), not re-derived from 5m: a corrupted 15m row counts
+    in 15m and in the 30m/60m buckets built on it."""
+    sq, *_ = world
+    fifteen = [{"t": int(r[0]), "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]} for r in sq.get_bars("THIN", "15", 10 ** 6)]
+    for tf in ("30", "60"):
+        sq.put_bars("THIN", tf, bars_fetch._resample_derived(tf, fifteen))
+    rc.run()
+    t15 = sorted(_rows(sq, "15"))[5]
+    o, h, l, c, v = _rows(sq, "15")[t15]
+    sq.put_bars("THIN", "15", [{"t": t15, "o": o, "h": h + 5.0, "l": l, "c": c, "v": v}])
+    assert rc.plan(all_series=True)["series"][0]["derived"] == {"15": 1, "30": 1, "60": 1}
