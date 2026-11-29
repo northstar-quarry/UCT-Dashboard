@@ -15382,6 +15382,36 @@
     "FLX",
     "GTN-A"
    ]
+  },
+  {
+   "id": "cloud/46217715369-1/COV-def-dd-arrows",
+   "at": "2026-11-29T02:51:49+00:00",
+   "source": "cloud",
+   "tickers": [
+    "WHLRL",
+    "BDMD",
+    "OFSSO",
+    "CSQR",
+    "DFNS",
+    "CEPS",
+    "LIMN",
+    "RANG",
+    "PONO",
+    "OXLCO",
+    "BCTX",
+    "FXNC",
+    "BFRG"
+   ]
+  },
+  {
+   "id": "cloud/46217715369-1/COV-def-tabs",
+   "at": "2026-11-29T02:51:49+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TCRX",
+    "PBM",
+    "RDGT"
+   ]
   }
  ]
 }
