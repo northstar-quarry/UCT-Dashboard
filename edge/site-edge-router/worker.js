@@ -122,7 +122,7 @@ export async function serve(request, { fetchImpl = fetch, sleep = (ms) => new Pr
     const cap = BACKOFF_MS[Math.min(attempt - 1, BACKOFF_MS.length - 1)];
     const delay = Math.floor(random() * cap);                         // full jitter
     const outOfRoom = attempt >= maxAttempts || now() - t0 + delay > budgetMs;
-    if (!retry || outOfRoom || guard.open() || (request.signal && request.signal.aborted)) {
+    if (!retry || outOfRoom || (request.signal && request.signal.aborted)) {   // the guard: once, at entry
       if (retry && outOfRoom) guard.exhausted();
       if (err) {
         if (attempt === 1) throw err;                                  // a write that threw: as it came
