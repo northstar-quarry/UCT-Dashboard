@@ -46,6 +46,9 @@ MARGINS = {
     "net_margin": ("net_income", "revenue"),
     "fcf_margin": ("free_cash_flow", "revenue"),
 }
+#: S1b: the registries the fields are derived from (named when the pinned catalog index drifts)
+_FROM = ("api.services.financial_statements._LICENSED_INCOME/_BALANCE/_CASHFLOW + MARGINS"
+         " + api.services.fundamentals_pit.catalog.V1 (sec_xbrl, quarterly)")
 _STATEMENT_GROUPS = (("income", "_LICENSED_INCOME"), ("balance", "_LICENSED_BALANCE"), ("cashflow", "_LICENSED_CASHFLOW"))
 
 
@@ -125,7 +128,8 @@ def register(reg) -> None:
         source=STATEMENTS_SOURCE, member_source_name="UCT financial statements",
         gate=("kind:fundamentals",), loader="api.services.uct_agent.study.periods.load",
         ops=_OPS, inventory_rows=(18, 21),
-        limits={"max_last": MAX_LAST[QUARTERLY], "max_symbols": MAX_SYMBOLS, "max_fields": MAX_FIELDS}))
+        limits={"max_last": MAX_LAST[QUARTERLY], "max_symbols": MAX_SYMBOLS, "max_fields": MAX_FIELDS},
+        derived_from=_FROM))
     reg.register(DatasetSpec(
         id=ANNUAL, family="fundamentals", title="Company results by fiscal year (financial statements)",
         grain="table", keys=({"name": "symbol", "type": "ticker"},), fields=annual_fields, alignment="as_of",
@@ -134,4 +138,5 @@ def register(reg) -> None:
         source=STATEMENTS_SOURCE, member_source_name="UCT financial statements",
         gate=("kind:fundamentals",), loader="api.services.uct_agent.study.periods.load",
         ops=_OPS, inventory_rows=(18,),
-        limits={"max_last": MAX_LAST[ANNUAL], "max_symbols": MAX_SYMBOLS, "max_fields": MAX_FIELDS}))
+        limits={"max_last": MAX_LAST[ANNUAL], "max_symbols": MAX_SYMBOLS, "max_fields": MAX_FIELDS},
+        derived_from=_FROM))

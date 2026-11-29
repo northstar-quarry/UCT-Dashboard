@@ -108,4 +108,5 @@ def register(reg) -> None:
         freshness={"md1": "periodic", "basis": "final"},
         source=SOURCE, member_source_name=MEMBER_SOURCE,
         gate=("kind:market.analogs",), loader="api.services.breadth_analogues_held.held_analogues",
-        ops=frozenset({"similar"}), inventory_rows=(71,)))
+        ops=frozenset({"similar"}), inventory_rows=(71,),
+        derived_from="api.services.breadth_analogues.ANALOGUE_METRICS"))

@@ -141,15 +141,30 @@ def test_every_dataset_conforms(ds_id):
     assert set(s.inventory_rows) <= set(range(1, 163))
 
 
+def test_a_drifted_index_names_the_registry_and_the_exact_command():
+    pinned = (REPO / catalog.INDEX_PIN).read_text(encoding="utf-8")
+    assert catalog.index_drift(pinned) == []
+    lines = pinned.rstrip("\n").split("\n")
+    moved = "\n".join(x.replace("pct_above_5sma", "pct_above_6sma") if x.startswith("breadth.daily") else x for x in lines)
+    msg = catalog.index_drift_message(moved)
+    assert "breadth.daily: derived from api.services.market_intel.breadth_reads.SLICE1_METRICS" in msg
+    assert "python -m api.services.uct_agent.study.catalog --write-index" in msg
+    cards = "\n".join(x for x in lines if not x.startswith("cards bars:"))
+    assert catalog.index_drift(cards) == [("card:bars", "api.services.uct_agent.marketdata.gateway.REGISTRARS (gateway.describe kinds)")]
+    assert catalog.index_drift(pinned + "screener.retired · table\n") == [
+        ("screener.retired", "a dataset that is no longer registered (DATASET_REGISTRARS)")]
+
+
 def test_registration_refuses_numbers_in_authored_text_and_duplicates():
     r = catalog.CatalogRegistry()
     good = dict(id="x.y", family="x", title="A title", grain="series", keys=(), fields=lambda: [], alignment="session",
                 history=lambda: {"since_year": None}, cadence="daily", freshness={"md1": "periodic", "basis": "final"},
-                source=("massive", "bars"), member_source_name="UCT")
+                source=("massive", "bars"), member_source_name="UCT", derived_from="a.registry")
     r.register(catalog.DatasetSpec(**good))
     with pytest.raises(ValueError):
         r.register(catalog.DatasetSpec(**good))
-    for k, bad in (("title", "Top 5 movers"), ("cadence", "every 15 minutes"), ("member_source_name", "UCT 20")):
+    for k, bad in (("title", "Top 5 movers"), ("cadence", "every 15 minutes"), ("member_source_name", "UCT 20"),
+                   ("derived_from", "")):
         with pytest.raises(ValueError):
             catalog.CatalogRegistry().register(catalog.DatasetSpec(**{**good, k: bad}))
 
@@ -195,8 +210,7 @@ def test_catalog_coverage_against_the_inventory():
 
 def test_the_index_is_pinned_so_every_diff_is_reviewed():
     pinned = (REPO / catalog.INDEX_PIN).read_text(encoding="utf-8").rstrip("\n")
-    assert catalog.index_text() == pinned, ("the catalog index changed: review it, then "
-                                            "python -m api.services.uct_agent.study.catalog --write-index")
+    assert catalog.index_text() == pinned, catalog.index_drift_message(pinned)
     assert len(catalog.index_text()) <= 4800          # about 1,200 tokens (design §1.4)
 
 
@@ -295,7 +309,7 @@ def test_output_differs_only_where_the_registry_differs():
                                    fields=lambda: [catalog.FieldSpec(key="k", label=label, type="number")],
                                    alignment="session", history=lambda: {"since_year": None}, cadence="daily",
                                    freshness={"md1": "periodic", "basis": "final"}, source=("massive", "bars"),
-                                   member_source_name="UCT", loader="x.y")
+                                   member_source_name="UCT", loader="x.y", derived_from="a.registry")
     outs = []
     for label in ("First label", "Second label"):
         r = catalog.CatalogRegistry()

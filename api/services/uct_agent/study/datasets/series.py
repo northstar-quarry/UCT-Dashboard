@@ -78,7 +78,7 @@ def register(reg) -> None:
         source=("cftc", "cot"), member_source_name="CFTC Commitments of Traders",
         gate=("kind:cot.positioning",), loader="api.services.market_intel.series_adapters.load",
         ops=frozenset({"read", "find", "values_at", "compare", "forward", "backward", "stats"}),
-        inventory_rows=(103,)))
+        inventory_rows=(103,), derived_from="api.services.market_indicators.registry.SERIES (research_catalog cot)"))
     reg.register(DatasetSpec(
         id="econ.series", family="macro", title="Economic series, point in time by release",
         grain="series", keys=({"name": "symbol", "type": "econ_symbol"},), fields=_econ_fields, alignment="as_of",
@@ -89,7 +89,7 @@ def register(reg) -> None:
         gate=("kind:econ.latest", "envin:ECON_SERVING_SOURCE=db|local"),
         loader="api.services.market_intel.series_adapters.load",
         ops=frozenset({"read", "find", "values_at", "compare", "forward", "backward", "stats"}),
-        inventory_rows=(110,)))
+        inventory_rows=(110,), derived_from="api.services.econ.registry (series.json) + econ.publish.servable"))
     reg.register(DatasetSpec(
         id="fundamental.pit", family="fundamentals", title="Company fundamentals as known at each filing",
         grain="series", keys=({"name": "symbol", "type": "ticker"},), fields=_fund_fields, alignment="as_of",
@@ -99,7 +99,7 @@ def register(reg) -> None:
         source=("sec_edgar", "fundamentals"), member_source_name="UCT fundamentals",
         gate=("flag:FUNDAMENTALS_PIT_ENABLED",), loader="api.services.market_intel.series_adapters.load",
         ops=frozenset({"read", "values_at", "compare"}),
-        inventory_rows=(21,)))
+        inventory_rows=(21,), derived_from="api.services.fundamentals_pit.catalog.V1"))
     reg.register(DatasetSpec(
         id="market_cap.pit", family="fundamentals", title="Company market cap, point in time",
         grain="series", keys=({"name": "symbol", "type": "ticker"},),
@@ -111,4 +111,4 @@ def register(reg) -> None:
         gate=("flag:MCAP_PIT_ENABLED", "envin:MCAP_PIT_SOURCE=local"),
         loader="api.services.market_intel.series_adapters.load",
         ops=frozenset({"read", "values_at", "compare"}),
-        inventory_rows=(22,)))
+        inventory_rows=(22,), derived_from="api.services.market_intel.series_adapters (market_cap)"))
