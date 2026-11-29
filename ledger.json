@@ -17946,6 +17946,26 @@
     "KTWO",
     "TTEC"
    ]
+  },
+  {
+   "id": "cloud/46274072527-1/ACT-open-m1",
+   "at": "2026-11-29T14:44:03+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SMRT",
+    "BRAG",
+    "SHMD",
+    "GIFT",
+    "GUAC",
+    "CAII",
+    "BMEA",
+    "OFAL",
+    "JTTT",
+    "AEHL",
+    "GYRO",
+    "GYGY",
+    "IMPPP"
+   ]
   }
  ]
 }
