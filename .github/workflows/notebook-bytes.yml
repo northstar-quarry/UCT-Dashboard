@@ -52,6 +52,8 @@ on:
       - 'app/package.json'
       - 'app/package-lock.json'
       - 'tools/notebook_perf_budgets.py'
+      - 'tools/build_heap.py'
+      - 'tools/trace_gc_preload.cjs'
       - 'docs/notebook/perf-budgets.json'
       - '.github/workflows/notebook-bytes.yml'
   pull_request:
@@ -61,6 +63,8 @@ on:
       - 'app/package.json'
       - 'app/package-lock.json'
       - 'tools/notebook_perf_budgets.py'
+      - 'tools/build_heap.py'
+      - 'tools/trace_gc_preload.cjs'
       - 'docs/notebook/perf-budgets.json'
       - '.github/workflows/notebook-bytes.yml'
 
@@ -95,9 +99,17 @@ jobs:
         # 2026-11-29: 4096 MB is no longer enough: the build died the same way on #3117, #3154 and master (run
         # 46217309741, "Ineffective mark-compacts near heap limit"). ubuntu-latest on this public repo is a 4-vCPU,
         # 16 GB runner, so 6 GB of heap leaves ~10 GB for the rest of the job.
+        # 2026-11-28: the cap MUST equal Railway's (tools/build_heap.py BUILD_FILES; tests/test_build_heap.py
+        # rails it): Railway's builds died of the same OOM at 4096. tools/trace_gc_preload.cjs logs the heap
+        # still LIVE after each full GC; the next step fails when that passes 80 % of the cap, while Railway
+        # still has room. (Not peak RSS: V8 grows toward whatever cap it has; the first run read 95 % of 6144.)
         env:
-          NODE_OPTIONS: --max-old-space-size=6144
+          NODE_OPTIONS: --max-old-space-size=6144 --require ${{ github.workspace }}/tools/trace_gc_preload.cjs
+          UCT_BUILD_HEAP_LOG: ${{ runner.temp }}/build-heap.log
         run: npm run build
+
+      - name: Frontend build heap headroom (fails before Railway runs out)
+        run: python3 tools/build_heap.py headroom "${{ runner.temp }}/build-heap.log"
 
       # ⭐ 2026-11-17 — THE iOS-FLOOR SCAN RIDES THIS BUILD. app/src/pages/journal-2-0/lib/iteratorGlobalFloor.test.js
       # reads the BUILT bundle for a global the declared floor (iOS >= 16) lacks and nothing shims (the class that
