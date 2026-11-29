@@ -12,7 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 
-const dir = process.env.UCT_TEST_CAPTURE_DIR
+const dir = globalThis.process?.env?.UCT_TEST_CAPTURE_DIR
 const TIMINGS = new Set(['latency_ms', 'visible_ms', 'verified_ms'])
 let wire = []
 const perTest = {}
@@ -49,7 +49,7 @@ afterEach((ctx) => {
   seenNames.set(base, n)
   const name = n > 1 ? `${base} #${n}` : base
   const json = JSON.stringify({ wire, transcript }, (k, v) => (TIMINGS.has(k) ? undefined : v))
-  perTest[name] = { h: crypto.createHash('sha256').update(json).digest('hex').slice(0, 20), n: wire.length, raw: process.env.UCT_TEST_CAPTURE_RAW || json.length < 20000 ? json : null }
+  perTest[name] = { h: crypto.createHash('sha256').update(json).digest('hex').slice(0, 20), n: wire.length, raw: globalThis.process?.env?.UCT_TEST_CAPTURE_RAW || json.length < 20000 ? json : null }
   wire = []
 })
 afterAll(() => {

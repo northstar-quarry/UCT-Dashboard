@@ -298,9 +298,9 @@ export default defineConfig({
     setupFiles: [
       './src/test-setup.js',
       ...(process.env.UCT_READ_CAPTURE_DIR ? ['./src/test-read-capture.js'] : []),
-      ...(process.env.UCT_TEST_LEDGER ? ['./src/agent/ledger/__census__/shadowSetup.js'] : []),
+      ...(globalThis.process?.env?.UCT_TEST_LEDGER ? ['./src/agent/ledger/__census__/shadowSetup.js'] : []),
       // + the S1 off-identity capture (UCT_TEST_CAPTURE_DIR; master-compatible: AUDIT re-runs it at the merge base)
-      ...(process.env.UCT_TEST_CAPTURE_DIR ? ['./src/agent/ledger/__census__/captureSetup.js'] : []),
+      ...(globalThis.process?.env?.UCT_TEST_CAPTURE_DIR ? ['./src/agent/ledger/__census__/captureSetup.js'] : []),
     ],
     pool: 'forks',
     // The full suite (~3,100 tests under jsdom + echarts/recharts) peaks near

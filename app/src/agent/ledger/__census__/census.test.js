@@ -3,11 +3,12 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { entryCensus, returnCensus, hookCensus, kindCensus, cloneSites, ENTRY_EXEMPT } from './census'
 import { OUTCOME_MAP, ACCOUNTING_KINDS } from '../outcomes'
 import { NOTE_KINDS } from '../types'
 
-const AGENT = path.resolve(__dirname, '../..')
+const AGENT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const USE_AGENT = fs.readFileSync(path.join(AGENT, 'useAgent.js'), 'utf8')
 
 describe('entry census — every member action opens one row', () => {

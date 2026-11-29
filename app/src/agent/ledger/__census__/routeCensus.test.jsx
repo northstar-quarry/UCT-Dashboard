@@ -8,7 +8,7 @@
 //  pinned at the hook, hookEntries.test.jsx)
 // The whole-suite shadow run (UCT_TEST_LEDGER=shadow, shadowSetup.js) extends the same checks to every corpus.
 import { describe, it, expect, afterEach } from 'vitest'
-import { fireEvent, screen, cleanup } from '@testing-library/react'
+import { cleanup } from '@testing-library/react'
 import { setupPanel, ONE, TWO } from '../../testing/panelHarness'
 import { _setLedgerTestMode } from '../flag'
 import { ledgerCensus, _resetLedger } from '../ledger'
@@ -82,7 +82,7 @@ describe('route census (S6): one row per member action, nothing skips the ledger
       const off = await run(name, 'off')
       const sh = await run(name, 'shadow')
       expect(off.census.rows).toEqual([])                                     // off: no row at all
-      if (sh.transcript !== off.transcript && process.env.M1_DEBUG) { let i = 0; while (sh.transcript[i] === off.transcript[i]) i++; console.log('DIFF@', i, JSON.stringify(off.transcript.slice(i - 80, i + 200)), ' VS ', JSON.stringify(sh.transcript.slice(i - 80, i + 200))) }
+      if (sh.transcript !== off.transcript && globalThis.process?.env?.M1_DEBUG) { let i = 0; while (sh.transcript[i] === off.transcript[i]) i++; console.log('DIFF@', i, JSON.stringify(off.transcript.slice(i - 80, i + 200)), ' VS ', JSON.stringify(sh.transcript.slice(i - 80, i + 200))) }
       expect(sh.transcript).toBe(off.transcript)                              // F: what the member sees
       expect(sh.calls).toBe(off.calls)                                        // F: every request body, byte for byte
       const c = sh.census

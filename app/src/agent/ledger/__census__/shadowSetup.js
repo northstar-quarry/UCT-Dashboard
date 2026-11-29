@@ -14,10 +14,10 @@ import { _setLedgerTestMode } from '../flag'
 import { ledgerCensus, _resetLedger } from '../ledger'
 import { schemaProblems } from '../validate'
 
-const out = process.env.UCT_TEST_LEDGER_OUT || ''
+const out = globalThis.process?.env?.UCT_TEST_LEDGER_OUT || ''
 const acc = { tests: 0, rows: [], timingsUs: [], annotateDropped: 0, orphans: 0, orphanKinds: {}, unmapped: 0, openAtEnd: 0, schemaProblems: 0, problemSamples: [] }
 
-beforeEach(() => { _resetLedger(); _setLedgerTestMode(process.env.UCT_TEST_LEDGER || 'shadow') })
+beforeEach(() => { _resetLedger(); _setLedgerTestMode(globalThis.process?.env?.UCT_TEST_LEDGER || 'shadow') })
 afterEach((ctx) => {
   const c = ledgerCensus()
   acc.tests += 1
