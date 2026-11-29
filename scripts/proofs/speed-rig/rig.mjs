@@ -181,6 +181,17 @@ const TRACE_CATS = ['devtools.timeline', 'disabled-by-default-devtools.timeline'
   // --trace-invalidation=1 (2026-11-29): Chromium's style and layout INVALIDATION tracking (which element was restyled or
   // relaid, and why: the attribute, class or selector), for naming what a switch's commit restyles; off by default (size)
   ...(arg('trace-invalidation', '') === '1' ? ['disabled-by-default-devtools.timeline.invalidationTracking'] : [])]
+// --boot-trace=1 (2026-11-29, the cold first open: the chart asked for its bars ~0.9 s in on the PC rig): a Chromium trace
+// of this profile's FIRST /charts document (TRACE_CATS + the V8 sampler), from just before the navigation to the first
+// chart's newest bar + 1.5 s, saved as <out>.boot.trace.json; with it out.boot: EVERY resource of that document (chunks
+// and the document too, not only /api/), its long tasks and long animation frames (with their scripts) from a
+// document-start observer, its user-timing marks and its navigation timing. Observes only: nothing is changed.
+const BOOT_TRACE = arg('boot-trace', '') === '1'
+// slimmer than TRACE_CATS (no blink/cc/gpu: a whole page load of those is tens of MB): tasks, network, V8 samples, marks
+const BOOT_CATS = ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'toplevel', 'v8.execute', 'blink.user_timing',
+  'loading', 'disabled-by-default-v8.cpu_profiler', 'scheduler']
+const BOOT_OBSERVER_JS = `(()=>{if(window.top!==window||window.__bootObs)return;const B=window.__bootObs={long:[],loaf:[]};try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(B.long.length<800)B.long.push({s:Math.round(e.startTime),d:Math.round(e.duration)})}}).observe({type:'longtask',buffered:true})}catch(e){}try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(B.loaf.length<400)B.loaf.push({s:Math.round(e.startTime),d:Math.round(e.duration),block:Math.round(e.blockingDuration||0),render:Math.round(e.renderStart||0),scripts:(e.scripts||[]).slice(0,8).map((x)=>({src:String(x.sourceURL||'').replace(location.origin,'').slice(0,120),fn:String(x.sourceFunctionName||'').slice(0,60),inv:String(x.invoker||'').slice(0,80),s:Math.round(x.startTime),d:Math.round(x.duration),fs:Math.round(x.forcedStyleAndLayoutDuration||0)}))})}}).observe({type:'long-animation-frame',buffered:true})}catch(e){}})()`
+const BOOT_TAKE_JS = `(()=>{const B=window.__bootObs||{long:[],loaf:[]};const r=(x)=>x==null?null:Math.round(x*10)/10;const nav=performance.getEntriesByType('navigation')[0];return {res:performance.getEntriesByType('resource').map((e)=>({u:e.name.replace(location.origin,'').slice(0,160),it:e.initiatorType,s:r(e.startTime),rqS:r(e.requestStart),rsS:r(e.responseStart),rsE:r(e.responseEnd),tx:e.transferSize,dec:e.decodedBodySize,proto:e.nextHopProtocol,rs:e.responseStatus,rbs:e.renderBlockingStatus||null,st:(e.serverTiming||[]).map((x)=>x.name+'='+Math.round(x.duration)).join(',').slice(0,160)})),long:B.long,loaf:B.loaf,marks:performance.getEntriesByType('mark').map((m)=>({n:String(m.name).slice(0,80),t:r(m.startTime)})).slice(0,400),measures:performance.getEntriesByType('measure').map((m)=>({n:String(m.name).slice(0,80),t:r(m.startTime),d:r(m.duration)})).slice(0,400),nav:nav?{rqS:r(nav.requestStart),rsS:r(nav.responseStart),rsE:r(nav.responseEnd),di:r(nav.domInteractive),dcl:r(nav.domContentLoadedEventEnd),load:r(nav.loadEventEnd),tx:nav.transferSize,type:nav.type}:null,signedInHint:(()=>{try{return localStorage.getItem('uct.signedIn.v1')}catch(e){return 'unreadable'}})()}})()`
 const UPDOWN = arg('pattern', 'down') // down | downup (down N then back up N: revisits) | typed | jump
 // --pattern=tf (lane C, 2026-11-28, goal A4): on --tf-syms fresh rows in turn (the first selected at start, then the next
 // row clicked, untimed), click EVERY timeframe of --tf-seq on the chart's own toolbar (custom 45m / 2h / 4h included: the
@@ -1058,9 +1069,37 @@ try {
     out.idbtrace = true
   }
   if (replay) await replay.startClock()   // from here the page's Date.now() is the replay instant, at real speed
+  let bootSink = null
+  // ⭐ --signed-in-hint (2026-11-29, default 1): EVERY PASS IS A RETURNING MEMBER'S BROWSER. The rig signs in by a raw
+  // fetch on the front page, whose signed-out /me REMOVED the app's signed-in-last-time mark (uct.signedIn.v1), so the
+  // first /charts boot ran as a FIRST-EVER visit: preferences asked only after /me answered (boot trace 46272451580:
+  // prefs 1340 -> 2222, bars asked 2537; with the mark, 46272458850: prefs beside /me, answered 477). This writes the mark
+  // AuthContext writes on every signed-in /me. --signed-in-hint=0 measures the first-ever visit (cpu_profile=boot+first).
+  if (!DRY && arg('signed-in-hint', '1') !== '0') out.signedInHint = await run(`(()=>{try{localStorage.setItem('uct.signedIn.v1','1');return localStorage.getItem('uct.signedIn.v1')}catch(e){return 'unwritable'}})()`)
+  else out.signedInHint = 'first-visit'
+  if (BOOT_TRACE) {
+    await c.send('Page.addScriptToEvaluateOnNewDocument', { source: BOOT_OBSERVER_JS })
+    bootSink = { on: true, events: [], done: null }
+    const T = bootSink
+    c.on((m) => { if (!T.on) return; if (m.method === 'Tracing.dataCollected') { for (const e of m.params.value) T.events.push(e) } else if (m.method === 'Tracing.tracingComplete') { T.on = false; if (T.done) T.done() } })
+    await c.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible', includedCategories: BOOT_CATS } })
+    await sleep(100)
+  }
   await charts()
   if (replay) { out.replay = { ...replay.report(), clock: await replay.prove() }; save() }
   await waitFor(`!!(window.__uctChartDebug && window.__uctChartDebug['flip-chart'] && window.__uctChartDebug['flip-chart'].newestBar())`, 240000)
+  if (bootSink) {
+    await sleep(1500)
+    out.boot = await run(BOOT_TAKE_JS)
+    const fin = new Promise((r) => { bootSink.done = r })
+    await c.send('Tracing.end')
+    await Promise.race([fin, sleep(30000)])
+    bootSink.on = false
+    writeFileSync(OUT.replace(/\.json$/, '') + '.boot.trace.json', JSON.stringify({ traceEvents: bootSink.events }))
+    console.log(`boot trace: ${bootSink.events.length} events, ${out.boot.res.length} resources, ${out.boot.long.length} long tasks, hint ${out.boot.signedInHint}`)
+    bootSink.events = []
+    save()
+  }
   // (owner2) a board with no watchlist (the TC2000 board: one chart) has no rows to wait for
   if (layout.widgets.some((w) => w.type === 'watchlist')) await waitFor(`(document.querySelector('[data-board-current]')||document).querySelectorAll('[data-watch-sym]').length >= ${freshList ? Math.min(8, FRESH_N) : 8}`, 90000)   // a fresh list may be shorter than 8
   // The marker is read on EVERY run: a run without --override that finds it is running an
