@@ -54,9 +54,8 @@
 #   - agent-ci.yml, THIS FILE, agent-ci-queue-verdict.yml and agent-ci-required.yml are Agent paths (AUDIT F2) and,
 #     being workflows, self-protected: `self-protected`, failure, AUDIT's local evidence decides.
 #   - Under tools/, every tools/agent_* file is an Agent path, but only tools/agent_ci_*.py,
-#     tools/agent_suite_lock.py, tools/agent_suite_shards.py (2026-11-28), tools/agent_vitest_shards.py and its timings
-#     file are self-protected. An edit to any other tools/agent_* file is a plain Agent change: `agent-paths`, judged
-#     by its Agent jobs.
+#     tools/agent_suite_lock.py, tools/agent_vitest_shards.py and its timings file are self-protected. An edit to
+#     any other tools/agent_* file is a plain Agent change: `agent-paths`, judged by its Agent jobs.
 #   - Any OTHER workflow file is self-protected and not an Agent path: `no-agent-paths` for the pull request that
 #     edits it. An Agent entry queued BEHIND it is failed by the follower until that edit has landed on master.
 #     And EVERY entry is failed by the follower when a workflow file in its commit, other than the two posters, has
