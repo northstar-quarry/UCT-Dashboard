@@ -331,6 +331,9 @@ ROUTES = {
     # 2026-11-17 (Studio R4): the owner records their status headline for their OWN live version;
     # it answers {def_id, version, engine, headline} and never returns a stored definition.
     ("POST", "/api/user-definitions/{def_id}/status-headline"): "own",
+    # 2026-11-29 (H8): the member marks the nightly re-check's notices on their OWN definition seen;
+    # it answers {seen: n} and never returns a stored definition.
+    ("POST", "/api/user-definitions/{def_id}/recheck/seen"): "own",
     ("POST", "/api/user-definitions/{def_id}/fork"): "own",
     ("DELETE", "/api/user-definitions/{def_id}"): "own",
     ("POST", "/api/user-definitions/{def_id}/share"): "own",

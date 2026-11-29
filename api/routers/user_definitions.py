@@ -50,6 +50,7 @@ from api.services import runtime_definitions
 from api.services import scan_definition
 from api.services import user_definitions as svc
 from api.services import user_definition_relint as relint
+from api.services import definition_recheck as recheck
 from api.services.entitlements import Limits, limits_dependency
 
 router = APIRouter(prefix="/api/user-definitions", tags=["user-definitions"])
@@ -538,6 +539,12 @@ def _list_definitions(user: dict, graph: bool, engine: Optional[int]):
     stamped = [dict(r, plot_identities=ids.get((r.get("def_id"), r.get("version")), {}))
                if isinstance(r, dict) and isinstance(r.get("definition"), dict) else r
                for r in stamped]
+    # ⭐ H8 -- the nightly re-check's answer for each row (`definition_recheck.notices_for`, one read per member):
+    # values that moved (bars, old vs new, why) or "not re-checked on the server" and its reason. No key when the
+    # re-check has not answered yet.
+    notices = recheck.notices_for(user["id"])
+    stamped = [dict(r, recheck=recheck.notice_for_row(notices, r))
+               if recheck.notice_for_row(notices, r) is not None else r for r in stamped]
     return {"definitions": _maybe_compact(stamped, graph)}
 
 
@@ -929,8 +936,22 @@ def get_definition(def_id: str,
     row = svc.served_row(row)
     row = runtime_definitions.stamp_served(row)
     row = dict(row, repaint_notice=relint.member_notice(row))
+    notice = recheck.notice_for_row(recheck.notices_for(user["id"]), row)
+    if notice is not None:
+        row = dict(row, recheck=notice)
     row = _served_lines(user["id"], row)
     return svc.compact_row(row) if graph else row
+
+
+@router.post("/{def_id}/recheck/seen")
+def dismiss_recheck(def_id: str, user: dict = Depends(require_paid)):
+    """H8: the member has read the nightly re-check's change notices on this definition; they stop showing (the
+    change rows stay, marked seen)."""
+    try:
+        svc._check_def_id(def_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"seen": recheck.mark_seen(user["id"], def_id)}
 
 
 @router.put("/{def_id}")
