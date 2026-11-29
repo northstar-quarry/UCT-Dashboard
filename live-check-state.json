@@ -1,5 +1,5 @@
 {
-  "fingerprint": "service:stream-edge=its newest deploy FAILED 9 min ago; still running older 6763f9851f and missing 9 changed files|tests:nightly NEW failures=run 45066472928 found 4 NEW failures against the previous valid master run|tests:nightly full suite=no VALID master run for over 36 h (newest valid is run 45066472928)",
-  "posted_at": "2026-11-29T02:26:50.786236+00:00",
+  "fingerprint": "service:stream-edge=its newest deploy FAILED 29 min ago; still running older 6763f9851f and missing 9 changed files|tests:nightly NEW failures=run 45066472928 found 4 NEW failures against the previous valid master run|tests:nightly full suite=no VALID master run for over 36 h (newest valid is run 45066472928)",
+  "posted_at": "2026-11-29T02:47:01.555348+00:00",
   "reason": "new stuck item"
 }
