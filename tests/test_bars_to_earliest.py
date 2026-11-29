@@ -5,8 +5,9 @@ this date" while its series holds years of 15m bars. The chart must show the ser
 ⛔ The empty answer itself stays (`bars: []`, `no_data`): the chart's scroll-back asks `to=` its oldest bar's date and
 reads an empty answer as "nothing older" (test_bars_to_window_short.test_a_scroll_back_before_the_listing_answers_no_data);
 later rows there would be bars it already holds. So the earliest bars ride BESIDE it: `earliest: {bars, proven}`.
-`proven` only on a live history_proof (#3053, history_complete.proven_first) whose first bar is the first row's ET date:
-the store's oldest row is otherwise only the oldest one HELD, never claimed as the listing.
+`proven` is always false on intraday (review of #3190): history_proof (#3053) holds D/W/M series only, and the daily
+listing date is not the intraday start, so it is never borrowed: the client labels these "oldest bars loaded".
+At most min(bars, 1199) rows ride beside the empty answer.
 Synthetic store and fake providers only; every price is an invented number.
 """
 from __future__ import annotations
@@ -79,29 +80,33 @@ def test_a_window_before_the_first_bar_answers_empty_with_the_earliest_bars_besi
     assert body["bars"] == [] and body.get("no_data") is True
     e = body.get("earliest")
     assert e, f"no earliest bars beside the empty answer: {sorted(body)}"
-    assert len(e["bars"]) == ASK
+    assert len(e["bars"]) == ASK                                  # (ASK 1000 < the 1,199 cap)
     assert e["bars"][0]["t"] == rows[0]["t"], "not the series' first held bar"
     assert [b["t"] for b in e["bars"]] == [b["t"] for b in rows[:ASK]]
     assert e["proven"] is False, "no history proof: the oldest held row is never claimed as the listing"
 
 
-def test_a_live_proof_of_the_first_bar_makes_it_proven(store):
-    rows = _put("PROVED")
-    history_complete.record("PROVED", "15", int(FIRST.strftime("%Y%m%d")), source="test")
-    e = _body(bars_fetch._get_bars_to_response("PROVED", "15", ASK, TO))["earliest"]
-    assert e["proven"] is True
-    assert e["bars"][0]["t"] == rows[0]["t"]
+def test_a_daily_proof_never_makes_the_intraday_earliest_proven(store):
+    """⛔ The D listing date is not the intraday start: a D proof (even on the same first day) proves nothing here."""
+    _put("DPROOF")
+    history_complete.record("DPROOF", "D", int(FIRST.strftime("%Y%m%d")), source="test")
+    assert history_complete.proven_first("DPROOF", "D") is not None, "non-vacuity: the D proof is live"
+    e = _body(bars_fetch._get_bars_to_response("DPROOF", "15", ASK, TO))["earliest"]
+    assert e["proven"] is False
 
 
-def test_a_proof_naming_another_first_bar_or_an_expired_one_is_not_proof(store, monkeypatch):
-    _put("OTHER")
-    history_complete.record("OTHER", "15", 20190102, source="test")          # starts earlier than what is held
-    assert _body(bars_fetch._get_bars_to_response("OTHER", "15", ASK, TO))["earliest"]["proven"] is False
-    _put("STALE")
-    history_complete.record("STALE", "15", int(FIRST.strftime("%Y%m%d")), source="test", now=0.0)   # long expired
-    for p in ("towin_", "towinfail_", "replayto"):
-        cache.delete_prefix(p)
-    assert _body(bars_fetch._get_bars_to_response("STALE", "15", ASK, TO))["earliest"]["proven"] is False
+def test_an_intraday_proof_row_does_not_make_it_proven_either(store):
+    """No intraday proof is produced today; a row in the table under the intraday tf is not read as one."""
+    _put("IPROOF")
+    history_complete.record("IPROOF", "15", int(FIRST.strftime("%Y%m%d")), source="test")
+    assert _body(bars_fetch._get_bars_to_response("IPROOF", "15", ASK, TO))["earliest"]["proven"] is False
+
+
+def test_the_earliest_rows_are_capped_at_1199(store):
+    rows = _put("BIG", n_sessions=60)                          # 1,560 held
+    e = _body(bars_fetch._get_bars_to_response("BIG", "15", 5000, TO))["earliest"]
+    assert len(e["bars"]) == 1199
+    assert [b["t"] for b in e["bars"]] == [b["t"] for b in rows[:1199]]
 
 
 def test_a_series_shorter_than_the_ask_answers_all_of_it(store):

@@ -4946,24 +4946,24 @@ def _to_window_filling_response(resp_ticker: str, tf: str, bars_out: list) -> JS
 
 
 def _earliest_held(ticker_up: str, tf: str, bars: int):
-    """`{bars, proven}`: the series' first `bars` rows held (oldest first, the window's row shape), `proven` only when a
-    live history proof (history_complete.proven_first) names the first row's ET date; None when nothing is held."""
+    """`{bars, proven}` for an INTRADAY window before the series' first bar: the series' first rows HELD (oldest first,
+    the window's row shape; at most `min(bars, EARLIEST_MAX_ROWS)`), or None when nothing is held.
+
+    ⛔ `proven` IS ALWAYS FALSE. No intraday proof exists yet: the `history_proof` table (#3053) holds D/W/M series only,
+    and a DAILY listing date is not the intraday series' start (the vendor's intraday history can begin later), so it is
+    never borrowed. The client labels these "oldest bars loaded: <date>", never "first bar". An intraday proof, when one
+    exists, is what may set it."""
     try:
-        rows = _sqlite.get_bars_first(ticker_up, tf, bars)
+        rows = _sqlite.get_bars_first(ticker_up, tf, max(1, min(int(bars), EARLIEST_MAX_ROWS)))
     except Exception:
         return None
     if not rows:
         return None
-    proven = False
-    try:
-        from api.services import history_complete as _hc
-        first = _hc.proven_first(ticker_up, tf)
-        if first is not None:
-            ymd = int(datetime.fromtimestamp(int(rows[0][0]), _ZI("America/New_York")).strftime("%Y%m%d"))
-            proven = int(first) == ymd
-    except Exception:
-        proven = False
-    return {"bars": _fmt_sqlite_bars(rows, tf, ticker_up), "proven": bool(proven)}
+    return {"bars": _fmt_sqlite_bars(rows, tf, ticker_up), "proven": False}
+
+
+#: (review of #3190) the earliest rows a pre-listing window carries beside its empty answer, at most
+EARLIEST_MAX_ROWS = 1199
 
 
 def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bool = False) -> JSONResponse:
@@ -5193,8 +5193,8 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
             # ⭐ (owner rule 2026-11-29, cloud dated A/B 46209241352: a 15m chart at 1/3/2006 showed "No 15m bars at this
             # date" while its series holds years of them) AN INTRADAY WINDOW BEFORE THE SERIES' FIRST BAR CARRIES ITS
             # EARLIEST BARS beside the empty answer. ⛔ The empty answer stays: scroll-back asks `to=` its oldest bar's
-            # date and reads it as "nothing older" (later rows would be bars it already holds). `proven` only on a live
-            # history proof (#3053) naming the first row's ET date: else the oldest row HELD, never claimed as the listing.
+            # date and reads it as "nothing older" (later rows would be bars it already holds). `proven` is always false:
+            # no intraday proof exists (`_earliest_held`), so these are the oldest rows HELD, never claimed as the listing.
             if not date_tf:
                 _early = _earliest_held(ticker_up, tf, bars)
                 if _early is not None:
