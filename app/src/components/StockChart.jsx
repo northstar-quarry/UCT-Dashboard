@@ -1,5 +1,7 @@
 // app/src/components/StockChart.jsx — TradingView Lightweight Charts v5 wrapper
 // Optimized: chart instance reuse, O(n) HVC, memoized data transforms
+// ⭐⭐ the script lane's sandbox, installed for the chart (never in a worker's graph)
+import './chart/engine/jsLane/install.js'
 import { anchorHistoryDone } from './chart/anchorHistory'
 import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'

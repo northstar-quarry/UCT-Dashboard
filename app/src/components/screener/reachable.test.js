@@ -661,6 +661,13 @@ const AWAITING_A_DECISION = {
     'NOT AN ORPHAN — run by hand (`node src/agent/ledger/__census__/revertAlone.mjs`): the PR1 revert-alone table.',
   'app/src/agent/ledger/__gen__/shapes.js':
     'NOT AN ORPHAN — the generated row shapes the ledger generatedRows test runs (design §5). Tooling.',
+  // M1 PR3 (task accounting): its test- and census-only modules (accounting.js / accountingView.js / accountingRun.js /
+  // fillerWords.js ARE reached from App.jsx through useAgent)
+  'app/src/agent/ledger/__census__/accountingShadowSetup.js':
+    'NOT AN ORPHAN — a vitest setup file of census.config.mjs only (UCT_TEST_ACCOUNTING_OUT, the PR3 accounting shadow '
+    + 'report); a no-op with no imports otherwise. Tooling.',
+  'app/src/agent/ledger/__gen__/accountingShapes.js':
+    'NOT AN ORPHAN — the generated accounting row shapes accountingShapes.test.js runs (design §5, criterion D). Tooling.',
   'app/src/pages/optionsFlow/flowBootstrap.js':
     'NOT AN ORPHAN — imported by flowFactsEntry.js (partsFrom) and covered by '
     + 'its own flowBootstrap.test.js. It is reached through a build-side entry '

@@ -69,7 +69,7 @@
    "id": "S8",
    "mutant": "the runtime save door stores a copy that does not honour its withholds",
    "file": "api/services/user_definitions.py",
-   "from": "    _hw_why = _hw.refused(definition, audience=\"save\")",
+   "from": "    _hw_why = None if script else _hw.refused(definition, audience=\"save\")",
    "to": "    _hw_why = None",
    "rail": "python -m pytest tests/test_pine_held_withholds_saved_copies.py -q -p no:cacheprovider",
    "expectRed": "honouring_copy_is_served"

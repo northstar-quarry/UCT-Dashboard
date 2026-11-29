@@ -24,10 +24,25 @@ def test_the_door_and_the_server_lanes_read_both_halves():
 
 
 def test_a_uct_series_is_offered_on_a_daily_chart_and_not_below_a_day():
-    here = {r["ticker"] for r in dc.data_turn_notes({"tf": "D"})["data_reads_inside"]}
-    assert {"UCTHS", "UCTA50", "UCTEXP"} <= here
-    assert dc.data_turn_notes({"tf": "W"}).get("data_reads_inside") and "UCTHS" not in {
-        r["ticker"] for r in dc.data_turn_notes({"tf": "W"})["data_reads_inside"]}
+    # (2026-11-29: a turn is handed the reads its words point at, never all ~290: `DATA_READS_PER_TURN`)
+    here = {r["ticker"] for r in dc.data_turn_notes({"tf": "D"}, "UCT breadth health score and exposure rating")["data_reads_inside"]}
+    assert {"UCTHS", "UCTEXP"} <= here
+    weekly = dc.data_turn_notes({"tf": "W"}, "UCT breadth health score")
+    assert "UCTHS" not in {r["ticker"] for r in weekly.get("data_reads_inside") or []}
+
+
+def test_a_turn_is_handed_only_the_reads_its_words_point_at_within_a_bound():
+    import json
+    plain = dc.data_turn_notes({"tf": "D"}, "plot the 21 EMA")
+    assert "data_reads_inside" not in plain and "family" in plain["data_families"]
+    cot = dc.data_turn_notes({"tf": "D"}, "COT commercials net position for ES")
+    tickers = [r["ticker"] for r in cot["data_reads_inside"]]
+    assert tickers[0] == "COT:ES:COMM" and len(tickers) <= dc.DATA_READS_PER_TURN
+    assert len(json.dumps(cot)) < 12000                     # was ~40,000 for every daily turn
+    pe = [r["ticker"] for r in dc.data_turn_notes({"tf": "D"}, "P/E ratio")["data_reads_inside"]]
+    assert "EV-FED-T0" in pe                                 # the synonym: P/E reads earnings per share
+    rev = [r["ticker"] for r in dc.data_turn_notes({"tf": "D"}, "revenue growth versus a year ago")["data_reads_inside"]]
+    assert rev[0].startswith("EV-FRV")                       # the rare word outranks the common one ("year")
 
 
 def test_a_data_read_is_refused_where_it_is_computed_never_at_authoring():
