@@ -658,11 +658,21 @@ def g_reopen(a: dict) -> dict:
     # (2026-11-29, zero shifts) by AREA (interactions.mjs openProbe): a chart widget or any board widget / grid cell moving
     # after the first chart paint is CHART_SHIFT; the workspace's own toolbar moving at ANY time is TOOLBAR_SHIFT (it paints
     # before the charts: a jump there is seen). A record without `area` (an older probe) is read by its `chart` flag.
+    # (review of #3310) an entry's SET of areas (`areas`: every source's), never only its leading one: a toolbar source in an
+    # entry led by a chart source is a toolbar shift too. An older record: its `area`, or its `chart` flag.
+    def _areas(sh):
+        got = sh.get('areas')
+        if isinstance(got, list) and got:
+            return set(got)
+        return {sh.get('area') or ('chart' if sh.get('chart') else 'page')}
+
     def _area(sh):
-        return sh.get('area') or ('chart' if sh.get('chart') else 'page')
-    if any(_area(sh) in ('chart', 'board') and (first is None or sh.get('t', 0) >= first) for sh in shifts):
+        a = _areas(sh)
+        return next((k for k in ('chart', 'board', 'toolbar') if k in a), 'page')
+    if any(_areas(sh) & {'chart', 'board'} and (first is None or sh.get('t', 0) >= first) for sh in shifts):
         flags.add('CHART_SHIFT')
-    if any(_area(sh) == 'toolbar' for sh in shifts):
+    # the toolbar at ANY time, before the first chart paint included (it paints first: its jump is seen)
+    if any('toolbar' in _areas(sh) for sh in shifts):
         flags.add('TOOLBAR_SHIFT')
     # a document asked to be watched (--reopen-watch) but watched less, or never painted, cannot pass on its shifts
     want = a.get('watchMs')
@@ -1048,6 +1058,11 @@ def self_check() -> None:
     assert 'CHART_SHIFT' in g_reopen({**ro, 'shifts': [{'t': 260, 'v': 0.01, 'chart': False, 'area': 'board'}]})['flags']
     assert 'CHART_SHIFT' not in g_reopen({**ro, 'shifts': [{'t': 150, 'v': 0.01, 'area': 'board'}]})['flags']
     assert 'TOOLBAR_SHIFT' in g_reopen({**ro, 'shifts': [{'t': 100, 'v': 0.003, 'area': 'toolbar'}]})['flags']
+    # (review of #3310) the SET: a toolbar source in an entry led by a chart source, and before the first paint (t 100 < 200)
+    mixed = g_reopen({**ro, 'shifts': [{'t': 100, 'v': 0.01, 'area': 'chart', 'areas': ['chart', 'toolbar']}]})
+    assert 'TOOLBAR_SHIFT' in mixed['flags'] and 'CHART_SHIFT' not in mixed['flags'], mixed   # chart before the paint: not seen
+    assert 'CHART_SHIFT' in g_reopen({**ro, 'shifts': [{'t': 300, 'v': 0.01, 'area': 'toolbar', 'areas': ['page', 'board']}]})['flags']
+    assert not g_reopen({**ro, 'shifts': [{'t': 300, 'v': 0.01, 'area': 'page', 'areas': ['page']}]})['flags']
     assert not g_reopen({**ro, 'shifts': [{'t': 400, 'v': 0.01, 'area': 'page'}]})['flags']
     assert g_reopen({**ro, 'shifts': [{'t': 400, 'v': 0.01, 'area': 'page'}]})['shiftAreas'] == {'chart': 0, 'board': 0, 'toolbar': 0, 'page': 1}
     # a document asked to be watched 30 s and watched less (or never painted) cannot pass
