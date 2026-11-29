@@ -38,8 +38,9 @@ A `web` release is 40 to 75 seconds with nothing listening. With a budget set, a
 with no body whose CONNECTION to `web` failed (so nothing was sent) is tried again every
 half second or so until `web` answers or the budget runs out, and the member gets one late
 answer in place of an error. What makes that safe, each pinned in `tests/test_front_app.py`:
-  * only GET and HEAD without a body, and only after a connect failure: a write, or a request
-    `web` may have started on, is never sent twice;
+  * reads (GET and HEAD without a body) and, since 2026-11-29, WRITES of known length up to
+    `REPLAY_BODY_MAX` (buffered first), and only after a connect failure: nothing was sent, so a
+    replay cannot run anything twice; a request `web` may have started on is never sent twice;
   * never the paths in `HOLD_EXEMPT_PREFIXES`: streams, live prices and bars fail fast as
     before (a late price is worse than a missing one), and so does `/api/health`, which the
     banner and the monitors poll;
@@ -114,6 +115,31 @@ def hold_max() -> int:
         return max(int((os.environ.get(HOLD_MAX_ENV) or str(HOLD_MAX_DEFAULT)).strip()), 0)
     except ValueError:
         return HOLD_MAX_DEFAULT
+
+
+#: WRITES (2026-11-29): a write whose connection to `web` NEVER OPENED (nothing was sent) is replayed within the same
+#: hold budget. Its body is buffered first so it can be sent again: only with a known length up to this size; a
+#: chunked or bigger body is sent once, as before. Measured: 1-3 member writes per web deploy failed fast here
+#: (POST /api/j2 saves, DELETE /api/watchlists, POST /api/auth sign-in) while reads were held.
+REPLAY_BODY_MAX = 1 << 20
+WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
+
+
+def may_replay_write(method: str, path: str, length) -> bool:
+    """A write of known length <= REPLAY_BODY_MAX outside the exempt paths. As for reads, the CALLER holds it only
+    after a connect failure, i.e. when nothing reached `web`: a write `web` may have started on is never sent twice."""
+    return (method in WRITE_METHODS and length is not None and 0 <= length <= REPLAY_BODY_MAX
+            and not any(path == p or path.startswith(p) for p in HOLD_EXEMPT_PREFIXES))
+
+
+def _known_length(headers):
+    if headers.get("transfer-encoding") is not None:
+        return None
+    raw = (headers.get("content-length") or "0").strip()
+    try:
+        return int(raw) if raw else 0
+    except ValueError:
+        return None
 
 
 def may_hold(method: str, path: str, has_body: bool) -> bool:
@@ -357,19 +383,29 @@ def create_app(dist: str | None = None, upstream: str | None = None,
         started = time.perf_counter()
         app_state = request.app.state
         hold_until: float | None = None   # set once this request has been admitted to the held set
+        # A write that may be replayed is BUFFERED (bounded), so a second attempt sends the same bytes; it is only
+        # ever replayed after a connect failure, when the first attempt sent nothing.
+        replay_body: bytes | None = None
+        if hold_seconds() > 0 and may_replay_write(request.method, scope["path"], _known_length(request.headers)):
+            replay_body = await request.body()
+            if len(replay_body) > REPLAY_BODY_MAX:
+                replay_body = None                     # cannot happen with a truthful length; never replay then
+                return Response("request too large to forward", status_code=413, media_type="text/plain")
         try:
             while True:
                 try:
                     upstream = await client.send(
                         client.build_request(request.method, target, headers=headers,
-                                             content=request.stream() if has_body else None),
+                                             content=(replay_body if replay_body is not None
+                                                      else (request.stream() if has_body else None))),
                         stream=True,
                     )
                     break
                 except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
                     # Nothing reached `web`. A read may wait for it; everything else fails now.
                     now = time.perf_counter()
-                    if hold_until is None and may_hold(request.method, scope["path"], has_body):
+                    if hold_until is None and (replay_body is not None
+                                               or may_hold(request.method, scope["path"], has_body)):
                         budget = hold_seconds()
                         if budget > 0 and app_state.held < hold_max():
                             app_state.held += 1
@@ -380,7 +416,10 @@ def create_app(dist: str | None = None, upstream: str | None = None,
                     logger.warning("[front] %s %s -> unreachable (%s) after %.0f ms%s", request.method,
                                    path_class(scope["path"]), type(exc).__name__, (now - started) * 1000,
                                    " (held)" if hold_until is not None else "")
-                    gave_up = {"X-UCT-Front": "upstream-unreachable", "Cache-Control": "no-store"}
+                    # X-Front-Gap: this 502 is the FRONT DOOR's (web not reachable, nothing sent), not the app's: the SPA's
+                    # ride-through and the "Updating" banner key on it; Retry-After tells a client when to ask again.
+                    gave_up = {"X-UCT-Front": "upstream-unreachable", "Cache-Control": "no-store", "X-Front-Gap": "1",
+                               "Retry-After": "2"}
                     if hold_until is not None:
                         gave_up["X-UCT-Front-Held"] = "%.0f" % ((now - started) * 1000)
                     return Response("upstream unreachable", status_code=502, media_type="text/plain", headers=gave_up)
