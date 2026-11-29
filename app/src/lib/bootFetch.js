@@ -32,8 +32,20 @@ let bootUser                // undefined: boot /me not read yet; null: signed ou
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
 
+// ⭐ (2026-11-29, the cold first open of /charts) A MEMBER-ONLY PAGE ASKS PREFERENCES WITH THE PAGE, MARK OR NO MARK. Without
+// the signed-in mark (a first visit in this browser, cleared storage, or a sign-in that never ran AuthContext's /me) the
+// board's preferences were asked only after /me answered: rig boot trace 46272451580, /me 196 -> 1302, preferences
+// 1340 -> 2222, the chart's bars asked at 2537. Nobody signed out has a board on /charts, so asking costs a signed-out
+// visit one 401, and the answer is still handed out only to the member the boot /me names (takeBootFor). The maintenance
+// check keeps the mark rule (AuthGuard asks it itself, beside /me).
+export const MEMBER_BOOT_PATH_RE = /^\/charts\/?$/i
+
+function pathNow() {
+  try { return typeof location !== 'undefined' ? location.pathname : '' } catch { return '' }
+}
+
 /** main.jsx calls this once, before the app renders. */
-export function startBootFetches({ fetchImpl = (typeof fetch === 'function' ? fetch : null), storage = safeStorage() } = {}) {
+export function startBootFetches({ fetchImpl = (typeof fetch === 'function' ? fetch : null), storage = safeStorage(), path = pathNow() } = {}) {
   if (!fetchImpl || entries.size) return
   // A failure is recorded AS a failure ({ failed }), never as an empty answer (TERM-033's idiom). take()
   // turns it into "no boot answer", and the caller then makes its own request, which reports its own error.
@@ -45,10 +57,8 @@ export function startBootFetches({ fetchImpl = (typeof fetch === 'function' ? fe
   start(ME_URL)
   let signedInLastTime = false
   try { signedInLastTime = storage?.getItem(SIGNED_IN_HINT) === '1' } catch { /* storage blocked */ }
-  if (signedInLastTime) {
-    start(PREFS_URL)
-    start(MAINTENANCE_URL, { signal: maintenanceSignal() })
-  }
+  if (signedInLastTime || MEMBER_BOOT_PATH_RE.test(path || '')) start(PREFS_URL)
+  if (signedInLastTime) start(MAINTENANCE_URL, { signal: maintenanceSignal() })
 }
 
 function maintenanceSignal() {
