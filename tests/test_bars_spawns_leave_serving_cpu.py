@@ -25,7 +25,9 @@ def test_the_census_covers_the_lazy_spawners_the_review_named():
               "api/services/yf_util.py", "api/routers/bars.py", "api/bars_api_main.py",
               # outside the bars globs, reached by bars-api (review of #3126): only the import graph finds them
               "api/services/intraday_split_heal.py", "api/services/bar_contract.py", "api/services/massive.py",
-              "api/services/raw_price_view.py"):
+              "api/services/raw_price_view.py",
+              # only the RUNTIME import graph (bars-api's own sys.modules) reaches these two
+              "api/services/snapshot_hl.py", "api/services/session_guard.py"):
         assert m in sc, m
     assert "api/main.py" not in sc, "web's app module is excluded on purpose (see EXCLUDE)"
     import ast
