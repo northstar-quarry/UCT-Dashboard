@@ -17698,6 +17698,26 @@
     "MGTX",
     "UNTY"
    ]
+  },
+  {
+   "id": "cloud/46272451580-1/ACT-open-m1",
+   "at": "2026-11-29T14:22:40+00:00",
+   "source": "cloud",
+   "tickers": [
+    "LOCL",
+    "ARL",
+    "AIFU",
+    "ICCM",
+    "AMST",
+    "RXST",
+    "CNTX",
+    "TRNR",
+    "HBANZ",
+    "INO",
+    "BPRE",
+    "CHPG",
+    "LONA"
+   ]
   }
  ]
 }
