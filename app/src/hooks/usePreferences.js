@@ -648,7 +648,7 @@ function useKeyedPrefsData(keys, enabled) {
   const subscribe = useCallback((cb) => {
     if (sig == null) return () => {}
     const [, , subscribeCache] = createCacheHelper(cache, PREFS_URL)
-    return subscribeCache(PREFS_URL, () => cb())
+    void subscribeCache; return () => {}
   }, [cache, sig])
   const getSnapshot = () => {
     if (sig == null || !enabled) return undefined
