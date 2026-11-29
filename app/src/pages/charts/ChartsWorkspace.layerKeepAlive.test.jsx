@@ -1086,12 +1086,18 @@ test('KD4 a kept show whose tab carries different widget settings writes them in
   } finally { MAIN.layout = original; lib.adopt(null) }
 })
 
-test('KD5 a fresh mount still writes in the click (its new widgets read the preferences as they mount)', async () => {
+test('KD5 a fresh mount still writes in the click, though every widget setting it writes is unchanged', async () => {
   holdFrames()
   mount()
   await settle()
+  // a round trip first: the page's preferences then hold the very settings every tab writes (the defaults)
+  await go('Two Charts')
+  await go('Main Trading')
+  await PAINT()
+  await settle()
   setPref.mockClear()
-  await act(async () => { dockButton('Two Charts').click() })
+  await act(async () => { dockButton('Intraday Pair').click() })
+  expect(hosts.created['chart-5a'], 'NON-VACUITY: a fresh mount').toBe(1)
   expect(prefKeys(), 'a fresh mount deferred its writes').toContain('charts_workspace_layout')
 })
 
