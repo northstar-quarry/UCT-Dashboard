@@ -59,8 +59,10 @@ on:
   # are gone with the hold. Rails: tests/test_no_deploy_freeze.py.
   #
   # ⭐ NO SCHEDULE HERE. The one thing that can still leave a SHA PENDING is a gating poll that timed out (checks still
-  # running). The HOURLY backup lives in .github/workflows/promote-resume-hourly.yml: it reads the pending record and,
-  # only when a SHA is pending AND no promotion run is active or queued, dispatches this workflow with resume=yes. A
+  # running). The BACKUP (every 15 min) lives in .github/workflows/promote-resume-hourly.yml: only when no promotion run
+  # is active or queued, it dispatches this workflow with resume=yes for a pending SHA, or, with nothing pending and
+  # production behind master, with sha=<the newest master SHA whose gating checks all passed> (the 2026-11-29 catch-up:
+  # eight green gates, no workflow_run promotion created; tools/promote_catchup.py). A
   # cron HERE would join the one `promote-production` concurrency group every hour, and a newly queued run CANCELS
   # any run already PENDING in the group (GitHub keeps one pending run per group): it could drop a gated SHA's
   # workflow_run promotion queued behind an in-progress one.
@@ -78,6 +80,9 @@ on:
       - tests/test_promote_decision.py
       - tests/test_no_deploy_freeze.py
       - .github/workflows/promote-resume-hourly.yml
+      - tools/promote_catchup.py
+      - tests/test_promote_catchup.py
+      - .github/workflows/master-deploy-gate.yml
 
 # ⛔ ONE QUEUE, AND `cancel-in-progress: false` IS THE WHOLE MECHANISM.
 #
@@ -679,7 +684,7 @@ jobs:
       - name: Decision tests, the no-hold rails (and the CI cost rails)
         run: |
           python -m pip install --quiet pyyaml pytest
-          python -m pytest tests/test_promote_decision.py tests/test_no_deploy_freeze.py tests/test_ci_cost_rails.py -q -p no:cacheprovider
+          python -m pytest tests/test_promote_decision.py tests/test_no_deploy_freeze.py tests/test_promote_catchup.py tests/test_ci_cost_rails.py -q -p no:cacheprovider
       # ⛔⛔ NO TIME HOLD (owner ruling 2026-11-27): every clock the old freeze held must PROMOTE the gated candidate at
       # once (tools/promote_dryrun.py's default expectation), never HOLD and never wait.
       - name: Dry run at Tue 09:31 ET (old opening rush) - promotes, no wait

@@ -193,9 +193,15 @@ export function accountingBlock(row, text = undefined) {
   }
   const lines = []
   for (const s of top.steps) {
-    lines.push(lineOf(s, row))
+    const ks = parts.get(s.id) || []
+    const undone = ks.filter(k => !isDone(k))
+    // (2a) a step whose outcome is only its parts' (no evidence of its own: PR1 finalize gives it its worst child's, kinds
+    // []) is said BY those parts — once, never once for the step and again for the part
+    const own = row.steps.find(x => x.id === s.id)
+    const inherited = !!undone.length && !(own?.outcome?.kinds || []).length
+    if (!inherited) lines.push(lineOf(s, row))
     // a part of this step that did not finish done is said on its own line, right under it (never folded away)
-    for (const k of parts.get(s.id) || []) if (!isDone(k)) lines.push({ ...lineOf(k, row), part: true })
+    for (const k of undone) lines.push({ ...lineOf(k, row), part: true })
   }
   return { row: row.id, lines, remainder, final: finalOf(top), counts: countsOf(top) }
 }

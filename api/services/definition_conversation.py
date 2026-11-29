@@ -454,6 +454,8 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:daily-read-on-days": (
         "the assistant read the last finished day on a chart whose bars already are days, where the value itself "
         "is that reading, so nothing was offered to apply"),
+    "envelope:input-unwired": (
+        "the assistant added a setting that no part of the formula reads, so nothing was offered to apply"),
     "envelope:data-read-placement": (
         "the assistant read UCT data that is not served on this chart's timeframe, so nothing was offered to apply"),
     "envelope:data-field": (
@@ -991,6 +993,12 @@ CONVERSE_SYSTEM_PROMPT = (
     "solid/dashed/dotted/largeDashed, breaks true where a line has no value on some bars by "
     "design -- a level kept N bars after an event -- so it is not joined across them), "
     "set_marker / remove_marker, set_paint / "
+    # ⭐⭐ (2026-11-29, hidden set H05 / H26) an adjustable LENGTH is the formula's own number, never a declared setting
+    "(an adjustable length, window or period is NEVER a set_input: every number written in the formula is already a setting the "
+    "member can change, so write the length as a number and say in `reply` that it is adjustable in the settings; a set_input is "
+    "only for a threshold or a multiple the formula then reads by name, and one no formula reads is refused) "
+    # ⭐⭐ (2026-11-29, hidden set H38) a marker can show a NUMBER on its bar
+    "(set_marker `textFrom` names another output whose value is written on each marked bar, compactly: a volume label over the day it happened is a yes/no output with set_marker textFrom: \"vol\" and an output vol = volume hidden with set_style hidden; never move such a number into a table instead) "
     "remove_paint (markers, paints and alerts need a yes/no output, type \"condition\"), "
     "set_levels (horizontal lines at fixed values; [] removes them), set_fill / "
     "remove_fill (shade between two NUMBER outputs), "
@@ -1272,6 +1280,11 @@ CONVERSE_SYSTEM_PROMPT = (
     "accumulation and distribution days, and \"up on volume\" count. A close above its own OPEN "
     "is an up BAR (a green candle): use that only when the member says candle, an up or down "
     "bar, or \"above its open\". A colour alone (\"green shading\") says nothing about which.\n"
+    # ⭐⭐ (2026-11-29, hidden set H30) a market count says WHICH market it counted
+    "  A COUNT TRADERS TAKE FROM THE MARKET (distribution days, follow-through days, accumulation days, a market "
+    "health or breadth-style count) is computed on the CHART'S OWN SYMBOL unless the member names an index or ETF "
+    "(then it reads that symbol: sym(SPY, close)). Either way say in `assumptions` which symbol it counts on "
+    "(\"counted on the charted symbol; put it on SPY or QQQ for the market's count\"), never leave it unsaid.\n"
     + LOOK_BACK_RULE +
     "  FOR THE FIRST TIME IN N BARS (or days: \"the first new high in 30 days\", \"hasn't done it in "
     "N bars\") is the condition now AND not once on the N bars before: "
@@ -1285,7 +1298,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "\"Volume above average\" with no length named is volume above its 50-bar simple average, UCT's usual: say so in `assumptions`. "
     "MARK EVERY BAR the condition is true on. Add \"only the first in N bars\" ONLY when the member says first, new signal, once, or not on every bar; a request for \"new 52 week highs\" marks every bar that makes one. "
     "A DIVERGENCE between price and an oscillator is read from swing to swing (pivot lows or pivot highs of each). A formula here cannot hold that: say so (unsupported). Never substitute \"price at an N-bar low while the oscillator is above its own\". "
-    "TIGHT CLOSES (\"three tight closes within 1 percent\"): UCT's own reader (three weeks tight) measures each close against the close BEFORE it. N tight closes within X% is every one of the last N closes within X% of the close before it (N - 1 comparisons), and nothing else. With no percent named use 1.5%, the Screener's own tolerance, and say so. "
+    "TIGHT CLOSES: THE MEMBER'S OWN WORDS DECIDE WHICH TEST. \"Within X% OF EACH OTHER\" (or \"of one another\", \"in a X% range\", \"spread\", \"all within X%\") is a SPREAD: the highest of the last N closes less the lowest, divided by the lowest, at most X% (highest(close, N) / lowest(close, N) - 1 <= X / 100). \"Each within X% of the close BEFORE it\" (or \"of the prior close\") is the step test: every one of the last N closes within X% of the close before it (N - 1 comparisons). Only the BARE term (\"three tight closes\", \"tight weekly closes\" with no comparison named) takes UCT's own reader (three weeks tight), which is the step test; say in `assumptions` which test you used. With no percent named use 1.5%, the Screener's own tolerance, and say so. "
     "kcUpper / kcLower are the EMA plus and minus the multiple times the EMA OF TRUE RANGE over the same length (Pine's ta.kc). Describe them as that, not as \"ATR\": Wilder's ATR is a different number. "
     "A correlation between two symbols is of their closes over N bars, as TradingView's Correlation Coefficient is; say so. "
     "A TRAILING STOP measured from \"the highest close\" (or the highest high) with no window and no start date: ASK \"the highest close over how many bars, or since what date?\". Never pick a window silently.\n"
@@ -1956,6 +1969,46 @@ def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
                 f"{where}: sym {node['value']} ({entry['words']}) is served on a "
                 f"{', '.join(words[c] for c in entry['charts'])} chart, and this chart is "
                 f"{said if said else 'not said'}. Build it for a chart it is served on, or without that read.")
+
+
+def check_unwired_inputs(envelope: Mapping[str, Any], view: Any) -> None:
+    """⭐⭐ (2026-11-29, hidden set H05 / H26) A SETTING THE REPLY ADDS MUST BE READ BY A FORMULA. A length is never one (a
+    window must be a literal, and every literal is already a member setting): a setting beside a formula that keeps the
+    number fixed changes nothing when the member moves it. Refused here so the model gets its repair; the browser gate
+    (``applyPatch.js``, ``input:unwired``) holds the same rule."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    ops = envelope.get("ops") if isinstance(envelope.get("ops"), list) else []
+    added: List[str] = []
+    for op in ops:
+        if not isinstance(op, Mapping):
+            continue
+        if op.get("op") == "create":
+            added += [i.get("key") for i in op.get("inputs") or [] if isinstance(i, Mapping) and isinstance(i.get("key"), str)]
+        elif op.get("op") == "set_input" and isinstance(op.get("input"), Mapping) and isinstance(op["input"].get("key"), str):
+            added.append(op["input"]["key"])
+    if not added:
+        return
+    existing = set()
+    trees = [t for _w, t in _trees_of(envelope)]
+    definition = view.get("definition") if isinstance(view, Mapping) else None
+    if isinstance(definition, Mapping):
+        existing = {i.get("key") for i in definition.get("inputs") or [] if isinstance(i, Mapping)}
+        compute = definition.get("compute") or {}
+        if isinstance(compute.get("ast"), Mapping):
+            trees.append(compute["ast"])
+        for t in (compute.get("trees") or {}).values() if isinstance(compute.get("trees"), Mapping) else []:
+            trees.append(t)
+    read = {n.get("name") for t in trees for n in _walk(t) if isinstance(n, Mapping) and n.get("type") == "series"}
+    unwired = [k for k in added if k not in existing and k not in read]
+    if unwired:
+        k = unwired[0]
+        raise _Refused(
+            "envelope:input-unwired",
+            f"the setting {k} is declared but no formula reads it, so moving it would change nothing. A LENGTH or a window "
+            "is never a declared setting: every number written in the formula is already a setting the member can change, "
+            f"so drop {k} and keep the number in the formula. Declare a setting only for a threshold or a multiple the "
+            "formula then reads by name.")
 
 
 def intraday_turn_notes(chart: Any) -> Dict[str, Any]:
@@ -6986,6 +7039,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_daily_reads(envelope, message, chart)        # a daily read is for a chart below a day (U-DAILY)
             check_intraday_reads(envelope, chart)              # a read of minutes is for a chart below them (E101)
             check_data_reads(envelope, chart)                  # a data read is for a chart it is served on (E106)
+            check_unwired_inputs(envelope, view)               # a setting it adds is read by a formula (hidden set)
             check_output_renames(envelope, message, view, turns)
             check_named(envelope, view, named)                 # a named indicator is its checked formula, or nothing
             check_withheld(envelope, withheld, understood_turn.get("member_names"))   # an unchecked name is never written

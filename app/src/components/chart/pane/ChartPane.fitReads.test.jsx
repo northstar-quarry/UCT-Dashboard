@@ -102,8 +102,16 @@ for (const [label, slots] of [['the one-row ladder (/charts integrated header)',
     // a host re-render with new callback identities only: the header shows exactly the same
     const same = readsOn(() => { view.rerender(<ChartPane sym="NVDA" tf="D" onSymbolChange={() => {}} onTfChange={() => {}} slots={slots} />) })
     expect(same, 'layout reads on a render that changed nothing in the header').toBe(0)
-    // CONTROL: a symbol switch changes the row's text, so the fit is measured again
-    const switched = readsOn(() => { view.rerender(<ChartPane sym="AMD" tf="D" onSymbolChange={noop} onTfChange={noop} slots={slots} />) })
-    expect(switched, 'a new symbol re-measures').toBeGreaterThan(0)
+    // CONTROL: a symbol switch changes the row's text, so the fit is measured again (the one-row ladder reads a SWITCH in
+    // the next frame, before its paint: useRowLadder deferMeasure, #3175; the frame callbacks are run here)
+    const frames = []
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { frames.push(cb); return frames.length })
+    try {
+      const switched = readsOn(() => {
+        view.rerender(<ChartPane sym="AMD" tf="D" onSymbolChange={noop} onTfChange={noop} slots={slots} />)
+        frames.splice(0).forEach((cb) => cb(0))
+      })
+      expect(switched, 'a new symbol re-measures').toBeGreaterThan(0)
+    } finally { raf.mockRestore() }
   })
 }

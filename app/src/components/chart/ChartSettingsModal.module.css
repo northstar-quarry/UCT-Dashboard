@@ -3881,7 +3881,11 @@
 /* Sidebar-foot buttons' icons turn gold on hover too (owner 11-15), like the sections above them. */
 .side .sideFoot .tplBtn:hover svg, .side .sideFoot .resetBtn:not(.resetBtnConfirm):hover svg,
 .side .sideFoot .tplBtn:focus-visible svg { color: var(--ut-gold) !important; }
-.side .sideFoot .tplBtn:hover svg *, .side .sideFoot .resetBtn:not(.resetBtnConfirm):hover svg * { stroke: currentColor !important; }
+/* ⛔ (2026-11-29) never `:hover svg *`: a universal `*` after :hover makes Blink restyle the WHOLE subtree of every element
+   whose :hover changes, app-wide (every chart's DOM on each flip). The shapes are named instead
+   (styles/stateUniversalDescendant.test.js). */
+.side .sideFoot .tplBtn:hover svg :is(path, line, polyline, polygon, circle, rect, ellipse, g, use),
+.side .sideFoot .resetBtn:not(.resetBtnConfirm):hover svg :is(path, line, polyline, polygon, circle, rect, ellipse, g, use) { stroke: currentColor !important; }
 
 /* ═══ Info row stats (owner 11-16, Release 1): the chosen list + the inline picker sub-page (HeaderStatPicker.jsx) ═══
    UCT Signature: rows 36px, a faint grip, the name edits in place, hover-revealed row actions; the picker is the

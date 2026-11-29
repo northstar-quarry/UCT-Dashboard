@@ -11,7 +11,7 @@ every stocks, test using different ones each time to make sure they are cold"), 
   (f) memory after 50 arrows over a fresh 51-ticker list
 45 passes, 475 tickers (37 + the 4 timeframe-change passes, lane C, + the 2 re-open passes, + the kept-board arrows pass, + the zoomed-out fast-repeat arrows pass). Every pass gets its OWN tickers from the shared ledger (ledger.py), recorded there BEFORE
 the sweep starts: no ticker is shared between two passes of a sweep, nor between two sweeps (or a sweep and a PC run)
-inside the REUSE WINDOW (REUSE_AFTER_DAYS, 14 by default, 2026-11-28): never-used tickers are handed out first, then
+inside the REUSE WINDOW (REUSE_AFTER_DAYS, 2 by default since 2026-11-29; 14 before): never-used tickers are handed out first, then
 names whose last run is older than the window. A reused name is cold on the CLIENT (every pass's browser profile is
 fresh) but maybe not on the server, so each pass names its reused tickers (--reused, the ledger run's `reused`) and
 grade.py grades them apart from the never-used ones.
@@ -36,6 +36,7 @@ Writes <out>/plan.json and <out>/matrix.json, and (in Actions) the step outputs 
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import os
 import random
@@ -115,7 +116,7 @@ ACT_PASSES = [
     ("search-D", ["--tf=D", "--pattern=search"], 13, 3, False),
     ("wlswitch-D", ["--tf=D", "--pattern=wlswitch"], 13, 6, False),
     ("layout-D", ["--tf=D", "--pattern=layout"], 13, 0, False),
-    ("resize-D", ["--tf=D", "--pattern=resize", "--act-n=5"], 13, 0, False),
+    ("resize-D", ["--tf=D", "--pattern=resize", "--act-n=5", "--act-fit=1"], 13, 0, False),
     ("bg-D5", ["--tf=D", "--tf2=5", "--pattern=bg", "--bg-ms=30000,180000"], 13, 0, True),
     ("open-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=open", "--open-reloads=2"], 13, 0, False),
     ("popup", ["--tf=D", "--pattern=popup", "--act-n=4"], 13, 0, False),
@@ -127,7 +128,10 @@ ACT_PASSES = [
 #: fresh, so the CLIENT side (IndexedDB, the HTTP cache, the bars pack) is cold again; the server-side stores (the
 #: origin's bars, the edge, R2) may still be warm, so a reused ticker is recorded per pass and graded apart (grade.py
 #: "TICKERS reused"), and never-used names are always handed out first. --reuse-after-days -1 = never reuse.
-REUSE_AFTER_DAYS = 14.0
+#: (the lead's policy call, 2026-11-29: 14 -> 2) the server and edge caches cool within hours, so a name last used two or
+#: more days ago is still a cold path; it stays graded apart as 'reused', and never-used names still go first while they last.
+#: Never add OTC or other venues to the pool to make more never-used names: members do not chart them. Railed in self_check.
+REUSE_AFTER_DAYS = 2.0
 
 
 #: (2026-11-28, the lead) which part of the pool a sweep draws from: "all" (never-used first, the default) or "cap" (the
@@ -247,9 +251,26 @@ def build(args, led: dict) -> tuple[dict, dict]:
         cp = getattr(args, "cpu_profile", "") or ""
         # (2026-11-28, the interactions lane) `trace:i,j`: a Chromium TRACE of those actions instead of a profile, on the
         # interaction passes only (interactions.mjs --act-trace: input + latencyInfo + scheduler; the action is untimed)
-        if cp.startswith("trace:"):
+        # `trace+inv:i,j` (2026-11-29): the same trace with Chromium's invalidation tracking (rig.mjs --trace-invalidation=1)
+        inv = cp.startswith("trace+inv:")
+        if inv:
+            cp = "trace:" + cp[len("trace+inv:"):]
+        if cp in ("boot", "boot+first"):
+            # (2026-11-29, the cold first open) `boot`: a Chromium trace of this profile's FIRST /charts document, from just
+            # before the navigation to the first chart's newest bar + 1.5 s (rig.mjs --boot-trace: every chunk and request,
+            # main-thread tasks, V8 samples), saved as <name>.boot.trace.json, and out.bootRes: every resource of that document
+            # every pass is a RETURNING member's browser by default (rig.mjs --signed-in-hint, default 1); `boot+first`: the
+            # same trace as a FIRST-EVER visit in this browser (no signed-in mark: preferences asked only after /me answers)
+            extra += ["--boot-trace=1", *(["--signed-in-hint=0"] if cp == "boot+first" else [])]
+        elif cp.startswith("trace:"):
             if p["name"].startswith("ACT-"):
                 extra += [f"--act-trace={cp[6:]}"]
+            else:
+                if inv:
+                    extra += ["--trace-invalidation=1"]
+                # (2026-11-29) a COV pass: rig.mjs --trace=i,j, a Chromium trace of those switches (devtools timeline:
+                # style, layout, paint, raster), saved beside the record as <name>.flip<i>.trace.json
+                extra += [f"--trace={cp[6:]}"]
         elif cp:
             extra += [f"--cpuprofile={cp}", f"--typed-profile={cp}"]
         if args.dry:
@@ -264,7 +285,7 @@ def build(args, led: dict) -> tuple[dict, dict]:
 
 # at most this many profiled switches per pass: each profile is 1-4 MB (100 us samples for 1.5 s)
 CPU_PROFILE_MAX = 6
-CPU_PROFILE_RE = re.compile(r"(trace:)?\d{1,2}(,\d{1,2}){0," + str(CPU_PROFILE_MAX - 1) + r"}")
+CPU_PROFILE_RE = re.compile(r"boot(\+first)?|(trace(\+inv)?:)?\d{1,2}(,\d{1,2}){0," + str(CPU_PROFILE_MAX - 1) + r"}")
 
 
 def self_check() -> None:
@@ -275,6 +296,27 @@ def self_check() -> None:
         assert not CPU_PROFILE_RE.fullmatch(bad), bad
     led0 = L.empty()
     led0["pool"]["tickers"] = [f"P{i:04d}" for i in range(1000)]
+    # (2026-11-29) trace:i,j reaches a COV pass as rig.mjs --trace=i,j (it reached the ACT- passes only)
+    class Tr:
+        sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days, cpu_profile = "tr", "^COV-zo-m1-arrows$", 0, "browser", 1, 1, False, None, "trace:3,4,5"
+    ptr, _ = build(Tr, json.loads(json.dumps(led0)))
+    assert "--trace=3,4,5" in ptr["passes"]["COV-zo-m1-arrows"]["args"], ptr["passes"]["COV-zo-m1-arrows"]["args"]
+    assert not any(a.startswith("--cpuprofile") for a in ptr["passes"]["COV-zo-m1-arrows"]["args"])
+    assert "--trace-invalidation=1" not in ptr["passes"]["COV-zo-m1-arrows"]["args"]
+    Tr.cpu_profile = "trace+inv:3,4,5"
+    pti, _ = build(Tr, json.loads(json.dumps(led0)))
+    assert {"--trace=3,4,5", "--trace-invalidation=1"} <= set(pti["passes"]["COV-zo-m1-arrows"]["args"]), pti["passes"]["COV-zo-m1-arrows"]["args"]
+    assert CPU_PROFILE_RE.fullmatch("trace+inv:3,4,5")
+    # (2026-11-29) `boot` traces the first document of every selected pass, and nothing else
+    Tr.cpu_profile = "boot"
+    pbt, _ = build(Tr, json.loads(json.dumps(led0)))
+    ba = pbt["passes"]["COV-zo-m1-arrows"]["args"]
+    assert "--boot-trace=1" in ba and not any(a.startswith(("--trace=", "--cpuprofile", "--act-trace")) for a in ba), ba
+    assert not any(a.startswith("--signed-in-hint") for a in ba), ba
+    Tr.cpu_profile = "boot+first"
+    pbh, _ = build(Tr, json.loads(json.dumps(led0)))
+    assert {"--boot-trace=1", "--signed-in-hint=0"} <= set(pbh["passes"]["COV-zo-m1-arrows"]["args"])
+    assert CPU_PROFILE_RE.fullmatch("boot+first") and not CPU_PROFILE_RE.fullmatch("boot+hint") and CPU_PROFILE_RE.fullmatch("boot") and not CPU_PROFILE_RE.fullmatch("boot:1") and not CPU_PROFILE_RE.fullmatch("boot,1")
 
     class C:
         sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days, cpu_profile = "cp", "^COV-def-dd-typed$", 0, "browser", 1, 8, False, None, "3,4,5"
@@ -429,6 +471,23 @@ def self_check() -> None:
     except SystemExit as e:
         assert "REFUSED" in str(e)
     A.reuse_after_days = None
+    # (2026-11-29) THE DEFAULT WINDOW IS 2 DAYS (the lead's policy call): the constant, the CLI default, and the behaviour.
+    # A name last used 3 days ago is handed out (tagged 'reused') after the never-used; one used 1 day ago never is.
+    assert REUSE_AFTER_DAYS == 2.0, f"REUSE_AFTER_DAYS is {REUSE_AFTER_DAYS}: the lead's ruling (2026-11-29) is 2 days"
+    assert build_parser().get_default("reuse_after_days") == REUSE_AFTER_DAYS, "--reuse-after-days does not default to REUSE_AFTER_DAYS"
+    ago = lambda d: (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=d)).isoformat(timespec="seconds")  # noqa: E731
+    ledd = L.empty()
+    ledd["pool"]["tickers"] = [f"D{i:04d}" for i in range(700)]
+    ledd["runs"] = [{"id": "pc/3d", "at": ago(3), "tickers": [f"D{i:04d}" for i in range(0, 300)]},
+                    {"id": "pc/1d", "at": ago(1), "tickers": [f"D{i:04d}" for i in range(300, 400)]}]
+    A.sweep_id, A.reuse_after_days = "r3", REUSE_AFTER_DAYS
+    pland, _ = build(A, json.loads(json.dumps(ledd)))
+    alld = [t for p in pland["passes"].values() for t in p["tickers"]["list"] + p["tickers"]["typed"] + p["tickers"].get("dateExtra", [])]
+    reusedd = {t for p in pland["passes"].values() for t in p["tickers"]["reused"]}
+    assert set(range(400, 700)) <= nums(alld), "the never-used names did not all go first"
+    assert reusedd and nums(reusedd) <= set(range(0, 300)) and reusedd == {t for t in alld if int(t[1:]) < 400}, "a 3-day-old name was not reused, or went untagged"
+    assert not nums(alld) & set(range(300, 400)), "a name used 1 day ago was handed out inside the 2-day window"
+    A.reuse_after_days = None
     # (2026-11-28) a sweep on another account: its lanes sign in from that slot on, the same lanes otherwise
     lb = lanes([{"name": f"p{i}", "kind": "arrows"} for i in range(5)], "browser", 2, 2, 3)
     assert sorted({ln["slot"] for ln in lb}) == [3, 4] and len(lb) == 4, lb
@@ -455,7 +514,7 @@ def self_check() -> None:
     print("plan self-check: ok (45 passes, 475 tickers + 88 dated spares, no ticker shared, exhaustion refused, never-used first, reuse only past the window, at most 2 browsers per account)")
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sweep-id")
     ap.add_argument("--out")
@@ -474,6 +533,11 @@ def main() -> int:
     ap.add_argument("--pool", default="all", choices=list(POOLS), help="all = never-used first (default); cap = the cap universe only")
     ap.add_argument("--cpu-profile", default="", help="switch indices to CPU-profile in every selected pass (e.g. 3,4,5); trace:i,j = a Chromium trace of those ACT actions instead; empty = none")
     ap.add_argument("--self-check", action="store_true")
+    return ap
+
+
+def main() -> int:
+    ap = build_parser()
     a = ap.parse_args()
     if a.cpu_profile and not CPU_PROFILE_RE.fullmatch(a.cpu_profile):
         ap.error(f"--cpu-profile takes switch indices like 3,4,5 or trace:0,1 (at most {CPU_PROFILE_MAX}), not {a.cpu_profile!r}")

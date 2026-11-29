@@ -1,0 +1,384 @@
+{
+ "about": "PHRASE-READER FREEZE (owner 2026-11-28). Every number under `metrics` is a CEILING that phraseFreeze.test.js holds: above it FAILS, below it passes with a reminder to ratchet down. Rule, exceptions and ratchet: docs/agent/PHRASE_FREEZE.md.",
+ "baselineFrom": {
+  "masterSha": "a7a7160cfa630f6843a5c67d40bb0f418bf02707",
+  "date": "2026-11-29",
+  "how": "RE-INIT (AUDIT 11-29: a grown bucket is re-initialised and re-signed, never a ceiling bump): metrics emptied by hand, then PHRASE_FREEZE_INIT=1 node src/agent/qa/phraseFreezeRatchet.mjs at the merge of this master into agent/pl/phrase-freeze-rail (tree = master + the rail files). Previous ceilings: master be470cf25687e50c12eb11268da7b03420582f3c (2026-11-28); growth package: compound.js +3 literals (#3209), routing.js +6 literals (#3157) — no new phrase reader."
+ },
+ "rule": "No new phrase-specific routing or reader rules. New understanding goes through the model path. A narrowly justified SAFETY fix may add reader code only with an `exceptions` entry approved by AUDIT or the owner.",
+ "ratchet": "(app/) node src/agent/qa/phraseFreezeRatchet.mjs — lowers ceilings to what is measured, never raises one; refused under CI.",
+ "exceptionFormat": "{ \"file\": \"app/src/agent/<tracked file>\", \"metric\": \"lines|literals|alternatives|fast|fastWhole|groups|words|wordAlternatives|terms\", \"delta\": <exact allowed increase>, \"reason\": \"<the safety defect, and why the model path cannot carry it>\", \"approvedBy\": \"AUDIT\" | \"owner\", \"pr\": <PR number> } (optional: date, note)",
+ "buckets": [
+  {
+   "id": "phrases",
+   "title": "Capability phrase readers (any *Phrases* file, present or future)",
+   "include": [
+    "app/src/agent/**/*Phrases*.js",
+    "app/src/agent/**/*Phrases*.jsx",
+    "app/src/agent/**/*Phrases*.mjs"
+   ]
+  },
+  {
+   "id": "deixis",
+   "title": "Pointer / position / click readers",
+   "include": [
+    "app/src/agent/deixis.js",
+    "app/src/agent/spatialCheck.js",
+    "app/src/agent/clickRef.js"
+   ]
+  },
+  {
+   "id": "instantPath",
+   "title": "Instant-path readers",
+   "include": [
+    "app/src/agent/fastPath.js",
+    "app/src/agent/multiChart.js",
+    "app/src/agent/capabilities/multiChart.js",
+    "app/src/agent/sideBySideWords.js"
+   ]
+  },
+  {
+   "id": "wordModules",
+   "title": "Small word modules",
+   "include": [
+    "app/src/agent/copyIntent.js",
+    "app/src/agent/whichWidget.js",
+    "app/src/agent/compound.js",
+    "app/src/agent/references.js",
+    "app/src/agent/notDone.js",
+    "app/src/agent/dateWords.js"
+   ]
+  },
+  {
+   "id": "followups",
+   "title": "NLM-1 follow-up readers",
+   "include": [
+    "app/src/agent/nlm1/followups.js",
+    "app/src/agent/nlm1/followupOps.js"
+   ]
+  },
+  {
+   "id": "routing",
+   "title": "v1 routing words and groups (source; the live GROUPS counts are metrics on the same file)",
+   "include": [
+    "app/src/agent/routing.js"
+   ]
+  },
+  {
+   "id": "safetyRails",
+   "title": "Deterministic safety rails that also read words (outside the evidence pack's reader total; growth is the AUDIT-exception path the owner allowed for safety fixes)",
+   "include": [
+    "app/src/agent/chartRail.js",
+    "app/src/agent/stateRail.js"
+   ]
+  }
+ ],
+ "claims": {
+  "title": "Instant-path claims in capability files (`fast:` / `fast(` entries, `fastWhole: true`)",
+  "include": [
+   "app/src/agent/capabilities/**/*.js"
+  ]
+ },
+ "routingMetrics": {
+  "app/src/agent/routing.js": "groups = GROUPS.length; words = every words / vocab regex across GROUPS; wordAlternatives = `|` in those regexes' sources",
+  "app/src/agent/nlm1/vocabulary.json": "terms = routing v2 vocabulary terms + entities"
+ },
+ "metrics": {
+  "app/src/agent/capabilities/about.js": {
+   "fast": 1,
+   "fastWhole": 1
+  },
+  "app/src/agent/capabilities/alert.js": {
+   "fast": 3,
+   "fastWhole": 3
+  },
+  "app/src/agent/capabilities/alertPhrases.js": {
+   "lines": 429,
+   "literals": 311,
+   "alternatives": 653,
+   "fast": 0,
+   "fastWhole": 0
+  },
+  "app/src/agent/capabilities/app.js": {
+   "fast": 1,
+   "fastWhole": 1
+  },
+  "app/src/agent/capabilities/board.js": {
+   "fast": 5,
+   "fastWhole": 5
+  },
+  "app/src/agent/capabilities/breadth.js": {
+   "fast": 1,
+   "fastWhole": 1
+  },
+  "app/src/agent/capabilities/breadthHistory.js": {
+   "fast": 1,
+   "fastWhole": 1
+  },
+  "app/src/agent/capabilities/breadthPage.js": {
+   "fast": 1,
+   "fastWhole": 1
+  },
+  "app/src/agent/capabilities/calendar.js": {
+   "fast": 2,
+   "fastWhole": 2
+  },
+  "app/src/agent/capabilities/chart.js": {
+   "fast": 11,
+   "fastWhole": 2
+  },
+  "app/src/agent/capabilities/chartDescribe.js": {
+   "fast": 1,
+   "fastWhole": 0
+  },
+  "app/src/agent/capabilities/chartReplay.js": {
+   "fast": 1,
+   "fastWhole": 1
+  },
+  "app/src/agent/capabilities/chartSetup.js": {
+   "fast": 3,
+   "fastWhole": 1
+  },
+  "app/src/agent/capabilities/coach.js": {
+   "fast": 3,
+   "fastWhole": 3
+  },
+  "app/src/agent/capabilities/compareGroup.js": {
+   "fast": 1,
+   "fastWhole": 1
+  },
+  "app/src/agent/capabilities/comparePanel.js": {
+   "fast": 1,
+   "fastWhole": 1
+  },
+  "app/src/agent/capabilities/comparePhrases.js": {
+   "lines": 281,
+   "literals": 199,
+   "alternatives": 499,
+   "fast": 0,
+   "fastWhole": 0
+  },
+  "app/src/agent/capabilities/definitions.js": {
+   "fast": 1,
+   "fastWhole": 0
+  },
+  "app/src/agent/capabilities/drawingBoards.js": {
+   "fast": 4,
+   "fastWhole": 4
+  },
+  "app/src/agent/capabilities/drawingFamily.js": {
+   "fast": 1,
+   "fastWhole": 1
+  },
+  "app/src/agent/capabilities/guide.js": {
+   "fast": 2,
+   "fastWhole": 1
+  },
+  "app/src/agent/capabilities/history.js": {
+   "fast": 1,
+   "fastWhole": 1
+  },
+  "app/src/agent/capabilities/indicatorAlerts.js": {
+   "fast": 5,
+   "fastWhole": 4
+  },
+  "app/src/agent/capabilities/indicatorAuthoring.js": {
+   "fast": 1,
+   "fastWhole": 0
+  },
+  "app/src/agent/capabilities/indicatorControls.js": {
+   "fast": 6,
+   "fastWhole": 2
+  },
+  "app/src/agent/capabilities/indicatorEdits.js": {
+   "fast": 4,
+   "fastWhole": 0
+  },
+  "app/src/agent/capabilities/indicatorPhrases.js": {
+   "lines": 320,
+   "literals": 259,
+   "alternatives": 426,
+   "fast": 0,
+   "fastWhole": 0
+  },
+  "app/src/agent/capabilities/indicators.js": {
+   "fast": 2,
+   "fastWhole": 0
+  },
+  "app/src/agent/capabilities/journal.js": {
+   "fast": 2,
+   "fastWhole": 2
+  },
+  "app/src/agent/capabilities/layout.js": {
+   "fast": 8,
+   "fastWhole": 4
+  },
+  "app/src/agent/capabilities/layoutBar.js": {
+   "fast": 3,
+   "fastWhole": 3
+  },
+  "app/src/agent/capabilities/legendPhrases.js": {
+   "lines": 131,
+   "literals": 259,
+   "alternatives": 269,
+   "fast": 0,
+   "fastWhole": 0
+  },
+  "app/src/agent/capabilities/marketDataBars.js": {
+   "fast": 1,
+   "fastWhole": 1
+  },
+  "app/src/agent/capabilities/marketDataPhrases.js": {
+   "lines": 122,
+   "literals": 175,
+   "alternatives": 140,
+   "fast": 0,
+   "fastWhole": 0
+  },
+  "app/src/agent/capabilities/marketDataQuote.js": {
+   "fast": 1,
+   "fastWhole": 1
+  },
+  "app/src/agent/capabilities/multiChart.js": {
+   "lines": 425,
+   "literals": 302,
+   "alternatives": 3,
+   "fast": 0,
+   "fastWhole": 0
+  },
+  "app/src/agent/capabilities/newsLibrary.js": {
+   "fast": 6,
+   "fastWhole": 0
+  },
+  "app/src/agent/capabilities/recentlyDeleted.js": {
+   "fast": 2,
+   "fastWhole": 2
+  },
+  "app/src/agent/capabilities/research.js": {
+   "fast": 1,
+   "fastWhole": 1
+  },
+  "app/src/agent/capabilities/screener.js": {
+   "fast": 4,
+   "fastWhole": 1
+  },
+  "app/src/agent/capabilities/screenerPage.js": {
+   "fast": 2,
+   "fastWhole": 2
+  },
+  "app/src/agent/capabilities/settings.js": {
+   "fast": 1,
+   "fastWhole": 1
+  },
+  "app/src/agent/capabilities/uctIntelligence.js": {
+   "fast": 1,
+   "fastWhole": 1
+  },
+  "app/src/agent/capabilities/volumeProfile.js": {
+   "fast": 1,
+   "fastWhole": 1
+  },
+  "app/src/agent/capabilities/watchlist.js": {
+   "fast": 6,
+   "fastWhole": 6
+  },
+  "app/src/agent/capabilities/workspace.js": {
+   "fast": 2,
+   "fastWhole": 0
+  },
+  "app/src/agent/chartRail.js": {
+   "lines": 858,
+   "literals": 561,
+   "alternatives": 715
+  },
+  "app/src/agent/clickRef.js": {
+   "lines": 8,
+   "literals": 8,
+   "alternatives": 42
+  },
+  "app/src/agent/compound.js": {
+   "lines": 232,
+   "literals": 110,
+   "alternatives": 64
+  },
+  "app/src/agent/copyIntent.js": {
+   "lines": 69,
+   "literals": 36,
+   "alternatives": 75
+  },
+  "app/src/agent/dateWords.js": {
+   "lines": 80,
+   "literals": 41,
+   "alternatives": 33
+  },
+  "app/src/agent/deixis.js": {
+   "lines": 1199,
+   "literals": 660,
+   "alternatives": 1515
+  },
+  "app/src/agent/fastPath.js": {
+   "lines": 222,
+   "literals": 208,
+   "alternatives": 485
+  },
+  "app/src/agent/multiChart.js": {
+   "lines": 508,
+   "literals": 323,
+   "alternatives": 346
+  },
+  "app/src/agent/nlm1/followupOps.js": {
+   "lines": 312,
+   "literals": 156,
+   "alternatives": 287
+  },
+  "app/src/agent/nlm1/followups.js": {
+   "lines": 274,
+   "literals": 266,
+   "alternatives": 454
+  },
+  "app/src/agent/nlm1/vocabulary.json": {
+   "terms": 492
+  },
+  "app/src/agent/notDone.js": {
+   "lines": 39,
+   "literals": 19,
+   "alternatives": 90
+  },
+  "app/src/agent/references.js": {
+   "lines": 168,
+   "literals": 83,
+   "alternatives": 129
+  },
+  "app/src/agent/routing.js": {
+   "lines": 537,
+   "literals": 520,
+   "alternatives": 2184,
+   "groups": 56,
+   "words": 273,
+   "wordAlternatives": 2189,
+   "registeredWords": 567,
+   "registeredWordAlternatives": 18393
+  },
+  "app/src/agent/sideBySideWords.js": {
+   "lines": 14,
+   "literals": 6,
+   "alternatives": 30
+  },
+  "app/src/agent/spatialCheck.js": {
+   "lines": 1662,
+   "literals": 1148,
+   "alternatives": 3696
+  },
+  "app/src/agent/stateRail.js": {
+   "lines": 638,
+   "literals": 556,
+   "alternatives": 698
+  },
+  "app/src/agent/whichWidget.js": {
+   "lines": 111,
+   "literals": 80,
+   "alternatives": 36
+  }
+ },
+ "exceptions": []
+}

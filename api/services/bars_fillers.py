@@ -8,8 +8,10 @@ read a different history. The price-data unit's own rule says the same thing (`t
 D4: "a zero-volume bar with o = h = l = c = the previous close (the stock did not trade that day) is dropped") but
 applies it only to the Yahoo-sourced segment, through the offline ledger; these were in the vendor segment.
 
-THE RULE (D4's own test, `corrections_rules.is_filler`): a daily bar with volume 0 whose four prices are equal and equal
-the previous bar's close. Never the first bar (nothing to compare with) and never the NEWEST bar (a session that has
+THE RULE: a daily bar with volume 0 whose four prices are equal (no trade, no range). ⭐ (2026-11-29, measured live after
+the first version) NOT only at the previous close: D4's own test asks that too, and it left AACI with 4 such days
+(9.93 after a 9.92 close, a quoted price, not a trade) that TradingView draws no bar for either. The FIRST bar too (GLOO 2025-11-18: 8.00 x4, volume 0, the day BEFORE its first trade; TradingView starts at 11-19, and
+the extra bar 0 made the chart read as not starting at the listing, so Fred RS's dots and rating were withheld). Never the NEWEST bar (a session that has
 not traded yet, or a forming bar seeded at the previous close, is the chart's present: it stays). Only `D`: stored
 W/M rows are left as they are (a filler moves no high or low of its week).
 
@@ -30,7 +32,7 @@ _log = logging.getLogger(__name__)
 ENV = "BARS_DROP_NO_TRADE_FILLERS"
 #: Added to every daily series' history_rev while the rule is on (a distinct step from the identity, rebuild and
 #: corrections epochs, so no sum of theirs can equal a sum with it).
-EPOCH = 1_000_000
+EPOCH = 3_000_000   # 2026-11-29: raised (1_000_000 -> 2_000_000 -> 3_000_000) each time the rule widened, so browsers replace their copies again
 
 
 def enabled() -> bool:
@@ -41,16 +43,15 @@ def _num(x):
     return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else None
 
 
-def is_filler(prev: dict, bar: dict) -> bool:
-    """D4: volume 0 and o = h = l = c = the previous bar's close."""
+def is_filler(bar: dict) -> bool:
+    """Volume 0 and o = h = l = c."""
     try:
         o, h, l, c = (_num(bar.get(k)) for k in ("o", "h", "l", "c"))
-        pc = _num(prev.get("c"))
         v = bar.get("v")
-        if None in (o, h, l, c, pc) or v is None or _num(v) != 0:
+        if None in (o, h, l, c) or v is None or _num(v) != 0:
             return False
         tol = 1e-9 * max(1.0, abs(c))
-        return abs(o - c) <= tol and abs(h - c) <= tol and abs(l - c) <= tol and abs(pc - c) <= tol
+        return abs(o - c) <= tol and abs(h - c) <= tol and abs(l - c) <= tol
     except Exception:  # noqa: BLE001 - a bar we cannot read is kept
         return False
 
@@ -60,11 +61,11 @@ def drop(bars: list, tf: str) -> list:
     if str(tf).upper() != "D" or not enabled() or not isinstance(bars, list) or len(bars) < 3:
         return bars
     try:
-        out = [bars[0]]
+        out = []
         last = len(bars) - 1
-        for i in range(1, len(bars)):
+        for i in range(len(bars)):
             b = bars[i]
-            if i != last and isinstance(b, dict) and isinstance(bars[i - 1], dict) and is_filler(bars[i - 1], b):
+            if i != last and isinstance(b, dict) and is_filler(b):
                 continue
             out.append(b)
         return out if len(out) != len(bars) else bars

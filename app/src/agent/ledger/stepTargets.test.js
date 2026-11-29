@@ -235,3 +235,41 @@ describe('the in-message antecedent vs the click (AUDIT conditions a–e), gener
     }
   }
 })
+
+// (NL corpus 11-29, deixis#60) INSTANT COVERAGE: an instant reading of a multi-clause message that writes a chart while a clause
+// POINTS at a chart (names it, or "this" with a click) it never writes declines to the model — and nothing else does
+describe('instant coverage', () => {
+  const whole = (m, ops) => [{ id: 's1', span: { start: 0, end: m.length }, spanSource: 'whole', ops }]
+  const m = 'make TSLA 60m, also switch this to 1M'
+  it('a clause pointing at the click the reading never writes → decline (instant), T1 uncovered', () => {
+    const r = run(whole(m, [tf('c3', '1')]), { message: m, instant: true, sel: 'c2' }, FOUR)
+    expect(r.hits.T1).toBe('uncovered')
+    expect(r.verdict).toEqual({ decline: 'step-target' })
+  })
+  it('a clause NAMING a chart the reading never writes → decline', () => {
+    const mn = 'make TSLA hourly and switch NVDA to monthly'
+    expect(run(whole(mn, [tf('c3', '60')]), { message: mn, instant: true }, FOUR).hits.T1).toBe('uncovered')
+  })
+  it('every pointed chart written → no hit', () => {
+    expect(run(whole(m, [tf('c3', '60'), tf('c2', '1')]), { message: m, instant: true, sel: 'c2' }, FOUR).verdict.ok).toBe(true)
+  })
+  // the excluded chart is dropped by changeWordsOf before naming (a regression there would decline every exclusion)
+  for (const me of ['set QQQ to monthly, but leave TSLA alone', 'set QQQ to monthly, but not TSLA', 'QQQ monthly; skip TSLA', "set QQQ to monthly, don't touch TSLA", 'set QQQ to monthly, except TSLA']) {
+    it(`a chart the message EXCLUDES is not pointed at — "${me}"`, () => {
+      expect(run(whole(me, [tf('c1', 'M')]), { message: me, instant: true }, FOUR).hits.T1).toBeNull()
+    })
+  }
+  it('never for ONE step of a multi-step reading (rewrite: runCompound checks each step with its own ops)', () => {
+    const mr = 'give NVDA the weekly timeframe and give AMD the monthly timeframe'
+    const step = (id, ops) => [{ id, span: { start: 0, end: mr.length }, spanSource: 'rewrite', ops }]
+    expect(run(step('s1', [tf('c0', 'W')]), { message: mr, instant: true }).hits.T1).toBeNull()
+    expect(run(step('s2', [tf('c1', 'M')]), { message: mr, instant: true }).hits.T1).toBeNull()
+    expect(run(whole(mr, [tf('c0', 'W')]), { message: mr, instant: true }).hits.T1).toBe('uncovered')     // a single reading that drops AMD: declined
+  })
+  it('never on the model path, never for a reading that writes nothing, never in a one-clause message', () => {
+    expect(run(whole(m, [tf('c3', '1')]), { message: m, sel: 'c2' }, FOUR).hits.T1).toBeNull()                // model path
+    expect(run(whole(m, [{ action: 'chart.read', target: 'x', args: {} }]), { message: m, instant: true, sel: 'c2' }, FOUR).hits.T1).toBeNull()
+    const m1 = 'switch this to 1M'
+    expect(run(whole(m1, [tf('c3', '1')]), { message: m1, instant: true, sel: 'c2' }, FOUR).hits.T1).toBe('card')   // the existing T1 (one clause: judged), not this rule
+  })
+})

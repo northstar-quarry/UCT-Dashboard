@@ -1,0 +1,35 @@
+{
+  "_doc": "screener.snapshot: the ONE hand-kept mapping (design §1.2). Screener category -> the MOST RESTRICTIVE (vendor, data_class) feeding it, with per-field overrides. Licensing comes from provider_licensing_class; ai_use from study/policy.py AI_USE. PROPOSED, needs AUDIT's signature. To be replaced by a `source` tag on screener FILTERS (proposal to the Screener workstream), after which this file is derived and deleted. A category missing here maps to (uct, screener) with no licensing row: display false.",
+  "categories": {
+    "type": ["massive", "reference"],
+    "descriptive": ["massive", "reference"],
+    "fundamental": ["fmp", "fundamentals"],
+    "performance": ["massive", "bars"],
+    "technical": ["massive", "bars"],
+    "momentum": ["massive", "bars"],
+    "single_candle": ["massive", "bars"],
+    "multi_candle": ["massive", "bars"],
+    "ownership": ["fmp", "ownership"],
+    "events": ["fmp", "earnings"],
+    "context": ["fmp", "indices"],
+    "fundamental_trends": ["sec_edgar", "fundamentals"],
+    "volume_volatility": ["massive", "bars"],
+    "beats_insiders_funds": ["fmp", "earnings"],
+    "factors_capture": ["massive", "bars"]
+  },
+  "fields": {
+    "sector": ["finviz", "industry_map"],
+    "industry": ["finviz", "industry_map"],
+    "short_float_pct": ["massive", "short_interest"],
+    "short_ratio": ["massive", "short_interest"],
+    "analyst_consensus": ["fmp", "analyst_grades"],
+    "pt_target": ["fmp", "analyst_grades"],
+    "pt_upside_pct": ["fmp", "analyst_grades"],
+    "upgrades_30d": ["fmp", "analyst_grades"],
+    "downgrades_30d": ["fmp", "analyst_grades"],
+    "implied_move_pct": ["massive", "option_chains"]
+  },
+  "pending_owner": {
+    "relative_strength": "O-2: RS and its kin are absent from the Agent until the owner rules (AUDIT Q-A1, D6)"
+  }
+}
