@@ -250,6 +250,10 @@ def build(args, led: dict) -> tuple[dict, dict]:
         if cp.startswith("trace:"):
             if p["name"].startswith("ACT-"):
                 extra += [f"--act-trace={cp[6:]}"]
+            else:
+                # (2026-11-29) a COV pass: rig.mjs --trace=i,j, a Chromium trace of those switches (devtools timeline:
+                # style, layout, paint, raster), saved beside the record as <name>.flip<i>.trace.json
+                extra += [f"--trace={cp[6:]}"]
         elif cp:
             extra += [f"--cpuprofile={cp}", f"--typed-profile={cp}"]
         if args.dry:
@@ -275,6 +279,12 @@ def self_check() -> None:
         assert not CPU_PROFILE_RE.fullmatch(bad), bad
     led0 = L.empty()
     led0["pool"]["tickers"] = [f"P{i:04d}" for i in range(1000)]
+    # (2026-11-29) trace:i,j reaches a COV pass as rig.mjs --trace=i,j (it reached the ACT- passes only)
+    class Tr:
+        sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days, cpu_profile = "tr", "^COV-zo-m1-arrows$", 0, "browser", 1, 1, False, None, "trace:3,4,5"
+    ptr, _ = build(Tr, json.loads(json.dumps(led0)))
+    assert "--trace=3,4,5" in ptr["passes"]["COV-zo-m1-arrows"]["args"], ptr["passes"]["COV-zo-m1-arrows"]["args"]
+    assert not any(a.startswith("--cpuprofile") for a in ptr["passes"]["COV-zo-m1-arrows"]["args"])
 
     class C:
         sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days, cpu_profile = "cp", "^COV-def-dd-typed$", 0, "browser", 1, 8, False, None, "3,4,5"
