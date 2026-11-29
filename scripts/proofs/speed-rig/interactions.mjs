@@ -40,12 +40,30 @@ function actLib() {
   }
   const tnum = (t) => (t == null ? null : typeof t === 'number' ? t : typeof t === 'string' ? Date.parse(t) / 1000 : t.year ? Date.UTC(t.year, t.month - 1, t.day) / 1000 : null)
   A.tnum = tnum
-  A.front = (id) => [...document.querySelectorAll(`[data-widget-id="${CSS.escape(id)}"]`)].find((w) => !w.closest('[inert]')) || null
-  A.rect = (W) => {
+  // (2026-11-29, the profiled ACT sweep 46219296687: the rig's own per-frame DOM queries were 15-25 ms of every 1.5 s
+  // window) the widget, its plot canvas and its header label are found ONCE and reused while they are still the shown
+  // ones (connected, not inert); a remount or a hidden board's layer swap finds them again
+  const live = (el) => !!el && el.isConnected && !el.closest('[inert]')
+  A.cache = new Map()
+  A.front = (id) => {
+    const c = A.cache.get(id)
+    if (c && live(c.W)) return c.W
+    const W = [...document.querySelectorAll(`[data-widget-id="${CSS.escape(id)}"]`)].find((w) => !w.closest('[inert]')) || null
+    A.cache.set(id, { W, cv: null, hl: null })
+    return W
+  }
+  A.rect = (W, id) => {
     if (!W) return null
-    let best = null, area = 0
-    for (const c of W.querySelectorAll('canvas')) { if (c.closest('[inert]')) continue; const r = c.getBoundingClientRect(); if (r.width * r.height > area) { area = r.width * r.height; best = r } }
-    return best ? [Math.round(best.x), Math.round(best.y), Math.round(best.width), Math.round(best.height)] : null
+    const c = id != null ? A.cache.get(id) : null
+    let best = c && live(c.cv) && W.contains(c.cv) ? c.cv : null
+    if (!best) {
+      let area = 0
+      for (const cv of W.querySelectorAll('canvas')) { if (cv.closest('[inert]')) continue; const r = cv.getBoundingClientRect(); if (r.width * r.height > area) { area = r.width * r.height; best = cv } }
+      if (c) c.cv = best
+    }
+    if (!best) return null
+    const r = best.getBoundingClientRect()
+    return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]
   }
   A.read = (id) => {
     const h = (window.__uctChartDebug || {})[id]
@@ -57,9 +75,11 @@ function actLib() {
     try { const v = h.visibleTimeRange(); o.vt = v ? [tnum(v.from), tnum(v.to)] : null } catch (e) { o.vt = null }
     if (o.nb && o.nb[1] != null) { try { o.y0 = Math.round(h.priceToY(o.nb[1]) * 10) / 10; o.y1 = Math.round(h.priceToY(o.nb[1] * 1.01) * 10) / 10 } catch (e) { /* */ } }
     const W = A.front(id)
-    o.r = A.rect(W)
+    o.r = A.rect(W, id)
     if (W) {
-      const hl = [...W.querySelectorAll('[data-testid="sym-label"]')].find((e) => !e.closest('[inert]'))
+      const c = A.cache.get(id)
+      let hl = c && live(c.hl) && W.contains(c.hl) ? c.hl : null
+      if (!hl) { hl = [...W.querySelectorAll('[data-testid="sym-label"]')].find((e) => !e.closest('[inert]')) || null; if (c) c.hl = hl }
       o.hs = hl ? hl.textContent.trim().split(/\s+/)[0].slice(0, 16) : null
       o.pill = !!W.querySelector('[class*="originSpinner"]')
     }
@@ -128,7 +148,12 @@ function extraHover(id) {
 function extraInd(id, pre) {
   const A = window.__act
   const preSet = new Set(pre)
+  // (the profiled sweep: this read, a copy of every series each frame, was the top cost of the ind pass's windows) once
+  // the action's answer is on screen (a new instance drawn on >= 90% of the view, or a pre-existing one gone) the read
+  // stops and its last answer stands: the frames after it are graded on the chart's view, never on this read
+  let done = null
   A.extra = () => {
+    if (done) return done
     const h = (window.__uctChartDebug || {})[id]
     if (!h) return null
     const es = h.engineSeries() || []
@@ -147,7 +172,11 @@ function extraInd(id, pre) {
       const c = cov[k] || (cov[k] = { n: 0, fin: 0 })
       c.n = Math.max(c.n, n); c.fin = Math.max(c.fin, fin)
     }
-    return { inst, cov }
+    const out = { inst, cov }
+    const added = Object.values(cov).some((c) => c.n > 0 && c.fin / c.n >= 0.9)
+    const removed = [...preSet].some((k) => !inst.includes(k))
+    if (added || removed) done = out
+    return out
   }
   return true
 }
