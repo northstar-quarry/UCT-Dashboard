@@ -684,7 +684,8 @@ class _LeaderHandler(BaseHTTPRequestHandler):
         if path == "/internal/reseal-backfill":
             # bars_api_main's route in a FOLLOWER forwards here: the plan and the run are the leader's
             from api.services import reseal_backfill
-            return self._reply(200, {"plan": reseal_backfill.plan(), "status": reseal_backfill.status()})
+            return self._reply(200, {"plan": reseal_backfill.plan(), "status": reseal_backfill.status(),
+                                     "reconcile_plan": reseal_backfill.last_reconcile_plan()})
         if path == "/internal/reseal-cleanup":
             # bars_api_main's route in a FOLLOWER forwards here: the plan and the run are the leader's
             from api.services import reseal_cleanup
@@ -720,7 +721,8 @@ class _LeaderHandler(BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001 - best effort
                 _log.info("[bars-api] kick %s failed: %s", payload.get("kind"), e)
             return self._reply(200, {"ok": True})
-        if path in ("/internal/reseal-backfill/start", "/internal/reseal-backfill/stop"):
+        if path in ("/internal/reseal-backfill/start", "/internal/reseal-backfill/stop",
+                    "/internal/reseal-backfill/plan-reconcile"):
             from urllib.parse import parse_qs, urlsplit
             from api.services import reseal_backfill
             if path.endswith("/stop"):
@@ -729,6 +731,8 @@ class _LeaderHandler(BaseHTTPRequestHandler):
                 limit = int((parse_qs(urlsplit(self.path).query).get("limit") or ["0"])[0])
             except ValueError:
                 return self._reply(400, {"detail": "bad limit"})
+            if path.endswith("/plan-reconcile"):   # READ-ONLY, background: what the reconcile would do
+                return self._reply(200, reseal_backfill.start_reconcile_plan(limit=limit if limit > 0 else None))
             return self._reply(200, reseal_backfill.start(limit=limit if limit > 0 else None))
         if path in ("/internal/reseal-cleanup/plan", "/internal/reseal-cleanup/start", "/internal/reseal-cleanup/stop"):
             from urllib.parse import parse_qs, urlsplit

@@ -75,7 +75,8 @@ _run_lock = threading.Lock()
 _stop = threading.Event()
 _status: dict = {"running": False, "started_at": None, "finished_at": None, "done": 0, "total": 0,
                  "sealed": 0, "partial": 0, "stream_only": 0, "failed": 0, "refused": 0, "rows_replaced": 0,
-                 "derived_rows": 0, "derived_sealed": 0, "requests": 0, "last": None, "lacking": []}
+                 "derived_rows": 0, "derived_sealed": 0, "requests": 0, "last": None, "lacking": [],
+                 "rows_deleted": 0, "derived_deleted": 0, "derived_extra_kept": 0, "vendor_gap": 0}
 _bucket = {"tokens": None, "at": None}
 _bucket_lock = threading.Lock()
 
@@ -165,6 +166,132 @@ def candidates(now: Optional[datetime] = None, *, include_done: bool = False) ->
     return out
 
 
+#: ⭐⭐ THE VENDOR IS THE AUTHORITY FOR SEALED HISTORY (owner ruling 2026-11-29, after the reseal cleanup's verification):
+#: "sealed" means verified against the vendor. In the window a series is sealed over, a stored row the vendor's ALIGNED
+#: read lacks (a stream-only print the vendor's aggregates exclude, e.g. ABG 11-16 09:45 h199.23 with price ~196.8) is
+#: DELETED, a row that differs is replaced with the vendor's, and the 15m/30m/60m are re-derived from the reconciled 5m
+#: one tf at a time (15, 30, 60: each from the tf below it AFTER that one is done). A derived row the base does not
+#: produce is deleted only when it is a zero-volume flat carry (v=0, o=h=l=c: no base, and the vendor never answers a
+#: v=0 bar); any other one is KEPT (a vendor-native bar on a tier whose base is not held, e.g. VS 60m with no 15m).
+#: ⛔ A VENDOR GAP NEVER DELETES: a series whose read holds NO bar for a session in which the store holds in-session rows
+#: is refused whole (`vendor-gap`: nothing written, nothing sealed, retried next run). A failed read raises (`failed`).
+#: Rows outside the extended session (the 03:55 ET overnight prints) are never served and never in the vendor's
+#: aggregates: kept, and not counted against the seal (review of #3256, c). Off with RESEAL_RECONCILE=0 (the old rule:
+#: such rows kept and the seal stopped at their session).
+RECONCILE = os.environ.get("RESEAL_RECONCILE", "1") != "0"
+
+
+def _carry(r) -> bool:
+    """A stored row (ts, o, h, l, c, v) that is a zero-volume flat carry bar: no trade behind it."""
+    try:
+        return int(r[5] or 0) == 0 and float(r[1]) == float(r[2]) == float(r[3]) == float(r[4])
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _ymd(t) -> int:
+    return int(datetime.fromtimestamp(int(t), _ET).strftime("%Y%m%d"))
+
+
+def _assess(sym: str, tf: str, lo: int, hi: int, got: list) -> dict:
+    """READ-ONLY: what the reconcile does to one series' own tf over [lo, hi), given the vendor's aligned bars `got`.
+    The plan reports it; `_one` applies it from the same numbers."""
+    from api.services.extended_session import inside as _in_session
+    bls = _bls()
+    stored = bls._stored_rows(sym, tf, lo, hi)
+    vend = {int(b["t"]): b for b in got}
+    diff = [b for b in got if bls._material(b, stored.get(int(b["t"])))]
+    lacking = sorted(t for t in stored if t not in vend and _in_session(t))
+    outside = sum(1 for t in stored if t not in vend and not _in_session(t))
+    gaps = sorted({_ymd(t) for t in lacking} - {_ymd(t) for t in vend})
+    return {"stored": stored, "diff": diff, "lacking": lacking, "outside_kept": outside, "gap_sessions": gaps}
+
+
+def _derived_assess(sym: str, lo: int, hi: int, base5: dict) -> dict:
+    """READ-ONLY, in memory: the derived tiers as `_reconcile_derived` leaves them, from the RECONCILED 5m `base5`
+    ({ts: bar} over [lo, hi)); {tf: {material, missing, carry_delete, extra_kept}} for each held tf."""
+    from api.services import bars_fetch
+    bls = _bls()
+    out = {}
+    first = min(bars_fetch._derived_bucket_start(tf, lo) for tf in ("15", "30", "60"))
+    before = {t: {"t": t, "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]}
+              for t, r in bls._stored_rows(sym, "5", first, lo).items()}
+    tiers = {"5": sorted({**before, **base5}.values(), key=lambda b: int(b["t"]))}
+    for tf, under in (("15", "5"), ("30", "15"), ("60", "15")):
+        b0 = bars_fetch._derived_bucket_start(tf, lo)
+        stored = bls._stored_rows(sym, tf, b0, hi)
+        if not stored:
+            continue
+        src = tiers.get(under)
+        fresh = ({} if src is None else
+                 {int(b["t"]): b for b in bars_fetch._resample_derived(tf, src) if b0 <= int(b["t"]) < hi})
+        mat = sum(1 for t, b in fresh.items() if t in stored and bls._material(b, stored[t]))
+        miss = sum(1 for t in fresh if t not in stored)
+        extras = [t for t in stored if t not in fresh]
+        carry = sum(1 for t in extras if _carry(stored[t]))
+        out[tf] = {"material": mat, "missing": miss, "carry_delete": carry, "extra_kept": len(extras) - carry}
+        if tf == "15":
+            # the 15m the run leaves (the base of 30m/60m): its earlier rows, the derivation, the kept extras
+            prior = {t: {"t": t, "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]}
+                     for t, r in bls._stored_rows(sym, "15", min(bars_fetch._derived_bucket_start(x, lo)
+                                                                for x in ("30", "60")), b0).items()}
+            kept = {t: {"t": t, "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]}
+                    for t, r in stored.items() if t not in fresh and not _carry(r)}
+            tiers["15"] = sorted({**prior, **kept, **fresh}.values(), key=lambda b: int(b["t"]))
+    return out
+
+
+def _reconcile_derived(sym: str, lo: int, hi: int, checked_at: float) -> tuple:
+    """The derived tiers over [lo, hi) from the reconciled 5m, ONE TF AT A TIME (15, 30, 60; each from the stored tf
+    below it, already done): material differences written, zero-volume carry rows the base does not produce deleted,
+    any other row the base does not produce kept. (written, deleted, kept, clean tfs)."""
+    from api.services import bars_fetch, bars_sqlite
+    bls = _bls()
+    written = deleted = kept = 0
+    clean = []
+    for tf, under in (("15", "5"), ("30", "15"), ("60", "15")):
+        b0 = bars_fetch._derived_bucket_start(tf, lo)
+        stored = bls._stored_rows(sym, tf, b0, hi)
+        if not stored:
+            continue
+        rows = [b for b in bars_fetch._derive_from_stored_base(sym, tf, b0, under) if int(b["t"]) < hi]
+        out = [b for b in rows if bls._material(b, stored.get(int(b["t"])))]
+        if out:
+            bars_sqlite.put_bars(sym, tf, out, checked_at=checked_at)
+            written += len(out)
+        fresh = {int(b["t"]) for b in rows}
+        extras = [t for t in stored if t not in fresh]
+        carry = sorted(t for t in extras if _carry(stored[t]))
+        if carry:
+            deleted += bars_sqlite.delete_rows(sym, tf, carry)
+        kept += len(extras) - len(carry)
+        if len(extras) == len(carry):
+            clean.append(tf)
+    return written, deleted, kept, clean
+
+
+def _read(sym: str, tf: str, cur: float, end: float) -> tuple:
+    """The vendor's bars for the series' window, read ON THE GRID: (lo, hi, pages, checked_at, got, off_grid)."""
+    bls = _bls()
+    step = {"1": 60, "5": 300}.get(str(tf), 300)
+    # ⛔ THE READ STARTS ON THE GRID (2026-11-29, the canary): the vendor anchors an N-minute range's buckets at its
+    # `from` minute, and a seal is never on the grid (AAPL 15:39:39), so a read from the seal came back as 15:39, 15:44,
+    # ...: no key matched the store (every stored row "lacking") and every vendor bar was written as a new OFF-GRID row.
+    # From the bucket that holds the seal the vendor's buckets are the store's; that bucket starts at or before the seal,
+    # so the rewritten window still starts at or before it (contiguity).
+    lo, hi = int(cur) - int(cur) % step, int(end)
+    # the vendor's 50k page limit counts BASE MINUTES (a 5m range of N buckets reads ~5N minute aggregates), so a
+    # page holds 50k minutes whatever the multiplier (review of #3256, 3)
+    pages = max(1, -(-((hi - lo) // 60 + 1) // _ROWS_PER_PAGE))
+    for _ in range(pages):                   # one token per PAGE (each page is one vendor call)
+        _take()
+        bls._settle_take()                   # and the settle's shared pacing, never more than the bucket allows
+    checked_at = time.time()
+    raw = [b for b in bls._fetch(sym, int(tf), lo * 1000, hi * 1000 - 1) if lo <= int(b["t"]) < hi]
+    got = [b for b in raw if int(b["t"]) % step == 0]        # never an off-grid key into the store
+    return lo, hi, pages, checked_at, got, len(raw) - len(got)
+
+
 def plan(now: Optional[datetime] = None) -> dict:
     """What a run would do, READ-ONLY: series, provider requests, duration at the configured rate, a memory bound."""
     end = last_closed_session_end(now)
@@ -195,45 +322,39 @@ def _one(sym: str, tf: str, cur: float, end: float) -> dict:
     from api.services import bars_sqlite
     from api.services.bar_contract import SEAL_LAG_S
     bls = _bls()
-    # ⛔ THE READ STARTS ON THE GRID (2026-11-29, the canary): the vendor anchors an N-minute range's buckets at its
-    # `from` minute, and a seal is never on the grid (AAPL 15:39:39), so a read from the seal came back as 15:39, 15:44,
-    # ...: no key matched the store (every stored row "lacking") and every vendor bar was written as a new OFF-GRID row.
-    # From the bucket that holds the seal the vendor's buckets are the store's; that bucket starts at or before the seal,
-    # so the rewritten window still starts at or before it (contiguity).
-    step = {"1": 60, "5": 300}.get(str(tf), 300)
-    lo, hi = int(cur) - int(cur) % step, int(end)
-    # the vendor's 50k page limit counts BASE MINUTES (a 5m range of N buckets reads ~5N minute aggregates), so a
-    # page holds 50k minutes whatever the multiplier (review of #3256, 3)
-    pages = max(1, -(-((hi - lo) // 60 + 1) // _ROWS_PER_PAGE))
-    for _ in range(pages):                   # one token per PAGE (each page is one vendor call)
-        _take()
-        bls._settle_take()                   # and the settle's shared pacing, never more than the bucket allows
-    checked_at = time.time()
-    raw = [b for b in bls._fetch(sym, int(tf), lo * 1000, hi * 1000 - 1) if lo <= int(b["t"]) < hi]
-    got = [b for b in raw if int(b["t"]) % step == 0]        # never an off-grid key into the store
-    if len(got) != len(raw):
-        out_off = len(raw) - len(got)
+    lo, hi, pages, checked_at, got, off = _read(sym, tf, cur, end)
+    if off:
         return {"status": "failed", "replaced": 0, "derived": 0, "derived_sealed": 0, "requests": pages,
                 "sealed_to": None, "first_lacking": None,
-                "note": f"{out_off} off-grid vendor bar(s): the read is not on the grid, nothing written"}
+                "note": f"{off} off-grid vendor bar(s): the read is not on the grid, nothing written"}
     out = {"status": "failed", "replaced": 0, "derived": 0, "derived_sealed": 0, "requests": pages,
-           "sealed_to": None, "first_lacking": None}
+           "sealed_to": None, "first_lacking": None, "deleted": 0, "derived_deleted": 0, "derived_extra_kept": 0}
     if not got:
         out["status"], out["note"] = "failed", "the vendor answered nothing"
         return out
-    stored = bls._stored_rows(sym, tf, lo, hi)
-    diff = [b for b in got if bls._material(b, stored.get(int(b["t"])))]
     # (review of #3256, c) only keys INSIDE the vendor's session window count: a bucket the stream stored outside it
     # (the 03:55 ET overnight prints on every mega cap) is never served (the serve clamp) and never in the vendor's
     # aggregates, so it must not keep the seal from covering the session
-    from api.services.extended_session import inside as _in_session
-    lacking = sorted(t for t in set(stored) - {int(b["t"]) for b in got} if _in_session(t))
+    a = _assess(sym, tf, lo, hi, got)
+    diff, lacking = a["diff"], a["lacking"]
+    if RECONCILE and a["gap_sessions"]:
+        # (4) a session the store holds rows for and the vendor answered NOTHING for: a vendor gap, never a delete
+        out["status"] = "vendor-gap"
+        out["note"] = f"the vendor answered no bar for session(s) {a['gap_sessions'][:5]}: nothing written"
+        return out
     if diff:
         bars_sqlite.put_bars(sym, tf, diff, checked_at=checked_at)
     out["replaced"] = len(diff)
+    if RECONCILE and lacking:
+        out["deleted"] = bars_sqlite.delete_rows(sym, tf, lacking)   # (1) the vendor is the authority: sealed = verified
+        lacking = []
     clean = []
     if tf == "5":
-        out["derived"], _held, clean = bls._settle_rederive(sym, lo, hi, checked_at)
+        if RECONCILE:
+            out["derived"], out["derived_deleted"], out["derived_extra_kept"], clean = _reconcile_derived(
+                sym, lo, hi, checked_at)
+        else:
+            out["derived"], _held, clean = bls._settle_rederive(sym, lo, hi, checked_at)
     from api.services import bars_fetch
     target = min(float(hi), checked_at - SEAL_LAG_S)
     if lacking:
@@ -249,12 +370,15 @@ def _one(sym: str, tf: str, cur: float, end: float) -> dict:
         if target <= cur:
             out["status"] = "stream-only"
             return out
-    bars_sqlite.record_sealed(sym, tf, target, float(lo), checked_at)
+    # a delete raises the series' seal floor to its own instant, and a seal whose check predates the floor never applies:
+    # the reconcile's proof is the read AND the deletes it made, so its seal carries the instant after them
+    seal_ck = time.time() if (out.get("deleted") or out.get("derived_deleted")) else checked_at
+    bars_sqlite.record_sealed(sym, tf, target, float(lo), seal_ck)
     for tf_ in clean:     # a derived series whose rows are all the base's: its own seal, the same contiguity rule
         dcur = bars_sqlite.series_meta(sym, tf_).get("sealed_through")
         if dcur is None:
             continue
-        bars_sqlite.record_sealed(sym, tf_, target, float(bars_fetch._derived_bucket_start(tf_, lo)), checked_at)
+        bars_sqlite.record_sealed(sym, tf_, target, float(bars_fetch._derived_bucket_start(tf_, lo)), seal_ck)
         after = bars_sqlite.series_meta(sym, tf_).get("sealed_through")
         if after is not None and float(after) > float(dcur):
             out["derived_sealed"] += 1
@@ -289,7 +413,8 @@ def run(now: Optional[datetime] = None, limit: Optional[int] = None) -> dict:
         _stop.clear()
         _status.update(running=True, started_at=time.time(), finished_at=None, done=0, total=len(work), sealed=0,
                        partial=0, stream_only=0, failed=0, refused=0, rows_replaced=0, derived_rows=0,
-                       derived_sealed=0, requests=0, last=None, lacking=[])
+                       derived_sealed=0, requests=0, last=None, lacking=[], rows_deleted=0, derived_deleted=0,
+                       derived_extra_kept=0, vendor_gap=0)
         _log.info("[reseal] start: %d series to %s", len(work), end)
         pos = [0]
         guard = threading.Lock()
@@ -314,6 +439,9 @@ def run(now: Optional[datetime] = None, limit: Optional[int] = None) -> dict:
                     _status["rows_replaced"] += o["replaced"]
                     _status["derived_rows"] += o["derived"]
                     _status["derived_sealed"] += o["derived_sealed"]
+                    _status["rows_deleted"] += int(o.get("deleted", 0) or 0)
+                    _status["derived_deleted"] += int(o.get("derived_deleted", 0) or 0)
+                    _status["derived_extra_kept"] += int(o.get("derived_extra_kept", 0) or 0)
                     _status["requests"] += o["requests"]
                     _status["last"] = f"{sym}:{tf}"
                     if o.get("first_lacking") is not None and len(_status["lacking"]) < _LACKING_MAX:
@@ -383,8 +511,113 @@ def running() -> bool:
     return bool(_status.get("running"))
 
 
+# ── the reconcile PLAN: READ-ONLY totals of what a run would delete / replace, per kind, before any write ──────────
+
+#: the last reconcile plan (in memory: a restart forgets it; `GET /internal/reseal-backfill` returns it)
+_recon_plan: dict = {"plan": None, "running": False, "started_at": None, "finished_at": None}
+RECON_SAMPLE = 3
+
+
+def _et(t) -> str:
+    return datetime.fromtimestamp(int(t), _ET).strftime("%Y-%m-%d %H:%M")
+
+
+def reconcile_plan(now: Optional[datetime] = None, limit: Optional[int] = None) -> dict:
+    """READ-ONLY: over the candidates, one vendor read per series (the run's own read and pacing) and the reconcile's
+    counts, with NOTHING written: 5m/1m rows replaced and deleted (the vendor lacks them, in session), rows kept outside
+    the session, series refused for a vendor gap, and the derived tiers as the run would leave them (material,
+    missing, zero-volume carries deleted, other extras kept). A sample of rows per kind (ET, stored vs vendor)."""
+    end = last_closed_session_end(now)
+    work = candidates(now)[: limit or None]
+    t = {"series": len(work), "read_failed": 0, "vendor_gap_series": 0, "replace": {}, "delete": {},
+         "outside_kept": 0, "derived": {tf: {"material": 0, "missing": 0, "carry_delete": 0, "extra_kept": 0}
+                                       for tf in ("15", "30", "60")}, "requests": 0}
+    sample = {"replace": [], "delete": [], "carry_delete": [], "vendor_gap": []}
+    per = []
+    for sym, tf, cur in work:
+        try:
+            lo, hi, pages, _ck, got, off = _read(sym, tf, cur, end)
+        except Exception as e:  # noqa: BLE001 - a failed read is counted, never an answer
+            t["read_failed"] += 1
+            per.append({"series": f"{sym}:{tf}", "error": type(e).__name__})
+            continue
+        t["requests"] += pages
+        if off or not got:
+            t["read_failed"] += 1
+            per.append({"series": f"{sym}:{tf}", "error": "off-grid" if off else "empty"})
+            continue
+        a = _assess(sym, tf, lo, hi, got)
+        row = {"series": f"{sym}:{tf}", "replace": len(a["diff"]), "delete": len(a["lacking"]),
+               "outside_kept": a["outside_kept"]}
+        if a["gap_sessions"]:
+            t["vendor_gap_series"] += 1
+            row["vendor_gap"] = a["gap_sessions"][:5]
+            if len(sample["vendor_gap"]) < RECON_SAMPLE:
+                sample["vendor_gap"].append({"series": f"{sym}:{tf}", "sessions": a["gap_sessions"][:5]})
+            per.append(row)
+            continue
+        t["replace"][tf] = t["replace"].get(tf, 0) + len(a["diff"])
+        t["delete"][tf] = t["delete"].get(tf, 0) + len(a["lacking"])
+        t["outside_kept"] += a["outside_kept"]
+        st = a["stored"]
+        for b in a["diff"][: max(0, RECON_SAMPLE - len(sample["replace"]))]:
+            r = st.get(int(b["t"]))
+            sample["replace"].append({"series": f"{sym}:{tf}", "t": _et(b["t"]), "stored": None if r is None else list(r[1:6]),
+                                      "vendor": [b["o"], b["h"], b["l"], b["c"], b["v"]]})
+        for k in a["lacking"][: max(0, RECON_SAMPLE - len(sample["delete"]))]:
+            sample["delete"].append({"series": f"{sym}:{tf}", "t": _et(k), "stored": list(st[k][1:6]), "vendor": None})
+        if tf == "5":
+            base5 = {k: {"t": k, "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]} for k, r in st.items()
+                     if k not in set(a["lacking"])}
+            for b in got:
+                base5[int(b["t"])] = b
+            d = _derived_assess(sym, lo, hi, base5)
+            row["derived"] = d
+            for dtf, c in d.items():
+                for k, v in c.items():
+                    t["derived"][dtf][k] += v
+            if d and len(sample["carry_delete"]) < RECON_SAMPLE:
+                from api.services import bars_fetch
+                for dtf in ("15", "30", "60"):
+                    if (d.get(dtf) or {}).get("carry_delete"):
+                        stored = _bls()._stored_rows(sym, dtf, bars_fetch._derived_bucket_start(dtf, lo), hi)
+                        k = next(k for k, r in sorted(stored.items()) if _carry(r))
+                        sample["carry_delete"].append({"series": f"{sym}:{dtf}", "t": _et(k), "stored": list(stored[k][1:6])})
+                        break
+        per.append(row)
+    rate = _rate_per_min()
+    return {"totals": t, "sample": sample, "series": per, "to": end, "est_minutes": round(t["requests"] / rate, 1),
+            "reconcile": RECONCILE}
+
+
+def start_reconcile_plan(limit: Optional[int] = None) -> dict:
+    """The READ-ONLY reconcile plan in the background (leader only; one vendor read per series, the run's pacing)."""
+    from api.services import bars_api_roles
+    from api.services import bars_cpu_pin as _cpu_pin
+    bars_api_roles.leader_only("reseal reconcile plan")
+    if _recon_plan["running"] or _status.get("running"):
+        return {"refused": "a plan or a run is in progress"}
+
+    def _go():
+        _recon_plan.update(running=True, started_at=time.time(), finished_at=None)
+        try:
+            _recon_plan["plan"] = reconcile_plan(limit=limit)
+        except Exception as e:  # noqa: BLE001
+            _recon_plan["plan"] = {"error": type(e).__name__}
+        finally:
+            _recon_plan.update(running=False, finished_at=time.time())
+    threading.Thread(target=_cpu_pin.bg(_go), daemon=True, name="reseal-reconcile-plan").start()
+    return {"planning": True}
+
+
+def last_reconcile_plan() -> dict:
+    return dict(_recon_plan)
+
+
 def _reset_for_tests() -> None:
     _stop.clear()
     _status.update(running=False, done=0, total=0, sealed=0, partial=0, stream_only=0, failed=0, refused=0,
-                   rows_replaced=0, derived_rows=0, derived_sealed=0, requests=0, last=None, lacking=[])
+                   rows_replaced=0, derived_rows=0, derived_sealed=0, requests=0, last=None, lacking=[],
+                   rows_deleted=0, derived_deleted=0, derived_extra_kept=0, vendor_gap=0)
+    _recon_plan.update(plan=None, running=False, started_at=None, finished_at=None)
     _bucket.update(tokens=None, at=None)
