@@ -29,18 +29,20 @@ describe('the echarts widget types are lazy doors', () => {
     open()
     expect(await screen.findByTestId('body-pulse')).toBeTruthy()
   })
-  it('a failed load is a retry, not a widget error, never a reload', async () => {
+  it('a failed load is a retry, not a widget error, never a reload; the retry RENDERS THE WIDGET', async () => {
     const reload = vi.fn()
     const loc = window.location
     Object.defineProperty(window, 'location', { configurable: true, value: { ...loc, reload } })
     try {
+      gate.scatterFails = true
       host('scatter')
       const btn = await screen.findByRole('button', { name: 'Try again' })
       expect(document.querySelector('[data-widget-load-failed="scatter"]')).toBeTruthy()
       expect(document.querySelector('[data-widget-error-type]')).toBe(null)
       gate.scatterFails = false
       fireEvent.click(btn)
-      await screen.findByText(/SCATTER|could not load/)
+      expect(await screen.findByTestId('body-scatter')).toBeTruthy()
+      expect(screen.queryByText(/could not load/)).toBe(null)
       expect(reload).not.toHaveBeenCalled()
     } finally { Object.defineProperty(window, 'location', { configurable: true, value: loc }) }
   })

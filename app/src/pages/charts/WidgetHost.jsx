@@ -1,6 +1,6 @@
-import { Component, lazy, Suspense, useCallback, useMemo, useRef, useState, useLayoutEffect, cloneElement } from 'react'
+import { lazy, Suspense, useCallback, useMemo, useRef, useState, useLayoutEffect, cloneElement } from 'react'
 import { WidgetDoorContext } from './widgetDoors'
-import { lazyDoor } from '../../components/lazyDoor'
+import { lazyDoor, DoorBoundary, DoorBody } from '../../components/lazyDoor'
 import { PanelSlotContext } from './panelSlot'
 import ChartWidget from './widgets/ChartWidget'
 import WatchlistWidget from './widgets/WatchlistWidget'
@@ -25,13 +25,15 @@ import VolumeScanWidget from './widgets/VolumeScanWidget'
 import TradeExchangeNewsWidget from './widgets/TradeExchangeNewsWidget'
 // ⭐ (2026-11-29, the cold first open) THE NH/NL PULSE AND THE SCATTER ARE THEIR OWN CHUNKS: they draw with echarts (echarts-for-react), and their
 // static imports put echarts + zrender into the /charts first-open graph of every board. `lazyDoor` (#3180): synchronous
-// once loaded, the neutral "Loading…" placeholder until then, a failed load is a retry (WidgetDoorBoundary), never a
+// once loaded, the neutral "Loading…" placeholder until then, a failed load is a retry (lazyDoor's DoorBoundary), never a
 // reload. Rail: chartsGraphNoEcharts.test.js.
 // (one declaration carries the import: the registry census reads WORKSPACE_WIDGETS' bindings by the import in the init)
 let nhnlPulseDoor = null
 const NhnlPulseWidget = (nhnlPulseDoor = lazyDoor(() => import('./widgets/NhnlPulseWidget'))).Component
 let scatterDoor = null
 const ScatterWidget = (scatterDoor = lazyDoor(() => import('./widgets/ScatterWidget'))).Component
+/** Tests only: the two widget doors (a load elsewhere is `door.preload()`). */
+export const __widgetDoorsForTests = { nhnlPulse: nhnlPulseDoor, scatter: scatterDoor }
 import WidgetHeader from './WidgetHeader'
 import { useBodySurface } from './uctSurface'
 import { UctHeaderSlotContext, UCT_ONE_ROW_MIN_W, UCT_ICON_ONLY_TITLE } from './uctHeaderSlot'
@@ -132,28 +134,17 @@ function WidgetErrorFallback({ type, onRemove, withHeader = false }) {
   )
 }
 
-// A lazy widget whose chunk failed to load (offline, a deploy in between) is not an error in the widget: a retry on the
-// member's press, nothing reloads. ⛔ Only a load failure: once the module is in, an error is the widget's and goes on to
-// the ErrorBoundary above, exactly as for an eager widget.
-class WidgetDoorBoundary extends Component {
-  constructor(props) {
-    super(props)
-    this.state = { error: null }
-    this.retry = () => { this.props.door.reset(); this.setState({ error: null }) }
-  }
-
-  static getDerivedStateFromError(error) { return { error } }
-
-  render() {
-    if (!this.state.error) return this.props.children
-    if (this.props.door.loaded()) throw this.state.error
-    const label = TYPE_LABEL[this.props.type] || this.props.type || 'widget'
-    return (
-      <div className={styles.unknownWidget} role="alert" data-widget-load-failed={this.props.type || ''}>
-        This {label} could not load. <button type="button" onClick={this.retry}>Try again</button>
-      </div>
-    )
-  }
+// A lazy widget whose chunk failed to load (offline, a deploy in between) is not an error in the widget: lazyDoor's
+// DoorBoundary (#3180) draws this retry, renders the widget once the module has loaded (a retry, or a load elsewhere), and
+// re-throws any other error to the widget's ErrorBoundary. The widget itself is read at render time (DoorBody), so a retry
+// never re-renders the rejected lazy.
+function WidgetLoadRetry({ type, retry }) {
+  const label = TYPE_LABEL[type] || type || 'widget'
+  return (
+    <div className={styles.unknownWidget} role="alert" data-widget-load-failed={type || ''}>
+      This {label} could not load. <button type="button" onClick={retry}>Try again</button>
+    </div>
+  )
 }
 
 function WidgetBody({ groupId, type, color, opts, onOptsChange, slotReady }) {
@@ -169,7 +160,7 @@ function WidgetBody({ groupId, type, color, opts, onOptsChange, slotReady }) {
   const binding = WORKSPACE_WIDGETS[type]
   if (!binding) return <div className={styles.unknownWidget}>Unknown widget type: {type}</div>
   const door = binding.component === NhnlPulseWidget ? nhnlPulseDoor : binding.component === ScatterWidget ? scatterDoor : null
-  const Widget = door ? door.Component : binding.component
+  const Widget = binding.component
   // Suspense boundary for the lazy Notebook (a no-op passthrough for the eagerly
   // imported widgets, which never suspend). `key={groupId}` on the boundary itself
   // resets a tripped boundary if the widget's identity changes under it (a tab
@@ -180,9 +171,9 @@ function WidgetBody({ groupId, type, color, opts, onOptsChange, slotReady }) {
         <WidgetDoorContext.Provider value={groupId}>
           <PanelSlotContext.Provider value={slotReady}>
             {door ? (
-              <WidgetDoorBoundary door={door} type={type}>
-                <Widget {...binding.props({ colorKey: key, opts, onOptsChange, groupId })} />
-              </WidgetDoorBoundary>
+              <DoorBoundary door={door} fallback={(retry) => <WidgetLoadRetry type={type} retry={retry} />}>
+                <DoorBody door={door} {...binding.props({ colorKey: key, opts, onOptsChange, groupId })} />
+              </DoorBoundary>
             ) : <Widget {...binding.props({ colorKey: key, opts, onOptsChange, groupId })} />}
           </PanelSlotContext.Provider>
         </WidgetDoorContext.Provider>
