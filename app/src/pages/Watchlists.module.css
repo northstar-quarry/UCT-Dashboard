@@ -1618,7 +1618,10 @@
    rides this content-sized inner box so it hugs the value (a small rounded box),
    not the full-width grid cell. */
 .tickInner { display: inline-block; padding: 0 2px; border-radius: 3px; }
-.tickFlash { font-weight: 800; }
+/* (2026-11-29, zero shifts) the price / volume tick's bold pulse WITHOUT a width change: a heavier font-weight widened the
+   value on every tick (a reflow per tick per row during a session); a same-colour text-shadow thickens the strokes and
+   lays out exactly as the resting value does */
+.tickFlash { text-shadow: 0.35px 0 0 currentColor, -0.35px 0 0 currentColor; }
 .tickUp   { animation: wlTickUp 0.48s ease-out; }
 .tickDown { animation: wlTickDown 0.48s ease-out; }
 /* Tint colors are user-set 8-digit hex (Watchlist Settings — color + opacity). */
