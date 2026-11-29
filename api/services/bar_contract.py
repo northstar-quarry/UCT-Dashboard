@@ -243,8 +243,11 @@ def compute(ticker: str, tf: str, session, rows: list, *, delta: bool = False,
     # + the corrections-ledger epoch (bars_corrections): rises with every ledger version that corrects OR retires the
     # ticker, so a browser holding a copy from before (or after) a correction replaces it whole.
     from api.services import bars_corrections as _cor
+    # + the no-trade filler epoch (bars_fillers, 2026-11-29): every daily series once, so a browser holding a copy with
+    # the filler days replaces it whole.
+    from api.services import bars_fillers as _fill
     out["history_rev"] = (int(meta.get("history_rev") or 0) + _bid.history_epoch(tkr, tf)
-                          + _reb.history_epoch(tkr, tf) + _cor.history_epoch(tkr, tf))
+                          + _reb.history_epoch(tkr, tf) + _cor.history_epoch(tkr, tf) + _fill.history_epoch(tf))
     # The basis the stored rows are on, read with (before) the rows like every claim here:
     # the heal writes rows + stamp in one transaction, so a stamp read first never names a
     # basis newer than the rows that follow (a racing heal also moves history_rev).
