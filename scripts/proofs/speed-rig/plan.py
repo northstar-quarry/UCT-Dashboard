@@ -119,6 +119,8 @@ ACT_PASSES = [
     ("resize-D", ["--tf=D", "--pattern=resize", "--act-n=5", "--act-fit=1"], 13, 0, False),
     ("bg-D5", ["--tf=D", "--tf2=5", "--pattern=bg", "--bg-ms=30000,180000"], 13, 0, True),
     ("open-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=open", "--open-reloads=2"], 13, 0, False),
+    # (2026-11-29) the boot-garbage budget: the same opens, every allocated byte summed (grade_acts OPEN_ALLOC_MB); untimed
+    ("openalloc-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=open", "--open-reloads=2", "--open-alloc=1"], 13, 0, False),
     ("popup", ["--tf=D", "--pattern=popup", "--act-n=4"], 13, 0, False),
     ("live-m5h1", [f"--board={BOARDS_DIR}/m5h1-board.json", "--pattern=live", "--live-ms=240000", "--live-synthetic=20"], 13, 0, True),
 ]
