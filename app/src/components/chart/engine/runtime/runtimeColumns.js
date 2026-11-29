@@ -29,7 +29,7 @@ import { interpret, isIntradayTf } from '../ast/interpret.js'
 import { TABLE, BAR_READERS, sha256Hex } from '../ast/parse.js'
 import { RUNTIME_START_LATCHED_GUARD, START_LATCHED_REASON, FRED_RS_SOURCE_SHA256, START_FREE_MIN_BARS,
   START_FREE_FROM_BAR, isStartFreeOnChart, isNonDailyTf, START_FREE_DOT_SHORT_REASON, startFreeSettingsAdmit,
-  historicalDotsOn, START_FREE_OLDEST_DOTS_REASON } from './startLatched.js'
+  historicalDotsOn, START_FREE_OLDEST_DOTS_REASON, ratingLatchStartFree, isDailyRatingLabel } from './startLatched.js'
 import { POOL_LIMITS } from '../objectPool.js'
 import { cloneValues } from './vmState.js'
 import { SLOT } from './ir.js'
@@ -1276,9 +1276,13 @@ function computeStartFree(def, rows, ctx, opts) {
     const cap = POOL_LIMITS.label.fallback
     const labels = p.live.filter((o) => o && o.family === 'label')
     const kept = new Set(labels.slice(Math.max(0, labels.length - cap)).map((o) => o.id))
+    // ⭐⭐ (Q-FRED-DOTS100, 2026-11-29) a daily chart that starts on or before the seed's first row latches the listing
+    // run's levels (`startLatched.js::ratingLatchStartFree`): its two rating labels are served
+    const ratingFree = ratingLatchStartFree(rows, ctx)
+    const lastBar = rows.length - 1
     for (const o of p.live) {
       const survives = !(o && o.family === 'label') || kept.has(o.id)
-      ;(survives && isStartFreeOnChart(o, tf) ? live : latched).push(o)
+      ;(survives && (isStartFreeOnChart(o, tf) || (ratingFree && isDailyRatingLabel(o, lastBar))) ? live : latched).push(o)
     }
     const historical = historicalDotsOn(ctx && ctx.runtimeInputs)
     const sites = [...new Set(latched.map((o) => o && o.site).filter((s) => typeof s === 'string'))]
