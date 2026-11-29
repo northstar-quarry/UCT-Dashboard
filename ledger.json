@@ -15332,6 +15332,26 @@
     "IBG",
     "PBHC"
    ]
+  },
+  {
+   "id": "cloud/46213931264-1/COV-def-tabs",
+   "at": "2026-11-29T02:38:45+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NNVC",
+    "BYRN",
+    "CHOW"
+   ]
+  },
+  {
+   "id": "cloud/46213931264-1/COV-zo-tabs",
+   "at": "2026-11-29T02:38:45+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MBIO",
+    "ALDX",
+    "CLDI"
+   ]
   }
  ]
 }
