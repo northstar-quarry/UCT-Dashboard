@@ -1,11 +1,11 @@
 UCT datasets (schema only; describe a dataset for its fields)
-breadth.daily · series · keys universe{us,nyse,nasdaq} · pct_above_5sma, pct_above_10sma, pct_above_20sma, pct_above_40sma, pct_above_50sma, pct_above_100sma, … · final · ops compare find forward read similar stats values_at
-cot.positioning · series · keys market group{large_spec,commercial,small_spec} · net · final · ops compare find forward read stats values_at
+breadth.daily · series · keys universe{us,nyse,nasdaq} · pct_above_5sma, pct_above_10sma, pct_above_20sma, pct_above_40sma, pct_above_50sma, pct_above_100sma, … · final · ops backward compare find forward read similar stats values_at
+cot.positioning · series · keys market group{large_spec,commercial,small_spec} · net · final · ops backward compare find forward read stats values_at
 earnings.dates · events · keys symbol · next_earnings_date, days_to_earnings, earnings_session · final · ops exclude filter join
-econ.series · series · keys symbol · USCPI, USCPINSA, USCORECPI, USCORECPINSA, USCPIFOOD, USCPIENERGY, … · final · ops compare find forward read stats values_at
+econ.series · series · keys symbol · USCPI, USCPINSA, USCORECPI, USCORECPINSA, USCPIFOOD, USCPIENERGY, … · final · ops backward compare find forward read stats values_at
 fundamental.pit · series · keys symbol · no fields yet · final · ops compare read values_at
 market_cap.pit · series · keys symbol · market_cap · final · ops compare read values_at
-price.daily · panel · keys symbol · open, close, rsi, pct_from_sma, bb_pct_b, macd_hist, … · final · ops compare event_study find forward read stats values_at
+price.daily · panel · keys symbol · open, close, rsi, pct_from_sma, bb_pct_b, macd_hist, … · final · ops backward compare event_study find forward read stats values_at
 screener.snapshot · table · keys symbol · sector, exchange, beta, market_cap, price, avg_volume_30d, … · final · ops exclude filter metric rank scan top
 cards analyst: actions, ratings
 cards bars: daily

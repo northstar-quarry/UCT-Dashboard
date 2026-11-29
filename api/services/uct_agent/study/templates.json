@@ -41,6 +41,56 @@
         "{forward.2.missing_note} in the breadth columns.",
         "Descriptive, not predictive."
       ]
+    },
+    "event_study.v1": {
+      "requires": [
+        "find",
+        "event_study"
+      ],
+      "lines": [
+        "{event_study.events_used} qualifying days are studied, entering at {event_study.entry_words}; each one is listed in the table with its dates and the result at every horizon.",
+        "{event_study.horizon} later, the price was higher {event_study.positive} of {event_study.n} times ({event_study.hit_ci}); median {event_study.median}, mean {event_study.mean}.",
+        "Over every session in the same span: higher {event_study.baseline_positive_rate} of the time, median {event_study.baseline_median}.",
+        "{event_study.incomplete_note}.",
+        "{event_study.missing_note}.",
+        "{event_study.excluded_note}.",
+        "{event_study.overlap_note}.",
+        "{event_study.last_note}.",
+        "{event_study.small_sample_note}.",
+        "Price return (split-adjusted, not dividend-adjusted). Descriptive, not predictive."
+      ]
+    },
+    "stats.v1": {
+      "requires": [
+        "stats"
+      ],
+      "lines": [
+        "{stats.of}: {stats.n} values, median {stats.median}, mean {stats.mean}, from {stats.min} to {stats.max}.",
+        "{stats.hit} of {stats.n} were {stats.hit_words} ({stats.hit_ci}).",
+        "Every session in the same span: median {stats.baseline_median}; {stats.baseline_hit_rate} {stats.hit_words}.",
+        "{stats.baseline_note}.",
+        "{stats.unknown_note}.",
+        "{stats.small_sample_note}.",
+        "Descriptive, not predictive."
+      ]
+    },
+    "backward_then_forward.v1": {
+      "requires": [
+        "find",
+        "backward",
+        "forward"
+      ],
+      "lines": [
+        "The qualifying days: {find.dates}.",
+        "Over the {backward.horizon} before them, the change was positive {backward.positive} of {backward.n} times (median {backward.median}).",
+        "{backward.before_history_note}.",
+        "{backward.missing_note}.",
+        "{forward.horizon} after them, the price was higher {forward.positive} of {forward.n} times (median {forward.median}).",
+        "{forward.incomplete_note}.",
+        "{forward.missing_note}.",
+        "{backward.small_sample_note}.",
+        "Descriptive, not predictive."
+      ]
     }
   }
 }
