@@ -128,7 +128,8 @@ import { runtimeErrorWords } from './runtimeErrorText'
 // ⛔ One authority, three callers — this line is an alias, never a second copy.
 export { bindConstsFor }
 import { timeframeFlags } from '../indicators'
-import { smaOfSeries, emaOfSeries, smaColumn, emaColumn, maSeries, MA_TYPES, numbersToPoints } from '../movingAverages'
+import { smaOfSeries, emaOfSeries, smaColumn, emaColumn, MA_TYPES, numbersToPoints } from '../movingAverages'
+import { maColumnIncremental } from '../maIncremental'
 import { TECH_CATEGORY as CAT } from '../technicalCategories'
 import * as S from '../technicalStudies'
 import { checkBudget } from './ast/budget'
@@ -1997,17 +1998,26 @@ const NATIVE_COMPUTE = {
     // ⛔ SMA AND EMA TAKE THEIR SHIPPED PATHS UNCHANGED — every saved average. ⚡ (2026-11-28) Written straight into
     // the column (`smaColumn` / `emaColumn`: the shipped loops, the same IEEE-754 numbers, no point object per bar);
     // `toColumn` takes a column of the input's length as it is.
+    // ⚡ (2026-11-29, lane D, measured) NOT through the carried-state steppers below: over 16k rows the shipped column is
+    // 0.05 ms and one Float64Array, carrying the state is 0.07-0.14 ms (the prefix compare, the copy) and allocates the
+    // same column, so it would only add the private copies it keeps. The other kinds are where the win is.
     if (p.maType === 'ema') return { ma: ownColumn(emaColumn(src, p.period, n)) }
     if (!p.maType || p.maType === 'sma') return { ma: ownColumn(smaColumn(src, p.period, n)) }
-    const values = Array.from({ length: n }, (_, i) => (i < src.length ? src[i] : NaN))
     // ⛔ VWMA WEIGHTS BY **THIS CHART'S** VOLUME, so it is only offered a source
     // that lives on this chart's bars: a bar field or another instance's output.
     // A foreign symbol (`sym:QQQ`), a fundamental or an economic series has no
     // bar-aligned volume of its own, and weighting it by the chart symbol's
     // volume would draw a plausible line that means nothing — so it draws none.
     if (p.maType === 'vwma' && !vwmaSourceAllowed(p.source)) return { ma: new Array(n) }
-    const vol = p.maType === 'vwma' ? bars.map((b) => (b ? Number(b.v) : NaN)) : null
-    return { ma: numbersToPoints(maSeries(p.maType, values, p.period, vol), n) }
+    // ⭐⭐ (2026-11-29, lane D) THE OTHER KINDS THROUGH ONE STEPPER THAT CARRIES ITS STATE (`maIncremental.js`): the
+    // shipped loops one row at a time, so a new bars array that only appends rows (or moves the forming bar) copies the
+    // values already known and computes just the new rows, resumed from the exact state the full run had there; anything
+    // else (older history prepended, a split re-adjustment, another symbol) is computed from the first row. Bit for bit
+    // `maSeries`' column (maIncremental.test.js), written straight into the column: no `Array.from` copy of the source,
+    // no intermediate arrays, no point object per bar (measured, 16k rows: hma 1.0 ms -> 0.08 ms on an append, tema 1.0 ->
+    // 0.14; a cold compute about the same as before).
+    const vol = p.maType === 'vwma' ? (i) => { const b = bars[i]; return b ? Number(b.v) : NaN } : null
+    return { ma: ownColumn(maColumnIncremental(p.maType, src, p.period, n, vol)) }
   },
 
   // ⛔ THE BARS' OWN TWO FIELDS, MULTIPLIED — no window, no smoothing, no
