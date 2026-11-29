@@ -79,10 +79,12 @@
         "metric"
       ],
       "lines": [
-        "Added the metric {metric.name}: {metric.computed} rows have a value and {metric.null} do not.",
-        "{metric.div_by_zero} rows divided by zero and {metric.non_finite} gave a number too large to show; their metric is empty.",
-        "Ranked by {rank.by}; {rank.null} without a value are {rank.null_placement}.",
-        "Kept {filter.matched} that match; {filter.unknown_dropped} without a value were left out.",
+        "Added the metric {metric.name} to each row.",
+        "{metric.computed_note}.",
+        "{metric.null_note}.",
+        "{metric.div_by_zero_note}.",
+        "{metric.non_finite_note}.",
+        "Ranked by {rank.by}.",
         "Top {top.returned}: {top.tickers}."
       ]
     },

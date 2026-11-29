@@ -95,7 +95,17 @@ def _metric(inputs: dict, a: dict, ctx: dict) -> Result:
     out = Table(type=t.type, columns=list(t.columns) + [col], rows=rows, ordered=t.ordered,
                 sources=frozenset(sources), meta=meta)
     nulls = sum(reasons.values())
-    return Result(out, counts={"name": name, "computed": len(rows) - nulls, "null": nulls, **reasons},
+    counts = {"name": name, "computed": len(rows) - nulls, "null": nulls, **reasons}
+    # template lines read these `_note` counts, set ONLY when the count is not 0 (a line with an unset one is dropped)
+    if counts["computed"]:
+        counts["computed_note"] = f"{counts['computed']} rows have a value"
+    if nulls:
+        counts["null_note"] = f"{nulls} rows have no value"
+    if reasons[E.DIV_ZERO]:
+        counts["div_by_zero_note"] = f"{reasons[E.DIV_ZERO]} rows divided by zero, so their metric is empty"
+    if reasons[E.NON_FINITE]:
+        counts["non_finite_note"] = f"{reasons[E.NON_FINITE]} rows gave a number too large to show, so their metric is empty"
+    return Result(out, counts=counts,
                   notes=[_NOTES[k] for k in (E.NULL_INPUT, E.DIV_ZERO, E.NON_FINITE) if reasons[k]])
 
 

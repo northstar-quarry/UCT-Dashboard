@@ -147,7 +147,8 @@ def test_null_propagates_and_division_by_zero_and_overflow_are_counted():
     res = _run(_t(rows), "a / b + c")
     vals = [r["m"] for r in res.table.rows]
     assert vals == [3.0, None, None, None, None, None, None, None]
-    assert res.counts == {"name": "m", "computed": 1, "null": 7, "null_input": 4, "div_by_zero": 2, "non_finite": 1}
+    assert {k: v for k, v in res.counts.items() if not k.endswith("_note")} == {
+        "name": "m", "computed": 1, "null": 7, "null_input": 4, "div_by_zero": 2, "non_finite": 1}
     assert len(res.notes) == 3
     # nothing is filled and the input rows are not changed
     assert "m" not in rows[0]
@@ -449,6 +450,26 @@ def test_template_is_draft_and_its_placeholders_are_metric_counts():
         for op, name in re.findall(r"\{([a-z_]+)(?:\.[1-9])?\.([a-z_]+)\}", line):
             if op == "metric":
                 assert f'"{name}"' in src or f"{name}=" in src or name in ("null_input", "div_by_zero", "non_finite"), name
+
+
+def _summary(rows, expr):
+    res = _run(_t(rows), expr)
+    node = {"id": "n1", "op": "metric", "status": "ok", "counts": res.counts, "args": {"expr": expr, "name": "m"}}
+    return present.summary("metric.v1", [node], {"n1": res.table})
+
+
+def test_metric_v1_count_lines_print_only_when_the_count_is_not_zero():
+    clean = _summary([{"symbol": "AAA", "a": 6.0, "b": 3.0, "c": 1.0}], "a / b")
+    assert clean == ["Added the metric m to each row.", "1 rows have a value."]
+    assert not any("divided by zero" in x or "no value" in x or "too large" in x for x in clean)
+    mixed = _summary([{"symbol": "AAA", "a": 6.0, "b": 3.0, "c": 1.0}, {"symbol": "BBB", "a": 6.0, "b": 0.0, "c": 1.0},
+                      {"symbol": "CCC", "a": 1e308, "b": 1e-308, "c": 1.0}], "a / b")
+    assert mixed == ["Added the metric m to each row.", "1 rows have a value.", "2 rows have no value.",
+                     "1 rows divided by zero, so their metric is empty.",
+                     "1 rows gave a number too large to show, so their metric is empty."]
+    none_ok = _summary([{"symbol": "AAA", "a": None, "b": 3.0, "c": 1.0}], "a / b")
+    assert none_ok == ["Added the metric m to each row.", "1 rows have no value."]
+    assert not any(re.search(r"0", x) for x in clean + mixed + none_ok)
 
 
 # ── mutants ──────────────────────────────────────────────────────────────────────────────────────────────────────
