@@ -1,0 +1,89 @@
+// app/src/components/chart/builder/authoring/jsScriptAnswer.js
+//
+// ⭐⭐ THE SCRIPT LANE'S ANSWER IN THE BUILDER (2026-11-29): the assistant wrote a UCT JavaScript indicator
+// (`api/services/script_js_conversation.py`). This window runs it in the sandbox ON THE MEMBER'S CHART (the bars the
+// chart computes on), sends the sandbox's own error back for a repair (at most `MAX_JS_ROUNDS`), and turns the
+// program's own declaration (`indicator({ name, pane, inputs, outputs })`) into a stored definition
+// (`compute.kind === 'script'`) the member adds to the chart with one press.
+//
+// ⛔ THE VERDICT IS THE SANDBOX'S, NEVER THE ASSISTANT'S: "Runs on this chart" is said only after a run over the chart's
+// bars returned every declared output; anything else names the sandbox's error.
+import { loadSandbox, runScript, ScriptLaneError } from '../../engine/jsLane/jsSandbox.js'
+
+export const MAX_JS_ROUNDS = 2
+const MARKER = Object.freeze({ above: { position: 'aboveBar', shape: 'arrowDown' }, below: { position: 'belowBar', shape: 'arrowUp' } })
+const INPUT_KINDS = Object.freeze({ int: 'int', float: 'float', number: 'float', bool: 'bool', boolean: 'bool' })
+
+function newId() {
+  const bytes = new Uint8Array(6)
+  if (globalThis.crypto && typeof globalThis.crypto.getRandomValues === 'function') globalThis.crypto.getRandomValues(bytes)
+  else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256)
+  return `u_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`
+}
+
+/** The stored definition for a program whose sandbox run declared `meta`. */
+export function definitionFromScript({ source, data = [], name = '', reply = '' }, meta, { id = newId() } = {}) {
+  const outputs = Object.entries((meta && meta.outputs) || {})
+  const plots = outputs.map(([key, o]) => {
+    const base = { key, label: o.label || key, ...(o.color ? { color: o.color } : {}) }
+    if (o.type === 'histogram') return { ...base, style: 'histogram' }
+    if (o.type === 'marker') return { ...base, style: 'markers', marker: { ...(MARKER[o.position] || MARKER.below) } }
+    return { ...base, style: 'line', width: 2 }
+  })
+  const inputs = Object.entries((meta && meta.inputs) || {})
+    .filter(([, s]) => s && INPUT_KINDS[s.type])
+    .map(([key, s]) => ({ key, label: s.label || key, type: INPUT_KINDS[s.type], default: s.default,
+      ...(typeof s.min === 'number' ? { min: s.min } : {}), ...(typeof s.max === 'number' ? { max: s.max } : {}) }))
+  const title = String(name || (meta && meta.name) || 'Indicator').slice(0, 60)
+  return {
+    schemaVersion: 1, id, version: 1,
+    compute: { kind: 'script', fn: `script:${id}`, rev: 1, source, data: Array.isArray(data) ? data : [] },
+    meta: { name: title, shortName: title.slice(0, 20), category: 'Custom', description: String(reply || '').slice(0, 400),
+      tags: ['custom', 'javascript'] },
+    placement: meta && meta.pane === 'price' ? { target: 'price' } : { target: 'pane', pane: { height: 0.2 } },
+    inputs, plots,
+  }
+}
+
+/** Run a program on the chart's bars. `{ok: true, meta}` or `{ok: false, error}` (the sandbox's own words). */
+export async function checkJs(source, chart) {
+  try {
+    const Q = await loadSandbox()
+    const bars = (chart && Array.isArray(chart.bars) ? chart.bars : []).slice(-5000)
+    const r = runScript(Q, source, { bars, data: {} })
+    const outs = Object.keys(r.meta.outputs || {})
+    if (!outs.length) return { ok: false, error: 'the program declares no outputs' }
+    return { ok: true, meta: r.meta }
+  } catch (e) {
+    return { ok: false, error: e instanceof ScriptLaneError ? `${e.code}: ${e.message}` : String((e && e.message) || e) }
+  }
+}
+
+/**
+ * Settle a JavaScript answer: run it, repair it through `resend(refusal)` while it fails (bounded), and return the
+ * transcript entry. `{entry, definition}`; `definition` is null when the program never ran.
+ */
+export async function settleJs(res, resend, { chart, cancelled = () => false } = {}) {
+  let answer = res
+  let rounds = 0
+  let check = await checkJs(answer.script.source, chart)
+  while (!check.ok && rounds < MAX_JS_ROUNDS && !cancelled()) {
+    rounds += 1
+    const again = await resend({ lane: 'js', round: rounds, source: answer.script.source, errors: [check.error] })
+    if (!again || !again.ok || again.turn !== 'js' || !again.script) break
+    answer = again
+    check = await checkJs(answer.script.source, chart)
+  }
+  const script = answer.script
+  const said = typeof answer.reply === 'string' ? answer.reply : ''
+  if (!check.ok) {
+    return { definition: null, entry: { role: 'uct', kind: 'script-js', said,
+      lines: [`The chart could not run this indicator: ${check.error}`,
+        ...(rounds ? [`The assistant rewrote it ${rounds === 1 ? 'once' : `${rounds} times`}.`] : [])],
+      jsScript: { source: script.source, name: script.name || '', runs: false } } }
+  }
+  const definition = definitionFromScript({ source: script.source, data: script.data, name: script.name, reply: said }, check.meta)
+  return { definition, entry: { role: 'uct', kind: 'script-js', said,
+    lines: ['Runs on this chart. UCT computed every bar of it here; nothing was added yet.'],
+    jsScript: { source: script.source, name: script.name || '', runs: true, definition } } }
+}

@@ -1,0 +1,50 @@
+import { describe, it, expect } from 'vitest'
+import { settleJs, definitionFromScript, checkJs, MAX_JS_ROUNDS } from './jsScriptAnswer'
+import { validateUserDefinitions } from '../../engine/nativeRegistry'
+
+const closes = [10, 11, 12, 13, 14, 15, 14, 13, 16, 17]
+const CHART = { bars: closes.map((c, i) => ({ t: Date.UTC(2026, 0, 5 + i), o: c, h: c + 1, l: c - 1, c, v: 1000 })), ctx: {} }
+const GOOD = `indicator({ name: 'Fast over slow', pane: 'price',
+  inputs: { fast: { type: 'int', default: 3, label: 'Fast' } },
+  outputs: { f: { type: 'line', label: 'Fast', color: '#2962ff' }, x: { type: 'marker', label: 'Cross', position: 'below' } },
+  compute(bar) { const f = bar.ta.sma('close', bar.input.fast); bar.set('f', f); return { f, x: bar.ta.crossover('close', 'f') } } })`
+const answer = (source) => ({ ok: true, turn: 'js', reply: 'A fast average with cross markers.', script: { name: 'Fast', source, data: [], round: 0 } })
+
+describe('the JavaScript answer in the builder', () => {
+  it('⭐ a program that runs becomes a definition the registry validates and installs', async () => {
+    const r = await settleJs(answer(GOOD), async () => null, { chart: CHART })
+    expect(r.entry.jsScript.runs).toBe(true)
+    const d = r.definition
+    expect(d.compute).toMatchObject({ kind: 'script', source: GOOD })
+    expect(d.placement).toEqual({ target: 'price' })
+    expect(d.plots.map((p) => [p.key, p.style])).toEqual([['f', 'line'], ['x', 'markers']])
+    expect(d.plots[1].marker).toEqual({ position: 'belowBar', shape: 'arrowUp' })
+    expect(d.inputs).toEqual([{ key: 'fast', label: 'Fast', type: 'int', default: 3 }])
+    const { defs, errors } = validateUserDefinitions([d])
+    expect(errors).toEqual([])
+    expect(defs).toHaveLength(1)
+  })
+  it('⭐ a failing program goes back with the sandbox\'s own error, and the repaired one is kept', async () => {
+    const sent = []
+    const r = await settleJs(answer('indicator({ outputs: { a: {} }, compute(bar) { return { a: nope } } })'),
+      async (refusal) => { sent.push(refusal); return answer(GOOD) }, { chart: CHART })
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ lane: 'js', round: 1 })
+    expect(sent[0].errors[0]).toContain('nope')
+    expect(r.entry.jsScript.runs).toBe(true)
+  })
+  it('⛔ repairs stop at the bound, and the entry names the error', async () => {
+    let n = 0
+    const bad = answer('indicator({ outputs: { a: {} }, compute(bar) { return { a: nope } } })')
+    const r = await settleJs(bad, async () => { n += 1; return bad }, { chart: CHART })
+    expect(n).toBe(MAX_JS_ROUNDS)
+    expect(r.definition).toBe(null)
+    expect(r.entry.lines[0]).toContain('could not run')
+  })
+  it('a program declaring no outputs does not run', async () => {
+    expect((await checkJs('indicator({ outputs: {}, compute() { return {} } })', CHART)).ok).toBe(false)
+  })
+  it('an own-pane program is placed in a pane', () => {
+    expect(definitionFromScript({ source: 'x' }, { pane: 'own', outputs: { a: { type: 'histogram' } } }).placement.target).toBe('pane')
+  })
+})
