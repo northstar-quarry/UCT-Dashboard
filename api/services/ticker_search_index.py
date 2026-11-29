@@ -460,6 +460,34 @@ def common_stocks_encoded() -> tuple[bytes, bool]:
     return enc, bool(body["ready"])
 
 
+_ETF_CACHE: dict = {"key": None, "body": None, "ready": False}
+
+
+def etfs_encoded() -> tuple[bytes, bool]:
+    """(2026-11-29) (the JSON bytes of `etfs()`, ready?), built once per index build like `common_stocks_encoded`."""
+    with _LOCK:
+        key = (_BUILT_AT, _SNAP_V, len(_INDEX))
+        if _ETF_CACHE["key"] == key and _ETF_CACHE["body"] is not None:
+            return _ETF_CACHE["body"], _ETF_CACHE["ready"]
+    body = etfs()
+    enc = json.dumps(body, separators=(",", ":")).encode("utf-8")
+    with _LOCK:
+        _ETF_CACHE.update({"key": key, "body": enc, "ready": bool(body["ready"])})
+    return enc, bool(body["ready"])
+
+
+def etfs() -> dict:
+    """(2026-11-29, the chart search's local list) every symbol the index classifies as an ETF, with its exchange label:
+    {"ready", "built_at", "count", "rows": [[sym, exch], ...]}, sorted. The browser's symbol search completes ETF text
+    (GLD, SLV) from it at the keystroke, as it does stocks from the cap universe and the common shares. Not ready while
+    the index holds no rows."""
+    with _LOCK:
+        rows = list(_INDEX)
+        at = _BUILT_AT
+    out = sorted([r["sym"], r.get("exch") or ""] for r in rows if r.get("type") == "etf" and r.get("sym"))
+    return {"ready": bool(rows), "built_at": at or None, "count": len(out), "rows": out}
+
+
 def common_stocks() -> dict:
     """(2026-11-28, the speed rig's ticker pool) every symbol Massive types as an operating company's common share
     (raw CS / ADRC: COMMON_TYPES), with its exchange label: {"ready", "built_at", "count", "rows": [[sym, exch], ...],

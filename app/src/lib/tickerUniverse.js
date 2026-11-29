@@ -34,11 +34,19 @@ let _cap = null          // the cap universe's own sorted symbols (the server's 
 let _common = null       // the common shares beyond it (sorted), or null
 let _commonLoading = null
 let _commonAt = 0
+// (2026-11-29) THE ETFS of the search index (/api/ticker-universe/etfs): the cap universe and the common shares are
+// stocks only, so ETF text (GLD, SLV) completed to a stock that starts with it (GLDD, SLVM). Kept beside them like the
+// common shares: known and completed, ranked after the ranked names, a day in this browser, "not ready" never kept.
+const ETF_STORE_KEY = 'uct.tickerUniverse.etfs'
+const ETF_URL = '/api/ticker-universe/etfs'
+let _etf = null
+let _etfLoading = null
+let _etfAt = 0
 
 /** The readers' list: the cap universe and the common shares, one sorted array (a symbol once). */
 function _rebuild() {
-  if (!_cap && !_common) { _list = null; _set = null; return }
-  const set = new Set([...(_cap || []), ...(_common || [])])
+  if (!_cap && !_common && !_etf) { _list = null; _set = null; return }
+  const set = new Set([...(_cap || []), ...(_common || []), ...(_etf || [])])
   _list = [...set].sort()
   _set = set
 }
@@ -106,6 +114,38 @@ export function ensureCommonShares({ fetchImpl } = {}) {
     .catch(() => !!_common)
     .finally(() => { _commonLoading = null })
   return _commonLoading
+}
+
+/** Load the ETFs of the search index (this browser's copy at once, else the server, once a day). Never rejects. */
+export function ensureEtfs({ fetchImpl } = {}) {
+  if (!_etf) {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(ETF_STORE_KEY) : null
+      const c = raw ? JSON.parse(raw) : null
+      if (c && Array.isArray(c.symbols) && c.symbols.length) { _etf = [...new Set(c.symbols.map((s) => String(s).toUpperCase()))].sort(); _etfAt = Number(c.at) || 0; _rebuild() }
+    } catch { /* no copy */ }
+  }
+  if (_etf && Date.now() - _etfAt < FRESH_MS) return Promise.resolve(true)
+  if (_etfLoading) return _etfLoading
+  const f = fetchImpl || (typeof fetch === 'function' ? fetch : null)
+  if (!f) return Promise.resolve(!!_etf)
+  _etfLoading = Promise.resolve()
+    .then(() => f(ETF_URL, { credentials: 'same-origin' }))
+    .then((r) => (r && r.ok ? r.json() : null))
+    .then((j) => {
+      if (!j || j.ready !== true || !Array.isArray(j.rows) || !j.rows.length) return !!_etf
+      const syms = j.rows.map((r) => (Array.isArray(r) ? r[0] : r)).filter((s) => typeof s === 'string' && s)
+      if (syms.length) {
+        _etf = [...new Set(syms.map((s) => s.toUpperCase()))].sort()
+        _etfAt = Date.now()
+        _rebuild()
+        try { localStorage.setItem(ETF_STORE_KEY, JSON.stringify({ at: _etfAt, symbols: _etf })) } catch { /* memory only */ }
+      }
+      return !!_etf
+    })
+    .catch(() => !!_etf)
+    .finally(() => { _etfLoading = null })
+  return _etfLoading
 }
 
 function _writeCache(v, symbols) {
@@ -209,5 +249,6 @@ export function rankedCompletions(prefix, k = 3, { score = null, exclude = null 
 export function __resetTickerUniverseForTests({ cache = true } = {}) {
   _list = null; _set = null; _loading = null; _checkedAt = 0; _v = null; _pop = new Map()
   _cap = null; _common = null; _commonLoading = null; _commonAt = 0
-  if (cache) { try { localStorage.removeItem(STORE_KEY); localStorage.removeItem(COMMON_STORE_KEY) } catch { /* */ } }
+  _etf = null; _etfLoading = null; _etfAt = 0
+  if (cache) { try { localStorage.removeItem(STORE_KEY); localStorage.removeItem(COMMON_STORE_KEY); localStorage.removeItem(ETF_STORE_KEY) } catch { /* */ } }
 }

@@ -7,7 +7,7 @@ import { test, expect, vi, beforeEach, afterEach } from 'vitest'
 import SymbolSearch from './SymbolSearch'
 import { __resetTickerUniverseForTests } from '../../lib/tickerUniverse'
 
-const UNIVERSE = { v: 't', symbols: ['NVDA', 'NVO', 'NVMI', 'AAPL'], pop: [1, 2, 3, 4] }
+const UNIVERSE = { v: 't', symbols: ['NVDA', 'NVO', 'NVMI', 'AAPL', 'GLDD'], pop: [1, 2, 3, 4, 5] }
 let searches = []
 
 beforeEach(() => {
@@ -16,7 +16,7 @@ beforeEach(() => {
   searches = []
   global.fetch = vi.fn((url, opts = {}) => {
     const u = String(url)
-    if (u.startsWith('/api/ticker-universe/common')) return Promise.resolve({ ok: true, json: async () => ({ ready: false }) })
+    if (u.startsWith('/api/ticker-universe/common') || u.startsWith('/api/ticker-universe/etfs')) return Promise.resolve({ ok: true, json: async () => ({ ready: false }) })
     if (u.startsWith('/api/ticker-universe')) return Promise.resolve({ ok: true, json: async () => UNIVERSE })
     if (!u.startsWith('/api/ticker-search')) return Promise.resolve({ ok: true, json: async () => ({ symbols: [], results: [] }) })
     return new Promise((resolve, reject) => {
@@ -51,20 +51,20 @@ async function open(props = {}) {
 test('the suggestions are on screen in the keystroke\'s own update, before any answer', async () => {
   await open()
   fireEvent.change(input(), { target: { value: 'nv' } })               // no timer advanced, no answer
-  expect(rows()).toEqual(['NVDA', 'NVO', 'NVMI', '>NV'])
+  expect(rows()).toEqual(['>NV', 'NVDA', 'NVO', 'NVMI'])                // NV is no ticker: "Go to NV" first
   expect(searches).toEqual([])                                         // the server has not even been asked yet
 })
 
-test('the answer fills in names and adds what the browser lacks; the highlighted top row does not move', async () => {
+test('the answer fills in names and adds what the browser lacks; the "Go to" row (no exact ticker) stays row 0', async () => {
   await open()
   fireEvent.change(input(), { target: { value: 'nv' } })
-  expect(active()).toBe('NVDA')
+  expect(active()).toBe('Go to NV')
   await flush(150)
   searches[0].answer([{ ticker: 'NVO', name: 'Novo Nordisk' }, { ticker: 'NVDA', name: 'NVIDIA' }, { ticker: 'NVDL', name: 'GraniteShares 2x NVDA' }])
   await flush(0)
-  // the top row stays; below it the server's order, then the universe's rows it did not list (NVMI stays on screen)
-  expect(rows()).toEqual(['NVDA', 'NVO', 'NVDL', 'NVMI', '>NV'])
-  expect(active()).toBe('NVDA')
+  // row 0 stays the typed text's; below it the server's order, then the universe's rows it did not list (NVMI stays)
+  expect(rows()).toEqual(['>NV', 'NVO', 'NVDA', 'NVDL', 'NVMI'])
+  expect(active()).toBe('Go to NV')
   // (the name's matched letters are their own span: read the name element's whole text)
   expect(screen.getByText((_, el) => typeof el?.className === 'string' && el.className.includes('resultName') && el.textContent === 'NVIDIA')).toBeInTheDocument()
 })
@@ -73,12 +73,12 @@ test('arrowed to a row, a late answer in another order leaves that row (and thos
   await open()
   fireEvent.change(input(), { target: { value: 'nv' } })
   fireEvent.keyDown(input(), { key: 'ArrowDown' })
-  expect(active()).toBe('NVO')
+  expect(active()).toBe('NVDA')
   await flush(150)
   searches[0].answer([{ ticker: 'NVMI', name: 'Nova' }, { ticker: 'NVO', name: 'Novo' }, { ticker: 'NVDA', name: 'NVIDIA' }])
   await flush(0)
-  expect(rows().slice(0, 2)).toEqual(['NVDA', 'NVO'])
-  expect(active()).toBe('NVO')
+  expect(rows().slice(0, 2)).toEqual(['>NV', 'NVDA'])
+  expect(active()).toBe('NVDA')
 })
 
 test('a failed answer takes nothing off the screen', async () => {
@@ -87,7 +87,21 @@ test('a failed answer takes nothing off the screen', async () => {
   await flush(150)
   searches[0].fail(new TypeError('Failed to fetch'))
   await flush(0)
-  expect(rows()).toEqual(['NVDA', 'NVO', 'NVMI', '>NV'])
+  expect(rows()).toEqual(['>NV', 'NVDA', 'NVO', 'NVMI'])
+})
+
+// (review of #3159) ETF text that prefixes a stock: "Go to GLD" is row 0 before the answer (never GLDD, which Enter
+// would not open), and the server's exact GLD takes row 0 when it lands
+test('GLD typed, the universe holding GLDD and no GLD: Go to GLD first, then the server exact GLD first', async () => {
+  await open()
+  fireEvent.change(input(), { target: { value: 'gld' } })
+  expect(rows()).toEqual(['>GLD', 'GLDD'])
+  expect(active()).toBe('Go to GLD')
+  await flush(150)
+  searches[0].answer([{ ticker: 'GLDD', name: 'Great Lakes Dredge' }, { ticker: 'GLD', name: 'SPDR Gold Shares', type: 'etf' }])
+  await flush(0)
+  expect(rows()).toEqual(['GLD', 'GLDD'])
+  expect(active()).toBe('GLD')
 })
 
 test('CONTROL: a type chip (Stocks) keeps the server-only list: the instant "Go to" row until the answer', async () => {
@@ -109,7 +123,7 @@ test('Enter still opens the typed text, not the top suggestion', async () => {
   const onSymbolChange = vi.fn()
   await open({ onSymbolChange })
   fireEvent.change(input(), { target: { value: 'nvd' } })
-  expect(rows()[0]).toBe('NVDA')
+  expect(rows()[0]).toBe('>NVD')
   fireEvent.keyDown(input(), { key: 'Enter' })
   expect(onSymbolChange).toHaveBeenCalledWith('NVD')
 })

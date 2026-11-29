@@ -35,7 +35,9 @@ export function localSuggestionRows(text, { typeParam = '', score = null, k = LO
   const comp = rankedCompletions(up, k, { score })
   if (!comp.length) return null
   const rows = comp.map((t) => ({ ticker: t, name: null, _local: true }))
-  if (!comp.includes(up)) rows.push({ ticker: up, name: null, _typed: true })
+  // (2026-11-29, review of #3159) text that is no ticker of the universe keeps "Go to {text}" FIRST, its completions under
+  // it: the highlighted row is what Enter opens (the typed text), never a longer ticker (GLD typed, GLDD first)
+  if (!comp.includes(up)) rows.unshift({ ticker: up, name: null, _typed: true })
   return rows
 }
 
@@ -46,19 +48,27 @@ export const hasLocalRows = (rows) => Array.isArray(rows) && rows.some((r) => r 
  * The server's answer merged into the list on screen (see the two rules above). `keep`: the highlighted row's index
  * (rows 0..keep stay where they are). `typed`: the typed text, whose "Go to" row ends the list unless a row is that ticker.
  */
-export function mergeServerRows(current, serverRows, { keep = 0, typed = '' } = {}) {
+export function mergeServerRows(current, serverRows, { keep = 0, typed = '', arrowed = false } = {}) {
   const cur = Array.isArray(current) ? current : []
   const srv = (Array.isArray(serverRows) ? serverRows : []).filter((r) => r && typeof r.ticker === 'string')
   const bySrv = new Map()
   for (const r of srv) if (!bySrv.has(keyOf(r))) bySrv.set(keyOf(r), r)
-  const k = Math.max(0, Math.min(keep, cur.length - 1))
+  const up0 = String(typed || '').trim().toUpperCase()
   // a row of the universe enriched by the server stays a universe row (the list is still one the merge owns)
   const enrich = (r) => { const sr = bySrv.get(keyOf(r)); return sr ? (r._local ? { ...sr, _local: true } : sr) : r }
-  const head = cur.slice(0, k + 1).map(enrich)
+  // (review of #3159) ONLY AN ARROWED ROW IS PINNED. Not arrowed, row 0 is the typed text's: the exact ticker (the
+  // server's row when it has one: GLD under "Go to GLD"), else the "Go to" row, as it stood before the answer.
+  let head
+  if (arrowed) head = cur.slice(0, Math.max(0, Math.min(keep, cur.length - 1)) + 1).map(enrich)
+  else {
+    const exact = bySrv.get(up0) || (cur[0] && !cur[0]._typed && keyOf(cur[0]) === up0 ? cur[0] : null)
+    head = exact ? [enrich(exact)] : (cur[0] && cur[0]._typed ? [cur[0]] : [])
+  }
+  const k = arrowed ? head.length - 1 : 0
   const seen = new Set(head.map(keyOf))
   const out = [...head]
   for (const r of srv) { const key = keyOf(r); if (!seen.has(key)) { seen.add(key); out.push(r) } }
-  for (const r of cur.slice(k + 1)) {
+  for (const r of cur.slice(arrowed ? k + 1 : 0)) {
     if (!r || r._typed) continue
     const key = keyOf(r)
     if (!seen.has(key)) { seen.add(key); out.push(r) }

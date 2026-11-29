@@ -6,7 +6,7 @@ import uctMark from '../intro/assets/compass-mark.webp'
 import styles from './SymbolSearch.module.css'
 import { POPULAR_RESULTS, CHIPS, INDICES_PRESET, TYPE_LABEL, matchQ, rowIdentity, shownTicker, isBreadthRow, breadthChipRows, canonicalTicker } from './symbolSearchModel'
 import useMarketIndicators from '../../hooks/marketIndicatorRegistry'
-import { ensureTickerUniverse, ensureCommonShares, isKnownTicker, uniqueCompletion, hasLongerCompletion, noteTickerUniverseVersion, rankedCompletions } from '../../lib/tickerUniverse'
+import { ensureTickerUniverse, ensureCommonShares, ensureEtfs, isKnownTicker, uniqueCompletion, hasLongerCompletion, noteTickerUniverseVersion, rankedCompletions } from '../../lib/tickerUniverse'
 import { historyScore } from '../../lib/typedHistory'
 import { localSuggestionRows, hasLocalRows, mergeServerRows } from './localSuggestions'
 // Re-exported: `POPULAR_RESULTS` has existing importers that reach for it here.
@@ -251,7 +251,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     // (localSuggestions.js): the list is right at the keystroke; the answer below only enriches it, never re-orders
     // what is under the cursor.
     // (this browser's copy is adopted synchronously here: the open's own effect below runs after this one)
-    if (warmsTyped) { ensureTickerUniverse(); ensureCommonShares() }
+    if (warmsTyped) { ensureTickerUniverse(); ensureCommonShares(); ensureEtfs() }
     const local = localSuggestionRows(q, { typeParam, score: historyScore })
     setResults(local || [{ ticker: q.toUpperCase(), name: null, _typed: true }])
     setActiveIdx(0)
@@ -280,8 +280,9 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
           if (local) {
             // the list on screen came from the universe: the answer fills in names and adds what the browser does not
             // hold; the highlighted row (and every row above it) keeps its place
-            const keep = navByKbdRef.current ? activeIdxRef.current : 0
-            setResults((prev) => (hasLocalRows(prev) ? mergeServerRows(prev, arr, { keep, typed: q }) : prev))
+            const arrowed = !!navByKbdRef.current
+            const keep = arrowed ? activeIdxRef.current : 0
+            setResults((prev) => (hasLocalRows(prev) ? mergeServerRows(prev, arr, { keep, typed: q, arrowed }) : prev))
             return
           }
           const merged = (hasExact || typeParam) ? arr : [...arr, { ticker: q.toUpperCase(), name: null, _typed: true }]

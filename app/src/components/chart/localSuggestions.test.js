@@ -1,8 +1,8 @@
-// localSuggestions.js: the rows the universe gives at the keystroke, and the server answer merged without moving what
-// is under the cursor or taking a row off the screen.
+// localSuggestions.js: the rows the universe gives at the keystroke, and the server answer merged without moving an
+// arrowed row or taking a row off the screen; the typed text's own row (Go to / its exact ticker) is row 0.
 import { test, expect, beforeEach } from 'vitest'
 import { localSuggestionRows, mergeServerRows, hasLocalRows } from './localSuggestions'
-import { ensureTickerUniverse, __resetTickerUniverseForTests } from '../../lib/tickerUniverse'
+import { ensureTickerUniverse, ensureEtfs, __resetTickerUniverseForTests } from '../../lib/tickerUniverse'
 
 const hold = async (symbols, pop) => {
   __resetTickerUniverseForTests()
@@ -16,11 +16,25 @@ test('no universe held: null (the caller keeps its instant row and waits for the
   expect(localSuggestionRows('NV')).toBeNull()
 })
 
-test('the universe held: the tickers the text can become, exact first, the "Go to" row last when the text is no ticker', async () => {
+test('the universe held: an exact ticker first; text that is no ticker keeps "Go to" FIRST, its completions under it', async () => {
   await hold(['NVDA', 'NVO', 'NVMI', 'NV', 'AAPL'], [1, 2, 3, 0, 4])
   expect(tickers(localSuggestionRows('nv'))).toEqual(['NV', 'NVDA', 'NVO', 'NVMI'])   // NV is a ticker: no "Go to" row
-  expect(tickers(localSuggestionRows('nvd'))).toEqual(['NVDA', '>NVD'])
+  expect(tickers(localSuggestionRows('nvd'))).toEqual(['>NVD', 'NVDA'])
   expect(localSuggestionRows('nv').every((r) => r._local)).toBe(true)
+})
+
+test('ETF text: with the ETF list held, GLD is exact (first); without it, "Go to GLD" first, never GLDD', async () => {
+  await hold(['GLDD', 'SLVM'])
+  expect(tickers(localSuggestionRows('gld'))).toEqual(['>GLD', 'GLDD'])
+  await ensureEtfs({ fetchImpl: async () => ({ ok: true, json: async () => ({ ready: true, rows: [['GLD', 'NYSE Arca'], ['SLV', 'NYSE Arca']] }) }) })
+  expect(tickers(localSuggestionRows('gld'))).toEqual(['GLD', 'GLDD'])
+  expect(tickers(localSuggestionRows('slv'))).toEqual(['SLV', 'SLVM'])
+})
+
+test('an ETF answer that is not ready is never kept', async () => {
+  await hold(['GLDD'])
+  await ensureEtfs({ fetchImpl: async () => ({ ok: true, json: async () => ({ ready: false, rows: [] }) }) })
+  expect(tickers(localSuggestionRows('gld'))).toEqual(['>GLD', 'GLDD'])
 })
 
 test('only where the server would list them: no type filter, ticker-shaped text, something that starts with it', async () => {
@@ -32,34 +46,40 @@ test('only where the server would list them: no type filter, ticker-shaped text,
   expect(localSuggestionRows('  ')).toBeNull()
 })
 
-test('merge: the highlighted row keeps its place and identity, the server only fills in its name', () => {
-  const cur = [{ ticker: 'NVDA', name: null, _local: true }, { ticker: 'NVO', name: null, _local: true }, { ticker: 'NVD', name: null, _typed: true }]
-  const srv = [{ ticker: 'NVO', name: 'Novo', type: 'stock' }, { ticker: 'NVDA', name: 'NVIDIA', type: 'stock' }, { ticker: 'NVDL', name: 'NVDA 2x', type: 'etf' }]
-  const out = mergeServerRows(cur, srv, { keep: 0, typed: 'NVD' })
-  expect(tickers(out)).toEqual(['NVDA', 'NVO', 'NVDL', '>NVD'])
-  expect(out[0].name).toBe('NVIDIA')
+test('merge, not arrowed: the server\'s exact row takes row 0 (GLD over "Go to GLD"); its names fill the rest', () => {
+  const cur = [{ ticker: 'GLD', name: null, _typed: true }, { ticker: 'GLDD', name: null, _local: true }]
+  const srv = [{ ticker: 'GLDD', name: 'Great Lakes Dredge', type: 'stock' }, { ticker: 'GLD', name: 'SPDR Gold', type: 'etf' }]
+  const out = mergeServerRows(cur, srv, { typed: 'GLD' })
+  expect(tickers(out)).toEqual(['GLD', 'GLDD'])
+  expect(out[0].name).toBe('SPDR Gold')
+  expect(out[1].name).toBe('Great Lakes Dredge')
+})
+
+test('merge, not arrowed and no exact anywhere: "Go to" stays row 0; below follows the server, then the universe\'s own', () => {
+  const cur = [{ ticker: 'NVD', name: null, _typed: true }, { ticker: 'NVDA', name: null, _local: true }, { ticker: 'NVDQ', name: null, _local: true }]
+  const srv = [{ ticker: 'NVDL', name: 'x' }, { ticker: 'NVDA', name: 'NVIDIA' }]
+  const out = mergeServerRows(cur, srv, { typed: 'NVD' })
+  expect(tickers(out)).toEqual(['>NVD', 'NVDL', 'NVDA', 'NVDQ'])
   expect(hasLocalRows(out)).toBe(true)
 })
 
-test('merge: with the arrow keys on row 2, rows 0..2 do not move; below follows the server', () => {
+test('merge, not arrowed: an exact row of the universe at row 0 keeps it, enriched', () => {
+  const cur = [{ ticker: 'NV', name: null, _local: true }, { ticker: 'NVDA', name: null, _local: true }]
+  const out = mergeServerRows(cur, [{ ticker: 'NVDA', name: 'NVIDIA' }, { ticker: 'NV', name: 'Envision' }], { typed: 'NV' })
+  expect(tickers(out)).toEqual(['NV', 'NVDA'])
+  expect(out[0].name).toBe('Envision')
+})
+
+test('merge, arrowed to row 2: rows 0..2 do not move; below follows the server', () => {
   const cur = ['A1', 'A2', 'A3', 'A4', 'A5'].map((t) => ({ ticker: t, name: null, _local: true }))
   const srv = ['A5', 'A4', 'A3', 'A2', 'A1'].map((t) => ({ ticker: t, name: t.toLowerCase() }))
-  const out = mergeServerRows(cur, srv, { keep: 2, typed: 'A' })
+  const out = mergeServerRows(cur, srv, { keep: 2, typed: 'A', arrowed: true })
   expect(tickers(out).slice(0, 3)).toEqual(['A1', 'A2', 'A3'])
   expect(tickers(out).slice(3)).toEqual(['A5', 'A4', '>A'])
 })
 
-test('merge: a row the server did not list stays on screen; the "Go to" row on screen becomes the server\'s exact row', () => {
-  const cur = [{ ticker: 'SPY', name: null, _typed: true }, { ticker: 'SPYG', name: null, _local: true }]
-  const srv = [{ ticker: 'SPY', name: 'SPDR S&P 500', type: 'etf' }]
-  const out = mergeServerRows(cur, srv, { keep: 0, typed: 'SPY' })
-  expect(tickers(out)).toEqual(['SPY', 'SPYG'])          // SPY in place (now the server's row), SPYG kept
-  expect(out[0]._typed).toBeUndefined()
-  expect(out[0].name).toBe('SPDR S&P 500')
-})
-
 test('merge: an empty or failed-shape answer changes nothing on screen', () => {
-  const cur = [{ ticker: 'NVDA', name: null, _local: true }, { ticker: 'NVD', name: null, _typed: true }]
-  expect(tickers(mergeServerRows(cur, [], { keep: 0, typed: 'NVD' }))).toEqual(['NVDA', '>NVD'])
-  expect(tickers(mergeServerRows(cur, null, { keep: 0, typed: 'NVD' }))).toEqual(['NVDA', '>NVD'])
+  const cur = [{ ticker: 'NVD', name: null, _typed: true }, { ticker: 'NVDA', name: null, _local: true }]
+  expect(tickers(mergeServerRows(cur, [], { typed: 'NVD' }))).toEqual(['>NVD', 'NVDA'])
+  expect(tickers(mergeServerRows(cur, null, { typed: 'NVD' }))).toEqual(['>NVD', 'NVDA'])
 })
