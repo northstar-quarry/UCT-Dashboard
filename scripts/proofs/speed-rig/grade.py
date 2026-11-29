@@ -1006,6 +1006,16 @@ def self_check() -> None:
     assert ti[0]['charts']['flip-chart']['shown'] == 40 and 'WRONG_CHART' not in ti[0]['flags'], ti[0]
     assert 'WRONG_CHART' in ti[1]['flags'], ti[1]
     assert 'WRONG_CHART' in ti[2]['flags'], ti[2]
+    # (2026-11-28, EVGN rep 1) HISTORY_LOSS: the held rows SHRINK after the first paint (14,743 -> 267): a FAIL; growth is not
+    hl = {'i': 26, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [tfd(990, 10, 300, '5'), tfd(1015, 10, 900, '15', ni=14742), tfd(1040, 10, 900, '15', ni=266), tfd(1080, 10, 900, '15', ni=14742)]}
+    hg = {'i': 27, 'dir': 'tf', 'tf': '15', 'sym': 'AAA', 'key': 1000, 'frames': [tfd(990, 10, 300, '5'), tfd(1015, 10, 900, '15', ni=266), tfd(1040, 10, 900, '15', ni=14742)]}
+    th = [grade_switch(x, {'flips': []}, tfs, {**exp, 'intraday': {'5': 0, '15': 0}}) for x in (hl, hg)]
+    assert 'HISTORY_LOSS' in th[0]['flags'], th[0]
+    assert 'HISTORY_LOSS' not in th[1]['flags'], th[1]   # (growth is a history change, never a loss)
+    # (2026-11-28) a thin name's own newest bar is its frontier (EVGN 1m 12:53 on a 13:00 half day); older than it is stale
+    ex = {**exp, 'intraday': {'1': 1000}, 'intradayBySym': {'EVGN|1': 940, 'AAA|1': 1100}}
+    assert not stale(940, '1', ex, 'EVGN') and stale(930, '1', ex, 'EVGN') and stale(940, '1', ex, 'AAA') and stale(940, '1', ex)
+    assert not stale(1000, '1', ex, 'AAA')   # a name newer than the market frontier is judged by the frontier, never worse
     assert tf_paints('240', 14400) and not tf_paints('240', 3600) and tf_paints('M', 30 * 86400) and tf_paints('5', None) is None
     # (2026-11-28) a thin ticker: ACGLN M -> 1m drawn at 180 s (below the old interval), IMRN 5m -> 15m at 2700 s (the series
     # swapped: the old gap 300 is no multiple of 900, the rows moved); an old thin 5m chart still on screen is not 15m
