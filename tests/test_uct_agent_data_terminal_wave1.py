@@ -79,7 +79,7 @@ def test_every_kind_is_registered_once_by_its_module_with_this_waves_isolation()
 
 def test_dark_unless_the_gateway_is_on_and_the_kind_is_named(monkeypatch):
     ran = []
-    _stub_aa(monkeypatch, lambda: ran.append("aa") or {})
+    monkeypatch.setattr(engine, "get_analyst_actions", lambda: ran.append("aa") or {})
     monkeypatch.setattr(sector_strength, "get_sector_strength", lambda period="Today": ran.append("sp") or [])
     monkeypatch.setenv(gw.KINDS_ENV, "quote,themes")
     for kind in KINDS:
@@ -93,7 +93,7 @@ def test_dark_unless_the_gateway_is_on_and_the_kind_is_named(monkeypatch):
 
 
 def test_isolated_kinds_are_dormant_until_armed_by_name_and_answer_the_member_only(monkeypatch):
-    _stub_aa(monkeypatch, lambda: _wire())
+    monkeypatch.setattr(engine, "get_analyst_actions", lambda: _wire())
     monkeypatch.setenv(gw.ISOLATED_KINDS_ENV, "")                       # listed in DATA_KINDS, not armed
     for kind in sorted(ISOLATED):
         out = _read(kind)
@@ -108,12 +108,6 @@ def test_isolated_kinds_are_dormant_until_armed_by_name_and_answer_the_member_on
     assert "isolated" not in _read(sp.KIND, {"period": "bogus"})        # the plain kind carries no marker
 
 
-def _stub_aa(mp, fn):
-    """v1.21 (gap audit N-A2): the kind reads the dated store through `aa.held_answer`, whose answer keeps the
-    v1.7 payload's keys, so each stub below hands the same payload in at that seam."""
-    mp.setattr(aa, "held_answer", lambda *a, **k: fn())
-
-
 # ── analyst.actions ──────────────────────────────────────────────────────────────────────────────────────────────────
 def _wire(**over):
     item = lambda t, action, **kw: {"ticker": t, "action": action, "firm": "Example Securities", "from_rating": "Hold",
@@ -126,7 +120,7 @@ def _wire(**over):
 
 
 def test_analyst_actions_as_of_is_the_wires_own_date_and_never_todays(monkeypatch):
-    _stub_aa(monkeypatch, lambda: _wire())
+    monkeypatch.setattr(engine, "get_analyst_actions", lambda: _wire())
     out = _read(aa.KIND)
     _conforms(out, aa.KIND)
     assert out["status"] == "ok" and out["freshness"] == "periodic" and out["stale"] is False
@@ -142,7 +136,7 @@ def test_analyst_actions_as_of_is_the_wires_own_date_and_never_todays(monkeypatc
 
 
 def test_analyst_actions_stale_is_the_services_own_verdict(monkeypatch):
-    _stub_aa(monkeypatch, lambda: _wire(wire_status="stale", wire_date="2026-11-12"))
+    monkeypatch.setattr(engine, "get_analyst_actions", lambda: _wire(wire_status="stale", wire_date="2026-11-12"))
     out = _read(aa.KIND)
     _conforms(out, aa.KIND)
     assert out["stale"] is True and out["as_of"] == "2026-11-12T05:00:00Z"
@@ -150,23 +144,23 @@ def test_analyst_actions_stale_is_the_services_own_verdict(monkeypatch):
 
 
 def test_analyst_actions_with_no_wire_date_gives_no_as_of_and_says_so(monkeypatch):
-    _stub_aa(monkeypatch, lambda: _wire(wire_date=None, wire_status="unknown"))
+    monkeypatch.setattr(engine, "get_analyst_actions", lambda: _wire(wire_date=None, wire_status="unknown"))
     out = _read(aa.KIND)
     _conforms(out, aa.KIND)
     assert out["status"] == "ok" and out["as_of"] is None and out["stale"] is True and aa.NOTE_UNDATED in out["notes"]
 
 
 def test_analyst_actions_side_filter_and_an_empty_dated_wire(monkeypatch):
-    _stub_aa(monkeypatch, lambda: _wire())
+    monkeypatch.setattr(engine, "get_analyst_actions", lambda: _wire())
     d = _read(aa.KIND, {"side": "downgrades"})["data"]
     assert d["upgrades"] == [] and d["pt_changes"] == [] and [a["ticker"] for a in d["downgrades"]] == ["CCC"]
-    _stub_aa(monkeypatch, lambda: _wire(upgrades=[], downgrades=[], pt_changes=[]))
+    monkeypatch.setattr(engine, "get_analyst_actions", lambda: _wire(upgrades=[], downgrades=[], pt_changes=[]))
     out = _read(aa.KIND)
     assert out["status"] == "ok" and aa.NOTE_EMPTY.format(date="2026-11-13") in out["notes"]
 
 
 def test_analyst_actions_no_wire_at_all_and_a_failing_service_are_unavailable(monkeypatch):
-    _stub_aa(monkeypatch,
+    monkeypatch.setattr(engine, "get_analyst_actions",
                         lambda: {"upgrades": [], "downgrades": [], "pt_changes": [], "wire_date": None, "wire_status": "unknown"})
     out = _read(aa.KIND)
     _conforms(out, aa.KIND)
@@ -174,7 +168,7 @@ def test_analyst_actions_no_wire_at_all_and_a_failing_service_are_unavailable(mo
 
     def boom():
         raise RuntimeError("wire file unreadable")
-    _stub_aa(monkeypatch, boom)
+    monkeypatch.setattr(engine, "get_analyst_actions", boom)
     out = _read(aa.KIND)
     _conforms(out, aa.KIND)
     assert out["status"] == "unavailable" and out["notes"] == [aa.NOTE_FAILED]
@@ -182,9 +176,62 @@ def test_analyst_actions_no_wire_at_all_and_a_failing_service_are_unavailable(mo
 
 def test_analyst_actions_bad_side_is_refused_before_any_read(monkeypatch):
     ran = []
-    _stub_aa(monkeypatch, lambda: ran.append(1) or _wire())
+    monkeypatch.setattr(engine, "get_analyst_actions", lambda: ran.append(1) or _wire())
     out = _read(aa.KIND, {"side": "rumours"})
     assert out["status"] == "refused" and ran == []
+
+
+# ── AUDIT #3108 (d): the no-date default is ONE switch, and its default is the wire's own list (the read before v1.21) ──
+def test_analyst_actions_no_date_default_is_the_wire_list_through_the_engine_seam(monkeypatch):
+    """No `date` → `engine.get_analyst_actions()` (the seam these rails pin), NEVER the dated store's whole day."""
+    def no_store(*a, **k):
+        raise AssertionError("the no-date read must not reach the dated store while NO_DATE_DEFAULT is 'wire'")
+    monkeypatch.setattr(aa, "held_answer", no_store)
+    monkeypatch.setattr(engine, "get_analyst_actions", lambda: _wire())
+    assert aa.NO_DATE_DEFAULT == "wire" and aa.NO_DATE_DEFAULT in aa.NO_DATE_DEFAULTS
+    out = _read(aa.KIND)
+    _conforms(out, aa.KIND)
+    assert out["status"] == "ok" and out["stale"] is False and out["as_of"] == "2026-11-13T05:00:00Z"
+    d = out["data"]
+    assert [a["ticker"] for a in d["upgrades"]] == ["AAA", "BBB"] and {a["source"] for a in d["upgrades"]} == {"wire"}
+    assert d["store_ok"] is None and d["sources"] is None and d["totals"] is None and d["cut"]["lists"] == []
+    assert aa.NOTE_WIRE_LIST in out["notes"] and aa.NOTE_STORE_DOWN not in out["notes"]
+
+
+def test_analyst_actions_no_date_default_keeps_the_wires_cap_of_12_per_list(monkeypatch):
+    """The real `engine.get_analyst_actions` over a wire of 30 upgrades: the kind answers the wire's 12, as before v1.21
+    (not up to 200 rows per list plus FMP grades)."""
+    class _Cache:
+        def get(self, key):
+            return None
+
+        def set(self, key, value, ttl=None):
+            pass
+    monkeypatch.setattr(engine, "cache", _Cache())
+    monkeypatch.setattr(engine, "wire_freshness", lambda d: "fresh")
+    monkeypatch.setattr(engine, "_load_wire_data", lambda: {"date": "2026-11-13", "analyst_actions": [
+        {"ticker": f"QZ{i:02d}", "action": "Upgrade", "firm": "Example Securities", "from_rating": "Hold", "to_rating": "Buy",
+         "price_target": None} for i in range(30)]})
+
+    def no_store(*a, **k):
+        raise AssertionError("dated store read")
+    monkeypatch.setattr(aa, "held_answer", no_store)
+    out = _read(aa.KIND)
+    assert out["status"] == "ok" and len(out["data"]["upgrades"]) == 12 and out["data"]["summary"]["upgrades"] == 12
+
+
+def test_analyst_actions_full_day_alternative_is_the_dated_store(monkeypatch):
+    """The documented alternative (`NO_DATE_DEFAULT = "full_day"`, as #3108 merged it): the no-date read is the dated
+    store's latest day (`held_answer(None, rows)`), not the engine's list."""
+    monkeypatch.setattr(aa, "NO_DATE_DEFAULT", "full_day")
+    seen = []
+
+    def no_engine():
+        raise AssertionError("engine read")
+    monkeypatch.setattr(engine, "get_analyst_actions", no_engine)
+    monkeypatch.setattr(aa, "held_answer", lambda ymd, rows: seen.append((ymd, rows)) or _wire())
+    out = _read(aa.KIND)
+    assert out["status"] == "ok" and seen == [(None, aa.DEFAULT_ROWS)] and aa.NOTE_WIRE_LIST not in out["notes"]
 
 
 # ── highsLows.session ────────────────────────────────────────────────────────────────────────────────────────────────

@@ -302,6 +302,9 @@ def _wire(day, n_up=2):
 
 
 def test_analyst_actions_latest_day_is_the_live_wire_and_no_store_is_created(world, monkeypatch):
+    # AUDIT #3108 (d): the no-date default is the owner's switch; this pins the "full_day" alternative (#3108 as merged).
+    # The default ("wire", the engine's list) is pinned in test_uct_agent_data_terminal_wave1.py.
+    monkeypatch.setattr(aa, "NO_DATE_DEFAULT", "full_day")
     monkeypatch.setattr(engine, "_load_wire_data", lambda: _wire("2031-06-03"))
     monkeypatch.setattr(engine, "wire_freshness", lambda d: "fresh")
     out = _read(aa.KIND)
