@@ -1165,6 +1165,9 @@ const chartWord = (c) => ({ D: 'daily', W: 'weekly', M: 'monthly' }[c] || c)
 export function stampFormulaDataReads(def) {
   if (!def || typeof def !== 'object') return def
   const reads = [...new Set(symTickersOf(def).filter((t) => Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, t)))].sort()
+  // ⛔ a document with no data read is left EXACTLY as it was (byte-identical: no `meta` created, nothing rewritten)
+  const had = !!(def.meta && Object.prototype.hasOwnProperty.call(def.meta, FORMULA_DATA_READS_META))
+  if (!reads.length && !had) return def
   def.meta = { ...(def.meta || {}) }
   if (reads.length) def.meta[FORMULA_DATA_READS_META] = reads
   else delete def.meta[FORMULA_DATA_READS_META]
