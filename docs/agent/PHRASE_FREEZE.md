@@ -17,7 +17,7 @@ A CI rail enforces this. It runs inside the required Agent CI shards, because it
 | `app/src/agent/qa/phraseFreeze.test.js` | The rail's unit tests and every static metric. Runs in about 1 s. |
 | `app/src/agent/qa/phraseFreeze.routing.test.js` | The routing words a fully registered catalog arms. Runs in about 10 s, mostly the catalog import. |
 | `app/src/agent/qa/phraseFreeze.js` | The counting: a comment-aware JS scanner, checked against acorn on every agent source file. |
-| `app/scripts/phrase-freeze-ratchet.mjs` | Lowers the ceilings. It never raises one. |
+| `app/src/agent/qa/phraseFreezeRatchet.mjs` | Lowers the ceilings. It never raises one. |
 
 Every number under `metrics` is a ceiling:
 
@@ -114,7 +114,7 @@ When reader code shrinks, for example because a family retired behind its lane f
 
 ```sh
 cd app
-node scripts/phrase-freeze-ratchet.mjs
+node src/agent/qa/phraseFreezeRatchet.mjs
 ```
 
 The script runs both test files in ratchet mode, one after the other:

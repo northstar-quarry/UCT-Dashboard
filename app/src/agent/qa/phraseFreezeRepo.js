@@ -117,7 +117,7 @@ export function freezeSuite({ it, expect, label, owns, measure }) {
     expect(Array.isArray(baseline.buckets) && baseline.buckets.length > 0).toBe(true)
     if (missing.length) {
       throw new Error(`[phrase freeze] a reader file the baseline names is gone: ${missing.join(', ')}. If it was deleted, run the ratchet ` +
-        '((app/) node scripts/phrase-freeze-ratchet.mjs) to drop it. If it was RENAMED or split, put the new path in its bucket: moving reader ' +
+        '((app/) node src/agent/qa/phraseFreezeRatchet.mjs) to drop it. If it was RENAMED or split, put the new path in its bucket: moving reader ' +
         'code out of a bucket does not take it out of the freeze.')
     }
   })
@@ -135,7 +135,7 @@ export function freezeSuite({ it, expect, label, owns, measure }) {
     if (cmp.covered.length) console.log(`[phrase freeze] increases covered by approved exceptions:\n  ${cmp.covered.map(r => `${r.file} ${r.metric}: ${r.baseline} → ${r.measured} (exception +${r.allowed})`).join('\n  ')}`)
     if (cmp.formatting.length) console.log(`[phrase freeze] lines rose with no new literal or alternative (re-wrapped code or listed action ids, not a failure):\n  ${cmp.formatting.map(r => `${r.file}: ${r.baseline} → ${r.measured}`).join('\n  ')}`)
     if (cmp.decreases.length) {
-      console.log(`[phrase freeze] ${cmp.decreases.length} metric(s) went DOWN; ratchet the ceiling in this PR: (app/) node scripts/phrase-freeze-ratchet.mjs\n  ` +
+      console.log(`[phrase freeze] ${cmp.decreases.length} metric(s) went DOWN; ratchet the ceiling in this PR: (app/) node src/agent/qa/phraseFreezeRatchet.mjs\n  ` +
         cmp.decreases.map(r => `${r.file} ${r.metric}: ${r.baseline} → ${r.measured}`).join('\n  '))
     }
     if (cmp.increases.length) {

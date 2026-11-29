@@ -6,7 +6,7 @@
 //     increase ({ file, metric, delta, reason, approvedBy: "AUDIT" | "owner", pr }; a malformed entry FAILS, never applies).
 //   - a metric below its ceiling → PASS, with a reminder to ratchet the ceiling down.
 // RATCHET (down only; refuses under CI and refuses while anything is over its ceiling):
-//   (app/) node scripts/phrase-freeze-ratchet.mjs
+//   (app/) node src/agent/qa/phraseFreezeRatchet.mjs
 // This file: the rail's own unit tests + every STATIC metric (the reader buckets, the capability claims, routing.js's own
 // GROUPS words, the v2 vocabulary) — no catalog import, ~1 s. phraseFreeze.routing.test.js holds the words a fully
 // registered catalog arms on the groups. What is measured and why: docs/agent/PHRASE_FREEZE.md.
