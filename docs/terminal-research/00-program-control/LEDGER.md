@@ -5479,6 +5479,20 @@ the unchanged full path. There are 2 deleted `api/` lines, both the rewritten ro
 
 
 
+## UCT Agent data wave 16 (gap audit ranked items 6 and 7: VOL with OVS, FSRC, FIL and FUND as four dark, model-isolated Agent kinds) · `feat/agent-wave16` · 2026-11-28
+
+| | |
+|---|---|
+| classification | **flow-worker stranded: NOT EXERCISED, safe; NO marker bump** |
+| stranded files | `api/services/uct_agent/turn.py` |
+
+- **What changed.** Four new Agent data kinds (`options.volatility`, `filings.search`, `filings.blackline`, `fundamentals.history`), each a held-only reader, all default OFF and model-isolated (MD-1 v1.22 §4.25); in `turn.py` only the `LOCAL_ONLY_ACTIONS` set gains the four capability names (and a comment).
+- **Flow-worker.** Reaches `turn.py` only through `api/routers/uct_agent.py`'s function-level imports; flow-worker serves no Agent turn, so the larger set is never read there. The new reader modules (`options_volatility_read`, `filing_search_read`, `filing_blackline_read`, `fundamentals_history_read`, `options_analytics/vol_held`, `filing_search_held`, `filing_blackline_held`, `fundamentals_pit/serving_held`) are new files outside its closure. `tools/flow_worker_watch_coverage.py` `verdict()` over this change's working tree: that one offender, nothing else.
+- **No marker bump.** A restart drops the OPRA socket for zero behavioural difference.
+
+
+
+
 
 
 

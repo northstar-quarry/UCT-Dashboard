@@ -1,4 +1,4 @@
-// The UCT Agent's TERMINAL DATA WAVES: wave 1's four local-only answers (terminalDataLocal.js) and waves 2-15.
+// The UCT Agent's TERMINAL DATA WAVES: wave 1's four local-only answers (terminalDataLocal.js) and waves 2-16.
 // Every one is SERVER-GATED and registers nothing unless /api/agent/config serves its own isolated kind (each
 // register function is idempotent and returns the names IT registered), so calling this again after the config
 // changes registers only what became served.
@@ -33,6 +33,7 @@ import { registerTerminalWave12Capabilities } from './capabilities/terminalDataW
 import { registerTerminalWave13Capabilities } from './capabilities/terminalDataWave13'
 import { registerTerminalWave14Capabilities } from './capabilities/terminalDataWave14'
 import { registerTerminalWave15Capabilities } from './capabilities/terminalDataWave15'
+import { registerTerminalWave16Capabilities } from './capabilities/terminalDataWave16'
 
 /** Registers every Terminal data wave whose kind the server serves. Idempotent. Returns the names registered by this call. */
 export function registerTerminalWaves() {
@@ -52,6 +53,7 @@ export function registerTerminalWaves() {
     ...registerTerminalWave13Capabilities(),  // Terminal data wave 13: six local-only answers (insider buying, market history, the economy board, liquidity, the weekly oil report, days like the newest session)
     ...registerTerminalWave14Capabilities(),  // Terminal data wave 14: seven local-only answers (straddle history, max pain, SEC filings, congressional trades, the market's deals, how setups acted, the change between two dates)
     ...registerTerminalWave15Capabilities(),  // Terminal data wave 15: three local-only answers (the market's fails to deliver, the market's open-interest changes, a stock's licensed peers)
+    ...registerTerminalWave16Capabilities(),  // Terminal data wave 16: four local-only answers (a stock's volatility, a search of SEC filings, what changed between two filings, a company's metrics over time)
   ]
 }
 

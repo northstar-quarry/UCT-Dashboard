@@ -1340,6 +1340,10 @@ _OUTCOME_LABEL = {
 # (market.failsToDeliver: the SEC's fails-to-deliver files, T-83 / T-104, isolated as the builder's default;
 # options.oiChangeMarket: the options log, T-28 / T-14; peers.related: the vendor's reference data, T-07 / T-14), so the member
 # sees the card and a model never sees a value
+# stock.optionsVolatility / stock.edgarSearch / stock.edgarChanges / stock.fundamentalsHistory (terminal data wave 16): each
+# reads a model-isolated kind (options.volatility: the vendor's option chain and IV, T-28 / T-14; filings.search,
+# filings.blackline and fundamentals.history: SEC EDGAR, T-83, isolated as the builder's default), so the member sees the card
+# and a model never sees a value
 LOCAL_ONLY_ACTIONS = frozenset({"breadth.show", "breadth.history", "history.afterEvent", "journal.reviewTrades", "news.movers",
                                 "rs.compare", "stock.analystActions", "stock.sessionHighsLows", "stock.longRunLeaders",
                                 "stock.darkPoolLevels", "stock.yearlyHighsLows", "stock.themeRotation",
@@ -1363,7 +1367,8 @@ LOCAL_ONLY_ACTIONS = frozenset({"breadth.show", "breadth.history", "history.afte
                                 "stock.oilReport", "stock.daysLikeToday",
                                 "stock.straddleHistory", "stock.optionsPositioning", "stock.edgarFeed", "stock.congressTrades",
                                 "stock.dealsMarket", "stock.setupStudy", "stock.periodChange",
-                                "stock.ftdMarket", "stock.oiChangeMarket", "stock.relatedPeers"})
+                                "stock.ftdMarket", "stock.oiChangeMarket", "stock.relatedPeers",
+                                "stock.optionsVolatility", "stock.edgarSearch", "stock.edgarChanges", "stock.fundamentalsHistory"})
 #: ⛔ DATA-READ ANSWERS (hotfix 2026-11-03, live: "when does nvda report" got a reply inventing a date and a
 #: beat while the stock.earnings card said the date was not in UCT's data). These read-only actions (manifest
 #: `query: true`, market / screen data) answer with UCT's own deterministic card; the model's `reply` is written
