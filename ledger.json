@@ -14670,6 +14670,71 @@
     "BLNE",
     "ATCX"
    ]
+  },
+  {
+   "id": "cloud/46208841702-1/COV-zo-m1-arrows",
+   "at": "2026-11-29T01:07:39+00:00",
+   "source": "cloud",
+   "tickers": [
+    "DJT",
+    "KTF",
+    "VIX",
+    "TMTS",
+    "INNV",
+    "AVD",
+    "GKOS",
+    "PNC",
+    "MAMA",
+    "NNI",
+    "BEKE",
+    "CURB",
+    "TSLX"
+   ],
+   "reused": [
+    "AVD",
+    "GKOS",
+    "PNC",
+    "MAMA",
+    "NNI",
+    "BEKE",
+    "CURB",
+    "TSLX"
+   ]
+  },
+  {
+   "id": "cloud/46208841702-1/COV-zo-m1-fast",
+   "at": "2026-11-29T01:07:39+00:00",
+   "source": "cloud",
+   "tickers": [
+    "VHI",
+    "GRMN",
+    "CUZ",
+    "ARES",
+    "OMF",
+    "TME",
+    "KOYN",
+    "BRCB",
+    "TFIN",
+    "HCIC",
+    "PLBL",
+    "BNED",
+    "BOC"
+   ],
+   "reused": [
+    "VHI",
+    "GRMN",
+    "CUZ",
+    "ARES",
+    "OMF",
+    "TME",
+    "KOYN",
+    "BRCB",
+    "TFIN",
+    "HCIC",
+    "PLBL",
+    "BNED",
+    "BOC"
+   ]
   }
  ]
 }
