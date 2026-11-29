@@ -128,8 +128,13 @@ const prefStore = (() => {
   }
 })()
 const setPref = vi.fn((k, v) => { prefStore.write(k, v); return Promise.resolve(true) })
+const cacheMerges = []
 vi.mock('../../hooks/usePreferences', () => ({
   default: function usePreferences() { const prefs = useSyncExternalStore(prefStore.subscribe, prefStore.get); return { prefs, setPref, loading: !!prefs.__loading } },
+  // (2026-11-28) the armed board write's cache doors (KD6): the cache is the prefs store
+  mergeIntoPreferenceCache: (...a) => { cacheMerges.push(a[0]); prefStore.write(a[0], a[1]); return Promise.resolve() },
+  settlePreferenceWrites: () => {},
+  refreshPreferences: async () => prefStore.get(),
   parsePref: (raw, fallback) => {
     if (raw == null) return fallback
     if (typeof raw !== 'string') return raw
@@ -214,6 +219,10 @@ function mount(mode = '2', { premount = false } = {}) {
 const dockButton = (name) => [...document.querySelectorAll('[role="toolbar"][aria-label="Saved layouts"] button')].find(b => b.textContent.trim() === name) || null
 const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 0)) }) }
 const go = async (name) => { await act(async () => { dockButton(name).click() }); await settle() }
+// (2026-11-28) the show's first paint: a kept show's preference writes wait for it
+const PAINT = async () => { await act(async () => { await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))) }) }
+const prefKeys = () => setPref.mock.calls.map(([k]) => k)
+const activePin = () => [...document.querySelectorAll('button[data-layout-pin][aria-current="true"]')].map((b) => b.getAttribute('title') || b.textContent)
 const host = (id) => document.querySelector(`[data-testid="host-${id}"]`)
 const slotOf = (el) => el?.closest('[data-board-current], [inert]') || null
 const displayNone = (el) => { for (let n = el; n; n = n.parentElement) if (n.style && n.style.display === 'none') return true; return false }
@@ -806,6 +815,7 @@ test('LK20 (red first) a return to a board changed on screen since it was opened
   await go('Main Trading')
   setPref.mockClear()
   await go('Two Charts')
+  await PAINT()   // (2026-11-28) a kept show's writes land after its first paint
   expect(hosts.created['chart-1'], 'the return mounted the board fresh (its layout had changed on screen)').toBe(1)
   expect(hosts.effects['chart-1'], 'the return re-ran the board effects').toBe(1)
   const stored = setPref.mock.calls.filter(([k]) => k === 'charts_workspace_layout').map(([, v]) => String(v)).pop() || ''
@@ -987,4 +997,118 @@ test('PM19 (red first) requests in flight that are not the board in front do not
     expect(ro?.deferredBusy).toBe(0)
   } finally { net.inflight = realInflight }
 }, 40000)
+
+// ⭐ (2026-11-28, profile 46213931264: a kept show's frame was one 33-43 ms React task, every chart re-rendering for the
+// board switch's preference writes) KD1-KD5 (red first): a return to a KEPT board writes its preferences after its first
+// paint, in order, never lost; anything a widget reads that differs is still written in the click
+test('KD1 (red first) a kept show writes no preference in the click; after the first paint the same writes land', async () => {
+  mount()
+  await settle()
+  await go('Two Charts')
+  setPref.mockClear()
+  await act(async () => { dockButton('Main Trading').click() })
+  expect(prefKeys(), 'a kept show wrote preferences in its own click (every chart re-renders for them)').toEqual([])
+  expect(activePin().join(','), 'the dock did not light the new tab in the click').toContain('Main Trading')
+  await settle()
+  await PAINT()
+  expect(prefKeys(), 'the kept show never wrote its board').toContain('charts_workspace_layout')
+  expect(prefKeys()).toContain('charts_active_template')
+  expect(activePin().join(','), 'the dock lost the new tab after the writes').toContain('Main Trading')
+  expect(hosts.created['watchlist-1'], 'NON-VACUITY: the return was a kept show').toBe(1)
+})
+
+test('KD2 (red first) a second switch inside the wait writes the first board first, in order', async () => {
+  mount()
+  await settle()
+  await go('Two Charts')
+  setPref.mockClear()
+  await act(async () => { dockButton('Main Trading').click() })
+  expect(prefKeys()).toEqual([])
+  await act(async () => { dockButton('Two Charts').click() })
+  expect(prefKeys(), 'the second switch did not write the first board first').toContain('charts_active_template')
+  await settle()
+  await PAINT()
+  const ptr = setPref.mock.calls.filter(([k]) => k === 'charts_active_template').map(([, v]) => JSON.parse(String(v)).name)
+  expect(ptr, 'the boards were written out of order or one was lost').toEqual(['Main Trading', 'Two Charts'])
+  expect(activePin().join(',')).toContain('Two Charts')
+})
+
+test('KD3 (red first) a page hidden or leaving inside the wait writes the board at once', async () => {
+  mount()
+  await settle()
+  await go('Two Charts')
+  for (const fire of [() => window.dispatchEvent(new Event('pagehide')), () => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }]) {
+    setPref.mockClear()
+    const to = activePin().join(',').includes('Two Charts') ? 'Main Trading' : 'Two Charts'
+    await act(async () => { dockButton(to).click() })
+    expect(prefKeys()).toEqual([])
+    fire()
+    expect(prefKeys(), 'a hidden or leaving page lost the kept show\u2019s board write').toContain('charts_workspace_layout')
+    delete document.visibilityState
+    await settle()
+  }
+})
+
+test('KD4 a kept show whose tab carries different widget settings writes them in the click (a visible change)', async () => {
+  const original = MAIN.layout
+  try {
+    mount()
+    await settle()
+    await go('Two Charts')
+    // Main's watchlist look differs from what the page holds now: its widgets must read it in the show's own frame
+    MAIN.layout = { ...original, watchlistSettings: { rowHeight: 31 } }
+    lib.adopt({ ...MAIN })
+    await settle()
+    setPref.mockClear()
+    await act(async () => { dockButton('Main Trading').click() })
+    expect(prefKeys(), 'a differing widget setting waited for the paint').toContain('watchlist_settings')
+  } finally { MAIN.layout = original; lib.adopt(null) }
+})
+
+test('KD5 a fresh mount still writes in the click (its new widgets read the preferences as they mount)', async () => {
+  mount()
+  await settle()
+  setPref.mockClear()
+  await act(async () => { dockButton('Two Charts').click() })
+  expect(prefKeys(), 'a fresh mount deferred its writes').toContain('charts_workspace_layout')
+})
+
+// KD6 (red first): the same on the ARMED path (one document write): no cache merge and no write in the click; after the
+// first paint the merges, then ONE apply per board, in click order
+test('KD6 (red first) armed: a kept show merges and writes its board after the first paint, boards in order', async () => {
+  const { __setWorkspaceDocStampForTests } = await import('../../lib/workspaceDoc')
+  const { BOARD_APPLY_URL } = await import('./boardDocument')
+  const { WORKSPACE_DOC_URL } = await import('./VersionHistory')
+  const applies = []
+  const base = globalThis.fetch
+  globalThis.fetch = vi.fn(async (url, init) => {
+    const u = String(url)
+    const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { 'content-type': 'application/json' } })
+    if (u.startsWith(`${WORKSPACE_DOC_URL}?board=`)) return json({ board: 'charts', version: 3 + applies.length, doc: {} })
+    if (u === BOARD_APPLY_URL && init?.method === 'POST') { applies.push(JSON.parse(init.body)); return json({ version: 4 + applies.length, appended: true, complete: true, prefs_failed: [] }) }
+    return base(url, init)
+  })
+  __setWorkspaceDocStampForTests('document; v=3')
+  try {
+    mount()
+    await settle()
+    await go('Two Charts')
+    await PAINT()
+    await settle()
+    cacheMerges.length = 0
+    applies.length = 0
+    await act(async () => { dockButton('Main Trading').click() })
+    expect(cacheMerges, 'a kept show merged preferences in its own click').toEqual([])
+    await act(async () => { dockButton('Two Charts').click() })
+    await settle()
+    await PAINT()
+    await settle()
+    expect(cacheMerges, 'NON-VACUITY: the boards were never merged').toContain('charts_active_template')
+    const order = applies.map((b) => JSON.parse(b.prefs.charts_active_template).name)
+    expect(order, 'the boards were written out of order or one was lost').toEqual(['Main Trading', 'Two Charts'])
+  } finally { __setWorkspaceDocStampForTests(null); globalThis.fetch = base }
+})
 

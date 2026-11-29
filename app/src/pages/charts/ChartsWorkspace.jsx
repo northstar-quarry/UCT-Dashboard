@@ -908,6 +908,23 @@ export function revalidateSlotReads(hooks, fetchedAt, now = Date.now()) {
 }
 // A board hidden at least this long revalidates its polled SWR reads after its show's first paint.
 const SLOT_REVALIDATE_AFTER_MS = 2000
+// ⭐ (2026-11-28, profile 46213931264: a kept show's frame was ONE 33-43 ms React task, every chart on every board
+// re-rendering) a board switch's preference writes land in the SWR preferences cache, and every usePreferences reader
+// (each StockChart) re-renders for ANY change of it. A return to a KEPT board shows widgets that already hold their
+// state, so when nothing it writes is read by a widget's render (the keys below are the board's identity: the workspace
+// and the dock read them) and every other key it writes is unchanged, its preference and document writes wait for the
+// show's first paint (flushed earlier by the next switch, a hidden page or a page leaving: never lost, never reordered)
+export const BOARD_IDENTITY_PREF_KEYS = new Set(['charts_workspace_layout', 'charts_active_template', 'charts_workspace_groups'])
+/** May a kept show's preference steps wait for its first paint? Only the board's identity keys may differ from `prefs`. */
+export function keptShowMayDeferPrefs(steps, prefs) {
+  for (const s of steps || []) {
+    if (s.kind !== 'pref' || BOARD_IDENTITY_PREF_KEYS.has(s.key)) continue
+    const cur = prefs?.[s.key]
+    const now = cur == null ? null : (typeof cur === 'string' ? cur : JSON.stringify(cur))
+    if (now !== s.serialized) return false
+  }
+  return true
+}
 function afterFirstPaint(fn) {
   if (typeof requestAnimationFrame !== 'function') { setTimeout(fn, 0); return }
   requestAnimationFrame(() => { setTimeout(fn, 0) })
@@ -2732,19 +2749,60 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   // (`test_the_key_set_is_exactly_what_the_workspace_writes`, the persistence census,
   // `serializeLayout`'s bypass rail) read.
   const workspaceNoticeRef = useRef(null)   // assigned where showWorkspaceNotice is declared
-  const commitBoard = useCallback(async ({ build, applyLocal, onCommitted }) => {
+  // (2026-11-28) a kept show's preference + document writes, waiting for its first paint: flushed by that paint, the next
+  // board switch, a hidden or leaving page, or an unmount (each flush runs once)
+  const deferredCommitRef = useRef(null)
+  const flushDeferredCommit = useCallback(() => { const f = deferredCommitRef.current; if (f) f() }, [])
+  // the dock's active tab while a kept show's pointer write waits (the dock lights the new tab in the click's commit)
+  const [dockActiveOverride, setDockActiveOverride] = useState(null)
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === 'hidden') flushDeferredCommit() }
+    window.addEventListener('pagehide', flushDeferredCommit)
+    document.addEventListener('visibilitychange', onHide)
+    return () => {
+      window.removeEventListener('pagehide', flushDeferredCommit)
+      document.removeEventListener('visibilitychange', onHide)
+      flushDeferredCommit()
+    }
+  }, [flushDeferredCommit])
+  const commitBoard = useCallback(async ({ build, applyLocal, onCommitted, keptShow = false }) => {
+    // (2026-11-28) a switch inside an earlier kept show's wait applies that commit first: board writes stay in order
+    flushDeferredCommit()
     // the member this commit is for, begun before the document write's await: every branch after
     // it (the per-key fallback after a 'dark' answer above all) exits when another member signed in
     // meanwhile. The fallback replays synchronously right after that check, so each setPref begins
     // its own operation for the same member.
     const op = beginPrefsOp()
     const steps = recordBoardWrites(build)
+    const defer = !!keptShow && keptShowMayDeferPrefs(steps, prefsRef.current)
+    const pointerStep = steps.find((s) => s.kind === 'pref' && s.key === 'charts_active_template')
+    const showPointer = () => { if (pointerStep) setDockActiveOverride(parsePref(pointerStep.serialized, null)) }
+    // run `fn` after the show's first paint, or at the first flush before it
+    const afterShow = (fn) => {
+      let done = false
+      const flush = () => {
+        if (done) return
+        done = true
+        if (deferredCommitRef.current === flush) deferredCommitRef.current = null
+        fn()
+      }
+      deferredCommitRef.current = flush
+      afterFirstPaint(flush)
+    }
     const legacy = () => {
       applyLocal()
       replayBoardWrites(steps, setPref)
       onCommitted?.()
     }
-    if (!isWorkspaceDocArmed()) { legacy(); return 'legacy' }
+    if (!isWorkspaceDocArmed()) {
+      if (defer) {
+        showPointer()
+        applyLocal()
+        afterShow(() => { replayBoardWrites(steps, setPref); setDockActiveOverride(null); onCommitted?.() })
+        return 'legacy'
+      }
+      legacy(); return 'legacy'
+    }
     // A pending autosave belongs to the board being replaced, and landing now would
     // move the head under this write.
     if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null }
@@ -2764,15 +2822,21 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     const seq = ++boardCommitSeqRef.current
     boardCommitInFlightRef.current = true
     // pending: the document write below carries them; until it answers no read may put the old values back
-    for (const s of steps) if (s.kind === 'pref') mergeIntoPreferenceCache(s.key, s.serialized, op, { pending: true })
+    const mergeSteps = () => { for (const s of steps) if (s.kind === 'pref') mergeIntoPreferenceCache(s.key, s.serialized, op, { pending: true }) }
+    // a kept show: the board first; its cache merges and document write after its first paint (the gate below)
+    let openGate = null
+    const gate = defer ? new Promise((res) => { openGate = res }) : null
+    if (!defer) mergeSteps()
     applyColumnsSteps(steps)
+    if (defer) showPointer()
     applyLocal()
+    if (defer) afterShow(() => { mergeSteps(); setDockActiveOverride(null); openGate() })
     loadedFromPrefsRef.current = true
     // ⛔ ONE WRITE AT A TIME. Clicking through tabs queues writes; each reads the head only after
     // the previous one landed, so quick switching can never answer 409 against itself.
     const prior = boardCommitChainRef.current
     let r
-    const run = prior.then(() => commitBoardDocument(boardDocumentPatch(steps))).then((x) => { r = x }, () => { r = { status: 'failed' } })
+    const run = prior.then(() => gate).then(() => commitBoardDocument(boardDocumentPatch(steps))).then((x) => { r = x }, () => { r = { status: 'failed' } })
     boardCommitChainRef.current = run
     await run
     settlePreferenceWrites(keys)   // answered (any outcome): a read that begins now holds the server's values
@@ -2806,7 +2870,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     switchLayout(beforeLayout, back)
     workspaceNoticeRef.current?.('That did not go through, and your board was not changed. Try again in a moment.')
     return 'failed'
-  }, [setPref, switchLayout])
+  }, [setPref, switchLayout, flushDeferredCommit])
 
   // Apply a saved/prebuilt layout: restore the arrangement (+ its color-group
   // tickers) and persist so it sticks across refreshes. Runs through parseLayout
@@ -2840,6 +2904,9 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     commitBoard({
       // (review of #3117) a dock TAB return shows a board as it was left; an explicit open of a PREBUILT (locked, scope
       // 'global') layout from the menu shows it PRISTINE (a fresh mount of the template)
+      // (2026-11-28) the test switchLayout makes for a kept show: a member switch to a kept board of this key
+      keptShow: keepAliveOnRef.current && !(isPrebuilt && !fromTab) && (currentBoardRef.current?.key ?? dockActiveIdRef.current) != null
+        && String(currentBoardRef.current?.key ?? dockActiveIdRef.current) !== String(tpl.id) && !!keptBoardFor(keptBoardsRef.current, tpl.id, boardLayout),
       applyLocal: () => { boardOriginRef.current = tpl.id; switchLayout(boardLayout, { user: true, key: tpl.id, fresh: isPrebuilt && !fromTab }); setOpenMenuOpen(false) },
       onCommitted: () => { setOpenMenuOpen(false); flashSaved() },
       build: (setPref, setWatchlistColumns) => {
@@ -3737,10 +3804,11 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     ...wsMyLayouts.map(t => ({ id: t.id, name: t.name, scope: 'user' })),
   ]), [wsGlobalLayouts, wsMyLayouts])
 
-  const dockActiveTpl = useMemo(
+  const dockActiveTplStored = useMemo(
     () => parsePref(prefs?.charts_active_template, null),
     [prefs?.charts_active_template],
   )
+  const dockActiveTpl = dockActiveOverride ?? dockActiveTplStored
   const dockActiveId = dockActiveTpl?.id ?? null
   const dockActiveIdRef = useRef(null)
   dockActiveIdRef.current = dockActiveId
