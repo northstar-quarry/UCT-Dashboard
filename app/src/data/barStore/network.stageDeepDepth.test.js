@@ -146,4 +146,28 @@ describe('a corrected history (history_rev rose) lands as deep as the entry held
     expect(s.bars.length, 'deepened back to min(held, server)').toBeGreaterThanOrEqual(15_000)
     expect(olderBars, 'a corrected history is never deepened from the lake').not.toHaveBeenCalled()
   })
+  it('D4 (review): a staged window REFUSED at the seam (served at another basis) is asked again from the server at once', async () => {
+    let windows = 0
+    const rows = ALL.slice(-15_000)
+    const request = vi.fn((url) => {
+      const to = /[?&]to=([^&]+)/.exec(url)
+      if (!to) return Promise.resolve(ans(answerRows(), { history_rev: 6 }))
+      windows += 1
+      const d = decodeURIComponent(to[1])
+      const n = Number(/[?&]bars=(\d+)/.exec(url)[1])
+      const upTo = rows.filter((b) => etDate(b.t) <= d).slice(-n)
+      // the first window is on another price basis (every row x2): the seam check refuses it whole
+      const body = windows === 1 ? upTo.map((b) => ({ ...b, o: b.o * 2, h: b.h * 2, l: b.l * 2, c: b.c * 2 })) : upTo
+      return Promise.resolve(ans(body, { history_rev: 6, complete_through: null }))
+    })
+    const { registry, net, olderBars } = rig(request)
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(100)
+    const s = registry.getSnapshot(K)
+    expect(s.historyRev).toBe(6)
+    expect(windows, 'the refused window is asked again').toBeGreaterThanOrEqual(2)
+    expect(s.bars.length, 'deepened back to min(held, server)').toBeGreaterThanOrEqual(15_000)
+    expect(s.bars.every((b) => b.c === 50.1), "the server's rows, never the refused basis").toBe(true)
+    expect(olderBars).not.toHaveBeenCalled()
+  })
 })

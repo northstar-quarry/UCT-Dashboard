@@ -526,6 +526,10 @@ export function createNetwork({
         ...(landed ? { deeper: landed.lake ? { bars: landed.lake.bars } : { json: landed.server } } : {}) })
       // (c) the deeper window never came: what the server proved has landed; the held depth is asked again now
       if (staged && staged.failed) _deepenAfterStage(r, staged)
+      // ⛔ (review of #3227) THE STAGED ROWS CAME BUT WERE REFUSED (the reducer's seam check, `_joinDeeper` / prependOlder: a
+      // window served at another rev, a hole at the join): the answer landed shallow, so the held depth is asked again
+      // now, at the answer's own identity (the entry holds it now), exactly as a failed window is
+      else if (landed && _stagedRefused(after, landed)) _deepenAfterStage(r, landed)
       // (#3034) the view's page from the origin landed (the cover, or ANY tail asked deeper than the cut: a retry's): no
       // longer a cut short, whatever it held (a 20-row listing IS its 20 rows; review 3 of #3034, a1). The settle is told
       // (a2): an answer the reducer leaves identical moves no entry, and the chart must read cutShort again.
@@ -1101,7 +1105,7 @@ export function createNetwork({
       return Promise.race([got, cap]).finally(() => clearTimeout(timer))
     }
     const out = await within(STAGE_DEEP_MAX_MS)
-    if (out) return out
+    if (out) return { ...out, why, want }
     if (out === null) return { failed: true, why, want }   // the window answered nothing (or failed): nothing to wait for
     // ⛔⛔ (c) MISSED THE CAP: NEVER THE SHALLOW ANSWER ALONE. The held frame stays (the old rows, shown as they were, never
     // relabelled as the new series) and `historyStaging(key)` says the deeper rows are on their way, until they land or
@@ -1109,10 +1113,20 @@ export function createNetwork({
     _setStaging(r, true)
     try {
       const late = await within(Math.max(0, STAGE_DEEP_HOLD_MS - STAGE_DEEP_MAX_MS))
-      if (late) return late
+      if (late) return { ...late, why, want }
       ac?.abort()
       return { failed: true, why, want }
     } finally { _setStaging(r, false) }
+  }
+
+  /** Did the entry `after` the answer's landing refuse the staged rows? Some offered row is older than the oldest it holds. */
+  function _stagedRefused(after, staged) {
+    const offered = staged.lake ? staged.lake.bars : staged.server?.bars
+    const held0 = after?.bars?.length ? after.bars[0].t : null
+    if (!Array.isArray(offered) || !offered.length || held0 == null) return false
+    const first = offered[0]
+    const t = first?.t ?? first?.time
+    return typeof t === 'number' && t < held0
   }
 
   /** (c) The staged window never came: the answer the server proved has landed; the depth the entry held is asked again
