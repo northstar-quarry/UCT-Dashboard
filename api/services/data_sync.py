@@ -1884,6 +1884,7 @@ def _merge_pair(conn, ticker: str, tf: str) -> tuple[int, int]:
     if added or corrected:
         if shipped is not None:
             _bump_merged_rev(conn, ticker, tf, history=False)
+            _bs_stamp()._stamp_txn([(ticker, tf)])          # the contract stamp: released at the chunk's commit
             conn.execute("UPDATE main.series_meta SET history_rev = max(history_rev, ?) WHERE ticker=? AND tf=?",
                          (shipped, ticker, tf))
         else:
@@ -1955,9 +1956,17 @@ def _merge_history_proofs(conn) -> None:
         conn.execute(_hc.DDL.replace("IF NOT EXISTS ", "IF NOT EXISTS main.", 1))
         conn.execute(_hc.MERGE_SQL)
         conn.execute("COMMIT")
+        _bs_stamp()._committed()     # the contract stamp's commit generation
     except BaseException:
         conn.execute("ROLLBACK")
         raise
+
+
+def _bs_stamp():
+    """bars_sqlite, for the contract stamp's hooks (its commit generation): a merge writes the live store on its own
+    connection, so it tells bars_sqlite after each commit (bars_sqlite `_committed`)."""
+    from api.services import bars_sqlite
+    return bars_sqlite
 
 
 def _merge_ohlcv_from(src_db: str, local_db: Optional[str] = None, *,
@@ -2039,6 +2048,7 @@ def _merge_ohlcv_from(src_db: str, local_db: Optional[str] = None, *,
                                 conn.execute("INSERT OR REPLACE INTO temp._delta_merged"
                                              " (ticker, tf, rev) VALUES (?, ?, NULL)", (ticker, tf))
                     conn.execute("COMMIT")
+                    _bs_stamp()._committed()     # the contract stamp's commit generation
                 except BaseException:
                     conn.execute("ROLLBACK")
                     raise
@@ -2066,6 +2076,7 @@ def _merge_ohlcv_from(src_db: str, local_db: Optional[str] = None, *,
                     conn.execute(f"INSERT OR REPLACE INTO main.{_DELTA_FP_META} (k, v)"
                                  " VALUES ('rev_floor_ms', ?)", (fp_floor,))
                     conn.execute("COMMIT")
+                    _bs_stamp()._committed()     # the contract stamp's commit generation
                 except BaseException:
                     conn.execute("ROLLBACK")
                     raise
@@ -2076,9 +2087,11 @@ def _merge_ohlcv_from(src_db: str, local_db: Optional[str] = None, *,
                     "SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = 'series_meta'").fetchone():
                 conn.execute("BEGIN IMMEDIATE")
                 try:
+                    _bs_stamp()._stamp_txn_all()                  # many series' history_rev may move
                     conn.execute(_SHIP_ADOPT_SQL)
                     conn.execute(_SHIP_INSERT_SQL)
                     conn.execute("COMMIT")
+                    _bs_stamp()._committed()     # the contract stamp's commit generation
                 except BaseException:
                     conn.execute("ROLLBACK")
                     raise

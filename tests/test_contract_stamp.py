@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import gzip
+import sqlite3
 import inspect
 import json
 import random
@@ -19,6 +20,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from api.services import bars_sqlite as bs
+from api.services import data_sync
 from api.services import contract_stamp as cs
 
 ET = ZoneInfo("America/New_York")
@@ -229,13 +231,13 @@ def test_a_write_succeeds_whatever_the_publish_does(store, monkeypatch):
 def test_note_is_BOUNDED_and_never_raises(store, monkeypatch):
     monkeypatch.setattr(cs, "MAX_DIRTY", 100)
     cs.note([(f"S{i}", "5") for i in range(150)])
-    assert cs._all[0] is True and len(cs._dirty) == 0          # past the bound: the next publish is a full
+    assert cs._full[0] is not None and len(cs._dirty) == 0     # past the bound: the next publish is a full
     cs.note([("X", "5")])
     assert len(cs._dirty) == 0                                 # nothing grows while a full is pending
     saved = cs._dirty
     cs._dirty = None                                           # a broken state still never raises into a writer
     try:
-        cs._all[0] = False
+        cs._full[0] = None
         cs.note([("Y", "5")])
         cs.note_all()
     finally:
@@ -246,7 +248,7 @@ def test_OFF_records_nothing(store, monkeypatch):
     monkeypatch.setenv("CONTRACT_STAMP_ENABLED", "0")
     bs.put_bars("AAA", "5", _rows("5", 3, 2, 10.0))
     bs.bump_store_floor("test")
-    assert not cs._dirty and not cs._all[0]
+    assert not cs._dirty and cs._full[0] is None
 
 
 # ── the census: every writer of what series_meta serves calls the stamp ─────────────────────────────────────────
@@ -255,6 +257,7 @@ WRITES = re.compile(r"INSERT INTO series_meta|UPDATE series_meta|INSERT INTO sto
                     r"_pending_seals\.setdefault|_pending_seals\[[^\]]+\]\s*=|_mem_floors\[[^\]]+\]\s*=|"
                     r"\b_REV_UPSERT_SQL\b|\b_REV_HISTORY_UPSERT_SQL\b|\b_REV_DELETE_UPSERT_SQL\b|"
                     r"\b_VERIFIED_UPSERT_SQL\b|\b_ADJ_STAMP_SQL\b")
+STAMP_CALL = re.compile(r"\b_stamp(_txn)?(_all)?\(")
 #: functions that write but need no stamp, each with its reason
 EXEMPT = {
     "reset_meta_state_for_tests": "test-only reset",
@@ -270,10 +273,10 @@ def test_every_function_that_changes_what_series_meta_serves_calls_the_stamp():
     for node in ast.walk(tree):
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) or node.name in EXEMPT:
             continue
-        if node.name in ("_stamp", "_stamp_all"):
+        if node.name in ("_stamp", "_stamp_all", "_stamp_txn", "_stamp_txn_all", "_committed"):
             continue
         body = ast.get_source_segment(src, node) or ""
-        if WRITES.search(body) and "_stamp(" not in body and "_stamp_all(" not in body:
+        if WRITES.search(body) and not STAMP_CALL.search(body):
             missing.append(node.name)
     assert not missing, f"bars_sqlite writers that do not tell the contract stamp: {missing}"
 
@@ -341,40 +344,29 @@ def test_the_JS_fixture_is_current(tmp_path, monkeypatch):
 
 def test_H1_a_tick_BETWEEN_the_note_and_the_commit_still_ends_equal_to_the_committed_meta(store, monkeypatch):
     """The writer notes inside its transaction; a publisher tick on ANOTHER connection (another thread) lands before
-    the commit and reads the OLD values. The settling re-read on the next tick publishes the committed ones."""
+    the commit and reads the OLD values. The note is released only at the commit (bars_sqlite `_committed`), so the
+    next tick reads the committed ones."""
     import threading
     b = Bucket()
     pub = _publisher(b)
     bs.put_bars("AAA", "5", _rows("5", 3, 2, 10.0))
     pub.publish_once()
-    real_note = cs.note
+    real = bs._stamp_txn
     fired = []
 
-    def note_then_tick(keys):
-        real_note(keys)
+    def stamp_then_tick(keys):
+        real(keys)
         if not fired:
             fired.append(1)
             th = threading.Thread(target=pub.publish_once)      # its own thread: its own connection (committed state)
             th.start()
             th.join()
-    monkeypatch.setattr(cs, "note", note_then_tick)
+    monkeypatch.setattr(bs, "_stamp_txn", stamp_then_tick)
     bs.put_bars("AAA", "5", _rows("5", 4, 3, 12.0))             # the tick above ran before this write committed
     assert fired
-    pub.publish_once()                                          # the next tick: AAA:5 is still settling, re-read
+    pub.publish_once()                                          # the next tick: AAA:5 was released at the commit
     got = cs.fold(b.head(), b.get)
     assert got == _truth(got)
-
-
-def test_H1_settling_ends_after_SETTLE_S(store):
-    clock = {"t": 1_000.0}
-    b = Bucket()
-    pub = _publisher(b, now=lambda: clock["t"])
-    bs.put_bars("AAA", "5", _rows("5", 3, 2, 10.0))
-    pub.publish_once()
-    assert ("AAA", "5") in pub.settling
-    clock["t"] += cs.SETTLE_S + 1
-    pub.publish_once()
-    assert ("AAA", "5") not in pub.settling
 
 
 def test_M1_failures_back_off_1s_to_60s_and_reset_on_success(store):
@@ -428,6 +420,133 @@ def test_a_STALE_head_is_unknown_and_the_heartbeat_keeps_a_quiet_one_fresh(store
     pub.publish_once()
     assert cs.fold(b.head(), b.get, now=clock["t"]) is not None
     assert cs.fold(b.head(), b.get, now=clock["t"] + cs.MAX_AGE_S + 1) is None    # a publisher that stopped
-    clock["t"] += cs.SETTLE_S + cs.HEARTBEAT_S                    # quiet: nothing changes
+    pub.publish_once()                                          # the in-memory note resolves (read past its gen)
+    clock["t"] += 10 + cs.HEARTBEAT_S                             # quiet: nothing changes
     pub.publish_once()
     assert cs.fold(b.head(), b.get, now=clock["t"]) is not None   # the heartbeat rewrote the head's at_ms
+
+
+
+# ── review 2 of #3202: the commit generation (no time window) ───────────────────────────────────────────────────
+
+def _open_txn_write(conn, sym, tf, px):
+    """A write of `sym` inside an OPEN transaction on `conn` (the stamp noted inside it, the commit still to come)."""
+    t0 = et(2026, 11, 20, 9, 30)
+    conn.execute("INSERT OR REPLACE INTO ohlcv (ticker, tf, ts, o, h, l, c, v) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                 (sym, tf, t0, px, px, px, px, 1))
+    bs.bump_series_revs(conn, [(sym, tf)], history=True)
+
+
+def _clocked(b, clock):
+    return cs.Publisher(put=b.put, meta_many=bs.series_meta_many, delete=b.delete, now=lambda: clock["t"])
+
+
+def test_GEN_a_transaction_open_for_minutes_is_caught_at_its_commit(store):
+    """flush_meta / put_bars waiting on _WRITE_LOCK (up to ~310 s): every tick while the transaction is open publishes
+    the COMMITTED values, and the first tick after the commit publishes the new ones. No window to outlast."""
+    clock = {"t": 10_000.0}
+    b = Bucket()
+    pub = _clocked(b, clock)
+    bs.put_bars("AAA", "5", _rows("5", 3, 2, 10.0))
+    pub.publish_once()
+    conn = sqlite3.connect(bs._DB_PATH, timeout=5, isolation_level=None)
+    conn.execute("BEGIN IMMEDIATE")
+    _open_txn_write(conn, "AAA", "5", 99.0)
+    for k in range(40):                                       # 40 ticks over 400 s with the transaction still open
+        clock["t"] += 10
+        bs.record_verified("OTHER", "5", clock["t"])            # other writers keep moving the generation meanwhile
+        pub.publish_once()
+        got = cs.fold(b.head(), b.get, now=clock["t"])
+        assert got == _truth(got)                              # never the uncommitted values, never stuck
+    conn.execute("COMMIT")
+    bs._committed()
+    conn.close()
+    clock["t"] += 1
+    pub.publish_once()
+    got = cs.fold(b.head(), b.get, now=clock["t"])
+    assert got == _truth(got) and got["AAA:5"] == cs.entry(bs.series_meta("AAA", "5"))
+
+
+def test_GEN_a_long_merge_chunk_on_its_own_connection_is_caught_at_its_commit(store):
+    """data_sync._merge_ohlcv_from: chunks of up to 200 series in BEGIN IMMEDIATE / COMMIT on its own connection,
+    each able to exceed 10 s. The chunk's notes are released by its COMMIT (`_bs_stamp()._committed()`)."""
+    clock = {"t": 20_000.0}
+    b = Bucket()
+    pub = _clocked(b, clock)
+    for s_ in SYMS:
+        bs.put_bars(s_, "5", _rows("5", 3, 2, 10.0))
+    pub.publish_once()
+    conn = sqlite3.connect(bs._DB_PATH, timeout=5, isolation_level=None)
+    conn.execute("BEGIN IMMEDIATE")
+    for s_ in SYMS:
+        _open_txn_write(conn, s_, "5", 55.0)
+    for _ in range(3):                                        # ticks inside the 30 s chunk, the generation moving
+        clock["t"] += 10
+        bs.record_verified("OTHER", "5", clock["t"])
+        pub.publish_once()
+        got = cs.fold(b.head(), b.get, now=clock["t"])
+        assert got == _truth(got)
+    conn.execute("COMMIT")
+    data_sync._bs_stamp()._committed()
+    conn.close()
+    clock["t"] += 1
+    pub.publish_once()
+    got = cs.fold(b.head(), b.get, now=clock["t"])
+    assert got == _truth(got)
+
+
+def test_GEN_a_floor_bumped_DURING_a_full_keeps_the_full_pending(store):
+    """bump_store_floor lands while a full is being read: the full read at an older generation does not resolve it,
+    so the next tick reads every series again."""
+    b = Bucket()
+    for s_ in SYMS:
+        bs.put_bars(s_, "5", _rows("5", 3, 2, 10.0))
+    bumped = []
+
+    def meta_many(keys):
+        out = bs.series_meta_many(keys)
+        if keys is None and not bumped:
+            bumped.append(1)
+            bs.bump_store_floor("mid-full")                   # after the full's read: its values are now stale
+        return out
+    pub = cs.Publisher(put=b.put, meta_many=meta_many, delete=b.delete)
+    pub.publish_once()
+    assert bumped and cs._full[0] is not None                 # still pending: read below the floor's generation
+    pub.publish_once()
+    got = cs.fold(b.head(), b.get)
+    assert got == _truth(got)
+    assert cs._full[0] is None
+
+
+def test_GEN_every_writer_of_the_store_bumps_the_generation_after_each_commit():
+    """bars_sqlite and every module that writes the live store on its own connection: each function that commits
+    calls `_committed()` after it (a commit that wrote nothing just costs a counter increment)."""
+    from api.services import bars_reconciliation, intraday_grid
+    exempt = {("data_sync", "_export_delta_db"): "writes an export FILE, never the live store"}
+    missing = []
+    for mod in (bs, data_sync, bars_reconciliation, intraday_grid):
+        src = inspect.getsource(mod)
+        tree = ast.parse(src)
+        name = mod.__name__.rsplit(".", 1)[1]
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) or (name, node.name) in exempt:
+                continue
+            body = ast.get_source_segment(src, node) or ""
+            commits = len(re.findall(r'\.commit\(\)|execute\("COMMIT"\)', body))
+            if commits and body.count("_committed()") < commits:
+                missing.append(f"{name}.{node.name}")
+    assert not missing, f"commits without the contract stamp's generation bump: {missing}"
+
+
+def test_GEN_the_data_sync_meta_writes_are_stamped():
+    src = inspect.getsource(data_sync._merge_pair) if hasattr(data_sync, "_merge_pair") else ""
+    merge = inspect.getsource(data_sync._merge_ohlcv_from)
+    assert "_stamp_txn_all()" in merge and "_SHIP_ADOPT_SQL" in merge
+    full = inspect.getsource(data_sync)
+    i = full.index("UPDATE main.series_meta SET history_rev = max(history_rev, ?)")
+    assert "_stamp_txn([(ticker, tf)])" in full[i - 200:i], "the shipped history_rev adoption must be stamped"
+    assert src is not None
+
+
+def test_GEN_the_commit_census_can_FAIL():
+    assert len(re.findall(r'\.commit\(\)|execute\("COMMIT"\)', 'c.commit()\nx.execute("COMMIT")')) == 2

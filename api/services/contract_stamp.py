@@ -46,61 +46,65 @@ FULL_EVERY = 300                 # a full at least every 300 sequences (~5 min a
 FLUSH_S = 1.0
 
 _lock = threading.Lock()
-_dirty: set = set()
-_all = [False]
+#: (TICKER, tf) -> the commit generation it was noted at; the key stays here until the publisher has READ it at a
+#: strictly greater generation (bars_sqlite `commit_generation`), i.e. after the change it notes was visible.
+_dirty: Dict[Tuple[str, str], int] = {}
+#: [generation] of a pending FULL (every series), or [None]
+_full = [None]
 
 
 def enabled() -> bool:
     return os.environ.get("CONTRACT_STAMP_ENABLED", "0") == "1"
 
 
-def note(keys) -> None:
-    """A writer changed what `series_meta` serves for `keys` ((ticker, tf) pairs). O(len(keys)), never raises."""
+def note(keys, gen: int = 0) -> None:
+    """`keys` ((ticker, tf) pairs) changed, visible from generation `gen` on. O(len(keys)), never raises; bounded (past
+    MAX_DIRTY keys it becomes one pending full)."""
     try:
         if not enabled():
             return
+        g = int(gen)
         with _lock:
-            if _all[0]:
+            if _full[0] is not None:
+                _full[0] = max(_full[0], g)
                 return
             for t, tf in keys:
-                _dirty.add((str(t).upper(), str(tf)))
+                k = (str(t).upper(), str(tf))
+                prev = _dirty.get(k)
+                _dirty[k] = g if prev is None else max(prev, g)
             if len(_dirty) > MAX_DIRTY:
+                _full[0] = max([g] + list(_dirty.values()))
                 _dirty.clear()
-                _all[0] = True
     except Exception:  # noqa: BLE001 - the stamp owes the writer nothing
         pass
 
 
-def note_all() -> None:
-    """A store-wide change (a floor): the next publish is a full."""
+def note_all(gen: int = 0) -> None:
+    """Every series may have changed, visible from generation `gen` on: a full stays pending until read past it."""
     try:
         if not enabled():
             return
         with _lock:
+            g = max([int(gen)] + list(_dirty.values()))
+            _full[0] = g if _full[0] is None else max(_full[0], g)
             _dirty.clear()
-            _all[0] = True
     except Exception:  # noqa: BLE001
         pass
 
 
-def _take() -> Tuple[set, bool]:
+def _snapshot():
     with _lock:
-        d, a = set(_dirty), _all[0]
-        _dirty.clear()
-        _all[0] = False
-    return d, a
+        return dict(_dirty), _full[0]
 
 
-def _give_back(d: set, a: bool) -> None:
+def _resolve(snap: Dict[Tuple[str, str], int], full_gen, read_gen: int) -> None:
+    """Drop what was READ at a generation strictly greater than its note (and not noted again since)."""
     with _lock:
-        if a or _all[0]:
-            _dirty.clear()
-            _all[0] = True
-            return
-        _dirty.update(d)
-        if len(_dirty) > MAX_DIRTY:
-            _dirty.clear()
-            _all[0] = True
+        for k, n in snap.items():
+            if n < read_gen and _dirty.get(k) == n:
+                del _dirty[k]
+        if full_gen is not None and _full[0] == full_gen and full_gen < read_gen:
+            _full[0] = None
 
 
 def entry(meta: dict) -> list:
@@ -111,13 +115,12 @@ def object_key(seq: int) -> str:
     return f"{PREFIX}s/{seq}.json.gz"
 
 
-#: ⛔ THE STAMP IS TAKEN BEFORE THE WRITE COMMITS (review of #3202, H1). A writer notes its series inside its
-#: transaction, and this publisher reads committed state on its own connection, so a tick that lands between the
-#: note and the commit reads the OLD values. So every noted series stays "settling" for SETTLE_S after its last note
-#: and is re-read on every tick until then (a changed value is published again): the stamp catches the commit on the
-#: first tick after it, as long as the transaction is shorter than SETTLE_S. The periodic full (FULL_EVERY) bounds
-#: anything longer.
-SETTLE_S = 10.0
+#: ⛔ A NOTE IS RESOLVED ONLY BY A READ AT A STRICTLY GREATER COMMIT GENERATION (review 2 of #3202). A writer notes
+#: before its change is visible to this publisher's connection (inside a transaction that may wait minutes for the
+#: write lock, a long merge chunk, a floor bumped mid-full). bars_sqlite releases transaction notes only at their
+#: commit and bumps the generation after every commit and every in-memory change, and this publisher reads the
+#: generation BEFORE it reads the store: a key (or a full) stays pending, and is re-read every tick, until a read at a
+#: generation strictly greater than its note's. No time window: a transaction of any length is caught at its commit.
 #: R2 down (review of #3202, M1): the loop backs off 1 s -> 60 s, doubling per failure, back to FLUSH_S on success.
 BACKOFF_MAX_S = 60.0
 #: The head is rewritten at least this often when nothing changed: its `at_ms` is the publisher's heartbeat, and a
@@ -129,16 +132,19 @@ MAX_AGE_S = 5.0
 class Publisher:
     """One publishing state (the process's; tests make their own).
     `put(key, bytes, ctype) -> bool`; `delete(key) -> bool` (best effort, the R2 prune);
-    `meta_many(keys or None) -> {(ticker, tf): series_meta dict}` (bars_sqlite.series_meta_many: ONE bulk read)."""
+    `meta_many(keys or None) -> {(ticker, tf): series_meta dict}` (bars_sqlite.series_meta_many: ONE bulk read);
+    `gen() -> int` (bars_sqlite.commit_generation), read BEFORE the store."""
 
     def __init__(self, put: Callable[[str, bytes, str], bool], meta_many: Callable, delete: Callable = None,
-                 now: Callable[[], float] = time.time, start_seq: int = 0):
-        self.put, self.meta_many, self.delete, self.now = put, meta_many, delete, now
+                 gen: Callable[[], int] = None, now: Callable[[], float] = time.time, start_seq: int = 0):
+        if gen is None:
+            from api.services import bars_sqlite as _bs
+            gen = _bs.commit_generation
+        self.put, self.meta_many, self.delete, self.gen, self.now = put, meta_many, delete, gen, now
         self.seq = int(start_seq)
         self.full_seq = 0
         self.prev_full_seq = 0
-        self.published: Dict[str, list] = {}       # what readers hold, per series (a settling re-read compares to it)
-        self.settling: Dict[Tuple[str, str], float] = {}
+        self.published: Dict[str, list] = {}       # what readers hold, per series
         self.head_at = 0.0
         self.failures = 0
 
@@ -147,22 +153,20 @@ class Publisher:
         return FLUSH_S if not self.failures else min(BACKOFF_MAX_S, FLUSH_S * (2 ** self.failures))
 
     def publish_once(self) -> Optional[dict]:
-        """Publish what changed since the last call (or a full), re-reading every series still settling. Returns the
-        head written, or None (nothing to do, or a failed put: the changes are kept for the next call)."""
-        d, a = _take()
+        """Read every pending key (or the whole store for a pending or periodic full) at the current commit generation
+        and publish what differs from what readers hold. Returns the head written, or None (nothing changed, or a
+        failed put: everything stays pending)."""
         t = self.now()
-        for k in d:
-            self.settling[k] = t
-        self.settling = {k: at for k, at in self.settling.items() if t - at <= SETTLE_S}
+        read_gen = int(self.gen())                 # BEFORE the read: every note below it is visible to the read
+        snap, full_gen = _snapshot()
         seq = self.seq + 1
-        full = a or self.full_seq == 0 or (seq - self.full_seq) >= FULL_EVERY
+        full = full_gen is not None or self.full_seq == 0 or (seq - self.full_seq) >= FULL_EVERY
         try:
             if full:
                 metas = self.meta_many(None)
                 series = {f"{tk}:{tf}": entry(m) for (tk, tf), m in metas.items()}
             else:
-                keys = set(d) | set(self.settling)
-                metas = self.meta_many(sorted(keys)) if keys else {}
+                metas = self.meta_many(sorted(snap)) if snap else {}
                 series = {}
                 for (tk, tf), m in metas.items():
                     name, e = f"{tk}:{tf}", entry(m)
@@ -172,6 +176,7 @@ class Publisher:
                 if t - self.head_at >= HEARTBEAT_S and self.seq:
                     self._put_head(self.seq, self.full_seq, t)       # the heartbeat: same seq, a fresh at_ms
                 self.failures = 0
+                _resolve(snap, None, read_gen)
                 return None
             obj = {"v": 1, "seq": seq, "prev_seq": self.seq, "kind": "full" if full else "delta",
                    "at_ms": int(t * 1000), "series": series}
@@ -179,11 +184,10 @@ class Publisher:
                             "application/json"):
                 raise RuntimeError("object put failed")
             head = self._put_head(seq, seq if full else self.full_seq, t)
-        except Exception as e:  # noqa: BLE001 - kept for the next try; the writers never see it
+        except Exception as e:  # noqa: BLE001 - everything stays pending; the writers never see it
             self.failures += 1
             log.warning("[contract-stamp] publish %d failed (%s): retrying in %.0fs", seq, type(e).__name__,
                         self.delay_s())
-            _give_back(d, a or full)
             return None
         self.failures = 0
         self.seq = seq
@@ -193,6 +197,7 @@ class Publisher:
             self.prev_full_seq, self.full_seq = self.full_seq, seq
         else:
             self.published.update(series)
+        _resolve(snap, full_gen if full else None, read_gen)
         return head
 
     def _put_head(self, seq: int, full_seq: int, t: float) -> dict:
@@ -266,7 +271,7 @@ def start() -> bool:
     from api.services import bars_sqlite as bs
     from api.services import data_sync
     pub = Publisher(put=lambda k, b, ct: bool(data_sync.put_bytes(k, b, ct)), meta_many=bs.series_meta_many,
-                    delete=_delete, start_seq=int(time.time()))   # a restart starts past every earlier seq
+                    delete=_delete, gen=bs.commit_generation, start_seq=int(time.time()))   # a restart starts past every earlier seq
 
     def loop():
         while True:
@@ -275,7 +280,7 @@ def start() -> bool:
             except Exception:  # noqa: BLE001 - never dies
                 log.exception("[contract-stamp] publish loop")
             time.sleep(pub.delay_s())
-    note_all()                                       # the first object of a life is a full
+    note_all(bs.commit_generation())                 # the first object of a life is a full
     _thread = threading.Thread(target=loop, name="contract-stamp", daemon=True)
     _thread.start()
     log.info("[contract-stamp] publishing every %.1fs", FLUSH_S)
@@ -285,4 +290,4 @@ def start() -> bool:
 def reset_for_tests() -> None:
     with _lock:
         _dirty.clear()
-        _all[0] = False
+        _full[0] = None
