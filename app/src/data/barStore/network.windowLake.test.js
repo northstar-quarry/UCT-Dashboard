@@ -8,7 +8,8 @@
 //   W3  the lake's window equals the origin's `to=` answer (newest N bars at or before 23:59:59 ET of the date), bar for
 //       bar, on 20 fixture symbols (timeframes, piece edges, DST, weekends and holidays, a late listing, a short history);
 //   W4  no second full draw: the window's bars change ONCE, and nothing (no lake join, no scroll-back, no poll) follows;
-//   W5  an abort of one read never rejects another reader of the same index.
+//   W5  an abort of one read never rejects another reader of the same index;
+//   W6  a date before the series' first bar reads its EARLIEST bars from the lake (owner rule 2026-11-29).
 // Synthetic prices only. The harness is switchInvariants' `net()`: createNetwork with a mock request and manual timers.
 import { describe, it, expect, vi } from 'vitest'
 import { createRegistry } from './registry'
@@ -920,5 +921,55 @@ describe('W14 — review of #2986 round 4: a chart joining a warm (F-E), an unkn
     ac.abort()
     await h.flush()
     expect(h.timers.some((t) => t.ms === WINDOW_LAKE_MAX_WAIT_MS), 'no timer outlives the abort').toBe(false)
+  })
+})
+
+// ⭐ (owner rule 2026-11-29; cloud dated A/B 46209241352 COV-date-15-arrows: every 15m chart sent to 1/3/2006 showed "No 15m
+// bars ... at this date" while its series holds years of 15m bars) A DATE BEFORE THE SERIES' FIRST BAR READS ITS EARLIEST
+// BARS, from the lake: the series' first `bars` bars, oldest first, so the chart frames them with its "showing the earliest"
+// note (StockChart anchorEarliest), as D/W/M do. A series the lake does not hold at all stays the origin's.
+describe('W6 — a date before the series\' first bar: its EARLIEST bars, from the lake', () => {
+  const YOUNG = { YNG: { 15: makeSeries(11, 15, '2006-02-01', '2006-12-29') } }
+  it('lands the first bars of the series (oldest first, the asked count), no /api/bars', async () => {
+    const origin = originOf(YOUNG)
+    const source = fakeSource(YOUNG)
+    const { registry, network, run } = net({ request: origin.request, history: createHistoryFeed({ source }) })
+    const K = winKey('YNG', '15', '2006-01-03')
+    network.start(K)
+    await run()
+    expect(origin.urls, 'the lake holds the series: nothing to ask the origin').toEqual([])
+    expect(network.answered(K)).toBe(true)
+    expect(network.windowSource(K)).toBe('lake')
+    const s = registry.peek(K)
+    expect(s.bars.length, 'non-vacuity: the earliest bars landed').toBeGreaterThan(100)
+    expect(ohlcv(s.bars)).toEqual(YOUNG.YNG[15].slice(0, s.bars.length))
+    expect(s.bars[0].t, 'its very first bar').toBe(YOUNG.YNG[15][0].t)
+  })
+  it('a series shorter than the ask lands whole (all of it), still with no /api/bars', async () => {
+    const SHORT = { SHT: { 15: makeSeries(12, 15, '2006-02-01', '2006-02-03') } }
+    const origin = originOf(SHORT)
+    const { registry, network, run } = net({ request: origin.request, history: createHistoryFeed({ source: fakeSource(SHORT) }) })
+    const K = winKey('SHT', '15', '2006-01-03')
+    network.start(K)
+    await run()
+    expect(origin.urls).toEqual([])
+    expect(ohlcv(registry.peek(K).bars)).toEqual(SHORT.SHT[15])
+  })
+  it('the windowBars read itself says `earliest`; a window at or after the first bar never does', async () => {
+    const feed = createHistoryFeed({ source: fakeSource(YOUNG) })
+    const before = await feed.windowBars(winKey('YNG', '15', '2006-01-03'), { bars: 500 })
+    expect(before?.earliest).toBe(true)
+    expect(before.bars.length).toBe(500)
+    expect(before.bars[0].t).toBe(YOUNG.YNG[15][0].t)
+    const inside = await feed.windowBars(winKey('YNG', '15', '2006-06-15'), { bars: 500 })
+    expect(inside?.earliest).toBeUndefined()
+    expect(inside.bars.at(-1).t).toBeLessThanOrEqual(windowEndOf(viewWindowOfDate('2006-06-15', '15').to))
+  })
+  it('a symbol the lake has no series for still asks the origin', async () => {
+    const origin = originOf(YOUNG)
+    const { network, run } = net({ request: origin.request, history: createHistoryFeed({ source: fakeSource({ YNG: { 5: makeSeries(1, 5, '2006-02-01', '2006-02-10') } }) }) })
+    network.start(winKey('YNG', '15', '2006-01-03'))
+    await run()
+    expect(origin.urls.length).toBe(1)
   })
 })
