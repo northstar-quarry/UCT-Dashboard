@@ -42,6 +42,8 @@ import threading
 import time
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
+#: the worktree whose tests run: this tool's own checkout unless set_target() points at another one (--tree)
+TARGET = REPO
 APP = REPO / "app"
 sys.path.insert(0, str(REPO / "tools"))
 import agent_vitest_shards as avs  # noqa: E402  (the CI partition, reused verbatim)
@@ -60,9 +62,23 @@ def _say(msg: str) -> None:
 
 
 # --------------------------------------------------------------------------- the file set
+def set_target(root) -> None:
+    """Run another worktree's tests (its app/, its agent-ci.yml path list, its shard timings, its git history)
+    with this copy of the runner, so a worker can adopt it before its branch carries the tool."""
+    global TARGET, APP
+    root = pathlib.Path(root).resolve()
+    if root.name == "app":
+        root = root.parent
+    if not (root / "app" / "vite.config.js").is_file():
+        raise SystemExit(f"--tree {root}: no app/vite.config.js there")
+    if not (root / "app" / "node_modules" / "vitest" / "vitest.mjs").is_file():
+        raise SystemExit(f"--tree {root}: app/node_modules has no vitest (install it there first)")
+    TARGET, APP = root, root / "app"
+
+
 def agent_paths() -> list:
     """AGENT_VITEST_PATHS from .github/workflows/agent-ci.yml: the one list the CI shards and union rail use."""
-    text = (REPO / ".github" / "workflows" / "agent-ci.yml").read_text(encoding="utf-8")
+    text = (TARGET / ".github" / "workflows" / "agent-ci.yml").read_text(encoding="utf-8")
     m = re.search(r"^\s+AGENT_VITEST_PATHS:\s*(.+)$", text, re.M)
     if not m:
         raise SystemExit("AGENT_VITEST_PATHS not found in agent-ci.yml")
@@ -82,7 +98,7 @@ def list_files(paths: list) -> list:
 
 
 def plan_shards(files: list, n: int) -> list:
-    timings, _errors = avs.read_timings_with_fallback(REPO / avs.TIMINGS_FILE)
+    timings, _errors = avs.read_timings_with_fallback(TARGET / avs.TIMINGS_FILE, REPO / avs.TIMINGS_FILE)
     return avs.assign(files, timings, n)
 
 
@@ -365,7 +381,7 @@ QUICK_BANNER = ("MODE=related-only COVERAGE=PARTIAL - inner loop only; does NOT 
 
 
 def merge_base(since: str) -> str:
-    r = subprocess.run(["git", "merge-base", since, "HEAD"], cwd=REPO, capture_output=True, text=True)
+    r = subprocess.run(["git", "merge-base", since, "HEAD"], cwd=TARGET, capture_output=True, text=True)
     if r.returncode != 0 or not r.stdout.strip():
         raise SystemExit(f"git merge-base {since} HEAD failed: {r.stderr.strip()}")
     return r.stdout.strip()

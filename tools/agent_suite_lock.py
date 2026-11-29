@@ -159,10 +159,12 @@ def main(argv: list[str] | None = None) -> int:
     sr.add_argument("--paths", nargs="+", default=None, help="vitest path filters (default: agent-ci.yml AGENT_VITEST_PATHS)")
     sr.add_argument("--compare", default=None, help="an unsharded vitest JSON report of the same tree: per-file counts must match")
     sr.add_argument("--workdir", default=None)
+    sr.add_argument("--tree", default=None, help="worktree to test (default: this tool's checkout)")
     q = sub.add_parser("quick", help="INNER LOOP ONLY: Agent tests related to changed files (not full coverage)")
     q.add_argument("--who", required=True)
     q.add_argument("--since", default="origin/master")
     q.add_argument("--paths", nargs="+", default=None)
+    q.add_argument("--tree", default=None, help="worktree to test (default: this tool's checkout)")
     a = ap.parse_args(argv)
     if a.cmd == "status":
         LOCK_DIR.mkdir(parents=True, exist_ok=True)
@@ -217,6 +219,8 @@ def _release(slots) -> None:
 def _shard_run(a) -> int:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import agent_suite_shards as sh
+    if a.tree:
+        sh.set_target(a.tree)
     queued = time.time()
     want_mem = lambda forks: forks * sh.PER_FORK_GB + sh.RESERVE_GB  # noqa: E731
     slots = [acquire(a.who, mode="shard-run")]
@@ -249,6 +253,8 @@ def _shard_run(a) -> int:
 def _quick(a) -> int:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import agent_suite_shards as sh
+    if a.tree:
+        sh.set_target(a.tree)
     return sh.quick(a.who, a.since, paths=a.paths, acquire_slot=lambda: acquire(a.who, mode="quick"),
                     release=lambda p: _release([p]))
 

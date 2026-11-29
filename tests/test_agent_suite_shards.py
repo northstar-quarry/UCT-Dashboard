@@ -169,3 +169,9 @@ def test_an_older_ticket_goes_first(tmp_path):
         assert p.name == "slot-1.json" and not list(tmp_path.glob("ticket-*"))
     finally:
         os.environ.pop("UCT_AGENT_SUITE_LOCK_DIR", None)
+
+
+def test_tree_must_be_a_worktree_with_vitest(tmp_path):
+    with pytest.raises(SystemExit):
+        sh.set_target(tmp_path)
+    assert sh.APP == sh.TARGET / "app"
