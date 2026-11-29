@@ -64,3 +64,12 @@ describe('Unit 2 — UCT\'s own breadth, regime and sentiment series', () => {
     expect(codeOf(() => gateTree({ type: 'sym', value: 'ABCD50', args: [S('close')] }, {}, 'value', { tf: 'D' }))).toBe('tree:symbol-spelling')
   })
 })
+
+describe('Units 3-4 — the Market Indicators library (COT, Cboe volatility, sentiment)', () => {
+  it('⭐ a COT series is admitted on daily and weekly charts and read back in its words; a colon in its id is sayable', () => {
+    const cot = DATA('COT:ES:COMM')
+    for (const tf of ['D', 'W']) expect(codeOf(() => gateTree(cot, {}, 'value', { tf }))).toBe(null)
+    expect(gateTree(cot, {}, 'value', { tf: 'D' }).readback).toContain('Commitments of Traders')
+    expect(codeOf(() => gateTree(cot, {}, 'value', { tf: '60' }))).toBe('tree:data-read')
+  })
+})

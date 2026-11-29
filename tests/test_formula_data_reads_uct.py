@@ -7,8 +7,14 @@ from api.services import definition_conversation as dc, ast_interpret
 def test_the_committed_file_is_the_registry():
     assert u.main(["--check"]) == 0
     reads = u.derive()
-    assert [r["ticker"] for r in reads] == sorted(breadth_symbols.SYMBOLS)
-    assert all(r["charts"] == ["D"] and r["venue"] == "bars" for r in reads)
+    tickers = {r["ticker"] for r in reads}
+    from api.services.market_indicators import registry as mi
+    published = {x.id for x in mi.SERIES.values() if x.status == "published"}
+    assert tickers == set(breadth_symbols.SYMBOLS) | published         # both registries, nothing else
+    assert all(r["venue"] == "bars" for r in reads)
+    by = {r["ticker"]: r for r in reads}
+    assert by["UCTHS"]["charts"] == ["D"] and by["COT:ES:COMM"]["charts"] == ["D", "W"]
+    assert "public Friday release" in by["COT:ES:COMM"]["words"]
 
 
 def test_the_door_and_the_server_lanes_read_both_halves():

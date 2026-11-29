@@ -28,9 +28,10 @@ from api.services import breadth_symbols
 
 ROOT = Path(__file__).resolve().parents[2]
 PATH = ROOT / "app" / "src" / "components" / "chart" / "engine" / "ast" / "formulaDataReadsUct.json"
-DOC = ("E106 Unit 2 (2026-11-28): UCT's own breadth, regime and sentiment series a FORMULA may read, each a daily "
-       "series served by /api/bars/<symbol> (one value per session, the 4:30pm ET snapshot) and read as "
-       "sym(<symbol>, close) on a daily chart. GENERATED from api/services/breadth_symbols.py (SYMBOLS) by "
+DOC = ("E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment series, and the Market Indicators "
+       "library's published series (COT, Cboe volatility, AAII / NAAIM, exchange breadth, McClellan), a FORMULA may "
+       "read as sym(<symbol>, close), each served by /api/bars/<symbol> from the day its value was public. GENERATED "
+       "from api/services/breadth_symbols.py (SYMBOLS) and api/services/market_indicators/registry.py (SERIES) by "
        "api/services/formula_data_reads_uct.py (--write / --check); never hand-typed.")
 _SOURCE_WORDS = {
     "cnn_fear_greed": "CNN's index as UCT records it",
@@ -39,6 +40,31 @@ _SOURCE_WORDS = {
     "rsp_spy_ratio": "UCT's calculation from the two funds' closes",
     "iwm_qqq_ratio": "UCT's calculation from the two funds' closes",
 }
+
+
+#: ⭐⭐ Unit 3/4 -- the Market Indicators library's PUBLISHED series (``market_indicators.registry``: COT positioning,
+#: Cboe volatility indices, AAII / NAAIM sentiment, exchange breadth, McClellan), each served by /api/bars/<id> from its
+#: PUBLIC date (``knowledge_semantics``: a COT report from its Friday release, a survey from its publication), so a bar
+#: dated D carries the newest value public by D's close. A weekly series is served on daily and weekly charts.
+_MI_WORDS = {
+    "positioning": "the CFTC Commitments of Traders report, from its public Friday release",
+    "volatility": "Cboe's end-of-day value",
+    "sentiment": "the survey as of its publication",
+    "breadth": "UCT's own exchange breadth calculation",
+    "mcclellan": "UCT's own McClellan calculation",
+}
+
+
+def _market_indicator_reads() -> List[Dict[str, Any]]:
+    from api.services.market_indicators import registry as mi
+    out = []
+    for s in sorted(mi.SERIES.values(), key=lambda x: x.id):
+        if s.status != "published":
+            continue
+        charts = ["D", "W"] if s.frequency == "weekly" else ["D"]
+        out.append({"ticker": s.id, "family": f"mi_{s.family}", "field": s.id, "period": None, "venue": "bars",
+                    "words": f"{s.display} ({_MI_WORDS.get(s.family, 'UCT market data')})", "charts": charts})
+    return out
 
 
 def derive() -> List[Dict[str, Any]]:
@@ -52,7 +78,9 @@ def derive() -> List[Dict[str, Any]]:
             "words": f"{name} ({source}, the value of each session as of its 4:30pm ET snapshot)",
             "charts": ["D"],
         })
-    return reads
+    have = {r["ticker"] for r in reads}
+    reads.extend(r for r in _market_indicator_reads() if r["ticker"] not in have)
+    return sorted(reads, key=lambda r: r["ticker"])
 
 
 def render(reads: List[Dict[str, Any]]) -> str:

@@ -1467,7 +1467,10 @@ function enterNode(node) {
         // charted as all-NaN and refused at the scan gate, which is a definition a
         // member built, kept, and can never use. The shape check belongs at the
         // door they typed at.
-        if (!TICKER_SHAPE.test(ticker.value)) return refuse('canonicalise:symbol')
+        // ⭐⭐ E106 — or a ticker of the formula data vocabulary (`COT:ES:COMM`, `CBOE:VVIX`): generated, never typed
+        if (!TICKER_SHAPE.test(ticker.value) && !Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, ticker.value)) {
+          return refuse('canonicalise:symbol')
+        }
         return {
           children: [args[1]],
           build: (k) => ({ type: 'sym', value: ticker.value, args: k }),

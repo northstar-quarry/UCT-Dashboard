@@ -1,6 +1,2219 @@
 {
-  "_": "E106 Unit 2 (2026-11-28): UCT's own breadth, regime and sentiment series a FORMULA may read, each a daily series served by /api/bars/<symbol> (one value per session, the 4:30pm ET snapshot) and read as sym(<symbol>, close) on a daily chart. GENERATED from api/services/breadth_symbols.py (SYMBOLS) by api/services/formula_data_reads_uct.py (--write / --check); never hand-typed.",
+  "_": "E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment series, and the Market Indicators library's published series (COT, Cboe volatility, AAII / NAAIM, exchange breadth, McClellan), a FORMULA may read as sym(<symbol>, close), each served by /api/bars/<symbol> from the day its value was public. GENERATED from api/services/breadth_symbols.py (SYMBOLS) and api/services/market_indicators/registry.py (SERIES) by api/services/formula_data_reads_uct.py (--write / --check); never hand-typed.",
   "reads": [
+    {
+      "ticker": "AAII:BEARS",
+      "family": "mi_sentiment",
+      "field": "AAII:BEARS",
+      "period": null,
+      "venue": "bars",
+      "words": "AAII Bearish (the survey as of its publication)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "AAII:BULLS",
+      "family": "mi_sentiment",
+      "field": "AAII:BULLS",
+      "period": null,
+      "venue": "bars",
+      "words": "AAII Bullish (the survey as of its publication)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "AAII:NEUTRAL",
+      "family": "mi_sentiment",
+      "field": "AAII:NEUTRAL",
+      "period": null,
+      "venue": "bars",
+      "words": "AAII Neutral (the survey as of its publication)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "CBOE:RVX",
+      "family": "mi_volatility",
+      "field": "CBOE:RVX",
+      "period": null,
+      "venue": "bars",
+      "words": "Cboe Russell 2000 Volatility Index (Cboe's end-of-day value)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "CBOE:SKEW",
+      "family": "mi_volatility",
+      "field": "CBOE:SKEW",
+      "period": null,
+      "venue": "bars",
+      "words": "Cboe SKEW Index (Cboe's end-of-day value)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "CBOE:VIX3M",
+      "family": "mi_volatility",
+      "field": "CBOE:VIX3M",
+      "period": null,
+      "venue": "bars",
+      "words": "Cboe S&P 500 3-Month Volatility Index (Cboe's end-of-day value)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "CBOE:VIX6M",
+      "family": "mi_volatility",
+      "field": "CBOE:VIX6M",
+      "period": null,
+      "venue": "bars",
+      "words": "Cboe S&P 500 6-Month Volatility Index (Cboe's end-of-day value)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "CBOE:VIX9D",
+      "family": "mi_volatility",
+      "field": "CBOE:VIX9D",
+      "period": null,
+      "venue": "bars",
+      "words": "Cboe S&P 500 9-Day Volatility Index (Cboe's end-of-day value)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "CBOE:VVIX",
+      "family": "mi_volatility",
+      "field": "CBOE:VVIX",
+      "period": null,
+      "venue": "bars",
+      "words": "Cboe VIX of VIX Index (Cboe's end-of-day value)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "CBOE:VXN",
+      "family": "mi_volatility",
+      "field": "CBOE:VXN",
+      "period": null,
+      "venue": "bars",
+      "words": "Cboe Nasdaq-100 Volatility Index (Cboe's end-of-day value)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "COT:A6:COMM",
+      "family": "mi_positioning",
+      "field": "COT:A6:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Australian Dollar COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:A6:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:A6:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Australian Dollar COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:A6:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:A6:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Australian Dollar COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:AL:COMM",
+      "family": "mi_positioning",
+      "field": "COT:AL:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Aluminum COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:AL:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:AL:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Aluminum COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:AL:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:AL:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Aluminum COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:B6:COMM",
+      "family": "mi_positioning",
+      "field": "COT:B6:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "British Pound COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:B6:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:B6:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "British Pound COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:B6:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:B6:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "British Pound COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:BJ:COMM",
+      "family": "mi_positioning",
+      "field": "COT:BJ:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Cheese COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:BJ:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:BJ:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Cheese COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:BJ:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:BJ:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Cheese COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:BTC:COMM",
+      "family": "mi_positioning",
+      "field": "COT:BTC:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Bitcoin COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:BTC:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:BTC:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Bitcoin COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:BTC:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:BTC:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Bitcoin COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:BZ:COMM",
+      "family": "mi_positioning",
+      "field": "COT:BZ:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Brent Crude COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:BZ:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:BZ:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Brent Crude COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:BZ:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:BZ:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Brent Crude COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:CC:COMM",
+      "family": "mi_positioning",
+      "field": "COT:CC:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Cocoa COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:CC:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:CC:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Cocoa COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:CC:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:CC:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Cocoa COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:CL:COMM",
+      "family": "mi_positioning",
+      "field": "COT:CL:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Crude Oil (WTI) COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:CL:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:CL:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Crude Oil (WTI) COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:CL:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:CL:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Crude Oil (WTI) COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:CT:COMM",
+      "family": "mi_positioning",
+      "field": "COT:CT:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Cotton No. 2 COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:CT:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:CT:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Cotton No. 2 COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:CT:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:CT:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Cotton No. 2 COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:D6:COMM",
+      "family": "mi_positioning",
+      "field": "COT:D6:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Canadian Dollar COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:D6:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:D6:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Canadian Dollar COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:D6:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:D6:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Canadian Dollar COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:DF:COMM",
+      "family": "mi_positioning",
+      "field": "COT:DF:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Nonfat Dry Milk COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:DF:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:DF:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Nonfat Dry Milk COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:DF:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:DF:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Nonfat Dry Milk COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:DX:COMM",
+      "family": "mi_positioning",
+      "field": "COT:DX:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "US Dollar Index COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:DX:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:DX:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "US Dollar Index COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:DX:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:DX:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "US Dollar Index COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:E6:COMM",
+      "family": "mi_positioning",
+      "field": "COT:E6:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Euro FX COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:E6:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:E6:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Euro FX COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:E6:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:E6:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Euro FX COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ES:COMM",
+      "family": "mi_positioning",
+      "field": "COT:ES:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P 500 E-Mini COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ES:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:ES:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P 500 E-Mini COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ES:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:ES:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P 500 E-Mini COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ETH:COMM",
+      "family": "mi_positioning",
+      "field": "COT:ETH:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Ether COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ETH:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:ETH:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Ether COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ETH:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:ETH:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Ether COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:EW:COMM",
+      "family": "mi_positioning",
+      "field": "COT:EW:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P MidCap 400 COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:EW:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:EW:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P MidCap 400 COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:EW:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:EW:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P MidCap 400 COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:FL:COMM",
+      "family": "mi_positioning",
+      "field": "COT:FL:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Fuel Ethanol COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:FL:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:FL:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Fuel Ethanol COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:FL:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:FL:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Fuel Ethanol COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:GC:COMM",
+      "family": "mi_positioning",
+      "field": "COT:GC:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Gold COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:GC:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:GC:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Gold COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:GC:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:GC:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Gold COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:GF:COMM",
+      "family": "mi_positioning",
+      "field": "COT:GF:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Feeder Cattle COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:GF:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:GF:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Feeder Cattle COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:GF:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:GF:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Feeder Cattle COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:HE:COMM",
+      "family": "mi_positioning",
+      "field": "COT:HE:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Lean Hogs COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:HE:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:HE:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Lean Hogs COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:HE:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:HE:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Lean Hogs COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:HG:COMM",
+      "family": "mi_positioning",
+      "field": "COT:HG:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Copper COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:HG:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:HG:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Copper COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:HG:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:HG:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Copper COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:HO:COMM",
+      "family": "mi_positioning",
+      "field": "COT:HO:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Heating Oil COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:HO:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:HO:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Heating Oil COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:HO:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:HO:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Heating Oil COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:J6:COMM",
+      "family": "mi_positioning",
+      "field": "COT:J6:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Japanese Yen COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:J6:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:J6:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Japanese Yen COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:J6:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:J6:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Japanese Yen COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:KC:COMM",
+      "family": "mi_positioning",
+      "field": "COT:KC:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Coffee C COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:KC:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:KC:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Coffee C COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:KC:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:KC:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Coffee C COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:KE:COMM",
+      "family": "mi_positioning",
+      "field": "COT:KE:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Wheat (HRW) COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:KE:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:KE:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Wheat (HRW) COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:KE:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:KE:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Wheat (HRW) COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:L6:COMM",
+      "family": "mi_positioning",
+      "field": "COT:L6:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Brazilian Real COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:L6:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:L6:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Brazilian Real COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:L6:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:L6:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Brazilian Real COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:LB:COMM",
+      "family": "mi_positioning",
+      "field": "COT:LB:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Lumber COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:LB:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:LB:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Lumber COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:LB:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:LB:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Lumber COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:LE:COMM",
+      "family": "mi_positioning",
+      "field": "COT:LE:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Live Cattle COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:LE:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:LE:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Live Cattle COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:LE:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:LE:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Live Cattle COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:M6:COMM",
+      "family": "mi_positioning",
+      "field": "COT:M6:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Mexican Peso COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:M6:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:M6:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Mexican Peso COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:M6:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:M6:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Mexican Peso COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:MW:COMM",
+      "family": "mi_positioning",
+      "field": "COT:MW:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Wheat (Spring) COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:MW:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:MW:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Wheat (Spring) COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:MW:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:MW:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Wheat (Spring) COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:N6:COMM",
+      "family": "mi_positioning",
+      "field": "COT:N6:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "New Zealand Dollar COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:N6:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:N6:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "New Zealand Dollar COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:N6:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:N6:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "New Zealand Dollar COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:NG:COMM",
+      "family": "mi_positioning",
+      "field": "COT:NG:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Natural Gas COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:NG:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:NG:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Natural Gas COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:NG:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:NG:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Natural Gas COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:NK:COMM",
+      "family": "mi_positioning",
+      "field": "COT:NK:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Nikkei 225 COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:NK:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:NK:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Nikkei 225 COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:NK:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:NK:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Nikkei 225 COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:NQ:COMM",
+      "family": "mi_positioning",
+      "field": "COT:NQ:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq-100 E-Mini COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:NQ:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:NQ:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq-100 E-Mini COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:NQ:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:NQ:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq-100 E-Mini COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:OA:COMM",
+      "family": "mi_positioning",
+      "field": "COT:OA:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Oats COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:OA:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:OA:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Oats COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:OA:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:OA:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Oats COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:OJ:COMM",
+      "family": "mi_positioning",
+      "field": "COT:OJ:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Orange Juice COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:OJ:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:OJ:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Orange Juice COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:OJ:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:OJ:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Orange Juice COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:PA:COMM",
+      "family": "mi_positioning",
+      "field": "COT:PA:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Palladium COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:PA:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:PA:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Palladium COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:PA:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:PA:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Palladium COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:PL:COMM",
+      "family": "mi_positioning",
+      "field": "COT:PL:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Platinum COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:PL:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:PL:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Platinum COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:PL:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:PL:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Platinum COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:QR:COMM",
+      "family": "mi_positioning",
+      "field": "COT:QR:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Russell 2000 Mini COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:QR:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:QR:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Russell 2000 Mini COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:QR:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:QR:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Russell 2000 Mini COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:RB:COMM",
+      "family": "mi_positioning",
+      "field": "COT:RB:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "RBOB Gasoline COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:RB:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:RB:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "RBOB Gasoline COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:RB:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:RB:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "RBOB Gasoline COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:S6:COMM",
+      "family": "mi_positioning",
+      "field": "COT:S6:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Swiss Franc COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:S6:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:S6:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Swiss Franc COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:S6:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:S6:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Swiss Franc COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:SB:COMM",
+      "family": "mi_positioning",
+      "field": "COT:SB:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Sugar No. 11 COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:SB:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:SB:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Sugar No. 11 COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:SB:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:SB:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Sugar No. 11 COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:SI:COMM",
+      "family": "mi_positioning",
+      "field": "COT:SI:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Silver COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:SI:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:SI:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Silver COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:SI:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:SI:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Silver COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:SR3:COMM",
+      "family": "mi_positioning",
+      "field": "COT:SR3:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "SOFR 3-Month COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:SR3:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:SR3:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "SOFR 3-Month COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:SR3:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:SR3:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "SOFR 3-Month COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:UD:COMM",
+      "family": "mi_positioning",
+      "field": "COT:UD:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Ultra T-Bond COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:UD:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:UD:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Ultra T-Bond COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:UD:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:UD:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Ultra T-Bond COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:VI:COMM",
+      "family": "mi_positioning",
+      "field": "COT:VI:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "VIX COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:VI:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:VI:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "VIX COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:VI:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:VI:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "VIX COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:YM:COMM",
+      "family": "mi_positioning",
+      "field": "COT:YM:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "DJIA E-Mini COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:YM:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:YM:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "DJIA E-Mini COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:YM:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:YM:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "DJIA E-Mini COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZB:COMM",
+      "family": "mi_positioning",
+      "field": "COT:ZB:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "30-Year T-Bond COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZB:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:ZB:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "30-Year T-Bond COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZB:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:ZB:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "30-Year T-Bond COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZC:COMM",
+      "family": "mi_positioning",
+      "field": "COT:ZC:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Corn COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZC:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:ZC:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Corn COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZC:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:ZC:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Corn COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZF:COMM",
+      "family": "mi_positioning",
+      "field": "COT:ZF:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "5-Year T-Note COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZF:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:ZF:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "5-Year T-Note COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZF:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:ZF:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "5-Year T-Note COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZL:COMM",
+      "family": "mi_positioning",
+      "field": "COT:ZL:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Soybean Oil COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZL:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:ZL:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Soybean Oil COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZL:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:ZL:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Soybean Oil COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZM:COMM",
+      "family": "mi_positioning",
+      "field": "COT:ZM:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Soybean Meal COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZM:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:ZM:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Soybean Meal COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZM:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:ZM:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Soybean Meal COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZN:COMM",
+      "family": "mi_positioning",
+      "field": "COT:ZN:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "10-Year T-Note COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZN:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:ZN:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "10-Year T-Note COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZN:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:ZN:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "10-Year T-Note COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZQ:COMM",
+      "family": "mi_positioning",
+      "field": "COT:ZQ:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Fed Funds 30-Day COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZQ:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:ZQ:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Fed Funds 30-Day COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZQ:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:ZQ:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Fed Funds 30-Day COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZR:COMM",
+      "family": "mi_positioning",
+      "field": "COT:ZR:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Rough Rice COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZR:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:ZR:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Rough Rice COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZR:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:ZR:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Rough Rice COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZS:COMM",
+      "family": "mi_positioning",
+      "field": "COT:ZS:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Soybeans COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZS:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:ZS:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Soybeans COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZS:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:ZS:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Soybeans COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZT:COMM",
+      "family": "mi_positioning",
+      "field": "COT:ZT:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "2-Year T-Note COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZT:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:ZT:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "2-Year T-Note COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZT:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:ZT:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "2-Year T-Note COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZW:COMM",
+      "family": "mi_positioning",
+      "field": "COT:ZW:COMM",
+      "period": null,
+      "venue": "bars",
+      "words": "Wheat (SRW) COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZW:LARGE",
+      "family": "mi_positioning",
+      "field": "COT:ZW:LARGE",
+      "period": null,
+      "venue": "bars",
+      "words": "Wheat (SRW) COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "COT:ZW:SMALL",
+      "family": "mi_positioning",
+      "field": "COT:ZW:SMALL",
+      "period": null,
+      "venue": "bars",
+      "words": "Wheat (SRW) COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "SENT:NAAIM",
+      "family": "mi_sentiment",
+      "field": "SENT:NAAIM",
+      "period": null,
+      "venue": "bars",
+      "words": "NAAIM Exposure Index (the survey as of its publication)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
     {
       "ticker": "UCTA10",
       "family": "uct_breadth",
@@ -492,6 +2705,94 @@
       "period": null,
       "venue": "bars",
       "words": "Stocks >7x ATR Extended (50MA) (UCT's own breadth calculation, the value of each session as of its 4:30pm ET snapshot)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:AD",
+      "family": "mi_breadth",
+      "field": "US:AD",
+      "period": null,
+      "venue": "bars",
+      "words": "US · Advance/Decline Line (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:ADP",
+      "family": "mi_breadth",
+      "field": "US:ADP",
+      "period": null,
+      "venue": "bars",
+      "words": "US · Advance/Decline Percent (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:ADR",
+      "family": "mi_breadth",
+      "field": "US:ADR",
+      "period": null,
+      "venue": "bars",
+      "words": "US · Advance/Decline Ratio (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:HLI",
+      "family": "mi_breadth",
+      "field": "US:HLI",
+      "period": null,
+      "venue": "bars",
+      "words": "US · High-Low Index (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:MCO",
+      "family": "mi_mcclellan",
+      "field": "US:MCO",
+      "period": null,
+      "venue": "bars",
+      "words": "US · McClellan Oscillator (UCT's own McClellan calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:MCS",
+      "family": "mi_mcclellan",
+      "field": "US:MCS",
+      "period": null,
+      "venue": "bars",
+      "words": "US · McClellan Summation Index (UCT's own McClellan calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:RHP",
+      "family": "mi_breadth",
+      "field": "US:RHP",
+      "period": null,
+      "venue": "bars",
+      "words": "US · Record High Percent (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:ZBT",
+      "family": "mi_breadth",
+      "field": "US:ZBT",
+      "period": null,
+      "venue": "bars",
+      "words": "US · Zweig Breadth Thrust (UCT's own exchange breadth calculation)",
       "charts": [
         "D"
       ]
