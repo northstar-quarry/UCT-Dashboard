@@ -24,7 +24,7 @@ vi.mock('../lib/chartReadoutStore', () => ({
 const WL = { id: 'wl1', name: 'Momentum Plays', description: '', items: [{ id: 'i1', sym: 'AAPL', notes: '' }] }
 const mutateMine = vi.fn()
 vi.mock('swr', () => ({
-  default: (key) => (key === '/api/watchlists'
+  default: (key) => (key === '/api/watchlists?include_prebuilt=0'
     ? { data: [WL], mutate: mutateMine }
     : { data: [], mutate: () => {} }),
 }))
