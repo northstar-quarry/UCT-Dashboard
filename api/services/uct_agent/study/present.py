@@ -1,0 +1,95 @@
+"""`present`: the MEMBER answer for a study (design §2.2). Never model-facing: the envelope that carries it is
+model-isolated (the gateway stamps it), and the model gets only `policy.project_for_model` / `policy.note_for_model`.
+
+* Templates live in `templates.json` (DRAFT, UNSIGNED: AUDIT + owner sign them before arming, Q-A5). A placeholder is
+  `{<op>.<name>}`: a count of the first step with that operator, then its argument, then (for `tickers`) the symbols
+  of a tickerList. A line with an unresolved placeholder is dropped, never printed with a gap.
+* Tables: at most 50 rows shown per table (60 for events), with `page: {rows, of}`; the rest stays in the store.
+* The header names the sources the member already knows (no vendor) and each result's as-of where it has one.
+"""
+from __future__ import annotations
+
+import functools
+import json
+import re
+from pathlib import Path
+from typing import Optional
+
+TEMPLATES_PATH = Path(__file__).resolve().parent / "templates.json"
+DEFAULT_TEMPLATE = "tables.v1"
+SHOWN_ROWS = {"events": 60}
+DEFAULT_SHOWN = 50
+_PH = re.compile(r"\{([a-z_]+)\.([a-z_]+)\}")
+
+
+@functools.lru_cache(maxsize=1)
+def templates() -> dict:
+    return json.loads(TEMPLATES_PATH.read_text(encoding="utf-8"))["templates"]
+
+
+def check_template(tid, ops: list) -> Optional[str]:
+    t = templates().get(tid) if isinstance(tid, str) else None
+    if t is None:
+        return "unknown summary template"
+    missing = [o for o in t["requires"] if o not in ops]
+    return f"that summary needs {', '.join(missing)}" if missing else None
+
+
+def _value(op: str, name: str, nodes: list, tables: dict):
+    node = next((n for n in nodes if n["op"] == op and n["status"] == "ok"), None)
+    if node is None:
+        return None
+    if name in (node.get("counts") or {}):
+        return node["counts"][name]
+    if name == "tickers":
+        t = tables.get(node["id"])
+        return ", ".join(r["symbol"] for r in t.rows) if t is not None and t.type == "tickerList" and t.rows else None
+    v = (node.get("args") or {}).get(name)
+    return v if isinstance(v, (str, int)) and not isinstance(v, bool) else None
+
+
+def summary(tid: str, nodes: list, tables: dict) -> list:
+    out = []
+    for line in templates()[tid]["lines"]:
+        missing = False
+
+        def fill(m):
+            nonlocal missing
+            v = _value(m.group(1), m.group(2), nodes, tables)
+            if v is None:
+                missing = True
+                return ""
+            return str(v)
+        text = _PH.sub(fill, line)
+        if not missing:
+            out.append(text)
+    return out
+
+
+def page(table, node_id: str, ref: str) -> dict:
+    cap = SHOWN_ROWS.get(table.type, DEFAULT_SHOWN)
+    rows = table.rows[:cap]
+    return {"id": node_id, "ref": ref, "type": table.type,
+            "columns": [{k: c[k] for k in ("key", "type", "unit") if c.get(k) is not None} for c in table.columns],
+            "rows": [{c["key"]: r.get(c["key"]) for c in table.columns} for r in rows],
+            "page": {"rows": len(rows), "of": len(table.rows)}}
+
+
+def for_member(result: dict, plan: dict, tables: dict) -> dict:
+    """The study envelope's data: every node's record plus the member answer. Isolated by its kind (study.run)."""
+    nodes = result["nodes"]
+    shown = []
+    for ref in plan["show"]["tables"]:
+        nid = ref[1:]
+        node = next(n for n in nodes if n["id"] == nid)
+        if node["status"] == "ok" and nid in tables:
+            shown.append(page(tables[nid], nid, node["handle"]["ref"]))
+    sources = sorted({s for t in tables.values() for s in (t.meta.get("member_sources") or ())})
+    as_of = sorted({t.meta["as_of"] for t in tables.values() if t.meta.get("as_of")})
+    header = []
+    if sources:
+        header.append("Source: " + ", ".join(sources) + ".")
+    if as_of:
+        header.append("Data as of " + ", ".join(as_of) + ".")
+    return {"nodes": nodes, "answer": {"header": " ".join(header), "text": summary(plan["show"]["summary"], nodes, tables),
+                                       "tables": shown, "template": plan["show"]["summary"]}}

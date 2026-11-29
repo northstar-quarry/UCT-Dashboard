@@ -42,6 +42,13 @@ AI_USE: dict = {
     ("uct", "card"): "none",                     # an existing gateway kind's card
 }
 
+#: AUDIT D6 / owner O-2: the ONE field "rank by relative strength" may use. UNSET until the owner rules, and while it
+#: is unset every relative-strength field (screener category `relative_strength`) is refused with this sentence plus
+#: the public alternative (scan.refine.ALT_STRENGTH). Setting it is an owner decision, never a developer edit.
+RS_SORT_FIELD: Optional[str] = None
+RS_REFUSAL = ("UCT Agent can't rank by relative strength yet; that is waiting on an owner decision. "
+              "You can rank by the 3-month price change instead")
+
 #: the keys a describe payload may carry to the model; anything else is dropped (default-deny on shape)
 SCHEMA_KEYS = frozenset({
     "datasets", "dataset", "id", "family", "title", "grain", "keys", "name", "type", "enum", "fields", "key",

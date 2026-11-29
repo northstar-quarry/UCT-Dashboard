@@ -65,6 +65,9 @@ MAX_SCANS_PER_TURN = 1
 MAX_PROVIDER_CALLS_PER_TURN = 20
 MAX_SYMBOLS_PER_READ = 50
 TURN_TTL_S = 600
+#: a study plan may run up to this many scans, each charged to the SAME turn record as screen.* (gateway.charge):
+#: one counter in one place (AUDIT Q-A4). screen.* itself still stops at MAX_SCANS_PER_TURN.
+MAX_STUDY_SCANS_PER_TURN = 2
 
 #: Modules whose `register(registry)` adds kinds. A missing module registers nothing.
 REGISTRARS = ("api.services.uct_agent.marketdata.kinds", "api.services.uct_agent.scan.kinds",
@@ -272,6 +275,22 @@ def _stamp(v):
     if isinstance(v, list):
         return [_stamp(x) for x in v]
     return v
+
+
+def charge(user_id: Any, turn_id: str, *, scans: int = 0) -> bool:
+    """Charge `scans` study scan executions to this turn's record (AUDIT Q-A4: one counter in one place). False, and
+    nothing charged, when the turn's study allowance (MAX_STUDY_SCANS_PER_TURN, shared with screen.*) would be passed.
+    A study scan spent here also counts against a later screen.* read in the same turn."""
+    if not isinstance(scans, int) or isinstance(scans, bool) or scans < 0:
+        return False
+    if not isinstance(turn_id, str) or not turn_id.strip() or len(turn_id) > 80:
+        return False
+    with _lock:
+        t = _turn(user_id, turn_id)
+        if t.scans + scans > MAX_STUDY_SCANS_PER_TURN:
+            return False
+        t.scans += scans
+        return True
 
 
 def describe() -> list[dict]:

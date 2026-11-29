@@ -1,0 +1,23 @@
+{
+  "_doc": "Member-facing study summaries (design §2.6-2.7, present). Placeholders are {<op>.<count or arg>} of the FIRST step with that operator; a line with any unresolved placeholder is dropped, never printed with a gap. STATUS: DRAFT, UNSIGNED. AUDIT signs correctness and the owner signs member-facing copy (AUDIT Q-A5) before any is armed.",
+  "status": "draft-unsigned",
+  "templates": {
+    "tables.v1": {
+      "requires": [],
+      "lines": [
+        "Ranked by {rank.by}; {rank.null} without a value are listed last.",
+        "Kept {filter.matched} that match; {filter.unknown_dropped} without a value were left out.",
+        "Excluded {exclude.excluded}; kept {exclude.unknown_kept} with no value for that field.",
+        "Top {top.returned}: {top.tickers}."
+      ]
+    },
+    "rank_exclude_top.v1": {
+      "requires": ["rank", "exclude", "top"],
+      "lines": [
+        "Excluded {exclude.excluded}; kept {exclude.unknown_kept} with no value for that field.",
+        "Ranked by {rank.by}; {rank.null} without a value are listed last.",
+        "Top {top.returned}: {top.tickers}."
+      ]
+    }
+  }
+}

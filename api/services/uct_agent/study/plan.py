@@ -1,0 +1,148 @@
+"""The study plan: wire format and the PURE validator (design §2.1). Runs before admission, so a refused plan spends
+nothing (the gateway's `validate` hook).
+
+  {"v": 1,
+   "nodes": [{"id": "n1", "op": "<operator>", "in": {"<name>": "$nK"}, "args": {…}}],
+   "show":  {"tables": ["$n3"], "summary": "<template id>"}}
+
+Checked: version; plan ≤ 8 KB; 1-12 nodes; ids `n1`..`n99`, unique; operators registered; input names match the
+operator; every reference points to an EARLIER node (so the DAG is acyclic by construction) and its handle type is
+accepted; operator args well formed; ≤ 8 distinct dataset loads; ≤ 2 scan nodes; no hidden field (F-16 sentence)
+and no relative-strength field while `policy.RS_SORT_FIELD` is unset (AUDIT D6, fails closed); `show` names ≤ 4
+existing nodes and a known template whose required operators are present.
+The model never computes a date and never types a ticker here: tickers move between nodes by reference only.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import re
+from typing import Any, Optional
+
+PLAN_VERSION = 1
+MAX_NODES = 12
+MAX_LOADS = 8
+MAX_SCANS = 2
+MAX_PLAN_BYTES = 8192
+MAX_SHOWN = 4
+ID_RE = re.compile(r"^n[1-9][0-9]?$")
+REF_RE = re.compile(r"^\$(n[1-9][0-9]?)$")
+INPUT_RE = re.compile(r"^[a-z][a-z0-9_]{0,15}$")
+
+
+def _refusal(code: str, detail: str) -> tuple:
+    return None, {"code": code, "detail": detail}
+
+
+def _rs_keys() -> frozenset:
+    from api.services.screener import filters
+    return frozenset(x["key"] for x in filters.field_catalog() if x.get("category") == "relative_strength")
+
+
+def _column_refusal(keys: tuple) -> Optional[dict]:
+    from api.services.uct_agent.scan import hidden
+    from api.services.uct_agent.study import policy
+    ks = [k for k in keys if isinstance(k, str)]
+    why = hidden.refusal_for(ks)
+    if why:
+        return {"code": "hidden_field", "detail": why}
+    rs = [k for k in ks if k in _rs_keys() and k != policy.RS_SORT_FIELD]
+    if rs:
+        return {"code": "rs_pending", "detail": policy.RS_REFUSAL}
+    return None
+
+
+def validate(plan: Any) -> tuple:
+    """(normalised plan, None) or (None, {"code", "detail"}). Pure: reads no data."""
+    from api.services.uct_agent.study import ops as O
+    from api.services.uct_agent.study import present
+    if not isinstance(plan, dict) or not set(plan) <= {"v", "nodes", "show"}:
+        return _refusal("bad_plan", "a study plan is {v, nodes, show}")
+    if plan.get("v") != PLAN_VERSION:
+        return _refusal("bad_version", "this plan version is not supported")
+    try:
+        size = len(json.dumps(plan, separators=(",", ":")))
+    except (TypeError, ValueError):
+        return _refusal("bad_plan", "the plan must be plain JSON")
+    if size > MAX_PLAN_BYTES:
+        return _refusal("too_big", "the plan is too large")
+    nodes = plan.get("nodes")
+    if not isinstance(nodes, list) or not 1 <= len(nodes) <= MAX_NODES:
+        return _refusal("too_many_nodes", f"a plan has one to {MAX_NODES} steps")
+    out_type: dict = {}
+    loads: set = set()
+    scans = 0
+    for n in nodes:
+        if not isinstance(n, dict) or not set(n) <= {"id", "op", "in", "args"}:
+            return _refusal("bad_node", "a step is {id, op, in, args}")
+        nid, op = n.get("id"), n.get("op")
+        if not isinstance(nid, str) or not ID_RE.match(nid):
+            return _refusal("bad_id", "step ids are n1 to n99")
+        if nid in out_type:
+            return _refusal("duplicate_id", f"step id {nid} is used twice")
+        spec = O.OPS.get(op) if isinstance(op, str) else None
+        if spec is None:
+            return _refusal("unknown_op", f"step {nid}: unknown operator")
+        ins = n.get("in") or {}
+        args = n.get("args") or {}
+        if not isinstance(ins, dict) or not isinstance(args, dict):
+            return _refusal("bad_node", f"step {nid}: in and args are objects")
+        if "*" in spec.inputs:
+            if not 2 <= len(ins) <= 4 or not all(isinstance(k, str) and INPUT_RE.match(k) for k in ins):
+                return _refusal("bad_inputs", f"step {nid}: {op} takes two to four inputs")
+            accepted = {k: spec.inputs["*"] for k in ins}
+        else:
+            if set(ins) != set(spec.inputs):
+                return _refusal("bad_inputs", f"step {nid}: {op} takes {', '.join(sorted(spec.inputs)) or 'no inputs'}")
+            accepted = spec.inputs
+        for name, ref in ins.items():
+            m = REF_RE.match(ref) if isinstance(ref, str) else None
+            if not m or m.group(1) not in out_type:
+                return _refusal("bad_ref", f"step {nid}: input {name} must name an earlier step")
+            if out_type[m.group(1)] not in accepted[name]:
+                return _refusal("type_mismatch", f"step {nid}: input {name} cannot take a {out_type[m.group(1)]}")
+        why = spec.check_args(args)
+        if why:
+            return _refusal("bad_args", f"step {nid}: {why}")
+        col = _column_refusal(tuple(spec.columns_used(args) or ()))
+        if col:
+            return None, col
+        loads |= set(spec.loads(n))
+        scans += 1 if spec.scan else 0
+        out_type[nid] = spec.out_type
+    if len(loads) > MAX_LOADS:
+        return _refusal("too_many_loads", f"a plan reads at most {MAX_LOADS} datasets")
+    if scans > MAX_SCANS:
+        return _refusal("too_many_scans", f"a plan runs at most {MAX_SCANS} scans")
+    show = plan.get("show") or {}
+    if not isinstance(show, dict) or not set(show) <= {"tables", "summary"}:
+        return _refusal("bad_show", "show is {tables, summary}")
+    tables = show.get("tables") or []
+    if not isinstance(tables, list) or not 1 <= len(tables) <= MAX_SHOWN:
+        return _refusal("bad_show", f"show one to {MAX_SHOWN} results")
+    for ref in tables:
+        m = REF_RE.match(ref) if isinstance(ref, str) else None
+        if not m or m.group(1) not in out_type:
+            return _refusal("bad_show", "show names steps of this plan")
+    tmpl = show.get("summary", present.DEFAULT_TEMPLATE)
+    why = present.check_template(tmpl, [n["op"] for n in nodes])
+    if why:
+        return _refusal("bad_template", why)
+    norm = copy.deepcopy(plan)
+    norm["show"] = {"tables": list(tables), "summary": tmpl}
+    for n in norm["nodes"]:
+        n.setdefault("in", {})
+        n.setdefault("args", {})
+    return norm, None
+
+
+def check(params: Any) -> Optional[str]:
+    """The gateway's pre-admission hook: None, or the member-facing reason the plan is refused."""
+    _norm, why = validate(params)
+    return why["detail"] if why else None
+
+
+def request_note(plan: dict) -> str:
+    """The value-free one-line replay note, rebuilt from the VALIDATED plan only (operator names)."""
+    ops = [n["op"] for n in plan.get("nodes") or []]
+    return f"[UCT ran a study for the member (steps: {', '.join(ops)}); its results were shown to the member only.]"

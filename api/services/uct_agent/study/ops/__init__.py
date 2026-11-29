@@ -1,0 +1,75 @@
+"""Study operators (design §2.3): the in-memory table model and the operator registry.
+
+Every operator is DETERMINISTIC and PURE: no model call, no network, no store read (source operators, which load a
+dataset through its held-only loader, arrive in S2b / S5 and register here the same way). An operator returns a
+`Result`: a `Table` (or None) plus value-free `counts` the templates may print to the MEMBER, and `notes`.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Callable, Optional
+
+#: M1 handle types (ledger/types.js HandleType) plus IC-2's `events`
+HANDLE_TYPES = ("table", "events", "tickerList", "series", "scalar")
+
+
+@dataclass
+class Table:
+    type: str                                   # HANDLE_TYPES
+    columns: list                               # [{"key", "type", "unit"?, "source"?: (vendor, data_class)}]
+    rows: list                                  # [dict]; a missing or None cell is UNKNOWN, never filled
+    ordered: bool = False                       # rows are in a ranked order (`top` takes first-N only then)
+    sources: frozenset = frozenset()            # every (vendor, data_class) that SHAPED it (D3 taint)
+    meta: dict = field(default_factory=dict)    # value-free provenance (dataset ids, as_of, basis)
+
+    def keys(self) -> list:
+        return [c["key"] for c in self.columns]
+
+    def column(self, key: str) -> Optional[dict]:
+        return next((c for c in self.columns if c["key"] == key), None)
+
+
+@dataclass
+class Result:
+    table: Optional[Table] = None
+    counts: dict = field(default_factory=dict)  # member-facing counts (excluded, kept_unknown, null, …)
+    notes: list = field(default_factory=list)
+    refusal: Optional[dict] = None              # {"code", "detail", "outcome", "cause"} when the op refused
+
+
+class OpRefused(Exception):
+    """An operator refusing its input (not a crash): carries the M1 outcome and cause."""
+
+    def __init__(self, code: str, detail: str, outcome: str = "refused", cause: str = "rail"):
+        super().__init__(detail)
+        self.code, self.detail, self.outcome, self.cause = code, detail, outcome, cause
+
+
+@dataclass(frozen=True)
+class OpSpec:
+    name: str
+    inputs: dict                                # input name -> tuple of accepted handle types; "*" = 2..4 of them
+    out_type: str
+    run: Callable[[dict, dict, dict], Result]   # (inputs: {name: Table}, args, ctx) -> Result
+    check_args: Callable[[dict], Optional[str]] = lambda a: None   # pure; None when well formed
+    loads: Callable[[dict], frozenset] = lambda node: frozenset()  # dataset ids this node loads (budget)
+    scan: bool = False                          # charged to the gateway turn's scan allowance (gateway.charge)
+    columns_used: Callable[[dict], tuple] = lambda a: ()           # column keys the args name (hidden / taint checks)
+
+
+OPS: dict = {}
+
+
+def register_op(spec: OpSpec) -> None:
+    if spec.name in OPS:
+        raise ValueError(f"operator {spec.name!r} is already registered")
+    if spec.out_type not in HANDLE_TYPES:
+        raise ValueError(f"operator {spec.name!r} out_type {spec.out_type!r}")
+    OPS[spec.name] = spec
+
+
+def _load_builtin() -> None:
+    from api.services.uct_agent.study.ops import table  # noqa: F401  (registers rank / filter / exclude / top / join)
+
+
+_load_builtin()

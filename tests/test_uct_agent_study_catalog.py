@@ -169,7 +169,7 @@ def test_the_registry_is_derived_from_its_sources():
     assert {f.key for f in r.get("econ.series").fields()} == set(sa.research_catalog()["econ"]["fields"]["symbol"])
     # every gateway kind except the study layer's own is a card
     cards = {i[len("card:"):] for i in r.ids() if i.startswith("card:")}
-    assert cards == set(gw.registry().names()) - {KIND}
+    assert cards == {n for n in gw.registry().names() if not n.startswith(("catalog.", "study."))}
 
 
 # ── completeness against the inventory (reporting, pinned) ────────────────────────────────────────────────────
@@ -380,11 +380,31 @@ def test_the_none_notes_are_byte_identical_to_todays():
 NOTE_NAMES = {"ISOLATED_NOTE", "LOCAL_RESULT_NOTE"}
 
 
+def _isolated_fns(tree) -> set:
+    """Functions registered as the fn of a model_isolated=True Kind in this module."""
+    out = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and _call_name(node) == "Kind":
+            kw = {k.arg: k.value for k in node.keywords}
+            iso = kw.get("model_isolated")
+            if isinstance(iso, ast.Constant) and iso.value is True and isinstance(kw.get("fn"), ast.Name):
+                out.add(kw["fn"].id)
+    return out
+
+
+def _call_name(v) -> str:
+    return (getattr(v.func, "attr", None) or getattr(v.func, "id", None) or "") if isinstance(v, ast.Call) else ""
+
+
 def _census(path: Path, source: str) -> list:
-    """Model-text builders other than the door, in one study module."""
+    """Model-text builders other than the door, in one study module.
+
+    Envelope `data` is either `project_for_model(...)` (model-visible kinds) or `present.for_member(...)`, and the
+    latter ONLY inside the fn of a kind registered model_isolated=True (the member answer, stamped by the gateway)."""
     bad = []
     tree = ast.parse(source)
     is_policy = path.name == "policy.py" and path.parent == STUDY_DIR
+    isolated = _isolated_fns(tree)
     for node in ast.walk(tree):
         if not is_policy:
             if isinstance(node, (ast.Name, ast.Attribute)) and (getattr(node, "id", None) in NOTE_NAMES or getattr(node, "attr", None) in NOTE_NAMES):
@@ -395,18 +415,26 @@ def _census(path: Path, source: str) -> list:
                     bad.append(f"{path.name}:{node.lineno} imports a planner module")
             if isinstance(node, ast.FunctionDef) and node.name == "project_for_model":
                 bad.append(f"{path.name}:{node.lineno} defines a second door")
-        if isinstance(node, ast.Call):
-            fn = node.func
-            name = getattr(fn, "attr", None) or getattr(fn, "id", None)
-            if name == "make_envelope":
-                for kw in node.keywords:
-                    if kw.arg != "data":
-                        continue
-                    v = kw.value
-                    ok = (isinstance(v, ast.Constant) and v.value is None) or (
-                        isinstance(v, ast.Call) and (getattr(v.func, "attr", None) or getattr(v.func, "id", None)) == "project_for_model")
-                    if not ok:
-                        bad.append(f"{path.name}:{node.lineno} builds envelope data outside project_for_model")
+    owner = {}
+    for fn in ast.walk(tree):
+        if isinstance(fn, ast.FunctionDef):
+            for node in ast.walk(fn):
+                owner.setdefault(id(node), fn.name)       # innermost wins below: walk order is outer first
+            for inner in ast.walk(fn):
+                if isinstance(inner, ast.FunctionDef) and inner is not fn:
+                    for node in ast.walk(inner):
+                        owner[id(node)] = inner.name
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and _call_name(node) == "make_envelope"):
+            continue
+        for kw in node.keywords:
+            if kw.arg != "data":
+                continue
+            v, name = kw.value, _call_name(kw.value)
+            ok = (isinstance(v, ast.Constant) and v.value is None) or name == "project_for_model" or (
+                name == "for_member" and owner.get(id(node)) in isolated)
+            if not ok:
+                bad.append(f"{path.name}:{node.lineno} builds envelope data outside the door")
     return bad
 
 
@@ -434,6 +462,11 @@ def test_census_mutant_a_kind_building_its_own_text_fails():
     assert _census(STUDY_DIR / "kinds.py", mutant)
     mutant2 = src.replace("import logging", "import logging\nfrom api.services.uct_agent.turn_v2 import ISOLATED_NOTE")
     assert _census(STUDY_DIR / "kinds.py", mutant2)
+    if "model_isolated=True" in src:
+        # the member answer in a kind that is NOT isolated would reach the model: flagged
+        mutant3 = src.replace("model_isolated=True", "model_isolated=False")
+        assert _census(STUDY_DIR / "kinds.py", mutant3)
+        assert _census(STUDY_DIR / "kinds.py", src) == []
 
 
 def test_census_mutant_a_door_returning_a_row_count_at_none_fails():

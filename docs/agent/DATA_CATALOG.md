@@ -204,3 +204,78 @@ The conformance test asserts that describe and index output contain no number ex
 - **Price history start** is not stated until `bars_fetch` exports its floor as a constant. The pre-Massive era stays excluded pending O-5.
 - **The 2026-11-28 register entry** ("AI use of vendor numbers: yes", T-14 / N-16, recorded for the indicator platform) does not move `AI_USE`. AUDIT's verdict of the same day keeps every study source at `none` until the new ADR and per-source register rows exist. **This is an owner/AUDIT question (O-3).**
 - **The pinned index** includes the screener and gateway registries. A Screener or Terminal-wave PR that adds a field or kind changes it, and must regenerate the pin. That is intended, so the index diff is reviewed.
+
+---
+
+## 9. S2a: the study executor and `study.run` (dark)
+
+**Code:** `study/{plan,exec,store,present,where}.py`, `study/ops/{__init__,table}.py`, `study/templates.json`, plus `gateway.charge`. **Tests:** `tests/test_uct_agent_study_exec.py`.
+
+### 9.1 The kind
+
+- `study.run <plan>` is **model-isolated** (ADR-005).
+  - It is dormant unless `UCT_AGENT_ISOLATED=1` and it has its own `UCT_AGENT_ISOLATED_KINDS` entry.
+  - It is served for purpose `answer` only, and the gateway stamps every envelope and row `isolated`.
+- It is gated by the same study switch as `catalog.describe` (§6).
+- Its data is `present.for_member(...)`: the member answer.
+  - The D1 census admits that builder **only** inside the fn of a kind registered `model_isolated=True`.
+  - Everything else still goes through `project_for_model`.
+- The browser isolation handshake (`app/src/agent/__fixtures__/program/isolation.json`) lists it.
+
+### 9.2 The plan
+
+`{v: 1, nodes: [{id, op, in: {name: "$nK"}, args}], show: {tables: ["$nK"], summary: <template id>}}`
+
+It is validated **before admission**, so a refused plan spends no read. The validator checks:
+- the version, and a size of at most 8 KB;
+- 1–12 steps, with ids `n1`–`n99`, unique;
+- each operator is registered, and each step's input names match its operator;
+- references point to earlier steps (so the plan is acyclic), and handle types match;
+- operator arguments are well formed;
+- at most 8 dataset loads and at most 2 scan steps;
+- `show` names steps of the plan, and the template is known with its required operators present.
+
+Field rules:
+- A hidden field is refused with the F-16 sentence.
+- A `relative_strength` field is refused while `policy.RS_SORT_FIELD` is unset (AUDIT D6). It fails closed.
+- `request_note(plan)` is the value-free replay line: operator names only.
+
+### 9.3 The table operators (null-aware, deterministic)
+
+| Operator | What it does with unknowns |
+|---|---|
+| `rank` | Places nulls `last` / `first` / `drop` and counts them. It refuses "not a ranking" below `rankable_min`. Ties keep input order. |
+| `filter` | Drops unknowns by default, and counts them. |
+| `exclude` | **Keeps** unknowns by default, and counts them (AUDIT H-a). |
+| `top` | Takes first-N of a **ranked** table only, giving a `tickerList`. It notes when it returns fewer than asked. |
+| `join` | Left spine on `date` or `symbol`. Missing cells stay empty and are counted. Duplicate keys are refused. |
+
+- The condition grammar is three-valued (`where.py`): unknown never becomes false.
+- The internal cap is 2,000 rows, so ranking happens over the full set (AUDIT H-b). Shown pages are 50 rows (60 for events).
+
+### 9.4 Execution
+
+**Budgets:**
+- each scan step is charged through `gateway.charge(user_id, turn_id, scans=1)`. That is one counter shared with `screen.*` (Q-A4), with `MAX_STUDY_SCANS_PER_TURN = 2`;
+- 2.5 s per step and 6 s per plan;
+- 2 concurrent studies; a third is refused as busy;
+- 0 provider calls.
+
+**Outcomes** use M1's vocabulary:
+- `done/answered`;
+- `refused/dependency`, with code `empty` for an empty input;
+- `refused/limit`;
+- `refused/rail`;
+- `unsupported/data-unavailable`, with code `deadline` or `failed`.
+
+`digest` is the sha256 of the rows. Logs are value-free.
+
+### 9.5 Store and templates
+
+**Store:** keyed by `(user, turn, node)`. It is in memory only, with a 10-minute TTL, 64 entries and about 32 MB. Another user's ref finds nothing (D2). `describe(for_model=True)` is the IC-7 projection.
+
+**Templates:** `templates.json` is **DRAFT, UNSIGNED**. AUDIT signs it for correctness and the owner signs the member copy (Q-A5) before arming. A line with an unresolved placeholder is dropped.
+
+### 9.6 Not in S2a
+
+Source operators (`read`, `find`, `values_at`, `compare`: S2b; `scan.*`: S5). The tests use a test-only source operator. Until S2b lands, no real plan has data to run on.
