@@ -143,7 +143,14 @@ RETENTION_DAYS = 30
 PRUNE_EVERY_S = 3600
 
 # -- chart-switch speed (the module docstring says what each is; app/src/lib/switchSpeed.js holds the same lists) --
-KINDS = frozenset({"load", "switches"})
+KINDS = frozenset({"load", "switches", "ew"})
+# -- the edge-window shadow week (2026-11-29, app/src/data/deviceStore/ewShadow.js holds the same lists): one count per
+# (timeframe, outcome) of comparing the edge's seed window with the painted /api/bars answer. Stored as day counters
+# named `ew:<tf>:<outcome>` in perf_switch_counters (no new table), under the switch reports' own quotas.
+EW_VERSION = 1
+EW_TFS = ("1", "5", "15", "30", "60", "D")
+EW_OUTCOMES = ("ok", "mismatch", "missing", "extra", "absent", "refused", "error", "nopack")
+MAX_EW_COUNT = 10_000
 SWITCH_VERSION = 1
 SWITCH_TF = ("intraday-1m", "intraday-other", "daily-plus")
 SWITCH_TRIGGER = ("list-key", "click", "typed", "other")
@@ -414,6 +421,86 @@ def validate_switch_report(report: Any) -> dict[str, Any]:
     if not isinstance(client, str) or client not in CLIENTS:
         raise ValueError("client")
     return {"client": client, **validate_switches(report["switches"])}
+
+
+def validate_ew_report(report: Any) -> dict[str, Any]:
+    """A `kind: "ew"` report, or ValueError: page, client, kind and ew, and nothing else; every count a known
+    `<tf>:<outcome>` with a whole number 1..MAX_EW_COUNT, all of them together at most MAX_SWITCH_TOTAL."""
+    if not isinstance(report, dict) or set(report) != {"page", "client", "kind", "ew"}:
+        raise ValueError("ew report keys")
+    page, client = report["page"], report["client"]
+    if not isinstance(page, str) or not _PAGE_RE.fullmatch(page):
+        raise ValueError("page")
+    if client not in CLIENTS:
+        raise ValueError("client")
+    ew = report["ew"]
+    if not isinstance(ew, dict) or set(ew) != {"v", "counts"} or ew["v"] != EW_VERSION:
+        raise ValueError("ew")
+    counts = ew["counts"]
+    if not isinstance(counts, dict) or not counts or len(counts) > len(EW_TFS) * len(EW_OUTCOMES):
+        raise ValueError("ew counts")
+    names = []
+    for k, n in counts.items():
+        tf, _, outcome = str(k).partition(":")
+        if tf not in EW_TFS or outcome not in EW_OUTCOMES:
+            raise ValueError("ew name")
+        if type(n) is not int or not 1 <= n <= MAX_EW_COUNT:
+            raise ValueError("ew count")
+        names.append((f"ew:{tf}:{outcome}", n))
+    if sum(n for _, n in names) > MAX_SWITCH_TOTAL:
+        raise ValueError("ew total")
+    return {"client": client, "names": names}
+
+
+def _record_ew(row: dict[str, Any], ip: str | None, now: float) -> dict[str, int]:
+    """Add one shadow report's counts to its day, under the switch reports' quotas (one send, `held` = its counts)."""
+    held = sum(n for _, n in row["names"])
+    key, key_before = _rate_keys(ip, now)
+    with _report_lock() as locked:
+        if not locked:
+            return {"stored": 0, "dropped": 1, "invalid": 0}
+        conn = _connect()
+        try:
+            hour_ago = now - 3600
+            mine, mine_held = conn.execute(
+                "SELECT COUNT(*), COALESCE(SUM(switches), 0) FROM perf_switch_sends WHERE rate_key IN (?,?) AND created_at>?",
+                (key, key_before, hour_ago)).fetchone()
+            if mine >= SWITCH_RATE_LIMIT or mine_held + held > SWITCH_TOTAL_PER_HOUR:
+                return {"stored": 0, "dropped": 1, "invalid": 0}
+            day, client = switch_day(now), row["client"]
+            with conn:
+                conn.execute("INSERT INTO perf_switch_sends (created_at, rate_key, switches) VALUES (?,?,?)", (now, key, held))
+                conn.executemany(
+                    "INSERT INTO perf_switch_counters (day, client, name, n) VALUES (?,?,?,?)"
+                    " ON CONFLICT(day, client, name) DO UPDATE SET n = n + excluded.n",
+                    [(day, client, name, n) for name, n in row["names"]])
+            return {"stored": 1, "dropped": 0, "invalid": 0}
+        finally:
+            conn.close()
+
+
+def ew_summary(days: int = 7, now: float | None = None) -> list[dict[str, Any]]:
+    """Per ET day: every `<tf>:<outcome>` shadow count, and the day's checks, clean share and difference total."""
+    now = time.time() if now is None else now
+    first = switch_day(now - (max(1, days) - 1) * 86400)
+    conn = _connect()
+    try:
+        rows = conn.execute("SELECT day, name, SUM(n) FROM perf_switch_counters WHERE day >= ? AND name LIKE 'ew:%'"
+                            " GROUP BY day, name ORDER BY day DESC, name", (first,)).fetchall()
+    finally:
+        conn.close()
+    out: dict[str, dict[str, Any]] = {}
+    for day, name, n in rows:
+        d = out.setdefault(day, {"day": day, "counts": {}})
+        d["counts"][name[3:]] = n
+    for d in out.values():
+        c = d["counts"]
+        compared = sum(n for k, n in c.items() if k.split(":")[1] in ("ok", "mismatch", "missing", "extra"))
+        ok = sum(n for k, n in c.items() if k.endswith(":ok"))
+        d["compared"] = compared
+        d["differences"] = compared - ok
+        d["clean_pct"] = round(100.0 * ok / compared, 2) if compared else None
+    return sorted(out.values(), key=lambda d: d["day"], reverse=True)
 
 
 def report_kind(report: Any) -> str:
@@ -750,12 +837,15 @@ def record(report: Any, *, ip: str | None, country_header: str | None, now: floa
     now = time.time() if now is None else now
     try:
         kind = report_kind(report)
-        row = validate_switch_report(report) if kind == "switches" else validate(report)
+        row = (validate_switch_report(report) if kind == "switches" else validate_ew_report(report) if kind == "ew"
+               else validate(report))
     except ValueError:
         return {"stored": 0, "dropped": 0, "invalid": 1}
     _forget_keys(now)
     if kind == "switches":
         return _record_switches(row, ip, now)
+    if kind == "ew":
+        return _record_ew(row, ip, now)
     key, key_before = _rate_keys(ip, now)
     with _report_lock() as locked:
         if not locked:

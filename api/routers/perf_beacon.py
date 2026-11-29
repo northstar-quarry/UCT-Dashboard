@@ -56,4 +56,5 @@ def admin_perf(
     switch_days: int = Query(default=7, ge=1, le=perf_beacon.SWITCH_RETENTION_DAYS),
     _admin: dict = Depends(require_admin),
 ) -> dict[str, Any]:
-    return {**perf_beacon.summary(hours), "switches": perf_beacon.switch_summary(switch_days)}
+    return {**perf_beacon.summary(hours), "switches": perf_beacon.switch_summary(switch_days),
+            "ew_shadow": perf_beacon.ew_summary(switch_days)}

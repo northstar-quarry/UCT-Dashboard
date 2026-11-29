@@ -57,7 +57,7 @@ export function decodeSymbol(enc) {
 /** What a piece path names, or null. `rest` = the path after `/api/seed/v1/`. */
 export function parsePiecePath(rest) {
   const parts = String(rest || "").split("/");
-  if (parts.length !== 4 || !BUILD_RE.test(parts[0]) || !(parts[1] in TUNIT) || parts[2] !== "sym") return null;
+  if (parts.length !== 4 || !BUILD_RE.test(parts[0]) || !Object.hasOwn(TUNIT, parts[1]) || parts[2] !== "sym") return null;
   const sym = decodeSymbol(parts[3]);
   if (!sym) return null;
   return { kind: "piece", build: parts[0], tf: parts[1], enc: parts[3], sym, key: `${parts[0]}/${parts[1]}.ffs` };
