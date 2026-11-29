@@ -214,8 +214,10 @@ export function warmSymbolResources(syms, _tf, opts = {}) {
       if (failedAt !== undefined && now - failedAt < _retryMs) continue
       if (_held(id) || _busy(id)) continue
       const at = _queue.findIndex((j) => j.id === id)
+      const prev = at >= 0 ? _queue[at] : null
       if (at >= 0) _queue.splice(at, 1)                  // already waiting: it moves to the front
-      fresh.push({ key, id, fetcher: r.fetcher, typed })
+      // the strongest tag wins: an ask a row ahead made stays that row's ask when a typed text asks for it too
+      fresh.push({ key, id, fetcher: r.fetcher, typed: prev && !prev.typed ? null : typed })
     }
   }
   if (!fresh.length) return 0

@@ -71,3 +71,14 @@ it('CONTROL: an ask a row ahead also wants is not a typed one any more, so a new
   await flush()
   expect(f.calls.map((c) => c.key).slice(3).sort()).toEqual(['/api/t-c/CB', '/api/t-c/CBLL'])
 })
+
+it('(review of #3265) an ask a row ahead queued FIRST keeps its row when a typed text asks for the same key, then moves on', async () => {
+  const f = busy('d')
+  warmSymbolResources(['CB'], 'D', NEAR)       // a row ahead on CB: queued untyped
+  warmSymbolResources(['CB'], 'D', TYPED)      // the text reaches CB: the same ask, re-pushed
+  warmSymbolResources(['CBLL'], 'D', TYPED)    // the text moves on
+  expect(symbolResourceWarmStats().queued, "CB (the row's) and CBLL").toBe(2)
+  f.calls[0].resolve({ ok: 1 }); f.calls[1].resolve({ ok: 1 })
+  await flush()
+  expect(f.calls.map((c) => c.key).slice(3).sort()).toEqual(['/api/t-d/CB', '/api/t-d/CBLL'])
+})
