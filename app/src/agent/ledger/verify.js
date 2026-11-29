@@ -3,8 +3,9 @@
 // After a row's last execution the board is RE-READ and compared with what each step's commit did. A step whose effect
 // is no longer there, or that landed on the wrong target, is a MISMATCH — reported, never claimed as done:
 //
-//   inPlace       the step's effect still holds at the end of the row: the kind's own read-back (kind.landed / verifyBorn)
-//                 on the patch it committed, AND every aspect its commit changed (verifyReaders.js) still as it left it
+//   inPlace       the step's effect still holds at the end of the row: every aspect key its commit changed (verifyReaders.js)
+//                 still as it left it; a commit with no effect a reader can see falls back to the kind's own read-back
+//                 (kind.landed / verifyBorn) of the patch it committed
 //   onTarget      the write is on the step's target: the snapshot read under the ref IS that target (identity), and no
 //                 OTHER target of the same kind changed in the commit's window on an aspect the step changed (a stray
 //                 write). Until PR2a fills step.targets, the target is the op's intended ref (the plan's).
@@ -67,16 +68,21 @@ function bufferOf(rowId) {
   return b
 }
 
-/** The step ids of this row the landed ops were tagged with (STEP_TAG), else the step the loop is running, else none. */
+/**
+ * The step(s) a landing belongs to — the SAME precedence the ledger attributes outcomes by (ledger.js stepsFor): the step
+ * a loop entered (compound / split / follow-up: L().current()) first, else the steps the landed ops were tagged with
+ * (STEP_TAG, this row only), else none. A follow-up's ops keep the tag of the step that queued them, but its outcome is
+ * recorded on the follow-up's own step — so the landing is that step's too.
+ */
 function stepsOfOps(rowId, ops) {
+  const c = safe(() => L().current(), null)
+  if (c) return [c]
   const out = []
   for (const op of ops || []) {
     const t = op && typeof op === 'object' ? op[STEP_TAG] : null
     if (t && t.row === rowId && !out.includes(t.step)) out.push(t.step)
   }
-  if (out.length) return out
-  const c = safe(() => L().current(), null)
-  return c ? [c] : []
+  return out
 }
 
 // ── commitPlan's hooks (runtime.js): onPlan before the first write, onLanded at each landed read-back ──────────────
@@ -114,9 +120,9 @@ function hooksFor(row) {
       let strays = 0
       let identityOk = true
       if (reader && host) {
-        const before = item.virtual ? null : safe(() => reader.aspects(item.before), null)
-        const after = safe(() => reader.aspects(now), null)
-        effect = effectOf(before, after)
+        // a target this request CREATED is checked by the kind's own birth read-back (verifyBorn / landed on the re-planned
+        // patch) — its settings normalise once it mounts; the board's chart count is the workspace landing's effect
+        effect = item.virtual ? {} : effectOf(safe(() => reader.aspects(item.before), null), safe(() => reader.aspects(now), null))
         identityOk = !!now && safe(() => reader.identity(now, ref), false)
         // a stray write: another target of this kind (not in the plan) changed an aspect this commit changed
         for (const [r, pre] of b.plan?.pre?.[kn] || []) {
@@ -155,7 +161,12 @@ function judge(l, host) {
     : l.patch ? safe(() => kind.landed(now, l.patch), false) : true)
   const broken = now ? brokenAspects(l.effect, safe(() => reader.aspects(now), null)) : Object.keys(l.effect)
   const identity = !!now && safe(() => reader.identity(now, l.ref), false)
-  return { checked: true, inPlace: landed && broken.length === 0, onTarget: l.identityOk && (now ? identity : true) && l.strays === 0, broken }
+  // the step's OWN effect (the aspect keys its commit changed) decides: the kind's read-back of the whole patch is exact at
+  // commit time, but at the END of the row a later step may legitimately have changed other keys of the same blob (an
+  // indicator added after a chart-type change re-stores the settings). Only a commit whose effect the reader cannot see (a
+  // view jump, a dialog) falls back to the kind's own landed / verifyBorn.
+  const hasEffect = Object.keys(l.effect).length > 0
+  return { checked: true, inPlace: !!now && (hasEffect ? broken.length === 0 : landed), onTarget: l.identityOk && (now ? identity : true) && l.strays === 0, broken }
 }
 
 /** The verifications of one row's steps (pure over the row as peekRow exports it, the buffered landings and the host). */

@@ -26,11 +26,13 @@ function instancesOf(cs) {
   }
   return out
 }
+// keyed per top-level settings key: a step's look effect is the keys IT changed (a later step re-storing the blob with other
+// keys normalised does not break it; one rewriting the same key supersedes it)
 function lookOf(stored) {
-  if (!stored || typeof stored !== 'object') return json(stored ?? null)
-  const rest = { ...stored }
-  for (const k of PANE_KEYS) delete rest[k]
-  return json(rest)
+  if (!stored || typeof stored !== 'object') return { '': json(stored ?? null) }
+  const out = {}
+  for (const [k, v] of Object.entries(stored)) if (!PANE_KEYS.includes(k)) out[k] = json(v)
+  return out
 }
 const settingsAspects = (snap) => ({
   indicators: instancesOf(snap?.cs),
