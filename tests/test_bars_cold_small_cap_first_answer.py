@@ -135,7 +135,7 @@ def test_during_rth_an_empty_answer_for_a_symbol_that_has_bars_counts_against_th
     # (review of #3111) a provider answering empty-for-EVERYTHING must still trip: during RTH an empty answer for a
     # stored or always-liquid symbol is a failure; outside RTH, or for an unknown symbol, it is "no bars"
     _chain(monkeypatch, [])
-    monkeypatch.setattr(bars_fetch._sqlite, "get_last_ts", lambda t, tf: 1_795_800_000 if t == "HELD" else None)
+    monkeypatch.setattr(bars_fetch._sqlite, "get_last_ts", lambda t, tf: int(time.time()) - 3600 if t == "HELD" else None)
     monkeypatch.setattr(bars_fetch, "_is_market_open", lambda: True)
     for sym in ("AAPL", "HELD"):
         breaker._reset()
@@ -259,3 +259,51 @@ def test_a_fetch_while_degraded_probes_the_source_and_a_good_answer_heals_it(bre
     out = bars_fetch.fetch_with_validation("PROBE", "15", 100, validate_for=lambda p: bool(p))
     assert asked == ["PROBE"] and out, "the fetch did not probe the degraded source"
     assert breaker.is_ok("massive"), breaker.all_states()
+
+
+def test_an_empty_answer_for_a_symbol_whose_stored_bars_ENDED_is_not_a_failure(breaker, monkeypatch):
+    # (review of #3111) delisted / renamed / expired symbols members open hold rows that STOPPED: a provider answering
+    # them empty is right, and must not push a healthy source under 95% mid-session. Only a series whose newest bar is
+    # within the last `_SUSPECT_RECENT_SESSIONS` sessions makes an empty answer suspect.
+    import datetime as _dt
+    _chain(monkeypatch, [])
+    monkeypatch.setattr(bars_fetch, "_is_market_open", lambda: True)
+    now = int(time.time())
+    old_d = int((_dt.date.today() - _dt.timedelta(days=40)).strftime("%Y%m%d"))
+    new_d = int(_dt.date.today().strftime("%Y%m%d"))
+    last = {("ENDED", "15"): now - 30 * 86400, ("ENDEDD", "D"): old_d,
+            ("LIVE", "15"): now - 2 * 3600, ("LIVED", "D"): new_d}
+    monkeypatch.setattr(bars_fetch._sqlite, "get_last_ts", lambda t, tf: last.get((t, tf)))
+    for sym, tf, suspect in (("ENDED", "15", False), ("ENDEDD", "D", False), ("LIVE", "15", True), ("LIVED", "D", True)):
+        assert bars_fetch._empty_is_suspect(sym, tf) is suspect, (sym, tf)
+    breaker._reset()
+    for _ in range(25):
+        bars_fetch.fetch_with_validation("ENDED", "15", 100, validate_for=lambda p: bool(p))
+    assert breaker.is_ok("massive"), "an ended series' empty answers degraded a healthy source"
+
+
+def test_the_recent_cutoff_is_five_sessions_back():
+    import datetime as _dt
+    from zoneinfo import ZoneInfo
+    cut = bars_fetch._recent_session_cutoff(5)
+    d, n = _dt.datetime.now(ZoneInfo("America/New_York")).date(), 0          # the cutoff's own (ET) clock
+    while d >= cut:
+        n += bars_fetch._is_trading_day_ymd(d)
+        d -= _dt.timedelta(days=1)
+    assert n == 5 and bars_fetch._is_trading_day_ymd(cut)
+
+
+def test_a_series_whose_last_bar_is_three_sessions_back_is_still_live(monkeypatch):
+    # a thin name that last traded three sessions ago is still trading: inside the 5-session window
+    import datetime as _dt
+    from zoneinfo import ZoneInfo
+    d, n = _dt.datetime.now(ZoneInfo("America/New_York")).date(), 0
+    while True:
+        n += bars_fetch._is_trading_day_ymd(d)
+        if n >= 3 and bars_fetch._is_trading_day_ymd(d):
+            break
+        d -= _dt.timedelta(days=1)
+    monkeypatch.setattr(bars_fetch, "_is_market_open", lambda: True)
+    monkeypatch.setattr(bars_fetch._sqlite, "get_last_ts", lambda t, tf: int(d.strftime("%Y%m%d")))
+    assert bars_fetch._empty_is_suspect("THIN", "D") is True
+    assert bars_fetch._recent_session_cutoff() == bars_fetch._recent_session_cutoff(5)

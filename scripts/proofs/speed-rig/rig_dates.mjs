@@ -46,6 +46,28 @@ export function viewBeforeListing(v, want, before, earliest) {
 }
 
 /**
+ * (2026-11-28, dated A/B 46197881658: every pass aborted on a name listed after 2006 whose deep earliest the rig could not
+ * read) THE CHART'S OWN EARLIEST STATE: the view MOVED from the one before Enter (or the whole history already fitted),
+ * it sits at the first bar (logical <= 0.5) and that bar is after the asked day. With the product's deep earliest KNOWN it
+ * must also be that bar (`viewBeforeListing`: confirmed); unknown, the landing is 'earliest' UNCONFIRMED (graded apart, in
+ * the same EARLIEST_BARS class). A deep earliest that is known and DIFFERENT refuses: the chart is stuck short.
+ * Returns {confirmed} or null.
+ */
+export function viewAtEarliest(v, want, before, earliest) {
+  if (!v || !want || !v.lr || v.from == null || !(v.lr.from <= 0.5)) return null
+  const first = dayOf(v.from)
+  if (!first || !(first > want.day)) return null
+  const e = earliest && typeof earliest === 'object' && earliest.t != null ? earliest : null
+  if (e) return viewBeforeListing(v, want, before, earliest) ? { confirmed: true } : null
+  const fitted = !!(before && before.lr && before.lr.from <= 0.5 && Number.isFinite(before.ni) && before.lr.to >= before.ni - 0.5)
+  return viewMoved(v, before) || fitted ? { confirmed: false } : null
+}
+/** Did the view leave the newest bar it showed before Enter (a go-to-date that left it on the present did not)? */
+export function viewMoved(v, before) {
+  return !!(v && before && v.lr && before.lr && Number.isFinite(v.ni) && v.lr.to < v.ni - 0.5 && before.lr.to >= before.ni - 0.5)
+}
+
+/**
  * The deep daily store's answer (/api/bars-history, read in the page: {ok, sealed, partial, header, first, n, want}) as a
  * source: only a SEALED, non-partial answer counts. When the worker's deep origin does not answer, the route serves the
  * web's own shallow store marked `partial: true` / `X-Bars-History: partial`; its first bar is recent and must never
@@ -105,7 +127,19 @@ export function selfCheck() {
   ok(dailySource(ans({ n: 12500 })).exhausted === false, 'a full page is not exhausted')
   ok(!viewBeforeListing(qfin, w, present, deepEarliest([dailySource(ans({ partial: true, first: '2018-12-14' }))])), 'in an outage the shallow answer never accepts earliest bars')
   ok(lakeSeriesFor('240') === '60' && lakeSeriesFor('45') === '15' && lakeSeriesFor('5') === '5' && lakeSeriesFor('D') === null, 'intraday lake series per timeframe')
-  return 'rig_dates self-check: ok (covers: day strings, business-day objects, seconds; earliest bars need a move and the DEEP earliest; fitted only when exhausted)'
+  // the chart's own earliest state (no deep earliest known): moved, at index 0, after the date -> unconfirmed earliest
+  {
+    const present = { from: '2025-06-01', to: '2026-11-27', lr: { from: 100, to: 400 }, ni: 397 }
+    const young = { from: '2021-10-27', to: '2022-05-06', lr: { from: -0.08, to: 131.5 }, ni: 1300 }
+    const a = viewAtEarliest(young, w, present, null)
+    ok(a && a.confirmed === false, 'a moved view at the first bar after the date, deep earliest unknown: unconfirmed earliest')
+    ok(viewAtEarliest(young, w, present, deep('2021-10-27')).confirmed === true, 'the deep earliest agrees: confirmed')
+    ok(viewAtEarliest(young, w, present, deep('2019-01-02')) === null, 'a known DIFFERENT deep earliest (stuck short): refused')
+    ok(viewAtEarliest(young, w, { ...young }, null) === null, 'a view that did not move (and did not fit): refused')
+    ok(viewAtEarliest({ ...young, from: '2005-08-01' }, w, present, null) === null, 'a first bar before the date is not earliest')
+    ok(!viewMoved(present, present) && viewMoved(young, present), 'moved: the newest bar left the view')
+  }
+  return 'rig_dates self-check: ok (chart-own earliest unconfirmed / confirmed / refused; covers: day strings, business-day objects, seconds; earliest bars need a move and the DEEP earliest; fitted only when exhausted)'
 }
 
 if (process.argv.includes('--self-check') && String(process.argv[1] || '').endsWith('rig_dates.mjs')) {
