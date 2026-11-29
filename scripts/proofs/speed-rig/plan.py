@@ -115,7 +115,7 @@ ACT_PASSES = [
     ("search-D", ["--tf=D", "--pattern=search"], 13, 3, False),
     ("wlswitch-D", ["--tf=D", "--pattern=wlswitch"], 13, 6, False),
     ("layout-D", ["--tf=D", "--pattern=layout"], 13, 0, False),
-    ("resize-D", ["--tf=D", "--pattern=resize", "--act-n=5"], 13, 0, False),
+    ("resize-D", ["--tf=D", "--pattern=resize", "--act-n=5", "--act-fit=1"], 13, 0, False),
     ("bg-D5", ["--tf=D", "--tf2=5", "--pattern=bg", "--bg-ms=30000,180000"], 13, 0, True),
     ("open-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=open", "--open-reloads=2"], 13, 0, False),
     ("popup", ["--tf=D", "--pattern=popup", "--act-n=4"], 13, 0, False),

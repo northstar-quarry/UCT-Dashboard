@@ -52,7 +52,7 @@ FILL_TOL_S = 4 * 86400   # the view's first bar within 4 days of the deep earlie
 RANGE_DAYS = {'3M': 91, '6M': 182, '1Y': 365, '5Y': 1826}
 FLAGS = ['INVALID', 'PROFILED', 'NO_MOVE', 'WRONG_CHART', 'WRONG_DIRECTION', 'BLANK', 'GAP', 'PILL', 'JUMP', 'VISIBLE_CHANGE',
          'LEGEND_WRONG', 'NO_PAINT', 'IND_MISSING', 'IND_PARTIAL', 'WRONG_SESSION', 'RANGE_WRONG', 'SUGGEST_MISSING',
-         'SUGGEST_STALE', 'ROWS_EMPTY', 'ROWS_WRONG', 'STALE_ON_RETURN', 'CLOSE_MISMATCH', 'MISSED', 'OVER_1S', 'OVER_300MS', 'OVER_40MS']
+         'SUGGEST_STALE', 'CANVAS_MISFIT', 'ROWS_EMPTY', 'ROWS_WRONG', 'STALE_ON_RETURN', 'CLOSE_MISMATCH', 'MISSED', 'OVER_1S', 'OVER_300MS', 'OVER_40MS']
 
 
 # ── helpers ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -487,6 +487,9 @@ def g_layout(a: dict) -> dict:
     return _result(a, 'layout', key, complete, _settled(post, key, lambda f: {k: _view(o) for k, o in sorted((f.get('c') or {}).items())}), flags, cells=want)
 
 
+FIT_TOL_PX = 1
+
+
 def g_resize(a: dict) -> dict:
     rel = a.get('sub') == 'release'
     key = _key(a, ('pointerup',)) if rel else _key(a, ('pointermove',), need_button=True)
@@ -497,6 +500,10 @@ def g_resize(a: dict) -> dict:
     flags = set()
     if any(_c(f).get('nb') is None for f in post) and base.get('nb'):
         flags.add('BLANK')
+    # (--act-fit=1) a frame painted with a canvas whose bitmap is not its box (more than the 1 device px of rounding a
+    # fractional devicePixelRatio leaves): a stretched or squashed chart during the drag or after the release
+    if any((_c(f).get('fit') or [0])[0] > FIT_TOL_PX for f in post):
+        flags.add('CANVAS_MISFIT')
     r0 = base.get('r')
     moved = [f for f in post if _c(f).get('r') != r0]
     if rel:
@@ -922,6 +929,11 @@ def self_check() -> None:
     rz = {'i': 10, 'kind': 'resize', 'sub': 'narrower', 'base': fr(990), 'ev': [ev('pointermove', 1000, 1)], 'frames': [fr(1012, r=(0, 0, 755, 400))], 'paints': []}
     assert not g_resize(rz)['flags']
     assert 'VISIBLE_CHANGE' in g_resize({**rz, 'frames': [fr(1012, r=(0, 0, 790, 400)), fr(1100, r=(0, 0, 755, 400))]})['flags']
+    # ...and a canvas whose bitmap is not its box in any frame is CANVAS_MISFIT (1 device px of rounding is not)
+    fit = lambda n, w: {**fr(n, r=(0, 0, 755, 400)), 'c': {'flip-chart': {**fr(n, r=(0, 0, 755, 400))['c']['flip-chart'], 'fit': [w, 7]}}}  # noqa: E731
+    assert 'CANVAS_MISFIT' not in g_resize({**rz, 'frames': [fit(1012, 1)]})['flags']
+    assert 'CANVAS_MISFIT' in g_resize({**rz, 'frames': [fit(1012, 45)]})['flags']
+    assert 'CANVAS_MISFIT' in g_resize({**rz, 'sub': 'release', 'ev': [ev('pointerup', 1000)], 'frames': [fit(1012, 0), fit(1030, 12)]})['flags']
     # BG: fresh on return; stale on return; never hidden = INVALID
     bg = {'i': 11, 'kind': 'bg', 'info': {'how': 'tab', 'ms': 30000}, 'base': fr(990), 'ev': [{'ty': 'visibilitychange', 'ts': 1000, 'h': 1000, 'vis': 'visible'}],
           'frames': [fr(1008)], 'server': {'flip-chart': {'newest': 1000}}, 'paints': []}
