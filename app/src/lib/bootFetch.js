@@ -18,6 +18,7 @@
 
 import { startBootChartBars } from './bootChartBars'
 import { startBootChartLayouts } from './bootChartLayouts'
+import { startBootWatchQuotes } from './bootWatchQuotes'
 
 export const BOOT_MAX_AGE_MS = 10_000
 export const ME_URL = '/api/auth/me'
@@ -81,6 +82,8 @@ export function startBootFetches({ fetchImpl = (typeof fetch === 'function' ? fe
     Promise.all([meBody, bodyOf(entries.get(PREFS_URL))]).then(([me, j]) => {
       const user = me && me.user && me.user.id != null ? me.user.id : null
       if (user != null && j && typeof j === 'object') startBootChartBars(j, { user })
+      // ⭐ (2026-11-29, 3C) ...and the board's watchlists and their first quotes (lib/bootWatchQuotes.js)
+      if (user != null && j && typeof j === 'object') startBootWatchQuotes(j, { user, path, fetchImpl })
     }).catch(() => { /* the hook's read still starts them */ })
   }
   if (signedInLastTime) start(MAINTENANCE_URL, { signal: maintenanceSignal() })
