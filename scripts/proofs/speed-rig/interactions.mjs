@@ -563,7 +563,9 @@ export async function runActs(ctx) {
         const nth = extNth++
         if (press === 'key') {
           await mouse('mouseMoved', 5, 5)
-          await run(`(()=>{const W=window.__act.front('flip-chart');const bs=W?[...W.querySelectorAll('[data-guide="chart.session"] button')]:[];const re=new RegExp(${JSON.stringify(which === 'ext' ? 'pre-market|^EXT$|Extended' : 'Regular session|^RTH$|Regular Hours')},'i');const el=bs.find(x=>re.test((x.getAttribute('aria-label')||'')+' '+(x.title||'')+' '+x.textContent.trim()));if(el)el.focus();return !!el})()`)
+          // the very control the hover path would click (elAt found it by its text), focused by its position
+          const focused = await run(`(()=>{const el=document.elementFromPoint(${b.x},${b.y});const btn=el&&el.closest('button');if(btn){btn.focus();return document.activeElement===btn}return false})()`)
+          if (!focused) throw new Error(`could not focus the ${which} session control`)
         } else {
           const p0 = await plot()
           const sx = p0 ? p0.x + p0.w * 0.5 : b.x - 200, sy = p0 ? p0.y + p0.h * 0.5 : b.y + 120
