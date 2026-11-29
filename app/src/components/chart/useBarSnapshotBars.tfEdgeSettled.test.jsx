@@ -130,10 +130,29 @@ describe('a timeframe press onto a closed session\'s edge', () => {
     expect(f.hold).toBe(false)
     expect(f.bars?.at(-1)?.t).toBe(OPEN(13) + 387 * 60)
   })
-  it('E4b control: the same saved copy without the proof is stale context (its last candle withheld), as before', async () => {
+  it('E4b the same saved copy without the proof is HELD for the answer (cloud A/B 46211526393, EVGN: never stale-then-jump)', async () => {
     world(null, { local: true })
-    const { at } = await press()
-    expect(at().bars?.at(-1)?.t ?? null).not.toBe(OPEN(13) + 387 * 60)
+    const { h, p, at } = await press()
+    expect(at().hold).toBe(true)
+    expect(at().bars ?? null).toBe(null)
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_500) })
+    h.rerender(p)
+    expect(at().hold, 'the answer ends the hold').toBe(false)
+    expect(at().bars?.at(-1)?.t).toBe(OPEN(13) + 387 * 60)
+  })
+  it('E6 a press from D onto a cold 1m saved copy (no 1m drawn before): held for the answer without proof, painted at once with it', async () => {
+    for (const [vt, held] of [[null, true], [WATERMARK, false]]) {
+      world(vt, { local: true })
+      vi.setSystemTime(PRESS)
+      const ref = (v = null) => ({ current: v })
+      const p = params({ resolvedTf: '1', _barsTf: '1', activeTfRef: ref('1'), _shownTfRef: ref({ sym: SYM, tf: 'D' }) })
+      const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+      const bars = h.result.current.bars
+      if (held) expect(bars ?? null, 'an unproven local copy was painted on the press').toBe(null)
+      else expect(bars?.at(-1)?.t, 'a proven local copy was held').toBe(OPEN(13) + 387 * 60)
+      h.unmount()
+      S.store?.dispose()
+    }
   })
   it('E5 the AFTER-CLOSE LAG: a proof stamped 1 s past the close neither releases the hold nor paints a saved copy whole', async () => {
     world(CLOSE13 + 1)
