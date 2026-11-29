@@ -73,18 +73,52 @@ export const NEWER_RETRY_MS = 1500
 
 const finite = (x) => typeof x === 'number' && Number.isFinite(x)
 
-/** 32-bit FNV-1a fingerprint of a row's values (never its time). */
+/** ⭐ (2026-11-29, boot garbage) 32-bit FNV-1a fingerprint of a row's values (never its time), over the values' own
+ *  float64 bits: no string is built (the string form allocated ~28 MB of garbage per /charts open, one string per stored
+ *  row). -0 reads as 0 and every NaN as one NaN, as the string form did. Written with `sealed.hk = 2`. */
+const _f64 = new Float64Array(1)
+const _u32 = new Uint32Array(_f64.buffer)
+function _mix(h, x) {
+  x = +x
+  _f64[0] = x === 0 ? 0 : (x !== x ? NaN : x)
+  h = Math.imul(h ^ _u32[0], 0x01000193) >>> 0
+  return Math.imul(h ^ _u32[1], 0x01000193) >>> 0
+}
 export function rowHash(b) {
+  let h = 0x811c9dc5
+  h = _mix(h, b.o); h = _mix(h, b.h); h = _mix(h, b.l); h = _mix(h, b.c)
+  return _mix(h, b.v ?? 0)
+}
+export const ROW_HASH_KIND = 2
+/** The fingerprint copies written before `hk` (2026-11-29) carry: the values' string form. Read only to verify such a
+ *  copy (a member's store keeps working across the deploy, nothing is re-fetched); never written. */
+export function rowHashLegacy(b) {
   const s = `${+b.o}|${+b.h}|${+b.l}|${+b.c}|${+(b.v ?? 0)}`
   let h = 0x811c9dc5
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 }
   return h >>> 0
 }
 
-/** Snapshot → the cache's legacy row shape (closed rows only). */
+/** Snapshot → the cache's legacy row shape ({t, o, h, l, c, v} only).
+ *  ⭐ (2026-11-29, boot garbage, item E) a store row is frozen and kept across snapshots (only new or changed rows are new
+ *  objects), so its cache row is built ONCE and remembered (`_cacheRowOf`): a write allocates only its array and the rows
+ *  it has not seen, never a copy of every row on every write (persist encode was 26-57 MB of garbage per /charts open).
+ *  Only t o h l c v are written: the store's own rows also carry rev / fin / src / ab, and persisting those would enlarge
+ *  every record and every boot read (12k-row 5m series, measured: 1.25 MB against 0.79 MB serialized, +0.6 MB per read). */
+const _cacheRows = new WeakMap()   // store row -> its cache row (intraday)
+const _dateRows = new WeakMap()    // store row -> its cache row (D/W/M: t as the date label)
+function _cacheRowOf(b, date) {
+  const memo = date ? _dateRows : _cacheRows
+  let r = memo.get(b)
+  if (!r) {
+    r = Object.freeze({ t: date ? unixToDateLabel(b.t) : b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })
+    if (Object.isFrozen(b)) memo.set(b, r)   // a row that can still change is never remembered
+  }
+  return r
+}
 export function toCacheRows(s) {
   const date = isDateTf(s.tf)
-  return s.bars.map((b) => ({ t: date ? unixToDateLabel(b.t) : b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }))
+  return s.bars.map((b) => _cacheRowOf(b, date))
 }
 
 /** The provenance envelope of snapshot `s`. */
@@ -96,7 +130,7 @@ export function encodeMeta(s) {
     historyRev: s.historyRev, seriesRev: s.seriesRev, adjBasis: s.adjBasis ?? null,
     completeThrough: s.completeThrough, verifiedThrough: s.verifiedThrough,
     spans: (s.sealedSpans || []).map(([a, c]) => [a, c]), gen: s.gen,
-    sealed: { t: sealedT, h: sealedH },
+    sealed: { t: sealedT, h: sealedH, hk: ROW_HASH_KIND },
   }
 }
 
@@ -136,6 +170,9 @@ export function decodeEntry(key, entry) {
   const first = times[0]
   const sealedT = m.sealed?.t || [], sealedH = m.sealed?.h || []
   const want = new Map(sealedT.map((t, i) => [t, sealedH[i]]))
+  // (2026-11-29) a copy written before the float-bits fingerprint (no `hk`) is verified with the string form it was
+  // written with: dual read, so the deploy re-verifies nothing and fetches nothing; its next write is the new kind
+  const hashOf = m.sealed?.hk === ROW_HASH_KIND ? rowHash : rowHashLegacy
   const kept = []
   for (const sp of m.spans) {
     if (!Array.isArray(sp) || !finite(sp[0]) || !finite(sp[1])) continue
@@ -147,7 +184,7 @@ export function decodeEntry(key, entry) {
     if (!have.length || have.length !== need.length) continue
     let ok = true
     for (let i = 0; i < have.length && ok; i++) {
-      ok = have[i] === need[i] && want.get(have[i]) === rowHash(stored.get(have[i]))
+      ok = have[i] === need[i] && want.get(have[i]) === hashOf(stored.get(have[i]))
     }
     if (ok) kept.push([a, c])
   }

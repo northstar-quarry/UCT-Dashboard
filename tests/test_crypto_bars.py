@@ -1261,7 +1261,9 @@ def test_the_edge_router_asks_web_when_the_tier_answers_the_hand_off():
     tail = open(WORKER_TAIL, encoding="utf-8").read()
     assert "if (r.status >= 500 && !(await isDeliberateTierShed(r))) throw" in src
     assert 'tierP.catch(() => { why = "web-fallback"; openWeb(); });' in src
-    assert 'isDeliberateTierShed } from "./tail.js";' in src
+    # the import list grew (the tier origin header, #3166) and wraps over lines: read it as an import, not a line
+    imp = re.search(r'import \{([^}]*)\} from "\./tail\.js";', src)
+    assert imp and re.search(r"\bisDeliberateTierShed\b", imp.group(1)), "worker.js must take the shed rule from tail.js"
     shed = tail[tail.index("export async function isDeliberateTierShed"):]
     assert "if (!r || r.status !== 503) return false;" in shed[:shed.index("\n}\n")]
     assert bam.PAIR_HANDOFF_STATUS >= 500 and bam.PAIR_HANDOFF_STATUS != 503

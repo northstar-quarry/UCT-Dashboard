@@ -1332,3 +1332,12 @@ chunk: the SMA/EMA column writers (`components/chart/movingAverages.js` `smaColu
 (`lib/quotePushGate.js`, #2972: CI read 2,272,285 B at 3e04e53519, +28 B). Raised by the owner's standing approval of
 budget raises, given 2026-11-27 ("just raise the budget and get it done", then "always"): max 2,280,449 -> 2,282,497 B (on top of the queue raise merged before it)
 (+2,048 B, both cuts with headroom), listed in `owner_raises`. The same raise is committed on both pull requests.
+
+## 2026-11-28: +4,096 B for #3159 (search local suggestions), owner standing approval
+
+#3159 gave the chart search local suggestions; `lib/tickerUniverse.js`, which the main chunk imports, grew with them.
+CI read 2,284,442 B at 0e0b43c2a3 against the 2,282,497 B line (+1,945 B), and the same breach at 5f95d4cd5f, so
+production promotion stopped at dd7570ee4c with 18 merges behind it. Raised by the owner's standing approval of budget
+raises, given 2026-11-27 ("just raise the budget and get it done", then "always"), and the owner's 2026-11-28 ask to
+get all merged work live: max 2,282,497 -> 2,286,593 B (+4,096 B, about 2 KB of headroom), listed in `owner_raises`.
+Moving the suggestion index behind a dynamic import would give these bytes back.

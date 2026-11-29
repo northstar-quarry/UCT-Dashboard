@@ -36,7 +36,12 @@ RULED = [
     ('ONLY when the member says first, new signal, once, or not on every bar', "when first applies"),
     ("A DIVERGENCE between price and an oscillator is read from swing to swing", "divergence"),
     ('Never substitute "price at an N-bar low while the oscillator is above its own"', "divergence substitute"),
-    ("N tight closes within X% is every one of the last N closes within X% of the close before it", "tight closes"),
+    # 2026-11-29 (351389bf35, hidden set H22): the member's words decide the test; UCT's step test is only the bare term's.
+    ("TIGHT CLOSES: THE MEMBER'S OWN WORDS DECIDE WHICH TEST", "tight closes"),
+    ("is a SPREAD: the highest of the last N closes less the lowest, divided by the lowest, at most X%", "tight closes: a spread"),
+    ("is the step test: every one of the last N closes within X% of the close before it", "tight closes: the step test"),
+    ("Only the BARE term", "tight closes: the bare term takes UCT's reader"),
+    ("say in `assumptions` which test you used", "tight closes: disclosed"),
     ("With no percent named use 1.5%, the Screener's own tolerance, and say so", "tight closes default"),
     ("the EMA OF TRUE RANGE over the same length (Pine's ta.kc)", "Keltner wording"),
     ("A correlation between two symbols is of their closes over N bars", "correlation"),

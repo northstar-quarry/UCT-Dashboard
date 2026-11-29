@@ -1,0 +1,772 @@
+{
+  "$comment": "M1 PR1 — the CLOSED schemas of an exported ledger row (browser memory / window.__uctAgentLedgerRows) and of the content-free summary POSTed to /api/agent/ledger. additionalProperties:false everywhere; strings are enums, ids or short hashes; numbers are offsets, counts, timestamps or timings. No text, no data, no market value. Mirrored server-side by api/services/uct_agent/ledger_stats.py (pytest checks the key sets). Rev 3: step.targets (kind, ref id, method) and step.verify (booleans/enums), and the optional stats.verify block (counts + two timings).",
+  "$ref": "#/$defs/row",
+  "$defs": {
+    "count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "stepId": {
+      "type": "string",
+      "pattern": "^s[0-9]{1,3}$"
+    },
+    "kindName": {
+      "type": "string",
+      "pattern": "^[a-z0-9()-]{1,40}$"
+    },
+    "roleName": {
+      "type": "string",
+      "pattern": "^[a-z]{1,16}$"
+    },
+    "mode": {
+      "enum": [
+        "off",
+        "shadow",
+        "on"
+      ]
+    },
+    "entry": {
+      "enum": [
+        "send",
+        "undo",
+        "approve",
+        "dismiss",
+        "choice",
+        "openChart",
+        "door",
+        "busy",
+        "notice"
+      ]
+    },
+    "path": {
+      "enum": [
+        "fast",
+        "model",
+        "card",
+        "followup",
+        "approved",
+        "local",
+        "v2",
+        "undo",
+        "error"
+      ]
+    },
+    "outcome": {
+      "enum": [
+        "done",
+        "asked",
+        "refused",
+        "unsupported"
+      ]
+    },
+    "final": {
+      "enum": [
+        "done",
+        "asked",
+        "refused",
+        "unsupported",
+        "partial"
+      ]
+    },
+    "cause": {
+      "enum": [
+        "applied",
+        "noop",
+        "answered",
+        "undone",
+        "question",
+        "card",
+        "pick",
+        "rail",
+        "policy",
+        "protected",
+        "stale",
+        "excluded",
+        "failed",
+        "limit",
+        "dependency",
+        "stopped",
+        "member-cancelled",
+        "step-target",
+        "verify-mismatch",
+        "busy",
+        "no-capability",
+        "repair-dropped",
+        "data-unavailable",
+        "not-acted-on",
+        "taken-back",
+        "abandoned"
+      ]
+    },
+    "span": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "start",
+        "end"
+      ],
+      "properties": {
+        "start": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        }
+      }
+    },
+    "counts": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/count"
+      },
+      "propertyNames": {
+        "$ref": "#/$defs/kindName"
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "span",
+        "spanSource",
+        "actions",
+        "targets",
+        "depends_on",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/stepId"
+        },
+        "kind": {
+          "enum": [
+            "write",
+            "read",
+            "query",
+            "compute",
+            "answer",
+            "undo",
+            "control",
+            "correction"
+          ]
+        },
+        "span": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/span"
+            }
+          ]
+        },
+        "spanSource": {
+          "enum": [
+            "model",
+            "stepPlan",
+            "compound",
+            "whole",
+            "rewrite",
+            "derived",
+            "click",
+            "plan",
+            "none"
+          ]
+        },
+        "parent": {
+          "$ref": "#/$defs/stepId"
+        },
+        "actions": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_.]{0,59}$"
+          }
+        },
+        "targets": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/target"
+          }
+        },
+        "depends_on": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/dep"
+          }
+        },
+        "status": {
+          "enum": [
+            "planned",
+            "gated",
+            "running",
+            "waiting",
+            "terminal"
+          ]
+        },
+        "outcome": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "cause",
+            "kinds"
+          ],
+          "properties": {
+            "outcome": {
+              "$ref": "#/$defs/outcome"
+            },
+            "cause": {
+              "$ref": "#/$defs/cause"
+            },
+            "kinds": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "$ref": "#/$defs/kindName"
+              }
+            }
+          }
+        },
+        "saved": {
+          "enum": [
+            false
+          ]
+        },
+        "verify": {
+          "$ref": "#/$defs/verification"
+        }
+      }
+    },
+    "row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "id",
+        "mode",
+        "entry",
+        "at",
+        "message",
+        "paths",
+        "steps",
+        "remainder",
+        "census",
+        "closed"
+      ],
+      "properties": {
+        "v": {
+          "enum": [
+            1
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "mode": {
+          "$ref": "#/$defs/mode"
+        },
+        "entry": {
+          "$ref": "#/$defs/entry"
+        },
+        "at": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "message": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "len",
+                "h"
+              ],
+              "properties": {
+                "len": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100000
+                },
+                "h": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}$"
+                }
+              }
+            }
+          ]
+        },
+        "paths": {
+          "type": "array",
+          "maxItems": 9,
+          "items": {
+            "$ref": "#/$defs/path"
+          }
+        },
+        "resumes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "row",
+            "steps"
+          ],
+          "properties": {
+            "row": {
+              "$ref": "#/$defs/id"
+            },
+            "steps": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "$ref": "#/$defs/stepId"
+              }
+            }
+          }
+        },
+        "steps": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/step"
+          }
+        },
+        "remainder": {
+          "type": "array",
+          "maxItems": 0
+        },
+        "census": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "pushes",
+            "records",
+            "unattributed",
+            "late"
+          ],
+          "properties": {
+            "pushes": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/count"
+              },
+              "propertyNames": {
+                "$ref": "#/$defs/roleName"
+              }
+            },
+            "records": {
+              "$ref": "#/$defs/counts"
+            },
+            "unattributed": {
+              "$ref": "#/$defs/count"
+            },
+            "late": {
+              "$ref": "#/$defs/count"
+            }
+          }
+        },
+        "final": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "counts"
+          ],
+          "properties": {
+            "outcome": {
+              "$ref": "#/$defs/final"
+            },
+            "counts": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "done",
+                "asked",
+                "refused",
+                "unsupported"
+              ],
+              "properties": {
+                "done": {
+                  "$ref": "#/$defs/count"
+                },
+                "asked": {
+                  "$ref": "#/$defs/count"
+                },
+                "refused": {
+                  "$ref": "#/$defs/count"
+                },
+                "unsupported": {
+                  "$ref": "#/$defs/count"
+                }
+              }
+            }
+          }
+        },
+        "closed": {
+          "type": "boolean"
+        }
+      }
+    },
+    "stats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "mode",
+        "entry",
+        "paths",
+        "steps",
+        "outcomes",
+        "causes",
+        "kinds",
+        "unsaved",
+        "final",
+        "census",
+        "ms"
+      ],
+      "properties": {
+        "v": {
+          "enum": [
+            1
+          ]
+        },
+        "mode": {
+          "enum": [
+            "shadow",
+            "on"
+          ]
+        },
+        "entry": {
+          "$ref": "#/$defs/entry"
+        },
+        "paths": {
+          "type": "array",
+          "maxItems": 9,
+          "items": {
+            "$ref": "#/$defs/path"
+          }
+        },
+        "steps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64
+        },
+        "outcomes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "done",
+            "asked",
+            "refused",
+            "unsupported",
+            "unaccounted"
+          ],
+          "properties": {
+            "done": {
+              "$ref": "#/$defs/count"
+            },
+            "asked": {
+              "$ref": "#/$defs/count"
+            },
+            "refused": {
+              "$ref": "#/$defs/count"
+            },
+            "unsupported": {
+              "$ref": "#/$defs/count"
+            },
+            "unaccounted": {
+              "$ref": "#/$defs/count"
+            }
+          }
+        },
+        "causes": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/count"
+          },
+          "propertyNames": {
+            "$ref": "#/$defs/cause"
+          }
+        },
+        "kinds": {
+          "$ref": "#/$defs/counts"
+        },
+        "unsaved": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64
+        },
+        "final": {
+          "enum": [
+            "done",
+            "asked",
+            "refused",
+            "unsupported",
+            "partial",
+            "none"
+          ]
+        },
+        "census": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "pushes",
+            "records",
+            "unattributed",
+            "late"
+          ],
+          "properties": {
+            "pushes": {
+              "$ref": "#/$defs/count"
+            },
+            "records": {
+              "$ref": "#/$defs/count"
+            },
+            "unattributed": {
+              "$ref": "#/$defs/count"
+            },
+            "late": {
+              "$ref": "#/$defs/count"
+            }
+          }
+        },
+        "ms": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "elapsed",
+            "output",
+            "ledger_us"
+          ],
+          "properties": {
+            "elapsed": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 3600000
+                }
+              ]
+            },
+            "output": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 3600000
+                }
+              ]
+            },
+            "ledger_us": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000000
+                }
+              ]
+            }
+          }
+        },
+        "verify": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "verified",
+            "mismatch",
+            "superseded",
+            "unverifiable",
+            "not_saved",
+            "visible_ms",
+            "verified_ms"
+          ],
+          "properties": {
+            "verified": {
+              "$ref": "#/$defs/count"
+            },
+            "mismatch": {
+              "$ref": "#/$defs/count"
+            },
+            "superseded": {
+              "$ref": "#/$defs/count"
+            },
+            "unverifiable": {
+              "$ref": "#/$defs/count"
+            },
+            "not_saved": {
+              "$ref": "#/$defs/count"
+            },
+            "visible_ms": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 3600000
+                }
+              ]
+            },
+            "verified_ms": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 3600000
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "ref",
+        "method"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "chart",
+            "widget",
+            "list",
+            "indicator",
+            "drawing",
+            "layout",
+            "workspace",
+            "dataset"
+          ]
+        },
+        "ref": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+            }
+          ]
+        },
+        "method": {
+          "enum": [
+            "named",
+            "click",
+            "pronoun",
+            "set",
+            "created",
+            "answer",
+            "only",
+            "unresolved"
+          ]
+        }
+      }
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "checked",
+        "inPlace",
+        "onTarget",
+        "saved"
+      ],
+      "properties": {
+        "checked": {
+          "type": "boolean"
+        },
+        "inPlace": {
+          "type": "boolean"
+        },
+        "onTarget": {
+          "type": "boolean"
+        },
+        "saved": {
+          "enum": [
+            "yes",
+            "no",
+            "unknown"
+          ]
+        },
+        "supersededBy": {
+          "$ref": "#/$defs/stepId"
+        },
+        "late": {
+          "enum": [
+            "fault",
+            "save"
+          ]
+        }
+      }
+    },
+    "dep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step",
+        "field"
+      ],
+      "properties": {
+        "step": {
+          "$ref": "#/$defs/stepId"
+        },
+        "field": {
+          "enum": [
+            "chart",
+            "indicator",
+            "result",
+            "done"
+          ]
+        },
+        "projection": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "top": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "column": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+            }
+          }
+        }
+      }
+    }
+  }
+}

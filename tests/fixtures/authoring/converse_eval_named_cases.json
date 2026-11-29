@@ -2146,7 +2146,7 @@
    "group": "control",
    "turns": [
     {
-     "words": "Add a 50 day moving average",
+     "words": "Add ADL",
      "model_expected": false,
      "expect": {
       "kind": "clarify",

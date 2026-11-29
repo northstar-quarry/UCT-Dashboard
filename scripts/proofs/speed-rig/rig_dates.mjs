@@ -1,3 +1,4 @@
+import { HIDDEN_LAYER_JS } from './hidden_layer.mjs'
 // The date step's arithmetic (rig.mjs --go-to-date), on its own so it has a rail: `node rig_dates.mjs --self-check`.
 // Importing this file runs nothing; importing rig.mjs runs a pass (never import rig.mjs to test it).
 
@@ -121,7 +122,7 @@ function pageDateState() {
     const targets = layers.length ? layers : [W]
     const w = { id, layers: [] }
     targets.forEach((L, idx) => {
-      const rec = { role: L.getAttribute('data-db-layer') || 'single', index: idx, hidden: !!(L.closest('[inert]') || L.getAttribute('aria-hidden') === 'true'), props: null, dateMeta: null, reports: null, found: {} }
+      const rec = { role: L.getAttribute('data-db-layer') || 'single', index: idx, hidden: __inHidden(L), props: null, dateMeta: null, reports: null, found: {} }
       const f0 = fiberOf(L)
       rec.found.fiber = !!f0
       // DOWN: the layer's own StockChart props and its getDateMeta
@@ -174,6 +175,66 @@ function pageDateState() {
 export const PAGE_DATE_STATE_JS = `(${pageDateState.toString()})()`
 
 /**
+ * (dated A/B 46209241352: VISIBLE_CHANGE on 48/48 dated D switches, a present -> earliest shift 29-64 ms after shown, and
+ * the 15m chart never reading the date's window) THE PAGE STATE PER FRAME AFTER A DATED SWITCH. Armed right before the
+ * press: every animation frame for DATE_FRAMES_MS, each chart layer's hidden flag, its StockChart anchor props, the double
+ * buffer's report (key, rows, first and last bar) and the widget's visible logical range, so one run shows which layer
+ * (and which commit) frames at the present first. Read with DATE_FRAMES_TAKE_JS. Capped in frames and in size.
+ */
+export const DATE_FRAMES_MS = 300
+export const DATE_FRAMES_MAX = 40
+function armDateFrames(ms, max, readState) {
+  const S = window.__uctDateFrames = { t0: performance.now(), frames: [], on: true }
+  const slim = (st) => (st.widgets || []).map((w) => ({
+    id: w.id,
+    lr: w.view && w.view.lr ? [Math.round(w.view.lr.from * 10) / 10, Math.round(w.view.lr.to * 10) / 10] : null,
+    layers: (w.layers || []).map((L) => ({
+      role: L.role, hidden: L.hidden,
+      anchor: L.props ? [L.props.anchorDate ?? null, L.props.anchorWidth ?? null] : null,
+      sym: L.props ? L.props.sym : null,
+      reports: L.reports ? L.reports.map((r) => (r ? [r.key, r.bars && r.bars.n, r.bars && r.bars.first, r.bars && r.bars.last] : null)) : null,
+    })),
+  }))
+  const tick = () => {
+    if (!S.on) return
+    const at = Math.round(performance.now() - S.t0)
+    try { S.frames.push({ at, w: slim(readState()) }) } catch (e) { S.frames.push({ at, error: String(e).slice(0, 80) }) }
+    if (at < ms && S.frames.length < max) requestAnimationFrame(tick); else S.on = false
+  }
+  requestAnimationFrame(tick)
+  return true
+}
+/** Arm the per-frame sampler (an expression for `run`), right before a dated switch's press. */
+export const DATE_FRAMES_ARM_JS = `(${armDateFrames.toString()})(${DATE_FRAMES_MS}, ${DATE_FRAMES_MAX}, ${pageDateState.toString()})`
+/** Take what the sampler recorded (stops it), capped in size. */
+export const DATE_FRAMES_TAKE_JS = `(()=>{const S=window.__uctDateFrames;if(!S)return null;S.on=false;let t=JSON.stringify(S.frames);if(t.length>60000)t=t.slice(0,60000);try{return JSON.parse(t)}catch(e){return {truncated:true,text:t.slice(0,4000)}}})()`
+
+/**
+ * (2026-11-29) THE FRAME SAMPLER FORCES NO LAYOUT: rig.mjs's per-frame samplers (the --jump-probe `tick`) read no
+ * geometry inside the frame callback (getBoundingClientRect, offsetTop/Left/Width/Height, getComputedStyle, scrollTop,
+ * clientHeight): a read there forces style and layout before the frame's own rendering, and the m1 profile charged
+ * 13.7 ms of it to every press. Geometry is read in the task posted from the frame (`J.geo`), after the frame rendered.
+ * Returns the list of offending samplers ([] = clean). Reads rig.mjs as text: importing it would run a pass.
+ */
+export function samplerGeometryInFrame(rigText) {
+  const bad = []
+  const GEO = /getBoundingClientRect|offset(Top|Left|Width|Height)|getComputedStyle|scrollTop|clientHeight|clientWidth/
+  let i = 0, n = 0
+  while ((i = rigText.indexOf('const tick=()=>{', i)) >= 0) {
+    const end = rigText.indexOf('J.frames.push(f)', i)
+    const body = end > i ? rigText.slice(i, end) : rigText.slice(i, i + 4000)
+    // the helpers the tick calls are DEFINED before it; only what the tick itself runs counts, so expand the calls it makes
+    const calls = ['rect(', 'scroller(', 'rowSel(']
+    const direct = GEO.test(body.replace(/const \w+=\([^)]*\)=>\{[^]*?\};/g, ''))
+    const viaCall = calls.filter((c) => c !== 'rowSel(' && body.includes(c))
+    if (direct || viaCall.length) bad.push({ at: i, direct, viaCall })
+    n++
+    i = i + 16
+  }
+  return { samplers: n, bad }
+}
+
+/**
  * The deep daily store's answer (/api/bars-history, read in the page: {ok, sealed, partial, header, first, n, want}) as a
  * source: only a SEALED, non-partial answer counts. When the worker's deep origin does not answer, the route serves the
  * web's own shallow store marked `partial: true` / `X-Bars-History: partial`; its first bar is recent and must never
@@ -203,6 +264,11 @@ export function lakeSeriesFor(tf) {
   return null
 }
 
+/** (2026-11-28, NO_DATA) the deep earliest of `sym` at `tf` read in the page, as the go-to-date landing reads it (rig_dates
+ *  deepEarliest: D/W/M the sealed /api/bars-history, intraday the history lake's index): {sym, list, daily}. */
+export const deepEarliestJs = (sym, tf) => `(async()=>{const sym=${JSON.stringify(String(sym || ''))};if(!sym)return {sym:null,list:[]};const tf=${JSON.stringify(String(tf))};const series=${JSON.stringify(lakeSeriesFor(tf))};const list=[];let daily=null;try{if(tf==='D'||tf==='W'||tf==='M'){const want=12500;const r=await fetch('/api/bars-history/'+encodeURIComponent(sym)+'?tf='+tf+'&bars='+want+'&rig=deep',{credentials:'include',cache:'no-store'});let j=null;try{j=await r.json()}catch(e){j=null}const a=Array.isArray(j)?j:(j&&(j.bars||j.data||j.candles))||[];const x=a[0];daily={ok:r.ok,sealed:!!(j&&j.sealed===true),partial:!!(j&&j.partial),header:r.headers.get('X-Bars-History'),first:x?(x.t!=null?x.t:x.time):null,n:a.length,want}}else if(series){const enc='s-'+[...new TextEncoder().encode(sym.toUpperCase().replace(/-/g,'.'))].map((b)=>(b>=48&&b<=57)||(b>=65&&b<=90)?String.fromCharCode(b):'_'+b.toString(16).toUpperCase().padStart(2,'0')).join('');const r=await fetch('/api/hist/v1/index/'+enc+'.json?rig=deep',{credentials:'same-origin',cache:'no-store'});if(r.ok){const j=await r.json();const per=(j&&j.series&&j.series[series])||{};let lo=null;for(const e of Object.values(per)){if(!e||!Number.isFinite(e.first))continue;const f=Number.isFinite(e.from)?Math.max(e.first,e.from):e.first;if(lo==null||f<lo)lo=f}list.push({source:'lake',t:lo,exhausted:lo!=null})}else list.push({source:'lake',t:null,status:r.status})}}catch(e){list.push({source:'error',t:null,error:String(e).slice(0,80)})}return {sym,list,daily}})()`
+
+function require_fs() { return globalThis.__rigFs }
 export function selfCheck() {
   const w = dateCoverOf('1/3/2006')
   const ok = (c, m) => { if (!c) throw new Error(`rig_dates self-check: ${m}`) }
@@ -245,6 +311,17 @@ export function selfCheck() {
     ok(viewAtEarliest({ ...young, from: '2005-08-01' }, w, present, null) === null, 'a first bar before the date is not earliest')
     ok(!viewMoved(present, present) && viewMoved(young, present), 'moved: the newest bar left the view')
   }
+  // the frame samplers force no layout: rig.mjs (read as text) has samplers, and none reads geometry in its frame callback
+  {
+    const fs = require_fs()
+    const here = new URL('./rig.mjs', import.meta.url)
+    const rig = fs.readFileSync(here, 'utf8')
+    const got = samplerGeometryInFrame(rig)
+    ok(got.samplers >= 4 && got.bad.length === 0, 'a frame sampler reads geometry inside its frame callback: ' + JSON.stringify(got))
+    // the control: the sampler as it was (rect() and the row's rect read in the tick) is caught
+    const before = "const tick=()=>{if(!J.on)return;const f={};f.c.x={r:rect(id)};const sel=rowSel();f.wl={top:Math.round(sel.getBoundingClientRect().top)};J.frames.push(f)"
+    ok(samplerGeometryInFrame(before).bad.length === 1, 'the check cannot see a geometry read in the tick')
+  }
   // the dated pick: names listed by the day first (list, then typed), spares replace later names, counts kept
   {
     const ld = { A: '2020-01-02', B: '2001-05-01', C: null, D: '1999-01-04', E: '2010-01-04', F: '2004-12-01' }
@@ -273,16 +350,46 @@ export function selfCheck() {
     const g0 = { document: globalThis.document, window: globalThis.window, performance: globalThis.performance }
     globalThis.document = { querySelector: () => null, querySelectorAll: () => [W] }
     globalThis.window = { __uctChartDebug: {} }
+    // the rig installs the one hidden-layer test at document start (hidden_layer.mjs: __inHidden)
+    new Function(HIDDEN_LAYER_JS)()   // stays installed for the samplers below, as on the page
     let got = null
     try { got = fn() } finally { globalThis.document = g0.document; globalThis.window = g0.window }
     const L = got && got.widgets[0] && got.widgets[0].layers[0]
     ok(L && L.props && L.props.anchorDate === '2006-01-03' && L.props.anchorWidth === '300' || (L && L.props && L.props.anchorWidth === 300), 'the StockChart props are found BELOW the layer by shape: ' + JSON.stringify(L && L.props))
     ok(L && L.dateMeta && L.dateMeta.firstMs === 1, 'the layer\'s own getDateMeta is found below it')
     ok(L && L.reports && L.reports[0] && L.reports[0].bars.n === 2 && L.reports[0].key === 'UAC|15|rth||2006-01-03|300', 'the reports are found ABOVE the layer: ' + JSON.stringify(L && L.reports))
+    // the per-frame sampler (armed before a dated switch): one frame per animation frame until DATE_FRAMES_MS or
+    // DATE_FRAMES_MAX, each layer's anchor props, report key and rows, and the view's logical range; then taken, stopped
+    {
+      const arm = new Function(`return ${DATE_FRAMES_ARM_JS}`)
+      const take = new Function(`return ${DATE_FRAMES_TAKE_JS}`)
+      let now = 0
+      const queue = []
+      const g1 = { document: globalThis.document, window: globalThis.window, rAF: globalThis.requestAnimationFrame, perf: globalThis.performance }
+      globalThis.document = { querySelector: () => null, querySelectorAll: () => [W] }
+      globalThis.window = { __uctChartDebug: { 'flip-chart': { visibleRange: () => ({ from: 10, to: 141 }), visibleTimeRange: () => null, newestIndex: () => 5, newestBar: () => null, plotWindow: () => null } } }
+      globalThis.requestAnimationFrame = (f) => { queue.push(f); return queue.length }
+      Object.defineProperty(globalThis, 'performance', { value: { now: () => now }, configurable: true, writable: true })
+      let frames = null
+      try {
+        arm()
+        for (let i = 0; i < 100 && queue.length; i++) { now += 16; queue.shift()() }
+        frames = take()
+      } finally {
+        globalThis.document = g1.document; globalThis.window = g1.window; globalThis.requestAnimationFrame = g1.rAF
+        Object.defineProperty(globalThis, 'performance', { value: g1.perf, configurable: true, writable: true })
+      }
+      ok(Array.isArray(frames) && frames.length >= 5 && frames.length <= DATE_FRAMES_MAX, 'the sampler records one frame per animation frame, capped: ' + (frames && frames.length))
+      ok(frames && frames[frames.length - 1].at >= DATE_FRAMES_MS - 16 && frames.every((f) => f.at <= DATE_FRAMES_MS + 16), 'it stops after DATE_FRAMES_MS')
+      const f0 = frames && frames[0] && frames[0].w && frames[0].w[0]
+      ok(f0 && f0.lr && f0.lr[0] === 10 && f0.layers[0].anchor[0] === '2006-01-03' && f0.layers[0].reports[0][0] === 'UAC|15|rth||2006-01-03|300' && f0.layers[0].reports[0][1] === 2,
+        'each frame carries the layer\'s anchor props, its report key and rows, and the view range: ' + JSON.stringify(f0))
+    }
   }
   return 'rig_dates self-check: ok (the page date-state read parses; chart-own earliest unconfirmed / confirmed / refused; covers: day strings, business-day objects, seconds; earliest bars need a move and the DEEP earliest; fitted only when exhausted)'
 }
 
 if (process.argv.includes('--self-check') && String(process.argv[1] || '').endsWith('rig_dates.mjs')) {
+  globalThis.__rigFs = (await import('node:fs')).default
   console.log(selfCheck())
 }

@@ -44,7 +44,7 @@ import {
   KINDS, CAPABILITIES, ROUTE_GROUPS, SEARCH_DEFAULT_ROWS, SEARCH_MAX_ROWS, CHANGES_DEFAULT_ROWS, CHANGES_MAX_ROWS, FUND_DEFAULT_ROWS, FUND_MAX_ROWS,
   VOL_RECORD, SEARCH_RECORD, CHANGES_RECORD, FUND_RECORD, METRIC_WORDS, metricsOf,
   answerFromVolatility, answerFromFilingSearch, answerFromFilingChanges, answerFromFundamentals,
-  registerTerminalWave16Capabilities, _resetTerminalWave16ForTest, WAVE16_ROUTE_WORDS,
+  registerTerminalWave16Capabilities, _resetTerminalWave16ForTest, WAVE16_ROUTE_WORDS, GUEST_PHRASES,
 } from './capabilities/terminalDataWave16'
 
 registerBuiltins()
@@ -274,16 +274,33 @@ describe('routing words', () => {
   beforeEach(() => { reset(); vi.restoreAllMocks() })
   afterEach(() => { reset(); globalThis.fetch = realFetch })
 
-  it('no new group: each capability is listed by action in its EXISTING words-only group, and the group budget holds', () => {
+  // (AUDIT of #3066, the same rule as wave 14) a GUEST of its host only while registered: dark, each host is exactly routing.js's
+  // (wave 3's four, wave 12's six) and no group lists any of the four; served, each is on its own host and no other
+  it("no new group; dark no group lists any of the four and each host keeps its own wave's size; served each is on its host only", async () => {
     const max = Number(/^MAX_GROUPS\s*=\s*(\d+)\s*$/m.exec(py('api/services/uct_agent/turn.py'))[1])
     expect([GROUPS.length, max]).toEqual([56, 56])
+    expect(HOSTS).toEqual(['marketBoards', 'stockResearch'])
+    const titles = HOSTS.map(id => GROUPS.find(x => x.id === id).title)
+    for (const key of KEYS) {
+      expect(GROUPS.find(x => x.id === ROUTE_GROUPS[key]).wordsOnly && GROUPS.find(x => x.id === ROUTE_GROUPS[key]).fillLast, key).toBe(true)
+      for (const other of GROUPS) expect(other.actions || [], `${other.id}: ${key}`).not.toContain(CAPABILITIES[key])
+      expect(groupOfAction(CAPABILITIES[key]), key).not.toBe(ROUTE_GROUPS[key])
+    }
+    expect(HOSTS.map(id => GROUPS.find(x => x.id === id).actions.length)).toEqual([4, 6])
+    wire(PAIRS.map(p => p[0]))
+    await loadAgentConfig()
+    registerServerGatedBuiltins()
     for (const key of KEYS) {
       const g = GROUPS.find(x => x.id === ROUTE_GROUPS[key])
-      expect(g.wordsOnly && g.fillLast, key).toBe(true)
       expect(g.actions, key).toContain(CAPABILITIES[key])
+      expect(groupOfAction(CAPABILITIES[key]), key).toBe(ROUTE_GROUPS[key])
+      expect(g.title, key).toContain(`; ${GUEST_PHRASES[key]}`)
       for (const other of GROUPS.filter(x => x.id !== g.id)) expect(other.actions || [], `${other.id}: ${key}`).not.toContain(CAPABILITIES[key])
     }
-    expect(HOSTS.map(id => GROUPS.find(x => x.id === id).actions.length)).toEqual([7, 11])
+    expect(HOSTS.map(id => GROUPS.find(x => x.id === id).actions.length)).toEqual([5, 9])
+    reset()
+    expect(HOSTS.map(id => GROUPS.find(x => x.id === id).actions.length)).toEqual([4, 6])
+    expect(HOSTS.map(id => GROUPS.find(x => x.id === id).title)).toEqual(titles)
   })
 
   it.each([[null, 'data off'], [[], 'nothing activated']])('dark (%j, %s): the host groups carry none of these words', async (kinds) => {

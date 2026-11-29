@@ -24,7 +24,11 @@ createRoot(document.getElementById('root')).render(
 // Real-user speed measurement (desktop speed plan 10.1): loaded only after the page's own load event, so
 // it is never part of first-open bytes. One anonymous report per page load (lib/perfBeacon.js).
 if (import.meta.env.PROD) {
-  const startBeacon = () => setTimeout(() => { import('./lib/perfBeacon').then((m) => m.startPerfBeacon()).catch(() => {}) }, 0)
+  // and the deploy ride-through (lib/deployRetryFetch.js): loaded after the load event, so neither is first-open bytes
+  const startBeacon = () => setTimeout(() => {
+    import('./lib/perfBeacon').then((m) => m.startPerfBeacon()).catch(() => {})
+    import('./lib/deployRetryFetch').then((m) => m.installDeployRetryFetch()).catch(() => {})
+  }, 0)
   if (document.readyState === 'complete') startBeacon()
   else window.addEventListener('load', startBeacon, { once: true })
 }

@@ -214,6 +214,12 @@ def _check_marker(plot: Mapping, path: str, fp: str, out: list) -> None:
         if not isinstance(t, str) or len(t) > MARKER_TEXT_MAX:
             _err(out, f"{path}.marker.text", "marker-text",
                  f"{path}.marker.text: a string of at most {MARKER_TEXT_MAX} characters", fp)
+    # (2026-11-29) a label that shows another output's value: the key of another output (`defSchema.validatePlot`'s twin)
+    if "textFrom" in m:
+        k = m.get("textFrom")
+        if not (isinstance(k, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", k)) or k == plot.get("key"):
+            _err(out, f"{path}.marker.textFrom", "marker-text-from",
+                 f"{path}.marker.textFrom: the key of another output of this indicator", fp)
 
 
 def _check_plot_colour_fields(plot: Mapping, path: str, fp: str, out: list) -> None:

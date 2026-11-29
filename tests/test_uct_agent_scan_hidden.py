@@ -110,6 +110,27 @@ def test_a_refused_spec_spends_nothing_and_runs_nothing(world, monkeypatch):
     assert ok["status"] in ("ok", "partial") and ran == [1]                    # the refusal did not take the scan
 
 
+# rs_rating_ibd: a catalog field enrich never writes; under RS_RANK_IBD_ENABLED it carries rs_rank's own number,
+# so it hides with rs_rank (AUDIT finding 2026-11-28). Every way a spec can name it is refused, and the mirror agrees.
+@pytest.mark.parametrize("spec", [
+    {"filters": [{"key": "rs_rating_ibd", "op": "gte", "min": 90}]},
+    {"filters": [], "sort": {"key": "rs_rating_ibd", "dir": "desc"}},
+    {"filters": [], "columns": ["ticker", "rs_rating_ibd"]},
+    {"filters": [], "rank": {"criteria": [{"key": "rs_rating_ibd", "weight": 1}], "top_n": 10}},
+    {"filters": [{"key": "price", "op": "gt", "other": "rs_rating_ibd"}]},
+])
+def test_rs_rating_ibd_is_hidden_like_rs_rank(spec):
+    assert "rs_rating_ibd" in hidden.hidden_keys()
+    with pytest.raises(scan_spec.SpecError) as e:
+        scan_spec.validate(spec)
+    assert str(e.value) == RATED
+
+
+def test_criteria_text_naming_rs_rating_ibd_is_refused(world):
+    out = _read("screen.count", {"text": "rs_rating_ibd >= 90"}, "t3")
+    assert out["status"] == "refused" and RATED in out["notes"][0]
+
+
 def test_criteria_text_naming_a_rating_is_refused(world):
     out = _read("screen.count", {"text": "uct_composite >= 80"}, "t2")
     assert out["status"] == "refused" and RATED in out["notes"][0]

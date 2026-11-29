@@ -314,6 +314,16 @@ def _start_background_work() -> None:
     from api.services import bars_boot_warm
     bars_boot_warm.start(_install)
     bars_boot_warm.start_hotset_persist()
+    # ⭐ The per-write contract stamp (api/services/contract_stamp.py): the leader's work only (the writers run here),
+    # OFF unless CONTRACT_STAMP_ENABLED=1, after the install so its first full describes the installed store.
+    def _stamp_after_install():
+        _install.join()
+        try:
+            from api.services import contract_stamp
+            contract_stamp.start()
+        except Exception as e:  # noqa: BLE001 - the stamp never stops the tier
+            _log.warning(f"contract stamp did not start (non-fatal): {e}")
+    bars_cpu_pin.background_thread(_stamp_after_install, "bars-api-contract-stamp").start()
 
     def _offgrid_sweep_after_install():
         # Off-grid intraday rows (intraday_grid): repair the installed store once the
@@ -410,6 +420,8 @@ def _pair_handed_to_web(ticker):
 
 def _build_app() -> FastAPI:
     app = FastAPI(title="UCT Bars API", docs_url=None, redoc_url=None, lifespan=_lifespan)
+    from api.app_response_stamp import AppResponseStamp
+    app.add_middleware(AppResponseStamp)     # X-UCT-App: 1 on every answer: an app 502/503 is never "the gateway"
     from api.routers.bars import serve_bars, serve_bars_history
     from api.routers.bars import serve_bars_http   # edge-budgeted HTTP entry (8 s abort)
     # 🔴 THIS SERVICE IS PUBLICLY ROUTABLE. Railway serves it at a public domain as
@@ -486,6 +498,16 @@ def _build_app() -> FastAPI:
     def ready():
         return {"ready": True, "service": "bars-api", "pending": [], "warm": _warm_state()}   # observability only
 
+    # ⭐ S1 (2026-11-29): WHO reads the public data routes. Shadow by default: counted, never refused; enforced only
+    # with BARS_TIER_GATE=enforce AND the edge's origin secret configured (it fails OPEN without it, so the
+    # 2026-09-13 outage above cannot repeat). api/services/tier_origin_gate.py has the whole story.
+    from api.services import tier_origin_gate
+    tier_origin_gate.install(app)
+
+    @app.get("/api/tier-gate/stats")
+    def tier_gate_stats(_svc: dict = Depends(require_bars_service)):
+        return tier_origin_gate.stats()
+
     @app.get("/api/coverage")
     def coverage(_svc: dict = Depends(require_bars_service)):
         # Ground-truth universe warmth: how many tickers this tier holds per TF +
@@ -559,6 +581,40 @@ def _build_app() -> FastAPI:
             return Response(content=out, status_code=code, media_type="application/json")
         return bars_live_store.status()
 
+    # The one-off reseal backfill (api/services/reseal_backfill.py): READ-ONLY plan + status on GET, start / stop on
+    # POST, service bearer only, always in the LEADER (the process that fetches): a follower forwards.
+    def _reseal(request: Request, method: str, path: str):
+        from api.services import bars_api_roles
+        if bars_api_roles.role() == "follower":
+            code, out = bars_api_roles.forward_to_leader(method, path, b"", request.headers.get("authorization", ""))
+            return Response(content=out, status_code=code, media_type="application/json")
+        return None
+
+    @app.get("/internal/reseal-backfill")
+    def reseal_backfill_plan(request: Request, _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "GET", "/internal/reseal-backfill")
+        if fwd is not None:
+            return fwd
+        from api.services import reseal_backfill
+        return {"plan": reseal_backfill.plan(), "status": reseal_backfill.status()}
+
+    @app.post("/internal/reseal-backfill/start")
+    def reseal_backfill_start(request: Request, limit: int = Query(default=0, ge=0),
+                              _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", f"/internal/reseal-backfill/start?limit={int(limit)}")
+        if fwd is not None:
+            return fwd
+        from api.services import reseal_backfill
+        return reseal_backfill.start(limit=limit or None)
+
+    @app.post("/internal/reseal-backfill/stop")
+    def reseal_backfill_stop(request: Request, _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", "/internal/reseal-backfill/stop")
+        if fwd is not None:
+            return fwd
+        from api.services import reseal_backfill
+        return reseal_backfill.stop()
+
     # ⛔ NO GATE HERE ON PURPOSE — the edge routes member browsers to this route.
     # See the block at the top of `_build_app`. Re-adding a credential here is a
     # production outage, not a hardening.
@@ -571,15 +627,24 @@ def _build_app() -> FastAPI:
         to: str = "",
         warm: int = 0,
         session: str = "",
+        after: str = "",
+        split: int = 0,
     ):
         if _pair_is_webs(ticker):
             return _pair_handed_to_web(ticker)
         # ⛔ No `Request` parameter: this route takes no identity input (tests/test_bars_tail_edge_cache.py); a
         # hand-off rebuilds the query from the route's own parameters.
-        return _served_here_or_by_leader(
+        resp = _served_here_or_by_leader(
             "/api/bars/%s" % _q(ticker),
             {"tf": tf, "bars": bars, "since": since, "to": to, "warm": warm, "session": session},
             lambda: serve_bars_http(ticker, tf, bars, since=since, to=to, warm=warm, session=session))
+        # ⭐ The edge's two halves (api/services/bars_tail_split.py, zero-network F): the SAME full answer, computed as
+        # always, then `split=1` adds `complete_t` or `after=<t>` drops the rows at or before it. Neither param changes
+        # how the answer is computed, and any doubt returns it unchanged.
+        if after or split:
+            from api.services import bars_tail_split
+            resp = bars_tail_split.apply_to_response(resp, tf, after=after, split=split, since=since, to=to)
+        return resp
 
     # ⛔ NO GATE HERE ON PURPOSE — same reason as `/api/bars/{ticker}` above.
     # ⛔ ASYNC, ON THE ROUTE'S OWN LIMITER, ONE BUILD PER URL (2026-11-28): never behind `/api/bars` serves in anyio's

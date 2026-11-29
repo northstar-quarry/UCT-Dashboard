@@ -8,6 +8,7 @@ import { useWorkspace } from '../WorkspaceContext'
 import { ChartHostOverlayContext } from './chartHostOverlay'
 import useWatchlistAlerts from '../../../hooks/useWatchlistAlerts'
 import usePreferences from '../../../hooks/usePreferences'
+const CHART_WIDGET_PREF_KEYS = ['chart_templates']
 import { chartTemplateSettings } from '../../../components/chart/chartTemplateApply'
 import UIcon from '../../../components/ui/UIcon'
 import LeverageInverseControl from './LeverageInverseControl'
@@ -48,7 +49,7 @@ import { scanNeighborsFor } from '../../../components/chart/neighborFrames'
 import { useDoubleBuffer, doubleBufferEligible } from '../../../components/chart/useDoubleBuffer'
 import { thirdLayerOn } from '../../../components/chart/doubleBuffer'
 import dbStyles from '../../../components/chart/doubleBuffer.module.css'
-import { boardLayerProps } from '../../../components/chart/boardLayer'
+import { boardLayerProps, useLayerFocusFixup } from '../../../components/chart/boardLayer'
 import { LayerFrontFocusContext, LayerPaintContext } from '../../../components/chart/layerPaint'
 import { SWRConfig } from 'swr'
 import { primeTypedIntent } from './typedIntentPrime'
@@ -771,7 +772,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // Saved chart-settings templates (the same `chart_templates` pref the settings
   // modal writes) — listed in the right-click "Chart template" flyout so a saved
   // look can be applied to this chart in one click.
-  const { prefs: uctPrefs } = usePreferences()
+  // (2026-11-28) a KEYED preferences reader: it re-renders only when one of these keys changes (usePreferences.js)
+  const { prefs: uctPrefs } = usePreferences(true, { keys: CHART_WIDGET_PREF_KEYS })
   const chartTemplates = useMemo(() => {
     const raw = uctPrefs?.chart_templates
     try {
@@ -997,6 +999,9 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // Time Navigator is bound to ITS pane (review of #2922, F7b)
   const [layerPaneRefs] = useState(() => [{ current: null }, { current: null }, { current: null }])
   const [layerElFns] = useState(() => [0, 1, 2].map((i) => (el) => { layerElRef.current[i] = el }))
+  // the slot's layers carry no `inert` (boardLayer.js): focus in the layer a flip hid moves to the one shown
+  const [layerElsNow] = useState(() => () => layerElRef.current)
+  useLayerFocusFixup(db.on ? db.front : -1, layerElsNow, db.focusFront)
   // each layer's time range: the front's moves the shadow's zoom (useDoubleBuffer, F1)
   // (owner, 2026-11-27) ...and, while a date is set, the member's own move of the FRONT chart moves the date (dateNav
   // fromView), once the gesture rests (a drag or a wheel fires a range per frame)

@@ -346,6 +346,7 @@ export function chartTimesFor(bars, adjustTime) {
   if (hit) { _stats.timesHit += 1; return hit }
   const out = new Array(bars.length)
   for (let i = 0; i < bars.length; i++) out[i] = adjustTime(bars[i].t)
+  Object.freeze(out)   // shared read-only by every reader (review of #3210): a write throws instead of moving a sibling's times
   byFn.set(adjustTime, out)
   _stats.timesBuilt += 1
   _times.weigh(rowOf(bars), out.length)
@@ -367,6 +368,11 @@ export function deriveFrom(src, name, sig, fn) {
   const k = `${name}\u0001${sig}`
   if (m.has(k)) { _stats.derivedHit += 1; return m.get(k) }
   const v = fn()
+  // ⛔ (review of #3210) A FILED ARRAY IS SHARED, SO IT IS FROZEN. Every layer that reads the same bars now gets the SAME
+  // array object (one adjustTime identity), so a push or an index write by one reader would change what every other
+  // layer draws. An array this call built is frozen: such a write throws (strict mode) where it is made. The source
+  // array itself (a session filter that had nothing to drop answers with `src`) is not ours to freeze.
+  if (Array.isArray(v) && v !== src) Object.freeze(v)
   m.set(k, v)
   let n = _barsOf(v)
   while (m.size > DERIVED_PER_SOURCE) {
