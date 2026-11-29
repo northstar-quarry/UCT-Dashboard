@@ -808,7 +808,14 @@ def grade_dir(d: str) -> dict:
                 problems.append(f"{name}: INCONCLUSIVE after {len(acts)} actions ({str(rec.get('error') or '')[:200]})")
         except (OSError, ValueError):
             pass
-        results += grade_pass(name, acts)
+        # (2026-11-29) an A/B sweep holds each pass twice, under the SAME name, in the lane's A/ and B/ folders: the
+        # side is part of the row, or the two builds are pooled into one number (ACT re-measures 46290483026/46290884513)
+        side = os.path.basename(os.path.dirname(p))
+        rs = grade_pass(name, acts)
+        if side in ('A', 'B'):
+            for r in rs:
+                r['side'] = side
+        results += rs
     # pass records that never wrote an action file (stopped before their first action)
     for p in sorted(glob.glob(os.path.join(d, '**', 'ACT-*.json'), recursive=True)):
         n = os.path.basename(p)[:-5]
@@ -821,7 +828,8 @@ def grade_dir(d: str) -> dict:
             problems.append(f'{n}: unreadable')
     rows = {}
     for r in results:
-        for k in (r['pass'] + (' synthetic' if r.get('synthetic') else ''), 'ACT ' + r['kind'] + (' synthetic' if r.get('synthetic') else '')):
+        sd = f" [{r['side']}]" if r.get('side') else ''
+        for k in (r['pass'] + (' synthetic' if r.get('synthetic') else '') + sd, 'ACT ' + r['kind'] + (' synthetic' if r.get('synthetic') else '') + sd):
             g = rows.setdefault(k, {'n': 0, 'failed': 0, 'flags': {}, 'complete': [], 'settled': [], 'worst': [], 'first': []})
             g['n'] += 1
             g['failed'] += 1 if r['flags'] else 0
@@ -1038,6 +1046,18 @@ def self_check() -> None:
     # the 40 ms bar itself
     assert 'OVER_40MS' in g_view({**w_in, 'paints': [{'w': 'flip-chart', 't': 1010, 'c': 1041}]}, 'wheel')['flags']
     assert 'OVER_40MS' not in g_view({**w_in, 'paints': [{'w': 'flip-chart', 't': 1010, 'c': 1040}]}, 'wheel')['flags']
+    # (2026-11-29) THE SIDES ARE GRADED APART: an A/B sweep holds the same pass name under A/ and B/; pooled, a clean A and a
+    # failing B read as one half-failing build
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        for side, act in (('A', clean), ('B', gap)):
+            os.makedirs(os.path.join(td, 'speed-rig-pass-L01', side))
+            json.dump([act], open(os.path.join(td, 'speed-rig-pass-L01', side, 'ACT-pan-D@1.act.json'), 'w', encoding='utf-8'))
+        gs = grade_dir(td)
+        ra, rb = gs['rows'].get('ACT pan [A]'), gs['rows'].get('ACT pan [B]')
+        assert ra and rb, sorted(gs['rows'])
+        assert ra['failed'] == 0 and rb['failed'] == 1 and ra['actions'] == 1 and rb['actions'] == 1, (ra, rb)
+        assert 'ACT pan' not in gs['rows'], 'the two sides were pooled'
     print('grade_acts self-check: ok (pan gap/jump, wheel direction/limit, range, legend, indicators, session, search, list switch, layout, resize, background return, first open, popup, live ticks)')
 
 
