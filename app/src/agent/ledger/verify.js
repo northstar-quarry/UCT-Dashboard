@@ -214,6 +214,16 @@ export function verifyRow(row, host, landings) {
     out.push({ step: step.id, checked: v.checked, inPlace: v.checked ? v.inPlace && !v.supersededBy : true, onTarget: v.onTarget, saved: savedOf(step),
       ...(superseded ? { supersededBy: v.supersededBy } : {}) })
   }
+  // (IC-5) a parent step with no landing of its own (its children ran: one follow-up per chart) is what its children are:
+  // checked if any is, in place / on target only if all are, saved the worst of theirs
+  const RANKS = { yes: 0, unknown: 1, no: 2 }
+  for (const step of row?.steps || []) {
+    if (step.outcome?.outcome !== 'done' || out.some(v => v.step === step.id)) continue
+    const kids = out.filter(v => (row.steps.find(s => s.id === v.step) || {}).parent === step.id)
+    if (!kids.length) continue
+    const saved = kids.reduce((w, v) => (RANKS[v.saved] > RANKS[w] ? v.saved : w), 'yes')
+    out.push({ step: step.id, checked: kids.some(v => v.checked), inPlace: kids.every(v => v.inPlace || !!v.supersededBy || !v.checked), onTarget: kids.every(v => v.onTarget), saved })
+  }
   return out
 }
 
