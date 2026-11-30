@@ -27409,6 +27409,41 @@
     "NDSN",
     "CNP"
    ]
+  },
+  {
+   "id": "cloud/46535445065-1/ACT-smooth-m1",
+   "at": "2026-11-30T23:23:05+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CGON",
+    "ASND",
+    "RSG",
+    "HIMX",
+    "RITM",
+    "DVA",
+    "AENT",
+    "GDRX",
+    "MSDL",
+    "VIAV",
+    "USCB",
+    "LXP",
+    "PM"
+   ],
+   "reused": [
+    "CGON",
+    "ASND",
+    "RSG",
+    "HIMX",
+    "RITM",
+    "DVA",
+    "AENT",
+    "GDRX",
+    "MSDL",
+    "VIAV",
+    "USCB",
+    "LXP",
+    "PM"
+   ]
   }
  ]
 }
