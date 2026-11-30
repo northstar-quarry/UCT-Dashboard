@@ -154,7 +154,7 @@ export const STAGE_DEEP_MAX_BARS = 60_000
  *  staged (the reducer's backoff re-asks), never ended with rows the server says changed and nobody re-read. */
 export const RISE_PAGE_MAX = 5
 /** The pagers' chains kept at once (`pageRuns`: key -> the chain of its staged rev), oldest dropped first. */
-const PAGE_RUNS_MAX = 64
+const PAGE_RUNS_MAX = 4
 
 const finite = (x) => typeof x === 'number' && Number.isFinite(x)
 
@@ -482,6 +482,9 @@ export function createNetwork({
     if (r?.inflight) { try { r.inflight.ac?.abort() } catch { /* gone */ } r.inflight = null }
     if (r?.side) { try { r.side.ac?.abort() } catch { /* gone */ } r.side = null }
     _dropPartial(r)   // (review of #3050) an evicted key's partial retry goes with it
+    // (review of #3445, N1) and its floor pager's pages: the chain stops at its next page, nothing is kept
+    const st = pageRuns.get(key)
+    if (st) { st.done = 'evicted'; st.pages = []; pageRuns.delete(key) }
   }) ?? null
 
   // ── one request ───────────────────────────────────────────────────────────
@@ -1193,7 +1196,7 @@ export function createNetwork({
   function _floorPager(r, held, oldest, floor, rev) {
     let need = null
     for (const b of held.bars) { if (b.t >= floor) { need = b.t; break } }
-    return () => {
+    return (signal = null) => {
       let st = pageRuns.get(r.key)
       if (!st || st.rev !== rev || st.floor !== floor) {
         st = { rev, floor, need, to: oldest, pages: [], done: null, chain: null }
@@ -1202,7 +1205,14 @@ export function createNetwork({
         if (pageRuns.size > PAGE_RUNS_MAX) pageRuns.delete(pageRuns.keys().next().value)
       }
       if (!st.done && !st.chain) st.chain = _runPages(r, st).catch(() => {}).finally(() => { st.chain = null })
-      return Promise.resolve(st.chain).then(() => _pagesLanded(st))
+      return Promise.resolve(st.chain).then(() => {
+        const out = _pagesLanded(st)
+        // (review of #3445, N1) handed over: the pages are the reducer's now; the chain keeps none of them. Only to an attempt
+        // still waiting (`signal` not aborted): one the window's bound gave up on lands nothing, so the next attempt takes them
+        // (the signal never aborts the chain's own page requests)
+        if (out && !signal?.aborted) { st.pages = []; if (pageRuns.get(r.key) === st) pageRuns.delete(r.key) }
+        return out
+      })
     }
   }
 
@@ -1214,7 +1224,9 @@ export function createNetwork({
       const u = historyUrl(r.key, st.to, { session: _session(r), bars: stageDeepMaxBars })
       if (!u) { st.done = 'no-url'; return }
       let j = null
-      try { j = await request(u, { priority: 'urgent' }) } catch { j = null }
+      // (review of #3445, N2) background: the held frame is on screen meanwhile, a page never queues ahead of a chart's ask
+      try { j = await request(u, { priority: 'background' }) } catch { j = null }
+      if (st.done) return   // evicted while the page was in flight (onEvict): nothing more is asked or kept
       if (!j || !Array.isArray(j.bars) || !j.bars.length || j.filling === true) return   // asked again next attempt
       const t0 = j.bars[0]?.t ?? j.bars[0]?.time
       if (st.pages.length && !_samePageIdentity(st.pages[0], j)) { st.done = 'identity'; return }
@@ -1266,7 +1278,7 @@ export function createNetwork({
     const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
     const signal = ac?.signal ?? null
     // (a pager runs its chain on its own budget, never aborted with this window: `_floorPager`)
-    const server = () => (pager ? Promise.resolve(pager()) : Promise.resolve(request(url, { priority: 'urgent', signal }))
+    const server = () => (pager ? Promise.resolve(pager(signal)) : Promise.resolve(request(url, { priority: 'urgent', signal }))
       .then((j) => (j && Array.isArray(j.bars) && j.bars.length ? { server: j } : null)))
     const read = why !== 'history_rev' && why !== 'basis' && history?.olderBars && _lakeCarries(r)
       ? Promise.resolve(history.olderBars(r.key, oldest, { bars: want, signal }))
@@ -2055,6 +2067,9 @@ export function createNetwork({
     /** ⭐ (2026-11-29) True while a full answer of another row series is HELD past STAGE_DEEP_MAX_MS for its deeper rows
      *  (`_fetchStaged`): the chart shows the held frame and may say its history is loading. False otherwise. */
     historyStaging(key) { return !!keys.get(key)?.historyStaging },
+    /** The pages a CLAIMED rise's floor pager holds for `key` (0: none; a chain's pages are released once handed over,
+     *  or when the key is evicted). */
+    pagerPagesHeld(key) { return pageRuns.get(key)?.pages.length ?? 0 },
     /** Listen to `historyStaging(key)` flips. Returns the unsubscribe function. */
     subscribeHistoryStaging(key, cb) {
       let set = stagingSubs.get(key)

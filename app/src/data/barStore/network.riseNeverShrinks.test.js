@@ -479,7 +479,8 @@ describe('P: a CLAIMED rise deeper than one window is PAGED back to its floor', 
 
   it('P1: chained to= windows cover the floor: the whole depth lands, every row from the floor re-read', async () => {
     const calls = []
-    const { registry, net, held, seen, olderBars } = rig(server({ rows: rewritten(from), meta, calls }), { stageDeepMaxBars: 4000 })
+    const req = server({ rows: rewritten(from), meta, calls })
+    const { registry, net, held, seen, olderBars } = rig(req, { stageDeepMaxBars: 4000 })
     net.fetchOnce(K, { full: true })
     await vi.advanceTimersByTimeAsync(50)
     const s = registry.getSnapshot(K)
@@ -495,6 +496,9 @@ describe('P: a CLAIMED rise deeper than one window is PAGED back to its floor', 
     expect(s.bars.filter((b) => b.t < from).every((b) => b.c === 50.1), 'below it: the held rows').toBe(true)
     expect(minSeen(seen)).toBeGreaterThanOrEqual(held.bars.length)
     expect(olderBars).not.toHaveBeenCalled()
+    expect(net.pagerPagesHeld(K), '(N1) handed over: the pager keeps no page').toBe(0)
+    // (review N2) the chain's pages are background asks: never queued ahead of a chart's own
+    expect(req.mock.calls.filter(([u]) => /[?&]to=/.test(u)).every(([, o]) => o?.priority === 'background')).toBe(true)
   })
 
   it('P2: the page cap reached short of the floor: staged (never the possibly-changed rows kept as the new history)', async () => {
@@ -511,6 +515,25 @@ describe('P: a CLAIMED rise deeper than one window is PAGED back to its floor', 
     // (review P2) pages short of the floor are never handed over: no re-read row of the paged span is on screen yet
     const answerOldest = ALL[ALL.length - N_ANS].t
     expect(s.bars.filter((b) => b.t < answerOldest).every((b) => b.c === 50.1), 'the held rows, untouched').toBe(true)
+    expect(net.pagerPagesHeld(K), 'not handed over: the pages wait for the next attempt').toBe(RISE_PAGE_MAX)
+  })
+
+  it('P9 (review N1): an evicted key takes the pages of its pager with it', async () => {
+    const calls = []
+    const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }), maxKeys: 1 })
+    registry.acquire(K)
+    registry.dispatch(K, { type: ACTION.REST_FULL, key: K, payload: ans(ALL) })
+    const net = createNetwork({ registry, isHidden: () => false, onVisible: () => () => {},
+      request: server({ rows: rewritten(from), meta, calls }), stageDeepMaxBars: 2000 })
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(net.pagerPagesHeld(K)).toBe(RISE_PAGE_MAX)
+    registry.release(K)
+    const K2 = keyOf({ sym: 'OTHER', tf: '1' })
+    registry.acquire(K2)
+    registry.dispatch(K2, { type: ACTION.REST_FULL, key: K2, payload: ans(ALL.slice(-10)) })
+    expect(registry.has(K), 'evicted').toBe(false)
+    expect(net.pagerPagesHeld(K)).toBe(0)
   })
 
   it('P4: pages that reach the series start (the LAST page says window_complete): rows the server no longer holds above the floor go', async () => {
