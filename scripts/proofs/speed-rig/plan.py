@@ -132,6 +132,13 @@ def passes() -> list[dict]:
                                   "--net-press=" + ",".join(str(k) for k in range(12)), *J], 13, 0, "arrows", "m1", "def")
     add("COV-tf-def-net", ["--tf=D", "--pattern=tf", "--tf-syms=3", "--dwell=2500", "--net-press=" + ",".join(str(k) for k in range(30)), *J],
         4, 0, "tf", "tf-def-net", "def")
+    # (2026-11-30, the owner's top priority: flipping to RANDOM stocks on intraday charts, instant, smooth and accurate) 30 arrow
+    # flips per run through 31 NEVER-USED tickers the ledger draws (dispatch with pool=all: liquid, mid and illiquid, outside the
+    # cap included; never the same list twice), on 1m + 5m and on 1m + 15m, every press's answers captured. OPT-IN ("net")
+    add("COV-rand-m1m5-net", ["--tf=1", "--tf2=5", "--pattern=down", "--flips=30", "--dwell=1500",
+                              "--net-press=" + ",".join(str(k) for k in range(30)), *J], 31, 0, "arrows", "rand-m1m5", "def")
+    add("COV-rand-m1m15-net", [f"--board={BOARDS_DIR}/{dict(BOARDS)['m1']}.json", "--pattern=down", "--flips=30", "--dwell=1500",
+                               "--net-press=" + ",".join(str(k) for k in range(30)), *J], 31, 0, "arrows", "rand-m1m15", "def")
     add("COV-MEM50", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=50", "--dwell=1000", "--mem-probe=1", *J], 51, 0, "mem", "m1", "mem")
     # (2026-11-29, E1's cost) the same memory probe on boards of 1, 4 and 9 linked charts (boards/mem<N>-board.json): what
     # the double buffer's hidden layers (and E1's session pane) cost per chart as a board grows
@@ -488,9 +495,9 @@ def self_check() -> None:
     assert sorted(axis) == ["COV-tf-axis-def", "COV-tf-axis-scan-def", "COV-tf-axis-scan-zo", "COV-tf-axis-zo"], axis
     assert all("--tf-syms=all" in p["args"] and "--pattern=tf" in p["args"] for p in allp if p["name"] in axis)
     assert [n for n in names if n.startswith("COV-tf-net")] == ["COV-tf-net-zo", "COV-tf-net-force-zo", "COV-tf-net-stamp-zo", "COV-tf-net-bump-zo", "COV-tf-net-logctl-zo"]
-    assert sorted(n for n in names if n.endswith("-net")) == ["COV-MEM50-9-net", "COV-def-m1-arrows-net", "COV-tf-def-net"]
+    assert sorted(n for n in names if n.endswith("-net")) == ["COV-MEM50-9-net", "COV-def-m1-arrows-net", "COV-rand-m1m15-net", "COV-rand-m1m5-net", "COV-tf-def-net"]
     optin = set(axis) | {"COV-tf-net-zo", "COV-tf-net-force-zo", "COV-tf-net-stamp-zo", "COV-tf-net-bump-zo", "COV-tf-net-logctl-zo", "COV-MEM50-9-net",
-                          "COV-def-m1-arrows-net", "COV-tf-def-net"}
+                          "COV-def-m1-arrows-net", "COV-tf-def-net", "COV-rand-m1m5-net", "COV-rand-m1m15-net"}
     allp = [p for p in allp if p["name"] not in optin]   # opt-in: the default-sweep counts below are the 49 passes' own
     names = [n for n in names if n not in optin]
     assert len(names) == 49 + len(ACT_PASSES) and len(set(names)) == len(names), len(names)
