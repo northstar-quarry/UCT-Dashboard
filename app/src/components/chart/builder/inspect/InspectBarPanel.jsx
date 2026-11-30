@@ -25,6 +25,6 @@ export default function InspectBarPanel({ source, bars, tf = null, sym = null, o
   if (!memberPaneEnabled()) return null
   return (
     <InspectBar source={source} bars={bars} tf={tf || 'D'} names={names} build={build} compute={compute}
-      onGoToLine={onGoToLine} />
+      onGoToLine={onGoToLine} sym={sym} />
   )
 }

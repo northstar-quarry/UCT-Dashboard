@@ -5,15 +5,17 @@
 //   H1 (D and W) the cut tail held (30 rows, answered), deep history unavailable: committed at once
 //   H2 a watcher wake (the shed's settle) changes nothing: committed, never held
 //   H3 the same with the deep history DUE: held (the bound decides)
+//   L1 (review of #3391, a) an INTRADAY switch whose lake load failed: committed at once · L2 CONTROL: the lake pending: held
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
-const st = { deep: false, gone: true, rows: 30, answered: true, device: false }
+const st = { deep: false, gone: true, rows: 30, answered: true, device: false, lake: false, lakeGone: false }
 const watchers = new Set()
 vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: () => true,
-  lakePending: () => false,
+  lakePending: () => st.lake,
+  lakeUnavailable: () => st.lakeGone,
   deepPending: () => st.deep,
   deepUnavailable: () => st.gone,
   holdsBars: () => true,
@@ -39,7 +41,7 @@ import { HANDOFF_HANG_MS } from './handoffBudget'
 
 beforeEach(() => {
   vi.useFakeTimers()
-  Object.assign(st, { deep: false, gone: true, rows: 30, answered: true, device: false })
+  Object.assign(st, { deep: false, gone: true, rows: 30, answered: true, device: false, lake: false, lakeGone: false })
   watchers.clear()
 })
 afterEach(() => { vi.useRealTimers() })
@@ -70,6 +72,24 @@ describe('a symbol switch onto D/W/M whose deep history is unavailable', () => {
   it('H3 CONTROL: the deep history DUE: the cut tail is held', async () => {
     st.deep = true; st.gone = false
     const { result } = flip('D')
+    await wait(50)
+    expect(result.current).toBe('AAA')
+  })
+})
+
+// ⛔ (review of #3391, a) THE SAME FOR AN INTRADAY SWITCH: a lake load that FAILED (lakeUnavailable) is expected within no
+// bound, so paintsWholeNow treats the depth as due only while pending AND not failed: the switch commits at once, and the
+// chart's first paint carries the note (useBarSnapshotBars `_historyUnavailable`, tfViewShortIntraday F7)
+describe('an intraday symbol switch whose lake load failed', () => {
+  it('L1 300 rows held and answered, the lake pending but its load REJECTED: committed at once', async () => {
+    Object.assign(st, { rows: 300, lake: true, lakeGone: true })
+    const { result } = flip('5')
+    await wait(50)
+    expect(result.current, 'held for a lake load that failed').toBe('BBB')
+  })
+  it('L2 CONTROL: the lake still pending (not failed): held', async () => {
+    Object.assign(st, { rows: 300, lake: true, lakeGone: false })
+    const { result } = flip('5')
     await wait(50)
     expect(result.current).toBe('AAA')
   })

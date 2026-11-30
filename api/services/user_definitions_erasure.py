@@ -80,6 +80,17 @@ MEMBER_TABLES = (
     # (`definition_recheck.py`). Keyed by their user_id and derived from their versions, so they leave with them.
     "definition_recheck_prints",
     "definition_recheck_changes",
+    # ⭐ H13 -- the member's comments on bars of indicators (`definition_bar_comments.py`). Their own comments go
+    # by their user_id; every comment on a thread THEY authored goes too (`THREAD_TABLES`, below).
+    "definition_bar_comments",
+    # ⭐ H7 -- the disagreements with TradingView the member filed as capture requests (`member_tv_reports.py`).
+    "member_tv_reports",
+)
+
+#: ⭐ H13 -- tables whose rows are keyed by the AUTHOR of the thread they sit on (`owner_id`), whoever wrote them: a
+#: deleted author's indicators go, so every comment on them goes too. One `DELETE ... WHERE owner_id = ?` each.
+THREAD_TABLES = (
+    "definition_bar_comments",
 )
 
 # ⚠️ NOT IN THIS DATABASE, AND CORRECTLY NOT PURGED: `definition_evaluations` and the
@@ -236,6 +247,17 @@ def purge_users_rows(user_ids, conn: sqlite3.Connection) -> dict[str, Any]:
         if "no such table" not in str(e).lower():
             errors.append(f"user_definitions (author scrub): {e}")
             log.warning("user_definitions author scrub failed for %s: %s", ids, e)
+    for table in THREAD_TABLES:
+        for uid in ids:
+            try:
+                cur = conn.execute(f"DELETE FROM {table} WHERE owner_id = ?", (uid,))
+                deleted[table] += cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
+            except sqlite3.Error as e:
+                if "no such table" in str(e).lower():
+                    break
+                errors.append(f"{table} (thread): {e}")
+                log.warning("user_definitions purge failed on %s threads for %s: %s", table, uid, e)
+                break
     for table in MEMBER_TABLES:
         for uid in ids:
             try:

@@ -10,6 +10,7 @@
 // pinned bar. An empty one says why, and offers the line. The limits are printed, not hidden.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { inspectScript, readBar, emptyWords, valueText } from './barInspection'
+import TvCompare from './TvCompareRow'
 import styles from './InspectBar.module.css'
 
 /** A bar's time as a member reads it: a date, and the clock time when the bars are intraday. */
@@ -35,8 +36,20 @@ export function barWhen(bar, intraday = false) {
 
 const INTRADAY = new Set(['1', '5', '15', '30', '60'])
 
+/** A bar's time as the server keeps it: the session date on daily bars and above (`2026-11-20`), else whole epoch
+ *  seconds or milliseconds as the bar carries them (an ISO time is read as seconds). Null when the bar has none. */
+export function barTimeOf(bar) {
+  if (!bar) return null
+  const raw = bar.t !== undefined && bar.t !== null ? bar.t : bar.time
+  if (raw === undefined || raw === null || raw === '') return null
+  if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw
+  const n = typeof raw === 'number' ? raw : (/^\d+(\.\d+)?$/.test(String(raw)) ? Number(raw) : Date.parse(String(raw)) / 1000)
+  return Number.isFinite(n) && n > 0 ? String(Math.floor(n)) : null
+}
+
 export default function InspectBar({
   source, bars, tf = 'D', names, build, compute, onGoToLine = null, defaultOpen = false,
+  sym = null, fileReport = undefined,
 }) {
   const list = Array.isArray(bars) ? bars : []
   const [open, setOpen] = useState(defaultOpen)
@@ -131,6 +144,11 @@ export default function InspectBar({
                               empty: why?
                             </button>
                           ) : <span className={styles.value} data-testid="inspect-bar-value">{valueText(r.value)}</span>}
+                          {/* ⭐ H7 — the member's own TradingView reading for this value on this bar */}
+                          {!r.empty ? (
+                            <TvCompare key={`${r.name}@${at}`} name={r.name} value={r.value} barTime={barTimeOf(list[at])}
+                              source={source} sym={sym} tf={tf} {...(fileReport !== undefined ? { fileReport } : {})} />
+                          ) : null}
                           {r.empty && why === r.name ? (
                             <span className={styles.reason} role="note" data-testid="inspect-bar-reason">
                               {emptyWords(r.empty, { dateOf, index: at })}

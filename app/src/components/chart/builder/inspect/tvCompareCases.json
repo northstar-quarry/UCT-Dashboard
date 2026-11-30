@@ -1,0 +1,29 @@
+{
+  "_": "H7: the one comparison rule, read by BOTH sides (inspect/tvCompare.test.js and tests/test_member_tv_reports.py). Equal to the precision TradingView displayed: UCT's value rounded to the pasted value's decimals (toFixed: the exact stored double, half away from zero), compared with the pasted number.",
+  "cases": [
+    {"uct": 123.456, "tv": "123.46", "state": "agree", "decimals": 2},
+    {"uct": 123.456, "tv": "123.45", "state": "disagree", "decimals": 2},
+    {"uct": 123.456, "tv": "123.5", "state": "agree", "decimals": 1},
+    {"uct": 123.456, "tv": "123", "state": "agree", "decimals": 0},
+    {"uct": 123.456, "tv": "124", "state": "disagree", "decimals": 0},
+    {"uct": -0.0049, "tv": "−0.00", "state": "agree", "decimals": 2},
+    {"uct": -1.25, "tv": "−1.25", "state": "agree", "decimals": 2},
+    {"uct": -1.25, "tv": "-1.26", "state": "disagree", "decimals": 2},
+    {"uct": 1234567.891, "tv": "1,234,567.89", "state": "agree", "decimals": 2},
+    {"uct": 0.12345, "tv": ".1235", "state": "agree", "decimals": 4},
+    {"uct": 0.12355, "tv": "0.1236", "state": "disagree", "decimals": 4},
+    {"uct": 0.12355, "tv": "0.1235", "state": "agree", "decimals": 4},
+    {"uct": 1.005, "tv": "1.00", "state": "agree", "decimals": 2},
+    {"uct": 1.005, "tv": "1.01", "state": "disagree", "decimals": 2},
+    {"uct": 2.5, "tv": "3", "state": "agree", "decimals": 0},
+    {"uct": -2.5, "tv": "-3", "state": "agree", "decimals": 0},
+    {"uct": 50, "tv": "50.000", "state": "agree", "decimals": 3},
+    {"uct": 50, "tv": " 50.001 ", "state": "disagree", "decimals": 3},
+    {"uct": 70.12, "tv": "70.12%", "state": "unreadable"},
+    {"uct": 70.12, "tv": "", "state": "unreadable"},
+    {"uct": 70.12, "tv": "n/a", "state": "unreadable"},
+    {"uct": 70.12, "tv": "1e3", "state": "unreadable"},
+    {"uct": 70.12, "tv": "70.12345678901", "state": "unreadable"},
+    {"uct": null, "tv": "70.12", "state": "no-value", "decimals": 2}
+  ]
+}

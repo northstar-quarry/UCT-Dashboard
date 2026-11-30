@@ -460,6 +460,9 @@ def field(block: dict, spec: dict, store: dict, sym: str, now: Optional[float] =
     kind = spec.get("store")
     s = block["series"]
     docs = store.get("uct") or {}
+    if kind in _econ().ECON_STORES:
+        # ⭐⭐ E106 Part I2 -- the Treasury's yields and the agencies' releases, each on the session it became public
+        return _econ().field(block, spec, docs.get("econ"))
     if kind == "rs_rating_pit":
         pts = rs_rating_points(docs.get("rs_rating"))
     elif kind == "uct20_ledger":
@@ -479,7 +482,14 @@ def field(block: dict, spec: dict, store: dict, sym: str, now: Optional[float] =
 
 
 UCT_STORES = ("rs_rating_pit", "uct20_ledger", "uct_exposure_published", "estimate_history", "insider_form4",
-              "company_news")
+              "company_news",
+              # ⭐⭐ E106 Part I2 (2026-11-30): `pine_financial_econ`
+              "treasury_par_yields", "econ_release")
+
+
+def _econ():
+    from api.services import pine_financial_econ
+    return pine_financial_econ
 
 
 def read_all(sym: str) -> dict:
@@ -488,7 +498,9 @@ def read_all(sym: str) -> dict:
     out: dict = {}
     for key, fn in (("rs_rating", lambda: read_rs_rating(sym)), ("uct20", read_uct20), ("exposure", read_exposure),
                     ("estimates", lambda: read_estimates(sym)), ("insider", lambda: read_insider(sym)),
-                    ("news", lambda: read_news(sym))):
+                    ("news", lambda: read_news(sym)),
+                    # ⭐⭐ E106 Part I2: market-wide, the same for every symbol (each of its reads fails on its own)
+                    ("econ", lambda: _econ().read_all())):
         try:
             out[key] = fn()
         except Exception:  # noqa: BLE001 -- the field says so by name

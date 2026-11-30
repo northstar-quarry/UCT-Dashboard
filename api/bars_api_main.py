@@ -705,6 +705,35 @@ def _build_app() -> FastAPI:
         return split_heal_driver.start([s.strip().upper() for s in symbols.split(",") if s.strip()],
                                        [d.strip() for d in digests.split(",") if d.strip()])
 
+    # The JUNCTION WICK repair (api/services/junction_repair.py): GET = the last plan + run; POST plan (?symbols=,
+    # read-only, background), start (?symbols= &digests= from the plan). Service bearer; always in the LEADER.
+    @app.get("/internal/junction-repair")
+    def junction_repair_status(request: Request, _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "GET", "/internal/junction-repair")
+        if fwd is not None:
+            return fwd
+        from api.services import junction_repair
+        return junction_repair.status()
+
+    @app.post("/internal/junction-repair/plan")
+    def junction_repair_plan(request: Request, symbols: str = Query(default=""),
+                             _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", f"/internal/junction-repair/plan?{request.url.query}")
+        if fwd is not None:
+            return fwd
+        from api.services import junction_repair
+        return junction_repair.start_plan([s.strip().upper() for s in symbols.split(",") if s.strip()])
+
+    @app.post("/internal/junction-repair/start")
+    def junction_repair_start(request: Request, symbols: str = Query(default=""), digests: str = Query(default=""),
+                              _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", f"/internal/junction-repair/start?{request.url.query}")
+        if fwd is not None:
+            return fwd
+        from api.services import junction_repair
+        return junction_repair.start([s.strip().upper() for s in symbols.split(",") if s.strip()],
+                                     [d.strip() for d in digests.split(",") if d.strip()])
+
     @app.get("/internal/reseal-cleanup")
     def reseal_cleanup_status(request: Request, _svc: dict = Depends(require_bars_service)):
         fwd = _reseal(request, "GET", "/internal/reseal-cleanup")
