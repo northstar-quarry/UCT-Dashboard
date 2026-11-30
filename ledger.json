@@ -25719,6 +25719,41 @@
     "EC",
     "OKE"
    ]
+  },
+  {
+   "id": "cloud/46475881069-1/ACT-smooth-m1",
+   "at": "2026-11-30T17:45:19+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NMRK",
+    "PYPL",
+    "GCMG",
+    "REAX",
+    "AMRN",
+    "FNB",
+    "TCOM",
+    "WEN",
+    "TENB",
+    "WRB",
+    "KVUE",
+    "TLX",
+    "FRST"
+   ],
+   "reused": [
+    "NMRK",
+    "PYPL",
+    "GCMG",
+    "REAX",
+    "AMRN",
+    "FNB",
+    "TCOM",
+    "WEN",
+    "TENB",
+    "WRB",
+    "KVUE",
+    "TLX",
+    "FRST"
+   ]
   }
  ]
 }
