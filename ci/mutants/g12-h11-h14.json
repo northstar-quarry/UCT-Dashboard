@@ -1,0 +1,132 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "G12 verified community library (credit is the owner's own line, a remix names its source only while that source is listed, credit is kept through edits, 'verified' is only what G10 measured), H11 improvement suggestions (the edge over the base rate, split on two halves of the history, never tuned when withheld, applied only on the member's press) and H14 teach-me and credited templates (every step read from the definition tree, a credit only from a catalogue's own fields).",
+ "mutants": [
+  {
+   "id": "G12-1",
+   "mutant": "a credit line that is an email address or a link is accepted",
+   "file": "api/services/user_definitions.py",
+   "from": "    if len(line) > CREDIT_MAX or not _CREDIT_OK.match(line) or \"www.\" in line.lower():",
+   "to": "    if len(line) > CREDIT_MAX:",
+   "rail": "python -m pytest tests/test_definition_library_credit.py -q -p no:cacheprovider",
+   "expectRed": "test_a_line_that_is_not_a_byline_is_refused_and_nothing_is_listed"
+  },
+  {
+   "id": "G12-2",
+   "mutant": "a withdrawn source is still named in the remix chain",
+   "file": "api/services/user_definitions.py",
+   "from": "    if not state[\"listed\"] or get(user_id, def_id) is None:",
+   "to": "    if get(user_id, def_id) is None:",
+   "rail": "python -m pytest tests/test_definition_library_credit.py -q -p no:cacheprovider",
+   "expectRed": "test_a_withdrawn_source_reads_as_not_in_the_library_with_no_name"
+  },
+  {
+   "id": "G12-3",
+   "mutant": "an edit that sends no origin drops the copy's lineage (credit lost through edits)",
+   "file": "api/services/user_definitions.py",
+   "from": "        return dict(definition, origin=kept) if isinstance(kept, dict) else definition",
+   "to": "        return definition",
+   "rail": "python -m pytest tests/test_definition_library_credit.py -q -p no:cacheprovider",
+   "expectRed": "test_an_edit_that_sends_no_origin_keeps_the_copys_lineage"
+  },
+  {
+   "id": "G12-4",
+   "mutant": "the remix line names a source that is not listed",
+   "file": "app/src/pages/formulas/libraryCredit.js",
+   "from": "  if (!step || step.listed !== true || typeof step.name !== 'string' || !step.name) {",
+   "to": "  if (!step || typeof step.name !== 'string' || !step.name) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/pages/formulas/libraryCredit.test.js",
+   "expectRed": "an unlisted one is never named"
+  },
+  {
+   "id": "G12-5",
+   "mutant": "'non-repainting' is claimed without the measurement (a blanket stamp)",
+   "file": "app/src/pages/formulas/libraryCredit.js",
+   "from": "  if (r.mode === 'non-repainting') passed.push('non-repainting')",
+   "to": "  if (true) passed.push('non-repainting')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/pages/formulas/libraryCredit.test.js",
+   "expectRed": "a repainting formula is verified as nothing"
+  },
+  {
+   "id": "G12-6",
+   "mutant": "a library entry fetches its proof before the member opens it",
+   "file": "app/src/components/chart/proof/LibraryEntryProof.jsx",
+   "from": "    if (!open || asked.current) return",
+   "to": "    if (asked.current) return",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/IndicatorMembersTab.credit.test.jsx",
+   "expectRed": "never a name for an unlisted source"
+  },
+  {
+   "id": "H11-1",
+   "mutant": "better is the raw rate, not the edge over the base rate",
+   "file": "app/src/components/chart/proof/improvement.js",
+   "from": "  return { edge: row.signal.hitRate - row.base.hitRate, signal: row.signal, base: row.base }",
+   "to": "  return { edge: row.signal.hitRate, signal: row.signal, base: row.base }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/improvement.test.js",
+   "expectRed": "before and after each beside its base rate"
+  },
+  {
+   "id": "H11-2",
+   "mutant": "a gain on one half of the history is called holding across the history (overfit claim)",
+   "file": "app/src/components/chart/proof/improvement.js",
+   "from": "  if (better.length === 2) return { held: HELD.BOTH,",
+   "to": "  if (better.length >= 1) return { held: HELD.BOTH,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/improvement.test.js",
+   "expectRed": "a gain on only one half says it is one period"
+  },
+  {
+   "id": "H11-3",
+   "mutant": "a repainting indicator is tuned anyway",
+   "file": "app/src/components/chart/proof/improvement.js",
+   "from": "  if (t.trust === TRUST.WITHHELD) return { state: STATE.WITHHELD, why: t.why }",
+   "to": "  if (false) return { state: STATE.WITHHELD, why: t.why }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/improvement.test.js",
+   "expectRed": "a repainting indicator is not tuned at all"
+  },
+  {
+   "id": "H11-4",
+   "mutant": "a setting's own value is tried as a candidate",
+   "file": "app/src/components/chart/proof/improvement.js",
+   "from": "    if (x !== v && !out.includes(x)) out.push(x)",
+   "to": "    if (!out.includes(x)) out.push(x)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/improvement.test.js",
+   "expectRed": "never its own"
+  },
+  {
+   "id": "H11-5",
+   "mutant": "the refinement panel computes before the member opens it",
+   "file": "app/src/components/chart/proof/ImprovementSuggestion.jsx",
+   "from": "    if (!open || !def) return undefined",
+   "to": "    if (!def) return undefined",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/ImprovementSuggestion.test.jsx",
+   "expectRed": "computes nothing until opened"
+  },
+  {
+   "id": "H14-1",
+   "mutant": "an indicator UCT cannot read is explained anyway",
+   "file": "app/src/components/chart/proof/teachMe.js",
+   "from": "  if (!steps.length || steps.every((s) => s.unread)) {",
+   "to": "  if (!steps.length) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/teachMe.test.js",
+   "expectRed": "a definition UCT cannot read is refused by name"
+  },
+  {
+   "id": "H14-2",
+   "mutant": "a part that reads nothing (the formula's own no-value) is taught as a part",
+   "file": "app/src/components/chart/proof/teachMe.js",
+   "from": "  return rawPartsOf(tree).filter(readsSomething)",
+   "to": "  return rawPartsOf(tree)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/teachMe.test.js",
+   "expectRed": "a comparison yields its compound sides only"
+  },
+  {
+   "id": "H14-3",
+   "mutant": "a house entry is credited to an ask its data does not name (an invented credit)",
+   "file": "app/src/components/chart/house/traderTemplates.js",
+   "from": "  const ask = found || (entry && entry.starter && entry.theme ? { id: entry.starter, theme: entry.theme } : null)",
+   "to": "  const ask = found || (entry && entry.starter ? { id: entry.starter, theme: 'starter' } : null)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/house/traderTemplates.test.js",
+   "expectRed": "one with no ask is credited to the house set and nothing more"
+  }
+ ]
+}

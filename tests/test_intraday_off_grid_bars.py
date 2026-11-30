@@ -132,6 +132,93 @@ def test_yfinance_live_row_with_a_bucket_row_folds_into_it(monkeypatch):
     assert (out[0]["h"], out[0]["l"], out[0]["c"], out[0]["v"]) == (2.5, 0.4, 1.6, 15)
 
 
+@pytest.mark.parametrize("tf", ["1", "5", "15", "30", "60"])
+def test_yahoo_padding_no_trade_flat_v0_bars_are_dropped_at_every_tf(monkeypatch, tf):
+    """(2026-11-29) Yahoo pads an extended-hours interval with no trade as a flat bar at the last price with Volume 0;
+    written add-only it filled the buckets Massive leaves empty. Dropped. A flat bar WITH volume (one print at one
+    price) is real and stays, as does a zero-volume bar that moved."""
+    import pandas as pd
+    step = int(tf)
+    t0 = pd.Timestamp("2026-11-06 16:00", tz=ET)
+    idx = pd.DatetimeIndex([t0, t0 + pd.Timedelta(minutes=step), t0 + pd.Timedelta(minutes=2 * step),
+                            t0 + pd.Timedelta(minutes=3 * step)])
+    df = pd.DataFrame({"Open": [1.0, 1.5, 1.5, 1.5], "High": [2.0, 1.5, 1.5, 1.6], "Low": [0.5, 1.5, 1.5, 1.5],
+                       "Close": [1.5, 1.5, 1.5, 1.5], "Volume": [10, 0, 7, 0]}, index=idx)
+    monkeypatch.setattr("api.services.yfinance_pool.fetch_history", lambda sym, **kw: df)
+    out = bars_fetch._fetch_intraday_yfinance("ABC", tf, 100)
+    got = {b["t"]: (b["o"], b["h"], b["l"], b["c"], b["v"]) for b in out}
+    pad = int((t0 + pd.Timedelta(minutes=step)).timestamp())
+    assert pad not in got                                                  # the padding: gone
+    assert got[int((t0 + pd.Timedelta(minutes=2 * step)).timestamp())] == (1.5, 1.5, 1.5, 1.5, 7)   # a real print
+    assert int((t0 + pd.Timedelta(minutes=3 * step)).timestamp()) in got   # v=0 but it moved: not padding
+    assert int(t0.timestamp()) in got
+
+
+def _yf_df(times, rows):
+    import pandas as pd
+    idx = pd.DatetimeIndex([pd.Timestamp(t, tz=ET) for t in times])
+    return pd.DataFrame({"Open": [r[0] for r in rows], "High": [r[1] for r in rows], "Low": [r[2] for r in rows],
+                         "Close": [r[3] for r in rows], "Volume": [r[4] for r in rows]}, index=idx)
+
+
+def test_F2_a_flat_v0_bar_at_ANOTHER_price_than_the_previous_close_is_kept(monkeypatch):
+    df = _yf_df(["2026-11-06 16:00", "2026-11-06 16:05"], [(1.0, 2.0, 0.5, 1.5, 10), (1.7, 1.7, 1.7, 1.7, 0)])
+    monkeypatch.setattr("api.services.yfinance_pool.fetch_history", lambda sym, **kw: df)
+    out = bars_fetch._fetch_intraday_yfinance("ABC", "5", 100)
+    assert _et(2026, 11, 6, 16, 5) in {b["t"] for b in out}
+
+
+def test_F1_a_pad_inside_regular_hours_is_kept(monkeypatch):
+    df = _yf_df(["2026-11-06 11:00", "2026-11-06 11:05"], [(1.0, 2.0, 0.5, 1.5, 10), (1.5, 1.5, 1.5, 1.5, 0)])
+    monkeypatch.setattr("api.services.yfinance_pool.fetch_history", lambda sym, **kw: df)
+    out = bars_fetch._fetch_intraday_yfinance("ABC", "5", 100)
+    assert _et(2026, 11, 6, 11, 5) in {b["t"] for b in out}
+
+
+@pytest.mark.parametrize("sym", ["^VIX", "VIX", "^GSPC", "BTC"])
+def test_F1_an_index_or_crypto_flat_v0_bar_is_kept(monkeypatch, sym):
+    """Yahoo is the primary source there (an index reports Volume 0 on every row; crypto carries volume on its active
+    rows): a quiet real bar flat at v=0 is kept even when the payload carries volume elsewhere."""
+    df = _yf_df(["2026-11-06 16:00", "2026-11-06 16:01"], [(20.0, 20.5, 19.9, 20.1, 5), (20.1, 20.1, 20.1, 20.1, 0)])
+    monkeypatch.setattr("api.services.yfinance_pool.fetch_history", lambda s, **kw: df)
+    out = bars_fetch._fetch_intraday_yfinance(sym, "1", 100)
+    assert _et(2026, 11, 6, 16, 1) in {b["t"] for b in out}
+
+
+def test_F1_a_payload_with_no_volume_anywhere_keeps_its_flat_bars(monkeypatch):
+    df = _yf_df(["2026-11-06 16:00", "2026-11-06 16:05"], [(1.0, 2.0, 0.5, 1.5, 0), (1.5, 1.5, 1.5, 1.5, 0)])
+    monkeypatch.setattr("api.services.yfinance_pool.fetch_history", lambda sym, **kw: df)
+    out = bars_fetch._fetch_intraday_yfinance("ABC", "5", 100)
+    assert _et(2026, 11, 6, 16, 5) in {b["t"] for b in out}
+
+
+def test_H1_on_an_early_close_the_half_day_gap_pad_is_dropped_and_a_regular_hours_pad_kept(monkeypatch):
+    """2026-11-27 closes at 13:00: 13:05 is outside the regular session (the half-day gap halfday_gap fills from
+    trades, add-only, so a pad there would block the real bar), 12:55 is inside it."""
+    from api.services.nyse_calendar import NYSE_EARLY_CLOSES_YYYYMMDD
+    assert 20261127 in NYSE_EARLY_CLOSES_YYYYMMDD
+    df = _yf_df(["2026-11-27 12:50", "2026-11-27 12:55", "2026-11-27 13:00", "2026-11-27 13:05"],
+                [(1.0, 2.0, 0.5, 1.5, 10), (1.5, 1.5, 1.5, 1.5, 0), (1.0, 2.0, 0.5, 1.5, 10), (1.5, 1.5, 1.5, 1.5, 0)])
+    monkeypatch.setattr("api.services.yfinance_pool.fetch_history", lambda sym, **kw: df)
+    got = {b["t"] for b in bars_fetch._fetch_intraday_yfinance("ABC", "5", 100)}
+    assert _et(2026, 11, 27, 12, 55) in got and _et(2026, 11, 27, 13, 5) not in got
+
+
+@pytest.mark.parametrize("sym", ["ETH-USD", "ES=F", "EURUSD=X"])
+def test_H1_a_symbol_on_another_session_keeps_its_flat_bars(monkeypatch, sym):
+    df = _yf_df(["2026-11-06 16:00", "2026-11-06 16:05"], [(1.0, 2.0, 0.5, 1.5, 10), (1.5, 1.5, 1.5, 1.5, 0)])
+    monkeypatch.setattr("api.services.yfinance_pool.fetch_history", lambda s, **kw: df)
+    got = {b["t"] for b in bars_fetch._fetch_intraday_yfinance(sym, "5", 100)}
+    assert _et(2026, 11, 6, 16, 5) in got
+
+
+def test_H1_an_equity_share_class_is_still_in_scope(monkeypatch):
+    df = _yf_df(["2026-11-06 16:00", "2026-11-06 16:05"], [(1.0, 2.0, 0.5, 1.5, 10), (1.5, 1.5, 1.5, 1.5, 0)])
+    monkeypatch.setattr("api.services.yfinance_pool.fetch_history", lambda s, **kw: df)
+    got = {b["t"] for b in bars_fetch._fetch_intraday_yfinance("BRK-B", "5", 100)}
+    assert _et(2026, 11, 6, 16, 5) not in got
+
+
 # ── 2. the write door ────────────────────────────────────────────────────────
 
 def test_put_bars_never_stores_an_off_grid_row(store):

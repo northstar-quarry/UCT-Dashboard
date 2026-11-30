@@ -54,3 +54,31 @@ def test_a_member_cannot_toggle(client):
     main_module.app.dependency_overrides[get_current_user] = lambda: {"id": "m1", "role": "member"}
     r = client.post("/api/auth/admin/maintenance", json={"enabled": True})
     assert r.status_code == 403 and main_module._MAINTENANCE_MODE is False
+
+
+# ── web in several processes (api/services/web_roles.py) ──
+# Mutation proof: set the flag BEFORE publishing -> test_..._is_not_switched_when_the_other_processes_cannot_be_told RED;
+# drop the publish call -> test_the_leaders_toggle_publishes_the_window_to_the_followers RED.
+
+def test_the_leaders_toggle_publishes_the_window_to_the_followers(client, monkeypatch, tmp_path):
+    import os
+    from api.services import web_roles
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(web_roles, "_role", "leader")
+    marker = os.path.join(str(tmp_path), ".web-maintenance")
+    assert client.post("/api/auth/admin/maintenance", json={"enabled": True}).status_code == 200
+    assert os.path.exists(marker) and main_module._MAINTENANCE_MODE is True
+    assert client.post("/api/auth/admin/maintenance", json={"enabled": False}).status_code == 200
+    assert not os.path.exists(marker) and main_module._MAINTENANCE_MODE is False
+
+
+def test_the_window_is_not_switched_when_the_other_processes_cannot_be_told(client, monkeypatch):
+    from api.services import web_roles
+
+    def _fail(enabled):
+        raise OSError("read-only volume")
+
+    monkeypatch.setattr(web_roles, "publish_maintenance", _fail)
+    r = client.post("/api/auth/admin/maintenance", json={"enabled": True})
+    assert r.status_code == 503 and "could not be told" in r.json()["detail"]
+    assert main_module._MAINTENANCE_MODE is False

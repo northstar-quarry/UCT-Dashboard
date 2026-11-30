@@ -81,6 +81,7 @@ import Sheet from '../../mobile/Sheet'
 import ChoiceMenu from '../ChoiceMenu'
 import UIcon from '../../ui/UIcon'
 import { RecheckBadge, RecheckNotice } from './RecheckNotice'
+import { UsesPanel } from './UsesNotice'
 import { PORTAL_POPUP_ATTR } from '../ColorPicker'
 import { MARKER_SHAPES, MARKER_POSITIONS } from '../engine/defSchema'
 import { lexPine } from '../engine/ast/pine'
@@ -130,6 +131,9 @@ import MemberPane from './memberPane/MemberPane'
 const InspectBarPanel = lazy(() => import('./inspect/InspectBarPanel'))
 // ⭐⭐ H6 — why did a formula condition fire on a bar: loaded on demand, like Inspect a bar
 const WhyFiredPanel = lazy(() => import('./inspect/WhyFiredPanel'))
+// ⭐ H11 / H14 — the refinement panel and the lesson, loaded when the draft's proofs are shown
+const ImprovementSuggestion = lazy(() => import('../proof/ImprovementSuggestion'))
+const TeachMe = lazy(() => import('../proof/TeachMePanel'))
 // ⭐⭐ H5 — the member's expected-signal marks: kept in the document (`meta.expectations`), re-checked on
 // every edit of the draft, and held up before Save when one fails (the member can still save on purpose)
 import ExpectationsPanel from './inspect/ExpectationsPanel'
@@ -153,6 +157,8 @@ import { logIndicatorTelemetry, newImportId } from '../../../lib/indicatorTeleme
 import EvidenceTab from './EvidenceTab'
 // ⭐⭐ G10 (pillar 5) — the draft's three proofs (verdict, point in time, repaint), the one renderer.
 import ProofBadges from '../proof/ProofBadges'
+import MemberDataPanel from './MemberDataPanel'
+import { LazySignalBacktest } from '../proof/signalBacktestDoor'
 import SharePanel from './SharePanel'
 import RunsOnLine from './RunsOnLine'
 import {
@@ -2418,6 +2424,14 @@ export default function BuilderSheet({
     }
     return { ok: true }
   }, [formTrees, allRows, patchPlot])
+  // ⭐ H11 — a suggested refinement, applied ONLY on the member's press, through the same door as typing the number
+  // into its field. The suggestion names a setting of the previewed definition; it must still be the field's setting
+  // at the value it was measured from, or nothing changes and the member is told to ask again.
+  const applySuggestion = useCallback((setting, value) => {
+    const now = formSettings.find((s) => s.id === setting.id && s.value === setting.value)
+    if (!now) return { ok: false, message: 'The formula changed after this was suggested. Open the suggestion again.' }
+    return setFormSetting(now, value)
+  }, [formSettings, setFormSetting])
   if (!open) return null
 
   const isEditor = view === 'editor'
@@ -2655,6 +2669,10 @@ export default function BuilderSheet({
               </section>
             )}
 
+            {/* ⭐ H1 / I1 (2026-11-29) — the member's own data series, read as sym('MY:NAME', close). Closed by
+                default; it asks the server for nothing until opened. */}
+            {!isEditor && <MemberDataPanel />}
+
             {!isEditor && rows.length === 0 && (
               <p className={styles.savedEmpty} data-testid="saved-empty">Indicators you save show up here.</p>
             )}
@@ -2744,6 +2762,13 @@ export default function BuilderSheet({
             ) : null
           })()}
 
+          {/* H4 — what the open definition is built on (pinned copies, the update offer when a source's maths
+              moved) and the door to build a new indicator on it (`UsesNotice.jsx`). */}
+          {editing && (() => {
+            const openRow = (Array.isArray(rows) ? rows : []).find((r) => r && r.def_id === editing.defId)
+            return openRow ? <UsesPanel key={openRow.def_id} row={openRow} /> : null
+          })()}
+
           {/* W5-T18 - the server's per-lane answer for the open definition (runtime rows
               only; an ast row carries no `server_lanes`, so nothing renders). */}
           {editing && (() => {
@@ -2802,6 +2827,19 @@ export default function BuilderSheet({
           )}
           {/* ⭐⭐ G10 — the draft's proofs, read off the very document the preview draws */}
           {previewDefinition ? <ProofBadges def={previewDefinition} /> : null}
+          {/* ⭐⭐ G7 — how the draft's signal did on this chart's history, against its base rate (closed until opened) */}
+          {result?.ok && previewDefinition && Array.isArray(bars) && bars.length > 0 ? (
+            <LazySignalBacktest def={previewDefinition} bars={bars} tf={tf} sym={sym} />
+          ) : null}
+          {/* ⭐ H11 — one refinement from the backtest, against the base rate, applied only on the member's press */}
+          {result?.ok && previewDefinition && Array.isArray(bars) && bars.length > 0 ? (
+            <Suspense fallback={null}>
+              <ImprovementSuggestion def={previewDefinition} bars={bars} tf={tf} sym={sym}
+                onApply={formSettings.length ? applySuggestion : null} />
+            </Suspense>
+          ) : null}
+          {/* ⭐ H14 — the draft explains itself, read from its own tree */}
+          {previewDefinition ? <Suspense fallback={null}><TeachMe def={previewDefinition} /></Suspense> : null}
           {/* ⭐⭐ H6 — WHY DID IT FIRE HERE: the draft's clauses on a bar of this chart. Closed until opened. */}
           {result?.ok && previewDefinition && Array.isArray(bars) && bars.length > 0 ? (
             <Suspense fallback={null}>

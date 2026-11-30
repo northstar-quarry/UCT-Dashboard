@@ -84,7 +84,7 @@ vi.mock('../../hooks/useChartLayouts', () => ({
   }),
 }))
 
-import ChartsWorkspace, { uctDefaultChartSettings } from './ChartsWorkspace'
+import ChartsWorkspace, { LAYOUTS_PENDING_MAX_MS, uctDefaultChartSettings } from './ChartsWorkspace'
 import { MAX_BOARD_WIDGETS } from './boardBound'
 import { UCT_DEFAULT_OFFERED } from './layoutDockPins'
 import { CHART_DEFAULTS, mergeChartSettings } from '../../components/chart/chartDefaults'
@@ -1348,6 +1348,71 @@ test('save dot: "Saving…" while the auto-save is pending, "Couldn’t save —
   await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve() })
   expect(mockLayouts.saveLayout).toHaveBeenCalledWith(expect.objectContaining({ name: 'Main Trading' }))
   expect(saveDot().getAttribute('data-state')).not.toBe('failed')
+})
+
+// (2026-11-29, the /charts toolbar jump: rig 46308953737 saw Add widget / Tools move +40 px as "Saving…" showed and -40 px
+// as it went) the save state's words sit IN the free space, out of the flow: never a header child of its own, after every
+// button of the left cluster, inside the seat the CSS takes out of the flow.
+test('save state: its words sit in the free space, out of the flow, so showing them never moves a button', () => {
+  tabsSetup({ widgets: [], cols: 24 })   // stored is empty, so the live board is dirty: "Saving…"
+  renderWS()
+  const header = document.querySelector('header')
+  const dot = saveDot()
+  expect(dot).toHaveAttribute('data-state', 'saving')
+  expect(dot.parentElement).not.toBe(header)
+  const seat = dot.parentElement
+  expect(seat.className).toMatch(/tbStateSeat/)
+  expect(seat.parentElement.parentElement).toBe(header)
+  expect(seat.parentElement.className).toMatch(/tbSpacer/)
+  const addBtn = header.querySelector('[data-guide="workspace.widgets"]')
+  expect(addBtn.compareDocumentPosition(dot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+// (2026-11-29, rig 46316744763) with nothing to say, no seat exists: an empty seat's box moved with the spacer's edge
+// (review of #3309, R2) a failed save is never clipped to nothing: its spacer gets a floor while failed
+test('save state: a failed save gives the free space a floor, so its retry always has a box', async () => {
+  tabsSetup({ widgets: [], cols: 24 })
+  mockLayouts.saveLayout = vi.fn(async () => { throw new Error('nope') })
+  renderWS()
+  act(() => { vi.advanceTimersByTime(400) })
+  await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve() })
+  expect(saveDot()).toHaveAttribute('data-state', 'failed')
+  const spacer = saveDot().closest('[class*="tbSpacer"]')
+  expect(spacer).toHaveAttribute('data-save-failed')
+  const css = require('node:fs').readFileSync(require('node:path').join(process.cwd(), 'src/pages/charts/ChartsWorkspace.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  expect(css).toMatch(/\.tbSpacer\[data-save-failed\]\s*\{[^}]*flex:\s*1 0 auto;[^}]*min-width:\s*13rem;/)
+  expect(css).toMatch(/\.tbSpacer\[data-save-failed\] \.tbStateSeat\s*\{[^}]*overflow:\s*visible;/)
+})
+
+test('save state: no words, no seat (nothing in the free space that could move)', () => {
+  tabsSetup()
+  renderWS()
+  expect(saveDot()).toBeNull()
+  expect(document.querySelector('header [class*="tbStateSeat"]')).toBeNull()
+})
+
+test('the layout tabs and the left cluster are hidden, not moved, until the layout list is known', () => {
+  tabsSetup()
+  mockLayouts.isLoading = true
+  const { unmount } = renderWS()
+  expect(document.querySelector('header')).toHaveAttribute('data-layouts-pending')
+  unmount()
+  mockLayouts.isLoading = false
+  renderWS()
+  expect(document.querySelector('header')).not.toHaveAttribute('data-layouts-pending')
+})
+
+// ⛔ (review of #3309) a HUNG layout list (never answers) cannot keep the toolbar hidden: the pending state is capped
+test('a layout list that never answers shows the tabs and the left cluster after LAYOUTS_PENDING_MAX_MS', () => {
+  tabsSetup()
+  mockLayouts.isLoading = true   // never resolves in this test
+  renderWS()
+  const header = document.querySelector('header')
+  expect(header).toHaveAttribute('data-layouts-pending')
+  act(() => { vi.advanceTimersByTime(LAYOUTS_PENDING_MAX_MS - 50) })
+  expect(header).toHaveAttribute('data-layouts-pending')
+  act(() => { vi.advanceTimersByTime(100) })
+  expect(header).not.toHaveAttribute('data-layouts-pending')
 })
 
 // ── TERM-001 — the board-size bound ─────────────────────────────────────────

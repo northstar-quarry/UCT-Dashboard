@@ -13,6 +13,8 @@ import { COLUMN_GROUPS, LIVE_COLUMNS, FACT_COLUMNS, SOON_COLUMNS, EXISTING_PLACE
 import styles from './ColumnPicker.module.css'
 
 const PRESETS_LS = 'uct.watchlist.colPresets'
+// G11 - the group the indicator columns fold under (last, after the library's own groups)
+const INDICATOR_GROUP = { key: 'indicators', label: 'Indicators' }
 const W = 268
 const H = 480
 // Words members use that a label does not spell.
@@ -50,8 +52,10 @@ function buildCatalog() {
 
 export default function ColumnPicker({
   anchorEl = null, point = null, visibleKeys = [], onToggle, onMove, onApply, onReset, onClose, sampleFor, themeVars = null,
+  extraColumns = null,
 }) {
-  const catalog = useMemo(buildCatalog, [])
+  // G11 - `extraColumns`: the member's indicators and UCT's, as columns (`[{key, label, group: 'indicators', desc}]`)
+  const catalog = useMemo(() => [...buildCatalog(), ...(Array.isArray(extraColumns) ? extraColumns : [])], [extraColumns])
   const byKey = useMemo(() => Object.fromEntries(catalog.map((c) => [c.key, c])), [catalog])
   const [tab, setTab] = useState('all')
   const [q, setQ] = useState('')
@@ -177,7 +181,7 @@ export default function ColumnPicker({
       ? <><div className={styles.gh}>{matches.length} {matches.length === 1 ? 'match' : 'matches'}</div>{matches.map(row)}</>
       : <div className={styles.empty}>No column matches “{q.trim()}”.<br />Try short, earnings, RS or extended.</div>
   } else {
-    body = COLUMN_GROUPS.map((g) => {
+    body = [...COLUMN_GROUPS, INDICATOR_GROUP].map((g) => {
       const list = catalog.filter((c) => c.group === g.key)
       if (!list.length) return null
       const used = list.filter((c) => shown.has(c.key)).length

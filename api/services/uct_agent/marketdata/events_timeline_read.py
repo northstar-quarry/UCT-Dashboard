@@ -31,7 +31,10 @@ on or before the read day `as_of` is null and a note says why. Every read is `hi
 MODEL-ISOLATED (ADR-005; when in doubt, isolate): the licensing register
 (docs/terminal-research/09-security-licensing-cost/licensing-register.md) has no row for this timeline; the earnings
 figures in it are the fundamentals vendor's, and row T-44 marks those numbers into a model as unknown ("No AI
-clause"). No row clears this timeline for a model provider. Shown to the member only; the capability is local-only.
+clause").
+⚰️ That was the class when this kind was written: T-44 is owner-authorized LA (2026-11-29); this kind stays isolated
+until its own per-source PR under ADR-005's amendment.
+No row clears this timeline for a model provider. Shown to the member only; the capability is local-only.
 """
 from __future__ import annotations
 

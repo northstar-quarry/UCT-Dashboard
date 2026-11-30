@@ -19,9 +19,10 @@ vi.mock('../lib/chartReadoutStore', () => ({
 }))
 
 const WL = { id: 'wl1', name: 'Momentum Plays', description: '', items: [{ id: 'i1', sym: 'AAPL', notes: '' }, { id: 'i2', sym: 'MSFT', notes: '' }, { id: 'i3', sym: 'NVDA', notes: '' }] }
+const lists = vi.hoisted(() => ({ value: null }))
 vi.mock('swr', () => ({
   default: (key) => {
-    if (key === '/api/watchlists') return { data: [WL], mutate: () => {} }
+    if (key === '/api/watchlists?include_prebuilt=0') return { data: lists.value, mutate: () => {} }
     if (key === '/api/watchlists/public') return { data: [], mutate: () => {} }
     return { data: [], mutate: () => {} }
   },
@@ -76,7 +77,7 @@ const rows = () => [...document.querySelectorAll('[data-watch-sym]')].map((e) =>
 const held = () => document.querySelectorAll('[data-row-hold]').length
 
 beforeEach(() => {
-  localStorage.clear(); live.prices = {}; live.loading = true
+  localStorage.clear(); live.prices = {}; live.loading = true; lists.value = [WL]
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) })))
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
@@ -119,4 +120,68 @@ test('quotes already in at mount: nothing is held', () => {
   render(<Watchlists pickList="user:wl1" pickName="Momentum Plays" />)
   expect(held()).toBe(0)
   expect(rows()).toEqual(['MSFT', 'NVDA', 'AAPL'])
+})
+
+// ⛔ (2026-11-29, rig 46319469152) the first quotes the page gets are often OTHER tickers' (the charts', ~0.5 s): the list
+// must stay held, and its snapshot untaken, until ITS OWN tickers have quotes; only then is it drawn, sorted, once
+test('quotes for other tickers only, the list’s own request still loading: still held; its quotes land: drawn sorted, once', () => {
+  vi.useFakeTimers()
+  const r = render(<Watchlists pickList="user:wl1" pickName="Momentum Plays" />)
+  live.prices = { SPY: { price: 500, change_pct: 0.5 }, AAPL: Q.AAPL }   // the charts' quotes (and one of ours), ours loading
+  r.rerender(<Watchlists pickList="user:wl1" pickName="Momentum Plays" />)
+  act(() => { vi.advanceTimersByTime(0) })
+  expect(held()).toBe(3)
+  live.prices = { SPY: { price: 500, change_pct: 0.5 }, ...Q }; live.loading = false
+  r.rerender(<Watchlists pickList="user:wl1" pickName="Momentum Plays" />)
+  act(() => { vi.advanceTimersByTime(0) })
+  expect(held()).toBe(0)
+  expect(rows()).toEqual(['MSFT', 'NVDA', 'AAPL'])
+})
+
+// (review of #3328, F1) a ticker that is never quoted does not hold the list: once its request has answered, the rows show
+test('one ticker never quoted: the request answers, and the rows show at once', () => {
+  vi.useFakeTimers()
+  const r = render(<Watchlists pickList="user:wl1" pickName="Momentum Plays" />)
+  expect(held()).toBe(3)
+  live.prices = { MSFT: Q.MSFT, NVDA: Q.NVDA }; live.loading = false   // AAPL: no quote, ever
+  r.rerender(<Watchlists pickList="user:wl1" pickName="Momentum Plays" />)
+  act(() => { vi.advanceTimersByTime(0) })
+  expect(held()).toBe(0)
+  expect(rows().slice(0, 2)).toEqual(['MSFT', 'NVDA'])
+})
+
+// (review of #3328, F2) a cold open renders before the lists land: that first render is not a release
+test('mounted with the lists loading (none yet), the list arrives with a live sort and quotes loading: held', () => {
+  vi.useFakeTimers()
+  lists.value = undefined
+  live.loading = false            // no tickers yet: the price hook has nothing to load (the first render's real state)
+  const r = render(<Watchlists pickList="user:wl1" pickName="Momentum Plays" />)
+  lists.value = [WL]
+  live.loading = true             // the list's tickers join: their quotes are loading
+  r.rerender(<Watchlists pickList="user:wl1" pickName="Momentum Plays" />)
+  act(() => { vi.advanceTimersByTime(0) })
+  expect(held()).toBe(3)
+})
+
+test('a list already shown is never hidden again by the hold (no flicker)', () => {
+  live.loading = false   // the feed answered with nothing: the stored order shows
+  const r = render(<Watchlists pickList="user:wl1" pickName="Momentum Plays" />)
+  expect(held()).toBe(0)
+  live.prices = { AAPL: Q.AAPL }   // a partial answer later: the rows stay on screen
+  r.rerender(<Watchlists pickList="user:wl1" pickName="Momentum Plays" />)
+  expect(held()).toBe(0)
+})
+
+// (review of #3329, LOW) the list's request answering WITHOUT changing the prices still ends the wait (not the 2 s cap)
+// ...and the charts' quotes already in the store when the list mounts are not its keys (no snapshot on them at mount)
+test('the request answers with no new price (prices unchanged): the snapshot is taken at once', () => {
+  vi.useFakeTimers()
+  live.prices = { MSFT: Q.MSFT, NVDA: Q.NVDA }   // already there before the list's own request answers
+  const r = render(<Watchlists pickList="user:wl1" pickName="Momentum Plays" />)
+  expect(held()).toBe(3)
+  live.loading = false                            // it answers: AAPL never quoted, nothing else changed
+  r.rerender(<Watchlists pickList="user:wl1" pickName="Momentum Plays" />)
+  act(() => { vi.advanceTimersByTime(0) })
+  expect(held()).toBe(0)
+  expect(rows().slice(0, 2)).toEqual(['MSFT', 'NVDA'])
 })

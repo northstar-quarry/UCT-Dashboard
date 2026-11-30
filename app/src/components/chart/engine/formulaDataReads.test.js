@@ -28,6 +28,16 @@ const FIN_WORDS = {
   UCT_MARKET_TIDE_NET: "market tide's net options premium (calls less puts)",
   UCT_MARKET_TIDE_CALLS: "market tide's net call premium", UCT_MARKET_TIDE_PUTS: "market tide's net put premium",
   UCT_DAYS_TO_COVER: 'days to cover', UCT_SHORT_VOLUME_RATIO: 'short volume ratio (percent of the day\'s volume)',
+  // ⭐⭐ E106 Units 5-7 (2026-11-29)
+  UCT_RS_RATING: 'UCT RS Rating', UCT_UCT20_MEMBER: 'UCT 20 membership (1 on the list, 0 off it)',
+  UCT_EXPOSURE: 'UCT Exposure Rating (regime score)',
+  UCT_EPS_ESTIMATE_NEXT_Q: 'consensus EPS estimate for the next fiscal quarter',
+  UCT_EPS_REVISION_30D: 'EPS estimate revision over 30 days (percent)',
+  UCT_INSIDER_NET: 'net insider buying (dollars filed, purchases less sales)',
+  UCT_NEWS_COUNT: 'company news count (items that session)',
+  UCT_GEX_CALL_WALL: 'GEX call wall', UCT_GEX_PUT_WALL: 'GEX put wall', UCT_GEX_ZERO_GAMMA: 'GEX zero gamma level',
+  UCT_DARK_POOL_LEVEL: 'dark-pool zone price', UCT_DARK_POOL_ZONE_LOW: 'dark-pool zone low',
+  UCT_DARK_POOL_ZONE_HIGH: 'dark-pool zone high', UCT_MAX_PAIN: 'max pain strike',
 }
 const PERIOD_WORDS = { FQ: 'quarterly', TTM: 'trailing twelve months', D: 'daily' }
 const EVENT_WORDS = {
@@ -48,8 +58,9 @@ export function deriveFormulaDataReads() {
       if (!read || read.refused) continue
       reads.push({ ticker, family: 'financial', field: id, period, venue: '@event',
         // ⭐ Unit 3: a field from another UCT store carries its own disclosure (the options log)
-        words: `the latest ${PERIOD_WORDS[period] || period} ${FIN_WORDS[id] || id} (${spec.disclosure || fin.disclosure.replace(/ not TradingView's\.$/, '').replace(/,$/, '')})`,
-        charts: [...FINANCIAL_TIMEFRAMES] })
+        // ⭐⭐ Unit 7: a CURRENT level says so in its words and carries `current` (both gates refuse its past values)
+        words: `${spec.current ? 'the current' : `the latest ${PERIOD_WORDS[period] || period}`} ${FIN_WORDS[id] || id} (${spec.disclosure || fin.disclosure.replace(/ not TradingView's\.$/, '').replace(/,$/, '')})`,
+        charts: [...FINANCIAL_TIMEFRAMES], ...(spec.current ? { current: true } : {}) })
       // ⭐⭐ E106 (2026-11-29) — the lag form (`lagFinancialField`): the previous quarter, and the same quarter a year
       // earlier, for a quarterly or trailing figure of a filing (never a daily store's field)
       if (letter !== 'Q' && letter !== 'T') continue
