@@ -554,7 +554,24 @@ try {
       return STAMP_BASIS.some((f) => f.sym === sym && f.tf === u.searchParams.get('tf'))
     } catch { return false }
   }
-  const barsAtResponse = (params) => STAMP_BASIS.length > 0 && params.responseStatusCode !== undefined && (() => { try { return new URL(params.request.url).pathname.startsWith('/api/bars/') } catch { return false } })()
+  // --bump-history=SYM:TF,... (2026-11-30, the lead: what the server did to XPO:60 / ALX:1 / STLD:15 at the loss times) the
+  // FIRST bars answer a page gets for that series passes as it is (its rows are held); EVERY later one reaches the page with
+  // history_rev = that first answer's + 1 and history_changed_from = 2021-02-02 (a deep change), full and delta alike: the
+  // held page meets a risen history whose change reaches far below its window. Recorded in out.bumpHistory.
+  const BUMP_HISTORY = String(arg('bump-history', '')).split(',').filter(Boolean).map((x) => { const [sym, tf] = x.split(':'); return { sym: String(sym || '').toUpperCase(), tf: String(tf || '') } })
+  if (BUMP_HISTORY.length && STAMP_BASIS.length) throw new Error('--bump-history and --stamp-basis cannot be combined')
+  const bumpKey = (url) => {
+    if (!BUMP_HISTORY.length) return null
+    try {
+      const u = new URL(url)
+      if (!u.pathname.startsWith('/api/bars/')) return null
+      const sym = decodeURIComponent(u.pathname.slice('/api/bars/'.length)).toUpperCase()
+      const tf = u.searchParams.get('tf')
+      return BUMP_HISTORY.some((f) => f.sym === sym && f.tf === tf) ? `${sym}:${tf}` : null
+    } catch { return null }
+  }
+  const BUMP_FROM = 1612224000   // 2021-02-02T00:00:00Z
+  const barsAtResponse = (params) => (STAMP_BASIS.length > 0 || BUMP_HISTORY.length > 0) && params.responseStatusCode !== undefined && (() => { try { return new URL(params.request.url).pathname.startsWith('/api/bars/') } catch { return false } })()
   if (STAMP_BASIS.length) {
     out.stampBasis = []
     c.on(async (m) => {
@@ -568,6 +585,36 @@ try {
           const was = j.adj_basis ?? null
           j.adj_basis = 'rig-stamp-1'
           if (out.stampBasis.length < 200) out.stampBasis.push({ path: new URL(request.url).pathname, tf: new URL(request.url).searchParams.get('tf'), rows: j.bars.length, was, at: Date.now() })
+          const headers = (responseHeaders || []).filter((h) => !/^(content-length|content-encoding)$/i.test(h.name))
+          await c.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: headers, body: Buffer.from(JSON.stringify(j), 'utf8').toString('base64') })
+          return
+        }
+      } catch { /* an unreadable answer goes on as it is */ }
+      c.send('Fetch.continueResponse', { requestId }).catch(() => {})
+    })
+  }
+  if (BUMP_HISTORY.length) {
+    out.bumpHistory = []
+    const firstRev = new Map()   // series -> the history_rev of the first answer this page got
+    c.on(async (m) => {
+      if (m.method !== 'Fetch.requestPaused' || !barsAtResponse(m.params)) return
+      const { requestId, request, responseStatusCode, responseHeaders } = m.params
+      const key = bumpKey(request.url)
+      if (!key || responseStatusCode !== 200) { c.send('Fetch.continueResponse', { requestId }).catch(() => {}); return }
+      try {
+        const b = await c.send('Fetch.getResponseBody', { requestId })
+        const j = JSON.parse(b.base64Encoded ? Buffer.from(b.body, 'base64').toString('utf8') : b.body)
+        if (j && typeof j === 'object' && j.history_rev != null) {
+          if (!firstRev.has(key)) {
+            firstRev.set(key, Number(j.history_rev))
+            if (out.bumpHistory.length < 300) out.bumpHistory.push({ key, first: true, rev: j.history_rev, delta: !!j.delta, rows: Array.isArray(j.bars) ? j.bars.length : null, at: Date.now() })
+            c.send('Fetch.continueResponse', { requestId }).catch(() => {})
+            return
+          }
+          const was = { rev: j.history_rev, from: j.history_changed_from ?? null }
+          j.history_rev = firstRev.get(key) + 1
+          j.history_changed_from = BUMP_FROM
+          if (out.bumpHistory.length < 300) out.bumpHistory.push({ key, was, rev: j.history_rev, from: BUMP_FROM, delta: !!j.delta, rows: Array.isArray(j.bars) ? j.bars.length : null, oldest: Array.isArray(j.bars) && j.bars.length ? (j.bars[0].t ?? j.bars[0].time ?? null) : null, at: Date.now() })
           const headers = (responseHeaders || []).filter((h) => !/^(content-length|content-encoding)$/i.test(h.name))
           await c.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: headers, body: Buffer.from(JSON.stringify(j), 'utf8').toString('base64') })
           return
@@ -643,7 +690,7 @@ try {
     distOwns = ({ request, resourceType }) => {
       try { const u = new URL(request.url); return u.origin === origin && (u.pathname.startsWith('/assets/') || (resourceType === 'Document' && !u.pathname.startsWith('/api/'))) } catch { return false }
     }
-    await c.send('Fetch.enable', { patterns: [...distPatterns, ...(DELAY_BARS > 0 || FORCE_FULL.length ? [{ urlPattern: '*/api/bars/*' }] : []), ...(STAMP_BASIS.length ? [{ urlPattern: '*/api/bars/*', requestStage: 'Response' }] : []), ...(replay ? replay.patterns : [])] })
+    await c.send('Fetch.enable', { patterns: [...distPatterns, ...(DELAY_BARS > 0 || FORCE_FULL.length ? [{ urlPattern: '*/api/bars/*' }] : []), ...(STAMP_BASIS.length || BUMP_HISTORY.length ? [{ urlPattern: '*/api/bars/*', requestStage: 'Response' }] : []), ...(replay ? replay.patterns : [])] })
     const answer = (requestId, type, b64, cacheControl) => c.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: type }, { name: 'Cache-Control', value: cacheControl }, { name: 'Access-Control-Allow-Origin', value: '*' }], body: b64 }).catch(() => {})
     c.on((m) => {
       if (m.method !== 'Fetch.requestPaused') return
@@ -892,7 +939,7 @@ try {
       { urlPattern: `${origin}/api/auth/preferences*`, requestStage: 'Response' },
       { urlPattern: `${origin}/api/workspace/doc*`, requestStage: 'Request' },
       ...(FORCE_FULL.length ? [{ urlPattern: `${origin}/api/bars/*`, requestStage: 'Request' }] : []),   // (--force-full) the forced bars requests
-      ...(STAMP_BASIS.length ? [{ urlPattern: `${origin}/api/bars/*`, requestStage: 'Response' }] : []),   // (--stamp-basis) the bars answers
+      ...(STAMP_BASIS.length || BUMP_HISTORY.length ? [{ urlPattern: `${origin}/api/bars/*`, requestStage: 'Response' }] : []),   // (--stamp-basis / --bump-history) the bars answers
     ] })
     c.on(async (m) => {
       if (m.method !== 'Fetch.requestPaused') return
