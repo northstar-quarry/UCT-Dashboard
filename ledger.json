@@ -27584,6 +27584,76 @@
     "SSII",
     "RBCAA"
    ]
+  },
+  {
+   "id": "cloud/46540180060-1/ACT-pageswitch-away",
+   "at": "2026-11-30T23:56:47+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FCF",
+    "NPB",
+    "PLUG",
+    "FNV",
+    "ABTC",
+    "MIRM",
+    "RZLT",
+    "IAG",
+    "PAYP",
+    "CCOI",
+    "LZ",
+    "UNM",
+    "CVSA"
+   ],
+   "reused": [
+    "FCF",
+    "NPB",
+    "PLUG",
+    "FNV",
+    "ABTC",
+    "MIRM",
+    "RZLT",
+    "IAG",
+    "PAYP",
+    "CCOI",
+    "LZ",
+    "UNM",
+    "CVSA"
+   ]
+  },
+  {
+   "id": "cloud/46540180060-1/ACT-pageswitch-away-1m",
+   "at": "2026-11-30T23:56:47+00:00",
+   "source": "cloud",
+   "tickers": [
+    "QCOM",
+    "AMPX",
+    "SBSI",
+    "COCO",
+    "DFTX",
+    "DTIL",
+    "NTRA",
+    "LWLG",
+    "IMMX",
+    "KRAQ",
+    "FWDI",
+    "BCRX",
+    "AEP"
+   ],
+   "reused": [
+    "QCOM",
+    "AMPX",
+    "SBSI",
+    "COCO",
+    "DFTX",
+    "DTIL",
+    "NTRA",
+    "LWLG",
+    "IMMX",
+    "KRAQ",
+    "FWDI",
+    "BCRX",
+    "AEP"
+   ]
   }
  ]
 }
