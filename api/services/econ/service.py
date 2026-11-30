@@ -114,6 +114,8 @@ class EconService:
         self.booted = False
         self._last_cal = self._last_state = self._last_status = None
         self._last_backup: Optional[int] = None
+        self._last_fred: Optional[int] = None
+        self.last_fred: dict = {}
         self.last_backup: Optional[dict] = None
         self.calendar_summary: dict = {}
         self.recent_jobs: deque = deque(maxlen=50)
@@ -236,11 +238,24 @@ class EconService:
                          f" error={secrets.redact(err)[:300]}" if err else "")
         if results or self._last_state is None or now - self._last_state >= STATE_EVERY_S:
             self._refresh_states(now)
+        self._maybe_fred(now)
         self._maybe_backup(now)
         if results or self._last_status is None or now - self._last_status >= STATUS_EVERY_S:
             self._build_status(now)
             self._publish_meta(now)
         return results
+
+    def _maybe_fred(self, now: int) -> None:
+        """⭐ (2026-11-30) FRED / ALFRED by series id (`econ/fred.py`), at most every `fred.EVERY_S`. Dormant, saying so
+        by name, while no key or no owner ruling (its own refusal); never stops the loop."""
+        from . import fred
+        if self._last_fred is not None and now - self._last_fred < fred.EVERY_S:
+            return
+        self._last_fred = now
+        self.last_fred = fred.safe_run(self.store, self.http, now, publish=self.publish)
+        if self.last_fred.get("refreshed") or self.last_fred.get("failed"):
+            log.info("econ.service: fred %s refreshed=%d failed=%d", self.last_fred.get("status"),
+                     len(self.last_fred.get("refreshed") or []), len(self.last_fred.get("failed") or {}))
 
     def _maybe_backup(self, now: int) -> None:
         """Daily verified online backup of econ.db (backup.py). Armed by ECON_BACKUP=1; never
@@ -294,6 +309,9 @@ class EconService:
                             recent_jobs=list(self.recent_jobs), calendar_summary=self.calendar_summary)
         lb = self.last_backup or {}
         snap["backup"] = {k: lb.get(k) for k in ("ok", "day", "bytes", "uploaded")} if lb else None
+        lf = self.last_fred or {}
+        snap["fred"] = {"status": lf.get("status"), "why": lf.get("why"),
+                        "refreshed": len(lf.get("refreshed") or []), "failed": len(lf.get("failed") or {})} if lf else None
         with self._snapshot_lock:
             self._snapshot = snap
         self._last_status = now

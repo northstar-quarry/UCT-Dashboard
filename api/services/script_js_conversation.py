@@ -116,6 +116,9 @@ def _request_text(message: str, chart: Any) -> str:
     # ⭐⭐ (2026-11-30) and the market-wide economic series, every turn (derived: `definition_conversation.macro_data_reads`)
     seen = {r["ticker"] for r in reads}
     reads = list(reads) + [r for r in notes.get("data_reads_macro") or [] if r["ticker"] not in seen]
+    # ⭐⭐ (2026-11-30) and the FRED series by id (derived: `definition_conversation.fred_data_reads`)
+    seen = {r["ticker"] for r in reads}
+    reads += [r for r in notes.get("data_reads_fred") or [] if r["ticker"] not in seen]
     data = (" UCT data reads on this chart (id: meaning): " + "; ".join(f"{r['ticker']}: {r['means']}" for r in reads) + "."
             if reads else (f" {where}." if where else " No UCT data reads are served on this chart."))
     # ⭐⭐ (2026-11-30) the member's own journal series are a FORMULA's read only (derived from their catalog)
