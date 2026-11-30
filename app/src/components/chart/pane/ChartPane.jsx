@@ -150,6 +150,12 @@ export function ladderClipSig(width, level, sym, label, rowSig, tfSig) { return 
 /** The label part of the ladder's content key (review of #3350, A2): the label where the mode shows a name and its room
  *  is not reserved (a rename re-fits); nothing where the room is reserved (fixed width) or the mode shows the ticker. */
 export function ladderLabelKeyOf(titleMode, reserved, label) { return (titleMode !== 'ticker' && !reserved) ? label : '' }
+/** (review of #3350, B1) the name room is reserved only where the label SHOWS the name: at the ticker-only levels (2+)
+ *  and under the title collapse there is no name, and a room there would cost the width the ticker step saves. */
+export function reserveNameFor(reserved, rowTicker, titleCollapsed, titleMode) {
+  if (!reserved || rowTicker || titleCollapsed) return false
+  return titleMode === 'both' ? 'both' : 'whole'
+}
 /** Tests only. */
 export function __ladderFitsForTests() { return { remember: rememberLadderFit, at: ladderFitAt, futile: rememberFutileRefit, futileAt: futileRefitAt, clear: () => { _ladderFits.clear(); _ladderClips.clear(); _futileRefits.clear() } } }
 /** ⚡ (2026-11-27, chart 2's paced mount) The one-row ladder's clip ANSWER per chart and row signature. `isClipped`
@@ -1585,7 +1591,7 @@ function ChartPane({
           searchRef={searchRef}
           sym={sym}
           displayLabel={effHeaderLabel}
-          reserveName={nameReserved ? (hdr.titleMode === 'both' ? 'both' : 'whole') : false}
+          reserveName={reserveNameFor(nameReserved, rowTicker, titleForceCollapse, hdr.titleMode)}
           labelColor={hdrColors.title || null}
           defaultLabelColor={_hdrInk.title}
           logoSym={(_themeViewLabel || synthDailyOnly || exhibit) ? null : sym}

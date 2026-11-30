@@ -128,7 +128,8 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     // (review of #3350) levels <= 2 swap the full label for the ticker and are not monotone: there the row climbs from the
     // full row one step at a time and settles at the lowest level that fits (as a cold start does), never a descent
     if (l > 2 && l !== levelRef.current) startFrom()
-    else if (l > 0 && l <= 2 && levelRef.current !== l) { descentRef.current = null; pendingStartRef.current = null; setLevel(() => 0) }
+    // (review of #3350) also when the row is already at that level: a 2 that could be 1 tightens on the switch
+    else if (l > 0 && l <= 2) { descentRef.current = null; pendingStartRef.current = null; setLevel(() => 0) }
   }, [on, deferKey])   // eslint-disable-line react-hooks/exhaustive-deps
   // new content: re-fit only once it has rested (a scan never pays it), walking down from the level it has
   useEffect(() => {

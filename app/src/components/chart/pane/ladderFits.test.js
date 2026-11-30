@@ -2,7 +2,7 @@
 // layers of one chart sit at 465 and 466 px and used to miss each other's entry, so a ladder started over from the full
 // row), and kept per (chart, symbol, title mode) as well as per chart (a layer re-targeted to a symbol lands where it fitted).
 import { describe, it, expect, beforeEach } from 'vitest'
-import { __ladderFitsForTests, ladderClipSig, ladderLabelKeyOf, ladderWidthBucket } from './ChartPane'
+import { __ladderFitsForTests, ladderClipSig, ladderLabelKeyOf, ladderWidthBucket, reserveNameFor } from './ChartPane'
 
 const F = __ladderFitsForTests()
 beforeEach(() => F.clear())
@@ -38,5 +38,12 @@ describe('the ladder fit memory', () => {
     expect(ladderLabelKeyOf('both', false, 'DXC (DXC Technology)')).toBe('DXC (DXC Technology)')
     expect(ladderLabelKeyOf('company', true, 'DXC Technology')).toBe('')
     expect(ladderLabelKeyOf('ticker', false, 'DXC')).toBe('')
+  })  // (review of #3350, B1) no name room where no name is shown: the ticker levels and the title collapse
+  it('the name room only where the label shows the name', () => {
+    expect(reserveNameFor(true, false, false, 'both')).toBe('both')
+    expect(reserveNameFor(true, false, false, 'company')).toBe('whole')
+    expect(reserveNameFor(true, true, false, 'both')).toBe(false)       // level >= 2: the ticker alone
+    expect(reserveNameFor(true, false, true, 'company')).toBe(false)    // collapsed title
+    expect(reserveNameFor(false, false, false, 'both')).toBe(false)     // the name was known
   })
 })
