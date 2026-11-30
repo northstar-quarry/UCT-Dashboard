@@ -16,7 +16,8 @@ that connection reaches them, and an account deletion left every row behind:
     reminder log and the feedback they wrote (`api/services/study_store.py`);
   * `member_series.db` -- the member's own data series (PR #3363): each series with its web connector
     and failure log (`member_series`) and every value UCT recorded for it (`member_series_points`)
-    (`api/services/member_series.py`, joined 2026-11-29; not backed up, so no replay either).
+    (`api/services/member_series.py`, joined 2026-11-29; not backed up, so no replay either), and the
+    member's own vendor API keys, encrypted (`member_series_keys`, I4, 2026-11-30).
 Naming any of these in `account_purge._DIRECT_USER_TABLES` would have matched nothing on auth.db
 and read as covered -- the trap `user_definitions_erasure.py` and `alert_erasure.py` closed.
 
@@ -112,9 +113,11 @@ STUDY_TABLES = (
 #: member_series.db -- the member's own data series (H1 / H2 / I1 / I3, `api/services/member_series.py`):
 #: every value UCT recorded for each series first, then the series rows themselves, which also hold the
 #: series' web connector (its link and fields) and its failure log (the last failed fetch's day and reason).
+#: I4 (2026-11-30): and the member's own vendor API keys (`member_series_keys`, encrypted), erased with the rest.
 MEMBER_SERIES_TABLES = (
     "member_series_points",
     "member_series",
+    "member_series_keys",
 )
 
 #: study.db -- (table, column holding a reviewer's id) on the shared bank: the row stays, the id is

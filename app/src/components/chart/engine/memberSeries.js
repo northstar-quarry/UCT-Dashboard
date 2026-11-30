@@ -9,15 +9,43 @@
 //
 // This module owns only the words and the member's catalog (the list `GET /api/member-series` answers), which the
 // proof badge reads to state where each series' history begins by name. It decides no placement: the server does.
-import { MEMBER_SERIES_TICKER } from './ast/parse.js'
+import { MEMBER_SERIES_TICKER, OWN_DATA_READ_TICKER } from './ast/parse.js'
 
-export { MEMBER_SERIES_TICKER }
+export { MEMBER_SERIES_TICKER, OWN_DATA_READ_TICKER }
 export const MEMBER_SERIES_FAMILY = 'member-series'
 export const MEMBER_SERIES_PATH = '/api/member-series'
 
 /** Is `ticker` a member data series (`MY:<NAME>`)? */
 export function isMemberSeriesTicker(ticker) {
   return typeof ticker === 'string' && MEMBER_SERIES_TICKER.test(ticker.trim().toUpperCase())
+}
+
+// ─── ⭐ G14 (2026-11-30) — THE MEMBER'S OWN JOURNAL, POSITIONS AND ALERTS ──────────────────────────────────────────
+//
+// `MY:OWN_*` (`api/services/member_own_data.py`). These four are read ON THE CHART'S OWN SYMBOL: an AAPL entry is never
+// drawn on another symbol's chart, so the chart asks `/api/bars/MY:OWN_ENTRIES@AAPL` and files the answer under the
+// formula's own ticker (`useSecondarySources.js::chartBarsWindows`). Mirrors the server's `CHART_SCOPED`
+// (`tests/test_member_own_data.py` reads this line and pins them equal).
+export const OWN_DATA_CHART_SCOPED = Object.freeze(['MY:OWN_ENTRIES', 'MY:OWN_EXITS', 'MY:OWN_SHARES', 'MY:OWN_ALERTS'])
+
+/** Is `ticker` an own-data read a formula may name (`parse.js::OWN_DATA_READ_TICKER`)? */
+export function isOwnDataReadTicker(ticker) {
+  return typeof ticker === 'string' && OWN_DATA_READ_TICKER.test(ticker)
+}
+
+/** Is `ticker` one of the member's own-data series read on the chart's symbol? */
+export function isChartScopedOwnData(ticker) {
+  return typeof ticker === 'string' && OWN_DATA_CHART_SCOPED.includes(ticker.trim().toUpperCase())
+}
+
+/** The symbol the chart fetches for `ticker` on a chart of `chartSymbol`: `MY:OWN_ENTRIES@AAPL` for a chart-scoped
+ *  own-data series, the ticker itself for anything else, and null when a chart-scoped one has no chart symbol (it is
+ *  then never asked for, and the binder names it as not in hand). */
+export function ownDataFetchSymbol(ticker, chartSymbol) {
+  const t = String(ticker || '').trim().toUpperCase()
+  if (!isChartScopedOwnData(t)) return t
+  const s = String(chartSymbol || '').trim().toUpperCase()
+  return /^[A-Z][A-Z0-9.-]{0,9}$/.test(s) ? `${t}@${s}` : null
 }
 
 /** The sentence naming where a series' history begins, by name (the server's own words, mirrored). */

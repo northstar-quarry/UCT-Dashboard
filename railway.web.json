@@ -20,6 +20,7 @@
       "app/public/massive-card-logo.png",
       "app/scripts/build-cot-facts.mjs",
       "app/scripts/build-flow-facts.mjs",
+      "app/src/components/chart/builder/authoring/builtInNames.json",
       "app/src/components/chart/builder/authoring/checkedLibrary.json",
       "app/src/components/chart/builder/authoring/colourWords.json",
       "app/src/components/chart/builder/authoring/crossContext.json",

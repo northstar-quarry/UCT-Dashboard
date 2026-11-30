@@ -97,6 +97,18 @@
     "maths": "sha256:5c18e6759ca6c4a96d73400d02c8acab24ca66056532c3492e1932d3be002004",
     "since": "2026-11-16",
     "why": "as first built and value-checked"
+   },
+   {
+    "version": 2,
+    "maths": "sha256:7a2d4ed9c681b6c206262e74397eec886bc4d6eb3da1aaa408c2038a44875549",
+    "since": "2026-11-30",
+    "why": "one house ADR %: the Screener's (chart twin adr_pct, the mean of (high - low) / close over 21 bars), where version 1 averaged high / low - 1 over 20; today's range is read the same way, against that ADR"
+   },
+   {
+    "version": 3,
+    "maths": "sha256:00b5b9ebff394b6151c4bfaaa36eb6375ecd0f2dbaf24d049fe2f75da0afacb3",
+    "since": "2026-11-30",
+    "why": "owner ruling 2026-11-30, classic ADR everywhere: UCT's one ADR % is 100 * (sma(high / low, 20) - 1) (chart twin adr_pct, and the Screener moved to it); today's range is high / low - 1 against that ADR; the ask is the owner-approved wording again"
    }
   ],
   "previous_week_high_low": [

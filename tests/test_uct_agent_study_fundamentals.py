@@ -515,7 +515,7 @@ def test_d2_user_b_cannot_read_user_a_handle(world):
     assert STORE.get(8, ref) is None and STORE.describe(8, ref) is None
 
 
-def test_d3_an_unsourced_column_keeps_a_handle_at_none_and_a_ranking_by_a_result_field_taints(world, monkeypatch):
+def test_d3_lineage_every_handle_follows_the_sources_that_shaped_it_and_a_ranking_taints(world, monkeypatch):
     plan = eight_quarters(["revenue"], symbols=(SYM,), last=4, basis="qoq")
     plan["nodes"] += [{"id": "n3", "op": "rank", "in": {"t": "$n2"}, "args": {"by": "revenue.qoq", "dir": "desc"}},
                       {"id": "n4", "op": "top", "in": {"t": "$n3"}, "args": {"n": 2}}]
@@ -524,15 +524,30 @@ def test_d3_an_unsourced_column_keeps_a_handle_at_none_and_a_ranking_by_a_result
     # the fundamentals source is cleared for the model (values), but the period columns and the rank (unsourced) keep
     # every table that HOLDS them at none: default-deny over every column it carries
     assert policy.level_of(F.STATEMENTS_SOURCE) == "values"
-    assert [n["handle"]["level"] for n in res["nodes"]] == ["none", "none", "none", "values"]
-    # n4 (top 2 by revenue growth) is a ticker list: only `symbol`, chosen by an authorized field alone (revenue.qoq is
-    # the fundamentals source's own), so its level is the source's: values. ⚠ AUDIT finding for the forwarding step:
-    # a table that DROPS the unsourced columns that shaped it is no longer tainted by them (Table.sources carries
-    # vendor sources only).
-    assert res["tables"]["n4"].keys() == ["symbol"] and F.STATEMENTS_SOURCE in res["tables"]["n4"].sources
+    # LINEAGE (AUDIT-1 ruling 2026-11-29): the period columns carry the served records' source, the rank column carries
+    # its key's (revenue.qoq: the fundamentals source's own), and a first-N adds the source of the order it READ. Every
+    # table here is shaped by the authorized fundamentals source alone, so every handle is `values`.
+    from api.services.uct_agent.study.ops import IDENTITY_KEYS, UNKNOWN_LINEAGE
+    assert [n["handle"]["level"] for n in res["nodes"]] == ["values"] * 4
+    for nid in ("n1", "n2", "n3", "n4"):                                    # no column of unknown lineage anywhere
+        t = res["tables"][nid]
+        assert all(c.get("source") for c in t.columns if c["key"] not in IDENTITY_KEYS), (nid, t.columns)
+        assert UNKNOWN_LINEAGE not in t.sources and t.sources == {F.STATEMENTS_SOURCE}, (nid, t.sources)
+    # ⚠ the original finding: n4 (top 2 by revenue growth) holds only `symbol`. It stays `values` ONLY because its rank
+    # input, revenue.qoq, is authorized: the rank column and the order a first-N takes bring their inputs' sources, so
+    # switching that source off makes n4 `none` though n4 holds no fundamentals column at all
+    assert res["tables"]["n4"].keys() == ["symbol"]
+    assert res["tables"]["n3"].column("rank")["source"] == F.STATEMENTS_SOURCE
     monkeypatch.setitem(policy.AI_USE, F.STATEMENTS_SOURCE, "none")
-    assert X.model_level(res["tables"]["n4"]) == "none"             # with the source switched off, nothing is above none
+    assert X.model_level(res["tables"]["n4"]) == "none"
+    assert [X.model_level(res["tables"][nid]) for nid in ("n1", "n2", "n3")] == ["none"] * 3
+    # the SEC source is authorized too (public domain): its study is `values`, still with no row value in a handle
     _n, res = _run(eight_quarters(["sec.revenue_q"]), "t-taint2")
+    assert X.model_level(res["tables"]["n2"]) == "values"
+    for n in res["nodes"]:
+        d = STORE.describe(7, n["handle"]["ref"], for_model=True)
+        assert set(d) == {"type", "columns", "rowCount"} and d["type"] == "table"
+    monkeypatch.setitem(policy.AI_USE, F.SEC_SOURCE, "none")
     assert X.model_level(res["tables"]["n2"]) == "none"
     for n in res["nodes"]:
         assert STORE.describe(7, n["handle"]["ref"], for_model=True) == {"type": "table"}

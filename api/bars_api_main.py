@@ -269,7 +269,8 @@ async def _lifespan(app: FastAPI):
         with bars_cpu_pin.background_spawning():
             bars_api_roles.start_follower_services(_promoted_background_work)
             from api.services import bars_boot_warm
-            bars_boot_warm.start(None)     # the page cache is shared: a follower's own pass is short (background)
+            # Step 1 only (its own memory cache): the page-cache pre-read is the leader's, and the page cache is shared.
+            bars_boot_warm.start(None, pre_read=False)
         _log.info("[bars-api] serving tier UP (follower) - /api/bars + /api/bars-history")
         yield
         return
@@ -705,6 +706,37 @@ def _build_app() -> FastAPI:
         return split_heal_driver.start([s.strip().upper() for s in symbols.split(",") if s.strip()],
                                        [d.strip() for d in digests.split(",") if d.strip()])
 
+    # The STORED W/M BACKLOG finalizer (api/services/wm_finalize.py): GET = the last plan + run; POST plan (?symbols=,
+    # ?limit=, read-only, background), start (?symbols= &digests= from the plan). Service bearer; always in the LEADER.
+    @app.get("/internal/wm-finalize")
+    def wm_finalize_status(request: Request, _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "GET", "/internal/wm-finalize")
+        if fwd is not None:
+            return fwd
+        from api.services import wm_finalize
+        return wm_finalize.status()
+
+    @app.post("/internal/wm-finalize/plan")
+    def wm_finalize_plan(request: Request, symbols: str = Query(default=""), limit: int = Query(default=0, ge=0),
+                         _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", f"/internal/wm-finalize/plan?{request.url.query}")
+        if fwd is not None:
+            return fwd
+        from api.services import wm_finalize
+        syms = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+        return wm_finalize.start_plan(syms or None, limit or None)
+
+    @app.post("/internal/wm-finalize/start")
+    def wm_finalize_start(request: Request, symbols: str = Query(default=""), digests: str = Query(default=""),
+                          plan_digest: str = Query(default=""), _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", f"/internal/wm-finalize/start?{request.url.query}")
+        if fwd is not None:
+            return fwd
+        from api.services import wm_finalize
+        if plan_digest:
+            return wm_finalize.start_stored(plan_digest)
+        return wm_finalize.start([s.strip().upper() for s in symbols.split(",") if s.strip()],
+                                 [d.strip() for d in digests.split(",") if d.strip()])
     # The JUNCTION WICK repair (api/services/junction_repair.py): GET = the last plan + run; POST plan (?symbols=,
     # read-only, background), start (?symbols= &digests= from the plan). Service bearer; always in the LEADER.
     @app.get("/internal/junction-repair")
@@ -786,6 +818,14 @@ def _build_app() -> FastAPI:
     ):
         if _pair_is_webs(ticker):
             return _pair_handed_to_web(ticker)
+        # ⛔ (2026-11-30) the canonical tf BEFORE the hand-off, the serve and the tail split: "5m" is served as "5", and a
+        # tf naming no timeframe (or two: "1m") answers 400 here, never a cold fetch (api/services/bars_tf.py).
+        from api.services.bars_tf import canonical_tf
+        _ctf = canonical_tf(tf)
+        if _ctf is None:
+            from api.routers.bars import _unsupported_tf
+            return _unsupported_tf(tf)
+        tf = _ctf
         # ⛔ No `Request` parameter: this route takes no identity input (tests/test_bars_tail_edge_cache.py); a
         # hand-off rebuilds the query from the route's own parameters.
         resp = _served_here_or_by_leader(

@@ -33,11 +33,15 @@ const HUB_BAND_PX = BOTTOM_OFFSET_PX + PAD_PX
   // hub's `scrollToIndex` seam; spreading the cursor's own props onto the row it already
   // scrolls to is that seam finishing its sentence, not a second reach into the page.
 const ResultCards = forwardRef(function ResultCards({ rows, columns, livePrices,
-  hasMore, onLoadMore, isLoading, virtualOpts, itemProps }, ref) {
+  hasMore, onLoadMore, isLoading, virtualOpts, itemProps, extraColumns = null }, ref) {
   const ta = useTickerActions()
   const { toggle: toggleFlag, isFlagged } = useFlagged()
   const scrollRef = useRef(null)
-  const statCols = columns.filter(c => !REQUIRED_COLS.includes(c)).slice(0, 3)
+  // H15 - a saved indicator column takes one of the card's three stat slots (at most two of them), so the stats
+  // still fit the one line a 64 px card has at 390 px.
+  const extra = extraColumns && typeof extraColumns === 'object' ? extraColumns : {}
+  const extraCols = Object.keys(extra).slice(0, 2)
+  const statCols = [...columns.filter(c => !REQUIRED_COLS.includes(c)).slice(0, 3 - extraCols.length), ...extraCols]
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
@@ -89,6 +93,15 @@ const ResultCards = forwardRef(function ResultCards({ rows, columns, livePrices,
               </div>
               <div className={styles.cardStats}>
                 {statCols.map(c => {
+                  if (extra[c]) {
+                    const cell = (extra[c].cells && extra[c].cells[row.ticker]) || { t: '-', title: 'Not computed yet' }
+                    return (
+                      <span key={c} className={`${styles.cardStat} ${styles.cardStatText}`} data-indicator-cell={c}>
+                        <span className={styles.cardStatLabel}>{extra[c].short || extra[c].label}</span>
+                        <span className={styles.cardStatVal} title={cell.title}>{cell.t}</span>
+                      </span>
+                    )
+                  }
                   const def = COLUMN_DEFS[c] || { label: c, fmt: v => v ?? '—' }
                   // The stats share ONE line (the rows are a fixed 64 px apart, so a second line
                   // was drawn onto the next card). A stat whose value is words (the sector, the

@@ -49,7 +49,9 @@ _RECOVERY_COOLDOWN_SECONDS = 60.0
 # "malformed" class), so in a follower acquiring it raises `bars_api_roles.LeaderOnly` and the request is answered
 # by the leader. One process: a plain lock, exactly as before.
 from api.services import bars_api_roles as _roles  # noqa: E402 - stdlib-only module, no import cycle
-_WRITE_LOCK = _roles.LeaderOnlyLock("store write")
+_WRITE_LOCK = _roles.LeaderOnlyLock("store write", watch_ms=float(os.environ.get("BARS_WRITE_LOCK_WATCH_MS", "500")))
+#: Bytes a WAL file is truncated back to after a checkpoint resets it (PRAGMA journal_size_limit).
+_JOURNAL_SIZE_LIMIT = int(os.environ.get("BARS_JOURNAL_SIZE_LIMIT", str(64 << 20)))
 
 #: Held by whoever REPLACES bars.db wholesale (snapshot install, clustered adoption)
 #: across the rename + `bump_db_epoch`, and by any long-lived connection that is not
@@ -241,6 +243,9 @@ def _conn() -> sqlite3.Connection:
         # than private RSS. 256 MB cap keeps the mapped window bounded on the pod.
         c.execute("PRAGMA mmap_size=268435456")
         c.execute("PRAGMA temp_store=MEMORY")
+        # The WAL FILE shrinks back to 64 MB after a burst (2026-11-30: 118-157 MB high-water files on bars-api, every
+        # frame long since checkpointed). Size only: when and how often SQLite checkpoints is unchanged.
+        c.execute(f"PRAGMA journal_size_limit={_JOURNAL_SIZE_LIMIT}")
         if _multiprocess_tier():
             # ⛔ Several processes on one file (review of #2962, H1). A connection still on a REPLACED file shares
             # the -wal/-shm NAMES with the new one; closing it as "the last connection" of its (old) inode would
@@ -929,6 +934,53 @@ def _rollback_quietly(c) -> None:
             _rolled_back(c)
     except Exception:                                    # noqa: BLE001
         pass
+
+
+def _fold_history(acc: dict, hist: dict, kinds: dict) -> None:
+    """Fold one slice's history change into `acc` (put_bars' `history_acc`): the oldest changed key per series, and
+    the kind "rewrite" if any slice rewrote held history, else "additive"."""
+    acc["hist"] = _min_merge(acc.get("hist") or {}, hist or {})
+    k = acc.setdefault("kinds", {})
+    for key, kind in (kinds or {}).items():
+        k[key] = "rewrite" if "rewrite" in (k.get(key), kind) else kind
+
+
+def bump_history_once(acc: dict) -> int:
+    """The ONE history bump for a write that went in slices (put_bars' `history_acc`): every series whose slices
+    changed held history gets `history_rev` moved once, `history_changed_from` = the oldest key over all slices,
+    `history_changed_since` = what this store served before the FIRST slice's bump (none of the slices moved it),
+    and the slices' combined kind. Its own write transaction. Returns how many series it bumped."""
+    hist = acc.get("hist") or {}
+    if not hist:
+        _clear_bump_marker(acc)
+        return 0
+    keys = sorted(hist)
+    with _WRITE_LOCK:
+        c = _conn()
+        if c.in_transaction:
+            c.commit()
+            _committed(c)
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            bump_series_revs(c, keys, history=True, changed_from=hist, change_kind=acc.get("kinds") or {})
+            _stamp_txn(c, keys)
+            c.commit()
+            _committed(c)
+        except BaseException:
+            c.rollback()
+            _rolled_back(c)
+            raise
+    acc["hist"], acc["kinds"] = {}, {}
+    _clear_bump_marker(acc)
+    return len(keys)
+
+
+def _clear_bump_marker(acc: dict) -> None:
+    """The write's pending-bump marker (rth_write_budget, review of #3461 N1) goes only once its bump is committed."""
+    marker = acc.pop("marker", None)
+    if marker is not None:
+        from api.services import rth_write_budget
+        rth_write_budget.clear_pending_bump(*marker)
 
 
 def _min_merge(*ds) -> dict:
@@ -4066,7 +4118,7 @@ def unjoined_writes(ticker: str, tf: str) -> list[dict]:
 
 
 def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
-             on_conflict: str = "replace", checked_at: float | None = None) -> int:
+             on_conflict: str = "replace", checked_at: float | None = None, history_acc: dict | None = None) -> int:
     """Upsert bars.  date_tf=True means bar["t"] is 'YYYY-MM-DD' → YYYYMMDD int.
 
     ``on_conflict``: "replace" (default — INSERT OR REPLACE, the authoritative
@@ -4086,15 +4138,20 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
 
     An ``AddOnlyBar`` in a replacing write is written ADD-ONLY (its own INSERT OR IGNORE
     write): it may fill a date the store lacks, never replace a row the store holds.
+
+    ``history_acc`` (2026-11-30, a write split into slices): this write bumps the series' ``rev`` only and folds what
+    its history bump WOULD have been into the dict; the caller makes ONE history bump for all its slices with
+    ``bump_history_once``. Per-slice bumps would each move ``history_changed_since``, so a client one fill behind
+    would lose its additive claim after the second slice and take a full re-read.
     """
     if not bars:
         return 0
     if on_conflict != "ignore" and any(isinstance(b, AddOnlyBar) for b in bars):
         plain = [b for b in bars if not isinstance(b, AddOnlyBar)]
         add = [b for b in bars if isinstance(b, AddOnlyBar)]
-        n = put_bars(ticker, tf, plain, date_tf, on_conflict, checked_at) if plain else 0
+        n = put_bars(ticker, tf, plain, date_tf, on_conflict, checked_at, history_acc) if plain else 0
         held = _held_keys(ticker, tf, add, date_tf)
-        n += put_bars(ticker, tf, add, date_tf, "ignore", checked_at)
+        n += put_bars(ticker, tf, add, date_tf, "ignore", checked_at, history_acc)
         _note_unjoined(ticker, tf, add, date_tf, held)
         return n
     ticker = ticker.upper()
@@ -4146,7 +4203,11 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                         snapped_rows,
                     )
                 if c.total_changes != _changes0:
-                    bump_series_revs(c, [(ticker, tf)], history=_hist, changed_from=_hist, change_kind=_kinds)
+                    if history_acc is None:
+                        bump_series_revs(c, [(ticker, tf)], history=_hist, changed_from=_hist, change_kind=_kinds)
+                    else:
+                        bump_series_revs(c, [(ticker, tf)])        # rev only: the caller bumps history ONCE
+                        _fold_history(history_acc, _hist, _kinds)
                 c.commit()
                 _committed(c)
             _track(((ticker, tf),))

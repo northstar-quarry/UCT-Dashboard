@@ -534,12 +534,12 @@
          "name": "*",
          "args": [
           {
-           "type": "call",
-           "name": "sma",
+           "type": "op",
+           "name": "-",
            "args": [
             {
-             "type": "op",
-             "name": "-",
+             "type": "call",
+             "name": "sma",
              "args": [
               {
                "type": "op",
@@ -557,13 +557,13 @@
               },
               {
                "type": "num",
-               "value": 1
+               "value": 20
               }
              ]
             },
             {
              "type": "num",
-             "value": 20
+             "value": 1
             }
            ]
           },
@@ -610,12 +610,12 @@
              ]
             },
             {
-             "type": "call",
-             "name": "sma",
+             "type": "op",
+             "name": "-",
              "args": [
               {
-               "type": "op",
-               "name": "-",
+               "type": "call",
+               "name": "sma",
                "args": [
                 {
                  "type": "op",
@@ -633,13 +633,13 @@
                 },
                 {
                  "type": "num",
-                 "value": 1
+                 "value": 20
                 }
                ]
               },
               {
                "type": "num",
-               "value": 20
+               "value": 1
               }
              ]
             }

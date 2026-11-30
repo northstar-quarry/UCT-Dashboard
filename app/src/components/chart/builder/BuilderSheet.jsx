@@ -133,6 +133,8 @@ const InspectBarPanel = lazy(() => import('./inspect/InspectBarPanel'))
 const BarComments = lazy(() => import('./comments/BarComments'))
 // ⭐⭐ H6 — why did a formula condition fire on a bar: loaded on demand, like Inspect a bar
 const WhyFiredPanel = lazy(() => import('./inspect/WhyFiredPanel'))
+// ⭐⭐ G2 — draw what you mean (marked bars to a rule): loaded on demand, like the two above
+const DrawRulePanel = lazy(() => import('./inspect/DrawRulePanel'))
 // ⭐ H11 / H14 — the refinement panel and the lesson, loaded when the draft's proofs are shown
 const ImprovementSuggestion = lazy(() => import('../proof/ImprovementSuggestion'))
 const TeachMe = lazy(() => import('../proof/TeachMePanel'))
@@ -160,7 +162,10 @@ import EvidenceTab from './EvidenceTab'
 // ⭐⭐ G10 (pillar 5) — the draft's three proofs (verdict, point in time, repaint), the one renderer.
 import ProofBadges from '../proof/ProofBadges'
 import MemberDataPanel from './MemberDataPanel'
-import { LazySignalBacktest } from '../proof/signalBacktestDoor'
+// G15 — LazyFindMore: "find more like this" for the open saved indicator (lazy, in the same door).
+import { LazySignalBacktest, LazyFindMore } from '../proof/signalBacktestDoor'
+// ⭐⭐ G13 — the draft as a Pine v6 script, checked against UCT's Pine engine first (lazy: `pineExportDoor`)
+import { LazyPineExport } from '../pineExport/pineExportDoor'
 import SharePanel from './SharePanel'
 import RunsOnLine from './RunsOnLine'
 import {
@@ -1682,6 +1687,8 @@ export default function BuilderSheet({
     return marks.find((m) => m.symbol === sym && m.tf === tf && m.output === markOutput && String(m.t) === String(bar.t)) || null
   }, [bars, marks, sym, tf, markOutput])
   const onRemoveMark = useCallback((m) => setMarks((prev) => removeMark(prev, m)), [])
+  // ⭐⭐ G2 — the start view's "Mark the bars I mean" opens the editor with the draw panel open
+  const [drawOpen, setDrawOpen] = useState(false)
 
   /** ⭐⭐ P1 — THE TYPED READ-BACK, through the ONE gate, over EVERY output. */
   const intentRead = useMemo(() => (baseDraft
@@ -2668,6 +2675,12 @@ export default function BuilderSheet({
                   data-guide="builder.writeMyself" onClick={() => { writeMyself(); setBuildMode('formula') }}>
                   Write the formula myself →
                 </button>
+                {Array.isArray(bars) && bars.length > 0 ? (
+                  <button type="button" className={styles.writeLink} data-testid="start-draw"
+                    onClick={() => { writeMyself(); setBuildMode('formula'); setDrawOpen(true) }}>
+                    Mark the bars I mean, and get the rule →
+                  </button>
+                ) : null}
               </section>
             )}
 
@@ -2764,6 +2777,10 @@ export default function BuilderSheet({
             ) : null
           })()}
 
+          {/* G15 — "find more like this": mark a signal of the open definition; each night's list of the symbols it
+              fired on at the last close (`FindMoreLikeThis.jsx`). */}
+          {editing && editing.defId ? <LazyFindMore key={editing.defId} defId={editing.defId} /> : null}
+
           {/* H4 — what the open definition is built on (pinned copies, the update offer when a source's maths
               moved) and the door to build a new indicator on it (`UsesNotice.jsx`). */}
           {editing && (() => {
@@ -2842,6 +2859,8 @@ export default function BuilderSheet({
           ) : null}
           {/* ⭐ H14 — the draft explains itself, read from its own tree */}
           {previewDefinition ? <Suspense fallback={null}><TeachMe def={previewDefinition} /></Suspense> : null}
+          {/* ⭐⭐ G13 — Export to Pine (closed until opened; offered only once checked against UCT's Pine engine) */}
+          {result?.ok && previewDefinition ? <LazyPineExport def={previewDefinition} /> : null}
           {/* ⭐⭐ H6 — WHY DID IT FIRE HERE: the draft's clauses on a bar of this chart. Closed until opened. */}
           {result?.ok && previewDefinition && Array.isArray(bars) && bars.length > 0 ? (
             <Suspense fallback={null}>
@@ -2851,6 +2870,16 @@ export default function BuilderSheet({
           ) : null}
           {/* ⭐⭐ H5 — the member's marked bars, answered by THIS draft on every change */}
           <ExpectationsPanel check={markCheck} onRemove={onRemoveMark} />
+          {/* ⭐⭐ G2 — DRAW WHAT YOU MEAN: the member's marked bars to a formula rule, counted by the engine on this
+              chart, written into the formula field only on "Use this rule" (the same door as a typed formula). */}
+          {Array.isArray(bars) && bars.length > 0 ? (
+            <Suspense fallback={null}>
+              <DrawRulePanel key={drawOpen ? 'draw-open' : 'draw'} bars={bars} sym={sym} tf={tf} marks={marks}
+                output={markOutput} onMark={sym && tf ? onMark : null} onRemoveMark={onRemoveMark}
+                defaultOpen={drawOpen} replaces={!!(source && source.trim())}
+                onApply={(proposal) => acceptProposal(proposal)} />
+            </Suspense>
+          ) : null}
 
           {/* ── PLOT 1's OWN ACKNOWLEDGEMENT ─────────────────────────────────
               ⛔⛔ GATED AND WORDED ON PLOT 1's OWN VERDICT, NOT THE SHEET-WIDE

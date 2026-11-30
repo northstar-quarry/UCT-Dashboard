@@ -49,6 +49,8 @@ EXCLUDED_PREFIXES = (
 EXCLUDED_PATTERNS = (
     (r"token", "credential or capability-link surface (minting, listing, or a secret in the path)"),
     (r"/capture/connections|/connectors", "linked-account management, not a data read"),
+    # I4 (2026-11-30): a member's own vendor keys are theirs alone, never an agent's to list (even masked)
+    (r"/member-series/keys", "the member's own vendor API keys (credentials, even masked)"),
     (r"-debug(/|$)", "diagnostic route"),
 )
 

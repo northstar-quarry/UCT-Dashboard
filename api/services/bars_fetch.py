@@ -318,6 +318,7 @@ def _acquire_heal_slot(interactive: bool):
 # most once per _DEEPFILL_TTL — it fires rarely (only the FIRST view of a depth
 # in a 6h window), unlike the per-poll bg-delta. daemon threads, never the
 # request threadpool. Kill-switch: BARS_DEEPFILL_ENABLED=0.
+from api.services import rth_write_budget as _rth  # noqa: E402 - stdlib-only module
 _DEEPFILL_ENABLED = _os.environ.get("BARS_DEEPFILL_ENABLED", "1") == "1"
 _DEEPFILL_TTL = int(_os.environ.get("BARS_DEEPFILL_TTL_SECONDS", str(6 * 3600)))
 #: A bars-api FOLLOWER's local deep-fill throttle: a burst guard only; the leader's marker is the real throttle.
@@ -387,8 +388,26 @@ def _deepfill_once(ticker: str, tf: str, bars: int) -> int:
     stored_ts = {int(r[0]) for r in _sqlite.get_bars_since(ticker_up, tf, oldest - 1)}
     missing = [b for b in fetched if int(b["t"]) not in stored_ts]
     if missing:
-        with _provider_write(_t0):
-            _sqlite.put_bars(ticker_up, tf, missing, date_tf=False)
+        # ⭐ THE SESSION'S WRITE BUDGET (2026-11-30: one ARES deepfill wrote 23,942 bars in one transaction at 10:10 ET
+        # while members' reads waited behind the store write lock). In session a big fill waits for the close
+        # (persisted, `rth_write_budget.defer`); a smaller one is written in short add-only slices with a rest between,
+        # so a live push or a member's derive waits at most one slice. Outside the session: one write, as before.
+        if _rth.should_defer(len(missing)):
+            _rth.defer("deepfill", ticker_up, tf, int(bars))
+            return 0
+        _parts = _rth.chunks(missing)
+        # Slices bump `rev` only; ONE history bump for the whole fill (review of #3461, F2), even when a slice fails.
+        _acc = {} if len(_parts) > 1 else None
+        if _acc is not None:      # before the first slice: a hard kill mid-fill still owes (and gets) its bump (N1)
+            _rth.mark_pending_bump(_acc, ticker_up, tf, min(int(b["t"]) for b in missing))
+        try:
+            for _part in _parts:
+                with _provider_write(_t0):
+                    _sqlite.put_bars(ticker_up, tf, _part, date_tf=False, history_acc=_acc)
+                _rth.rest()
+        finally:
+            if _acc:
+                _sqlite.bump_history_once(_acc)
         _record_full_cover(ticker_up, tf, fetched, _t0)
         cache.delete_prefix(f"bars_{ticker_up}_{tf}_")  # bust stale gappy payloads
     else:
@@ -398,6 +417,9 @@ def _deepfill_once(ticker: str, tf: str, bars: int) -> int:
         _note_fetch_span(ticker_up, tf, fetched, _t0)
         cache.delete_prefix(f"bars_{ticker_up}_{tf}_")
     return len(missing)
+
+
+_rth.register("deepfill", lambda _t, _tf, _b: _deepfill_once(_t, _tf, _b))   # a deferred fill, after the session
 
 
 def _maybe_kick_deepfill(ticker: str, tf: str, bars: int) -> None:
@@ -5188,6 +5210,7 @@ def _no_intraday_response(resp_ticker: str, tf: str, ticker_up: str, bars: int, 
     """The settled 200: nothing intraday exists before the cutoff (or the warming backstop gave up)."""
     _mark_serve("to-no-data")
     content = {"ticker": resp_ticker, "tf": tf, "bars": [], "no_data": True, "reason": reason}
+    content.update(_window_signal(ticker_up, tf, True))   # settled: the vendor holds nothing at or before the cutoff
     _early = _earliest_held(ticker_up, tf, bars)
     if _early is not None:
         content["earliest"] = _early
@@ -5273,15 +5296,48 @@ def _bounded_job(key: str, fn, deadline: float, sem=None, slot_wait: float = 0.0
     return ev.wait(timeout=_bounded_wait(deadline))
 
 
-def _to_window_filling_response(resp_ticker: str, tf: str, bars_out: list) -> JSONResponse:
+def _to_window_filling_response(resp_ticker: str, tf: str, bars_out: list, ticker_up: str | None = None) -> JSONResponse:
     """A `to=` window answer holding FEWER bars than asked that nothing has proven final: the stored part, flagged
     `filling` (the client re-asks it: `useBarSnapshotBars`) and `short` (not final), with Retry-After, and `no-store`:
-    a cached copy would answer the 3 s re-ask from the browser's HTTP cache (review of #3011, F3)."""
+    a cached copy would answer the 3 s re-ask from the browser's HTTP cache (review of #3011, F3). Never complete."""
     _mark_serve("to-filling")
-    r = JSONResponse(content={"ticker": resp_ticker, "tf": tf, "bars": bars_out, "filling": True, "short": True},
-                     headers={"Cache-Control": "no-store"})
+    content = {"ticker": resp_ticker, "tf": tf, "bars": bars_out, "filling": True, "short": True}
+    content.update(_window_signal(ticker_up or resp_ticker, tf, False))
+    r = JSONResponse(content=content, headers={"Cache-Control": "no-store"})
     r.headers["Retry-After"] = "3"
     return r
+
+
+def _window_read(ticker_up: str, tf: str, bars: int, to_key: int):
+    """An intraday `to=` window's stored rows (`_contiguous_tail` of the read) and whether that cut older stored rows at
+    an unproven gap (`trimmed`: the answer is then never `window_complete`)."""
+    raw = _sqlite.get_bars_before(ticker_up, tf, bars, to_key) or []
+    rows = _contiguous_tail(ticker_up, tf, raw)
+    return rows, len(rows) < len(raw)
+
+
+def _to_window_final(marker) -> bool:
+    """The `towin_*` marker says the fill ended FINAL: the provider's floor or a listing's start (`_note_gap_end`'s
+    settled "none" too). A marker proven only by its row count (`n`) is not final: older rows may exist."""
+    return isinstance(marker, dict) and bool(marker.get("final"))
+
+
+def _series_first_t(ticker_up: str, tf: str):
+    """The first stored key of the series (unix s), or None (nothing stored, or the store unreadable)."""
+    try:
+        rows = _sqlite.get_bars_first(ticker_up, tf, 1)
+        return int(rows[0][0]) if rows else None
+    except Exception:                      # noqa: BLE001
+        return None
+
+
+def _window_signal(ticker_up: str, tf: str, complete: bool) -> dict:
+    """⭐ (2026-11-30, client half of the history-replace rule) THE INTRADAY `to=` WINDOW'S EXHAUSTION SIGNAL
+    (docs/architecture/bar-contract.md, "to= window"). `window_complete`: the store is PROVEN to hold every row there is
+    before the cutoff and this answer carries all of them (a short answer is then the series' start, never a gap or a fill
+    still landing). `series_first_t`: the series' first stored key, informational. A client reads a window as exhausted
+    ONLY on `window_complete === true`: a short length alone, or the field absent (an older server), proves nothing."""
+    return {"window_complete": bool(complete), "series_first_t": _series_first_t(ticker_up, tf)}
 
 
 def _earliest_held(ticker_up: str, tf: str, bars: int):
@@ -5331,9 +5387,10 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
     # era symbol); the response is still labeled with what the client requested (resp_ticker).
     resp_ticker = ticker_up
     ticker_up = _replay_effective_symbol(ticker_up, to_str)
+    _trimmed = False        # `_contiguous_tail` cut older stored rows at an unproven gap: the answer is not all there is
     try:
         # ⛔ Never an older island spliced in and counted as coverage (see `_contiguous_tail`).
-        rows = _contiguous_tail(ticker_up, tf, _sqlite.get_bars_before(ticker_up, tf, bars, to_key))
+        rows, _trimmed = _window_read(ticker_up, tf, bars, to_key)
     except Exception:
         rows = []
     _date_done = False      # D/W/M: the deep fetch ANSWERED with rows and they were stored (all there is)
@@ -5498,7 +5555,7 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
             else:
                 # another request is fetching this exact window — wait (bounded), then read
                 ev.wait(timeout=_bounded_wait(_win_wait + 0.5))
-            rows = _contiguous_tail(ticker_up, tf, _sqlite.get_bars_before(ticker_up, tf, bars, to_key))
+            rows, _trimmed = _window_read(ticker_up, tf, bars, to_key)
             # ⛔ RE-CHECK COVERAGE, not just emptiness (review F1): a store holding an
             # OLDER era (2012 rows for a 2015 cutoff) is non-empty but still does not
             # cover the window — serving it as a 1 h-cacheable answer paints the wrong
@@ -5517,7 +5574,7 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                 # ⛔ NEVER EMPTY-HANDED WHEN OLDER DATA EXISTS. The stored part of the
                 # window is real and in order: serve it now, flagged `filling`, and tell
                 # the client when the rest should be there.
-                return _to_window_filling_response(resp_ticker, tf, _fmt_sqlite_bars(rows, tf, ticker_up))
+                return _to_window_filling_response(resp_ticker, tf, _fmt_sqlite_bars(rows, tf, ticker_up), ticker_up)
         except Exception:
             rows = rows or []
     # ⛔⛔ (2026-11-28) A WINDOW ANSWER IS COMPLETE ONLY WHEN IT HOLDS WHAT WAS ASKED OR THE STORE IS PROVEN TO HOLD ALL
@@ -5535,6 +5592,8 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
             # the fetch answered and nothing exists before the cutoff: an honest, settled empty answer
             _mark_serve("to-no-data")
             content = {"ticker": resp_ticker, "tf": tf, "bars": [], "no_data": True, "reason": "no_provider_data"}
+            if not date_tf:
+                content.update(_window_signal(ticker_up, tf, _to_window_final(cache.get(_win_key))))
             # ⭐ (owner rule 2026-11-29, cloud dated A/B 46209241352: a 15m chart at 1/3/2006 showed "No 15m bars at this
             # date" while its series holds years of them) AN INTRADAY WINDOW BEFORE THE SERIES' FIRST BAR CARRIES ITS
             # EARLIEST BARS beside the empty answer. ⛔ The empty answer stays: scroll-back asks `to=` its oldest bar's
@@ -5552,9 +5611,15 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
         if _intraday_window_missing:
             # only another era is stored and nothing has proven the window empty: warming, never the wrong era
             return _window_warming(resp_ticker, tf, ticker_up, bars, _win_key)
-        return _to_window_filling_response(resp_ticker, tf, _fmt_sqlite_bars(rows, tf, ticker_up))
+        return _to_window_filling_response(resp_ticker, tf, _fmt_sqlite_bars(rows, tf, ticker_up), ticker_up)
     _mark_serve("sqlite")
     payload = {"ticker": resp_ticker, "tf": tf, "bars": _fmt_sqlite_bars(rows, tf, ticker_up)}
+    if not date_tf:
+        # (2026-11-30) COMPLETE only on proof: the fill ended FINAL (the provider's floor, a listing's start), nothing older
+        # was cut at a gap, the window is this era's, and it holds fewer rows than asked (all there is before the cutoff)
+        payload.update(_window_signal(ticker_up, tf,
+                                      _to_window_final(cache.get(_win_key)) and not _trimmed
+                                      and not _intraday_window_missing and len(rows) < int(bars)))
     # A window that is STILL not covered (the fetch finished without reaching it) is
     # an honest best effort, not static history: never pin it for an hour.
     _replay_ttl = 30 if (not date_tf and _intraday_window_missing) else 3600

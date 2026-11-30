@@ -709,6 +709,9 @@ class ConverseIn(BaseModel):
     #: optional; `definition_conversation.picture_of` checks it against the picture reader's own switch and file rules,
     #: and refuses a bad one by name, never a 422.
     image: Optional[Any] = None
+    #: ⭐⭐ G5/G6 (2026-11-30) -- ``{term id: "house"}``: read that term as UCT's own definition, not the member's saved
+    #: number for it (a flip the member pressed). Untrusted and optional; `house_terms.clean_readings` keeps only that.
+    readings: Optional[Any] = None
 
 
 def require_create_indicator_access(user: dict = Depends(require_paid)) -> dict:
@@ -766,6 +769,7 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
         admin=(user.get("role") == "admin"), conversation_id=body.conversationId,
         examples=body.examples is True, browser_refusal=body.browser_refusal,
         accepts=body.accepts, addable=body.addable, script_refusal=body.script_refusal, image=body.image,
+        readings=body.readings,
         # ⭐ what THIS member chose when the door asked before (their own account row, no one else's)
         memory=indicator_memory.Memory(user["id"]),
         # ⭐ and what they USUALLY use, read from their own saved indicators only when the door asks
@@ -1015,6 +1019,42 @@ def dismiss_recheck(def_id: str, user: dict = Depends(require_paid)):
     return {"seen": recheck.mark_seen(user["id"], def_id)}
 
 
+class _FindMoreBody(BaseModel):
+    output: str = Field(..., min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_]*$")
+    on: bool = True
+
+
+@router.get("/{def_id}/find-more")
+def find_more_panel(def_id: str, user: dict = Depends(require_paid)):
+    """G15: the indicator panel's "find more like this": which outputs may be marked (and are), and each marked
+    signal's newest nightly list (the symbols it fired on at the last closed session; the skipped ones by reason)."""
+    from api.services import definition_find_more as fm
+    try:
+        svc._check_def_id(def_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return fm.panel_for(user["id"], def_id)
+
+
+@router.post("/{def_id}/find-more")
+def find_more_mark(def_id: str, body: _FindMoreBody, user: dict = Depends(require_paid)):
+    """G15: the member marks (``on``) or unmarks one signal of their own indicator "find more like this". A mark the
+    server will not run is refused by name (409, ``{reason, why}``), never accepted and then silently skipped."""
+    from api.services import definition_find_more as fm
+    try:
+        svc._check_def_id(def_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not body.on:
+        fm.unmark(user["id"], def_id, body.output)
+        return fm.panel_for(user["id"], def_id)
+    try:
+        fm.mark(user["id"], def_id, body.output)
+    except fm.Refused as exc:
+        raise HTTPException(status_code=409, detail={"reason": exc.reason, "why": exc.sentence}) from exc
+    return fm.panel_for(user["id"], def_id)
+
+
 class _UsesUpdateBody(BaseModel):
     source: Optional[str] = None
 
@@ -1260,6 +1300,8 @@ _SHARE_STATUS = {"not-found": 404, "revoked": 410, "gone": 410,
                  "taken-down": 403, "listing-limit": 409,
                  # ⭐ G12: a credit line outside what a byline may hold
                  "credit": 400,
+                 # G14: it reads the member's own journal (`member_own_data.definition_refusal`)
+                 "own-data": 403,
                  # ⭐ STUDIO R6: over the library's load budget (`load_budget`), measured
                  # by the server at listing. A conflict the owner resolves by simplifying.
                  "load-budget": 409,

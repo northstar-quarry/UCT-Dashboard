@@ -98,7 +98,7 @@ Response 200:
 
 Scope: `uct:series:write`.
 
-## Member session reads (817)
+## Member session reads (819)
 
 ### Limits
 
@@ -177,7 +177,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/backtest/strategies` | paid | screener |  |
 | GET | `/api/bars-history/{ticker}` | member | market-data | {ticker}, tf=D, bars=60000, v, d |
 | GET | `/api/bars-today-pack` | member | market-data |  |
-| GET | `/api/bars/{ticker}` | member | market-data | {ticker}, tf=D, bars=200, since, to, warm=0, session |
+| GET | `/api/bars/{ticker}` | member | market-data | {ticker}, tf=D, bars=200, since, to, warm=0, session, pit=0 |
 | GET | `/api/bars/{ticker}/adjustment-basis` | member | market-data | {ticker}, tf=D |
 | GET | `/api/barspack/manifest` | member | market-data |  |
 | GET | `/api/barspack/{date}/delta` | member | market-data | {date} |
@@ -887,9 +887,11 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/user-definitions` | paid | screener | graph=False, engine |
 | GET | `/api/user-definitions/assistant-memory` | paid | screener |  |
 | GET | `/api/user-definitions/capability-worker` | paid | screener |  |
+| GET | `/api/user-definitions/columns/catalog` | paid | screener |  |
 | GET | `/api/user-definitions/library` | paid | screener | limit=24, after |
 | GET | `/api/user-definitions/runtime-kill` | paid | screener |  |
 | GET | `/api/user-definitions/{def_id}` | paid | screener | {def_id}, version, graph=False, source=False |
+| GET | `/api/user-definitions/{def_id}/comments` | paid | screener | {def_id}, bar |
 | GET | `/api/user-definitions/{def_id}/history` | paid | screener | {def_id}, graph=False |
 | GET | `/api/user-definitions/{def_id}/list` | paid | screener | {def_id} |
 | GET | `/api/user-definitions/{def_id}/share` | paid | screener | {def_id} |

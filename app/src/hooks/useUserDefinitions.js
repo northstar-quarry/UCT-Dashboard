@@ -496,6 +496,27 @@ export async function readUserDefinition(defId, { withSource = false } = {}) {
 }
 
 /**
+ * ⭐ H15 (2026-11-30) — the member's live saved indicators, read ONCE through the list read's own request and
+ * hydrated exactly as the list hook hydrates them (`listRequestUrl` + `hydrateRows`), for a surface with no chart (the
+ * Compass asks "what does my Tight Pullback say on NVDA?" on any page). No cache is written and nothing is installed.
+ * @returns {Promise<{ok: true, rows: object[]} | {ok: false, status: number|null}>}
+ */
+export async function readMemberDefinitionRows() {
+  let r
+  try {
+    r = await fetch(listRequestUrl(USER_DEFINITIONS_KEY), { credentials: 'include' })
+  } catch {
+    return { ok: false, status: null }
+  }
+  if (!r.ok) return { ok: false, status: r.status }
+  try {
+    const body = await r.json()
+    if (Array.isArray(body?.definitions)) return { ok: true, rows: hydrateRows(body.definitions) }
+  } catch { /* fall through */ }
+  return { ok: false, status: r.status }
+}
+
+/**
  * ⭐⭐ SAVED-SCRIPT AUTO-UPGRADE — remember, server-side, what this browser's newer
  * script engine learned about the LIVE version of one of the member's script
  * documents (`refused` / `write-failed`). Append-only; the document is never touched.

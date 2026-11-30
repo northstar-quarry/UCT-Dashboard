@@ -2574,6 +2574,39 @@
       ]
     },
     {
+      "id": "definition.valueOn",
+      "source": "H15 (11-30): a member's saved indicator read on one ticker, every page (G11's server cells, G10's proof words)",
+      "capabilities": [
+        "definition.valueOn"
+      ],
+      "board": "ONE",
+      "needs": [
+        "definition.valueOn"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "definition.valueOn",
+            "target": "$stockData",
+            "args": {
+              "indicator": "Tight Pullback",
+              "ticker": "NVDA"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "reads": [
+          "^GET /api/user-definitions"
+        ],
+        "unchanged": true
+      },
+      "phrasings": [
+        "what does my saved indicator Tight Pullback say on NVDA",
+        "what is my custom indicator Tight Pullback reading on AMD"
+      ]
+    },
+    {
       "id": "stock.profile",
       "source": "Batch C2 (11-04): alerts list / delete, data reads (quote, profile, compare, catalysts), widget remove (live A-10b)",
       "capabilities": [

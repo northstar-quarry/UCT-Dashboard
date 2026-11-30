@@ -7518,6 +7518,38 @@
    "shape": null
   },
   {
+   "name": "definition.valueOn",
+   "domain": "definition",
+   "target": "market",
+   "summary": "Answer what ONE of the member's OWN saved indicators reads on ONE ticker, on its newest closed daily bar (a value, or Yes / No for a signal), with its proof (verdict, point in time). Use this (disposition apply, research null) for \"what does my Tight Pullback say on <ticker>?\", \"what's my RS line reading for <ticker>?\".",
+   "hints": "target = the ref of the stockData entry; indicator = the member's name for their saved indicator, as they said it; ticker = the ticker, uppercase. Never for a built-in indicator's value or a chart's indicators.",
+   "args": {
+    "type": "object",
+    "properties": {
+     "indicator": {
+      "type": "string"
+     },
+     "ticker": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "indicator",
+     "ticker"
+    ],
+    "additionalProperties": false
+   },
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "argAliases": null,
+   "coerce": null,
+   "defaults": null,
+   "defaultsWhen": null,
+   "shape": null
+  },
+  {
    "name": "uctIntelligence.set",
    "domain": "uctIntelligence",
    "target": "chart",

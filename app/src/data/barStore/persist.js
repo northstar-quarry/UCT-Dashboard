@@ -90,6 +90,25 @@ export function rowHash(b) {
   return _mix(h, b.v ?? 0)
 }
 export const ROW_HASH_KIND = 2
+/** ⚡ (2026-11-30, the smoothness sweep: an idle persist ran as ONE 1.0-1.3 s task, 3-4 times per ~5 min, persist.js
+ *  encodeMeta's per-row hash its self time) a FROZEN store row's fingerprint is computed once and remembered: a store row
+ *  is kept across snapshots (only new or changed rows are new objects), so a re-write of a 20-50k-row key hashes only the
+ *  rows it has not seen. A row that can still change is never remembered. */
+const _rowHashes = new WeakMap()
+export const __rowHashStats = { computed: 0 }
+export function rowHashOf(b) {
+  let h = _rowHashes.get(b)
+  if (h === undefined) {
+    h = rowHash(b)
+    __rowHashStats.computed += 1
+    if (Object.isFrozen(b)) _rowHashes.set(b, h)
+  }
+  return h
+}
+/** The persist encode yields to the page after this much work in one task (an input waiting runs in between). */
+export const PERSIST_SLICE_MS = 8
+const _nowMs = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
+const _yieldTask = () => new Promise((r) => setTimeout(r, 0))
 /** The fingerprint copies written before `hk` (2026-11-29) carry: the values' string form. Read only to verify such a
  *  copy (a member's store keeps working across the deploy, nothing is re-fetched); never written. */
 export function rowHashLegacy(b) {
@@ -121,13 +140,37 @@ export function toCacheRows(s) {
   return s.bars.map((b) => _cacheRowOf(b, date))
 }
 
+/** toCacheRows and encodeMeta, SLICED (2026-11-30): the same result, built in steps of at most ~PERSIST_SLICE_MS with a
+ *  yield to the page between them (`yieldFn`, a macrotask by default), so a deep series' write is never one long task. */
+export async function encodeForPersist(s, { sliceMs = PERSIST_SLICE_MS, yieldFn = _yieldTask, now = _nowMs } = {}) {
+  const date = isDateTf(s.tf)
+  const bars = s.bars
+  const rows = new Array(bars.length)
+  const sealedT = [], sealedH = []
+  let t0 = now()
+  for (let i = 0; i < bars.length; i++) {
+    const b = bars[i]
+    rows[i] = _cacheRowOf(b, date)
+    if (isSealedRow(s, b)) { sealedT.push(b.t); sealedH.push(rowHashOf(b)) }
+    if ((i & 255) === 255 && now() - t0 >= sliceMs) { await yieldFn(); t0 = now() }
+  }
+  return { rows, meta: _metaOf(s, sealedT, sealedH) }
+}
+
 /** The provenance envelope of snapshot `s`. */
 export function encodeMeta(s) {
   const sealedT = [], sealedH = []
-  for (const b of s.bars) if (isSealedRow(s, b)) { sealedT.push(b.t); sealedH.push(rowHash(b)) }
+  for (const b of s.bars) if (isSealedRow(s, b)) { sealedT.push(b.t); sealedH.push(rowHashOf(b)) }
+  return _metaOf(s, sealedT, sealedH)
+}
+function _metaOf(s, sealedT, sealedH) {
   return {
     v: META_VERSION, key: s.key, cacheKey: s.cacheKey, grid: s.grid,
     historyRev: s.historyRev, seriesRev: s.seriesRev, adjBasis: s.adjBasis ?? null,
+    // (review of #3438, E2) optional: the epoch of historyRev, so a restored copy keeps its riseClaim (older copies: null)
+    historyEpoch: s.historyEpoch ?? null,
+    // (review of #3448) optional: the oldest row a SERVER answer carried (older copies: absent -> keep everything)
+    serverFrom: s.serverFrom ?? null,
     completeThrough: s.completeThrough, verifiedThrough: s.verifiedThrough,
     spans: (s.sealedSpans || []).map(([a, c]) => [a, c]), gen: s.gen,
     sealed: { t: sealedT, h: sealedH, hk: ROW_HASH_KIND },
@@ -136,13 +179,15 @@ export function encodeMeta(s) {
 
 /** The `@hist` segment's stamp: the identity of the rows it holds (never seals). */
 export function histStamp(s) {
-  return { v: META_VERSION, key: s.key, cacheKey: s.cacheKey ?? null, historyRev: s.historyRev ?? null, adjBasis: s.adjBasis ?? null }
+  return { v: META_VERSION, key: s.key, cacheKey: s.cacheKey ?? null, historyRev: s.historyRev ?? null, adjBasis: s.adjBasis ?? null,
+    historyEpoch: s.historyEpoch ?? null }
 }
 
 /** A `@hist` record's stamp → the identity fields of its reducer payload ({} when absent). */
 export function decodeHistStamp(key, m) {
   if (!m || m.v !== META_VERSION || m.key !== key) return {}
-  return { cache_key: m.cacheKey ?? null, history_rev: m.historyRev ?? null, adj_basis: m.adjBasis ?? null }
+  return { cache_key: m.cacheKey ?? null, history_rev: m.historyRev ?? null, adj_basis: m.adjBasis ?? null,
+    history_epoch: m.historyEpoch ?? null }
 }
 
 /**
@@ -157,7 +202,7 @@ export function decodeEntry(key, entry) {
   const p = parseKey(key)
   if (!p || !m || m.v !== META_VERSION || m.key !== key) return { bars }
   const out = { bars, cache_key: m.cacheKey ?? null, history_rev: m.historyRev ?? null, series_rev: m.seriesRev ?? null,
-    adj_basis: m.adjBasis ?? null }
+    adj_basis: m.adjBasis ?? null, history_epoch: m.historyEpoch ?? null, server_from: m.serverFrom ?? null }
   if (m.grid != null) out.grid = m.grid
   if (m.verifiedThrough != null) out.verified_through = m.verifiedThrough
   if (m.cacheKey == null || m.historyRev == null || !Array.isArray(m.spans) || !m.spans.length) return out
@@ -502,10 +547,12 @@ export function createPersist({
   }
 
   /** THE write of one server-backed snapshot: mem synchronously, then IDB (monotonic both). */
-  async function _put(key, s, startedAt) {
+  async function _put(key, s, startedAt, { sync = false } = {}) {
     const p = parseKey(key)
-    const rows = toCacheRows(s)
-    const opts = { startedAt, meta: encodeMeta(s) }
+    // ⚡ (2026-11-30) sliced: the encode of a deep series yields to the page every ~PERSIST_SLICE_MS (encodeForPersist);
+    // a flush (the page going away) encodes at once, so its writes start before the page is gone
+    const { rows, meta } = sync ? { rows: toCacheRows(s), meta: encodeMeta(s) } : await encodeForPersist(s)
+    const opts = { startedAt, meta }
     IO.memPutMonotonic(p.sym, p.cacheTf, rows, opts)
     await IO.idbPutMonotonic(p.sym, p.cacheTf, rows, opts)
     // The deep-history segment: only for a series deeper than the capped tail record, and only
@@ -522,14 +569,14 @@ export function createPersist({
     }
   }
 
-  async function _write(key, wIn = null, sIn = null) {
+  async function _write(key, wIn = null, sIn = null, putOpts = undefined) {
     const w = wIn || watched.get(key)
     const s = sIn || registry.peek(key)
     if (!w || !s || !s.restSeen || !s.bars.length || s.baseRev === w.written) return
     w.writing = true
     const rev = s.baseRev
     try {
-      await _put(key, s, w.changedAt ?? now())
+      await _put(key, s, w.changedAt ?? now(), putOpts)
       w.written = rev
     } catch { /* best-effort: the caches are derived data */ }
     w.writing = false
@@ -537,7 +584,7 @@ export function createPersist({
   }
 
   /** Write the warm answer waiting for `key` now (the newest server-backed snapshot of it). */
-  function _writeSoonNow(key) {
+  function _writeSoonNow(key, putOpts = undefined) {
     const e = soon.get(key)
     if (!e) return Promise.resolve(false)
     soon.delete(key)
@@ -547,7 +594,7 @@ export function createPersist({
     // neighbour hold's deepening (NEIGHBOR_DEEP_MS after the press) or a lake join prepends history WITHOUT moving the
     // generation; written now, that deep series (and an @hist record) would land for rows the member never opened, under
     // the older answer's stamp. `writeOnce` wrote the answer-time snapshot: so does this. Only WHEN changes.
-    return _put(key, e.s, e.startedAt).then(() => true, () => false)
+    return _put(key, e.s, e.startedAt, putOpts).then(() => true, () => false)
   }
 
   function detach(key) {
@@ -673,7 +720,7 @@ export function createPersist({
     async flush() {
       const keys = [...watched.keys()]
       for (const k of keys) { const w = watched.get(k); if (w?.timer != null) { clearTimer(w.timer); w.timer = null } }
-      await Promise.all([...keys.map((k) => _write(k)), ...[...soon.keys()].map((k) => _writeSoonNow(k))])
+      await Promise.all([...keys.map((k) => _write(k, null, null, { sync: true })), ...[...soon.keys()].map((k) => _writeSoonNow(k, { sync: true }))])
     },
     /**
      * Hydrate `key` from the caches: the mem record first (same frame), then IDB. Each hit is

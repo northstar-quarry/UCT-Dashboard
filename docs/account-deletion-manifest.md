@@ -212,7 +212,7 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 | `j2_gallery_follows` | `author_id` (the member's id) | Direct | `DELETE FROM j2_gallery_follows WHERE author_id = ?` |
 | `indicator_gap_hits` | `member_key` (`_gap_member_key(user_id)`, a keyed hash of the member's id) | Direct | `DELETE FROM indicator_gap_hits WHERE member_key = ?` with `_gap_member_key(user_id)` |
 
-**user_definitions.db** -- a second database, which no statement on auth.db reaches: **14 tables**, deleted by `api/services/user_definitions_erasure.py` through `user_definitions.purge_user`.
+**user_definitions.db** -- a second database, which no statement on auth.db reaches: **16 tables**, deleted by `api/services/user_definitions_erasure.py` through `user_definitions.purge_user`.
 
 | Table | Owner key | Ownership | How the purge deletes it |
 |---|---|---|---|
@@ -228,6 +228,8 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 | `definition_server_translations` | `user_id` | Direct (user_definitions.db) | `DELETE FROM definition_server_translations WHERE user_id = ?` |
 | `definition_recheck_prints` | `user_id` | Direct (user_definitions.db) | `DELETE FROM definition_recheck_prints WHERE user_id = ?` |
 | `definition_recheck_changes` | `user_id` | Direct (user_definitions.db) | `DELETE FROM definition_recheck_changes WHERE user_id = ?` |
+| `definition_find_more_marks` | `user_id` | Direct (user_definitions.db) | `DELETE FROM definition_find_more_marks WHERE user_id = ?` |
+| `definition_find_more_lists` | `user_id` | Direct (user_definitions.db) | `DELETE FROM definition_find_more_lists WHERE user_id = ?` |
 | `definition_bar_comments` | `user_id` | Direct (user_definitions.db) | `DELETE FROM definition_bar_comments WHERE user_id = ?` |
 | `member_tv_reports` | `user_id` | Direct (user_definitions.db) | `DELETE FROM member_tv_reports WHERE user_id = ?` |
 
@@ -326,12 +328,13 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 | `study_corrections` | `by_user` | **Anonymised** (study.db) | `UPDATE study_corrections SET by_user = NULL WHERE by_user = ?` ('' where NOT NULL); the rest of each row is kept |
 | `study_feedback` | `handled_by` | **Anonymised** (study.db) | `UPDATE study_feedback SET handled_by = NULL WHERE handled_by = ?` ('' where NOT NULL); the rest of each row is kept |
 
-**member_series.db** -- a second database, which no statement on auth.db reaches: **2 tables**, deleted by `api/services/member_store_erasure.py` through `member_store_erasure.purge_user`.
+**member_series.db** -- a second database, which no statement on auth.db reaches: **3 tables**, deleted by `api/services/member_store_erasure.py` through `member_store_erasure.purge_user`.
 
 | Table | Owner key | Ownership | How the purge deletes it |
 |---|---|---|---|
 | `member_series_points` | `user_id` | Direct (member_series.db) | `DELETE FROM member_series_points WHERE user_id = ?` |
 | `member_series` | `user_id` | Direct (member_series.db) | `DELETE FROM member_series WHERE user_id = ?` |
+| `member_series_keys` | `user_id` | Direct (member_series.db) | `DELETE FROM member_series_keys WHERE user_id = ?` |
 
 **Deleted WITH the account row** -- 2 tables in auth.db, deleted by `auth._cascade_delete_user` in the same transaction as `DELETE FROM users` (`DELETED_WITH_THE_ACCOUNT_ROW`), so they go if and only if the account goes.
 

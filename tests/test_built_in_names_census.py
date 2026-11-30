@@ -168,7 +168,7 @@ def test_an_offer_names_the_built_in_exactly_as_the_list_does(conv):
 
 def test_the_answer_says_what_it_is_and_what_else_the_member_can_do():
     said = ni.built_in_answer(ni.entry("builtin_atr_bands"))
-    assert said == ("ATR Bands is one of UCT's own indicators: the close with a band a multiple of ATR either side of it. "
+    assert said == ("ATR Bands is an indicator built into UCT's charts: the close with a band a multiple of ATR either side of it. "
                     "Add it with one tap, or describe what you'd change and I'll build your own.")
     assert ni.OWN_VERSION_LINE == "Add it with one tap, or describe what you'd change and I'll build your own."
     # a rank across the whole market is nothing a formula on one chart could be, and the answer does not offer one
@@ -214,8 +214,8 @@ def test_the_members_own_version_is_still_theirs_to_have_built(conv):
     patch = env(0, [{"op": "create", "name": "x", "placement": "price", "outputs": [
         {"key": "a", "tree": call("ema", {"type": "series", "name": "close"}, num(20))}]}])
     notes = conv.own_words_notes(patch, got["own_words"])
-    assert [n["text"] for n in notes] == ["Built from your own description, as your own formula. ATR Bands is one of "
-                                          "UCT's own indicators, in the Indicators list."]
+    assert [n["text"] for n in notes] == ["Built from your own description, as your own formula. ATR Bands is built "
+                                          "into UCT's charts, in the Indicators list."]
 
 
 # ═══ 2b. "build your own" is said exactly where the door takes one ════════
@@ -308,7 +308,7 @@ def test_a_built_in_with_an_open_defect_is_never_offered_without_saying_so(monke
     monkeypatch.setattr(ni, "open_defects", lambda: {"atrBands": {"what": "its bands are drawn one bar late", "ref": "X", "since": "2026-11-19"},
                                                      "rsLine": {"what": "its average is a bar short", "ref": "Y", "since": "2026-11-19"}})
     said = ni.built_in_answer(ni.entry("builtin_atr_bands"))
-    assert said == ("ATR Bands is one of UCT's own indicators: the close with a band a multiple of ATR either side of it. "
+    assert said == ("ATR Bands is an indicator built into UCT's charts: the close with a band a multiple of ATR either side of it. "
                     "UCT's built-in differs from the published indicator today: its bands are drawn one bar late; a fix is "
                     "pending. Add it with one tap, or describe what you'd change and I'll build your own.")
     own = ni.built_in_answer(ni.entry("builtin_uct_relative_strength"))
@@ -378,10 +378,15 @@ def test_the_note_on_a_members_own_version_reads_as_a_sentence_for_one_two_and_t
     said = lambda *ids: conv.own_words_notes(patch, [ni.entry(i) for i in ids])[0]["text"]   # noqa: E731
     head = "Built from your own description, as your own formula. "
     assert said("rs_rating") == head + "UCT RS Rating is one of UCT's own indicators, in the Indicators list."
-    assert said("rs_rating", "builtin_atr_bands") == head + ("UCT RS Rating and ATR Bands are UCT's own indicators, in the "
-                                                             "Indicators list.")
+    # ⭐ H34: a standard built-in (ATR Bands) is never called UCT's own beside one that is
+    assert said("rs_rating", "builtin_atr_bands") == head + ("UCT RS Rating is one of UCT's own indicators, in the "
+                                                             "Indicators list. ATR Bands is built into UCT's charts, "
+                                                             "in the Indicators list.")
     assert said("rs_rating", "builtin_atr_bands", "rs_phases") == head + (
-        "UCT RS Rating, ATR Bands and UCT RS Phases are UCT's own indicators, in the Indicators list.")
+        "UCT RS Rating and UCT RS Phases are UCT's own indicators, in the Indicators list. ATR Bands is built into "
+        "UCT's charts, in the Indicators list.")
+    assert said("builtin_dollar_volume", "builtin_atr_bands") == head + (
+        "Dollar Volume and ATR Bands are built into UCT's charts, in the Indicators list.")
     for ids in (("rs_rating",), ("mansfield_relative_strength", "rs_phases")):
         assert "UCT's own UCT" not in said(*ids)
 

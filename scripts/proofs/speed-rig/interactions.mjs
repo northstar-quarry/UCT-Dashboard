@@ -284,6 +284,37 @@ function extraModal() {
 
 // document-start: the first open of the page. Per animation frame for 45 s (or until 6 s after every chart is stable),
 // every chart handle's state, from the navigation's start (performance.now() 0)
+/**
+ * (2026-11-30, the lead's ruling; review of #3441) THE SORT VERDICT, pure (checked by sort_check.mjs, pasted into the page
+ * probe by OPEN_PROBE_JS). An entry is a live-sort reorder only when EVERY source:
+ *   - is a list row moved straight up or down (no sideways move, same size) by a whole multiple of its height (2 px slack);
+ *   - belongs to a list whose children were RE-ORDERED (the same nodes removed and added: nothing added or removed) in the
+ *     150 ms before, and that list has NOT moved since (its top equals the top recorded at the reorder, 1 px): a block
+ *     growing above the list moves the list itself, and that is a shift, never a sort;
+ * and the list's MEMBERSHIP is unchanged: the row keys it holds now are the ones it held at the reorder (same set).
+ * (2026-11-30, diag 46432518190) NOT "the moves sum to 0": a layout-shift entry reports a SUBSET of the moved rows (the
+ * browser caps its sources at 5, the largest movers first), so a real re-sort's sources can all move up (NIO -27,
+ * VMET -137 while the rows they passed moved down unreported). The reorder record (same nodes moved), the unmoved list top
+ * and the unchanged membership are what a push or a growing block cannot produce.
+ * and a row's quote text changed in the 5 s before.
+ *   srcs:  [{ list, dx, dy, dw, dh, rowH }]   (list: any key naming the row's list; null = not a row)
+ *   lists: Map(list -> { at, top0, top, same }) (at: the reorder's time, top0: the list's top then, top: its top now,
+ *                                              same: its row keys now are the set it held at the reorder)
+ */
+export function sortVerdict(srcs, lists, startTime, lastRowText) {
+  if (!Array.isArray(srcs) || !srcs.length || lastRowText == null || lastRowText < startTime - 5000) return false
+  for (const s of srcs) {
+    if (s.list == null || !(s.rowH > 4)) return false
+    if (Math.abs(s.dx) > 1 || Math.abs(s.dw) > 1 || Math.abs(s.dh) > 1 || Math.abs(s.dy) < 2) return false
+    if (Math.abs(s.dy / s.rowH - Math.round(s.dy / s.rowH)) * s.rowH > 3) return false   // 3 px: fractional row heights (diag 46432518190: -137 for 5 rows of 27)
+    const L = lists.get(s.list)
+    if (!L || L.at == null || L.at < startTime - 150 || L.at > startTime + 1) return false
+    if (!Number.isFinite(L.top0) || !Number.isFinite(L.top) || Math.abs(L.top - L.top0) > 1) return false
+    if (L.same !== true) return false
+  }
+  return true
+}
+
 function openProbe() {
   if (window.top !== window || window.__openProbe) return
   const O = (window.__openProbe = { frames: [], done: false, painted: {} })
@@ -331,7 +362,39 @@ function openProbe() {
         // nothing else in the entry: `ownText` (needs --shift-cause's ring of text changes, `O.lastText`). Graded apart.
         const ownOf = (src) => { const n = src.node; const el = n && (n.nodeType === 1 ? n : n.parentElement); if (!el || el.children.length || !O.lastText) return false; const at = O.lastText.get(el); return at != null && at >= e.startTime - 120 && at <= e.startTime + 1 }
         const ownText = !!(e.sources && e.sources.length && e.sources.every(ownOf))
-        O.shifts.push({ t: Math.round(e.startTime), v: Math.round(e.value * 10000) / 10000, chart, area, areas, who, ownText, ...(cause ? { cause } : {}) })
+        // (2026-11-30, the lead's ruling) SORT: every source is a list row moved straight up or down by whole rows (same
+        // size, no sideways move), its list's children were re-ordered (not added or removed) just now, and a row's quote
+        // text changed in the 5 s before: the live sort settling, intended motion, counted apart (grade_acts: never failed)
+        let sort = false
+        let sortWhy
+        if (O.lastReorder && e.sources && e.sources.length) {
+          const lists = new Map()
+          const srcs = e.sources.map((src) => {
+            const n = src.node; const el = n && (n.nodeType === 1 ? n : n.parentElement)
+            const row = el && el.closest && el.closest('[data-watch-sym],[class*="listRow"]')
+            const p = src.previousRect; const q = src.currentRect
+            const list = row ? row.parentElement : null
+            if (list && !lists.has(list)) {
+              const rec = O.lastReorder.get(list)
+              const keys = [...list.children].map((c) => c.getAttribute('data-watch-sym') || c.textContent.slice(0, 24)).sort().join('|')
+              lists.set(list, { at: rec ? rec.t : null, top0: rec ? rec.top : null, top: list.getBoundingClientRect().top, same: !!rec && rec.keys === keys })
+            }
+            return { list, dx: p && q ? q.x - p.x : 99, dy: p && q ? q.y - p.y : 0, dw: p && q ? q.width - p.width : 99, dh: p && q ? q.height - p.height : 99,
+              rowH: row ? row.getBoundingClientRect().height : 0 }
+          })
+          sort = sortVerdict(srcs, lists, e.startTime, O.lastRowText)
+          // (diagnostic) when every source is a row but the verdict says no, say which condition failed (`sortWhy`)
+          if (!sort && srcs.every((x) => x.list)) {
+            const L = lists.get(srcs[0].list) || {}
+            sortWhy = L.at == null ? `noReorder(seen ${O.reorders || 0})`
+              : (L.at < e.startTime - 150 || L.at > e.startTime + 1) ? `reorderAt${Math.round(L.at - e.startTime)}`
+              : Math.abs((L.top ?? 0) - (L.top0 ?? 0)) > 1 ? `listMoved${Math.round((L.top ?? 0) - (L.top0 ?? 0))}`
+              : L.same !== true ? 'membership'
+              : (O.lastRowText == null || O.lastRowText < e.startTime - 5000) ? 'noQuote'
+              : 'geometry'
+          }
+        }
+        O.shifts.push({ t: Math.round(e.startTime), v: Math.round(e.value * 10000) / 10000, chart, area, areas, who, ownText, ...(sort ? { sort } : {}), ...(sortWhy ? { sortWhy } : {}), ...(cause ? { cause } : {}) })
       }
     }).observe({ type: 'layout-shift', buffered: true })
   } catch (e) { /* no layout-shift entries */ }
@@ -340,12 +403,35 @@ function openProbe() {
   if (window.__shiftCause) {
     O.muts = []
     O.lastText = new WeakMap()   // element -> when its own text last changed
+    // (2026-11-30, the lead's ruling) a LIVE-SORT reorder: a list whose children were MOVED (the same nodes removed and added
+    // in one batch: React re-ordering keyed rows), and when a row's text (a quote) last changed
+    O.lastReorder = new WeakMap()   // list element -> { t: when its children were last re-ordered, top: its top then }
+    O.lastRowText = null
     const nm = (el) => (el && el.tagName ? `${el.tagName.toLowerCase()}.${String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className || '').split(' ')[0].slice(0, 40)}` : null)
     const mask = (t) => String(t || '').slice(0, 16).replace(/[A-Za-z]/g, 'a').replace(/[0-9]/g, '9')
     const start = () => {
       try {
         new MutationObserver((list) => {
           const t = performance.now()
+          const moved = new Map()   // list element -> { add: Set, rem: Set }
+          for (const m of list) {
+            if (m.type === 'childList' && m.target.nodeType === 1) {
+              const g = moved.get(m.target) || { add: new Set(), rem: new Set() }
+              m.addedNodes.forEach((x) => g.add.add(x)); m.removedNodes.forEach((x) => g.rem.add(x))
+              moved.set(m.target, g)
+            }
+            if (m.type === 'characterData' || (m.type === 'childList' && [...m.addedNodes, ...m.removedNodes].some((x) => x.nodeType === 3))) {
+              const host = m.target.nodeType === 1 ? m.target : m.target.parentElement
+              if (host && host.closest && host.closest('[data-watch-sym],[class*="listRow"]')) O.lastRowText = t
+            }
+          }
+          for (const [listEl, g] of moved) {
+            if (g.add.size && g.add.size === g.rem.size && [...g.add].every((x) => g.rem.has(x))) {
+              const keys = [...listEl.children].map((c) => c.getAttribute('data-watch-sym') || c.textContent.slice(0, 24)).sort().join('|')
+              O.lastReorder.set(listEl, { t, top: listEl.getBoundingClientRect().top, keys })
+              O.reorders = (O.reorders || 0) + 1
+            }
+          }
           for (const m of list) {
             const el = m.target.nodeType === 1 ? m.target : m.target.parentElement
             if (!el || el.tagName === 'CANVAS' || el.closest('canvas')) continue
@@ -404,7 +490,8 @@ function openProbe() {
   }
   requestAnimationFrame(tick)
 }
-export const OPEN_PROBE_JS = `(${openProbe.toString()})()`
+// the probe and the pure verdict it calls (sortVerdict), in one page-side scope
+export const OPEN_PROBE_JS = `(() => { const sortVerdict = ${sortVerdict.toString()}; (${openProbe.toString()})() })()`
 /** The ACT probe's page library, as source (paint_read_check.mjs loads it into a sandbox to rail A.read). */
 export const ACT_LIB_SRC = actLib.toString()
 
@@ -876,11 +963,12 @@ export async function runActs(ctx) {
       'loading', 'disabled-by-default-v8.cpu_profiler', 'scheduler', 'v8', 'v8.gc', 'disabled-by-default-v8.gc', 'navigation', 'blink.lifecycle']
     for (let r = 0; r < n; r++) {
       await sleep(Number(arg('reopen-gap-ms', '4000')))   // the copies the first document wrote (debounced, at idle) are in
-      const traced = r === 0 && arg('reopen-trace', '') === '1'
+      // --reopen-trace=all (2026-11-30, E1's repeat-open gap): EVERY repeat document traced, <out>.actreopen<r>.trace.json
+      const traced = arg('reopen-trace', '') === 'all' || (r === 0 && arg('reopen-trace', '') === '1')
       if (traced) await traceStart(BOOT_CATS)
       await openCharts()
       await take(`repeat ${r + 1}`)
-      if (traced) await traceStop('reopen1')
+      if (traced) await traceStop(`reopen${r + 1}`)
     }
     const altEmail = process.env.BENCH_EMAIL_2
     const altPass = process.env.BENCH_PASSWORD_2

@@ -34,6 +34,38 @@ describe('MemberDataPanel', () => {
     expect(memberSeriesInfo('MY:FLOWS').historyBegins).toBe('2026-11-20')
   })
 
+  // I4 — a key goes in once and never comes back: listed masked, the field cleared as it is sent, the answer masked
+  it('lists saved keys masked, clears the key as it is sent, and never shows it back', async () => {
+    const secret = ['vk', 'fake', String(Date.now()), 'zz9'].join('-')
+    const keys = [{ name: 'FMP', host: 'financialmodelingprep.com', placement: 'query', param: 'apikey',
+      masked: '••••A1B2', readable: true, usedBy: ['MY:EPS'] }]
+    const posted = []
+    const f = vi.fn((path, opts = {}) => {
+      if (path.endsWith('/keys') && opts.method === 'POST') {
+        posted.push(JSON.parse(opts.body))
+        return ok({ key: { name: 'NEWKEY', host: 'data.example.com', masked: '••••' + secret.slice(-4) } })
+      }
+      if (path.endsWith('/keys')) return ok({ keys })
+      return ok({ series: [], ownData: [{ ticker: 'MY:OWN_ENTRIES', words: 'positions you opened', formula: "sym('MY:OWN_ENTRIES', close)" }] })
+    })
+    const { container } = render(<MemberDataPanel fetchImpl={f} />)
+    fireEvent.click(screen.getByRole('button', { name: /Your data/ }))
+    await waitFor(() => expect(screen.getByText(/••••A1B2/)).toBeTruthy())
+    expect(screen.getByText(/Used by MY:EPS/)).toBeTruthy()
+    expect(screen.getByText("sym('MY:OWN_ENTRIES', close)")).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Key name'), { target: { value: 'NEWKEY' } })
+    fireEvent.change(screen.getByLabelText('Vendor address'), { target: { value: 'data.example.com' } })
+    const keyInput = screen.getByLabelText('Key')
+    expect(keyInput.getAttribute('type')).toBe('password')
+    fireEvent.change(keyInput, { target: { value: secret } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save key' }))
+    expect(keyInput.value).toBe('')
+    await waitFor(() => expect(screen.getByText(/Key NEWKEY saved for data.example.com/)).toBeTruthy())
+    expect(posted).toHaveLength(1)
+    expect(posted[0]).toMatchObject({ name: 'NEWKEY', key: secret, host: 'data.example.com', placement: 'query', param: 'apikey' })
+    expect(container.innerHTML.includes(secret)).toBe(false)
+  })
+
   it('carries no em dash in what a member reads', () => {
     const src = readFileSync('src/components/chart/builder/MemberDataPanel.jsx', 'utf8')
     const ui = src.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n')
