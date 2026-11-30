@@ -34,17 +34,63 @@ def _tier(sq, tf):
             for r in sq.get_bars("SPY", tf, 10 ** 6)}
 
 
-def test_a_settled_day_deletes_the_isolated_print_rederives_and_seals(day):
+def _fresh15(sq):
+    return {int(b["t"]): (float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(b["v"]))
+            for b in bars_fetch._resample_derived("15", [dict(t=r[0], o=r[1], h=r[2], l=r[3], c=r[4], v=r[5])
+                                                          for r in sq.get_bars("SPY", "5", 10 ** 6)])}
+
+
+def test_the_first_read_only_records_PENDING_and_seals_nothing_over_it(day):
+    """(review of #3354) tonight's settle sees the print lacking: recorded pending (its snapshot), not deleted; the
+    day is not the vendor's word yet, so no seal advances over it."""
     sq, vendor, k, prev_end = day
     counts = bls.settle_pass(_AFTER)
-    assert k not in _tier(sq, "5") and counts["rows_deleted"] == 1 and counts.get("reconcile_refused", 0) == 0
-    fresh15 = {int(b["t"]): (float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(b["v"]))
-               for b in bars_fetch._resample_derived("15", [dict(t=r[0], o=r[1], h=r[2], l=r[3], c=r[4], v=r[5])
-                                                             for r in sq.get_bars("SPY", "5", 10 ** 6)])}
-    assert _tier(sq, "15") == fresh15
-    assert sq.series_meta("SPY", "5")["sealed_through"] > prev_end         # sealed over the day
-    logged = sq._conn().execute("SELECT reason FROM reseal_changes WHERE ts=?", (k,)).fetchone()
-    assert logged == ("settle-delete",)                                        # the undo log, first
+    assert k in _tier(sq, "5") and counts["rows_pending_delete"] == 1 and counts["rows_deleted"] == 0
+    assert counts["rows_vendor_lacks"] >= 1                                    # still counted when ON
+    assert sq._conn().execute("SELECT ts FROM settle_pending_deletes").fetchall() == [(k,)]
+    assert sq.series_meta("SPY", "5")["sealed_through"] == prev_end
+
+
+def test_the_second_read_confirms_deletes_rederives_and_seals(day, monkeypatch):
+    """The next pass's read still lacks it and the row is unchanged: deleted (undo-logged), 15m re-derived, sealed."""
+    sq, vendor, k, prev_end = day
+    bls.settle_pass(_AFTER)
+    bls._reset_for_tests()
+    monkeypatch.setattr(bls, "SETTLE_RECONCILE", True)
+    with bls._lock:
+        bls._covered5.add("SPY")
+    counts = bls.settle_pass(_AFTER)                   # the next pass (its own read of the pending keys' session)
+    assert k not in _tier(sq, "5") and counts["rows_deleted"] == 1
+    assert _tier(sq, "15") == _fresh15(sq)
+    assert sq.series_meta("SPY", "5")["sealed_through"] > prev_end
+    assert sq._conn().execute("SELECT reason FROM reseal_changes WHERE ts=?", (k,)).fetchone() == ("settle-delete",)
+    assert sq._conn().execute("SELECT COUNT(*) FROM settle_pending_deletes").fetchone()[0] == 0
+
+
+def test_a_late_publish_or_a_late_fold_is_never_deleted(day, monkeypatch):
+    """Between the two reads the vendor published the bar (or the live fold rewrote the row): dropped from pending,
+    never deleted."""
+    sq, vendor, k, prev_end = day
+    bls.settle_pass(_AFTER)
+    o, h, l, c, v = _tier(sq, "5")[k]
+    sq.put_bars("SPY", "5", [{"t": k, "o": o, "h": h + 0.5, "l": l, "c": c, "v": v + 5}])   # a late fold
+    bls._reset_for_tests()
+    monkeypatch.setattr(bls, "SETTLE_RECONCILE", True)
+    with bls._lock:
+        bls._covered5.add("SPY")
+    counts = bls.settle_pass(_AFTER)
+    assert k in _tier(sq, "5") and counts["rows_deleted"] == 0
+    assert sq._conn().execute("SELECT COUNT(*) FROM settle_pending_deletes").fetchone()[0] in (0, 1)
+
+
+def test_the_delete_reads_under_the_write_lock_and_spares_a_changed_row(env):
+    """bars_sqlite.delete_rows_if_unchanged: a row changed since its snapshot is spared."""
+    sq, vendor = env
+    sq.put_bars("SPY", "5", [{"t": _ts(11, 0), "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1},
+                             {"t": _ts(11, 5), "o": 2.0, "h": 2.0, "l": 2.0, "c": 2.0, "v": 2}])
+    snap = {_ts(11, 0): (_ts(11, 0), 1.0, 1.0, 1.0, 1.0, 1), _ts(11, 5): (_ts(11, 5), 9.0, 9.0, 9.0, 9.0, 9)}
+    assert sq.delete_rows_if_unchanged("SPY", "5", snap) == [_ts(11, 0)]
+    assert [int(r[0]) for r in sq.get_bars("SPY", "5", 10)] == [_ts(11, 5)]
 
 
 def test_a_read_before_the_day_settled_deletes_nothing_and_seals_nothing(day, monkeypatch):
@@ -53,7 +99,7 @@ def test_a_read_before_the_day_settled_deletes_nothing_and_seals_nothing(day, mo
     early = float(_ts(20, 5))                                  # 5 min after the extended close, under the 30 min clock
     monkeypatch.setattr(bls.time, "time", lambda: early)
     counts = bls.settle_pass(_AFTER)
-    assert k in _tier(sq, "5") and counts["reconcile_refused"] == 1
+    assert k in _tier(sq, "5") and counts["reconcile_refused"] == 1 and counts.get("rows_pending_delete", 0) == 0
     assert sq.series_meta("SPY", "5")["sealed_through"] == prev_end
     assert _time is not None
 
@@ -82,3 +128,37 @@ def test_off_keeps_the_old_settle(day, monkeypatch):
     monkeypatch.setattr(bls, "SETTLE_RECONCILE", False)
     counts = bls.settle_pass(_AFTER)
     assert k in _tier(sq, "5") and "rows_deleted" not in counts
+
+
+
+def test_F1_a_refused_day_never_deletes_a_derived_row(day, monkeypatch):
+    """A refused day re-derives write-only: an unsupported derived 15m row stays (derived_deleted == 0)."""
+    sq, vendor, k, prev_end = day
+    t15 = _ts(19, 45)
+    with sq._WRITE_LOCK:
+        c = sq._conn()
+        c.executemany("DELETE FROM ohlcv WHERE ticker='SPY' AND tf='5' AND ts=?", [(t15 + 300 * i,) for i in range(3)])
+        c.commit()
+    sq.put_bars("SPY", "15", [{"t": t15, "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 0}])   # no base, a carry
+    early = float(_ts(20, 5))
+    monkeypatch.setattr(bls.time, "time", lambda: early)
+    counts = bls.settle_pass(_AFTER)
+    assert counts["reconcile_refused"] == 1 and counts.get("derived_deleted", 0) == 0
+    assert t15 in _tier(sq, "15")
+
+
+def test_a_half_day_gap_row_is_kept_and_not_counted(day, monkeypatch):
+    """On a half day the vendor's aggregates are blind in [13:01, 16:00): a 13:30 row is never pending."""
+    from api.services import halfday_gap
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    sq, vendor, k, prev_end = day
+    d = datetime(2026, 11, 11, tzinfo=ZoneInfo("America/New_York")).date()
+    lo, hi = _ts(13, 1), _ts(16, 0)
+    monkeypatch.setattr(halfday_gap, "gap_window", lambda dd: (lo, hi) if dd == d else None)
+    t = _ts(13, 30)
+    vendor["rows"][("SPY", "5")] = [b for b in vendor["rows"][("SPY", "5")] if b["t"] != t]
+    counts = bls.settle_pass(_AFTER)
+    assert t in _tier(sq, "5")
+    pend = {r[0] for r in sq._conn().execute("SELECT ts FROM settle_pending_deletes")}
+    assert t not in pend and pend == {k} and counts["rows_pending_delete"] == 1
