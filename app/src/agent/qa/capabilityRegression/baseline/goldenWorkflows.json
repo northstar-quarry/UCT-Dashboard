@@ -1792,7 +1792,7 @@
     },
     {
       "id": "GW-S4.study-catalog-then-run",
-      "source": "Research S4-3 (DRAFT, 11-29): the model plans study.catalog, then study.run; the member sees the study, the step result carries only rs: refs",
+      "source": "Research S4-3 (DRAFT, 11-29; AUDIT v2-only): on planner v1 a study op is never offered, so a v1 model that still plans study.catalog / study.run runs NOTHING (the server keeps only offered actions); planner v2 runs them (agentStudyCaps, the scratch-tree e2e)",
       "kinds": "ALL",
       "capabilities": [
         "study.catalog",
@@ -1815,10 +1815,7 @@
             ]
           },
           "expect": {
-            "reads": [
-              "^POST /api/agent/data .*catalog\\.describe.*\"match\":\"revenue\""
-            ],
-            "says": [
+            "saysNot": [
               "UCT research catalog"
             ],
             "unchanged": true,
@@ -1839,10 +1836,7 @@
             ]
           },
           "expect": {
-            "reads": [
-              "^POST /api/agent/data .*study\\.run.*read_periods"
-            ],
-            "says": [
+            "saysNot": [
               "Synthetic study: 8 quarters read"
             ],
             "unchanged": true,

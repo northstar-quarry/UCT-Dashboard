@@ -59,7 +59,7 @@ import { STEP_TAG } from './ledger/types'
 import { compoundSeeds, stepPlanSeeds, followUpSeeds, notDoneSeeds, wholeSeeds } from './ledger/seeds'
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
 import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, withStepParents } from './ledger/accountingRun.js'
-import { buildContext, refreshContext, manifestFor, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
+import { buildContext, refreshContext, manifestFor, forPlannerV1, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 // the widget's own filter chips are not set from the Agent here (open owner decision); the member is pointed at the control itself
 import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
@@ -3459,7 +3459,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         }
       }
       if (!nl1) { // ── the legacy routed request: unchanged (not re-indented) ──
-      const full = manifestFor({ ...capCtx, manageIndicators })
+      const full = forPlannerV1(manifestFor({ ...capCtx, manageIndicators }))     // ⛔ v1 never offers a planner-v2-only domain
       // limit = the server's per-request maximum; budget = what one routed request may carry.
       // Gate B (0C): the member's live names and the lexicon's typo readings route too (routing.js)
       const routeOpts = { enabled: routingEnabled(), pendingActions: p?.kind === 'proposal' ? p.ops.map(o => o.action) : [], recentActions: lastActionsRef.current, limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: MANIFEST_CONTRACT.routingThreshold,

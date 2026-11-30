@@ -16,7 +16,7 @@
 // eval capture (testing/capture.js), so what is measured is what would be sent. Which actions a request
 // carries is decided by nl1/selection.js (a fixed core + bounded additions, under the 60-action limit).
 
-import { buildContext, manifestFor, getCapability, isRef, MANIFEST_VERSION } from '../capabilities'
+import { buildContext, manifestFor, forPlannerV1, getCapability, isRef, MANIFEST_VERSION } from '../capabilities'
 import { planOps, collectTargets } from '../executor'
 import { serverServesNl1 } from '../agentClient'
 import { routingNames } from '../routing'
@@ -67,7 +67,7 @@ const MAX_ARGS_CHARS = 300
  */
 export function buildNl1Request({ host, text, capCtx = {}, manageIndicators = false, memory = null, epoch = null,
   pendingQuestion = null, pendingProposal = null, isProtectedLayout = null, need = [], budget = undefined, prevText = '' }) {
-  const full = manifestFor({ ...capCtx, manageIndicators })
+  const full = forPlannerV1(manifestFor({ ...capCtx, manageIndicators }))     // ⛔ NL-1 is planner v1: no planner-v2-only domain
   const readings = new Map()          // the lexicon's typo readings, once per text (selection asks several times)
   const selOpts = {
     text, budget, prevText,

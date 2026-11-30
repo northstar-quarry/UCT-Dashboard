@@ -11,7 +11,7 @@ Catalog: **301** capabilities (every server-gated kind on; 265 with production's
 | routing | 242 / 301 |
 | args | 250 / 301 |
 | execution | 247 / 301 |
-| receipt | 216 / 301 |
+| receipt | 214 / 301 |
 | refusal | 35 / 301 |
 | permission | 293 / 301 |
 | undo | 86 / 146 |
@@ -295,8 +295,8 @@ Catalog: **301** capabilities (every server-gated kind on; 265 with production's
 | stock.uctRating | stockResearch | local | none | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | · | ✗ | ✓ |
 | stock.volumeFootprint | stockStudies | local | none | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | · | ✗ | ✓ |
 | stock.yearlyHighsLows | marketAnswers | local | none | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | · | ✗ | ✓ |
-| study.catalog | — | local | none | ✓ | ✗ | ✓ | ✓ | ✓ | ✗ | ✓ | · | ✓ | ✗ |
-| study.run | — | local | none | ✓ | ✗ | ✓ | ✓ | ✓ | ✗ | ✓ | · | ✓ | ✗ |
+| study.catalog | — | local | none | ✓ | ✗ | ✓ | ✓ | ✗ | ✗ | ✓ | · | ✓ | ✗ |
+| study.run | — | local | none | ✓ | ✗ | ✓ | ✓ | ✗ | ✗ | ✓ | · | ✓ | ✗ |
 | terminal.board | workspace | local | none | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | ✓ | · | ✗ | ✗ |
 | terminal.buildBoard | workspace | confirm | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ |
 | terminal.runCommand | workspace | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |

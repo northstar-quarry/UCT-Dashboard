@@ -52,7 +52,10 @@ describe('registered only when /config says study, with both kinds served', () =
   })
 })
 
-describe('end to end: catalog, then a study; the member sees it, the model never gets a value', () => {
+// The EXECUTOR path (the same one planner v2's steps run through: steps.js -> execute -> record -> outcomeOf), scripted
+// through the v1 transport's mock: the mock hands the ops straight to the executor. A real v1 server never returns these ops,
+// because v1 never offers a planner-v2-only domain (qa/capabilityRegression/plannerV1StudyExclusion.test.jsx).
+describe('end to end through the executor: catalog, then a study; the member sees it, the model never gets a value', () => {
   let envelopes, records, turnBodies
   beforeEach(async () => {
     envelopes = []; records = []; turnBodies = []

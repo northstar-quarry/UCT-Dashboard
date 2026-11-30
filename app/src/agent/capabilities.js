@@ -386,6 +386,15 @@ export function availableCapabilities(ctx = {}) {
 }
 
 /** The model-facing manifest: metadata only, no code. */
+// ⛔ PLANNER-V2-ONLY DOMAINS (Research S4-3; AUDIT: v2-only for its T2). Planner v1 never OFFERS a capability of these
+// domains: its routed request is packed under a per-request budget, and an ungrouped capability rides along on every
+// request INSIDE that budget (measured: study.catalog + study.run cut a group on 88 of 1344 corpus turns). Keyed on the
+// capability's DOMAIN, never a name list, so a future study.* capability is excluded by construction. Planner v2 sends the
+// whole manifest (steps.js) and lists them under its `history` domain tool.
+export const PLANNER_V2_ONLY_DOMAINS = Object.freeze(['study'])
+/** The manifest planner v1 may offer: `manifest` without the planner-v2-only domains. */
+export const forPlannerV1 = (manifest) => (manifest || []).filter(c => !PLANNER_V2_ONLY_DOMAINS.includes(c?.domain))
+
 export function manifestFor(ctx = {}) {
   return availableCapabilities(ctx).map(c => ({
     name: c.name, domain: c.domain, target: c.target, summary: c.summary,
