@@ -76,7 +76,8 @@ const flushLogs = () => {
   if (streamLog.length) { appendFileSync(`${OUT}/streams.jsonl`, streamLog.map((x) => JSON.stringify(x)).join('\n') + '\n'); streamLog.length = 0 }
 }
 let aborting = null
-const win = { n: 0, e5: 0, e429: 0, ms: [] }
+const win = { n: 0, e5: 0, e429: 0, data: [], web: [] }
+const isData = (ep) => /^(bars|hist|stream|poll:bars-tail)/.test(String(ep || ''))   // the data path the p95 abort judges
 const cfBlock = (status, ctype, text) => status === 403 || status === 1010 || status === 1015 || status === 429 && /cloudflare/i.test(text || '') || (/text\/html/.test(ctype || '') && /cf-chl|challenge-platform|Attention Required|Just a moment/i.test(text || ''))
 
 // one GET: the endpoint class (for the tables), timing to headers and to the end, the server's own timing and edge route
@@ -105,7 +106,7 @@ async function get(acct, path, ep, { stream = false, signal } = {}) {
 }
 function record(rec) {
   reqLog.push(rec)
-  win.n++; if (rec.st >= 500 || rec.err) win.e5++; if (rec.st === 429) win.e429++; if (rec.ms != null) win.ms.push(rec.ms)
+  win.n++; if (rec.st >= 500 || rec.err) win.e5++; if (rec.st === 429) win.e429++; if (rec.ms != null) (isData(rec.ep) ? win.data : win.web).push(rec.ms)
 }
 
 // ---- sign in: one login per account per shard (login is 5/min per IP)
@@ -232,14 +233,21 @@ function abort(reason) {
 // ---- the 10 s windows: the abort rule
 const breaches = []
 function windowTick() {
-  const ms = win.ms.sort((a, b) => a - b)
-  const p95 = ms.length ? ms[Math.min(ms.length - 1, Math.floor(0.95 * ms.length))] : null
-  const w = { t: Date.now(), step: curStep, n: win.n, e5: win.e5, e429: win.e429, p95, rate5: win.n ? win.e5 / win.n : 0 }
+  const p95of = (a) => { a.sort((x, y) => x - y); return a.length ? a[Math.min(a.length - 1, Math.floor(0.95 * a.length))] : null }
+  const p95 = p95of(win.data), p95web = p95of(win.web)
+  const w = { t: Date.now(), step: curStep, n: win.n, e5: win.e5, e429: win.e429, p95, p95web, nData: win.data.length, nWeb: win.web.length, rate5: win.n ? win.e5 / win.n : 0 }
   appendFileSync(`${OUT}/windows.jsonl`, JSON.stringify(w) + '\n')
-  breaches.push(w.n >= 20 && (w.rate5 > 0.01 || (p95 != null && p95 > 2000)))
+  // (the lead's ruling b, 2026-11-30) 5xx > 1% over EVERYTHING; the p95 > 2 s abort judges the DATA PATH only (bars,
+  // bars-history, hist, the stream connects; web's page reads are reported, not judged); a SAFETY STOP when web's own
+  // p95 is over 10 s (no load piled onto a sick web). Each held 60 s.
+  const why = []
+  if (w.n >= 20 && w.rate5 > 0.01) why.push(`5xx ${(w.rate5 * 100).toFixed(2)}%`)
+  if (w.nData >= 10 && p95 != null && p95 > 2000) why.push(`data-path p95 ${p95} ms`)
+  if (w.nWeb >= 10 && p95web != null && p95web > 10000) why.push(`SAFETY STOP: web p95 ${p95web} ms`)
+  breaches.push(why.length ? why.join(', ') : null)
   if (breaches.length > 6) breaches.shift()
-  if (breaches.length === 6 && breaches.every(Boolean)) abort(`threshold held 60 s at step ${curStep} (${STEPS[curStep]} members): last window 5xx ${(w.rate5 * 100).toFixed(2)}% p95 ${p95} ms`)
-  win.n = 0; win.e5 = 0; win.e429 = 0; win.ms = []
+  if (breaches.length === 6 && breaches.every(Boolean)) abort(`threshold held 60 s at step ${curStep} (${STEPS[curStep]} members): ${why.join(', ')}`)
+  win.n = 0; win.e5 = 0; win.e429 = 0; win.data = []; win.web = []
   flushLogs()
 }
 
