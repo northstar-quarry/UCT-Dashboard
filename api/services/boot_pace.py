@@ -27,13 +27,17 @@ from contextlib import contextmanager
 ENV_ENABLED = "BOOT_PACE_ENABLED"
 ENV_WINDOW = "BOOT_PACE_WINDOW_S"
 ENV_YIELD = "BOOT_PACE_YIELD_S"
+ENV_WAIT = "BOOT_PACE_WAIT_MAX_S"
 DEFAULT_WINDOW_S = 180.0
 DEFAULT_YIELD_S = 0.05
+#: (review of #3478, F3) the longest any item waits for its turn: past it the item runs UNPACED (counted), so a slow
+#: or hung warmer can never hold the others back for long, nor past the window.
+DEFAULT_WAIT_MAX_S = 10.0
 
 _t0 = time.monotonic()
 _active = False
 _slot = threading.Lock()
-_stats = {"paced": 0, "passed": 0, "waited_s": 0.0}
+_stats = {"paced": 0, "passed": 0, "waited_s": 0.0, "wait_timeouts": 0, "window_closed_while_waiting": 0}
 
 
 def _num(env: str, default: float, lo: float, hi: float) -> float:
@@ -70,13 +74,25 @@ def pace(name: str = ""):
         yield
         return
     t = time.monotonic()
-    with _slot:
-        _stats["waited_s"] += time.monotonic() - t
-        _stats["paced"] += 1
+    got = _slot.acquire(timeout=_num(ENV_WAIT, DEFAULT_WAIT_MAX_S, 0.1, 120.0))
+    _stats["waited_s"] += time.monotonic() - t
+    if not got:
+        _stats["wait_timeouts"] += 1              # its turn never came: run now, unpaced
+        yield
+        return
+    if not in_window():
+        _slot.release()                           # the window closed while it waited: pass through
+        _stats["window_closed_while_waiting"] += 1
+        yield
+        return
+    _stats["paced"] += 1
+    try:
+        yield
+    finally:
         try:
-            yield
-        finally:
             time.sleep(_num(ENV_YIELD, DEFAULT_YIELD_S, 0.0, 1.0))
+        finally:
+            _slot.release()
 
 
 def paced(name: str, fn):
@@ -95,4 +111,9 @@ def _reset_for_tests() -> None:
     global _active, _t0
     _active = False
     _t0 = time.monotonic()
-    _stats.update(paced=0, passed=0, waited_s=0.0)
+    _stats.update(paced=0, passed=0, waited_s=0.0, wait_timeouts=0, window_closed_while_waiting=0)
+    if _slot.locked():
+        try:
+            _slot.release()
+        except RuntimeError:
+            pass

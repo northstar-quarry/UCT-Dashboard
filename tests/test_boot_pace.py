@@ -78,22 +78,134 @@ def test_a_bad_knob_falls_back_to_the_default(monkeypatch):
     assert bp.in_window() is False
 
 
-def test_the_cold_start_preload_is_paced_and_a_request_load_is_not(monkeypatch):
+def _guard(monkeypatch, loaders):
     from api.services.discord_render import cold_start_guard as csg
-    seen = []
-    monkeypatch.setattr(bp, "paced", lambda name, fn: seen.append(name) or fn)
-    monkeypatch.setattr(csg, "_loaders", {"import:a": lambda: 1, "import:b": lambda: 2})
+    monkeypatch.setattr(csg, "_loaders", dict(loaders))
     monkeypatch.setattr(csg, "_futures", {})
-    csg._ensure_submitted("import:a")                          # a request's own load
-    assert seen == []
-    csg.start_boot_preload()                                   # the boot preload
-    assert seen == ["cold-preload import:b"]                   # (a was already submitted, unpaced)
+    return csg
 
 
-def test_every_boot_warmer_is_paced_and_the_lifespan_activates_it():
+def test_f1_in_the_window_the_preload_submits_one_name_at_a_time(monkeypatch):
+    live, peak, lock, done = [0], [0], threading.Lock(), []
+
+    def loader(n):
+        def _l():
+            with lock:
+                live[0] += 1
+                peak[0] = max(peak[0], live[0])
+            time.sleep(0.15)                                 # longer than the yield: only the wait keeps them apart
+            with lock:
+                live[0] -= 1
+            done.append(n)
+        return _l
+
+    csg = _guard(monkeypatch, {f"import:m{i}": loader(i) for i in range(4)})
+    bp.activate()
+    assert csg.start_boot_preload() == 4
+    for _ in range(300):
+        if len(done) == 4:
+            break
+        time.sleep(0.02)
+    for t in [t for t in threading.enumerate() if t.name == "cold-preload-pacer"]:
+        t.join(5)                                            # the pacer's last yield finishes inside this test
+    assert len(done) == 4 and peak[0] == 1                   # never two boot loads at once
+
+
+def test_f1_f2_a_request_load_runs_unpaced_while_a_paced_item_holds_the_slot(monkeypatch):
+    csg = _guard(monkeypatch, {"import:wanted": lambda: "ready"})
+    bp.activate()
+    with bp.pace("a long boot warmer"):                      # the slot is held
+        fut = csg._ensure_submitted("import:wanted")         # a request's own load
+        assert fut.result(timeout=2) == "ready"              # completes now, not after the warmer
+
+
+def test_outside_the_window_the_preload_submits_everything_at_once(monkeypatch):
+    csg = _guard(monkeypatch, {"import:a": lambda: 1, "import:b": lambda: 2})
+    assert csg.start_boot_preload() == 2
+    assert set(csg._futures) == {"import:a", "import:b"}
+
+
+def test_f3_a_waiter_never_waits_past_the_bound(monkeypatch):
+    monkeypatch.setenv(bp.ENV_WAIT, "0.2")
+    bp.activate()
+    ran = []
+    holder_in, release = threading.Event(), threading.Event()
+
+    def hold():
+        with bp.pace("hung warmer"):
+            holder_in.set()
+            release.wait(5)
+
+    t = threading.Thread(target=hold)
+    t.start()
+    holder_in.wait(2)
+    t0 = time.monotonic()
+    with bp.pace("next warmer"):
+        ran.append(time.monotonic() - t0)
+    release.set()
+    t.join(5)
+    assert ran and ran[0] < 1.0 and bp.stats()["wait_timeouts"] == 1
+
+
+def test_f3_a_waiter_passes_through_once_the_window_closed(monkeypatch):
+    monkeypatch.setenv(bp.ENV_WINDOW, "60")
+    bp.activate()
+    holder_in, release = threading.Event(), threading.Event()
+
+    def hold():
+        with bp.pace("warmer"):
+            holder_in.set()
+            release.wait(5)
+
+    t = threading.Thread(target=hold)
+    t.start()
+    holder_in.wait(2)
+    out = []
+
+    def waiter():
+        with bp.pace("late"):
+            out.append("ran")
+
+    w = threading.Thread(target=waiter)
+    w.start()
+    time.sleep(0.1)
+    bp.activate(time.monotonic() - 61)                       # the window closes while it waits
+    release.set()
+    w.join(5)
+    t.join(5)
+    assert out == ["ran"] and bp.stats()["window_closed_while_waiting"] == 1
+    assert not bp._slot.locked()
+
+
+def test_every_boot_warmer_is_paced_except_the_charts_gate_and_rs_and_the_lifespan_activates_it():
     import api.main as m
     src = inspect.getsource(m)
-    for label in ('"hot-tier"', '"rs-rankings"', '"industry-map"', '"darkpool"', 'f"scanner {name}"',
-                  '"priority-audit"', 'f"dashboard-warm {label}"'):
+    for label in ('"industry-map"', '"darkpool"', 'f"scanner {name}"', '"priority-audit"', 'f"dashboard-warm {label}"'):
         assert f"boot_pace.pace({label})" in src, label
+    for label in ('"hot-tier"', '"rs-rankings"'):
+        assert f"boot_pace.pace({label})" not in src, label
     assert "_boot_pace.activate(_BOOT_T0)" in src
+
+
+def test_f1_the_preload_waits_its_turn_behind_another_boot_warmer(monkeypatch):
+    submitted = []
+    csg = _guard(monkeypatch, {"import:x": lambda: submitted.append("x")})
+    bp.activate()
+    holder_in, release = threading.Event(), threading.Event()
+
+    def other_warmer():
+        with bp.pace("dashboard-warm movers"):
+            holder_in.set()
+            release.wait(5)
+
+    t = threading.Thread(target=other_warmer)
+    t.start()
+    holder_in.wait(2)
+    csg.start_boot_preload()
+    time.sleep(0.3)
+    assert submitted == [] and "import:x" not in csg._futures   # not submitted while the other warmer runs
+    release.set()
+    t.join(5)
+    for p in [p for p in threading.enumerate() if p.name == "cold-preload-pacer"]:
+        p.join(5)
+    assert submitted == ["x"]
