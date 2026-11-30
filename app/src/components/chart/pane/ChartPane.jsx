@@ -170,6 +170,8 @@ function _hash32(s) {
  *  digit never changes a width, and a raw hash would force a layout per chart per tick. A sign, a separator or another
  *  length still changes the signature; the digits of a symbol or company label (not tabular) are covered by the raw
  *  `sym` and header label beside this in both signatures. */
+// [diagnostic, #3332] the same test as `oneRowMode` (read where the trace is written)
+function oneRowModeForDiag(slots, mini, showTfBar) { return !!slots?.identityDragClass && !mini && showTfBar }
 export function rowFitSig(el) {
   if (!el) return '-'
   const html = el.innerHTML.replace(/[0-9]/g, '0')
@@ -838,6 +840,26 @@ function ChartPane({
   }, [paneWidth, headerLabel, sym])
   const ladderFitRef = useRef(null)
   const ladderHtmlRef = useRef('')   // [diagnostic, #3332] the row's masked markup at the last measured miss
+  // [diagnostic, #3332] render vs commit of this pane during a climb: a render that never commits, or commits in a later
+  // task, is a yielded / suspended / discarded render (the lane that splits the climb)
+  const diagRenderSeqRef = useRef(0)
+  diagRenderSeqRef.current += 1
+  try {
+    const T = typeof window !== 'undefined' ? window.__uctLadderTrace : null
+    if (Array.isArray(T) && oneRowModeForDiag(slots, mini, showTfBar)) {
+      T.push({ t: Math.round(performance.now()), k: 'render', chart: String(chartId || ''), l: rowLevel, seq: diagRenderSeqRef.current })
+      if (T.length > 400) T.splice(0, T.length - 400)
+    }
+  } catch { /* diagnostics only */ }
+  useLayoutEffect(() => {
+    try {
+      const T = typeof window !== 'undefined' ? window.__uctLadderTrace : null
+      if (Array.isArray(T) && oneRowModeForDiag(slots, mini, showTfBar)) {
+        T.push({ t: Math.round(performance.now()), k: 'layout', chart: String(chartId || ''), l: rowLevel, seq: diagRenderSeqRef.current })
+        if (T.length > 400) T.splice(0, T.length - 400)
+      }
+    } catch { /* diagnostics only */ }
+  })
   // One-row ladder: when anything in the row is clipped (the row itself, or the timeframe
   // strip squeezed inside it), take one more step — synchronously, before paint, until it
   // fits. Narrowing keeps the steps already taken (it can only need more); widening resets to
