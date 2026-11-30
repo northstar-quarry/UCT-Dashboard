@@ -38,7 +38,11 @@
     "AAII",
     "NAAIM",
     "EarningsWhispers",
-    "Benzinga"
+    "Benzinga",
+    "US Treasury",
+    "BLS",
+    "DOL",
+    "NY Fed"
   ],
   "families": {
     "earnings": {
@@ -442,9 +446,132 @@
             "dataClass": "derived_analytics"
           },
           "disclosure": "the max pain strike of the nearest monthly expiration in UCT's positioning read; the CURRENT level only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values"
+        },
+        "UCT_US10Y_YIELD": {
+          "code": "TY",
+          "unit": "percent",
+          "periods": {
+            "D": "us10y"
+          },
+          "store": "treasury_par_yields",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "us_treasury",
+            "dataClass": "par_yields"
+          },
+          "disclosure": "the US Treasury's daily par yield as the Treasury published it, each business day's known from the session after it (the curve is posted that evening), never on its own date; the Treasury does not revise it, and history begins with the first day UCT holds (about five years before UCT first read the curve)"
+        },
+        "UCT_US2Y_YIELD": {
+          "code": "TW",
+          "unit": "percent",
+          "periods": {
+            "D": "us2y"
+          },
+          "store": "treasury_par_yields",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "us_treasury",
+            "dataClass": "par_yields"
+          },
+          "disclosure": "the US Treasury's daily par yield as the Treasury published it, each business day's known from the session after it (the curve is posted that evening), never on its own date; the Treasury does not revise it, and history begins with the first day UCT holds (about five years before UCT first read the curve)"
+        },
+        "UCT_US10Y2Y_SPREAD": {
+          "code": "TS",
+          "unit": "percentage points",
+          "periods": {
+            "D": "us10y2y"
+          },
+          "store": "treasury_par_yields",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "us_treasury",
+            "dataClass": "par_yields"
+          },
+          "disclosure": "the 10-year less the 2-year US Treasury par yield of the same business day, known from the session after it (a day missing either yield is a gap); history begins with the first day UCT holds (about five years before UCT first read the curve)"
+        },
+        "UCT_FED_FUNDS_RATE": {
+          "code": "FR",
+          "unit": "percent",
+          "periods": {
+            "D": "fed_funds"
+          },
+          "store": "econ_release",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "nyfed",
+            "dataClass": "reference_rates"
+          },
+          "disclosure": "the effective federal funds rate as the Federal Reserve Bank of New York published it, each on the session its publication became known to UCT, never the day it describes; only releases UCT captured as published are read (values backfilled from the latest revised history never are), so history begins with the first release UCT captured live"
+        },
+        "UCT_CPI_YOY": {
+          "code": "CY",
+          "unit": "percent",
+          "periods": {
+            "D": "cpi_yoy"
+          },
+          "store": "econ_release",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "bls",
+            "dataClass": "economic"
+          },
+          "disclosure": "UCT's calculation of headline CPI's change from a year earlier from the Bureau of Labor Statistics' unadjusted index, each month's on the session its CPI release came out (8:30 AM ET), never the month it describes; that index is not revised, so history begins with the first release UCT holds, each placed by the release's own schedule"
+        },
+        "UCT_UNEMPLOYMENT_RATE": {
+          "code": "UR",
+          "unit": "percent",
+          "periods": {
+            "D": "unemployment_rate"
+          },
+          "store": "econ_release",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "bls",
+            "dataClass": "economic"
+          },
+          "disclosure": "the Bureau of Labor Statistics' unemployment rate, each month's on the session its Employment Situation release came out, never the month it describes; only releases UCT captured as published are read (values backfilled from the latest revised history never are), so history begins with the first release UCT captured live"
+        },
+        "UCT_INITIAL_CLAIMS": {
+          "code": "IC",
+          "unit": "claims",
+          "periods": {
+            "D": "initial_claims"
+          },
+          "store": "econ_release",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "dol",
+            "dataClass": "economic"
+          },
+          "disclosure": "the Department of Labor's seasonally adjusted initial jobless claims, each week's on the session its Thursday release came out, never the week it describes; only releases UCT captured as published are read (values backfilled from the latest revised history never are), so history begins with the first release UCT captured live"
         }
       },
       "fieldsRefused": {
+        "UCT_FRED_SERIES": {
+          "code": "FD",
+          "formulaOnly": true,
+          "why": "FRED's terms prohibit storing, caching or archiving its content and need the St. Louis Fed's written consent for commercial use, so UCT never reads it; UCT reads macro series from the agencies that publish them instead",
+          "unblock": "nothing for a series an agency publishes (ask for it by name: the 10-year or 2-year Treasury yield, the 10-year less 2-year spread, fed funds, CPI year over year, the unemployment rate, initial claims); a FRED-only series would need the St. Louis Fed's written consent",
+          "asked": [
+            "fred",
+            "alfred",
+            "st louis fed"
+          ]
+        },
+        "UCT_HY_CREDIT_SPREAD": {
+          "code": "HY",
+          "formulaOnly": true,
+          "why": "the high-yield credit spread is ICE BofA's index, which no agency publishes and UCT holds no licence for, so it is not shown on a member's chart",
+          "unblock": "a licence from ICE Data Indices clearing member display, recorded on UCT's licensing register",
+          "asked": [
+            "high yield spread",
+            "hy spread",
+            "hy oas",
+            "credit spread",
+            "junk spread",
+            "junk bond spread"
+          ]
+        },
         "_": "Ids refused by their own name and reason (each a `code` the engine names it by). An id in neither list is refused as one UCT does not serve.",
         "EARNINGS_PER_SHARE": {
           "code": "EP",

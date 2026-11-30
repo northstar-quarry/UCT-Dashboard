@@ -1387,3 +1387,49 @@ def install_shared(token: str,
         raise _share_http(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# ─── ⭐ H13 — comments on a bar of a shared indicator ─────────────────────────
+#
+# The caller's OWN definition id names the thread: their own indicator's, or (a copy installed from a share link
+# that is still on) the author's. The server resolves both; no member id is ever taken from the request
+# (`definition_bar_comments.thread_for`).
+
+class _CommentBody(BaseModel):
+    barTime: str = Field(..., max_length=16)
+    body: str = Field(..., max_length=4000)
+
+
+def _comment_http(exc: Exception) -> HTTPException:
+    return HTTPException(status_code=getattr(exc, "status", 400), detail=getattr(exc, "message", str(exc)))
+
+
+@router.get("/{def_id}/comments")
+def list_bar_comments(def_id: str, bar: Optional[str] = Query(None, max_length=16),
+                      user: dict = Depends(require_paid)):
+    from api.services import definition_bar_comments as comments
+    try:
+        return comments.list_comments(user["id"], def_id, bar)
+    except comments.CommentRefused as exc:
+        raise _comment_http(exc) from exc
+
+
+@router.post("/{def_id}/comments")
+def add_bar_comment(def_id: str, body: _CommentBody, user: dict = Depends(require_paid)):
+    from api.services import definition_bar_comments as comments
+    try:
+        return comments.add_comment(user["id"], def_id, body.barTime, body.body)
+    except comments.CommentRefused as exc:
+        raise _comment_http(exc) from exc
+
+
+@router.delete("/{def_id}/comments/{comment_id}")
+def delete_bar_comment(def_id: str, comment_id: int, user: dict = Depends(require_paid)):
+    from api.services import definition_bar_comments as comments
+    try:
+        removed = comments.delete_comment(user["id"], def_id, comment_id)
+    except comments.CommentRefused as exc:
+        raise _comment_http(exc) from exc
+    if not removed:
+        raise HTTPException(status_code=404, detail="Not found")
+    return {"deleted": True}

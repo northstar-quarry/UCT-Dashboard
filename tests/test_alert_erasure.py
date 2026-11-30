@@ -857,8 +857,14 @@ def test_every_member_delete_in_the_saved_indicator_store_uses_an_index(tmp_path
     ud._init_db()
     conn = sqlite3.connect(ud._DB_PATH)
     conn.executescript(relint._LOG_SCHEMA)
+    # ⭐ H7 / H13: the two stores' own self-ensured tables, and the thread delete keyed by its author
+    from api.services import definition_bar_comments, member_tv_reports
+    conn.executescript(definition_bar_comments._SCHEMA)
+    conn.executescript(member_tv_reports._SCHEMA)
     scans = [f"{t}: {plan}" for t in ude.MEMBER_TABLES
              if _scans(plan := _plan(conn, f"DELETE FROM {t} WHERE user_id = ?", "x"), t)]
+    scans += [f"{t} (owner_id): {plan}" for t in ude.THREAD_TABLES
+              if _scans(plan := _plan(conn, f"DELETE FROM {t} WHERE owner_id = ?", "x"), t)]
     conn.close()
     assert not scans, scans
 

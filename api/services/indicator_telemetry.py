@@ -299,6 +299,12 @@ def _catalogue_ids() -> frozenset:
     return indicator_names.ids() | {indicator_names.OTHER}
 
 
+def _data_gap_ids() -> frozenset:
+    # ⭐⭐ H3: the data families a formula cannot read, each a closed id (never the member's words)
+    from api.services import definition_conversation
+    return definition_conversation.DATA_GAP_IDS
+
+
 LEARNED_MAX_IDS = 8
 
 
@@ -324,6 +330,7 @@ _VALUE_RULES: dict = {
         "acronym_built": _ids_of(_library_ids),
         "named_held": _ids_of(_library_ids),
         "unknown_name": _ids_of(_catalogue_ids),
+        "data_request": _ids_of(_data_gap_ids),
         "conversation_id": re.compile(_CONV_ID),
         "access": frozenset({"admin", "cohort"}),
         "disposition": frozenset({"change", "answer", "clarify", "unsupported", "none"}),
@@ -366,6 +373,8 @@ EVENT_SCHEMAS.update({
         "prompt_sha": (str,), "vocab_version": (str,), "model": (str,), "engine": (int,),
         "asked": (str,), "answered": (str,), "remembered": (str,),
         "named_built": (str,), "acronym_built": (str,), "named_held": (str,), "unknown_name": (str,),
+        # ⭐⭐ H3: the data request a declined turn files (closed family ids, `definition_conversation.DATA_GAPS`)
+        "data_request": (str,),
     },
     "studio_action": {
         "import_id": (str,), "conversation_id": (str,), "action": (str,),
@@ -676,6 +685,8 @@ def authoring_demand(days: int = 7, *, top: int = 12) -> dict:
     finally:
         conn.close()
     cells: dict = {}
+    data_cells: dict = {}
+    _data_gap_ok = _ids_of(_data_gap_ids, many=False)
     invalid_members, invalid_turns = set(), 0
     for uid, props, day in rows:
         try:
@@ -684,6 +695,13 @@ def authoring_demand(days: int = 7, *, top: int = 12) -> dict:
             continue
         if p.get("failure_class") == "model_invalid":
             invalid_members.add(str(uid)); invalid_turns += 1
+        # ⭐⭐ H3: the data requests a declined turn filed, one closed family id each
+        for fam in str(p.get("data_request") or "").split(","):
+            if fam and _data_gap_ok(fam):
+                d = data_cells.setdefault(fam, {"members": set(), "turns": 0, "last_day": None})
+                d["members"].add(str(uid))
+                d["turns"] += 1
+                d["last_day"] = max(d["last_day"] or day, day)
         cat = p.get("unsupported_category")
         if cat not in UNSUPPORTED_CATEGORIES:
             continue
@@ -707,6 +725,10 @@ def authoring_demand(days: int = 7, *, top: int = 12) -> dict:
         "categories": len(ranked),
         "unclassified_share": round(other["turns"] / total, 3) if (other and total) else (0.0 if total else None),
         "could_not_produce": {"members": len(invalid_members), "turns": invalid_turns},
+        # ⭐⭐ H3: data members asked for that no formula can read, ranked by distinct members
+        "data_requests": sorted(({"family": k, "members": len(v["members"]), "turns": v["turns"],
+                                  "last_day": v["last_day"]} for k, v in data_cells.items()),
+                                key=lambda r: (-r["members"], -r["turns"], r["family"])),
     }
 
 

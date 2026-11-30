@@ -90,7 +90,8 @@ const TYPED_INTENT_SAME_MS = 10_000
 import styles from '../../../pages/charts/ChartsWorkspace.module.css'
 
 import { STUDIO_DOCK_W_MAX, STUDIO_DOCK_W_MIN, STUDIO_DOCK_MIN_CHART_W, studioDockWidth } from './studioDock'
-import { resolveShowExtended } from '../../../utils/viewSession'
+import { resolveShowExtended, sessionToggleWrite } from '../../../utils/viewSession'
+import { noteSessionUse, noteSessionHover } from '../doubleBuffer'
 
 // Letters only, no modifier combos. Period allowed for class-share tickers
 // (BRK.B). Digits are deliberately EXCLUDED — they are timeframe shortcuts,
@@ -562,7 +563,10 @@ function ChartPane({
   // Written over what the canvas SHOWS (canvasCs), so flipping EXT changes nothing else the member sees
   // (a partial blob would otherwise take the defaults for every key it lacked).
   const setExtHours = useCallback((on) => {
-    writeActiveSettings({ ...canvasCs, extendedHoursShading: on, preset: 'custom' })
+    // (E1) the one derivation of this write (utils/viewSession.sessionToggleWrite): the double buffer's session layer is
+    // drawn with exactly this blob
+    noteSessionUse()   // (E1 review F2) the member uses the toggle: the double buffer prepares the other session from now on
+    writeActiveSettings(sessionToggleWrite(canvasCs, on))
   }, [canvasCs, writeActiveSettings])
 
   // ── UCT breadth line-chart quick-toggle ──
@@ -1529,10 +1533,12 @@ function ChartPane({
   const oneRowHeader = oneRowMode
   const sessionCfg = (compact || isEcon || isPair) ? null : (isDWMtf
     ? { mode: 'dwm', view: sessionView, onView: setSessionView, extEnabled, extLabel, abbrev: integratedHeader || sessionForceAbbrev }
-    : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, abbrev: integratedHeader || sessionForceAbbrev })
+    : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, onHover: noteSessionHover, abbrev: integratedHeader || sessionForceAbbrev })
   // The chart widget's symbol menu (▾ after the company name): leverage + holdings.
-  const symbolMenuEl = (integratedHeader && slots?.symbolActions && !rowHideSymMenu) ? (
-    <SymbolActionsMenu styles={styles} themeVars={menuVars}>{slots.symbolActions}</SymbolActionsMenu>
+  // (2026-11-30, zero shifts) `symbolActionsSlot`: the host reserves the ▾'s place whether or not the symbol has actions
+  // (an inert, invisible caret of the same box until it has): actions arriving after the paint move nothing
+  const symbolMenuEl = (integratedHeader && (slots?.symbolActions || slots?.symbolActionsSlot) && !rowHideSymMenu) ? (
+    <SymbolActionsMenu styles={styles} themeVars={menuVars} inert={!slots?.symbolActions}>{slots?.symbolActions || null}</SymbolActionsMenu>
   ) : null
   const tfBarEl = showTfBar ? (
     <ChartTfBar

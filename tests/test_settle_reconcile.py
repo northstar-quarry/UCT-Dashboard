@@ -279,3 +279,31 @@ def test_P3_a_late_fold_between_the_read_and_the_delete_is_spared_AND_never_logg
     bls.settle_pass(_AFTER)
     assert k in _tier(sq, "5")
     assert sq._conn().execute("SELECT COUNT(*) FROM reseal_changes WHERE tf='5' AND ts=?", (k,)).fetchone()[0] == 0
+
+
+def test_the_settle_never_writes_a_split_basis_answer_row_by_row(env):
+    """A vendor answer on another basis (adjusted before the ex-date) is not replaced row by row."""
+    sq, vendor = env
+    five = _stream_day(sq)
+    vendor["rows"][("SPY", "5")] = [dict(b, o=b["o"] / 8, h=b["h"] / 8, l=b["l"] / 8, c=b["c"] / 8, v=b["v"] * 8)
+                                    for b in five]
+    counts = bls.settle_pass(_AFTER)
+    assert counts["rows_replaced"] == 0 and _tier(sq, "5") == {int(b["t"]): (float(b["o"]), float(b["h"]), float(b["l"]),
+                                                                              float(b["c"]), int(b["v"])) for b in five}
+
+
+def test_the_confirming_read_applies_the_ratio_per_session(env, monkeypatch):
+    """A confirming read that holds too few of the session's bars (under SETTLE_RECONCILE_RATIO) confirms nothing."""
+    from api.services import reseal_backfill as rb
+    sq, vendor = env
+    monkeypatch.setattr(bls, "PENDING_MIN_AGE_S", -1)
+    monkeypatch.setattr(rb, "GAP_VOL_SHARE", 10.0)
+    monkeypatch.setattr(rb, "GAP_RUN", {"5": 10 ** 6, "1": 10 ** 6})
+    five = _stream_day(sq)
+    k = _ts(11, 0)
+    r = {int(x[0]): tuple(x) for x in sq.get_bars("SPY", "5", 10 ** 6)}
+    bls._pending_put("SPY", "5", {k: r[k]})
+    vendor["rows"][("SPY", "5")] = [b for b in five if b["t"] % 900 == 0 and b["t"] != k]   # a third of the session
+    import time as _t
+    out = bls._settle_confirm_pending("SPY", "5", _t.time() + 1, {})
+    assert out["deleted"] == 0 and k in _tier(sq, "5")
