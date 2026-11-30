@@ -27444,6 +27444,111 @@
     "LXP",
     "PM"
    ]
+  },
+  {
+   "id": "cloud/46535465020-1/ACT-pageswitch",
+   "at": "2026-11-30T23:24:01+00:00",
+   "source": "cloud",
+   "tickers": [
+    "LOMA",
+    "MTRX",
+    "PRSU",
+    "BBBY",
+    "IMAX",
+    "LUCK",
+    "RDY",
+    "SHBI",
+    "JBGS",
+    "FRMI",
+    "ADI",
+    "SGI",
+    "ACIU"
+   ],
+   "reused": [
+    "LOMA",
+    "MTRX",
+    "PRSU",
+    "BBBY",
+    "IMAX",
+    "LUCK",
+    "RDY",
+    "SHBI",
+    "JBGS",
+    "FRMI",
+    "ADI",
+    "SGI",
+    "ACIU"
+   ]
+  },
+  {
+   "id": "cloud/46535465020-1/ACT-pageswitch-heap",
+   "at": "2026-11-30T23:24:01+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GTM",
+    "RL",
+    "ECX",
+    "FFIN",
+    "TROX",
+    "KMT",
+    "ALT",
+    "VEEV",
+    "REXR",
+    "AR",
+    "LH",
+    "SHOO",
+    "ZIM"
+   ],
+   "reused": [
+    "GTM",
+    "RL",
+    "ECX",
+    "FFIN",
+    "TROX",
+    "KMT",
+    "ALT",
+    "VEEV",
+    "REXR",
+    "AR",
+    "LH",
+    "SHOO",
+    "ZIM"
+   ]
+  },
+  {
+   "id": "cloud/46535465020-1/ACT-pageswitch-heap-4gb",
+   "at": "2026-11-30T23:24:01+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SPOT",
+    "MCO",
+    "SGRY",
+    "MUR",
+    "NVO",
+    "RNG",
+    "DBD",
+    "BMBL",
+    "SWIM",
+    "LGN",
+    "BMY",
+    "MEVO",
+    "NXST"
+   ],
+   "reused": [
+    "SPOT",
+    "MCO",
+    "SGRY",
+    "MUR",
+    "NVO",
+    "RNG",
+    "DBD",
+    "BMBL",
+    "SWIM",
+    "LGN",
+    "BMY",
+    "MEVO",
+    "NXST"
+   ]
   }
  ]
 }
