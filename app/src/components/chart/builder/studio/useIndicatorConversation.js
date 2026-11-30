@@ -49,6 +49,8 @@ export { typeWord, replyLines } from '../authoring/authoringSession'
 import { settingTurn } from '../authoring/authoringSession'
 import { settingsOf } from '../authoring/derivedSettings'
 import { savedVersionRows, restoreTurn } from '../authoring/restoreVersion'
+// ⭐⭐ H12 — branch and compare: the winner of a side-by-side comparison is kept through the same `settingTurn`.
+import { keepCheck, keptLine } from '../../proof/variants'
 import { fetchDefinitionHistory } from '../../../../hooks/useUserDefinitions'
 
 /**
@@ -237,6 +239,23 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     return out
   }, [busy, saving, gateCtx, take])
 
+  /** ⭐⭐ H12 — KEEP THE WINNER of a side-by-side comparison (`proof/variants.js`): the compared variant's one
+   *  number set through the ordinary slot edit, as ONE step (Undo takes it back). Refused unless the draft is still
+   *  the revision the variants were made from. The version before stays in this draft's history and, once saved, in
+   *  the store's saved versions: nothing else is stored. */
+  const keepVariant = useCallback((row, compared) => {
+    const cur = stateRef.current
+    if (busy || saving || !cur.working) return { ok: false, message: 'Wait for the current step to finish.' }
+    const why = keepCheck(cur, row)
+    if (why) return { ok: false, message: why }
+    const out = settingTurn(cur, row.setting, row.value, { gateCtx })
+    if (!out.ok) return { ok: false, message: out.stale ? 'The indicator changed after these were compared. Compare again before keeping one.' : out.message }
+    const line = keptLine(row, Array.isArray(compared) && compared.length ? compared : [row.value],
+      { saved: !!cur.defId && Number.isInteger(cur.baseVersion) })
+    take({ ...out, entries: out.entries.map((e, i) => (i === 0 ? { ...e, byVariant: true, lines: [...(e.lines || []), line] } : e)) })
+    return { ok: true, message: line }
+  }, [busy, saving, gateCtx, take])
+
   /** ⭐ SAVED VERSIONS (Indicators backlog 30) — the stored versions of the indicator being edited,
    *  read when the member opens History (never on open), each either one press from being the
    *  draft again or saying why not (`authoring/restoreVersion.js` holds the rules). */
@@ -331,7 +350,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     state, transcript, rb, busy, saving, acked, setAcked, needsAck, questions, changeSeq,
     previewDefinition, send, stop, undo, goBackTo, steps, save, discard, dirty, restored, recovered, dropped, editing,
     settleOffer,
-    allowanceLeft, settings, setNumber, savedVersions, savedVersionsError, loadVersions, restoreVersion,
+    allowanceLeft, settings, setNumber, keepVariant, savedVersions, savedVersionsError, loadVersions, restoreVersion,
     canUndo: state.history.length > 0 && !busy && !saving,
     canSave: dirty && !busy && !saving && (!needsAck.length || acked),
   }

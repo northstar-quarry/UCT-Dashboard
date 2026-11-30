@@ -45,6 +45,7 @@
 //     keeps its refusal (`other-symbol:class-share`).
 
 import { FORMULA_DATA_READS } from './ast/parse.js'
+import { isMemberSeriesTicker, memberSeriesWords, MEMBER_SERIES_FAMILY } from './memberSeries.js'
 import { SYMBOL_EXCHANGE_CONFIRMED } from './ast/bind'
 import { isoDay, SERIES_GAPS_READ_NA, SERIES_UNKNOWN_BEFORE_FIRST, isoWeekDayOf, isoDayPlus, tfBucket, EVENT_BEFORE_RECORD_CODE,
   SERIES_EVENT_RECORD, BREADTH_BEFORE_RECORD_CODE, SERIES_FRESHNESS, DATA_LATE_CODE } from './ast/interpret'
@@ -1509,7 +1510,11 @@ export function resolveFormulaSymbols(def, ctx = {}) {
     }
     // ⭐⭐ H10 — a UCT data read (the vocabulary's `bars` venue: UCT breadth, Market Indicators) carries its feed's
     // freshness: a bar past the day its next value was due is withheld and named, never drawn from the last one
-    const read = Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, ticker) ? FORMULA_DATA_READS[ticker] : null
+    // ⭐ H1 (2026-11-29) — and a member's OWN data series (`MY:<NAME>`) the same way: late or failed is withheld and
+    // named in the member's words (`memberSeries.memberSeriesWords`), never the last value carried as if current
+    const member = isMemberSeriesTicker(ticker)
+    const read = member ? { family: MEMBER_SERIES_FAMILY, words: memberSeriesWords(ticker, entry && entry.freshness), venue: 'bars' }
+      : Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, ticker) ? FORMULA_DATA_READS[ticker] : null
     const fresh = read && read.venue === 'bars' ? dataFreshnessRecordOf(ticker, entry, read) : null
     symbols[ticker] = fresh ? markDataFreshness(bars, fresh) : bars
     served.push(ticker)

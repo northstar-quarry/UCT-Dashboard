@@ -91,7 +91,8 @@ def memory_ceiling() -> int:
 #: follower's minimal lifespan (else N full lifespans: N schedulers, N Massive sockets, N snapshot writers, an
 #: outage), the follower allowlist + hand-off, and the shared route-policy limiter (else N times every member's
 #: budget). Until the change that lands the last of them sets this True, `WEB_WORKERS` is IGNORED, loudly.
-MULTIPROCESS_READY = False
+#: True since web capacity 4/4 (the shared route-policy store), the last of the three parts.
+MULTIPROCESS_READY = True
 MULTIPROCESS_NOT_READY_REASON = ("the follower lifespan, the follower allowlist/hand-off and the shared "
                                  "rate-limit storage are not all in this build")
 _warned: list = []
@@ -114,6 +115,16 @@ def workers() -> int:
             _log.warning("[web-roles] WEB_WORKERS=%d ignored: %s; running the single process", n,
                          MULTIPROCESS_NOT_READY_REASON)
         return 1
+    if n > 1:
+        # ⛔ Fail CLOSED to one process when the shared route-policy table has no RAM-backed home (review of #3353):
+        # several processes without it would give every member N budgets.
+        from api.services import shared_rate_store
+        if not shared_rate_store.available():
+            if not _warned:
+                _warned.append(n)
+                _log.warning("[web-roles] WEB_WORKERS=%d ignored: %s; running the single process", n,
+                             shared_rate_store.NO_SHM_REASON)
+            return 1
     return max(1, min(memory_ceiling(), n))
 
 

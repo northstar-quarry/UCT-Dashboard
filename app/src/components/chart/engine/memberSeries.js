@@ -1,0 +1,96 @@
+// app/src/components/chart/engine/memberSeries.js
+//
+// ─── ⭐ H1 / H2 / I1 / I3 (2026-11-29) — A MEMBER'S OWN DATA SERIES, AS THE CHART READS IT ───────────────────────────
+//
+// A formula reads the member's series as `sym('MY:<NAME>', close)`. The bars come from `/api/bars/MY:<NAME>` like any
+// symbol's (`secondaryBars.js`), answered by `api/services/member_series.py` for the member who owns it and nobody
+// else, with a `freshness` block (`data_freshness.member_block`): where its history begins and on what basis, when
+// its next value is due, from which day it is late, and a failed fetch by day and reason.
+//
+// This module owns only the words and the member's catalog (the list `GET /api/member-series` answers), which the
+// proof badge reads to state where each series' history begins by name. It decides no placement: the server does.
+import { MEMBER_SERIES_TICKER } from './ast/parse.js'
+
+export { MEMBER_SERIES_TICKER }
+export const MEMBER_SERIES_FAMILY = 'member-series'
+export const MEMBER_SERIES_PATH = '/api/member-series'
+
+/** Is `ticker` a member data series (`MY:<NAME>`)? */
+export function isMemberSeriesTicker(ticker) {
+  return typeof ticker === 'string' && MEMBER_SERIES_TICKER.test(ticker.trim().toUpperCase())
+}
+
+/** The sentence naming where a series' history begins, by name (the server's own words, mirrored). */
+export function memberHistorySentence(ticker, basis, begins) {
+  const t = String(ticker || '').toUpperCase()
+  if (!begins) return `Your series ${t} holds no values yet.`
+  if (basis === 'recorded') {
+    return `Your series ${t} begins ${begins}, the day UCT first recorded it. Its source gives no dates, so nothing before that day is drawn.`
+  }
+  return `Your series ${t} begins ${begins}, the first dated value in your data.`
+}
+
+/** The words a member reads a series back in (the freshness strip and the late-bar sentence put them first). */
+export function memberSeriesWords(ticker, freshness = null) {
+  const f = freshness && typeof freshness === 'object' ? freshness : {}
+  const basis = f.historyBasis === 'recorded'
+    ? 'recorded by UCT each day from the day it was connected'
+    : 'your own dated values'
+  const failed = f.failedOn && f.failedWhy ? `; UCT's fetch on ${f.failedOn} failed: ${f.failedWhy}` : ''
+  return `your data series ${String(ticker).toUpperCase()} (${basis}${failed})`
+}
+
+// ─── the member's catalog (history begins, by name) ─────────────────────────────────────────────────────────────────
+
+let _catalog = null          // Map ticker -> {historyBegins, basis, history}
+let _inflight = null
+const _subs = new Set()
+
+/** Replace the catalog with the server's list (`GET /api/member-series`'s `series`). */
+export function setMemberSeriesCatalog(list) {
+  const m = new Map()
+  for (const s of Array.isArray(list) ? list : []) {
+    if (s && typeof s.ticker === 'string') {
+      m.set(s.ticker.toUpperCase(), { historyBegins: s.historyBegins || null, basis: s.basis || null,
+        history: typeof s.history === 'string' ? s.history : memberHistorySentence(s.ticker, s.basis, s.historyBegins) })
+    }
+  }
+  _catalog = m
+  for (const fn of [..._subs]) { try { fn() } catch { /* a listener never breaks the rest */ } }
+}
+
+/** The catalog entry for a ticker, or null (not loaded yet, or the member holds no such series). */
+export function memberSeriesInfo(ticker) {
+  return _catalog ? (_catalog.get(String(ticker || '').trim().toUpperCase()) || null) : null
+}
+
+export function memberSeriesCatalogLoaded() { return _catalog !== null }
+
+export function onMemberSeriesChange(fn) {
+  _subs.add(fn)
+  return () => _subs.delete(fn)
+}
+
+/** Load the catalog once (and again after `refreshMemberSeriesCatalog`). Never throws. */
+export function ensureMemberSeriesCatalog(fetchImpl = (typeof fetch === 'function' ? fetch : null)) {
+  if (_catalog !== null || _inflight || !fetchImpl) return _inflight
+  _inflight = Promise.resolve()
+    .then(() => fetchImpl(MEMBER_SERIES_PATH, { credentials: 'same-origin' }))
+    .then((r) => (r && r.ok ? r.json() : null))
+    .then((body) => { if (body && Array.isArray(body.series)) setMemberSeriesCatalog(body.series) })
+    .catch(() => {})
+    .finally(() => { _inflight = null })
+  return _inflight
+}
+
+export function refreshMemberSeriesCatalog(fetchImpl) {
+  _catalog = null
+  return ensureMemberSeriesCatalog(fetchImpl)
+}
+
+/** Tests only. */
+export function _resetMemberSeriesCatalog() {
+  _catalog = null
+  _inflight = null
+  _subs.clear()
+}
