@@ -558,11 +558,12 @@ export function createNetwork({
       try { beforeAnswer?.(r.key, json) } catch { /* a device copy is optional */ }
       const landed = staged && !staged.failed ? staged : null
       const after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : json,
-        ...(delta ? {} : { neverShrink: true }),
+        ...(delta ? {} : { neverShrink: true, ...(staged?.riseEnd ? { riseEnd: true } : {}) }),
         ...(landed ? { deeper: landed.lake ? { bars: landed.lake.bars } : { json: landed.server, asked: landed.asked } } : {}) })
       // ⛔⛔ (2026-11-30) A RISE THE REDUCER STAGED (reducer `_riseNeverShrinks`: the re-read did not cover the held span) keeps
       // the held frame under the OLD history_rev: nothing is deepened here (a window at the new rev would only ask another
-      // full read); the next poll's delta names the risen rev, asks the full read, and stages the re-read again
+      // full read); after the backoff (reducer RISE_RETRY_POLLS: deltas merge meanwhile) a poll's delta asks the full read,
+      // which stages the re-read again, until it covers or the rise ENDS
       const riseHeld = finite(after?.historyRev) && finite(Number(json.history_rev)) && after.historyRev < Number(json.history_rev)
       if (riseHeld) { /* staged: the held frame stays */ }
       // (c) the deeper window never came: what the server proved has landed; the held depth is asked again now
@@ -1134,7 +1135,8 @@ export function createNetwork({
     // a rewrite may have inserted keys the copy never held, and a window short of the floor would stage again)
     const floor = why === 'history_rev' ? riseKeepFloor(held, json) : -Infinity
     let want = 0
-    for (const b of held.bars) { if (b.t < oldest) { if (b.t >= floor) want++ } else break }
+    let seamAt = 0   // (review of #3438, B3) the first held row at or after the answer's oldest: never derived from `want`
+    for (const b of held.bars) { if (b.t < oldest) { seamAt++; if (b.t >= floor) want++ } else break }
     if (finite(floor)) want += Math.max(64, Math.ceil(want / 10))
     // the window ends WITH the answer's oldest ET day (it carries the SERVER's rows of that day, the seam): asked for as many
     // more rows as that day holds, so the rows older than the answer come back in full.
@@ -1144,7 +1146,7 @@ export function createNetwork({
     // falls on that day: a window may carry it as a row).
     const seamDay = etDateOf(oldest)
     let heldSeam = 0
-    for (let i = want; i < held.bars.length && etDateOf(held.bars[i].t) === seamDay; i++) heldSeam++
+    for (let i = seamAt; i < held.bars.length && etDateOf(held.bars[i].t) === seamDay; i++) heldSeam++
     let answerSeam = 0
     for (const row of json?.bars || []) { const t = row?.t ?? row?.time; if (typeof t === 'number' && etDateOf(t) === seamDay) answerSeam++ }
     const devT = json?.developing?.t ?? json?.developing?.time
@@ -1153,7 +1155,10 @@ export function createNetwork({
     const asked = Math.min(STAGE_DEEP_MAX_BARS, Math.max(HISTORY_WINDOW_BARS, want))
     const url = historyUrl(r.key, oldest, { session: _session(r), bars: asked })
     if (!url) return null
-    return _fetchStaged(r, why, url, held, oldest, want).then((x) => (x && x.server ? { ...x, asked } : x))
+    // ⛔ (review of #3438, B1) a held span deeper than one window can never be covered by it: the reducer ENDS the rise on
+    // this answer (the server-proven span lands) instead of staging it for retries that cannot succeed
+    const riseEnd = why === 'history_rev' && want > STAGE_DEEP_MAX_BARS
+    return _fetchStaged(r, why, url, held, oldest, want).then((x) => (x ? { ...x, ...(x.server ? { asked } : {}), riseEnd } : x))
   }
 
   async function _fetchStaged(r, why, url, held, oldest, want) {

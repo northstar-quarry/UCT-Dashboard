@@ -15,8 +15,8 @@
 // Synthetic prices only.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
-import { createNetwork } from './network'
-import { reduce, initialState } from './reducer'
+import { createNetwork, STAGE_DEEP_MAX_BARS } from './network'
+import { reduce, initialState, RISE_RETRY_POLLS } from './reducer'
 import { keyOf, ACTION } from './types'
 import { etUnix } from './__fixtures__/seededSeries'
 
@@ -49,12 +49,14 @@ afterEach(() => { vi.useRealTimers() })
 
 /** The server under history_rev 6: `rows`; a full answer is its newest N_ANS rows (+ `meta`); a window (`to=` date,
  *  `bars=`) answers the newest `bars` of them up to that ET date. `windowAt(i)` may override the i-th window's body. */
-function server({ rows, meta = {}, calls, windowAt = null }) {
+function server({ rows, meta = {}, calls, windowAt = null, answerOf = (r) => r.slice(-N_ANS) }) {
   let w = 0
   return vi.fn((url) => {
     calls.push(url)
     const to = /[?&]to=([^&]+)/.exec(url)
-    if (!to) return Promise.resolve(ans(rows.slice(-N_ANS), { history_rev: 6, ...meta }))
+    const since = /[?&]since=(\d+)/.exec(url)
+    if (since) return Promise.resolve(ans(rows.filter((b) => b.t > Number(since[1])), { history_rev: 6, ...meta }))
+    if (!to) return Promise.resolve(ans(answerOf(rows), { history_rev: 6, ...meta }))
     w += 1
     const d = decodeURIComponent(to[1])
     const n = Number(/[?&]bars=(\d+)/.exec(url)[1])
@@ -225,15 +227,136 @@ describe('C: a rewrite whose changed_from is unknown is staged until the re-read
 })
 
 describe('D: #3170 still holds — a 0.99 re-basing at the seam is never glued', () => {
-  it('D: rows that may have changed, 1% off at the seam: the held frame stays whole, nothing glued', () => {
+  it("D + B2: 1% off at the seam: the held rows stay whole, nothing glued, but the answer's NEWEST bar is shown", () => {
     const ctx = { nowMs: NOW }
     const s0 = reduce(registryFree(), { type: ACTION.REST_FULL, key: K, payload: ans(ALL) }, ctx)
-    const a1 = ans(ALL.slice(-N_ANS).map((b) => bar(b.t, 0.99)), { history_rev: 6 })
+    const newest = bar(etUnix(TODAY, 780), 0.99)                         // one minute newer than anything held
+    const a1 = ans([...ALL.slice(-N_ANS).map((b) => bar(b.t, 0.99)), newest], { history_rev: 6, complete_through: null })
     const s1 = reduce(s0, { type: ACTION.REST_FULL, key: K, payload: a1, neverShrink: true }, ctx)
-    expect(s1, 'the held frame, untouched').toBe(s0)
-    // CONTROL: the same answer at the held basis lands on the held frame (staged)
+    expect(s1.historyRev, 'staged').toBe(5)
+    expect(s1.bars.slice(0, s0.bars.length).every((b, i) => b === s0.bars[i]), 'every held row, untouched (no 0.99 glue)').toBe(true)
+    expect(s1.bars.length).toBe(s0.bars.length + 1)
+    expect(s1.bars[s1.bars.length - 1].t, "the answer's newest bar is shown: the tail never freezes").toBe(newest.t)
+    // CONTROL: the same answer at the held basis glues the held rows below it (staged)
     const s2 = reduce(s0, { type: ACTION.REST_FULL, key: K, payload: ans(ALL.slice(-N_ANS), { history_rev: 6 }), neverShrink: true }, ctx)
-    expect(s2).not.toBe(s0)
     expect(s2.bars.length).toBe(s0.bars.length)
+    expect(s2.bars[s2.bars.length - 1]).not.toBe(s0.bars[s0.bars.length - 1])   // the answer's rows on top
+  })
+})
+
+describe('B1: a rise that can never be covered backs off and ENDS', () => {
+  it('B1 (reducer): staged reads wait 1, 4, 16 polls (deltas merge meanwhile), the 4th read ENDS on the server-proven span', () => {
+    const ctx = { nowMs: NOW }
+    let s = reduce(registryFree(), { type: ACTION.REST_FULL, key: K, payload: ans(ALL) }, ctx)
+    const depth = s.bars.length
+    const full = () => ans(ALL.slice(-N_ANS), { history_rev: 6 })
+    const delta = () => ({ ...ans(ALL.slice(-5), { history_rev: 6 }), since: ALL[ALL.length - 6].t })
+    let fulls = 0
+    let deltas = 0
+    for (let poll = 0; poll < 60 && s.historyRev !== 6; poll++) {
+      if (poll === 0 || s.needsFull) { fulls++; s = reduce(s, { type: ACTION.REST_FULL, key: K, payload: full(), neverShrink: true }, ctx) }
+      else { deltas++; s = reduce(s, { type: ACTION.REST_DELTA, key: K, payload: delta() }, ctx) }
+      if (s.historyRev === 5) expect(s.bars.length, 'never below the held depth while staged').toBe(depth)
+    }
+    expect(fulls, 'at most RISE_RETRY_POLLS.length + 1 full reads').toBe(RISE_RETRY_POLLS.length + 1)
+    // the waits (1 + 4 + 16 merged deltas) plus the delta after each wait that asks the read
+    expect(deltas).toBe(1 + 4 + 16 + RISE_RETRY_POLLS.length)
+    expect(s.historyRev, 'ended: defined, the new history').toBe(6)
+    expect(s.stagedRise).toBe(null)
+    expect(s.bars.length, 'the server-proven span (no claim: the answer)').toBe(N_ANS)
+  })
+
+  it('B1 (reducer): the backoff polls are 1, 4, 16', () => {
+    const ctx = { nowMs: NOW }
+    let s = reduce(registryFree(), { type: ACTION.REST_FULL, key: K, payload: ans(ALL) }, ctx)
+    const skips = []
+    for (let i = 0; i < 3; i++) {
+      s = reduce(s, { type: ACTION.REST_FULL, key: K, payload: ans(ALL.slice(-N_ANS), { history_rev: 6 }), neverShrink: true }, ctx)
+      skips.push(s.stagedRise.skip)
+    }
+    expect(skips).toEqual([1, 4, 16])
+    expect([...RISE_RETRY_POLLS]).toEqual([1, 4, 16])
+  })
+
+  it('B1 (network): polls against a window that is always filling ask at most 4 full reads, then the rise ends', async () => {
+    const calls = []
+    const request = server({ rows: ALL, calls, windowAt: (i, body) => ({ ...body, bars: body.bars.slice(-1500), filling: true }) })
+    const { registry, net, held, seen } = rig(request)
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    for (let i = 0; i < 40 && registry.getSnapshot(K).historyRev !== 6; i++) {
+      net.fetchOnce(K)
+      await vi.advanceTimersByTimeAsync(50)
+    }
+    const fullReads = calls.filter((u) => !/[?&](since|to)=/.test(u))
+    expect(fullReads.length, 'never re-asked forever').toBeLessThanOrEqual(RISE_RETRY_POLLS.length + 1)
+    expect(registry.getSnapshot(K).historyRev, 'ended, defined').toBe(6)
+    const staged = seen.filter((x) => x.h === 5)
+    expect(Math.min(...staged.map((x) => x.n)), 'no shrink while staged').toBeGreaterThanOrEqual(held.bars.length)
+  })
+
+  // (network.js `riseEnd`: a held span deeper than STAGE_DEEP_MAX_BARS rows; the registry's bar budget keeps a test entry
+  // below that, so the reducer's half is railed here)
+  it('B1 (reducer): an answer the network knows cannot be covered (riseEnd) ENDS on its first read', () => {
+    const ctx = { nowMs: NOW }
+    const s0 = reduce(registryFree(), { type: ACTION.REST_FULL, key: K, payload: ans(ALL) }, ctx)
+    const s1 = reduce(s0, { type: ACTION.REST_FULL, key: K, payload: ans(ALL.slice(-N_ANS), { history_rev: 6 }), neverShrink: true, riseEnd: true }, ctx)
+    expect(s1.historyRev).toBe(6)
+    expect(s1.stagedRise).toBe(null)
+    expect(STAGE_DEEP_MAX_BARS).toBeGreaterThan(0)
+  })
+})
+
+describe('B3: the seam day is counted from the first held row at or after the answer', () => {
+  it('B3: a claimed floor and a seam day the answer carries partly: the window asks the whole held seam day', async () => {
+    const calls = []
+    // the answer carries 2 rows of today (09:30 and 12:59); the copy holds all 210. 1,900 held rows lie between the floor
+    // and the answer: past the 2,000-row window floor once padded (190), and the 208-row seam shortfall exceeds the pad
+    const today = (b) => etDate(b.t) === TODAY
+    const ends = (b) => today(b) && (b.t === etUnix(TODAY, 570) || b.t === etUnix(TODAY, 779))
+    const floorT = ALL[ALL.length - 210 - 1900].t
+    const meta = { history_changed_from: floorT, history_changed_since: 5, history_epoch: 1 }
+    const { registry, net } = rig(server({ rows: ALL, meta, calls, answerOf: (r) => r.filter(ends) }))
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    const win = calls.filter((u) => /[?&]to=/.test(u))
+    expect(win.length).toBe(1)
+    const asked = Number(/[?&]bars=(\d+)/.exec(win[0])[1])
+    expect(asked, 'held rows from the floor (padded) + the whole held seam day').toBeGreaterThanOrEqual(1900 + 190 + 210)
+    expect(registry.getSnapshot(K).historyRev, 'the window reached the floor: covered at once').toBe(6)
+  })
+})
+
+describe('N1: a short window keeps rows beyond it only for a CLAIMED rise', () => {
+  it('N1: an unclaimed rise whose server lost its oldest rows (a delete at the head): they never survive as the new history', async () => {
+    const calls = []
+    const rows = ALL.slice(3000)                            // the server deleted the 3,000 oldest rows
+    const { registry, net, held } = rig(server({ rows, calls }))
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    const s1 = registry.getSnapshot(K)
+    expect(s1.historyRev, 'a short window does not cover an unclaimed rise: staged').toBe(5)
+    expect(s1.bars.length).toBe(held.bars.length)
+    for (let i = 0; i < RISE_RETRY_POLLS.length; i++) { net.fetchOnce(K, { full: true }); await vi.advanceTimersByTimeAsync(50) }
+    const s = registry.getSnapshot(K)
+    expect(s.historyRev).toBe(6)
+    expect(s.bars[0].t, 'the deleted rows are gone under the new history').toBe(rows[0].t)
+  })
+
+  it('N1 CONTROL: a CLAIMED rise with a short window lands at once: held rows below changed_from kept, the deleted ones gone', async () => {
+    const calls = []
+    const from = ALL[5000].t
+    // the newest step rewrote from ALL[5000] and deleted ALL[5000..5199]; the server holds nothing below ALL[5200]
+    const rows = rewritten(from).slice(5200)
+    const meta = { history_changed_from: from, history_changed_since: 5, history_epoch: 1 }
+    const { registry, net, held } = rig(server({ rows, meta, calls }))
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    const s = registry.getSnapshot(K)
+    expect(s.historyRev, 'covered: the window came back short of a claimed floor').toBe(6)
+    expect(s.bars.filter((b) => b.t < from).length, 'below changed_from: every held row').toBe(5000)
+    expect(s.bars.some((b) => b.t >= from && b.t < rows[0].t), 'rows the server no longer holds above the floor: gone').toBe(false)
+    expect(s.bars.length).toBe(held.bars.length - 200)
+    expect(s.bars.filter((b) => b.t >= from).every((b) => b.c === 50.1 * 1.01)).toBe(true)
   })
 })

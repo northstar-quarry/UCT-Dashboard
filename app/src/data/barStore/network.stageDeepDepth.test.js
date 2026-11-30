@@ -4,8 +4,9 @@
 // answer under the risen history_rev resets the entry (the old rows may be the ones the correction rewrote), and #3170's
 // hold fetched the new identity's deeper rows from the server's window at its DEFAULT size (HISTORY_WINDOW_BARS, 2,000
 // rows) while the entry held 14-18k rows older than the answer: the chart kept the answer plus 2,000 rows.
-//   D1  the staged server window asks as deep as the entry held: after landing, depth = held (2026-11-30: rows beyond
-//       a SHORTER server history stay, it never touched them), no frame under the new rev below that, never the lake;
+//   D1  the staged server window asks as deep as the entry held: after landing, depth = held, no frame under the new rev
+//       below that, never the lake; D1b a SHALLOWER server and no claim: staged on the held frame, retried after the
+//       backoff, then ENDS with exactly the server's rows (2026-11-30, review of #3438 N1 / B1);
 //   D2  a window that misses STAGE_DEEP_MAX_MS keeps the held frame (historyStaging) and lands the full depth when it
 //       arrives: never the shallow answer alone;
 //   D3  a window that never answers: past STAGE_DEEP_HOLD_MS the answer lands ON the held frame, the rise staged under the
@@ -15,6 +16,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
 import { createNetwork, STAGE_DEEP_MAX_MS, STAGE_DEEP_HOLD_MS } from './network'
+import { RISE_RETRY_POLLS } from './reducer'
 import { keyOf, ACTION } from './types'
 import { etUnix } from './__fixtures__/seededSeries'
 
@@ -77,37 +79,53 @@ function rig(request) {
 const serverTail = (serverDepth) => ALL.slice(-serverDepth)
 
 describe('a corrected history (history_rev rose) lands as deep as the entry held', () => {
-  for (const serverDepth of [15_000, 30_000]) {
-    it(`D1 (server holds ${serverDepth} rows): depth = held, never a shallow frame, never the lake`, async () => {
-      const calls = []
-      const { registry, net, held, seen, olderBars } = rig(server({ serverDepth, calls }))
-      expect(held.bars.length).toBeGreaterThanOrEqual(19_000)   // non-vacuous: a ~20k-row entry (the store's 1m depth cap)
+  it('D1 (the server holds every row): depth = held, never a shallow frame, never the lake', async () => {
+    const calls = []
+    const { registry, net, held, seen, olderBars } = rig(server({ serverDepth: 30_000, calls }))
+    expect(held.bars.length).toBeGreaterThanOrEqual(19_000)   // non-vacuous: a ~20k-row entry (the store's 1m depth cap)
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    const s = registry.getSnapshot(K)
+    expect(s.historyRev).toBe(6)
+    expect(s.bars.length, 'as deep as held').toBe(held.bars.length)
+    const under6 = seen.filter((x) => x.h === 6)
+    expect(under6.length).toBeGreaterThan(0)
+    expect(Math.min(...under6.map((x) => x.n)), 'no new-rev frame below the held depth').toBeGreaterThanOrEqual(held.bars.length)
+    expect(s.bars.map((b) => b.t)).toEqual(held.bars.map((b) => b.t))
+    expect(olderBars).not.toHaveBeenCalled()
+    // one staged window, asked as deep as the entry held older than the answer
+    const win = calls.filter((u) => /[?&]to=/.test(u))
+    expect(win.length).toBe(1)
+    expect(Number(/[?&]bars=(\d+)/.exec(win[0])[1])).toBeGreaterThanOrEqual(held.bars.length - answerRows().length)
+  })
+
+  // ⛔⛔ (2026-11-30, review of #3438 N1 + B1) a SHALLOWER server (15,000 rows, held ~25k) and NO claim: the rows beyond its
+  // window are never kept as the new history (a delete at the head must not survive). The rise is STAGED on the held
+  // frame (old rev, nothing vanishes), retried after the backoff, and ENDS after the last retry: the server-proven span
+  // lands (the one accepted shrink, of rows the server does not hold)
+  it("D1b (the server holds 15,000): staged on the held frame, retried, then ENDS with exactly the server's rows", async () => {
+    const calls = []
+    const { registry, net, held, seen } = rig(server({ serverDepth: 15_000, calls }))
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(registry.getSnapshot(K).historyRev, 'staged').toBe(5)
+    expect(registry.getSnapshot(K).bars.length).toBe(held.bars.length)
+    for (let i = 0; i < RISE_RETRY_POLLS.length; i++) {
+      expect(registry.getSnapshot(K).historyRev).toBe(5)
       net.fetchOnce(K, { full: true })
       await vi.advanceTimersByTimeAsync(50)
-      const s = registry.getSnapshot(K)
-      expect(s.historyRev).toBe(6)
-      // ⛔⛔ (2026-11-30, XPO 60m 34,955 -> 8,271) AS DEEP AS HELD, ALWAYS. Where the server holds fewer rows than the entry
-      // (15,000), its window comes back shorter than asked: the held rows older than it lie beyond the server's history
-      // (no server step touched them) and stay (reducer `_riseNeverShrinks`); was min(held, server), a visible shrink
-      expect(s.bars.length, 'as deep as held').toBe(held.bars.length)
-      const under6 = seen.filter((x) => x.h === 6)
-      expect(under6.length).toBeGreaterThan(0)
-      expect(Math.min(...under6.map((x) => x.n)), 'no new-rev frame below the held depth').toBeGreaterThanOrEqual(held.bars.length)
-      // every held row, in order (the server's where it reaches, the held ones beyond it), never the lake
-      expect(s.bars.map((b) => b.t)).toEqual(held.bars.map((b) => b.t))
-      expect(s.bars.every((b) => b.c === 50.1)).toBe(true)
-      expect(olderBars).not.toHaveBeenCalled()
-      // one staged window, asked as deep as the entry held older than the answer
-      const win = calls.filter((u) => /[?&]to=/.test(u))
-      expect(win.length).toBe(1)
-      expect(Number(/[?&]bars=(\d+)/.exec(win[0])[1])).toBeGreaterThanOrEqual(held.bars.length - answerRows().length)
-    })
-  }
+    }
+    const s = registry.getSnapshot(K)
+    expect(s.historyRev, 'ended: the new history adopted').toBe(6)
+    expect(s.bars.map((b) => b.t)).toEqual(serverTail(15_000).map((b) => b.t))
+    const before = seen.filter((x) => x.h === 5)
+    expect(Math.min(...before.map((x) => x.n)), 'never below the held depth before the end').toBeGreaterThanOrEqual(held.bars.length)
+  })
 
   it('D2: a window slower than STAGE_DEEP_MAX_MS keeps the held frame (historyStaging) and lands the full depth', async () => {
     const calls = []
     const slow = STAGE_DEEP_MAX_MS + 1200
-    const { registry, net, held, seen } = rig(server({ serverDepth: 15_000, delayMs: slow, calls }))
+    const { registry, net, held, seen } = rig(server({ serverDepth: 30_000, delayMs: slow, calls }))
     net.fetchOnce(K, { full: true })
     await vi.advanceTimersByTimeAsync(STAGE_DEEP_MAX_MS + 100)
     expect(registry.getSnapshot(K).historyRev, 'held past the first cap: the old frame stays').toBe(5)
@@ -116,16 +134,16 @@ describe('a corrected history (history_rev rose) lands as deep as the entry held
     await vi.advanceTimersByTimeAsync(slow)
     const s = registry.getSnapshot(K)
     expect(s.historyRev).toBe(6)
-    expect(s.bars.length).toBeGreaterThanOrEqual(15_000)
+    expect(s.bars.length).toBe(held.bars.length)
     expect(net.historyStaging(K)).toBe(false)
     const under6 = seen.filter((x) => x.h === 6)
-    expect(Math.min(...under6.map((x) => x.n)), 'never the shallow answer alone').toBeGreaterThanOrEqual(15_000)
+    expect(Math.min(...under6.map((x) => x.n)), 'never the shallow answer alone').toBeGreaterThanOrEqual(held.bars.length)
   })
 
   it('D3: a window that never answers: the answer lands ON the held frame after STAGE_DEEP_HOLD_MS (staged), the next full read lands the depth', async () => {
     const calls = []
     let windows = 0
-    const fast = server({ serverDepth: 15_000, calls: [] })
+    const fast = server({ serverDepth: 30_000, calls: [] })
     const request = vi.fn((url, o) => {
       if (/[?&]to=/.test(url)) {
         windows += 1
@@ -158,7 +176,7 @@ describe('a corrected history (history_rev rose) lands as deep as the entry held
   })
   it('D4 (review): a staged window REFUSED at the seam (served at another basis) stages the rise on the held frame, then the next full read lands the whole depth', async () => {
     let windows = 0
-    const rows = ALL.slice(-15_000)
+    const rows = ALL
     const request = vi.fn((url) => {
       const to = /[?&]to=([^&]+)/.exec(url)
       if (!to) return Promise.resolve(ans(answerRows(), { history_rev: 6 }))
