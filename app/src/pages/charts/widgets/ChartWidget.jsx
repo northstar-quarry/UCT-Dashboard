@@ -663,6 +663,18 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             else if (r.activeExtra) next = { ...patchChartTab(o, r.activeExtra.id, tabPatch), ...widgetPatch }
             else return false
             if (hasDock && patch.dock == null) delete next.dock
+            // an Undo's `settings: null` = the settings this chart never had (it reads the member's chart_settings): the key is
+            // dropped, not stored as null, so the opts are byte-for-byte what they were (as the dock's null above)
+            if ('settings' in patch && patch.settings == null) {
+              if (r.isMainTab) delete next.settings
+              else if (r.activeExtra && Array.isArray(next.chartTabs)) {
+                next.chartTabs = next.chartTabs.map(t => {
+                  if (t?.id !== r.activeExtra.id) return t
+                  const { settings: _drop, ...rest } = t
+                  return rest
+                })
+              }
+            }
             r.onOptsChange?.(next)             // ONE write for everything asked of this widget
           }
           if (patch.symbol) r.setGroupSym?.(r.activeColor, patch.symbol)
