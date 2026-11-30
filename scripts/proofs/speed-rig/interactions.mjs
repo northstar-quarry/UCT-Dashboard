@@ -862,11 +862,12 @@ export async function runActs(ctx) {
       'loading', 'disabled-by-default-v8.cpu_profiler', 'scheduler', 'v8', 'v8.gc', 'disabled-by-default-v8.gc', 'navigation', 'blink.lifecycle']
     for (let r = 0; r < n; r++) {
       await sleep(Number(arg('reopen-gap-ms', '4000')))   // the copies the first document wrote (debounced, at idle) are in
-      const traced = r === 0 && arg('reopen-trace', '') === '1'
+      // --reopen-trace=all (2026-11-30, E1's repeat-open gap): EVERY repeat document traced, <out>.actreopen<r>.trace.json
+      const traced = arg('reopen-trace', '') === 'all' || (r === 0 && arg('reopen-trace', '') === '1')
       if (traced) await traceStart(BOOT_CATS)
       await openCharts()
       await take(`repeat ${r + 1}`)
-      if (traced) await traceStop('reopen1')
+      if (traced) await traceStop(`reopen${r + 1}`)
     }
     const altEmail = process.env.BENCH_EMAIL_2
     const altPass = process.env.BENCH_PASSWORD_2
