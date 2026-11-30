@@ -168,8 +168,8 @@
    "id": "PR3",
    "mutant": "the server hands the script a read it did not declare",
    "file": "api/services/script_server_lane.py",
-   "from": "            if key not in allowed or calls[0] > len(allowed):",
-   "to": "            if False:",
+   "from": "        if key not in allowed:",
+   "to": "        if False:",
    "rail": "python -B -m pytest tests/test_script_lane_reads.py -q -p no:cacheprovider",
    "expectRed": "undeclared_read"
   },
@@ -186,8 +186,8 @@
    "id": "PR5",
    "mutant": "the server draws around a refused read the script caught",
    "file": "api/services/script_server_lane.py",
-   "from": "        raise ScriptRefused(str(refusal[\"guard\"]), str(refusal[\"message\"])[:300])",
-   "to": "        pass",
+   "from": "        if not isinstance(ans, Mapping) or not isinstance(ans.get(\"v\"), list):",
+   "to": "        if False:",
    "rail": "python -B -m pytest tests/test_script_lane_reads.py -q -p no:cacheprovider",
    "expectRed": "stops_the_run"
   },

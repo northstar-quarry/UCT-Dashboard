@@ -148,62 +148,92 @@ def refusal_of(definition: Mapping[str, Any]) -> Optional[ScriptRefused]:
     return None
 
 
+#: ⭐⭐ (gap #1) how many runs a script may take to name the reads it asks for (``run``): each round supplies what the
+#: previous one asked; past it every declared read is supplied at once for the last run
+MAX_READ_ROUNDS = 3
+#: the reader a round installs in the sandbox, over the reads already computed (no call into Python: the binding refuses
+#: a host call while a time limit is set). A key it does not hold is recorded in ``__uctNeed`` and answered with nothing.
+_ROUND_READER = ("var __uctNeed = []; var __uctData = %s; "
+                 "function __uctHostRead(k) { k = String(k); "
+                 "if (Object.prototype.hasOwnProperty.call(__uctData, k)) return JSON.stringify(__uctData[k]); "
+                 "__uctNeed.push(k); return '{}'; }")
+
+
 def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str, Any]] = None,
         reads: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """Run a script over ``bars`` (``{o, h, l, c, v, t}``, oldest first). ``{"meta": ..., "columns": {key: [float|None]}}``.
     ``reads`` (gap #1): ``{"symbols", "timeframes", "read": key -> {"v": [...]} | {"guard", "message"}}``, the declared
-    reads this run supplies and the reader of one (``read_key``), asked the first time the script reads it; a refusal
-    it answers stops the run under its own guard. Raises ``ScriptRefused`` by name."""
+    reads this run supplies and the reader of one (``read_key``). The ``quickjs`` binding cannot call into Python while a
+    time limit is set, so the reads are supplied in ROUNDS: a run records each read it asks for and does not hold yet,
+    those are computed (only those: never the whole declared set unless the rounds run out) and the script runs again,
+    every run under the same limits. A read the reader refuses (or one the script did not declare) stops the run under
+    its own guard. Raises ``ScriptRefused`` by name."""
     import quickjs
     if not isinstance(source, str) or not source.strip():
         raise ScriptRefused(GUARD_RUN, "the indicator has no source")
     rows = list(bars or [])[-MAX_BARS:]
-    ctx = quickjs.Context()
-    ctx.set_memory_limit(MEMORY_BYTES)
-    ctx.set_time_limit(TIME_LIMIT_S)
-    refusal: Dict[str, Any] = {}
     supplied = None
+    allowed: List[str] = []
     if reads is not None and callable(reads.get("read")):
         supplied = {"symbols": list(reads.get("symbols") or []), "timeframes": list(reads.get("timeframes") or [])}
-        allowed = {k for k, *_ in read_plan(supplied["symbols"], supplied["timeframes"])}
-        calls = [0]
+        allowed = [k for k, *_ in read_plan(supplied["symbols"], supplied["timeframes"])]
+    data: Dict[str, Any] = {}
 
-        def host_read(key: Any) -> str:
-            calls[0] += 1
-            key = str(key)
-            if key not in allowed or calls[0] > len(allowed):
-                ans: Any = {"guard": GUARD_READS_UNDECLARED, "message": f"the script asked for a read it does not declare ({key})"}
-            else:
-                try:
-                    ans = reads["read"](key)
-                except Exception as exc:  # noqa: BLE001 -- a reader's failure is the run's named refusal
-                    ans = {"guard": getattr(exc, "guard", None) or GUARD_RUN, "message": str(exc)[:300]}
-            if not isinstance(ans, Mapping) or not isinstance(ans.get("v"), list):
-                if not refusal:
-                    refusal.update({"guard": (ans or {}).get("guard") or GUARD_RUN,
-                                    "message": (ans or {}).get("message") or f"the read {key} could not be computed"})
-                return "{}"
-            return json.dumps({"v": ans["v"]})
+    def supply(key: str) -> None:
+        if key not in allowed:
+            raise ScriptRefused(GUARD_READS_UNDECLARED, f"the script asked for a read it does not declare ({key})")
+        try:
+            ans = reads["read"](key)
+        except ScriptRefused:
+            raise
+        except Exception as exc:  # noqa: BLE001 -- a reader's failure is the run's named refusal
+            ans = {"guard": getattr(exc, "guard", None) or GUARD_RUN, "message": str(exc)[:300]}
+        if not isinstance(ans, Mapping) or not isinstance(ans.get("v"), list):
+            raise ScriptRefused(str((ans or {}).get("guard") or GUARD_RUN),
+                                str((ans or {}).get("message") or f"the read {key} could not be computed")[:300])
+        data[key] = {"v": ans["v"]}
 
-        ctx.add_callable("__uctHostRead", host_read)
-    try:
-        ctx.eval(prelude())
-        ctx.eval(source)
-        payload = {"bars": [[b.get("o"), b.get("h"), b.get("l"), b.get("c"), b.get("v"), _ms(b.get("t"))] for b in rows],
-                   "inputs": dict(inputs or {}), "data": {}, **({"reads": supplied} if supplied is not None else {})}
-        out = ctx.eval(f"__run({json.dumps(payload)})")
-    except quickjs.JSException as exc:
-        msg = str(exc)
-        if refusal:
-            raise ScriptRefused(refusal["guard"], str(refusal["message"])[:300]) from exc
-        if "interrupted" in msg.lower():
-            raise ScriptRefused(GUARD_DEADLINE, f"the script ran past {TIME_LIMIT_S} s and was stopped") from exc
-        if "UCT-READS-UNDECLARED:" in msg:
-            raise ScriptRefused(GUARD_READS_UNDECLARED, msg.split("UCT-READS-UNDECLARED:", 1)[1].strip()[:300]) from exc
-        raise ScriptRefused(GUARD_RUN, msg[:300]) from exc
-    if refusal:
-        # a refused read stops the run even when the script caught the error it raised
-        raise ScriptRefused(str(refusal["guard"]), str(refusal["message"])[:300])
+    payload = {"bars": [[b.get("o"), b.get("h"), b.get("l"), b.get("c"), b.get("v"), _ms(b.get("t"))] for b in rows],
+               "inputs": dict(inputs or {}), "data": {}, **({"reads": supplied} if supplied is not None else {})}
+    for rnd in range(MAX_READ_ROUNDS + 1):
+        if supplied is not None and rnd == MAX_READ_ROUNDS:
+            for key in allowed:                      # the rounds ran out: every declared read, once, for the last run
+                if key not in data:
+                    supply(key)
+        ctx = quickjs.Context()
+        ctx.set_memory_limit(MEMORY_BYTES)
+        ctx.set_time_limit(TIME_LIMIT_S)
+        failure = None
+        out = None
+        try:
+            if supplied is not None:
+                ctx.eval(_ROUND_READER % json.dumps(data))
+            ctx.eval(prelude())
+            ctx.eval(source)
+            out = ctx.eval(f"__run({json.dumps(payload)})")
+        except quickjs.JSException as exc:
+            failure = exc
+        need: List[str] = []
+        if supplied is not None:
+            try:
+                need = list(dict.fromkeys(json.loads(ctx.eval("JSON.stringify(__uctNeed)"))))
+            except Exception:  # noqa: BLE001 -- a context that cannot answer asked for nothing more
+                need = []
+        if need:
+            for key in need:
+                supply(str(key))
+            continue
+        if failure is not None:
+            msg = str(failure)
+            if "interrupted" in msg.lower():
+                raise ScriptRefused(GUARD_DEADLINE, f"the script ran past {TIME_LIMIT_S} s and was stopped") from failure
+            if "UCT-READS-UNDECLARED:" in msg:
+                raise ScriptRefused(GUARD_READS_UNDECLARED,
+                                    msg.split("UCT-READS-UNDECLARED:", 1)[1].strip()[:300]) from failure
+            raise ScriptRefused(GUARD_RUN, msg[:300]) from failure
+        break
+    else:
+        raise ScriptRefused(GUARD_RUN, "the script kept asking for reads it had already been given")
     parsed = json.loads(out)
     cols = {}
     for k, col in (parsed.get("columns") or {}).items():
