@@ -48,6 +48,10 @@ VENDOR_TOL = 0.01
 BAND_SLACK = 0.15
 #: a candidate factor this close to another (or to 1) is a SMALL factor: its ambiguity is listed for a later pass
 SMALL_FACTOR = 1.25
+#: context: the nearest vendor-judged row on each side, in the same ET session and at most this many rows away
+CONTEXT_REACH = 8
+#: context: adjusted prices of a row and its neighbour agree to this much (a bar-to-bar move, not a basis step)
+CONTINUITY_TOL = 0.12
 #: more spans than this (rows flipping basis bar by bar for months) is not a basis question: refused
 MAX_SPANS = 5000
 #: calendar days of one vendor read per tf (about one 50k-row page at full ETH density)
@@ -152,6 +156,7 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
     it = iter(stored if stored is not None else bars_sqlite.iter_ts_close(tk, tf))
     # One verdict per judged row, compact: ts, factor (0 = none), how (V vendor, B band, U unjudged, A ambiguous).
     v_ts, v_f, v_how = array("q"), array("d"), bytearray()
+    v_c, v_s = array("d"), array("l")          # the stored close and the ET session (ordinal) of each row
     window: list = []
     win_end = None
     day_cache: dict = {}
@@ -177,6 +182,8 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
                 if _is_small(cands):
                     out["small_factor"] = True
             v_ts.append(int(ts))
+            v_c.append(float(c))
+            v_s.append(date.fromisoformat(s).toordinal())
             v_f.append(float(f) if how in ("vendor", "band") else 0.0)
             v_how.append({"vendor": 86, "band": 66, "unjudged": 85, "ambiguous": 65}[how])
 
@@ -208,29 +215,47 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
         out["status"] = "empty"
         return out
 
-    # ⛔ (review F1 of #3403) CONTEXT. A row is never left raw between scaled spans: the nearest VENDOR-judged rows on
-    # each side are its context. A band verdict that disagrees with BOTH is downgraded to unjudged; an unjudged row
-    # whose two vendor-judged neighbours carry the same factor takes it. Any row still unresolved REFUSES the series.
+    # ⛔ (reviews F1, C1, C2 of #3403) CONTEXT BY PRICE CONTINUITY. A row's context is the nearest VENDOR-judged row on
+    # each side IN THE SAME ET SESSION and at most `CONTEXT_REACH` rows away (never across a session, so never across an
+    # ex-date). A row under factor f is CONTINUOUS with a neighbour under fn when its adjusted price c/f is within
+    # `CONTINUITY_TOL` of the neighbour's cn/fn. A band verdict continuous with no available neighbour is downgraded to
+    # unjudged (an interleaved old-basis row beside new-basis rows IS continuous under its own factor and is kept); an
+    # unjudged row takes the ONE candidate of its session under which it is continuous with every available neighbour.
+    # Any row still unresolved REFUSES the series.
     n = len(v_ts)
-    prev_v, nxt_v = [0.0] * n, [0.0] * n
-    last = 0.0
+    prev_i, next_i = array("l", [-1]) * n, array("l", [-1]) * n
+    last = -1
     for k in range(n):
-        prev_v[k] = last
+        prev_i[k] = last
         if v_how[k] == 86:
-            last = v_f[k]
-    last = 0.0
+            last = k
+    last = -1
     for k in range(n - 1, -1, -1):
-        nxt_v[k] = last
+        next_i[k] = last
         if v_how[k] == 86:
-            last = v_f[k]
-    same = lambda a, b: a > 0 and b > 0 and abs(a / b - 1.0) < 1e-12
+            last = k
+
+    def nbrs(k):
+        return [j for j in (prev_i[k], next_i[k])
+                if j >= 0 and v_s[j] == v_s[k] and abs(j - k) <= CONTEXT_REACH]
+
+    def continuous(k, f, j):
+        return abs((v_c[k] / f) / (v_c[j] / v_f[j]) - 1.0) <= CONTINUITY_TOL
+
     for k in range(n):
-        if v_how[k] == 66 and prev_v[k] and nxt_v[k] and not same(v_f[k], prev_v[k]) and not same(v_f[k], nxt_v[k]):
-            v_how[k], v_f[k] = 85, 0.0
-            out["band_downgraded"] = out.get("band_downgraded", 0) + 1
-        if v_how[k] == 85 and same(prev_v[k], nxt_v[k]):
-            v_how[k], v_f[k] = 67, prev_v[k]                       # C: resolved by context
-            out["by_context"] = out.get("by_context", 0) + 1
+        if v_how[k] == 66:
+            ns = nbrs(k)
+            if ns and not any(continuous(k, v_f[k], j) for j in ns):
+                v_how[k], v_f[k] = 85, 0.0
+                out["band_downgraded"] = out.get("band_downgraded", 0) + 1
+        if v_how[k] == 85:
+            ns = nbrs(k)
+            if ns:
+                d = datetime.fromordinal(v_s[k]).date().isoformat()
+                fits = [f for f in candidates(d, events) if all(continuous(k, f, j) for j in ns)]
+                if len(fits) == 1:
+                    v_how[k], v_f[k] = 67, fits[0]                # C: resolved by context
+                    out["by_context"] = out.get("by_context", 0) + 1
     spans: list = []
     cur = None
     for k in range(n):

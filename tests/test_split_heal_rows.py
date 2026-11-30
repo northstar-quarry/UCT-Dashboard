@@ -46,8 +46,9 @@ def _vendor(truth, drop=()):
     return lambda frm, to: {t: c for t, c in by.items() if frm <= _day(t) <= to}
 
 
-def _plan(tk, tf, events, truth, drop=()):
-    return shr.plan_rows(tk, tf, events, vendor=_vendor(truth, drop), daily=_daily_band(truth), take=lambda: None)
+def _plan(tk, tf, events, truth, drop=(), daily=None):
+    return shr.plan_rows(tk, tf, events, vendor=_vendor(truth, drop),
+                         daily=_daily_band(truth) if daily is None else daily, take=lambda: None)
 
 
 def _apply(tk, tf, p):
@@ -207,29 +208,60 @@ def _f1_series(tk, odd_c):
 
 
 def test_F1_an_unjudged_row_between_two_x8_neighbours_is_scaled_with_them(store):
-    days, truth, k = _f1_series("CTX", lambda b: b["c"] * 8.0 * 1.4)     # a raw print outside every band
-    p = _plan("CTX", "5", [(days[8].isoformat(), 8.0)], truth, drop={truth[k]["t"]})
+    """No vendor row and no daily band for its session: its price continuity with its x8 neighbours places it."""
+    days, truth, k = _f1_series("CTX", lambda b: b["c"] * 8.0)
+    band = {d: v for d, v in _daily_band(truth).items() if d != _day(truth[k]["t"])}
+    p = _plan("CTX", "5", [(days[8].isoformat(), 8.0)], truth, drop={truth[k]["t"]}, daily=band)
     assert p["status"] == "ok" and p["by_context"] == 1 and p["unjudged"] == 0
     assert len(p["rescale"]) == 1                                         # one span through it: never left raw
     _apply("CTX", "5", p)
-    assert _closes("CTX", "5")[truth[k]["t"]] == pytest.approx(truth[k]["c"] * 1.4, rel=1e-9)
+    assert _closes("CTX", "5")[truth[k]["t"]] == pytest.approx(truth[k]["c"], rel=1e-9)
 
 
-def test_F1_an_unresolvable_row_refuses_the_series_never_a_mixed_write(store):
-    days, truth, k = _f1_series("RFS", lambda b: b["c"] * 8.0 * 1.4)
-    drop = {truth[k]["t"]} | {b["t"] for b in truth[k + 1:k + 400]}         # its right context is band-only...
-    stored_after = {b["t"] for b in truth[k + 1:k + 400]}
-    rows = {r[0]: r for r in _rows("RFS", "5")}
-    bs.put_bars("RFS", "5", [{"t": t, "o": rows[t][1] / 8.0, "h": rows[t][2] / 8.0, "l": rows[t][3] / 8.0,
-                              "c": rows[t][4] / 8.0, "v": rows[t][5]} for t in stored_after])   # ...and on factor 1
-    p = _plan("RFS", "5", [(days[8].isoformat(), 8.0)], truth, drop=drop)
+def test_F1_an_outlier_print_no_factor_makes_continuous_refuses_the_series(store):
+    days, truth, k = _f1_series("RFS", lambda b: b["c"] * 8.0 * 1.4)     # outside every band, continuous with nothing
+    p = _plan("RFS", "5", [(days[8].isoformat(), 8.0)], truth, drop={truth[k]["t"]})
     assert p["status"] == "unjudged" and p["rescale"] == [] and "digest" not in p
 
 
-def test_F1_a_band_verdict_against_both_vendor_neighbours_is_downgraded(store):
-    days, truth, k = _f1_series("DWN", lambda b: b["c"])                  # looks adjusted to the band
-    p = _plan("DWN", "5", [(days[8].isoformat(), 8.0)], truth, drop={truth[k]["t"]})
+def test_F1_a_band_verdict_discontinuous_with_its_vendor_neighbours_is_downgraded_then_placed(store):
+    days, truth, k = _f1_series("DWN", lambda b: b["c"] * 8.0)
+    band = _daily_band(truth)
+    d = _day(truth[k]["t"])
+    c = truth[k]["c"] * 8.0
+    band[d] = (c * 1.0, c * 0.9)                                          # a band that admits only factor 1 for it
+    p = _plan("DWN", "5", [(days[8].isoformat(), 8.0)], truth, drop={truth[k]["t"]}, daily=band)
     assert p["band_downgraded"] == 1 and p["by_context"] == 1 and p["status"] == "ok"
+    _apply("DWN", "5", p)
+    assert _closes("DWN", "5")[truth[k]["t"]] == pytest.approx(truth[k]["c"], rel=1e-9)
+
+
+def test_C1_interleaved_stream_only_old_basis_rows_between_new_basis_vendor_rows_are_scaled(store):
+    """SSG 30m's shape: after-hours stream rows at x0.5 alternate with the vendor's rows already adjusted."""
+    days = _sessions(12)
+    truth = _truth(random.Random(41), _grid("30", days))
+    pre = [b for b in truth if _day(b["t"]) < days[8].isoformat()]
+    odd = {b["t"] for i, b in enumerate(pre) if i % 2}
+    bs.put_bars("ILV", "30", [_scaled(b, 0.5) if b["t"] in odd else b for b in truth])
+    p = _plan("ILV", "30", [(days[8].isoformat(), 0.5)], truth, drop=odd)
+    assert p["status"] == "ok" and p["by_judge"]["band"] == len(odd) and not p.get("band_downgraded")
+    _apply("ILV", "30", p)
+    assert _on_truth("ILV", "30", truth)                                  # scaled, not resolved to 1
+
+
+def test_C2_a_two_week_stream_only_run_with_a_step_inside_is_refused(store):
+    """Ten sessions the vendor and the daily do not hold, x8 then x1 inside, between x8 vendor rows: no context
+    reaches across a session, so nothing is guessed."""
+    days = _sessions(20)
+    truth = _truth(random.Random(43), _grid("5", days))
+    run = [d.isoformat() for d in days[3:13]]
+    stored = [_scaled(b, 8.0) if (_day(b["t"]) < days[8].isoformat() or _day(b["t"]) not in run) and
+              _day(b["t"]) < days[16].isoformat() else b for b in truth]
+    bs.put_bars("RUN", "5", stored)
+    band = {d: v for d, v in _daily_band(truth).items() if d not in run}
+    p = _plan("RUN", "5", [(days[16].isoformat(), 8.0)], truth,
+              drop={b["t"] for b in truth if _day(b["t"]) in run}, daily=band)
+    assert p["status"] == "unjudged" and p["rescale"] == [] and not p.get("by_context")
 
 
 def test_undo_never_touches_a_row_written_after_the_heal(store):
@@ -274,3 +306,26 @@ def test_P_a_symbol_with_a_split_not_yet_executed_is_split_pending_never_planned
     monkeypatch.setattr(drv, "_held_tfs", lambda s: ["5"])
     p = drv.plan_symbol("PND", events=[(days[4].isoformat(), 2.0), (days[11].isoformat(), 2.0)], today=days[10])
     assert p["tfs"]["5"]["status"] == "split-pending" and "digest" not in p["tfs"]["5"]
+
+
+def test_C2_context_reaches_at_most_8_rows_inside_the_session(store):
+    """Twenty stream-only rows at a session's start, no band: rows more than 8 from the first vendor row stay unplaced."""
+    days = _sessions(12)
+    truth = _truth(random.Random(47), _grid("5", days))
+    d6 = days[6].isoformat()
+    first = [b["t"] for b in truth if _day(b["t"]) == d6][:20]
+    bs.put_bars("RCH", "5", [_scaled(b, 2.0) if _day(b["t"]) < days[8].isoformat() else b for b in truth])
+    band = {d: v for d, v in _daily_band(truth).items() if d != d6}
+    p = _plan("RCH", "5", [(days[8].isoformat(), 2.0)], truth, drop=set(first), daily=band)
+    assert p["by_context"] == 8 and p["unjudged"] == 12 and p["status"] == "unjudged"
+
+
+def test_C2_a_row_continuous_under_two_candidates_is_never_resolved(store):
+    """A 1.05 stock dividend: both 1 and 1.05 are continuous within 12%: the row stays unplaced and the series refuses."""
+    days = _sessions(12)
+    truth = _truth(random.Random(53), _grid("5", days))
+    k = 300
+    bs.put_bars("TWO", "5", [_scaled(b, 1.05) if _day(b["t"]) < days[8].isoformat() else b for b in truth])
+    band = {d: v for d, v in _daily_band(truth).items() if d != _day(truth[k]["t"])}
+    p = _plan("TWO", "5", [(days[8].isoformat(), 1.05)], truth, drop={truth[k]["t"]}, daily=band)
+    assert p["status"] in ("unjudged", "ambiguous") and not p.get("by_context") and p["rescale"] == []
