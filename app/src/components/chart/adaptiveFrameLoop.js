@@ -18,7 +18,19 @@
 // the gate's change that un-pauses it runs the loop on the next frame, never synchronously, so the show of a hidden
 // board pays no measuring pass in its own task. No gate: exactly as before.
 //
+// PREPARED WHILE HIDDEN (2026-11-29, the arrow profile 46324869901: StockChart's placement tick ran 13-17 ms inside the
+// frame that showed EVERY arrow flip). A double-buffered chart is prepared on a hidden layer; its loop was parked there,
+// so the first frame after the flip had to place its range bar and legends before it could paint. Now a parked loop's
+// `wake()` (the hidden chart's data or view changed) runs ONE placement pass after a paint (`afterPaint`, never inside a
+// frame or an input task), retried while the tick says it is still settling (null), up to PREPARE_TRIES. A loop so
+// prepared, when its gate opens, takes its first pass AFTER the first painted frame: that frame already shows the
+// placement the hidden pass made. A loop never prepared keeps the rule above (the next frame), so nothing is ever drawn
+// unplaced.
+//
 // Timers are injected so every rule is unit-tested without a browser.
+import { afterPaint as _afterPaint } from '../../utils/afterPaint'
+
+export const PREPARE_TRIES = 4
 
 // ⭐ (2026-11-29, the wheel's late arrival, traced) A HOVER MUST NOT LEAVE A FRAME LOOP RUNNING. While a page keeps
 // frames coming, Chromium aligns its input to them: the browser forwards a wheel at the next BeginFrame and the main
@@ -66,6 +78,7 @@ export function createAdaptiveFrameLoop({
   idleAfterFrames = IDLE_AFTER_FRAMES,
   idleIntervalMs = IDLE_INTERVAL_MS,
   gate = null,
+  afterPaint = _afterPaint,
 }) {
   let frameId = null
   let timerId = null
@@ -77,6 +90,10 @@ export function createAdaptiveFrameLoop({
   let unGate = null
   // an `inFrame` start whose first measurement has not run yet
   let firstPending = false
+  // parked and placed: a hidden pass measured the current state (`prepared`); one is waiting (`preparing`)
+  let prepared = false
+  let preparing = false
+  let prepGen = 0
 
   const clearPending = () => {
     if (frameId !== null) { caf(frameId); frameId = null }
@@ -96,7 +113,32 @@ export function createAdaptiveFrameLoop({
     same = 0
     idle = false
     clearPending()
+    prepGen++; preparing = false
+    if (prepared) {
+      // placed while hidden: the first painted frame already shows it; measure again only after that frame
+      prepared = false
+      let gone = false
+      const g = prepGen
+      afterPaint(() => { if (!gone && !stopped && !parked && g === prepGen && frameId === null && timerId === null) run() })
+      frameId = null
+      timerId = null
+      return
+    }
     frameId = raf(run)
+  }
+  // a parked loop's one placement pass, after a paint (retried while the tick is still settling)
+  const prepare = (tries) => {
+    if (stopped || !parked) { preparing = false; return }
+    let sig = null
+    try { sig = tick() } catch { sig = null }
+    if (sig === null && tries > 1) {
+      const g = prepGen
+      afterPaint(() => { if (g === prepGen) prepare(tries - 1) })
+      return
+    }
+    preparing = false
+    lastSig = sig
+    prepared = sig !== null
   }
 
   const schedule = () => {
@@ -115,6 +157,7 @@ export function createAdaptiveFrameLoop({
     if (paused) {
       // parked: nothing measured, nothing scheduled, until the gate lets it run again (onGate)
       parked = true
+      prepared = false
       if (!unGate) unGate = gate.subscribe(onGate)
       return
     }
@@ -160,7 +203,17 @@ export function createAdaptiveFrameLoop({
     },
     /** Something may be moving: measure every frame again, starting with the next frame. */
     wake() {
-      if (stopped || parked) return
+      if (stopped) return
+      if (parked) {
+        // the hidden chart changed: its placement is stale until one pass after a paint places it again
+        prepared = false
+        if (!preparing) {
+          preparing = true
+          const g = ++prepGen
+          afterPaint(() => { if (g === prepGen) prepare(PREPARE_TRIES) })
+        }
+        return
+      }
       same = 0
       if (!idle && frameId !== null) return // already every frame
       idle = false
@@ -170,6 +223,9 @@ export function createAdaptiveFrameLoop({
     stop() {
       stopped = true
       parked = false
+      prepared = false
+      preparing = false
+      prepGen++
       firstPending = false
       clearPending()
       dropGate()

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { createAdaptiveFrameLoop, IDLE_AFTER_FRAMES, IDLE_INTERVAL_MS } from './adaptiveFrameLoop'
+import { createAdaptiveFrameLoop, IDLE_AFTER_FRAMES, IDLE_INTERVAL_MS, PREPARE_TRIES } from './adaptiveFrameLoop'
 
 // A fake clock with separate frame and timer queues, so "every frame" and "slow pass" are countable.
 function harness(tick) {
@@ -260,3 +260,86 @@ describe('the shared frame chain (2026-11-29: a hover must not leave a frame loo
   })
 })
 
+
+// (2026-11-29, the arrow profile 46324869901: the placement tick ran 13-17 ms inside the frame that showed every flip)
+// A PARKED LOOP IS PLACED WHILE HIDDEN, AND A FLIP DOES NOT MEASURE IN ITS FIRST FRAME
+describe('prepared while hidden', () => {
+  function gated(tick) {
+    let id = 0
+    const frames = new Map()
+    const paints = []
+    const subs = new Set()
+    const G = { hidden: true, paused: () => G.hidden, subscribe: (cb) => { subs.add(cb); return () => subs.delete(cb) } }
+    const loop = createAdaptiveFrameLoop({
+      tick,
+      raf: (fn) => { frames.set(++id, fn); return id },
+      caf: (i) => frames.delete(i),
+      setTimer: () => ++id,
+      clearTimer: () => {},
+      gate: G,
+      afterPaint: (fn) => { paints.push(fn); return () => false },
+    })
+    const frame = () => { const due = [...frames.values()]; frames.clear(); for (const fn of due) fn() }
+    const paint = () => { const due = paints.splice(0); for (const fn of due) fn() }
+    const show = () => { G.hidden = false; for (const cb of [...subs]) cb() }
+    return { loop, frame, paint, show, G, pendingFrames: () => frames.size, pendingPaints: () => paints.length }
+  }
+
+  it('P1 (red first) a wake while parked places the hidden chart once, after a paint, never in a frame', () => {
+    const tick = vi.fn(() => 'placed')
+    const h = gated(tick)
+    h.loop.start()                 // parks: hidden
+    expect(tick).toHaveBeenCalledTimes(0)
+    h.loop.wake()                  // the hidden chart's data changed
+    expect(h.pendingFrames()).toBe(0)
+    expect(h.pendingPaints()).toBe(1)
+    h.paint()
+    expect(tick).toHaveBeenCalledTimes(1)
+    h.frame(); h.paint()
+    expect(tick).toHaveBeenCalledTimes(1)   // one pass, then parked again
+  })
+
+  it('P2 (red first) a prepared loop shown: no measurement in the first frame, one after it was painted', () => {
+    const tick = vi.fn(() => 'placed')
+    const h = gated(tick)
+    h.loop.start(); h.loop.wake(); h.paint()
+    expect(tick).toHaveBeenCalledTimes(1)
+    h.show()                       // the flip
+    expect(h.pendingFrames(), 'the flip frame measures again').toBe(0)
+    h.frame()
+    expect(tick).toHaveBeenCalledTimes(1)
+    h.paint()
+    expect(tick).toHaveBeenCalledTimes(2)
+  })
+
+  it('P3 a loop never prepared keeps the rule: shown, it measures in the next frame (nothing drawn unplaced)', () => {
+    const tick = vi.fn(() => 'placed')
+    const h = gated(tick)
+    h.loop.start()
+    h.show()
+    expect(h.pendingFrames()).toBe(1)
+    h.frame()
+    expect(tick).toHaveBeenCalledTimes(1)
+  })
+
+  it('P4 a hidden pass still settling (null) retries after another paint, at most PREPARE_TRIES times; unsettled is not prepared', () => {
+    const tick = vi.fn(() => null)
+    const h = gated(tick)
+    h.loop.start(); h.loop.wake()
+    for (let i = 0; i < 10; i++) h.paint()
+    expect(tick).toHaveBeenCalledTimes(PREPARE_TRIES)
+    h.show()
+    expect(h.pendingFrames(), 'an unsettled placement must be measured in the first frame').toBe(1)
+  })
+
+  it('P5 a change after the hidden pass makes it stale: the next wake places again before the flip may skip a frame', () => {
+    let v = 0
+    const tick = vi.fn(() => `p${v}`)
+    const h = gated(tick)
+    h.loop.start(); h.loop.wake(); h.paint()
+    v = 1
+    h.loop.wake()                  // stale until placed again
+    h.show()                       // flip before the new pass ran
+    expect(h.pendingFrames(), 'a stale placement was trusted').toBe(1)
+  })
+})
