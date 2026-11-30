@@ -912,3 +912,57 @@ def test_review3360_logged_rows_leave_the_reservation(recon, monkeypatch):
     rb._reserve_changes(4)                                       # 6 held + 0 reserved + 4 = 10: fits
     rb._release_reserve()
     assert rb._reserved == 0
+
+
+def test_R1_a_log_and_consume_between_the_read_and_the_check_cannot_slip_a_reservation_through(recon, monkeypatch):
+    """B holds a reservation of 6 (MAX 10) and logs it while A reserves 5. A must count B either as reserved or as
+    held, never as neither: A refuses."""
+    import threading
+    import time as _t
+    sq, vendor, k = recon
+    monkeypatch.setattr(rb, "CHANGES_MAX", 10)
+    b_ready, b_done = threading.Event(), threading.Event()
+
+    def b():
+        rb._reserve_changes(6)
+        b_ready.set()
+        go.wait(5)
+        rb._log_changes("SPY", "5", {}, [k["diff"] + 300 * i for i in range(6)], "replace")
+        b_done.set()
+    go = threading.Event()
+    tb = threading.Thread(target=b)
+    tb.start()
+    b_ready.wait(5)
+    a_thread = threading.get_ident()
+    real_held = rb._changes_held
+
+    def held_then_let_b_log(c):
+        v = real_held(c)
+        if threading.get_ident() == a_thread:
+            go.set()                                  # B logs and consumes now, between A's read and its check
+        return v
+    monkeypatch.setattr(rb, "_changes_held", held_then_let_b_log)
+    real_lock = rb._reserved_lock
+
+    class SlowForA:
+        def __enter__(self):
+            if threading.get_ident() == a_thread:
+                _t.sleep(0.3)
+            return real_lock.__enter__()
+
+        def __exit__(self, *e):
+            return real_lock.__exit__(*e)
+    monkeypatch.setattr(rb, "_reserved_lock", SlowForA())
+    with pytest.raises(rb.UndoLogFull):
+        rb._reserve_changes(5)
+    go.set()
+    tb.join(5)
+
+
+def test_R2_the_backstop_leaves_room_only_up_to_what_others_reserved(recon, monkeypatch):
+    sq, vendor, k = recon
+    monkeypatch.setattr(rb, "CHANGES_MAX", 10)
+    monkeypatch.setattr(rb, "_reserved", 8)                    # 8 reserved by another series
+    with pytest.raises(rb.UndoLogFull):
+        rb._log_changes("SPY", "5", {}, [k["diff"] + 300 * i for i in range(3)], "replace")   # 0 + 3 > 10 - 8
+    rb._log_changes("SPY", "5", {}, [k["diff"] + 300 * i for i in range(2)], "replace")       # 2 fits

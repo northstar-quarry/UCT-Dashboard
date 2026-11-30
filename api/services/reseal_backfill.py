@@ -331,7 +331,11 @@ def _log_changes(sym: str, tf: str, before: dict, keys, reason: str) -> int:
         c = bars_sqlite._conn()
         c.execute(_CHANGES_DDL)
         c.execute(_CHANGES_IDX)
-        if _changes_held(c) + len(rows) > CHANGES_MAX:
+        # the backstop (R2): this call may use its own reservation, and room beyond it only up to what NO OTHER
+        # series has reserved (MAX - held - others' reservations)
+        mine = getattr(_mine, "n", 0)
+        others = max(0, _reserved - mine)
+        if _changes_held(c) + len(rows) > CHANGES_MAX - others:
             raise UndoLogFull(f"the reseal undo log holds {CHANGES_MAX}: trim it (trim_changes) before more changes")
         c.executemany("INSERT INTO reseal_changes(sym, tf, ts, o, h, l, c, v, reason, at) "
                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
@@ -355,12 +359,14 @@ def _reserve_changes(n: int) -> None:
     from api.services import bars_sqlite
     if n <= 0:
         return
-    with bars_sqlite._WRITE_LOCK:
-        c = bars_sqlite._conn()
-        c.execute(_CHANGES_DDL)
-        c.execute(_CHANGES_IDX)
-        held = _changes_held(c)
+    # ONE lock order (review of #3360, R1): _reserved_lock, then _WRITE_LOCK inside it. `held` is read while the
+    # reservation lock is held, so no log + consume can land between the read and the check.
     with _reserved_lock:
+        with bars_sqlite._WRITE_LOCK:
+            c = bars_sqlite._conn()
+            c.execute(_CHANGES_DDL)
+            c.execute(_CHANGES_IDX)
+            held = _changes_held(c)
         if held + _reserved + int(n) > CHANGES_MAX:
             raise UndoLogFull(f"the reseal undo log holds {CHANGES_MAX}: trim it (trim_changes) before more changes")
         _reserved += int(n)
