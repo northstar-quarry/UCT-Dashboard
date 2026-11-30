@@ -26,6 +26,7 @@ import { compactView } from './compactView'
 import { isNamingClause } from './derivedName'
 import { codeKindOf, IMPORT_MAX_CHARS } from './codePaste'
 import { pictureBody } from './picturePick'
+import { flipsOf, readingsBody } from './assumptionFlips'
 
 export const CONVERSE_ENDPOINT = '/api/user-definitions/converse'
 /** The server's bounds (`definition_conversation.py`), mirrored so the client
@@ -154,7 +155,7 @@ export function builtInIds(list) {
 }
 
 /** The request body for one turn — exported so tests can pin the wire shape. */
-export function converseBody({ message, state, gateCtx = {}, snippets = [], browserRefusal = null, scriptRefusal = null, image = null }) {
+export function converseBody({ message, state, gateCtx = {}, snippets = [], browserRefusal = null, scriptRefusal = null, image = null, readings = null }) {
   const view = compactView(state.working, state, gateCtx)
   const body = {
     // ⛔ 2026-11-25 -- THE MESSAGE GOES WHOLE, NEVER SHORTENED HERE. This line was `.slice(0, maxMessage)`: any
@@ -195,6 +196,9 @@ export function converseBody({ message, state, gateCtx = {}, snippets = [], brow
   // ⭐⭐ G1 — a picture of a chart for THIS turn only (`picturePick.js`); omitted when there is none
   const picture = pictureBody(image)
   if (picture) body.image = picture
+  // ⭐⭐ G5/G6 — a flip the member pressed: read these terms as UCT's own, not their saved number (omitted otherwise)
+  const read = readingsBody(readings)
+  if (read) body.readings = read
   return body
 }
 
@@ -218,7 +222,7 @@ function retryAfterOf(r) {
   } catch { return null }
 }
 
-export async function converseTurn({ message, state, gateCtx = {}, snippets = [], fetchImpl = null, signal = null, browserRefusal = null, scriptRefusal = null, image = null }) {
+export async function converseTurn({ message, state, gateCtx = {}, snippets = [], fetchImpl = null, signal = null, browserRefusal = null, scriptRefusal = null, image = null, readings = null }) {
   const doFetch = fetchImpl || globalThis.fetch
   let r
   try {
@@ -226,7 +230,7 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(converseBody({ message, state, gateCtx, snippets, browserRefusal, scriptRefusal, image })),
+      body: JSON.stringify(converseBody({ message, state, gateCtx, snippets, browserRefusal, scriptRefusal, image, readings })),
       ...(signal ? { signal } : {}),
     })
   } catch {
@@ -277,6 +281,8 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
     ...dataGapOf(body),
     ...offerOf(body),
     ...scriptOf(body),
+    // ⭐⭐ G5 — each assumption the door made, as the request that changes it (`assumptionFlips.flipsOf`)
+    ...(flipsOf(body).length ? { flips: flipsOf(body) } : {}),
   }
 }
 

@@ -709,6 +709,9 @@ class ConverseIn(BaseModel):
     #: optional; `definition_conversation.picture_of` checks it against the picture reader's own switch and file rules,
     #: and refuses a bad one by name, never a 422.
     image: Optional[Any] = None
+    #: ⭐⭐ G5/G6 (2026-11-30) -- ``{term id: "house"}``: read that term as UCT's own definition, not the member's saved
+    #: number for it (a flip the member pressed). Untrusted and optional; `house_terms.clean_readings` keeps only that.
+    readings: Optional[Any] = None
 
 
 def require_create_indicator_access(user: dict = Depends(require_paid)) -> dict:
@@ -766,6 +769,7 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
         admin=(user.get("role") == "admin"), conversation_id=body.conversationId,
         examples=body.examples is True, browser_refusal=body.browser_refusal,
         accepts=body.accepts, addable=body.addable, script_refusal=body.script_refusal, image=body.image,
+        readings=body.readings,
         # ⭐ what THIS member chose when the door asked before (their own account row, no one else's)
         memory=indicator_memory.Memory(user["id"]),
         # ⭐ and what they USUALLY use, read from their own saved indicators only when the door asks
