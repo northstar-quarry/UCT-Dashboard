@@ -366,6 +366,7 @@ function openProbe() {
         // size, no sideways move), its list's children were re-ordered (not added or removed) just now, and a row's quote
         // text changed in the 5 s before: the live sort settling, intended motion, counted apart (grade_acts: never failed)
         let sort = false
+        let sortWhy
         if (O.lastReorder && e.sources && e.sources.length) {
           const lists = new Map()
           const srcs = e.sources.map((src) => {
@@ -382,8 +383,18 @@ function openProbe() {
               rowH: row ? row.getBoundingClientRect().height : 0 }
           })
           sort = sortVerdict(srcs, lists, e.startTime, O.lastRowText)
+          // (diagnostic) when every source is a row but the verdict says no, say which condition failed (`sortWhy`)
+          if (!sort && srcs.every((x) => x.list)) {
+            const L = lists.get(srcs[0].list) || {}
+            sortWhy = L.at == null ? `noReorder(seen ${O.reorders || 0})`
+              : (L.at < e.startTime - 150 || L.at > e.startTime + 1) ? `reorderAt${Math.round(L.at - e.startTime)}`
+              : Math.abs((L.top ?? 0) - (L.top0 ?? 0)) > 1 ? `listMoved${Math.round((L.top ?? 0) - (L.top0 ?? 0))}`
+              : L.same !== true ? 'membership'
+              : (O.lastRowText == null || O.lastRowText < e.startTime - 5000) ? 'noQuote'
+              : 'geometry'
+          }
         }
-        O.shifts.push({ t: Math.round(e.startTime), v: Math.round(e.value * 10000) / 10000, chart, area, areas, who, ownText, ...(sort ? { sort } : {}), ...(cause ? { cause } : {}) })
+        O.shifts.push({ t: Math.round(e.startTime), v: Math.round(e.value * 10000) / 10000, chart, area, areas, who, ownText, ...(sort ? { sort } : {}), ...(sortWhy ? { sortWhy } : {}), ...(cause ? { cause } : {}) })
       }
     }).observe({ type: 'layout-shift', buffered: true })
   } catch (e) { /* no layout-shift entries */ }
@@ -418,6 +429,7 @@ function openProbe() {
             if (g.add.size && g.add.size === g.rem.size && [...g.add].every((x) => g.rem.has(x))) {
               const keys = [...listEl.children].map((c) => c.getAttribute('data-watch-sym') || c.textContent.slice(0, 24)).sort().join('|')
               O.lastReorder.set(listEl, { t, top: listEl.getBoundingClientRect().top, keys })
+              O.reorders = (O.reorders || 0) + 1
             }
           }
           for (const m of list) {
