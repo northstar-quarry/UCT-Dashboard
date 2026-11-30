@@ -536,6 +536,28 @@ def _symbol_bars(ticker: str, tf: str, want: int) -> list:
 _SYMBOL_MAX_BARS = HISTORY_WINDOW_BARS
 
 
+def data_read_refusal(tickers: Sequence[str]) -> Optional[tuple]:
+    """⭐⭐ E106 Unit 8 -- ``(code, sentence)`` when this lane cannot read the UCT data reads ``tickers`` at all
+    (``ast_data_supply.lane_refusal``), or None. ⛔ A ``bars`` venue read and a financial-door read in ONE plot are
+    refused too: the member's chart refuses that combination today (``other-symbol:unspelled``, railed in
+    ``serverFamiliesParity.test.js``), and an alert must never fire on a value the chart cannot show."""
+    from api.services import ast_data_supply as _fds
+    for t in tickers:
+        why = _fds.lane_refusal(t)
+        if why:
+            return why
+    venues = {(_fds.read_of(t) or {}).get("venue") for t in tickers}
+    if "bars" in venues and len(venues) > 1:
+        return (MIXED_DATA_VENUES,
+                "it reads %s together: a UCT series and a symbol's own options or short data in one formula, which "
+                "the chart does not draw yet" % ", ".join("`sym('%s', …)`" % t for t in tickers))
+    return None
+
+
+#: ⭐⭐ Unit 8 -- the code for a plot mixing the two data venues (see ``data_read_refusal``).
+MIXED_DATA_VENUES = "data-read:mixed-venues"
+
+
 def _external_reads(tree: Any) -> tuple:
     """(tickers read through ``sym``, whether any ``ltf`` node is read) -- an
     iterative walk over every node, the shape ``ast_interpret``'s walkers take."""
@@ -904,10 +926,22 @@ def _make_value_fn(def_id: str, plot_key: str,
     # named refusal. The supply check below is asked with the tickers marked
     # supplied, so `ltf` keeps its own refusal unchanged.
     tickers, _lower = _external_reads(gate_tree)
+    # ⭐⭐ E106 Unit 8 -- A UCT DATA READ (`sym('UCTA50', close)`, `sym('EV-FIV-D0', close)`) is not another symbol's
+    # bars: the server's own data supply (`ast_data_supply`, the chart's twin) places it at evaluation. A read it
+    # does not supply is refused here, by name, before the store-ticker gates below can call it an unservable spelling.
+    from api.services import ast_data_supply as _fds
+    data_syms = _fds.data_reads_in(tickers)
+    tickers = tuple(t for t in tickers if t not in data_syms)
+    data_why = data_read_refusal(data_syms)
+    if data_why:
+        raise AdmissionRefused(
+            "withheld",
+            f"{address} {REFUSAL_FRAGMENTS['withheld']} ({data_why[0]}): {data_why[1]}. An alert on it would arm "
+            "and never fire. It still draws on a chart that can supply it.")
     cross_code = cross_symbol_refusal(tickers)
     supplied_syms = tuple(tickers) if tickers and cross_code is None else ()
-    check_opts = (dict(lane_opts, symbols={t: (True,) for t in supplied_syms})
-                  if supplied_syms else lane_opts)
+    check_opts = (dict(lane_opts, symbols={t: (True,) for t in supplied_syms + data_syms})
+                  if supplied_syms or data_syms else lane_opts)
     unsupplied = unsupplied_reads(gate_tree, check_opts)
     if cross_code:
         unsupplied = [cross_code] + [c for c in unsupplied if c != UNSUPPLIED_OTHER_SYMBOL]
@@ -965,9 +999,13 @@ def _make_value_fn(def_id: str, plot_key: str,
             if isinstance(bound, Mapping) and _lane.unresolved_scalars(bound, None):
                 codes.append("scalar")
             mine, _low = _external_reads(bound)
-            extra = [t for t in mine if t not in supplied_syms]
+            extra = [t for t in mine if t not in supplied_syms and t not in data_syms]
+            extra_data = _fds.data_reads_in(extra)
+            extra = [t for t in extra if t not in extra_data]
             if extra:
                 codes.append(cross_symbol_refusal(extra) or UNSUPPLIED_OTHER_SYMBOL)
+            if extra_data:
+                codes.append((data_read_refusal(extra_data) or (_fds.NOT_ON_SERVER, ""))[0])
             codes += [c for c in unsupplied_reads(bound, dict(lane_opts, symbols={t: (True,) for t in mine}))
                       if c not in codes]
             if merge_newest_unproven(bound, compute):
@@ -994,21 +1032,31 @@ def _make_value_fn(def_id: str, plot_key: str,
             lambda guard: ast_interpret.interpret(guard, bars, inputs=_inputs_for(definition, params),
                                                   budget=budget, opts=dict(opts) if opts else lane_opts))
 
-    def run_opts_for(bars: list, tf: Optional[str]) -> Optional[dict]:
+    def run_opts_for(bars: list, tf: Optional[str], sym: Optional[str] = None) -> Optional[dict]:
         """The opts this plot's tree evaluates with on ``bars`` -- ``None`` where it
         cannot evaluate at all: it reads another symbol and no timeframe says at which
         resolution (no number on any bar, never the alert's own symbol in its place).
         ⛔ ONE reader, for the column AND for every check of its gates, so a gate is
         never asked under opts the plot itself was not computed with."""
-        if not supplied_syms:
+        if not supplied_syms and not data_syms:
             return lane_opts
         if not tf:
             return None
         # ⭐ L3 (review round 2) — `bars or []`: the evaluator's fetch may hand back None
         want = min(_SYMBOL_MAX_BARS, len(bars or []) + int(getattr(fn, "lookback", 0) or 0))
-        return dict(lane_opts, symbols={t: _symbol_bars(t, tf, want) for t in supplied_syms})
+        symbols = {t: _symbol_bars(t, tf, want) for t in supplied_syms}
+        if data_syms:
+            # ⭐⭐ Unit 8 -- the data reads, placed on THESE bars as the chart places them (a late feed's bars
+            # withheld). ⛔ One read not in hand (a timeframe it is not read on, a document still gathering, a store
+            # with no rows) and the plot is UNKNOWN on every bar: never computed with a hole read as a number.
+            got, refused = _fds.supply(data_syms, list(bars or []), tf=tf, symbol=sym)
+            if refused:
+                return None
+            symbols.update(got)
+        return dict(lane_opts, symbols=symbols)
 
-    def withheld(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None) -> Optional[str]:
+    def withheld(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None,
+                 sym: Optional[str] = None) -> Optional[str]:
         """⭐⭐ C48 / C45 (review round 2, L1 + M2) -- why this plot is withheld on
         ``bars`` under THE ALERT'S OWN params and timeframe, or None: the gate's own
         sentence. The one check behind three callers -- ``column`` per evaluation (it
@@ -1021,14 +1069,22 @@ def _make_value_fn(def_id: str, plot_key: str,
         _t, param_why = tree_for(params)
         if param_why:
             return param_why
+        # ⭐⭐ Unit 8 -- a data read on a timeframe the server does not read it on is withheld by name (a static
+        # fact of the alert); a document still gathering or a late feed is not (it answers again when it lands)
+        if data_syms and tf:
+            for t in data_syms:
+                why_t = _fds.lane_refusal(t, tf)
+                if why_t:
+                    return (f"{address} {REFUSAL_FRAGMENTS['withheld']} ({why_t[0]}): {why_t[1]}. An alert on it "
+                            "would arm and never fire. It still draws on a chart that can supply it.")
         if not gates:
             return None
-        run_opts = run_opts_for(bars, tf)
+        run_opts = run_opts_for(bars, tf, sym)
         if run_opts is None:
             return None
         return block_runs_refusal(bars, dict(params or {}), run_opts)
 
-    def column(bars: list, params: dict, tf: Optional[str] = None) -> list:
+    def column(bars: list, params: dict, tf: Optional[str] = None, sym: Optional[str] = None) -> list:
         from api.services import ast_interpret
         # 🔴 NOT COMPUTABLE IS NOT ZERO, AND THE COMPARISON IS WHERE IT STOPS
         # BEING VISIBLE. `interpret` pads a warmup with NaN and `_cmp` answers 0
@@ -1050,7 +1106,7 @@ def _make_value_fn(def_id: str, plot_key: str,
         # ⛔ NO TIMEFRAME, NO OTHER SYMBOL: its bars cannot be read at the alert's
         # resolution, so every bar is UNKNOWN -- never the alert's own symbol in its
         # place (`run_opts_for`).
-        run_opts = run_opts_for(bars, tf)
+        run_opts = run_opts_for(bars, tf, sym)
         if run_opts is None:
             return [None] * len(bars)
         out = ast_interpret.interpret(run_tree, bars,
@@ -1075,8 +1131,15 @@ def _make_value_fn(def_id: str, plot_key: str,
         return [None if (v is None or (isinstance(v, float) and math.isnan(v)))
                 else v for v in out]
 
-    def fn(bars: list, params: dict, tf: Optional[str] = None) -> Optional[float]:
-        return _last_finite(column(bars, params, tf))
+    def fn(bars: list, params: dict, tf: Optional[str] = None, sym: Optional[str] = None) -> Optional[float]:
+        col = column(bars, params, tf, sym)
+        if data_syms:
+            # ⛔⛔ Unit 8 -- A PLOT READING UCT DATA ANSWERS FOR THE NEWEST BAR OR NOT AT ALL. `_last_finite` walks
+            # back past a withheld bar to an older number; for a late feed that older number IS the stale value the
+            # chart refuses to draw, so the forming lane would fire on it. The newest bar's value, or None.
+            last = col[-1] if col else None
+            return float(last) if isinstance(last, (int, float)) and math.isfinite(last) else None
+        return _last_finite(col)
 
     column.__name__ = f"_user_column_{def_id}_{plot_key}"
     fn.__name__ = f"_user_value_{def_id}_{plot_key}"
@@ -1090,6 +1153,10 @@ def _make_value_fn(def_id: str, plot_key: str,
     # alert's timeframe (``tf=``) to a function that names any.
     fn.reads_symbols = supplied_syms                    # type: ignore[attr-defined]
     column.reads_symbols = supplied_syms                # type: ignore[attr-defined]
+    # ⭐⭐ Unit 8 -- the UCT data reads this plot reads: the evaluator passes the timeframe AND the symbol
+    # (`call_series`), because a financial-door read is placed from the alert symbol's own document
+    fn.reads_data = data_syms                           # type: ignore[attr-defined]
+    column.reads_data = data_syms                       # type: ignore[attr-defined]
     # ⭐ THE TREE'S OWN DECLARED HISTORY, CARRIED ON THE ADMITTED OBJECT. The
     # evaluator sizes its bar fetch from this BEFORE it fetches, and a second
     # resolution of the definition to answer "how much past does it need" would
@@ -1664,6 +1731,8 @@ def call_series(f: Any, bars: list, params: Mapping, *, tf: Optional[str] = None
     # ⭐ 2026-11-06 (RS 2b-04) -- the two-symbol lane. Without tf and sym the column
     # answers no value (closed lane only), so this branch is what lets it fire at all.
     if getattr(f, "reads_benchmark", False):
+        return f(bars, params, tf=tf, sym=sym)
+    if getattr(f, "reads_data", None):
         return f(bars, params, tf=tf, sym=sym)
     if getattr(f, "reads_symbols", None):
         return f(bars, params, tf=tf)

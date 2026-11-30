@@ -307,7 +307,18 @@ INTRADAY_HTF_MIN_SPAN = 2
 TF_LIVE_BASE_BARS = dict(TF_BASE_BARS, **{"3M": 63})
 
 
-def _assert_sym_placement(root: Any, evaluating: bool = False) -> None:
+def _data_read_supplied(ticker: Any, supplied: Any) -> bool:
+    """⭐⭐ Unit 8 -- was this data read's series handed in by the server's data supply (a
+    ``ast_data_supply.DataSeries``, placed and marked as the chart places it)? A plain list under the same key (a
+    store read, a hand-built fixture) is not: the read stays refused by name."""
+    if not isinstance(supplied, Mapping):
+        return False
+    from api.services import ast_data_supply  # noqa: PLC0415 (it imports this module)
+    series = supplied.get(str(ticker).strip().upper())
+    return isinstance(series, ast_data_supply.DataSeries) and ast_data_supply.is_server_read(ticker)
+
+
+def _assert_sym_placement(root: Any, evaluating: bool = False, supplied: Any = None) -> None:
     """Refuse a `sym` that sits UNDER a `tf` — THE ONE PLACE THAT DECIDES.
 
     ⛔⛔ THE DANGEROUS ORDERING IS THE ONE THAT ALMOST WORKS. `tf` hands its child
@@ -370,11 +381,14 @@ def _assert_sym_placement(root: Any, evaluating: bool = False) -> None:
                     "— a `%s` read cannot sit inside a lower-timeframe read "
                     "(`ltf`): its child runs on intraday bars, and a request made "
                     "from those is not one this engine reads" % kind)
-        if evaluating and kind == "sym" and str(node.get("value")) in _formula_data_reads():
+        if (evaluating and kind == "sym" and str(node.get("value")) in _formula_data_reads()
+                and not _data_read_supplied(node.get("value"), supplied)):
             # ⭐⭐ E106 (2026-11-28) -- A UCT DATA READ (`formulaDataReads.json`: financials, earnings, dividends, splits,
             # breadth) is placed point in time by the CHART's evaluator from its own supplies; this lane (alerts, scans,
             # backtests, the server's runs) is handed none of them, so it refuses by name rather than answer nothing as a
-            # number (an unsupplied `sym` reads `na`, which a comparison would turn into a confident false)
+            # number (an unsupplied `sym` reads `na`, which a comparison would turn into a confident false).
+            # ⭐⭐ Unit 8 (2026-11-29): UNLESS the lane was handed the read's series by the server's own supply
+            # (`ast_data_supply`, the twin of the chart's), which places it point in time and marks its freshness.
             _refuse("interpret:symbol",
                     "`sym('%s', close)` is %s, which the chart computes from UCT's own data; alerts, scans and "
                     "backtests do not read it yet, so this answers nothing rather than a value nobody measured"
@@ -5453,7 +5467,8 @@ def _with_daily_leaves(tree: Any, reads: List[Tuple[Any, str]], named: Optional[
 
 
 def _interpret_daily_reads(ast, bars, inputs, budget, scalars, opts) -> List[MaybeNum]:
-    _assert_sym_placement(ast, evaluating=True)   # ⭐⭐ E106: a data read is refused where it is COMPUTED
+    _assert_sym_placement(ast, evaluating=True,   # ⭐⭐ E106: a data read is refused where it is COMPUTED
+                          supplied=(opts or {}).get("symbols"))
     n = len(bars) if isinstance(bars, list) else 0
     base = (opts or {}).get("tf")
     stated = base is not None and str(base) != ""
@@ -6306,12 +6321,24 @@ def sym_alignment_mask(tree: Any, bars: List[dict],
             held.add(key)
             if first is None or key < first:
                 first = key
+        # ⭐⭐ Unit 8 -- the chart's two marks on a supplied UCT data series (``ast_data_supply.DataSeries``), ported
+        # from ``interpret.js::symAlignmentMasks``: a placed read's bars before its first row are UNKNOWN
+        # (``SERIES_UNKNOWN_BEFORE_FIRST``), and a bar on or after its feed's ``lateFrom`` is UNKNOWN
+        # (``SERIES_FRESHNESS``): a late feed is withheld, never carried as if it were current.
+        unknown_before = getattr(series, "unknown_before_first", False) is True
+        fresh = getattr(series, "freshness", None)
+        late_from = fresh.get("lateFrom") if isinstance(fresh, Mapping) else None
         last = -math.inf
         for i in range(n):
             b = bars[i]
             key = b.get("t") if isinstance(b, Mapping) else None
-            missing = (key is None or first is None or _key_kind(key) != _key_kind(first)
-                       or (key not in held and key > first))
+            unreadable = key is None or first is None or _key_kind(key) != _key_kind(first)
+            before = not unreadable and unknown_before and key < first
+            late = False
+            if late_from:
+                day = _iso_day(key)
+                late = day is not None and day >= late_from
+            missing = unreadable or (key not in held and key > first) or before or late
             if missing:
                 last = i
             if i - last <= reach:
@@ -8733,7 +8760,8 @@ def _interpret_column(ast: Any, bars: List[dict],
     # ⛔ THE TREE-SHAPE RULE FOR `sym`, asked once per tree rather than per bar.
     # Same helper `max_lookback` calls, so the gate that runs before the sweep and
     # the gate that answers inside it cannot disagree.
-    _assert_sym_placement(ast, evaluating=True)   # ⭐⭐ E106: a data read is refused where it is COMPUTED
+    _assert_sym_placement(ast, evaluating=True,   # ⭐⭐ E106: a data read is refused where it is COMPUTED
+                          supplied=(opts or {}).get("symbols"))
     length = len(bars)
 
     # ⛔ A PLAIN DICT, AND EVERY LOOKUP IS `name in scope`. Python has no prototype
