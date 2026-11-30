@@ -26,5 +26,7 @@ export function useChartsSym() {
     sym: workspace.groupSyms.A,
     setSym: (s) => workspace.setGroupSym('A', s),
     tf: workspace.groupTfs?.A,
+    // a store-backed group symbol renders blocking (see WatchlistWidget's `syncSym`)
+    syncSym: !!workspace.groupSymsStore,
   }
 }

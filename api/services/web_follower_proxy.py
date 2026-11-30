@@ -41,6 +41,13 @@ _log = logging.getLogger("uvicorn.error")
 #: follower cannot restore, an admin toggle held in a module global) never belongs here.
 _DB = "reads SQLite through the session's own auth.db check, nothing in memory a follower lacks"
 FOLLOWER_ROUTES: dict[str, str] = {
+    # ── liveness: answered by whichever process took the connection (2026-11-30: on the leader it waited 1-5 s for the
+    #    GIL behind its background threads, so a busy leader read as a slow site) ──
+    "/api/health": "this process's own uptime / threads / RSS / build / role; wire_date from the cache or the volume "
+                   "copy the push writes (/data/wire_data.json); the leader's state (`leader`, boot, bg_lane) from the "
+                   "follower's BACKGROUND loopback ping, with its age; `?leader=1` is handed to the leader",
+    "/internal/leader-latency": "PUSH_SECRET-gated diagnostic: this process's loop lag plus one timed loopback GET of "
+                                "the leader's /api/health; nothing held in memory",
     # ── the shell: who am I, my settings ──
     "/api/auth/me": "validate_session + get_user_plan read auth.db on every call; flags are per-call env reads",
     "/api/auth/preferences": "user_preferences rows; the workspace-doc heal writes with BEGIN IMMEDIATE CAS, not an in-process lock",
@@ -62,6 +69,8 @@ FOLLOWER_ROUTES: dict[str, str] = {
     "/api/j2/settings": "journal_two settings SQLite: " + _DB,
     "/api/voice/settings": "voice_settings_service SQLite (its ALTER is idempotent): " + _DB,
     "/api/voice/insights/pending": "requires_voice_access (DB plan) + a voice_proactive_service SELECT",
+    "/api/voice/insights/unspoken": "requires_voice_access (DB plan) + voice settings SQLite + the same "
+                                    "list_pending_insights SELECT as /insights/pending (2026-11-30 audit)",
     "/api/community/status": "env flags + community_store SQLite: " + _DB,
     "/api/community/unread": "require_community (env + DB plan) + a community_store SQLite count",
     "/api/indicator-alerts/delivery-health": "alert_fired_log SQLite reads: " + _DB,
@@ -99,6 +108,12 @@ NOT_ON_FOLLOWER: dict[str, str] = {
     "/api/etf/symbols": "VENDOR-ON-MISS: a cold paginated Massive ETF listing per process",
     "/api/ticker-logo/{sym}": "VENDOR-ON-MISS: resolve cap and dedup are in-process (_INFLIGHT 8)",
     "/api/chart/markers/{ticker}": "VENDOR-ON-MISS: provider build, refresh dedup in-process",
+    # ── 2026-11-30 audit of the next most-requested GETs (web-front's logs, the open): stay on the leader ──
+    "/api/ticker-meta/{ticker}": "VENDOR-ON-MISS: FMP + Massive -> yfinance -> Finnhub build behind a 24 h cache",
+    "/api/r/chart-settings": "_check_token's _rate_limit counts hits in an in-process list: a follower would double "
+                             "the render routes' per-minute budget",
+    "/api/bars-history/{ticker}": "the history proxy's circuit breaker is per process, and breadth / indicator / "
+                                  "crypto series are composed from leader-held stores and warm caches",
 }
 
 #: ⭐ THE LONG-LIVED FEEDS: GET event streams that never end on their own. Only THESE end at the shutdown signal
@@ -204,6 +219,16 @@ def follower_serves(app, method: str, path: str) -> bool:
     return not web_roles.maintenance_on()
 
 
+def _asks_the_leader(scope) -> bool:
+    """`/api/health?leader=1`: the LEADER answers (review of #3466, F1), for a monitor that must see the leader itself
+    (dead or GIL-stuck), while plain /api/health stays the follower's fast liveness answer."""
+    if scope.get("path") != "/api/health":
+        return False
+    from urllib.parse import parse_qs
+    q = parse_qs((scope.get("query_string") or b"").decode("latin-1"))
+    return (q.get("leader") or [""])[-1] in ("1", "true", "yes")
+
+
 class WebRoleMiddleware:
     """Pure ASGI (never BaseHTTPMiddleware: it buffers, and the tape and the price feed are SSE)."""
 
@@ -225,7 +250,8 @@ class WebRoleMiddleware:
         if role == "solo":
             await guard_drain(self.app, scope, receive, send, is_feed=feed)
             return
-        if role == "follower" and not follower_serves(route_app, scope.get("method", ""), scope.get("path", "")):
+        if role == "follower" and (not follower_serves(route_app, scope.get("method", ""), scope.get("path", ""))
+                                   or _asks_the_leader(scope)):
             await proxy_to_leader(scope, receive, send, is_feed=feed)
             return
         tag = web_roles.served_by().encode()

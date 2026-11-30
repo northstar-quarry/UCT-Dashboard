@@ -35,6 +35,13 @@
   },
   {
    "method": "GET",
+   "path": "/internal/leader-latency",
+   "kind": "inline",
+   "marker": "_require_push_secret",
+   "reason": "Gated INLINE in the handler body by _require_push_secret (not a Depends), module api.debug_dump_router; the same shape as /api/admin/threads-dump. The follower-to-leader round-trip diagnostic (#3466): a blank or wrong bearer answers 401 before anything is measured."
+  },
+  {
+   "method": "GET",
    "path": "/api/brand/massive-card-logo.png",
    "kind": "public",
    "reason": "Recorded 2026-11-18 (security-census triage): one static 256px PNG from app/public, the Massive Discord cards' author icon. Discord's media proxy fetches an embed's icon_url anonymously, so it must answer without a session (ecb22ce7f0, 2026-11-02). A fixed file, no member or vendor data; exempt from the rate limiter by its exact path (api/rate_limit_policy.py)."

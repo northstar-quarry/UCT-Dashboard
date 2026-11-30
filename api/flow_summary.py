@@ -389,15 +389,22 @@ def _compute_board() -> tuple:
 
 
 def _persist_board(board: tuple) -> None:
-    """Best-effort write of the board to disk so a fresh process starts warm."""
+    """Best-effort write of the board to disk so a fresh process starts warm.
+
+    ⛔ A temp name of this process's own (review of #3484, G2): the board has more than one writer (the jobs process,
+    the leader's fallback, a process still running the old warmer), and two writers sharing one `.tmp` interleave
+    into a torn file that os.replace then publishes. Each writer replaces the board with a whole file of its own."""
+    tmp = f"{_BOARD_FILE}.tmp-{os.getpid()}"
     try:
         _at, latest, items = board
-        tmp = _BOARD_FILE + ".tmp"
         with open(tmp, "w") as f:
             json.dump({"at": _at, "date": latest, "items": items}, f)
         os.replace(tmp, _BOARD_FILE)
     except Exception:
-        pass
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
 
 
 def _load_board_from_disk() -> tuple | None:
@@ -458,6 +465,11 @@ PRODUCER_STALE_S = 180
 _disk_seen_mtime = 0.0
 
 
+def _is_follower() -> bool:
+    from api.services import web_roles
+    return web_roles.is_follower()
+
+
 def _disk_board_if_newer(board: tuple | None) -> tuple | None:
     """The persisted board, when the file changed since last read and it is newer than `board` (one stat per call;
     the JSON is parsed only when the producer wrote a new one)."""
@@ -496,7 +508,9 @@ def get_top_conviction(limit: int = 10) -> dict:
             with _BOARD_LOCK:
                 _BOARD = disk
             board = disk
-        if board and now - board[0] < PRODUCER_STALE_S:
+        # Only the leader falls back to computing: a follower serves the board it has, however old (review of
+        # #3484), so a quiet producer costs one compute on the pod, not one per process.
+        if board and (now - board[0] < PRODUCER_STALE_S or _is_follower()):
             return _slice_board(board, limit)
 
     # Stale in-memory board — serve it NOW, refresh in the background.
