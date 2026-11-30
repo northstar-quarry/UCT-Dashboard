@@ -15987,8 +15987,10 @@ function StockChartBody({
       last = key
       if (!style) { el.style.display = 'none'; return key }
       el.style.display = 'block'
-      el.style.top = `${style.top}px`
-      el.style.left = `${style.left}px`
+      // ⚡ (2026-11-30, zero shifts: the last chart shift records, rig 46398097141) PLACED BY TRANSFORM, top/left stay 0. The
+      // chip follows the ext price label, so it moves with every ext tick: a top/left write is a layout shift each time
+      // (18 records in 48 documents), a transform is not (and is compositor-only). The same rounded pixels as before.
+      el.style.transform = `translate(${style.left}px, ${style.top}px)`
       el.style.width = `${style.width}px`
       el.style.height = `${style.height}px`
       el.style.lineHeight = `${style.height}px`
