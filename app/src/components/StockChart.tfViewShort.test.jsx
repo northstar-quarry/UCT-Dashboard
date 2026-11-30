@@ -16,6 +16,8 @@
 //      honest note "Full history unavailable right now, N bars shown." (chart-history-unavailable)
 //   R6 a host with no onTfHold: past the bound the same minimal note says the history is still loading
 //      (chart-history-loading), gone once it lands
+//   R7 (the 'first' note) a SYMBOL switch painting short of the zoomed-out view while the deep history is due: no note before
+//      FIRST_NOTE_DELAY_MS, "Loading full history…" past it (onTfHold wired or not: no timeframe to mark), gone on landing
 // The lightweight-charts mock is the timeframe-press rail's (StockChart.tfSwitchFromDaily). All prices are synthetic.
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { render, cleanup, act } from '@testing-library/react'
@@ -191,11 +193,13 @@ function serve({ historyLatency = 300, history = 'ok' } = {}) {
     const down = () => { const r = { ok: false, status: 502, headers: { get: () => null }, json: async () => ({ error: 'down' }) }; r.clone = () => r; return r }
     if (/\/api\/bars-history\//.test(u)) {
       T.historyAsks = (T.historyAsks || 0) + 1
-      if (history === 'fail') return new Promise((res) => setTimeout(() => res(down()), historyLatency))
+      const hsym = /\/api\/bars-history\/([^?]+)/.exec(u)?.[1] || 'SYN'
+      const late = typeof historyLatency === 'function' ? historyLatency(hsym) : historyLatency
+      if (history === 'fail') return new Promise((res) => setTimeout(() => res(down()), late))
       const body = history === 'partial'
-        ? { ticker: 'SYN', tf: 'D', sealed: true, partial: true, last_sealed: '2026-11-10', bars: weekdays(900, '2026-11-10').map(dayBar) }
-        : { ticker: 'SYN', tf: 'D', sealed: true, last_sealed: '2026-11-10', bars: weekdays(DEEP, '2026-11-10').map(dayBar) }
-      return new Promise((res) => setTimeout(() => res(ok(body)), historyLatency))
+        ? { ticker: hsym, tf: 'D', sealed: true, partial: true, last_sealed: '2026-11-10', bars: weekdays(900, '2026-11-10').map(dayBar) }
+        : { ticker: hsym, tf: 'D', sealed: true, last_sealed: '2026-11-10', bars: weekdays(DEEP, '2026-11-10').map(dayBar) }
+      return new Promise((res) => setTimeout(() => res(ok(body)), late))
     }
     if (history === 'fail' && /\/api\/bars\/[^?]+\?tf=D(&|$)/.test(u) && dTails++ > 0) return Promise.resolve(down())
     const m = u.match(/\/api\/bars\/([^?]+)\?tf=([^&]+)/)
@@ -204,7 +208,7 @@ function serve({ historyLatency = 300, history = 'ok' } = {}) {
     if (m[2] === 'D') {
       const n = Math.min(Number(/[?&]bars=(\d+)/.exec(u)?.[1] || 600), 600)
       T.tailAsks = (T.tailAsks || []).concat(u)
-      return Promise.resolve(ok({ ticker: 'SYN', tf: 'D', bars: weekdays(n, '2026-11-11').map(dayBar) }))
+      return Promise.resolve(ok({ ticker: m[1], tf: 'D', bars: weekdays(n, '2026-11-11').map(dayBar) }))
     }
     return Promise.resolve(ok({ ticker: 'SYN', tf: m[2], bars: [] }))
   }))
@@ -358,5 +362,36 @@ describe('a cold 1m -> D press under a zoomed-out view paints once, covering it 
     while (Date.now() - t0 < late + 1200 && document.querySelector('[data-testid="chart-history-loading"]')) await wait(100)
     expect(document.querySelector('[data-testid="chart-history-loading"]'), 'the loading note after the deep rows landed').toBeNull()
     expect(document.querySelector('[data-testid="chart-history-unavailable"]')).toBeNull()
+  }, 60_000)
+  // ⛔ (lead's rule on #3381) THE 'first' NOTE, through the real component: a SYMBOL switch (no timeframe press: no button
+  // to mark, so it shows whatever the host wires, onTfHold included) whose first D paint is short of the zoomed-out view
+  // while the deep history is still due. Not before FIRST_NOTE_DELAY_MS (a normal join lands inside it, never a flash);
+  // shown once still due past it; gone when the deep rows land.
+  it('R7 a symbol switch painting short while due: no note before the delay, "Loading full history…" past it, gone when the rows land', async () => {
+    const { FIRST_NOTE_DELAY_MS } = await import('./chart/useBarSnapshotBars')
+    // (backgroundWarm on, as a production host: it is what asks a plain switch's deep history; off, nothing asks it here)
+    serve({ historyLatency: (s) => (s === 'SY2' ? 3000 : 0) })
+    const calls = []
+    const onTfHold = (v) => calls.push(v)
+    const view = render(<StockChart sym="SYN" tf="D" backgroundWarm forceExtendedHours={false} onTfHold={onTfHold} />)
+    await wait(800)
+    zoomOut(1500)
+    const note = () => document.querySelector('[data-testid="chart-history-loading"]')
+    const t0 = Date.now()
+    view.rerender(<StockChart sym="SY2" tf="D" backgroundWarm forceExtendedHours={false} onTfHold={onTfHold} />)
+    let paintedAt = null, noteAt = null, goneAt = null
+    while (Date.now() - t0 < 6000 && goneAt == null) {
+      await wait(50)
+      const at = Date.now() - t0
+      if (paintedAt == null && realCandles().length && frame()?.last?.includes('2026-11-11')) paintedAt = at
+      if (noteAt == null && note()) noteAt = at
+      if (noteAt != null && !note()) goneAt = at
+    }
+    expect(paintedAt, 'the new symbol painted').not.toBeNull()
+    expect(noteAt, 'a short first paint still due past the delay read as complete').not.toBeNull()
+    expect(noteAt - paintedAt, 'the note flashed before the delay').toBeGreaterThanOrEqual(FIRST_NOTE_DELAY_MS - 100)
+    expect(note()?.textContent ?? 'Loading full history…').toBe('Loading full history…')
+    expect(goneAt, `the note stayed after the deep rows landed ${JSON.stringify({ paintedAt, noteAt, f: frame(), asks: T.historyAsks, hist: fetch.mock.calls.map(([u]) => String(u)).filter((u) => u.includes('SY2')) })}`).not.toBeNull()
+    expect(calls.includes(true) && calls.at(-1) === true, 'a symbol switch marked a timeframe pending').toBe(false)
   }, 60_000)
 })
