@@ -20,6 +20,7 @@
 //   F2 the read fails during the hold: the rows paint at once, with the note
 //   F3 the retry's covering rows clear the note · F4 CONTROL: nothing more exists: no note
 // (re-review of #3381, b) S1 any first paint (a symbol switch) short while unavailable: the note · S2 CONTROL: settled: none
+// (review of #3381, S1) S3 a first paint short while DUE: the loading note ('first'); the read then failing: the note
 // All prices are synthetic.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
@@ -134,9 +135,9 @@ describe('a timeframe press onto D / W / M and the rows the view it will show ne
     expect(result.current._historyPartial, 'marked while still held').toBe(false)
     await wait(TF_SWITCH_EMPTY_HOLD_MS + 200)
     expect(result.current.bars?.length).toBe(600)
-    expect(result.current._historyPartial, 'a short page past the bound read as the complete history').toBe(true)
+    expect(result.current._historyPartial, 'a short page past the bound read as the complete history').toBe('press')
     shownNow(p, 'D'); rerender({ ...p })
-    expect(result.current._historyPartial, 'the marker dropped once the new timeframe painted').toBe(true)
+    expect(result.current._historyPartial, 'the marker dropped once the new timeframe painted').toBe('press')
     land('D', 2400)
     expect(result.current._historyPartial, 'still marked after the covering rows landed').toBe(false)
   })
@@ -148,7 +149,7 @@ describe('a timeframe press onto D / W / M and the rows the view it will show ne
     land('D', 600)
     await wait(TF_SWITCH_EMPTY_HOLD_MS + 200)
     shownNow(p, 'D'); rerender({ ...p })
-    expect(result.current._historyPartial).toBe(true)
+    expect(result.current._historyPartial).toBe('press')
     state.deep = false
     act(() => { for (const cb of [...settleCbs]) cb() })
     expect(result.current.bars?.length).toBe(600)
@@ -181,7 +182,7 @@ describe('a timeframe press onto D / W / M and the rows the view it will show ne
     land('D', 600)
     await wait(TF_SWITCH_EMPTY_HOLD_MS + 200)
     shownNow(p, 'D'); rerender({ ...p })
-    expect(result.current._historyPartial).toBe(true)
+    expect(result.current._historyPartial).toBe('press')
     fails(state)
     expect(result.current.bars?.length).toBe(600)
     expect(result.current._historyPartial, 'busy forever after the deep read failed').toBe(false)
@@ -228,6 +229,20 @@ describe('a timeframe press onto D / W / M and the rows the view it will show ne
     expect(result.current.bars?.length).toBe(600)
     expect(result.current._historyUnavailable, 'a short first paint whose deep history failed was silent').toBe(600)
     expect(result.current._historyPartial).toBe(false)
+  })
+  // ⛔ (review of #3381, S1) a first paint while DUE, short of the view: the loading note ('first': no pressed timeframe to
+  // mark); and when the read then FAILS, the unavailable note. Armed only on 'unavailable', it stayed silent.
+  it('S3 a symbol switch paints 300 of a 1,000-row view while due, then the full read fails: loading, then the note', () => {
+    const state = arm('D', true)
+    const { result, rerender } = renderHook((q) => useBarSnapshotBars(q), { initialProps: params('D', { _shownTfRef: ref({ sym: 'OLD', tf: 'D' }), _chartRef: chartShowing(600) }) })
+    land('D', 300)
+    expect(viewNeedOfSpan(600)).toBe(1000)
+    expect(result.current.bars?.length).toBe(300)
+    expect(result.current._historyPartial, 'a short first paint while due read as complete').toBe('first')
+    rerender(params('D', { _shownTfRef: ref({ sym: 'VSX', tf: 'D' }), _chartRef: chartShowing(600) }))   // (painted: no longer a first paint)
+    fails(state)
+    expect(result.current._historyPartial).toBe(false)
+    expect(result.current._historyUnavailable, 'a due first paint whose read then failed stayed silent').toBe(300)
   })
   it('S2 CONTROL: the same first paint with nothing more existing (settled): no note', () => {
     const state = arm('D', true)

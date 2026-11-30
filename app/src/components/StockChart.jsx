@@ -15577,7 +15577,7 @@ function StockChartBody({
   onTfHoldRef.current = onTfHold
   // (follow-up of #3380) ...and past the hold, while a press painted short of its view still waits on the deep history
   // (`_historyPartial`): the chart is not the complete history yet, so the pressed timeframe stays marked pending
-  const _tfPending = (!!_tfSwitchHold || !!_historyPartial) && !showSkeleton
+  const _tfPending = (!!_tfSwitchHold || _historyPartial === 'press') && !showSkeleton
   useEffect(() => { try { onTfHoldRef.current?.(_tfPending) } catch { /* a host callback never breaks the chart */ } }, [_tfPending])
 
   // ⭐ THE STORE'S DEVELOPING-BAR PAINT (P3-S2) — under BARSTORE the ONLY candle / volume update()
@@ -21480,7 +21480,9 @@ function StockChartBody({
           Full history unavailable right now, {_historyUnavailable.toLocaleString('en-US')} bars shown.
         </div>
       )}
-      {!showSkeleton && !_historyUnavailable && _historyPartial && !onTfHold && (
+      {/* (review of #3381, S1) a FIRST paint short while due (a symbol switch, a mount) has no pressed timeframe to mark: the
+          note on every host; a timeframe press, only where no pending marker shows it */}
+      {!showSkeleton && !_historyUnavailable && (_historyPartial === 'first' || (_historyPartial === 'press' && !onTfHold)) && (
         <div className={styles.historyNote} role="status" data-testid="chart-history-loading">Loading full history…</div>
       )}
       {showFatalError && (
