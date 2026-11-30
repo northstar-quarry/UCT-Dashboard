@@ -5168,6 +5168,15 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[startup] thread switch interval tuning failed (non-fatal): {e}")
 
+    if _web_role == "follower":
+        # ⛔ NOTHING BELOW THIS LINE RUNS IN A FOLLOWER. Every start below is the leader's (one scheduler, one
+        # vendor socket, one writer of each file); the rail is tests/test_web_follower_lifespan.py.
+        from api.services import web_follower as _web_follower
+        await _web_follower.startup()
+        yield
+        await _web_follower.shutdown()
+        return
+
     # ⚡ The background lane (2026-11-17). For ~15 min after every restart the site answered ~10x
     # slower: a dozen member-invisible sweeps (weekly purge, off-grid sweep, audits, breadth heal and
     # verify, split heal) ran at once and starved every request of the interpreter. Lane users wait
@@ -12027,8 +12036,19 @@ async def lifespan(app: FastAPI):
     except Exception as _e:
         print(f"[startup] local-light summary failed (non-fatal): {_e}")
     _boot_mark("ready"); _boot_log()
+    # ⭐ The LEADER (several processes only) also serves this app on its loopback port: the followers' hand-off.
+    # Started LAST, so a follower (which waits for this port's /api/health before it takes traffic) never serves
+    # before the schema init and migrations above have run. A no-op in the single process.
+    try:
+        await _web_roles.start_leader_loopback(app)
+    except Exception as e:
+        print(f"[startup] web leader loopback port failed to start (followers answer 503 for hand-offs): {e}")
     yield
     _shutdown_t0 = time.monotonic()  # the deploy gap includes this pod's shutdown (2026-11-12)
+    try:
+        await _web_roles.stop_leader_loopback()
+    except Exception as e:
+        print(f"[shutdown] web leader loopback stop failed (non-fatal): {type(e).__name__}")
     # stream-ingest remote mode: close the feed connection cleanly (a no-op in local mode).
     try:
         from api.services import feed_client as _feed_client_stop
