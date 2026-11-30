@@ -398,6 +398,8 @@ def _deepfill_once(ticker: str, tf: str, bars: int) -> int:
         _parts = _rth.chunks(missing)
         # Slices bump `rev` only; ONE history bump for the whole fill (review of #3461, F2), even when a slice fails.
         _acc = {} if len(_parts) > 1 else None
+        if _acc is not None:      # before the first slice: a hard kill mid-fill still owes (and gets) its bump (N1)
+            _rth.mark_pending_bump(_acc, ticker_up, tf, min(int(b["t"]) for b in missing))
         try:
             for _part in _parts:
                 with _provider_write(_t0):

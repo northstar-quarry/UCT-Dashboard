@@ -1056,6 +1056,8 @@ def _put_budgeted(bars_sqlite, sym: str, tf: str, rows: list, t0: float) -> None
     from api.services import rth_write_budget as rth
     parts = rth.chunks(rows)
     acc = {} if len(parts) > 1 else None        # slices bump `rev` only; ONE history bump (review of #3461, F2)
+    if acc is not None:                         # before the first slice: a hard kill still owes its bump (N1)
+        rth.mark_pending_bump(acc, sym, tf, min(int(b["t"]) for b in rows))
     try:
         for part in parts:
             with getattr(bars_sqlite, "provider_check", lambda _t: __import__("contextlib").nullcontext())(t0):

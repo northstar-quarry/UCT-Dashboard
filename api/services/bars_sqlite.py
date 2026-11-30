@@ -952,6 +952,7 @@ def bump_history_once(acc: dict) -> int:
     and the slices' combined kind. Its own write transaction. Returns how many series it bumped."""
     hist = acc.get("hist") or {}
     if not hist:
+        _clear_bump_marker(acc)
         return 0
     keys = sorted(hist)
     with _WRITE_LOCK:
@@ -970,7 +971,16 @@ def bump_history_once(acc: dict) -> int:
             _rolled_back(c)
             raise
     acc["hist"], acc["kinds"] = {}, {}
+    _clear_bump_marker(acc)
     return len(keys)
+
+
+def _clear_bump_marker(acc: dict) -> None:
+    """The write's pending-bump marker (rth_write_budget, review of #3461 N1) goes only once its bump is committed."""
+    marker = acc.pop("marker", None)
+    if marker is not None:
+        from api.services import rth_write_budget
+        rth_write_budget.clear_pending_bump(*marker)
 
 
 def _min_merge(*ds) -> dict:

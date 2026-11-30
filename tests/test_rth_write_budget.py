@@ -366,3 +366,131 @@ def test_f1_the_merge_spends_its_rest_budget_once_per_run(tmp_path, monkeypatch)
     data_sync._merge_ohlcv_from(snap, local_db=local)
     assert naps[0] == pytest.approx(0.05)
     assert naps[1:] == [pytest.approx(data_sync._MERGE_YIELD_MAX_S)] * 2
+
+
+# ── re-review of #3461: N1 (the pending-bump marker) and regrowth in session only ─────────────────────────────────
+def test_n1_a_sliced_fill_marks_its_bump_before_the_first_slice_and_clears_it_after(queue, monkeypatch):
+    monkeypatch.setattr(rth.time, "sleep", lambda s: None)
+    monkeypatch.setattr(rth, "TEST_SESSION", True)
+    seen_at_first_put = []
+
+    def put(*a, history_acc=None, **k):
+        if not seen_at_first_put:
+            seen_at_first_put.append(rth.pending_bumps())
+        if history_acc is not None:
+            history_acc.setdefault("hist", {})[("ARES", "15")] = 1
+        return len(a[2])
+
+    monkeypatch.setattr(bars_fetch._sqlite, "bump_history_once",
+                        lambda acc: bars_sqlite._clear_bump_marker(acc) or 1)   # the real clear, a stub bump
+    rows = _bars(4500)
+    with patch.object(bars_fetch, "_fetch_intraday", return_value=rows), \
+         patch.object(bars_fetch, "_is_intraday_stale", return_value=False), \
+         patch.object(bars_fetch._sqlite, "get_bars_since", return_value=[]), \
+         patch.object(bars_fetch._sqlite, "put_bars", MagicMock(side_effect=put)), \
+         patch.object(bars_fetch, "_record_full_cover"), \
+         patch.object(bars_fetch.cache, "delete_prefix"):
+        bars_fetch._deepfill_once("ARES", "15", 30000)
+    assert seen_at_first_put == [[("ARES", "15", rows[0]["t"])]]
+    assert rth.pending_bumps() == []
+    assert rth.pending() == 0                  # a marker is never counted as a deferred job
+
+
+def test_n1_a_leftover_marker_is_applied_at_boot_as_a_reset_bump(queue, tmp_path, monkeypatch):
+    """A hard kill between the slices and the one bump: the next leader's boot applies what was owed."""
+    monkeypatch.setattr(bars_sqlite, "_DB_PATH", str(tmp_path / "bars.db"))
+    bars_sqlite.bump_db_epoch()
+    try:
+        bars_sqlite.init_db()
+        days = [d for d in range(1, 31) if datetime(2025, 10, d).weekday() < 5]
+        keep = [d for i, d in enumerate(days) if i % 2 == 0]
+        holes = [d for i, d in enumerate(days) if i % 2 == 1][:4]
+        tail = {"t": "2026-11-27", "o": 10, "h": 11, "l": 9, "c": 10, "v": 100}
+        bars_sqlite.put_bars("AAA", "D", [_day(d) for d in keep] + [tail], date_tf=True)
+        h0 = bars_sqlite.series_meta("AAA", "D")["history_rev"]
+        acc = {}
+        frm = int(f"202510{holes[0]:02d}")
+        rth.mark_pending_bump(acc, "AAA", "D", frm)
+        for part in (holes[0:2], holes[2:4]):
+            bars_sqlite.put_bars("AAA", "D", [_day(d) for d in part], date_tf=True, history_acc=acc)
+        # ...killed here: no bump_history_once. History has not moved, the marker is on disk.
+        assert bars_sqlite.series_meta("AAA", "D")["history_rev"] == h0
+        assert rth.pending_bumps() == [("AAA", "D", frm)]
+        assert rth.apply_pending_bumps() == 1
+        assert bars_sqlite.series_meta("AAA", "D")["history_rev"] > h0
+        row = bars_sqlite._conn().execute("SELECT history_changed_from, history_change_kind FROM series_meta "
+                                          "WHERE ticker='AAA' AND tf='D'").fetchone()
+        assert row[0] == frm and row[1] is None        # the kind is unknown after a kill: a reset, never "additive"
+        assert rth.pending_bumps() == []
+    finally:
+        bars_sqlite.bump_db_epoch()
+
+
+def test_n1_a_failed_bump_keeps_its_marker(queue, monkeypatch):
+    acc = {}
+    rth.mark_pending_bump(acc, "AAA", "D", 20251002)
+    acc["hist"] = {("AAA", "D"): 20251002}
+    monkeypatch.setattr(bars_sqlite, "bump_series_revs", MagicMock(side_effect=RuntimeError("disk")))
+    with pytest.raises(RuntimeError):
+        bars_sqlite.bump_history_once(acc)
+    assert rth.pending_bumps() == [("AAA", "D", 20251002)]
+
+
+def test_off_session_the_merge_chunk_size_never_regrows(tmp_path, monkeypatch):
+    """Re-review: the off-session lock profile is exactly as before (halve on a slow chunk, never grow back)."""
+    from api.services import data_sync
+    from tests.test_data_sync_delta_skip_unchanged import _db
+    local, snap = str(tmp_path / "bars.db"), str(tmp_path / "delta.db")
+    _db(local, [])
+    _db(snap, [(f"T{i:02d}", "D", 100, 10, 100) for i in range(64)])
+    clock = [1000.0]
+    naps = []
+    monkeypatch.setattr(data_sync.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(data_sync.time, "sleep", lambda s: naps.append(s) or clock.__setitem__(0, clock[0] + s))
+    real = data_sync._merge_pair
+
+    def timed(conn, ticker, tf):
+        clock[0] += 0.6 if ticker == "T00" else 0.001
+        return real(conn, ticker, tf)
+
+    monkeypatch.setattr(data_sync, "_merge_pair", timed)
+    monkeypatch.setattr(data_sync, "_MERGE_CHUNK_PAIRS", 8)
+    monkeypatch.setattr(rth, "TEST_SESSION", False)
+    data_sync._merge_ohlcv_from(snap, local_db=local)
+    assert len(naps) + 1 == 1 + 56 // 4          # 8, then 4 for the rest of the run
+
+
+def test_n1_the_leader_applies_leftover_bumps_at_boot_before_the_drain():
+    import inspect
+    from api.services import bars_api_roles
+    src = inspect.getsource(bars_api_roles)
+    i, j = src.find("rth_write_budget.apply_pending_bumps()"), src.find("rth_write_budget.start()")
+    assert 0 < i < j
+
+
+def test_n1_a_sliced_write_that_changed_no_held_history_still_clears_its_marker(queue):
+    acc = {}
+    rth.mark_pending_bump(acc, "AAA", "5", 1000)
+    rth.mark_pending_bump(acc, "AAA", "5", 900)          # a second mark keeps the OLDER key
+    rth.mark_pending_bump(acc, "AAA", "5", 1200)
+    assert rth.pending_bumps() == [("AAA", "5", 900)]
+    assert bars_sqlite.bump_history_once(acc) == 0      # no held history moved: no bump, and no leftover marker
+    assert rth.pending_bumps() == []
+
+
+def test_n1_a_sliced_repair_marks_before_its_first_slice(queue, monkeypatch):
+    from api.services import bars_live_store as bls
+    monkeypatch.setattr(rth, "TEST_SESSION", True)
+    monkeypatch.setattr(rth.time, "sleep", lambda s: None)
+    seen = []
+
+    def put(sym, tf, rows, history_acc=None):
+        if not seen:
+            seen.append(rth.pending_bumps())
+
+    fake = type("S", (), {"put_bars": staticmethod(put),
+                          "bump_history_once": staticmethod(lambda acc: bars_sqlite._clear_bump_marker(acc) or 0)})
+    rows = _bars(4500)
+    bls._put_budgeted(fake, "NA", "1", rows, time.time())
+    assert seen == [[("NA", "1", rows[0]["t"])]]
+    assert rth.pending_bumps() == []

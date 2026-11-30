@@ -964,6 +964,7 @@ def start_leader_services() -> None:
     bars_cpu_pin.background_thread(_publisher_loop, "bars-api-view-publish").start()   # off the serving CPU
     try:    # the session's deferred background writes (rth_write_budget): drain what an earlier leader queued
         from api.services import rth_write_budget
+        rth_write_budget.apply_pending_bumps()      # a sliced write a killed leader cut short still bumps (N1)
         rth_write_budget.start()
     except Exception as e:  # noqa: BLE001 - never stops a leader from starting
         _log.warning("[bars-api] deferred-write drain not started: %s", e)

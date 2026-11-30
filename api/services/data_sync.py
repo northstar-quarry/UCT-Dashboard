@@ -2098,9 +2098,9 @@ def _merge_ohlcv_from(src_db: str, local_db: Optional[str] = None, *,
                 _budget = _rth().merge_chunk_budget_s(_MERGE_CHUNK_BUDGET_S)
                 if held > _budget and size > 1:
                     size = max(1, size // 2)     # adapt: shorter holds next time
-                elif held < _budget / 2 and size < _MERGE_CHUNK_PAIRS:
-                    # ...and back up once chunks are quick again (review of #3461, F1): one heavy pair must not pin the
-                    # rest of the run at one pair per chunk (and one rest per pair).
+                elif _rth().in_session() and held < _budget / 2 and size < _MERGE_CHUNK_PAIRS:
+                    # ...and, in session only, back up once chunks are quick again (review of #3461, F1): one heavy pair
+                    # must not pin the rest of the run at one pair per chunk. Off session: exactly as before.
                     size = min(_MERGE_CHUNK_PAIRS, size * 2)
                 # Rest as long as the chunk held the lock (capped): a writer waiting in
                 # SQLite's busy handler gets it (see _MERGE_YIELD_MAX_S). Not in a store

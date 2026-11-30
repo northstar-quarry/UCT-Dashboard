@@ -134,6 +134,63 @@ BACKOFF_S = (30.0, 300.0, 3600.0)
 PARK_AFTER = int(os.environ.get("BARS_RTH_DEFERRED_PARK_AFTER", "6"))
 
 
+# ── the pending-history-bump marker (review of #3461, N1) ─────────────────────────────────────────────────────────
+# A write that goes in slices bumps `history_rev` ONCE at the end (bars_sqlite.bump_history_once). A hard kill between
+# the first slice and that bump would leave rows written that no client was told about. So BEFORE the first slice a
+# marker row (kind BUMP_KIND, the series, arg = the oldest key being written: never newer than any key the write can
+# change) goes in; `bump_history_once` deletes it after its bump; the leader applies any leftover at boot
+# (`apply_pending_bumps`). A marker is not a deferred job: it has no drain handler and `pending()` does not count it.
+BUMP_KIND = "history_bump"
+
+
+def mark_pending_bump(acc: dict, ticker: str, tf: str, changed_from: int) -> None:
+    """Record, before a sliced write's first slice, that (ticker, tf) owes a history bump from `changed_from`."""
+    with _dlock:
+        c = _conn()
+        try:
+            c.execute("INSERT INTO rth_deferred (kind, ticker, tf, arg, queued_at) VALUES (?, ?, ?, ?, ?) "
+                      "ON CONFLICT (kind, ticker, tf) DO UPDATE SET arg = MIN(arg, excluded.arg)",
+                      (BUMP_KIND, ticker.upper(), str(tf), int(changed_from), time.time()))
+            c.commit()
+        finally:
+            c.close()
+    acc["marker"] = (ticker.upper(), str(tf))
+
+
+def clear_pending_bump(ticker: str, tf: str) -> None:
+    with _dlock:
+        c = _conn()
+        try:
+            c.execute("DELETE FROM rth_deferred WHERE kind=? AND ticker=? AND tf=?", (BUMP_KIND, ticker.upper(), str(tf)))
+            c.commit()
+        finally:
+            c.close()
+
+
+def pending_bumps() -> list:
+    c = _conn()
+    try:
+        return [(t, tf, int(a)) for t, tf, a in
+                c.execute("SELECT ticker, tf, arg FROM rth_deferred WHERE kind=?", (BUMP_KIND,))]
+    finally:
+        c.close()
+
+
+def apply_pending_bumps() -> int:
+    """At the leader's boot: every marker a killed process left becomes the history bump it owed (kind unknown, so a
+    reset-style bump, never "additive"); `bump_history_once` deletes each marker after its bump. Returns how many."""
+    from api.services import bars_sqlite
+    n = 0
+    for t, tf, frm in pending_bumps():
+        try:
+            n += bars_sqlite.bump_history_once({"hist": {(t, tf): frm}, "kinds": {}, "marker": (t, tf)})
+            _log.warning("[rth-budget] applied a leftover history bump %s tf=%s from %s (a sliced write was cut short)",
+                         t, tf, frm)
+        except Exception as e:  # noqa: BLE001 - kept for the next boot
+            _log.warning("[rth-budget] leftover history bump %s tf=%s failed (kept): %s", t, tf, e)
+    return n
+
+
 def _backoff_s(attempts: int) -> float:
     return BACKOFF_S[min(max(attempts, 1), len(BACKOFF_S)) - 1]
 
@@ -193,7 +250,8 @@ def pending() -> int:
     try:
         c = _conn()
         try:
-            return int(c.execute("SELECT COUNT(*) FROM rth_deferred WHERE parked = 0").fetchone()[0])
+            return int(c.execute("SELECT COUNT(*) FROM rth_deferred WHERE parked = 0 AND kind != ?",
+                                 (BUMP_KIND,)).fetchone()[0])
         finally:
             c.close()
     except Exception:  # noqa: BLE001
