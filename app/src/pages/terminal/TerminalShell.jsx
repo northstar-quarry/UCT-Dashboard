@@ -597,7 +597,8 @@ export default function TerminalShell() {
   // hook's own `save` and `setGroupSym`. Registers nothing outside an AgentProvider, for a member the Agent is not open
   // to, or in a pop-out window; read-only while the stored board is unreadable or newer (never written over).
   useTerminalAgentHost({ layout, syms, save, setGroupSym, auth, off: !!popoutToken,
-    writable: !loading && layoutStatus !== 'unreadable' && layoutStatus !== 'newer' })
+    writable: !loading && layoutStatus !== 'unreadable' && layoutStatus !== 'newer',
+    library, saveLibrary, libraryStatus, currentBoard, openNamed: (ref, opts) => openNamed(ref, opts) })
   // The Boards menu's "open now" marks and its save field follow the selected tab.
   const onTabCurrent = useCallback(({ board, starter }) => { setCurrentBoard(board); setCurrentStarter(starter) }, [])
 
