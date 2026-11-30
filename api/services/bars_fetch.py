@@ -1572,15 +1572,175 @@ def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D
         for p in periods:
             k = int(p["t"].replace("-", ""))
             by[k] = (k, p["o"], p["h"], p["l"], p["c"], int(p["v"] or 0))
+        # ⭐ (2026-11-30, stale completed weeks) the COMPLETED periods behind the tail are served from the daily too, and
+        # (review F1 of #3425) WRITTEN on the same deduped background job as the tail (history_rev moves, so held
+        # clients re-read), each overwritten row's pre-image logged first (`wm_rewrite_undo`): a period's first-arriving
+        # partial row stuck on bars-api (the R2 merge never corrects an existing W/M row; this overlay used to start
+        # at the tail).
+        back_pre = []
+        for k, (row, p) in _wm_back_periods(ticker_up, tf, int(d_last), wm_last, by).items():
+            if _wm_differs(by.get(k), p):
+                back_pre.append(by[k])
+                todo.append(p)
+            by[k] = row
     except Exception:                      # noqa: BLE001 — the read serves the store as it is
         return None
     if todo and not _roles.defer_to_leader("wm-write", f"{ticker_up}_{tf}"):
         _bounded_job(f"wmderive_{ticker_up}_{tf}",
-                     lambda: _sqlite.put_bars(ticker_up, tf, todo, date_tf=True), 0.0, sem=_WM_WRITE_SEM)
+                     lambda: _wm_write(ticker_up, tf, todo, back_pre), 0.0, sem=_WM_WRITE_SEM)
     rows = [by[k] for k in sorted(by)]
     if bars and len(rows) > max(int(bars), len(stored_rows)):
         rows = rows[-max(int(bars), len(stored_rows)):]
     return rows, rows[-1][0]
+
+
+#: how far behind the tail the overlay re-derives completed periods from the daily
+_WM_BACK_PERIODS = {"W": 8, "M": 3}
+
+
+def _wm_back_start(tf: str, d_last: int) -> int:
+    """The key of the oldest of the last `_WM_BACK_PERIODS[tf]` periods before `d_last`'s period."""
+    key = _wm_key_of(tf, int(d_last))
+    s = str(key)
+    if tf == "W":
+        return int((datetime(int(s[:4]), int(s[4:6]), int(s[6:])) - timedelta(weeks=_WM_BACK_PERIODS["W"]))
+                   .strftime("%Y%m%d"))
+    y, m = int(s[:4]), int(s[4:6]) - _WM_BACK_PERIODS["M"]
+    while m < 1:
+        y, m = y - 1, m + 12
+    return int(f"{y:04d}{m:02d}01")
+
+
+def _wm_back_periods(ticker_up: str, tf: str, d_last: int, wm_last: int, held: dict) -> dict:
+    """{key: row} the HELD completed periods from `_wm_back_start` up to (not including) the tail's period, each as the
+    stored daily resamples it, only where the daily holds EVERY session of the period (`_wm_period_rows_complete`), the
+    held row is not ahead of the daily (`_wm_ahead_of_daily`) and both are on one price basis. READ-ONLY."""
+    tail_start = _wm_period_start(tf, int(wm_last))
+    start_key = _wm_back_start(tf, d_last)
+    lo = _wm_period_start(tf, start_key)
+    if lo >= tail_start:
+        return {}
+    rows = [r for r in (_sqlite.get_bars_since(ticker_up, "D", lo - 1) or []) if int(r[0]) < tail_start]
+    by_period: dict = {}
+    for r in rows:
+        by_period.setdefault(_wm_key_of(tf, int(r[0])), []).append(r)
+    out = {}
+    reverted = _wm_reverted_keys(ticker_up, tf)
+    for k, prows in by_period.items():
+        h = held.get(k)
+        if k in reverted or h is None or not _wm_period_rows_complete(tf, k, prows, d_last):
+            continue
+        daily = _fmt_sqlite_bars(prows, "D", ticker_up)
+        periods = _resample_weekly_iso(daily, ticker_up) if tf == "W" else _resample_monthly_iso(daily, ticker_up)
+        p = next((x for x in periods if int(x["t"].replace("-", "")) == k), None)
+        if p is None or _wm_ahead_of_daily(h, p):
+            continue
+        if not _wm_same_basis(p["o"], h[1], ticker_up, _wm_period_start(tf, k)):
+            continue
+        out[k] = ((k, p["o"], p["h"], p["l"], p["c"], int(p["v"] or 0)), p)
+    return out
+
+
+_WM_UNDO_DDL = ("CREATE TABLE IF NOT EXISTS wm_rewrite_undo (ticker TEXT NOT NULL, tf TEXT NOT NULL, at_ms INTEGER NOT NULL,"
+                " ts INTEGER NOT NULL, o REAL, h REAL, l REAL, c REAL, v INTEGER, o2 REAL, h2 REAL, l2 REAL, c2 REAL,"
+                " v2 INTEGER, reverted INTEGER, PRIMARY KEY (ticker, tf, at_ms, ts)) WITHOUT ROWID")
+
+
+def _wm_back_write_enabled() -> bool:
+    """(review B1 of #3425) The OFF switch for WRITING completed periods behind the tail (read per call; serving the
+    daily resample continues): BARS_WM_BACK_WRITE=0."""
+    return _os.environ.get("BARS_WM_BACK_WRITE", "1") != "0"
+
+
+def _wm_reverted_keys(ticker_up: str, tf: str) -> set:
+    """(review B1) The keys an undo restored: never rewritten (nor served over) again. Empty without the table."""
+    try:
+        return {int(r[0]) for r in _sqlite._conn().execute(
+            "SELECT DISTINCT ts FROM wm_rewrite_undo WHERE ticker=? AND tf=? AND reverted=1", (ticker_up, tf))}
+    except Exception:                      # noqa: BLE001 - no table: nothing was ever undone
+        return set()
+
+
+def _wm_write(ticker_up: str, tf: str, todo: list, back_pre: list) -> int:
+    """The overlay's background W/M write. The tail's periods go through put_bars as before. The COMPLETED periods
+    behind the tail (`back_pre`: their held rows as the overlay read them) are written in ONE transaction, each only
+    while the stored row still equals that pre-image (compare-and-set, review N1), with the pre/post-image logged in
+    `wm_rewrite_undo` in the SAME transaction and only for rows actually written (N2); off with BARS_WM_BACK_WRITE=0.
+    A key an undo restored never reaches here: `_wm_back_periods` (the one source of back periods) skips it (B1). `wm_undo` restores them by compare-and-set."""
+    pre = {int(r[0]): tuple(r) for r in back_pre}
+    tail = [p for p in todo if int(p["t"].replace("-", "")) not in pre]
+    back = [p for p in todo if int(p["t"].replace("-", "")) in pre]
+    n = _sqlite.put_bars(ticker_up, tf, tail, date_tf=True) if tail else 0
+    if not back or not _wm_back_write_enabled():
+        return n
+    at_ms = int(_time.time() * 1000)
+    with _sqlite._WRITE_LOCK:
+        c = _sqlite._conn()
+        if c.in_transaction:
+            c.commit()
+            _sqlite._committed(c)
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            c.execute(_WM_UNDO_DDL)
+            done = []
+            for p in back:
+                k = int(p["t"].replace("-", ""))
+                r = pre[k]
+                post = (float(p["o"]), float(p["h"]), float(p["l"]), float(p["c"]), int(p["v"] or 0))
+                cur = c.execute("UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? WHERE ticker=? AND tf=? AND ts=? AND o IS ? "
+                                "AND h IS ? AND l IS ? AND c IS ? AND v IS ?", (*post, ticker_up, tf, k, *r[1:6]))
+                if cur.rowcount:
+                    c.execute("INSERT OR REPLACE INTO wm_rewrite_undo VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)",
+                              (ticker_up, tf, at_ms, k, *r[1:6], *post))
+                    done.append(k)
+            if done:
+                _sqlite.bump_series_revs(c, [(ticker_up, tf)], history=True, changed_from=min(done))
+                _sqlite._stamp_txn(c, [(ticker_up, tf)])
+            c.commit()
+            _sqlite._committed(c)
+        except BaseException:
+            c.rollback()
+            _sqlite._rolled_back(c)
+            raise
+    return n + len(done)
+
+
+def wm_undo(ticker: str, tf: str, at_ms=None) -> dict:
+    """Restore one background rewrite of completed W/M periods (default: the newest not reverted) where each row still
+    holds what the rewrite wrote. `python -c "from api.services import bars_fetch as b; print(b.wm_undo('T', 'W'))"`."""
+    t = ticker.upper()
+    with _sqlite._WRITE_LOCK:
+        c = _sqlite._conn()
+        if c.in_transaction:
+            c.commit()
+            _sqlite._committed(c)
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            c.execute(_WM_UNDO_DDL)
+            if at_ms is None:
+                at_ms = c.execute("SELECT MAX(at_ms) FROM wm_rewrite_undo WHERE ticker=? AND tf=? AND reverted IS NULL",
+                                  (t, tf)).fetchone()[0]
+            if at_ms is None:
+                c.rollback()
+                _sqlite._rolled_back(c)
+                return {"status": "nothing", "restored": 0}
+            rows = c.execute("SELECT ts, o, h, l, c, v, o2, h2, l2, c2, v2 FROM wm_rewrite_undo WHERE ticker=? AND tf=? "
+                             "AND at_ms=?", (t, tf, int(at_ms))).fetchall()
+            n = 0
+            for r in rows:
+                n += c.execute("UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? WHERE ticker=? AND tf=? AND ts=? AND o IS ? "
+                               "AND h IS ? AND l IS ? AND c IS ? AND v IS ?", (*r[1:6], t, tf, r[0], *r[6:11])).rowcount or 0
+            c.execute("UPDATE wm_rewrite_undo SET reverted=1 WHERE ticker=? AND tf=? AND at_ms=?", (t, tf, int(at_ms)))
+            if n:
+                _sqlite.bump_series_revs(c, [(t, tf)], history=True, changed_from=min(int(r[0]) for r in rows))
+                _sqlite._stamp_txn(c, [(t, tf)])
+            c.commit()
+            _sqlite._committed(c)
+        except BaseException:
+            c.rollback()
+            _sqlite._rolled_back(c)
+            raise
+    return {"status": "reverted", "at_ms": int(at_ms), "restored": n, "skipped": len(rows) - n}
 
 
 #: one repair of a (ticker, hole) per this many seconds: the provider's answer for a past session does not change
