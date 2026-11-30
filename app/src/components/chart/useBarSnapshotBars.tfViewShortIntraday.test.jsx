@@ -14,7 +14,9 @@
 // (follow-up of #3391, F1)
 //   F5 the lake load REJECTS: no hold to the bound, the rows paint at once with the unavailable note (not busy)
 //   F6 the lake slow, then lands: held, then the whole depth, no note
-//   F7 (review of #3391, b) a FIRST paint (no press) short of the view: loading while the lake is due, the note once it rejects
+//   F7-F9 (review of #3391, b + the lead's delay rule) a FIRST paint (no press) short of the view: a lake landing at 300 ms
+//      never shows the loading note; one still due at 1 s shows it (not before FIRST_NOTE_DELAY_MS); a rejected lake shows the
+//      unavailable note at once
 //   T1 (the #3388 warm trap) settled deep, trimmed below that after the last subscriber left, pressed back: the press's
 //      subscribe STARTS a fresh lake load (history.olderBars asked again) and that load's settle ends the hold, painting
 //      the reloaded depth once; never the 4 s bound
@@ -320,22 +322,41 @@ describe('an intraday timeframe press never paints a page short of the view it w
     expect(at, 'the hold outlived the load (400 ms)').toBeLessThan(1000)
     expect(painted[0], 'the first paint is the reloaded depth, not the trimmed 500').toBeGreaterThanOrEqual(700)
   })
-  // ⛔ (review of #3391, b) ANY FIRST PAINT of an intraday key (a symbol switch, a mount: no press), short of the view, not done:
-  // while the lake is due, the loading note ('first'); when the lake load then fails, the unavailable note
-  it('F7 a first paint (no press) short of the view: loading while the lake is due, then the note when it rejects', async () => {
-    world({ lakeDelayMs: 600, lakeFail: true, restDelayMs: 80 })
+  // ⛔ (review of #3391, b) ANY FIRST PAINT of an intraday key (a symbol switch, a mount: no press), short of the view, not done.
+  // (lead's rule) "Loading full history…" ('first') only once the lake is STILL due FIRST_NOTE_DELAY_MS after the paint: a
+  // normal lake landing inside it never flashes a note; a failed load shows the unavailable note at once
+  async function firstPaint(lakeDelayMs, { lakeFail = false, ms = 1600 } = {}) {
+    world({ lakeDelayMs, lakeFail, restDelayMs: 80 })
     const p = params({ _chartRef: chartShowing(300) })
     const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
     const seen = []
-    for (let t = 0; t < 1200; t += 20) {
+    let paintedAt = null
+    for (let t = 0; t < ms; t += 20) {
       await act(async () => { await vi.advanceTimersByTimeAsync(20) })
       h.rerender(p)
       const r = h.result.current
+      if (paintedAt == null && r.bars?.length) paintedAt = t
       const st = r.bars?.length ? (r._historyUnavailable ? 'unavailable' : r._historyPartial || 'none') : 'blank'
-      if (seen.at(-1) !== st) seen.push(st)
+      if (seen.at(-1)?.st !== st) seen.push({ st, at: t })
     }
-    expect(seen, 'a short first paint read as complete (silent)').not.toContain('none')
-    expect(seen).toContain('first')
-    expect(seen.at(-1), 'the rejected lake left a silent short chart').toBe('unavailable')
+    return { seen, paintedAt, states: seen.map((x) => x.st) }
+  }
+  it('F7 the lake lands at 300 ms (a normal load): never the loading note', async () => {
+    const { states } = await firstPaint(300)
+    expect(states, 'the note flashed on a normal lake load').not.toContain('first')
+    expect(states).not.toContain('unavailable')
+  })
+  it('F8 the lake still due 1 s after a short first paint: the loading note, not before the delay', async () => {
+    const { FIRST_NOTE_DELAY_MS } = await import('./useBarSnapshotBars')
+    const { seen, paintedAt, states } = await firstPaint(5000, { ms: 1400 })
+    expect(states, 'a short first paint still due at 1 s read as complete').toContain('first')
+    const at = seen.find((x) => x.st === 'first').at
+    expect(at - paintedAt, 'the note before the delay').toBeGreaterThanOrEqual(FIRST_NOTE_DELAY_MS - 20)
+  })
+  it('F9 the lake rejects (600 ms): the unavailable note at once, never the loading note', async () => {
+    const { seen, states } = await firstPaint(600, { lakeFail: true })
+    expect(states, 'the loading note before a failure').not.toContain('first')
+    expect(states.at(-1), 'the rejected lake left a silent short chart').toBe('unavailable')
+    expect(seen.find((x) => x.st === 'unavailable').at, 'the unavailable note waited').toBeLessThan(600 + 200)
   })
 })
