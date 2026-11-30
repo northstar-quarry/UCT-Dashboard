@@ -41,7 +41,7 @@ const state = {
   lateTarget: null,    // the closed row a late event is appending to (this tick only)
   seq: 0,
 }
-const freshTargetChecks = () => ({ calls: 0, judged: 0, ok: 0, decline: 0, failed: 0, T1: {}, T2: {}, T3: {}, byPath: {}, items: 0, itemsRejected: 0 })
+const freshTargetChecks = () => ({ calls: 0, judged: 0, ok: 0, decline: 0, failed: 0, uncoveredWrite: 0, T1: {}, T2: {}, T3: {}, byPath: {}, items: 0, itemsRejected: 0 })
 state.targetChecks = freshTargetChecks()
 const copyChecks = (t) => ({ ...t, T1: { ...t.T1 }, T2: { ...t.T2 }, T3: { ...t.T3 }, byPath: { ...t.byPath } })
 const priv = new WeakMap()      // row → { current, executing, auto, entered, stopped, evidence, sig, side, t0, us }
@@ -574,11 +574,10 @@ const live = {
     if (!res || res.failed) { tc.failed += 1; return null }
     const path = String(ctx?.path || 'none')
     tc.byPath[path] = (tc.byPath[path] || 0) + 1
-    // derived steps (a legacy model plan with no step of its own): seeded under the whole-message step, their ops tagged
-    if (Array.isArray(res.derived) && res.derived.length) {
-      const ids = live.seed(res.derived.map(d => ({ kind: 'write', span: d.span, spanSource: 'derived' })))
-      res.derived.forEach((d, i) => { if (ids[i]) live.tag(d.ops || [], ids[i]); if (ids[i] && d.targets) live.annotate(ids[i], { targets: d.targets }) })
-    }
+    // (AUDIT-1 + AUDIT-2 ruling (b), 11-29) DERIVED steps (a legacy model plan with no step of its own) stay INSIDE the check: they
+    // drive T1 / T2 / T3 and the verdict, and are NEVER added to the row — its step set stays the one the request itself declared
+    // (PR3's accounting reads those). A derived write clause no plan op landed on is counted, content-free.
+    tc.uncoveredWrite += Number(res.uncoveredWrite) || 0
     for (const [sid, targets] of res.targets || []) live.annotate(sid, { targets })
     const h = res.hits || {}
     if (res.judged) tc.judged += 1

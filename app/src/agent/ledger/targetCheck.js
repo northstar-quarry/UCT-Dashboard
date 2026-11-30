@@ -28,9 +28,11 @@ export function checkRowTargets(row, ops, ctx, { words, stepOf, current = null, 
   const own = [...groups.keys()].filter(k => k !== '(none)' && OWN_SOURCES.has(byId.get(k)?.spanSource))
   let steps
   let derived = null
+  let uncoveredWrite = 0
   if (!own.length && !ctx.instant && typeof ctx.read === 'function' && segmentSpans(message, { live, sel }).length >= 2) {
     const d = deriveSteps(message, ops, ctx.read, { live, sel })
     derived = d.steps.filter(s => s.ops.length)
+    uncoveredWrite = d.uncoveredWrite || 0
     steps = derived.map((s, i) => ({ id: `d${i + 1}`, span: s.span, spanSource: 'derived', ops: s.ops, creates: s.ops.find(o => o?.args?.as)?.args?.as || null }))
     if (d.unmapped.length) steps.push({ id: 'd-unmapped', span: { start: 0, end: message.length }, spanSource: 'whole', ops: d.unmapped, unmapped: true })
   } else {
@@ -47,7 +49,7 @@ export function checkRowTargets(row, ops, ctx, { words, stepOf, current = null, 
     { writtenOf: (o) => writtenOn(host, o), recheck: ctx.recheck || null, enforceT3: row?.mode === 'on' })
   const targets = [...res.grounded].filter(([k]) => byId.has(k)).map(([k, v]) => [k, v])
   const derivedOut = derived ? derived.map((s, i) => ({ span: s.span, ops: s.ops, targets: res.grounded.get(`d${i + 1}`) || [] })) : null
-  return { verdict: res.verdict, hits: res.hits, targets, derived: derivedOut, judged: steps.length > 0, failed: !!res.failed }
+  return { verdict: res.verdict, hits: res.hits, targets, derived: derivedOut, uncoveredWrite, judged: steps.length > 0, failed: !!res.failed }
 }
 
 registerTargets({ check: checkRowTargets })
