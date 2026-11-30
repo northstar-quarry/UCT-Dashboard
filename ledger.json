@@ -22874,6 +22874,23 @@
     "UTHR",
     "LPL"
    ]
+  },
+  {
+   "id": "cloud/46385113782-1/COV-tf-zo",
+   "at": "2026-11-30T10:09:13+00:00",
+   "source": "cloud",
+   "tickers": [
+    "DUK",
+    "PIPR",
+    "VLY",
+    "XPO"
+   ],
+   "reused": [
+    "DUK",
+    "PIPR",
+    "VLY",
+    "XPO"
+   ]
   }
  ]
 }
