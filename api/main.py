@@ -5168,6 +5168,15 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[startup] thread switch interval tuning failed (non-fatal): {e}")
 
+    if _web_role == "follower":
+        # ⛔ NOTHING BELOW THIS LINE RUNS IN A FOLLOWER. Every start below is the leader's (one scheduler, one
+        # vendor socket, one writer of each file); the rail is tests/test_web_follower_lifespan.py.
+        from api.services import web_follower as _web_follower
+        await _web_follower.startup()
+        yield
+        await _web_follower.shutdown()
+        return
+
     # ⚡ The background lane (2026-11-17). For ~15 min after every restart the site answered ~10x
     # slower: a dozen member-invisible sweeps (weekly purge, off-grid sweep, audits, breadth heal and
     # verify, split heal) ran at once and starved every request of the interpreter. Lane users wait
@@ -7349,6 +7358,14 @@ async def lifespan(app: FastAPI):
             _seeds.refresh_loop()
 
         threading.Thread(target=_pine_seed_jobs, daemon=True, name="pine_seed_jobs").start()
+
+    # ⭐ I1 / I3 (2026-11-29) -- a member's web data series (`api/services/member_series.py`) are fetched once
+    # per ET day after the close; a "now" source is recorded then. On the web pod, because `/api/bars/MY:*`
+    # answers from this pod's `/data/member_series.db`. Kill switch: MEMBER_SERIES_FETCH=0.
+    if (os.environ.get("MEMBER_SERIES_FETCH", "1") != "0"
+            and not _light_skip("member-series-fetch")):
+        from api.services import member_series as _member_series
+        _member_series.start_fetch_thread()
 
     # Self-healing breadth: refuse a degraded collector push (guard is in the push
     # route) AND recompute any degraded recent day from OUR bars so the Monitor's
@@ -12027,8 +12044,19 @@ async def lifespan(app: FastAPI):
     except Exception as _e:
         print(f"[startup] local-light summary failed (non-fatal): {_e}")
     _boot_mark("ready"); _boot_log()
+    # ⭐ The LEADER (several processes only) also serves this app on its loopback port: the followers' hand-off.
+    # Started LAST, so a follower (which waits for this port's /api/health before it takes traffic) never serves
+    # before the schema init and migrations above have run. A no-op in the single process.
+    try:
+        await _web_roles.start_leader_loopback(app)
+    except Exception as e:
+        print(f"[startup] web leader loopback port failed to start (followers answer 503 for hand-offs): {e}")
     yield
     _shutdown_t0 = time.monotonic()  # the deploy gap includes this pod's shutdown (2026-11-12)
+    try:
+        await _web_roles.stop_leader_loopback()
+    except Exception as e:
+        print(f"[shutdown] web leader loopback stop failed (non-fatal): {type(e).__name__}")
     # stream-ingest remote mode: close the feed connection cleanly (a no-op in local mode).
     try:
         from api.services import feed_client as _feed_client_stop
@@ -12279,6 +12307,12 @@ app.add_middleware(_RequestTiming)
 # from Railway's / the front door's gateway failure and retry only the latter (api/app_response_stamp.py).
 from api.app_response_stamp import AppResponseStamp as _AppResponseStamp  # noqa: E402
 app.add_middleware(_AppResponseStamp)
+# ⭐ OUTERMOST OF ALL, AFTER AppResponseStamp (web in several processes, api/services/web_follower_proxy.py): in a
+# FOLLOWER every request off the allowlist is streamed to the leader before any layer here touches it (the leader's
+# own stack stamps, times and limits it); a leader-unreachable 503 carries no X-UCT-App, so the ride-throughs retry it.
+# In the single process (role "solo") it is one string compare and a pass-through. Rail: tests/test_web_follower_proxy.py.
+from api.services.web_follower_proxy import WebRoleMiddleware as _WebRole  # noqa: E402
+app.add_middleware(_WebRole)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
@@ -12879,6 +12913,9 @@ app.include_router(capture_auth_router.router)
 # bearer dependency by design). Outside /api/j2/notes/..., so mount order does
 # not matter (tests/test_main_router_order.py). Neither streams.
 app.include_router(notebook_personal_api_router.router)
+# H1 / I1 / I3 (2026-11-29): the member's own data series (upload, web link, refresh, list, delete).
+from api.routers import member_series as member_series_router  # noqa: E402
+app.include_router(member_series_router.router)
 app.include_router(notebook_inbound_email_router.router)
 app.include_router(community_router.router)
 app.include_router(dashboard_signposts_router.router)

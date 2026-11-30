@@ -533,6 +533,40 @@ export async function dismissRecheck(defId) {
   return r.ok
 }
 
+async function postJson(url, body) {
+  let r
+  try {
+    r = await fetch(url, {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    })
+  } catch {
+    return { ok: false, detail: 'The server could not be reached.' }
+  }
+  let data = null
+  try { data = await r.json() } catch { data = null }
+  if (r.ok) mutate(USER_DEFINITIONS_KEY)
+  return r.ok ? { ok: true, row: data } : { ok: false, detail: (data && data.detail) || `The server answered ${r.status}.` }
+}
+
+/**
+ * H4 - a NEW indicator built on one of the member's saved indicators' outputs (`source` = `u_<12 hex>.<plotKey>`),
+ * `wrap` 'none' | 'ema' | 'sma' over `length` bars, pinned to the source's newest version.
+ * @returns {Promise<{ok: boolean, row?: object, detail?: string}>}
+ */
+export function composeOnDefinition(source, wrap = 'none', length = null) {
+  return postJson(`${USER_DEFINITIONS_KEY}/compose`, { source, wrap, length })
+}
+
+/**
+ * H4 - the member asked to move this indicator's pinned copies to their sources' newest versions (every changed one,
+ * or `source`'s). Saves a new version. @returns {Promise<{ok: boolean, row?: object, detail?: string}>}
+ */
+export function updateDefinitionUses(defId, source = null) {
+  return postJson(`${USER_DEFINITIONS_KEY}/${encodeURIComponent(defId)}/uses/update`, { source })
+}
+
 /** HTTP statuses that are an AUTHORITATIVE "this session has no definitions".
  *
  *  ⛔ 5xx IS NOT IN HERE, AND THAT IS LOAD-BEARING TWICE. A transport failure or

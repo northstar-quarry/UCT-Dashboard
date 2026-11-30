@@ -283,8 +283,10 @@ def _csv_of(allowed):
 # refuses the value (the field is dropped, the row is still written).
 
 def _clarify_ids() -> frozenset:
-    from api.services import definition_conversation
-    return frozenset(definition_conversation.clarify_registry())
+    from api.services import definition_conversation, trader_terms
+    # (G4) and the door's own trader-term questions, each a closed id read off `trader_terms.json`
+    return frozenset(definition_conversation.clarify_registry()) | frozenset(
+        trader_terms.question_id(t) for t in trader_terms.terms() if t.get("ask"))
 
 
 def _library_ids() -> frozenset:

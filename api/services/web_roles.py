@@ -91,7 +91,8 @@ def memory_ceiling() -> int:
 #: follower's minimal lifespan (else N full lifespans: N schedulers, N Massive sockets, N snapshot writers, an
 #: outage), the follower allowlist + hand-off, and the shared route-policy limiter (else N times every member's
 #: budget). Until the change that lands the last of them sets this True, `WEB_WORKERS` is IGNORED, loudly.
-MULTIPROCESS_READY = False
+#: True since web capacity 4/4 (the shared route-policy store), the last of the three parts.
+MULTIPROCESS_READY = True
 MULTIPROCESS_NOT_READY_REASON = ("the follower lifespan, the follower allowlist/hand-off and the shared "
                                  "rate-limit storage are not all in this build")
 _warned: list = []
@@ -114,6 +115,16 @@ def workers() -> int:
             _log.warning("[web-roles] WEB_WORKERS=%d ignored: %s; running the single process", n,
                          MULTIPROCESS_NOT_READY_REASON)
         return 1
+    if n > 1:
+        # ⛔ Fail CLOSED to one process when the shared route-policy table has no RAM-backed home (review of #3353):
+        # several processes without it would give every member N budgets.
+        from api.services import shared_rate_store
+        if not shared_rate_store.available():
+            if not _warned:
+                _warned.append(n)
+                _log.warning("[web-roles] WEB_WORKERS=%d ignored: %s; running the single process", n,
+                             shared_rate_store.NO_SHM_REASON)
+            return 1
     return max(1, min(memory_ceiling(), n))
 
 
@@ -201,7 +212,7 @@ def _release_for_tests() -> None:
 # ── maintenance mode across processes ───────────────────────────────────────────────────────────────────────
 #
 # ⛔ `api.main._MAINTENANCE_MODE` is a module global set by the admin toggle (a POST, so always on the leader), and
-# `MaintenanceMiddleware` reads it per process. A follower answering its allowlisted reads itself would serve them
+# `MaintenanceMiddleware` reads it per process. A follower answering its allowlisted GET routes itself would serve them
 # straight through a maintenance window. So the toggle PUBLISHES the state to a marker file first
 # (`publish_maintenance`, refusing the toggle if it cannot), and a follower that sees the marker hands EVERY request to
 # the leader, whose own middleware answers the 503 (`web_follower_proxy`). A new leader clears a marker left by the
@@ -247,6 +258,82 @@ def maintenance_on(now: Optional[float] = None) -> bool:
     return _maint_cache["on"]
 
 
+# ── the hand-off token ──────────────────────────────────────────────────────────────────────────────────────
+#
+# ⛔ The loopback port is bound to 127.0.0.1 only, and that alone keeps it off the network. The TOKEN is the second
+# lock: anything else inside the container that can open 127.0.0.1 (a debugging shell, another service's process)
+# cannot speak to the leader's hand-off port without it. The leader writes a fresh random token (0600, atomic
+# replace, beside the leader lock) every time it starts the port; followers read it (re-read when the file changes)
+# and send it on every hand-off; the leader's gate refuses a request without it (403) and strips the header before
+# the app sees it.
+
+TOKEN_HEADER = b"x-web-leader-token"
+_token_cache: dict = {}
+
+
+def _token_path() -> str:
+    return os.path.join(data_dir(), ".web-leader.token")
+
+
+def write_leader_token() -> str:
+    import secrets
+    tok = secrets.token_hex(24)
+    tmp = "%s.%d.tmp" % (_token_path(), os.getpid())
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(tok)
+    os.replace(tmp, _token_path())
+    return tok
+
+
+def leader_token() -> str:
+    """The current leader's token ("" when there is none yet). Re-read only when the file changes."""
+    p = _token_path()
+    try:
+        m = os.stat(p).st_mtime_ns
+    except OSError:
+        return ""
+    hit = _token_cache.get(p)
+    if hit and hit[0] == m:
+        return hit[1]
+    try:
+        with open(p) as f:
+            tok = f.read().strip()
+    except OSError:
+        return ""
+    _token_cache[p] = (m, tok)
+    return tok
+
+
+class LoopbackTokenGate:
+    """Pure ASGI, in front of the app on the leader's loopback port only."""
+
+    def __init__(self, app, token: str):
+        self.app = app
+        self.token = token.encode()
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        import hmac
+        got = b""
+        rest = []
+        for k, v in scope.get("headers", ()):
+            if k.lower() == TOKEN_HEADER:
+                got = v
+            else:
+                rest.append((k, v))
+        if not self.token or not hmac.compare_digest(got, self.token):
+            body = b'{"detail":"not a web hand-off"}'
+            await send({"type": "http.response.start", "status": 403,
+                        "headers": [(b"content-type", b"application/json"),
+                                    (b"content-length", str(len(body)).encode())]})
+            await send({"type": "http.response.body", "body": body, "more_body": False})
+            return
+        await self.app(dict(scope, headers=rest), receive, send)
+
+
 # ── the leader's loopback port ──────────────────────────────────────────────────────────────────────────────
 
 _loopback: dict = {}
@@ -280,10 +367,15 @@ async def start_leader_loopback(app, port: Optional[int] = None) -> bool:
         return False
     import asyncio
     import uvicorn
+    try:
+        token = write_leader_token()
+    except OSError as e:
+        _log.warning("[web-roles] hand-off token not written (no hand-off port; followers answer 503): %s", e)
+        return False
     sock = bind_loopback_socket(port)
     if sock is None:
         return False
-    config = uvicorn.Config(app, lifespan="off", log_config=None, proxy_headers=True, forwarded_allow_ips="*",
+    config = uvicorn.Config(LoopbackTokenGate(app, token), lifespan="off", log_config=None, proxy_headers=True, forwarded_allow_ips="*",
                             timeout_graceful_shutdown=5, access_log=False)
     server = uvicorn.Server(config)
     task = asyncio.get_running_loop().create_task(server._serve(sockets=[sock]), name="web-leader-loopback")

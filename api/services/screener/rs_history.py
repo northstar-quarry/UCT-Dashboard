@@ -1167,6 +1167,10 @@ def _nightly(session, *, universe, data_dir, bars_reader, fast_map, etf_tickers,
         if lists is not None:
             receipt["note"]["split_lists"] = lists
         receipt["rows"] = store_rows(key, ratings, fast, replace=True)
+        # ⭐⭐ E106 Unit 5 -- the rating as THIS night produced it, kept once (``rs_rating_pit``: never backfilled, never
+        # restated), so a formula reads on a past bar only what UCT knew then
+        from api.services.screener import rs_rating_pit
+        receipt["note"]["pit_recorded"] = rs_rating_pit.record(key, ratings)
         receipt["fast_filled"] = sum(1 for t, r in ratings.items()
                                      if r.get("bars") and _fast_for(fast, t) is not None)
         receipt["ok"] = True

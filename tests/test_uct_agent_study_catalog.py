@@ -340,12 +340,166 @@ def test_describe_is_capped_at_the_model_result_limit():
 
 # ── IC-7: default-deny ──────────────────────────────────────────────────────────────────────────────────────────
 
-def test_every_ai_use_entry_is_none_and_unknown_sources_are_none():
-    assert set(policy.AI_USE.values()) == {"none"}
+#: the first per-source AI_USE PR (ADR-005 amendment 2026-11-29): exactly these move, to `values`; every other stays none
+RAISED = {("fmp", "fundamentals"): "values", ("sec_edgar", "fundamentals"): "values"}
+
+
+def test_every_ai_use_entry_is_none_but_the_fundamentals_pair_and_unknown_sources_are_none():
+    assert {k: v for k, v in policy.AI_USE.items() if v != "none"} == RAISED
+    assert set(policy.AI_USE.values()) <= set(policy.LEVELS)
     for src in (None, (), ("nope", "nope"), ("massive",), "massive", 7, ("massive", "bars", "x")):
         assert policy.level_of(src) == "none"
     assert policy.min_level([]) == "none"
     assert policy.min_level([("massive", "bars"), ("nope", "x")]) == "none"
+
+
+# ── ADR-005 amendment 2026-11-29: an AI_USE entry above `none` needs AUTHORITY (catalog.ai_authority) ─────────────
+
+def _unauthorized(ai_use: dict) -> list:
+    """Every AI_USE entry above `none` whose source has no AI authority (the vendor's AI row AND its own row in A/LA)."""
+    return sorted(k for k, v in ai_use.items() if v != "none" and not catalog.ai_authority(k))
+
+
+def test_every_ai_use_entry_above_none_has_ai_authority():
+    assert _unauthorized(policy.AI_USE) == []
+    assert all(catalog.ai_authority(k) for k in RAISED)
+
+
+@pytest.mark.parametrize("source", [("fmp", "transcripts"), ("alphavantage", "commodities"), ("uct", "screener"),
+                                    ("econ", "public_domain"), ("cftc", "cot"), ("nope", "x")])
+def test_mutant_raising_an_unauthorized_source_fails_the_rail(source):
+    """FMP transcripts (T-43 / ESC-11) and FRED-via-AV commodities (T-59 / ESC-15) are held by the register; UCT, econ
+    and CFTC sources have no AI row yet; an unknown pair has nothing. Raising any of them must fail the rail."""
+    assert not catalog.ai_authority(source)
+    assert _unauthorized({**policy.AI_USE, source: "values"}) == [source]
+    assert _unauthorized({**policy.AI_USE, source: "shape"}) == [source]
+
+
+def test_ai_authority_needs_both_the_vendor_ai_row_and_the_source_row():
+    from api.services import provider_licensing_class as plc
+    assert plc.licensing_class_for("fmp", "ai_processing") == "LA"          # the vendor is authorized ...
+    assert plc.licensing_class_for("fmp", "transcripts") == "R"             # ... but this data class is held
+    assert catalog.ai_authority(("fmp", "fundamentals")) and not catalog.ai_authority(("fmp", "transcripts"))
+    assert plc.licensing_class_for("sec_edgar", "ai_processing") == "A"
+    for bad in (None, (), ("fmp",), ("fmp", "fundamentals", "x")):
+        assert catalog.ai_authority(bad) is False
+
+
+# ── the `rows` subject: the ONLY place a row value may leave ─────────────────────────────────────────────────────
+
+FUND = ("fmp", "fundamentals")
+BARS = ("massive", "bars")                                  # AI_USE none
+
+
+def _rows_payload(n=3, extra=None):
+    cols = [{"key": "symbol"}, {"key": "date"}, {"key": "revenue", "source": FUND}] + list(extra or [])
+    rows = [{"symbol": f"S{i}", "date": "2025-12-31", "revenue": 1000.123456789 + i, "close": 9.5, "note": "free text"}
+            for i in range(n)]
+    return {"type": "table", "columns": cols, "rows": rows}
+
+
+def _rows_violations(project) -> list:
+    """`rows` below `values` must be EXACTLY the handle projection (no row value, no count at none)."""
+    bad = []
+    for level in (None, "none", "bogus", "", 3, "full", "NONE", "shape"):
+        got = project("rows", _rows_payload(), level=level)
+        want = project("handle", {"type": "table", "columns": ["symbol", "date", "revenue"], "rowCount": 3}, level=level)
+        if got != want or "rows" in got:
+            bad.append((level, got))
+    return bad
+
+
+def test_rows_below_values_is_the_handle_projection():
+    assert _rows_violations(policy.project_for_model) == []
+    assert policy.project_for_model("rows", _rows_payload(), level="none") == {"type": "table"}
+
+
+def test_rows_at_values_keeps_only_values_columns_and_row_keys_capped_and_rounded():
+    extra = [{"key": "close", "source": BARS}, {"key": "note"}, {"key": "Bad Key", "source": FUND}]
+    out = policy.project_for_model("rows", _rows_payload(n=policy.MAX_MODEL_ROWS + 7, extra=extra), level="values")
+    assert out["columns"] == ["symbol", "date", "revenue"]               # BARS (none), unsourced and malformed: dropped
+    assert out["rowCount"] == policy.MAX_MODEL_ROWS + 7 and out["truncated"] is True
+    assert len(out["rows"]) == policy.MAX_MODEL_ROWS
+    assert out["rows"][0] == {"symbol": "S0", "date": "2025-12-31", "revenue": 1000.12}
+    assert all(set(r) == {"symbol", "date", "revenue"} for r in out["rows"])
+    # values that are not finite numbers never pass in a value column; key strings are capped
+    weird = {"type": "table", "columns": [{"key": "symbol"}, {"key": "revenue", "source": FUND}],
+             "rows": [{"symbol": "X" * 99, "revenue": float("nan")}, {"symbol": 5, "revenue": "1e9"},
+                      {"symbol": "A", "revenue": True}, {"symbol": "B", "revenue": 10 ** 18}]}
+    got = policy.project_for_model("rows", weird, level="values")["rows"]
+    assert got == [{"symbol": "X" * policy.MAX_KEY_TEXT, "revenue": None}, {"symbol": None, "revenue": None},
+                   {"symbol": "A", "revenue": None}, {"symbol": "B", "revenue": None}]
+
+
+def test_census_mutant_a_rows_door_leaking_below_values_fails():
+    src = inspect.getsource(policy)
+    good = '    if grant_for(level) != "full":\n'
+    assert src.count(good) == 1
+    mutant = src.replace(good, '    if False:\n')
+    ns: dict = {}
+    exec(compile(mutant, "policy_mutant.py", "exec"), ns)  # noqa: S102 — a test mutant of our own module
+    assert _rows_violations(ns["project_for_model"])
+    # and a door that keeps every column at values (ignoring each column's own level) is caught too
+    mutant2 = src.replace('and (c["key"] in ROW_KEYS or level_of(c.get("source")) == "values")', '')
+    assert mutant2 != src
+    ns2: dict = {}
+    exec(compile(mutant2, "policy_mutant2.py", "exec"), ns2)  # noqa: S102
+    out = ns2["project_for_model"]("rows", _rows_payload(extra=[{"key": "close", "source": BARS}]), level="values")
+    assert "close" in out["columns"], "the mutant must visibly leak the none column (the real door does not)"
+    assert "close" not in policy.project_for_model("rows", _rows_payload(extra=[{"key": "close", "source": BARS}]),
+                                                   level="values")["columns"]
+
+
+def _rows_calls(source: str) -> list:
+    """Every `project_for_model("rows", ...)` call in a module: [(line, level-argument ok?)]. The level must be the
+    result's own `model_level(...)` (the min over every source that shaped it), never a literal or a guess."""
+    out = []
+    for node in ast.walk(ast.parse(source)):
+        if (isinstance(node, ast.Call) and _call_name(node) == "project_for_model" and node.args
+                and isinstance(node.args[0], ast.Constant) and node.args[0].value == "rows"):
+            kw = {k.arg: k.value for k in node.keywords}
+            lv = kw.get("level")
+            out.append((node.lineno, isinstance(lv, ast.Call) and _call_name(lv) == "model_level"))
+    return out
+
+
+def test_every_rows_projection_takes_the_results_own_model_level():
+    """Forward rail: no study module projects rows yet (forwarding to the planner is a later step); any that does must
+    pass `level=model_level(table)`."""
+    for p in _study_files():
+        if p.name == "policy.py":
+            continue
+        assert [c for c in _rows_calls(p.read_text(encoding="utf-8")) if not c[1]] == [], p
+    assert _rows_calls('policy.project_for_model("rows", view, level=model_level(t))') == [(1, True)]
+    assert _rows_calls('policy.project_for_model("rows", view, level="values")') == [(1, False)]
+    assert _rows_calls('project_for_model("rows", view)') == [(1, False)]
+
+
+def test_end_to_end_an_unauthorized_column_in_the_same_result_taints_it_to_none():
+    """A result built from the authorized fundamentals AND one column from a `none` source (the market-data vendor's
+    bars, AI not switched on) is `none` as a whole: its handle is {type} and `rows` gives no value at all."""
+    from api.services.uct_agent.study import exec as X
+    from api.services.uct_agent.study.ops import Table
+    from api.services.uct_agent.study.store import ResultStore
+    clean = Table(type="table", columns=[{"key": "symbol", "type": "str"}, {"key": "revenue", "type": "num", "source": FUND}],
+                  rows=[{"symbol": "S1", "revenue": 12.5}], sources=frozenset({FUND}))
+    mixed = Table(type="table", columns=clean.columns + [{"key": "close", "type": "num", "source": BARS}],
+                  rows=[{"symbol": "S1", "revenue": 12.5, "close": 3.25}], sources=frozenset({FUND, BARS}))
+    unsourced = Table(type="table", columns=clean.columns + [{"key": "period_end", "type": "date"}],
+                      rows=[{"symbol": "S1", "revenue": 12.5, "period_end": "2025-12-31"}], sources=frozenset({FUND}))
+    assert X.model_level(clean) == "values"
+    assert X.model_level(mixed) == "none" and X.model_level(unsourced) == "none"
+    for t in (mixed, unsourced):
+        view = {"type": t.type, "columns": t.columns, "rows": t.rows}
+        assert policy.project_for_model("rows", view, level=X.model_level(t)) == {"type": "table"}
+    got = policy.project_for_model("rows", {"type": "table", "columns": clean.columns, "rows": clean.rows},
+                                   level=X.model_level(clean))
+    assert got["rows"] == [{"symbol": "S1", "revenue": 12.5}]
+    st = ResultStore()
+    ref = st.put(7, "t-e2e", "n1", mixed)
+    assert st.describe(7, ref, for_model=True) == {"type": "table"}
+    ref2 = st.put(7, "t-e2e", "n2", clean)
+    assert st.describe(7, ref2, for_model=True) == {"type": "table", "columns": ["symbol", "revenue"], "rowCount": 1}
 
 
 def test_grants_match_the_browser_projection_words():
@@ -373,13 +527,23 @@ def test_a_handle_at_none_is_type_only():
     assert policy.project_for_model("unknown.subject", {"type": "table"}) == {}
 
 
-def test_every_field_is_stamped_none_and_private_keys_never_leave():
+def test_every_field_is_stamped_from_ai_use_and_private_keys_never_leave():
     for out in _all_outputs():
         s = json.dumps(out)
         assert "\"_source\"" not in s
         for d in out.get("datasets") or []:
             for f in d.get("fields") or []:
-                assert f["model"] == "none"
+                assert f["model"] in ("none", "values")
+    # each field's stamp is its own source's AI_USE level, recomputed at the door (never the builder's)
+    seen = set()
+    for i in catalog.registry().ids():
+        raw = catalog.describe([i])
+        stamped = policy.project_for_model("catalog.describe", raw)
+        for d_raw, d_out in zip(raw["datasets"], stamped["datasets"]):
+            for f_raw, f_out in zip(d_raw.get("fields") or [], d_out.get("fields") or []):
+                assert f_out["model"] == policy.level_of(f_raw.get("_source")), (i, f_raw.get("key"))
+                seen.add(f_out["model"])
+    assert seen == {"none", "values"}, seen
     leaky = {"datasets": [{"id": "x", "rows": [[1, 2]], "values": [61.4], "fields": [{"key": "k", "_source": ("a", "b"),
                                                                                      "sample": 3.2}]}]}
     assert policy.project_for_model("catalog.describe", leaky) == {"datasets": [{"id": "x", "fields": [{"key": "k", "model": "none"}]}]}

@@ -1,0 +1,141 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "E106 Units 5-7 (formula data): the RS Rating as the night recorded it (never backfilled, first write wins), UCT 20 membership and the published Exposure Rating (never the rebuilt model's values), estimate snapshots and their 30-day revision, Form 4 net insider dollars and company news counts each on the session they became public, and the GEX / dark-pool / positioning levels served as the CURRENT level only, their past values refused by name at both gates; a source not cleared for display is refused by name.",
+ "mutants": [
+  {
+   "id": "U57-1",
+   "mutant": "an RS Rating 'recorded' before its own session closed is placed (look-ahead onto its own bar)",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "        if close is None or rec < close.timestamp():",
+   "to": "        if close is None:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_units57.py -k rs_rating_is_known",
+   "expectRed": "assert"
+  },
+  {
+   "id": "U57-2",
+   "mutant": "a rerun or restate of a session replaces what the night recorded first",
+   "file": "api/services/screener/rs_rating_pit.py",
+   "from": "INSERT OR IGNORE INTO {TABLE}",
+   "to": "INSERT OR REPLACE INTO {TABLE}",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_units57.py -k first_write_wins",
+   "expectRed": "assert"
+  },
+  {
+   "id": "U57-3",
+   "mutant": "the nightly job no longer records the ledger (the history would never begin)",
+   "file": "api/services/screener/rs_history.py",
+   "from": "        receipt[\"note\"][\"pit_recorded\"] = rs_rating_pit.record(key, ratings)",
+   "to": "        receipt[\"note\"][\"pit_recorded\"] = 7",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_units57.py -k nightly_job_writes",
+   "expectRed": "assert"
+  },
+  {
+   "id": "U57-4",
+   "mutant": "a symbol off the UCT 20 list reads as on it",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "        out.append(_point(t, kf, 1.0 if on else 0.0, day.isoformat()))",
+   "to": "        out.append(_point(t, kf, 1.0, day.isoformat()))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_units57.py -k uct20_membership",
+   "expectRed": "assert"
+  },
+  {
+   "id": "U57-5",
+   "mutant": "the rebuilt model's Exposure Rating is read as if the wire had published it",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "        if not isinstance(r, dict) or r.get(uxm.MARK) or r.get(\"_reconstructed\"):",
+   "to": "        if not isinstance(r, dict) or r.get(\"_reconstructed\"):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_units57.py -k published_one_only",
+   "expectRed": "assert"
+  },
+  {
+   "id": "U57-6",
+   "mutant": "an evening estimate snapshot is placed on the session it was taken (look-ahead)",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "        kf = pf.known_from(fetched)",
+   "to": "        kf = sd.isoformat()",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_units57.py -k evening_estimate_snapshot",
+   "expectRed": "assert"
+  },
+  {
+   "id": "U57-7",
+   "mutant": "the 30-day revision compares against a snapshot any distance from the window's start",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "            if then is not None and (target - then[0]).days <= REVISION_SLACK_DAYS and eps is not None \\",
+   "to": "            if then is not None and eps is not None \\",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_units57.py -k revision_compares",
+   "expectRed": "assert"
+  },
+  {
+   "id": "U57-8",
+   "mutant": "a Form 4 filing is placed on its own filing day (it is public at an unknown time, often after the close)",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "        kf = pf.known_from(_after_day(f))",
+   "to": "        kf = f.isoformat()",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_units57.py -k insider_dollars_land",
+   "expectRed": "assert"
+  },
+  {
+   "id": "U57-9",
+   "mutant": "a session the whole news store is silent for reads 0 instead of unknown",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "        silent = store_days is not None and kf not in store_days and kf not in counts",
+   "to": "        silent = False",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_units57.py -k silent_store_is_a_gap",
+   "expectRed": "assert"
+  },
+  {
+   "id": "U57-10",
+   "mutant": "a current level never goes stale (it would be carried onto later sessions as if current)",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "             \"staleFrom\": nxt.isoformat()}]",
+   "to": "             \"staleFrom\": None}]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_units57.py -k in_force_for_the_session",
+   "expectRed": "assert"
+  },
+  {
+   "id": "U57-11",
+   "mutant": "the dark-pool level is the first zone listed, not the strongest",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "        top = next((l for l in d[\"levels\"] if l.get(\"rank\") == 1), None)",
+   "to": "        top = d[\"levels\"][0]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_units57.py -k in_force_for_the_session",
+   "expectRed": "assert"
+  },
+  {
+   "id": "U57-12",
+   "mutant": "a field whose source is not cleared for display is served anyway",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "    if klass in cat.servable_classes():",
+   "to": "    if True:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_units57.py -k licence_is_not_servable",
+   "expectRed": "assert"
+  },
+  {
+   "id": "U57-13",
+   "mutant": "the door admits a bar offset over a current level (its past values)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if nxt is None and kind == \"offset\":",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_units57.py -k door_refuses_a_current",
+   "expectRed": "assert"
+  },
+  {
+   "id": "U57-14",
+   "mutant": "the browser gate admits a look-back function over a current level",
+   "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+   "from": "    else if (!next && n.type === 'call' && !isPointwise(TABLE.functions && TABLE.functions[n.name])) {",
+   "to": "    else if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/formulaDataReadsGate.test.js",
+   "expectRed": "data-read-current"
+  },
+  {
+   "id": "U57-15",
+   "mutant": "the turn is no longer told by name what a formula cannot read",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if any(re.search(rf\"\\b{re.escape(p)}\\b\", text) for p in spec.get(\"asked\") or []):",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_units57.py -k cannot_read",
+   "expectRed": "assert"
+  }
+ ]
+}
