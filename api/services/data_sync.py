@@ -1600,6 +1600,11 @@ def _list_snapshot_ts_desc() -> list[str]:
 # Pairs are merged in CHUNKS, each its own short `BEGIN IMMEDIATE` transaction, with
 # the lock hold time measured and logged (merge start / end, max + total lock ms).
 
+def _rth():
+    from api.services import rth_write_budget
+    return rth_write_budget
+
+
 _MERGE_INTRADAY_TFS = ("1", "5", "15", "30", "60")
 _MERGE_CHUNK_PAIRS = max(1, int(os.environ.get("DATA_SYNC_MERGE_CHUNK_PAIRS", "200")))
 #: Lock-hold budget per chunk; a chunk that runs over halves the next chunk's size.
@@ -2086,14 +2091,17 @@ def _merge_ohlcv_from(src_db: str, local_db: Optional[str] = None, *,
                 total_lock += held
                 chunks += 1
                 i += len(chunk)
-                if held > _MERGE_CHUNK_BUDGET_S and size > 1:
+                # ⭐ In the regular session the merge holds each chunk for less and rests longer between them
+                # (rth_write_budget, 2026-11-30: the 14:39 ET merge held the write lock 76 s of a 141 s run while live
+                # pushes and member reads waited); outside it, exactly as before.
+                if held > _rth().merge_chunk_budget_s(_MERGE_CHUNK_BUDGET_S) and size > 1:
                     size = max(1, size // 2)     # adapt: shorter holds next time
                 # Rest as long as the chunk held the lock (capped): a writer waiting in
                 # SQLite's busy handler gets it (see _MERGE_YIELD_MAX_S). Not in a store
                 # adoption's locked pass (`deadline`): its caller holds the write lock, so
                 # nobody could use the gap and the pass would only burn its budget.
                 if i < len(pairs):
-                    time.sleep(0 if deadline is not None else min(held, _MERGE_YIELD_MAX_S))
+                    time.sleep(0 if deadline is not None else _rth().merge_rest(held, _MERGE_YIELD_MAX_S))
             if record_fp:
                 # Only after every chunk committed: a merge that raised records nothing,
                 # so its pairs are merged again next time.

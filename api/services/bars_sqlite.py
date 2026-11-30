@@ -50,6 +50,8 @@ _RECOVERY_COOLDOWN_SECONDS = 60.0
 # by the leader. One process: a plain lock, exactly as before.
 from api.services import bars_api_roles as _roles  # noqa: E402 - stdlib-only module, no import cycle
 _WRITE_LOCK = _roles.LeaderOnlyLock("store write")
+#: Bytes a WAL file is truncated back to after a checkpoint resets it (PRAGMA journal_size_limit).
+_JOURNAL_SIZE_LIMIT = int(os.environ.get("BARS_JOURNAL_SIZE_LIMIT", str(64 << 20)))
 
 #: Held by whoever REPLACES bars.db wholesale (snapshot install, clustered adoption)
 #: across the rename + `bump_db_epoch`, and by any long-lived connection that is not
@@ -241,6 +243,9 @@ def _conn() -> sqlite3.Connection:
         # than private RSS. 256 MB cap keeps the mapped window bounded on the pod.
         c.execute("PRAGMA mmap_size=268435456")
         c.execute("PRAGMA temp_store=MEMORY")
+        # The WAL FILE shrinks back to 64 MB after a burst (2026-11-30: 118-157 MB high-water files on bars-api, every
+        # frame long since checkpointed). Size only: when and how often SQLite checkpoints is unchanged.
+        c.execute(f"PRAGMA journal_size_limit={_JOURNAL_SIZE_LIMIT}")
         if _multiprocess_tier():
             # ⛔ Several processes on one file (review of #2962, H1). A connection still on a REPLACED file shares
             # the -wal/-shm NAMES with the new one; closing it as "the last connection" of its (old) inode would

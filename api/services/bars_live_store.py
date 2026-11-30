@@ -1027,6 +1027,18 @@ def _universe() -> list[str]:
         return []
 
 
+def _put_budgeted(bars_sqlite, sym: str, tf: str, rows: list, t0: float) -> None:
+    """A repair's provider rows, written under the session's write budget (rth_write_budget, 2026-11-30): in the
+    regular session in ROW_CHUNK slices with a rest between, so a live push waits at most one slice; outside it, one
+    write. NEVER deferred: a repair runs because a member is looking (1m) or the ticker is uncovered until it lands,
+    and coverage flips only after every slice is in."""
+    from api.services import rth_write_budget as rth
+    for part in rth.chunks(rows):
+        with getattr(bars_sqlite, "provider_check", lambda _t: __import__("contextlib").nullcontext())(t0):
+            bars_sqlite.put_bars(sym, tf, part)
+        rth.rest()
+
+
 def _fetch(sym: str, mult: int, frm, to) -> list[dict]:
     """Provider aggregates, raising on failure (an error must never read as "no bars")."""
     from api.services import bars_fetch
@@ -1052,8 +1064,7 @@ def _backfill_one(sym: str, epoch: int, ffb_s: int) -> bool:
     mins = _fetch(sym, 1, b0 * 1000, (b0 + BUCKET_S) * 1000 - 1)
     closed = [b for b in bars if int(b["t"]) < b0]
     if closed:
-        with getattr(bars_sqlite, "provider_check", lambda _t: __import__("contextlib").nullcontext())(_t0):
-            bars_sqlite.put_bars(sym, "5", closed)
+        _put_budgeted(bars_sqlite, sym, "5", closed, _t0)
     provider = {int(m["t"]): (float(m["o"]), float(m["h"]), float(m["l"]), float(m["c"]),
                               int(m["v"] or 0))
                 for m in mins if b0 <= int(m["t"]) < b0 + BUCKET_S}
@@ -1206,8 +1217,7 @@ def _repair1_inner(sym: str, epoch) -> bool:
         bars = _fetch(sym, 1, min(frm, now_min - MINUTE_S) * 1000, end_ms)
     closed = [b for b in bars if int(b["t"]) < now_min]
     if closed:
-        with getattr(bars_sqlite, "provider_check", lambda _t: __import__("contextlib").nullcontext())(t0):
-            bars_sqlite.put_bars(sym, "1", closed)
+        _put_budgeted(bars_sqlite, sym, "1", closed, t0)
     # The stream's minutes over the provider's: the stream wins for the same minute.
     with _m1_write_lock:
         with _lock:

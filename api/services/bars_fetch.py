@@ -318,6 +318,7 @@ def _acquire_heal_slot(interactive: bool):
 # most once per _DEEPFILL_TTL — it fires rarely (only the FIRST view of a depth
 # in a 6h window), unlike the per-poll bg-delta. daemon threads, never the
 # request threadpool. Kill-switch: BARS_DEEPFILL_ENABLED=0.
+from api.services import rth_write_budget as _rth  # noqa: E402 - stdlib-only module
 _DEEPFILL_ENABLED = _os.environ.get("BARS_DEEPFILL_ENABLED", "1") == "1"
 _DEEPFILL_TTL = int(_os.environ.get("BARS_DEEPFILL_TTL_SECONDS", str(6 * 3600)))
 #: A bars-api FOLLOWER's local deep-fill throttle: a burst guard only; the leader's marker is the real throttle.
@@ -387,8 +388,17 @@ def _deepfill_once(ticker: str, tf: str, bars: int) -> int:
     stored_ts = {int(r[0]) for r in _sqlite.get_bars_since(ticker_up, tf, oldest - 1)}
     missing = [b for b in fetched if int(b["t"]) not in stored_ts]
     if missing:
-        with _provider_write(_t0):
-            _sqlite.put_bars(ticker_up, tf, missing, date_tf=False)
+        # ⭐ THE SESSION'S WRITE BUDGET (2026-11-30: one ARES deepfill wrote 23,942 bars in one transaction at 10:10 ET
+        # while members' reads waited behind the store write lock). In session a big fill waits for the close
+        # (persisted, `rth_write_budget.defer`); a smaller one is written in short add-only slices with a rest between,
+        # so a live push or a member's derive waits at most one slice. Outside the session: one write, as before.
+        if _rth.should_defer(len(missing)):
+            _rth.defer("deepfill", ticker_up, tf, int(bars))
+            return 0
+        for _part in _rth.chunks(missing):
+            with _provider_write(_t0):
+                _sqlite.put_bars(ticker_up, tf, _part, date_tf=False)
+            _rth.rest()
         _record_full_cover(ticker_up, tf, fetched, _t0)
         cache.delete_prefix(f"bars_{ticker_up}_{tf}_")  # bust stale gappy payloads
     else:
@@ -398,6 +408,9 @@ def _deepfill_once(ticker: str, tf: str, bars: int) -> int:
         _note_fetch_span(ticker_up, tf, fetched, _t0)
         cache.delete_prefix(f"bars_{ticker_up}_{tf}_")
     return len(missing)
+
+
+_rth.register("deepfill", lambda _t, _tf, _b: _deepfill_once(_t, _tf, _b))   # a deferred fill, after the session
 
 
 def _maybe_kick_deepfill(ticker: str, tf: str, bars: int) -> None:

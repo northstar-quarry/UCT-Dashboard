@@ -854,6 +854,11 @@ def start_leader_services() -> None:
         _log.warning("[bars-api] leader port %d not bound (followers cannot hand off): %s", LEADER_PORT, e)
     from api.services import bars_cpu_pin
     bars_cpu_pin.background_thread(_publisher_loop, "bars-api-view-publish").start()   # off the serving CPU
+    try:    # the session's deferred background writes (rth_write_budget): drain what an earlier leader queued
+        from api.services import rth_write_budget
+        rth_write_budget.start()
+    except Exception as e:  # noqa: BLE001 - never stops a leader from starting
+        _log.warning("[bars-api] deferred-write drain not started: %s", e)
     _log.info("[bars-api] LEADER pid=%d (of %d processes): background work + hand-off port 127.0.0.1:%d",
               os.getpid(), workers(), LEADER_PORT)
 
