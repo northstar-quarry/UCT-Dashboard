@@ -78,9 +78,9 @@ def test_every_twin_is_tested_and_names_only_closed_table_names():
 
 
 def test_CONTROL_a_twin_one_bar_off_is_caught():
-    """The 2026-11-15 mistake, as a twin: ADR over 20 bars instead of the Screener's 21."""
+    """The 2026-11-15 mistake, as a twin: ADR one bar off the Screener's (21 bars where the classic ADR is 20)."""
     bars = _bars(seed=11, gappy=True)
-    wrong = chart_twins._adr(20)
+    wrong = chart_twins._adr(21)
     screener = technicals.compute_technicals(bars)["adr_pct"]
     twin = _last(ast_interpret.interpret(wrong, bars, {}))
     assert round(twin, 2) != pytest.approx(screener, abs=0.011)

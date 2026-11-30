@@ -101,8 +101,8 @@
       "id": "adr_percent",
       "phrases": ["adr %", "adr%", "adr pct", "adr percent", "adr", "average daily range %", "average daily range percent", "average daily range"],
       "source": {"kind": "chart_twin", "column": "adr_pct"},
-      "definition": "the average of (high - low) / close over the last 21 bars, as a percent (21 sessions on a daily chart, the Screener's ADR %)",
-      "override": {"title": "ADR %", "what": "length", "range": [2, 260], "words": "ADR % over the last {n} bars", "said": "the average of (high - low) / close over the last {n} bars, as a percent"}
+      "definition": "the average of (high / low - 1) over the last 20 bars, as a percent (20 sessions on a daily chart, the classic ADR %, the Screener's)",
+      "override": {"title": "ADR %", "what": "length", "range": [2, 260], "words": "ADR % over the last {n} bars", "said": "the average of (high / low - 1) over the last {n} bars, as a percent"}
     },
     {
       "id": "vcp",

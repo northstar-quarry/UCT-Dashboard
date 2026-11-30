@@ -817,6 +817,14 @@ def _build_app() -> FastAPI:
     ):
         if _pair_is_webs(ticker):
             return _pair_handed_to_web(ticker)
+        # ⛔ (2026-11-30) the canonical tf BEFORE the hand-off, the serve and the tail split: "5m" is served as "5", and a
+        # tf naming no timeframe (or two: "1m") answers 400 here, never a cold fetch (api/services/bars_tf.py).
+        from api.services.bars_tf import canonical_tf
+        _ctf = canonical_tf(tf)
+        if _ctf is None:
+            from api.routers.bars import _unsupported_tf
+            return _unsupported_tf(tf)
+        tf = _ctf
         # ⛔ No `Request` parameter: this route takes no identity input (tests/test_bars_tail_edge_cache.py); a
         # hand-off rebuilds the query from the route's own parameters.
         resp = _served_here_or_by_leader(

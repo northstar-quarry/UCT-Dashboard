@@ -507,7 +507,28 @@ def covered_cache_ttl(tf: str, default: int) -> int:
 
 # ── stream ingest (5m) ────────────────────────────────────────────────────────
 
+#: OBSERVATION ONLY (2026-11-30 open stall: the leader completed no push for ~60 s and nothing said why). A push whose
+#: apply took longer than this logs `[bars-live] slow push: Nms (write-lock wait Nms) rows=N m1=N minutes=N seq=N`.
+INGEST_SLOW_S = float(os.environ.get("BARS_LIVE_INGEST_SLOW_S", "1.0"))
+
+
 def ingest(payload: dict) -> dict:
+    """`_ingest` timed: a push slower than INGEST_SLOW_S logs its duration and the store write-lock wait inside it."""
+    from api.services import bars_sqlite
+    lock = bars_sqlite._WRITE_LOCK
+    w0 = lock.thread_wait_s()
+    t0 = time.perf_counter()
+    try:
+        return _ingest(payload)
+    finally:
+        dur = time.perf_counter() - t0
+        if dur > INGEST_SLOW_S:
+            _log.warning("[bars-live] slow push: %dms (write-lock wait %dms) rows=%d m1=%d minutes=%d seq=%s",
+                         dur * 1000.0, (lock.thread_wait_s() - w0) * 1000.0, len(payload.get("rows") or ()),
+                         len(payload.get("m1") or ()), len(payload.get("minutes") or ()), payload.get("seq"))
+
+
+def _ingest(payload: dict) -> dict:
     """Apply one push from the web pod. Payload:
     `{"epoch_ms", "seq", "first_full_bucket_ms", "watermark_ms", "rows": [[sym, ts, o, h, l, c, v], ...],
       "minutes": [[sym, minute_s, o, h, l, c, v], ...], "m1": [...] (1m flag only)}`
