@@ -8877,7 +8877,7 @@
    },
    {
     "id": "L20",
-    "why": "Not published. Every quarter it needs can now be read point in time (EPS and revenue up to eight quarters back, held against real SEC filings, 2026-11-30), but a starter is published only once the server's own evaluator agrees with an independent calculation on real bars, and the server lanes do not read company filings yet, so the table is not published unverified. A formula can read the same quarters today (EV-FED-QB1..QB8, EV-FRV-QB1..QB8)."
+    "why": "Not published. Every quarter it needs is read point in time (EPS and revenue up to eight quarters back, held against real SEC filings), and since 2026-11-30 the server's alert lane reads them too, placed as the chart places them and held equal to the chart on those filings. But the starter library's own checks compute every published starter on real price bars with no company-filings document handed in (the server's real-bars check against the independent calculation, and the chart lane's), so this table cannot yet pass the check every other starter passes, and it is not published unverified. A formula can read the same quarters today (EV-FED-QB1..QB8, EV-FRV-QB1..QB8), and an alert on one computes the value the chart shows."
    }
   ]
  }
