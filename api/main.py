@@ -1098,7 +1098,9 @@ def _start_priority_audit_background(delay_seconds: int = 30) -> None:
     def _delayed():
         import time
         time.sleep(delay_seconds)
-        _run_priority_audit_now()
+        from api.services import boot_pace
+        with boot_pace.pace("priority-audit"):        # one boot warmer at a time (2026-11-30)
+            _run_priority_audit_now()
     threading.Thread(target=_delayed, daemon=True, name="startup-priority-audit").start()
 
 
@@ -1377,7 +1379,7 @@ def _start_hot_tier_warm_background(delay_seconds: int = 45) -> None:
         time.sleep(delay_seconds)
         # readiness gate: charts are cold until this finishes (see readiness.py)
         with readiness.gate("hot_tier"):
-            _warm_hot_tier_now()
+            _warm_hot_tier_now()   # NOT paced: the charts' readiness gate goes first (review of #3478)
     threading.Thread(target=_delayed, daemon=True, name="hot-tier-warmer").start()
 
 
@@ -1483,7 +1485,9 @@ def _start_dashboard_warm_background(delay_seconds: int = 20) -> None:
 
         def _warm(label, fn):
             try:
-                fn()
+                from api.services import boot_pace
+                with boot_pace.pace(f"dashboard-warm {label}"):   # one at a time in the boot window (2026-11-30)
+                    fn()
                 log.info("[dashboard-warm] %s ok", label)
             except Exception:
                 log.exception("[dashboard-warm] %s failed", label)
@@ -1865,6 +1869,7 @@ def _start_rs_rankings_warm_background(delay_seconds: int = 120) -> None:
             ok = False
             try:
                 from api.services import rs_ranking
+                # NOT paced: a multi-minute compute would hold the boot slot past the window (review of #3478)
                 rankings = rs_ranking.compute_rs_scores(force=not first)
                 logging.getLogger(__name__).info(
                     "[rs-rankings] warmed: %d entries", len(rankings)
@@ -1910,7 +1915,9 @@ def _start_industry_map_background(delay_seconds: int = 75) -> None:
         time.sleep(delay_seconds)
         try:
             from api.services import industry_map
-            industry_map.prewarm()
+            from api.services import boot_pace
+            with boot_pace.pace("industry-map"):      # one boot warmer at a time (2026-11-30)
+                industry_map.prewarm()
         except Exception:
             logging.getLogger(__name__).exception("[startup] industry-map prewarm failed")
     threading.Thread(target=_delayed, daemon=True, name="industry-map-warmer").start()
@@ -1932,7 +1939,9 @@ def _start_darkpool_prewarm_background(delay_seconds: int = 60) -> None:
         time.sleep(delay_seconds)
         try:
             from api.darkpool_aggregator import prewarm_if_cold
-            prewarm_if_cold()
+            from api.services import boot_pace
+            with boot_pace.pace("darkpool"):          # one boot warmer at a time (2026-11-30)
+                prewarm_if_cold()
         except Exception:
             logging.getLogger(__name__).exception("[startup] darkpool prewarm failed")
     threading.Thread(target=_delayed, daemon=True, name="darkpool-prewarm-warmer").start()
@@ -1991,7 +2000,9 @@ def _start_scanner_warm_background(delay_seconds: int = 30) -> None:
             building = 0
             for name, fn in scans:
                 try:
-                    out = fn()
+                    from api.services import boot_pace
+                    with boot_pace.pace(f"scanner {name}"):   # one boot warmer at a time (2026-11-30)
+                        out = fn()
                     if isinstance(out, dict) and out.get("status") == "computing":
                         building += 1
                 except Exception:
@@ -5206,6 +5217,8 @@ async def lifespan(app: FastAPI):
     try:
         from api.services import bg_lane
         bg_lane.activate(_BOOT_T0)
+        from api.services import boot_pace as _boot_pace
+        _boot_pace.activate(_BOOT_T0)   # boot warmers one at a time in the first minutes (2026-11-30)
         print(f"[startup] background lane: {'ON' if bg_lane.enabled() else 'OFF'} "
               f"(settle {bg_lane.settle_s():.0f}s, duty {bg_lane.duty():.2f})")
     except Exception as e:
@@ -11556,6 +11569,12 @@ async def lifespan(app: FastAPI):
 
             def _oi_market_warm_job():
                 from api.services.options_analytics import oi_market as _oim_w
+                from api.services import jobs_split as _js_w
+                # The jobs move-out, stage 2: the jobs process builds the lists when WEB_JOBS_MOVED names
+                # them; the leader builds them again only after a hand-back (asked at run time, not at boot).
+                if not _js_w.leader_runs(_oim_w.JOB_NAME):
+                    print("[scheduler] OIC market list warm: in the jobs process")
+                    return
                 print(f"[scheduler] OIC market list warm: {_oim_w.warm()}")
 
             def _insider_market_warm_job():
@@ -11682,6 +11701,16 @@ async def lifespan(app: FastAPI):
                   "registered job(s) will not run")
         else:
             _scheduler.start()
+        # The jobs move-out, stage 2 (api/services/jobs_split.py): the leader watches for a jobs process that is
+        # gone and takes its tasks back. Nothing when WEB_JOBS_MOVED names no task.
+        try:
+            from api.services import jobs_split as _js
+            from api.services.options_analytics import oi_market as _js_oim
+            _js.on_handback(_js_oim.JOB_NAME, _js_oim.start_on_leader)
+            if _js.start_handback_watch():
+                print(f"[startup] jobs process tasks {_js.moved()}: the leader watches for a hand-back")
+        except Exception as e:  # noqa: BLE001
+            print(f"[startup] jobs hand-back watch failed (non-fatal): {e}")
         _boot_mark("S10266")
         print("[startup] COT scheduler running -- Fridays at 3:50 PM ET (retries 4:15, 4:45); daily catchup at 6 PM ET")
         _boot_mark("S10267")

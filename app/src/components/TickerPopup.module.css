@@ -32,9 +32,8 @@
 .overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.75);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  /* ⚡ (2026-11-30) a solid scrim, no backdrop-filter: a blur over the live board re-filters the whole viewport on every chart tick (the smoothness sweep: every frame ~65 ms while this was open). Alpha raised a step to keep the dim. */
+  background: rgba(0, 0, 0, 0.8);
   /* Above the floating video host (GlobalVideoLayer.module.css `.host`,
      z-index: 8500) — opened from a Desk recording, the chart must render
      over the player, not under it. Video keeps playing underneath;

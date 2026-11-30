@@ -130,6 +130,40 @@ def built_ins() -> List[Dict[str, Any]]:
     return [e for e in held_names() if built_in(e) is not None]
 
 
+#: ⭐⭐ (2026-11-30, hidden set H34) WHICH BUILT-INS ARE UCT'S OWN. A read-back said "Dollar Volume is one of UCT's own
+#: indicators": every built-in was called UCT's own, and Dollar Volume (like ATR Bands or Session VWAP) is a standard
+#: indicator built into the charts, not UCT's. The registry decides, never this file: `builtInNames.json` is generated
+#: from the running native registry (`builtInNames.test.js`, byte for byte), and its `uctOwn` is the registry's own
+#: fact (computed by UCT's server from UCT's own data: the RS family).
+BUILT_IN_NAMES_PATH = (Path(__file__).resolve().parents[2] / "app" / "src" / "components" / "chart" / "builder"
+                       / "authoring" / "builtInNames.json")
+OWN_WORDS = "one of UCT's own indicators"
+STANDARD_WORDS = "an indicator built into UCT's charts"
+
+
+@lru_cache(maxsize=1)
+def registry_rows() -> Dict[str, Dict[str, Any]]:
+    """``{registry id: row}`` of the native registry's built-ins. ⛔ Unreadable: {} (nothing is then called UCT's own:
+    the claim fails closed, never open)."""
+    try:
+        doc = json.loads(BUILT_IN_NAMES_PATH.read_text(encoding="utf-8"))
+        return {r["id"]: r for r in doc.get("names") or [] if isinstance(r, dict) and isinstance(r.get("id"), str)}
+    except Exception:                              # noqa: BLE001
+        return {}
+
+
+def uct_own(indicator: Any) -> bool:
+    """Is this registry id one of UCT's OWN indicators (the registry's `uctOwn`)? False for a standard built-in and
+    for anything the registry does not hold."""
+    row = registry_rows().get(indicator) if isinstance(indicator, str) else None
+    return bool(row and row.get("uctOwn") is True)
+
+
+def kind_words(b: Any) -> str:
+    """How a built-in is named in a sentence: UCT's own only when the registry says so."""
+    return OWN_WORDS if isinstance(b, Mapping) and uct_own(b.get("indicator")) else STANDARD_WORDS
+
+
 OPEN_DEFECTS_PATH = Path(__file__).resolve().parents[1] / "data" / "builtin_open_defects.json"
 OPEN_DEFECTS_CONTRACT = "uct.builtin-open-defects/1"
 #: Said beside a built-in a member could also have their own version of (coordinator's ruling 2026-11-19).
@@ -172,16 +206,17 @@ def built_in_answer(e: Mapping[str, Any]) -> str:
     b = built_in(e) or {}
     defect = open_defect(b.get("indicator"))
     differs = f" UCT's built-in differs from the published indicator today: {defect}; a fix is pending." if defect else ""
+    kind = kind_words(b)                           # ⭐ H34: UCT's own only when the registry says so
     if own_version(e):
         named = e["name"] if e["name"] == b["name"] else f"{e['name']} ({b['name']})"
-        return f"{named} is one of UCT's own indicators: {b['what']}.{differs} {OWN_VERSION_LINE}"
+        return f"{named} is {kind}: {b['what']}.{differs} {OWN_VERSION_LINE}"
     s = built_in_setting(e)
     if s is not None:
-        return (f"{b['name']}, one of UCT's own indicators, draws {e['name']} itself when its {s['label']} setting "
+        return (f"{b['name']}, {kind}, draws {e['name']} itself when its {s['label']} setting "
                 f"is on: {b['what']}.{differs} It is not a formula to build here.")
-    named = e["name"] if e["name"] == b["name"] else f"{e['name']} is one of UCT's own indicators, {b['name']}"
+    named = e["name"] if e["name"] == b["name"] else f"{e['name']} is {kind}, {b['name']}"
     if e["name"] == b["name"]:
-        return f"{named} is one of UCT's own indicators: {b['what']}.{differs} It is not a formula to build here."
+        return f"{named} is {kind}: {b['what']}.{differs} It is not a formula to build here."
     return f"{named}: {b['what']}.{differs} It is not a formula to build here."
 
 
@@ -265,7 +300,10 @@ def their_number(message: Any, e: Mapping[str, Any], can_add: bool) -> Optional[
         return f"{first} {way_forward(e)}"
     defect = open_defect(b.get("indicator"))
     differs = f" UCT's built-in differs from the published indicator today: {defect}; a fix is pending." if defect else ""
-    said = f"{first} UCT has its own, {b['name']}: {b['what']}.{differs} It is not {publisher}'s number"
+    # ⭐ H34: "UCT has its own" only of an indicator the registry calls UCT's own
+    has = (f"UCT has its own, {b['name']}" if uct_own(b.get("indicator"))
+           else f"UCT's charts have a built-in {b['name']}")
+    said = f"{first} {has}: {b['what']}.{differs} It is not {publisher}'s number"
     return said + (", and it is not a formula to build here." if can_add else f". Look for {b['name']} in the Indicators list.")
 
 
@@ -286,9 +324,9 @@ def way_forward(e: Mapping[str, Any]) -> str:
         # it): where to look, and nothing promised about what that list shows
         s = built_in_setting(e)
         if s is not None:
-            return (f"{e['name']} is a setting of one of UCT's own indicators ({b['name']}), not a formula this window "
+            return (f"{e['name']} is a setting of {kind_words(b)} ({b['name']}), not a formula this window "
                     f"builds. Look for {b['name']} in the Indicators list and turn on its {s['label']} setting.")
-        return (f"{e['name']} is one of UCT's own indicators ({b['name']}), not a formula this window builds. "
+        return (f"{e['name']} is {kind_words(b)} ({b['name']}), not a formula this window builds. "
                 f"Look for {b['name']} in the Indicators list.")
     because = needs_script(e)
     if because:

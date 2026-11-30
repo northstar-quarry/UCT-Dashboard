@@ -22,7 +22,7 @@ import math
 from datetime import date
 from typing import Optional
 
-from api.services.uct_agent.study.ops import OpRefused, OpSpec, Result, Table, register_op
+from api.services.uct_agent.study.ops import OpRefused, OpSpec, Result, Table, one_source, register_op
 
 MAX_SYMBOLS = 4
 MAX_FIELDS = 8
@@ -123,15 +123,14 @@ def _read_periods(inputs: dict, a: dict, ctx: dict) -> Result:
     for sym, rec in recs.items():
         served[sym] = rec["served"]
     # LINEAGE: the period columns (period end, fiscal period, filed, restated) come from the same served records as the
-    # figures, so they carry the same source (a single served source, else the dataset's own)
-    per_src = next(iter(set(served.values()))) if len(set(served.values())) == 1 else tuple(spec.source)
+    # figures, so they carry the same source: the one served source, or UNKNOWN_LINEAGE when the symbols' served sources
+    # disagree (a mix is never stated as any one of them, nor as the declared source; table `sources` hold every one)
+    per_src = one_source(served.values())
     for c in cols[1:]:
         c["source"] = per_src
     for f in fields:
         fd = by_key[f]
-        srcs = {served[s] for s in recs}
-        cols.append({"key": f, "type": fd.type, "unit": fd.unit,
-                     "source": next(iter(srcs)) if len(srcs) == 1 else tuple(fd.source or spec.source)})
+        cols.append({"key": f, "type": fd.type, "unit": fd.unit, "source": per_src})
     rows, notes, cut = [], [], []
     missing: dict = {}
     for sym in recs:

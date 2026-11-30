@@ -26,11 +26,14 @@ dependency. This module adds no switch.
 from __future__ import annotations
 
 import heapq
+import json
+import os
 import sqlite3
 import threading
 import time
 from typing import Optional
 
+from api.services import jobs_split
 from api.services.options_analytics import oi_change as oic
 
 MAX_ROWS = 50
@@ -62,6 +65,70 @@ def _key(pair: dict) -> tuple:
     return (pair["session"], pair["prior_session"])
 
 
+# ── the built lists outlive a restart (2026-11-30: web restarted three times in one session, and each restart
+#    rescanned every contract of both files in pure Python on the leader, holding the GIL member requests wait on) ──
+#: Keep this many pairs' files (the newest by name; a pair's lists never change once built).
+PERSIST_KEEP = 2
+
+
+def _persist_dir() -> Optional[str]:
+    """Where built lists are kept: OI_MARKET_PERSIST_DIR, else <DATA_DIR>/oi_market. None (off) under pytest unless a
+    test names a directory, so no suite writes the shared volume."""
+    explicit = os.environ.get("OI_MARKET_PERSIST_DIR")
+    if explicit:
+        return explicit
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return None
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), "oi_market")
+
+
+def _persist_path(key: tuple) -> Optional[str]:
+    d = _persist_dir()
+    if d is None:
+        return None
+    safe = "_".join("".join(ch for ch in str(k) if ch.isalnum() or ch == "-") for k in key)
+    return os.path.join(d, f"{safe}.json")
+
+
+def _save(out: dict) -> None:
+    """The built lists, written atomically (temp file + os.replace); older pairs pruned. Never raises."""
+    try:
+        path = _persist_path((out["session"], out["prior_session"]))
+        if path is None:
+            return
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.tmp-{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(out, f)
+        os.replace(tmp, path)
+        kept = sorted(n for n in os.listdir(os.path.dirname(path)) if n.endswith(".json"))
+        for name in kept[:-PERSIST_KEEP]:
+            try:
+                os.remove(os.path.join(os.path.dirname(path), name))
+            except OSError:
+                pass
+    except Exception:  # noqa: BLE001 - a lost copy only costs the next restart a rescan
+        pass
+
+
+def _load(key: tuple) -> Optional[dict]:
+    """The lists built for this pair by an earlier process, or None. Never raises."""
+    try:
+        path = _persist_path(key)
+        if path is None or not os.path.exists(path):
+            return None
+        with open(path, encoding="utf-8") as f:
+            out = json.load(f)
+        return out if (out.get("session"), out.get("prior_session")) == tuple(key) else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+#: The scan yields the GIL every this many contracts, for this long (member requests share the process).
+YIELD_EVERY = 5000
+YIELD_S = 0.005
+
+
 def build(pair: dict) -> dict:
     """BLOCKING: one scan of both files. Pure over the pair's two paths; runs on the background thread
     (and directly in tests)."""
@@ -80,6 +147,10 @@ def build(pair: dict) -> dict:
         compared = 0
         for contract, und, exp, cp, strike_m, oi, prior_oi, vol in rows:
             compared += 1
+            if compared % YIELD_EVERY == 0:
+                # ⭐ (2026-11-30) a pure-Python pass over every contract held web's GIL in every sample taken on the
+                # leader (it rebuilds after each restart), so member requests waited behind it: give the GIL away.
+                time.sleep(YIELD_S)
             s = stocks.get(und)
             if s is None:
                 s = stocks[und] = {"contracts": 0, "oi": 0, "prior_oi": 0,
@@ -157,6 +228,7 @@ def _build_bg(pair: dict) -> None:
     key = _key(pair)
     try:
         out = build(pair)
+        _save(out)
         with _lock:
             _held, _failed = out, None
     except Exception as e:  # noqa: BLE001 -- held by name for ERROR_HOLD_S, then tried again
@@ -165,6 +237,33 @@ def _build_bg(pair: dict) -> None:
     finally:
         with _lock:
             _inflight = None
+
+
+#: The jobs move-out, stage 2 (api/services/jobs_split.py): this task's name in WEB_JOBS_MOVED.
+JOB_NAME = "options_oi_market"
+#: In the jobs process: the first look after its start, then one every JOBS_LOOP_S (a new pair appears once a session;
+#: a look with the lists held is one listing check, `held`).
+JOBS_FIRST_S = 120.0
+JOBS_LOOP_S = 300.0
+
+
+def start_in_jobs() -> None:
+    """The jobs process's starter: `warm()` on its own thread, now and every JOBS_LOOP_S (it builds and persists)."""
+    def _loop():
+        time.sleep(JOBS_FIRST_S)
+        while True:
+            try:
+                print(f"[web-jobs] OIC market lists: {warm()}", flush=True)
+            except Exception as e:  # noqa: BLE001 - the next look tries again
+                print(f"[web-jobs] OIC market lists failed: {type(e).__name__}: {e}", flush=True)
+            time.sleep(JOBS_LOOP_S)
+
+    threading.Thread(target=_loop, name="web-jobs-oi-market", daemon=True).start()
+
+
+def start_on_leader() -> None:
+    """The leader's start after a hand-back: the boot warm it skipped, on its own thread (it may wait on the pair)."""
+    threading.Thread(target=warm, name="oi-market-handback-warm", daemon=True).start()
 
 
 def warm(*, store=None, wait_s: Optional[float] = None) -> str:
@@ -201,7 +300,7 @@ def normalize(view: Optional[str], side: Optional[str]) -> tuple:
 def market_change(view: Optional[str] = None, side: Optional[str] = None, *, store=None) -> dict:
     """REQUEST PATH: the held lists at once, never a scan. `status`: ok | computing | unavailable |
     no_sessions | one_session (the last two from the per-stock pair, said the same way)."""
-    global _inflight, builds_started
+    global _held, _inflight, builds_started
     v, sd = normalize(view, side)
     base = {"view": v, "side": sd, "source": oic.SOURCE, "coverage": "Every underlying in the options log's "
             "screen files: " + oic.COVERAGE, "max_rows": MAX_ROWS}
@@ -210,11 +309,19 @@ def market_change(view: Optional[str] = None, side: Optional[str] = None, *, sto
         return {**base, **{k: val for k, val in pair.items() if k in ("status", "session", "error")}}
     key = _key(pair)
     now = time.monotonic()
+    if _held is None or (_held["session"], _held["prior_session"]) != key:
+        loaded = _load(key)                      # an earlier process built these lists: no rescan
+        if loaded is not None:
+            with _lock:
+                if _held is None or (_held["session"], _held["prior_session"]) != key:
+                    _held = loaded
     with _lock:
         held = _held if _held is not None and (_held["session"], _held["prior_session"]) == key else None
         failed = _failed if (_failed and _failed[0] == key and now - _failed[1] < ERROR_HOLD_S) else None
         stale = _held if held is None else None
-        if held is None and _inflight is None and failed is None:
+        # The jobs move-out, stage 2: while the jobs process builds the lists (WEB_JOBS_MOVED), this process only
+        # loads what it persisted (`_load` above) and never starts a scan; it says `computing` until the file is there.
+        if held is None and _inflight is None and failed is None and jobs_split.produces_here(JOB_NAME):
             _inflight = key
             builds_started += 1
             threading.Thread(target=_build_bg, args=(pair,), daemon=True, name="options-oi-market").start()

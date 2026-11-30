@@ -141,10 +141,11 @@ def minute_extremes(pages) -> dict[int, tuple[float, float]]:
         for t in page:
             try:
                 p = float(t["price"])
-                m = int(t.get("sip_timestamp") or t.get("participant_timestamp")) // 1_000_000_000 // 60 * 60
+                ts_ns = int(t.get("sip_timestamp") or t.get("participant_timestamp"))
+                m = ts_ns // 1_000_000_000 // 60 * 60
             except (TypeError, ValueError, KeyError):
                 continue
-            hl_ok, _last_ok, _vol_ok = classify3(t.get("conditions"))
+            hl_ok, _last_ok, _vol_ok = classify3(t.get("conditions"), ts_ms=ts_ns // 1_000_000)
             if not hl_ok:
                 continue
             hi_lo = mins.get(m)
