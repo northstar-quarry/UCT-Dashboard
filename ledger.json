@@ -26568,6 +26568,41 @@
     "STC",
     "ACTG"
    ]
+  },
+  {
+   "id": "cloud/46510973886-1/ACT-smooth-m1",
+   "at": "2026-11-30T20:59:37+00:00",
+   "source": "cloud",
+   "tickers": [
+    "YUM",
+    "NEM",
+    "TTMI",
+    "AMSC",
+    "CHRW",
+    "ADBE",
+    "IE",
+    "FBK",
+    "ASB",
+    "UDR",
+    "GENB",
+    "SOC",
+    "AVIR"
+   ],
+   "reused": [
+    "YUM",
+    "NEM",
+    "TTMI",
+    "AMSC",
+    "CHRW",
+    "ADBE",
+    "IE",
+    "FBK",
+    "ASB",
+    "UDR",
+    "GENB",
+    "SOC",
+    "AVIR"
+   ]
   }
  ]
 }
