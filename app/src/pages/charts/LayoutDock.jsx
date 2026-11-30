@@ -41,7 +41,7 @@ import {
   movePin, removePin, addPin, shiftPin,
 } from './layoutDockPins'
 import styles from './LayoutDock.module.css'
-import { DOCK_WIDTH_STORE_NAME, dockLaneWidth, readDockWidth } from './layoutDockWidth'
+import { dockLaneWidth, readDockWidth, writeDockWidth } from './layoutDockWidth'
 
 const NEW_BTN_GAP = 10
 
@@ -55,6 +55,8 @@ export default function LayoutDock({
   agentRef = null,
   // `controlRef`: { openLibrary } — the Layouts menu's "Layout library…" row opens the library through it.
   controlRef = null,
+  // (review of #3433) the signed-in member: the dock's remembered width is theirs (layoutDockWidth.js)
+  memberId = null,
 }) {
   const { prefs, setPref, loading: prefsLoading } = usePreferences()
   const stored = useMemo(() => readDockPref(prefs?.[DOCK_PREF]), [prefs])
@@ -97,8 +99,8 @@ export default function LayoutDock({
   // Every tab + the ＋ at natural width: the lane's flex-basis, so the lane is exactly
   // as wide as its tabs when the row has room and shrinks (and re-measures) when not.
   const [natural, setNatural] = useState(0)
-  // (2026-11-30, zero shifts) the remembered lane (DOCK_WIDTH_STORE_NAME above), read once
-  const [remembered] = useState(readDockWidth)
+  // (2026-11-30, zero shifts) the remembered lane (layoutDockWidth.js), this member's
+  const remembered = useMemo(() => readDockWidth(memberId), [memberId])
   const [fontsReady, setFontsReady] = useState(() => typeof document === 'undefined' || !document.fonts || document.fonts.status === 'loaded')
   useEffect(() => {
     if (fontsReady || typeof document === 'undefined' || !document.fonts?.ready) return undefined
@@ -111,10 +113,10 @@ export default function LayoutDock({
   const laneW = dockLaneWidth({ natural, remembered, pending, fontsReady, sig: dockSig })
   // remembered once the list is in and the page's font has loaded: the width the next document starts from
   useEffect(() => {
-    if (pending || !fontsReady || !(natural > 0)) return
+    if (pending || !fontsReady || !(natural > 0) || memberId == null) return
     if (remembered && remembered.sig === dockSig && remembered.natural === natural) return
-    try { localStorage.setItem(DOCK_WIDTH_STORE_NAME, JSON.stringify({ sig: dockSig, natural })) } catch { /* full or blocked */ }
-  }, [pending, fontsReady, natural, dockSig, remembered])
+    writeDockWidth(memberId, { sig: dockSig, natural })
+  }, [pending, fontsReady, natural, dockSig, remembered, memberId])
 
   const measure = useCallback(() => {
     const strip = stripRef.current

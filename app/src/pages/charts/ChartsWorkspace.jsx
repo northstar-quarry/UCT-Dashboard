@@ -5115,6 +5115,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
             entries={dockEntries}
             activeId={dockActiveId}
             loading={templatesLoading}
+            memberId={user?.id ?? null}
             merged={merged}
             isAdmin={isAdmin}
             dirty={saveState === 'dirty' || saveState === 'failed'}

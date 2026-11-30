@@ -5,6 +5,7 @@
 //   D2 the page's font still loading and the same tabs: the remembered width, not the fallback-font measurement
 //   D3 font loaded, list in: the measured width, and it is remembered for the next document
 //   D4 other tabs than remembered (font still loading): the measured width (a stale width never stands for other tabs)
+//   D5 (review of #3433) per MEMBER: another member's width on this device is never reserved; no member: measured
 import React from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
@@ -48,17 +49,18 @@ describe('the Layout Dock lane holds its remembered width', () => {
     localStorage.clear()
   })
   const lane = () => host.querySelector('[aria-label="New layout"]').parentElement
-  const draw = (props) => flushSync(() => root.render(<LayoutDock activeId={1} onOpen={() => {}} {...props} />))
+  const draw = (props) => flushSync(() => root.render(<LayoutDock activeId={1} memberId="u1" onOpen={() => {}} {...props} />))
+  const remember = (rec, member = 'u1') => localStorage.setItem(DOCK_WIDTH_STORE_NAME, JSON.stringify({ members: { [member]: rec } }))
 
   it('D1 the list loading: the remembered width, in the first commit', () => {
     setFonts('loaded')
-    localStorage.setItem(DOCK_WIDTH_STORE_NAME, JSON.stringify({ sig: SIG, natural: 500 }))
+    remember({ sig: SIG, natural: 500 })
     draw({ entries: [], loading: true })
     expect(lane().style.width).toBe('501px')
   })
   it('D2 the font still loading, the same tabs: the remembered width', () => {
     setFonts('loading')
-    localStorage.setItem(DOCK_WIDTH_STORE_NAME, JSON.stringify({ sig: SIG, natural: MEASURED + 4 }))
+    remember({ sig: SIG, natural: MEASURED + 4 })
     draw({ entries: ENTRIES })
     expect(lane().style.width).toBe(`${MEASURED + 4 + 1}px`)
   })
@@ -67,11 +69,22 @@ describe('the Layout Dock lane holds its remembered width', () => {
     draw({ entries: ENTRIES })
     expect(lane().style.width).toBe(`${MEASURED + 1}px`)
     await new Promise((r) => setTimeout(r, 0))
-    expect(JSON.parse(localStorage.getItem(DOCK_WIDTH_STORE_NAME))).toEqual({ sig: SIG, natural: MEASURED })
+    expect(JSON.parse(localStorage.getItem(DOCK_WIDTH_STORE_NAME))).toEqual({ members: { u1: { sig: SIG, natural: MEASURED } } })
   })
+  it('D5 another member on this device, or no member: measured (a shared device never reserves another member width)', () => {
+    setFonts('loaded')
+    remember({ sig: SIG, natural: 500 }, 'u2')
+    draw({ entries: [], loading: true })
+    expect(lane().style.width).not.toBe('501px')
+    flushSync(() => root.render(<LayoutDock activeId={1} memberId={null} entries={[]} loading onOpen={() => {}} />))
+    expect(lane().style.width).not.toBe('501px')
+    flushSync(() => root.render(<LayoutDock activeId={1} memberId="u2" entries={[]} loading onOpen={() => {}} />))
+    expect(lane().style.width, 'NON-VACUITY: the member whose width it is').toBe('501px')
+  })
+
   it('D4 other tabs than remembered: the measured width', () => {
     setFonts('loading')
-    localStorage.setItem(DOCK_WIDTH_STORE_NAME, JSON.stringify({ sig: '9:Other|1|0', natural: 900 }))
+    remember({ sig: '9:Other|1|0', natural: 900 })
     draw({ entries: ENTRIES })
     expect(lane().style.width).toBe(`${MEASURED + 1}px`)
   })
