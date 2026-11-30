@@ -212,8 +212,9 @@ def _vendor_blind(t) -> bool:
     if w is False:
         try:
             w = halfday_gap.gap_window(d)
-        except Exception:  # noqa: BLE001 - an unreadable calendar: treat it as blind (never a delete)
-            w = (int(t), int(t) + 1)
+        except Exception:  # noqa: BLE001 - an unreadable calendar: the WHOLE ET day is blind (never a delete; F2)
+            day0 = datetime(d.year, d.month, d.day, tzinfo=_ET)
+            w = (int(day0.timestamp()), int((day0 + timedelta(days=1)).timestamp()))
         _BLIND[d] = w
     return w is not None and w[0] <= int(t) < w[1]
 
@@ -293,6 +294,55 @@ def _assess(sym: str, tf: str, lo: int, hi: int, got: list) -> dict:
             "refuse": refuse}
 
 
+# ⭐ THE UNDO LOG (2026-11-29): every row the reconcile deletes or replaces is logged here first, its stored values
+# before, so any one can be restored (`restore_changes`). Bounded (oldest rows dropped past CHANGES_MAX), indexed.
+CHANGES_MAX = int(os.environ.get("RESEAL_CHANGES_MAX", "3000000"))
+_CHANGES_DDL = ("CREATE TABLE IF NOT EXISTS reseal_changes (id INTEGER PRIMARY KEY, sym TEXT NOT NULL, tf TEXT NOT NULL, "
+                "ts INTEGER NOT NULL, o REAL, h REAL, l REAL, c REAL, v INTEGER, reason TEXT NOT NULL, at REAL NOT NULL)")
+_CHANGES_IDX = "CREATE INDEX IF NOT EXISTS reseal_changes_key ON reseal_changes(sym, tf, ts)"
+
+
+def _log_changes(sym: str, tf: str, before: dict, keys, reason: str) -> int:
+    """Log the stored rows of `keys` (from `before`, {ts: (ts, o, h, l, c, v)}) BEFORE the reconcile changes them. A key
+    the store did not hold (a missing bucket the vendor fills) has nothing to restore and is not logged."""
+    from api.services import bars_sqlite
+    rows = [(sym.upper(), str(tf), int(k), *(before[int(k)][1:6]), reason, time.time())
+            for k in keys if int(k) in before]
+    if not rows:
+        return 0
+    with bars_sqlite._WRITE_LOCK:
+        c = bars_sqlite._conn()
+        c.execute(_CHANGES_DDL)
+        c.execute(_CHANGES_IDX)
+        c.executemany("INSERT INTO reseal_changes(sym, tf, ts, o, h, l, c, v, reason, at) "
+                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+        n = c.execute("SELECT COUNT(*) FROM reseal_changes").fetchone()[0]
+        if n > CHANGES_MAX:
+            c.execute("DELETE FROM reseal_changes WHERE id IN (SELECT id FROM reseal_changes ORDER BY id LIMIT ?)",
+                      (n - CHANGES_MAX,))
+        c.commit()
+    return len(rows)
+
+
+def restore_changes(sym: str, tf: str, since: float = 0.0) -> int:
+    """Put back, for (sym, tf), every row the reconcile changed at or after `since` (the EARLIEST logged value of each
+    key: the store's row before the first change). The operator's undo; it is a plain write."""
+    from api.services import bars_sqlite
+    c = bars_sqlite._conn()
+    try:
+        rows = c.execute("SELECT ts, o, h, l, c, v FROM reseal_changes WHERE sym=? AND tf=? AND at>=? ORDER BY id",
+                         (sym.upper(), str(tf), float(since))).fetchall()
+    except Exception:  # noqa: BLE001 - nothing logged
+        return 0
+    first = {}
+    for r in rows:
+        first.setdefault(int(r[0]), r)
+    bars = [{"t": int(r[0]), "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]} for r in first.values()]
+    if bars:
+        bars_sqlite.put_bars(sym, tf, bars, checked_at=time.time())
+    return len(bars)
+
+
 def _derive_plan(sym: str, lo: int, hi: int, base5: list, deleted5: list) -> dict:
     """THE ONE DERIVATION (review of #3338, C5): the 15m/30m/60m over [lo, hi) from the 5m `base5` (bars from the
     earliest derived bucket of `lo` on, as the reconciled store holds them), ONE TF AT A TIME (15 from 5, then 30 and 60
@@ -350,6 +400,11 @@ def _apply_derived(sym: str, lo: int, hi: int, deleted5: list, checked_at: float
         p = _derive_plan(sym, lo, hi, _stored_base5(sym, lo, hi), deleted5).get(tf)
         if p is None:
             continue
+        from api.services import bars_fetch
+        before = (_bls()._stored_rows(sym, tf, bars_fetch._derived_bucket_start(tf, lo), hi)
+                  if (p["write"] or p["delete"]) else {})
+        _log_changes(sym, tf, before, [int(b["t"]) for b in p["write"]], "derived-replace")
+        _log_changes(sym, tf, before, p["delete"], "derived-delete")
         if p["write"]:
             bars_sqlite.put_bars(sym, tf, p["write"], checked_at=checked_at)
             written += len(p["write"])
@@ -434,6 +489,10 @@ def _one(sym: str, tf: str, cur: float, end: float) -> dict:
         out["status"] = "vendor-gap"
         out["note"] = f"{a['refuse']}: nothing written"
         return out
+    if RECONCILE:
+        _log_changes(sym, tf, a["stored"], [int(b["t"]) for b in diff], "replace")
+        if not a["refuse"]:
+            _log_changes(sym, tf, a["stored"], a["delete"], "delete")
     if diff:
         bars_sqlite.put_bars(sym, tf, diff, checked_at=checked_at)
     out["replaced"] = len(diff)
@@ -720,4 +779,5 @@ def _reset_for_tests() -> None:
                    rows_replaced=0, derived_rows=0, derived_sealed=0, requests=0, last=None, lacking=[],
                    rows_deleted=0, derived_deleted=0, derived_extra_kept=0, vendor_gap=0)
     _recon_plan.update(plan=None, running=False, started_at=None, finished_at=None)
+    _BLIND.clear()
     _bucket.update(tokens=None, at=None)

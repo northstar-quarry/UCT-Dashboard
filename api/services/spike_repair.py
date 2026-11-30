@@ -42,10 +42,33 @@ _DDL = ("CREATE TABLE IF NOT EXISTS spike_repair_done ("
         "replaced INTEGER NOT NULL)")
 
 
-#: ⭐ THE REPAIRED KEYS (2026-11-29): every row this module replaced, so a later vendor reconcile
-#: (`reseal_backfill._assess`) exempts EXACTLY these and never writes the vendor's wick back over a repair.
+#: ⭐ THE REPAIRED KEYS (2026-11-29): every row this module replaced, with its ET day, so a later vendor reconcile
+#: (`reseal_backfill._assess`) exempts EXACTLY these and never writes the vendor's wick back over a repair. Recorded
+#: BEFORE the repair's write (review of #3338, F1): a crash between the two leaves a key recorded over the vendor's own
+#: row (harmless: the reconcile finds nothing to replace there), never a repaired row unrecorded.
 _KEYS_DDL = ("CREATE TABLE IF NOT EXISTS spike_repaired_keys (ticker TEXT NOT NULL, tf TEXT NOT NULL, ts INTEGER NOT NULL, "
-             "at REAL NOT NULL, PRIMARY KEY (ticker, tf, ts)) WITHOUT ROWID")
+             "ymd INTEGER NOT NULL, at REAL NOT NULL, PRIMARY KEY (ticker, tf, ts)) WITHOUT ROWID")
+#: the days repaired BEFORE the keys were recorded (F3): snapshotted from `spike_repair_done` once, when the keys table is
+#: first made; the reconcile's inside-the-range fallback applies on exactly these days.
+_LEGACY_DDL = "CREATE TABLE IF NOT EXISTS spike_repair_legacy_days (ymd INTEGER PRIMARY KEY) WITHOUT ROWID"
+
+
+def _et_ymd(t) -> int:
+    return int(datetime.fromtimestamp(int(t), _ET).strftime("%Y%m%d"))
+
+
+def _ensure_keys(c) -> None:
+    """The keys table, and (the first time it is made) the legacy-days snapshot. On the caller's connection, in its
+    transaction."""
+    made = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='spike_repaired_keys'").fetchone()
+    c.execute(_KEYS_DDL)
+    c.execute(_LEGACY_DDL)
+    if not made:
+        try:
+            c.execute("INSERT OR IGNORE INTO spike_repair_legacy_days(ymd) "
+                      "SELECT ymd FROM spike_repair_done WHERE replaced > 0")
+        except Exception:  # noqa: BLE001 - no done table yet: no legacy day
+            pass
 
 
 def record_keys(sym: str, tf: str, keys, at: float) -> None:
@@ -55,9 +78,9 @@ def record_keys(sym: str, tf: str, keys, at: float) -> None:
         return
     with bars_sqlite._WRITE_LOCK:
         c = bars_sqlite._conn()
-        c.execute(_KEYS_DDL)
-        c.executemany("INSERT OR REPLACE INTO spike_repaired_keys(ticker, tf, ts, at) VALUES (?, ?, ?, ?)",
-                      [(sym.upper(), str(tf), k, float(at)) for k in keys])
+        _ensure_keys(c)
+        c.executemany("INSERT OR REPLACE INTO spike_repaired_keys(ticker, tf, ts, ymd, at) VALUES (?, ?, ?, ?, ?)",
+                      [(sym.upper(), str(tf), k, _et_ymd(k), float(at)) for k in keys])
         c.commit()
 
 
@@ -73,21 +96,17 @@ def repaired_keys(sym: str, tf: str, lo: int, hi: int) -> set:
 
 
 def unrecorded_repair_days() -> set:
-    """ET days (yyyymmdd) the backfill marked done WITH replacements but that hold no recorded key: repaired before the
-    keys were recorded. The reconcile falls back to the inside-the-range rule on those days only. READ-ONLY."""
+    """ET days (yyyymmdd) repaired BEFORE the keys were recorded (F3): the snapshot taken when the keys table was made;
+    with no keys table yet, every day the backfill marked done with replacements. READ-ONLY."""
     from api.services import bars_sqlite
+    c = bars_sqlite._conn()
     try:
-        done = {int(r[0]) for r in bars_sqlite._conn().execute(
-            "SELECT ymd FROM spike_repair_done WHERE replaced > 0").fetchall()}
-    except Exception:  # noqa: BLE001
+        made = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='spike_repair_legacy_days'").fetchone()
+        if made:
+            return {int(r[0]) for r in c.execute("SELECT ymd FROM spike_repair_legacy_days").fetchall()}
+        return {int(r[0]) for r in c.execute("SELECT ymd FROM spike_repair_done WHERE replaced > 0").fetchall()}
+    except Exception:  # noqa: BLE001 - no table yet
         return set()
-    try:
-        from zoneinfo import ZoneInfo as _Z
-        rec = {int(datetime.fromtimestamp(int(r[0]), _Z("America/New_York")).strftime("%Y%m%d")) for r in
-               bars_sqlite._conn().execute("SELECT DISTINCT ts / 86400 * 86400 + 43200 FROM spike_repaired_keys")}
-    except Exception:  # noqa: BLE001
-        rec = set()
-    return done - rec
 
 
 def flag_sides(rows) -> list:
@@ -189,8 +208,8 @@ def repair_day(sym: str, d: date, take: Callable[[], None], checked_at: Optional
             plan.setdefault(tf, []).append({"t": t0, "o": o, "h": nh, "l": nl, "c": c, "v": v})
     at = time.time() if checked_at is None else float(checked_at)
     for tf, rows in plan.items():
+        record_keys(sym, tf, [r["t"] for r in rows], at)       # BEFORE the write (F1)
         bars_sqlite.put_bars(sym, tf, rows, checked_at=at)
-        record_keys(sym, tf, [r["t"] for r in rows], at)
         replaced += len(rows)
     if plan and rederive is not None:
         rederive(sym, day_lo, day_hi, at)

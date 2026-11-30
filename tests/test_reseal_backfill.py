@@ -714,3 +714,41 @@ def test_C5_the_plan_derives_from_what_the_run_writes_not_from_every_vendor_bar(
     out = rb.run(NOW)
     assert out["derived_rows"] == sum(d["material"] + d["missing"] for d in t["derived"].values())
     assert out["derived_deleted"] == sum(d["delete"] for d in t["derived"].values())
+
+
+# ── re-review of #3338: F1 (keys recorded first), F2 (an unreadable calendar blinds the day), F3 (ET days, legacy
+#    snapshot), and the undo log ─────────────────────────────────────────────────────────────────────────────────────
+
+def test_F2_an_unreadable_half_day_calendar_blinds_the_WHOLE_et_day(recon, monkeypatch):
+    from api.services import halfday_gap
+    sq, vendor, k = recon
+
+    def boom(d):
+        raise RuntimeError("calendar unreadable")
+    monkeypatch.setattr(halfday_gap, "gap_window", boom)
+    rb._BLIND.clear()
+    assert rb._vendor_blind(k["stream"]) and rb._vendor_blind(_ts(19, 55, day=D1)) and rb._vendor_blind(_ts(4, 0, day=D1))
+    rb._BLIND.clear()
+    out = rb.run(NOW)
+    assert k["stream"] in _tier(sq, "SPY", "5") and out["rows_deleted"] == 0      # nothing deleted on a blind day
+
+
+def test_the_undo_log_holds_every_change_and_restores_it(recon):
+    sq, vendor, k = recon
+    before5 = _tier(sq, "SPY", "5")
+    before15 = _tier(sq, "SPY", "15")
+    rb.run(NOW)
+    logged = {(r[0], r[1]): r[2] for r in sq._conn().execute("SELECT tf, ts, reason FROM reseal_changes")}
+    assert logged[("5", k["stream"])] == "delete" and logged[("5", k["diff"])] == "replace"
+    assert logged[("15", k["carry"])] == "derived-delete"
+    assert rb.restore_changes("SPY", "5") >= 2
+    after = _tier(sq, "SPY", "5")
+    assert after[k["stream"]] == before5[k["stream"]] and after[k["diff"]] == before5[k["diff"]]
+    assert rb.restore_changes("SPY", "15") >= 1 and _tier(sq, "SPY", "15")[k["carry"]] == before15[k["carry"]]
+
+
+def test_the_undo_log_is_bounded(recon, monkeypatch):
+    sq, vendor, k = recon
+    monkeypatch.setattr(rb, "CHANGES_MAX", 3)
+    rb.run(NOW)
+    assert sq._conn().execute("SELECT COUNT(*) FROM reseal_changes").fetchone()[0] <= 3
