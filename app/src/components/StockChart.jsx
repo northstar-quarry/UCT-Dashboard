@@ -2020,7 +2020,8 @@ import { useRenderBox } from './chart/latestCallback'
 import { markFirstChartPaint, afterFirstChartPaint } from '../lib/barsPackClient'
 import { armSymbolResourceWarm, useSymbolResource } from '../lib/symbolResourceWarm'
 import { useRestedSWR } from '../lib/symbolPace'
-import { useLegacyChartBars } from './chart/useLegacyChartBars'
+import { useLegacyChartBars, compareBarsRequest } from './chart/useLegacyChartBars'
+import { resampleForSpec } from '../utils/resampleBars'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
 import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, peekBars as storePeekBars } from '../data/barStore/prefetch'
 import { rangePressPlan, stallStillOurs, wholeAsDrawn } from './chart/rangeNav'
@@ -11673,16 +11674,20 @@ function StockChartBody({
   // tickers are missing." Capped depth + bounded concurrency + one retry.
   const cmpBarCount = Math.min(barCount || 1500, 2000)
   const { data: comparisonsData } = useSWR(
-    comparisonsKey ? ['comparison-bars', comparisonsKey, resolvedTf, cmpBarCount, _gridQ] : null,
+    comparisonsKey ? ['comparison-bars', comparisonsKey, resolvedTf, cmpBarCount, _gridQ, !!showExtended] : null,
     async () => {
       const syms = enabledComparisons.map(c => String(c.sym).toUpperCase())
       const fetchOne = async (s) => {
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
-            const r = await fetch(`/api/bars/${encodeURIComponent(s)}?tf=${resolvedTf}&bars=${cmpBarCount}${_gridQ}`)
+            // ⛔ (2026-11-30) a CUSTOM timeframe (240, 2D, 45, ...) is never asked of the route raw (it serves native
+            // timeframes only: an empty answer, and a 400 since #3456): its native base, resampled the way the chart
+            // builds its own series (chart/useLegacyChartBars compareBarsRequest, the one Compare url)
+            const { url, spec } = compareBarsRequest(s, resolvedTf, cmpBarCount, _gridQ, !!showExtended)
+            const r = await fetch(url)
             if (r.ok) {
               const j = await r.json()
-              const bars = j?.bars || []
+              const bars = spec ? resampleForSpec(j?.bars || [], spec) : (j?.bars || [])
               if (bars.length || attempt > 0) return bars   // accept empty only after a retry
             }
           } catch { /* fall through to retry */ }
@@ -11842,13 +11847,16 @@ function StockChartBody({
   // overlay, this is its own auto-scaled pane (the shape is what matters for
   // spotting relative strength). Indices route through yfinance server-side.
   const { data: indexPaneData } = useSWR(
-    indexPaneSymbol ? ['index-pane-bars', String(indexPaneSymbol).toUpperCase(), resolvedTf, barCount, _gridQ] : null,
+    indexPaneSymbol ? ['index-pane-bars', String(indexPaneSymbol).toUpperCase(), resolvedTf, barCount, _gridQ, !!showExtended] : null,
     async () => {
       const s = String(indexPaneSymbol).toUpperCase()
-      const res = await fetch(`/api/bars/${encodeURIComponent(s)}?tf=${resolvedTf}&bars=${barCount}${_gridQ}`)
+      // (2026-11-30) a custom timeframe reads its native base and resamples it, as the Compare overlay above
+      const { url, spec } = compareBarsRequest(s, resolvedTf, barCount, _gridQ, !!showExtended)
+      const res = await fetch(url)
         .then(r => (r.ok ? r.json() : { bars: [] }))
         .catch(() => ({ bars: [] }))
-      return res?.bars || []
+      const bars = res?.bars || []
+      return spec ? resampleForSpec(bars, spec) : bars
     },
     { revalidateOnFocus: false, dedupingInterval: 60_000 }
   )
