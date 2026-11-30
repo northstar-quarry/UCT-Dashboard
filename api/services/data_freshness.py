@@ -33,6 +33,14 @@ no rule here and gets no block):
     ``lateFrom`` is the weekday after that. A funding lapse is LATE by this rule (CFTC's own catch-up schedule is
     when the reports came out, not when they were due), and the bars it covers are withheld, never a carried
     report.
+  ``release-weekly`` / ``release-monthly`` -- (E106 Part I2, 2026-11-30) an agency's economic release read by a formula
+    through the financial door (`pine_financial_econ`), dated by the session it became known (``last`` = that
+    session). Weekly: DOL's initial claims come out every Thursday (Wednesday or Friday around a holiday; the econ
+    registry's ``release.cadence``), so the next one is due seven days on, and two days of slack cover a moved
+    release: ``nextDue`` = +7 days, ``lateFrom`` = +9 days. Monthly: BLS's CPI and Employment Situation come out once a
+    month on days that move (the 10th to the 15th; the first Friday), at most 35 days apart in a normal year, with
+    five days of slack: ``nextDue`` = +35 days, ``lateFrom`` = +40 days. A release a shutdown delays is LATE by this
+    rule, and the bars past it are withheld, never the old value carried.
 """
 from __future__ import annotations
 
@@ -42,7 +50,11 @@ from typing import Optional
 RULE_DAILY = "daily"
 RULE_WEEKLY_SURVEY = "weekly-survey"
 RULE_WEEKLY_COT = "weekly-cot"
-RULES = (RULE_DAILY, RULE_WEEKLY_SURVEY, RULE_WEEKLY_COT)
+RULE_RELEASE_WEEKLY = "release-weekly"
+RULE_RELEASE_MONTHLY = "release-monthly"
+RULES = (RULE_DAILY, RULE_WEEKLY_SURVEY, RULE_WEEKLY_COT, RULE_RELEASE_WEEKLY, RULE_RELEASE_MONTHLY)
+#: An agency's economic release (E106 Part I2): (days to the next one, days of slack after it), by rule.
+RELEASE_DAYS = {RULE_RELEASE_WEEKLY: (7, 2), RULE_RELEASE_MONTHLY: (35, 5)}
 
 #: Weekly survey: the next survey is dated this many days on, and is public this many days after its date.
 SURVEY_PERIOD_DAYS = 7
@@ -116,6 +128,10 @@ def due_of(rule: str, last, asof=None) -> Optional[dict]:
         for _ in range(COT_SLACK_WEEKDAYS + 1):
             late = _next_weekday(late)
         return {"nextDue": due.isoformat(), "lateFrom": late.isoformat()}
+    if rule in RELEASE_DAYS:
+        every, slack = RELEASE_DAYS[rule]
+        due = d + timedelta(days=every)
+        return {"nextDue": due.isoformat(), "lateFrom": (due + timedelta(days=slack)).isoformat()}
     return None
 
 

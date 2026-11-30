@@ -96,6 +96,19 @@
       ]
     },
     {
+      "ticker": "EV-FCY-D0",
+      "family": "financial",
+      "field": "UCT_CPI_YOY",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily CPI year over year (percent) (UCT's calculation of headline CPI's change from a year earlier from the Bureau of Labor Statistics' unadjusted index, each month's on the session its CPI release came out (8:30 AM ET), never the month it describes; that index is not revised, so history begins with the first release UCT holds, each placed by the release's own schedule)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FDC-D0",
       "family": "financial",
       "field": "UCT_DAYS_TO_COVER",
@@ -333,6 +346,19 @@
       ]
     },
     {
+      "ticker": "EV-FFR-D0",
+      "family": "financial",
+      "field": "UCT_FED_FUNDS_RATE",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily effective federal funds rate (percent) (the effective federal funds rate as the Federal Reserve Bank of New York published it, each on the session its publication became known to UCT, never the day it describes; only releases UCT captured as published are read (values backfilled from the latest revised history never are), so history begins with the first release UCT captured live)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FGC-D0",
       "family": "financial",
       "field": "UCT_GEX_CALL_WALL",
@@ -373,6 +399,19 @@
         "M"
       ],
       "current": true
+    },
+    {
+      "ticker": "EV-FIC-D0",
+      "family": "financial",
+      "field": "UCT_INITIAL_CLAIMS",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily initial jobless claims (the Department of Labor's seasonally adjusted initial jobless claims, each week's on the session its Thursday release came out, never the week it describes; only releases UCT captured as published are read (values backfilled from the latest revised history never are), so history begins with the first release UCT captured live)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
     },
     {
       "ticker": "EV-FIN-D0",
@@ -636,12 +675,64 @@
       ]
     },
     {
+      "ticker": "EV-FTS-D0",
+      "family": "financial",
+      "field": "UCT_US10Y2Y_SPREAD",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily 10-year less 2-year Treasury yield spread (percentage points) (the 10-year less the 2-year US Treasury par yield of the same business day, known from the session after it (a day missing either yield is a gap); history begins with the first day UCT holds (about five years before UCT first read the curve))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FTW-D0",
+      "family": "financial",
+      "field": "UCT_US2Y_YIELD",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily 2-year US Treasury yield (percent) (the US Treasury's daily par yield as the Treasury published it, each business day's known from the session after it (the curve is posted that evening), never on its own date; the Treasury does not revise it, and history begins with the first day UCT holds (about five years before UCT first read the curve))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FTY-D0",
+      "family": "financial",
+      "field": "UCT_US10Y_YIELD",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily 10-year US Treasury yield (percent) (the US Treasury's daily par yield as the Treasury published it, each business day's known from the session after it (the curve is posted that evening), never on its own date; the Treasury does not revise it, and history begins with the first day UCT holds (about five years before UCT first read the curve))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FUM-D0",
       "family": "financial",
       "field": "UCT_UCT20_MEMBER",
       "period": "D",
       "venue": "@event",
       "words": "the latest daily UCT 20 membership (1 on the list, 0 off it) (1 on a session the symbol is on the UCT 20 list the Morning Wire published that morning, 0 when it is not; history begins with UCT's first recorded list)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FUR-D0",
+      "family": "financial",
+      "field": "UCT_UNEMPLOYMENT_RATE",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily unemployment rate (percent) (the Bureau of Labor Statistics' unemployment rate, each month's on the session its Employment Situation release came out, never the month it describes; only releases UCT captured as published are read (values backfilled from the latest revised history never are), so history begins with the first release UCT captured live)",
       "charts": [
         "D",
         "W",
