@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Account erasure of a member's own data series (member_series.db: the series with its web connector and failure log, and every recorded point) through member_store_erasure, listed in the deletion manifest; a fetch in flight when the series goes writes nothing back.",
+ "mutants": [
+  {
+   "id": "ER-1",
+   "mutant": "the series store is registered with no tables (the purge reaches the file and deletes nothing)",
+   "file": "api/services/member_store_erasure.py",
+   "from": "    Store(\"member_series\", \"member_series.db\", MEMBER_SERIES_TABLES, (),",
+   "to": "    Store(\"member_series\", \"member_series.db\", (), (),",
+   "rail": "python -m pytest tests/test_member_series_erasure.py -q -x -p no:cacheprovider",
+   "expectRed": "member_series"
+  },
+  {
+   "id": "ER-2",
+   "mutant": "the recorded points are not erased (only the series rows go)",
+   "file": "api/services/member_store_erasure.py",
+   "from": "    \"member_series_points\",",
+   "to": "",
+   "rail": "python -m pytest tests/test_member_series_erasure.py -q -x -p no:cacheprovider",
+   "expectRed": "member_series_points"
+  },
+  {
+   "id": "ER-3",
+   "mutant": "the series rows (connector and failure log) are not erased (only the points go)",
+   "file": "api/services/member_store_erasure.py",
+   "from": "    \"member_series\",",
+   "to": "",
+   "rail": "python -m pytest tests/test_member_series_erasure.py -q -x -p no:cacheprovider",
+   "expectRed": "member_series"
+  },
+  {
+   "id": "ER-4",
+   "mutant": "the purge resolves a path that is not the store's own (reports absent, deletes nothing)",
+   "file": "api/services/member_store_erasure.py",
+   "from": "    return member_series._db_path()",
+   "to": "    return member_series._db_path() + \".elsewhere\"",
+   "rail": "python -m pytest tests/test_member_series_erasure.py -q -x -p no:cacheprovider",
+   "expectRed": "member_series"
+  },
+  {
+   "id": "ER-5",
+   "mutant": "a fetch in flight when the series goes writes its points back anyway",
+   "file": "api/services/member_series.py",
+   "from": "        if _series_row(conn, user_id, name) is None:",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_member_series_erasure.py -q -x -p no:cacheprovider",
+   "expectRed": "test_a_fetch_in_flight_when_the_series_goes_writes_nothing_back"
+  },
+  {
+   "id": "ER-6",
+   "mutant": "the deletion manifest stops listing member_series.db",
+   "file": "tools/account_deletion_manifest.py",
+   "from": "    (\"member_series.db\", _MEMBER_STORES, \"MEMBER_SERIES_TABLES\", (\"member_store_erasure\", \"purge_user\"), None, None),",
+   "to": "",
+   "rail": "python -m pytest tests/test_account_deletion_manifest.py -q -x -p no:cacheprovider",
+   "expectRed": "member_series"
+  }
+ ]
+}

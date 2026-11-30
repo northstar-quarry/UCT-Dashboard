@@ -263,6 +263,10 @@ REGISTER: dict[tuple, tuple] = {
                      "served payload does not say so. CP7's label."),
     ("api/services/massive.py", VENDOR_ADJUSTED): (
         OUTSTANDING, "the adapter passes the flag through. CP7's label."),
+    ("api/services/split_repair_sweep.py", VENDOR_ADJUSTED): (
+        OUTSIDE, "the daily split repair sweep reads the vendor's ADJUSTED daily/week/month only as a PROOF "
+                 "against bars_split_repair's planned post-image; it writes nothing from the vendor (the rows "
+                 "written are the detector's own rescale) and labels nothing."),
     ("api/services/reseal_cleanup.py", VENDOR_ADJUSTED): (
         OUTSIDE, "a one-off cleanup that reads the vendor's adjusted 5m and "
                  "writes only aligned adjusted vendor bars, the same basis as "

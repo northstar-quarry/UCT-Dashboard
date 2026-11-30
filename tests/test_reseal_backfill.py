@@ -1002,3 +1002,146 @@ def test_an_unreadable_split_list_is_retried_after_five_minutes_not_cached_for_t
     monkeypatch.setattr(rb.time, "time", lambda: real() + rb.SPLIT_LIST_RETRY_S + 1)
     assert rb._ticker_splits("SNDK") == (None, True) and len(calls) == 2       # after 5 min: read again
     rb._SPLITS_CACHE.clear()
+
+
+# ── fix-forwards of #3338: the series' whole undo budget is reserved first; inserts are logged and undone ───────────
+
+def test_FF1_a_log_that_cannot_hold_the_whole_series_changes_NOTHING(recon, monkeypatch):
+    """The 5m changes alone would fit (2 rows) but the derived tiers' would not: refused before the first write, so the
+    5m is never reconciled with its derived tiers half done."""
+    sq, vendor, k = recon
+    monkeypatch.setattr(rb, "CHANGES_MAX", 2)
+    before = {tf: _tier(sq, "SPY", tf) for tf in ("5", "15", "30", "60")}
+    out = rb.run(NOW)
+    assert out["log_full"] and {tf: _tier(sq, "SPY", tf) for tf in ("5", "15", "30", "60")} == before
+    assert sq._conn().execute("SELECT COUNT(*) FROM reseal_changes").fetchone()[0] == 0
+
+
+def test_FF2_restore_returns_the_EXACT_prior_state_inserts_included(recon):
+    """A bucket the vendor fills (the store lacked it) is logged as an insert; restore deletes it again, so every tier
+    is exactly as before the run."""
+    sq, vendor, k = recon
+    hole = _ts(15, 0, day=D1)
+    with sq._WRITE_LOCK:
+        c = sq._conn()
+        c.execute("DELETE FROM ohlcv WHERE ticker='SPY' AND tf='5' AND ts=?", (hole,))
+        c.commit()
+    before = {tf: _tier(sq, "SPY", tf) for tf in ("5", "15", "30", "60")}
+    rb.run(NOW)
+    assert hole in _tier(sq, "SPY", "5")                                   # the vendor filled it
+    reasons = {r[0] for r in sq._conn().execute("SELECT reason FROM reseal_changes WHERE tf='5' AND ts=?", (hole,))}
+    assert reasons == {"insert"}
+    rb.restore_changes("SPY")
+    assert {tf: _tier(sq, "SPY", tf) for tf in ("5", "15", "30", "60")} == before
+
+
+def test_review3360_a_reservation_is_real_two_threads_near_the_cap(recon, monkeypatch):
+    """Two workers each reserving MAX/2 + 1: the second refuses BEFORE any write (the first's reservation counts)."""
+    import threading
+    monkeypatch.setattr(rb, "CHANGES_MAX", 10)
+    got = {}
+    first_in = threading.Event()
+    go_on = threading.Event()
+
+    def a():
+        rb._reserve_changes(6)
+        first_in.set()
+        go_on.wait(5)
+        rb._release_reserve()
+
+    def b():
+        first_in.wait(5)
+        try:
+            rb._reserve_changes(6)
+            got["b"] = "reserved"
+        except rb.UndoLogFull:
+            got["b"] = "refused"
+        finally:
+            go_on.set()
+    ta, tb = threading.Thread(target=a), threading.Thread(target=b)
+    ta.start(); tb.start(); ta.join(5); tb.join(5)
+    assert got["b"] == "refused" and rb._reserved == 0      # and everything reserved was given back
+
+
+def test_review3360_a_series_gives_back_what_it_did_not_log(recon, monkeypatch):
+    """A series that reserved and then failed before logging all of it (a write raised) gives the rest back."""
+    sq, vendor, k = recon
+    rb.run(NOW)
+    assert rb._reserved == 0
+    rb._reset_for_tests()
+    sq2 = sq
+
+    def boom(*a, **kw):
+        raise RuntimeError("the log write failed")
+    monkeypatch.setattr(rb, "_log_changes", boom)              # after the reservation, before anything is logged
+    rows = _two_days(sq, vendor, "BBB")
+    vendor["rows"][("BBB", "5")] = [b for b in rows if b["t"] != _ts(11, 0, day=D1)]
+    _seal(sq, "BBB", "5", STALE)
+    out = rb.run(NOW)
+    assert out["failed"] == 1 and rb._reserved == 0
+
+
+
+def test_review3360_logged_rows_leave_the_reservation(recon, monkeypatch):
+    """What a series logs is no longer reserved: held + reserved never counts a row twice."""
+    sq, vendor, k = recon
+    monkeypatch.setattr(rb, "CHANGES_MAX", 10)
+    rb._reserve_changes(6)
+    rb._log_changes("SPY", "5", {}, [k["diff"] + 300 * i for i in range(6)], "replace")   # six inserts logged
+    rb._reserve_changes(4)                                       # 6 held + 0 reserved + 4 = 10: fits
+    rb._release_reserve()
+    assert rb._reserved == 0
+
+
+def test_R1_a_log_and_consume_between_the_read_and_the_check_cannot_slip_a_reservation_through(recon, monkeypatch):
+    """B holds a reservation of 6 (MAX 10) and logs it while A reserves 5. A must count B either as reserved or as
+    held, never as neither: A refuses."""
+    import threading
+    import time as _t
+    sq, vendor, k = recon
+    monkeypatch.setattr(rb, "CHANGES_MAX", 10)
+    b_ready, b_done = threading.Event(), threading.Event()
+
+    def b():
+        rb._reserve_changes(6)
+        b_ready.set()
+        go.wait(5)
+        rb._log_changes("SPY", "5", {}, [k["diff"] + 300 * i for i in range(6)], "replace")
+        b_done.set()
+    go = threading.Event()
+    tb = threading.Thread(target=b)
+    tb.start()
+    b_ready.wait(5)
+    a_thread = threading.get_ident()
+    real_held = rb._changes_held
+
+    def held_then_let_b_log(c):
+        v = real_held(c)
+        if threading.get_ident() == a_thread:
+            go.set()                                  # B logs and consumes now, between A's read and its check
+        return v
+    monkeypatch.setattr(rb, "_changes_held", held_then_let_b_log)
+    real_lock = rb._reserved_lock
+
+    class SlowForA:
+        def __enter__(self):
+            if threading.get_ident() == a_thread:
+                _t.sleep(0.3)
+            return real_lock.__enter__()
+
+        def __exit__(self, *e):
+            return real_lock.__exit__(*e)
+    monkeypatch.setattr(rb, "_reserved_lock", SlowForA())
+    with pytest.raises(rb.UndoLogFull):
+        rb._reserve_changes(5)
+    go.set()
+    tb.join(5)
+
+
+def test_R2_the_backstop_leaves_room_only_up_to_what_others_reserved(recon, monkeypatch):
+    sq, vendor, k = recon
+    monkeypatch.setattr(rb, "CHANGES_MAX", 10)
+    monkeypatch.setattr(rb, "_reserved", 8)                    # 8 reserved by another series
+    with pytest.raises(rb.UndoLogFull):
+        rb._log_changes("SPY", "5", {}, [k["diff"] + 300 * i for i in range(3)], "replace")   # 0 + 3 > 10 - 8
+    rb._log_changes("SPY", "5", {}, [k["diff"] + 300 * i for i in range(2)], "replace")       # 2 fits

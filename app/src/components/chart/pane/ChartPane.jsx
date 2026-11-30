@@ -1531,8 +1531,10 @@ function ChartPane({
     ? { mode: 'dwm', view: sessionView, onView: setSessionView, extEnabled, extLabel, abbrev: integratedHeader || sessionForceAbbrev }
     : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, abbrev: integratedHeader || sessionForceAbbrev })
   // The chart widget's symbol menu (▾ after the company name): leverage + holdings.
-  const symbolMenuEl = (integratedHeader && slots?.symbolActions && !rowHideSymMenu) ? (
-    <SymbolActionsMenu styles={styles} themeVars={menuVars}>{slots.symbolActions}</SymbolActionsMenu>
+  // (2026-11-30, zero shifts) `symbolActionsSlot`: the host reserves the ▾'s place whether or not the symbol has actions
+  // (an inert, invisible caret of the same box until it has): actions arriving after the paint move nothing
+  const symbolMenuEl = (integratedHeader && (slots?.symbolActions || slots?.symbolActionsSlot) && !rowHideSymMenu) ? (
+    <SymbolActionsMenu styles={styles} themeVars={menuVars} inert={!slots?.symbolActions}>{slots?.symbolActions || null}</SymbolActionsMenu>
   ) : null
   const tfBarEl = showTfBar ? (
     <ChartTfBar

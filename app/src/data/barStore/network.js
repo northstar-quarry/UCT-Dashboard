@@ -830,6 +830,15 @@ export function createNetwork({
     if (joined) _noteSettled(key)
   }
 
+  /** ⛔ (follow-up of #3381, F1) A split-off key's FULL read failed or was shed: nothing more is coming from it, but that is
+   *  not "the history has no more rows". `fullFailed` says which (deepUnavailable), and the settle's waiters are woken:
+   *  deepPending flips false here and nothing else re-renders a chart that reads it. */
+  function _fullReadFailed(r) {
+    r.fullDue = false
+    r.fullFailed = true
+    _noteSettled(r.key)
+  }
+
   /** The deep sealed history of a D/W/M key from the edge (see `_splitFor`). */
   /** (review of #2938, T1) The cover's fallback: the origin is asked the view's cover when the edge history has not landed. */
   function _armEdgeFallback(r, ms = EDGE_FALLBACK_MS) {
@@ -921,6 +930,7 @@ export function createNetwork({
         r.splitOff = true
         // ⛔ (F1, 2026-11-28) the full read it queues is still to come: the depth stays due until it settles (deepPending)
         r.fullDue = true
+        r.fullFailed = false
         _queueTail(r, r.priority, { fullRead: true })   // (only THIS read's settle clears `fullDue`: _send)
         _drain(r)
       }
@@ -933,7 +943,9 @@ export function createNetwork({
       if (!res?.aborted) {
         // `partialSettled`: nothing more is coming NOW (the hold does not wait DEEP_WANT_MS on every revisit of a key whose
         // deep origin is down), while nothing is recorded as joined
-        if (res?.ok && res.partial === true) { r.partialSettled = true; _settleDeep(r.key, false); _retryPartial(r) }
+        // (follow-up of #3381, F1) a partial last word flips deepPending false: its waiters on the settle are woken too, so a
+        // chart short of its view re-reads it as "the deep history is unavailable for now" (deepUnavailable), never as done
+        if (res?.ok && res.partial === true) { r.partialSettled = true; _settleDeep(r.key, false); _retryPartial(r); _noteSettled(r.key) }
         else { r.partialTries = 0; if (res?.ok) r.partialSettled = false; _settleDeep(r.key, !!res?.ok) }
       }
       // (review of #3038) the whole D/W/M history is here only after a sealed, NON-partial answer joined
@@ -1257,7 +1269,7 @@ export function createNetwork({
         if (_isAbort(e) || ac?.signal.aborted) return { aborted: true }
         if (!registry.has(r.key)) return { aborted: true, evicted: true }   // (E1: never an error entry for a dropped key)
         notePressure(e?.status)   // (board pre-mount) a 429 tells speculative work to back off (serverPressure.js)
-        if (quiet()) { if (fullRead) r.fullDue = false; return { error: true, warmShed: true, retryAfterMs: e?.retryAfterMs ?? null } }
+        if (quiet()) { if (fullRead) _fullReadFailed(r); return { error: true, warmShed: true, retryAfterMs: e?.retryAfterMs ?? null } }
         // ⛔⛔ (2026-11-28, the cloud sweep: COV-def-m1-typed LNG, /api/bars/LNG?tf=15 answered 429 three times, and the chart
         // showed the lake copy WITHOUT its tail, a 2-day-stale newest bar, then the fresh tail 100 ms later) A RATE-LIMITED
         // TAIL IS NOT AN ANSWER. A 429 / 503 is asked again after its Retry-After (the loop's backoff for a chart, one timer
@@ -1276,7 +1288,7 @@ export function createNetwork({
           // (review of #3012, LOW) a rate-limited FULL read is still to come: `fullDue` stays until its repeat settles
           return { error: true, limited: true, retryAfterMs: e?.retryAfterMs ?? null }
         }
-        if (fullRead) r.fullDue = false   // (F1) the full read settled (failed): nothing more is coming from it
+        if (fullRead) _fullReadFailed(r)   // (F1) the full read settled (failed): nothing more is coming from it
         // (review of #3012, LOW) the rounds end with the error: the key's next ask starts a fresh count
         limitRounds.delete(r.key)
         const gen = registry.getSnapshot(r.key).gen
@@ -1296,8 +1308,8 @@ export function createNetwork({
       // (F1) a split-off key's full read answered: cleared BEFORE its rows land, so the wake they cause reads it settled.
       // ⛔ ONLY that read (review of #2989): the edge fallback's side cover, or any other tail, settling while it is still
       // queued is a shallow answer, and clearing on it read the depth done before the full depth landed
-      if (fullRead) r.fullDue = false
-      if (json?.error && !json.no_data && quiet()) return { error: true, warmShed: true, retryAfterSec: json.retry_after ?? null }
+      if (fullRead) { r.fullDue = false; r.fullFailed = false }
+      if (json?.error && !json.no_data && quiet()) { if (fullRead) _fullReadFailed(r); return { error: true, warmShed: true, retryAfterSec: json.retry_after ?? null } }
       const out = await onJson(json)
       // ⭐ (review of #2947, M1) a WINDOW the server is still fetching answers with the rows it holds, `filling: true` and
       // Retry-After 3 (bars_fetch `to-filling`): this life is answered, but its rows are not the window yet (`filling`)
@@ -1683,6 +1695,8 @@ export function createNetwork({
      */
     cutShort(key) {
       const r = keys.get(key)
+      // (lead's ruling on the re-review of #3381) a deep history that failed, was shed or answered partial is NOT waited for:
+      // the cut tail paints at once, never silently (deepUnavailable: the chart's unavailable note, useBarSnapshotBars)
       if (!r || r.edgeCutAt == null || r.coverAnswered || !api.deepPending(key)) return false
       return (registry.peek?.(key)?.bars?.length ?? 0) <= EDGE_TAIL_BARS
     },
@@ -1705,6 +1719,19 @@ export function createNetwork({
       if (!isIntradayTf(p.tf) || !cur.restSeen) return false
       const at = lakeComplete.get(key)
       return at != null && held >= at && !api.lakePending(key)
+    },
+    /**
+     * ⛔ (follow-up of #3381, F1) D/W/M: is the deep history UNAVAILABLE for `key` now, as opposed to settled? deepPending
+     * reads false in three cases that are not "nothing more exists": the split-off key's full read failed, or was shed
+     * (`fullFailed`), or a partial answer was the last word while its retry is due (`partialSettled`). A chart short of its
+     * view says so honestly instead of reading as the complete history. False while the depth is due, and once it joined.
+     */
+    deepUnavailable(key) {
+      const p = parseKey(key)
+      const r = keys.get(key)
+      if (!p || !r || !isDateTf(p.tf) || p.window || !barsHistorySplitEnabled()) return false
+      if (r.splitOff) return !r.fullDue && !!r.fullFailed
+      return !!r.partialSettled
     },
     deepPending(key) {
       const p = parseKey(key)
