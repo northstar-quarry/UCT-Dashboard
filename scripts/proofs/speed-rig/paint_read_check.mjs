@@ -11,7 +11,7 @@
 //   node scripts/proofs/speed-rig/paint_read_check.mjs [--self-check]
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
-import { OPEN_PROBE_JS } from './interactions.mjs'
+import { OPEN_PROBE_JS, ACT_LIB_SRC } from './interactions.mjs'
 import { HIDDEN_LAYER_JS } from './hidden_layer.mjs'
 
 const PAINT_PROBE = readFileSync(new URL('./paint-probe.js', import.meta.url), 'utf8')
@@ -150,6 +150,38 @@ export function selfCheck() {
     c.setRange([2063, 2488.14])
     S.frame()
     check(seen.length === 1 && seen[0] === 2063, `the paint read did not see the drawn range: ${JSON.stringify(seen)}`)
+  }
+  // (2026-11-29, E1 #3295 S6) A LAYER SWAP WITH NO REPAINT: the debug handle moves to an already-drawn chart and nothing
+  // draws. A.read must return the NEW handle's state, stamped (swap: 1), at the next read; with no swap it must keep
+  // returning the painted snapshot unchanged. (Control: the pre-fix read keeps the old snapshot, so the case can fail.)
+  {
+    const mk = (from, close) => ({ visibleRange: () => ({ from, to: from + 100 }), newestBar: () => ({ time: 1000, close }), newestIndex: () => from + 99, visibleTimeRange: () => ({ from: 1, to: 2 }), priceToY: (p) => p })
+    const runLib = (src) => {
+      const win = {
+        performance: { now: () => 5000 }, CSS: { escape: (s) => s }, JSON, Object, Math, Date, Map, Set, Number, String, Array,
+        addEventListener() {}, requestAnimationFrame() { return 1 }, __inHidden: () => false, __paintProbe: { paints: [] },
+        document: { addEventListener() {}, querySelectorAll: () => [], querySelector: () => null, visibilityState: 'visible' },
+      }
+      win.window = win
+      vm.createContext(win)
+      vm.runInContext(`(${src})(false, false)`, win)
+      return win
+    }
+    for (const [label, src, fixed] of [['the probe', ACT_LIB_SRC, true], ['control: the probe without the swap read', ACT_LIB_SRC.replace('if (p && A.paintedH[id] && A.paintedH[id] !== h)', 'if (false)'), false]]) {
+      const W = runLib(src)
+      const oldH = mk(10, 50), newH = mk(400, 77)
+      W.__uctChartDebug = { 'flip-chart': oldH }
+      W.__act.on = true
+      W.__paintRead('flip-chart', 4000)        // the old front painted: its snapshot
+      const a = W.__act.read('flip-chart')
+      check(a.lr[0] === 10 && a.pt === 4000 && !a.swap, `${label}: the painted snapshot was not read`)
+      const a2 = W.__act.read('flip-chart')
+      check(a2.lr[0] === 10 && a2.pt === 4000 && !a2.swap, `${label}: an unswapped read changed`)
+      W.__uctChartDebug['flip-chart'] = newH     // the swap: no paint
+      const b = W.__act.read('flip-chart')
+      if (fixed) check(b.lr[0] === 400 && b.nb[1] === 77 && b.swap === 1 && b.pt === 5000, `the probe: a swap with no repaint read ${JSON.stringify(b)}`)
+      else check(b.lr[0] === 10, 'control: the pre-fix read did not keep the old snapshot (the case cannot fail)')
+    }
   }
   console.log(failed ? `paint_read_check: ${failed} FAILED` : 'paint_read_check self-check: ok (pending-state read, overlay canvas, inert layer, post-draw read, live control)')
   return failed ? 1 : 0
