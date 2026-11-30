@@ -103,6 +103,7 @@
   "widget.renameTab": "workspace",
   "widget.closeTab": "workspace",
   "widget.addTab": "workspace",
+  "widget.mergeAsTab": "layouts",
   "chart.addTab": "workspace",
   "chart.selectTab": "workspace",
   "chart.closeTab": "workspace",
@@ -634,7 +635,8 @@
     "layout.rename",
     "layout.create",
     "layout.delete",
-    "layout.duplicate"
+    "layout.duplicate",
+    "widget.mergeAsTab"
    ],
    "routing": {
     "version": 1,
@@ -1654,6 +1656,7 @@
     "widget.renameTab",
     "widget.closeTab",
     "widget.addTab",
+    "widget.mergeAsTab",
     "chart.addTab",
     "chart.selectTab",
     "chart.closeTab",

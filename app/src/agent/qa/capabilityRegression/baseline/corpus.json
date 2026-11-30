@@ -17975,6 +17975,88 @@
         "eps history for NVDA",
         "history of NVDA revenue"
       ]
+    },
+    {
+      "id": "widget.mergeAsTab",
+      "source": "Owner 11-30 (\"Float merge: YES\"): a GRID widget moved into another widget's tabs (the float header's merge, Float still off); Undo puts it back",
+      "capabilities": [
+        "widget.mergeAsTab"
+      ],
+      "board": "MERGE",
+      "needs": [
+        "widget.mergeAsTab"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "widget.mergeAsTab",
+            "target": "$board",
+            "args": {
+              "widget": "wl1",
+              "into": "n1"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "widgetTabs": {
+          "widget": "n1",
+          "types": [
+            "watchlist"
+          ],
+          "gone": [
+            "wl1"
+          ]
+        },
+        "receipt": true,
+        "refusal": false
+      },
+      "undo": {
+        "say": "undo",
+        "expect": {
+          "restored": true
+        }
+      },
+      "phrasings": [
+        {
+          "text": "merge the watchlist into the news widget as a tab",
+          "gaps": {
+            "a": {
+              "id": "GAP-MERGE-TAB-ROUTE",
+              "router": "v1+v2",
+              "owner": "pl-mergetab",
+              "reason": "widget.mergeAsTab rides the layouts group as a guest (phrase freeze: no new words or group; in workspace the NL-1 reroute budget no longer fits, in boardEdit three first-call requests are displaced). A merge said without a layout / workspace word is not routed on the FIRST call; the model reaches it by a reroute (capreg (c) passes). Follow-up: an AUDIT-reviewed routing home (budget re-check).",
+              "mode": "\"merge the watchlist into the news widget as a tab\" → widget.mergeAsTab"
+            }
+          }
+        },
+        {
+          "text": "put my watchlist inside the news widget as a tab",
+          "gaps": {
+            "a": {
+              "id": "GAP-MERGE-TAB-ROUTE",
+              "router": "v1+v2",
+              "owner": "pl-mergetab",
+              "reason": "widget.mergeAsTab rides the layouts group as a guest (phrase freeze: no new words or group; in workspace the NL-1 reroute budget no longer fits, in boardEdit three first-call requests are displaced). A merge said without a layout / workspace word is not routed on the FIRST call; the model reaches it by a reroute (capreg (c) passes). Follow-up: an AUDIT-reviewed routing home (budget re-check).",
+              "mode": "\"put my watchlist inside the news widget as a tab\" → widget.mergeAsTab"
+            }
+          }
+        },
+        {
+          "text": "combine the watchlist and the news widget into one widget with tabs",
+          "gaps": {
+            "a": {
+              "id": "GAP-MERGE-TAB-ROUTE",
+              "router": "v1+v2",
+              "owner": "pl-mergetab",
+              "reason": "widget.mergeAsTab rides the layouts group as a guest (phrase freeze: no new words or group; in workspace the NL-1 reroute budget no longer fits, in boardEdit three first-call requests are displaced). A merge said without a layout / workspace word is not routed on the FIRST call; the model reaches it by a reroute (capreg (c) passes). Follow-up: an AUDIT-reviewed routing home (budget re-check).",
+              "mode": "\"combine the watchlist and the news widget into one widget with tabs\" → widget.mergeAsTab"
+            }
+          }
+        },
+        "merge the watchlist into the news widget as a tab in my workspace",
+        "in this layout, merge the watchlist into the news widget"
+      ]
     }
   ],
   "refusals": [

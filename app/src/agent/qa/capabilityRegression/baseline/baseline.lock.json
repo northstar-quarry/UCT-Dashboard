@@ -7578,6 +7578,48 @@
      "modes": {}
     }
    }
+  },
+  "widget.mergeAsTab": {
+   "digest": "0c437cbc1745f8f4",
+   "phrasings": {
+    "merge the watchlist into the news widget as a tab": {
+     "digest": "44136fa355b3678a",
+     "gaps": [
+      "a"
+     ],
+     "modes": {
+      "a": "\"merge the watchlist into the news widget as a tab\" → widget.mergeAsTab"
+     }
+    },
+    "put my watchlist inside the news widget as a tab": {
+     "digest": "44136fa355b3678a",
+     "gaps": [
+      "a"
+     ],
+     "modes": {
+      "a": "\"put my watchlist inside the news widget as a tab\" → widget.mergeAsTab"
+     }
+    },
+    "combine the watchlist and the news widget into one widget with tabs": {
+     "digest": "44136fa355b3678a",
+     "gaps": [
+      "a"
+     ],
+     "modes": {
+      "a": "\"combine the watchlist and the news widget into one widget with tabs\" → widget.mergeAsTab"
+     }
+    },
+    "merge the watchlist into the news widget as a tab in my workspace": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "in this layout, merge the watchlist into the news widget": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
   }
  },
  "refusals": {

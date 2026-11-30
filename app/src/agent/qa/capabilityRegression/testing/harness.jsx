@@ -38,6 +38,7 @@ import { ECON_SYMBOLS } from '../../../../pages/terminal/panels/economyModel'
 import { LIQ_SYMBOLS } from '../../../../pages/terminal/panels/liquidityModel'
 import { OIL_SYMBOLS } from '../../../../pages/terminal/panels/oilModel'
 import { terminalStandIn } from './terminalStandIn'
+import { mergeWidgetIntoTab } from '../../../../pages/charts/ChartsWorkspace'
 
 const chart = (id, x, y, w, h) => ({ id, type: 'chart', x, y, w, h, color: 'N', opts: { settings: bareSettings() } })
 /** Named fixture boards. Charts are bare (the default 9/20/50/200 overlays removed, as a member's removal leaves them). */
@@ -53,6 +54,9 @@ export const BOARDS = {
   HALF: () => [[chart('c1', 0, 0, 12, 20)], { 'N:c1': 'NVDA' }],
   TWO: () => [[chart('c1', 0, 0, 12, 20), chart('c2', 12, 0, 12, 20)], { 'N:c1': 'NVDA', 'N:c2': 'AMD' }],
   // a saved-layout library (the Layout Dock's semantics: __fixtures__/board.js) — Swing open, Momentum a 2-chart board
+  // widget.mergeAsTab (owner 11-30, Float merge: YES): a chart, a News widget and a Watchlist on link group A, with the board's merge seam
+  MERGE: () => [[chart('c1', 0, 0, 12, 20), { id: 'n1', type: 'news', x: 12, y: 0, w: 12, h: 10, color: 'A', opts: {} }, { id: 'wl1', type: 'watchlist', x: 12, y: 10, w: 12, h: 10, color: 'A', opts: { watchKey: 'k1', watchName: 'Swing' } }],
+    { 'N:c1': 'NVDA', A: 'AMD' }, { geometry: { mergeTab: mergeWidgetIntoTab } }],
   LAYOUTS: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA', 'N:m1': 'SPY', 'N:m2': 'QQQ' }, { layouts: { entries: [{ id: 1, name: 'Swing' }, { id: 2, name: 'Momentum' }],
     boards: { 1: [chart('c1', 0, 0, 24, 20)], 2: [chart('m1', 0, 0, 12, 20), chart('m2', 12, 0, 12, 20)] }, active: 1 } }],
   // C3-037..039: the Layout Dock's BAR over a three-layout library (`layoutDock`: the bar's pins, by layout id) — Breadth off the bar

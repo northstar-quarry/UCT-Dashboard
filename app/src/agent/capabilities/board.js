@@ -33,14 +33,19 @@
 //                      opts) — only into empty space, never resizing anything. Undo puts the
 //                      old list back, or closes the widget it added.
 //
-// ⛔ Not here: floating / popping out / merging widgets (not persisted on the board), widget
-// TABS (WidgetHost reducers), adding widgets in general (widget.add), and the extra link groups E–H.
+//   • widget.mergeAsTab (owner 2026-11-30, "Float merge: YES") = the float header's "move into another widget's tabs"
+//                      (ChartsWorkspace mergeWidgetIntoTab, the board's `mergeTab` seam) for a widget ON THE GRID, with
+//                      Float itself still off: the source leaves, the target gains it as a shown tab. Undo puts the source
+//                      back whole and the target's tabs exactly as they were.
+//
+// ⛔ Not here: floating / popping out widgets (not persisted on the board), adding widgets in general (widget.add), and the
+// extra link groups E–H.
 
 import { registerCapability, registerTargetKind, registerContextProvider } from '../capabilities'
 import { afterRender } from '../frames'
 import { lastCreatedList, resolveListByName } from './watchlist'
 import { namesAnotherKind } from '../nl/collisions'
-import { wordsSelect, namedBoardWidgets } from '../routing'
+import { wordsSelect, namedBoardWidgets, setGuestAction } from '../routing'
 import { ITEM_LISTS, AGENT_CONTROLS, allControls } from '../widgetNames'
 import { labelMap, WIDGET_REGISTRY, agentLabelsOf } from '../../widgets/registry'
 import { widgetControls as registryControls } from '../../widgets/widgetControls'
@@ -118,7 +123,7 @@ function snapOf(host) {
   const onGrid = new Set((s.visible || s.raw).map(w => String(w.id)))
   const detached = s.raw.filter(w => !onGrid.has(String(w.id))).map(w => String(w.id))
   const doorOf = (id) => { try { return host?.widgets?.door?.(id) || null } catch { return null } }
-  return { ref: 'board', label: 'Board', doorOf, doors: doorsOf(s.raw, doorOf), raw: s.raw, groupSyms: s.groupSyms, layoutTheme: s.layoutTheme, grid: s.grid, minOf: s.minOf, repack: s.repack, resize: s.resize, themeAll: s.themeAll, extraGroups: s.extraGroups === true, lists, detached, fitsWatchlist: s.fits?.watchlist === true,
+  return { ref: 'board', label: 'Board', doorOf, doors: doorsOf(s.raw, doorOf), raw: s.raw, groupSyms: s.groupSyms, layoutTheme: s.layoutTheme, grid: s.grid, minOf: s.minOf, repack: s.repack, resize: s.resize, themeAll: s.themeAll, mergeTab: s.mergeTab || null, extraGroups: s.extraGroups === true, lists, detached, fitsWatchlist: s.fits?.watchlist === true,
     charts: chartsOf(host), maxWidgets: s.max }
 }
 // widget id → what its door reports for its `door` controls: the widget's own state, not stored anywhere
@@ -819,6 +824,11 @@ export function registerBoardCapabilities() {
   if (registered) return
   registered = true
   registerTargetKind(boardKind)
+  // widget.mergeAsTab rides the EXISTING `layouts` group as a guest (phrase freeze: no new words, no new group). Measured
+  // 2026-11-30: in `workspace` (its domain) NL-1's reroute budget no longer fits beside the core; in `boardEdit` three
+  // first-call requests are displaced (firstCallRatchet); in `charts` the NL-1 core grows. `layouts` moves no rail. It is
+  // reached by the model (routing v2 scores its summary; a reroute), never by a phrase reader of its own.
+  setGuestAction('layouts', 'widget.mergeAsTab', true)
   registerContextProvider({
     key: 'board',
     build: (host, refFor) => {
@@ -1814,6 +1824,51 @@ export function registerBoardCapabilities() {
     describe(b, a, { widget, type }) {
       const o = b.board.find(w => w.id === String(widget)), n = a.board.find(w => w.id === String(widget))
       return o && n && !same(o, n) ? `Added a ${label(type)} tab to the ${nameOf(o, b.board)} (showing it now)` : null
+    },
+  })
+
+  // ⭐ Owner 2026-11-30 ("Float merge: YES. Allow the Agent to merge chart widgets as tabs without re-enabling floating
+  // windows. Preserve Undo."): the floating header's "move into another widget's tabs", for a widget ON THE GRID. The board's
+  // own merge computes it (env.target.mergeTab = ChartsWorkspace mergeWidgetIntoTab: the source's type, link colour and
+  // settings join the target as a new, shown tab; the target keeps its cell; the source leaves) and the board writer writes
+  // it, so Undo is the board's exact Undo: the source re-inserted whole (id, cell, colour, settings), the target's tabs as
+  // they were. Refused where the product's merge would LOSE something: a source with tabs of its own (only its main tab
+  // moves), or an unlinked source (its own ticker is keyed by its id and would not follow it into the tab).
+  reg({
+    ...common,
+    name: 'widget.mergeAsTab',
+    summary: 'Merge one widget INTO another as a tab: it leaves its cell (left empty) and becomes that widget\'s shown tab, settings kept. Undo puts it back exactly.',
+    hints: 'target = the ref of the board entry; widget = the id of the widget that MOVES; into = the id of the widget that will hold it as a tab. '
+      + '"put the news in the watchlist as a tab" → widget = the news widget, into = the watchlist. A NEW tab of some type is widget.addTab; a chart\'s own symbol / timeframe tabs are chart.addTab.',
+    args: { type: 'object', properties: { widget: widgetArg, into: widgetArg }, required: ['widget', 'into'], additionalProperties: false },
+    check(st, { widget, into }, env) {
+      const S = widgetOf(st, widget), T = widgetOf(st, into)
+      if (!S) return notOnBoard(widget)
+      if (!T) return notOnBoard(into)
+      if (S.id === T.id) return 'That is the same widget — name the widget to move and the widget to hold it as a tab.'
+      if ((env?.target?.detached || []).includes(T.id)) return 'That widget is floating or popped out — dock it back onto the board first.'
+      if (typeof env?.target?.mergeTab !== 'function') return 'Moving a widget into another widget\'s tabs isn\'t available on this board.'
+      if (!WIDGET_TAB_TYPES.includes(S.type)) return `A ${label(S.type)} can't be held as a tab.`
+      if (sanitizeWidgetTabs(S).tabs.length) return `The ${label(S.type)} has tabs of its own, and only its main tab would move — close its other tabs first, or keep it as its own widget.`
+      if (S.color === NOT_LINKED) return `The ${label(S.type)} isn't linked to a color group, so its own ticker wouldn't come with it into a tab — link it to a color first.`
+      if (wtabsOf(T).length >= MAX_WIDGET_TABS) return `The ${label(T.type)} already holds ${MAX_WIDGET_TABS} tabs — close one first.`
+      return env.target.mergeTab(st.board, S.id, T.id) ? null : 'The board could not move that widget into those tabs.'
+    },
+    apply(st, { widget, into }, env) {
+      const S = widgetOf(st, widget), T = widgetOf(st, into)
+      const next = env.target.mergeTab(st.board, S.id, T.id)
+      if (!next) return st
+      // the new tab's id made deterministic (addWidgetTab mints a random one, as widget.addTab): a re-plan — an approval —
+      // writes the same board
+      const ids = new Set(sanitizeWidgetTabs(T).tabs.map(x => x.id))
+      let n = ids.size + 1
+      while (ids.has(`wta${n}`)) n += 1
+      return { ...st, board: next.map(w => (w.id !== T.id ? w : { ...w, wtabs: w.wtabs.map((x, i) => (i === w.wtabs.length - 1 ? { ...x, id: `wta${n}` } : x)) })) }
+    },
+    describe(b, a, { widget, into }) {
+      const S = b.board.find(w => w.id === String(widget)), T = b.board.find(w => w.id === String(into))
+      if (!S || !T || a.board.some(w => w.id === S.id)) return null
+      return `Moved the ${nameOf(S, b.board)} into the ${nameOf(T, b.board)} as a tab (showing it now); its spot on the board is empty`
     },
   })
 

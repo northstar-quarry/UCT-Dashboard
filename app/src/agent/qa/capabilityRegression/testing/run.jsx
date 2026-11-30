@@ -97,6 +97,12 @@ export function checkExpect(ctx, e, label) {
     const v = h.charts.read(id)?.cs?.[e.settingSome.key] || []
     expect(v.some(x => Object.entries(e.settingSome.match).every(([k, want]) => x?.[k] === want)), `${label}: ${e.settingSome.key} holds ${JSON.stringify(e.settingSome.match)}`).toBe(true)
   }
+  // a widget's widget-level tabs by type ({ widget, types }) and widgets no longer on the board (`gone`): widget.mergeAsTab
+  if (e.widgetTabs) {
+    const w = board.state.widgets.find(x => x.id === e.widgetTabs.widget)
+    expect((w?.wtabs || []).map(t => t.type), `${label}: the tabs of ${e.widgetTabs.widget}`).toEqual(e.widgetTabs.types)
+    for (const id of e.widgetTabs.gone || []) expect(board.state.widgets.some(x => x.id === id), `${label}: ${id} left the board`).toBe(false)
+  }
   if (e.widgetTypes) {
     const types = board.state.widgets.map(w => w.type)
     for (const t of e.widgetTypes.include || []) expect(types, `${label}: a ${t} widget on the board`).toContain(t)

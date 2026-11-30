@@ -3750,6 +3750,19 @@
    ],
    "fast": false
   },
+  "widget.mergeAsTab": {
+   "domain": "widget",
+   "group": "layouts",
+   "target": "board",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "charts"
+   ],
+   "fast": false
+  },
   "widget.move": {
    "domain": "widget",
    "group": "workspace",

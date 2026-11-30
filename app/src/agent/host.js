@@ -345,6 +345,9 @@ export function buildWidgetSource({ widgetOps, getWidgets }) {
         repack: (widgets, id, rect) => widgetOps.repack?.(widgets, id, rect) || null,
         resize: (widgets, id, rect, handle) => widgetOps.resize?.(widgets, id, rect, handle) || null,
         themeAll: (widgets, themeId) => widgetOps.themeAll?.(widgets, themeId) || null,
+        // the float header's "move into another widget's tabs" (ChartsWorkspace mergeWidgetIntoTab), pure; null when the
+        // workspace does not offer it (the seam is absent), so widget.mergeAsTab refuses instead of guessing
+        mergeTab: widgetOps.mergeTab ? (widgets, srcId, targetId) => widgetOps.mergeTab(widgets, srcId, targetId) || null : null,
         extraGroups: widgetOps.extraGroups?.() === true,
       }
     },

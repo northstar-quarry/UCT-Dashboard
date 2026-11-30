@@ -32,7 +32,8 @@ function newsLibraryStandIn() {
     setNote: ok, createCollection: async () => ({ ok: true, body: { id: 'k2' } }), renameCollection: ok, deleteCollection: ok, setMembership: ok, setMembershipSaving: ok,
     fetchBookmark: async () => ({ ok: true, bookmark: { note: st.notes.ev1, collection_ids: st.member.ev1 } }) }
 }
-export function stateFixture() {
+// `mergeTab`: the board's merge-into-tabs seam (ChartsWorkspace mergeWidgetIntoTab), when a test passes it
+export function stateFixture({ mergeTab = null } = {}) {
   store._reset()
   // the store keeps its boards (and their drawings) across _reset: back to the first board, emptied
   const first = store.listTracings()[0]?.id
@@ -61,6 +62,7 @@ export function stateFixture() {
   const b = makeBoard(w, { 'N:c1': 'SPY', 'N:c2': 'NVDA', A: 'SPY' }, {
     layouts: { entries, boards: { 11: w, 12: [] }, active: 11 },
     watchlists: [{ id: 'wl1', name: 'Tech', symbols: ['SPY', 'NVDA', 'AMD'], notes: { SPY: 'core holding' } }, { id: 'wl2', name: 'Swing', symbols: ['TSLA', 'META'] }],
+    ...(mergeTab ? { mergeTab } : {}),
   })
   const base = b.host.charts
   const charts = { ...base, read: (r) => { const x = base.read(r); return x && { ...x, view: VIEW } }, list: () => base.list().map(x => ({ ...x, view: VIEW })),

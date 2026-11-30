@@ -4216,6 +4216,38 @@
    "shape": null
   },
   {
+   "name": "widget.mergeAsTab",
+   "domain": "widget",
+   "target": "board",
+   "summary": "Merge one widget INTO another as a tab: it leaves its cell (left empty) and becomes that widget's shown tab, settings kept. Undo puts it back exactly.",
+   "hints": "target = the ref of the board entry; widget = the id of the widget that MOVES; into = the id of the widget that will hold it as a tab. \"put the news in the watchlist as a tab\" → widget = the news widget, into = the watchlist. A NEW tab of some type is widget.addTab; a chart's own symbol / timeframe tabs are chart.addTab.",
+   "args": {
+    "type": "object",
+    "properties": {
+     "widget": {
+      "type": "string"
+     },
+     "into": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "widget",
+     "into"
+    ],
+    "additionalProperties": false
+   },
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "argAliases": null,
+   "coerce": null,
+   "defaults": null,
+   "defaultsWhen": null,
+   "shape": null
+  },
+  {
    "name": "chart.addTab",
    "domain": "chart",
    "target": "board",

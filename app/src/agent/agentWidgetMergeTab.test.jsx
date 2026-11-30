@@ -1,0 +1,188 @@
+// UCT Agent — widget.mergeAsTab (owner 2026-11-30: "Float merge: YES. Allow the Agent to merge chart widgets as tabs without
+// re-enabling floating windows. Preserve Undo."). Against the REAL registry, planner, runtime and Undo, the real host widget
+// source (host.buildWidgetSource, through the board fixture) and the product's own merge (ChartsWorkspace
+// mergeWidgetIntoTab, the board's `mergeTab` seam). No model, no network.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { registerBuiltins } from './builtins'
+import { buildContext } from './capabilities'
+import { planOps, collectTargets, prepareOps } from './executor'
+import { commitPlan, undoEntry } from './runtime'
+import { makeBoard } from './__fixtures__/board'
+import { mergeWidgetIntoTab } from '../pages/charts/ChartsWorkspace'
+import { chartEffects, movedIntoTabs } from './chartRail'
+import { stateEffects } from './stateRail'
+
+registerBuiltins()
+const CTX = { surface: 'charts' }
+beforeEach(() => { globalThis.fetch = vi.fn(async () => new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } })) })
+afterEach(() => { vi.restoreAllMocks() })
+
+async function plan(host, ops) {
+  buildContext(host, CTX)
+  const env = await prepareOps(ops)
+  return { p: planOps(collectTargets(host, ['board']), ops, env, CTX), env }
+}
+async function run(host, ops) {
+  const { p, env } = await plan(host, ops)
+  expect(p.ok, JSON.stringify(p.refusals)).toBe(true)
+  const res = await commitPlan(host, p, { env, ctx: CTX })
+  expect(res.ok, JSON.stringify(res.failed)).toBe(true)
+  return { p, res }
+}
+const merge = (widget, into) => [{ action: 'widget.mergeAsTab', target: 'board', args: { widget, into } }]
+// every widget byte for byte (its own key order included), whatever its place in the array
+const bytes = (ws) => JSON.stringify([...ws].sort((a, b) => (a.id < b.id ? -1 : 1)))
+
+const WIDGETS = () => [
+  { id: 'c1', type: 'chart', x: 0, y: 0, w: 12, h: 20, color: 'A', opts: { tf: 'W', settings: { chartType: 'bars' } } },
+  { id: 'news-1', type: 'news', x: 12, y: 0, w: 12, h: 10, color: 'B', opts: { filter: 'top' } },
+  { id: 'wl-1', type: 'watchlist', x: 12, y: 10, w: 12, h: 10, color: 'A', opts: { watchKey: 'abc', watchName: 'Swing' } },
+]
+const board = (widgets = WIDGETS(), opts = {}) => makeBoard(widgets, { A: 'AAPL', B: 'MSFT' }, { mergeTab: mergeWidgetIntoTab, ...opts })
+
+describe('the seam: ChartsWorkspace mergeWidgetIntoTab (pure; any widget, floating or on the grid)', () => {
+  it('moves the source\'s {type, color, opts} in as a new shown tab of the target, keeps the target\'s cell, removes the source', () => {
+    const ws = WIDGETS()
+    const before = JSON.stringify(ws)
+    const out = mergeWidgetIntoTab(ws, 'wl-1', 'news-1')
+    expect(JSON.stringify(ws)).toBe(before)                                         // pure: the input is untouched
+    expect(out.map(w => w.id)).toEqual(['c1', 'news-1'])
+    const t = out.find(w => w.id === 'news-1')
+    expect({ x: t.x, y: t.y, w: t.w, h: t.h }).toEqual({ x: 12, y: 0, w: 12, h: 10 })
+    expect(t.activeWtab).toBe(1)
+    expect(t.wtabs).toHaveLength(1)
+    expect(t.wtabs[0]).toMatchObject({ type: 'watchlist', color: 'A', opts: { watchKey: 'abc', watchName: 'Swing' } })
+    expect(t.wtabs[0].opts).not.toBe(ws[2].opts)                                    // the tab's opts are a copy
+    expect(out.find(w => w.id === 'c1')).toBe(ws[0])                                // every other widget is the same object
+  })
+  it('null for the same widget or a missing one', () => {
+    expect(mergeWidgetIntoTab(WIDGETS(), 'news-1', 'news-1')).toBeNull()
+    expect(mergeWidgetIntoTab(WIDGETS(), 'nope', 'news-1')).toBeNull()
+    expect(mergeWidgetIntoTab(WIDGETS(), 'news-1', 'nope')).toBeNull()
+  })
+  it('the Agent\'s door does not depend on the Float switch, and Float itself stays unexposed (FLOAT_BUTTON_ON false)', () => {
+    const src = fs.readFileSync(path.resolve(globalThis.process.cwd(), 'src/pages/charts/ChartsWorkspace.jsx'), 'utf8')
+    expect(src).toMatch(/^const FLOAT_BUTTON_ON = false$/m)
+    const lines = src.split('\n').filter(l => /\bmergeTab:/.test(l))
+    expect(lines).toHaveLength(2)                                                   // agentWidgetOpsRef + buildWorkspaceHost widgetOps
+    for (const l of lines) expect(l).not.toMatch(/FLOAT_BUTTON_ON|handleFloatWidget\b/)
+    // the float header's own handler is the same computation
+    expect(src).toMatch(/const widgets = mergeWidgetIntoTab\(prev\.widgets, floatId, targetId\)/)
+    // nothing exposes floating to the Agent
+    const ops = src.slice(src.indexOf('agentWidgetOpsRef.current = {'), src.indexOf('const agentLayoutsRef = useRef(null)'))
+    expect(ops).not.toMatch(/handleFloatWidget\b|handleDockFloatWidget|handlePopOutWidget/)
+  })
+})
+
+describe('widget.mergeAsTab — a GRID widget into another widget\'s tabs, exact Undo', () => {
+  it('merges (deterministic tab id, re-plan writes the same board), then Undo restores the board byte for byte', async () => {
+    const b = board()
+    const orig = bytes(b.state.widgets)
+    const { p } = await plan(b.host, merge('wl-1', 'news-1'))
+    expect(p.ok, JSON.stringify(p.refusals)).toBe(true)
+    const again = await plan(b.host, merge('wl-1', 'news-1'))
+    expect(JSON.stringify(again.p.plans[0].patch)).toBe(JSON.stringify(p.plans[0].patch))
+    const { res } = await run(b.host, merge('wl-1', 'news-1'))
+    expect(b.state.widgets.map(w => w.id)).toEqual(['c1', 'news-1'])
+    const t = b.state.widgets.find(w => w.id === 'news-1')
+    expect(t.wtabs).toEqual([{ id: 'wta1', type: 'watchlist', color: 'A', opts: { watchKey: 'abc', watchName: 'Swing' } }])
+    expect(t.activeWtab).toBe(1)
+    expect({ x: t.x, y: t.y, w: t.w, h: t.h }).toEqual({ x: 12, y: 0, w: 12, h: 10 })
+    expect(res.lines[0]).toMatch(/Moved the Watchlist.* into the .* as a tab/)
+    expect(res.undo).toBeTruthy()
+    expect((await undoEntry(b.host, res.undo)).ok).toBe(true)
+    expect(bytes(b.state.widgets)).toBe(orig)                                       // source whole (type, color, opts, cell); target without tab keys
+    const back = b.state.widgets.find(w => w.id === 'news-1')
+    expect('wtabs' in back || 'activeWtab' in back).toBe(false)
+  })
+  it('a target that already had tabs gets exactly those tabs (and its active tab) back', async () => {
+    const ws = WIDGETS()
+    ws[1] = { ...ws[1], wtabs: [{ id: 'wt0abc', type: 'fundamentals', color: 'B', opts: {} }], activeWtab: 0, mainTabName: 'Feed' }
+    const b = board(ws)
+    const orig = bytes(b.state.widgets)
+    const { res } = await run(b.host, merge('wl-1', 'news-1'))
+    const t = b.state.widgets.find(w => w.id === 'news-1')
+    expect(t.wtabs.map(x => x.id)).toEqual(['wt0abc', 'wta2'])
+    expect(t.activeWtab).toBe(2)
+    expect((await undoEntry(b.host, res.undo)).ok).toBe(true)
+    expect(bytes(b.state.widgets)).toBe(orig)
+  })
+  it('a chart merges into another widget\'s tabs and comes back whole (its settings and timeframe)', async () => {
+    const b = board()
+    const orig = bytes(b.state.widgets)
+    const { res } = await run(b.host, merge('c1', 'wl-1'))
+    const t = b.state.widgets.find(w => w.id === 'wl-1')
+    expect(t.wtabs[0]).toMatchObject({ type: 'chart', color: 'A', opts: { tf: 'W', settings: { chartType: 'bars' } } })
+    expect((await undoEntry(b.host, res.undo)).ok).toBe(true)
+    expect(bytes(b.state.widgets)).toBe(orig)
+  })
+  it('Undo refuses once the merged widget has changed since (the stale-Undo rule)', async () => {
+    const b = board()
+    const { res } = await run(b.host, merge('wl-1', 'news-1'))
+    b.state.widgets = b.state.widgets.map(w => (w.id === 'news-1' ? { ...w, activeWtab: 0 } : w))
+    expect((await undoEntry(b.host, res.undo)).ok).toBe(false)
+  })
+})
+
+describe('widget.mergeAsTab — refusals', () => {
+  const reason = async (b, widget, into) => (await plan(b.host, merge(widget, into))).p.refusals[0]?.reason || null
+  it('the source IS the target', async () => {
+    expect(await reason(board(), 'news-1', 'news-1')).toMatch(/same widget/)
+  })
+  it('a widget that does not exist (either side)', async () => {
+    expect(await reason(board(), 'ghost', 'news-1')).toMatch(/no widget “ghost”/)
+    expect(await reason(board(), 'news-1', 'ghost')).toMatch(/no widget “ghost”/)
+  })
+  it('a board without the seam refuses rather than guessing', async () => {
+    const b = makeBoard(WIDGETS(), { A: 'AAPL' })
+    expect(await reason(b, 'wl-1', 'news-1')).toMatch(/isn't available/)
+  })
+  it('a source with tabs of its own (they would be lost)', async () => {
+    const ws = WIDGETS()
+    ws[2] = { ...ws[2], wtabs: [{ id: 'wtx', type: 'fundamentals', color: 'A', opts: {} }], activeWtab: 0 }
+    expect(await reason(board(ws), 'wl-1', 'news-1')).toMatch(/tabs of its own/)
+  })
+  it('an unlinked source (its own ticker would not follow it)', async () => {
+    const ws = WIDGETS()
+    ws[0] = { ...ws[0], color: 'N' }
+    expect(await reason(board(ws), 'c1', 'news-1')).toMatch(/isn't linked/)
+  })
+  it('a target already holding the most tabs', async () => {
+    const ws = WIDGETS()
+    ws[1] = { ...ws[1], wtabs: Array.from({ length: 7 }, (_, i) => ({ id: `wt${i}`, type: 'fundamentals', color: 'B', opts: {} })), activeWtab: 0 }
+    expect(await reason(board(ws), 'wl-1', 'news-1')).toMatch(/already holds 8 tabs/)
+  })
+})
+
+describe('the rails read a move into tabs as a move, never a removal (structural, no words)', () => {
+  it('a merge has no destroying effect for either rail; a real removal still has one', async () => {
+    const b = board()
+    const merged = (await plan(b.host, merge('wl1-x', 'news-1'))).p
+    expect(merged.ok).toBe(false)                                                   // (an unknown widget: nothing planned)
+    const p1 = (await plan(b.host, merge('wl-1', 'news-1'))).p
+    expect(stateEffects(p1)).toEqual([])
+    expect(chartEffects(p1, b.host)).toEqual([])
+    const p2 = (await plan(b.host, merge('c1', 'wl-1'))).p                          // a CHART moved into a widget's tabs
+    expect(chartEffects(p2, b.host)).toEqual([])
+    expect(stateEffects(p2)).toEqual([])
+    const rm = (await plan(b.host, [{ action: 'widget.remove', target: 'board', args: { widget: 'wl-1' } }])).p
+    expect(stateEffects(rm).map(e => e.type)).toEqual(['remove'])
+    const rmc = (await plan(b.host, [{ action: 'widget.remove', target: 'board', args: { widget: 'c1' } }])).p
+    expect(chartEffects(rmc, b.host).map(e => e.type)).toEqual(['remove'])
+  })
+  it('movedIntoTabs: only an exact match in a NEW tab of a widget that stays; one tab accounts for one widget', () => {
+    const before = WIDGETS()
+    const after = mergeWidgetIntoTab(before, 'wl-1', 'news-1')
+    expect([...movedIntoTabs(before, after)]).toEqual(['wl-1'])
+    // the settings differ: no move
+    const forged = after.map(w => (w.id === 'news-1' ? { ...w, wtabs: [{ ...w.wtabs[0], opts: { watchKey: 'other' } }] } : w))
+    expect([...movedIntoTabs(before, forged)]).toEqual([])
+    // two identical widgets gone, one new tab: only one is a move
+    const twins = [...before, { ...before[2], id: 'wl-2', y: 0, x: 0 }]
+    expect(movedIntoTabs(twins, after.filter(w => w.id !== 'wl-2')).size).toBe(1)
+    // a tab that was already there accounts for nothing
+    expect([...movedIntoTabs(before, before.filter(w => w.id !== 'wl-1'))]).toEqual([])
+  })
+})

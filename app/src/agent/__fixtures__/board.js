@@ -8,7 +8,7 @@ import { buildWidgetSource, buildLayoutSource, buildWatchlistSource, buildWidget
 import { mergeChartSettings } from '../../components/chart/chartDefaults'
 import { chartTabList } from '../../pages/charts/chartTabs'
 
-export function makeBoard(widgets, groupSyms = { A: 'AAPL' }, { failAddAt = null, layouts = null, watchlists = null, minOf = null, repack = null, resize = null, catalog = null } = {}) {
+export function makeBoard(widgets, groupSyms = { A: 'AAPL' }, { failAddAt = null, layouts = null, watchlists = null, minOf = null, repack = null, resize = null, mergeTab = null, catalog = null } = {}) {
   const state = { widgets: widgets.map(w => ({ color: 'A', opts: {}, ...w })), groupSyms: { ...groupSyms } }
   let n = 0
   let adds = 0
@@ -34,7 +34,14 @@ export function makeBoard(widgets, groupSyms = { A: 'AAPL' }, { failAddAt = null
     applyBoard: (p) => {
       if (state.failApplyBoard) throw new Error('the board refused the write')
       state.boardWrites = (state.boardWrites || 0) + 1
-      let ws = state.widgets.filter(w => !(p.remove || []).includes(w.id)).map(w => (p.set?.[w.id] ? { ...w, ...p.set[w.id] } : w))
+      let ws = state.widgets.filter(w => !(p.remove || []).includes(w.id)).map(w => {
+        const d = p.set?.[w.id]
+        if (!d) return w
+        // ChartsWorkspace's writer: a widget-tab key set to null is dropped, not stored (the tab-less widget it was)
+        const n = { ...w, ...d }
+        for (const k of ['wtabs', 'activeWtab', 'wtabOrder', 'mainTabName']) if (k in d && d[k] == null) delete n[k]
+        return n
+      })
       for (const r of p.restore || []) if (!ws.some(w => w.id === r.id)) ws.push(r)
       state.widgets = ws
     },
@@ -42,6 +49,8 @@ export function makeBoard(widgets, groupSyms = { A: 'AAPL' }, { failAddAt = null
     minOf: minOf || (() => ({ minW: 2, minH: 3 })),
     // the product's own geometry, when a test passes it (ChartsWorkspace repackAroundMoved / resolveResize): a drop and an edge drag
     ...(repack ? { repack } : {}), ...(resize ? { resize } : {}),
+    // the float header's merge into tabs (ChartsWorkspace mergeWidgetIntoTab), when a test passes it
+    ...(mergeTab ? { mergeTab } : {}),
     remove: (id) => { state.widgets = state.widgets.filter(w => w.id !== id) },
     color: (id, color) => { state.widgets = state.widgets.map(w => (w.id === id ? { ...w, color } : w)) },
     cancelPending: () => {},

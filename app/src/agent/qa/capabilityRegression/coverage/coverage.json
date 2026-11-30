@@ -1,53 +1,53 @@
 {
  "generatedBy": "app/src/agent/qa/capabilityRegression/inventory.test.js (UPDATE_CAPREG=1)",
  "catalog": {
-  "all": 299,
-  "withProductionKinds": 265,
+  "all": 300,
+  "withProductionKinds": 266,
   "darkGated": 34
  },
  "totals": {
-  "capabilities": 299,
-  "withAnyRegressionCase": 248,
+  "capabilities": 300,
+  "withAnyRegressionCase": 249,
   "perProtection": {
    "nl": {
-    "covered": 245,
-    "applicable": 299
+    "covered": 246,
+    "applicable": 300
    },
    "routing": {
-    "covered": 242,
-    "applicable": 299
+    "covered": 243,
+    "applicable": 300
    },
    "args": {
-    "covered": 248,
-    "applicable": 299
+    "covered": 249,
+    "applicable": 300
    },
    "execution": {
-    "covered": 245,
-    "applicable": 299
+    "covered": 246,
+    "applicable": 300
    },
    "receipt": {
-    "covered": 214,
-    "applicable": 299
+    "covered": 215,
+    "applicable": 300
    },
    "refusal": {
     "covered": 35,
-    "applicable": 299
+    "applicable": 300
    },
    "permission": {
-    "covered": 291,
-    "applicable": 299
+    "covered": 292,
+    "applicable": 300
    },
    "undo": {
-    "covered": 86,
-    "applicable": 146
+    "covered": 87,
+    "applicable": 147
    },
    "multiStep": {
     "covered": 43,
-    "applicable": 299
+    "applicable": 300
    },
    "phrasings": {
-    "covered": 238,
-    "applicable": 299
+    "covered": 239,
+    "applicable": 300
    }
   }
  },
@@ -131,6 +131,36 @@
    "level": "a",
    "intent": "widget.readOptions",
    "phrasing": "how is that one set right now"
+  },
+  {
+   "id": "GAP-MERGE-TAB-ROUTE",
+   "router": "v1+v2",
+   "owner": "pl-mergetab",
+   "reason": "widget.mergeAsTab rides the layouts group as a guest (phrase freeze: no new words or group; in workspace the NL-1 reroute budget no longer fits, in boardEdit three first-call requests are displaced). A merge said without a layout / workspace word is not routed on the FIRST call; the model reaches it by a reroute (capreg (c) passes). Follow-up: an AUDIT-reviewed routing home (budget re-check).",
+   "mode": "\"merge the watchlist into the news widget as a tab\" → widget.mergeAsTab",
+   "level": "a",
+   "intent": "widget.mergeAsTab",
+   "phrasing": "merge the watchlist into the news widget as a tab"
+  },
+  {
+   "id": "GAP-MERGE-TAB-ROUTE",
+   "router": "v1+v2",
+   "owner": "pl-mergetab",
+   "reason": "widget.mergeAsTab rides the layouts group as a guest (phrase freeze: no new words or group; in workspace the NL-1 reroute budget no longer fits, in boardEdit three first-call requests are displaced). A merge said without a layout / workspace word is not routed on the FIRST call; the model reaches it by a reroute (capreg (c) passes). Follow-up: an AUDIT-reviewed routing home (budget re-check).",
+   "mode": "\"put my watchlist inside the news widget as a tab\" → widget.mergeAsTab",
+   "level": "a",
+   "intent": "widget.mergeAsTab",
+   "phrasing": "put my watchlist inside the news widget as a tab"
+  },
+  {
+   "id": "GAP-MERGE-TAB-ROUTE",
+   "router": "v1+v2",
+   "owner": "pl-mergetab",
+   "reason": "widget.mergeAsTab rides the layouts group as a guest (phrase freeze: no new words or group; in workspace the NL-1 reroute budget no longer fits, in boardEdit three first-call requests are displaced). A merge said without a layout / workspace word is not routed on the FIRST call; the model reaches it by a reroute (capreg (c) passes). Follow-up: an AUDIT-reviewed routing home (budget re-check).",
+   "mode": "\"combine the watchlist and the news widget into one widget with tabs\" → widget.mergeAsTab",
+   "level": "a",
+   "intent": "widget.mergeAsTab",
+   "phrasing": "combine the watchlist and the news widget into one widget with tabs"
   },
   {
    "id": "CG-13",
@@ -15745,6 +15775,61 @@
     "refusal": [],
     "permission": [],
     "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "widget.mergeAsTab": {
+   "domain": "widget",
+   "group": "layouts",
+   "target": "board",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "charts"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": true,
+    "multiStep": false,
+    "phrasings": true
+   },
+   "phrasings": 5,
+   "evidence": {
+    "nl": [
+     "widget.mergeAsTab: \"merge the watchlist into the news widget as a tab\"",
+     "widget.mergeAsTab: \"put my watchlist inside the news widget as a tab\"",
+     "widget.mergeAsTab: \"combine the watchlist and the news widget into one widget with tabs\"",
+     "widget.mergeAsTab: \"merge the watchlist into the news widget as a tab in my workspace\"",
+     "widget.mergeAsTab: \"in this layout, merge the watchlist into the news widget\""
+    ],
+    "routing": [
+     "widget.mergeAsTab: \"merge the watchlist into the news widget as a tab in my workspace\"",
+     "widget.mergeAsTab: \"in this layout, merge the watchlist into the news widget\""
+    ],
+    "args": [
+     "corpus widget.mergeAsTab"
+    ],
+    "execution": [
+     "widget.mergeAsTab (c)"
+    ],
+    "receipt": [
+     "widget.mergeAsTab (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [
+     "widget.mergeAsTab: undo restores"
+    ],
     "multiStep": [],
     "phrasings": []
    }

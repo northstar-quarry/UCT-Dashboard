@@ -11,6 +11,7 @@ import { mergeChartSettings } from '../components/chart/chartDefaults'
 import { allCapabilityNames, getCapability, getTargetKind } from './capabilities'
 import { planOps, collectTargets } from './executor'
 import { chartEffects, chartRailRefusal, RAIL_KINDS } from './chartRail'
+import { mergeWidgetIntoTab } from '../pages/charts/ChartsWorkspace'
 
 registerBuiltins()
 
@@ -36,7 +37,8 @@ const VIEW = { firstMs: 0, lastMs: 1, rightMs: 1, activeRange: null, atDefaultVi
   // chartReplay.playback: the toolbar's Replay / Time Machine bar, present and OFF (so its ops are planned by the real planner)
   replay: { can: true, mode: false, playing: false, speed: 1, index: null, total: 100, dateMs: null, firstMs: 0, lastMs: 99 * 86400000 } }
 function fixture() {
-  const b = makeBoard(...BOARD(), { layouts: LAYOUTS })
+  // (the board's merge-into-tabs seam, so widget.mergeAsTab's apply() runs on the real state)
+  const b = makeBoard(...BOARD(), { layouts: LAYOUTS, mergeTab: mergeWidgetIntoTab })
   const base = b.host.charts
   const charts = { ...base, read: (r) => { const x = base.read(r); return x && { ...x, view: VIEW } }, list: () => base.list().map(x => ({ ...x, view: VIEW })),
     canManageIndicators: () => true, canCreateIndicator: () => true }

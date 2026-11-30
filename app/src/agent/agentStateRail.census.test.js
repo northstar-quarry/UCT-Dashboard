@@ -15,6 +15,7 @@ import { allCapabilityNames, getCapability, getTargetKind } from './capabilities
 import { planOps, collectTargets, prepareOps } from './executor'
 import { stateEffects, stateRailRefusal, stateRailDecision, STATE_KINDS } from './stateRail'
 import { RAIL_KINDS } from './chartRail'
+import { mergeWidgetIntoTab } from '../pages/charts/ChartsWorkspace'
 
 vi.stubEnv('VITE_INDICATOR_TEMPLATES_ENABLED', '1')
 registerBuiltins()
@@ -107,7 +108,7 @@ async function census() {
     const cap = getCapability(name)
     if (cap.query) continue
     const kind = getTargetKind(cap.target)
-    const { host } = stateFixture()
+    const { host } = stateFixture({ mergeTab: mergeWidgetIntoTab })
     let targets
     try { targets = collectTargets(host, [cap.target]) } catch { targets = new Map() }
     const refs = [...targets.keys()].slice(0, 3)
