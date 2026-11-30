@@ -191,6 +191,7 @@ export function registerChartSetupCapabilities() {
         const all = env?.target?.othersLook?.(src.cs)
         if (!all) return 'Apply to all charts works on the Charts board only.'
         if (!all.count) return 'Every other chart in this layout already looks like that one (or there is no other chart).'
+        if (all.inexact) return 'One of the other charts on this layout was saved by an older version without its own options, so I could not undo this exactly — open its Chart Settings once (or use Apply to all charts there) and ask again.'
         return null
       }
       if (src.ref === env?.target?.ref) return 'That is the same chart — name the chart to copy the look from.'

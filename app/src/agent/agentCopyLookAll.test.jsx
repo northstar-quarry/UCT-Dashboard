@@ -12,6 +12,10 @@ import { commitPlan, undoEntry } from './runtime'
 import { applyAppearanceToOtherCharts } from '../pages/charts/chartAppearanceAll'
 import { mergeChartSettings } from '../components/chart/chartDefaults'
 import { makeBoard } from './__fixtures__/board'
+import { addWidgetTab } from '../pages/charts/widgetTabs'
+import { addChartTab } from '../pages/charts/chartTabs'
+import { parseLayout } from '../pages/charts/ChartsWorkspace'
+import { WIDGET_REGISTRY } from '../widgets/registry'
 
 registerBuiltins()
 const CTX = { surface: 'charts' }
@@ -101,5 +105,39 @@ describe('to: "all" — Apply to all charts', () => {
   })
   it('is always a card (risk confirm), never applied silently', () => {
     expect(getCapability('chartSetup.copyLook').risk).toBe('confirm')
+  })
+})
+
+// AUDIT (11-29): the board writer can SET a field, never remove one — so a chart widget with no `opts` key would come back
+// from a to:'all' Undo as `opts: null`. Every widget the board model CREATES carries opts; a board LOADED as stored is kept
+// as it was (parseLayout), so a legacy widget without opts is refused by to:'all' instead of being written un-undoably.
+describe('every widget the board model creates has an `opts` key (the no-opts Undo edge stays out of reach)', () => {
+  it('a widget tab of every registered type, made through the product’s addWidgetTab, carries an opts object', () => {
+    const host = { id: 'w1', type: 'chart', color: 'A', x: 0, y: 0, w: 12, h: 10, opts: {} }
+    for (const type of Object.keys(WIDGET_REGISTRY)) {
+      for (const opts of [undefined, null, {}, { a: 1 }]) {
+        const t = addWidgetTab(host, { type, ...(opts === undefined ? {} : { opts }) }).wtabs.at(-1)
+        expect(t.opts !== null && typeof t.opts === 'object' && !Array.isArray(t.opts), `${type} tab (${JSON.stringify(opts)})`).toBe(true)
+      }
+    }
+  })
+  it('a chart tab is born with its own settings (never a missing key)', () => {
+    const t = addChartTab({}).chartTabs.at(-1)
+    expect(t.settings && typeof t.settings === 'object').toBe(true)
+  })
+  it('a stored board is LOADED as it was — a widget saved without opts keeps no opts key (why to:all guards it)', () => {
+    const l = parseLayout(JSON.stringify({ widgets: [{ id: 'old', type: 'chart', color: 'A', x: 0, y: 0, w: 12, h: 10 }], cols: 24, version: 1 }))
+    expect('opts' in l.widgets[0]).toBe(false)
+  })
+  it('to:all over a chart with no opts key is refused, and nothing is written', async () => {
+    const { host, state } = world()
+    // the board as the workspace holds it: `tr` was saved by an older writer with no opts key (the chart adapter still reads)
+    const snap = host.widgets.snapshot
+    host.widgets.snapshot = () => { const v = snap(); return { ...v, raw: v.raw.map(w => (w.id === 'tr' ? (({ opts: _o, ...rest }) => rest)(w) : w)) } }   // eslint-disable-line no-unused-vars
+    const before = looks(state)
+    const { p } = await plan(host, [copy('tl', 'tl', 'all')])
+    expect(p.ok).toBe(false)
+    expect(p.refusals[0].reason).toMatch(/could not undo this exactly/)
+    expect(looks(state)).toBe(before)
   })
 })

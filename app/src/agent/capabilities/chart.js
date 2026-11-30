@@ -390,13 +390,21 @@ function othersLook(host, ref, cs) {
   try { seed = mergeChartSettings(host?.prefs?.read?.()?.chart_settings ?? null) } catch { seed = null }
   const r = applyAppearanceToOtherCharts(raw, { chartId, tabId }, cs, seed)
   const set = {}, back = {}, names = []
+  // a widget with NO stored opts / wtabs key (a legacy or hand-written layout: parseLayout keeps it as it is) could not be put
+  // back byte for byte — the board writer can set a field, never remove one — so such a board is refused, never half-undoable
+  let inexact = false
   let charts = []
   try { charts = host?.charts?.list?.() || [] } catch { charts = [] }
   for (const w of r.widgets) {
     const o = raw.find(x => x.id === w.id)
     if (!o) continue
     const d = {}, b = {}
-    for (const f of LOOK_FIELDS) if (JSON.stringify(w[f] ?? null) !== JSON.stringify(o[f] ?? null)) { d[f] = clone(w[f] ?? null); b[f] = o[f] === undefined ? null : clone(o[f]) }
+    for (const f of LOOK_FIELDS) {
+      if (JSON.stringify(w[f] ?? null) === JSON.stringify(o[f] ?? null)) continue
+      if (o[f] === undefined) inexact = true
+      d[f] = clone(w[f] ?? null)
+      b[f] = o[f] === undefined ? null : clone(o[f])
+    }
     if (!Object.keys(d).length) continue
     set[w.id] = d
     back[w.id] = b
@@ -404,7 +412,7 @@ function othersLook(host, ref, cs) {
     const c = charts.find(x => String(x.ref).split('~')[0] === String(w.id))
     names.push(c?.label || (w.type === 'chart' ? 'a chart' : 'a chart in a widget tab'))
   }
-  return { set, back, names, count: Object.keys(set).length }
+  return { set, back, names, count: Object.keys(set).length, inexact }
 }
 
 // ── target kind ─────────────────────────────────────────────────────────────
