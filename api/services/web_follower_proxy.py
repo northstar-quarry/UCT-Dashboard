@@ -66,6 +66,8 @@ FOLLOWER_ROUTES: dict[str, str] = {
     "/api/j2/settings": "journal_two settings SQLite: " + _DB,
     "/api/voice/settings": "voice_settings_service SQLite (its ALTER is idempotent): " + _DB,
     "/api/voice/insights/pending": "requires_voice_access (DB plan) + a voice_proactive_service SELECT",
+    "/api/voice/insights/unspoken": "requires_voice_access (DB plan) + voice settings SQLite + the same "
+                                    "list_pending_insights SELECT as /insights/pending (2026-11-30 audit)",
     "/api/community/status": "env flags + community_store SQLite: " + _DB,
     "/api/community/unread": "require_community (env + DB plan) + a community_store SQLite count",
     "/api/indicator-alerts/delivery-health": "alert_fired_log SQLite reads: " + _DB,
@@ -103,6 +105,12 @@ NOT_ON_FOLLOWER: dict[str, str] = {
     "/api/etf/symbols": "VENDOR-ON-MISS: a cold paginated Massive ETF listing per process",
     "/api/ticker-logo/{sym}": "VENDOR-ON-MISS: resolve cap and dedup are in-process (_INFLIGHT 8)",
     "/api/chart/markers/{ticker}": "VENDOR-ON-MISS: provider build, refresh dedup in-process",
+    # ── 2026-11-30 audit of the next most-requested GETs (web-front's logs, the open): stay on the leader ──
+    "/api/ticker-meta/{ticker}": "VENDOR-ON-MISS: FMP + Massive -> yfinance -> Finnhub build behind a 24 h cache",
+    "/api/r/chart-settings": "_check_token's _rate_limit counts hits in an in-process list: a follower would double "
+                             "the render routes' per-minute budget",
+    "/api/bars-history/{ticker}": "the history proxy's circuit breaker is per process, and breadth / indicator / "
+                                  "crypto series are composed from leader-held stores and warm caches",
 }
 
 #: ⭐ THE LONG-LIVED FEEDS: GET event streams that never end on their own. Only THESE end at the shutdown signal
