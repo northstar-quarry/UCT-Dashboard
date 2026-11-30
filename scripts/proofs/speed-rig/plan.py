@@ -203,6 +203,10 @@ ACT_PASSES = [
     # hover, pan, zoom, list scroll, search, a menu, timeframes, flips, pages), with INP, long tasks, LoAF scripts, frame deltas,
     # idle busy % and a CPU profile; re-run after each fix
     ("smooth-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=smooth", "--run-timeout-s=1200"], 13, 0, True),
+    # (2026-11-30, the owner's bar: EVERY interaction <= 40 ms p100) THE 40 ms SCOREBOARD: every member interaction (flips by
+    # arrow / click / typed, every timeframe, hover, pan, zoom, list scroll, search keys, menus, page switches both ways, Charts
+    # open warm and cold), each graded input -> next paint AND input -> content-correct paint; scoreboard.py writes the table
+    ("score-m1", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=score", "--one-run=B", "--run-timeout-s=1500"], 13, 0, True),
     # the same with every press's bars / hist answers captured (the lead: which answer lands when a card's rows fall or it blanks)
     ("scangrid-cap", ["--tf=D", "--pattern=scangrid", "--act-n=8", "--act-dwell=3000", "--scangrid-net=1"], 13, 0, True),
     ("live-m5h1", [f"--board={BOARDS_DIR}/m5h1-board.json", "--pattern=live", "--live-ms=240000", "--live-synthetic=20"], 13, 0, True),
@@ -518,7 +522,7 @@ def self_check() -> None:
     acts = [p for p in allp if p["name"].startswith("ACT-")]
     assert len(acts) == len(ACT_PASSES) and all(any(a.startswith("--pattern=") for a in p["args"]) for p in acts)
     assert not any(re.search("^COV-", p["name"]) for p in acts)
-    known = {"pan", "wheel", "hover", "ind", "ext", "range", "search", "wlswitch", "layout", "resize", "bg", "open", "reopen", "popup", "live", "scangrid", "pageswitch", "smooth"}
+    known = {"pan", "wheel", "hover", "ind", "ext", "range", "search", "wlswitch", "layout", "resize", "bg", "open", "reopen", "popup", "live", "scangrid", "pageswitch", "smooth", "score"}
     pats = {next(a.split("=", 1)[1] for a in p["args"] if a.startswith("--pattern=")) for p in acts}
     # (2026-11-29) an ACT pass may also run the switch pattern ('down') with a diagnostic (arrows-ladder-m1)
     assert known <= pats and pats - known <= {"down"}, "a pattern without a pass or a pass without a pattern"

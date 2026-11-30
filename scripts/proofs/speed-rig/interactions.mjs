@@ -24,7 +24,7 @@
 // paint-probe.js's paint stamps. The sampler copies no series per frame (the indicator pass reads its new series until
 // it is found: that read is in its timings, and says so).
 
-export const ACT_KINDS = new Set(['smooth', 'pageswitch', 'scangrid', 'pan', 'wheel', 'hover', 'ind', 'ext', 'range', 'search', 'wlswitch', 'layout', 'resize', 'bg', 'open', 'reopen', 'popup', 'live'])
+export const ACT_KINDS = new Set(['score', 'smooth', 'pageswitch', 'scangrid', 'pan', 'wheel', 'hover', 'ind', 'ext', 'range', 'search', 'wlswitch', 'layout', 'resize', 'bg', 'open', 'reopen', 'popup', 'live'])
 
 // ── page side (serialised with Function.prototype.toString: each is self-contained) ───────────────────────────────────
 function actLib(armed = false, armHover = false) {
@@ -1152,6 +1152,162 @@ export async function runActs(ctx) {
     const got = await run(`(()=>{const S=window.__sm;return {ev:S.ev,loaf:S.loaf,long:S.long,frames:S.frames}})()`)
     acts.push({ i: ai++, kind, sub: 'smooth sweep', from: 0, phases, idleBusy, ...got })
     flush()
+  } else if (kind === 'score') {
+    // ⭐ (2026-11-30, the owner's bar: EVERY interaction <= 40 ms, p100) THE 40 ms SCOREBOARD. Every member interaction, each
+    // instance on the page clock: the INPUT time (the event's own timeStamp, first input after the arm), its Event Timing
+    // entries (input -> next paint, INP), and for the discrete ones the CONTENT-CORRECT paint: the first frame (a message-
+    // channel turn after that frame's rAF) on which the page shows what the input asked for (the right symbol drawn on every
+    // linked chart with its label agreeing, the right timeframe, the popup open, the page's content in place and nothing
+    // loading). Throughout: LoAF scripts, long tasks, frame times and a 1 ms CPU profile (<out>.score.cpuprofile) for
+    // scoreboard.py's attribution. Then Charts opened: warm reloads and cold (storage cleared, still signed in).
+    const SC_JS = `(()=>{if(window.__scOn)return true;window.__scOn=true;const S=window.__sc={ev:[],loaf:[],long:[],frames:[],inp:[],cur:null,rec:[]};
+      try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(S.ev.length<40000)S.ev.push({n:e.name,s:Math.round(e.startTime*10)/10,d:Math.round(e.duration),id:e.interactionId||0,ps:Math.round(e.processingStart*10)/10,pe:Math.round(e.processingEnd*10)/10})}}).observe({type:'event',durationThreshold:16,buffered:true})}catch(e){}
+      try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(S.loaf.length<20000)S.loaf.push({s:Math.round(e.startTime),d:Math.round(e.duration),blk:Math.round(e.blockingDuration||0),scripts:(e.scripts||[]).slice(0,10).map((x)=>({inv:String(x.invoker||'').slice(0,100),src:String(x.sourceURL||'').replace(location.origin,'').slice(0,140),fn:String(x.sourceFunctionName||'').slice(0,80),pos:x.sourceCharPosition,s:Math.round(x.startTime),d:Math.round(x.duration),fs:Math.round(x.forcedStyleAndLayoutDuration||0)}))})}}).observe({type:'long-animation-frame',buffered:true})}catch(e){}
+      try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(S.long.length<20000)S.long.push({s:Math.round(e.startTime),d:Math.round(e.duration)})}}).observe({type:'longtask',buffered:true})}catch(e){}
+      for(const ty of ['keydown','pointerdown','pointermove','wheel']){window.addEventListener(ty,(e)=>{if(!e.isTrusted)return;const C=S.cur;if(C&&C.t0==null)C.t0=Math.round(e.timeStamp*10)/10;if(S.inp.length<40000&&C&&C.cont)S.inp.push([C.k,ty,Math.round(e.timeStamp*10)/10])},{capture:true,passive:true})}
+      const vis=(e)=>{if(!e)return false;const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight&&!(window.__inHidden&&__inHidden(e))};
+      const H=()=>window.__uctChartDebug||{};
+      S.chartIds=()=>Object.keys(H()).filter((id)=>/^flip-chart/.test(id)&&document.querySelector('[data-widget-id="'+id+'"]'));
+      S.label=(id)=>{const W=[...document.querySelectorAll('[data-widget-id="'+id+'"]')].find(vis);const e=W?[...W.querySelectorAll('[data-testid="sym-label"]')].find(vis):null;return e?e.textContent.trim().split(/[\\s]+/)[0].toUpperCase():null};
+      S.drawn=(id)=>{try{const h=H()[id];const s=h&&h.drawnSeries?h.drawnSeries():null;const nb=h&&h.newestBar?h.newestBar():null;return {sym:s&&s.sym?String(s.sym).toUpperCase():null,tf:s&&s.tf!=null?String(s.tf):null,nb:!!nb}}catch(e){return {sym:null,tf:null,nb:false}}};
+      S.popups=()=>[...document.querySelectorAll('[role="menu"],[role="dialog"],[role="listbox"],[data-radix-popper-content-wrapper]')].filter(vis).length;
+      S.page=()=>{const m=document.querySelector('main')||document.body;const busy=[...m.querySelectorAll('[aria-busy="true"],[class*="skeleton" i],[class*="spinner" i],[class*="loading" i]')].filter(vis).length;return {p:location.pathname,txt:(m.innerText||'').length,busy,cv:[...m.querySelectorAll('canvas')].filter(vis).length}};
+      S.ok=(C)=>{const a=C.want||{};if(a.kind==='sym'){const ids=S.chartIds();if(!ids.length)return false;for(const id of ids){const d=S.drawn(id);if(!d.nb||!d.sym)return false;if(a.sym?d.sym!==a.sym:d.sym===a.from)return false;if(S.label(id)!==d.sym)return false}return true}
+        if(a.kind==='tf'){const d=S.drawn('flip-chart');return d.nb&&d.tf===a.tf&&!!d.sym&&S.label('flip-chart')===d.sym}
+        if(a.kind==='popup')return S.popups()>a.before;
+        if(a.kind==='popclose')return S.popups()<=a.before;
+        if(a.kind==='page'){const g=S.page();if(g.p!==a.to||g.busy>0||g.txt<200)return false;if(a.to==='/charts'){const ids=S.chartIds();if(!ids.length)return false;for(const id of ids){const d=S.drawn(id);if(!d.nb||!d.sym)return false}}return true}
+        if(a.kind==='text'){return [...document.querySelectorAll('[role="option"],[role="listbox"] *,[data-ticker],[data-sym]')].some((e)=>vis(e)&&(e.textContent||'').toUpperCase().includes(a.text))}
+        return false};
+      const ch=new MessageChannel();ch.port1.onmessage=()=>{const C=S.cur;if(!C||C.hit!=null||C.t0==null||!C.want)return;let ok=false;try{ok=S.ok(C)}catch(e){}if(ok)C.hit=Math.round(performance.now()*10)/10};
+      let last=0;const loop=(t)=>{if(S.frames.length<120000&&last)S.frames.push([Math.round(t*10)/10,Math.round((t-last)*10)/10]);last=t;const C=S.cur;if(C&&C.hit==null&&C.t0!=null&&C.want)ch.port2.postMessage(0);requestAnimationFrame(loop)};requestAnimationFrame(loop);
+      S.arm=(k,cls,want,cont)=>{S.cur={k,cls,want:want||null,cont:!!cont,t0:null,hit:null,armed:Math.round(performance.now()*10)/10};return true};
+      S.close=()=>{const C=S.cur;if(C){C.end=Math.round(performance.now()*10)/10;S.rec.push(C)}S.cur=null;return C};
+      return true})()`
+    await run(SC_JS)
+    const REP = Math.max(1, Number(arg('score-n', '1')))
+    let k = 0
+    // one instance: arm (what counts as done), the input, wait for the content (or the cap), close
+    const one = async (cls, want, input, cap = 3000, cont = false) => {
+      const kk = k++
+      await run(`window.__sc.arm(${kk},${JSON.stringify(cls)},${JSON.stringify(want)},${cont})`)
+      let note = null
+      try { note = await input() } catch (e) { note = { error: String(e && e.message || e).slice(0, 120) } }
+      if (want) { for (let w = 0; w < cap / 50; w++) { if (await run('!!(window.__sc.cur&&window.__sc.cur.hit!=null)')) break; await sleep(50) } }
+      await sleep(cont ? 200 : 350)
+      const C = await run('window.__sc.close()')
+      if (note && C) C.note = note
+      return C
+    }
+    await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 1000 })
+    // the profile's clock onto the page's: performance.now() either side of Profiler.start (profile.startTime is that instant)
+    const profA = await run('performance.now()'); await c.send('Profiler.start'); const profB = await run('performance.now()')
+    const p1 = await plot('flip-chart'); const p2 = await plot('flip-chart-2')
+    const rows = async () => run(`(()=>{const R=(document.querySelector('[data-board-current]')||document);return [...R.querySelectorAll('[data-watch-sym]')].filter((e)=>e.getBoundingClientRect().width>0&&!__inHidden(e)).map((e)=>{const b=e.getBoundingClientRect();return {s:e.getAttribute('data-watch-sym').toUpperCase(),x:b.x+b.width/2,y:b.y+b.height/2}})})()`)
+    const cur = () => run(`window.__sc.drawn('flip-chart').sym`)
+    for (let rep = 0; rep < REP; rep++) {
+      // 1) SYMBOL FLIP by arrow (the chart focused), 20
+      for (let n = 0; n < 20; n++) { const from = await cur(); await focusChart(); await one('flip: arrow', { kind: 'sym', from }, () => key('ArrowDown', 'ArrowDown', 40), 4000); await sleep(400) }
+      // 2) SYMBOL FLIP by a click on a watchlist row, 10
+      for (let n = 0; n < 10; n++) {
+        const rs = await rows(); const now = await cur(); const cand = rs.filter((r) => r.s !== now && r.y > 60 && r.y < 1000)
+        if (!cand.length) break
+        const r = cand[(n * 7 + 3) % cand.length]
+        await one('flip: watchlist click', { kind: 'sym', sym: r.s }, () => clickAt(r.x, r.y), 4000); await sleep(400)
+      }
+      // 3) SYMBOL FLIP typed (type-to-search on the focused chart, then Enter), 6; every keystroke is also a 'search keystroke'
+      for (let n = 0; n < 6; n++) {
+        const rs = await rows(); const now = await cur(); const cand = rs.filter((r) => r.s !== now && /^[A-Z]{1,5}$/.test(r.s))
+        if (!cand.length) break
+        const sym = cand[(n * 5 + 1) % cand.length].s
+        await focusChart(); await sleep(200)
+        for (let q = 0; q < sym.length; q++) {
+          const ch = sym[q]
+          await one('search keystroke', { kind: 'text', text: sym.slice(0, q + 1) }, () => key(ch, `Key${ch}`, ch.charCodeAt(0), 0, ch), 1500)
+        }
+        await one('flip: typed + Enter', { kind: 'sym', sym }, () => key('Enter', 'Enter', 13, 0, '\r'), 4000); await sleep(400)
+      }
+      // 4) TIMEFRAME switch, every timeframe on the first chart's bar, twice round
+      const TFS = [['5m', '5'], ['15m', '15'], ['30m', '30'], ['1h', '60'], ['1D', 'D'], ['1W', 'W'], ['1M', 'M'], ['1m', '1']]
+      for (let r = 0; r < 2; r++) {
+        for (const [lab, code] of TFS) {
+          const b = await run(`(()=>{const W=[...document.querySelectorAll('[data-widget-id="flip-chart"]')].find((w)=>!__inHidden(w));if(!W)return null;const e=[...W.querySelectorAll('button')].find((x)=>(x.textContent||'').trim()===${JSON.stringify(lab)}&&x.getBoundingClientRect().width>0&&!__inHidden(x));if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`)
+          if (!b) continue
+          await one(`tf: ${lab}`, { kind: 'tf', tf: code }, () => clickAt(b.x, b.y), 5000); await sleep(400)
+        }
+      }
+      // 5) CROSSHAIR hover (every pointermove: input -> next paint), both charts
+      const sweep = async (p, ms) => { if (!p) return; const steps = Math.round(ms / 16); for (let q = 0; q <= steps; q++) { await mouse('mouseMoved', p.x + 10 + (p.w - 20) * (q / steps), p.y + p.h * (0.35 + 0.3 * Math.sin(q / 9))); await sleep(16) } }
+      await one('crosshair hover', null, async () => { await sweep(p1, 3000); await sweep(p2, 3000) }, 0, true)
+      // 6) DRAG-PAN
+      await one('pan (drag)', null, async () => {
+        if (!p1) return
+        for (let r = 0; r < 3; r++) { let x = p1.x + p1.w * 0.7; const y = p1.y + p1.h * 0.5; await mouse('mouseMoved', x, y); await mouse('mousePressed', x, y, { button: 'left', buttons: 1, clickCount: 1 }); for (let q = 0; q < 60; q++) { x -= 6; await mouse('mouseMoved', x, y, { button: 'left', buttons: 1 }); await sleep(16) } await mouse('mouseReleased', x, y, { button: 'left', buttons: 0, clickCount: 1 }); await sleep(300) }
+      }, 0, true)
+      // 7) WHEEL-ZOOM
+      await one('zoom (wheel)', null, async () => { if (!p1) return; const x = p1.x + p1.w * 0.6, y = p1.y + p1.h * 0.5; for (let q = 0; q < 24; q++) { await mouse('mouseWheel', x, y, { deltaX: 0, deltaY: q < 12 ? -120 : 120 }); await sleep(60) } }, 0, true)
+      // 8) WATCHLIST scroll
+      await one('watchlist scroll', null, async () => {
+        const wl = await run(`(()=>{const W=document.querySelector('[data-widget-id="flip-wl"]');if(!W)return null;const r=W.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height*0.6}})()`)
+        if (!wl) return { missing: 'watchlist' }
+        for (let q = 0; q < 30; q++) { await mouse('mouseWheel', wl.x, wl.y, { deltaX: 0, deltaY: q < 15 ? 100 : -100 }); await sleep(50) }
+      }, 0, true)
+      // 9) MENU / MODAL open and close: every visible popup trigger on the first chart, up to 4, twice each
+      const trig = await run(`(()=>{const W=[...document.querySelectorAll('[data-widget-id="flip-chart"]')].find((w)=>!__inHidden(w))||document;return [...W.querySelectorAll('[aria-haspopup]:not([aria-haspopup="false"])')].filter((x)=>{const r=x.getBoundingClientRect();return r.width>0&&r.height>0&&!__inHidden(x)}).slice(0,4).map((e)=>{const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,label:(e.getAttribute('aria-label')||e.textContent||'').trim().slice(0,30)}})})()`)
+      for (const b of trig || []) {
+        for (let r = 0; r < 2; r++) {
+          const before = await run('window.__sc.popups()')
+          await one(`menu open (${b.label})`, { kind: 'popup', before }, () => clickAt(b.x, b.y), 2000)
+          const open = await run('window.__sc.popups()')
+          await one('menu close (Escape)', { kind: 'popclose', before: Math.max(0, open - 1) }, () => key('Escape', 'Escape', 27), 2000); await sleep(300)
+        }
+      }
+      // 10) PAGE SWITCHES, both directions: Charts -> Flow -> Breadth -> Wire -> UCT 20 -> Charts, then the reverse
+      const PAGES = ['/charts', '/options-flow', '/breadth', '/morning-wire', '/uct-20']
+      const go = async (to) => {
+        const link = await run(`(()=>{const a=[...document.querySelectorAll('a[href="${to}"]')].find(e=>{const b=e.getBoundingClientRect();return b.width>0&&b.height>0});if(!a)return null;const b=a.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()`)
+        if (link) { await clickAt(link.x, link.y); return { via: 'link' } }
+        // no visible sidebar link: the route change as the router makes it; a Shift key first stamps the input time
+        await key('Shift', 'ShiftLeft', 16)
+        await run(`(()=>{history.pushState({}, '', ${JSON.stringify(to)});window.dispatchEvent(new PopStateEvent('popstate',{state:{}}));return true})()`)
+        return { via: 'route' }
+      }
+      const seq = [...PAGES.slice(1), PAGES[0], ...PAGES.slice(1).reverse(), PAGES[0]]
+      let from = '/charts'
+      for (const to of seq) { await one(`page: ${from} -> ${to}`, { kind: 'page', to }, () => go(to), 10000); await sleep(1500); from = to }
+    }
+    const { profile } = await c.send('Profiler.stop')
+    writeFileSync(OUT.replace(/\.json$/, '') + '.score.cpuprofile', JSON.stringify(profile))
+    const got = await run(`(()=>{const S=window.__sc;return {rec:S.rec,ev:S.ev,loaf:S.loaf,long:S.long,frames:S.frames,inp:S.inp}})()`)
+    acts.push({ i: ai++, kind, sub: 'score sweep', from: 0, profAt: [profA, profB], ...got })
+    flush()
+    // 11) CHARTS OPEN: warm reload x3, then cold x3 (IndexedDB, Cache Storage, service workers and the HTTP cache cleared;
+    // cookies kept: still signed in). Each document probed from its start: the first frame on which every chart draws a
+    // symbol with bars and its label agrees; the time is the new document's performance.now() (from the navigation's start)
+    const OPEN_JS = `(()=>{if(window.__scOpen)return;const O=window.__scOpen={hit:null,fcp:null,loaf:[]};const vis=(e)=>{if(!e)return false;const r=e.getBoundingClientRect();return r.width>0&&r.height>0};
+      const ok=()=>{const H=window.__uctChartDebug||{};const ids=Object.keys(H).filter((id)=>/^flip-chart/.test(id)&&document.querySelector('[data-widget-id="'+id+'"]'));if(!ids.length)return false;for(const id of ids){try{const h=H[id];const s=h.drawnSeries?h.drawnSeries():null;if(!s||!s.sym||!h.newestBar())return false;const W=[...document.querySelectorAll('[data-widget-id="'+id+'"]')].find(vis);const e=W?[...W.querySelectorAll('[data-testid="sym-label"]')].find(vis):null;if(!e||e.textContent.trim().split(/[\\s]+/)[0].toUpperCase()!==String(s.sym).toUpperCase())return false}catch(e){return false}}return true};
+      const ch=new MessageChannel();ch.port1.onmessage=()=>{if(O.hit==null&&ok())O.hit=Math.round(performance.now())};const loop=()=>{if(O.hit!=null)return;ch.port2.postMessage(0);requestAnimationFrame(loop)};requestAnimationFrame(loop);
+      try{new PerformanceObserver((l)=>{for(const e of l.getEntries())if(e.name==='first-contentful-paint')O.fcp=Math.round(e.startTime)}).observe({type:'paint',buffered:true})}catch(e){}
+      try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(O.loaf.length<5000)O.loaf.push({s:Math.round(e.startTime),d:Math.round(e.duration),blk:Math.round(e.blockingDuration||0),scripts:(e.scripts||[]).slice(0,10).map((x)=>({inv:String(x.invoker||'').slice(0,100),src:String(x.sourceURL||'').replace(location.origin,'').slice(0,140),fn:String(x.sourceFunctionName||'').slice(0,80),pos:x.sourceCharPosition,s:Math.round(x.startTime),d:Math.round(x.duration),fs:Math.round(x.forcedStyleAndLayoutDuration||0)}))})}}).observe({type:'long-animation-frame',buffered:true})}catch(e){}})()`
+    const { identifier: openScript } = await c.send('Page.addScriptToEvaluateOnNewDocument', { source: OPEN_JS })
+    const openOne = async (label, cold) => {
+      if (cold) {
+        const origin = new URL(ctx.base).origin
+        await c.send('Storage.clearDataForOrigin', { origin, storageTypes: 'indexeddb,cache_storage,service_workers' }).catch(() => {})
+        await c.send('Network.clearBrowserCache').catch(() => {})
+      }
+      await c.send('Page.navigate', { url: ctx.base + '/charts' })
+      let o = null
+      for (let w = 0; w < 60; w++) { await sleep(500); o = await run('window.__scOpen?{hit:window.__scOpen.hit,fcp:window.__scOpen.fcp}:null').catch(() => null); if (o && o.hit != null) break }
+      await sleep(1500)
+      const loaf = await run('window.__scOpen?window.__scOpen.loaf:[]').catch(() => [])
+      const marks = await run(`performance.getEntriesByType('mark').filter(m=>/^uct:/.test(m.name)).map(m=>({n:m.name,t:Math.round(m.startTime)}))`).catch(() => [])
+      acts.push({ i: ai++, kind, sub: `open: ${label}`, from: 0, cold, hit: o ? o.hit : null, fcp: o ? o.fcp : null, loaf, marks })
+      flush()
+    }
+    for (let r = 0; r < 3; r++) await openOne(`warm reload ${r + 1}`, false)
+    for (let r = 0; r < 3; r++) await openOne(`cold ${r + 1}`, true)
+    await c.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: openScript }).catch(() => {})
   } else if (kind === 'live') {
     const ms = Number(arg('live-ms', '120000'))
     // --live-sym=SYM (2026-11-30, the live open): the list row of that symbol is clicked first, so this pass's charts (the

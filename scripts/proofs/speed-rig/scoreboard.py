@@ -1,0 +1,310 @@
+"""The 40 ms scoreboard (ACT-score-*): every member interaction graded against the owner's bar.
+
+(2026-11-30, the owner) EVERY interaction <= 40 ms at p100 (p50 ~15). Each row is one interaction class; each instance is
+measured twice and the WORSE of the two is its score:
+  INP      input -> next paint: the longest Event Timing entry of that input (entries under 16 ms are not reported by the
+           browser; an input with none is counted as < 16 and shown as 16)
+  content  input -> the first frame showing what the input asked for (the right symbol on every linked chart with its label
+           agreeing, the right timeframe, the popup open / closed, the page's content in place with nothing loading, the
+           typed prefix in the dropdown); an instance that never got there inside its cap scores as its cap (a FAIL)
+Continuous gestures (hover, pan, zoom, list scroll) score every input event's INP, plus the worst frame gap while moving.
+Charts open: navigation start -> every chart drawing its symbol with bars (the new document's clock).
+For each FAIL: the top 3 causes inside the failing instances' windows, from the 1 ms CPU profile (self time, source-mapped
+when the maps are given) and the LoAF forced style / layout time.
+
+    python -I scoreboard.py <download dir> [--maps=<dir with <side>/assets/*.map>] [--live=<json>] [--md=<out.md>]
+
+--live: {"label": ..., "values": [ms, ...]} or {"label": ..., "p50": .., "p95": .., "p100": .., "n": ..} for the live
+tick receive -> paint row (measured by the live passes, not this one).
+"""
+import bisect
+import collections
+import glob
+import json
+import os
+import re
+import sys
+
+BAR = 40.0
+B64 = {c: i for i, c in enumerate('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/')}
+
+
+def vlq(seg):
+    out, val, shift = [], 0, 0
+    for ch in seg:
+        d = B64[ch]
+        val += (d & 31) << shift
+        if d & 32:
+            shift += 5
+        else:
+            out.append(-(val >> 1) if val & 1 else val >> 1)
+            val, shift = 0, 0
+    return out
+
+
+class Maps:
+    def __init__(self, root):
+        self.root, self.cache = root, {}
+
+    def load(self, side, js):
+        k = (side, js)
+        if k in self.cache:
+            return self.cache[k]
+        p = os.path.join(self.root or '', side, 'assets', js + '.map') if self.root else ''
+        if not p or not os.path.exists(p):
+            self.cache[k] = None
+            return None
+        m = json.load(open(p, encoding='utf-8'))
+        lines, src, sl, sc = [], 0, 0, 0
+        for line in m['mappings'].split(';'):
+            col, segs = 0, []
+            for s in line.split(','):
+                if not s:
+                    continue
+                v = vlq(s)
+                col += v[0]
+                if len(v) >= 4:
+                    src += v[1]; sl += v[2]; sc += v[3]
+                    segs.append((col, src, sl))
+            lines.append(segs)
+        self.cache[k] = (lines, m.get('sources') or [])
+        return self.cache[k]
+
+    def orig(self, side, url, line, col):
+        js = (url or '').split('?')[0].rsplit('/', 1)[-1]
+        mp = self.load(side, js) if js else None
+        if not mp or line is None or line < 0 or line >= len(mp[0]) or not mp[0][line]:
+            return None
+        segs = mp[0][line]
+        i = bisect.bisect_right([s[0] for s in segs], col) - 1
+        if i < 0:
+            return None
+        s = segs[i]
+        return f"{re.sub(r'^(\.\./)+', '', mp[1][s[1]] if s[1] < len(mp[1]) else '?')}:{s[2] + 1}"
+
+
+def q(xs, p):
+    xs = sorted(xs)
+    return None if not xs else round(xs[min(len(xs) - 1, int(round(p * (len(xs) - 1))))], 1)
+
+
+def klass(cls):
+    """An instance's row: timeframes, menus and page switches each get their own row by what was asked."""
+    if cls.startswith('menu open'):
+        return 'menu / modal open'
+    return cls
+
+
+def score_sweep(a):
+    """[(class, instance score, inp, content, window(t0, t1), note)] from one 'score sweep' record."""
+    ev = a.get('ev') or []
+    by_start = sorted(ev, key=lambda e: e['s'])
+    starts = [e['s'] for e in by_start]
+    out = []
+    inps = collections.defaultdict(list)
+    for k, ty, ts in a.get('inp') or []:
+        inps[k].append((ty, ts))
+    frames = a.get('frames') or []
+    for C in a.get('rec') or []:
+        t0, end = C.get('t0'), C.get('end')
+        if t0 is None:
+            out.append((klass(C['cls']), None, None, None, None, 'NO INPUT SEEN'))
+            continue
+        if C.get('cont'):
+            # every input event of the gesture: its own Event Timing entry (same start), else < 16
+            for ty, ts in inps.get(C['k'], []):
+                i = bisect.bisect_left(starts, ts - 0.6)
+                d = None
+                while i < len(by_start) and by_start[i]['s'] <= ts + 0.6:
+                    e = by_start[i]
+                    if e['n'] in (ty, 'pointermove' if ty == 'pointermove' else ty, 'mousemove', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'wheel'):
+                        d = max(d or 0, e['d'])
+                    i += 1
+                v = d if d is not None else 16.0
+                out.append((klass(C['cls']), v, v, None, (ts, ts + v), None))
+            fg = [d for t, d in frames if t0 <= t <= (end or t0)]
+            if fg:
+                out.append((klass(C['cls']) + ' [worst frame gap]', max(fg), None, None, (t0, end), None))
+            continue
+        # a discrete input: its interaction's entries (the input's own start, and its interactionId's siblings)
+        i = bisect.bisect_left(starts, t0 - 0.6)
+        ids, inp = set(), None
+        while i < len(by_start) and by_start[i]['s'] <= t0 + 0.6:
+            e = by_start[i]
+            inp = max(inp or 0, e['d'])
+            if e.get('id'):
+                ids.add(e['id'])
+            i += 1
+        for e in ev:
+            if e.get('id') and e['id'] in ids:
+                inp = max(inp or 0, e['d'])
+        inp = inp if inp is not None else 16.0
+        content = None
+        note = None
+        if C.get('want'):
+            if C.get('hit') is not None:
+                content = round(C['hit'] - t0, 1)
+            else:
+                content = round((end or t0) - t0, 1)
+                note = 'NEVER CORRECT inside the cap'
+        v = max(inp, content if content is not None else 0)
+        out.append((klass(C['cls']), v, inp, content, (t0, t0 + v), note))
+    return out
+
+
+def profile_causes(prof, prof_at, windows, maps, side, top=3):
+    """Top `top` self-time locations of the CPU profile inside the windows (page clock)."""
+    if not prof or not windows or not prof_at:
+        return []
+    base = (prof_at[0] + prof_at[1]) / 2.0      # performance.now() at profile.startTime
+    nodes = {n['id']: n for n in prof['nodes']}
+    t = prof['startTime']
+    ws = sorted(windows)
+    agg = collections.Counter()
+    for sid, dt in zip(prof.get('samples') or [], prof.get('timeDeltas') or []):
+        t += dt
+        pt = base + (t - prof['startTime']) / 1000.0
+        j = bisect.bisect_right([w[0] for w in ws], pt) - 1
+        if j < 0 or pt > ws[j][1]:
+            continue
+        nd = nodes.get(sid)
+        if not nd:
+            continue
+        cf = nd['callFrame']
+        fn = cf.get('functionName') or '(anonymous)'
+        if fn in ('(idle)', '(root)'):
+            continue
+        loc = maps.orig(side, cf.get('url'), cf.get('lineNumber'), cf.get('columnNumber')) if fn not in ('(program)', '(garbage collector)') else None
+        loc = loc or ((cf.get('url') or '').rsplit('/', 1)[-1][:40] + (f":{cf.get('lineNumber')}" if cf.get('url') else ''))
+        agg[(fn, loc)] += dt / 1000.0
+    return [(round(v), fn, loc) for (fn, loc), v in agg.most_common(top)]
+
+
+def loaf_style(loaf, windows):
+    """Forced style + layout ms of LoAF scripts inside the windows, and the scripts that forced the most."""
+    tot, by = 0, collections.Counter()
+    for lf in loaf or []:
+        for s in lf.get('scripts') or []:
+            if any(w0 - 1 <= s['s'] <= w1 for w0, w1 in windows) and s.get('fs'):
+                tot += s['fs']
+                by[(s.get('fn') or s.get('inv') or '?', (s.get('src') or '').rsplit('/', 1)[-1])] += s['fs']
+    return tot, by.most_common(2)
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    opts = dict(a[2:].split('=', 1) for a in sys.argv[1:] if a.startswith('--') and '=' in a)
+    root = args[0]
+    maps = Maps(opts.get('maps'))
+    rows = collections.defaultdict(list)       # class -> [(score, inp, content, window, note, side, run)]
+    sweeps = []
+    for f in sorted(glob.glob(os.path.join(root, '**', 'ACT-score*.act.json'), recursive=True)):
+        side = os.path.basename(os.path.dirname(f))
+        recs = json.load(open(f, encoding='utf-8'))
+        for a in recs:
+            if a.get('kind') != 'score':
+                continue
+            if a.get('sub') == 'score sweep':
+                prof_f = f[:-len('.act.json')] + '.score.cpuprofile'
+                prof = json.load(open(prof_f, encoding='utf-8')) if os.path.exists(prof_f) else None
+                sweeps.append((f, side, a, prof))
+                for cls, v, inp, content, win, note in score_sweep(a):
+                    rows[cls].append((v, inp, content, win, note, len(sweeps) - 1))
+            elif str(a.get('sub', '')).startswith('open:'):
+                cls = 'Charts open: cold' if a.get('cold') else 'Charts open: warm reload'
+                v = a.get('hit')
+                rows[cls].append((v if v is not None else 30000.0, None, v, None, None if v is not None else 'NEVER DREW', None))
+    live = None
+    if opts.get('live'):
+        live = json.load(open(opts['live'], encoding='utf-8'))
+    order = ['flip: arrow', 'flip: watchlist click', 'flip: typed + Enter', 'search keystroke']
+    order += sorted(k for k in rows if k.startswith('tf: '))
+    order += ['crosshair hover', 'crosshair hover [worst frame gap]', 'pan (drag)', 'pan (drag) [worst frame gap]', 'zoom (wheel)',
+              'zoom (wheel) [worst frame gap]', 'watchlist scroll', 'watchlist scroll [worst frame gap]', 'menu / modal open', 'menu close (Escape)']
+    order += [k for k in rows if k.startswith('page: ')]
+    order += ['Charts open: warm reload', 'Charts open: cold']
+    order += [k for k in rows if k not in order]
+    lines = ['| interaction | n | p50 | p95 | p100 | vs 40 ms | INP p100 | content p100 | never correct |', '|---|---|---|---|---|---|---|---|---|']
+    fails = []
+    for cls in order:
+        xs = rows.get(cls)
+        if not xs:
+            continue
+        sc = [x[0] for x in xs if x[0] is not None]
+        p50, p95, p100 = q(sc, .5), q(sc, .95), q(sc, 1.0)
+        inps = [x[1] for x in xs if x[1] is not None]
+        cons = [x[2] for x in xs if x[2] is not None]
+        never = sum(1 for x in xs if x[4])
+        ok = p100 is not None and p100 <= BAR and not never
+        lines.append(f"| {cls} | {len(xs)} | {p50} | {p95} | {p100} | {'PASS' if ok else 'FAIL'} | {q(inps, 1.0) if inps else '-'} | {q(cons, 1.0) if cons else '-'} | {never or ''} |")
+        if not ok:
+            fails.append(cls)
+    if live:
+        v = live.get('values')
+        p50, p95, p100, n = (q(v, .5), q(v, .95), q(v, 1.0), len(v)) if v else (live.get('p50'), live.get('p95'), live.get('p100'), live.get('n'))
+        lines.append(f"| live tick receive -> paint ({live.get('label', '')}) | {n} | {p50} | {p95} | {p100} | {'PASS' if p100 is not None and p100 <= BAR else 'FAIL'} | - | - | |")
+    out = ['## The 40 ms scoreboard', '', f'Bar: every interaction <= {int(BAR)} ms at p100 (p50 target ~15). Score = the worse of INP (input -> next paint) and input -> content-correct paint.', ''] + lines
+    out += ['', '## FAIL causes (top 3 per row, inside the failing instances\' windows)', '']
+    for cls in fails:
+        xs = rows[cls]
+        bad = [x for x in xs if x[0] is None or x[0] > BAR or x[4]]
+        out.append(f"### {cls}: {len(bad)} of {len(xs)} over {int(BAR)} ms" + (f" ({sum(1 for x in xs if x[4])} never correct)" if any(x[4] for x in xs) else ''))
+        if cls.startswith('Charts open'):
+            out.append('- (the open is profiled by LoAF only; see the open records)')
+            out.append('')
+            continue
+        by_sweep = collections.defaultdict(list)
+        for x in bad:
+            if x[3] and x[5] is not None:
+                by_sweep[x[5]].append(x[3])
+        causes = collections.Counter()
+        style = 0
+        stl = collections.Counter()
+        for si, wins in by_sweep.items():
+            f, side, a, prof = sweeps[si]
+            for ms, fn, loc in profile_causes(prof, a.get('profAt'), wins, maps, side, top=12):
+                causes[(fn, loc)] += ms
+            t, by = loaf_style(a.get('loaf'), wins)
+            style += t
+            for k2, v2 in by:
+                stl[k2] += v2
+        for (fn, loc), ms in causes.most_common(3):
+            out.append(f"- {ms} ms self: `{fn}` {loc}")
+        if style:
+            out.append(f"- forced style/layout in LoAF scripts: {style} ms (most: {', '.join(f'{a} {b} {v} ms' for (a, b), v in stl.most_common(2))})")
+        worst = sorted(bad, key=lambda x: -(x[0] or 0))[:3]
+        out.append('- worst instances: ' + '; '.join(f"{x[0]} ms (INP {x[1]}, content {x[2]}{', ' + x[4] if x[4] else ''})" for x in worst))
+        out.append('')
+    text = '\n'.join(out) + '\n'
+    print(text)
+    if opts.get('md'):
+        tmp = opts['md'] + '.tmp'
+        open(tmp, 'w', encoding='utf-8').write(text)
+        os.replace(tmp, opts['md'])
+
+
+def self_check():
+    # an arrow flip: input at 100, Event Timing 24 ms, content at 152 -> score 52 (content wins); a keystroke with no entry -> 16
+    a = {'ev': [{'n': 'keydown', 's': 100.0, 'd': 24, 'id': 7}, {'n': 'keyup', 's': 130.0, 'd': 40, 'id': 7}],
+         'rec': [{'k': 0, 'cls': 'flip: arrow', 'want': {'kind': 'sym'}, 't0': 100.0, 'hit': 152.0, 'end': 600.0},
+                 {'k': 1, 'cls': 'search keystroke', 'want': {'kind': 'text'}, 't0': 700.0, 'hit': 712.0, 'end': 900.0},
+                 {'k': 2, 'cls': 'tf: 5m', 'want': {'kind': 'tf'}, 't0': 1000.0, 'hit': None, 'end': 6000.0},
+                 {'k': 3, 'cls': 'crosshair hover', 'cont': True, 't0': 7000.0, 'end': 7100.0}],
+         'inp': [[3, 'pointermove', 7000.0], [3, 'pointermove', 7016.0]], 'frames': [[7010.0, 16.7], [7050.0, 40.0]]}
+    r = score_sweep(a)
+    assert r[0][:4] == ('flip: arrow', 52.0, 40, 52.0), r[0]          # keyup's 40 joins by interactionId
+    assert r[1][1] == 16.0 and r[1][3] == 12.0, r[1]
+    assert r[2][5] == 'NEVER CORRECT inside the cap' and r[2][1] == 5000.0, r[2]
+    assert [x[1] for x in r[3:5]] == [16.0, 16.0] and r[5][0].endswith('[worst frame gap]') and r[5][1] == 40.0, r[3:]
+    prof = {'nodes': [{'id': 1, 'callFrame': {'functionName': 'hot', 'url': '', 'lineNumber': 0, 'columnNumber': 0}}], 'startTime': 0,
+            'samples': [1, 1, 1], 'timeDeltas': [1000, 1000, 50000]}
+    c = profile_causes(prof, [99.0, 101.0], [(100.5, 103.0)], Maps(None), 'B')
+    assert c and c[0][1] == 'hot' and c[0][0] == 2, c                  # the third sample (at +52 ms) is outside the window
+    print('scoreboard self-check: ok (content beats INP, interactionId siblings, < 16 default, never-correct scores its cap, gesture events, frame gap, profile windowing)')
+
+
+if __name__ == '__main__':
+    if '--self-check' in sys.argv:
+        self_check()
+    else:
+        main()
