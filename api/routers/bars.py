@@ -463,6 +463,22 @@ def is_theme_index_symbol(ticker) -> bool:
     return isinstance(ticker, str) and ticker.strip().upper().startswith("$IDX:")
 
 
+def _canonical_tf(tf):
+    """`api/services/bars_tf.canonical_tf` (aliases mapped, "1m" refused as ambiguous); a non-string tf (an in-process
+    caller's Query default) is left to the code below, as before."""
+    if not isinstance(tf, str):
+        return tf
+    from api.services.bars_tf import canonical_tf
+    return canonical_tf(tf)
+
+
+def _unsupported_tf(tf) -> JSONResponse:
+    """400 for a tf that names no timeframe (or two, as "1m" does): no fetch, no warming 503 (2026-11-30)."""
+    return JSONResponse(status_code=400, headers={"Cache-Control": "no-store"},
+                        content={"detail": "unsupported tf", "tf": str(tf)[:16],
+                                 "supported": ["1", "5", "15", "30", "60", "D", "W", "M"]})
+
+
 def _theme_index_refusal(ticker: str, tf: str = "D") -> JSONResponse:
     """200, an empty series, and why: the shape the page already reads as "stop asking"
     (`no_data`), never the retryable "warming". Kept by the member's own browser for an hour
@@ -781,6 +797,10 @@ async def get_bars(
     pod's threadpool) with fallback-to-local on any error. Otherwise it serves locally
     exactly as before. In-process callers (discord/cot_prewarm) call `serve_bars`
     directly — they must never hit the proxy path."""
+    _ctf = _canonical_tf(tf)            # ⛔ before the proxy too: the tier and the edge cache see the canonical tf
+    if _ctf is None:
+        return _unsupported_tf(tf)
+    tf = _ctf
     if is_econ_symbol(ticker):          # ⛔ before proxy, provider, add-ons -- see is_econ_symbol
         return _econ_refusal(ticker)
     if is_theme_index_symbol(ticker):   # ⛔ same place, same reason -- see is_theme_index_symbol
@@ -1233,6 +1253,10 @@ def serve_bars(
     ask) for the lifetime of the serve so an intraday tail repair may use the reserved
     heal pool (`bars_fetch._interactive_heal_sem`), then always clears the mark — the
     anyio worker thread is reused by the next request."""
+    _ctf = _canonical_tf(tf)            # ⛔ before any fetch: an unsupported tf never reaches the cold path
+    if _ctf is None:
+        return _unsupported_tf(tf)
+    tf = _ctf
     if is_econ_symbol(ticker):          # the tier + in-process callers enter here, not via get_bars
         return _econ_refusal(ticker)
     if is_theme_index_symbol(ticker):   # the Worker sends /api/bars/* straight to the tier: it enters here
