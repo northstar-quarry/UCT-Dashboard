@@ -26814,6 +26814,41 @@
     "BROS",
     "SIMO"
    ]
+  },
+  {
+   "id": "cloud/46518444350-1/ACT-score-m1",
+   "at": "2026-11-30T21:39:21+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GIC",
+    "ALGN",
+    "WEYS",
+    "KOPN",
+    "TS",
+    "PINS",
+    "VNET",
+    "BWB",
+    "UFPT",
+    "EQIX",
+    "VVV",
+    "UAL",
+    "SYY"
+   ],
+   "reused": [
+    "GIC",
+    "ALGN",
+    "WEYS",
+    "KOPN",
+    "TS",
+    "PINS",
+    "VNET",
+    "BWB",
+    "UFPT",
+    "EQIX",
+    "VVV",
+    "UAL",
+    "SYY"
+   ]
   }
  ]
 }
