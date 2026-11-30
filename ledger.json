@@ -25404,6 +25404,111 @@
     "NEOG",
     "MSB"
    ]
+  },
+  {
+   "id": "cloud/46466957295-1/ACT-pageswitch-heap",
+   "at": "2026-11-30T16:58:23+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AA",
+    "NTES",
+    "VG",
+    "MARA",
+    "AUTL",
+    "PBI",
+    "IESC",
+    "KRG",
+    "HSAI",
+    "TPG",
+    "NVGS",
+    "TRGP",
+    "KOF"
+   ],
+   "reused": [
+    "AA",
+    "NTES",
+    "VG",
+    "MARA",
+    "AUTL",
+    "PBI",
+    "IESC",
+    "KRG",
+    "HSAI",
+    "TPG",
+    "NVGS",
+    "TRGP",
+    "KOF"
+   ]
+  },
+  {
+   "id": "cloud/46466957295-1/ACT-pageswitch-heap-nokeep",
+   "at": "2026-11-30T16:58:23+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ZIM",
+    "LDOS",
+    "PR",
+    "NVEC",
+    "TECX",
+    "IHG",
+    "SNY",
+    "VNET",
+    "TLS",
+    "OMDA",
+    "FSTR",
+    "CUB",
+    "ATRO"
+   ],
+   "reused": [
+    "ZIM",
+    "LDOS",
+    "PR",
+    "NVEC",
+    "TECX",
+    "IHG",
+    "SNY",
+    "VNET",
+    "TLS",
+    "OMDA",
+    "FSTR",
+    "CUB",
+    "ATRO"
+   ]
+  },
+  {
+   "id": "cloud/46466957295-1/ACT-pageswitch-heap-4gb",
+   "at": "2026-11-30T16:58:23+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ACEL",
+    "SAIL",
+    "CNC",
+    "HIPO",
+    "FOXF",
+    "EC",
+    "PAYS",
+    "HTB",
+    "NVS",
+    "CSX",
+    "PII",
+    "MT",
+    "RLX"
+   ],
+   "reused": [
+    "ACEL",
+    "SAIL",
+    "CNC",
+    "HIPO",
+    "FOXF",
+    "EC",
+    "PAYS",
+    "HTB",
+    "NVS",
+    "CSX",
+    "PII",
+    "MT",
+    "RLX"
+   ]
   }
  ]
 }
