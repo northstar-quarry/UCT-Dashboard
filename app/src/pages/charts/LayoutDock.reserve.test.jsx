@@ -1,0 +1,78 @@
+// (2026-11-30, zero shifts: diag 46404788794) THE DOCK'S LANE HOLDS ITS REMEMBERED WIDTH. The dock painted empty
+// while the layout list loaded, then its tabs pushed the toolbar 332-336 px; tabs measured in the fallback font widened
+// 2 px each when the page's font loaded (the 4 px nudges).
+//   D1 while the list (or the preferences) is loading, the lane holds the remembered width, in the first commit
+//   D2 the page's font still loading and the same tabs: the remembered width, not the fallback-font measurement
+//   D3 font loaded, list in: the measured width, and it is remembered for the next document
+//   D4 other tabs than remembered (font still loading): the measured width (a stale width never stands for other tabs)
+import React from 'react'
+import { flushSync } from 'react-dom'
+import { createRoot } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import LayoutDock from './LayoutDock'
+import { DOCK_WIDTH_STORE_NAME } from './layoutDockWidth'
+
+vi.mock('../../hooks/usePreferences', () => ({
+  default: () => ({ prefs: {}, setPref: () => true, loading: false }),
+  parsePref: (raw, fb) => { if (raw == null) return fb; try { return JSON.parse(raw) } catch { return fb } },
+}))
+
+const ENTRIES = [{ id: 1, name: 'Main Trading', scope: 'user' }, { id: 2, name: 'Breadth', scope: 'user' }]
+const SIG = '1:Main Trading|2:Breadth|1|0'
+const TAB_W = 100, NEW_W = 28
+const MEASURED = 2 * TAB_W + NEW_W + 10   // LayoutDock's natural (tabs + the + + its gap)
+
+describe('the Layout Dock lane holds its remembered width', () => {
+  let host, root, prevAct, saved, fontsDesc
+  const setFonts = (status) => {
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { status, ready: status === 'loaded' ? Promise.resolve() : new Promise(() => {}) } })
+  }
+  beforeEach(() => {
+    prevAct = globalThis.IS_REACT_ACT_ENVIRONMENT
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false
+    localStorage.clear()
+    fontsDesc = Object.getOwnPropertyDescriptor(document, 'fonts')
+    saved = { ow: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth'), cw: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth') }
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { return this.getAttribute('aria-label') === 'New layout' ? NEW_W : (this.parentElement && this.parentElement.getAttribute('aria-hidden') === 'true' ? TAB_W : 0) } })
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return 1000 } })
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    host = document.createElement('div'); document.body.appendChild(host)
+    root = createRoot(host)
+  })
+  afterEach(() => {
+    flushSync(() => root.unmount()); host.remove()
+    for (const [k, d] of [['offsetWidth', saved.ow], ['clientWidth', saved.cw]]) if (d) Object.defineProperty(HTMLElement.prototype, k, d)
+    if (fontsDesc) Object.defineProperty(document, 'fonts', fontsDesc); else delete document.fonts
+    vi.unstubAllGlobals()
+    globalThis.IS_REACT_ACT_ENVIRONMENT = prevAct
+    localStorage.clear()
+  })
+  const lane = () => host.querySelector('[aria-label="New layout"]').parentElement
+  const draw = (props) => flushSync(() => root.render(<LayoutDock activeId={1} onOpen={() => {}} {...props} />))
+
+  it('D1 the list loading: the remembered width, in the first commit', () => {
+    setFonts('loaded')
+    localStorage.setItem(DOCK_WIDTH_STORE_NAME, JSON.stringify({ sig: SIG, natural: 500 }))
+    draw({ entries: [], loading: true })
+    expect(lane().style.width).toBe('501px')
+  })
+  it('D2 the font still loading, the same tabs: the remembered width', () => {
+    setFonts('loading')
+    localStorage.setItem(DOCK_WIDTH_STORE_NAME, JSON.stringify({ sig: SIG, natural: MEASURED + 4 }))
+    draw({ entries: ENTRIES })
+    expect(lane().style.width).toBe(`${MEASURED + 4 + 1}px`)
+  })
+  it('D3 font loaded and list in: the measured width, remembered for the next document', async () => {
+    setFonts('loaded')
+    draw({ entries: ENTRIES })
+    expect(lane().style.width).toBe(`${MEASURED + 1}px`)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(JSON.parse(localStorage.getItem(DOCK_WIDTH_STORE_NAME))).toEqual({ sig: SIG, natural: MEASURED })
+  })
+  it('D4 other tabs than remembered: the measured width', () => {
+    setFonts('loading')
+    localStorage.setItem(DOCK_WIDTH_STORE_NAME, JSON.stringify({ sig: '9:Other|1|0', natural: 900 }))
+    draw({ entries: ENTRIES })
+    expect(lane().style.width).toBe(`${MEASURED + 1}px`)
+  })
+})
