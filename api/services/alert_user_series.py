@@ -1500,14 +1500,60 @@ def _client_factory() -> Callable[[], Any]:
     return lambda: _BatchedClient(batch)
 
 
+def _script_read_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
+    """⭐⭐ (2026-11-30, gap #1) THE SCRIPT'S DECLARED READS, EACH THE FORMULA LANE'S OWN VALUE FUNCTION. One per read
+    key (``script_server_lane.read_plan``): an ordinary one-plot formula document over ``read_tree`` admitted by
+    ``_make_value_fn``, so the store's bars, the alignment, the last CLOSED period and every gate are exactly a formula
+    plot's. A read that formula lane refuses refuses the script at admission, by its own gate. ``{}`` when it declares
+    none."""
+    from api.services import script_server_lane as ssl
+    symbols, timeframes = ssl.script_reads(definition)
+    out: dict = {}
+    for key, sym, tf, field in ssl.read_plan(symbols, timeframes):
+        synth = {"id": def_id, "name": key, "version": 1, "meta": {"semantics": 2},
+                 "plots": [{"key": "v", "style": "line"}],
+                 "compute": {"kind": "ast", "fn": f"script-read:{key}", "source": key, "ast": ssl.read_tree(sym, tf, field)}}
+        try:
+            out[key] = _make_value_fn(f"{def_id}[{key}]", "v", synth)
+        except AdmissionRefused as exc:
+            raise AdmissionRefused(exc.gate, f"{def_id!r} reads {key}: {exc}") from exc
+    return out
+
+
+def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, Any], bars: list,
+                         tf: Optional[str]) -> Optional[dict]:
+    """The ``reads`` a run is handed (``script_server_lane.run``): each read computed on THESE bars at the alert's own
+    timeframe, the first time the script asks for it. None when the script declares none."""
+    if not read_fns:
+        return None
+    from api.services import script_server_lane as ssl
+    symbols, timeframes = ssl.script_reads(definition)
+
+    def read(key: str) -> dict:
+        f = read_fns.get(key)
+        if f is None:
+            return {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the read {key} is not declared"}
+        col = f.column(bars, {}, tf)
+        if len(col) != len(bars):
+            return {"guard": ssl.GUARD_RUN, "message": f"the read {key} is {len(col)} long for {len(bars)} bars"}
+        return {"v": [v if isinstance(v, (int, float)) and math.isfinite(v) else None for v in col]}
+    return {"symbols": symbols, "timeframes": timeframes, "read": read}
+
+
 def _admit_script_definition(row: Mapping[str, Any], def_id: str, definition: Mapping[str, Any], bars: Any,
-                             params: Any) -> list:
+                             params: Any, tf: Optional[str] = None) -> list:
     """⭐⭐ (2026-11-29) A script document's plots, each a value function over the SAME prelude the chart runs. The
-    script is run once here on the arm-time bars: a script that fails is refused by name before anything is armed."""
+    script is run once here on the arm-time bars: a script that fails is refused by name before anything is armed.
+    ⭐⭐ (2026-11-30, gap #1) with its declared other symbols and higher timeframes, each the formula lane's read."""
     from api.services import script_server_lane as ssl
     source = str((definition.get("compute") or {}).get("source") or "")
+    why = ssl.read_refusal(definition)
+    if why is not None:
+        raise AdmissionRefused("withheld", f"{def_id!r} ({why.guard}): {why.sentence}")
+    read_fns = _script_read_fns(def_id, definition)
+    rows = list(bars or [])
     try:
-        probe = ssl.run(source, list(bars or []), _inputs_for(definition, params))
+        probe = ssl.run(source, rows, _inputs_for(definition, params), _script_reads_supply(definition, read_fns, rows, tf))
     except ssl.ScriptRefused as exc:
         raise AdmissionRefused("lane", f"{def_id!r}: {exc.sentence}") from exc
     out = []
@@ -1527,10 +1573,17 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
     from api.services import script_server_lane as ssl
     source = str((definition.get("compute") or {}).get("source") or "")
     address = f"{def_id}.{plot_key}"
+    # ⭐⭐ (2026-11-30, gap #1) its declared reads, captured with the plot: the evaluator passes the alert's timeframe
+    # (`call_series`, `reads_symbols`), and each read is the formula lane's on the store's bars at that timeframe
+    read_fns = _script_read_fns(def_id, definition) if ssl.read_refusal(definition) is None else {}
+    declared_syms = tuple(ssl.script_reads(definition)[0])
 
     def column(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None) -> list:
         rows = list(bars or [])
-        r = ssl.run(source, rows, _inputs_for(definition, params))
+        why = ssl.read_refusal(definition)
+        if why is not None:
+            return [None] * len(rows)
+        r = ssl.run(source, rows, _inputs_for(definition, params), _script_reads_supply(definition, read_fns, rows, tf))
         col = r["columns"].get(plot_key)
         if col is None:
             raise AssertionError(f"{address}: the script no longer returns {plot_key!r}")
@@ -1546,8 +1599,9 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
     fn.column = column                                  # type: ignore[attr-defined]
     fn.withheld = lambda *a, **k: None                  # type: ignore[attr-defined]
     fn.block_runs_refusal = lambda *a, **k: None        # type: ignore[attr-defined]
-    fn.reads_symbols = ()                               # type: ignore[attr-defined]
-    column.reads_symbols = ()                           # type: ignore[attr-defined]
+    # ⭐⭐ gap #1: a script that reads another symbol is handed the alert's timeframe (`call_series`)
+    fn.reads_symbols = declared_syms                    # type: ignore[attr-defined]
+    column.reads_symbols = declared_syms                # type: ignore[attr-defined]
     fn.lookback = None                                  # type: ignore[attr-defined]
     return fn
 
@@ -2354,7 +2408,7 @@ def admit_user_definition(user_id: Any, def_id: str,
     _gate_repaint(row, definition)
     from api.services import script_definitions as _sd
     if _sd.is_script(definition):
-        fns = _admit_script_definition(row, def_id, definition, bars, params)
+        fns = _admit_script_definition(row, def_id, definition, bars, params, tf=tf)
         with _REGISTRY_LOCK:
             for address, fn in fns:
                 _with_line(fn, user_id, def_id, split_user_address(address)[1], row.get("version"))

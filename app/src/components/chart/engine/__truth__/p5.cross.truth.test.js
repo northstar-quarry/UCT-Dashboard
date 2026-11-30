@@ -91,13 +91,15 @@ describe('P5 cross-symbol — sym authored, edited, bounded', () => {
     expect([...BARE_AMBIGUOUS].sort()).toEqual([...CROSS.ambiguousBare].sort())
   })
 
-  it('D ASKED a third other symbol; DID: refused symbol:fan-out over the whole RESULT (REFUSAL)', () => {
-    const a = create([['value', "sym('SPY', close) / sym('QQQ', close)"]]).definition
+  it('D ASKED a thirteenth other symbol; DID: refused symbol:fan-out over the whole RESULT (REFUSAL)', () => {
+    // ⭐⭐ (2026-11-30, gap #1) the budget is 12: twelve are authored, the thirteenth is refused over the whole RESULT
+    const TWELVE = ['SPY', 'QQQ', 'XLK', 'XLF', 'XLE', 'XLV', 'XLI', 'XLY', 'XLP', 'XLU', 'XLB', 'XLC']
+    const a = create([['value', TWELVE.map((t) => `sym('${t}', close)`).join(' + ')]]).definition
     const r = apply(a, [{ op: 'add_output', key: 'iwm', tree: P("sym('IWM', close)") }])
     expect(r.status).toBe('refused')
     expect(r.errors[0].code).toBe('symbol:fan-out')
     expect(r.definition).toBe(a)
-    expect(CROSS_CONTEXT.maxOtherSymbols).toBe(2)
+    expect(CROSS_CONTEXT.maxOtherSymbols).toBe(12)
   })
 
   it('E sym OUTSIDE tf is authored; tf(sym(…)) is refused (the engine\'s own placement rule)', () => {
@@ -235,7 +237,8 @@ describe('P5 numeric alerts — the existing architecture, exact conditions', ()
     expect(ok(apply(a, [{ op: 'request_alert', output: 'value', triggerPolicy: 'becomes_true' }])).requests.alerts).toHaveLength(1)
     expect(crossSymbolAlertCode(['SPY', 'QQQ'])).toBeNull()
     expect(crossSymbolAlertCode(['VIX'])).toBe('other-symbol:ambiguous')
-    expect(crossSymbolAlertCode(['SPY', 'QQQ', 'IWM'])).toBe('other-symbol:fan-out')
+    expect(crossSymbolAlertCode(['SPY', 'QQQ', 'IWM'])).toBeNull()
+    expect(crossSymbolAlertCode(['SPY', 'QQQ', 'IWM', 'XLK', 'XLF', 'XLE', 'XLV', 'XLI', 'XLY', 'XLP', 'XLU', 'XLB', 'XLC'])).toBe('other-symbol:fan-out')
     expect(crossSymbolAlertCode(['BRK.B', 'BRK.B'])).toBeNull()
   })
 

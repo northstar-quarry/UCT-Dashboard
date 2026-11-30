@@ -147,6 +147,15 @@ class EconService:
         republished = ingest.republish_pending(self.store, now, self.publisher) if self.publish else []
         if republished:
             log.info("econ.service: recovery re-published %d series", len(republished))
+        try:
+            # stored backfill classes follow the CURRENT class rule (append-only; idempotent: nothing to do on
+            # every boot after the first that sees a rule change)
+            moved = ingest.reclassify_backfill(self.store, now, entries=self._entries, publisher=self.publisher,
+                                               publish=self.publish)
+            if moved:
+                log.info("econ.service: re-classed %s", json.dumps(moved, sort_keys=True))
+        except Exception as e:  # noqa: BLE001 -- a class correction never keeps the service down
+            log.warning("econ.service: backfill re-class failed: %s", secrets.safe_exc(e))
         self._refresh_calendars(now)
         self._refresh_states(now)
         self._publish_meta(now, catalog=True)
