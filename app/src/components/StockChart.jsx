@@ -269,6 +269,8 @@ import ProofBadges from './chart/proof/ProofBadges'
 import { LazySignalBacktest } from './chart/proof/signalBacktestDoor'
 // ⭐⭐ G8 — other values of one setting side by side, each beside its proofs and backtest (lazy: `variantsDoor`).
 import { LazyVariants } from './chart/proof/variantsDoor'
+// ⭐⭐ G13 — the formula as a Pine v6 script, checked against UCT's Pine engine first (lazy: `pineExportDoor`).
+import { LazyPineExport } from './chart/pineExport/pineExportDoor'
 import { servedHistoryOf } from './chart/engine/proofBadges'
 import ContextPopover from './mobile/ContextPopover'
 import popStyles from './mobile/ContextPopover.module.css'
@@ -21352,6 +21354,7 @@ function StockChartBody({
               {/* ⛔ the bars through the ref, never `filteredBars`: a render closure that names it keeps old symbols alive (StockChart.closureChains.test.jsx) */}
               <LazySignalBacktest def={def} bars={filteredBarsRef.current} tf={resolvedTf} sym={sym} />
               <LazyVariants def={def} bars={filteredBarsRef.current} tf={resolvedTf} sym={sym} />
+              <LazyPineExport def={def} />
               {notices.map((n) => (
                 <div
                   key={n.plotKey}
