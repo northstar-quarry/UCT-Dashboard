@@ -445,7 +445,7 @@ export function hasDerived(src, name, sig) {
 registerBarHolder('derived', () => {
   const d = _derived.size(), t = _times.size()
   return { bars: d.bars + t.bars, entries: d.rows, budget: derivedBarsBudget() }
-})
+}, () => { _derived.clear(); _times.clear(); _held.clear(); _lineage.clear() })
 
 /** Tests: forget every derived value and chart-time array. */
 export function __resetDerivedForTests() { _derived.clear(); _times.clear(); _held.clear(); _lineage.clear() }

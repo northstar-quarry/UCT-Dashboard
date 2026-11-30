@@ -313,6 +313,19 @@ export function createRegistry({
       return n
     },
     keys() { return [...entries.keys()] },
+    /** The document is going away (barBudget releaseAllBars): every entry and its bars dropped at once, pins included (no
+     *  listener is told: nothing will render again). */
+    releaseAll() {
+      // each key counts as evicted: an answer still in flight for it lands on a re-created entry of a NEW generation
+      for (const k of entries.keys()) {
+        evictedKeys.delete(k); evictedKeys.add(k)
+        if (evictedKeys.size > EVICTED_KEYS_KEPT) evictedKeys.delete(evictedKeys.values().next().value)
+      }
+      entries.clear()
+      totalBars = 0
+      recent.length = 0
+      handoffs.length = 0
+    },
     /** Pin `key` (a switch target its prepare just reported) until a subscriber arrives, at most `ms`; at most
      *  the HANDOFF_HOLD_SYMBOLS most recent symbols' holds (every key of each; HANDOFF_HOLDS_MAX keys the backstop), the
      *  oldest released first. A key not held, or already shown, is not pinned.

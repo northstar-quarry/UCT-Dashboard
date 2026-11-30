@@ -102,11 +102,38 @@ export function noteKeyEvicted(key) {
 
 // ─── what every cache holds, for the rig and the rails ────────────────────────────────────────────────────────────────
 const _holders = new Map()   // name -> () => { bars, entries, budget }
-/** A cache names itself and how to read what it holds now (`held() -> { bars, entries, budget }`). */
-export function registerBarHolder(name, held) {
+const _releases = new Map()  // name -> () => void: drop every bar this cache holds (the document is going away)
+/** A cache names itself and how to read what it holds now (`held() -> { bars, entries, budget }`), and optionally how
+ *  to drop all of it (`release()`, run by `releaseAllBars`). */
+export function registerBarHolder(name, held, release = null) {
   if (!name || typeof held !== 'function') return
   _holders.set(name, held)
+  if (typeof release === 'function') _releases.set(name, release)
   _expose()
+}
+
+// ─── ⚡ THE DOCUMENT'S BARS ARE LET GO ON ITS WAY OUT (2026-11-29, the repeat visit's 812 ms CommitNavigation) ─────────────
+// A /charts document holds a few hundred MB of bar objects (above). Opening /charts again in the same tab paid the old
+// document's teardown inside the new one's navigation commit. On `pagehide` that is NOT persisted (no back/forward cache:
+// the document will never be shown again) every cache drops its bars, so the old heap is garbage before the teardown
+// starts. A persisted pagehide keeps everything: that page comes back as it was. The caches' pending writes to the device
+// were started by their own pagehide flush (registered first, so it runs first) and hold their own snapshots.
+/** Drop every registered cache's bars now. Returns the names released. */
+export function releaseAllBars() {
+  const out = []
+  for (const [name, release] of _releases) {
+    try { release(); out.push(name) } catch { /* one cache's failure never keeps the others */ }
+  }
+  return out
+}
+let _unwireRelease = null
+/** Release every cache's bars on a pagehide that is not persisted (once per page; returns the unwire). */
+export function installBarReleaseOnPagehide(target = typeof window !== 'undefined' ? window : null) {
+  if (_unwireRelease || !target?.addEventListener) return _unwireRelease
+  const onHide = (e) => { if (e && e.persisted) return; releaseAllBars() }
+  target.addEventListener('pagehide', onHide)
+  _unwireRelease = () => { target.removeEventListener('pagehide', onHide); _unwireRelease = null }
+  return _unwireRelease
 }
 /** What each cache holds now, and the sums: `{ total, bytes, byCache: { name: { bars, bytes, entries, budget } } }`
  *  (`bytes`: the bars x BYTES_PER_BAR estimate, the page's retained-heap share of bar data). */

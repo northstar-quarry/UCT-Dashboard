@@ -368,7 +368,7 @@ onKeyEvicted((key) => { if (key != null) { _legacyMemo.forget(`${key}|`); _baseM
 registerBarHolder('adapter', () => {
   const st = _legacyMemo.stats()
   return { bars: st.bars, entries: st.slots, budget: _lim().maxBars }
-})
+}, () => { _baseMemo.clear(); _legacyMemo.clear() })
 function computeBase(snapshot, view, tf, vtid) {
   const sealed = legacySealed(snapshot, tf)
   const k = `${snapshot?.key}|${vtid}`

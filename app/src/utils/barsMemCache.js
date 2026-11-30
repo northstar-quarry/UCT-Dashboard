@@ -127,6 +127,6 @@ export function memClear() {
 export function _memStats() { return { entries: _map.size, rows: _rows } }
 export function _setMemMaxRowsForTests(n) { _maxRows = n }
 
-registerBarHolder('mem', () => ({ bars: _rows, entries: _map.size, budget: _max() }))
+registerBarHolder('mem', () => ({ bars: _rows, entries: _map.size, budget: _max() }), () => { _map.clear(); _rows = 0 })
 
 export { MEM_CACHE_MAX, MEM_CACHE_MAX_ROWS }

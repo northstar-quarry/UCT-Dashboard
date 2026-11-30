@@ -28,7 +28,7 @@ import { appMinuteFeed } from './minuteFeedSwitch'
 import { STATUS } from './types'
 import { onDeskHiddenChange } from '../../lib/deskVisibility'
 import { serverNow } from '../../lib/serverClock'
-import { barBudget, registerBarHolder } from '../../lib/barBudget'
+import { barBudget, installBarReleaseOnPagehide, registerBarHolder } from '../../lib/barBudget'
 
 export { keyOf, parseKey } from './types'
 
@@ -421,7 +421,9 @@ export function getBarStore() {
       if (!r) return null
       const st = r.stats()
       return { bars: st.bars, entries: st.keys, budget: r.limits().barBudget, recent: r.recentSymbols() }
-    })
+    }, () => { _default?.registry?.releaseAll?.() })
+    // after _wireFlush: the flush's pagehide listener runs first (its writes take their snapshots synchronously)
+    installBarReleaseOnPagehide()
   }
   return _default
 }
