@@ -16,7 +16,7 @@ import { pinWallClock } from '../testing/pinnedWallClock'
 // timeframe); with `lag` the axis is laid out a frame AFTER the data changes, as the library lays out in its paint, so a
 // pass right after setData still reads the old width. A range wider than the plot holds at `minBarSpacing` is clamped
 // with its right edge kept, as the library clamps it.
-const T = vi.hoisted(() => ({ ts: null, series: [], onBar: null, push: null, baseW: 600, axisOf: null, lag: false, sizeSubs: new Set() }))
+const T = vi.hoisted(() => ({ ts: null, series: [], onBar: null, push: null, baseW: 600, axisOf: null, lag: false, sizeSubs: new Set(), layoutWrites: 0, relayoutNow: null }))
 vi.mock('lightweight-charts', async (importOriginal) => {
   const real = await importOriginal()
   const ts = {
@@ -24,14 +24,32 @@ vi.mock('lightweight-charts', async (importOriginal) => {
     subs: new Set(), W: 600,
   }
   T.ts = ts
-  // as the library lays out: the time scale's size change fires BEFORE the model takes the new width (lightweight-charts
-  // ChartWidget._adjustSizeImpl -> TimeAxisWidget.setSizes, then model.setWidth), bar spacing and right offset kept
+  // as lightweight-charts 5.2 lays out (re-review of #3367, its dist read): the time scale's size change fires BEFORE the
+  // model takes the new width (ChartWidget._adjustSizeImpl -> TimeAxisWidget.setSizes, then model.setWidth, bar spacing
+  // and right offset kept); a range set inside that event is only QUEUED (a light mask) and applied AFTER setWidth: in the
+  // same frame when the axis GREW (the plot narrowed: path B), in the NEXT frame otherwise (path A)
+  let inLayout = false
+  const queued = []
+  const applyRange = ({ from, to }) => {
+    if (ts.base == null) return
+    ts.barSpacing = Math.max(ts.opts.minBarSpacing > 0 ? ts.opts.minBarSpacing : 0.5, ts.W / (to - from + 1))
+    ts.rightOffset = to - ts.base
+  }
   const layout = () => {
     const w = T.baseW - (T.axisOf ? T.axisOf(ts.points.length) : 0)
     if (w === ts.W) return
+    inLayout = true
     for (const h of [...T.sizeSubs]) { try { h(w, 40) } catch { /* a handler's error is its own */ } }
+    inLayout = false
+    const grew = w < ts.W
     ts.W = w
+    if (queued.length) {
+      const q = queued.splice(0)
+      if (grew) for (const r of q) applyRange(r)   // path B: this frame, after setWidth
+      else setTimeout(() => { for (const r of q) applyRange(r) }, 16)   // path A: the next frame
+    }
   }
+  T.relayoutNow = layout
   const relayout = () => { if (T.lag) setTimeout(layout, 16); else layout() }
   const isWs = (p) => p && p.open === undefined && p.value === undefined
   const recompute = () => {
@@ -95,10 +113,9 @@ vi.mock('lightweight-charts', async (importOriginal) => {
   }
   const timeScale = new Proxy({
     applyOptions: (o) => { Object.assign(ts.opts, o || {}); if (o && Number.isFinite(o.barSpacing)) ts.barSpacing = o.barSpacing },
-    setVisibleLogicalRange: ({ from, to }) => {
-      if (ts.base == null) return
-      ts.barSpacing = Math.max(ts.opts.minBarSpacing > 0 ? ts.opts.minBarSpacing : 0.5, ts.W / (to - from + 1))
-      ts.rightOffset = to - ts.base
+    setVisibleLogicalRange: (r) => {
+      if (inLayout) { queued.push({ from: r.from, to: r.to }); T.layoutWrites += 1; return }
+      applyRange(r)
     },
     getVisibleLogicalRange: () => range(),
     getVisibleRange: () => null, setVisibleRange: () => {}, fitContent: () => {},
@@ -282,7 +299,7 @@ describe('the first paint on the new axis is the settled frame: no post-paint mo
         const id = setInterval(() => {
           try {
             const m = c.api().getDateMeta()
-            if (m && m.frame && m.plotWidthPx === ps) seen.push({ toRight: m.frame.toRight, span: m.frame.fromRight - m.frame.toRight })
+            if (m && m.frame && m.plotWidthPx === ps) seen.push({ t: performance.now(), toRight: m.frame.toRight, span: m.frame.fromRight - m.frame.toRight })
           } catch { /* mid-load */ }
         }, 1)
         c.view.rerender(c.el(B))
@@ -291,8 +308,14 @@ describe('the first paint on the new axis is the settled frame: no post-paint mo
         const end = c.api().getDateMeta()
         expect(seen.length, 'frames painted on the new axis').toBeGreaterThan(0)
         const want = { toRight: -(w * gap(ps)), span: w }
-        const off = seen.filter((f) => Math.abs(f.toRight - want.toRight) > 0.0015 || Math.abs(f.span - want.span) > 0.0015)
+        // path B (the axis grew: 1 -> 5 here) applies the range in the frame that lays the axis out: every frame is the
+        // settled one. Path A (it shrank: 5 -> 1) applies it in the NEXT frame: the library's own spacing-kept resize is
+        // painted for ONE frame (< 20 ms here) first, then the settled frame, and nothing moves after that.
+        const pathB = ps < pf
+        const t1 = seen[0].t
+        const off = seen.filter((f) => (pathB || f.t - t1 >= 20) && (Math.abs(f.toRight - want.toRight) > 0.0015 || Math.abs(f.span - want.span) > 0.0015))
         expect(off.slice(0, 3), 'a frame on the new axis that is not the settled one (a post-paint move)').toEqual([])
+        if (pathB) expect(Math.abs(seen[0].span - want.span), 'path B: the first frame on the new axis is settled').toBeLessThanOrEqual(0.0015)
         expect(Math.abs(end.frame.toRight - want.toRight), 'the end state (right)').toBeLessThanOrEqual(0.0015)
         expect(Math.abs((end.frame.fromRight - end.frame.toRight) - want.span), 'the end state (span)').toBeLessThanOrEqual(0.0015)
         if (L) expect(end.frame.lock, 'the lock kept').toEqual(front.frame.lock)
@@ -311,4 +334,39 @@ describe('the first paint on the new axis is the settled frame: no post-paint mo
     expect(Math.abs((m.frame.fromRight - m.frame.toRight) - (w.fromRight - w.toRight))).toBeLessThanOrEqual(0.0015)
     cleanup()
   }, 20000)
+})
+
+describe('the axis settle is bounded: the switch\'s first draw only, never over a member\'s zoom', () => {
+  it('(a) a resize long after the switch (its guard still armed on a quiet chart) is not re-pinned', async () => {
+    T.lag = true
+    T.axisOf = (n) => (n > 300 ? 56 : 62)
+    latency = 250
+    const c = await mount('5', null)
+    c.view.rerender(c.el('1'))   // no cache: one commit, and on this quiet chart the guard stays armed
+    await wait(1200)
+    const before = T.layoutWrites
+    T.axisOf = (n) => (n > 300 ? 50 : 62)   // the labels grow later (a new high): a resize, no switch's
+    act(() => { T.relayoutNow() })
+    expect(T.layoutWrites - before, 'a settle written outside the switch\'s first draw').toBe(0)
+    cleanup()
+  }, 20000)
+  for (const how of ['UCT Agent zoom', 'the + / - keys']) {
+    it(`(b) ${how} right after the switch, before the axis is laid out: the settle does not undo it`, async () => {
+      T.lag = true
+      T.axisOf = (n) => (n > 300 ? 56 : 62)
+      latency = 250
+      const c = await mount('1', null)
+      memPut('SYN', '5', agg(truth1m(NOW - 10), '5'), { savedAt: (NOW - 10) * 1000 })
+      c.view.rerender(c.el('5'))   // the pass pinned on the old axis; the layout comes 16 ms later
+      const before = T.layoutWrites
+      if (how === 'UCT Agent zoom') act(() => { c.api().zoom({ out: true, steps: 2 }) })
+      else {
+        const target = document.querySelector('[tabindex]') || document.body
+        act(() => { target.dispatchEvent(new KeyboardEvent('keydown', { key: '-', bubbles: true })) })
+      }
+      await wait(60)
+      expect(T.layoutWrites - before, 'the settle wrote over the member\'s zoom').toBe(0)
+      cleanup()
+    }, 20000)
+  }
 })

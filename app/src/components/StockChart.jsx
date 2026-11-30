@@ -4034,18 +4034,24 @@ function settleOnMetaLanded(s, inp) {
  * setData, on the plot width the chart has THEN; when the new rows bring another price-axis width (other labels), the
  * library lays the axis out in its next paint, keeping the bar spacing and the right edge, and the settling guard re-pins
  * on the new width at the next commit: the frame moved after it was painted (about w x (1 - new / old) bars across).
- * This runs INSIDE that layout: lightweight-charts fires the time scale's size change (ChartWidget._adjustSizeImpl ->
- * TimeAxisWidget.setSizes) BEFORE it gives the model the new width and before it paints, so the frame set here is the one
- * painted first. It is the settling frame on the NEW width (`settlingFrameOf`, the one derivation), written for the width
- * the model still holds: the library then keeps its bar spacing and right edge across the new width, which leaves exactly
- * that frame (its visible range is `width / barSpacing` bars). Only while a switch settles on this timeframe, the member
- * has not moved the view, no anchor or entry frame owns it, these bars are the painted ones, and the candle's newest bar
- * sits at its own logical index (a compare or overlay series shifting it: left to the settling commit).
+ * This runs INSIDE that layout: lightweight-charts 5.2 fires the time scale's size change (ChartWidget._adjustSizeImpl ->
+ * TimeAxisWidget.setSizes) before it gives the model the new width. A range set here is only QUEUED (a light invalidation
+ * mask) and applied AFTER setWidth: in the same frame when the axis GREW (the plot narrowed: path B), in the next frame
+ * otherwise (path A, one frame of the library's own spacing-kept resize first). So the range written is the settled frame
+ * on the NEW width as it is (`settlingFrameOf`, the one derivation), uncompensated. (re-review of #3367: a compensation
+ * for the old width painted a wrong span, ~2.2 bars at w=200, and moved again.)
+ * Bounded to the switch's FIRST DRAW (AXIS_SETTLE_WINDOW_MS from the arming): a guard can stay armed on a quiet chart, and
+ * a later resize or label growth is no switch's. Only while a switch settles on this timeframe, the member has not moved
+ * the view (a drag, a wheel, Go-to-date, the + / - keys, UCT Agent's zoom), no anchor or entry frame owns it, these bars
+ * are the painted ones, and the candle's newest bar sits at its own logical index (else: left to the settling commit).
  */
+export const AXIS_SETTLE_WINDOW_MS = 500
+const _nowMs = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
 function settleOnAxisLaidOut(s, inp, newWidth) {
   if (!s || !inp || !(newWidth > 0)) return
   const pt = s.pendingRef.current
   if (!pt || pt.tf !== inp.resolvedTf || s.entryDate || s.exactDateRange) return
+  if (!(Number.isFinite(pt.at) && _nowMs() - pt.at <= AXIS_SETTLE_WINDOW_MS)) return
   const bars = inp.filteredBars
   if (s.paintedRef && !settleBoardReady(s.paintedRef.current, bars)) return
   const chart = s.chartRef.current
@@ -4054,8 +4060,7 @@ function settleOnAxisLaidOut(s, inp, newWidth) {
   if (s.anchorRef.current && s.anchorRef.current.anchorIdx >= 0) return
   try {
     const ts = chart.timeScale()
-    const oldWidth = ts.width()
-    if (!(oldWidth > 0) || oldWidth === newWidth) return
+    if (ts.width() === newWidth) return
     const d = s.candleRef.current?.data?.() || []
     let a = d.length - 1
     while (a >= 0 && isWhitespacePoint(d[a])) a--
@@ -4063,9 +4068,8 @@ function settleOnAxisLaidOut(s, inp, newWidth) {
     if (typeof la !== 'number' || la !== a) return
     const r = settlingFrameOf(pt, { bars, tf: inp.resolvedTf, plotWidthPx: newWidth,
       dailyDefaultBars: s.dailyDefaultBars, leftBarPad: s.leftBarPad, rightPadBars: s.rightPadBars, visibleBarsOverride: s.visibleBarsOverride })
-    const span = r.to - r.from
-    if (!(span > 0)) return
-    ts.setVisibleLogicalRange({ from: r.to - (oldWidth * (span + 1) / newWidth - 1), to: r.to })
+    if (!(r.to - r.from > 0)) return
+    ts.setVisibleLogicalRange(r)
   } catch { /* mid-load: the settling commit re-pins */ }
 }
 
@@ -10703,7 +10707,8 @@ function StockChartBody({
       // Zoom the time axis around its center: + / = zoom in, - zoom out.
       // (zoomTimeAxis: the one writer — UCT Agent's chartSetup.zoom reaches it through onDateNavApi.zoom)
       if ((e.key === '+' || e.key === '=' || e.key === '-') && !e.ctrlKey && !e.altKey && !e.metaKey) {
-        if (zoomTimeAxis(chartRef.current, e.key === '-', 1)) e.preventDefault()
+        // (re-review of #3367) a member's zoom: the latch every move sets, so no settling re-assert undoes it
+        if (zoomTimeAxis(chartRef.current, e.key === '-', 1)) { userViewMovedRef.current = true; e.preventDefault() }
         return
       }
 
@@ -15141,7 +15146,7 @@ function StockChartBody({
         // ratio is garbage when the two tfs have different bar counts — it snapped the chart
         // to the middle (SMH 1H bug).
         const _w = oldRange ? (oldRange.to - oldRange.from) : null
-        pendingTfReframeRef.current = { tf: resolvedTf, width: (_w > 0 ? _w : null) }
+        pendingTfReframeRef.current = { tf: resolvedTf, width: (_w > 0 ? _w : null), at: _nowMs() }
       } else if (keepPresentOnSymbolChange && !isFirstLoad && !entryDate && !exactDateRange && !_replayLocked) {
         if (_hLockActive) {
           // Horizontal lock owns the frame across phases (via the anchorFrac branch).
@@ -15154,7 +15159,7 @@ function StockChartBody({
           // Hold the outgoing zoom width and let the settling-guard re-assert
           // newest-at-LAST_CANDLE_POS on EVERY commit until the bar count settles.
           const _w = oldRange ? (oldRange.to - oldRange.from) : null
-          pendingTfReframeRef.current = { tf: resolvedTf, width: (_w > 0 ? _w : null) }
+          pendingTfReframeRef.current = { tf: resolvedTf, width: (_w > 0 ? _w : null), at: _nowMs() }
         }
       }
 
@@ -20788,7 +20793,7 @@ function StockChartBody({
   }
   useEffect(() => {
     if (typeof onDateNavApi !== 'function') return undefined
-    onDateNavApi({ goToDate, goToYear, stepBar, ensureFullHistory, getDateMeta, applyRange, restoreView, resetView: () => resetViewRef.current?.(), setIndicatorsHidden, autoScale: () => autoScaleRef.current?.(), zoom: (z) => zoomTimeAxis(chartRef.current, !!z?.out, z?.steps), positionCalc, replay: replayDo })
+    onDateNavApi({ goToDate, goToYear, stepBar, ensureFullHistory, getDateMeta, applyRange, restoreView, resetView: () => resetViewRef.current?.(), setIndicatorsHidden, autoScale: () => autoScaleRef.current?.(), zoom: (z) => { const ok = zoomTimeAxis(chartRef.current, !!z?.out, z?.steps); if (ok) userViewMovedRef.current = true; return ok }, positionCalc, replay: replayDo })
     return () => onDateNavApi(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onDateNavApi, barCount, isValidating, fetchDepth, originLoading])
