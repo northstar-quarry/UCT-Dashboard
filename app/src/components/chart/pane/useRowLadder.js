@@ -49,6 +49,14 @@ export const BISECT_FROM = 2
 // The logger marks itself ARMED (its version) so a run can tell "no entries" from "no logger in this build", counts every
 // entry, and keeps the LAST 400 (review of #3331, F2).
 try { if (typeof window !== 'undefined' && Array.isArray(window.__uctLadderTrace)) window.__uctLadderTraceArmed = 'ladder-v2' } catch { /* */ }
+// ⛔ DIAGNOSTIC (cold tfBar): the rig keeps the LAST 400 entries; keep the boot instead (nothing after 8 s is logged)
+try {
+  if (typeof window !== 'undefined' && Array.isArray(window.__uctLadderTrace)) {
+    const T = window.__uctLadderTrace
+    const push = Array.prototype.push
+    T.push = function (...xs) { return performance.now() > 8000 ? this.length : push.apply(this, xs) }
+  }
+} catch { /* */ }
 function trace(rec) {
   try {
     const T = typeof window !== 'undefined' ? window.__uctLadderTrace : null
