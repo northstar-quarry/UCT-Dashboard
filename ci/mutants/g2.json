@@ -1,0 +1,94 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "G2 draw what you mean: the member's marked bars to a formula rule; every count shown is the engine's own column for the rule, a rule the engine could not compute is refused by name, and nothing is applied without the member's press.",
+ "mutants": [
+  {
+   "id": "G2-1",
+   "mutant": "the catches shown are the search's (every setup), not the engine's column",
+   "file": "app/src/components/chart/builder/inspect/drawRule.js",
+   "from": "  const hits = setups.filter((s) => fired[s.index] === true)",
+   "to": "  const hits = setups",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/inspect/drawRule.test.js"
+  },
+  {
+   "id": "G2-2",
+   "mutant": "a threshold is left at the nearest step, so it can move past the lowest setup",
+   "file": "app/src/components/chart/builder/inspect/drawRule.js",
+   "from": "  if (v > x) v = Number((v - step).toFixed(decimalsOf(step)))",
+   "to": "  if (false) v = Number((v - step).toFixed(decimalsOf(step)))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/inspect/drawRule.test.js"
+  },
+  {
+   "id": "G2-3",
+   "mutant": "a measure with no value on a setup still offers a condition",
+   "file": "app/src/components/chart/builder/inspect/drawRule.js",
+   "from": "  if (!vals.length || !vals.every(Number.isFinite)) return []",
+   "to": "  if (!vals.length) return []",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/inspect/drawRule.test.js"
+  },
+  {
+   "id": "G2-4",
+   "mutant": "a rule the engine could not compute is offered anyway",
+   "file": "app/src/components/chart/builder/inspect/drawRule.js",
+   "from": "  if (!check.ok) {",
+   "to": "  if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/inspect/drawRule.test.js"
+  },
+  {
+   "id": "G2-5",
+   "mutant": "one marked bar is enough for a rule",
+   "file": "app/src/components/chart/builder/inspect/drawRule.js",
+   "from": "  if (setups.length < MIN_SETUPS) {",
+   "to": "  if (setups.length < 1) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/inspect/drawRule.test.js"
+  },
+  {
+   "id": "G2-6",
+   "mutant": "the marked setups are counted again as other bars it fires on",
+   "file": "app/src/components/chart/builder/inspect/drawRule.js",
+   "from": "    if (fired[i] === true && !setupAt.has(i) && !notAt.has(i)) extra.push({ index: i, date: barDate(bars[i].t) })",
+   "to": "    if (fired[i] === true && !notAt.has(i)) extra.push({ index: i, date: barDate(bars[i].t) })",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/inspect/drawRule.test.js"
+  },
+  {
+   "id": "G2-7",
+   "mutant": "\"not this one\" bars it fires on are read the wrong way round",
+   "file": "app/src/components/chart/builder/inspect/drawRule.js",
+   "from": "  const wrongNots = notThese.filter((s) => fired[s.index] === true).map((s) => ({ ...s, date: barDate(s.mark.t) }))",
+   "to": "  const wrongNots = notThese.filter((s) => fired[s.index] === false).map((s) => ({ ...s, date: barDate(s.mark.t) }))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/inspect/drawRule.test.js"
+  },
+  {
+   "id": "G2-8",
+   "mutant": "a mark on another timeframe is used as if it were on this chart",
+   "file": "app/src/components/chart/builder/inspect/drawRule.js",
+   "from": "    if (mark.symbol !== symbol || mark.tf !== tf) {",
+   "to": "    if (mark.symbol !== symbol) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/inspect/drawRule.test.js"
+  },
+  {
+   "id": "G2-9",
+   "mutant": "where nothing could be measured, the member is told no rule tells the bars apart (the wrong refusal)",
+   "file": "app/src/components/chart/builder/inspect/drawRule.js",
+   "from": "  if (!Object.keys(cols).length) {",
+   "to": "  if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/inspect/drawRule.test.js"
+  },
+  {
+   "id": "G2-10",
+   "mutant": "\"Use this rule\" writes nothing into the formula field",
+   "file": "app/src/components/chart/builder/BuilderSheet.jsx",
+   "from": "                onApply={(proposal) => acceptProposal(proposal)} />",
+   "to": "                onApply={() => {}} />",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/BuilderSheet.drawRule.test.jsx"
+  },
+  {
+   "id": "G2-11",
+   "mutant": "the panel applies a rule with no press (as soon as it is proposed)",
+   "file": "app/src/components/chart/builder/inspect/DrawRulePanel.jsx",
+   "from": "    : null), [asked, rows, marks, sym, tf, output, compute, exclude, columns])",
+   "to": "    : null), [asked, rows, marks, sym, tf, output, compute, exclude, columns]); if (proposal && proposal.source && onApply) onApply({ source: proposal.source })",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/inspect/DrawRulePanel.test.jsx"
+  }
+ ]
+}
