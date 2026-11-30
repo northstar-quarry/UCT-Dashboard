@@ -174,6 +174,11 @@ def repair_ticker(ticker: str, tf: str = "D", *,
         return summary
 
     from api.services import bars_sqlite
+    # ⭐ UNDO FIRST (2026-11-30): the exact pre-image of every row the repair rewrites, and the post-image it WILL write,
+    # land in `split_repair_undo` (one transaction) BEFORE the write. `undo_repair` restores a row only where it still
+    # holds that post-image (compare-and-set), so an entry whose write never happened, or a row written since, is left.
+    at_ms = _log_undo(ticker, tf, plan)
+    summary["undo_at_ms"] = at_ms
     # ⛔ `date_tf=False` — `t` is ALREADY the store's `YYYYMMDD` integer key, so
     # `put_bars` must int() it, not strip hyphens from an ISO string. Passing
     # True here would be a no-op on this shape today and a silent key rewrite
@@ -184,6 +189,103 @@ def repair_ticker(ticker: str, tf: str = "D", *,
     _log.info("[split-repair] %s tf=%s boundaries=%s rewrote %d/%d rows",
               ticker, tf, plan["boundaries"], summary["written"], plan["scanned"])
     return summary
+
+
+_UNDO_DDL = (
+    "CREATE TABLE IF NOT EXISTS split_repair_undo ("
+    " ticker TEXT NOT NULL, tf TEXT NOT NULL, at_ms INTEGER NOT NULL, ts INTEGER NOT NULL,"
+    " o REAL, h REAL, l REAL, c REAL, v INTEGER, o2 REAL, h2 REAL, l2 REAL, c2 REAL, v2 INTEGER,"
+    " PRIMARY KEY (ticker, tf, at_ms, ts)) WITHOUT ROWID",
+    "CREATE TABLE IF NOT EXISTS split_repair_log ("
+    " ticker TEXT NOT NULL, tf TEXT NOT NULL, at_ms INTEGER NOT NULL, boundaries TEXT, rows INTEGER,"
+    " reverted_at_ms INTEGER, restored INTEGER, skipped INTEGER, PRIMARY KEY (ticker, tf, at_ms))",
+)
+
+
+def _log_undo(ticker: str, tf: str, plan: dict) -> int:
+    """Write the pre-image (the stored row now) and the post-image (the plan's row) of every row the repair will
+    rewrite, and one log line; one transaction under the store's write lock. Returns the entry's `at_ms`."""
+    import json
+    import time
+    from api.services import bars_sqlite
+    at_ms = int(time.time() * 1000)
+    post = {int(b["t"]): b for b in plan["rows"]}
+    with bars_sqlite._WRITE_LOCK:
+        c = bars_sqlite._conn()
+        if c.in_transaction:
+            c.commit()
+            bars_sqlite._committed(c)
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            for ddl in _UNDO_DDL:
+                c.execute(ddl)
+            keys = sorted(post)
+            pre = {}
+            for i in range(0, len(keys), 500):
+                chunk = keys[i:i + 500]
+                q = "SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts IN (%s)" % ",".join("?" * len(chunk))
+                for r in c.execute(q, (ticker, tf, *chunk)).fetchall():
+                    pre[int(r[0])] = r
+            c.executemany(
+                "INSERT INTO split_repair_undo VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                [(ticker, tf, at_ms, k, *pre[k][1:6], float(post[k]["o"]), float(post[k]["h"]), float(post[k]["l"]),
+                  float(post[k]["c"]), int(post[k]["v"])) for k in keys if k in pre])
+            c.execute("INSERT INTO split_repair_log (ticker, tf, at_ms, boundaries, rows) VALUES (?,?,?,?,?)",
+                      (ticker, tf, at_ms, json.dumps(plan["boundaries"]), len(pre)))
+            c.commit()
+            bars_sqlite._committed(c)
+        except BaseException:
+            c.rollback()
+            bars_sqlite._rolled_back(c)
+            raise
+    return at_ms
+
+
+def undo_repair(ticker: str, tf: str, at_ms: Optional[int] = None) -> dict:
+    """REVERT one store repair (default: the newest not yet reverted) by compare-and-set: a row is restored to its
+    pre-image only where it still holds exactly the post-image the repair wrote; a row written since is left."""
+    import time
+    from api.services import bars_sqlite
+    ticker = ticker.upper()
+    with bars_sqlite._WRITE_LOCK:
+        c = bars_sqlite._conn()
+        if c.in_transaction:
+            c.commit()
+            bars_sqlite._committed(c)
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            for ddl in _UNDO_DDL:
+                c.execute(ddl)
+            if at_ms is None:
+                row = c.execute("SELECT MAX(at_ms) FROM split_repair_log WHERE ticker=? AND tf=? "
+                                "AND reverted_at_ms IS NULL", (ticker, tf)).fetchone()
+                at_ms = row[0] if row else None
+            if at_ms is None:
+                c.rollback()
+                bars_sqlite._rolled_back(c)
+                return {"status": "nothing", "restored": 0, "skipped": 0}
+            total = c.execute("SELECT COUNT(*) FROM split_repair_undo WHERE ticker=? AND tf=? AND at_ms=?",
+                              (ticker, tf, int(at_ms))).fetchone()[0]
+            cur = c.execute(
+                "UPDATE ohlcv AS x SET o = u.o, h = u.h, l = u.l, c = u.c, v = u.v "
+                "FROM split_repair_undo AS u WHERE u.ticker=? AND u.tf=? AND u.at_ms=? "
+                "AND x.ticker = u.ticker AND x.tf = u.tf AND x.ts = u.ts "
+                "AND x.o IS u.o2 AND x.h IS u.h2 AND x.l IS u.l2 AND x.c IS u.c2 AND x.v IS u.v2",
+                (ticker, tf, int(at_ms)))
+            restored = max(0, cur.rowcount or 0)
+            if restored:
+                bars_sqlite.bump_series_revs(c, [(ticker, tf)], history=True, changed_from=None)
+                bars_sqlite._stamp_txn(c, [(ticker, tf)])
+            c.execute("UPDATE split_repair_log SET reverted_at_ms=?, restored=?, skipped=? "
+                      "WHERE ticker=? AND tf=? AND at_ms=?",
+                      (int(time.time() * 1000), restored, total - restored, ticker, tf, int(at_ms)))
+            c.commit()
+            bars_sqlite._committed(c)
+        except BaseException:
+            c.rollback()
+            bars_sqlite._rolled_back(c)
+            raise
+    return {"status": "reverted", "at_ms": int(at_ms), "restored": restored, "skipped": total - restored}
 
 
 def repair_all_tfs(ticker: str, *, apply: bool = False,

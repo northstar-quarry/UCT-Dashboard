@@ -1,0 +1,271 @@
+"""The DAILY split repair's sweep on BARS-API's store (2026-11-30): plan first, a vendor proof, then the existing writer.
+
+🔴 WHY. Members read bars-api's store (web proxies every /api/bars), but the only scheduled sweep
+(`api/main.py _run_bars_split_repair_sweep`) runs on WEB, where `BARS_SPLIT_REPAIR_ENABLED=0`, and would repair web's
+own store even if it ran. bars-api's store was healed only by the serve-path hand-off, which needs the serving process'
+split cache warm: with 14 processes and frequent deploys, names sat raw for weeks (MTUM, QUAL x4 since 11-05; BITO,
+BITI, DUG x0.5 since 11-19; SMU x0.25 since 09-22), every cold process served the raw daily, and every reader of the
+rows (alerts, the screener build, the scan, the SQL aggregates) computed across two price scales.
+
+⭐ ONE WRITER, ONE DETECTOR. The boundaries and the rewritten rows are `bars_split_repair.plan_repair`'s (which uses
+`bars_sanitize.unadjusted_splits`); the write is `bars_split_repair.repair_ticker` (undo pre-image first, then
+`put_bars`). This module only chooses WHICH symbols, adds a PROOF, and runs one symbol at a time.
+
+⭐ THE PROOF (per symbol, D only, one vendor read): the planned POST-IMAGE of the daily series is compared with the
+vendor's ADJUSTED daily over the same dates. A plan is writable only when every compared close agrees to `PROOF_TOL`.
+Statuses: "clean" (nothing to do, the store already matches), "ok" (writable), and visible refusals:
+  * "undetected": the store differs from the vendor at a split factor but the detector finds no boundary (CRMX: two
+    splits six months apart) -- listed, never guessed;
+  * "unproven": the post-image still differs from the vendor (a detector boundary that is not the vendor's basis);
+  * "meta-failed" / "vendor-error": a read that failed refuses the symbol.
+W and M are repaired with D when D is proven (the same declared splits; their own detector boundaries).
+
+THE WORK: symbols with a vendor split executed in the last `WINDOW_DAYS` that hold a daily series, newest first;
+`symbols=` narrows it (the canary). LEADER ONLY, one run at a time, in the background lane, a vendor rate token per
+read. Nightly: `BARS_SPLIT_REPAIR_NIGHTLY=1` (default OFF) runs the last `NIGHTLY_DAYS` of splits at 02:30 ET.
+Undo: `python -m api.services.split_repair_sweep undo TICKER TF [AT_MS]`.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import threading
+import time
+from datetime import date, datetime, timedelta
+from typing import Optional, Sequence
+from zoneinfo import ZoneInfo
+
+_log = logging.getLogger(__name__)
+_ET = ZoneInfo("America/New_York")
+WINDOW_DAYS = int(os.environ.get("BARS_SPLIT_REPAIR_WINDOW_DAYS", "730"))
+NIGHTLY_DAYS = 14
+PROOF_TOL = 0.02
+_FEED_CHUNK_DAYS = 90
+
+_state: dict = {"plan": None, "run": None, "running": False, "started_at": None, "finished_at": None}
+_busy = threading.Lock()
+
+
+def recent_split_symbols(days: int = WINDOW_DAYS, today: Optional[date] = None) -> list:
+    """[(TICKER, latest execution iso)] with a vendor split in the last `days`, newest first. RAISES when the feed
+    could not give the whole answer."""
+    from api.services import reference_corp_actions as rca
+    t = today or datetime.now(_ET).date()
+    lo, out = t - timedelta(days=days), {}
+    while lo <= t:
+        hi = min(t, lo + timedelta(days=_FEED_CHUNK_DAYS - 1))
+        for r in rca.fetch_confirmed_splits_strict(lo.isoformat(), hi.isoformat()):
+            tk, d = str(r.get("ticker") or "").upper(), str(r.get("execution_date") or "")[:10]
+            if tk and d and d > out.get(tk, ""):
+                out[tk] = d
+        lo = hi + timedelta(days=1)
+    return sorted(out.items(), key=lambda x: x[1], reverse=True)
+
+
+def _vendor_daily(sym: str, frm: str, to: str) -> dict:
+    """{YYYYMMDD: adjusted close} from the vendor's daily aggregates (a rate token taken first)."""
+    from api.services import bars_fetch, reseal_backfill
+    reseal_backfill._take()
+    cli = bars_fetch._get_client()
+    url = (f"{bars_fetch._REST_BASE}/v2/aggs/ticker/{bars_fetch.to_polygon_symbol(sym)}/range/1/day/{frm}/{to}"
+           f"?adjusted=true&sort=asc&limit=50000&apiKey={cli._api_key}")
+    out = {}
+    for b in cli._get(url).get("results") or []:
+        if b.get("c"):
+            ymd = int(datetime.fromtimestamp(int(b["t"]) / 1000 + 43200, _ET).strftime("%Y%m%d"))
+            out[ymd] = float(b["c"])
+    return out
+
+
+def _factors(splits) -> list:
+    out, f = {1.0}, 1.0
+    for _d, r in sorted(splits, reverse=True):
+        f *= float(r)
+        out.update({round(f, 8), round(float(r), 8)})
+    return sorted(out)
+
+
+def plan_symbol(sym: str, *, splits=None, vendor=None, series=None) -> dict:
+    """READ-ONLY: per tf the detector's boundaries and rows, plus the vendor proof on D."""
+    from api.services import bars_sanitize as _san
+    from api.services import bars_split_repair as bsr
+    sym = sym.upper()
+    out = {"sym": sym, "status": "clean", "tfs": {}}
+    if splits is None:
+        try:
+            splits = sorted((str(d), float(r)) for d, r in (_san._fetch_meta(sym).get("splits") or []))
+        except Exception as e:  # noqa: BLE001
+            out.update(status="meta-failed", error=type(e).__name__)
+            return out
+    out["splits"] = splits
+    if not splits:
+        return out
+    plans = {tf: bsr.plan_repair(sym, tf, splits=splits, bars=(series or {}).get(tf)) for tf in bsr.REPAIR_TFS}
+    for tf, p in plans.items():
+        out["tfs"][tf] = {"boundaries": p["boundaries"], "rows": len(p["rows"]), "scanned": p["scanned"]}
+    d = plans["D"]
+    stored = (series or {}).get("D") or bsr._read_series(sym, "D")
+    if not stored:
+        return out
+    lo = (date.fromisoformat(min(s[0] for s in splits)) - timedelta(days=30))
+    lo = max(lo, date.fromisoformat(str(int(stored[0]["t"]))[:4] + "-" + str(int(stored[0]["t"]))[4:6] + "-"
+                                    + str(int(stored[0]["t"]))[6:8]))
+    try:
+        v = (vendor or _vendor_daily)(sym, lo.isoformat(), datetime.now(_ET).date().isoformat())
+    except Exception as e:  # noqa: BLE001
+        out.update(status="vendor-error", error=type(e).__name__)
+        return out
+    post = {int(b["t"]): float(b["c"]) for b in d["rows"]}
+    facs = [f for f in _factors(splits) if abs(f - 1.0) > 1e-9]
+    raw_now, bad_after, compared = 0, 0, 0
+    for b in stored:
+        k = int(b["t"])
+        vc = v.get(k)
+        if not vc or not b.get("c"):
+            continue
+        compared += 1
+        now = float(b["c"]) / vc
+        if any(abs(now / f - 1.0) <= PROOF_TOL for f in facs) and abs(now - 1.0) > PROOF_TOL:
+            raw_now += 1
+        after = post.get(k, float(b["c"])) / vc
+        if abs(after - 1.0) > PROOF_TOL:
+            bad_after += 1
+    out["proof"] = {"compared": compared, "raw_now": raw_now, "off_after": bad_after}
+    if not d["rows"]:
+        out["status"] = "undetected" if raw_now else "clean"
+    elif bad_after:
+        out["status"] = "unproven"
+    else:
+        out["status"] = "ok"
+    return out
+
+
+def plan(symbols: Optional[Sequence[str]] = None, limit: Optional[int] = None, days: int = WINDOW_DAYS,
+         *, plan_one=None) -> dict:
+    from api.services import bars_sqlite
+    plan_one = plan_one or plan_symbol
+    if symbols:
+        work = [s.upper() for s in symbols]
+    else:
+        work = [tk for tk, _d in recent_split_symbols(days) if bars_sqlite.get_first_ts(tk, "D") is not None]
+    work = work[: limit or None]
+    per, totals = [], {"symbols": len(work), "by_status": {}, "rows": {"D": 0, "W": 0, "M": 0}}
+    for sym in work:
+        try:
+            p = plan_one(sym)
+        except Exception as e:  # noqa: BLE001
+            p = {"sym": sym, "status": "error", "error": type(e).__name__}
+        totals["by_status"][p["status"]] = totals["by_status"].get(p["status"], 0) + 1
+        if p["status"] == "ok":
+            for tf, e in p["tfs"].items():
+                totals["rows"][tf] += int(e["rows"])
+        per.append(p)
+    return {"totals": totals, "symbols": per}
+
+
+def run(symbols: Optional[Sequence[str]] = None, limit: Optional[int] = None, days: int = WINDOW_DAYS,
+        *, plan_one=None, repair=None) -> dict:
+    """WRITE: each symbol re-planned now and repaired ONLY when its plan is "ok" (proven against the vendor)."""
+    from api.services import bars_api_roles
+    from api.services import bars_split_repair as bsr
+    bars_api_roles.leader_only("split repair sweep")
+    plan_one = plan_one or plan_symbol
+    repair = repair or bsr.repair_ticker
+    if not bsr.enabled():
+        return {"refused": "BARS_SPLIT_REPAIR_ENABLED=0"}
+    pl = plan(symbols, limit, days, plan_one=plan_one)
+    res = {"written": [], "refused": [], "failed": 0}
+    for p in pl["symbols"]:
+        if p["status"] != "ok":
+            if p["status"] not in ("clean",):
+                res["refused"].append(f"{p['sym']}:{p['status']}")
+            continue
+        for tf, e in p["tfs"].items():
+            if not e["rows"]:
+                continue
+            try:
+                s = repair(p["sym"], tf, splits=p["splits"], apply=True)
+                res["written"].append(f"{p['sym']}:{tf}:{s.get('written', 0)}:{s.get('undo_at_ms')}")
+            except Exception as e2:  # noqa: BLE001
+                res["failed"] += 1
+                _log.warning("[split-repair-sweep] %s tf=%s failed: %s", p["sym"], tf, type(e2).__name__)
+    _log.warning("[split-repair-sweep] written=%d refused=%d failed=%d", len(res["written"]), len(res["refused"]),
+                 res["failed"])
+    return {"plan_totals": pl["totals"], **res}
+
+
+def _background(name: str, fn) -> dict:
+    from api.services import bars_api_roles
+    from api.services import bars_cpu_pin as _cpu_pin
+    bars_api_roles.leader_only("split repair sweep")
+    if not _busy.acquire(blocking=False):
+        return {"refused": "a plan or a run is in progress"}
+
+    def _go():
+        _state.update(running=True, started_at=time.time(), finished_at=None)
+        try:
+            from api.services import bg_lane
+            with bg_lane.turn("split-repair-sweep"):
+                fn()
+        except Exception as e:  # noqa: BLE001
+            _state[name] = {"error": type(e).__name__}
+        finally:
+            _state.update(running=False, finished_at=time.time())
+            _busy.release()
+    threading.Thread(target=_cpu_pin.bg(_go), daemon=True, name=f"split-repair-{name}").start()
+    return {"started": name}
+
+
+def start_plan(symbols=None, limit=None) -> dict:
+    return _background("plan", lambda: _state.__setitem__("plan", plan(symbols, limit)))
+
+
+def start(symbols=None, limit=None) -> dict:
+    return _background("run", lambda: _state.__setitem__("run", run(symbols, limit)))
+
+
+def status() -> dict:
+    return dict(_state)
+
+
+def nightly_enabled() -> bool:
+    return os.environ.get("BARS_SPLIT_REPAIR_NIGHTLY", "0") == "1"
+
+
+def start_nightly_loop() -> None:
+    """02:30 ET daily, the last `NIGHTLY_DAYS` of splits. OFF unless BARS_SPLIT_REPAIR_NIGHTLY=1; leader only."""
+    from api.services import bars_api_roles, bars_cpu_pin
+    if not nightly_enabled() or bars_api_roles.role() == "follower":
+        return
+
+    def _loop():
+        last = None
+        while True:
+            time.sleep(60)
+            now = datetime.now(_ET)
+            if now.hour == 2 and now.minute >= 30 and last != now.date():
+                last = now.date()
+                try:
+                    if _busy.acquire(blocking=False):
+                        try:
+                            _state["run"] = run(days=NIGHTLY_DAYS)
+                        finally:
+                            _busy.release()
+                except Exception as e:  # noqa: BLE001
+                    _log.warning("[split-repair-sweep] nightly failed: %s", type(e).__name__)
+    bars_cpu_pin.background_thread(_loop, "bars-api-split-repair-nightly").start()
+
+
+def _reset_for_tests() -> None:
+    _state.update(plan=None, run=None, running=False, started_at=None, finished_at=None)
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+    a = sys.argv[1:]
+    if len(a) >= 3 and a[0] == "undo":
+        from api.services import bars_split_repair as _bsr
+        print(json.dumps(_bsr.undo_repair(a[1], a[2], int(a[3]) if len(a) > 3 else None)))
+    else:
+        print("usage: python -m api.services.split_repair_sweep undo TICKER TF [AT_MS]")

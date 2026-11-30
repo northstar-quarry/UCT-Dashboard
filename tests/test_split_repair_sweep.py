@@ -1,0 +1,132 @@
+"""The daily split repair on bars-api's store (2026-11-30): undo pre-image, vendor proof, visible refusals.
+Synthetic stores; invented prices."""
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+import pytest
+
+from api.services import bars_split_repair as bsr
+from api.services import bars_sqlite as bs
+from api.services import split_repair_sweep as srs
+from tests.test_intraday_split_heal_basis import store  # noqa: F401 -- fixture
+
+
+def _days(n, start=date(2026, 6, 1)):
+    out, d = [], start
+    while len(out) < n:
+        if d.weekday() < 5:
+            out.append(d)
+        d += timedelta(days=1)
+    return out
+
+
+def _truth(days):
+    px, out = 80.0, []
+    for i, d in enumerate(days):
+        c = px * (1 + (0.004 if i % 3 else -0.003))
+        out.append({"t": d.isoformat(), "o": px, "h": max(px, c) * 1.002, "l": min(px, c) * 0.998, "c": c,
+                    "v": 100000 + i})
+        px = c
+    return out
+
+
+def _ymd(t):
+    return int(str(t).replace("-", ""))
+
+
+def _store(tk, rows):
+    bs.put_bars(tk, "D", rows, date_tf=True)
+
+
+def _vendor(truth):
+    v = {_ymd(b["t"]): b["c"] for b in truth}
+    return lambda sym, frm, to: dict(v)
+
+
+def _raw(truth, split_iso, r):
+    return [dict(b, o=b["o"] * r, h=b["h"] * r, l=b["l"] * r, c=b["c"] * r, v=int(round(b["v"] / r)))
+            if b["t"] < split_iso else b for b in truth]
+
+
+def _closes(tk):
+    return {r[0]: r[4] for r in bs.get_bars(tk, "D", 10 ** 6)}
+
+
+@pytest.fixture
+def leader(monkeypatch):
+    import api.services.bars_api_roles as roles
+    monkeypatch.setattr(roles, "leader_only", lambda *a, **k: None)
+
+
+def test_ok_a_raw_stretch_is_proven_repaired_and_undone_exactly(store, leader):
+    days = _days(120)
+    truth = _truth(days)
+    split = days[90].isoformat()
+    _store("QUAL", _raw(truth, split, 4.0))
+    before = _closes("QUAL")
+    one = lambda s: srs.plan_symbol(s, splits=[(split, 4.0)], vendor=_vendor(truth))
+    p = one("QUAL")
+    raw_stored = sum(1 for t, c in _closes("QUAL").items() if t < _ymd(split))
+    assert p["status"] == "ok" and p["proof"]["raw_now"] == raw_stored > 80 and p["proof"]["off_after"] == 0
+    out = srs.run(["QUAL"], plan_one=one)
+    assert out["written"] and not out["refused"]
+    got = _closes("QUAL")
+    bad = [(b["t"], got.get(_ymd(b["t"])), b["c"]) for b in truth
+           if got.get(_ymd(b["t"])) is not None and abs(got[_ymd(b["t"])] / b["c"] - 1) > 2e-6]
+    assert not bad, bad[:5]
+    # undo: a row rewritten after the repair survives; every other row is back to its exact pre-image
+    k = _ymd(truth[5]["t"])
+    bs.put_bars("QUAL", "D", [dict(truth[5], c=truth[5]["c"] * 1.001)], date_tf=True)
+    u = bsr.undo_repair("QUAL", "D")
+    assert u["status"] == "reverted" and u["skipped"] == 1
+    after = _closes("QUAL")
+    assert after[k] == pytest.approx(truth[5]["c"] * 1.001)
+    assert all(after[t] == before[t] for t in before if t != k)
+
+
+def test_undetected_the_store_is_at_a_split_factor_but_the_detector_sees_no_boundary(store, leader):
+    """CRMX's class: the whole stored stretch at x4 with no visible cliff (the split predates the rows)."""
+    days = _days(60)
+    truth = _truth(days)
+    _store("CRM", [dict(b, o=b["o"] * 4, h=b["h"] * 4, l=b["l"] * 4, c=b["c"] * 4) for b in truth[:40]] + truth[40:40])
+    p = srs.plan_symbol("CRM", splits=[(days[45].isoformat(), 4.0)], vendor=_vendor(truth))
+    assert p["status"] == "undetected" and p["proof"]["raw_now"] == len(_closes("CRM")) > 30
+    out = srs.run(["CRM"], plan_one=lambda s: p)
+    assert out["written"] == [] and out["refused"] == ["CRM:undetected"]
+
+
+def test_unproven_a_detector_boundary_the_vendor_does_not_share_is_refused(store, leader):
+    """A real 4x move (the vendor shows it too): the detector's post-image would disagree with the vendor."""
+    days = _days(120)
+    truth = _truth(days)
+    split = days[90].isoformat()
+    moved = [dict(b, o=b["o"] * 4, h=b["h"] * 4, l=b["l"] * 4, c=b["c"] * 4) if b["t"] < split else b for b in truth]
+    _store("MOV", moved)
+    p = srs.plan_symbol("MOV", splits=[(split, 4.0)], vendor=_vendor(moved))
+    assert p["tfs"]["D"]["rows"] > 0 and p["status"] == "unproven"
+    before = _closes("MOV")
+    srs.run(["MOV"], plan_one=lambda s: p)
+    assert _closes("MOV") == before
+
+
+def test_clean_nothing_to_do_and_a_refused_read_refuses(store, leader):
+    days = _days(60)
+    truth = _truth(days)
+    _store("CLN", truth)
+    assert srs.plan_symbol("CLN", splits=[(days[30].isoformat(), 4.0)], vendor=_vendor(truth))["status"] == "clean"
+
+    def boom(*a):
+        raise RuntimeError("503")
+    _store("VER", _raw(truth, days[30].isoformat(), 4.0))
+    assert srs.plan_symbol("VER", splits=[(days[30].isoformat(), 4.0)], vendor=boom)["status"] == "vendor-error"
+
+
+def test_the_kill_switch_refuses_the_run(store, leader, monkeypatch):
+    monkeypatch.setenv("BARS_SPLIT_REPAIR_ENABLED", "0")
+    assert srs.run(["X"], plan_one=lambda s: {"sym": s, "status": "ok", "tfs": {}})["refused"]
+
+
+def test_the_nightly_loop_is_off_by_default(monkeypatch):
+    monkeypatch.delenv("BARS_SPLIT_REPAIR_NIGHTLY", raising=False)
+    assert srs.nightly_enabled() is False
