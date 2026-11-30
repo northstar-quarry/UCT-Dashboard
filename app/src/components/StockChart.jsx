@@ -5945,7 +5945,35 @@ function StockChartBody({
     }
     try { ts.subscribeSizeChange(onSize) } catch { return undefined }
     onSize()
-    return () => { try { ts.unsubscribeSizeChange(onSize) } catch { /* noop */ } }
+    // ⛔ DIAGNOSTIC ONLY (the repeat-document price-scale shifts): when the ladder log is armed, sample the axis width,
+    // the plot width and the overlay anchors every frame for 8 s and log each change as { k: 'axis', ... }
+    let raf = null
+    const T = typeof window !== 'undefined' ? window.__uctLadderTrace : null
+    if (Array.isArray(T)) {
+      try { window.__uctLadderTraceArmed = 'axis-v1' } catch { /* */ }
+      let last = ''
+      const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), el.hasAttribute('data-placed') ? 1 : 0] }
+      const tick = () => {
+        raf = null
+        if (performance.now() > 8000) return
+        let aw = 0; let tw = 0
+        try { aw = chart.priceScale('right').width() || 0 } catch { /* */ }
+        try { tw = ts.width() || 0 } catch { /* */ }
+        const wrap = rangeBarRef.current?.closest?.('[class*="wrapper"]') || null
+        const w0 = wrap ? wrap.getBoundingClientRect() : null
+        const rel = (b) => (b && w0 ? [b[0] - Math.round(w0.left), b[1] - Math.round(w0.top), b[2], b[3], b[4]] : b)
+        const vol = wrap ? wrap.querySelector('[class*="volLegend"]') : null
+        const rec = { aw, tw, rb: rel(box(rangeBarRef.current)), st: rel(box(scaleToggleRef.current)), vl: rel(box(vol)), sym: String(symRef?.current ?? '') }
+        const key = JSON.stringify(rec)
+        if (key !== last) {
+          last = key
+          try { window.__uctLadderTrace.push({ t: Math.round(performance.now()), k: 'axis', ...rec }); window.__uctLadderTraceTotal = (window.__uctLadderTraceTotal || 0) + 1 } catch { /* */ }
+        }
+        raf = requestAnimationFrame(tick)
+      }
+      raf = requestAnimationFrame(tick)
+    }
+    return () => { if (raf != null) cancelAnimationFrame(raf); try { ts.unsubscribeSizeChange(onSize) } catch { /* noop */ } }
   }, [chartReady])
 
   // ⭐ FLIP C. The pane geometry the last `updateChart` pass computed, or `null`
