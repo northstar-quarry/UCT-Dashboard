@@ -24554,6 +24554,56 @@
     "SMCI",
     "BAND"
    ]
+  },
+  {
+   "id": "cloud/46440065537-1/COV-def-dd-arrows",
+   "at": "2026-11-30T14:32:27+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TW",
+    "ALDF",
+    "UFPT",
+    "CCJ",
+    "CRESY",
+    "BMBL",
+    "LKFN",
+    "WDAY",
+    "HTHT",
+    "HCMA",
+    "RAPP",
+    "HLT",
+    "ANDE"
+   ],
+   "reused": [
+    "TW",
+    "ALDF",
+    "UFPT",
+    "CCJ",
+    "CRESY",
+    "BMBL",
+    "LKFN",
+    "WDAY",
+    "HTHT",
+    "HCMA",
+    "RAPP",
+    "HLT",
+    "ANDE"
+   ]
+  },
+  {
+   "id": "cloud/46440065537-1/COV-def-tabs",
+   "at": "2026-11-30T14:32:27+00:00",
+   "source": "cloud",
+   "tickers": [
+    "WAB",
+    "FIGR",
+    "IBN"
+   ],
+   "reused": [
+    "WAB",
+    "FIGR",
+    "IBN"
+   ]
   }
  ]
 }
