@@ -47,6 +47,16 @@ const FIN_WORDS = {
   UCT_US10Y2Y_SPREAD: '10-year less 2-year Treasury yield spread (percentage points)',
   UCT_FED_FUNDS_RATE: 'effective federal funds rate (percent)', UCT_CPI_YOY: 'CPI year over year (percent)',
   UCT_UNEMPLOYMENT_RATE: 'unemployment rate (percent)', UCT_INITIAL_CLAIMS: 'initial jobless claims',
+  // ⭐⭐ E108 (2026-11-30): open interest, analyst ratings, 13F ownership, news sentiment (`pine_financial_more`)
+  UCT_CALL_OI: 'call open interest (contracts)', UCT_PUT_OI: 'put open interest (contracts)',
+  UCT_PUT_CALL_OI_RATIO: 'put/call open interest ratio',
+  UCT_ANALYST_UPGRADES: 'analyst upgrades (that session)', UCT_ANALYST_DOWNGRADES: 'analyst downgrades (that session)',
+  UCT_ANALYST_RATING: 'analyst consensus rating (5 strong buy to 1 strong sell)',
+  UCT_PRICE_TARGET: 'analyst consensus price target',
+  UCT_13F_HOLDERS: 'institutional holders (13F)', UCT_13F_SHARES: 'shares held by institutions (13F)',
+  UCT_13F_SHARES_CHANGE: 'quarter-over-quarter change in institutional shares (percent, 13F)',
+  UCT_NEWS_SENTIMENT: 'news sentiment (bullish less bearish news items that session)',
+  UCT_LAST_EARNINGS_SESSION: 'earnings report session (1 before the open, 2 after the close)',
 }
 const PERIOD_WORDS = { FQ: 'quarterly', TTM: 'trailing twelve months', FY: 'fiscal year', D: 'daily' }
 // ⭐ fundamentals depth (2026-11-30): how far back each lag form reads, in a member's words

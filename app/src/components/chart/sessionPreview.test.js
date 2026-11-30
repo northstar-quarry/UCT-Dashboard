@@ -84,10 +84,20 @@ describe('applySessionCandle — post-market EXTENDS the current bar', () => {
     { t: TODAY, o: 9.0, h: 9.5, l: 8.8, c: 9.4, v: 2000 },  // today's RTH candle
   ]
   const extAgg = { open: 9.4, high: 9.9, low: 9.3, close: 9.8, volume: 400 }
-  it('widens today high/low, moves close, keeps open + adds volume', () => {
-    const out = applySessionCandle(rth, { curTime: TODAY, extAgg, extPrice: 9.85 })
+  it('widens today high/low, moves close, keeps open and the day volume (it already holds the post prints)', () => {
+    const out = applySessionCandle(rth, { curTime: TODAY, extAgg, extPrice: 9.85, session: 'post' })
     expect(out).toHaveLength(2)
-    expect(out[1]).toEqual({ t: TODAY, o: 9.0, h: 9.9, l: 8.8, c: 9.85, v: 2400 })
+    // 2026-11-30: the server's daily bar is the vendor's day volume, which grows with post-market prints; adding the
+    // post-market minutes on top counted them twice.
+    expect(out[1]).toEqual({ t: TODAY, o: 9.0, h: 9.9, l: 8.8, c: 9.85, v: 2000 })
+  })
+  it('a weekly bar in PRE-market mid-week adds the pre-market prints (review of #3514, F1)', () => {
+    const week = [{ t: '2026-06-08', o: 8.5, h: 10, l: 8, c: 9.0, v: 5000 }]   // the week through yesterday
+    const pre = { open: 9.1, high: 9.3, low: 9.0, close: 9.2, volume: 300 }
+    const out = applySessionCandle(week, { curTime: '2026-06-08', extAgg: pre, extPrice: 9.2, session: 'pre' })
+    expect(out[0].v).toBe(5300)
+    const post = applySessionCandle(week, { curTime: '2026-06-08', extAgg: pre, extPrice: 9.2, session: 'post' })
+    expect(post[0].v).toBe(5000)
   })
   it('post-market dip below the RTH low widens the low', () => {
     const dip = { open: 9.4, high: 9.4, low: 8.5, close: 8.6, volume: 100 }
