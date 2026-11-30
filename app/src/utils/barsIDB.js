@@ -871,24 +871,43 @@ export async function idbGetHistoryEntry(sym, tf) {
   if (!['1','5','15','30','60'].includes(logicTfOf(String(tf)))) return null
   try {
     const db = await _open()
-    return await new Promise((resolve) => {
-      const tx = db.transaction(STORE, 'readonly')
-      const req = tx.objectStore(STORE).get(_histKey(sym, tf))
-      // a chunked segment is capped by whole chunks (up to CHUNK_ROWS - 1 over): the reader hands out the newest HISTORY_SEGMENT_MAX
-      const onEntry = (e) => resolve(_entryReadable(e, tf, Date.now(), { history: true })
-        ? { bars: e.bars.length > HISTORY_SEGMENT_MAX ? e.bars.slice(e.bars.length - HISTORY_SEGMENT_MAX) : e.bars, meta: e.meta ?? null }
-        : null)
-      req.onsuccess = () => {
-        const m = req.result
-        // (2026-11-30) a chunked segment (layout 2): its chunks, in this transaction
-        if (_isManifest(m)) { _readChunks(tx.objectStore(STORE), m.key, m, (bars) => onEntry(bars ? _withoutChunkFields(m, bars) : null)); return }
-        onEntry(m)
+    const key = _histKey(sym, tf)
+    // a chunked segment is capped by whole chunks (up to CHUNK_ROWS - 1 over): the reader hands out the newest HISTORY_SEGMENT_MAX
+    const entryOf = (e) => (_entryReadable(e, tf, Date.now(), { history: true })
+      ? { bars: e.bars.length > HISTORY_SEGMENT_MAX ? e.bars.slice(e.bars.length - HISTORY_SEGMENT_MAX) : e.bars, meta: e.meta ?? null }
+      : null)
+    for (let attempt = 0; attempt < CHUNKED_WRITE_ATTEMPTS; attempt++) {
+      const e = await _getRecord(db, key)
+      if (!_isManifest(e)) return entryOf(e)
+      // ⚡ (2026-11-30, the score sweep 46530998299: a 167 ms onsuccess in a hover gap) a deep segment (up to 20,000 rows)
+      // is read ONE CHUNK PER TRANSACTION AND TASK: no structured clone of the whole segment in one task. Safe across
+      // transactions because a listed chunk is never rewritten in place (a write stages under a new generation key and
+      // deletes the old one only after its manifest commits): a chunk gone missing means a newer manifest committed, and
+      // the read starts again from it.
+      const parts = []
+      let whole = true
+      for (const c of e.chunks) {
+        const r = await _getRecord(db, chunkKey(key, c.id, c.g))
+        if (!r || !Array.isArray(r.bars) || r.bars.length !== c.n) { whole = false; break }
+        parts.push(r.bars)
+        await _yieldToPage()
       }
-      req.onerror = () => resolve(null)
-    })
+      if (whole) return entryOf(_withoutChunkFields(e, [].concat(...parts)))
+    }
+    return null
   } catch {
     return null
   }
+}
+
+/** One record, in a readonly transaction of its own (undefined when absent; null on a failed read). */
+function _getRecord(db, key) {
+  return new Promise((resolve) => {
+    let req
+    try { req = db.transaction(STORE, 'readonly').objectStore(STORE).get(key) } catch { resolve(null); return }
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => resolve(null)
+  })
 }
 
 export async function idbGetHistory(sym, tf) {

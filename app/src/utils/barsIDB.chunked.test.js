@@ -279,3 +279,26 @@ describe('a staged write', () => {
     expect(Math.floor((await IDB.idbGet('STG', '5')).bars[0].c)).toBe(101)
   })
 })
+
+describe('a deep segment read', () => {
+  it('CH12 a chunked @hist segment is read one chunk per task (the page gets turns between), and whole', async () => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
+    // the platform's yield, as a timer here (a task the timer below can interleave with)
+    const had = globalThis.scheduler
+    globalThis.scheduler = { yield: () => new Promise((r) => setTimeout(r, 0)) }
+    try {
+      const deep = series(T0, 12000)
+      await IDB.idbPutHistory('HR', '5', deep, { returnRows: false })
+      const chunks = fake._rows().get('HR_5@hist').chunks.length
+      expect(chunks, 'NON-VACUITY: a deep segment').toBeGreaterThan(10)
+      let turns = 0
+      let reading = true
+      const ping = () => setTimeout(() => { if (reading) { turns++; ping() } }, 0)
+      ping()
+      const got = await IDB.idbGetHistoryEntry('HR', '5')
+      reading = false
+      expect(got.bars).toEqual(deep)
+      expect(turns, 'the whole segment was read inside one task').toBeGreaterThan(chunks / 2)
+    } finally { delete document.hidden; globalThis.scheduler = had }
+  })
+})
