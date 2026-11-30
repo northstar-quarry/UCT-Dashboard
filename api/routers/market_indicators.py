@@ -22,6 +22,7 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
 
 from api.middleware.auth_middleware import get_current_user_with_plan, is_paid_user
 from api.services.cache import cache
@@ -38,6 +39,11 @@ _log = logging.getLogger("market_indicators.router")
 #: cache would replay a paid answer to an anonymous caller.
 _CATALOGUE_CACHE_KEY = "chart_catalogue_market_indicators"
 _CATALOGUE_TTL = 60
+#: ⚡ (2026-11-29, speed rig 46319469152) THE CACHE HOLDS THE RENDERED BYTES, not the dict. A route that returns a dict
+#: has FastAPI encode it on EVERY request (`jsonable_encoder`, then `JSONResponse`), on the event loop: about 440 KB
+#: here, so every cold /charts open stalled every other request on the pod while it ran (the burst's authed calls,
+#: 2 B ones included, took 1-2 s). The bytes are made once per build, on the route's own thread, by FastAPI's own path
+#: (`held_bytes.render`): byte for byte what the route sent before, the same `application/json`, the same TTL.
 
 
 def require_paid(user: dict = Depends(get_current_user_with_plan)) -> dict:
@@ -70,13 +76,14 @@ def get_catalogue(_user: dict = Depends(require_paid)):
     discovery panel renders and `/api/bars` refuses them, so no client change can make
     one reachable.
     """
-    cached = cache.get(_CATALOGUE_CACHE_KEY)
-    if cached is not None:
-        return cached
-    cat = disc.catalogue()
-    cat["dormant"] = [disc.indicator_row(s) for s in reg.dormant_rows()]
-    cache.set(_CATALOGUE_CACHE_KEY, cat, ttl=_CATALOGUE_TTL)
-    return cat
+    from api.services import held_bytes
+    body = cache.get(_CATALOGUE_CACHE_KEY)
+    if body is None:
+        cat = disc.catalogue()
+        cat["dormant"] = [disc.indicator_row(s) for s in reg.dormant_rows()]
+        body = held_bytes.render(cat)
+        cache.set(_CATALOGUE_CACHE_KEY, body, ttl=_CATALOGUE_TTL)
+    return Response(content=body, media_type="application/json")
 
 
 @router.get("/api/market-indicators/search")
