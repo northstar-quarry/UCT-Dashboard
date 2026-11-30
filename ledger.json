@@ -22154,6 +22154,40 @@
     "CAL",
     "SCCO"
    ]
+  },
+  {
+   "id": "cloud/46361283679-1/COV-tf-def",
+   "at": "2026-11-30T06:18:22+00:00",
+   "source": "cloud",
+   "tickers": [
+    "JCAP",
+    "BELFB",
+    "BRBS",
+    "IVZ"
+   ],
+   "reused": [
+    "JCAP",
+    "BELFB",
+    "BRBS",
+    "IVZ"
+   ]
+  },
+  {
+   "id": "cloud/46361283679-1/COV-tf-zo",
+   "at": "2026-11-30T06:18:22+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FBK",
+    "RMD",
+    "FDMT",
+    "ABX"
+   ],
+   "reused": [
+    "FBK",
+    "RMD",
+    "FDMT",
+    "ABX"
+   ]
   }
  ]
 }
