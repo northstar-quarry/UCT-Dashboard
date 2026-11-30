@@ -12446,11 +12446,32 @@ def build_json():
     )
 
 
+_VOLUME_WIRE_DATE: dict = {"mtime": None, "date": None}
+
+
+def _volume_wire_date():
+    """The wire's date from the volume copy the push writes (`/data/wire_data.json`), memoised on its mtime: what a
+    web FOLLOWER answers in `/api/health` (its process cache never holds the wire; the leader's does). Never raises."""
+    try:
+        from api.services.engine import PERSISTENT_WIRE_DATA_FILE
+        mt = os.path.getmtime(PERSISTENT_WIRE_DATA_FILE)
+        if _VOLUME_WIRE_DATE["mtime"] != mt:
+            with open(PERSISTENT_WIRE_DATA_FILE, encoding="utf-8") as f:
+                _VOLUME_WIRE_DATE.update(mtime=mt, date=(json.load(f) or {}).get("date"))
+        return _VOLUME_WIRE_DATE["date"]
+    except Exception:  # noqa: BLE001 - a health answer never fails on its wire date
+        return None
+
+
 @app.get("/api/health")
 def health():
+    """⭐ (2026-11-30) A web FOLLOWER answers this itself (`web_follower_proxy.FOLLOWER_ROUTES`): measured, the leader's
+    answer waited up to 1-5 s for the GIL behind its ~200 background threads, so the banner and the monitors read a
+    busy leader as a slow site. Every field describes the PROCESS that answered (`web.role`/`web.pid` say which);
+    `wire_date` comes from the volume copy when this process's cache does not hold the wire."""
     from api.services.cache import cache
     wire = cache.get("wire_data")
-    wire_date = wire.get("date") if wire else None
+    wire_date = wire.get("date") if wire else _volume_wire_date()
     # ⛔ ONE dict literal: tests/test_desktop_contract.py reads this function's returned keys by AST.
     return {
         "status": "ok",

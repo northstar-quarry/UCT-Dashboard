@@ -41,6 +41,10 @@ _log = logging.getLogger("uvicorn.error")
 #: follower cannot restore, an admin toggle held in a module global) never belongs here.
 _DB = "reads SQLite through the session's own auth.db check, nothing in memory a follower lacks"
 FOLLOWER_ROUTES: dict[str, str] = {
+    # ── liveness: answered by whichever process took the connection (2026-11-30: on the leader it waited 1-5 s for the
+    #    GIL behind its background threads, so a busy leader read as a slow site) ──
+    "/api/health": "this process's own uptime / threads / RSS / build / role; wire_date from the cache or the volume "
+                   "copy the push writes (/data/wire_data.json): nothing only the leader holds",
     # ── the shell: who am I, my settings ──
     "/api/auth/me": "validate_session + get_user_plan read auth.db on every call; flags are per-call env reads",
     "/api/auth/preferences": "user_preferences rows; the workspace-doc heal writes with BEGIN IMMEDIATE CAS, not an in-process lock",
