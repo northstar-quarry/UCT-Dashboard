@@ -177,6 +177,40 @@ export default function LayoutDock({
   // COV-06: bumped on a library delete so Recently deleted re-reads.
   const [deletedRev, setDeletedRev] = useState(0)
   const dockRef = useRef(null)
+  // ⛔ DIAGNOSTIC ONLY (the toolbar's tbSoft jump): when the ladder log is armed, every frame for 8 s, log each change of the
+  // dock's parts (lane, strip, right, their child counts and widths) and of its header row's other children
+  useEffect(() => {
+    const T = typeof window !== 'undefined' ? window.__uctLadderTrace : null
+    if (!Array.isArray(T)) return undefined
+    try { window.__uctLadderTraceArmed = 'dock-v1' } catch { /* */ }
+    let raf = null
+    let last = ''
+    const W = (el) => (el ? Math.round(el.getBoundingClientRect().width) : null)
+    const X = (el) => (el ? Math.round(el.getBoundingClientRect().left) : null)
+    const nm = (el) => `${el.tagName.toLowerCase()}.${String(el.className || '').split(' ')[0].replace(/_[A-Za-z0-9-]{5}_\d+/, '')}`
+    const tick = () => {
+      raf = null
+      if (performance.now() > 8000) return
+      const d = dockRef.current
+      if (d) {
+        const lane = d.querySelector(':scope > [class*="lane"]')
+        const strip = d.querySelector('[class*="strip"]')
+        const right = d.querySelector(':scope > [class*="right"]')
+        const row = d.parentElement
+        const sib = row ? [...row.children].map((c) => `${nm(c)}:${X(c)}/${W(c)}`).join(' ') : ''
+        const rec = { dock: [X(d), W(d)], lane: [W(lane), lane?.style.flexBasis || ''], strip: [W(strip), strip?.children.length ?? null],
+          right: [X(right), W(right), right?.children.length ?? null], items: strip ? [...strip.children].map((c) => W(c)).join(',') : '', row: sib }
+        const key = JSON.stringify(rec)
+        if (key !== last) {
+          last = key
+          try { T.push({ t: Math.round(performance.now()), k: 'dock', ...rec }); window.__uctLadderTraceTotal = (window.__uctLadderTraceTotal || 0) + 1 } catch { /* */ }
+        }
+      }
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => { if (raf != null) cancelAnimationFrame(raf) }
+  }, [])
 
   const closePopovers = useCallback(() => {
     setLibraryOpen(false)
