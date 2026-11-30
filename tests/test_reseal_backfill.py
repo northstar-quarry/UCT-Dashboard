@@ -668,3 +668,49 @@ def test_C4_a_derived_bucket_whose_ONLY_base_was_deleted_is_deleted(recon):
         fresh = {int(b["t"]): _key(b) for b in _derive(sq, "SPY", tf, "15")}
         b = bars_fetch._derived_bucket_start(tf, k["stream"])
         assert _tier(sq, "SPY", tf).get(b) == fresh.get(b), tf
+
+
+def test_a_thin_session_the_vendor_answered_NOTHING_for_is_refused(recon):
+    """Two isolated zero-volume rows are a whole D1 the vendor did not answer (no run, no volume to weigh): the
+    whole-session rule alone refuses it."""
+    sq, vendor, k = recon
+    lo1, hi1 = _ts(4, 0, day=D1), _ts(20, 0, day=D1)
+    keep = [_ts(9, 30, day=D1), _ts(12, 0, day=D1)]
+    with sq._WRITE_LOCK:
+        c = sq._conn()
+        c.execute("DELETE FROM ohlcv WHERE ticker='SPY' AND tf='5' AND ts>=? AND ts<?", (lo1, hi1))
+        c.commit()
+    sq.put_bars("SPY", "5", [{"t": t, "o": 10.0, "h": 10.2, "l": 9.9, "c": 10.1, "v": 0} for t in keep])
+    vendor["rows"][("SPY", "5")] = [b for b in vendor["rows"][("SPY", "5")] if not (lo1 <= b["t"] < hi1)]
+    out = rb.run(NOW)
+    assert out["vendor_gap"] == 1 and all(t in _tier(sq, "SPY", "5") for t in keep) and _sealed(sq) == STALE
+
+
+def test_C4_a_native_tier_bar_over_a_deleted_key_is_kept_when_its_base_tier_is_not_held(recon):
+    """No 15m held: the 60m is vendor-native. The stream print's deletion does not orphan the 60m bucket over it."""
+    from api.services import bars_fetch
+    sq, vendor, k = recon
+    with sq._WRITE_LOCK:
+        c = sq._conn()
+        c.execute("DELETE FROM ohlcv WHERE ticker='SPY' AND tf='15'")
+        c.commit()
+    b60 = bars_fetch._derived_bucket_start("60", k["stream"])
+    before = _tier(sq, "SPY", "60")[b60]
+    out = rb.run(NOW)
+    assert out["rows_deleted"] == 1 and _tier(sq, "SPY", "60").get(b60) == before
+
+
+def test_C5_the_plan_derives_from_what_the_run_writes_not_from_every_vendor_bar(recon):
+    """Three 5m rows off the vendor by an IMMATERIAL volume (90 shares each, under the 100 floor) stay as stored, so
+    their 15m bucket stays as derived from them: the plan's derived counts equal the run's."""
+    sq, vendor, k = recon
+    ts = [_ts(14, 0, day=D1) + 300 * i for i in range(3)]
+    rows = {int(r[0]): r for r in sq.get_bars("SPY", "5", 10 ** 6)}
+    sq.put_bars("SPY", "5", [{"t": t, "o": rows[t][1], "h": rows[t][2], "l": rows[t][3], "c": rows[t][4],
+                               "v": int(rows[t][5]) + 90} for t in ts])
+    for tf, base in (("15", "5"), ("30", "15"), ("60", "15")):
+        sq.put_bars("SPY", tf, _derive(sq, "SPY", tf, base))
+    t = rb.reconcile_plan(NOW)["totals"]
+    out = rb.run(NOW)
+    assert out["derived_rows"] == sum(d["material"] + d["missing"] for d in t["derived"].values())
+    assert out["derived_deleted"] == sum(d["delete"] for d in t["derived"].values())
