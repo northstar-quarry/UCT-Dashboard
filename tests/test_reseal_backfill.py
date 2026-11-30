@@ -823,3 +823,41 @@ def test_U2_trim_drops_only_the_rows_before_its_instant(recon):
     rb._log_changes("SPY", "5", {k["stream"]: (k["stream"], 2.0, 2.0, 2.0, 2.0, 2)}, [k["stream"]], "replace")
     assert rb.trim_changes(cut) == 1
     assert [r[0] for r in sq._conn().execute("SELECT ts FROM reseal_changes")] == [k["stream"]]
+
+
+# ── (2026-11-30) a split is a basis, not a difference: the reconcile refuses it, the split repair moves every tier ──
+
+def _on_basis(sq, sym, tf, k, lo, hi):
+    """Restore `sym`'s `tf` rows in [lo, hi) to `k` x their price and 1/k their volume (the RAW basis of a split)."""
+    rows = [(int(r[0]), r[1], r[2], r[3], r[4], r[5]) for r in sq.get_bars(sym, tf, 10 ** 6) if lo <= int(r[0]) < hi]
+    sq.put_bars(sym, tf, [{"t": t, "o": o * k, "h": h * k, "l": l * k, "c": c * k, "v": max(1, int(round(v / k)))}
+                          for t, o, h, l, c, v in rows])
+
+
+@pytest.mark.parametrize("k", [8.0, 0.5])            # SNDK's 1:8 forward, SSG's 2:1 reverse
+def test_a_series_stored_on_a_split_basis_is_refused_and_untouched(rbenv, k):
+    sq, vendor = rbenv
+    _two_days(sq, vendor)
+    _on_basis(sq, "SPY", "5", k, _ts(4, 0, day=D1), _ts(20, 0, day=D1))      # D1 raw, the vendor adjusted
+    _seal(sq, "SPY", "5", STALE)
+    before = _tier(sq, "SPY", "5")
+    p = rb.reconcile_plan(NOW)
+    assert p["totals"]["split_basis_series"] == 1 and p["series"][0]["split_basis"] == pytest.approx(k, rel=1e-3)
+    out = rb.run(NOW)
+    assert out.get("split_basis") == 1 and _tier(sq, "SPY", "5") == before and _sealed(sq) == STALE
+
+
+def test_holes_and_genuine_diffs_are_not_a_split(recon):
+    sq, vendor, k = recon
+    a = rb._assess("SPY", "5", int(STALE) - int(STALE) % 300, int(END), vendor["rows"][("SPY", "5")])
+    assert not a["split"] and not a["refuse"]
+
+
+def test_the_split_helper_needs_a_dominant_constant_factor():
+    rows = [((t, 10.0, 10.0, 10.0, 10.0, 100), {"c": 10.0 / 8, "v": 800}) for t in range(30)]
+    assert rb.split_basis(rows) == pytest.approx(8.0)
+    mixed = rows[:15] + [((t, 10.0, 10.0, 10.0, 10.0, 100), {"c": 10.01, "v": 100}) for t in range(15)]
+    assert rb.split_basis(mixed) == 0.0                            # not dominant
+    novol = [((t, 10.0, 10.0, 10.0, 10.0, 100), {"c": 10.0 / 8, "v": 100}) for t in range(30)]
+    assert rb.split_basis(novol) == 0.0                            # the price moved, the volume did not: not a split
+    assert rb.split_basis(rows[:5]) == 0.0                         # too few rows to call it

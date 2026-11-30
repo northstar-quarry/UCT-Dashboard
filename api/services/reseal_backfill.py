@@ -76,7 +76,7 @@ _stop = threading.Event()
 _status: dict = {"running": False, "started_at": None, "finished_at": None, "done": 0, "total": 0,
                  "sealed": 0, "partial": 0, "stream_only": 0, "failed": 0, "refused": 0, "rows_replaced": 0,
                  "derived_rows": 0, "derived_sealed": 0, "requests": 0, "last": None, "lacking": [],
-                 "rows_deleted": 0, "derived_deleted": 0, "derived_extra_kept": 0, "vendor_gap": 0}
+                 "rows_deleted": 0, "derived_deleted": 0, "derived_extra_kept": 0, "vendor_gap": 0, "split_basis": 0}
 _bucket = {"tokens": None, "at": None}
 _bucket_lock = threading.Lock()
 
@@ -245,6 +245,43 @@ GAP_RUN = {"5": 3, "1": 5}
 GAP_VOL_SHARE = float(os.environ.get("RESEAL_GAP_VOL_SHARE", "0.02"))
 
 
+#: ⛔⛔ (2026-11-30, the full reconcile plan) A SPLIT IS A BASIS, NOT A DIFFERENCE. SNDK (1:8, executed 2026-11-20)
+#: held its 1m on the RAW basis through 11-19 while every other tier and the vendor (adjusted=true) were adjusted: the
+#: plan would have "replaced" 1,990 1m rows with prices / 8. SSG (2:1) held 1m/5m/30m/60m raw and 15m/D adjusted. A
+#: set of differences dominated by ONE constant price factor k (k != 1) with the volume moved by ~1/k is not stream
+#: error: the generic reconcile and the settle refuse it (`split-basis`) and leave it to the split repair, which moves
+#: every held tier together.
+SPLIT_MIN_ROWS = 20
+SPLIT_SHARE = 0.9
+
+
+def split_basis(pairs) -> float:
+    """`pairs` = [(stored_row (ts, o, h, l, c, v), vendor_bar)] that DIFFER. The constant price factor k = stored /
+    vendor when at least SPLIT_SHARE of them (and SPLIT_MIN_ROWS) sit within 0.5% of one k, |k - 1| > 1%, and their
+    volume moves by ~1/k (vendor / stored within 5% of k); else 0.0."""
+    rs = []
+    for r, b in pairs:
+        try:
+            if r is None or not float(b["c"]) or not float(r[4]):
+                continue
+            rs.append((float(r[4]) / float(b["c"]), (int(b["v"] or 0) / int(r[5])) if r[5] else None))
+        except Exception:  # noqa: BLE001
+            continue
+    if len(rs) < SPLIT_MIN_ROWS:
+        return 0.0
+    ks = sorted(x for x, _v in rs)
+    k = ks[len(ks) // 2]
+    if abs(k - 1.0) <= 0.01:
+        return 0.0
+    near = [(x, v) for x, v in rs if abs(x / k - 1.0) <= 0.005]
+    if len(near) < SPLIT_SHARE * len(rs):
+        return 0.0
+    vols = [v for _x, v in near if v]
+    if vols and sum(1 for v in vols if abs(v / k - 1.0) <= 0.05) < SPLIT_SHARE * len(vols):
+        return 0.0
+    return k
+
+
 def _assess(sym: str, tf: str, lo: int, hi: int, got: list, defer_last: bool = True) -> dict:
     """READ-ONLY: what the reconcile does to one series' own tf over [lo, hi), given the vendor's aligned bars `got`.
     The plan reports it; `_one` applies it from the same numbers.
@@ -262,6 +299,7 @@ def _assess(sym: str, tf: str, lo: int, hi: int, got: list, defer_last: bool = T
         t = int(b["t"])
         return t in spiked or (_ymd(t) in legacy and _repaired(b, stored.get(t)))
     diff = [b for b in got if bls._material(b, stored.get(int(b["t"]))) and not _keep(b)]
+    k_split = split_basis([(stored.get(int(b["t"])), b) for b in diff if stored.get(int(b["t"])) is not None])
     lacking = sorted(t for t in stored if t not in vend and _in_session(t) and not _vendor_blind(t))
     outside = sum(1 for t in stored if t not in vend and not _in_session(t))
     refuse = None
@@ -287,13 +325,15 @@ def _assess(sym: str, tf: str, lo: int, hi: int, got: list, defer_last: bool = T
             if v > GAP_VOL_SHARE * max(1, vol.get(d_, 0)):
                 refuse = f"lacking volume {v} is over {GAP_VOL_SHARE:.0%} of session {d_}'s {vol.get(d_, 0)}"
                 break
+    if k_split:
+        refuse = f"split-basis: the stored rows sit at {k_split:.4g}x the vendor's (a split's basis, not a difference)"
     last = _ymd(int(hi) - 1)
     # the backfill defers the last session (the vendor may still be finalising it); the settle reconciles exactly that
     # session, AFTER its own settled clock, under its ratio guard (`bars_live_store._settle_reconcile`)
     deferred = [t for t in lacking if defer_last and _ymd(t) == last]
     delete = [t for t in lacking if not (defer_last and _ymd(t) == last)]
     return {"stored": stored, "diff": diff, "delete": delete, "deferred": deferred, "outside_kept": outside,
-            "refuse": refuse}
+            "refuse": refuse, "split": k_split}
 
 
 # ⭐ THE UNDO LOG (2026-11-29): every row the reconcile deletes or replaces is logged here FIRST, its stored values
@@ -549,8 +589,9 @@ def _one(sym: str, tf: str, cur: float, end: float) -> dict:
     diff = a["diff"]
     lacking = sorted(a["delete"] + a["deferred"])
     if RECONCILE and a["refuse"]:
-        # (4, review C1) a vendor gap (a whole session, a run of consecutive bars, or too much volume): never a delete
-        out["status"] = "vendor-gap"
+        # (4, review C1) a vendor gap (a whole session, a run of consecutive bars, or too much volume): never a delete;
+        # a split's basis (`split-basis`): left to the split repair, which moves every held tier together
+        out["status"] = "split-basis" if a.get("split") else "vendor-gap"
         out["note"] = f"{a['refuse']}: nothing written"
         return out
     if RECONCILE:
@@ -633,7 +674,7 @@ def run(now: Optional[datetime] = None, limit: Optional[int] = None) -> dict:
         _status.update(running=True, started_at=time.time(), finished_at=None, done=0, total=len(work), sealed=0,
                        partial=0, stream_only=0, failed=0, refused=0, rows_replaced=0, derived_rows=0,
                        derived_sealed=0, requests=0, last=None, lacking=[], rows_deleted=0, derived_deleted=0,
-                       derived_extra_kept=0, vendor_gap=0, log_full=None)
+                       derived_extra_kept=0, vendor_gap=0, split_basis=0, log_full=None)
         _log.info("[reseal] start: %d series to %s", len(work), end)
         pos = [0]
         guard = threading.Lock()
@@ -777,6 +818,11 @@ def reconcile_plan(now: Optional[datetime] = None, limit: Optional[int] = None) 
         a = _assess(sym, tf, lo, hi, got)
         row = {"series": f"{sym}:{tf}", "replace": len(a["diff"]), "delete": len(a["delete"]),
                "deferred": len(a["deferred"]), "outside_kept": a["outside_kept"]}
+        if a["refuse"] and a.get("split"):
+            t["split_basis_series"] = t.get("split_basis_series", 0) + 1
+            row["split_basis"] = round(a["split"], 4)
+            per.append(row)
+            continue
         if a["refuse"]:
             t["vendor_gap_series"] += 1
             row["vendor_gap"] = a["refuse"]
@@ -848,7 +894,7 @@ def _reset_for_tests() -> None:
     _stop.clear()
     _status.update(running=False, done=0, total=0, sealed=0, partial=0, stream_only=0, failed=0, refused=0,
                    rows_replaced=0, derived_rows=0, derived_sealed=0, requests=0, last=None, lacking=[],
-                   rows_deleted=0, derived_deleted=0, derived_extra_kept=0, vendor_gap=0, log_full=None)
+                   rows_deleted=0, derived_deleted=0, derived_extra_kept=0, vendor_gap=0, split_basis=0, log_full=None)
     _recon_plan.update(plan=None, running=False, started_at=None, finished_at=None)
     _BLIND.clear()
     _bucket.update(tokens=None, at=None)
