@@ -162,3 +162,16 @@ test('RL-H2 the layer route keep with a pop-out open: the desk hold, and the wra
     expect(wrapper().style.display, 'the wrapper of a desk-held workspace takes space on the page').toBe('contents')
   } finally { if (typeof off === 'function') act(() => off()) }
 })
+
+// RL-H3 (a source rail: jsdom lays nothing out) the hidden wrapper stays LAID OUT: content-visibility would skip its layout,
+// and every ResizeObserver inside then sees 0 x 0 (A/B 46524759516: the charts dropped their canvases, the lists ~900 rows)
+test('RL-H3 the hidden wrapper is never content-visibility hidden, and is fixed, invisible and contained', async () => {
+  const { readFileSync } = await import('node:fs')
+  const path = await import('node:path')
+  const css = readFileSync(path.resolve(process.cwd(), 'src/pages/charts/ChartsDeskHost.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const hidden = css.match(/\.routeLayerHidden\s*\{([^}]*)\}/)?.[1] || ''
+  expect(hidden, 'NON-VACUITY: the class').toMatch(/position:\s*fixed/)
+  expect(hidden).toMatch(/visibility:\s*hidden/)
+  expect(hidden).toMatch(/contain:\s*strict/)
+  expect(hidden, 'content-visibility skips the hidden workspace\'s layout').not.toMatch(/content-visibility/)
+})

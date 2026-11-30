@@ -38,7 +38,7 @@ import styles from './ChartsDeskHost.module.css'
 // charts' updateChart 43 ms; forced style 96 ms; GC 217 ms). Where the board keep-alive is in its LAYER mode (the
 // default: boardKeepAlive.js), the route keep now hides the workspace the way a kept layer board is hidden: it stays
 // mounted and every effect stays connected, its wrapper is taken out of the page (fixed at the rect it had, size-
-// contained, content-visibility hidden, inert, aria-hidden), and its board's visibility handle says 'hidden', so every
+// contained, visibility hidden, inert, aria-hidden; laid out at its size), and its board's visibility handle says 'hidden', so every
 // feed, poll, frame loop and shortcut of the board is PAUSED through the handle's contract (boardVisibility.js) and the
 // workspace's own effects stand down on `routeHidden` (ChartsWorkspace: no measure, no pre-mount, no snapshot, no agent,
 // no key handler, its URL door re-read on the return; its SWR reads poll only while shown, below). The return shows the
