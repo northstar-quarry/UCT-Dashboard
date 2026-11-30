@@ -114,3 +114,57 @@ def test_a_row_changed_after_the_plan_is_not_written_and_only_an_approved_digest
     bs._conn().commit()
     assert jr.apply_series("JNC", "5", e)["skipped"] == 1
     assert jr.run(["JNC"], ["0" * 16], plan_one=one)["written"] == []
+
+
+def _put15_from_stored5():
+    from api.services import bars_fetch
+    stored5 = {r[0]: r for r in bs.get_bars("JNC", "5", 10 ** 6)}
+    rows15 = {}
+    for t, r in sorted(stored5.items()):
+        k = bars_fetch._derived_bucket_start("15", t)
+        x = rows15.setdefault(k, {"t": k, "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": 0})
+        x["h"], x["l"], x["c"], x["v"] = max(x["h"], r[2]), min(x["l"], r[3]), r[4], x["v"] + r[5]
+    bs.put_bars("JNC", "15", list(rows15.values()))
+
+
+def test_F1_one_undo_restores_exactly_this_runs_base_and_derived_rows_and_a_later_settle_change_survives(series):
+    truth, vend, one = series
+    _put15_from_stored5()
+    before5 = {r[0]: r for r in bs.get_bars("JNC", "5", 10 ** 6)}
+    before15 = {r[0]: r for r in bs.get_bars("JNC", "15", 10 ** 6)}
+    vendor = lambda s, tf, d: {t: b for t, b in vend.items() if jr._day(t) == d}
+    p = jr.plan_symbol("JNC", vendor=vendor, factors=FACTORS, tfs=("5", "15"))
+    jr.run(["JNC"], [p["digest"]], plan_one=lambda s: p)
+    after15 = {r[0]: r for r in bs.get_bars("JNC", "15", 10 ** 6)}
+    changed15 = [t for t in after15 if after15[t] != before15.get(t)]
+    assert changed15
+    settle_t = changed15[0]                                             # a settle rewrites one derived row since
+    bs.put_bars("JNC", "15", [{"t": settle_t, "o": after15[settle_t][1], "h": after15[settle_t][2] * 1.002,
+                               "l": after15[settle_t][3], "c": after15[settle_t][4], "v": after15[settle_t][5]}])
+    out = jr.undo_run("JNC")
+    assert out["status"] == "reverted" and set(out["by_tf"]) >= {"5", "15"}
+    now5 = {r[0]: r for r in bs.get_bars("JNC", "5", 10 ** 6)}
+    now15 = {r[0]: r for r in bs.get_bars("JNC", "15", 10 ** 6)}
+    assert now5 == before5                                              # the base rows: back exactly
+    assert now15[settle_t][2] == pytest.approx(after15[settle_t][2] * 1.002)   # the settle's change: kept
+    assert all(now15[t] == before15[t] for t in changed15[1:] if t in before15)
+
+
+def test_F2_a_day_whose_5m_rows_were_not_applied_is_not_re_derived(series):
+    truth, vend, one = series
+    _put15_from_stored5()
+    vendor = lambda s, tf, d: {t: b for t, b in vend.items() if jr._day(t) == d}
+    p = jr.plan_symbol("JNC", vendor=vendor, factors=FACTORS, tfs=("5", "15"))
+    calls = []
+    out = jr.run(["JNC"], [p["digest"]], plan_one=lambda s: p,
+                 apply=lambda sym, tf, e, at: {"status": "raced", "rows": 0},
+                 derive=lambda sym, days, at: calls.append(days) or {"written": 0, "deleted": 0})
+    planned = {jr._day(r[0]).isoformat() for r in p["tfs"]["5"]["rows"]}
+    assert all(not (set(d) & planned) for d in calls)
+
+
+def test_scope_a_symbol_with_no_listed_split_is_never_touched(series):
+    truth, vend, one = series
+    vendor = lambda s, tf, d: {t: b for t, b in vend.items() if jr._day(t) == d}
+    p = jr.plan_symbol("JNC", vendor=vendor, factors=[], tfs=("5",))
+    assert p.get("skipped") == "no-listed-split" and "digest" not in p and p["tfs"] == {}

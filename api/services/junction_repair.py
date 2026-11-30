@@ -18,8 +18,7 @@ The bar is clamped valid; the close is never touched. A close mismatch is refuse
 
 ⭐ THE WRITE, one transaction per series, the heal's pattern: the exact pre-image (h, l) and post-image (h2, l2) of
 every row go to `junction_repair_undo` FIRST; each UPDATE is compare-and-set on the planned pre-image (a row changed
-since the plan is left and counted); history_rev moves once. `undo(ticker, tf)` restores by compare-and-set on the
-post-image. Runs AFTER the intraday heal (so the rows around a junction are on one basis).
+since the plan is left and counted); history_rev moves once. `undo_run(ticker[, at_ms])` restores one run's base and derived rows by compare-and-set. Runs AFTER the intraday heal (so the rows around a junction are on one basis).
 
 LEADER ONLY, one run at a time, background, a vendor rate token per read. A plan carries one digest per series;
 `start(symbols, digests)` re-plans and writes only series whose fresh digest was approved.
@@ -112,7 +111,7 @@ def _fix_row(row, b, factors, repaired: bool):
         if f in ("h", "l") and repaired:
             ok = by_factor                       # (J1) a spike-repaired side moves only by a listed split factor
         else:
-            ok = by_factor or abs(q - 1.0) > FIELD_TOL
+            ok = by_factor or (bool(factors) and abs(q - 1.0) > FIELD_TOL)
         if ok:
             new[f] = vx
             hit = True
@@ -136,6 +135,10 @@ def plan_symbol(sym: str, *, vendor=None, factors=None, tfs: Sequence[str] = TFS
     vendor = vendor or _vendor_rows
     factors = factors if factors is not None else _split_factors(sym)
     out = {"sym": sym, "tfs": {}, "rederive_days": [], "refused": []}
+    if not factors:
+        # (review of #3422, scope) a JUNCTION repair: a symbol with no listed split is never touched
+        out["skipped"] = "no-listed-split"
+        return out
     days = set()
     for tf in tfs:
         cands = candidates(sym, tf)
@@ -202,12 +205,14 @@ def apply_series(sym: str, tf: str, plan: dict, at_ms: Optional[int] = None) -> 
             c.executemany("INSERT INTO junction_repair_undo VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)",
                           [(sym, tf, at_ms, ts, *pre, *post) for ts, pre, post in plan["rows"]])
             n = skipped = 0
+            applied = []
             for ts, pre, post in plan["rows"]:
                 cur = c.execute("UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? WHERE ticker=? AND tf=? AND ts=? "
                                 "AND o IS ? AND h IS ? AND l IS ? AND c IS ? AND v IS ?",
                                 (*post, sym, tf, ts, *pre))
                 if cur.rowcount:
                     n += 1
+                    applied.append(ts)
                 else:
                     skipped += 1
             if n:
@@ -219,19 +224,52 @@ def apply_series(sym: str, tf: str, plan: dict, at_ms: Optional[int] = None) -> 
             c.rollback()
             bars_sqlite._rolled_back(c)
             raise
-    return {"status": "applied", "rows": n, "skipped": skipped, "at_ms": at_ms}
+    return {"status": "applied", "rows": n, "skipped": skipped, "at_ms": at_ms, "applied": applied}
 
 
-def rederive(sym: str, days: Sequence[str]) -> dict:
-    """(J3) Re-derive 15/30/60 from the (repaired) 5m over each day, through the reconcile's own derivation and undo
-    log (`reseal_backfill._apply_derived`, `reseal_changes`): restored by `reseal_backfill.restore_changes`."""
+def rederive(sym: str, days: Sequence[str], at_ms: Optional[int] = None) -> dict:
+    """(J3, F1) Re-derive 15/30/60 from the (repaired) 5m over each day with THE derivation
+    (`reseal_backfill._derive_plan`, one tf at a time over the tier below as it stands), logging every derived row's
+    pre-image and post-image in `junction_repair_undo` under THIS run's `at_ms` FIRST (pre NULL = inserted, post NULL =
+    deleted), so `undo_run` restores exactly this run's rows and never another writer's."""
+    from api.services import bars_fetch, bars_sqlite
     from api.services import reseal_backfill as rb
+    sym = sym.upper()
+    at_ms = at_ms or int(time.time() * 1000)
     out = {"written": 0, "deleted": 0}
     for d in days:
         lo, hi = _day_bounds(date.fromisoformat(d))
-        w, dl, _k, _clean = rb._apply_derived(sym.upper(), lo, hi, [], time.time())
-        out["written"] += w
-        out["deleted"] += dl
+        for tf in ("15", "30", "60"):
+            p = rb._derive_plan(sym, lo, hi, rb._stored_base5(sym, lo, hi), []).get(tf)
+            if p is None or not (p["write"] or p["delete"]):
+                continue
+            before = rb._bls()._stored_rows(sym, tf, bars_fetch._derived_bucket_start(tf, lo), hi)
+            log = [(sym, tf, at_ms, int(b["t"]), *(tuple(before[int(b["t"])][1:6]) if int(b["t"]) in before
+                                                    else (None,) * 5),
+                    float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(b["v"])) for b in p["write"]]
+            log += [(sym, tf, at_ms, int(t), *tuple(before[int(t)][1:6]), None, None, None, None, None)
+                    for t in p["delete"] if int(t) in before]
+            with bars_sqlite._WRITE_LOCK:
+                c = bars_sqlite._conn()
+                if c.in_transaction:
+                    c.commit()
+                    bars_sqlite._committed(c)
+                c.execute("BEGIN IMMEDIATE")
+                try:
+                    c.execute(_UNDO_DDL)
+                    c.executemany("INSERT OR REPLACE INTO junction_repair_undo VALUES "
+                                  "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)", log)
+                    c.commit()
+                    bars_sqlite._committed(c)
+                except BaseException:
+                    c.rollback()
+                    bars_sqlite._rolled_back(c)
+                    raise
+            if p["write"]:
+                bars_sqlite.put_bars(sym, tf, p["write"])
+                out["written"] += len(p["write"])
+            if p["delete"]:
+                out["deleted"] += bars_sqlite.delete_rows(sym, tf, p["delete"])
     return out
 
 
@@ -259,9 +297,16 @@ def undo(sym: str, tf: str, at_ms: Optional[int] = None) -> dict:
                              "WHERE ticker=? AND tf=? AND at_ms=?", (sym, tf, int(at_ms))).fetchall()
             n = 0
             for r in rows:
-                n += c.execute("UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? WHERE ticker=? AND tf=? AND ts=? "
-                               "AND o IS ? AND h IS ? AND l IS ? AND c IS ? AND v IS ?",
-                               (*r[1:6], sym, tf, r[0], *r[6:11])).rowcount or 0
+                if r[1] is None:                 # inserted by the run: delete it while it is still what we wrote
+                    n += c.execute("DELETE FROM ohlcv WHERE ticker=? AND tf=? AND ts=? AND o IS ? AND h IS ? "
+                                   "AND l IS ? AND c IS ? AND v IS ?", (sym, tf, r[0], *r[6:11])).rowcount or 0
+                elif r[6] is None:               # deleted by the run: put it back where the key is still free
+                    n += c.execute("INSERT OR IGNORE INTO ohlcv (ticker, tf, ts, o, h, l, c, v) "
+                                   "VALUES (?,?,?,?,?,?,?,?)", (sym, tf, r[0], *r[1:6])).rowcount or 0
+                else:
+                    n += c.execute("UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? WHERE ticker=? AND tf=? AND ts=? "
+                                   "AND o IS ? AND h IS ? AND l IS ? AND c IS ? AND v IS ?",
+                                   (*r[1:6], sym, tf, r[0], *r[6:11])).rowcount or 0
             c.execute("UPDATE junction_repair_undo SET reverted=1 WHERE ticker=? AND tf=? AND at_ms=?",
                       (sym, tf, int(at_ms)))
             if n:
@@ -274,6 +319,24 @@ def undo(sym: str, tf: str, at_ms: Optional[int] = None) -> dict:
             bars_sqlite._rolled_back(c)
             raise
     return {"status": "reverted", "at_ms": int(at_ms), "restored": n, "skipped": len(rows) - n}
+
+
+def undo_run(sym: str, at_ms: Optional[int] = None) -> dict:
+    """Restore ONE run (default: the symbol's newest not reverted): its base AND derived rows, each only where it still
+    holds what the run wrote."""
+    from api.services import bars_sqlite
+    sym = sym.upper()
+    try:
+        if at_ms is None:
+            at_ms = bars_sqlite._conn().execute("SELECT MAX(at_ms) FROM junction_repair_undo WHERE ticker=? "
+                                                "AND reverted IS NULL", (sym,)).fetchone()[0]
+        tfs = [r[0] for r in bars_sqlite._conn().execute(
+            "SELECT DISTINCT tf FROM junction_repair_undo WHERE ticker=? AND at_ms=?", (sym, int(at_ms or 0)))]
+    except Exception:  # noqa: BLE001 - no table: nothing was ever written
+        tfs = []
+    if at_ms is None or not tfs:
+        return {"status": "nothing"}
+    return {"status": "reverted", "at_ms": int(at_ms), "by_tf": {tf: undo(sym, tf, int(at_ms)) for tf in tfs}}
 
 
 def plan(symbols: Sequence[str], *, plan_one=None) -> dict:
@@ -312,6 +375,7 @@ def run(symbols: Sequence[str], digests: Sequence[str], *, plan_one=None, apply=
             continue
         at_ms = int(time.time() * 1000)
         done = []
+        applied5 = set()
         for tf, e in p["tfs"].items():
             if not e["rows"]:
                 continue
@@ -320,8 +384,14 @@ def run(symbols: Sequence[str], digests: Sequence[str], *, plan_one=None, apply=
                 f"{p['sym']}:{tf}:{r['status']}:{r.get('rows', 0)}:{at_ms}")
             if r.get("rows"):
                 done.append(tf)
-        if p["rederive_days"]:
-            dr = derive(p["sym"], p["rederive_days"])
+            if tf == "5":
+                applied5.update(_day(t).isoformat() for t in r.get("applied") or ())
+        # (F2) a day whose planned 5m rows were NOT applied (raced, changed since) is not re-derived; a day with no
+        # planned 5m row (a derived-only defect) is
+        planned5 = {_day(r[0]).isoformat() for r in p["tfs"].get("5", {}).get("rows", [])}
+        days = [d for d in p["rederive_days"] if d not in planned5 or d in applied5]
+        if days:
+            dr = derive(p["sym"], days, at_ms)
             res["written"].append(f"{p['sym']}:derived:{dr}:{at_ms}")
             done += ["15", "30", "60"]
         if done:
@@ -373,7 +443,7 @@ def status() -> dict:
 if __name__ == "__main__":
     import sys
     a = sys.argv[1:]
-    if len(a) >= 3 and a[0] == "undo":
-        print(json.dumps(undo(a[1], a[2], int(a[3]) if len(a) > 3 else None)))
+    if len(a) >= 2 and a[0] == "undo":
+        print(json.dumps(undo_run(a[1], int(a[2]) if len(a) > 2 else None)))
     else:
-        print("usage: python -m api.services.junction_repair undo TICKER TF [AT_MS]")
+        print("usage: python -m api.services.junction_repair undo TICKER [AT_MS]   (base and derived rows of one run)")
