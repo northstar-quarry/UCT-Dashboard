@@ -162,6 +162,16 @@ function _datedShort(store, key, dateUnix, width) {
   } catch { return false }
 }
 
+// (step 2, review of #3364 F2) when the copy's forming row was taken: its saved time, else the device copy's stamp
+function _formingStampMs(store, key) {
+  try {
+    const saved = store.persist?.savedAtOf?.(key)
+    if (Number.isFinite(saved)) return saved
+    const dt = store.persist?.deviceThroughOf?.(key)
+    return Number.isFinite(dt) ? dt * 1000 : null
+  } catch { return null }
+}
+
 export function useBarSnapshotBars({
   sym, resolvedTf, _barsTf, _econId, showExtended, isIntraday, breadthSeries, replayCutoff, viewWindow = null,
   // (review of #3081) the date box's anchor ('YYYY-MM-DD'): a D/W/M chart at a date is never painted short of it
@@ -285,6 +295,9 @@ export function useBarSnapshotBars({
     // eslint-disable-next-line react-hooks/purity
     nowMs: serverNow(),
     pushes: !!store.live?.pushes?.(key, _session),
+    delivered: store.live?.pushState?.(key, _session) != null,
+    formingStampMs: _formingStampMs(store, key),
+    custom: _isCustomTf,
     deviceThrough: store.persist?.deviceThroughOf?.(key) ?? null,
     killed: deviceStoreKillSeen(),
     historyComplete: !!store.historyComplete?.(key),

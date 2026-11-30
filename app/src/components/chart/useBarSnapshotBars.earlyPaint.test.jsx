@@ -137,6 +137,7 @@ describe('step 2: a saved copy is a first frame only when provably complete', ()
   it('EH2 session, push on: painted before the answer, and the forming bar is applied by the live tail', async () => {
     vi.setSystemTime(et(10, 4, 30) * 1000)
     const stream = fakeStream()
+    stream.st.live.set(`${SYM}:5`, et(9, 30) * 1000)                    // the feed has delivered this key since the open
     const w = world({ 5: FRESH_5() }, { stream, pushEnabled: () => true })
     const paint = vi.fn()
     const p = params({ _storeDevPaintRef: { current: paint } })
@@ -160,6 +161,7 @@ describe('step 2: a saved copy is a first frame only when provably complete', ()
   it('EH5 a first frame proven and shown keeps its last candle when the bucket rolls before the answer', async () => {
     vi.setSystemTime(et(10, 4, 30) * 1000)
     const stream = fakeStream()
+    stream.st.live.set(`${SYM}:5`, et(9, 30) * 1000)
     const w = world({ 5: FRESH_5() }, { stream, pushEnabled: () => true })
     const p = params()
     const h = await mount(p)
@@ -170,6 +172,52 @@ describe('step 2: a saved copy is a first frame only when provably complete', ()
     h.rerender(p)
     expect(w.store.peek(K(5)).restSeen).toBe(false)
     expect(h.result.current.bars?.length).toBe(shown.length)                // still whole: never blanked, never short
+  })
+
+  it('EH-F2 session, push on but NOT delivered yet, the forming row 30 s old: not painted before the answer', async () => {
+    vi.setSystemTime(et(10, 4, 30) * 1000)
+    const w = world({ 5: FRESH_5() }, { stream: fakeStream(), pushEnabled: () => true })
+    const p = params()
+    const h = await mount(p)
+    expect(h.result.current.bars).toBeNull()
+    await answered(w, h, p)
+    expect(h.result.current.bars?.length).toBeGreaterThan(0)
+  })
+
+  it('EH-N13 (b) proven while PROVISIONAL (a thin name: rows end 09:55, the device stamped through the roll): painted with its last candle, and a re-render after the first paint still paints whole', async () => {
+    vi.setSystemTime(et(10, 30, 20) * 1000)
+    const stream = fakeStream()
+    stream.st.live.set(`${SYM}:5`, et(9, 30) * 1000)
+    const all = [...yday(5), ...rows(5, et(9, 30), et(10, 0))]
+    const w = world({ 5: { rows: all, through: et(10, 30, 15) } }, { stream, pushEnabled: () => true })
+    const p = params()
+    const h = await mount(p)
+    expect(w.store.peek(K(5)).status).toBe('provisional')
+    expect(h.result.current.bars?.length).toBe(all.length)                 // never the stale context minus its last candle
+    expect(h.result.current.bars.at(-1).t).toBe(et(9, 55))
+    // the chart now has a frame on screen (StockChart writes these refs after painting): the sticky disjunct paints it
+    p._shownTfRef = { current: { sym: SYM, tf: '5' } }
+    p._onScreenSrcRef.current = { sym: SYM, tf: '5', ext: false, bars: h.result.current.bars }
+    h.rerender({ ...p })
+    expect(w.store.peek(K(5)).restSeen).toBe(false)
+    expect(h.result.current.bars?.length).toBe(all.length)
+  })
+
+  it('EH-F3 a custom timeframe (240 on 60m) is left out: not painted before the answer; control unarmed paints', async () => {
+    vi.setSystemTime(et(18, 0) * 1000)
+    const base = []
+    for (let d = 1; d <= 14; d++) for (let h = 0; h < 6; h++) base.push({ t: et(9, 30) - d * DAY + h * 3600, ...px(et(9, 30) - d * DAY + h * 3600) })
+    for (let h = 0; h < 6; h++) base.push({ t: et(9, 30) + h * 3600, ...px(et(9, 30) + h * 3600) })
+    base.sort((a, b) => a.t - b.t)
+    world({ 60: { rows: base, through: et(16, 0) } })
+    const p = params({ resolvedTf: '240', _barsTf: '60', activeTfRef: { current: '240' } })
+    const h = await mount(p)
+    expect(h.result.current.bars).toBeNull()
+    S.store?.dispose()
+    localStorage.removeItem(ARM)
+    world({ 60: { rows: base, through: et(16, 0) } })
+    const h2 = await mount(params({ resolvedTf: '240', _barsTf: '60', activeTfRef: { current: '240' } }))
+    expect(h2.result.current.bars?.length).toBeGreaterThan(0)
   })
 
   it('EH3 closed: a copy complete through the close paints before the answer, whole', async () => {

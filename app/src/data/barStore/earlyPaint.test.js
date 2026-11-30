@@ -9,6 +9,12 @@
 //   EP-d  fewer rows than the view shows: refused, unless that is the whole history
 //   EP-r  ⛔ A BASIS CHANGE RESETS: a delta naming another history_rev leaves the copy refused (through the real reducer)
 //   EP-v  a device copy keeps the ONE device refusal; a server answer is not this rule's
+// Review of #3364:
+//   F1 a device copy of an EXTENDED (eth-keyed) view at 08:00, 17:30 and 21:00, complete only through the regular close:
+//      refused (it lacks the pre/after-hours rows); control: one stamped through the forming bucket paints
+//   F2 60m, a copy whose forming row was taken 5 min into the bucket, opened 50 min later, the feed carrying the key but
+//      not delivering it yet: refused; control: delivered, or a forming row taken within TAIL_LAG_WINDOW_MS: allowed
+//   F3 a custom timeframe view: left out (refused)
 import { describe, it, expect } from 'vitest'
 import { earlyPaintRefusal, EARLY_PAINT_REFUSAL as R } from './earlyPaint'
 import { reduce, initialState } from './reducer'
@@ -24,10 +30,10 @@ const rows5 = (from, upto) => { const out = []; for (let t = from; t + 300 <= up
 const DAY = (d) => rows5(et(d, 9, 30), et(d, 16, 0))   // 78 regular-session rows
 
 /** A local copy (IndexedDB) of `bars`, with its saved claims, through the real reducer. */
-function saved(bars, { completeThrough = null, verifiedThrough = null, tailStatus = undefined, history = 1 } = {}) {
-  const s = reduce(initialState(K5), {
-    type: ACTION.IDB_HIT, key: K5,
-    payload: { bars, history_rev: history, cache_key: 'b1:AAA:5:eth-clock', series_rev: 1, complete_through: completeThrough, verified_through: verifiedThrough },
+function saved(bars, { completeThrough = null, verifiedThrough = null, tailStatus = undefined, history = 1 } = {}, key = K5) {
+  const s = reduce(initialState(key), {
+    type: ACTION.IDB_HIT, key,
+    payload: { bars, history_rev: history, cache_key: `b1:${key}`, series_rev: 1, complete_through: completeThrough, verified_through: verifiedThrough },
   }, { nowMs: Date.now() })
   return tailStatus ? Object.freeze({ ...s, tailStatus }) : s
 }
@@ -61,7 +67,7 @@ describe('(b) the session is running (10:30:20: the 10:30 bucket is forming)', (
   const now = ms(et(WED, 10, 30, 20))
   const bars = [...DAY(17), ...rows5(et(WED, 9, 30), et(WED, 10, 30))]
   it('EP-b1 sealed through 10:30 and the live tail applies the forming bar: allowed', () => {
-    expect(earlyPaintRefusal(saved(bars, { completeThrough: et(WED, 10, 30) }), { nowMs: now, pushes: true })).toBeNull()
+    expect(earlyPaintRefusal(saved(bars, { completeThrough: et(WED, 10, 30) }), { nowMs: now, pushes: true, delivered: true })).toBeNull()
   })
   it('EP-b2 the same copy, nothing to apply the forming bar: refused', () => {
     expect(earlyPaintRefusal(saved(bars, { completeThrough: et(WED, 10, 30) }), { nowMs: now, pushes: false })).toBe(R.NO_LIVE_TAIL)
@@ -72,7 +78,7 @@ describe('(b) the session is running (10:30:20: the 10:30 bucket is forming)', (
   })
   it('EP-b4 a proof 5 s past the roll: refused; 9 s past: allowed', () => {
     expect(earlyPaintRefusal(saved(bars, { verifiedThrough: et(WED, 10, 30, 5) }), { nowMs: now, pushes: true })).toBe(R.UNPROVEN_BUCKET)
-    expect(earlyPaintRefusal(saved(bars, { verifiedThrough: et(WED, 10, 30, 9) }), { nowMs: now, pushes: true })).toBeNull()
+    expect(earlyPaintRefusal(saved(bars, { verifiedThrough: et(WED, 10, 30, 9) }), { nowMs: now, pushes: true, delivered: true })).toBeNull()
   })
 })
 
@@ -101,6 +107,48 @@ describe('the view\'s range and the basis', () => {
     expect(earlyPaintRefusal({ ...s, restSeen: true }, { nowMs: now, pushes: true })).toBe(R.NOT_LOCAL)
     // a device copy stamped through 10:29 (short of the 10:30 roll): the device refusal says no
     expect(earlyPaintRefusal({ ...s, deviceRows: true }, { nowMs: now, pushes: true, deviceThrough: et(WED, 10, 29) })).toBe(R.DEVICE)
-    expect(earlyPaintRefusal({ ...s, deviceRows: true }, { nowMs: now, pushes: true, deviceThrough: et(WED, 10, 30, 10) })).toBeNull()
+    expect(earlyPaintRefusal({ ...s, deviceRows: true }, { nowMs: now, pushes: true, delivered: true, deviceThrough: et(WED, 10, 30, 10) })).toBeNull()
+  })
+})
+
+const KE = keyOf({ sym: 'AAA', tf: '60', session: 'eth' })
+const K60 = keyOf({ sym: 'AAA', tf: '60' })
+/** hourly rows starting at `fromHour` ET through `toHour` (exclusive), on days d0..d1 */
+const hourly = (d0, d1, fromHour, toHour) => {
+  const out = []
+  for (let d = d0; d <= d1; d++) for (let h = fromHour; h < toHour; h++) out.push({ t: et(d, h, 0), ...px(et(d, h, 0)) })
+  return out
+}
+
+describe('review of #3364', () => {
+  it('F1 an extended view of a device copy complete only through the regular close: refused at 08:00, 17:30 and 21:00', () => {
+    const tue = hourly(3, 17, 4, 16)                                      // through Tue 16:00, extended clock hours
+    const dev = (bars) => ({ ...saved(bars, {}, KE), deviceRows: true })
+    const o = (nowSec, through) => ({ nowMs: ms(nowSec), extended: true, pushes: true, delivered: true, deviceThrough: through })
+    expect(earlyPaintRefusal(dev(tue), o(et(17, 17, 30), et(17, 16, 0)))).toBe(R.UNPROVEN_BUCKET)
+    expect(earlyPaintRefusal(dev(tue), o(et(17, 21, 0), et(17, 16, 0)))).toBe(R.UNPROVEN_CLOSE)
+    expect(earlyPaintRefusal(dev(tue), o(et(WED, 8, 0), et(17, 16, 0)))).toBe(R.UNPROVEN_BUCKET)
+    // control: the same view with the after-hours rows, stamped through the forming 17:00 bucket
+    const late = [...tue, { t: et(17, 16, 0), ...px(et(17, 16, 0)) }]
+    expect(earlyPaintRefusal(dev(late), o(et(17, 17, 30), et(17, 17, 0, 30)))).toBeNull()
+  })
+
+  it('F2 60m: a forming row taken 5 min into the bucket, opened 50 min later, feed not delivering: refused', () => {
+    const now = ms(et(WED, 11, 25))
+    // regular-session hourly rows (09:30 grid), sealed through 10:30, and the forming 10:30 row as it was at 10:35
+    const days = []
+    for (let d = 3; d <= 17; d++) for (let h = 0; h < 6; h++) days.push({ t: et(d, 9, 30) + h * 3600, ...px(et(d, 9, 30) + h * 3600) })
+    const bars = [...days, { t: et(WED, 9, 30), ...px(et(WED, 9, 30)) }, { t: et(WED, 10, 30), ...px(et(WED, 10, 30)) }]
+    const s = saved(bars, { completeThrough: et(WED, 10, 30) }, K60)
+    expect(earlyPaintRefusal(s, { nowMs: now, pushes: true, delivered: false, formingStampMs: ms(et(WED, 10, 35)) })).toBe(R.UNPROVEN_BUCKET)
+    expect(earlyPaintRefusal(s, { nowMs: now, pushes: true, delivered: true, formingStampMs: ms(et(WED, 10, 35)) })).toBeNull()
+    expect(earlyPaintRefusal(s, { nowMs: now, pushes: true, delivered: false, formingStampMs: now - 5000 })).toBeNull()
+    expect(earlyPaintRefusal(s, { nowMs: now, pushes: true, delivered: false, formingStampMs: now - 9000 })).toBe(R.UNPROVEN_BUCKET)
+  })
+
+  it('F3 a custom timeframe view is left out', () => {
+    const s = saved([...DAY(17), ...DAY(WED)], { completeThrough: et(WED, 16, 0) })
+    expect(earlyPaintRefusal(s, { nowMs: ms(et(WED, 18, 0)) })).toBeNull()
+    expect(earlyPaintRefusal(s, { nowMs: ms(et(WED, 18, 0)), custom: true })).toBe(R.CUSTOM_TF)
   })
 })
