@@ -544,7 +544,11 @@ export function useBarSnapshotBars({
   const _paintedKeyRef = useRef(null)
   const _firstDated = !!key && isDateTf(resolvedTf) && !_isCustomTf && !_hasOverride && !replayCutoff
     && Array.isArray(chosen) && chosen === all && chosen.length > 0 && _paintedKeyRef.current !== key
-  const _deepWatch = _pressShort || _shortArmed || _firstDated
+  // (review of #3391, b) ...and an INTRADAY key's first paint (native, or custom on its base key): its lake depth decides
+  const _firstIntra = !!key && _intradayLike && !_hasOverride && !replayCutoff
+    && Array.isArray(chosen) && chosen.length > 0 && _paintedKeyRef.current !== key
+  const _firstShort = _firstDated || _firstIntra
+  const _deepWatch = _pressShort || _shortArmed || _firstShort
   // the depth still to come, as one state: 'due' (more is coming), 'unavailable' (its read failed, was shed, or answered
   // partial for now) or 'done' (joined, or nothing older exists). D/W/M: the deep history (deepPending / deepUnavailable);
   // intraday, native or custom on its base key: the lake's depth (lakePending / lakeUnavailable, follow-up of #3391)
@@ -560,7 +564,7 @@ export function useBarSnapshotBars({
     () => 'done',
   )
   const _deepDue = _deepState === 'due'
-  const _viewNeedRows = (_pressShort || _firstDated) ? viewNeedOfSpan(_shownWidthOf(_chartRef)) : 0
+  const _viewNeedRows = (_pressShort || _firstShort) ? viewNeedOfSpan(_shownWidthOf(_chartRef)) : 0
   const _viewShort = _pressShort && _deepDue && chosen.length < _viewNeedRows
   const _emptyHold = _fromOtherTf && _emptySwitchRef.current.key === key && !_emptySwitchRef.current.done
     && (!(Array.isArray(chosen) && chosen.length > 0) || _behindForming || _viewShort) && !_settledEmpty
@@ -595,11 +599,17 @@ export function useBarSnapshotBars({
   // partial answer the last word (its retry due), read deepPending false: the marker cleared and a still-short chart read
   // as complete. Those end the busy state but leave an honest note (`_historyUnavailable`: the rows shown, StockChart's
   // "history unavailable" note); only the join's "nothing more exists" (`done`) makes the short chart the truth.
+  // ⛔ (review of #3381, S1) a FIRST paint short of the view arms on any state but 'done': painted while DUE (a symbol
+  // switch past its hold, a mount), it shows the loading note, and if the read then fails, the unavailable note. Armed
+  // only on 'unavailable', a due first paint that later failed stayed silent (the arm never fired again once painted).
+  // `press`: a timeframe press (its pressed button is the busy marker) or a first paint (no button to mark)
   // (counted in the rows the chart draws, `chosen`: a custom timeframe's are its resample, not its base key's rows)
-  if (((_pressShort && _deepState !== 'done') || (_firstDated && _deepState === 'unavailable')) && chosen.length < _viewNeedRows) _shortPressRef.current = { key, need: _viewNeedRows }
+  if ((_pressShort || _firstShort) && _deepState !== 'done' && chosen.length < _viewNeedRows) _shortPressRef.current = { key, need: _viewNeedRows, press: _pressShort || (_shortPressRef.current?.key === key && !!_shortPressRef.current.press) }
   else if (_shortPressRef.current && (_shortPressRef.current.key !== key || _deepState === 'done' || !((Array.isArray(chosen) ? chosen.length : 0) < _shortPressRef.current.need))) _shortPressRef.current = null
   const _shortShown = !!bars?.length && !!key && _shortPressRef.current?.key === key
-  const _historyPartial = _shortShown && _deepDue
+  // 'press' (a timeframe press painted short: StockChart's pending marker) | 'first' (a first paint short: the loading note
+  // on every host) | false
+  const _historyPartial = _shortShown && _deepDue ? (_shortPressRef.current.press ? 'press' : 'first') : false
   const _historyUnavailable = _shortShown && _deepState === 'unavailable' ? bars.length : 0
   // (what this chart has painted of a D/W/M key: its first paint is past; written after the commit, never in the render)
   const _paintedKey = bars?.length && key ? key : null
