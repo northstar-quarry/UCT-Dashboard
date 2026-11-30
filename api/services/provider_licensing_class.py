@@ -361,6 +361,15 @@ _TABLE: dict[tuple[str, str], LicensingClassEntry] = {
               "clearance GREEN / cleared, notice_required) (register T-106). Scope: member display; AI use and external "
               "publication are their own rows.", "T-106",
     ),
+    # ⭐⭐⭐ OWNER ANSWER 2026-11-30 (register: ALL DATA APPROVED BY THE OWNER, row T-107), verbatim: "we have approval for
+    # all data". E108's earnings report session (before the open / after the close) a member's formula reads
+    # (`pine_financial_more`). Supersedes T-52's R for this use only; T-52 is unchanged for every other Finnhub use.
+    ("finnhub", "earnings"): LicensingClassEntry(
+        "LA", "The earnings calendar's report session (`hour`: before the open / after the close) of a symbol's next and "
+              "past reports (/calendar/earnings). Owner answer 2026-11-30, verbatim: \"we have approval for all data\" "
+              "(register T-107; supersedes T-52's R for this use only). Scope: member display; AI use, external "
+              "publication and attribution are their own rows.", "T-107",
+    ),
 }
 
 _DEFAULT = LicensingClassEntry(
