@@ -72,7 +72,7 @@ export const CLONE_SITES = Object.freeze({
   'present.js': { n: 1, about: 'a presenter view: an answer, never an op' },
   'nlm1/stepPlans.js': { n: 1, about: 'a step plan op’s args; the op is rebuilt by spread ({ ...op, target, args }) and tagged by index at H22 (seed(…, ops))' },
   'capabilities/board.js': { n: 1, about: 'board layout state' },
-  'capabilities/chart.js': { n: 1, about: 'CHART_DEFAULTS settings' },
+  'capabilities/chart.js': { n: 2, about: 'CHART_DEFAULTS settings; copyLook to:"all" widget settings / opts snapshots (undo back, applyBoard set): board state, never an op' },
   'capabilities/chartSetup.js': { n: 1, about: 'chart settings values' },
   'capabilities/newsLibrary.js': { n: 1, about: 'library entries' },
 })
