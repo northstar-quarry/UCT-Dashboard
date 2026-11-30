@@ -21983,6 +21983,23 @@
     "PYPL",
     "PAHC"
    ]
+  },
+  {
+   "id": "cloud/46353330363-1/COV-tf-zo",
+   "at": "2026-11-30T04:47:23+00:00",
+   "source": "cloud",
+   "tickers": [
+    "LPTH",
+    "DNA",
+    "CSR",
+    "OFG"
+   ],
+   "reused": [
+    "LPTH",
+    "DNA",
+    "CSR",
+    "OFG"
+   ]
   }
  ]
 }
