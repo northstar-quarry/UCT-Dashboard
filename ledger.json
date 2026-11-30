@@ -25859,6 +25859,41 @@
     "PAAS",
     "EME"
    ]
+  },
+  {
+   "id": "cloud/46478234833-1/ACT-smooth-m1",
+   "at": "2026-11-30T17:57:27+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NCMI",
+    "DEA",
+    "DCOM",
+    "NWN",
+    "NTRS",
+    "LW",
+    "AVB",
+    "GNRC",
+    "SGML",
+    "TW",
+    "HXL",
+    "WAB",
+    "NOC"
+   ],
+   "reused": [
+    "NCMI",
+    "DEA",
+    "DCOM",
+    "NWN",
+    "NTRS",
+    "LW",
+    "AVB",
+    "GNRC",
+    "SGML",
+    "TW",
+    "HXL",
+    "WAB",
+    "NOC"
+   ]
   }
  ]
 }
