@@ -52,6 +52,8 @@ SMALL_FACTOR = 1.25
 CONTEXT_REACH = 8
 #: context: adjusted prices of a row and its neighbour agree to this much (a bar-to-bar move, not a basis step)
 CONTINUITY_TOL = 0.12
+#: a lone band verdict (no vendor neighbour in reach) must fit WITHOUT slack only when two candidates are closer than this
+LONE_STRICT_BELOW = 1.5
 #: more spans than this (rows flipping basis bar by bar for months) is not a basis question: refused
 MAX_SPANS = 5000
 #: calendar days of one vendor read per tf (about one 50k-row page at full ETH density)
@@ -238,9 +240,27 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
         if v_how[k] == 86:
             last = k
 
+    def _eth(ts):
+        t = datetime.fromtimestamp(int(ts), _ET)
+        return not (570 <= t.hour * 60 + t.minute < 960)
+
+    def _eth_run(a, b):
+        """Every row strictly between a and b (and both ends' side of it) is an extended-hours row."""
+        lo, hi = (a, b) if a < b else (b, a)
+        return all(_eth(v_ts[i]) for i in range(lo + 1, hi))
+
     def nbrs(k):
+        # (follow-up of #3403, 1) an ETH-only stretch (the vendor rarely holds its keys) reaches the nearest vendor row
+        # of the SAME session across any number of ETH rows; otherwise at most CONTEXT_REACH rows.
         return [j for j in (prev_i[k], next_i[k])
-                if j >= 0 and v_s[j] == v_s[k] and abs(j - k) <= CONTEXT_REACH]
+                if j >= 0 and v_s[j] == v_s[k]
+                and (abs(j - k) <= CONTEXT_REACH or (_eth(v_ts[k]) and _eth_run(j, k)))]
+
+    def _lone_needs_strict(k):
+        # (follow-up of #3403, 2) the no-slack rule only where candidates are close enough for the slack to confuse
+        d = datetime.fromordinal(v_s[k]).date().isoformat()
+        xs = sorted(candidates(d, events))
+        return any(xs[i + 1] / xs[i] < LONE_STRICT_BELOW for i in range(len(xs) - 1))
 
     def continuous(k, f, j):
         return abs((v_c[k] / f) / (v_c[j] / v_f[j]) - 1.0) <= CONTINUITY_TOL
@@ -252,7 +272,7 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
     for k in range(n):
         if v_how[k] == 66:
             ns = nbrs(k)
-            if (ns and not any(continuous(k, v_f[k], j) for j in ns)) or (not ns and not v_strict[k]):
+            if (ns and not any(continuous(k, v_f[k], j) for j in ns)) or (not ns and not v_strict[k] and _lone_needs_strict(k)):
                 v_how[k], v_f[k] = 88, 0.0
                 out["band_downgraded" if ns else "band_lone_loose"] =                     out.get("band_downgraded" if ns else "band_lone_loose", 0) + 1
         if v_how[k] == 85:

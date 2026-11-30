@@ -248,22 +248,48 @@ def test_M1_a_correct_squeeze_bar_beside_a_2_to_1_candidate_is_refused_not_halve
     assert _closes("SQZ", "5")[truth[k]["t"]] == sq["c"]                  # nothing written, never halved
 
 
-def _lone(tk, mult):
+def _lone(tk, mult, r=2.0):
     days = _sessions(12)
     truth = _truth(random.Random(61), _grid("5", days))
     d6 = days[6].isoformat()
     sess = {b["t"] for b in truth if _day(b["t"]) == d6}
     k = min(sess)
-    stored = [_scaled(b, 2.0) if _day(b["t"]) < days[8].isoformat() else b for b in truth]
+    stored = [_scaled(b, r) if _day(b["t"]) < days[8].isoformat() else b for b in truth]
     stored = [dict(b, c=b["c"] * mult, h=max(b["h"], b["c"] * mult)) if b["t"] == k else b for b in stored]
     bs.put_bars(tk, "5", stored)
-    return _plan(tk, "5", [(days[8].isoformat(), 2.0)], truth, drop=sess)
+    return _plan(tk, "5", [(days[8].isoformat(), r)], truth, drop=sess)
 
 
-def test_LoneB_a_band_verdict_with_no_vendor_neighbour_must_fit_without_slack(store):
+def test_LoneB_a_lone_band_verdict_must_fit_without_slack_only_where_candidates_are_close(store):
     assert _lone("LON", 1.0)["status"] == "ok"                             # strictly inside its band: accepted
-    p = _lone("LOO", 1.12)                                                 # inside only with the slack: refused
+    assert _lone("LOW", 1.12)["status"] == "ok"                            # 2x apart: the slack cannot confuse them
+    p = _lone("LOO", 1.12, r=1.25)                                         # 1.25 apart: inside only with slack: refused
     assert p["status"] == "unjudged" and p["band_lone_loose"] >= 1 and p["rescale"] == []
+
+
+def test_ETH_an_eth_only_stretch_reaches_the_sessions_vendor_rows(store):
+    """A premarket run of 66 stream-only 5m rows (04:00-09:25) with no daily band, before RTH vendor rows: placed by
+    the nearest vendor row across the ETH run (not refused at 8 rows)."""
+    from tests.test_intraday_split_heal_basis import _ts
+    days = _sessions(12)
+    rng = random.Random(67)
+    eth = []
+    for d in days:
+        t = _ts(d, 4, 0)
+        while t < _ts(d, 9, 30):
+            eth.append(t)
+            t += 300
+    truth = _truth(rng, sorted(eth + _grid("5", days)), step=0.0005)
+    d6 = days[6].isoformat()
+    pre6 = {b["t"] for b in truth if _day(b["t"]) == d6 and datetime.fromtimestamp(b["t"], ET).hour < 9
+            or (_day(b["t"]) == d6 and datetime.fromtimestamp(b["t"], ET).hour == 9 and
+                datetime.fromtimestamp(b["t"], ET).minute < 30)}
+    bs.put_bars("ETH", "5", [_scaled(b, 2.0) if _day(b["t"]) < days[8].isoformat() else b for b in truth])
+    band = {d: v for d, v in _daily_band(truth).items() if d != d6}
+    p = _plan("ETH", "5", [(days[8].isoformat(), 2.0)], truth, drop=pre6, daily=band)
+    assert len(pre6) == 66 and p["status"] == "ok" and p["by_context"] == 66
+    _apply("ETH", "5", p)
+    assert _on_truth("ETH", "5", truth)
 
 
 def test_C1_interleaved_stream_only_old_basis_rows_between_new_basis_vendor_rows_are_scaled(store):
