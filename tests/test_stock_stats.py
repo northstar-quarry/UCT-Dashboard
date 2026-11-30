@@ -156,7 +156,8 @@ def test_adr_52_weeks_and_relative_volume_are_the_screeners_numbers():
     dicts = [{"t": d, "o": o, "h": h, "l": lo, "c": c, "v": vol} for d, o, h, lo, c, vol in bars]
     tech = technicals.compute_technicals(dicts)
     assert v["adr"]["pct"] == tech["adr_pct"]
-    assert v["adr"]["dollars"] == round(sum(b[2] - b[3] for b in bars[-21:]) / 21, 4)
+    assert v["adr"]["sessions"] == 20 and v["adr"]["pct"] == round((sum(b[2] / b[3] for b in bars[-20:]) / 20 - 1) * 100, 2)
+    assert v["adr"]["dollars"] == round(sum(b[2] - b[3] for b in bars[-20:]) / 20, 4)
     yr = bars[-252:]
     hi, lo = max(b[2] for b in yr), min(b[3] for b in yr)
     assert (v["range_52w"]["high"], v["range_52w"]["low"]) == (round(hi, 4), round(lo, 4))
