@@ -5,8 +5,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  readerMetrics, claimMetrics, resolveBuckets, validateExceptions, compareMetrics, ratchetDown, filterMetrics, mergeMetrics,
-  FREEZE_RULE, READER_METRICS, CLAIM_METRICS, ROUTING_METRICS, REGISTERED_METRICS, VOCAB_METRICS,
+  readerMetrics, claimMetrics, resolveBuckets, validateExceptions, compareMetrics, filterMetrics,
+  nextCeilings, hardMaxViolations, HARD_MAX, FREEZE_RULE, READER_METRICS, CLAIM_METRICS, ROUTING_METRICS, REGISTERED_METRICS, VOCAB_METRICS,
 } from './phraseFreeze'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -99,12 +99,10 @@ export function freezeSuite({ it, expect, label, owns, measure }) {
       if (ENV.CI) throw new Error('UPDATE_PHRASE_FREEZE is refused under CI: the baseline is only ever lowered by hand, in a reviewed PR')
       const { ok, errors } = validateExceptions(baseline.exceptions, known)
       if (errors.length) throw new Error(`fix the malformed exceptions first:\n  ${errors.join('\n  ')}`)
-      let part
-      if (!Object.keys(ceiling).length) {
-        if (ENV.PHRASE_FREEZE_INIT !== '1') throw new Error(`the baseline has no ${label} metrics; the first ones are written with PHRASE_FREEZE_INIT=1 (once, reviewed by AUDIT)`)
-        part = measured
-      } else part = ratchetDown(measured, ceiling, ok)
-      const next = { ...baseline, metrics: mergeMetrics(baseline.metrics, part, owns) }
+      const init = !Object.keys(ceiling).length
+      if (init && ENV.PHRASE_FREEZE_INIT !== '1') throw new Error(`the baseline has no ${label} metrics; the first ones are written with PHRASE_FREEZE_INIT=1 (once, reviewed by AUDIT)`)
+      // (HARD_MAX) an INIT / re-init can never write deixis.js or routing.js above their hard maximum: nextCeilings refuses
+      const next = { ...baseline, metrics: nextCeilings({ baselineMetrics: baseline.metrics, measured, ceiling, exceptions: ok, init, keep: owns }) }
       // a bucket entry naming a file that is gone is dropped (downward: it measures 0)
       next.buckets = baseline.buckets.map(b => ({ ...b, include: b.include.filter(p => p.includes('*') || fs.existsSync(path.join(REPO, p))) }))
       fs.writeFileSync(BASELINE, JSON.stringify(next, null, 1) + '\n')
@@ -125,6 +123,14 @@ export function freezeSuite({ it, expect, label, owns, measure }) {
   it(`${label}: every exception is well-formed and unexpired (approvedBy "AUDIT" or "owner" — the owner for deixis.js, a reason, an exact delta, the PR, an expires date; no new deixis.js exception)`, () => {
     const { errors } = validateExceptions(baseline.exceptions, known)
     if (errors.length) throw new Error(`[phrase freeze] malformed exception(s); none of them applies:\n  ${errors.join('\n  ')}\n\n${FREEZE_RULE}`)
+  })
+
+  it(`${label}: no ceiling in the baseline is above HARD_MAX (deixis.js, routing.js)`, () => {
+    const over = hardMaxViolations(filterMetrics(baseline.metrics, owns), HARD_MAX)
+    if (over.length) {
+      throw new Error(`[phrase freeze] a ceiling is above its HARD_MAX (a hand-edited or re-initialised baseline cannot raise it):\n  ${
+        over.map(r => `${r.file} ${r.metric}: ${r.ceiling} > ${r.max}`).join('\n  ')}`)
+    }
   })
 
   it(`${label}: no metric is above its ceiling`, () => {

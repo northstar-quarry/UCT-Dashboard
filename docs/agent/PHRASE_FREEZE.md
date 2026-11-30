@@ -113,6 +113,20 @@ Each field has a rule:
 - no NEW exception on deixis.js: only a PR on `phraseFreeze.js` `DEIXIS_GRANDFATHERED` may hold one (today #3303,
   expiring no later than 2026-12-21). Adding a PR to that list is a rail change that AUDIT and the owner review.
 
+**A hard maximum for deixis.js and routing.js** (`HARD_MAX` in `phraseFreeze.js`, AUDIT 11-29):
+
+| File | lines | literals | alternatives | routing metrics |
+|---|---|---|---|---|
+| `app/src/agent/deixis.js` (its pre-#3303 ceilings) | 1199 | 660 | 1515 | — |
+| `app/src/agent/routing.js` (its ratcheted ceilings on master, 2026-11-29) | 537 | 520 | 2176 | groups 56, words 273, wordAlternatives 2189, registeredWords 567, registeredWordAlternatives 18393 |
+
+- An INIT or re-init (`PHRASE_FREEZE_INIT=1`, or any write of the baseline) can never set a ceiling for these files above
+  their `HARD_MAX`: the write is refused (`nextCeilings`). A ratchet only lowers, so it never trips it.
+- A baseline whose ceiling for either file is above `HARD_MAX` (hand-edited, or re-initialised) fails the rail.
+- Exceptions still apply **on top** of the ceiling, within their expiry (today #3303's grandfathered deixis.js ones). The
+  cap bounds the ceiling, not an approved, temporary delta.
+- Raising `HARD_MAX` is a rail change (a test pins its values), reviewed by AUDIT and the owner.
+
 A malformed entry fails the rail, so it never applies silently.
 
 Exceptions stay in the file as the ledger. The ceiling plus the exceptions is the limit.

@@ -199,6 +199,45 @@ const EXCEPTION_KEYS = ['file', 'metric', 'delta', 'reason', 'approvedBy', 'pr',
 //       Adding to the list is a rail edit, reviewed by AUDIT and the owner.
 export const DEIXIS_FILE = 'app/src/agent/deixis.js'
 export const DEIXIS_GRANDFATHERED = Object.freeze({ 3303: '2026-12-21' })
+// ⛔ HARD_MAX (AUDIT 11-29, #3349): a per-file CEILING ON THE CEILING for the two files where phrase growth hurts most.
+//   deixis.js at its pre-#3303 ceilings; routing.js at its ratcheted ceilings on master (2026-11-29, baseline from
+//   a7a7160cfa). An INIT or re-init (PHRASE_FREEZE_INIT=1, or any write of the baseline) may NEVER set a ceiling above
+//   these: it is refused. A ratchet only lowers. Exceptions (#3303's grandfathered deixis.js ones) still apply ON TOP of
+//   the ceiling, within their expiry; raising HARD_MAX itself is a rail edit (this file), reviewed by AUDIT and the owner.
+export const HARD_MAX = Object.freeze({
+  'app/src/agent/deixis.js': Object.freeze({ lines: 1199, literals: 660, alternatives: 1515 }),
+  'app/src/agent/routing.js': Object.freeze({
+    lines: 537, literals: 520, alternatives: 2176, groups: 56, words: 273, wordAlternatives: 2189,
+    registeredWords: 567, registeredWordAlternatives: 18393,
+  }),
+})
+
+/** Every ceiling in `metrics` above its HARD_MAX: [{ file, metric, ceiling, max }]. */
+export function hardMaxViolations(metrics, hardMax = HARD_MAX) {
+  const out = []
+  for (const [file, max] of Object.entries(hardMax || {})) {
+    for (const [metric, v] of Object.entries((metrics || {})[file] || {})) {
+      if (metric in max && v > max[metric]) out.push({ file, metric, ceiling: v, max: max[metric] })
+    }
+  }
+  return out
+}
+
+/**
+ * The ceilings a baseline write (the INIT of a bucket, or a ratchet) would leave for the metrics `keep` accepts. INIT
+ * takes the measurement; a ratchet only lowers. Either way a ceiling above HARD_MAX is REFUSED (throws), never written.
+ */
+export function nextCeilings({ baselineMetrics, measured, ceiling, exceptions = [], init = false, keep = () => true, hardMax = HARD_MAX }) {
+  const part = init ? measured : ratchetDown(measured, ceiling, exceptions)
+  const next = mergeMetrics(baselineMetrics, part, keep)
+  const over = hardMaxViolations(next, hardMax)
+  if (over.length) {
+    throw new Error('refusing to write the baseline: a ceiling above HARD_MAX (raising it is a rail edit, AUDIT + owner):\n  ' +
+      over.map(r => `${r.file} ${r.metric}: ${r.ceiling} > ${r.max}`).join('\n  '))
+  }
+  return next
+}
+
 const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/
 const isIsoDay = (v) => {
   const m = typeof v === 'string' ? ISO_DAY.exec(v) : null

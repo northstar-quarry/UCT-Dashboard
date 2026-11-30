@@ -14,6 +14,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   scanSource, claimMetrics, globToRegExp, isIgnoredPath, resolveBuckets, validateExceptions, DEIXIS_FILE, DEIXIS_GRANDFATHERED,
+  HARD_MAX, hardMaxViolations, nextCeilings,
   compareMetrics, ratchetDown, filterMetrics, mergeMetrics, READER_METRICS, CLAIM_METRICS, REGISTERED_METRICS,
 } from './phraseFreeze'
 import { freezeSuite, measureSources, groupWords, ROUTING_FILE, VOCAB_FILE } from './phraseFreezeRepo'
@@ -171,6 +172,37 @@ describe('phrase freeze: the rule', () => {
     expect(v([{ ...d, approvedBy: 'owner' }]).errors).toEqual([])
     expect(v([{ ...good, approvedBy: 'AUDIT' }]).errors).toEqual([])                               // other files: AUDIT is enough
   })
+  it('HARD_MAX pin (AUDIT): deixis.js at its pre-#3303 ceilings, routing.js at its ratcheted master ceilings — exactly', () => {
+    expect(HARD_MAX).toEqual({
+      'app/src/agent/deixis.js': { lines: 1199, literals: 660, alternatives: 1515 },
+      'app/src/agent/routing.js': { lines: 537, literals: 520, alternatives: 2176, groups: 56, words: 273, wordAlternatives: 2189,
+        registeredWords: 567, registeredWordAlternatives: 18393 },
+    })
+    expect(Object.isFrozen(HARD_MAX) && Object.values(HARD_MAX).every(Object.isFrozen)).toBe(true)
+  })
+
+  it('HARD_MAX: an INIT (or re-init) that would raise deixis.js or routing.js above it is REFUSED; at or under it is written', () => {
+    const base = { [DEIXIS_FILE]: { lines: 1199, literals: 660, alternatives: 1515 }, 'app/src/agent/x.js': { lines: 5, literals: 1, alternatives: 0 } }
+    const over = { ...base, [DEIXIS_FILE]: { lines: 1440, literals: 950, alternatives: 1572 } }      // #3303's growth, re-initialised
+    expect(() => nextCeilings({ baselineMetrics: base, measured: over, ceiling: {}, init: true })).toThrow(/HARD_MAX[\s\S]*deixis\.js lines: 1440 > 1199/)
+    const routingOver = { 'app/src/agent/routing.js': { lines: 538, literals: 520, alternatives: 2176 } }
+    expect(() => nextCeilings({ baselineMetrics: {}, measured: routingOver, ceiling: {}, init: true })).toThrow(/routing\.js lines: 538 > 537/)
+    // at or under it: written; another file is not bounded by HARD_MAX
+    const ok = { ...base, 'app/src/agent/x.js': { lines: 900, literals: 400, alternatives: 3 } }
+    expect(nextCeilings({ baselineMetrics: base, measured: ok, ceiling: {}, init: true })[DEIXIS_FILE].lines).toBe(1199)
+    expect(hardMaxViolations(ok)).toEqual([])
+    // a ratchet only lowers, so it never trips it
+    expect(nextCeilings({ baselineMetrics: base, measured: base, ceiling: base })[DEIXIS_FILE]).toEqual(base[DEIXIS_FILE])
+  })
+
+  it('HARD_MAX: an exception still applies on top of the ceiling (the cap bounds the CEILING, not an approved delta)', () => {
+    const ceiling = { [DEIXIS_FILE]: { lines: 1199, literals: 660, alternatives: 1515 } }
+    const measured = { [DEIXIS_FILE]: { lines: 1440, literals: 660, alternatives: 1515 } }
+    const exc = [{ file: DEIXIS_FILE, metric: 'lines', delta: 241, reason: 'x', approvedBy: 'owner', pr: 3303, expires: '2026-12-21' }]
+    expect(compareMetrics(measured, ceiling, exc).increases).toEqual([])
+    expect(hardMaxViolations(ceiling)).toEqual([])
+  })
+
   it('R3 pin (AUDIT): DEIXIS_GRANDFATHERED is exactly { 3303 } — a second PR number on the list fails this test', () => {
     expect(Object.keys(DEIXIS_GRANDFATHERED)).toEqual(['3303'])
     expect(DEIXIS_GRANDFATHERED[3303]).toBe('2026-12-21')
