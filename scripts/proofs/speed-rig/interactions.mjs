@@ -1029,6 +1029,11 @@ export async function runActs(ctx) {
     }
     // every long task in the window (the open burst's client cost), its own buffer (the action sampler's LoAF ring keeps 400)
     await run(`(()=>{window.__liveLong=[];try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(window.__liveLong.length<20000)window.__liveLong.push({s:Math.round(e.startTime),d:Math.round(e.duration)})}}).observe({type:'longtask'})}catch(e){}return true})()`)
+    // (2026-11-30, the owner: how accurately each candle is built and SHOWN) --live-ohlc-ms (500): every chart's SHOWN forming
+    // bar and the one before it (the debug handle's renderedTail(2): exactly what the series draws), sampled on a timer, kept
+    // only when it changed. renderedTail copies the series (series.data()), so it is never read per frame
+    const OHLC_MS = Number(arg('live-ohlc-ms', '500'))
+    if (OHLC_MS > 0) await run(`(()=>{window.__liveOhlc=[];const ids=${JSON.stringify(ids)};const last={};clearInterval(window.__liveOhlcT);window.__liveOhlcT=setInterval(()=>{const D=window.__uctChartDebug||{};for(const id of ids){const h=D[id];if(!h||!h.renderedTail)continue;let r=null;try{r=h.renderedTail(2)}catch(e){}const j=JSON.stringify(r);if(j===last[id])continue;last[id]=j;if(window.__liveOhlc.length<60000)window.__liveOhlc.push({t:Math.round(performance.now()),w:Date.now(),id,r})}},${OHLC_MS});return true})()`)
     await run(`window.__act.start(${JSON.stringify({ ids })})`)
     const from = await run('window.__act.mark()')
     const t0 = Date.now()
@@ -1050,7 +1055,8 @@ export async function runActs(ctx) {
       const got = await run(`window.__act.take(${cFrom})`)
       const msgs = await run('(window.__liveHook&&window.__liveHook.msgs.splice(0))||null')
       const long = await run('(window.__liveLong||[]).splice(0)')
-      acts.push({ i: ai++, kind, sub: `live part ${part} ${Math.round((Date.now() - cStart) / 1000)} s`, from: cFrom, wallStart: cStart, ...got, msgs, checks: checks.splice(0), long, hooked: msgs != null })
+      const ohlc = await run('(window.__liveOhlc||[]).splice(0)').catch(() => null)
+      acts.push({ i: ai++, kind, sub: `live part ${part} ${Math.round((Date.now() - cStart) / 1000)} s`, from: cFrom, wallStart: cStart, ...got, msgs, checks: checks.splice(0), long, ohlc, hooked: msgs != null })
       flush()
       part += 1
       if (!last) { cFrom = await run('window.__act.mark()'); cStart = Date.now() }
@@ -1062,6 +1068,16 @@ export async function runActs(ctx) {
       checks.push(await run(`(async()=>{const o={t:Math.round(performance.now()),wall:Math.round(Date.now()/1000)};for(const id of ${JSON.stringify(ids)}){const r0=window.__act.read(id);if(!r0)continue;try{const r=await fetch('/api/bars/'+encodeURIComponent(r0.hs)+'?tf=1&bars=2&session=rth',{credentials:'include',cache:'no-store'});const j=await r.json();const a=Array.isArray(j)?j:(j&&(j.bars||j.data||j.candles))||[];const x=a[a.length-1];o[id]={sym:r0.hs,chart:r0.nb,api:x?[window.__act.tnum(x.t!=null?x.t:x.time),x.c!=null?x.c:x.close]:null}}catch(e){o[id]={error:String(e).slice(0,60)}}}return o})()`))
     }
     await flushChunk(true)
+    // (2026-11-30) OUR SETTLED BARS for the window, after the last minute has settled (--live-settle-ms, 65 s): the stored 1m and
+    // 5m rows /api/bars serves for each charted symbol, beside what the charts showed (a 'live-settled' record; g_live skips it)
+    const SETTLE_MS = Number(arg('live-settle-ms', '65000'))
+    if (SETTLE_MS > 0) {
+      await run('clearInterval(window.__liveOhlcT)').catch(() => {})
+      await sleep(SETTLE_MS)
+      const settled = await run(`(async()=>{const o={wall:Date.now()};const syms=[...new Set(${JSON.stringify(ids)}.map((id)=>{const r=window.__act.read(id);return r&&r.hs}).filter(Boolean))];for(const s of syms){for(const tf of ['1','5']){try{const r=await fetch('/api/bars/'+encodeURIComponent(s)+'?tf='+tf+'&bars='+(tf==='1'?90:24)+'&session=rth',{credentials:'include',cache:'no-store'});const j=await r.json();const a=Array.isArray(j)?j:(j&&j.bars)||[];o[s+':'+tf]=a.slice(-(tf==='1'?90:24)).map((x)=>[x.t!=null?x.t:x.time,x.o!=null?x.o:x.open,x.h!=null?x.h:x.high,x.l!=null?x.l:x.low,x.c!=null?x.c:x.close,x.v!=null?x.v:x.volume])}catch(e){o[s+':'+tf]={error:String(e).slice(0,60)}}}}return o})()`).catch((e) => ({ error: String(e).slice(0, 80) }))
+      acts.push({ i: ai++, kind: 'live-settled', sub: 'settled bars', settled })
+      flush()
+    }
   } else throw new Error(`unknown act kind ${kind}`)
   }
   await run('window.__act && window.__act.stop()').catch(() => {})
