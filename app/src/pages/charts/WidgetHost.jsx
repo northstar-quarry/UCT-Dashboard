@@ -35,6 +35,7 @@ const ScatterWidget = (scatterDoor = lazyDoor(() => import('./widgets/ScatterWid
 /** Tests only: the two widget doors (a load elsewhere is `door.preload()`). */
 export const __widgetDoorsForTests = { nhnlPulse: nhnlPulseDoor, scatter: scatterDoor }
 import WidgetHeader from './WidgetHeader'
+import { profWrap } from '../../lib/ReactProfBoundary'
 import { useBodySurface } from './uctSurface'
 import { UctHeaderSlotContext, UCT_ONE_ROW_MIN_W, UCT_ICON_ONLY_TITLE } from './uctHeaderSlot'
 import { WidgetChromeContext } from './widgetChromeContext'
@@ -508,7 +509,7 @@ export default function WidgetHost({ widget, onRemove, onColorChange, onOptsChan
   // (except a multi-tab slot's minimal tab strip). Otherwise, when another widget sits
   // directly above this one, drop the drag/close bar to the BOTTOM so the two widgets
   // blend together at the seam (no header in the middle).
-  return (
+  return profWrap(`w:${active.type}:${widget.id}`,
     <PlacedThemeContext.Provider value={frozenTheme}>
       <div
         ref={widgetRootRef}
@@ -532,6 +533,6 @@ export default function WidgetHost({ widget, onRemove, onColorChange, onOptsChan
               : (headerAtBottom ? <>{subRow}{body}{header}</> : <>{header}{subRow}{body}</>)}
         </ErrorBoundary>
       </div>
-    </PlacedThemeContext.Provider>
+    </PlacedThemeContext.Provider>,
   )
 }
