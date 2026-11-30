@@ -56,6 +56,7 @@ import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh } from '../deviceStore/fresh'
 import { deviceServesTf } from '../deviceStore/tfs'
 import { onDeviceStoreKill, deviceStoreKillSeen } from '../../lib/chartSpeed'
+import { registerBarHolder } from '../../lib/barBudget'
 
 export const PERSIST_DEBOUNCE_MS = 1000
 /** At most this many warm answers wait for their write (`writeSoon`); past it the oldest is written at once. Each one waiting
@@ -90,23 +91,13 @@ export function rowHash(b) {
   return _mix(h, b.v ?? 0)
 }
 export const ROW_HASH_KIND = 2
-/** ⚡ (2026-11-30, the smoothness sweep: an idle persist ran as ONE 1.0-1.3 s task, 3-4 times per ~5 min, persist.js
- *  encodeMeta's per-row hash its self time) a FROZEN store row's fingerprint is computed once and remembered: a store row
- *  is kept across snapshots (only new or changed rows are new objects), so a re-write of a 20-50k-row key hashes only the
- *  rows it has not seen. A row that can still change is never remembered. */
-const _rowHashes = new WeakMap()
+/** Rows hashed by the encode (a rail counts them: an unchanged row is never hashed again, see `_reuse`). */
 export const __rowHashStats = { computed: 0 }
-export function rowHashOf(b) {
-  let h = _rowHashes.get(b)
-  if (h === undefined) {
-    h = rowHash(b)
-    __rowHashStats.computed += 1
-    if (Object.isFrozen(b)) _rowHashes.set(b, h)
-  }
-  return h
-}
+export function rowHashOf(b) { __rowHashStats.computed += 1; return rowHash(b) }
 /** The persist encode yields to the page after this much work in one task (an input waiting runs in between). */
 export const PERSIST_SLICE_MS = 8
+/** ...checked every this many rows (a row costs well under a microsecond: 32 rows can never hold a slice past its budget). */
+export const PERSIST_SLICE_CHECK_ROWS = 32
 const _nowMs = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
 const _yieldTask = () => new Promise((r) => setTimeout(r, 0))
 /** The fingerprint copies written before `hk` (2026-11-29) carry: the values' string form. Read only to verify such a
@@ -124,45 +115,110 @@ export function rowHashLegacy(b) {
  *  it has not seen, never a copy of every row on every write (persist encode was 26-57 MB of garbage per /charts open).
  *  Only t o h l c v are written: the store's own rows also carry rev / fin / src / ab, and persisting those would enlarge
  *  every record and every boot read (12k-row 5m series, measured: 1.25 MB against 0.79 MB serialized, +0.6 MB per read). */
-const _cacheRows = new WeakMap()   // store row -> its cache row (intraday)
-const _dateRows = new WeakMap()    // store row -> its cache row (D/W/M: t as the date label)
+//
+// ⛔⚡ (2026-11-30, the smoothness sweep: the ~1 s IdleRequestCallback, run 46475881069 aligned to LoAF) NO MAP KEYED BY
+// STORE ROWS. The memo was a WeakMap from every frozen store row ever written to its cache row (and, from #3473, a second
+// one to its fingerprint): `_cacheRowOf` alone was 946-1097 ms of SELF time inside one idle write, ~4 ms a row. Each key
+// now keeps its LAST encode (`_lastEnc`: the store's rows, the cache rows built from them, their fingerprints) and the next
+// encode of that key reuses BY POSITION: the store keeps an unchanged row as the same object, so `prev.bars[j] === b`
+// (j = i + the offset of this array's first row in the last one, by time) proves the cache row and its fingerprint still
+// stand. Plain array reads; an unchanged row is never rebuilt, re-hashed or looked up in a table.
+// Bounded by keys AND rows (the oldest key goes first): what it holds is the cache rows most keys also hold in the
+// in-memory cache (memPutMonotonic keeps the written array), plus the store's own arrays of the newest keys.
+export const ENC_KEYS_MAX = 64
+export const ENC_ROWS_MAX = 300_000
+const _lastEnc = new Map()   // key -> { date, bars, rows, hashes }   (newest last)
+let _encRows = 0
+export function __resetEncodeMemoForTests() { _lastEnc.clear(); _encRows = 0 }
+// the cache rows it keeps, named to the bar census (the store's own arrays are the registry's)
+registerBarHolder('persistEnc', () => ({ bars: _encRows, entries: _lastEnc.size, budget: ENC_ROWS_MAX }))
+export function __encodeMemoSize() { return _lastEnc.size }
 function _cacheRowOf(b, date) {
-  const memo = date ? _dateRows : _cacheRows
-  let r = memo.get(b)
-  if (!r) {
-    r = Object.freeze({ t: date ? unixToDateLabel(b.t) : b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })
-    if (Object.isFrozen(b)) memo.set(b, r)   // a row that can still change is never remembered
+  return Object.freeze({ t: date ? unixToDateLabel(b.t) : b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })
+}
+function _indexOfT(arr, t) {
+  let lo = 0, hi = arr.length - 1
+  while (lo <= hi) {
+    const m = (lo + hi) >> 1
+    const x = arr[m].t
+    if (x === t) return m
+    if (x < t) lo = m + 1; else hi = m - 1
   }
-  return r
+  return -1
 }
-export function toCacheRows(s) {
+/** The offset `off` with prev[i + off] the row at bars[i]'s time (both sorted by t): bars starting inside prev (the same
+ *  or a trimmed window, rows appended) or prev starting inside bars (older rows prepended); null when they share no start. */
+function _offsetIn(prev, bars) {
+  if (!prev || !prev.length || !bars.length) return null
+  const a = _indexOfT(prev, bars[0].t)
+  if (a >= 0) return a
+  const b = _indexOfT(bars, prev[0].t)
+  return b >= 0 ? -b : null
+}
+/** The reusable last encode of `s` (same key and date mode), or null. */
+function _prevOf(s, date) {
+  const e = s.key != null ? _lastEnc.get(s.key) : null
+  return e && e.date === date ? e : null
+}
+function _keep(s, date, bars, rows, hashes) {
+  if (s.key == null) return
+  const old = _lastEnc.get(s.key)
+  if (old) { _encRows -= old.bars.length; _lastEnc.delete(s.key) }
+  _lastEnc.set(s.key, { date, bars, rows, hashes })
+  _encRows += bars.length
+  while (_lastEnc.size > 1 && (_lastEnc.size > ENC_KEYS_MAX || _encRows > ENC_ROWS_MAX)) {
+    const k = _lastEnc.keys().next().value
+    _encRows -= _lastEnc.get(k).bars.length
+    _lastEnc.delete(k)
+  }
+}
+/** One step of the encode: row i of `bars` into rows/hashes, reusing the last encode's when the store row is the same. */
+function _encodeRow(s, date, bars, i, prev, off, rows, hashes, sealedT, sealedH) {
+  const b = bars[i]
+  const j = off == null ? -1 : i + off
+  // (a row that can still change is never reused: only a frozen store row proves its values)
+  const same = j >= 0 && j < prev.bars.length && prev.bars[j] === b && Object.isFrozen(b)
+  rows[i] = same ? prev.rows[j] : _cacheRowOf(b, date)
+  if (isSealedRow(s, b)) {
+    let h = same ? prev.hashes[j] : undefined
+    if (h === undefined) h = rowHashOf(b)
+    hashes[i] = h
+    sealedT.push(b.t); sealedH.push(h)
+  }
+}
+function _encodeSync(s) {
   const date = isDateTf(s.tf)
-  return s.bars.map((b) => _cacheRowOf(b, date))
+  const bars = s.bars
+  const prev = _prevOf(s, date)
+  const off = prev ? _offsetIn(prev.bars, bars) : null
+  const rows = new Array(bars.length), hashes = new Array(bars.length)
+  const sealedT = [], sealedH = []
+  for (let i = 0; i < bars.length; i++) _encodeRow(s, date, bars, i, prev, off, rows, hashes, sealedT, sealedH)
+  _keep(s, date, bars, rows, hashes)
+  return { rows, meta: _metaOf(s, sealedT, sealedH) }
 }
+export function toCacheRows(s) { return _encodeSync(s).rows }
 
 /** toCacheRows and encodeMeta, SLICED (2026-11-30): the same result, built in steps of at most ~PERSIST_SLICE_MS with a
  *  yield to the page between them (`yieldFn`, a macrotask by default), so a deep series' write is never one long task. */
-export async function encodeForPersist(s, { sliceMs = PERSIST_SLICE_MS, yieldFn = _yieldTask, now = _nowMs } = {}) {
+export async function encodeForPersist(s, { sliceMs = PERSIST_SLICE_MS, yieldFn = _yieldTask, now = _nowMs, checkRows = PERSIST_SLICE_CHECK_ROWS } = {}) {
   const date = isDateTf(s.tf)
   const bars = s.bars
-  const rows = new Array(bars.length)
+  const prev = _prevOf(s, date)
+  const off = prev ? _offsetIn(prev.bars, bars) : null
+  const rows = new Array(bars.length), hashes = new Array(bars.length)
   const sealedT = [], sealedH = []
   let t0 = now()
   for (let i = 0; i < bars.length; i++) {
-    const b = bars[i]
-    rows[i] = _cacheRowOf(b, date)
-    if (isSealedRow(s, b)) { sealedT.push(b.t); sealedH.push(rowHashOf(b)) }
-    if ((i & 255) === 255 && now() - t0 >= sliceMs) { await yieldFn(); t0 = now() }
+    _encodeRow(s, date, bars, i, prev, off, rows, hashes, sealedT, sealedH)
+    if ((i + 1) % checkRows === 0 && now() - t0 >= sliceMs) { await yieldFn(); t0 = now() }
   }
+  _keep(s, date, bars, rows, hashes)
   return { rows, meta: _metaOf(s, sealedT, sealedH) }
 }
 
 /** The provenance envelope of snapshot `s`. */
-export function encodeMeta(s) {
-  const sealedT = [], sealedH = []
-  for (const b of s.bars) if (isSealedRow(s, b)) { sealedT.push(b.t); sealedH.push(rowHashOf(b)) }
-  return _metaOf(s, sealedT, sealedH)
-}
+export function encodeMeta(s) { return _encodeSync(s).meta }
 function _metaOf(s, sealedT, sealedH) {
   return {
     v: META_VERSION, key: s.key, cacheKey: s.cacheKey, grid: s.grid,
@@ -551,7 +607,7 @@ export function createPersist({
     const p = parseKey(key)
     // ⚡ (2026-11-30) sliced: the encode of a deep series yields to the page every ~PERSIST_SLICE_MS (encodeForPersist);
     // a flush (the page going away) encodes at once, so its writes start before the page is gone
-    const { rows, meta } = sync ? { rows: toCacheRows(s), meta: encodeMeta(s) } : await encodeForPersist(s)
+    const { rows, meta } = sync ? _encodeSync(s) : await encodeForPersist(s)
     const opts = { startedAt, meta }
     IO.memPutMonotonic(p.sym, p.cacheTf, rows, opts)
     await IO.idbPutMonotonic(p.sym, p.cacheTf, rows, opts)
