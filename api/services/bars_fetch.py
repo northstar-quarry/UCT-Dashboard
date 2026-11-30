@@ -24,7 +24,7 @@ import json as _json
 import os as _os
 import threading as _threading
 import time as _time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from operator import itemgetter as _itemgetter, sub as _op_sub
 from zoneinfo import ZoneInfo as _ZI
 from fastapi import HTTPException, Request
@@ -2983,7 +2983,12 @@ def _fetch_intraday_massive(ticker: str, tf: str, max_bars: int) -> list[dict]:
             return got
 
         all_results: list[dict] = _pages(from_date, to_date)
-        if 0 < len(all_results) < int(max_bars) and lookback_days < max_lookback:
+        # A young listing (its whole history starts INSIDE the first window: the oldest bar lands more than ~a week
+        # after `from_date`) has nothing older to read: no second, empty read on every cold fetch.
+        starts_inside = bool(all_results) and (
+            min(int(b["t"]) for b in all_results) / 1000
+            > (now - timedelta(days=lookback_days - 7)).replace(tzinfo=timezone.utc).timestamp())
+        if 0 < len(all_results) < int(max_bars) and lookback_days < max_lookback and not starts_inside:
             density = _full_session_density(all_results)
             if density:
                 wider = min(max_lookback, 3 * lookback_days, max(10, int(max_bars / density * 1.5) + 5))

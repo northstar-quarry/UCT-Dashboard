@@ -88,3 +88,27 @@ def test_partial_days_do_not_make_a_dense_name_read_as_thin(vendor):
         rows += [{"t": t0 + 900_000 * i} for i in range(n)]
         d += _dt.timedelta(days=1)
     assert bars_fetch._full_session_density(rows) == pytest.approx(64.0)
+
+
+class _Young(_Vendor):
+    """A listing whose whole history starts `age` days ago."""
+    def __init__(self, per, age):
+        super().__init__(per)
+        self.start = _dt.datetime.utcnow().date() - _dt.timedelta(days=age)
+
+    def _get(self, url):
+        got = super()._get(url)
+        cut = int(_dt.datetime(self.start.year, self.start.month, self.start.day, tzinfo=ET).timestamp()) * 1000
+        return {"results": [b for b in got["results"] if b["t"] >= cut]}
+
+
+def test_a_young_listing_makes_ONE_read_not_a_second_empty_one(vendor):
+    v = vendor(_Young(per=64, age=200))
+    out = bars_fetch._fetch_intraday_massive("NEWCO", "15", 30000)
+    assert len(v.reads) == 1 and 0 < len(out) < 30000
+
+
+def test_a_sparse_name_with_history_before_the_window_is_still_extended(vendor):
+    v = vendor(_Young(per=34, age=3000))
+    bars_fetch._fetch_intraday_massive("STLD", "15", 30000)
+    assert len(v.reads) == 2
