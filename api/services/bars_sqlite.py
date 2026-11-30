@@ -738,6 +738,44 @@ def bump_series_revs(c: sqlite3.Connection, keys, *, deleted: bool = False,
     if deleted:
         _drop_pending_verified(keys)
     _stamp_txn(c, keys)
+    if hist:
+        _log_deep_history_bumps(c, [k for k in keys if k in hist], _hcf)
+
+
+#: (2026-11-30, member history loss on XPO:60 / ALX:1 / STLD:15) a history bump whose changed_from lies more than this far
+#: behind the series' tail tells every holder to re-read years of history: one log line each, naming the caller
+DEEP_HISTORY_LOG_S = 30 * 86400
+
+
+def _log_deep_history_bumps(c, keys, hcf) -> None:
+    """One WARNING per (ticker, tf) whose history_changed_from is > DEEP_HISTORY_LOG_S behind its newest row (or
+    unknown: None = everything), with a short stack tag of the caller. Never raises; one indexed MAX per key."""
+    try:
+        import traceback
+        tag = None
+        for fr in reversed(traceback.extract_stack(limit=12)[:-2]):
+            mod = fr.filename.replace("\\", "/").rsplit("/", 1)[-1]
+            if mod != "bars_sqlite.py":
+                tag = f"{mod[:-3]}.{fr.name}:{fr.lineno}"
+                break
+        for t, tf in keys:
+            frm = hcf(t, tf)
+            row = c.execute("SELECT MAX(ts) FROM ohlcv WHERE ticker=? AND tf=?", (t, tf)).fetchone()
+            tail = row[0] if row else None
+            if tail is None:
+                continue
+            if tf in ("D", "W", "M"):
+                def _s(v):
+                    s = str(int(v))
+                    return datetime(int(s[:4]), int(s[4:6]), int(s[6:8])).timestamp()
+                tail_s, frm_s = _s(tail), (None if frm is None else _s(frm))
+            else:
+                tail_s, frm_s = float(tail), (None if frm is None else float(frm))
+            if frm_s is None or tail_s - frm_s > DEEP_HISTORY_LOG_S:
+                _logger.warning("[bars-history-bump] %s tf=%s changed_from=%s (%s days behind the tail) caller=%s",
+                             t, tf, frm, "all" if frm_s is None else int((tail_s - frm_s) // 86400), tag)
+    except Exception:  # noqa: BLE001 - a diagnostic line never breaks a write
+        pass
 
 
 def _differs(old: tuple, new: tuple) -> bool:
