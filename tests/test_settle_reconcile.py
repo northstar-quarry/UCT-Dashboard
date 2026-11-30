@@ -81,6 +81,8 @@ def test_a_late_publish_or_a_late_fold_is_never_deleted(day, monkeypatch):
     counts = bls.settle_pass(_AFTER)
     assert k in _tier(sq, "5") and counts["rows_deleted"] == 0
     assert sq._conn().execute("SELECT COUNT(*) FROM settle_pending_deletes").fetchone()[0] in (0, 1)
+    # and nothing that was not deleted is in the undo log as a delete
+    assert sq._conn().execute("SELECT COUNT(*) FROM reseal_changes WHERE tf='5' AND ts=?", (k,)).fetchone()[0] == 0
 
 
 def test_the_delete_reads_under_the_write_lock_and_spares_a_changed_row(env):
@@ -139,6 +141,7 @@ def test_F1_a_refused_day_never_deletes_a_derived_row(day, monkeypatch):
         c = sq._conn()
         c.executemany("DELETE FROM ohlcv WHERE ticker='SPY' AND tf='5' AND ts=?", [(t15 + 300 * i,) for i in range(3)])
         c.commit()
+    vendor["rows"][("SPY", "5")] = [b for b in vendor["rows"][("SPY", "5")] if not (t15 <= b["t"] < t15 + 900)]
     sq.put_bars("SPY", "15", [{"t": t15, "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 0}])   # no base, a carry
     early = float(_ts(20, 5))
     monkeypatch.setattr(bls.time, "time", lambda: early)
@@ -162,3 +165,15 @@ def test_a_half_day_gap_row_is_kept_and_not_counted(day, monkeypatch):
     assert t in _tier(sq, "5")
     pend = {r[0] for r in sq._conn().execute("SELECT ts FROM settle_pending_deletes")}
     assert t not in pend and pend == {k} and counts["rows_pending_delete"] == 1
+
+
+
+def test_a_seal_the_reconcile_does_not_advance_still_takes_the_pass_check_instant(day):
+    """The touch seal: a pending day advances no seal, but every held tf's seal check moves to this pass, so a repair
+    that checked before the pass cannot overwrite the settled rows (bars_sqlite._drop_stale_sealed)."""
+    sq, vendor, k, prev_end = day
+    before = {tf: sq.series_meta("SPY", tf).get("sealed_checked_at") for tf in ("5", "15", "30", "60")}
+    bls.settle_pass(_AFTER)
+    for tf in ("5", "15", "30", "60"):
+        after = sq.series_meta("SPY", tf)
+        assert after["sealed_through"] == prev_end and after["sealed_checked_at"] > before[tf], tf
