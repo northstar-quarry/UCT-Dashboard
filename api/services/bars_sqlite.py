@@ -10,6 +10,7 @@ Every subsequent request: delta fetch of only new bars (<200 ms).
 from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import json
 import logging
+from datetime import datetime
 import os
 import sqlite3
 import struct
@@ -738,6 +739,59 @@ def bump_series_revs(c: sqlite3.Connection, keys, *, deleted: bool = False,
     if deleted:
         _drop_pending_verified(keys)
     _stamp_txn(c, keys)
+    if hist:
+        _log_deep_history_bumps(c, [k for k in keys if k in hist], _hcf)
+
+
+#: (2026-11-30, member history loss on XPO:60 / ALX:1 / STLD:15) a history bump whose changed_from lies more than this far
+#: behind the series' tail tells every holder to re-read years of history: one log line each, naming the caller
+DEEP_HISTORY_LOG_S = 30 * 86400
+
+
+def _caller_tag() -> str:
+    """module.func:line of the nearest frame outside this module (sys._getframe; no stack extraction, no linecache)."""
+    import sys
+    f = sys._getframe(2)
+    while f is not None and f.f_code.co_filename.replace("\\", "/").endswith("/bars_sqlite.py"):
+        f = f.f_back
+    if f is None:
+        return "?"
+    mod = f.f_code.co_filename.replace("\\", "/").rsplit("/", 1)[-1]
+    return f"{mod[:-3] if mod.endswith('.py') else mod}.{f.f_code.co_name}:{f.f_lineno}"
+
+
+def _key_seconds(tf: str, k) -> float:
+    """A stored key as epoch seconds: D/W/M keys are YYYYMMDD."""
+    if str(tf) in ("D", "W", "M"):
+        s = str(int(k))
+        return datetime(int(s[:4]), int(s[4:6]), int(s[6:8])).timestamp()
+    return float(k)
+
+
+def _log_deep_history_bumps(c, keys, hcf) -> None:
+    """ONE aggregated WARNING per call for the keys whose history_changed_from is > DEEP_HISTORY_LOG_S behind the
+    series' newest row (or unknown): "N deep bumps caller=X first 10: SYM/tf(Nd) ...". At most 50 tail seeks per call;
+    the caller is resolved only when something will log. Never raises (a failure logs once at debug)."""
+    try:
+        deep = []
+        for t, tf in list(keys)[:50]:
+            frm = hcf(t, tf)
+            row = c.execute("SELECT MAX(ts) FROM ohlcv WHERE ticker=? AND tf=?", (t, tf)).fetchone()
+            tail = row[0] if row else None
+            if tail is None:
+                continue
+            tail_s = _key_seconds(tf, tail)
+            if frm is None:
+                deep.append(f"{t}/{tf}(all)")
+                continue
+            behind = tail_s - _key_seconds(tf, frm)
+            if behind > DEEP_HISTORY_LOG_S:
+                deep.append(f"{t}/{tf}({int(behind // 86400)}d)")
+        if deep:
+            _logger.warning("[bars-history-bump] %d deep bumps caller=%s first 10: %s",
+                            len(deep), _caller_tag(), " ".join(deep[:10]))
+    except Exception as e:  # noqa: BLE001 - a diagnostic never breaks a write
+        _logger.debug("[bars-history-bump] diagnostic failed: %s", type(e).__name__)
 
 
 def _differs(old: tuple, new: tuple) -> bool:
