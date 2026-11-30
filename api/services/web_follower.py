@@ -84,4 +84,5 @@ async def startup() -> None:
 
 
 async def shutdown() -> None:
-    """Nothing to stop: a follower owns no loop and writes nothing at shutdown."""
+    from api.services import web_follower_proxy
+    await web_follower_proxy.aclose()

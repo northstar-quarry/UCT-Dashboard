@@ -1,0 +1,271 @@
+"""The OUTERMOST middleware of web in several processes (`api/services/web_roles.py`).
+
+  * role "solo" (WEB_WORKERS unset / 1): `await self.app(...)`, nothing else. No header, no lookup.
+  * role "leader": the request is served here; the answer carries `X-Web-Served-By: leader-<pid>`.
+  * role "follower": a GET/HEAD whose ROUTE TEMPLATE is in `FOLLOWER_ROUTES` is served here (`follower-<pid>`).
+    ⛔ EVERY OTHER REQUEST IS STREAMED VERBATIM TO THE LEADER's loopback port (method, raw path and query, every
+    header but the hop-by-hop ones, the body as it arrives) and the leader's answer is streamed back, SSE included.
+    Nothing inside this process sees it: not the rate-limit policy, not auth, not a handler. FAIL CLOSED: a route
+    nobody proved safe on a follower is the leader's, so it is answered exactly as the single process answers it.
+
+The leader unreachable = 503 + Retry-After: 2, WITHOUT `X-UCT-App` (`api/app_response_stamp.py`), so the SPA and the
+site Worker treat it as the gateway failure it is and ride through it, never as the app's own answer.
+
+⛔ THE ALLOWLIST IS ROUTE TEMPLATES, NOT PATHS: the template FastAPI matched (`/api/research/snapshot/{ticker}`), read
+from the app's own route table, so a new route under a listed prefix is never let in by a prefix match.
+"""
+from __future__ import annotations
+
+import asyncio
+import functools
+import json
+import logging
+import os
+from http.cookiejar import CookieJar, DefaultCookiePolicy
+
+from api.services import web_roles
+
+_log = logging.getLogger("uvicorn.error")
+
+#: Route template -> why a FOLLOWER answers it exactly as the leader would. ⛔ An entry needs a reason that names what
+#: the handler reads, and the census rail (`tests/test_web_follower_proxy.py`) refuses an entry that is not a GET
+#: route of the real app. Filled from the MEASURED cold /charts burst (2026-11-29, bench member), one vetted route
+#: at a time; a route whose answer depends on the leader's memory (live prices, flow, streams, a warm cache a
+#: follower cannot restore, an admin toggle held in a module global) never belongs here.
+_DB = "reads SQLite through the session's own auth.db check, nothing in memory a follower lacks"
+FOLLOWER_ROUTES: dict[str, str] = {
+    # ── the shell: who am I, my settings ──
+    "/api/auth/me": "validate_session + get_user_plan read auth.db on every call; flags are per-call env reads",
+    "/api/auth/preferences": "user_preferences rows; the workspace-doc heal writes with BEGIN IMMEDIATE CAS, not an in-process lock",
+    "/api/auth/avatar/{user_id}": "a file under AVATAR_DIR on the volume, no auth, no memory",
+    # ── the board's lists, tags and layouts (the 3 s /api/watchlists is the biggest single wait in the burst) ──
+    "/api/watchlists": "watchlist_service SQLite + the prebuilt list files (watchlist_prebuilt file memo); origin annotate is SQLite",
+    "/api/watchlists/public": "watchlist_service SQLite: " + _DB,
+    "/api/watchlists/prebuilt": "watchlist_service SQLite + the committed prebuilt config files",
+    "/api/ticker-tags": "ticker_tag_service reads auth.db only, no module state",
+    "/api/ticker-tags/shared": "ticker_tag_service reads auth.db only, no module state",
+    "/api/ticker-tags/public": "ticker_tag_service reads auth.db only, no module state",
+    "/api/charts/layouts": "charts layouts list_for_user is a SQLite read: " + _DB,
+    "/api/watchlist-alerts": "watchlist_alert_service SELECT (the alert CHECK runs on /api/live-prices, which stays on the leader)",
+    # ── journal reads the board's widgets ask at mount ──
+    "/api/j2/positions": "journal_two positions SQLite: " + _DB,
+    "/api/j2/trades": "journal_two trades SQLite: " + _DB,
+    "/api/j2/accounts": "journal_two accounts SQLite; the default-account migration is BEGIN IMMEDIATE + INSERT OR IGNORE",
+    "/api/j2/accounts/{account_id}/settings": "journal_two account settings SQLite: " + _DB,
+    "/api/j2/settings": "journal_two settings SQLite: " + _DB,
+    "/api/voice/settings": "voice_settings_service SQLite (its ALTER is idempotent): " + _DB,
+    "/api/voice/insights/pending": "requires_voice_access (DB plan) + a voice_proactive_service SELECT",
+    "/api/community/status": "env flags + community_store SQLite: " + _DB,
+    "/api/community/unread": "require_community (env + DB plan) + a community_store SQLite count",
+    "/api/indicator-alerts/delivery-health": "alert_fired_log SQLite reads: " + _DB,
+    "/api/exports/quota": "the export flag is env; daily_counters is a durable SQLite read (never an in-process count)",
+    "/api/user-definitions/runtime-kill": "env vars + the committed kill / allow list files, read per call",
+    "/api/signature/definitions": "the static signature registry (registry_defs.list_definitions), the same in every process",
+    "/api/delisted/{sym}": "the delisted registry loaded from the release JSON, the same file in every process",
+    # ── the chart's packs: an R2 GET per request, nothing held in memory ──
+    "/api/barspack/manifest": "require_bars_access (DB) + data_sync.get_bytes, one R2 GET per request",
+    "/api/barspack/{date}/hot": "require_bars_access (DB) + data_sync.get_bytes, one R2 GET per request",
+    "/api/barspack/{date}/{idx}": "require_bars_access (DB) + data_sync.get_bytes, one R2 GET per request",
+    "/api/intradaypack/manifest": "data_sync.get_bytes, one R2 GET per request (public by design, edge-cached)",
+    "/api/intradaypack/{date}/{idx}": "data_sync.get_bytes, one R2 GET per request (public by design, edge-cached)",
+    # ── the two catalogue builders (the 440 KB and 106 KB bodies) ──
+    "/api/market-indicators": "require_paid (DB) + a 60 s TTL cache over the registry and env publication flags",
+    "/api/breadth-symbols": "require_bars_access (DB) + a 60 s TTL cache over the registry, env flags and the store's availability read",
+}
+
+#: Routes of the same burst that STAY on the leader, and why (the census rail keeps the two lists disjoint). Vetted
+#: 2026-11-29; a change to one of these handlers is what would move it, never a wish to spread more load.
+NOT_ON_FOLLOWER: dict[str, str] = {
+    "/api/maintenance": "returns api.main._MAINTENANCE_MODE, a module global the admin toggle sets on the leader",
+    "/api/alerts": "the ephemeral alert feed is an in-process cache written by the leader's engines and pushes",
+    "/api/live-prices": "REST-on-miss per-ticker cache + _MASSIVE_SEM per process, and it fires price alerts whose in-app "
+                        "bell lands in THIS process's alert cache; breadth quotes read a cache only the leader warms",
+    "/api/breadthpack/manifest": "breadth_pack._state is built in memory by the leader's breadth warmer",
+    "/api/breadthpack/{version}/{idx}": "the same in-memory breadth_pack state",
+    "/api/user-definitions": "definition_recheck._NOTICES is a no-TTL memo invalidated only by the leader's recheck job",
+    "/api/single-stock-etfs/{symbol}": "a rebuild clears only the leader's _LOOKUP_CACHE; a follower would lag a TTL",
+    "/api/watchlists/flagged": "VENDOR-ON-MISS: warm_bars_async provider fetches on a per-process pool",
+    "/api/watchlists/{wl_id}": "VENDOR-ON-MISS: warm_bars_async provider fetches on a per-process pool",
+    "/api/ticker-ipo/{ticker}": "VENDOR-ON-MISS: Massive ticker details, single-flight only in-process",
+    "/api/research/snapshot/{sym}": "VENDOR-ON-MISS: yfinance/FMP build, refresh dedup only in-process",
+    "/api/bars-today-pack": "VENDOR-ON-MISS: a whole-market Massive snapshot per process per 15 s",
+    "/api/etf/symbols": "VENDOR-ON-MISS: a cold paginated Massive ETF listing per process",
+    "/api/ticker-logo/{sym}": "VENDOR-ON-MISS: resolve cap and dedup are in-process (_INFLIGHT 8)",
+    "/api/chart/markers/{ticker}": "VENDOR-ON-MISS: provider build, refresh dedup in-process",
+}
+
+#: Hop-by-hop headers (RFC 9110 7.6.1) plus our own marker: never forwarded in either direction.
+HOP_BY_HOP = frozenset({b"connection", b"keep-alive", b"proxy-authenticate", b"proxy-authorization", b"proxy-connection",
+                        b"te", b"trailer", b"transfer-encoding", b"upgrade", b"x-web-hop"})
+SERVED_BY = b"x-web-served-by"
+#: Methods a follower may answer itself (still only for an allowlisted template).
+READ_METHODS = frozenset({"GET", "HEAD"})
+
+_client_box: dict = {}
+
+
+def _client():
+    c = _client_box.get("c")
+    if c is None:
+        import httpx
+        # ⛔ A cookie jar that keeps NOTHING: every member's Set-Cookie passes through this client.
+        jar = CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))
+        c = httpx.AsyncClient(cookies=jar, follow_redirects=False, trust_env=False,
+                              timeout=httpx.Timeout(connect=2.0, read=None, write=30.0, pool=5.0),
+                              limits=httpx.Limits(max_connections=1024, max_keepalive_connections=128))
+        _client_box["c"] = c
+    return c
+
+
+async def aclose() -> None:
+    c = _client_box.pop("c", None)
+    if c is not None:
+        try:
+            await c.aclose()
+        except Exception:                                   # noqa: BLE001
+            pass
+
+
+def _template_of(app, method: str, path: str):
+    """The route template the app's router matches for (method, path), or None. Cached per process."""
+    return _template_cached(id(app), app, method, path)
+
+
+@functools.lru_cache(maxsize=8192)
+def _template_cached(_app_id, app, method: str, path: str):
+    from starlette.routing import Match
+    scope = {"type": "http", "method": method, "path": path, "root_path": ""}
+    for route in getattr(app, "routes", ()):
+        try:
+            match, _ = route.matches(scope)
+        except Exception:                                   # noqa: BLE001
+            continue
+        if match == Match.FULL:
+            return getattr(route, "path", None)
+    return None
+
+
+def follower_serves(app, method: str, path: str) -> bool:
+    """True iff a follower answers (method, path) itself: a read method AND an allowlisted route template AND no
+    published maintenance window (during one the leader answers everything, so its 503 reaches every member)."""
+    if method not in READ_METHODS:
+        return False
+    if _template_of(app, "GET", path) not in FOLLOWER_ROUTES:
+        return False
+    return not web_roles.maintenance_on()
+
+
+class WebRoleMiddleware:
+    """Pure ASGI (never BaseHTTPMiddleware: it buffers, and the tape and the price feed are SSE)."""
+
+    def __init__(self, app, route_app=None):
+        self.app = app
+        #: The app whose route table names the templates (the FastAPI instance; tests may pass their own).
+        self.route_app = route_app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        role = web_roles.role()
+        if role == "solo":
+            await self.app(scope, receive, send)
+            return
+        if role == "follower" and not follower_serves(self.route_app or scope.get("app"), scope.get("method", ""),
+                                                      scope.get("path", "")):
+            await proxy_to_leader(scope, receive, send)
+            return
+        tag = web_roles.served_by().encode()
+
+        async def send_tagged(message):
+            if message.get("type") == "http.response.start":
+                message = dict(message)
+                message["headers"] = [*message.get("headers", ()), (SERVED_BY, tag)]
+            await send(message)
+
+        await self.app(scope, receive, send_tagged)
+
+
+async def _shed(send, why: str) -> None:
+    body = json.dumps({"detail": "Busy for a moment. Retrying.", "reason": why}).encode()
+    await send({"type": "http.response.start", "status": 503,
+                "headers": [(b"content-type", b"application/json"), (b"retry-after", b"2"),
+                            (b"content-length", str(len(body)).encode()), (b"cache-control", b"no-store")]})
+    await send({"type": "http.response.body", "body": body, "more_body": False})
+
+
+async def proxy_to_leader(scope, receive, send, port: int | None = None) -> None:
+    """Stream this request to the leader's loopback port and its answer back. Never raises to the server."""
+    import httpx
+    port = web_roles.LEADER_PORT if port is None else port
+    raw_path = scope.get("raw_path") or scope.get("path", "/").encode()
+    qs = scope.get("query_string") or b""
+    url = httpx.URL(scheme="http", host="127.0.0.1", port=port, raw_path=raw_path + (b"?" + qs if qs else b""))
+    headers = [(k, v) for k, v in scope.get("headers", ()) if k.lower() not in HOP_BY_HOP]
+    headers.append((b"x-web-hop", ("follower-%d" % os.getpid()).encode()))
+    has_body = any(k.lower() == b"content-length" and v.strip() not in (b"", b"0") for k, v in headers)
+    has_body = has_body or any(k.lower() == b"transfer-encoding" for k, _ in scope.get("headers", ()))
+    body_done = asyncio.Event()
+    disconnected = asyncio.Event()
+
+    async def body():
+        while True:
+            m = await receive()
+            if m["type"] == "http.disconnect":
+                disconnected.set()
+                break
+            chunk = m.get("body", b"")
+            if chunk:
+                yield chunk
+            if not m.get("more_body", False):
+                break
+        body_done.set()
+
+    if not has_body:
+        body_done.set()
+    req = httpx.Request(scope.get("method", "GET"), url, headers=headers, content=body() if has_body else None)
+    try:
+        resp = await _client().send(req, stream=True)
+    except Exception as e:                                  # noqa: BLE001 - unreachable leader, refused, reset
+        _log.warning("[web-follower] hand-off to 127.0.0.1:%d failed: %s", port, type(e).__name__)
+        if not disconnected.is_set():
+            await _shed(send, "leader-unreachable")
+        return
+
+    async def watch_disconnect():
+        await body_done.wait()
+        if disconnected.is_set():
+            return
+        while True:
+            m = await receive()
+            if m["type"] == "http.disconnect":
+                disconnected.set()
+                return
+
+    async def relay():
+        await send({"type": "http.response.start", "status": resp.status_code,
+                    "headers": [(k, v) for k, v in resp.headers.raw if k.lower() not in HOP_BY_HOP]})
+        try:
+            async for chunk in resp.aiter_raw():
+                if chunk:
+                    await send({"type": "http.response.body", "body": chunk, "more_body": True})
+        except Exception as e:                              # noqa: BLE001 - the leader went away mid-answer
+            _log.warning("[web-follower] hand-off stream from the leader ended early: %s", type(e).__name__)
+        await send({"type": "http.response.body", "body": b"", "more_body": False})
+
+    relay_task = asyncio.ensure_future(relay())
+    watch_task = asyncio.ensure_future(watch_disconnect())
+    try:
+        # ⛔ A member who closes an SSE tab must close the leader's stream too: uvicorn drops a send to a closed
+        # client silently, so without the watch the relay would read the leader's stream forever.
+        await asyncio.wait({relay_task, watch_task}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for t in (relay_task, watch_task):
+            if not t.done():
+                t.cancel()
+        for t in (relay_task, watch_task):
+            try:
+                await t
+            except BaseException:                           # noqa: BLE001 - cancelled / already reported
+                pass
+        await resp.aclose()
