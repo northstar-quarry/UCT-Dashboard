@@ -23344,6 +23344,41 @@
     "FSK",
     "FTDR"
    ]
+  },
+  {
+   "id": "cloud/46404826469-1/ACT-reopen-shift-m1",
+   "at": "2026-11-30T11:03:15+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ALC",
+    "ILMN",
+    "PAR",
+    "PNW",
+    "DOW",
+    "CARG",
+    "FULC",
+    "EFX",
+    "RDAG",
+    "JAN",
+    "HBM",
+    "ARCC",
+    "EFC"
+   ],
+   "reused": [
+    "ALC",
+    "ILMN",
+    "PAR",
+    "PNW",
+    "DOW",
+    "CARG",
+    "FULC",
+    "EFX",
+    "RDAG",
+    "JAN",
+    "HBM",
+    "ARCC",
+    "EFC"
+   ]
   }
  ]
 }
