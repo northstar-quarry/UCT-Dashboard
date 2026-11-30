@@ -140,3 +140,21 @@ describe('the "3 quarters of EPS acceleration" example on NVIDIA\'s filings', ()
     expect(Array.from(cols[Object.keys(cols)[0]])).toEqual([0, 0, 1, 1, 1, 0])
   })
 })
+
+describe('a fiscal year back, through the member path (EV-FED-YB1 steps a YEAR, never a quarter)', () => {
+  it('NVIDIA: FY2024 1.193 until the FY2026 10-K lands, then FY2025 2.94', () => {
+    const DAYS = ['2026-02-25', '2026-02-26']
+    const CHART = DAYS.map((t, i) => ({ t, o: 10, h: 11, l: 9, c: 10, v: 1000 + i }))
+    const DOC = { schema: 'uct.pine-financial/v1', symbol: 'NVDA', family: 'financial', familyState: 'ok', state: 'ready',
+      refreshedAt: 1, fields: { 'EARNINGS_PER_SHARE_DILUTED:FY': field('NVDA', 'EARNINGS_PER_SHARE_DILUTED:FY') } }
+    const CTX = { tf: 'D', symbol: { ticker: 'NVDA', exchange: 'NASDAQ' }, newestBarIsForming: false, historyFromListing: false,
+      secondary: new Map([[FINANCIAL_KEY, { status: 'available', financial: DOC, symbol: 'NVDA', rev: '1' }]]), exchangeOf: () => null }
+    const env = { contract: 'uct.authoring.patch/1', baseRevision: 0, assumptions: [],
+      ops: [{ op: 'create', name: 'EPS a year back', placement: 'pane', outputs: [{ key: 'y1', label: 'FY-1', tree: sym('EV-FED-YB1') }] }] }
+    const r = applyPatch(null, env, { gateCtx: { tf: 'D', symbol: 'NVDA' } })
+    expect(r.status, JSON.stringify(r.errors)).toBe('applied')
+    const cols = computeFor(r.definition, CHART, undefined, CTX)
+    expect(Object.values(columnErrors(cols))).toEqual([])
+    expect(Array.from(cols[Object.keys(cols)[0]])).toEqual([1.193, 2.94])
+  })
+})

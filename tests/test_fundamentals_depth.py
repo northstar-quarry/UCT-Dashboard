@@ -354,3 +354,12 @@ def test_the_door_instructions_say_how_to_read_the_new_offsets_and_recipes():
     from api.services import definition_conversation as dc
     rule = dc.DAY_LENGTH_CHOICE_RULE
     assert "`B1` to `B8`" in rule and "`YB1` to `YB3`" in rule and "data_recipes" in rule
+
+
+def test_the_canslim_recipes_say_25_percent_and_three_years():
+    from api.services import formula_data_recipes as fr
+    by = {r["id"]: r for r in fr.RECIPES}
+    assert by["canslim_c"]["formula"] == ('(sym("EV-FED-Q0", close) / sym("EV-FED-QB4", close) - 1) >= 0.25 && '
+                                         'sym("EV-FED-QB4", close) > 0')
+    assert fr.tickers_of(by["canslim_a"]) == ["EV-FED-Y0", "EV-FED-YB1", "EV-FED-YB2", "EV-FED-YB3"]
+    assert by["canslim_a"]["formula"].count(">= 0.25") == 3
