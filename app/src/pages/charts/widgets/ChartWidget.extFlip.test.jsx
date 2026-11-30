@@ -143,6 +143,7 @@ import { __setDoubleBufferBarsSourceForTests, __setDoubleBufferStoreForTests } f
 import { chartKeyFor } from '../../../components/chart/useBarSnapshotBars'
 import { __resetKeptCatchUpForTests } from '../../../components/chart/boardVisibility'
 import { HIDDEN_LAYER_SELECTOR } from '../../../components/chart/boardLayer'
+import dbStyles from '../../../components/chart/doubleBuffer.module.css'
 
 
 const NOW = new Date('2026-09-16T15:55:00-04:00').getTime()
@@ -309,4 +310,29 @@ test('WE8 (review) the first toggle of a visit, no hover: today’s path, nothin
   expect(renders.bySym.BBB, 'nothing pinned: the row ahead takes the new session in the click').toBeGreaterThan(bbbBefore)
   expect((renders.props.BBB || []).at(-1).settingsOverride.extendedHoursShading).toBe(true)
   expect(dbm.sessionWanted(), 'and the visit now uses the toggle').toBe(true)
+})
+
+// (step 5.2, the will-change A/B) `uct.layerPromote` = '1': every layer, shown and hidden, is promoted (its own composited
+// layer) and stays so through a flip; off (the default), none is
+test('WE10 the layer promotion flag: every layer promoted through a session flip; off, none', async () => {
+  dbm.__setLayerPromoteForTests(true)
+  try {
+    await ready()
+    const promoted = () => layers().map((el) => el.classList.contains(dbStyles.promoted))
+    expect(dbStyles.promoted, 'NON-VACUITY: the class exists').toBeTruthy()
+    expect(promoted()).toEqual([true, true, true])
+    act(() => { fireEvent.click(sessionButton(true)) })
+    await settle(2500)
+    expect(promoted(), 'a flip dropped a layer out of its own composited layer').toEqual([true, true, true])
+    expect(layers().some((el) => el.getAttribute('data-db-layer') === 'shadow' && el.matches(HIDDEN_LAYER_SELECTOR)), 'the hidden layer still hides').toBe(true)
+  } finally { dbm.__setLayerPromoteForTests(null) }
+})
+
+test('WE11 CONTROL the flag off (the default): no layer is promoted', async () => {
+  dbm.__setLayerPromoteForTests(false)
+  try {
+    await ready()
+    expect(layers().length).toBe(3)
+    expect(layers().some((el) => el.classList.contains(dbStyles.promoted))).toBe(false)
+  } finally { dbm.__setLayerPromoteForTests(null) }
 })

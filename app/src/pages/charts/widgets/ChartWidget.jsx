@@ -47,7 +47,7 @@ import { useDateWindowWarm } from '../../../components/chart/useDateWindowWarm'
 import { createDateWarm } from '../../../components/chart/dateWarm'
 import { scanNeighborsFor } from '../../../components/chart/neighborFrames'
 import { useDoubleBuffer, doubleBufferEligible } from '../../../components/chart/useDoubleBuffer'
-import { thirdLayerOn } from '../../../components/chart/doubleBuffer'
+import { thirdLayerOn, layerPromoteOn } from '../../../components/chart/doubleBuffer'
 import dbStyles from '../../../components/chart/doubleBuffer.module.css'
 import { boardLayerProps, useLayerFocusFixup } from '../../../components/chart/boardLayer'
 import { LayerFrontFocusContext, LayerPaintContext } from '../../../components/chart/layerPaint'
@@ -988,6 +988,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const [dbEligible] = useState(() => isMainTab && doubleBufferEligible({ scope: groupScope, color: activeColor, parentVis: boardVisAny }))
   // (lane C, plan 2.4) a THIRD layer (two hidden panes) on a desktop of 8 GB or more; decided once (doubleBuffer.thirdLayerOn)
   const [dbLayers] = useState(() => (dbEligible && thirdLayerOn() ? 3 : 2))
+  // (step 5.2, an A/B: doubleBuffer.layerPromoteOn) each layer its own composited layer; decided once
+  const [layerClass] = useState(() => (dbEligible && layerPromoteOn() ? `${dbStyles.layer} ${dbStyles.promoted}` : dbStyles.layer))
   const layerInstRef = useRef([null, null, null])
   const layerElRef = useRef([null, null, null])
   const db = useDoubleBuffer({
@@ -1313,7 +1315,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           {/* (review of #2932) a pane's refocus after a typed Enter that flipped lands in the pane shown now (ChartPane) */}
           <LayerFrontFocusContext.Provider value={db.focusFront}>
           {db.handles.map((_, i) => (db.syms[i] ? (
-            <div key={i} ref={layerElFns[i]} {...boardLayerProps(i !== db.front, dbStyles.layer, { keepLayout: true })} data-db-layer={i === db.front ? 'front' : 'shadow'}>
+            <div key={i} ref={layerElFns[i]} {...boardLayerProps(i !== db.front, layerClass, { keepLayout: true })} data-db-layer={i === db.front ? 'front' : 'shadow'}>
               <BoardVisibilityContext.Provider value={db.handles[i]}>
                 <LayerSwrConfig vis={db.handles[i]}>
                   <LayerPaintContext.Provider value={db.reporters[i]}>

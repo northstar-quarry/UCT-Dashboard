@@ -17,4 +17,10 @@
   min-height: 0;
 }
 
+/* (step 5.2, an A/B behind `uct.layerPromote`: doubleBuffer.layerPromoteOn) each layer its own composited layer, shown
+   and hidden alike, so a flip is a compositor change rather than a paint of the layer it shows */
+.promoted {
+  will-change: transform;
+}
+
 /* the hidden layer is the keep-alive's one primitive (boardLayer.js boardLayerProps: absolute, invisible, inert) */

@@ -134,6 +134,25 @@ export function thirdLayerOn() {
 /** Tests: force it (null re-reads). */
 export function __setThirdLayerForTests(v) { _third = v === null || v === undefined ? null : !!v }
 
+/** ⚡ (2026-11-30, the 40 ms program, step 5.2: an A/B, OFF until it is measured) EACH LAYER ITS OWN COMPOSITED LAYER
+ *  (`will-change: transform` on the double buffer's layers). A flip toggles `visibility` on two layers; the timeframe
+ *  presses of the score pass (run 46533767044) showed a missed vsync (a 33 ms frame) on the flip with the main thread's JS
+ *  nearly idle, which would be the newly shown layer's paint and raster. Promoted, its tiles may stay rastered while hidden
+ *  and the flip becomes a compositor change, at a memory cost per hidden layer (GPU / compositor tiles), which the A/B
+ *  measures. On with localStorage `uct.layerPromote` = '1' (the rig's `--ls`); never without the double buffer (so never
+ *  on the touch tier). Read once per page load. */
+export const LAYER_PROMOTE_KEY = 'uct.layerPromote'
+let _promote = null
+export function layerPromoteOn() {
+  if (_promote !== null) return _promote
+  if (!doubleBufferOn()) return (_promote = false)
+  try {
+    return (_promote = typeof localStorage !== 'undefined' && localStorage.getItem(LAYER_PROMOTE_KEY) === '1')
+  } catch { return (_promote = false) }
+}
+/** Tests: force it (null re-reads). */
+export function __setLayerPromoteForTests(v) { _promote = v === null || v === undefined ? null : !!v }
+
 // ─── (E1, 2026-11-29) the SESSION FLIP: the other session of the front, prepared on the spare layer ─────────────
 /** ⭐ (E1, run 46296465677: the intraday EXT toggle took 48-62 ms warm, all of it React's sync click render rebuilding
  *  every series and indicator from the other session's rows) THE SESSION PRESS FLIPS. With three layers and an intraday
