@@ -22188,6 +22188,41 @@
     "FDMT",
     "ABX"
    ]
+  },
+  {
+   "id": "cloud/46364564609-1/ACT-reopen-m1",
+   "at": "2026-11-30T06:27:03+00:00",
+   "source": "cloud",
+   "tickers": [
+    "LECO",
+    "MOMO",
+    "CSHR",
+    "APPF",
+    "E",
+    "LOT",
+    "TRC",
+    "BWAY",
+    "SERV",
+    "FSLY",
+    "ALGN",
+    "VIR",
+    "CLBT"
+   ],
+   "reused": [
+    "LECO",
+    "MOMO",
+    "CSHR",
+    "APPF",
+    "E",
+    "LOT",
+    "TRC",
+    "BWAY",
+    "SERV",
+    "FSLY",
+    "ALGN",
+    "VIR",
+    "CLBT"
+   ]
   }
  ]
 }
