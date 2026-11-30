@@ -1892,7 +1892,8 @@ function ChartToolbar({
         )}
 
         {/* ── Countdown to bar close ── */}
-        {!hideCountdown && periodSec ? <BarCloseCountdown periodSec={periodSec} /> : null}
+        {/* keyed by the period: a timeframe change remounts it, so its first render computes the new period's value */}
+        {!hideCountdown && periodSec ? <BarCloseCountdown key={periodSec} periodSec={periodSec} /> : null}
 
         {/* ── Share ── */}
         {/* The tooltip named ONE of the three things this opens. The popover is

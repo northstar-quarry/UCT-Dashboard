@@ -1038,7 +1038,8 @@ function _judgeLocal(localRows, rows, inAdj) {
  * ⛔ (review of #3170) PROOF that unstamped local rows sharing no 'same' pair are on the answer's price basis. A dividend
  * re-adjustment or a small re-basing moves every older close by well under 2%, so a seam check at 2% would glue an
  * unadjusted copy to an adjusted answer and stamp it trusted (older candles ~1% wrong for good). Proof needs ALL of:
- *   - no shared row is ONE uniform rescale (o/h/l/c share r, |r - 1| > BASIS_EPS): one is enough to refuse;
+ *   - no shared row is ONE uniform rescale (o/h/l/c share r, |r - 1| > BASIS_EPS): one is enough to refuse, except a
+ *     single-print bucket (o=h=l=c), whose four prices are one and which one tick off makes "uniform";
  *   - the answer's OLDEST bar is held (the copies meet: no hole) and its close agrees to BASIS_EPS;
  *   - at least BASIS_PROOF_PAIRS shared rows whose closes agree to BASIS_EPS, and at most one in ten that do not (a
  *     bucket caught while forming), so a re-basing, which moves them all, never passes.
@@ -1056,12 +1057,17 @@ function _basisProven(local, ref) {
     const rs = [b.o / a.o, b.h / a.h, b.l / a.l, b.c / a.c]
     if (!rs.every((x) => finite(x) && x > 0)) continue
     const lo = Math.min(...rs), hi = Math.max(...rs)
-    if (hi / lo - 1 <= BASIS_EPS && Math.abs(Math.sqrt(lo * hi) - 1) > BASIS_EPS) return false
+    // A single-print bucket (o=h=l=c on either copy) has one price: one tick off reads as a "uniform rescale" of all
+    // four, so it never vetoes alone; it counts by its close like any row (a real re-basing moves every close).
+    if (!_singlePrint(a) && !_singlePrint(b)
+        && hi / lo - 1 <= BASIS_EPS && Math.abs(Math.sqrt(lo * hi) - 1) > BASIS_EPS) return false
     if (Math.abs(rs[3] - 1) <= BASIS_EPS) agree++
     else off++
   }
   return agree >= BASIS_PROOF_PAIRS && off * 10 <= agree
 }
+
+const _singlePrint = (r) => r.o === r.h && r.h === r.l && r.l === r.c
 
 /** The fields of `state` without any seal: spans, claim and server provenance dropped. */
 function _unseal(state) {
