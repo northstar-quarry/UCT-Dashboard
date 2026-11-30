@@ -16,7 +16,8 @@ describe('the house set', () => {
     expect(counts.previous_week_high_low).toBe(0)
     expect(counts.inside_outside_bars).toBe(0)
     expect(Object.values(counts).filter((n) => n > 0)).toHaveLength(items.length - 2)
-    expect(counts).toMatchObject({ distribution_day_count: 2, relative_strength_vs_spy: 1, follow_through_day: 4, flat_base: 8 })
+    // (2026-11-29, A2) the RS line's version 2 adds its 52-week high: two lengths, 21 and 252
+    expect(counts).toMatchObject({ distribution_day_count: 2, relative_strength_vs_spy: 2, follow_through_day: 4, flat_base: 8 })
   })
 
   it('no setting is a colour state’s index, a percent’s 100, or a neighbouring bar', () => {

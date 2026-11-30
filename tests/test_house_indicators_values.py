@@ -82,6 +82,12 @@ SPY = _walk(11, vol=0.008, gaps=False)
 #: builds of it that could not fire at all (`test_the_conditions_actually_happen_on_these_bars` is what
 #: refused it). On this wider-ranging series it is true on 7 of the last 300.
 BARS_FOR = {"follow_through_day": _walk(41, vol=0.04)}
+#: ⭐ (2026-11-29, starter library A2) A LONG WARM-UP NEEDS A LONGER SERIES: the swing VWAPs look back as far as 832
+#: bars and the 52-week volume day 503, so on 620 bars the last 300 would be mostly warm-up. These read 1,250 bars.
+#: The volume day's line also needs a RISING series: on a flat walk a later close undercuts it within days, and the
+#: line would have a value on only 16 of the last 300 bars.
+BARS_FOR["swing_anchored_vwaps"] = _walk(7, n=1250)
+BARS_FOR["highest_volume_day_52_weeks"] = _walk(19, n=1250, drift=0.004)
 
 
 def bars_for(which: str) -> list[dict]:
@@ -131,6 +137,20 @@ def atr(h, l, c, n):
     return out
 
 
+def wilder_atr(h, l, c, n):
+    """Wilder's original ATR: a true range from bar 1 (the first with a previous close), the first value the simple
+    mean of n of them, then ATR + (TR - ATR) / n. (`atr` above counts bar 0's range, TradingView's seed.)"""
+    tr = [NAN] + [max(h[i] - l[i], abs(h[i] - c[i - 1]), abs(l[i] - c[i - 1])) for i in range(1, len(c))]
+    out, a = [], None
+    for i in range(len(tr)):
+        if i == n:
+            a = sum(tr[1:n + 1]) / n
+        elif i > n:
+            a = a + (tr[i] - a) / n
+        out.append(a if a is not None else NAN)
+    return out
+
+
 def weekly(bars):
     weeks, idx = [], []
     for b in bars:
@@ -164,6 +184,7 @@ def references(which: str, bars: list[dict], spy: list[dict]) -> dict:
         if which == "relative_strength_vs_spy":
             R["rsEma"] = ema(rs, 21)
             R["newHigh"] = [flag(ok(hi[i]) and rs[i] >= hi[i], ok(hi[i])) for i in range(n)]
+            R["rsNewHigh"] = R["newHigh"]                # version 2's name for the same dot (starter L03)
         else:
             hh = roll(h, 252, max)
             R["sig"] = [flag(ok(hi[i]) and rs[i] >= hi[i] and h[i] < hh[i], ok(hi[i])) for i in range(n)]
@@ -199,6 +220,10 @@ def references(which: str, bars: list[dict], spy: list[dict]) -> dict:
         a = sma(v, 50)
         R["gapUpVol"] = [flag(ok(c1[i]) and ok(a[i]) and (o[i] - c1[i]) / c1[i] * 100 >= 4 and v[i] > a[i],
                               ok(a[i]) and ok(c1[i])) for i in range(n)]
+        # version 2 (starter L15): the same mark, and the gap day's low held on the gap bar and the 19 after it
+        R["gapSignal"] = R["gapUpVol"]
+        gap = [x == 1.0 for x in R["gapUpVol"]]
+        R["gapLevel"] = [next((l[k] for k in range(i, max(-1, i - 20), -1) if gap[k]), NAN) for i in range(n)]
     elif which == "inside_outside_bars":
         R["insideBar"] = [flag(i >= 1 and h[i] <= h1[i] and l[i] >= l1[i], i >= 1) for i in range(n)]
         R["outsideBar"] = [flag(i >= 1 and h[i] > h1[i] and l[i] < l1[i], i >= 1) for i in range(n)]
@@ -208,7 +233,78 @@ def references(which: str, bars: list[dict], spy: list[dict]) -> dict:
         R["adr"] = [a[i] * 100 if ok(a[i]) else NAN for i in range(n)]
         R["todayPct"] = [r[i] / a[i] * 100 if ok(a[i]) and a[i] else NAN for i in range(n)]
     elif which == "ema_10_21_trend":
-        R["ema21"], R["ema10"] = ema(c, 21), ema(c, 10)
+        e21, e10 = ema(c, 21), ema(c, 10)
+        R["ema21"], R["ema10"] = e21, e10
+        known = lambda i: i >= 1 and all(ok(x) for x in (e21[i], e10[i], e21[i - 1], e10[i - 1]))  # noqa: E731
+        R["bull"] = [flag(known(i) and e10[i] > e21[i] and e10[i] > e10[i - 1] and e21[i] > e21[i - 1], known(i)) for i in range(n)]
+        R["bear"] = [flag(known(i) and e10[i] < e21[i] and e10[i] < e10[i - 1] and e21[i] < e21[i - 1], known(i)) for i in range(n)]
+    elif which == "trailing_stop_21_ema":
+        # starter L07: from the bar price crosses above its 21 EMA, 2 ATRs (14, Wilder's) below the highest close
+        # since, never lower than it was; nothing while price is at or below the EMA, or 250 bars into one run.
+        e, a = ema(c, 21), wilder_atr(h, l, c, 14)
+        R["ema21"] = e
+        stop = []
+        for i in range(n):
+            above = lambda j: ok(e[j]) and c[j] > e[j]  # noqa: E731
+            if not above(i):
+                stop.append(NAN)
+                continue
+            k = i
+            while k - 1 >= 0 and above(k - 1):
+                k -= 1
+            if k == 0 or not ok(e[k - 1]) or i - k >= 250 or not all(ok(a[j]) for j in range(k, i + 1)):
+                stop.append(NAN)                      # no cross seen, or a run longer than the window
+                continue
+            best = hc = -math.inf
+            for j in range(k, i + 1):
+                hc = max(hc, c[j])
+                best = max(best, hc - 2 * a[j])
+            stop.append(best)
+        R["stop"] = stop
+    elif which == "highest_volume_day_52_weeks":
+        # starter L09: a 52-week volume high (volume at or above the highest of the last 252 bars); the close of the
+        # latest one, while it is within 252 bars and no later close has fallen below it.
+        hv = [i >= 251 and v[i] >= max(v[i - 251:i + 1]) for i in range(n)]
+        R["hvDay"] = [flag(hv[i], i >= 251) for i in range(n)]
+        R["vol"] = list(v)
+        level = []
+        for i in range(n):
+            k = next((j for j in range(i, max(-1, i - 252), -1) if hv[j]), None)
+            level.append(NAN if k is None or any(c[m] < c[k] for m in range(k + 1, i + 1)) else c[k])
+        R["level"] = level
+    elif which == "avwap_highest_volume_60":
+        # starter L11: the VWAP (typical price) from the highest-volume bar of the last 60, the newest of a tie
+        tpv = [(h[i] + l[i] + c[i]) / 3 * v[i] for i in range(n)]
+        out = []
+        for i in range(n):
+            if i < 59:
+                out.append(NAN)
+                continue
+            top = max(v[i - 59:i + 1])
+            k = max(j for j in range(i - 59, i + 1) if v[j] == top)
+            # the running total before the anchor is read; the first bar of the history has none before it
+            out.append(sum(tpv[k:i + 1]) / sum(v[k:i + 1]) if k > 0 else NAN)
+        R["avwap"] = out
+    elif which == "swing_anchored_vwaps":
+        # starter L12: a swing high is a high at least as high as each of the 10 bars before it and higher than each of
+        # the 10 after it (a swing low the mirror); it is known 10 bars later, and from that bar the line is the VWAP
+        # (typical price) from the swing bar itself, until the next one is known (at most 400 bars on).
+        tpv = [(h[i] + l[i] + c[i]) / 3 * v[i] for i in range(n)]
+
+        def swing_vwap(is_pivot):
+            conf = [i >= 20 and is_pivot(i - 10) for i in range(n)]
+            out = []
+            for i in range(n):
+                q = next((j for j in range(i, max(-1, i - 400), -1) if conf[j]), None)
+                if q is None:
+                    out.append(NAN)
+                    continue
+                p = q - 10
+                out.append(sum(tpv[p:i + 1]) / sum(v[p:i + 1]))
+            return out
+
+        R["vwapHigh"] = swing_vwap(lambda p: all(h[p] >= h[j] for j in range(p - 10, p)) and all(h[p] > h[j] for j in range(p + 1, p + 11)))
+        R["vwapLow"] = swing_vwap(lambda p: all(l[p] <= l[j] for j in range(p - 10, p)) and all(l[p] < l[j] for j in range(p + 1, p + 11)))
     elif which == "flat_base":
         out = []
         for i in range(n):
