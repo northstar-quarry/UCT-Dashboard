@@ -553,4 +553,19 @@ describe('the chart\'s About page names the repainting COLUMN — including one 
     ).toEqual([])
     expect(view.baseElement.querySelectorAll('[data-repaint]').length).toBe(0)
   }, 30000)
+
+  it('⭐⭐ G10 — the About page carries the three proofs: RSI reads "Not checked"', async () => {
+    const rsi = await aboutTextFor('rsi')
+    const p1 = rsi.view.baseElement.querySelector('[data-proof]')
+    expect(p1, 'the legend\'s About page no longer renders the G10 proofs').toBeTruthy()
+    expect(p1.getAttribute('data-repaint-label')).toBe('not-checked')
+    expect(p1.getAttribute('data-verdict')).toBe('computed-from-uct')
+  }, 30000)
+
+  it('⭐⭐ G10 — and the ichimoku About page labels it preview-repaints and not point-in-time', async () => {
+    const ich = await aboutTextFor('ichimoku')
+    const p2 = ich.view.baseElement.querySelector('[data-proof]')
+    expect(p2.getAttribute('data-repaint-label')).toBe('preview-repaints')
+    expect(p2.getAttribute('data-point-in-time')).toBe('no')
+  }, 30000)
 })

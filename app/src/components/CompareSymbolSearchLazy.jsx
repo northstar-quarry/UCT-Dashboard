@@ -52,6 +52,13 @@ function LoadedDoor({ intentRef, focusRef, ...props }) {
     const hadFocus = focusRef.current
     intentRef.current = false
     focusRef.current = false
+    // (review of #3180) a remembered press or focus is acted on only while nothing else took the focus since: the
+    // placeholder is gone, so the focus is on <body>, or on the focus trap's own container when the door sits in a
+    // modal (the ticker popup's dialog takes the focus back as the placeholder leaves). Anything else: the member moved on.
+    const a = typeof document !== 'undefined' ? document.activeElement : null
+    const trap = a && a !== document.body && boxRef.current && a.contains(boxRef.current)
+      && (a.getAttribute('role') === 'dialog' || a.getAttribute('aria-modal') === 'true')
+    if (a && a !== document.body && !trap) return
     if (pressed) {
       try { doorRef.current?.openWith?.('') } catch { /* the door's own */ }
     } else if (hadFocus) {

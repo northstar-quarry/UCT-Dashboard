@@ -27,7 +27,10 @@ const ruleFor = (css, selector) => rules(css).filter(([sels]) => sels.includes(s
 const LIGHT = ":global([data-theme='light'])"
 const SCOPE = `${LIGHT} [data-charts-theme='default'] .widget`
 const DARK_BLOCK = ruleFor(WS, `${SCOPE}`)[0]
-const DRAG_BAR = `${SCOPE}:has(.chartWidget) > .widgetHeader`
+// (2026-11-29, #3260) the chart widget's drag bar is named by the class WidgetHost sets while its active tab is a mounted
+// chart (`.widgetHasChart`, pinned in WidgetHost.noHas.test.jsx), no longer by `:has(.chartWidget)`: a `:has()` over the
+// whole widget was re-searched on every restyle (styles/hasOverBoardSubtree.test.js). Same rule, same declarations.
+const DRAG_BAR = `${SCOPE}.widgetHasChart > .widgetHeader`
 const ROWS = [
   `${SCOPE} .chartWidget > .chartTabStrip`,
   `${SCOPE} .chartWidget > .chartHeaderTop`,

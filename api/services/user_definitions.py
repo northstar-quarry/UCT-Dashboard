@@ -375,6 +375,32 @@ CREATE TABLE IF NOT EXISTS definition_server_translations (
   created_at     REAL    NOT NULL,
   UNIQUE(user_id, def_id, version, engine)
 );
+-- H8 (2026-11-29): THE NIGHTLY RE-CHECK (`definition_recheck.py`, which owns every write). One fingerprint per
+-- member definition (the newest version's: per-output hashes and last values over a pinned window of closed bars),
+-- or why the server could not compute it; and the change rows a re-check found (bars, old vs new, reason). A
+-- MEASUREMENT beside the member's versions, never a version. Erased with the member (MEMBER_TABLES).
+CREATE TABLE IF NOT EXISTS definition_recheck_prints (
+  user_id    TEXT    NOT NULL,
+  def_id     TEXT    NOT NULL,
+  version    INTEGER NOT NULL,
+  status     TEXT    NOT NULL,
+  reason     TEXT,
+  print_json TEXT,
+  checked_at REAL    NOT NULL,
+  PRIMARY KEY (user_id, def_id)
+);
+CREATE TABLE IF NOT EXISTS definition_recheck_changes (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id     TEXT    NOT NULL,
+  def_id      TEXT    NOT NULL,
+  version     INTEGER NOT NULL,
+  reason      TEXT    NOT NULL,
+  detail_json TEXT    NOT NULL,
+  found_at    REAL    NOT NULL,
+  seen_at     REAL
+);
+CREATE INDEX IF NOT EXISTS idx_definition_recheck_changes_owner
+  ON definition_recheck_changes(user_id, def_id, id DESC);
 """
 
 
@@ -4358,7 +4384,16 @@ def live_definitions() -> list[dict]:
         return [_with_engine_status(c, _row_to_dict(r)) for r in _live_newest_rows(c)]
 
 
-def _live_newest_rows(c: sqlite3.Connection) -> list:
+def live_definition_keys() -> list[tuple]:
+    """``(user_id, def_id)`` of every live definition's newest version, across every member, oldest first: the
+    `live_definitions` population WITHOUT the documents, for a job that loads one row at a time (H8's nightly
+    re-check), so its memory never scales with the population. The same spelling of "live" (`_live_newest_rows`)."""
+    with contextlib.closing(_connect()) as c:
+        _ensure(c)
+        return [(r["user_id"], r["def_id"]) for r in _live_newest_rows(c, "u.user_id, u.def_id")]
+
+
+def _live_newest_rows(c: sqlite3.Connection, columns: str = "*") -> list:
     """The stored rows behind `live_definitions`: every definition's newest version that is not a tombstone, across
     every member, oldest first (one spelling of "live" for both of its readers).
 
@@ -4366,8 +4401,10 @@ def _live_newest_rows(c: sqlite3.Connection) -> list:
     tombstone carries the whole document and the script, and this read spans every member. ⛔ The MAX still runs
     over ALL versions, so a newer tombstone keeps hiding an older live version
     (`tests/test_user_definitions_live_newest_rows.py`)."""
+    if columns not in ("*", "u.user_id, u.def_id"):
+        raise ValueError(f"unknown column list {columns!r}")
     return c.execute(
-        "SELECT * FROM user_definitions u WHERE version = ("
+        f"SELECT {columns} FROM user_definitions u WHERE version = ("
         "  SELECT MAX(version) FROM user_definitions v"
         "   WHERE v.user_id=u.user_id AND v.def_id=u.def_id)"
         " AND u.deleted_at IS NULL"

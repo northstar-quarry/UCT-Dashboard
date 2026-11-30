@@ -153,6 +153,16 @@ class Session:
 
 # ── storage: local disk + R2 ──────────────────────────────────────────────────
 
+class StoreUnavailable(RuntimeError):
+    """R2 could not be read just now (an error, not a missing object). A WRITER must not act on what it
+    would have read: an index rewritten from a failed read would lose every session it lists."""
+
+
+#: R2 PUT attempts before a session counts as not uploaded (it is then left out of the index, so the next
+#: backfill pass builds it again; owner 11-29: "store all this data safely").
+PUT_ATTEMPTS = 4
+
+
 def _r2_put(key: str, data: bytes, content_type: str) -> bool:
     try:
         from api.services import data_sync
@@ -162,6 +172,16 @@ def _r2_put(key: str, data: bytes, content_type: str) -> bool:
         return False
 
 
+def _r2_put_retrying(key: str, data: bytes, content_type: str) -> bool:
+    for attempt in range(PUT_ATTEMPTS):
+        if _r2_put(key, data, content_type):
+            return True
+        if attempt + 1 < PUT_ATTEMPTS:
+            time.sleep(min(30.0, 2.0 * (2 ** attempt)))
+    log.warning("[history] R2 put gave up after %d attempts for %s", PUT_ATTEMPTS, key)
+    return False
+
+
 def _r2_get(key: str):
     try:
         from api.services import data_sync
@@ -169,6 +189,137 @@ def _r2_get(key: str):
     except Exception:                                                  # noqa: BLE001
         log.warning("[history] R2 get failed for %s", key, exc_info=True)
         return None
+
+
+def _r2_configured() -> bool:
+    try:
+        from api.services import data_sync
+        return data_sync._client() is not None
+    except Exception:                                                  # noqa: BLE001
+        return False
+
+
+def _r2_get_checked(key: str):
+    """(bytes or None, ok). ok=False means R2 ERRED (not 'the object is missing'): a writer stops there.
+    R2 not configured (local dev) is ok=True with nothing in it."""
+    try:
+        from api.services import data_sync
+        cl = data_sync._client()
+    except Exception:                                                  # noqa: BLE001
+        return None, False
+    if cl is None:
+        return None, True
+    for attempt in range(3):
+        try:
+            resp = cl.get_object(Bucket=data_sync._bucket(), Key=key)
+            return resp["Body"].read(), True
+        except Exception as e:                                         # noqa: BLE001
+            code = str(getattr(e, "response", {}).get("Error", {}).get("Code", "")) if hasattr(e, "response") else ""
+            if code in ("NoSuchKey", "404", "NotFound"):
+                return None, True
+            if attempt < 2:
+                time.sleep(2.0 * (attempt + 1))
+    log.warning("[history] R2 read of %s failed (not a miss)", key)
+    return None, False
+
+
+def _r2_list(prefix: str) -> list:
+    """[(key, size)] under a prefix. Raises StoreUnavailable on an R2 error; [] when R2 is not configured."""
+    try:
+        from api.services import data_sync
+        cl = data_sync._client()
+        if cl is None:
+            return []
+        out, token = [], None
+        while True:
+            kw = {"Bucket": data_sync._bucket(), "Prefix": prefix}
+            if token:
+                kw["ContinuationToken"] = token
+            resp = cl.list_objects_v2(**kw)
+            out += [(o["Key"], int(o.get("Size") or 0)) for o in resp.get("Contents") or []]
+            if not resp.get("IsTruncated"):
+                return out
+            token = resp.get("NextContinuationToken")
+    except StoreUnavailable:
+        raise
+    except Exception as e:                                             # noqa: BLE001
+        raise StoreUnavailable(f"R2 list of {prefix} failed: {type(e).__name__}") from e
+
+
+def _r2_get_head(key: str):
+    """A session file's JSON header (session, source, tickers, cols…) read with ranged GETs, or None."""
+    try:
+        from api.services import data_sync
+        cl = data_sync._client()
+        if cl is None:
+            return None
+        b = data_sync._bucket()
+        first = cl.get_object(Bucket=b, Key=key, Range="bytes=0-131071")["Body"].read()
+        if first[:5] != FORMAT:
+            return None
+        (hlen,) = struct.unpack(">I", first[5:9])
+        if 9 + hlen > len(first):
+            first = cl.get_object(Bucket=b, Key=key, Range=f"bytes=0-{9 + hlen - 1}")["Body"].read()
+        return json.loads(first[9:9 + hlen].decode())
+    except Exception as e:                                             # noqa: BLE001
+        code = str((getattr(e, "response", None) or {}).get("Error", {}).get("Code", ""))
+        if code not in ("NoSuchKey", "404", "NotFound"):               # a missing file is the usual answer
+            log.warning("[history] header read failed for %s", key, exc_info=True)
+        return None
+
+
+# ── the local disk cache: bounded ─────────────────────────────────────────────
+#: A reader (web) keeps the sessions members open on its disk; without a cap 20 years of history would
+#: settle there. Oldest-used files go first. SCREENER_HISTORY_LOCAL_MAX_MB, default 2048.
+_SAVES_SINCE_PRUNE = [0]
+PRUNE_EVERY = 25
+
+
+def local_cap_bytes() -> int:
+    try:
+        return max(64, int(os.environ.get("SCREENER_HISTORY_LOCAL_MAX_MB", "2048"))) * 1024 * 1024
+    except ValueError:
+        return 2048 * 1024 * 1024
+
+
+def prune_cache(max_bytes: int | None = None) -> dict:
+    """Delete the least recently used local session copies until the cache fits. R2 keeps every session."""
+    if max_bytes is None and not _r2_configured():
+        # no R2 (a local / PC run): the local file is the ONLY copy, so it is never pruned
+        return {"skipped": "no R2"}
+    cap = local_cap_bytes() if max_bytes is None else int(max_bytes)
+    d = cache_dir()
+    files = []
+    for name in os.listdir(d):
+        if name.endswith(".bin") and name[:-4].isdigit():
+            p = os.path.join(d, name)
+            try:
+                st = os.stat(p)
+            except FileNotFoundError:
+                continue
+            files.append((max(st.st_atime, st.st_mtime), st.st_size, p))
+    total = sum(f[1] for f in files)
+    removed = 0
+    for _, size, p in sorted(files):
+        if total <= cap:
+            break
+        try:
+            os.remove(p)
+            total -= size
+            removed += 1
+        except FileNotFoundError:
+            pass
+    return {"files": len(files) - removed, "bytes": total, "removed": removed}
+
+
+def _note_local_save() -> None:
+    _SAVES_SINCE_PRUNE[0] += 1
+    if _SAVES_SINCE_PRUNE[0] >= PRUNE_EVERY:
+        _SAVES_SINCE_PRUNE[0] = 0
+        try:
+            prune_cache()
+        except Exception:                                              # noqa: BLE001
+            log.warning("[history] cache prune failed", exc_info=True)
 
 
 _LOADED: dict = {}          # session → Session (a small LRU: the sessions a scan and its forward returns read)
@@ -205,6 +356,7 @@ def load(session: int):
             with open(tmp, "wb") as f:
                 f.write(data)
             os.replace(tmp, path)
+            _note_local_save()
     if not data:
         return None
     try:
@@ -229,49 +381,103 @@ def forget(session: int) -> None:
         pass
 
 
-def publish(session: int, rows: dict, source: str, *, upload: bool = True) -> dict:
-    """Write one session (locally, and to R2 unless `upload=False`). Returns {cols, n, bytes, uploaded}."""
+def publish(session: int, rows: dict, source: str, *, upload: bool = True, keep_local: bool = True) -> dict:
+    """Write one session (locally, and to R2 unless `upload=False`). Returns {cols, n, bytes, uploaded}.
+
+    `uploaded` is the truth a caller indexes on: with `upload=True` a session whose upload failed (after
+    PUT_ATTEMPTS) must NOT be indexed (the next pass rebuilds it). `keep_local=False` (the worker's backfill)
+    drops the local copy once R2 holds it, so 20 years of history never settle on the worker's disk."""
     data = encode_session(session, rows, source)
     path = os.path.join(cache_dir(), f"{int(session)}.bin")
-    tmp = _tmp(path)
-    with open(tmp, "wb") as f:
-        f.write(data)
-    os.replace(tmp, path)
     with _LOAD_LOCK:
         _LOADED.pop(int(session), None)
-    ok = _r2_put(session_key(session), data, "application/octet-stream") if upload else False
+    ok = _r2_put_retrying(session_key(session), data, "application/octet-stream") if upload else False
+    if keep_local or not ok:
+        tmp = _tmp(path)
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+        _note_local_save()
+    else:
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
     return {"cols": len(Session(data).columns), "n": len(rows), "bytes": len(data), "uploaded": ok}
 
 
 # ── the indexes (which sessions are archived) ────────────────────────────────
 
-def read_index(source: str, *, local_only: bool = False) -> dict:
-    """{YYYYMMDD(str): {cols, n, at}} for one writer."""
-    path = os.path.join(cache_dir(), f"index-{source}.json")
-    raw = None
-    if not local_only:
-        raw = _r2_get(INDEX_KEYS[source])
+def _parse_index(raw) -> dict | None:
     if raw is None:
-        try:
-            with open(path, "rb") as f:
-                raw = f.read()
-        except FileNotFoundError:
-            return {}
+        return None
     try:
         return json.loads(raw.decode()).get("sessions") or {}
     except Exception:                                                  # noqa: BLE001
+        return None
+
+
+def _local_index(source: str) -> dict:
+    try:
+        with open(os.path.join(cache_dir(), f"index-{source}.json"), "rb") as f:
+            return _parse_index(f.read()) or {}
+    except FileNotFoundError:
         return {}
 
 
-def write_index(source: str, sessions: dict, *, upload: bool = True) -> None:
-    data = json.dumps({"source": source, "updated": time.time(), "sessions": sessions}, sort_keys=True).encode()
+def read_index(source: str, *, local_only: bool = False, strict: bool = False) -> dict:
+    """{YYYYMMDD(str): {cols, n, at}} for one writer.
+
+    READERS (the web's available_sessions) take the R2 copy, else the local one. WRITERS pass `strict=True`:
+    an R2 error raises StoreUnavailable instead of quietly answering the local (maybe stale or empty) copy,
+    and the answer is the R2 copy MERGED with the local one, so neither can shrink the other."""
+    if local_only:
+        return _local_index(source)
+    if strict:
+        raw, ok = _r2_get_checked(INDEX_KEYS[source])
+        if not ok:
+            raise StoreUnavailable(f"R2 index {source} unreadable")
+        remote = _parse_index(raw)
+        if raw is not None and remote is None:
+            raise StoreUnavailable(f"R2 index {source} is not valid JSON")
+        return {**_local_index(source), **(remote or {})}
+    remote = _parse_index(_r2_get(INDEX_KEYS[source]))
+    return remote if remote is not None else _local_index(source)
+
+
+def stored_sessions() -> set:
+    """Every session FILE R2 holds (its listing: the truth of what is stored). Raises StoreUnavailable."""
+    out = set()
+    for key, size in _r2_list(f"{PREFIX}/sessions/"):
+        name = key.rsplit("/", 1)[-1]
+        if name.endswith(".bin") and name[:-4].isdigit() and size > 9:
+            out.add(int(name[:-4]))
+    return out
+
+
+def write_index(source: str, sessions: dict, *, upload: bool = True, remove=()) -> dict:
+    """Write one writer's index, MERGED over what R2 already holds (never fewer sessions than R2 lists).
+    Raises StoreUnavailable when R2 cannot be read first: the local copy is still written, so nothing is
+    lost, and the caller's next write uploads the union."""
+    unreadable = None
+    try:
+        current = read_index(source, strict=True) if upload else _local_index(source)
+    except StoreUnavailable as e:                          # never overwrite what we could not read
+        current, unreadable = _local_index(source), e
+    merged = {**current, **sessions}
+    for k in remove:                                       # repair only: entries whose file R2 does not hold
+        merged.pop(str(k), None)
+    data = json.dumps({"source": source, "updated": time.time(), "sessions": merged}, sort_keys=True).encode()
     path = os.path.join(cache_dir(), f"index-{source}.json")
     tmp = _tmp(path)
     with open(tmp, "wb") as f:
         f.write(data)
     os.replace(tmp, path)
-    if upload:
-        _r2_put(INDEX_KEYS[source], data, "application/json")
+    if unreadable is not None:
+        raise unreadable
+    if upload and not _r2_put_retrying(INDEX_KEYS[source], data, "application/json"):
+        raise StoreUnavailable(f"R2 index {source} upload failed")
+    return merged
 
 
 _AVAIL = {"at": 0.0, "sessions": []}
@@ -328,12 +534,72 @@ def archive_tonight(*, upload: bool = True) -> dict:
     session = int(max(counts.items(), key=lambda kv: kv[1])[0])
     keep = {t: r for t, r in rows.items() if str(r.get("bars_asof") or "").replace("-", "")[:8] == str(session)}
     out = publish(session, keep, "nightly", upload=upload)
-    idx = read_index("nightly")
-    idx[str(session)] = {"cols": out["cols"], "n": out["n"], "at": time.time()}
-    write_index("nightly", idx, upload=upload)
+    if upload and not out["uploaded"]:
+        # not indexed: the worker's history supervisor builds this session from history instead (it fills
+        # every session missing from both indexes, a couple of sessions behind the newest)
+        log.warning("[history] session %s NOT uploaded; left for the worker's gap fill", session)
+        return {"archived": 0, "session": session, **out}
+    try:
+        write_index("nightly", {str(session): {"cols": out["cols"], "n": out["n"], "at": time.time()}}, upload=upload)
+    except StoreUnavailable as e:
+        # the file is in R2; the worker's daily repair (repair_index) lists R2 and indexes it
+        log.warning("[history] session %s uploaded but its index write failed (%s); repair will index it", session, e)
+        return {"archived": out["n"], "session": session, "indexed": False, **out}
     log.info("[history] archived session %s from tonight's build: %d tickers, %d columns, %d bytes",
              session, out["n"], out["cols"], out["bytes"])
     return {"archived": out["n"], "session": session, **out}
+
+
+# ── repair + coverage (the worker's history supervisor runs these daily) ─────
+
+def repair_index() -> dict:
+    """Index every session FILE in R2 that neither index lists (a lost or failed index write). R2's listing
+    is the truth of what is stored; the entry goes to the BACKFILL index (the worker is its only writer),
+    whatever the file's source. Raises StoreUnavailable when R2 cannot be listed or read."""
+    listed = {s: session_key(s) for s in stored_sessions()}
+    # R2's OWN index copies (never merged with this pod's local copy: a deferred index write lives only
+    # locally, and the web reads only R2, so such a session must count as unindexed here)
+    remote = {}
+    for src in INDEX_KEYS:
+        raw, ok = _r2_get_checked(INDEX_KEYS[src])
+        if not ok:
+            raise StoreUnavailable(f"R2 index {src} unreadable")
+        parsed = _parse_index(raw)
+        if raw is not None and parsed is None:
+            raise StoreUnavailable(f"R2 index {src} is not valid JSON")
+        remote[src] = {int(k) for k in (parsed or {})}
+    known = remote["backfill"] | remote["nightly"]
+    missing = sorted(set(listed) - known)
+    add = {}
+    for s in missing:
+        head = _r2_get_head(listed[s])
+        if not head or int(head.get("session") or 0) != s:
+            log.warning("[history] repair: %s is not a readable session file; left alone", listed[s])
+            continue
+        add[str(s)] = {"cols": len(head.get("cols") or {}), "n": len(head.get("tickers") or []),
+                       "at": float(head.get("built_at") or time.time()), "repaired": True}
+    # backfill-index entries with no file in R2 (indexed by older code after a failed upload, or merged
+    # from a --no-upload run): dropped, so the backfill builds them again. A NIGHTLY entry with no file is
+    # not ours to edit (the web writes that index); the backfill treats it as not stored (asof_backfill).
+    orphans = sorted(remote["backfill"] - set(listed))
+    if add or orphans:
+        write_index("backfill", add, upload=True, remove=orphans)
+        log.info("[history] repair: indexed %d unlisted session files, dropped %d entries with no file",
+                 len(add), len(orphans))
+    return {"files": len(listed), "indexed_before": len(known), "repaired": len(add),
+            "unreadable": len(missing) - len(add), "dropped": len(orphans),
+            "nightly_without_file": len(remote["nightly"] - set(listed))}
+
+
+def coverage(calendar: list) -> dict:
+    """What is archived against the trading calendar (ascending YYYYMMDD ints): count, range and gaps."""
+    have = set()
+    for src in INDEX_KEYS:
+        have.update(int(k) for k in read_index(src, strict=True))
+    cal = [int(s) for s in calendar]
+    gaps = [s for s in cal if s not in have]
+    return {"sessions": len(have & set(cal)), "calendar": len(cal), "earliest": min(have) if have else None,
+            "latest": max(have) if have else None, "missing": len(gaps), "missing_newest": gaps[-10:]}
 
 
 def main(argv=None) -> int:

@@ -3000,6 +3000,15 @@ def _fetch_intraday_massive(ticker: str, tf: str, max_bars: int) -> list[dict]:
         return []
 
 
+def _grid_from(frm: str, multiplier: int) -> str:
+    """A ms-timestamp `from` floored to the start of its `multiplier`-minute bucket (see `_fetch_intraday_range`)."""
+    if not frm.isdigit():
+        return frm
+    step = max(1, int(multiplier)) * 60_000
+    v = int(frm)
+    return str(v - v % step)
+
+
 def _fetch_intraday_range(ticker: str, tf: str, from_ymd: str, to_ymd: str,
                           raise_errors: bool = False) -> list[dict]:
     """Deep intraday OHLCV for an EXPLICIT date range [from_ymd, to_ymd] (YYYY-MM-DD),
@@ -3013,6 +3022,9 @@ def _fetch_intraday_range(ticker: str, tf: str, from_ymd: str, to_ymd: str,
     FETCH TIME — a future split on the ticker would make cached pre-split intraday stale until
     re-fetched (same class the daily reconciliation worker handles for D/W/M)."""
     _roles.leader_only("provider fetch")   # a follower hands this request to the leader
+    # ⚠ (review of #3277, LOW, left on purpose) a ms `from` inside a 30m/60m bucket reads the 15m base from that
+    # point, so the FIRST derived bucket can be partial (missing its earlier 15m); callers read from a session start
+    # or a seal they then re-derive past, never one they serve as complete.
     if tf == "60":
         src = _fetch_intraday_range(ticker, "15", from_ymd, to_ymd, raise_errors)   # 15m base, session-anchored
         return _resample_derived("60", src) if src else []
@@ -3020,6 +3032,10 @@ def _fetch_intraday_range(ticker: str, tf: str, from_ymd: str, to_ymd: str,
         src = _fetch_intraday_range(ticker, "15", from_ymd, to_ymd, raise_errors)   # 15m base (native 30m is sparse)
         return _resample_derived("30", src) if src else []
     multiplier = int(tf)
+    # ⛔ AN N-MINUTE RANGE IS ANCHORED AT ITS `from` (2026-11-29, the reseal canary): a ms `from` that is not on the
+    # tf's grid (a seal at 15:39:39) comes back as 15:39, 15:44, ... buckets, none on the store's grid. Floor it to the
+    # bucket that holds it; a date `from` (YYYY-MM-DD) starts at midnight, on every grid.
+    from_ymd = _grid_from(str(from_ymd), multiplier)
     try:
         client = _get_client()
         url = (

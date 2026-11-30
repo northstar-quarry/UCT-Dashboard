@@ -150,9 +150,53 @@ function _legacySlot(snapshot, tf) {
   if (hit && hit.src === bars && hit.baseRev === snapshot?.baseRev) return hit
   let out = bars
   for (let i = 0; i < bars.length; i++) {
-    if (toLegacyBar(bars[i], tf) !== bars[i]) { out = bars.map(b => toLegacyBar(b, tf)); break }
+    if (toLegacyBar(bars[i], tf) !== bars[i]) { out = _legacyCopy(bars, tf, hit && hit.out !== hit.src ? hit.out : null); break }
   }
   return _legacyMemo.set(k, { baseRev: snapshot?.baseRev, src: bars, out, bars: null }, out === bars ? 0 : out.length)
+}
+
+// ⭐⭐ (2026-11-29, the chart's boot garbage, lane B) THE KEY'S LAST COPY IS REUSED ROW BY ROW. Every new rows array of a
+// key (the device copy, the network answer, its tail, the deeper history: each a new revision) was copied whole, one new
+// `{t,o,h,l,c,v}` per row, though nearly every row was the one the key's previous copy already held. A row of `prior`
+// (the slot's previous copy) is now handed out again when it is EXACTLY the copy `toLegacyBar` would make (the same six
+// values by Object.is, and nothing else on it); any other row is copied as before. The output equals a full copy, row
+// by row: a wrong or stale prior only costs reuse. A copied row is never written (each is frozen by its reader or read
+// only), so two revisions may share one. Rail: adapter.legacyReuse.test.js.
+// ⛔ (review of #3208) Reused rows are shared by two revisions' arrays: every copied row is frozen (as the store's own rows
+// already are, freezeBar), so a write to one throws where it is made instead of changing the other revision. On in every
+// build: 0.17 ms per 8,000 rows (chartDerived's measurement, the same freeze), under the review's 1 ms bar.
+const _freezeRows = true
+const _legacyStats = { built: 0, reused: 0 }
+/** Legacy rows copied and reused (a live object; tests and the open-alloc rig read it). */
+export function legacyRowStats() { return _legacyStats }
+const _sameV = Object.is
+function _isLegacyCopyOf(o, t, b) {
+  if (!o || !_sameV(o.t, t) || !_sameV(o.o, b.o) || !_sameV(o.h, b.h) || !_sameV(o.l, b.l) || !_sameV(o.c, b.c) || !_sameV(o.v, b.v)) return false
+  if (!('t' in o) || !('o' in o) || !('h' in o) || !('l' in o) || !('c' in o) || !('v' in o)) return false
+  let n = 0
+  for (const _k in o) n++   // eslint-disable-line no-unused-vars
+  return n === 6
+}
+function _legacyCopy(bars, tf, prior) {
+  const out = []
+  const m = prior ? prior.length : 0
+  let j = 0, built = 0, reused = 0
+  for (let i = 0; i < bars.length; i++) {
+    const b = bars[i]
+    const t = legacyT(b.t, tf)
+    // toLegacyBar's own test: this row is handed out as itself
+    if (t === b.t && !('rev' in b) && !('src' in b) && !('fin' in b)) { out.push(b); continue }
+    if (j < m) {
+      while (j < m && prior[j].t < t) j++
+      if (j < m && _isLegacyCopyOf(prior[j], t, b)) { out.push(prior[j]); reused++; continue }
+    }
+    const row = { t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }
+    out.push(_freezeRows ? Object.freeze(row) : row)
+    built++
+  }
+  _legacyStats.built += built
+  _legacyStats.reused += reused
+  return out
 }
 function legacySealed(snapshot, tf) { return _legacySlot(snapshot, tf).out }
 

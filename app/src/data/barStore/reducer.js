@@ -77,7 +77,7 @@ export function initialState(key, ctx = {}) {
   const s = {
     key, sym: p.sym, tf: p.tf,
     bars: EMPTY_BARS, developing: null,
-    completeThrough: null, verifiedThrough: null, seriesRev: null, historyRev: null,
+    completeThrough: null, verifiedThrough: null, seriesRev: null, historyRev: null, historyEpoch: null,
     cacheKey: null, adjBasis: null, grid: null, tailStatus: null, restFrom: null, sealedSpans: EMPTY_SPANS, deltaFrom: null,
     status: 'empty', baseRev: 0, devRev: 0, depth: 0,
     source: null, restSeen: false, needsFull: true, error: null, invalidatedFor: null,
@@ -441,7 +441,7 @@ function isForeign(state, obj) {
 
 // ── snapshot finalize (identity-stable, frozen, status) ──────────────────────
 
-const BASE_FIELDS = ['completeThrough', 'verifiedThrough', 'seriesRev', 'historyRev', 'cacheKey', 'adjBasis', 'grid', 'restFrom', 'sealedSpans']
+const BASE_FIELDS = ['completeThrough', 'verifiedThrough', 'seriesRev', 'historyRev', 'historyEpoch', 'cacheKey', 'adjBasis', 'grid', 'restFrom', 'sealedSpans']
 const META_FIELDS = ['tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed']
 
 function _sameFields(a, b) {
@@ -705,8 +705,12 @@ export function answerReplacesHistory(state, p, action = null) {
   const oldest = answerOldestT(state, p)
   if (!finite(oldest) || !(state.bars[0].t < oldest)) return null
   const { ckChanged, ckWhy, histRose } = _identityChange(state, p)
-  if (ckChanged || histRose) return ckChanged ? ckWhy : 'history_rev'
-  // the same identity, but applyRest's basis judgement (_judgeLocal) would drop the local rows older than the answer:
+  // a risen history_rev that left the held rows alone (keepsHeldBelow): applyRest keeps them, so the rise itself makes
+  // nothing vanish. ⛔ It still FALLS THROUGH to the basis check below (review of #3272, R1): unproven unstamped local
+  // rows below the answer are dropped by applyRest's basis judgement on a kept entry too, and must get the same hold.
+  const kept = !ckChanged && histRose && finite(keepsHeldBelow(state, p))
+  if (!kept && (ckChanged || histRose)) return ckChanged ? ckWhy : 'history_rev'
+  // the same identity (or a kept rise), but applyRest's basis judgement (_judgeLocal) would drop the local rows older than the answer:
   // 'changed' (a rescale), or 'unknown' without proof
   if (!state.bars.some((b) => b.src === 'local' && b.t < oldest)) return null
   const inAdj = _stampOf(p)
@@ -715,6 +719,38 @@ export function answerReplacesHistory(state, p, action = null) {
   const { verdict, proven, unproven } = _judgeLocal(state.bars.filter((b) => b.src === 'local'), rows, inAdj)
   if (verdict === 'changed') return 'basis'
   return inAdj != null && verdict === 'unknown' && !proven && unproven.some((b) => b.t < oldest) ? 'basis' : null
+}
+
+/** The server's MUTABLE window (api/services/bars_fetch.py `_DELTA_HEAL_WINDOW_SECONDS`, 8 h; network.js
+ *  `MUTABLE_WINDOW_S`, equal by a rail): rows a copy holds inside it are never trusted, its `since` poll re-reads them. */
+export const KEEP_WINDOW_S = 8 * 3600
+
+/**
+ * ⭐ (2026-11-29, bar contract `history_changed_from`, #3232) A RISEN history_rev that left the held rows alone. The time
+ * below which a FULL answer `p` with a risen history_rev leaves this entry's held rows as they are, or NaN (replace the
+ * entry, as before). THE RULE (docs/architecture/bar-contract.md, "history_changed_from"): the copy, held at history_rev
+ * H with epoch E, keeps its rows keyed strictly before min(history_changed_from, its delta boundary = its newest row -
+ * KEEP_WINDOW_S) iff E === history_epoch and history_changed_since <= H < history_rev. Here that means: the rows older
+ * than the answer's oldest bar are kept, and only when that whole kept span lies below the bound (else a hole would open
+ * between the kept rows and the answer: replace). D/W/M never (their pair is always null). Any of the fields missing or
+ * null, a held epoch unknown: NaN. Pure.
+ */
+export function keepsHeldBelow(state, p) {
+  if (!state || !p || !Array.isArray(state.bars) || !state.bars.length) return NaN
+  if (/^[DWM]$/i.test(String(state.tf))) return NaN
+  const hcf = numOrNull(p.history_changed_from)
+  const since = numOrNull(p.history_changed_since)
+  const ep = numOrNull(p.history_epoch)
+  const inHist = numOrNull(p.history_rev)
+  const H = numOrNull(state.historyRev)
+  const E = numOrNull(state.historyEpoch)
+  if (hcf == null || since == null || ep == null || inHist == null || H == null || E == null) return NaN
+  if (ep !== E || !(since <= H && H < inHist)) return NaN
+  const oldest = answerOldestT(state, p)
+  if (!finite(oldest)) return NaN
+  const edge = state.bars[state.bars.length - 1].t - KEEP_WINDOW_S
+  if (!(Math.min(hcf, edge) >= oldest)) return NaN
+  return oldest
 }
 
 /** The oldest bar time of answer `p` on `state`'s timeframe (NaN when it carries none). */
@@ -764,9 +800,21 @@ function applyRest(state, action, ctx, kind) {
   }
   if (kind === 'delta' && state.pendingHistoryRev != null) return state   // only a full read now
   if (ckChanged || histRose) {
-    // The full answer of the new history replaces the entry ATOMICALLY (one snapshot).
-    state = Object.freeze({ ...initialState(state.key, ctx), baseRev: state.baseRev + 1, devRev: state.devRev + 1,
-      gen: state.gen, depthFloor: state.depthFloor, invalidatedFor: ckChanged ? ckWhy : 'history_rev' })
+    // The full answer of the new history replaces the entry ATOMICALLY (one snapshot)...
+    const keepBelow = !ckChanged && kind === 'full' ? keepsHeldBelow(state, p) : NaN
+    const fresh = { ...initialState(state.key, ctx), baseRev: state.baseRev + 1, devRev: state.devRev + 1,
+      gen: state.gen, depthFloor: state.depthFloor, invalidatedFor: ckChanged ? ckWhy : 'history_rev' }
+    if (finite(keepBelow)) {
+      // ...unless the server states the held rows below the answer did not change (keepsHeldBelow, #3232): they are
+      // kept with their seals (clipped below the answer); the answer lands on top as on any full read
+      const bars = Object.freeze(state.bars.filter((b) => b.t < keepBelow))
+      const sealedSpans = Object.freeze((state.sealedSpans || []).filter((sp) => sp[0] < keepBelow)
+        .map((sp) => [sp[0], Math.min(sp[1], keepBelow)]))
+      state = Object.freeze({ ...fresh, bars, sealedSpans, restFrom: bars.length ? state.restFrom : null,
+        cacheKey: state.cacheKey, adjBasis: state.adjBasis, grid: state.grid, invalidatedFor: null })
+    } else {
+      state = Object.freeze(fresh)
+    }
   }
   // A grid the rows were not built on cannot merge (the server owns row identity).
   const working = answerFrame(state, p)
@@ -952,6 +1000,9 @@ function applyRest(state, action, ctx, kind) {
     verifiedThrough: _maxOrKeep(state.verifiedThrough, numOrNull(p.verified_through)),
     seriesRev: inSeries != null ? Math.max(inSeries, state.seriesRev ?? -Infinity) : state.seriesRev,
     historyRev: inHist != null ? Math.max(inHist, state.historyRev ?? -Infinity) : state.historyRev,
+    // the epoch the copy's history_rev is in (the bar contract's `history_epoch`); an answer naming none: unknown
+    historyEpoch: inHist != null && (state.historyRev == null || inHist >= state.historyRev)
+      ? numOrNull(p.history_epoch) : state.historyEpoch,
     cacheKey: inCk ?? state.cacheKey,
     // D4 (review of #1144): an answer that CARRIES rows but names no basis (an unhealed /
     // fallback store) leaves them unproven — the entry's stamp is NOT carried onto them (the

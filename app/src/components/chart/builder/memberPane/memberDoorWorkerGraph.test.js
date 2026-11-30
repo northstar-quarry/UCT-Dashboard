@@ -174,6 +174,9 @@ describe('⭐⭐ the member door worker resolves named imports to the pure modul
       // ⭐⭐ (2026-11-29) the script lane's sandbox: a worker built as one file cannot split its own import(), so the page
       // installs it (`scriptColumns.installScriptSandbox`) and a worker refuses a script document by name
       'src/components/chart/engine/jsLane/install.js': 'the JavaScript sandbox, installed for the chart on the page only',
+      // (2026-11-29, #3252) the page boot's early chart bars drop every untaken answer on a member change: answers only the
+      // page's own chart requests adopt (prefetchBars `_chartLaneFetch`); the member door's worker asks and adopts none
+      'src/lib/bootChartBars.js': "the page boot's early bars answers, dropped on a member change: page-only",
     }
     const page = graph('src/components/chart/builder/memberPane/memberPaneDefinition.js', false)
     const work = graph('src/components/chart/builder/memberPane/memberDoorWorker.js', true)

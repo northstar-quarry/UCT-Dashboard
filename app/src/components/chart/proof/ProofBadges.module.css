@@ -1,0 +1,49 @@
+/* G10 proof badges, UCT Signature: graphite, two greys, no gold (nothing here is "current or chosen"). */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(248, 247, 243, 0.06);
+  color: #a9a59b;
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.chip[data-tone='warn'] {
+  color: #e2dfd6;
+  background: rgba(240, 180, 41, 0.12);
+}
+.list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.item {
+  display: grid;
+  grid-template-columns: 14px 1fr;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #a9a59b;
+}
+.item strong {
+  color: #ededed;
+  font-weight: 600;
+}
+.item[data-tone='warn'] strong {
+  color: #f0c46a;
+}
+.sub {
+  display: block;
+  color: #93939a;
+}

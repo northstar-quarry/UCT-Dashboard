@@ -348,6 +348,10 @@ jobs:
         env:
           BENCH_EMAIL: ${{ matrix.slot == 1 && secrets.BENCH_EMAIL || secrets[format('BENCH_EMAIL_{0}', matrix.slot)] }}
           BENCH_PASSWORD: ${{ matrix.slot == 1 && secrets.BENCH_PASSWORD || secrets[format('BENCH_PASSWORD_{0}', matrix.slot)] }}
+          # (2026-11-29, ACT-reopen's wrong-member step) a SECOND bench member for the slot-1 lane: empty where it is not
+          # set (the step is then recorded NOT_RUN); scrubbed like every BENCH_* value (lane.py secrets)
+          BENCH_EMAIL_2: ${{ matrix.slot == 1 && secrets.BENCH_EMAIL_2 || '' }}
+          BENCH_PASSWORD_2: ${{ matrix.slot == 1 && secrets.BENCH_PASSWORD_2 || '' }}
           SLOT: ${{ matrix.slot }}
           EVENT: ${{ github.event_name }}
           SPEED_RIG_RUNNER: ${{ vars.RIG_RUNNER || 'ubuntu-24.04' }}

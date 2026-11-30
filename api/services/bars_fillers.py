@@ -32,7 +32,9 @@ _log = logging.getLogger(__name__)
 ENV = "BARS_DROP_NO_TRADE_FILLERS"
 #: Added to every daily series' history_rev while the rule is on (a distinct step from the identity, rebuild and
 #: corrections epochs, so no sum of theirs can equal a sum with it).
-EPOCH = 3_000_000   # 2026-11-29: raised (1_000_000 -> 2_000_000 -> 3_000_000) each time the rule widened, so browsers replace their copies again
+EPOCH = 4_000_000   # 2026-11-29: raised each time the rule widened (1M -> 2M -> 3M) and once more AFTER the history URL
+#: revision (#3261): a browser that re-read at 3M took its deep rows from the OLD year-immutable /api/bars-history copy and
+#: stored them under the new history_rev, so only a further rise makes it read the clean URL
 
 
 def enabled() -> bool:

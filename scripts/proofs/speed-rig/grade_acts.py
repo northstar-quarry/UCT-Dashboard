@@ -48,11 +48,15 @@ import sys
 BAR_MS = 40
 OPEN_COLD_MS = 1000
 OPEN_WARM_MS = 300
+# ⭐ (2026-11-29) THE BOOT-GARBAGE BUDGET: MB the page allocates during one /charts open (ACT-openalloc-*, garbage
+# included). Set at the level measured on 2026-11-29 (production dd7570ee4c: cold 1,125 MB, warm 989 MB, local) and
+# ONLY EVER LOWERED as the cuts land (target under 30 MB of garbage). Over it: ALLOC_OVER.
+OPEN_ALLOC_MB = {'cold': 1300, 'warm': 1150}
 FILL_TOL_S = 4 * 86400   # the view's first bar within 4 days of the deep earliest = the earliest bars (no gap)
 RANGE_DAYS = {'3M': 91, '6M': 182, '1Y': 365, '5Y': 1826}
 FLAGS = ['INVALID', 'PROFILED', 'NO_MOVE', 'WRONG_CHART', 'WRONG_DIRECTION', 'BLANK', 'GAP', 'PILL', 'JUMP', 'VISIBLE_CHANGE',
          'LEGEND_WRONG', 'NO_PAINT', 'IND_MISSING', 'IND_PARTIAL', 'WRONG_SESSION', 'RANGE_WRONG', 'SUGGEST_MISSING',
-         'SUGGEST_STALE', 'CANVAS_MISFIT', 'ROWS_EMPTY', 'ROWS_WRONG', 'STALE_ON_RETURN', 'CLOSE_MISMATCH', 'MISSED', 'OVER_1S', 'OVER_300MS', 'OVER_40MS']
+         'SUGGEST_STALE', 'CANVAS_MISFIT', 'ROWS_EMPTY', 'ROWS_WRONG', 'STALE_ON_RETURN', 'CLOSE_MISMATCH', 'MISSED', 'OVER_1S', 'OVER_300MS', 'ALLOC_OVER', 'OVER_40MS']
 
 
 # ── helpers ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -618,11 +622,75 @@ def g_open(a: dict) -> dict:
                 flags.add('VISIBLE_CHANGE')
                 break
     lim = OPEN_COLD_MS if cold else OPEN_WARM_MS
-    if complete is None or complete > lim:
+    alloc = a.get('alloc') or None
+    if a.get('allocOnly'):
+        # a sampled open: the allocation is graded, the times are not (sampling slows the page)
+        flags = {f for f in flags if f in ('GAP',)}
+        mb = alloc.get('MB') if alloc else None
+        if mb is None or mb > OPEN_ALLOC_MB['cold' if cold else 'warm']:
+            flags.add('ALLOC_OVER')
+    elif complete is None or complete > lim:
         flags.add('OVER_1S' if cold else 'OVER_300MS')
     r = _result(a, 'open', 0.0, complete, round(frames[-1]['n'], 1) if frames else None, flags, untimed=True,
-                first=round(first['n'], 1) if first else None, nav=a.get('nav'))
+                first=round(first['n'], 1) if first else None, nav=a.get('nav'), allocMB=(alloc or {}).get('MB'))
     r['complete'] = complete   # reported in ms from navigation start, against its own bar, never the 40 ms one
+    return r
+
+
+def g_reopen(a: dict) -> dict:
+    """(2026-11-29) THE REPEAT VISIT (interactions.mjs kind 'reopen'): each document graded as an open (GAP, VISIBLE_CHANGE,
+    its bar: the cold bar for 'cold', the warm one for a repeat), plus
+    CHART_SHIFT  a layout shift whose source sits in a chart pane or any board widget, after the first chart paint (the
+                 member saw the board jump);
+    TOOLBAR_SHIFT a layout shift in the workspace's own toolbar, at any time;
+    SHORT_WATCH  a document asked to be watched N ms past its first chart paint (--reopen-watch) and watched less;
+    WRONG_MEMBER the 'wrong member' document's board-snapshot record says it rendered the first member's board.
+    A 'wrong member' document without the product's record (window.__uctBoardSnapshot) is graded UNCHECKED, never passed."""
+    if a.get('skipped'):
+        r = _result(a, 'reopen', 0.0, None, None, {'NOT_RUN'}, untimed=True)
+        r['skipped'] = a['skipped']
+        return r
+    r = g_open(a)
+    r['kind'] = 'reopen'
+    flags = set(r.get('flags') or [])
+    first = r.get('first')
+    allShifts = [sh for sh in (a.get('shifts') or []) if sh.get('v', 0) > 0]
+    # (2026-11-29, the lead's ruling) a text leaf moved ONLY by its own text changing, with no other node moved in that entry
+    # (`ownText`, the probe's): counted, never failed
+    shifts = [sh for sh in allShifts if sh.get('ownText') is not True]
+    # (2026-11-29, zero shifts) by AREA (interactions.mjs openProbe): a chart widget or any board widget / grid cell moving
+    # after the first chart paint is CHART_SHIFT; the workspace's own toolbar moving at ANY time is TOOLBAR_SHIFT (it paints
+    # before the charts: a jump there is seen). A record without `area` (an older probe) is read by its `chart` flag.
+    # (review of #3310) an entry's SET of areas (`areas`: every source's), never only its leading one: a toolbar source in an
+    # entry led by a chart source is a toolbar shift too. An older record: its `area`, or its `chart` flag.
+    def _areas(sh):
+        got = sh.get('areas')
+        if isinstance(got, list) and got:
+            return set(got)
+        return {sh.get('area') or ('chart' if sh.get('chart') else 'page')}
+
+    def _area(sh):
+        a = _areas(sh)
+        return next((k for k in ('chart', 'board', 'toolbar') if k in a), 'page')
+    if any(_areas(sh) & {'chart', 'board'} and (first is None or sh.get('t', 0) >= first) for sh in shifts):
+        flags.add('CHART_SHIFT')
+    # the toolbar at ANY time, before the first chart paint included (it paints first: its jump is seen)
+    if any('toolbar' in _areas(sh) for sh in shifts):
+        flags.add('TOOLBAR_SHIFT')
+    # a document asked to be watched (--reopen-watch) but watched less, or never painted, cannot pass on its shifts
+    want = a.get('watchMs')
+    if want and not (isinstance(a.get('watched'), (int, float)) and a['watched'] >= want):
+        flags.add('SHORT_WATCH')
+    r['shiftAreas'] = {k: sum(1 for sh in shifts if _area(sh) == k) for k in ('chart', 'board', 'toolbar', 'page')}
+    r['shiftAreas']['ownText'] = sum(1 for sh in allShifts if sh.get('ownText') is True)
+    if a.get('sub') == 'wrong member':
+        snap = a.get('snapshot')
+        if not isinstance(snap, dict):
+            flags.add('UNCHECKED')
+        elif a.get('firstUser') and str(snap.get('renderedFor') or '') == str(a.get('firstUser')):
+            flags.add('WRONG_MEMBER')
+    r['flags'] = sorted(flags)
+    r['marks'] = {m.get('n'): m.get('t') for m in (a.get('marks') or [])}
     return r
 
 
@@ -756,6 +824,8 @@ def grade_pass(name: str, acts: list) -> list:
             r = [g_bg(a)]
         elif k == 'open':
             r = [g_open(a)]
+        elif k == 'reopen':
+            r = [g_reopen(a)]
         elif k == 'popup':
             r = [g_popup(a)]
         elif k == 'live':
@@ -797,7 +867,14 @@ def grade_dir(d: str) -> dict:
                 problems.append(f"{name}: INCONCLUSIVE after {len(acts)} actions ({str(rec.get('error') or '')[:200]})")
         except (OSError, ValueError):
             pass
-        results += grade_pass(name, acts)
+        # (2026-11-29) an A/B sweep holds each pass twice, under the SAME name, in the lane's A/ and B/ folders: the
+        # side is part of the row, or the two builds are pooled into one number (ACT re-measures 46290483026/46290884513)
+        side = os.path.basename(os.path.dirname(p))
+        rs = grade_pass(name, acts)
+        if side in ('A', 'B'):
+            for r in rs:
+                r['side'] = side
+        results += rs
     # pass records that never wrote an action file (stopped before their first action)
     for p in sorted(glob.glob(os.path.join(d, '**', 'ACT-*.json'), recursive=True)):
         n = os.path.basename(p)[:-5]
@@ -810,7 +887,8 @@ def grade_dir(d: str) -> dict:
             problems.append(f'{n}: unreadable')
     rows = {}
     for r in results:
-        for k in (r['pass'] + (' synthetic' if r.get('synthetic') else ''), 'ACT ' + r['kind'] + (' synthetic' if r.get('synthetic') else '')):
+        sd = f" [{r['side']}]" if r.get('side') else ''
+        for k in (r['pass'] + (' synthetic' if r.get('synthetic') else '') + sd, 'ACT ' + r['kind'] + (' synthetic' if r.get('synthetic') else '') + sd):
             g = rows.setdefault(k, {'n': 0, 'failed': 0, 'flags': {}, 'complete': [], 'settled': [], 'worst': [], 'first': []})
             g['n'] += 1
             g['failed'] += 1 if r['flags'] else 0
@@ -850,6 +928,10 @@ def table(g: dict) -> str:
         worst = '; '.join(f"{w['pass']}#{w['i']} {w['sub']} {w['complete']}" for w in r['worst'][:2])
         out.append(f"| {k} | {r['actions']} | {r['failed']} | {r['p50']} | {r['p100'] if r['p100'] is not None else 'NEVER'} | {r['neverComplete']} | "
                    f"{r['settledP100']} | {r['firstP100'] if r['firstP100'] is not None else '-'} | " + ' | '.join(str(r['flags'].get(f, 0)) for f in used) + f" | {worst} |")
+    al = [r for r in g.get('results') or [] if r.get('allocMB') is not None or (r.get('kind') == 'open' and 'ALLOC_OVER' in r['flags'])]
+    if al:
+        out += ['', f"Boot garbage (MB allocated per open, budget cold {OPEN_ALLOC_MB['cold']} / warm {OPEN_ALLOC_MB['warm']}; it only goes down):"]
+        out += [f"- {r['pass']} {r['sub']}: {r.get('allocMB')} MB{' ALLOC_OVER' if 'ALLOC_OVER' in r['flags'] else ''}" for r in al]
     if g['problems']:
         out += ['', 'Problems (interaction passes):'] + [f'- {p}' for p in g['problems']]
     return '\n'.join(out)
@@ -971,6 +1053,37 @@ def self_check() -> None:
     assert not g_open(op)['flags'] and g_open(op)['complete'] == 600
     assert 'OVER_300MS' in g_open({**op, 'sub': 'warm 1'})['flags']
     assert 'GAP' in g_open({**op, 'frames': [fr(400, lr=(-50, 50)), fr(700)]})['flags']
+    # REOPEN (2026-11-29): a repeat open graded as a warm open; a chart pane's layout shift after the paint; the wrong member
+    ro = {**op, 'kind': 'reopen', 'sub': 'repeat 1', 'frames': [fr(200)], 'shifts': [{'t': 150, 'v': 0.01, 'chart': True}]}
+    assert g_reopen(ro)['flags'] == [] and g_reopen(ro)['complete'] == 200, g_reopen(ro)   # a shift BEFORE the paint: not seen
+    assert 'CHART_SHIFT' in g_reopen({**ro, 'shifts': [{'t': 260, 'v': 0.01, 'chart': True}]})['flags']
+    assert 'CHART_SHIFT' not in g_reopen({**ro, 'shifts': [{'t': 260, 'v': 0.01, 'chart': False}]})['flags']
+    # (2026-11-29) by area: a board widget is a chart shift; the toolbar at any time; the page (rail, tape) is not graded
+    assert 'CHART_SHIFT' in g_reopen({**ro, 'shifts': [{'t': 260, 'v': 0.01, 'chart': False, 'area': 'board'}]})['flags']
+    assert 'CHART_SHIFT' not in g_reopen({**ro, 'shifts': [{'t': 150, 'v': 0.01, 'area': 'board'}]})['flags']
+    assert 'TOOLBAR_SHIFT' in g_reopen({**ro, 'shifts': [{'t': 100, 'v': 0.003, 'area': 'toolbar'}]})['flags']
+    # (review of #3310) the SET: a toolbar source in an entry led by a chart source, and before the first paint (t 100 < 200)
+    mixed = g_reopen({**ro, 'shifts': [{'t': 100, 'v': 0.01, 'area': 'chart', 'areas': ['chart', 'toolbar']}]})
+    assert 'TOOLBAR_SHIFT' in mixed['flags'] and 'CHART_SHIFT' not in mixed['flags'], mixed   # chart before the paint: not seen
+    assert 'CHART_SHIFT' in g_reopen({**ro, 'shifts': [{'t': 300, 'v': 0.01, 'area': 'toolbar', 'areas': ['page', 'board']}]})['flags']
+    assert not g_reopen({**ro, 'shifts': [{'t': 300, 'v': 0.01, 'area': 'page', 'areas': ['page']}]})['flags']
+    # (2026-11-29) a text leaf moved by its own text alone: counted, not failed; any other node moved too: failed
+    own = g_reopen({**ro, 'shifts': [{'t': 300, 'v': 0.001, 'area': 'board', 'areas': ['board'], 'ownText': True}]})
+    assert 'CHART_SHIFT' not in own['flags'] and own['shiftAreas']['ownText'] == 1, own
+    assert 'CHART_SHIFT' in g_reopen({**ro, 'shifts': [{'t': 300, 'v': 0.001, 'area': 'board', 'areas': ['board'], 'ownText': False}]})['flags']
+    assert 'CHART_SHIFT' in g_reopen({**ro, 'shifts': [{'t': 300, 'v': 0.001, 'area': 'board', 'areas': ['board']}]})['flags']   # unknown: failed
+    assert 'TOOLBAR_SHIFT' not in g_reopen({**ro, 'shifts': [{'t': 300, 'v': 0.001, 'areas': ['toolbar'], 'ownText': True}]})['flags']
+    assert not g_reopen({**ro, 'shifts': [{'t': 400, 'v': 0.01, 'area': 'page'}]})['flags']
+    assert g_reopen({**ro, 'shifts': [{'t': 400, 'v': 0.01, 'area': 'page'}]})['shiftAreas'] == {'chart': 0, 'board': 0, 'toolbar': 0, 'page': 1, 'ownText': 0}
+    # a document asked to be watched 30 s and watched less (or never painted) cannot pass
+    assert 'SHORT_WATCH' in g_reopen({**ro, 'watchMs': 30000, 'watched': 12000})['flags']
+    assert 'SHORT_WATCH' in g_reopen({**ro, 'watchMs': 30000, 'watched': None})['flags']
+    assert 'SHORT_WATCH' not in g_reopen({**ro, 'watchMs': 30000, 'watched': 30400})['flags']
+    wm = {**ro, 'sub': 'wrong member', 'firstUser': 'A', 'secondUser': 'B'}
+    assert 'UNCHECKED' in g_reopen(wm)['flags']                                    # no product record: never a pass
+    assert 'WRONG_MEMBER' in g_reopen({**wm, 'snapshot': {'renderedFor': 'A'}})['flags']
+    assert not g_reopen({**wm, 'snapshot': {'renderedFor': 'B'}})['flags']
+    assert 'NOT_RUN' in g_reopen({'i': 1, 'kind': 'reopen', 'sub': 'wrong member', 'skipped': 'no second member', 'frames': []})['flags']
     # THE PAINTED READ (2026-11-29): a chart's model read before the library drew it (pt null) is never on screen.
     # Trap 1, the open probe's: the default 66-bar view after setData, the framed range still pending, then the frame.
     unp = {**op, 'frames': [fr(600, lr=(33.3, 105)), fr(616, lr=(5, 425))]}
@@ -992,6 +1105,13 @@ def self_check() -> None:
     rz2 = json.loads(json.dumps(rz))
     rz2['frames'][1]['c']['flip-chart']['pt'] = 1020
     assert 'VISIBLE_CHANGE' in grade_pass('t', [rz2])[0]['flags'], 'control: a painted mid-action view change passed'
+    # THE BOOT-GARBAGE BUDGET: a sampled open is graded on its allocated MB only (never its time), by cold / warm
+    al = {**op, 'allocOnly': True, 'alloc': {'MB': OPEN_ALLOC_MB['cold'] - 1, 's': 9}, 'frames': [fr(5000)]}
+    assert grade_pass('t', [al])[0]['flags'] == [] and grade_pass('t', [al])[0]['allocMB'] == OPEN_ALLOC_MB['cold'] - 1
+    assert 'ALLOC_OVER' in grade_pass('t', [{**al, 'alloc': {'MB': OPEN_ALLOC_MB['cold'] + 1}}])[0]['flags']
+    assert 'ALLOC_OVER' in grade_pass('t', [{**al, 'sub': 'warm 1', 'alloc': {'MB': OPEN_ALLOC_MB['warm'] + 1}}])[0]['flags']
+    assert 'ALLOC_OVER' in grade_pass('t', [{**al, 'alloc': None}])[0]['flags'], 'an open that measured nothing passed the budget'
+    assert 'OVER_1S' in grade_pass('t', [{**op, 'frames': [fr(5000)]}])[0]['flags'], 'control: an unsampled slow open is still timed'
     # POPUP: the clicked symbol's chart; another symbol's
     pp = {'i': 13, 'kind': 'popup', 'info': {'sym': 'AAA', 'keysBefore': ['flip-chart']}, 'base': fr(990), 'ev': [ev('click', 1000)],
           'frames': [{'t': 1030, 'n': 1030, 'c': {'flip-chart': fr(0)['c']['flip-chart'], 'main': fr(0)['c']['flip-chart']}, 'x': {'modal': 1, 'sym': 'AAA'}}], 'paints': []}
@@ -1016,6 +1136,18 @@ def self_check() -> None:
     # the 40 ms bar itself
     assert 'OVER_40MS' in g_view({**w_in, 'paints': [{'w': 'flip-chart', 't': 1010, 'c': 1041}]}, 'wheel')['flags']
     assert 'OVER_40MS' not in g_view({**w_in, 'paints': [{'w': 'flip-chart', 't': 1010, 'c': 1040}]}, 'wheel')['flags']
+    # (2026-11-29) THE SIDES ARE GRADED APART: an A/B sweep holds the same pass name under A/ and B/; pooled, a clean A and a
+    # failing B read as one half-failing build
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        for side, act in (('A', clean), ('B', gap)):
+            os.makedirs(os.path.join(td, 'speed-rig-pass-L01', side))
+            json.dump([act], open(os.path.join(td, 'speed-rig-pass-L01', side, 'ACT-pan-D@1.act.json'), 'w', encoding='utf-8'))
+        gs = grade_dir(td)
+        ra, rb = gs['rows'].get('ACT pan [A]'), gs['rows'].get('ACT pan [B]')
+        assert ra and rb, sorted(gs['rows'])
+        assert ra['failed'] == 0 and rb['failed'] == 1 and ra['actions'] == 1 and rb['actions'] == 1, (ra, rb)
+        assert 'ACT pan' not in gs['rows'], 'the two sides were pooled'
     print('grade_acts self-check: ok (pan gap/jump, wheel direction/limit, range, legend, indicators, session, search, list switch, layout, resize, background return, first open, popup, live ticks)')
 
 

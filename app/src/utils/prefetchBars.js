@@ -18,6 +18,7 @@ import { seriesCacheTf, barsSessionQuery, barsGridQuery } from '../components/ch
 import { setViewShowExtended } from './viewSession'
 import { isBarsSymbol } from './barsSymbol'
 import { noteServerDate, monoNow, serverNow } from '../lib/serverClock'
+import { takeBootChartBars } from '../lib/bootChartBars'
 import { FIRST_PAINT_BARS, firstPaintBarsFor, fullBarsFor } from './barsBackfill'
 import { isDailyTailStale, isDailyTodayCloseProvisionalForPaint, dailyCachePaintVerdict, classifyIntradayTail, isCacheCurrentForView } from './marketSession'
 import { getTodayBar, todayPackUsable } from '../lib/todayPackClient'
@@ -526,10 +527,18 @@ export async function prepareForDisplay(sym, tf) {
 // The handoff's one request for a symbol nothing has cached. A 503 rejects tagged exactly as
 // StockChart's fetcher does (`warming`, `retryAfterMs`).
 export async function _chartLaneFetch(url, signal) {
-  const sentAt = monoNow()
+  // ⭐ (2026-11-29, the cold first open) the board's first chart asked as the preferences landed (lib/bootChartBars.js):
+  // adopted by its EXACT url, once, with the time it was SENT (its answer's server-clock sample and as-of are that
+  // request's); a failed or non-ok early answer is no answer, and this request is sent as it always was
+  const early = takeBootChartBars(url)
+  let r = early ? await early.p : null
+  let sentAt = early ? early.sentAt : monoNow()
   let sentServer = null
-  try { sentServer = serverNow() } catch { sentServer = null }
-  const r = await fetch(url, signal ? { signal } : undefined)
+  try { sentServer = serverNow() - (early ? monoNow() - early.sentAt : 0) } catch { sentServer = null }
+  if (!r) {
+    if (early) { sentAt = monoNow(); try { sentServer = serverNow() } catch { sentServer = null } }
+    r = await fetch(url, signal ? { signal } : undefined)
+  }
   // ⭐ (2026-11-25) a bars answer is a sample of the server's clock (lib/serverClock.js: the roll decisions' `now`), on the
   // monotonic clock, and never one a cache could have served (review of #2733: its Date is the cached answer's, not now)
   try {
@@ -848,7 +857,7 @@ export function warmTypedSymbol(sym, tf = 'D') {
   }
   const saved = memPeekSavedAt(S, tf)
   if (memHas(S, tf) && Number.isFinite(saved) && Date.now() - saved < TYPED_REASK_MS) {
-    tellSymbolWarmers([S], tf, { priority: true })   // a known name, bars current: its companions may not be
+    tellSymbolWarmers([S], tf, { priority: true, typed: true })   // a known name, bars current: its companions may not be
     return null
   }
   if (_typedLatest && _typedLatest.url === url) return null   // this text is already being warmed
@@ -873,7 +882,7 @@ export function warmTypedSymbol(sym, tf = 'D') {
     }
     // A cached set exists, so the text IS a ticker (a prefix has none, see below): its companion
     // lanes are told now, whether the bars then paint from cache or wait on the request.
-    if (lastT != null) tellSymbolWarmers([S], tf, { priority: true })
+    if (lastT != null) tellSymbolWarmers([S], tf, { priority: true, typed: true })
     if (lastT != null && _typedCachePaints(S, tf, lastT, savedAt)) return 'cache'
     // ⛔ A PREFIX IS NOT A TICKER. Typing GOOGL settles on G, GO, GOO, GOOG on the way; on a
     // browser holding the whole-universe pack, text with NO cached set is almost always a
@@ -891,7 +900,7 @@ export function warmTypedSymbol(sym, tf = 'D') {
     const curSaved = memPeekSavedAt(S, tf)
     const stale = Number.isFinite(curSaved) && curSaved > startedAt
     memPut(S, tf, json.bars, { startedAt })
-    if (lastT == null && !_typedSuperseded(url)) tellSymbolWarmers([S], tf, { priority: true })   // the authority just said it is real
+    if (lastT == null && !_typedSuperseded(url)) tellSymbolWarmers([S], tf, { priority: true, typed: true })   // the authority just said it is real
     return stale ? 'stale-answer' : 'network'
   })().catch(() => false).finally(() => {
     if (_typedLatest && _typedLatest.url === url && _typedLatest.ctl === ctl) _typedLatest = null

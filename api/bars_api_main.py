@@ -615,6 +615,43 @@ def _build_app() -> FastAPI:
         from api.services import reseal_backfill
         return reseal_backfill.stop()
 
+    # The one-off reseal CLEANUP (api/services/reseal_cleanup.py): GET = the last plan + status; POST plan (read-only,
+    # background), start, stop. Service bearer; always in the LEADER (a follower forwards).
+    @app.get("/internal/reseal-cleanup")
+    def reseal_cleanup_status(request: Request, _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "GET", "/internal/reseal-cleanup")
+        if fwd is not None:
+            return fwd
+        from api.services import reseal_cleanup
+        return {"plan": reseal_cleanup.last_plan(), "status": reseal_cleanup.status()}
+
+    @app.post("/internal/reseal-cleanup/plan")
+    def reseal_cleanup_plan(request: Request, limit: int = Query(default=0, ge=0),
+                            all: int = Query(default=0, ge=0, le=1),  # noqa: A002 - the query name; 1 = verify ALL
+                            _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", f"/internal/reseal-cleanup/plan?limit={int(limit)}&all={int(all)}")
+        if fwd is not None:
+            return fwd
+        from api.services import reseal_cleanup
+        return reseal_cleanup.start_plan(limit=limit or None, all_series=bool(all))
+
+    @app.post("/internal/reseal-cleanup/start")
+    def reseal_cleanup_start(request: Request, limit: int = Query(default=0, ge=0),
+                             _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", f"/internal/reseal-cleanup/start?limit={int(limit)}")
+        if fwd is not None:
+            return fwd
+        from api.services import reseal_cleanup
+        return reseal_cleanup.start(limit=limit or None)
+
+    @app.post("/internal/reseal-cleanup/stop")
+    def reseal_cleanup_stop(request: Request, _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", "/internal/reseal-cleanup/stop")
+        if fwd is not None:
+            return fwd
+        from api.services import reseal_cleanup
+        return reseal_cleanup.stop()
+
     # ⛔ NO GATE HERE ON PURPOSE — the edge routes member browsers to this route.
     # See the block at the top of `_build_app`. Re-adding a credential here is a
     # production outage, not a hardening.

@@ -516,6 +516,23 @@ export async function recordEngineStatus(defId, { version, engine, status, reaso
   return { ok: r.ok, status: r.status }
 }
 
+/**
+ * H8 — the member has read the nightly re-check's notices on one definition: they stop showing (the server keeps
+ * the change rows, marked seen). @returns {Promise<boolean>}
+ */
+export async function dismissRecheck(defId) {
+  let r
+  try {
+    r = await fetch(`${USER_DEFINITIONS_KEY}/${encodeURIComponent(defId)}/recheck/seen`, {
+      method: 'POST', credentials: 'include',
+    })
+  } catch {
+    return false
+  }
+  if (r.ok) mutate(USER_DEFINITIONS_KEY)
+  return r.ok
+}
+
 /** HTTP statuses that are an AUTHORITATIVE "this session has no definitions".
  *
  *  ⛔ 5xx IS NOT IN HERE, AND THAT IS LOAD-BEARING TWICE. A transport failure or

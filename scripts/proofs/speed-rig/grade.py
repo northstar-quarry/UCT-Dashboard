@@ -49,7 +49,7 @@ from datetime import datetime, timedelta, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import grade_acts  # noqa: E402  (the interaction passes' grader)
 
-ORDER = ['INVALID', 'DATE_NOT_MOVED', 'EARLIEST_BARS', 'NO_DATA', 'PROFILED', 'NO_MOVE', 'WRONG_CHART', 'BLANK', 'SHORT_PAINT', 'VISIBLE_CHANGE', 'HISTORY_LOSS', 'LONE_CHART', 'STALE', 'CLOSE_MISMATCH', 'OVER_30MS']
+ORDER = ['INVALID', 'DATE_NOT_MOVED', 'EARLIEST_BARS', 'NO_DATA', 'PROFILED', 'NO_MOVE', 'WRONG_CHART', 'BLANK', 'SHORT_PAINT', 'VISIBLE_CHANGE', 'CHROME_JUMP', 'HISTORY_LOSS', 'LONE_CHART', 'STALE', 'CLOSE_MISMATCH', 'OVER_30MS']
 #: (2026-11-28) NO_MOVE: an arrow press whose selected row is the previous press's: the board never moved (A/B 46185601354:
 #: a click on a hidden board's list left 12 presses on one symbol, graded fast). A failure: nothing was switched.
 ARROW_DIRS = ('ArrowDown', 'ArrowUp')
@@ -373,6 +373,13 @@ def grade_switch(p: dict, rec: dict, tfs: dict, exp: dict) -> dict:
             last = x
         if any(c[0] != 'history-changed' for c in changes):
             flags.add('VISIBLE_CHANGE')
+        # (2026-11-29, #3339: a flipped chart is placed while hidden) THE CHROME IS PLACED IN THE FIRST FRAME: the range bar
+        # (`rb`) and the volume legend (`lg`) boxes the probe reads after each frame must already be where they settle
+        # (the box 3 frames later, or the last one), within 1 px. A first frame showing them elsewhere is CHROME_JUMP.
+        for bk in ('rb', 'lg'):
+            seen = [f['c'][cid].get(bk) for f in post[k0:k0 + 4]]
+            if seen and seen[0] and seen[-1] and any(abs(a - b) > 1 for a, b in zip(seen[0], seen[-1])):
+                flags.add('CHROME_JUMP')
         # ⛔ (2026-11-28, cloud A/B 46211526393: EVGN D -> 1m rep 1, rows 14,743 -> 267 -> 4,309 -> 14,743 inside 280 ms) A
         # SHRINKING HISTORY IS A FAIL, not a note: the member saw their history vanish and come back
         # ⭐ (2026-11-29, run 46252538603) JUDGED ON THE HISTORY ITSELF when the probe sampled it: `hx` = {oldest, count}, the
@@ -1032,6 +1039,18 @@ def self_check() -> None:
     assert g[1]['flags'] == ['OVER_30MS'] and g[1]['full'] == 80, g[1]
     assert 'VISIBLE_CHANGE' in g[2]['flags'] and g[2]['full'] == 29, g[2]
     assert g[3]['flags'] == ['STALE'], g[3]
+    # (2026-11-29, #3339) CHROME_JUMP: the range bar / volume legend in the first frame must already be where they settle
+    def with_boxes(sw, first, later):
+        sw = json.loads(json.dumps(sw))
+        for f in sw['frames']:
+            if f['t'] >= sw['key']:
+                f['c']['flip-chart']['rb'] = first if f is sw['frames'][1] else later
+        return sw
+    jumped = with_boxes(clean, [10, 300, 200, 20], [10, 520, 200, 20])
+    placed = with_boxes(clean, [10, 520, 200, 20], [10, 520, 200, 20])
+    gj, gp = (grade_switch(x, {'flips': []}, tfs, exp) for x in (jumped, placed))
+    assert 'CHROME_JUMP' in gj['flags'], gj
+    assert 'CHROME_JUMP' not in gp['flags'] and gp['flags'] == [], gp
     # (F6/F8) timeframe presses: the old 1m chart (and a tick on it) is not the 5m paint; a frame back at 1m after the 5m paint
     # is a wrong chart; a press that never paints its timeframe is one too
     def tfr(t, close, sp, ni=999):

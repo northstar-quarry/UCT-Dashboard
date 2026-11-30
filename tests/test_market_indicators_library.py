@@ -758,11 +758,11 @@ def test_bars_echo_the_requested_spelling_so_saved_ids_and_aliases_both_chart(mo
     `symbol=NYMO`, answering `row.symbol` would blank every chart saved on `NYSE:MCO` (and it
     already blanked a typed alias). Every spelling gets the SAME series under its OWN ticker."""
     pts = [{"t": "2026-10-05", "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 0}]
-    monkeypatch.setattr(mseries, "daily_bars", lambda sid: list(pts) if sid == "US:MCO" else [])
+    monkeypatch.setattr(mseries, "daily_bars", lambda sid, last_out=None: list(pts) if sid == "US:MCO" else [])
     for spelling in ("US:MCO", "us:mco"):
         out = mseries.build_bars(spelling)
         assert out["ticker"] == spelling.upper() and out["bars"] == pts
-    monkeypatch.setattr(mseries, "daily_bars", lambda sid: list(pts) if sid == "SENT:NAAIM" else [])
+    monkeypatch.setattr(mseries, "daily_bars", lambda sid, last_out=None: list(pts) if sid == "SENT:NAAIM" else [])
     for spelling in ("NAAIM", "SENT:NAAIM"):
         out = mseries.build_bars(spelling)
         assert out["ticker"] == spelling and out["bars"] == pts

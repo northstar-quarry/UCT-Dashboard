@@ -1676,6 +1676,55 @@ def delete_bars(ticker: str | None = None, tf: str | None = None) -> int:
     return cur.rowcount
 
 
+def delete_rows(ticker: str, tf: str, keys) -> int:
+    """Delete the stored rows of (ticker, tf) at exactly `keys` (a targeted repair: the reseal cleanup's artifacts), one
+    transaction under the write lock, with the history bump a delete is (`deleted_from` = the oldest key removed)."""
+    keys = sorted({int(k) for k in keys})
+    if not keys:
+        return 0
+    tkr = ticker.upper()
+    n = 0
+    with _WRITE_LOCK:
+        c = _conn()
+        try:
+            for i in range(0, len(keys), 500):
+                part = keys[i:i + 500]
+                cur = c.execute(f"DELETE FROM ohlcv WHERE ticker=? AND tf=? AND ts IN ({','.join('?' * len(part))})",
+                                [tkr, str(tf), *part])
+                n += cur.rowcount
+            if n:
+                bump_series_revs(c, [(tkr, str(tf))], deleted=True, deleted_from=keys[0])
+            c.commit()
+            _committed(c)
+        except BaseException:
+            c.rollback()
+            _rolled_back(c)
+            raise
+    return n
+
+
+def revert_seal(ticker: str, tf: str, to: float) -> int:
+    """Lower (ticker, tf)'s seal to `to` where it is above it (never raise one; a seal claimed over rows that were
+    wrong is withdrawn: the reseal cleanup). Pending seal ops are flushed first so none re-applies after. 1 if lowered."""
+    flush_meta()
+    key = (ticker.upper(), str(tf))
+    with _WRITE_LOCK:
+        c = _conn()
+        try:
+            cur = c.execute("UPDATE series_meta SET sealed_through = ? WHERE ticker=? AND tf=? "
+                            "AND sealed_through IS NOT NULL AND sealed_through > ?",
+                            (float(to), key[0], key[1], float(to)))
+            if cur.rowcount:
+                _stamp_txn(c, [key])
+            c.commit()
+            _committed(c)
+        except BaseException:
+            c.rollback()
+            _rolled_back(c)
+            raise
+    return 1 if cur.rowcount else 0
+
+
 def prune_before(tickers, tf: str, before_ts: int, *, chunk: int = 100) -> int:
     """Delete every `tf` row older than `before_ts` of each of `tickers`: a bounded-retention
     trim of the OLDEST rows (the first-frame seed's long-tail 1m, `ffseed_onemin.retention`).

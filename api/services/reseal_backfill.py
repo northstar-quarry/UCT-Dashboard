@@ -61,6 +61,11 @@ _STATE_DDL = ("CREATE TABLE IF NOT EXISTS reseal_backfill_state (sym TEXT NOT NU
 #: a recorded outcome a run does not redo WHILE the series' seal still reaches the recorded `sealed_to` (a seal lost
 #: after the record, e.g. a deploy before the flush, makes it a candidate again); `failed` and `refused` are retried
 _FINAL = ("sealed", "stream-only")
+#: a recorded outcome counts only if recorded AT OR AFTER the aligned read (#3277) reached production: the bad run's
+#: rows (misanchored reads; its `stream-only` has sealed_to NULL, so the F1 seal check never re-opens them) would keep
+#: those series out of candidates() forever. Default: the first promote-production run carrying #3277 (5824f22d35)
+#: completed, 2026-11-29T18:06:04Z; env-overridable. Read at CALL time (a test or the operator can move it).
+RESEAL_STATE_VALID_FROM = float(os.environ.get("RESEAL_STATE_VALID_FROM") or 1795975564.0)
 #: `partial` is NOT final (review of #3256, 2): its seal stops at the first session the vendor lacked a row of, the
 #: settle cannot advance it past that gap, and a later run re-reads from there and seals once the vendor fills it
 #: the stream-only / partial series, with the first session that holds a row the vendor lacks (status(), capped)
@@ -118,10 +123,10 @@ def last_closed_session_end(now: Optional[datetime] = None) -> Optional[float]:
 
 
 def _read_state(c) -> dict:
-    """{(sym, tf): (status, sealed_to)} recorded so far; READ-ONLY (no table yet = nothing done)."""
+    """{(sym, tf): (status, sealed_to, at)} recorded so far; READ-ONLY (no table yet = nothing done)."""
     try:
-        return {(r[0], r[1]): (r[2], r[3]) for r in
-                c.execute("SELECT sym, tf, status, sealed_to FROM reseal_backfill_state").fetchall()}
+        return {(r[0], r[1]): (r[2], r[3], r[4]) for r in
+                c.execute("SELECT sym, tf, status, sealed_to, at FROM reseal_backfill_state").fetchall()}
     except Exception:                        # noqa: BLE001 - no table yet
         return {}
 
@@ -150,7 +155,9 @@ def candidates(now: Optional[datetime] = None, *, include_done: bool = False) ->
     out = []
     for sym, tf in work:
         cur = bars_sqlite.series_meta(sym, tf).get("sealed_through")
-        st, sealed_to = done.get((sym, tf), (None, None))
+        st, sealed_to, at = done.get((sym, tf), (None, None, None))
+        if at is not None and float(at) < RESEAL_STATE_VALID_FROM:
+            st = None                        # recorded by the bad (pre-#3277) run: not an outcome, redo it
         if st in _FINAL and (sealed_to is None or (cur is not None and float(cur) >= float(sealed_to))):
             continue                         # done, and the seal it recorded is still there (F1)
         if cur is not None and float(cur) < end:
@@ -188,7 +195,13 @@ def _one(sym: str, tf: str, cur: float, end: float) -> dict:
     from api.services import bars_sqlite
     from api.services.bar_contract import SEAL_LAG_S
     bls = _bls()
-    lo, hi = int(cur), int(end)
+    # ⛔ THE READ STARTS ON THE GRID (2026-11-29, the canary): the vendor anchors an N-minute range's buckets at its
+    # `from` minute, and a seal is never on the grid (AAPL 15:39:39), so a read from the seal came back as 15:39, 15:44,
+    # ...: no key matched the store (every stored row "lacking") and every vendor bar was written as a new OFF-GRID row.
+    # From the bucket that holds the seal the vendor's buckets are the store's; that bucket starts at or before the seal,
+    # so the rewritten window still starts at or before it (contiguity).
+    step = {"1": 60, "5": 300}.get(str(tf), 300)
+    lo, hi = int(cur) - int(cur) % step, int(end)
     # the vendor's 50k page limit counts BASE MINUTES (a 5m range of N buckets reads ~5N minute aggregates), so a
     # page holds 50k minutes whatever the multiplier (review of #3256, 3)
     pages = max(1, -(-((hi - lo) // 60 + 1) // _ROWS_PER_PAGE))
@@ -196,7 +209,13 @@ def _one(sym: str, tf: str, cur: float, end: float) -> dict:
         _take()
         bls._settle_take()                   # and the settle's shared pacing, never more than the bucket allows
     checked_at = time.time()
-    got = [b for b in bls._fetch(sym, int(tf), lo * 1000, hi * 1000 - 1) if lo <= int(b["t"]) < hi]
+    raw = [b for b in bls._fetch(sym, int(tf), lo * 1000, hi * 1000 - 1) if lo <= int(b["t"]) < hi]
+    got = [b for b in raw if int(b["t"]) % step == 0]        # never an off-grid key into the store
+    if len(got) != len(raw):
+        out_off = len(raw) - len(got)
+        return {"status": "failed", "replaced": 0, "derived": 0, "derived_sealed": 0, "requests": pages,
+                "sealed_to": None, "first_lacking": None,
+                "note": f"{out_off} off-grid vendor bar(s): the read is not on the grid, nothing written"}
     out = {"status": "failed", "replaced": 0, "derived": 0, "derived_sealed": 0, "requests": pages,
            "sealed_to": None, "first_lacking": None}
     if not got:
@@ -204,7 +223,11 @@ def _one(sym: str, tf: str, cur: float, end: float) -> dict:
         return out
     stored = bls._stored_rows(sym, tf, lo, hi)
     diff = [b for b in got if bls._material(b, stored.get(int(b["t"])))]
-    lacking = sorted(set(stored) - {int(b["t"]) for b in got})
+    # (review of #3256, c) only keys INSIDE the vendor's session window count: a bucket the stream stored outside it
+    # (the 03:55 ET overnight prints on every mega cap) is never served (the serve clamp) and never in the vendor's
+    # aggregates, so it must not keep the seal from covering the session
+    from api.services.extended_session import inside as _in_session
+    lacking = sorted(t for t in set(stored) - {int(b["t"]) for b in got} if _in_session(t))
     if diff:
         bars_sqlite.put_bars(sym, tf, diff, checked_at=checked_at)
     out["replaced"] = len(diff)
@@ -258,6 +281,9 @@ def run(now: Optional[datetime] = None, limit: Optional[int] = None) -> dict:
         bls = _bls()
         if bls._settle.get("running"):
             return dict(_status, refused="the settle is running")
+        from api.services import reseal_cleanup
+        if reseal_cleanup.running():
+            return dict(_status, refused="the reseal cleanup is running")
         end = last_closed_session_end(now)
         work = candidates(now)[: limit or None]
         _stop.clear()

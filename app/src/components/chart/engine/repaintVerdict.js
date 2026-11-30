@@ -220,7 +220,8 @@ function cached(def) {
   return built
 }
 
-const EMPTY = Object.freeze({ notices: Object.freeze([]), byPlot: new Map(), rollUp: null })
+const EMPTY = Object.freeze({ notices: Object.freeze([]), byPlot: new Map(), rollUp: null,
+  label: Object.freeze({ mode: 'not-checked', plots: Object.freeze([]), reasons: Object.freeze(['the linter could not read this definition']) }) })
 
 function build(def) {
   let rows
@@ -256,5 +257,58 @@ function build(def) {
     notices: Object.freeze(notices),
     byPlot: new Map(notices.map((n) => [n.plotKey, n])),
     rollUp,
+    label: labelFrom(rows, labels),
   })
+}
+
+// --------------------------------------------------------------------------- //
+// ⭐⭐ G10 (pillar 5) — THE REPAINT LABEL EVERY INDICATOR CARRIES
+// --------------------------------------------------------------------------- //
+
+/** The fourth answer a LABEL may give, and the only one that is not a measurement:
+ *  the linter did not decide every plot. ⛔ It is never `non-repainting`. */
+export const NOT_CHECKED = 'not-checked'
+
+/** The definition's repaint LABEL, from the same linter rows as the notices.
+ *
+ *  ⛔ NOT `definitionRollUp`. That roll-up is the worst DECIDED plot and answers
+ *  `non-repainting` for a definition with one decided clean plot and four the
+ *  linter could not read; a label that said "non-repainting" there would claim
+ *  four plots nobody measured. So:
+ *    * any plot MEASURED to repaint (a bounded forward window, or a declared
+ *      unbounded one)  -> the worst such mode, naming those plots;
+ *    * every plot measured clean                       -> `non-repainting`;
+ *    * anything else                                   -> `not-checked`.
+ *  ⛔ A tree the linter could not BOUND (`forward === UNKNOWN`) is `not-checked`,
+ *  not `repaints`: the linter fails closed to `repaints` for the save gate, and a
+ *  fail-closed refusal is not a measurement a member should read as one. */
+function labelFrom(rows, labels) {
+  const all = (rows || []).filter(Boolean)
+  const measured = all.filter((r) => r.decidability === 'decided' && r.mode && r.forward !== UNKNOWN)
+  const dirty = measured.filter((r) => r.mode !== CLEAN)
+  if (dirty.length) {
+    const mode = dirty.map((r) => r.mode).reduce((a, b) => (severityOf(b) > severityOf(a) ? b : a))
+    return Object.freeze({
+      mode,
+      plots: Object.freeze(dirty.map((r) => Object.freeze({
+        plotKey: r.plotKey, label: labels.get(r.plotKey) || r.plotKey, mode: r.mode, forward: r.forward,
+        sentence: sentenceFor(r.mode, r.forward),
+      }))),
+      reasons: Object.freeze(dirty.flatMap((r) => r.reasons || [])),
+    })
+  }
+  if (all.length && measured.length === all.length) {
+    return Object.freeze({ mode: CLEAN, plots: Object.freeze([]), reasons: Object.freeze([all[0].reasons[0]]) })
+  }
+  const open = all.filter((r) => !measured.includes(r))
+  return Object.freeze({
+    mode: NOT_CHECKED,
+    plots: Object.freeze([]),
+    reasons: Object.freeze(open.length ? [...new Set(open.flatMap((r) => r.reasons || []))] : ['this definition declares no plot to check']),
+  })
+}
+
+/** ⭐ G10 — `{mode, plots, reasons}`: `mode` is one of `REPAINT_MODES` or `NOT_CHECKED`. */
+export function repaintLabel(def) {
+  return cached(def).label
 }

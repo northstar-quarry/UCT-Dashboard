@@ -19,7 +19,7 @@ import { protectionRefusal, undoProtectionRefusal, protectedOpenLayout, isProtec
 import { compareSubjectElsewhere } from './capabilities/comparePhrases'
 import { chartRailRefusal, RAIL_MARK, chartEffects, chartPickStale, keepTickers, createdTickers } from './chartRail'
 import { screenChartReuse, REUSE_NOTE } from './chartReuse'
-import { stateRailDecision, noteApplied, noteBeforeRows, STATE_RAIL_MARK, notDoneAdds, notDoneLine, subjectIdsOf, nextTurnSubjects } from './stateRail'
+import { stateRailDecision, noteApplied, noteBeforeRows, STATE_RAIL_MARK, notDoneAdds, notDoneLine, subjectIdsOf, nextTurnSubjects, objectIdsOf, createdSince } from './stateRail'
 import { lastTouchedDrawing } from './capabilities/drawings'
 import { lastCreatedList } from './capabilities/watchlist'
 import { replyRelation, QUESTION_TTL_MS, CONTINUE_CHOICES, continueQuestion } from './pendingTask'
@@ -55,6 +55,7 @@ import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutpu
 // `L()`. Off (the default) it is the frozen NOOP: nothing is read, written, tagged or sent (ledger/offIdentity.test.jsx).
 // The hook list is frozen by PR1 (C:/w/M1-HOOKS.md; the hook census reads it from this file's AST).
 import { ledgerFor, ledgerEntry as ledgerEntryOf } from './ledger/ledger'
+import { STEP_TAG } from './ledger/types'
 import { compoundSeeds, stepPlanSeeds, followUpSeeds, notDoneSeeds, wholeSeeds } from './ledger/seeds'
 // M1 PR2a: the per-step target check registers itself with the ledger (shadow only: it fills step.targets and counts verdicts)
 import './ledger/targetCheck'
@@ -669,6 +670,9 @@ function landDeferred(ops, created, names, approved = false) {
     args: Object.fromEntries(Object.entries(o.args || {}).map(([k, v]) => [k, real(v)])),
     pendingLists, followNote,
     ...(o.pin ? { pin: o.pin } : {}),
+    // M1 (ledger attribution): the rebuilt op keeps the ORIGINAL op's step tag (row + step), so a deferred step-plan op stays a
+    // part of its own step (withStepParents) and is never seeded as a second, top-level step. Off: no op carries a tag (NOOP)
+    ...(o && o[STEP_TAG] ? { [STEP_TAG]: o[STEP_TAG] } : {}),
     // a step that was ON the card the member approved runs as approved (re-validated, never re-asked). Not saving over the open
     // layout: that replaces its saved copy with no Undo, and what was on the card was the board before this request changed it
     ...(approved && o.action !== 'layout.saveCurrent' ? { approvedStep: true } : {}),
@@ -934,6 +938,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   // indicator(s) the latest changes touched, the drawing last drawn or changed. Only these may be restyled by "make it …"
   // (what the subject was when the member SPOKE joins it: a step of this turn that already ran never narrows "them all")
   const turnSubjectsRef = useRef({ ids: new Set(), previous: null })
+  // (AUDIT finding ii) the exact objects on the board when this request opened: what the state rail may let the request change
+  // as its OWN (created since) — an object the request made, never one the member had
+  const requestObjectsRef = useRef(null)
   const subjectIds = (withTurnStart = true) => {
     const out = subjectIdsOf(memoryRef.current, epochOf(host), lastTouchedDrawing())
     if (withTurnStart) for (const id of turnSubjectsRef.current.ids) out.add(id)
@@ -1012,7 +1019,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       let listSnaps = null
       try { listSnaps = getTargetKind('watchlist')?.list?.(host) || null } catch { listSnaps = null }
       const scope = { watchlists: listSnaps ? listSnaps.length : null, lists: listSnaps ? listSnaps.map(l => ({ ref: l.ref, name: l.name, symbols: (l.symbols || []).map(x => String(x).toUpperCase()) })) : null }
-      const d = stateRailDecision(plan, { words: railWordsRef.current, mode: stateMode, subjects: subjectIds(), picked: railPickedRef.current, ...railMemoryOf(), scope })
+      const d = stateRailDecision(plan, { words: railWordsRef.current, mode: stateMode, subjects: subjectIds(), picked: railPickedRef.current, ...railMemoryOf(), scope, createdNow: createdSince(host, requestObjectsRef.current) })
       // (D19) an irreversible save-over: its approval CARD is the confirmation (the plan runs as a proposal)
       if (d?.card) railCardRef.current = true
       else if (d?.text) { r = d.text; railAskRef.current = d.ask ? { ...d.ask, plan } : null }
@@ -2850,6 +2857,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     setBusy(true)
     // ⭐ PHASE 2: everything this message commits is one turn of session memory ("do the same on the others")
     turnSubjectsRef.current = nextTurnSubjects(turnSubjectsRef.current, memoryRef.current, epochOf(host), lastTouchedDrawing(), host)
+    requestObjectsRef.current = objectIdsOf(host)
     memoryRef.current.beginTurn()
     try {
       // a layout opened since the last turn drops the board's refs — on BOTH paths: NL-1 sends memory to the model
