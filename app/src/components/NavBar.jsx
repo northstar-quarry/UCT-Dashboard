@@ -189,7 +189,9 @@ export default function NavBar({ onOpenPalette }) {
         title="UCT Intelligence — home"
         aria-label="UCT Intelligence — go to landing page"
       >
-        <img className={styles.brandLogo} src={uctLogo} alt="UCT" />
+        {/* (2026-11-30, zero shifts) the logo's own size (400 x 400) on the element: its box is 46 x 46 before the image
+            loads (it was 0 px tall until then, and the whole nav moved 46 px down when it arrived, rig 46411551551) */}
+        <img className={styles.brandLogo} src={uctLogo} alt="UCT" width={400} height={400} />
         <span className={styles.brandName}>
           <span className={styles.brandNameTop}>UCT</span>
           <span className={styles.brandNameSub}>INTELLIGENCE</span>

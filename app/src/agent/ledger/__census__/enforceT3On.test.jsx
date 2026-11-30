@@ -6,6 +6,7 @@
 // The plan: master's crossed-gap shape (masterCrossedGap.test.jsx) — "switch NVDA to weekly and AMD to monthly", the model's ops
 // crossed (AMD weekly, NVDA monthly), no T0 rail asks.
 import { describe, it, expect, afterEach, vi } from 'vitest'
+import process from 'node:process'
 import { cleanup, screen } from '@testing-library/react'
 import { setupPanel, TWO } from '../../testing/panelHarness'
 import { _setLedgerTestMode } from '../flag'
@@ -48,6 +49,7 @@ async function run(mode, items, { text = TEXT, plan = null } = {}) {
   return out
 }
 
+describe.skipIf(!!process.env.UCT_TEST_LEDGER)('M1 PR2b · T3 enforced and derived steps under `on` (skipped under the shadow census: these tests set the ledger mode themselves, which the census forces to shadow by design)', () => {
 describe('AUDIT F2: T3 is enforced under `on` — an unplaceable multi-chart plan goes to its card', () => {
   it('on, NO model items: the card (asked), nothing written', async () => {
     const o = await run('on', 'none')
@@ -120,4 +122,5 @@ describe('under `on`, a crossed legacy plan: T1 through its derived clause steps
     expect(o.cards).toBe(0)
     expect(o.board).toEqual(['W', 'M'])
   }, 60000)
+})
 })

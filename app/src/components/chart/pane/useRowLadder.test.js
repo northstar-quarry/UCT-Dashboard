@@ -158,14 +158,15 @@ describe('useRowLadder: a remounted pane starts at its last fit', () => {
     const { result } = mount({ startLevelFor: () => 0, onSettled: (l) => settled.push(l) })
     expect(result.current).toBe(4)
     expect(settled.at(-1)).toBe(4)
-    expect(reads).toBe(5)                                        // 0..4: the climb, as before
+    // (2026-11-29) 0..2 climbed, then [2, 9] bisected (useRowLadder.bisect.test.js): 3 + 3 reads; the level is the climb's
+    expect(reads).toBe(6)
   })
 
   it('S5 a remembered level at a DIFFERENT width is not used: the climb from 0', () => {
     need = 3
     const { result } = mount({ width: 640, startLevelFor: (w) => (w === 800 ? 6 : 0) })
     expect(result.current).toBe(3)
-    expect(reads).toBe(4)
+    expect(reads).toBe(5)   // (2026-11-29) 0..2 climbed, then [2, 9] bisected: the climb's level
   })
 })
 

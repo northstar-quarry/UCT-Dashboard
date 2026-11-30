@@ -6,6 +6,7 @@
 // board is exactly as it was. Shadow: the decline is counted only — the instant write is master's.
 // `on` through the flag's test seam, cap lifted in this file only.
 import { describe, it, expect, afterEach, vi } from 'vitest'
+import process from 'node:process'
 import { cleanup } from '@testing-library/react'
 import { setupPanel, bareSettings } from '../../testing/panelHarness'
 import { _resetAgentConfig, loadAgentConfig } from '../../agentClient'
@@ -42,6 +43,7 @@ async function run(mode) {
 }
 const UNCHANGED = { SPY: 'D', QQQ: 'D', NVDA: 'D', TSLA: 'D' }
 
+describe.skipIf(!!process.env.UCT_TEST_LEDGER)('M1 PR2b · the instant gate honours a step-target decline under `on` (skipped under the shadow census: these tests set the ledger mode themselves, which the census forces to shadow by design)', () => {
 describe('under `on` the instant gate honours a step-target decline: the model is asked, nothing is written instantly', () => {
   it('on: declined — one model turn, the board exactly as it was (no instant write of TSLA)', async () => {
     const o = await run('on')
@@ -62,4 +64,5 @@ describe('under `on` the instant gate honours a step-target decline: the model i
     expect(o.turns).toBe(0)
     expect(o.board).toEqual({ ...UNCHANGED, TSLA: '1' })
   }, 60000)
+})
 })

@@ -10,6 +10,7 @@ Every subsequent request: delta fetch of only new bars (<200 ms).
 from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import json
 import logging
+from datetime import datetime
 import os
 import sqlite3
 import struct
@@ -615,7 +616,7 @@ def _create_meta_tables(c: sqlite3.Connection) -> None:
     for col, typ in (("sealed_through", "REAL"), ("sealed_checked_at", "REAL"),
                      ("unsealed_from", "INTEGER"), ("covered_at", "REAL"),
                      ("adj_basis", "TEXT"), ("history_changed_from", "INTEGER"),
-                     ("history_changed_since", "INTEGER")):
+                     ("history_changed_since", "INTEGER"), ("history_change_kind", "TEXT")):
         if col not in cols:
             c.execute(f"ALTER TABLE series_meta ADD COLUMN {col} {typ}")
 
@@ -683,7 +684,7 @@ def _keyed(v, t: str, tf: str):
 
 
 def bump_series_revs(c: sqlite3.Connection, keys, *, deleted: bool = False,
-                     history=(), deleted_from=None, changed_from=_UNSET) -> None:
+                     history=(), deleted_from=None, changed_from=_UNSET, change_kind=None) -> None:
     """Advance `rev` of every (ticker, tf) in `keys` INSIDE the caller's open write
     transaction (same commit as the rows). `history` = the keys whose write changed
     sealed history (`True` = all of them); `deleted=True` implies history for every key
@@ -735,9 +736,73 @@ def bump_series_revs(c: sqlite3.Connection, keys, *, deleted: bool = False,
                 raise
             _create_meta_tables(c)
             c.executemany(sql, params)
+    if hist:
+        # (2026-11-30) the KIND of this history change: "additive" (new keys in holes only, nothing held rewritten) lets a
+        # holder merge; anything else (a rewrite, a delete, a caller that does not say) is NULL = reset as before.
+        kp = [((None if deleted else (change_kind or {}).get((t, tf))), t, tf) for t, tf in keys if (t, tf) in hist]
+        try:
+            c.executemany("UPDATE series_meta SET history_change_kind=? WHERE ticker=? AND tf=?", kp)
+        except sqlite3.OperationalError as e:
+            if "no such column" not in str(e).lower() and "no column" not in str(e).lower():
+                raise
+            _create_meta_tables(c)
+            c.executemany("UPDATE series_meta SET history_change_kind=? WHERE ticker=? AND tf=?", kp)
     if deleted:
         _drop_pending_verified(keys)
     _stamp_txn(c, keys)
+    if hist:
+        _log_deep_history_bumps(c, [k for k in keys if k in hist], _hcf)
+
+
+#: (2026-11-30, member history loss on XPO:60 / ALX:1 / STLD:15) a history bump whose changed_from lies more than this far
+#: behind the series' tail tells every holder to re-read years of history: one log line each, naming the caller
+DEEP_HISTORY_LOG_S = 30 * 86400
+
+
+def _caller_tag() -> str:
+    """module.func:line of the nearest frame outside this module (sys._getframe; no stack extraction, no linecache)."""
+    import sys
+    f = sys._getframe(2)
+    while f is not None and f.f_code.co_filename.replace("\\", "/").endswith("/bars_sqlite.py"):
+        f = f.f_back
+    if f is None:
+        return "?"
+    mod = f.f_code.co_filename.replace("\\", "/").rsplit("/", 1)[-1]
+    return f"{mod[:-3] if mod.endswith('.py') else mod}.{f.f_code.co_name}:{f.f_lineno}"
+
+
+def _key_seconds(tf: str, k) -> float:
+    """A stored key as epoch seconds: D/W/M keys are YYYYMMDD."""
+    if str(tf) in ("D", "W", "M"):
+        s = str(int(k))
+        return datetime(int(s[:4]), int(s[4:6]), int(s[6:8])).timestamp()
+    return float(k)
+
+
+def _log_deep_history_bumps(c, keys, hcf) -> None:
+    """ONE aggregated WARNING per call for the keys whose history_changed_from is > DEEP_HISTORY_LOG_S behind the
+    series' newest row (or unknown): "N deep bumps caller=X first 10: SYM/tf(Nd) ...". At most 50 tail seeks per call;
+    the caller is resolved only when something will log. Never raises (a failure logs once at debug)."""
+    try:
+        deep = []
+        for t, tf in list(keys)[:50]:
+            frm = hcf(t, tf)
+            row = c.execute("SELECT MAX(ts) FROM ohlcv WHERE ticker=? AND tf=?", (t, tf)).fetchone()
+            tail = row[0] if row else None
+            if tail is None:
+                continue
+            tail_s = _key_seconds(tf, tail)
+            if frm is None:
+                deep.append(f"{t}/{tf}(all)")
+                continue
+            behind = tail_s - _key_seconds(tf, frm)
+            if behind > DEEP_HISTORY_LOG_S:
+                deep.append(f"{t}/{tf}({int(behind // 86400)}d)")
+        if deep:
+            _logger.warning("[bars-history-bump] %d deep bumps caller=%s first 10: %s",
+                            len(deep), _caller_tag(), " ".join(deep[:10]))
+    except Exception as e:  # noqa: BLE001 - a diagnostic never breaks a write
+        _logger.debug("[bars-history-bump] diagnostic failed: %s", type(e).__name__)
 
 
 def _differs(old: tuple, new: tuple) -> bool:
@@ -875,7 +940,7 @@ def _min_merge(*ds) -> dict:
     return out
 
 
-def _history_keys(c: sqlite3.Connection, tf: str, written, *, replace: bool = True) -> dict:
+def _history_keys(c: sqlite3.Connection, tf: str, written, *, replace: bool = True, kinds: dict | None = None) -> dict:
     """{(TICKER, tf): the OLDEST changed key} for the series among `written` row tuples (ticker, tf, ts, o, h, l, c, v)
     whose write changes HELD HISTORY — a row a client may hold and will not re-read
     through `since=` deltas:
@@ -931,17 +996,24 @@ def _history_keys(c: sqlite3.Connection, tf: str, written, *, replace: bool = Tr
             stored.update({int(t): v for t, *v in c.execute(
                 f"SELECT ts,o,h,l,c,v FROM ohlcv WHERE ticker=? AND tf=? AND ts IN ({qs})",
                 [tkr, tf, *[int(r[2]) for r in part]]).fetchall()})
+        rewrite = False
         for r in hits:
             old = stored.get(int(r[2]))
             if old is None:
                 if heads is None:
                     heads = _series_ends(c, tf, [t for t in tickers if t in tails], newest=False)
                 if int(r[2]) > heads.get(tkr, tail):   # a hole inside the stored span
-                    out[(tkr, tf)] = int(r[2])
-                    break
+                    out.setdefault((tkr, tf), int(r[2]))
+                    if kinds is None:
+                        break
             elif replace and _differs(tuple(old), tuple(r[3:8])):
-                out[(tkr, tf)] = int(r[2])
+                out.setdefault((tkr, tf), int(r[2]))
+                rewrite = True
                 break
+        if kinds is not None and (tkr, tf) in out:
+            # ⭐ (2026-11-30) "additive": every held-history change is a NEW key in a hole (no held row rewritten), so a
+            # holder may merge the new rows instead of resetting; "rewrite": a held row changed.
+            kinds[(tkr, tf)] = "rewrite" if (rewrite or kinds.get((tkr, tf)) == "rewrite") else "additive"
     return out
 
 
@@ -1327,6 +1399,7 @@ def series_meta(ticker: str, tf: str, _conn_override=None, _row=_NO_ROW) -> dict
     hrow, floor_ms = 0, 0
     adj = None
     hcf = hcs = None
+    kind_col = None
     seal_row = (None, None, None, None)
     glob = (None, None)
     try:
@@ -1338,7 +1411,8 @@ def series_meta(ticker: str, tf: str, _conn_override=None, _row=_NO_ROW) -> dict
             row = None
             # A store installed from a snapshot that predates a column (never ALTERed on a read path): every other
             # field still reads; the basis / the changed-from pair are unknown.
-            for extra in (", adj_basis, history_changed_from, history_changed_since", ", adj_basis", ""):
+            for extra in (", adj_basis, history_changed_from, history_changed_since, history_change_kind",
+                          ", adj_basis, history_changed_from, history_changed_since", ", adj_basis", ""):
                 try:
                     row = c.execute(_META_SELECT.format(extra), key).fetchone()
                     break
@@ -1349,6 +1423,8 @@ def series_meta(ticker: str, tf: str, _conn_override=None, _row=_NO_ROW) -> dict
                 adj = row[8]           # canonical applied-event text (adjustment_basis)
             if len(row) > 10:
                 hcf, hcs = row[9], row[10]
+            if len(row) > 11:
+                kind_col = row[11]     # (review B1 of #3435) the kind from the SAME row as the pair: never a second read
             rev = int(row[0] or 0)
             hrev = int(row[1] or 0)
             vt = float(row[2]) if row[2] is not None else None
@@ -1394,13 +1470,16 @@ def series_meta(ticker: str, tf: str, _conn_override=None, _row=_NO_ROW) -> dict
                 adj_id = _ab.basis_id(adj_events)
     if hcs is not None and int(hcs) >= hrev:
         hcf = hcs = None                                  # a pair that does not describe a step up: unknown
+    # (2026-11-30) "additive" only with a known pair, read from the same row (unknown / an old store = a reset)
+    kind = kind_col if (hcf is not None and kind_col == "additive") else None
     return {"rev": rev, "history_rev": hrev, "verified_through": vt,
             "sealed_through": sealed, "sealed_checked_at": sealed_ck,
             "adj_basis": adj_id, "adj_events": adj_events,
             # ⭐ every row keyed before `history_changed_from` is what this store served at any history_rev in
             # [history_changed_since, history_rev); None = unknown (everything may have changed). _HCF_SET.
             "history_changed_from": None if hcf is None else int(hcf),
-            "history_changed_since": None if hcs is None else int(hcs)}
+            "history_changed_since": None if hcs is None else int(hcs),
+            "history_change_kind": kind}
 
 
 def series_meta_many(keys=None) -> dict:
@@ -1411,7 +1490,8 @@ def series_meta_many(keys=None) -> dict:
     c = _conn()
     cols = "rev, history_rev, verified_through, proof_floor, sealed_through, sealed_checked_at, unsealed_from, covered_at"
     rows = None
-    for extra in (", adj_basis, history_changed_from, history_changed_since", ", adj_basis", ""):
+    for extra in (", adj_basis, history_changed_from, history_changed_since, history_change_kind",
+                  ", adj_basis, history_changed_from, history_changed_since", ", adj_basis", ""):
         try:                                             # the same column fallback as series_meta's own read
             rows = c.execute(f"SELECT ticker, tf, {cols}{extra} FROM series_meta").fetchall()
             break
@@ -1676,6 +1756,45 @@ def delete_bars(ticker: str | None = None, tf: str | None = None) -> int:
     return cur.rowcount
 
 
+def delete_rows_if_unchanged(ticker: str, tf: str, snapshot: dict, before_commit=None) -> list:
+    """Delete the rows of (ticker, tf) at the keys of `snapshot` ({ts: (ts, o, h, l, c, v)}) ONLY where the stored row
+    still equals its snapshot, read and deleted under the write lock in one transaction, so a late write (a live fold,
+    a repair) between a reconcile's read and its delete is never erased. `before_commit(c, gone)` runs INSIDE that
+    transaction with exactly the keys deleted (an undo log written atomically with the delete; raising rolls the delete
+    back). Returns the keys deleted."""
+    if not snapshot:
+        return []
+    tkr = ticker.upper()
+    keys = sorted(int(k) for k in snapshot)
+    gone = []
+    with _WRITE_LOCK:
+        c = _conn()
+        try:
+            for i in range(0, len(keys), 500):
+                part = keys[i:i + 500]
+                rows = c.execute(f"SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts IN "
+                                 f"({','.join('?' * len(part))})", [tkr, str(tf), *part]).fetchall()
+                for r in rows:
+                    want = snapshot[int(r[0])]
+                    if tuple(r[1:6]) == tuple(want[1:6]):
+                        gone.append(int(r[0]))
+            for i in range(0, len(gone), 500):
+                part = gone[i:i + 500]
+                c.execute(f"DELETE FROM ohlcv WHERE ticker=? AND tf=? AND ts IN ({','.join('?' * len(part))})",
+                          [tkr, str(tf), *part])
+            if gone:
+                bump_series_revs(c, [(tkr, str(tf))], deleted=True, deleted_from=min(gone))
+                if before_commit is not None:
+                    before_commit(c, list(gone))
+            c.commit()
+            _committed(c)
+        except BaseException:
+            c.rollback()
+            _rolled_back(c)
+            raise
+    return gone
+
+
 def delete_rows(ticker: str, tf: str, keys) -> int:
     """Delete the stored rows of (ticker, tf) at exactly `keys` (a targeted repair: the reseal cleanup's artifacts), one
     transaction under the write lock, with the history bump a delete is (`deleted_from` = the oldest key removed)."""
@@ -1893,6 +2012,8 @@ _UNDO_DDL = (
 )
 _UNDO_PRE_SQL = ("INSERT INTO split_heal_undo (ticker, tf, healed_at_ms, ts, o, h, l, c, v) "
                  "SELECT ticker, tf, ?, ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts < ?")
+_UNDO_PRE_SPAN_SQL = ("INSERT INTO split_heal_undo (ticker, tf, healed_at_ms, ts, o, h, l, c, v) "
+                      "SELECT ticker, tf, ?, ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts >= ? AND ts < ?")
 _UNDO_POST_SQL = ("UPDATE split_heal_undo AS u SET o2 = x.o, h2 = x.h, l2 = x.l, c2 = x.c, v2 = x.v "
                   "FROM ohlcv AS x WHERE u.ticker=? AND u.tf=? AND u.healed_at_ms=? "
                   "AND x.ticker = u.ticker AND x.tf = u.tf AND x.ts = u.ts")
@@ -1939,16 +2060,33 @@ def apply_split_basis(ticker: str, plans: dict) -> dict:
                             by_tf[tf] = {"status": "raced", "rows": 0,
                                          "held_ms": (time.perf_counter() - t0) * 1000.0}
                             break
-                        rescale = [(int(b), float(r)) for b, r in (p.get("rescale") or ())]
+                        # An entry is (boundary, ratio): every row BEFORE the boundary; or a SPAN (lo, hi, ratio):
+                        # the rows lo <= ts < hi (the row planner's raw islands and interleaved rows).
+                        rescale = [(int(e[0]), float(e[1])) if len(e) == 2 else (int(e[0]), int(e[1]), float(e[2]))
+                                   for e in (p.get("rescale") or ())]
                         healed_at = None
                         if rescale:
                             healed_at = _now_ms()
                             for ddl in _UNDO_DDL:
                                 c.execute(ddl)
-                            c.execute(_UNDO_PRE_SQL, (healed_at, tkr, tf, max(b for b, _r in rescale)))
+                            hi_all = max(e[-2] for e in rescale)
+                            if all(len(e) == 3 for e in rescale):
+                                c.execute(_UNDO_PRE_SPAN_SQL, (healed_at, tkr, tf, min(e[0] for e in rescale), hi_all))
+                            else:
+                                c.execute(_UNDO_PRE_SQL, (healed_at, tkr, tf, hi_all))
                         n = 0
-                        for boundary, ratio in rescale:
+                        for ent in rescale:
+                            ratio = ent[-1]
                             f = float(ratio)
+                            if len(ent) == 3:
+                                cur = c.execute(
+                                    "UPDATE ohlcv SET o = o / ?, h = h / ?, l = l / ?, c = c / ?, "
+                                    "v = CAST(round(v * ?) AS INTEGER) "
+                                    "WHERE ticker=? AND tf=? AND ts >= ? AND ts < ?",
+                                    (f, f, f, f, f, tkr, tf, ent[0], ent[1]))
+                                n += max(0, cur.rowcount or 0)
+                                continue
+                            boundary = ent[0]
                             # Every price of the rows BEFORE the boundary / ratio, volume x
                             # ratio (`bars_sanitize.split_factor` / `scale_bar` semantics).
                             # Prices are NOT rounded: a 4-decimal round would erase a
@@ -3760,7 +3898,9 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
             with _WRITE_LOCK:
                 c = _conn()
                 began = _begin_immediate(c)              # the judgement and the write: one transaction
-                _hist = _min_merge(_history_keys(c, tf, rows), _history_keys(c, tf, snapped_rows, replace=False))
+                _kinds: dict = {}
+                _hist = _min_merge(_history_keys(c, tf, rows, kinds=_kinds),
+                                   _history_keys(c, tf, snapped_rows, replace=False, kinds=_kinds))
                 c.executemany(
                     "INSERT OR REPLACE INTO ohlcv(ticker,tf,ts,o,h,l,c,v) VALUES(?,?,?,?,?,?,?,?)",
                     rows,
@@ -3771,7 +3911,7 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
                         snapped_rows,
                     )
                 bump_series_revs(c, {(r[0], tf) for r in rows} | {(r[0], tf) for r in snapped_rows},
-                                 history=_hist, changed_from=_hist)
+                                 history=_hist, changed_from=_hist, change_kind=_kinds)
                 c.commit()
                 _committed(c)
             _track({(r[0], tf) for r in rows} | {(r[0], tf) for r in snapped_rows})
@@ -3990,8 +4130,9 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                             c.rollback()                 # nothing to write: release the write lock
                             _rolled_back(c)
                         return 0
-                _hist = _min_merge(_history_keys(c, tf, rows, replace=(on_conflict != "ignore")),
-                                   _history_keys(c, tf, snapped_rows, replace=False))
+                _kinds = {}
+                _hist = _min_merge(_history_keys(c, tf, rows, replace=(on_conflict != "ignore"), kinds=_kinds),
+                                   _history_keys(c, tf, snapped_rows, replace=False, kinds=_kinds))
                 _changes0 = c.total_changes
                 if rows:
                     c.executemany(
@@ -4005,7 +4146,7 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                         snapped_rows,
                     )
                 if c.total_changes != _changes0:
-                    bump_series_revs(c, [(ticker, tf)], history=_hist, changed_from=_hist)
+                    bump_series_revs(c, [(ticker, tf)], history=_hist, changed_from=_hist, change_kind=_kinds)
                 c.commit()
                 _committed(c)
             _track(((ticker, tf),))

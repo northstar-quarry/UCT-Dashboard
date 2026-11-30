@@ -552,6 +552,8 @@ def purge_breadth_ohlc_reconstructed(request: Request):
 #: which is the enumeration hole the gate on this route closed.
 _BREADTH_SYMBOLS_CACHE_KEY = "chart_catalogue_breadth_symbols"
 _BREADTH_SYMBOLS_TTL = 60
+#: ⚡ (2026-11-29) the RENDERED BYTES are cached, not the dict: about 106 KB FastAPI used to encode on the event loop on
+#: every request (see `market_indicators._CATALOGUE_CACHE_KEY`). Made once per build by FastAPI's own path, the same bytes.
 
 
 @router.get("/api/breadth-symbols")
@@ -567,9 +569,10 @@ def get_breadth_symbols(_access: dict = Depends(require_bars_access)):
     their full history from `/api/bars/{sym}`. Naming the product's own breadth
     measures is not a lesser disclosure when the data behind them is what is sold.
     """
+    from api.services import held_bytes
     cached = cache.get(_BREADTH_SYMBOLS_CACHE_KEY)
     if cached is not None:
-        return cached
+        return Response(content=cached, media_type="application/json")
     from api.services import breadth_symbols as bs
     # ⭐ `library` IS ADDITIVE. The Breadth Library's richer view rides beside
     # `symbols`/`groups` so one fetch serves both, rather than a second endpoint the
@@ -596,8 +599,9 @@ def get_breadth_symbols(_access: dict = Depends(require_bars_access)):
         # `symbols` stays byte-identical to the legacy projection every consumer parses.
         "display_symbols": bs.display_symbols(),
     }
-    cache.set(_BREADTH_SYMBOLS_CACHE_KEY, body, ttl=_BREADTH_SYMBOLS_TTL)
-    return body
+    raw = held_bytes.render(body)
+    cache.set(_BREADTH_SYMBOLS_CACHE_KEY, raw, ttl=_BREADTH_SYMBOLS_TTL)
+    return Response(content=raw, media_type="application/json")
 
 
 @router.get("/api/breadth-monitor/library-health")

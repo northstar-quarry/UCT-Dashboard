@@ -71,7 +71,7 @@ export const VIEW_LOOKBACK_ROWS = COVER_ROWS - 200
  */
 export function viewNeed(member, tf = null, nowMs = Date.now()) {
   const span = memberViewSpan(member)
-  const base = Number.isFinite(span) && span > 0 ? Math.max(COVER_ROWS, Math.ceil(span) + VIEW_LOOKBACK_ROWS) : COVER_ROWS
+  const base = viewNeedOfSpan(span)
   // ⛔⛔ (2026-11-28, cloud A/B 46156650194: a dated typed D flip painted the cover page, framed at its EARLIEST bars, and
   // jumped -3,208 bars to the date when the deep history landed) AT A DATE, A D/W/M VIEW DRAWS THE ROWS FROM THE NEWEST BACK
   // THROUGH THE DATE'S FRAME: the plain key is read at a date (only intraday reads a window there), so its first paint
@@ -83,6 +83,12 @@ export function viewNeed(member, tf = null, nowMs = Date.now()) {
   if (!d || !unit || !(d.rightMs < nowMs)) return base
   const since = String(tf) === 'D' ? _weekdaysBetween(d.rightMs, nowMs) : Math.ceil((nowMs - d.rightMs) / unit)
   return Math.max(base, since + rowsLeftOfDate(span || d.width))   // (the span this view shows: a date set on another timeframe counts its width in that one's bars)
+}
+/** The rows a view `span` bars across (the right margin included) draws: its width plus the lookback the averages draw
+ *  from, never fewer than COVER_ROWS (the default view); no width known: COVER_ROWS. ONE rule for the symbol switch
+ *  (viewNeed) and a timeframe press onto D/W/M (useBarSnapshotBars, the view-short hold). */
+export function viewNeedOfSpan(span) {
+  return Number.isFinite(span) && span > 0 ? Math.max(COVER_ROWS, Math.ceil(span) + VIEW_LOOKBACK_ROWS) : COVER_ROWS
 }
 /** (re-review of #3081) THE ROWS A DATED FRAME DRAWS AT AND BEFORE ITS DATE (the date is the right edge): the frame's width and
  *  the indicators' lookback. One rule: viewNeed adds it to the bars since the date; useBarSnapshotBars counts the held rows

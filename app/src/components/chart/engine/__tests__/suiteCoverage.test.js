@@ -195,6 +195,9 @@ const ACKNOWLEDGED_CHART = [
   // Studio R5 (2026-11-17): Inspect a bar. Run green (4 files / 50 tests) BEFORE this line was
   // added; `test:builder` and `test:chart` both cover it.
   'src/components/chart/builder/inspect',
+  // H13 (2026-11-29): comments on a bar of a shared indicator. Run green (1 file / 5 tests) BEFORE this line was
+  // added; `test:builder` and `test:chart` both cover it.
+  'src/components/chart/builder/comments',
   // Economic data Phase 2 UI (2026-09-30): econUi words + fixtures. Run green
   // (1 file / 18 tests) BEFORE this line was added.
   'src/components/chart/economic',

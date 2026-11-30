@@ -261,7 +261,12 @@ def test_the_LIBRARY_lists_no_script():
     entry = got.json()["entries"][0]
     assert set(entry) == {"token", "name", "shortName", "description", "repaint",
                           "placement", "inputs", "published_at", "ast_hash", "licence",
-                          "headline", "engine_version"}
+                          "headline", "engine_version", "credit", "remixed_from"}
+    # 2026-11-29 (G12): `credit` and `remixed_from` were added on purpose. `credit` is the line the
+    # OWNER typed when they published (`svc.credit_line`: at most 40 byline characters) or None;
+    # `remixed_from` is a list of `{listed, name, credit}` steps (`svc.remix_chain`), naming a source
+    # only while it is itself listed. Neither carries the document, the script or a member id.
+    assert entry["credit"] is None and entry["remixed_from"] == []
     # 2026-11-17 (Studio R4, Indicators backlog 43): `headline` and `engine_version` were added on
     # purpose. `headline` is the AUTHOR's own status-panel sentence for the pinned version, as their
     # browser recorded it (`svc.record_status_headline`), or None; `engine_version` is the engine
@@ -345,6 +350,19 @@ ROUTES = {
     ("GET", "/api/user-definitions/{def_id}/list"): "own",
     ("GET", "/api/user-definitions/shared/{token}"): "cross",
     ("POST", "/api/user-definitions/shared/{token}/install"): "cross",
+    # 2026-11-29 (G11, master drift classified here): the indicator columns a table may add, named from the
+    # CALLER's own outputs and UCT's house list, and each column's cell values. Neither returns a stored definition.
+    ("GET", "/api/user-definitions/columns/catalog"): "none",
+    ("POST", "/api/user-definitions/columns"): "none",
+    # 2026-11-29 (H4, master drift classified here): a NEW indicator built on, and a re-pin of, the CALLER's own
+    # saved indicators (`definition_uses`, keyed by the session's id): the caller's own namespace only.
+    ("POST", "/api/user-definitions/compose"): "own",
+    ("POST", "/api/user-definitions/{def_id}/uses/update"): "own",
+    # 2026-11-29 (H13): comments on bars of the caller's OWN definition id (the thread is resolved by the server from
+    # the caller's own copy, `definition_bar_comments.thread_for`); each answers comments, never a definition.
+    ("GET", "/api/user-definitions/{def_id}/comments"): "own",
+    ("POST", "/api/user-definitions/{def_id}/comments"): "own",
+    ("DELETE", "/api/user-definitions/{def_id}/comments/{comment_id}"): "own",
 }
 
 
@@ -400,7 +418,10 @@ def test_the_store_reads_another_members_definition_in_exactly_the_doors_that_st
     """⛔ A new cross-member read in the store fails here until it is routed through
     `resolve_share` (which strips) or proved a closed projection like the library's."""
     found = _cross_member_readers()
-    assert set(found) == {"resolve_share", "public_library"}, found
+    # ⭐ G12: `remix_chain` walks a copy's stored `origin` back to the definitions it was remixed
+    # from, and returns only `{listed, name, credit}` per step: a closed projection, held by
+    # tests/test_definition_library_credit.py (`test_no_library_answer_carries_a_member_id`).
+    assert set(found) == {"resolve_share", "public_library", "remix_chain"}, found
     tree = ast.parse((ROOT / "api/services/user_definitions.py").read_text(encoding="utf-8"))
     fns = {f.name: f for f in tree.body if isinstance(f, ast.FunctionDef)}
     calls = lambda name: {ast.unparse(c.func) for c in ast.walk(fns[name]) if isinstance(c, ast.Call)}

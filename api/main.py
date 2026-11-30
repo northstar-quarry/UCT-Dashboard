@@ -5136,6 +5136,12 @@ async def lifespan(app: FastAPI):
     # shutdown write). `api/services/web_roles.py` says why. Unset / 1 = "solo": nothing changes, no lock is taken.
     from api.services import web_roles as _web_roles
     _web_role = _web_roles.elect()
+    # ⭐ Every role: from the shutdown signal on, the long-lived feeds end (web_follower_proxy.FEED_ROUTES / guard_drain),
+    # so a deploy's graceful drain waits only for real request work (2026-11-30). uvicorn's own signal handler still runs.
+    try:
+        _web_roles.watch_shutdown_signals()
+    except Exception as e:  # noqa: BLE001 - never block the start on it
+        print(f"[startup] shutdown-signal watch failed (non-fatal; feeds then run to the drain's grace): {e}")
     if _web_role != "solo":
         print(f"[startup] web role: {_web_role} pid={os.getpid()} (WEB_WORKERS={_web_roles.workers()})")
     try:
@@ -7358,6 +7364,14 @@ async def lifespan(app: FastAPI):
             _seeds.refresh_loop()
 
         threading.Thread(target=_pine_seed_jobs, daemon=True, name="pine_seed_jobs").start()
+
+    # ⭐ I1 / I3 (2026-11-29) -- a member's web data series (`api/services/member_series.py`) are fetched once
+    # per ET day after the close; a "now" source is recorded then. On the web pod, because `/api/bars/MY:*`
+    # answers from this pod's `/data/member_series.db`. Kill switch: MEMBER_SERIES_FETCH=0.
+    if (os.environ.get("MEMBER_SERIES_FETCH", "1") != "0"
+            and not _light_skip("member-series-fetch")):
+        from api.services import member_series as _member_series
+        _member_series.start_fetch_thread()
 
     # Self-healing breadth: refuse a degraded collector push (guard is in the push
     # route) AND recompute any degraded recent day from OUR bars so the Monitor's
@@ -12299,6 +12313,12 @@ app.add_middleware(_RequestTiming)
 # from Railway's / the front door's gateway failure and retry only the latter (api/app_response_stamp.py).
 from api.app_response_stamp import AppResponseStamp as _AppResponseStamp  # noqa: E402
 app.add_middleware(_AppResponseStamp)
+# ⭐ OUTERMOST OF ALL, AFTER AppResponseStamp (web in several processes, api/services/web_follower_proxy.py): in a
+# FOLLOWER every request off the allowlist is streamed to the leader before any layer here touches it (the leader's
+# own stack stamps, times and limits it); a leader-unreachable 503 carries no X-UCT-App, so the ride-throughs retry it.
+# In the single process (role "solo") it is one string compare and a pass-through. Rail: tests/test_web_follower_proxy.py.
+from api.services.web_follower_proxy import WebRoleMiddleware as _WebRole  # noqa: E402
+app.add_middleware(_WebRole)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
@@ -12899,6 +12919,9 @@ app.include_router(capture_auth_router.router)
 # bearer dependency by design). Outside /api/j2/notes/..., so mount order does
 # not matter (tests/test_main_router_order.py). Neither streams.
 app.include_router(notebook_personal_api_router.router)
+# H1 / I1 / I3 (2026-11-29): the member's own data series (upload, web link, refresh, list, delete).
+from api.routers import member_series as member_series_router  # noqa: E402
+app.include_router(member_series_router.router)
 app.include_router(notebook_inbound_email_router.router)
 app.include_router(community_router.router)
 app.include_router(dashboard_signposts_router.router)

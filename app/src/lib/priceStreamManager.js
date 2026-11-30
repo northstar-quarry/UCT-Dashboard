@@ -34,6 +34,7 @@ import { getQuotePush, whenQuotePush } from './quotePushGate'
 import {
   STREAM_WATCHDOG_MS, STREAM_WATCHDOG_TICK_MS, STREAM_RECONNECT_CAP_MS, LIVE_UI_CADENCE_MS,
 } from '../utils/streamStatus'
+import { installPageUnloading, isPageUnloading, notifySoon } from './pageUnloading'
 
 export const MAX_SSE_TICKERS = 50   // mirror of api/routers/stream.py MAX_SSE_TICKERS
 export const REBUILD_DEBOUNCE_MS = 400
@@ -180,6 +181,7 @@ function _connectBucket(bucket) {
   if (typeof EventSource === 'undefined') return  // SSR / non-browser safety
   const resumeParam = bucket.lastEventId
     ? `&last_event_id=${encodeURIComponent(bucket.lastEventId)}` : ''
+  installPageUnloading()   // (review of #3400) the unloading listeners, before this stream can be aborted
   const es = new EventSource(`/api/stream/prices?tickers=${bucket.key}${resumeParam}`)
   bucket.es = es
   bucket.lastMsg = Date.now()
@@ -298,6 +300,8 @@ function _connectBucket(bucket) {
   })
 
   es.onerror = () => {
+    // (2026-11-29) the document is being replaced (lib/pageUnloading.js): the detach's abort, not a network error
+    if (isPageUnloading()) return
     if (bucket.es !== es) return  // a rebuild/watchdog already replaced this connection
     try { es.close() } catch { /* ignore */ }
     bucket.es = null
@@ -308,7 +312,13 @@ function _connectBucket(bucket) {
       bucket.reconnectTimer = null
       if (_buckets.includes(bucket)) _connectBucket(bucket)
     }, delay)
-    _publish()
+    // ⚡ (2026-11-30, #3400's A/B 46355100045) THE SUBSCRIBERS ARE TOLD IN A TASK OF THEIR OWN. Chrome aborts a replaced
+    // document's streams in its frame detach BEFORE that document's pagehide (trace: onerror at +1 ms, pagehide at +122 ms
+    // of the CommitNavigation), so the unloading flag cannot see this abort; this notify re-rendered every subscriber
+    // synchronously inside the next document's commit (15-120 ms). The snapshot changes now (getSnapshot reads it at once);
+    // the notify runs in a timer, which a detached document never runs. A network error while shown is told one task later.
+    _refreshSnapshot()
+    notifySoon('prices', _publish)
   }
 }
 
@@ -393,6 +403,7 @@ export function clearPushedQuotes() {
  *  entry point (lib/panelContract.rail.test.js: transports belong to the pools). */
 export function openQuotesEventSource(url) {
   if (typeof EventSource === 'undefined') return null
+  installPageUnloading()   // (review of #3400) the unloading listeners, before this stream can be aborted
   return new EventSource(url)
 }
 

@@ -11,6 +11,8 @@ import UIcon from '../../ui/UIcon'
 import { proofOf, pineIdentityOf, VERDICT, PIT, PIT_SENTENCE, NOT_CHECKED } from '../engine/proofBadges'
 import { tvVerdictFor, onTvVerdictChange } from '../engine/tvVerdictClient'
 import { withoutGuardIds } from '../engine/ast/guardIdText'
+import { symTickersOf } from '../engine/otherSymbols'
+import { isMemberSeriesTicker, ensureMemberSeriesCatalog, onMemberSeriesChange } from '../engine/memberSeries'
 import styles from './ProofBadges.module.css'
 
 /** The proofs for `def`, with the served TradingView answer kept current. */
@@ -20,6 +22,17 @@ export function useProof(def, { blocked = null, servedHistory = null } = {}) {
   }, [def])
   const [tick, setTick] = useState(0)
   useEffect(() => (identity ? onTvVerdictChange(() => setTick((n) => n + 1)) : undefined), [identity])
+  // ⭐ H1 (2026-11-29) — an indicator reading the member's own data names where each series' history begins: the
+  // member's catalog is asked once, and the proof re-reads it when it lands
+  const readsMine = useMemo(() => {
+    try { return symTickersOf(def).some((t) => isMemberSeriesTicker(t)) } catch { return false }
+  }, [def])
+  useEffect(() => {
+    if (!readsMine) return undefined
+    const off = onMemberSeriesChange(() => setTick((n) => n + 1))
+    ensureMemberSeriesCatalog()
+    return off
+  }, [readsMine])
   const tv = identity ? tvVerdictFor(identity) : null
   const historyKey = Array.isArray(servedHistory) ? servedHistory.join('\u0001') : ''
   return useMemo(

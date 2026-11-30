@@ -1,0 +1,123 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "G9 optimise without fooling yourself: a walk-forward search over one or two settings of a signal indicator. Each period is scored on its own bars only (no look-ahead across folds); the pick made on period i is scored on period i+1; a period with too few signals reads 'too few' and takes no rank; a setting is said to have held up only when every pick was scored, in the top half and above its base rate; the overfit sentence is derived from the ranks; two settings land as one patch; Cancel stops the next combination.",
+ "mutants": [
+  {
+   "id": "G9-1",
+   "mutant": "an outcome inside a period reads bars of the next period (look-ahead across folds)",
+   "file": "app/src/components/chart/proof/walkForward.js",
+   "from": "  const inFold = bars.slice(0, fold.to)",
+   "to": "  const inFold = bars",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/walkForward.test.js",
+   "expectRed": "is not counted in its own"
+  },
+  {
+   "id": "G9-2",
+   "mutant": "the base rate of a period reads bars of the next period",
+   "file": "app/src/components/chart/proof/walkForward.js",
+   "from": "  const base = forwardStats(inFold, every, horizon)",
+   "to": "  const base = forwardStats(bars, every, horizon)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/walkForward.test.js",
+   "expectRed": "the known base rate"
+  },
+  {
+   "id": "G9-3",
+   "mutant": "the pick for period i is made on period i+1 (chosen on the data it is scored on)",
+   "file": "app/src/components/chart/proof/walkForward.js",
+   "from": "      const cell = c.perFold[i]",
+   "to": "      const cell = c.perFold[i + 1]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/walkForward.test.js",
+   "expectRed": "best on 2023 only"
+  },
+  {
+   "id": "G9-4",
+   "mutant": "too few signals in a period still gives a number",
+   "file": "app/src/components/chart/proof/walkForward.js",
+   "from": "  if (signal.count < minSignals) {",
+   "to": "  if (signal.count < 0) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/walkForward.test.js",
+   "expectRed": "has no rate and no rank"
+  },
+  {
+   "id": "G9-5",
+   "mutant": "a pick that does no better than its base rate out of sample still counts as holding up",
+   "file": "app/src/components/chart/proof/walkForward.js",
+   "from": "    const held = rank <= Math.ceil(of / 2) && oos.edge > 0",
+   "to": "    const held = rank <= Math.ceil(of / 2)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/walkForward.test.js",
+   "expectRed": "does no better than the base rate"
+  },
+  {
+   "id": "G9-6",
+   "mutant": "a pick ranked in the bottom half out of sample still counts as holding up",
+   "file": "app/src/components/chart/proof/walkForward.js",
+   "from": "    const held = rank <= Math.ceil(of / 2) && oos.edge > 0",
+   "to": "    const held = rank <= of && oos.edge > 0",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/walkForward.test.js",
+   "expectRed": "but in the bottom half out of sample"
+  },
+  {
+   "id": "G9-7",
+   "mutant": "a combination counts itself as ranked above itself",
+   "file": "app/src/components/chart/proof/walkForward.js",
+   "from": "1 + scored.filter((o) => o.perFold[f].edge > cell.edge).length",
+   "to": "1 + scored.filter((o) => o.perFold[f].edge >= cell.edge).length",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/walkForward.test.js",
+   "expectRed": "only on the first period"
+  },
+  {
+   "id": "G9-8",
+   "mutant": "the 'best on one period only' clause is dropped from the warning",
+   "file": "app/src/components/chart/proof/walkForward.js",
+   "from": "    const only = firsts.length === 1 ? `${w.label} is best on ${firsts[0].label} only. ` : ''",
+   "to": "    const only = ''",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/walkForward.test.js",
+   "expectRed": "best on 2023 only"
+  },
+  {
+   "id": "G9-9",
+   "mutant": "picks that keep changing are called a setting that held up",
+   "file": "app/src/components/chart/proof/walkForward.js",
+   "from": "  if (ids.length > 1) {",
+   "to": "  if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/walkForward.test.js",
+   "expectRed": "keep changing prove no single setting"
+  },
+  {
+   "id": "G9-10",
+   "mutant": "the grid cap is not enforced",
+   "file": "app/src/components/chart/proof/walkForward.js",
+   "from": "  if (total > MAX_COMBOS) return",
+   "to": "  if (total > MAX_COMBOS * 2) return",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/walkForward.test.js",
+   "expectRed": "past the cap is refused"
+  },
+  {
+   "id": "G9-11",
+   "mutant": "a repainting indicator is searched instead of withheld",
+   "file": "app/src/components/chart/proof/walkForward.js",
+   "from": "  if (trust.trust === TRUST.WITHHELD) return { status: SEARCH.WITHHELD",
+   "to": "  if (false) return { status: SEARCH.WITHHELD",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/walkForward.test.js",
+   "expectRed": "repainting indicator"
+  },
+  {
+   "id": "G9-12",
+   "mutant": "two settings land as one setting's patch (the pair is not one step)",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "  const patch = { ...patches[0], ops: patches.flatMap((p) => p.ops) }",
+   "to": "  const patch = { ...patches[0], ops: patches[0].ops }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/walkForward.test.js",
+   "expectRed": "ONE step of the draft"
+  },
+  {
+   "id": "G9-13",
+   "mutant": "Cancel does not stop the search (the next combination is still computed)",
+   "file": "app/src/components/chart/proof/WalkForwardPanel.jsx",
+   "from": "      isCancelled: () => token.current !== id,",
+   "to": "      isCancelled: () => false,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/WalkForwardPanel.test.jsx",
+   "expectRed": "Cancel stops the search"
+  }
+ ]
+}

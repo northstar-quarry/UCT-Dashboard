@@ -3,6 +3,7 @@
 // holds no stream; Retry reopens; the last one out closes it. The stream is the only thing faked.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { subscribe, retry, getSnapshot, tasStreamUrl, EMPTY_TAPE, _resetForTests } from './timeSalesStreamManager'
+import { __flushNotifySoonForTests } from './pageUnloading'
 
 class FakeES {
   static all = []
@@ -23,7 +24,8 @@ class FakeES {
     if (name === 'message') this.onmessage?.(e)
     else (this.listeners[name] || []).forEach((fn) => fn(e))
   }
-  fail(readyState) { this.readyState = readyState; this.onerror?.({}) }
+  // (2026-11-30) an error's listeners are told in a task of their own (lib/pageUnloading.js notifySoon): the task, run here
+  fail(readyState) { this.readyState = readyState; this.onerror?.({}); __flushNotifySoonForTests() }
 }
 
 const P = (seq, p = 10, s = 100) => ({ seq, t: Date.UTC(2026, 9, 12, 14, 30, seq), p, s, d: 'up', b: 0, o: 0, c: [] })

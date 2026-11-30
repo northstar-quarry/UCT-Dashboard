@@ -200,6 +200,17 @@ def expectations(passes: list, opts: dict) -> dict:
     return out
 
 
+#: (2026-11-30, cloud A/B 46343994399: STALE on 63 tf-zo presses, both sides, graded at 03:00 UTC Monday) NYSE early closes
+#: (13:00 ET). Chart times are ET wall-clock seconds labelled UTC (the app's adjustTime), so a session's close is that day
+#: at 13:00 or 16:00 "UTC".
+HALF_DAYS = {'2025-07-03', '2025-11-28', '2025-12-24', '2026-11-27', '2026-12-24', '2027-11-26', '2027-12-23'}
+
+
+def rth_close_ts(day_s: str) -> int:
+    d = datetime.strptime(day_s, '%Y-%m-%d').replace(tzinfo=timezone.utc)
+    return int((d + timedelta(hours=13 if day_s in HALF_DAYS else 16)).timestamp())
+
+
 def stale(nb_time, tf, exp, sym=None) -> bool:
     """(2026-11-28, cloud A/B 46211526393: STALE on every EVGN press, both sides) An intraday chart is stale when its newest
     bar is older than the market's frontier... unless that is the SYMBOL's own newest bar anywhere in the sweep (a thin
@@ -212,6 +223,12 @@ def stale(nb_time, tf, exp, sym=None) -> bool:
         own = (exp.get('intradayBySym') or {}).get(f'{str(sym or "").upper()}|{tf}') if sym else None
         if want is not None and own is not None and own < want:
             want = own
+        # ⭐ (2026-11-30) A REGULAR-HOURS CHART ENDS AT THE CLOSE: the frontier is the freshest bar the sweep saw, which
+        # after hours is an EXTENDED-session chart's post-market bar (16:57 on the 11/27 half day). A chart whose newest bar
+        # is the expected day's last regular-hours bar (12:59 on a half day, 15:59 otherwise, per timeframe) is current.
+        if want is not None and nb_time < want and exp.get('day') and tf in INTRA_MIN:
+            if nb_time >= rth_close_ts(exp['day']) - INTRA_MIN[tf] * 60:
+                return False
         return want is not None and nb_time < want
     d = day(nb_time)
     if tf in ('W', '1W'):
@@ -1020,6 +1037,13 @@ def self_check() -> None:
         assert got == want, (nm, got)
     assert close_check({'sym': 'BBB'}, cases['other-session'][0], ['flip-chart', 'flip-chart-2'], CLOSE_TOL)[1].get('skipped', '').startswith('sessions differ')
     assert _bar_session(1795784340) == 'rth' and _bar_session(1795821000) == 'ext' and _bar_session('2026-11-27') == 'rth'
+    # (2026-11-30) STALE after hours: the frontier is a post-market bar (16:57 label on the 11/27 half day). A regular-hours chart at
+    # the half day's last bar (12:59, 1m; 12:55, 5m) is current; one at 11:00 is stale; a normal day's 15:59 is current too
+    e2 = {'day': '2026-11-27', 'intraday': {'1': rth_close_ts('2026-11-27') + 4 * 3600 - 180, '5': rth_close_ts('2026-11-27') + 4 * 3600 - 900}, 'intradayBySym': {}}
+    assert not stale(rth_close_ts('2026-11-27') - 60, '1', e2) and not stale(rth_close_ts('2026-11-27') - 300, '5', e2), 'the half day close read as stale'
+    assert stale(rth_close_ts('2026-11-27') - 2 * 3600, '1', e2), 'a chart two hours old after the half day was not stale'
+    e3 = {'day': '2026-11-25', 'intraday': {'1': rth_close_ts('2026-11-25') + 3600}, 'intradayBySym': {}}
+    assert not stale(rth_close_ts('2026-11-25') - 60, '1', e3) and stale(rth_close_ts('2026-11-25') - 3 * 3600, '1', e3)
     print('grade self-check: CLOSE_MISMATCH ok (a two-week-old close, 0.6% over / 0.4% under, another symbol, another session, timeframe presses told apart)')
     g = [grade_switch(p, {'flips': []}, tfs, exp) for p in (clean, late, jumpy, old, tick, lag, moved, nopre, pnopre, ptick)]
     assert 'SHORT_PAINT' not in g[8]['flags'] and g[8]['full'] == 80, g[8]

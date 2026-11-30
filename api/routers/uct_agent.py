@@ -454,8 +454,14 @@ def _resume(body: ResumeIn, background: BackgroundTasks, user: dict, on_event, o
     if not planner_v2():
         raise HTTPException(status_code=404, detail="No step is waiting for that turn.")
     with _V2_LOCK:
-        p = _V2_PAUSED.pop(body.turnId, None)
-    if not p or p["uid"] != str(uid) or p["expires"] < time.time():
+        # look up, then pop ONLY the caller's own paused turn: another user's token (guessed or leaked) must never
+        # discard someone else's pending proposal
+        p = _V2_PAUSED.get(body.turnId)
+        if p and p["uid"] == str(uid):
+            _V2_PAUSED.pop(body.turnId, None)
+        else:
+            p = None
+    if not p or p["expires"] < time.time():
         raise HTTPException(status_code=410, detail="That proposal's turn has expired (a proposal is good for 10 minutes). Ask again.")
     try:
         slot = limits.admit(uid, new_request=False)

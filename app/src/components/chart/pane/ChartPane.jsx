@@ -90,7 +90,8 @@ const TYPED_INTENT_SAME_MS = 10_000
 import styles from '../../../pages/charts/ChartsWorkspace.module.css'
 
 import { STUDIO_DOCK_W_MAX, STUDIO_DOCK_W_MIN, STUDIO_DOCK_MIN_CHART_W, studioDockWidth } from './studioDock'
-import { resolveShowExtended } from '../../../utils/viewSession'
+import { resolveShowExtended, sessionToggleWrite } from '../../../utils/viewSession'
+import { noteSessionUse, noteSessionHover } from '../doubleBuffer'
 
 // Letters only, no modifier combos. Period allowed for class-share tickers
 // (BRK.B). Digits are deliberately EXCLUDED — they are timeframe shortcuts,
@@ -167,7 +168,7 @@ export function reserveNameFor(reserved, rowTicker, titleCollapsed, titleMode) {
   return titleMode === 'both' ? 'both' : 'whole'
 }
 /** Tests only. */
-export function __ladderFitsForTests() { return { remember: rememberLadderFit, at: ladderFitAt, provedAt: ladderFitProvedAt, futile: rememberFutileRefit, futileAt: futileRefitAt, clear: () => { _ladderFits.clear(); _ladderClips.clear(); _futileRefits.clear() } } }
+export function __ladderFitsForTests() { return { remember: rememberLadderFit, at: ladderFitAt, provedAt: ladderFitProvedAt, clipKeys: () => [..._ladderClips.keys()], futile: rememberFutileRefit, futileAt: futileRefitAt, clear: () => { _ladderFits.clear(); _ladderClips.clear(); _futileRefits.clear() } } }
 /** ⚡ (2026-11-27, chart 2's paced mount) The one-row ladder's clip ANSWER per chart and row signature. `isClipped`
  *  reads layout only when the signature moved since its last read, but that memory was the pane instance's: every
  *  remount (a board return, a paced chart) forced a layout on a row identical in every part of the signature, about
@@ -562,7 +563,10 @@ function ChartPane({
   // Written over what the canvas SHOWS (canvasCs), so flipping EXT changes nothing else the member sees
   // (a partial blob would otherwise take the defaults for every key it lacked).
   const setExtHours = useCallback((on) => {
-    writeActiveSettings({ ...canvasCs, extendedHoursShading: on, preset: 'custom' })
+    // (E1) the one derivation of this write (utils/viewSession.sessionToggleWrite): the double buffer's session layer is
+    // drawn with exactly this blob
+    noteSessionUse()   // (E1 review F2) the member uses the toggle: the double buffer prepares the other session from now on
+    writeActiveSettings(sessionToggleWrite(canvasCs, on))
   }, [canvasCs, writeActiveSettings])
 
   // ── UCT breadth line-chart quick-toggle ──
@@ -921,7 +925,9 @@ function ChartPane({
   const ladderLabelKey = ladderLabelKeyOf(hdr.titleMode, nameReserved, headerLabel)
   const ladderContent = `${sym}|${hdr.titleMode}|${ladderLabelKey}|${infoSig}|${visibleTfs.length}`
   useRowLadder({
-    on: oneRowMode,
+    // (2026-11-29) not before the pane's width is read (the mount's own layout effect, below): a fit at an unknown width was
+    // a whole climb of forced layouts thrown away by the measured one
+    on: oneRowMode && paneWidth != null,
     width: paneWidth,
     // (2026-11-29, item 2) the SYMBOL and title mode, not the full label: a company name landing later is not new content
     // (its room is reserved, and at the ticker-only levels it is not even shown); a re-fit for it moved the row after paint
@@ -1209,16 +1215,33 @@ function ChartPane({
   }, [statMenu])
   // ResizeObserver wiring for the responsive header fit (paneRef/paneWidth are
   // declared higher up — before the header computation that reads paneWidth).
-  useEffect(() => {
+  // ⚡ (2026-11-29, the cold first open: lane diag 46332266956) THE FIRST WIDTH IS READ IN THE MOUNT COMMIT, a layout
+  // effect. It was a passive effect: the pane painted its header at the unmeasured full row, then the width landed in a
+  // later task and the ladder climbed (up to ~14 renders, each with a 13-20 ms forced layout) AFTER that paint: the header
+  // jumped on every cold open. A state set in a layout effect renders synchronously, before the paint, so the ladder's
+  // start and its whole fit run in the mount's own commit chain and the first painted level is the final one (rail:
+  // ChartPane.widthBeforePaint.test.jsx). The read is the CONTENT box, as the observer's `contentRect` (the first callback
+  // then changes nothing): the border box minus borders and padding.
+  useLayoutEffect(() => {
     const el = paneRef.current
-    if (!el || typeof ResizeObserver === 'undefined') return undefined
+    if (!el) return undefined
     const apply = (w) => setPaneWidth((prev) => (prev != null && Math.abs(prev - w) < 2 ? prev : Math.round(w)))
     const applyOuter = () => {
       const w = Math.round(el.getBoundingClientRect().width)
       setPaneOuterWidth((prev) => (prev != null && Math.abs(prev - w) < 2 ? prev : w))
     }
-    apply(el.getBoundingClientRect().width)
+    const contentWidth = () => {
+      const r = el.getBoundingClientRect().width
+      let edge = 0
+      try {
+        const cs = getComputedStyle(el)
+        for (const k of ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth']) edge += parseFloat(cs[k]) || 0
+      } catch { /* the border box, as before */ }
+      return Math.max(0, r - edge)
+    }
+    apply(contentWidth())
     applyOuter()
+    if (typeof ResizeObserver === 'undefined') return undefined
     const ro = new ResizeObserver((entries) => {
       const cr = entries[0]?.contentRect
       if (cr) apply(cr.width)
@@ -1510,10 +1533,12 @@ function ChartPane({
   const oneRowHeader = oneRowMode
   const sessionCfg = (compact || isEcon || isPair) ? null : (isDWMtf
     ? { mode: 'dwm', view: sessionView, onView: setSessionView, extEnabled, extLabel, abbrev: integratedHeader || sessionForceAbbrev }
-    : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, abbrev: integratedHeader || sessionForceAbbrev })
+    : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, onHover: noteSessionHover, abbrev: integratedHeader || sessionForceAbbrev })
   // The chart widget's symbol menu (▾ after the company name): leverage + holdings.
-  const symbolMenuEl = (integratedHeader && slots?.symbolActions && !rowHideSymMenu) ? (
-    <SymbolActionsMenu styles={styles} themeVars={menuVars}>{slots.symbolActions}</SymbolActionsMenu>
+  // (2026-11-30, zero shifts) `symbolActionsSlot`: the host reserves the ▾'s place whether or not the symbol has actions
+  // (an inert, invisible caret of the same box until it has): actions arriving after the paint move nothing
+  const symbolMenuEl = (integratedHeader && (slots?.symbolActions || slots?.symbolActionsSlot) && !rowHideSymMenu) ? (
+    <SymbolActionsMenu styles={styles} themeVars={menuVars} inert={!slots?.symbolActions}>{slots?.symbolActions || null}</SymbolActionsMenu>
   ) : null
   const tfBarEl = showTfBar ? (
     <ChartTfBar

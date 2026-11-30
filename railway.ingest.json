@@ -34,7 +34,8 @@
       "api/services/provider_licensing_class.py",
       "api/services/yf_util.py",
       "requirements.txt",
-      "railway.ingest.json"
+      "railway.ingest.json",
+      "api/services/bars_cpu_pin.py"
     ]
   },
   "deploy": {
