@@ -89,7 +89,7 @@ export function fiberWhy(f) {
   } else {
     let h = f.memoizedState, g = a.memoizedState, i = 0
     const hk = []
-    while (h && g && i < 200) {
+    while (h && g && i < 2000) {
       const hv = h.memoizedState, gv = g.memoizedState
       if (!isEffect(hv) && !Object.is(hv, gv)) {
         // useMemo / useCallback keep [value, deps]: changed only when the value moved
