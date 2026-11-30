@@ -1688,7 +1688,9 @@ try {
         netSink.req.set(p.requestId, { url: String(p.request.url).replace(/^https?:\/\/[^/]+/, '').slice(0, 200), asked: Date.now() })
       } else if (m.method === 'Network.responseReceived' && netSink.req.has(p.requestId)) {
         const r = netSink.req.get(p.requestId); const h = (p.response || {}).headers || {}
-        Object.assign(r, { status: p.response.status, mime: p.response.mimeType, head: Date.now(), cache: h['cf-cache-status'] || h['x-cache'] || null, fromDisk: !!p.response.fromDiskCache })
+        const hv = (n) => { const k = Object.keys(h).find((x) => x.toLowerCase() === n); return k ? String(h[k]).slice(0, 240) : null }
+        Object.assign(r, { status: p.response.status, mime: p.response.mimeType, head: Date.now(), cache: h['cf-cache-status'] || h['x-cache'] || null, fromDisk: !!p.response.fromDiskCache,
+          servedBy: hv('x-bars-served-by'), serverTiming: hv('server-timing') })
       } else if (m.method === 'Network.loadingFinished' && netSink.req.has(p.requestId)) {
         Object.assign(netSink.req.get(p.requestId), { done: Date.now(), bytes: p.encodedDataLength })
       } else if (m.method === 'Network.loadingFailed' && netSink.req.has(p.requestId)) {
@@ -1721,7 +1723,7 @@ try {
       const reqs = []
       for (const [id, r] of netSink.req) {
         const rel = (t) => (t && keyWall) ? t - keyWall : null
-        const e = { url: r.url, status: r.status ?? null, asked: rel(r.asked), head: rel(r.head), done: rel(r.done), bytes: r.bytes ?? null, cache: r.cache ?? null, fromDisk: r.fromDisk || false, failed: r.failed || null }
+        const e = { url: r.url, status: r.status ?? null, asked: rel(r.asked), head: rel(r.head), done: rel(r.done), bytes: r.bytes ?? null, cache: r.cache ?? null, fromDisk: r.fromDisk || false, failed: r.failed || null, servedBy: r.servedBy ?? null, serverTiming: r.serverTiming ?? null }
         if (r.done && !r.failed && /json/.test(r.mime || '')) {
           try { const b = await c.send('Network.getResponseBody', { requestId: id }); e.body = summarize(b.base64Encoded ? Buffer.from(b.body, 'base64').toString('utf8') : b.body) } catch (err) { e.body = { unreadable: String(err).slice(0, 60) } }
         }

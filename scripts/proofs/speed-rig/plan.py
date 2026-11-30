@@ -125,6 +125,13 @@ def passes() -> list[dict]:
                                "--bump-history=XPO:60,ALX:1,STLD:15", "--net-press=" + ",".join(str(k) for k in range(40)), *J], 4, 0, "tf", "tf-net-bump-zo", "zo")
     add("COV-tf-net-logctl-zo", ["--tf=D", "--pattern=tf", "--tf-syms=all", "--dwell=2500", "--zoom-out-max=1", "--log-basis=1",
                                  "--net-press=" + ",".join(str(k) for k in range(40)), *J], 4, 0, "tf", "tf-net-logctl-zo", "zo")
+    # (2026-11-30, the lead: an in-session 'bars-replaced' / time-shift needs its evidence) the default m1 arrows and the default
+    # tf pass with EVERY press's bars / hist / lake answers captured (rig --net-press: URL, X-Bars-Served-By, server-timing,
+    # history_rev / history_changed_from). OPT-IN ("net")
+    add("COV-def-m1-arrows-net", [f"--board={BOARDS_DIR}/{dict(BOARDS)['m1']}.json", "--pattern=down", "--flips=12", "--dwell=1000",
+                                  "--net-press=" + ",".join(str(k) for k in range(12)), *J], 13, 0, "arrows", "m1", "def")
+    add("COV-tf-def-net", ["--tf=D", "--pattern=tf", "--tf-syms=3", "--dwell=2500", "--net-press=" + ",".join(str(k) for k in range(30)), *J],
+        4, 0, "tf", "tf-def-net", "def")
     add("COV-MEM50", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=50", "--dwell=1000", "--mem-probe=1", *J], 51, 0, "mem", "m1", "mem")
     # (2026-11-29, E1's cost) the same memory probe on boards of 1, 4 and 9 linked charts (boards/mem<N>-board.json): what
     # the double buffer's hidden layers (and E1's session pane) cost per chart as a board grows
@@ -481,8 +488,9 @@ def self_check() -> None:
     assert sorted(axis) == ["COV-tf-axis-def", "COV-tf-axis-scan-def", "COV-tf-axis-scan-zo", "COV-tf-axis-zo"], axis
     assert all("--tf-syms=all" in p["args"] and "--pattern=tf" in p["args"] for p in allp if p["name"] in axis)
     assert [n for n in names if n.startswith("COV-tf-net")] == ["COV-tf-net-zo", "COV-tf-net-force-zo", "COV-tf-net-stamp-zo", "COV-tf-net-bump-zo", "COV-tf-net-logctl-zo"]
-    assert [n for n in names if n.endswith("-net")] == ["COV-MEM50-9-net"]
-    optin = set(axis) | {"COV-tf-net-zo", "COV-tf-net-force-zo", "COV-tf-net-stamp-zo", "COV-tf-net-bump-zo", "COV-tf-net-logctl-zo", "COV-MEM50-9-net"}
+    assert sorted(n for n in names if n.endswith("-net")) == ["COV-MEM50-9-net", "COV-def-m1-arrows-net", "COV-tf-def-net"]
+    optin = set(axis) | {"COV-tf-net-zo", "COV-tf-net-force-zo", "COV-tf-net-stamp-zo", "COV-tf-net-bump-zo", "COV-tf-net-logctl-zo", "COV-MEM50-9-net",
+                          "COV-def-m1-arrows-net", "COV-tf-def-net"}
     allp = [p for p in allp if p["name"] not in optin]   # opt-in: the default-sweep counts below are the 49 passes' own
     names = [n for n in names if n not in optin]
     assert len(names) == 49 + len(ACT_PASSES) and len(set(names)) == len(names), len(names)

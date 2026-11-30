@@ -229,7 +229,25 @@ def rth_close_ts(day_s: str) -> int:
     return int((d + timedelta(hours=13 if day_s in HALF_DAYS else 16)).timestamp())
 
 
-def stale(nb_time, tf, exp, sym=None) -> bool:
+def press_chart_time(wall_ms):
+    """A press's wall clock (UTC epoch ms) on the charts' clock: ET wall-clock seconds labelled UTC. US Eastern by its own rule
+    (DST from the second Sunday of March 2:00 to the first Sunday of November 2:00, local), no tz database needed."""
+    if not isinstance(wall_ms, (int, float)):
+        return None
+    import datetime as _dt
+    u = _dt.datetime.fromtimestamp(wall_ms / 1000, _dt.timezone.utc).replace(tzinfo=None)
+
+    def nth_sunday(y, m, n):
+        d = _dt.datetime(y, m, 1)
+        d += _dt.timedelta(days=(6 - d.weekday()) % 7)
+        return d + _dt.timedelta(weeks=n - 1)
+    start = nth_sunday(u.year, 3, 2) + _dt.timedelta(hours=2 + 5)    # 2:00 EST = 07:00 UTC
+    end = nth_sunday(u.year, 11, 1) + _dt.timedelta(hours=2 + 4)     # 2:00 EDT = 06:00 UTC
+    off = 4 if start <= u < end else 5
+    return int((u - _dt.timedelta(hours=off)).replace(tzinfo=_dt.timezone.utc).timestamp())
+
+
+def stale(nb_time, tf, exp, sym=None, press_wall=None) -> bool:
     """(2026-11-28, cloud A/B 46211526393: STALE on every EVGN press, both sides) An intraday chart is stale when its newest
     bar is older than the market's frontier... unless that is the SYMBOL's own newest bar anywhere in the sweep (a thin
     name's last print is often before the close): then older than that."""
@@ -241,6 +259,12 @@ def stale(nb_time, tf, exp, sym=None) -> bool:
         own = (exp.get('intradayBySym') or {}).get(f'{str(sym or "").upper()}|{tf}') if sym else None
         if want is not None and own is not None and own < want:
             want = own
+        # ⭐ (2026-11-30, the in-session run: STALE on a chart showing its own current minute) IN A LIVE SESSION THE FRONTIER
+        # MOVES: the sweep's freshest bar is the minute the SWEEP ENDED, and a press ten minutes earlier could not show it. A
+        # press is judged against the bars that existed AT the press: its own minute, less the derived frontier's 2 bars
+        pc = press_chart_time(press_wall)
+        if want is not None and pc is not None and tf in INTRA_MIN:
+            want = min(want, pc - 2 * INTRA_MIN[tf] * 60)
         # ⭐ (2026-11-30) A REGULAR-HOURS CHART ENDS AT THE CLOSE: the frontier is the freshest bar the sweep saw, which
         # after hours is an EXTENDED-session chart's post-market bar (16:57 on the 11/27 half day). A chart whose newest bar
         # is the expected day's last regular-hours bar (12:59 on a half day, 15:59 otherwise, per timeframe) is current.
@@ -453,7 +477,7 @@ def grade_switch(p: dict, rec: dict, tfs: dict, exp: dict) -> dict:
                     flags.add('WRONG_CHART')
                     break
         ctf = p.get('tf') if (p.get('dir') == 'tf' and cid == 'flip-chart' and p.get('tf')) else tfs.get(cid)   # a timeframe press (--pattern=tf): its own tf
-        if stale(fin.get('nb', [None])[0] if fin.get('nb') else None, ctf, exp, _first_word(fin.get('ds') or fin.get('hs')) or p.get('sym')):
+        if stale(fin.get('nb', [None])[0] if fin.get('nb') else None, ctf, exp, _first_word(fin.get('ds') or fin.get('hs')) or p.get('sym'), p.get('keyWall')):
             flags.add('STALE')
         vis = [c for c in changes if c[0] != 'history-changed']
         full = (vis[-1][1] + shown[cid]) if vis else shown[cid]
@@ -1168,6 +1192,17 @@ def self_check() -> None:
     ex = {**exp, 'intraday': {'1': 1000}, 'intradayBySym': {'EVGN|1': 940, 'AAA|1': 1100}}
     assert not stale(940, '1', ex, 'EVGN') and stale(930, '1', ex, 'EVGN') and stale(940, '1', ex, 'AAA') and stale(940, '1', ex)
     assert not stale(1000, '1', ex, 'AAA')   # a name newer than the market frontier is judged by the frontier, never worse
+    # (2026-11-30) in session: a press at 15:14:45Z (10:14:45 ET) showing its 10:14 bar is current though the sweep's frontier is
+    # 10:24; one showing 10:05 is stale. The chart clock is ET wall-clock seconds labelled UTC
+    import calendar as _cal
+    et = lambda hh, mm: _cal.timegm((2026, 11, 30, hh, mm, 0))  # noqa: E731
+    live = {'day': '2026-11-30', 'intraday': {'1': et(10, 24)}, 'intradayBySym': {}}
+    wall = (_cal.timegm((2026, 11, 30, 15, 14, 45))) * 1000
+    assert not stale(et(10, 14), '1', live, 'AAA', wall), 'a press showing its own current minute read as stale'
+    assert stale(et(10, 5), '1', live, 'AAA', wall), 'a press ten minutes behind its own minute read as current'
+    assert stale(et(10, 14), '1', live, 'AAA'), 'without the press time the sweep frontier still applies'
+    assert press_chart_time(_cal.timegm((2026, 7, 1, 14, 0, 0)) * 1000) == _cal.timegm((2026, 7, 1, 10, 0, 0)), 'EDT offset'
+    assert press_chart_time(_cal.timegm((2026, 11, 30, 15, 0, 0)) * 1000) == _cal.timegm((2026, 11, 30, 10, 0, 0)), 'EST offset'
     assert tf_paints('240', 14400) and not tf_paints('240', 3600) and tf_paints('M', 30 * 86400) and tf_paints('5', None) is None
     # (2026-11-28) a thin ticker: ACGLN M -> 1m drawn at 180 s (below the old interval), IMRN 5m -> 15m at 2700 s (the series
     # swapped: the old gap 300 is no multiple of 900, the rows moved); an old thin 5m chart still on screen is not 15m
