@@ -1303,6 +1303,7 @@ try {
   if (MEM_PROBE) { out.memStart = await memNow(); console.log(`memory at the start: ${JSON.stringify(out.memStart)}`); save() }
   // (2026-11-28) how the timeframe presses' right edges settled (useBarSnapshotBars `window.__uctTfEdge`): current / closed / live / asked
   out.tfEdgeStart = await run(`(()=>{const s=window.__uctTfEdge;return s?{...s}:null})()`)
+  if (DB_STATS) { out.flStart = await run(`(()=>{const s=window.__uctFrameLoop;return s?{...s}:null})()`) }
   if (DB_STATS) { out.dbStart = await run(`(()=>{const s=window.__uctDoubleBuffer;return s?JSON.parse(JSON.stringify({flips:s.flips,switches:s.switches,why:s.why,retargets:s.retargets,freshened:s.freshened,freshenRefused:s.freshenRefused,freshenMissed:s.freshenMissed,extFlips:s.extFlips,extFallbacks:s.extFallbacks,log:Array.isArray(s.log)?s.log.slice(-300):undefined,last:Array.isArray(s.last)?s.last.slice(-32):undefined})):null})()`); save() }
   if (replay) {
     out.replay = await replay.finalReport(); save()
@@ -1806,6 +1807,9 @@ try {
     out.dbPass = { flips, switches, flipRate: flips + switches ? Math.round(1000 * flips / (flips + switches)) / 10 : null, why, freshened: dd('freshened'), freshenRefused: dd('freshenRefused'), freshenMissed: dd('freshenMissed'), extFlips: dd('extFlips'), extFallbacks: dd('extFallbacks'), present: !!out.dbEnd }
     { const e0 = out.tfEdgeStart || {}, e1 = await run(`(()=>{const s=window.__uctTfEdge;return s?{...s}:null})()`) || null
       out.tfEdgePass = e1 ? Object.fromEntries(['current', 'closed', 'live', 'asked'].map((k) => [k, (e1[k] || 0) - (e0[k] || 0)])) : null }
+    // (#3339) how many gate openings took the prepared path (no measurement in the flip's first frame) this pass
+    { const f0 = out.flStart || {}, f1 = await run(`(()=>{const s=window.__uctFrameLoop;return s?{...s}:null})()`)
+      out.flPass = f1 ? { preparedShows: (f1.preparedShows || 0) - (f0.preparedShows || 0), plainShows: (f1.plainShows || 0) - (f0.plainShows || 0) } : null }
     console.log(`double buffer this pass: ${JSON.stringify(out.dbPass)}`)
     save()
   }
