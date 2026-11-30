@@ -30,6 +30,7 @@ import { URL_OWNING_PANELS, panelNameFor } from './panels'
 import {
   PANEL_COUNTS, applyChannelSym, isCompatChannel, normalizeLayout, normalizeView, panelChannel,
   panelSym, serializeLayout, setCount, setPanelView,
+  saveBoard as saveBoardIn, deleteBoard as deleteBoardIn, presetsOfBoard, restoreBoard as restoreBoardIn,
 } from './boardModel'
 import { ARRANGEMENTS, arrangementOf, arrangementsFor, setArrangement } from './boardLayout'
 
@@ -232,10 +233,69 @@ export function buildTerminalPageHost({ read, save, setGroupSym, location, navig
     const layout = v.layout ? normalizeLayout(v.layout) : null
     return { layout, syms: v.syms || {}, writable: v.writable === true, auth: v.auth || null }
   }
+  // ── SAVED BOARDS (the Boards menu's library), through the shell's OWN state and writers: `library` / `saveLibrary`
+  // (useTerminalLayout), `openNamed` (the shell's open), and boardModel's pure saveBoard / deleteBoard / restoreBoard —
+  // exactly what BoardsMenu's Save, open and Delete call. A library that is unreadable or newer is never written over.
+  const lib = () => {
+    const v = read() || {}
+    const library = v.library && Array.isArray(v.library.boards) ? v.library : null
+    const ok = !!library && typeof v.saveLibrary === 'function' && v.libraryStatus !== 'unreadable' && v.libraryStatus !== 'newer'
+    return { library, saveLibrary: v.saveLibrary, openNamed: v.openNamed, current: v.currentBoard || null, writable: ok }
+  }
+  const savedBoards = {
+    /** null while the library is not handed over (an older shell, a pop-out) */
+    snapshot() {
+      const { library, current, writable } = lib()
+      if (!library) return null
+      return { boards: library.boards.map((b) => ({ id: b.id, name: b.name, openedAt: b.openedAt ?? null })), current, writable }
+    },
+    /** Save the board on screen as `name`: `{ ok, board: {id, name}, reason? }`. A name already used is refused (never overwritten). */
+    saveAs(name) {
+      const { library, saveLibrary, writable } = lib()
+      const { layout, syms } = now()
+      if (!writable || !layout) return { ok: false, reason: 'unwritable' }
+      const res = saveBoardIn(library, name, layout, syms)
+      if (!res.ok) return { ok: false, reason: res.reason }
+      if (library.boards.some((b) => b.id === res.board.id)) return { ok: false, reason: 'exists' }
+      if (saveLibrary(res.library) === false) return { ok: false, reason: 'unwritable' }
+      return { ok: true, board: { id: res.board.id, name: res.board.name } }
+    },
+    /** Open a saved board by id through the shell's own open: `{ ok, before?: serial }` (the board it replaced). */
+    open(id) {
+      const { library, openNamed } = lib()
+      const board = library?.boards.find((b) => b.id === id)
+      if (!board || typeof openNamed !== 'function') return { ok: false }
+      const { layout } = now()
+      const before = layout ? serializeLayout(layout) : null
+      return openNamed(board) === false ? { ok: false } : { ok: true, before }
+    },
+    /** Delete a saved board: `{ ok, undo: {board, presets, index} }` — what restore needs to put it back. */
+    remove(id) {
+      const { library, saveLibrary, writable } = lib()
+      if (!writable) return { ok: false, reason: 'unwritable' }
+      const index = library.boards.findIndex((b) => b.id === id)
+      if (index < 0) return { ok: false, reason: 'gone' }
+      const board = library.boards[index]
+      const presets = presetsOfBoard(library, id)
+      if (saveLibrary(deleteBoardIn(library, id)) === false) return { ok: false, reason: 'unwritable' }
+      return { ok: true, undo: { board, presets, index } }
+    },
+    /** Put a deleted board back (the delete's Undo): boardModel.restoreBoard into the CURRENT library. */
+    restore(undo) {
+      const { library, saveLibrary, writable } = lib()
+      if (!writable || !undo?.board) return { ok: false, reason: 'unwritable' }
+      const res = restoreBoardIn(library, undo.board, undo.presets || {}, undo.index ?? null)
+      if (!res.ok) return { ok: false, reason: res.reason }
+      return saveLibrary(res.library) === false ? { ok: false, reason: 'unwritable' } : { ok: true }
+    },
+    /** Delete a board this request saved (the save's Undo). */
+    removeSaved(id) { return savedBoards.remove(id) },
+  }
   return {
     surface: TERMINAL_SURFACE,
     location: typeof location === 'function' ? location : () => '/terminal',
     ...(navigate ? { navigate } : {}),
+    terminalSavedBoards: savedBoards,
     terminalBoard: {
       /** null while the board has not loaded */
       snapshot() {

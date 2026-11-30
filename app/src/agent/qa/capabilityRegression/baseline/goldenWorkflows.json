@@ -1789,6 +1789,59 @@
           }
         }
       ]
+    },
+    {
+      "id": "GW-36.terminal-saved-board-delete-undo",
+      "source": "Terminal saved boards (11-29, D31): delete a saved board through its card, then Undo puts it back where it was with its ticker preset",
+      "capabilities": [
+        "terminal.deleteBoard",
+        "agent.undo"
+      ],
+      "board": "TERMINAL",
+      "steps": [
+        {
+          "say": "delete my Swing board",
+          "model": {
+            "ops": [
+              {
+                "action": "terminal.deleteBoard",
+                "target": "$terminalSavedBoards",
+                "args": {
+                  "board": "bswing"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "proposal": true,
+            "unchanged": true
+          },
+          "approve": true,
+          "afterApprove": {
+            "terminal": {
+              "boards": [],
+              "presets": {}
+            },
+            "receipt": true,
+            "undoable": true
+          }
+        },
+        {
+          "say": "undo",
+          "expect": {
+            "restored": true,
+            "terminal": {
+              "boards": [
+                "Swing"
+              ],
+              "presets": {
+                "AMD": "bswing"
+              }
+            },
+            "modelTurns": 0
+          }
+        }
+      ]
     }
   ]
 }

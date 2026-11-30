@@ -7404,6 +7404,51 @@
     }
    }
   },
+  "terminal.saveBoard": {
+   "digest": "afe0031b23a6f501",
+   "phrasings": {
+    "save this board as Earnings": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "save my terminal board as Earnings": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "terminal.openBoard": {
+   "digest": "38cf43a58838fe50",
+   "phrasings": {
+    "open my Swing board": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "switch to the Swing board": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "terminal.deleteBoard": {
+   "digest": "0d3b5b811bfebd29",
+   "phrasings": {
+    "delete my Swing board": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "get rid of the Swing board": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
   "stock.ftdMarket": {
    "digest": "c3c6ce270b852a87",
    "phrasings": {
@@ -7716,6 +7761,11 @@
    "gap": false,
    "mode": null
   },
+  "refuse.terminal.delete-board.dismissed": {
+   "digest": "682b2b21138f1bf6",
+   "gap": false,
+   "mode": null
+  },
   "refuse.trading-unsupported": {
    "digest": "b17079783f75d3ac",
    "gap": false,
@@ -7955,6 +8005,11 @@
   },
   "GW-35.drawing-add-arrow": {
    "digest": "936b8274f624215f",
+   "gap": false,
+   "mode": null
+  },
+  "GW-36.terminal-saved-board-delete-undo": {
+   "digest": "fb82c2b4ecc5ffac",
    "gap": false,
    "mode": null
   }

@@ -176,7 +176,7 @@ export const GROUPS = [
   // the Terminal only, so on /charts this group's manifest, title and words are exactly as before; on the Terminal its
   // words are TERMINAL_WORDS below, read only while the page host is the Terminal's (namedGroups, `names.terminal`).
   { id: 'workspace', title: 'Widgets on the board (add, remove, move, resize, arrange, link, widget tabs)', domains: ['widget'],
-    actions: ['terminal.board', 'terminal.runCommand', 'terminal.buildBoard', 'terminal.setPanelView'],
+    actions: ['terminal.board', 'terminal.runCommand', 'terminal.buildBoard', 'terminal.setPanelView', 'terminal.saveBoard', 'terminal.openBoard', 'terminal.deleteBoard'],
     // CG-14 / CG-16 (corpus #769): "get rid of the AMD chart", "give me new charts for AAPL and MSFT" (widget.addCharts — the
     // existing charts stay; chartGrid.set only with a count, grid or equal-size words, or a replace)
     words: [/\bwidgets?\b/, /\bworkspaces?\b/, /\bboard\b/, /\b(another|new|one more|second|extra) charts?\b/, /\b(add|open|close|remove|delete|get rid of|ditch|kill|lose|drop)\b.*\bcharts?\b/, /\b(move|resize|arrange|rearrange|swap|wider|narrower|taller|shorter|bigger|smaller|fill|side by side|grid of|left|right|top|bottom)\b/,

@@ -23,7 +23,7 @@ const EVERYWHERE = ['stock.profile', 'stock.earnings', 'stock.compare', 'news.la
 const PAGE_WRITES = {
   screener: ['screener.openSaved', 'screener.saveAs', 'screener.renameSaved', 'screener.duplicateSaved', 'screener.deleteSaved'],
   journal: ['journal.createNote'],
-  terminal: ['terminal.runCommand', 'terminal.buildBoard', 'terminal.setPanelView'],
+  terminal: ['terminal.runCommand', 'terminal.buildBoard', 'terminal.setPanelView', 'terminal.saveBoard', 'terminal.openBoard', 'terminal.deleteBoard'],
 }
 
 describe('surfaces (W2-C1)', () => {

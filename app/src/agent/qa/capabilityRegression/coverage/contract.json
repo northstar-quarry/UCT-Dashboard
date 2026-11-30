@@ -3360,10 +3360,49 @@
    ],
    "fast": false
   },
+  "terminal.deleteBoard": {
+   "domain": "terminal",
+   "group": "workspace",
+   "target": "terminalSavedBoards",
+   "risk": "confirm",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "terminal"
+   ],
+   "fast": false
+  },
+  "terminal.openBoard": {
+   "domain": "terminal",
+   "group": "workspace",
+   "target": "terminalSavedBoards",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": false,
+   "surfaces": [
+    "terminal"
+   ],
+   "fast": false
+  },
   "terminal.runCommand": {
    "domain": "terminal",
    "group": "workspace",
    "target": "terminalBoard",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "terminal"
+   ],
+   "fast": false
+  },
+  "terminal.saveBoard": {
+   "domain": "terminal",
+   "group": "workspace",
+   "target": "terminalSavedBoards",
    "risk": "local",
    "reversible": true,
    "undo": "exact",

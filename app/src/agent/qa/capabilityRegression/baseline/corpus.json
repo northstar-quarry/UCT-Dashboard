@@ -17664,6 +17664,132 @@
       ]
     },
     {
+      "id": "terminal.saveBoard",
+      "source": "Terminal saved boards (11-29): save / open / delete the Boards menu's boards through the Terminal's page host (the TERMINAL board's library holds \"Swing\"), plain member phrasings",
+      "capabilities": [
+        "terminal.saveBoard"
+      ],
+      "board": "TERMINAL",
+      "needs": [
+        "terminal.saveBoard"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "terminal.saveBoard",
+            "target": "$terminalSavedBoards",
+            "args": {
+              "name": "Earnings"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "terminal": {
+          "boards": [
+            "Swing",
+            "Earnings"
+          ],
+          "count": 4
+        },
+        "receipt": true,
+        "undoable": true,
+        "refusal": false
+      },
+      "undo": {
+        "say": "undo",
+        "expect": {
+          "restored": true
+        }
+      },
+      "phrasings": [
+        "save this board as Earnings",
+        "save my terminal board as Earnings"
+      ]
+    },
+    {
+      "id": "terminal.openBoard",
+      "source": "Terminal saved boards (11-29): save / open / delete the Boards menu's boards through the Terminal's page host (the TERMINAL board's library holds \"Swing\"), plain member phrasings",
+      "capabilities": [
+        "terminal.openBoard"
+      ],
+      "board": "TERMINAL",
+      "needs": [
+        "terminal.openBoard"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "terminal.openBoard",
+            "target": "$terminalSavedBoards",
+            "args": {
+              "board": "bswing"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "terminal": {
+          "count": 2,
+          "current": "Swing",
+          "boards": [
+            "Swing"
+          ],
+          "groups": {
+            "A": "AMD"
+          }
+        },
+        "receipt": true,
+        "refusal": false
+      },
+      "phrasings": [
+        "open my Swing board",
+        "switch to the Swing board"
+      ]
+    },
+    {
+      "id": "terminal.deleteBoard",
+      "source": "Terminal saved boards (11-29): save / open / delete the Boards menu's boards through the Terminal's page host (the TERMINAL board's library holds \"Swing\"), plain member phrasings",
+      "capabilities": [
+        "terminal.deleteBoard"
+      ],
+      "board": "TERMINAL",
+      "needs": [
+        "terminal.deleteBoard"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "terminal.deleteBoard",
+            "target": "$terminalSavedBoards",
+            "args": {
+              "board": "bswing"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "proposal": true,
+        "unchanged": true,
+        "proposalSays": [
+          "Swing"
+        ]
+      },
+      "approve": true,
+      "afterApprove": {
+        "terminal": {
+          "boards": [],
+          "presets": {},
+          "count": 4
+        },
+        "receipt": true
+      },
+      "phrasings": [
+        "delete my Swing board",
+        "get rid of the Swing board"
+      ]
+    },
+    {
       "id": "stock.ftdMarket",
       "source": "Terminal data wave 15 (11-28): the Agent half of the bare FTD, the bare OIC and PEER's licensed list (gap audit N-A4 / N-A5), plain member phrasings",
       "kinds": "ALL",
@@ -19064,6 +19190,55 @@
           "afterDismiss": {
             "proposal": false,
             "receipt": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "refuse.terminal.delete-board.dismissed",
+      "source": "Terminal saved boards (11-29, D31): deleting a saved board never runs without Apply — even when the model plans it as apply — and a Dismiss keeps the board",
+      "capabilities": [
+        "terminal.deleteBoard"
+      ],
+      "board": "TERMINAL",
+      "steps": [
+        {
+          "say": "delete my Swing board",
+          "model": {
+            "disposition": "apply",
+            "ops": [
+              {
+                "action": "terminal.deleteBoard",
+                "target": "$terminalSavedBoards",
+                "args": {
+                  "board": "bswing"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "unchanged": true,
+            "proposal": true,
+            "receipt": false,
+            "terminal": {
+              "boards": [
+                "Swing"
+              ]
+            }
+          },
+          "dismiss": true,
+          "afterDismiss": {
+            "unchanged": true,
+            "proposal": false,
+            "receipt": false,
+            "terminal": {
+              "boards": [
+                "Swing"
+              ],
+              "presets": {
+                "AMD": "bswing"
+              }
+            }
           }
         }
       ]

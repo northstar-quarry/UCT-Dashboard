@@ -6,6 +6,15 @@
 //   terminal.buildBoard     a WRITE: the panel count, the arrangement and codes in panels in one go. Always PROPOSED
 //                           (risk confirm): it can rearrange the whole board, so the member approves it first.
 //   terminal.setPanelView   a WRITE: one panel's sort and hidden columns (its view slot), or back to its defaults.
+//   terminal.saveBoard      a WRITE: save the board on screen under a new name in the Boards menu (a name in use is refused,
+//                           never overwritten). Undo deletes the board it saved.
+//   terminal.openBoard      a WRITE: open one of the member's saved boards, through the shell's own open (Back to my layout
+//                           / its own tab, as the Boards menu does). No Agent Undo: the shell's own way back is kept.
+//   terminal.deleteBoard    a WRITE: delete one saved board. Always PROPOSED (D31: risk confirm); Undo puts it back where it
+//                           was, with the ticker presets that opened it (boardModel.restoreBoard, through the host).
+//
+// The saved boards are their own kind (`terminalSavedBoards`): the host's `terminalSavedBoards` door (pages/terminal/
+// terminalAgentHost: the shell's `library` / `saveLibrary` / `openNamed` with boardModel's save / delete / restore).
 //
 // Every write is the whole stored board plus the /charts groups (A-D) it moved, handed to the page host's ONE door
 // (`host.terminalBoard.apply`: the layout hook's own `save` and `setGroupSym`). Undo hands back the board exactly as it
@@ -91,6 +100,88 @@ function boardText(s) {
     lines.push(`• Panel ${p.panel}: ${p.command || p.code} (${p.label})${p.group ? '' : ', not linked'}${v}${h}`)
   }
   return lines.join('\n')
+}
+
+// ── SAVED BOARDS (the Boards menu's library) ──
+const SAVED_REF = 'terminalSavedBoards'
+const sameName = (a, b) => {
+  const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+  return norm(a) === norm(b)
+}
+const q = (n) => `“${n}”`
+const MAX_BOARD_NAME = 60
+
+function savedSnap(host) {
+  const src = host?.terminalSavedBoards
+  const s = src && src.snapshot()
+  if (!s) return null
+  return { ref: SAVED_REF, label: 'Saved Terminal boards', boards: (s.boards || []).map(b => ({ id: b.id, name: b.name, ...(b.openedAt != null ? { openedAt: b.openedAt } : {}) })), current: s.current || null, writable: s.writable === true }
+}
+const findSaved = (st, id) => st.boards.find(b => b.id === String(id ?? '')) || null
+const oneBoardChange = (st) => (st.op ? 'One saved-board change at a time — ask for the next one after this.' : null)
+const unwritable = (st) => (st.writable ? null : 'Your saved boards are read-only right now: they are still loading, or the stored list could not be read (or was saved by a newer version).')
+
+export const terminalSavedBoardsKind = {
+  name: 'terminalSavedBoards',
+  source: 'terminalSavedBoards',
+  unavailable: "Saved Terminal boards aren't available here. Open the UCT Terminal to save, open or delete a board.",
+  boardScoped: false,
+  selfDescribing: true,
+  persistsInCommit: true,
+  list: (host) => { const s = savedSnap(host); return s ? [s] : [] },
+  read: (host, ref) => (ref === SAVED_REF ? savedSnap(host) : null),
+  stateOf: (s) => ({ ...s, op: null }),
+  patch: (before, after) => after.op || null,
+  async commit(host, ref, patch) {
+    const src = host.terminalSavedBoards
+    if (!src) throw new Error('the saved Terminal boards are not on this page')
+    if (patch.save) {
+      const r = src.saveAs(patch.save.name)
+      if (!r?.ok) throw new Error(r?.reason === 'exists' ? `you already have a board named ${q(patch.save.name)}` : r?.reason === 'full' ? 'your Boards menu is full — delete one first' : 'the Terminal did not save the board')
+      return { undoData: { id: r.board.id } }
+    }
+    if (patch.open) {
+      const r = src.open(patch.open.id)
+      if (!r?.ok) throw new Error(`${q(patch.open.name)} did not open`)
+      return {}
+    }
+    if (patch.remove) {
+      const r = src.remove(patch.remove.id)
+      if (!r?.ok) throw new Error(r?.reason === 'gone' ? `${q(patch.remove.name)} is already gone` : 'the Terminal did not delete the board')
+      return { undoData: r.undo }
+    }
+    if (patch.restore) {
+      const r = src.restore(patch.restore)
+      if (!r?.ok) throw new Error(r?.reason === 'exists' ? `a board named ${q(patch.restore.board?.name)} is back already` : r?.reason === 'full' ? 'your Boards menu is full' : 'the Terminal did not put the board back')
+      return {}
+    }
+    throw new Error('nothing to do')
+  },
+  landed(s, patch) {
+    if (!s) return false
+    if (patch.save) return s.boards.some(b => sameName(b.name, patch.save.name))
+    if (patch.open) { const b = findSaved(s, patch.open.id); return !!b && (s.current === b.name || (b.openedAt ?? null) !== (patch.open.since ?? null)) }
+    if (patch.remove) return !findSaved(s, patch.remove.id)
+    if (patch.restore) return !!findSaved(s, patch.restore.board?.id)
+    return false
+  },
+  // Undo: a save deletes the board it saved; a delete puts the board back (restoreBoard). Opening keeps the shell's own way back.
+  undoPatch(item) {
+    const p = item.patch || {}
+    if (p.save) return item.undoData?.id ? { remove: { id: item.undoData.id, name: p.save.name } } : null
+    if (p.remove) return item.undoData?.board ? { restore: item.undoData } : null
+    if (p.restore) return { remove: { id: p.restore.board.id, name: p.restore.board.name } }
+    return null
+  },
+  fingerprint: (s) => JSON.stringify(s.boards.map(b => [b.id, b.name])),
+  // what one item owns: the board it saved / deleted — another board saved or renamed since does not block its Undo
+  fingerprintFor(host, s, item) {
+    const p = item.patch || {}
+    const id = p.save ? item.undoData?.id : p.remove ? p.remove.id : p.restore ? p.restore.board?.id : p.open?.id
+    const name = p.save ? p.save.name : p.remove ? p.remove.name : p.restore ? p.restore.board?.name : null
+    const b = s.boards.find(x => x.id === id) || (name ? s.boards.find(x => sameName(x.name, name)) : null)
+    return JSON.stringify(b ? [b.id, b.name] : null)
+  },
 }
 
 let registered = false
@@ -180,5 +271,75 @@ export function registerTerminalBoardCapabilities() {
     apply: applyStep('view'),
     noop: () => 'That panel is already shown that way',
     describe,
+  })
+
+  registerTargetKind(terminalSavedBoardsKind)
+  registerContextProvider({
+    key: 'terminalSavedBoards',
+    build: (host, refFor) => {
+      const s = savedSnap(host)
+      if (!s) return undefined
+      return [{
+        ref: refFor('terminalSavedBoards', SAVED_REF), label: 'Saved Terminal boards (the Boards menu: save, open, delete here)',
+        yours: s.boards.slice(0, 40).map(b => ({ id: b.id, name: b.name })), open: s.current,
+        ...(s.writable ? {} : { readOnly: true }),
+      }]
+    },
+  })
+  const saved = { surfaces: SURFACES, target: 'terminalSavedBoards', exclusive: true, exclusiveReason: 'Do the saved-board change on its own, then ask for anything else.' }
+
+  registerCapability({
+    ...saved,
+    name: 'terminal.saveBoard',
+    summary: 'Save the Terminal board on screen under a new name in the Boards menu. Use it for "save this board as Earnings". A name already in use is refused, never overwritten. Undo deletes the board it saved.',
+    hints: 'target = the ref of the saved Terminal boards entry. name = the name the member gave, as said.',
+    args: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'], additionalProperties: false },
+    check(st, { name }) {
+      const n = String(name || '').trim()
+      if (!n) return 'A saved board needs a name.'
+      if (n.length > MAX_BOARD_NAME) return `Board names can be at most ${MAX_BOARD_NAME} characters.`
+      const clash = st.boards.find(b => sameName(b.name, n))
+      if (clash) return `You already have a board named ${q(clash.name)} — I won't overwrite it. Pick another name.`
+      return unwritable(st) || oneBoardChange(st)
+    },
+    apply: (st, { name }) => ({ ...st, op: { save: { name: String(name).trim() } } }),
+    describe: (b, a) => (a.op?.save ? `Saved this board as ${q(a.op.save.name)} in your Boards menu` : null),
+  })
+
+  registerCapability({
+    ...saved,
+    name: 'terminal.openBoard',
+    undo: 'none',
+    summary: 'Open one of the member\'s saved Terminal boards, exactly as picking it in the Boards menu does. Use it for "open my Earnings board". The Terminal keeps its own way back (Back to my layout, or the board\'s own tab).',
+    hints: 'target = the ref of the saved Terminal boards entry; board = the id of one of the boards listed. If more than one could be meant, clarify with the real names — never pick one by similarity.',
+    args: { type: 'object', properties: { board: { type: 'string' } }, required: ['board'], additionalProperties: false },
+    check(st, { board }) {
+      if (!findSaved(st, board)) return "That board isn't in your saved boards."
+      return oneBoardChange(st)
+    },
+    apply(st, { board }) {
+      const b = findSaved(st, board)
+      return { ...st, op: { open: { id: b.id, name: b.name, since: b.openedAt ?? null } } }
+    },
+    describe: (b, a) => (a.op?.open ? `Opened the board ${q(a.op.open.name)}` : null),
+  })
+
+  registerCapability({
+    ...saved,
+    name: 'terminal.deleteBoard',
+    risk: 'confirm',
+    summary: 'Delete one of the member\'s saved Terminal boards from the Boards menu. Always shown for approval first; Undo puts it back where it was.',
+    hints: 'target = the ref of the saved Terminal boards entry; board = the id of one of the boards listed. If more than one could be meant, clarify with the real names — '
+      + 'never pick one by similarity. Deleting is always shown as a proposal first, so do not ask "are you sure?".',
+    args: { type: 'object', properties: { board: { type: 'string' } }, required: ['board'], additionalProperties: false },
+    check(st, { board }) {
+      if (!findSaved(st, board)) return "That board isn't in your saved boards."
+      return unwritable(st) || oneBoardChange(st)
+    },
+    apply(st, { board }) {
+      const b = findSaved(st, board)
+      return { ...st, op: { remove: { id: b.id, name: b.name } } }
+    },
+    describe: (b, a) => (a.op?.remove ? `Deleted the saved board ${q(a.op.remove.name)}` : null),
   })
 }

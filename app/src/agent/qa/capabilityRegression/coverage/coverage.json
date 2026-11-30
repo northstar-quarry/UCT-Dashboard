@@ -1,53 +1,53 @@
 {
  "generatedBy": "app/src/agent/qa/capabilityRegression/inventory.test.js (UPDATE_CAPREG=1)",
  "catalog": {
-  "all": 299,
-  "withProductionKinds": 265,
+  "all": 302,
+  "withProductionKinds": 268,
   "darkGated": 34
  },
  "totals": {
-  "capabilities": 299,
-  "withAnyRegressionCase": 248,
+  "capabilities": 302,
+  "withAnyRegressionCase": 251,
   "perProtection": {
    "nl": {
-    "covered": 245,
-    "applicable": 299
+    "covered": 248,
+    "applicable": 302
    },
    "routing": {
-    "covered": 242,
-    "applicable": 299
+    "covered": 245,
+    "applicable": 302
    },
    "args": {
-    "covered": 248,
-    "applicable": 299
+    "covered": 251,
+    "applicable": 302
    },
    "execution": {
-    "covered": 245,
-    "applicable": 299
+    "covered": 248,
+    "applicable": 302
    },
    "receipt": {
-    "covered": 214,
-    "applicable": 299
+    "covered": 217,
+    "applicable": 302
    },
    "refusal": {
-    "covered": 35,
-    "applicable": 299
+    "covered": 36,
+    "applicable": 302
    },
    "permission": {
-    "covered": 291,
-    "applicable": 299
+    "covered": 294,
+    "applicable": 302
    },
    "undo": {
-    "covered": 86,
-    "applicable": 146
+    "covered": 88,
+    "applicable": 148
    },
    "multiStep": {
-    "covered": 43,
-    "applicable": 299
+    "covered": 44,
+    "applicable": 302
    },
    "phrasings": {
     "covered": 238,
-    "applicable": 299
+    "applicable": 302
    }
   }
  },
@@ -14082,6 +14082,120 @@
     "phrasings": []
    }
   },
+  "terminal.deleteBoard": {
+   "domain": "terminal",
+   "group": "workspace",
+   "target": "terminalSavedBoards",
+   "risk": "confirm",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "terminal"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": true,
+    "permission": true,
+    "undo": true,
+    "multiStep": true,
+    "phrasings": false
+   },
+   "phrasings": 2,
+   "evidence": {
+    "nl": [
+     "terminal.deleteBoard: \"delete my Swing board\"",
+     "terminal.deleteBoard: \"get rid of the Swing board\"",
+     "GW-36.terminal-saved-board-delete-undo"
+    ],
+    "routing": [
+     "terminal.deleteBoard: \"delete my Swing board\"",
+     "terminal.deleteBoard: \"get rid of the Swing board\""
+    ],
+    "args": [
+     "corpus terminal.deleteBoard",
+     "GW-36.terminal-saved-board-delete-undo",
+     "refuse.terminal.delete-board.dismissed"
+    ],
+    "execution": [
+     "terminal.deleteBoard (c)",
+     "GW-36.terminal-saved-board-delete-undo"
+    ],
+    "receipt": [
+     "terminal.deleteBoard (c)",
+     "GW-36.terminal-saved-board-delete-undo"
+    ],
+    "refusal": [
+     "refuse.terminal.delete-board.dismissed"
+    ],
+    "permission": [
+     "terminal.deleteBoard: waits for Apply",
+     "GW-36.terminal-saved-board-delete-undo: waits for Apply"
+    ],
+    "undo": [
+     "GW-36.terminal-saved-board-delete-undo"
+    ],
+    "multiStep": [
+     "GW-36.terminal-saved-board-delete-undo"
+    ],
+    "phrasings": []
+   }
+  },
+  "terminal.openBoard": {
+   "domain": "terminal",
+   "group": "workspace",
+   "target": "terminalSavedBoards",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": false,
+   "surfaces": [
+    "terminal"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": false,
+    "phrasings": false
+   },
+   "phrasings": 2,
+   "evidence": {
+    "nl": [
+     "terminal.openBoard: \"open my Swing board\"",
+     "terminal.openBoard: \"switch to the Swing board\""
+    ],
+    "routing": [
+     "terminal.openBoard: \"open my Swing board\"",
+     "terminal.openBoard: \"switch to the Swing board\""
+    ],
+    "args": [
+     "corpus terminal.openBoard"
+    ],
+    "execution": [
+     "terminal.openBoard (c)"
+    ],
+    "receipt": [
+     "terminal.openBoard (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
   "terminal.runCommand": {
    "domain": "terminal",
    "group": "workspace",
@@ -14131,6 +14245,58 @@
     "permission": [],
     "undo": [
      "terminal.runCommand: undo restores"
+    ],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "terminal.saveBoard": {
+   "domain": "terminal",
+   "group": "workspace",
+   "target": "terminalSavedBoards",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "terminal"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": true,
+    "multiStep": false,
+    "phrasings": false
+   },
+   "phrasings": 2,
+   "evidence": {
+    "nl": [
+     "terminal.saveBoard: \"save this board as Earnings\"",
+     "terminal.saveBoard: \"save my terminal board as Earnings\""
+    ],
+    "routing": [
+     "terminal.saveBoard: \"save this board as Earnings\"",
+     "terminal.saveBoard: \"save my terminal board as Earnings\""
+    ],
+    "args": [
+     "corpus terminal.saveBoard"
+    ],
+    "execution": [
+     "terminal.saveBoard (c)"
+    ],
+    "receipt": [
+     "terminal.saveBoard (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [
+     "terminal.saveBoard: undo restores"
     ],
     "multiStep": [],
     "phrasings": []

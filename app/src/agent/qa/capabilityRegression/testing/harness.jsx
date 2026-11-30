@@ -1119,6 +1119,7 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
     st.terminal = t
     mounted.h.surface = 'terminal'
     mounted.h.terminalBoard = t.host.terminalBoard
+    mounted.h.terminalSavedBoards = t.host.terminalSavedBoards
   }
   if (seed.boards) {
     // C1-167..170: the member's Drawing Boards in the REAL drawings store (seed.boards: { names, active, drawings }: names by
@@ -1367,6 +1368,6 @@ export function panelHost(boardName) {
   const board = makeBoard(...spec)
   const base = board.host.charts
   const d = (x) => (x ? { ...x, label: `Chart (${x.symbol})` } : x)
-  const term = spec[2]?.terminal ? { surface: 'terminal', terminalBoard: terminalStandIn().host.terminalBoard } : {}
+  const term = spec[2]?.terminal ? (({ host: th }) => ({ surface: 'terminal', terminalBoard: th.terminalBoard, terminalSavedBoards: th.terminalSavedBoards }))(terminalStandIn()) : {}
   return { ...board.host, ...term, charts: { ...base, list: () => base.list().map(d), read: (r) => d(base.read(r)), canManageIndicators: () => true, canCreateIndicator: () => true, previewHost: () => null, selected: () => null } }
 }
