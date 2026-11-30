@@ -10,6 +10,20 @@
 // a page's first open.
 import { PRELUDE } from './prelude.js'
 import { scriptReadPlan, SCRIPT_READS_UNDECLARED_GUARD as SCRIPT_READS_UNDECLARED } from './scriptReads.js'
+import BOUNDS from './drawingBounds.json'
+
+/** ⭐⭐ (2026-11-30, gap #2) the drawing caps every run is handed (`drawingBounds.json`, the one source: the server lane and
+ *  the model's contract read the same file). */
+export const DRAWING_CAPS = Object.freeze({ maxDrawings: BOUNDS.maxDrawings, maxTableCells: BOUNDS.maxTableCells, maxTextChars: BOUNDS.maxTextChars })
+/** A refusal the prelude raised by name: `UCT-REFUSED[<guard>] <sentence>` (`prelude.js::__refuse`). */
+export function preludeRefusalOf(msg) {
+  const s = String(msg || '')
+  const at = s.indexOf('UCT-REFUSED[')
+  if (at < 0) return null
+  const end = s.indexOf('] ', at)
+  if (end < 0) return null
+  return { guard: s.slice(at + 12, end), message: s.slice(end + 2).trim() }
+}
 
 /** Every read key a supply allows (`scriptReads.js::scriptReadPlan`, the one rule). */
 function readKeysOf(reads) {
@@ -53,7 +67,8 @@ export class ScriptLaneError extends Error {
  *   declaration) and the host's reader of ONE read (`scriptReads.js::readKey`), asked by the script the first time it
  *   reads it. Its time is not counted against the deadline (the formula lane's compute, not the script's); a refusal it
  *   answers stops the run under its own guard. Absent: every `bar.symbol` / `bar.tf` reads `null` (the builder's check).
- * @returns {{meta: object, columns: Record<string, Float64Array>}}
+ * @returns {{meta: object, columns: Record<string, Float64Array>, drawings: object[]}} `drawings` (gap #2): the labels,
+ *   boxes, lines and tables alive after the last bar, `{id, kind, born, at, props, cells?}` (`prelude.js::__draw`)
  * @throws {ScriptLaneError} code: `script:too-long` | `script:too-many-bars` | `script:syntax` | `script:runtime` |
  *   `script:deadline` | `script:memory` | `script:shape` | `script:reads-undeclared` | a read's own refusal
  */
@@ -104,6 +119,8 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
         const msg = e && typeof e === 'object' ? `${e.name || 'Error'}: ${e.message || ''}` : String(e)
         if (readRefusal) throw new ScriptLaneError(readRefusal.guard, readRefusal.message)
         if (timedOut) throw new ScriptLaneError('script:deadline', `the script ran past ${limits.deadlineMs} ms and was stopped`)
+        const named = preludeRefusalOf(msg)
+        if (named) throw new ScriptLaneError(named.guard, named.message)
         if (msg.indexOf('UCT-READS-UNDECLARED:') >= 0) throw new ScriptLaneError(SCRIPT_READS_UNDECLARED, msg.slice(msg.indexOf('UCT-READS-UNDECLARED:') + 21).trim())
         if (/out of memory/i.test(msg)) throw new ScriptLaneError('script:memory', 'the script used more memory than a script may')
         if (/SyntaxError/.test(msg)) throw new ScriptLaneError('script:syntax', msg)
@@ -117,7 +134,7 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
     step(source, 'indicator.js')
     const payload = {
       bars: list.map((b) => [b.o, b.h, b.l, b.c, b.v, typeof b.t === 'number' ? b.t : Date.parse(b.t)]),
-      inputs, data,
+      inputs, data, caps: DRAWING_CAPS,
       ...(reads && typeof reads.read === 'function' ? { reads: { symbols: reads.symbols || [], timeframes: reads.timeframes || [] } } : {}),
     }
     const json = step(`__run(${JSON.stringify(payload)})`, 'uct-run.js')
@@ -129,7 +146,7 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
     for (const [k, col] of Object.entries(parsed.columns || {})) {
       columns[k] = Float64Array.from(col, (v) => (typeof v === 'number' ? v : NaN))
     }
-    return { meta: parsed.meta, columns }
+    return { meta: parsed.meta, columns, drawings: Array.isArray(parsed.drawings) ? parsed.drawings : [] }
   } finally {
     vm.dispose()
     runtime.dispose()

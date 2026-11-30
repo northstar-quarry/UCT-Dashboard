@@ -62,7 +62,8 @@ def accepts_js(accepts: Any) -> bool:
 
 def contract() -> str:
     """The contract the model reads, with the bounds of other symbols and timeframes written in from the ONE bounds
-    file both lanes read (``crossContext.json``: ``maxOtherSymbols``, ``scriptTimeframes``), never restated by hand."""
+    file both lanes read (``crossContext.json``: ``maxOtherSymbols``, ``scriptTimeframes``), and (gap #2) the drawing
+    caps from the one file every host hands the prelude (``drawingBounds.json``), never restated by hand."""
     text = CONTRACT_PATH.read_text(encoding="utf-8")
     for name, value in _contract_values().items():
         text = text.replace("{{" + name + "}}", value)
@@ -70,9 +71,13 @@ def contract() -> str:
 
 
 def _contract_values() -> Dict[str, str]:
+    from api.services import script_server_lane as ssl
     cc = dconv.cross_context()
+    caps = ssl.drawing_caps()
     return {"MAX_OTHER_SYMBOLS": str(int(cc["maxOtherSymbols"])),
-            "SCRIPT_TIMEFRAMES": " or ".join(f"'{t}'" for t in cc["scriptTimeframes"])}
+            "SCRIPT_TIMEFRAMES": " or ".join(f"'{t}'" for t in cc["scriptTimeframes"]),
+            "MAX_DRAWINGS": str(caps["maxDrawings"]), "MAX_TABLE_CELLS": str(caps["maxTableCells"]),
+            "MAX_TEXT_CHARS": str(caps["maxTextChars"])}
 
 
 def system_blocks() -> List[Dict[str, Any]]:

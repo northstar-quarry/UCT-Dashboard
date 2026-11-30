@@ -578,6 +578,8 @@ GATE_READ_PATHS = (
     "api/data/named_indicators.json",
     "api/data/pine_runtime_allowlist.json",
     "api/data/pine_runtime_killlist.json",
+    # (gap #2) the JavaScript lane's contract: `jsLaneDrawings.test.js` runs its worked examples verbatim
+    "api/data/script_lane_contract.md",
     "api/routers/bars.py",
     "api/services/alert_rev_migration.py",
     "api/services/pine_capabilities.py",

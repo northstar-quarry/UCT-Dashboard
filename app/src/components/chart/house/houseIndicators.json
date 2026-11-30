@@ -8873,7 +8873,7 @@
   "refused": [
    {
     "id": "L14",
-    "why": "Not published. The base is the LONGEST stretch of 5 to 30 weeks whose high-to-low range stays under 15%, and finding it is a search over every window length that this engine cannot settle before the chart runs (the Pine door refuses it by name: a running result reassigned inside a loop); a box framing past bars is also not a shape a formula indicator draws. A fixed 5-week band would be a different indicator, so none is published in its place. (UCT's own Flat Base stays in the set; it is a different definition.)"
+    "why": "Not published. The base is the LONGEST stretch of 5 to 30 weeks whose high-to-low range stays under 15%, and finding it is a search over every window length that the formula engine cannot settle before the chart runs (the Pine door refuses it by name: a running result reassigned inside a loop). Since 2026-11-30 a JavaScript indicator can draw it (the search is a loop over past bars, the box and its pivot line are bar.box and bar.line, placed on past bars only), but every published starter is a formula document checked against an independent calculation on real bars by the server's formula evaluator, and the starter library's checks do not run a JavaScript document yet, so it is not published unverified. A fixed 5-week band would be a different indicator, so none is published in its place. (UCT's own Flat Base stays in the set; it is a different definition.)"
    },
    {
     "id": "L20",

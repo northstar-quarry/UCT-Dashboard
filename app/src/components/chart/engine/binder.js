@@ -82,7 +82,7 @@ import { semanticsOf, SEMANTICS_UNKNOWN_PROPAGATES, isPineImport } from './defin
 // half's object rail registered for the bind (`runHalfRailSeam.js`)
 import { hostObjectRun, hostObjectReaderOpts } from './runHalfObjectRail.js'
 // ⭐⭐ RT5 — a runtime document's drawings, made by its own run (imports nothing).
-import { runtimeObjectsOf, runtimeObjectsWithheldOf, drawsRuntimeObjects, drawsRunObjectsOn, runHalfOf, carriesRunHalf } from './runtime/runtimeObjects.js'
+import { runtimeObjectsOf, runtimeObjectsWithheldOf, drawsRuntimeObjects, drawsRunObjectsOn, runHalfOf, carriesRunHalf, runtimeObjectNotesOf } from './runtime/runtimeObjects.js'
 import { startLatchedOf } from './runtime/startLatched.js'
 // ⭐⭐ W9-T12 — a strategy's trade markers, from the run's record (refused by name until W9-MK1)
 import { drawsTradeMarkers, memberTradeMarkers, tradeMarkerObjects, publishTradeMarkers, markersWithheldWith,
@@ -1820,7 +1820,10 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // ⭐⭐ (e103) a drawing withheld because its value latches the chart's start (`startLatched.js`): said by its code
         const latchedNote = startLatchedOf(payload)
         const rWhy0 = runtimeWithheldWhy(payload.withheld)
-        const rWhy = latchedNote ? { ...(rWhy0 || {}), [latchedNote.guard]: latchedNote.reason } : rWhy0
+        const rWhy1 = latchedNote ? { ...(rWhy0 || {}), [latchedNote.guard]: latchedNote.reason } : rWhy0
+        // ⭐⭐ (gap #2) a JavaScript indicator's drawings written on the bar still forming are said in the note (repaint)
+        const runNotes = runtimeObjectNotesOf(payload)
+        const rWhy = runNotes ? { ...(rWhy1 || {}), ...runNotes } : rWhy1
         // ⭐ the run half drew this instance's drawings on this chart: say so (`servedByRun`)
         publishDrops(inst.instanceId, rstate,
           { why: rStop || rWhy ? { ...(rStop ? { [STOPPED_KEY]: rStop } : {}), ...(rWhy || {}) } : null, servedByRun: true })
