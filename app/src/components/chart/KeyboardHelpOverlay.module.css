@@ -1,9 +1,8 @@
 .backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0,0,0,0.7);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  /* ⚡ (2026-11-30) a solid scrim, no backdrop-filter: a blur over the live board re-filters the whole viewport on every chart tick (the smoothness sweep: every frame ~65 ms while this was open). Alpha raised a step to keep the dim. */
+  background: rgba(0,0,0,0.76);
   z-index: 10000;
   display: flex;
   align-items: center;

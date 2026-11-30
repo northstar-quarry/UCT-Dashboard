@@ -107,7 +107,7 @@ export default function GhostPreview({
         />
       ))}
 
-      {/* The proposed slot for the new widget — ONLY this area blurs the layout behind
+      {/* The proposed slot for the new widget — ONLY this area shades the layout behind
           it; lighter fill + glow so it stands out. Clicking the shaded area CANCELS
           (only the Place button / Enter commits); the arrows sit above and stopPropagation. */}
       {ghost && (
@@ -116,8 +116,8 @@ export default function GhostPreview({
           style={{
             position: 'absolute', left: ghost.left, top: ghost.top, width: ghost.width, height: ghost.height,
             border: `2px solid ${LIGHT}`, borderRadius: 6, boxSizing: 'border-box',
-            background: `${LIGHT}3d`, pointerEvents: 'auto', cursor: 'default',
-            backdropFilter: 'blur(4px)', WebkitBackdropFilter: 'blur(4px)',
+            // ⚡ (2026-11-30) no backdropFilter: a blur over the live board re-filters it on every tick; a denser fill instead
+            background: `${LIGHT}52`, pointerEvents: 'auto', cursor: 'default',
             boxShadow: `0 0 0 1px ${LIGHT}55, 0 6px 28px ${GLOW}`,
             display: 'flex', alignItems: 'flex-start', justifyContent: 'center',
           }}
