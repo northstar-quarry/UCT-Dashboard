@@ -231,4 +231,31 @@ describe('a bucket roll appends (A1-A4)', () => {
     })
     expect(compared, 'non-vacuity: values were compared').toBeGreaterThan(400)
   }, 30_000)
+
+  // (2026-11-30, close wave run 46506762396: a zoomed-out SPY 1m tick cost 85-94 ms p50 against 16 ms at the default zoom)
+  // A7: a forming-bar tick is a CONSTANT set of library writes, whatever the view: the same update() calls per tick with the
+  // whole history on screen as at the default zoom, and never a setData.
+  it('A7: the library writes per tick are the same at a full-history view as at the default zoom', async () => {
+    const { push } = await mount()
+    const perTick = async (label) => {
+      const out = []
+      for (let i = 0; i < 6; i++) {
+        const from = S.calls.length
+        await push(et(13, 17), 50.5 + i / 100, 200 + i)
+        const calls = S.calls.slice(from).filter((c) => c.m === 'update' || c.m === 'setData')
+        expect(calls.filter((c) => c.m === 'setData'), `${label} tick ${i}: no setData`).toEqual([])
+        out.push(calls.map((c) => `${c.m}:${c.kind}`).sort().join(','))
+      }
+      return out
+    }
+    const dflt = await perTick('default zoom')
+    const n = candle().data().length
+    await act(async () => { S.chart.timeScale().setVisibleLogicalRange({ from: -5, to: n + 5 }) })
+    await wait(100)
+    const range = S.chart.timeScale().getVisibleLogicalRange()
+    expect(range.to - range.from, 'non-vacuity: the whole history is on screen').toBeGreaterThan(n)
+    const full = await perTick('full history')
+    expect(dflt[0].split(',').filter((x) => x.startsWith('update:candle')).length, 'non-vacuity: the candle is written per tick').toBe(1)
+    expect(new Set([...dflt, ...full]).size, `one write set per tick, any view (${[...new Set([...dflt, ...full])].join(' | ')})`).toBe(1)
+  }, 30_000)
 })
