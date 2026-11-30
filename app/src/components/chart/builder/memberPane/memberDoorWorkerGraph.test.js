@@ -179,6 +179,10 @@ describe('⭐⭐ the member door worker resolves named imports to the pure modul
       'src/lib/bootChartBars.js': "the page boot's early bars answers, dropped on a member change: page-only",
       // (2026-11-29) ...and its layout list for the Layout Dock (member data), dropped on a member change: page-only
       'src/lib/bootChartLayouts.js': "the page boot's layout list, dropped on a member change: page-only",
+      // (2026-11-30) reached through the dock's saved-value answer (`authoringSession` lazily imports the H15 capability,
+      // `agent/capabilities/definitionValue.js`, whose reads reach the bar store): the persisted bar store's own
+      // registration. The member door's worker answers no saved-value question and reads no stored bars that way
+      'src/data/barStore/persist.js': "the persisted bar store, reached only by the page's saved-value answer",
     }
     const page = graph('src/components/chart/builder/memberPane/memberPaneDefinition.js', false)
     const work = graph('src/components/chart/builder/memberPane/memberDoorWorker.js', true)
