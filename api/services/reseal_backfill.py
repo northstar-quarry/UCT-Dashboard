@@ -632,7 +632,7 @@ def run(now: Optional[datetime] = None, limit: Optional[int] = None) -> dict:
                     with guard:
                         _status["log_full"] = str(e)
                     _log.warning("[reseal] %s", e)
-                    return
+                    continue                     # the loop's own `_stop` check ends this worker and every other
                 except Exception as e:  # noqa: BLE001 - one series' failure is recorded and retried next run
                     o = {"status": "failed", "note": type(e).__name__, "replaced": 0, "derived": 0,
                          "derived_sealed": 0, "requests": 1, "sealed_to": None, "first_lacking": None}
