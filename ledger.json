@@ -26296,6 +26296,41 @@
     "KFII",
     "IVZ"
    ]
+  },
+  {
+   "id": "cloud/46495493727-1/ACT-smooth-m1",
+   "at": "2026-11-30T19:32:34+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MTSI",
+    "CRML",
+    "VTS",
+    "ZG",
+    "WLFC",
+    "PGR",
+    "CGAU",
+    "ALNY",
+    "VAC",
+    "TBPH",
+    "PROK",
+    "ENLT",
+    "EOG"
+   ],
+   "reused": [
+    "MTSI",
+    "CRML",
+    "VTS",
+    "ZG",
+    "WLFC",
+    "PGR",
+    "CGAU",
+    "ALNY",
+    "VAC",
+    "TBPH",
+    "PROK",
+    "ENLT",
+    "EOG"
+   ]
   }
  ]
 }
