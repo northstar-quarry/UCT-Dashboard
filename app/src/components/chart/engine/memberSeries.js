@@ -28,6 +28,17 @@ export function isMemberSeriesTicker(ticker) {
 // (`tests/test_member_own_data.py` reads this line and pins them equal).
 export const OWN_DATA_CHART_SCOPED = Object.freeze(['MY:OWN_ENTRIES', 'MY:OWN_EXITS', 'MY:OWN_SHARES', 'MY:OWN_ALERTS'])
 
+/** ⭐ (2026-11-30) The shape of every own-data read a formula may name: the four above, `MY:OWN_AVG_R`, and
+ *  `MY:OWN_AVG_R_<SETUP>` (the server's `member_own_data.parse_ticker` / `AVG_R_SETUP_TICKER_RE`; which names the
+ *  member's journal answers is the server's, never this file's). The Create Indicator gate reads it
+ *  (`applyPatch.js`); `tests/test_member_own_data_door.py` pins it against the server's catalogue. */
+export const OWN_DATA_READ_TICKER = /^MY:OWN_(ENTRIES|EXITS|SHARES|ALERTS|AVG_R(_[A-Z][A-Z0-9_]{0,13})?)$/
+
+/** Is `ticker` an own-data read a formula may name? */
+export function isOwnDataReadTicker(ticker) {
+  return typeof ticker === 'string' && OWN_DATA_READ_TICKER.test(ticker)
+}
+
 /** Is `ticker` one of the member's own-data series read on the chart's symbol? */
 export function isChartScopedOwnData(ticker) {
   return typeof ticker === 'string' && OWN_DATA_CHART_SCOPED.includes(ticker.trim().toUpperCase())

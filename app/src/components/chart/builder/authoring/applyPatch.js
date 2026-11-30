@@ -52,6 +52,7 @@ import { MARKER_SIZE_RANGE } from '../../engine/defSchema'
 import { reconcileParams, ATTACHED } from '../paramEdit'
 import { symTickersOf, storeTickerOf, FORMULA_DATA_READS_META } from '../../engine/otherSymbols'
 import { FORMULA_DATA_READS } from '../../engine/ast/parse.js'
+import { isOwnDataReadTicker } from '../../engine/memberSeries'
 import { calcTimeframeCapability } from '../../engine/calcTimeframeCapability'
 import { frameRelation } from '../../engine/instanceTimeframe'
 import CROSS from './crossContext.json'
@@ -158,6 +159,18 @@ export function gateTree(tree, scope, key, gateCtx = null) {
       if (!tfCode || !data.charts.includes(tfCode)) {
         throw err('tree:data-read', `${key}: ${data.words} is served on a ${data.charts.map(chartWord).join(', ')} chart`
           + `${tfCode ? `, not this ${chartWord(tfCode)} one` : (gateCtx && gateCtx.tf ? ', not one below a day' : ', and this chart is not said')}.`, { output: key })
+      }
+      continue
+    }
+    if (n.type === 'sym' && isOwnDataReadTicker(n.value)) {
+      // ⭐⭐ (2026-11-30) THE MEMBER'S OWN JOURNAL SERIES (G14): its value (close), on a daily chart. The server's
+      // `_check_scopes` / `check_data_reads` hold the same rule; `/api/bars` answers it for this member only.
+      const child = Array.isArray(n.args) ? n.args[0] : null
+      if (!child || child.type !== 'series' || child.name !== 'close' || n.args.length !== 1) {
+        throw err('tree:data-read', `${key}: your own series ${n.value} is read as its value (close), nothing else.`, { output: key })
+      }
+      if (dataReadTimeframe(gateCtx && gateCtx.tf) !== 'D') {
+        throw err('tree:data-read', `${key}: your own series ${n.value} is served on a daily chart, not this one.`, { output: key })
       }
       continue
     }
