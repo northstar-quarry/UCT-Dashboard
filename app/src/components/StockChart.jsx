@@ -3202,6 +3202,8 @@ const OHLC_TYPES = new Set(['candles', 'hollow', 'bars', 'hlc'])
 // Shared frozen empty so "shading off" is one stable identity across renders —
 // a fresh [] would defeat the band-change guard in updateChart.
 const EMPTY_BANDS = Object.freeze([])
+// the drawing overlay's drawings while drawings are hidden or a flip has no bars yet (one array: no re-render for a new [])
+const NO_DRAWINGS = Object.freeze([])
 
 // ⛔ NO `VWAP_TFS`, NO `_withVwapOpacity` — VWAP is FLIPPED (B3 Task 11) and the
 // legacy block that read both is deleted. `engine/eligibility.js` carries the
@@ -11050,6 +11052,15 @@ function StockChartBody({
   // so a truncated view hands the overlay the full session-filtered series — whose
   // first N indices are the series' own, so the alignment above still holds.
   const drawingBars = filteredBars === sessionBars ? sessionAppliedBars : sessionBars
+  // ⚡ (2026-11-30, the 40 ms flip program) THE DRAWING OVERLAY STAYS MOUNTED ACROSS A FLIP. It was gated on `bars?.length`,
+  // and the bars are null between tickers, so every flip unmounted it and mounted it again: its canvas, listeners, frame
+  // loop and the mount's layout read, inside the flip's commit (the 40 ms scoreboard). Through that gap it keeps the last
+  // bars it drew with and draws NO drawings (the next symbol's drawings never sit on the last symbol's bars); the new
+  // bars hand it the new symbol's drawings in the commit that shows them.
+  const heldDrawingBarsRef = useRef(null)
+  const drawingGap = !(bars?.length > 0)
+  if (!drawingGap) heldDrawingBarsRef.current = drawingBars
+  const overlayBars = drawingGap ? heldDrawingBarsRef.current : drawingBars
 
   // ── Hide price-axis labels when the latest bar is scrolled off-screen ──────
   // When today's / the most-recent bar is not visible, strip ALL right-axis tags
@@ -23368,12 +23379,17 @@ function StockChartBody({
               only the overlay on bars — keeping the toolbar mounted across the brief
               bars=null gap between tickers is what stops the "toolbar flashes on every
               fast switch" (an unmount→remount replays the .toolbar opacity fade-in). */}
-          {bars?.length > 0 && (
+          {overlayBars?.length > 0 && (
           <ChartDrawingOverlay
             chartRef={chartRef}
             seriesRef={candleSeriesRef}
             volumeSeriesRef={volumeSeriesRef}
-            bars={drawingBars}
+            bars={overlayBars}
+            /* ⛔ (review of #3517, F1) mounted across a flip: the drawings' owner (symbol + timeframe) resets every gesture
+               in progress when it moves (the selection only when the symbol does), and the gap (the last symbol's bars held) takes no input */
+            gestureKey={`${sym}|${resolvedTf}`}
+            selectionKey={sym}
+            inert={drawingGap}
             activeTool={activeTool}
             setActiveTool={setActiveTool}
             color={drawColor}
@@ -23381,7 +23397,7 @@ function StockChartBody({
             lineStyle={cs.drawingDefaults?.style || 'solid'}
             fontSize={cs.drawingDefaults?.fontSize ?? 13}
             magnet={magnet}
-            drawings={cs.hideDrawings ? [] : drawings}
+            drawings={cs.hideDrawings || drawingGap ? NO_DRAWINGS : drawings}
             addDrawing={addDrawing}
             updateDrawing={updateDrawing}
             removeDrawing={removeDrawing}
