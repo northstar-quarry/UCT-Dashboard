@@ -2713,7 +2713,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // they are in hand it is not computable yet (no series, no stale value), as a framed instance waits for its frame.
       // (train e96 x e95 2b) asked of the document THIS instance's inputs bind, the one `astColumns` computes: an
       // unpicked knob arm's daily read neither fetches nor holds the instance pending
-      const daily = frame ? null : dailyReadSupplyFor(def, frameMap, ctx.sym, ctx.tf, inst.inputs || {})
+      // ⭐⭐ E107 — and the UCT data its daily reads name, placed on those daily bars (`dataReadsOnDailyBars`)
+      const daily = frame ? null : dailyReadSupplyFor(def, frameMap, ctx.sym, ctx.tf, inst.inputs || {},
+        { secondary, symbol: ctx.symbol || null, exchangeOf: ctx.exchangeOf })
       if (daily && daily.pending) continue
       const dailySig = daily && daily.frame ? `|day:${daily.sig}` : ''
       // ⭐ U2b — what the compute reads BEYOND bars and inputs that can change under
