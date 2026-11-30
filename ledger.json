@@ -26104,6 +26104,41 @@
     "RWT",
     "ZG"
    ]
+  },
+  {
+   "id": "cloud/46490487613-1/ACT-smooth-m1",
+   "at": "2026-11-30T19:05:06+00:00",
+   "source": "cloud",
+   "tickers": [
+    "DFH",
+    "LYFT",
+    "PDM",
+    "CGON",
+    "CASH",
+    "DDS",
+    "RHP",
+    "FIGS",
+    "ROK",
+    "RLMD",
+    "NEM",
+    "TIMB",
+    "PRGO"
+   ],
+   "reused": [
+    "DFH",
+    "LYFT",
+    "PDM",
+    "CGON",
+    "CASH",
+    "DDS",
+    "RHP",
+    "FIGS",
+    "ROK",
+    "RLMD",
+    "NEM",
+    "TIMB",
+    "PRGO"
+   ]
   }
  ]
 }
