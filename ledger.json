@@ -22000,6 +22000,41 @@
     "CSR",
     "OFG"
    ]
+  },
+  {
+   "id": "cloud/46355100045-1/ACT-reopen-m1",
+   "at": "2026-11-30T05:09:03+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ZKH",
+    "EMR",
+    "REAL",
+    "MUSA",
+    "TROX",
+    "WTRG",
+    "KDK",
+    "KGS",
+    "QBTS",
+    "RYAAY",
+    "ERO",
+    "MDA",
+    "LINC"
+   ],
+   "reused": [
+    "ZKH",
+    "EMR",
+    "REAL",
+    "MUSA",
+    "TROX",
+    "WTRG",
+    "KDK",
+    "KGS",
+    "QBTS",
+    "RYAAY",
+    "ERO",
+    "MDA",
+    "LINC"
+   ]
   }
  ]
 }
