@@ -449,3 +449,12 @@ def test_a_listed_split_with_ratio_0_is_skipped_not_a_crash(store, leader):
     p = srs.plan_symbol("ZER", splits=[(split, 4.0), (days[50].isoformat(), 0.0)], vendor=_vendor(truth))
     assert p["status"] == "ok" and p["splits"] == [(split, 4.0)]
     assert srs._factors([("2026-01-01", 0), ("2026-02-01", 2.0)]) == [1.0, 2.0]
+
+
+def test_a_compounded_factor_far_below_1e_8_never_becomes_zero():
+    """NIVF lists eleven reverse splits: their product (~1e-10) rounded to 8 decimals was 0.0 (the plan's 30 errors)."""
+    splits = [("2026-11-30", 0.01), ("2026-10-23", 0.125), ("2026-10-12", 0.25), ("2026-09-01", 1 / 3),
+              ("2026-07-06", 1 / 3), ("2026-03-16", 0.25), ("2026-01-26", 1 / 3), ("2025-12-01", 0.2),
+              ("2025-08-04", 0.2), ("2025-05-05", 0.1), ("2025-02-11", 0.05)]
+    facs = srs._factors(splits)
+    assert min(facs) > 0 and min(facs) < 1e-8

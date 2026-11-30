@@ -133,8 +133,10 @@ def _factors(splits) -> list:
     out, f = {1.0}, 1.0
     for _d, r in sorted(_valid(splits), reverse=True):
         f *= float(r)
-        out.update({round(f, 8), round(float(r), 8)})
-    return sorted(out)
+        # significant digits, never decimal places: a compounded product of many reverse splits (NIVF: 11 of them,
+        # ~1e-10) rounded to 8 decimals became 0.0 and every proof divided by it
+        out.update({float(f"{f:.10g}"), float(f"{float(r):.10g}")})
+    return sorted(x for x in out if x > 0)
 
 
 def _valid(splits) -> list:
