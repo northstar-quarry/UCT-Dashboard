@@ -168,3 +168,42 @@ def test_scope_a_symbol_with_no_listed_split_is_never_touched(series):
     vendor = lambda s, tf, d: {t: b for t, b in vend.items() if jr._day(t) == d}
     p = jr.plan_symbol("JNC", vendor=vendor, factors=[], tfs=("5",))
     assert p.get("skipped") == "no-listed-split" and "digest" not in p and p["tfs"] == {}
+
+
+def test_N2_undo_run_restores_exactly_what_a_normal_run_wrote(series):
+    truth, vend, one = series
+    _put15_from_stored5()
+    before = {tf: {r[0]: r for r in bs.get_bars("JNC", tf, 10 ** 6)} for tf in ("5", "15")}
+    vendor = lambda s, tf, d: {t: b for t, b in vend.items() if jr._day(t) == d}
+    p = jr.plan_symbol("JNC", vendor=vendor, factors=FACTORS, tfs=("5", "15"))
+    jr.run(["JNC"], [p["digest"]], plan_one=lambda s: p)
+    assert {tf: {r[0]: r for r in bs.get_bars("JNC", tf, 10 ** 6)} for tf in ("5", "15")} != before
+    jr.undo_run("JNC")
+    assert {tf: {r[0]: r for r in bs.get_bars("JNC", tf, 10 ** 6)} for tf in ("5", "15")} == before
+
+
+def test_N1_undoing_an_inserted_derived_row_bumps_with_delete_semantics(series, monkeypatch):
+    truth, vend, one = series
+    _put15_from_stored5()
+    gone = min(r[0] for r in bs.get_bars("JNC", "15", 10 ** 6))
+    bs._conn().execute("DELETE FROM ohlcv WHERE ticker='JNC' AND tf='15' AND ts=?", (gone,))   # the run will insert it
+    bs._conn().commit()
+    vendor = lambda s, tf, d: {t: b for t, b in vend.items() if jr._day(t) == d}
+    p = jr.plan_symbol("JNC", vendor=vendor, factors=FACTORS, tfs=("5", "15"))
+    p["rederive_days"] = sorted({jr._day(gone).isoformat()} | set(p["rederive_days"]))
+    p["digest"] = jr.digest("JNC", p)
+    jr.run(["JNC"], [p["digest"]], plan_one=lambda s: p)
+    assert gone in {r[0] for r in bs.get_bars("JNC", "15", 10 ** 6)}
+    calls = []
+    real = bs.bump_series_revs
+    monkeypatch.setattr(bs, "bump_series_revs", lambda c, keys, **k: calls.append(k) or real(c, keys, **k))
+    jr.undo_run("JNC")
+    assert gone not in {r[0] for r in bs.get_bars("JNC", "15", 10 ** 6)}
+    assert any(k.get("deleted") and k.get("deleted_from") is not None and k["deleted_from"] <= gone for k in calls)
+
+
+def test_a_listed_split_with_ratio_0_is_skipped_by_the_junction_factors(monkeypatch):
+    from api.services import bars_sanitize as san
+    monkeypatch.setattr(san, "_meta_cached", lambda s: {"splits": [("2026-01-01", 0.0), ("2026-02-01", 2.0)]})
+    facs = jr._split_factors("ZZZ")
+    assert 0.0 not in facs and 2.0 in facs and 0.5 in facs

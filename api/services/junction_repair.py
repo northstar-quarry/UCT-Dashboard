@@ -85,8 +85,14 @@ def _split_factors(sym: str) -> list:
         meta = {}
     out, f = set(), 1.0
     for _d, r in sorted(meta.get("splits") or [], reverse=True):
-        f *= float(r)
-        out.update({float(r), f})
+        try:
+            r = float(r)
+        except (TypeError, ValueError):
+            continue
+        if not (r > 0):
+            continue                             # a vendor row of 0: no basis move (and never a divisor)
+        f *= r
+        out.update({r, f})
     return sorted(out | {1.0 / x for x in out if x})
 
 
@@ -296,10 +302,14 @@ def undo(sym: str, tf: str, at_ms: Optional[int] = None) -> dict:
             rows = c.execute("SELECT ts, o, h, l, c, v, o2, h2, l2, c2, v2 FROM junction_repair_undo "
                              "WHERE ticker=? AND tf=? AND at_ms=?", (sym, tf, int(at_ms))).fetchall()
             n = 0
+            deleted = []
             for r in rows:
                 if r[1] is None:                 # inserted by the run: delete it while it is still what we wrote
-                    n += c.execute("DELETE FROM ohlcv WHERE ticker=? AND tf=? AND ts=? AND o IS ? AND h IS ? "
-                                   "AND l IS ? AND c IS ? AND v IS ?", (sym, tf, r[0], *r[6:11])).rowcount or 0
+                    k = c.execute("DELETE FROM ohlcv WHERE ticker=? AND tf=? AND ts=? AND o IS ? AND h IS ? "
+                                  "AND l IS ? AND c IS ? AND v IS ?", (sym, tf, r[0], *r[6:11])).rowcount or 0
+                    n += k
+                    if k:
+                        deleted.append(int(r[0]))
                 elif r[6] is None:               # deleted by the run: put it back where the key is still free
                     n += c.execute("INSERT OR IGNORE INTO ohlcv (ticker, tf, ts, o, h, l, c, v) "
                                    "VALUES (?,?,?,?,?,?,?,?)", (sym, tf, r[0], *r[1:6])).rowcount or 0
@@ -309,7 +319,12 @@ def undo(sym: str, tf: str, at_ms: Optional[int] = None) -> dict:
                                    (*r[1:6], sym, tf, r[0], *r[6:11])).rowcount or 0
             c.execute("UPDATE junction_repair_undo SET reverted=1 WHERE ticker=? AND tf=? AND at_ms=?",
                       (sym, tf, int(at_ms)))
-            if n:
+            if deleted:
+                # (review N1 of #3422) a removed key: delete_rows' semantics, so a seal never claims it
+                bars_sqlite.bump_series_revs(c, [(sym, tf)], deleted=True, deleted_from=min(deleted),
+                                             history=True, changed_from=None)
+                bars_sqlite._stamp_txn(c, [(sym, tf)])
+            elif n:
                 bars_sqlite.bump_series_revs(c, [(sym, tf)], history=True, changed_from=None)
                 bars_sqlite._stamp_txn(c, [(sym, tf)])
             c.commit()

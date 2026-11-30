@@ -1145,3 +1145,16 @@ def test_R2_the_backstop_leaves_room_only_up_to_what_others_reserved(recon, monk
     with pytest.raises(rb.UndoLogFull):
         rb._log_changes("SPY", "5", {}, [k["diff"] + 300 * i for i in range(3)], "replace")   # 0 + 3 > 10 - 8
     rb._log_changes("SPY", "5", {}, [k["diff"] + 300 * i for i in range(2)], "replace")       # 2 fits
+
+
+def test_a_vendor_split_row_with_ratio_0_is_not_listed(monkeypatch):
+    from api.services import massive_adapter
+    rb._SPLITS_CACHE.clear()
+    monkeypatch.setattr(rb, "_take", lambda: None)
+    monkeypatch.setattr(bls, "_settle_take", lambda: None)
+    monkeypatch.setattr(massive_adapter, "get_pages", lambda *a, **k: [
+        {"execution_date": "2026-01-02", "split_from": 1, "split_to": 0},
+        {"execution_date": "2026-03-02", "split_from": 1, "split_to": 4}])
+    out, fetched = rb._ticker_splits("ZRO")
+    assert out == [("2026-03-02", 4.0)] and fetched
+    rb._SPLITS_CACHE.clear()
