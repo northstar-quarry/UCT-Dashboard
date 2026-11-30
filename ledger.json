@@ -25369,6 +25369,41 @@
     "SMCI",
     "BAND"
    ]
+  },
+  {
+   "id": "cloud/46466660190-1/ACT-pageswitch",
+   "at": "2026-11-30T16:57:09+00:00",
+   "source": "cloud",
+   "tickers": [
+    "UVE",
+    "ITRI",
+    "IVT",
+    "MAGN",
+    "CCBG",
+    "LNT",
+    "NGNE",
+    "COLB",
+    "ESE",
+    "WFRD",
+    "TFIN",
+    "NEOG",
+    "MSB"
+   ],
+   "reused": [
+    "UVE",
+    "ITRI",
+    "IVT",
+    "MAGN",
+    "CCBG",
+    "LNT",
+    "NGNE",
+    "COLB",
+    "ESE",
+    "WFRD",
+    "TFIN",
+    "NEOG",
+    "MSB"
+   ]
   }
  ]
 }
