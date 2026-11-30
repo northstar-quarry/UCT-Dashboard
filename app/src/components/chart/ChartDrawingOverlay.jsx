@@ -425,9 +425,11 @@ export default function ChartDrawingOverlay({
   const boardVisibility = useContext(BoardVisibilityContext)
   const boardVisibilityRef = useRef(boardVisibility)
   boardVisibilityRef.current = boardVisibility
-  // (review of #3517, F1) a flip's gap: every handler below answers nothing while it holds
+  // (review of #3517, F1) a flip's gap: every handler below answers nothing while it holds. ⛔ (re-review N1) written
+  // in a LAYOUT effect, never in render: a transition render that is interrupted or never commits would otherwise clear
+  // it while the overlay still committed is the one in the gap (the last symbol's bars, the next symbol's addDrawing).
   const inertRef = useRef(inert)
-  inertRef.current = inert
+  useLayoutEffect(() => { inertRef.current = inert }, [inert])
   // ⭐ ONE TIME BASE (drawingTimeBase.js): every numeric point time this overlay reads or writes is
   // RAW UNIX — the raw bars' own `t`. Legacy Agent points (chart time) are re-expressed on the way in;
   // every write is stamped `tb:'unix'`; LWC (keyed by CHART time) is only ever asked via pointChartTime.

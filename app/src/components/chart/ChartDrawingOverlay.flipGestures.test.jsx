@@ -7,10 +7,11 @@
 //   G2 a drag in progress at the flip is cancelled: the next move writes nothing (non-vacuity: without the flip it writes)
 //   G3 inert (the gap): clicks add no point and no drawing, and the canvas takes no pointer
 //   G4 the selection is cleared at a SYMBOL flip
+//   G6 (re-review N1) a render that never commits (a suspended transition) does not take the overlay out of the gap
 //   G5 a TIMEFRAME press (same symbol) keeps the selection, but drops a placement in progress
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
-import { render, cleanup, fireEvent } from '@testing-library/react'
-import { createRef } from 'react'
+import { render, cleanup, fireEvent, act } from '@testing-library/react'
+import { createRef, Suspense, startTransition } from 'react'
 
 const { default: ChartDrawingOverlay } = await import('./ChartDrawingOverlay')
 
@@ -116,5 +117,26 @@ describe('the mounted overlay resets its gestures at a flip', () => {
     // NON-VACUITY: the symbol moving does clear it
     view.rerender(<div><ChartDrawingOverlay {...p} gestureKey="B|5" selectionKey="B" /></div>)
     expect(sel).toHaveBeenLastCalledWith(null)
+  })
+  it('G6 (re-review N1) a transition render that never commits leaves the overlay inert', async () => {
+    const add = vi.fn(() => 'd1')
+    const p = { ...props(), activeTool: 'horizontal', repeatMode: true, addDrawing: add }
+    const never = new Promise(() => {})
+    function Hold({ on }) { if (on) throw never; return null }
+    const tree = (inert, hold) => (
+      <div><Suspense fallback={<i />}><ChartDrawingOverlay {...p} gestureKey="B|D" inert={inert} /><Hold on={hold} /></Suspense></div>
+    )
+    const view = render(tree(true, false))
+    const c = view.container.querySelector('canvas')
+    // the bars arrive in a transition whose render suspends: it renders the overlay with inert=false and never commits
+    await act(async () => { startTransition(() => { view.rerender(tree(false, true)) }) })
+    expect(view.container.querySelector('canvas'), 'NON-VACUITY: the committed overlay is still the gap one').toBe(c)
+    expect(c.style.pointerEvents).toBe('none')
+    down(c, 100, 200)
+    expect(add, "a render that never committed took the overlay out of the gap: A's bars wrote to B").not.toHaveBeenCalled()
+    // and once it commits, the overlay answers
+    view.rerender(tree(false, false))
+    down(c, 100, 200)
+    expect(add).toHaveBeenCalledTimes(1)
   })
 })
