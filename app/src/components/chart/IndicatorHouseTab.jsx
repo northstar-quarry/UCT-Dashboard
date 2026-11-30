@@ -60,11 +60,19 @@ export function mintDefId() {
   return `u_${[...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')}`
 }
 
-/** Does this house indicator match what is typed? Name and summary; any case. */
+/** Does this house indicator match what is typed? Name, summary and theme; any case. */
 export function houseMatches(item, query) {
   const q = String(query || '').trim().toLowerCase()
   if (!q) return true
-  return [item.name, item.summary].some((v) => typeof v === 'string' && v.toLowerCase().includes(q))
+  return [item.name, item.summary, item.theme].some((v) => typeof v === 'string' && v.toLowerCase().includes(q))
+}
+
+/** ⭐ THE STARTER LIBRARY (A2, 2026-11-29): an entry that answers one of the owner's twenty starter asks carries its id
+ *  (`starter: "L07"`); its THEME is read off the ask (`starters.asks`), never restated on the entry. */
+export function withStarterThemes(doc) {
+  const asks = (doc && doc.starters && Array.isArray(doc.starters.asks)) ? doc.starters.asks : []
+  const theme = new Map(asks.map((a) => [a.id, a.theme]))
+  return listOf(doc).map((it) => (it && theme.has(it.starter) ? { ...it, theme: theme.get(it.starter) } : it))
 }
 
 /** The member's own UNCHANGED copy of a house indicator, by its maths; `null` when they have none. */
@@ -84,7 +92,7 @@ const wholeMaths = (compute) => (compute && typeof compute.treesHash === 'string
 const listOf = (m) => (m.default || m).indicators || []
 /** The whole set, Pine entries first (Fred RS leads the tab). */
 export const loadHouseSet = () => Promise.all([import('./house/housePineIndicators.json'), import('./house/houseIndicators.json')])
-  .then(([pine, formulas]) => [...listOf(pine), ...listOf(formulas)])
+  .then(([pine, formulas]) => [...listOf(pine), ...withStarterThemes(formulas.default || formulas)])
 
 /** How many of the member's script documents one press may ask the store about. */
 export const PINE_PROBE_MAX = 5
@@ -302,6 +310,9 @@ export default function IndicatorHouseTab({
                 <span className={`${styles.resMain} ${styles.resMainStacked}`}>
                   <span className={styles.resTitleRow} style={{ cursor: 'default' }}>
                     <span className={styles.resName} style={{ color: 'inherit' }}>{it.name}</span>
+                    {it.theme ? (
+                      <span className={styles.resMeta} data-testid="house-theme" style={{ marginLeft: 8, textTransform: 'capitalize' }}>{it.theme}</span>
+                    ) : null}
                   </span>
                   <span className={styles.resSub} style={{ whiteSpace: 'normal' }}>{it.summary}</span>
                   <ProofBadges compact def={houseProofDef(it, own)} />

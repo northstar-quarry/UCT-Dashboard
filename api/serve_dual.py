@@ -153,6 +153,45 @@ def exit_after_shutdown(code: int, *, budget: float | None = None,
     os._exit(code)
 
 
+#: ⭐ SEVERAL PROCESSES (WEB_WORKERS > 1, `api/services/web_roles.py`): seconds uvicorn's supervisor waits for a
+#: worker's ping before it KILLS it as hung. uvicorn's default is 5. The pong is a Python thread, so a leader holding
+#: the GIL in one long C call (a big JSON encode, a pandas step) past 5 s would be killed, restarting every background
+#: loop: a self-inflicted outage. 30 s is far past any measured hold and still catches a real wedge.
+WORKER_HEALTHCHECK_S = 30
+
+
+def workers() -> int:
+    """`WEB_WORKERS`, memory-clamped (`web_roles.workers`, the one authority): 1 = the single process, as before."""
+    from api.services import web_roles
+    return web_roles.workers()
+
+
+def run_supervised(server, socks, n: int, signalled: list) -> None:
+    """N processes on the SAME sockets under uvicorn's own supervisor (which replaces a process that dies). Each child
+    imports the app, runs the lifespan and elects its role there (`web_roles.elect`). This parent never imports the
+    app. ⛔ `workers` is set HERE from WEB_WORKERS, never left to uvicorn's own `WEB_CONCURRENCY` reading."""
+    from uvicorn.supervisors import Multiprocess
+
+    server.config.workers = n
+    server.config.timeout_worker_healthcheck = WORKER_HEALTHCHECK_S
+    print(f"[serve-dual] starting {n} worker processes on the same sockets (WEB_WORKERS)", file=sys.stderr, flush=True)
+    sup = Multiprocess(server.config, target=server.run, sockets=socks)
+    # The supervisor queues SIGTERM/SIGINT itself; note the first one's instant for the exit line.
+    term = sup.handle_term
+    intr = sup.handle_int
+
+    def _timed(fn):
+        def inner():
+            if not signalled:
+                signalled.append(time.monotonic())
+            fn()
+        return inner
+
+    sup.handle_term = _timed(term)
+    sup.handle_int = _timed(intr)
+    sup.run()
+
+
 def main() -> None:
     import uvicorn
 
@@ -163,11 +202,18 @@ def main() -> None:
     socks = build_sockets(port)
     families = "+".join("ipv6" if s.family == socket.AF_INET6 else "ipv4" for s in socks)
     print(f"[serve-dual] listening on port {port} ({families})", file=sys.stderr, flush=True)
+    signalled: list = []
+    n = workers()
+    if n > 1:
+        # ⛔ A FRESH Server, never the instance wrapped below: the supervisor pickles its target into each spawned
+        # child, and a nested function on the instance cannot be pickled.
+        run_supervised(uvicorn.Server(build_config()), socks, n, signalled)
+        exit_after_shutdown(0, signalled_at=signalled[0] if signalled else None)
+        return
     server = uvicorn.Server(build_config())
     # The first shutdown signal's instant, for the always-on exit line. uvicorn installs
     # `self.handle_exit` as the signal handler when `run()` starts, so wrapping the bound
     # method on the instance (before `run()`) sees every signal it handles.
-    signalled: list = []
     handle_exit = server.handle_exit
 
     def _timed_handle_exit(sig, frame):

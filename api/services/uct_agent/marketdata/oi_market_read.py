@@ -28,7 +28,10 @@ MODEL-ISOLATED (ADR-005; when in doubt, isolate): the figures come from UCT's op
 vendor's end-of-day options chain snapshot (docs/terminal-research/09-security-licensing-cost/licensing-register.md, row
 T-28: member display of the options chain from that snapshot). No row of that register names the options log or
 open-interest change, and no row clears these figures for a model provider (row T-14, AI processing of the vendor's numbers,
-is restricted and names none of them). Shown to the member only; the capability is local-only.
+is restricted and names none of them).
+⚰️ That was the class when this kind was written: T-14 is owner-authorized LA (2026-11-29); this kind stays isolated
+until its own per-source PR under ADR-005's amendment.
+Shown to the member only; the capability is local-only.
 """
 from __future__ import annotations
 
