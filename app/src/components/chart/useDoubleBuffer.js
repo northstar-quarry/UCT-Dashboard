@@ -216,7 +216,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     let release = null
     const sync = (initial = false) => {
       // (delta 2, D2-1) the budget's truth at once, for the idle drop below (the state follows in a transition)
-      const shown = !parentVis || parentVis.state === 'visible'
+      // (2026-11-30) a board hidden because the whole workspace is away (the layer route keep) keeps its shadow: the return
+      // shows the panes as they were instead of mounting them again (A/B 46528359243: +450 ms, long tasks 117 + 79 ms)
+      const shown = !parentVis || parentVis.state === 'visible' || parentVis.away === true
       let next = null
       if (shown && !release) {
         release = acquireShadow(key, owner)

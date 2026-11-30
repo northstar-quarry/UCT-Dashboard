@@ -93,6 +93,11 @@ export function createBoardVisibility({ layer = false, current = false, parent =
     set state(v) { own = v },
     layer: !!layer || nested,
     current: !!current,
+    /** (2026-11-30) the whole workspace is hidden behind another page (ChartsDeskHost's layer route keep), not this board
+     *  behind another board: written by the workspace around its hide and show. What a board gives up for the board in
+     *  front (a double buffer's shadow, useDoubleBuffer F2) it keeps while `away`: no other board is shown to need it, and
+     *  the return then shows it as it was. */
+    away: false,
     /** (Lane G) a workspace BOARD handle (kept boards are kept current: keptCurrentNow) */
     kept: !!kept && !nested,
     parent: nested ? parent : null,

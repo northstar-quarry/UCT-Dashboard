@@ -352,6 +352,22 @@ describe('useDoubleBuffer', () => {
     expect(db.shadowsHeld(board)).toBe(1)
   })
 
+  it('H6c (2026-11-30) a board hidden because the workspace is AWAY (the layer route keep) keeps its shadow and its pane', async () => {
+    const board = createBoardVisibility({ layer: true })
+    const h = mount({ parentVis: board })
+    report(h.result, 0, 'AAA')
+    await idle()
+    expect(h.result.current.syms).toEqual(['AAA', 'BBB'])
+    act(() => { board.away = true; board.set('hidden') })
+    expect(h.result.current.handles[h.result.current.front].state, 'NON-VACUITY: the panes are hidden with the board').toBe('hidden')
+    await idle()
+    expect(db.shadowsHeld(board), 'the away board gave its shadow back').toBe(1)
+    expect(h.result.current.syms, 'the away board dropped its hidden pane (the return mounts it again)').toEqual(['AAA', 'BBB'])
+    act(() => { board.set('visible'); board.away = false })
+    await idle()
+    expect(h.result.current.syms).toEqual(['AAA', 'BBB'])
+  })
+
   it('H7 (F1) a zoomed front refuses the flip; the shadow mirrors the zoom in idle time; then a press flips', async () => {
     const h = await ready()
     await idle()                                         // (whatever mirror the shadow's report scheduled has run)

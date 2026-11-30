@@ -170,11 +170,13 @@ test('RL1 (red first) the hide and the return re-run no effect and mount nothing
   expect(hosts.created['watchlist-1'], 'the hide remounted the board').toBe(1)
   expect(hosts.connects['watchlist-1'], 'the hide tore the board\'s effects down').toBe(connects)
   expect(vis.state, 'the board is not paused while away').toBe('hidden')
+  expect(vis.away, 'the board handle does not say the workspace is away (its shadows would be dropped)').toBe(true)
   await hide(false)
   expect(hosts.created['watchlist-1'], 'the return mounted the board again').toBe(1)
   expect(hosts.connects['watchlist-1'], 'the return re-ran the board\'s effects').toBe(connects)
   expect(vis.state).toBe('visible')
   expect(shown(host('watchlist-1'))).toBe(true)
+  expect(vis.away).toBe(false)
 })
 
 test('RL2 nothing of the workspace runs while it is away: no timer, idle callback, frame or fetch', async () => {

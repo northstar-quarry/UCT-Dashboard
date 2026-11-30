@@ -3791,8 +3791,10 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     if (routeHidden) {
       try { closeToolbarMenus() } catch { /* a menu already gone */ }
       onLayerHideRef.current?.()
+      // `away` BEFORE the hide is told: what a board gives up for another board (its double buffer's shadow) it keeps
+      v.away = true
       v.set('hidden')
-    } else v.set('visible')
+    } else { v.set('visible'); v.away = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeHidden, routeLayer])
   // (2026-11-30) a shown workspace's board in front is never left 'hidden' by a route hide whose render was abandoned (a
