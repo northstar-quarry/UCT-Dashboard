@@ -1056,8 +1056,13 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const [layerSinks] = useState(() => [0, 1, 2].map(() => ({ forced: null, front: null })))
   const persistRef = useRef(persistActiveSettings)
   persistRef.current = persistActiveSettings
+  // ⚡ (2026-11-30, the 40 ms flip program) ONE write sink per widget for the pane's life, calling the newest one: the pane is
+  // memo'd on its props (ChartPane samePaneProps), and `persistActiveSettings` changes identity with the settings it
+  // writes, which re-rendered every layer's pane (the React profile: `props:onStore` on a third of a flip's pane renders).
+  // The pane only calls it on a write (useChartSurfaceSettings), so the newest one is always the one called.
+  const [persistStable] = useState(() => (next) => persistRef.current(next))
   const sinkFor = (i) => {
-    if (!db.extOn) return persistActiveSettings
+    if (!db.extOn) return persistStable
     // (review LOW) a PINNED hidden layer draws the settings of before the press too: its writes keep the session
     const forced = db.exts?.[i] != null || !!db.pins?.[i]
     const isFront = i === db.front
@@ -1087,7 +1092,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
       }
       return holder.front
     }
-    return persistActiveSettings
+    return persistStable
   }
 
   // ⭐ THE PANE, rendered once (one pane) or per layer (the double buffer, chart/useDoubleBuffer.js): every prop the
@@ -1106,7 +1111,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           allowEconomic
           chartFeatures={chartFeatures}
           stored={layerIdx != null && db.stores ? db.stores[layerIdx] : activeStoredSettings}
-          onStore={layerIdx != null ? sinkFor(layerIdx) : persistActiveSettings}
+          onStore={layerIdx != null ? sinkFor(layerIdx) : persistStable}
           chartId={paneChartId}
           chartsTheme={chartsTheme}
           onApplyThemeAll={applyThemeToAllCharts}

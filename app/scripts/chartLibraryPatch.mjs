@@ -143,6 +143,20 @@ export const PATCHES = [
     find: 'this.hm=()=>{this.rm||this.qv.Qt().mr()},this.lm=()=>{this.rm||this.qv.Qt().mr()}',
     replace: 'this.hm=(t,i)=>{this.rm||null===i||this.qv.Qt().mr()},this.lm=(t,i)=>{this.rm||null===i||this.qv.Qt().mr()}',
   },
+  // ⭐ EVERY LIVE update() REBUILT AN INDEX ARRAY AS LONG AS THE WHOLE SERIES (2026-11-30, noon profiles of run
+  // 46466791058: ~47 MB/s allocated while live, ~80% inside the library, its top entry the anonymous `map` callback).
+  // `PlotList.setData` (`ht`) is called for EVERY data change, live updates included, and rebuilt `this.kh` (the series'
+  // time indices) with `rows.map(row => row.$n)`: on a 20,000-row series that is a 20,000-slot array per update per
+  // series, ~6 series per live tick. A live update hands the SAME rows array back, changed in place (its newest row
+  // replaced, one row pushed, or a held row replaced by a historical update), so the index array changes in at most its
+  // last slot. Kept and patched in place then; rebuilt as before whenever the rows array is another one, its length
+  // moved by more than one, or its first / previous-newest index moved (a time-scale insertion re-indexes rows).
+  // The two caches cleared beside it are cleared as before (autoscale, the price line and row search stay exact).
+  {
+    name: 'a live update re-indexes only the newest row, not the whole series',
+    find: 'ht(t){this.yh.clear(),this.Ch.clear(),this.xh=t,this.kh=t.map((t=>t.$n))}',
+    replace: 'ht(t){this.yh.clear(),this.Ch.clear();const i=this.kh,n=t.length;t===this.xh&&void 0!==i&&n>0&&(n===i.length||n===i.length+1)&&i[0]===t[0].$n&&(n<2||i[n-2]===t[n-2].$n)?n>i.length?i.push(t[n-1].$n):i[n-1]=t[n-1].$n:this.kh=t.map((t=>t.$n)),this.xh=t}',
+  },
 ]
 
 const occurrences = (code, needle) => code.split(needle).length - 1

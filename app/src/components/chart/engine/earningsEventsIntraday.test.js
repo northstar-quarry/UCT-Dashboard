@@ -69,7 +69,8 @@ describe('past reports, one report at a time', () => {
     expect(financialReadOf('EV-FRA-DB7')).toMatchObject({ field: 'UCT_EARNINGS_EPS_ACTUAL', period: 'D', lag: 7, reportLag: 7 })
     expect(financialReadOf('EV-FRA-DB8')).toBe(null)
     expect(financialReadOf('EV-FRR-DB1').refused).toContain('not read one earnings report at a time')
-    expect(financialReadOf('EV-FRV-QB2')).toBe(null)
+    // fundamentals depth (#3491) made QB1..QB8 readable; past QB8 there is still no form
+    expect(financialReadOf('EV-FRV-QB9')).toBe(null)
   })
 })
 

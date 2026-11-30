@@ -24,24 +24,39 @@ HELD EQUAL BY GENERATED FIXTURES: ``tests/fixtures/ast/unit8_server_families_par
 engine itself (``app/src/components/chart/engine/serverFamiliesParity.test.js``, ``WRITE_UNIT8_PARITY=1``) and read
 back by ``tests/test_ast_data_supply.py``: one case per family, the chart's column and this lane's, exact.
 
+  ⭐⭐ COMPANY FILINGS (2026-11-30): the financial door's filing fields (``EV-F<code>-Q0`` / ``T0`` / ``Y0`` and the lag
+    forms ``QB1..QB8`` / ``TB1..TB8`` / ``YB1..YB3``: revenue, diluted EPS, net income, ...) are read from the SAME
+    document and placed by the SAME function: each figure lands on the first session whose close is at or after its
+    FILING's public instant (``knownFrom``), never its period end. A lag form is ``lag_financial_field`` first, the port
+    of ``pineFinancial.js::lagFinancialField``: a point reads the figure ``k`` periods before ITS OWN period, matched by
+    period end, among points published no later than itself (a later restatement never rewrites a drawn bar). Held
+    equal to the chart's lane on the real-filings fixtures: ``tests/test_ast_data_supply_filings.py`` writes the
+    server's columns (``app/src/components/chart/engine/serverFilingsParity.json``) and
+    ``serverFilingsParity.test.js`` holds the chart's ``financialDecision`` to them, bar for bar.
+
 WHAT STAYS REFUSED, BY NAME (``lane_refusal``): every vocabulary read outside ``SERVER_BARS_FAMILIES`` and
-``server_financial_fields()`` (company filings, earnings, dividends, splits, the USI breadth spellings, and the families
-other lanes are adding); any read on a timeframe other than the daily one (the chart serves weekly for some, a later
-unit); and in a universe sweep (scans, screen backtests) every financial-door read, whose documents a sweep would read
-once per symbol of the universe (``is_sweepable``).
+``server_financial_fields()`` (earnings, dividends, splits, the USI breadth spellings, and the families other lanes are
+adding); any read on a timeframe other than the daily one (the chart serves weekly for some, a later unit); and in a
+universe sweep (scans, screen backtests) every financial-door read, company filings included, whose documents a sweep
+would read once per symbol of the universe (``is_sweepable``).
 """
 from __future__ import annotations
 
+import calendar
 import re
 import threading
 import time
+from datetime import date
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 #: The vocabulary families of the ``bars`` venue the server supplies (``formula_data_reads_uct.derive``'s families).
 SERVER_BARS_FAMILIES = frozenset(("uct_breadth", "mi_positioning", "mi_volatility", "mi_sentiment", "mi_breadth",
                                   "mi_mcclellan"))
 #: The financial door's stores whose fields the server supplies (``pineDataCatalog.json``, ``financial.fields[*].store``).
-SERVER_FINANCIAL_STORES = frozenset(("iv_history", "options_straddle", "market_tide", "short_data"))
+#: ``FILINGS_STORE`` names the company filing fields: a catalog field with no ``store`` of its own, read from the
+#: point-in-time fundamentals store (``pine_financial.build_fields``).
+FILINGS_STORE = "company_filings"
+SERVER_FINANCIAL_STORES = frozenset(("iv_history", "options_straddle", "market_tide", "short_data", FILINGS_STORE))
 #: The chart timeframes this lane supplies a read on.
 SERVER_TIMEFRAMES = ("D",)
 #: Rows asked of a ``bars`` venue builder (the chart's own secondary window is the same order).
@@ -54,7 +69,13 @@ UNAVAILABLE = "data-read:unavailable"
 SWEEP = "data-read:per-symbol-in-sweep"
 
 _ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_FIN_TICKER = re.compile(r"^EV-F([A-Z]{2})-([QTYHD][01]|X[SCAP]|[QT]B[14])$")
+_EPOCH_ORDINAL = date(1970, 1, 1).toordinal()
+_FIN_TICKER = re.compile(r"^EV-F([A-Z]{2})-([QTYHD][01]|X[SCAP]|[QT]B[1-8]|YB[1-3])$")
+#: ``pineFinancial.js::LAG_FORM`` / ``LAG_MONTHS``: the lag form's period letter and depth, and the months between periods.
+_LAG_FORM = re.compile(r"^([QT])B([1-8])$|^(Y)B([1-3])$")
+_LAG_MONTHS = {"Q": 3, "T": 3, "Y": 12}
+#: ``pineFinancial.js::MATCH_DAYS``: fiscal periods end on varying days (52/53-week years).
+MATCH_DAYS = 20
 
 
 class DataSeries(list):
@@ -89,26 +110,41 @@ def server_financial_fields() -> Dict[str, str]:
     if _FIN_FIELDS is None:
         from api.services import pine_data_catalog as cat
         fields = cat.families(None)["financial"].get("fields") or {}
-        _FIN_FIELDS = {fid: spec.get("store") for fid, spec in fields.items()
-                       if not fid.startswith("_") and isinstance(spec, dict)
-                       and spec.get("store") in SERVER_FINANCIAL_STORES}
+        out = {}
+        for fid, spec in fields.items():
+            if fid.startswith("_") or not isinstance(spec, dict):
+                continue
+            # a field with no store of its own is a company filing figure (``pine_financial.build_fields``)
+            store = spec.get("store") or (FILINGS_STORE if not spec.get("formulaOnly") else None)
+            if store in SERVER_FINANCIAL_STORES:
+                out[fid] = store
+        _FIN_FIELDS = out
     return _FIN_FIELDS
 
 
 def financial_read_of(ticker: Any) -> Optional[dict]:
-    """``{field, period, gaps, store}`` for a financial-door read the server supplies, or None.
-    The ticker shape is ``pineFinancial.js::FINANCIAL_TICKER``'s; ``gaps`` is its ``m[2][1] === '1'``."""
+    """``{field, period, gaps, store, lag, lagMonths}`` for a financial-door read the server supplies, or None.
+    The ticker shape is ``pineFinancial.js::FINANCIAL_TICKER``'s; ``gaps`` is its ``m[2][1] === '1'``; ``lag`` and
+    ``lagMonths`` its ``LAG_FORM`` (None for a period's own read). A UCT store's field is read on its daily period
+    (``-D0``); a company filing figure on the period the vocabulary names (``FQ``, ``TTM``, ``FY``), lag forms included."""
     r = read_of(ticker)
     if not r or r.get("family") != "financial":
         return None
     m = _FIN_TICKER.match(str(ticker).strip().upper())
-    if not m or m.group(2)[0] != "D":
+    if not m or m.group(2).startswith("X"):
         return None
     field = r.get("field")
     store = server_financial_fields().get(field)
     if not store:
         return None
-    return {"field": field, "period": r.get("period") or "D", "gaps": m.group(2)[1] == "1", "store": store}
+    form = m.group(2)
+    if (form[0] == "D") != (store != FILINGS_STORE):
+        return None
+    lag_m = _LAG_FORM.match(form)
+    lag = int(lag_m.group(2) or lag_m.group(4)) if lag_m else None
+    lag_months = _LAG_MONTHS[lag_m.group(1) or lag_m.group(3)] if lag_m else None
+    return {"field": field, "period": r.get("period") or "D", "gaps": (not lag_m) and form[1] == "1", "store": store,
+            "lag": lag, "lagMonths": lag_months}
 
 
 def is_server_read(ticker: Any) -> bool:
@@ -270,6 +306,46 @@ def _finite(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and v not in (float("inf"), float("-inf"))
 
 
+def _day_num(iso: str) -> int:
+    """``pineFinancial.js::dayNum``: days since 1970-01-01 of an ISO day."""
+    return date.fromisoformat(str(iso)[:10]).toordinal() - _EPOCH_ORDINAL
+
+
+def _months_before(iso: str, months: int) -> str:
+    """``pineFinancial.js::monthsBefore``: the same day of the month ``months`` earlier, clamped to that month's end."""
+    d = date.fromisoformat(str(iso)[:10])
+    y, mo = divmod(d.year * 12 + (d.month - 1) - months, 12)
+    return date(y, mo + 1, min(d.day, calendar.monthrange(y, mo + 1)[1])).isoformat()
+
+
+def lag_financial_field(field: Mapping[str, Any], lag: int, months: int = 3) -> dict:
+    """⭐⭐ THE PORT OF ``pineFinancial.js::lagFinancialField``, line for line: each point of the field (one per filing,
+    in publication order) carries the figure for the fiscal period ``months * lag`` months before ITS OWN period, as
+    UCT held it AT THAT POINT'S publication: the newest point published no later (``publicAt``), holding a number, whose
+    period ends within ``MATCH_DAYS`` of that date. Matched by PERIOD END, never by counting points (an amended filing
+    is one more point for the same period). A period UCT did not hold is a gap (``v`` None, ``staleFrom`` None)."""
+    raw = field.get("points") if isinstance(field.get("points"), list) else []
+    pts = [p for p in raw if isinstance(p, Mapping) and isinstance(p.get("periodEnd"), str) and _ISO.match(p["periodEnd"])]
+    out = []
+    for p in pts:
+        target = _day_num(_months_before(p["periodEnd"], months * lag))
+        best = None
+        for q in pts:
+            if not _finite(q.get("v")):
+                continue
+            if not (_finite(q.get("publicAt")) and _finite(p.get("publicAt")) and q["publicAt"] <= p["publicAt"]):
+                continue
+            if abs(_day_num(q["periodEnd"]) - target) > MATCH_DAYS:
+                continue
+            if best is None or q["publicAt"] >= best["publicAt"]:
+                best = q
+        v = best["v"] if best is not None else None
+        out.append({**p, "v": v, "method": "gap" if v is None else p.get("method"),
+                    "staleFrom": None if v is None else p.get("staleFrom"),
+                    "lagPeriodEnd": best["periodEnd"] if best is not None else None})
+    return {**field, "points": out}
+
+
 def place_financial(field: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], gaps: bool = False) -> dict:
     """⭐⭐ THE PORT OF ``pineFinancial.js::placeFinancial`` on a DAILY chart (each bar's session opens and closes on its
     own day): ``{series, from, unknown}`` (rows keyed by the chart bars' own ``t``, from the bar after the chart's last
@@ -347,14 +423,26 @@ def financial_series(ticker: str, bars: Sequence[Mapping[str, Any]], symbol: Opt
                              "nothing rather than a value nobody measured" % (symbol or "this symbol", t))
     if doc.get("familyState") == "refused":
         return (UNAVAILABLE, "%s is not available on this server (the family is refused), so this answers nothing" % t)
+    if read["store"] == FILINGS_STORE and doc.get("familyState") == "none":
+        # the chart's words (``otherSymbols.js::financialDecision``, ``FINANCIAL_NONE``)
+        return (UNAVAILABLE, "UCT holds no figures from company filings for %s (it reads US company filings; a fund or "
+                             "a company filing in another format has none there), so `sym('%s', close)` answers "
+                             "nothing" % (symbol or "this symbol", t))
     if symbol and isinstance(doc.get("symbol"), str) and doc["symbol"].strip().upper() != str(symbol).strip().upper():
         return (UNAVAILABLE, "the figures in hand are another symbol's, so `sym('%s', close)` answers nothing" % t)
     fields = doc.get("fields") if isinstance(doc.get("fields"), Mapping) else {}
     field = fields.get("%s:%s" % (read["field"], read["period"]))
+    if isinstance(field, Mapping) and field.get("state") == "withheld":
+        # the chart's words (``otherSymbols.js::financialDecision``, ``FINANCIAL_WITHHELD``)
+        return (UNAVAILABLE, "%s's split history could not be verified, so UCT withholds its per-share figures and "
+                             "share counts, and `sym('%s', close)` answers nothing" % (symbol or "this symbol", t))
     if not isinstance(field, Mapping) or field.get("state") != "ok" or not isinstance(field.get("points"), list):
         state = field.get("state") if isinstance(field, Mapping) else "unread"
         return (UNAVAILABLE, "UCT holds no `%s` for %s just now (%s), so `sym('%s', close)` answers nothing"
                 % (read["field"], symbol or "this symbol", state, t))
+    if read.get("lag"):
+        # ⭐⭐ a lag form reads the figure k periods before the latest one, point in time (``lag_financial_field``)
+        field = lag_financial_field(field, read["lag"], read["lagMonths"])
     placed = place_financial(field, bars, read["gaps"])
     if "why" in placed:
         return (UNAVAILABLE, "`sym('%s', close)` cannot be placed: %s" % (t, placed["why"]))

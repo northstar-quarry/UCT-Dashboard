@@ -124,10 +124,10 @@ def test_the_vendor_read_keeps_the_earliest_report_scheduled_today_or_later(monk
 # ── the vocabulary, derived from the catalog ────────────────────────────────────────────────────────────────────
 def test_every_new_read_reaches_the_vocabulary_with_its_charts():
     reads = dc.formula_data_reads()
-    for t in ("EV-FNE-D0", "EV-FND-D0", "EV-FRA-D0", "EV-FRE-D0", "EV-FRD-D0", "EV-FRG-D0"):
+    for t in ("EV-FNE-D0", "EV-FND-D0", "EV-FRA-D0", "EV-FRS-D0", "EV-FRD-D0", "EV-FRG-D0"):
         assert t in reads, t
     for k in range(1, 8):
-        for code in ("RA", "RE", "RD", "RG"):
+        for code in ("RA", "RS", "RD", "RG"):
             assert f"EV-F{code}-DB{k}" in reads
     assert "EV-FRA-DB8" not in reads
     assert reads["EV-FNE-D0"]["current"] is True and reads["EV-FND-D0"]["current"] is True

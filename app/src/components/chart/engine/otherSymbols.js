@@ -45,6 +45,9 @@
 //     keeps its refusal (`other-symbol:class-share`).
 
 import { FORMULA_DATA_READS } from './ast/parse.js'
+// ⭐⭐ (2026-11-30, gap #1) a JavaScript indicator's declared symbols are fetched as a formula's are; one fetch budget
+import { scriptFetchSymbols } from './jsLane/scriptReads.js'
+import { distinctStoreTickers, OTHER_SYMBOL_BUDGET, OTHER_SYMBOL_FAN_OUT } from './crossSymbolCode.js'
 import { isMemberSeriesTicker, memberSeriesWords, MEMBER_SERIES_FAMILY } from './memberSeries.js'
 import { SYMBOL_EXCHANGE_CONFIRMED } from './ast/bind'
 import { isoDay, SERIES_GAPS_READ_NA, SERIES_UNKNOWN_BEFORE_FIRST, isoWeekDayOf, isoDayPlus, tfBucket, EVENT_BEFORE_RECORD_CODE,
@@ -84,6 +87,8 @@ export const OTHER_SYMBOL_REFUSAL = Object.freeze({
   NO_BARS: 'other-symbol:no-bars',
   UNSPELLED: 'other-symbol:unspelled',
   FRAMED: 'other-symbol:framed',
+  // ⭐⭐ (2026-11-30, gap #1) more distinct other symbols than one indicator's fetch budget (`crossSymbolCode.js`, 12)
+  FAN_OUT: OTHER_SYMBOL_FAN_OUT,
   // ⭐ ENGINE 55 (review M1/L5) — an exchange outside the US listings our bar store holds
   // (`TSX:RY`, `XETR:SAP`), decided from the spelling alone (`spellingUnservable`).
   VENUE_FOREIGN: 'other-symbol:venue-foreign',
@@ -1360,6 +1365,10 @@ export function staticPlotRefusalsOf(def) {
  *  trees and graph nodes alike. Iterative (a deep tree must not overflow). */
 export function symTickersOf(def) {
   const out = new Set()
+  // ⭐⭐ (2026-11-30, gap #1) A JAVASCRIPT INDICATOR'S DECLARED SYMBOLS (`compute.symbols`): it holds no tree, and its reads
+  // are the formula lane's own `sym` reads (`jsLane/scriptReads.js`), so they are listed, fetched and decided here as a
+  // formula's are. A declaration refused as a whole (over the fetch budget, a spelling the store cannot hold) lists none.
+  for (const t of scriptFetchSymbols(def)) out.add(t)
   const stack = []
   const c = def && def.compute
   if (c) stack.push(c.ast, c.trees, c.graph && c.graph.nodes)
@@ -1505,8 +1514,16 @@ export function formulaOtherSymbols(def) {
   if (!def || isPineOriginDoc(def)) return []
   // ⛔ T4 E2 — the engine's internal event name is never a ticker to fetch (`resolveFormulaSymbols` refuses it)
   const vouched = new Set(formulaDataReadsOf(def))
-  return [...new Set(symTickersOf(def).filter((t) => !BARE_AMBIGUOUS.has(t) && !EVENT_TICKER.test(t) && !vouched.has(t))
-    .map(storeTickerOf))].sort()
+  const tickers = symTickersOf(def).filter((t) => !BARE_AMBIGUOUS.has(t) && !EVENT_TICKER.test(t) && !vouched.has(t))
+  // ⛔⛔ (2026-11-30, gap #1) THE FETCH BUDGET: one indicator reading more distinct symbols than `OTHER_SYMBOL_BUDGET`
+  // fetches NONE of them, and `resolveFormulaSymbols` refuses every one by name (`other-symbol:fan-out`)
+  if (overFetchBudget(tickers)) return []
+  return [...new Set(tickers.map(storeTickerOf))].sort()
+}
+
+/** Do these store tickers exceed one indicator's fetch budget? */
+function overFetchBudget(tickers) {
+  return distinctStoreTickers(tickers) > OTHER_SYMBOL_BUDGET
 }
 
 /** Is a refusal row a bind that is still WAITING for its bars (the secondary
@@ -1533,9 +1550,19 @@ export function resolveFormulaSymbols(def, ctx = {}) {
   const outside = isBelowADay(ctx.tf) ? symTickersOutsideDailyReads(def) : null
   const vouched = formulaDataReadsOf(def).filter((t) => !outside || outside.has(t) || !dataReadOnDays(t))
   const onDays = new Set(formulaDataReadsOf(def).filter((t) => !vouched.includes(t)))
+  // ⛔⛔ (2026-11-30, gap #1) over the fetch budget nothing is fetched (`formulaOtherSymbols`), so nothing is pending:
+  // every store ticker is refused, settled and by name
+  const storeReads = symTickersOf(def).filter((t) => !vouched.includes(t) && !onDays.has(t) && !BARE_AMBIGUOUS.has(t) && !EVENT_TICKER.test(t))
+  const overBudget = overFetchBudget(storeReads)
+    ? `one indicator may read at most ${OTHER_SYMBOL_BUDGET} other symbols and this one reads ${distinctStoreTickers(storeReads)} `
+      + `(${[...storeReads].sort().join(', ')}), so none of them is fetched and nothing that reads them is computed` : null
   for (const ticker of symTickersOf(def)) {
     if (onDays.has(ticker)) continue                        // ⭐⭐ E107: the daily frame's (`dataReadsOnDailyBars`)
     if (vouched.includes(ticker)) continue                  // ⭐⭐ E106: decided below, by the Pine lane's own decision
+    if (overBudget && storeReads.includes(ticker)) {
+      refused.push({ ticker, code: OTHER_SYMBOL_REFUSAL.FAN_OUT, reason: overBudget })
+      continue
+    }
     if (ctx.framed === true) {
       refused.push({ ticker, code: OTHER_SYMBOL_REFUSAL.FRAMED, reason: `This indicator reads \`${ticker}\` `
         + "on the chart's own timeframe, and it computes on a different calculation timeframe, so its "
@@ -1909,7 +1936,8 @@ export function financialDecision(ticker, ctx = {}) {
   // ⭐⭐ E107 — a report field derived on the chart's own daily bars (the move across each report), then lagged by REPORT
   // (`reportLagField`), never by fiscal period
   const derived = read.derive ? deriveReportField(field, bars, read.derive) : field
-  const lagged = !read.lag ? derived : read.reportLag ? reportLagField(derived, read.lag) : lagFinancialField(derived, read.lag)
+  const lagged = !read.lag ? derived : read.reportLag ? reportLagField(derived, read.lag)
+    : lagFinancialField(derived, read.lag, read.lagMonths || 3)
   // ⭐⭐ E106 — the lag form reads the figure k quarters before the latest one, point in time (`lagFinancialField`)
   const placed = placeFinancial(read.gaps, lagged, bars, tfCode)
   if (placed.why) return { code: R.FINANCIAL_ARGUMENT, reason: `${label} cannot be placed: ${placed.why}` }

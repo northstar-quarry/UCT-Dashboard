@@ -35,13 +35,17 @@ export const FINANCIAL_KEY = '@financial'
 /** A financial read's ticker: `EV-F<id code>-<period letter><gaps>` (served shape) or `EV-F<id code>-X<why>` (refused by
  *  name: `S` another symbol, `C` another currency, `A` an argument not written as a constant, `P` a period not written as
  *  one of TradingView's). TICKER_SHAPE-safe (9 characters). */
-export const FINANCIAL_TICKER = /^EV-F([A-Z]{2})-([QTYHD][01]|X[SCAP]|[QT]B[14]|DB[1-7])$/
+export const FINANCIAL_TICKER = /^EV-F([A-Z]{2})-([QTYHD][01]|X[SCAP]|[QT]B[1-8]|YB[1-3]|DB[1-7])$/
 /** ⭐⭐ E106 (2026-11-29) — THE LAG FORM, a FORMULA's read only (Pine never writes it: `request.financial` has no such
  *  argument): `EV-F<code>-<Q|T>B<k>` is the figure for the period k quarters before the latest one known on each bar
  *  (`B1` the previous quarter, `B4` the same quarter a year earlier), point in time (`lagFinancialField`).
+ *  ⭐ FUNDAMENTALS DEPTH (2026-11-30): k from 1 to 8 (two years of quarters), and `YB<k>` (k 1 to 3) the fiscal year k
+ *  years before the latest one reported (`FY0` is the period's own read, `EV-F<code>-Y0`).
  *  ⭐⭐ E107 (2026-11-30) — and `EV-F<code>-DB<k>` (k 1..7) of a field read one EARNINGS REPORT at a time (`reportLag` in
  *  the catalog): the value of the report k reports before the latest one known on each bar (`reportLagField`). */
-const LAG_FORM = /^(?:[QT]B([14])|DB([1-7]))$/
+const LAG_FORM = /^([QT])B([1-8])$|^(Y)B([1-3])$|^(D)B([1-7])$/
+/** Months between one period and the one before it, by the lag form's period letter. */
+const LAG_MONTHS = Object.freeze({ Q: 3, T: 3, Y: 12 })
 /** ⭐⭐ E107 — what a field's `derive` computes on the chart's own DAILY bars (`deriveReportField`, `deriveDaysSince`). */
 export const FINANCIAL_DERIVES = Object.freeze(['daysSince', 'gap'])
 /** The id codes of an id UCT does not know, and of an id not written as a constant string. */
@@ -164,7 +168,9 @@ export function financialReadOf(ticker) {
   const id = ID_BY_CODE[code] || null
   if (!id && code !== UNKNOWN_ID && code !== UNREAD_ID) return null
   const lagM = LAG_FORM.exec(m[2])
-  const lag = lagM ? Number(lagM[1] || lagM[2]) : null
+  const lag = lagM ? Number(lagM[2] || lagM[4] || lagM[6]) : null
+  // a report-by-report lag (`DB<k>`) has no months between periods: it counts reports (`reportLagField`)
+  const lagMonths = lagM ? LAG_MONTHS[lagM[1] || lagM[3]] || null : null
   const shaped = !m[2].startsWith('X')
   const period = shaped ? PERIOD_BY_LETTER[m[2][0]] || null : null
   if (shaped && !period) return null
@@ -175,7 +181,8 @@ export function financialReadOf(ticker) {
   else if (code === UNREAD_ID) refused = XX_WHY
   else if (REFUSED[id]) refused = `\`${id}\` is not served: ${REFUSED[id].why}`
   else if (period && !series) {
-    const why = PERIODS[period] && PERIODS[period].why
+    // ⭐ fundamentals depth: a field's own reason for a period (`periodsWhy`) before the period's general one
+    const why = (served.periodsWhy && served.periodsWhy[period]) || (PERIODS[period] && PERIODS[period].why)
     refused = `\`${id}\` is served for ${Object.keys(served.periods || {}).map((p) => `\`${p}\``).join(' and ')} only`
       + `${why ? ` (\`${period}\`: ${why})` : ''}`
   }
@@ -188,7 +195,7 @@ export function financialReadOf(ticker) {
   const derive = served && FINANCIAL_DERIVES.includes(served.derive) ? served.derive : null
   return { code: `F${code}`, family: 'financial', field: id, period, series, unit: served ? served.unit || null : null,
     value: null, float32: false, gaps: shaped ? m[2][1] === '1' : null, lookahead: null, why: shaped ? null : m[2][1],
-    refused, periodRefused: !!(refused && served && period && !series), lag,
+    refused, periodRefused: !!(refused && served && period && !series), lag, lagMonths,
     // ⭐⭐ E107 — `reportLag`: the lag counts reports (`reportLagField`), never fiscal periods; `derive`: the value is
     // computed on the chart's own daily bars (`deriveReportField`); `charts`: the timeframes such a field is served on
     ...(reportLag !== null ? { reportLag } : {}),
@@ -344,12 +351,15 @@ function monthsBefore(iso, months) {
  * point published no later, whose period ends within `MATCH_DAYS` of that date). Matched by PERIOD END, never by counting
  * points: an amended filing is one more point for the same period and must not shift "four quarters back". A period UCT
  * did not hold is a gap. The result is placed by `placeFinancial` exactly like the field itself.
+ * ⭐ FUNDAMENTALS DEPTH (2026-11-30): `months` is the step (`LAG_MONTHS`: 3 for a quarter, 12 for a fiscal year's
+ * `YB<k>`, read over the FY field's points). A RESTATEMENT published later never reaches back: a point only ever reads
+ * points published no later than itself, so a bar drawn before a restatement keeps what it read.
  */
-export function lagFinancialField(field, lag) {
+export function lagFinancialField(field, lag, months = 3) {
   const pts = (field && Array.isArray(field.points) ? field.points : [])
     .filter((p) => p && typeof p.periodEnd === 'string' && ISO.test(p.periodEnd))
   const out = pts.map((p) => {
-    const target = dayNum(monthsBefore(p.periodEnd, 3 * lag))
+    const target = dayNum(monthsBefore(p.periodEnd, months * lag))
     let best = null
     for (const q of pts) {
       if (!(typeof q.v === 'number' && Number.isFinite(q.v))) continue

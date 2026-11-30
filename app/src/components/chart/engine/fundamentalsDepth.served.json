@@ -1,0 +1,1923 @@
+{
+ "_": "tests/test_fundamentals_depth.py (FUNDAMENTALS_DEPTH_WRITE=1): the financial door's served points for the real-filings fixture, read by app/src/components/chart/engine/fundamentalsDepth.test.js",
+ "fields": {
+  "AAPL": {
+   "EARNINGS_PER_SHARE_DILUTED:FQ": {
+    "id": "EARNINGS_PER_SHARE_DILUTED",
+    "knownFrom": "2021-01-28",
+    "period": "FQ",
+    "points": [
+     {
+      "knownFrom": "2021-01-28",
+      "method": "direct",
+      "periodEnd": "2020-12-26",
+      "publicAt": 1611831600,
+      "staleFrom": "2021-07-15",
+      "v": 1.68
+     },
+     {
+      "knownFrom": "2021-04-29",
+      "method": "direct",
+      "periodEnd": "2021-03-27",
+      "publicAt": 1619690400,
+      "staleFrom": "2021-10-14",
+      "v": 1.4
+     },
+     {
+      "knownFrom": "2021-07-28",
+      "method": "direct",
+      "periodEnd": "2021-06-26",
+      "publicAt": 1627466400,
+      "staleFrom": "2022-01-13",
+      "v": 1.3
+     },
+     {
+      "knownFrom": "2021-10-29",
+      "method": "ytd",
+      "periodEnd": "2021-09-25",
+      "publicAt": 1635501600,
+      "staleFrom": "2022-04-14",
+      "v": 1.2300000000000004
+     },
+     {
+      "knownFrom": "2022-01-28",
+      "method": "direct",
+      "periodEnd": "2021-12-25",
+      "publicAt": 1643367600,
+      "staleFrom": "2022-07-14",
+      "v": 2.1
+     },
+     {
+      "knownFrom": "2022-04-29",
+      "method": "direct",
+      "periodEnd": "2022-03-26",
+      "publicAt": 1651226400,
+      "staleFrom": "2022-10-13",
+      "v": 1.52
+     },
+     {
+      "knownFrom": "2022-07-29",
+      "method": "direct",
+      "periodEnd": "2022-06-25",
+      "publicAt": 1659088800,
+      "staleFrom": "2023-01-12",
+      "v": 1.2
+     },
+     {
+      "knownFrom": "2022-10-28",
+      "method": "ytd",
+      "periodEnd": "2022-09-24",
+      "publicAt": 1666951200,
+      "staleFrom": "2023-04-13",
+      "v": 1.29
+     },
+     {
+      "knownFrom": "2023-02-03",
+      "method": "direct",
+      "periodEnd": "2022-12-31",
+      "publicAt": 1675422000,
+      "staleFrom": "2023-07-20",
+      "v": 1.88
+     },
+     {
+      "knownFrom": "2023-05-05",
+      "method": "direct",
+      "periodEnd": "2023-04-01",
+      "publicAt": 1683280800,
+      "staleFrom": "2023-10-19",
+      "v": 1.52
+     },
+     {
+      "knownFrom": "2023-08-04",
+      "method": "direct",
+      "periodEnd": "2023-07-01",
+      "publicAt": 1691143200,
+      "staleFrom": "2024-01-18",
+      "v": 1.26
+     },
+     {
+      "knownFrom": "2023-11-03",
+      "method": "ytd",
+      "periodEnd": "2023-09-30",
+      "publicAt": 1699005600,
+      "staleFrom": "2024-04-18",
+      "v": 1.46
+     },
+     {
+      "knownFrom": "2024-02-02",
+      "method": "direct",
+      "periodEnd": "2023-12-30",
+      "publicAt": 1706871600,
+      "staleFrom": "2024-07-18",
+      "v": 2.18
+     },
+     {
+      "knownFrom": "2024-05-03",
+      "method": "direct",
+      "periodEnd": "2024-03-30",
+      "publicAt": 1714730400,
+      "staleFrom": "2024-10-17",
+      "v": 1.53
+     },
+     {
+      "knownFrom": "2024-08-02",
+      "method": "direct",
+      "periodEnd": "2024-06-29",
+      "publicAt": 1722592800,
+      "staleFrom": "2025-01-16",
+      "v": 1.4
+     },
+     {
+      "knownFrom": "2024-11-01",
+      "method": "ytd",
+      "periodEnd": "2024-09-28",
+      "publicAt": 1730455296,
+      "staleFrom": "2025-04-17",
+      "v": 0.9699999999999998
+     },
+     {
+      "knownFrom": "2025-01-31",
+      "method": "direct",
+      "periodEnd": "2024-12-28",
+      "publicAt": 1738321287,
+      "staleFrom": "2025-07-17",
+      "v": 2.4
+     },
+     {
+      "knownFrom": "2025-05-02",
+      "method": "direct",
+      "periodEnd": "2025-03-29",
+      "publicAt": 1746180046,
+      "staleFrom": "2025-10-16",
+      "v": 1.65
+     },
+     {
+      "knownFrom": "2025-08-01",
+      "method": "direct",
+      "periodEnd": "2025-06-28",
+      "publicAt": 1754042442,
+      "staleFrom": "2026-01-15",
+      "v": 1.57
+     },
+     {
+      "knownFrom": "2025-10-31",
+      "method": "ytd",
+      "periodEnd": "2025-09-27",
+      "publicAt": 1761904886,
+      "staleFrom": "2026-04-16",
+      "v": 1.8399999999999999
+     },
+     {
+      "knownFrom": "2026-01-30",
+      "method": "direct",
+      "periodEnd": "2025-12-27",
+      "publicAt": 1769770892,
+      "staleFrom": "2026-07-16",
+      "v": 2.84
+     },
+     {
+      "knownFrom": "2026-05-01",
+      "method": "direct",
+      "periodEnd": "2026-03-28",
+      "publicAt": 1777629660,
+      "staleFrom": "2026-10-15",
+      "v": 2.01
+     },
+     {
+      "knownFrom": "2026-07-31",
+      "method": "direct",
+      "periodEnd": "2026-06-27",
+      "publicAt": 1785492062,
+      "staleFrom": "2027-01-14",
+      "v": 2.02
+     },
+     {
+      "knownFrom": "2026-11-03",
+      "method": "ytd",
+      "periodEnd": "2026-09-26",
+      "publicAt": 1793711115,
+      "staleFrom": "2027-04-15",
+      "v": 2.1000000000000005
+     }
+    ],
+    "series": "eps_diluted_q",
+    "state": "ok",
+    "unit": "usd_per_share"
+   },
+   "EARNINGS_PER_SHARE_DILUTED:FY": {
+    "id": "EARNINGS_PER_SHARE_DILUTED",
+    "knownFrom": "2021-10-29",
+    "period": "FY",
+    "points": [
+     {
+      "knownFrom": "2021-10-29",
+      "method": "fiscal_year",
+      "periodEnd": "2021-09-25",
+      "publicAt": 1635501600,
+      "staleFrom": "2023-04-14",
+      "v": 5.61
+     },
+     {
+      "knownFrom": "2022-10-28",
+      "method": "fiscal_year",
+      "periodEnd": "2022-09-24",
+      "publicAt": 1666951200,
+      "staleFrom": "2024-04-12",
+      "v": 6.11
+     },
+     {
+      "knownFrom": "2023-11-03",
+      "method": "fiscal_year",
+      "periodEnd": "2023-09-30",
+      "publicAt": 1699005600,
+      "staleFrom": "2025-04-18",
+      "v": 6.13
+     },
+     {
+      "knownFrom": "2024-11-01",
+      "method": "fiscal_year",
+      "periodEnd": "2024-09-28",
+      "publicAt": 1730455296,
+      "staleFrom": "2026-04-17",
+      "v": 6.08
+     },
+     {
+      "knownFrom": "2025-10-31",
+      "method": "fiscal_year",
+      "periodEnd": "2025-09-27",
+      "publicAt": 1761904886,
+      "staleFrom": "2027-04-16",
+      "v": 7.46
+     },
+     {
+      "knownFrom": "2026-11-03",
+      "method": "fiscal_year",
+      "periodEnd": "2026-09-26",
+      "publicAt": 1793711115,
+      "staleFrom": "2028-04-14",
+      "v": 8.98
+     }
+    ],
+    "series": "eps_diluted_ttm",
+    "state": "ok",
+    "unit": "usd_per_share"
+   },
+   "GROSS_MARGIN:TTM": {
+    "id": "GROSS_MARGIN",
+    "knownFrom": "2021-10-29",
+    "period": "TTM",
+    "points": [
+     {
+      "knownFrom": "2021-10-29",
+      "method": "ratio",
+      "periodEnd": "2021-09-25",
+      "publicAt": 1635501600,
+      "staleFrom": "2022-04-14",
+      "v": 41.77935962516778
+     },
+     {
+      "knownFrom": "2022-01-28",
+      "method": "ratio",
+      "periodEnd": "2021-12-25",
+      "publicAt": 1643367600,
+      "staleFrom": "2022-07-14",
+      "v": 43.019060432487585
+     },
+     {
+      "knownFrom": "2022-04-29",
+      "method": "ratio",
+      "periodEnd": "2022-03-26",
+      "publicAt": 1651226400,
+      "staleFrom": "2022-10-13",
+      "v": 43.32218529235759
+     },
+     {
+      "knownFrom": "2022-07-29",
+      "method": "ratio",
+      "periodEnd": "2022-06-25",
+      "publicAt": 1659088800,
+      "staleFrom": "2023-01-12",
+      "v": 43.31427303363248
+     },
+     {
+      "knownFrom": "2022-10-28",
+      "method": "ratio",
+      "periodEnd": "2022-09-24",
+      "publicAt": 1666951200,
+      "staleFrom": "2023-04-13",
+      "v": 43.30963056136009
+     },
+     {
+      "knownFrom": "2023-02-03",
+      "method": "ratio",
+      "periodEnd": "2022-12-31",
+      "publicAt": 1675422000,
+      "staleFrom": "2023-07-20",
+      "v": 43.05937239540999
+     },
+     {
+      "knownFrom": "2023-05-05",
+      "method": "ratio",
+      "periodEnd": "2023-04-01",
+      "publicAt": 1683280800,
+      "staleFrom": "2023-10-19",
+      "v": 43.18103325153533
+     },
+     {
+      "knownFrom": "2023-08-04",
+      "method": "ratio",
+      "periodEnd": "2023-07-01",
+      "publicAt": 1691143200,
+      "staleFrom": "2024-01-18",
+      "v": 43.449247655189836
+     },
+     {
+      "knownFrom": "2023-11-03",
+      "method": "ratio",
+      "periodEnd": "2023-09-30",
+      "publicAt": 1699005600,
+      "staleFrom": "2024-04-18",
+      "v": 44.13112957720756
+     },
+     {
+      "knownFrom": "2024-02-02",
+      "method": "ratio",
+      "periodEnd": "2023-12-30",
+      "publicAt": 1706871600,
+      "staleFrom": "2024-07-18",
+      "v": 45.02678205679974
+     },
+     {
+      "knownFrom": "2024-05-03",
+      "method": "ratio",
+      "periodEnd": "2024-03-30",
+      "publicAt": 1714730400,
+      "staleFrom": "2024-10-17",
+      "v": 45.58582685005883
+     },
+     {
+      "knownFrom": "2024-08-02",
+      "method": "ratio",
+      "periodEnd": "2024-06-29",
+      "publicAt": 1722592800,
+      "staleFrom": "2025-01-16",
+      "v": 45.96203867708498
+     },
+     {
+      "knownFrom": "2024-11-01",
+      "method": "ratio",
+      "periodEnd": "2024-09-28",
+      "publicAt": 1730455296,
+      "staleFrom": "2025-04-17",
+      "v": 46.206349815233935
+     },
+     {
+      "knownFrom": "2025-01-31",
+      "method": "ratio",
+      "periodEnd": "2024-12-28",
+      "publicAt": 1738321287,
+      "staleFrom": "2025-07-17",
+      "v": 46.51884980796442
+     },
+     {
+      "knownFrom": "2025-05-02",
+      "method": "ratio",
+      "periodEnd": "2025-03-29",
+      "publicAt": 1746180046,
+      "staleFrom": "2025-10-16",
+      "v": 46.632081645294555
+     },
+     {
+      "knownFrom": "2025-08-01",
+      "method": "ratio",
+      "periodEnd": "2025-06-28",
+      "publicAt": 1754042442,
+      "staleFrom": "2026-01-15",
+      "v": 46.67825022942796
+     },
+     {
+      "knownFrom": "2025-10-31",
+      "method": "ratio",
+      "periodEnd": "2025-09-27",
+      "publicAt": 1761904886,
+      "staleFrom": "2026-04-16",
+      "v": 46.90516410716045
+     },
+     {
+      "knownFrom": "2026-01-30",
+      "method": "ratio",
+      "periodEnd": "2025-12-27",
+      "publicAt": 1769770892,
+      "staleFrom": "2026-07-16",
+      "v": 47.32528803972297
+     },
+     {
+      "knownFrom": "2026-05-01",
+      "method": "ratio",
+      "periodEnd": "2026-03-28",
+      "publicAt": 1777629660,
+      "staleFrom": "2026-10-15",
+      "v": 47.862405358827935
+     },
+     {
+      "knownFrom": "2026-07-31",
+      "method": "ratio",
+      "periodEnd": "2026-06-27",
+      "publicAt": 1785492062,
+      "staleFrom": "2027-01-14",
+      "v": 48.65291555900202
+     },
+     {
+      "knownFrom": "2026-11-03",
+      "method": "ratio",
+      "periodEnd": "2026-09-26",
+      "publicAt": 1793711115,
+      "staleFrom": "2027-04-15",
+      "v": 48.78559166642302
+     }
+    ],
+    "series": "gross_margin_ttm",
+    "state": "ok",
+    "unit": "percent"
+   },
+   "TOTAL_REVENUE:FQ": {
+    "id": "TOTAL_REVENUE",
+    "knownFrom": "2021-01-28",
+    "period": "FQ",
+    "points": [
+     {
+      "knownFrom": "2021-01-28",
+      "method": "direct",
+      "periodEnd": "2020-12-26",
+      "publicAt": 1611831600,
+      "staleFrom": "2021-07-15",
+      "v": 111439000000.0
+     },
+     {
+      "knownFrom": "2021-04-29",
+      "method": "direct",
+      "periodEnd": "2021-03-27",
+      "publicAt": 1619690400,
+      "staleFrom": "2021-10-14",
+      "v": 89584000000.0
+     },
+     {
+      "knownFrom": "2021-07-28",
+      "method": "direct",
+      "periodEnd": "2021-06-26",
+      "publicAt": 1627466400,
+      "staleFrom": "2022-01-13",
+      "v": 81434000000.0
+     },
+     {
+      "knownFrom": "2021-10-29",
+      "method": "ytd",
+      "periodEnd": "2021-09-25",
+      "publicAt": 1635501600,
+      "staleFrom": "2022-04-14",
+      "v": 83360000000.0
+     },
+     {
+      "knownFrom": "2022-01-28",
+      "method": "direct",
+      "periodEnd": "2021-12-25",
+      "publicAt": 1643367600,
+      "staleFrom": "2022-07-14",
+      "v": 123945000000.0
+     },
+     {
+      "knownFrom": "2022-04-29",
+      "method": "direct",
+      "periodEnd": "2022-03-26",
+      "publicAt": 1651226400,
+      "staleFrom": "2022-10-13",
+      "v": 97278000000.0
+     },
+     {
+      "knownFrom": "2022-07-29",
+      "method": "direct",
+      "periodEnd": "2022-06-25",
+      "publicAt": 1659088800,
+      "staleFrom": "2023-01-12",
+      "v": 82959000000.0
+     },
+     {
+      "knownFrom": "2022-10-28",
+      "method": "ytd",
+      "periodEnd": "2022-09-24",
+      "publicAt": 1666951200,
+      "staleFrom": "2023-04-13",
+      "v": 90146000000.0
+     },
+     {
+      "knownFrom": "2023-02-03",
+      "method": "direct",
+      "periodEnd": "2022-12-31",
+      "publicAt": 1675422000,
+      "staleFrom": "2023-07-20",
+      "v": 117154000000.0
+     },
+     {
+      "knownFrom": "2023-05-05",
+      "method": "direct",
+      "periodEnd": "2023-04-01",
+      "publicAt": 1683280800,
+      "staleFrom": "2023-10-19",
+      "v": 94836000000.0
+     },
+     {
+      "knownFrom": "2023-08-04",
+      "method": "direct",
+      "periodEnd": "2023-07-01",
+      "publicAt": 1691143200,
+      "staleFrom": "2024-01-18",
+      "v": 81797000000.0
+     },
+     {
+      "knownFrom": "2023-11-03",
+      "method": "ytd",
+      "periodEnd": "2023-09-30",
+      "publicAt": 1699005600,
+      "staleFrom": "2024-04-18",
+      "v": 89498000000.0
+     },
+     {
+      "knownFrom": "2024-02-02",
+      "method": "direct",
+      "periodEnd": "2023-12-30",
+      "publicAt": 1706871600,
+      "staleFrom": "2024-07-18",
+      "v": 119575000000.0
+     },
+     {
+      "knownFrom": "2024-05-03",
+      "method": "direct",
+      "periodEnd": "2024-03-30",
+      "publicAt": 1714730400,
+      "staleFrom": "2024-10-17",
+      "v": 90753000000.0
+     },
+     {
+      "knownFrom": "2024-08-02",
+      "method": "direct",
+      "periodEnd": "2024-06-29",
+      "publicAt": 1722592800,
+      "staleFrom": "2025-01-16",
+      "v": 85777000000.0
+     },
+     {
+      "knownFrom": "2024-11-01",
+      "method": "ytd",
+      "periodEnd": "2024-09-28",
+      "publicAt": 1730455296,
+      "staleFrom": "2025-04-17",
+      "v": 94930000000.0
+     },
+     {
+      "knownFrom": "2025-01-31",
+      "method": "direct",
+      "periodEnd": "2024-12-28",
+      "publicAt": 1738321287,
+      "staleFrom": "2025-07-17",
+      "v": 124300000000.0
+     },
+     {
+      "knownFrom": "2025-05-02",
+      "method": "direct",
+      "periodEnd": "2025-03-29",
+      "publicAt": 1746180046,
+      "staleFrom": "2025-10-16",
+      "v": 95359000000.0
+     },
+     {
+      "knownFrom": "2025-08-01",
+      "method": "direct",
+      "periodEnd": "2025-06-28",
+      "publicAt": 1754042442,
+      "staleFrom": "2026-01-15",
+      "v": 94036000000.0
+     },
+     {
+      "knownFrom": "2025-10-31",
+      "method": "ytd",
+      "periodEnd": "2025-09-27",
+      "publicAt": 1761904886,
+      "staleFrom": "2026-04-16",
+      "v": 102466000000.0
+     },
+     {
+      "knownFrom": "2026-01-30",
+      "method": "direct",
+      "periodEnd": "2025-12-27",
+      "publicAt": 1769770892,
+      "staleFrom": "2026-07-16",
+      "v": 143756000000.0
+     },
+     {
+      "knownFrom": "2026-05-01",
+      "method": "direct",
+      "periodEnd": "2026-03-28",
+      "publicAt": 1777629660,
+      "staleFrom": "2026-10-15",
+      "v": 111184000000.0
+     },
+     {
+      "knownFrom": "2026-07-31",
+      "method": "direct",
+      "periodEnd": "2026-06-27",
+      "publicAt": 1785492062,
+      "staleFrom": "2027-01-14",
+      "v": 109417000000.0
+     },
+     {
+      "knownFrom": "2026-11-03",
+      "method": "ytd",
+      "periodEnd": "2026-09-26",
+      "publicAt": 1793711115,
+      "staleFrom": "2027-04-15",
+      "v": 114477000000.0
+     }
+    ],
+    "series": "revenue_q",
+    "state": "ok",
+    "unit": "usd"
+   }
+  },
+  "MSFT": {
+   "EARNINGS_PER_SHARE_DILUTED:FQ": {
+    "id": "EARNINGS_PER_SHARE_DILUTED",
+    "knownFrom": "2021-01-27",
+    "period": "FQ",
+    "points": [
+     {
+      "knownFrom": "2021-01-27",
+      "method": "direct",
+      "periodEnd": "2020-12-31",
+      "publicAt": 1611695374,
+      "staleFrom": "2021-07-20",
+      "v": 2.03
+     },
+     {
+      "knownFrom": "2021-04-28",
+      "method": "direct",
+      "periodEnd": "2021-03-31",
+      "publicAt": 1619554178,
+      "staleFrom": "2021-10-18",
+      "v": 2.03
+     },
+     {
+      "knownFrom": "2021-07-30",
+      "method": "ytd",
+      "periodEnd": "2021-06-30",
+      "publicAt": 1627590115,
+      "staleFrom": "2022-01-17",
+      "v": 2.170000000000001
+     },
+     {
+      "knownFrom": "2021-10-27",
+      "method": "direct",
+      "periodEnd": "2021-09-30",
+      "publicAt": 1635279090,
+      "staleFrom": "2022-04-19",
+      "v": 2.71
+     },
+     {
+      "knownFrom": "2022-01-26",
+      "method": "direct",
+      "periodEnd": "2021-12-31",
+      "publicAt": 1643144944,
+      "staleFrom": "2022-07-20",
+      "v": 2.48
+     },
+     {
+      "knownFrom": "2022-04-27",
+      "method": "direct",
+      "periodEnd": "2022-03-31",
+      "publicAt": 1651003735,
+      "staleFrom": "2022-10-18",
+      "v": 2.22
+     },
+     {
+      "knownFrom": "2022-07-29",
+      "method": "ytd",
+      "periodEnd": "2022-06-30",
+      "publicAt": 1659038779,
+      "staleFrom": "2023-01-17",
+      "v": 2.24
+     },
+     {
+      "knownFrom": "2022-10-26",
+      "method": "direct",
+      "periodEnd": "2022-09-30",
+      "publicAt": 1666728535,
+      "staleFrom": "2023-04-19",
+      "v": 2.35
+     },
+     {
+      "knownFrom": "2023-01-25",
+      "method": "direct",
+      "periodEnd": "2022-12-31",
+      "publicAt": 1674596060,
+      "staleFrom": "2023-07-20",
+      "v": 2.2
+     },
+     {
+      "knownFrom": "2023-04-26",
+      "method": "direct",
+      "periodEnd": "2023-03-31",
+      "publicAt": 1682453263,
+      "staleFrom": "2023-10-18",
+      "v": 2.45
+     },
+     {
+      "knownFrom": "2023-07-28",
+      "method": "ytd",
+      "periodEnd": "2023-06-30",
+      "publicAt": 1690488116,
+      "staleFrom": "2024-01-17",
+      "v": 2.6899999999999995
+     },
+     {
+      "knownFrom": "2023-10-25",
+      "method": "direct",
+      "periodEnd": "2023-09-30",
+      "publicAt": 1698178060,
+      "staleFrom": "2024-04-18",
+      "v": 2.99
+     },
+     {
+      "knownFrom": "2024-01-31",
+      "method": "direct",
+      "periodEnd": "2023-12-31",
+      "publicAt": 1706648746,
+      "staleFrom": "2024-07-19",
+      "v": 2.93
+     },
+     {
+      "knownFrom": "2024-04-26",
+      "method": "direct",
+      "periodEnd": "2024-03-31",
+      "publicAt": 1714075584,
+      "staleFrom": "2024-10-18",
+      "v": 2.94
+     },
+     {
+      "knownFrom": "2024-07-31",
+      "method": "ytd",
+      "periodEnd": "2024-06-30",
+      "publicAt": 1722369982,
+      "staleFrom": "2025-01-17",
+      "v": 2.950000000000001
+     },
+     {
+      "knownFrom": "2024-10-31",
+      "method": "direct",
+      "periodEnd": "2024-09-30",
+      "publicAt": 1730318837,
+      "staleFrom": "2025-04-19",
+      "v": 3.3
+     },
+     {
+      "knownFrom": "2025-01-30",
+      "method": "direct",
+      "periodEnd": "2024-12-31",
+      "publicAt": 1738185114,
+      "staleFrom": "2025-07-20",
+      "v": 3.23
+     },
+     {
+      "knownFrom": "2025-05-01",
+      "method": "direct",
+      "periodEnd": "2025-03-31",
+      "publicAt": 1746043732,
+      "staleFrom": "2025-10-18",
+      "v": 3.46
+     },
+     {
+      "knownFrom": "2025-07-31",
+      "method": "ytd",
+      "periodEnd": "2025-06-30",
+      "publicAt": 1753906300,
+      "staleFrom": "2026-01-17",
+      "v": 3.6500000000000004
+     },
+     {
+      "knownFrom": "2025-10-30",
+      "method": "direct",
+      "periodEnd": "2025-09-30",
+      "publicAt": 1761768648,
+      "staleFrom": "2026-04-19",
+      "v": 3.72
+     },
+     {
+      "knownFrom": "2026-01-29",
+      "method": "direct",
+      "periodEnd": "2025-12-31",
+      "publicAt": 1769634454,
+      "staleFrom": "2026-07-20",
+      "v": 5.16
+     },
+     {
+      "knownFrom": "2026-04-30",
+      "method": "direct",
+      "periodEnd": "2026-03-31",
+      "publicAt": 1777493184,
+      "staleFrom": "2026-10-18",
+      "v": 4.27
+     },
+     {
+      "knownFrom": "2026-07-30",
+      "method": "ytd",
+      "periodEnd": "2026-06-30",
+      "publicAt": 1785355681,
+      "staleFrom": "2027-01-17",
+      "v": 4.809999999999999
+     },
+     {
+      "knownFrom": "2026-10-29",
+      "method": "direct",
+      "periodEnd": "2026-09-30",
+      "publicAt": 1793218059,
+      "staleFrom": "2027-04-19",
+      "v": 4.92
+     }
+    ],
+    "series": "eps_diluted_q",
+    "state": "ok",
+    "unit": "usd_per_share"
+   },
+   "EARNINGS_PER_SHARE_DILUTED:FY": {
+    "id": "EARNINGS_PER_SHARE_DILUTED",
+    "knownFrom": "2021-07-30",
+    "period": "FY",
+    "points": [
+     {
+      "knownFrom": "2021-07-30",
+      "method": "fiscal_year",
+      "periodEnd": "2021-06-30",
+      "publicAt": 1627590115,
+      "staleFrom": "2023-01-17",
+      "v": 8.05
+     },
+     {
+      "knownFrom": "2022-07-29",
+      "method": "fiscal_year",
+      "periodEnd": "2022-06-30",
+      "publicAt": 1659038779,
+      "staleFrom": "2024-01-17",
+      "v": 9.65
+     },
+     {
+      "knownFrom": "2023-07-28",
+      "method": "fiscal_year",
+      "periodEnd": "2023-06-30",
+      "publicAt": 1690488116,
+      "staleFrom": "2025-01-16",
+      "v": 9.68
+     },
+     {
+      "knownFrom": "2024-07-31",
+      "method": "fiscal_year",
+      "periodEnd": "2024-06-30",
+      "publicAt": 1722369982,
+      "staleFrom": "2026-01-17",
+      "v": 11.8
+     },
+     {
+      "knownFrom": "2025-07-31",
+      "method": "fiscal_year",
+      "periodEnd": "2025-06-30",
+      "publicAt": 1753906300,
+      "staleFrom": "2027-01-17",
+      "v": 13.64
+     },
+     {
+      "knownFrom": "2026-07-30",
+      "method": "fiscal_year",
+      "periodEnd": "2026-06-30",
+      "publicAt": 1785355681,
+      "staleFrom": "2028-01-17",
+      "v": 17.95
+     }
+    ],
+    "series": "eps_diluted_ttm",
+    "state": "ok",
+    "unit": "usd_per_share"
+   },
+   "GROSS_MARGIN:TTM": {
+    "id": "GROSS_MARGIN",
+    "knownFrom": "2021-07-30",
+    "period": "TTM",
+    "points": [
+     {
+      "knownFrom": "2021-07-30",
+      "method": "ratio",
+      "periodEnd": "2021-06-30",
+      "publicAt": 1627590115,
+      "staleFrom": "2022-01-17",
+      "v": 68.9258007710247
+     },
+     {
+      "knownFrom": "2021-10-27",
+      "method": "ratio",
+      "periodEnd": "2021-09-30",
+      "publicAt": 1635279090,
+      "staleFrom": "2022-04-19",
+      "v": 68.86485750435457
+     },
+     {
+      "knownFrom": "2022-01-26",
+      "method": "ratio",
+      "periodEnd": "2021-12-31",
+      "publicAt": 1643144944,
+      "staleFrom": "2022-07-20",
+      "v": 68.82581677960877
+     },
+     {
+      "knownFrom": "2022-04-27",
+      "method": "ratio",
+      "periodEnd": "2022-03-31",
+      "publicAt": 1651003735,
+      "staleFrom": "2022-10-18",
+      "v": 68.73029804161884
+     },
+     {
+      "knownFrom": "2022-07-29",
+      "method": "ratio",
+      "periodEnd": "2022-06-30",
+      "publicAt": 1659038779,
+      "staleFrom": "2023-01-17",
+      "v": 68.4016744842891
+     },
+     {
+      "knownFrom": "2022-10-26",
+      "method": "ratio",
+      "periodEnd": "2022-09-30",
+      "publicAt": 1666728535,
+      "staleFrom": "2023-04-19",
+      "v": 68.26000246214453
+     },
+     {
+      "knownFrom": "2023-01-25",
+      "method": "ratio",
+      "periodEnd": "2022-12-31",
+      "publicAt": 1674596060,
+      "staleFrom": "2023-07-20",
+      "v": 68.1597695179672
+     },
+     {
+      "knownFrom": "2023-04-26",
+      "method": "ratio",
+      "periodEnd": "2023-03-31",
+      "publicAt": 1682453263,
+      "staleFrom": "2023-10-18",
+      "v": 68.44901753929602
+     },
+     {
+      "knownFrom": "2023-07-28",
+      "method": "ratio",
+      "periodEnd": "2023-06-30",
+      "publicAt": 1690488116,
+      "staleFrom": "2024-01-17",
+      "v": 68.92008588349103
+     },
+     {
+      "knownFrom": "2023-10-25",
+      "method": "ratio",
+      "periodEnd": "2023-09-30",
+      "publicAt": 1698178060,
+      "staleFrom": "2024-04-18",
+      "v": 69.44116165086345
+     },
+     {
+      "knownFrom": "2024-01-31",
+      "method": "ratio",
+      "periodEnd": "2023-12-31",
+      "publicAt": 1706648746,
+      "staleFrom": "2024-07-19",
+      "v": 69.74817978495757
+     },
+     {
+      "knownFrom": "2024-04-26",
+      "method": "ratio",
+      "periodEnd": "2024-03-31",
+      "publicAt": 1714075584,
+      "staleFrom": "2024-10-18",
+      "v": 69.89441382342001
+     },
+     {
+      "knownFrom": "2024-07-31",
+      "method": "ratio",
+      "periodEnd": "2024-06-30",
+      "publicAt": 1722369982,
+      "staleFrom": "2025-01-17",
+      "v": 69.76444382797138
+     },
+     {
+      "knownFrom": "2024-10-31",
+      "method": "ratio",
+      "periodEnd": "2024-09-30",
+      "publicAt": 1730318837,
+      "staleFrom": "2025-04-19",
+      "v": 69.34930563751524
+     },
+     {
+      "knownFrom": "2025-01-30",
+      "method": "ratio",
+      "periodEnd": "2024-12-31",
+      "publicAt": 1738185114,
+      "staleFrom": "2025-07-20",
+      "v": 69.40932460409012
+     },
+     {
+      "knownFrom": "2025-05-01",
+      "method": "ratio",
+      "periodEnd": "2025-03-31",
+      "publicAt": 1746043732,
+      "staleFrom": "2025-10-18",
+      "v": 69.07484907966371
+     },
+     {
+      "knownFrom": "2025-07-31",
+      "method": "ratio",
+      "periodEnd": "2025-06-30",
+      "publicAt": 1753906300,
+      "staleFrom": "2026-01-17",
+      "v": 68.8237423861652
+     },
+     {
+      "knownFrom": "2025-10-30",
+      "method": "ratio",
+      "periodEnd": "2025-09-30",
+      "publicAt": 1761768648,
+      "staleFrom": "2026-04-19",
+      "v": 68.76403958994187
+     },
+     {
+      "knownFrom": "2026-01-29",
+      "method": "ratio",
+      "periodEnd": "2025-12-31",
+      "publicAt": 1769634454,
+      "staleFrom": "2026-07-20",
+      "v": 68.58632915702252
+     },
+     {
+      "knownFrom": "2026-04-30",
+      "method": "ratio",
+      "periodEnd": "2026-03-31",
+      "publicAt": 1777493184,
+      "staleFrom": "2026-10-18",
+      "v": 68.30928165442874
+     },
+     {
+      "knownFrom": "2026-07-30",
+      "method": "ratio",
+      "periodEnd": "2026-06-30",
+      "publicAt": 1785355681,
+      "staleFrom": "2027-01-17",
+      "v": 67.94409337058032
+     },
+     {
+      "knownFrom": "2026-10-29",
+      "method": "ratio",
+      "periodEnd": "2026-09-30",
+      "publicAt": 1793218059,
+      "staleFrom": "2027-04-19",
+      "v": 67.65691523907114
+     }
+    ],
+    "series": "gross_margin_ttm",
+    "state": "ok",
+    "unit": "percent"
+   },
+   "TOTAL_REVENUE:FQ": {
+    "id": "TOTAL_REVENUE",
+    "knownFrom": "2021-01-27",
+    "period": "FQ",
+    "points": [
+     {
+      "knownFrom": "2021-01-27",
+      "method": "direct",
+      "periodEnd": "2020-12-31",
+      "publicAt": 1611695374,
+      "staleFrom": "2021-07-20",
+      "v": 43076000000.0
+     },
+     {
+      "knownFrom": "2021-04-28",
+      "method": "direct",
+      "periodEnd": "2021-03-31",
+      "publicAt": 1619554178,
+      "staleFrom": "2021-10-18",
+      "v": 41706000000.0
+     },
+     {
+      "knownFrom": "2021-07-30",
+      "method": "ytd",
+      "periodEnd": "2021-06-30",
+      "publicAt": 1627590115,
+      "staleFrom": "2022-01-17",
+      "v": 46152000000.0
+     },
+     {
+      "knownFrom": "2021-10-27",
+      "method": "direct",
+      "periodEnd": "2021-09-30",
+      "publicAt": 1635279090,
+      "staleFrom": "2022-04-19",
+      "v": 45317000000.0
+     },
+     {
+      "knownFrom": "2022-01-26",
+      "method": "direct",
+      "periodEnd": "2021-12-31",
+      "publicAt": 1643144944,
+      "staleFrom": "2022-07-20",
+      "v": 51728000000.0
+     },
+     {
+      "knownFrom": "2022-04-27",
+      "method": "direct",
+      "periodEnd": "2022-03-31",
+      "publicAt": 1651003735,
+      "staleFrom": "2022-10-18",
+      "v": 49360000000.0
+     },
+     {
+      "knownFrom": "2022-07-29",
+      "method": "ytd",
+      "periodEnd": "2022-06-30",
+      "publicAt": 1659038779,
+      "staleFrom": "2023-01-17",
+      "v": 51865000000.0
+     },
+     {
+      "knownFrom": "2022-10-26",
+      "method": "direct",
+      "periodEnd": "2022-09-30",
+      "publicAt": 1666728535,
+      "staleFrom": "2023-04-19",
+      "v": 50122000000.0
+     },
+     {
+      "knownFrom": "2023-01-25",
+      "method": "direct",
+      "periodEnd": "2022-12-31",
+      "publicAt": 1674596060,
+      "staleFrom": "2023-07-20",
+      "v": 52747000000.0
+     },
+     {
+      "knownFrom": "2023-04-26",
+      "method": "direct",
+      "periodEnd": "2023-03-31",
+      "publicAt": 1682453263,
+      "staleFrom": "2023-10-18",
+      "v": 52857000000.0
+     },
+     {
+      "knownFrom": "2023-07-28",
+      "method": "ytd",
+      "periodEnd": "2023-06-30",
+      "publicAt": 1690488116,
+      "staleFrom": "2024-01-17",
+      "v": 56189000000.0
+     },
+     {
+      "knownFrom": "2023-10-25",
+      "method": "direct",
+      "periodEnd": "2023-09-30",
+      "publicAt": 1698178060,
+      "staleFrom": "2024-04-18",
+      "v": 56517000000.0
+     },
+     {
+      "knownFrom": "2024-01-31",
+      "method": "direct",
+      "periodEnd": "2023-12-31",
+      "publicAt": 1706648746,
+      "staleFrom": "2024-07-19",
+      "v": 62020000000.0
+     },
+     {
+      "knownFrom": "2024-04-26",
+      "method": "direct",
+      "periodEnd": "2024-03-31",
+      "publicAt": 1714075584,
+      "staleFrom": "2024-10-18",
+      "v": 61858000000.0
+     },
+     {
+      "knownFrom": "2024-07-31",
+      "method": "ytd",
+      "periodEnd": "2024-06-30",
+      "publicAt": 1722369982,
+      "staleFrom": "2025-01-17",
+      "v": 64727000000.0
+     },
+     {
+      "knownFrom": "2024-10-31",
+      "method": "direct",
+      "periodEnd": "2024-09-30",
+      "publicAt": 1730318837,
+      "staleFrom": "2025-04-19",
+      "v": 65585000000.0
+     },
+     {
+      "knownFrom": "2025-01-30",
+      "method": "direct",
+      "periodEnd": "2024-12-31",
+      "publicAt": 1738185114,
+      "staleFrom": "2025-07-20",
+      "v": 69632000000.0
+     },
+     {
+      "knownFrom": "2025-05-01",
+      "method": "direct",
+      "periodEnd": "2025-03-31",
+      "publicAt": 1746043732,
+      "staleFrom": "2025-10-18",
+      "v": 70066000000.0
+     },
+     {
+      "knownFrom": "2025-07-31",
+      "method": "ytd",
+      "periodEnd": "2025-06-30",
+      "publicAt": 1753906300,
+      "staleFrom": "2026-01-17",
+      "v": 76441000000.0
+     },
+     {
+      "knownFrom": "2025-10-30",
+      "method": "direct",
+      "periodEnd": "2025-09-30",
+      "publicAt": 1761768648,
+      "staleFrom": "2026-04-19",
+      "v": 77673000000.0
+     },
+     {
+      "knownFrom": "2026-01-29",
+      "method": "direct",
+      "periodEnd": "2025-12-31",
+      "publicAt": 1769634454,
+      "staleFrom": "2026-07-20",
+      "v": 81273000000.0
+     },
+     {
+      "knownFrom": "2026-04-30",
+      "method": "direct",
+      "periodEnd": "2026-03-31",
+      "publicAt": 1777493184,
+      "staleFrom": "2026-10-18",
+      "v": 82886000000.0
+     },
+     {
+      "knownFrom": "2026-07-30",
+      "method": "ytd",
+      "periodEnd": "2026-06-30",
+      "publicAt": 1785355681,
+      "staleFrom": "2027-01-17",
+      "v": 90007000000.0
+     },
+     {
+      "knownFrom": "2026-10-29",
+      "method": "direct",
+      "periodEnd": "2026-09-30",
+      "publicAt": 1793218059,
+      "staleFrom": "2027-04-19",
+      "v": 92279000000.0
+     }
+    ],
+    "series": "revenue_q",
+    "state": "ok",
+    "unit": "usd"
+   }
+  },
+  "NVDA": {
+   "EARNINGS_PER_SHARE_DILUTED:FQ": {
+    "id": "EARNINGS_PER_SHARE_DILUTED",
+    "knownFrom": "2021-05-27",
+    "period": "FQ",
+    "points": [
+     {
+      "knownFrom": "2021-05-27",
+      "method": "direct",
+      "periodEnd": "2021-05-02",
+      "publicAt": 1622061356,
+      "staleFrom": "2021-11-19",
+      "v": 0.07575
+     },
+     {
+      "knownFrom": "2021-08-23",
+      "method": "direct",
+      "periodEnd": "2021-08-01",
+      "publicAt": 1629491560,
+      "staleFrom": "2022-02-18",
+      "v": 0.094
+     },
+     {
+      "knownFrom": "2021-11-22",
+      "method": "direct",
+      "periodEnd": "2021-10-31",
+      "publicAt": 1637578800,
+      "staleFrom": "2022-05-20",
+      "v": 0.097
+     },
+     {
+      "knownFrom": "2022-03-18",
+      "method": "ytd",
+      "periodEnd": "2022-01-30",
+      "publicAt": 1647597600,
+      "staleFrom": "2022-08-19",
+      "v": 0.118
+     },
+     {
+      "knownFrom": "2022-05-31",
+      "method": "direct",
+      "periodEnd": "2022-05-01",
+      "publicAt": 1653682915,
+      "staleFrom": "2022-11-18",
+      "v": 0.064
+     },
+     {
+      "knownFrom": "2022-09-01",
+      "method": "direct",
+      "periodEnd": "2022-07-31",
+      "publicAt": 1661979695,
+      "staleFrom": "2023-02-17",
+      "v": 0.026000000000000002
+     },
+     {
+      "knownFrom": "2022-11-21",
+      "method": "direct",
+      "periodEnd": "2022-10-30",
+      "publicAt": 1668807331,
+      "staleFrom": "2023-05-19",
+      "v": 0.027000000000000003
+     },
+     {
+      "knownFrom": "2023-02-27",
+      "method": "ytd",
+      "periodEnd": "2023-01-29",
+      "publicAt": 1677277423,
+      "staleFrom": "2023-08-18",
+      "v": 0.056999999999999995
+     },
+     {
+      "knownFrom": "2023-05-30",
+      "method": "direct",
+      "periodEnd": "2023-04-30",
+      "publicAt": 1685132252,
+      "staleFrom": "2023-11-17",
+      "v": 0.08199999999999999
+     },
+     {
+      "knownFrom": "2023-08-28",
+      "method": "direct",
+      "periodEnd": "2023-07-30",
+      "publicAt": 1693216800,
+      "staleFrom": "2024-02-16",
+      "v": 0.248
+     },
+     {
+      "knownFrom": "2023-11-22",
+      "method": "direct",
+      "periodEnd": "2023-10-29",
+      "publicAt": 1700602589,
+      "staleFrom": "2024-05-17",
+      "v": 0.371
+     },
+     {
+      "knownFrom": "2024-02-22",
+      "method": "ytd",
+      "periodEnd": "2024-01-28",
+      "publicAt": 1708551417,
+      "staleFrom": "2024-08-16",
+      "v": 0.4920000000000001
+     },
+     {
+      "knownFrom": "2024-05-30",
+      "method": "direct",
+      "periodEnd": "2024-04-28",
+      "publicAt": 1717014992,
+      "staleFrom": "2024-11-15",
+      "v": 0.5980000000000001
+     },
+     {
+      "knownFrom": "2024-08-29",
+      "method": "direct",
+      "periodEnd": "2024-07-28",
+      "publicAt": 1724879108,
+      "staleFrom": "2025-02-14",
+      "v": 0.67
+     },
+     {
+      "knownFrom": "2024-11-21",
+      "method": "direct",
+      "periodEnd": "2024-10-27",
+      "publicAt": 1732138282,
+      "staleFrom": "2025-05-16",
+      "v": 0.78
+     },
+     {
+      "knownFrom": "2025-02-27",
+      "method": "ytd",
+      "periodEnd": "2025-01-26",
+      "publicAt": 1740606513,
+      "staleFrom": "2025-08-15",
+      "v": 0.8999999999999999
+     },
+     {
+      "knownFrom": "2025-05-29",
+      "method": "direct",
+      "periodEnd": "2025-04-27",
+      "publicAt": 1748464377,
+      "staleFrom": "2025-11-14",
+      "v": 0.76
+     },
+     {
+      "knownFrom": "2025-08-28",
+      "method": "direct",
+      "periodEnd": "2025-07-27",
+      "publicAt": 1756327927,
+      "staleFrom": "2026-02-13",
+      "v": 1.08
+     },
+     {
+      "knownFrom": "2025-11-20",
+      "method": "direct",
+      "periodEnd": "2025-10-26",
+      "publicAt": 1763588177,
+      "staleFrom": "2026-05-15",
+      "v": 1.3
+     },
+     {
+      "knownFrom": "2026-02-26",
+      "method": "ytd",
+      "periodEnd": "2026-01-25",
+      "publicAt": 1772055739,
+      "staleFrom": "2026-08-14",
+      "v": 1.7600000000000002
+     },
+     {
+      "knownFrom": "2026-05-21",
+      "method": "direct",
+      "periodEnd": "2026-04-26",
+      "publicAt": 1779309352,
+      "staleFrom": "2026-11-13",
+      "v": 2.39
+     },
+     {
+      "knownFrom": "2026-08-27",
+      "method": "direct",
+      "periodEnd": "2026-07-26",
+      "publicAt": 1787776560,
+      "staleFrom": "2027-02-12",
+      "v": 2.46
+     }
+    ],
+    "series": "eps_diluted_q",
+    "state": "ok",
+    "unit": "usd_per_share"
+   },
+   "EARNINGS_PER_SHARE_DILUTED:FY": {
+    "id": "EARNINGS_PER_SHARE_DILUTED",
+    "knownFrom": "2021-03-01",
+    "period": "FY",
+    "points": [
+     {
+      "knownFrom": "2021-03-01",
+      "method": "fiscal_year",
+      "periodEnd": "2021-01-31",
+      "publicAt": 1614376994,
+      "staleFrom": "2022-08-20",
+      "v": 0.17250000000000001
+     },
+     {
+      "knownFrom": "2022-03-18",
+      "method": "fiscal_year",
+      "periodEnd": "2022-01-30",
+      "publicAt": 1647597600,
+      "staleFrom": "2023-08-19",
+      "v": 0.385
+     },
+     {
+      "knownFrom": "2023-02-27",
+      "method": "fiscal_year",
+      "periodEnd": "2023-01-29",
+      "publicAt": 1677277423,
+      "staleFrom": "2024-08-17",
+      "v": 0.174
+     },
+     {
+      "knownFrom": "2024-02-22",
+      "method": "fiscal_year",
+      "periodEnd": "2024-01-28",
+      "publicAt": 1708551417,
+      "staleFrom": "2025-08-16",
+      "v": 1.193
+     },
+     {
+      "knownFrom": "2025-02-27",
+      "method": "fiscal_year",
+      "periodEnd": "2025-01-26",
+      "publicAt": 1740606513,
+      "staleFrom": "2026-08-15",
+      "v": 2.94
+     },
+     {
+      "knownFrom": "2026-02-26",
+      "method": "fiscal_year",
+      "periodEnd": "2026-01-25",
+      "publicAt": 1772055739,
+      "staleFrom": "2027-08-14",
+      "v": 4.9
+     }
+    ],
+    "series": "eps_diluted_ttm",
+    "state": "ok",
+    "unit": "usd_per_share"
+   },
+   "GROSS_MARGIN:TTM": {
+    "id": "GROSS_MARGIN",
+    "knownFrom": "2021-03-01",
+    "period": "TTM",
+    "points": [
+     {
+      "knownFrom": "2021-03-01",
+      "method": "ratio",
+      "periodEnd": "2021-01-31",
+      "publicAt": 1614376994,
+      "staleFrom": "2021-08-20",
+      "v": 62.3448275862069
+     },
+     {
+      "knownFrom": "2021-05-27",
+      "method": "gap",
+      "periodEnd": "2021-05-02",
+      "publicAt": 1622061356,
+      "staleFrom": null,
+      "v": null
+     },
+     {
+      "knownFrom": "2021-08-23",
+      "method": "gap",
+      "periodEnd": "2021-08-01",
+      "publicAt": 1629491560,
+      "staleFrom": null,
+      "v": null
+     },
+     {
+      "knownFrom": "2021-11-22",
+      "method": "gap",
+      "periodEnd": "2021-10-31",
+      "publicAt": 1637578800,
+      "staleFrom": null,
+      "v": null
+     },
+     {
+      "knownFrom": "2022-03-18",
+      "method": "ratio",
+      "periodEnd": "2022-01-30",
+      "publicAt": 1647597600,
+      "staleFrom": "2022-08-19",
+      "v": 64.92903321691314
+     },
+     {
+      "knownFrom": "2022-05-31",
+      "method": "ratio",
+      "periodEnd": "2022-05-01",
+      "publicAt": 1653682915,
+      "staleFrom": "2022-11-18",
+      "v": 65.25506922582174
+     },
+     {
+      "knownFrom": "2022-09-01",
+      "method": "ratio",
+      "periodEnd": "2022-07-31",
+      "publicAt": 1661979695,
+      "staleFrom": "2023-02-17",
+      "v": 60.451274463649206
+     },
+     {
+      "knownFrom": "2022-11-21",
+      "method": "ratio",
+      "periodEnd": "2022-10-30",
+      "publicAt": 1668807331,
+      "staleFrom": "2023-05-19",
+      "v": 57.83798921795141
+     },
+     {
+      "knownFrom": "2023-02-27",
+      "method": "ratio",
+      "periodEnd": "2023-01-29",
+      "publicAt": 1677277423,
+      "staleFrom": "2023-08-18",
+      "v": 56.928894490991325
+     },
+     {
+      "knownFrom": "2023-05-30",
+      "method": "ratio",
+      "periodEnd": "2023-04-30",
+      "publicAt": 1685132252,
+      "staleFrom": "2023-11-17",
+      "v": 56.314243759177685
+     },
+     {
+      "knownFrom": "2023-08-28",
+      "method": "ratio",
+      "periodEnd": "2023-07-30",
+      "publicAt": 1693216800,
+      "staleFrom": "2024-02-16",
+      "v": 64.62470548636823
+     },
+     {
+      "knownFrom": "2023-11-22",
+      "method": "ratio",
+      "periodEnd": "2023-10-29",
+      "publicAt": 1700602589,
+      "staleFrom": "2024-05-17",
+      "v": 69.85290840205037
+     },
+     {
+      "knownFrom": "2024-02-22",
+      "method": "ratio",
+      "periodEnd": "2024-01-28",
+      "publicAt": 1708551417,
+      "staleFrom": "2024-08-16",
+      "v": 72.71757329043696
+     },
+     {
+      "knownFrom": "2024-05-30",
+      "method": "ratio",
+      "periodEnd": "2024-04-28",
+      "publicAt": 1717014992,
+      "staleFrom": "2024-11-15",
+      "v": 75.28643417654875
+     },
+     {
+      "knownFrom": "2024-08-29",
+      "method": "ratio",
+      "periodEnd": "2024-07-28",
+      "publicAt": 1724879108,
+      "staleFrom": "2025-02-14",
+      "v": 75.97578576842805
+     },
+     {
+      "knownFrom": "2024-11-21",
+      "method": "ratio",
+      "periodEnd": "2024-10-27",
+      "publicAt": 1732138282,
+      "staleFrom": "2025-05-16",
+      "v": 75.86012059786879
+     },
+     {
+      "knownFrom": "2025-02-27",
+      "method": "ratio",
+      "periodEnd": "2025-01-26",
+      "publicAt": 1740606513,
+      "staleFrom": "2025-08-15",
+      "v": 74.98869705816992
+     },
+     {
+      "knownFrom": "2025-05-29",
+      "method": "ratio",
+      "periodEnd": "2025-04-27",
+      "publicAt": 1748464377,
+      "staleFrom": "2025-11-14",
+      "v": 70.10739655927011
+     },
+     {
+      "knownFrom": "2025-08-28",
+      "method": "ratio",
+      "periodEnd": "2025-07-27",
+      "publicAt": 1756327927,
+      "staleFrom": "2026-02-13",
+      "v": 69.84711108959073
+     },
+     {
+      "knownFrom": "2025-11-20",
+      "method": "ratio",
+      "periodEnd": "2025-10-26",
+      "publicAt": 1763588177,
+      "staleFrom": "2026-05-15",
+      "v": 70.05001549625418
+     },
+     {
+      "knownFrom": "2026-02-26",
+      "method": "ratio",
+      "periodEnd": "2026-01-25",
+      "publicAt": 1772055739,
+      "staleFrom": "2026-08-14",
+      "v": 71.06808435754708
+     },
+     {
+      "knownFrom": "2026-05-21",
+      "method": "ratio",
+      "periodEnd": "2026-04-26",
+      "publicAt": 1779309352,
+      "staleFrom": "2026-11-13",
+      "v": 74.1454331711974
+     },
+     {
+      "knownFrom": "2026-08-27",
+      "method": "ratio",
+      "periodEnd": "2026-07-26",
+      "publicAt": 1787776560,
+      "staleFrom": "2027-02-12",
+      "v": 74.67439020365053
+     }
+    ],
+    "series": "gross_margin_ttm",
+    "state": "ok",
+    "unit": "percent"
+   },
+   "TOTAL_REVENUE:FQ": {
+    "id": "TOTAL_REVENUE",
+    "knownFrom": "2021-05-27",
+    "period": "FQ",
+    "points": [
+     {
+      "knownFrom": "2021-05-27",
+      "method": "direct",
+      "periodEnd": "2021-05-02",
+      "publicAt": 1622061356,
+      "staleFrom": "2021-11-19",
+      "v": 5661000000.0
+     },
+     {
+      "knownFrom": "2021-08-23",
+      "method": "direct",
+      "periodEnd": "2021-08-01",
+      "publicAt": 1629491560,
+      "staleFrom": "2022-02-18",
+      "v": 6507000000.0
+     },
+     {
+      "knownFrom": "2021-11-22",
+      "method": "direct",
+      "periodEnd": "2021-10-31",
+      "publicAt": 1637578800,
+      "staleFrom": "2022-05-20",
+      "v": 7103000000.0
+     },
+     {
+      "knownFrom": "2022-03-18",
+      "method": "ytd",
+      "periodEnd": "2022-01-30",
+      "publicAt": 1647597600,
+      "staleFrom": "2022-08-19",
+      "v": 7643000000.0
+     },
+     {
+      "knownFrom": "2022-05-31",
+      "method": "direct",
+      "periodEnd": "2022-05-01",
+      "publicAt": 1653682915,
+      "staleFrom": "2022-11-18",
+      "v": 8288000000.0
+     },
+     {
+      "knownFrom": "2022-09-01",
+      "method": "direct",
+      "periodEnd": "2022-07-31",
+      "publicAt": 1661979695,
+      "staleFrom": "2023-02-17",
+      "v": 6704000000.0
+     },
+     {
+      "knownFrom": "2022-11-21",
+      "method": "direct",
+      "periodEnd": "2022-10-30",
+      "publicAt": 1668807331,
+      "staleFrom": "2023-05-19",
+      "v": 5931000000.0
+     },
+     {
+      "knownFrom": "2023-02-27",
+      "method": "ytd",
+      "periodEnd": "2023-01-29",
+      "publicAt": 1677277423,
+      "staleFrom": "2023-08-18",
+      "v": 6051000000.0
+     },
+     {
+      "knownFrom": "2023-05-30",
+      "method": "direct",
+      "periodEnd": "2023-04-30",
+      "publicAt": 1685132252,
+      "staleFrom": "2023-11-17",
+      "v": 7192000000.0
+     },
+     {
+      "knownFrom": "2023-08-28",
+      "method": "direct",
+      "periodEnd": "2023-07-30",
+      "publicAt": 1693216800,
+      "staleFrom": "2024-02-16",
+      "v": 13507000000.0
+     },
+     {
+      "knownFrom": "2023-11-22",
+      "method": "direct",
+      "periodEnd": "2023-10-29",
+      "publicAt": 1700602589,
+      "staleFrom": "2024-05-17",
+      "v": 18120000000.0
+     },
+     {
+      "knownFrom": "2024-02-22",
+      "method": "ytd",
+      "periodEnd": "2024-01-28",
+      "publicAt": 1708551417,
+      "staleFrom": "2024-08-16",
+      "v": 22103000000.0
+     },
+     {
+      "knownFrom": "2024-05-30",
+      "method": "direct",
+      "periodEnd": "2024-04-28",
+      "publicAt": 1717014992,
+      "staleFrom": "2024-11-15",
+      "v": 26044000000.0
+     },
+     {
+      "knownFrom": "2024-08-29",
+      "method": "direct",
+      "periodEnd": "2024-07-28",
+      "publicAt": 1724879108,
+      "staleFrom": "2025-02-14",
+      "v": 30040000000.0
+     },
+     {
+      "knownFrom": "2024-11-21",
+      "method": "direct",
+      "periodEnd": "2024-10-27",
+      "publicAt": 1732138282,
+      "staleFrom": "2025-05-16",
+      "v": 35082000000.0
+     },
+     {
+      "knownFrom": "2025-02-27",
+      "method": "ytd",
+      "periodEnd": "2025-01-26",
+      "publicAt": 1740606513,
+      "staleFrom": "2025-08-15",
+      "v": 39331000000.0
+     },
+     {
+      "knownFrom": "2025-05-29",
+      "method": "direct",
+      "periodEnd": "2025-04-27",
+      "publicAt": 1748464377,
+      "staleFrom": "2025-11-14",
+      "v": 44062000000.0
+     },
+     {
+      "knownFrom": "2025-08-28",
+      "method": "direct",
+      "periodEnd": "2025-07-27",
+      "publicAt": 1756327927,
+      "staleFrom": "2026-02-13",
+      "v": 46743000000.0
+     },
+     {
+      "knownFrom": "2025-11-20",
+      "method": "direct",
+      "periodEnd": "2025-10-26",
+      "publicAt": 1763588177,
+      "staleFrom": "2026-05-15",
+      "v": 57006000000.0
+     },
+     {
+      "knownFrom": "2026-02-26",
+      "method": "ytd",
+      "periodEnd": "2026-01-25",
+      "publicAt": 1772055739,
+      "staleFrom": "2026-08-14",
+      "v": 68127000000.0
+     },
+     {
+      "knownFrom": "2026-05-21",
+      "method": "direct",
+      "periodEnd": "2026-04-26",
+      "publicAt": 1779309352,
+      "staleFrom": "2026-11-13",
+      "v": 81615000000.0
+     },
+     {
+      "knownFrom": "2026-08-27",
+      "method": "direct",
+      "periodEnd": "2026-07-26",
+      "publicAt": 1787776560,
+      "staleFrom": "2027-02-12",
+      "v": 96221000000.0
+     }
+    ],
+    "series": "revenue_q",
+    "state": "ok",
+    "unit": "usd"
+   }
+  }
+ }
+}

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import heapq
 import json
+import logging
 import os
 import sqlite3
 import threading
@@ -35,6 +36,8 @@ from typing import Optional
 
 from api.services import jobs_split
 from api.services.options_analytics import oi_change as oic
+
+_log = logging.getLogger(__name__)
 
 MAX_ROWS = 50
 VIEWS = ("stocks", "contracts")
@@ -134,25 +137,46 @@ YIELD_S = 0.005
 def build(pair: dict) -> dict:
     """BLOCKING: one scan of both files. Pure over the pair's two paths; runs on the background thread
     (and directly in tests)."""
+    # ⛔⛔ A MERGE, NEVER A JOIN ON `contract` (2026-11-30, measured in the jobs process: one build thread 924 s of CPU,
+    # 1.5 TB read in 375 M read calls, never finishing). The screen files index only `underlying`, so
+    # `JOIN prior.contracts p ON p.contract = c.contract` over ~2 M x ~2 M rows (and the two NOT EXISTS counts) scanned
+    # the prior file once per contract: the lists were never built or persisted in production. Both files are read
+    # ONCE, each sorted by contract, and walked together: SQLite sorts each in C, Python pairs them in one pass.
     con = sqlite3.connect(f"file:{pair['path']}?mode=ro", uri=True)
+    pcon = sqlite3.connect(f"file:{pair['prior_path']}?mode=ro", uri=True)
     try:
-        con.execute("ATTACH DATABASE ? AS prior", (f"file:{pair['prior_path']}?mode=ro",))
-        meta = dict(con.execute("SELECT k, v FROM prior.meta").fetchall())
+        meta = dict(pcon.execute("SELECT k, v FROM meta").fetchall())
         volume_present = meta.get("volume_present") == "1"
-        rows = con.execute(
-            "SELECT c.contract, c.underlying, c.exp, c.cp, c.strike_m, c.oi, p.oi, p.vol "
-            "FROM main.contracts c JOIN prior.contracts p ON p.contract = c.contract "
-            "WHERE c.oi IS NOT NULL AND p.oi IS NOT NULL")
+        cur_rows = con.execute(
+            "SELECT contract, underlying, exp, cp, strike_m, oi FROM contracts ORDER BY contract")
+        prior_rows = pcon.execute("SELECT contract, oi, vol FROM contracts ORDER BY contract")
         stocks: dict = {}
         heaps = {sd: [] for sd in SIDES}          # (size, -tiebreak) min-heaps of the biggest contracts
         changed = {sd: 0 for sd in SIDES}
         compared = 0
-        for contract, und, exp, cp, strike_m, oi, prior_oi, vol in rows:
-            compared += 1
-            if compared % YIELD_EVERY == 0:
+        walked = 0
+        new_n = new_oi = gone_n = gone_oi = 0
+        p = next(prior_rows, None)
+        for contract, und, exp, cp, strike_m, oi in cur_rows:
+            walked += 1
+            if walked % YIELD_EVERY == 0:
                 # ⭐ (2026-11-30) a pure-Python pass over every contract held web's GIL in every sample taken on the
                 # leader (it rebuilds after each restart), so member requests waited behind it: give the GIL away.
                 time.sleep(YIELD_S)
+            while p is not None and p[0] < contract:      # in the earlier file only: it left the log
+                gone_n += 1
+                gone_oi += p[1] or 0
+                p = next(prior_rows, None)
+            if p is None or p[0] != contract:            # in the newer file only: a new contract
+                if oi is not None and oi > 0:
+                    new_n += 1
+                    new_oi += oi
+                continue
+            prior_oi, vol = p[1], p[2]
+            p = next(prior_rows, None)
+            if oi is None or prior_oi is None:
+                continue
+            compared += 1
             s = stocks.get(und)
             if s is None:
                 s = stocks[und] = {"contracts": 0, "oi": 0, "prior_oi": 0,
@@ -174,14 +198,15 @@ def build(pair: dict) -> dict:
                     heapq.heappush(h, item)
                 elif item[:2] > h[0][:2]:
                     heapq.heapreplace(h, item)
-        new = con.execute(
-            "SELECT COUNT(*), COALESCE(SUM(c.oi), 0) FROM main.contracts c "
-            "WHERE c.oi > 0 AND NOT EXISTS (SELECT 1 FROM prior.contracts p WHERE p.contract = c.contract)").fetchone()
-        gone = con.execute(
-            "SELECT COUNT(*), COALESCE(SUM(p.oi), 0) FROM prior.contracts p "
-            "WHERE NOT EXISTS (SELECT 1 FROM main.contracts c WHERE c.contract = p.contract)").fetchone()
+        while p is not None:                              # the earlier file's tail: left the log
+            gone_n += 1
+            gone_oi += p[1] or 0
+            p = next(prior_rows, None)
+        new = (new_n, new_oi)
+        gone = (gone_n, gone_oi)
     finally:
         con.close()
+        pcon.close()
 
     def contract_row(t) -> dict:
         _size, _n, contract, und, exp, cp, strike_m, oi, prior_oi, vol = t
@@ -235,7 +260,9 @@ def _build_bg(pair: dict) -> None:
             _clear_jobs_failure()
         with _lock:
             _held, _failed = out, None
-    except Exception as e:  # noqa: BLE001 -- held by name for ERROR_HOLD_S, then tried again
+    except Exception as e:  # noqa: BLE001 -- held by name for ERROR_HOLD_S (FALLBACK_FAIL_HOLD_S), then tried again
+        # Said, with its traceback (2026-11-30: a build that never finished or failed left nothing in any log).
+        _log.warning("[oi_market] build failed for %s: %s: %s", key, type(e).__name__, e, exc_info=True)
         if jobs_split.in_jobs_process:
             _mark_jobs_failure(key, type(e).__name__)
         with _lock:
@@ -253,6 +280,10 @@ JOB_NAME = "options_oi_market"
 #: oi_change.RECHECK_S (600 s), and a build takes seconds: 900 s is past all three. A jobs-side failure marker for
 #: the pair ends the wait at once.
 PRODUCER_GRACE_S = 900.0
+#: A process that builds the lists only as the FALLBACK for a moved producer (G1) and failed, holds that failure this
+#: long before it tries again (review of the OIC root cause, 2026-11-30): a multi-minute build retried every
+#: ERROR_HOLD_S on the leader would put it back on the GIL member requests share.
+FALLBACK_FAIL_HOLD_S = 1800.0
 _awaiting: Optional[tuple] = None        # (pair key, monotonic seconds this process first saw it with no lists)
 
 
@@ -380,14 +411,16 @@ def market_change(view: Optional[str] = None, side: Optional[str] = None, *, sto
                 if _held is None or (_held["session"], _held["prior_session"]) != key:
                     _held = loaded
     produce = jobs_split.produces_here(JOB_NAME)
+    fallback = not produce          # this process builds only as the G1 fallback for a moved producer
     if not produce:
         if _held is not None and (_held["session"], _held["prior_session"]) == key:
             _awaiting = None
         else:
             produce = _producer_overdue(key, now)
+    hold_s = FALLBACK_FAIL_HOLD_S if fallback else ERROR_HOLD_S
     with _lock:
         held = _held if _held is not None and (_held["session"], _held["prior_session"]) == key else None
-        failed = _failed if (_failed and _failed[0] == key and now - _failed[1] < ERROR_HOLD_S) else None
+        failed = _failed if (_failed and _failed[0] == key and now - _failed[1] < hold_s) else None
         stale = _held if held is None else None
         # The jobs move-out, stage 2: while the jobs process builds the lists (WEB_JOBS_MOVED), this process only
         # loads what it persisted (`_load` above) and never starts a scan; it says `computing` until the file is there.
