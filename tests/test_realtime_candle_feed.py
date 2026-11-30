@@ -97,9 +97,9 @@ def test_sip_conditions_are_honoured_like_the_chart_push_feed():
     watch("AAA")
     F.on_trade("AAA", {"t": T + 1_000, "p": 10.0, "s": 100})
     F.on_trade("AAA", {"t": T + 2_000, "p": 10.4, "s": 7, "c": [37]})   # odd lot: size only
-    F.on_trade("AAA", {"t": T + 3_000, "p": 10.2, "s": 900, "c": [16]})  # official open: last only, no size
+    F.on_trade("AAA", {"t": T + 3_000, "p": 10.2, "s": 900, "c": [16]})  # official open REPORT: sets nothing, no size
     c = realtime_candle.get_current("AAA", "1")
-    assert c["h"] == 10.0 and c["c"] == 10.2 and c["v"] == 107
+    assert c["h"] == 10.0 and c["c"] == 10.0 and c["v"] == 107    # (2026-11-30) the vendor: 16 updates no open/close
 
 
 def test_the_next_minute_closes_the_bar_and_the_stream_emits_unchanged_shapes():
@@ -376,3 +376,17 @@ def test_turning_it_off_quiets_a_listener_hooked_while_on(monkeypatch):
     F.on_trade("AAA", {"t": T + 2_000, "p": 10.2, "s": 100})
     F.on_quotes({"AAA": {"price": 10.3, "trade_ts": T + 3_000, "volume": 1}})
     assert realtime_candle.get_current("AAA", "1")["v"] == 100
+
+
+def test_a_form_t_print_inside_the_session_moves_only_volume_here_too():
+    """(2026-11-30, the 09:30 candle) the server candle classifies with the trade's own time, like the push feed: a
+    Form T print stamped inside the regular session is a late extended-hours trade, never this bar's price."""
+    from api.services import trade_conditions as tc
+    if not tc.in_regular_session(T + 1_000):
+        import pytest
+        pytest.skip("T is outside the regular session")
+    watch("AAA")
+    F.on_trade("AAA", {"t": T + 1_000, "p": 10.0, "s": 100})
+    F.on_trade("AAA", {"t": T + 2_000, "p": 10.3, "s": 300, "c": [12]})    # inside the 5% tick filter
+    c = realtime_candle.get_current("AAA", "1")
+    assert c["h"] == 10.0 and c["c"] == 10.0 and c["v"] == 400

@@ -95,6 +95,7 @@ import { isCoachMessage } from './capabilities/coach'
 // ⭐ INDICATORS ⇄ AGENT (2026-10-12): the chart's Create Indicator / Modify doors open the Agent; the
 // member's answer to its question runs the existing `indicator.draft` for that chart. See indicatorEntry.js.
 import { beginAuthoringIntent, takeAuthoringIntent, peekAuthoringIntent, clearAuthoringIntent, authoringPrompt, authoringOp, isCancelWords, INDICATOR_DOORS, openIndicatorDoor } from './indicatorEntry'
+import { studyRefsOf } from './studyRefs'
 
 registerBuiltins()
 // (H-RDR-1) F5's "all charts" check reads "every chart less the exclusions" as the set the words name (indicatorAuthoring)
@@ -1447,7 +1448,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // ONLY (and what was asked — args, never values), so the server never replays it to a model.
       // The server also decides by the action name (turn.LOCAL_ONLY_ACTIONS); this is the second signal.
       const local = queries.filter(o => getCapability(o.action)?.localOnly)
-      const localData = local.length ? { local: true, requests: local.map(o => o.args || {}) } : {}
+      // S4-2: a LOCAL answer's study result refs (value-free; never a non-local answer's) ride on the row, so the
+      // server's study.forward can give the model what its door allows (design: C:/w/RESEARCH-S4-BROWSER-DESIGN.md)
+      const studyRefs = studyRefsOf(queries.flatMap((o, i) => (getCapability(o.action)?.localOnly ? (answers[i]?.studyRefs || []) : [])))
+      const localData = local.length ? { local: true, requests: local.map(o => o.args || {}), ...(studyRefs.length ? { study_refs: studyRefs } : {}) } : {}
       record({ member, outcome: text || 'Answered.', outcomeData: { kind: 'answered', actions: queries.map(o => o.action), ...localData, ...(knowledgeLed ? { knowledge: true } : {}), ...(saved.length ? { views: saved } : {}) }, telemetry: { path, disposition: 'answer', actions: queries.map(o => o.action), voice } })
     }
     const ops = allOps.filter(o => !getCapability(o?.action)?.query)

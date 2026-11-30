@@ -58,12 +58,15 @@ export const monitorDatesKey = (universe = DEFAULT_UNIVERSE) =>
 // switching back to a universe already viewed paints from memory with no fetch.
 function newUniverseState(universe) {
   const cache = new Map()
+  // (review of #3465, N1) the dates whose row came ONLY from the saved window (not this load's server): a server answer
+  // (the seed) replaces them
+  const fromLs = new Set()
   const cached = readLS(monitorRecentLsKey(universe))
-  if (Array.isArray(cached)) for (const r of cached) if (r?.date) cache.set(r.date, r)
-  return { cache, loaded: new Set(), loading: new Set(), failed: new Set(), idxKey: null }
+  if (Array.isArray(cached)) for (const r of cached) if (r?.date) { cache.set(r.date, r); fromLs.add(r.date) }
+  return { cache, fromLs, loaded: new Set(), loading: new Set(), failed: new Set(), idxKey: null }
 }
 
-export default function useMonitorGrid({ enabled, liveRow, universe = DEFAULT_UNIVERSE }) {
+export default function useMonitorGrid({ enabled, liveRow, universe = DEFAULT_UNIVERSE, seedRows = null }) {
   const isUct = universe === DEFAULT_UNIVERSE
   // Seed SWR from the cached index so `allDates` is populated on the FIRST paint
   // (no wait for the /dates round-trip), then revalidate + rewrite the cache.
@@ -91,12 +94,23 @@ export default function useMonitorGrid({ enabled, liveRow, universe = DEFAULT_UN
   )
   const liveDate = live?.date ?? null
 
+  // ⭐ (2026-11-30, page switches: rig 46461779439) THE SHEET DOES NOT WAIT FOR /dates. On a first visit (no saved index) the
+  // table rendered only once /api/breadth-monitor/dates answered: 3.5-4 s, once never within 6 s. The page already reads the
+  // latest window (`seedRows`: the `?days=N` rows, UCT's, a server-warmed key): until the index lands, those rows' dates are
+  // the index (newest first) and the rows themselves are cached, so the newest rows paint as soon as either answer is in.
+  // The full index replaces it when it lands (rows are keyed by date: nothing painted moves).
+  const seedDates = useMemo(() => {
+    if (!isUct || datesData || !Array.isArray(seedRows) || !seedRows.length) return null
+    const ds = [...new Set(seedRows.map((r) => r?.date).filter(Boolean))].sort().reverse()
+    return ds.length ? ds : null
+  }, [isUct, datesData, seedRows])
+
   // The full index the scroller renders over — newest-first, today's live row on top.
   const allDates = useMemo(() => {
-    const d = datesData?.dates ?? []
+    const d = datesData?.dates ?? seedDates ?? []
     if (liveDate && (!d.length || liveDate > d[0])) return [liveDate, ...d]
     return d
-  }, [datesData, liveDate])
+  }, [datesData, seedDates, liveDate])
 
   // date -> row, per universe. Pre-hydrated ONCE from the cached recent window so those rows
   // paint instantly on open (immutable history → always safe to trust the cache).
@@ -106,6 +120,15 @@ export default function useMonitorGrid({ enabled, liveRow, universe = DEFAULT_UN
   // ⭐ The refs below POINT AT THE CURRENT UNIVERSE'S state, so the rest of this hook reads as it
   // always did; a universe's rows can never land in another universe's cache.
   const cacheRef = useRef(null); cacheRef.current = st.cache          // date -> row
+  // the seed's rows into the cache (immutable history; a block's own read of a date replaces it), once per seed
+  if (isUct && Array.isArray(seedRows) && seedRows !== st.seeded) {
+    st.seeded = seedRows
+    for (const r of seedRows) {
+      if (!r?.date || (st.cache.has(r.date) && !st.fromLs.has(r.date))) continue
+      st.cache.set(r.date, r)
+      st.fromLs.delete(r.date)
+    }
+  }
   const loadedRef = useRef(null); loadedRef.current = st.loaded      // block index -> loaded
   const loadingRef = useRef(null); loadingRef.current = st.loading   // block index -> in flight
   // block index -> its last read FAILED. Completeness audit 2026-10-07: a failed block (and a
@@ -130,6 +153,9 @@ export default function useMonitorGrid({ enabled, liveRow, universe = DEFAULT_UN
     const dates = allDates.slice(lo, lo + BLOCK)
     const stored = dates.filter((d) => d !== liveDate)
     if (!stored.length) { loadedRef.current.add(k); return }
+    // the seed's index (no /dates yet): a block whose every row the seed already holds needs no read (the full index
+    // re-plans the blocks when it lands)
+    if (seedDates && stored.every((d) => st.cache.has(d))) { loadedRef.current.add(k); return }
     // Captured, so a block that lands after a universe switch writes into ITS universe only.
     const s = st
     s.loading.add(k)
@@ -138,7 +164,7 @@ export default function useMonitorGrid({ enabled, liveRow, universe = DEFAULT_UN
         `/api/breadth-monitor?days=${stored.length}&end=${stored[0]}&anchor=le${universeParam(universe)}`)
       // ⛔ A body for another universe (it can only be a server bug) is never cached here.
       if (!isUct && res?.universe !== universe) throw new Error('universe mismatch')
-      for (const row of res?.rows ?? []) s.cache.set(row.date, row)
+      for (const row of res?.rows ?? []) { s.cache.set(row.date, row); s.fromLs.delete(row.date) }
       s.loaded.add(k)
       s.failed.delete(k)
       setVersion((v) => v + 1)
@@ -156,7 +182,7 @@ export default function useMonitorGrid({ enabled, liveRow, universe = DEFAULT_UN
     } finally {
       s.loading.delete(k)
     }
-  }, [allDates, liveDate, st, universe, isUct])
+  }, [allDates, liveDate, st, universe, isUct, seedDates])
 
   // Debounced: load the visible blocks (+1 buffer each side) once the scroll settles.
   const settleRef = useRef(0)
@@ -165,11 +191,15 @@ export default function useMonitorGrid({ enabled, liveRow, universe = DEFAULT_UN
     if (!allDates.length) return
     lastRangeRef.current = [firstIdx, lastIdx]
     clearTimeout(settleRef.current)
-    settleRef.current = setTimeout(() => {
+    const load = () => {
       const b0 = Math.max(0, Math.floor(firstIdx / BLOCK) - 1)
       const b1 = Math.floor(lastIdx / BLOCK) + 1
       for (let k = b0; k <= b1; k++) fetchBlock(k)
-    }, SETTLE_MS)
+    }
+    // (2026-11-30, page switches) the FIRST range of an index loads at once: the debounce is for a fling, and on open
+    // there is none (it stood in front of the first rows' values)
+    if (!loadedRef.current.size && !loadingRef.current.size) { load(); return }
+    settleRef.current = setTimeout(load, SETTLE_MS)
   }, [allDates.length, fetchBlock])
 
   // Manual refresh: drop the cached rows + block bookkeeping and re-fetch the
@@ -201,6 +231,9 @@ export default function useMonitorGrid({ enabled, liveRow, universe = DEFAULT_UN
       : (fn) => setTimeout(fn, 1500)
     const cancelIdle = typeof window !== 'undefined' && window.cancelIdleCallback ? window.cancelIdleCallback : clearTimeout
     let fired = false
+    // (review of #3465, N2) the index this pass plans its blocks against: one that changed meanwhile (the seed's index
+    // replaced by /dates, which can insert a date inside the seed's range) marks nothing loaded from this pass's plan
+    const planKey = s.idxKey
     const id = idle(async () => {
       fired = true
       try {
@@ -211,7 +244,8 @@ export default function useMonitorGrid({ enabled, liveRow, universe = DEFAULT_UN
         for (const row of res?.rows ?? []) {
           if (row?.date && !s.cache.has(row.date)) { s.cache.set(row.date, row); added += 1 }
         }
-        // Every block now wholly held needs no request of its own.
+        // Every block now wholly held needs no request of its own (planned against the index the pass began on only).
+        if (s.idxKey !== planKey) { if (added) setVersion((v) => v + 1); return }
         const dates = allDates
         for (let k = 0; k * BLOCK < dates.length; k++) {
           const ds = dates.slice(k * BLOCK, (k + 1) * BLOCK).filter((d) => d !== liveDate)

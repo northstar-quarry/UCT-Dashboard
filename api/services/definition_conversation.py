@@ -149,6 +149,33 @@ def formula_data_reads() -> Dict[str, Dict[str, Any]]:
     return out
 
 
+def macro_data_reads() -> List[Dict[str, Any]]:
+    """⭐⭐ (2026-11-30) THE MARKET-WIDE ECONOMIC SERIES A FORMULA READS (Part I2: Treasury yields and the agencies'
+    releases), DERIVED, never listed here: every field of ``pineDataCatalog.json``'s financial family stored in one of
+    the economic stores ``pine_financial_econ.ECON_STORES`` serves, as the formula vocabulary spells it
+    (``formula_data_reads``, whose ``means`` carries the field's point-in-time rule). A field added to the catalog in
+    those stores reaches the door's prompt with no edit to the prompt. ``[{ticker, field, means}]``."""
+    from api.services import pine_data_catalog as cat
+    from api.services.pine_financial_econ import ECON_STORES
+    fields = ((cat.families().get("financial") or {}).get("fields") or {})
+    macro = {name for name, spec in fields.items() if isinstance(spec, Mapping) and spec.get("store") in ECON_STORES}
+    return [{"ticker": t, "field": r.get("field"), "means": r.get("words")}
+            for t, r in sorted(formula_data_reads().items()) if r.get("field") in macro]
+
+
+def own_data_turn_notes() -> Dict[str, Any]:
+    """⭐⭐ (2026-11-30) THE MEMBER'S OWN JOURNAL SERIES (G14), as the door's prompt is handed them: every read
+    ``member_own_data.door_reads`` derives from its catalog, and their limits (``member_own_data.LIMITS``), said once."""
+    from api.services import member_own_data
+    return {"own_data_reads": [{"ticker": r["ticker"], "means": r["means"]} for r in member_own_data.door_reads()],
+            "own_data_limits": member_own_data.LIMITS}
+
+
+def _own_ticker(value: Any) -> bool:
+    from api.services import member_own_data
+    return member_own_data.is_door_ticker(value)
+
+
 @functools.lru_cache(maxsize=1)
 def cross_context() -> Dict[str, Any]:
     """``crossContext.json``, parsed once (a fresh dict is never needed: read-only)."""
@@ -167,6 +194,7 @@ def _scope_defs() -> Dict[str, Any]:
     load any held symbol; ``assert_scannable`` still refuses a non-benchmark in a
     SCAN, unchanged. ``tf``/``tf_live`` name W or M only."""
     cc = cross_context()
+    from api.services import member_own_data
     child = {"type": "array", "items": {"$ref": "#/$defs/node"}, "minItems": 1, "maxItems": 1}
 
     def wrapper(kind: str, value: Dict[str, Any]) -> Dict[str, Any]:
@@ -176,8 +204,11 @@ def _scope_defs() -> Dict[str, Any]:
                                "args": copy.deepcopy(child)}}
     return {
         # ⭐⭐ E106 -- or a ticker of the formula data vocabulary (financials, earnings, dividends, splits, breadth)
+        # ⭐⭐ (2026-11-30) or one of the member's own journal series (G14, `member_own_data.door_reads`)
         "sym": wrapper("sym", {"anyOf": [{"type": "string", "pattern": cc["tickerPattern"]},
-                                         {"type": "string", "enum": sorted(formula_data_reads())}]}),
+                                         {"type": "string", "enum": sorted(formula_data_reads())},
+                                         {"type": "string", "enum": member_own_data.door_tickers()},
+                                         {"type": "string", "pattern": member_own_data.AVG_R_SETUP_TICKER_RE.pattern}]}),
         # ⭐⭐ U-DAILY (e96) -- and D, the last finished day, on a chart below a day only (``check_daily_reads``)
         # ⭐⭐ E101 INTRADAY-HTF (2026-11-28) -- and 30 / 60 / 120 / 240 minutes, the last closed bucket, on a chart below a
         # day whose minutes divide the code (``check_intraday_reads``)
@@ -904,7 +935,17 @@ DAY_LENGTH_CHOICE_RULE = (
     "A read whose `means` says it is the CURRENT level only is compared with this bar's values; never read its past "
     "values (no bar offset, window or cross over it). If `uct_language_notes.data_reads_refused` lists UCT data, a "
     "formula cannot read it: build nothing in its place, and say in the reply what it is, why (its `why`) and what "
-    "would unblock it (its `unblock`). ")
+    "would unblock it (its `unblock`). "
+    # ⭐⭐ (2026-11-30) the market-wide economic series (I2) and the member's own journal series (G14), each list derived
+    # from its own source (`macro_data_reads`, `own_data_turn_notes`): a new one reaches here with no edit to this text
+    "`uct_language_notes.data_reads_macro` lists the market-wide economic series (Treasury yields, the federal funds "
+    "rate, CPI, unemployment, jobless claims), read the same way: each value is placed POINT IN TIME, on the session "
+    "its release became known (its `means` says when), never on the day or month it describes. "
+    "`uct_language_notes.own_data_reads` lists the member's OWN journal series (their entries, exits, shares held, "
+    "alerts and average R), read as `sym(<ticker>, close)`; a ticker with `<SETUP>` is written with the setup's name "
+    "in capitals, other characters `_` (MY:OWN_AVG_R_VCP). Use them only when the member asks for their own trades, "
+    "positions, alerts or R, and say their limits (`uct_language_notes.own_data_limits`) in the reply: they are "
+    "daily-chart reads only, and an indicator that reads one is private and can never be shared. ")
 
 #: ⭐ 2026-11-23 -- THE SAME FACT, WHERE THE FIRST ATTEMPT READS IT. `WHICH_BAR_EXIT` reached the assistant only in a
 #: repair note, after a guard had refused its formula. Six live samples of one request ("how many bars back the most
@@ -1971,10 +2012,11 @@ def data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
 #: a news count ARE served, and are not here). ``econ`` marks the family whose public series UCT already reads in its
 #: economic data store (`api/services/econ`), offered by name (`data_gap_sources`).
 DATA_GAPS: Tuple[Dict[str, Any], ...] = (
-    {"id": "economic_data", "label": "economic data (CPI, jobs, GDP, interest rates and yields)", "econ": True,
-     "asked": ("cpi", "ppi", "inflation", "gdp", "unemployment", "jobless claims", "nonfarm payrolls", "payrolls",
-               "treasury yields", "treasury yield", "bond yields", "interest rates", "fed funds rate", "retail sales",
-               "pmi", "ism", "economic data", "macro data")},
+    # ⭐⭐ (2026-11-30) CPI, unemployment, jobless claims, Treasury yields and the fed funds rate left this row: Part I2
+    # serves them to a formula (`macro_data_reads`), and the rail below caught the row still calling them missing
+    {"id": "economic_data", "label": "economic data beyond what a formula reads (GDP, payrolls, PPI, retail sales, PMI)",
+     "econ": True,
+     "asked": ("ppi", "gdp", "nonfarm payrolls", "payrolls", "retail sales", "pmi", "ism")},
     {"id": "open_interest", "label": "open interest (options or futures contracts outstanding)", "econ": False,
      "asked": ("open interest",)},
     {"id": "news_text", "label": "news headlines and social posts (what the headlines or posts say)", "econ": False,
@@ -2106,6 +2148,11 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     out: Dict[str, Any] = {"data_families": _data_families(every)}
     if here:
         out["data_reads_inside"] = here
+    # ⭐⭐ (2026-11-30) the market-wide economic series, every turn (derived: `macro_data_reads`), whatever the words
+    macro = [{"ticker": r["ticker"], "means": r["means"]} for r in macro_data_reads()
+             if code in (formula_data_reads().get(r["ticker"]) or {}).get("charts", ())]
+    if macro:
+        out["data_reads_macro"] = macro
     return out
 
 
@@ -2119,9 +2166,15 @@ def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
     words = {"D": "daily", "W": "weekly", "M": "monthly"}
     for where, tree in _trees_of(envelope):
         for node in _walk(tree):
-            if node.get("type") != "sym" or node.get("value") not in data:
+            if node.get("type") != "sym":
                 continue
-            entry = data[node["value"]]
+            if _own_ticker(node.get("value")):
+                # ⭐⭐ (2026-11-30) the member's own journal series are daily (`member_own_data.LIMITS`)
+                entry = {"words": f"your own series {node['value']}", "charts": ["D"]}
+            elif node.get("value") in data:
+                entry = data[node["value"]]
+            else:
+                continue
             if code in entry["charts"]:
                 continue
             said = chart.get("tf") if isinstance(chart, Mapping) and chart.get("tf") else None
@@ -3382,15 +3435,20 @@ def own_words_notes(envelope: Mapping[str, Any], own_words: Any) -> List[Dict[st
     # (a name that is one of UCT's own BUILT-INS: the built-in exists and is on the list; what was built here is
     # the member's own version, and it is not that built-in)
     own = [e for e in own_words if named_indicators.built_in(e) is None]
-    built = [named_indicators.built_in(e)["name"] for e in own_words if named_indicators.built_in(e) is not None]
+    built = [named_indicators.built_in(e) for e in own_words if named_indicators.built_in(e) is not None]
     text = "Built from your own description, as your own formula."
     if own:
         text += f" UCT has not checked a formula for {' or '.join(e['name'] for e in own)}."
-    if built:
-        # (never "UCT's own UCT RS Rating"; and a list reads "A, B and C": review 2026-11-19)
-        names = built[0] if len(built) == 1 else ", ".join(built[:-1]) + " and " + built[-1]
-        text += (f" {names} is one of UCT's own indicators, in the Indicators list." if len(built) == 1
-                 else f" {names} are UCT's own indicators, in the Indicators list.")
+    # ⭐⭐ H34 (2026-11-30): "UCT's own" only of what the native registry calls UCT's own (`named_indicators.uct_own`);
+    # a standard indicator built into the charts (Dollar Volume) is said as that, never as UCT's
+    theirs = [b["name"] for b in built if named_indicators.uct_own(b.get("indicator"))]
+    standard = [b["name"] for b in built if not named_indicators.uct_own(b.get("indicator"))]
+    for group, one, many in ((theirs, "is one of UCT's own indicators", "are UCT's own indicators"),
+                             (standard, "is built into UCT's charts", "are built into UCT's charts")):
+        if group:
+            # (never "UCT's own UCT RS Rating"; and a list reads "A, B and C": review 2026-11-19)
+            names = group[0] if len(group) == 1 else ", ".join(group[:-1]) + " and " + group[-1]
+            text += f" {names} {one if len(group) == 1 else many}, in the Indicators list."
     return [{"output": key, "text": text[:named_indicators.SENTENCE_MAX]}
             for key, _tree in _patch_outputs(envelope) if isinstance(key, str)]
 
@@ -4612,12 +4670,15 @@ def _check_scopes(where: str, tree: Any) -> None:
         if not isinstance(args, list) or len(args) != 1:
             raise _Refused("schema:node", f"{where}: a {kind} node carries exactly one child")
         value = node.get("value")
-        if kind == "sym" and isinstance(value, str) and value in formula_data_reads():
-            # ⭐⭐ E106 -- a data read is its value (close); WHERE it is served is ``check_data_reads``'s
+        if kind == "sym" and isinstance(value, str) and (value in formula_data_reads() or _own_ticker(value)):
+            # ⭐⭐ E106 -- a data read is its value (close); WHERE it is served is ``check_data_reads``'s. ⭐⭐ (2026-11-30)
+            # and the member's own journal series (G14) the same way
             child = args[0] if isinstance(args[0], Mapping) else {}
             if child.get("type") != "series" or child.get("name") != "close":
+                what = (formula_data_reads()[value]["words"] if value in formula_data_reads()
+                        else f"your own series {value}")
                 raise _Refused("envelope:data-field", f"{where}: sym {value} reads {child.get('name')!r}",
-                               member=f"it reads {formula_data_reads()[value]['words']} as something other than its value")
+                               member=f"it reads {what} as something other than its value")
             continue
         if kind == "sym":
             if not isinstance(value, str) or not _ticker_re().match(value):
@@ -7395,6 +7456,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     data_notes = data_turn_notes(chart, message)                    # ⭐⭐ E106: the UCT data this chart's formula reads
     if data_notes:
         notes = {**notes, **data_notes}
+    notes = {**notes, **own_data_turn_notes()}                      # ⭐⭐ G14: the member's own journal series
     intraday_notes = intraday_turn_notes(chart)                     # ⭐⭐ E101: the minute codes this chart reads
     if intraday_notes:
         notes = {**notes, **intraday_notes}

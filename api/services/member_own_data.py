@@ -425,6 +425,37 @@ def catalog() -> list[dict]:
     return out
 
 
+#: ⭐ (2026-11-30) What every own-data read IS NOT, said wherever the series are offered (the Create Indicator door's
+#: prompt reads it from here, never a copy): daily charts only, private, never shared.
+LIMITS = ("read on daily charts only (one value per session); private to you: only your own journal, positions and "
+          "alerts answer it, so an indicator that reads one is never shared, listed in the library or installed from a "
+          "link; never read by alerts, scans or backtests")
+
+#: The setup suffix a ``MY:OWN_AVG_R_<SETUP>`` ticker may carry (``SETUP_KEY_RE`` without its anchors).
+AVG_R_SETUP_TICKER_RE = re.compile(r"^MY:" + AVG_R + r"_" + SETUP_KEY_RE.pattern.strip("^$") + r"$")
+
+
+def door_reads() -> list[dict]:
+    """⭐ (2026-11-30) The own-data reads the Create Indicator door may write, DERIVED from ``CATALOG`` (a new series
+    there reaches the door's prompt with no edit to the prompt): ``{ticker, means, chartSymbol}``. The setup form is
+    given as its pattern ``MY:OWN_AVG_R_<SETUP>`` (a setup's name upper-cased, other characters ``_``)."""
+    out = []
+    for name, words in CATALOG.items():
+        ticker = f"MY:{AVG_R}_<SETUP>" if name == "OWN_AVG_R_SETUP" else f"MY:{name}"
+        out.append({"ticker": ticker, "means": words, "chartSymbol": name in CHART_SCOPED})
+    return out
+
+
+def door_tickers() -> list[str]:
+    """The fixed own-data tickers a formula may name (the setup form is ``AVG_R_SETUP_TICKER_RE``)."""
+    return [r["ticker"] for r in door_reads() if "<" not in r["ticker"]]
+
+
+def is_door_ticker(ticker: Any) -> bool:
+    """Is ``ticker`` an own-data read the door may write (a fixed one, or the setup form)?"""
+    return isinstance(ticker, str) and (ticker in door_tickers() or bool(AVG_R_SETUP_TICKER_RE.match(ticker)))
+
+
 # ── never shared ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 _OWN_READ = re.compile(r"MY:OWN_[A-Z0-9_]+", re.IGNORECASE)

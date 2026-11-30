@@ -8,7 +8,8 @@ those minutes get no aggregate at all: not in the history API, not in the AM str
 the session codes 12/13 (`trade_conditions._SESSION_CODES`), so a live chart drew them and lost them on the next read.
 
 THE REBUILD. For a half day, the vendor's trades of [13:01, 16:00) ET are folded per minute exactly as the live fold
-folds them (`trade_conditions.classify3`; Form T price-eligible), and written ADD-ONLY (`bars_sqlite.AddOnlyBar`: a
+folds them (`trade_conditions.classify3` with each trade's time; Form T is price-eligible here because [13:01, 16:00) of
+an early close is OUTSIDE that day's regular session, per the NYSE calendar), and written ADD-ONLY (`bars_sqlite.AddOnlyBar`: a
 vendor row is never replaced):
   * 1m, where the store holds that ticker's 1m for the day;
   * 5m from those minutes (`bars_fetch._resample_derived`), where the store holds 5m for the day, buckets from 13:05
@@ -103,7 +104,7 @@ def _fold_page(trades, mins: dict, classify3) -> None:
             p, s = float(t["price"]), int(t.get("size") or 0)
         except (TypeError, ValueError, KeyError):
             continue
-        hl_ok, last_ok, vol_ok = classify3(t.get("conditions"))
+        hl_ok, last_ok, vol_ok = classify3(t.get("conditions"), ts_ms=ts_ns // 1_000_000)
         m = ts_ns // 1_000_000_000 // 60 * 60
         st = mins.setdefault(m, {"t": m, "o": None, "o_ts": None, "h": None, "l": None, "c": None, "c_ts": None, "v": 0})
         if vol_ok:

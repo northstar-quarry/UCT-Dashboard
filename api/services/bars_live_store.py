@@ -507,7 +507,28 @@ def covered_cache_ttl(tf: str, default: int) -> int:
 
 # ── stream ingest (5m) ────────────────────────────────────────────────────────
 
+#: OBSERVATION ONLY (2026-11-30 open stall: the leader completed no push for ~60 s and nothing said why). A push whose
+#: apply took longer than this logs `[bars-live] slow push: Nms (write-lock wait Nms) rows=N m1=N minutes=N seq=N`.
+INGEST_SLOW_S = float(os.environ.get("BARS_LIVE_INGEST_SLOW_S", "1.0"))
+
+
 def ingest(payload: dict) -> dict:
+    """`_ingest` timed: a push slower than INGEST_SLOW_S logs its duration and the store write-lock wait inside it."""
+    from api.services import bars_sqlite
+    lock = bars_sqlite._WRITE_LOCK
+    w0 = lock.thread_wait_s()
+    t0 = time.perf_counter()
+    try:
+        return _ingest(payload)
+    finally:
+        dur = time.perf_counter() - t0
+        if dur > INGEST_SLOW_S:
+            _log.warning("[bars-live] slow push: %dms (write-lock wait %dms) rows=%d m1=%d minutes=%d seq=%s",
+                         dur * 1000.0, (lock.thread_wait_s() - w0) * 1000.0, len(payload.get("rows") or ()),
+                         len(payload.get("m1") or ()), len(payload.get("minutes") or ()), payload.get("seq"))
+
+
+def _ingest(payload: dict) -> dict:
     """Apply one push from the web pod. Payload:
     `{"epoch_ms", "seq", "first_full_bucket_ms", "watermark_ms", "rows": [[sym, ts, o, h, l, c, v], ...],
       "minutes": [[sym, minute_s, o, h, l, c, v], ...], "m1": [...] (1m flag only)}`
@@ -1027,6 +1048,29 @@ def _universe() -> list[str]:
         return []
 
 
+def _put_budgeted(bars_sqlite, sym: str, tf: str, rows: list, t0: float) -> None:
+    """A repair's provider rows, written under the session's write budget (rth_write_budget, 2026-11-30): in the
+    regular session in ROW_CHUNK slices with a rest between, so a live push waits at most one slice; outside it, one
+    write. NEVER deferred: a repair runs because a member is looking (1m) or the ticker is uncovered until it lands,
+    and coverage flips only after every slice is in."""
+    from api.services import rth_write_budget as rth
+    parts = rth.chunks(rows)
+    acc = {} if len(parts) > 1 else None        # slices bump `rev` only; ONE history bump (review of #3461, F2)
+    if acc is not None:                         # before the first slice: a hard kill still owes its bump (N1)
+        rth.mark_pending_bump(acc, sym, tf, min(int(b["t"]) for b in rows))
+    try:
+        for part in parts:
+            with getattr(bars_sqlite, "provider_check", lambda _t: __import__("contextlib").nullcontext())(t0):
+                if acc is None:
+                    bars_sqlite.put_bars(sym, tf, part)
+                else:
+                    bars_sqlite.put_bars(sym, tf, part, history_acc=acc)
+            rth.rest()
+    finally:
+        if acc:
+            bars_sqlite.bump_history_once(acc)
+
+
 def _fetch(sym: str, mult: int, frm, to) -> list[dict]:
     """Provider aggregates, raising on failure (an error must never read as "no bars")."""
     from api.services import bars_fetch
@@ -1052,8 +1096,7 @@ def _backfill_one(sym: str, epoch: int, ffb_s: int) -> bool:
     mins = _fetch(sym, 1, b0 * 1000, (b0 + BUCKET_S) * 1000 - 1)
     closed = [b for b in bars if int(b["t"]) < b0]
     if closed:
-        with getattr(bars_sqlite, "provider_check", lambda _t: __import__("contextlib").nullcontext())(_t0):
-            bars_sqlite.put_bars(sym, "5", closed)
+        _put_budgeted(bars_sqlite, sym, "5", closed, _t0)
     provider = {int(m["t"]): (float(m["o"]), float(m["h"]), float(m["l"]), float(m["c"]),
                               int(m["v"] or 0))
                 for m in mins if b0 <= int(m["t"]) < b0 + BUCKET_S}
@@ -1206,8 +1249,7 @@ def _repair1_inner(sym: str, epoch) -> bool:
         bars = _fetch(sym, 1, min(frm, now_min - MINUTE_S) * 1000, end_ms)
     closed = [b for b in bars if int(b["t"]) < now_min]
     if closed:
-        with getattr(bars_sqlite, "provider_check", lambda _t: __import__("contextlib").nullcontext())(t0):
-            bars_sqlite.put_bars(sym, "1", closed)
+        _put_budgeted(bars_sqlite, sym, "1", closed, t0)
     # The stream's minutes over the provider's: the stream wins for the same minute.
     with _m1_write_lock:
         with _lock:

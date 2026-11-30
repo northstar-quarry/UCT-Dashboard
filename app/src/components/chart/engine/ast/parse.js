@@ -255,6 +255,13 @@ export const TICKER_SHAPE = /^[A-Z][A-Z0-9.-]{0,9}$/
  *  reads this line and pins them equal). Served by `/api/bars/MY:<NAME>` for the member who owns it, nobody else. */
 export const MEMBER_SERIES_TICKER = /^MY:[A-Z][A-Z0-9_]{0,23}$/
 
+/** ⭐ (2026-11-30) The shape of every own-data read a formula may name (G14): the member's entries, exits, shares and
+ *  alerts, `MY:OWN_AVG_R` and `MY:OWN_AVG_R_<SETUP>` (the server's `member_own_data.parse_ticker` /
+ *  `AVG_R_SETUP_TICKER_RE`; which names the member's journal answers is the server's). Read by the Create Indicator
+ *  gate (`applyPatch.js`) and the read-back (`sentence.js`); `tests/test_door_vocabulary_derived.py` pins it against
+ *  the server's catalogue. */
+export const OWN_DATA_READ_TICKER = /^MY:OWN_(ENTRIES|EXITS|SHARES|ALERTS|AVG_R(_[A-Z][A-Z0-9_]{0,13})?)$/
+
 /** The clock names constant for ONE BINDING — read off the manifest.
  *
  *  ⛔ NEVER A LIST TYPED HERE. `dayofweek` and `isdaily` are the same KIND of
