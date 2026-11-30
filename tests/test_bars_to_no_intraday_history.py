@@ -14,6 +14,24 @@ from api.services.cache import cache
 from tests.test_bars_to_window_short import TO, ASK, _body, store  # noqa: F401
 
 
+def _settled_jobs(timeout=3.0):
+    """Wait for the window's background fill to finish (its in-flight key gone)."""
+    import time
+    end = time.time() + timeout
+    while time.time() < end:
+        with bars_fetch._inflight_lock:
+            if not any(str(k).startswith("replayto") for k in bars_fetch._inflight):
+                return
+        time.sleep(0.02)
+
+
+def _keys(prefix):
+    try:
+        return [k for k in list(cache._store) if str(k).startswith(prefix)]
+    except Exception:  # noqa: BLE001
+        return []
+
+
 @pytest.fixture
 def win(store, monkeypatch):
     monkeypatch.setattr(bars_fetch, "_TO_WINDOW_FAIL_TTL", 0)       # "at least the fail TTL apart" at once
@@ -27,7 +45,10 @@ def test_deep_daily_and_no_vendor_intraday_settles_to_200_no_data_on_the_second_
     probes = []
     monkeypatch.setattr(bars_fetch, "_vendor_has_intraday_before", lambda *a: probes.append(a) or False)
     r1 = bars_fetch._get_bars_to_response("MAGN", "15", ASK, TO)
+    _settled_jobs()
     assert r1.status_code == 503 and probes == []                 # the first gap alone proves nothing
+    assert _keys("towingap_")                                                    # the first gap is noted
+    assert not any((cache.get(k) or {}).get("none") for k in _keys("towin_"))   # and settles nothing
     r2 = bars_fetch._get_bars_to_response("MAGN", "15", ASK, TO)
     b = _body(r2)
     assert r2.status_code == 200 and b["no_data"] is True and b["reason"] == "no_intraday_history" and b["bars"] == []
