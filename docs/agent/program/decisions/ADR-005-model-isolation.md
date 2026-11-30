@@ -37,6 +37,39 @@ They may only be shown to the member directly. Research, scan, and any compositi
 2. **The first capability that reads an isolated kind** is not integrated until L2–L7 are in place and QA's rails pass with that capability wired.
 3. **Any relaxation** (for example a reviewed interface that gives the model derived, non-raw signals) needs a new ADR and the owner's explicit approval.
 
+## Amendment 2026-11-29: the per-source licensing authority for AI processing (owner, licensing Option 2)
+
+**Decision.** The owner chose licensing Option 2, typed in AUDIT's terminal. Verbatim, 2026-11-29:
+
+> "I confirm that we have the necessary permissions for UCT Agent to access, process, and reason over our financial data using AI. I choose Option 2. Update the licensing register to reflect my authorization for the covered sources."
+
+- **It is recorded as an owner answer, quoted and dated.** It appears in the licensing register's section of that date (`docs/terminal-research/09-security-licensing-cost/licensing-register.md`), and in `api/services/provider_licensing_class.py`'s `ai_processing` rows:
+
+| Vendor | Register row | Class |
+|---|---|---|
+| Massive | T-14 | LA |
+| FMP | T-44 | LA |
+| Finnhub | T-54 | LA |
+
+**What this amendment is.** It is the **per-source authority** that `api/services/uct_agent/study/policy.py` requires before any `AI_USE` entry leaves `none` ("the new ADR (ADR-005 §Gates 3) plus a licensing-register row first"). For a source whose vendor has an `ai_processing` row, this amendment and that row are the authority the change cites.
+
+**What it does not change.**
+
+1. **No switch moves here.** Every `AI_USE` entry stays `none` until its own PR. Each such PR:
+   - changes **one source**;
+   - cites this amendment and its register row;
+   - keeps `project_for_model` the only model-facing door;
+   - carries its own tests and AUDIT review.
+2. **The rule above is unchanged for the model-isolated kinds** (`breadth.current`, including NH/NL, and `ratings`). Relaxing either one is still Gate 3's own decision for that kind, with L1–L7 in place.
+3. **The Agent stays admin-only** until the owner authorizes otherwise.
+4. **Not covered:**
+   - copyrighted TEXT (register X-14a: transcripts T-43 / T-58, tweets T-65);
+   - FMP call transcripts (T-43 / ESC-11);
+   - the FRED terms via AlphaVantage commodities (T-59 / ESC-15).
+
+   These are open owner questions, and their sources stay `none`.
+5. **Member display, external publication and attribution** keep their own register rows, unchanged.
+
 ## Known findings (QA, #596 isolation proof)
 
 - **F-11** (latent): `turn._row_actions` treats an answered row with no `actions` as `[]`, so it would be replayed. No browser path omits `actions` today. QA pins it as a strict known finding. A lead hardening PR after the release candidate will treat such rows as unreadable (fail closed).
