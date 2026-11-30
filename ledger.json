@@ -22769,6 +22769,41 @@
     "MSTR",
     "RDY"
    ]
+  },
+  {
+   "id": "cloud/46377375820-1/ACT-reopen-prof-m1",
+   "at": "2026-11-30T08:51:04+00:00",
+   "source": "cloud",
+   "tickers": [
+    "HRI",
+    "TAP",
+    "AMRN",
+    "VCTR",
+    "SNDL",
+    "AMLX",
+    "SSD",
+    "EIKN",
+    "WPP",
+    "ACVA",
+    "APEI",
+    "CMC",
+    "TWST"
+   ],
+   "reused": [
+    "HRI",
+    "TAP",
+    "AMRN",
+    "VCTR",
+    "SNDL",
+    "AMLX",
+    "SSD",
+    "EIKN",
+    "WPP",
+    "ACVA",
+    "APEI",
+    "CMC",
+    "TWST"
+   ]
   }
  ]
 }
