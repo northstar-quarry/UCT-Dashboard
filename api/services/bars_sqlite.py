@@ -10,6 +10,7 @@ Every subsequent request: delta fetch of only new bars (<200 ms).
 from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 import json
 import logging
+from datetime import datetime
 import os
 import sqlite3
 import struct
@@ -747,35 +748,50 @@ def bump_series_revs(c: sqlite3.Connection, keys, *, deleted: bool = False,
 DEEP_HISTORY_LOG_S = 30 * 86400
 
 
+def _caller_tag() -> str:
+    """module.func:line of the nearest frame outside this module (sys._getframe; no stack extraction, no linecache)."""
+    import sys
+    f = sys._getframe(2)
+    while f is not None and f.f_code.co_filename.replace("\\", "/").endswith("/bars_sqlite.py"):
+        f = f.f_back
+    if f is None:
+        return "?"
+    mod = f.f_code.co_filename.replace("\\", "/").rsplit("/", 1)[-1]
+    return f"{mod[:-3] if mod.endswith('.py') else mod}.{f.f_code.co_name}:{f.f_lineno}"
+
+
+def _key_seconds(tf: str, k) -> float:
+    """A stored key as epoch seconds: D/W/M keys are YYYYMMDD."""
+    if str(tf) in ("D", "W", "M"):
+        s = str(int(k))
+        return datetime(int(s[:4]), int(s[4:6]), int(s[6:8])).timestamp()
+    return float(k)
+
+
 def _log_deep_history_bumps(c, keys, hcf) -> None:
-    """One WARNING per (ticker, tf) whose history_changed_from is > DEEP_HISTORY_LOG_S behind its newest row (or
-    unknown: None = everything), with a short stack tag of the caller. Never raises; one indexed MAX per key."""
+    """ONE aggregated WARNING per call for the keys whose history_changed_from is > DEEP_HISTORY_LOG_S behind the
+    series' newest row (or unknown): "N deep bumps caller=X first 10: SYM/tf(Nd) ...". At most 50 tail seeks per call;
+    the caller is resolved only when something will log. Never raises (a failure logs once at debug)."""
     try:
-        import traceback
-        tag = None
-        for fr in reversed(traceback.extract_stack(limit=12)[:-2]):
-            mod = fr.filename.replace("\\", "/").rsplit("/", 1)[-1]
-            if mod != "bars_sqlite.py":
-                tag = f"{mod[:-3]}.{fr.name}:{fr.lineno}"
-                break
-        for t, tf in keys:
+        deep = []
+        for t, tf in list(keys)[:50]:
             frm = hcf(t, tf)
             row = c.execute("SELECT MAX(ts) FROM ohlcv WHERE ticker=? AND tf=?", (t, tf)).fetchone()
             tail = row[0] if row else None
             if tail is None:
                 continue
-            if tf in ("D", "W", "M"):
-                def _s(v):
-                    s = str(int(v))
-                    return datetime(int(s[:4]), int(s[4:6]), int(s[6:8])).timestamp()
-                tail_s, frm_s = _s(tail), (None if frm is None else _s(frm))
-            else:
-                tail_s, frm_s = float(tail), (None if frm is None else float(frm))
-            if frm_s is None or tail_s - frm_s > DEEP_HISTORY_LOG_S:
-                _logger.warning("[bars-history-bump] %s tf=%s changed_from=%s (%s days behind the tail) caller=%s",
-                             t, tf, frm, "all" if frm_s is None else int((tail_s - frm_s) // 86400), tag)
-    except Exception:  # noqa: BLE001 - a diagnostic line never breaks a write
-        pass
+            tail_s = _key_seconds(tf, tail)
+            if frm is None:
+                deep.append(f"{t}/{tf}(all)")
+                continue
+            behind = tail_s - _key_seconds(tf, frm)
+            if behind > DEEP_HISTORY_LOG_S:
+                deep.append(f"{t}/{tf}({int(behind // 86400)}d)")
+        if deep:
+            _logger.warning("[bars-history-bump] %d deep bumps caller=%s first 10: %s",
+                            len(deep), _caller_tag(), " ".join(deep[:10]))
+    except Exception as e:  # noqa: BLE001 - a diagnostic never breaks a write
+        _logger.debug("[bars-history-bump] diagnostic failed: %s", type(e).__name__)
 
 
 def _differs(old: tuple, new: tuple) -> bool:
