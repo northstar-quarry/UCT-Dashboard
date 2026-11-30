@@ -2216,6 +2216,9 @@
 .widgetIntegrated [data-testid=sym-label]:has([data-sym-ticker]) { display: inline-flex; align-items: center; gap: 8px; line-height: 1; }
 .widgetIntegrated [data-sym-ticker],
 .widgetIntegrated [data-sym-name] { display: inline-block; line-height: 1; margin-left: 0; }
+/* (2026-11-29, zero shifts item 2) a RESERVED name room (SymbolSearch `reserveName`): the same width before and after the
+   name lands, a longer name ellipsized in it */
+.widgetIntegrated [data-sym-name][data-sym-name-reserve] { width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .widgetIntegrated .chartHeaderTop > .chartDayGainWrap,
 .widgetIntegrated .chartHeaderTop > .chartDayGain { margin: 0 4px 0 2px; line-height: 1; }
 

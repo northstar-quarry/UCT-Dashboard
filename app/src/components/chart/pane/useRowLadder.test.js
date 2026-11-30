@@ -168,3 +168,165 @@ describe('useRowLadder: a remounted pane starts at its last fit', () => {
     expect(reads).toBe(4)
   })
 })
+
+// (2026-11-29, the flip's ladder reads) a switch starts from the level that key last fitted at (startOnKeyChange)
+describe('startOnKeyChange', () => {
+  it('a switch to a key with a remembered level lands there, with no step-by-step climb', () => {
+    const fits = { SPY: 0, DXC: 7 }
+    let key = 'SPY'
+    need = 0
+    const { result, rerender } = renderHook((p) => useHarness({ ...p, startOnKeyChange: true, deferKey: key, startLevelFor: () => fits[key] }), { initialProps: { width: 800, content: 'SPY' } })
+    expect(result.current).toBe(0)
+    need = 7
+    key = 'DXC'
+    renders = 0
+    rerender({ width: 800, content: 'DXC' })
+    expect(result.current).toBe(7)
+    expect(renders).toBeLessThanOrEqual(4)          // the switch, the start, its one-step-down check and back: never 7 steps
+  })
+  it('without a remembered level (0) the row keeps the level it has, as before', () => {
+    let key = 'SPY'
+    need = 3
+    const { result, rerender } = renderHook((p) => useHarness({ ...p, startOnKeyChange: true, deferKey: key, startLevelFor: () => 0 }), { initialProps: { width: 800, content: 'SPY' } })
+    expect(result.current).toBe(3)
+    key = 'MSFT'
+    rerender({ width: 800, content: 'MSFT' })
+    expect(result.current).toBe(3)
+  })
+})
+
+// (2026-11-29, the per-press reads) the rested re-fit's futile step down is reported, and skipped when it is known
+describe('futile re-fits', () => {
+  it('a step down that clips is reported (onDescentFailed), and a known one is not tried again (no read)', () => {
+    need = 3
+    const failed = []
+    let known = false
+    const { result, rerender } = renderHook((p) => useHarness({ ...p, onDescentFailed: (l) => { failed.push(l); known = true }, skipRefit: () => known }), { initialProps: { width: 800, content: 'AAPL' } })
+    expect(result.current).toBe(3)
+    rerender({ width: 800, content: 'AAPL|x' })          // new content: its re-fit runs once it has rested
+    act(() => { vi.advanceTimersByTime(REFIT_REST_MS + 10) })
+    expect(failed).toEqual([3])                            // 3 -> 2 clipped -> back to 3, reported
+    rerender({ width: 800, content: 'AAPL|y' })           // (its commit reads once, as any content change does)
+    reads = 0
+    act(() => { vi.advanceTimersByTime(REFIT_REST_MS + 10) })
+    expect(reads).toBe(0)                                  // known futile: no step down, no read at the rest
+    expect(result.current).toBe(3)
+  })
+})
+
+// (review of #3350) levels <= 2 are not monotone (the full label vs the ticker): a switch whose remembered start is <= 2
+// climbs from the full row and settles at the LOWEST level that fits, never a descent that stops at the first clip
+describe('startOnKeyChange at the non-monotone levels', () => {
+  it('fits at 0 and 2, clips at 1: a remembered 2 still settles at 0', () => {
+    const fitsAt = { 0: true, 1: false, 2: true }
+    function useOdd(props) {
+      const [level, setLevel] = useState(3)
+      useRowLadder({ on: true, max: 9, level, setLevel, isClipped: () => !(fitsAt[level] ?? true), ...props })
+      return level
+    }
+    let key = 'A'
+    const { result, rerender } = renderHook((p) => useOdd({ ...p, startOnKeyChange: true, deferKey: key, startLevelFor: () => (key === 'B' ? 2 : 0) }), { initialProps: { width: 800, content: 'A' } })
+    key = 'B'
+    rerender({ width: 800, content: 'B' })
+    expect(result.current).toBe(0)
+  })
+})
+
+describe('startOnKeyChange re-checks a low remembered level', () => {
+  it('already at a remembered 2 that could be 1: the switch tightens to 1', () => {
+    let key = 'A'
+    // A needs the ticker (2); B's row fits at 1, but at 2 it fits too: only a re-check finds the 1
+    const fits = { A: { 0: false, 1: false, 2: true }, B: { 0: false, 1: true, 2: true } }
+    function useLow(props) {
+      const [level, setLevel] = useState(2)
+      useRowLadder({ on: true, max: 9, level, setLevel, isClipped: () => !(fits[key][level] ?? true), ...props })
+      return level
+    }
+    const { result, rerender } = renderHook((p) => useLow({ ...p, startOnKeyChange: true, deferKey: key, startLevelFor: () => 2 }), { initialProps: { width: 800, content: 'A' } })
+    key = 'B'
+    rerender({ width: 800, content: 'B' })
+    expect(result.current).toBe(1)
+  })
+})
+
+// (review of #3350, M1) the re-check costs 2-3 reads from the full row; a level PROVED for that key at this width (its climb
+// read the level below clipped) is checked once instead
+describe('startOnKeyChange: a proved low level is checked once', () => {
+  function useKeyed(fits, keyOf, props) {
+    const [level, setLevel] = useState(3)
+    useRowLadder({ on: true, max: 9, level, setLevel, isClipped: () => { reads++; return !(fits[keyOf()][level] ?? true) }, ...props })
+    return level
+  }
+  for (const l of [1, 2]) {
+    it(`a proved ${l}: one read on the switch, and the row stays at ${l}`, () => {
+      let key = 'A'
+      const fits = { A: { 0: false, 1: false, 2: false }, B: { 0: false, 1: l <= 1, 2: true } }
+      const { result, rerender } = renderHook((p) => useKeyed(fits, () => key, { ...p, startOnKeyChange: true, deferKey: key,
+        startLevelFor: () => (key === 'B' ? l : 0), startProvedFor: () => key === 'B' }), { initialProps: { width: 800, content: 'A' } })
+      expect(result.current).toBe(3)
+      key = 'B'
+      reads = 0
+      rerender({ width: 800, content: 'B' })
+      expect(result.current).toBe(l)
+      expect(reads, 'reads on the switch to a proved level').toBe(1)
+    })
+  }
+  it('an UNPROVED remembered 2 still re-checks from the full row (and finds the 1)', () => {
+    let key = 'A'
+    const fits = { A: { 0: false, 1: false, 2: false }, B: { 0: false, 1: true, 2: true } }
+    const { result, rerender } = renderHook((p) => useKeyed(fits, () => key, { ...p, startOnKeyChange: true, deferKey: key,
+      startLevelFor: () => (key === 'B' ? 2 : 0), startProvedFor: () => false }), { initialProps: { width: 800, content: 'A' } })
+    key = 'B'
+    rerender({ width: 800, content: 'B' })
+    expect(result.current).toBe(1)
+  })
+  it('a proved level that now clips climbs on from it', () => {
+    let key = 'A'
+    const fits = { A: { 0: false, 1: false, 2: false }, B: { 0: false, 1: false, 2: false, 3: true } }
+    const { result, rerender } = renderHook((p) => useKeyed(fits, () => key, { ...p, startOnKeyChange: true, deferKey: key,
+      startLevelFor: () => (key === 'B' ? 2 : 0), startProvedFor: () => true }), { initialProps: { width: 800, content: 'A' } })
+    key = 'B'
+    rerender({ width: 800, content: 'B' })
+    expect(result.current).toBe(3)
+  })
+  it('onSettled says proved for a climb from the full row, not for a level kept from other content', () => {
+    need = 2
+    const out = []
+    const { rerender } = renderHook((p) => useHarness(p), { initialProps: { width: 800, content: 'A', onSettled: (lv, pr) => out.push([lv, pr]) } })
+    expect(out.at(-1)).toEqual([2, true])
+    out.length = 0
+    rerender({ width: 800, content: 'B', onSettled: (lv, pr) => out.push([lv, pr]) })
+    expect(out.at(-1)).toEqual([2, false])
+  })
+})
+
+// (review of #3350) the proof is for the content it was read on: proved at 2 with content A, the switch back with content B
+// (a shorter info row) where 1 fits re-checks from the full row and lands at 1 in the switch's own commit (before paint)
+describe('a proof is per content', () => {
+  it('proved at 2 on A; back with B where 1 fits: 1, with no timer run', () => {
+    let key = 'X'
+    let content = 'X'
+    const proofs = { 'B|A': 2 }   // `${key}|${content}` -> the proved level
+    const fits = { X: { 0: false, 1: false, 2: false }, B: { 0: false, 1: true, 2: true } }
+    function useP(props) {
+      const [level, setLevel] = useState(3)
+      useRowLadder({ on: true, max: 9, level, setLevel, isClipped: () => !(fits[key][level] ?? true), ...props })
+      return level
+    }
+    const { result, rerender } = renderHook((p) => useP({ ...p, startOnKeyChange: true, deferKey: key,
+      startLevelFor: () => (key === 'B' ? 2 : 0), startProvedFor: () => proofs[`${key}|${content}`] === 2 }), { initialProps: { width: 800, content } })
+    expect(result.current).toBe(3)
+    key = 'B'; content = 'B-short'
+    rerender({ width: 800, content })
+    expect(result.current).toBe(1)
+  })
+  it('a step taken because the row read clipped is proved', () => {
+    need = 3
+    const out = []
+    const { rerender } = renderHook((p) => useHarness(p), { initialProps: { width: 800, content: 'A', onSettled: (lv, pr) => out.push([lv, pr]) } })
+    need = 4
+    out.length = 0
+    rerender({ width: 800, content: 'B', onSettled: (lv, pr) => out.push([lv, pr]) })   // kept 3 clips: one step to 4
+    expect(out.at(-1)).toEqual([4, true])
+  })
+})
