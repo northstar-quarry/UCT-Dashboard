@@ -92,7 +92,7 @@ import VersionHistoryPanel, { VersionHistoryMenuItem, useVersionHistoryAvailable
 import vhStyles from './VersionHistory.module.css'
 import { recordBoardWrites, replayBoardWrites, applyColumnsSteps, boardDocumentPatch, commitBoardDocument, planColumnsFold } from './boardDocument'
 import { isWorkspaceDocArmed, workspaceDocVersion } from '../../lib/workspaceDoc'
-import { armBoardSnapshot, boardSnapshotEnabled, boardSnapshotRev, disarmBoardSnapshot, writeBoardSnapshot, BOARD_SNAPSHOT_PREF_KEYS } from '../../lib/boardSnapshot'
+import { armBoardSnapshot, boardSnapshotEnabled, boardSnapshotHoldsKey, boardSnapshotRev, disarmBoardSnapshot, writeBoardSnapshot, BOARD_SNAPSHOT_PREF_KEYS } from '../../lib/boardSnapshot'
 import { jsonEqual } from '../../lib/jsonMerge3'
 import { addWidgetTab, resolveActiveTab } from './widgetTabs'
 import { createEmptyNamedLayout } from './dockCreate'
@@ -1038,7 +1038,12 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   // serves it (`provisional`), so this board's first frame (its layout and groups seeds below) and its charts are the
   // member's own board, not an empty grid. Read once per board (the board is keyed by the member's generation).
   const [bootSnapshot] = useState(() => { try { return armBoardSnapshot() } catch { return null } })
-  const { prefs, setPref: setPrefWrite, setPrefMerged: setPrefMergedWrite, loading: prefsLoadingRaw, readFailed: prefsReadFailed, provisional: prefsProvisional = false } = usePreferences()
+  const prefsApi = usePreferences()
+  const { prefs, loading: prefsLoadingRaw, readFailed: prefsReadFailed, provisional: prefsProvisional = false } = prefsApi
+  // (the hook's own writers, under names that are not a writer's: every write is still made, and counted by the
+  // persistence census, at a `setPref(...)` / `setPrefMerged(...)` call below, through the provisional refusal)
+  const hookPrefWriter = prefsApi.setPref
+  const hookMergeWriter = prefsApi.setPrefMerged
   // ⛔ A BOARD SEEDED FROM THE DEVICE'S COPY IS PROVISIONAL UNTIL THE SERVER'S ANSWER IS ADOPTED (the layout effect
   // below): every gate that waits for the preferences (`prefsLoading`: the auto-save, the deep link, ?ensure=, the
   // default resolve, the look fold) keeps waiting, and the writers refuse (`setPref` below). Nothing is ever written
@@ -1052,10 +1057,12 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   const prefsLoading = prefsLoadingRaw || boardProvisional
   // the record has done its job once the board is the server's (or was never seeded from it)
   useEffect(() => { if (!boardProvisional) disarmBoardSnapshot() }, [boardProvisional])
-  const setPrefRaw = useCallback((...args) => (boardProvisionalRef.current ? Promise.resolve(false) : setPrefWrite(...args)), [setPrefWrite])
-  const setPrefMerged = useMemo(() => (typeof setPrefMergedWrite === 'function'
-    ? (...args) => (boardProvisionalRef.current ? Promise.resolve(false) : setPrefMergedWrite(...args))
-    : setPrefMergedWrite), [setPrefMergedWrite])
+  const setPrefRaw = useCallback((key, value, ...rest) => (boardProvisionalRef.current && boardSnapshotHoldsKey(key)
+    ? Promise.resolve(false) : hookPrefWriter(key, value, ...rest)), [hookPrefWriter])
+  const setPrefMerged = useMemo(() => (typeof hookMergeWriter === 'function'
+    ? (key, updater, ...rest) => (boardProvisionalRef.current && boardSnapshotHoldsKey(key)
+      ? Promise.resolve(false) : hookMergeWriter(key, updater, ...rest))
+    : hookMergeWriter), [hookMergeWriter])
   // ⛔ (2026-11-29, NO7 on #3309) THE BOARDS THIS PAGE WROTE ITSELF (the stored strings, the last few): the "preferences
   // arrived after the first render" adoption below must never take one of them for a load. It did: a first visit's
   // default board was auto-saved, the adoption read that OWN write as a late stored board and re-read the origin from

@@ -8,7 +8,7 @@ import { emitWorkspaceConflict } from '../lib/workspaceConflict'
 import { onPrefsUserChange, prefsUser, beginPrefsOp } from '../lib/prefsSession'
 import { takeBootPreferences } from '../lib/bootFetch'
 import { startBootChartBars } from '../lib/bootChartBars'
-import { provisionalBoardPrefs } from '../lib/boardSnapshot'
+import { provisionalBoardPrefs, boardSnapshotHoldsKey } from '../lib/boardSnapshot'
 
 export { onWorkspaceConflict } from '../lib/workspaceConflict'
 
@@ -816,9 +816,19 @@ export default function usePreferences(enabled = true, { keys = null } = {}) {
   // effect at all: no cache change, no request.
   const setPref = useCallback(async (key, value, givenOp = null) => {
     if (givenOp && givenOp.stale()) return false
-    // ⛔ (2026-11-29) NOTHING IS WRITTEN WHILE A PROVISIONAL BOARD STANDS IN FOR THE PREFERENCES (above): a value computed
-    // in that window may be built on the device's copy, not the server's. Refused with no side effect, as a stale op is.
-    if (cacheNowRef.current() === undefined && provisionalBoardPrefs()) return false
+    // ⛔ (2026-11-29) NOTHING IS WRITTEN FROM A PROVISIONAL BOARD (above): while the device's copy stands in for the
+    // preferences, a write of a key it holds may be built on that copy, not the server's: refused with no side effect,
+    // as a stale op is. ⭐ (review of #3357, a) ANY OTHER KEY (a widget's one-shot migration or heal) is not dropped: it is
+    // HELD until the read in flight lands, then written onto the server's preferences as always.
+    if (cacheNowRef.current() === undefined && provisionalBoardPrefs()) {
+      if (boardSnapshotHoldsKey(key)) return false
+      if (_inflightRead) {
+        const held = givenOp || beginPrefsOp()
+        try { await _inflightRead } catch { /* a failed read is judged as any write onto an empty cache is */ }
+        if (held.stale()) return false
+        givenOp = held
+      }
+    }
     // The backend's SetPreferenceRequest types `value` as a str, so an
     // object/array would be rejected with a 422. Coerce non-strings to JSON
     // here so callers can pass structured values transparently (read them

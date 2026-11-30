@@ -8,7 +8,7 @@ import { describe, test, expect, beforeEach } from 'vitest'
 import {
   BOARD_SNAPSHOT_KEY, BOARD_SNAPSHOT_FLAG_KEY, BOARD_SNAPSHOT_MAX_AGE_MS,
   armBoardSnapshot, provisionalBoardPrefs, readBoardSnapshot, writeBoardSnapshot, reconcileBoardSnapshot,
-  boardSnapshotRev, __resetBoardSnapshotForTests,
+  boardSnapshotRev, SESSION_COOKIE_MAX_AGE_MS, __resetBoardSnapshotForTests,
 } from './boardSnapshot'
 import { publishPrefsUser, __resetPrefsSessionForTests } from './prefsSession'
 import { setSignedInHint, SIGNED_IN_HINT } from './bootFetch'
@@ -137,6 +137,26 @@ describe('S4 the /me answer and sign-out', () => {
     seed('A')
     setSignedInHint(true)
     expect(localStorage.getItem(BOARD_SNAPSHOT_KEY)).not.toBeNull()
+  })
+})
+
+describe('S6 review of #3357', () => {
+  test('(b) never older than the session cookie: the cap is min(7 days, the cookie lifetime)', () => {
+    expect(BOARD_SNAPSHOT_MAX_AGE_MS).toBe(Math.min(7 * 86400000, SESSION_COOKIE_MAX_AGE_MS))
+  })
+  test('(b) never written without the signed-in mark, and an old record goes', () => {
+    seed('A')
+    publishPrefsUser('A')
+    localStorage.removeItem(SIGNED_IN_HINT)
+    expect(writeBoardSnapshot({ user: 'A', prefs: PREFS, docVersion: 5 })).toBe(false)
+    expect(localStorage.getItem(BOARD_SNAPSHOT_KEY)).toBeNull()
+  })
+  test('(b) another tab clearing the mark (a storage event) deletes it', () => {
+    seed('A')
+    publishPrefsUser('A')
+    armBoardSnapshot()
+    window.dispatchEvent(new StorageEvent('storage', { key: SIGNED_IN_HINT, newValue: null }))
+    expect(localStorage.getItem(BOARD_SNAPSHOT_KEY)).toBeNull()
   })
 })
 
