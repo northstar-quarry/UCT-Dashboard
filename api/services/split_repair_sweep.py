@@ -45,6 +45,8 @@ MAX_PROOF_PAGES = 5
 #: (review C1) rewritten rows inside [vendor_first, vendor_last] the vendor may leave unanswered (a holiday row); more
 #: refuses the symbol. Rows before vendor_first are never rewritten (`pre_vendor_kept`).
 MAX_UNCOVERED = 5
+#: (review of #3424) the kept pre-vendor close and the first rewritten close may differ by ordinary daily movement only
+JUNCTION_TOL = 0.25
 _FEED_CHUNK_DAYS = 90
 
 _state: dict = {"plan": None, "run": None, "running": False, "started_at": None, "finished_at": None}
@@ -129,10 +131,23 @@ def _period_proof(tf: str, stored: list, rows: list, vendor: dict) -> tuple:
 
 def _factors(splits) -> list:
     out, f = {1.0}, 1.0
-    for _d, r in sorted(splits, reverse=True):
+    for _d, r in sorted(_valid(splits), reverse=True):
         f *= float(r)
         out.update({round(f, 8), round(float(r), 8)})
     return sorted(out)
+
+
+def _valid(splits) -> list:
+    """A listed split with a ratio that is not a positive finite number (a vendor row of 0) moves no basis: skipped."""
+    out = []
+    for d, r in splits or ():
+        try:
+            r = float(r)
+        except (TypeError, ValueError):
+            continue
+        if r > 0 and r != float("inf"):
+            out.append((str(d), r))
+    return out
 
 
 def plan_symbol(sym: str, *, splits=None, vendor=None, series=None, vendor_agg=None) -> dict:
@@ -147,6 +162,7 @@ def plan_symbol(sym: str, *, splits=None, vendor=None, series=None, vendor_agg=N
         except Exception as e:  # noqa: BLE001
             out.update(status="meta-failed", error=type(e).__name__)
             return out
+    splits = _valid(splits)
     out["splits"] = splits
     if not splits:
         return out
@@ -176,7 +192,25 @@ def plan_symbol(sym: str, *, splits=None, vendor=None, series=None, vendor_agg=N
     if vendor_first is not None:
         pre = [b for b in d["rows"] if int(b["t"]) < vendor_first]
         if pre:
+            # (review of #3424) keeping raw pre-vendor rows while rewriting from vendor_first would put a split-factor
+            # JUMP at vendor_first: refuse the symbol unless the JUNCTION is continuous (the last kept close and the
+            # first rewritten close within ordinary daily movement and not near any listed factor).
+            planned = {int(b["t"]): float(b["c"]) for b in d["rows"]}
+            before = [b for b in stored if int(b["t"]) < vendor_first and b.get("c")]
+            after = [b for b in stored if int(b["t"]) >= vendor_first and b.get("c")]
+            q = None
+            if before and after:
+                q = planned.get(int(after[0]["t"]), float(after[0]["c"])) / float(before[-1]["c"])
+            facs_j = [f for f in _factors(splits) if abs(f - 1.0) > 1e-9]
+            if q is None or abs(q - 1.0) > JUNCTION_TOL or any(abs(q / f - 1.0) <= PROOF_TOL for f in facs_j):
+                out.update(status="unproven-pre-vendor", pre_vendor_rows=len(pre),
+                           pre_vendor_junction=None if q is None else round(q, 4))
+                plans.update({tf: {**plans[tf], "rows": []} for tf in plans})
+                for tf in plans:
+                    out["tfs"][tf]["rows"] = 0
+                return out
             out["pre_vendor_kept"] = len(pre)
+            out["pre_vendor_junction"] = round(q, 4)
             d = plans["D"] = {**d, "rows": [b for b in d["rows"] if int(b["t"]) >= vendor_first]}
             for tf in ("W", "M"):
                 plans[tf] = {**plans[tf], "rows": [b for b in plans[tf]["rows"] if int(b["t"]) >= vendor_first]}
