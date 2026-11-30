@@ -29,6 +29,7 @@ def rbenv(env, monkeypatch):
     monkeypatch.setattr(rb, "PAUSE_S", 0.0)
     monkeypatch.setattr(rb, "_take", lambda: None)
     monkeypatch.setattr(bls, "_settle_take", lambda: None)
+    monkeypatch.setattr(rb, "_ticker_splits", lambda *a: [])         # the vendor's split list: no split, by default
     yield sq, vendor
     rb._reset_for_tests()
 
@@ -853,13 +854,69 @@ def test_holes_and_genuine_diffs_are_not_a_split(recon):
     assert not a["split"] and not a["refuse"]
 
 
-def test_the_split_helper_needs_a_dominant_constant_factor():
-    rows = [((t, 10.0, 10.0, 10.0, 10.0, 100), {"c": 10.0 / 8, "v": 800}) for t in range(30)]
-    assert rb.split_basis(rows) == pytest.approx(8.0)
-    mixed = rows[:15] + [((t, 10.0, 10.0, 10.0, 10.0, 100), {"c": 10.01, "v": 100}) for t in range(15)]
-    assert rb.split_basis(mixed) == 0.0                            # not dominant
-    novol = [((t, 10.0, 10.0, 10.0, 10.0, 100), {"c": 10.0 / 8, "v": 100}) for t in range(30)]
-    assert rb.split_basis(novol) == 0.0                            # the price moved, the volume did not: not a split
-    assert rb.split_basis(rows[:5]) == 0.0                         # too few rows to call it
+def test_the_split_backstop_is_a_cluster():
+    split8 = [((t, 10.0, 10.0, 10.0, 10.0, 100), {"c": 10.0 / 8, "v": 800}) for t in range(30)]
+    assert rb.split_basis(split8) == pytest.approx(8.0)
+    assert rb.split_basis(split8[:2]) == 0.0                           # under SPLIT_CLUSTER rows: no call
     close_only = [((t, 10.0, 10.0, 10.0, 10.0, 100), {"c": 10.01, "v": 100}) for t in range(30)]
-    assert rb.split_basis(close_only) == 0.0                       # many genuine small diffs (k ~ 1) are no split
+    assert rb.split_basis(close_only) == 0.0                           # genuine small diffs (k ~ 1) are no split
+    odd = [((t, 10.0, 10.0, 10.0, 10.0, 100), {"c": 10.0 / 1.16, "v": 100}) for t in range(30)]   # 1.16: no p/q
+    assert rb.split_basis(odd) == 0.0                                  # not rational, no volume move: no split
+
+
+def _pairs(n, k, vk=None, price=10.0, start=0):
+    vk = k if vk is None else vk
+    return [((t, price, price, price, price, 100), {"c": price / k, "v": int(round(100 * vk))})
+            for t in range(start, start + n)]
+
+
+def test_review3386_five_pre_split_60m_rows_at_k8_are_caught():
+    assert rb.split_basis(_pairs(5, 8.0)) == pytest.approx(8.0)
+
+
+def test_review3386_genuine_diffs_never_dilute_a_real_split():
+    genuine = [((t, 10.0, 10.0, 10.0, 10.0, 100), {"c": 10.02, "v": 100}) for t in range(10 ** 4, 10 ** 4 + 300)]
+    assert rb.split_basis(_pairs(1990, 8.0) + genuine) == pytest.approx(8.0)
+    assert rb.split_basis(genuine + _pairs(5, 8.0)) == pytest.approx(8.0)   # a minority of split rows still counts
+
+
+def test_review3386_a_3_for_2_split_and_a_sub_dime_1_for_10():
+    assert rb.split_basis(_pairs(10, 1.5)) == pytest.approx(1.5)
+    assert rb.split_basis(_pairs(10, 0.1, price=0.005)) == pytest.approx(0.1)    # $0.05 -> $0.005 after a 1:10
+
+
+def test_review3386_a_stock_dividend_105_100_is_caught_by_the_split_list(rbenv, monkeypatch):
+    """1.05 is no small rational and the volume does not move: only the vendor's split list can say it, and does."""
+    sq, vendor = rbenv
+    rows = _two_days(sq, vendor)
+    ex = datetime(*D2).date().isoformat()
+    monkeypatch.setattr(rb, "_ticker_splits", lambda *a: [(ex, 1.05)])
+    d1 = [b for b in rows if b["t"] < _ts(4, 0, day=D2)]
+    sq.put_bars("SPY", "5", [dict(b, o=b["o"] * 1.05, h=b["h"] * 1.05, l=b["l"] * 1.05, c=b["c"] * 1.05) for b in d1])
+    _seal(sq, "SPY", "5", STALE)
+    before = _tier(sq, "SPY", "5")
+    out = rb.run(NOW)
+    assert out["split_basis"] == 1 and _tier(sq, "SPY", "5") == before
+
+
+def test_review3386_post_ex_date_genuine_diffs_still_reconcile(rbenv, monkeypatch):
+    """The list names a split on D2, the D1 rows already sit on the vendor's basis: D2's genuine diff is replaced."""
+    sq, vendor = rbenv
+    rows = _two_days(sq, vendor)
+    monkeypatch.setattr(rb, "_ticker_splits", lambda *a: [(datetime(*D2).date().isoformat(), 8.0)])
+    k = _ts(12, 0, day=D2)
+    b = next(x for x in rows if x["t"] == k)
+    sq.put_bars("SPY", "5", [dict(b, h=b["h"] + 3.0)])
+    _seal(sq, "SPY", "5", STALE)
+    out = rb.run(NOW)
+    assert out.get("split_basis", 0) == 0 and out["rows_replaced"] == 1 and _tier(sq, "SPY", "5")[k] == _key(b)
+
+
+def test_review3386_an_unreadable_split_list_fails_closed_on_a_cluster(rbenv, monkeypatch):
+    sq, vendor = rbenv
+    _two_days(sq, vendor)
+    monkeypatch.setattr(rb, "_ticker_splits", lambda *a: None)
+    _on_basis(sq, "SPY", "5", 8.0, _ts(11, 0, day=D1), _ts(11, 30, day=D1))  # a few rows only, inside the window
+    _seal(sq, "SPY", "5", STALE)
+    out = rb.run(NOW)
+    assert out["split_basis"] == 1

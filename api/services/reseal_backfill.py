@@ -251,35 +251,107 @@ GAP_VOL_SHARE = float(os.environ.get("RESEAL_GAP_VOL_SHARE", "0.02"))
 #: set of differences dominated by ONE constant price factor k (k != 1) with the volume moved by ~1/k is not stream
 #: error: the generic reconcile and the settle refuse it (`split-basis`) and leave it to the split repair, which moves
 #: every held tier together.
-SPLIT_MIN_ROWS = 20
-SPLIT_SHARE = 0.9
+SPLIT_CLUSTER = 3
+SPLIT_REL_TOL = 0.005
+SPLIT_ABS_TOL = 0.0001
+
+
+def _near(a: float, b: float) -> bool:
+    """Two prices agree within max(0.5% relative, 0.0001 absolute): the absolute floor keeps a sub-$0.10 name fair."""
+    return abs(a - b) <= max(SPLIT_REL_TOL * max(abs(a), abs(b)), SPLIT_ABS_TOL)
+
+
+def _small_rational(k: float) -> bool:
+    """k sits near p/q with p, q <= 20 (a split's ratio: 8, 1/2, 3/2, 1/10, 105/100 is caught by the split LIST)."""
+    for q in range(1, 21):
+        for p in range(1, 21):
+            if abs(k - p / q) <= max(SPLIT_REL_TOL * (p / q), 1e-9):
+                return True
+    return False
 
 
 def split_basis(pairs) -> float:
-    """`pairs` = [(stored_row (ts, o, h, l, c, v), vendor_bar)] that DIFFER. The constant price factor k = stored /
-    vendor when at least SPLIT_SHARE of them (and SPLIT_MIN_ROWS) sit within 0.5% of one k, |k - 1| > 1%, and their
-    volume moves by ~1/k (vendor / stored within 5% of k); else 0.0."""
+    """The BACKSTOP (review of #3386, b): `pairs` = [(stored_row (ts, o, h, l, c, v), vendor_bar)] that DIFFER. A
+    factor k (|k - 1| > 1%) shared by a CLUSTER of >= SPLIT_CLUSTER rows (each stored close within max(0.5%, 0.0001)
+    of k x the vendor's), whose volume moves by ~1/k (half of them or more) or whose k is a small rational p/q
+    (p, q <= 20): returns k; else 0.0. A cluster, never a median or a share, so genuine diffs at k ~ 1 cannot dilute a
+    real split under any threshold."""
     rs = []
     for r, b in pairs:
         try:
             if r is None or not float(b["c"]) or not float(r[4]):
                 continue
-            rs.append((float(r[4]) / float(b["c"]), (int(b["v"] or 0) / int(r[5])) if r[5] else None))
+            rs.append((float(r[4]), float(b["c"]), int(r[5] or 0), int(b["v"] or 0)))
         except Exception:  # noqa: BLE001
             continue
-    if len(rs) < SPLIT_MIN_ROWS:
-        return 0.0
-    ks = sorted(x for x, _v in rs)
-    k = ks[len(ks) // 2]
-    if abs(k - 1.0) <= 0.01:
-        return 0.0
-    near = [(x, v) for x, v in rs if abs(x / k - 1.0) <= 0.005]
-    if len(near) < SPLIT_SHARE * len(rs):
-        return 0.0
-    vols = [v for _x, v in near if v]
-    if vols and sum(1 for v in vols if abs(v / k - 1.0) <= 0.05) < SPLIT_SHARE * len(vols):
-        return 0.0
-    return k
+    seen = []
+    for sc, vc, _sv, _vv in rs:
+        k = sc / vc
+        if abs(k - 1.0) <= 0.01 or any(abs(k / x - 1.0) <= SPLIT_REL_TOL for x in seen):
+            continue
+        seen.append(k)
+        members = [(s_, v_, sv, vv) for s_, v_, sv, vv in rs if _near(s_, k * v_)]
+        if len(members) < SPLIT_CLUSTER:
+            continue
+        vols = [(sv, vv) for _s, _v, sv, vv in members if sv and vv]
+        vol_ok = bool(vols) and sum(1 for sv, vv in vols if abs((vv / sv) / k - 1.0) <= 0.05) * 2 >= len(vols)
+        if vol_ok or _small_rational(k):
+            return k
+    return 0.0
+
+
+#: the vendor's split list per (ticker, ET day): read once a day per ticker (review of #3386, a)
+_SPLITS_CACHE: dict = {}
+
+
+def _ticker_splits(sym: str, from_iso: str, to_iso: str):
+    """[(execution date, factor raw / adjusted)] of `sym`'s splits (stock dividends included) with an execution date in
+    [from_iso, to_iso], or None when the vendor's list could not be read (the caller fails closed)."""
+    key = (sym.upper(), datetime.now(_ET).date().isoformat(), from_iso, to_iso)
+    if key in _SPLITS_CACHE:
+        return _SPLITS_CACHE[key]
+    try:
+        from api.services import massive_adapter
+        res = massive_adapter.get_pages(
+            "/v3/reference/splits",
+            params={"ticker": sym.upper(), "execution_date.gte": from_iso, "execution_date.lte": to_iso, "limit": 1000},
+            data_class="reference", activity="reseal_backfill.split_list", max_pages=5)
+        rows = res.value if hasattr(res, "value") else res
+        out = []
+        for r in rows or []:
+            try:
+                f = float(r["split_to"]) / float(r["split_from"])
+                out.append((str(r["execution_date"])[:10], f))
+            except Exception:  # noqa: BLE001
+                continue
+    except Exception:  # noqa: BLE001 - unreadable: None, never "no split"
+        out = None
+    if len(_SPLITS_CACHE) > 20000:
+        _SPLITS_CACHE.clear()
+    _SPLITS_CACHE[key] = out
+    return out
+
+
+def _split_refusal(sym: str, stored: dict, vend: dict, diff: list) -> tuple:
+    """(k, reason) when the window is on a split's basis, else (0.0, None). PRIMARY (a): the vendor's split list for
+    the ticker, execution date after the window's oldest stored row: the rows BEFORE that date must already sit at
+    k ~ 1 to the vendor's (any of them at the split's factor refuses the series). If the list cannot be read, the
+    BACKSTOP alone decides (fail closed on a constant-k cluster). BACKSTOP (b): a constant-k cluster among the diffs."""
+    if stored:
+        oldest = datetime.fromtimestamp(min(stored), _ET).date().isoformat()
+        newest = datetime.fromtimestamp(max(stored), _ET).date().isoformat()
+        listed = _ticker_splits(sym, oldest, newest)
+        if listed:
+            for ex_iso, f in sorted(listed):
+                ex = datetime.fromisoformat(ex_iso).replace(tzinfo=_ET).timestamp()
+                pre = [(stored[t], vend[t]) for t in stored if t < ex and t in vend]
+                if any(_near(float(r[4]), f * float(b["c"])) for r, b in pre if r[4] and b["c"]):
+                    return f, (f"split-basis: the vendor lists a split on {ex_iso} (x{f:.4g}) and rows before it are "
+                               f"stored on the raw basis")
+    k = split_basis([(stored.get(int(b["t"])), b) for b in diff if stored.get(int(b["t"])) is not None])
+    if k:
+        return k, f"split-basis: a cluster of the stored rows sits at {k:.4g}x the vendor's (a split's basis)"
+    return 0.0, None
 
 
 def _assess(sym: str, tf: str, lo: int, hi: int, got: list, defer_last: bool = True) -> dict:
@@ -299,7 +371,7 @@ def _assess(sym: str, tf: str, lo: int, hi: int, got: list, defer_last: bool = T
         t = int(b["t"])
         return t in spiked or (_ymd(t) in legacy and _repaired(b, stored.get(t)))
     diff = [b for b in got if bls._material(b, stored.get(int(b["t"]))) and not _keep(b)]
-    k_split = split_basis([(stored.get(int(b["t"])), b) for b in diff if stored.get(int(b["t"])) is not None])
+    k_split, split_why = _split_refusal(sym, stored, vend, diff)
     lacking = sorted(t for t in stored if t not in vend and _in_session(t) and not _vendor_blind(t))
     outside = sum(1 for t in stored if t not in vend and not _in_session(t))
     refuse = None
@@ -326,7 +398,7 @@ def _assess(sym: str, tf: str, lo: int, hi: int, got: list, defer_last: bool = T
                 refuse = f"lacking volume {v} is over {GAP_VOL_SHARE:.0%} of session {d_}'s {vol.get(d_, 0)}"
                 break
     if k_split:
-        refuse = f"split-basis: the stored rows sit at {k_split:.4g}x the vendor's (a split's basis, not a difference)"
+        refuse = split_why
     last = _ymd(int(hi) - 1)
     # the backfill defers the last session (the vendor may still be finalising it); the settle reconciles exactly that
     # session, AFTER its own settled clock, under its ratio guard (`bars_live_store._settle_reconcile`)
