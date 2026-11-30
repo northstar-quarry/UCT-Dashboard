@@ -1340,7 +1340,8 @@ try {
   // select the first row the way a member would (a click on the row), then arrow down
   // owner3 (2026-11-26): a board with NO watchlist (his one-chart TC2000 board) has no row to select; the typed pattern
   // focuses the chart itself, so the row click is skipped there (owner2 threw on the null row)
-  await run(`(()=>{const r=(document.querySelector('[data-board-current]')||document).querySelector('[data-watch-sym]');if(!r)return null;r.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));r.click();return r.getAttribute('data-watch-sym')})()`, true)
+  // (review of #3331, F1) a rig-driven step: stamped in the document first (the grade cuts a watched document there)
+  await run(`(()=>{const r=(document.querySelector('[data-board-current]')||document).querySelector('[data-watch-sym]');if(!r)return null;(window.__rigActs=window.__rigActs||[]).push(performance.now());r.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));r.click();return r.getAttribute('data-watch-sym')})()`, true)
   await sleep(DWELL + 1500)
   if (GO_TO_DATE) {
     const focused = await run(`(()=>{const W=document.querySelector('[data-widget-id="flip-chart"]');const el=W?[...W.querySelectorAll('[data-guide="chart.goToDate"]')].find((e)=>!__inHidden(e)):null;if(!el)return false;el.focus();return document.activeElement===el})()`)
