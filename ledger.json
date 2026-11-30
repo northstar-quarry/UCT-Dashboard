@@ -26674,6 +26674,41 @@
     "HTO",
     "BHP"
    ]
+  },
+  {
+   "id": "cloud/46516651324-1/ACT-score-m1",
+   "at": "2026-11-30T21:29:19+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MPLT",
+    "UBER",
+    "SUZ",
+    "IMXI",
+    "BCSF",
+    "QTWO",
+    "LYEL",
+    "NGEN",
+    "NATR",
+    "VMET",
+    "MUR",
+    "AMPL",
+    "RSG"
+   ],
+   "reused": [
+    "MPLT",
+    "UBER",
+    "SUZ",
+    "IMXI",
+    "BCSF",
+    "QTWO",
+    "LYEL",
+    "NGEN",
+    "NATR",
+    "VMET",
+    "MUR",
+    "AMPL",
+    "RSG"
+   ]
   }
  ]
 }
