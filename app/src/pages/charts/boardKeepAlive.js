@@ -87,3 +87,13 @@ export function sameBoard(a, b, serialize = JSON.stringify) {
   if (a === b) return true
   try { return serialize(a) === serialize(b) } catch { return false }
 }
+
+// (2026-11-30) the route keep (ChartsDeskHost): the workspace kept hidden behind another page, where the board keep-alive
+// is on; `uct.chartsRouteKeep` = '0' turns it off.
+export const CHARTS_ROUTE_KEEP_KEY = 'uct.chartsRouteKeep'
+export function chartsRouteKeepOn(nav = globalThis.navigator, matchMedia = globalThis.matchMedia) {
+  try { if (globalThis.localStorage?.getItem(CHARTS_ROUTE_KEEP_KEY) === '0') return false } catch { /* storage off */ }
+  // (2026-11-30, the 4 GB heap pass) the same device floor as a kept board: a kept workspace holds a board and its kept
+  // boards (+16-19 MB at 4 GB, +35 MB on a desktop, measured), so a device the board keep-alive refuses keeps no route
+  return boardKeepAliveMode() !== 'off' && deviceCanKeepBoard(nav, matchMedia)
+}

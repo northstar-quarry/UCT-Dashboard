@@ -74,6 +74,7 @@ export const CLONE_SITES = Object.freeze({
   'capabilities/board.js': { n: 1, about: 'board layout state' },
   'capabilities/chart.js': { n: 1, about: 'CHART_DEFAULTS settings' },
   'capabilities/chartSetup.js': { n: 1, about: 'chart settings values' },
+  'capabilities/drawingOps.js': { n: 1, about: 'a drawing body copied for drawing.duplicateTo (copyBody: the source drawing without its id; the copy gets a new id and locked: false): board drawing state, never an op' },
   'capabilities/newsLibrary.js': { n: 1, about: 'library entries' },
 })
 function sources(dir, out = []) {
