@@ -220,7 +220,8 @@ def _scope_defs() -> Dict[str, Any]:
         "sym": wrapper("sym", {"anyOf": [{"type": "string", "pattern": cc["tickerPattern"]},
                                          {"type": "string", "enum": sorted(formula_data_reads())},
                                          {"type": "string", "enum": member_own_data.door_tickers()},
-                                         {"type": "string", "pattern": member_own_data.AVG_R_SETUP_TICKER_RE.pattern}]}),
+                                         {"type": "string", "pattern": member_own_data.AVG_R_SETUP_TICKER_RE.pattern},
+                                         {"type": "string", "pattern": member_own_data.WL_LIST_TICKER_RE.pattern}]}),
         # ⭐⭐ U-DAILY (e96) -- and D, the last finished day, on a chart below a day only (``check_daily_reads``)
         # ⭐⭐ E101 INTRADAY-HTF (2026-11-28) -- and 30 / 60 / 120 / 240 minutes, the last closed bucket, on a chart below a
         # day whose minutes divide the code (``check_intraday_reads``)
@@ -969,9 +970,9 @@ DAY_LENGTH_CHOICE_RULE = (
     "listed there is not a formula read yet: build nothing in its place and say in the reply that UCT's FRED list "
     "does not include it. "
     "`uct_language_notes.own_data_reads` lists the member's OWN journal series (their entries, exits, shares held, "
-    "alerts and average R), read as `sym(<ticker>, close)`; a ticker with `<SETUP>` is written with the setup's name "
-    "in capitals, other characters `_` (MY:OWN_AVG_R_VCP). Use them only when the member asks for their own trades, "
-    "positions, alerts or R, and say their limits (`uct_language_notes.own_data_limits`) in the reply: they are "
+    "alerts and average R, and their watchlists' breadth), read as `sym(<ticker>, close)`; a ticker with `<SETUP>` or "
+    "`<LIST>` is written with the setup's or list's name in capitals, other characters `_` (MY:OWN_AVG_R_VCP). Use them "
+    "only when the member asks for their own trades, positions, alerts, R or watchlists, and say their limits (`uct_language_notes.own_data_limits`) in the reply: they are "
     "daily-chart reads only, and an indicator that reads one is private and can never be shared. ")
 
 #: ⭐ 2026-11-23 -- THE SAME FACT, WHERE THE FIRST ATTEMPT READS IT. `WHICH_BAR_EXIT` reached the assistant only in a
@@ -2063,6 +2064,17 @@ DATA_GAPS: Tuple[Dict[str, Any], ...] = (
                "analyst estimates revisions")},
     {"id": "institutional_ownership", "label": "institutional ownership (fund holdings and 13F filings)",
      "econ": False, "asked": ("institutional ownership", "institutional holdings", "13f", "fund holdings")},
+    # ⭐⭐ (2026-11-30, gaps #5 + #8) what the sector / industry / theme reads do NOT hold (`universe_pit.READS` serves
+    # a stock's own sector fund, its group's rank and its group's breadth, point in time)
+    {"id": "group_index", "label": ("an industry or theme price index, or a stock's list of peers (UCT reads a stock's "
+                                    "own sector fund, its industry group's rank and its sector's, industry's or "
+                                    "theme's breadth)"), "econ": False,
+     "asked": ("industry index", "theme index", "group index", "peer group", "peer list", "peers", "peer stocks")},
+    {"id": "exchange_volume_breadth", "label": ("an exchange's own up and down volume, TICK or TRIN (NYSE's or "
+                                                "Nasdaq's official figures; UCT reads its own over its breadth "
+                                                "universe)"), "econ": False,
+     "asked": ("nyse up volume", "nyse down volume", "nasdaq up volume", "nasdaq down volume", "nyse tick",
+               "tick index", "nyse trin", "official up volume")},
 )
 DATA_GAP_IDS = frozenset(g["id"] for g in DATA_GAPS)
 DATA_GAP_SOURCES_MAX = 3
@@ -2726,7 +2738,19 @@ _BENCHMARK_WORD = re.compile(
     r"the (?:market|index))", re.I)
 #: A comparison the choices cannot answer (a sector, an industry, its peers), and the oscillator
 #: whose name merely holds the words: neither is this question's.
-_BENCHMARK_NOT_OURS = re.compile(r"\b(?:sector|industry|group|peers?|theme|relative strength index)\b", re.I)
+_BENCHMARK_NOT_OURS = re.compile(r"\b(?:group|peers?|relative strength index)\b", re.I)
+#: ⭐⭐ (2026-11-30, gaps #5 + #8) A comparison with the stock's OWN sector, industry or theme is no longer "not ours":
+#: it is a data read UCT serves point in time (`universe_pit.READS`: `SECTOR:ETF`, `INDUSTRY:RANK`, `THEME:A50`, ...),
+#: handed to the turn by its words (`data_reads_inside`). It still settles the question (SPY / QQQ cannot answer it),
+#: now because the read exists: DERIVED from the vocabulary, so a word whose reads leave it goes back to being asked.
+_GROUP_READ_WORDS = (("sector", "SECTOR:"), ("industry", "INDUSTRY:"), ("theme", "THEME:"))
+
+
+def _group_read_named(words: str) -> bool:
+    """Do the words name the stock's own sector, industry or theme, for which the vocabulary serves a read?"""
+    reads = formula_data_reads()
+    return any(re.search(rf"\b{w}s?\b", words, re.I) and any(t.startswith(prefix) for t in reads)
+               for w, prefix in _GROUP_READ_WORDS)
 #: Words that ask for a breakout.
 _BREAKOUT_WORD = re.compile(r"\b(?:break(?:s|ing)?[ -]?outs?|broke out|new highs?|new lows?)\b", re.I)
 #: What a breakout is FROM, or the span it is over, said in words: then the level is that thing's.
@@ -2738,7 +2762,7 @@ _BREAKOUT_SETTLED = re.compile(
 
 def _benchmark_open(understood: Mapping[str, Any], words: str) -> bool:
     """Relative strength, or a comparison with the market, and no symbol to compare with."""
-    if not _BENCHMARK_WORD.search(words) or _BENCHMARK_NOT_OURS.search(words):
+    if not _BENCHMARK_WORD.search(words) or _BENCHMARK_NOT_OURS.search(words) or _group_read_named(words):
         return False
     if understood.get("named") or understood.get("withheld") or understood.get("other_sym"):
         return False
