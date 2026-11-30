@@ -1525,6 +1525,64 @@ try {
       save()
     }
   }
+  // --net-press=i,j (2026-11-30, the lead: XPO 45 -> 60 lost 26k rows ~3.2 s after the press): for those presses, every
+  // bars / hist / lake request from the click to the end of the frame window: when it was asked and answered (ms from the
+  // key, browser clock), its status and size, and for a JSON answer a SUMMARY of its body (scalar fields, each array's
+  // length and its first/last element's time): which answer arrived when, and how many rows it carried
+  const NET_PRESS = new Set(String(arg('net-press', '')).split(',').filter(Boolean).map(Number))
+  const netSink = globalThis.__rigNetSink || (globalThis.__rigNetSink = { on: false, req: new Map() })
+  if (NET_PRESS.size && !netSink.wired) {
+    netSink.wired = true
+    await c.send('Network.enable')
+    const want = (u) => /\/api\/(bars|hist|barspack|bars-today|stream\/bars)/.test(u)
+    c.on((m) => {
+      if (!netSink.on) return
+      const p = m.params || {}
+      if (m.method === 'Network.requestWillBeSent' && want((p.request || {}).url || '')) {
+        netSink.req.set(p.requestId, { url: String(p.request.url).replace(/^https?:\/\/[^/]+/, '').slice(0, 200), asked: Date.now() })
+      } else if (m.method === 'Network.responseReceived' && netSink.req.has(p.requestId)) {
+        const r = netSink.req.get(p.requestId); const h = (p.response || {}).headers || {}
+        Object.assign(r, { status: p.response.status, mime: p.response.mimeType, head: Date.now(), cache: h['cf-cache-status'] || h['x-cache'] || null, fromDisk: !!p.response.fromDiskCache })
+      } else if (m.method === 'Network.loadingFinished' && netSink.req.has(p.requestId)) {
+        Object.assign(netSink.req.get(p.requestId), { done: Date.now(), bytes: p.encodedDataLength })
+      } else if (m.method === 'Network.loadingFailed' && netSink.req.has(p.requestId)) {
+        Object.assign(netSink.req.get(p.requestId), { failed: String(p.errorText || '').slice(0, 80), done: Date.now() })
+      }
+    })
+  }
+  const summarize = (txt) => {
+    let j = null
+    try { j = JSON.parse(txt) } catch { return { notJson: true, len: txt.length } }
+    const tOf = (e) => (e && typeof e === 'object') ? (e.t ?? e.time ?? e.ts ?? e[0] ?? null) : null
+    const sum = (o, depth) => {
+      if (Array.isArray(o)) return { n: o.length, first: tOf(o[0]), last: tOf(o[o.length - 1]) }
+      if (!o || typeof o !== 'object') return typeof o === 'string' ? o.slice(0, 80) : o
+      const r = {}
+      for (const [k, v] of Object.entries(o).slice(0, 40)) {
+        if (Array.isArray(v)) r[k] = { n: v.length, first: tOf(v[0]), last: tOf(v[v.length - 1]) }
+        else if (v && typeof v === 'object') r[k] = depth < 1 ? sum(v, depth + 1) : '{...}'
+        else r[k] = typeof v === 'string' ? v.slice(0, 80) : v
+      }
+      return r
+    }
+    return sum(j, 0)
+  }
+  // (2026-11-30) the capture of a --net-press press, after its frame window (the jump capture): the key's wall clock, then
+  // each request in ms from it, with a summary of each JSON answer's body
+  const netTake = async () => {
+      netSink.on = false
+      const keyWall = await run(`(()=>{const k=window.__flip&&window.__flip.keys[0];return k?Math.round(performance.timeOrigin+k):null})()`).catch(() => null)
+      const reqs = []
+      for (const [id, r] of netSink.req) {
+        const rel = (t) => (t && keyWall) ? t - keyWall : null
+        const e = { url: r.url, status: r.status ?? null, asked: rel(r.asked), head: rel(r.head), done: rel(r.done), bytes: r.bytes ?? null, cache: r.cache ?? null, fromDisk: r.fromDisk || false, failed: r.failed || null }
+        if (r.done && !r.failed && /json/.test(r.mime || '')) {
+          try { const b = await c.send('Network.getResponseBody', { requestId: id }); e.body = summarize(b.base64Encoded ? Buffer.from(b.body, 'base64').toString('utf8') : b.body) } catch (err) { e.body = { unreadable: String(err).slice(0, 60) } }
+        }
+        reqs.push(e)
+      }
+    return { keyWall, reqs: reqs.sort((a, b) => (a.asked ?? 0) - (b.asked ?? 0)) }
+  }
   if (UPDOWN === 'typed' || UPDOWN === 'jump') {
     if (UPDOWN === 'typed' && !TYPED.length) throw new Error('--pattern=typed needs --typed=AAA,BBB,...')
     const n = UPDOWN === 'typed' ? TYPED.length : FLIPS
@@ -1658,48 +1716,6 @@ try {
       const sym = await run(`(()=>{const W=document.querySelector('[data-widget-id="flip-chart"]');const e=W?[...W.querySelectorAll('[data-testid="sym-label"]')].find((x)=>!__inHidden(x)):null;return e?e.textContent.trim().split(/\\s+/)[0]:null})()`)
       out.tfPass.syms.push(sym)
       const seq = TF_SEQ.filter((c) => c !== cur)
-      // --net-press=i,j (2026-11-30, the lead: XPO 45 -> 60 lost 26k rows ~3.2 s after the press): for those presses, every
-      // bars / hist / lake request from the click to the end of the frame window: when it was asked and answered (ms from the
-      // key, browser clock), its status and size, and for a JSON answer a SUMMARY of its body (scalar fields, each array's
-      // length and its first/last element's time): which answer arrived when, and how many rows it carried
-      const NET_PRESS = new Set(String(arg('net-press', '')).split(',').filter(Boolean).map(Number))
-      const netSink = globalThis.__rigNetSink || (globalThis.__rigNetSink = { on: false, req: new Map() })
-      if (NET_PRESS.size && !netSink.wired) {
-        netSink.wired = true
-        await c.send('Network.enable')
-        const want = (u) => /\/api\/(bars|hist|barspack|bars-today|stream\/bars)/.test(u)
-        c.on((m) => {
-          if (!netSink.on) return
-          const p = m.params || {}
-          if (m.method === 'Network.requestWillBeSent' && want((p.request || {}).url || '')) {
-            netSink.req.set(p.requestId, { url: String(p.request.url).replace(/^https?:\/\/[^/]+/, '').slice(0, 200), asked: Date.now() })
-          } else if (m.method === 'Network.responseReceived' && netSink.req.has(p.requestId)) {
-            const r = netSink.req.get(p.requestId); const h = (p.response || {}).headers || {}
-            Object.assign(r, { status: p.response.status, mime: p.response.mimeType, head: Date.now(), cache: h['cf-cache-status'] || h['x-cache'] || null, fromDisk: !!p.response.fromDiskCache })
-          } else if (m.method === 'Network.loadingFinished' && netSink.req.has(p.requestId)) {
-            Object.assign(netSink.req.get(p.requestId), { done: Date.now(), bytes: p.encodedDataLength })
-          } else if (m.method === 'Network.loadingFailed' && netSink.req.has(p.requestId)) {
-            Object.assign(netSink.req.get(p.requestId), { failed: String(p.errorText || '').slice(0, 80), done: Date.now() })
-          }
-        })
-      }
-      const summarize = (txt) => {
-        let j = null
-        try { j = JSON.parse(txt) } catch { return { notJson: true, len: txt.length } }
-        const tOf = (e) => (e && typeof e === 'object') ? (e.t ?? e.time ?? e.ts ?? e[0] ?? null) : null
-        const sum = (o, depth) => {
-          if (Array.isArray(o)) return { n: o.length, first: tOf(o[0]), last: tOf(o[o.length - 1]) }
-          if (!o || typeof o !== 'object') return typeof o === 'string' ? o.slice(0, 80) : o
-          const r = {}
-          for (const [k, v] of Object.entries(o).slice(0, 40)) {
-            if (Array.isArray(v)) r[k] = { n: v.length, first: tOf(v[0]), last: tOf(v[v.length - 1]) }
-            else if (v && typeof v === 'object') r[k] = depth < 1 ? sum(v, depth + 1) : '{...}'
-            else r[k] = typeof v === 'string' ? v.slice(0, 80) : v
-          }
-          return r
-        }
-        return sum(j, 0)
-      }
       for (const code of seq) {
         const i = fi++
         const netOn = NET_PRESS.has(i)
@@ -1739,21 +1755,7 @@ try {
         got.warm = await run(`(()=>{const s=${JSON.stringify(sym || '')};const base=${JSON.stringify(baseOf(code))};const k=window.__flip.keys[0]||0;const enc=encodeURIComponent(s);const hits=performance.getEntriesByType('resource').filter((e)=>e.name.indexOf('/api/')>=0&&e.name.indexOf('rig=deep')<0&&e.name.indexOf(enc)>=0&&(e.name.indexOf('tf='+base+'&')>=0||e.name.slice(-('tf='+base).length)==='tf='+base||e.name.indexOf('/'+base+'/')>=0));const pre=hits.filter((e)=>e.startTime<k);const done=pre.filter((e)=>e.responseEnd<=k);return {state:done.length?'warm':(pre.length?'in-flight':'cold'),before:pre.length,after:hits.length-pre.length,urls:hits.slice(-4).map((e)=>e.name.replace(location.origin,'').slice(0,90))}})()`)
         out.flips.push({ i, dir: 'tf', sym, tf: code, fromTf: cur, via: clicked.via, before: before.sig, before2: before.sig2, ...got, ...(profAlign != null ? { profAlign } : {}) })
         if (JUMP_MS > 0) { await sleep(Math.max(0, JUMP_MS + 200)); const jf = await run(`(()=>{const J=window.__jump||{frames:[]};J.on=false;const db=window.__uctDoubleBuffer;return {frames:J.frames,db:db&&Array.isArray(db.last)?db.last.slice(-4):null,dblog:db&&Array.isArray(db.log)?db.log.slice(-6):null}})()`); const fl = out.flips[out.flips.length - 1]; fl.jump = analyzeJump(jf.frames, fl.key, JUMP_MS); if (GO_TO_DATE) { try { fl.dateFrames = await run(DATE_FRAMES_TAKE_JS) } catch { /* a diagnostic */ } } fl.jump.db = jf.db; fl.jump.dblog = jf.dblog; jumpRaw.push({ i: fl.i, dir: 'tf', sym: fl.sym, tf: code, fromTf: cur, key: fl.key, frames: jf.frames }); writeFileSync(OUT.replace(/\.json$/, '') + '.jump.json', JSON.stringify(jumpRaw)) }
-        if (netOn) {
-          // after the frame window (the jump capture above): the clock of the key, then each request's summary
-          netSink.on = false
-          const keyWall = await run(`(()=>{const k=window.__flip&&window.__flip.keys[0];return k?Math.round(performance.timeOrigin+k):null})()`).catch(() => null)
-          const reqs = []
-          for (const [id, r] of netSink.req) {
-            const rel = (t) => (t && keyWall) ? t - keyWall : null
-            const e = { url: r.url, status: r.status ?? null, asked: rel(r.asked), head: rel(r.head), done: rel(r.done), bytes: r.bytes ?? null, cache: r.cache ?? null, fromDisk: r.fromDisk || false, failed: r.failed || null }
-            if (r.done && !r.failed && /json/.test(r.mime || '')) {
-              try { const b = await c.send('Network.getResponseBody', { requestId: id }); e.body = summarize(b.base64Encoded ? Buffer.from(b.body, 'base64').toString('utf8') : b.body) } catch (err) { e.body = { unreadable: String(err).slice(0, 60) } }
-            }
-            reqs.push(e)
-          }
-          out.flips[out.flips.length - 1].net = { keyWall, reqs: reqs.sort((a, b) => (a.asked ?? 0) - (b.asked ?? 0)) }
-        }
+        if (netOn) out.flips[out.flips.length - 1].net = await netTake()
         // (NO_DATA) at a date, after the frame window (the jump capture above): the deep earliest of this symbol at the pressed timeframe, the grader's independent source
         if (GO_TO_DATE) {
           try {
@@ -1783,6 +1785,8 @@ try {
     if (GO_TO_DATE) { try { await run(DATE_FRAMES_ARM_JS) } catch { /* a diagnostic */ } }
       if (JUMP_MS > 0) { await run(`(()=>{const ids=['flip-chart','flip-chart-2'];const J=window.__jump={frames:[],on:true};const hl0=(id)=>{const W=document.querySelector('[data-widget-id="'+id+'"]');const e=W?[...W.querySelectorAll('[data-testid="sym-label"]')].find((x)=>!__inHidden(x)):null;return e?e.textContent.trim():null};const rowSel=()=>(document.querySelector('[data-board-current]')||document).querySelector('[data-watch-sym][aria-selected="true"],[data-watch-sym][data-selected="true"],[data-watch-sym][class*="listRowSelected"]');const scroller=(el)=>{for(let n=el&&el.parentElement;n;n=n.parentElement){const s=getComputedStyle(n);if((s.overflowY==='auto'||s.overflowY==='scroll')&&n.scrollHeight>n.clientHeight)return n}return null};const rect=(id)=>{const W=document.querySelector('[data-widget-id="'+id+'"]');if(!W)return null;let best=null,area=0;for(const c of W.querySelectorAll('canvas')){if(__inHidden(c))continue;const r=c.getBoundingClientRect();if(r.width*r.height>area){area=r.width*r.height;best=r}}return best?[Math.round(best.x),Math.round(best.y),Math.round(best.width),Math.round(best.height)]:null};const gch=new MessageChannel();const gq=[];gch.port1.onmessage=()=>{const g=gq.shift();if(!g)return;for(const id of ids){if(g.c[id]){g.c[id].r=rect(id);try{const hh=(window.__uctChartDebug||{})[id];if(hh){g.c[id].lrRaf=g.c[id].lr;g.c[id].niRaf=g.c[id].ni;const v=hh.visibleRange();g.c[id].lr=v?[Math.round(v.from*100)/100,Math.round(v.to*100)/100]:null;g.c[id].ni=hh.newestIndex()}}catch(e){}const W=document.querySelector('[data-widget-id="'+id+'"]');const vis=(sel)=>W?[...W.querySelectorAll(sel)].find((e)=>!__inHidden(e)):null;const box=(e)=>{if(!e)return null;const q=e.getBoundingClientRect();return q.width>0&&q.height>0?[Math.round(q.x),Math.round(q.y),Math.round(q.width),Math.round(q.height)]:null};g.c[id].rb=box(vis('[data-guide="chart.range"]'));g.c[id].lg=box(vis('[class*="volLegend"]'))}}const sel=rowSel();const sc=sel?scroller(sel):null;g.wl=sel?{s:sel.getAttribute('data-watch-sym'),o:sel.offsetTop,top:Math.round(sel.getBoundingClientRect().top),st:sc?Math.round(sc.scrollTop):null}:null};J.geo=(g)=>{gq.push(g);gch.port2.postMessage(0)};const t0=performance.now();const tick=()=>{if(!J.on)return;const t=performance.now();const f={t:Math.round(t*10)/10,c:{}};for(const id of ids){const h=(window.__uctChartDebug||{})[id];if(!h)continue;let lr=null,nb=null,ni=null,y0=null,y1=null,vt=null;try{lr=h.visibleRange()}catch(e){}try{const v=h.visibleTimeRange();vt=v?v.from:null}catch(e){}try{nb=h.newestBar()}catch(e){}try{ni=h.newestIndex()}catch(e){}if(nb&&nb.close!=null){try{y0=h.priceToY(nb.close);y1=h.priceToY(nb.close*1.01)}catch(e){}}if(h.autoscaleSources){J.st=J.st||{};J.as=J.as||[];const st=J.st[id]||(J.st[id]={});const idk=(hl0(id)||'')+'|'+(nb?String(nb.time):'');if(st.idk!==idk&&nb&&nb.close!=null){st.idk=idk;st.ref=nb.close;try{st.cache=t-t0>=${JUMP_MS}+200?h.autoscaleSources():null}catch(e){st.cache=null}try{st.yr=h.priceToY(st.ref);st.yr1=h.priceToY(st.ref*1.01)}catch(e){}}else if(st.ref!=null){let yr=null,yr1=null;try{yr=h.priceToY(st.ref);yr1=h.priceToY(st.ref*1.01)}catch(e){}if(yr!=null&&st.yr!=null&&(Math.abs(yr-st.yr)>0.5||Math.abs(yr1-st.yr1)>0.5)){let now=null;if(t-t0>=${JUMP_MS}+200){try{now=h.autoscaleSources()}catch(e){}}if(J.as.length<60)J.as.push({t:Math.round(performance.now()*10)/10,id:id,prev:st.cache||null,now:now,y:[st.yr,st.yr1,yr,yr1]});st.cache=now;st.yr=yr;st.yr1=yr1}}}const HW=document.querySelector('[data-widget-id="'+id+'"]');const hl=HW?[...HW.querySelectorAll('[data-testid="sym-label"]')].find((e)=>!__inHidden(e)):null;f.c[id]={hs:hl?hl.textContent.trim().slice(0,16):null,lr:lr?[Math.round(lr.from*100)/100,Math.round(lr.to*100)/100]:null,nb:nb?[nb.time,nb.close]:null,ni:ni,hx:(()=>{try{J.hn=J.hn||{};J.ht=J.ht||{};const hk=String(ni)+'|'+(nb?String(nb.time)+'|'+String(nb.close):'')+'|'+(h.historyKey?h.historyKey():'');if(J.hn[id]===hk&&t-(J.ht[id]||0)<250)return undefined;J.hn[id]=hk;J.ht[id]=t;return h.history?h.history():undefined}catch(e){return undefined}})(),y0:y0==null?null:Math.round(y0*10)/10,y1:y1==null?null:Math.round(y1*10)/10,vt:vt,r:null}}J.frames.push(f);J.geo(f);if(t-t0<${JUMP_MS + 3500})requestAnimationFrame(tick);else J.on=false};requestAnimationFrame(tick);return true})()`) }; await castStart(i)
     await run(`(()=>{try{window.__uctDeviceDiag&&window.__uctDeviceDiag.clear()}catch(e){}if(window.__flip.rows)window.__flip.rows.length=0;return true})()`)
+    const netOn = NET_PRESS.has(i)   // (2026-11-30) --net-press on an arrow press too
+    if (netOn) { netSink.req.clear(); netSink.on = true }
     const profiling = PROFILE_FLIPS.has(i)
     const heapSampling = HEAP_FLIPS.has(i)
     if (heapSampling) { await c.send('HeapProfiler.enable'); await c.send('HeapProfiler.startSampling', { samplingInterval: 16384, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true }) }
@@ -1845,6 +1849,7 @@ try {
     got.phase = await run(PHASE_JS)
     out.flips.push({ i, dir: K.key, before: before.sig, before2: before.sig2, ...got, ...(profAlign != null ? { profAlign } : {}), ...(traceAlign != null ? { traceAlign } : {}) })
     if (JUMP_MS > 0) { await sleep(Math.max(0, JUMP_MS + 200)); const jf = await run(`(()=>{const J=window.__jump||{frames:[]};J.on=false;const db=window.__uctDoubleBuffer;return {frames:J.frames,autoscale:J.as||[],db:db&&Array.isArray(db.last)?db.last.slice(-4):null,dblog:db&&Array.isArray(db.log)?db.log.slice(-6):null}})()`); const fl = out.flips[out.flips.length - 1]; fl.jump = analyzeJump(jf.frames, fl.key, JUMP_MS); if (GO_TO_DATE) { try { fl.dateFrames = await run(DATE_FRAMES_TAKE_JS) } catch { /* a diagnostic */ } } fl.jump.db = jf.db; fl.jump.dblog = jf.dblog; if (jf.autoscale && jf.autoscale.length) fl.jump.autoscale = jf.autoscale; jumpRaw.push({ i: fl.i, dir: fl.dir, sym: fl.sym, key: fl.key, frames: jf.frames }); writeFileSync(OUT.replace(/\.json$/, '') + '.jump.json', JSON.stringify(jumpRaw)); save() }; await castStop()
+    if (netOn) out.flips[out.flips.length - 1].net = await netTake()
     if (HEAP_AT.has(i + 1)) await heapSnapshot(i + 1)
     if (HEAP_SAMPLE_N > 0 && i + 1 === HEAP_SAMPLE_N) {
       await c.send('HeapProfiler.collectGarbage')

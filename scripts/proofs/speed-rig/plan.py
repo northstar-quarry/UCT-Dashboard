@@ -113,6 +113,10 @@ def passes() -> list[dict]:
     # the double buffer's hidden layers (and E1's session pane) cost per chart as a board grows
     for n in (1, 4, 9):
         add(f"COV-MEM50-{n}", [f"--board={BOARDS_DIR}/mem{n}-board.json", "--pattern=down", "--flips=50", "--dwell=1000", "--mem-probe=1", *J], 51, 0, "mem", "m1", "mem")
+    # (2026-11-30, the lead: master lost history on plain arrow presses, ALX 1m 26,581 -> 13,326 rows ~3.1 s after press 29 of
+    # COV-MEM50-9) the same pass with EVERY press's bars / hist / lake answers captured (rig --net-press). OPT-IN ("net")
+    add("COV-MEM50-9-net", [f"--board={BOARDS_DIR}/mem9-board.json", "--pattern=down", "--flips=50", "--dwell=1000", "--mem-probe=1",
+                            "--net-press=" + ",".join(str(k) for k in range(50)), *J], 51, 0, "mem", "m1", "mem")
     # (2026-11-28, the new categories: interactions.mjs drives them, grade_acts.py grades them) every member-felt
     # interaction that is not a switch: panning into older history, wheel zoom, the crosshair legend, indicators, the
     # session toggle, the range buttons, the search list, a list switch, Multi Chart layouts, a pane resize, a return from
@@ -297,7 +301,7 @@ def build(args, led: dict) -> tuple[dict, dict]:
     # 45 switch passes it was (its tickers, its wall time), and '^ACT-' (or any regex holding "ACT") runs the new ones
     sel = [p for p in allp if re.search(args.select, p["name"]) and (not p["name"].startswith("ACT-") or "ACT" in args.select)
            and (not p["name"].startswith("COV-tf-axis") or "axis" in args.select)
-           and (not p["name"].startswith("COV-tf-net") or "net" in args.select)]
+           and (not p["name"].endswith("-net") and not p["name"].startswith("COV-tf-net") or "net" in args.select)]
     if args.limit:
         sel = sel[:args.limit]
     if not sel:
@@ -432,7 +436,8 @@ def self_check() -> None:
     assert sorted(axis) == ["COV-tf-axis-def", "COV-tf-axis-scan-def", "COV-tf-axis-scan-zo", "COV-tf-axis-zo"], axis
     assert all("--tf-syms=all" in p["args"] and "--pattern=tf" in p["args"] for p in allp if p["name"] in axis)
     assert [n for n in names if n.startswith("COV-tf-net")] == ["COV-tf-net-zo"]
-    optin = set(axis) | {"COV-tf-net-zo"}
+    assert [n for n in names if n.endswith("-net")] == ["COV-MEM50-9-net"]
+    optin = set(axis) | {"COV-tf-net-zo", "COV-MEM50-9-net"}
     allp = [p for p in allp if p["name"] not in optin]   # opt-in: the default-sweep counts below are the 49 passes' own
     names = [n for n in names if n not in optin]
     assert len(names) == 49 + len(ACT_PASSES) and len(set(names)) == len(names), len(names)
@@ -454,7 +459,7 @@ def self_check() -> None:
     class A:
         sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days = "s1", ".*", 0, "browser", 1, 8, False, None
     plan, led2 = build(A, json.loads(json.dumps(led)))
-    assert not any(n.startswith(("COV-tf-axis", "COV-tf-net")) for n in plan["passes"]), "the default sweep ran an opt-in pass"
+    assert not any(n.startswith(("COV-tf-axis", "COV-tf-net")) or n.endswith("-net") for n in plan["passes"]), "the default sweep ran an opt-in pass"
 
     class Ax:
         sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days = "ax", "^COV-tf-axis-scan-", 0, "browser", 1, 8, False, None
