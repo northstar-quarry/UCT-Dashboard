@@ -26709,6 +26709,41 @@
     "AMPL",
     "RSG"
    ]
+  },
+  {
+   "id": "cloud/46516539137-1/ACT-smooth-m1",
+   "at": "2026-11-30T21:31:13+00:00",
+   "source": "cloud",
+   "tickers": [
+    "IEAG",
+    "USB",
+    "ORA",
+    "CTBI",
+    "TK",
+    "OSCR",
+    "VMC",
+    "OFG",
+    "VBNK",
+    "NNDM",
+    "MCRI",
+    "LAUR",
+    "STT"
+   ],
+   "reused": [
+    "IEAG",
+    "USB",
+    "ORA",
+    "CTBI",
+    "TK",
+    "OSCR",
+    "VMC",
+    "OFG",
+    "VBNK",
+    "NNDM",
+    "MCRI",
+    "LAUR",
+    "STT"
+   ]
   }
  ]
 }
