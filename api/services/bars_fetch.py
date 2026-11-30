@@ -4924,6 +4924,66 @@ def _to_window_proven(marker, bars) -> bool:
                                          or int(marker.get("n") or 0) >= min(int(bars), _REPLAY_INTRADAY_COLD_BARS))
 
 
+# ⛔⛔ (2026-11-30, speed rig 46333236633: 23 x 503 on ONE route) A WINDOW THE VENDOR HAS NO INTRADAY FOR SETTLES.
+# MAGN is Glatfelter renamed (2024-11-05): its DAILY runs back to 1980 (the predecessor's graft), its intraday starts at
+# the rename. A dated read ending before that walked back to two empty rounds, the daily said the series traded, so the
+# fill ended "gap" (proves nothing), the 20 s fail key expired, the next ask fetched again: a warming 503 every ~3 s to
+# the client and a vendor refetch every ~20 s, forever. Now: two "gap" ends at least _TO_WINDOW_FAIL_TTL apart AND a
+# one-bar vendor read (sort desc, limit 1, ending at the cutoff) that holds NO intraday bar at or before the cutoff
+# settle the window as "no intraday history before here" (final for _TO_WINDOW_TTL; a 200 no_data answer, reason
+# `no_intraday_history`). A gap where the vendor DOES hold earlier bars stays warming (a temporary vendor gap).
+# BACKSTOP: past _TO_WINDOW_WARM_MAX consecutive warming answers for one window, the settled 200 is answered instead.
+_TO_WINDOW_WARM_MAX = int(_os.environ.get("BARS_TO_WINDOW_WARM_MAX", "10"))
+
+
+def _vendor_has_intraday_before(ticker_up: str, tf: str, to_key: int) -> bool:
+    """One vendor read: is there ANY `tf` bar at or before `to_key` (unix s)? Raises on a provider fault (an error is
+    never "none")."""
+    from api.services.massive import _REST_BASE, _get_client, to_polygon_symbol
+    client = _get_client()
+    url = (f"{_REST_BASE}/v2/aggs/ticker/{to_polygon_symbol(ticker_up)}/range/{int(tf)}/minute/"
+           f"{_INTRADAY_FLOOR_YMD}/{int(to_key) * 1000}?adjusted=true&sort=desc&limit=1&apiKey={client._api_key}")
+    data = client._get(url)
+    return bool(data.get("results"))
+
+
+def _note_gap_end(win_key: str, ticker_up: str, tf: str, to_key: int, n: int) -> bool:
+    """A fill of `win_key` ended "gap". True when this settles the window (marked final, `none`): an earlier gap end at
+    least _TO_WINDOW_FAIL_TTL ago, and the vendor holds no intraday bar at or before the cutoff."""
+    gap_key = "towingap_" + win_key[len("towin_"):]
+    first = cache.get(gap_key)
+    now = _time.time()
+    if first is None:
+        cache.set(gap_key, now, ttl=_TO_WINDOW_TTL)
+        return False
+    if now - float(first) < _TO_WINDOW_FAIL_TTL:
+        return False
+    if _vendor_has_intraday_before(ticker_up, tf, to_key):
+        return False                         # the vendor HAS earlier bars: a temporary gap, keep warming
+    cache.set(win_key, {"n": int(n), "final": True, "none": True}, ttl=_TO_WINDOW_TTL)
+    return True
+
+
+def _no_intraday_response(resp_ticker: str, tf: str, ticker_up: str, bars: int, reason: str) -> JSONResponse:
+    """The settled 200: nothing intraday exists before the cutoff (or the warming backstop gave up)."""
+    _mark_serve("to-no-data")
+    content = {"ticker": resp_ticker, "tf": tf, "bars": [], "no_data": True, "reason": reason}
+    _early = _earliest_held(ticker_up, tf, bars)
+    if _early is not None:
+        content["earliest"] = _early
+    return JSONResponse(content=content, headers={"Cache-Control": "public, max-age=300"})
+
+
+def _window_warming(resp_ticker: str, tf: str, ticker_up: str, bars: int, win_key: str) -> JSONResponse:
+    """The warming 503 for an intraday `to=` window, counted: past _TO_WINDOW_WARM_MAX in a row the settled 200."""
+    k = "towinwarm_" + win_key[len("towin_"):]
+    n = int(cache.get(k) or 0) + 1
+    cache.set(k, n, ttl=_TO_WINDOW_TTL)
+    if n > _TO_WINDOW_WARM_MAX:
+        return _no_intraday_response(resp_ticker, tf, ticker_up, bars, "warming_exhausted")
+    return _replay_warming_response(resp_ticker, tf)
+
+
 def _replay_warming_response(resp_ticker: str, tf: str) -> JSONResponse:
     """The deliberate warming 503 for a replay window still landing (edge passes it)."""
     _mark_serve("replay-warming")
@@ -5177,6 +5237,8 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                             if _why in ("floor", "listing") or _n >= int(eff_bars):
                                 cache.set(_win_key, {"n": int(_n), "final": _why in ("floor", "listing")},
                                           ttl=_TO_WINDOW_TTL)
+                            elif _why == "gap" and _note_gap_end(_win_key, ticker_up, tf, to_key, _n):
+                                pass                  # settled: the vendor has no intraday before the cutoff
                             else:
                                 cache.set(_win_fail_key, 1, ttl=_TO_WINDOW_FAIL_TTL)
                         except Exception:     # noqa: BLE001 — background
@@ -5216,7 +5278,7 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
             if _intraday_window_missing and not warm:
                 if _replay_running:
                     # Shed, clearly marked: the window is still landing — re-poll the tier.
-                    return _replay_warming_response(resp_ticker, tf)
+                    return _window_warming(resp_ticker, tf, ticker_up, bars, _win_key)
             elif _intraday_window_short and _replay_running and rows:
                 # ⛔ NEVER EMPTY-HANDED WHEN OLDER DATA EXISTS. The stored part of the
                 # window is real and in order: serve it now, flagged `filling`, and tell
@@ -5232,6 +5294,9 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
     # the client's cutoff turns into an EMPTY window.
     _proven = _date_done if date_tf else _to_window_proven(cache.get(_win_key), bars)
     if not rows:
+        if _proven and not date_tf and (cache.get(_win_key) or {}).get("none"):
+            # settled by the repeated gap + the vendor's own "nothing at or before" (the block above _vendor_has_...)
+            return _no_intraday_response(resp_ticker, tf, ticker_up, bars, "no_intraday_history")
         if _proven:
             # the fetch answered and nothing exists before the cutoff: an honest, settled empty answer
             _mark_serve("to-no-data")
@@ -5246,11 +5311,13 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                 if _early is not None:
                     content["earliest"] = _early
             return JSONResponse(content=content, headers={"Cache-Control": "public, max-age=300"})
+        if not date_tf:
+            return _window_warming(resp_ticker, tf, ticker_up, bars, _win_key)   # counted: the backstop
         return _replay_warming_response(resp_ticker, tf)       # never the recent bars: re-poll the window
     if not date_tf and not _proven and (_intraday_window_missing or len(rows) < int(bars)):
         if _intraday_window_missing:
             # only another era is stored and nothing has proven the window empty: warming, never the wrong era
-            return _replay_warming_response(resp_ticker, tf)
+            return _window_warming(resp_ticker, tf, ticker_up, bars, _win_key)
         return _to_window_filling_response(resp_ticker, tf, _fmt_sqlite_bars(rows, tf, ticker_up))
     _mark_serve("sqlite")
     payload = {"ticker": resp_ticker, "tf": tf, "bars": _fmt_sqlite_bars(rows, tf, ticker_up)}
