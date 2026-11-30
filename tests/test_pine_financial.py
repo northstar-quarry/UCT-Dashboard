@@ -216,7 +216,13 @@ def test_the_map_is_the_catalogs_seven_pairs_each_a_stored_series():
         # ⭐ E106 Part I2 (2026-11-30): tests/test_pine_financial_econ.py
         "UCT_US10Y_YIELD:D": "us10y", "UCT_US2Y_YIELD:D": "us2y", "UCT_US10Y2Y_SPREAD:D": "us10y2y",
         "UCT_FED_FUNDS_RATE:D": "fed_funds", "UCT_CPI_YOY:D": "cpi_yoy",
-        "UCT_UNEMPLOYMENT_RATE:D": "unemployment_rate", "UCT_INITIAL_CLAIMS:D": "initial_claims"}
+        "UCT_UNEMPLOYMENT_RATE:D": "unemployment_rate", "UCT_INITIAL_CLAIMS:D": "initial_claims",
+        # ⭐ E108 (2026-11-30): tests/test_pine_financial_more.py
+        "UCT_CALL_OI:D": "call_oi", "UCT_PUT_OI:D": "put_oi", "UCT_PUT_CALL_OI_RATIO:D": "put_call_oi",
+        "UCT_ANALYST_UPGRADES:D": "analyst_upgrades", "UCT_ANALYST_DOWNGRADES:D": "analyst_downgrades",
+        "UCT_ANALYST_RATING:D": "analyst_rating", "UCT_PRICE_TARGET:D": "price_target",
+        "UCT_13F_HOLDERS:D": "holders_13f", "UCT_13F_SHARES:D": "shares_13f",
+        "UCT_13F_SHARES_CHANGE:D": "shares_13f_change", "UCT_NEWS_SENTIMENT:D": "news_sentiment"}
     got = {k: v for k, v in every.items() if not v.get("store")}
     assert {k: v["series"] for k, v in got.items()} == {
         "TOTAL_REVENUE:FQ": "revenue_q", "TOTAL_REVENUE:TTM": "revenue_ttm",

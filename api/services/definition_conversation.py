@@ -2017,16 +2017,12 @@ DATA_GAPS: Tuple[Dict[str, Any], ...] = (
     {"id": "economic_data", "label": "economic data beyond what a formula reads (GDP, payrolls, PPI, retail sales, PMI)",
      "econ": True,
      "asked": ("ppi", "gdp", "nonfarm payrolls", "payrolls", "retail sales", "pmi", "ism")},
-    {"id": "open_interest", "label": "open interest (options or futures contracts outstanding)", "econ": False,
-     "asked": ("open interest",)},
+    # ⭐⭐ E108 (2026-11-30) open interest, analyst ratings / price targets / upgrades / downgrades, 13F institutional
+    # ownership and the news SENTIMENT left this table: `pine_financial_more` (and the news store's sentiment) serve them
+    # to a formula, and the rail below would catch a row still calling them missing. What the headlines or posts SAY
+    # (their text) is still no read.
     {"id": "news_text", "label": "news headlines and social posts (what the headlines or posts say)", "econ": False,
-     "asked": ("headlines", "headline sentiment", "news sentiment", "tweets", "twitter", "social media", "reddit",
-               "stocktwits")},
-    {"id": "analyst_ratings", "label": "analyst ratings and price targets", "econ": False,
-     "asked": ("analyst rating", "analyst ratings", "price target", "price targets", "upgrades", "downgrades",
-               "analyst estimates revisions")},
-    {"id": "institutional_ownership", "label": "institutional ownership (fund holdings and 13F filings)",
-     "econ": False, "asked": ("institutional ownership", "institutional holdings", "13f", "fund holdings")},
+     "asked": ("headlines", "tweets", "twitter", "social media", "reddit", "stocktwits")},
 )
 DATA_GAP_IDS = frozenset(g["id"] for g in DATA_GAPS)
 DATA_GAP_SOURCES_MAX = 3

@@ -57,6 +57,8 @@ NEWS_MAX_DAYS = 3 * 365
 #: News providers counted, each by the licensing pair it is served under; any other provider is not counted.
 NEWS_PROVIDERS = {"fmp": ("fmp", "news"), "sec": ("sec_edgar", "fundamentals")}
 NEWS_SOURCE_CLASSES = ("primary", "wire", "journalism", "social")
+#: ⭐⭐ E108: the news sentiment's weight per item (`news.sentiment`: rules over the headline, unclassified is 0).
+SENTIMENT_WEIGHT = {"bullish": 1, "bearish": -1}
 
 
 # ── shared placement helpers (pine_financial's own calendar) ─────────────────────────────────────────────────────
@@ -308,17 +310,20 @@ def insider_points(doc: Optional[dict]) -> list[dict]:
     return out
 
 
-def news_points(published: Optional[list], store_days: Optional[set], now: float) -> list[dict]:
+def news_points(published: Optional[list], store_days: Optional[set], now: float,
+                weights: Optional[list] = None) -> list[dict]:
     """Counts per session: ``published`` the instants (unix seconds) the symbol's counted items became public, and
     ``store_days`` the sessions (ISO) on which the WHOLE store holds any item. Every session from the first counted
     item's to the last one whose close has passed is a point: how many items became public after the previous close and
-    by its own (``known_from``), 0 when none, a GAP when the store holds nothing at all that session."""
+    by its own (``known_from``), 0 when none, a GAP when the store holds nothing at all that session. ⭐⭐ E108: with
+    ``weights`` (one per item, aligned with ``published``) each item adds its weight instead of 1 (the sentiment)."""
     pf = _pf()
     counts: dict = {}
-    for t in published or []:
+    for i, t in enumerate(published or []):
         kf = pf.known_from(t) if _num(t) is not None else None
         if kf is not None:
-            counts[kf] = counts.get(kf, 0) + 1
+            w = 1 if weights is None else (weights[i] if i < len(weights) else 0)
+            counts[kf] = counts.get(kf, 0) + w
     if not counts:
         return []
     first = date.fromisoformat(min(counts))
@@ -424,17 +429,20 @@ def read_news(sym: str, now: Optional[float] = None) -> Optional[dict]:
     floor = datetime.fromtimestamp(now - NEWS_MAX_DAYS * 86400, tz=timezone.utc).isoformat()
     uri = "file:" + path.replace("\\", "/") + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True, timeout=5)) as c:
-        q = ("SELECT i.published_at FROM news_items i JOIN news_tickers t ON t.news_id = i.id "
+        q = ("SELECT i.published_at, i.sentiment FROM news_items i JOIN news_tickers t ON t.news_id = i.id "
              "WHERE t.ticker = ? AND t.relevance = 'direct' AND i.reject_reason = '' AND i.is_primary = 1 "
              f"AND i.source_class IN ({','.join('?' * len(NEWS_SOURCE_CLASSES))}) "
              f"AND i.provider IN ({','.join('?' * len(ok))}) AND i.published_at >= ?")
-        pub = [_instant(r[0]) for r in c.execute(q, (str(sym or "").upper(), *NEWS_SOURCE_CLASSES, *ok, floor))]
-        pub = [t for t in pub if t is not None]
+        got = [(_instant(r[0]), r[1]) for r in c.execute(q, (str(sym or "").upper(), *NEWS_SOURCE_CLASSES, *ok, floor))]
+        got = [(t, sent) for t, sent in got if t is not None]
+        pub = [t for t, _sent in got]
+        # ⭐⭐ E108: each item's sentiment as UCT's own rules classified its headline when it was ingested
+        sentiment = [SENTIMENT_WEIGHT.get(str(sent or "")) or 0 for _t, sent in got]
         if not pub:
-            return {"published": [], "storeDays": set()}
+            return {"published": [], "storeDays": set(), "sentiment": []}
         first = _pf().known_from(min(pub))
         days = _store_days(c, first, now) if first else set()
-    return {"published": pub, "storeDays": days}
+    return {"published": pub, "storeDays": days, "sentiment": sentiment}
 
 
 #: series -> (reader key, points builder, the sentence when nothing is held)
@@ -463,6 +471,9 @@ def field(block: dict, spec: dict, store: dict, sym: str, now: Optional[float] =
     if kind in _econ().ECON_STORES:
         # ⭐⭐ E106 Part I2 -- the Treasury's yields and the agencies' releases, each on the session it became public
         return _econ().field(block, spec, docs.get("econ"))
+    if kind in _more().MORE_STORES:
+        # ⭐⭐ E108 -- open interest, analyst actions and consensus, 13F ownership (``pine_financial_more``)
+        return _more().field(block, spec, docs.get("more"))
     if kind == "rs_rating_pit":
         pts = rs_rating_points(docs.get("rs_rating"))
     elif kind == "uct20_ledger":
@@ -475,7 +486,11 @@ def field(block: dict, spec: dict, store: dict, sym: str, now: Optional[float] =
         pts = insider_points(docs.get("insider"))
     elif kind == "company_news":
         n = docs.get("news") or {}
-        pts = news_points(n.get("published"), n.get("storeDays"), _time.time() if now is None else now)
+        # ⭐⭐ E108: the news SENTIMENT is the same items, each weighted +1 bullish / -1 bearish / 0 unclassified
+        weights = n.get("sentiment") if s == "news_sentiment" else None
+        if s == "news_sentiment" and not isinstance(weights, list):
+            return finish(block, [], "UCT's news store was read without its sentiment")
+        pts = news_points(n.get("published"), n.get("storeDays"), _time.time() if now is None else now, weights)
     else:
         pts = []
     return finish(block, pts, _why(kind))
@@ -484,12 +499,19 @@ def field(block: dict, spec: dict, store: dict, sym: str, now: Optional[float] =
 UCT_STORES = ("rs_rating_pit", "uct20_ledger", "uct_exposure_published", "estimate_history", "insider_form4",
               "company_news",
               # ⭐⭐ E106 Part I2 (2026-11-30): `pine_financial_econ`
-              "treasury_par_yields", "econ_release")
+              "treasury_par_yields", "econ_release",
+              # ⭐⭐ E108 (2026-11-30): `pine_financial_more`
+              "options_oi_log", "analyst_actions", "analyst_timeline", "institutional_13f")
 
 
 def _econ():
     from api.services import pine_financial_econ
     return pine_financial_econ
+
+
+def _more():
+    from api.services import pine_financial_more
+    return pine_financial_more
 
 
 def read_all(sym: str) -> dict:
@@ -500,7 +522,9 @@ def read_all(sym: str) -> dict:
                     ("estimates", lambda: read_estimates(sym)), ("insider", lambda: read_insider(sym)),
                     ("news", lambda: read_news(sym)),
                     # ⭐⭐ E106 Part I2: market-wide, the same for every symbol (each of its reads fails on its own)
-                    ("econ", lambda: _econ().read_all())):
+                    ("econ", lambda: _econ().read_all()),
+                    # ⭐⭐ E108: open interest, the analyst pass's store, the 13F ledger (each of its reads on its own)
+                    ("more", lambda: _more().read_all(sym))):
         try:
             out[key] = fn()
         except Exception:  # noqa: BLE001 -- the field says so by name
