@@ -49,7 +49,7 @@ _RECOVERY_COOLDOWN_SECONDS = 60.0
 # "malformed" class), so in a follower acquiring it raises `bars_api_roles.LeaderOnly` and the request is answered
 # by the leader. One process: a plain lock, exactly as before.
 from api.services import bars_api_roles as _roles  # noqa: E402 - stdlib-only module, no import cycle
-_WRITE_LOCK = _roles.LeaderOnlyLock("store write")
+_WRITE_LOCK = _roles.LeaderOnlyLock("store write", watch_ms=float(os.environ.get("BARS_WRITE_LOCK_WATCH_MS", "500")))
 
 #: Held by whoever REPLACES bars.db wholesale (snapshot install, clustered adoption)
 #: across the rename + `bump_db_epoch`, and by any long-lived connection that is not
