@@ -22413,6 +22413,110 @@
     "TEM",
     "TEO"
    ]
+  },
+  {
+   "id": "cloud/46368940297-1/COV-def-m1-arrows",
+   "at": "2026-11-30T07:22:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BH",
+    "FIZZ",
+    "ARCI",
+    "JBL",
+    "CTKB",
+    "KBDC",
+    "CLMT",
+    "LIND",
+    "ORIC",
+    "WABC",
+    "LI",
+    "PAY",
+    "NSC"
+   ],
+   "reused": [
+    "BH",
+    "FIZZ",
+    "ARCI",
+    "JBL",
+    "CTKB",
+    "KBDC",
+    "CLMT",
+    "LIND",
+    "ORIC",
+    "WABC",
+    "LI",
+    "PAY",
+    "NSC"
+   ]
+  },
+  {
+   "id": "cloud/46368940297-1/COV-zo-m1-arrows",
+   "at": "2026-11-30T07:22:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "KOD",
+    "JEF",
+    "GTY",
+    "SU",
+    "NEO",
+    "ACVA",
+    "CWT",
+    "SOLS",
+    "BCH",
+    "MYE",
+    "IMVT",
+    "TEX",
+    "STN"
+   ],
+   "reused": [
+    "KOD",
+    "JEF",
+    "GTY",
+    "SU",
+    "NEO",
+    "ACVA",
+    "CWT",
+    "SOLS",
+    "BCH",
+    "MYE",
+    "IMVT",
+    "TEX",
+    "STN"
+   ]
+  },
+  {
+   "id": "cloud/46368940297-1/COV-tf-def",
+   "at": "2026-11-30T07:22:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ATRO",
+    "ZKH",
+    "ALVO",
+    "GAU"
+   ],
+   "reused": [
+    "ATRO",
+    "ZKH",
+    "ALVO",
+    "GAU"
+   ]
+  },
+  {
+   "id": "cloud/46368940297-1/COV-tf-zo",
+   "at": "2026-11-30T07:22:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CNL",
+    "ESTA",
+    "HWKN",
+    "ACI"
+   ],
+   "reused": [
+    "CNL",
+    "ESTA",
+    "HWKN",
+    "ACI"
+   ]
   }
  ]
 }
