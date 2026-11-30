@@ -131,9 +131,17 @@ export function createRegistry({
     if (recent.length > recentSymbols) recent.length = recentSymbols
   }
 
+  // ⛔⛔ (2026-11-29, speed rig 46342483609 and the arrow-flip sweep: a 1m chart dropped 70 of its oldest rows while gaining
+  // 80, a 15m chart lost its 730 oldest rows at +2.77 s with no request in flight) THE DEPTH CAP NEVER REACHES A SHOWN
+  // SERIES. The reducer trims the oldest rows past the per-timeframe cap on EVERY change (finalize), so a chart on screen
+  // lost history as live bars closed (a rolling cap) and whenever a landing took it past the cap: history vanishing under
+  // the member. While a chart subscribes to the key the cap is not applied; the first change after the last subscriber
+  // leaves trims it, off screen. Memory stays bounded by the budget, which evicts idle entries only (`_evict`).
+  // Rail: registry.shownNeverTrims.test.js.
   const ctxFor = (key, extra) => {
     const p = parseKey(key)
-    return { ...ctx(), ...(extra || {}), depthCap: depthCaps[p?.tf] ?? undefined }
+    const shown = (entries.get(key)?.subs.size ?? 0) > 0
+    return { ...ctx(), ...(extra || {}), depthCap: shown ? undefined : (depthCaps[p?.tf] ?? undefined) }
   }
 
   function _entry(key) {
