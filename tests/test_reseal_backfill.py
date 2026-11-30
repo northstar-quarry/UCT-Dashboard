@@ -983,3 +983,22 @@ def test_P1_an_unreadable_split_list_is_counted(rbenv, monkeypatch):
     assert p["totals"]["split_list_unreadable"] == 1
     out = rb.run(NOW)
     assert out["split_list_unreadable"] == 1
+
+
+def test_an_unreadable_split_list_is_retried_after_five_minutes_not_cached_for_the_day(monkeypatch):
+    from api.services import massive_adapter
+    calls = []
+
+    def boom(*a, **k):
+        calls.append(1)
+        raise RuntimeError("503")
+    rb._SPLITS_CACHE.clear()
+    monkeypatch.setattr(massive_adapter, "get_pages", boom)
+    monkeypatch.setattr(rb, "_take", lambda: None)
+    monkeypatch.setattr(bls, "_settle_take", lambda: None)
+    assert rb._ticker_splits("SNDK") == (None, True)
+    assert rb._ticker_splits("SNDK") == (None, False) and len(calls) == 1      # within 5 min: no new call
+    real = rb.time.time
+    monkeypatch.setattr(rb.time, "time", lambda: real() + rb.SPLIT_LIST_RETRY_S + 1)
+    assert rb._ticker_splits("SNDK") == (None, True) and len(calls) == 2       # after 5 min: read again
+    rb._SPLITS_CACHE.clear()

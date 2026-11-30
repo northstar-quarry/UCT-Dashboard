@@ -307,6 +307,8 @@ _SPLITS_CACHE: dict = {}
 #: the split list's request timeout (a finite one: the call runs under a reconcile worker)
 SPLIT_LIST_TIMEOUT_S = 10.0
 SPLIT_LIST_FLOOR = "2003-09-01"
+#: an UNREADABLE split list is retried after this long (a readable one is kept for the ET day)
+SPLIT_LIST_RETRY_S = 300.0
 
 
 def _ticker_splits(sym: str):
@@ -317,8 +319,9 @@ def _ticker_splits(sym: str):
     caller fails closed through the backstop). `fetched` says a vendor call was made (for the requests count)."""
     today = datetime.now(_ET).date().isoformat()
     key = (sym.upper(), today)
-    if key in _SPLITS_CACHE:
-        return _SPLITS_CACHE[key], False
+    hit = _SPLITS_CACHE.get(key)
+    if hit is not None and (hit[0] is not None or time.time() - hit[1] < SPLIT_LIST_RETRY_S):
+        return hit[0], False                  # a readable list for the day; an UNREADABLE one only for 5 min
     try:
         from api.services import massive_adapter
         _take()
@@ -340,7 +343,7 @@ def _ticker_splits(sym: str):
         out = None
     if len(_SPLITS_CACHE) > 20000:
         _SPLITS_CACHE.clear()
-    _SPLITS_CACHE[key] = out
+    _SPLITS_CACHE[key] = (out, time.time())
     return out, True
 
 
