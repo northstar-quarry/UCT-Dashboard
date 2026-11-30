@@ -27,6 +27,7 @@ import argparse
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -203,6 +204,11 @@ def runs_of(plan: dict, lane: dict, sides: list[dict], reps: int = 1) -> list:
             continue
         a, b = sides
         k = {a["side"]: 0, b["side"]: 0}
+        # (2026-11-30, the live open) --one-run=1: ONE run of the pass, on the first side, no ABBA (a live window is the market's,
+        # not repeatable; one run uploads as soon as it ends)
+        if "--one-run=1" in (plan["passes"][name].get("args") or []):
+            out.append((name, a, 1))
+            continue
         for r in range(max(1, reps)):
             x, y = (a, b) if (order.index(name) + r) % 2 == 0 else (b, a)
             for s_ in (x, y, y, x):
@@ -224,11 +230,25 @@ def run_passes(a, plan, lane, rig, sides=(), reps: int = 1) -> int:
         tag = f"{name} [{side['side']} run {k}: {side['label']}]" if side else name
         print(f"{datetime.now(timezone.utc):%H:%M:%SZ} start {tag} [{sess}] production api {h0['apiCommit']} front {h0['webBuild']} ({h0.get('webBuildId')}) colo {h0['colo']}", flush=True)
         log = open(os.path.join(d, f"{fname}.log"), "w", encoding="utf-8")
+        # (2026-11-30) --run-timeout-s=N: this pass's own run timeout (a live window is longer than PASS_TIMEOUT_S); both lane
+        # flags are the lane's, never handed to the rig
+        tmo = next((int(x.split("=", 1)[1]) for x in spec["args"] if x.startswith("--run-timeout-s=")), PASS_TIMEOUT_S)
+        rig_args = [x for x in spec["args"] if not x.startswith(("--run-timeout-s=", "--one-run="))]
+        # ⛔ (2026-11-30, the live open: a timed-out run left the app server's port bound and every later run refused it) the
+        # rig runs in its OWN process group, and a timeout kills the GROUP: the browser and the app server go with it
+        p = subprocess.Popen(["node", rig, os.path.join(d, f"{fname}.json"), *rig_args, *extra], stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         try:
-            p = subprocess.run(["node", rig, os.path.join(d, f"{fname}.json"), *spec["args"], *extra], stdout=log, stderr=subprocess.STDOUT, timeout=PASS_TIMEOUT_S)
-            rc = p.returncode
+            rc = p.wait(timeout=tmo)
         except subprocess.TimeoutExpired:
             rc = 124
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except Exception:
+                p.kill()
+            try:
+                p.wait(timeout=30)
+            except Exception:
+                pass
         finally:
             log.close()
         h1 = production()
