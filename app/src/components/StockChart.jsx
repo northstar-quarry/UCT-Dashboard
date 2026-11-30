@@ -9665,7 +9665,7 @@ function StockChartBody({
     _gridQ, instFetcher, fetchDepth, _fpBars, _fullTarget, _pinnedFull, _deepFirstPaint,
     _overlayActive, barCount, _depthKey, _fpDwellReady, _setFpDwellReady, _intradayDeepArmed,
     _setIntradayDeepArmed, axisWidthRatchetRef, _sinceBaseRef, _loadSeqRef, barsMutateRef,
-    _timingIdRef, activeTfRef, _onScreenSrcRef, _shownTfRef, _switchSrcRef, lastBarRef, lastBarSymRef,
+    _timingIdRef, activeTfRef, _onScreenSrcRef, _shownTfRef, _chartRef: chartRef, _switchSrcRef, lastBarRef, lastBarSymRef,
     tfSwitchHoldRef, provisionalStaleRef,
     _IDB_TAIL_WAIT_MS, _barsHistorySplitEnabled, _correctFirstPaintEnabled, _developingBarISO,
     _effLivePrice, _etPeriodStartISO, _firstPaintEdgeEnabled, _historyLoader,
