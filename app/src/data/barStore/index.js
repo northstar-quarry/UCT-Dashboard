@@ -289,6 +289,8 @@ export function createBarStore(o = {}) {
     lakeSeed: (key, opts) => network.lakeSeed?.(key, opts) ?? Promise.resolve(false),
     /** Is the lake's whole depth still due for `key` (network.lakePending)? */
     lakePending: (key) => !!network.lakePending?.(key),
+    /** The lake's depth failed to load for `key` and none is out again (network.lakeUnavailable): not settled. */
+    lakeUnavailable: (key) => !!network.lakeUnavailable?.(key),
     /** The lake load of `key` in flight, or null (network.lakeLoading). Starts nothing. */
     lakeLoading: (key) => network.lakeLoading?.(key) ?? null,
     /** Is `key`'s whole history here, proved (network.historyComplete)? */

@@ -11,9 +11,16 @@
 //   I3 a CUSTOM timeframe (10m, base 5m): the same hold on its base key's lake depth
 //   C1 CONTROL: no lake for the key (nothing more coming): the tail page paints at once
 //   C2 CONTROL: a press whose rows already cover the view (the lake's depth held before the press): paints at once
+// (follow-up of #3391, F1)
+//   F5 the lake load REJECTS: no hold to the bound, the rows paint at once with the unavailable note (not busy)
+//   F6 the lake slow, then lands: held, then the whole depth, no note
+//   T1 (the #3388 warm trap) settled deep, trimmed to the cap after the last subscriber left, pressed back: the subscribe's
+//      fresh lake load ends the hold, never the 4 s bound
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { createBarStore } from '../../data/barStore/index'
+import { createRegistry, DEFAULT_DEPTH_CAPS } from '../../data/barStore/registry'
+import { ACTION } from '../../data/barStore/types'
 import { LAKE_JOIN_WAIT_MS } from '../../data/barStore/prefetch'
 
 
@@ -72,7 +79,7 @@ const NO_IO = {
   memPutMonotonic: () => {}, idbPutMonotonic: async () => {}, idbPutHistory: async () => {},
 }
 
-function world({ lakeDelayMs = 200, lake = true, restDelayMs = 80, emptyTf = null, earlyTf = null, early = null, empty200Tf = null, noDataReason = undefined } = {}) {
+function world({ lakeDelayMs = 200, lake = true, lakeFail = false, caps = null, restDelayMs = 80, emptyTf = null, earlyTf = null, early = null, empty200Tf = null, noDataReason = undefined } = {}) {
   let earlyLeft = early ? 1 : 0
   const request = vi.fn((url) => new Promise((resolve, reject) => {
     const tf = Number(/[?&]tf=(\w+)/.exec(url)?.[1])
@@ -97,15 +104,19 @@ function world({ lakeDelayMs = 200, lake = true, restDelayMs = 80, emptyTf = nul
     setTimeout(() => resolve(body), restDelayMs)
   }))
   const history = lake ? {
-    olderBars: vi.fn((key) => new Promise((resolve) => {
+    olderBars: vi.fn((key) => new Promise((resolve, reject) => {
       const tf = Number(String(key).split('_').pop()) || 60
-      setTimeout(() => resolve({ bars: lakeRows(tf, Date.now()), exhausted: false }), lakeDelayMs)
+      const ms = typeof lakeDelayMs === 'function' ? lakeDelayMs() : lakeDelayMs
+      if (lakeFail) { setTimeout(() => reject(new Error('lake down')), ms); return }
+      setTimeout(() => resolve({ bars: lakeRows(tf, Date.now()), exhausted: false }), ms)
     })),
     prime: () => {},
     hasSymbol: async () => true,
   } : null
+  // (`caps`: a mutable depth-cap table, so a rail can trim an idle entry the way #3388's off-screen trim does)
+  const registry = caps ? createRegistry({ ctx: () => ({ nowMs: Date.now() }), depthCaps: caps }) : undefined
   const store = createBarStore({
-    request, history, pushEnabled: () => false,
+    request, history, pushEnabled: () => false, ...(registry ? { registry } : {}),
     isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(), io: NO_IO,
   })
   S.store = store
@@ -227,5 +238,64 @@ describe('an intraday timeframe press never paints a page short of the view it w
     expect(painted.length).toBe(1)
     expect(painted[0]).toBeGreaterThanOrEqual(700)
     w.unmount()
+  })
+  // ⛔ (follow-up of #3391, F1) A LAKE LOAD THAT FAILED IS NOT ONE STILL COMING: no hold to the bound, the rows paint at once
+  // with the chart's unavailable note (`_historyUnavailable`), never busy
+  it('F5 the lake rejects: no hold past the failure, the rows paint with the unavailable note, not busy', async () => {
+    world({ lakeDelayMs: 400, lakeFail: true, restDelayMs: 80 })
+    const p = params({ resolvedTf: 'D', _barsTf: 'D', isIntraday: false })
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    const q = await pressFromDaily(h, { ...p, isIntraday: true }, '5', 300)
+    const painted = []
+    await watch(h, q, 1000, painted)
+    expect(painted.length, 'held to the bound for a lake load that failed').toBe(1)
+    expect(h.result.current._tfSwitchHold).toBe(false)
+    expect(h.result.current._historyPartial, 'busy after the lake failed').toBe(false)
+    expect(h.result.current._historyUnavailable, 'a short page whose lake failed painted silently').toBe(painted[0])
+  })
+  it('F6 the lake slow, then lands: held, then the whole depth, and no note', async () => {
+    world({ lakeDelayMs: 900, restDelayMs: 80 })
+    const p = params({ resolvedTf: 'D', _barsTf: 'D', isIntraday: false })
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    const q = await pressFromDaily(h, { ...p, isIntraday: true }, '5', 300)
+    const painted = []
+    await watch(h, q, 600, painted)
+    expect(painted).toEqual([])
+    await watch(h, q, 1200, painted)
+    expect(painted.length).toBe(1)
+    expect(painted[0]).toBeGreaterThanOrEqual(700)
+    expect(h.result.current._historyUnavailable).toBe(0)
+    expect(h.result.current._historyPartial).toBe(false)
+  })
+
+  // ⛔ (follow-up of #3391, the #3388 warm trap) A KEY SETTLED DEEP, TRIMMED TO ITS CAP AFTER ITS LAST SUBSCRIBER LEFT (held now
+  // less than it settled at: lakePending reads due again), PRESSED BACK: its subscribe starts a fresh lake load and that
+  // load's settle ends the hold. Never the 4 s bound.
+  it('T1 settled deep, trimmed to the cap after unsubscribe, pressed back: no 4 s hold', async () => {
+    const caps = { ...DEFAULT_DEPTH_CAPS }
+    let lakeMs = 50
+    world({ lakeDelayMs: () => lakeMs, restDelayMs: 80, caps })
+    const warm = params()
+    const w = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: warm })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
+    const K5 = S.store.registry.keys().find((k) => k.endsWith('_5'))
+    const deep = S.store.peek(K5).bars.length
+    expect(deep, 'the lake depth settled while shown').toBeGreaterThanOrEqual(700)
+    expect(S.store.lakePending(K5)).toBe(false)
+    w.unmount()                                                       // the last subscriber leaves
+    caps['5'] = 500                                                   // ...and the off-screen trim takes it to its cap
+    act(() => { const b0 = S.store.peek(K5).bars[0]; S.store.registry.dispatch(K5, { type: ACTION.LAKE_HIT, key: K5, payload: { sym: SYM, bars: [{ ...b0, t: b0.t - 300 }, b0] } }) })   // (any change: the trim is finalize's)
+    expect(S.store.peek(K5).bars.length, `trimmed to the cap (depthFloor ${S.store.peek(K5).depthFloor})`).toBe(500)
+    expect(S.store.lakePending(K5), 'non-vacuity: the trimmed key reads due again').toBe(true)
+    lakeMs = 200
+    const p = params({ resolvedTf: 'D', _barsTf: 'D', isIntraday: false })
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    const q = await pressFromDaily(h, { ...p, isIntraday: true }, '5', 300)
+    const painted = []
+    await watch(h, q, 1000, painted)
+    // (the cap here applies to a shown key too: this branch predates #3388, so the reload settles at the cap; what this rails
+    // is the release, inside the reload's time, never the 4 s bound)
+    expect(painted.length, 'the press back held for a trimmed key until the bound').toBeGreaterThanOrEqual(1)
+    expect(h.result.current._tfSwitchHold).toBe(false)
   })
 })
