@@ -1236,17 +1236,21 @@ export async function runActs(ctx) {
         }
         await one('flip: typed + Enter', { kind: 'sym', sym }, () => key('Enter', 'Enter', 13, 0, '\r'), 4000); await sleep(400)
       }
-      // 4) TIMEFRAME switch: every timeframe button on the first chart (its label a timeframe: 1m, 15m, 1h, 1D, 1W, 1M ...; the
-      // ChartWidget bar carries no data-guide, run 46516651324 pressed none), twice round; done = the chart
-      // draws a timeframe other than the one before, with its symbol and label agreeing
+      // 4) TIMEFRAME switch, every timeframe, twice round. The pane's bar shows only what fits (run 46518444350: the one-row
+      // bar held just the current timeframe; its '3M' / '6M' matches were the RANGE buttons), so each switch goes the way a
+      // member reaches any timeframe: the bar's 'More timeframes' arrow opens the menu (not timed), then the item is pressed
+      // (timed); done = the chart draws a timeframe other than the one before, with its symbol and label agreeing
+      const TF_LABELS = ['5m', '15m', '30m', '1h', '4h', '1D', '1W', '1M', '1m']
       for (let r = 0; r < 2; r++) {
-        const n = await run(`(()=>{const W=[...document.querySelectorAll('[data-widget-id="flip-chart"]')].find((w)=>!__inHidden(w));if(!W)return 0;return [...W.querySelectorAll('button')].filter((x)=>/^[0-9]+[mhDWM]$/.test((x.textContent||'').trim())).filter((x)=>x.getBoundingClientRect().width>0&&!__inHidden(x)).length})()`)
-        for (let q = 0; q < n; q++) {
-          const b = await run(`(()=>{const W=[...document.querySelectorAll('[data-widget-id="flip-chart"]')].find((w)=>!__inHidden(w));if(!W)return null;const e=[...W.querySelectorAll('button')].filter((x)=>/^[0-9]+[mhDWM]$/.test((x.textContent||'').trim())).filter((x)=>x.getBoundingClientRect().width>0&&!__inHidden(x))[${q}];if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,label:(e.textContent||'').trim()}})()`)
-          if (!b) continue
+        for (const lab of TF_LABELS) {
           const from = await run(`window.__sc.drawn('flip-chart').tf`)
-          if (from != null && b.label && (b.label === from || b.label === from + 'm')) continue
-          await one(`tf: ${b.label}`, { kind: 'tf', from }, () => clickAt(b.x, b.y), 5000); await sleep(400)
+          const more = await run(`(()=>{const W=[...document.querySelectorAll('[data-widget-id="flip-chart"]')].find((w)=>!__inHidden(w));const e=W?[...W.querySelectorAll('[data-guide="chart.timeframeMore"]')].find((x)=>x.getBoundingClientRect().width>0&&!__inHidden(x)):null;if(!e)return null;const b=e.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()`)
+          if (!more) break
+          await clickAt(more.x, more.y); await sleep(500)
+          const item = await run(`(()=>{const W=[...document.querySelectorAll('[data-widget-id="flip-chart"]')].find((w)=>!__inHidden(w));const bar=W?W.querySelector('[data-guide="chart.timeframe"]'):null;const c=[...document.querySelectorAll('button,[role="menuitem"],[role="option"],li')].filter((x)=>{if(bar&&bar.contains(x))return false;const b=x.getBoundingClientRect();return b.width>0&&b.height>0&&!__inHidden(x)&&(x.textContent||'').trim()===${JSON.stringify(lab)}});if(!c.length)return null;const e=c[0];const b=e.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()`)
+          if (!item) { await key('Escape', 'Escape', 27); await sleep(300); continue }
+          if (from != null && (lab === from || lab === from + 'm')) { await key('Escape', 'Escape', 27); await sleep(300); continue }
+          await one(`tf: ${lab}`, { kind: 'tf', from }, () => clickAt(item.x, item.y), 5000); await sleep(400)
         }
       }
       // 5) CROSSHAIR hover (every pointermove: input -> next paint), both charts
