@@ -6,7 +6,7 @@ request byte as a token + framing, all billed as a 5-minute cache write, + max_t
 prices) — and an EXPECTED figure with the static prefix (system + tools) cached after round 1, for each model in
 tools/agent_eval_prices.json, per round and per turn, over the scripted acceptance set
 (app/src/agent/__fixtures__/program/v2-acceptance.json) and against the per-turn cap (UCT_AGENT_TURN_USD) and
-the $21 cumulative eval cap.
+the $50 cumulative eval cap (owner, 2026-11-29).
 
   python tools/agent_v2_cost_dryrun.py            # the markdown table
   python tools/agent_v2_cost_dryrun.py --json     # the same as JSON (what the test pins)
@@ -32,7 +32,7 @@ GOLDEN = os.path.join(ROOT, "app", "src", "agent", "contract", "manifest.golden.
 ACCEPTANCE = os.path.join(ROOT, "app", "src", "agent", "__fixtures__", "program", "v2-acceptance.json")
 OUT = os.path.join(ROOT, "app", "src", "agent", "__fixtures__", "program", "scores", "v2-cost-dryrun.json")
 CORPUS_EXPORT = os.path.join(ROOT, "tests", "fixtures", "agent_v2_corpus_requests.json")
-CUMULATIVE_CAP_USD = 21.0
+CUMULATIVE_CAP_USD = 50.0
 #: a step's tool_result as the browser writes it (receipt / value-free query summary), and the model's tool_use
 STEP_RESULT_BYTES = 400
 TOOL_USE_BYTES = 220
@@ -166,7 +166,7 @@ def dry_run() -> dict:
 
 def markdown(d: dict) -> str:
     lines = [f"# Planner v2 paid-eval cost dry run (NO run; {d['acceptance_cases']} scripted cases; per-turn cap ${d['turn_cap_usd']:.2f}; cumulative cap ${d['cumulative_cap_usd']:.0f})",
-             "", "| model | rounds | worst/turn | expected/turn | set worst (4 rounds) | set expected (4 rounds) | rounds under turn cap (worst) | cases under $21 (worst, 4 rounds) |",
+             "", "| model | rounds | worst/turn | expected/turn | set worst (4 rounds) | set expected (4 rounds) | rounds under turn cap (worst) | cases under $50 (worst, 4 rounds) |",
              "|---|---|---|---|---|---|---|---|"]
     for m, row in d["models"].items():
         for n in ROUNDS_TABLE:
