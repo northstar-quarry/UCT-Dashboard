@@ -11,10 +11,22 @@
 //   V4 W pressed (the same rule on W)
 //   C1 CONTROL: the D key already holds a covering page at the press: paints at once (no hold)
 //   C2 CONTROL: a default-width view (no wider than the cover page): the 600-row page paints at once
+// (follow-up of #3380) past the bound, still short with the deep history due, the chart is never the complete history:
+//   P1 (red first) expiry while still pending: the rows paint, marked partial (`_historyPartial`); the deep rows clear it
+//   P2 the join settles with nothing more coming: the short chart is the truth, the marker clears
+//   P3 a covering page (landing in time, or already held) never shows the marker
+// (follow-up of #3381, F1) a deep read that FAILED, was SHED or answered PARTIAL (network.deepUnavailable) is not settled:
+//   F1 expiry, then the read fails: the busy marker ends, the unavailable note shows the rows held (`_historyUnavailable`)
+//   F2 the read fails during the hold: the rows paint at once, with the note
+//   F3 the retry's covering rows clear the note · F4 CONTROL: nothing more exists: no note
+// (re-review of #3381, b) S1 any first paint (a symbol switch) short while unavailable: the note · S2 CONTROL: settled: none
+// (review of #3381, S1) S3 a first paint short while DUE: the loading note ('first') once still due FIRST_NOTE_DELAY_MS after
+// the paint; the read then failing: the note · S4 a join landing within the delay: never the loading note · S5 a failure:
+// the unavailable note at once
 // All prices are synthetic.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
-import { useBarSnapshotBars, TF_SWITCH_EMPTY_HOLD_MS } from './useBarSnapshotBars'
+import { useBarSnapshotBars, TF_SWITCH_EMPTY_HOLD_MS, FIRST_NOTE_DELAY_MS } from './useBarSnapshotBars'
 import { getBarStore, _resetBarStoreForTests } from '../../data/barStore/index'
 import { keyOf } from '../../data/barStore/types'
 import { memClear } from '../../utils/barsMemCache'
@@ -61,8 +73,10 @@ function arm(tf, deep) {
   const st = getBarStore()
   const K = keyOf({ sym: 'VSX', tf })
   vi.spyOn(st, 'cutShort').mockReturnValue(false)
-  const state = { deep }
+  const state = { deep, gone: false }
   vi.spyOn(st, 'deepPending').mockImplementation((k) => k === K && state.deep)
+  // (follow-up of #3381) the deep read failed, was shed or answered partial (network.deepUnavailable)
+  vi.spyOn(st, 'deepUnavailable').mockImplementation((k) => k === K && !state.deep && state.gone)
   vi.spyOn(st.network, 'subscribeSettled').mockImplementation((k, cb) => { settleCbs.add(cb); return () => settleCbs.delete(cb) })
   return state
 }
@@ -108,6 +122,160 @@ describe('a timeframe press onto D / W / M and the rows the view it will show ne
     expect(result.current.bars, 'released before the bound').toBeNull()
     await wait(400)
     expect(result.current.bars?.length, 'past the bound the held rows paint').toBe(600)
+  })
+
+  // (follow-up of #3380) PAST THE BOUND, STILL SHORT WITH MORE COMING: the held rows paint, never as the complete history
+  // (`_historyPartial`: StockChart keeps the pressed timeframe's pending marker on). After the paint the chart has SHOWN the
+  // new timeframe (StockChart writes `_shownTfRef`), so the press is no longer a switch: the marker is remembered per key.
+  const shownNow = (p, tf) => { p._shownTfRef.current = { sym: 'VSX', tf } }
+  it('P1 expiry still short with the deep history due: painted, marked partial; the deep rows landing clear it', async () => {
+    vi.useFakeTimers()
+    arm('D', true)
+    const p = params('D')
+    const { result, rerender } = renderHook((q) => useBarSnapshotBars(q), { initialProps: p })
+    land('D', 600)
+    expect(result.current._historyPartial, 'marked while still held').toBe(false)
+    await wait(TF_SWITCH_EMPTY_HOLD_MS + 200)
+    expect(result.current.bars?.length).toBe(600)
+    expect(result.current._historyPartial, 'a short page past the bound read as the complete history').toBe('press')
+    shownNow(p, 'D'); rerender({ ...p })
+    expect(result.current._historyPartial, 'the marker dropped once the new timeframe painted').toBe('press')
+    land('D', 2400)
+    expect(result.current._historyPartial, 'still marked after the covering rows landed').toBe(false)
+  })
+  it('P2 expiry still short, then the join settles with nothing more coming: the short chart is the truth, no marker', async () => {
+    vi.useFakeTimers()
+    const state = arm('D', true)
+    const p = params('D')
+    const { result, rerender } = renderHook((q) => useBarSnapshotBars(q), { initialProps: p })
+    land('D', 600)
+    await wait(TF_SWITCH_EMPTY_HOLD_MS + 200)
+    shownNow(p, 'D'); rerender({ ...p })
+    expect(result.current._historyPartial).toBe('press')
+    state.deep = false
+    act(() => { for (const cb of [...settleCbs]) cb() })
+    expect(result.current.bars?.length).toBe(600)
+    expect(result.current._historyPartial, 'marked after the join said nothing more is coming').toBe(false)
+  })
+  it('P3 a covering page never shows the marker (in time, or already held)', async () => {
+    vi.useFakeTimers()
+    arm('D', true)
+    const p = params('D')
+    const { result } = renderHook((q) => useBarSnapshotBars(q), { initialProps: p })
+    const seen = []
+    land('D', 600); seen.push(result.current._historyPartial)
+    land('D', 2400); seen.push(result.current._historyPartial)
+    await wait(TF_SWITCH_EMPTY_HOLD_MS + 200); seen.push(result.current._historyPartial)
+    expect(seen).toEqual([false, false, false])
+    const q = params('D')
+    const held = renderHook((r) => useBarSnapshotBars(r), { initialProps: q })
+    expect(held.result.current.bars?.length).toBe(2400)
+    expect(held.result.current._historyPartial).toBe(false)
+  })
+
+  // (follow-up of #3381, F1) A FAILED DEEP HISTORY IS NOT A SETTLED ONE: the busy marker ends, an honest note stays
+  // (`_historyUnavailable`: the rows shown), never a silent short chart and never a forever-busy one
+  const fails = (state) => { state.deep = false; state.gone = true; act(() => { for (const cb of [...settleCbs]) cb() }) }
+  it('F1 expiry still short, then the deep read fails: not busy, the unavailable note with the rows shown', async () => {
+    vi.useFakeTimers()
+    const state = arm('D', true)
+    const p = params('D')
+    const { result, rerender } = renderHook((q) => useBarSnapshotBars(q), { initialProps: p })
+    land('D', 600)
+    await wait(TF_SWITCH_EMPTY_HOLD_MS + 200)
+    shownNow(p, 'D'); rerender({ ...p })
+    expect(result.current._historyPartial).toBe('press')
+    fails(state)
+    expect(result.current.bars?.length).toBe(600)
+    expect(result.current._historyPartial, 'busy forever after the deep read failed').toBe(false)
+    expect(result.current._historyUnavailable, 'a failed deep read left a silent short chart').toBe(600)
+  })
+  it('F2 the deep read fails DURING the hold: the rows paint at once, with the note (never silent)', () => {
+    const state = arm('D', true)
+    const { result } = renderHook((q) => useBarSnapshotBars(q), { initialProps: params('D') })
+    land('D', 600)
+    expect(result.current.bars).toBeNull()
+    fails(state)
+    expect(result.current.bars?.length).toBe(600)
+    expect(result.current._historyUnavailable).toBe(600)
+    expect(result.current._historyPartial).toBe(false)
+  })
+  it('F3 unavailable, then the retry brings covering rows: the note clears', async () => {
+    const state = arm('D', true)
+    const { result } = renderHook((q) => useBarSnapshotBars(q), { initialProps: params('D') })
+    land('D', 600)
+    fails(state)
+    expect(result.current._historyUnavailable).toBe(600)
+    state.gone = false
+    land('D', 2400)
+    expect(result.current._historyUnavailable).toBe(0)
+    expect(result.current._historyPartial).toBe(false)
+  })
+  it('F4 CONTROL: a settle with nothing more existing shows no note (the short chart is the truth)', () => {
+    const state = arm('D', true)
+    const { result } = renderHook((q) => useBarSnapshotBars(q), { initialProps: params('D') })
+    land('D', 600)
+    state.deep = false
+    act(() => { for (const cb of [...settleCbs]) cb() })
+    expect(result.current.bars?.length).toBe(600)
+    expect(result.current._historyUnavailable).toBe(0)
+  })
+
+  // ⛔ (re-review of #3381, b) ANY FIRST PAINT, not only a timeframe press: a symbol switch / mount whose D rows are short of
+  // the view while the deep history is unavailable shows the note; settled with nothing more existing, it does not
+  it('S1 a symbol switch (no timeframe press) painting short while the deep history is unavailable: the note', () => {
+    const state = arm('D', true)
+    state.deep = false; state.gone = true
+    const { result } = renderHook((q) => useBarSnapshotBars(q), { initialProps: params('D', { _shownTfRef: ref({ sym: 'OLD', tf: 'D' }) }) })
+    land('D', 600)
+    expect(result.current.bars?.length).toBe(600)
+    expect(result.current._historyUnavailable, 'a short first paint whose deep history failed was silent').toBe(600)
+    expect(result.current._historyPartial).toBe(false)
+  })
+  // ⛔ (review of #3381, S1) a first paint while DUE, short of the view: the loading note ('first': no pressed timeframe to
+  // mark); and when the read then FAILS, the unavailable note. Armed only on 'unavailable', it stayed silent.
+  it('S3 a symbol switch paints 300 of a 1,000-row view while due, then the full read fails: loading, then the note', async () => {
+    vi.useFakeTimers()
+    const state = arm('D', true)
+    const { result, rerender } = renderHook((q) => useBarSnapshotBars(q), { initialProps: params('D', { _shownTfRef: ref({ sym: 'OLD', tf: 'D' }), _chartRef: chartShowing(600) }) })
+    land('D', 300)
+    expect(viewNeedOfSpan(600)).toBe(1000)
+    expect(result.current.bars?.length).toBe(300)
+    // (lead's rule) not at once: only once still due FIRST_NOTE_DELAY_MS after the paint (a fast join never flashes a note)
+    expect(result.current._historyPartial, 'the loading note flashed at once').toBe(false)
+    await wait(FIRST_NOTE_DELAY_MS + 50)
+    expect(result.current._historyPartial, 'a short first paint still due after the delay read as complete').toBe('first')
+    rerender(params('D', { _shownTfRef: ref({ sym: 'VSX', tf: 'D' }), _chartRef: chartShowing(600) }))   // (painted: no longer a first paint)
+    fails(state)
+    expect(result.current._historyPartial).toBe(false)
+    expect(result.current._historyUnavailable, 'a due first paint whose read then failed stayed silent').toBe(300)
+  })
+  it('S4 a first paint short while due whose join lands within the delay (300 ms): never the loading note', async () => {
+    vi.useFakeTimers()
+    const state = arm('D', true)
+    const { result } = renderHook((q) => useBarSnapshotBars(q), { initialProps: params('D', { _shownTfRef: ref({ sym: 'OLD', tf: 'D' }), _chartRef: chartShowing(600) }) })
+    land('D', 300)
+    const seen = [result.current._historyPartial]
+    await wait(300); seen.push(result.current._historyPartial)
+    state.deep = false
+    land('D', 2400)                                                    // the join lands at 300 ms
+    await wait(FIRST_NOTE_DELAY_MS + 200); seen.push(result.current._historyPartial)
+    expect(seen, 'the note flashed on a fast join').toEqual([false, false, false])
+  })
+  it('S5 a failure right after a short first paint: the unavailable note at once, no delay', () => {
+    const state = arm('D', true)
+    const { result } = renderHook((q) => useBarSnapshotBars(q), { initialProps: params('D', { _shownTfRef: ref({ sym: 'OLD', tf: 'D' }), _chartRef: chartShowing(600) }) })
+    land('D', 300)
+    fails(state)
+    expect(result.current._historyUnavailable).toBe(300)
+  })
+  it('S2 CONTROL: the same first paint with nothing more existing (settled): no note', () => {
+    const state = arm('D', true)
+    state.deep = false
+    const { result } = renderHook((q) => useBarSnapshotBars(q), { initialProps: params('D', { _shownTfRef: ref({ sym: 'OLD', tf: 'D' }) }) })
+    land('D', 600)
+    expect(result.current.bars?.length).toBe(600)
+    expect(result.current._historyUnavailable).toBe(0)
   })
 
   it('V4 W pressed: the same rule', () => {
