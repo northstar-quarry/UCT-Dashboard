@@ -228,8 +228,9 @@ def references(which: str, bars: list[dict], spy: list[dict]) -> dict:
         R["insideBar"] = [flag(i >= 1 and h[i] <= h1[i] and l[i] >= l1[i], i >= 1) for i in range(n)]
         R["outsideBar"] = [flag(i >= 1 and h[i] > h1[i] and l[i] < l1[i], i >= 1) for i in range(n)]
     elif which == "average_daily_range":
-        r = [h[i] / l[i] - 1 for i in range(n)]
-        a = sma(r, 20)
+        # version 2 (2026-11-30): UCT's one ADR %, the Screener's: the mean of (high - low) / close over 21 bars
+        r = [(h[i] - l[i]) / c[i] for i in range(n)]
+        a = sma(r, 21)
         R["adr"] = [a[i] * 100 if ok(a[i]) else NAN for i in range(n)]
         R["todayPct"] = [r[i] / a[i] * 100 if ok(a[i]) and a[i] else NAN for i in range(n)]
     elif which == "ema_10_21_trend":
