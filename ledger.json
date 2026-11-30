@@ -21747,6 +21747,110 @@
     "SGHC",
     "EGBN"
    ]
+  },
+  {
+   "id": "cloud/46343994399-1/COV-def-m1-arrows",
+   "at": "2026-11-30T03:30:07+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SMG",
+    "ENB",
+    "BCSF",
+    "VSH",
+    "EIX",
+    "ASST",
+    "RDWR",
+    "MTZ",
+    "DOX",
+    "BBT",
+    "VACI",
+    "WAL",
+    "MLKN"
+   ],
+   "reused": [
+    "SMG",
+    "ENB",
+    "BCSF",
+    "VSH",
+    "EIX",
+    "ASST",
+    "RDWR",
+    "MTZ",
+    "DOX",
+    "BBT",
+    "VACI",
+    "WAL",
+    "MLKN"
+   ]
+  },
+  {
+   "id": "cloud/46343994399-1/COV-zo-m1-arrows",
+   "at": "2026-11-30T03:30:07+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RXRX",
+    "WH",
+    "MKL",
+    "HTH",
+    "SN",
+    "SANA",
+    "CLDT",
+    "DOC",
+    "VOXR",
+    "ADSK",
+    "BCC",
+    "RLX",
+    "ROK"
+   ],
+   "reused": [
+    "RXRX",
+    "WH",
+    "MKL",
+    "HTH",
+    "SN",
+    "SANA",
+    "CLDT",
+    "DOC",
+    "VOXR",
+    "ADSK",
+    "BCC",
+    "RLX",
+    "ROK"
+   ]
+  },
+  {
+   "id": "cloud/46343994399-1/COV-tf-def",
+   "at": "2026-11-30T03:30:07+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FRT",
+    "BRX",
+    "PHG",
+    "TBN"
+   ],
+   "reused": [
+    "FRT",
+    "BRX",
+    "PHG",
+    "TBN"
+   ]
+  },
+  {
+   "id": "cloud/46343994399-1/COV-tf-zo",
+   "at": "2026-11-30T03:30:07+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SWBI",
+    "CHDN",
+    "SSL",
+    "RZLV"
+   ],
+   "reused": [
+    "SWBI",
+    "CHDN",
+    "SSL",
+    "RZLV"
+   ]
   }
  ]
 }
