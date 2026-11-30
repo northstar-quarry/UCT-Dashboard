@@ -68,6 +68,15 @@ def validate(definition: dict) -> None:
     unknown = [d for d in data if d not in known]
     if unknown:
         raise ValueError(f"compute.data: {', '.join(unknown[:5])} is not a UCT data read")
+    # ⭐⭐ (2026-11-30, gap #1) the other symbols / higher timeframes it declares: SHAPE only (`defSchema.js`'s twin);
+    # which ones can be read is refused by name where it is computed (`script_server_lane.read_refusal`)
+    for key in ("symbols", "timeframes"):
+        names = compute.get(key)
+        if names is None:
+            continue
+        if (not isinstance(names, list) or len(names) > 64
+                or not all(isinstance(n, str) and n.strip() and len(n) <= 16 for n in names)):
+            raise ValueError(f"compute.{key}: a list of names (at most 64, each at most 16 characters)")
     plots = definition.get("plots")
     if not isinstance(plots, list) or not plots or not all(isinstance(p, dict) and p.get("key") for p in plots):
         raise ValueError("plots: a JavaScript indicator declares at least one plot, each with its output key")
