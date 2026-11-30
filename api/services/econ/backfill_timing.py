@@ -21,8 +21,16 @@ with the agency's own stated release time):
   4. funding lapse      calendars/funding_lapses.json: a row of an affected family whose
                         step-2 time falls in [lapse start, window end] is placed at
                         max(time, window end 23:59 ET) with window end =
-                        max(lapse end + 60 d, the family's last catch-up release), and its
-                        PIT class is downgraded to L (never U/V)
+                        max(lapse end + 60 d, the family's last catch-up release). The PIT
+                        class is NOT changed by a lapse (2026-11-30): a lapse moves WHEN a
+                        value was published, never WHAT was published, and the time placed
+                        here (or snapped in step 5) is on the late side. So a series the
+                        registry declares unrevised (`revision.type` none -> backfill_class
+                        U) stays U through a lapse, exactly as it is outside one -- the
+                        class is `pit_for` (registry declaration + back-cast periods) for
+                        every backfilled row. Before 2026-11-30 a lapse forced L, which made
+                        NSA CPI Sep-2025..Feb-2026 L although BLS never revises NSA CPI, and
+                        every CPI YoY that reads one of those months unreadable by a formula.
   5. snap               the AUTHORITATIVE release time of THIS period replaces the estimate:
                           a. calendars/release_history.json (agency archives: BLS, EIA WPSR,
                              Fed G.17, Census) -- a date-only row is the END of that ET day
@@ -372,6 +380,21 @@ def lapse_for(key: str, t: int) -> Optional[tuple[Lapse, date]]:
     return None
 
 
+def pit_for(spec, period_start) -> tuple[str, str]:
+    """(pit_class, why) of a BACKFILLED row of this series and period: the registry's own declaration
+    (`pit.backfill_class`: U exactly when `revision.type` is none, enforced by registry validation),
+    downgraded U -> L only for a period whose stored value is NOT what was published at the time in
+    this form (`BACKCAST_BEFORE`: rebased / back-cast history). Nothing else moves the class -- not a
+    funding lapse (step 4), not a snap (step 5). `why` is empty when the declaration stands."""
+    ps = timeutil.as_date(period_start)
+    pit = str((_g(spec, "pit") or {}).get("backfill_class") or PitClass.LATEST_BACKFILL.value)
+    bc = BACKCAST_BEFORE.get(str(_g(spec, "symbol") or ""))
+    if bc and pit in (PitClass.UNREVISED_HISTORY.value, PitClass.TRUE_VINTAGE.value) and \
+            ps < timeutil.as_date(bc[0]):
+        return PitClass.LATEST_BACKFILL.value, f"PIT L: {bc[1]}"
+    return pit, ""
+
+
 def place(spec, period_start, period_end, *, now: int, events: Iterable = (), periods=()) -> Optional[Placement]:
     """The conservative placement of one backfilled observation (module doc). None when
     the registry has no lag rule (the caller refuses to place history then)."""
@@ -384,12 +407,9 @@ def place(spec, period_start, period_end, *, now: int, events: Iterable = (), pe
     for tb, w in family_bounds(spec, ps, pe, periods):
         if tb > t:
             t, why = tb, [w]
-    pit = str((_g(spec, "pit") or {}).get("backfill_class") or PitClass.LATEST_BACKFILL.value)
-    bc = BACKCAST_BEFORE.get(str(_g(spec, "symbol") or ""))
-    if bc and pit in (PitClass.UNREVISED_HISTORY.value, PitClass.TRUE_VINTAGE.value) and \
-            ps < timeutil.as_date(bc[0]):
-        pit = PitClass.LATEST_BACKFILL.value
-        why.append(f"PIT L: {bc[1]}")
+    pit, pit_why = pit_for(spec, ps)
+    if pit_why:
+        why.append(pit_why)
     method = M.RULE.value
     lp = lapse_for(key, t)
     lapse_id = None
@@ -399,8 +419,8 @@ def place(spec, period_start, period_end, *, now: int, events: Iterable = (), pe
         t = max(t, _eod(wend))
         method = f"{M.RULE.value}:lapse"
         why.append(f"funding lapse {lapse.id}: >= {wend} 23:59 ET")
-        if pit in (PitClass.UNREVISED_HISTORY.value, PitClass.TRUE_VINTAGE.value):
-            pit = PitClass.LATEST_BACKFILL.value
+        # ⛔ the class is NOT touched here (module doc, step 4): a lapse delays a release, it does
+        # not revise the value, and this time is on the late side
     snap = history_snap(spec, ps, pe)
     how = "history"
     if snap is None:

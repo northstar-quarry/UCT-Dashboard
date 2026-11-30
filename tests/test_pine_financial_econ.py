@@ -186,6 +186,27 @@ def test_a_release_with_no_value_is_a_gap_never_the_older_value():
     assert kv(r) == [("2026-10-15", 3.0), ("2026-11-13", None)]
 
 
+def test_a_gap_is_read_whatever_its_class_so_a_never_published_month_is_said_by_name():
+    """2026-11-30: Oct-2026 CPI YoY needs Oct-2025 CPI, which BLS never published (2025 lapse). A NULL carries no
+    value a revision could have baked in, so even an L gap is read: the field withholds that release by name
+    instead of silently carrying September until it goes stale. An L VALUE is still never read."""
+    rows = [["2026-09-01", "2026-09-30", et(2026, 10, 15, 8, 30), 3.0, "V", 1],
+            ["2026-10-01", "2026-10-31", et(2026, 11, 13, 8, 30), None, "L", 2],
+            ["2026-11-01", "2026-11-30", et(2026, 12, 10, 8, 30), 2.8, "L", 3]]
+    r = field("UCT_CPI_YOY:D", {"cpi_yoy": rows})
+    assert kv(r) == [("2026-10-15", 3.0), ("2026-11-13", None)]
+
+
+def test_a_class_correction_at_the_same_instant_is_the_vintage_in_force():
+    """A re-class (`econ.ingest.reclassify_backfill`, `econ.derive`) appends the same value at the same instant
+    under a HIGHER release with a corrected class: that row decides, in both directions."""
+    t = et(2026, 10, 24, 8, 30)
+    up = [["2026-09-01", "2026-09-30", t, 3.74, "L", 1], ["2026-09-01", "2026-09-30", t, 3.74, "U", 7]]
+    assert kv(field("UCT_CPI_YOY:D", {"cpi_yoy": up})) == [("2026-10-26", 3.74)]
+    down = [["2026-09-01", "2026-09-30", t, 3.74, "U", 1], ["2026-09-01", "2026-09-30", t, 3.74, "L", 7]]
+    assert field("UCT_CPI_YOY:D", {"cpi_yoy": down})["points"] == []
+
+
 @pytest.mark.parametrize("key,series,rule", [
     ("UCT_FED_FUNDS_RATE:D", "fed_funds", df.RULE_DAILY),
     ("UCT_CPI_YOY:D", "cpi_yoy", df.RULE_RELEASE_MONTHLY),
