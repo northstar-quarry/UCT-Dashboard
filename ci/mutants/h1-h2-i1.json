@@ -1,0 +1,123 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "H1 / H2 / I1 / I3 (2026-11-29) a member's own data series: a dated value is placed on the day it was public, an undated value from the day UCT recorded it and never earlier, a date after today is refused, a web source's revision of the past keeps what was recorded first, a late or failed series is withheld from its lateFrom and named, one member's series is nobody else's (the Personal API writes for the token's member only), only http(s) on standard ports is fetched, and the indicator reading it says Computed from your data with where each history begins. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "H1-1",
+   "mutant": "an undated value is backfilled one day before UCT recorded it",
+   "file": "api/services/member_series.py",
+   "from": "            day, basis = recorded_on, BASIS_RECORDED",
+   "to": "            day, basis = recorded_on - timedelta(days=1), BASIS_RECORDED",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_series.py",
+   "expectRed": "never_earlier"
+  },
+  {
+   "id": "H1-2",
+   "mutant": "a value dated after today is placed",
+   "file": "api/services/member_series.py",
+   "from": "        if day > today:\n            future += 1",
+   "to": "        if False:\n            future += 1",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_series.py",
+   "expectRed": "future_date_is_refused"
+  },
+  {
+   "id": "H1-3",
+   "mutant": "a web source revising a past value overwrites what was recorded first",
+   "file": "api/services/member_series.py",
+   "from": "        if held is not None and keep_first and basis == BASIS_DATED:",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_series.py",
+   "expectRed": "revising_the_past"
+  },
+  {
+   "id": "H1-4",
+   "mutant": "a series past its lateFrom carries its last value forward (drawn stale)",
+   "file": "api/services/member_series.py",
+   "from": "                if d.isoformat() >= late:",
+   "to": "                if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_series.py",
+   "expectRed": "stops_at_its_late_day"
+  },
+  {
+   "id": "H1-5",
+   "mutant": "a failed fetch on the due day no longer withholds from that day",
+   "file": "api/services/data_freshness.py",
+   "from": "    if f is not None and f >= due:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_series.py",
+   "expectRed": "failed_fetch_on_the_due_day"
+  },
+  {
+   "id": "H1-6",
+   "mutant": "a member can delete another member's series (the tenant filter dropped)",
+   "file": "api/services/member_series.py",
+   "from": "        n = conn.execute(\"DELETE FROM member_series WHERE user_id = ? AND name = ?\", (user_id, name)).rowcount",
+   "to": "        n = conn.execute(\"DELETE FROM member_series WHERE (user_id = ? OR 1) AND name = ?\", (user_id, name)).rowcount",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_series.py",
+   "expectRed": "another_member"
+  },
+  {
+   "id": "H1-7",
+   "mutant": "a link on a non-standard port (an internal service) is accepted",
+   "file": "api/services/member_series.py",
+   "from": "    if port not in (None, 80, 443):",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_series.py",
+   "expectRed": "standard_ports"
+  },
+  {
+   "id": "H1-8",
+   "mutant": "a non-http(s) scheme (file:, ftp:, gopher:) is accepted",
+   "file": "api/services/member_series.py",
+   "from": "    if (p.scheme or \"\").lower() not in (\"http\", \"https\") or not p.hostname:",
+   "to": "    if not p.hostname:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_series.py",
+   "expectRed": "ftp:"
+  },
+  {
+   "id": "H2-1",
+   "mutant": "the Personal API writes for a member named in the body instead of the token's",
+   "file": "api/routers/notebook_personal_api.py",
+   "from": "        return await run_in_threadpool(ms.push_points, principal[\"id\"], name, points)",
+   "to": "        return await run_in_threadpool(ms.push_points, body.get(\"user_id\") or principal[\"id\"], name, points)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_series.py",
+   "expectRed": "tokens_member_only"
+  },
+  {
+   "id": "I3-1",
+   "mutant": "a link with no date column is treated as dated (its history named as the member's first dated value)",
+   "file": "api/services/member_series.py",
+   "from": "    basis = BASIS_DATED if date_field else BASIS_RECORDED",
+   "to": "    basis = BASIS_DATED",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_series.py",
+   "expectRed": "never_backfilled"
+  },
+  {
+   "id": "H1-G10-1",
+   "mutant": "an indicator reading the member's own data still says Computed from UCT data",
+   "file": "app/src/components/chart/engine/proofBadges.js",
+   "from": "      label: mine.length ? MEMBER_DATA_LABEL : 'Computed from UCT data',",
+   "to": "      label: 'Computed from UCT data',",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/memberSeries.test.js",
+   "expectRed": "Computed from your data"
+  },
+  {
+   "id": "H1-G10-2",
+   "mutant": "the badge no longer states where each series' history begins",
+   "file": "app/src/components/chart/engine/proofBadges.js",
+   "from": "    const history = [...memberHistory, ...served]",
+   "to": "    const history = [...served]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/memberSeries.test.js",
+   "expectRed": "history begins by name"
+  },
+  {
+   "id": "H1-JS-1",
+   "mutant": "a member series is not marked with its freshness on the chart (late or failed drawn as current)",
+   "file": "app/src/components/chart/engine/otherSymbols.js",
+   "from": "    const member = isMemberSeriesTicker(ticker)",
+   "to": "    const member = false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/memberSeries.test.js",
+   "expectRed": "marked with its lateFrom"
+  }
+ ]
+}

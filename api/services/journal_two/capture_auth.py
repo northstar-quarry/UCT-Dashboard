@@ -75,7 +75,12 @@ GRANTED_SCOPES = (SCOPE_CAPTURE_WRITE, SCOPE_DESTINATIONS_READ)
 # unchanged on purpose.
 SCOPE_NOTES_CREATE = "notebook:notes:create"
 SCOPE_NOTES_APPEND = "notebook:notes:append"
-PERSONAL_SCOPES = (SCOPE_NOTES_CREATE, SCOPE_NOTES_APPEND)
+# H2 (2026-11-29): a personal token may also write points into the member's own data series
+# (`/api/j2/personal/series/{name}/points`, `api/services/member_series.py`). A third PERSONAL scope, still
+# disjoint from every capture scope. Tokens minted before it carry only the two notes scopes and are refused (403)
+# at that door; the member mints a new one.
+SCOPE_SERIES_WRITE = "uct:series:write"
+PERSONAL_SCOPES = (SCOPE_NOTES_CREATE, SCOPE_NOTES_APPEND, SCOPE_SERIES_WRITE)
 KNOWN_SCOPES = frozenset(GRANTED_SCOPES + PERSONAL_SCOPES)
 
 CLIENT_TYPE = "browser_capture_extension"

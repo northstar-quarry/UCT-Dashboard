@@ -379,6 +379,13 @@ def _assert_sym_placement(root: Any, evaluating: bool = False) -> None:
                     "`sym('%s', close)` is %s, which the chart computes from UCT's own data; alerts, scans and "
                     "backtests do not read it yet, so this answers nothing rather than a value nobody measured"
                     % (node.get("value"), _formula_data_reads()[str(node.get("value"))]["words"]))
+        if evaluating and kind == "sym" and str(node.get("value")).strip().upper().startswith("MY:"):
+            # ⭐ H1 (2026-11-29) -- A MEMBER'S OWN DATA SERIES (`member_series.py`) is read by the chart for that
+            # member; this lane is handed no member's series, so it refuses by name rather than answer `na`
+            _refuse("interpret:symbol",
+                    "`sym('%s', close)` is your own data series, which the chart computes from your data; alerts, "
+                    "scans and backtests do not read it yet, so this answers nothing rather than a value nobody "
+                    "measured" % node.get("value"))
         if kind == "sym" and under_tf:
             ticker = str(node.get("value"))
             _refuse("interpret:symbol",

@@ -7359,6 +7359,14 @@ async def lifespan(app: FastAPI):
 
         threading.Thread(target=_pine_seed_jobs, daemon=True, name="pine_seed_jobs").start()
 
+    # ⭐ I1 / I3 (2026-11-29) -- a member's web data series (`api/services/member_series.py`) are fetched once
+    # per ET day after the close; a "now" source is recorded then. On the web pod, because `/api/bars/MY:*`
+    # answers from this pod's `/data/member_series.db`. Kill switch: MEMBER_SERIES_FETCH=0.
+    if (os.environ.get("MEMBER_SERIES_FETCH", "1") != "0"
+            and not _light_skip("member-series-fetch")):
+        from api.services import member_series as _member_series
+        _member_series.start_fetch_thread()
+
     # Self-healing breadth: refuse a degraded collector push (guard is in the push
     # route) AND recompute any degraded recent day from OUR bars so the Monitor's
     # current + prior days are always accurate. Boot pass fixes any leftover bad
@@ -12899,6 +12907,9 @@ app.include_router(capture_auth_router.router)
 # bearer dependency by design). Outside /api/j2/notes/..., so mount order does
 # not matter (tests/test_main_router_order.py). Neither streams.
 app.include_router(notebook_personal_api_router.router)
+# H1 / I1 / I3 (2026-11-29): the member's own data series (upload, web link, refresh, list, delete).
+from api.routers import member_series as member_series_router  # noqa: E402
+app.include_router(member_series_router.router)
 app.include_router(notebook_inbound_email_router.router)
 app.include_router(community_router.router)
 app.include_router(dashboard_signposts_router.router)

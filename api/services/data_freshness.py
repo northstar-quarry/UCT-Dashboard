@@ -132,3 +132,57 @@ def block(rule: str, last, history_begins, asof=None) -> Optional[dict]:
         return None
     return {"rule": rule, "lastUpdated": str(last)[:10],
             "historyBegins": str(history_begins)[:10] if history_begins else None, **due}
+
+
+# ── H1 / H2 / I1 / I3 (2026-11-29): A MEMBER'S OWN DATA SERIES ───────────────────────────────────────────────────────
+#
+# ``member-series`` -- a series the member brought (`api/services/member_series.py`). Its cadence is DECLARED or
+# measured from its own dates (``period_days``: one for a value recorded each day, else the median gap between its
+# newest dated values). ``nextDue`` is the first session on or after the newest value + ``period_days``; one session
+# of slack, the same as UCT's own daily feeds: ``lateFrom`` is the session after ``nextDue``.
+# ⛔ A FAILED FETCH on or after ``nextDue`` (the update was due and UCT could not get it) makes ``lateFrom`` that
+# failed day, never later: the failure is named, and the old value is not drawn past it.
+RULE_MEMBER_SERIES = "member-series"
+
+
+def is_session(d: date) -> bool:
+    return _is_session(d)
+
+
+def _session_on_or_after(d: date) -> date:
+    while not _is_session(d):
+        d += timedelta(days=1)
+    return d
+
+
+def member_due(last, period_days: int, failed_on=None) -> Optional[dict]:
+    d = _d(last)
+    if d is None:
+        return None
+    due = _session_on_or_after(d + timedelta(days=max(1, int(period_days or 1))))
+    late = _next_session(due)
+    f = _d(failed_on) if failed_on else None
+    if f is not None and f >= due:
+        late = min(late, _session_on_or_after(f))
+    return {"nextDue": due.isoformat(), "lateFrom": late.isoformat()}
+
+
+def member_block(last, history_begins, period_days: int, basis: str, failed_on=None, failed_why=None,
+                 kind: Optional[str] = None) -> Optional[dict]:
+    """The ``freshness`` block of a member's series: the H10 fields plus where its history begins and on what basis
+    (``dated`` = the first dated value in the member's data; ``recorded`` = the day UCT first recorded it), the
+    cadence used, and a failed fetch (day + reason), so the chart names it."""
+    if not last:
+        return None
+    due = member_due(last, period_days, failed_on)
+    if not due:
+        return None
+    out = {"rule": RULE_MEMBER_SERIES, "lastUpdated": str(last)[:10],
+           "historyBegins": str(history_begins)[:10] if history_begins else None, **due,
+           "historyBasis": basis, "cadenceDays": int(period_days or 1)}
+    if kind:
+        out["source"] = kind
+    if failed_on and failed_why:
+        out["failedOn"] = str(failed_on)[:10]
+        out["failedWhy"] = str(failed_why)[:200]
+    return out
