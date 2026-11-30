@@ -193,12 +193,15 @@ ACT_PASSES = [
     # and runs 15 min in 5-min chunks. Four browsers at once (2 accounts): the passes run in waves of four, in this order
     # each WAVE its own window (dispatched apart: a lane job holds one pass, so its artifact lands minutes after its window):
     # the open (9:30-9:45 ET), ~10:30 and ~12:00 ET; --live-end-at makes the pass's later sequential runs (ABBA) 10 s each
-    *[(f"live-{s}", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=900000", f"--live-sym={s}", "--one-run=1", "--run-timeout-s=1500",
-                     *(["--live-trace-ms=60000"] if s == "QQQ" else [])], 13, 0, True)
+    *[(f"live-{s}", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=900000", f"--live-sym={s}", "--one-run=1", "--run-timeout-s=1500"], 13, 0, True)
       for wave, (st, en) in (((("SPY", "NVDA", "TSLA", "AEHR")), ("14:29:30", "14:45:00")),
                              ((("QQQ", "AAPL", "AMD", "CRSR")), ("15:29:30", "15:45:00")),
                              ((("META", "PLTR", "SMCI", "BAND")), ("16:59:30", "17:15:00")))
       for s in wave],
+    # (2026-11-30, the lead: #3452 cuts live receive->paint) a SAME-MINUTE live A/B: side B of the same names in their own passes
+    # (--one-run=B), run beside the A-side passes in other lanes; the QQQ trace on B
+    *[(f"live-{s}-B", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=900000", f"--live-sym={s}", "--one-run=B", "--run-timeout-s=1500",
+                       *(["--live-trace-ms=60000"] if s == "QQQ" else [])], 13, 0, True) for s in ("QQQ", "AAPL")],
     # (2026-11-30, the lead) THE CLOSE: 15:45-16:05 ET (20:44:30-21:06Z), the board default and fully zoomed out, the server's
     # latency instruments on (--live-lat: sent_ms / ingest_ms per frame); a run that starts after the window takes 10 s
     # (--live-end-at), so each pass's artifact lands minutes after the close

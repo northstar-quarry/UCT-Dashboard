@@ -206,8 +206,12 @@ def runs_of(plan: dict, lane: dict, sides: list[dict], reps: int = 1) -> list:
         k = {a["side"]: 0, b["side"]: 0}
         # (2026-11-30, the live open) --one-run=1: ONE run of the pass, on the first side, no ABBA (a live window is the market's,
         # not repeatable; one run uploads as soon as it ends)
-        if "--one-run=1" in (plan["passes"][name].get("args") or []):
-            out.append((name, a, 1))
+        one = next((x.split("=", 1)[1] for x in (plan["passes"][name].get("args") or []) if x.startswith("--one-run=")), None)
+        if one:
+            # --one-run=1 / A: the first side; --one-run=B: side B only (two passes, one per side, run at the SAME time in two
+            # lanes: a same-minute live A/B)
+            pick = b if one.upper() == "B" else a
+            out.append((name, pick, 1))
             continue
         for r in range(max(1, reps)):
             x, y = (a, b) if (order.index(name) + r) % 2 == 0 else (b, a)
