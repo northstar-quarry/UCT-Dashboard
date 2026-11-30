@@ -9653,7 +9653,7 @@ function StockChartBody({
     bars, data, error, mutate, isValidating, compareData, idbReadyForRef, idbBarsRef,
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
-    _histPrependOn, _loadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold, _historyStaging,
+    _histPrependOn, _loadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold, _historyStaging, _historyPartial, _historyUnavailable,
   } = useChartBars({
     sym, resolvedTf, _barsTf, _econId, showExtended, isIntraday, dedupMs, breadthSeries, replayCutoff,
     // (owner, 2026-11-27) the date box's anchor: an intraday chart reads the window ending at the date (the key the
@@ -15577,7 +15577,9 @@ function StockChartBody({
   // new timeframe paints or the skeleton covers the chart, so old candles never sit silently under the new label.
   const onTfHoldRef = useRef(onTfHold)
   onTfHoldRef.current = onTfHold
-  const _tfPending = !!_tfSwitchHold && !showSkeleton
+  // (follow-up of #3380) ...and past the hold, while a press painted short of its view still waits on the deep history
+  // (`_historyPartial`): the chart is not the complete history yet, so the pressed timeframe stays marked pending
+  const _tfPending = (!!_tfSwitchHold || _historyPartial === 'press') && !showSkeleton
   useEffect(() => { try { onTfHoldRef.current?.(_tfPending) } catch { /* a host callback never breaks the chart */ } }, [_tfPending])
 
   // ⭐ THE STORE'S DEVELOPING-BAR PAINT (P3-S2) — under BARSTORE the ONLY candle / volume update()
@@ -20681,6 +20683,8 @@ function StockChartBody({
       // rows its frame is counted in (a frame reaching past them is a short paint), and the replay view lock the next
       // symbol switch frames from (a pan or zoom in change-date mode; null outside replay or with none)
       rows: bars.length,
+      // (re-review of #3348) a switch still settling (its guard re-pins the frame on the next commit); a mirror write ends it
+      settling: !!pendingTfReframeRef.current,
       // (owner, 2026-11-27) the date box's anchor and the frame it gives THESE rows (the double buffer's proof); whether
       // the date is before them (its earliest bars are shown, with a note)
       ...(() => {
@@ -20723,6 +20727,11 @@ function StockChartBody({
       const lastIdx = bars.length - 1
       const from = lastIdx - f.fromRight, to = lastIdx - f.toRight
       ts.setVisibleLogicalRange({ from, to })
+      // ⛔ (re-review of #3348, F-NEW) A FRAME WRITTEN HERE ENDS A SWITCH'S SETTLING GUARD. The double buffer's mirror (and
+      // UCT Agent's Undo) states the frame outright; a guard still armed from this chart's own switch (a hidden pane
+      // re-targeted A -> B, or to the next row) would re-pin ITS outgoing width on the next commit, and a pane flipped
+      // in between would jump in front of the member. Later phases keep this frame (the bars-from-right remap).
+      pendingTfReframeRef.current = null
       appliedRangeRef.current = f.activeRange != null ? { val: f.activeRange, from, to } : null
       userViewLockedRef.current = !!f.locked; userLockedViewRef.current = f.lock ? { ...f.lock } : null; persistViewLock()
       // (owner, 2026-11-27) the double buffer's mirror also carries the front's REPLAY view lock (getDateMeta replayLock);
@@ -21473,6 +21482,19 @@ function StockChartBody({
         </div>
       )}
       {showSkeleton && <ChartSkeleton label={_study ? 'Loading chart…' : `Loading ${sym}…`} />}
+      {/* ⛔ (follow-up of #3381) A PRESS PAINTED SHORT OF ITS VIEW IS NEVER A SILENT SHORT CHART. Its deep history failed, was
+          shed or answered partial for now: an honest, non-busy note with the rows shown, on every host. Still coming: a host
+          with the pressed timeframe's pending marker (onTfHold, ChartPane) shows that; any other host gets this note. */}
+      {!showSkeleton && _historyUnavailable > 0 && (
+        <div className={styles.historyNote} role="status" data-testid="chart-history-unavailable">
+          Full history unavailable right now, {_historyUnavailable.toLocaleString('en-US')} bars shown.
+        </div>
+      )}
+      {/* (review of #3381, S1) a FIRST paint short while due (a symbol switch, a mount) has no pressed timeframe to mark: the
+          note on every host; a timeframe press, only where no pending marker shows it */}
+      {!showSkeleton && !_historyUnavailable && (_historyPartial === 'first' || (_historyPartial === 'press' && !onTfHold)) && (
+        <div className={styles.historyNote} role="status" data-testid="chart-history-loading">Loading full history…</div>
+      )}
       {showFatalError && (
         <div className={styles.error} {...RENDER_UNAVAILABLE}>
           <span>{error?.historyShort ? `Couldn't load the full price history for ${sym}.` : _study ? 'Failed to load the chart' : `Failed to load chart for ${sym}`}</span>

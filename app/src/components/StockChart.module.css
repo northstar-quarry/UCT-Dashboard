@@ -1075,6 +1075,20 @@
 
 /* Replay / Time Machine badge — shown in top-left of chart while replay mode is active.
    Gold-bordered to match the brand accent and signal "managed/active mode" to the user. */
+/* (follow-up of #3381) a timeframe press painted short of its view: the deep history still coming (a host with no pending
+   marker) or unavailable. Small, muted, out of the way, never over the candles' interaction. */
+.historyNote {
+  position: absolute;
+  left: 12px;
+  bottom: 34px;
+  z-index: 100;
+  font-size: 11px;
+  color: var(--text-muted);
+  background: rgba(0, 0, 0, 0.35);
+  border-radius: var(--radius-sm);
+  padding: 2px 8px;
+  pointer-events: none;
+}
 .replayBadge {
   position: absolute;
   top: 8px;
