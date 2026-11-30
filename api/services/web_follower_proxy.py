@@ -101,6 +101,45 @@ NOT_ON_FOLLOWER: dict[str, str] = {
     "/api/chart/markers/{ticker}": "VENDOR-ON-MISS: provider build, refresh dedup in-process",
 }
 
+#: ⭐ THE LONG-LIVED FEEDS: GET event streams that never end on their own. Only THESE end at the shutdown signal
+#: (`guard_drain`), so a deploy's drain is not held to its full grace by them; the EventSource reconnects with its own
+#: backoff. ⛔ A FINITE answer stream (an agent turn, AI search, a notebook ask, writing help, the Compass coach) is
+#: NOT here: it keeps the grace to finish its answer. Route templates, matched like FOLLOWER_ROUTES (the census rail in
+#: tests/test_web_drain_503.py refuses an entry that is not a GET route of web or of the flow read proxy's prefixes); a
+#: POST is never a feed.
+FEED_ROUTES: dict[str, str] = {
+    "/api/stream/prices": "the live price feed (stream.py); the SPA reconnects and falls back to REST polling",
+    "/api/stream/bars": "the live bar feed (stream.py); the chart reconnects and re-merges by (ticker, tf, ts)",
+    "/api/stream/quotes": "the quote feed (quote_stream.py)",
+    "/api/stream/time-and-sales/{sym}": "the time & sales tape (time_and_sales.py)",
+    "/api/live/massive/stream": "the flow tape (massive_stream_router.py, or flow_proxy's passthrough)",
+    "/api/live/massive/curated-stream": "the curated flow tape (massive_stream_router.py)",
+    "/api/live/massive/chain-stream/{sym}": "the live options-chain quotes (live_chain_stream.py)",
+    "/api/trade-exchange-news/stream": "Trade Exchange News (trade_exchange_news.py)",
+    "/api/community/chat/stream": "the Floor live chat (community.py); messages are stored, the stream only pushes",
+}
+
+
+def is_feed(method: str, path: str) -> bool:
+    """True iff (method, path) is one of the long-lived FEED_ROUTES: a read method AND a path that a listed template
+    matches. ⛔ Matched against the templates THEMSELVES, not against whichever route serves the path: with the flow
+    read proxy on (api/flow_proxy.py), the tape is served by the catch-all `/api/live/massive/{path:path}`."""
+    if method not in READ_METHODS:
+        return False
+    from starlette.routing import Match
+    scope = {"type": "http", "method": "GET", "path": path, "root_path": ""}
+    return any(r.matches(scope)[0] == Match.FULL for r in _feed_matchers(tuple(FEED_ROUTES)))
+
+
+@functools.lru_cache(maxsize=4)
+def _feed_matchers(templates: tuple):
+    from starlette.routing import Route
+
+    async def _never(request):                              # a matcher only; never called
+        raise RuntimeError("feed matcher")
+    return tuple(Route(t, _never, methods=["GET"]) for t in templates)
+
+
 #: Hop-by-hop headers (RFC 9110 7.6.1) plus our own marker: never forwarded in either direction.
 HOP_BY_HOP = frozenset({b"connection", b"keep-alive", b"proxy-authenticate", b"proxy-authorization", b"proxy-connection",
                         b"te", b"trailer", b"transfer-encoding", b"upgrade", b"x-web-hop",
@@ -178,12 +217,16 @@ class WebRoleMiddleware:
             await self.app(scope, receive, send)
             return
         role = web_roles.role()
+        route_app = self.route_app or scope.get("app")
+
+        def feed() -> bool:                 # asked only when an answer starts as an event stream
+            return is_feed(scope.get("method", ""), scope.get("path", ""))
+
         if role == "solo":
-            await guard_drain(self.app, scope, receive, send)
+            await guard_drain(self.app, scope, receive, send, is_feed=feed)
             return
-        if role == "follower" and not follower_serves(self.route_app or scope.get("app"), scope.get("method", ""),
-                                                      scope.get("path", "")):
-            await proxy_to_leader(scope, receive, send)
+        if role == "follower" and not follower_serves(route_app, scope.get("method", ""), scope.get("path", "")):
+            await proxy_to_leader(scope, receive, send, is_feed=feed)
             return
         tag = web_roles.served_by().encode()
 
@@ -193,7 +236,7 @@ class WebRoleMiddleware:
                 message["headers"] = [*message.get("headers", ()), (SERVED_BY, tag)]
             await send(message)
 
-        await guard_drain(self.app, scope, receive, send_tagged)
+        await guard_drain(self.app, scope, receive, send_tagged, is_feed=feed)
 
 
 async def _shed(send, why: str) -> None:
@@ -222,13 +265,14 @@ def _is_event_stream(message) -> bool:
     return False
 
 
-async def guard_drain(app, scope, receive, send, why: str = "draining") -> None:
+async def guard_drain(app, scope, receive, send, why: str = "draining", is_feed=None) -> None:
     """Run `app`; when the server CANCELS it (uvicorn's graceful-shutdown timeout) before it started its response,
     answer 503 + Retry-After: 2 + no-store instead of uvicorn's 500, then re-raise the cancellation.
 
-    ⭐ AN SSE STREAM ENDS AT THE SHUTDOWN SIGNAL (`web_roles.shutdown_event`): its handler is cancelled (its generator's
-    `finally` runs) and the response is closed cleanly, so uvicorn's drain waits only for real request work instead
-    of its full grace. The EventSource reconnects with its own backoff, onto whichever container answers next."""
+    ⭐ A FEED ENDS AT THE SHUTDOWN SIGNAL (`web_roles.shutdown_event`): an answer that starts as an event stream AND
+    for which `is_feed()` says yes (FEED_ROUTES) has its handler cancelled at that moment (its generator's `finally`
+    runs) and the response closed cleanly, so uvicorn's drain is not held to its full grace by it. The EventSource
+    reconnects with its own backoff. Every other answer, a finite answer stream included, keeps the grace."""
     started = False
     ending = False
     watcher = None
@@ -245,7 +289,8 @@ async def guard_drain(app, scope, receive, send, why: str = "draining") -> None:
         if message.get("type") == "http.response.start":
             started = True
             ev = web_roles.shutdown_event()
-            if ev is not None and me is not None and watcher is None and _is_event_stream(message):
+            if (ev is not None and me is not None and watcher is None and is_feed is not None
+                    and _is_event_stream(message) and is_feed()):
                 watcher = asyncio.ensure_future(end_at_shutdown(ev))
         await send(message)
 
@@ -271,9 +316,10 @@ async def guard_drain(app, scope, receive, send, why: str = "draining") -> None:
             watcher.cancel()
 
 
-async def proxy_to_leader(scope, receive, send, port: int | None = None) -> None:
+async def proxy_to_leader(scope, receive, send, port: int | None = None, is_feed=None) -> None:
     """Stream this request to the leader's loopback port and its answer back. Never raises to the server, except
-    the server's own cancellation, which first answers a retryable 503 when the answer had not started."""
+    the server's own cancellation, which first answers a retryable 503 when the answer had not started. A relayed
+    FEED (`is_feed`, as in guard_drain) ends at this process's shutdown signal."""
     disconnected = asyncio.Event()
     started = False
 
@@ -284,7 +330,7 @@ async def proxy_to_leader(scope, receive, send, port: int | None = None) -> None
         await send(message)
 
     try:
-        await _hand_off(scope, receive, tracked, port, disconnected)
+        await _hand_off(scope, receive, tracked, port, disconnected, is_feed)
     except asyncio.CancelledError:
         if not started and not disconnected.is_set():
             _log.warning("[web-follower] hand-off cancelled before the leader's answer started (shutdown drain): 503")
@@ -292,7 +338,7 @@ async def proxy_to_leader(scope, receive, send, port: int | None = None) -> None
         raise
 
 
-async def _hand_off(scope, receive, send, port, disconnected: asyncio.Event) -> None:
+async def _hand_off(scope, receive, send, port, disconnected: asyncio.Event, is_feed=None) -> None:
     import httpx
     port = web_roles.LEADER_PORT if port is None else port
     raw_path = scope.get("raw_path") or scope.get("path", "/").encode()
@@ -355,7 +401,7 @@ async def _hand_off(scope, receive, send, port, disconnected: asyncio.Event) -> 
         start = {"type": "http.response.start", "status": resp.status_code,
                  "headers": [(k, v) for k, v in resp.headers.raw if k.lower() not in HOP_BY_HOP]}
         await send(start)
-        if _is_event_stream(start):
+        if is_feed is not None and _is_event_stream(start) and is_feed():
             stream_started.set()
         try:
             async for chunk in resp.aiter_raw():

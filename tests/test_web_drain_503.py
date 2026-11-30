@@ -357,6 +357,15 @@ def _sse_app(with_middleware: bool) -> FastAPI:
                 SSE_CLOSED.append("closed")
         return StreamingResponse(gen(), media_type="text/event-stream")
 
+    @app.post("/api/agent/turn/stream")
+    async def agent_turn():                         # a FINITE answer stream: keeps the grace to finish
+        async def gen():
+            for i in range(4):
+                yield f"data: part {i}\n\n".encode()
+                await asyncio.sleep(0.25)
+            yield b"data: [DONE]\n\n"
+        return StreamingResponse(gen(), media_type="text/event-stream")
+
     @app.get("/api/export")
     async def export():
         async def gen():
@@ -468,3 +477,59 @@ async def test_a_streamed_answer_that_is_not_sse_runs_to_its_end(monkeypatch, ro
         await wfp.aclose()
     assert web_roles._signalled
     assert body == b"row 0\nrow 1\nrow 2\nrow 3\n"
+
+
+@pytest.mark.parametrize("role", ["solo", "leader", "follower"])
+async def test_a_finite_answer_stream_at_the_signal_is_not_cancelled(monkeypatch, role):
+    """An agent turn (event-stream, but an ANSWER that ends) keeps the grace: every part and its [DONE] arrive."""
+    monkeypatch.setattr(web_roles, "_role", role)
+    lport, port = _free_port(), _free_port()
+    monkeypatch.setattr(web_roles, "LEADER_PORT", lport)
+    monkeypatch.setattr(wfp, "FOLLOWER_ROUTES", {})
+    web_roles.watch_shutdown_signals()
+    leader = await _serve(_sse_app(False), lport)
+    srv = await _serve(_sse_app(True), port, grace=10)
+    lines = []
+    try:
+        async with httpx.AsyncClient(timeout=15) as c:
+            async with c.stream("POST", f"http://127.0.0.1:{port}/api/agent/turn/stream") as r:
+                assert r.headers["content-type"].startswith("text/event-stream")
+                async for line in r.aiter_lines():
+                    if line.startswith("data:"):
+                        lines.append(line)
+                        if len(lines) == 1:
+                            web_roles.begin_shutdown()
+                            srv[0].should_exit = True
+        await asyncio.wait_for(srv[1], 8)
+    finally:
+        await _stop(srv, leader)
+        await wfp.aclose()
+    assert lines == ["data: part 0", "data: part 1", "data: part 2", "data: part 3", "data: [DONE]"]
+
+
+def test_every_feed_is_a_get_route_of_the_real_app_with_a_reason():
+    """The census: FEED_ROUTES names real GET routes (a typo or a renamed route is refused), and no finite answer
+    stream of the real app is on it. The control proves the matcher reads the REAL route table."""
+    from api.main import app
+    from api import flow_proxy
+    from api.live_chain_stream import router as chain_router
+    from starlette.routing import Route
+    gets = {r.path for r in app.routes if isinstance(r, Route) and "GET" in (r.methods or ())}
+    # The flow-worker serves the chain stream; web reaches it through the flow read proxy's prefix.
+    proxied = {r.path for r in chain_router.routes if isinstance(r, Route) and "GET" in (r.methods or ())}
+    for template, reason in wfp.FEED_ROUTES.items():
+        via_proxy = template in proxied and any(template.startswith(p + "/") for p in flow_proxy.PROXY_PREFIXES)
+        assert template in gets or via_proxy, f"{template} is not a GET route of api.main:app (or of the flow proxy)"
+        assert len(reason.strip()) >= 15, template
+    for finite in ("/api/agent/turn/stream", "/api/ai-search/stream", "/api/j2/ask/stream",
+                   "/api/j2/notes/{note_id}/writing-help/stream", "/api/j2/accounts/{account_id}/coach/chat/stream"):
+        assert finite not in wfp.FEED_ROUTES
+    assert wfp.is_feed("GET", "/api/stream/time-and-sales/NVDA")
+    assert wfp.is_feed("GET", "/api/stream/prices")
+    assert wfp.is_feed("GET", "/api/live/massive/stream")          # also when the proxy's catch-all serves it
+    assert not wfp.is_feed("GET", "/api/live/massive/recent")
+    assert not wfp.is_feed("POST", "/api/agent/turn/stream")
+    assert not wfp.is_feed("POST", "/api/stream/prices")           # a feed's path, but a write is never a feed
+    assert not wfp.is_feed("POST", "/api/ai-search/stream")
+    assert not wfp.is_feed("GET", "/api/stream/prices/extra")
+    assert not wfp.is_feed("GET", "/api/no-such-route-anywhere")

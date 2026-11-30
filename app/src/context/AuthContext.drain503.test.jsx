@@ -1,14 +1,16 @@
 // app/src/context/AuthContext.drain503.test.jsx
 //
-// A web deploy drain answers 503 + Retry-After (api/services/web_follower_proxy.py `_shed`). Sign-in, the 2FA step
-// and sign-out ride it (lib/retryAfter503.js) so the member never resubmits; a 503 that outlasts the retries shows the
-// honest restarting message. Uses the REAL AuthProvider with a stubbed fetch.
+// A web deploy drain answers 503 + Retry-After (api/services/web_follower_proxy.py `_shed`). Sign-in and sign-out
+// ride it (lib/retryAfter503.js) so the member never resubmits; a 503 that outlasts the retries shows the honest
+// restarting message. The 2FA step is NOT retried (a backup code is one-time) and shows the message at once.
+// Uses the REAL AuthProvider with a stubbed fetch.
 //
 // Mutation proof (restore from a saved copy, never `git checkout`):
-//   1. login uses plain fetch                  -> "login answered 503 then 200 signs in" RED
-//   2. fetchRiding503 ignores Retry-After       -> all three ride rails RED
-//   3. MAX_RETRIES unbounded (100)              -> "a 503 that persists" RED (3 calls)
-//   4. failureDetail drops the 503 fallback     -> "a 503 with no readable detail" RED
+//   1. login / logout use plain fetch           -> their ride rails RED
+//   2. verifyTotp rides the 503                  -> "the 2FA step is NOT retried" RED
+//   3. fetchRiding503 ignores Retry-After        -> the ride rails RED
+//   4. MAX_RETRIES unbounded (100)               -> "a 503 that persists" RED
+//   5. failureDetail drops the 503 fallback      -> both "no readable detail" rails RED
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { AuthProvider, useAuth } from './AuthContext'
@@ -101,12 +103,20 @@ describe('sign-in rides a deploy drain', () => {
     expect(calls('/api/auth/login')).toBe(1)
   })
 
-  it('the 2FA step rides it too', async () => {
+  it('the 2FA step is NOT retried (a cancelled verify may have spent a backup code): one call, the honest message', async () => {
     routes['/api/auth/login/totp-verify'] = [shed(), okRes(LOGIN_OK)]
     await mounted()
     fireEvent.click(screen.getByText('totp'))
-    await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('member@uct.dev'))
-    expect(calls('/api/auth/login/totp-verify')).toBe(2)
+    await waitFor(() => expect(window.__err).toBe(SHED_DETAIL))
+    expect(calls('/api/auth/login/totp-verify')).toBe(1)
+    expect(screen.getByTestId('user')).toHaveTextContent('none')
+  })
+
+  it('a 2FA 503 from a gateway (no readable detail) also says the server is restarting', async () => {
+    routes['/api/auth/login/totp-verify'] = [gateway503()]
+    await mounted()
+    fireEvent.click(screen.getByText('totp'))
+    await waitFor(() => expect(window.__err).toBe(RESTARTING_MESSAGE))
   })
 
   it('sign-out is retried until the server really ended the session', async () => {

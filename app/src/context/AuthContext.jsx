@@ -401,8 +401,8 @@ export function AuthProvider({ children }) {
     return () => { gone = true; uninstall?.(); setRecoveryAuthCheck(null) }
   }, [recheckIdentity])
 
-  // ⭐ login / verifyTotp / logout ride a deploy drain's 503 + Retry-After (lib/retryAfter503.js): the member never
-  // resubmits because a container was restarting.
+  // ⭐ login / logout ride a deploy drain's 503 + Retry-After (lib/retryAfter503.js): the member never resubmits
+  // because a container was restarting. verifyTotp does not (see there).
   const login = async (email, password) => {
     const res = await fetchRiding503('/api/auth/login', {
       method: 'POST',
@@ -428,7 +428,9 @@ export function AuthProvider({ children }) {
   // Second half of a 2FA login: the challenge token from login() plus a
   // 6-digit authenticator code (or a backup code) → real session.
   const verifyTotp = async (challengeToken, code) => {
-    const res = await fetchRiding503('/api/auth/login/totp-verify', {
+    // ⛔ NOT ridden (unlike login / logout): a verify the drain cancelled may already have spent a one-time backup
+    // code, so a silent retry could answer "invalid code". A 503 shows the honest restarting message instead.
+    const res = await fetch('/api/auth/login/totp-verify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ challenge_token: challengeToken, code }),

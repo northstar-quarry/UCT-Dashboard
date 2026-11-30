@@ -59,8 +59,8 @@ LEADER_PORT = int(os.environ.get("WEB_LEADER_PORT", "18998") or 18998)
 #: default RAILWAY_DEPLOYMENT_DRAINING_SECONDS is 0) after SIGTERM. The leader's worst case is this grace, the
 #: follower hold below (to GRACEFUL_SHUTDOWN_S + DRAIN_MARGIN_S from the signal), LOOPBACK_TAIL_S, the rest of the
 #: lifespan shutdown (measured 2.2-4.9 s on 2026-11-30 INCLUDING the old 5 s loopback wait) and serve_dual's thread
-#: join (THREAD_JOIN_SECONDS, 3): about 16 + 2 + 3 + 3 = 24 s. Raise this only with drainingSeconds. SSE streams end
-#: at the signal (`watch_shutdown_signals`), so a deploy with no slow request finishes its drain in well under this.
+#: join (THREAD_JOIN_SECONDS, 3): about 16 + 2 + 3 + 3 = 24 s. Raise this only with drainingSeconds. The long-lived
+#: feeds end at the signal (`watch_shutdown_signals`), so a deploy with no slow request finishes its drain well under this.
 GRACEFUL_SHUTDOWN_S = 15
 #: The leader keeps its hand-off port serving until the followers' own drain is over (they cancel at
 #: GRACEFUL_SHUTDOWN_S), plus this margin, so an in-flight hand-off never meets a closed leader.
@@ -415,9 +415,10 @@ _shutdown: dict = {}
 
 def watch_shutdown_signals() -> None:
     """Called first thing in the lifespan, EVERY role (uvicorn has installed its signal handlers by then). From the
-    first SIGTERM/SIGINT on, `shutdown_event()` is set: `web_follower_proxy.guard_drain` ends every open SSE stream at
-    that moment, so the graceful drain waits only for real request work (before 2026-11-30 the never-ending streams
-    held every drain to its full grace, then were cancelled). Idempotent."""
+    first SIGTERM/SIGINT on, `shutdown_event()` is set: `web_follower_proxy.guard_drain` ends every open long-lived
+    FEED (`FEED_ROUTES`: prices, bars, quotes, the tapes, news, Floor chat) at that moment, so the graceful drain waits
+    only for real request work (before 2026-11-30 the never-ending feeds held every drain to its full grace, then were
+    cancelled). A finite answer stream keeps the grace. Idempotent."""
     import asyncio
     try:
         loop = asyncio.get_running_loop()
