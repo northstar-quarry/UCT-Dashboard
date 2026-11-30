@@ -34,7 +34,7 @@ import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, deviceRefusal
 import { fullBarsFor } from '../../utils/barsBackfill'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
-import { keyOf, parseKey, STATUS, isDateTf, dateLabelToUnix } from '../../data/barStore/types'
+import { keyOf, parseKey, STATUS, isDateTf, dateLabelToUnix, PERIOD_SEC } from '../../data/barStore/types'
 import { isNativeTf, fetchTf, resampleSpec } from './timeframes'
 import { resolveDailyTodaySeed, useCompareBars } from './useLegacyChartBars'
 import { resample, resampleForSpec } from '../../utils/resampleBars'
@@ -143,6 +143,27 @@ function lastDailyBarInsane(arr) {
 /** (2026-11-28) How long a timeframe press keeps the frame on screen while the new key holds no rows at all: the symbol
  *  hand-off's own budget (HANDOFF_HANG_MS, hooks/handoffBudget.js), one number for both. */
 export const TF_SWITCH_EMPTY_HOLD_MS = HANDOFF_HANG_MS
+
+/**
+ * ⛔ (2026-11-30, production rig 46447376873: BCSF D -> 1m painted a kept copy whose tail was 10:20 under a 10:22 forming
+ * bucket, then jumped) DOES A PRESS HOLD THE SHOWN FRAME INSTEAD OF PAINTING THIS KEY'S COPY? `answered` alone said "this
+ * network life answered" with no time: a key kept alive by a dwell or a linked chart, answered minutes ago and fed by
+ * nothing since, read answered and its stale tail painted. Now:
+ *   - not answered in this life: the unanswered rules (`unanswered()`: behind the forming bucket, unproven off hours, a
+ *     stale forming bar) decide, as before;
+ *   - answered, out of session (no forming bucket): settled by that answer, as before;
+ *   - answered at or after the start of the bucket BEFORE the forming one (`answeredAt`, the network's last successful
+ *     tail answer): fresh, paints at once (a quiet name's tail is the server's truth);
+ *   - answered earlier: a KEPT copy. It paints only when its tail reaches the forming bucket minus one; otherwise the
+ *     press holds the previous frame for this life's next answer (TF_SWITCH_EMPTY_HOLD_MS bounds it).
+ * Pure.
+ */
+export function keptCopyHeldOnPress({ tail, forming, step, answered, answeredAt, unanswered }) {
+  if (!answered) return !!unanswered()
+  if (forming == null) return false
+  if (Number.isFinite(answeredAt) && Number.isFinite(step) && answeredAt >= (forming - step) * 1000) return false
+  return typeof tail === 'number' && Number.isFinite(step) && tail < forming - step
+}
 /** (review of #3187) The longest the frame on screen is kept on an Extended / Regular hours press whose held rows stop
  *  short of the new session's frontier, waiting for the key's answer in that session (the timeframe press's bound). */
 export const SESSION_SWITCH_HOLD_MS = TF_SWITCH_EMPTY_HOLD_MS
@@ -445,9 +466,20 @@ export function useBarSnapshotBars({
   // (review of #3063) a 503 `warming` is not an answer for this rule: it keeps holding (the store marks the key answered
   // and keeps the copy chosen, so without this the gapped copy painted on the warming answer: lakeHoldAwaited H8)
   const _answeredRows = _answered && snap?.error !== 'warming'
-  const _behindForming = _fromOtherTf && isIntraday && !_isCustomTf && !!snap && !_answeredRows && (() => {
+  // (2026-11-30) when this life last answered, subscribed with `_answered` (a later answer wakes it: network.js)
+  const _answeredAt = useSyncExternalStore(
+    useCallback((cb) => (key && (_isTfSwitch || _fromOtherTf) ? store.network.subscribeAnswered(key, cb) : () => {}),
+      [store, key, _isTfSwitch, _fromOtherTf]),
+    () => (key ? (store.network.answeredAt?.(key) ?? null) : null),
+    () => null,
+  )
+  const _behindForming = _fromOtherTf && isIntraday && !_isCustomTf && !!snap && (() => {
     const tail = snap.developing?.t ?? (snap.bars.length ? snap.bars[snap.bars.length - 1].t : null)
     const f = expectedFormingBar(resolvedTf, serverNow(), { session: showExtended ? 'extended' : 'rth' })
+    return keptCopyHeldOnPress({ tail, forming: f, step: PERIOD_SEC[String(resolvedTf)], answered: _answeredRows,
+      answeredAt: _answeredAt, unanswered: () => _behindUnanswered(snap, tail, f) })
+  })()
+  function _behindUnanswered(snap, tail, f) {
     if (f != null && typeof tail === 'number' && tail < f) return true
     // ⛔ (2026-11-28, EVGN D -> 1m, above) out of session, a copy the server has not proved complete through the last close
     // (local, or an answer of an earlier life: review of #3156) is not a frame to paint on a press either: held for this
@@ -458,7 +490,7 @@ export function useBarSnapshotBars({
     // stream's PAIR status says nothing about THIS key (a D chart streams sym:1 for its own fold and the frames go to the
     // D key only); a key the stream really feeds has a forming bar written seconds ago, which this rule already passes.
     return f != null && !!snap.developing && snap.developing.t >= f && devWrittenStale(snap.developing, snap, serverNow())
-  })()
+  }
   // ⭐⭐ (review of #3187, F1) AN EXTENDED / REGULAR HOURS PRESS NEVER PAINTS A SHORT SESSION. The press keeps the key
   // (barStore index.js `retune`): its rows are both sessions', but their FRESHNESS was judged for the session it was
   // shown in. A key shown in the regular session after the close was polled against the 16:00 frontier and streamed the
