@@ -50,6 +50,27 @@ FOLLOWER_BUDGET_MB = int(os.environ.get("WEB_FOLLOWER_BUDGET_MB", "2048") or 204
 #: The leader's loopback-only port: the follower hand-off (the same app, lifespan off).
 LEADER_PORT = int(os.environ.get("WEB_LEADER_PORT", "18998") or 18998)
 
+#: ⭐ THE DEPLOY DRAIN (2026-11-30: a member got HTTP 500 on POST /api/auth/login and on sign-out during the 07:02Z
+#: swap). Seconds uvicorn lets in-flight requests finish after SIGTERM before it CANCELS them, on every web process
+#: (`api/serve_dual.build_config`, the image's plain command line). Was 5: a slow POST (a login's password hash, a
+#: sign-out) still running at 5 s was cancelled, and uvicorn answers a cancelled request that had not started its
+#: response with a 500. A request cancelled anyway now answers a retryable 503 (`web_follower_proxy.guard_drain`).
+#: ⛔ THE BUDGET: Railway SIGKILLs `web` `drainingSeconds` (30, railway.web.json and the stored setting; Railway's own
+#: default RAILWAY_DEPLOYMENT_DRAINING_SECONDS is 0) after SIGTERM. The leader's worst case is this grace, the
+#: follower hold below (to GRACEFUL_SHUTDOWN_S + DRAIN_MARGIN_S from the signal), LOOPBACK_TAIL_S, the rest of the
+#: lifespan shutdown (measured 2.2-4.9 s on 2026-11-30 INCLUDING the old 5 s loopback wait) and serve_dual's thread
+#: join (THREAD_JOIN_SECONDS, 5): about 16 + 2 + 2 + 5 = 25 s. Raise this only with drainingSeconds.
+GRACEFUL_SHUTDOWN_S = 15
+#: The leader keeps its hand-off port serving until the followers' own drain is over (they cancel at
+#: GRACEFUL_SHUTDOWN_S), plus this margin, so an in-flight hand-off never meets a closed leader.
+DRAIN_MARGIN_S = 1.0
+#: The loopback server's own grace, once the hold is over: by then every follower has finished or cancelled its
+#: requests, so anything still running there has nobody left to answer.
+LOOPBACK_TAIL_S = 2
+#: The hold ends early once the loopback has had no request in flight for this long (every follower hand-off was
+#: already in flight at SIGTERM: a follower's public listener closes then), so a quiet deploy does not wait 16 s.
+LOOPBACK_IDLE_SETTLE_S = 0.5
+
 _role = "solo"
 _lock_fh = None
 _lock_guard = threading.Lock()
@@ -376,23 +397,97 @@ async def start_leader_loopback(app, port: Optional[int] = None) -> bool:
     if sock is None:
         return False
     config = uvicorn.Config(LoopbackTokenGate(app, token), lifespan="off", log_config=None, proxy_headers=True, forwarded_allow_ips="*",
-                            timeout_graceful_shutdown=5, access_log=False)
+                            timeout_graceful_shutdown=LOOPBACK_TAIL_S, access_log=False)
     server = uvicorn.Server(config)
     task = asyncio.get_running_loop().create_task(server._serve(sockets=[sock]), name="web-leader-loopback")
     _loopback.update(server=server, task=task, sock=sock)
+    _note_shutdown_signals()
     _log.info("[web-roles] LEADER pid=%d (of %d processes): lifespan + hand-off port 127.0.0.1:%d",
               os.getpid(), workers(), sock.getsockname()[1])
     return True
 
 
-async def stop_leader_loopback(timeout: float = 5.0) -> None:
+_signalled: list = []
+_wrapped_signals: dict = {}
+
+
+def _note_shutdown_signals() -> None:
+    """Note the instant of the first SIGTERM/SIGINT this process gets, so the hand-off hold is measured from the
+    signal, not from the (later) lifespan shutdown. Wraps the handler uvicorn installed (`Server.capture_signals`,
+    `signal.signal`, main thread only); uvicorn's own handler still runs. A no-op off the main thread."""
+    import signal
+    for name in ("SIGTERM", "SIGINT", "SIGBREAK"):
+        sig = getattr(signal, name, None)
+        if sig is None or sig in _wrapped_signals:
+            continue
+        try:
+            prev = signal.getsignal(sig)
+            if not callable(prev):
+                continue
+
+            def _noted(signum, frame, _prev=prev):
+                if not _signalled:
+                    _signalled.append(time.monotonic())
+                _prev(signum, frame)
+
+            signal.signal(sig, _noted)
+            _wrapped_signals[sig] = (prev, _noted)
+        except (ValueError, OSError, TypeError):          # not the main thread / not settable here
+            continue
+
+
+def _restore_shutdown_signals() -> None:
+    import signal
+    for sig, (prev, ours) in list(_wrapped_signals.items()):
+        try:
+            if signal.getsignal(sig) is ours:
+                signal.signal(sig, prev)
+        except (ValueError, OSError, TypeError):
+            pass
+        _wrapped_signals.pop(sig, None)
+
+
+async def hold_for_followers(server, *, hold_s: Optional[float] = None, settle_s: Optional[float] = None,
+                             poll_s: float = 0.05) -> str:
+    """⛔ DRAIN ORDER. Wait before the hand-off port stops: until GRACEFUL_SHUTDOWN_S + DRAIN_MARGIN_S after the
+    shutdown signal (the followers have finished or cancelled every request by then), or sooner once the port has
+    had no request in flight for LOOPBACK_IDLE_SETTLE_S. "cap" or "idle". Without a noted signal (a server stopped
+    in-process) the hold is measured from now."""
+    import asyncio
+    hold_s = GRACEFUL_SHUTDOWN_S + DRAIN_MARGIN_S if hold_s is None else hold_s
+    settle_s = LOOPBACK_IDLE_SETTLE_S if settle_s is None else settle_s
+    deadline = (_signalled[0] if _signalled else time.monotonic()) + hold_s
+    idle_since = None
+    while True:
+        now = time.monotonic()
+        if now >= deadline:
+            return "cap"
+        if server.server_state.tasks:
+            idle_since = None
+        elif idle_since is None:
+            idle_since = now
+        elif now - idle_since >= settle_s:
+            return "idle"
+        await asyncio.sleep(poll_s)
+
+
+async def stop_leader_loopback(timeout: Optional[float] = None) -> None:
+    """Stop the hand-off port AFTER the followers' drain (`hold_for_followers`), then give what is left on it
+    LOOPBACK_TAIL_S (uvicorn cancels past that; `web_follower_proxy.guard_drain` makes a cancel before the answer
+    started a retryable 503)."""
     if not _loopback:
         return
     import asyncio
     server, task, sock = _loopback["server"], _loopback["task"], _loopback["sock"]
+    t0 = time.monotonic()
+    try:
+        why = await hold_for_followers(server)
+        _log.info("[web-roles] hand-off port held %.1fs for the followers' drain (%s)", time.monotonic() - t0, why)
+    except BaseException:                                  # noqa: BLE001 - shutdown must go on
+        pass
     server.should_exit = True
     try:
-        await asyncio.wait_for(task, timeout)
+        await asyncio.wait_for(task, LOOPBACK_TAIL_S + 1.0 if timeout is None else timeout)
     except BaseException:                                  # noqa: BLE001 - shutdown must go on
         task.cancel()
     try:
@@ -400,6 +495,7 @@ async def stop_leader_loopback(timeout: float = 5.0) -> None:
     except OSError:
         pass
     _loopback.clear()
+    _restore_shutdown_signals()
 
 
 # ── the [mem] line, role-aware ──────────────────────────────────────────────────────────────────────────────
