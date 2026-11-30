@@ -55,7 +55,7 @@ FC = ["--focus-check=1", "--human-type=1"]
 BOARDS = [("dd", "test-board"), ("tc", "tc2000-sw-board"), ("m1", "one-fifteen-board"), ("m5h1", "m5h1-board"),
           ("d30", "d30-board"), ("h4h2", "h4h2-board"), ("wm", "wm-board")]
 #: a pass's wall time on the PC (2026-11-28 coverage run: ~85-95 s a switching pass, ~150 s the tab pass), for lanes
-SECONDS = {"arrows": 90, "typed": 92, "reopen": 92, "tabs": 155, "zoom": 100, "date": 95, "mem": 175, "tf": 200, "act": 150, "act-long": 330}
+SECONDS = {"arrows": 90, "typed": 92, "reopen": 92, "tabs": 155, "zoom": 100, "date": 95, "mem": 175, "tf": 200, "tf-scan": 480, "act": 150, "act-long": 330}
 
 
 def passes() -> list[dict]:
@@ -96,6 +96,14 @@ def passes() -> list[dict]:
     for name, extra in (("def", []), ("zo", ["--zoom-out-max=1"]), ("date", ["--go-to-date=6/14/2016"]), ("nolist", ["--tf-nolist=1"]),
                         ("zo-inject", ["--zoom-out-max=1", "--inject-shift=1"])):
         add(f"COV-tf-{name}", ["--tf=D", "--pattern=tf", "--tf-syms=3", "--dwell=2500", *extra, *J], 4, 0, "tf", f"tf-{name}", "date" if name == "date" else ("zo" if name == "zo" else "def"))
+    # (2026-11-30, #3367's axis split) COV-tf-axis: the tf passes on names whose PRICE AXIS changes width between
+    # timeframes (the plain tf passes never move it: every press 'same'). A SCAN pass per zoom walks 16 fresh names
+    # (--tf-syms=all) and axis_pick.py keeps those whose settled plot width differs by more than 1 px across timeframes;
+    # the COV-tf-axis-<zoom> passes then walk exactly those (the workflow's `tickers`). OPT-IN: they run only when the
+    # select names "axis", so the default sweep stays the 49 passes it was
+    for zk, za in (("def", []), ("zo", ["--zoom-out-max=1"])):
+        add(f"COV-tf-axis-scan-{zk}", ["--tf=D", "--pattern=tf", "--tf-syms=all", "--dwell=1500", *za, *J], 16, 0, "tf-scan", f"tf-axis-scan-{zk}", zk)
+        add(f"COV-tf-axis-{zk}", ["--tf=D", "--pattern=tf", "--tf-syms=all", "--dwell=2500", *za, *J], 4, 0, "tf", f"tf-axis-{zk}", zk)
     add("COV-MEM50", [f"--board={BOARDS_DIR}/one-fifteen-board.json", "--pattern=down", "--flips=50", "--dwell=1000", "--mem-probe=1", *J], 51, 0, "mem", "m1", "mem")
     # (2026-11-29, E1's cost) the same memory probe on boards of 1, 4 and 9 linked charts (boards/mem<N>-board.json): what
     # the double buffer's hidden layers (and E1's session pane) cost per chart as a board grows
@@ -155,6 +163,8 @@ ACT_PASSES = [
 #: more days ago is still a cold path; it stays graded apart as 'reused', and never-used names still go first while they last.
 #: Never add OTC or other venues to the pool to make more never-used names: members do not chart them. Railed in self_check.
 REUSE_AFTER_DAYS = 2.0
+#: --fixed-tickers: a symbol (the workflow `tickers` input is typed by a person; anything else refuses)
+FIXED_TICKER_RE = re.compile(r"[A-Z][A-Z0-9.-]{0,7}")
 
 
 #: (2026-11-28, the lead) which part of the pool a sweep draws from: "all" (never-used first, the default) or "cap" (the
@@ -278,13 +288,26 @@ def build(args, led: dict) -> tuple[dict, dict]:
     allp = passes()
     # (2026-11-28) the interaction passes (ACT-*) run only when the select names them: the default '.*' sweep stays the
     # 45 switch passes it was (its tickers, its wall time), and '^ACT-' (or any regex holding "ACT") runs the new ones
-    sel = [p for p in allp if re.search(args.select, p["name"]) and (not p["name"].startswith("ACT-") or "ACT" in args.select)]
+    sel = [p for p in allp if re.search(args.select, p["name"]) and (not p["name"].startswith("ACT-") or "ACT" in args.select)
+           and (not p["name"].startswith("COV-tf-axis") or "axis" in args.select)]
     if args.limit:
         sel = sel[:args.limit]
     if not sel:
         raise SystemExit(f"REFUSED: --select {args.select!r} matches no pass")
     rad = getattr(args, "reuse_after_days", REUSE_AFTER_DAYS)
-    picks, led = allocate(sel, led, args.sweep_id, None if rad is None or rad < 0 else rad, getattr(args, "pool", "all") or "all")
+    fixed = [t for t in (getattr(args, "fixed_tickers", "") or "").upper().replace(" ", "").split(",") if t]
+    if fixed:
+        # (2026-11-29, the arrow p100 hunt; on master 2026-11-30 for COV-tf-axis) --fixed-tickers: EVERY selected pass walks
+        # exactly these names (known offenders, or the axis picker's list), recorded in the ledger as reused; never a cold claim
+        bad = [t for t in fixed if not FIXED_TICKER_RE.fullmatch(t)]
+        if bad or len(fixed) > 60:
+            raise SystemExit(f"REFUSED: --fixed-tickers takes up to 60 symbols (A-Z, digits, '.', '-'), not {bad or len(fixed)}")
+        picks = {p["name"]: {"list": list(fixed), "typed": [], "reused": list(fixed), "fixed": True} for p in sel}
+        at = L.now()
+        for p in sel:
+            led.setdefault("runs", []).append({"id": f"cloud/{args.sweep_id}/{p['name']}", "at": at, "source": "cloud", "tickers": list(fixed), "reused": list(fixed)})
+    else:
+        picks, led = allocate(sel, led, args.sweep_id, None if rad is None or rad < 0 else rad, getattr(args, "pool", "all") or "all")
     plan = {"sweep": args.sweep_id, "created": L.now(), "isolate": args.isolate, "dry": bool(args.dry), "common": COMMON,
             "passes": {}, "lanes": lanes(sel, args.isolate, args.accounts, getattr(args, "per_account", PER_ACCOUNT), getattr(args, "account_base", 1))}
     for p in sel:
@@ -396,6 +419,11 @@ def self_check() -> None:
     assert {"--cpuprofile=3,4,5", "--typed-profile=3,4,5"} <= set(ra["args"]) and "--pattern=typed" in ra["args"]
     allp = passes()
     names = [p["name"] for p in allp]
+    axis = [n for n in names if n.startswith("COV-tf-axis")]
+    assert sorted(axis) == ["COV-tf-axis-def", "COV-tf-axis-scan-def", "COV-tf-axis-scan-zo", "COV-tf-axis-zo"], axis
+    assert all("--tf-syms=all" in p["args"] and "--pattern=tf" in p["args"] for p in allp if p["name"] in axis)
+    allp = [p for p in allp if p["name"] not in axis]   # opt-in: the default-sweep counts below are the 49 passes' own
+    names = [n for n in names if n not in axis]
     assert len(names) == 49 + len(ACT_PASSES) and len(set(names)) == len(names), len(names)
     need = sum(p["list"] + p["typed"] for p in allp)
     assert need == 479 + 3 * 51 + sum(a[2] + a[3] for a in ACT_PASSES), need
@@ -415,6 +443,25 @@ def self_check() -> None:
     class A:
         sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days = "s1", ".*", 0, "browser", 1, 8, False, None
     plan, led2 = build(A, json.loads(json.dumps(led)))
+    assert not any(n.startswith("COV-tf-axis") for n in plan["passes"]), "the default sweep ran an opt-in axis pass"
+
+    class Ax:
+        sweep_id, select, limit, isolate, accounts, max_parallel, dry, reuse_after_days = "ax", "^COV-tf-axis-scan-", 0, "browser", 1, 8, False, None
+    pax, _ = build(Ax, json.loads(json.dumps(led)))
+    assert sorted(pax["passes"]) == ["COV-tf-axis-scan-def", "COV-tf-axis-scan-zo"], sorted(pax["passes"])
+    assert all(len(q["tickers"]["list"]) == 16 for q in pax["passes"].values())
+    assert "--zoom-out-max=1" in pax["passes"]["COV-tf-axis-scan-zo"]["args"] and "--zoom-out-max=1" not in pax["passes"]["COV-tf-axis-scan-def"]["args"]
+    Ax.sweep_id, Ax.select, Ax.fixed_tickers = "ax2", "^COV-tf-axis-(def|zo)$", "AAA,BBB,FBK"
+    pax2, _ = build(Ax, json.loads(json.dumps(led)))
+    assert sorted(pax2["passes"]) == ["COV-tf-axis-def", "COV-tf-axis-zo"]
+    assert all("--fresh-list=AAA,BBB,FBK" in q["args"] and "--tf-syms=all" in q["args"] for q in pax2["passes"].values()), "the axis pass does not walk the picked names"
+    assert all("--reused=AAA,BBB,FBK" in q["args"] for q in pax2["passes"].values()), "fixed names not tagged reused"
+    Ax.fixed_tickers = "BTBT,evil;rm"
+    try:
+        build(Ax, json.loads(json.dumps(led)))
+        raise AssertionError("a bad fixed ticker was accepted")
+    except SystemExit as e:
+        assert "REFUSED" in str(e)
     got = [t for p in plan["passes"].values() for t in p["tickers"]["list"] + p["tickers"]["typed"]]
     assert len(got) == 479 + 3 * 51 and len(set(got)) == len(got), "two passes share a ticker"
     # (dated A/B 46209241352) each DATED pass also draws DATE_EXTRA_X times its names as spares, told to the rig; no name is
@@ -619,6 +666,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="a ticker last used more than this many days ago is eligible again, after every never-used one (-1 = never)")
     ap.add_argument("--git-dir", default=None)
     ap.add_argument("--account-base", type=int, default=1, help="the first bench account slot this sweep signs in as (1 = BENCH_EMAIL)")
+    ap.add_argument("--fixed-tickers", default="", help="every selected pass walks exactly these symbols (comma list, up to 60; recorded as reused)")
     ap.add_argument("--pool", default="all", choices=list(POOLS), help="all = never-used first (default); cap = the cap universe only")
     ap.add_argument("--cpu-profile", default="", help="switch indices to CPU-profile in every selected pass (e.g. 3,4,5); trace:i,j = a Chromium trace of those ACT actions instead; empty = none")
     ap.add_argument("--self-check", action="store_true")
