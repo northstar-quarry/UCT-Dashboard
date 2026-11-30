@@ -530,7 +530,8 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   font-size: 11px;
-  font-family: var(--font-mono);
+  /* the self-hosted tabular cut of the app face first (app/index.html), so the digits are fixed-width by the face too */
+  font-family: 'Instrument Sans Tab', var(--font-mono);
   color: var(--text-muted, #706b5e);
   letter-spacing: 0.5px;
   padding: 0 4px;

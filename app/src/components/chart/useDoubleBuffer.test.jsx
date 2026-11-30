@@ -37,7 +37,7 @@ vi.mock('./paintLog', async (orig) => ({ ...(await orig()), recordPaint: (...a) 
 const held = vi.hoisted(() => ({ rows: 0, deep: true, complete: false }))
 // ...and whether more is still coming for it (D: the deep history due; review of #2934, L3)
 // (`rows` may be a function: the count per key asked, `(sym, tf, opts)`)
-vi.mock('../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), heldRows: (...a) => (typeof held.rows === 'function' ? held.rows(...a) : held.rows), deepPending: () => held.deep, lakePending: () => held.deep, historyComplete: (...a) => (typeof held.complete === 'function' ? held.complete(...a) : held.complete) }))
+vi.mock('../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), heldRows: (...a) => (typeof held.rows === 'function' ? held.rows(...a) : held.rows), deepPending: () => held.deep, deepUnavailable: () => !!held.gone, lakePending: () => held.deep, historyComplete: (...a) => (typeof held.complete === 'function' ? held.complete(...a) : held.complete) }))
 
 const { useDoubleBuffer, __setDoubleBufferBarsSourceForTests } = await import('./useDoubleBuffer')
 const { chartKeyFor, viewWindowOfDate } = await import('./useBarSnapshotBars')
@@ -172,6 +172,21 @@ describe('useDoubleBuffer', () => {
 
   // (review of #2934, L3) ...unless nothing more is coming for it: a young listing's whole history is shorter than the
   // view, the switch paints it at once (its own exemption), and so the shadow flips
+  // ⛔ (re-review of #3381) ...but a deep history that FAILED, was shed or answered partial is not whole: the short shadow is
+  // refused, and the normal switch commits the key at once with the chart's unavailable note (useBarSnapshotBars)
+  it('H12g a short shadow whose deep history is unavailable (not due, not whole) is refused: the normal switch', async () => {
+    const { COVER_ROWS } = await import('../../data/barStore/coverRows')
+    held.rows = COVER_ROWS - 1
+    held.deep = false
+    held.gone = true
+    try {
+      const h = await ready()
+      press(h, 'BBB')
+      expect(h.result.current.front, 'flipped to a short shadow whose history failed (no note on that path)').toBe(0)
+      expect(db.doubleBufferStats().why['shadow-short']).toBe(1)
+    } finally { held.deep = true; held.gone = false }
+  })
+
   it('H12c a short shadow whose history is whole (nothing more coming) flips', async () => {
     const { COVER_ROWS } = await import('../../data/barStore/coverRows')
     held.rows = COVER_ROWS - 1

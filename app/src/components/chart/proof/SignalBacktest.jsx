@@ -89,7 +89,7 @@ function Result({ result }) {
  * @param {string} [props.sym]
  * @param {Function} [props.compute] `computeHeadless` (tests); loaded on demand otherwise
  */
-export default function SignalBacktest({ def, bars, tf = null, sym = null, compute = null }) {
+export default function SignalBacktest({ def, bars, tf = null, sym = null, compute = null, where = "this chart's history" }) {
   const [open, setOpen] = useState(false)
   const [result, setResult] = useState(null)
   const proof = useMemo(() => proofOf(def), [def])
@@ -118,7 +118,7 @@ export default function SignalBacktest({ def, bars, tf = null, sym = null, compu
   if (!def) return null
   return (
     <details style={S.box} data-signal-backtest="" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary style={S.summary}>How it did on this chart's history</summary>
+      <summary style={S.summary}>How it did on {where}</summary>
       {open && result ? <Result result={result} /> : null}
     </details>
   )

@@ -3,7 +3,7 @@
 Why this exists. `web` has always started as
 
     uvicorn api.main:app --host 0.0.0.0 --port $PORT --proxy-headers \
-        --forwarded-allow-ips='*' --timeout-graceful-shutdown 5
+        --forwarded-allow-ips='*' --timeout-graceful-shutdown 15
 
 `0.0.0.0` is IPv4. Railway's private network in this project is IPv6, so no other service
 can open a connection to `web` (`api/flow_worker_main.py` and the retired `api/schwab_token_replica.py`
@@ -45,8 +45,10 @@ APP = "api.main:app"
 DEFAULT_PORT = 8080
 
 #: The total time, across all leftover non-daemon threads, that the process waits for
-#: them after the server's shutdown, before it exits anyway.
-THREAD_JOIN_SECONDS = 5.0
+#: them after the server's shutdown, before it exits anyway. 3 (was 5, 2026-11-30): the graceful drain is now 15 s
+#: (`web_roles.GRACEFUL_SHUTDOWN_S`), and the whole shutdown must stay inside web's drainingSeconds=30 with room to
+#: spare (`tests/test_web_drain_503.py` sums the budget against railway.web.json).
+THREAD_JOIN_SECONDS = 3.0
 
 #: The exit code when the server never started: uvicorn's own (`uvicorn.main.STARTUP_FAILURE`),
 #: what the plain command line exits with.
@@ -97,14 +99,17 @@ def build_sockets(port: int) -> list[socket.socket]:
 
 def build_config():
     """The same settings the uvicorn command line passes. `tests/test_serve_dual.py`
-    parses the image's CMD and compares, so the two cannot drift apart."""
+    parses the image's CMD and compares, so the two cannot drift apart. The graceful-shutdown seconds are
+    `web_roles.GRACEFUL_SHUTDOWN_S` (the one authority; it says why 15 and how it fits Railway's drain)."""
     import uvicorn
+
+    from api.services.web_roles import GRACEFUL_SHUTDOWN_S
 
     return uvicorn.Config(
         APP,
         proxy_headers=True,
         forwarded_allow_ips="*",
-        timeout_graceful_shutdown=5,
+        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S,
     )
 
 

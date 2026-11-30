@@ -333,6 +333,20 @@ CREATE TABLE IF NOT EXISTS definition_listing_takedowns (
 CREATE INDEX IF NOT EXISTS idx_definition_listing_takedowns_owner
   ON definition_listing_takedowns(user_id, def_id, id DESC);
 
+-- ⭐ G12 (2026-11-29): the CREDIT LINE an owner chose to publish a listing under, in their own
+-- words. APPEND-ONLY; the newest row per (owner, definition) is the line, and '' is "publish
+-- unnamed". A listing with no row is unnamed: attribution is an opt-in the owner types, never a
+-- display name or member id read off the account. Keyed by the owner, so it leaves with them.
+CREATE TABLE IF NOT EXISTS definition_listing_credits (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id    TEXT    NOT NULL,
+  def_id     TEXT    NOT NULL,
+  credit     TEXT    NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_definition_listing_credits_owner
+  ON definition_listing_credits(user_id, def_id, id DESC);
+
 -- ⭐ STUDIO R6: how heavy one stored VERSION is to draw, as the server measured it when its
 -- owner listed it (`load_budget.measure`: a deterministic work count over the engine's reference
 -- series, never a clock). APPEND-ONLY; the newest row for a version is its measurement. Keyed
@@ -3371,7 +3385,18 @@ def _server_origin_author(user_id: Any, def_id: str, definition: dict, author: A
     this read and the append is the in-flight case `tombstone_sweep` re-scrubs (its case 3)."""
     origin = definition.get("origin")
     if not isinstance(origin, dict):
-        return definition
+        # ⭐ G12 — CREDIT KEPT THROUGH EDITS. An editor that rebuilds the document (the Builder's
+        # save) sends no `origin`; the copy is still a remix of what it was installed from, so an
+        # ordinary save carries the stored predecessor's lineage forward, author and all. Only an
+        # ordinary save (`_DERIVE_AUTHOR`) whose document names no origin at all: a server-side
+        # copy decides its own.
+        if author is not _DERIVE_AUTHOR or "origin" in definition:
+            return definition
+        with contextlib.closing(_connect()) as c:
+            _ensure(c)
+            prev = _newest(c, user_id, def_id)
+        kept = json.loads(prev["definition"]).get("origin") if prev is not None else None
+        return dict(definition, origin=kept) if isinstance(kept, dict) else definition
     if author is _DERIVE_AUTHOR:
         with contextlib.closing(_connect()) as c:
             _ensure(c)
@@ -4918,7 +4943,7 @@ def _newest_listing(c: sqlite3.Connection, user_id: Any, def_id: str):
     ).fetchone()
 
 
-def publish(user_id: Any, def_id: str, *, role: Any = None) -> Optional[dict]:
+def publish(user_id: Any, def_id: str, *, role: Any = None, credit: Any = None) -> Optional[dict]:
     """List one of my definitions in the public library. ``None`` if there is
     nothing live to publish.
 
@@ -4936,6 +4961,8 @@ def publish(user_id: Any, def_id: str, *, role: Any = None) -> Optional[dict]:
     two entries.
     """
     _check_def_id(def_id)
+    # ⭐ G12 — the credit line is checked BEFORE anything is written: a refused line lists nothing.
+    line = None if credit is None else credit_line(credit)
     # ⚠️ ASKED AS `listing`, NOT INHERITED FROM `share`. Publishing mints the link
     # as a side effect, so a bare `share()` refusal would reach a member who
     # pressed **List** wearing the word "share" — the wrong-door defect this repo
@@ -4968,11 +4995,112 @@ def publish(user_id: Any, def_id: str, *, role: Any = None) -> Optional[dict]:
                 " VALUES (?,?,1,?)",
                 (str(user_id), def_id, int(time.time())),
             )
+            if line is not None:
+                c.execute(
+                    "INSERT INTO definition_listing_credits (user_id, def_id, credit, created_at)"
+                    " VALUES (?,?,?,?)",
+                    (str(user_id), def_id, line, int(time.time())),
+                )
     out = {"def_id": def_id, "listed": True, "token": shared["token"],
            "version": shared["version"], "table_version": shared["table_version"],
            "includesSource": shared["includesSource"]}
     if "load" in shared:
         out["load"] = shared["load"]
+    out["credit"] = listing_credit(user_id, def_id)
+    return out
+
+
+# ─── ⭐ G12: CREDIT AND THE REMIX CHAIN ─────────────────────────────────────────────────────
+#
+# ⛔⛔ ATTRIBUTION IS THE OWNER'S OWN WORDS, TYPED AT PUBLISH, AND NOTHING ELSE. The library
+# returned no author by decision (see `public_library`): members published a formula, not their
+# name. G12 adds the opt-in that decision deferred: a credit line the owner writes in the publish
+# panel. It is never defaulted from a display name or an email, and no member id ever leaves the
+# server. A listing without one reads "unnamed".
+#
+# ⛔ A REMIX NAMES ITS SOURCE ONLY WHERE THAT SOURCE IS ITSELF PUBLIC. A copy's stored `origin`
+# (written by the server at install, `install_share`, and carried through every later edit,
+# `_server_origin_author`) says which definition it came from. The chain shows that source's
+# name and credit only while the source is LISTED in the library right now; a source shared by
+# private link, withdrawn, taken down, or whose author left reads "a member's indicator that is
+# not in the library", with no name: an unlisted indicator's name is not its author's to lose.
+
+#: The longest credit line a listing carries.
+CREDIT_MAX = 40
+#: How many remix steps back a listing names.
+REMIX_DEPTH_MAX = 4
+_CREDIT_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 '_.-]*$")
+CREDIT_REFUSAL = ("A credit line is up to 40 letters, digits, spaces, dots, underscores, apostrophes "
+                  "and hyphens, and is not an email address or a link. Leave it empty to publish unnamed.")
+
+
+def credit_line(text: Any) -> str:
+    """The credit line as stored, or ``ShareRefused('credit', ...)``. ``''`` is "unnamed"."""
+    if not isinstance(text, str):
+        raise ShareRefused("credit", CREDIT_REFUSAL)
+    line = " ".join(text.split())
+    if not line:
+        return ""
+    if len(line) > CREDIT_MAX or not _CREDIT_OK.match(line) or "www." in line.lower():
+        raise ShareRefused("credit", CREDIT_REFUSAL)
+    return line
+
+
+def listing_credit(user_id: Any, def_id: str) -> Optional[str]:
+    """The owner's newest credit line for this listing, or ``None`` (unnamed)."""
+    with contextlib.closing(_connect()) as c:
+        _ensure(c)
+        row = c.execute(
+            "SELECT credit FROM definition_listing_credits WHERE user_id=? AND def_id=?"
+            " ORDER BY id DESC LIMIT 1", (str(user_id), def_id)).fetchone()
+    return (row["credit"] or None) if row is not None else None
+
+
+def _listed_now(user_id: Any, def_id: str) -> Optional[dict]:
+    """``{name, credit}`` when this definition is in the library right now, else ``None``.
+    The questions `public_library` asks of a row (`listing_status`), asked of one."""
+    if not user_id or not isinstance(def_id, str):
+        return None
+    try:
+        state = listing_status(user_id, def_id)
+    except ValueError:
+        return None
+    if not state["listed"] or get(user_id, def_id) is None:
+        return None
+    live = share_status(user_id, def_id)
+    pinned = get(user_id, def_id, version=live["version"]) if live else None
+    if pinned is None or pinned.get("deleted_at") is not None:
+        return None
+    meta = pinned["definition"].get("meta") or {}
+    return {"name": meta.get("name") or "Untitled", "credit": listing_credit(user_id, def_id)}
+
+
+def remix_chain(definition: Any) -> list:
+    """Where a STORED definition was remixed from, nearest first: each step ``{listed, name,
+    credit}``. ``listed`` False carries no name and no credit. ⛔ Reads the STORED ``origin``
+    (with its server-held author), never a served one; returns no member id."""
+    out: list = []
+    doc = definition
+    seen: set = set()
+    while len(out) < REMIX_DEPTH_MAX:
+        origin = doc.get("origin") if isinstance(doc, dict) else None
+        if not isinstance(origin, dict) or not isinstance(origin.get("def_id"), str):
+            break
+        author = origin.get("author_id")
+        key = (str(author), origin["def_id"])
+        if key in seen:
+            break
+        seen.add(key)
+        listed = _listed_now(author, origin["def_id"]) if author else None
+        out.append({"listed": True, **listed} if listed else {"listed": False, "name": None, "credit": None})
+        if not author:
+            break
+        try:
+            version = origin.get("version") if isinstance(origin.get("version"), int) else None
+            src = get(author, origin["def_id"], version=version)
+        except ValueError:
+            src = None
+        doc = src["definition"] if src else None
     return out
 
 
@@ -5261,6 +5389,9 @@ def public_library(limit: int = 24, after: Optional[int] = None) -> dict:
             "ast_hash": live["ast_hash"],
             # the licence its author declared, when it was pasted as a script (None otherwise)
             "licence": licence_of(pinned.get("pine_source")),
+            # ⭐ G12 — the owner's own credit line (None: unnamed) and where it was remixed from
+            "credit": listing_credit(row["user_id"], row["def_id"]),
+            "remixed_from": remix_chain(definition),
         })
         headline_keys.append((str(row["user_id"]), row["def_id"], int(live["version"])))
     # ⭐ STUDIO R4 — each entry carries its author's status headline for the version its link

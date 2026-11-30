@@ -195,6 +195,9 @@ const ACKNOWLEDGED_CHART = [
   // Studio R5 (2026-11-17): Inspect a bar. Run green (4 files / 50 tests) BEFORE this line was
   // added; `test:builder` and `test:chart` both cover it.
   'src/components/chart/builder/inspect',
+  // H13 (2026-11-29): comments on a bar of a shared indicator. Run green (1 file / 5 tests) BEFORE this line was
+  // added; `test:builder` and `test:chart` both cover it.
+  'src/components/chart/builder/comments',
   // Economic data Phase 2 UI (2026-09-30): econUi words + fixtures. Run green
   // (1 file / 18 tests) BEFORE this line was added.
   'src/components/chart/economic',
@@ -227,6 +230,8 @@ const ACKNOWLEDGED_CHART = [
   // G7 (2026-11-29): a signal's history against its base rate (backtestBaseRate + the SignalBacktest panel).
   // Run green (2 files / 23 tests) BEFORE this line was added; `test:chart` covers it.
   'src/components/chart/proof',
+  // G13 Pine export (2026-11-30): the export's own round-trip and panel rails, run green before this line.
+  'src/components/chart/pineExport/__tests__',
 ]
 
 /** Every `src/`-ish path that any `test*` script hands to vitest. */

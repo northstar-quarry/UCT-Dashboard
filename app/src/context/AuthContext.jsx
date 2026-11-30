@@ -14,6 +14,7 @@ import { readResearchDepth } from '../pages/research/depth/researchDepthFlags'
 import { readResearchNotices } from '../pages/research/notices/researchNoticeFlags'
 import { readMemberInterestSurfaces } from '../lib/memberInterest'
 import { readCalendarDepth } from '../pages/calendar/depth/calendarDepthFlags'
+import { fetchRiding503, failureDetail } from '../lib/retryAfter503'
 
 export const AuthContext = createContext(null)
 
@@ -400,15 +401,16 @@ export function AuthProvider({ children }) {
     return () => { gone = true; uninstall?.(); setRecoveryAuthCheck(null) }
   }, [recheckIdentity])
 
+  // ⭐ login / logout ride a deploy drain's 503 + Retry-After (lib/retryAfter503.js): the member never resubmits
+  // because a container was restarting. verifyTotp does not (see there).
   const login = async (email, password) => {
-    const res = await fetch('/api/auth/login', {
+    const res = await fetchRiding503('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
     })
     if (!res.ok) {
-      const err = await res.json()
-      throw new Error(err.detail || 'Login failed')
+      throw new Error(await failureDetail(res, 'Login failed'))
     }
     const data = await res.json()
     // 2FA accounts don't get a session from the password alone — the caller
@@ -426,14 +428,15 @@ export function AuthProvider({ children }) {
   // Second half of a 2FA login: the challenge token from login() plus a
   // 6-digit authenticator code (or a backup code) → real session.
   const verifyTotp = async (challengeToken, code) => {
+    // ⛔ NOT ridden (unlike login / logout): a verify the drain cancelled may already have spent a one-time backup
+    // code, so a silent retry could answer "invalid code". A 503 shows the honest restarting message instead.
     const res = await fetch('/api/auth/login/totp-verify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ challenge_token: challengeToken, code }),
     })
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}))
-      const e = new Error(err.detail || 'Verification failed')
+      const e = new Error(await failureDetail(res, 'Verification failed'))
       e.status = res.status
       throw e
     }
@@ -470,7 +473,7 @@ export function AuthProvider({ children }) {
   }
 
   const logout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' })
+    await fetchRiding503('/api/auth/logout', { method: 'POST' })
     clearBoardSnapshot()   // (2026-11-29) the member's board copy never outlives their session on this device
     setUser(null)
     pingOtherTabs()

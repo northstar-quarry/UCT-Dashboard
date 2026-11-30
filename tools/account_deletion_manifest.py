@@ -70,6 +70,9 @@ SECOND_DATABASES = (
     ("uct_agent.db", _MEMBER_STORES, "UCT_AGENT_TABLES", ("member_store_erasure", "purge_user"),
      "UCT_AGENT_JOINS", "UCT_AGENT_ANONYMISED"),
     ("study.db", _MEMBER_STORES, "STUDY_TABLES", ("member_store_erasure", "purge_user"), None, "STUDY_ANONYMISED"),
+    # A member's own data series (PR #3363, joined 2026-11-29): the series with its connector and failure log,
+    # and every recorded point. Reached by the same call.
+    ("member_series.db", _MEMBER_STORES, "MEMBER_SERIES_TABLES", ("member_store_erasure", "purge_user"), None, None),
 )
 
 _JOIN = re.compile(

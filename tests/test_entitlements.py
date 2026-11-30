@@ -791,6 +791,9 @@ def test_the_WRITE_routes_carry_BOTH_gates_and_the_router_declares_NEITHER():
         # appends NO definition, so it is NOT in `appends` (no count cap).
         ("POST", "/api/user-definitions/runtime-admission"),
         ("POST", "/api/user-definitions/shared/{token}/install"),
+        # 2026-11-29 (H13): a comment on a bar of the caller's indicator (or the shared one it is a copy of).
+        # Paid-gated; it appends NO definition (a row in its own table), so it is not in `appends`.
+        ("POST", "/api/user-definitions/{def_id}/comments"),
         # ⭐ PHASE 4 (2026-10-07) — "Create custom copy": it PERSISTS A NEW
         # DEFINITION, so it is in BOTH classes (paid AND counted) — see `appends`.
         ("POST", "/api/user-definitions/{def_id}/engine-status"),

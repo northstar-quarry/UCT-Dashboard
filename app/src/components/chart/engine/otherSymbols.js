@@ -1644,7 +1644,9 @@ export function dataFreshnessRecordOf(ticker, entry, read = null) {
   const r = read || FORMULA_DATA_READS[t] || null
   return { ticker: t, family: (r && r.family) || null, words: (r && r.words) || null, rule: f.rule || null,
     lastUpdated: f.lastUpdated, historyBegins: FRESH_DAY.test(String(f.historyBegins || '')) ? f.historyBegins : null,
-    nextDue: FRESH_DAY.test(String(f.nextDue || '')) ? f.nextDue : null, lateFrom: f.lateFrom }
+    nextDue: FRESH_DAY.test(String(f.nextDue || '')) ? f.nextDue : null, lateFrom: f.lateFrom,
+    // ⭐ (2026-11-29) a series read as UCT published it names why its history begins where it does
+    ...(f.historyBasis === 'published' && typeof f.historyFrom === 'string' && f.historyFrom ? { historyFrom: f.historyFrom } : {}) }
 }
 /** ⭐⭐ H10 — mark a served series with its freshness record (`interpret.js::SERIES_FRESHNESS`): its bars on or after
  *  `lateFrom` are withheld and named `data:late`. The HELD array is never marked (another read may share it): a copy,

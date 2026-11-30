@@ -187,9 +187,33 @@ def series(symbol: str, asof: Optional[int] = None, start: Optional[str] = None,
     return 200, body, _etag(body)
 
 
+def vintage_rows(symbol: str) -> Optional[list]:
+    """⭐⭐ E106 Part I2 (2026-11-30) -- EVERY stored vintage of a servable series, ``[[ps, pe, t, v, pit, release_id],
+    ...]`` (``publish.VINTAGE_COLUMNS``), for a formula's point-in-time read (`pine_financial_econ`): the same rows the
+    vintages artifact carries, read the same way the member door reads (artifact, or the read-only database in ``db``
+    mode). None for a series a member may not read (``publish.resolve``) or one nothing was published for."""
+    entry = P.resolve(symbol)       # the member door's own check: a series a member may not read gives nothing
+    if entry is None:
+        return None
+    sym = entry["symbol"]
+    if mode() == "db":
+        try:
+            s = _open_db()
+        except Exception:  # noqa: BLE001 -- no database = nothing published
+            return None
+        try:
+            return P.build_vintages_payload(s, sym)["rows"]
+        finally:
+            s.close()
+    doc = _artifact(P.vintages_key(sym))
+    if not isinstance(doc, dict) or doc.get("symbol") != sym or not isinstance(doc.get("rows"), list):
+        return None
+    return list(doc["rows"])
+
+
 # ─────────────────────────────────────────────────────────────── status
 
-_STATUS_ROW = ("symbol", "state", "latest_period", "expected_period", "next_release", "last_success_at")
+_STATUS_ROW =("symbol", "state", "latest_period", "expected_period", "next_release", "last_success_at")
 _NEXT_RELEASE = ("date", "time", "tz", "precision")
 
 

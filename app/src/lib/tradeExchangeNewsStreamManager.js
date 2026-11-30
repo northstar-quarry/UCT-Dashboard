@@ -33,6 +33,7 @@
 //   (release_links.py) — patched onto the item with that seq, nothing else moves.
 
 import { applyLinkEvent } from './tradeExchangeNewsReleaseLink'
+import { installPageUnloading, isPageUnloading, notifySoon } from './pageUnloading'
 
 export const RECENT_URL = '/api/trade-exchange-news/recent'
 export const STREAM_URL = '/api/trade-exchange-news/stream'
@@ -66,6 +67,11 @@ const _sounded = new Set()   // seqs already announced (sound dedupe across widg
 function publish(next) {
   _state = Object.freeze(typeof next === 'function' ? next(_state) : next)
   for (const fn of [..._listeners]) fn(_state)
+}
+/** publish's state change now, its listeners in a task of their own (a stream error: lib/pageUnloading.js notifySoon). */
+function publishSoon(next) {
+  _state = Object.freeze(typeof next === 'function' ? next(_state) : next)
+  notifySoon('tradeExchangeNews', () => { for (const fn of [..._listeners]) fn(_state) })
 }
 
 const readData = (e) => { try { return JSON.parse(e.data) } catch { return null } }
@@ -242,6 +248,7 @@ function openStream() {
   }
   const { lastSeq, epoch } = _state
   const qs = epoch ? `?after=${lastSeq}&epoch=${encodeURIComponent(epoch)}` : ''
+  installPageUnloading()   // (review of #3400) the unloading listeners, before this stream can be aborted
   const es = new EventSource(`${STREAM_URL}${qs}`, { withCredentials: true })
   const conn = { es, heard: false, closed: false }
   _conn = conn
@@ -304,15 +311,17 @@ function openStream() {
     publish((st) => ({ ...st, status: 'live', lastEventAt: Date.now() }))
   })
   es.onerror = () => {
+    // (2026-11-29) the document is being replaced (lib/pageUnloading.js): the detach's abort, not a network error
+    if (isPageUnloading()) return
     if (!live()) return
     if (es.readyState === 2) {
       // The server refused (401/403/404/503) or the browser gave up: decide
       // from a fresh history read whether to retry or stop.
       shut()
-      publish((st) => ({ ...st, status: conn.heard ? 'dropped' : 'reconnecting' }))
+      publishSoon((st) => ({ ...st, status: conn.heard ? 'dropped' : 'reconnecting' }))
       scheduleReopenStart()
     } else {
-      publish((st) => ({ ...st, status: 'reconnecting' }))
+      publishSoon((st) => ({ ...st, status: 'reconnecting' }))
     }
   }
 }

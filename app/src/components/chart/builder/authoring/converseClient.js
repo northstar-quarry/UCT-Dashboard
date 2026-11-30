@@ -26,6 +26,7 @@ import { compactView } from './compactView'
 import { isNamingClause } from './derivedName'
 import { codeKindOf, IMPORT_MAX_CHARS } from './codePaste'
 import { pictureBody } from './picturePick'
+import { flipsOf, readingsBody } from './assumptionFlips'
 
 export const CONVERSE_ENDPOINT = '/api/user-definitions/converse'
 /** The server's bounds (`definition_conversation.py`), mirrored so the client
@@ -154,7 +155,7 @@ export function builtInIds(list) {
 }
 
 /** The request body for one turn — exported so tests can pin the wire shape. */
-export function converseBody({ message, state, gateCtx = {}, snippets = [], browserRefusal = null, scriptRefusal = null, image = null }) {
+export function converseBody({ message, state, gateCtx = {}, snippets = [], browserRefusal = null, scriptRefusal = null, image = null, readings = null }) {
   const view = compactView(state.working, state, gateCtx)
   const body = {
     // ⛔ 2026-11-25 -- THE MESSAGE GOES WHOLE, NEVER SHORTENED HERE. This line was `.slice(0, maxMessage)`: any
@@ -195,6 +196,9 @@ export function converseBody({ message, state, gateCtx = {}, snippets = [], brow
   // ⭐⭐ G1 — a picture of a chart for THIS turn only (`picturePick.js`); omitted when there is none
   const picture = pictureBody(image)
   if (picture) body.image = picture
+  // ⭐⭐ G5/G6 — a flip the member pressed: read these terms as UCT's own, not their saved number (omitted otherwise)
+  const read = readingsBody(readings)
+  if (read) body.readings = read
   return body
 }
 
@@ -218,7 +222,7 @@ function retryAfterOf(r) {
   } catch { return null }
 }
 
-export async function converseTurn({ message, state, gateCtx = {}, snippets = [], fetchImpl = null, signal = null, browserRefusal = null, scriptRefusal = null, image = null }) {
+export async function converseTurn({ message, state, gateCtx = {}, snippets = [], fetchImpl = null, signal = null, browserRefusal = null, scriptRefusal = null, image = null, readings = null }) {
   const doFetch = fetchImpl || globalThis.fetch
   let r
   try {
@@ -226,7 +230,7 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(converseBody({ message, state, gateCtx, snippets, browserRefusal, scriptRefusal, image })),
+      body: JSON.stringify(converseBody({ message, state, gateCtx, snippets, browserRefusal, scriptRefusal, image, readings })),
       ...(signal ? { signal } : {}),
     })
   } catch {
@@ -261,6 +265,7 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
       ...(body && body.preflight === true ? { preflight: true } : {}),
       notUnderstood, unavailable,
       ...allowanceOf(body),
+      ...dataGapOf(body),
     }
   }
   if (!body.envelope || typeof body.envelope !== 'object') {
@@ -273,9 +278,31 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
     ok: true, disposition: body.disposition, reply: typeof body.reply === 'string' ? body.reply : '',
     turn: body.turn || null, envelope: body.envelope, notUnderstood, unavailable,
     ...allowanceOf(body),
+    ...dataGapOf(body),
     ...offerOf(body),
     ...scriptOf(body),
+    // ⭐⭐ G5 — each assumption the door made, as the request that changes it (`assumptionFlips.flipsOf`)
+    ...(flipsOf(body).length ? { flips: flipsOf(body) } : {}),
   }
+}
+
+/** ⭐⭐ H3 — the door's answer to a request for data a formula cannot read (`definition_conversation.with_data_gap`):
+ *  the sentence it said, the families by id, the public series it offered (read off UCT's registry by the server),
+ *  and whether the data request was filed. Absent when the server sent none. */
+export function dataGapOf(body) {
+  const g = body && body.data_gap
+  if (!g || typeof g !== 'object' || typeof g.said !== 'string' || !g.said.trim()) return {}
+  const families = Array.isArray(g.families) ? g.families.filter((f) => f && typeof f.id === 'string').map((f) => f.id) : []
+  const sources = Array.isArray(g.sources)
+    ? g.sources.filter((x) => x && typeof x.symbol === 'string' && typeof x.name === 'string').slice(0, 3)
+      .map((x) => ({ symbol: x.symbol, name: x.name, agency: typeof x.agency === 'string' ? x.agency : '' }))
+    : []
+  return { dataGap: { said: g.said.slice(0, 600), families, sources, filed: g.filed === true } }
+}
+
+/** The lines a turn's data gap adds to what the member reads (none without one). */
+export function dataGapLines(res) {
+  return res && res.dataGap && typeof res.dataGap.said === 'string' ? [res.dataGap.said] : []
 }
 
 /** The bounds of a script answer and of its refusal (`pine_authoring.SCRIPT_MAX_CHARS`,

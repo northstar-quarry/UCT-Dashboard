@@ -7,7 +7,8 @@
 //   S1  history_rev rose: the old frame stays until the swap, then the whole depth under the new rev, in one change;
 //       the deeper rows come from the SERVER's window (the lake predates the correction), never the lake;
 //   S2  another cache_key with a lake: the lake's rows (seam-proven against the new answer) come in the same task;
-//   S3  bounded: a window that never answers leaves the answer to land after STAGE_DEEP_HOLD_MS (held until then);
+//   S3  bounded: a window that never answers lets the answer land after STAGE_DEEP_HOLD_MS ON the held frame, the rise
+//       staged under the old history_rev (2026-11-30: never the answer alone);
 //   S4  CONTROL: an answer of the SAME identity is never held (no extra request, it lands at once).
 // Synthetic prices only.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -84,15 +85,21 @@ describe('a full answer of another row series is held until its deeper rows land
 
   // ⭐ (2026-11-29, run 46252538603) the hold no longer gives up at STAGE_DEEP_MAX_MS: the held frame stays (historyStaging)
   // until STAGE_DEEP_HOLD_MS, and only then does the answer the server proved land (network.stageDeepDepth.test.js D2 / D3)
-  it('S3: bounded — a window that never answers lets the answer land after STAGE_DEEP_HOLD_MS (held until then)', async () => {
+  // ⛔⛔ (2026-11-30, XPO 60m 34,955 -> 8,271) past STAGE_DEEP_HOLD_MS the answer no longer lands ALONE: the rise is staged
+  // (reducer `_riseNeverShrinks`): its rows land on top of the held frame, under the OLD history_rev (rows it never re-read
+  // are never trusted as the new history), and the next full read stages the re-read again
+  it('S3: bounded — a window that never answers: past STAGE_DEEP_HOLD_MS the answer lands ON the held frame, the rise staged', async () => {
     const request = vi.fn((url) => (/[?&]to=/.test(url) ? new Promise(() => {}) : Promise.resolve(ans(recent(), { history_rev: 6 }))))
-    const { registry, net, deep } = rig({ request })
+    const { registry, net, deep, seen } = rig({ request })
     net.fetchOnce?.(K, { full: true }) ?? net.start(K)
     await vi.advanceTimersByTimeAsync(STAGE_DEEP_MAX_MS + 50)
     expect(registry.getSnapshot(K).historyRev, 'held past the first cap: the old frame stays').toBe(5)
     expect(registry.getSnapshot(K).bars.length).toBe(deep.bars.length)
     await vi.advanceTimersByTimeAsync(STAGE_DEEP_HOLD_MS - STAGE_DEEP_MAX_MS)
-    expect(registry.getSnapshot(K).historyRev).toBe(6)
+    const s = registry.getSnapshot(K)
+    expect(s.historyRev, 'never re-read: the rise stays staged').toBe(5)
+    expect(s.bars[0].t, 'the held depth is still shown').toBe(deep.bars[0].t)
+    expect(Math.min(...seen.map((x) => x.n)), 'no frame below the held depth').toBeGreaterThanOrEqual(deep.bars.length)
   })
 
   it('S4 CONTROL: an answer of the SAME identity is never held and asks nothing more', async () => {
