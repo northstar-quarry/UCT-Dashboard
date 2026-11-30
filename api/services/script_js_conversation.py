@@ -113,8 +113,15 @@ def _request_text(message: str, chart: Any) -> str:
     notes = dconv.data_turn_notes(chart, message)
     reads = notes.get("data_reads_inside") or []
     where = notes.get("data_reads_where")
+    # ⭐⭐ (2026-11-30) and the market-wide economic series, every turn (derived: `definition_conversation.macro_data_reads`)
+    seen = {r["ticker"] for r in reads}
+    reads = list(reads) + [r for r in notes.get("data_reads_macro") or [] if r["ticker"] not in seen]
     data = (" UCT data reads on this chart (id: meaning): " + "; ".join(f"{r['ticker']}: {r['means']}" for r in reads) + "."
             if reads else (f" {where}." if where else " No UCT data reads are served on this chart."))
+    # ⭐⭐ (2026-11-30) the member's own journal series are a FORMULA's read only (derived from their catalog)
+    own = ", ".join(r["ticker"] for r in dconv.own_data_turn_notes()["own_data_reads"])
+    data += (f" The member's own journal series ({own}) are read by a formula on a daily chart, never inside a script: "
+             "if the request needs them, say so in `not_built`.")
     return (f"<member_request>{dc.escape_json(message)}</member_request>{on}{data} "
             f"Write the indicator with the {TOOL_NAME} tool.")
 

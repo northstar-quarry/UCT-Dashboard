@@ -94,7 +94,7 @@
 // this file has, it is the only one, and `sentence.test.js` measures it by
 // rendering through a manifest whose keys were rebuilt in reverse order.
 
-import { TABLE, NODE_TYPES, RECURRENCE_BINDINGS, MULTI_STATES, TICKER_SHAPE, INTRADAY_HTF_CODES, FORMULA_DATA_READS } from './parse.js'
+import { TABLE, NODE_TYPES, RECURRENCE_BINDINGS, MULTI_STATES, TICKER_SHAPE, INTRADAY_HTF_CODES, FORMULA_DATA_READS, OWN_DATA_READ_TICKER } from './parse.js'
 
 // --------------------------------------------------------------------------- //
 // the refusals
@@ -1143,6 +1143,12 @@ function renderSym(node, rules, inputs, depth, path, trace) {
   if (data && child && child.type === 'series' && child.name === 'close') {
     trace.push({ path, rule: 'sym:data' })
     return data.words
+  }
+  // ⭐⭐ (2026-11-30) THE MEMBER'S OWN JOURNAL SERIES (G14): its value, said as theirs. The ticker is a closed shape
+  // (`OWN_DATA_READ_TICKER`: capitals, digits and `_` only), so it is never free text in the sentence
+  if (OWN_DATA_READ_TICKER.test(ticker) && child && child.type === 'series' && child.name === 'close') {
+    trace.push({ path, rule: 'sym:own-data' })
+    return `your own series ${ticker}`
   }
   // ⭐ READ, NEVER RE-TYPED — and this copy had drifted in SPELLING already
   // (`[A-Z0-9.\-]` against the others' `[A-Z0-9.-]`). Equivalent here, but two

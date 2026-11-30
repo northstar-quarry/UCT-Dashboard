@@ -12,6 +12,8 @@
 //    (including deleted tombstones), merge by id — laptop-wake loss self-heals.
 //  • chat-tuned reconnect (~1s → 10s) + a reconnecting flag for a subtle pill.
 
+import { installPageUnloading, isPageUnloading, notifySoon } from './pageUnloading'
+
 const TYPING_TTL = 5000
 const RETRY_MIN = 1000
 const RETRY_MAX = 10000
@@ -62,6 +64,11 @@ function bump(slug) {
 function bumpMeta() {
   meta._snap = { connected: meta.connected, reconnecting: meta.reconnecting, capacity: meta.capacity }
   metaSubs.forEach((cb) => cb())
+}
+/** bumpMeta's snapshot now, its subscribers in a task of their own (a stream error: lib/pageUnloading.js notifySoon). */
+function bumpMetaSoon() {
+  meta._snap = { connected: meta.connected, reconnecting: meta.reconnecting, capacity: meta.capacity }
+  notifySoon('chatMeta', () => metaSubs.forEach((cb) => cb()))
 }
 
 // ── message merge (id-keyed; reconciles optimistic pending) ─────────────────
@@ -213,6 +220,7 @@ function armWatchdog() {
 function open() {
   if (typeof window === 'undefined' || typeof EventSource === 'undefined') return
   const url = `/api/community/chat/stream?channels=${encodeURIComponent(channels.join(','))}`
+  installPageUnloading()   // (review of #3400) the unloading listeners, before this stream can be aborted
   try { es = new EventSource(url, { withCredentials: true }) } catch (_) { return }
   const names = ['connected', 'message', 'message_edited', 'message_deleted', 'reaction',
     'presence', 'typing', 'message_pinned', 'poll_vote', 'idea_in', 'board_activity', 'heartbeat']
@@ -232,7 +240,9 @@ function open() {
     })
   }
   es.onerror = async () => {
-    meta.connected = false; meta.reconnecting = true; bumpMeta()
+    // (2026-11-29) the document is being replaced (lib/pageUnloading.js): the detach's abort, not a network error
+    if (isPageUnloading()) return
+    meta.connected = false; meta.reconnecting = true; bumpMetaSoon()
     try { es && es.close() } catch (_) {}
     // detect capacity: a 503 closes immediately; probe once.
     reconnect()

@@ -507,7 +507,28 @@ def covered_cache_ttl(tf: str, default: int) -> int:
 
 # ── stream ingest (5m) ────────────────────────────────────────────────────────
 
+#: OBSERVATION ONLY (2026-11-30 open stall: the leader completed no push for ~60 s and nothing said why). A push whose
+#: apply took longer than this logs `[bars-live] slow push: Nms (write-lock wait Nms) rows=N m1=N minutes=N seq=N`.
+INGEST_SLOW_S = float(os.environ.get("BARS_LIVE_INGEST_SLOW_S", "1.0"))
+
+
 def ingest(payload: dict) -> dict:
+    """`_ingest` timed: a push slower than INGEST_SLOW_S logs its duration and the store write-lock wait inside it."""
+    from api.services import bars_sqlite
+    lock = bars_sqlite._WRITE_LOCK
+    w0 = lock.thread_wait_s()
+    t0 = time.perf_counter()
+    try:
+        return _ingest(payload)
+    finally:
+        dur = time.perf_counter() - t0
+        if dur > INGEST_SLOW_S:
+            _log.warning("[bars-live] slow push: %dms (write-lock wait %dms) rows=%d m1=%d minutes=%d seq=%s",
+                         dur * 1000.0, (lock.thread_wait_s() - w0) * 1000.0, len(payload.get("rows") or ()),
+                         len(payload.get("m1") or ()), len(payload.get("minutes") or ()), payload.get("seq"))
+
+
+def _ingest(payload: dict) -> dict:
     """Apply one push from the web pod. Payload:
     `{"epoch_ms", "seq", "first_full_bucket_ms", "watermark_ms", "rows": [[sym, ts, o, h, l, c, v], ...],
       "minutes": [[sym, minute_s, o, h, l, c, v], ...], "m1": [...] (1m flag only)}`
@@ -1027,6 +1048,29 @@ def _universe() -> list[str]:
         return []
 
 
+def _put_budgeted(bars_sqlite, sym: str, tf: str, rows: list, t0: float) -> None:
+    """A repair's provider rows, written under the session's write budget (rth_write_budget, 2026-11-30): in the
+    regular session in ROW_CHUNK slices with a rest between, so a live push waits at most one slice; outside it, one
+    write. NEVER deferred: a repair runs because a member is looking (1m) or the ticker is uncovered until it lands,
+    and coverage flips only after every slice is in."""
+    from api.services import rth_write_budget as rth
+    parts = rth.chunks(rows)
+    acc = {} if len(parts) > 1 else None        # slices bump `rev` only; ONE history bump (review of #3461, F2)
+    if acc is not None:                         # before the first slice: a hard kill still owes its bump (N1)
+        rth.mark_pending_bump(acc, sym, tf, min(int(b["t"]) for b in rows))
+    try:
+        for part in parts:
+            with getattr(bars_sqlite, "provider_check", lambda _t: __import__("contextlib").nullcontext())(t0):
+                if acc is None:
+                    bars_sqlite.put_bars(sym, tf, part)
+                else:
+                    bars_sqlite.put_bars(sym, tf, part, history_acc=acc)
+            rth.rest()
+    finally:
+        if acc:
+            bars_sqlite.bump_history_once(acc)
+
+
 def _fetch(sym: str, mult: int, frm, to) -> list[dict]:
     """Provider aggregates, raising on failure (an error must never read as "no bars")."""
     from api.services import bars_fetch
@@ -1052,8 +1096,7 @@ def _backfill_one(sym: str, epoch: int, ffb_s: int) -> bool:
     mins = _fetch(sym, 1, b0 * 1000, (b0 + BUCKET_S) * 1000 - 1)
     closed = [b for b in bars if int(b["t"]) < b0]
     if closed:
-        with getattr(bars_sqlite, "provider_check", lambda _t: __import__("contextlib").nullcontext())(_t0):
-            bars_sqlite.put_bars(sym, "5", closed)
+        _put_budgeted(bars_sqlite, sym, "5", closed, _t0)
     provider = {int(m["t"]): (float(m["o"]), float(m["h"]), float(m["l"]), float(m["c"]),
                               int(m["v"] or 0))
                 for m in mins if b0 <= int(m["t"]) < b0 + BUCKET_S}
@@ -1206,8 +1249,7 @@ def _repair1_inner(sym: str, epoch) -> bool:
         bars = _fetch(sym, 1, min(frm, now_min - MINUTE_S) * 1000, end_ms)
     closed = [b for b in bars if int(b["t"]) < now_min]
     if closed:
-        with getattr(bars_sqlite, "provider_check", lambda _t: __import__("contextlib").nullcontext())(t0):
-            bars_sqlite.put_bars(sym, "1", closed)
+        _put_budgeted(bars_sqlite, sym, "1", closed, t0)
     # The stream's minutes over the provider's: the stream wins for the same minute.
     with _m1_write_lock:
         with _lock:
@@ -1478,6 +1520,19 @@ SETTLE_BUCKET_SHARE = min(0.5, max(0.05, float(os.environ.get("BARS_LIVE_SETTLE_
 HALFDAY_GAP_ENABLED = os.environ.get("BARS_LIVE_HALFDAY_GAP_ENABLED", "1") == "1"
 #: The targeted stored-bar spike repair (`spike_repair`): today inside the settle, and a backfill of recent days.
 SPIKE_REPAIR_ENABLED = os.environ.get("BARS_LIVE_SPIKE_REPAIR_ENABLED", "1") == "1"
+#: ⭐ THE SETTLE RECONCILES TODAY TO THE VENDOR (owner ruling 2026-11-29: the vendor is the authority for sealed history,
+#: except over a deliberate trade-level repair). The settle replaced material differences but KEPT every row the vendor
+#: lacks and re-derived 15m/30m/60m from that 5m, so each day's stream-only prints (a late or excluded print, ABG
+#: 11-16 09:45 h199.23) were sealed in and baked into the derived tiers. With this on, the day's in-session rows the
+#: vendor lacks are deleted and the derived tiers reconciled by THE SAME code as the reseal backfill
+#: (`reseal_backfill._assess` / `_apply_derived`: the half-day gap and recorded spike repairs exempt, the gap guards),
+#: plus two guards of the settle's own: the vendor read must be SETTLED (taken at least SETTLE_RECONCILE_AFTER_MIN after
+#: the extended close: same-day aggregates still fill in shortly after it) and HOLD the day (its bar count at least
+#: SETTLE_RECONCILE_RATIO of the store's in-session rows); either failing, nothing is deleted that day (the replacements
+#: still land) and no seal advances. Default OFF until armed (read at import: flipping it takes a restart).
+SETTLE_RECONCILE = os.environ.get("BARS_LIVE_SETTLE_RECONCILE", "0") == "1"
+SETTLE_RECONCILE_AFTER_MIN = int(os.environ.get("BARS_LIVE_SETTLE_RECONCILE_AFTER_MIN", "30"))
+SETTLE_RECONCILE_RATIO = float(os.environ.get("BARS_LIVE_SETTLE_RECONCILE_RATIO", "0.8"))
 _settle: dict = {"done_ymd": None, "running": False, "tickers": 0, "changed_tickers": 0, "rows_replaced": 0,
                  "rows_vendor_lacks": 0, "rows_immaterial": 0, "derived_rows": 0, "failed": 0, "seals_touched": 0,
                  "seals_advanced": 0, "started_at": None, "finished_at": None}
@@ -1599,6 +1654,198 @@ def _prev_session_end(d: datetime) -> Optional[float]:
     return None
 
 
+#: (review of #3354) A DELETE NEEDS TWO READS: a row the vendor lacks at the settle (+30 min) is only recorded PENDING
+#: (its stored values as the snapshot); it is deleted when a LATER pass's vendor read still lacks it and the stored row
+#: still equals the snapshot (a thin print the vendor publishes late, or a late live fold, is never erased).
+_PENDING_DDL = ("CREATE TABLE IF NOT EXISTS settle_pending_deletes (sym TEXT NOT NULL, tf TEXT NOT NULL, ts INTEGER NOT "
+                "NULL, o REAL, h REAL, l REAL, c REAL, v INTEGER, at REAL NOT NULL, PRIMARY KEY (sym, tf, ts)) "
+                "WITHOUT ROWID")
+
+
+#: (review of #3354, P1) a pending key is EXPIRED (forgotten, never deleted) after this many sessions, and the table is
+#: capped: past the cap no new key is recorded (the row stays; the day advances no seal over it).
+PENDING_EXPIRE_SESSIONS = 5
+PENDING_MAX = int(os.environ.get("BARS_LIVE_SETTLE_PENDING_MAX", "200000"))
+#: (P4) the second read must come at least this long after the first (a crash-restart re-run minutes later is not one)
+PENDING_MIN_AGE_S = 6 * 3600
+
+
+def _pending_put(sym: str, tf: str, rows: dict) -> int:
+    """Record `rows` ({ts: (ts, o, h, l, c, v)}) pending; returns how many were recorded (0 past PENDING_MAX)."""
+    from api.services import bars_sqlite
+    if not rows:
+        return 0
+    with bars_sqlite._WRITE_LOCK:
+        c = bars_sqlite._conn()
+        c.execute(_PENDING_DDL)
+        n = c.execute("SELECT COUNT(*) FROM settle_pending_deletes").fetchone()[0]
+        if n + len(rows) > PENDING_MAX:
+            return 0
+        c.executemany("INSERT OR IGNORE INTO settle_pending_deletes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                      [(sym.upper(), str(tf), int(t), *r[1:6], time.time()) for t, r in sorted(rows.items())])
+        c.commit()
+    return len(rows)
+
+
+def _pending_expire(before_ts: float) -> int:
+    """Forget pending keys whose ROW lies before `before_ts` (PENDING_EXPIRE_SESSIONS sessions back). Never a delete of
+    a bar. Returns how many were forgotten."""
+    from api.services import bars_sqlite
+    with bars_sqlite._WRITE_LOCK:
+        c = bars_sqlite._conn()
+        try:
+            n = c.execute("DELETE FROM settle_pending_deletes WHERE ts < ?", (float(before_ts),)).rowcount
+        except Exception:  # noqa: BLE001 - no table yet
+            return 0
+        c.commit()
+    return int(n or 0)
+
+
+def _expire_before(d: datetime) -> Optional[float]:
+    """The start of the session PENDING_EXPIRE_SESSIONS trading days before `d`'s."""
+    from api.services import bars_fetch
+    day = d.astimezone(_ET)
+    seen = 0
+    for _ in range(30):
+        day = day - timedelta(days=1)
+        if bars_fetch._is_trading_day_ymd(day):
+            seen += 1
+            if seen >= PENDING_EXPIRE_SESSIONS:
+                return float(bars_fetch._session_window(day, "eth")[0])
+    return None
+
+
+def _pending_get(sym: str, tf: str, before: float) -> dict:
+    """{ts: (ts, o, h, l, c, v)} pending for (sym, tf), recorded before `before`. READ-ONLY."""
+    from api.services import bars_sqlite
+    try:
+        return {int(r[0]): tuple(r) for r in bars_sqlite._conn().execute(
+            "SELECT ts, o, h, l, c, v FROM settle_pending_deletes WHERE sym=? AND tf=? AND at<?",
+            (sym.upper(), str(tf), float(before))).fetchall()}
+    except Exception:  # noqa: BLE001 - no table yet
+        return {}
+
+
+def _pending_drop(sym: str, tf: str, keys) -> None:
+    from api.services import bars_sqlite
+    keys = [int(k) for k in keys]
+    if not keys:
+        return
+    with bars_sqlite._WRITE_LOCK:
+        c = bars_sqlite._conn()
+        c.execute(_PENDING_DDL)
+        c.executemany("DELETE FROM settle_pending_deletes WHERE sym=? AND tf=? AND ts=?",
+                      [(sym.upper(), str(tf), k) for k in keys])
+        c.commit()
+
+
+def _settle_confirm_pending(sym: str, tf: str, pass_started: float, seals_before: dict) -> dict:
+    """The SECOND read, ONE SESSION AT A TIME (review of #3354, P2): for each session holding pending keys recorded at
+    least PENDING_MIN_AGE_S before this pass (P4), the vendor's bars of that session's own extended window; a session
+    the vendor answered nothing for, or whose answer fails the first read's guards (a run of lacking bars, too much
+    lacking volume), confirms nothing and keeps its keys pending. A key still lacking whose row still equals its
+    snapshot is deleted, its undo row written IN the delete's transaction for exactly the keys deleted (P3); a key the
+    vendor now holds, or whose row changed, is dropped from pending. {deleted, derived, derived_deleted, lo}."""
+    from api.services import bars_fetch, bars_sqlite
+    from api.services import reseal_backfill as rb
+    out = {"deleted": 0, "derived_deleted": 0, "derived": 0, "lo": None}
+    pend = _pending_get(sym, tf, float(pass_started) - PENDING_MIN_AGE_S)
+    if not pend:
+        return out
+    by_day = {}
+    for t, r in pend.items():
+        by_day.setdefault(datetime.fromtimestamp(int(t), _ET).date(), {})[t] = r
+    for day, keys in sorted(by_day.items()):
+        slo, shi = (int(x) for x in bars_fetch._session_window(datetime(day.year, day.month, day.day, 12,
+                                                                              tzinfo=_ET), "eth"))
+        _settle_take()
+        got = [b for b in _fetch(sym, int(tf), slo * 1000, shi * 1000 - 1) if slo <= int(b["t"]) < shi]
+        a = rb._assess(sym, tf, slo, shi, got, defer_last=False)
+        from api.services.extended_session import inside as _in_session
+        in_sess = sum(1 for t in a["stored"] if _in_session(t) and not rb._vendor_blind(t))
+        if a["refuse"] or len(got) < SETTLE_RECONCILE_RATIO * in_sess:
+            # (and the ratio guard, per session, as on the first read)
+            # the first read's guards on THIS session (a session the vendor answered nothing for is one: the
+            # whole-session gap): nothing confirmed, the keys stay pending
+            continue
+        lacking = set(a["delete"])
+        stored = a["stored"]
+        still = {t: r for t, r in keys.items() if t in lacking and stored.get(t) is not None
+                 and tuple(stored[t][1:6]) == tuple(r[1:6])}
+        gone = []
+        if still:
+            gone = bars_sqlite.delete_rows_if_unchanged(
+                sym, tf, still, before_commit=lambda c, g: rb._log_in_txn(c, sym, tf, stored, g, "settle-delete"))
+            out["deleted"] += len(gone)
+            if tf == "5" and gone:
+                d, dd, _k, _c = rb._apply_derived(sym, slo, shi, gone, time.time())
+                out["derived"] += d
+                out["derived_deleted"] += dd
+            out["lo"] = slo if out["lo"] is None else min(out["lo"], slo)
+        _pending_drop(sym, tf, keys.keys())
+    return out
+
+
+def _settle_reconcile(sym: str, tf: str, lo: int, hi: int, got: list, checked_at: float,
+                      prev_end: Optional[float], seals_before: dict, now: Optional[float] = None) -> dict:
+    """Reconcile `sym`'s `tf` day [lo, hi) to the vendor's answer `got` (the block above SETTLE_RECONCILE): the day's
+    lacking rows are recorded PENDING (deleted only on a later confirming read: `_settle_confirm_pending`); the
+    pending keys of earlier days are confirmed now. A refused day reconciles nothing, and its derived tiers are only
+    re-derived write-only (never a delete). {deleted, derived, derived_deleted, pending, refused, advanced}."""
+    from api.services import bars_fetch, bars_sqlite
+    from api.services import reseal_backfill as rb
+    from api.services.extended_session import inside as _in_session
+    from api.services.bar_contract import SEAL_LAG_S
+    out = {"deleted": 0, "derived": 0, "derived_deleted": 0, "pending": 0, "refused": None, "advanced": 0}
+    a = rb._assess(sym, tf, lo, hi, got, defer_last=False)
+    in_sess = sum(1 for t in a["stored"] if _in_session(t) and not rb._vendor_blind(t))
+    ymd = int(datetime.fromtimestamp(int(lo), _ET).strftime("%Y%m%d"))
+    day0 = datetime.fromtimestamp(int(lo), _ET).replace(hour=0, minute=0, second=0, microsecond=0)
+    settled_at = day0.timestamp() + (bars_fetch._ext_close_minutes(ymd) + SETTLE_RECONCILE_AFTER_MIN) * 60
+    if a["refuse"]:
+        out["refused"] = a["refuse"]
+    elif float(checked_at) < settled_at:
+        out["refused"] = "the vendor read was taken before the day settled"
+    elif len(got) < SETTLE_RECONCILE_RATIO * in_sess:
+        out["refused"] = f"the vendor holds {len(got)} bars against {in_sess} stored: under the ratio"
+    if out["refused"] is not None:
+        # (F1) a refused day deletes NOTHING: its derived tiers are only re-derived write-only, as before
+        if tf == "5":
+            out["derived"], _held, _clean = _settle_rederive(sym, lo, hi, checked_at)
+        return out
+    # the earlier passes' pending keys FIRST: the second read confirms them (or drops them)
+    earlier = set(_pending_get(sym, tf, float("inf")))
+    conf = _settle_confirm_pending(sym, tf, float(checked_at), seals_before)
+    # the day's NEW lacking rows: PENDING (the first read), never deleted tonight
+    new = [t for t in a["delete"] if t not in earlier]
+    if new:
+        _pending_put(sym, tf, {t: a["stored"][t] for t in new})
+        out["pending"] = len(new)            # recorded or not (past the cap), the day advances no seal over them
+    out["deleted"], out["derived_deleted"] = conf["deleted"], conf["derived_deleted"]
+    out["derived"] += conf["derived"]
+    clean = []
+    if tf == "5":
+        d, ddel, _kept, clean = rb._apply_derived(sym, lo, hi, [], checked_at)
+        out["derived"] += d
+        out["derived_deleted"] += ddel
+    # a pending row is still stored and unconfirmed: the day is not the vendor's word yet, so no seal advances over it
+    if out["pending"]:
+        return out
+    ck = time.time() if (out["deleted"] or out["derived_deleted"]) else float(checked_at)
+    start = float(prev_end) if prev_end is not None else None
+    if conf["lo"] is not None and start is not None:
+        start = min(start, float(conf["lo"]))      # the confirming read verified from that session on
+    for tf_ in [tf] + list(clean):
+        cur = seals_before.get(tf_)
+        if start is None or cur is None or float(cur) < float(start):
+            continue
+        bars_sqlite.record_sealed(sym, tf_, min(float(hi), ck - SEAL_LAG_S), start, ck)
+        after = bars_sqlite.series_meta(sym, tf_).get("sealed_through")
+        if after is not None and float(after) > float(cur):
+            out["advanced"] += 1
+    return out
+
+
 def _settle_advance_seal(sym: str, tf: str, hi: int, prev_end: Optional[float], checked_at: float) -> bool:
     """Advance `sym`'s `tf` seal over the settled day (conditions in the block above; the caller proved (i))."""
     from api.services import bars_sqlite
@@ -1630,7 +1877,7 @@ def _settle_due(now: datetime) -> bool:
     return _settle["done_ymd"] != ymd
 
 
-def _settle_one(sym: str, tf: str, lo: int, hi: int) -> tuple[int, int, int, bool, float]:
+def _settle_one(sym: str, tf: str, lo: int, hi: int, keep_got: Optional[list] = None) -> tuple[int, int, int, bool, float]:
     """Re-read `sym`'s `tf` rows of [lo, hi) from the vendor; replace the ones that differ MATERIALLY.
     (replaced, vendor lacks, immaterial, answered, checked_at).
 
@@ -1641,6 +1888,8 @@ def _settle_one(sym: str, tf: str, lo: int, hi: int) -> tuple[int, int, int, boo
     _settle_take()
     checked_at = time.time()
     got = [b for b in _fetch(sym, int(tf), lo * 1000, hi * 1000 - 1) if lo <= int(b["t"]) < hi]
+    if keep_got is not None:
+        keep_got.extend(got)              # the reconcile judges the same answer (one read)
     if not got:
         return 0, 0, 0, False, checked_at  # nothing answered: the stream's rows stand
     stored = _stored_rows(sym, tf, lo, hi)
@@ -1652,6 +1901,12 @@ def _settle_one(sym: str, tf: str, lo: int, hi: int) -> tuple[int, int, int, boo
         elif not _same_exact(b, r):
             immaterial += 1
     lacks = len(set(stored) - {int(b["t"]) for b in got})
+    from api.services import reseal_backfill as _rb
+    if diff and _rb.split_basis([(stored.get(int(b["t"])), b) for b in diff if stored.get(int(b["t"])) is not None]):
+        # a vendor answer on another BASIS (adjusted before the ex-date, or our rows raw after it): never written
+        # row by row; the split repair moves every held tier together
+        _log.warning("[bars-live] settle %s tf=%s: %d diffs on a split's basis, not written", sym, tf, len(diff))
+        diff = []
     if diff:
         bars_sqlite.put_bars(sym, tf, diff, checked_at=checked_at)
     return len(diff), lacks, immaterial, True, checked_at
@@ -1725,11 +1980,20 @@ def settle_pass(now: Optional[datetime] = None) -> dict:
     ymd = int(d.strftime("%Y%m%d"))
     lo, hi = bars_fetch._session_window(d, "eth")      # the one session clock: 04:00 to 20:00 (17:00 on a half day)
     _wait_for_reseal()
+    expired = 0
+    if SETTLE_RECONCILE:
+        from api.services import reseal_backfill as _rb
+        _rb._BLIND.clear()                            # the half-day calendar read fresh by every pass
+        cut = _expire_before(d)
+        if cut is not None:
+            expired = _pending_expire(cut)            # (P1) forgotten, never deleted
     with _lock:
         work = [(s_, "5") for s_ in sorted(_covered5)] + [(s_, "1") for s_ in sorted(_covered1)]
     counts = {"tickers": len(work), "changed_tickers": 0, "rows_replaced": 0, "rows_vendor_lacks": 0,
               "rows_immaterial": 0, "derived_rows": 0, "failed": 0, "seals_touched": 0, "seals_advanced": 0}
     prev_end = _prev_session_end(d)
+    if SETTLE_RECONCILE:
+        counts["pending_expired"] = expired
     _settle.update(running=True, started_at=time.time(), finished_at=None)
     pos = [0]
     guard = threading.Lock()
@@ -1742,7 +2006,36 @@ def settle_pass(now: Optional[datetime] = None) -> dict:
                 sym, tf = work[pos[0]]
                 pos[0] += 1
             try:
-                replaced, lacks, immaterial, answered, checked_at = _settle_one(sym, tf, lo, hi)
+                got: list = []
+                if SETTLE_RECONCILE:
+                    from api.services import bars_sqlite as _sq
+                    seals_before = {t_: _sq.series_meta(sym, t_).get("sealed_through")
+                                    for t_ in ([tf] + (["15", "30", "60"] if tf == "5" else []))}
+                replaced, lacks, immaterial, answered, checked_at = _settle_one(
+                    sym, tf, lo, hi, keep_got=got if SETTLE_RECONCILE else None)
+                if SETTLE_RECONCILE and answered:
+                    r = _settle_reconcile(sym, tf, lo, hi, got, checked_at, prev_end, seals_before)
+                    touched = 0
+                    if not r["advanced"]:
+                        # (review of #3354) a seal the reconcile did not advance still takes this pass's check instant,
+                        # exactly as before: a repair that checked earlier must not overwrite the settled rows
+                        for tf_ in [tf] + (["15", "30", "60"] if tf == "5" else []):
+                            if _settle_touch_seal(sym, tf_, checked_at):
+                                touched += 1
+                    with guard:
+                        counts["rows_vendor_lacks"] += lacks
+                        counts["seals_touched"] += touched
+                        counts["rows_pending_delete"] = counts.get("rows_pending_delete", 0) + r["pending"]
+                        counts["rows_deleted"] = counts.get("rows_deleted", 0) + r["deleted"]
+                        counts["derived_rows"] += r["derived"]
+                        counts["derived_deleted"] = counts.get("derived_deleted", 0) + r["derived_deleted"]
+                        counts["rows_replaced"] += replaced
+                        counts["rows_immaterial"] += immaterial
+                        counts["seals_advanced"] += r["advanced"]
+                        counts["reconcile_refused"] = counts.get("reconcile_refused", 0) + (1 if r["refused"] else 0)
+                        counts["changed_tickers"] += 1 if (replaced or r["deleted"] or r["derived"]
+                                                           or r["derived_deleted"]) else 0
+                    continue
                 derived, held, clean = _settle_rederive(sym, lo, hi, checked_at) if tf == "5" else (0, [], [])
                 touched = advanced = 0
                 # (i): the vendor answered the whole day and holds every row we store for it

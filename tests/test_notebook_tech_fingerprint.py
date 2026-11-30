@@ -114,10 +114,10 @@ def store(monkeypatch):
 
 def test_every_field_equals_its_hand_computed_value():
     v = _values(tfp.fields_from_bars(_fixture(), SPY))
-    # ADR% (21 sessions = base j 9..29): ranges are 6 on every bar but j10 (95-92=3, c 93) and
-    # j25 (100-97=3, c 99). Ten odd j at c 96, nine even j at c 98:
-    # (10*6/96 + 9*6/98 + 3/93 + 3/99) / 21 = 1.2385815 / 21 = 0.0589801 -> 5.90
-    assert v["adr_pct"] == 5.9
+    # ADR% (the classic, owner ruling 2026-11-30: 20 sessions = base j 10..29, 100 * (mean of high / low - 1)):
+    # j10 is 95/92, j25 is 100/97, nine more even j at 100/94 and nine more odd j at 98/92:
+    # (95/92 + 100/97 + 9*100/94 + 9*98/92) / 20 = 21.2249611 / 20 = 1.0612481 -> 6.12
+    assert v["adr_pct"] == 6.12
     # SMA10 (j 20..29) = (5*98 + 4*96 + 99) / 10 = 973/10 = 97.3; (96 - 97.3)/97.3 = -1.336%
     assert v["pct_vs_sma10"] == -1.34
     # SMA20 (j 10..29) = (93 + 5*96 + 4*98 + 973) / 20 = 1938/20 = 96.9; (96-96.9)/96.9 = -0.929%
@@ -238,7 +238,7 @@ def test_a_stale_nightly_row_is_not_read_for_a_later_session(store):
     """A row from 2026-09-15 does not describe 2026-09-30: a session lies between them."""
     store["row"] = {"bars_asof": "20260915", "rs_rank": 94, "adr_pct": 7.77}
     fp = tfp.compute("ABC", LAST)
-    assert fp["mode"] == "bars" and fp["fields"]["adr_pct"]["value"] == 5.9
+    assert fp["mode"] == "bars" and fp["fields"]["adr_pct"]["value"] == 6.12
 
 
 def test_a_null_row_column_is_labelled_not_invented(store):

@@ -496,6 +496,27 @@ export async function readUserDefinition(defId, { withSource = false } = {}) {
 }
 
 /**
+ * ⭐ H15 (2026-11-30) — the member's live saved indicators, read ONCE through the list read's own request and
+ * hydrated exactly as the list hook hydrates them (`listRequestUrl` + `hydrateRows`), for a surface with no chart (the
+ * Compass asks "what does my Tight Pullback say on NVDA?" on any page). No cache is written and nothing is installed.
+ * @returns {Promise<{ok: true, rows: object[]} | {ok: false, status: number|null}>}
+ */
+export async function readMemberDefinitionRows() {
+  let r
+  try {
+    r = await fetch(listRequestUrl(USER_DEFINITIONS_KEY), { credentials: 'include' })
+  } catch {
+    return { ok: false, status: null }
+  }
+  if (!r.ok) return { ok: false, status: r.status }
+  try {
+    const body = await r.json()
+    if (Array.isArray(body?.definitions)) return { ok: true, rows: hydrateRows(body.definitions) }
+  } catch { /* fall through */ }
+  return { ok: false, status: r.status }
+}
+
+/**
  * ⭐⭐ SAVED-SCRIPT AUTO-UPGRADE — remember, server-side, what this browser's newer
  * script engine learned about the LIVE version of one of the member's script
  * documents (`refused` / `write-failed`). Append-only; the document is never touched.
@@ -531,6 +552,40 @@ export async function dismissRecheck(defId) {
   }
   if (r.ok) mutate(USER_DEFINITIONS_KEY)
   return r.ok
+}
+
+async function postJson(url, body) {
+  let r
+  try {
+    r = await fetch(url, {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    })
+  } catch {
+    return { ok: false, detail: 'The server could not be reached.' }
+  }
+  let data = null
+  try { data = await r.json() } catch { data = null }
+  if (r.ok) mutate(USER_DEFINITIONS_KEY)
+  return r.ok ? { ok: true, row: data } : { ok: false, detail: (data && data.detail) || `The server answered ${r.status}.` }
+}
+
+/**
+ * H4 - a NEW indicator built on one of the member's saved indicators' outputs (`source` = `u_<12 hex>.<plotKey>`),
+ * `wrap` 'none' | 'ema' | 'sma' over `length` bars, pinned to the source's newest version.
+ * @returns {Promise<{ok: boolean, row?: object, detail?: string}>}
+ */
+export function composeOnDefinition(source, wrap = 'none', length = null) {
+  return postJson(`${USER_DEFINITIONS_KEY}/compose`, { source, wrap, length })
+}
+
+/**
+ * H4 - the member asked to move this indicator's pinned copies to their sources' newest versions (every changed one,
+ * or `source`'s). Saves a new version. @returns {Promise<{ok: boolean, row?: object, detail?: string}>}
+ */
+export function updateDefinitionUses(defId, source = null) {
+  return postJson(`${USER_DEFINITIONS_KEY}/${encodeURIComponent(defId)}/uses/update`, { source })
 }
 
 /** HTTP statuses that are an AUTHORITATIVE "this session has no definitions".
@@ -852,12 +907,14 @@ export const revokeShareLink = (defId) => shareCall('DELETE', defId)
  * without withdrawing the listing — and a panel holding a single boolean could
  * not explain why the entry disappeared.
  */
-async function listingCall(method, defId) {
+async function listingCall(method, defId, payload = null) {
   let r
   try {
     r = await fetch(`${USER_DEFINITIONS_KEY}/${encodeURIComponent(defId)}/list`, {
       method,
       credentials: 'include',
+      // ⭐ G12 — a publish may carry the owner's credit line; nothing else ever sends a body here
+      ...(payload ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) } : {}),
     })
   } catch {
     return { ok: false, error: 'Could not reach the server — check your connection and try again.' }
@@ -878,6 +935,8 @@ async function listingCall(method, defId) {
       // ⭐ MODERATION (2026-11-16): UCT took it down; and the licence its script declares
       takenDown: !!(body && body.taken_down),
       licence: (body && typeof body.licence === 'string' && body.licence) || null,
+      // ⭐ G12 — the credit line the listing now carries (a publish answer only), null when unnamed
+      credit: (body && typeof body.credit === 'string' && body.credit) || null,
       // ⭐ publishing mints a link, so its answer says whether that link carries the script
       includesSource: body && body.includesSource !== undefined ? !!body.includesSource : undefined,
     }
@@ -915,7 +974,8 @@ export async function moderateListing(token, { down = true, reason = 'other' } =
 }
 
 export const readListing = (defId) => listingCall('GET', defId)
-export const publishToLibrary = (defId) => listingCall('POST', defId)
+/** ⭐ G12 — `credit`: the line the owner chose to publish under (`''` publishes unnamed); omitted, unchanged. */
+export const publishToLibrary = (defId, { credit } = {}) => listingCall('POST', defId, typeof credit === 'string' ? { credit } : null)
 export const withdrawFromLibrary = (defId) => listingCall('DELETE', defId)
 
 /**

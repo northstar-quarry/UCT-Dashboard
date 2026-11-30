@@ -48,6 +48,20 @@ export function optionsFor(row) {
   return options
 }
 
+/** ⭐⭐ G6 — the dropdown's first option for a house term: UCT's own definition (or, with no published number, ask). */
+export const HOUSE = '__house__'
+/** The numbers offered for a house term: UCT's own, the usual lengths in its range, and the member's own. */
+export const TERM_NUMBERS = [5, 10, 14, 20, 21, 30, 50, 65, 100]
+
+export function termOptions(row) {
+  const [lo, hi] = Array.isArray(row.range) ? row.range : [2, 260]
+  const first = row.house_number != null ? `UCT's definition (${row.house_number})` : 'Ask me each time'
+  const nums = new Set(TERM_NUMBERS.filter((n) => n >= lo && n <= hi && n !== row.house_number))
+  if (row.mine && Number.isInteger(row.mine.value)) nums.add(row.mine.value)
+  return [{ value: HOUSE, label: first },
+    ...[...nums].sort((a, b) => a - b).map((n) => ({ value: String(n), label: `Mine: ${n} bars` }))]
+}
+
 async function call(method, url, body) {
   const r = await fetch(url, {
     method, credentials: 'include', cache: 'no-store',
@@ -92,8 +106,20 @@ export default function IndicatorMemoryCard() {
     run(() => call('PUT', MEMORY_URL, { question: row.id, value: choice.value }), 'Saved.')
   }, [run])
 
+  // ⭐⭐ G6 — a member's own number for a house term: stored as a number only, through the same door
+  const chooseTerm = useCallback((row, picked) => {
+    if (picked === HOUSE) {
+      run(() => call('DELETE', `${MEMORY_URL}?question=${encodeURIComponent(row.id)}`), "Saved. It uses UCT's definition.")
+      return
+    }
+    const n = Number(picked)
+    if (!Number.isInteger(n)) return
+    run(() => call('PUT', MEMORY_URL, { question: row.id, value: n }), 'Saved. It uses yours, and says so each time.')
+  }, [run])
+
   if (gone || !data || !Array.isArray(data.questions)) return null
-  const remembers = data.questions.filter((q) => q.remembered).length
+  const terms = Array.isArray(data.terms) ? data.terms : []
+  const remembers = data.questions.filter((q) => q.remembered).length + terms.filter((t) => t.mine).length
 
   return (
     <TileCard icon="sparkle" title="What Create Indicator remembers">
@@ -125,6 +151,32 @@ export default function IndicatorMemoryCard() {
           </div>
         ))}
       </div>
+      {terms.length > 0 && (
+        <>
+          <p className={styles.lede}>
+            House definitions: one UCT meaning per term, so it reads the same everywhere. Make a number yours and Create
+            Indicator uses it whenever you name the term without a number, says it was yours, and offers UCT&apos;s with one tap.
+          </p>
+          <div className={styles.card} data-testid="indicator-memory-terms">
+            {terms.map((row) => (
+              <div key={row.id} className={styles.row} data-term={row.term}>
+                <div className={styles.text}>
+                  <span className={styles.label}>{row.title}</span>
+                  <span className={styles.hint} data-testid={`term-house-${row.term}`}>UCT: {row.house}</span>
+                  {row.mine ? <span className={styles.hint} data-testid={`term-mine-${row.term}`}>Yours: {row.mine.said}. {cameFrom(row.mine)}</span> : null}
+                </div>
+                <ChoiceMenu
+                  ariaLabel={row.title}
+                  value={row.mine ? String(row.mine.value) : HOUSE}
+                  options={termOptions(row)}
+                  onChange={(v) => chooseTerm(row, v)}
+                  disabled={busy}
+                />
+              </div>
+            ))}
+          </div>
+        </>
+      )}
       <div className={styles.foot}>
         <button
           type="button"

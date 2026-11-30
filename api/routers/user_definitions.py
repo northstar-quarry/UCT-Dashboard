@@ -545,7 +545,20 @@ def _list_definitions(user: dict, graph: bool, engine: Optional[int]):
     notices = recheck.notices_for(user["id"])
     stamped = [dict(r, recheck=recheck.notice_for_row(notices, r))
                if recheck.notice_for_row(notices, r) is not None else r for r in stamped]
+    stamped = [_with_uses(user["id"], r) for r in stamped]
     return {"definitions": _maybe_compact(stamped, graph)}
+
+
+def _with_uses(user_id, row):
+    """H4: a row built on other indicators carries each pin's state (`definition_uses.status_for`); others are
+    served as they are."""
+    from api.services import definition_uses
+    if not isinstance(row, dict) or not definition_uses.uses_of(row.get("definition") or {}):
+        return row
+    try:
+        return dict(row, uses=definition_uses.status_for(user_id, row))
+    except Exception:  # noqa: BLE001 -- a list must never fail over a pin's state
+        return row
 
 
 @router.post("")
@@ -692,6 +705,13 @@ class ConverseIn(BaseModel):
     #: request: ``{pine, errors, round}``, the script and the engine's own words. Untrusted and
     #: optional; `script_conversation.script_refusal` decides whether it is used.
     script_refusal: Optional[Any] = None
+    #: ⭐⭐ G1 (2026-11-29) -- a picture of a chart sent with this turn: ``{media_type, data}`` (base64). Untrusted and
+    #: optional; `definition_conversation.picture_of` checks it against the picture reader's own switch and file rules,
+    #: and refuses a bad one by name, never a 422.
+    image: Optional[Any] = None
+    #: ⭐⭐ G5/G6 (2026-11-30) -- ``{term id: "house"}``: read that term as UCT's own definition, not the member's saved
+    #: number for it (a flip the member pressed). Untrusted and optional; `house_terms.clean_readings` keeps only that.
+    readings: Optional[Any] = None
 
 
 def require_create_indicator_access(user: dict = Depends(require_paid)) -> dict:
@@ -748,7 +768,8 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
         authoring=body.authoring, snippets=body.snippets, chart=chart,
         admin=(user.get("role") == "admin"), conversation_id=body.conversationId,
         examples=body.examples is True, browser_refusal=body.browser_refusal,
-        accepts=body.accepts, addable=body.addable, script_refusal=body.script_refusal,
+        accepts=body.accepts, addable=body.addable, script_refusal=body.script_refusal, image=body.image,
+        readings=body.readings,
         # ⭐ what THIS member chose when the door asked before (their own account row, no one else's)
         memory=indicator_memory.Memory(user["id"]),
         # ⭐ and what they USUALLY use, read from their own saved indicators only when the door asks
@@ -816,6 +837,49 @@ def public_library(limit: int = 24, after: Optional[int] = None,
     over, and the reason `test_the_library_route_is_not_shadowed` exists.
     """
     return svc.public_library(limit=limit, after=after)
+
+
+class _ColumnsBody(BaseModel):
+    keys: list[str] = Field(default_factory=list, max_length=64)
+    syms: list[str] = Field(default_factory=list, max_length=2000)
+
+
+@router.get("/columns/catalog")
+def indicator_column_catalog(user: dict = Depends(require_paid)):
+    """G11: the indicator columns a watchlist or screener table may add (the member's own outputs, UCT's house
+    indicators). Declared before `/{def_id}` for the reason `/library` is."""
+    from api.services import indicator_columns
+    return {"columns": indicator_columns.catalog_for(user["id"])}
+
+
+@router.post("/columns")
+def indicator_columns_values(body: _ColumnsBody, user: dict = Depends(require_paid)):
+    """G11: each asked column's cell per symbol: the value (or yes/no) on the newest closed daily bar, or the
+    refusal by name (`indicator_columns.REASONS`). Computed on the server lane, never a second engine."""
+    from api.services import indicator_columns
+    return {"columns": indicator_columns.columns_for(user["id"], body.keys, body.syms)}
+
+
+class _ComposeBody(BaseModel):
+    source: str = Field(..., description="the source output, `u_<12 hex>.<plotKey>`")
+    wrap: str = "none"
+    length: Optional[int] = None
+
+
+@router.post("/compose")
+def compose_definition(body: _ComposeBody, user: dict = Depends(require_paid),
+                       limits: Limits = Depends(limits_dependency)):
+    """H4: a NEW indicator built on one of the member's saved indicators' outputs, pinned to its newest version
+    (`definition_uses`). 400 with the reason by name when the source cannot be used."""
+    from api.services import definition_uses
+    def_id, _, output = str(body.source).partition(".")
+    try:
+        svc._check_def_id(def_id)
+        return definition_uses.compose(user["id"], def_id, output, body.wrap, body.length,
+                                       save=lambda u, d, doc, **kw: svc.save(u, d, doc, limits,
+                                                                             role=user.get("role"), **kw))
+    except ValueError as exc:     # UseRefused is a ValueError; so is every save gate's refusal
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 class _TakedownBody(BaseModel):
@@ -939,6 +1003,7 @@ def get_definition(def_id: str,
     notice = recheck.notice_for_row(recheck.notices_for(user["id"]), row)
     if notice is not None:
         row = dict(row, recheck=notice)
+    row = _with_uses(user["id"], row)
     row = _served_lines(user["id"], row)
     return svc.compact_row(row) if graph else row
 
@@ -952,6 +1017,64 @@ def dismiss_recheck(def_id: str, user: dict = Depends(require_paid)):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"seen": recheck.mark_seen(user["id"], def_id)}
+
+
+class _FindMoreBody(BaseModel):
+    output: str = Field(..., min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_]*$")
+    on: bool = True
+
+
+@router.get("/{def_id}/find-more")
+def find_more_panel(def_id: str, user: dict = Depends(require_paid)):
+    """G15: the indicator panel's "find more like this": which outputs may be marked (and are), and each marked
+    signal's newest nightly list (the symbols it fired on at the last closed session; the skipped ones by reason)."""
+    from api.services import definition_find_more as fm
+    try:
+        svc._check_def_id(def_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return fm.panel_for(user["id"], def_id)
+
+
+@router.post("/{def_id}/find-more")
+def find_more_mark(def_id: str, body: _FindMoreBody, user: dict = Depends(require_paid)):
+    """G15: the member marks (``on``) or unmarks one signal of their own indicator "find more like this". A mark the
+    server will not run is refused by name (409, ``{reason, why}``), never accepted and then silently skipped."""
+    from api.services import definition_find_more as fm
+    try:
+        svc._check_def_id(def_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not body.on:
+        fm.unmark(user["id"], def_id, body.output)
+        return fm.panel_for(user["id"], def_id)
+    try:
+        fm.mark(user["id"], def_id, body.output)
+    except fm.Refused as exc:
+        raise HTTPException(status_code=409, detail={"reason": exc.reason, "why": exc.sentence}) from exc
+    return fm.panel_for(user["id"], def_id)
+
+
+class _UsesUpdateBody(BaseModel):
+    source: Optional[str] = None
+
+
+@router.post("/{def_id}/uses/update")
+def update_uses(def_id: str, body: _UsesUpdateBody = Body(default_factory=_UsesUpdateBody),
+                user: dict = Depends(require_paid), limits: Limits = Depends(limits_dependency)):
+    """H4: the MEMBER asked to move this indicator's pinned copies to their sources' newest versions (every changed
+    one, or `source`'s). Saves a new version; never applied without this request."""
+    from api.services import definition_uses
+    try:
+        svc._check_def_id(def_id)
+        row = definition_uses.update(user["id"], def_id, body.source,
+                                     save=lambda u, d, doc, **kw: svc.save(u, d, doc, limits,
+                                                                           role=user.get("role"), **kw))
+    except svc.SaveConflict as exc:
+        return JSONResponse(status_code=409, content={"detail": str(exc), "conflict": exc.as_dict()})
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return dict(row, uses=definition_uses.status_for(user["id"], row))
 
 
 @router.put("/{def_id}")
@@ -1175,6 +1298,10 @@ def definition_history(def_id: str, user: dict = Depends(require_paid),
 _SHARE_STATUS = {"not-found": 404, "revoked": 410, "gone": 410,
                  "table-version": 409, "requirements": 409,
                  "taken-down": 403, "listing-limit": 409,
+                 # ⭐ G12: a credit line outside what a byline may hold
+                 "credit": 400,
+                 # G14: it reads the member's own journal (`member_own_data.definition_refusal`)
+                 "own-data": 403,
                  # ⭐ STUDIO R6: over the library's load budget (`load_budget`), measured
                  # by the server at listing. A conflict the owner resolves by simplifying.
                  "load-budget": 409,
@@ -1202,8 +1329,14 @@ def _share_http(exc: "svc.ShareRefused") -> HTTPException:
 # make. Written down here rather than answered.
 
 
+class _PublishBody(BaseModel):
+    # ⭐ G12 — the credit line the owner chooses to publish under ('' = unnamed). Absent: unchanged.
+    credit: Optional[str] = Field(None, max_length=200)
+
+
 @router.post("/{def_id}/list")
-def publish_definition(def_id: str, user: dict = Depends(require_paid)):
+def publish_definition(def_id: str, body: Optional[_PublishBody] = Body(None),
+                       user: dict = Depends(require_paid)):
     """Put one of my definitions in the public library.
 
     ⭐ IT MINTS THE SHARE LINK IF THERE ISN'T ONE — a listing nobody can open is a
@@ -1211,7 +1344,8 @@ def publish_definition(def_id: str, user: dict = Depends(require_paid)):
     names the token that now serves it, so nothing about that is hidden.
     """
     try:
-        out = svc.publish(user["id"], def_id, role=user.get("role"))
+        out = svc.publish(user["id"], def_id, role=user.get("role"),
+                          credit=(body.credit if body is not None else None))
     except svc.ShareRefused as exc:
         raise _share_http(exc) from exc
     except ValueError as exc:
@@ -1295,3 +1429,49 @@ def install_shared(token: str,
         raise _share_http(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# ─── ⭐ H13 — comments on a bar of a shared indicator ─────────────────────────
+#
+# The caller's OWN definition id names the thread: their own indicator's, or (a copy installed from a share link
+# that is still on) the author's. The server resolves both; no member id is ever taken from the request
+# (`definition_bar_comments.thread_for`).
+
+class _CommentBody(BaseModel):
+    barTime: str = Field(..., max_length=16)
+    body: str = Field(..., max_length=4000)
+
+
+def _comment_http(exc: Exception) -> HTTPException:
+    return HTTPException(status_code=getattr(exc, "status", 400), detail=getattr(exc, "message", str(exc)))
+
+
+@router.get("/{def_id}/comments")
+def list_bar_comments(def_id: str, bar: Optional[str] = Query(None, max_length=16),
+                      user: dict = Depends(require_paid)):
+    from api.services import definition_bar_comments as comments
+    try:
+        return comments.list_comments(user["id"], def_id, bar)
+    except comments.CommentRefused as exc:
+        raise _comment_http(exc) from exc
+
+
+@router.post("/{def_id}/comments")
+def add_bar_comment(def_id: str, body: _CommentBody, user: dict = Depends(require_paid)):
+    from api.services import definition_bar_comments as comments
+    try:
+        return comments.add_comment(user["id"], def_id, body.barTime, body.body)
+    except comments.CommentRefused as exc:
+        raise _comment_http(exc) from exc
+
+
+@router.delete("/{def_id}/comments/{comment_id}")
+def delete_bar_comment(def_id: str, comment_id: int, user: dict = Depends(require_paid)):
+    from api.services import definition_bar_comments as comments
+    try:
+        removed = comments.delete_comment(user["id"], def_id, comment_id)
+    except comments.CommentRefused as exc:
+        raise _comment_http(exc) from exc
+    if not removed:
+        raise HTTPException(status_code=404, detail="Not found")
+    return {"deleted": True}

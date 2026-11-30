@@ -1,0 +1,114 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "E106 Part I2 (UCT-side connectors): the macro series UCT already pulls readable by a formula, point in time. The Treasury's par yields are known from the session after their date (never their own); the agencies' releases (fed funds, CPI year over year, unemployment, initial claims) on the session their release became known, never their period; only vintages captured as published or declared unrevised are read, never a latest-revised backfill; a later revision of an older period never stands in for the newer period; a missing leg is a gap; each goes stale by its cadence; a family whose licensing row does not clear it is refused by name; FRED and the high-yield spread are refused by name.",
+ "mutants": [
+  {
+   "id": "I2-1",
+   "mutant": "a Treasury yield is placed on its own date's session (the curve is posted that evening: look-ahead)",
+   "file": "api/services/pine_financial_econ.py",
+   "from": "        t = u._after_day(d)",
+   "to": "        t = u._close_instant(d)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_econ.py -k next_session_never",
+   "expectRed": "assert"
+  },
+  {
+   "id": "I2-2",
+   "mutant": "a backfilled latest-revised value (pit L) is read as if it had been known then",
+   "file": "api/services/pine_financial_econ.py",
+   "from": "PIT_SAFE = (\"V\", \"U\")",
+   "to": "PIT_SAFE = (\"V\", \"U\", \"L\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_econ.py -k backfilled_latest_value_is_never_read",
+   "expectRed": "assert"
+  },
+  {
+   "id": "I2-3",
+   "mutant": "a release is placed on the period it describes instead of the instant it became public",
+   "file": "api/services/pine_financial_econ.py",
+   "from": "        t, ps, pe = u._num(r[2]), u._day(r[0]), u._day(r[1])",
+   "to": "        t, ps, pe = (u._close_instant(u._day(r[1])) if u._day(r[1]) else None), u._day(r[0]), u._day(r[1])",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_econ.py -k known_on_the_session_it_was_published",
+   "expectRed": "assert"
+  },
+  {
+   "id": "I2-4",
+   "mutant": "a later revision of an older period stands in for the newer period already out",
+   "file": "api/services/pine_financial_econ.py",
+   "from": "        if newest is not None and ps < newest:",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_econ.py -k known_on_the_session_it_was_published",
+   "expectRed": "assert"
+  },
+  {
+   "id": "I2-5",
+   "mutant": "the spread with a missing leg carries the other leg instead of a gap",
+   "file": "api/services/pine_financial_econ.py",
+   "from": "            v = None",
+   "to": "            v = legs[0]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_econ.py -k missing_leg_is_a_gap",
+   "expectRed": "assert"
+  },
+  {
+   "id": "I2-6",
+   "mutant": "a value never goes stale (an old release carried forever)",
+   "file": "api/services/pine_financial_econ.py",
+   "from": "\"staleFrom\": None if v is None else _stale(rule, kf)}",
+   "to": "\"staleFrom\": None}",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_econ.py -k goes_stale",
+   "expectRed": "assert"
+  },
+  {
+   "id": "I2-7",
+   "mutant": "a weekly release's slack is stretched (a missed claims release carried for weeks)",
+   "file": "api/services/data_freshness.py",
+   "from": "RELEASE_DAYS = {RULE_RELEASE_WEEKLY: (7, 2), RULE_RELEASE_MONTHLY: (35, 5)}",
+   "to": "RELEASE_DAYS = {RULE_RELEASE_WEEKLY: (7, 20), RULE_RELEASE_MONTHLY: (35, 5)}",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_econ.py -k release_cadence_rules",
+   "expectRed": "assert"
+  },
+  {
+   "id": "I2-8",
+   "mutant": "the licence gate clears any class (a macro family no row clears is served)",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "    if klass in cat.servable_classes():",
+   "to": "    if True:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_econ.py -k licensing_row_does_not_clear",
+   "expectRed": "assert"
+  },
+  {
+   "id": "I2-9",
+   "mutant": "the New York Fed row stops clearing member display",
+   "file": "api/services/provider_licensing_class.py",
+   "from": "        \"LA\", \"The New York Fed's reference rates",
+   "to": "        \"U\", \"The New York Fed's reference rates",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_econ.py -k cleared_by_a_licensing_row",
+   "expectRed": "assert"
+  },
+  {
+   "id": "I2-10",
+   "mutant": "the macro stores are never read (every family would read nothing)",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "                    (\"econ\", lambda: _econ().read_all())):",
+   "to": "                    (\"econ\", lambda: {})):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_econ.py -k read_all_rides",
+   "expectRed": "assert"
+  },
+  {
+   "id": "I2-11",
+   "mutant": "a request for FRED is no longer refused by name",
+   "file": "app/src/components/chart/engine/pineDataCatalog.json",
+   "from": "\"fred\",",
+   "to": "\"fredx\",",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_econ.py -k fred_and_the_high_yield",
+   "expectRed": "assert"
+  },
+  {
+   "id": "I2-12",
+   "mutant": "the econ door hands a formula the vintages of a series a member may not read",
+   "file": "api/services/econ/serving.py",
+   "from": "    entry = P.resolve(symbol)       # the member door's own check",
+   "to": "    entry = P.resolve(symbol) or {\"symbol\": str(symbol)}  # the member door's own check",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_econ.py -k may_not_read",
+   "expectRed": "assert"
+  }
+ ]
+}

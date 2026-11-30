@@ -463,6 +463,22 @@ def is_theme_index_symbol(ticker) -> bool:
     return isinstance(ticker, str) and ticker.strip().upper().startswith("$IDX:")
 
 
+def _canonical_tf(tf):
+    """`api/services/bars_tf.canonical_tf` (aliases mapped, "1m" refused as ambiguous); a non-string tf (an in-process
+    caller's Query default) is left to the code below, as before."""
+    if not isinstance(tf, str):
+        return tf
+    from api.services.bars_tf import canonical_tf
+    return canonical_tf(tf)
+
+
+def _unsupported_tf(tf) -> JSONResponse:
+    """400 for a tf that names no timeframe (or two, as "1m" does): no fetch, no warming 503 (2026-11-30)."""
+    return JSONResponse(status_code=400, headers={"Cache-Control": "no-store"},
+                        content={"detail": "unsupported tf", "tf": str(tf)[:16],
+                                 "supported": ["1", "5", "15", "30", "60", "D", "W", "M"]})
+
+
 def _theme_index_refusal(ticker: str, tf: str = "D") -> JSONResponse:
     """200, an empty series, and why: the shape the page already reads as "stop asking"
     (`no_data`), never the retryable "warming". Kept by the member's own browser for an hour
@@ -751,6 +767,15 @@ def _member_series_response(user_id, ticker, tf, bars):
     return resp
 
 
+def _breadth_published_response(ticker, tf, bars):
+    """`/api/bars/<UCT symbol>?pit=1`: the series as UCT published it (`breadth_published.build_bars`)."""
+    from api.services import breadth_published as _bpub
+    resp = JSONResponse(content=_bpub.build_bars(ticker, tf if isinstance(tf, str) else "D",
+                                                 bars if isinstance(bars, int) else 200))
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
 @router.get("/api/bars/{ticker}")
 async def get_bars(
     ticker: str,
@@ -761,6 +786,7 @@ async def get_bars(
     to: str = Query(default="", description="Return bars ending at this date (YYYY-MM-DD) — replay pre-cutoff window"),
     warm: int = Query(default=0, description="1 = best-effort background warm (skips the provider fetch when the pod is busy, so it can't starve a real chart request)"),
     session: str = Query(default="", description="Chart session: 'rth' | 'eth' (intraday only). eth on tf=60 serves TradingView's extended 60m grid (clock hours); tail_status is judged against this session. Absent = legacy behaviour."),
+    pit: int = Query(default=0, description="1 = a UCT breadth series as UCT PUBLISHED it, each session's value from that session (a formula's read): never a reconstructed or rebuilt value"),
     request: Request = None,
 ):
     """HTTP route → the dedicated bars-serving tier (Path B Phase 2) or the local
@@ -771,6 +797,10 @@ async def get_bars(
     pod's threadpool) with fallback-to-local on any error. Otherwise it serves locally
     exactly as before. In-process callers (discord/cot_prewarm) call `serve_bars`
     directly — they must never hit the proxy path."""
+    _ctf = _canonical_tf(tf)            # ⛔ before the proxy too: the tier and the edge cache see the canonical tf
+    if _ctf is None:
+        return _unsupported_tf(tf)
+    tf = _ctf
     if is_econ_symbol(ticker):          # ⛔ before proxy, provider, add-ons -- see is_econ_symbol
         return _econ_refusal(ticker)
     if is_theme_index_symbol(ticker):   # ⛔ same place, same reason -- see is_theme_index_symbol
@@ -792,6 +822,14 @@ async def get_bars(
         _uid = _access.get("id") if isinstance(_access, dict) else None
         _resp, _ms = await _bars_thread(False, _member_series_response, _uid, ticker, tf, bars)
         return _stamp_bars_wait(_resp, _gate_ms + _ms)
+    # ⭐⭐ (2026-11-29, Unit 2 point in time) -- a FORMULA's read of one of UCT's 45 breadth / regime / sentiment series
+    # (`secondaryBars.js` asks `pit=1`): the collector's own record, each session's value from that session, never the
+    # chart's reconstructed or model-rebuilt history (`api/services/breadth_published.py`). Breadth is this pod's.
+    if isinstance(pit, int) and pit == 1:
+        from api.services import breadth_published as _bpub
+        if _bpub.serves(ticker):
+            _resp, _ms = await _bars_thread(False, _breadth_published_response, ticker, tf, bars)
+            return _stamp_bars_wait(_resp, _gate_ms + _ms)
     from api.routers import crypto as _crypto
     if _crypto.serves(ticker, _access):
         _resp, _ms = await _bars_thread(_warm, _crypto.pair_bars_response, ticker, tf, bars, since, to)
@@ -1215,6 +1253,10 @@ def serve_bars(
     ask) for the lifetime of the serve so an intraday tail repair may use the reserved
     heal pool (`bars_fetch._interactive_heal_sem`), then always clears the mark — the
     anyio worker thread is reused by the next request."""
+    _ctf = _canonical_tf(tf)            # ⛔ before any fetch: an unsupported tf never reaches the cold path
+    if _ctf is None:
+        return _unsupported_tf(tf)
+    tf = _ctf
     if is_econ_symbol(ticker):          # the tier + in-process callers enter here, not via get_bars
         return _econ_refusal(ticker)
     if is_theme_index_symbol(ticker):   # the Worker sends /api/bars/* straight to the tier: it enters here

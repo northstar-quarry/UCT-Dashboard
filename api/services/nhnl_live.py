@@ -888,8 +888,9 @@ def _ms_to_iso(ms) -> str | None:
         return None
 
 
-def _classify_hl(conditions) -> bool:
-    """True if a print may set a new high/low (same SIP filter the charts use).
+def _classify_hl(conditions, ts_ms=None) -> bool:
+    """True if a print may set a new high/low (same SIP filter the charts use, with the trade's own time: a Form T
+    print stamped inside the regular session is a late extended-hours trade and sets nothing, 2026-11-30).
     Missing/unknown conditions or a disabled filter => eligible."""
     global _tc
     if _tc is None:
@@ -901,7 +902,7 @@ def _classify_hl(conditions) -> bool:
     if not _tc:
         return True
     try:
-        return _tc.classify(conditions)[0]
+        return _tc.classify3(conditions, ts_ms=ts_ms)[0]
     except Exception:
         return True
 
@@ -916,7 +917,7 @@ def _on_trade_print(sym: str, trade: dict) -> None:
     p = trade.get("p")
     if not isinstance(p, (int, float)) or p <= 0:
         return
-    if not _classify_hl(trade.get("c")):    # odd-lot / out-of-sequence ghosts don't count
+    if not _classify_hl(trade.get("c"), trade.get("t")):    # odd-lot / out-of-sequence / in-session Form T
         return
     ms = trade.get("t")
     with _print_lock:

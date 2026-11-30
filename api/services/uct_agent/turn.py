@@ -1386,6 +1386,9 @@ DATA_READ_ACTIONS = frozenset({
     "cot.positioning",
     # Terminal data wave 1: the sector card is UCT's deterministic read of the sector ranking (sectors.performance)
     "stock.sectorPerformance",
+    # H15 (2026-11-30): a member's saved indicator on one ticker is G11's server cell on the newest closed bar, read
+    # AFTER the plan; any value the model's reply wrote first would be invented
+    "definition.valueOn",
 })
 #: Brain response handling (owner, 2026-11-03, before activation). Planner v1 writes `reply` BEFORE any knowledge is
 #: read, so a plan holding ANY knowledge read (playbook.*, decided by action name: knowledge.frame) never serves it,
@@ -1672,6 +1675,10 @@ ACTIONLESS_OUTCOME_KINDS = frozenset({
     # fixed sentence ("Your board changed since I asked, so I didn't change anything …"), no data, nothing applied;
     # the same class as "refused-stale", so it is replayable and names no action
     "refused-stale-pick",
+    # M1 ON-0 (T1-choice): the step-target QUESTION ("I read each part of your request as being about these charts …",
+    # "Apply as I read it" / Cancel), asked under ledger `on` only. Nothing is applied when it is asked, so this row names
+    # no action. It's the same class as "clarify-multichart" (replayable, and the model never reads it as an applied change).
+    "clarify-step-target",
 })
 
 
@@ -2789,7 +2796,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
              on_event: Callable[[dict], None] | None = None, stream_caller: Callable[..., Any] | None = None,
              meter=None, reroute: bool = False, interpreter: str | None = None, repair: dict | None = None,
              reference: dict | None = None, headline: dict | None = None, answer_only: bool = False,
-             v2: dict | None = None, _e1: bool | str = False) -> dict:
+             v2: dict | None = None, _e1: bool | str = False, items: bool = False) -> dict:
     """Returns {envelope, usage, title}. Raises TurnError with a member sentence.
     `v2` (Wave 1 A-04; the router passes it ONLY when UCT_AGENT_PLANNER=v2 and the turn streams): the planner v2
     arguments {wait_step, turn_token[, resume, resume_result]} — the turn is served by turn_v2.run_turn_v2, the
@@ -2871,8 +2878,17 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
     forced_research = False if (nl1 or answer_only) else _needs_current_facts(msg)
     compact = True if nl1 else compact_ops(caps)
     schema = envelope_schema(caps, unselected, compact, nl1=nl1)
+    # M1 PR2b: the model's step items, ONLY when the ledger is `on` for this request (unreachable: ledger_stats.ACCEPTED).
+    # Off / shadow: this schema, the prompt below and the finish are master's, byte for byte.
+    if items:
+        from api.services.uct_agent import ledger_items
+        schema = ledger_items.with_items(schema)
     has_last = bool(((context or {}).get("conversation_memory") or {}).get("last_change_detail")) if nl1 else False
     finish = (lambda e, raw: nl1_finish(e, raw, valid_refs, has_last)) if nl1 else (lambda e, raw: e)
+    if items:
+        _finish0 = finish
+        # (usage is bound below, before any finish runs: late binding)
+        finish = lambda e, raw: ledger_items.finish_items(_finish0(e, raw), raw, msg, valid_refs, usage)  # noqa: E731
     blocks = [_block("workspace_context", context or {})]
     repair_in = validate_repair(repair, {c["name"] for c in caps}) if nl1 else None
     ref_block = reference_block(reference) if nl1 else None
@@ -2884,6 +2900,8 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
         parts = texts[:1] + ([ref_block] if ref_block else []) + texts[1:]
     else:
         parts = system_parts(caps, unselected, compact)
+    if items:
+        parts = parts + [ledger_items.ITEMS_RULE]
     if headline is not None:
         from api.services.uct_agent import news as agent_news
         parts = parts + [agent_news.RULES + (agent_news.ANSWER_ONLY if answer_only else "")]

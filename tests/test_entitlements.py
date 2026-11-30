@@ -778,6 +778,12 @@ def test_the_WRITE_routes_carry_BOTH_gates_and_the_router_declares_NEITHER():
     # carry `require_paid`. The red was a stale scope, never a missing gate.
     assert sorted(writes) == [
         ("POST", "/api/user-definitions"),
+        # 2026-11-29 (G11): a table's indicator-column cells. Paid-gated; it READS (computes on the server lane)
+        # and appends NO definition, so it is not in `appends`.
+        ("POST", "/api/user-definitions/columns"),
+        # 2026-11-29 (H4): a NEW definition built on a saved one's output. It PERSISTS A NEW DEFINITION, so it is
+        # in BOTH classes (paid AND counted).
+        ("POST", "/api/user-definitions/compose"),
         # 2026-11-16 (library moderation): UCT's takedown of a library entry. Paid-gated,
         # then ADMIN ONLY in its body; it appends NO definition, so it is not in `appends`.
         ("POST", "/api/user-definitions/library/{token}/takedown"),
@@ -785,9 +791,15 @@ def test_the_WRITE_routes_carry_BOTH_gates_and_the_router_declares_NEITHER():
         # appends NO definition, so it is NOT in `appends` (no count cap).
         ("POST", "/api/user-definitions/runtime-admission"),
         ("POST", "/api/user-definitions/shared/{token}/install"),
+        # 2026-11-29 (H13): a comment on a bar of the caller's indicator (or the shared one it is a copy of).
+        # Paid-gated; it appends NO definition (a row in its own table), so it is not in `appends`.
+        ("POST", "/api/user-definitions/{def_id}/comments"),
         # ⭐ PHASE 4 (2026-10-07) — "Create custom copy": it PERSISTS A NEW
         # DEFINITION, so it is in BOTH classes (paid AND counted) — see `appends`.
         ("POST", "/api/user-definitions/{def_id}/engine-status"),
+        # 2026-11-29 (G15): the member marks or unmarks a signal of their own indicator "find more like this".
+        # Paid-gated; it appends NO definition (a row in its own table), so it is not in `appends`.
+        ("POST", "/api/user-definitions/{def_id}/find-more"),
         ("POST", "/api/user-definitions/{def_id}/fork"),
         ("POST", "/api/user-definitions/{def_id}/list"),
         # 2026-11-29 (H8): the member dismisses the nightly re-check's notices on their own definition.
@@ -797,6 +809,9 @@ def test_the_WRITE_routes_carry_BOTH_gates_and_the_router_declares_NEITHER():
         # 2026-11-17 (Studio R4): the owner's status headline for their LIVE version. Paid-gated;
         # it appends NO definition (a row in its own table), so it is not in `appends`.
         ("POST", "/api/user-definitions/{def_id}/status-headline"),
+        # 2026-11-29 (H4): the member moves a pinned copy to its source's newest version. It APPENDS A VERSION
+        # (as the PUT does), so it is in BOTH classes.
+        ("POST", "/api/user-definitions/{def_id}/uses/update"),
         # 2026-11-18 (what Create Indicator remembers): the member sets one remembered choice in
         # their own account row. Paid-gated; it appends NO definition, so it is not in `appends`.
         ("PUT", "/api/user-definitions/assistant-memory"),
@@ -811,6 +826,8 @@ def test_the_WRITE_routes_carry_BOTH_gates_and_the_router_declares_NEITHER():
     appends = [("POST", "/api/user-definitions"),
                ("POST", "/api/user-definitions/shared/{token}/install"),
                ("POST", "/api/user-definitions/{def_id}/fork"),
+               ("POST", "/api/user-definitions/compose"),
+               ("POST", "/api/user-definitions/{def_id}/uses/update"),
                ("PUT", "/api/user-definitions/{def_id}")]
     assert set(appends) <= set(writes)
     for key in appends:

@@ -9,7 +9,8 @@ import { readDockPref, DOCK_PREF } from './layoutDockPins'
 import { msSincePressure } from '../../data/barStore/serverPressure'
 import { createGroupTfRegistry } from './groupTfRegistry'
 import { dropAverages } from '../../components/chart/maAdoption'
-import { Responsive, WidthProvider } from 'react-grid-layout'
+import { Responsive } from 'react-grid-layout'
+import syncWidthProvider from './grid/syncWidthProvider'
 import 'react-grid-layout/css/styles.css'
 import usePreferences, { parsePref, refreshPreferences, mergeIntoPreferenceCache, settlePreferenceWrites } from '../../hooks/usePreferences'
 import { beginPrefsOp, onPrefsUserChange, prefsUser } from '../../lib/prefsSession'
@@ -91,7 +92,9 @@ import ReplayPanel from './ReplayPanel'
 import VersionHistoryPanel, { VersionHistoryMenuItem, useVersionHistoryAvailable, keyLabel } from './VersionHistory'
 import vhStyles from './VersionHistory.module.css'
 import { recordBoardWrites, replayBoardWrites, applyColumnsSteps, boardDocumentPatch, commitBoardDocument, planColumnsFold } from './boardDocument'
-import { isWorkspaceDocArmed } from '../../lib/workspaceDoc'
+import { isWorkspaceDocArmed, workspaceDocVersion } from '../../lib/workspaceDoc'
+import { armBoardSnapshot, boardSnapshotEnabled, refusesWhileProvisional, boardSnapshotRev, disarmBoardSnapshot, writeBoardSnapshot, BOARD_SNAPSHOT_PREF_KEYS } from '../../lib/boardSnapshot'
+import { jsonEqual } from '../../lib/jsonMerge3'
 import { addWidgetTab, resolveActiveTab } from './widgetTabs'
 import { createEmptyNamedLayout } from './dockCreate'
 import { computeRowHeight as rowHeightFor, FIXED_ROWS as _FIXED_ROWS, MARGIN_Y as _MARGIN_Y, BODY_PAD as _BODY_PAD } from './rowHeight'
@@ -113,7 +116,10 @@ const LAYOUT_SWITCH_BANNER = false
 // (review of #3309) the longest the toolbar's tabs and left cluster stay hidden waiting for the layout list
 export const LAYOUTS_PENDING_MAX_MS = 2000
 
-const ResponsiveGridLayout = WidthProvider(Responsive)
+// ⭐ (2026-11-29, zero shifts) not react-grid-layout's WidthProvider: it painted the board at 1280 px and moved every widget
+// to the real width a throttled polyfill reported after the paint (rig 46308953737). ./grid/syncWidthProvider.jsx reads
+// the width before the first paint.
+const ResponsiveGridLayout = syncWidthProvider(Responsive)
 
 
 // 24-col grid (doubled from the original 12) so widgets can size in half-of-the-
@@ -954,6 +960,19 @@ function DeleteConfirm({ onYes, onCancel }) {
 // preferences through the boot path (the hydration gate and all). The first answer of /me is not a
 // change of member and does not remount. The unmounting board's pending save is dropped by its op.
 const prefsGeneration = () => beginPrefsOp().gen
+// how long the stored board keys stay still before the device's copy is rewritten (board snapshot)
+export const BOARD_SNAPSHOT_WRITE_MS = 1500
+
+// ⭐ (2026-11-29, board snapshot) may the board the first frame showed from the device's copy stand as the server's?
+// Only for the same revision (the document version and the active template: lib/boardSnapshot `boardSnapshotRev`) AND
+// the same board and groups. Anything else is replaced by the server's board in one switch.
+export function snapshotSeedMatches(seed, prefs, parsed, docVersion = workspaceDocVersion()) {
+  if (!seed || !parsed) return false
+  if (seed.rev == null || seed.rev !== boardSnapshotRev(docVersion, prefs?.charts_active_template)) return false
+  if (!sameBoard(parseLayout(seed.layout), parsed, serializeLayout)) return false
+  const g = (raw) => { const v = parsePref(raw ?? null, null); return v && typeof v === 'object' ? { A: null, B: null, C: null, D: null, ...v } : null }
+  return jsonEqual(g(seed.groups), g(prefs?.charts_workspace_groups))
+}
 // `hidden`: ChartsDeskHost is keeping this workspace alive behind another page because a board or
 // widget is popped out. A hidden board keeps its pop-outs and its state and does nothing in the main
 // window: no grid, no toolbar, no main-window widgets, no shortcuts (see `boardHidden` below).
@@ -970,9 +989,9 @@ function TbItem({ icon, label, hint = null, on = false, sub = false }) {
   )
 }
 
-export default function ChartsWorkspace({ hidden = false }) {
+export default function ChartsWorkspace({ hidden = false, routeHidden = false, disposeRef = null }) {
   const generation = useSyncExternalStore(onPrefsUserChange, prefsGeneration, prefsGeneration)
-  return <ChartsWorkspaceBoard key={generation} boardHidden={hidden === true} />
+  return <ChartsWorkspaceBoard key={generation} boardHidden={hidden === true} routeHidden={routeHidden === true} disposeRef={disposeRef} />
 }
 
 // ⛔ Kept out of the hook call's default so the empty list is one stable identity.
@@ -990,7 +1009,7 @@ const SAVE_STATE_TIPS = {
   failed: 'Couldn’t save the latest changes. Click retry.',
 }
 
-function ChartsWorkspaceBoard({ boardHidden = false }) {
+function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, disposeRef = null }) {
   const isPhonePortrait = useMediaQuery('(max-width: 640px)')
   // A rotated phone (coarse pointer, short landscape viewport) also gets the
   // chart-first shell — TradingView's rotate-to-fullscreen. Without this the
@@ -1020,7 +1039,36 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   // set html[data-mobile-chart-shell]); the pop-outs keep running from the desktop branch below.
   const isMobile = isMobileViewport && !boardHidden
   const shellTablet = isTabletTouch && !isPhonePortrait && !isPhoneLandscape
-  const { prefs, setPref: setPrefRaw, setPrefMerged, loading: prefsLoading, readFailed: prefsReadFailed } = usePreferences()
+  // ⭐ (2026-11-29, REPEAT-VISIT INSTANT OPEN, step 1: lib/boardSnapshot.js) THE BOARD THIS DEVICE LAST SAW STORED, for
+  // the member the page holds, armed BEFORE the preferences are read: while the preferences cache is empty the hook
+  // serves it (`provisional`), so this board's first frame (its layout and groups seeds below) and its charts are the
+  // member's own board, not an empty grid. Read once per board (the board is keyed by the member's generation).
+  const [bootSnapshot] = useState(() => { try { return armBoardSnapshot() } catch { return null } })
+  const prefsApi = usePreferences()
+  const { prefs, loading: prefsLoadingRaw, readFailed: prefsReadFailed, provisional: prefsProvisional = false } = prefsApi
+  // (the hook's own writers, under names that are not a writer's: every write is still made, and counted by the
+  // persistence census, at a `setPref(...)` / `setPrefMerged(...)` call below, through the provisional refusal)
+  const hookPrefWriter = prefsApi.setPref
+  const hookMergeWriter = prefsApi.setPrefMerged
+  // ⛔ A BOARD SEEDED FROM THE DEVICE'S COPY IS PROVISIONAL UNTIL THE SERVER'S ANSWER IS ADOPTED (the layout effect
+  // below): every gate that waits for the preferences (`prefsLoading`: the auto-save, the deep link, ?ensure=, the
+  // default resolve, the look fold) keeps waiting, and the writers refuse (`setPref` below). Nothing is ever written
+  // from it. `seed`: what the first frame showed, for the adopt-or-replace decision.
+  const [snapshotSeed] = useState(() => (prefsProvisional && parseLayout(prefs?.charts_workspace_layout)
+    ? { rev: bootSnapshot?.rev ?? null, layout: prefs.charts_workspace_layout, groups: prefs.charts_workspace_groups ?? null, settled: false, adopted: false }
+    : null))
+  const [boardProvisional, setBoardProvisional] = useState(() => !!snapshotSeed)
+  const boardProvisionalRef = useRef(boardProvisional)
+  boardProvisionalRef.current = boardProvisional
+  const prefsLoading = prefsLoadingRaw || boardProvisional
+  // the record has done its job once the board is the server's (or was never seeded from it)
+  useEffect(() => { if (!boardProvisional) disarmBoardSnapshot() }, [boardProvisional])
+  const setPrefRaw = useCallback((key, value, ...rest) => (refusesWhileProvisional(boardProvisionalRef.current, key)
+    ? Promise.resolve(false) : hookPrefWriter(key, value, ...rest)), [hookPrefWriter])
+  const setPrefMerged = useMemo(() => (typeof hookMergeWriter === 'function'
+    ? (key, updater, ...rest) => (refusesWhileProvisional(boardProvisionalRef.current, key)
+      ? Promise.resolve(false) : hookMergeWriter(key, updater, ...rest))
+    : hookMergeWriter), [hookMergeWriter])
   // ⛔ (2026-11-29, NO7 on #3309) THE BOARDS THIS PAGE WROTE ITSELF (the stored strings, the last few): the "preferences
   // arrived after the first render" adoption below must never take one of them for a load. It did: a first visit's
   // default board was auto-saved, the adoption read that OWN write as a late stored board and re-read the origin from
@@ -1091,7 +1139,9 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     [merged],
   )
 
-  useEffect(() => {
+  // ⭐ (2026-11-29, zero shifts) a LAYOUT effect: the row height is the measured one at the board's first paint (as an
+  // effect, the board painted at 34 px rows and every widget then moved and grew vertically: rig 46308953737)
+  useLayoutEffect(() => {
     const el = bodyRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
     const measure = () => {
@@ -1161,10 +1211,34 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   // (Lane G) a LAYER board's handle is CURRENT: kept, its base bars stay forwarded and its opted-in feeds are caught up
   // in idle time (boardVisibility.js keptCurrentNow), so a show has (almost) nothing left to catch up
   if (!currentBoardRef.current) currentBoardRef.current = { slot: 0, key: null, vis: createBoardVisibility({ layer: layerMode, current: layerMode, kept: layerMode }) }
+  // ⭐ (2026-11-30, page switches) THE ROUTE KEEP (ChartsDeskHost): the whole workspace hidden behind another page, in an
+  // <Activity>. The board in front's handle must say 'hidden' BEFORE the commit that hides it (its charts' cleanups read it
+  // to keep their instances): an <Activity> hide tears the subtree's effects down before it renders it with new props, so
+  // the HOST writes it, in its own render, through `setRouteHidden` (registered below, on `disposeRef`). Directly: no
+  // effect of the board is connected to tell. 'visible' again before the commit that shows it. The kept boards' handles
+  // already say hidden.
+  const routeHiddenRef = useRef(false)
+  // ⚡ (2026-11-30, integration A/B 46487616057: a ~275 ms task at the return) THE RETURN RECONNECTS ONLY THE BOARD IN
+  // FRONT. The route keep's <Activity> reveal reconnects every effect under it, the kept (pre-mounted) layer boards' too.
+  // A route hide marks the kept boards' slots DEFERRED: each sits in its own <Activity>, hidden while deferred, so the
+  // return reconnects the board in front alone; the deferred ones are revealed one per idle task after it (and at once
+  // when one is brought to the front). Outside a route keep the inner <Activity> is 'visible' and changes nothing.
+  const deferredSlotsRef = useRef(null)   // Set of kept board slots still waiting for their reveal
+  const [, setDeferTick] = useState(0)
+  const setRouteHidden = (h) => {
+    routeHiddenRef.current = !!h
+    if (h && layerMode) {
+      const front = currentBoardRef.current?.slot
+      deferredSlotsRef.current = new Set(keptBoardsRef.current.map((k) => k.slot).filter((sl) => sl !== front))
+    }
+    const v = currentBoardRef.current?.vis
+    if (keepAliveOn && v && v.ownState !== 'disposed') v.state = h ? 'hidden' : 'visible'
+  }
   // { slot, key, vis, layout, hiddenAt } of each hidden board, the most recently shown first (an LRU of keepLimit)
   const [keptBoards, setKeptBoards] = useState(NO_KEPT_BOARDS)
   const keptBoardsRef = useRef(NO_KEPT_BOARDS)
   keptBoardsRef.current = keptBoards
+  if (routeHidden !== routeHiddenRef.current) setRouteHidden(routeHidden)
   // every kept board goes: its handle disposed (its charts' teardowns run), then the unmount
   const dropKeptBoards = useCallback((which = () => true) => {
     const all = keptBoardsRef.current
@@ -1293,19 +1367,44 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   const [loadedBoardSeq, setLoadedBoardSeq] = useState(0)
   useEffect(() => {
     if (loadedFromPrefsRef.current) return
+    // ⛔ (board snapshot) the device's copy standing in for the preferences is never a load: only the server's answer is
+    if (prefsProvisional) return
     // this page's own write coming back is not a load (above): the board on screen and its origin stand
     if (typeof prefs?.charts_workspace_layout === 'string' && ownBoardWritesRef.current.includes(prefs.charts_workspace_layout)) {
       loadedFromPrefsRef.current = true
       return
     }
     const parsed = parseLayout(prefs?.charts_workspace_layout)
+    // ⭐ (board snapshot) THE FIRST FRAME WAS THE DEVICE'S COPY: adopt it in place, or replace it in ONE switch
+    const seed = snapshotSeed
+    if (seed && !seed.settled) {
+      seed.settled = true
+      if (parsed && snapshotSeedMatches(seed, prefs, parsed)) {
+        // the same revision and the same board: nothing on screen changes (no switch, no new layout object)
+        seed.adopted = true
+        if (loadedLayoutRef.current == null) { loadedLayoutRef.current = layoutRef.current; setLoadedBoardSeq((n) => n + 1) }
+        boardOriginRef.current = parsePref(prefs?.charts_active_template, null)?.id ?? null
+        loadedFromPrefsRef.current = true
+        setBoardProvisional(false)
+        return
+      }
+      if (!parsed) {
+        // the server holds no readable board: the device's copy does not stand; the board is what a page with nothing
+        // stored shows (the default resolve below takes it from here, exactly as on a first visit)
+        switchLayout(DEFAULT_LAYOUT)
+        setBoardProvisional(false)
+        return
+      }
+      // a different revision or board: the server's board, through the normal switch (below), once
+    }
     if (parsed) {
       if (loadedLayoutRef.current == null) { loadedLayoutRef.current = parsed; setLoadedBoardSeq((n) => n + 1) }
       boardOriginRef.current = parsePref(prefs?.charts_active_template, null)?.id ?? null
       switchLayout(parsed)
       loadedFromPrefsRef.current = true
+      if (seed) setBoardProvisional(false)
     }
-  }, [prefs?.charts_workspace_layout, prefs?.charts_active_template, switchLayout])
+  }, [prefs?.charts_workspace_layout, prefs?.charts_active_template, switchLayout, prefsProvisional])   // eslint-disable-line react-hooks/exhaustive-deps
 
   // Hydration gate: don't persist until server prefs have settled, so RGL's
   // on-mount onLayoutChange can't clobber a returning user's saved layout with the
@@ -1462,16 +1561,26 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   const groupsLoadedFromPrefsRef = useRef(false)
   useEffect(() => {
     if (groupsLoadedFromPrefsRef.current) return
+    if (prefsProvisional) return   // (board snapshot) the device's copy seeded the store; only the server's answer loads it
     const raw = prefs?.charts_workspace_groups
-    if (raw == null) return
+    if (raw == null) {
+      // (board snapshot) a first frame seeded with the device's groups, and the server holds none: the groups go back
+      if (snapshotSeed && snapshotSeed.groups != null && !prefsLoadingRaw) {
+        groupsLoadedFromPrefsRef.current = true
+        setGroupSymsState({ A: null, B: null, C: null, D: null })
+      }
+      return
+    }
     try {
       const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
       if (parsed && typeof parsed === 'object') {
-        setGroupSymsState({ A: null, B: null, C: null, D: null, ...parsed })
+        const next = { A: null, B: null, C: null, D: null, ...parsed }
+        // (board snapshot) the same groups already on screen are not set again: an adoption changes nothing
+        if (!jsonEqual(groupSymsStore.get(), next)) setGroupSymsState(next)
         groupsLoadedFromPrefsRef.current = true
       }
     } catch { /* malformed pref → keep current */ }
-  }, [prefs?.charts_workspace_groups, setGroupSymsState])
+  }, [prefs?.charts_workspace_groups, setGroupSymsState, prefsProvisional, prefsLoadingRaw])   // eslint-disable-line react-hooks/exhaustive-deps
 
   // Crosshair sync bus: a stable pub/sub so a hovered chart can broadcast its
   // crosshair to same-color-group siblings WITHOUT re-rendering the grid at
@@ -3653,9 +3762,51 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
     return () => {
       document.removeEventListener('visibilitychange', onVisibility)
       if (t != null) clearTimeout(t)
+      // (2026-11-30) a route keep's hide is not the workspace leaving: its kept boards stay (the host disposes them
+      // through `disposeRef` if it lets the workspace go)
+      if (routeHiddenRef.current) return
       for (const k of keptBoardsRef.current) k.vis.dispose()
     }
   }, [keepAliveOn, dropKeptBoards])
+  // (2026-11-30) a shown workspace's board in front is never left 'hidden' by a route hide whose render was abandoned (a
+  // navigation that did not commit): effects run only while shown, so this corrects it in the first commit it can
+  useLayoutEffect(() => {
+    if (!keepAliveOn || routeHidden) return
+    const v = currentBoardRef.current?.vis
+    if (v && v.ownState === 'hidden') v.set('visible')
+  })
+  // (2026-11-30) the deferred kept boards, revealed one per idle task once the board in front is back
+  useEffect(() => {
+    const set = deferredSlotsRef.current
+    if (routeHidden || !set || !set.size) return undefined
+    let cancel
+    const reveal = () => {
+      const first = set.values().next().value
+      set.delete(first)
+      setDeferTick((n) => n + 1)
+    }
+    if (typeof requestIdleCallback === 'function') {
+      const id = requestIdleCallback(reveal, { timeout: 2000 })
+      cancel = () => { try { cancelIdleCallback(id) } catch { /* gone */ } }
+    } else {
+      const t = setTimeout(reveal, 50)
+      cancel = () => clearTimeout(t)
+    }
+    return cancel
+  })
+  // (2026-11-30) the route keep's teardown, for the host: every board's handle disposed (the kept charts' teardowns run)
+  useLayoutEffect(() => {
+    if (!disposeRef) return undefined
+    const dispose = () => {
+      for (const k of keptBoardsRef.current) k.vis.dispose()
+      const v = currentBoardRef.current?.vis
+      if (v && v.ownState !== 'disposed') v.dispose()
+    }
+    // the host's hide / show of the route keep (above), before the commit that applies it
+    dispose.setRouteHidden = setRouteHidden
+    disposeRef.current = dispose
+    return undefined
+  })
 
   // ⭐ BOARD PRE-MOUNT (2026-11-28, boardPremount.js): once the board in front is quiet, the member's other dock boards are
   // mounted HIDDEN as kept boards, nearest tab first, one per step, into the FREE kept slots only (a visited board is never
@@ -3927,6 +4078,30 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   const autoSaveReady = !prefsLoading && !templatesLoading && boardSeeded
   const shrinkBlocked = !!dockCompare?.shrunk && !userRemovedRef.current
   const autoSaveOk = autoSaveReady && dockAutoSaves && dockDirty && !shrinkBlocked
+
+  // ⭐ (2026-11-29, board snapshot: lib/boardSnapshot.js) THE DEVICE'S COPY, REWRITTEN WHEN THE BOARD SETTLES: a beat after
+  // the stored board keys last changed, and after this tab's writes of them have answered (the record carries the
+  // document version they answered with), from the PREFERENCES CACHE (the server's copy plus this tab's own writes),
+  // never from the board on screen and never while the board is still provisional. Off unless armed (the flag).
+  const snapshotOn = useMemo(() => { try { return boardSnapshotEnabled() } catch { return false } }, [])
+  useEffect(() => {
+    if (!snapshotOn || boardHidden) return undefined
+    if (prefsLoading || prefsProvisional || prefsReadFailed || !loadedFromPrefsRef.current) return undefined
+    const op = beginPrefsOp()
+    let gone = false
+    const t = setTimeout(() => {
+      if (gone || op.stale()) return
+      let settle
+      try { settle = whenWritesSettle([...BOARD_SNAPSHOT_PREF_KEYS]) } catch { settle = undefined }
+      Promise.resolve(settle).then(() => {
+        if (gone || op.stale() || boardProvisionalRef.current) return
+        try { writeBoardSnapshot({ user: op.user, prefs: prefsRef.current, docVersion: workspaceDocVersion() }) } catch { /* a cache only */ }
+      }, () => {})
+    }, BOARD_SNAPSHOT_WRITE_MS)
+    return () => { gone = true; clearTimeout(t) }
+  }, [snapshotOn, boardHidden, prefsLoading, prefsProvisional, prefsReadFailed, loadedBoardSeq,   // eslint-disable-line react-hooks/exhaustive-deps
+    prefs?.charts_workspace_layout, prefs?.charts_workspace_groups, prefs?.charts_active_template, prefs?.chart_settings,
+    prefs?.charts_merged, prefs?.charts_theme, prefs?.charts_default_chart_widget, prefs?.theme])
 
   // The save dot beside the layout name (owner 11-16). null = say nothing (UCT Default is frozen;
   // a board with no named layout has nothing to save into). Words show only for 'saving' and
@@ -4878,6 +5053,9 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
       for (const kb of keptBoards) if (kb.slot !== cur.slot) recs.push({ rec: kb, front: false })
       recs.sort((a, z) => a.rec.slot - z.rec.slot)
       return recs.map(({ rec, front: isFront }) => {
+        // (2026-11-30) a deferred slot brought to the front is revealed in this render
+        if (isFront) deferredSlotsRef.current?.delete(rec.slot)
+        const deferred = !isFront && !!deferredSlotsRef.current?.has(rec.slot)
         if (!rec.groupView) rec.groupView = createBoardGroupSymsView(groupSymsStore, rec.vis)
         if (!rec.gridSlot) {
           const { slot, vis } = rec
@@ -4912,17 +5090,20 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
         const content = rec.gridEl
         return (
           <BoardVisibilityContext.Provider key={`board-slot-${rec.slot}`} value={rec.vis}>
-            <BoardSlotWorkspace base={workspaceValue} view={rec.groupView} vis={rec.vis}>
-              <SWRConfig value={rec.swr}>
-                <div
-                  {...boardLayerProps(!isFront, styles.boardSlotPinned)}
-                  data-board-current={isFront ? '' : undefined}
-                  data-board-slot={rec.slot}
-                >
-                  <SlotBoard el={content} hidden={!isFront} />
-                </div>
-              </SWRConfig>
-            </BoardSlotWorkspace>
+            <Activity mode={deferred ? 'hidden' : 'visible'}>
+              <BoardSlotWorkspace base={workspaceValue} view={rec.groupView} vis={rec.vis}>
+                <SWRConfig value={rec.swr}>
+                  <div
+                    {...boardLayerProps(!isFront, styles.boardSlotPinned)}
+                    data-board-current={isFront ? '' : undefined}
+                    data-board-slot={rec.slot}
+                    data-board-deferred={deferred ? '' : undefined}
+                  >
+                    <SlotBoard el={content} hidden={!isFront} />
+                  </div>
+                </SWRConfig>
+              </BoardSlotWorkspace>
+            </Activity>
           </BoardVisibilityContext.Provider>
         )
       })
@@ -5006,6 +5187,7 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
             entries={dockEntries}
             activeId={dockActiveId}
             loading={templatesLoading}
+            memberId={user?.id ?? null}
             merged={merged}
             isAdmin={isAdmin}
             dirty={saveState === 'dirty' || saveState === 'failed'}

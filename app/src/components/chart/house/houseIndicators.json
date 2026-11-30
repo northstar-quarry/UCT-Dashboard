@@ -3271,7 +3271,7 @@
    "definition": {
     "schemaVersion": 1,
     "id": "house_average_daily_range",
-    "version": 1,
+    "version": 3,
     "objects": {
      "programVersion": 1,
      "regs": [
@@ -3368,7 +3368,7 @@
           },
           "then": {
            "t": "lit",
-           "s": "\u2014"
+           "s": "\u00e2\u20ac\u201d"
           },
           "else": {
            "t": "cat",
@@ -3463,7 +3463,7 @@
           },
           "then": {
            "t": "lit",
-           "s": "\u2014"
+           "s": "\u00e2\u20ac\u201d"
           },
           "else": {
            "t": "cat",
@@ -3501,12 +3501,12 @@
        "name": "*",
        "args": [
         {
-         "type": "call",
-         "name": "sma",
+         "type": "op",
+         "name": "-",
          "args": [
           {
-           "type": "op",
-           "name": "-",
+           "type": "call",
+           "name": "sma",
            "args": [
             {
              "type": "op",
@@ -3524,13 +3524,13 @@
             },
             {
              "type": "num",
-             "value": 1
+             "value": 20
             }
            ]
           },
           {
            "type": "num",
-           "value": 20
+           "value": 1
           }
          ]
         },
@@ -3549,12 +3549,12 @@
          "name": "*",
          "args": [
           {
-           "type": "call",
-           "name": "sma",
+           "type": "op",
+           "name": "-",
            "args": [
             {
-             "type": "op",
-             "name": "-",
+             "type": "call",
+             "name": "sma",
              "args": [
               {
                "type": "op",
@@ -3572,13 +3572,13 @@
               },
               {
                "type": "num",
-               "value": 1
+               "value": 20
               }
              ]
             },
             {
              "type": "num",
-             "value": 20
+             "value": 1
             }
            ]
           },
@@ -3623,12 +3623,12 @@
            ]
           },
           {
-           "type": "call",
-           "name": "sma",
+           "type": "op",
+           "name": "-",
            "args": [
             {
-             "type": "op",
-             "name": "-",
+             "type": "call",
+             "name": "sma",
              "args": [
               {
                "type": "op",
@@ -3646,13 +3646,13 @@
               },
               {
                "type": "num",
-               "value": 1
+               "value": 20
               }
              ]
             },
             {
              "type": "num",
-             "value": 20
+             "value": 1
             }
            ]
           }
@@ -3701,12 +3701,12 @@
              ]
             },
             {
-             "type": "call",
-             "name": "sma",
+             "type": "op",
+             "name": "-",
              "args": [
               {
-               "type": "op",
-               "name": "-",
+               "type": "call",
+               "name": "sma",
                "args": [
                 {
                  "type": "op",
@@ -3724,13 +3724,13 @@
                 },
                 {
                  "type": "num",
-                 "value": 1
+                 "value": 20
                 }
                ]
               },
               {
                "type": "num",
-               "value": 20
+               "value": 1
               }
              ]
             }
@@ -3748,19 +3748,19 @@
     },
     "compute": {
      "kind": "ast",
-     "fn": "sha256:22a32d4d3d319ae17922777d65255c845dfa196a90d6d52288b9e9b57a1ba164",
+     "fn": "sha256:fa7e402b0bc9b8d0dd76598e1c365ecc010c77c10c9e870fd85936faf4d867ad",
      "rev": 1,
      "ast": {
       "type": "op",
       "name": "*",
       "args": [
        {
-        "type": "call",
-        "name": "sma",
+        "type": "op",
+        "name": "-",
         "args": [
          {
-          "type": "op",
-          "name": "-",
+          "type": "call",
+          "name": "sma",
           "args": [
            {
             "type": "op",
@@ -3778,13 +3778,13 @@
            },
            {
             "type": "num",
-            "value": 1
+            "value": 20
            }
           ]
          },
          {
           "type": "num",
-          "value": 20
+          "value": 1
          }
         ]
        },
@@ -3794,19 +3794,19 @@
        }
       ]
      },
-     "source": "sma(high / low - 1, 20) * 100",
+     "source": "(sma(high / low, 20) - 1) * 100",
      "trees": {
       "adr": {
        "type": "op",
        "name": "*",
        "args": [
         {
-         "type": "call",
-         "name": "sma",
+         "type": "op",
+         "name": "-",
          "args": [
           {
-           "type": "op",
-           "name": "-",
+           "type": "call",
+           "name": "sma",
            "args": [
             {
              "type": "op",
@@ -3824,13 +3824,13 @@
             },
             {
              "type": "num",
-             "value": 1
+             "value": 20
             }
            ]
           },
           {
            "type": "num",
-           "value": 20
+           "value": 1
           }
          ]
         },
@@ -3873,12 +3873,12 @@
            ]
           },
           {
-           "type": "call",
-           "name": "sma",
+           "type": "op",
+           "name": "-",
            "args": [
             {
-             "type": "op",
-             "name": "-",
+             "type": "call",
+             "name": "sma",
              "args": [
               {
                "type": "op",
@@ -3896,13 +3896,13 @@
               },
               {
                "type": "num",
-               "value": 1
+               "value": 20
               }
              ]
             },
             {
              "type": "num",
-             "value": 20
+             "value": 1
             }
            ]
           }
@@ -3915,18 +3915,18 @@
        ]
       }
      },
-     "treesHash": "sha256:5c18e6759ca6c4a96d73400d02c8acab24ca66056532c3492e1932d3be002004",
+     "treesHash": "sha256:00b5b9ebff394b6151c4bfaaa36eb6375ecd0f2dbaf24d049fe2f75da0afacb3",
      "scanPlot": "adr",
      "sources": {
-      "adr": "sma(high / low - 1, 20) * 100",
-      "todayPct": "(high / low - 1) / sma(high / low - 1, 20) * 100"
+      "adr": "(sma(high / low, 20) - 1) * 100",
+      "todayPct": "(high / low - 1) / (sma(high / low, 20) - 1) * 100"
      }
     },
     "meta": {
      "name": "Average Daily Range %",
      "shortName": "Average",
      "category": "Custom",
-     "description": "(the 20-bar average of ((high divided by low) minus 1)) times 100",
+     "description": "((the 20-bar average of (high divided by low)) minus 1) times 100",
      "tags": [
       "custom"
      ],

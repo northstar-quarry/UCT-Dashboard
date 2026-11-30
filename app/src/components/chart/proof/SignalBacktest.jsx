@@ -11,17 +11,18 @@ import { useEffect, useMemo, useState } from 'react'
 import { proofOf } from '../engine/proofBadges'
 import { loadMarkCompute } from '../builder/inspect/markCompute'
 import { backtestOf, rateText, MIN_SIGNALS, TRUST, STATUS } from './backtestBaseRate'
+import { FIT_BOX, FIT_TABLE, FIT_CELL } from './phoneFit'
 
 const S = {
-  box: { marginTop: 8, padding: '6px 8px', borderRadius: 6, background: 'rgba(255,255,255,0.03)', fontSize: 11.5, lineHeight: 1.5 },
+  box: { marginTop: 8, padding: '6px 8px', borderRadius: 6, background: 'rgba(255,255,255,0.03)', fontSize: 11.5, lineHeight: 1.5, ...FIT_BOX },
   summary: { cursor: 'pointer', fontWeight: 600, color: 'var(--chart-panel-text-strong-low, #e2dfd6)' },
   note: { margin: '4px 0', opacity: 0.85 },
   warn: { margin: '4px 0', padding: '4px 6px', borderLeft: '2px solid var(--color-warning, #f0b429)', background: 'rgba(240, 180, 41, 0.10)' },
   col: { marginTop: 6 },
   name: { fontWeight: 600 },
-  table: { width: '100%', borderCollapse: 'collapse', marginTop: 2 },
-  th: { textAlign: 'left', fontWeight: 500, opacity: 0.7, padding: '2px 4px 2px 0', verticalAlign: 'top' },
-  td: { padding: '2px 4px 2px 0', verticalAlign: 'top' },
+  table: { width: '100%', borderCollapse: 'collapse', marginTop: 2, ...FIT_TABLE },
+  th: { textAlign: 'left', fontWeight: 500, opacity: 0.7, padding: '2px 4px 2px 0', verticalAlign: 'top', ...FIT_CELL },
+  td: { padding: '2px 4px 2px 0', verticalAlign: 'top', ...FIT_CELL },
 }
 
 const capital = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t)
@@ -88,7 +89,7 @@ function Result({ result }) {
  * @param {string} [props.sym]
  * @param {Function} [props.compute] `computeHeadless` (tests); loaded on demand otherwise
  */
-export default function SignalBacktest({ def, bars, tf = null, sym = null, compute = null }) {
+export default function SignalBacktest({ def, bars, tf = null, sym = null, compute = null, where = "this chart's history" }) {
   const [open, setOpen] = useState(false)
   const [result, setResult] = useState(null)
   const proof = useMemo(() => proofOf(def), [def])
@@ -117,7 +118,7 @@ export default function SignalBacktest({ def, bars, tf = null, sym = null, compu
   if (!def) return null
   return (
     <details style={S.box} data-signal-backtest="" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary style={S.summary}>How it did on this chart's history</summary>
+      <summary style={S.summary}>How it did on {where}</summary>
       {open && result ? <Result result={result} /> : null}
     </details>
   )

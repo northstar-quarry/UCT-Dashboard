@@ -100,9 +100,14 @@ def hot_tickers(n: int) -> tuple[list, str]:
     return list(DEFAULT_HOT)[:n], "default"
 
 
-def run(install_thread: Optional[threading.Thread] = None, clock=time.monotonic) -> dict:
+def run(install_thread: Optional[threading.Thread] = None, clock=time.monotonic, pre_read: bool = True) -> dict:
     """The warm-up (call once, off the event loop, in the background). Marks it done when it ends, whatever happens;
-    "done" is reported, never a gate."""
+    "done" is reported, never a gate.
+
+    `pre_read=False` (a bars-api FOLLOWER, 2026-11-30): step 1 only. Step 2 fills no cache of this process: it reads
+    rows into the OS page cache, which every process on the volume SHARES, so the leader's one pass warms them all.
+    Run in 13 followers too, it was 13 more copies of a 906k-row read, all started in the same second at boot against
+    a volume capped at 3,000 IOPS, racing the leader's own reads and the members' first requests."""
     t0 = clock()
     try:
         if not WARM_ENABLED:
@@ -134,6 +139,9 @@ def run(install_thread: Optional[threading.Thread] = None, clock=time.monotonic)
         except ImportError:
             pass
         # 2. every hot ticker's rows: D/5 for all first (hottest first), then the other first-paint tfs
+        if not pre_read:
+            STATE["skipped"] = "page-cache pre-read is the leader's (shared page cache)"
+            return STATE
         seen = set()
         for tfs in (WARM_TFS[:2], WARM_TFS[2:]):
             for i, t in enumerate(tickers):
@@ -165,12 +173,13 @@ def run(install_thread: Optional[threading.Thread] = None, clock=time.monotonic)
                   (" (%s)" % STATE["skipped"]) if STATE["skipped"] else "")
 
 
-def start(install_thread: Optional[threading.Thread] = None) -> None:
+def start(install_thread: Optional[threading.Thread] = None, pre_read: bool = True) -> None:
     with _lock:
         if STATE.get("_started"):
             return
         STATE["_started"] = True
-    threading.Thread(target=_cpu_pin.bg(run), args=(install_thread,), daemon=True, name="bars-api-boot-warm").start()
+    threading.Thread(target=_cpu_pin.bg(run), args=(install_thread, time.monotonic, pre_read), daemon=True,
+                     name="bars-api-boot-warm").start()
 
 
 def start_hotset_persist(every_s: float = 300.0) -> None:

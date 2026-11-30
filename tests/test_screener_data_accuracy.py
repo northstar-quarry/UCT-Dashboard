@@ -186,8 +186,8 @@ def test_a_fortnight_of_bars_publishes_no_year_statistics():
 
 def test_each_window_lights_up_exactly_at_its_length():
     from api.services.screener import technicals
-    assert technicals.compute_technicals(_bars(20))["adr_pct"] is None
-    assert technicals.compute_technicals(_bars(21))["adr_pct"] is not None
+    assert technicals.compute_technicals(_bars(19))["adr_pct"] is None
+    assert technicals.compute_technicals(_bars(20))["adr_pct"] is not None
     assert technicals.compute_technicals(_bars(19))["dist_20d_high_pct"] is None
     assert technicals.compute_technicals(_bars(20))["dist_20d_high_pct"] is not None
     assert technicals.compute_technicals(_bars(251))["dist_52w_high_pct"] is None

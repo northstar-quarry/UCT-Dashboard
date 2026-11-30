@@ -22,6 +22,7 @@
 
 import { getCapability, getOutputSource, getTargetKind, isRef, allCapabilityNames } from './capabilities'
 import { mark } from './trace'
+import { inheritStep } from './ledger/inherit'   // M1 PR2a: a built op keeps its step (identity when off)
 
 // The most items one reference may carry (a screen → a watchlist). Matches the Screener's
 // FILL_MAX: "all of them" past this is REFUSED with the real count, never cut to a first page.
@@ -265,7 +266,7 @@ export function expandOps(ops) {
     // `fromExpand` groups the ops one request stands for (the planner's op budget
     // counts the REQUEST, not its expansion); `trusted` carries over (symbols that
     // came from UCT's own Screener / saved list are not looked up again).
-    out.push(...r.ops.map(o => ({ ...o, fromExpand: k, ...(op.trusted ? { trusted: true } : {}) })))
+    out.push(...r.ops.map(o => inheritStep({ ...o, fromExpand: k, ...(op.trusted ? { trusted: true } : {}) }, [op])))
     if (r.line) lines.push(r.line)
     if (r.proposal) proposal.push(r.proposal)
   }

@@ -13,7 +13,7 @@ Mutation proof (run before calling these done):
     1. swap the two sockets' order            -> test_ipv4_socket_is_first... RED
     2. drop IPV6_V6ONLY                       -> test_ipv6_socket_is_v6only RED
     3. let an IPv6 failure propagate          -> test_ipv6_failure_leaves_ipv4_serving RED
-    4. change timeout_graceful_shutdown to 6  -> test_config_matches_the_command_line_flags RED
+    4. change GRACEFUL_SHUTDOWN_S to 16        -> test_config_matches_the_command_line_flags RED
     5. no hard exit after run() returns       -> test_main_exits_after_the_lifespan_shutdown_and_the_join RED
     6. os._exit before the thread join        -> test_main_exits_after_the_lifespan_shutdown_and_the_join RED
     7. an unbounded join (no timeout)         -> test_the_join_is_bounded_names_what_is_left_and_flushes RED
@@ -38,7 +38,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 #: The command line `web` has always run. Pinned as a literal: the default branch of the
 #: image's CMD must keep running exactly this.
 UVICORN_LINE = ("exec uvicorn api.main:app --host 0.0.0.0 --port ${PORT:-8080} "
-                "--proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 5")
+                "--proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 15")
 
 
 def _free_port() -> int:
@@ -178,7 +178,7 @@ def test_config_matches_the_command_line_flags():
     assert cfg.app == target == "api.main:app"
     assert cfg.proxy_headers is True
     assert cfg.forwarded_allow_ips == allow == "*"
-    assert cfg.timeout_graceful_shutdown == grace == 5
+    assert cfg.timeout_graceful_shutdown == grace == 15
 
 
 def test_the_port_comes_from_PORT_with_the_same_default(monkeypatch):
@@ -310,7 +310,7 @@ def test_main_serves_on_both_sockets(monkeypatch):
             time.sleep(0.05)
         assert created and created[0].started, "main() did not start a server"
         cfg = created[0].config
-        assert (cfg.proxy_headers, cfg.forwarded_allow_ips, cfg.timeout_graceful_shutdown) == (True, "*", 5)
+        assert (cfg.proxy_headers, cfg.forwarded_allow_ips, cfg.timeout_graceful_shutdown) == (True, "*", 15)
         for host in ("127.0.0.1", "::1"):
             conn = http.client.HTTPConnection(host, port, timeout=5)
             conn.request("GET", "/")
@@ -512,6 +512,7 @@ def _route_main(monkeypatch, env, ready=True):
         monkeypatch.setenv(k, v)
     monkeypatch.setattr(web_roles, "_read_container_memory_bytes", lambda: None)
     monkeypatch.setattr(web_roles, "MULTIPROCESS_READY", ready)
+    monkeypatch.setenv("WEB_RATE_STORE_PATH", os.path.join(os.environ.get("TEMP", "/tmp"), "sd-route-policy.tbl"))
     web_roles._mem_limit_cache.clear()
     calls = []
     monkeypatch.setattr(serve_dual, "build_sockets", lambda port: [])
@@ -569,6 +570,7 @@ def test_the_supervised_target_can_be_pickled(monkeypatch):
     from api.services import web_roles
     monkeypatch.setenv("WEB_WORKERS", "2")
     monkeypatch.setattr(web_roles, "MULTIPROCESS_READY", True)
+    monkeypatch.setenv("WEB_RATE_STORE_PATH", os.path.join(os.environ.get("TEMP", "/tmp"), "sd-route-policy.tbl"))
     monkeypatch.setattr(web_roles, "_read_container_memory_bytes", lambda: None)
     web_roles._mem_limit_cache.clear()
     monkeypatch.setattr(uvicorn.supervisors, "Multiprocess", _FakeSupervisor)

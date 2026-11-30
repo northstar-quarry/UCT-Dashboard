@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "One ADR % (owner ruling 2026-11-30): the classic 100 * (sma(high / low, 20) - 1) in every member-facing producer: the chart twin, the Screener's column, the Terminal STAT and Size panels, the native ADR % study and the starter Average Daily Range % (L17, version 3); every word naming the length says 20 (tests/test_adr_one_definition.py, app/src/components/chart/adrOneDefinition.test.js).",
+ "mutants": [
+  {
+   "id": "ADR1-1",
+   "mutant": "the twin (the house authority) moves to 21 bars while every other producer stays at 20",
+   "file": "api/services/chart_twins.py",
+   "from": "\"adr_pct\": _adr(20),",
+   "to": "\"adr_pct\": _adr(21),",
+   "rail": "python -m pytest tests/test_adr_one_definition.py -q -x -p no:cacheprovider",
+   "expectRed": "test_adr_one_definition"
+  },
+  {
+   "id": "ADR1-2",
+   "mutant": "the Screener's ADR goes back to (high - low) / close",
+   "file": "api/services/screener/technicals.py",
+   "from": "b[\"h\"] / b[\"l\"] for b in window",
+   "to": "(b[\"h\"] - b[\"l\"]) / b[\"c\"] + 1 for b in window",
+   "rail": "python -m pytest tests/test_adr_one_definition.py -q -x -p no:cacheprovider",
+   "expectRed": "test_on_real_bars_the_twin_the_screener_and_the_ruling_are_one_number"
+  },
+  {
+   "id": "ADR1-3",
+   "mutant": "the Screener's ADR window moves to 21 sessions",
+   "file": "api/services/screener/technicals.py",
+   "from": "\"adr_pct\": 20, \"dist_20d_high_pct\": 20,",
+   "to": "\"adr_pct\": 21, \"dist_20d_high_pct\": 20,",
+   "rail": "python -m pytest tests/test_adr_one_definition.py -q -x -p no:cacheprovider",
+   "expectRed": "test_adr_one_definition"
+  },
+  {
+   "id": "ADR1-4",
+   "mutant": "the Terminal STAT panel says the ADR is over 21 sessions",
+   "file": "api/services/stock_stats_calc.py",
+   "from": "ADR_SESSIONS = 20",
+   "to": "ADR_SESSIONS = 21",
+   "rail": "python -m pytest tests/test_adr_one_definition.py -q -x -p no:cacheprovider",
+   "expectRed": "test_the_terminal_stat_panel_reads_the_screeners_window"
+  },
+  {
+   "id": "ADR1-5",
+   "mutant": "the native ADR % study defaults to 21 bars",
+   "file": "app/src/components/chart/technicalStudies.js",
+   "from": "export function adrPercent(bars, period = 20) {",
+   "to": "export function adrPercent(bars, period = 21) {",
+   "rail": "cd app && npx vitest run src/components/chart/adrOneDefinition.test.js --maxWorkers=1",
+   "expectRed": "native"
+  },
+  {
+   "id": "ADR1-6",
+   "mutant": "the Terminal Size panel's ADR stop reads 21 bars",
+   "file": "app/src/pages/terminal/panels/sizeMath.js",
+   "from": "export const ADR_BARS = 20",
+   "to": "export const ADR_BARS = 21",
+   "rail": "cd app && npx vitest run src/components/chart/adrOneDefinition.test.js --maxWorkers=1",
+   "expectRed": "Size panel"
+  },
+  {
+   "id": "ADR1-7",
+   "mutant": "the version ledger's version 3 names maths that is not the definition's",
+   "file": "app/src/components/chart/house/houseVersions.json",
+   "from": "sha256:00b5b9ebff394b6151c4bfaaa36eb6375ecd0f2dbaf24d049fe2f75da0afacb3",
+   "to": "sha256:00b5b9ebff394b6151c4bfaaa36eb6375ecd0f2dbaf24d049fe2f75da0afacb4",
+   "rail": "python -m pytest tests/test_adr_one_definition.py -q -x -p no:cacheprovider",
+   "expectRed": "test_the_version_moved_with_the_maths"
+  },
+  {
+   "id": "ADR1-8",
+   "mutant": "the house term's words say 21 bars",
+   "file": "api/data/trader_terms.json",
+   "from": "over the last 20 bars, as a percent (20 sessions",
+   "to": "over the last 21 bars, as a percent (21 sessions",
+   "rail": "python -m pytest tests/test_adr_one_definition.py -q -x -p no:cacheprovider",
+   "expectRed": "term"
+  },
+  {
+   "id": "ADR1-9",
+   "mutant": "the starter's card summary says a 21-day ADR",
+   "file": "app/src/components/chart/house/houseIndicators.json",
+   "from": "\"summary\": \"The 20-day average daily range",
+   "to": "\"summary\": \"The 21-day average daily range",
+   "rail": "python -m pytest tests/test_adr_one_definition.py -q -x -p no:cacheprovider",
+   "expectRed": "summary"
+  },
+  {
+   "id": "ADR1-10",
+   "mutant": "the independent reference averages 21 bars: the real-bar check must see the starter disagree",
+   "file": "tests/test_house_indicators_values.py",
+   "from": "a = sma(r, 20)",
+   "to": "a = sma(r, 21)",
+   "rail": "python -m pytest tests/test_house_starter_library.py -q -x -p no:cacheprovider -k average_daily_range",
+   "expectRed": "average_daily_range"
+  }
+ ]
+}

@@ -1258,6 +1258,21 @@
     }
    }
   },
+  "definition.valueOn": {
+   "digest": "11cfa9b82bd5d3e6",
+   "phrasings": {
+    "what does my saved indicator Tight Pullback say on NVDA": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "what is my custom indicator Tight Pullback reading on AMD": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
   "stock.profile": {
    "digest": "8a4023998cca856c",
    "phrasings": {
@@ -4544,6 +4559,26 @@
      "modes": {}
     },
     "make a duplicate of the trendline": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "drawing.duplicateTo": {
+   "digest": "9ffc2ba148454915",
+   "phrasings": {
+    "copy this trendline to the AMD chart": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "copy the trendline onto the AMD chart too": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "put a copy of this trendline on the AMD chart": {
      "digest": "44136fa355b3678a",
      "gaps": [],
      "modes": {}

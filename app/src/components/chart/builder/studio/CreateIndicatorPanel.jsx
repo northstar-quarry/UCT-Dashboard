@@ -43,6 +43,9 @@ import SettingsFields from './SettingsFields'
 import { restoreNote } from '../authoring/restoreVersion'
 import { scriptNeedsFixing } from '../authoring/scriptAnswer'
 import { emptyOnThisChart, emptyOnChartWords, watchEmptyOnChart } from '../authoring/emptyOnChart'
+// ⭐⭐ G8 / H12 — other values of one setting side by side, and the winner kept as one step (lazy: `variantsDoor`)
+import { LazyVariants } from '../../proof/variantsDoor'
+import { tryAskOf } from '../../proof/variants'
 
 const EXAMPLES = Object.freeze(['Add a 20 EMA', 'RSI overbought signal', 'Volume above its 50-day average'])
 /** The hint inside the message box, by what the member is doing.
@@ -419,12 +422,20 @@ export default function CreateIndicatorPanel({
     conv.settleOffer(entry.id, out.ok && !onChange ? 'This chart cannot be changed from here, so nothing was added.' : out.line)
   }, [busy, saving, conv, onChange, tf])
 
+  // ⭐⭐ G8 — "try 10, 20 and 50" is answered here, with no request: the side-by-side panel opens with those values
+  const [variantAsk, setVariantAsk] = useState(null)
   const submit = useCallback(async (text) => {
     const words = String(text ?? message).trim()
     if (!words || busy || saving) return
+    const ask = state.working ? tryAskOf(words, conv.settings) : null
+    if (ask) {
+      setMessage('')
+      setVariantAsk((prev) => ({ ...ask, text: words, seq: ((prev && prev.seq) || 0) + 1 }))
+      return
+    }
     setMessage('')
     await conv.send(words)
-  }, [message, busy, saving, conv])
+  }, [message, busy, saving, conv, state.working])
 
   // ⭐ 2026-11-16 — THE MEMBER'S OWN WORDS, SENT ONCE. The Indicators window's plain-words box
   // was submitted by the member (`sendSeed`), so the seed goes as the first turn instead of
@@ -748,6 +759,12 @@ export default function CreateIndicatorPanel({
           {/* ⭐ SETTINGS (2026-11-17) — every length, level and multiple of the indicator, as a field.
               A change is the ordinary slot edit: the preview redraws and Undo takes it back. */}
           <SettingsFields settings={conv.settings} onSet={conv.setNumber} disabled={busy || saving} />
+          {/* ⭐⭐ G8 / H12 — the draft beside other values of one of its settings, on this chart's bars; Keep makes the
+              winner one step of the draft (Undo takes it back; the saved version stays in History). */}
+          {!blocked && conv.settings.length > 0 ? (
+            <LazyVariants state={state} getBars={() => (chartOf() ? chartOf().bars : [])} tf={tf} sym={sym}
+              onKeep={conv.keepVariant} ask={variantAsk} busy={busy || saving} />
+          ) : null}
           {conv.needsAck.length > 0 && (
             <label className={styles.ack}>
               <input type="checkbox" checked={conv.acked} onChange={(e) => conv.setAcked(e.target.checked)}

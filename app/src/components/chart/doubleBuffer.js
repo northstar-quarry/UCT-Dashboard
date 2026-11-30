@@ -25,6 +25,7 @@ import { chartSpeedKilled } from '../../lib/chartSpeed'
 import { scanNeighborsFor } from './neighborFrames'
 import { lastCandlePos } from './rightMargin'
 import { MIN_BAR_SPACING } from './zoomOutLimit'
+import { isIntradayTf } from '../../data/barStore/types'
 
 export const DOUBLE_BUFFER_KEY = 'uct.doubleBuffer'
 /** The touch tier: one chart, a phone's memory. No shadow there (owner ruling, 2026-11-27). */
@@ -94,17 +95,24 @@ export function shadowTargetFor(frontSym, frontTf, habitTf) {
  * every one 'shadow-other-row') INTERLEAVED, not every row first: with the rows first, the row ahead and the row behind
  * took both hidden panes of the third layer and a timeframe press never found its frame held.
  */
-export function shadowTargetsFor(frontSym, frontTf, habitTfs = [], n = 1) {
+export function shadowTargetsFor(frontSym, frontTf, habitTfs = [], n = 1, otherExt = null) {
   if (!frontSym || !(n > 0)) return []
   const rows = scanNeighborsFor(frontSym).filter((x) => x && x !== frontSym).map((x) => ({ sym: x, tf: frontTf }))
   const tfs = (Array.isArray(habitTfs) ? habitTfs : [habitTfs]).filter((h) => h && frontTf && String(h) !== String(frontTf))
     .map((h) => ({ sym: frontSym, tf: String(h) }))
+  // (E1) the front's own symbol and timeframe in the OTHER session (`otherExt`: that session; null: none), second: after
+  // the row ahead, before the habitual timeframes (with three layers: the row ahead and the session flip)
+  const sess = otherExt == null || !frontTf ? [] : [{ sym: frontSym, tf: frontTf, ext: !!otherExt }]
   const out = []
-  for (const tg of [...rows.slice(0, 1), ...tfs.slice(0, 1), ...rows.slice(1), ...tfs.slice(1)]) {
+  for (const tg of [...rows.slice(0, 1), ...sess, ...tfs.slice(0, 1), ...rows.slice(1), ...tfs.slice(1)]) {
     if (out.length >= n) break
-    if (!out.some((o) => o.sym === tg.sym && String(o.tf) === String(tg.tf))) out.push(tg)
+    if (!out.some((o) => sameTarget(o, tg))) out.push(tg)
   }
   return out
+}
+/** Two targets of the hidden layers alike: the symbol, the timeframe and the forced session (`ext`; absent: the widget's). */
+export function sameTarget(a, b) {
+  return !!a && !!b && a.sym === b.sym && String(a.tf) === String(b.tf) && (a.ext ?? null) === (b.ext ?? null)
 }
 
 /** (lane C, plan 2.4; owner YES 2026-11-28) A THIRD LAYER per double-buffered widget (two hidden panes, +25-40 MB each at
@@ -126,14 +134,171 @@ export function thirdLayerOn() {
 /** Tests: force it (null re-reads). */
 export function __setThirdLayerForTests(v) { _third = v === null || v === undefined ? null : !!v }
 
+// ─── (E1, 2026-11-29) the SESSION FLIP: the other session of the front, prepared on the spare layer ─────────────
+/** ⭐ (E1, run 46296465677: the intraday EXT toggle took 48-62 ms warm, all of it React's sync click render rebuilding
+ *  every series and indicator from the other session's rows) THE SESSION PRESS FLIPS. With three layers and an intraday
+ *  front, the spare hidden layer holds the FRONT's symbol and timeframe in the OTHER session (its own settings: what the
+ *  toggle would write, utils/viewSession.sessionToggleWrite), already painted; a toggle of the session then shows it, by
+ *  the same proof as every flip (flipDecision `press: 'ext'`). ON by default (EXT_FLIP_DEFAULT; phase 1 shipped it off);
+ *  localStorage `uct.extFlip` = '0' turns it off, '1' on. Read once per page load; off whenever the double buffer is. */
+export const EXT_FLIP_KEY = 'uct.extFlip'
+export const EXT_FLIP_DEFAULT = true
+let _extFlip = null
+export function extFlipOn() {
+  if (_extFlip !== null) return _extFlip
+  if (!doubleBufferOn()) return (_extFlip = false)
+  try {
+    const v = typeof localStorage !== 'undefined' ? localStorage.getItem(EXT_FLIP_KEY) : null
+    if (v === '0') return (_extFlip = false)
+    if (v === '1') return (_extFlip = true)
+  } catch { /* storage refused: the default */ }
+  return (_extFlip = EXT_FLIP_DEFAULT)
+}
+/** Tests: force it (null re-reads). */
+export function __setExtFlipForTests(v) { _extFlip = v === null || v === undefined ? null : !!v }
+// ⭐ (E1 review of #3295, F2) THE SESSION LAYER TAKES A PANE ONLY FOR A MEMBER WHO USES THE TOGGLE: once the session was
+// toggled in this visit (the page load), or while the pointer is over the session control. Otherwise the third layer
+// keeps the habitual timeframe's pane exactly as before (shadowTargetsFor's order unchanged).
+const _sessionUse = { used: false, hover: 0, subs: new Set() }
+const _tellSessionUse = () => { for (const fn of [..._sessionUse.subs]) { try { fn() } catch { /* one never stops the rest */ } } }
+/** The member toggled the session (ChartPane's EXT control). Once per visit is enough. */
+export function noteSessionUse() {
+  if (_sessionUse.used) return
+  _sessionUse.used = true
+  _tellSessionUse()
+}
+/** The pointer entered (true) or left (false) a session control. */
+export function noteSessionHover(on) {
+  const was = _sessionUse.hover > 0
+  _sessionUse.hover = Math.max(0, _sessionUse.hover + (on ? 1 : -1))
+  if ((_sessionUse.hover > 0) !== was) _tellSessionUse()
+}
+/** Should the session layer be prepared now? */
+export function sessionWanted() { return _sessionUse.used || _sessionUse.hover > 0 }
+/** Told when sessionWanted() may have changed. Returns the unsubscribe. */
+export function subscribeSessionUse(fn) { _sessionUse.subs.add(fn); return () => { _sessionUse.subs.delete(fn) } }
+/** Tests: a fresh visit (`used`: start as if toggled). */
+export function __resetSessionUseForTests(used = false) { _sessionUse.used = !!used; _sessionUse.hover = 0 }
+/** Is `tf` one whose session the toggle changes (intraday: not D / W / M)? */
+export function sessionTf(tf) {
+  const t = tf == null ? '' : String(tf)
+  return t !== '' && t !== 'D' && t !== 'W' && t !== 'M'
+}
+/** Two settings blobs that draw the same chart: the same object, or the same plain data (a deep comparison of plain
+ *  objects, arrays and values; key order ignored; a key holding `undefined` is absent). A layer keeps the blob it drew
+ *  with while a new one is equal to it, so a settings write that changes nothing it shows re-renders no chart
+ *  (useDoubleBuffer `stores`). */
+export function settingsEqual(a, b) {
+  if (a === b) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return Number.isNaN(a) && Number.isNaN(b)
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  if (Array.isArray(a)) {
+    if (a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) if (!settingsEqual(a[i], b[i])) return false
+    return true
+  }
+  const ka = Object.keys(a).filter((k) => a[k] !== undefined)
+  const kb = Object.keys(b).filter((k) => b[k] !== undefined)
+  if (ka.length !== kb.length) return false
+  for (const k of ka) if (!settingsEqual(a[k], b[k])) return false
+  return true
+}
+
 /** (PR 2.1) The view check of a TIMEFRAME press: a timeframe switch keeps the outgoing zoom WIDTH in bars and pins the
  *  newest bar at the right margin (StockChart pendingTfReframeRef / settlingFrameOf), exactly the pin the hidden chart is
- *  held at; a view lock or a replay view lock frames a timeframe switch by rules not proved here: refused. */
+ *  held at. A replay view lock (cleared by a timeframe switch) and a date anchor are refused as before.
+ *  ⭐ (T1, 2026-11-29; speed-rig 46325068155, zo-m1: 92 of 120 timeframe presses refused 'view-lock') A VIEW LOCK ON THE
+ *  FRONT IS TAKEN. What the normal switch does with it (StockChart updateChart, the `tfChanged` arm): the lock frames NO
+ *  timeframe switch (the pin branch runs before the lock's, whatever the lock's `tf` tag: its own, another, none) and it
+ *  is KEPT, untouched, on the chart (nothing but a member's gesture or Reset view writes it). So the frame after the
+ *  switch is the pin of the outgoing width (the same BAR COUNT, not the same time span), on the new timeframe's axis, and
+ *  the chart still holds the very lock it held. A hidden chart is alike when it holds the SAME lock (sameLocks) and sits
+ *  at that pin (tfPinFrameFor), its rows covering it (lockedTfParity). */
 export function tfViewParity(front, shadow, ctx = {}) {
-  // ONE check: a lock only the front holds is refused by viewParity's own sameLocks; one both hold (the mirror gave the
-  // hidden chart the front's) would be framed there by the front's timeframe's lock, so it is refused here
+  if (lockedTfPress(front, shadow)) return lockedTfParity(front, shadow, ctx)
+  // ONE check: a lock only the front holds is refused by viewParity's own sameLocks; one only the hidden chart holds (a
+  // stale lock its mount read from the shared key) is not what the front would hold after the switch: refused here
   if (shadow && shadow.frame && (lockOf(shadow) || shadow.replayLock)) return 'view-lock'
   return viewParity(front, shadow, ctx)
+}
+/** (T1) A timeframe press on a front that holds a view lock, and nothing else that frames it (no replay lock, no date). */
+function lockedTfPress(front, shadow) {
+  return !!(front && front.frame && lockOf(front) && !front.replayLock && !front.anchor && !(shadow && (shadow.replayLock || shadow.anchor)))
+}
+/**
+ * (T1) THE FRAME A TIMEFRAME SWITCH GIVES THE HIDDEN CHART'S timeframe ({fromRight, toRight}), the front holding a view
+ * lock: StockChart's `tfChanged` arm, `pinNewestRange(lastIdx, w, plotWidthPx, reserve)` with `w` the front's visible
+ * width (the outgoing range: setData keeps it numerically), on the hidden chart's own axis (its plot width sets the
+ * margin; no developing-slot reserve, which lockedTfParity refuses: see there), clamped as
+ * the library clamps a range wider than the axis holds (lockFrameOnAxis: the right edge kept). null when the pin cannot be
+ * known (no plot width, no reserve, no width).
+ */
+export function tfPinFrameFor(front, shadow) {
+  if (!front || !front.frame || !shadow || !shadow.frame) return null
+  const w = spanOf(front.frame)
+  if (!(w > 0)) return null
+  // ⭐ (re-review of #3348) THE SETTLED FRAME, on the hidden chart's own axis. The switch's first pass pins on the front's
+  // plot width (it runs before the new price axis is laid out), but its settling guard re-pins on its next updateChart
+  // commit (settlingFrameOf -> pinNewestRange on the NEW width; settlingDone is false on B's first commit), and that
+  // commit comes within seconds (a network phase, a tick, settleOnMetaLanded). A flipped pane never re-pins, so it is
+  // prepared at the frame the switch SETTLES on: the pin of the front's width with the new axis's margin, clamped as the
+  // library clamps (lockFrameOnAxis). The switch's own first-paint-then-settle move, about w x (1 - ps / pf) bars when the
+  // axis widths differ, is a pre-existing post-paint shift of the normal path: not copied here.
+  const ps = shadow.plotWidthPx
+  const g = gapFracOf(ps)
+  if (g == null || !Number.isFinite(shadow.pinReserve)) return null
+  const toRight = -(w * g)
+  return lockFrameOnAxis({ fromRight: toRight + w, toRight }, ps)
+}
+/** (T1) How far the hidden chart may sit from the switch's pin, in bars: float noise only. (The symbol path's half bar let
+ *  an untagged lock's own frame, 0.27 bars off the pin, pass as prepared: StockChart.tfFlipLockedParity.test.jsx.) */
+export const TF_FRAME_EPS = 0.01
+const atFrame = (m, want) => Math.abs(m.frame.fromRight - want.fromRight) <= TF_FRAME_EPS && Math.abs(m.frame.toRight - want.toRight) <= TF_FRAME_EPS
+/** (review of #3348, R3) The locked timeframe flip is proved between the store's NATIVE intraday timeframes only, by an
+ *  ALLOW-list (barStore types isIntradayTf: 1 5 15 30 60). Anything else refuses ('view-dwm'):
+ *  - D / W / M: the chart seeds a whitespace slot for the developing period that the developing bar later REPLACES
+ *    (StockChart _developingBarISO), and the normal switch's frame there depends on the order its rows arrived in
+ *    (measured, StockChart.tfFlipLockedParity R3: a bar right of the pin, with no reserve at all);
+ *  - a CUSTOM code (45, 120, 240, ...): INTO one the switch holds until its base answers and then commits once, and no
+ *    later commit could be forced on the real component (a cache, a late metadata answer, a live print), so its END
+ *    state, the frame a flip must equal, is not proved (StockChart.tfFlipLockedParity R5). Out of one (240 -> 5,
+ *    45 -> 15) the end states matched; refused both ways until the settle into one is proved;
+ *  - every multi-period or unknown code ('3M', '12M', '2D', '2W', '1h', null). */
+export function lockedFlipTf(tf) {
+  return tf != null && isIntradayTf(String(tf))
+}
+const intradayPair = (ctx) => !!ctx && lockedFlipTf(ctx.tf) && lockedFlipTf(ctx.fromTf)
+function lockedTfParity(front, shadow, ctx = {}) {
+  const b = viewBlocked(front) || viewBlocked(shadow)
+  if (b) return b
+  // the lock the front keeps through the switch is the lock the shown chart must hold after the flip
+  if (!sameLocks(front, shadow)) return 'view-lock'
+  // ⛔ (review of #3348, R3) A DEVELOPING-SLOT RESERVE (D/W/M behind the period now developing; intraday never has one) is
+  // REFUSED. Measured on the real component (StockChart.tfFlipLockedParity R3, D -> W): the normal switch's frame is not
+  // a function of the rows it ends on there (it pinned while the rows had no reserve and kept that right edge as they
+  // gained one: one bar from the pin the hidden chart's `pinReserve` gives). Not proved, so never flipped.
+  if (!intradayPair(ctx)) return 'view-dwm'
+  if (shadow.pinReserve > 0 || front.pinReserve > 0) return 'view-reserve'
+  const want = tfPinFrameFor(front, shadow)
+  if (!want) return 'view-unknown'
+  if (!atFrame(shadow, want)) return 'view-frame'
+  if (shortOf(shadow)) return 'view-short'
+  return 'ok'
+}
+/**
+ * (T1) The frame that prepares a hidden chart at ANOTHER timeframe of the front's symbol while the front holds a view
+ * lock: the front's lock (copied: the chart keeps it through a timeframe switch) at the pin the switch would give it
+ * (tfPinFrameFor). null when it is already there, or nothing may be mirrored (no lock, a replay lock, a date, a hand-set
+ * price scale, a running replay, the pin unknown).
+ */
+export function tfMirrorFrameFor(front, shadow, ctx = {}) {
+  if (viewBlocked(front) || viewBlocked(shadow)) return null
+  if (!lockedTfPress(front, shadow)) return null
+  if (!intradayPair(ctx) || shadow.pinReserve > 0 || front.pinReserve > 0) return null   // refused (lockedTfParity): nothing to prepare
+  const want = tfPinFrameFor(front, shadow)
+  if (!want) return null
+  if (sameLocks(front, shadow) && atFrame(shadow, want)) return null
+  return { fromRight: want.fromRight, toRight: want.toRight, activeRange: null, locked: true, lock: { ...lockOf(front) }, replayLock: null }
 }
 
 // ─── the flip rule ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -159,6 +324,10 @@ export function flipDecision(want, report, barsNow, view) {
   // refuses on 'tf' below). Not in change-date mode: an intraday replay reads a window per timeframe, its switch has its
   // own warm (prefetchReplayTimeframes), and a hidden chart is never proved against it here.
   if (want.press === 'tf' && want.cutoff) return { flip: false, why: 'tf-replay' }
+  // (E1) THE SESSION-PRESS FORM (`want.press === 'ext'`): the front's symbol and timeframe in the session pressed
+  // (`want.ext`). Never in change-date mode or at a date the member went to: an intraday chart there reads a WINDOW, and
+  // a session's window is not proved here.
+  if (want.press === 'ext' && (want.cutoff || want.anchor)) return { flip: false, why: 'ext-dated' }
   // (owner, 2026-11-27; it was F6's refusal of any replay) change-date mode: the hidden chart drew under the front's
   // cutoff, or it shows other bars than the switch would (StockChart cuts every bar after it; intraday reads its window)
   if ((want.cutoff || null) !== (report.cutoff || null)) return { flip: false, why: 'cutoff' }
@@ -167,7 +336,9 @@ export function flipDecision(want, report, barsNow, view) {
   if (report.sym !== want.sym) return { flip: false, why: 'sym' }
   if (want.tf == null || report.tf !== want.tf) return { flip: false, why: 'tf' }
   if (!!report.ext !== !!want.ext) return { flip: false, why: 'session' }
-  if (report.settings !== want.settings) return { flip: false, why: 'settings' }
+  // (E1) `want.sameSettings`: how the layer's own settings compare (useDoubleBuffer `stores`: equal data draws the same
+  // chart); absent, identity, as before
+  if (typeof want.sameSettings === 'function' ? !want.sameSettings(report.settings, want.settings) : report.settings !== want.settings) return { flip: false, why: 'settings' }
   let now = null
   try { now = barsNow ? barsNow(report) : null } catch { now = null }
   if (!report.bars || now !== report.bars) return { flip: false, why: 'stale' }
@@ -332,6 +503,33 @@ export function mirrorFrameFor(front, shadow, ctx = {}) {
   return locksAlike ? null : modeOf(shadow.frame)
 }
 /**
+ * (E1) THE VIEW CHECK OF A SESSION PRESS. MEASURED on the real chart (extFlip.equality.test.jsx: a real StockChart on a
+ * real lightweight-charts): today's toggle keeps the frame COUNTED FROM THE NEWEST BAR exactly, and the locks it holds
+ * (at present, panned into history, under a view lock, under one past the newest bar alike: neither the symbol nor the
+ * timeframe changes, so no switch frames it). So the hidden chart is alike when it holds the same locks and sits at that
+ * same frame, its rows covering it, nothing overriding the frame on either; never at a date or in replay.
+ */
+export function extViewParity(front, shadow) {
+  const b = viewBlocked(front) || viewBlocked(shadow)
+  if (b) return b
+  if (front.anchor || shadow.anchor) return 'view-anchor'
+  if (front.replayLock || shadow.replayLock) return 'view-lock'
+  if (!sameLocks(front, shadow)) return 'view-lock'
+  if (!near(shadow.frame.fromRight, front.frame.fromRight) || !near(shadow.frame.toRight, front.frame.toRight)) return 'view-frame'
+  if (shortOf(shadow)) return 'view-short'
+  return 'ok'
+}
+/** (E1) The frame that prepares the session layer in the front's view: the front's own frame (counted from the newest
+ *  bar) and its locks, as the toggle keeps them (extViewParity). null when it is already there, or when nothing may be
+ *  mirrored (a hand-set price scale, a running replay, a date, a replay view lock). */
+export function extMirrorFrameFor(front, shadow) {
+  if (viewBlocked(front) || viewBlocked(shadow)) return null
+  if (front.anchor || shadow.anchor || front.replayLock) return null
+  if (sameLocks(front, shadow) && near(shadow.frame.fromRight, front.frame.fromRight) && near(shadow.frame.toRight, front.frame.toRight)) return null
+  const l = lockOf(front)
+  return { fromRight: front.frame.fromRight, toRight: front.frame.toRight, activeRange: null, locked: !!l, lock: l ? { ...l } : null, replayLock: null }
+}
+/**
  * (2026-11-28, sweep 2 COV-zo-h4h2-arrows: 24 of 24 refused 'view-frame', 24 flips the sweep before) WHAT A VIEW REFUSAL
  * COMPARED: both charts' frames (counted from the newest bar), their locks, rows, plot widths and pins, and the frame the
  * front's lock gives the next symbol. Diagnostics only: logged with the decision (doubleBufferStats().log[].view).
@@ -357,13 +555,18 @@ export function mirrorStillFits(frame, front) {
 }
 
 // ─── what happened (diagnostics: window.__uctDoubleBuffer, the flip proof's peek) ────────────────────────────────
-const _stats = { flips: 0, switches: 0, why: {}, retargets: 0, freshened: 0, freshenMissed: 0, freshenRefused: 0, last: [], log: [] }
+// (E1) `extFlips` / `extFallbacks`: session presses that flipped / took today's path (their reasons are in `why` and in
+// the log, `press: 'ext'`); the rig reads them off window.__uctDoubleBuffer
+const _stats = { flips: 0, switches: 0, why: {}, retargets: 0, freshened: 0, freshenMissed: 0, freshenRefused: 0, extFlips: 0, extFallbacks: 0, last: [], log: [] }
 export function doubleBufferStats() { return _stats }
+/** (E1) The session presses' counters (the fallback count): `{flips, fallbacks}`. */
+export function extFlipStats() { return { flips: _stats.extFlips, fallbacks: _stats.extFallbacks } }
 /** One press's decision: `extra.sinceSet` / `extra.sinceReport`: ms since the hidden pane was set to its row / since its
  *  chart last reported (null: never), so a live A/B can tell a slow retarget from a slow chart. */
 export function noteDecision(d, sym, extra = {}) {
   if (d.flip) _stats.flips += 1
   else _stats.switches += 1
+  if (extra.press === 'ext') { if (d.flip) _stats.extFlips += 1; else _stats.extFallbacks += 1 }
   _stats.why[d.why] = (_stats.why[d.why] || 0) + 1
   _stats.last.push(`${sym}:${d.why}`)
   if (_stats.last.length > 32) _stats.last.splice(0, _stats.last.length - 32)
@@ -373,7 +576,7 @@ export function noteDecision(d, sym, extra = {}) {
 }
 export function noteRetarget() { _stats.retargets += 1 }
 export function __resetDoubleBufferStatsForTests() {
-  _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.freshened = 0; _stats.freshenMissed = 0; _stats.freshenRefused = 0; _stats.last.length = 0; _stats.log.length = 0
+  _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.freshened = 0; _stats.freshenMissed = 0; _stats.freshenRefused = 0; _stats.extFlips = 0; _stats.extFallbacks = 0; _stats.last.length = 0; _stats.log.length = 0
 }
 /** (2026-11-28) a press brought a 'stale' shadow current in its own task (useDoubleBuffer's freshener); `ran`: a waiting
  *  re-render ran (false: none was waiting, the press keeps the normal switch). */

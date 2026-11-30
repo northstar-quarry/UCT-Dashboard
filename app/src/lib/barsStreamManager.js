@@ -31,6 +31,7 @@ import { registerRecoveryStream } from './recoveryRegistry'
 import { serverNow } from './serverClock'
 import { rebuildLeft } from './streamRebuildDelay'
 import { STREAM_RECONNECT_CAP_MS, LIVE_CANDLE_CADENCE_MS, liveCandleCadenceMs } from '../utils/streamStatus'
+import { installPageUnloading, isPageUnloading, notifySoon } from './pageUnloading'
 
 export const MAX_BARS_PAIRS = 50   // mirror of api/routers/stream.py MAX_BARS_PAIRS
 // ⭐ THE ROWS AHEAD (2026-11-25). A watchlist puts the next 1-2 rows the member is moving towards on this stream
@@ -207,10 +208,22 @@ function _flushDue(all) {
   }
 }
 
+// ⚡ (2026-11-30, live tick -> paint p50 ~32 ms on production) THE COALESCED FRAME IS FLUSHED BY A TIMER AT ITS GAP'S
+// END, not an animation frame. Dispatched inside a rAF callback, the bar's series.update() made lightweight-charts ask for
+// its draw with requestAnimationFrame from INSIDE a frame callback: that draw ran a whole frame later (+16.7 ms). From a
+// timer task, the draw it asks for lands in the coming frame. Still at most one dispatch per pair per gap (the floor is
+// one frame, LIVE_CANDLE_MIN_GAP_MS; the long-task guard backs it off as before).
 function _scheduleFlush() {
   if (_flush || _pendingBar.size === 0) return
-  if (!_pageHidden() && typeof requestAnimationFrame === 'function') {
-    _flush = { raf: requestAnimationFrame(() => { _flush = null; _flushDue(false); _scheduleFlush() }) }
+  if (!_pageHidden()) {
+    const now = _clock()
+    const gap = _currentGap(now)
+    let wait = Infinity
+    for (const key of _pendingBar.keys()) {
+      const last = _lastDevAt.get(key)
+      wait = Math.min(wait, last == null ? 0 : Math.max(0, gap - (now - last)))
+    }
+    _flush = { timer: setTimeout(() => { _flush = null; _flushDue(false); _scheduleFlush() }, Math.ceil(Number.isFinite(wait) ? wait : 0)) }
   } else {
     _flush = { timer: setTimeout(() => { _flush = null; _flushDue(true) }, _capMs()) }
   }
@@ -452,6 +465,7 @@ function _connectBucket(bucket) {
   const wire = [...bucket.pairs].filter(k => !aheadSet.has(k)).map(_wirePair).join(',')
   const aheadParam = aheadSet.size ? `&ahead=${[...aheadSet].map(_wirePair).join(',')}` : ''
   const sessionParam = bucket.session === 'eth' ? '&session=eth' : ''
+  installPageUnloading()   // (review of #3400) the unloading listeners, before this stream can be aborted
   const es = new EventSource(`/api/stream/bars?bars=${wire}${aheadParam}&v=${BARS_STREAM_PROTOCOL}${sessionParam}${resumeParam}`)
   bucket.es = es
   bucket.lastMsg = Date.now()
@@ -577,6 +591,8 @@ function _connectBucket(bucket) {
   })
 
   es.onerror = () => {
+    // (2026-11-29) the document is being replaced (lib/pageUnloading.js): the detach's abort, not a network error
+    if (isPageUnloading()) return
     if (bucket.es !== es) return  // a rebuild/watchdog already replaced this connection
     try { es.close() } catch { /* ignore */ }
     bucket.es = null
@@ -588,8 +604,8 @@ function _connectBucket(bucket) {
       bucket.reconnectTimer = null
       if (_buckets.includes(bucket)) _connectBucket(bucket)
     }, delay)
-    // Connection dropped → keys in this bucket are no longer healthy.
-    for (const sub of _subscribers.values()) if (bucket.pairs.has(sub.key)) _notifyStatus(sub)
+    // Connection dropped → keys in this bucket are no longer healthy (told in a task of their own: lib/pageUnloading.js)
+    notifySoon(bucket, () => { for (const sub of _subscribers.values()) if (bucket.pairs.has(sub.key)) _notifyStatus(sub) })
   }
 }
 

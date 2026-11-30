@@ -85,6 +85,9 @@ INVENTORY: tuple[Column, ...] = (
     # in the same INSERT into alert_webhooks.secret_enc; the call moved down one line.
     Column("broker", "alert_taxonomy", "alert_webhooks", "secret_enc",
            "api/services/alert_taxonomy/outbound_webhooks.py:232 (create)"),
+    # I4 (2026-11-30): a member's own vendor API key, stored the way broker secrets are (the broker family).
+    Column("broker", "member_series", "member_series_keys", "key_enc",
+           "api/services/member_series.py:648 (save_key)"),
     # NOTE family -- NOTE_ENCRYPTION_KEY
     # 2026-11-18 (census triage): c5f1150049 (Evernote PKCE, rotating refresh token) moved the call
     # out of upsert_connector into ONE helper, `_encrypt_token`, which upsert_connector AND the
@@ -121,6 +124,7 @@ def default_db_paths() -> dict[str, str]:
         "auth": os.environ.get("AUTH_DB_PATH", "/data/auth.db"),
         "alert_taxonomy": os.path.join(data_dir, "alert_taxonomy.db"),
         "wisdom_private": os.environ.get("WISDOM_PRIVATE_DB_PATH", "/data/wisdom_private.db"),
+        "member_series": os.environ.get("MEMBER_SERIES_DB_PATH", "/data/member_series.db"),
     }
 
 

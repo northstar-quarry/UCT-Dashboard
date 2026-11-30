@@ -32,6 +32,7 @@ import { quotePushFlagOn, __resetQuotePushFlagForTest } from './quotePushGate'
 // The transport is constructed by a pool entry point (lib/panelContract.rail.test.js): this module is loaded
 // lazily (lib/quotePushGate.js), so it opens its connection through the prices pool.
 import { openQuotesEventSource } from './priceStreamManager'
+import { isPageUnloading, notifySoon } from './pageUnloading'
 
 export const QUOTE_PUSH_PATH = '/api/stream/quotes'
 export const MAX_QUOTE_SYMBOLS = 250            // mirror of api/routers/quote_stream.py MAX_QUOTE_SYMBOLS
@@ -190,6 +191,8 @@ function _connect(b) {
   })
   es.addEventListener('heartbeat', () => { if (b.es === es) touch() })
   es.onerror = () => {
+    // (2026-11-29) the document is being replaced (lib/pageUnloading.js): the detach's abort, not a network error
+    if (isPageUnloading()) return
     if (b.es !== es) return
     try { es.close() } catch { /* closed */ }
     b.es = null
@@ -203,7 +206,7 @@ function _connect(b) {
       b.reconnectTimer = null
       if (_buckets.includes(b) && quotePushEnabled()) _connect(b)
     }, delay)
-    _updateHealth()
+    _updateHealth({ soon: true })
   }
 }
 
@@ -376,14 +379,15 @@ function _ready(b) {
   return !!(b.es && b.connected && b.wire === WIRE_VERSION)
 }
 
-function _updateHealth() {
+function _updateHealth({ soon = false } = {}) {
   const h = isHealthy()
   if (h === _healthy) return
   _healthy = h
   if (!h) _quotes.clear()          // a stale pushed quote must never outlive the push
-  for (const fn of _healthSinks) {
-    try { fn(h) } catch { /* ignore */ }
-  }
+  const tell = () => { for (const fn of _healthSinks) { try { fn(_healthy) } catch { /* ignore */ } } }
+  // (2026-11-30) from a stream error: told in a task of their own (lib/pageUnloading.js notifySoon)
+  if (soon) notifySoon('quotePushHealth', tell)
+  else tell()
 }
 
 export function onHealth(fn, key) {
