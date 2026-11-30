@@ -22552,6 +22552,88 @@
     "CION",
     "MLAA"
    ]
+  },
+  {
+   "id": "cloud/46372793530-1/COV-tf-axis-scan-def",
+   "at": "2026-11-30T07:55:01+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FIBK",
+    "MOMO",
+    "PSBD",
+    "PSIX",
+    "LEVI",
+    "ERO",
+    "BATRA",
+    "VIV",
+    "KSS",
+    "ASIC",
+    "ZIM",
+    "CR",
+    "AMD",
+    "ALLT",
+    "RDDT",
+    "EGY"
+   ],
+   "reused": [
+    "FIBK",
+    "MOMO",
+    "PSBD",
+    "PSIX",
+    "LEVI",
+    "ERO",
+    "BATRA",
+    "VIV",
+    "KSS",
+    "ASIC",
+    "ZIM",
+    "CR",
+    "AMD",
+    "ALLT",
+    "RDDT",
+    "EGY"
+   ]
+  },
+  {
+   "id": "cloud/46372793530-1/COV-tf-axis-scan-zo",
+   "at": "2026-11-30T07:55:01+00:00",
+   "source": "cloud",
+   "tickers": [
+    "IEP",
+    "KIM",
+    "EXPD",
+    "PTRN",
+    "MKL",
+    "IEAG",
+    "EXPE",
+    "CVCO",
+    "SRE",
+    "WENN",
+    "QGEN",
+    "HNST",
+    "GEMI",
+    "OCGN",
+    "WBI",
+    "JMIA"
+   ],
+   "reused": [
+    "IEP",
+    "KIM",
+    "EXPD",
+    "PTRN",
+    "MKL",
+    "IEAG",
+    "EXPE",
+    "CVCO",
+    "SRE",
+    "WENN",
+    "QGEN",
+    "HNST",
+    "GEMI",
+    "OCGN",
+    "WBI",
+    "JMIA"
+   ]
   }
  ]
 }
