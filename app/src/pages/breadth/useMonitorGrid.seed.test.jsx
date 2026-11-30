@@ -5,6 +5,9 @@
 //   S2 /dates lands: the full index; the rows already painted are the same rows (keyed by date)
 //   S3 the first range of an index loads at once (not after the 90 ms settle)
 //   S4 off UCT the seed (UCT's window) is never used
+//   S5 (review of #3465, N1) the seed replaces a row that came only from the saved window; never one a block read
+//   S6 (review of #3465, N2) the idle full pass planned on the seed's index marks no block loaded once /dates has
+//      replaced it (a date /dates inserted inside the seed's range is read, never left a blank row)
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { renderHook, waitFor, act } from '@testing-library/react'
 import { SWRConfig } from 'swr'
@@ -66,5 +69,42 @@ describe('the Monitor sheet paints from the latest window before its index lands
   it('S4 off UCT the seed is never used', () => {
     const { result } = renderHook(() => useMonitorGrid({ enabled: true, liveRow: null, seedRows: SEED, universe: 'sp500' }), { wrapper })
     expect(result.current.count).toBe(0)
+  })
+
+  it('S5 the seed replaces a saved-window row, never a block read', async () => {
+    localStorage.setItem('uct.breadth.recent.v1', JSON.stringify([{ date: '2026-11-28', breadth_score: 11 }]))
+    const { result, rerender } = renderHook((p) => useMonitorGrid({ enabled: true, liveRow: null, seedRows: p.seed }), { wrapper, initialProps: { seed: SEED } })
+    expect(result.current.getRow(0)?.breadth_score, 'the saved row was kept over the server answer').toBe(62)
+    // a block read is the server's answer too: a later seed does not replace it
+    datesAnswer = ok(DATES)
+    rerender({ seed: [{ date: '2026-11-28', breadth_score: 99 }] })
+    expect(result.current.getRow(0)?.breadth_score).toBe(62)
+  })
+
+  it('S6 the idle full pass planned on the seed index marks no block loaded after /dates replaced it', async () => {
+    let idleFn = null
+    vi.stubGlobal('requestIdleCallback', (fn) => { idleFn = fn; return 1 })
+    let fullAnswer
+    let datesDone
+    datesAnswer = new Promise((r) => { datesDone = r })
+    vi.stubGlobal('fetch', vi.fn((u) => {
+      urls.push(String(u))
+      if (String(u).includes('/dates')) return datesAnswer
+      if (String(u).includes('days=8000')) return new Promise((r) => { fullAnswer = r })
+      return ok({ rows: [] })
+    }))
+    const { result } = renderHook(() => useMonitorGrid({ enabled: true, liveRow: null, seedRows: SEED }), { wrapper })
+    expect(result.current.count).toBe(3)
+    await act(async () => { idleFn && idleFn() })          // the full pass starts on the seed's index
+    // /dates lands with a date INSIDE the seed's range the seed never had
+    const withInsert = { dates: ['2026-11-28', '2026-11-27', '2026-11-26-x', '2026-11-26'], min: '2026-11-26', max: '2026-11-28' }
+    await act(async () => { datesDone({ ok: true, status: 200, json: () => Promise.resolve(withInsert) }) })
+    await waitFor(() => expect(result.current.count).toBe(4))
+    // the full read answers with the seed's dates only
+    await act(async () => { fullAnswer({ ok: true, status: 200, json: () => Promise.resolve({ rows: SEED }) }) })
+    urls.length = 0
+    act(() => { result.current.ensureRange(0, 3) })
+    await new Promise((r) => setTimeout(r, 150))
+    expect(urls.some((u) => u.includes('/api/breadth-monitor?days=')), 'the block with the inserted date was marked loaded (a blank row)').toBe(true)
   })
 })
