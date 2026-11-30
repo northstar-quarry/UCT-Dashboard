@@ -1,0 +1,279 @@
+// ⛔⛔ (2026-11-29, speed rig 46333236633) A COLD 1m -> D PRESS UNDER A ZOOMED-OUT VIEW PAINTS ONCE, COVERING THE VIEW: the REAL
+// StockChart over the real store. UUUU (never seen) painted the 600-row cover page under the kept ~10,500-bar zoom (logical
+// from -9,913), then the deep history grew it by 13,080 rows with a -72.7% price rescale. The press keeps the outgoing zoom
+// width (pendingTfReframeRef), so the first D paint must hold that width plus the lookback (useBarSnapshotBars view-short
+// hold, paintLog viewNeedOfSpan). Here the 1m chart shows 1,500 bars across, and D arrives in TWO pieces: the tail page
+// (/api/bars, at most 600 rows) then, 300 ms later, the deep sealed history (/api/bars-history, 4,000 rows).
+//   R1 (red first) the first D frame holds the covering rows (>= 1,500 + lookback), its view starts inside the data (logical
+//      from >= 0), and nothing on screen moves after it: the same visible first/last bar times and the same price extent
+//   R2 CONTROL: the D key already holds a covering page (D shown, then 1m, then D again): the press paints at once
+// The lightweight-charts mock is the timeframe-press rail's (StockChart.tfSwitchFromDaily). All prices are synthetic.
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
+import { render, cleanup, act } from '@testing-library/react'
+import { pinWallClock } from '../testing/pinnedWallClock'
+import { loadWithBarStore } from '../testing/barStoreModes'
+
+
+const T = vi.hoisted(() => ({ ts: null, series: [], onBar: null, push: null, empties: [] }))
+vi.mock('lightweight-charts', async (importOriginal) => {
+  const real = await importOriginal()
+  const W = 600
+  const ts = {
+    points: [], base: null, rightOffset: 0, barSpacing: 6, opts: { shiftVisibleRangeOnNewBar: true },
+    subs: new Set(),
+  }
+  T.ts = ts
+  const isWs = (p) => p && p.open === undefined && p.value === undefined
+  const recompute = () => {
+    const oldPts = ts.points
+    const oldBase = ts.base
+    const set = new Set()
+    let newBase = null
+    for (const s of T.series) for (const p of s.__data) set.add(p.time)
+    const pts = [...set].sort((a, b) => a - b)
+    for (const s of T.series) {
+      for (let i = s.__data.length - 1; i >= 0; i--) {
+        if (!isWs(s.__data[i])) { const ix = pts.indexOf(s.__data[i].time); if (newBase == null || ix > newBase) newBase = ix; break }
+      }
+    }
+    const same = oldPts.length === pts.length && oldPts.every((t, i) => t === pts[i])
+    if (oldPts.length && pts.length && oldBase != null && newBase != null) {
+      const to = oldBase + ts.rightOffset
+      const from = to - W / ts.barSpacing + 1
+      const lastVisible = oldBase >= from && oldBase <= to
+      const leftShift = pts[0] < oldPts[0]
+      // LWC compares base INDEXES; with a prepend the old base moves right by the prepend count.
+      const prepended = leftShift ? pts.indexOf(oldPts[0]) : 0
+      const added = newBase > oldBase + prepended
+      const needShift = lastVisible && !same && ts.opts.shiftVisibleRangeOnNewBar
+      if (added && !leftShift && !needShift) ts.rightOffset -= (newBase - oldBase)
+    }
+    ts.points = pts
+    ts.base = newBase
+  }
+  const makeSeries = (ctor, options) => {
+    const s = {
+      __ctor: ctor, __options: { ...(options || {}) }, __data: [],
+      setData: (d) => { if (!(d || []).length && s.__ctor === real.CandlestickSeries) T.empties.push(Date.now()); s.__data = [...(d || [])]; recompute() },
+      update: (p, historical) => {
+        if (!p) return
+        const i = s.__data.findIndex(d => d.time === p.time)
+        if (historical) { if (i < 0) throw new Error('missing'); s.__data[i] = p; return }
+        const last = s.__data[s.__data.length - 1]
+        if (last && p.time < last.time) throw new Error('Cannot update oldest data')
+        if (last && last.time === p.time) s.__data = [...s.__data.slice(0, -1), p]
+        else s.__data = [...s.__data, p]
+        recompute()
+      },
+      applyOptions: (o) => { Object.assign(s.__options, o || {}) },
+      priceScale: () => ({ applyOptions: () => {}, width: () => 0 }),
+      createPriceLine: () => ({ applyOptions: () => {} }), removePriceLine: () => {}, setMarkers: () => {},
+      attachPrimitive: () => {}, detachPrimitive: () => {},
+      priceToCoordinate: () => 0, coordinateToPrice: () => 0, options: () => s.__options,
+      moveToPane: () => {}, getPane: () => ({ getHeight: () => 300, paneIndex: () => 0 }),
+      dataByIndex: () => null, data: () => s.__data, barsInLogicalRange: () => null,
+      priceFormatter: () => ({ format: (p) => String(p) }),
+    }
+    T.series.push(s)
+    return s
+  }
+  const range = () => {
+    if (ts.base == null) return null
+    const to = ts.base + ts.rightOffset
+    return { from: to - W / ts.barSpacing + 1, to }
+  }
+  const timeScale = new Proxy({
+    applyOptions: (o) => { Object.assign(ts.opts, o || {}); if (o && Number.isFinite(o.barSpacing)) ts.barSpacing = o.barSpacing },
+    setVisibleLogicalRange: ({ from, to }) => {
+      if (ts.base == null) return
+      ts.barSpacing = W / (to - from + 1)
+      ts.rightOffset = to - ts.base
+    },
+    getVisibleLogicalRange: () => range(),
+    getVisibleRange: () => null, setVisibleRange: () => {}, fitContent: () => {},
+    scrollToPosition: (p) => { ts.rightOffset = p }, scrollPosition: () => ts.rightOffset,
+    timeToCoordinate: () => 0, coordinateToTime: () => null, logicalToCoordinate: () => 0, coordinateToLogical: () => 0,
+    options: () => ({ ...ts.opts, barSpacing: ts.barSpacing, rightOffset: ts.rightOffset }),
+    width: () => W, height: () => 40,
+    barSpacing: () => ts.barSpacing,
+  }, { get: (t, p) => (p in t ? t[p] : (typeof p === 'symbol' || p === 'then') ? undefined : () => undefined) })
+  const chart = {
+    addSeries: (ctor, options) => makeSeries(ctor, options),
+    addCustomSeries: (_i, options) => makeSeries('custom', options),
+    removeSeries: (s) => { const i = T.series.indexOf(s); if (i >= 0) T.series.splice(i, 1); recompute() },
+    applyOptions: (o) => { if (o?.timeScale) Object.assign(ts.opts, o.timeScale) },
+    priceScale: () => ({ applyOptions: () => {}, width: () => 0 }),
+    timeScale: () => timeScale,
+    paneSize: () => ({ width: W, height: 300 }),
+    subscribeCrosshairMove: () => {}, unsubscribeCrosshairMove: () => {},
+    subscribeClick: () => {}, unsubscribeClick: () => {}, subscribeDblClick: () => {}, unsubscribeDblClick: () => {},
+    panes: () => [0, 1, 2, 3].map(() => ({
+      getHeight: () => 300, setHeight: () => {}, getHTMLElement: () => document.createElement('div'),
+      priceScale: () => ({ applyOptions: () => {}, width: () => 0 }),
+    })),
+    resize: () => {}, remove: () => {}, takeScreenshot: () => document.createElement('canvas'),
+  }
+  return { ...real, createChart: (_el, o) => { if (o?.timeScale) Object.assign(ts.opts, o.timeScale); return chart }, createSeriesMarkers: () => ({ setMarkers: () => {} }) }
+})
+vi.mock('../utils/intradayTiming', async (orig) => {
+  const real = await orig()
+  return { ...real, timingMarkEmpty: (...a) => { T.markEmpty = (T.markEmpty || 0) + 1; return real.timingMarkEmpty(...a) } }
+})
+vi.mock('../utils/barsIDB', async (orig) => {
+  const real = await orig()
+  return { ...real, idbGet: async () => null, idbPut: async () => {} }
+})
+vi.mock('../hooks/useRealtimePrices', () => ({ default: () => ({ prices: {}, status: 'idle' }) }))
+// The push stream is NOT mocked away: tests drive Writer B through the captured onBar.
+vi.mock('../hooks/useRealtimeBars', () => ({ default: ({ onBar }) => { T.onBar = onBar; return T.push || {} } }))
+vi.mock('../hooks/useRealtimeBarPrices', () => ({ default: () => ({}), pickFreshPrice: () => null }))
+vi.mock('../context/AuthContext', () => ({
+  useAuth: () => ({ user: null, plan: 'free', isPaid: false, loading: false }),
+  useIsPaid: () => false,
+  AuthContext: { Provider: ({ children }) => children },
+}))
+HTMLCanvasElement.prototype.getContext = function getContext() {
+  const ctx = { canvas: null, measureText: () => ({ width: 0 }), createLinearGradient: () => ({ addColorStop: () => {} }), getImageData: () => ({ data: [] }) }
+  for (const m of ['clearRect', 'fillRect', 'strokeRect', 'beginPath', 'closePath', 'moveTo', 'lineTo', 'arc', 'stroke', 'fill', 'save', 'restore', 'setLineDash', 'translate', 'scale', 'rotate', 'setTransform', 'quadraticCurveTo', 'bezierCurveTo', 'ellipse', 'rect', 'clip', 'drawImage', 'putImageData']) ctx[m] = () => {}
+  return ctx
+}
+
+
+// Wed 2026-11-11 12:47:20 ET (EST = UTC-5): mid-session.
+const NOW_ISO = '2026-11-11T17:47:20Z'
+const clock = pinWallClock(NOW_ISO)
+afterAll(() => clock.restore())
+
+let StockChart, BARSTORE_ON
+const et = (d, h, m) => Math.floor(Date.UTC(2026, 10, d, h + 5, m) / 1000)
+const NOW = Math.floor(Date.parse(NOW_ISO) / 1000)
+function minutes() {
+  const out = []
+  for (let t = et(11, 9, 30); t <= NOW; t += 60) out.push({ t, o: 50, h: 50.2, l: 49.8, c: 50.1, v: 100 })
+  return out
+}
+/** weekday ISO dates, oldest first, ending at `last` (inclusive) */
+function weekdays(n, last) {
+  const out = []
+  const d = new Date(`${last}T00:00:00Z`)
+  while (out.length < n) {
+    const wd = d.getUTCDay()
+    if (wd !== 0 && wd !== 6) out.push(d.toISOString().slice(0, 10))
+    d.setUTCDate(d.getUTCDate() - 1)
+  }
+  return out.reverse()
+}
+// a price that depends on the DAY only (the tail and the history agree on every shared row) and spans a wide range, so a
+// view that took in other rows would show another price extent
+const dayBar = (t) => {
+  const k = Math.floor(Date.parse(`${t}T00:00:00Z`) / 86400000)
+  const c = 20 + (k % 400) * 0.25
+  return { t, o: c, h: c + 1, l: c - 1, c, v: 1000 }
+}
+const DEEP = 4000
+const wait = (ms) => act(() => new Promise((r) => setTimeout(r, ms)))
+function serve({ historyLatency = 300 } = {}) {
+  vi.stubGlobal('fetch', vi.fn((url) => {
+    const u = String(url)
+    const ok = (body) => { const r = { ok: true, status: 200, headers: { get: () => null }, json: async () => body }; r.clone = () => r; return r }
+    if (/\/api\/bars-history\//.test(u)) {
+      T.historyAsks = (T.historyAsks || 0) + 1
+      const body = { ticker: 'SYN', tf: 'D', sealed: true, last_sealed: '2026-11-10', bars: weekdays(DEEP, '2026-11-10').map(dayBar) }
+      return new Promise((res) => setTimeout(() => res(ok(body)), historyLatency))
+    }
+    const m = u.match(/\/api\/bars\/([^?]+)\?tf=([^&]+)/)
+    if (!m) return Promise.resolve(ok({}))
+    if (m[2] === '1') return Promise.resolve(ok({ ticker: 'SYN', tf: '1', bars: minutes() }))
+    if (m[2] === 'D') {
+      const n = Math.min(Number(/[?&]bars=(\d+)/.exec(u)?.[1] || 600), 600)
+      T.tailAsks = (T.tailAsks || []).concat(u)
+      return Promise.resolve(ok({ ticker: 'SYN', tf: 'D', bars: weekdays(n, '2026-11-11').map(dayBar) }))
+    }
+    return Promise.resolve(ok({ ticker: 'SYN', tf: m[2], bars: [] }))
+  }))
+}
+const candle = () => T.series.find(s => s.__ctor === _real.CandlestickSeries)
+let _real = null
+const realCandles = () => (candle()?.__data || []).filter(p => p.open !== undefined)
+const isDaily = (p) => !!p && typeof p.time !== 'number'
+/** what the member sees: the bars in the visible logical range (candle index space: no compare series here) */
+function frame() {
+  const d = candle()?.__data || []
+  if (T.ts.base == null || !d.length) return null
+  const to = T.ts.base + T.ts.rightOffset
+  const from = to - 600 / T.ts.barSpacing + 1
+  const lo = Math.max(0, Math.ceil(from)), hi = Math.min(d.length - 1, Math.floor(to))
+  let pmin = Infinity, pmax = -Infinity
+  for (let i = lo; i <= hi; i++) { const p = d[i]; if (p.open === undefined) continue; pmin = Math.min(pmin, p.low); pmax = Math.max(pmax, p.high) }
+  const key = (t) => (typeof t === 'object' ? JSON.stringify(t) : String(t))
+  return { n: d.length, from: Math.round(from), to: Math.round(to), first: key(d[lo]?.time), last: key(d[hi]?.time), pmin, pmax, daily: isDaily(d[d.length - 1]) }
+}
+
+beforeEach(async () => {
+  clock.retarget(NOW_ISO)
+  cleanup()
+  T.series.length = 0; T.empties.length = 0; T.push = null; T.onBar = null; T.historyAsks = 0; T.tailAsks = []
+  _real = await vi.importActual('lightweight-charts')
+  try { localStorage.setItem('barspack.version', '2026-11-10'); localStorage.setItem('uct.barsHistory.enabled', '1') } catch { /* */ }
+  const mod = await loadWithBarStore(true, () => import('./StockChart'))
+  StockChart = mod.default; BARSTORE_ON = mod.__barStore
+})
+
+/** sample every 2 ms what the member sees, from the press until `ms` later: the D frames in order (deduped) */
+async function pressAndWatch(view, ms) {
+  const frames = []
+  const id = setInterval(() => {
+    const f = frame()
+    if (!f || !f.daily) return
+    const prev = frames[frames.length - 1]
+    if (!prev || prev.n !== f.n || prev.first !== f.first || prev.last !== f.last || prev.pmin !== f.pmin || prev.pmax !== f.pmax) frames.push(f)
+  }, 2)
+  view.rerender(<StockChart sym="SYN" tf="D" backgroundWarm={false} forceExtendedHours={false} />)
+  for (let i = 0; i < ms / 20; i++) await wait(20)
+  clearInterval(id)
+  return frames
+}
+/** the member zooms the chart out to `width` bars across (the view a timeframe press keeps) */
+const zoomOut = (width) => act(() => { T.ts.barSpacing = 600 / width; T.ts.rightOffset = 5 })
+
+describe('a cold 1m -> D press under a zoomed-out view paints once, covering it (real StockChart)', () => {
+  it('R1 the daily page in two pieces: one D frame, covering the view, and nothing moves after it', async () => {
+    serve({ historyLatency: 300 })
+    const view = render(<StockChart sym="SYN" tf="1" backgroundWarm={false} forceExtendedHours={false} />)
+    await wait(500)
+    expect(BARSTORE_ON).toBe(true)
+    expect(realCandles().length, 'the 1m chart painted').toBeGreaterThan(0)
+    zoomOut(1500)
+    const frames = await pressAndWatch(view, 1600)
+    expect(T.historyAsks, 'the deep history was asked (the page arrives in two pieces)').toBeGreaterThan(0)
+    expect(frames.length, 'a D frame painted').toBeGreaterThan(0)
+    const f0 = frames[0]
+    // (the candle set is the chart's render window, not every held row: the view's own span is the measure)
+    expect(f0.from, `the first D frame left the view part-empty (logical from ${f0.from}): ${JSON.stringify(frames)}`).toBeGreaterThanOrEqual(0)
+    expect(f0.to - f0.from, 'the press kept the 1m zoom width').toBeGreaterThanOrEqual(1490)
+    const moved = frames.slice(1).filter((f) => f.first !== f0.first || f.last !== f0.last || f.pmin !== f0.pmin || f.pmax !== f0.pmax)
+    expect(moved, `the view changed after the first D paint: ${JSON.stringify(frames)}`).toEqual([])
+  }, 20_000)
+
+  it('R2 CONTROL: a covering D page already held (D shown, then 1m, then D again): the press paints at once', async () => {
+    serve({ historyLatency: 300 })
+    const view = render(<StockChart sym="SYN" tf="1" backgroundWarm={false} forceExtendedHours={false} />)
+    await wait(500)
+    zoomOut(1500)
+    await pressAndWatch(view, 1600)
+    expect(isDaily(realCandles().at(-1)), 'D on screen').toBe(true)
+    view.rerender(<StockChart sym="SYN" tf="1" backgroundWarm={false} forceExtendedHours={false} />)
+    for (let i = 0; i < 100 && isDaily(realCandles().at(-1)); i++) await wait(10)
+    expect(isDaily(realCandles().at(-1)), 'the 1m chart is on screen').toBe(false)
+    zoomOut(1500)
+    const asks = T.historyAsks
+    const t0 = Date.now()
+    let at = null
+    view.rerender(<StockChart sym="SYN" tf="D" backgroundWarm={false} forceExtendedHours={false} />)
+    for (let i = 0; i < 100 && at == null; i++) { await wait(5); if (isDaily(realCandles().at(-1))) at = Date.now() - t0 }
+    expect(at, 'the covering D page painted').not.toBeNull()
+    expect(at, 'held a press whose page already covers the view').toBeLessThan(150)
+    expect(T.historyAsks, 'the held page needed no new history').toBe(asks)
+    expect(frame().from, 'the second press covers the view').toBeGreaterThanOrEqual(0)
+  }, 20_000)
+})
