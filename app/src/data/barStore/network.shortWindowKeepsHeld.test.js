@@ -77,7 +77,7 @@ describe('H1: a short re-read window never deletes the held rows older than it',
 describe('R1 (review of #3448): what a COMPLETE window may drop', () => {
   // held: the lake's rows below restFrom (ALL[0..999], LOCAL), then rows the server served (ALL[1000..]). The server now
   // starts at ALL[2000]: it deleted ALL[1000..1999], which it once served.
-  async function play(signal, claim = {}, k = 1) {
+  async function play(signal, claim = {}, k = 1, viaScroll = false) {
     const request = vi.fn((url) => {
       const to = /[?&]to=([^&]+)/.exec(url)
       const srv = ALL.slice(2000).map((b) => bar(b.t, k))
@@ -91,7 +91,10 @@ describe('R1 (review of #3448): what a COMPLETE window may drop', () => {
     const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
     registry.acquire(K)
     registry.dispatch(K, { type: ACTION.REST_FULL, key: K, payload: ans(ALL.slice(1000)) })
-    registry.dispatch(K, { type: ACTION.LAKE_HIT, key: K, payload: { sym: 'SIM', bars: ALL.slice(0, 1001) } })
+    // the lake's rows: a LAKE_HIT (applyLocal), or a lake WINDOW joined by scroll-back (network _joinLakeWindow's action),
+    // which lowers restFrom but never the served marker (serverFrom)
+    if (viaScroll) registry.dispatch(K, { type: ACTION.SCROLL_BACK, key: K, gen: registry.getSnapshot(K).gen, payload: { bars: ALL.slice(0, 1001) } })
+    else registry.dispatch(K, { type: ACTION.LAKE_HIT, key: K, payload: { sym: 'SIM', bars: ALL.slice(0, 1001) } })
     const held = registry.getSnapshot(K)
     const seen = []
     registry.subscribe(K, () => { const x = registry.getSnapshot(K); seen.push({ n: x.bars.length, h: x.historyRev }) })
@@ -129,6 +132,30 @@ describe('R1 (review of #3448): what a COMPLETE window may drop', () => {
     expect(s.historyRev, 'ended, not staged for ever').toBe(6)
     expect(s.bars.filter((b) => b.t < ALL[1000].t).length, 'the lake rows').toBe(1000)
     expect(s.bars.filter((b) => b.t >= ALL[2000].t).every((b) => b.c === 50.1 * 1.01), 'the server rows').toBe(true)
+  })
+
+  it('R1e (review of #3448) lake rows joined by SCROLL-BACK (restFrom lowered) survive a complete window; the served-then-deleted rows go', async () => {
+    const { held, s } = await play(true, {}, 1, true)
+    expect(held.bars[0].t, 'non-vacuous: the lake window joined').toBe(ALL[0].t)
+    expect(held.restFrom, 'restFrom was lowered by the lake join').toBe(ALL[0].t)
+    expect(held.serverFrom, 'the served marker was not').toBe(ALL[1000].t)
+    expect(s.historyRev).toBe(6)
+    expect(s.bars.filter((b) => b.t < ALL[1000].t).length, 'the lake rows').toBe(1000)
+    expect(s.bars.some((b) => b.t >= ALL[1000].t && b.t < ALL[2000].t), 'the served-then-deleted rows').toBe(false)
+  })
+
+  it('R1f the served marker persists with the copy (absent -> keep everything)', async () => {
+    const { encodeMeta, decodeEntry } = await import('./persist')
+    const { reduce, initialState } = await import('./reducer')
+    const { held } = await play(true, {}, 1, true)
+    const meta = encodeMeta(held)
+    expect(meta.serverFrom).toBe(ALL[1000].t)
+    const ctx = { nowMs: Date.now() }
+    const r = reduce(initialState(K, ctx), { type: ACTION.IDB_HIT, key: K, payload: decodeEntry(K, { bars: held.bars.map((b) => ({ ...b })), meta }) }, ctx)
+    expect(r.serverFrom).toBe(ALL[1000].t)
+    const { serverFrom: _sf, ...old } = meta
+    const r0 = reduce(initialState(K, ctx), { type: ACTION.IDB_HIT, key: K, payload: decodeEntry(K, { bars: held.bars.map((b) => ({ ...b })), meta: old }) }, ctx)
+    expect(r0.serverFrom, 'an older copy names none: nothing is marked served').toBe(null)
   })
 
   it('R1b without the signal (an older server): nothing older is dropped', async () => {

@@ -78,7 +78,7 @@ export function initialState(key, ctx = {}) {
     key, sym: p.sym, tf: p.tf,
     bars: EMPTY_BARS, developing: null,
     completeThrough: null, verifiedThrough: null, seriesRev: null, historyRev: null, historyEpoch: null, stagedRise: null,
-    cacheKey: null, adjBasis: null, grid: null, tailStatus: null, restFrom: null, sealedSpans: EMPTY_SPANS, deltaFrom: null,
+    cacheKey: null, adjBasis: null, grid: null, tailStatus: null, restFrom: null, serverFrom: null, sealedSpans: EMPTY_SPANS, deltaFrom: null,
     status: 'empty', baseRev: 0, devRev: 0, depth: 0,
     source: null, restSeen: false, needsFull: true, error: null, invalidatedFor: null,
     gen: 0, pendingHistoryRev: null, depthFloor: 0, localHoleFrom: null, liveGapFrom: null,
@@ -442,7 +442,7 @@ function isForeign(state, obj) {
 // ── snapshot finalize (identity-stable, frozen, status) ──────────────────────
 
 const BASE_FIELDS = ['completeThrough', 'verifiedThrough', 'seriesRev', 'historyRev', 'historyEpoch', 'cacheKey', 'adjBasis', 'grid', 'restFrom', 'sealedSpans']
-const META_FIELDS = ['tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise']
+const META_FIELDS = ['tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom']
 
 function _sameFields(a, b) {
   if (!a || !b) return false
@@ -469,6 +469,7 @@ function finalize(prev, next, ctx) {
     if (bars.length > limit) {
       bars = bars.slice(bars.length - limit)
       if (n.restFrom != null && bars.length && n.restFrom < bars[0].t) n.restFrom = bars[0].t
+      if (n.serverFrom != null && bars.length && n.serverFrom < bars[0].t) n.serverFrom = bars[0].t
       n.bars = bars
     }
   }
@@ -854,6 +855,7 @@ function applyRest(state, action, ctx, kind) {
       const sealedSpans = Object.freeze((state.sealedSpans || []).filter((sp) => sp[0] < keepBelow)
         .map((sp) => [sp[0], Math.min(sp[1], keepBelow)]))
       state = Object.freeze({ ...fresh, bars, sealedSpans, restFrom: bars.length ? state.restFrom : null,
+        serverFrom: bars.length ? state.serverFrom : null,
         cacheKey: state.cacheKey, adjBasis: state.adjBasis, grid: state.grid, invalidatedFor: null })
     } else {
       state = Object.freeze(fresh)
@@ -1040,6 +1042,8 @@ function applyRest(state, action, ctx, kind) {
     grid: stGrid,
     bars, developing: dev,
     completeThrough: C, restFrom, sealedSpans,
+    // (review of #3448) the oldest row a SERVER answer carried: never lowered by a lake or device copy
+    serverFrom: rows.length ? Math.min(state.serverFrom ?? Infinity, rows[0].t) : state.serverFrom,
     verifiedThrough: _maxOrKeep(state.verifiedThrough, numOrNull(p.verified_through)),
     seriesRev: inSeries != null ? Math.max(inSeries, state.seriesRev ?? -Infinity) : state.seriesRev,
     historyRev: inHist != null ? Math.max(inHist, state.historyRev ?? -Infinity) : state.historyRev,
@@ -1382,6 +1386,8 @@ function _applyLocal(state, action, ctx, source) {
     grid: working.grid, bars, developing: dev,
     completeThrough: _maxOrKeep(state.completeThrough, C),
     restFrom: C != null ? (state.restFrom ?? (bars[0]?.t ?? null)) : state.restFrom,
+    // (review of #3448) a restored copy's own marker (persist meta `serverFrom`; a lake / device copy names none: unchanged)
+    serverFrom: finite(numOrNull(p.server_from)) ? Math.min(state.serverFrom ?? Infinity, numOrNull(p.server_from)) : state.serverFrom,
     verifiedThrough: _maxOrKeep(state.verifiedThrough, numOrNull(p.verified_through ?? p.verifiedThrough)),
     seriesRev: rev != null ? Math.max(rev, state.seriesRev ?? -Infinity) : state.seriesRev,
     historyRev: hist ?? state.historyRev,
@@ -1594,7 +1600,10 @@ function applyScrollBack(state, action, ctx) {
   if (!rows.length) return state
   const bars = mergeRows(state, rows)
   const restFrom = state.restFrom == null ? null : Math.min(state.restFrom, rows[0].t)
-  return finalize(state, { bars, restFrom, depthFloor: Math.max(state.depthFloor || 0, bars.length) }, ctx)
+  // (review of #3448) only a SERVER window (`action.server`: network _joinServerWindow, a staged server window) lowers the
+  // served marker; a lake window's rows were never the server's answer
+  const serverFrom = action.server === true ? Math.min(state.serverFrom ?? Infinity, rows[0].t) : state.serverFrom
+  return finalize(state, { bars, restFrom, serverFrom, depthFloor: Math.max(state.depthFloor || 0, bars.length) }, ctx)
 }
 
 /** Join `deeper` ({ bars, lake } | { json }: a lake load or a server window, network._stageDeep) onto the entry a held
@@ -1607,7 +1616,7 @@ function _joinDeeper(state, deeper, ctx) {
   const joinT = state.bars[0].t
   if (!bars.some((b) => normT(b.t ?? b.time, state.tf) === joinT)) return state
   if (prependOlder(state.bars, bars) === state.bars) return state
-  return applyScrollBack(state, { payload: deeper.json ? deeper.json : { bars } }, ctx)
+  return applyScrollBack(state, { payload: deeper.json ? deeper.json : { bars }, server: !!deeper.json }, ctx)
 }
 
 /** ⛔ (review of #3438, B1 / E1) The polls a STAGED rise waits before its next full read, by staged read (the last one
@@ -1663,6 +1672,7 @@ function _riseNeverShrinks(state, action, out, joinedDeeper, ctx) {
   const exhausted = !!win && win.window_complete === true
   const clip = (spans, lim) => (spans || []).filter((sp) => sp[0] < lim).map((sp) => Object.freeze([sp[0], Math.min(sp[1], lim)]))
   const restFrom = state.restFrom == null ? out.restFrom : Math.min(state.restFrom, out.restFrom ?? Infinity)
+  const serverFrom = Math.min(state.serverFrom ?? Infinity, out.serverFrom ?? Infinity)
   const depthFloor = Math.max(out.depthFloor || 0, state.depthFloor || 0)
   const seamProven = () => {
     if (!out.bars.length) return true
@@ -1674,12 +1684,13 @@ function _riseNeverShrinks(state, action, out, joinedDeeper, ctx) {
   // (the oldest row any answer or server window carried) and older than the window. Rows below `restFrom` came from the
   // lake or a device copy and stay. Without the signal nothing older is dropped (the END below keeps it all). (`exhausted`
   // above IS that signal: #3445.)
-  const served = finite(state.restFrom) ? state.restFrom : Infinity
+  // (review of #3448) `serverFrom`, not restFrom: a lake window joined by scroll-back lowers restFrom, never this
+  const served = finite(state.serverFrom) ? state.serverFrom : Infinity
   if (!gap || (exhausted && claimed)) {
     const kept = older.filter((b) => b.t < floor || (exhausted && b.t < served))
     if (!kept.length) return out
     const bars = out.bars.length ? prependOlder(out.bars, kept) : kept
-    return finalize(out, { bars: Object.freeze(bars), restFrom, depthFloor,
+    return finalize(out, { bars: Object.freeze(bars), restFrom, serverFrom: finite(serverFrom) ? serverFrom : null, depthFloor,
       sealedSpans: Object.freeze([...clip(state.sealedSpans, Math.min(floor, first)), ...(out.sealedSpans || [])]) }, ctx)
   }
   const inHist = numOrNull(p.history_rev)
@@ -1699,7 +1710,7 @@ function _riseNeverShrinks(state, action, out, joinedDeeper, ctx) {
     const keep = exhausted ? older.filter((b) => b.t < served) : older
     const glued = !keep.length ? out.bars : out.bars.length ? prependOlder(out.bars, keep) : keep
     if (glued === out.bars) return out
-    return finalize(out, { bars: Object.freeze(glued), restFrom, depthFloor }, ctx)
+    return finalize(out, { bars: Object.freeze(glued), restFrom, serverFrom: finite(serverFrom) ? serverFrom : null, depthFloor }, ctx)
   }
   const stagedRise = Object.freeze({ rev: inHist, reads, tries,
     skip: RISE_RETRY_POLLS[Math.min(reads, RISE_RETRY_POLLS.length) - 1] })
@@ -1707,7 +1718,7 @@ function _riseNeverShrinks(state, action, out, joinedDeeper, ctx) {
   const glued = out.bars.length ? prependOlder(out.bars, state.bars) : older
   if (glued === out.bars) return _stagedTail(state, out, stagedRise, floor, ctx)
   return finalize(out, {
-    bars: Object.freeze(glued), restFrom, depthFloor,
+    bars: Object.freeze(glued), restFrom, serverFrom: finite(serverFrom) ? serverFrom : null, depthFloor,
     // the held seals stay only below the floor (rows the claim says did not change); the rest were not re-read
     sealedSpans: Object.freeze([...clip(state.sealedSpans, Math.min(floor, first)), ...(out.sealedSpans || [])]),
     historyRev: state.historyRev, historyEpoch: state.historyEpoch, invalidatedFor: null, stagedRise,
