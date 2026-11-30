@@ -520,6 +520,15 @@
 .sResetBtn:hover { background: rgba(239, 68, 68, 0.18); }
 
 .countdown {
+  /* (2026-11-29, zero shifts: the integration rig, ~4 chart shifts a document) --font-mono is a PROPORTIONAL face
+     (Instrument Sans): every tick of mm:ss changed the span's width and moved the toolbar buttons after it. Tabular
+     digits in a fixed box: no tick can move anything */
+  display: inline-block;
+  box-sizing: content-box;
+  width: 5ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   font-size: 11px;
   font-family: var(--font-mono);
   color: var(--text-muted, #706b5e);

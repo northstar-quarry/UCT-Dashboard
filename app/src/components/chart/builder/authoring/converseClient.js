@@ -25,6 +25,7 @@
 import { compactView } from './compactView'
 import { isNamingClause } from './derivedName'
 import { codeKindOf, IMPORT_MAX_CHARS } from './codePaste'
+import { pictureBody } from './picturePick'
 
 export const CONVERSE_ENDPOINT = '/api/user-definitions/converse'
 /** The server's bounds (`definition_conversation.py`), mirrored so the client
@@ -153,7 +154,7 @@ export function builtInIds(list) {
 }
 
 /** The request body for one turn — exported so tests can pin the wire shape. */
-export function converseBody({ message, state, gateCtx = {}, snippets = [], browserRefusal = null, scriptRefusal = null }) {
+export function converseBody({ message, state, gateCtx = {}, snippets = [], browserRefusal = null, scriptRefusal = null, image = null }) {
   const view = compactView(state.working, state, gateCtx)
   const body = {
     // ⛔ 2026-11-25 -- THE MESSAGE GOES WHOLE, NEVER SHORTENED HERE. This line was `.slice(0, maxMessage)`: any
@@ -191,6 +192,9 @@ export function converseBody({ message, state, gateCtx = {}, snippets = [], brow
   // and the engine's words go back for a repair (`scriptAnswer.refusalOf`)
   const refusedScript = scriptRefusalBlock(scriptRefusal)
   if (refusedScript) body.script_refusal = refusedScript
+  // ⭐⭐ G1 — a picture of a chart for THIS turn only (`picturePick.js`); omitted when there is none
+  const picture = pictureBody(image)
+  if (picture) body.image = picture
   return body
 }
 
@@ -214,7 +218,7 @@ function retryAfterOf(r) {
   } catch { return null }
 }
 
-export async function converseTurn({ message, state, gateCtx = {}, snippets = [], fetchImpl = null, signal = null, browserRefusal = null, scriptRefusal = null }) {
+export async function converseTurn({ message, state, gateCtx = {}, snippets = [], fetchImpl = null, signal = null, browserRefusal = null, scriptRefusal = null, image = null }) {
   const doFetch = fetchImpl || globalThis.fetch
   let r
   try {
@@ -222,7 +226,7 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(converseBody({ message, state, gateCtx, snippets, browserRefusal, scriptRefusal })),
+      body: JSON.stringify(converseBody({ message, state, gateCtx, snippets, browserRefusal, scriptRefusal, image })),
       ...(signal ? { signal } : {}),
     })
   } catch {

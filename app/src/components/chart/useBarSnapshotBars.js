@@ -25,7 +25,7 @@
 // body and docs/architecture/barstore.md §P3-S1.
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react'
 import { useBarSnapshot } from '../../data/barStore/useBarSnapshot'
-import { rowsLeftOfDate } from './paintLog'
+import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
 import { forwardWhileShown, useLayerBoard } from './boardVisibility'
 import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
@@ -146,6 +146,16 @@ export const SESSION_SWITCH_HOLD_MS = TF_SWITCH_EMPTY_HOLD_MS
 /** (review of #3081) A dated D/W/M key holds fewer rows at or before the date (`dateUnix`: its day, unix seconds) than the
  *  dated frame draws there (paintLog rowsLeftOfDate: the frame's width and the lookback; the date is the right edge) while
  *  its deep history is still due (store.deepPending): short of the date, more coming. Never throws. */
+/** The logical width the chart shows NOW (bars across, the right margin included: what a timeframe press keeps as the new
+ *  timeframe's zoom, StockChart `pendingTfReframeRef`), or null (no chart, no view yet). Never throws. */
+function _shownWidthOf(chartRef) {
+  try {
+    const r = chartRef?.current?.timeScale?.().getVisibleLogicalRange?.()
+    const w = r ? r.to - r.from : NaN
+    return Number.isFinite(w) && w > 0 ? w : null
+  } catch { return null }
+}
+
 function _datedShort(store, key, dateUnix, width) {
   if (!Number.isFinite(dateUnix)) return false
   try {
@@ -167,7 +177,7 @@ export function useBarSnapshotBars({
   // (`_intradayDeepArmed` / `_setIntradayDeepArmed` are the legacy source's; this one arms by deadline, below)
   _gridQ, instFetcher, _pinnedFull, _overlayActive, barCount,
   axisWidthRatchetRef, barsMutateRef, _timingIdRef, activeTfRef,
-  _onScreenSrcRef, _shownTfRef = null, tfSwitchHoldRef, _developingBarISO, _effLivePrice,
+  _onScreenSrcRef, _shownTfRef = null, _chartRef = null, tfSwitchHoldRef, _developingBarISO, _effLivePrice,
   _intradayDeepBackfillEnabled, _intradaySmoothSwitchEnabled,
   // P3-S1 review fix 1 — the developing bar's OWN channel (StockChart's refs; the legacy hook
   // ignores them): `_storeDevRef` holds the newest developing bar (legacy shape), and
@@ -505,8 +515,23 @@ export function useBarSnapshotBars({
     return () => clearTimeout(id)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once per press (`_sessId`), not per render of the hold
   }, [_sessHold, _sessId])
+  // ⛔⛔ (2026-11-29, speed rig 46333236633: UUUU 1m -> D, a never-seen ticker, painted the 600-row cover page under the
+  // kept ~10,500-bar zoom (logical from -9,913, the view mostly empty), then the deep history grew it by 13,080 rows with a
+  // -72.7% price rescale, in steps to +1.9 s: SHORT_PAINT, VISIBLE_CHANGE) A TIMEFRAME PRESS ONTO D / W / M NEVER PAINTS A
+  // PAGE SHORT OF THE VIEW IT WILL SHOW. The press keeps the outgoing zoom width (StockChart `pendingTfReframeRef`, the
+  // settling frame), so the new key's first paint must hold that many rows plus the averages' lookback: the symbol
+  // switch's own rule (paintLog viewNeedOfSpan, useSymbolHandoff dailyHoldNeeded). Short of it while the deep history is
+  // still due (more is coming), the frame on screen stays (the same bounded hold as an empty key, below); the rows that
+  // cover it, or the join's "nothing more is coming" (a young listing, a monthly chart), paint at once.
+  const _dateSwitch = _fromOtherTf && isDateTf(resolvedTf) && !_isCustomTf && Array.isArray(chosen) && chosen === all && chosen.length > 0
+  const _deepDue = useSyncExternalStore(
+    useCallback((cb) => (key && _dateSwitch && store.network?.subscribeSettled ? store.network.subscribeSettled(key, cb) : () => {}), [store, key, _dateSwitch]),
+    () => (key && _dateSwitch ? !!store.deepPending?.(key) : false),
+    () => false,
+  )
+  const _viewShort = _dateSwitch && _deepDue && chosen.length < viewNeedOfSpan(_shownWidthOf(_chartRef))
   const _emptyHold = _fromOtherTf && _emptySwitchRef.current.key === key && !_emptySwitchRef.current.done
-    && (!(Array.isArray(chosen) && chosen.length > 0) || _behindForming) && !_settledEmpty
+    && (!(Array.isArray(chosen) && chosen.length > 0) || _behindForming || _viewShort) && !_settledEmpty
   useEffect(() => {
     if (!_emptyHold) return undefined
     const sw = _emptySwitchRef.current

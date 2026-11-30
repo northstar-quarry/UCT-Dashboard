@@ -218,8 +218,9 @@ def test_search_finds_the_uct_display_ticker_and_submits_the_canonical_one():
 
 
 def test_breadth_symbols_endpoint_carries_display_map_beside_unchanged_symbols():
+    import json
     from api.routers.breadth_monitor import get_breadth_symbols
-    out = get_breadth_symbols(_access={})
+    out = json.loads(get_breadth_symbols(_access={}).body)      # the route answers its held bytes (2026-11-29)
     assert out["display_symbols"]["UCTA50"] == "UCT :A50"
     assert all("display_symbol" not in r for r in out["symbols"])
 

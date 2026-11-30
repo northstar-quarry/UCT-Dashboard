@@ -299,6 +299,9 @@ GATES = {
     "api/services/uct_agent/marketdata/asset_quotes.py": "UCT Agent asset-quote kinds: values can reach a model",
     "api/services/uct_agent/study/catalog.py": ("member display: research answers shown to the admin/member; AI use "
                                                 "decided by policy.AI_USE, never by this class"),
+    # ⭐⭐ E106 Units 5-7 (2026-11-29): each formula data field's own vendor and data class (`field_licence_refusal`)
+    "api/services/pine_financial_uct.py": ("member display: a formula's UCT data read on the member's own chart (the "
+                                           "financial door, beside pine_data_catalog's family gate)"),
 }
 IMPORTERS = {
     "api/services/fmp_client.py": "stamp",

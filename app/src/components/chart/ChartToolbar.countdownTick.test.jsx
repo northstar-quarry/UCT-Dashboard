@@ -78,3 +78,25 @@ describe('the bar-close countdown ticks alone', () => {
     expect(shown(container)).toBe('04:40')
   })
 })
+
+// (2026-11-29, zero shifts: ~4 chart shifts a document on the integration rig, cause `span._countdown` text) the countdown
+// never moves the buttons after it
+//   5. its first value is in the FIRST render (server markup: no effect has run), not added after the paint
+//   6. its box is fixed: tabular digits, a 5ch inline-block (--font-mono is a proportional face)
+describe('the countdown cannot shift the toolbar', () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-24T15:00:17Z')) })
+  afterEach(() => { cleanup(); vi.useRealTimers() })
+  it('5. the first render already shows the time to the close', async () => {
+    const { renderToStaticMarkup } = await import('react-dom/server')
+    expect(renderToStaticMarkup(toolbar('1'))).toMatch(/title="Time until bar closes"[^>]*>00:43</)
+  })
+  it('6. a fixed tabular box', async () => {
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const css = fs.readFileSync(path.resolve(globalThis.process.cwd(), 'src/components/chart/ChartToolbar.module.css'), 'utf8')
+    const rule = css.match(/\.countdown\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(rule).toMatch(/font-variant-numeric:\s*tabular-nums/)
+    expect(rule).toMatch(/display:\s*inline-block/)
+    expect(rule).toMatch(/(^|[;\s])width:\s*5ch/)
+  })
+})

@@ -81,6 +81,7 @@ import Sheet from '../../mobile/Sheet'
 import ChoiceMenu from '../ChoiceMenu'
 import UIcon from '../../ui/UIcon'
 import { RecheckBadge, RecheckNotice } from './RecheckNotice'
+import { UsesPanel } from './UsesNotice'
 import { PORTAL_POPUP_ATTR } from '../ColorPicker'
 import { MARKER_SHAPES, MARKER_POSITIONS } from '../engine/defSchema'
 import { lexPine } from '../engine/ast/pine'
@@ -153,6 +154,7 @@ import { logIndicatorTelemetry, newImportId } from '../../../lib/indicatorTeleme
 import EvidenceTab from './EvidenceTab'
 // ⭐⭐ G10 (pillar 5) — the draft's three proofs (verdict, point in time, repaint), the one renderer.
 import ProofBadges from '../proof/ProofBadges'
+import MemberDataPanel from './MemberDataPanel'
 import { LazySignalBacktest } from '../proof/signalBacktestDoor'
 import SharePanel from './SharePanel'
 import RunsOnLine from './RunsOnLine'
@@ -2656,6 +2658,10 @@ export default function BuilderSheet({
               </section>
             )}
 
+            {/* ⭐ H1 / I1 (2026-11-29) — the member's own data series, read as sym('MY:NAME', close). Closed by
+                default; it asks the server for nothing until opened. */}
+            {!isEditor && <MemberDataPanel />}
+
             {!isEditor && rows.length === 0 && (
               <p className={styles.savedEmpty} data-testid="saved-empty">Indicators you save show up here.</p>
             )}
@@ -2743,6 +2749,13 @@ export default function BuilderSheet({
             return openRow ? (
               <RecheckNotice recheck={openRow.recheck} onDismiss={() => { dismissRecheck(openRow.def_id) }} />
             ) : null
+          })()}
+
+          {/* H4 — what the open definition is built on (pinned copies, the update offer when a source's maths
+              moved) and the door to build a new indicator on it (`UsesNotice.jsx`). */}
+          {editing && (() => {
+            const openRow = (Array.isArray(rows) ? rows : []).find((r) => r && r.def_id === editing.defId)
+            return openRow ? <UsesPanel key={openRow.def_id} row={openRow} /> : null
           })()}
 
           {/* W5-T18 - the server's per-lane answer for the open definition (runtime rows

@@ -167,7 +167,7 @@ export function reserveNameFor(reserved, rowTicker, titleCollapsed, titleMode) {
   return titleMode === 'both' ? 'both' : 'whole'
 }
 /** Tests only. */
-export function __ladderFitsForTests() { return { remember: rememberLadderFit, at: ladderFitAt, provedAt: ladderFitProvedAt, futile: rememberFutileRefit, futileAt: futileRefitAt, clear: () => { _ladderFits.clear(); _ladderClips.clear(); _futileRefits.clear() } } }
+export function __ladderFitsForTests() { return { remember: rememberLadderFit, at: ladderFitAt, provedAt: ladderFitProvedAt, clipKeys: () => [..._ladderClips.keys()], futile: rememberFutileRefit, futileAt: futileRefitAt, clear: () => { _ladderFits.clear(); _ladderClips.clear(); _futileRefits.clear() } } }
 /** ⚡ (2026-11-27, chart 2's paced mount) The one-row ladder's clip ANSWER per chart and row signature. `isClipped`
  *  reads layout only when the signature moved since its last read, but that memory was the pane instance's: every
  *  remount (a board return, a paced chart) forced a layout on a row identical in every part of the signature, about
@@ -921,7 +921,9 @@ function ChartPane({
   const ladderLabelKey = ladderLabelKeyOf(hdr.titleMode, nameReserved, headerLabel)
   const ladderContent = `${sym}|${hdr.titleMode}|${ladderLabelKey}|${infoSig}|${visibleTfs.length}`
   useRowLadder({
-    on: oneRowMode,
+    // (2026-11-29) not before the pane's width is read (the mount's own layout effect, below): a fit at an unknown width was
+    // a whole climb of forced layouts thrown away by the measured one
+    on: oneRowMode && paneWidth != null,
     width: paneWidth,
     // (2026-11-29, item 2) the SYMBOL and title mode, not the full label: a company name landing later is not new content
     // (its room is reserved, and at the ticker-only levels it is not even shown); a re-fit for it moved the row after paint
@@ -1209,16 +1211,33 @@ function ChartPane({
   }, [statMenu])
   // ResizeObserver wiring for the responsive header fit (paneRef/paneWidth are
   // declared higher up — before the header computation that reads paneWidth).
-  useEffect(() => {
+  // ⚡ (2026-11-29, the cold first open: lane diag 46332266956) THE FIRST WIDTH IS READ IN THE MOUNT COMMIT, a layout
+  // effect. It was a passive effect: the pane painted its header at the unmeasured full row, then the width landed in a
+  // later task and the ladder climbed (up to ~14 renders, each with a 13-20 ms forced layout) AFTER that paint: the header
+  // jumped on every cold open. A state set in a layout effect renders synchronously, before the paint, so the ladder's
+  // start and its whole fit run in the mount's own commit chain and the first painted level is the final one (rail:
+  // ChartPane.widthBeforePaint.test.jsx). The read is the CONTENT box, as the observer's `contentRect` (the first callback
+  // then changes nothing): the border box minus borders and padding.
+  useLayoutEffect(() => {
     const el = paneRef.current
-    if (!el || typeof ResizeObserver === 'undefined') return undefined
+    if (!el) return undefined
     const apply = (w) => setPaneWidth((prev) => (prev != null && Math.abs(prev - w) < 2 ? prev : Math.round(w)))
     const applyOuter = () => {
       const w = Math.round(el.getBoundingClientRect().width)
       setPaneOuterWidth((prev) => (prev != null && Math.abs(prev - w) < 2 ? prev : w))
     }
-    apply(el.getBoundingClientRect().width)
+    const contentWidth = () => {
+      const r = el.getBoundingClientRect().width
+      let edge = 0
+      try {
+        const cs = getComputedStyle(el)
+        for (const k of ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth']) edge += parseFloat(cs[k]) || 0
+      } catch { /* the border box, as before */ }
+      return Math.max(0, r - edge)
+    }
+    apply(contentWidth())
     applyOuter()
+    if (typeof ResizeObserver === 'undefined') return undefined
     const ro = new ResizeObserver((entries) => {
       const cr = entries[0]?.contentRect
       if (cr) apply(cr.width)

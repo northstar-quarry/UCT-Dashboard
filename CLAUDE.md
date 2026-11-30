@@ -753,6 +753,14 @@ trades (`imported:true` flag + `coach_prompts.py` rule).
   one row per scope, subject and ET day, failing OPEN when the counter cannot be read) —
   extend that pattern rather than adding new module dicts if the web pod ever goes
   multi-instance.
+  ⭐ **`WEB_WORKERS` > 1 (dark, 2026-11-29, `api/services/web_roles.py`):** several web processes, ONE leader.
+  Every item on this list stays correct because only the LEADER serves the routes that hold it: a follower answers
+  only `web_follower_proxy.FOLLOWER_ROUTES` (each entry with its reason, census-railed) and streams everything else
+  to the leader. The RATE_LIMIT_POLICY family counters, which the allowlisted GETs spend, live in ONE container-wide
+  table every process maps (`api/services/shared_rate_store.py`, an mmap'd file under /dev/shm with an flock), so a
+  member's budget is the same with N processes. A new item on this list is safe by default; a new FOLLOWER_ROUTES
+  entry must prove its handler touches none of them. `web_roles.MULTIPROCESS_READY` is the code gate: it is True only
+  while all three parts are in the tree (`tests/test_web_roles.py` holds it to that).
 
 ## Journal 2.0 — Table & Analytics polish (2026-06-24)
 
