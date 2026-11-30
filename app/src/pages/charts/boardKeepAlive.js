@@ -87,3 +87,11 @@ export function sameBoard(a, b, serialize = JSON.stringify) {
   if (a === b) return true
   try { return serialize(a) === serialize(b) } catch { return false }
 }
+
+// (2026-11-30) the route keep (ChartsDeskHost): the workspace kept hidden behind another page, where the board keep-alive
+// is on; `uct.chartsRouteKeep` = '0' turns it off.
+export const CHARTS_ROUTE_KEEP_KEY = 'uct.chartsRouteKeep'
+export function chartsRouteKeepOn() {
+  try { if (globalThis.localStorage?.getItem(CHARTS_ROUTE_KEEP_KEY) === '0') return false } catch { /* storage off */ }
+  return boardKeepAliveMode() !== 'off'
+}
