@@ -34,14 +34,8 @@ MODEL-ISOLATED (ADR-005; when in doubt, isolate): the counts are computed from U
 market-data vendor's end-of-day history (docs/terminal-research/09-security-licensing-cost/licensing-register.md, rows
 T-04 and T-09: member display of daily history, and its storage) and, before 2003-09-10, yfinance history (row T-71: the
 pre-2003 daily tail, class X). No row of that register names the footprint, and no row clears it for a model provider
-(row T-14, AI processing of the vendor's numbers, is restricted and names none of it).
-⚰️ That was the class when this kind was written: T-14 is owner-authorized LA (2026-11-29); this kind stays isolated
-until its own per-source PR under ADR-005's amendment.
-The earnings marks rest on the
-report dates UCT's earnings page holds, a vendor's numbers whose AI row (row T-44) has no AI clause.
-⚰️ That was the class when this kind was written: T-44 is owner-authorized LA (2026-11-29); this kind stays isolated
-until its own per-source PR under ADR-005's amendment.
-The same rule as
+(row T-14, AI processing of the vendor's numbers, is restricted and names none of it). The earnings marks rest on the
+report dates UCT's earnings page holds, a vendor's numbers whose AI row (row T-44) has no AI clause. The same rule as
 `seasonality.stock`. Shown to the member only; the capability is local-only.
 """
 from __future__ import annotations

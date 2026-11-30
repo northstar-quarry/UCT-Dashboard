@@ -5130,14 +5130,6 @@ async def lifespan(app: FastAPI):
     # as before; set, it records `name` and that warm / seed / heal / loop is not started.
     # See api/services/local_light_mode.py and docs/local-dev.md.
     from api.services.local_light_mode import skip as _light_skip
-    # ⭐ web in SEVERAL PROCESSES (WEB_WORKERS > 1, web capacity 2026-11-29): one LEADER runs this whole lifespan,
-    # exactly as the single process did; every other process is a FOLLOWER that applies the three per-process
-    # settings below and then runs ONLY `api/services/web_follower.py` (no job, no loop, no warmer, no socket, no
-    # shutdown write). `api/services/web_roles.py` says why. Unset / 1 = "solo": nothing changes, no lock is taken.
-    from api.services import web_roles as _web_roles
-    _web_role = _web_roles.elect()
-    if _web_role != "solo":
-        print(f"[startup] web role: {_web_role} pid={os.getpid()} (WEB_WORKERS={_web_roles.workers()})")
     try:
         from api import logging_redaction
         logging_redaction.install()
@@ -5167,15 +5159,6 @@ async def lifespan(app: FastAPI):
               f"{'applied' if _gil['applied'] else 'REFUSED, left as it was'})")
     except Exception as e:
         print(f"[startup] thread switch interval tuning failed (non-fatal): {e}")
-
-    if _web_role == "follower":
-        # ⛔ NOTHING BELOW THIS LINE RUNS IN A FOLLOWER. Every start below is the leader's (one scheduler, one
-        # vendor socket, one writer of each file); the rail is tests/test_web_follower_lifespan.py.
-        from api.services import web_follower as _web_follower
-        await _web_follower.startup()
-        yield
-        await _web_follower.shutdown()
-        return
 
     # ⚡ The background lane (2026-11-17). For ~15 min after every restart the site answered ~10x
     # slower: a dozen member-invisible sweeps (weekly purge, off-grid sweep, audits, breadth heal and
@@ -6952,8 +6935,7 @@ async def lifespan(app: FastAPI):
             try:
                 _rss = _process_rss_mb()
                 if _rss is not None:
-                    # role-aware with several processes (web_roles.mem_line); byte-identical in the single process
-                    print(_web_roles.mem_line(_rss, threading.active_count()))
+                    print(f"[mem] rss_mb={_rss} threads={threading.active_count()}")
                     # TERM-014: retain the sample (dark: RSS_SERIES_ENABLED unset => no I/O).
                     from api.services import rss_series as _rss_series
                     _rss_series.record(_rss, threading.active_count())
@@ -12036,19 +12018,8 @@ async def lifespan(app: FastAPI):
     except Exception as _e:
         print(f"[startup] local-light summary failed (non-fatal): {_e}")
     _boot_mark("ready"); _boot_log()
-    # ⭐ The LEADER (several processes only) also serves this app on its loopback port: the followers' hand-off.
-    # Started LAST, so a follower (which waits for this port's /api/health before it takes traffic) never serves
-    # before the schema init and migrations above have run. A no-op in the single process.
-    try:
-        await _web_roles.start_leader_loopback(app)
-    except Exception as e:
-        print(f"[startup] web leader loopback port failed to start (followers answer 503 for hand-offs): {e}")
     yield
     _shutdown_t0 = time.monotonic()  # the deploy gap includes this pod's shutdown (2026-11-12)
-    try:
-        await _web_roles.stop_leader_loopback()
-    except Exception as e:
-        print(f"[shutdown] web leader loopback stop failed (non-fatal): {type(e).__name__}")
     # stream-ingest remote mode: close the feed connection cleanly (a no-op in local mode).
     try:
         from api.services import feed_client as _feed_client_stop
@@ -12411,7 +12382,6 @@ def health():
     from api.services.cache import cache
     wire = cache.get("wire_data")
     wire_date = wire.get("date") if wire else None
-    # ⛔ ONE dict literal: tests/test_desktop_contract.py reads this function's returned keys by AST.
     return {
         "status": "ok",
         "wire_date": wire_date,
@@ -12428,16 +12398,7 @@ def health():
         # The background lane (api/services/bg_lane.py): knobs in force and, per sweep, items run,
         # busy/paused seconds and when its first and latest item ran. Counters only.
         "bg_lane": _bg_lane_stats(),
-        # web in several processes: which process answered and how many there are (the single process: no key).
-        **_web_process_health(),
     }
-
-
-def _web_process_health() -> dict:
-    from api.services import web_roles as _wr
-    if _wr.role() == "solo":
-        return {}
-    return {"web": {"role": _wr.role(), "pid": os.getpid(), "workers": _wr.workers()}}
 
 
 def _bg_lane_stats() -> dict:

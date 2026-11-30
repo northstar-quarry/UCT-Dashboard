@@ -1086,7 +1086,7 @@ def test_the_licensing_register_rows_the_isolation_cites_say_what_the_adapters_s
     assert row("T-25").startswith("| T-25 | Storage — `flow.db` full-tape OPRA archive")
     assert row("T-26").startswith("| T-26 | Derived analytics") and "Keep member-gated; never public" in row("T-26")
     assert row("T-28").startswith("| T-28 | Member display — options chain")
-    assert row("T-14").startswith("| T-14 | AI processing") and "| **LA** (was **R**; owner-authorized 2026-11-29, Option 2) |" in row("T-14")
+    assert row("T-14").startswith("| T-14 | AI processing") and "| **R** |" in row("T-14")
     t95 = row("T-95")
     assert "US Treasury par yields" in t95 and "| **A** |" in t95
     assert "Nothing else reads it (no AI lane, no export, no external publication)" in t95
@@ -1099,8 +1099,6 @@ def test_the_licensing_register_rows_the_isolation_cites_say_what_the_adapters_s
     for m, rows in cites.items():                                      # each adapter says which rows, and claims no more
         doc = " ".join(m.__doc__.split())
         assert "licensing-register.md" in doc and "MODEL-ISOLATED (ADR-005; when in doubt, isolate)" in doc, m.KIND
-        # licensing Option 2 (owner, 2026-11-29): a cited AI row says it is owner-authorized, and the kind stays isolated
-        assert not re.search(r"\bT-(?:14|44|54)\b", doc) or "owner-authorized LA (2026-11-29); this kind stays isolated until its own per-source PR under ADR-005's amendment." in doc, m.KIND
         assert all(r in doc for r in rows), m.KIND
         assert "for a model provider" in doc and "Shown to the member only; the capability is local-only." in doc, m.KIND
         assert "no row clears" in doc or "no other row does" in doc, m.KIND

@@ -1338,11 +1338,11 @@ def test_the_licensing_register_rows_the_isolation_cites_say_what_the_adapters_s
     assert "the Exposure Rating (0–150, an indicative value)" in t12
     assert "published entry/stop/target on named tickers" in t12 and "| **R** (either tier) |" in t12
     assert "do not add new composite publications until answered" in t12
-    assert row("T-14").startswith("| T-14 | AI processing — Massive numbers into Claude") and "| **LA** (was **R**; owner-authorized 2026-11-29, Option 2) |" in row("T-14")
+    assert row("T-14").startswith("| T-14 | AI processing — Massive numbers into Claude") and "| **R** |" in row("T-14")
     assert row("T-28").startswith("| T-28 | Member display — options chain + Greeks + IV") and "| **R** |" in row("T-28")
     t44 = row("T-44")
     assert t44.startswith("| T-44 | AI processing — FMP numbers (fundamentals, analyst, earnings)")
-    assert "| **LA** (was **U**; owner-authorized 2026-11-29, Option 2) |" in t44 and "No AI clause" in t44
+    assert "| **U** |" in t44 and "No AI clause" in t44
     assert row("T-83").startswith("| T-83 | All seven uses — SEC EDGAR filings") and "| **A** |" in row("T-83")
     t96 = row("T-96")
     assert t96.startswith("| T-96 | Member display — **share-issuance filings** of one company")
@@ -1358,8 +1358,6 @@ def test_the_licensing_register_rows_the_isolation_cites_say_what_the_adapters_s
     for m, rows in cites.items():                                      # each adapter says which rows, and claims no more
         doc = " ".join(m.__doc__.split())
         assert "licensing-register.md" in doc and "MODEL-ISOLATED (ADR-005; when in doubt, isolate)" in doc, m.KIND
-        # licensing Option 2 (owner, 2026-11-29): a cited AI row says it is owner-authorized, and the kind stays isolated
-        assert not re.search(r"\bT-(?:14|44|54)\b", doc) or "owner-authorized LA (2026-11-29); this kind stays isolated until its own per-source PR under ADR-005's amendment." in doc, m.KIND
         assert all(r in doc for r in rows), m.KIND
         assert set(re.findall(r"T-\d+", doc)) == set(rows), m.KIND
         assert "for a model provider" in doc and "Shown to the member only; the capability is local-only." in doc, m.KIND

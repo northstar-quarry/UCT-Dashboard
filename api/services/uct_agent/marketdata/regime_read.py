@@ -31,10 +31,7 @@ read is `periodic`, as the kind is declared.
 MODEL-ISOLATED (ADR-005; when in doubt, isolate): the licensing register
 (docs/terminal-research/09-security-licensing-cost/licensing-register.md) row T-11 covers breadth and the other
 derived analytics as restricted, row T-12 says of the composites (the Exposure Rating among them) "do not add new
-composite publications until answered", and row T-14 is the vendor's numbers into a model, restricted.
-⚰️ That was the class when this kind was written: T-14 is owner-authorized LA (2026-11-29); this kind stays isolated
-until its own per-source PR under ADR-005's amendment.
-None of the
+composite publications until answered", and row T-14 is the vendor's numbers into a model, restricted. None of the
 three clears a regime read built on those figures for a model provider, and no other row does. Shown to the member
 only; the capability is local-only.
 """

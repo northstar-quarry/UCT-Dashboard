@@ -485,28 +485,14 @@ def _dump_all_threads() -> None:
             pass
 
 
-def _restart_sentence() -> str:
-    """What `os._exit` restarts, by role (web in several processes, `api/services/web_roles.py`). In the single
-    process it is the container. With several, it is THIS process only: uvicorn's supervisor starts a replacement
-    (a leader's replacement takes the free lock and restarts the background work); the others keep serving."""
-    try:
-        from api.services import web_roles
-        role, pid = web_roles.role(), os.getpid()
-    except Exception:                                  # noqa: BLE001 - the alert must still go out
-        role, pid = "solo", os.getpid()
-    if role == "solo":
-        return "Force-restarting the container via os._exit so Railway swaps in a fresh process."
-    return (f"Exiting this {role} process (pid {pid}) via os._exit: uvicorn's supervisor starts a "
-            f"replacement; the other web processes keep serving.")
-
-
 def _trigger_wedge(lag_ms: float, missed: int, wedge_sec: float,
                    webhook: str | None) -> None:
     """Alert, dump all threads, then os._exit(1). Best-effort up to the exit."""
     secs = lag_ms / 1000.0
     msg = (f"\U0001F534 web event loop WEDGED — unresponsive ~{secs:.0f}s "
            f"({missed} consecutive missed probes, threshold {wedge_sec:.0f}s). "
-           f"{_restart_sentence()} last_lag={lag_ms:.0f}ms")
+           f"Force-restarting the container via os._exit so Railway swaps in a "
+           f"fresh process. last_lag={lag_ms:.0f}ms")
     try:
         print(f"[watchdog] {msg}", flush=True)
     except Exception:

@@ -31,7 +31,7 @@
 // that; every switch flushes first). A PREBUILT layout is shared with every
 // member, so it is never written automatically.
 
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import usePreferences from '../../hooks/usePreferences'
 import UIcon from '../../components/ui/UIcon'
 import ArtifactHistory, { useArtifactVersionsAvailable } from '../../components/artifactHistory/ArtifactHistory'
@@ -118,15 +118,10 @@ export default function LayoutDock({
     setVisibleCount(Math.max(1, fit))
   }, [])
 
-  // The ResizeObserver follows later changes (the layout effect above has the first fit). It fires on observe(), so it also supplies
+  // ONE writer: the ResizeObserver. It fires on observe(), so it also supplies
   // the first measurement — no setState-in-effect needed. Both elements are
   // watched because they change for different reasons: the strip when the
   // workspace is resized, the mirror when the rail itself changes.
-  // ⭐ (2026-11-29, zero shifts: rig 46313061437, Add widget / Tools moved +336 px and +-40 px after the paint, cause: the
-  // lane's width written from this observer's callback, whose update rendered after the paint) the fit is ALSO read in a
-  // layout effect, whenever the slots change: the tabs, the lane's width and the ⋯ overflow are final at the paint
-  // (`natural` too: the fit is read again once the lane has its width, still before the paint)
-  useLayoutEffect(() => { measure() }, [measure, slots, natural])
   useEffect(() => {
     const strip = stripRef.current
     const mirror = mirrorRef.current

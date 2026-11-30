@@ -27,10 +27,7 @@ MODEL-ISOLATED (ADR-005; when in doubt, isolate): the vector each session is mat
 (row T-75 of docs/terminal-research/09-security-licensing-cost/licensing-register.md, the authoritative EOD breadth row,
 "X", an owner-accepted risk for member display), UCT's breadth analytics (row T-11) and retained derived history (row
 N-25, which names the breadth analogues); its sentiment measures (CNN Fear & Greed, the AAII spread, the CBOE put/call)
-come from sources no row names. Row T-14 (the market-data vendor's numbers into a model) is "R".
-⚰️ That was the class when this kind was written: T-14 is owner-authorized LA (2026-11-29); this kind stays isolated
-until its own per-source PR under ADR-005's amendment.
-No row clears any of
+come from sources no row names. Row T-14 (the market-data vendor's numbers into a model) is "R". No row clears any of
 these for a model provider; the narrower rule is kept. Shown to the member only; the capability is local-only.
 """
 from __future__ import annotations

@@ -755,16 +755,16 @@ def test_the_licensing_register_rows_the_isolation_cites_say_what_the_adapters_s
     assert "| **R** |" in t07 and "Ind **R** · Bus **LA (incl. external)**" in t07
     t14 = row("T-14")
     assert t14.startswith("| T-14 | AI processing — Massive numbers into Claude")
-    assert "| **LA** (was **R**; owner-authorized 2026-11-29, Option 2) |" in t14 and "Ind **R** · Bus **LA**" in t14
+    assert "| **R** |" in t14 and "Ind **R** · Bus **LA**" in t14
     t52 = row("T-52")
     assert t52.startswith("| T-52 | Member display — earnings-calendar past-day backfill; company profile / metrics / logo; "
                           "insider transactions; IPO calendar | Finnhub · calendars + reference | member |")
     t54 = row("T-54")
     assert t54.startswith("| T-54 | AI processing — Finnhub fields in Compass / AI Search tool packs | Finnhub | member |")
-    assert "| **LA** (was **R**; owner-authorized 2026-11-29, Option 2) |" in t54 and "| ANSWERED — see T-51 · " in t54 and t54.endswith("| LA | No | No |")
+    assert "| **R** |" in t54 and "| ANSWERED — see T-51 | LA |" in t54
     t44 = row("T-44")
     assert t44.startswith("| T-44 | AI processing — FMP numbers (fundamentals, analyst, earnings)")
-    assert "| **LA** (was **U**; owner-authorized 2026-11-29, Option 2) |" in t44 and "No AI clause" in t44
+    assert "| **U** |" in t44 and "No AI clause" in t44
     # the 2026-09-19 note's restatement: member display only, AI use its own row
     assert "each scoped to member display (AI use, external publication and attribution stay their own rows)" in register
     assert "**LA** Likely Allowed (verify contract)" in register
@@ -777,8 +777,6 @@ def test_the_licensing_register_rows_the_isolation_cites_say_what_the_adapters_s
     for m, rows in cites.items():                                      # each adapter says which rows, and claims no more
         doc = " ".join(m.__doc__.split())
         assert "licensing-register.md" in doc and "MODEL-ISOLATED (ADR-005; when in doubt, isolate)" in doc, m.KIND
-        # licensing Option 2 (owner, 2026-11-29): a cited AI row says it is owner-authorized, and the kind stays isolated
-        assert not re.search(r"\bT-(?:14|44|54)\b", doc) or "owner-authorized LA (2026-11-29); this kind stays isolated until its own per-source PR under ADR-005's amendment." in doc, m.KIND
         assert set(re.findall(r"T-\d+", doc)) == set(rows), m.KIND
         assert "for a model provider" in doc and "Shown to the member only; the capability is local-only." in doc, m.KIND
         assert "no other row does" in doc, m.KIND

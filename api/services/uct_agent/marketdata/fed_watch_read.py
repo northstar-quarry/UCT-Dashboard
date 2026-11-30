@@ -47,10 +47,7 @@ T-98 (the New York Fed survey block) is class A under the bank's Terms of Use as
 and says the Terms of Use page itself was not read for that row. The headlines come from the news wire UCT receives,
 which has no row in the register at all. The next decision comes from the economic calendar UCT holds: row T-37 (the
 economic calendar, FMP, with ForexFactory's week as its other leg) is class R, FMP's AI row, row T-44, is class U
-("No AI clause"), and row T-92 (ForexFactory among others) is U, not researched.
-⚰️ That was the class when this kind was written: T-44 is owner-authorized LA (2026-11-29); this kind stays isolated
-until its own per-source PR under ADR-005's amendment.
-The isolation is the builder's default
+("No AI clause"), and row T-92 (ForexFactory among others) is U, not researched. The isolation is the builder's default
 over the whole answer: no block is split into a kind of its own, since none is cleared. Shown to the member only; the
 capability is local-only.
 """

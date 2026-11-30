@@ -402,7 +402,7 @@ def test_the_licensing_register_rows_the_isolation_cites_say_what_the_adapters_s
     register = REGISTER.read_text(encoding="utf-8")
     row = lambda r: next(ln for ln in register.splitlines() if ln.startswith(f"| {r} |"))      # noqa: E731
     assert row("T-07").startswith("| T-07 | Member display + external — reference data")
-    assert row("T-14").startswith("| T-14 | AI processing — Massive numbers into Claude") and "| **LA** (was **R**; owner-authorized 2026-11-29, Option 2) |" in row("T-14")
+    assert row("T-14").startswith("| T-14 | AI processing — Massive numbers into Claude") and "| **R** |" in row("T-14")
     assert row("T-28").startswith("| T-28 | Member display — options chain + Greeks + IV") and "| **R** |" in row("T-28")
     assert row("T-83").startswith("| T-83 | All seven uses — SEC EDGAR filings") and "| **A** |" in row("T-83")
     assert row("T-104").startswith("| T-104 | Member display / storage — **which registered funds")
@@ -410,8 +410,6 @@ def test_the_licensing_register_rows_the_isolation_cites_say_what_the_adapters_s
     for m, cited in cites.items():
         doc = " ".join(m.__doc__.split())
         assert "licensing-register.md" in doc and "MODEL-ISOLATED (ADR-005; when in doubt, isolate)" in doc, m.__name__
-        # licensing Option 2 (owner, 2026-11-29): a cited AI row says it is owner-authorized, and the kind stays isolated
-        assert not re.search(r"\bT-(?:14|44|54)\b", doc) or "owner-authorized LA (2026-11-29); this kind stays isolated until its own per-source PR under ADR-005's amendment." in doc, m.__name__
         assert set(re.findall(r"[TN]-\d+", doc)) == set(cited), m.__name__
         assert "for a model provider" in doc and "Shown to the member only; the capabilit" in doc, m.__name__
 

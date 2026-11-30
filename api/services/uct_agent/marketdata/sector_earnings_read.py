@@ -35,10 +35,7 @@ vendors' (docs/terminal-research/09-security-licensing-cost/licensing-register.m
 surprises for member display; row T-44: FMP's numbers into a model, "No AI clause"; row T-53: Finnhub's derived
 earnings rollups; row T-54: Finnhub's fields into a model, class R), and the reactions are worked out from UCT's daily
 bar store (rows T-04 and T-09: the market-data vendor's daily history, its display and its storage; row T-14: the
-vendor's numbers into a model, restricted).
-⚰️ That was the class when this kind was written: T-14, T-44 and T-54 are owner-authorized LA (2026-11-29); this kind
-stays isolated until its own per-source PR under ADR-005's amendment.
-No row of that register clears these figures for a model provider. The same
+vendor's numbers into a model, restricted). No row of that register clears these figures for a model provider. The same
 rule as `earnings.reactions` and `earnings.season`. Shown to the member only; the capability is local-only.
 """
 from __future__ import annotations

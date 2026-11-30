@@ -27,10 +27,7 @@ Every read is `periodic`; the kind is DECLARED `periodic`.
 MODEL-ISOLATED (ADR-005; when in doubt, isolate): the purchases are the vendor's selection of Form 4 filings (row T-39 of
 docs/terminal-research/09-security-licensing-cost/licensing-register.md, its insider trading for member display, "R";
 row T-44, its numbers into a model, "No AI clause"); the clusters are built from the SEC's own filings (row T-83,
-public domain, "A"), and row T-99, which records the cluster store, says nothing else reads it yet, "no AI lane".
-⚰️ That was the class when this kind was written: T-44 is owner-authorized LA (2026-11-29); this kind stays isolated
-until its own per-source PR under ADR-005's amendment.
-No row
+public domain, "A"), and row T-99, which records the cluster store, says nothing else reads it yet, "no AI lane". No row
 of that register clears the vendor's list for a model provider, and the narrower rule is kept for the whole kind. Shown
 to the member only; the capability is local-only.
 

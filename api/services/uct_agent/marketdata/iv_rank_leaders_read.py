@@ -35,8 +35,6 @@ DECLARED `periodic`.
 MODEL-ISOLATED (ADR-005; when in doubt, isolate): the implied volatilities come from the market-data vendor's options
 chain that UCT logs each evening (docs/terminal-research/09-security-licensing-cost/licensing-register.md, row T-28:
 the chain, Greeks and IV for display to members, restricted; row T-14: the vendor's numbers into a model, restricted).
-⚰️ That was the class when this kind was written: T-14 is owner-authorized LA (2026-11-29); this kind stays isolated
-until its own per-source PR under ADR-005's amendment.
 No row clears these figures for a model provider. The same rule as `options.ivHistory`. Shown to the member only; the
 capability is local-only.
 """

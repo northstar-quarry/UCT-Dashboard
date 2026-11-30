@@ -42,73 +42,6 @@ _DDL = ("CREATE TABLE IF NOT EXISTS spike_repair_done ("
         "replaced INTEGER NOT NULL)")
 
 
-#: ⭐ THE REPAIRED KEYS (2026-11-29): every row this module replaced, with its ET day, so a later vendor reconcile
-#: (`reseal_backfill._assess`) exempts EXACTLY these and never writes the vendor's wick back over a repair. Recorded
-#: BEFORE the repair's write (review of #3338, F1): a crash between the two leaves a key recorded over the vendor's own
-#: row (harmless: the reconcile finds nothing to replace there), never a repaired row unrecorded.
-_KEYS_DDL = ("CREATE TABLE IF NOT EXISTS spike_repaired_keys (ticker TEXT NOT NULL, tf TEXT NOT NULL, ts INTEGER NOT NULL, "
-             "ymd INTEGER NOT NULL, at REAL NOT NULL, PRIMARY KEY (ticker, tf, ts)) WITHOUT ROWID")
-#: the days repaired BEFORE the keys were recorded (F3): snapshotted from `spike_repair_done` once, when the keys table is
-#: first made; the reconcile's inside-the-range fallback applies on exactly these days.
-_LEGACY_DDL = "CREATE TABLE IF NOT EXISTS spike_repair_legacy_days (ymd INTEGER PRIMARY KEY) WITHOUT ROWID"
-
-
-def _et_ymd(t) -> int:
-    return int(datetime.fromtimestamp(int(t), _ET).strftime("%Y%m%d"))
-
-
-def _ensure_keys(c) -> None:
-    """The keys table, and (the first time it is made) the legacy-days snapshot. On the caller's connection, in its
-    transaction."""
-    made = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='spike_repaired_keys'").fetchone()
-    c.execute(_KEYS_DDL)
-    c.execute(_LEGACY_DDL)
-    if not made:
-        try:
-            c.execute("INSERT OR IGNORE INTO spike_repair_legacy_days(ymd) "
-                      "SELECT ymd FROM spike_repair_done WHERE replaced > 0")
-        except Exception:  # noqa: BLE001 - no done table yet: no legacy day
-            pass
-
-
-def record_keys(sym: str, tf: str, keys, at: float) -> None:
-    from api.services import bars_sqlite
-    keys = sorted({int(k) for k in keys})
-    if not keys:
-        return
-    with bars_sqlite._WRITE_LOCK:
-        c = bars_sqlite._conn()
-        _ensure_keys(c)
-        c.executemany("INSERT OR REPLACE INTO spike_repaired_keys(ticker, tf, ts, ymd, at) VALUES (?, ?, ?, ?, ?)",
-                      [(sym.upper(), str(tf), k, _et_ymd(k), float(at)) for k in keys])
-        c.commit()
-
-
-def repaired_keys(sym: str, tf: str, lo: int, hi: int) -> set:
-    """The keys of (sym, tf) in [lo, hi) this module replaced. READ-ONLY."""
-    from api.services import bars_sqlite
-    try:
-        return {int(r[0]) for r in bars_sqlite._conn().execute(
-            "SELECT ts FROM spike_repaired_keys WHERE ticker=? AND tf=? AND ts>=? AND ts<?",
-            (sym.upper(), str(tf), int(lo), int(hi))).fetchall()}
-    except Exception:  # noqa: BLE001 - no table yet
-        return set()
-
-
-def unrecorded_repair_days() -> set:
-    """ET days (yyyymmdd) repaired BEFORE the keys were recorded (F3): the snapshot taken when the keys table was made;
-    with no keys table yet, every day the backfill marked done with replacements. READ-ONLY."""
-    from api.services import bars_sqlite
-    c = bars_sqlite._conn()
-    try:
-        made = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='spike_repair_legacy_days'").fetchone()
-        if made:
-            return {int(r[0]) for r in c.execute("SELECT ymd FROM spike_repair_legacy_days").fetchall()}
-        return {int(r[0]) for r in c.execute("SELECT ymd FROM spike_repair_done WHERE replaced > 0").fetchall()}
-    except Exception:  # noqa: BLE001 - no table yet
-        return set()
-
-
 def flag_sides(rows) -> list:
     """[(row, high_flagged, low_flagged)] for the rows (ts, o, h, l, c, v) of ONE ET day and ONE timeframe whose wick
     beyond the body exceeds max(FLAG_RANGE_MULT x the day's median bar range, FLAG_PRICE_PCT x the price)."""
@@ -208,7 +141,6 @@ def repair_day(sym: str, d: date, take: Callable[[], None], checked_at: Optional
             plan.setdefault(tf, []).append({"t": t0, "o": o, "h": nh, "l": nl, "c": c, "v": v})
     at = time.time() if checked_at is None else float(checked_at)
     for tf, rows in plan.items():
-        record_keys(sym, tf, [r["t"] for r in rows], at)       # BEFORE the write (F1)
         bars_sqlite.put_bars(sym, tf, rows, checked_at=at)
         replaced += len(rows)
     if plan and rederive is not None:

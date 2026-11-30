@@ -177,8 +177,6 @@ describe('⭐⭐ the member door worker resolves named imports to the pure modul
       // (2026-11-29, #3252) the page boot's early chart bars drop every untaken answer on a member change: answers only the
       // page's own chart requests adopt (prefetchBars `_chartLaneFetch`); the member door's worker asks and adopts none
       'src/lib/bootChartBars.js': "the page boot's early bars answers, dropped on a member change: page-only",
-      // (2026-11-29) ...and its layout list for the Layout Dock (member data), dropped on a member change: page-only
-      'src/lib/bootChartLayouts.js': "the page boot's layout list, dropped on a member change: page-only",
     }
     const page = graph('src/components/chart/builder/memberPane/memberPaneDefinition.js', false)
     const work = graph('src/components/chart/builder/memberPane/memberDoorWorker.js', true)

@@ -72,9 +72,6 @@ def test_the_leader_serves_the_reseal_routes(monkeypatch):
     calls = []
     monkeypatch.setattr(reseal_backfill, "plan", lambda: {"series": 3})
     monkeypatch.setattr(reseal_backfill, "status", lambda: {"running": False})
-    monkeypatch.setattr(reseal_backfill, "last_reconcile_plan", lambda: {"plan": None})
-    monkeypatch.setattr(reseal_backfill, "start_reconcile_plan",
-                        lambda limit=None: calls.append(("plan-reconcile", limit)) or {"planning": True})
     monkeypatch.setattr(reseal_backfill, "start", lambda limit=None: calls.append(("start", limit)) or {"started": True})
     monkeypatch.setattr(reseal_backfill, "stop", lambda: calls.append(("stop",)) or {"stopping": True})
     monkeypatch.setattr(bars_api_roles, "leader_token", lambda: "tok")
@@ -88,10 +85,7 @@ def test_the_leader_serves_the_reseal_routes(monkeypatch):
         with urllib.request.urlopen(req, timeout=5) as r:
             return r.status, json.loads(r.read())
     try:
-        assert call("GET", "/internal/reseal-backfill") == (200, {"plan": {"series": 3}, "status": {"running": False},
-                                                                  "reconcile_plan": {"plan": None}})
-        assert call("POST", "/internal/reseal-backfill/plan-reconcile?limit=20") == (200, {"planning": True})
-        assert calls.pop() == ("plan-reconcile", 20)
+        assert call("GET", "/internal/reseal-backfill") == (200, {"plan": {"series": 3}, "status": {"running": False}})
         assert call("POST", "/internal/reseal-backfill/start?limit=50") == (200, {"started": True})
         assert call("POST", "/internal/reseal-backfill/start") == (200, {"started": True})
         assert call("POST", "/internal/reseal-backfill/stop") == (200, {"stopping": True})

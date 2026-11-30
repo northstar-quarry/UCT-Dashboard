@@ -94,9 +94,6 @@ def test_a_wick_from_a_pinned_print_is_repaired_and_nothing_else_moves(env):
     assert {int(x[0]): tuple(x) for x in sq.get_bars_since("RDDT", "15", 0) if int(x[0]) != spike["t"]} == untouched
     assert sq.series_meta("RDDT", "15")["history_rev"] != before, "a past day's change is held history: one bump"
     assert sr.repair_day("RDDT", OLD, lambda: None, trade_pages=pages)["replaced"] == 0, "idempotent"
-    # (2026-11-29) the repaired key is RECORDED, so a vendor reconcile exempts exactly it
-    assert sr.repaired_keys("RDDT", "15", spike["t"], spike["t"] + 1) == {spike["t"]}
-    assert sr.repaired_keys("RDDT", "15", 0, 10 ** 10) == {spike["t"]}
 
 
 def test_a_real_move_every_eligible_print_supports_stays(env):
@@ -227,51 +224,3 @@ def test_a_settle_whose_repair_mostly_failed_leaves_today_pending(env, monkeypat
             bls._covered5.add(f"T{i}")
     bls.settle_pass(datetime(2026, 11, 11, 20, 31, tzinfo=_ET))
     assert NEW in sr.pending_days(date(2026, 11, 12), days=3)
-
-
-
-def test_F1_the_keys_are_recorded_BEFORE_the_write(env, monkeypatch):
-    """A crash between the two never leaves a repaired bar unrecorded: the record raising writes nothing; the write
-    raising leaves the key recorded over the vendor's own row (harmless)."""
-    sq, trades, pages = env
-    day = _day(OLD, 15)
-    spike = next(b for b in day if b["t"] == _ts(OLD, 13, 30))
-    spike["l"] = 57.65
-    sq.put_bars("RDDT", "15", day)
-    trades["rows"] = [_trade(OLD, 13, 31, 0, spike["o"]), _trade(OLD, 13, 40, 0, spike["l"] + 2.55),
-                      _trade(OLD, 13, 43, 44, 57.65, [32], 457), _trade(OLD, 13, 43, 45, 57.95, [32, 37], 2)]
-    vendor_row = _row(sq, "RDDT", "15", spike["t"])
-    real = sr.record_keys
-
-    def rec_boom(*a, **k):
-        raise RuntimeError("crash in the record")
-    monkeypatch.setattr(sr, "record_keys", rec_boom)
-    with pytest.raises(RuntimeError):
-        sr.repair_day("RDDT", OLD, lambda: None, trade_pages=pages)
-    assert _row(sq, "RDDT", "15", spike["t"]) == vendor_row and sr.repaired_keys("RDDT", "15", 0, 10 ** 10) == set()
-    monkeypatch.setattr(sr, "record_keys", real)
-    real_put = sq.put_bars
-
-    def put_boom(*a, **k):
-        raise RuntimeError("crash in the write")
-    monkeypatch.setattr(sq, "put_bars", put_boom)
-    with pytest.raises(RuntimeError):
-        sr.repair_day("RDDT", OLD, lambda: None, trade_pages=pages)
-    monkeypatch.setattr(sq, "put_bars", real_put)
-    assert sr.repaired_keys("RDDT", "15", 0, 10 ** 10) == {spike["t"]}
-    assert _row(sq, "RDDT", "15", spike["t"]) == vendor_row
-
-
-def test_F3_a_key_carries_its_ET_day_and_legacy_days_are_a_snapshot(env):
-    """A 19:30 ET key is its own ET day (not the next UTC day); the legacy days are the days done BEFORE the keys table
-    was made, and a later record never turns a legacy day into a recorded one or the other way round."""
-    sq, trades, pages = env
-    sr.mark_done(OLD, {"tickers": 1, "flagged": 1, "replaced": 1})        # repaired before the record existed
-    assert int(OLD.strftime("%Y%m%d")) in sr.unrecorded_repair_days()
-    late = _ts(NEW, 19, 30)
-    sr.record_keys("SPY", "5", [late], 1.0)
-    ymd = sq._conn().execute("SELECT ymd FROM spike_repaired_keys WHERE ts=?", (late,)).fetchone()[0]
-    assert ymd == int(NEW.strftime("%Y%m%d"))
-    assert sr.unrecorded_repair_days() == {int(OLD.strftime("%Y%m%d"))}   # the snapshot, NEW not added
-    sr.mark_done(NEW, {"tickers": 1, "flagged": 1, "replaced": 1})        # repaired WITH keys: never legacy
-    assert sr.unrecorded_repair_days() == {int(OLD.strftime("%Y%m%d"))}
