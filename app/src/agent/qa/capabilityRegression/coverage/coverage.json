@@ -38,7 +38,7 @@
     "applicable": 299
    },
    "undo": {
-    "covered": 86,
+    "covered": 87,
     "applicable": 146
    },
    "multiStep": {
@@ -46,7 +46,7 @@
     "applicable": 299
    },
    "phrasings": {
-    "covered": 238,
+    "covered": 239,
     "applicable": 299
    }
   }
@@ -121,6 +121,36 @@
    "level": "a",
    "intent": "history.monthlyReturns",
    "phrasing": "show me the monthly closes for NVDA in 2024"
+  },
+  {
+   "id": "G-ROUTE-CHANNEL-V1",
+   "reason": "legacy v1 routing: the drawingTools group's words do not name a channel; routing v2 (production default) carries drawing.add (Charts gap list D1, closed as a misread 11-30). Adding v1 words would be phrase-freeze growth.",
+   "owner": "agent-pl",
+   "router": "v1",
+   "mode": "→ drawing.add",
+   "level": "a",
+   "intent": "drawing.add.channel",
+   "phrasing": "draw a parallel channel on NVDA from the october lows"
+  },
+  {
+   "id": "G-ROUTE-CHANNEL-V1",
+   "reason": "legacy v1 routing: the drawingTools group's words do not name a channel; routing v2 (production default) carries drawing.add (Charts gap list D1, closed as a misread 11-30). Adding v1 words would be phrase-freeze growth.",
+   "owner": "agent-pl",
+   "router": "v1",
+   "mode": "→ drawing.add",
+   "level": "a",
+   "intent": "drawing.add.channel",
+   "phrasing": "add a channel from oct 1 at 100 to oct 20 at 120 with the top at 130"
+  },
+  {
+   "id": "G-ROUTE-CHANNEL-V1",
+   "reason": "legacy v1 routing: the drawingTools group's words do not name a channel; routing v2 (production default) carries drawing.add (Charts gap list D1, closed as a misread 11-30). Adding v1 words would be phrase-freeze growth.",
+   "owner": "agent-pl",
+   "router": "v1",
+   "mode": "→ drawing.add",
+   "level": "a",
+   "intent": "drawing.add.channel",
+   "phrasing": "parallel channel on this chart, base oct 1 to oct 20, top at 130"
   },
   {
    "id": "GAP-WIDGET-READ-ROUTE",
@@ -3697,28 +3727,36 @@
     "receipt": true,
     "refusal": false,
     "permission": true,
-    "undo": false,
+    "undo": true,
     "multiStep": true,
-    "phrasings": false
+    "phrasings": true
    },
-   "phrasings": 0,
+   "phrasings": 3,
    "evidence": {
     "nl": [
+     "drawing.add.channel: \"draw a parallel channel on NVDA from the october lows\"",
+     "drawing.add.channel: \"add a channel from oct 1 at 100 to oct 20 at 120 with the top at 130\"",
+     "drawing.add.channel: \"parallel channel on this chart, base oct 1 to oct 20, top at 130\"",
      "GW-35.drawing-add-arrow"
     ],
     "routing": [],
     "args": [
+     "corpus drawing.add.channel",
      "GW-35.drawing-add-arrow"
     ],
     "execution": [
+     "drawing.add.channel (c)",
      "GW-35.drawing-add-arrow"
     ],
     "receipt": [
+     "drawing.add.channel (c)",
      "GW-35.drawing-add-arrow"
     ],
     "refusal": [],
     "permission": [],
-    "undo": [],
+    "undo": [
+     "drawing.add.channel: undo restores"
+    ],
     "multiStep": [
      "GW-35.drawing-add-arrow"
     ],
