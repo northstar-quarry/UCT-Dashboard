@@ -1932,6 +1932,8 @@ _UNDO_DDL = (
 )
 _UNDO_PRE_SQL = ("INSERT INTO split_heal_undo (ticker, tf, healed_at_ms, ts, o, h, l, c, v) "
                  "SELECT ticker, tf, ?, ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts < ?")
+_UNDO_PRE_SPAN_SQL = ("INSERT INTO split_heal_undo (ticker, tf, healed_at_ms, ts, o, h, l, c, v) "
+                      "SELECT ticker, tf, ?, ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts >= ? AND ts < ?")
 _UNDO_POST_SQL = ("UPDATE split_heal_undo AS u SET o2 = x.o, h2 = x.h, l2 = x.l, c2 = x.c, v2 = x.v "
                   "FROM ohlcv AS x WHERE u.ticker=? AND u.tf=? AND u.healed_at_ms=? "
                   "AND x.ticker = u.ticker AND x.tf = u.tf AND x.ts = u.ts")
@@ -1978,16 +1980,33 @@ def apply_split_basis(ticker: str, plans: dict) -> dict:
                             by_tf[tf] = {"status": "raced", "rows": 0,
                                          "held_ms": (time.perf_counter() - t0) * 1000.0}
                             break
-                        rescale = [(int(b), float(r)) for b, r in (p.get("rescale") or ())]
+                        # An entry is (boundary, ratio): every row BEFORE the boundary; or a SPAN (lo, hi, ratio):
+                        # the rows lo <= ts < hi (the row planner's raw islands and interleaved rows).
+                        rescale = [(int(e[0]), float(e[1])) if len(e) == 2 else (int(e[0]), int(e[1]), float(e[2]))
+                                   for e in (p.get("rescale") or ())]
                         healed_at = None
                         if rescale:
                             healed_at = _now_ms()
                             for ddl in _UNDO_DDL:
                                 c.execute(ddl)
-                            c.execute(_UNDO_PRE_SQL, (healed_at, tkr, tf, max(b for b, _r in rescale)))
+                            hi_all = max(e[-2] for e in rescale)
+                            if all(len(e) == 3 for e in rescale):
+                                c.execute(_UNDO_PRE_SPAN_SQL, (healed_at, tkr, tf, min(e[0] for e in rescale), hi_all))
+                            else:
+                                c.execute(_UNDO_PRE_SQL, (healed_at, tkr, tf, hi_all))
                         n = 0
-                        for boundary, ratio in rescale:
+                        for ent in rescale:
+                            ratio = ent[-1]
                             f = float(ratio)
+                            if len(ent) == 3:
+                                cur = c.execute(
+                                    "UPDATE ohlcv SET o = o / ?, h = h / ?, l = l / ?, c = c / ?, "
+                                    "v = CAST(round(v * ?) AS INTEGER) "
+                                    "WHERE ticker=? AND tf=? AND ts >= ? AND ts < ?",
+                                    (f, f, f, f, f, tkr, tf, ent[0], ent[1]))
+                                n += max(0, cur.rowcount or 0)
+                                continue
+                            boundary = ent[0]
                             # Every price of the rows BEFORE the boundary / ratio, volume x
                             # ratio (`bars_sanitize.split_factor` / `scale_bar` semantics).
                             # Prices are NOT rounded: a 4-decimal round would erase a
