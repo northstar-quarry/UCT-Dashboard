@@ -1470,8 +1470,14 @@ export function createNetwork({
         limitRounds.delete(r.key)
         const was = r.filling || fillRounds.has(r.key)   // (the record may be a new one: a one-shot's is collected)
         r.filling = json?.filling === true
+        // ⛔ (2026-11-30, BCSF D -> 1m: a kept copy 2 minutes behind painted on a press) WHEN the tail last answered, not only
+        // whether: a kept key answered minutes ago still read `answered` and its stale tail painted. A later answer of this
+        // life wakes the answered watchers too (a press holding on it reads the new time: useBarSnapshotBars).
+        const again = r.answered
+        r.answeredAt = now()
         _noteSessionAnswered(r, url)
         _noteAnswered(r)
+        if (again && keys.get(r.key) === r) for (const cb of [...(answerSubs.get(r.key) || [])]) { try { cb() } catch { /* ignore */ } }
         if (r.filling && (!rec.warm || r.refs > 0)) _armFillRetry(r.key)
         else if (!r.filling) fillRounds.delete(r.key)
         // ⭐ (review of #2947, N1) the window's COMPLETE answer after a filling one: the handoff's watcher re-reads
@@ -2116,6 +2122,9 @@ export function createNetwork({
      * The chart's timeframe-switch hold keys on it (useBarSnapshotBars).
      */
     answered(key) { return !!keys.get(key)?.answered },
+    /** When this life's newest SUCCESSFUL tail answer landed (ms, the network clock), or null. An error answer is no
+     *  proof of rows: it sets `answered` but never this. */
+    answeredAt(key) { const t = keys.get(key)?.answeredAt; return typeof t === 'number' ? t : null },
     /** (review of #3187) Has a tail request of `session` ('rth' | 'eth') settled for `key` in this life? */
     answeredIn(key, session) { return !!keys.get(key)?.answeredIn?.has(session) },
     /** (review of #2947, M1) The key's last tail answer was the server's `filling` one: a window still landing, its rows
