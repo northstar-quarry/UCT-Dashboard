@@ -997,6 +997,27 @@ export async function runActs(ctx) {
     }
   } else if (kind === 'live') {
     const ms = Number(arg('live-ms', '120000'))
+    // --live-sym=SYM (2026-11-30, the live open): the list row of that symbol is clicked first, so this pass's charts (the
+    // linked 1m and 5m: --tf=1 --tf2=5) draw it; one pass per symbol, the same fixed list everywhere
+    const LIVE_SYM = String(arg('live-sym', '')).toUpperCase()
+    if (LIVE_SYM) {
+      const row = await run(`(()=>{const e=[...document.querySelectorAll('[data-watch-sym="${LIVE_SYM.replace(/[^A-Z0-9.\-]/g, '')}"]')].find(x=>x.getBoundingClientRect().width>0);if(!e)return null;e.scrollIntoView({block:'center'});const b=e.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()`)
+      if (!row) throw new Error(`live: no list row for ${LIVE_SYM}`)
+      await clickAt(row.x, row.y)
+      await sleep(5000)
+      out.acts.liveSym = { want: LIVE_SYM, shown: await symNow() }
+    }
+    // --live-start-at=HH:MM:SS (UTC, today): the live window opens THEN (the market's open), whatever the build and sign-in took
+    const START_AT = String(arg('live-start-at', ''))
+    if (/^\d{2}:\d{2}(:\d{2})?$/.test(START_AT)) {
+      const [hh, mm, ss] = START_AT.split(':').map(Number)
+      const d = new Date()
+      const at = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), hh, mm, ss || 0)
+      out.acts.liveStartAt = { want: START_AT, waitedMs: Math.max(0, at - Date.now()) }
+      while (Date.now() < at) await sleep(Math.min(5000, at - Date.now()))
+    }
+    // every long task in the window (the open burst's client cost), its own buffer (the action sampler's LoAF ring keeps 400)
+    await run(`(()=>{window.__liveLong=[];try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(window.__liveLong.length<20000)window.__liveLong.push({s:Math.round(e.startTime),d:Math.round(e.duration)})}}).observe({type:'longtask'})}catch(e){}return true})()`)
     await run(`window.__act.start(${JSON.stringify({ ids })})`)
     const from = await run('window.__act.mark()')
     const t0 = Date.now()
@@ -1010,15 +1031,26 @@ export async function runActs(ctx) {
       out.acts.synthetic.push(await run(`(()=>{const o=window.__act.read('flip-chart');if(!o||!o.nb||!o.hs)return null;const p=Math.round(o.nb[1]*(1+(${k % 2 ? -1 : 1})*0.001*(1+${k % 5}))*100)/100;return {n:window.__rigEmit?window.__rigEmit('/api/stream/prices','tick',{sym:o.hs,price:p,vol:100,ts:${arg('live-synthetic-ts', 'bar') === 'now' ? 'Math.floor(Date.now()/1000)' : 'o.nb[0]+30'}}):-1,sym:o.hs,price:p}})()`))
       await sleep(400)
     }
+    // (2026-11-30) the window in CHUNKS of --live-chunk-ms (300 s): each its own record (frames, messages, checks, long tasks),
+    // so the sampler's 8,000-frame and the hook's 20,000-message buffers start empty each chunk
+    const CHUNK = Number(arg('live-chunk-ms', '300000'))
+    let cFrom = from, cStart = Date.now(), part = 0
+    const flushChunk = async (last) => {
+      const got = await run(`window.__act.take(${cFrom})`)
+      const msgs = await run('(window.__liveHook&&window.__liveHook.msgs.splice(0))||null')
+      const long = await run('(window.__liveLong||[]).splice(0)')
+      acts.push({ i: ai++, kind, sub: `live part ${part} ${Math.round((Date.now() - cStart) / 1000)} s`, from: cFrom, wallStart: cStart, ...got, msgs, checks: checks.splice(0), long, hooked: msgs != null })
+      flush()
+      part += 1
+      if (!last) { cFrom = await run('window.__act.mark()'); cStart = Date.now() }
+    }
     while (Date.now() - t0 < ms) {
       await sleep(5000)
+      if (Date.now() - cStart >= CHUNK && Date.now() - t0 < ms - 5000) await flushChunk(false)
       // the chart's developing close against the 1m API's forming bar, every 5 s
       checks.push(await run(`(async()=>{const o={t:Math.round(performance.now()),wall:Math.round(Date.now()/1000)};for(const id of ${JSON.stringify(ids)}){const r0=window.__act.read(id);if(!r0)continue;try{const r=await fetch('/api/bars/'+encodeURIComponent(r0.hs)+'?tf=1&bars=2&session=rth',{credentials:'include',cache:'no-store'});const j=await r.json();const a=Array.isArray(j)?j:(j&&(j.bars||j.data||j.candles))||[];const x=a[a.length-1];o[id]={sym:r0.hs,chart:r0.nb,api:x?[window.__act.tnum(x.t!=null?x.t:x.time),x.c!=null?x.c:x.close]:null}}catch(e){o[id]={error:String(e).slice(0,60)}}}return o})()`))
     }
-    const got = await run(`window.__act.take(${from})`)
-    const msgs = await run('(window.__liveHook&&window.__liveHook.msgs.splice(0))||null')
-    acts.push({ i: ai++, kind, sub: `live ${Math.round(ms / 1000)} s`, from, ...got, msgs, checks, hooked: msgs != null })
-    flush()
+    await flushChunk(true)
   } else throw new Error(`unknown act kind ${kind}`)
   }
   await run('window.__act && window.__act.stop()').catch(() => {})

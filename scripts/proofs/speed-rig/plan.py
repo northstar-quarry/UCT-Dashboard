@@ -185,6 +185,11 @@ ACT_PASSES = [
     # the same with every press's bars / hist answers captured (the lead: which answer lands when a card's rows fall or it blanks)
     ("scangrid-cap", ["--tf=D", "--pattern=scangrid", "--act-n=8", "--act-dwell=3000", "--scangrid-net=1"], 13, 0, True),
     ("live-m5h1", [f"--board={BOARDS_DIR}/m5h1-board.json", "--pattern=live", "--live-ms=240000", "--live-synthetic=20"], 13, 0, True),
+    # (2026-11-30, the owner: today's live open, end to end) one symbol per pass on the rig's own 1m + 5m board, the fixed list
+    # holding them all (the workflow's `tickers`), each pass clicking its own row; the window opens at --live-start-at (UTC)
+    # and runs 15 min in 5-min chunks. Four browsers at once (2 accounts): the passes run in waves of four, in this order
+    *[(f"live-{s}", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=900000", f"--live-sym={s}", "--live-start-at=14:29:30"], 13, 0, True)
+      for s in ("SPY", "NVDA", "TSLA", "AEHR", "QQQ", "AAPL", "AMD", "CRSR", "META", "PLTR", "SMCI", "BAND")],
 ]
 
 
