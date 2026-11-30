@@ -13,6 +13,13 @@ from typing import Any, Callable, Optional
 HANDLE_TYPES = ("table", "events", "tickerList", "series", "scalar")
 #: an input written inline as a series reference (study/series.py): up to four fields, or exactly one
 SERIES_REF, SERIES_REF1 = "seriesRef", "seriesRef1"
+#: ⛔ LINEAGE (AUDIT-1 ruling, 2026-11-29, the precondition for forwarding rows to a model). Every column carries the
+#: sources of its inputs; every op that READS a column to filter, exclude, rank or take a first-N adds that column's
+#: sources to its output table's `sources`, and `sources` flow to every descendant. A read column whose lineage is
+#: UNKNOWN (no stated source) adds UNKNOWN_LINEAGE: it has no `policy.AI_USE` entry, so it counts as a `none` source.
+#: The identity keys a row is named by (`symbol`, `date`) carry no value and add nothing.
+UNKNOWN_LINEAGE = ("unknown", "lineage")
+IDENTITY_KEYS = ("symbol", "date")
 
 
 @dataclass
