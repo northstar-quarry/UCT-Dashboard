@@ -32,7 +32,10 @@ MODEL-ISOLATED (ADR-005; when in doubt, isolate): the listings and their dates c
 reference data and UCT's daily bar store (docs/terminal-research/09-security-licensing-cost/licensing-register.md, rows
 T-04 and T-09: the vendor's daily history, its display and its storage; row T-14: the vendor's numbers into a model,
 restricted), the same set the IPO calendar's listings use (row T-52: the IPO calendar for member display; its AI row,
-T-54, class R). No row clears these rows for a model provider. The same rule as `calendar.ipos`. Shown to the member
+T-54, class R).
+⚰️ That was the class when this kind was written: T-14 and T-54 are owner-authorized LA (2026-11-29); this kind stays
+isolated until its own per-source PR under ADR-005's amendment.
+No row clears these rows for a model provider. The same rule as `calendar.ipos`. Shown to the member
 only; the capability is local-only.
 """
 from __future__ import annotations

@@ -947,6 +947,7 @@ NOTEBOOK_NOT_PAID: dict[tuple[str, str], str] = {
     ("POST", "/api/j2/personal/daily/append"): _BEARER,
     ("POST", "/api/j2/personal/notes"): _BEARER,
     ("POST", "/api/j2/personal/notes/{note_id}/append"): _BEARER,
+    ("POST", "/api/j2/personal/series/{name}/points"): _BEARER,
     ("DELETE", "/api/j2/notes/{note_id}/share"): _OLDER + " (turning a share link off)",
     ("GET", "/api/j2/notes/{note_id}/share"): _OLDER,
     ("GET", "/api/j2/share/links"): _OLDER,

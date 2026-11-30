@@ -42,7 +42,7 @@ import { setFlipProbe, setFlipFreshener } from './flipReady'
 import { heldRows, lakePending, deepPending, historyComplete } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
-  noteFreshen, doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, viewParity, tfViewParity, viewDetail, mirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
+  noteFreshen, doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
   requestRetarget, retargetSettled, cancelRetarget,
 } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
@@ -260,7 +260,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       const p = panesNowRef.current ? panesNowRef.current() : []
       const fm = p[f]?.getDateMeta?.(), sm = p[s]?.getDateMeta?.()
       const vtf = tfPress ? String(wantTf) : fr?.tf
-      const v = tfPress ? tfViewParity(fm, sm, { tf: vtf }) : viewParity(fm, sm, { tf: vtf })
+      const v = tfPress ? tfViewParity(fm, sm, { tf: vtf, fromTf: fr?.tf ?? null }) : viewParity(fm, sm, { tf: vtf })
       // (diagnostics, 2026-11-28) a view refusal logs what it compared (doubleBufferStats().log[].view): a symbol press
       // (#3025) and a timeframe press alike, each against the timeframe it was framed at
       if (v !== 'ok') { try { detail = viewDetail(fm, sm, { tf: vtf }) } catch { detail = null } }
@@ -439,11 +439,20 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
           const shadow = p[i]
           if (i === b.front || !shadow || !b.syms[i]) continue
           let frame = null
-          // (review of #3008, F5) a hidden chart at ANOTHER timeframe takes only the pin (the front's width): a view lock or
-          // a replay view lock counts bars of the front's timeframe, which mean nothing at another one
+          // (review of #3008, F5) a hidden chart at ANOTHER timeframe never takes a replay view lock (its bars are the front
+          // timeframe's, and a timeframe switch clears it)
           const fm = front.getDateMeta?.()
-          if (String(b.tfs[i]) !== String(b.tfs[b.front]) && fm && ((fm.frame && fm.frame.locked && fm.frame.lock) || fm.replayLock)) continue
-          try { frame = mirrorFrameFor(fm, shadow.getDateMeta?.(), { tf: reportsRef.current[b.front]?.tf }) } catch { frame = null }
+          const otherTf = String(b.tfs[i]) !== String(b.tfs[b.front])
+          if (otherTf && fm && fm.replayLock) continue
+          if (otherTf && fm && fm.frame && fm.frame.locked && fm.frame.lock) {
+            // ⭐ (T1, 2026-11-29) ...and under the front's VIEW LOCK it is prepared as the timeframe switch would leave the
+            // front: the lock kept as it is, the frame the pin of the front's width (doubleBuffer.tfMirrorFrameFor). Only
+            // a pane on the front's own symbol (the habitual timeframe): any other is no timeframe press's frame.
+            if (b.syms[i] !== b.syms[b.front]) continue
+            try { frame = tfMirrorFrameFor(fm, shadow.getDateMeta?.(), { tf: b.tfs[i], fromTf: b.tfs[b.front] }) } catch { frame = null }
+          } else {
+            try { frame = mirrorFrameFor(fm, shadow.getDateMeta?.(), { tf: reportsRef.current[b.front]?.tf }) } catch { frame = null }
+          }
         // (N4) restoreView also writes the view lock under the pane's key, which both layers share
         // (`uct.charts.viewLock.<chartId>`): the frame carries the FRONT's locks, so the write stores the lock the front
         // holds; read again here, at the write, so a lock the member changed in between is never overwritten

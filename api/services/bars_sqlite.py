@@ -1676,6 +1676,45 @@ def delete_bars(ticker: str | None = None, tf: str | None = None) -> int:
     return cur.rowcount
 
 
+def delete_rows_if_unchanged(ticker: str, tf: str, snapshot: dict, before_commit=None) -> list:
+    """Delete the rows of (ticker, tf) at the keys of `snapshot` ({ts: (ts, o, h, l, c, v)}) ONLY where the stored row
+    still equals its snapshot, read and deleted under the write lock in one transaction, so a late write (a live fold,
+    a repair) between a reconcile's read and its delete is never erased. `before_commit(c, gone)` runs INSIDE that
+    transaction with exactly the keys deleted (an undo log written atomically with the delete; raising rolls the delete
+    back). Returns the keys deleted."""
+    if not snapshot:
+        return []
+    tkr = ticker.upper()
+    keys = sorted(int(k) for k in snapshot)
+    gone = []
+    with _WRITE_LOCK:
+        c = _conn()
+        try:
+            for i in range(0, len(keys), 500):
+                part = keys[i:i + 500]
+                rows = c.execute(f"SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts IN "
+                                 f"({','.join('?' * len(part))})", [tkr, str(tf), *part]).fetchall()
+                for r in rows:
+                    want = snapshot[int(r[0])]
+                    if tuple(r[1:6]) == tuple(want[1:6]):
+                        gone.append(int(r[0]))
+            for i in range(0, len(gone), 500):
+                part = gone[i:i + 500]
+                c.execute(f"DELETE FROM ohlcv WHERE ticker=? AND tf=? AND ts IN ({','.join('?' * len(part))})",
+                          [tkr, str(tf), *part])
+            if gone:
+                bump_series_revs(c, [(tkr, str(tf))], deleted=True, deleted_from=min(gone))
+                if before_commit is not None:
+                    before_commit(c, list(gone))
+            c.commit()
+            _committed(c)
+        except BaseException:
+            c.rollback()
+            _rolled_back(c)
+            raise
+    return gone
+
+
 def delete_rows(ticker: str, tf: str, keys) -> int:
     """Delete the stored rows of (ticker, tf) at exactly `keys` (a targeted repair: the reseal cleanup's artifacts), one
     transaction under the write lock, with the history bump a delete is (`deleted_from` = the oldest key removed)."""

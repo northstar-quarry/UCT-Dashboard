@@ -60,6 +60,7 @@ NO_SESSION_BY_DESIGN = {
     ("POST", "/api/j2/personal/notes"): "personal API bearer token",
     ("POST", "/api/j2/personal/notes/{note_id}/append"): "personal API bearer token",
     ("POST", "/api/j2/personal/daily/append"): "personal API bearer token",
+    ("POST", "/api/j2/personal/series/{name}/points"): "personal API bearer token",
     ("POST", "/api/j2/notes/connectors/obsidian/ingest"): "Obsidian plugin bearer token",
     ("POST", "/api/j2/notes/connectors/obsidian/redeem"): "one-time pairing code in the body",
     ("POST", "/api/j2/notes/connectors/obsidian/attachments/check"): "Obsidian plugin bearer token",

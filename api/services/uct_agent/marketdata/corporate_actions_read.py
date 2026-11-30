@@ -36,7 +36,10 @@ MODEL-ISOLATED (ADR-005; when in doubt, isolate): the licensing register
 (docs/terminal-research/09-security-licensing-cost/licensing-register.md) row T-07 covers this reference data for
 member display and external publication, and the register's 2026-09-19 note scopes its LA reading to member display,
 with AI use its own row. That row, row T-14 (AI processing: the vendor's numbers into a model), is class R in its class
-column and LA in its Business column, which the register's legend defines as verify the contract. No row clears these
+column and LA in its Business column, which the register's legend defines as verify the contract.
+⚰️ That was the class when this kind was written: T-14 is owner-authorized LA (2026-11-29); this kind stays isolated
+until its own per-source PR under ADR-005's amendment.
+No row clears these
 records for a model provider outright, and no other row does. Shown to the member only; the capability is local-only.
 """
 from __future__ import annotations

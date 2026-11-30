@@ -94,6 +94,8 @@ export function answerFromInsider(envl) {
   // gap audit N-A3 (2026-11-28): a side and window other than the default (buys, 7 days) is INS's own held build for them
   const side = INSIDER_SIDES.includes(bp.side) ? bp.side : 'buys'
   const trades = INSIDER_TRADE_WORDS[side]
+  // AUDIT #3108 (f): the counts, the no-price line and the dates name the side asked (sales are never "purchases")
+  const trade = INSIDER_TRADE_ONE[side]
   const days = count(int(bp.window_days) ?? 7)
   if (bp.state === 'failed') lines.push(`The last build of the ${trades} over ${days} days could not read the filings, so none are stated. That is not the same as none.`)
   else if (bp.state !== 'held') lines.push(side === 'buys' && days === '7' ? 'The latest purchases are not held on the server yet (this answer never asks for them): open INS in UCT, then ask again.'
@@ -111,9 +113,9 @@ export function answerFromInsider(envl) {
         lines.push(`• ${b.symbol}: ${who} ${b.type === 'sell' ? 'sold' : 'bought'} ${size}${priced}${shortDay(b.date) ? `, on ${shortDay(b.date)}` : ''}`)
       }
       if (buys.length > TEXT_ROWS) lines.push(more(buys.length - TEXT_ROWS))
-      if ((int(bp.total) ?? 0) > buys.length) lines.push(`${count(bp.total)} purchases are held and the first ${count(buys.length)} are in this answer: the smallest are cut.`)
+      if ((int(bp.total) ?? 0) > buys.length) lines.push(`${count(bp.total)} ${trades} are held and the first ${count(buys.length)} are in this answer: the smallest are cut.`)
       if (bp.complete === false && bp.built_at) lines.push('The last build did not reach the start of the window, so older trades may be missing.')
-      if (int(bp.unpriced)) lines.push(`${plural(bp.unpriced, 'purchase states', 'purchases state')} no price, so ${bp.unpriced === 1 ? 'it has' : 'they have'} no dollar amount (never $0).`)
+      if (int(bp.unpriced)) lines.push(`${plural(bp.unpriced, `${trade} states`, `${trades} state`)} no price, so ${bp.unpriced === 1 ? 'it has' : 'they have'} no dollar amount (never $0).`)
     }
     for (const b of buys) rows.push({ symbol: b.symbol, what: `${str(b.name) || 'n/a'} ${b.type === 'sell' ? 'sold' : 'bought'} ${int(b.shares) !== null ? count(b.shares) : 'n/a'} shares`, value: num(b.amount) !== null ? money(b.amount) : 'no price', day: shortDay(b.date) || 'n/a', kind: b.type === 'sell' ? 'Sale' : 'Purchase' })
   }
@@ -136,7 +138,8 @@ export function answerFromInsider(envl) {
     for (const c of cls) rows.push({ symbol: str(c.ticker) || 'n/a', what: `${plural(int(c.insiders) ?? 0, 'insider')} bought`, value: num(c.value) !== null ? money(c.value) : 'no price', day: shortDay(c.last_buy) || 'n/a', kind: 'Cluster' })
   }
   const dates = []
-  if (bp.state === 'held') dates.push(str(bp.newest_filing) ? `the purchases' newest filing is from ${shortDay(bp.newest_filing)}` : 'the purchases carry no filing date')
+  const whose = side === 'both' ? 'trades' : trades
+  if (bp.state === 'held') dates.push(str(bp.newest_filing) ? `the ${whose}' newest filing is from ${shortDay(bp.newest_filing)}` : `the ${whose} carry no filing date`)
   if (cp.state === 'held') dates.push(`the clusters cover the filing days read through ${shortDay(cp.as_of) || 'a day it does not give'}${cp.read_at ? `, built ${stampET(cp.read_at, envl.fetched_at)} (UCT's own time)` : ''}`)
   if (dates.length) lines.push(`Dates: ${dates.join('; ')}. This answer never asks again.`)
   lines.push(INSIDER_RECORD)
@@ -147,7 +150,7 @@ export function answerFromInsider(envl) {
   return {
     text: lines.join('\n'),
     table: { columns: [{ key: 'kind', label: 'Kind' }, { key: 'symbol', label: 'Symbol' }, { key: 'what', label: 'What' }, { key: 'value', label: 'Value' }, { key: 'day', label: 'Day' }], rows },
-    present: { kind: 'metrics', title: 'Insider buying', short: 'Insider buying', items: rows.slice(0, PRESENT_ROWS).map(r => ({ label: r.symbol, value: r.value, note: `${r.kind}: ${r.what}, ${r.day}`, aka: [String(r.symbol).toLowerCase()] })) },
+    present: { kind: 'metrics', title: INSIDER_TITLE[side], short: INSIDER_TITLE[side], items: rows.slice(0, PRESENT_ROWS).map(r => ({ label: r.symbol, value: r.value, note: `${r.kind}: ${r.what}, ${r.day}`, aka: [String(r.symbol).toLowerCase()] })) },
     facts,
   }
 }
@@ -156,6 +159,8 @@ export function answerFromInsider(envl) {
 export const INSIDER_SIDES = ['buys', 'sells', 'both']
 export const INSIDER_WINDOWS = [7, 30, 90]
 const INSIDER_TRADE_WORDS = { buys: 'purchases', sells: 'sales', both: 'purchases and sales' }
+const INSIDER_TRADE_ONE = { buys: 'purchase', sells: 'sale', both: 'trade' }
+const INSIDER_TITLE = { buys: 'Insider buying', sells: 'Insider selling', both: 'Insider buying and selling' }
 const INSIDER_SIDE_WORDS = { buy: 'buys', buys: 'buys', buying: 'buys', purchases: 'buys', sell: 'sells', sells: 'sells', selling: 'sells', sales: 'sells', both: 'both', all: 'both' }
 
 export async function answerInsider(args = {}) {

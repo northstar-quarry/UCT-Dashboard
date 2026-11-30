@@ -3167,8 +3167,8 @@ Every note these adapters emit, verbatim:
 Three more thin kinds from the 2026-11-28 gap audit (N-A4, N-A5), the Agent half of Terminal functions the Agent could not
 answer: the bare FTD (the market's biggest SEC fails to deliver in the newest ingested period), the bare OIC (the biggest
 open-interest changes across UCT's options log) and PEER's licensed list (the market-data vendor's related companies, held
-nightly). And two existing kinds widened (N-A2, N-A3): `analyst.actions` reads UPDG's dated store (any day it keeps, the
-latest wire's whole day by default, the wire's list and the nightly FMP grades with each item's source) and `insider.market`
+nightly). And two existing kinds widened (N-A2, N-A3): `analyst.actions` reads UPDG's dated store for a named `date` (any day
+it keeps, the wire's list and the nightly FMP grades with each item's source; see the no-date default below) and `insider.market`
 takes INS's own `side` (buys, sells, both) and `window` (7, 30 or 90 days). Each kind is an adapter over what its member route
 already reads, registered in `kinds.py` with `owner="terminal-data"`. No new connection, job, database, write, route or
 environment variable (§6). Each keeps its route's own field names.
@@ -3261,6 +3261,17 @@ Every note these adapters emit, verbatim (the three new adapters whole; the wide
 - `NOTE_CUT`: {lists}: more than {limit} are held, and the first {limit} of each are returned: cut from the END of the list
 - `NOTE_STORE_DOWN`: the dated store could not be read, so only the morning wire's own list is given (no FMP grades); that is not the full day
 - `NOTE_BAD_DATE`: the date asked for is not a real calendar date
+- `NOTE_WIRE_LIST`: the latest morning wire's list as UCT serves it (at most 12 upgrades, 12 downgrades and 15 price-target changes), not the whole day: name a date for that day's full record
+
+**`analyst.actions` with no `date`: an OWNER decision point (AUDIT #3108 (d), 2026-11-28).** One switch,
+`analyst_actions.NO_DATE_DEFAULT`, decides what a request with no `date` answers; nothing else reads it.
+- `"wire"` (the default in code, pending the owner's confirmation): the answer before v1.21, the latest morning wire's own list
+  exactly as `GET /api/analyst-actions` serves it (`engine.get_analyst_actions()`: at most 12 upgrades, 12 downgrades and 15
+  price-target changes), no FMP grades, each item's `source` `wire`, `store_ok` null (the dated store is not read), and
+  `NOTE_WIRE_LIST`. The kind's stub seam is `engine.get_analyst_actions` again (the wave 1 rails).
+- `"full_day"` (the alternative, as #3108 merged it): the latest wire's whole day from the dated store (`held_view`), the wire's
+  list plus the nightly pass's FMP grades, up to `rows` (default 200) per list, with the sources and any cut said.
+A dated read is the dated store's under either value.
 
 `insider.market` (`api/services/uct_agent/marketdata/insider_market_read.py`), added in v1.21:
 - `NOTE_TRADES`: trades: the vendor's Form 4 filings over the last {days} days, open-market {what} only, largest dollar amount first, as UCT last built the list at {at} (UCT's own time); the build keeps at most {cap}, so a full list may leave out the smallest

@@ -25,7 +25,7 @@ let nextLists = [WL]
 let settle = null
 const mutateMine = vi.fn(() => new Promise((resolve) => { settle = () => { lists = nextLists; resolve(lists) } }))
 vi.mock('swr', () => ({
-  default: (key) => (key === '/api/watchlists'
+  default: (key) => (key === '/api/watchlists?include_prebuilt=0'
     ? { data: lists, mutate: mutateMine }
     : { data: [], mutate: () => {} }),
 }))

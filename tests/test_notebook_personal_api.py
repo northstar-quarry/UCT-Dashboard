@@ -218,7 +218,8 @@ class TestTokens:
         minted = r.json()
         assert minted["token"].startswith("uctpat_")
         assert minted["label"] == "Shortcuts on iPhone"
-        assert minted["scopes"] == [capture_auth.SCOPE_NOTES_CREATE, capture_auth.SCOPE_NOTES_APPEND]
+        assert minted["scopes"] == [capture_auth.SCOPE_NOTES_CREATE, capture_auth.SCOPE_NOTES_APPEND,
+                                    capture_auth.SCOPE_SERIES_WRITE]
         expires = datetime.fromisoformat(minted["expiresAt"])
         assert timedelta(days=364) < expires - datetime.now(timezone.utc) <= timedelta(days=365)
         listed = client.get("/api/j2/personal/tokens")
@@ -345,6 +346,7 @@ class TestScopes:
             "/api/j2/personal/notes": {ca.SCOPE_NOTES_CREATE},
             "/api/j2/personal/notes/{note_id}/append": {ca.SCOPE_NOTES_APPEND},
             "/api/j2/personal/daily/append": {ca.SCOPE_NOTES_APPEND},
+            "/api/j2/personal/series/{name}/points": {ca.SCOPE_SERIES_WRITE},   # H2 (2026-11-29)
         }
 
 

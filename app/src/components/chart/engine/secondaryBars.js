@@ -48,6 +48,14 @@ import { resampleForSpec, isRegularSessionSpec } from '../../../utils/resampleBa
 import { isRthBar, toChartTime, etMinuteOfDay } from '../barTime'
 import { viewShowExtended } from '../../../utils/viewSession'
 import { takeBootSecondaryBars } from '../../../lib/bootSecondaryBars'
+import FORMULA_DATA_READS_UCT_DOC from './ast/formulaDataReadsUct.json'
+
+/** ⭐⭐ (2026-11-29, Unit 2 point in time) UCT's own breadth / regime / sentiment series (the vocabulary's `uct_breadth`
+ *  family, generated from `breadth_symbols.SYMBOLS`): a computation reads each AS UCT PUBLISHED IT (`pit=1`,
+ *  `api/services/breadth_published.py`), each session's value from that session, never the chart's reconstructed or
+ *  model-rebuilt history. The chart's own `/api/bars/<symbol>` (no `pit`) is unchanged. */
+export const PUBLISHED_ONLY_SYMBOLS = Object.freeze(new Set((FORMULA_DATA_READS_UCT_DOC.reads || [])
+  .filter((r) => r && r.family === 'uct_breadth').map((r) => String(r.ticker).toUpperCase())))
 
 /**
  * The request URL for one (symbol, timeframe, count).
@@ -76,6 +84,7 @@ export function secondaryBarsUrl(symbol, tf, bars, { session = null, extended } 
   // 09:30): keyed with the session, and its base asked on the extended grid where that grid differs (`secondaryFetchOf`)
   const sess = session ?? (_extendedCustom(code, extended) ? 'eth' : null)
   return `${BARS_PATH}${encodeURIComponent(s)}?tf=${encodeURIComponent(code)}&bars=${count}${sess ? `&session=${sess}` : ''}`
+    + (PUBLISHED_ONLY_SYMBOLS.has(s) ? '&pit=1' : '')
 }
 
 /** Is `code` a custom intraday timeframe drawn on the extended view? `extended`: the CHART's own session (review of
@@ -480,8 +489,19 @@ export function publicationScheduleOf(payload) {
   const f = payload && payload.freshness && typeof payload.freshness === 'object' ? payload.freshness : null
   if (!f) return null
   const day = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null)
-  return { rule: typeof f.rule === 'string' ? f.rule : null, lastUpdated: day(f.lastUpdated),
+  const out = { rule: typeof f.rule === 'string' ? f.rule : null, lastUpdated: day(f.lastUpdated),
     historyBegins: day(f.historyBegins), nextDue: day(f.nextDue), lateFrom: day(f.lateFrom) }
+  // ⭐ H1 (2026-11-29) — a member's own series also says on what basis its history begins (`dated` / `recorded`)
+  // and names a failed fetch (`data_freshness.member_block`)
+  if (f.historyBasis === 'dated' || f.historyBasis === 'recorded') out.historyBasis = f.historyBasis
+  // ⭐ (2026-11-29) UCT's own series read as published (`breadth_published`): its history begins at the first session
+  // UCT published it, and `historyFrom` says so in the member's words
+  if (f.historyBasis === 'published') {
+    out.historyBasis = 'published'
+    if (typeof f.historyFrom === 'string' && f.historyFrom) out.historyFrom = f.historyFrom.slice(0, 300)
+  }
+  if (day(f.failedOn) && typeof f.failedWhy === 'string') { out.failedOn = f.failedOn; out.failedWhy = f.failedWhy.slice(0, 200) }
+  return out
 }
 
 /**
@@ -772,7 +792,8 @@ export function primeSecondaryBars(symbol, tf, bars, payload, opts = {}) {
   if (!wire) return null
   const { url } = wire
   // ⛔ (e95) a custom timeframe is never primed: the payload a caller holds is not known to be this window's base page
-  if (wire.spec) return _cache.get(url) || null
+  // ⛔ (2026-11-29) nor a published-only series: a caller holds the CHART's answer (reconstructed history included)
+  if (wire.spec || PUBLISHED_ONLY_SYMBOLS.has(String(symbol || '').trim().toUpperCase())) return _cache.get(url) || null
   const entry = _read(payload, bars)
   // ⛔ An empty prime does NOT overwrite a good entry: Compare's SWR hands back
   // `undefined` on its first render, and caching that would blank a series that

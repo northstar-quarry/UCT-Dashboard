@@ -265,6 +265,10 @@ import { plotRepaintNotice, repaintNotices } from './chart/engine/repaintVerdict
 // ⭐⭐ G10 (pillar 5) — the indicator's three proofs (verdict, point in time, repaint) on its About page: ONE
 // renderer (`chart/proof/ProofBadges.jsx`) over ONE computation (`engine/proofBadges.js`).
 import ProofBadges from './chart/proof/ProofBadges'
+// ⭐⭐ G7 (pillar 4) — a signal indicator's history against its base rate, beside the proofs (lazy: `signalBacktestDoor`).
+import { LazySignalBacktest } from './chart/proof/signalBacktestDoor'
+// ⭐⭐ G8 — other values of one setting side by side, each beside its proofs and backtest (lazy: `variantsDoor`).
+import { LazyVariants } from './chart/proof/variantsDoor'
 import { servedHistoryOf } from './chart/engine/proofBadges'
 import ContextPopover from './mobile/ContextPopover'
 import popStyles from './mobile/ContextPopover.module.css'
@@ -9661,7 +9665,7 @@ function StockChartBody({
     _gridQ, instFetcher, fetchDepth, _fpBars, _fullTarget, _pinnedFull, _deepFirstPaint,
     _overlayActive, barCount, _depthKey, _fpDwellReady, _setFpDwellReady, _intradayDeepArmed,
     _setIntradayDeepArmed, axisWidthRatchetRef, _sinceBaseRef, _loadSeqRef, barsMutateRef,
-    _timingIdRef, activeTfRef, _onScreenSrcRef, _shownTfRef, _switchSrcRef, lastBarRef, lastBarSymRef,
+    _timingIdRef, activeTfRef, _onScreenSrcRef, _shownTfRef, _chartRef: chartRef, _switchSrcRef, lastBarRef, lastBarSymRef,
     tfSwitchHoldRef, provisionalStaleRef,
     _IDB_TAIL_WAIT_MS, _barsHistorySplitEnabled, _correctFirstPaintEnabled, _developingBarISO,
     _effLivePrice, _etPeriodStartISO, _firstPaintEdgeEnabled, _historyLoader,
@@ -20677,6 +20681,8 @@ function StockChartBody({
       // rows its frame is counted in (a frame reaching past them is a short paint), and the replay view lock the next
       // symbol switch frames from (a pan or zoom in change-date mode; null outside replay or with none)
       rows: bars.length,
+      // (re-review of #3348) a switch still settling (its guard re-pins the frame on the next commit); a mirror write ends it
+      settling: !!pendingTfReframeRef.current,
       // (owner, 2026-11-27) the date box's anchor and the frame it gives THESE rows (the double buffer's proof); whether
       // the date is before them (its earliest bars are shown, with a note)
       ...(() => {
@@ -20719,6 +20725,11 @@ function StockChartBody({
       const lastIdx = bars.length - 1
       const from = lastIdx - f.fromRight, to = lastIdx - f.toRight
       ts.setVisibleLogicalRange({ from, to })
+      // ⛔ (re-review of #3348, F-NEW) A FRAME WRITTEN HERE ENDS A SWITCH'S SETTLING GUARD. The double buffer's mirror (and
+      // UCT Agent's Undo) states the frame outright; a guard still armed from this chart's own switch (a hidden pane
+      // re-targeted A -> B, or to the next row) would re-pin ITS outgoing width on the next commit, and a pane flipped
+      // in between would jump in front of the member. Later phases keep this frame (the bars-from-right remap).
+      pendingTfReframeRef.current = null
       appliedRangeRef.current = f.activeRange != null ? { val: f.activeRange, from, to } : null
       userViewLockedRef.current = !!f.locked; userLockedViewRef.current = f.lock ? { ...f.lock } : null; persistViewLock()
       // (owner, 2026-11-27) the double buffer's mirror also carries the front's REPLAY view lock (getDateMeta replayLock);
@@ -21345,6 +21356,9 @@ function StockChartBody({
                 </LearnLink>
               ) : null}
               <ProofBadges def={def} servedHistory={servedHistoryOf(chipAbout.chip.instanceId, binderNoticeScope)} />
+              {/* ⛔ the bars through the ref, never `filteredBars`: a render closure that names it keeps old symbols alive (StockChart.closureChains.test.jsx) */}
+              <LazySignalBacktest def={def} bars={filteredBarsRef.current} tf={resolvedTf} sym={sym} />
+              <LazyVariants def={def} bars={filteredBarsRef.current} tf={resolvedTf} sym={sym} />
               {notices.map((n) => (
                 <div
                   key={n.plotKey}

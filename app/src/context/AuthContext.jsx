@@ -7,6 +7,7 @@ import { setUnauthorizedHandler } from '../hooks/livePriceStore'
 import { setRecoveryAuthCheck } from '../lib/recoveryRegistry'
 import { publishPrefsUser } from '../lib/prefsSession'
 import { noteBootUser, setSignedInHint, takeBootMe } from '../lib/bootFetch'
+import { clearBoardSnapshot, reconcileBoardSnapshot } from '../lib/boardSnapshot'
 import { clearCachedDefinitions } from '../lib/userDefsForget'
 import { readFeatureStatus } from '../components/featureStatus/featureStatus'
 import { readResearchDepth } from '../pages/research/depth/researchDepthFlags'
@@ -307,6 +308,9 @@ export function AuthProvider({ children }) {
         // same value, earlier.
         publishPrefsUser(data.user?.id ?? null)
         setSignedInHint(!!data.user)
+        // ⛔ (2026-11-29) the device's copy of a board is only ever this member's: another member's goes now, before any
+        // board can render (lib/boardSnapshot.js)
+        reconcileBoardSnapshot(data.user?.id ?? null)
         setUser(data.user)
         setPlan(data.plan)
         setSubscription(data.subscription || null)
@@ -467,6 +471,7 @@ export function AuthProvider({ children }) {
 
   const logout = async () => {
     await fetch('/api/auth/logout', { method: 'POST' })
+    clearBoardSnapshot()   // (2026-11-29) the member's board copy never outlives their session on this device
     setUser(null)
     pingOtherTabs()
     setPlan('free')

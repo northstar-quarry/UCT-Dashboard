@@ -1067,6 +1067,7 @@
       "kind": "internal",
       "label": "Whether this browser was signed in last time, so your settings load alongside the sign-in check",
       "files": [
+        "app/src/lib/boardSnapshot.js",
         "app/src/lib/bootFetch.js"
       ]
     },
@@ -3521,6 +3522,28 @@
       "label": "Indicator lines from the server, kept so a chart you have seen draws at once",
       "files": [
         "app/src/components/chart/engine/serverColumnsDisk.js"
+      ]
+    },
+    {
+      "key": "uct.boardSnapshot",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Turns on the repeat-visit board snapshot on this device (a test switch, off unless set)",
+      "files": [
+        "app/src/lib/boardSnapshot.js"
+      ]
+    },
+    {
+      "key": "uct.boardSnapshot.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "cache",
+      "label": "Your Charts board as this device last saw it saved, so a return visit opens on it at once (only for you, deleted when you sign out)",
+      "files": [
+        "app/src/lib/boardSnapshot.js"
       ]
     }
   ]
