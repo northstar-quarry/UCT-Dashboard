@@ -41,8 +41,10 @@ import {
   movePin, removePin, addPin, shiftPin,
 } from './layoutDockPins'
 import styles from './LayoutDock.module.css'
+import { dockLaneWidth, dockSigHash, readDockWidth, writeDockWidth } from './layoutDockWidth'
 
 const NEW_BTN_GAP = 10
+
 
 export default function LayoutDock({
   entries, activeId, loading = false, merged = false, isAdmin = false,
@@ -53,6 +55,8 @@ export default function LayoutDock({
   agentRef = null,
   // `controlRef`: { openLibrary } — the Layouts menu's "Layout library…" row opens the library through it.
   controlRef = null,
+  // (review of #3433) the signed-in member: the dock's remembered width is theirs (layoutDockWidth.js)
+  memberId = null,
 }) {
   const { prefs, setPref, loading: prefsLoading } = usePreferences()
   const stored = useMemo(() => readDockPref(prefs?.[DOCK_PREF]), [prefs])
@@ -95,6 +99,25 @@ export default function LayoutDock({
   // Every tab + the ＋ at natural width: the lane's flex-basis, so the lane is exactly
   // as wide as its tabs when the row has room and shrinks (and re-measures) when not.
   const [natural, setNatural] = useState(0)
+  // (2026-11-30, zero shifts) the remembered lane (layoutDockWidth.js), this member's
+  const remembered = useMemo(() => readDockWidth(memberId), [memberId])
+  const [fontsReady, setFontsReady] = useState(() => typeof document === 'undefined' || !document.fonts || document.fonts.status === 'loaded')
+  useEffect(() => {
+    if (fontsReady || typeof document === 'undefined' || !document.fonts?.ready) return undefined
+    let alive = true
+    document.fonts.ready.then(() => { if (alive) setFontsReady(true) }, () => {})
+    return () => { alive = false }
+  }, [fontsReady])
+  const pending = !!(loading || prefsLoading)
+  // (review of #3433, N1) a hash of the tabs, never their names (layoutDockWidth.js)
+  const dockSig = useMemo(() => dockSigHash(`${slots.map((s) => `${s.entry.id}:${s.entry.name}`).join('|')}|${activeId ?? ''}|${dirty ? 1 : 0}`), [slots, activeId, dirty])
+  const laneW = dockLaneWidth({ natural, remembered, pending, fontsReady, sig: dockSig })
+  // remembered once the list is in and the page's font has loaded: the width the next document starts from
+  useEffect(() => {
+    if (pending || !fontsReady || !(natural > 0) || memberId == null) return
+    if (remembered && remembered.sig === dockSig && remembered.natural === natural) return
+    writeDockWidth(memberId, { sig: dockSig, natural })
+  }, [pending, fontsReady, natural, dockSig, remembered, memberId])
 
   const measure = useCallback(() => {
     const strip = stripRef.current
@@ -357,7 +380,7 @@ export default function LayoutDock({
       aria-label="Saved layouts"
       data-guide="workspace.layouts"
     >
-      <div className={styles.lane} ref={stripRef} style={(natural && !creating) ? { flexBasis: natural + 1, width: natural + 1 } : undefined /* not while naming a new layout: the measured width has no room for the name box (owner 11-16: the + showed a clipped "Nam"). */ /* width too: the dock's own size comes from its children's WIDTH, not their flex-basis (owner test 11-16: tabs collapsed to one with room to spare) */}>
+      <div className={styles.lane} ref={stripRef} style={(laneW && !creating) ? { flexBasis: laneW + 1, width: laneW + 1 } : undefined /* not while naming a new layout: the measured width has no room for the name box (owner 11-16: the + showed a clipped "Nam"). */ /* width too: the dock's own size comes from its children's WIDTH, not their flex-basis (owner test 11-16: tabs collapsed to one with room to spare) */}>
       <div className={styles.strip}>
         {shown.map(s => renderItem(s))}
         {showProvisional && renderItem({ entry: { id: '__provisional', name: provisional }, index: -1 }, true)}

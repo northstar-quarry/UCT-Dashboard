@@ -316,6 +316,9 @@ export function createNetwork({
   const lakeSettled = new Map()
   /** (2026-11-28) key -> the depth at which a lake load proved it holds ALL the lake's history (historyFeed `complete`) */
   const lakeComplete = new Map()
+  /** (follow-up of #3391, F1) keys whose last lake load FAILED (not aborted): nothing more is coming from it now, which is
+   *  not "the lake has no more" (lakeUnavailable). Cleared when a load settles or a new one starts. */
+  const lakeFailed = new Set()
   /** (review of #3038) key -> the depth at which the deep D/W/M history joined from a SEALED, NON-PARTIAL answer */
   const deepComplete = new Map()
   const LAKE_SETTLED_MAX = 2000
@@ -1627,7 +1630,18 @@ export function createNetwork({
           if (typedLoad && lakeTyped.get(key) === typedLoad) lakeTyped.delete(key)
           // ⛔ (F2, 2026-11-28) A LOAD THAT FAILED SETTLED NOTHING: recorded as settled at what is held, it read "nothing more
           // is coming" (lakePending false) and woke the hold to paint the shallow rows. Still due; a later load asks again.
-          if (failed) return
+          // ⛔ (follow-up of #3391, F1) ...but it is not one still coming either: marked failed (lakeUnavailable) and its
+          // waiters woken, so a hold on it ends and the chart paints with its unavailable note, never busy until the bound.
+          // An ABORTED load (the typed text moved on) is neither: still due, silently.
+          if (failed) {
+            if (!aborted() && lakeSeeds.get(key) == null) {
+              lakeFailed.add(key)
+              if (lakeFailed.size > LAKE_SETTLED_MAX) lakeFailed.delete(lakeFailed.values().next().value)
+              _noteSettled(key)
+            }
+            return
+          }
+          lakeFailed.delete(key)
           const cur = registry.peek(key)
           const held = cur?.bars.length
           if (held == null) return          // nothing to join into: still due when the key is built
@@ -1649,6 +1663,7 @@ export function createNetwork({
           }
           _noteSettled(key)
         })
+      lakeFailed.delete(key)   // a load is out again: due, not unavailable
       lakeSeeds.set(key, p)
       return p
     },
@@ -1669,7 +1684,16 @@ export function createNetwork({
       const held = registry.peek(key)?.bars.length ?? 0
       if (held >= lakeTargetBars(parseKey(key)?.tf)) return false
       const settled = lakeSettled.get(key)
+      // (follow-up of #3391, the #3388 warm trap) a key settled deeper than its cap and TRIMMED to it off screen reads due
+      // again (held < settled): correct ONLY because the press back's subscribe starts a fresh load (index._start ->
+      // lakeSeed, which loads an entry shallower than its settled depth) and that load's settle ends the hold. Rail:
+      // useBarSnapshotBars.tfViewShortIntraday T1.
       return settled == null || held < settled
+    },
+    /** (follow-up of #3391, F1) Is the lake's depth UNAVAILABLE for `key` now: its last load failed (not aborted), and none is
+     *  out again? Not settled ("nothing more exists"): a chart short of its view says so (useBarSnapshotBars). */
+    lakeUnavailable(key) {
+      return lakeFailed.has(key) && !lakeSeeds.has(key) && !!lakeCarriesKey(key)
     },
     /**
      * Is the deep sealed history of D/W/M `key` still DUE (see `deepPrimes`)? The split applies, the

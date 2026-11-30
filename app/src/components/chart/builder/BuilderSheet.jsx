@@ -129,6 +129,8 @@ import MemberPane from './memberPane/MemberPane'
 // ⭐ STUDIO R5 — Inspect a bar. Loaded on demand: it brings the engine's headless export, which
 // this window's own first open does not need.
 const InspectBarPanel = lazy(() => import('./inspect/InspectBarPanel'))
+// ⭐ H13 — comments on a bar of a shared indicator, loaded when the Share tab is opened
+const BarComments = lazy(() => import('./comments/BarComments'))
 // ⭐⭐ H6 — why did a formula condition fire on a bar: loaded on demand, like Inspect a bar
 const WhyFiredPanel = lazy(() => import('./inspect/WhyFiredPanel'))
 // ⭐ H11 / H14 — the refinement panel and the lesson, loaded when the draft's proofs are shown
@@ -3465,6 +3467,15 @@ export default function BuilderSheet({
               noun={noun === 'indicator' ? 'indicator' : 'formula'}
             />
           )}
+          {/* ⭐ H13 — comments on a bar of this (shared) indicator: the author and the members it is shared with.
+              The author's "Ask for a fix" puts the comment in the assistant's box; nothing changes until they send
+              it and press Apply. */}
+          {buildMode === 'share' && editing && Array.isArray(bars) && bars.length > 0 ? (
+            <Suspense fallback={null}>
+              <BarComments defId={editing.defId} bars={bars} tf={tf}
+                onPropose={(text) => { setPrefill({ text }); setBuildMode('ask') }} />
+            </Suspense>
+          ) : null}
 
 
                 {/* The member's own Pine, drawn whole — beside the script and the formula. */}

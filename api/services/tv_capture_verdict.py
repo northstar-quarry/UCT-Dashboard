@@ -46,7 +46,8 @@ def _ledger_key(path: pathlib.Path):
         st = os.stat(path)
     except OSError:
         return None
-    return (st.st_mtime_ns, st.st_size)
+    # the PATH is part of the key: two ledgers written in the same tick with the same size are two ledgers
+    return (str(path), st.st_mtime_ns, st.st_size)
 
 
 def _index(path: pathlib.Path) -> dict | None:

@@ -1027,6 +1027,18 @@
       ]
     },
     {
+      "key": "uct.layoutDockWidth.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "cache",
+      "label": "Charts toolbar: each member's saved-layout tabs' remembered width on this device (no toolbar jump while the list loads)",
+      "files": [
+        "app/src/pages/charts/LayoutDock.jsx",
+        "app/src/pages/charts/layoutDockWidth.js"
+      ]
+    },
+    {
       "key": "uct.plotwindow.off",
       "store": "localStorage",
       "scope": "device-local",

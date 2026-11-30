@@ -1960,6 +1960,114 @@ def data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     return out
 
 
+#: ⭐⭐ H3 (2026-11-29) -- ASK FOR MISSING DATA. The data families UCT has NO formula read for, each with the phrases
+#: that ask for it. ⛔ A family is listed here only while no read of `formula_data_reads()` speaks of it:
+#: `tests/test_ask_for_missing_data.py` reads every served read's words against every phrase and fails by name, so a
+#: family UCT starts serving can never be told "UCT has no ..." (implied volatility, put/call, GEX, insider buying and
+#: a news count ARE served, and are not here). ``econ`` marks the family whose public series UCT already reads in its
+#: economic data store (`api/services/econ`), offered by name (`data_gap_sources`).
+DATA_GAPS: Tuple[Dict[str, Any], ...] = (
+    {"id": "economic_data", "label": "economic data (CPI, jobs, GDP, interest rates and yields)", "econ": True,
+     "asked": ("cpi", "ppi", "inflation", "gdp", "unemployment", "jobless claims", "nonfarm payrolls", "payrolls",
+               "treasury yields", "treasury yield", "bond yields", "interest rates", "fed funds rate", "retail sales",
+               "pmi", "ism", "economic data", "macro data")},
+    {"id": "open_interest", "label": "open interest (options or futures contracts outstanding)", "econ": False,
+     "asked": ("open interest",)},
+    {"id": "news_text", "label": "news headlines and social posts (what the headlines or posts say)", "econ": False,
+     "asked": ("headlines", "headline sentiment", "news sentiment", "tweets", "twitter", "social media", "reddit",
+               "stocktwits")},
+    {"id": "analyst_ratings", "label": "analyst ratings and price targets", "econ": False,
+     "asked": ("analyst rating", "analyst ratings", "price target", "price targets", "upgrades", "downgrades",
+               "analyst estimates revisions")},
+    {"id": "institutional_ownership", "label": "institutional ownership (fund holdings and 13F filings)",
+     "econ": False, "asked": ("institutional ownership", "institutional holdings", "13f", "fund holdings")},
+)
+DATA_GAP_IDS = frozenset(g["id"] for g in DATA_GAPS)
+DATA_GAP_SOURCES_MAX = 3
+
+
+def _words_of(message: Any) -> str:
+    return " " + " ".join(re.findall(r"[a-z0-9]+", str(message or "").lower())) + " "
+
+
+def _phrase_in(phrase: str, words: str) -> bool:
+    return (" " + " ".join(re.findall(r"[a-z0-9]+", phrase.lower())) + " ") in words
+
+
+def data_gaps_asked(message: Any) -> List[Dict[str, Any]]:
+    """The `DATA_GAPS` families the request's own words ask for, in the table's order."""
+    words = _words_of(message)
+    return [g for g in DATA_GAPS if any(_phrase_in(p, words) for p in g["asked"])]
+
+
+def data_gap_sources(message: Any) -> List[Dict[str, str]]:
+    """The public series UCT ALREADY READS (its economic data store's member series) that the request's words name,
+    most specific first, at most `DATA_GAP_SOURCES_MAX`. ⛔ Read off the registry, never written here: a request
+    naming no series there is offered none. Never raises (an unreadable registry offers none)."""
+    try:
+        from api.services.econ import registry
+        rows = registry.search_view()
+    except Exception:                              # noqa: BLE001
+        logger.exception("[converse] the economic data registry could not be read")
+        return []
+    words = _words_of(message)
+    scored = []
+    for i, r in enumerate(rows):
+        phrases = [p for p in [r.get("short_name") or "", *(r.get("synonyms") or [])] if len(p) >= 3]
+        hit = max((len(p) for p in phrases if _phrase_in(p, words)), default=0)
+        if hit:
+            scored.append((-hit, i, r))
+    scored.sort(key=lambda x: (x[0], x[1]))
+    return [{"symbol": f"ECON:{r['symbol']}", "name": r["short_name"], "agency": r["agency"]}
+            for _, _, r in scored[:DATA_GAP_SOURCES_MAX]]
+
+
+def _declined(result: Mapping[str, Any]) -> bool:
+    """Did the turn end with UCT saying it cannot build this (never a question, a change, or a failure of ours)?"""
+    if result.get("ok") is True:
+        return result.get("disposition") == "unsupported"
+    return str(result.get("gate") or "").startswith(("unsupported:", "concept:"))
+
+
+def data_gap_sentence(gaps: List[Mapping[str, Any]], sources: List[Mapping[str, str]], filed: bool) -> str:
+    named = " or ".join(g["label"] for g in gaps)
+    out = f"UCT has no {named} that a formula can read."
+    if filed:
+        out += " Your request for it is filed with UCT's data requests."
+    if sources:
+        listed = "; ".join(f"{s['name']} ({s['agency']})" for s in sources)
+        out += (f" UCT already reads {listed} from public sources: add it to the chart as its own economic "
+                "indicator from Add indicator, Economic.")
+    return out
+
+
+def with_data_gap(result: Mapping[str, Any], message: Any) -> Dict[str, Any]:
+    """⭐⭐ H3 -- on a turn UCT declined that asks for data a formula cannot read, the gap BY NAME: which family, the
+    public series UCT already reads for it (econ families only, read off the registry), and the data request filed
+    (`_record_turn` files it, and says whether it did). Returns a NEW result; any other turn is unchanged."""
+    out = dict(result)
+    if not _declined(out):
+        return out
+    gaps = data_gaps_asked(message)
+    if not gaps:
+        return out
+    sources = data_gap_sources(message) if any(g["econ"] for g in gaps) else []
+    out["data_gap"] = {"families": [{"id": g["id"], "label": g["label"]} for g in gaps], "sources": sources,
+                       "said": data_gap_sentence(gaps, sources, False), "filed": False}
+    return out
+
+
+def data_gap_filed(result: Dict[str, Any], filed: bool) -> None:
+    """Say whether the data request was filed (the turn's telemetry row was written), in place."""
+    gap = result.get("data_gap")
+    if not isinstance(gap, dict):
+        return
+    by_id = {g["id"]: g for g in DATA_GAPS}
+    gaps = [by_id[f["id"]] for f in gap["families"] if f.get("id") in by_id]
+    gap["filed"] = bool(filed)
+    gap["said"] = data_gap_sentence(gaps, gap.get("sources") or [], bool(filed))
+
+
 def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     """⭐⭐ E106 -- what a turn is told about the UCT data a formula may read: the reads served on THIS chart that the
     request's own words point at (at most ``DATA_READS_PER_TURN``, ranked by shared words), and every family's count;
@@ -6559,6 +6667,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
             result = {"ok": False, "gate": "rate:busy", "reason": dc.REFUSALS["rate:busy"]}
     if asks_for_strategy(message):
         result = with_strategy_sentence(result)                        # the door's sentence, never "no strategy tester"
+    result = with_data_gap(result, message)                            # ⭐⭐ H3: data a formula cannot read, by name
     if not accepts_note_by(accepts) and isinstance(result.get("envelope"), Mapping):
         result["envelope"] = _own_notes_only(result["envelope"])      # an older tab: the answer it always got
     latency_ms = int((time.monotonic() - started) * 1000)
@@ -6572,8 +6681,9 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                    examples=trace.get("examples"), mended=trace.get("mended"))
     except Exception:                              # noqa: BLE001 -- telemetry never breaks a turn
         logger.exception("[converse] usage accounting failed")
-    _record_turn(user_id, conversation_id, result, admin=admin, message=message,
-                 latency_ms=latency_ms, learned=trace)
+    logged = _record_turn(user_id, conversation_id, result, admin=admin, message=message,
+                          latency_ms=latency_ms, learned=trace)
+    data_gap_filed(result, logged)                                     # ⭐⭐ H3: the data request is that row
     # ⭐ F1 (2026-11-16): how much of today's allowance is left, so the dock can say so before
     # it runs out rather than only when it has. A SHARE, never dollars. Never breaks a turn.
     try:
@@ -6747,15 +6857,22 @@ def learned_fields(result: Mapping[str, Any], learned: Optional[Mapping[str, Any
 def _record_turn(user_id: Any, conversation_id: Any, result: Mapping[str, Any], *,
                  admin: bool, message: Any, latency_ms: int,
                  learned: Optional[Mapping[str, Any]] = None) -> None:
-    """⛔ NEVER RAISES and stores SHAPE ONLY (indicator_telemetry's allowlists)."""
+    """⛔ NEVER RAISES and stores SHAPE ONLY (indicator_telemetry's allowlists). True when the row was written.
+
+    ⭐⭐ H3: a turn carrying a `data_gap` files its data request HERE, as the closed family ids (`data_request`): the
+    demand-mining store (`indicator_telemetry.authoring_demand`) ranks them by distinct members. The member's words
+    are never stored (the store's own rule), so the request IS the refused family."""
     try:
         from api.services import indicator_telemetry
         usage = result.get("usage") or {}
+        gap = result.get("data_gap") if isinstance(result.get("data_gap"), Mapping) else None
+        asked_data = ",".join(f["id"] for f in gap["families"]) if gap else None
         per_call = usage.get("per_call") or []
         envelope = result.get("envelope") or {}
         ops = [o.get("op") for o in (envelope.get("ops") or []) if isinstance(o, Mapping)]
-        indicator_telemetry.log_event(
+        return indicator_telemetry.log_event(
             user_id, "converse_turn",
+            data_request=asked_data,
             conversation_id=conversation_key(conversation_id),
             access="admin" if admin else "cohort",
             disposition=result.get("disposition") or "none",
@@ -6782,6 +6899,7 @@ def _record_turn(user_id: Any, conversation_id: Any, result: Mapping[str, Any], 
         )
     except Exception:                              # noqa: BLE001
         logger.exception("[converse] turn telemetry failed")
+        return False
 
 
 def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
