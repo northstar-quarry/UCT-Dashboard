@@ -75,6 +75,8 @@ const TYPE_ICONS = {
   news_match: 'wire',
   // H8: the nightly re-check of a saved indicator found values that moved (`definition_recheck.py`).
   indicator_recheck: 'refresh',
+  // G15: the nightly "find more like this" scan found symbols where a marked signal fired (`definition_find_more.py`).
+  indicator_find_more: 'search',
 }
 
 const SEV_CLASS = {

@@ -24,7 +24,7 @@ def test_a_term_with_a_twin_carries_the_house_formula_and_one_without_does_not()
     ]})
     adr, cap = notes["matched_terms"]
     assert adr["chart_formula"] == dc.formula_for(chart_twins.TWINS["adr_pct"])
-    assert "21" in adr["chart_formula"] and "high" in adr["chart_formula"]
+    assert "20" in adr["chart_formula"] and "high" in adr["chart_formula"]
     assert "use this formula" in adr["rule"]
     assert cap == {"wrote": "market cap", "entry": "market_cap"}        # unchanged: no chart form
 

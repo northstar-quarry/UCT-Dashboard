@@ -9,6 +9,7 @@ import MorningWireIndexes from '../components/tiles/MorningWireIndexes'
 import MarketClock from '../components/tiles/MarketClock'
 import CatalystTable from '../components/tiles/CatalystTable'
 import WireArchive from '../components/wire/WireArchive'
+import WireIndicatorStrip from '../components/wire/WireIndicatorStrip'
 import useReadAloudFollow from '../hooks/useReadAloudFollow'
 import useHubMode from '../hub/useHubMode'
 import useWireSection from '../hub/sections/wireSection'
@@ -203,6 +204,8 @@ export default function MorningWire() {
   // which a 5-min SWR revalidation leaves unchanged).
   const rundownHtml = useMemo(() => ({ __html: settleLoadingPlaceholders(rundown?.html || '') }), [rundown?.html])
   const pickSyms = useMemo(() => (interestOn ? topPickSyms(rundown?.html) : []), [interestOn, rundown?.html])
+  // H15: the wire's own Top picks, for the member's PRIVATE in-app indicator strip (WireIndicatorStrip; nothing is posted)
+  const wireNames = useMemo(() => topPickSyms(rundown?.html), [rundown?.html])
 
   // Follow-along: highlight + scroll to the briefing block being read aloud.
   const rundownRef = useRef(null)
@@ -467,6 +470,7 @@ export default function MorningWire() {
                 )
                 : <SkeletonTileContent lines={12} />
           }
+          {rundown?.html && wireNames.length > 0 && <WireIndicatorStrip syms={wireNames} />}
         </div>
       </TileCard>
 

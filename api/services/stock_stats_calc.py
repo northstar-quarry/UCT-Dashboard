@@ -14,11 +14,11 @@ one exists. A statistic the history is too short for is `None` with what it need
    realized vol    `realized_vol.annualized_hv` (the sample standard deviation of daily log
                    returns, x sqrt(252)) over the last 20 and 60 returns. Needs 21 / 61 sessions.
    ADR, 52 weeks,  the Screener's own `technicals.compute_technicals` over the same 400 sessions:
-   rel. volume     ADR% (mean of (high - low) / close over 21 sessions), the distance from the
+   rel. volume     ADR% (100 * (mean of high / low - 1) over 20 sessions), the distance from the
                    52-week high and low (intraday high / low of the last 252 sessions), relative
                    volume (`technicals.volume_ratio`: the newest session's volume over the mean of
                    the 30 sessions before it) and the 50-session average volume. ADR in dollars is
-                   the mean of (high - low) over the same 21 sessions.
+                   the mean of (high - low) over the same 20 sessions.
    avg volume 20   the mean of the last 20 sessions' volume (`technicals._mean_volume`'s rule: any
                    missing volume in the window and there is no average).
    up / down days  the share of daily close-to-close returns over the last year (sessions after the
@@ -83,8 +83,8 @@ ATR_SEED_BARS = 400
 RV_SESSIONS = (20, 60)
 #: average volume windows, in sessions
 VOLUME_SESSIONS = (20, 50)
-#: the ADR window (the Screener's `adr_pct`)
-ADR_SESSIONS = 21
+#: the ADR window (the Screener's `adr_pct`, `technicals._WINDOW_BARS`; held equal by tests/test_adr_one_definition.py)
+ADR_SESSIONS = 20
 #: relative volume's base: the sessions before the newest one (`technicals.volume_ratio`'s window)
 RELVOL_BASE = 30
 #: the 52-week window, in sessions

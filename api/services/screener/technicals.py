@@ -360,6 +360,16 @@ def holds_whole_life(bars, ipo_date) -> bool:
     return first <= listed + _dt.timedelta(days=_LISTING_GRACE_DAYS)
 
 
+def _adr_window(bars) -> list:
+    """The bars an ADR reads: those with a positive low (a ratio high / low exists)."""
+    return [b for b in bars if b["l"] and b["l"] > 0]
+
+
+def _adr_of(window) -> float:
+    """The CLASSIC ADR %: 100 * (mean(high / low) - 1), to 2 places (owner ruling 2026-11-30)."""
+    return round((sum(b["h"] / b["l"] for b in window) / len(window) - 1) * 100, 2)
+
+
 def _window_full(bars, column, ipo_date=None, *, listing_exempt=False) -> bool:
     """Whether ``bars`` hold the whole window ``column`` reads (``_WINDOW_BARS``);
     with ``listing_exempt``, a series that begins at the listing also counts."""
@@ -520,7 +530,7 @@ _WINDOW_BARS = {
     "prev_day_low": 2, "prev_day_close": 2,
     "adr_pct_1w": 6, "chg_pct_1w": 6,
     "atr_pct": 15, "vol_ratio": 31,
-    "adr_pct": 21, "dist_20d_high_pct": 20, "dist_20d_low_pct": 20,
+    "adr_pct": 20, "dist_20d_high_pct": 20, "dist_20d_low_pct": 20,
     "pct_vs_sma20": 20, "chg_pct_1m": 22,
     "pct_vs_sma50": 50, "above_50sma": 50, "atr_ext_sma50": 50,
     "pole_pct": 60,
@@ -771,25 +781,24 @@ def compute_technicals(bars: list[dict], ipo_date=None) -> dict:
             out["ma_stack"] = "bear"
         else:
             out["ma_stack"] = "partial"
-    # ADR% over the last 21 sessions.
+    # ADR% over the last 20 sessions: the CLASSIC 100 * (mean(high / low) - 1)
+    # (owner ruling 2026-11-30: UCT's one ADR %; it was (high - low) / close over
+    # 21 until then). `chart_twins.TWINS["adr_pct"]` is the same maths per bar.
     #
     # ⛔ THE NUMERATOR AND THE DENOMINATOR MUST COUNT THE SAME BARS. This used to
-    # skip bars with a falsy close in the SUM (`... for b in window if b["c"]`)
-    # while dividing by `len(window)`, so a single zero close in the 21-bar
-    # window understated ADR by ~4.8% with nothing reported — and `usable_bars`
-    # admits `c == 0` (it checks finiteness, not positivity), so the path is
-    # reachable and one such row exists in the daily store today. Filtering the
-    # window ONCE makes the two agree by construction.
+    # skip bars with a falsy divisor in the SUM while dividing by `len(window)`,
+    # so a single zero in the window understated ADR with nothing reported — and
+    # `usable_bars` checks finiteness, not positivity, so the path is reachable.
+    # Filtering the window ONCE (`_adr_window`) makes the two agree by construction.
     #
     # ⛔ AND THE WINDOW MUST BE FULL: an "ADR%" over a fortnight is not the
-    # 21-session ADR, it is a different, noisier number under its name. No
-    # listing exception here — 21 sessions is a month, and a name a month old
+    # 20-session ADR, it is a different, noisier number under its name. No
+    # listing exception here — 20 sessions is a month, and a name a month old
     # simply has no ADR yet.
-    window = ([b for b in bars[-21:] if b["c"]]
+    window = (_adr_window(bars[-_WINDOW_BARS["adr_pct"]:])
               if _window_full(bars, "adr_pct") else [])
     if window:
-        adr = sum((b["h"] - b["l"]) / b["c"] for b in window) / len(window)
-        out["adr_pct"] = round(adr * 100, 2)
+        out["adr_pct"] = _adr_of(window)
     # ATR% is Wilder's TRUE range — NOT a second name for ADR. See `_atr_pct`.
     atr_pct = _atr_pct(bars)
     out["atr_pct"] = round(atr_pct, 2) if atr_pct is not None else None
@@ -882,10 +891,9 @@ def compute_technicals(bars: list[dict], ipo_date=None) -> dict:
     # 5-bar ADR — the range-based weekly volatility (same formula as adr_pct,
     # 5-session window). NOT a stdev; the parity matrix maps Finviz
     # "Volatility W" here and "Volatility M" to the existing adr_pct.
-    w5 = [b for b in bars[-5:] if b["c"]]
+    w5 = _adr_window(bars[-5:])
     if w5:
-        out["adr_pct_1w"] = round(
-            sum((b["h"] - b["l"]) / b["c"] for b in w5) / len(w5) * 100, 2)
+        out["adr_pct_1w"] = _adr_of(w5)
     # Same full-window rule as ADR: a "20-day" extreme over fewer sessions is
     # a shorter window's extreme under the 20-day name.
     if _window_full(bars, "dist_20d_high_pct"):

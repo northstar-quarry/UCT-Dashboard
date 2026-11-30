@@ -834,6 +834,19 @@
    ],
    "fast": false
   },
+  "definition.valueOn": {
+   "domain": "definition",
+   "group": "definitions",
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false
+  },
   "drawing.add": {
    "domain": "drawing",
    "group": "drawingTools",

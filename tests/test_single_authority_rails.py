@@ -640,18 +640,19 @@ def test_atr_pct_refuses_rather_than_falling_back_to_adr_on_a_short_series():
 
 
 def test_adr_counts_the_same_bars_in_its_numerator_and_its_denominator():
-    """A zero close was skipped by the sum and counted by the divisor, which
-    understated ADR by ~4.8% per affected bar with nothing reported. `usable_bars`
-    admits `c == 0` (it checks finiteness, not positivity), so the path is live."""
+    """A zero divisor was skipped by the sum and counted by the divisor, which
+    understated ADR per affected bar with nothing reported. `usable_bars` checks
+    finiteness, not positivity, so the path is live. Since the classic ADR
+    (owner ruling 2026-11-30) the divisor is the LOW, so a zero low is the hole."""
     from api.services.screener import technicals
 
     clean = [{"t": 20250101 + i, "o": 10.0, "h": 10.5, "l": 9.5, "c": 10.0, "v": 1}
              for i in range(21)]
     holed = [dict(b) for b in clean]
-    holed[5]["c"] = 0.0
-    # 20 identical bars of (10.5-9.5)/10 = 0.10 → 10.00%, whatever the 21st is.
-    assert technicals.compute_technicals(clean)["adr_pct"] == 10.0
-    assert technicals.compute_technicals(holed)["adr_pct"] == 10.0
+    holed[5]["l"] = 0.0
+    # identical bars of 10.5 / 9.5 - 1 = 0.10526 → 10.53%, whatever the hole is.
+    assert technicals.compute_technicals(clean)["adr_pct"] == 10.53
+    assert technicals.compute_technicals(holed)["adr_pct"] == 10.53
 
 
 # ═════════════════════════════════════════════════════════════════════════════

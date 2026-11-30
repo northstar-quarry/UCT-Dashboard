@@ -103,7 +103,11 @@ def test_the_gate_tested_is_the_gate_a_member_would_see_today():
     assert spec.RS_LINE_EMA_SESSIONS == rs.DEFAULT_MA_LENGTH
     assert spec.HIGH_SESSIONS == rs.DEFAULT_LOOKBACK
     assert spec.TREND_RISING_SESSIONS == technicals.RISING_SPAN
-    assert spec.ADR_SESSIONS == technicals._WINDOW_BARS["adr_pct"]
+    # ⭐ THE ONE RECORDED DIFFERENCE, A DECISION: the owner ruled on 2026-11-30 that UCT's ADR % is the classic
+    # 100 * (sma(high / low, 20) - 1), and the Screener's column (which the live gate reads) moved to it. This test,
+    # pre-registered 2026-11-14, keeps its own (high - low) / close over 21 (`panel.py`); a rerun against today's
+    # gate needs a new dated specification. Both sides are pinned so neither moves silently.
+    assert spec.ADR_SESSIONS == 21 and technicals._WINDOW_BARS["adr_pct"] == 20
 
 
 # ───────────────────────── quintiles and lists ───────────────────────────────

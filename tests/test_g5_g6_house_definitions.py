@@ -48,7 +48,7 @@ def memory_of(account, user_id="u1"):
 
 
 def adr(n):
-    tree = op("*", call("sma", op("/", op("-", S("high"), S("low")), S("close")), num(n)), num(100))
+    tree = op("*", op("-", call("sma", op("/", S("high"), S("low")), num(n)), num(1)), num(100))   # the classic ADR %
     return env(0, [{"op": "create", "name": f"ADR % ({n})", "placement": "pane", "outputs": [{"key": "adr", "tree": tree}]}])
 
 
@@ -67,7 +67,7 @@ def test_UCTs_number_is_read_from_the_cited_artifact():
     t = trader_terms.term("adr_percent")
     assert t["source"] == {"kind": "chart_twin", "column": "adr_pct"}
     assert trader_terms.firm_tree(t) is chart_twins.TWINS["adr_pct"]
-    assert house_terms.house_number(t) == 21
+    assert house_terms.house_number(t) == 20
     assert house_terms.house_number(trader_terms.term("undercut_and_rally")) is None     # UCT publishes none: asked
 
 
@@ -83,15 +83,15 @@ def test_the_new_terms_are_found_in_a_members_words():
 
 def test_a_member_sets_and_forgets_their_own_number(account):
     mem = memory_of(account)
-    assert dc.set_memory(mem, "term_adr_percent", 20) is True
-    assert house_terms.override_of(mem, trader_terms.term("adr_percent")) == 20
-    for bad in (1, 261, 2.5, True, "20", None):
+    assert dc.set_memory(mem, "term_adr_percent", 21) is True
+    assert house_terms.override_of(mem, trader_terms.term("adr_percent")) == 21
+    for bad in (1, 261, 2.5, True, "21", None):
         assert dc.set_memory(mem, "term_adr_percent", bad) is False, bad
-    assert dc.set_memory(mem, "term_nope", 20) is False
+    assert dc.set_memory(mem, "term_nope", 21) is False
     view = dc.memory_view(mem)
     rows = {r["term"]: r for r in view["terms"]}
-    assert rows["adr_percent"]["house_number"] == 21 and rows["adr_percent"]["mine"]["value"] == 20
-    assert "21 bars" in rows["adr_percent"]["house"] and "20 bars" in rows["adr_percent"]["mine"]["said"]
+    assert rows["adr_percent"]["house_number"] == 20 and rows["adr_percent"]["mine"]["value"] == 21
+    assert "20 bars" in rows["adr_percent"]["house"] and "21 bars" in rows["adr_percent"]["mine"]["said"]
     assert rows["undercut_and_rally"]["mine"] is None and view["remembers"] == 1
     assert mem.forget("term_adr_percent") is True and dc.memory_view(mem)["remembers"] == 0
     # only a number is ever stored: the account row holds no sentence
@@ -109,27 +109,27 @@ def test_readings_keep_only_the_one_value_for_known_terms():
 
 def test_the_members_own_ADR_is_built_said_and_offered_back_as_UCTs(conv, account, clean_env, model):
     mem = memory_of(account)
-    dc.set_memory(mem, "term_adr_percent", 20)
-    client = model([emits(adr(20))])
+    dc.set_memory(mem, "term_adr_percent", 21)
+    client = model([emits(adr(21))])
     r = conv.converse("plot the ADR", user_id="u1", view=empty_view(0), chart=CHART, memory=mem, accepts=["note.by"])
     assert r["ok"] is True and r["disposition"] == "change" and len(client.calls) == 1, r
-    assert "plot the ADR. ADR % over the last 20 bars" in sent(client)
-    assert any(t.startswith("“ADR” is read as your own definition: the average of (high - low) / close over the last 20 "
-                            "bars") and "UCT's uses 21." in t for t in said(r))
+    assert "plot the ADR. ADR % over the last 21 bars" in sent(client)
+    assert any(t.startswith("“ADR” is read as your own definition: the average of (high / low - 1) over the last 21 "
+                            "bars") and "UCT's uses 20." in t for t in said(r))
     # one sentence for the term, theirs: never a second one calling it UCT's or "the numbers you gave"
     assert not any("UCT's definition" in t or "numbers you gave" in t for t in said(r))
     flip = next(f for f in r["flips"] if f["id"] == "term:adr_percent")
-    assert flip["choices"] == [{"label": "Use UCT's (21 bars)", "message": "plot the ADR",
+    assert flip["choices"] == [{"label": "Use UCT's (20 bars)", "message": "plot the ADR",
                                 "readings": {"adr_percent": "house"}}]
 
 
 def test_a_change_that_ignores_the_members_number_is_repaired_and_never_offered_under_their_name(conv, account, clean_env, model):
     mem = memory_of(account)
-    dc.set_memory(mem, "term_adr_percent", 20)
-    client = model([emits(adr(21)), emits(adr(20))])
+    dc.set_memory(mem, "term_adr_percent", 21)
+    client = model([emits(adr(20)), emits(adr(21))])
     r = conv.converse("plot the ADR", user_id="u1", view=empty_view(0), chart=CHART, memory=mem)
     assert r["ok"] is True and len(client.calls) == 2 and r["refused_attempts"][0]["gate"] == "envelope:house-number-unused"
-    client = model([emits(adr(21)), emits(adr(21))])
+    client = model([emits(adr(20)), emits(adr(20))])
     r = conv.converse("plot the ADR", user_id="u1", view=empty_view(0), chart=CHART, memory=mem)
     assert r["ok"] is False and r["gate"] == "envelope:house-number-unused" and "envelope" not in r
     assert r["reason"] == dc.REFUSALS["envelope:house-number-unused"] or "your own number" in r["reason"]
@@ -137,17 +137,17 @@ def test_a_change_that_ignores_the_members_number_is_repaired_and_never_offered_
 
 def test_a_pressed_flip_reads_UCTs_and_the_members_own_number_wins(conv, account, clean_env, model):
     mem = memory_of(account)
-    dc.set_memory(mem, "term_adr_percent", 20)
-    client = model([emits(adr(21))])
+    dc.set_memory(mem, "term_adr_percent", 21)
+    client = model([emits(adr(20))])
     r = conv.converse("plot the ADR", user_id="u1", view=empty_view(0), chart=CHART, memory=mem, accepts=["note.by"],
                       readings={"adr_percent": "house"})
-    assert r["ok"] is True and "over the last 20 bars" not in sent(client)
+    assert r["ok"] is True and "over the last 21 bars" not in sent(client)
     assert any(t.startswith("“ADR” is read as UCT's definition") for t in said(r))
     assert "flips" not in r or not any(f["id"] == "term:adr_percent" for f in r["flips"])
     # a number written beside the term is the member's own for this request
     client = model([emits(adr(10))])
     r = conv.converse("plot a 10 day ADR", user_id="u1", view=empty_view(0), chart=CHART, memory=mem)
-    assert r["ok"] is True and "over the last 20 bars" not in sent(client)
+    assert r["ok"] is True and "over the last 21 bars" not in sent(client)
 
 
 def test_an_undercut_and_rally_is_not_asked_when_the_member_has_their_own_lookback(conv, account, clean_env, model):
@@ -202,12 +202,12 @@ def test_a_VCP_and_stage_2_are_asked_with_no_model_call(conv, clean_env, model, 
 # ── the guard, by itself ──
 
 def test_the_guard_reads_every_number_a_change_builds_with():
-    applied = [{"id": "adr_percent", "n": 20, "wrote": "ADR"}]
-    assert house_terms.override_problem(adr(20), applied) is None
-    assert "20" in house_terms.override_problem(adr(21), applied)
-    slot = {**adr(21), "ops": [{"op": "set_slot", "slot": "value#1", "value": 20}]}
+    applied = [{"id": "adr_percent", "n": 21, "wrote": "ADR"}]
+    assert house_terms.override_problem(adr(21), applied) is None
+    assert "21" in house_terms.override_problem(adr(20), applied)
+    slot = {**adr(20), "ops": [{"op": "set_slot", "slot": "value#1", "value": 21}]}
     assert house_terms.override_problem(slot, applied) is None
-    setting = {**adr(21), "ops": [{"op": "create", "name": "x", "inputs": [{"key": "len", "default": 20}], "outputs": []}]}
+    setting = {**adr(20), "ops": [{"op": "create", "name": "x", "inputs": [{"key": "len", "default": 21}], "outputs": []}]}
     assert house_terms.override_problem(setting, applied) is None
-    assert house_terms.override_problem({**adr(21), "disposition": "answer"}, applied) is None
-    assert house_terms.override_problem(adr(21), []) is None
+    assert house_terms.override_problem({**adr(20), "disposition": "answer"}, applied) is None
+    assert house_terms.override_problem(adr(20), []) is None
