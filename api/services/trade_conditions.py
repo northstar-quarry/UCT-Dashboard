@@ -337,7 +337,9 @@ def start_background_load() -> None:
     """Spawn the one-shot provider load in a daemon thread (non-blocking startup)."""
     if not FILTER_ENABLED:
         return
-    threading.Thread(target=load_from_provider, name="trade-cond-load", daemon=True).start()
+    # In bars-api the thread leaves the serving CPU (bars_cpu_pin.bg; a no-op everywhere the pin is not armed).
+    from api.services import bars_cpu_pin as _cpu_pin
+    threading.Thread(target=_cpu_pin.bg(load_from_provider), name="trade-cond-load", daemon=True).start()
 
 
 def rules_source() -> str:
