@@ -33,6 +33,14 @@ no rule here and gets no block):
     ``lateFrom`` is the weekday after that. A funding lapse is LATE by this rule (CFTC's own catch-up schedule is
     when the reports came out, not when they were due), and the bars it covers are withheld, never a carried
     report.
+  ``release-weekly`` / ``release-monthly`` -- (E106 Part I2, 2026-11-30) an agency's economic release read by a formula
+    through the financial door (`pine_financial_econ`), dated by the session it became known (``last`` = that
+    session). Weekly: DOL's initial claims come out every Thursday (Wednesday or Friday around a holiday; the econ
+    registry's ``release.cadence``), so the next one is due seven days on, and two days of slack cover a moved
+    release: ``nextDue`` = +7 days, ``lateFrom`` = +9 days. Monthly: BLS's CPI and Employment Situation come out once a
+    month on days that move (the 10th to the 15th; the first Friday), at most 35 days apart in a normal year, with
+    five days of slack: ``nextDue`` = +35 days, ``lateFrom`` = +40 days. A release a shutdown delays is LATE by this
+    rule, and the bars past it are withheld, never the old value carried.
 """
 from __future__ import annotations
 
@@ -42,7 +50,11 @@ from typing import Optional
 RULE_DAILY = "daily"
 RULE_WEEKLY_SURVEY = "weekly-survey"
 RULE_WEEKLY_COT = "weekly-cot"
-RULES = (RULE_DAILY, RULE_WEEKLY_SURVEY, RULE_WEEKLY_COT)
+RULE_RELEASE_WEEKLY = "release-weekly"
+RULE_RELEASE_MONTHLY = "release-monthly"
+RULES = (RULE_DAILY, RULE_WEEKLY_SURVEY, RULE_WEEKLY_COT, RULE_RELEASE_WEEKLY, RULE_RELEASE_MONTHLY)
+#: An agency's economic release (E106 Part I2): (days to the next one, days of slack after it), by rule.
+RELEASE_DAYS = {RULE_RELEASE_WEEKLY: (7, 2), RULE_RELEASE_MONTHLY: (35, 5)}
 
 #: Weekly survey: the next survey is dated this many days on, and is public this many days after its date.
 SURVEY_PERIOD_DAYS = 7
@@ -78,6 +90,11 @@ def _next_session(d: date) -> date:
     return n
 
 
+def next_session(d: date) -> date:
+    """The trading session after ``d`` (the exchange calendar)."""
+    return _next_session(d)
+
+
 def _next_weekday(d: date) -> date:
     n = d + timedelta(days=1)
     while n.weekday() >= 5:
@@ -111,6 +128,10 @@ def due_of(rule: str, last, asof=None) -> Optional[dict]:
         for _ in range(COT_SLACK_WEEKDAYS + 1):
             late = _next_weekday(late)
         return {"nextDue": due.isoformat(), "lateFrom": late.isoformat()}
+    if rule in RELEASE_DAYS:
+        every, slack = RELEASE_DAYS[rule]
+        due = d + timedelta(days=every)
+        return {"nextDue": due.isoformat(), "lateFrom": (due + timedelta(days=slack)).isoformat()}
     return None
 
 
@@ -132,3 +153,57 @@ def block(rule: str, last, history_begins, asof=None) -> Optional[dict]:
         return None
     return {"rule": rule, "lastUpdated": str(last)[:10],
             "historyBegins": str(history_begins)[:10] if history_begins else None, **due}
+
+
+# ── H1 / H2 / I1 / I3 (2026-11-29): A MEMBER'S OWN DATA SERIES ───────────────────────────────────────────────────────
+#
+# ``member-series`` -- a series the member brought (`api/services/member_series.py`). Its cadence is DECLARED or
+# measured from its own dates (``period_days``: one for a value recorded each day, else the median gap between its
+# newest dated values). ``nextDue`` is the first session on or after the newest value + ``period_days``; one session
+# of slack, the same as UCT's own daily feeds: ``lateFrom`` is the session after ``nextDue``.
+# ⛔ A FAILED FETCH on or after ``nextDue`` (the update was due and UCT could not get it) makes ``lateFrom`` that
+# failed day, never later: the failure is named, and the old value is not drawn past it.
+RULE_MEMBER_SERIES = "member-series"
+
+
+def is_session(d: date) -> bool:
+    return _is_session(d)
+
+
+def _session_on_or_after(d: date) -> date:
+    while not _is_session(d):
+        d += timedelta(days=1)
+    return d
+
+
+def member_due(last, period_days: int, failed_on=None) -> Optional[dict]:
+    d = _d(last)
+    if d is None:
+        return None
+    due = _session_on_or_after(d + timedelta(days=max(1, int(period_days or 1))))
+    late = _next_session(due)
+    f = _d(failed_on) if failed_on else None
+    if f is not None and f >= due:
+        late = min(late, _session_on_or_after(f))
+    return {"nextDue": due.isoformat(), "lateFrom": late.isoformat()}
+
+
+def member_block(last, history_begins, period_days: int, basis: str, failed_on=None, failed_why=None,
+                 kind: Optional[str] = None) -> Optional[dict]:
+    """The ``freshness`` block of a member's series: the H10 fields plus where its history begins and on what basis
+    (``dated`` = the first dated value in the member's data; ``recorded`` = the day UCT first recorded it), the
+    cadence used, and a failed fetch (day + reason), so the chart names it."""
+    if not last:
+        return None
+    due = member_due(last, period_days, failed_on)
+    if not due:
+        return None
+    out = {"rule": RULE_MEMBER_SERIES, "lastUpdated": str(last)[:10],
+           "historyBegins": str(history_begins)[:10] if history_begins else None, **due,
+           "historyBasis": basis, "cadenceDays": int(period_days or 1)}
+    if kind:
+        out["source"] = kind
+    if failed_on and failed_why:
+        out["failedOn"] = str(failed_on)[:10]
+        out["failedWhy"] = str(failed_why)[:200]
+    return out

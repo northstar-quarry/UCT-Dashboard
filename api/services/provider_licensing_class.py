@@ -24,7 +24,8 @@ Bus/DDLA column in force" and its row.
 ⛔ **A restated LA is MEMBER DISPLAY ONLY.** Every restated note says so in the
 same words: "member display; AI use, external publication and attribution are
 their own rows". AI processing (T-14 Massive: ESC-03 no longer holds it, but its
-class is not moved, AI use being its own gate; T-44 FMP, U), publication beyond members (T-02, T-16 to T-22, T-45) and naming FMP
+class is not moved, AI use being its own gate; T-44 FMP, U; ⚰️ both moved to LA by the owner's 2026-11-29
+Option 2 answer, as their own `ai_processing` rows: see below), publication beyond members (T-02, T-16 to T-22, T-45) and naming FMP
 as a source (T-46) are separate register rows with their own classes, and the
 storage/caching duties (T-09/T-10, T-42 §6.3/§2.8) persist under LA. Every
 other reader of this table STAMPS or ECHOES a class; exactly two GATE on one:
@@ -36,6 +37,15 @@ tests/test_provider_licensing_restate.py keeps it that way.
 
 **Held, not restated (owner question):** FMP `transcripts` (T-43: ESC-11,
 transcript AI).
+
+⭐ **AI PROCESSING OWNER-AUTHORIZED, 2026-11-29 (licensing Option 2).** The owner's
+words are quoted verbatim in `OWNER_AI_2026_11_29` and in the register's section of
+that date. Three `ai_processing` rows (Massive T-14, FMP T-44, Finnhub T-54) read
+LA, admin-only, in their own scope (`AI_SCOPE`). They do NOT move any member-display
+row above, and they do NOT move transcripts (T-43, ESC-11) or the FRED-via-AV
+commodities row (T-59, ESC-15). No module reads them yet; the research engine's
+switch is `study/policy.py` `AI_USE`, changed per source under ADR-005's
+2026-11-29 amendment.
 
 ⭐ **ESC-03 ANSWERED BY THE OWNER, 2026-11-22** (verbatim: "the license we are
 good on and fully approved and verified. DO it all"; an owner answer, quoted and
@@ -78,6 +88,15 @@ class LicensingClassEntry(NamedTuple):
 # sentences in the same words, railed by tests/test_provider_licensing_restate.py: the citation "register 2026-09-19
 # note: Bus/DDLA column in force", and the scope "member display; AI use, external publication and attribution are
 # their own rows".
+#: The owner's licensing Option 2 answer, verbatim and dated (the register's 2026-11-29 section). Quoted by every
+#: `ai_processing` row below; tests/test_provider_licensing_restate.py holds the words as its own literal.
+OWNER_AI_2026_11_29 = ('Owner-authorized 2026-11-29 (licensing Option 2), verbatim: "I confirm that we have the necessary '
+                       'permissions for UCT Agent to access, process, and reason over our financial data using AI. I choose '
+                       'Option 2. Update the licensing register to reflect my authorization for the covered sources."')
+#: The scope sentence every `ai_processing` row carries, in the same words.
+AI_SCOPE = ("Scope: AI processing only, admin-only until the owner authorizes otherwise; member display, external "
+            "publication and attribution are their own rows.")
+
 _TABLE: dict[tuple[str, str], LicensingClassEntry] = {
     ("massive", "quotes"): LicensingClassEntry(
         "LA", "Live quotes/snapshots (Business/Enterprise tier, the Edge Users display grant, P3 §2.2 + §6.1(e)). "
@@ -290,6 +309,57 @@ _TABLE: dict[tuple[str, str], LicensingClassEntry] = {
     ),
     ("unregistered", "sentiment"): LicensingClassEntry(
         "LA", "The sentiment and volatility-index series (fear and greed, put / call, AAII, NAAIM, CBOE indices). Moved to LA 2026-11-28: register 2026-11-28: every data source cleared by the owner. Scope: member display; AI use, external publication and attribution are their own rows (AI processing T-14 / N-16, public surfaces T-16 to T-22, attribution T-46), which this answer does not move.", "n/a",
+    ),
+    # ⭐ AI PROCESSING, OWNER-AUTHORIZED 2026-11-29 (licensing Option 2; the register's section of that date quotes the
+    # owner's words). One row per covered vendor: numeric financial data the UCT Agent may process and reason over with
+    # AI. Admin-only until the owner authorizes otherwise. Member display, external publication and attribution are
+    # their own rows and are NOT moved by these. NOT covered: copyrighted TEXT (X-14a: FMP `transcripts` T-43 / ESC-11
+    # held above, AV transcripts T-58, tweets T-65) and FRED terms via AlphaVantage commodities (T-59 / ESC-15).
+    # Nothing reads these rows yet: the research engine's per-source switch is study/policy.py AI_USE (every entry
+    # `none`), changed one source per PR under ADR-005's 2026-11-29 amendment.
+    ("massive", "ai_processing"): LicensingClassEntry(
+        "LA", OWNER_AI_2026_11_29 + " Covers Massive numbers (quotes, bars, snapshots, flow, and UCT's analytics derived "
+              "from them) processed by AI inside the product. " + AI_SCOPE, "T-14",
+    ),
+    ("fmp", "ai_processing"): LicensingClassEntry(
+        "LA", OWNER_AI_2026_11_29 + " Covers FMP numbers (fundamentals, analyst, earnings, estimates, ownership, insider, "
+              "economic, indices) processed by AI inside the product; never transcripts (T-43, ESC-11). " + AI_SCOPE, "T-44",
+    ),
+    ("finnhub", "ai_processing"): LicensingClassEntry(
+        "LA", OWNER_AI_2026_11_29 + " Covers Finnhub fields processed by AI inside the product. " + AI_SCOPE, "T-54",
+    ),
+    # SEC EDGAR is public domain (register T-83, class A for "all seven uses"): its AI-processing row reads A on that row,
+    # not on the owner's answer; it is listed so `study.catalog.ai_authority` finds an explicit row (default-deny).
+    ("sec_edgar", "ai_processing"): LicensingClassEntry(
+        "A", "SEC EDGAR filings processed by AI inside the product: public domain (US Government work; register T-83, "
+             "class A for every use). " + AI_SCOPE, "T-83",
+    ),
+    # ⭐⭐ E106 Part I2 (2026-11-30): the macro series a formula reads (`pine_financial_econ`), each the register's own
+    # row. Scope: member display (a formula on the member's own chart); AI use and external publication stay their own
+    # rows. FRED / ALFRED have NO row on purpose (RED, never a source: `econ/licensing.py`), nor does ICE BofA (the
+    # high-yield spread: proprietary, unlicensed); both fall to `_DEFAULT` and the catalogue refuses them by name.
+    ("us_treasury", "par_yields"): LicensingClassEntry(
+        "A", "Daily Treasury Par Yield Curve Rates from the Treasury's own XML feed (api/services/treasury_yields.py): US "
+             "Government work (17 U.S.C. 105), the data.gov record gives CC0 (register T-95). Scope: member display; "
+             "AI use and external publication are their own rows.", "T-95",
+    ),
+    ("bls", "economic"): LicensingClassEntry(
+        "A", "BLS series through UCT's economic data service (api/services/econ, CPI and the Employment Situation): US "
+             "Government work, public domain (17 U.S.C. 105; the econ registry's Phase 0 clearance GREEN / cleared, "
+             "source line 'Source: U.S. Bureau of Labor Statistics') (register T-106). Scope: member display; AI use and "
+             "external publication are their own rows.", "T-106",
+    ),
+    ("dol", "economic"): LicensingClassEntry(
+        "A", "DOL weekly unemployment insurance claims through UCT's economic data service (api/services/econ): US "
+             "Government work, public domain (17 U.S.C. 105; the econ registry's Phase 0 clearance GREEN / cleared) "
+             "(register T-106). Scope: member display; AI use and external publication are their own rows.", "T-106",
+    ),
+    ("nyfed", "reference_rates"): LicensingClassEntry(
+        "LA", "The New York Fed's reference rates (the effective federal funds rate) through UCT's economic data service "
+              "(api/services/econ): not a federal work; the New York Fed's Terms of Use license business use including "
+              "storing, copying and distributing, with its reference-rate notice required (the econ registry's Phase 0 "
+              "clearance GREEN / cleared, notice_required) (register T-106). Scope: member display; AI use and external "
+              "publication are their own rows.", "T-106",
     ),
 }
 

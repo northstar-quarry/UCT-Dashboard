@@ -4246,6 +4246,20 @@ def register_agent_ledger_prune_job(scheduler):
     return True
 
 
+def register_indicator_recheck_job(scheduler):
+    """H8: the nightly re-check of every saved indicator (`definition_recheck.run_scheduled`), 02:40 ET daily,
+    after the evening bar fills and before the 03:00 maintenance block. Registered unconditionally; the switch
+    (`INDICATOR_RECHECK_ENABLED`, default ON) is read per run. Bounded inside the job: a nightly cap, batches with
+    a pause, and a wall-clock budget. Returns True."""
+    from apscheduler.triggers.cron import CronTrigger
+    from api.services import definition_recheck
+
+    scheduler.add_job(definition_recheck.run_scheduled, trigger=CronTrigger(hour=2, minute=40, timezone=_ET),
+                      id="indicator_recheck", max_instances=1, replace_existing=True, coalesce=True,
+                      misfire_grace_time=3600)
+    return True
+
+
 def register_logo_miss_retry_job(scheduler):
     """Register the daily ticker-logo miss-retry pass (03:25 ET).
 
@@ -5116,6 +5130,14 @@ async def lifespan(app: FastAPI):
     # as before; set, it records `name` and that warm / seed / heal / loop is not started.
     # See api/services/local_light_mode.py and docs/local-dev.md.
     from api.services.local_light_mode import skip as _light_skip
+    # ⭐ web in SEVERAL PROCESSES (WEB_WORKERS > 1, web capacity 2026-11-29): one LEADER runs this whole lifespan,
+    # exactly as the single process did; every other process is a FOLLOWER that applies the three per-process
+    # settings below and then runs ONLY `api/services/web_follower.py` (no job, no loop, no warmer, no socket, no
+    # shutdown write). `api/services/web_roles.py` says why. Unset / 1 = "solo": nothing changes, no lock is taken.
+    from api.services import web_roles as _web_roles
+    _web_role = _web_roles.elect()
+    if _web_role != "solo":
+        print(f"[startup] web role: {_web_role} pid={os.getpid()} (WEB_WORKERS={_web_roles.workers()})")
     try:
         from api import logging_redaction
         logging_redaction.install()
@@ -5145,6 +5167,15 @@ async def lifespan(app: FastAPI):
               f"{'applied' if _gil['applied'] else 'REFUSED, left as it was'})")
     except Exception as e:
         print(f"[startup] thread switch interval tuning failed (non-fatal): {e}")
+
+    if _web_role == "follower":
+        # ⛔ NOTHING BELOW THIS LINE RUNS IN A FOLLOWER. Every start below is the leader's (one scheduler, one
+        # vendor socket, one writer of each file); the rail is tests/test_web_follower_lifespan.py.
+        from api.services import web_follower as _web_follower
+        await _web_follower.startup()
+        yield
+        await _web_follower.shutdown()
+        return
 
     # ⚡ The background lane (2026-11-17). For ~15 min after every restart the site answered ~10x
     # slower: a dozen member-invisible sweeps (weekly purge, off-grid sweep, audits, breadth heal and
@@ -6921,7 +6952,8 @@ async def lifespan(app: FastAPI):
             try:
                 _rss = _process_rss_mb()
                 if _rss is not None:
-                    print(f"[mem] rss_mb={_rss} threads={threading.active_count()}")
+                    # role-aware with several processes (web_roles.mem_line); byte-identical in the single process
+                    print(_web_roles.mem_line(_rss, threading.active_count()))
                     # TERM-014: retain the sample (dark: RSS_SERIES_ENABLED unset => no I/O).
                     from api.services import rss_series as _rss_series
                     _rss_series.record(_rss, threading.active_count())
@@ -7326,6 +7358,14 @@ async def lifespan(app: FastAPI):
             _seeds.refresh_loop()
 
         threading.Thread(target=_pine_seed_jobs, daemon=True, name="pine_seed_jobs").start()
+
+    # ⭐ I1 / I3 (2026-11-29) -- a member's web data series (`api/services/member_series.py`) are fetched once
+    # per ET day after the close; a "now" source is recorded then. On the web pod, because `/api/bars/MY:*`
+    # answers from this pod's `/data/member_series.db`. Kill switch: MEMBER_SERIES_FETCH=0.
+    if (os.environ.get("MEMBER_SERIES_FETCH", "1") != "0"
+            and not _light_skip("member-series-fetch")):
+        from api.services import member_series as _member_series
+        _member_series.start_fetch_thread()
 
     # Self-healing breadth: refuse a degraded collector push (guard is in the push
     # route) AND recompute any degraded recent day from OUR bars so the Monitor's
@@ -9050,6 +9090,12 @@ async def lifespan(app: FastAPI):
             register_agent_ledger_prune_job(_scheduler)
         except Exception as e:
             print(f"[scheduler] agent ledger prune registration error: {e}")
+
+        # -- H8: the nightly re-check of every saved indicator (02:40 ET) --
+        try:
+            register_indicator_recheck_job(_scheduler)
+        except Exception as e:
+            print(f"[scheduler] indicator recheck registration error: {e}")
 
         # -- Ticker logo miss-retry (2026-08-05 cache-poison sweep) ----------
         try:
@@ -11998,8 +12044,19 @@ async def lifespan(app: FastAPI):
     except Exception as _e:
         print(f"[startup] local-light summary failed (non-fatal): {_e}")
     _boot_mark("ready"); _boot_log()
+    # ⭐ The LEADER (several processes only) also serves this app on its loopback port: the followers' hand-off.
+    # Started LAST, so a follower (which waits for this port's /api/health before it takes traffic) never serves
+    # before the schema init and migrations above have run. A no-op in the single process.
+    try:
+        await _web_roles.start_leader_loopback(app)
+    except Exception as e:
+        print(f"[startup] web leader loopback port failed to start (followers answer 503 for hand-offs): {e}")
     yield
     _shutdown_t0 = time.monotonic()  # the deploy gap includes this pod's shutdown (2026-11-12)
+    try:
+        await _web_roles.stop_leader_loopback()
+    except Exception as e:
+        print(f"[shutdown] web leader loopback stop failed (non-fatal): {type(e).__name__}")
     # stream-ingest remote mode: close the feed connection cleanly (a no-op in local mode).
     try:
         from api.services import feed_client as _feed_client_stop
@@ -12250,6 +12307,12 @@ app.add_middleware(_RequestTiming)
 # from Railway's / the front door's gateway failure and retry only the latter (api/app_response_stamp.py).
 from api.app_response_stamp import AppResponseStamp as _AppResponseStamp  # noqa: E402
 app.add_middleware(_AppResponseStamp)
+# ⭐ OUTERMOST OF ALL, AFTER AppResponseStamp (web in several processes, api/services/web_follower_proxy.py): in a
+# FOLLOWER every request off the allowlist is streamed to the leader before any layer here touches it (the leader's
+# own stack stamps, times and limits it); a leader-unreachable 503 carries no X-UCT-App, so the ride-throughs retry it.
+# In the single process (role "solo") it is one string compare and a pass-through. Rail: tests/test_web_follower_proxy.py.
+from api.services.web_follower_proxy import WebRoleMiddleware as _WebRole  # noqa: E402
+app.add_middleware(_WebRole)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
@@ -12362,6 +12425,7 @@ def health():
     from api.services.cache import cache
     wire = cache.get("wire_data")
     wire_date = wire.get("date") if wire else None
+    # ⛔ ONE dict literal: tests/test_desktop_contract.py reads this function's returned keys by AST.
     return {
         "status": "ok",
         "wire_date": wire_date,
@@ -12378,7 +12442,16 @@ def health():
         # The background lane (api/services/bg_lane.py): knobs in force and, per sweep, items run,
         # busy/paused seconds and when its first and latest item ran. Counters only.
         "bg_lane": _bg_lane_stats(),
+        # web in several processes: which process answered and how many there are (the single process: no key).
+        **_web_process_health(),
     }
+
+
+def _web_process_health() -> dict:
+    from api.services import web_roles as _wr
+    if _wr.role() == "solo":
+        return {}
+    return {"web": {"role": _wr.role(), "pid": os.getpid(), "workers": _wr.workers()}}
 
 
 def _bg_lane_stats() -> dict:
@@ -12648,6 +12721,11 @@ if os.environ.get("SCREEN_BACKTEST_ENABLED", "0") == "1":
 # unset = off = nobody), before the plan gate and before any read. No flag of its own.
 from api.routers import pine_strategy_backtest as pine_strategy_backtest_router
 app.include_router(pine_strategy_backtest_router.router)
+# G10 (pillar 5) -- the stored TradingView capture verdict for one Pine script, by its source sha256:
+# a signed-in read of the committed evidence ledger (`tv_capture_verdict`), so the proof badges say
+# "matches TradingView" only with a fresh capture for that exact script and engine path.
+from api.routers import pine_tv_verdict as pine_tv_verdict_router
+app.include_router(pine_tv_verdict_router.router)
 # W9-T11-F1 -- the chart lane's strategy window (design 3.4 "The chart", section 9 item 6): a
 # signed-in read of `bars_window.HISTORY_WINDOW_BARS`. Asked only by a build with the broker gate on.
 from api.routers import pine_history_window as pine_history_window_router
@@ -12835,6 +12913,9 @@ app.include_router(capture_auth_router.router)
 # bearer dependency by design). Outside /api/j2/notes/..., so mount order does
 # not matter (tests/test_main_router_order.py). Neither streams.
 app.include_router(notebook_personal_api_router.router)
+# H1 / I1 / I3 (2026-11-29): the member's own data series (upload, web link, refresh, list, delete).
+from api.routers import member_series as member_series_router  # noqa: E402
+app.include_router(member_series_router.router)
 app.include_router(notebook_inbound_email_router.router)
 app.include_router(community_router.router)
 app.include_router(dashboard_signposts_router.router)

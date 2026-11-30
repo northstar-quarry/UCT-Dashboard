@@ -13,7 +13,7 @@ Mutation proof (run before calling these done):
     1. swap the two sockets' order            -> test_ipv4_socket_is_first... RED
     2. drop IPV6_V6ONLY                       -> test_ipv6_socket_is_v6only RED
     3. let an IPv6 failure propagate          -> test_ipv6_failure_leaves_ipv4_serving RED
-    4. change timeout_graceful_shutdown to 6  -> test_config_matches_the_command_line_flags RED
+    4. change GRACEFUL_SHUTDOWN_S to 16        -> test_config_matches_the_command_line_flags RED
     5. no hard exit after run() returns       -> test_main_exits_after_the_lifespan_shutdown_and_the_join RED
     6. os._exit before the thread join        -> test_main_exits_after_the_lifespan_shutdown_and_the_join RED
     7. an unbounded join (no timeout)         -> test_the_join_is_bounded_names_what_is_left_and_flushes RED
@@ -38,7 +38,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 #: The command line `web` has always run. Pinned as a literal: the default branch of the
 #: image's CMD must keep running exactly this.
 UVICORN_LINE = ("exec uvicorn api.main:app --host 0.0.0.0 --port ${PORT:-8080} "
-                "--proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 5")
+                "--proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 15")
 
 
 def _free_port() -> int:
@@ -178,7 +178,7 @@ def test_config_matches_the_command_line_flags():
     assert cfg.app == target == "api.main:app"
     assert cfg.proxy_headers is True
     assert cfg.forwarded_allow_ips == allow == "*"
-    assert cfg.timeout_graceful_shutdown == grace == 5
+    assert cfg.timeout_graceful_shutdown == grace == 15
 
 
 def test_the_port_comes_from_PORT_with_the_same_default(monkeypatch):
@@ -310,7 +310,7 @@ def test_main_serves_on_both_sockets(monkeypatch):
             time.sleep(0.05)
         assert created and created[0].started, "main() did not start a server"
         cfg = created[0].config
-        assert (cfg.proxy_headers, cfg.forwarded_allow_ips, cfg.timeout_graceful_shutdown) == (True, "*", 5)
+        assert (cfg.proxy_headers, cfg.forwarded_allow_ips, cfg.timeout_graceful_shutdown) == (True, "*", 15)
         for host in ("127.0.0.1", "::1"):
             conn = http.client.HTTPConnection(host, port, timeout=5)
             conn.request("GET", "/")
@@ -494,3 +494,89 @@ def test_without_a_signal_the_exit_line_still_names_the_join(tmp_path):
     assert rc == 0, err
     lines = [ln for ln in err.splitlines() if ln.startswith("[serve-dual] exit after ")]
     assert len(lines) == 1 and "no shutdown signal was seen" in lines[0] and "the thread join" in lines[0], err
+
+
+# ── several processes (WEB_WORKERS > 1, api/services/web_roles.py) ──
+#
+# Mutation proof (restore from a saved copy):
+#    10. main() passes the WRAPPED server to the supervisor  -> test_the_supervised_target_can_be_pickled RED
+#    11. run_supervised leaves uvicorn's 5 s healthcheck    -> test_the_supervisor_is_configured_from_web_workers RED
+#    12. main() routes on WEB_CONCURRENCY                     -> test_only_web_workers_starts_several_processes RED
+
+def _route_main(monkeypatch, env, ready=True):
+    import uvicorn
+    from api.services import web_roles
+    for k in ("WEB_WORKERS", "WEB_CONCURRENCY"):
+        monkeypatch.delenv(k, raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(web_roles, "_read_container_memory_bytes", lambda: None)
+    monkeypatch.setattr(web_roles, "MULTIPROCESS_READY", ready)
+    monkeypatch.setenv("WEB_RATE_STORE_PATH", os.path.join(os.environ.get("TEMP", "/tmp"), "sd-route-policy.tbl"))
+    web_roles._mem_limit_cache.clear()
+    calls = []
+    monkeypatch.setattr(serve_dual, "build_sockets", lambda port: [])
+    monkeypatch.setattr(serve_dual, "run_supervised", lambda server, socks, n, sig: calls.append(("supervised", n)))
+    monkeypatch.setattr(serve_dual, "exit_after_shutdown", lambda code, **k: calls.append(("exit", code)))
+    monkeypatch.setattr(uvicorn.Server, "run", lambda self, sockets=None: calls.append(("single", None)))
+    serve_dual.main()
+    web_roles._mem_limit_cache.clear()
+    return calls
+
+
+def test_the_gate_keeps_one_process_however_web_workers_is_set(monkeypatch):
+    """On a build that is not MULTIPROCESS_READY, WEB_WORKERS=4 still starts the single server, never the supervisor."""
+    from api.services import web_roles
+    calls = _route_main(monkeypatch, {"WEB_WORKERS": "4"}, ready=False)
+    assert calls[0] == ("single", None)
+
+
+def test_only_web_workers_starts_several_processes(monkeypatch):
+    assert _route_main(monkeypatch, {})[0] == ("single", None)
+    # uvicorn's own WEB_CONCURRENCY must never start N full copies of the lifespan behind our back
+    assert _route_main(monkeypatch, {"WEB_CONCURRENCY": "4"})[0] == ("single", None)
+    assert _route_main(monkeypatch, {"WEB_WORKERS": "1"})[0] == ("single", None)
+    assert _route_main(monkeypatch, {"WEB_WORKERS": "3"}) == [("supervised", 3), ("exit", 0)]
+
+
+class _FakeSupervisor:
+    seen: dict = {}
+
+    def __init__(self, config, target, sockets):
+        import pickle
+        _FakeSupervisor.seen.update(workers=config.workers, hc=config.timeout_worker_healthcheck, sockets=sockets,
+                                    pickled=len(pickle.dumps(target)))
+        self.handle_term = lambda: None
+        self.handle_int = lambda: None
+
+    def run(self):
+        _FakeSupervisor.seen["ran"] = True
+
+
+def test_the_supervisor_is_configured_from_web_workers(monkeypatch):
+    import uvicorn
+    import uvicorn.supervisors
+    monkeypatch.setattr(uvicorn.supervisors, "Multiprocess", _FakeSupervisor)
+    _FakeSupervisor.seen.clear()
+    serve_dual.run_supervised(uvicorn.Server(serve_dual.build_config()), ["s"], 4, [])
+    assert _FakeSupervisor.seen["workers"] == 4 and _FakeSupervisor.seen["ran"]
+    assert _FakeSupervisor.seen["hc"] == serve_dual.WORKER_HEALTHCHECK_S >= 30
+    assert _FakeSupervisor.seen["sockets"] == ["s"]
+
+
+def test_the_supervised_target_can_be_pickled(monkeypatch):
+    """The supervisor spawns each child with the target pickled: main() must hand it a server it can pickle."""
+    import uvicorn.supervisors
+    from api.services import web_roles
+    monkeypatch.setenv("WEB_WORKERS", "2")
+    monkeypatch.setattr(web_roles, "MULTIPROCESS_READY", True)
+    monkeypatch.setenv("WEB_RATE_STORE_PATH", os.path.join(os.environ.get("TEMP", "/tmp"), "sd-route-policy.tbl"))
+    monkeypatch.setattr(web_roles, "_read_container_memory_bytes", lambda: None)
+    web_roles._mem_limit_cache.clear()
+    monkeypatch.setattr(uvicorn.supervisors, "Multiprocess", _FakeSupervisor)
+    monkeypatch.setattr(serve_dual, "build_sockets", lambda port: [])
+    monkeypatch.setattr(serve_dual, "exit_after_shutdown", lambda code, **k: None)
+    _FakeSupervisor.seen.clear()
+    serve_dual.main()
+    web_roles._mem_limit_cache.clear()
+    assert _FakeSupervisor.seen["pickled"] > 0

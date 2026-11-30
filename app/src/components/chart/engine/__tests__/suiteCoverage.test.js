@@ -195,6 +195,9 @@ const ACKNOWLEDGED_CHART = [
   // Studio R5 (2026-11-17): Inspect a bar. Run green (4 files / 50 tests) BEFORE this line was
   // added; `test:builder` and `test:chart` both cover it.
   'src/components/chart/builder/inspect',
+  // H13 (2026-11-29): comments on a bar of a shared indicator. Run green (1 file / 5 tests) BEFORE this line was
+  // added; `test:builder` and `test:chart` both cover it.
+  'src/components/chart/builder/comments',
   // Economic data Phase 2 UI (2026-09-30): econUi words + fixtures. Run green
   // (1 file / 18 tests) BEFORE this line was added.
   'src/components/chart/economic',
@@ -224,6 +227,9 @@ const ACKNOWLEDGED_CHART = [
   // Fred RS's house copy (2026-11-27, #2942): the owner's TradingView settings as a new instance's values,
   // recognised by name or by script. Run green (1 file / 9 tests) BEFORE this line was added; `test:chart` covers it.
   'src/components/chart/house',
+  // G7 (2026-11-29): a signal's history against its base rate (backtestBaseRate + the SignalBacktest panel).
+  // Run green (2 files / 23 tests) BEFORE this line was added; `test:chart` covers it.
+  'src/components/chart/proof',
 ]
 
 /** Every `src/`-ish path that any `test*` script hands to vitest. */

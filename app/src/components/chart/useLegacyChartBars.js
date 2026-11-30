@@ -1655,5 +1655,8 @@ export function useLegacyChartBars({
     _histPrependOn, _loadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold,
     // (the BarStore source's held corrected history, #3227; the legacy source never holds one)
     _historyStaging: false,
+    // (the BarStore source's press painted short of its view past the hold, follow-up of #3380; the legacy source never)
+    _historyPartial: false,   // (the BarStore source's 'press' | 'first' | false)
+    _historyUnavailable: 0,
   }
 }

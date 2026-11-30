@@ -33,7 +33,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   newAuthoringState, openAuthoringState, applyTurn, undo, readback, isDirty, PATCH_CONTRACT,
 } from './authoring'
-import { converseTurn, transcriptSnippets, distinctNotUnderstood } from './authoring/converseClient'
+import { converseTurn, transcriptSnippets, distinctNotUnderstood, dataGapLines } from './authoring/converseClient'
 import MessageLength from './authoring/MessageLength'
 import { classifyTurn, OUTCOMES } from './authoring/turnOutcome'
 import { settleScript, checkScript, scriptNeedsFixing } from './authoring/scriptAnswer'
@@ -53,6 +53,12 @@ import SettingsFields from './studio/SettingsFields'
 import { keepAssistantName, keepAssistantLabel } from './authoring/readableName'
 import { renamePatch } from './authoring/memberNamePatch'
 import { ackCheckboxText } from './authoring/repaintWarning'
+import { marksOf, checkMarks, newlyFailing, failureLines } from './inspect/expectations'
+import { useMarkCompute, markComputeNow, loadMarkCompute } from './inspect/markCompute'
+import { PICTURE_ACCEPT, readPicture } from './authoring/picturePick'
+// ⭐⭐ G3 — the app's one dictation button (Whisper through `/api/voice/transcribe`, the browser's speech as the
+// fallback): no second transcription path, no new dependency
+import VoiceInputButton from '../../../pages/journal-2-0/components/VoiceInputButton'
 
 // ⭐ UCT Signature (Direction A, owner 2026-11-16): sentence-case labels, an input well,
 // soft buttons — the primary one step brighter, never gold. Gold is only the ✦ mark.
@@ -137,6 +143,8 @@ export default function ConverseBox({
   settings = null, onChange = null, sym = null, tf = null, editing = null, disabled = false,
   converse = converseTurn, onSaved = null, sessionKey = null, onCommitState = null, commitRef = null,
   variant = 'ask', prefill = null, onOpenScript = null, engineChart = null, onAttachScript = null,
+  /* ⭐⭐ H5 — the chart's bars, oldest first: the member's marked bars are re-checked on them */
+  bars = null,
 }) {
   // whether this box is still on screen: a script answer that is being checked when the sheet closes stops
   // waiting and sends no more repair calls (`scriptAnswer.settleScript`, `cancelled`)
@@ -178,11 +186,37 @@ export default function ConverseBox({
   // ⭐ UCT SIGNATURE R2 — a new prefill (each opening hands a fresh object) replaces what is in the
   // box. It is only TYPED: no request is made until the member presses Send.
   useEffect(() => { if (prefill && typeof prefill.text === 'string') setMessage(prefill.text) }, [prefill])
+  // ⭐⭐ G1 — a picture of a chart for the next turn (`picturePick.js`), or null; the ref is what `send` reads
+  const [picture, setPictureState] = useState(null)
+  const pictureRef = useRef(null)
+  const setPicture = useCallback((p) => { pictureRef.current = p; setPictureState(p) }, [])
+  const fileRef = useRef(null)
+  const [pictureNote, setPictureNote] = useState('')
+  const pick = useCallback(async (e) => {
+    const file = e && e.target && e.target.files ? e.target.files[0] : null
+    if (e && e.target) e.target.value = ''
+    if (!file) return
+    const got = await readPicture(file)
+    setPicture(got)
+    setPictureNote(got ? '' : 'That file could not be read as a picture.')
+  }, [setPicture])
+  // ⭐⭐ G3 — a spoken request is TYPED into the box, never sent: the member reads it, changes it, presses Send
+  const heard = useCallback((spoken) => {
+    const said = String(spoken || '').trim()
+    if (!said) return
+    setMessage((m) => (m && m.trim() ? `${m.trimEnd()} ${said}` : said))
+    if (inputRef.current) inputRef.current.focus()
+  }, [])
   const [busy, setBusy] = useState(false)
   const [saving, setSaving] = useState(false)
   const [acked, setAcked] = useState(false)
   /** The last refused envelope, for the explicit "apply just the valid part". */
   const [partial, setPartial] = useState(null)
+  /** ⭐⭐ H5 — a change held back because it breaks a marked bar: `{apply}`, or null. Nothing is applied
+   *  while it is set; "Apply anyway" is the member's explicit act, "Keep it as it was" changes nothing. */
+  const [markHold, setMarkHold] = useState(null)
+  const barsRef = useRef(bars)
+  useEffect(() => { barsRef.current = bars }, [bars])
   /** The stored document this session last opened or saved — the `prior` the
    *  preview's semantics rule reads, exactly as the sheet's preview does. */
   const storedRef = useRef(null)
@@ -199,6 +233,30 @@ export default function ConverseBox({
   const chartRef = useRef(engineChart)
   useEffect(() => { chartRef.current = engineChart }, [engineChart])
   const say = useCallback((entry) => setTranscript((t) => [...t, { id: t.length, ...entry }]), [])
+
+  // ⭐⭐ H5 — THE MEMBER'S MARKS ARE RE-RUN ON EVERY CHANGE, BEFORE IT IS APPLIED. `applyTurn` and
+  // `settingTurn` are pure, so the change's own working definition is checked against the one on screen;
+  // a mark it BREAKS (failing after, not before) holds the change with the bar, what was expected, what
+  // the change gives and the condition's parts named. ⛔ Never fixed for them, never held without words.
+  useMarkCompute(marksOf(state.working).length > 0)
+  const heldForMarks = useCallback((cur, nextWorking, apply) => {
+    const marks = marksOf(cur.working).length ? marksOf(cur.working) : marksOf(nextWorking)
+    if (!marks.length) return false
+    const compute = markComputeNow()
+    if (!compute) {
+      say({ role: 'uct', kind: 'marks', lines: [`Your ${marks.length} marked bar${marks.length === 1 ? ' is' : 's are'} not checked on this change: the check is still loading.`] })
+      return false
+    }
+    const chart = { bars: barsRef.current, symbol: sym, tf, compute }
+    const broken = newlyFailing(checkMarks(cur.working, marks, chart), checkMarks(nextWorking, marks, chart))
+    if (!broken.length) return false
+    say({ role: 'uct', kind: 'marks', lines: [
+      `Not applied yet: this change breaks ${broken.length === 1 ? 'one of your marked bars' : `${broken.length} of your marked bars`}.`,
+      ...broken.flatMap(failureLines),
+    ] })
+    setMarkHold({ apply, revision: cur.revision })
+    return true
+  }, [say, sym, tf])
 
   const rb = useMemo(() => readback(state.working, state, gateCtx), [state, gateCtx])
   // ⭐ SLICE 2 — the ONE dirty authority (definition vs persisted base).
@@ -222,6 +280,23 @@ export default function ConverseBox({
 
   // A fresh ack per working definition: the member acknowledges what they see.
   useEffect(() => { setAcked(false) }, [state.working])
+
+  /** A change the engine applied (and the marks let through, or the member applied anyway): commit and report. */
+  const finishApplied = useCallback((out, extra = {}) => {
+    const { result } = out
+    commit(out.state)
+    // ⭐ P3: a CLARIFY's reply rides beside its questions. ⛔ P3S: a CHANGE carries
+    // none -- the deterministic readback of the result is the whole entry (the model
+    // once claimed "Its name still says 'EMA 20'" beside a readback of EMA 50).
+    const reply = typeof extra.reply === 'string' ? extra.reply.trim() : ''
+    if (result.status === 'question') {
+      say({ role: 'uct', kind: 'question', questions: out.state.questions, reply, lines: out.readback.questions })
+      return
+    }
+    const disclosed = (result.changes || []).map(changeLine).filter(Boolean)
+    logStudioAction(out.state.lineage, 'preview', { surface: 'sheet' })
+    say({ role: 'uct', kind: extra.kind || 'readback', updated: true, lines: ['Updated preview.', ...disclosed, ...out.readback.lines] })
+  }, [commit, say])
 
   /** Run one envelope through the engine and report. */
   const applyEnvelope = useCallback((envelope, extra = {}) => {
@@ -249,19 +324,9 @@ export default function ConverseBox({
       return
     }
     setPartial(null)
-    commit(out.state)
-    // ⭐ P3: a CLARIFY's reply rides beside its questions. ⛔ P3S: a CHANGE carries
-    // none -- the deterministic readback of the result is the whole entry (the model
-    // once claimed "Its name still says 'EMA 20'" beside a readback of EMA 50).
-    const reply = typeof extra.reply === 'string' ? extra.reply.trim() : ''
-    if (result.status === 'question') {
-      say({ role: 'uct', kind: 'question', questions: out.state.questions, reply, lines: out.readback.questions })
-      return
-    }
-    const disclosed = (result.changes || []).map(changeLine).filter(Boolean)
-    logStudioAction(out.state.lineage, 'preview', { surface: 'sheet' })
-    say({ role: 'uct', kind: extra.kind || 'readback', updated: true, lines: ['Updated preview.', ...disclosed, ...out.readback.lines] })
-  }, [gateCtx, commit, say])
+    if (result.status !== 'question' && heldForMarks(cur, out.state.working, () => finishApplied(out, extra))) return
+    finishApplied(out, extra)
+  }, [gateCtx, say, heldForMarks, finishApplied])
 
   /** The envelope as this sheet applies it: the turn that CREATES the indicator keeps the
    *  assistant's name when the derived one is unreadable. */
@@ -277,8 +342,12 @@ export default function ConverseBox({
     const before = stateRef.current
     // ⭐ P3: the assistant's own replies (answer AND change) ride along as context.
     const snippets = transcriptSnippets(transcript)
-    say({ role: 'member', text: words })
+    // ⭐⭐ G1 — the picture rides with THIS turn (and its one repair) only, then the box is clear of it
+    const picked = pictureRef.current
+    const withPicture = picked ? { image: picked } : {}
+    say({ role: 'member', text: words, ...(picked ? { picture: picked.name } : {}) })
     setMessage('')
+    setPicture(null)
     // ⭐ SLICE 2 PRE-FLIGHT — an explicit other-symbol / timeframe request: no call.
     const caught = preflight(words, { sym, tf })
     if (caught) {
@@ -287,8 +356,11 @@ export default function ConverseBox({
       return
     }
     setBusy(true)
+    setMarkHold(null)
     try {
-      let res = await converse({ message: words, state: before, gateCtx, snippets })
+      // ⭐⭐ H5 — the check is loaded before the turn lands, so the turn's marks are never "still loading"
+      if (marksOf(before.working).length) await loadMarkCompute().catch(() => null)
+      let res = await converse({ message: words, state: before, gateCtx, snippets, ...withPicture })
       let turn = classifyTurn(res)
       // ⭐ THE ANSWER IS A SCRIPT: this window's own engine judges it. While it does not run fully the
       // engine's refusal goes back for a repair, a bounded number of times; the entry leads with the
@@ -329,7 +401,7 @@ export default function ConverseBox({
         const dry = applyTurn(stateRef.current, offeredEnvelope(turn, words), { gateCtx })
         const errors = dry.result && dry.result.status === 'refused' ? (dry.result.errors || []) : []
         if (errors.length) {
-          const again = await converse({ message: words, state: before, gateCtx, snippets,
+          const again = await converse({ message: words, state: before, gateCtx, snippets, ...withPicture,
             browserRefusal: { envelope: turn.envelope, errors: errors.map((e) => memberError(e).detail) } })
           const second = classifyTurn(again)
           if (second.outcome !== OUTCOMES.REFUSED) { res = again; turn = second }
@@ -338,6 +410,9 @@ export default function ConverseBox({
       const gaps = [
         ...distinctNotUnderstood(res).map((n) => `Not understood: "${n.clause || n.text || ''}" — ${n.reason || ''}`),
         ...((res && res.unavailable) || []).map((n) => `Not available: ${n.column || n.name || ''} — ${n.reason || ''}`),
+        // ⭐⭐ H3 — data a formula cannot read, named by the door, with the public series UCT already reads and the
+        // data request it filed (`definition_conversation.with_data_gap`)
+        ...dataGapLines(res),
       ]
       if (turn.outcome === OUTCOMES.ANSWER) {
         say({ role: 'uct', kind: 'answer', reply: turn.reply, lines: [turn.reply, ...gaps] })
@@ -360,7 +435,7 @@ export default function ConverseBox({
     } finally {
       setBusy(false)
     }
-  }, [busy, transcript, converse, gateCtx, sym, tf, say, applyEnvelope, offeredEnvelope, opensScripts])
+  }, [busy, transcript, converse, gateCtx, sym, tf, say, applyEnvelope, offeredEnvelope, opensScripts, setPicture])
 
   const applyValidPart = useCallback(() => {
     if (!partial) return
@@ -393,12 +468,34 @@ export default function ConverseBox({
     if (busy || saving || !cur.working) return { ok: false }
     const out = settingTurn(cur, setting, value, { gateCtx })
     if (!out.ok) return out
-    commit(out.state)
-    setPartial(null)
-    setAcked(false)
-    for (const e of out.entries) say(e)
+    const apply = () => {
+      commit(out.state)
+      setPartial(null)
+      setAcked(false)
+      for (const e of out.entries) say(e)
+    }
+    if (heldForMarks(cur, out.state.working, apply)) {
+      return { ok: false, message: 'Not applied yet: it breaks a marked bar (named in the conversation).' }
+    }
+    apply()
     return out
-  }, [busy, saving, commit, say, gateCtx])
+  }, [busy, saving, commit, say, gateCtx, heldForMarks])
+
+  const applyHeld = useCallback(() => {
+    const hold = markHold
+    setMarkHold(null)
+    if (!hold) return
+    if (stateRef.current.revision !== hold.revision) {
+      say({ role: 'uct', kind: 'marks', lines: ['That change was for an earlier version; nothing was applied.'] })
+      return
+    }
+    say({ role: 'member', text: 'Apply it anyway.' })
+    hold.apply()
+  }, [markHold, say])
+  const dropHeld = useCallback(() => {
+    setMarkHold(null)
+    say({ role: 'uct', kind: 'marks', lines: ['Nothing was changed.'] })
+  }, [say])
 
   const openEditing = useCallback(() => {
     if (!editing || !editing.prior) return
@@ -519,9 +616,14 @@ export default function ConverseBox({
         {transcript.map((t) => (
           <li key={t.id} data-role={t.role} data-kind={t.kind || 'member'}
             style={t.role === 'member' ? S.member : (t.kind === 'refusal' ? S.refusal : S.uct)}>
-            {t.role === 'member' ? t.text : (
+            {t.role === 'member' ? (
               <>
-                <ul style={S.list}>{(t.lines || []).map((l, i) => <li key={i}>{l}</li>)}</ul>
+                {t.text}
+                {t.picture ? <span style={{ ...S.muted, display: 'block' }} data-testid="converse-member-picture">Picture attached: {t.picture}</span> : null}
+              </>
+            ) : (
+              <>
+                <ul style={S.list}>{(t.lines || []).map((l, i) => <li key={i} style={t.kind === 'marks' ? { whiteSpace: 'pre-wrap' } : undefined}>{l}</li>)}</ul>
                 {t.reply && t.kind !== 'answer' && (
                   <p style={S.assistantReply} data-testid="converse-assistant-reply">UCT Agent: {t.reply}</p>
                 )}
@@ -582,6 +684,13 @@ export default function ConverseBox({
         </div>
       )}
 
+      {markHold && (
+        <div style={S.row} role="alertdialog" data-testid="converse-marks-hold">
+          <button type="button" style={S.button} data-testid="converse-marks-keep" onClick={dropHeld}>Keep it as it was</button>
+          <button type="button" style={S.button} data-testid="converse-marks-apply" onClick={applyHeld}>Apply anyway</button>
+        </div>
+      )}
+
       {partial && (
         <div style={S.row}>
           <button type="button" style={S.button} data-testid="converse-apply-valid" onClick={applyValidPart} disabled={busy}>
@@ -601,6 +710,27 @@ export default function ConverseBox({
           onChange={(e) => setMessage(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(message) } }} />
         <MessageLength message={message} testId="converse-length" />
+        {/* ⭐⭐ G1 / G3 — a picture of a chart for this turn, and the request spoken instead of typed */}
+        <div style={S.row} data-testid="converse-extras">
+          <input ref={fileRef} type="file" accept={PICTURE_ACCEPT} hidden data-testid="converse-picture-input" onChange={pick} />
+          <button type="button" style={dim(S.button, busy || disabled)} data-testid="converse-attach-picture"
+            disabled={busy || disabled} onClick={() => fileRef.current && fileRef.current.click()}>
+            {picture ? 'Change the picture' : 'Attach a chart picture'}
+          </button>
+          {picture && (
+            <span style={S.hint} data-testid="converse-picture">
+              {picture.name}
+              <button type="button" style={S.button} data-testid="converse-picture-remove" onClick={() => setPicture(null)}>Remove</button>
+            </span>
+          )}
+          {pictureNote && <span style={S.muted} role="status" data-testid="converse-picture-note">{pictureNote}</span>}
+          <VoiceInputButton onTranscript={heard} disabled={busy || disabled} holdOnFailure hintInFlow />
+        </div>
+        {picture && (
+          <span style={S.muted} data-testid="converse-picture-says">
+            Every number read from the picture is listed as an assumption, so you can change it.
+          </span>
+        )}
         <div style={S.wellRow}>
           <span style={S.hint}><span style={S.spark} aria-hidden="true">✦</span>The UCT Agent writes it — you check the plain-English read-back</span>
           <span style={S.row}>

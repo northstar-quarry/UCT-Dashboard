@@ -684,7 +684,17 @@ class _LeaderHandler(BaseHTTPRequestHandler):
         if path == "/internal/reseal-backfill":
             # bars_api_main's route in a FOLLOWER forwards here: the plan and the run are the leader's
             from api.services import reseal_backfill
-            return self._reply(200, {"plan": reseal_backfill.plan(), "status": reseal_backfill.status()})
+            return self._reply(200, {"plan": reseal_backfill.plan(), "status": reseal_backfill.status(),
+                                     "reconcile_plan": reseal_backfill.last_reconcile_plan()})
+        if path == "/internal/split-repair":
+            from api.services import split_repair_sweep
+            return self._reply(200, split_repair_sweep.status())
+        if path == "/internal/split-heal":
+            from api.services import split_heal_driver
+            return self._reply(200, split_heal_driver.status())
+        if path == "/internal/junction-repair":
+            from api.services import junction_repair
+            return self._reply(200, junction_repair.status())
         if path == "/internal/reseal-cleanup":
             # bars_api_main's route in a FOLLOWER forwards here: the plan and the run are the leader's
             from api.services import reseal_cleanup
@@ -720,7 +730,18 @@ class _LeaderHandler(BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001 - best effort
                 _log.info("[bars-api] kick %s failed: %s", payload.get("kind"), e)
             return self._reply(200, {"ok": True})
-        if path in ("/internal/reseal-backfill/start", "/internal/reseal-backfill/stop"):
+        if path == "/internal/reseal-backfill/trim-changes":
+            from urllib.parse import parse_qs, urlsplit
+            from api.services import reseal_backfill
+            try:
+                before = float((parse_qs(urlsplit(self.path).query).get("before") or ["0"])[0])
+            except ValueError:
+                return self._reply(400, {"detail": "bad before"})
+            if before <= 0:
+                return self._reply(400, {"detail": "bad before"})
+            return self._reply(200, {"trimmed": reseal_backfill.trim_changes(before)})
+        if path in ("/internal/reseal-backfill/start", "/internal/reseal-backfill/stop",
+                    "/internal/reseal-backfill/plan-reconcile"):
             from urllib.parse import parse_qs, urlsplit
             from api.services import reseal_backfill
             if path.endswith("/stop"):
@@ -729,18 +750,59 @@ class _LeaderHandler(BaseHTTPRequestHandler):
                 limit = int((parse_qs(urlsplit(self.path).query).get("limit") or ["0"])[0])
             except ValueError:
                 return self._reply(400, {"detail": "bad limit"})
+            if path.endswith("/plan-reconcile"):   # READ-ONLY, background: what the reconcile would do
+                return self._reply(200, reseal_backfill.start_reconcile_plan(limit=limit if limit > 0 else None))
             return self._reply(200, reseal_backfill.start(limit=limit if limit > 0 else None))
+        if path in ("/internal/split-repair/plan", "/internal/split-repair/start"):
+            from urllib.parse import parse_qs, urlsplit
+            from api.services import split_repair_sweep
+            q = parse_qs(urlsplit(self.path).query)
+            syms = [s.strip().upper() for s in (q.get("symbols") or [""])[0].split(",") if s.strip()]
+            try:
+                limit = int((q.get("limit") or ["0"])[0])
+            except ValueError:
+                return self._reply(400, {"detail": "bad limit"})
+            fn = split_repair_sweep.start_plan if path.endswith("/plan") else split_repair_sweep.start
+            return self._reply(200, fn(syms or None, limit if limit > 0 else None))
+        if path in ("/internal/split-heal/plan", "/internal/split-heal/start"):
+            from urllib.parse import parse_qs, urlsplit
+            from api.services import split_heal_driver
+            q = parse_qs(urlsplit(self.path).query)
+            syms = [s.strip().upper() for s in (q.get("symbols") or [""])[0].split(",") if s.strip()]
+            if path.endswith("/plan"):
+                try:
+                    limit = int((q.get("limit") or ["0"])[0])
+                except ValueError:
+                    return self._reply(400, {"detail": "bad limit"})
+                return self._reply(200, split_heal_driver.start_plan(symbols=syms or None,
+                                                                     limit=limit if limit > 0 else None))
+            digs = [d.strip() for d in (q.get("digests") or [""])[0].split(",") if d.strip()]
+            return self._reply(200, split_heal_driver.start(syms, digs))
+        if path in ("/internal/junction-repair/plan", "/internal/junction-repair/start"):
+            from urllib.parse import parse_qs, urlsplit
+            from api.services import junction_repair
+            q = parse_qs(urlsplit(self.path).query)
+            syms = [s.strip().upper() for s in (q.get("symbols") or [""])[0].split(",") if s.strip()]
+            if path.endswith("/plan"):
+                return self._reply(200, junction_repair.start_plan(syms))
+            digs = [d.strip() for d in (q.get("digests") or [""])[0].split(",") if d.strip()]
+            return self._reply(200, junction_repair.start(syms, digs))
         if path in ("/internal/reseal-cleanup/plan", "/internal/reseal-cleanup/start", "/internal/reseal-cleanup/stop"):
             from urllib.parse import parse_qs, urlsplit
             from api.services import reseal_cleanup
             if path.endswith("/stop"):
                 return self._reply(200, reseal_cleanup.stop())
+            q = parse_qs(urlsplit(self.path).query)
             try:
-                limit = int((parse_qs(urlsplit(self.path).query).get("limit") or ["0"])[0])
+                limit = int((q.get("limit") or ["0"])[0])
+                every = int((q.get("all") or ["0"])[0])
             except ValueError:
                 return self._reply(400, {"detail": "bad limit"})
-            fn = reseal_cleanup.start_plan if path.endswith("/plan") else reseal_cleanup.start
-            return self._reply(200, fn(limit=limit if limit > 0 else None))
+            if path.endswith("/plan"):
+                # all=1: the read-only VERIFICATION over every target, the done ones included
+                return self._reply(200, reseal_cleanup.start_plan(limit=limit if limit > 0 else None,
+                                                                  all_series=every == 1))
+            return self._reply(200, reseal_cleanup.start(limit=limit if limit > 0 else None))
         if path == "/internal/index-refresh":
             # A follower served a stale cash-index copy (stale-while-revalidate): the refresh is the leader's.
             from api import index_bars

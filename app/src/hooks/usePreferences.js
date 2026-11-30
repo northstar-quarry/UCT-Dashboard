@@ -3,11 +3,12 @@ import { createCacheHelper, SWRGlobalState } from 'swr/_internal'
 import { merge3, parseJsonPref, jsonEqual } from '../lib/jsonMerge3'
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { mergeSettingsOverride } from '../components/chart/instanceShape'
-import { noteWorkspaceDocResponse } from '../lib/workspaceDoc'
+import { noteWorkspaceDocResponse, noteWorkspaceDocVersion } from '../lib/workspaceDoc'
 import { emitWorkspaceConflict } from '../lib/workspaceConflict'
 import { onPrefsUserChange, prefsUser, beginPrefsOp } from '../lib/prefsSession'
 import { takeBootPreferences } from '../lib/bootFetch'
 import { startBootChartBars } from '../lib/bootChartBars'
+import { provisionalBoardPrefs, boardSnapshotHoldsKey } from '../lib/boardSnapshot'
 
 export { onWorkspaceConflict } from '../lib/workspaceConflict'
 
@@ -528,7 +529,7 @@ async function rebaseRefused(key, serialized, op) {
         j = null
       }
       if (op.stale()) return { ok: true, stale: true }
-      if (j && Number.isInteger(j.version)) _keyRev.set(key, j.version)
+      if (j && Number.isInteger(j.version)) { _keyRev.set(key, j.version); noteWorkspaceDocVersion(j.version) }
       _baseVals.set(key, serialized)
       if (sendSer !== serialized) _serverVals.set(key, sendSer); else _serverVals.delete(key)
       return { ok: true, merged: sendSer !== serialized }
@@ -573,7 +574,7 @@ async function postPref(key, serialized, op = beginPrefsOp()) {
     try {
       const j = await res.json()
       if (op.stale()) return { ok: true, stale: true }
-      if (j && Number.isInteger(j.version)) _keyRev.set(key, j.version)
+      if (j && Number.isInteger(j.version)) { _keyRev.set(key, j.version); noteWorkspaceDocVersion(j.version) }
     } catch { /* an answer without a version (dark store, non-board key) changes nothing */ }
     _baseVals.set(key, serialized)
     if (sendSer !== serialized) _serverVals.set(key, sendSer); else _serverVals.delete(key)
@@ -794,9 +795,14 @@ export default function usePreferences(enabled = true, { keys = null } = {}) {
   const data = keyed ? keyedData.data : swr.data
   const isLoading = keyed ? (enabled && keyedData.data === undefined && keyedData.cache.get(PREFS_URL)?.data === undefined) : swr.isLoading
 
+  // ⭐ (2026-11-29, the board snapshot: lib/boardSnapshot.js) PROVISIONAL: while the cache holds NOTHING, the board the
+  // workspace armed for THIS member (its last stored board, kept on this device) stands in for those keys, so the
+  // workspace's first frame and its charts render the member's board before the answer lands. ⛔ Never once anything is
+  // cached, never for another member, and nothing is written while it stands (setPref below refuses).
+  const provisional = data === undefined ? provisionalBoardPrefs() : null
   // Merge server prefs over defaults (keyed: the same object while its keys hold, so a caller's memos keep)
-  const keyedPrefs = useMemo(() => (keyed ? { ...DEFAULTS, ...(data || {}) } : null), [keyed, data])
-  const prefs = keyed ? keyedPrefs : { ...DEFAULTS, ...(data || {}) }
+  const keyedPrefs = useMemo(() => (keyed ? { ...DEFAULTS, ...(provisional ? pickKeys(provisional, keys) : {}), ...(data || {}) } : null), [keyed, data, provisional])   // eslint-disable-line react-hooks/exhaustive-deps
+  const prefs = keyed ? keyedPrefs : { ...DEFAULTS, ...(provisional || {}), ...(data || {}) }
   // The cache as of this render, for setPrefMerged's "has anything been read yet" check (a stable
   // callback must not close over `data`). Keyed: the whole cache, read when asked.
   const dataRef = useRef(data)
@@ -810,6 +816,19 @@ export default function usePreferences(enabled = true, { keys = null } = {}) {
   // effect at all: no cache change, no request.
   const setPref = useCallback(async (key, value, givenOp = null) => {
     if (givenOp && givenOp.stale()) return false
+    // ⛔ (2026-11-29) NOTHING IS WRITTEN FROM A PROVISIONAL BOARD (above): while the device's copy stands in for the
+    // preferences, a write of a key it holds may be built on that copy, not the server's: refused with no side effect,
+    // as a stale op is. ⭐ (review of #3357, a) ANY OTHER KEY (a widget's one-shot migration or heal) is not dropped: it is
+    // HELD until the read in flight lands, then written onto the server's preferences as always.
+    if (cacheNowRef.current() === undefined && provisionalBoardPrefs()) {
+      if (boardSnapshotHoldsKey(key)) return false
+      if (_inflightRead) {
+        const held = givenOp || beginPrefsOp()
+        try { await _inflightRead } catch { /* a failed read is judged as any write onto an empty cache is */ }
+        if (held.stale()) return false
+        givenOp = held
+      }
+    }
     // The backend's SetPreferenceRequest types `value` as a str, so an
     // object/array would be rejected with a 422. Coerce non-strings to JSON
     // here so callers can pass structured values transparently (read them
@@ -1029,5 +1048,12 @@ export default function usePreferences(enabled = true, { keys = null } = {}) {
 
   // `readFailed`: the last read of the preferences was refused or never arrived, so the cached value is NOT the
   // server's (see `_lastReadOk`). Read at render; every read that answers re-renders the consumers.
-  return { prefs, setPref, setPrefMerged, loading: isLoading, readFailed: _lastReadOk === false }
+  return { prefs, setPref, setPrefMerged, loading: isLoading, readFailed: _lastReadOk === false, provisional: !!provisional }
+}
+
+function pickKeys(src, keys) {
+  if (!Array.isArray(keys)) return src
+  const out = {}
+  for (const k of keys) if (src[k] !== undefined) out[k] = src[k]
+  return out
 }

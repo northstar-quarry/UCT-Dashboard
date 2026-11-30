@@ -82,3 +82,23 @@ since `f48fcaf184`.
   corruption, and the boot resync deleted web's freshly adopted 19.7 GB store (fixed `9f66068877`).
 
 ## Do not re-enable auto deploy without the owner.
+
+## The Scanner history supervisor (2026-11-29): deploys are safe for it
+
+The worker keeps the Scanner's past-date ("As of") history archived from 2006-01-03 to two sessions behind
+today (`api/services/screener/asof_supervisor.py`, kill switch `SCREENER_HISTORY_BACKFILL_ENABLED=0`).
+A deploy kills its backfill child mid-block; ~10 minutes after boot the supervisor relaunches it and it
+skips every session already archived, so **you do not need to wait for it or restart it by hand**.
+Do not start a second backfill by hand while it runs (the supervisor waits for a manual one; two at once
+double the memory). Read its state on the pod: `cat /data/screener_history_supervisor.json`
+(coverage, last run, failures), the child's log `/data/screener_history_backfill.log`.
+⛔ A manual run over `railway ssh` needs the worker's library path first, or numpy fails to import:
+`export $(tr "\0" "\n" < /proc/1/environ | grep "^LD_LIBRARY_PATH=")` and `/opt/venv/bin/python`.
+
+**Row versions (2026-11-30).** Each backfilled session's index entry carries `v`, the
+`asof_columns.ROW_VERSION` it was built at. A session built at an older version counts as not done, so
+raising `ROW_VERSION` (when a past-day column is added) makes the supervisor rebuild every backfilled
+session, newest first, with no manual step. Sessions archived by the nightly build are never rebuilt.
+Before it builds, the supervisor refreshes the past earnings dates (`earnings_history`, SEC 8-K Item 2.02,
+`/data/earnings_history.db`) when they are a week old: a ~1.6 GB SEC download, deleted after the parse.
+While no dates exist yet it waits for them (up to three failed tries, then builds without them).

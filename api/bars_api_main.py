@@ -338,6 +338,12 @@ def _start_background_work() -> None:
     bars_cpu_pin.background_thread(_offgrid_sweep_after_install, "bars-api-offgrid-sweep-wait").start()
     _start_periodic_pull()
     try:
+        # The daily split repair's nightly sweep on THIS store (OFF unless BARS_SPLIT_REPAIR_NIGHTLY=1).
+        from api.services import split_repair_sweep
+        split_repair_sweep.start_nightly_loop()
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-api] split repair nightly did not start (non-fatal): %s", e)
+    try:
         from api.services import bars_wal_checkpointer
         bars_wal_checkpointer.start_bars_wal_checkpointer()
     except Exception as e:  # noqa: BLE001
@@ -596,7 +602,8 @@ def _build_app() -> FastAPI:
         if fwd is not None:
             return fwd
         from api.services import reseal_backfill
-        return {"plan": reseal_backfill.plan(), "status": reseal_backfill.status()}
+        return {"plan": reseal_backfill.plan(), "status": reseal_backfill.status(),
+                "reconcile_plan": reseal_backfill.last_reconcile_plan()}
 
     @app.post("/internal/reseal-backfill/start")
     def reseal_backfill_start(request: Request, limit: int = Query(default=0, ge=0),
@@ -606,6 +613,26 @@ def _build_app() -> FastAPI:
             return fwd
         from api.services import reseal_backfill
         return reseal_backfill.start(limit=limit or None)
+
+    @app.post("/internal/reseal-backfill/plan-reconcile")
+    def reseal_backfill_plan_reconcile(request: Request, limit: int = Query(default=0, ge=0),
+                                       _svc: dict = Depends(require_bars_service)):
+        """READ-ONLY (background): what the vendor-authority reconcile would delete / replace, per kind."""
+        fwd = _reseal(request, "POST", f"/internal/reseal-backfill/plan-reconcile?limit={int(limit)}")
+        if fwd is not None:
+            return fwd
+        from api.services import reseal_backfill
+        return reseal_backfill.start_reconcile_plan(limit=limit or None)
+
+    @app.post("/internal/reseal-backfill/trim-changes")
+    def reseal_backfill_trim_changes(request: Request, before: float = Query(..., gt=0),
+                                     _svc: dict = Depends(require_bars_service)):
+        """The operator's trim of the reseal undo log: rows recorded before `before` (unix s) are dropped."""
+        fwd = _reseal(request, "POST", f"/internal/reseal-backfill/trim-changes?before={float(before)}")
+        if fwd is not None:
+            return fwd
+        from api.services import reseal_backfill
+        return {"trimmed": reseal_backfill.trim_changes(before)}
 
     @app.post("/internal/reseal-backfill/stop")
     def reseal_backfill_stop(request: Request, _svc: dict = Depends(require_bars_service)):
@@ -617,6 +644,96 @@ def _build_app() -> FastAPI:
 
     # The one-off reseal CLEANUP (api/services/reseal_cleanup.py): GET = the last plan + status; POST plan (read-only,
     # background), start, stop. Service bearer; always in the LEADER (a follower forwards).
+    # The DAILY SPLIT REPAIR sweep on THIS store (api/services/split_repair_sweep.py): GET = the last plan + run; POST
+    # plan (read-only, background; ?symbols=A,B, ?limit=), start (writes only vendor-proven plans, undo first). Service
+    # bearer; always in the LEADER.
+    @app.get("/internal/split-repair")
+    def split_repair_status(request: Request, _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "GET", "/internal/split-repair")
+        if fwd is not None:
+            return fwd
+        from api.services import split_repair_sweep
+        return split_repair_sweep.status()
+
+    @app.post("/internal/split-repair/plan")
+    def split_repair_plan(request: Request, symbols: str = Query(default=""), limit: int = Query(default=0, ge=0),
+                          _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", f"/internal/split-repair/plan?{request.url.query}")
+        if fwd is not None:
+            return fwd
+        from api.services import split_repair_sweep
+        syms = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+        return split_repair_sweep.start_plan(syms or None, limit or None)
+
+    @app.post("/internal/split-repair/start")
+    def split_repair_start(request: Request, symbols: str = Query(default=""), limit: int = Query(default=0, ge=0),
+                           _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", f"/internal/split-repair/start?{request.url.query}")
+        if fwd is not None:
+            return fwd
+        from api.services import split_repair_sweep
+        syms = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+        return split_repair_sweep.start(syms or None, limit or None)
+    # The intraday SPLIT HEAL DRIVER (api/services/split_heal_driver.py): GET = the last plan + run; POST plan
+    # (read-only, background; ?symbols=A,B the canary, ?limit=), start (?symbols= &digests= from the plan: only those
+    # series are written, by the heal's own apply_split_basis). Service bearer; always in the LEADER.
+    @app.get("/internal/split-heal")
+    def split_heal_status(request: Request, _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "GET", "/internal/split-heal")
+        if fwd is not None:
+            return fwd
+        from api.services import split_heal_driver
+        return split_heal_driver.status()
+
+    @app.post("/internal/split-heal/plan")
+    def split_heal_plan(request: Request, symbols: str = Query(default=""), limit: int = Query(default=0, ge=0),
+                        _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", f"/internal/split-heal/plan?{request.url.query}")
+        if fwd is not None:
+            return fwd
+        from api.services import split_heal_driver
+        syms = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+        return split_heal_driver.start_plan(symbols=syms or None, limit=limit or None)
+
+    @app.post("/internal/split-heal/start")
+    def split_heal_start(request: Request, symbols: str = Query(default=""), digests: str = Query(default=""),
+                         _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", f"/internal/split-heal/start?{request.url.query}")
+        if fwd is not None:
+            return fwd
+        from api.services import split_heal_driver
+        return split_heal_driver.start([s.strip().upper() for s in symbols.split(",") if s.strip()],
+                                       [d.strip() for d in digests.split(",") if d.strip()])
+
+    # The JUNCTION WICK repair (api/services/junction_repair.py): GET = the last plan + run; POST plan (?symbols=,
+    # read-only, background), start (?symbols= &digests= from the plan). Service bearer; always in the LEADER.
+    @app.get("/internal/junction-repair")
+    def junction_repair_status(request: Request, _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "GET", "/internal/junction-repair")
+        if fwd is not None:
+            return fwd
+        from api.services import junction_repair
+        return junction_repair.status()
+
+    @app.post("/internal/junction-repair/plan")
+    def junction_repair_plan(request: Request, symbols: str = Query(default=""),
+                             _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", f"/internal/junction-repair/plan?{request.url.query}")
+        if fwd is not None:
+            return fwd
+        from api.services import junction_repair
+        return junction_repair.start_plan([s.strip().upper() for s in symbols.split(",") if s.strip()])
+
+    @app.post("/internal/junction-repair/start")
+    def junction_repair_start(request: Request, symbols: str = Query(default=""), digests: str = Query(default=""),
+                              _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", f"/internal/junction-repair/start?{request.url.query}")
+        if fwd is not None:
+            return fwd
+        from api.services import junction_repair
+        return junction_repair.start([s.strip().upper() for s in symbols.split(",") if s.strip()],
+                                     [d.strip() for d in digests.split(",") if d.strip()])
+
     @app.get("/internal/reseal-cleanup")
     def reseal_cleanup_status(request: Request, _svc: dict = Depends(require_bars_service)):
         fwd = _reseal(request, "GET", "/internal/reseal-cleanup")
@@ -627,12 +744,13 @@ def _build_app() -> FastAPI:
 
     @app.post("/internal/reseal-cleanup/plan")
     def reseal_cleanup_plan(request: Request, limit: int = Query(default=0, ge=0),
+                            all: int = Query(default=0, ge=0, le=1),  # noqa: A002 - the query name; 1 = verify ALL
                             _svc: dict = Depends(require_bars_service)):
-        fwd = _reseal(request, "POST", f"/internal/reseal-cleanup/plan?limit={int(limit)}")
+        fwd = _reseal(request, "POST", f"/internal/reseal-cleanup/plan?limit={int(limit)}&all={int(all)}")
         if fwd is not None:
             return fwd
         from api.services import reseal_cleanup
-        return reseal_cleanup.start_plan(limit=limit or None)
+        return reseal_cleanup.start_plan(limit=limit or None, all_series=bool(all))
 
     @app.post("/internal/reseal-cleanup/start")
     def reseal_cleanup_start(request: Request, limit: int = Query(default=0, ge=0),

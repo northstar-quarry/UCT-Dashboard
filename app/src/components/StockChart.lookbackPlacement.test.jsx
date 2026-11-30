@@ -178,6 +178,38 @@ describe('the lookback bar appears only at the anchor it keeps', () => {
   })
 })
 
+// (2026-11-29, zero shifts: rig 46308953737, the volume readout painted at its 76% fallback and jumped 92 px up) the
+// volume pane's readout follows the lookback bar's rule: hidden until it sits at the volume pane's top.
+const { volumeLegendPlaced } = await import('./chart/chromeGeometry')
+const volLegend = () => document.querySelector('[class*="volLegend"]')
+describe('the volume readout appears only at the top of the volume pane', () => {
+  it('volumeLegendPlaced: a volume pane with a height, or the first pane; never before the series has a pane', () => {
+    expect(volumeLegendPlaced([300], null)).toBe(false)
+    expect(volumeLegendPlaced([300, 0], 1)).toBe(false)
+    expect(volumeLegendPlaced([240, 60], 1)).toBe(true)
+    expect(volumeLegendPlaced([300], 0)).toBe(true)
+  })
+
+  it('rendered but not placed while the volume pane has no height; placed in the frames after it has one', async () => {
+    // the labeled blank volume pane (breadth): its readout renders without a crosshair row, which this stub has none of
+    render(<StockChart sym="ENPH" tf="D" barsOverride={bars} showRangeSelector blankVolume />)
+    await vi.waitFor(() => expect(volLegend()).not.toBeNull(), { timeout: 5000 })
+    await frames()
+    expect(volLegend().hasAttribute('data-placed')).toBe(false)
+    S.paneHeights = [300, 0]; S.volPane = 1
+    await frames()
+    expect(volLegend().hasAttribute('data-placed')).toBe(false)
+    S.paneHeights = [240, 60]
+    await frames()
+    expect(volLegend().hasAttribute('data-placed')).toBe(true)
+  })
+
+  it('the stylesheet hides exactly the unplaced readout', () => {
+    const css = readFileSync(join(process.cwd(), 'src/components/StockChart.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).toMatch(/(^|\n)\.volLegend:not\(\[data-placed\]\)\s*\{\s*visibility:\s*hidden;\s*\}/)
+  })
+})
+
 // ⚡ (2026-11-27, the board switch) THE CHROME SAMPLER'S FIRST PASS RUNS IN THE FRAME, NOT IN THE COMMIT. It ran inside
 // the mount's passive effects: its first layout read (`container.clientHeight`) forced the freshly committed board's
 // style and layout in the middle of the click task, and its writes (`--price-pane-top`, `--lookback-bottom` on the

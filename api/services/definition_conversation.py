@@ -68,6 +68,7 @@ from api.services import chart_twins
 from api.services import presentation_schema
 from api.services import code_paste
 from api.services import named_indicators
+from api.services import trader_terms
 from api.services.ast_budget import BudgetExceeded, check_budget
 from api.services.ast_interpret import TableRefusal
 from api.services.catalyst import cost_guard
@@ -458,10 +459,16 @@ GUARD_REFUSALS: Mapping[str, str] = {
         "the assistant called a number adjustable that is not one of this indicator's settings, so nothing was offered to apply"),
     "envelope:input-unwired": (
         "the assistant added a setting that no part of the formula reads, so nothing was offered to apply"),
+    # ⭐⭐ G1 (2026-11-29) -- `check_picture_numbers`: on a picture turn every number is said as an assumption
+    "envelope:picture-number-unstated": (
+        "the assistant used a number from your picture without saying it assumed it, so nothing was offered to apply"),
     "envelope:data-read-placement": (
         "the assistant read UCT data that is not served on this chart's timeframe, so nothing was offered to apply"),
     "envelope:data-field": (
         "the assistant read a UCT data series as something other than its value, so nothing was offered to apply"),
+    "envelope:data-read-current": (
+        "the assistant asked for the past values of a level UCT serves as the current level only, so nothing was "
+        "offered to apply"),
     "envelope:intraday-read-placement": (
         "the assistant read a higher intraday timeframe that this chart cannot read inside a formula, so nothing was "
         "offered to apply"),
@@ -888,7 +895,12 @@ DAY_LENGTH_CHOICE_RULE = (
     # ⭐⭐ E106 (2026-11-29) -- the lag form: an earlier period's figure is a read of its own, never a bar offset
     "A ticker ending `B1` is the figure for the quarter before the latest one and `B4` the same quarter a year earlier, "
     "each as UCT knew it on that bar, so growth versus a year ago is sym(\"EV-FRV-Q0\", close) / sym(\"EV-FRV-QB4\", close) - 1; "
-    "never reach back to an earlier period with a bar offset (a bar offset counts chart bars, not quarters). ")
+    "never reach back to an earlier period with a bar offset (a bar offset counts chart bars, not quarters). "
+    # ⭐⭐ E106 Units 5-7 (2026-11-29) -- current levels, and the data a formula cannot read, by name
+    "A read whose `means` says it is the CURRENT level only is compared with this bar's values; never read its past "
+    "values (no bar offset, window or cross over it). If `uct_language_notes.data_reads_refused` lists UCT data, a "
+    "formula cannot read it: build nothing in its place, and say in the reply what it is, why (its `why`) and what "
+    "would unblock it (its `unblock`). ")
 
 #: ⭐ 2026-11-23 -- THE SAME FACT, WHERE THE FIRST ATTEMPT READS IT. `WHICH_BAR_EXIT` reached the assistant only in a
 #: repair note, after a guard had refused its formula. Six live samples of one request ("how many bars back the most
@@ -1350,7 +1362,12 @@ CONVERSE_SYSTEM_PROMPT = (
     + colour_words_text()
     + ". Never a neighbouring shade: green is not teal. A colour the member did not name "
     "is your choice and needs no assumption.\n"
-    "  * IRRELEVANT: anything the definition does not depend on. Never ask about it.\n\n"
+    "  * IRRELEVANT: anything the definition does not depend on. Never ask about it.\n"
+    "  * A TRADER TERM (a setup or pattern name) that `trader_terms` in <uct_language_notes> does not define and the "
+    "member's words do not spell out is REQUIRED information: ask what it should mark. Never guess its meaning.\n"
+    "  * A PICTURE (`picture` in <uct_language_notes>): build what the picture shows; every number you take from it is "
+    "an assumption with its slot id; a number you cannot read clearly is the usual default, said in `assumptions` as "
+    "not readable in the picture. Never say you read a number the picture does not show.\n\n"
     "`note` is optional and is never shown to anyone; what the member should read "
     "goes in `reply`.\n\n"
     "VOCABULARY\n"
@@ -1917,7 +1934,141 @@ def _data_families(reads: List[Dict[str, Any]]) -> str:
             + "; ".join(f"{k} {v}" for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))))
 
 
+def data_refused_notes(message: Any) -> List[Dict[str, str]]:
+    """⭐⭐ E106 Units 5-7 (2026-11-29) -- UCT data a formula CANNOT read, said by name with its reason and what would
+    unblock it, when the request's own words ask for it (``pineDataCatalog.json``: the financial family's
+    ``fieldsRefused`` entries marked ``formulaOnly``, each with the phrases that ask for it). Never a stand-in."""
+    from api.services import pine_data_catalog as cat
+    text = " ".join(_DATA_WORD.findall(str(message or "").lower()))
+    out: List[Dict[str, str]] = []
+    refused = (cat.families().get("financial") or {}).get("fieldsRefused") or {}
+    for name, spec in sorted(refused.items()):
+        if not isinstance(spec, Mapping) or not spec.get("formulaOnly"):
+            continue
+        if any(re.search(rf"\b{re.escape(p)}\b", text) for p in spec.get("asked") or []):
+            out.append({"what": name, "why": str(spec.get("why")), "unblock": str(spec.get("unblock"))})
+    return out
+
+
 def data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
+    """⭐⭐ E106 -- the served reads (``_served_data_turn_notes``) and, by name, what the request asks for that a formula
+    cannot read (``data_refused_notes``)."""
+    out = _served_data_turn_notes(chart, message)
+    refused = data_refused_notes(message)
+    if refused:
+        out = {**out, "data_reads_refused": refused}
+    return out
+
+
+#: ⭐⭐ H3 (2026-11-29) -- ASK FOR MISSING DATA. The data families UCT has NO formula read for, each with the phrases
+#: that ask for it. ⛔ A family is listed here only while no read of `formula_data_reads()` speaks of it:
+#: `tests/test_ask_for_missing_data.py` reads every served read's words against every phrase and fails by name, so a
+#: family UCT starts serving can never be told "UCT has no ..." (implied volatility, put/call, GEX, insider buying and
+#: a news count ARE served, and are not here). ``econ`` marks the family whose public series UCT already reads in its
+#: economic data store (`api/services/econ`), offered by name (`data_gap_sources`).
+DATA_GAPS: Tuple[Dict[str, Any], ...] = (
+    {"id": "economic_data", "label": "economic data (CPI, jobs, GDP, interest rates and yields)", "econ": True,
+     "asked": ("cpi", "ppi", "inflation", "gdp", "unemployment", "jobless claims", "nonfarm payrolls", "payrolls",
+               "treasury yields", "treasury yield", "bond yields", "interest rates", "fed funds rate", "retail sales",
+               "pmi", "ism", "economic data", "macro data")},
+    {"id": "open_interest", "label": "open interest (options or futures contracts outstanding)", "econ": False,
+     "asked": ("open interest",)},
+    {"id": "news_text", "label": "news headlines and social posts (what the headlines or posts say)", "econ": False,
+     "asked": ("headlines", "headline sentiment", "news sentiment", "tweets", "twitter", "social media", "reddit",
+               "stocktwits")},
+    {"id": "analyst_ratings", "label": "analyst ratings and price targets", "econ": False,
+     "asked": ("analyst rating", "analyst ratings", "price target", "price targets", "upgrades", "downgrades",
+               "analyst estimates revisions")},
+    {"id": "institutional_ownership", "label": "institutional ownership (fund holdings and 13F filings)",
+     "econ": False, "asked": ("institutional ownership", "institutional holdings", "13f", "fund holdings")},
+)
+DATA_GAP_IDS = frozenset(g["id"] for g in DATA_GAPS)
+DATA_GAP_SOURCES_MAX = 3
+
+
+def _words_of(message: Any) -> str:
+    return " " + " ".join(re.findall(r"[a-z0-9]+", str(message or "").lower())) + " "
+
+
+def _phrase_in(phrase: str, words: str) -> bool:
+    return (" " + " ".join(re.findall(r"[a-z0-9]+", phrase.lower())) + " ") in words
+
+
+def data_gaps_asked(message: Any) -> List[Dict[str, Any]]:
+    """The `DATA_GAPS` families the request's own words ask for, in the table's order."""
+    words = _words_of(message)
+    return [g for g in DATA_GAPS if any(_phrase_in(p, words) for p in g["asked"])]
+
+
+def data_gap_sources(message: Any) -> List[Dict[str, str]]:
+    """The public series UCT ALREADY READS (its economic data store's member series) that the request's words name,
+    most specific first, at most `DATA_GAP_SOURCES_MAX`. ⛔ Read off the registry, never written here: a request
+    naming no series there is offered none. Never raises (an unreadable registry offers none)."""
+    try:
+        from api.services.econ import registry
+        rows = registry.search_view()
+    except Exception:                              # noqa: BLE001
+        logger.exception("[converse] the economic data registry could not be read")
+        return []
+    words = _words_of(message)
+    scored = []
+    for i, r in enumerate(rows):
+        phrases = [p for p in [r.get("short_name") or "", *(r.get("synonyms") or [])] if len(p) >= 3]
+        hit = max((len(p) for p in phrases if _phrase_in(p, words)), default=0)
+        if hit:
+            scored.append((-hit, i, r))
+    scored.sort(key=lambda x: (x[0], x[1]))
+    return [{"symbol": f"ECON:{r['symbol']}", "name": r["short_name"], "agency": r["agency"]}
+            for _, _, r in scored[:DATA_GAP_SOURCES_MAX]]
+
+
+def _declined(result: Mapping[str, Any]) -> bool:
+    """Did the turn end with UCT saying it cannot build this (never a question, a change, or a failure of ours)?"""
+    if result.get("ok") is True:
+        return result.get("disposition") == "unsupported"
+    return str(result.get("gate") or "").startswith(("unsupported:", "concept:"))
+
+
+def data_gap_sentence(gaps: List[Mapping[str, Any]], sources: List[Mapping[str, str]], filed: bool) -> str:
+    named = " or ".join(g["label"] for g in gaps)
+    out = f"UCT has no {named} that a formula can read."
+    if filed:
+        out += " Your request for it is filed with UCT's data requests."
+    if sources:
+        listed = "; ".join(f"{s['name']} ({s['agency']})" for s in sources)
+        out += (f" UCT already reads {listed} from public sources: add it to the chart as its own economic "
+                "indicator from Add indicator, Economic.")
+    return out
+
+
+def with_data_gap(result: Mapping[str, Any], message: Any) -> Dict[str, Any]:
+    """⭐⭐ H3 -- on a turn UCT declined that asks for data a formula cannot read, the gap BY NAME: which family, the
+    public series UCT already reads for it (econ families only, read off the registry), and the data request filed
+    (`_record_turn` files it, and says whether it did). Returns a NEW result; any other turn is unchanged."""
+    out = dict(result)
+    if not _declined(out):
+        return out
+    gaps = data_gaps_asked(message)
+    if not gaps:
+        return out
+    sources = data_gap_sources(message) if any(g["econ"] for g in gaps) else []
+    out["data_gap"] = {"families": [{"id": g["id"], "label": g["label"]} for g in gaps], "sources": sources,
+                       "said": data_gap_sentence(gaps, sources, False), "filed": False}
+    return out
+
+
+def data_gap_filed(result: Dict[str, Any], filed: bool) -> None:
+    """Say whether the data request was filed (the turn's telemetry row was written), in place."""
+    gap = result.get("data_gap")
+    if not isinstance(gap, dict):
+        return
+    by_id = {g["id"]: g for g in DATA_GAPS}
+    gaps = [by_id[f["id"]] for f in gap["families"] if f.get("id") in by_id]
+    gap["filed"] = bool(filed)
+    gap["said"] = data_gap_sentence(gaps, gap.get("sources") or [], bool(filed))
+
+
+def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     """⭐⭐ E106 -- what a turn is told about the UCT data a formula may read: the reads served on THIS chart that the
     request's own words point at (at most ``DATA_READS_PER_TURN``, ranked by shared words), and every family's count;
     or, on a chart below a day, that the data reads are served on daily, weekly and monthly charts."""
@@ -1975,6 +2126,57 @@ def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
                 f"{where}: sym {node['value']} ({entry['words']}) is served on a "
                 f"{', '.join(words[c] for c in entry['charts'])} chart, and this chart is "
                 f"{said if said else 'not said'}. Build it for a chart it is served on, or without that read.")
+
+
+def current_read_past_use(tree: Any) -> Optional[Tuple[str, str]]:
+    """⭐⭐ E106 Unit 7 -- ``(ticker, how)`` of the first CURRENT data read (the vocabulary's ``current``: GEX walls,
+    dark-pool zones, positioning levels) the tree asks the past of, or None. Under an offset, a function that looks back
+    (any call that is not pointwise, ``bar_constant.is_pointwise``: the browser's ``parse.js::isPointwise``) or another
+    timeframe (``tf``, ``tf_live``) a read would need values UCT never recorded. The browser twin is
+    ``applyPatch.js::currentReadPastUse``."""
+    from api.services.ast_table import TABLE, FUNCTIONS_SECTION
+    from api.services.bar_constant import is_pointwise
+    data = formula_data_reads()
+    functions = TABLE.get(FUNCTIONS_SECTION) or {}
+    stack: List[Tuple[Any, Optional[str]]] = [(tree, None)]
+    while stack:
+        node, how = stack.pop()
+        if not isinstance(node, Mapping):
+            continue
+        value = node.get("value")
+        if node.get("type") == "sym" and how and isinstance(value, str) and (data.get(value) or {}).get("current"):
+            return value, how
+        nxt = how
+        kind = node.get("type")
+        if nxt is None and kind == "offset":
+            n = node.get("value")
+            nxt = f"it is read {n} bar{'' if n == 1 else 's'} back"
+        elif nxt is None and kind in ("tf", "tf_live"):
+            nxt = "it is read on another timeframe"
+        elif nxt is None and kind == "call" and not is_pointwise(functions.get(node.get("name"))):
+            nxt = f"`{node.get('name')}` reads it over earlier bars"
+        for a in node.get("args") or []:
+            stack.append((a, nxt))
+    return None
+
+
+def check_current_reads(envelope: Mapping[str, Any]) -> None:
+    """⭐⭐ E106 Unit 7 -- A CURRENT LEVEL'S PAST VALUES ARE REFUSED BY NAME (``current_read_past_use``). Refused here so the
+    model gets its repair; the browser gate (``applyPatch.js``, ``tree:data-read-current``) holds the same rule."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    data = formula_data_reads()
+    for where, tree in _trees_of(envelope):
+        hit = current_read_past_use(tree)
+        if hit is None:
+            continue
+        ticker, how = hit
+        words = str(data[ticker]["words"]).split(" (")[0]
+        raise _Refused(
+            "envelope:data-read-current",
+            f"{where}: sym {ticker} ({words}) is served as the current level only, so its past values cannot be read "
+            f"({how}). Compare the current level with this bar's values instead, or build it without that read.",
+            member=f"it asks for the past values of {words}, which UCT serves as the current level only")
 
 
 def check_unwired_inputs(envelope: Mapping[str, Any], view: Any) -> None:
@@ -2092,6 +2294,123 @@ def check_adjustable_claims(envelope: Mapping[str, Any], view: Any) -> None:
                     "settings are the formula's own numbers (a count of terms or a percent written as a multiplier is not "
                     "one, nor a number a running value owns). Say only what the settings will show (the number as the "
                     "formula writes it), or say the number is fixed by the formula.")
+
+
+# --------------------------------------------------------------------------- #
+# ⭐⭐ G1 (2026-11-29) -- A PICTURE OF A CHART IN THE CONVERSATION. A member attaches a screenshot (often of another
+# platform's indicator) and says "build this". The picture rides beside the turn's words in the SAME model call (the
+# Messages API reads an image block in a user turn). ⛔ It is the picture reader's capability, so it answers to the picture
+# reader's switch and file rules (`indicator_from_image`: `INDICATOR_VISION_ENABLED`, the media types, the 5 MB ceiling),
+# read there, never restated here, and refused by that door's own gates and sentences before anything is spent.
+# ⛔ A PICTURE DOES NOT DETERMINE A FORMULA. Every number the assistant takes from it is an ASSUMPTION the member sees,
+# on its slot, so it is one tap to change in the indicator's numbers (`check_picture_numbers` refuses a change that
+# uses one silently). Whether a number was really legible cannot be checked by code; the instructions forbid claiming one.
+# --------------------------------------------------------------------------- #
+
+PICTURE_NOTE = (
+    "the member attached a picture of a chart with this request. Build what the picture shows, in this engine's "
+    "grammar. EVERY number you take from the picture (a length, a level, a multiple) goes in `assumptions` with its slot "
+    "id and the words 'read from the picture'. A number the picture does not show clearly is the usual default, and its "
+    "assumption says it was not readable in the picture. Never say in `reply` that you read a number the picture does "
+    "not show. A number the member typed is theirs, not an assumption")
+#: what the first bytes of each accepted type are, so a file is the picture it says it is
+_PICTURE_MAGIC = {"image/png": (b"\x89PNG",), "image/jpeg": (b"\xff\xd8\xff",), "image/gif": (b"GIF87a", b"GIF89a"),
+                  "image/webp": (b"RIFF",)}
+
+
+def _picture_refusal(gate: str) -> Dict[str, Any]:
+    from api.services import indicator_from_image as vision
+    return {"ok": False, "gate": gate, "reason": vision.REFUSALS[gate], "attempts": 0, "cost_usd": 0.0}
+
+
+def picture_of(image: Any) -> Tuple[Optional[Dict[str, str]], Optional[Dict[str, Any]]]:
+    """(the picture to send, None), (None, the refusal), or (None, None) for a turn with no picture.
+
+    ``image`` is the browser's ``{media_type, data}`` (base64). Untrusted: refused by the picture reader's own gates."""
+    if image is None:
+        return None, None
+    from api.services import indicator_from_image as vision
+    if not vision.vision_enabled():
+        return None, _picture_refusal("vision:disabled")
+    if not isinstance(image, Mapping) or not isinstance(image.get("data"), str) or not image["data"]:
+        return None, _picture_refusal("vision:no-image")
+    media_type = image.get("media_type")
+    if media_type not in vision.MEDIA_TYPES:
+        return None, _picture_refusal("vision:image-type")
+    import base64
+    import binascii
+    data = image["data"].strip()
+    # ONE size check, made before decoding: 4 base64 characters carry 3 bytes, less the padding
+    if len(data) // 4 * 3 - len(data[-2:]) + len(data[-2:].rstrip("=")) > vision.MAX_IMAGE_BYTES:
+        return None, _picture_refusal("vision:image-too-large")
+    try:
+        raw = base64.b64decode(data, validate=True)
+    except (binascii.Error, ValueError):
+        return None, _picture_refusal("vision:image-type")
+    if not raw.startswith(_PICTURE_MAGIC[media_type]) or (media_type == "image/webp" and raw[8:12] != b"WEBP"):
+        return None, _picture_refusal("vision:image-type")
+    return {"media_type": media_type, "data": data}, None
+
+
+def picture_content(picture: Mapping[str, str], content: str) -> List[Dict[str, Any]]:
+    """The user turn with the picture first, then the words (the order the picture reader uses)."""
+    return [{"type": "image", "source": {"type": "base64", "media_type": picture["media_type"], "data": picture["data"]}},
+            {"type": "text", "text": content}]
+
+
+_TYPED_NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?")
+
+
+def _number_words(value: float) -> List[str]:
+    """How a number is written in an assumption: 21, 21.0, 1.5, and a share as a percent (0.015 as 1.5)."""
+    out = {repr(value), f"{value:g}"}
+    if float(value).is_integer():
+        out.add(str(int(value)))
+    if 0 < abs(value) < 1:
+        out.add(f"{value * 100:g}")
+    return sorted(out)
+
+
+def check_picture_numbers(envelope: Mapping[str, Any], message: Any) -> None:
+    """⭐⭐ G1 -- ON A PICTURE TURN, EVERY NUMBER OF THE CHANGE IS SAID. A number in a tree this change writes that the
+    member did not type came from the picture or from a default, and either way it is an assumption the member sees:
+    an assumption on its slot, or one whose words carry the number. One that is in neither is refused, with the repair."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    typed = {float(m.group(0)) for m in _TYPED_NUMBER.finditer(str(message or ""))}
+    said = [a for a in envelope.get("assumptions") or [] if isinstance(a, Mapping)]
+    slots = {a.get("slot") for a in said if isinstance(a.get("slot"), str)}
+    text = " ".join(str(a.get("text") or "") for a in said)
+    for op in envelope.get("ops") or []:
+        if not isinstance(op, Mapping):
+            continue
+        if op.get("op") == "create":
+            pairs = list(zip(_create_keys(op), [o.get("tree") if isinstance(o, Mapping) else None
+                                                for o in op.get("outputs") or []]))
+        elif op.get("op") == "add_output":
+            pairs = [(op.get("key"), op.get("tree"))]
+        elif op.get("op") == "set_output_tree":
+            pairs = [(op.get("output"), op.get("tree"))]
+        else:
+            continue
+        for key, tree in pairs:
+            if not isinstance(key, str):
+                continue
+            for slot, value in _slots_of_tree(key, tree):
+                if not isinstance(value, (int, float)) or isinstance(value, bool):
+                    continue
+                # (a zero line and "the bar before" are the grammar's, never a number read from a picture)
+                if float(value) == 0 or (value == 1 and slot.endswith(("#n", ".n"))):
+                    continue
+                if float(value) in typed or slot in slots:
+                    continue
+                if any(re.search(rf"(?<![\w.]){re.escape(w)}(?![\d])", text) for w in _number_words(float(value))):
+                    continue
+                raise _Refused(
+                    "envelope:picture-number-unstated",
+                    f"{slot} is {value:g}, a number the member did not type, and no assumption says it. On a picture "
+                    f"turn every number you take from the picture, or use as a default because the picture does not "
+                    f"show it, goes in `assumptions` with its slot id ({slot}) and what it is.")
 
 
 def intraday_turn_notes(chart: Any) -> Dict[str, Any]:
@@ -5670,8 +5989,20 @@ def _call_model(messages: List[dict]) -> Tuple[Any, int, int]:
 
 
 def _request_for(messages: List[dict]) -> Dict[str, Any]:
-    """What `_call_model` sends that the model reads, for `dc.charge_unreported`."""
-    return {"system": system_blocks(), "tools": [anthropic_tool()], "messages": messages}
+    """What `_call_model` sends that the model reads, for `dc.charge_unreported`.
+
+    ⭐ G1: a picture is billed by its pixels, never its bytes (a 5 MB upload is resized), so it is counted here as the
+    picture reader's own worst case (`IMAGE_TOKENS_WORST`), not as megabytes of base64 a failed call would charge."""
+    from api.services import indicator_from_image as vision
+
+    def priced(block: Any) -> Any:
+        if isinstance(block, Mapping) and block.get("type") == "image":
+            return {"type": "image", "source": {"type": "base64", "data": "x" * vision.IMAGE_TOKENS_WORST}}
+        return block
+
+    sent = [{**m, "content": [priced(b) for b in m["content"]]} if isinstance(m, Mapping) and isinstance(m.get("content"), list)
+            else m for m in messages]
+    return {"system": system_blocks(), "tools": [anthropic_tool()], "messages": sent}
 
 
 def _tool_input(msg: Any) -> Optional[dict]:
@@ -6265,8 +6596,13 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
              snippets: Any = None, chart: Any = None, admin: bool = False,
              conversation_id: Any = None, examples: Any = False,
              browser_refusal: Any = None, memory: Any = None, accepts: Any = None,
-             saved: Any = None, addable: Any = None, script_refusal: Any = None) -> Dict[str, Any]:
+             saved: Any = None, addable: Any = None, script_refusal: Any = None,
+             image: Any = None) -> Dict[str, Any]:
     """One conversational turn. NEVER raises.
+
+    ⭐⭐ G1: ``image`` is a picture of a chart sent with this turn (``{media_type, data}``, base64), or None. It is
+    read by the same model call as the words, under the picture reader's switch and file rules (``picture_of``), and a
+    picture turn is a formula turn only (the script lane, which would not see the picture, is not tried).
 
     ``saved`` reads this member's OWN saved indicators (`saved(user_id)` -> their definitions), or
     None for a turn that offers no usual choice (every test that does not ask for one). It is
@@ -6312,13 +6648,14 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                       snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls,
                                       trace=trace, admin=admin, examples=examples is True,
                                       refused_by_browser=browser_refusal, memory=memory, cancelled=cancelled,
-                                      saved=saved, can_add=can_add_built_ins(accepts, addable))
+                                      saved=saved, can_add=can_add_built_ins(accepts, addable), image=image)
 
             result = _bounded_turn(
-                lambda: _with_script_lane(formula_turn, message, user_id=user_id, view=view, authoring=authoring,
-                                          snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls, trace=trace,
-                                          admin=admin, accepts=accepts, script_refusal=script_refusal,
-                                          cancelled=cancelled, can_add=can_add_built_ins(accepts, addable)),
+                (formula_turn if image is not None else
+                 lambda: _with_script_lane(formula_turn, message, user_id=user_id, view=view, authoring=authoring,
+                                           snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls, trace=trace,
+                                           admin=admin, accepts=accepts, script_refusal=script_refusal,
+                                           cancelled=cancelled, can_add=can_add_built_ins(accepts, addable))),
                 cancelled)
             if result is None:
                 # ⭐ THE CEILING PASSED. The member is answered now and their slot is freed as this
@@ -6330,6 +6667,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
             result = {"ok": False, "gate": "rate:busy", "reason": dc.REFUSALS["rate:busy"]}
     if asks_for_strategy(message):
         result = with_strategy_sentence(result)                        # the door's sentence, never "no strategy tester"
+    result = with_data_gap(result, message)                            # ⭐⭐ H3: data a formula cannot read, by name
     if not accepts_note_by(accepts) and isinstance(result.get("envelope"), Mapping):
         result["envelope"] = _own_notes_only(result["envelope"])      # an older tab: the answer it always got
     latency_ms = int((time.monotonic() - started) * 1000)
@@ -6343,8 +6681,9 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                    examples=trace.get("examples"), mended=trace.get("mended"))
     except Exception:                              # noqa: BLE001 -- telemetry never breaks a turn
         logger.exception("[converse] usage accounting failed")
-    _record_turn(user_id, conversation_id, result, admin=admin, message=message,
-                 latency_ms=latency_ms, learned=trace)
+    logged = _record_turn(user_id, conversation_id, result, admin=admin, message=message,
+                          latency_ms=latency_ms, learned=trace)
+    data_gap_filed(result, logged)                                     # ⭐⭐ H3: the data request is that row
     # ⭐ F1 (2026-11-16): how much of today's allowance is left, so the dock can say so before
     # it runs out rather than only when it has. A SHARE, never dollars. Never breaks a turn.
     try:
@@ -6518,15 +6857,22 @@ def learned_fields(result: Mapping[str, Any], learned: Optional[Mapping[str, Any
 def _record_turn(user_id: Any, conversation_id: Any, result: Mapping[str, Any], *,
                  admin: bool, message: Any, latency_ms: int,
                  learned: Optional[Mapping[str, Any]] = None) -> None:
-    """⛔ NEVER RAISES and stores SHAPE ONLY (indicator_telemetry's allowlists)."""
+    """⛔ NEVER RAISES and stores SHAPE ONLY (indicator_telemetry's allowlists). True when the row was written.
+
+    ⭐⭐ H3: a turn carrying a `data_gap` files its data request HERE, as the closed family ids (`data_request`): the
+    demand-mining store (`indicator_telemetry.authoring_demand`) ranks them by distinct members. The member's words
+    are never stored (the store's own rule), so the request IS the refused family."""
     try:
         from api.services import indicator_telemetry
         usage = result.get("usage") or {}
+        gap = result.get("data_gap") if isinstance(result.get("data_gap"), Mapping) else None
+        asked_data = ",".join(f["id"] for f in gap["families"]) if gap else None
         per_call = usage.get("per_call") or []
         envelope = result.get("envelope") or {}
         ops = [o.get("op") for o in (envelope.get("ops") or []) if isinstance(o, Mapping)]
-        indicator_telemetry.log_event(
+        return indicator_telemetry.log_event(
             user_id, "converse_turn",
+            data_request=asked_data,
             conversation_id=conversation_key(conversation_id),
             access="admin" if admin else "cohort",
             disposition=result.get("disposition") or "none",
@@ -6553,6 +6899,7 @@ def _record_turn(user_id: Any, conversation_id: Any, result: Mapping[str, Any], 
         )
     except Exception:                              # noqa: BLE001
         logger.exception("[converse] turn telemetry failed")
+        return False
 
 
 def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
@@ -6891,15 +7238,24 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                    admin: bool = False, examples: bool = False,
                    refused_by_browser: Any = None, memory: Any = None,
                    cancelled: Optional[threading.Event] = None, saved: Any = None,
-                   can_add: frozenset = frozenset()) -> Dict[str, Any]:
+                   can_add: frozenset = frozenset(), image: Any = None) -> Dict[str, Any]:
     trace = trace if trace is not None else {}
     try:
         message, view, state, turns = _bounded_inputs(message, view, authoring, snippets)
     except _Refused as refused:
         return {"ok": False, "gate": refused.gate, "reason": refused.reason}
     revision = view["revision"]
+    picture, picture_refused = picture_of(image)                # ⭐⭐ G1: refused by the picture reader's own gates
+    if picture_refused is not None:
+        return picture_refused
+    if picture:
+        trace["picture"] = True
 
-    answered = pending_answer(message, turns, chart)            # an answer is the request plus the answer
+    term_answer = trader_terms.pending(message, turns)          # ⭐⭐ G4: an answer to a trader-term question
+    answered = None if term_answer else pending_answer(message, turns, chart)   # an answer is the request plus the answer
+    if term_answer:
+        message = term_answer["message"]
+        trace["answered"] = trader_terms.question_id(trader_terms.term(term_answer["term"]))
     if answered:
         message = answered["message"]
         trace["answered"] = answered["question"]
@@ -6922,6 +7278,28 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             offered = _door_offer(pointer, revision, view, trace, understood_turn["refusal"] or understood_turn, bands, message)
             if offered is not None:
                 return offered
+    # ⭐⭐ G4 -- A TRADER TERM THE FIRM HAS NO PUBLISHED RULE (OR NUMBER) FOR IS ASKED ABOUT, NEVER GUESSED. The door
+    # asks itself, with no model call, before anything else is said about the request (a chart pre-flight still
+    # answers first: it is about the chart, not the word). A question from the member is the assistant's to answer.
+    term_hits = trader_terms.found(message)
+    refusal = understood_turn["refusal"]
+    if term_hits and not understood_turn.get("advisory") and not (refusal or {}).get("preflight"):
+        term_question = trader_terms.open_question(term_hits, message)
+        if term_question is not None:
+            question = {"contract": PATCH_CONTRACT, "baseRevision": revision, "ops": [], "disposition": "clarify",
+                        "questions": [term_question]}
+            try:
+                question = check_envelope(question, revision, view)
+            except _Refused:                       # never: the question is this door's own. If it ever is, the model asks.
+                logger.exception("[converse] the door's own trader-term question did not pass the door")
+            else:
+                trace["asked"] = term_question["id"]
+                logger.info("[converse] the door asked %s (no model call)", term_question["id"])
+                return {"ok": True, "disposition": "clarify", "reply": "", "turn": "question", "envelope": question,
+                        "asked_by": "door", "asked": term_question["id"],
+                        "not_understood": understood_turn["not_understood"],
+                        "unavailable": understood_turn["unavailable"],
+                        "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
     if understood_turn["refusal"] is not None:
         trace["named_held"] = understood_turn.get("held") or []
         pointer = understood_turn.get("built_in")
@@ -6991,6 +7369,12 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     intraday_notes = intraday_turn_notes(chart)                     # ⭐⭐ E101: the minute codes this chart reads
     if intraday_notes:
         notes = {**notes, **intraday_notes}
+    term_notes = trader_terms.turn_notes(term_hits, message, dc.formula_for)   # ⭐⭐ G4: what each trader term means
+    if term_notes:
+        notes = {**notes, **term_notes}
+        trace["trader_terms"] = [h["id"] for h in term_hits]
+    if picture:
+        notes = {**notes, "picture": PICTURE_NOTE}                  # ⭐⭐ G1: every number from it is an assumption
     from api.services import worked_examples
     carried = worked_examples.for_turn(message, view, admin=admin, asked=examples)
     content = user_turn(request_text, {**notes, "worked_examples": carried} if carried else notes,
@@ -7005,7 +7389,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                         member="the turn as a whole is too large to send")
 
     market_date = dc._market_date()
-    messages: List[dict] = [{"role": "user", "content": content}]
+    messages: List[dict] = [{"role": "user", "content": picture_content(picture, content) if picture else content}]
     # ⭐ the browser refused the patch this door offered for this same turn: the model answers THAT
     replayed = browser_refusal(refused_by_browser, revision, view) if refused_by_browser is not None else None
     if replayed:
@@ -7122,8 +7506,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_daily_reads(envelope, message, chart)        # a daily read is for a chart below a day (U-DAILY)
             check_intraday_reads(envelope, chart)              # a read of minutes is for a chart below them (E101)
             check_data_reads(envelope, chart)                  # a data read is for a chart it is served on (E106)
+            check_current_reads(envelope)                      # a current level's past values are never read (E106 U7)
             check_unwired_inputs(envelope, view)               # a setting it adds is read by a formula (hidden set)
             check_adjustable_claims(envelope, view)            # a number called adjustable is a setting (hidden set)
+            if picture:
+                check_picture_numbers(envelope, message)       # a number from the picture is said (G1)
             check_output_renames(envelope, message, view, turns)
             check_named(envelope, view, named)                 # a named indicator is its checked formula, or nothing
             check_withheld(envelope, withheld, understood_turn.get("member_names"))   # an unchecked name is never written
@@ -7133,7 +7520,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             envelope = _with_door_notes(envelope, own_words_notes(envelope, own_words))
             envelope = _with_door_notes(envelope, withheld_notes(envelope, withheld))
             if envelope.get("disposition") == "change":
-                envelope = _with_door_notes(envelope, as_before_notes(as_before) + standard_notes(standard_used))
+                envelope = _with_door_notes(envelope, as_before_notes(as_before) + standard_notes(standard_used)
+                                            + trader_terms.door_notes(term_hits, message))   # G4: what each word was read as
             if replayed and envelope.get("ops") == replayed[0].get("ops"):
                 raise _Refused("envelope:replayed",
                                f"this is the patch the app already refused ({replayed[1]}); change it")

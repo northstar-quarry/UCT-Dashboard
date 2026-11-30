@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react'
 import SymbolSearch from '../SymbolSearch'
 import ChartDayGain from '../../../pages/charts/widgets/ChartDayGain'
+import FixedFigures, { SizerText } from '../../../pages/charts/widgets/FixedFigures'
+import { stickyShape } from '../../../pages/charts/widgets/fixedFiguresShape'
 import ChartMarketClock from '../../../pages/charts/widgets/ChartMarketClock'
 
 /** The chart's session switch (Regular / Extended hours). Rendered by the identity row,
@@ -65,6 +67,8 @@ export default function ChartIdentityRow({
   searchRef,
   sym,
   displayLabel,
+  // (2026-11-29) the company name's room is reserved for this symbol (its name was pending at the first render)
+  reserveName = false,
   labelColor = null,
   defaultLabelColor = null,   // the built-in title ink when no colour is saved; never marks the label "custom"
   logoSym = null,
@@ -144,7 +148,10 @@ export default function ChartIdentityRow({
           </span>
         ) : showChange && (dayGain ? (
           <span className={styles.chartDayGain} data-day-gain={dayGain.up ? 'up' : 'down'} style={{ color: dayGain.up ? dayGainColors.up : dayGainColors.down }}>
-            {dayGain.up ? '+' : ''}{dayGain.abs.toFixed(2)} ({dayGain.up ? '+' : ''}{dayGain.pct.toFixed(2)}%)
+            {/* (2026-11-29, zero shifts) in its reserved width, like ChartDayGain's (widgets/FixedFigures.jsx) */}
+            <FixedFigures sizer={<SizerText t={`+${stickyShape(`${sym}|idxAbs`, dayGain.abs)} (+${stickyShape(`${sym}|idxPct`, dayGain.pct)}%)`} />}>
+              {dayGain.up ? '+' : ''}{dayGain.abs.toFixed(2)} ({dayGain.up ? '+' : ''}{dayGain.pct.toFixed(2)}%)
+            </FixedFigures>
           </span>
         ) : (
           <ChartDayGain sym={sym} upOverride={dayGainColors.up || null} downOverride={dayGainColors.down || null} splitPct={!!dragHandleClass} />
@@ -167,6 +174,7 @@ export default function ChartIdentityRow({
             hideIcon
             fullLabel
             splitLabel={!!dragHandleClass}
+            reserveName={reserveName || false}
             logoSym={logoSym}
             brandLogo={brandLogo}
             displayLabel={displayLabel}

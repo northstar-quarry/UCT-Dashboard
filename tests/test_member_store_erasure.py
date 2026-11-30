@@ -239,8 +239,10 @@ def member_stores(tmp_path, monkeypatch):
     from api.services.uct_agent import store as agent_store
     paths = {"chart_iq_feedback": tmp_path / "chart_iq_feedback.db",
              "uct_agent": tmp_path / "uct_agent.db",
-             "study": tmp_path / "study.db"}
+             "study": tmp_path / "study.db",
+             "member_series": tmp_path / "member_series.db"}
     monkeypatch.setenv("CHART_IQ_FEEDBACK_DB", str(paths["chart_iq_feedback"]))
+    monkeypatch.setenv("MEMBER_SERIES_DB_PATH", str(paths["member_series"]))
     monkeypatch.setattr(agent_store, "_DB_PATH", str(paths["uct_agent"]))
     monkeypatch.setattr(agent_store, "_READY", False)
     monkeypatch.setattr(study_store, "_DB_PATH", str(paths["study"]))
@@ -475,10 +477,11 @@ def test_a_store_that_does_not_exist_is_reported_absent_and_is_never_created(tmp
     monkeypatch.setattr(agent_store, "_DB_PATH", str(nope / "uct_agent.db"))
     monkeypatch.setattr(agent_store, "_READY", False)
     monkeypatch.setattr(study_store, "_DB_PATH", str(nope / "study.db"))
+    monkeypatch.setenv("MEMBER_SERIES_DB_PATH", str(nope / "member_series.db"))
     rep = mse.purge_user(GONE)
     assert rep["errors"] == [] and rep["ok"] is True, rep
     assert {db: r.get("absent") for db, r in rep["stores"].items()} == {
-        "chart_iq_feedback.db": True, "uct_agent.db": True, "study.db": True}
+        "chart_iq_feedback.db": True, "uct_agent.db": True, "study.db": True, "member_series.db": True}
     assert set(rep["rows_deleted"]) == {t for s in mse.STORES for t in (*s.tables, *(j[0] for j in s.joins))}
     assert {"agent_turns", "study_profile", "chart_iq_feedback"} <= set(rep["rows_deleted"])
     assert set(rep["rows_anonymised"]) == {"agent_spend", "agent_rate_events", "agent_inflight",

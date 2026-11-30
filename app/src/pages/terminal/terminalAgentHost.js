@@ -127,6 +127,13 @@ export function placeCommand(layout, syms, text, at, { auth = null, link = 'foll
     text: [scope === 'ticker' ? sym : null, cmd.code, ...(cmd.args || [])].filter(Boolean).join(' ') }
 }
 
+/** The question asked when a write names no panel on a board of several (AUDIT #3108 (a)): the Agent never guesses
+ *  the focused one. A board of ONE panel has only one place it can go, so it runs there. */
+export function askWhichPanel(layout, syms, what) {
+  const list = boardSnapshot(layout, syms).panels.map((p) => `${p.panel} ${p.command || p.code}`).join(', ')
+  return `Which panel ${what}? This board shows ${layout.count} panels (${list}). Say the panel number; nothing was changed.`
+}
+
 /** A slot `setCount` added gets a NEW id from the clock (boardModel.newPanelId), so the same plan would differ each time it
  *  is worked out, and an approved proposal could never match what it showed. The Agent's added slots get ids from their
  *  place instead (`pa5`, `pa6`, ...), unique on the board. */
@@ -188,6 +195,8 @@ const keyOk = (k) => typeof k === 'string' && /^[A-Za-z0-9_.:-]{1,40}$/.test(k)
 export function planView(layout, { panel = null, sort = null, direction = null, hide = null, show = null, reset = false } = {}) {
   const n = panel == null ? Math.min(layout.focus, layout.count - 1) + 1 : panel
   if (!Number.isInteger(n) || n < 1 || n > layout.count) return { ok: false, error: `This board shows ${layout.count} panel${layout.count === 1 ? '' : 's'}: say a panel from 1 to ${layout.count}.` }
+  // AUDIT #3108 (a): no panel named on a board of several → ask which, never the focused one in silence
+  if (panel == null && layout.count > 1) return { ok: false, ask: true, error: askWhichPanel(layout, {}, 'should change') }
   const p = layout.panels[n - 1]
   const cur = normalizeView(p.view) || {}
   if (reset) {
@@ -240,7 +249,9 @@ export function buildTerminalPageHost({ read, save, setGroupSym, location, navig
           const { layout, syms, auth } = now()
           const base = serial ? normalizeLayout(JSON.parse(serial)) : layout
           if (!base) return { ok: false, error: 'The Terminal board has not loaded yet.' }
-          const at = panel == null ? Math.min(base.focus, base.count - 1) : panel - 1
+          // AUDIT #3108 (a): no panel named on a board of several → ask which, never the focused one in silence
+          if (panel == null && base.count > 1) return { ok: false, ask: true, error: askWhichPanel(base, { ...syms, ...groups }, `should ${plain(text) || 'it'} go in`) }
+          const at = panel == null ? 0 : panel - 1
           const r = placeCommand(base, { ...syms, ...groups }, text, at, { auth })
           return r.ok ? { ...r, serial: serializeLayout(r.layout), line: `Opened ${r.text} in panel ${at + 1}` } : r
         },
@@ -265,8 +276,24 @@ export function buildTerminalPageHost({ read, save, setGroupSym, location, navig
         if (!writable) return false
         let next
         try { next = normalizeLayout(JSON.parse(serial)) } catch { return false }
-        for (const [ch, s] of Object.entries(groups || {})) if (COMPAT.includes(ch)) setGroupSym(ch, s || null)
-        return save(next) !== false
+        // AUDIT #3108 (c): the board is SAVED FIRST, and the /charts groups move only once it took the save: a refused save
+        // (loading, or a guarded board: useTerminalLayout `save` → false) leaves the groups and the board as they were.
+        const { layout: was, syms: had } = now()
+        if (save(next) === false) return false
+        const moved = []
+        try {
+          for (const [ch, s] of Object.entries(groups || {})) {
+            if (!COMPAT.includes(ch)) continue
+            moved.push(ch)
+            setGroupSym(ch, s || null)
+          }
+        } catch {
+          // a group that would not move: put back the groups already moved and the board as it was, so nothing is half done
+          for (const ch of moved) { try { setGroupSym(ch, had?.[ch] || null) } catch { /* keep going */ } }
+          if (was) { try { save(was) } catch { /* the save door threw: nothing more can be done here */ } }
+          return false
+        }
+        return true
       },
     },
   }

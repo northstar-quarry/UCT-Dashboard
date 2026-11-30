@@ -47,6 +47,9 @@ def _isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(pf, "_read_short", lambda sym: None)
     monkeypatch.setattr(pf, "_read_tide", lambda: None)
     monkeypatch.setattr(pf, "_read_straddle", lambda sym: None)
+    # ⭐ E106 Units 5-7: UCT's own stores and the current levels hold nothing here (tests/test_pine_financial_units57.py)
+    monkeypatch.setattr(pf, "_read_uct", lambda sym: {})
+    monkeypatch.setattr(pf, "_current_fields", lambda sym: {})
     yield
     pf._MEM.clear()
 
@@ -202,7 +205,18 @@ def test_the_map_is_the_catalogs_seven_pairs_each_a_stored_series():
     assert {k: v["series"] for k, v in every.items() if v.get("store")} == {"UCT_ATM_IV:D": "atm_iv",
         "UCT_SHORT_INTEREST:D": "short_interest", "UCT_DAYS_TO_COVER:D": "days_to_cover", "UCT_SHORT_VOLUME_RATIO:D": "short_volume_ratio",
         "UCT_MARKET_TIDE_NET:D": "net_premium", "UCT_MARKET_TIDE_CALLS:D": "net_call_premium", "UCT_MARKET_TIDE_PUTS:D": "net_put_premium",
-        "UCT_ATM_STRADDLE_PCT:D": "straddle_pct"}
+        "UCT_ATM_STRADDLE_PCT:D": "straddle_pct",
+        # ⭐ E106 Units 5-7 (2026-11-29): tests/test_pine_financial_units57.py
+        "UCT_RS_RATING:D": "rs_rating", "UCT_UCT20_MEMBER:D": "uct20_member", "UCT_EXPOSURE:D": "uct_exposure",
+        "UCT_EPS_ESTIMATE_NEXT_Q:D": "eps_est_next_q", "UCT_EPS_REVISION_30D:D": "eps_revision_30d",
+        "UCT_INSIDER_NET:D": "insider_net", "UCT_NEWS_COUNT:D": "news_count",
+        "UCT_GEX_CALL_WALL:D": "call_wall", "UCT_GEX_PUT_WALL:D": "put_wall", "UCT_GEX_ZERO_GAMMA:D": "zero_gamma",
+        "UCT_DARK_POOL_LEVEL:D": "dark_pool_level", "UCT_DARK_POOL_ZONE_LOW:D": "dark_pool_zone_low",
+        "UCT_DARK_POOL_ZONE_HIGH:D": "dark_pool_zone_high", "UCT_MAX_PAIN:D": "max_pain",
+        # ⭐ E106 Part I2 (2026-11-30): tests/test_pine_financial_econ.py
+        "UCT_US10Y_YIELD:D": "us10y", "UCT_US2Y_YIELD:D": "us2y", "UCT_US10Y2Y_SPREAD:D": "us10y2y",
+        "UCT_FED_FUNDS_RATE:D": "fed_funds", "UCT_CPI_YOY:D": "cpi_yoy",
+        "UCT_UNEMPLOYMENT_RATE:D": "unemployment_rate", "UCT_INITIAL_CLAIMS:D": "initial_claims"}
     got = {k: v for k, v in every.items() if not v.get("store")}
     assert {k: v["series"] for k, v in got.items()} == {
         "TOTAL_REVENUE:FQ": "revenue_q", "TOTAL_REVENUE:TTM": "revenue_ttm",

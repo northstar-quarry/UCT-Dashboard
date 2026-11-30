@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "G8 variants side by side + H12 branch and compare: a variant is the indicator with ONE setting changed through the ordinary settingTurn door, computed through the one output path beside its G10 proofs and G7 backtest; the indicator as it is now leads, each version has its own colour and its value as its label; a variant that cannot be made, computed, or has no value on this chart says why by name and draws nothing; the winner is kept as one step of the draft, only on the revision it was compared on.",
+ "mutants": [
+  {
+   "id": "G8-1",
+   "mutant": "the value the setting already has becomes a second copy of the indicator as it is now",
+   "file": "app/src/components/chart/proof/variants.js",
+   "from": "    if (value === setting.value) continue",
+   "to": "    if (false) continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/variants.test.js",
+   "expectRed": "not a second copy of it"
+  },
+  {
+   "id": "G8-2",
+   "mutant": "every variant is drawn in the same colour",
+   "file": "app/src/components/chart/proof/variants.js",
+   "from": "colour: VARIANT_COLOURS[rows.length % VARIANT_COLOURS.length],",
+   "to": "colour: VARIANT_COLOURS[0],",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/variants.test.js",
+   "expectRed": "each its own colour"
+  },
+  {
+   "id": "G8-3",
+   "mutant": "a variant that could not be made is computed anyway",
+   "file": "app/src/components/chart/proof/variants.js",
+   "from": "    if (row.status !== VARIANT.NOW && row.status !== VARIANT.READY) return row",
+   "to": "    if (false) return row",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/variants.test.js",
+   "expectRed": "a refused variant is not computed at all"
+  },
+  {
+   "id": "G8-4",
+   "mutant": "a variant with no value on any bar of the chart is drawn as if it had one",
+   "file": "app/src/components/chart/proof/variants.js",
+   "from": "    if (!out.outputs.some(hasValue)) {",
+   "to": "    if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/variants.test.js",
+   "expectRed": "never draws a line of nothing"
+  },
+  {
+   "id": "G8-5",
+   "mutant": "the chart draws a bar with no value as a point",
+   "file": "app/src/components/chart/proof/variants.js",
+   "from": "      if (!Number.isFinite(v)) continue",
+   "to": "      if (v === undefined) continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/variants.test.js",
+   "expectRed": "the known values, on one shared scale"
+  },
+  {
+   "id": "G8-6",
+   "mutant": "a variant compared on another revision of the draft can still be kept",
+   "file": "app/src/components/chart/proof/variants.js",
+   "from": "  if (!state || state.revision !== row.fromRevision) return",
+   "to": "  if (!state) return",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/variants.test.js",
+   "expectRed": "after any other change it is refused by name"
+  },
+  {
+   "id": "G8-7",
+   "mutant": "a computer's refusal is read as outputs (no reason, no named refusal)",
+   "file": "app/src/components/chart/proof/variants.js",
+   "from": "    if (!out || !Array.isArray(out.outputs)) {",
+   "to": "    if (!out) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/variants.test.js",
+   "expectRed": "gives the reason by name and no numbers"
+  },
+  {
+   "id": "H12-1",
+   "mutant": "the dock keeps a variant without checking it was compared on this revision of the draft",
+   "file": "app/src/components/chart/builder/studio/useIndicatorConversation.js",
+   "from": "    const why = keepCheck(cur, row)",
+   "to": "    const why = null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/CreateIndicatorPanel.variants.test.jsx",
+   "expectRed": "a version compared before another change is not kept"
+  },
+  {
+   "id": "H12-2",
+   "mutant": "\"try 10 and 50\" is sent to the assistant instead of compared",
+   "file": "app/src/components/chart/builder/studio/CreateIndicatorPanel.jsx",
+   "from": "    if (ask) {",
+   "to": "    if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/CreateIndicatorPanel.variants.test.jsx",
+   "expectRed": "asks nothing of the assistant"
+  },
+  {
+   "id": "H12-3",
+   "mutant": "the indicator as it is now is offered as a version to keep",
+   "file": "app/src/components/chart/proof/VariantsPanel.jsx",
+   "from": "        {onKeep && row.status === VARIANT.READY ? (",
+   "to": "        {onKeep && row.status !== VARIANT.REFUSED ? (",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/proof/VariantsPanel.test.jsx",
+   "expectRed": "Keep hands back exactly the compared row"
+  }
+ ]
+}

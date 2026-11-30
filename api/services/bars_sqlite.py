@@ -1676,6 +1676,45 @@ def delete_bars(ticker: str | None = None, tf: str | None = None) -> int:
     return cur.rowcount
 
 
+def delete_rows_if_unchanged(ticker: str, tf: str, snapshot: dict, before_commit=None) -> list:
+    """Delete the rows of (ticker, tf) at the keys of `snapshot` ({ts: (ts, o, h, l, c, v)}) ONLY where the stored row
+    still equals its snapshot, read and deleted under the write lock in one transaction, so a late write (a live fold,
+    a repair) between a reconcile's read and its delete is never erased. `before_commit(c, gone)` runs INSIDE that
+    transaction with exactly the keys deleted (an undo log written atomically with the delete; raising rolls the delete
+    back). Returns the keys deleted."""
+    if not snapshot:
+        return []
+    tkr = ticker.upper()
+    keys = sorted(int(k) for k in snapshot)
+    gone = []
+    with _WRITE_LOCK:
+        c = _conn()
+        try:
+            for i in range(0, len(keys), 500):
+                part = keys[i:i + 500]
+                rows = c.execute(f"SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts IN "
+                                 f"({','.join('?' * len(part))})", [tkr, str(tf), *part]).fetchall()
+                for r in rows:
+                    want = snapshot[int(r[0])]
+                    if tuple(r[1:6]) == tuple(want[1:6]):
+                        gone.append(int(r[0]))
+            for i in range(0, len(gone), 500):
+                part = gone[i:i + 500]
+                c.execute(f"DELETE FROM ohlcv WHERE ticker=? AND tf=? AND ts IN ({','.join('?' * len(part))})",
+                          [tkr, str(tf), *part])
+            if gone:
+                bump_series_revs(c, [(tkr, str(tf))], deleted=True, deleted_from=min(gone))
+                if before_commit is not None:
+                    before_commit(c, list(gone))
+            c.commit()
+            _committed(c)
+        except BaseException:
+            c.rollback()
+            _rolled_back(c)
+            raise
+    return gone
+
+
 def delete_rows(ticker: str, tf: str, keys) -> int:
     """Delete the stored rows of (ticker, tf) at exactly `keys` (a targeted repair: the reseal cleanup's artifacts), one
     transaction under the write lock, with the history bump a delete is (`deleted_from` = the oldest key removed)."""
@@ -1893,6 +1932,8 @@ _UNDO_DDL = (
 )
 _UNDO_PRE_SQL = ("INSERT INTO split_heal_undo (ticker, tf, healed_at_ms, ts, o, h, l, c, v) "
                  "SELECT ticker, tf, ?, ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts < ?")
+_UNDO_PRE_SPAN_SQL = ("INSERT INTO split_heal_undo (ticker, tf, healed_at_ms, ts, o, h, l, c, v) "
+                      "SELECT ticker, tf, ?, ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts >= ? AND ts < ?")
 _UNDO_POST_SQL = ("UPDATE split_heal_undo AS u SET o2 = x.o, h2 = x.h, l2 = x.l, c2 = x.c, v2 = x.v "
                   "FROM ohlcv AS x WHERE u.ticker=? AND u.tf=? AND u.healed_at_ms=? "
                   "AND x.ticker = u.ticker AND x.tf = u.tf AND x.ts = u.ts")
@@ -1939,16 +1980,33 @@ def apply_split_basis(ticker: str, plans: dict) -> dict:
                             by_tf[tf] = {"status": "raced", "rows": 0,
                                          "held_ms": (time.perf_counter() - t0) * 1000.0}
                             break
-                        rescale = [(int(b), float(r)) for b, r in (p.get("rescale") or ())]
+                        # An entry is (boundary, ratio): every row BEFORE the boundary; or a SPAN (lo, hi, ratio):
+                        # the rows lo <= ts < hi (the row planner's raw islands and interleaved rows).
+                        rescale = [(int(e[0]), float(e[1])) if len(e) == 2 else (int(e[0]), int(e[1]), float(e[2]))
+                                   for e in (p.get("rescale") or ())]
                         healed_at = None
                         if rescale:
                             healed_at = _now_ms()
                             for ddl in _UNDO_DDL:
                                 c.execute(ddl)
-                            c.execute(_UNDO_PRE_SQL, (healed_at, tkr, tf, max(b for b, _r in rescale)))
+                            hi_all = max(e[-2] for e in rescale)
+                            if all(len(e) == 3 for e in rescale):
+                                c.execute(_UNDO_PRE_SPAN_SQL, (healed_at, tkr, tf, min(e[0] for e in rescale), hi_all))
+                            else:
+                                c.execute(_UNDO_PRE_SQL, (healed_at, tkr, tf, hi_all))
                         n = 0
-                        for boundary, ratio in rescale:
+                        for ent in rescale:
+                            ratio = ent[-1]
                             f = float(ratio)
+                            if len(ent) == 3:
+                                cur = c.execute(
+                                    "UPDATE ohlcv SET o = o / ?, h = h / ?, l = l / ?, c = c / ?, "
+                                    "v = CAST(round(v * ?) AS INTEGER) "
+                                    "WHERE ticker=? AND tf=? AND ts >= ? AND ts < ?",
+                                    (f, f, f, f, f, tkr, tf, ent[0], ent[1]))
+                                n += max(0, cur.rowcount or 0)
+                                continue
+                            boundary = ent[0]
                             # Every price of the rows BEFORE the boundary / ratio, volume x
                             # ratio (`bars_sanitize.split_factor` / `scale_bar` semantics).
                             # Prices are NOT rounded: a 4-decimal round would erase a

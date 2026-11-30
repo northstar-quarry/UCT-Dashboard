@@ -39,6 +39,9 @@ import { useVirtualizer, observeElementOffset } from '@tanstack/react-virtual'
 // every batch AND renders outright, or takes the windowed path for both — rather
 // than straddling the two and behaving differently column by column.
 const VIRTUALIZE_MIN_ROWS = 120
+// (2026-11-29, zero shifts) the longest a live-column sort holds its rows hidden waiting for its first quotes: the SAFETY
+// bound (the lead, rig 46316744763: cold quotes landed at ~1.8-1.9 s); the boot start of the quotes is what keeps it short
+export const LIVE_SORT_HOLD_MAX_MS = 2000
 // A virtualized list's MOVED window (which rows stream live prices) is stored in idle time, at the latest this
 // many ms after the scroll that moved it (Watchlists `handleListVisible`).
 export const VISIBLE_IDLE_MS = 100
@@ -178,6 +181,7 @@ export function measureRememberedRow(el, entry, instance, mem) {
   return size
 }
 import useSWR from 'swr'
+import { USER_LISTS_URL, userListRows } from '../hooks/useUserTickerSet'
 import UIcon from '../components/ui/UIcon'
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
 import CompanyLogo from '../components/CompanyLogo'
@@ -207,6 +211,8 @@ import { RVOL_TOOLTIP, formatRvol } from '../lib/volumeCurve'
 import { watchlistRvol } from './watchlist/watchlistRvol'
 import useWatchlistThemes from '../hooks/useWatchlistThemes'
 import useWatchlistRsExit from '../hooks/useWatchlistRsExit'
+import useIndicatorColumns, { useIndicatorColumnCatalog } from '../hooks/useIndicatorColumns'
+import { indicatorKeysOf, isIndicatorColumnKey, toScanColumns } from './watchlist/indicatorColumns'
 import { rsExitBadge, rsExitSortValue } from './watchlist/rsExitBadge'
 import { sendCaptureToJournal } from './journal-2-0/lib/sendToJournal'
 import { buildWatchlistCapture } from './charts/widgets/captures/watchlistCapture'
@@ -338,7 +344,7 @@ function sameLibCells(a, b, keys) {
   if (n !== keys.length) return false
   for (const k of keys) {
     const x = a[k], y = b[k]
-    if (!x || !y || !Object.is(x.v, y.v) || x.t !== y.t || x.signed !== y.signed || x.bar !== y.bar || x.text !== y.text || x.check !== y.check) return false
+    if (!x || !y || !Object.is(x.v, y.v) || x.t !== y.t || x.signed !== y.signed || x.bar !== y.bar || x.text !== y.text || x.check !== y.check || x.title !== y.title) return false
   }
   return true
 }
@@ -356,6 +362,11 @@ const PERF_KEY_MAP = { perf5d: '5d', perf30d: '30d', perf60d: '60d', perf90d: '9
 const PERF_COL_KEYS = new Set(Object.keys(PERF_KEY_MAP))
 // Intraday quote-derived column VALUES (numbers or null). Shared by row rendering
 // AND column sorting so the two never drift. Each takes the live quote (prices[sym]).
+/** Whether a column sort ranks by the live quote (its order is unknown until the first quotes land). Pure. */
+function isLiveSortKey(key) {
+  if (!key || key === 'sym') return false
+  return key === 'price' || key === 'vol' || key === 'chg' || !!colDerived[key] || !!LIVE_COLUMNS[key]
+}
 const colDerived = {
   dchg: (q) => {
     if (!q) return null
@@ -641,7 +652,7 @@ const WatchRow = React.memo(function WatchRow({
       if (c.check) return <span key={key} className={`${styles.metaCell} ${styles.checkCell}`} aria-label={c.v ? 'Meets this criterion' : 'No value'}>{c.t}</span>
       if (c.text) return <span key={key} className={styles.textCell} title={c.t}>{c.t}</span>
       return (
-        <span key={key} className={c.signed ? `${styles.changeCell} ${c.v != null ? (c.v >= 0 ? styles.gain : styles.loss) : ''}` : styles.metaCell}>{c.t}</span>
+        <span key={key} title={c.title} className={c.signed ? `${styles.changeCell} ${c.v != null ? (c.v >= 0 ? styles.gain : styles.loss) : ''}` : styles.metaCell}>{c.t}</span>
       )
     }
     if (key === 'price') return (
@@ -1083,7 +1094,7 @@ const SCAN_DWELL_MS = 600
 /** The rows ahead a list's hold keeps resident (barStore prefetch NEIGHBOR_KEEP_AHEAD caps it). */
 const SCAN_KEEP_AHEAD = 30
 
-export default function Watchlists({ embedded = false, pickList = null, pickName = null, onExitPick = null, activeRef = null, widgetKey = null, listView = null, settingsOverride = null, onSettingsPersist = null, scanSymbols = null, backLabel = null, colStorageKey = null, scanEmptyText = null, defaultColCfg = null, metaOverride = null, perfOverride = null, scanFooter = null, scanCriteria = null, scanActions = null, scanColumns = null, ephemeralCols = false, scanGroups = null, onScanVisibleSyms = null, groupExpand = 'accordion', quoteOverride = null, pickTitleSlot = null, pickTitleBefore = null, pickTitleAfter = null, pickSubHeader = null, renderGroupRow = null, groupAccent = null, openFirstGroup = false, stableGutter = false,
+export default function Watchlists({ embedded = false, pickList = null, pickName = null, onExitPick = null, activeRef = null, widgetKey = null, listView = null, settingsOverride = null, onSettingsPersist = null, scanSymbols = null, backLabel = null, colStorageKey = null, scanEmptyText = null, defaultColCfg = null, metaOverride = null, perfOverride = null, scanFooter = null, scanCriteria = null, scanActions = null, scanColumns: scanColumnsProp = null, ephemeralCols = false, scanGroups = null, onScanVisibleSyms = null, groupExpand = 'accordion', quoteOverride = null, pickTitleSlot = null, pickTitleBefore = null, pickTitleAfter = null, pickSubHeader = null, renderGroupRow = null, groupAccent = null, openFirstGroup = false, stableGutter = false,
   // RTH · EXT switch (owner 11-14, /charts board Watchlist widget): 'ext' shows pre-market /
   // after-hours numbers in Price + % Chg (and sorts by them); onSessionMode draws the switch.
   sessionMode = 'rth', onSessionMode = null }) {
@@ -1599,7 +1610,16 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const { user, watchlistCopyOrLinkEnabled } = useAuth()
   const isTouch = useIsTouch()
   const { flagged, toggle: toggleFlag, remove: removeFlagged, isFlagged, isShared, toggleShare, flaggedName, renameFlagged } = useFlagged()
-  const { data: myLists, mutate: mutateMine } = useSWR('/api/watchlists', fetcher, { refreshInterval: 60000 })
+  // ⚡ (2026-11-29, the speed rig's cold /charts open) ONE read of the member's lists per open: a member's own lists are
+  // read under the app shell's key (USER_LISTS_URL, '/api/watchlists?include_prebuilt=0', also the key the boot-started
+  // ask uses), so this widget shares that request instead of queueing a second, identical one. An ADMIN keeps the full
+  // read: the prebuilt index lists are owned by the admin account and drawn here with their Publish toggle.
+  // The key's entry may be the Terminal MON panel's `{ body, receivedAt }` envelope: unwrapped (userListRows).
+  // ⛔ Asked only once the member is KNOWN: an admin must never read the member key first (a second read, and a list
+  // view without the prebuilt lists until it lands).
+  const myListsKey = !user ? null : (user.role === 'admin' ? '/api/watchlists' : USER_LISTS_URL)
+  const { data: myListsData, mutate: mutateMine } = useSWR(myListsKey, fetcher, { refreshInterval: 60000 })
+  const myLists = useMemo(() => (myListsData === undefined ? undefined : userListRows(myListsData)), [myListsData])
   // ⭐ (2026-11-28) A SCOPED LIST THE LOADED READ DOES NOT HOLD (made on another device, or in a tab whose write this page
   // never saw) is read again ONCE, and shows as loading meanwhile, never as "0 stocks". A list still absent after that
   // read is gone (deleted): it shows empty, as before.
@@ -1877,7 +1897,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     if (scanVisibleNeeded) setScanVisibleSyms(lastScanVisibleRef.current)
   }, [scanVisibleNeeded])
 
-  const { prices: feedPrices } = useRealtimePrices(allTickers)
+  const { prices: feedPrices, isLoading: quotesLoading } = useRealtimePrices(allTickers)
   // The whole-list SORT VECTOR — one slow pass at 15 s, matching the server's own
   // quote-cache TTL. The fast feed above wins for any row you can actually see.
   //
@@ -2037,6 +2057,14 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const { themeData } = useWatchlistThemes(_colKeys.includes('theme') ? allTickers : [])
   // RS Exit Warnings batch: only when the RS Exit column is shown (nightly data, no poll).
   const { rsExitData } = useWatchlistRsExit(_colKeys.includes('rsexit') ? allTickers : [])
+  // G11 - columns from any saved indicator (`ind:` keys): each cell is the server lane's value on the newest closed
+  // daily bar, a Yes / No for a signal, or the refusal by name (`watchlist/indicatorColumns.js`). They ride the same
+  // scan-column path as a scan's own columns, so the header, width, sort and row cells need no second renderer.
+  const indicatorKeys = useMemo(() => indicatorKeysOf(_colKeys), [_colKeys])
+  const indicatorCols = useIndicatorColumns(indicatorKeys, indicatorKeys.length ? allTickers : [])
+  const scanColumns = useMemo(() => (indicatorKeys.length
+    ? { ...(scanColumnsProp || {}), ...toScanColumns(indicatorCols || {}, indicatorKeys, allTickers) }
+    : scanColumnsProp), [scanColumnsProp, indicatorKeys, indicatorCols, allTickers])
 
   // ⚰️ A SECOND `prewarmVisibleList(allTickers)` STOOD HERE, debounced 1200 ms, and
   // it is gone rather than kept. Its comment described warming "every ticker across
@@ -2629,6 +2657,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   }, [_colKey, ephemeralCols, defaultColCfg, pickList, scanSymbols])
   const [liveResize, setLiveResize] = useState(null)   // {key,width} during a drag
   const [colMenu, setColMenu] = useState(null)         // {x,y} right-click menu
+  // G11 - the indicator columns the picker offers (asked for once the picker opens)
+  const indicatorCatalog = useIndicatorColumnCatalog(!!colMenu)
   const resizingRef = useRef(false)                    // suppress the header sort-click after a resize
   const dragColRef = useRef(null)                      // key of the header column being drag-reordered
   const colHidden = colCfg.hidden || {}
@@ -2714,17 +2744,52 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const [sortBasis, setSortBasis] = useState(null)
   // Re-snapshot on every explicit sort — colSort changes on each header click — and on an
   // RTH · EXT switch (owner 11-14), so the rows re-rank by the numbers now showing.
+  // ⛔ (review of #3329) not on keys the list does not have yet: while its own quote request is still loading and some
+  // of its tickers have no quote, a LIVE-column sort waits (the initial fill below takes the snapshot once they land).
+  // A page that already holds the charts' quotes when the list mounts would otherwise rank it on those at mount.
+  const snapshotWaitRef = useRef(false)
   useEffect(() => {
     const p = pricesRef.current
+    if (snapshotWaitRef.current && isLiveSortKey(colSort?.key)) { setSortBasis(null); return }
     setSortBasis(p && Object.keys(p).length ? { ...p } : null)
   }, [colSort, sessionMode])   // eslint-disable-line react-hooks/exhaustive-deps
   // Initial fill: capture once when live prices first arrive so a saved/default
   // sort still orders correctly on load without then re-shuffling every tick.
+  const [sortHoldExpired, setSortHoldExpired] = useState(false)
   useEffect(() => {
-    if (sortBasis == null && colSort && prices && Object.keys(prices).length) {
+    const t = setTimeout(() => setSortHoldExpired(true), LIVE_SORT_HOLD_MAX_MS)
+    return () => clearTimeout(t)
+  }, [])
+  // ⛔ (2026-11-29, rig 46319469152) a LIVE-column sort's snapshot waits for the LIST'S OWN quotes: the first quotes the page
+  // gets are often other tickers' (the charts', the header's, ~0.5 s), and a snapshot taken then ranked the list on
+  // missing keys, then re-ranked it when its quotes landed (~1.2 s): every row moved. It is taken once the list's own
+  // quote request has ANSWERED (`quotesLoading` false: a ticker it did not quote counts as answered), or every list
+  // ticker has a quote, or LIVE_SORT_HOLD_MAX_MS (review of #3328, F1).
+  const listKeysKnown = useMemo(() => {
+    const syms = (allTickers || []).filter((t) => typeof t === 'string' && !t.startsWith('$IDX:'))
+    if (!syms.length) return false   // no list yet: nothing of it is known (a cold open's first render)
+    return syms.every((t) => { const q = prices?.[t]; return !!q && (Number.isFinite(q.price) || Number.isFinite(q.change_pct)) })
+  }, [allTickers, prices])
+  snapshotWaitRef.current = !!quotesLoading && !listKeysKnown && !sortHoldExpired
+  useEffect(() => {
+    if (sortBasis == null && colSort && prices && Object.keys(prices).length
+        && (!quotesLoading || listKeysKnown || sortHoldExpired || !isLiveSortKey(colSort.key))) {
       setSortBasis({ ...prices })
     }
-  }, [prices, sortBasis, colSort])
+  }, [prices, sortBasis, colSort, listKeysKnown, sortHoldExpired, quotesLoading])   // quotesLoading: an answer that moved no price still ends the wait
+  // ⭐ (2026-11-29) the hold (renderTickerRow): a sort by a LIVE column whose snapshot has not been taken yet, for at most
+  // LIVE_SORT_HOLD_MAX_MS from the list's mount; after that the stored order shows (and re-ranks as today when the keys land)
+  // held while the snapshot waits (above); a feed that has answered with NOTHING (a closed weekend) holds nothing: the
+  // order is as known as it will be, and the stored order shows
+  const feedAnsweredEmpty = !quotesLoading && !(prices && Object.keys(prices).length)
+  // ⛔ ONE hold, at the start: once the rows have been shown they are never hidden again (a list that was on screen and
+  // then disappeared, waiting on keys, would be a flicker; its re-rank then is the live sort's, as before)
+  const sortHoldOverRef = useRef(false)
+  const sortHoldNow = !feedAnsweredEmpty && !scanMode && !sortHoldExpired && sortBasis == null && isLiveSortKey(colSort?.key)
+  // (review of #3328, F2) latched only by a REAL release: a list with tickers and a sort. A first render with no lists yet
+  // (or no sort) is not a release, or the hold would never run on a cold open
+  if (!sortHoldNow && allTickers.length && colSort) sortHoldOverRef.current = true
+  const sortHold = sortHoldNow && !sortHoldOverRef.current
   const colWidth = (k) => {
     if (liveResize?.key === k) return liveResize.width
     return colCfg.widths?.[k] ?? COL_META[k]?.def ?? scanColumns?.[k]?.width ?? 80
@@ -2859,7 +2924,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         // A scan's own column: the value the scan itself measured (or ✓ for a yes/no criterion).
         const cell = sc.cells?.[sym]
         if (sc.check) out[k] = { v: cell ? 1 : null, t: cell ? '✓' : '—', check: true }
-        else out[k] = { v: cell?.v ?? null, t: cell?.t ?? '—', signed: !!sc.signed, text: !!sc.text }
+        else out[k] = { v: cell?.v ?? null, t: cell?.t ?? '—', signed: !!sc.signed, text: !!sc.text, title: cell?.title }
         continue
       }
       const live = LIVE_COLUMNS[k]
@@ -2927,14 +2992,16 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // right-click COLUMNS menu. Checking one APPENDS it to the RIGHT of the column order
   // (the grid below shrinks the others to fit); unchecking removes it.
   const toggleExtraCol = useCallback((key) => {
-    const curOrder = (Array.isArray(colCfg.order) && colCfg.order.length ? colCfg.order : DEFAULT_COL_ORDER).filter(k => COL_META[k])
+    const curOrder = (Array.isArray(colCfg.order) && colCfg.order.length ? colCfg.order : DEFAULT_COL_ORDER).filter(k => COL_META[k] || isIndicatorColumnKey(k))
     if (curOrder.includes(key)) saveColCfg({ ...colCfg, order: curOrder.filter(k => k !== key) })
     else saveColCfg(withColumn({ ...colCfg, order: curOrder }, key))
   }, [colCfg, saveColCfg])
 
   // Drag a header column onto another to reorder the columns; drag a gridline to resize. The rules are pure
   // (watchlist/watchlistColumns.js), shared with UCT Agent's watchlist.arrangeColumns through the listView below.
-  const movedColCfg = (cfg, fromKey, toKey) => movedColumnCfg(cfg, fromKey, toKey, COL_META)
+  // (an indicator column has no COL_META row; it moves like any other, at the default width)
+  const movedColCfg = (cfg, fromKey, toKey) => movedColumnCfg(cfg, fromKey, toKey,
+    indicatorKeys.length ? { ...COL_META, ...Object.fromEntries(indicatorKeys.map(k => [k, { def: 88, min: 44 }])) } : COL_META)
   const moveColumn = (fromKey, toKey) => { const next = movedColCfg(colCfg, fromKey, toKey); if (next) saveColCfg(next) }
   const colMinWidth = (key) => columnMinWidth(key, COL_META)
   const resizedColCfg = (cfg, key, w) => resizedColumnCfg(cfg, key, w, COL_META)
@@ -3386,7 +3453,16 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // Thin wrapper: compute this row's primitive props + hand it the stable callbacks.
   // `wlId` (owner watchlist rows only) enables the right-click row menu, which is
   // where notes / price alerts / remove all live.
-  function renderTickerRow({ sym, name = null, isOwner = false, wlId = null, isGroup = false, isMember = false, expanded = false, entity = null, deferLogo = false }) {
+  // ⭐ (2026-11-29, zero shifts: rig 46313061437, rows moved y -247 ~2 s after open as the live sort took its first
+  // quotes) WHILE A LIVE-COLUMN SORT WAITS FOR ITS KEYS, THE ROWS ARE LAID OUT BUT NOT SHOWN (`sortHold`): the same rows,
+  // same heights, in the stored order, hidden; when the keys land (or LIVE_SORT_HOLD_MAX_MS passes) they are remounted
+  // in their sorted place (a new node is drawn, never moved), so the list's height never jumps and no row jumps either.
+  function renderTickerRow(args) {
+    const row = renderTickerRowInner(args)
+    if (!sortHold || !row) return row
+    return <div key={row.key ?? args.sym} className={styles.rowHold} aria-hidden="true" data-row-hold="">{row}</div>
+  }
+  function renderTickerRowInner({ sym, name = null, isOwner = false, wlId = null, isGroup = false, isMember = false, expanded = false, entity = null, deferLogo = false }) {
     // Thematic-index row: no market feed — pull its live daily % from the batch
     // quotes map (keyed by lowercase slug), and show the theme's name instead of
     // the raw "$IDX:CYBERSECURITY" pseudo-ticker.
@@ -4389,6 +4465,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           onReset={() => saveColCfg({})}
           onClose={() => setColMenu(null)}
           sampleFor={pickerSample}
+          extraColumns={indicatorCatalog}
         />
       )}
 

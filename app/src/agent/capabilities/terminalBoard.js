@@ -131,7 +131,7 @@ export function registerTerminalBoardCapabilities() {
     surfaces: SURFACES,
     target: 'terminalBoard',
     summary: 'Open a Terminal code in one panel of the board, exactly as typing it on the command line does (a ticker and a code, like NVDA GEX, or a market code like MOST). Use it for "put NVDA GEX in panel 2", "show the dark pool prints for AMD here". Undo puts the panel back.',
-    hints: 'target = the ref of the Terminal board entry. command = the Terminal command as typed (TICKER CODE ARGS, e.g. "NVDA GEX", "AMD DP", "MOST"); never invent a code. panel = the panel number on the board (1 is top left), or null for the focused panel.',
+    hints: 'target = the ref of the Terminal board entry. command = the Terminal command as typed (TICKER CODE ARGS, e.g. "NVDA GEX", "AMD DP", "MOST"); never invent a code. panel = the panel number on the board (1 is top left); null only when the board shows ONE panel (on a board of several, a request that names no panel is asked back, never put in the focused one).',
     args: { type: 'object', properties: { command: { type: 'string' }, panel: { type: ['integer', 'null'] } }, required: ['command', 'panel'], additionalProperties: false },
     check: checkStep('command'),
     apply: applyStep('command'),
@@ -166,7 +166,7 @@ export function registerTerminalBoardCapabilities() {
     surfaces: SURFACES,
     target: 'terminalBoard',
     summary: 'Change how one panel of the Terminal board shows its table: the column it sorts by, columns hidden or shown, or back to its default sort and columns. Use it for "sort panel 2 by change", "hide the volume column in panel 1". Undo puts the view back.',
-    hints: 'target = the ref of the Terminal board entry. panel = the panel number, or null for the focused one. sort = the column key to sort by (as the panel\'s own column names it), or null. direction = asc|desc (null = desc). '
+    hints: 'target = the ref of the Terminal board entry. panel = the panel number; null only when the board shows ONE panel (otherwise it is asked back). sort = the column key to sort by (as the panel\'s own column names it), or null. direction = asc|desc (null = desc). '
       + 'hide / show = column keys, or null. reset = true to put the panel back to its defaults (then leave the rest null).',
     args: {
       type: 'object',

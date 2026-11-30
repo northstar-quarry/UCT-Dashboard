@@ -99,13 +99,18 @@ TOOL = {
     "input_schema": {
         "type": "object",
         "additionalProperties": False,
-        "required": ["disposition", "reply"],
+        "required": ["disposition", "reply", "not_built"],
         "properties": {
             "disposition": {"type": "string", "enum": ["script", "unsupported"]},
             "name": {"type": "string", "maxLength": pine_authoring.NAME_MAX_CHARS,
                      "description": "A short name for the indicator, in the member's words."},
             "pine": {"type": "string", "maxLength": pine_authoring.SCRIPT_MAX_CHARS,
                      "description": "The complete script. Required when disposition is script."},
+            "not_built": {"type": "array", "maxItems": 4, "items": {"type": "string", "maxLength": 140},
+                          "description": ("EVERY part of the member's request this script does NOT do (a message or "
+                                          "delivery it cannot send, data it cannot read, a capability this engine "
+                                          "lacks), each in a few plain words. An empty list only when the script does "
+                                          "everything asked. UCT adds these to the reply itself.")},
             "reply": {"type": "string", "maxLength": pine_authoring.REPLY_MAX_CHARS,
                       "description": ("One or two plain sentences: what the script draws and what a member can change; or, "
                                       "when unsupported, what cannot be built and the closest thing that can.")},
@@ -166,6 +171,32 @@ def said_with_line(said: Any, line: str) -> str:
     if line in text:
         return text[:pine_authoring.REPLY_MAX_CHARS]
     return (pine_authoring._fit(text, pine_authoring.REPLY_MAX_CHARS - len(line) - 1) + " " + line).strip()
+
+
+#: ⭐⭐ (2026-11-29, hidden set H17) A PARTIAL SCRIPT SAYS WHAT IT LEFT OUT, in UCT's words: a rule in prose was not
+#: enough (two runs built only the drawable part and said nothing). The tool's `not_built` list is the model's own
+#: account of what it did not do; the door writes it into the reply, so the member never mistakes a part for the whole.
+NOT_BUILT_LINE = "This does not: {what}."
+
+
+def not_built_of(answer: Any) -> List[str]:
+    """The tool answer's `not_built` parts, cleaned: strings only, at most four, each one line, no trailing stop."""
+    items = answer.get("not_built") if isinstance(answer, dict) else None
+    if not isinstance(items, list):
+        return []
+    out = []
+    for it in items[:4]:
+        if isinstance(it, str):
+            t = re.sub(r"\s+", " ", it).strip().rstrip(".;")[:140]
+            if t:
+                out.append(t)
+    return out
+
+
+def with_not_built(said: Any, answer: Any) -> str:
+    """The reply with UCT's line naming what the script does not do, when the tool named anything."""
+    parts = not_built_of(answer)
+    return said_with_line(said, NOT_BUILT_LINE.format(what="; ".join(parts))) if parts else str(said or "")
 
 
 _PINE_TITLE = re.compile(r"""(?m)^\s*(?:indicator|study|strategy)\s*\(\s*(?:title\s*=\s*)?["']([^"'\n]{1,80})["']""")
@@ -478,6 +509,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                 unserved = [DATA_CAPABILITY_WORDS[m] for m in admission.get("missing") or [] if m in DATA_CAPABILITY_WORDS]
                 if not admission.get("admitted") and unserved:
                     said = said_with_line(said, DATA_NOT_SERVED_LINE.format(what=" and ".join(unserved)))
+            said = with_not_built(said, answer)
             return {"ok": True, "disposition": "answer", "turn": "script", "reply": said,
                     "script": script_out,
                     "envelope": {"contract": contract, "baseRevision": revision, "ops": [], "disposition": "answer",

@@ -40,9 +40,15 @@
 // whose script is this entry's BYTE FOR BYTE is reused. A copy whose script the member changed is theirs; a
 // fetch that fails reuses nothing (a second copy is harmless, a wrong one is not).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { saveUserDefinition } from '../../hooks/useUserDefinitions'
 import ownStyles from './IndicatorMembersTab.module.css'
+// ⭐⭐ G10 (pillar 5) — each card's three proofs, the one renderer (`proof/ProofBadges.jsx`).
+import ProofBadges from './proof/ProofBadges'
+// ⭐ H14 — each card's credit (`house/traderTemplates`) and its lesson, read from its own tree (lazy: the readback)
+import { houseCredit } from './house/traderTemplates'
+
+const TeachMe = lazy(() => import('./proof/TeachMePanel'))
 
 /** How long a saved copy may take to reach the chart before the row offers the button instead. */
 export const ADD_WAIT_MS = 8000
@@ -58,11 +64,19 @@ export function mintDefId() {
   return `u_${[...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')}`
 }
 
-/** Does this house indicator match what is typed? Name and summary; any case. */
+/** Does this house indicator match what is typed? Name, summary and theme; any case. */
 export function houseMatches(item, query) {
   const q = String(query || '').trim().toLowerCase()
   if (!q) return true
-  return [item.name, item.summary].some((v) => typeof v === 'string' && v.toLowerCase().includes(q))
+  return [item.name, item.summary, item.theme].some((v) => typeof v === 'string' && v.toLowerCase().includes(q))
+}
+
+/** ⭐ THE STARTER LIBRARY (A2, 2026-11-29): an entry that answers one of the owner's twenty starter asks carries its id
+ *  (`starter: "L07"`); its THEME is read off the ask (`starters.asks`), never restated on the entry. */
+export function withStarterThemes(doc) {
+  const asks = (doc && doc.starters && Array.isArray(doc.starters.asks)) ? doc.starters.asks : []
+  const theme = new Map(asks.map((a) => [a.id, a.theme]))
+  return listOf(doc).map((it) => (it && theme.has(it.starter) ? { ...it, theme: theme.get(it.starter) } : it))
 }
 
 /** The member's own UNCHANGED copy of a house indicator, by its maths; `null` when they have none. */
@@ -82,7 +96,7 @@ const wholeMaths = (compute) => (compute && typeof compute.treesHash === 'string
 const listOf = (m) => (m.default || m).indicators || []
 /** The whole set, Pine entries first (Fred RS leads the tab). */
 export const loadHouseSet = () => Promise.all([import('./house/housePineIndicators.json'), import('./house/houseIndicators.json')])
-  .then(([pine, formulas]) => [...listOf(pine), ...listOf(formulas)])
+  .then(([pine, formulas]) => [...listOf(pine), ...withStarterThemes(formulas.default || formulas)])
 
 /** How many of the member's script documents one press may ask the store about. */
 export const PINE_PROBE_MAX = 5
@@ -151,6 +165,24 @@ export async function buildPineCopy(item, id) {
   return { doc, options: formulaLane ? { pineSource: item.pine } : null }
 }
 const NONE = () => []
+
+/** ⭐ G10 — the definition a card's proofs are read off: the member's own copy when they hold one (what the chart
+ *  draws), else the entry's own document (a formula entry), else its script alone (a Pine entry not yet built: its
+ *  plots are unknown until the member door builds it, so repaint and point in time read "Not checked"). */
+const _scriptDefs = new Map()
+export function houseProofDef(item, own) {
+  const id = ownCopyId(item, own)
+  const copy = id ? (Array.isArray(own) ? own : []).find((d) => d && d.id === id) : null
+  if (copy) return copy
+  if (item && item.definition) return item.definition
+  if (item && typeof item.pine === 'string') {
+    if (!_scriptDefs.has(item.slug)) {
+      _scriptDefs.set(item.slug, { id: `house:${item.slug}`, compute: { kind: 'runtime', source: item.pine }, plots: [], inputs: [], meta: { name: item.name, recurrenceOrigin: 'pine' } })
+    }
+    return _scriptDefs.get(item.slug)
+  }
+  return null
+}
 
 /**
  * @param {object} p
@@ -282,8 +314,15 @@ export default function IndicatorHouseTab({
                 <span className={`${styles.resMain} ${styles.resMainStacked}`}>
                   <span className={styles.resTitleRow} style={{ cursor: 'default' }}>
                     <span className={styles.resName} style={{ color: 'inherit' }}>{it.name}</span>
+                    {it.theme ? (
+                      <span className={styles.resMeta} data-testid="house-theme" style={{ marginLeft: 8, textTransform: 'capitalize' }}>{it.theme}</span>
+                    ) : null}
                   </span>
                   <span className={styles.resSub} style={{ whiteSpace: 'normal' }}>{it.summary}</span>
+                  <ProofBadges compact def={houseProofDef(it, own)} />
+                  {/* ⭐ H14 — a credited trader template: who it is from, read off the set's own data */}
+                  <span className={styles.resMeta} data-testid="house-credit">{houseCredit(it)}</span>
+                  {it.definition ? <Suspense fallback={null}><TeachMe def={it.definition} /></Suspense> : null}
                   {it.attribution ? (
                     <span className={styles.resMeta} data-testid="house-attribution">{it.attribution}</span>
                   ) : null}

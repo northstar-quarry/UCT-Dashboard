@@ -38,7 +38,11 @@
     "AAII",
     "NAAIM",
     "EarningsWhispers",
-    "Benzinga"
+    "Benzinga",
+    "US Treasury",
+    "BLS",
+    "DOL",
+    "NY Fed"
   ],
   "families": {
     "earnings": {
@@ -239,9 +243,335 @@
           "store": "options_straddle",
           "formulaOnly": true,
           "disclosure": "UCT's own options log: the front at-the-money straddle as a percent of the stock's price, recorded at each session's close, from the day UCT's logging began"
+        },
+        "UCT_RS_RATING": {
+          "code": "RR",
+          "unit": "rating",
+          "periods": {
+            "D": "rs_rating"
+          },
+          "store": "rs_rating_pit",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "derived_analytics"
+          },
+          "disclosure": "UCT's IBD-style RS Rating (1 to 99) as UCT's nightly job recorded it, each session's from the session after; history begins with the first night UCT recorded it (recording began 2026-11-29), never backfilled or restated"
+        },
+        "UCT_UCT20_MEMBER": {
+          "code": "UM",
+          "unit": "flag",
+          "periods": {
+            "D": "uct20_member"
+          },
+          "store": "uct20_ledger",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "derived_analytics"
+          },
+          "disclosure": "1 on a session the symbol is on the UCT 20 list the Morning Wire published that morning, 0 when it is not; history begins with UCT's first recorded list"
+        },
+        "UCT_EXPOSURE": {
+          "code": "XP",
+          "unit": "points",
+          "periods": {
+            "D": "uct_exposure"
+          },
+          "store": "uct_exposure_published",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "derived_analytics"
+          },
+          "disclosure": "UCT's Exposure Rating as the Morning Wire published it each session; history begins 2026-08-22, the first session the current formula was published (values rebuilt for earlier sessions are never read)"
+        },
+        "UCT_EPS_ESTIMATE_NEXT_Q": {
+          "code": "EN",
+          "unit": "usd",
+          "periods": {
+            "D": "eps_est_next_q"
+          },
+          "store": "estimate_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "estimates"
+          },
+          "disclosure": "UCT's own evening snapshot of the consensus EPS estimate for the next fiscal quarter, each known from the session after it was taken; history begins with UCT's first snapshot of the symbol, never back-filled"
+        },
+        "UCT_EPS_REVISION_30D": {
+          "code": "ER",
+          "unit": "percent",
+          "periods": {
+            "D": "eps_revision_30d"
+          },
+          "store": "estimate_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "estimates"
+          },
+          "disclosure": "the percent change of the next fiscal quarter's consensus EPS estimate over 30 days, from UCT's own evening snapshots, each known from the session after it was taken; history begins 30 days after UCT's first snapshot"
+        },
+        "UCT_INSIDER_NET": {
+          "code": "IN",
+          "unit": "usd",
+          "periods": {
+            "D": "insider_net"
+          },
+          "store": "insider_form4",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "sec_edgar",
+            "dataClass": "insider"
+          },
+          "disclosure": "net dollars of open-market insider purchases less sales filed with the SEC on Form 4, each session counting the filings of the day before it (0 when none were filed), over the last 180 days of filings"
+        },
+        "UCT_NEWS_COUNT": {
+          "code": "NC",
+          "unit": "items",
+          "periods": {
+            "D": "news_count"
+          },
+          "store": "company_news",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "news"
+          },
+          "disclosure": "how many company news items UCT holds as directly about the symbol became public that session (after the previous close and by its own), from licensed sources only; a session UCT's news store holds nothing for is not counted"
+        },
+        "UCT_GEX_CALL_WALL": {
+          "code": "GC",
+          "unit": "price",
+          "periods": {
+            "D": "call_wall"
+          },
+          "store": "current_levels",
+          "formulaOnly": true,
+          "current": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "derived_analytics"
+          },
+          "disclosure": "UCT's GEX call wall (the strike of the largest call gamma within 15 percent of the price); the CURRENT level only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values"
+        },
+        "UCT_GEX_PUT_WALL": {
+          "code": "GP",
+          "unit": "price",
+          "periods": {
+            "D": "put_wall"
+          },
+          "store": "current_levels",
+          "formulaOnly": true,
+          "current": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "derived_analytics"
+          },
+          "disclosure": "UCT's GEX put wall (the strike of the largest put gamma within 15 percent of the price); the CURRENT level only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values"
+        },
+        "UCT_GEX_ZERO_GAMMA": {
+          "code": "GZ",
+          "unit": "price",
+          "periods": {
+            "D": "zero_gamma"
+          },
+          "store": "current_levels",
+          "formulaOnly": true,
+          "current": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "derived_analytics"
+          },
+          "disclosure": "UCT's GEX zero gamma level; the CURRENT level only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values"
+        },
+        "UCT_DARK_POOL_LEVEL": {
+          "code": "DK",
+          "unit": "price",
+          "periods": {
+            "D": "dark_pool_level"
+          },
+          "store": "current_levels",
+          "formulaOnly": true,
+          "current": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "equity_trades"
+          },
+          "disclosure": "the price of UCT's strongest dark-pool zone (confirmed off-exchange prints of the last 20 sessions, by notional); the CURRENT level only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values"
+        },
+        "UCT_DARK_POOL_ZONE_LOW": {
+          "code": "DZ",
+          "unit": "price",
+          "periods": {
+            "D": "dark_pool_zone_low"
+          },
+          "store": "current_levels",
+          "formulaOnly": true,
+          "current": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "equity_trades"
+          },
+          "disclosure": "the low edge of UCT's strongest dark-pool zone; the CURRENT level only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values"
+        },
+        "UCT_DARK_POOL_ZONE_HIGH": {
+          "code": "DH",
+          "unit": "price",
+          "periods": {
+            "D": "dark_pool_zone_high"
+          },
+          "store": "current_levels",
+          "formulaOnly": true,
+          "current": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "equity_trades"
+          },
+          "disclosure": "the high edge of UCT's strongest dark-pool zone; the CURRENT level only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values"
+        },
+        "UCT_MAX_PAIN": {
+          "code": "MX",
+          "unit": "price",
+          "periods": {
+            "D": "max_pain"
+          },
+          "store": "current_levels",
+          "formulaOnly": true,
+          "current": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "derived_analytics"
+          },
+          "disclosure": "the max pain strike of the nearest monthly expiration in UCT's positioning read; the CURRENT level only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values"
+        },
+        "UCT_US10Y_YIELD": {
+          "code": "TY",
+          "unit": "percent",
+          "periods": {
+            "D": "us10y"
+          },
+          "store": "treasury_par_yields",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "us_treasury",
+            "dataClass": "par_yields"
+          },
+          "disclosure": "the US Treasury's daily par yield as the Treasury published it, each business day's known from the session after it (the curve is posted that evening), never on its own date; the Treasury does not revise it, and history begins with the first day UCT holds (about five years before UCT first read the curve)"
+        },
+        "UCT_US2Y_YIELD": {
+          "code": "TW",
+          "unit": "percent",
+          "periods": {
+            "D": "us2y"
+          },
+          "store": "treasury_par_yields",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "us_treasury",
+            "dataClass": "par_yields"
+          },
+          "disclosure": "the US Treasury's daily par yield as the Treasury published it, each business day's known from the session after it (the curve is posted that evening), never on its own date; the Treasury does not revise it, and history begins with the first day UCT holds (about five years before UCT first read the curve)"
+        },
+        "UCT_US10Y2Y_SPREAD": {
+          "code": "TS",
+          "unit": "percentage points",
+          "periods": {
+            "D": "us10y2y"
+          },
+          "store": "treasury_par_yields",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "us_treasury",
+            "dataClass": "par_yields"
+          },
+          "disclosure": "the 10-year less the 2-year US Treasury par yield of the same business day, known from the session after it (a day missing either yield is a gap); history begins with the first day UCT holds (about five years before UCT first read the curve)"
+        },
+        "UCT_FED_FUNDS_RATE": {
+          "code": "FR",
+          "unit": "percent",
+          "periods": {
+            "D": "fed_funds"
+          },
+          "store": "econ_release",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "nyfed",
+            "dataClass": "reference_rates"
+          },
+          "disclosure": "the effective federal funds rate as the Federal Reserve Bank of New York published it, each on the session its publication became known to UCT, never the day it describes; only releases UCT captured as published are read (values backfilled from the latest revised history never are), so history begins with the first release UCT captured live"
+        },
+        "UCT_CPI_YOY": {
+          "code": "CY",
+          "unit": "percent",
+          "periods": {
+            "D": "cpi_yoy"
+          },
+          "store": "econ_release",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "bls",
+            "dataClass": "economic"
+          },
+          "disclosure": "UCT's calculation of headline CPI's change from a year earlier from the Bureau of Labor Statistics' unadjusted index, each month's on the session its CPI release came out (8:30 AM ET), never the month it describes; that index is not revised, so history begins with the first release UCT holds, each placed by the release's own schedule"
+        },
+        "UCT_UNEMPLOYMENT_RATE": {
+          "code": "UR",
+          "unit": "percent",
+          "periods": {
+            "D": "unemployment_rate"
+          },
+          "store": "econ_release",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "bls",
+            "dataClass": "economic"
+          },
+          "disclosure": "the Bureau of Labor Statistics' unemployment rate, each month's on the session its Employment Situation release came out, never the month it describes; only releases UCT captured as published are read (values backfilled from the latest revised history never are), so history begins with the first release UCT captured live"
+        },
+        "UCT_INITIAL_CLAIMS": {
+          "code": "IC",
+          "unit": "claims",
+          "periods": {
+            "D": "initial_claims"
+          },
+          "store": "econ_release",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "dol",
+            "dataClass": "economic"
+          },
+          "disclosure": "the Department of Labor's seasonally adjusted initial jobless claims, each week's on the session its Thursday release came out, never the week it describes; only releases UCT captured as published are read (values backfilled from the latest revised history never are), so history begins with the first release UCT captured live"
         }
       },
       "fieldsRefused": {
+        "UCT_FRED_SERIES": {
+          "code": "FD",
+          "formulaOnly": true,
+          "why": "FRED's terms prohibit storing, caching or archiving its content and need the St. Louis Fed's written consent for commercial use, so UCT never reads it; UCT reads macro series from the agencies that publish them instead",
+          "unblock": "nothing for a series an agency publishes (ask for it by name: the 10-year or 2-year Treasury yield, the 10-year less 2-year spread, fed funds, CPI year over year, the unemployment rate, initial claims); a FRED-only series would need the St. Louis Fed's written consent",
+          "asked": [
+            "fred",
+            "alfred",
+            "st louis fed"
+          ]
+        },
+        "UCT_HY_CREDIT_SPREAD": {
+          "code": "HY",
+          "formulaOnly": true,
+          "why": "the high-yield credit spread is ICE BofA's index, which no agency publishes and UCT holds no licence for, so it is not shown on a member's chart",
+          "unblock": "a licence from ICE Data Indices clearing member display, recorded on UCT's licensing register",
+          "asked": [
+            "high yield spread",
+            "hy spread",
+            "hy oas",
+            "credit spread",
+            "junk spread",
+            "junk bond spread"
+          ]
+        },
         "_": "Ids refused by their own name and reason (each a `code` the engine names it by). An id in neither list is refused as one UCT does not serve.",
         "EARNINGS_PER_SHARE": {
           "code": "EP",
@@ -306,6 +636,56 @@
         "AUM": {
           "code": "AU",
           "why": "it is a fund statistic, and company filings hold none"
+        },
+        "UCT_MODEL_BOOK": {
+          "code": "MB",
+          "formulaOnly": true,
+          "why": "the Model Book is chosen after the fact (each year's best stocks, picked once the year was over), so membership was never known on the bars it would mark, and a formula reading it would see the future",
+          "unblock": "a dated record of each pick made at the time it was made, before the move",
+          "asked": [
+            "model book",
+            "modelbook"
+          ]
+        },
+        "UCT_CONGRESS_TRADES": {
+          "code": "CT",
+          "formulaOnly": true,
+          "why": "congressional trades reach UCT only through a vendor feed that is not on UCT's licensing register (class U, not researched), so they are not shown on a member's chart",
+          "unblock": "a licensing register row clearing FMP's Senate and House trade feeds for member display",
+          "asked": [
+            "congress",
+            "congressional",
+            "senate",
+            "senator",
+            "house trades",
+            "politician",
+            "stock act"
+          ]
+        },
+        "UCT_EARNINGS_SURPRISE": {
+          "code": "ES",
+          "formulaOnly": true,
+          "why": "it needs no read of its own: an earnings surprise is the reported EPS less its estimate, both already readable on the day of the report",
+          "unblock": "nothing: write sym(\"EV-EA-00\", close) - sym(\"EV-EE-00\", close), or divide by the estimate for a percent",
+          "asked": [
+            "surprise",
+            "beat",
+            "miss"
+          ]
+        },
+        "UCT_LEVEL_HISTORY": {
+          "code": "LH",
+          "formulaOnly": true,
+          "why": "GEX walls, dark-pool zones and positioning levels are served as the current level only: UCT keeps no record of where each level stood on past sessions, so their past values cannot be read",
+          "unblock": "a daily record of each level kept from now on (none is kept yet)",
+          "asked": [
+            "gex history",
+            "past walls",
+            "historical walls",
+            "wall history",
+            "dark pool history",
+            "level history"
+          ]
         }
       },
       "periods": {

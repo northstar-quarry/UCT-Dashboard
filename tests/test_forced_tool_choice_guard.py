@@ -43,10 +43,11 @@ from tests.test_script_conversation import A_PATCH, ACCEPTS, CHART, FORMULA_REQU
 ROOT = Path(__file__).resolve().parents[1]
 GATE = "internal:assistant-model"
 LISTED = "claude-opus-5-5"
-#: every forced tool call in the backend: (file, function). The first four refuse BY NAME before the call.
+#: every forced tool call in the backend: (file, function). The first five refuse BY NAME before the call.
 ASSISTANT_CALLS = {("api/services/definition_concierge.py", "_call_model"),
                    ("api/services/definition_conversation.py", "_call_model"),
                    ("api/services/script_conversation.py", "_call_model"),
+                   ("api/services/script_js_conversation.py", "_call_model"),
                    ("api/services/indicator_from_image.py", "candidates_from_image")}
 #: named, its model read by the startup check, NOT refused before the call here (its sentence is its feature's)
 OTHER_FORCED_CALLS = {("api/services/screener/nl_compile.py", "_call")}
@@ -140,6 +141,7 @@ def test_EVERY_forced_tool_call_in_the_backend_is_named_here():
     ("api/services/definition_concierge.py", "propose", "forced_tool_choice_unsupported", "_call_model"),
     ("api/services/definition_conversation.py", "_converse_turn", "forced_tool_choice_unsupported", "_call_model"),
     ("api/services/script_conversation.py", "script_turn", "forced_tool_choice_unsupported", "_call_model"),
+    ("api/services/script_js_conversation.py", "js_turn", "forced_tool_choice_unsupported", "_call_model"),
     ("api/services/indicator_from_image.py", "candidates_from_image", "rejects", "create"),
 ])
 def test_each_guarded_turn_asks_the_guard_before_it_reaches_its_call(rel, turn, guard, the_call):
