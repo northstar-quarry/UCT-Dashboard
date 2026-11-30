@@ -163,9 +163,13 @@ function truth1m(asOf = NOW) {
       out.push({ t, o, h: Math.max(o, c) + 0.03 + (k % 5) * 0.01, l: Math.min(o, c) - 0.03 - (k % 4) * 0.01, c, v: 100 + k })
     }
   }
+  // (R5) `priorDays`: earlier full sessions (Nov 2-9, weekdays), so a 240m / 45m chart has rows enough to frame a lock
+  for (const d of PRIOR_DAYS.slice(PRIOR_DAYS.length - priorDays)) day(d, et(d, 16, 0))
   day(10, et(10, 16, 0)); day(11, asOf)
   return out
 }
+const PRIOR_DAYS = [2, 3, 4, 5, 6, 9]
+let priorDays = 0
 function agg(bars, tf) {
   if (tf === '1') return bars.map(b => ({ ...b }))
   const m = new Map()
@@ -237,6 +241,7 @@ beforeEach(() => {
   T.baseW = 600; T.axisOf = null; T.lag = false; T.ts.W = 600
   served = {}
   latency = 30
+  priorDays = 0
   localStorage.clear()
   try { localStorage.setItem('barspack.version', '2026-11-10') } catch { /* */ }
   // the developing-slot reserve ON (it is a bucketed gate; R3 needs it, and every case is decided under one setting)
@@ -254,14 +259,14 @@ async function mount(tf, lock) {
 }
 
 /** NORMAL: tf A under lock L, the member presses B. Returns the front's meta at A (what the press reads) and the result. */
-async function normalSwitch(A, B, L, { firstSeen = null, behindB = null } = {}) {
+async function normalSwitch(A, B, L, { firstSeen = null, behindB = null, behindKey = B } = {}) {
   T.ts.W = T.baseW
   const c = await mount(A, L)
   const frontAtA = c.api().getDateMeta()
   // (R1) the first frame the member SEES at B: the switch's pass on B's rows, the new axis laid out (`firstSeen(meta)`)
   let seen = null
   const id = firstSeen ? setInterval(() => { try { const m = c.api().getDateMeta(); if (!seen && m && m.frame && firstSeen(m)) seen = { view: viewOf(c.api()), data: seriesData() } } catch { /* mid-load */ } }, 1) : null
-  if (behindB) memPut('SYN', B, behindB, { savedAt: (NOW - 10) * 1000 })
+  if (behindB) memPut('SYN', behindKey, behindB, { savedAt: (NOW - 10) * 1000 })
   c.view.rerender(c.el(B))
   await wait(behindB ? 1800 : 600)
   if (id) clearInterval(id)
@@ -367,6 +372,32 @@ describe('R1 the price axis is another width at each timeframe (56 vs 62 px), la
         expect(Math.abs(flip.view.toRight - normal.view.toRight), 'the visible range: the settled frame (right)').toBeLessThanOrEqual(0.0015)
         expect({ locked: flip.view.locked, lock: flip.view.lock }, 'the locks').toEqual({ locked: normal.view.locked, lock: normal.view.lock })
         expect(flip.data, 'every series\' values').toEqual(normal.data)
+      }, 20000)
+    }
+  }
+})
+
+describe('R5 custom minute codes (240, 45): refused both ways until the settle INTO one is proved', () => {
+  // ⛔ MEASURED (2026-11-29, re-review of #3348): with the R1 forcing (a forming-minute cache of the BASE key, the answers
+  // 250 ms late), OUT of a custom code (240 -> 5, 45 -> 15) the normal switch settled and the prepared pane equalled it
+  // to 1.5e-3. INTO one (5 -> 240, 15 -> 45) the switch holds until its base answers, commits once (pinned on the front's
+  // axis), and no later commit could be forced here (a cache, a late name-and-sector answer, a live print on the base),
+  // so its END state was never shown to be the settled frame. Restricted to the native intraday codes (lockedFlipTf).
+  for (const [A, B, wide] of [['5', '240', 12], ['240', '5', 12], ['45', '15', 40], ['15', '45', 40]]) {
+    for (const L of [{ anchorFrac: 0.9, width: wide, tf: A, top: null, bottom: null }, { anchorFrac: 0.95, width: wide, tf: null, top: null, bottom: null }]) {
+      it(`${A} -> ${B}, the lock ${L.tf == null ? 'untagged' : 'tagged ' + L.tf}: never prepared, refused (view-dwm)`, async () => {
+        priorDays = PRIOR_DAYS.length
+        const front = await mount(A, L)
+        const frontAtA = front.api().getDateMeta()
+        expect(frontAtA && frontAtA.frame, `the ${A} front framed`).toBeTruthy()
+        cleanup()
+        T.series.length = 0; T.ts.points = []; T.ts.base = null
+        const hidden = await mount(B, L)
+        const m = hidden.api().getDateMeta()
+        expect(m && m.frame, `the hidden ${B} chart framed`).toBeTruthy()
+        expect(tfMirrorFrameFor(frontAtA, m, { tf: B, fromTf: A }), 'prepared').toBe(null)
+        expect(tfViewParity(frontAtA, m, { tf: B, fromTf: A })).toBe('view-dwm')
+        cleanup()
       }, 20000)
     }
   }

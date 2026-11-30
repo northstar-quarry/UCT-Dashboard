@@ -177,18 +177,18 @@ export function tfPinFrameFor(front, shadow) {
  *  an untagged lock's own frame, 0.27 bars off the pin, pass as prepared: StockChart.tfFlipLockedParity.test.jsx.) */
 export const TF_FRAME_EPS = 0.01
 const atFrame = (m, want) => Math.abs(m.frame.fromRight - want.fromRight) <= TF_FRAME_EPS && Math.abs(m.frame.toRight - want.toRight) <= TF_FRAME_EPS
-/** (review of #3348, R3) The locked timeframe flip is proved between INTRADAY timeframes only, by an ALLOW-list: the store's
- *  native intraday codes (barStore types INTRADAY_TFS: 1 5 15 30 60) and a custom intraday code of a strict shape, a plain
- *  minute count under a day (StockChart's custom 2h / 4h / 45m: '120', '240', '45'). Anything else refuses ('view-dwm'):
- *  D / W / M, and every multi-period or unknown code ('3M', '12M', '2D', '2W', '1h', null). On D / W / M the chart seeds a
- *  whitespace slot for the developing period that the developing bar later REPLACES (StockChart _developingBarISO), and
- *  the normal switch's frame there depends on the order its rows arrived in (measured, StockChart.tfFlipLockedParity R3:
- *  a bar to the right of the pin, with no reserve at all). */
+/** (review of #3348, R3) The locked timeframe flip is proved between the store's NATIVE intraday timeframes only, by an
+ *  ALLOW-list (barStore types isIntradayTf: 1 5 15 30 60). Anything else refuses ('view-dwm'):
+ *  - D / W / M: the chart seeds a whitespace slot for the developing period that the developing bar later REPLACES
+ *    (StockChart _developingBarISO), and the normal switch's frame there depends on the order its rows arrived in
+ *    (measured, StockChart.tfFlipLockedParity R3: a bar right of the pin, with no reserve at all);
+ *  - a CUSTOM code (45, 120, 240, ...): INTO one the switch holds until its base answers and then commits once, and no
+ *    later commit could be forced on the real component (a cache, a late metadata answer, a live print), so its END
+ *    state, the frame a flip must equal, is not proved (StockChart.tfFlipLockedParity R5). Out of one (240 -> 5,
+ *    45 -> 15) the end states matched; refused both ways until the settle into one is proved;
+ *  - every multi-period or unknown code ('3M', '12M', '2D', '2W', '1h', null). */
 export function lockedFlipTf(tf) {
-  if (tf == null) return false
-  const c = String(tf)
-  if (isIntradayTf(c)) return true
-  return /^[1-9][0-9]{0,3}$/.test(c) && Number(c) < 1440
+  return tf != null && isIntradayTf(String(tf))
 }
 const intradayPair = (ctx) => !!ctx && lockedFlipTf(ctx.tf) && lockedFlipTf(ctx.fromTf)
 function lockedTfParity(front, shadow, ctx = {}) {

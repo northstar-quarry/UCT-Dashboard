@@ -428,15 +428,17 @@ describe('useDoubleBuffer: the timeframe flip under a VIEW LOCK (T1)', () => {
     // D / W / M on either side: refused, never prepared ('view-dwm'); a timeframe unknown: likewise
     for (const ctx of [{ tf: 'W', fromTf: 'D' }, { tf: 'D', fromTf: '5' }, { tf: '15', fromTf: 'M' }, { tf: '15', fromTf: null },
       { tf: '3M', fromTf: '5' }, { tf: '12M', fromTf: '5' }, { tf: '2D', fromTf: '5' }, { tf: '2W', fromTf: '5' }, { tf: '5', fromTf: '2D' },
-      { tf: '1h', fromTf: '5' }, { tf: '1440', fromTf: '5' }, { tf: '05', fromTf: '5' }, { tf: '', fromTf: '5' }]) {
+      { tf: '1h', fromTf: '5' }, { tf: '1440', fromTf: '5' }, { tf: '05', fromTf: '5' }, { tf: '', fromTf: '5' },
+      // custom minute codes: not proved (StockChart.tfFlipLockedParity R5), refused both ways
+      { tf: '240', fromTf: '60' }, { tf: '5', fromTf: '240' }, { tf: '120', fromTf: '30' }, { tf: '45', fromTf: '15' }, { tf: '15', fromTf: '45' }]) {
       expect(db.tfViewParity(front, shadow, ctx), JSON.stringify(ctx)).toBe('view-dwm')
       expect(db.tfMirrorFrameFor(front, bare, ctx), JSON.stringify(ctx)).toBe(null)
     }
-    for (const ctx of [{ tf: '240', fromTf: '60' }, { tf: '120', fromTf: '30' }, { tf: '45', fromTf: '1' }, { tf: '15', fromTf: '5' }]) {
+    for (const ctx of [{ tf: '60', fromTf: '1' }, { tf: '30', fromTf: '15' }, { tf: '1', fromTf: '60' }, { tf: '15', fromTf: '5' }]) {
       expect(db.tfViewParity(front, shadow, ctx), 'an intraday pair ' + JSON.stringify(ctx)).toBe('ok')
     }
-    expect(['1', '5', '15', '30', '60', '2', '45', '120', '240', '1439'].every(db.lockedFlipTf)).toBe(true)
-    expect(['D', 'W', 'M', '3M', '12M', '2D', '2W', '1h', '1440', '05', '0', '', null, undefined].some(db.lockedFlipTf)).toBe(false)
+    expect(['1', '5', '15', '30', '60', 1, 5].every(db.lockedFlipTf)).toBe(true)
+    expect(['2', '45', '120', '240', 'D', 'W', 'M', '3M', '12M', '2D', '2W', '1h', '1440', '05', '0', '', null, undefined].some(db.lockedFlipTf)).toBe(false)
   })
 
   it('L7 an UNLOCKED front is as before: a hidden chart holding a lock refuses, an unlocked one flips at the same width', () => {
