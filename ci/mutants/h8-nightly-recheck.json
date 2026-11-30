@@ -1,0 +1,69 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "H8 nightly re-check of every saved indicator: each night the same closed bars are computed again on the server lane and compared on the bars both computations hold; a moved value or a mark that flipped from pass to fail is a change row naming the bars, old vs new, and the reason (engine / data-revised / data-late / unknown); a forming bar is never read; a definition the server cannot compute is named, never 'unchanged'.",
+ "mutants": [
+  {
+   "id": "H8-1",
+   "mutant": "every pair of values counts as the same, whatever moved",
+   "file": "api/services/definition_recheck.py",
+   "from": "    return abs(a - b) <= max(ABS_TOL, REL_TOL * max(abs(a), abs(b)))",
+   "to": "    return True",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_definition_recheck.py -k engine_change_that_moves",
+   "expectRed": "engine_change_that_moves"
+  },
+  {
+   "id": "H8-2",
+   "mutant": "the output's hash is never consulted: the comparison is skipped for every output",
+   "file": "api/services/definition_recheck.py",
+   "from": "        if same_bars and o.get(\"hash\") == n.get(\"hash\"):",
+   "to": "        if True:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_definition_recheck.py -k engine_change_that_moves",
+   "expectRed": "engine_change_that_moves"
+  },
+  {
+   "id": "H8-3",
+   "mutant": "the forming bar is read into the window",
+   "file": "api/services/definition_recheck.py",
+   "from": "        closed = closed_only(series, tf, now)",
+   "to": "        closed = list(series)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_definition_recheck.py -k forming_bar",
+   "expectRed": "forming_bar"
+  },
+  {
+   "id": "H8-4",
+   "mutant": "the re-check computes the LATEST window instead of last night's pinned one (a series that moved forward reads as a change)",
+   "file": "api/services/definition_recheck.py",
+   "from": "            window = [b for b in closed if old[\"first_t\"] <= b.get(\"t\") <= old[\"last_t\"]]",
+   "to": "            window = closed[-int(old[\"count\"]):]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_definition_recheck.py -k moved_forward",
+   "expectRed": "moved_forward"
+  },
+  {
+   "id": "H8-5",
+   "mutant": "bars that were late at the last check are reported as revised",
+   "file": "api/services/definition_recheck.py",
+   "from": "        return (REASON_DATA_LATE if old.get(\"late\") else REASON_DATA_REVISED), detail",
+   "to": "        return REASON_DATA_REVISED, detail",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_definition_recheck.py -k data_late",
+   "expectRed": "data_late"
+  },
+  {
+   "id": "H8-6",
+   "mutant": "a mark that passed and now fails is not a change",
+   "file": "api/services/definition_recheck.py",
+   "from": "        if m.get(\"status\") == \"pass\" and now is not None and now.get(\"status\") == \"fail\":",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_definition_recheck.py -k mark_that_passed",
+   "expectRed": "mark_that_passed"
+  },
+  {
+   "id": "H8-7",
+   "mutant": "a definition the server cannot compute is recorded as checked",
+   "file": "api/services/definition_recheck.py",
+   "from": "version, status=STATUS_NOT_RECHECKED,\n",
+   "to": "version, status=STATUS_CHECKED,\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_definition_recheck.py -k cannot_compute",
+   "expectRed": "cannot_compute"
+  }
+ ]
+}

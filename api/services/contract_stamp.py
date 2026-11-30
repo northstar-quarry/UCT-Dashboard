@@ -40,7 +40,11 @@ from typing import Callable, Dict, Iterable, List, Optional, Tuple
 log = logging.getLogger("contract_stamp")
 
 PREFIX = "contract/v1/"
-FIELDS = ("rev", "history_rev", "verified_through", "sealed_through", "adj_basis")
+#: positional; a new field is APPENDED (a reader that knows fewer reads the ones it knows). The changed-from pair
+#: (#3232): the replica answers only when its own pair equals the stamp's too, so a client keeping rows older than
+#: `history_changed_from` keeps the same rows whichever region answered.
+FIELDS = ("rev", "history_rev", "verified_through", "sealed_through", "adj_basis",
+          "history_changed_from", "history_changed_since")
 MAX_DIRTY = 100_000
 FULL_EVERY = 300                 # a full at least every 300 sequences (~5 min at the 1 s flush)
 FLUSH_S = 1.0

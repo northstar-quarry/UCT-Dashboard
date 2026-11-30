@@ -80,6 +80,7 @@ import { useCreateIndicatorAccess } from './studio/createIndicatorFlag'
 import Sheet from '../../mobile/Sheet'
 import ChoiceMenu from '../ChoiceMenu'
 import UIcon from '../../ui/UIcon'
+import { RecheckBadge, RecheckNotice } from './RecheckNotice'
 import { PORTAL_POPUP_ATTR } from '../ColorPicker'
 import { MARKER_SHAPES, MARKER_POSITIONS } from '../engine/defSchema'
 import { lexPine } from '../engine/ast/pine'
@@ -105,7 +106,7 @@ import * as engineRegistry from '../engine/nativeRegistry'
 import { validateUserDefinitions, installUserDefinitions } from '../engine/nativeRegistry'
 import { addInstance } from '../engine/instanceControls'
 import {
-  useUserDefinitions, saveUserDefinition, deleteUserDefinition, recordStatusHeadline,
+  useUserDefinitions, saveUserDefinition, deleteUserDefinition, recordStatusHeadline, dismissRecheck,
 } from '../../../hooks/useUserDefinitions'
 import FormulaField, { evaluateFormula, canSaveFormula, SHEET } from './FormulaField'
 import { manifestFromPlacements } from './pineParamManifest'
@@ -129,6 +130,11 @@ import MemberPane from './memberPane/MemberPane'
 const InspectBarPanel = lazy(() => import('./inspect/InspectBarPanel'))
 // ⭐⭐ H6 — why did a formula condition fire on a bar: loaded on demand, like Inspect a bar
 const WhyFiredPanel = lazy(() => import('./inspect/WhyFiredPanel'))
+// ⭐⭐ H5 — the member's expected-signal marks: kept in the document (`meta.expectations`), re-checked on
+// every edit of the draft, and held up before Save when one fails (the member can still save on purpose)
+import ExpectationsPanel from './inspect/ExpectationsPanel'
+import { marksOf, withMarks, addMark, removeMark, markFor, checkMarks, failureLines } from './inspect/expectations'
+import { useMarkCompute, markComputeNow, loadMarkCompute } from './inspect/markCompute'
 import { PREVIEW_DEF_ID } from './editor/previewDefinition'
 import ConciergeBox from './ConciergeBox'
 import ConverseBox from './ConverseBox'
@@ -145,6 +151,8 @@ import { stampSemantics, withStoredSemantics, semanticIdentity, semanticsOf } fr
 import ImageBox from './ImageBox'
 import { logIndicatorTelemetry, newImportId } from '../../../lib/indicatorTelemetry'
 import EvidenceTab from './EvidenceTab'
+// ⭐⭐ G10 (pillar 5) — the draft's three proofs (verdict, point in time, repaint), the one renderer.
+import ProofBadges from '../proof/ProofBadges'
 import SharePanel from './SharePanel'
 import RunsOnLine from './RunsOnLine'
 import {
@@ -707,6 +715,9 @@ export default function BuilderSheet({
    *  program, waiting for the member's explicit confirmation (`objectCarry`'s
    *  lossy verdict). Nothing is sent while this is set. */
   const [objectLoss, setObjectLoss] = useState(null)
+  /** ⭐⭐ H5 — a save held back because a marked bar fails on this draft: `{lines, confirmObjectLoss}`, or
+   *  null. Nothing is sent while it is set; "Save anyway" is the member's explicit act. */
+  const [marksHold, setMarksHold] = useState(null)
   /** ⭐⭐ P2X — true once the member PASTED a different script into the edit.
    *  Until then the stored row's source stamps (`meta.recurrenceOrigin`, …) are
    *  carried through the save; after it, the new script's own stamps win. */
@@ -1066,6 +1077,11 @@ export default function BuilderSheet({
    *  whenever the sheet (re)opens a definition, i.e. the form is fresh again. */
   const [conversationSaved, setConversationSaved] = useState(null)
   useEffect(() => { setConversationSaved(null) }, [editing])
+  // ⭐⭐ H5 — THE MARKS THIS DRAFT CARRIES: the stored document's own (`meta.expectations`) when one is
+  // opened (and again from the store's copy after a save), none for a new formula.
+  const [marks, setMarks] = useState([])
+  useEffect(() => { setMarks(marksOf(editing && editing.prior)) }, [editing])
+  const markCompute = useMarkCompute(marks.length > 0)
   // ⭐ SLICE 2 — the conversation box's authoring context: the stored definition
   // being edited (`edit:<def id>`) or this sheet's new formula (`new:<scope>`).
   // The box is keyed by it, so editing B never shows A's conversation, and
@@ -1600,7 +1616,8 @@ export default function BuilderSheet({
     // something there. The builder's OWN signal paints (moved into the SIGNAL
     // control on reopen) are its to re-emit or drop, so they are not carried.
     const prior = editing && editing.prior
-    if (!prior) return built
+    // ⭐⭐ H5 — the member's marks ride the document; none, and none carried: the document is untouched
+    if (!prior) return withMarks(built, marks)
     const sigKey = defaultIntentFor(prior) === INTENTS.SIGNAL
       ? intentReadback(prior, INTENTS.SIGNAL).selectedKey : null
     const kept = preservePresentation(built, prior, {
@@ -1613,8 +1630,8 @@ export default function BuilderSheet({
     // program) under native rules. They ride through every manual edit unless
     // the member PASTED a different script, whose own stamps then win. Never
     // `semantics` (the store's decision, `decide_semantics`).
-    return scriptReplaced ? kept : carryProgramMeta(kept, prior)
-  }, [result, memberInputs, paramManifest, objectProgram, plotRows, target, levels, plot0, scanIndex, editing, scriptReplaced])
+    return withMarks(scriptReplaced ? kept : carryProgramMeta(kept, prior), marks)
+  }, [result, memberInputs, paramManifest, objectProgram, plotRows, target, levels, plot0, scanIndex, editing, scriptReplaced, marks])
 
   /** Every row with its OWN settled evaluation, or null while any row has none. */
   const evaluatedRows = useMemo(() => {
@@ -1636,6 +1653,27 @@ export default function BuilderSheet({
   // ⭐ P2X — a lossy-save confirmation answers ONE draft; any change to the draft
   // withdraws it, so a Confirm can never apply to an edit the member did not see.
   useEffect(() => { setObjectLoss(null) }, [baseDraft])
+  // ⭐⭐ H5 — a held save answers ONE draft too: any change withdraws it
+  useEffect(() => { setMarksHold(null) }, [baseDraft])
+  /** ⭐⭐ H5 — every mark, re-run on THIS draft on the bars the chart holds (null with no marks). */
+  const markCheck = useMemo(() => (marks.length && baseDraft
+    ? checkMarks(baseDraft, marks, { bars, symbol: sym, tf, compute: markCompute }) : null),
+  [marks, baseDraft, bars, sym, tf, markCompute])
+  /** The output a mark made in "Why did it fire here" names: plot 1, the plot that panel explains. */
+  const markOutput = useMemo(() => {
+    const plots = baseDraft && Array.isArray(baseDraft.plots) ? baseDraft.plots.filter((p) => p && p.style !== 'hlines') : []
+    return (plots[0] && plots[0].key) || 'value'
+  }, [baseDraft])
+  const onMark = useCallback((index, expect) => {
+    const m = markFor({ bars, index, symbol: sym, tf, output: markOutput, expect })
+    if (m) setMarks((prev) => addMark(prev, m))
+  }, [bars, sym, tf, markOutput])
+  const markOf = useCallback((index) => {
+    const bar = Array.isArray(bars) ? bars[index] : null
+    if (!bar) return null
+    return marks.find((m) => m.symbol === sym && m.tf === tf && m.output === markOutput && String(m.t) === String(bar.t)) || null
+  }, [bars, marks, sym, tf, markOutput])
+  const onRemoveMark = useCallback((m) => setMarks((prev) => removeMark(prev, m)), [])
 
   /** ⭐⭐ P1 — THE TYPED READ-BACK, through the ONE gate, over EVERY output. */
   const intentRead = useMemo(() => (baseDraft
@@ -1882,6 +1920,19 @@ export default function BuilderSheet({
       doc = lineMarks(withPineDoorStamp(withApplyProvenance(documentFor(rows, { ...docArgs, dropObjects: true }), applyProvenanceRef.current), pineDoorStampRef.current))
     }
     setObjectLoss(null)
+    // ⭐⭐ H5 — A SAVE THAT BREAKS A MARKED BAR IS SHOWN BEFORE IT IS SENT: the bar, what was expected,
+    // what this version gives and the condition's parts. "Save anyway" sends it; nothing is fixed for them.
+    if (marks.length && !(opts && opts.confirmFailingMarks === true)) {
+      const compute = markComputeNow() || await loadMarkCompute().catch(() => null)
+      const chk = checkMarks(doc, marks, { bars, symbol: sym, tf, compute })
+      if (chk.failing.length) {
+        setMarksHold({ count: chk.failing.length, lines: chk.failing.flatMap(failureLines), confirmObjectLoss })
+        savingRef.current = false
+        setSaving(false)
+        return
+      }
+    }
+    setMarksHold(null)
     const valueKey = intent === INTENTS.VALUE && intentRead ? intentRead.selectedKey : null
     // ⭐ THE SHIPPED VALIDATION DOOR, NOT A SECOND ONE. `validateUserDefinitions`
     // is `defSchema` + the `supportedKinds` filter + the ast lane's own gates
@@ -2032,7 +2083,7 @@ export default function BuilderSheet({
     }
     onSaved?.(res.row)
   }, [canSave, result, allRows, name, onSaved, settings, onChange, editing,
-    documentFor, lookToApply, intent, intentRead, statusHeadline, postStatusHeadline])
+    documentFor, lookToApply, intent, intentRead, statusHeadline, postStatusHeadline, marks, bars, sym, tf])
 
   // ⭐⭐ DELETE ASKS FIRST.
   //
@@ -2564,7 +2615,7 @@ export default function BuilderSheet({
                   variant={isEditor ? 'ask' : 'start'}
                   settings={settings} onChange={onChange} sym={sym} tf={tf}
                   editing={editing} disabled={saving} prefill={prefill}
-                  onOpenScript={openAssistantScript} engineChart={engineChart}
+                  onOpenScript={openAssistantScript} engineChart={engineChart} bars={bars}
                   onAttachScript={(definition) => attachPineCopy(definition)}
                   onCommitState={setConverseCommit} commitRef={converseCommitRef}
                   onSaved={(defId, version) => setConversationSaved({ defId, version, formPrint: formPrintRef.current })} />
@@ -2623,6 +2674,8 @@ export default function BuilderSheet({
                         <span className={styles.listBar} aria-hidden="true"
                           style={typeof bar === 'string' ? { background: bar } : undefined} />
                         <span className={styles.listName}>{rowName}</span>
+                        {/* H8 — the nightly re-check found values that moved (`RecheckNotice.jsx`) */}
+                        <RecheckBadge recheck={row.recheck} />
                         {/* ⭐ P1 HARDENING — a runtime document's source is a whole script, not a formula line */}
                         <span className={styles.listSource}>{row.definition?.compute?.kind === 'runtime'
                           ? 'Script drawn bar by bar' : row.definition?.compute?.source}</span>
@@ -2682,6 +2735,15 @@ export default function BuilderSheet({
             ) : null
           })()}
 
+          {/* H8 — the nightly re-check's answer for the open definition: values that moved (bars, old vs new,
+              why) with a dismiss, or why the server could not re-check it. */}
+          {editing && (() => {
+            const openRow = (Array.isArray(rows) ? rows : []).find((r) => r && r.def_id === editing.defId)
+            return openRow ? (
+              <RecheckNotice recheck={openRow.recheck} onDismiss={() => { dismissRecheck(openRow.def_id) }} />
+            ) : null
+          })()}
+
           {/* W5-T18 - the server's per-lane answer for the open definition (runtime rows
               only; an ast row carries no `server_lanes`, so nothing renders). */}
           {editing && (() => {
@@ -2738,12 +2800,17 @@ export default function BuilderSheet({
               <span className={styles.badgeWhy}>{(worstVerdict?.reasons || []).join('; ')}</span>
             </p>
           )}
+          {/* ⭐⭐ G10 — the draft's proofs, read off the very document the preview draws */}
+          {previewDefinition ? <ProofBadges def={previewDefinition} /> : null}
           {/* ⭐⭐ H6 — WHY DID IT FIRE HERE: the draft's clauses on a bar of this chart. Closed until opened. */}
           {result?.ok && previewDefinition && Array.isArray(bars) && bars.length > 0 ? (
             <Suspense fallback={null}>
-              <WhyFiredPanel definition={previewDefinition} bars={bars} />
+              <WhyFiredPanel definition={previewDefinition} bars={bars}
+                onMark={sym && tf ? onMark : null} markOf={markOf} />
             </Suspense>
           ) : null}
+          {/* ⭐⭐ H5 — the member's marked bars, answered by THIS draft on every change */}
+          <ExpectationsPanel check={markCheck} onRemove={onRemoveMark} />
 
           {/* ── PLOT 1's OWN ACKNOWLEDGEMENT ─────────────────────────────────
               ⛔⛔ GATED AND WORDED ON PLOT 1's OWN VERDICT, NOT THE SHEET-WIDE
@@ -3951,6 +4018,23 @@ export default function BuilderSheet({
                 data-testid="object-loss-confirm-save"
                 onClick={() => save({ confirmObjectLoss: true })}
               >Remove drawings and save</button>
+            </div>
+          )}
+
+          {/* ⭐⭐ H5 — A MARKED BAR FAILS ON THIS VERSION: named before anything is sent. Keep editing
+              changes nothing; Save anyway is the member's explicit act. */}
+          {marksHold && (
+            <div className={styles.discardBar} role="alertdialog" data-testid="marks-hold">
+              <span>
+                <span data-testid="marks-hold-sentence">
+                  {marksHold.count === 1 ? 'One of your marked bars fails' : `${marksHold.count} of your marked bars fail`} on this version:
+                </span>
+                <span data-testid="marks-hold-lines" style={{ display: 'block', whiteSpace: 'pre-wrap' }}>{marksHold.lines.join(String.fromCharCode(10))}</span>
+              </span>
+              <button type="button" className="btn btn-ghost" data-testid="marks-hold-cancel"
+                onClick={() => setMarksHold(null)}>Keep editing</button>
+              <button type="button" className="btn btn-ghost" data-testid="marks-hold-save"
+                onClick={() => save({ confirmFailingMarks: true, confirmObjectLoss: marksHold.confirmObjectLoss })}>Save anyway</button>
             </div>
           )}
 

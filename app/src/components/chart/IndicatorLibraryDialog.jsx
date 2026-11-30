@@ -90,6 +90,8 @@ import { liveOverlays, isVolumeRemoved, newOverlay } from './chartDefaults'
 import { isUctIntelligenceAdded, addUctIntelligence, removeUctIntelligence } from './uctIntelligence'
 import { revivableSlotIndex, reviveSlot } from './maAdoption'
 import { CLEAN } from './engine/repaintVerdict'
+// ⭐⭐ G10 (pillar 5) — each row's three proofs (verdict, point in time, repaint), the one renderer.
+import ProofBadges from './proof/ProofBadges'
 import { ENGINE_OWNED } from './engine/flipState'
 import { isTouredFirstAdd } from './legend/indicatorTour'
 import styles from './IndicatorLibraryDialog.module.css'
@@ -745,6 +747,8 @@ export default function IndicatorLibraryDialog({ open, onClose, settings, onChan
                   )}
                 </button>
                 {row.description && <span className={styles.blurb} id={blurbId(row)}>{row.description}</span>}
+                {!creates && typeof registry?.getDefinition === 'function' && registry.getDefinition(row.id)
+                  ? <ProofBadges compact def={registry.getDefinition(row.id)} /> : null}
               </span>
               {/* ⛔ ONLY ON A ROW THAT IS ON, AND NEVER ON THE CARVED-OUT ONE.
                   `volumeProfile` has no definition, so `addInstance` returns

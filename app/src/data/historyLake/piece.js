@@ -10,6 +10,8 @@
 // The body is one Brotli stream. Decompression is a parameter (`inflate`) so the decoder itself has
 // no dependency and runs anywhere; `nativeBrotliInflate` is the platform one where it exists.
 
+import { symbolPath } from './lakeIndex'
+
 export class PieceError extends Error {
   constructor(message) {
     super(message)
@@ -80,13 +82,7 @@ export function crc32(bytes, crc = 0) {
 /** `s-` + the ticker, every byte outside A-Z / 0-9 written as `_` + two upper-case hex digits. */
 export function encodeSymbol(symbol) {
   if (typeof symbol !== 'string' || !symbol) fail('symbol must be a non-empty string')
-  let out = 's-'
-  for (const b of new TextEncoder().encode(symbol)) {
-    out += (b >= 48 && b <= 57) || (b >= 65 && b <= 90)
-      ? String.fromCharCode(b)
-      : '_' + b.toString(16).toUpperCase().padStart(2, '0')
-  }
-  return out
+  return symbolPath(symbol)   // (the one spelling: ./lakeIndex.js)
 }
 
 function checkPeriodForm(series, period) {

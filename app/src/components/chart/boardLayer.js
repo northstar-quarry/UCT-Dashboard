@@ -1,5 +1,6 @@
 // The keep-alive's LAYER primitive (2026-11-27): what a hidden layer carries, one definition for a kept board's slot
 // (ChartsWorkspace) and a chart slot (the double-buffered row). Spread it on the layer's wrapper element.
+import { useLayoutEffect } from 'react'
 import styles from './boardLayer.module.css'
 
 /** The wrapper props of a layer: hidden, it is the absolutely positioned, invisible, inert, aria-hidden layer;
@@ -13,7 +14,36 @@ import styles from './boardLayer.module.css'
 export function boardLayerProps(hidden, shownClassName, { keepLayout = false } = {}) {
   if (!hidden) return { className: shownClassName, inert: false, 'aria-hidden': undefined }
   const className = keepLayout && shownClassName ? `${shownClassName} ${styles.boardSlotLayer}` : styles.boardSlotLayer
+  // ⛔ (2026-11-29, the cloud rig's invalidation trace) NO `inert` ON THE DOUBLE-BUFFERED CHART SLOT. Blink restyles the
+  // WHOLE SUBTREE of an element whose `inert` changes ("Attribute inert"), and a flip toggles it on both layers: 1,428
+  // elements, ~10 ms of style in the frame that shows every arrow press. `visibility: hidden` (.boardSlotLayer, a cheap
+  // independent inherited property) already keeps the hidden layer out of hit-testing, focus, find-in-page and the
+  // accessibility tree, and nothing inside a chart sets `visibility: visible` (railed: boardLayer.noInert.test.js).
+  // What inert also did, BLUR a focused element whose layer hides, is useLayerFocusFixup below. Readers that asked
+  // "am I in the hidden layer?" with `[inert]` use HIDDEN_LAYER_SELECTOR. A kept board keeps `inert` (its switch is
+  // rarer, and its subtree holds more than charts).
+  if (keepLayout) return { className, inert: false, 'aria-hidden': true }
   return { className, inert: true, 'aria-hidden': true }
 }
 
 export const BOARD_LAYER_CLASS = styles.boardSlotLayer
+
+/** Matches any hidden layer: a kept board's (inert) and a double-buffered chart slot's (only the class). */
+export const HIDDEN_LAYER_SELECTOR = `[inert], .${styles.boardSlotLayer}`
+
+/** After a flip, focus inside a layer that is now hidden moves to the front (what `inert` did by blurring it, but
+ *  better: the keys go on reaching the chart shown). `layerEls()` -> the layer elements by index; `front` the shown one. */
+export function useLayerFocusFixup(front, layerEls, focusFront) {
+  useLayoutEffect(() => {
+    const a = typeof document !== 'undefined' ? document.activeElement : null
+    if (!a || a === document.body) return
+    const els = layerEls() || []
+    for (let i = 0; i < els.length; i++) {
+      if (i !== front && els[i] && els[i].contains(a)) {
+        try { focusFront?.() } catch { /* a pane mid-unmount */ }
+        if (els[i].contains(document.activeElement)) { try { a.blur() } catch { /* detached */ } }
+        return
+      }
+    }
+  }, [front, layerEls, focusFront])
+}

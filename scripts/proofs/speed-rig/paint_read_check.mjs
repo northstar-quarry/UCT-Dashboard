@@ -12,6 +12,7 @@
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { OPEN_PROBE_JS } from './interactions.mjs'
+import { HIDDEN_LAYER_JS } from './hidden_layer.mjs'
 
 const PAINT_PROBE = readFileSync(new URL('./paint-probe.js', import.meta.url), 'utf8')
 let failed = 0
@@ -56,6 +57,7 @@ function sandbox() {
   win.top = win
   win.requestAnimationFrame = (cb) => { rafQ.push(cb); return rafQ.length }
   vm.createContext(win)
+  vm.runInContext(HIDDEN_LAYER_JS, win)   // the rig installs the one hidden-layer test at document start (hidden_layer.mjs)
   // one frame: every rAF callback queued before it (in order), then the tasks the frame posted
   const frame = () => {
     clock += 16

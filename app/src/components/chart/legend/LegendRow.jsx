@@ -44,6 +44,7 @@
 // every row while the ROW ITSELF is one continuous hover box from the first
 // letter of the label to the last digit of the value, gaps included. Hover is
 // plain CSS `:hover` on that box; there is no hover state in React.
+import StickyText from './StickyText'
 import styles from './LegendRow.module.css'
 import { inkCssColour } from '../engine/objectColour'
 import UIcon from '../../ui/UIcon'
@@ -390,11 +391,11 @@ export default function LegendRow({
           number is always the same crisp white, so the eye lands on it first at
           every hue. */}
       {/* Owner 11-16: the value wears the series colour via --row-color (clamped to the label's lightness); no colour → the shared ink. */}
-      <span className={styles.vVal} style={valInk}>{value}</span>
+      <span className={styles.vVal} style={valInk}><StickyText k={rowId != null ? `${rowId}|v` : null}>{value}</StickyText></span>
       {/* ⭐ ONE ROW PER NAME — each sibling plot's value, in its own line's colour. Inside
           the row box, so the row stays one continuous hover target. */}
       {moreVals.map((m) => (
-        <span key={m.key} className={styles.vVal} data-more-value={m.key} style={moreInk(m)}>{m.text}</span>
+        <span key={m.key} className={styles.vVal} data-more-value={m.key} style={moreInk(m)}><StickyText k={rowId != null ? `${rowId}|${m.key}` : null}>{m.text}</StickyText></span>
       ))}
       {moreOver > 0 ? <span className={styles.valsOver} data-more-over="">+{moreOver}</span> : null}
       {/* ⛔ THE THIRD CELL IS STILL EMITTED, EMPTY. `.legendVertical` is ONE grid

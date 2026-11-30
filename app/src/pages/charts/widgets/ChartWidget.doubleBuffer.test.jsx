@@ -153,7 +153,8 @@ import * as nf from '../../../components/chart/neighborFrames'
 import * as dbm from '../../../components/chart/doubleBuffer'
 import { __setDoubleBufferBarsSourceForTests, __setDoubleBufferStoreForTests } from '../../../components/chart/useDoubleBuffer'
 import { chartKeyFor } from '../../../components/chart/useBarSnapshotBars'
-import { BoardVisibilityContext, createBoardVisibility } from '../../../components/chart/boardVisibility'
+import { BoardVisibilityContext, createBoardVisibility, __resetKeptCatchUpForTests, noteBoardInput, HIDDEN_QUIET_MS } from '../../../components/chart/boardVisibility'
+import { HIDDEN_LAYER_SELECTOR } from '../../../components/chart/boardLayer'
 
 const NOW = new Date('2026-09-16T15:55:00-04:00').getTime()
 
@@ -195,6 +196,7 @@ const symIn = (el) => el?.querySelector('[data-testid="chart-sym"]')?.textConten
 
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(NOW)
+  __resetKeptCatchUpForTests()   // (a press noted by an earlier test is no press of this one: boardVisibility.whenInputQuiet)
   vi.stubGlobal('requestIdleCallback', undefined)
   for (const s of ['AAA', 'BBB', 'CCC']) { renders.storeBars[s] = Object.freeze([s, 1]); renders.storeBars[`${s}@W`] = Object.freeze([s, 'W', 1]) }
   dbm.__setDoubleBufferForTests(true)
@@ -230,7 +232,10 @@ test('W1 the slot: a front layer and, after idle time, a shadow on the row ahead
   expect(layer('front').hasAttribute('inert')).toBe(false)
   const sh = layer('shadow')
   expect(symIn(sh)).toBe('BBB')
-  expect(sh.hasAttribute('inert')).toBe(true)
+  // (2026-11-29) hidden by the layer class (visibility hidden) and aria-hidden, NEVER inert: a flip that toggles inert
+  // restyles both layers' whole subtrees (components/chart/boardLayer.noInert.test.jsx)
+  expect(sh.hasAttribute('inert')).toBe(false)
+  expect(sh.closest(HIDDEN_LAYER_SELECTOR)).toBe(sh)
   expect(sh.getAttribute('aria-hidden')).toBe('true')
   expect(sh.className).not.toBe(layer('front').className)
   unmount()
@@ -273,9 +278,26 @@ test('W2 THE FLIP: the layer that held the row is shown, every surface agrees, n
   expect(symIn(layer('front'))).toBe('BBB')
   expect(screen.getByTestId('dock-sym').textContent).toBe('BBB')
   expect(layer('front').hasAttribute('inert')).toBe(false)
-  expect(layer('shadow').hasAttribute('inert')).toBe(true)
+  expect(layer('shadow').hasAttribute('inert')).toBe(false)
+  expect(layer('shadow').getAttribute('aria-hidden')).toBe('true')
+  expect(layer('front').closest(HIDDEN_LAYER_SELECTOR)).toBe(null)
   expect(renders.bySym.BBB, `the flip rendered the chart: props changed ${changedProps('BBB')}`).toBe(before)   // no chart render
   expect(dbm.doubleBufferStats().flips).toBe(1)
+})
+
+// ⭐ (2026-11-29, cloud profile 46219051597) the hidden layer's first pass of the row ahead (one long task) never starts in
+// front of a press: after a flip the retarget waits until the page is input-quiet (boardVisibility.whenInputQuiet)
+test('W2q after a flip the next retarget waits HIDDEN_QUIET_MS after the press, then takes the row ahead', async () => {
+  render(<Wrap />)
+  await settle()
+  const front0 = layer('front')
+  act(() => { setGroup('BBB') })
+  noteBoardInput()                                          // the press (the keyboard clock notes it the same way)
+  await settle(HIDDEN_QUIET_MS - 60)
+  expect(layer('front')).not.toBe(front0)                   // flipped
+  expect(symIn(front0), 'the retarget started in front of a press').toBe('AAA')
+  await settle(200)
+  expect(symIn(front0)).toBe('CCC')                         // then the row ahead
 })
 
 test('W3 STALE: the row moved on after the shadow was set -> the front pane switches', async () => {
@@ -462,7 +484,7 @@ test('W6 the two layers are mounted once: flips and retargets re-use the same tw
 })
 
 // (review of #2932) a typed Enter refocuses the chart (ChartPane handleSymbolChange, in the next frame) so the next keys
-// reach it. On a FLIP the pane that ran the search is the OLD front, inert by the time that frame runs: the focus must land
+// reach it. On a FLIP the pane that ran the search is the OLD front, hidden by the time that frame runs: the focus must land
 // in the pane now shown. The frames the Enter asks for are held until its switch has committed: the order when the handoff
 // shows a warm row at once (here the handoff's own wait would otherwise let the frame run first, and F5 carry the focus).
 const typeEnter = async (paneSym, text) => {

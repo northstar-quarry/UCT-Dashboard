@@ -136,20 +136,20 @@ describe('a typed ticker', () => {
   it('a name with a cached set is announced, whether or not its bars then need a request', async () => {
     idb.entries.set('GOOG_D', { bars: dailyBars('2026-09-14'), lastT: '2026-09-14', savedAt: Date.now() })
     await warmTypedSymbol('goog', 'D')
-    expect(told).toEqual([{ syms: ['GOOG'], tf: 'D', opts: { priority: true } }])
+    expect(told).toEqual([{ syms: ['GOOG'], tf: 'D', opts: { priority: true, typed: true } }])   // typed: the companion queue drops an earlier text's asks (F6)
   })
 
   it('a name whose bars are in memory and current is announced without any bars work', () => {
     memPut('NVDA', 'D', dailyBars('2026-09-15'))
     expect(warmTypedSymbol('NVDA', 'D')).toBeNull()
-    expect(told).toEqual([{ syms: ['NVDA'], tf: 'D', opts: { priority: true } }])
+    expect(told).toEqual([{ syms: ['NVDA'], tf: 'D', opts: { priority: true, typed: true } }])   // typed: the companion queue drops an earlier text's asks (F6)
     expect(globalThis.fetch).not.toHaveBeenCalled()
   })
 
   it('a new member (no pack): a name the server confirms is announced once its bars land', async () => {
     localStorage.removeItem('barspack.version')
     expect(await warmTypedSymbol('NVDA', 'D')).toBe('network')
-    expect(told).toEqual([{ syms: ['NVDA'], tf: 'D', opts: { priority: true } }])
+    expect(told).toEqual([{ syms: ['NVDA'], tf: 'D', opts: { priority: true, typed: true } }])   // typed: the companion queue drops an earlier text's asks (F6)
   })
 })
 

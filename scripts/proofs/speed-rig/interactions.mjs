@@ -24,7 +24,7 @@
 // paint-probe.js's paint stamps. The sampler copies no series per frame (the indicator pass reads its new series until
 // it is found: that read is in its timings, and says so).
 
-export const ACT_KINDS = new Set(['pan', 'wheel', 'hover', 'ind', 'ext', 'range', 'search', 'wlswitch', 'layout', 'resize', 'bg', 'open', 'popup', 'live'])
+export const ACT_KINDS = new Set(['pan', 'wheel', 'hover', 'ind', 'ext', 'range', 'search', 'wlswitch', 'layout', 'resize', 'bg', 'open', 'reopen', 'popup', 'live'])
 
 // ── page side (serialised with Function.prototype.toString: each is self-contained) ───────────────────────────────────
 function actLib(armed = false, armHover = false) {
@@ -47,12 +47,12 @@ function actLib(armed = false, armHover = false) {
   // (2026-11-29, the profiled ACT sweep 46219296687: the rig's own per-frame DOM queries were 15-25 ms of every 1.5 s
   // window) the widget, its plot canvas and its header label are found ONCE and reused while they are still the shown
   // ones (connected, not inert); a remount or a hidden board's layer swap finds them again
-  const live = (el) => !!el && el.isConnected && !el.closest('[inert]')
+  const live = (el) => !!el && el.isConnected && !__inHidden(el)
   A.cache = new Map()
   A.front = (id) => {
     const c = A.cache.get(id)
     if (c && live(c.W)) return c.W
-    const W = [...document.querySelectorAll(`[data-widget-id="${CSS.escape(id)}"]`)].find((w) => !w.closest('[inert]')) || null
+    const W = [...document.querySelectorAll(`[data-widget-id="${CSS.escape(id)}"]`)].find((w) => !__inHidden(w)) || null
     A.cache.set(id, { W, cv: null, hl: null })
     return W
   }
@@ -62,7 +62,7 @@ function actLib(armed = false, armHover = false) {
     let best = c && live(c.cv) && W.contains(c.cv) ? c.cv : null
     if (!best) {
       let area = 0
-      for (const cv of W.querySelectorAll('canvas')) { if (cv.closest('[inert]')) continue; const r = cv.getBoundingClientRect(); if (r.width * r.height > area) { area = r.width * r.height; best = cv } }
+      for (const cv of W.querySelectorAll('canvas')) { if (__inHidden(cv)) continue; const r = cv.getBoundingClientRect(); if (r.width * r.height > area) { area = r.width * r.height; best = cv } }
       if (c) c.cv = best
     }
     if (!best) return null
@@ -110,7 +110,7 @@ function actLib(armed = false, armHover = false) {
       let worst = 0, n = 0
       const dpr = window.devicePixelRatio || 1
       for (const cv of W.querySelectorAll('canvas')) {
-        if (cv.closest('[inert]')) continue
+        if (__inHidden(cv)) continue
         const r = cv.getBoundingClientRect()
         if (!(r.width > 0 && r.height > 0)) continue
         n++
@@ -121,7 +121,7 @@ function actLib(armed = false, armHover = false) {
     if (W) {
       const c = A.cache.get(id)
       let hl = c && live(c.hl) && W.contains(c.hl) ? c.hl : null
-      if (!hl) { hl = [...W.querySelectorAll('[data-testid="sym-label"]')].find((e) => !e.closest('[inert]')) || null; if (c) c.hl = hl }
+      if (!hl) { hl = [...W.querySelectorAll('[data-testid="sym-label"]')].find((e) => !__inHidden(e)) || null; if (c) c.hl = hl }
       o.hs = hl ? hl.textContent.trim().split(/\s+/)[0].slice(0, 16) : null
       o.pill = !!W.querySelector('[class*="originSpinner"]')
     }
@@ -184,6 +184,10 @@ function actLib(armed = false, armHover = false) {
   A.stop = () => { A.on = false; return true }
   // the mark first samples the page as it is now (with the action's own extra read in place): the action's base
   A.mark = () => { if (A.sample) A.sample(performance.now()); return Math.round(performance.now() * 10) / 10 }
+  // (2026-11-29) Long Animation Frames (>= 50 ms) with per-script attribution, as the flip sampler records them (rig.mjs F.loaf):
+  // each action's record carries the ones that started at or after its mark (source-mapped offline: maps-<side>.tar)
+  A.loaf = []
+  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) { if (A.loaf.length >= 400) A.loaf.shift(); A.loaf.push({ s: Math.round(e.startTime), d: Math.round(e.duration), blk: Math.round(e.blockingDuration || 0), rs: Math.round(e.renderStart || 0), sl: Math.round(e.styleAndLayoutStart || 0), sc: (e.scripts || []).slice(0, 12).map((x) => ({ inv: String(x.invoker || '').slice(0, 80), it: x.invokerType, src: String(x.sourceURL || '').replace(location.origin, '').slice(0, 120), fn: String(x.sourceFunctionName || '').slice(0, 60), ch: x.sourceCharPosition, s: Math.round(x.startTime), d: Math.round(x.duration), fsl: Math.round(x.forcedStyleAndLayoutDuration || 0), pause: Math.round(x.pauseDuration || 0) })) }) } }).observe({ type: 'long-animation-frame', buffered: false }) } catch (e) { A.loafErr = String(e) }
   // everything recorded since the previous take: the frame in force at `from` is the base
   A.take = (from) => {
     if (A.armed) A.until = 0   // the loop stops at its next frame; the next action's input starts it again
@@ -193,7 +197,8 @@ function actLib(armed = false, armHover = false) {
     A.prevLast = A.last
     const PP = window.__paintProbe
     const paints = PP ? PP.paints.splice(0).filter((p) => p.end >= from - 50).map((p) => ({ w: p.w, t: Math.round(p.t * 10) / 10, end: Math.round(p.end * 10) / 10, c: p.complete == null ? null : Math.round(p.complete * 10) / 10 })) : null
-    return { base, frames: fr.filter((f) => f.n >= from), ev: A.ev.splice(0).filter((e) => e.h >= from - 5), paints }
+    const loaf = A.loaf.splice(0).filter((x) => x.s + x.d >= from)
+    return { base, frames: fr.filter((f) => f.n >= from), ev: A.ev.splice(0).filter((e) => e.h >= from - 5), paints, loaf }
   }
   return true
 }
@@ -204,7 +209,7 @@ function extraHover(id) {
   A.extra = () => {
     const W = A.front(id)
     if (!W) return null
-    return { leg: [...W.querySelectorAll('[class*="legendVal"],[class*="barVal"]')].filter((e) => !e.closest('[inert]')).map((e) => e.textContent.trim()).slice(0, 10) }
+    return { leg: [...W.querySelectorAll('[class*="legendVal"],[class*="barVal"]')].filter((e) => !__inHidden(e)).map((e) => e.textContent.trim()).slice(0, 10) }
   }
   return true
 }
@@ -245,14 +250,14 @@ function extraInd(id, pre) {
 }
 function extraSearch() {
   const A = window.__act
-  A.extra = () => ({ opts: [...document.querySelectorAll('[class*="resultSym"]')].filter((e) => e.offsetParent && !e.closest('[inert]')).map((e) => e.textContent.trim()).slice(0, 12) })
+  A.extra = () => ({ opts: [...document.querySelectorAll('[class*="resultSym"]')].filter((e) => e.offsetParent && !__inHidden(e)).map((e) => e.textContent.trim()).slice(0, 12) })
   return true
 }
 function extraRows() {
   const A = window.__act
   A.extra = () => {
     const root = document.querySelector('[data-board-current]') || document
-    return { rows: [...root.querySelectorAll('[data-watch-sym]')].filter((e) => !e.closest('[inert]')).map((e) => e.getAttribute('data-watch-sym')).slice(0, 12) }
+    return { rows: [...root.querySelectorAll('[data-watch-sym]')].filter((e) => !__inHidden(e)).map((e) => e.getAttribute('data-watch-sym')).slice(0, 12) }
   }
   return true
 }
@@ -272,6 +277,65 @@ function extraModal() {
 function openProbe() {
   if (window.top !== window || window.__openProbe) return
   const O = (window.__openProbe = { frames: [], done: false, painted: {} })
+  // (2026-11-29, ACT-reopen) every layout shift of the document, and whether a CHART pane moved in it (a source node inside
+  // a chart widget): the repeat open's "no layout jump" read, beside the frames' own VISIBLE_CHANGE
+  O.shifts = []
+  try {
+    new PerformanceObserver((l) => {
+      for (const e of l.getEntries()) {
+        if (O.shifts.length >= 300 || e.hadRecentInput) continue
+        const chart = (e.sources || []).some((src) => { const n = src.node; const el = n && (n.nodeType === 1 ? n : n.parentElement); const w = el && el.closest && el.closest('[data-widget-id]'); return !!(w && (w.querySelector('canvas') || /chart/i.test(w.getAttribute('data-widget-type') || ''))) })
+        // (2026-11-29, zero shifts) WHERE it moved: 'chart' (a chart widget), 'board' (any other widget, a grid cell), 'toolbar'
+        // (the workspace's own header row) or 'page' (the rail, the tape...). Graded: chart / board / toolbar must be 0
+        const areaOf = (src) => {
+          const n = src.node; const el = n && (n.nodeType === 1 ? n : n.parentElement)
+          if (!el || !el.closest) return 'page'
+          const w = el.closest('[data-widget-id]')
+          if (w && (w.querySelector('canvas') || /chart/i.test(w.getAttribute('data-widget-type') || ''))) return 'chart'
+          if (w || el.closest('.react-grid-item')) return 'board'
+          const h = el.closest('header')
+          if (h && h.querySelector('[data-guide="workspace.layouts"],[data-guide="workspace.layoutsMenuBtn"],[data-guide="workspace.widgets"]')) return 'toolbar'
+          return 'page'
+        }
+        const RANK = { chart: 3, board: 2, toolbar: 1, page: 0 }
+        // (review of #3310) EVERY source's area, as a set: a toolbar source in an entry led by a chart source is still graded
+        const areas = [...new Set((e.sources || []).map(areaOf))].sort((a, b) => RANK[b] - RANK[a])
+        const area = areas[0] || 'page'
+        // --shift-cause=1: the DOM changes just before it (masked text: letters a, digits 9; never the words themselves)
+        const cause = O.muts ? O.muts.filter((m) => m.t <= e.startTime + 1 && m.t >= e.startTime - 120).slice(-6).map((m) => ({ el: m.el, k: m.k, x: m.x })) : undefined
+        // which elements moved (class or tag, and the rect change): what to fix at the source
+        const who = (e.sources || []).slice(0, 4).map((src) => { const n = src.node; const el = n && (n.nodeType === 1 ? n : n.parentElement); const p = src.previousRect; const q = src.currentRect; return { el: el ? `${el.tagName.toLowerCase()}.${String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className || '').split(' ')[0].slice(0, 40)}` : null, d: p && q ? [Math.round(q.x - p.x), Math.round(q.y - p.y), Math.round(q.width - p.width), Math.round(q.height - p.height)] : null } })
+        // (2026-11-29) a TEXT LEAF moved by its OWN text changing (a value replacing a blank in a right-aligned cell), and
+        // nothing else in the entry: `ownText` (needs --shift-cause's ring of text changes, `O.lastText`). Graded apart.
+        const ownOf = (src) => { const n = src.node; const el = n && (n.nodeType === 1 ? n : n.parentElement); if (!el || el.children.length || !O.lastText) return false; const at = O.lastText.get(el); return at != null && at >= e.startTime - 120 && at <= e.startTime + 1 }
+        const ownText = !!(e.sources && e.sources.length && e.sources.every(ownOf))
+        O.shifts.push({ t: Math.round(e.startTime), v: Math.round(e.value * 10000) / 10000, chart, area, areas, who, ownText, ...(cause ? { cause } : {}) })
+      }
+    }).observe({ type: 'layout-shift', buffered: true })
+  } catch (e) { /* no layout-shift entries */ }
+  // --shift-cause=1 (window.__shiftCause set before this probe): a ring of the DOM's text and child changes, by element
+  // class, so a shift can name what changed width in front of it (a countdown, a price, a list arriving)
+  if (window.__shiftCause) {
+    O.muts = []
+    O.lastText = new WeakMap()   // element -> when its own text last changed
+    const nm = (el) => (el && el.tagName ? `${el.tagName.toLowerCase()}.${String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className || '').split(' ')[0].slice(0, 40)}` : null)
+    const mask = (t) => String(t || '').slice(0, 16).replace(/[A-Za-z]/g, 'a').replace(/[0-9]/g, '9')
+    const start = () => {
+      try {
+        new MutationObserver((list) => {
+          const t = performance.now()
+          for (const m of list) {
+            const el = m.target.nodeType === 1 ? m.target : m.target.parentElement
+            if (!el || el.tagName === 'CANVAS' || el.closest('canvas')) continue
+            if (m.type === 'characterData' || (m.type === 'childList' && [...m.addedNodes, ...m.removedNodes].some((x) => x.nodeType === 3))) O.lastText.set(el, t)
+            O.muts.push({ t, el: nm(el), k: m.type === 'characterData' ? 'text' : m.type === 'attributes' ? `@${m.attributeName}` : `+${m.addedNodes.length}-${m.removedNodes.length}`, x: m.type === 'characterData' ? mask(m.target.data) : undefined })
+          }
+          if (O.muts.length > 4000) O.muts.splice(0, O.muts.length - 2000)
+        }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style', 'class'] })
+      } catch (e) { /* no observer */ }
+    }
+    if (document.documentElement) start(); else document.addEventListener('readystatechange', start, { once: true })
+  }
   const tn = (t) => (t == null ? null : typeof t === 'number' ? t : typeof t === 'string' ? Date.parse(t) / 1000 : t.year ? Date.UTC(t.year, t.month - 1, t.day) / 1000 : null)
   const readChart = (h) => {
     const o = {}
@@ -373,15 +437,15 @@ export async function runActs(ctx) {
     'renderer.scheduler', 'disabled-by-default-input', 'disabled-by-default-latencyInfo',
     ...(arg('act-trace-stacks', '') === '1' ? ['disabled-by-default-devtools.timeline.stack'] : [])]
   let traceSink = null
-  const traceStart = async () => {
+  const traceStart = async (cats = TRACE_CATS) => {
     if (!traceSink) {
       traceSink = { on: false, events: [], done: null }
       c.on((m) => { if (!traceSink.on) return; if (m.method === 'Tracing.dataCollected') { for (const e of m.params.value) traceSink.events.push(e) } else if (m.method === 'Tracing.tracingComplete') { traceSink.on = false; if (traceSink.done) traceSink.done() } })
     }
     traceSink.events = []; traceSink.on = true; traceSink.done = null
-    await c.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible', includedCategories: TRACE_CATS } })
+    await c.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible', includedCategories: cats } })
     await sleep(50)
-    return run(`(()=>{const t=performance.now();performance.mark('__actAlign');return t})()`)
+    return run(`(()=>{const t=performance.now();performance.mark('__actAlign');return t})()`).catch(() => null)
   }
   const traceStop = async (i) => {
     const fin = new Promise((r) => { traceSink.done = r })
@@ -400,16 +464,19 @@ export async function runActs(ctx) {
   await run(`(${actLib.toString()})(${ARMED}, ${kind === 'hover'})`)
   // the switch passes' per-frame sampler would read every chart on every frame of these passes too: off
   await run('(()=>{if(window.__flip)window.__flip.on=false;return true})()')
-  const flush = () => { writeFileSync(out.acts.file, JSON.stringify(acts)); out.acts.n = acts.length; save() }
+  const youngSkipped = []
+  const MIN_GESTURE_BARS = 150
+  const YOUNG_SKIP_MAX = 5
+  const flush = () => { writeFileSync(out.acts.file, JSON.stringify(acts)); out.acts.n = acts.length; if (youngSkipped.length) out.acts.young = youngSkipped.slice(); save() }
   const mouse = (type, x, y, extra = {}) => c.send('Input.dispatchMouseEvent', { type, x, y, ...extra })
   const clickAt = async (x, y) => { await mouse('mouseMoved', x, y); await mouse('mousePressed', x, y, { button: 'left', buttons: 1, clickCount: 1 }); await mouse('mouseReleased', x, y, { button: 'left', buttons: 0, clickCount: 1 }) }
   const key = async (k, code, vk, mods = 0, text) => { await c.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: mods, ...(text ? { text, unmodifiedText: text } : {}) }); await c.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: mods }) }
   // the center of the first visible, non-inert element matching `sel` (inside `within`, a widget id, when given) whose
   // text (trimmed) passes `textRe`
-  const elAt = (sel, within, textRe, scroll = false) => run(`(()=>{const root=${within ? `[...document.querySelectorAll('[data-widget-id=${JSON.stringify(JSON.stringify(within)).slice(1, -1)}]')].find(w=>!w.closest('[inert]'))` : 'document'};if(!root)return null;const re=${textRe ? `new RegExp(${JSON.stringify(textRe)})` : 'null'};const el=[...root.querySelectorAll(${JSON.stringify(sel)})].find(e=>!e.closest('[inert]')&&e.getBoundingClientRect().width>0&&(!re||re.test((e.textContent||'').trim())||re.test(e.getAttribute('title')||'')||re.test(e.getAttribute('aria-label')||'')));if(!el)return null;if(${scroll ? 'true' : 'false'})el.scrollIntoView({block:'center'});const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,text:(el.textContent||'').trim().slice(0,40),disabled:!!el.disabled}})()`)
+  const elAt = (sel, within, textRe, scroll = false) => run(`(()=>{const root=${within ? `[...document.querySelectorAll('[data-widget-id=${JSON.stringify(JSON.stringify(within)).slice(1, -1)}]')].find(w=>!__inHidden(w))` : 'document'};if(!root)return null;const re=${textRe ? `new RegExp(${JSON.stringify(textRe)})` : 'null'};const el=[...root.querySelectorAll(${JSON.stringify(sel)})].find(e=>!__inHidden(e)&&e.getBoundingClientRect().width>0&&(!re||re.test((e.textContent||'').trim())||re.test(e.getAttribute('title')||'')||re.test(e.getAttribute('aria-label')||'')));if(!el)return null;if(${scroll ? 'true' : 'false'})el.scrollIntoView({block:'center'});const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,text:(el.textContent||'').trim().slice(0,40),disabled:!!el.disabled}})()`)
   const plot = async (id = 'flip-chart') => run(`(()=>{const A=window.__act;const o=A.read(${JSON.stringify(id)});return o&&o.r?{x:o.r[0],y:o.r[1],w:o.r[2],h:o.r[3],lr:o.lr,ni:o.ni,nb:o.nb,hs:o.hs}:null})()`)
   const symNow = async () => run(`(()=>{const o=window.__act.read('flip-chart');return o&&o.hs})()`)
-  const focusChart = () => run(`(()=>{const W=window.__act.front('flip-chart');const all=W?[...W.querySelectorAll('[tabindex="0"]')].filter((e)=>!e.closest('[inert]')):[];const el=all.find(e=>e.querySelector('canvas'))||all[0]||W;if(el&&el.focus){el.focus({preventScroll:true});return document.activeElement===el}return false})()`)
+  const focusChart = () => run(`(()=>{const W=window.__act.front('flip-chart');const all=W?[...W.querySelectorAll('[tabindex="0"]')].filter((e)=>!__inHidden(e)):[];const el=all.find(e=>e.querySelector('canvas'))||all[0]||W;if(el&&el.focus){el.focus({preventScroll:true});return document.activeElement===el}return false})()`)
   const nextRow = async () => { await focusChart(); await key('ArrowDown', 'ArrowDown', 40); await sleep(3500) }
   let deep = null
   const readDeep = async () => {
@@ -454,6 +521,19 @@ export async function runActs(ctx) {
     const n = N || (kind === 'pan' ? 8 : kind === 'wheel' ? 6 : kind === 'hover' ? 20 : 6)
     for (let s = 0; s < SYMS; s++) {
       if (s > 0) await nextRow()
+      // ⛔ (2026-11-29, ACT re-measures 46290884513: pan-D #7 NO_MOVE on SWRD, a 2-bar history; hover #12 never complete on
+      // SKHY, the pointer left of its first bar) A YOUNG LISTING IS NO SUBJECT FOR A VIEW GESTURE: a drag into the past
+      // has nothing to move and a hover over the empty left has no bar to read, on any build. Pan and hover take the
+      // next row (at most YOUNG_SKIP_MAX) until the chart holds MIN_GESTURE_BARS and its view starts at a bar; each
+      // skipped symbol is recorded (acts `young`), never graded.
+      if (kind === 'pan' || kind === 'hover') {
+        for (let tries = 0; tries < YOUNG_SKIP_MAX; tries++) {
+          const q = await plot()
+          if (q && q.ni != null && q.ni + 1 >= MIN_GESTURE_BARS && q.lr && q.lr[0] >= 0) break
+          youngSkipped.push({ sym: q && q.hs, ni: q && q.ni, lr: q && q.lr })
+          await nextRow()
+        }
+      }
       await readDeep()
       await sleep(400)
       if (kind === 'pan') {
@@ -525,14 +605,37 @@ export async function runActs(ctx) {
     }
   } else if (kind === 'ext') {
     await run(`window.__act.start(${JSON.stringify({ ids })})`)
+    let extNth = 0
     for (let s = 0; s < SYMS; s++) {
       if (s > 0) await nextRow()
+      extNth = 0
       // start from the session the chart is NOT in (a click on the active button changes nothing)
       const extOn = await run(`(()=>{const W=window.__act.front('flip-chart');const b=W&&[...W.querySelectorAll('[data-guide="chart.session"] button')].find(x=>/Active/.test(String(x.className)));return !!(b&&/EXT|Extended/i.test(b.textContent))})()`)
       for (const which of extOn ? ['rth', 'ext', 'rth', 'ext'] : ['ext', 'rth', 'ext', 'rth']) {
         const b = await elAt('[data-guide="chart.session"] button', 'flip-chart', which === 'ext' ? 'pre-market|^EXT$|Extended' : 'Regular session|^RTH$|Regular Hours')
         if (!b) throw new Error(`no ${which} session button on the chart`)
-        const rec = await act(which, async () => { await clickAt(b.x, b.y); return { which } }, DW || 3000)
+        // (2026-11-29, E1 #3295) HOW the member presses: `hover` (default) moves the pointer onto the control along a short
+        // path ~150-300 ms before the click, as a hand does (E1 prepares the session layer on that hover); `key` focuses
+        // the control and presses Enter with the pointer off the chart (no hover at all). `nth` counts the toggles on this
+        // symbol (0 = the first, the one E1 may not have prepared yet)
+        const press = String(arg('ext-press', 'hover'))
+        const nth = extNth++
+        if (press === 'key') {
+          await mouse('mouseMoved', 5, 5)
+          // the very control the hover path would click (elAt found it by its text), focused by its position
+          const focused = await run(`(()=>{const el=document.elementFromPoint(${b.x},${b.y});const btn=el&&el.closest('button');if(btn){btn.focus();return document.activeElement===btn}return false})()`)
+          if (!focused) throw new Error(`could not focus the ${which} session control`)
+        } else {
+          const p0 = await plot()
+          const sx = p0 ? p0.x + p0.w * 0.5 : b.x - 200, sy = p0 ? p0.y + p0.h * 0.5 : b.y + 120
+          for (let q = 1; q <= 6; q++) { await mouse('mouseMoved', sx + ((b.x - sx) * q) / 6, sy + ((b.y - sy) * q) / 6); await sleep(16) }
+          await sleep(150)
+        }
+        const rec = await act(which, async () => {
+          if (press === 'key') await key('Enter', 'Enter', 13, 0, String.fromCharCode(13))
+          else await clickAt(b.x, b.y)
+          return { which, press, nth }
+        }, DW || 3000)
         // the session the chart ends on: its bars' times (one copy, after the dwell)
         rec.endTimes = await run(`(()=>{const h=window.__uctChartDebug['flip-chart'];const t=h.renderedTail(600)||[];return t.map(b=>window.__act.tnum(b.time))})()`)
         flush()
@@ -558,11 +661,11 @@ export async function runActs(ctx) {
     const symsB = (ctx.typed && ctx.typed.length ? ctx.typed : []).slice(0, 12)
     if (symsB.length < 2) throw new Error('--pattern=wlswitch needs --typed= tickers for its second list')
     const nameB = `rigB-${Date.now().toString(36)}`
-    let made = await run(`fetch('/api/watchlists',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:${JSON.stringify(nameB)}})}).then(r=>r.json())`)
+    let made = await run(`fetch('/api/watchlists',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-UCT-Rig':'1'},body:JSON.stringify({name:${JSON.stringify(nameB)}})}).then(r=>r.json())`)
     made = made && (made.watchlist || made)
     if (!made || made.id == null) throw new Error('could not make the second watchlist')
-    ctx.addCleanup(async () => run(`fetch('/api/watchlists/${made.id}',{method:'DELETE',credentials:'include'}).then(r=>r.status).catch(()=>null)`))
-    const st = await run(`fetch('/api/watchlists/${made.id}/items/bulk',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbols:${JSON.stringify(symsB)}})}).then(r=>r.status)`)
+    ctx.addCleanup(async () => run(`fetch('/api/watchlists/${made.id}',{method:'DELETE',credentials:'include',headers:{'X-UCT-Rig':'1'}}).then(r=>r.status).catch(()=>null)`))
+    const st = await run(`fetch('/api/watchlists/${made.id}/items/bulk',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-UCT-Rig':'1'},body:JSON.stringify({symbols:${JSON.stringify(symsB)}})}).then(r=>r.status)`)
     if (st !== 200) throw new Error('could not fill the second watchlist: ' + st)
     out.acts.lists = { A: { name: ctx.listName, syms: ctx.listSyms }, B: { name: nameB, syms: symsB } }
     // the page read its lists when it loaded: a list made after that opens with 0 stocks (measured 2026-11-28, 3 s and
@@ -688,19 +791,94 @@ export async function runActs(ctx) {
     const take = async (label) => {
       for (let k = 0; k < 120; k++) { if (await run('!!(window.__openProbe && window.__openProbe.done)').catch(() => false)) break; await sleep(500) }
       const o = await run(`(()=>{const O=window.__openProbe;const nav=performance.getEntriesByType('navigation')[0];return O?{frames:O.frames,done:O.done,nav:nav?{type:nav.type,domContentLoaded:Math.round(nav.domContentLoadedEventEnd),load:Math.round(nav.loadEventEnd),transfer:nav.transferSize}:null}:null})()`)
-      acts.push({ i: ai++, kind, sub: label, from: 0, expect: ctx.chartCount, ...(o || { frames: [] }) })
+      const alloc = globalThis.__allocStop ? await globalThis.__allocStop() : null
+      acts.push({ i: ai++, kind, sub: label, from: 0, expect: ctx.chartCount, ...(alloc ? { alloc, allocOnly: true } : {}), ...(o || { frames: [] }) })
       flush()
     }
     await take('cold')
     for (let r = 0; r < Number(arg('open-reloads', '2')); r++) {
+      if (globalThis.__allocStart) await globalThis.__allocStart()
       await c.send('Page.reload', {})
       await sleep(1500)
       await take(`warm ${r + 1}`)
     }
+  } else if (kind === 'reopen') {
+    // ⭐ (2026-11-29) THE REPEAT VISIT: the first document (this profile's cold /charts), then --reopen-n NEW documents of
+    // /charts in the SAME profile (about:blank in between: no bfcache, no reload; the HTTP cache, localStorage, IndexedDB and
+    // the device store are kept): what a member returning on the same device opens. Each document is probed from its start
+    // (open probe frames, layout shifts with the chart pane flagged) with the page's own marks (first chart paint, and the
+    // repeat-open marks when the product makes them) and its board-snapshot diagnostics (window.__uctBoardSnapshot).
+    // ⛔ --reopen-wrong-member=1 (needs BENCH_EMAIL_2): LAST, the same profile is signed out and signed in as ANOTHER bench
+    // member, and /charts opened: the record must say the first member's board was never rendered (graded WRONG_MEMBER
+    // otherwise); then the first member signs back in, so the run's own end checks read the first member's account.
+    // --reopen-watch=<ms> (2026-11-29, zero shifts): each document is watched at least this long after its first chart paint
+    // (the live tail's updates, the countdown, the late fields), and the record says how long it was watched (`watched`)
+    const WATCH = Number(arg('reopen-watch', '0'))
+    const take = async (label, extra = {}) => {
+      for (let k = 0; k < 120; k++) { if (await run('!!(window.__openProbe && window.__openProbe.done)').catch(() => false)) break; await sleep(500) }
+      if (WATCH > 0) {
+        for (let k = 0; k < 240; k++) {
+          const st = await run(`(()=>{const m=performance.getEntriesByName('uct:first-chart-paint')[0];return {now:performance.now(),fp:m?m.startTime:null}})()`).catch(() => null)
+          if (!st || st.now >= (st.fp == null ? 0 : st.fp) + WATCH) break
+          await sleep(500)
+        }
+      }
+      const watched = await run(`(()=>{const m=performance.getEntriesByName('uct:first-chart-paint')[0];return m?Math.round(performance.now()-m.startTime):null})()`).catch(() => null)
+      extra = { ...extra, watched, ...(WATCH > 0 ? { watchMs: WATCH } : {}) }
+      const o = await run(`(()=>{const O=window.__openProbe;const r=(x)=>x==null?null:Math.round(x*10)/10;const res=performance.getEntriesByType('resource').filter(e=>e.startTime<6000).map(e=>({u:e.name.replace(location.origin,'').slice(0,120),it:e.initiatorType,s:r(e.startTime),rsE:r(e.responseEnd),tx:e.transferSize,dec:e.decodedBodySize}));const nav0=performance.getEntriesByType('navigation')[0];const navT=nav0?{rsE:r(nav0.responseEnd),di:r(nav0.domInteractive),dcl:r(nav0.domContentLoadedEventStart),dclEnd:r(nav0.domContentLoadedEventEnd)}:null;const nav=performance.getEntriesByType('navigation')[0];const marks=performance.getEntriesByType('mark').filter(m=>/^uct:/.test(m.name)).map(m=>({n:m.name,t:Math.round(m.startTime)}));let snap=null;try{snap=window.__uctBoardSnapshot?JSON.parse(JSON.stringify(window.__uctBoardSnapshot)):null}catch(e){snap='unreadable'}return O?{frames:O.frames,done:O.done,shifts:O.shifts||[],marks,snapshot:snap,res,navT,nav:nav?{type:nav.type,domContentLoaded:Math.round(nav.domContentLoadedEventEnd),load:Math.round(nav.loadEventEnd),transfer:nav.transferSize}:null}:null})()`)
+      acts.push({ i: ai++, kind, sub: label, from: 0, expect: ctx.chartCount, ...extra, ...(o || { frames: [] }) })
+      flush()
+    }
+    // --reopen-settle=gc (2026-11-29, the 812 ms CommitNavigation of a repeat document): on about:blank, wait and force a
+    // full GC before the next /charts, so the previous /charts document's teardown is paid THERE: a commit that is then
+    // fast was the old document's teardown (a new tab's renderer would not pay it), one that stays slow is the new one's
+    const SETTLE = arg('reopen-settle', '')
+    const openCharts = async () => {
+      await c.send('Page.navigate', { url: 'about:blank' })
+      await sleep(800)
+      if (SETTLE === 'gc') { await sleep(5000); try { await c.send('HeapProfiler.collectGarbage') } catch { /* none */ } await sleep(1000) }
+      await c.send('Page.navigate', { url: `${ctx.base}/charts` })
+      await sleep(1500)
+    }
+    await take('cold')
+    const n = Number(arg('reopen-n', '3'))
+    // --reopen-trace=1: a Chromium trace of the FIRST repeat document's boot (tasks, network, V8 samples, marks), beside the
+    // record as <out>.actreopen1.trace.json: what a repeat open does before DOMContentLoaded
+    const BOOT_CATS = ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'toplevel', 'v8.execute', 'blink.user_timing',
+      'loading', 'disabled-by-default-v8.cpu_profiler', 'scheduler', 'v8', 'v8.gc', 'disabled-by-default-v8.gc', 'navigation', 'blink.lifecycle']
+    for (let r = 0; r < n; r++) {
+      await sleep(Number(arg('reopen-gap-ms', '4000')))   // the copies the first document wrote (debounced, at idle) are in
+      const traced = r === 0 && arg('reopen-trace', '') === '1'
+      if (traced) await traceStart(BOOT_CATS)
+      await openCharts()
+      await take(`repeat ${r + 1}`)
+      if (traced) await traceStop('reopen1')
+    }
+    const altEmail = process.env.BENCH_EMAIL_2
+    const altPass = process.env.BENCH_PASSWORD_2
+    if (arg('reopen-wrong-member', '') === '1') {
+      if (!altEmail || !altPass || altEmail === process.env.BENCH_EMAIL) {
+        acts.push({ i: ai++, kind, sub: 'wrong member', from: 0, expect: ctx.chartCount, frames: [], skipped: 'no second bench member (BENCH_EMAIL_2)' })
+        flush()
+      } else {
+        const login = async (email, password) => run(`fetch('/api/auth/login',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-UCT-Rig':'1'},body:${JSON.stringify(JSON.stringify({ email, password }))}}).then(r=>r.status)`)
+        const firstUser = await run(`fetch('/api/auth/me',{credentials:'include'}).then(r=>r.json()).then(j=>j&&j.user?String(j.user.id):null).catch(()=>null)`)
+        await run(`fetch('/api/auth/logout',{method:'POST',credentials:'include',headers:{'X-UCT-Rig':'1'}}).then(r=>r.status)`)
+        const st = await login(altEmail, altPass)
+        if (st !== 200) throw new Error(`wrong-member step: the second bench member's sign-in answered ${st}`)
+        const secondUser = await run(`fetch('/api/auth/me',{credentials:'include'}).then(r=>r.json()).then(j=>j&&j.user?String(j.user.id):null).catch(()=>null)`)
+        await openCharts()
+        await take('wrong member', { firstUser, secondUser })
+        await run(`fetch('/api/auth/logout',{method:'POST',credentials:'include',headers:{'X-UCT-Rig':'1'}}).then(r=>r.status)`)
+        const back = await login(process.env.BENCH_EMAIL, process.env.BENCH_PASSWORD)
+        if (back !== 200) throw new Error(`wrong-member step: the first member's sign-in back answered ${back}`)
+        await openCharts()
+      }
+    }
   } else if (kind === 'popup') {
     await run(`window.__act.start(${JSON.stringify({ allIds: true })})`)
     await run(call(extraModal))
-    let links = await run(`[...document.querySelectorAll('[data-testid^="ticker-"]')].filter(e=>e.getBoundingClientRect().width>0&&!e.closest('[inert]')&&!e.closest('[data-widget-id^="flip-"]')).map(e=>e.getAttribute('data-testid').slice(7)).slice(0,40)`)
+    let links = await run(`[...document.querySelectorAll('[data-testid^="ticker-"]')].filter(e=>e.getBoundingClientRect().width>0&&!__inHidden(e)&&!e.closest('[data-widget-id^="flip-"]')).map(e=>e.getAttribute('data-testid').slice(7)).slice(0,40)`)
     // the ticker links (TickerPopup) live on the market pages, not on /charts: the first of these that shows some
     for (const path of String(arg('popup-pages', '/dashboard,/uct-20,/morning-wire,/screener')).split(',').filter(Boolean)) {
       if (links.length) break
@@ -709,7 +887,7 @@ export async function runActs(ctx) {
       await run(`(${actLib.toString()})(${ARMED}, ${kind === 'hover'})`)
       await run(`window.__act.start(${JSON.stringify({ allIds: true })})`)
       await run(call(extraModal))
-      links = await run(`[...document.querySelectorAll('[data-testid^="ticker-"]')].filter(e=>e.getBoundingClientRect().width>0&&!e.closest('[inert]')).map(e=>e.getAttribute('data-testid').slice(7)).slice(0,40)`)
+      links = await run(`[...document.querySelectorAll('[data-testid^="ticker-"]')].filter(e=>e.getBoundingClientRect().width>0&&!__inHidden(e)).map(e=>e.getAttribute('data-testid').slice(7)).slice(0,40)`)
     }
     out.acts.page = await run('location.pathname')
     if (!links.length) throw new Error('no ticker links (TickerPopup) on the page')

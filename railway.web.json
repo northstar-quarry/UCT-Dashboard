@@ -55,6 +55,7 @@
       "app/src/constants/quotes.json",
       "app/src/constants/setupGroups.js",
       "app/src/lib/marketClock/calendarCompact.js",
+      "app/src/lib/marketClock/etOffset.js",
       "app/src/lib/marketClock/market_calendar.json",
       "app/src/lib/marketClock/sessionCalendar.js",
       "app/src/lib/marketClock/tradingViewSession.js",

@@ -5,7 +5,7 @@ every pass measures COLD names (never opened by an earlier run, so no edge, orig
 Parallel passes of one sweep must not share a ticker either.
 THE REUSE WINDOW (the lead, 2026-11-28, when 199 runs had used 2,268 of the 2,269-ticker pool in ten hours and every
 sweep was refused): plan.py hands out every never-used ticker first, then a ticker whose last run is older than
-plan.REUSE_AFTER_DAYS (14). The browser side of a reused name is cold (every pass's profile is fresh); the server side
+plan.REUSE_AFTER_DAYS (2 since 2026-11-29; it was 14). The browser side of a reused name is cold (every pass's profile is fresh); the server side
 may be warm, so the run records its reused names (`reused`) and grade.py grades them apart.
 THE POOL (`repool`, 2026-11-28): the app's whole listed universe (/api/ticker-universe = api/data/cap_universe.json,
 ~3.6k $300M+ symbols), most liquid first (its `pop` rank), WITHOUT the ETFs and indexes (production's classifier,
@@ -52,6 +52,7 @@ import glob
 import http.cookiejar
 import json
 import os
+import random
 import re
 import subprocess
 import urllib.request
@@ -89,7 +90,11 @@ def _git(args: list[str], *, git_dir: str | None, stdin: bytes | None = None, en
     p = subprocess.run(cmd, input=stdin, capture_output=True, env=e, timeout=180)
     if p.returncode != 0:
         err = (p.stderr or b"").decode("utf-8", "replace").strip()
-        raise GitError(f"git {args[0]} failed ({p.returncode}): {err[:400]}")
+        # (2026-11-29, sweep 46289451982 refused at plan) `push --porcelain` prints the per-ref status (`!  c:ref
+        # [rejected] (fetch first)`, `[remote rejected] (cannot lock ref ...)`) on STDOUT; stderr then holds only
+        # "failed to push some refs" when git prints no advice (CI). The status is kept so a lost race is classified.
+        out = (p.stdout or b"").decode("utf-8", "replace").strip()
+        raise GitError(f"git {args[0]} failed ({p.returncode}): {err[:400]}" + (f" | {out[-400:]}" if out else ""))
     return p.stdout
 
 
@@ -156,13 +161,37 @@ def write(ledger: dict, parent: str | None, message: str, git_dir: str | None = 
     args = ["commit-tree", tree, "-m", message] + (["-p", parent] if parent else [])
     commit = _git(args, git_dir=git_dir).decode().strip()
     try:
-        _git(["push", "--quiet", "--porcelain", remote, f"{commit}:{REF}"], git_dir=git_dir)
+        _git(["push", "--porcelain", remote, f"{commit}:{REF}"], git_dir=git_dir)   # no --quiet: it hides the porcelain status a lost race is read from
     except GitError as e:
-        s = str(e)
-        if "rejected" in s or "non-fast-forward" in s or "fetch first" in s or "stale info" in s or "already exists" in s:
-            raise Conflict(s) from e
+        if push_lost_race(str(e)) or _ref_moved(parent, git_dir, remote):
+            raise Conflict(str(e)) from e
         raise
     return commit
+
+
+def _ref_moved(parent: str | None, git_dir: str | None, remote: str) -> bool:
+    """(2026-11-29, CI) the ground truth of a lost race, whatever git printed: the remote ref is no longer `parent`
+    (or, for a first write, it exists). Git's own text differs by version and by --quiet/advice settings."""
+    try:
+        line = _git(["ls-remote", remote, REF], git_dir=git_dir).decode().strip()
+    except GitError:
+        return False
+    now_sha = line.split()[0] if line else None
+    return now_sha != parent
+
+
+#: a push refused because another writer moved the ref first (retry: re-read, re-apply); never a refusal of the writer
+_RACE = ("[rejected]", "non-fast-forward", "fetch first", "stale info", "already exists", "cannot lock ref",
+         "incorrect old value", "failed to update ref", "reference already exists")
+_NOT_A_RACE = ("permission", "denied", "protected", "authentication", "403", "401", "not found")
+
+
+def push_lost_race(text: str) -> bool:
+    """Did this failed push lose a race (another sweep wrote the ledger first)? A refusal of the writer is not one."""
+    t = text.lower()
+    if any(x in t for x in _NOT_A_RACE):
+        return False
+    return any(x in t for x in _RACE) or ("[remote rejected]" in t and "hook declined" not in t)
 
 
 def update(fn, message: str, git_dir: str | None = None, remote: str = "origin", tries: int = 12):
@@ -176,6 +205,8 @@ def update(fn, message: str, git_dir: str | None = None, remote: str = "origin",
             return commit, new, result
         except Conflict as e:
             last = e
+            # concurrent sweeps plan in the same seconds: a short jittered wait so the retries do not collide again
+            time.sleep(random.uniform(0.2, 1.5))
             continue
     raise Conflict(f"the ledger kept moving ({tries} tries): {last}")
 
@@ -419,6 +450,26 @@ def self_check() -> None:
             raise AssertionError("a push on a stale ledger was accepted")
         except Conflict:
             pass
+        # (2026-11-29) ...and so is a stale push WITHOUT git's advice text, as in CI, where stderr says only "failed to push
+        # some refs" and the rejection is on stdout (sweep 46289451982 was refused at plan by exactly that)
+        old_cfg = os.environ.get("GIT_CONFIG_PARAMETERS")
+        os.environ["GIT_CONFIG_PARAMETERS"] = "'advice.pushupdaterejected=false' 'advice.pushfetchfirst=false' 'advice.pushnonffcurrent=false'"
+        try:
+            write(stale2, sha0, "w2-stale-noadvice", bare, bare)
+            raise AssertionError("a stale push without advice was accepted")
+        except Conflict:
+            pass
+        finally:
+            if old_cfg is None:
+                os.environ.pop("GIT_CONFIG_PARAMETERS", None)
+            else:
+                os.environ["GIT_CONFIG_PARAMETERS"] = old_cfg
+        for txt in ("git push failed (1): error: failed to push some refs to 'x' | !	c:refs/speed-rig/ledger	[rejected] (fetch first)",
+                    "git push failed (1): error: failed to push some refs | !	c:r	[remote rejected] (cannot lock ref 'refs/speed-rig/ledger': is at a but expected b)"):
+            assert push_lost_race(txt), txt
+        for txt in ("git push failed (128): remote: Permission to x denied | fatal: unable to access: The requested URL returned error: 403",
+                    "git push failed (1): error: failed to push some refs | !	c:r	[remote rejected] (pre-receive hook declined)"):
+            assert not push_lost_race(txt), txt
         _, _, got2 = update(claim(4, "w2"), "w2", bare, bare)
         assert got1 == ["Q00", "Q01", "Q02", "Q03"] and got2 == ["Q04", "Q05", "Q06", "Q07"] and not set(got1) & set(got2), (got1, got2)
     print("ledger self-check: ok")

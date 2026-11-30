@@ -473,6 +473,17 @@ export function clearSecondaryBars() {
   _retry.clear()
 }
 
+/** ⭐⭐ H10 — a payload's `freshness` block (its publication schedule) as plain fields, or null. It JUDGES nothing:
+ *  the server's `api/services/data_freshness.py` decides the dates; this only reads them, so it is not a freshness
+ *  classifier in `oneKey.census.test.js`'s sense (that one owner stays `utils/marketSession.js`). */
+export function publicationScheduleOf(payload) {
+  const f = payload && payload.freshness && typeof payload.freshness === 'object' ? payload.freshness : null
+  if (!f) return null
+  const day = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null)
+  return { rule: typeof f.rule === 'string' ? f.rule : null, lastUpdated: day(f.lastUpdated),
+    historyBegins: day(f.historyBegins), nextDue: day(f.nextDue), lateFrom: day(f.lateFrom) }
+}
+
 /**
  * Read the response the bars route actually returns.
  *
@@ -493,6 +504,12 @@ function _read(payload, asked) {
     // crosses the worker with the entry); `indexHistoryNotice.js` reads it, nothing else does.
     const d = payload && payload.deep && typeof payload.deep === 'object' ? payload.deep : null
     if (d) asks.indexDeep = { src: d.src || null, joined: d.joined === true, from: d.from || null, through: d.through || null }
+    // ⭐⭐ H10 (2026-11-29, data health) — the route's own `freshness` block, when it sent one (a UCT data series:
+    // `api/services/data_freshness.py`): when the feed last updated, where its history begins, when the next update was
+    // due and from which day a bar is late. Plain fields only (it crosses the worker with the entry);
+    // `otherSymbols.js::dataFreshnessRecordOf` reads it, nothing else does.
+    const f = publicationScheduleOf(payload)
+    if (f) asks.freshness = f
     // ⭐ 2026-09-28 — THE NEWEST BAR'S CLOSE STATE TRAVELS WITH THE BARS IT
     // DESCRIBES. A calculation-timeframe frame (`mtfProjection.js`) may only treat
     // its newest bar as a COMPLETED period when the server said so; dropping the
@@ -841,8 +858,11 @@ export function refreshSecondaryTail(symbol, tf, bars, fetcher, opts = {}) {
       const from = merged.length - tail.bars.length
       const sameRows = merged.length === cur.bars.length
         && tail.bars.every((row, k) => _sameRow(row, cur.bars[from + k]))
-      if (sameFlag && sameRows) return cur
+      // ⭐⭐ H10 — a tail carries the feed's freshness as of now: a held entry keeps the newer word
+      const sameFresh = !tail.freshness || JSON.stringify(tail.freshness) === JSON.stringify(cur.freshness || null)
+      if (sameFlag && sameRows && sameFresh) return cur
       const next = { ...cur, bars: merged, status: SOURCE_STATUS.AVAILABLE }
+      if (tail.freshness) next.freshness = tail.freshness
       if (flagged) next.newestBarIsForming = tail.newestBarIsForming
       else delete next.newestBarIsForming
       _cache.set(url, next)

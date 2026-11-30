@@ -83,7 +83,7 @@ class DatasetSpec:
     freshness: dict                        # {"md1": MD1_FRESHNESS, "basis": BASES}
     source: tuple                          # (vendor, data_class) -> provider_licensing_class + policy.AI_USE
     member_source_name: str                # the product-facing name the member already sees (no vendor named)
-    gate: tuple = ()                       # inherited arming: "kind:<name>", "scan", "flag:<ENV>", "envin:<ENV>=a|b"
+    gate: tuple = ()                       # inherited arming: "kind:<name>", "scan", "flag:<ENV>", "envin:<ENV>=a|b", "enveq:<ENV>=a|b"
     loader: Optional[str] = None           # dotted path, held-only; resolved by the executor, never here
     ops: frozenset = frozenset()
     inventory_rows: tuple = ()             # DATA-INVENTORY-2026-11-28 row numbers this dataset covers
@@ -208,6 +208,12 @@ def gate_open(token: str) -> bool:
     if token.startswith("envin:") and "=" in token:
         name, allowed = token[6:].split("=", 1)
         return os.environ.get(name, "").strip().lower() in {a for a in allowed.split("|") if a}
+    if token.startswith("enveq:") and "=" in token:
+        # the RAW value, exactly (no strip, no case-fold; unset = closed): for a dataset whose loader compares the raw env value
+        # itself, so the catalog never lists as available what that loader then refuses (fundamental.pit, AUDIT 11-29)
+        name, allowed = token[6:].split("=", 1)
+        raw = os.environ.get(name)
+        return raw is not None and raw in {a for a in allowed.split("|") if a}
     return False
 
 
