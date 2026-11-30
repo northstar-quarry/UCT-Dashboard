@@ -36,7 +36,10 @@ which holds the market-data vendor's end-of-day history
 (docs/terminal-research/09-security-licensing-cost/licensing-register.md, rows T-04 and T-09: member display of daily
 history, and its storage) and, before 2003-09-10, yfinance history (row T-71: the pre-2003 daily tail, class X). No row
 of that register names the setup study, and no row clears it for a model provider (row T-14, AI processing of the
-vendor's numbers, is restricted and names none of it). The phases come from MKTH's held answer over UCT's index store,
+vendor's numbers, is restricted and names none of it).
+⚰️ That was the class when this kind was written: T-14 is owner-authorized LA (2026-11-29); this kind stays isolated
+until its own per-source PR under ADR-005's amendment.
+The phases come from MKTH's held answer over UCT's index store,
 which no row names either. The same rule as `seasonality.stock`. Shown to the member only; the capability is
 local-only.
 """

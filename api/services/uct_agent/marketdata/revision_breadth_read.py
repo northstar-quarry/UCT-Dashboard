@@ -29,7 +29,10 @@ DECLARED `periodic`.
 
 MODEL-ISOLATED (ADR-005; when in doubt, isolate): the consensus estimates are the estimates vendor's
 (docs/terminal-research/09-security-licensing-cost/licensing-register.md, row T-34: FMP's analyst estimates and consensus
-for member display; row T-44: FMP's numbers into a model, "No AI clause"). No row of that register clears these figures
+for member display; row T-44: FMP's numbers into a model, "No AI clause").
+⚰️ That was the class when this kind was written: T-44 is owner-authorized LA (2026-11-29); this kind stays isolated
+until its own per-source PR under ADR-005's amendment.
+No row of that register clears these figures
 for a model provider. Shown to the member only; the capability is local-only.
 """
 from __future__ import annotations

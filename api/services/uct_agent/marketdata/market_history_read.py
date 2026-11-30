@@ -27,7 +27,10 @@ MODEL-ISOLATED (ADR-005; when in doubt, isolate): the index closes are the index
 rows T-71 and T-72 of docs/terminal-research/09-security-licensing-cost/licensing-register.md, "X"); the stock closes
 behind the leaders are the market-data vendor's stored history (row T-04, member display, "R"; row T-09, its storage,
 "R"); the episodes and leaders are UCT's analytics over them (row T-11, "R" for that vendor, LA for member display); row
-T-14, the vendor's numbers into a model, "R". No row of that register clears these figures for a model provider; the
+T-14, the vendor's numbers into a model, "R".
+⚰️ That was the class when this kind was written: T-14 is owner-authorized LA (2026-11-29); this kind stays isolated
+until its own per-source PR under ADR-005's amendment.
+No row of that register clears these figures for a model provider; the
 narrower rule is kept, as the price studies (§4.19) keep it. Shown to the member only; the capability is local-only.
 """
 from __future__ import annotations

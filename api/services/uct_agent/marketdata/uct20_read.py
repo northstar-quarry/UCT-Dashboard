@@ -33,7 +33,10 @@ publish gate held or degraded the list. Every read is `historical`; the kind is 
 MODEL-ISOLATED (ADR-005; when in doubt, isolate): the licensing register
 (docs/terminal-research/09-security-licensing-cost/licensing-register.md) row T-11 covers the RS rank and the other
 analytics derived from the vendor's data as restricted, row T-12 covers the UCT 20 composites as restricted, and row
-T-14 is the vendor's numbers into a model, restricted. None of the three clears this list for a model provider, and
+T-14 is the vendor's numbers into a model, restricted.
+⚰️ That was the class when this kind was written: T-14 is owner-authorized LA (2026-11-29); this kind stays isolated
+until its own per-source PR under ADR-005's amendment.
+None of the three clears this list for a model provider, and
 no other row does. Shown to the member only; the capability is local-only.
 """
 from __future__ import annotations
