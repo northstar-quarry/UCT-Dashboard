@@ -1,0 +1,231 @@
+// ⛔⛔ (2026-11-29, speed rig 46342483609, master A side, board zo-m1 zoomed out, STLD never seen) AN INTRADAY TIMEFRAME PRESS
+// NEVER PAINTS A PAGE SHORT OF THE VIEW IT WILL SHOW. D -> 1m painted the 600-row tail page under the kept ~10,500-bar zoom
+// (logical from -9,913, the view mostly empty), then the lake's depth grew it to 20,000 rows at +284 ms with a -56% price
+// rescale: SHORT_PAINT + VISIBLE_CHANGE (reps 3 and 4). #3380 holds this for a press onto D / W / M (the deep sealed
+// history, store.deepPending); this is the same view-short hold for a press onto an intraday key (native or custom),
+// whose "more is coming" is the lake's depth (store.lakePending, woken by network.subscribeSettled).
+// Through the real hook over a real store (fake server, fake lake, synthetic prices):
+//   I1 (red first) D shown 300 bars across, 5m pressed: the server's tail page (today's session) lands while the lake's
+//      depth is due: held; the lake's depth (covering 300 + lookback: 700 rows) paints, once
+//   I2 bounded: a lake that never answers: held at most TF_SWITCH_EMPTY_HOLD_MS, then the rows held paint
+//   I3 a CUSTOM timeframe (10m, base 5m): the same hold on its base key's lake depth
+//   C1 CONTROL: no lake for the key (nothing more coming): the tail page paints at once
+//   C2 CONTROL: a press whose rows already cover the view (the lake's depth held before the press): paints at once
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { renderHook, act } from '@testing-library/react'
+import { createBarStore } from '../../data/barStore/index'
+import { LAKE_JOIN_WAIT_MS } from '../../data/barStore/prefetch'
+
+
+const S = vi.hoisted(() => ({ store: null, saved60: null }))
+vi.mock('../../data/barStore/index', async (orig) => {
+  const m = await orig()
+  return { ...m, getBarStore: () => S.store }
+})
+const { useBarSnapshotBars, TF_SWITCH_EMPTY_HOLD_MS } = await import('./useBarSnapshotBars')
+
+const SYM = 'SIMH'
+// the lake: the ten weekdays of November before the press day (EST throughout) and its closed buckets: ~800 5m rows
+const LAKE_DAYS = [2, 3, 4, 5, 6, 9, 10, 11, 12, 13]
+const utc = (d, h, m, s = 0) => Date.UTC(2026, 10, d, h, m, s)          // Nov 2026 is EST (UTC-5)
+const SWITCH = utc(13, 16, 50, 28)                                         // Fri 11:50:28 ET
+const OPEN = (d) => utc(d, 14, 30) / 1000
+const px = (ms) => Math.round((100 + Math.sin(ms / 7000) * 2 + (ms % 997) / 1000) * 100) / 100
+
+function agg(tfMin, b, uptoMs) {
+  const end = Math.min(uptoMs, (b + tfMin * 60) * 1000 - 1)
+  if (end < b * 1000) return null
+  let o = px(b * 1000), h = o, l = o, c = o
+  for (let ms = b * 1000; ms <= end; ms += 1000) { const p = px(ms); h = Math.max(h, p); l = Math.min(l, p); c = p }
+  return { t: b, o, h, l, c, v: 100 }
+}
+/** RTH buckets of `tfMin` on day `d` (09:30 grid, 6.5 h), closed by `uptoMs`. */
+function dayBars(tfMin, d, uptoMs) {
+  const out = []
+  for (let b = OPEN(d); b < OPEN(d) + 390 * 60; b += tfMin * 60) {
+    if ((b + tfMin * 60) * 1000 > uptoMs) break
+    const a = agg(tfMin, b, uptoMs); if (a) out.push(a)
+  }
+  return out
+}
+/** The server's answer at `nowMs`: today's session only (a few bars), developing bar included. */
+function answer(tfMin, nowMs) {
+  const bars = []
+  for (let b = OPEN(13); b * 1000 <= nowMs; b += tfMin * 60) { const a = agg(tfMin, b, nowMs); if (a) bars.push(a) }
+  const nowS = Math.floor(nowMs / 1000)
+  const last = bars.at(-1)
+  return {
+    bars, contract: 1, grid: 'session', session: 'rth', cache_key: `b1:${SYM}:${tfMin}:session`, series_rev: nowMs, history_rev: 7,
+    verified_through: nowS - 2, complete_through: null,
+    developing: last && last.t + tfMin * 60 > nowS ? { ...last, rev: nowMs } : null, tail_status: 'verified',
+  }
+}
+/** The lake: the four sessions before today plus today's closed buckets (they prove the basis). */
+function lakeRows(tfMin, nowMs) {
+  const rows = []
+  for (const d of LAKE_DAYS) rows.push(...dayBars(tfMin, d, nowMs))
+  return rows
+}
+
+const NO_IO = {
+  memPeekEntry: (sym, tf) => (tf === '60' && S.saved60 ? { bars: S.saved60, savedAt: Date.now() - 60_000 } : null), idbGet: async () => null, idbGetHistoryEntry: async () => null,
+  memPutMonotonic: () => {}, idbPutMonotonic: async () => {}, idbPutHistory: async () => {},
+}
+
+function world({ lakeDelayMs = 200, lake = true, restDelayMs = 80, emptyTf = null, earlyTf = null, early = null, empty200Tf = null, noDataReason = undefined } = {}) {
+  let earlyLeft = early ? 1 : 0
+  const request = vi.fn((url) => new Promise((resolve, reject) => {
+    const tf = Number(/[?&]tf=(\w+)/.exec(url)?.[1])
+    // an EARLY empty answer that fills later: the first ask of `earlyTf` answers `early`, every later one rows
+    if (tf === earlyTf && earlyLeft > 0) {
+      earlyLeft--
+      if (early === 'warming') {
+        const e = Object.assign(new Error('warming'), { status: 503, warming: true, retryAfterMs: 400 })
+        setTimeout(() => reject(e), restDelayMs)
+      } else {
+        setTimeout(() => resolve({ ...answer(tf, Date.now()), bars: [], developing: null, filling: true }), restDelayMs)
+      }
+      return
+    }
+    if (tf === empty200Tf) {
+      setTimeout(() => resolve({ ...answer(tf, Date.now()), bars: [], developing: null }), restDelayMs)
+      return
+    }
+    const body = tf === emptyTf
+      ? { bars: [], no_data: true, ...(noDataReason ? { reason: noDataReason } : {}), contract: 1, grid: 'session', session: 'rth', series_rev: Date.now(), history_rev: 7, developing: null }
+      : answer(tf, Date.now())
+    setTimeout(() => resolve(body), restDelayMs)
+  }))
+  const history = lake ? {
+    olderBars: vi.fn((key) => new Promise((resolve) => {
+      const tf = Number(String(key).split('_').pop()) || 60
+      setTimeout(() => resolve({ bars: lakeRows(tf, Date.now()), exhausted: false }), lakeDelayMs)
+    })),
+    prime: () => {},
+    hasSymbol: async () => true,
+  } : null
+  const store = createBarStore({
+    request, history, pushEnabled: () => false,
+    isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(), io: NO_IO,
+  })
+  S.store = store
+  return { store, request, history }
+}
+
+function params(over) {
+  const ref = (v = null) => ({ current: v })
+  return {
+    sym: SYM, resolvedTf: '5', _barsTf: '5', _econId: null, showExtended: false, isIntraday: true,
+    breadthSeries: false, replayCutoff: null, compareSymbol: null, backgroundWarm: false, deepWarm: false,
+    barsOverride: null, barsOverridePending: false, _liveSane: () => true, _gridQ: '', instFetcher: vi.fn(),
+    _pinnedFull: false, _overlayActive: false, barCount: 600, _intradayDeepArmed: false,
+    _setIntradayDeepArmed: () => {}, axisWidthRatchetRef: ref(0), barsMutateRef: ref(), _timingIdRef: ref(),
+    activeTfRef: ref('5'), _onScreenSrcRef: ref(), _shownTfRef: ref(null), tfSwitchHoldRef: ref(false), provisionalStaleRef: ref(false),
+    _developingBarISO: () => null, _effLivePrice: () => null,
+    _intradayDeepBackfillEnabled: () => false, _intradaySmoothSwitchEnabled: () => false,
+    _storeDevRef: ref(), _storeDevPaintRef: ref(() => {}),
+    ...over,
+  }
+}
+
+
+
+
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(SWITCH - 2000); S.saved60 = null })
+afterEach(() => { S.store?.dispose(); vi.useRealTimers(); S.saved60 = null })
+
+
+const chartShowing = (width) => ({ current: { timeScale: () => ({ getVisibleLogicalRange: () => ({ from: 200 - width, to: 200 }) }) } })
+/** D on screen (a daily chart records no intraday on-screen source), then the press onto `tf`, `width` bars across */
+async function pressFromDaily(h, p, tf, width) {
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+  const q = { ...p, resolvedTf: tf, _barsTf: tf, _chartRef: chartShowing(width) }
+  q._onScreenSrcRef.current = null
+  q._shownTfRef.current = { sym: SYM, tf: 'D' }
+  h.rerender(q)
+  return q
+}
+/** step the clock, re-rendering, and note every non-empty set handed to the chart */
+async function watch(h, q, ms, painted, step = 20) {
+  for (let t = 0; t < ms; t += step) {
+    await act(async () => { await vi.advanceTimersByTimeAsync(step) })
+    h.rerender(q)
+    const b = h.result.current.bars
+    if (Array.isArray(b) && b.length && painted.at(-1) !== b.length) painted.push(b.length)
+  }
+}
+
+describe('an intraday timeframe press never paints a page short of the view it will show', () => {
+  it('I1 (red first) the tail page lands while the lake depth is due: held; the lake depth paints, once', async () => {
+    world({ lakeDelayMs: 500, restDelayMs: 80 })
+    const p = params({ resolvedTf: 'D', _barsTf: 'D', isIntraday: false })
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    const q = await pressFromDaily(h, { ...p, isIntraday: true }, '5', 300)
+    const painted = []
+    await watch(h, q, 300, painted)
+    const K = S.store.registry.keys().find((k) => k.endsWith('_5')) || null
+    expect(S.store.peek(K)?.bars?.length, 'the tail page landed (today only)').toBeGreaterThan(0)
+    expect(S.store.peek(K)?.bars?.length).toBeLessThan(700)
+    expect(painted, 'the tail page painted under a 300-bar view while the lake depth was due').toEqual([])
+    expect(h.result.current._tfSwitchHold, 'the press is pending while the frame on screen is held').toBe(true)
+    await watch(h, q, 1200, painted)
+    expect(painted.length, `one paint, the covering one: ${JSON.stringify(painted)}`).toBe(1)
+    expect(painted[0]).toBeGreaterThanOrEqual(700)
+  })
+
+  it('I2 bounded: a lake that never answers: held at most TF_SWITCH_EMPTY_HOLD_MS, then the rows held paint', async () => {
+    world({ lakeDelayMs: 60_000, restDelayMs: 80 })
+    const p = params({ resolvedTf: 'D', _barsTf: 'D', isIntraday: false })
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    const q = await pressFromDaily(h, { ...p, isIntraday: true }, '5', 300)
+    const painted = []
+    await watch(h, q, TF_SWITCH_EMPTY_HOLD_MS - 300, painted, 100)
+    expect(painted, 'released before the bound').toEqual([])
+    await watch(h, q, 600, painted, 100)
+    expect(painted.length, 'past the bound the held rows paint').toBe(1)
+  })
+
+  it('I3 a CUSTOM timeframe (10m, base 5m): held on the lake depth of its base key, then painted once', async () => {
+    world({ lakeDelayMs: 500, restDelayMs: 80 })
+    const p = params({ resolvedTf: 'D', _barsTf: 'D', isIntraday: false })
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    const q = await pressFromDaily(h, { ...p, isIntraday: false }, '10', 150)
+    const painted = []
+    await watch(h, q, 300, painted)
+    expect(painted, 'the custom timeframe painted its base tail page while the lake depth was due').toEqual([])
+    await watch(h, q, 1200, painted)
+    expect(painted.length, JSON.stringify(painted)).toBe(1)
+    // the lake's whole depth, resampled (~400 10m rows: less than the view's need, but nothing more is coming once it settled)
+    expect(painted[0], 'the first custom frame holds the lake depth, not the tail page').toBeGreaterThan(300)
+  })
+
+  it('C1 CONTROL: no lake for the key (nothing more coming): the tail page paints at once', async () => {
+    world({ lake: false, restDelayMs: 80 })
+    const p = params({ resolvedTf: 'D', _barsTf: 'D', isIntraday: false })
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    const q = await pressFromDaily(h, { ...p, isIntraday: true }, '5', 300)
+    const painted = []
+    await watch(h, q, 300, painted)
+    expect(painted.length).toBe(1)
+  })
+
+  it('C2 CONTROL: the lake depth already held before the press: paints at once', async () => {
+    world({ lakeDelayMs: 50, restDelayMs: 80 })
+    // the 5m key loaded (tail + lake) while another chart showed it, then the D chart, then the press
+    const warm = params()
+    const w = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: warm })
+    await act(async () => { await vi.advanceTimersByTimeAsync(300) })
+    const K5 = S.store.registry.keys().find((k) => k.endsWith('_5'))
+    act(() => { S.store.lakeSeed(K5) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
+    expect(S.store.peek(K5).bars.length, 'the lake depth is held before the press').toBeGreaterThanOrEqual(700)
+    const p = params({ resolvedTf: 'D', _barsTf: 'D', isIntraday: false })
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    const q = await pressFromDaily(h, { ...p, isIntraday: true }, '5', 300)
+    const painted = []
+    await watch(h, q, 100, painted)
+    expect(painted.length).toBe(1)
+    expect(painted[0]).toBeGreaterThanOrEqual(700)
+    w.unmount()
+  })
+})

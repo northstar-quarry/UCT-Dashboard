@@ -524,12 +524,21 @@ export function useBarSnapshotBars({
   // still due (more is coming), the frame on screen stays (the same bounded hold as an empty key, below); the rows that
   // cover it, or the join's "nothing more is coming" (a young listing, a monthly chart), paint at once.
   const _dateSwitch = _fromOtherTf && isDateTf(resolvedTf) && !_isCustomTf && Array.isArray(chosen) && chosen === all && chosen.length > 0
+  // ⛔⛔ (2026-11-29, speed rig 46342483609, master: STLD D -> 1m on the zoomed-out board, reps 3 and 4, painted the 600-row
+  // tail page under the kept ~10,500-bar zoom (logical from -9,913), then the lake's depth grew it to 20,000 rows at +284 ms
+  // with a -56% price rescale: SHORT_PAINT + VISIBLE_CHANGE) ...AND ONTO AN INTRADAY KEY: the same rule, native or custom
+  // (a custom timeframe's rows are resampled from its intraday base key, `key` here). Its "more is coming" is the lake's depth
+  // (store.lakePending: the lake carries the key, it holds less than the lake's depth, and the load has not settled on
+  // this page; the key's own subscribe starts that load), and the load's settle wakes the hold (network.subscribeSettled).
+  // A key the lake does not carry, one already as deep, or a load that settled short (nothing more is coming) paints at
+  // once; a load that never settles is the same bound as an empty key (TF_SWITCH_EMPTY_HOLD_MS).
+  const _intraSwitch = _fromOtherTf && _intradayLike && !_hasOverride && !replayCutoff && Array.isArray(chosen) && chosen.length > 0
   const _deepDue = useSyncExternalStore(
-    useCallback((cb) => (key && _dateSwitch && store.network?.subscribeSettled ? store.network.subscribeSettled(key, cb) : () => {}), [store, key, _dateSwitch]),
-    () => (key && _dateSwitch ? !!store.deepPending?.(key) : false),
+    useCallback((cb) => (key && (_dateSwitch || _intraSwitch) && store.network?.subscribeSettled ? store.network.subscribeSettled(key, cb) : () => {}), [store, key, _dateSwitch, _intraSwitch]),
+    () => (key && _dateSwitch ? !!store.deepPending?.(key) : (key && _intraSwitch ? !!store.lakePending?.(key) : false)),
     () => false,
   )
-  const _viewShort = _dateSwitch && _deepDue && chosen.length < viewNeedOfSpan(_shownWidthOf(_chartRef))
+  const _viewShort = (_dateSwitch || _intraSwitch) && _deepDue && chosen.length < viewNeedOfSpan(_shownWidthOf(_chartRef))
   const _emptyHold = _fromOtherTf && _emptySwitchRef.current.key === key && !_emptySwitchRef.current.done
     && (!(Array.isArray(chosen) && chosen.length > 0) || _behindForming || _viewShort) && !_settledEmpty
   useEffect(() => {
