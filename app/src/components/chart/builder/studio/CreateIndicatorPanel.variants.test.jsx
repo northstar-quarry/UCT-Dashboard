@@ -105,3 +105,34 @@ describe('H12 branch and compare, in the dock', () => {
     expect(H.saves[0].doc.compute.source).toBe('ema(close, 50)')
   })
 })
+
+describe('G9 walk-forward Keep, in the dock', () => {
+  it('a searched setting is kept through the same Keep path: one step of the draft, Undo takes it back', async () => {
+    const ID = 'u_0123456789ab'
+    const close = { type: 'series', name: 'close' }
+    const r = applyPatch(null, { contract: 'uct.authoring.patch/1', baseRevision: 0, assumptions: [], ops: [{ op: 'create', name: 'x',
+      outputs: [{ key: 'value', label: 'value', tree: { type: 'op', name: '>', args: [close, { type: 'call', name: 'sma', args: [close, { type: 'num', value: 3 }] }] } }] }] },
+    { gateCtx: { tf: 'D', symbol: 'AAPL' } })
+    const def = { ...r.definition, id: ID, version: 3 }
+    registry.installUserDefinitions([def])
+    const PHASE = [100, 101, 102, 103, 104, 105, 104, 103, 102, 101]
+    const zig = Array.from({ length: 800 }, (_, i) => ({ t: 1700000000 + i * 86400, o: PHASE[i % 10], h: PHASE[i % 10], l: PHASE[i % 10], c: PHASE[i % 10], v: 100 }))
+    render(<CreateIndicatorPanel settings={mergeChartSettings({})} onChange={() => {}} sym="AAPL" tf="D"
+      onPreview={() => {}} onClose={() => {}} converse={scriptedConverse} engineChart={{ ctx: {}, bars: zig }}
+      sessionKey={editKey(ID)} editRow={{ def_id: ID, version: 3, definition: def }}
+      readHistory={async () => ({ ok: true, versions: [] })} />)
+    await waitFor(() => expect(document.querySelector('[data-variants]')).toBeTruthy())
+    for (const sel of ['[data-variants]', '[data-walk-forward]']) {
+      const d = await waitFor(() => { const el = document.querySelector(sel); expect(el).toBeTruthy(); return el })
+      await act(async () => { d.open = true; fireEvent(d, new Event('toggle')) })
+    }
+    fireEvent.change(screen.getByLabelText('Values for the first setting'), { target: { value: '5, 8' } })
+    await act(async () => { fireEvent.click(screen.getByText('Search')) })
+    await waitFor(() => expect(document.querySelector('[data-wf-keep="5"]')).toBeTruthy())
+    await act(async () => { fireEvent.click(document.querySelector('[data-wf-keep="5"]')) })
+    expect(lengthField().value).toBe('5')
+    expect(document.body.textContent).toContain('Kept length 5 after comparing 3 settings tested walk-forward. Undo takes it back')
+    await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-undo')) })
+    expect(lengthField().value).toBe('3')
+  })
+})
