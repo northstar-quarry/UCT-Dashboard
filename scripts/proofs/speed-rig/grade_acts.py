@@ -670,7 +670,9 @@ def g_reopen(a: dict) -> dict:
         allShifts = [sh for sh in allShifts if not (isinstance(sh.get('t'), (int, float)) and sh['t'] > cut)]
     # (2026-11-29, the lead's ruling) a text leaf moved ONLY by its own text changing, with no other node moved in that entry
     # (`ownText`, the probe's): counted, never failed
-    shifts = [sh for sh in allShifts if sh.get('ownText') is not True]
+    # (2026-11-30, the lead's ruling) a live-sort reorder (`sort`, the probe's: whole-row moves within a re-ordered, unchanged
+    # list after a quote): intended motion, counted (shiftAreas.sort), never failed
+    shifts = [sh for sh in allShifts if sh.get('ownText') is not True and sh.get('sort') is not True]
     # (2026-11-29, zero shifts) by AREA (interactions.mjs openProbe): a chart widget or any board widget / grid cell moving
     # after the first chart paint is CHART_SHIFT; the workspace's own toolbar moving at ANY time is TOOLBAR_SHIFT (it paints
     # before the charts: a jump there is seen). A record without `area` (an older probe) is read by its `chart` flag.
@@ -700,6 +702,7 @@ def g_reopen(a: dict) -> dict:
         flags.add('SHORT_WATCH')
     r['shiftAreas'] = {k: sum(1 for sh in shifts if _area(sh) == k) for k in ('chart', 'board', 'toolbar', 'page')}
     r['shiftAreas']['ownText'] = sum(1 for sh in allShifts if sh.get('ownText') is True)
+    r['shiftAreas']['sort'] = sum(1 for sh in allShifts if sh.get('sort') is True and sh.get('ownText') is not True)
     r['shiftAreas']['afterWindow'] = after_window
     if a.get('sub') == 'wrong member':
         snap = a.get('snapshot')
@@ -1095,7 +1098,11 @@ def self_check() -> None:
     assert 'CHART_SHIFT' in g_reopen({**ro, 'shifts': [{'t': 300, 'v': 0.001, 'area': 'board', 'areas': ['board']}]})['flags']   # unknown: failed
     assert 'TOOLBAR_SHIFT' not in g_reopen({**ro, 'shifts': [{'t': 300, 'v': 0.001, 'areas': ['toolbar'], 'ownText': True}]})['flags']
     assert not g_reopen({**ro, 'shifts': [{'t': 400, 'v': 0.01, 'area': 'page'}]})['flags']
-    assert g_reopen({**ro, 'shifts': [{'t': 400, 'v': 0.01, 'area': 'page'}]})['shiftAreas'] == {'chart': 0, 'board': 0, 'toolbar': 0, 'page': 1, 'ownText': 0, 'afterWindow': 0}
+    assert g_reopen({**ro, 'shifts': [{'t': 400, 'v': 0.01, 'area': 'page'}]})['shiftAreas'] == {'chart': 0, 'board': 0, 'toolbar': 0, 'page': 1, 'ownText': 0, 'sort': 0, 'afterWindow': 0}
+    # (2026-11-30) a live-sort reorder: counted apart, never failed; the same rows WITHOUT the tag: failed
+    srt = g_reopen({**ro, 'shifts': [{'t': 300, 'v': 0.007, 'area': 'board', 'areas': ['board'], 'sort': True}]})
+    assert 'CHART_SHIFT' not in srt['flags'] and srt['shiftAreas']['sort'] == 1 and srt['shiftAreas']['board'] == 0, srt
+    assert 'CHART_SHIFT' in g_reopen({**ro, 'shifts': [{'t': 300, 'v': 0.007, 'area': 'board', 'areas': ['board']}]})['flags']
     # a document asked to be watched 30 s and watched less (or never painted) cannot pass
     assert 'SHORT_WATCH' in g_reopen({**ro, 'watchMs': 30000, 'watched': 12000})['flags']
     assert 'SHORT_WATCH' in g_reopen({**ro, 'watchMs': 30000, 'watched': None})['flags']

@@ -331,7 +331,23 @@ function openProbe() {
         // nothing else in the entry: `ownText` (needs --shift-cause's ring of text changes, `O.lastText`). Graded apart.
         const ownOf = (src) => { const n = src.node; const el = n && (n.nodeType === 1 ? n : n.parentElement); if (!el || el.children.length || !O.lastText) return false; const at = O.lastText.get(el); return at != null && at >= e.startTime - 120 && at <= e.startTime + 1 }
         const ownText = !!(e.sources && e.sources.length && e.sources.every(ownOf))
-        O.shifts.push({ t: Math.round(e.startTime), v: Math.round(e.value * 10000) / 10000, chart, area, areas, who, ownText, ...(cause ? { cause } : {}) })
+        // (2026-11-30, the lead's ruling) SORT: every source is a list row moved straight up or down by whole rows (same
+        // size, no sideways move), its list's children were re-ordered (not added or removed) just now, and a row's quote
+        // text changed in the 5 s before: the live sort settling, intended motion, counted apart (grade_acts: never failed)
+        const sortOf = (src) => {
+          const n = src.node; const el = n && (n.nodeType === 1 ? n : n.parentElement)
+          const row = el && el.closest && el.closest('[data-watch-sym],[class*="listRow"]')
+          const p = src.previousRect; const q = src.currentRect
+          if (!row || !p || !q || !O.lastReorder) return false
+          const dy = q.y - p.y
+          if (Math.abs(q.x - p.x) > 1 || Math.abs(q.width - p.width) > 1 || Math.abs(q.height - p.height) > 1 || Math.abs(dy) < 2) return false
+          const h = row.getBoundingClientRect().height
+          if (!(h > 4) || Math.abs(dy / h - Math.round(dy / h)) * h > 2) return false
+          const at = row.parentElement ? O.lastReorder.get(row.parentElement) : null
+          return at != null && at >= e.startTime - 150 && at <= e.startTime + 1 && O.lastRowText != null && O.lastRowText >= e.startTime - 5000
+        }
+        const sort = !!(e.sources && e.sources.length && e.sources.every(sortOf))
+        O.shifts.push({ t: Math.round(e.startTime), v: Math.round(e.value * 10000) / 10000, chart, area, areas, who, ownText, ...(sort ? { sort } : {}), ...(cause ? { cause } : {}) })
       }
     }).observe({ type: 'layout-shift', buffered: true })
   } catch (e) { /* no layout-shift entries */ }
@@ -340,12 +356,31 @@ function openProbe() {
   if (window.__shiftCause) {
     O.muts = []
     O.lastText = new WeakMap()   // element -> when its own text last changed
+    // (2026-11-30, the lead's ruling) a LIVE-SORT reorder: a list whose children were MOVED (the same nodes removed and added
+    // in one batch: React re-ordering keyed rows), and when a row's text (a quote) last changed
+    O.lastReorder = new WeakMap()   // list element -> when its children were last re-ordered
+    O.lastRowText = null
     const nm = (el) => (el && el.tagName ? `${el.tagName.toLowerCase()}.${String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className || '').split(' ')[0].slice(0, 40)}` : null)
     const mask = (t) => String(t || '').slice(0, 16).replace(/[A-Za-z]/g, 'a').replace(/[0-9]/g, '9')
     const start = () => {
       try {
         new MutationObserver((list) => {
           const t = performance.now()
+          const moved = new Map()   // list element -> { add: Set, rem: Set }
+          for (const m of list) {
+            if (m.type === 'childList' && m.target.nodeType === 1) {
+              const g = moved.get(m.target) || { add: new Set(), rem: new Set() }
+              m.addedNodes.forEach((x) => g.add.add(x)); m.removedNodes.forEach((x) => g.rem.add(x))
+              moved.set(m.target, g)
+            }
+            if (m.type === 'characterData' || (m.type === 'childList' && [...m.addedNodes, ...m.removedNodes].some((x) => x.nodeType === 3))) {
+              const host = m.target.nodeType === 1 ? m.target : m.target.parentElement
+              if (host && host.closest && host.closest('[data-watch-sym],[class*="listRow"]')) O.lastRowText = t
+            }
+          }
+          for (const [listEl, g] of moved) {
+            if (g.add.size && g.add.size === g.rem.size && [...g.add].every((x) => g.rem.has(x))) O.lastReorder.set(listEl, t)
+          }
           for (const m of list) {
             const el = m.target.nodeType === 1 ? m.target : m.target.parentElement
             if (!el || el.tagName === 'CANVAS' || el.closest('canvas')) continue
