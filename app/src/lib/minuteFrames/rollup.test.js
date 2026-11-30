@@ -31,10 +31,10 @@ describe.each(['regular', 'halfday'])('rollup of the %s day equals the server\'s
         const want = exp.expected[sym][tf] || []
         if (tf === 'D') {
           // ⛔ (2026-11-30) the D VOLUME is never a sum of minutes: these frames carry no `av`, so the rollup REFUSES it
-          // (NaN, marked) where the fixture's daily rule summed them. The prices still equal the server's.
+          // (absent, marked) where the fixture's daily rule summed them. The prices still equal the server's.
           const bars = sink.series(sym, tf)
           expect(bars.map((b) => [b.t, b.o, b.h, b.l, b.c])).toEqual(want.map((w) => w.slice(0, 5)))
-          expect(bars.every((b) => Number.isNaN(b.v) && b.volRefused === true)).toBe(true)
+          expect(bars.every((b) => !('v' in b) && b.volRefused === true)).toBe(true)
           expect(sink.series(sym, tf).every((b) => b.final && !b.partial)).toBe(true)
           return
         }
@@ -73,10 +73,10 @@ describe('rollup rules', () => {
     r.applyMinute('X', min(9, 30), 10, 11, 9.5, 10.5, 50)
     r.applyMinute('X', min(16, 30), 12, 30, 2, 12, 25)
     // 2026-11-30: the vendor's minutes do not add up to its day (NVDA 213.2 M vs 280.7 M): without av the D volume
-    // is REFUSED (NaN, marked), never the 175 the minutes sum to
+    // is REFUSED (absent, marked), never the 175 the minutes sum to, and never NaN
     const bar = sink.series('X', 'D')[0]
     expect(bar).toMatchObject({ o: 10, h: 11, l: 9.5, c: 10.5, volRefused: true })
-    expect(Number.isNaN(bar.v)).toBe(true)
+    expect('v' in bar).toBe(false)
     const s2 = createMemorySink()
     const r2 = createMinuteRollup({ sink: s2, tfs: ['D'] })
     r2.applyMinute('X', min(9, 30), 10, 11, 9.5, 10.5, 50, 5000)

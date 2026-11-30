@@ -74,8 +74,8 @@ function newAgg(t, end) {
  *        (`av`, carried by the frames). ⛔ NEVER a sum of minutes (2026-11-30, measured): the vendor's minute
  *        bars do not add up to its daily bar (NVDA 2026-11-30: every minute 04:00-20:00 summed 213.2 M against
  *        a day of 280.7 M; the minutes leave out the closing cross, the official open/close reports and some
- *        Form T). A frame without `av` REFUSES the D bar's volume: it is marked `volRefused` (NaN when no `av`
- *        was ever seen), never filled with a sum that reads ~24% short. 'auto' and 'av' are the same.
+ *        Form T). A frame without `av` REFUSES the D bar's volume: the bar is marked `volRefused` and its `v` is
+ *        ABSENT when no `av` was ever seen, never filled with a sum that reads ~24% short. 'auto' and 'av' are the same.
  * @param {number} [opts.recentMinutes]     minutes of each symbol kept to settle corrections
  * @param {(sym:string) => boolean} [opts.accept]  symbols to roll up (default: every one). A symbol it
  *        refuses holds no state at all here, and reaches the sink not at all: the device store
@@ -103,7 +103,9 @@ export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume: _daily
 
   function emit(sym, tf, a) {
     if (tf === 'D' && !Number.isFinite(a.o)) return          // no regular-session minute yet
-    const bar = { t: a.t, o: a.o, h: a.h, l: a.l, c: a.c, v: a.v }
+    const bar = { t: a.t, o: a.o, h: a.h, l: a.l, c: a.c }
+    // A refused D volume (no av ever seen) is ABSENT, never NaN (review of #3516): NaN leaks into sums and formats badly
+    if (Number.isFinite(a.v)) bar.v = a.v
     if (a.partial) bar.partial = true
     if (a.volRefused) bar.volRefused = true                    // D volume without the vendor's av: refused, never summed
     sink.upsert(sym, tf, bar, a.final)
