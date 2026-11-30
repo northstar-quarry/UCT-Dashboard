@@ -135,6 +135,7 @@
         "api/routers/patterns.py",
         "api/routers/perf_beacon.py",
         "api/routers/pine_runtime_telemetry.py",
+        "api/routers/pine_tv_verdict.py",
         "api/routers/rare_preview.py",
         "api/routers/request_timing.py",
         "api/routers/research.py",
@@ -315,7 +316,8 @@
         "api/middleware/auth_middleware.py",
         "api/routers/voice.py",
         "api/services/ai_doors.py",
-        "api/services/ai_meters.py"
+        "api/services/ai_meters.py",
+        "api/services/web_follower_proxy.py"
       ],
       "require_paid": [
         "api/auth_surface_check.py",
@@ -455,7 +457,8 @@
         "api/routers/wisdom_archive.py",
         "api/routers/wisdom_publish.py",
         "api/services/ai_doors.py",
-        "api/services/skill_whitelist.py"
+        "api/services/skill_whitelist.py",
+        "api/services/web_follower_proxy.py"
       ]
     },
     "note": "a population, not a duplication finding by itself -- CP2+ is where an owner-informed consolidation would use this inventory. Reported so it exists BEFORE that answer, not assembled by hand at that point."

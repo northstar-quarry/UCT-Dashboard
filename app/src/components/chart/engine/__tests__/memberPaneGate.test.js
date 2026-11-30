@@ -291,8 +291,13 @@ describe('the member-pane gate', () => {
         // something already drawn. With the switch off it never loads the export, and every mark says by name that it
         // is not checked here. The path rail above went red on its pull request; this consult is its fix.
         'src/components/chart/builder/inspect/markCompute.js',
+        // ⭐ 2026-11-30 — ASKED A FIFTH TIME, AND THE CENSUS IS SIX (G13 Pine export). `pineExport/PineExportPanel.jsx`
+        // checks an exported script on the engine's headless export (script lane included) before offering it: the
+        // same kind as the doors above (it COMPUTES through the engine). With the switch off it never loads the check
+        // and refuses by name: no script is offered. The path rail above went red on its pull request; this is its fix.
+        'src/components/chart/pineExport/PineExportPanel.jsx',
       ]))
-    expect(known, 'a sixth importer of the gate is a question, not a formality').toHaveLength(5)
+    expect(known, 'a seventh importer of the gate is a question, not a formality').toHaveLength(6)
 
     // ⛔ IMPORTING IT IS NOT CONSULTING IT, AND THAT IS ASSERTED OF EVERY
     // IMPORTER RATHER THAN OF THE ONE THIS CASE WAS WRITTEN FOR. A component that

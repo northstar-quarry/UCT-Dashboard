@@ -1,0 +1,231 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "G14 / I4 (2026-11-30) the member's own journal, positions and alerts as series their own indicators read, and the member's own vendor API keys. G14: an entry is placed on the session of its recorded day and never earlier, an R on the session its trade closed, a record after today is left out, the chart's symbol scopes a chart-scoped read, another member's trades are never counted, and a definition reading it is never shared, listed or installed from a link. I4: a key is stored encrypted like a broker secret, answered masked, sent only to its own host over https and never redirected, never quoted in an error, never in a stored link, and erased with the account. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "G14-1",
+   "mutant": "a date-only journal record (midnight UTC) is read as the evening before in New York",
+   "file": "api/services/member_own_data.py",
+   "from": "    if (u.hour, u.minute, u.second, u.microsecond) == (0, 0, 0, 0):",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_own_data.py",
+   "expectRed": "date_only_record"
+  },
+  {
+   "id": "G14-2",
+   "mutant": "a record dated after today is placed",
+   "file": "api/services/member_own_data.py",
+   "from": "    if s > today:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_own_data.py",
+   "expectRed": "placed_on_their_session"
+  },
+  {
+   "id": "G14-3",
+   "mutant": "shares sold in a session are counted as held at its close",
+   "file": "api/services/member_own_data.py",
+   "from": "        held = sum(q for a, b, q in spans if a <= d and (b is None or d < b))",
+   "to": "        held = sum(q for a, b, q in spans if a <= d and (b is None or d <= b))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_own_data.py",
+   "expectRed": "shares_are_held"
+  },
+  {
+   "id": "G14-4",
+   "mutant": "a trade's R is counted from its entry, before it was known",
+   "file": "api/services/member_own_data.py",
+   "from": "        d = _placed(t.get(\"exitDate\"), today, skipped)",
+   "to": "        d = _placed(t.get(\"entryDate\"), today, skipped)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_own_data.py",
+   "expectRed": "never_from_its_entry"
+  },
+  {
+   "id": "G14-5",
+   "mutant": "an entry in another symbol is drawn on this chart",
+   "file": "api/services/member_own_data.py",
+   "from": "        if _norm_symbol(t.get(\"symbol\")) == sym:",
+   "to": "        if True:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_own_data.py",
+   "expectRed": "placed_on_their_session"
+  },
+  {
+   "id": "G14-6",
+   "mutant": "a trade the journal excludes from its statistics is counted in the average R",
+   "file": "api/services/member_own_data.py",
+   "from": "        if t.get(\"analyticsExcluded\") or t.get(\"rMultiple\") is None:",
+   "to": "        if t.get(\"rMultiple\") is None:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_own_data.py",
+   "expectRed": "never_from_its_entry"
+  },
+  {
+   "id": "G14-7",
+   "mutant": "a position closed in partial exits is counted as several entries",
+   "file": "api/services/member_own_data.py",
+   "from": "            by_position.setdefault(str(t.get(\"positionId\") or t.get(\"id\")), t.get(\"entryDate\"))",
+   "to": "            by_position.setdefault(str(t.get(\"id\")), t.get(\"entryDate\"))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_own_data.py",
+   "expectRed": "placed_on_their_session"
+  },
+  {
+   "id": "G14-8",
+   "mutant": "a full alert window counts 0 on days it could not see",
+   "file": "api/services/member_own_data.py",
+   "from": "    start = max(floors) if floors else min(starts)",
+   "to": "    start = min(starts)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_own_data.py",
+   "expectRed": "full_window"
+  },
+  {
+   "id": "G14-9",
+   "mutant": "a definition reading own data passes every share door",
+   "file": "api/services/member_own_data.py",
+   "from": "    reads = own_reads(definition)",
+   "to": "    reads = []",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_own_data.py",
+   "expectRed": "never_shared_listed_or_installed"
+  },
+  {
+   "id": "G14-10",
+   "mutant": "the share door mints a link for a definition reading own data",
+   "file": "api/services/user_definitions.py",
+   "from": "    _refuse_own_data(row)  # G14: the share door",
+   "to": "    pass",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_own_data.py",
+   "expectRed": "never_shared_listed_or_installed"
+  },
+  {
+   "id": "G14-12",
+   "mutant": "a link minted before the rule previews and installs a definition reading own data",
+   "file": "api/services/user_definitions.py",
+   "from": "    _refuse_own_data(doc)",
+   "to": "    pass",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_own_data.py",
+   "expectRed": "never_shared_listed_or_installed"
+  },
+  {
+   "id": "G14-13",
+   "mutant": "the bars door answers own data as an ordinary member series (nothing)",
+   "file": "api/services/member_series.py",
+   "from": "    if name.startswith(OWN_PREFIX):",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_own_data.py",
+   "expectRed": "bars_door_hands_own_data"
+  },
+  {
+   "id": "G14-14",
+   "mutant": "the chart asks for a chart-scoped own-data series without its symbol",
+   "file": "app/src/components/chart/engine/memberSeries.js",
+   "from": "  if (!isChartScopedOwnData(t)) return t",
+   "to": "  return t",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/memberOwnData.test.js",
+   "expectRed": "fetched for the chart symbol"
+  },
+  {
+   "id": "G14-15",
+   "mutant": "the chart's fetch window ignores the chart symbol",
+   "file": "app/src/components/chart/engine/useSecondarySources.js",
+   "from": "    const symbol = ownDataFetchSymbol(k, chartSymbol)",
+   "to": "    const symbol = k",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/memberOwnData.test.js",
+   "expectRed": "the chart asks for the scoped symbol"
+  },
+  {
+   "id": "I4-1",
+   "mutant": "a key is stored in plain text",
+   "file": "api/services/member_series.py",
+   "from": "                     \"created_at) VALUES (?,?,?,?,?,?,?)\", (user_id, name, host, placement, param, enc,",
+   "to": "                     \"created_at) VALUES (?,?,?,?,?,?,?)\", (user_id, name, host, placement, param, secret,",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_keys.py",
+   "expectRed": "stored_encrypted"
+  },
+  {
+   "id": "I4-2",
+   "mutant": "a saved key is answered back whole",
+   "file": "api/services/member_series.py",
+   "from": "    return MASK + secret[-4:] if len(secret) >= 12 else MASK",
+   "to": "    return secret",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_keys.py",
+   "expectRed": "answered_masked"
+  },
+  {
+   "id": "I4-3",
+   "mutant": "a keyed link may point at another host or plain http",
+   "file": "api/services/member_series.py",
+   "from": "        if (parts.scheme or \"\").lower() != \"https\" or (parts.hostname or \"\").lower() != auth.host:",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_keys.py",
+   "expectRed": "https_on_the_keys_own_host"
+  },
+  {
+   "id": "I4-4",
+   "mutant": "a keyed request follows redirects (the key could reach another address)",
+   "file": "api/services/member_series.py",
+   "from": "max_redirects=0 if auth is not None else 3",
+   "to": "max_redirects=3",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_keys.py",
+   "expectRed": "pinned_to_its_host"
+  },
+  {
+   "id": "I4-5",
+   "mutant": "a keyed request's failure quotes the library's message (the request URL, key included)",
+   "file": "api/services/member_series.py",
+   "from": "            raise FetchFailed(f\"the vendor at {auth.host} could not be read with your key {auth.name} (a link that \"",
+   "to": "            raise FetchFailed(f\"{e} the vendor at {auth.host} could not be read with your key {auth.name} (a link that \"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_keys.py",
+   "expectRed": "never_quoted"
+  },
+  {
+   "id": "I4-6",
+   "mutant": "a key still used by a link is deleted",
+   "file": "api/services/member_series.py",
+   "from": "    if users:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_keys.py",
+   "expectRed": "key_in_use"
+  },
+  {
+   "id": "I4-7",
+   "mutant": "a link holding the key itself is stored",
+   "file": "api/services/member_series.py",
+   "from": "        if auth.secret in url:",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_keys.py",
+   "expectRed": "holding_the_key_itself"
+  },
+  {
+   "id": "I4-8",
+   "mutant": "account deletion leaves the member's keys",
+   "file": "api/services/member_store_erasure.py",
+   "from": "    \"member_series_keys\",",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_keys.py",
+   "expectRed": "account_deletion_erases"
+  },
+  {
+   "id": "I4-9",
+   "mutant": "the shared fetch sends a header credential on a request that may redirect",
+   "file": "api/services/journal_two/note_connectors/providers/base.py",
+   "from": "    if extra_headers and (allowed_host is None or max_redirects != 0):",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_keys.py",
+   "expectRed": "header_credential"
+  },
+  {
+   "id": "I4-10",
+   "mutant": "the key field keeps the key after it is sent",
+   "file": "app/src/components/chart/builder/MemberDataPanel.jsx",
+   "from": "    setKeyForm((f) => ({ ...f, key: '' }))",
+   "to": "    setKeyForm((f) => ({ ...f }))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/MemberDataPanel.test.jsx",
+   "expectRed": "clears the key"
+  },
+  {
+   "id": "I4-11",
+   "mutant": "an agent's API whitelist lists the member's keys",
+   "file": "api/services/skill_whitelist.py",
+   "from": "    (r\"/member-series/keys\", \"the member's own vendor API keys (credentials, even masked)\"),",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_skill_whitelist.py",
+   "expectRed": "drifted"
+  }
+ ]
+}

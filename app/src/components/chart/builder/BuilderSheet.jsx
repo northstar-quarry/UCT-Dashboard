@@ -81,6 +81,7 @@ import Sheet from '../../mobile/Sheet'
 import ChoiceMenu from '../ChoiceMenu'
 import UIcon from '../../ui/UIcon'
 import { RecheckBadge, RecheckNotice } from './RecheckNotice'
+import { UsesPanel } from './UsesNotice'
 import { PORTAL_POPUP_ATTR } from '../ColorPicker'
 import { MARKER_SHAPES, MARKER_POSITIONS } from '../engine/defSchema'
 import { lexPine } from '../engine/ast/pine'
@@ -128,8 +129,15 @@ import MemberPane from './memberPane/MemberPane'
 // ⭐ STUDIO R5 — Inspect a bar. Loaded on demand: it brings the engine's headless export, which
 // this window's own first open does not need.
 const InspectBarPanel = lazy(() => import('./inspect/InspectBarPanel'))
+// ⭐ H13 — comments on a bar of a shared indicator, loaded when the Share tab is opened
+const BarComments = lazy(() => import('./comments/BarComments'))
 // ⭐⭐ H6 — why did a formula condition fire on a bar: loaded on demand, like Inspect a bar
 const WhyFiredPanel = lazy(() => import('./inspect/WhyFiredPanel'))
+// ⭐⭐ G2 — draw what you mean (marked bars to a rule): loaded on demand, like the two above
+const DrawRulePanel = lazy(() => import('./inspect/DrawRulePanel'))
+// ⭐ H11 / H14 — the refinement panel and the lesson, loaded when the draft's proofs are shown
+const ImprovementSuggestion = lazy(() => import('../proof/ImprovementSuggestion'))
+const TeachMe = lazy(() => import('../proof/TeachMePanel'))
 // ⭐⭐ H5 — the member's expected-signal marks: kept in the document (`meta.expectations`), re-checked on
 // every edit of the draft, and held up before Save when one fails (the member can still save on purpose)
 import ExpectationsPanel from './inspect/ExpectationsPanel'
@@ -155,6 +163,8 @@ import EvidenceTab from './EvidenceTab'
 import ProofBadges from '../proof/ProofBadges'
 import MemberDataPanel from './MemberDataPanel'
 import { LazySignalBacktest } from '../proof/signalBacktestDoor'
+// ⭐⭐ G13 — the draft as a Pine v6 script, checked against UCT's Pine engine first (lazy: `pineExportDoor`)
+import { LazyPineExport } from '../pineExport/pineExportDoor'
 import SharePanel from './SharePanel'
 import RunsOnLine from './RunsOnLine'
 import {
@@ -1676,6 +1686,8 @@ export default function BuilderSheet({
     return marks.find((m) => m.symbol === sym && m.tf === tf && m.output === markOutput && String(m.t) === String(bar.t)) || null
   }, [bars, marks, sym, tf, markOutput])
   const onRemoveMark = useCallback((m) => setMarks((prev) => removeMark(prev, m)), [])
+  // ⭐⭐ G2 — the start view's "Mark the bars I mean" opens the editor with the draw panel open
+  const [drawOpen, setDrawOpen] = useState(false)
 
   /** ⭐⭐ P1 — THE TYPED READ-BACK, through the ONE gate, over EVERY output. */
   const intentRead = useMemo(() => (baseDraft
@@ -2420,6 +2432,14 @@ export default function BuilderSheet({
     }
     return { ok: true }
   }, [formTrees, allRows, patchPlot])
+  // ⭐ H11 — a suggested refinement, applied ONLY on the member's press, through the same door as typing the number
+  // into its field. The suggestion names a setting of the previewed definition; it must still be the field's setting
+  // at the value it was measured from, or nothing changes and the member is told to ask again.
+  const applySuggestion = useCallback((setting, value) => {
+    const now = formSettings.find((s) => s.id === setting.id && s.value === setting.value)
+    if (!now) return { ok: false, message: 'The formula changed after this was suggested. Open the suggestion again.' }
+    return setFormSetting(now, value)
+  }, [formSettings, setFormSetting])
   if (!open) return null
 
   const isEditor = view === 'editor'
@@ -2654,6 +2674,12 @@ export default function BuilderSheet({
                   data-guide="builder.writeMyself" onClick={() => { writeMyself(); setBuildMode('formula') }}>
                   Write the formula myself →
                 </button>
+                {Array.isArray(bars) && bars.length > 0 ? (
+                  <button type="button" className={styles.writeLink} data-testid="start-draw"
+                    onClick={() => { writeMyself(); setBuildMode('formula'); setDrawOpen(true) }}>
+                    Mark the bars I mean, and get the rule →
+                  </button>
+                ) : null}
               </section>
             )}
 
@@ -2750,6 +2776,13 @@ export default function BuilderSheet({
             ) : null
           })()}
 
+          {/* H4 — what the open definition is built on (pinned copies, the update offer when a source's maths
+              moved) and the door to build a new indicator on it (`UsesNotice.jsx`). */}
+          {editing && (() => {
+            const openRow = (Array.isArray(rows) ? rows : []).find((r) => r && r.def_id === editing.defId)
+            return openRow ? <UsesPanel key={openRow.def_id} row={openRow} /> : null
+          })()}
+
           {/* W5-T18 - the server's per-lane answer for the open definition (runtime rows
               only; an ast row carries no `server_lanes`, so nothing renders). */}
           {editing && (() => {
@@ -2812,6 +2845,17 @@ export default function BuilderSheet({
           {result?.ok && previewDefinition && Array.isArray(bars) && bars.length > 0 ? (
             <LazySignalBacktest def={previewDefinition} bars={bars} tf={tf} sym={sym} />
           ) : null}
+          {/* ⭐ H11 — one refinement from the backtest, against the base rate, applied only on the member's press */}
+          {result?.ok && previewDefinition && Array.isArray(bars) && bars.length > 0 ? (
+            <Suspense fallback={null}>
+              <ImprovementSuggestion def={previewDefinition} bars={bars} tf={tf} sym={sym}
+                onApply={formSettings.length ? applySuggestion : null} />
+            </Suspense>
+          ) : null}
+          {/* ⭐ H14 — the draft explains itself, read from its own tree */}
+          {previewDefinition ? <Suspense fallback={null}><TeachMe def={previewDefinition} /></Suspense> : null}
+          {/* ⭐⭐ G13 — Export to Pine (closed until opened; offered only once checked against UCT's Pine engine) */}
+          {result?.ok && previewDefinition ? <LazyPineExport def={previewDefinition} /> : null}
           {/* ⭐⭐ H6 — WHY DID IT FIRE HERE: the draft's clauses on a bar of this chart. Closed until opened. */}
           {result?.ok && previewDefinition && Array.isArray(bars) && bars.length > 0 ? (
             <Suspense fallback={null}>
@@ -2821,6 +2865,16 @@ export default function BuilderSheet({
           ) : null}
           {/* ⭐⭐ H5 — the member's marked bars, answered by THIS draft on every change */}
           <ExpectationsPanel check={markCheck} onRemove={onRemoveMark} />
+          {/* ⭐⭐ G2 — DRAW WHAT YOU MEAN: the member's marked bars to a formula rule, counted by the engine on this
+              chart, written into the formula field only on "Use this rule" (the same door as a typed formula). */}
+          {Array.isArray(bars) && bars.length > 0 ? (
+            <Suspense fallback={null}>
+              <DrawRulePanel key={drawOpen ? 'draw-open' : 'draw'} bars={bars} sym={sym} tf={tf} marks={marks}
+                output={markOutput} onMark={sym && tf ? onMark : null} onRemoveMark={onRemoveMark}
+                defaultOpen={drawOpen} replaces={!!(source && source.trim())}
+                onApply={(proposal) => acceptProposal(proposal)} />
+            </Suspense>
+          ) : null}
 
           {/* ── PLOT 1's OWN ACKNOWLEDGEMENT ─────────────────────────────────
               ⛔⛔ GATED AND WORDED ON PLOT 1's OWN VERDICT, NOT THE SHEET-WIDE
@@ -3433,6 +3487,15 @@ export default function BuilderSheet({
               noun={noun === 'indicator' ? 'indicator' : 'formula'}
             />
           )}
+          {/* ⭐ H13 — comments on a bar of this (shared) indicator: the author and the members it is shared with.
+              The author's "Ask for a fix" puts the comment in the assistant's box; nothing changes until they send
+              it and press Apply. */}
+          {buildMode === 'share' && editing && Array.isArray(bars) && bars.length > 0 ? (
+            <Suspense fallback={null}>
+              <BarComments defId={editing.defId} bars={bars} tf={tf}
+                onPropose={(text) => { setPrefill({ text }); setBuildMode('ask') }} />
+            </Suspense>
+          ) : null}
 
 
                 {/* The member's own Pine, drawn whole — beside the script and the formula. */}

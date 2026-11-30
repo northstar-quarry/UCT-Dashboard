@@ -101,11 +101,19 @@ def _common(out: dict, plan: dict, attempts: list, template: str) -> list:
     assert out["isolated"] is True and out["data"].get("isolated", True) is True
     for n in out["data"]["nodes"]:
         h = n["handle"]
-        assert h["level"] == "none"
-        assert STORE.describe(ME, h["ref"], for_model=True) == {"type": h["type"]}
-        assert policy.project_for_model("handle", {"type": h["type"], "rowCount": h["rowCount"],
-                                                   "columns": [c["key"] for c in h["columns"]]},
-                                        level=h["level"]) == {"type": h["type"]}
+        # LINEAGE (AUDIT-1, 2026-11-29): a handle is `values` only when EVERY source that shaped it is authorized (the
+        # fundamentals pair today); anything else is `none`. Either way the handle carries no row value, and the
+        # envelope itself stays model-isolated (above).
+        assert h["level"] in ("none", "values")
+        cols = [c["key"] for c in h["columns"]]
+        want = {"type": h["type"]} if h["level"] == "none" else {"type": h["type"], "columns": cols, "rowCount": h["rowCount"]}
+        assert STORE.describe(ME, h["ref"], for_model=True) == want
+        assert policy.project_for_model("handle", {"type": h["type"], "rowCount": h["rowCount"], "columns": cols},
+                                        level=h["level"]) == want
+        if h["level"] == "values":
+            from api.services.uct_agent.study import catalog
+            t = STORE.get(ME, h["ref"])
+            assert t.sources and all(catalog.ai_authority(src) for src in t.sources), t.sources
     note = P.request_note(P.validate(plan)[0])
     assert not re.search(r"\d", note), note
     assert not re.search(r"\b[A-Z]{2,5}\b", note.replace("UCT", "")), note

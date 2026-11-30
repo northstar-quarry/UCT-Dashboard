@@ -68,7 +68,9 @@ down: any exception while evaluating is logged and the request proceeds.
 
 ⚠️ PER-PROCESS STATE: the counters live in the shared Limiter's in-memory
 storage, so a second web process would double every family's budget (the
-CLAUDE.md single-process roster).
+CLAUDE.md single-process roster). ⭐ With WEB_WORKERS > 1 they live instead in
+the container-wide table of api/services/shared_rate_store.py (one budget
+across every web process); with one process nothing changes.
 
 ⚠️ THE NUMBERS ARE STARTING CEILINGS, NOT MEASUREMENTS. They are set well above
 what one member's browser does (the tiers below say why), so shadow mode can
@@ -606,8 +608,13 @@ def _exempt_member(key: str) -> bool:
 
 
 def ip_label(ip: str) -> str:
-    """A salted hash of the client IP -- the only form an IP takes here."""
-    return "ip:" + hashlib.sha256(_SALT + (ip or "unknown").encode("utf-8")).hexdigest()[:16]
+    """A salted hash of the client IP -- the only form an IP takes here.
+
+    ⛔ With several web processes the salt is the SHARED table's (shared_rate_store.policy_salt), never this
+    process's own: a per-process salt would give one IP a different key, so a different budget, in every process."""
+    from api.services.shared_rate_store import policy_salt
+    salt = policy_salt() or _SALT
+    return "ip:" + hashlib.sha256(salt + (ip or "unknown").encode("utf-8")).hexdigest()[:16]
 
 
 def _member_id_blocking(token: str) -> str | None:
@@ -707,7 +714,20 @@ def status_snapshot() -> dict:
                      for name, f in FAMILIES.items()},
         "exempt": sorted(EXEMPT),
         "over_limit": rows,
+        # several web processes: the container-wide table the family counters live in (absent in the single process)
+        **_shared_table_status(),
     }
+
+
+def _shared_table_status() -> dict:
+    try:
+        from api.services import shared_rate_store, web_roles
+        if not web_roles.multiprocess():
+            return {}
+        st = shared_rate_store.policy_limiter().storage
+        return {"shared_table": {"path": st.path, "slots": st.slots, "full_fail_open": st.full_count()}}
+    except Exception as e:  # noqa: BLE001 - a status read never fails
+        return {"shared_table": {"error": type(e).__name__}}
 
 
 # ── the decision ─────────────────────────────────────────────────────────────
@@ -729,9 +749,14 @@ async def evaluate(scope, m: str):
             limit = EXEMPT_LIMITS[family]
         item = _item(limit)
         ns = SCOPE_PREFIX + family
-        if limiter.limiter.hit(item, ns, key):
+        # ⭐ With several web processes the family counters live in ONE table every process maps
+        # (api/services/shared_rate_store.py), so a follower never doubles a member's budget; one
+        # process: the shared Limiter's own storage, exactly as before.
+        from api.services.shared_rate_store import policy_limiter
+        pl = policy_limiter()
+        if pl.hit(item, ns, key):
             return None
-        reset = float(limiter.limiter.get_window_stats(item, ns, key).reset_time)
+        reset = float(pl.get_window_stats(item, ns, key).reset_time)
     except Exception as e:  # noqa: BLE001 -- a limiter must never take the site down
         logger.warning("[rate-limit-policy] evaluation failed open on %s: %s",
                        prefix, type(e).__name__)

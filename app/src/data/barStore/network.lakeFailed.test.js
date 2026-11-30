@@ -2,6 +2,7 @@
 // notified subscribeSettled whatever the load's outcome, so a thrown load read "nothing more is coming" (lakePending false)
 // and woke the hold to paint the shallow rows. A failed load leaves the depth due (a later load asks again); a load that
 // answered (even with nothing older) settles it, as before.
+// (follow-up of #3391, F1) the failed load now also reads lakeUnavailable and wakes its waiters (still due, not settled).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
 import { createNetwork } from './network'
@@ -23,7 +24,9 @@ function world(olderBars) {
 }
 
 describe('a lake load that failed settles nothing (F2)', () => {
-  it('a thrown load: the lake stays due and no settle is notified', async () => {
+  // (follow-up of #3391, F1) ...but it is no longer silent: still due (lakePending: a later load asks again), marked
+  // UNAVAILABLE (lakeUnavailable) and its waiters woken, so a hold on it ends and the chart paints with its note
+  it('a thrown load: the lake stays due, reads unavailable, and its waiters are woken', async () => {
     const w = world(vi.fn(async () => { throw new Error('lake down') }))
     w.net.fetchOnce(w.key)
     await vi.advanceTimersByTimeAsync(20)
@@ -34,7 +37,8 @@ describe('a lake load that failed settles nothing (F2)', () => {
     await w.net.lakeSeed(w.key)
     await vi.advanceTimersByTimeAsync(0)
     expect(w.net.lakePending(w.key)).toBe(true)
-    expect(settled).not.toHaveBeenCalled()
+    expect(w.net.lakeUnavailable(w.key), 'a failed lake load read as one still coming').toBe(true)
+    expect(settled, 'a failed lake load woke nobody: a hold on it waited for its bound').toHaveBeenCalled()
   })
 
   it('CONTROL: a load that answered with nothing older settles the depth and notifies it', async () => {

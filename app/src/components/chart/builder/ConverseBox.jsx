@@ -33,7 +33,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   newAuthoringState, openAuthoringState, applyTurn, undo, readback, isDirty, PATCH_CONTRACT,
 } from './authoring'
-import { converseTurn, transcriptSnippets, distinctNotUnderstood } from './authoring/converseClient'
+import { converseTurn, transcriptSnippets, distinctNotUnderstood, dataGapLines } from './authoring/converseClient'
 import MessageLength from './authoring/MessageLength'
 import { classifyTurn, OUTCOMES } from './authoring/turnOutcome'
 import { settleScript, checkScript, scriptNeedsFixing } from './authoring/scriptAnswer'
@@ -55,6 +55,11 @@ import { renamePatch } from './authoring/memberNamePatch'
 import { ackCheckboxText } from './authoring/repaintWarning'
 import { marksOf, checkMarks, newlyFailing, failureLines } from './inspect/expectations'
 import { useMarkCompute, markComputeNow, loadMarkCompute } from './inspect/markCompute'
+import { PICTURE_ACCEPT, readPicture } from './authoring/picturePick'
+import { compareReadings, sparkPath, firstDrawn } from './authoring/assumptionFlips'
+// ⭐⭐ G3 — the app's one dictation button (Whisper through `/api/voice/transcribe`, the browser's speech as the
+// fallback): no second transcription path, no new dependency
+import VoiceInputButton from '../../../pages/journal-2-0/components/VoiceInputButton'
 
 // ⭐ UCT Signature (Direction A, owner 2026-11-16): sentence-case labels, an input well,
 // soft buttons — the primary one step brighter, never gold. Gold is only the ✦ mark.
@@ -80,8 +85,24 @@ const S = {
   row: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' },
   button: { minHeight: 28, padding: '0 12px', background: 'rgba(248,247,243,.06)', color: '#ededed', border: 0, borderRadius: 7, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' },
   primary: { minHeight: 28, padding: '0 12px', background: 'rgba(248,247,243,.08)', color: '#f8f7f3', border: 0, borderRadius: 7, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' },
+  flips: { display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 },
+  picture: { display: 'flex', flexDirection: 'column', gap: 4, padding: 6, background: '#0f1012', border: '1px solid #26282c', borderRadius: 7 },
 }
 const dim = (style, disabled) => (disabled ? { ...style, opacity: 0.45, cursor: 'not-allowed' } : style)
+
+/** ⭐⭐ G5 — one reading drawn small: the last bars of its first drawn output, computed on this chart's bars. */
+function FlipPicture({ caption, outputs, testId }) {
+  const out = firstDrawn(outputs)
+  const d = out ? sparkPath(out.values) : ''
+  return (
+    <figure style={{ ...S.picture, margin: 0 }} data-testid={testId}>
+      <svg width="140" height="40" viewBox="0 0 140 40" role="img" aria-label={`${caption}: ${out ? out.key : 'nothing drawn'}`}>
+        {d ? <path d={d} fill="none" stroke="#c9c6be" strokeWidth="1.2" /> : null}
+      </svg>
+      <figcaption style={S.muted}>{caption}{d ? '' : ': nothing drawn on this chart'}</figcaption>
+    </figure>
+  )
+}
 
 /** Deterministic words for the engine's own disclosures (not model prose). */
 function changeLine(c) {
@@ -182,6 +203,27 @@ export default function ConverseBox({
   // ⭐ UCT SIGNATURE R2 — a new prefill (each opening hands a fresh object) replaces what is in the
   // box. It is only TYPED: no request is made until the member presses Send.
   useEffect(() => { if (prefill && typeof prefill.text === 'string') setMessage(prefill.text) }, [prefill])
+  // ⭐⭐ G1 — a picture of a chart for the next turn (`picturePick.js`), or null; the ref is what `send` reads
+  const [picture, setPictureState] = useState(null)
+  const pictureRef = useRef(null)
+  const setPicture = useCallback((p) => { pictureRef.current = p; setPictureState(p) }, [])
+  const fileRef = useRef(null)
+  const [pictureNote, setPictureNote] = useState('')
+  const pick = useCallback(async (e) => {
+    const file = e && e.target && e.target.files ? e.target.files[0] : null
+    if (e && e.target) e.target.value = ''
+    if (!file) return
+    const got = await readPicture(file)
+    setPicture(got)
+    setPictureNote(got ? '' : 'That file could not be read as a picture.')
+  }, [setPicture])
+  // ⭐⭐ G3 — a spoken request is TYPED into the box, never sent: the member reads it, changes it, presses Send
+  const heard = useCallback((spoken) => {
+    const said = String(spoken || '').trim()
+    if (!said) return
+    setMessage((m) => (m && m.trim() ? `${m.trimEnd()} ${said}` : said))
+    if (inputRef.current) inputRef.current.focus()
+  }, [])
   const [busy, setBusy] = useState(false)
   const [saving, setSaving] = useState(false)
   const [acked, setAcked] = useState(false)
@@ -270,7 +312,9 @@ export default function ConverseBox({
     }
     const disclosed = (result.changes || []).map(changeLine).filter(Boolean)
     logStudioAction(out.state.lineage, 'preview', { surface: 'sheet' })
-    say({ role: 'uct', kind: extra.kind || 'readback', updated: true, lines: ['Updated preview.', ...disclosed, ...out.readback.lines] })
+    // ⭐⭐ G5 — the door's assumptions for this change, each a one-tap change (only while this is the revision shown)
+    const flips = Array.isArray(extra.flips) && extra.flips.length ? { flips: extra.flips, revision: out.state.revision } : {}
+    say({ role: 'uct', kind: extra.kind || 'readback', updated: true, lines: ['Updated preview.', ...disclosed, ...out.readback.lines], ...flips })
   }, [commit, say])
 
   /** Run one envelope through the engine and report. */
@@ -317,8 +361,12 @@ export default function ConverseBox({
     const before = stateRef.current
     // ⭐ P3: the assistant's own replies (answer AND change) ride along as context.
     const snippets = transcriptSnippets(transcript)
-    say({ role: 'member', text: words })
+    // ⭐⭐ G1 — the picture rides with THIS turn (and its one repair) only, then the box is clear of it
+    const picked = pictureRef.current
+    const withPicture = picked ? { image: picked } : {}
+    say({ role: 'member', text: words, ...(picked ? { picture: picked.name } : {}) })
     setMessage('')
+    setPicture(null)
     // ⭐ SLICE 2 PRE-FLIGHT — an explicit other-symbol / timeframe request: no call.
     const caught = preflight(words, { sym, tf })
     if (caught) {
@@ -331,7 +379,7 @@ export default function ConverseBox({
     try {
       // ⭐⭐ H5 — the check is loaded before the turn lands, so the turn's marks are never "still loading"
       if (marksOf(before.working).length) await loadMarkCompute().catch(() => null)
-      let res = await converse({ message: words, state: before, gateCtx, snippets })
+      let res = await converse({ message: words, state: before, gateCtx, snippets, ...withPicture })
       let turn = classifyTurn(res)
       // ⭐ THE ANSWER IS A SCRIPT: this window's own engine judges it. While it does not run fully the
       // engine's refusal goes back for a repair, a bounded number of times; the entry leads with the
@@ -372,7 +420,7 @@ export default function ConverseBox({
         const dry = applyTurn(stateRef.current, offeredEnvelope(turn, words), { gateCtx })
         const errors = dry.result && dry.result.status === 'refused' ? (dry.result.errors || []) : []
         if (errors.length) {
-          const again = await converse({ message: words, state: before, gateCtx, snippets,
+          const again = await converse({ message: words, state: before, gateCtx, snippets, ...withPicture,
             browserRefusal: { envelope: turn.envelope, errors: errors.map((e) => memberError(e).detail) } })
           const second = classifyTurn(again)
           if (second.outcome !== OUTCOMES.REFUSED) { res = again; turn = second }
@@ -381,6 +429,9 @@ export default function ConverseBox({
       const gaps = [
         ...distinctNotUnderstood(res).map((n) => `Not understood: "${n.clause || n.text || ''}" — ${n.reason || ''}`),
         ...((res && res.unavailable) || []).map((n) => `Not available: ${n.column || n.name || ''} — ${n.reason || ''}`),
+        // ⭐⭐ H3 — data a formula cannot read, named by the door, with the public series UCT already reads and the
+        // data request it filed (`definition_conversation.with_data_gap`)
+        ...dataGapLines(res),
       ]
       if (turn.outcome === OUTCOMES.ANSWER) {
         say({ role: 'uct', kind: 'answer', reply: turn.reply, lines: [turn.reply, ...gaps] })
@@ -399,11 +450,12 @@ export default function ConverseBox({
       // assistant's name when the derived one is unreadable (`readableName.js`, the dock's rule): a
       // member read "EMA 10 · EMA 21 +2" on the chart for "EMA 10/21 Trend". The host shows it in its
       // name field, where the member can change it before saving.
-      applyEnvelope(offeredEnvelope(turn, words), turn.outcome === OUTCOMES.CHANGE ? { updated: true } : { reply: turn.reply })
+      applyEnvelope(offeredEnvelope(turn, words), turn.outcome === OUTCOMES.CHANGE
+        ? { updated: true, flips: (res && res.flips) || null } : { reply: turn.reply })
     } finally {
       setBusy(false)
     }
-  }, [busy, transcript, converse, gateCtx, sym, tf, say, applyEnvelope, offeredEnvelope, opensScripts])
+  }, [busy, transcript, converse, gateCtx, sym, tf, say, applyEnvelope, offeredEnvelope, opensScripts, setPicture])
 
   const applyValidPart = useCallback(() => {
     if (!partial) return
@@ -417,6 +469,79 @@ export default function ConverseBox({
       assumptions: Array.isArray(partial.envelope.assumptions) ? partial.envelope.assumptions : [],
     })
   }, [partial, say, applyEnvelope])
+
+  // ⭐⭐ G5 — A PRESSED ASSUMPTION RE-ISSUES ITS TURN, AND ASKS ONLY WHEN THE TWO READINGS DRAW DIFFERENTLY.
+  // The turn is re-sent against the indicator as it was BEFORE that turn (`undo` is pure: nothing is committed),
+  // the answer is tried by this engine without being written (`applyTurn` is pure), and both readings are computed
+  // on this chart's bars by the headless engine. The same drawing: nothing to choose, nothing changed. Different:
+  // both pictures, and only the member's pick applies anything. ⛔ Never applied by the press itself.
+  const [flipPick, setFlipPick] = useState(null)
+  const flipTo = useCallback(async (entry, flip, choice) => {
+    if (busy || saving) return
+    const cur = stateRef.current
+    if (!entry || cur.revision !== entry.revision || !cur.history.length) {
+      say({ role: 'uct', kind: 'flip', lines: ['That was for an earlier version; nothing was changed.'] })
+      return
+    }
+    const base = undo(cur)
+    say({ role: 'member', text: `${flip.about}: ${choice.label}` })
+    setFlipPick(null)
+    setPartial(null)
+    setBusy(true)
+    try {
+      const res = await converse({ message: choice.message, state: base, gateCtx, snippets: transcriptSnippets(transcript),
+        ...(choice.readings ? { readings: choice.readings } : {}) })
+      const turn = classifyTurn(res)
+      if (turn.outcome !== OUTCOMES.CHANGE || !turn.envelope) {
+        say({ role: 'uct', kind: 'refusal', lines: ['Nothing was changed.', turn.reply || memberRefusal(turn.gate, turn.reason)] })
+        return
+      }
+      // (a turn that CREATES the indicator keeps the assistant's name where the derived one is unreadable, as `send` does)
+      const envelope = !base.working
+        ? nameFromAssistant(base, turn.envelope, choice.message, gateCtx, keepAssistantName, keepAssistantLabel)
+        : turn.envelope
+      const dry = applyTurn(base, envelope, { gateCtx })
+      if (!dry.result || dry.result.status !== 'applied') {
+        const ops = Array.isArray(envelope.ops) ? envelope.ops : []
+        say({ role: 'uct', kind: 'refusal', errors: (dry.result && dry.result.errors) || [],
+          lines: ['Nothing was changed.', ...((dry.result && dry.result.errors) || []).map((e) => errorLine(e, ops, base.working))] })
+        return
+      }
+      const compute = await loadMarkCompute().catch(() => null)
+      if (stateRef.current !== cur) {
+        say({ role: 'uct', kind: 'flip', lines: ['That was for an earlier version; nothing was changed.'] })
+        return
+      }
+      const cmp = compareReadings(compute, cur.working, dry.state.working, { bars: barsRef.current, tf, symbol: sym })
+      if (cmp.status === 'same') {
+        say({ role: 'uct', kind: 'flip', lines: ['Both readings draw the same on this chart, so there is nothing to choose. Nothing was changed.'] })
+        return
+      }
+      setFlipPick({ from: cur, out: dry, label: choice.label, cmp, flips: (res && res.flips) || null })
+      say({ role: 'uct', kind: 'flip', lines: [cmp.status === 'differ'
+        ? 'The two readings draw differently on this chart. Pick one; nothing changes until you do.'
+        : `Pick one; nothing changes until you do. No pictures here: ${cmp.reason}.`] })
+    } finally {
+      setBusy(false)
+    }
+  }, [busy, saving, say, converse, gateCtx, transcript, sym, tf])
+  const keepAsBuilt = useCallback(() => {
+    setFlipPick(null)
+    say({ role: 'uct', kind: 'flip', lines: ['Kept as built. Nothing was changed.'] })
+  }, [say])
+  const useFlipped = useCallback(() => {
+    const pick = flipPick
+    setFlipPick(null)
+    if (!pick) return
+    if (stateRef.current !== pick.from) {
+      say({ role: 'uct', kind: 'flip', lines: ['That was for an earlier version; nothing was changed.'] })
+      return
+    }
+    say({ role: 'member', text: pick.label })
+    const apply = () => finishApplied(pick.out, { updated: true, flips: pick.flips })
+    if (heldForMarks(pick.from, pick.out.state.working, apply)) return
+    apply()
+  }, [flipPick, say, heldForMarks, finishApplied])
 
   const undoLast = useCallback(() => {
     const cur = stateRef.current
@@ -584,11 +709,31 @@ export default function ConverseBox({
         {transcript.map((t) => (
           <li key={t.id} data-role={t.role} data-kind={t.kind || 'member'}
             style={t.role === 'member' ? S.member : (t.kind === 'refusal' ? S.refusal : S.uct)}>
-            {t.role === 'member' ? t.text : (
+            {t.role === 'member' ? (
+              <>
+                {t.text}
+                {t.picture ? <span style={{ ...S.muted, display: 'block' }} data-testid="converse-member-picture">Picture attached: {t.picture}</span> : null}
+              </>
+            ) : (
               <>
                 <ul style={S.list}>{(t.lines || []).map((l, i) => <li key={i} style={t.kind === 'marks' ? { whiteSpace: 'pre-wrap' } : undefined}>{l}</li>)}</ul>
                 {t.reply && t.kind !== 'answer' && (
                   <p style={S.assistantReply} data-testid="converse-assistant-reply">UCT Agent: {t.reply}</p>
+                )}
+                {/* ⭐⭐ G5 — what was assumed for this change, each one tap from its other reading */}
+                {Array.isArray(t.flips) && t.flips.length > 0 && t.revision === state.revision && !(flipPick && flipPick.from === state) && (
+                  <div style={S.flips} data-testid="converse-flips">
+                    <span style={S.muted}>Assumed for you. Tap to change one:</span>
+                    {t.flips.map((f) => (
+                      <div key={f.id} style={S.row} data-flip={f.id}>
+                        <span style={S.muted}>{f.about}</span>
+                        {f.choices.map((c, i) => (
+                          <button key={i} type="button" style={dim(S.button, busy || saving)} data-testid="converse-flip"
+                            disabled={busy || saving} onClick={() => flipTo(t, f, c)}>{c.label}</button>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
                 )}
                 {/* ⭐ A SCRIPT ANSWER: the lines above are the ENGINE's verdict. The script opens in the
                     script editor, where it is checked again, previewed and saved like any pasted script. */}
@@ -647,6 +792,25 @@ export default function ConverseBox({
         </div>
       )}
 
+      {flipPick && flipPick.from === state && (
+        <div style={S.flips} role="group" aria-label="Pick a reading" data-testid="converse-flip-pick" data-status={flipPick.cmp.status}>
+          {flipPick.cmp.status === 'differ' && (
+            <div style={S.row}>
+              <FlipPicture caption="As built" outputs={flipPick.cmp.a} testId="converse-flip-picture-built" />
+              <FlipPicture caption={flipPick.label} outputs={flipPick.cmp.b} testId="converse-flip-picture-other" />
+            </div>
+          )}
+          <details style={S.muted} data-testid="converse-flip-words">
+            <summary>What the other reading builds</summary>
+            <ul style={S.list}>{readback(flipPick.out.state.working, flipPick.out.state, gateCtx).lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+          </details>
+          <div style={S.row}>
+            <button type="button" style={S.button} data-testid="converse-flip-keep" onClick={keepAsBuilt}>Keep as built</button>
+            <button type="button" style={S.button} data-testid="converse-flip-use" onClick={useFlipped}>{flipPick.label}</button>
+          </div>
+        </div>
+      )}
+
       {markHold && (
         <div style={S.row} role="alertdialog" data-testid="converse-marks-hold">
           <button type="button" style={S.button} data-testid="converse-marks-keep" onClick={dropHeld}>Keep it as it was</button>
@@ -673,6 +837,27 @@ export default function ConverseBox({
           onChange={(e) => setMessage(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(message) } }} />
         <MessageLength message={message} testId="converse-length" />
+        {/* ⭐⭐ G1 / G3 — a picture of a chart for this turn, and the request spoken instead of typed */}
+        <div style={S.row} data-testid="converse-extras">
+          <input ref={fileRef} type="file" accept={PICTURE_ACCEPT} hidden data-testid="converse-picture-input" onChange={pick} />
+          <button type="button" style={dim(S.button, busy || disabled)} data-testid="converse-attach-picture"
+            disabled={busy || disabled} onClick={() => fileRef.current && fileRef.current.click()}>
+            {picture ? 'Change the picture' : 'Attach a chart picture'}
+          </button>
+          {picture && (
+            <span style={S.hint} data-testid="converse-picture">
+              {picture.name}
+              <button type="button" style={S.button} data-testid="converse-picture-remove" onClick={() => setPicture(null)}>Remove</button>
+            </span>
+          )}
+          {pictureNote && <span style={S.muted} role="status" data-testid="converse-picture-note">{pictureNote}</span>}
+          <VoiceInputButton onTranscript={heard} disabled={busy || disabled} holdOnFailure hintInFlow />
+        </div>
+        {picture && (
+          <span style={S.muted} data-testid="converse-picture-says">
+            Every number read from the picture is listed as an assumption, so you can change it.
+          </span>
+        )}
         <div style={S.wellRow}>
           <span style={S.hint}><span style={S.spark} aria-hidden="true">✦</span>The UCT Agent writes it — you check the plain-English read-back</span>
           <span style={S.row}>

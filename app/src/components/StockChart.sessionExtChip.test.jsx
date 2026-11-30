@@ -124,11 +124,28 @@ describe('the Pre/Post word sits on the price scale, not on the pane', () => {
     await vi.waitFor(() => expect(chip.style.display).toBe('block'), { timeout: 4000 })
     const ext = created.filter((l) => l.options().color === '#f5a623')
     for (const l of ext) expect(l.options().title).toBe('')
+    // (2026-11-30, zero shifts) placed by transform: top/left stay 0, so following the price is never a layout shift
+    const at = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(chip.style.transform)
+    expect(at, 'the chip is placed by a translate').not.toBeNull()
+    expect(chip.style.left).toBe('0px')
+    expect(chip.style.top).toBe('0px')
+    const [x, y] = [parseFloat(at[1]), parseFloat(at[2])]
     // Starts AT the axis cell (no leftward overhang into the candles) …
-    expect(parseFloat(chip.style.left)).toBe(381)
+    expect(x).toBe(381)
     // … and sits entirely ABOVE the label centred on 120.
-    expect(parseFloat(chip.style.top) + parseFloat(chip.style.height)).toBeLessThanOrEqual(120 - 7)
+    expect(y + parseFloat(chip.style.height)).toBeLessThanOrEqual(120 - 7)
+    expect(Number.isInteger(x) && Number.isInteger(y), 'the same rounded pixels as before').toBe(true)
     expect(chip.style.pointerEvents).toBe('none')
+  })
+
+  it('the placement loop writes the chip place only as a transform (never top/left)', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const src = readFileSync(join(globalThis.process.cwd(), 'src/components/StockChart.jsx'), 'utf8').replace(/\r\n/g, '\n')
+    const start = src.indexOf('const sessionExtChipOn =')
+    const body = src.slice(start, src.indexOf('const loop = createAdaptiveFrameLoop', start))
+    expect(body, 'NON-VACUITY: the loop places it').toMatch(/el\.style\.transform = `translate\(/)
+    expect(body).not.toMatch(/el\.style\.(top|left)\s*=/)
   })
 
   it('does not render the chip when price labels are switched off', async () => {

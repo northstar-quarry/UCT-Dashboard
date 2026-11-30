@@ -40,6 +40,9 @@
    `visibility`, not `display`: the box still exists, so the legend-collapse measurement that
    reads around it is unchanged. Rail: `components/StockChart.lookbackPlacement.test.jsx`. */
 .rangeBar:not([data-placed]) { visibility: hidden; }
+/* (2026-11-29, zero shifts) the volume pane's readout, by the same rule: hidden until StockChart has pinned it at the
+   volume pane's top (`volumeLegendPlaced`), never painted at the 76% fallback first (it jumped 92 px, rig 46308953737) */
+.volLegend:not([data-placed]) { visibility: hidden; }
 
 /* Volume-pane legend — top-left of the volume pane: dollar volume + avg volume
    over the MA period. `top` is pinned live to the pane boundary by a rAF sampler. */
@@ -1075,6 +1078,20 @@
 
 /* Replay / Time Machine badge — shown in top-left of chart while replay mode is active.
    Gold-bordered to match the brand accent and signal "managed/active mode" to the user. */
+/* (follow-up of #3381) a timeframe press painted short of its view: the deep history still coming (a host with no pending
+   marker) or unavailable. Small, muted, out of the way, never over the candles' interaction. */
+.historyNote {
+  position: absolute;
+  left: 12px;
+  bottom: 34px;
+  z-index: 100;
+  font-size: 11px;
+  color: var(--text-muted);
+  background: rgba(0, 0, 0, 0.35);
+  border-radius: var(--radius-sm);
+  padding: 2px 8px;
+  pointer-events: none;
+}
 .replayBadge {
   position: absolute;
   top: 8px;
@@ -1133,6 +1150,10 @@
 .wrapper:hover .scaleToggle {
   opacity: 1;
 }
+/* (2026-11-30, zero shifts) hidden until it carries the chart's own price-axis width (`data-axis-w`, StockChart
+   applyPriceAxisW): drawn at the 56 px fallback first, it moved ~4 px when the width was published (diag 46385090099).
+   `visibility`, not `display`: its box exists, so nothing around it is measured differently. */
+.scaleToggle:not([data-axis-w]) { visibility: hidden; }
 
 /* Notebook visual audit issue 19: the A/L/% chips measured 17x11 px with 9 px
    type at 3.16-3.26:1 -- under WCAG 2.5.8's 24x24 target. Each chip is now at

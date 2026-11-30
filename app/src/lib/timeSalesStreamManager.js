@@ -22,6 +22,7 @@
 //   The last unsubscribe closes the stream and forgets the entry.
 
 import { TAS_CAP, fromSnapshot, mergePrints } from '../pages/terminal/panels/timeSalesModel'
+import { installPageUnloading, isPageUnloading, notifySoon } from './pageUnloading'
 
 export const tasStreamUrl = (sym) => `/api/stream/time-and-sales/${encodeURIComponent(sym)}`
 
@@ -40,6 +41,11 @@ function pageHidden() {
 function publish(entry, next) {
   entry.state = typeof next === 'function' ? next(entry.state) : next
   for (const fn of [...entry.listeners]) fn(entry.state)
+}
+/** publish's state change now, its listeners in a task of their own (a stream error: lib/pageUnloading.js notifySoon). */
+function publishSoon(entry, next) {
+  entry.state = typeof next === 'function' ? next(entry.state) : next
+  notifySoon(entry, () => { for (const fn of [...entry.listeners]) fn(entry.state) })
 }
 
 /** Close this entry's open stream (if any). Its handlers go inert: they check `entry.conn`. */
@@ -69,6 +75,7 @@ function open(entry) {
   publish(entry, (s) => (s.sym === sym && s.prints.length
     ? { ...s, status: 'reconnecting', reason: null }
     : { status: 'connecting', prints: [], session: null, reason: null, lastAt: null, sym }))
+  installPageUnloading()   // (review of #3400) the unloading listeners, before this stream can be aborted
   const es = new EventSource(tasStreamUrl(sym))
   const conn = { es, heard: false, closed: false }
   entry.conn = conn
@@ -101,12 +108,14 @@ function open(entry) {
     publish(entry, (s) => ({ ...s, status: 'unavailable', reason: d?.reason || null }))
   })
   es.onerror = () => {
+    // (2026-11-29) the document is being replaced (lib/pageUnloading.js): the detach's abort, not a network error
+    if (isPageUnloading()) return
     if (!live()) return
     if (es.readyState === 2) {
       conn.closed = true   // the browser will not retry; Retry or a tab return reopens
-      publish(entry, (s) => ({ ...s, status: conn.heard ? 'dropped' : 'failed' }))
+      publishSoon(entry, (s) => ({ ...s, status: conn.heard ? 'dropped' : 'failed' }))
     } else {
-      publish(entry, (s) => ({ ...s, status: 'reconnecting' }))
+      publishSoon(entry, (s) => ({ ...s, status: 'reconnecting' }))
     }
   }
 }

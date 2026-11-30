@@ -547,6 +547,24 @@ def test_PAUSE_and_RESUME_over_the_routes(app, monkeypatch):
     assert _events(r3.text)[-1] == {"t": "error", "status": 410, "detail": "That proposal's turn has expired (a proposal is good for 10 minutes). Ask again."}
 
 
+def test_ANOTHER_USERS_resume_never_discards_a_paused_turn(app, monkeypatch):
+    """AUDIT: /turn/resume looks the token up and pops it ONLY for its owner. A resume by another user (a guessed or
+    leaked token) is 410 and leaves the owner's paused proposal in place, so the owner can still resume it."""
+    token = "v2_someone_elses_turn"
+    entry = {"state": {"active_s": 0.0}, "uid": "another-member-id", "cid": "c-x", "voice": False,
+             "expires": time.time() + 600}
+    with rx._V2_LOCK:
+        rx._V2_PAUSED[token] = entry
+    try:
+        r = TestClient(app).post("/api/agent/turn/resume", json={"turnId": token, "id": "s1", "status": "done"})
+        assert _events(r.text)[-1]["t"] == "error" and _events(r.text)[-1]["status"] == 410
+        with rx._V2_LOCK:
+            assert rx._V2_PAUSED.get(token) is entry                 # still there for its owner
+    finally:
+        with rx._V2_LOCK:
+            rx._V2_PAUSED.pop(token, None)
+
+
 def test_FLAG_OFF_the_stream_route_serves_v1_and_never_registers_a_step_turn(app, monkeypatch):
     monkeypatch.delenv(v2.PLANNER_ENV)
     seen = []

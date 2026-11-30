@@ -57,6 +57,10 @@ import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutpu
 import { ledgerFor, ledgerEntry as ledgerEntryOf } from './ledger/ledger'
 import { STEP_TAG } from './ledger/types'
 import { compoundSeeds, stepPlanSeeds, followUpSeeds, notDoneSeeds, wholeSeeds } from './ledger/seeds'
+// M1 PR2a: the per-step target check registers itself with the ledger (shadow only: it fills step.targets and counts verdicts)
+import './ledger/targetCheck'
+import './ledger/items'
+import { inheritStep } from './ledger/inherit'
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
 import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, withStepParents } from './ledger/accountingRun.js'
 import { buildContext, refreshContext, manifestFor, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
@@ -662,7 +666,7 @@ function landDeferred(ops, created, names, approved = false) {
   const followNote = made.length
     ? `${made.map(([, n]) => `“${n}”`).join(' and ')} ${made.length === 1 ? 'was' : 'were'} still created and filled — say “open ${made[0][1]}” to try again.`
     : null
-  return ops.map(o => ({
+  return ops.map(o => inheritStep({
     action: o.action, target: realTarget(o),
     args: Object.fromEntries(Object.entries(o.args || {}).map(([k, v]) => [k, real(v)])),
     pendingLists, followNote,
@@ -673,7 +677,7 @@ function landDeferred(ops, created, names, approved = false) {
     // a step that was ON the card the member approved runs as approved (re-validated, never re-asked). Not saving over the open
     // layout: that replaces its saved copy with no Undo, and what was on the card was the board before this request changed it
     ...(approved && o.action !== 'layout.saveCurrent' ? { approvedStep: true } : {}),
-  }))
+  }, [o]))
 }
 
 // ⛔ A RECEIPT CLAIMS ONLY WHAT IS PROVEN. A change to the board is on screen the moment it
@@ -2544,6 +2548,12 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           return { failed: true, ask: { text: TARGET_CHECK_FAILED } }        // ⛔ fail closed: an unread check never writes
         }
       },
+      // ⭐ M1 PR2a: the PER-STEP target check (ledger/stepTargets.js), run AFTER every rail above (T0 first). Shadow: it fills
+      // step.targets and counts T1 / T2 / T3 — and returns null (the verdict is returned only under `on`, unreachable: S9)
+      steps: (ops, extra = {}) => {
+        const verdict = L().checkTargets(ops, { host, typed: text, pickedRefs, subjectAt: subject(), ...extra })
+        return verdict
+      },
     }
   }
   // ⛔ G1/G2 (AUDIT 11-23): THE GATE IN FRONT OF EVERY NLM-1 INSTANT WRITE. NLM-1 reads a message the readers do not take as an
@@ -2605,6 +2615,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         const allNamedWritten = targetTickers(typed, live, new Map(), lexiconFor(host).words).every(t => shown.has(t))
         if (rest.length === tops.length || !allNamedWritten || (rest.length && (await rails.ticker(rest))?.ask)) return 'ticker'
       }
+      // M1 PR2a: the per-step check on an instant path would DECLINE (never ask); shadow: counted only
+      // (AUDIT F2) under `on`, a step-target decline declines the instant reading (the message goes to the model, as v1 sends it)
+      if (rails.steps(ops, { instant: true, path: 'fast', disposition: 'apply' })?.decline) return 'step-target'
       return null
     } catch { return 'failed' }                                          // ⛔ fail closed: an unread gate never writes instantly
   }
@@ -3578,7 +3591,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         mark('escalate', unsentWords.join(','))
         env = { ...env, disposition: 'propose' }
       }
-      L().onEnvelope(env, 'model')
+      L().onEnvelope(env, 'model', refMap)
       const sources = res.data.usage?.citations || []
       const talk = env.disposition === 'answer' || env.disposition === 'unsupported'
       // the final reply replaces whatever streamed (or the streamed line goes, for anything else)
@@ -3919,6 +3932,12 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // NL-1: no wording-dependent approval shortcut — every indicator save shows its approval card
       const ops = nl1 ? withoutWordingApprovals(screenedOps) : screenedOps
       lastActionsRef.current = ops.map(o => o.action)
+      // M1 PR2a: the model seam — each step's ops on its own step's chart (T1–T3); shadow: counted, nothing asked or carded
+      // (read: each clause's own action + args, as the instant reader reads it — never its aiming: the target is what T1 judges)
+      const stepVerdict = rails.steps(ops, { disposition, path: 'model', read: (t) => { try { return fastParse(t, { host })?.ops || [] } catch { return [] } } })
+      // (AUDIT F2) under `on` (the only mode the ledger returns a verdict in — off / shadow: null, nothing changes) a step-target
+      // card or ask puts the plan on its approval CARD — never a silent apply of a plan whose steps write the wrong / unplaceable charts
+      if ((stepVerdict?.card || stepVerdict?.ask) && disposition === 'apply') disposition = 'propose'
       // ⭐ NL-1 CORRECTION ("no, I meant 15"): the Agent's previous change is reversed FIRST, through the
       // existing Undo — which refuses when the change is protected, on another board, or was modified since
       // (fingerprints). Only then does the corrected change run. If it cannot be reversed, nothing is undone
