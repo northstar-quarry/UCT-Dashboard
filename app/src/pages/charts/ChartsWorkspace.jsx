@@ -92,7 +92,7 @@ import VersionHistoryPanel, { VersionHistoryMenuItem, useVersionHistoryAvailable
 import vhStyles from './VersionHistory.module.css'
 import { recordBoardWrites, replayBoardWrites, applyColumnsSteps, boardDocumentPatch, commitBoardDocument, planColumnsFold } from './boardDocument'
 import { isWorkspaceDocArmed, workspaceDocVersion } from '../../lib/workspaceDoc'
-import { armBoardSnapshot, boardSnapshotEnabled, boardSnapshotHoldsKey, boardSnapshotRev, disarmBoardSnapshot, writeBoardSnapshot, BOARD_SNAPSHOT_PREF_KEYS } from '../../lib/boardSnapshot'
+import { armBoardSnapshot, boardSnapshotEnabled, refusesWhileProvisional, boardSnapshotRev, disarmBoardSnapshot, writeBoardSnapshot, BOARD_SNAPSHOT_PREF_KEYS } from '../../lib/boardSnapshot'
 import { jsonEqual } from '../../lib/jsonMerge3'
 import { addWidgetTab, resolveActiveTab } from './widgetTabs'
 import { createEmptyNamedLayout } from './dockCreate'
@@ -1057,10 +1057,10 @@ function ChartsWorkspaceBoard({ boardHidden = false }) {
   const prefsLoading = prefsLoadingRaw || boardProvisional
   // the record has done its job once the board is the server's (or was never seeded from it)
   useEffect(() => { if (!boardProvisional) disarmBoardSnapshot() }, [boardProvisional])
-  const setPrefRaw = useCallback((key, value, ...rest) => (boardProvisionalRef.current && boardSnapshotHoldsKey(key)
+  const setPrefRaw = useCallback((key, value, ...rest) => (refusesWhileProvisional(boardProvisionalRef.current, key)
     ? Promise.resolve(false) : hookPrefWriter(key, value, ...rest)), [hookPrefWriter])
   const setPrefMerged = useMemo(() => (typeof hookMergeWriter === 'function'
-    ? (key, updater, ...rest) => (boardProvisionalRef.current && boardSnapshotHoldsKey(key)
+    ? (key, updater, ...rest) => (refusesWhileProvisional(boardProvisionalRef.current, key)
       ? Promise.resolve(false) : hookMergeWriter(key, updater, ...rest))
     : hookMergeWriter), [hookMergeWriter])
   // ⛔ (2026-11-29, NO7 on #3309) THE BOARDS THIS PAGE WROTE ITSELF (the stored strings, the last few): the "preferences

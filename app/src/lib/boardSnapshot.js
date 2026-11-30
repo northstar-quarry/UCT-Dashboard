@@ -48,6 +48,9 @@ export const BOARD_SNAPSHOT_PREF_KEYS = Object.freeze([
 const HELD_KEYS = new Set(BOARD_SNAPSHOT_PREF_KEYS)
 /** Is `key` one the record stands in for (the only keys a provisional board refuses to write)? */
 export function boardSnapshotHoldsKey(key) { return HELD_KEYS.has(key) }
+/** The workspace's writers (ChartsWorkspace `setPrefRaw` / `setPrefMerged`): refuse `key` now? Only while the board is
+ *  provisional, and only a key the record holds; any other key goes on to the hook, which holds it for the read. */
+export function refusesWhileProvisional(provisional, key) { return !!provisional && boardSnapshotHoldsKey(key) }
 
 function safeStorage() {
   try { return typeof window !== 'undefined' ? window.localStorage : null } catch { return null }
