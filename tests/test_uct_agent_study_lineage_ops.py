@@ -204,3 +204,46 @@ def test_the_dates_only_inputs_are_real():
         assert name in O.OPS[op].inputs, (op, name)
         t = _run(op, name).table
         assert not {"run_len", "x"} & set(t.keys()), (op, t.keys())
+
+
+# ── read_periods: column sources over symbols whose served records come from DIFFERENT sources ────────────────────
+
+def _fake_period_record(served):
+    ends = ["2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31"]
+    rows = [{"period_end": e, "fiscal_period": f"Q{i + 1}", "values": {"revenue": 10.0 + i}} for i, e in enumerate(ends)]
+    info = {"today": ends[-1], "first": ends[0], "basis": "final", "behind": 0, "stale": False, "today_et": "2026-01-15",
+            "period_type": "quarterly", "filed": None, "member_source": "UCT fixture"}
+    return {"rows": rows, "missing": [], "notes": [], "served": served, "source_word": "statements", "info": info}
+
+
+def _read_periods_served(monkeypatch, served_by_sym):
+    """`read_periods` over INVENTED records: PR.load is patched to serve each symbol from the given source."""
+    from api.services.uct_agent.study import periods as PR
+    monkeypatch.setattr(PR, "load", lambda ds, sym, fields, **k: (_fake_period_record(served_by_sym[sym]), None))
+    res = O.OPS["read_periods"].run({}, {"ds": "fundamentals.quarterly", "symbols": list(served_by_sym),
+                                         "fields": ["revenue"], "last": 4}, {"user_id": 7, "turn_id": "t-lineage"})
+    assert res.table is not None, res.refusal
+    return res.table
+
+
+SOURCED_PERIOD_COLS = ("period_end", "fiscal_period", "revenue")
+
+
+def test_read_periods_columns_from_MIXED_served_sources_carry_unknown_lineage(monkeypatch):
+    """Two symbols served from different sources: every sourced column is UNKNOWN_LINEAGE (`one_source` of a mix), never
+    the dataset's or field's declared source; the table's `sources` still hold every served one."""
+    from api.services.uct_agent.study.ops import UNKNOWN_LINEAGE
+    other = ("fixture", "other_vendor")
+    t = _read_periods_served(monkeypatch, {"AAA": OK_SRC, "BBB": other})
+    for k in SOURCED_PERIOD_COLS:
+        assert tuple(t.column(k)["source"]) == UNKNOWN_LINEAGE, (k, t.column(k))
+    assert t.column("symbol").get("source") is None
+    assert {OK_SRC, other} <= set(t.sources)
+    assert X.model_level(t) == "none"
+
+
+def test_read_periods_columns_from_AGREEING_served_sources_carry_that_source(monkeypatch):
+    t = _read_periods_served(monkeypatch, {"AAA": OK_SRC, "BBB": OK_SRC})
+    for k in SOURCED_PERIOD_COLS:
+        assert tuple(t.column(k)["source"]) == OK_SRC, (k, t.column(k))
+    assert set(t.sources) == {OK_SRC}
