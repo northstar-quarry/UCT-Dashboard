@@ -1,7 +1,8 @@
 import {
-  forwardRef, lazy, Suspense, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
+  forwardRef, lazy, memo, Suspense, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
 } from 'react'
 import { LayerFrontFocusContext } from '../layerPaint'
+import { samePaneProps } from './samePaneProps'
 import { HIDDEN_LAYER_SELECTOR } from '../boardLayer'
 import useHistoryUserId from '../useHistoryUserId'
 import { recordIndicatorChange } from '../indicatorHistoryStore'
@@ -1956,4 +1957,8 @@ function _typedViewWindow(member, tf) {
   try { return viewWindowOfMemberDate(memberViewDate(member), tf) } catch { return null }
 }
 
-export default forwardRef(ChartPane)
+// ⚡ (2026-11-30, the 40 ms flip program) A PANE RENDERS WHEN WHAT IT IS ASKED FOR CHANGES (samePaneProps.js): its host's
+// fresh `stockChartProps` / `slots` literals of equal structure no longer re-render every double-buffer layer's pane on
+// every widget render (13 ChartPane renders a flip, profiled). Its own state, context and a changed prop render it as
+// before.
+export default memo(forwardRef(ChartPane), samePaneProps)
