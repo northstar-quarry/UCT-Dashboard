@@ -20681,6 +20681,8 @@ function StockChartBody({
       // rows its frame is counted in (a frame reaching past them is a short paint), and the replay view lock the next
       // symbol switch frames from (a pan or zoom in change-date mode; null outside replay or with none)
       rows: bars.length,
+      // (re-review of #3348) a switch still settling (its guard re-pins the frame on the next commit); a mirror write ends it
+      settling: !!pendingTfReframeRef.current,
       // (owner, 2026-11-27) the date box's anchor and the frame it gives THESE rows (the double buffer's proof); whether
       // the date is before them (its earliest bars are shown, with a note)
       ...(() => {
@@ -20723,6 +20725,11 @@ function StockChartBody({
       const lastIdx = bars.length - 1
       const from = lastIdx - f.fromRight, to = lastIdx - f.toRight
       ts.setVisibleLogicalRange({ from, to })
+      // ⛔ (re-review of #3348, F-NEW) A FRAME WRITTEN HERE ENDS A SWITCH'S SETTLING GUARD. The double buffer's mirror (and
+      // UCT Agent's Undo) states the frame outright; a guard still armed from this chart's own switch (a hidden pane
+      // re-targeted A -> B, or to the next row) would re-pin ITS outgoing width on the next commit, and a pane flipped
+      // in between would jump in front of the member. Later phases keep this frame (the bars-from-right remap).
+      pendingTfReframeRef.current = null
       appliedRangeRef.current = f.activeRange != null ? { val: f.activeRange, from, to } : null
       userViewLockedRef.current = !!f.locked; userLockedViewRef.current = f.lock ? { ...f.lock } : null; persistViewLock()
       // (owner, 2026-11-27) the double buffer's mirror also carries the front's REPLAY view lock (getDateMeta replayLock);
