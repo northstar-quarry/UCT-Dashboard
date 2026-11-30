@@ -157,7 +157,10 @@ export function boardLoopGate(vis) {
   if (!vis || !vis.layer || typeof vis.subscribe !== 'function') return null
   // (review of #3339, F3) `preparable`: a hidden handle about to be shown, the double buffer's slot (a CURRENT layer, its
   // bars kept forwarded), may be placed while hidden; a kept board's is not (a live tape would wake them all constantly)
-  return { paused: () => boardHiddenNow(vis), subscribe: vis.subscribe, preparable: () => !!vis.current && !vis.kept }
+  // (review R3) ...and only while the slot ITSELF is the hidden one on a SHOWN board: a slot on a hidden kept board
+  // (nested handles are current, never kept) is not about to be shown
+  return { paused: () => boardHiddenNow(vis), subscribe: vis.subscribe,
+    preparable: () => !!vis.current && !vis.kept && vis.ownState === 'hidden' && (!vis.parent || vis.parent.state === 'visible') }
 }
 
 /** The LAYER handle of the board this component sits on, or null (no handle, or the <Activity> mode's). Stable per

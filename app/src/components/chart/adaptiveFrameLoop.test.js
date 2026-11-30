@@ -179,7 +179,7 @@ describe('StockChart uses the adaptive loop for its chrome placement', () => {
     const src = fs.readFileSync(path.resolve(globalThis.process.cwd(), 'src/components/StockChart.jsx'), 'utf8')
     // Chrome placement, the extended-hours chip glue and the chip placement: all adaptive (each with the board
     // keep-alive's pause gate since #2901: boardVisibility.js `boardLoopGate`).
-    expect((src.match(/createAdaptiveFrameLoop\(\{ tick(, gate: boardLoopGate\(boardVisibilityRef\.current\))? \}\)/g) || []).length).toBeGreaterThanOrEqual(3)
+    expect((src.match(/createAdaptiveFrameLoop\(\{ tick(, gate: boardLoopGate\(boardVisibilityRef\.current\)(, prepare: true)?)? \}\)/g) || []).length).toBeGreaterThanOrEqual(3)
     // No loop re-arms itself every frame unconditionally. (The price-fade loop is finite: it
     // re-arms only `if (p < 1)` into `fadeRafRef`, and this pattern deliberately does not match it.)
     expect(src).not.toMatch(/\braf\s*=\s*requestAnimationFrame\(tick\)/)
@@ -264,7 +264,7 @@ describe('the shared frame chain (2026-11-29: a hover must not leave a frame loo
 // (2026-11-29, the arrow profile 46324869901: the placement tick ran 13-17 ms inside the frame that showed every flip)
 // A PARKED LOOP ABOUT TO BE SHOWN IS PLACED WHILE HIDDEN, AND A FLIP DOES NOT MEASURE IN ITS FIRST FRAME
 describe('prepared while hidden', () => {
-  function gated(tick, { preparable = true, hidden = false } = {}) {
+  function gated(tick, { preparable = true, hidden = false, optIn = true } = {}) {
     let id = 0
     let clock = 0
     const frames = new Map()
@@ -279,6 +279,7 @@ describe('prepared while hidden', () => {
       setTimer: (fn, ms) => { timers.set(++id, { fn, at: clock + ms }); return id },
       clearTimer: (i) => timers.delete(i),
       gate: G,
+      prepare: optIn,
       afterPaint: (fn) => { paints.push(fn); return () => false },
       now: () => clock,
       docHidden: () => hidden,
@@ -430,9 +431,46 @@ describe('StockChart tells its loops a commit made a hidden placement stale (rev
     const fs = await import('node:fs')
     const path = await import('node:path')
     const src = fs.readFileSync(path.resolve(globalThis.process.cwd(), 'src/components/StockChart.jsx'), 'utf8')
-    const gated = (src.match(/createAdaptiveFrameLoop\(\{ tick, gate: boardLoopGate\(boardVisibilityRef\.current\) \}\)\n\s+frameLoopsRef\.current\.add\(loop\)/g) || []).length
-    expect(gated, 'a gated loop not registered for invalidation').toBe((src.match(/createAdaptiveFrameLoop\(\{ tick, gate: boardLoopGate/g) || []).length)
+    const gated = (src.match(/createAdaptiveFrameLoop\(\{ tick, gate: boardLoopGate\(boardVisibilityRef\.current\), prepare: true \}\)\n\s+frameLoopsRef\.current\.add\(loop\)/g) || []).length
+    expect(gated, 'a preparing loop not registered for invalidation').toBe((src.match(/prepare: true \}\)/g) || []).length)
     expect(gated).toBeGreaterThanOrEqual(3)
     expect(src).toMatch(/useLayoutEffect\(\(\) => \{ for \(const l of frameLoopsRef\.current\) \{ try \{ l\.invalidate\(\) \} catch \{[^}]*\} \} \}\)/)
+  })
+})
+
+describe('review of #3339 (ea8056e): R1a, R2, R3', () => {
+  const fakes = (paints) => ({ raf: () => 1, caf: () => {}, setTimer: () => 2, clearTimer: () => {}, afterPaint: (fn) => { paints.push(fn); return () => false }, now: () => 0, docHidden: () => false })
+  const drain = (paints) => { for (let i = 0; i < 6; i++) { const due = paints.splice(0); for (const fn of due) fn() } }
+  it('R1a (red first) a hidden commit re-arms: invalidate() while parked places it again after paints', () => {
+    const paints = []
+    const G = { paused: () => true, subscribe: () => () => {}, preparable: () => true }
+    const loop = createAdaptiveFrameLoop({ tick: vi.fn(() => 'p'), gate: G, prepare: true, ...fakes(paints) })
+    loop.start()
+    loop.invalidate()
+    drain(paints)
+    expect(loop.isPrepared(), 'a hidden commit left the chart unplaced').toBe(true)
+  })
+
+  it('R2 (red first) a gated loop that did not opt in is never placed while hidden', () => {
+    const paints = []
+    const tick = vi.fn(() => 'p')
+    const G = { paused: () => true, subscribe: () => () => {}, preparable: () => true }
+    const loop = createAdaptiveFrameLoop({ tick, gate: G, ...fakes(paints) })
+    loop.start(); loop.wake(); loop.invalidate()
+    drain(paints)
+    expect(tick).not.toHaveBeenCalled()
+  })
+
+  it('R3 (red first) the REAL boardLoopGate: a hidden slot on a SHOWN board is preparable; on a hidden kept board, or shown, it is not', async () => {
+    const { createBoardVisibility, boardLoopGate } = await import('./boardVisibility')
+    const board = createBoardVisibility({ layer: true, kept: true })
+    const slot = createBoardVisibility({ layer: true, current: true, parent: board })
+    const g = boardLoopGate(slot)
+    slot.set('hidden')
+    expect(g.preparable(), 'the shadow slot of a shown board').toBe(true)
+    board.set('hidden')
+    expect(g.preparable(), 'a slot on a hidden kept board was prepared').toBe(false)
+    board.set('visible'); slot.set('visible')
+    expect(g.preparable(), 'the shown slot').toBe(false)
   })
 })

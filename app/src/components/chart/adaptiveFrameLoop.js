@@ -88,6 +88,9 @@ export function createAdaptiveFrameLoop({
   afterPaint = _afterPaint,
   now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()),
   docHidden = () => typeof document !== 'undefined' && document.hidden === true,
+  // (review of #3339, R2) placing while hidden is OPT-IN: only a loop whose owner invalidates it on every commit (StockChart's
+  // chrome placement) may be trusted across a flip; every other gated loop keeps the plain rule
+  prepare: prepareOptIn = false,
 }) {
   let frameId = null
   let timerId = null
@@ -105,7 +108,17 @@ export function createAdaptiveFrameLoop({
   let prepGen = 0
   let lastPrepAt = -Infinity
   // (review F3) only a handle about to be shown is prepared (the double buffer's hidden slot: `gate.preparable()`)
-  const mayPrepare = () => { try { return !!(gate && typeof gate.preparable === 'function' && gate.preparable()) } catch { return false } }
+  const mayPrepare = () => { if (!prepareOptIn) return false; try { return !!(gate && typeof gate.preparable === 'function' && gate.preparable()) } catch { return false } }
+  // schedule the hidden placement passes (the gap rule: at most one per PREPARE_MIN_GAP_MS)
+  const schedPrepare = () => {
+    if (preparing || !mayPrepare() || docHidden()) return
+    preparing = true
+    const g = ++prepGen
+    const go = () => { if (g === prepGen) prepare(PREPARE_TRIES, undefined) }
+    const wait = lastPrepAt + PREPARE_MIN_GAP_MS - now()
+    if (wait > 0) setTimer(() => afterPaint(go), wait)
+    else afterPaint(go)
+  }
 
   const clearPending = () => {
     if (frameId !== null) { caf(frameId); frameId = null }
@@ -222,14 +235,7 @@ export function createAdaptiveFrameLoop({
       if (parked) {
         // the hidden chart changed: its placement is stale until a pass after a paint places it again
         prepared = false
-        if (!preparing && mayPrepare() && !docHidden()) {
-          preparing = true
-          const g = ++prepGen
-          const go = () => { if (g === prepGen) prepare(PREPARE_TRIES, undefined) }
-          const wait = lastPrepAt + PREPARE_MIN_GAP_MS - now()
-          if (wait > 0) setTimer(() => afterPaint(go), wait)
-          else afterPaint(go)
-        }
+        schedPrepare()
         return
       }
       same = 0
@@ -250,7 +256,11 @@ export function createAdaptiveFrameLoop({
     },
     isIdle: () => idle,
     /** (review of #3339, F1) the chart committed or swapped a series: a placement made while hidden is stale. */
-    invalidate() { prepared = false },
+    invalidate() {
+      prepared = false
+      // (review R1a) a hidden commit RE-ARMS: the chart is placed again after a paint (the gap rule), not left unplaced
+      if (parked && !stopped) { if (preparing) { prepGen++; preparing = false } schedPrepare() }
+    },
     /** (tests) a hidden placement is trusted now */
     isPrepared: () => prepared,
   }

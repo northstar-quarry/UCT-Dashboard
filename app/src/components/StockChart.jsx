@@ -15872,7 +15872,7 @@ function StockChartBody({
       }
       return String(px)
     }
-    const loop = createAdaptiveFrameLoop({ tick, gate: boardLoopGate(boardVisibilityRef.current) })
+    const loop = createAdaptiveFrameLoop({ tick, gate: boardLoopGate(boardVisibilityRef.current), prepare: true })
     frameLoopsRef.current.add(loop)
     const _stop = loop.stop
     loop.stop = () => { frameLoopsRef.current.delete(loop); _stop() }
@@ -15974,7 +15974,7 @@ function StockChartBody({
       el.style.lineHeight = `${style.height}px`
       return key
     }
-    const loop = createAdaptiveFrameLoop({ tick, gate: boardLoopGate(boardVisibilityRef.current) })
+    const loop = createAdaptiveFrameLoop({ tick, gate: boardLoopGate(boardVisibilityRef.current), prepare: true })
     frameLoopsRef.current.add(loop)
     const _stop = loop.stop
     loop.stop = () => { frameLoopsRef.current.delete(loop); _stop() }
@@ -19119,7 +19119,7 @@ function StockChartBody({
       }
       return settled ? sig : null
     }
-    const loop = createAdaptiveFrameLoop({ tick, gate: boardLoopGate(boardVisibilityRef.current) })
+    const loop = createAdaptiveFrameLoop({ tick, gate: boardLoopGate(boardVisibilityRef.current), prepare: true })
     frameLoopsRef.current.add(loop)
     const _stop = loop.stop
     loop.stop = () => { frameLoopsRef.current.delete(loop); _stop() }
