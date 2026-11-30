@@ -187,3 +187,39 @@ def test_several_processes_spend_the_shared_table(monkeypatch, tmp_path):
     assert isinstance(lim.storage, srs.SharedWindowStorage)
     assert srs.policy_limiter() is lim
     web_roles._mem_limit_cache.clear()
+
+
+def test_no_dev_shm_fails_closed_to_one_process(monkeypatch, caplog):
+    """Review of #3353: never a table on the DATA_DIR volume (its salt would outlive every deploy and link ip labels
+    across them). With no RAM-backed home, several processes are refused and the reason is logged."""
+    import logging
+    from api.services import web_roles
+    real_isdir = os.path.isdir
+    monkeypatch.setattr(os.path, "isdir", lambda p: False if p == srs.SHM_DIR else real_isdir(p))
+    monkeypatch.delenv("WEB_RATE_STORE_PATH", raising=False)
+    assert srs.default_path() is None and not srs.available()
+    with pytest.raises(OSError):
+        srs.SharedWindowStorage()
+    monkeypatch.setenv("WEB_WORKERS", "4")
+    monkeypatch.setattr(web_roles, "MULTIPROCESS_READY", True)
+    monkeypatch.setattr(web_roles, "_warned", [])
+    monkeypatch.setattr(web_roles, "_read_container_memory_bytes", lambda: None)
+    web_roles._mem_limit_cache.clear()
+    with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+        assert web_roles.workers() == 1
+    assert "WEB_WORKERS=4 ignored: no /dev/shm" in caplog.text
+    # control: with a RAM-backed home the same settings run four processes
+    monkeypatch.setattr(os.path, "isdir", lambda p: True if p == srs.SHM_DIR else real_isdir(p))
+    assert srs.default_path() == srs.SHM_DIR + "/uct-web-route-policy.tbl"
+    assert web_roles.workers() == 4
+    web_roles._mem_limit_cache.clear()
+
+
+def test_a_full_table_says_so_once(tmp_path, caplog):
+    import logging
+    s = _store(tmp_path, slots=1)
+    s.incr("a", 60)
+    with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+        s.incr("b", 60)
+        s.incr("c", 60)
+    assert caplog.text.count("shared table FULL") == 1

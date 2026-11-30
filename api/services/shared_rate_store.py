@@ -48,13 +48,26 @@ MAX_PROBE = 64
 EMPTY = b"\x00" * 16
 
 
-def default_path() -> str:
+SHM_DIR = "/dev/shm"
+NO_SHM_REASON = ("no /dev/shm for the shared route-policy table (a table on the volume would keep its IP salt "
+                 "across deploys and link ip labels between them)")
+
+
+def default_path() -> str | None:
+    """Where the table lives: `WEB_RATE_STORE_PATH` if set (tests; an operator's own tmpfs), else /dev/shm, else
+    NONE. ⛔ Never the DATA_DIR volume (review of #3353): the table carries the IP-hash salt, and on the volume it
+    would survive every deploy, so ip labels would link across them. With no RAM-backed place, several processes
+    are refused instead (`web_roles.workers()` answers 1 and says why)."""
     explicit = os.environ.get("WEB_RATE_STORE_PATH", "").strip()
     if explicit:
         return explicit
-    if os.path.isdir("/dev/shm"):
-        return "/dev/shm/uct-web-route-policy.tbl"
-    return os.path.join(os.environ.get("DATA_DIR", "/data"), ".web-route-policy.tbl")
+    if os.path.isdir(SHM_DIR):
+        return SHM_DIR + "/uct-web-route-policy.tbl"
+    return None
+
+
+def available() -> bool:
+    return default_path() is not None
 
 
 def _hash(key: str) -> bytes:
@@ -99,6 +112,8 @@ class SharedWindowStorage(Storage):
     def __init__(self, path: str | None = None, slots: int | None = None, clock=time.time):
         super().__init__()
         self.path = path or default_path()
+        if not self.path:
+            raise OSError(NO_SHM_REASON)
         self.slots = int(slots or SLOTS)
         self.clock = clock
         self._tlock = threading.Lock()
@@ -154,6 +169,11 @@ class SharedWindowStorage(Storage):
                 return count
             if free is None:
                 self._full += 1
+                if self._full == 1 or self._full % 1000 == 0:
+                    import logging
+                    logging.getLogger("uvicorn.error").warning(
+                        "[rate-limit-policy] shared table FULL (%d slots, probe %d): %d hit(s) let through "
+                        "uncounted (fail open); raise WEB_RATE_STORE_SLOTS", self.slots, MAX_PROBE, self._full)
                 return 0                                   # FAIL OPEN: 0 is always within the limit
             # count + expiry first, the hash last: a writer killed in between leaves a never-used slot
             struct.pack_into("<IId", self.mm, free + 16, amount, 0, now + expiry)

@@ -115,6 +115,16 @@ def workers() -> int:
             _log.warning("[web-roles] WEB_WORKERS=%d ignored: %s; running the single process", n,
                          MULTIPROCESS_NOT_READY_REASON)
         return 1
+    if n > 1:
+        # ⛔ Fail CLOSED to one process when the shared route-policy table has no RAM-backed home (review of #3353):
+        # several processes without it would give every member N budgets.
+        from api.services import shared_rate_store
+        if not shared_rate_store.available():
+            if not _warned:
+                _warned.append(n)
+                _log.warning("[web-roles] WEB_WORKERS=%d ignored: %s; running the single process", n,
+                             shared_rate_store.NO_SHM_REASON)
+            return 1
     return max(1, min(memory_ceiling(), n))
 
 
