@@ -34,6 +34,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from array import array
 from datetime import date, datetime, timedelta
 from typing import Callable, Iterable, Optional, Sequence
 from zoneinfo import ZoneInfo
@@ -47,8 +48,6 @@ VENDOR_TOL = 0.01
 BAND_SLACK = 0.15
 #: a candidate factor this close to another (or to 1) is a SMALL factor: its ambiguity is listed for a later pass
 SMALL_FACTOR = 1.25
-#: unjudged rows (stream-only, outside every band) above this share of the judged rows refuse the series
-UNJUDGED_MAX = 0.005
 #: more spans than this (rows flipping basis bar by bar for months) is not a basis question: refused
 MAX_SPANS = 5000
 #: calendar days of one vendor read per tf (about one 50k-row page at full ETH density)
@@ -134,7 +133,7 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
 
     Returns {"tf", "rev", "status", "rescale": [(lo, hi, factor)], "rows", "judged", "rows_scaled", "by_factor",
     "unjudged", "ambiguous", "small_factor", "adj_events", "adj_basis", "digest"}. status: "ok" (nothing or spans to
-    scale, stamp), "partial" (spans, no stamp: a few rows unjudged), or a refusal: "ambiguous", "unjudged",
+    scale, stamp: every row judged, by the vendor, the band or its context), or a refusal: "ambiguous", "unjudged",
     "fragmented", "too-deep", "vendor-error", "empty", "no-events"."""
     from api.services import adjustment_basis as _ab
     from api.services import bars_sqlite
@@ -142,7 +141,7 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
     meta = meta if meta is not None else bars_sqlite.series_meta(tk, tf)
     events = sorted((str(d), float(r)) for d, r in events)
     out = {"tf": tf, "rev": int(meta.get("rev") or 0), "status": "ok", "rescale": [], "rows": 0, "judged": 0,
-           "rows_scaled": 0, "by_factor": {}, "by_judge": {"vendor": 0, "band": 0}, "unjudged": 0, "ambiguous": 0,
+           "rows_scaled": 0, "by_factor": {}, "by_judge": {"vendor": 0, "band": 0, "context": 0}, "unjudged": 0, "ambiguous": 0,
            "ambiguous_sample": [], "small_factor": False, "adj_events": None, "adj_basis": None}
     if not events:
         out["status"] = "no-events"
@@ -151,21 +150,13 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
     vendor = vendor or (lambda f, t: _default_vendor(tk, tf, f, t))
     take = take or _default_take
     it = iter(stored if stored is not None else bars_sqlite.iter_ts_close(tk, tf))
-    spans: list = []
-    cur = None                                   # [lo, last_ts, factor] of the open span
-
-    def close_span():
-        nonlocal cur
-        if cur is not None:
-            spans.append((cur[0], cur[1] + 1, cur[2]))
-            cur = None
-
+    # One verdict per judged row, compact: ts, factor (0 = none), how (V vendor, B band, U unjudged, A ambiguous).
+    v_ts, v_f, v_how = array("q"), array("d"), bytearray()
     window: list = []
     win_end = None
     day_cache: dict = {}
 
     def flush(rows):
-        nonlocal cur
         if not rows:
             return
         frm, to = _session(rows[0][0]), _session(rows[-1][0])
@@ -185,25 +176,9 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
                     out["ambiguous_sample"].append([s, c, f])
                 if _is_small(cands):
                     out["small_factor"] = True
-                close_span()
-                continue
-            if how == "unjudged":
-                out["unjudged"] += 1
-                close_span()
-                continue
-            out["judged"] += 1
-            out["by_judge"][how] += 1
-            key = f"{f:.6g}"
-            out["by_factor"][key] = out["by_factor"].get(key, 0) + 1
-            if abs(f - 1.0) < 1e-12:
-                close_span()
-                continue
-            out["rows_scaled"] += 1
-            if cur is not None and abs(cur[2] / f - 1.0) < 1e-12:
-                cur[1] = int(ts)
-            else:
-                close_span()
-                cur = [int(ts), int(ts), f]
+            v_ts.append(int(ts))
+            v_f.append(float(f) if how in ("vendor", "band") else 0.0)
+            v_how.append({"vendor": 86, "band": 66, "unjudged": 85, "ambiguous": 65}[how])
 
     try:
         for ts, c in it:
@@ -225,7 +200,6 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
                 win_end = (date.fromisoformat(s) + timedelta(days=_WINDOW_DAYS.get(tf, 120))).isoformat()
             window.append((int(ts), c))
         flush(window)
-        close_span()
     except Exception as e:  # noqa: BLE001 - a vendor or store read that failed refuses the series, never guesses
         out["status"] = "vendor-error"
         out["error"] = type(e).__name__
@@ -233,22 +207,72 @@ def plan_rows(tk: str, tf: str, events: Sequence, *, meta: Optional[dict] = None
     if not out["rows"]:
         out["status"] = "empty"
         return out
+
+    # ⛔ (review F1 of #3403) CONTEXT. A row is never left raw between scaled spans: the nearest VENDOR-judged rows on
+    # each side are its context. A band verdict that disagrees with BOTH is downgraded to unjudged; an unjudged row
+    # whose two vendor-judged neighbours carry the same factor takes it. Any row still unresolved REFUSES the series.
+    n = len(v_ts)
+    prev_v, nxt_v = [0.0] * n, [0.0] * n
+    last = 0.0
+    for k in range(n):
+        prev_v[k] = last
+        if v_how[k] == 86:
+            last = v_f[k]
+    last = 0.0
+    for k in range(n - 1, -1, -1):
+        nxt_v[k] = last
+        if v_how[k] == 86:
+            last = v_f[k]
+    same = lambda a, b: a > 0 and b > 0 and abs(a / b - 1.0) < 1e-12
+    for k in range(n):
+        if v_how[k] == 66 and prev_v[k] and nxt_v[k] and not same(v_f[k], prev_v[k]) and not same(v_f[k], nxt_v[k]):
+            v_how[k], v_f[k] = 85, 0.0
+            out["band_downgraded"] = out.get("band_downgraded", 0) + 1
+        if v_how[k] == 85 and same(prev_v[k], nxt_v[k]):
+            v_how[k], v_f[k] = 67, prev_v[k]                       # C: resolved by context
+            out["by_context"] = out.get("by_context", 0) + 1
+    spans: list = []
+    cur = None
+    for k in range(n):
+        how, f, ts = v_how[k], v_f[k], v_ts[k]
+        if how in (85, 65):
+            out["unjudged" if how == 85 else "ambiguous_left"] = out.get(
+                "unjudged" if how == 85 else "ambiguous_left", 0) + 1
+            if cur is not None:
+                spans.append((cur[0], cur[1] + 1, cur[2]))
+                cur = None
+            continue
+        out["judged"] += 1
+        out["by_judge"][{86: "vendor", 66: "band", 67: "context"}[how]] =             out["by_judge"].get({86: "vendor", 66: "band", 67: "context"}[how], 0) + 1
+        key = f"{f:.6g}"
+        out["by_factor"][key] = out["by_factor"].get(key, 0) + 1
+        if abs(f - 1.0) < 1e-12:
+            if cur is not None:
+                spans.append((cur[0], cur[1] + 1, cur[2]))
+                cur = None
+            continue
+        out["rows_scaled"] += 1
+        if cur is not None and abs(cur[2] / f - 1.0) < 1e-12:
+            cur[1] = ts
+        else:
+            if cur is not None:
+                spans.append((cur[0], cur[1] + 1, cur[2]))
+            cur = [ts, ts, f]
+    if cur is not None:
+        spans.append((cur[0], cur[1] + 1, cur[2]))
+    out.pop("ambiguous_left", None)
     out["rescale"] = spans
-    judged_pool = out["judged"] + out["unjudged"] + out["ambiguous"]
     if out["ambiguous"]:
         out["status"] = "ambiguous"
-    elif judged_pool and out["unjudged"] / judged_pool > UNJUDGED_MAX:
-        out["status"] = "unjudged"
+    elif out["unjudged"]:
+        out["status"] = "unjudged"                # never a MIXED series: a row left unresolved refuses it all
     elif len(spans) > MAX_SPANS:
         out["status"] = "fragmented"
     elif out["rows_scaled"] > max_rows:
         out["status"] = "too-deep"
-    elif out["unjudged"]:
-        out["status"] = "partial"
-    if out["status"] in ("ok", "partial"):
-        if out["status"] == "ok":
-            out["adj_events"] = [list(e) for e in events]
-            out["adj_basis"] = _ab.basis_id(events)
+    if out["status"] == "ok":
+        out["adj_events"] = [list(e) for e in events]
+        out["adj_basis"] = _ab.basis_id(events)
         out["digest"] = digest(tk, tf, out)
     else:
         out["rescale"] = []

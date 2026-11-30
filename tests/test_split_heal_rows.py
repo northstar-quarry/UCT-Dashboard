@@ -193,3 +193,75 @@ def test_U_rows_no_judge_can_place_refuse_the_series_unjudged(store):
     bs.put_bars("UNJ", "5", stored)
     p = _plan("UNJ", "5", [(days[8].isoformat(), 2.0)], truth, drop=odd)
     assert p["status"] == "unjudged" and p["unjudged"] == 40 and p["rescale"] == []
+
+
+def _f1_series(tk, odd_c):
+    """A x8 raw stretch whose middle row the vendor lacks and the band cannot place (its close `odd_c(b)`)."""
+    days = _sessions(12)
+    truth = _truth(random.Random(23), _grid("5", days))
+    k = 300
+    stored = [_scaled(b, 8.0) if _day(b["t"]) < days[8].isoformat() else b for b in truth]
+    stored[k] = dict(stored[k], o=odd_c(truth[k]), h=odd_c(truth[k]), l=odd_c(truth[k]), c=odd_c(truth[k]))
+    bs.put_bars(tk, "5", stored)
+    return days, truth, k
+
+
+def test_F1_an_unjudged_row_between_two_x8_neighbours_is_scaled_with_them(store):
+    days, truth, k = _f1_series("CTX", lambda b: b["c"] * 8.0 * 1.4)     # a raw print outside every band
+    p = _plan("CTX", "5", [(days[8].isoformat(), 8.0)], truth, drop={truth[k]["t"]})
+    assert p["status"] == "ok" and p["by_context"] == 1 and p["unjudged"] == 0
+    assert len(p["rescale"]) == 1                                         # one span through it: never left raw
+    _apply("CTX", "5", p)
+    assert _closes("CTX", "5")[truth[k]["t"]] == pytest.approx(truth[k]["c"] * 1.4, rel=1e-9)
+
+
+def test_F1_an_unresolvable_row_refuses_the_series_never_a_mixed_write(store):
+    days, truth, k = _f1_series("RFS", lambda b: b["c"] * 8.0 * 1.4)
+    drop = {truth[k]["t"]} | {b["t"] for b in truth[k + 1:k + 400]}         # its right context is band-only...
+    stored_after = {b["t"] for b in truth[k + 1:k + 400]}
+    rows = {r[0]: r for r in _rows("RFS", "5")}
+    bs.put_bars("RFS", "5", [{"t": t, "o": rows[t][1] / 8.0, "h": rows[t][2] / 8.0, "l": rows[t][3] / 8.0,
+                              "c": rows[t][4] / 8.0, "v": rows[t][5]} for t in stored_after])   # ...and on factor 1
+    p = _plan("RFS", "5", [(days[8].isoformat(), 8.0)], truth, drop=drop)
+    assert p["status"] == "unjudged" and p["rescale"] == [] and "digest" not in p
+
+
+def test_F1_a_band_verdict_against_both_vendor_neighbours_is_downgraded(store):
+    days, truth, k = _f1_series("DWN", lambda b: b["c"])                  # looks adjusted to the band
+    p = _plan("DWN", "5", [(days[8].isoformat(), 8.0)], truth, drop={truth[k]["t"]})
+    assert p["band_downgraded"] == 1 and p["by_context"] == 1 and p["status"] == "ok"
+
+
+def test_undo_never_touches_a_row_written_after_the_heal(store):
+    days = _sessions(12)
+    truth = _truth(random.Random(29), _grid("5", days))
+    bs.put_bars("GAP", "5", [_scaled(b, 2.0) if _day(b["t"]) < days[8].isoformat() else b
+                             for b in truth if b["t"] != truth[50]["t"]])          # a hole at truth[50]
+    _apply("GAP", "5", _plan("GAP", "5", [(days[8].isoformat(), 2.0)], truth))
+    bs.put_bars("GAP", "5", [truth[50], dict(truth[60], c=truth[60]["c"] * 1.001)])   # a gap fill + a rewrite
+    assert bs.undo_split_basis("GAP", "5")["status"] == "reverted"
+    got = _closes("GAP", "5")
+    assert got[truth[50]["t"]] == truth[50]["c"]                                    # the gap row survives
+    assert got[truth[60]["t"]] == pytest.approx(truth[60]["c"] * 1.001)             # the rewrite survives
+    assert got[truth[0]["t"]] == pytest.approx(truth[0]["c"] * 2.0, rel=1e-12)      # the rest restored
+
+
+def test_W2_a_raced_series_is_replanned_and_retried_once(store, monkeypatch):
+    days = _sessions(12)
+    truth = _truth(random.Random(31), _grid("5", days))
+    bs.put_bars("RCE", "5", [_scaled(b, 2.0) if _day(b["t"]) < days[3].isoformat() else b for b in truth])
+    monkeypatch.setattr(drv, "_held_tfs", lambda s: ["5"])
+    import api.services.bars_api_roles as roles
+    monkeypatch.setattr(roles, "leader_only", lambda *a, **k: None)
+    one = lambda s: drv.plan_symbol(s, events=[(days[8].isoformat(), 2.0)],
+                                    rows_planner=lambda s2, tf, ev, max_rows: _plan(s2, tf, ev, truth))
+    dig = one("RCE")["tfs"]["5"]["digest"]
+    calls = []
+
+    def racing(sym, plans):
+        calls.append(1)
+        if len(calls) == 1:                          # a tail write lands between the plan and the write
+            bs.put_bars("RCE", "5", [dict(truth[-1], c=truth[-1]["c"] * 1.0001)])
+        return bs.apply_split_basis(sym, plans)
+    out = drv.run(["RCE"], [dig], plan_one=one, apply=racing)
+    assert len(calls) == 2 and len(out["written"]) == 1 and _on_truth("RCE", "5", truth[:-1])

@@ -148,24 +148,7 @@ def run(symbols: Sequence[str], digests: Sequence[str], *, plan_one=None, apply=
         for sym in symbols:
             sym = sym.upper()
             try:
-                p = plan_one(sym)
-                plans = {}
-                for tf, ent in p["tfs"].items():
-                    if not ent.get("digest"):
-                        continue
-                    if ent["digest"] not in approved:
-                        _run_state["skipped"].append(f"{sym}:{tf}:plan-changed-or-not-approved")
-                        continue
-                    plans[tf] = {"rev": ent["rev"], "adj_events": ent.get("adj_events"),
-                                 "rescale": [tuple(x) for x in ent.get("rescale") or ()]}
-                if plans:
-                    res = apply(sym, plans)
-                    for tf, r in (res.get("by_tf") or {}).items():
-                        _run_state["written" if r.get("status") == "applied" else "skipped"].append(
-                            f"{sym}:{tf}:{r.get('status')}:{r.get('rows', 0)}")
-                    if res.get("rescaled"):
-                        ish._invalidate_served_caches(sym, res["rescaled"])
-                        _log.warning("[split-heal-driver] RESCALED %s %s", sym, res.get("rows_by_tf"))
+                _run_symbol(sym, approved, plan_one, apply, ish)
             except Exception as e:  # noqa: BLE001
                 _run_state["failed"] += 1
                 _log.warning("[split-heal-driver] %s failed: %s", sym, type(e).__name__)
@@ -174,6 +157,39 @@ def run(symbols: Sequence[str], digests: Sequence[str], *, plan_one=None, apply=
         return dict(_run_state)
     finally:
         _run_state.update(running=False, finished_at=time.time())
+
+
+def _run_symbol(sym, approved, plan_one, apply, ish, attempts: int = 2) -> None:
+    """Plan, write the approved series; a series that RACED (a write landed between the plan and the write) is
+    re-planned and retried once, still only on an approved digest."""
+    only = None
+    for attempt in range(attempts):
+        p = plan_one(sym)
+        plans = {}
+        for tf, ent in p["tfs"].items():
+            if not ent.get("digest") or (only is not None and tf not in only):
+                continue
+            if ent["digest"] not in approved:
+                _run_state["skipped"].append(f"{sym}:{tf}:plan-changed-or-not-approved")
+                continue
+            plans[tf] = {"rev": ent["rev"], "adj_events": ent.get("adj_events"),
+                         "rescale": [tuple(x) for x in ent.get("rescale") or ()]}
+        if not plans:
+            return
+        res = apply(sym, plans)
+        raced = []
+        for tf, r in (res.get("by_tf") or {}).items():
+            st = r.get("status")
+            if st == "raced" and attempt + 1 < attempts:
+                raced.append(tf)
+                continue
+            _run_state["written" if st == "applied" else "skipped"].append(f"{sym}:{tf}:{st}:{r.get('rows', 0)}")
+        if res.get("rescaled"):
+            ish._invalidate_served_caches(sym, res["rescaled"])
+            _log.warning("[split-heal-driver] RESCALED %s %s", sym, res.get("rows_by_tf"))
+        if not raced:
+            return
+        only = set(raced)
 
 
 def _background(name: str, fn) -> dict:
