@@ -31,6 +31,8 @@ Started only by `POST /internal/reseal-cleanup/start` (service bearer; a followe
 """
 from __future__ import annotations
 
+from api.services import bar_volume as _bv
+
 import logging
 import threading
 import time
@@ -79,12 +81,12 @@ def _raw_range(sym: str, frm_ms: int, to_ms: int) -> list:
             break
         url = f"{nxt}{'&' if '?' in nxt else '?'}apiKey={client._api_key}"
     return [{"t": int(b["t"] / 1000), "o": bars_fetch._px(b["o"]), "h": bars_fetch._px(b["h"]),
-             "l": bars_fetch._px(b["l"]), "c": bars_fetch._px(b["c"]), "v": int(bars_fetch._bar_volume(b))}
+             "l": bars_fetch._px(b["l"]), "c": bars_fetch._px(b["c"]), "v": _bv.exact(bars_fetch._bar_volume(b))}
             for b in out]
 
 
 def _vals(b) -> tuple:
-    return (float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(b["v"] or 0))
+    return (float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), _bv.exact(b["v"]))
 
 
 def targets() -> list:

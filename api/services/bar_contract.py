@@ -22,6 +22,8 @@ Buckets are read off the single bucket helpers (`bar_rollup.tv_bucket_bounds` fo
 intraday; the session clock in `bars_fetch` for D/W/M closes).
 """
 from __future__ import annotations
+
+from api.services import bar_volume as _bv
 from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import os
@@ -175,7 +177,7 @@ def _same_values(row: dict, stored: tuple) -> bool:
         if c is None or sc is None:
             return False
         return abs(float(c) - float(sc)) <= 1e-9 * max(1.0, abs(float(sc))) and \
-            int(v or 0) == int(sv or 0)
+            _bv.same(v, sv)
     except (TypeError, ValueError, IndexError):
         return False
 

@@ -31,6 +31,7 @@ With the flag off the payload is unchanged (no `m1` key).
 """
 from __future__ import annotations
 
+from api.services import bar_volume as _bv
 import asyncio
 import logging
 import os
@@ -149,7 +150,7 @@ def on_am(sym: str, bar: dict) -> None:
         return
     try:
         t_ms = int(bar["t"])
-        row = (float(bar["o"]), float(bar["h"]), float(bar["l"]), float(bar["c"]), int(bar.get("v") or 0))
+        row = (float(bar["o"]), float(bar["h"]), float(bar["l"]), float(bar["c"]), _bv.exact(bar.get("v")))
     except Exception:
         return
     bucket = (t_ms // 1000) // BUCKET_S * BUCKET_S

@@ -192,7 +192,8 @@ def test_python_takes_one_result_row_per_chunk(store, n):
 def test_a_chunk_that_cannot_be_exact_refuses_the_whole_read(store):
     store("SPY", "D", 1500)
     conn = sqlite3.connect(b._DB_PATH)
-    conn.execute("UPDATE ohlcv SET v = 1.5 WHERE ticker='SPY' AND ts = ?", (20000101 + 700,))   # one fractional volume, mid-series
+    # one volume that cannot be exact, mid-series (a fractional one CAN since fix 3: it is split like the prices)
+    conn.execute("UPDATE ohlcv SET v = ? WHERE ticker='SPY' AND ts = ?", (2.0 ** 53, 20000101 + 700))
     conn.commit()
     conn.close()
     assert b.get_bars_packed("SPY", "D", 5000) is None

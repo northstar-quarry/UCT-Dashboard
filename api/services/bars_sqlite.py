@@ -8,6 +8,7 @@ First request for a ticker: full API fetch (~4-8 s), stored forever.
 Every subsequent request: delta fetch of only new bars (<200 ms).
 """
 from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
+from api.services import bar_volume as _bv
 import json
 import logging
 from datetime import datetime
@@ -2013,7 +2014,7 @@ def replace_ticker_tf_rows(ticker: str, tf: str, bars: list[dict]) -> tuple[int,
     tkr = ticker.upper()
     keep, _rej = _writable_bars(tkr, tf, bars)
     rows = [(tkr, tf, int(b["t"]), b.get("o"), b.get("h"), b.get("l"), b.get("c"),
-             int(b.get("v") or 0)) for b in keep]
+             _bv.exact(b.get("v"))) for b in keep]
     c = _conn()
     with _WRITE_LOCK:
         # ⛔ A rewrite that changes no value moves nothing (lead, 2026-11-29): the same rows -> no write, no rev, no
@@ -3052,22 +3053,28 @@ ROW_READER = get_bars
 _PACK_SCALE = 1 << 52
 _PACK_INV = 2.0 ** -52
 _PACK_PRICES = ("o", "h", "l", "c")
+#: ...and the volume, split the same way (fix 3, 2026-11-30): a stored volume can be fractional now (the vendor's
+#: fractional-share volume, 6 decimals), and SQLite's JSON renders a REAL to 15 digits, so it travels as three
+#: integers too. A whole volume comes back as the same int it always did.
+_PACK_COLS = _PACK_PRICES + ("v",)
 
 
 def _packed_sql() -> str:
     scale, limit = str(_PACK_SCALE), str(1 << 53)
-    whole = ", ".join(f"CAST({x} AS INTEGER) AS {x}_a" for x in _PACK_PRICES)
-    frac = ", ".join(f"({x} - {x}_a) * {scale} AS {x}_p" for x in _PACK_PRICES)
-    mid = ", ".join(f"CAST({x}_p AS INTEGER) AS {x}_b" for x in _PACK_PRICES)
-    rest = ", ".join(f"({x}_p - {x}_b) * {scale} AS {x}_q" for x in _PACK_PRICES)
-    cells = ", ".join(f"{x}_a, {x}_b, CAST({x}_q AS INTEGER)" for x in _PACK_PRICES)
+    whole = ", ".join(f"CAST({x} AS INTEGER) AS {x}_a" for x in _PACK_COLS)
+    frac = ", ".join(f"({x} - {x}_a) * {scale} AS {x}_p" for x in _PACK_COLS)
+    mid = ", ".join(f"CAST({x}_p AS INTEGER) AS {x}_b" for x in _PACK_COLS)
+    rest = ", ".join(f"({x}_p - {x}_b) * {scale} AS {x}_q" for x in _PACK_COLS)
+    cells = ", ".join(f"{x}_a, {x}_b, CAST({x}_q AS INTEGER)" for x in _PACK_COLS)
     exact = " AND ".join(
         f"({x} IS NULL OR (typeof({x}) = 'real' AND abs({x}) < {limit} AND {x}_q = CAST({x}_q AS INTEGER)))"
         for x in _PACK_PRICES)
+    exact += (f" AND (v IS NULL OR (typeof(v) IN ('integer', 'real') AND abs(v) < {limit}"
+              f" AND v_q = CAST(v_q AS INTEGER)))")
     # Parameters: (rows per chunk, ticker, tf, max_bars). One result row per chunk.
     return (
-        f"SELECT json_group_array(json_array(ts, {cells}, v)),"
-        f" min(({exact}) AND typeof(v) IN ('integer', 'null')), count(*) "
+        f"SELECT json_group_array(json_array(ts, {cells})),"
+        f" min({exact}), count(*) "
         f"FROM (SELECT *, {rest} FROM (SELECT *, {mid} FROM (SELECT *, {frac} FROM ("
         f"SELECT ts, o, h, l, c, v, {whole}, (row_number() OVER (ORDER BY ts DESC) - 1) / ? AS g FROM ("
         "SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? ORDER BY ts DESC LIMIT ?))))) GROUP BY g"
@@ -3094,13 +3101,13 @@ def _unpack(results) -> list[tuple] | None:
             continue
         if exact != 1:
             return None
-        for ts, oa, ob, oc, ha, hb, hc, la, lb, lc, ca, cb, cc, v in json.loads(text):
+        for ts, oa, ob, oc, ha, hb, hc, la, lb, lc, ca, cb, cc, va, vb, vc in json.loads(text):
             out.append((ts,
                         None if oa is None else oa + (ob + oc * inv) * inv,
                         None if ha is None else ha + (hb + hc * inv) * inv,
                         None if la is None else la + (lb + lc * inv) * inv,
                         None if ca is None else ca + (cb + cc * inv) * inv,
-                        v))
+                        None if va is None else (va if not vb and not vc else va + (vb + vc * inv) * inv)))
     out.sort(key=_packed_ts)        # neither the groups nor an aggregate's input come in a promised order
     return out
 
@@ -3146,7 +3153,9 @@ def _packed_self_test() -> bool:
         mem = sqlite3.connect(":memory:")
         try:
             mem.execute(ohlcv_ddl())
-            rows = [("T", "D", i, x, x / 3, x * 0.7, x / 2 + 0.1, i) for i, x in enumerate(_proof_values())]
+            # volumes: whole ones, and fractional ones at the vendor's 6 decimals (fix 3)
+            rows = [("T", "D", i, x, x / 3, x * 0.7, x / 2 + 0.1, i if i % 3 else round(i * 1000.123457 + 0.436787, 6))
+                    for i, x in enumerate(_proof_values())]
             mem.executemany("INSERT INTO ohlcv(ticker, tf, ts, o, h, l, c, v) VALUES (?,?,?,?,?,?,?,?)", rows)
             want = mem.execute("SELECT ts,o,h,l,c,v FROM ohlcv WHERE ticker='T' AND tf='D' ORDER BY ts").fetchall()
             got = _unpack(mem.execute(_PACKED_SQL, (_PROOF_CHUNK_ROWS, "T", "D", len(rows))))
@@ -3155,7 +3164,8 @@ def _packed_self_test() -> bool:
     except Exception:                                     # noqa: BLE001 — any failure is "not proven"
         return False
     return (got is not None and len(got) == len(want) == len(rows)
-            and all(g[0] == w[0] and g[5] == w[5] and all(_same_bits(x, y) for x, y in zip(g[1:5], w[1:5]))
+            and all(g[0] == w[0] and g[5] == w[5] and type(g[5]) is type(w[5])
+                    and all(_same_bits(x, y) for x, y in zip(g[1:5], w[1:5]))
                     for g, w in zip(got, want)))
 
 
@@ -3180,7 +3190,7 @@ def get_bars_packed(ticker: str, tf: str, max_bars: int) -> list[tuple] | None:
     """`get_bars(ticker, tf, max_bars)`, read in ONE sqlite step (see above): the same
     tuples, oldest first, every value equal to the row reader's. ``None`` means "this read
     cannot be made exactly in one step" (this sqlite did not pass the proof, a value outside
-    the proven range, a fractional volume, a sqlite without JSON functions): read the rows
+    the proven range, a sqlite without JSON functions): read the rows
     with `get_bars` instead. A database error other than a missing JSON function is the row
     reader's to raise."""
     rows = _packed_rows(ticker, tf, max_bars)
@@ -3937,10 +3947,10 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
         keep, snapped = _grid_rows(ticker.upper(), tf, keep, False)
         for b in keep:
             rows.append((ticker.upper(), tf, int(b.get("t", 0)), b.get("o"), b.get("h"),
-                         b.get("l"), b.get("c"), int(b.get("v") or 0)))
+                         b.get("l"), b.get("c"), _bv.exact(b.get("v"))))
         for b in snapped:
             snapped_rows.append((ticker.upper(), tf, int(b["t"]), b.get("o"), b.get("h"),
-                                 b.get("l"), b.get("c"), int(b.get("v") or 0)))
+                                 b.get("l"), b.get("c"), _bv.exact(b.get("v"))))
     if not rows and not snapped_rows:
         return 0
     last_lock_err: sqlite3.OperationalError | None = None
@@ -4166,10 +4176,10 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
         rows.append((
             ticker, tf, ts,
             b.get("o"), b.get("h"), b.get("l"), b.get("c"),
-            int(b.get("v") or 0),
+            _bv.exact(b.get("v")),
         ))
     snapped_rows = [(ticker, tf, int(b["t"]), b.get("o"), b.get("h"), b.get("l"),
-                     b.get("c"), int(b.get("v") or 0)) for b in snapped]
+                     b.get("c"), _bv.exact(b.get("v"))) for b in snapped]
 
     _verb = "INSERT OR IGNORE" if on_conflict == "ignore" else "INSERT OR REPLACE"
     last_lock_err: sqlite3.OperationalError | None = None

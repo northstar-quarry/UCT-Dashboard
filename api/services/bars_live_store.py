@@ -66,6 +66,7 @@ or event-loop thread; only member (interactive) reads queue one.
 from __future__ import annotations
 from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
+from api.services import bar_volume as _bv
 import json
 import logging
 import os
@@ -601,7 +602,7 @@ def _ingest_once(payload: dict, epoch, ffb, seq: int, rows: list) -> dict:
                 continue
             if ts < min_ts:
                 continue  # a bucket the stream does not fully own
-            row = (sym, ts, float(o), float(h), float(l), float(c), int(v or 0))
+            row = (sym, ts, float(o), float(h), float(l), float(c), _bv.exact(v))
             clean.append(row)
         b0 = min_ts - BUCKET_S
         moved_b0 = set()
@@ -614,7 +615,7 @@ def _ingest_once(payload: dict, epoch, ffb, seq: int, rows: list) -> dict:
                 continue
             if not (b0 <= mts < min_ts):
                 continue
-            _b0_stream.setdefault(sym, {})[mts] = (float(o), float(h), float(l), float(c), int(v or 0))
+            _b0_stream.setdefault(sym, {})[mts] = (float(o), float(h), float(l), float(c), _bv.exact(v))
             _b0_ver[sym] = _b0_ver.get(sym, 0) + 1
             moved_b0.add(sym)
         # Only a ticker holding the provider's half of the boundary bucket is rebuilt: one
@@ -721,7 +722,7 @@ def _parse_m1(m1) -> Optional[list]:
             sym, mts, o, h, l, c, v = m
             sym = sys.intern(str(sym).upper())
             mts = int(mts)
-            row = (float(o), float(h), float(l), float(c), int(v or 0))
+            row = (float(o), float(h), float(l), float(c), _bv.exact(v))
         except Exception:
             continue
         if mts % MINUTE_S or not _in_eth(mts):
@@ -1133,7 +1134,7 @@ def _backfill_one(sym: str, epoch: int, ffb_s: int) -> bool:
     if closed:
         _put_budgeted(bars_sqlite, sym, "5", closed, _t0)
     provider = {int(m["t"]): (float(m["o"]), float(m["h"]), float(m["l"]), float(m["c"]),
-                              int(m["v"] or 0))
+                              _bv.exact(m["v"]))
                 for m in mins if b0 <= int(m["t"]) < b0 + BUCKET_S}
     with _b0_write_lock:
         with _lock:
@@ -1408,7 +1409,7 @@ def daily_rows_from_snapshot(tickers: Iterable[dict], today_ymd: int) -> list[tu
             continue
         if not sym or min(o, h, l, c) <= 0:
             continue
-        out.append((sym, today_ymd, o, h, l, c, int(v)))
+        out.append((sym, today_ymd, o, h, l, c, _bv.exact(v)))
     return out
 
 
@@ -1611,7 +1612,7 @@ def _material(b: dict, r) -> bool:
         for k, x in (("o", r[1]), ("h", r[2]), ("l", r[3]), ("c", r[4])):
             if round(float(b[k]), PRICE_DP) != round(float(x), PRICE_DP):
                 return True
-        bv, sv = int(b.get("v") or 0), int(r[5] or 0)
+        bv, sv = _bv.exact(b.get("v")), _bv.exact(r[5])
         return abs(bv - sv) > max(SETTLE_VOL_REL * bv, SETTLE_VOL_ABS)
     except Exception:                      # noqa: BLE001 - unreadable: rewrite it
         return True
