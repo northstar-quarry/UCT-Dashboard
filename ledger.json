@@ -21314,6 +21314,56 @@
     "DXC",
     "UMC"
    ]
+  },
+  {
+   "id": "cloud/46331970609-1/COV-def-dd-arrows",
+   "at": "2026-11-30T00:57:43+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CELC",
+    "RYTM",
+    "DUK",
+    "ETON",
+    "BP",
+    "THO",
+    "UCB",
+    "INGR",
+    "INSM",
+    "AJG",
+    "OTLY",
+    "PLMR",
+    "AAP"
+   ],
+   "reused": [
+    "CELC",
+    "RYTM",
+    "DUK",
+    "ETON",
+    "BP",
+    "THO",
+    "UCB",
+    "INGR",
+    "INSM",
+    "AJG",
+    "OTLY",
+    "PLMR",
+    "AAP"
+   ]
+  },
+  {
+   "id": "cloud/46331970609-1/COV-def-tabs",
+   "at": "2026-11-30T00:57:43+00:00",
+   "source": "cloud",
+   "tickers": [
+    "YELP",
+    "TMO",
+    "GSHD"
+   ],
+   "reused": [
+    "YELP",
+    "TMO",
+    "GSHD"
+   ]
   }
  ]
 }
