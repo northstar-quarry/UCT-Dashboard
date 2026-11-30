@@ -26533,6 +26533,41 @@
     "SMCI",
     "BAND"
    ]
+  },
+  {
+   "id": "cloud/46511042974-1/ACT-smooth-m1",
+   "at": "2026-11-30T20:59:03+00:00",
+   "source": "cloud",
+   "tickers": [
+    "LNG",
+    "ARWR",
+    "HWM",
+    "MSIF",
+    "HLIO",
+    "NPCE",
+    "FULC",
+    "RF",
+    "BALL",
+    "GOOG",
+    "MEC",
+    "STC",
+    "ACTG"
+   ],
+   "reused": [
+    "LNG",
+    "ARWR",
+    "HWM",
+    "MSIF",
+    "HLIO",
+    "NPCE",
+    "FULC",
+    "RF",
+    "BALL",
+    "GOOG",
+    "MEC",
+    "STC",
+    "ACTG"
+   ]
   }
  ]
 }
