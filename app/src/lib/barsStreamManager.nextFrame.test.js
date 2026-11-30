@@ -1,4 +1,4 @@
-// ⭐ LEADING EDGE, THEN ONE ANIMATION FRAME (2026-11-25, objective 2). A developing bar used to wait for a
+// ⭐ LEADING EDGE, THEN ONE ANIMATION FRAME (2026-11-25, objective 2; since 2026-11-30 a timer at the gap's end: X1). A developing bar used to wait for a
 // trailing 250 ms timer; the first frame of a burst now dispatches at once, the rest coalesce to one
 // dispatch per pair per animation frame, and a long main-thread task backs the gap off toward the cap.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -78,6 +78,24 @@ describe('developing bars: leading edge, then one dispatch per animation frame',
     vi.advanceTimersByTime(16)
     frame()
     expect(got).toEqual([1.1, 1.2])
+  })
+
+  // ⚡ (2026-11-30, live tick -> paint p50 ~32 ms) flushed from a rAF callback, the bar's series.update() asked for its draw
+  // from inside a frame callback: drawn a whole frame later. The coalesced frame now goes in a TIMER task at its gap's end.
+  it("X1 the coalesced frame is flushed by a timer at its gap's end, never inside an animation frame", () => {
+    const { got, dev } = open()
+    dev(1.1)
+    const spy = vi.spyOn(globalThis, 'setTimeout')
+    dev(1.2)
+    expect(got).toEqual([1.1])
+    vi.advanceTimersByTime(15)
+    expect(got, 'inside the gap: still one dispatch per pair per gap').toEqual([1.1])
+    vi.advanceTimersByTime(1)
+    expect(got).toEqual([1.1, 1.2])
+    expect(rafQ.length, 'no animation frame asked for').toBe(0)
+    // ONE timer, armed for the gap's end: never a 0 ms loop polling the gap
+    expect(spy.mock.calls.filter(([, ms]) => ms != null && ms < 250).map(([, ms]) => ms)).toEqual([16])
+    spy.mockRestore()
   })
 
   it('each pair has its own leading edge', () => {

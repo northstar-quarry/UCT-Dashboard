@@ -208,10 +208,22 @@ function _flushDue(all) {
   }
 }
 
+// ⚡ (2026-11-30, live tick -> paint p50 ~32 ms on production) THE COALESCED FRAME IS FLUSHED BY A TIMER AT ITS GAP'S
+// END, not an animation frame. Dispatched inside a rAF callback, the bar's series.update() made lightweight-charts ask for
+// its draw with requestAnimationFrame from INSIDE a frame callback: that draw ran a whole frame later (+16.7 ms). From a
+// timer task, the draw it asks for lands in the coming frame. Still at most one dispatch per pair per gap (the floor is
+// one frame, LIVE_CANDLE_MIN_GAP_MS; the long-task guard backs it off as before).
 function _scheduleFlush() {
   if (_flush || _pendingBar.size === 0) return
-  if (!_pageHidden() && typeof requestAnimationFrame === 'function') {
-    _flush = { raf: requestAnimationFrame(() => { _flush = null; _flushDue(false); _scheduleFlush() }) }
+  if (!_pageHidden()) {
+    const now = _clock()
+    const gap = _currentGap(now)
+    let wait = Infinity
+    for (const key of _pendingBar.keys()) {
+      const last = _lastDevAt.get(key)
+      wait = Math.min(wait, last == null ? 0 : Math.max(0, gap - (now - last)))
+    }
+    _flush = { timer: setTimeout(() => { _flush = null; _flushDue(false); _scheduleFlush() }, Math.ceil(Number.isFinite(wait) ? wait : 0)) }
   } else {
     _flush = { timer: setTimeout(() => { _flush = null; _flushDue(true) }, _capMs()) }
   }

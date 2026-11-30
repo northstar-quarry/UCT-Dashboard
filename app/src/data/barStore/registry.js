@@ -20,7 +20,7 @@
 //       wake 'base' only base changes — `getBaseSnapshot` is the snapshot as of the last one
 //                   (the chart's setData / indicators / resample input, identity-stable
 //                   across every tick);
-//       wake 'dev'  only developing-bar changes, COALESCED to one call per animation frame
+//       wake 'dev'  only developing-bar changes, COALESCED to one call per task (a microtask; one frame on a hidden page)
 //                   (the latest snapshot), for a series.update() paint.
 //     Invalidation rule of the base view: it is replaced on EVERY non-dev change (baseRev,
 //     status, meta, identity) and on invalidate; it is never older than the last such change.
@@ -70,6 +70,22 @@ export function defaultFrame(fn) {
   return setTimeout(fn, 16)
 }
 
+/**
+ * ⚡ (2026-11-30, live tick -> paint p50 ~32 ms on production, goal ~15) The dev channel's default tick: a MICROTASK on a
+ * shown page, one frame only on a hidden one (no paint is due there). Coalesced to the next animation frame, the paint's
+ * series.update() ran INSIDE a rAF callback, so lightweight-charts' own draw (requestAnimationFrame, asked from inside a
+ * frame callback) landed a whole frame later: every tick waited for the next frame (~8 ms on average) and then a whole
+ * frame more (16.7 ms). A microtask still coalesces every change of one task into one call (the latest snapshot), and the
+ * draw it asks for lands in the coming frame. The stream already sends at most one developing frame per pair per frame
+ * (lib/barsStreamManager LIVE_CANDLE_MIN_GAP_MS).
+ */
+export function defaultDevTick(fn) {
+  let hidden = false
+  try { hidden = typeof document !== 'undefined' && document.hidden === true } catch { hidden = false }
+  if (!hidden && typeof queueMicrotask === 'function') { queueMicrotask(() => fn()); return null }
+  return defaultFrame(fn)
+}
+
 /** Default per-tf depth caps (bars held per entry). */
 export const DEFAULT_DEPTH_CAPS = Object.freeze({
   // 30/60 hold the lake's deep load (utils/historyPrepend LAKE_TARGET_BARS_BY_TF)
@@ -90,14 +106,14 @@ export const DEFAULT_RECENT_SYMBOLS = BAR_BUDGET_DESKTOP.recentSymbols
  * @param {number} [opts.recentSymbols]  the most recently shown symbols whose idle entries go last
  * @param {Record<string, number>} [opts.depthCaps]
  * @param {() => object} [opts.ctx]  the reducer ctx at call time (clock, streamLive…)
- * @param {(fn: Function) => any} [opts.frame]  the dev-channel coalescing tick (default: one frame)
+ * @param {(fn: Function) => any} [opts.frame]  the dev-channel coalescing tick (default: defaultDevTick)
  * @param {(fn: Function) => any} [opts.idle]   where the eviction a LAST UNSUBSCRIBE asks for runs (default: idle time;
  *                                              never in the press's task that unmounted the old row's chart)
  * @param {(fn: Function, ms: number) => any} [opts.setTimer] [opts.clearTimer]  the handoff hold's bound (holdUntilShown)
  */
 export function createRegistry({
   maxKeys = DEFAULT_MAX_KEYS, barBudget = DEFAULT_BAR_BUDGET, recentSymbols = DEFAULT_RECENT_SYMBOLS,
-  depthCaps = DEFAULT_DEPTH_CAPS, ctx = () => ({}), frame = defaultFrame, idle = defaultIdle,
+  depthCaps = DEFAULT_DEPTH_CAPS, ctx = () => ({}), frame = defaultDevTick, idle = defaultIdle,
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h),
 } = {}) {
   /** @type {Map<string, {state:object, base:object, refs:number, subs:Set<{cb:Function, wake:string, pending?:boolean}>, used:number}>} */
