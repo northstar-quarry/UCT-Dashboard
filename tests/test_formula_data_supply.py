@@ -1,0 +1,299 @@
+"""⭐⭐ E106 Unit 8 + C9 -- THE SERVER LANES READ THE UCT DATA FAMILIES THE CHART READS, AND GET THE CHART'S NUMBERS.
+
+* PARITY, one case per family: the chart's own column (``tests/fixtures/ast/unit8_server_families_parity.json``,
+  WRITTEN by the browser engine, ``serverFamiliesParity.test.js``) against this lane's -- the route's own builders and
+  the financial document monkeypatched to hand the SAME inputs the chart was handed, then
+  ``formula_data_supply.supply`` + ``ast_interpret.interpret``. EXACT, on the chart's ISO bar keys and on the store's
+  ``YYYYMMDD`` keys the alert lane actually holds.
+* A LATE FEED NEVER FIRES AN ALERT: through ``indicator_alert_evaluator._evaluate_one_closed`` with a condition the
+  stale value satisfies, the newest closed bar is past ``lateFrom`` and the alert answers no value and does not fire;
+  the same alert on the feed ON SCHEDULE fires (the control).
+* WHAT STAYS REFUSED, BY NAME: every family outside the server's supply, any read on another timeframe, the per-symbol
+  financial reads in a universe sweep, and a plot that mixes the two venues (the chart refuses it too).
+"""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+
+import pytest
+
+from api.services import alert_user_series as aus
+from api.services import ast_interpret
+from api.services import formula_data_supply as fds
+
+ROOT = Path(__file__).resolve().parents[1]
+FIX = json.loads((ROOT / "tests" / "fixtures" / "ast" / "unit8_server_families_parity.json").read_text("utf-8"))
+CLOSE = {"type": "series", "name": "close"}
+
+
+def _sym(t):
+    return {"type": "sym", "value": t, "args": [CLOSE]}
+
+
+def _plain(col):
+    return [None if (v is None or (isinstance(v, float) and math.isnan(v))) else v for v in col]
+
+
+def _ints(bars):
+    return [dict(b, t=int(b["t"].replace("-", ""))) for b in bars]
+
+
+@pytest.fixture
+def served(monkeypatch):
+    """Hand the route's builders and the financial document whatever a case says, and nothing else."""
+    state = {"bars": {}, "financial": None, "builds": []}
+
+    def breadth(t, tf="D", n=0):
+        state["builds"].append(("breadth", t, tf))
+        return state["bars"].get(t, {"ticker": t, "tf": tf, "bars": []})
+
+    def mi(t, tf="D", n=0):
+        state["builds"].append(("mi", t, tf))
+        return state["bars"].get(t, {"ticker": t, "tf": tf, "bars": []})
+
+    monkeypatch.setattr("api.services.breadth_symbols.build_breadth_bars", breadth)
+    monkeypatch.setattr("api.services.market_indicators.series.build_bars", mi)
+    monkeypatch.setattr("api.services.pine_financial.read", lambda s, now=None: state["financial"] or
+                        {"symbol": s, "state": "pending"})
+    monkeypatch.setattr("api.services.pine_financial.stage", lambda: "admins")
+    fds.clear_cache()
+    yield state
+    fds.clear_cache()
+
+
+def _tickers(tree):
+    out, stack = set(), [tree]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, dict):
+            if n.get("type") == "sym":
+                out.add(str(n["value"]))
+            stack.extend(n.get("args") or [])
+    return sorted(out)
+
+
+def _server_column(case, chart, served):
+    served["bars"] = case["bars"]
+    served["financial"] = case["financial"]
+    fds.clear_cache()
+    symbols, refused = fds.supply(_tickers(case["tree"]), chart, tf="D", symbol=FIX["symbol"])
+    assert refused == {}, refused
+    return _plain(ast_interpret.interpret(case["tree"], chart, opts={"tf": "D", "symbols": symbols}))
+
+
+# ═══ 1. parity, family by family ═══════════════════════════════════════════════════════════════════════════════════
+
+@pytest.mark.parametrize("case", FIX["cases"], ids=lambda c: c["id"])
+def test_the_server_column_is_the_charts_on_the_charts_bars(case, served):
+    """ASKED: the case's tree on the chart's bars, from the chart's inputs. CLAIMED: the chart's column. DID: EXACT."""
+    assert _server_column(case, FIX["chart"], served) == case["expect"]
+
+
+@pytest.mark.parametrize("case", FIX["cases"], ids=lambda c: c["id"])
+def test_and_on_the_stores_own_bar_keys(case, served):
+    """The alert lane's bars are keyed ``YYYYMMDD`` (``local_bars.read_bars``), the chart's ``YYYY-MM-DD``: the supply
+    keys each series as the bars it is placed on, so the column is the same number for number."""
+    assert _server_column(case, _ints(FIX["chart"]), served) == case["expect"]
+
+
+def test_the_fixture_covers_every_family_the_server_reads_and_is_not_vacuous():
+    fams = {c["family"] for c in FIX["cases"]}
+    assert set(fds.SERVER_BARS_FAMILIES) <= fams
+    stores = set()
+    for c in FIX["cases"]:
+        for t in _tickers(c["tree"]):
+            f = fds.financial_read_of(t)
+            if f:
+                stores.add(f["store"])
+    assert stores == set(fds.SERVER_FINANCIAL_STORES)
+    assert set(fds.server_financial_fields()) == {
+        "UCT_ATM_IV", "UCT_ATM_STRADDLE_PCT", "UCT_MARKET_TIDE_NET", "UCT_MARKET_TIDE_CALLS", "UCT_MARKET_TIDE_PUTS",
+        "UCT_SHORT_INTEREST", "UCT_DAYS_TO_COVER", "UCT_SHORT_VOLUME_RATIO"}
+    for c in FIX["cases"]:
+        assert any(v is not None for v in c["expect"]) and any(v is None for v in c["expect"]), c["id"]
+
+
+def test_a_late_case_is_withheld_from_late_from_and_computed_before_it(served):
+    """The hand-checked anchor under the generated numbers: UCTHS stopped on 11-20, late from 11-24."""
+    case = next(c for c in FIX["cases"] if c["id"].startswith("uct_breadth: UCTHS"))
+    got = _server_column(case, FIX["chart"], served)
+    days = [b["t"] for b in FIX["chart"]]
+    assert all(v is None for d, v in zip(days, got) if d >= "2026-11-24")
+    assert all(v is not None for d, v in zip(days, got) if d < "2026-11-24")
+    # ⛔ CONTROL: the same rows with no freshness block are drawn to the end (the stale value carried)
+    served["bars"] = {"UCTHS": {"bars": case["bars"]["UCTHS"]["bars"]}}
+    fds.clear_cache()
+    symbols, _ = fds.supply(["UCTHS"], FIX["chart"], tf="D")
+    assert _plain(ast_interpret.interpret(case["tree"], FIX["chart"], opts={"tf": "D", "symbols": symbols}))[-1] == 1
+
+
+def test_place_financial_is_the_charts_placement_by_hand():
+    """`pineFinancial.js::placeFinancial` on daily bars: the 01-06 gap withholds itself and everything before it; a
+    stale reading withholds; from the bar after the last unknown bar each session reads its own figure."""
+    days = ["2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08", "2026-01-09", "2026-01-12"]
+    bars = [{"t": d} for d in days]
+    field = {"points": [{"knownFrom": "2026-01-05", "v": 31, "staleFrom": "2026-01-10"},
+                        {"knownFrom": "2026-01-06", "v": None, "staleFrom": None},
+                        {"knownFrom": "2026-01-07", "v": 29, "staleFrom": "2026-01-12"},
+                        {"knownFrom": "2026-01-08", "v": 30, "staleFrom": "2026-01-20"}]}
+    got = fds.place_financial(field, bars)
+    assert got["from"] == 2 and [r["c"] for r in got["series"]] == [29, 30, 30, 30]
+    assert got["unknown"] == {"why": "gap", "day": "2026-01-06"}
+    field["points"][-1]["staleFrom"] = "2026-01-12"
+    got = fds.place_financial(field, bars)
+    assert got["series"] == [] and got["unknown"] == {"why": "stale", "day": "2026-01-12"}
+
+
+# ═══ 2. a late feed never fires an alert ════════════════════════════════════════════════════════════════════════════
+
+def _definition(tree):
+    return {"id": "u_00000000u801", "name": "u8", "version": 1, "meta": {"semantics": 2},
+            "plots": [{"key": "value", "style": "line"}],
+            "compute": {"kind": "ast", "fn": "u_00000000u801", "source": "x", "ast": tree}}
+
+
+def _closed(monkeypatch, fn, bars, condition, threshold):
+    from api.services import indicator_alert_evaluator as iae
+    monkeypatch.setattr(iae, "_user_value_function", lambda alert, b=None: fn)
+    alert = {"id": 1, "sym": "AAPL", "tf": "D", "indicator": "u_00000000u801.value", "condition": condition,
+             "threshold": threshold, "params": "{}"}
+    return iae._evaluate_one_closed(alert, bars, now_epoch=1_800_000_000)
+
+
+def test_an_alert_never_fires_on_a_late_feed_and_fires_on_the_same_feed_on_schedule(served, monkeypatch):
+    """ASKED: `sym('UCTHS', close)` crosses above 50, the feed STOPPED after 11-20 and a stale server carries its last
+    value (59) to the end, the alert evaluated at the newest closed bar (12-04). CLAIMED: no value, no fire. CONTROL:
+    the same rows with the feed on schedule fire (the value 59 is above 50), so the silence is the lateness."""
+    case = next(c for c in FIX["cases"] if c["id"].startswith("uct_breadth: UCTHS"))
+    bars = _ints(FIX["chart"])
+    fn = aus._make_value_fn("u_00000000u801", "value", _definition(_sym("UCTHS")))
+    assert fn.reads_data == ("UCTHS",) and fn.reads_symbols == ()
+    served["bars"] = case["bars"]
+    value, fired, i = _closed(monkeypatch, fn, bars, "above", 50)
+    assert (value, fired) == (None, False) and i == len(bars) - 1
+    # ⛔ AND THE FORMING LANE (the rollback lever) NEVER WALKS BACK TO THE STALE NUMBER
+    assert aus.call_series(fn, bars, {}, tf="D", sym="AAPL") is None
+    on_time = dict(case["bars"]["UCTHS"], freshness=dict(case["bars"]["UCTHS"]["freshness"],
+                                                        lastUpdated="2026-12-04", nextDue="2026-12-07",
+                                                        lateFrom="2026-12-08"))
+    served["bars"] = {"UCTHS": on_time}
+    fds.clear_cache()
+    value, fired, _ = _closed(monkeypatch, fn, bars, "above", 50)
+    assert value == 59 and fired is True
+
+
+def test_a_late_financial_reading_never_fires_either(served, monkeypatch):
+    """The ATM IV's last reading stale (older than five days at the newest bar): no value, no fire."""
+    days = [b["t"] for b in FIX["chart"]]
+    served["financial"] = {"symbol": "AAPL", "state": "ready", "familyState": "ok", "fields": {
+        "UCT_ATM_IV:D": {"state": "ok", "knownFrom": days[0], "points": [
+            {"knownFrom": d, "v": 40.0, "staleFrom": "2026-11-30"} for d in days[:15]]}}}
+    fn = aus._make_value_fn("u_00000000u801", "value", _definition(_sym("EV-FIV-D0")))
+    value, fired, _ = _closed(monkeypatch, fn, _ints(FIX["chart"]), "above", 30)
+    assert (value, fired) == (None, False)
+    served["financial"]["fields"]["UCT_ATM_IV:D"]["points"][-1]["staleFrom"] = "2026-12-30"
+    fds.clear_cache()
+    value, fired, _ = _closed(monkeypatch, fn, _ints(FIX["chart"]), "above", 30)
+    assert value == 40.0 and fired is True
+
+
+def test_a_document_still_gathering_answers_nothing_never_a_number(served, monkeypatch):
+    fn = aus._make_value_fn("u_00000000u801", "value", _definition(_sym("EV-FSI-D0")))
+    served["financial"] = None                       # `pine_financial.read` answers pending
+    assert set(fn.column(_ints(FIX["chart"]), {}, "D", "AAPL")) == {None}
+    assert set(fn.column(_ints(FIX["chart"]), {}, "D", None)) == {None}      # no symbol named: nothing
+
+
+# ═══ 3. what stays refused, by name ═════════════════════════════════════════════════════════════════════════════════
+
+@pytest.mark.parametrize("ticker", ["EV-FED-T0", "EV-FRV-Q0", "EV-EA-00", "EV-DG-00", "EV-SN-00", "ADVN.NY"])
+def test_a_family_the_server_does_not_supply_is_refused_by_name(ticker):
+    assert ticker in ast_interpret._formula_data_reads() and not fds.is_server_read(ticker)
+    with pytest.raises(aus.AdmissionRefused) as exc:
+        aus._make_value_fn("u_00000000u801", "value", _definition(_sym(ticker)))
+    assert fds.NOT_ON_SERVER in str(exc.value) and ticker in str(exc.value)
+    # and the evaluator still refuses it, whatever list is handed under its name
+    with pytest.raises(ast_interpret.TableRefusal):
+        ast_interpret.interpret(_sym(ticker), FIX["chart"], opts={"tf": "D", "symbols": {ticker: list(FIX["chart"])}})
+
+
+def test_a_plain_list_under_a_data_reads_name_is_not_a_supply():
+    """⛔ The evaluator answers a data read only from the supply's own series: a store read or a hand-built list under
+    the same key (unplaced, unmarked) keeps the refusal."""
+    with pytest.raises(ast_interpret.TableRefusal):
+        ast_interpret.interpret(_sym("UCTHS"), FIX["chart"], opts={"tf": "D", "symbols": {"UCTHS": list(FIX["chart"])}})
+
+
+def test_another_timeframe_and_a_sweep_and_mixed_venues_are_refused_by_name(served):
+    assert fds.lane_refusal("UCTHS", "W")[0] == fds.TIMEFRAME
+    assert fds.lane_refusal("UCTHS", "60")[0] == fds.TIMEFRAME
+    assert fds.lane_refusal("UCTHS", "D") is None and fds.lane_refusal("UCTHS", "1D") is None
+    assert fds.lane_refusal("EV-FIV-D0", "D", sweep=True)[0] == fds.SWEEP
+    assert fds.lane_refusal("EV-FMT-D0", "D", sweep=True)[0] == fds.SWEEP   # the tide rides each symbol's document
+    assert fds.lane_refusal("UCTHS", "D", sweep=True) is None
+    fn = aus._make_value_fn("u_00000000u801", "value", _definition(_sym("UCTHS")))
+    assert fds.TIMEFRAME in fn.withheld(FIX["chart"], {}, "W")
+    assert set(fn.column(FIX["chart"], {}, "W", "AAPL")) == {None}
+    mixed = {"type": "op", "name": "-", "args": [_sym("UCTA50"), _sym("EV-FIV-D0")]}
+    with pytest.raises(aus.AdmissionRefused) as exc:
+        aus._make_value_fn("u_00000000u801", "value", _definition(mixed))
+    assert aus.MIXED_DATA_VENUES in str(exc.value)
+
+
+def test_a_store_ticker_beside_a_data_read_keeps_its_own_supply(served, monkeypatch):
+    """`sym('SPY', close) - sym('UCTA50', close)`: SPY still comes from the store loader, UCTA50 from the supply."""
+    monkeypatch.setattr("api.services.local_bars.read_bars", lambda s, tf, want: _ints(FIX["chart"]))
+    aus._SYMBOL_CACHE.clear()
+    case = FIX["cases"][0]
+    served["bars"] = case["bars"]
+    tree = {"type": "op", "name": "-", "args": [_sym("SPY"), _sym("UCTA50")]}
+    fn = aus._make_value_fn("u_00000000u801", "value", _definition(tree))
+    assert fn.reads_symbols == ("SPY",) and fn.reads_data == ("UCTA50",)
+    col = aus.call_series(fn.column, _ints(FIX["chart"]), {}, tf="D", sym="AAPL")
+    a50 = {r["t"]: r["c"] for r in case["bars"]["UCTA50"]["bars"]}
+    for b, v in zip(FIX["chart"], col):
+        assert v == (b["c"] - a50[b["t"]] if b["t"] in a50 else None)
+
+
+def test_the_nightly_recheck_names_a_data_read_instead_of_comparing_it(monkeypatch):
+    """H8's re-check pins last night's bars; a UCT data series is not the bar store's (a late feed fills in), so a plot
+    reading one is named `not-rechecked` with its reason, never computed against a moved series as "a change"."""
+    from api.services import definition_recheck as dr, user_definitions
+    monkeypatch.setattr(user_definitions, "engine_withheld_reason", lambda row: None)
+    monkeypatch.setattr(aus, "_gate_lane", lambda row: None)
+    monkeypatch.setattr(aus, "_gate_budget", lambda d, i: None)
+    row = {"def_id": "u_00000000u801", "definition": _definition(_sym("UCTHS"))}
+    with pytest.raises(dr.NotComputable) as exc:
+        dr.compute_columns(row, _ints(FIX["chart"]), "SPY", "D")
+    assert "UCT data (UCTHS)" in exc.value.sentence
+
+
+# ═══ 4. the sweeps: scans and screen backtests ══════════════════════════════════════════════════════════════════════
+
+def test_the_scan_door_admits_uct_series_and_refuses_the_rest_by_name():
+    from api.services import scan_definition
+    for t in ("UCTHS", "AAII:BULLS", "COT:ES:COMM", "CBOE:VVIX", "US:MCO"):
+        assert scan_definition.formula_data_sweep_refusal(_sym(t)) is None, t
+    for t in ("EV-FIV-D0", "EV-FMT-D0", "EV-FSI-D0", "EV-FED-T0", "EV-EA-00"):
+        why = scan_definition.formula_data_sweep_refusal(_sym(t))
+        assert why and t in why, t
+    assert scan_definition._reads_formula_data(_sym("UCTHS")) is True       # still a data read, just a served one
+
+
+def test_a_screen_backtest_reads_a_uct_series_with_its_freshness_and_refuses_a_per_symbol_read(served):
+    """`sym('UCTHS', close) > 50` backtested over one symbol whose bars are the chart's: answered (not refused), and
+    the late feed's bars are never evaluated; a per-symbol financial read is refused by name."""
+    from api.services.screener import backtest as bt
+    case = next(c for c in FIX["cases"] if c["id"].startswith("uct_breadth: UCTHS"))
+    served["bars"] = case["bars"]
+    tree = {"type": "op", "name": ">", "args": [_sym("UCTHS"), {"type": "num", "value": 50}]}
+    bars = FIX["chart"]
+    r = bt.run_backtest(tree, ["AAA"], bars[0]["t"], bars[-1]["t"], bars_for=lambda s: list(bars), min_signals=1,
+                        horizons=(1,))
+    assert r.refused is None, r.detail
+    late = sum(1 for b in bars if b["t"] >= "2026-11-24")
+    assert 0 < r.evaluated_dates <= len(bars) - late
+    refused = bt.run_backtest(_sym("EV-FIV-D0"), ["AAA"], bars[0]["t"], bars[-1]["t"], bars_for=lambda s: list(bars))
+    assert refused.refused == "data_read" and "EV-FIV-D0" in refused.names

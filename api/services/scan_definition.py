@@ -157,6 +157,27 @@ def _reads_formula_data(tree: Any) -> bool:
     return False
 
 
+def formula_data_sweep_refusal(tree: Any) -> Optional[str]:
+    """⭐⭐ E106 Unit 8 -- the sentence for the first UCT data read in ``tree`` a sweep cannot read, or None. A sweep
+    reads UCT's own series (breadth, regime, sentiment, the Market Indicators library: one series for the whole market,
+    placed by ``formula_data_supply`` exactly as the chart places it); a company's figures, a symbol's options or short
+    documents, earnings, dividends and splits stay refused by name (``formula_data_supply.lane_refusal``)."""
+    from api.services import formula_data_supply
+    data = ast_interpret._formula_data_reads()
+    stack = [tree]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            if node.get("type") == "sym" and str(node.get("value")) in data:
+                why = formula_data_supply.lane_refusal(node.get("value"), "D", sweep=True)
+                if why:
+                    return why[1]
+            stack.extend(v for v in node.values() if isinstance(v, (dict, list)))
+        elif isinstance(node, list):
+            stack.extend(node)
+    return None
+
+
 def _reads_intraday_timeframe(tree: Any) -> bool:
     """⭐⭐ E101 -- does this tree hold a higher-timeframe read of minutes (``ast_interpret.INTRADAY_HTF_CODES``) anywhere?"""
     stack = [tree]
@@ -594,6 +615,8 @@ def assert_scannable(definition: Any) -> dict:
     # (`ast_table.benchmarks` → the manifest section). A second roster here would
     # be the copy that goes stale, and a refusal quoting a stale roster tells a
     # member to use a benchmark that no longer works.
+    # ⭐⭐ Unit 8 -- a UCT data read is not a benchmark: it is decided below, by its own door
+    named = tuple(t for t in named if str(t) not in ast_interpret._formula_data_reads())
     if named:
         allowed = ast_table.benchmarks()
         unknown = [t for t in named if t not in allowed]
@@ -644,13 +667,14 @@ def assert_scannable(definition: Any) -> dict:
     # it by name, so it would answer nothing for every symbol. Refused at the door, by name (the scan list never stamps
     # it scannable: `tests/test_ast_tf_sym.py`).
     # ⭐⭐ E106 (2026-11-28) -- A UCT DATA READ (`formulaDataReads*.json`) is placed by the chart's evaluator from its own
-    # supplies; the sweep is handed none, so it would answer nothing for every symbol. Refused at the door, by name.
-    if _reads_formula_data(tree):
+    # supplies. ⭐⭐ Unit 8 (2026-11-29): the sweep is now handed UCT's own series (`formula_data_supply`, loaded once
+    # per sweep); every other data read would answer nothing for every symbol, so it is refused at the door, by name.
+    data_why = formula_data_sweep_refusal(tree)
+    if data_why:
         raise ScanRefused(
             "cadence",
-            "this formula reads UCT data (a company's financials or corporate events, or UCT's breadth, regime or "
-            "sentiment series), which the chart computes from UCT's own data; a saved scan does not read it yet, so "
-            "it would answer nothing for every symbol. The same formula works on a chart.",
+            "this formula reads UCT data a saved scan does not read yet: " + data_why
+            + ". The same formula works on a chart.",
         )
     if _reads_intraday_timeframe(tree):
         raise ScanRefused(

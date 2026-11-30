@@ -2331,6 +2331,18 @@ def evaluate_one(definition: Any, tf: str = DEFAULT_TF, *,
     symbol_series = {}
     short_benchmarks = []
     for ticker in sorted(ast_interpret.symbols_named(tree)):
+        if str(ticker) in ast_interpret._formula_data_reads():
+            # ⭐⭐ E106 Unit 8 -- a UCT data read (breadth, Market Indicators): ONE series for the whole market, placed
+            # by the server's twin of the chart's supply (`formula_data_supply`), keyed as the store keys a day and
+            # marked with its freshness (a late feed's bars are withheld for every symbol, never swept stale)
+            from api.services import formula_data_supply
+            got, refused = formula_data_supply.supply([ticker], [{"t": 20000103}], tf=tf_code, sweep=True)
+            series = got.get(str(ticker).upper())
+            if series is None:
+                series = formula_data_supply.DataSeries()
+                short_benchmarks.append("%s (%s)" % (ticker, (refused.get(str(ticker).upper()) or ("", "not in hand"))[1]))
+            symbol_series[ticker] = series
+            continue
         series = _read_bars(ticker, tf_code, want)
         symbol_series[ticker] = series
         # ⚠️ A BENCHMARK WITH TOO LITTLE HISTORY IS NAMED, NOT SILENTLY EMPTY.
