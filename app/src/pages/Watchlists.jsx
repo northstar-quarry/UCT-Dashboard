@@ -482,7 +482,7 @@ const VOL_TIERS = [
 const VOL_TIERS_FINE_K = [{ at: 1e3, suffix: 'K', decimals: 1 }]
 export function fmtVol(v) {
   if (v == null || !Number.isFinite(v)) return '—'
-  if (v < 1e3) return String(v)
+  if (v < 1e3) return String(Math.round(v))   // a fractional bar volume never prints its decimals (fix 3)
   return formatCompact(v, { tiers: v >= 1e5 ? VOL_TIERS : VOL_TIERS_FINE_K })
 }
 

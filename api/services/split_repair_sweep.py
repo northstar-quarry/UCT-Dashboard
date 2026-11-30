@@ -27,6 +27,8 @@ Undo: `python -m api.services.split_repair_sweep undo TICKER TF [AT_MS]`.
 """
 from __future__ import annotations
 
+from api.services import bar_volume as _bv
+
 import logging
 import os
 import threading
@@ -178,9 +180,9 @@ def _rebuild_wm(sym: str, tf: str, stored_d: list, rewritten_d: list, vendor_fir
         if p is None:
             continue
         new = {"t": k, "o": float(p["o"]), "h": float(p["h"]), "l": float(p["l"]), "c": float(p["c"]),
-               "v": int(p["v"] or 0)}
-        if (float(h["o"]), float(h["h"]), float(h["l"]), float(h["c"]), int(h["v"] or 0)) != (
-                new["o"], new["h"], new["l"], new["c"], new["v"]):
+               "v": _bv.exact(p["v"])}
+        if not _bv.same(h["v"], new["v"]) or (float(h["o"]), float(h["h"]), float(h["l"]), float(h["c"])) != (
+                new["o"], new["h"], new["l"], new["c"]):
             out.append(new)
     return out
 

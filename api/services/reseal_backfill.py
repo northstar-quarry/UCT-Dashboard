@@ -35,6 +35,8 @@ Started only by `start()` (bars-api `POST /internal/reseal-backfill/start`, serv
 """
 from __future__ import annotations
 
+from api.services import bar_volume as _bv
+
 import logging
 import os
 import threading
@@ -281,7 +283,7 @@ def split_basis(pairs) -> float:
         try:
             if r is None or not float(b["c"]) or not float(r[4]):
                 continue
-            rs.append((float(r[4]), float(b["c"]), int(r[5] or 0), int(b["v"] or 0)))
+            rs.append((float(r[4]), float(b["c"]), _bv.exact(r[5]), _bv.exact(b["v"])))
         except Exception:  # noqa: BLE001
             continue
     seen = []
