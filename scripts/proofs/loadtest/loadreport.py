@@ -43,6 +43,42 @@ def srv_total(st):
     return max(vals) if vals else None
 
 
+def st_parts(st):
+    """Server-Timing as {component: ms}: `name;desc="x";dur=y` (named name[desc]) and the bars route's packed
+    `bars(kind)=x,pre_sqlite=y` form. As the server sent it: an edge-cached answer carries the ORIGIN's timing from when
+    it was built, not this request's."""
+    out = {}
+    for part in (st or '').split(','):
+        part = part.strip()
+        m = re.match(r'^([A-Za-z_][\w\-]*(?:\([^)]*\))?)\s*(.*)$', part) if part else None
+        if not m:
+            continue
+        name, rest = m.group(1), m.group(2)
+        d = re.search(r'desc="?([^";]+)"?', rest)
+        v = re.search(r'dur=([0-9.]+)', rest) or re.match(r'^=([0-9.]+)', rest)
+        if v:
+            out[name + (f'[{d.group(1)}]' if d else '')] = float(v.group(1))
+    return out
+
+
+def breakdown(recs, eps):
+    """Per endpoint: client ttfb / total p50 and p95, the edge route mix, each Server-Timing component's p50 / p95 (ms)."""
+    res = []
+    for ep in eps:
+        xs = [r for r in recs if r.get('ep') == ep]
+        if not xs:
+            continue
+        comp = collections.defaultdict(list)
+        for r in xs:
+            for k, v in st_parts(r.get('srv')).items():
+                comp[k].append(v)
+        edge = collections.Counter(r.get('edge') or '-' for r in xs)
+        res.append(f"- {ep}: n {len(xs)}, client ttfb p50 {q([r.get('ttfb') for r in xs], .5)} p95 {q([r.get('ttfb') for r in xs], .95)}, "
+                   f"total p50 {q([r.get('ms') for r in xs], .5)} p95 {q([r.get('ms') for r in xs], .95)} ms; edge {dict(edge)}; server-timing: "
+                   + ', '.join(f"{k} p50 {q(v, .5)} p95 {q(v, .95)}" for k, v in sorted(comp.items(), key=lambda kv: -(q(kv[1], .95) or 0))[:8]))
+    return res
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     opts = dict(a[2:].split('=', 1) for a in sys.argv[1:] if a.startswith('--') and '=' in a)
@@ -111,6 +147,11 @@ def main():
             keys = sorted({k for m in ms for k in m if k not in ('t',) and isinstance(m.get(k), (int, float))})
             out.append('monitor over the step: ' + '; '.join(f"{k} max {max(m[k] for m in ms if isinstance(m.get(k), (int, float)))}" for k in keys))
         out.append('')
+    slow = [e for e in opts.get('breakdown', 'bars-history:D,bars:15:first,bars:60:first,page:research-snapshot').split(',') if e]
+    for s_ in sorted(k for k in allstep if k is not None and k >= 0):
+        bl = breakdown(allstep[s_], slow)
+        if bl:
+            out += [f'### server-timing breakdown, step {s_} ({steps[s_] if s_ < len(steps) else "?"} members)', ''] + bl + ['']
     text = '\n'.join(out) + '\n'
     print(text)
     if opts.get('md'):

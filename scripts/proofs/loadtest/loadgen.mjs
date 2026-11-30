@@ -32,6 +32,11 @@ const OUT = arg('out', 'out'); mkdirSync(OUT, { recursive: true })
 const UNIVERSE = JSON.parse(readFileSync(arg('universe', 'cap_universe.json'), 'utf8')).filter((s) => /^[A-Z][A-Z.\-]{0,5}$/.test(s))
 const SEED = Number(arg('seed', '1')) * 7919 + SHARD * 104729
 const DRY = arg('dry', '') === '1'
+// --profile: 'member' (bursts of a flip every 3-6 s for 30-90 s, watching 60-180 s: ~1.5 req/s a member, dry run
+// 46503265994) or 'open' (the lead, 2026-11-30: the case we must survive, the runbook's floor of ~3 req/s a member, as at
+// the open: a flip every 3-5 s for 60-120 s, watching 20-60 s)
+const PROFILE = arg('profile', 'member')
+const PACE = PROFILE === 'open' ? { flip: [3000, 5000], burst: [60000, 120000], watch: [20000, 60000] } : { flip: [3000, 6000], burst: [30000, 90000], watch: [60000, 180000] }
 // a browser's User-Agent (Cloudflare's Browser Integrity Check 1010-blocks curl / python agents); the same string a
 // Chrome 158 on Linux sends
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36'
@@ -210,9 +215,9 @@ async function member(id, acct, startAt) {
   ;(async () => { await sleep(between(0, 60000)); while (!aborting && Date.now() < END) { if (m.sym) for (const ch of m.charts) { if (ch.tf === 'D') continue; await get(acct, `/api/bars/${encodeURIComponent(m.sym)}?tf=${ch.tf}&bars=${TF_FIRST[ch.tf]}&session=rth&since=${Math.floor(Date.now() / 1000) - 2 * 60 * Number(ch.tf)}`, `poll:bars-tail:${ch.tf}`) } await sleep(60000) } })()
   await flip(m, pick(m.wl))
   while (!aborting && Date.now() < END) {
-    const burstEnd = Date.now() + between(30000, 90000)
-    while (!aborting && Date.now() < Math.min(burstEnd, END)) { await sleep(between(3000, 6000)); await flip(m, rnd() < 0.8 ? pick(m.wl) : pick(UNIVERSE)) }
-    await sleep(between(60000, 180000))
+    const burstEnd = Date.now() + between(...PACE.burst)
+    while (!aborting && Date.now() < Math.min(burstEnd, END)) { await sleep(between(...PACE.flip)); await flip(m, rnd() < 0.8 ? pick(m.wl) : pick(UNIVERSE)) }
+    await sleep(between(...PACE.watch))
   }
   pctl.abort(); if (m.barsCtl) m.barsCtl.abort()
 }
@@ -239,7 +244,7 @@ function windowTick() {
 }
 
 async function main() {
-  console.log(`shard ${SHARD}/${SHARDS}: ${accounts.length} account(s), start ${new Date(START).toISOString()}, steps ${STEPS.join('>')} x ${STEP_MS / 1000}s, base ${BASE}${DRY ? ' (dry)' : ''}`)
+  console.log(`shard ${SHARD}/${SHARDS}: ${accounts.length} account(s), start ${new Date(START).toISOString()}, steps ${STEPS.join('>')} x ${STEP_MS / 1000}s, profile ${PROFILE}, base ${BASE}${DRY ? ' (dry)' : ''}`)
   await sleep(Math.max(0, START - 60000 - Date.now()))
   for (const a of accounts) await login(a)
   console.log('signed in')

@@ -249,10 +249,10 @@ jobs:
         run: |
           set -uo pipefail
           val() { echo "$CFG" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -1; }
-          START=$(val start); STEPS=$(val steps); STEP=$(val step); SHARDS=$(val shards); DRY=$(val dry)
+          START=$(val start); STEPS=$(val steps); STEP=$(val step); SHARDS=$(val shards); DRY=$(val dry); PROFILE=$(val profile)
           [[ "$START" =~ ^20[0-9]{2}-[01][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9]Z$ ]] || { echo "::error::start=<ISO UTC>"; exit 1; }
-          [[ "$STEPS" =~ ^[0-9]{1,4}(,[0-9]{1,4}){0,7}$ ]] && [[ "$STEP" =~ ^[0-9]{2,4}$ ]] && [[ "$SHARDS" =~ ^[0-9]{1,2}$ ]] && [[ "$SHARD" =~ ^[0-9]{1,2}$ ]] || { echo "::error::steps / step / shards"; exit 1; }
-          node scripts/proofs/loadtest/loadgen.mjs --start="$START" --steps="$STEPS" --step-s="$STEP" --shards="$SHARDS" --shard="$SHARD"             --universe=api/data/cap_universe.json --out="$RUNNER_TEMP/lt" --dry="${DRY:-0}"
+          [[ "$STEPS" =~ ^[0-9]{1,4}(,[0-9]{1,4}){0,7}$ ]] && [[ "$STEP" =~ ^[0-9]{2,4}$ ]] && [[ "$SHARDS" =~ ^[0-9]{1,2}$ ]] && [[ "$SHARD" =~ ^[0-9]{1,2}$ ]] && [[ "${PROFILE:-member}" =~ ^(member|open)$ ]] || { echo "::error::steps / step / shards / profile"; exit 1; }
+          node scripts/proofs/loadtest/loadgen.mjs --start="$START" --steps="$STEPS" --step-s="$STEP" --shards="$SHARDS" --shard="$SHARD"             --universe=api/data/cap_universe.json --out="$RUNNER_TEMP/lt" --dry="${DRY:-0}" --profile="${PROFILE:-member}"
           rc=$?
           if [ $rc -eq 3 ]; then echo "::error::shard $SHARD aborted the load test: cancelling the run"; gh run cancel "$RUN_ID" -R "$REPO" || true; fi
           exit $rc
