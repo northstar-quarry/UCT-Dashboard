@@ -18,6 +18,8 @@ describe('an own-data read at the patch gate', () => {
       expect(isOwnDataReadTicker(t), t).toBe(true)
       expect(codeOf(() => gateTree(OWN(t), {}, 'value', { tf: 'D', symbol: 'AAPL' })), t).toBe(null)
     }
+    // read back as the member's own, by its closed name
+    expect(gateTree(OWN('MY:OWN_ENTRIES'), {}, 'value', { tf: 'D' }).readback).toContain('your own series MY:OWN_ENTRIES')
   })
   it('⛔ is refused on any chart but a daily one, and where the chart is not said', () => {
     for (const ctx of [{ tf: 'W' }, { tf: '15' }, {}, null]) {

@@ -10,7 +10,7 @@ for" table still called CPI, yields, the fed funds rate, unemployment and jobles
   * a NEW entry in either source reaches the prompt with no edit to the prompt (the rails below add one);
   * their limits are said: own data daily only, private, never shared; macro point in time from its release;
   * the model may write an own-data read (the schema), the server holds it to ``close`` on a daily chart, and the
-    browser gate's shape is the server's (``memberSeries.js::OWN_DATA_READ_TICKER``).
+    browser gate's shape is the server's (``engine/ast/parse.js::OWN_DATA_READ_TICKER``).
 """
 from __future__ import annotations
 
@@ -62,6 +62,7 @@ def test_a_new_own_series_reaches_the_prompt_and_the_schema_with_no_edit_to_eith
     assert any("MY:OWN_FEES" in e for e in enums)
     from api.services import script_conversation
     assert "MY:OWN_FEES" in script_conversation.formula_only_data_line()
+    assert "MY:OWN_FEES" in script_conversation._request_text("plot my fees", DAILY)    # the Pine lane is told
 
 
 def test_a_new_economic_field_reaches_the_prompt_with_no_edit_to_it(monkeypatch):
@@ -136,7 +137,7 @@ def test_a_name_outside_the_catalogue_is_still_no_ticker():
 
 
 def test_the_browser_gates_shape_is_the_servers():
-    js = (ROOT / "app/src/components/chart/engine/memberSeries.js").read_text(encoding="utf-8")
+    js = (ROOT / "app/src/components/chart/engine/ast/parse.js").read_text(encoding="utf-8")
     pattern = re.search(r"export const OWN_DATA_READ_TICKER = /(.+)/\n", js).group(1)
     rx = re.compile(pattern)
     for t in own.door_tickers() + ["MY:OWN_AVG_R_VCP", "MY:OWN_AVG_R_EP_GAP"]:

@@ -9,9 +9,9 @@
 //
 // This module owns only the words and the member's catalog (the list `GET /api/member-series` answers), which the
 // proof badge reads to state where each series' history begins by name. It decides no placement: the server does.
-import { MEMBER_SERIES_TICKER } from './ast/parse.js'
+import { MEMBER_SERIES_TICKER, OWN_DATA_READ_TICKER } from './ast/parse.js'
 
-export { MEMBER_SERIES_TICKER }
+export { MEMBER_SERIES_TICKER, OWN_DATA_READ_TICKER }
 export const MEMBER_SERIES_FAMILY = 'member-series'
 export const MEMBER_SERIES_PATH = '/api/member-series'
 
@@ -28,13 +28,7 @@ export function isMemberSeriesTicker(ticker) {
 // (`tests/test_member_own_data.py` reads this line and pins them equal).
 export const OWN_DATA_CHART_SCOPED = Object.freeze(['MY:OWN_ENTRIES', 'MY:OWN_EXITS', 'MY:OWN_SHARES', 'MY:OWN_ALERTS'])
 
-/** ⭐ (2026-11-30) The shape of every own-data read a formula may name: the four above, `MY:OWN_AVG_R`, and
- *  `MY:OWN_AVG_R_<SETUP>` (the server's `member_own_data.parse_ticker` / `AVG_R_SETUP_TICKER_RE`; which names the
- *  member's journal answers is the server's, never this file's). The Create Indicator gate reads it
- *  (`applyPatch.js`); `tests/test_member_own_data_door.py` pins it against the server's catalogue. */
-export const OWN_DATA_READ_TICKER = /^MY:OWN_(ENTRIES|EXITS|SHARES|ALERTS|AVG_R(_[A-Z][A-Z0-9_]{0,13})?)$/
-
-/** Is `ticker` an own-data read a formula may name? */
+/** Is `ticker` an own-data read a formula may name (`parse.js::OWN_DATA_READ_TICKER`)? */
 export function isOwnDataReadTicker(ticker) {
   return typeof ticker === 'string' && OWN_DATA_READ_TICKER.test(ticker)
 }
