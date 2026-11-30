@@ -3224,6 +3224,22 @@ def _fetch_intraday_yfinance(ticker: str, tf: str, max_bars: int) -> list[dict]:
         # documented intraday convention for US equities.
         _ET_YF = _ZI("America/New_York")
         bars = []
+        # ⛔ (review of #3342, F1) THE PADDING DROP IS FOR TRADED SYMBOLS ONLY. For an index / crypto Yahoo is the primary
+        # source and reports Volume 0 on EVERY row, so a quiet real bar there is flat at v=0: never dropped for a
+        # yfinance-only or remapped symbol, a '^' index, or a payload with no nonzero volume at all.
+        _vol_any = False
+        try:
+            _vol_any = bool((df["Volume"].fillna(0) > 0).any())
+        except Exception:  # noqa: BLE001 - no volume column: a zero-volume instrument
+            _vol_any = False
+        _tu = ticker.upper()
+        # ...and never for a symbol whose session is not the equity session (crypto '-USD', futures '=F', FX '=X',
+        # any other non-equity yfinance form): their "outside hours" is not ours (review of #3342, H1)
+        # ('-' alone is an equity share class in Yahoo's form, BRK-B: kept in scope)
+        _foreign = "=" in yf_sym or yf_sym.upper().endswith(("-USD", "-USDT", "-EUR", "-GBP", "-BTC"))
+        _drop_pads = (_vol_any and not _tu.startswith("^") and _tu not in _YF_TICKERS and not _foreign
+                      and not yf_sym.startswith("^") and not _is_yf_only_symbol(_tu))
+        _prev_c = None
         for ts, row in df.iterrows():
             if getattr(ts, "tzinfo", None) is None:
                 # pandas Timestamp lacks `.replace`; use tz_localize on the value
@@ -3235,6 +3251,20 @@ def _fetch_intraday_yfinance(ticker: str, tf: str, max_bars: int) -> list[dict]:
                 continue
             if any(x != x for x in (o, h, l, c)):   # NaN row (Yahoo pads gaps): skip, never crash
                 continue
+            # ⛔ (2026-11-29) YAHOO PADS AN EXTENDED-HOURS INTERVAL THAT HAD NO TRADE with a flat bar AT THE PREVIOUS
+            # CLOSE and Volume 0. It carries no information, and written add-only it filled every bucket Massive leaves
+            # empty (5,660 such 15m/30m/60m rows on 15 sampled series, 2026-08..11, all pre/post-market): fake bars on a
+            # member's chart. Dropped at every tf, OUTSIDE 09:30-16:00 ET only (F1), and only when flat at the previous
+            # raw row's close (F2). A flat bar with volume, or at another price, stays.
+            prev_c, _prev_c = _prev_c, c
+            if (_drop_pads and prev_c is not None and o == h == l == c == prev_c
+                    and _safe_volume(row.get("Volume")) == 0):
+                _m = ts.astimezone(_ET_YF)
+                # the REGULAR session by the calendar (H1): 13:00 on an early close, where 13:00-15:59 is the half-day
+                # gap halfday_gap fills from trades add-only, so a pad there would block the real bar
+                _close = _session_close_minutes(int(_m.strftime("%Y%m%d")))
+                if not (570 <= _m.hour * 60 + _m.minute < _close):
+                    continue
             bars.append({
                 "t": int(ts.timestamp()),  # unix seconds (UTC), tz-correct
                 "o": _px(o),

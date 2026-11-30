@@ -41,7 +41,7 @@ vi.mock('swr', async (importOriginal) => {
   const real = await importOriginal()
   const mine = { data: LISTS, mutate: () => {} }
   const none = { data: [], mutate: () => {} }
-  return { ...real, default: (key) => (key === '/api/watchlists' ? mine : none) }
+  return { ...real, default: (key) => (key === '/api/watchlists?include_prebuilt=0' ? mine : none) }
 })
 vi.mock('../../../../context/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'u1', role: 'user', display_name: 'Pat' } }),

@@ -5,7 +5,9 @@
 import { it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { cleanup } from '@testing-library/react'
 import { registerCatalog } from '../qa/capabilityRegression/testing/registry'
-import { replay } from '../qa/capabilityRegression/testing/run'
+import { replay, hueFamily } from '../qa/capabilityRegression/testing/run'
+import { BOARDS } from '../qa/capabilityRegression/testing/harness'
+import { mergeChartSettings } from '../../components/chart/chartDefaults'
 import { pinClock } from '../qa/capabilityRegression/testing/clock'
 import { _setLedgerTestMode } from '../ledger/flag'
 import { _resetLedger, ledgerCensus } from '../ledger/ledger'
@@ -17,14 +19,19 @@ await registerCatalog()
 beforeEach(() => { _resetLedger(); _setLedgerTestMode('shadow') })
 afterEach(() => { _setLedgerTestMode(null); vi.restoreAllMocks(); cleanup() })
 
-async function rowOf(prefix) {
+async function rowOf(prefix, board = null) {
   const c = data.cases.find(x => x.id.startsWith(prefix))
   const steps = c.steps.map(s => (s.plan ? { ...s, say: `«scripted plan ${c.id}»`, model: s.plan } : s))
-  await replay({ board: c.board, steps, seed: { nlm1: true, nlm1Inplan: false } }, c.id)
+  const m = await replay({ board: board || c.board, steps, seed: { nlm1: true, nlm1Inplan: false } }, c.id)
   // the plan's own row (a case may go on with an Undo turn): the send row whose steps came from the step plan
   const row = ledgerCensus().rows.find(r => r.entry === 'send' && r.steps.some(s => s.spanSource === 'stepPlan'))
-  return { row, ops: c.steps[0].plan.ops.length }
+  return { row, ops: c.steps[0].plan.ops.length, m }
 }
+// P6's board (HALF) with a PRE-EXISTING EMA 21 on NVDA beside the one the plan adds on its new AMD chart: the add-only rail must
+// change ONLY the instance this request created (AUDIT finding ii's exemption, by its exact id) and never NVDA's
+const NVDA_EMA = { instanceId: 'inst:ma:nvda', defId: 'movingAverage', inputs: { period: 21, maType: 'ema', color: '#2962ff' } }
+BOARDS.HALF_NVDA_EMA21 = () => { const [ws, syms, ...rest] = BOARDS.HALF(); return [ws.map(w => (w.id === 'c1' ? { ...w, opts: { ...w.opts, settings: { ...w.opts.settings, indicatorInstances: [NVDA_EMA] } } } : w)), syms, ...rest] }
+const instancesOf = (w) => { const st = w?.opts?.settings; return (mergeChartSettings(typeof st === 'string' ? st : JSON.stringify(st || {})).indicatorInstances || []).filter(i => !i.deleted) }
 
 /** Every step-plan op is exactly one top-level step; a deferred copy is that step's part (same action), never its sibling. */
 function expectParts(row, nOps) {
@@ -50,11 +57,19 @@ it('P2: two creates with an indicator on each — two deferred parts, each under
   expect(row.steps.filter(s => s.parent).length).toBe(2)
 }, 60000)
 
-it('P6: the deferred style is a part of the style step, so the step takes its (refused) outcome — said as not done', async () => {
-  const { row, ops } = await rowOf('P6.')
+it(`P6: the deferred style is a part of the style step, and lands — the step is DONE, the new EMA orange, NVDA's EMA untouched`, async () => {
+  const { row, ops, m } = await rowOf('P6.', 'HALF_NVDA_EMA21')
   expectParts(row, ops)
   const style = row.steps.find(s => !s.parent && s.actions[0] === 'indicatorStyle.set')
   const part = row.steps.find(s => s.parent === style.id)
-  expect(part?.outcome?.outcome).toBe('refused')
-  expect(row.final.outcome).toBe('partial')
+  // (#3293's property) the deferred copy is a PART of the style step — attributed to it, never a second top-level step
+  expect(part, 'the deferred style is a part of the style step').toBeTruthy()
+  // (AUDIT finding ii) the style of the instance THIS request created is no longer refused by the add-only rail: it lands
+  expect(part.outcome?.outcome).toBe('done')
+  expect(style.outcome?.outcome).toBe('done')
+  expect(row.final.outcome).toBe('done')
+  const charts = m.board.state.widgets.filter(w => w.type === 'chart')
+  const added = charts.filter(w => w.id !== 'c1').flatMap(instancesOf).find(i => i.defId === 'movingAverage' && !String(i.instanceId).startsWith('ovl:'))
+  expect(hueFamily(added?.inputs?.color), 'the new AMD EMA 21 is orange').toBe('orange')
+  expect(instancesOf(charts.find(w => w.id === 'c1')), "NVDA's pre-existing EMA 21 is unchanged").toEqual([NVDA_EMA])
 }, 60000)
