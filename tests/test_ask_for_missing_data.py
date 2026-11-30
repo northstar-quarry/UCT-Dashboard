@@ -53,10 +53,8 @@ def test_the_rail_can_fail_a_served_family_listed_as_a_gap_is_named(monkeypatch)
 @pytest.mark.parametrize("words,family", [
     ("plot GDP under the chart", "economic_data"),
     ("show nonfarm payrolls", "economic_data"),
-    ("draw open interest", "open_interest"),
-    ("color bars by news sentiment from headlines", "news_text"),
-    ("mark analyst upgrades", "analyst_ratings"),
-    ("show institutional ownership", "institutional_ownership"),
+    ("color bars by what the headlines say", "news_text"),
+    ("count the tweets about it", "news_text"),
 ])
 def test_each_family_is_read_off_the_words(words, family):
     assert family in [g["id"] for g in dc.data_gaps_asked(words)]
@@ -66,7 +64,11 @@ def test_each_family_is_read_off_the_words(words, family):
                                    "company news count", "an RSI of 14",
                                    # (2026-11-30) Part I2 serves these to a formula: never called missing
                                    "plot CPI under the chart", "show the 10-year treasury yield",
-                                   "the fed funds rate", "unemployment rate", "initial jobless claims"])
+                                   "the fed funds rate", "unemployment rate", "initial jobless claims",
+                                   # (2026-11-30) E108 serves these to a formula: never called missing
+                                   "draw open interest", "mark analyst upgrades", "analyst downgrades",
+                                   "the analyst price target", "show institutional ownership", "13F holders",
+                                   "color bars by news sentiment"])
 def test_data_UCT_serves_is_never_called_missing(words):
     assert dc.data_gaps_asked(words) == []
 
@@ -110,12 +112,12 @@ def test_a_declined_turn_names_the_gap_offers_a_source_and_files_the_request(con
 def test_the_request_is_ranked_by_distinct_members(conv, clean_env, model, demand):
     for uid in ("u-a", "u-a", "u-b"):
         model([declined()])
-        conv.converse("draw open interest", user_id=uid, view=empty_view(0), chart=CHART)
+        conv.converse("plot what the tweets say", user_id=uid, view=empty_view(0), chart=CHART)
     model([declined()])
     conv.converse("plot GDP", user_id="u-c", view=empty_view(0), chart=CHART)
     rows = demand.authoring_demand(7)["data_requests"]
     assert [(r["family"], r["members"], r["turns"]) for r in rows] == [
-        ("open_interest", 2, 3), ("economic_data", 1, 1)]
+        ("news_text", 2, 3), ("economic_data", 1, 1)]
 
 
 def test_the_store_holds_the_family_and_nothing_the_member_wrote(conv, clean_env, model, demand):

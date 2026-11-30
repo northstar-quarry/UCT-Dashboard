@@ -96,6 +96,19 @@
       ]
     },
     {
+      "ticker": "EV-FAR-D0",
+      "family": "financial",
+      "field": "UCT_ANALYST_RATING",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily analyst consensus rating (5 strong buy to 1 strong sell) (the analysts' consensus rating scored 5 strong buy, 4 buy, 3 hold, 2 sell, 1 strong sell, as UCT's nightly analyst pass observed it, each observation known from the first session whose close follows the moment it was taken (a symbol outside the nightly set is observed about once a week); history begins with UCT's first observation of the symbol, never backfilled)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FCY-D0",
       "family": "financial",
       "field": "UCT_CPI_YOY",
@@ -148,6 +161,19 @@
         "M"
       ],
       "current": true
+    },
+    {
+      "ticker": "EV-FDW-D0",
+      "family": "financial",
+      "field": "UCT_ANALYST_DOWNGRADES",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily analyst downgrades (that session) (the analyst downgrades of the symbol each session, from UCT's nightly record of each firm's rating actions, each action known from the session after its own date (its time of day is not held, so never on that date's own session); 0 on a session with none, a gap on a session whose days UCT's nightly read had not covered; history begins with the first night UCT recorded the actions (they are never backfilled))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
     },
     {
       "ticker": "EV-FDZ-D0",
@@ -934,6 +960,45 @@
       "current": true
     },
     {
+      "ticker": "EV-FHC-D0",
+      "family": "financial",
+      "field": "UCT_13F_SHARES_CHANGE",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily quarter-over-quarter change in institutional shares (percent, 13F) (the percent change of the shares institutions hold from the quarter before from 13F filings, for the newest quarter whose 45-day filing window has closed, as UCT snapshotted it (at most once a day, for the symbols a chart asks for), each snapshot known from the later of the day UCT took it and the day after the quarter's filing deadline, never the quarter's end; history begins with UCT's first snapshot of the symbol (nothing earlier is drawn))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FHO-D0",
+      "family": "financial",
+      "field": "UCT_13F_HOLDERS",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily institutional holders (13F) (the number of institutions holding the stock from 13F filings, for the newest quarter whose 45-day filing window has closed, as UCT snapshotted it (at most once a day, for the symbols a chart asks for), each snapshot known from the later of the day UCT took it and the day after the quarter's filing deadline, never the quarter's end; history begins with UCT's first snapshot of the symbol (nothing earlier is drawn))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FHS-D0",
+      "family": "financial",
+      "field": "UCT_13F_SHARES",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily shares held by institutions (13F) (the shares institutions hold from 13F filings, for the newest quarter whose 45-day filing window has closed, as UCT snapshotted it (at most once a day, for the symbols a chart asks for), each snapshot known from the later of the day UCT took it and the day after the quarter's filing deadline, never the quarter's end; history begins with UCT's first snapshot of the symbol (nothing earlier is drawn))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FIC-D0",
       "family": "financial",
       "field": "UCT_INITIAL_CLAIMS",
@@ -966,6 +1031,19 @@
       "period": "D",
       "venue": "@event",
       "words": "the latest daily at-the-money implied volatility (UCT's own options log: the at-the-money implied volatility recorded at each session's close, from the day UCT's logging began)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FLS-D0",
+      "family": "financial",
+      "field": "UCT_LAST_EARNINGS_SESSION",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily earnings report session (1 before the open, 2 after the close) (the session of each earnings report as UCT's earnings calendar gives it, 1 before the open, 2 after the close, 3 during the session, each report's known from the session after its report date (never on the date's own session) and carried until the next report; a report the calendar gives no session for is a gap; history begins with the oldest report the calendar gives for the symbol (about three years at most))",
       "charts": [
         "D",
         "W",
@@ -1442,6 +1520,32 @@
       ]
     },
     {
+      "ticker": "EV-FNT-D0",
+      "family": "financial",
+      "field": "UCT_NEWS_SENTIMENT",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily news sentiment (bullish less bearish news items that session) (the company news UCT holds as directly about the symbol that became public that session (after the previous close and by its own), each headline counted +1 when UCT's own rules read it as bullish and -1 as bearish (most are neither and count 0), from licensed sources only; a session UCT's news store holds nothing for is a gap, never 0)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FOC-D0",
+      "family": "financial",
+      "field": "UCT_CALL_OI",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily call open interest (contracts) (UCT's own options log: the total open interest of every listed call on the symbol as the log recorded it after each session's close (the clearing house's count as of the session before, published that morning), each session's known from that session; history begins with the log's first session (2026-09-30) and a session the log did not record is a gap, never filled in)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FOM-T0",
       "family": "financial",
       "field": "OPERATING_MARGIN",
@@ -1552,6 +1656,45 @@
       "period": "TTM",
       "venue": "@event",
       "words": "the trailing twelve months operating margin (percent) two years earlier (eight quarters before the latest one), as UCT knew it on each bar (Financial figures are UCT data from company filings (10-Q and 10-K), each dated when its filing became public (which can be days after the earnings release))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FOP-D0",
+      "family": "financial",
+      "field": "UCT_PUT_OI",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily put open interest (contracts) (UCT's own options log: the total open interest of every listed put on the symbol as the log recorded it after each session's close (the clearing house's count as of the session before, published that morning), each session's known from that session; history begins with the log's first session (2026-09-30) and a session the log did not record is a gap, never filled in)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FOR-D0",
+      "family": "financial",
+      "field": "UCT_PUT_CALL_OI_RATIO",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily put/call open interest ratio (the symbol's total put open interest divided by its total call open interest of the same session (no call open interest: a gap), from UCT's own options log as the log recorded it after each session's close (the clearing house's count as of the session before, published that morning), each session's known from that session; history begins with the log's first session (2026-09-30) and a session the log did not record is a gap, never filled in)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FPT-D0",
+      "family": "financial",
+      "field": "UCT_PRICE_TARGET",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily analyst consensus price target (the analysts' consensus price target (their median when no consensus is given), as UCT's nightly analyst pass observed it, each observation known from the first session whose close follows the moment it was taken (a symbol outside the nightly set is observed about once a week); history begins with UCT's first observation of the symbol, never backfilled)",
       "charts": [
         "D",
         "W",
@@ -2397,6 +2540,19 @@
       "period": "D",
       "venue": "@event",
       "words": "the latest daily 10-year US Treasury yield (percent) (the US Treasury's daily par yield as the Treasury published it, each business day's known from the session after it (the curve is posted that evening), never on its own date; the Treasury does not revise it, and history begins with the first day UCT holds (about five years before UCT first read the curve))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FUG-D0",
+      "family": "financial",
+      "field": "UCT_ANALYST_UPGRADES",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily analyst upgrades (that session) (the analyst upgrades of the symbol each session, from UCT's nightly record of each firm's rating actions, each action known from the session after its own date (its time of day is not held, so never on that date's own session); 0 on a session with none, a gap on a session whose days UCT's nightly read had not covered; history begins with the first night UCT recorded the actions (they are never backfilled))",
       "charts": [
         "D",
         "W",
