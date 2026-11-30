@@ -285,3 +285,22 @@ def test_with_the_flag_off_a_shallow_store_answers_as_before_and_kicks_nothing(s
     r, body = _history("OFF", "D", d=rows[-1]["t"])
     assert not body.get("partial") and body["sealed"] is True
     assert kicks == []
+
+
+# (#3415 review, H1) THE WEB'S SHALLOW FALLBACK IS NEVER STAMPED: a partial body's rows are the WEB's store, so a
+# history_rev / adj_basis stamped from it would name another store's history than the deep one this URL stands for (and
+# the client must never adopt one from it). A whole (grafted) body is stamped.
+def test_a_partial_body_carries_no_history_stamp(store, monkeypatch):
+    monkeypatch.setattr(bars_sqlite, "series_meta", lambda *a, **k: {"history_rev": 99, "adj_basis": "zz"})
+    _daily("UNK2", date(2018, 3, 1))
+    r, body = _history("UNK2")
+    _assert_partial(r, body)
+    assert "history_rev" not in body and "adj_basis" not in body, body.keys()
+
+
+def test_a_whole_body_is_stamped(store, monkeypatch):
+    monkeypatch.setattr(bars_sqlite, "series_meta", lambda *a, **k: {"history_rev": 99, "adj_basis": "zz"})
+    rows = _daily("GRAFT2", date(1999, 1, 4))
+    last_sealed = rows[-2]["t"] if rows[-1]["t"] >= bars_router._period_start_iso("D") else rows[-1]["t"]
+    r, body = _history("GRAFT2", "D", d=last_sealed)
+    assert not body.get("partial") and body["history_rev"] == 99 and body["adj_basis"] == "zz"

@@ -2029,15 +2029,18 @@ def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
     # the member's tail answer. The client compares this stamp with the entry's known history_rev and, on a mismatch,
     # refuses the body and re-asks with `&v=<rev>` (a fresh URL; `v` never changes the content). Best-effort: a store that
     # cannot answer the meta leaves the body unstamped (the client treats it as unknown).
-    try:
-        from api.services import bars_sqlite as _bs_meta
-        _meta = _bs_meta.series_meta(sym, tfu) or {}
-        if _meta.get("history_rev") is not None:
-            payload["history_rev"] = _meta.get("history_rev")
-        if _meta.get("adj_basis") is not None:
-            payload["adj_basis"] = _meta.get("adj_basis")
-    except Exception:
-        pass
+    # ⛔ (#3415 review, H1) NEVER ON THE WEB'S SHALLOW FALLBACK (`partial`): its rows are the WEB's store, and a rev stamped
+    # from it would name another store's history than the deep one this URL stands for.
+    if not partial:
+        try:
+            from api.services import bars_sqlite as _bs_meta
+            _meta = _bs_meta.series_meta(sym, tfu) or {}
+            if _meta.get("history_rev") is not None:
+                payload["history_rev"] = _meta.get("history_rev")
+            if _meta.get("adj_basis") is not None:
+                payload["adj_basis"] = _meta.get("adj_basis")
+        except Exception:
+            pass
     if partial:
         payload["partial"] = True
     out = JSONResponse(content=payload)

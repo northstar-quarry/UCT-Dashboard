@@ -122,7 +122,8 @@ def _market_last_sealed(cli, tf: str) -> str:
 
 #: The history URL's revision, the same as the chart's (`app/src/data/barStore/network.js::HISTORY_URL_REV`): the sweep
 #: must warm the very URL members ask for (tests/test_history_url_rev_parity.py).
-URL_REV = "2"
+# (2026-11-30, #3415) "3": the body now carries its store's history_rev / adj_basis stamp; pre-stamp copies are left behind
+URL_REV = "3"
 
 
 def prewarm_pass() -> dict:

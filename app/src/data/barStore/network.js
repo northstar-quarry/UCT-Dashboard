@@ -192,7 +192,8 @@ export function barsUrl(key, { bars, since = null, to = null, session = 'rth' } 
  *  rule that changes old rows (`api/services/bars_fillers.py`: no-trade days dropped) reaches no browser or edge copy
  *  until the URL changes. Raise it with such a rule, in BOTH builders (`api/services/history_prewarm.py::URL_REV`;
  *  `tests/test_history_url_rev_parity.py` holds them equal). The server ignores the parameter. */
-export const HISTORY_URL_REV = '2'
+// (2026-11-30, #3415) '3': the body now carries its store's history_rev / adj_basis stamp; every pre-stamp copy is left behind
+export const HISTORY_URL_REV = '3'
 export function barsHistoryUrl(sym, tf, sealedDate = '') {
   return `/api/bars-history/${encodeURIComponent(sym)}?tf=${tf}&bars=${fullBarsFor(tf)}${sealedDate ? `&d=${sealedDate}` : ''}&r=${HISTORY_URL_REV}`
 }
@@ -893,30 +894,22 @@ export function createNetwork({
   /** History answers slower than EDGE_FALLBACK_MS (most likely an edge MISS), newest last: `{ key, ms }`. */
   const slowHistory = []
 
-  /**
-   * ⛔⛔ (2026-11-30, the lead's decision) A REWRITTEN HISTORY IS NEVER JOINED FROM A STALE EDGE COPY. /api/bars-history is
-   * cached immutable for a year under a URL that does not move when a server-side repair rewrites the series (history_rev
-   * moves, `d` does not), so the edge and the browser kept the OLD rows until the next seal. The URL stays exactly as it is
-   * (the prime, this job and the prewarm sweep ask the same one: a cold member still meets the warmed edge copy); the body
-   * now carries the series' `history_rev`, and a body whose rev is not the entry's known one (this life's answer, held
-   * meta, a device copy) is refused here, never dispatched, and the SAME request is asked again with `&v=<entry rev>`: a
-   * fresh immutable URL the origin answers fresh. A body with no rev (an edge copy from before the stamp) is unknown, and
-   * against a known entry rev is re-asked the same way. With no entry rev yet it is joined, and stamps its rev on the entry
-   * (reducer applyScrollBack), so a later answer of another rev takes the reducer's own risen-history path.
-   * `v`: the entry rev a re-ask carries (never primed, never re-asked again).
-   */
-  function _historyJob(r, { v = null } = {}) {
+  // ⛔ (2026-11-30, #3415 review) THE BODY'S history_rev IS NOT COMPARED HERE (yet). /api/bars-history is served by the
+  // WORKER's store (BARS_HISTORY_ORIGIN_URL) and the tail by bars-api: their history_revs are different stores' counters,
+  // not comparable, so refusing / adopting on them would re-ask or reset at random. The body's stamp is carried for a
+  // store-independent identity (adj_basis and/or a repair epoch: pending the server's confirmation); until then it is ignored.
+  function _historyJob(r) {
     const askedAt = now()
     const s = registry.getSnapshot(r.key)
     const p = parseKey(r.key)
     const gen = s.gen
     const sealed = historySealedDate(p.tf, s.bars.map((b) => unixToDateLabel(b.t)), now())
-    const url = barsHistoryUrl(p.sym, p.tf, sealed) + (v != null ? `&v=${encodeURIComponent(String(v))}` : '')
+    const url = barsHistoryUrl(p.sym, p.tf, sealed)
     // A display waiting on this join asks at `visible` (never queued behind the warms).
     const priority = _wantedNow(r.key) ? 'visible' : (r.refs > 0 ? 'urgent' : 'background')
     // The answer a prime already fetched (or is fetching) is taken, once: no second request, no
     // second parse. A prime that failed asks again here.
-    const primed = v == null ? _primed(url) : null
+    const primed = _primed(url)
     if (primed) { const e = deepPrimes.get(url); if (e) e.pinned = true; deepPrimes.delete(url) }   // the job holds it now
     const viaPrime = primed
       ? { fetch: (signal) => primed.catch(() => request(url, { priority, signal })) }
@@ -924,10 +917,6 @@ export function createNetwork({
     return _send(r, 'scroll', url, priority, async (json) => {
       if (!json?.sealed || !Array.isArray(json.bars)) return { error: true }
       if (json.ticker && String(json.ticker).toUpperCase() !== p.sym) return { error: true }
-      // (above, `_historyJob`) a body of another history than the entry's known one is never joined: re-asked with `&v=`
-      const bodyRev = json.history_rev != null && Number.isFinite(Number(json.history_rev)) ? Number(json.history_rev) : null
-      const heldRev = registry.peek(r.key)?.historyRev ?? null
-      if (v == null && heldRev != null && bodyRev !== heldRev) return { staleRev: heldRev }
       // ⛔ (2026-11-28) the web's shallow fallback (the worker's deep origin did not answer) answers sealed AND partial:
       // its rows are joined for display, but the deep history is not here (see `_retryPartial`)
       const partial = json.partial === true
@@ -938,11 +927,9 @@ export function createNetwork({
         return rows.some((b) => before.bars.length && b.t < before.bars[0].t) ? { error: true } : { ok: true, added: 0, partial }
       }
       if (!rows.length) return { ok: true, added: 0, partial }
-      const after = registry.dispatch(r.key, { type: ACTION.SCROLL_BACK, key: r.key, gen, payload: { bars: rows, ticker: p.sym, ...(bodyRev != null ? { history_rev: bodyRev } : {}) } })
+      const after = registry.dispatch(r.key, { type: ACTION.SCROLL_BACK, key: r.key, gen, payload: { bars: rows, ticker: p.sym } })
       return { ok: true, added: (after?.depth ?? 0) - before.depth, source: 'history', partial }
     }, viaPrime).then((res) => {
-      // the stale body: the same request again under the entry's rev (its own fresh URL), settled by that answer
-      if (res?.staleRev != null && keys.get(r.key) === r) return _historyJob(r, { v: res.staleRev })
       if (res?.error && keys.get(r.key) === r) {
         // the edge could not give it: the full depth from /api/bars, as before the split
         r.splitOff = true
