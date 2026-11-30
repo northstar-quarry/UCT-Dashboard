@@ -8,7 +8,7 @@
 // list (the legend's About page, the Builder, a shared indicator's page). Text always; colour never alone.
 import { useEffect, useMemo, useState } from 'react'
 import UIcon from '../../ui/UIcon'
-import { proofOf, pineIdentityOf, VERDICT, PIT, PIT_SENTENCE, NOT_CHECKED } from '../engine/proofBadges'
+import { proofOf, pineIdentityOf, VERDICT, PIT, PIT_SENTENCE, PIT_TEXT, NOT_CHECKED } from '../engine/proofBadges'
 import { tvVerdictFor, onTvVerdictChange } from '../engine/tvVerdictClient'
 import { withoutGuardIds } from '../engine/ast/guardIdText'
 import { symTickersOf } from '../engine/otherSymbols'
@@ -43,7 +43,6 @@ export function useProof(def, { blocked = null, servedHistory = null } = {}) {
 }
 
 const VERDICT_ICON = { [VERDICT.MATCHES_TV]: 'check', [VERDICT.COMPUTED]: 'graph', [VERDICT.NOT_YET]: 'clock' }
-const PIT_TEXT = { [PIT.YES]: 'Point-in-time', [PIT.NO]: 'Not point-in-time', [PIT.NOT_CHECKED]: 'Point-in-time: not checked' }
 const PIT_ICON = { [PIT.YES]: 'shield', [PIT.NO]: 'warning', [PIT.NOT_CHECKED]: 'info' }
 const clean = (s) => withoutGuardIds(String(s || ''))
 

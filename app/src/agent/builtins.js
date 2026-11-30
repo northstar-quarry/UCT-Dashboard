@@ -35,6 +35,8 @@ import { registerIndicatorTemplateCapabilities } from './capabilities/indicatorT
 // Charts family (2026-11-12): the chart's Volume Profile overlay (the carved-out canvas key) — on / off, bins, colours
 import { registerVolumeProfileCapabilities } from './capabilities/volumeProfile'
 import { registerDefinitionCapabilities } from './capabilities/definitions'
+// H15 (2026-11-30): "what does my Tight Pullback say on NVDA?" -- a saved indicator's value on the newest closed bar, every page
+import { registerDefinitionValueCapability } from './capabilities/definitionValue'
 // the chart's UCT Intelligence INDICATOR (its library row + panel layers) — not indicator authoring
 import { registerUctIntelligenceCapabilities } from './capabilities/uctIntelligence'
 import { registerBreadthCapabilities } from './capabilities/breadth'
@@ -113,6 +115,7 @@ export function registerBuiltins() {
   registerIndicatorTemplateCapabilities()
   registerVolumeProfileCapabilities()       // volumeProfile.set: Chart Settings → Indicators' Volume Profile row (never an instance)
   registerDefinitionCapabilities()
+  registerDefinitionValueCapability()       // definition.showValue: G11's server cells + G10's proof words, read-only, every page
   registerUctIntelligenceCapabilities()     // uctIntelligence.set: add / remove the UCT Intelligence indicator, its layers on / off
   registerAboutCapabilities()
   registerGuideCapabilities()
