@@ -91,6 +91,24 @@ const changedProps = (sym) => {
   }
   return JSON.stringify(out)
 }
+// (2026-11-30) each pane instance's `onStore` at every widget render (the real pane, wrapped): WE9
+const paneStores = vi.hoisted(() => new Map())
+vi.mock('../../../components/chart/pane/ChartPane', async (orig) => {
+  const m = await orig()
+  const Real = m.default
+  const { forwardRef, useRef } = await import('react')
+  return {
+    ...m,
+    default: forwardRef((p, ref) => {
+      const id = useRef(null)
+      if (!id.current) id.current = {}
+      const list = paneStores.get(id.current) || []
+      list.push(p.onStore)
+      paneStores.set(id.current, list)
+      return <Real {...p} ref={ref} />
+    }),
+  }
+})
 vi.mock('./ChartDetailDock', () => ({
   default: ({ sym, children }) => (<><span data-testid="dock-sym">{sym}</span>{children}</>),
 }))
@@ -309,4 +327,25 @@ test('WE8 (review) the first toggle of a visit, no hover: today’s path, nothin
   expect(renders.bySym.BBB, 'nothing pinned: the row ahead takes the new session in the click').toBeGreaterThan(bbbBefore)
   expect((renders.props.BBB || []).at(-1).settingsOverride.extendedHoursShading).toBe(true)
   expect(dbm.sessionWanted(), 'and the visit now uses the toggle').toBe(true)
+})
+
+// ⚡ (2026-11-30, the React profile run 46535445065: `props:onStore` on 32 of a flip sweep's 89 pane renders) a layer's
+// write sink is ONE function for its life (layerSinks.js), whatever its role: a flip, a session press, a pin, hands no
+// pane a new `onStore`, so the memo'd pane is not rendered for it
+test('WE9 (red first) a session flip and the press back hand no pane a new onStore', async () => {
+  paneStores.clear()
+  await ready()
+  const before = new Map([...paneStores].map(([k, v]) => [k, v.length]))
+  expect(before.size, 'NON-VACUITY: three panes recorded').toBe(3)
+  act(() => { fireEvent.click(sessionButton(true)) })
+  await settle(2500)
+  act(() => { fireEvent.click(sessionButton(false)) })
+  await settle(2500)
+  for (const [k, list] of paneStores) {
+    const first = list[0]
+    expect(list.length, 'NON-VACUITY: the widget rendered its panes again').toBeGreaterThan(before.get(k))
+    expect(list.every((f) => f === first), 'a pane was handed a new onStore').toBe(true)
+  }
+  // and the writes are still the role's (WE5 / WE7 rail the forced and pinned writes)
+  expect(dbm.extFlipStats()).toEqual({ flips: 2, fallbacks: 0 })
 })

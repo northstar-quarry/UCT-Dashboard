@@ -11001,8 +11001,8 @@ function StockChartBody({
       ? anchorNoonSec(_extSess.anchorDate)
       : Date.now() / 1000
     const curTime = computeBarTime(resolvedTf, _curSec)
-    return applySessionCandle(__heavy.filteredBars, { curTime, extAgg: sessionExtAgg, extPrice: sessionExtPrice })
-  }, [filteredBars, sessionCandleActive, resolvedTf, sessionExtAgg, sessionExtPrice, sessionExtReady])
+    return applySessionCandle(__heavy.filteredBars, { curTime, extAgg: sessionExtAgg, extPrice: sessionExtPrice, session: marketSession })
+  }, [filteredBars, sessionCandleActive, resolvedTf, sessionExtAgg, sessionExtPrice, sessionExtReady, marketSession])
   __heavy.put('sessionAppliedBars', sessionAppliedBars)
 
   // The pre-market "include pre-market" preview candle is painted a muted white so it
