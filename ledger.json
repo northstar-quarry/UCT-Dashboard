@@ -22223,6 +22223,111 @@
     "VIR",
     "CLBT"
    ]
+  },
+  {
+   "id": "cloud/46364942049-1/ACT-ext-5",
+   "at": "2026-11-30T06:53:21+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TSN",
+    "VSTS",
+    "WGS",
+    "DFTX",
+    "RPRX",
+    "CLF",
+    "OLMA",
+    "NMFC",
+    "TXRH",
+    "BZ",
+    "SHG",
+    "BR",
+    "TFX"
+   ],
+   "reused": [
+    "TSN",
+    "VSTS",
+    "WGS",
+    "DFTX",
+    "RPRX",
+    "CLF",
+    "OLMA",
+    "NMFC",
+    "TXRH",
+    "BZ",
+    "SHG",
+    "BR",
+    "TFX"
+   ]
+  },
+  {
+   "id": "cloud/46364942049-1/ACT-ext-5-key",
+   "at": "2026-11-30T06:53:21+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NG",
+    "FRBA",
+    "USCB",
+    "ULTA",
+    "RIVN",
+    "HBT",
+    "UROY",
+    "VALN",
+    "ALGM",
+    "CAR",
+    "AZO",
+    "GLSI",
+    "FBIN"
+   ],
+   "reused": [
+    "NG",
+    "FRBA",
+    "USCB",
+    "ULTA",
+    "RIVN",
+    "HBT",
+    "UROY",
+    "VALN",
+    "ALGM",
+    "CAR",
+    "AZO",
+    "GLSI",
+    "FBIN"
+   ]
+  },
+  {
+   "id": "cloud/46364942049-1/ACT-reopen-m1",
+   "at": "2026-11-30T06:53:21+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FOA",
+    "KB",
+    "WLK",
+    "CLBR",
+    "GTM",
+    "CLYM",
+    "ELS",
+    "BBD",
+    "ABM",
+    "ARDT",
+    "BGC",
+    "REX",
+    "NMRK"
+   ],
+   "reused": [
+    "FOA",
+    "KB",
+    "WLK",
+    "CLBR",
+    "GTM",
+    "CLYM",
+    "ELS",
+    "BBD",
+    "ABM",
+    "ARDT",
+    "BGC",
+    "REX",
+    "NMRK"
+   ]
   }
  ]
 }
