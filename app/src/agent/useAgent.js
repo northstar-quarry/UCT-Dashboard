@@ -2612,7 +2612,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         if (rest.length === tops.length || !allNamedWritten || (rest.length && (await rails.ticker(rest))?.ask)) return 'ticker'
       }
       // M1 PR2a: the per-step check on an instant path would DECLINE (never ask); shadow: counted only
-      rails.steps(ops, { instant: true, path: 'fast', disposition: 'apply' })
+      // (AUDIT F2) under `on`, a step-target decline declines the instant reading (the message goes to the model, as v1 sends it)
+      if (rails.steps(ops, { instant: true, path: 'fast', disposition: 'apply' })?.decline) return 'step-target'
       return null
     } catch { return 'failed' }                                          // ⛔ fail closed: an unread gate never writes instantly
   }
@@ -3929,7 +3930,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       lastActionsRef.current = ops.map(o => o.action)
       // M1 PR2a: the model seam — each step's ops on its own step's chart (T1–T3); shadow: counted, nothing asked or carded
       // (read: each clause's own action + args, as the instant reader reads it — never its aiming: the target is what T1 judges)
-      rails.steps(ops, { disposition, path: 'model', read: (t) => { try { return fastParse(t, { host })?.ops || [] } catch { return [] } } })
+      const stepVerdict = rails.steps(ops, { disposition, path: 'model', read: (t) => { try { return fastParse(t, { host })?.ops || [] } catch { return [] } } })
+      // (AUDIT F2) under `on` (the only mode the ledger returns a verdict in — off / shadow: null, nothing changes) a step-target
+      // card or ask puts the plan on its approval CARD — never a silent apply of a plan whose steps write the wrong / unplaceable charts
+      if ((stepVerdict?.card || stepVerdict?.ask) && disposition === 'apply') disposition = 'propose'
       // ⭐ NL-1 CORRECTION ("no, I meant 15"): the Agent's previous change is reversed FIRST, through the
       // existing Undo — which refuses when the change is protected, on another board, or was modified since
       // (fingerprints). Only then does the corrected change run. If it cannot be reversed, nothing is undone

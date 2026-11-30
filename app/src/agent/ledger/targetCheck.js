@@ -42,7 +42,9 @@ export function checkRowTargets(row, ops, ctx, { words, stepOf, current = null, 
   }
   const labelOf = (r) => live.find(c => c.ref === r)?.label || null
   const res = checkSteps(steps, { message, live, sel, subject: ctx.subjectAt ?? null, pickedRefs: ctx.pickedRefs || [], disposition: ctx.disposition || 'apply', instant: !!ctx.instant, labelOf },
-    { writtenOf: (o) => writtenOn(host, o), recheck: ctx.recheck || null })
+    // (AUDIT F2) T3 — a plan writing 2+ charts its steps cannot place (no model items, or items ledger_check rejected) — is ENFORCED
+    // on an `on` row (a card; an instant reading declines); a shadow row only counts it (S5)
+    { writtenOf: (o) => writtenOn(host, o), recheck: ctx.recheck || null, enforceT3: row?.mode === 'on' })
   const targets = [...res.grounded].filter(([k]) => byId.has(k)).map(([k, v]) => [k, v])
   const derivedOut = derived ? derived.map((s, i) => ({ span: s.span, ops: s.ops, targets: res.grounded.get(`d${i + 1}`) || [] })) : null
   return { verdict: res.verdict, hits: res.hits, targets, derived: derivedOut, judged: steps.length > 0, failed: !!res.failed }
