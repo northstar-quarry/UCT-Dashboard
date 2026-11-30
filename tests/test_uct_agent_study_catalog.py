@@ -468,7 +468,17 @@ def test_project_for_model_is_the_only_builder_of_model_facing_study_output():
     # nothing outside study/ builds study output: only the gateway names the registrar (a string)
     hits = [p for p in (REPO / "api").rglob("*.py") if STUDY_DIR not in p.parents
             and "uct_agent.study" in p.read_text(encoding="utf-8", errors="ignore")]
-    assert [p.relative_to(REPO).as_posix() for p in hits] == ["api/services/uct_agent/marketdata/gateway.py"]
+    assert sorted(p.relative_to(REPO).as_posix() for p in hits) == [
+        "api/routers/uct_agent.py", "api/services/uct_agent/marketdata/gateway.py"]
+    # Research S4-1: the router reads ONLY the study switch (kinds.study_allowed, for /config's `study` key), never output
+    router = (REPO / "api" / "routers" / "uct_agent.py").read_text(encoding="utf-8")
+    uses = set()
+    for node in ast.walk(ast.parse(router)):
+        if isinstance(node, ast.ImportFrom) and "uct_agent.study" in (node.module or ""):
+            uses.add(f"from {node.module} import " + ",".join(f"{a.name} as {a.asname}" for a in node.names))
+        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "study_kinds":
+            uses.add(f"study_kinds.{node.attr}")
+    assert uses == {"from api.services.uct_agent.study import kinds as study_kinds", "study_kinds.study_allowed"}, uses
 
 
 def test_census_mutant_a_kind_building_its_own_text_fails():

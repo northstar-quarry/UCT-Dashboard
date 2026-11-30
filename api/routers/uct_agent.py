@@ -40,6 +40,7 @@ import json
 import logging
 import os
 import queue
+import re
 import threading
 import time
 from datetime import datetime
@@ -247,7 +248,15 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             "members": members_enabled(),
             # M1 request ledger (UCT_AGENT_LEDGER, admin on UCT_AGENT_LEDGER_USERS only): the key is ABSENT while off, so
             # this body is byte for byte master's
-            **_ledger_config(user)}
+            **_ledger_config(user),
+            # Research S4-1: studies on for THIS admin (UCT_AGENT_STUDY=1 and listed in UCT_AGENT_STUDY_USERS): the key is
+            # ABSENT otherwise, so this body is byte for byte master's for every other caller
+            **_study_config(user)}
+
+
+def _study_config(user: dict) -> dict:
+    from api.services.uct_agent.study import kinds as study_kinds
+    return {"study": True} if study_kinds.study_allowed(user.get("id"), user.get("role")) else {}
 
 
 def _ledger_config(user: dict) -> dict:
@@ -296,6 +305,28 @@ class StepIn(BaseModel):
     result: Optional[Any] = None
     isolated: Optional[bool] = None
     added: Optional[list] = None                       # refs a DONE step created (a new chart): [{ref, kind, label}]
+    #: Research S4-1: the server result-store refs a STUDY step produced (rs:<turn>:<node>), never values. Validated
+    #: and capped by `_study_refs`; the model's view of them is study.forward's, read from the caller's own store.
+    study_refs: Optional[list] = None
+
+
+#: a study result ref (study/store.ref_for): rs:<turn id>:<node id>; at most STUDY_REFS_MAX per step
+STUDY_REF_RE = re.compile(r"^rs:[A-Za-z0-9_.-]{1,80}:[A-Za-z0-9_.-]{1,40}$")
+STUDY_REFS_MAX = 4
+
+
+def _study_refs(v: Any) -> Optional[list]:
+    """The step's study refs, validated: strings matching STUDY_REF_RE, de-duplicated in order, at most STUDY_REFS_MAX.
+    Anything else is dropped; nothing valid -> None (the key is then left out of the step result)."""
+    if not isinstance(v, list):
+        return None
+    out: list = []
+    for x in v:
+        if isinstance(x, str) and STUDY_REF_RE.match(x) and x not in out:
+            out.append(x)
+        if len(out) >= STUDY_REFS_MAX:
+            break
+    return out or None
 
 
 class ResumeIn(BaseModel):
@@ -386,6 +417,9 @@ def agent_turn_step(body: StepIn, user: dict = Depends(require_admin_dark)):
     if not entry or entry[1] != str(user["id"]):
         raise HTTPException(status_code=404, detail="No step is waiting for that turn.")
     res = body.model_dump()
+    refs = _study_refs(res.pop("study_refs", None))
+    if refs:
+        res["study_refs"] = refs
     res["result"], dropped = agent._strip_isolated(res.get("result"))
     if res["result"] is agent._DROPPED:
         res["result"] = None
