@@ -16,6 +16,7 @@ THE BUDGET (only during `in_session()`, 09:25-16:05 ET on a trading day; outside
 Kill switch: BARS_RTH_WRITE_BUDGET=0 (the session then never reads as "in session").
 """
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import logging
 import os
@@ -235,7 +236,7 @@ def defer(kind: str, ticker: str, tf: str, arg: int) -> bool:
 def _start_runner_locked() -> None:
     global _runner
     if _runner is None or not _runner.is_alive():
-        _runner = threading.Thread(target=_run_after_session, daemon=True, name="rth-deferred-writes")
+        _runner = threading.Thread(target=_cpu_pin.bg(_run_after_session), daemon=True, name="rth-deferred-writes")
         _runner.start()
 
 
