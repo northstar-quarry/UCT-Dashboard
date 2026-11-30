@@ -331,7 +331,7 @@
     {
       "limit": "1200/minute",
       "method": "GET",
-      "params": "{ticker}, tf=D, bars=200, since, to, warm=0, session",
+      "params": "{ticker}, tf=D, bars=200, since, to, warm=0, session, pit=0",
       "path": "/api/bars/{ticker}",
       "rate_limit_family": "market-data",
       "tier": "member"
@@ -6011,6 +6011,14 @@
     {
       "limit": "600/minute",
       "method": "GET",
+      "params": "",
+      "path": "/api/user-definitions/columns/catalog",
+      "rate_limit_family": "screener",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
       "params": "limit=24, after",
       "path": "/api/user-definitions/library",
       "rate_limit_family": "screener",
@@ -6029,6 +6037,14 @@
       "method": "GET",
       "params": "{def_id}, version, graph=False, source=False",
       "path": "/api/user-definitions/{def_id}",
+      "rate_limit_family": "screener",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "{def_id}, bar",
+      "path": "/api/user-definitions/{def_id}/comments",
       "rate_limit_family": "screener",
       "tier": "paid"
     },

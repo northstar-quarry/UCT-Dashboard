@@ -5136,6 +5136,12 @@ async def lifespan(app: FastAPI):
     # shutdown write). `api/services/web_roles.py` says why. Unset / 1 = "solo": nothing changes, no lock is taken.
     from api.services import web_roles as _web_roles
     _web_role = _web_roles.elect()
+    # ⭐ Every role: from the shutdown signal on, the long-lived feeds end (web_follower_proxy.FEED_ROUTES / guard_drain),
+    # so a deploy's graceful drain waits only for real request work (2026-11-30). uvicorn's own signal handler still runs.
+    try:
+        _web_roles.watch_shutdown_signals()
+    except Exception as e:  # noqa: BLE001 - never block the start on it
+        print(f"[startup] shutdown-signal watch failed (non-fatal; feeds then run to the drain's grace): {e}")
     if _web_role != "solo":
         print(f"[startup] web role: {_web_role} pid={os.getpid()} (WEB_WORKERS={_web_roles.workers()})")
     try:

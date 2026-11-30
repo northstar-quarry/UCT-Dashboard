@@ -30,6 +30,7 @@ import { isReservedWord } from './nl/tickers'
 import { getTargetKind } from './capabilities'
 import { planChartGrid } from './chartGrid'
 import { sideBySideWords, SIDE_REPLACE } from './sideBySideWords'
+import { inheritStep } from './ledger/inherit'   // M1 PR2a: a built op keeps its step (identity when off)
 
 export { sideBySideWords, SIDE_REPLACE }
 
@@ -368,7 +369,7 @@ function screenGridOnly(ops, text, host, rail) {
   const fresh = !existing.length && wantsNew(text, symbols.length, charts.length)
   const layout = ops.find(o => o.action === 'widget.arrange')?.args?.pattern
   const target = ops.find(o => o.action === 'widget.arrange')?.target || 'board'
-  return { ops: [{ ...chartGrid(symbols, [...tfs][0] || null, ['grid', 'columns', 'rows'].includes(layout) ? layout : null, fresh, rail), target }], corrected: true }
+  return { ops: [inheritStep({ ...chartGrid(symbols, [...tfs][0] || null, ['grid', 'columns', 'rows'].includes(layout) ? layout : null, fresh, rail), target }, ops)], corrected: true }
 }
 
 // ── side by side ──
@@ -530,7 +531,7 @@ export function sideBySideScreen(ops, text, host) {
   if (tfs.size > 1) other = true
   const tf = tfs.size === 1 ? [...tfs][0] || null : null
   const layout = sideLayout(charts)
-  const add = [chartGrid(missing, tf, layout, true)]
+  const add = [inheritStep(chartGrid(missing, tf, layout, true), ops)]
   const room = gridAddFits(host, missing, tf, layout)
   const swap = SIDE_REPLACE.test(t)
   if (room && anchorClear && !swap && !other) return { ops: add }

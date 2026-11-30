@@ -69,6 +69,7 @@ from api.services import presentation_schema
 from api.services import code_paste
 from api.services import named_indicators
 from api.services import trader_terms
+from api.services import house_terms
 from api.services.ast_budget import BudgetExceeded, check_budget
 from api.services.ast_interpret import TableRefusal
 from api.services.catalyst import cost_guard
@@ -472,6 +473,9 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:intraday-read-placement": (
         "the assistant read a higher intraday timeframe that this chart cannot read inside a formula, so nothing was "
         "offered to apply"),
+    # ⭐⭐ G6 (2026-11-30) -- `check_house_overrides`: a term built for the member's own house number uses it
+    "envelope:house-number-unused": (
+        "the assistant did not use your own number for a term you set in Settings, so nothing was offered to apply"),
     "envelope:daily-read-and-daily-bars": (
         "the assistant both read the last finished day and moved the whole indicator onto daily bars, two ways of "
         "doing one thing, so nothing was offered to apply"),
@@ -1960,6 +1964,114 @@ def data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     return out
 
 
+#: ⭐⭐ H3 (2026-11-29) -- ASK FOR MISSING DATA. The data families UCT has NO formula read for, each with the phrases
+#: that ask for it. ⛔ A family is listed here only while no read of `formula_data_reads()` speaks of it:
+#: `tests/test_ask_for_missing_data.py` reads every served read's words against every phrase and fails by name, so a
+#: family UCT starts serving can never be told "UCT has no ..." (implied volatility, put/call, GEX, insider buying and
+#: a news count ARE served, and are not here). ``econ`` marks the family whose public series UCT already reads in its
+#: economic data store (`api/services/econ`), offered by name (`data_gap_sources`).
+DATA_GAPS: Tuple[Dict[str, Any], ...] = (
+    {"id": "economic_data", "label": "economic data (CPI, jobs, GDP, interest rates and yields)", "econ": True,
+     "asked": ("cpi", "ppi", "inflation", "gdp", "unemployment", "jobless claims", "nonfarm payrolls", "payrolls",
+               "treasury yields", "treasury yield", "bond yields", "interest rates", "fed funds rate", "retail sales",
+               "pmi", "ism", "economic data", "macro data")},
+    {"id": "open_interest", "label": "open interest (options or futures contracts outstanding)", "econ": False,
+     "asked": ("open interest",)},
+    {"id": "news_text", "label": "news headlines and social posts (what the headlines or posts say)", "econ": False,
+     "asked": ("headlines", "headline sentiment", "news sentiment", "tweets", "twitter", "social media", "reddit",
+               "stocktwits")},
+    {"id": "analyst_ratings", "label": "analyst ratings and price targets", "econ": False,
+     "asked": ("analyst rating", "analyst ratings", "price target", "price targets", "upgrades", "downgrades",
+               "analyst estimates revisions")},
+    {"id": "institutional_ownership", "label": "institutional ownership (fund holdings and 13F filings)",
+     "econ": False, "asked": ("institutional ownership", "institutional holdings", "13f", "fund holdings")},
+)
+DATA_GAP_IDS = frozenset(g["id"] for g in DATA_GAPS)
+DATA_GAP_SOURCES_MAX = 3
+
+
+def _words_of(message: Any) -> str:
+    return " " + " ".join(re.findall(r"[a-z0-9]+", str(message or "").lower())) + " "
+
+
+def _phrase_in(phrase: str, words: str) -> bool:
+    return (" " + " ".join(re.findall(r"[a-z0-9]+", phrase.lower())) + " ") in words
+
+
+def data_gaps_asked(message: Any) -> List[Dict[str, Any]]:
+    """The `DATA_GAPS` families the request's own words ask for, in the table's order."""
+    words = _words_of(message)
+    return [g for g in DATA_GAPS if any(_phrase_in(p, words) for p in g["asked"])]
+
+
+def data_gap_sources(message: Any) -> List[Dict[str, str]]:
+    """The public series UCT ALREADY READS (its economic data store's member series) that the request's words name,
+    most specific first, at most `DATA_GAP_SOURCES_MAX`. ⛔ Read off the registry, never written here: a request
+    naming no series there is offered none. Never raises (an unreadable registry offers none)."""
+    try:
+        from api.services.econ import registry
+        rows = registry.search_view()
+    except Exception:                              # noqa: BLE001
+        logger.exception("[converse] the economic data registry could not be read")
+        return []
+    words = _words_of(message)
+    scored = []
+    for i, r in enumerate(rows):
+        phrases = [p for p in [r.get("short_name") or "", *(r.get("synonyms") or [])] if len(p) >= 3]
+        hit = max((len(p) for p in phrases if _phrase_in(p, words)), default=0)
+        if hit:
+            scored.append((-hit, i, r))
+    scored.sort(key=lambda x: (x[0], x[1]))
+    return [{"symbol": f"ECON:{r['symbol']}", "name": r["short_name"], "agency": r["agency"]}
+            for _, _, r in scored[:DATA_GAP_SOURCES_MAX]]
+
+
+def _declined(result: Mapping[str, Any]) -> bool:
+    """Did the turn end with UCT saying it cannot build this (never a question, a change, or a failure of ours)?"""
+    if result.get("ok") is True:
+        return result.get("disposition") == "unsupported"
+    return str(result.get("gate") or "").startswith(("unsupported:", "concept:"))
+
+
+def data_gap_sentence(gaps: List[Mapping[str, Any]], sources: List[Mapping[str, str]], filed: bool) -> str:
+    named = " or ".join(g["label"] for g in gaps)
+    out = f"UCT has no {named} that a formula can read."
+    if filed:
+        out += " Your request for it is filed with UCT's data requests."
+    if sources:
+        listed = "; ".join(f"{s['name']} ({s['agency']})" for s in sources)
+        out += (f" UCT already reads {listed} from public sources: add it to the chart as its own economic "
+                "indicator from Add indicator, Economic.")
+    return out
+
+
+def with_data_gap(result: Mapping[str, Any], message: Any) -> Dict[str, Any]:
+    """⭐⭐ H3 -- on a turn UCT declined that asks for data a formula cannot read, the gap BY NAME: which family, the
+    public series UCT already reads for it (econ families only, read off the registry), and the data request filed
+    (`_record_turn` files it, and says whether it did). Returns a NEW result; any other turn is unchanged."""
+    out = dict(result)
+    if not _declined(out):
+        return out
+    gaps = data_gaps_asked(message)
+    if not gaps:
+        return out
+    sources = data_gap_sources(message) if any(g["econ"] for g in gaps) else []
+    out["data_gap"] = {"families": [{"id": g["id"], "label": g["label"]} for g in gaps], "sources": sources,
+                       "said": data_gap_sentence(gaps, sources, False), "filed": False}
+    return out
+
+
+def data_gap_filed(result: Dict[str, Any], filed: bool) -> None:
+    """Say whether the data request was filed (the turn's telemetry row was written), in place."""
+    gap = result.get("data_gap")
+    if not isinstance(gap, dict):
+        return
+    by_id = {g["id"]: g for g in DATA_GAPS}
+    gaps = [by_id[f["id"]] for f in gap["families"] if f.get("id") in by_id]
+    gap["filed"] = bool(filed)
+    gap["said"] = data_gap_sentence(gaps, gap.get("sources") or [], bool(filed))
+
+
 def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     """⭐⭐ E106 -- what a turn is told about the UCT data a formula may read: the reads served on THIS chart that the
     request's own words point at (at most ``DATA_READS_PER_TURN``, ranked by shared words), and every family's count;
@@ -2944,12 +3056,18 @@ def memory_view(memory: Any, definitions: Any = None) -> Dict[str, Any]:
                 "label": mine["label"], "value": mine["value"], "last": mine["last"], "times": mine["times"],
                 "from": mine["from"]},
         })
-    return {"questions": rows, "remembers": sum(1 for r in rows if r["remembered"])}
+    # ⭐⭐ G6 -- the house definitions a member can make their own (their number, kept in this same row)
+    terms = house_terms.settings_rows(memory)
+    return {"questions": rows, "terms": terms,
+            "remembers": sum(1 for r in rows if r["remembered"]) + sum(1 for t in terms if t["mine"])}
 
 
 def set_memory(memory: Any, question_id: Any, value: Any) -> bool:
     """The member sets a remembered choice themselves. True when it was stored; False when the
-    value is not one this question can hold (nothing is written)."""
+    value is not one this question can hold (nothing is written). ⭐⭐ G6: a ``term_<id>`` is the member's own
+    number for a house term (`house_terms.set_override`, a whole number in that term's range)."""
+    if house_terms.term_of_memory_id(question_id) is not None:
+        return house_terms.set_override(memory, question_id, value)
     question = clarify_registry().get(question_id) if isinstance(question_id, str) else None
     if question is None or isinstance(value, bool):
         return False
@@ -3107,6 +3225,15 @@ def _own_words_of(name_id: Any) -> frozenset:
             if len(word) >= 4 and not (stems and all(s in vocabulary for s in stems)):
                 own.add(word)
     return frozenset(own)
+
+
+def check_house_overrides(envelope: Mapping[str, Any], applied: Any) -> None:
+    """⭐⭐ G6 -- A TERM BUILT FOR THE MEMBER'S OWN HOUSE NUMBER USES IT. The door wrote the member's number for a house
+    term into the request (`house_terms.apply_overrides`) and the read-back will say the term was read as theirs; a
+    change that does not use that number is refused for its repair, never offered under a sentence that is false."""
+    problem = house_terms.override_problem(envelope, list(applied or []))
+    if problem is not None:
+        raise _Refused("envelope:house-number-unused", problem)
 
 
 def check_withheld(envelope: Mapping[str, Any], withheld: Any, member_names: Any = ()) -> None:
@@ -6489,8 +6616,11 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
              conversation_id: Any = None, examples: Any = False,
              browser_refusal: Any = None, memory: Any = None, accepts: Any = None,
              saved: Any = None, addable: Any = None, script_refusal: Any = None,
-             image: Any = None) -> Dict[str, Any]:
+             image: Any = None, readings: Any = None) -> Dict[str, Any]:
     """One conversational turn. NEVER raises.
+
+    ⭐⭐ G5/G6: ``readings`` (``{term id: "house"}``, untrusted) asks for UCT's own definition of a term the member has
+    made their own (a flip the member pressed); anything else in it is ignored (``house_terms.clean_readings``).
 
     ⭐⭐ G1: ``image`` is a picture of a chart sent with this turn (``{media_type, data}``, base64), or None. It is
     read by the same model call as the words, under the picture reader's switch and file rules (``picture_of``), and a
@@ -6540,7 +6670,8 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                       snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls,
                                       trace=trace, admin=admin, examples=examples is True,
                                       refused_by_browser=browser_refusal, memory=memory, cancelled=cancelled,
-                                      saved=saved, can_add=can_add_built_ins(accepts, addable), image=image)
+                                      saved=saved, can_add=can_add_built_ins(accepts, addable), image=image,
+                                      readings=readings)
 
             result = _bounded_turn(
                 (formula_turn if image is not None else
@@ -6559,6 +6690,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
             result = {"ok": False, "gate": "rate:busy", "reason": dc.REFUSALS["rate:busy"]}
     if asks_for_strategy(message):
         result = with_strategy_sentence(result)                        # the door's sentence, never "no strategy tester"
+    result = with_data_gap(result, message)                            # ⭐⭐ H3: data a formula cannot read, by name
     if not accepts_note_by(accepts) and isinstance(result.get("envelope"), Mapping):
         result["envelope"] = _own_notes_only(result["envelope"])      # an older tab: the answer it always got
     latency_ms = int((time.monotonic() - started) * 1000)
@@ -6572,8 +6704,9 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                    examples=trace.get("examples"), mended=trace.get("mended"))
     except Exception:                              # noqa: BLE001 -- telemetry never breaks a turn
         logger.exception("[converse] usage accounting failed")
-    _record_turn(user_id, conversation_id, result, admin=admin, message=message,
-                 latency_ms=latency_ms, learned=trace)
+    logged = _record_turn(user_id, conversation_id, result, admin=admin, message=message,
+                          latency_ms=latency_ms, learned=trace)
+    data_gap_filed(result, logged)                                     # ⭐⭐ H3: the data request is that row
     # ⭐ F1 (2026-11-16): how much of today's allowance is left, so the dock can say so before
     # it runs out rather than only when it has. A SHARE, never dollars. Never breaks a turn.
     try:
@@ -6747,15 +6880,22 @@ def learned_fields(result: Mapping[str, Any], learned: Optional[Mapping[str, Any
 def _record_turn(user_id: Any, conversation_id: Any, result: Mapping[str, Any], *,
                  admin: bool, message: Any, latency_ms: int,
                  learned: Optional[Mapping[str, Any]] = None) -> None:
-    """⛔ NEVER RAISES and stores SHAPE ONLY (indicator_telemetry's allowlists)."""
+    """⛔ NEVER RAISES and stores SHAPE ONLY (indicator_telemetry's allowlists). True when the row was written.
+
+    ⭐⭐ H3: a turn carrying a `data_gap` files its data request HERE, as the closed family ids (`data_request`): the
+    demand-mining store (`indicator_telemetry.authoring_demand`) ranks them by distinct members. The member's words
+    are never stored (the store's own rule), so the request IS the refused family."""
     try:
         from api.services import indicator_telemetry
         usage = result.get("usage") or {}
+        gap = result.get("data_gap") if isinstance(result.get("data_gap"), Mapping) else None
+        asked_data = ",".join(f["id"] for f in gap["families"]) if gap else None
         per_call = usage.get("per_call") or []
         envelope = result.get("envelope") or {}
         ops = [o.get("op") for o in (envelope.get("ops") or []) if isinstance(o, Mapping)]
-        indicator_telemetry.log_event(
+        return indicator_telemetry.log_event(
             user_id, "converse_turn",
+            data_request=asked_data,
             conversation_id=conversation_key(conversation_id),
             access="admin" if admin else "cohort",
             disposition=result.get("disposition") or "none",
@@ -6782,6 +6922,7 @@ def _record_turn(user_id: Any, conversation_id: Any, result: Mapping[str, Any], 
         )
     except Exception:                              # noqa: BLE001
         logger.exception("[converse] turn telemetry failed")
+        return False
 
 
 def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
@@ -7120,7 +7261,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                    admin: bool = False, examples: bool = False,
                    refused_by_browser: Any = None, memory: Any = None,
                    cancelled: Optional[threading.Event] = None, saved: Any = None,
-                   can_add: frozenset = frozenset(), image: Any = None) -> Dict[str, Any]:
+                   can_add: frozenset = frozenset(), image: Any = None, readings: Any = None) -> Dict[str, Any]:
     trace = trace if trace is not None else {}
     try:
         message, view, state, turns = _bounded_inputs(message, view, authoring, snippets)
@@ -7144,6 +7285,12 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         chose = answer_value(answered["question"], answered, chart) if memory is not None else None
         if chose is not None:
             memory.remember(answered["question"], chose[0], chose[1])
+    # ⭐⭐ G5/G6 -- the member's request as they made it (the flips re-issue it), then with their own house numbers
+    readings = house_terms.clean_readings(readings)
+    asked_as = message
+    message, overridden = house_terms.apply_overrides(message, memory, readings, MAX_MESSAGE_CHARS)
+    if overridden:
+        trace["house_overrides"] = [a["id"] for a in overridden]
     understood_turn = understand_turn(message, chart)
     try:                                           # the record's own reading: it never costs a turn
         refused_as_names = refused_names((understood_turn["refusal"] or understood_turn).get("not_understood"))
@@ -7396,6 +7543,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_output_renames(envelope, message, view, turns)
             check_named(envelope, view, named)                 # a named indicator is its checked formula, or nothing
             check_withheld(envelope, withheld, understood_turn.get("member_names"))   # an unchecked name is never written
+            check_house_overrides(envelope, overridden)        # the member's own house number is used (G6)
             envelope = with_pine_twins(envelope)              # TradingView's calculation where the engine has it
             envelope = with_running_value_notes(envelope)      # the door says where a running value starts
             envelope = _with_door_notes(envelope, named_notes(envelope, view, named))
@@ -7403,7 +7551,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             envelope = _with_door_notes(envelope, withheld_notes(envelope, withheld))
             if envelope.get("disposition") == "change":
                 envelope = _with_door_notes(envelope, as_before_notes(as_before) + standard_notes(standard_used)
-                                            + trader_terms.door_notes(term_hits, message))   # G4: what each word was read as
+                                            + house_terms.override_notes(overridden)           # G6: the member's own
+                                            + trader_terms.door_notes(house_terms.without_applied(term_hits, overridden),
+                                                                      message))   # G4: what each word was read as
             if replayed and envelope.get("ops") == replayed[0].get("ops"):
                 raise _Refused("envelope:replayed",
                                f"this is the patch the app already refused ({replayed[1]}); change it")
@@ -7476,7 +7626,12 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         reply = envelope.get("reply")
         trace["named_built"] = named_built(envelope, view, named)   # what the patch holds; nothing on a turn with no formula
         trace["acronym_built"] = [i for i in trace["named_built"] if i in acronyms.values()]
+        # ⭐⭐ G5 -- each assumption the door made for this change, as the request that changes it (the browser's buttons)
+        flips = house_terms.flips(asked_as, applied=overridden, used=list(standard_used) + list(as_before),
+                                  registry=clarify_registry(), readings=readings,
+                                  max_chars=MAX_MESSAGE_CHARS) if envelope.get("disposition") == "change" else []
         return {
+            **({"flips": flips} if flips else {}),
             **({"remembered": [qid for qid, _label in as_before]} if as_before else {}),
             **({"standard": [u[0] for u in standard_used]} if standard_used else {}),
             "ok": True,

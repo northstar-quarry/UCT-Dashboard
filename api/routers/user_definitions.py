@@ -709,6 +709,9 @@ class ConverseIn(BaseModel):
     #: optional; `definition_conversation.picture_of` checks it against the picture reader's own switch and file rules,
     #: and refuses a bad one by name, never a 422.
     image: Optional[Any] = None
+    #: ⭐⭐ G5/G6 (2026-11-30) -- ``{term id: "house"}``: read that term as UCT's own definition, not the member's saved
+    #: number for it (a flip the member pressed). Untrusted and optional; `house_terms.clean_readings` keeps only that.
+    readings: Optional[Any] = None
 
 
 def require_create_indicator_access(user: dict = Depends(require_paid)) -> dict:
@@ -766,6 +769,7 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
         admin=(user.get("role") == "admin"), conversation_id=body.conversationId,
         examples=body.examples is True, browser_refusal=body.browser_refusal,
         accepts=body.accepts, addable=body.addable, script_refusal=body.script_refusal, image=body.image,
+        readings=body.readings,
         # ⭐ what THIS member chose when the door asked before (their own account row, no one else's)
         memory=indicator_memory.Memory(user["id"]),
         # ⭐ and what they USUALLY use, read from their own saved indicators only when the door asks
@@ -1258,6 +1262,10 @@ def definition_history(def_id: str, user: dict = Depends(require_paid),
 _SHARE_STATUS = {"not-found": 404, "revoked": 410, "gone": 410,
                  "table-version": 409, "requirements": 409,
                  "taken-down": 403, "listing-limit": 409,
+                 # ⭐ G12: a credit line outside what a byline may hold
+                 "credit": 400,
+                 # G14: it reads the member's own journal (`member_own_data.definition_refusal`)
+                 "own-data": 403,
                  # ⭐ STUDIO R6: over the library's load budget (`load_budget`), measured
                  # by the server at listing. A conflict the owner resolves by simplifying.
                  "load-budget": 409,
@@ -1285,8 +1293,14 @@ def _share_http(exc: "svc.ShareRefused") -> HTTPException:
 # make. Written down here rather than answered.
 
 
+class _PublishBody(BaseModel):
+    # ⭐ G12 — the credit line the owner chooses to publish under ('' = unnamed). Absent: unchanged.
+    credit: Optional[str] = Field(None, max_length=200)
+
+
 @router.post("/{def_id}/list")
-def publish_definition(def_id: str, user: dict = Depends(require_paid)):
+def publish_definition(def_id: str, body: Optional[_PublishBody] = Body(None),
+                       user: dict = Depends(require_paid)):
     """Put one of my definitions in the public library.
 
     ⭐ IT MINTS THE SHARE LINK IF THERE ISN'T ONE — a listing nobody can open is a
@@ -1294,7 +1308,8 @@ def publish_definition(def_id: str, user: dict = Depends(require_paid)):
     names the token that now serves it, so nothing about that is hidden.
     """
     try:
-        out = svc.publish(user["id"], def_id, role=user.get("role"))
+        out = svc.publish(user["id"], def_id, role=user.get("role"),
+                          credit=(body.credit if body is not None else None))
     except svc.ShareRefused as exc:
         raise _share_http(exc) from exc
     except ValueError as exc:
@@ -1378,3 +1393,49 @@ def install_shared(token: str,
         raise _share_http(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# ─── ⭐ H13 — comments on a bar of a shared indicator ─────────────────────────
+#
+# The caller's OWN definition id names the thread: their own indicator's, or (a copy installed from a share link
+# that is still on) the author's. The server resolves both; no member id is ever taken from the request
+# (`definition_bar_comments.thread_for`).
+
+class _CommentBody(BaseModel):
+    barTime: str = Field(..., max_length=16)
+    body: str = Field(..., max_length=4000)
+
+
+def _comment_http(exc: Exception) -> HTTPException:
+    return HTTPException(status_code=getattr(exc, "status", 400), detail=getattr(exc, "message", str(exc)))
+
+
+@router.get("/{def_id}/comments")
+def list_bar_comments(def_id: str, bar: Optional[str] = Query(None, max_length=16),
+                      user: dict = Depends(require_paid)):
+    from api.services import definition_bar_comments as comments
+    try:
+        return comments.list_comments(user["id"], def_id, bar)
+    except comments.CommentRefused as exc:
+        raise _comment_http(exc) from exc
+
+
+@router.post("/{def_id}/comments")
+def add_bar_comment(def_id: str, body: _CommentBody, user: dict = Depends(require_paid)):
+    from api.services import definition_bar_comments as comments
+    try:
+        return comments.add_comment(user["id"], def_id, body.barTime, body.body)
+    except comments.CommentRefused as exc:
+        raise _comment_http(exc) from exc
+
+
+@router.delete("/{def_id}/comments/{comment_id}")
+def delete_bar_comment(def_id: str, comment_id: int, user: dict = Depends(require_paid)):
+    from api.services import definition_bar_comments as comments
+    try:
+        removed = comments.delete_comment(user["id"], def_id, comment_id)
+    except comments.CommentRefused as exc:
+        raise _comment_http(exc) from exc
+    if not removed:
+        raise HTTPException(status_code=404, detail="Not found")
+    return {"deleted": True}

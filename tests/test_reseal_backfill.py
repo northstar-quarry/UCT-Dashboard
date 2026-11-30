@@ -29,6 +29,7 @@ def rbenv(env, monkeypatch):
     monkeypatch.setattr(rb, "PAUSE_S", 0.0)
     monkeypatch.setattr(rb, "_take", lambda: None)
     monkeypatch.setattr(bls, "_settle_take", lambda: None)
+    monkeypatch.setattr(rb, "_ticker_splits", lambda *a: ([], False))   # the vendor split list: no split, by default
     yield sq, vendor
     rb._reset_for_tests()
 
@@ -823,3 +824,337 @@ def test_U2_trim_drops_only_the_rows_before_its_instant(recon):
     rb._log_changes("SPY", "5", {k["stream"]: (k["stream"], 2.0, 2.0, 2.0, 2.0, 2)}, [k["stream"]], "replace")
     assert rb.trim_changes(cut) == 1
     assert [r[0] for r in sq._conn().execute("SELECT ts FROM reseal_changes")] == [k["stream"]]
+
+
+# ── (2026-11-30) a split is a basis, not a difference: the reconcile refuses it, the split repair moves every tier ──
+
+def _on_basis(sq, sym, tf, k, lo, hi):
+    """Restore `sym`'s `tf` rows in [lo, hi) to `k` x their price and 1/k their volume (the RAW basis of a split)."""
+    rows = [(int(r[0]), r[1], r[2], r[3], r[4], r[5]) for r in sq.get_bars(sym, tf, 10 ** 6) if lo <= int(r[0]) < hi]
+    sq.put_bars(sym, tf, [{"t": t, "o": o * k, "h": h * k, "l": l * k, "c": c * k, "v": max(1, int(round(v / k)))}
+                          for t, o, h, l, c, v in rows])
+
+
+@pytest.mark.parametrize("k", [8.0, 0.5])            # SNDK's 1:8 forward, SSG's 2:1 reverse
+def test_a_series_stored_on_a_split_basis_is_refused_and_untouched(rbenv, k):
+    sq, vendor = rbenv
+    _two_days(sq, vendor)
+    _on_basis(sq, "SPY", "5", k, _ts(4, 0, day=D1), _ts(20, 0, day=D1))      # D1 raw, the vendor adjusted
+    _seal(sq, "SPY", "5", STALE)
+    before = _tier(sq, "SPY", "5")
+    p = rb.reconcile_plan(NOW)
+    assert p["totals"]["split_basis_series"] == 1 and p["series"][0]["split_basis"] == pytest.approx(k, rel=1e-3)
+    out = rb.run(NOW)
+    assert out.get("split_basis") == 1 and _tier(sq, "SPY", "5") == before and _sealed(sq) == STALE
+
+
+def test_holes_and_genuine_diffs_are_not_a_split(recon):
+    sq, vendor, k = recon
+    a = rb._assess("SPY", "5", int(STALE) - int(STALE) % 300, int(END), vendor["rows"][("SPY", "5")])
+    assert not a["split"] and not a["refuse"]
+
+
+def test_the_split_backstop_is_a_cluster():
+    split8 = [((t, 10.0, 10.0, 10.0, 10.0, 100), {"c": 10.0 / 8, "v": 800}) for t in range(30)]
+    assert rb.split_basis(split8) == pytest.approx(8.0)
+    assert rb.split_basis(split8[:2]) == 0.0                           # under SPLIT_CLUSTER rows: no call
+    close_only = [((t, 10.0, 10.0, 10.0, 10.0, 100), {"c": 10.01, "v": 100}) for t in range(30)]
+    assert rb.split_basis(close_only) == 0.0                           # genuine small diffs (k ~ 1) are no split
+    odd = [((t, 10.0, 10.0, 10.0, 10.0, 100), {"c": 10.0 / 1.16, "v": 100}) for t in range(30)]   # 1.16: no p/q
+    assert rb.split_basis(odd) == 0.0                                  # not rational, no volume move: no split
+
+
+def _pairs(n, k, vk=None, price=10.0, start=0):
+    vk = k if vk is None else vk
+    return [((t, price, price, price, price, 100), {"c": price / k, "v": int(round(100 * vk))})
+            for t in range(start, start + n)]
+
+
+def test_review3386_five_pre_split_60m_rows_at_k8_are_caught():
+    assert rb.split_basis(_pairs(5, 8.0)) == pytest.approx(8.0)
+
+
+def test_review3386_genuine_diffs_never_dilute_a_real_split():
+    genuine = [((t, 10.0, 10.0, 10.0, 10.0, 100), {"c": 10.02, "v": 100}) for t in range(10 ** 4, 10 ** 4 + 300)]
+    assert rb.split_basis(_pairs(1990, 8.0) + genuine) == pytest.approx(8.0)
+    assert rb.split_basis(genuine + _pairs(5, 8.0)) == pytest.approx(8.0)   # a minority of split rows still counts
+
+
+def test_review3386_a_3_for_2_split_and_a_sub_dime_1_for_10():
+    assert rb.split_basis(_pairs(10, 1.5)) == pytest.approx(1.5)
+    assert rb.split_basis(_pairs(10, 0.1, price=0.005)) == pytest.approx(0.1)    # $0.05 -> $0.005 after a 1:10
+
+
+def test_review3386_a_stock_dividend_is_caught_by_the_split_list(rbenv, monkeypatch):
+    """A factor that is no small rational, the volume unmoved (a stock dividend): only the vendor's split list can
+    say it, and does (the cluster backstop alone would not)."""
+    sq, vendor = rbenv
+    rows = _two_days(sq, vendor)
+    ex = datetime(*D2).date().isoformat()
+    monkeypatch.setattr(rb, "_ticker_splits", lambda *a: ([(ex, 1.16)], True))     # 1.16: no p/q <= 20, volume unmoved
+    d1 = [b for b in rows if b["t"] < _ts(4, 0, day=D2)]
+    sq.put_bars("SPY", "5", [dict(b, o=b["o"] * 1.16, h=b["h"] * 1.16, l=b["l"] * 1.16, c=b["c"] * 1.16) for b in d1])
+    _seal(sq, "SPY", "5", STALE)
+    before = _tier(sq, "SPY", "5")
+    out = rb.run(NOW)
+    assert out["split_basis"] == 1 and _tier(sq, "SPY", "5") == before
+
+
+def test_review3386_post_ex_date_genuine_diffs_still_reconcile(rbenv, monkeypatch):
+    """The list names a split on D2, the D1 rows already sit on the vendor's basis: D2's genuine diff is replaced."""
+    sq, vendor = rbenv
+    rows = _two_days(sq, vendor)
+    monkeypatch.setattr(rb, "_ticker_splits", lambda *a: ([(datetime(*D2).date().isoformat(), 8.0)], True))
+    k = _ts(12, 0, day=D2)
+    b = next(x for x in rows if x["t"] == k)
+    sq.put_bars("SPY", "5", [dict(b, h=b["h"] + 3.0)])
+    _seal(sq, "SPY", "5", STALE)
+    out = rb.run(NOW)
+    assert out.get("split_basis", 0) == 0 and out["rows_replaced"] == 1 and _tier(sq, "SPY", "5")[k] == _key(b)
+
+
+def test_review3386_an_unreadable_split_list_fails_closed_on_a_cluster(rbenv, monkeypatch):
+    sq, vendor = rbenv
+    _two_days(sq, vendor)
+    monkeypatch.setattr(rb, "_ticker_splits", lambda *a: (None, True))
+    _on_basis(sq, "SPY", "5", 8.0, _ts(11, 0, day=D1), _ts(11, 30, day=D1))  # a few rows only, inside the window
+    _seal(sq, "SPY", "5", STALE)
+    out = rb.run(NOW)
+    assert out["split_basis"] == 1
+
+
+def test_review3386_a_rational_k_with_the_volume_unmoved_and_an_irrational_k_with_it_moved():
+    assert rb.split_basis(_pairs(10, 1.5, vk=1.0)) == pytest.approx(1.5)     # a feed that left the volume alone
+    assert rb.split_basis(_pairs(10, 1.16)) == pytest.approx(1.16)             # no p/q, but the volume moved by 1/k
+    assert rb.split_basis(_pairs(10, 1.16, vk=1.0)) == 0.0                     # neither: no split
+
+
+def test_review3386_a_sub_dime_name_rounded_to_the_store_grain_is_still_a_cluster():
+    """1:10 reverse on a $0.005 name: the stored raw closes are the vendor's / 10 ROUNDED to 4 dp, off by more than
+    0.5% relative, within the 0.0001 absolute floor."""
+    pairs = [((t, c / 10, c / 10, c / 10, round(c / 10, 4), 1000), {"c": c, "v": 100})
+             for t, c in enumerate([0.0537, 0.0543, 0.0551, 0.0538, 0.0549])]
+    assert rb.split_basis(pairs) == pytest.approx(0.1, rel=0.02)
+
+
+def test_P1_a_split_executed_AFTER_the_window_still_sets_its_basis(rbenv, monkeypatch):
+    """SNDK's shape: the stored rows raw through day N, the split executed on N+1 (after the window's newest row), and
+    only TWO diff rows in the window (under any cluster): the PRIMARY (the split list up to today) refuses it."""
+    sq, vendor = rbenv
+    rows = _two_days(sq, vendor)
+    ex = "2026-11-12"                                                 # the day after D2, past the window
+    monkeypatch.setattr(rb, "_ticker_splits", lambda *a: ([(ex, 8.0)], True))
+    two = [b for b in rows if b["t"] in (_ts(11, 0, day=D2), _ts(11, 5, day=D2))]
+    sq.put_bars("SPY", "5", [dict(b, o=b["o"] * 8, h=b["h"] * 8, l=b["l"] * 8, c=b["c"] * 8, v=max(1, b["v"] // 8))
+                             for b in two])
+    _seal(sq, "SPY", "5", STALE)
+    before = _tier(sq, "SPY", "5")
+    out = rb.run(NOW)
+    assert out["split_basis"] == 1 and _tier(sq, "SPY", "5") == before
+
+
+def test_P1_the_split_list_is_read_once_per_ticker_per_day_and_counted(monkeypatch):
+    """The real reader (no fixture stub): from the floor to today, a finite timeout, one read per ticker per day."""
+    calls = []
+    import types
+    from api.services import massive_adapter
+
+    def pages(path, **kw):
+        calls.append((path, kw.get("params"), kw.get("timeout")))
+        return types.SimpleNamespace(value=[{"execution_date": "2026-11-20", "split_from": 1, "split_to": 8}])
+    rb._SPLITS_CACHE.clear()
+    monkeypatch.setattr(massive_adapter, "get_pages", pages)
+    monkeypatch.setattr(rb, "_take", lambda: None)
+    monkeypatch.setattr(bls, "_settle_take", lambda: None)
+    a, f1 = rb._ticker_splits("SNDK")
+    b, f2 = rb._ticker_splits("SNDK")
+    assert a == b == [("2026-11-20", 8.0)] and (f1, f2) == (True, False) and len(calls) == 1
+    params, timeout = calls[0][1], calls[0][2]
+    assert params["execution_date.gte"] == rb.SPLIT_LIST_FLOOR and timeout and timeout < 60
+    rb._SPLITS_CACHE.clear()
+
+
+def test_P1_an_unreadable_split_list_is_counted(rbenv, monkeypatch):
+    sq, vendor = rbenv
+    _two_days(sq, vendor)
+    monkeypatch.setattr(rb, "_ticker_splits", lambda *a: (None, True))
+    _seal(sq, "SPY", "5", STALE)
+    p = rb.reconcile_plan(NOW)
+    assert p["totals"]["split_list_unreadable"] == 1
+    out = rb.run(NOW)
+    assert out["split_list_unreadable"] == 1
+
+
+def test_an_unreadable_split_list_is_retried_after_five_minutes_not_cached_for_the_day(monkeypatch):
+    from api.services import massive_adapter
+    calls = []
+
+    def boom(*a, **k):
+        calls.append(1)
+        raise RuntimeError("503")
+    rb._SPLITS_CACHE.clear()
+    monkeypatch.setattr(massive_adapter, "get_pages", boom)
+    monkeypatch.setattr(rb, "_take", lambda: None)
+    monkeypatch.setattr(bls, "_settle_take", lambda: None)
+    assert rb._ticker_splits("SNDK") == (None, True)
+    assert rb._ticker_splits("SNDK") == (None, False) and len(calls) == 1      # within 5 min: no new call
+    real = rb.time.time
+    monkeypatch.setattr(rb.time, "time", lambda: real() + rb.SPLIT_LIST_RETRY_S + 1)
+    assert rb._ticker_splits("SNDK") == (None, True) and len(calls) == 2       # after 5 min: read again
+    rb._SPLITS_CACHE.clear()
+
+
+# ── fix-forwards of #3338: the series' whole undo budget is reserved first; inserts are logged and undone ───────────
+
+def test_FF1_a_log_that_cannot_hold_the_whole_series_changes_NOTHING(recon, monkeypatch):
+    """The 5m changes alone would fit (2 rows) but the derived tiers' would not: refused before the first write, so the
+    5m is never reconciled with its derived tiers half done."""
+    sq, vendor, k = recon
+    monkeypatch.setattr(rb, "CHANGES_MAX", 2)
+    before = {tf: _tier(sq, "SPY", tf) for tf in ("5", "15", "30", "60")}
+    out = rb.run(NOW)
+    assert out["log_full"] and {tf: _tier(sq, "SPY", tf) for tf in ("5", "15", "30", "60")} == before
+    assert sq._conn().execute("SELECT COUNT(*) FROM reseal_changes").fetchone()[0] == 0
+
+
+def test_FF2_restore_returns_the_EXACT_prior_state_inserts_included(recon):
+    """A bucket the vendor fills (the store lacked it) is logged as an insert; restore deletes it again, so every tier
+    is exactly as before the run."""
+    sq, vendor, k = recon
+    hole = _ts(15, 0, day=D1)
+    with sq._WRITE_LOCK:
+        c = sq._conn()
+        c.execute("DELETE FROM ohlcv WHERE ticker='SPY' AND tf='5' AND ts=?", (hole,))
+        c.commit()
+    before = {tf: _tier(sq, "SPY", tf) for tf in ("5", "15", "30", "60")}
+    rb.run(NOW)
+    assert hole in _tier(sq, "SPY", "5")                                   # the vendor filled it
+    reasons = {r[0] for r in sq._conn().execute("SELECT reason FROM reseal_changes WHERE tf='5' AND ts=?", (hole,))}
+    assert reasons == {"insert"}
+    rb.restore_changes("SPY")
+    assert {tf: _tier(sq, "SPY", tf) for tf in ("5", "15", "30", "60")} == before
+
+
+def test_review3360_a_reservation_is_real_two_threads_near_the_cap(recon, monkeypatch):
+    """Two workers each reserving MAX/2 + 1: the second refuses BEFORE any write (the first's reservation counts)."""
+    import threading
+    monkeypatch.setattr(rb, "CHANGES_MAX", 10)
+    got = {}
+    first_in = threading.Event()
+    go_on = threading.Event()
+
+    def a():
+        rb._reserve_changes(6)
+        first_in.set()
+        go_on.wait(5)
+        rb._release_reserve()
+
+    def b():
+        first_in.wait(5)
+        try:
+            rb._reserve_changes(6)
+            got["b"] = "reserved"
+        except rb.UndoLogFull:
+            got["b"] = "refused"
+        finally:
+            go_on.set()
+    ta, tb = threading.Thread(target=a), threading.Thread(target=b)
+    ta.start(); tb.start(); ta.join(5); tb.join(5)
+    assert got["b"] == "refused" and rb._reserved == 0      # and everything reserved was given back
+
+
+def test_review3360_a_series_gives_back_what_it_did_not_log(recon, monkeypatch):
+    """A series that reserved and then failed before logging all of it (a write raised) gives the rest back."""
+    sq, vendor, k = recon
+    rb.run(NOW)
+    assert rb._reserved == 0
+    rb._reset_for_tests()
+    sq2 = sq
+
+    def boom(*a, **kw):
+        raise RuntimeError("the log write failed")
+    monkeypatch.setattr(rb, "_log_changes", boom)              # after the reservation, before anything is logged
+    rows = _two_days(sq, vendor, "BBB")
+    vendor["rows"][("BBB", "5")] = [b for b in rows if b["t"] != _ts(11, 0, day=D1)]
+    _seal(sq, "BBB", "5", STALE)
+    out = rb.run(NOW)
+    assert out["failed"] == 1 and rb._reserved == 0
+
+
+
+def test_review3360_logged_rows_leave_the_reservation(recon, monkeypatch):
+    """What a series logs is no longer reserved: held + reserved never counts a row twice."""
+    sq, vendor, k = recon
+    monkeypatch.setattr(rb, "CHANGES_MAX", 10)
+    rb._reserve_changes(6)
+    rb._log_changes("SPY", "5", {}, [k["diff"] + 300 * i for i in range(6)], "replace")   # six inserts logged
+    rb._reserve_changes(4)                                       # 6 held + 0 reserved + 4 = 10: fits
+    rb._release_reserve()
+    assert rb._reserved == 0
+
+
+def test_R1_a_log_and_consume_between_the_read_and_the_check_cannot_slip_a_reservation_through(recon, monkeypatch):
+    """B holds a reservation of 6 (MAX 10) and logs it while A reserves 5. A must count B either as reserved or as
+    held, never as neither: A refuses."""
+    import threading
+    import time as _t
+    sq, vendor, k = recon
+    monkeypatch.setattr(rb, "CHANGES_MAX", 10)
+    b_ready, b_done = threading.Event(), threading.Event()
+
+    def b():
+        rb._reserve_changes(6)
+        b_ready.set()
+        go.wait(5)
+        rb._log_changes("SPY", "5", {}, [k["diff"] + 300 * i for i in range(6)], "replace")
+        b_done.set()
+    go = threading.Event()
+    tb = threading.Thread(target=b)
+    tb.start()
+    b_ready.wait(5)
+    a_thread = threading.get_ident()
+    real_held = rb._changes_held
+
+    def held_then_let_b_log(c):
+        v = real_held(c)
+        if threading.get_ident() == a_thread:
+            go.set()                                  # B logs and consumes now, between A's read and its check
+        return v
+    monkeypatch.setattr(rb, "_changes_held", held_then_let_b_log)
+    real_lock = rb._reserved_lock
+
+    class SlowForA:
+        def __enter__(self):
+            if threading.get_ident() == a_thread:
+                _t.sleep(0.3)
+            return real_lock.__enter__()
+
+        def __exit__(self, *e):
+            return real_lock.__exit__(*e)
+    monkeypatch.setattr(rb, "_reserved_lock", SlowForA())
+    with pytest.raises(rb.UndoLogFull):
+        rb._reserve_changes(5)
+    go.set()
+    tb.join(5)
+
+
+def test_R2_the_backstop_leaves_room_only_up_to_what_others_reserved(recon, monkeypatch):
+    sq, vendor, k = recon
+    monkeypatch.setattr(rb, "CHANGES_MAX", 10)
+    monkeypatch.setattr(rb, "_reserved", 8)                    # 8 reserved by another series
+    with pytest.raises(rb.UndoLogFull):
+        rb._log_changes("SPY", "5", {}, [k["diff"] + 300 * i for i in range(3)], "replace")   # 0 + 3 > 10 - 8
+    rb._log_changes("SPY", "5", {}, [k["diff"] + 300 * i for i in range(2)], "replace")       # 2 fits
+
+
+def test_a_vendor_split_row_with_ratio_0_is_not_listed(monkeypatch):
+    from api.services import massive_adapter
+    rb._SPLITS_CACHE.clear()
+    monkeypatch.setattr(rb, "_take", lambda: None)
+    monkeypatch.setattr(bls, "_settle_take", lambda: None)
+    monkeypatch.setattr(massive_adapter, "get_pages", lambda *a, **k: [
+        {"execution_date": "2026-01-02", "split_from": 1, "split_to": 0},
+        {"execution_date": "2026-03-02", "split_from": 1, "split_to": 4}])
+    out, fetched = rb._ticker_splits("ZRO")
+    assert out == [("2026-03-02", 4.0)] and fetched
+    rb._SPLITS_CACHE.clear()

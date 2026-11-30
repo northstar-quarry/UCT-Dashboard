@@ -1,0 +1,141 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "G5 (assumptions as one-tap changes, asked with pictures only when two readings draw differently) and G6 (house definitions a member can make their own: a number only, said as theirs, held to it). Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "G6-1",
+   "mutant": "PY: a change that ignores the member's own house number is offered anyway (the guard reads nothing)",
+   "file": "api/services/house_terms.py",
+   "from": "        if float(a[\"n\"]) not in have:",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_g5_g6_house_definitions.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "G6-2",
+   "mutant": "PY: the member's saved number overrides a number they wrote in this request",
+   "file": "api/services/house_terms.py",
+   "from": "        if n is None or own_number(t, message):",
+   "to": "        if n is None:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_g5_g6_house_definitions.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "G6-3",
+   "mutant": "PY: a pressed flip asking for UCT's reading is ignored",
+   "file": "api/services/house_terms.py",
+   "from": "        if not isinstance(t.get(\"override\"), Mapping) or readings.get(t[\"id\"]) == READING_HOUSE:",
+   "to": "        if not isinstance(t.get(\"override\"), Mapping):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_g5_g6_house_definitions.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "G6-4",
+   "mutant": "PY: the browser's readings kept for any key",
+   "file": "api/services/house_terms.py",
+   "from": "    out = {k: READING_HOUSE for k, v in list(raw.items())[:MAX_READINGS] if k in ids and v == READING_HOUSE}",
+   "to": "    out = {k: READING_HOUSE for k, v in list(raw.items())[:MAX_READINGS] if v == READING_HOUSE}",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_g5_g6_house_definitions.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "G6-5",
+   "mutant": "PY: a member's number stored outside the term's range",
+   "file": "api/services/house_terms.py",
+   "from": "    if not lo <= value <= hi:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_g5_g6_house_definitions.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "G6-6",
+   "mutant": "PY: the door never checks the change against the member's number",
+   "file": "api/services/definition_conversation.py",
+   "from": "            check_house_overrides(envelope, overridden)        # the member's own house number is used (G6)",
+   "to": "            pass",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_g5_g6_house_definitions.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "G6-7",
+   "mutant": "PY: the member's own house numbers never written into the request",
+   "file": "api/services/definition_conversation.py",
+   "from": "    message, overridden = house_terms.apply_overrides(message, memory, readings, MAX_MESSAGE_CHARS)",
+   "to": "    overridden = []",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_g5_g6_house_definitions.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "G6-8",
+   "mutant": "PY: an overridden term also said as UCT's (two sentences, one false)",
+   "file": "api/services/definition_conversation.py",
+   "from": "                                            + trader_terms.door_notes(house_terms.without_applied(term_hits, overridden),",
+   "to": "                                            + trader_terms.door_notes((term_hits),",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_g5_g6_house_definitions.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "G6-9",
+   "mutant": "PY: Settings cannot set a house number (the term id read as a question)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if house_terms.term_of_memory_id(question_id) is not None:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_g5_g6_house_definitions.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "G5-1",
+   "mutant": "JS: two readings always called different (a question asked when nothing would change on the chart)",
+   "file": "app/src/components/chart/builder/authoring/assumptionFlips.js",
+   "from": "  return { status: differ ? 'differ' : 'same', a: a.outputs, b: b.outputs }",
+   "to": "  return { status: 'differ', a: a.outputs, b: b.outputs }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/assumptionFlips.test.js",
+   "expectRed": "FAIL"
+  },
+  {
+   "id": "G5-2",
+   "mutant": "JS: a gap filled by the other reading counted as the same drawing",
+   "file": "app/src/components/chart/builder/authoring/assumptionFlips.js",
+   "from": "  if (!fa || !fb) return fa === fb",
+   "to": "  if (!fa || !fb) return true",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/assumptionFlips.test.js",
+   "expectRed": "FAIL"
+  },
+  {
+   "id": "G5-3",
+   "mutant": "JS: the same drawing still asked about",
+   "file": "app/src/components/chart/builder/ConverseBox.jsx",
+   "from": "      if (cmp.status === 'same') {",
+   "to": "      if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/ConverseBox.flips.test.jsx",
+   "expectRed": "FAIL"
+  },
+  {
+   "id": "G5-4",
+   "mutant": "JS: the flip re-issued on the indicator as it is now, not as it was before the turn",
+   "file": "app/src/components/chart/builder/ConverseBox.jsx",
+   "from": "    const base = undo(cur)",
+   "to": "    const base = cur",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/ConverseBox.flips.test.jsx",
+   "expectRed": "FAIL"
+  },
+  {
+   "id": "G5-5",
+   "mutant": "JS: the member's pick applies nothing",
+   "file": "app/src/components/chart/builder/ConverseBox.jsx",
+   "from": "    const apply = () => finishApplied(pick.out, { updated: true, flips: pick.flips })",
+   "to": "    const apply = () => {}",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/ConverseBox.flips.test.jsx",
+   "expectRed": "FAIL"
+  },
+  {
+   "id": "G5-6",
+   "mutant": "JS: the flip's readings never sent",
+   "file": "app/src/components/chart/builder/authoring/converseClient.js",
+   "from": "  if (read) body.readings = read",
+   "to": "  if (false) body.readings = read",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/assumptionFlips.test.js",
+   "expectRed": "FAIL"
+  }
+ ]
+}

@@ -276,4 +276,4 @@ RUN python -m compileall -q -j 0 /app/api > /dev/null 2>&1 || true
 #     services can reach `web` on Railway's private network. Read that module's
 #     docstring before changing either branch. Way back: unset the variable, redeploy.
 # `tests/test_serve_dual.py` pins both branches and that their settings agree.
-CMD ["sh", "-c", "if [ \"${WEB_PRIVATE_LISTEN_ENABLED:-0}\" = \"1\" ]; then exec python -m api.serve_dual; else exec uvicorn api.main:app --host 0.0.0.0 --port ${PORT:-8080} --proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 5; fi"]
+CMD ["sh", "-c", "if [ \"${WEB_PRIVATE_LISTEN_ENABLED:-0}\" = \"1\" ]; then exec python -m api.serve_dual; else exec uvicorn api.main:app --host 0.0.0.0 --port ${PORT:-8080} --proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 15; fi"]

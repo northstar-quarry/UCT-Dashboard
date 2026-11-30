@@ -38,6 +38,7 @@ import { runtimeReadsOwnDailyOffThread, ownDailyKeyOf, onOwnDailyAnswer } from '
 import { instanceDocumentForFetch } from './symbolInputs'
 import { ensureSecondaryBars, subscribe, cachedBars, refreshSecondaryTail, secondaryFetchOf } from './secondaryBars'
 import { noteSecondaryNeeds, forgetSecondaryNeeds } from '../../../lib/bootSecondaryBars'
+import { ownDataFetchSymbol } from './memberSeries'
 
 /** ⭐⭐ RS RATING L11 — every key this chart needs, asked once each: an ordinary key at the chart's
  *  own timeframe and depth (`ensureAll`, as before), a HELD key (`SPX@D` on a weekly chart,
@@ -87,7 +88,11 @@ export function chartBarsWindows(keys, tf, barCount, chartSymbol = null, heldSes
   // ⭐ e98: a key a witness row holds at this timeframe on the index's own regular session, `plainKeyExtended`)
   for (const k of list) {
     if (heldKeyParts(k) || k === OWN_DAILY_KEY || k === EVENTS_KEY || k === FINANCIAL_KEY || isBreadthKey(k)) continue
-    out.push({ key: k, symbol: k, tf, bars: barCount, opts: { extended: plainKeyExtended(k, tf, extended) }, ordinary: true })
+    // ⭐ G14 — a member's own-data series read on THIS chart's symbol (`MY:OWN_ENTRIES` → `MY:OWN_ENTRIES@AAPL`),
+    // filed under the formula's own ticker; with no chart symbol it is never asked for
+    const symbol = ownDataFetchSymbol(k, chartSymbol)
+    if (!symbol) continue
+    out.push({ key: k, symbol, tf, bars: barCount, opts: { extended: plainKeyExtended(k, tf, extended) }, ordinary: true })
   }
   for (const k of list) {
     if (isBreadthKey(k) || k === EVENTS_KEY || k === FINANCIAL_KEY) continue

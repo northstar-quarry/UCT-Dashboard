@@ -30,10 +30,11 @@ ROOT = Path(__file__).resolve().parents[2]
 PATH = ROOT / "app" / "src" / "components" / "chart" / "engine" / "ast" / "formulaDataReadsUct.json"
 DOC = ("E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment series, and the Market Indicators "
        "library's published series (COT, Cboe volatility, AAII / NAAIM, exchange breadth, McClellan), a FORMULA may "
-       "read as sym(<symbol>, close), each served by /api/bars/<symbol> from the day its value was public. GENERATED "
+       "read as sym(<symbol>, close), each served by /api/bars/<symbol> from the day its value was public (UCT's own series as UCT published them, ?pit=1). GENERATED "
        "from api/services/breadth_symbols.py (SYMBOLS) and api/services/market_indicators/registry.py (SERIES) by "
        "api/services/formula_data_reads_uct.py (--write / --check); never hand-typed.")
 _SOURCE_WORDS = {
+    "uct_exposure": "the Morning Wire's published rating",
     "cnn_fear_greed": "CNN's index as UCT records it",
     "cboe_putcall": "Cboe's ratio as UCT records it",
     "aaii_spread": "the AAII survey as UCT records it",
@@ -75,7 +76,13 @@ def derive() -> List[Dict[str, Any]]:
         source = _SOURCE_WORDS.get(metric, "UCT's own breadth calculation")
         reads.append({
             "ticker": symbol, "family": "uct_breadth", "field": metric, "period": None, "venue": "bars",
-            "words": f"{name} ({source}, the value of each session as of its 4:30pm ET snapshot)",
+            # ⭐ (2026-11-29, point in time) a formula reads the series AS UCT PUBLISHED IT (`breadth_published`,
+            # `/api/bars/<symbol>?pit=1`): each session's own value from that session, never a reconstructed or rebuilt one
+            "words": (f"{name} (UCT's own score: UCT keeps no record of the score it published, so each session's "
+                      "value is the current formula over that session's live record, never a reconstructed one)"
+                      if metric == "breadth_score" else
+                      f"{name} ({source}, each session's value as UCT published it that session, never a "
+                      "reconstructed or rebuilt value)"),
             "charts": ["D"],
         })
     have = {r["ticker"] for r in reads}

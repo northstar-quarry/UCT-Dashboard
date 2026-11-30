@@ -457,7 +457,17 @@ def _vv_context():
     if "ctx" not in _VV:
         try:
             from . import volume_volatility
-            _VV["ctx"] = volume_volatility.index_context()
+            ctx = volume_volatility.index_context()
+            if (ctx or {}).get("state") != "ok":
+                # ⛔ the WORKER does not run the index refresh loop, so its disk copy may never have been written
+                # (measured 2026-11-30: not_held, every row's corr_rel_last missing): one cold read writes it
+                from api import index_bars
+                from api.services import stock_stats
+                index_bars.fetch_index_bars(stock_stats.INDEX_KEY, "D", bars=20000)
+                ctx = volume_volatility.index_context()
+            _VV["ctx"] = ctx if (ctx or {}).get("state") == "ok" else None
+            if _VV["ctx"] is None:
+                log.warning("[asof] S&P 500 declines not held; corr_rel_last is left out")
         except Exception:                                              # noqa: BLE001
             log.warning("[asof] S&P 500 declines unavailable; corr_rel_last is left out", exc_info=True)
             _VV["ctx"] = None

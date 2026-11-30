@@ -1,0 +1,123 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "G13 Pine export: a member's formula definition exports as a Pine v6 script only where every node maps exactly (the translator table), each node without an exact Pine form refused by name, a partial export listing every part it leaves out; the proof is the round trip, the exported script run through UCT's own Pine engine (both lanes) equal to the formula's computeHeadless bar by bar, and the panel shows a script only once that check passed.",
+ "mutants": [
+  {
+   "id": "G13-1",
+   "mutant": "a comparison with an unknown operand is unknown in a semantics 1 document (UCT answers 0)",
+   "file": "app/src/components/chart/pineExport/pineExport.js",
+   "from": "  uct_ge: 'uct_ge(float a, float b) => na(a) or na(b) ? 0.0 : math.sign(a - b) != -1 ? 1.0 : 0.0',",
+   "to": "  uct_ge: 'uct_ge(float a, float b) => na(a) or na(b) ? na : math.sign(a - b) != -1 ? 1.0 : 0.0',",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pineExport/__tests__/pineExportRoundTrip.test.js -t \"compare_all\"",
+   "expectRed": "compare_all on the runtime lane"
+  },
+  {
+   "id": "G13-2",
+   "mutant": "an unknown condition takes the else branch (Pine's rule, not UCT's)",
+   "file": "app/src/components/chart/pineExport/pineExport.js",
+   "from": "  uct_sel: 'uct_sel(float t, float a, float b) => na(t) ? na : math.sign(t) != 0 ? a : b',",
+   "to": "  uct_sel: 'uct_sel(float t, float a, float b) => na(t) ? b : math.sign(t) != 0 ? a : b',",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pineExport/__tests__/pineExportRoundTrip.test.js -t \"unknowns\"",
+   "expectRed": "selU"
+  },
+  {
+   "id": "G13-3",
+   "mutant": "UCT's Wilder ATR is written as Pine's ta.atr (seeded a bar earlier)",
+   "file": "app/src/components/chart/pineExport/pineExport.js",
+   "from": "  atr: { emit: (a) => `ta.rma(uct_true_range(high, low, close), ${a[3]})`, helpers: ['uct_true_range'],",
+   "to": "  atr: { emit: (a) => `ta.atr(${a[3]})`, helpers: ['uct_true_range'],",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pineExport/__tests__/pineExportRoundTrip.test.js -t \"wilder\"",
+   "expectRed": "wilder on the runtime lane"
+  },
+  {
+   "id": "G13-4",
+   "mutant": "barssince answers 0 before its window has been read, where UCT has no value",
+   "file": "app/src/components/chart/pineExport/pineExport.js",
+   "from": "    '        out := not na(since) ? since : run >= n ? n : na',",
+   "to": "    '        out := not na(since) ? since : run >= n ? n : 0',",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pineExport/__tests__/pineExportRoundTrip.test.js -t \"bounded_state\"",
+   "expectRed": "bounded_state on the runtime lane"
+  },
+  {
+   "id": "G13-5",
+   "mutant": "highest answers before n known values have been seen (Pine's built-in alone)",
+   "file": "app/src/components/chart/pineExport/pineExport.js",
+   "from": "    '    seen += na(x) ? 0 : 1', '    seen >= n ? h : na'].join(LF),",
+   "to": "    '    seen += na(x) ? 0 : 1', '    h'].join(LF),",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pineExport/__tests__/pineExportRoundTrip.test.js -t \"unknowns\"",
+   "expectRed": "hiHole"
+  },
+  {
+   "id": "G13-6",
+   "mutant": "a higher-timeframe read takes the period still forming, not the last closed one",
+   "file": "app/src/components/chart/pineExport/pineExport.js",
+   "from": "${fn}()[1], lookahead = barmerge.lookahead_on)`)",
+   "to": "${fn}(), lookahead = barmerge.lookahead_on)`)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pineExport/__tests__/pineExportRoundTrip.test.js -t \"weekly\"",
+   "expectRed": "weekly on the runtime lane"
+  },
+  {
+   "id": "G13-7",
+   "mutant": "the comparator accepts any pair of values (the round trip can no longer fail)",
+   "file": "app/src/components/chart/pineExport/pineExportCheck.js",
+   "from": "  if (Number.isNaN(a) || Number.isNaN(b)) return Number.isNaN(a) && Number.isNaN(b)",
+   "to": "  return true",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pineExport/__tests__/pineExportRoundTrip.test.js -t \"the rail can fail\"",
+   "expectRed": "the rail can fail"
+  },
+  {
+   "id": "G13-8",
+   "mutant": "RSI of a computed series is exported (UCT and Pine hold it differently across a gap)",
+   "file": "app/src/components/chart/pineExport/pineExport.js",
+   "from": "  rsi: { emit: ta('rsi'), guard: (nodes) => (barFieldArg(nodes[0]) ? null : NEEDS_FIELD) },",
+   "to": "  rsi: { emit: ta('rsi') },",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pineExport/__tests__/pineExport.test.js",
+   "expectRed": "RSI of a computed series"
+  },
+  {
+   "id": "G13-9",
+   "mutant": "a partial export's header stops listing what it left out",
+   "file": "app/src/components/chart/pineExport/pineExport.js",
+   "from": "    for (const d of dropped) head.push(`//   - ${d.part}: ${d.why}`)",
+   "to": "    for (const d of dropped) void d",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pineExport/__tests__/pineExport.test.js",
+   "expectRed": "previous week high / low"
+  },
+  {
+   "id": "G13-10",
+   "mutant": "a whole export quietly drops the parts it cannot write",
+   "file": "app/src/components/chart/pineExport/pineExport.js",
+   "from": "  if (refusals.length && !partial) return { ok: false, refusals, sentence: sentenceOf(refusals) }",
+   "to": "  if (refusals.length && partial === null) return { ok: false, refusals, sentence: sentenceOf(refusals) }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pineExport/__tests__/pineExport.test.js",
+   "expectRed": "the drawing program is refused whole"
+  },
+  {
+   "id": "G13-11",
+   "mutant": "settings stay fixed numbers (no input.int / input.float)",
+   "file": "app/src/components/chart/pineExport/pineExport.js",
+   "from": "    for (const p of places) plan.at.set(pathKey(p.output, p.segs), entry)",
+   "to": "    for (const p of places) void p",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pineExport/__tests__/pineExport.test.js",
+   "expectRed": "its settings as inputs"
+  },
+  {
+   "id": "G13-12",
+   "mutant": "a palette index outside the palette takes the first colour (UCT draws the plot's own colour)",
+   "file": "app/src/components/chart/pineExport/pineExport.js",
+   "from": "    let expr = none\n    for (let i = holder.colorPalette.length - 1;",
+   "to": "    let expr = lit(holder.colorPalette[0])\n    for (let i = holder.colorPalette.length - 1;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pineExport/__tests__/pineExport.test.js",
+   "expectRed": "the palette and the guide lines"
+  },
+  {
+   "id": "G13-13",
+   "mutant": "the panel checks before the member opens it",
+   "file": "app/src/components/chart/pineExport/PineExportPanel.jsx",
+   "from": "    if (!open || !def) return undefined",
+   "to": "    if (!def) return undefined",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pineExport/__tests__/PineExportPanel.test.jsx",
+   "expectRed": "checks nothing before"
+  }
+ ]
+}

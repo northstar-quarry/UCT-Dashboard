@@ -1003,7 +1003,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const layerInstRef = useRef([null, null, null])
   const layerElRef = useRef([null, null, null])
   const db = useDoubleBuffer({
-    eligible: dbEligible, sym, tf, tfBar: tfBarCodes, layers: dbLayers, settings: activeStoredSettings, cutoff: replayCutoff || null, anchor: anchorKey,
+    eligible: dbEligible, sym, tf, tfBar: tfBarCodes, layers: dbLayers, settings: activeStoredSettings, ext: paneExt, canvas: canvasCs, cutoff: replayCutoff || null, anchor: anchorKey,
     scope: groupScope, member: switchMember, parentVis: layerBoard,
     panes: () => layerInstRef.current, layerEls: () => layerElRef.current,
   })
@@ -1052,6 +1052,56 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     useLayerCrosshair(crosshairBus, widgetIdRef, db.handles[2] || db.handles[1], db.syms[2] ?? null),   // (2.4) unused with two layers
   ]
 
+  // ⭐ (E1) THE SESSION FLIP's settings per layer (useDoubleBuffer `stores`): the layer forced to the other session draws
+  // what the toggle would write; a hidden layer keeps the blob it drew with through a session flip. Off: every layer the
+  // widget's settings and its one sink, as before.
+  // A FORCED layer's own writes (a hidden chart's migration, never a member's: it is inert) go to the widget's settings
+  // with the widget's session and preset put back, so a hidden layer can never move the session the member sees.
+  // The FRONT's sink asks the double buffer first (`beforeSession`): a session press whose layer is stale only because a
+  // tick landed after it was prepared runs that layer's waiting pass now, in the click, before the write is decided.
+  const extNowRef = useRef(paneExt)
+  extNowRef.current = paneExt
+  const storedNowRef = useRef(activeStoredSettings)
+  storedNowRef.current = activeStoredSettings
+  const dbBeforeSessionRef = useRef(null)
+  dbBeforeSessionRef.current = db.extOn ? db.beforeSession : null
+  const [layerSinks] = useState(() => [0, 1, 2].map(() => ({ forced: null, front: null })))
+  const persistRef = useRef(persistActiveSettings)
+  persistRef.current = persistActiveSettings
+  const sinkFor = (i) => {
+    if (!db.extOn) return persistActiveSettings
+    // (review LOW) a PINNED hidden layer draws the settings of before the press too: its writes keep the session
+    const forced = db.exts?.[i] != null || !!db.pins?.[i]
+    const isFront = i === db.front
+    const holder = layerSinks[i]
+    if (forced) {
+      if (!holder.forced) {
+        holder.forced = (next) => {
+          const cur = storedNowRef.current
+          const out = { ...(next || {}) }
+          out.extendedHoursShading = !!extNowRef.current
+          if (cur && Object.prototype.hasOwnProperty.call(cur, 'preset')) out.preset = cur.preset
+          else delete out.preset
+          persistRef.current(out)
+        }
+      }
+      return holder.forced
+    }
+    if (isFront) {
+      if (!holder.front) {
+        holder.front = (next) => {
+          try {
+            const before = dbBeforeSessionRef.current
+            if (before && next && resolveShowExtended(next) !== !!extNowRef.current) before(resolveShowExtended(next))
+          } catch { /* the press is decided as it is */ }
+          persistRef.current(next)
+        }
+      }
+      return holder.front
+    }
+    return persistActiveSettings
+  }
+
   // ⭐ THE PANE, rendered once (one pane) or per layer (the double buffer, chart/useDoubleBuffer.js): every prop the
   // same for both layers except the symbol, the ref and the crosshair subscription (each layer's own handle gates it).
   // (lane C, PR 2.1) and the TIMEFRAME: each layer's own (the hidden one may hold the front's symbol at the member's
@@ -1067,8 +1117,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           onTfChange={setTf}
           allowEconomic
           chartFeatures={chartFeatures}
-          stored={activeStoredSettings}
-          onStore={persistActiveSettings}
+          stored={layerIdx != null && db.stores ? db.stores[layerIdx] : activeStoredSettings}
+          onStore={layerIdx != null ? sinkFor(layerIdx) : persistActiveSettings}
           chartId={paneChartId}
           chartsTheme={chartsTheme}
           onApplyThemeAll={applyThemeToAllCharts}
@@ -1176,6 +1226,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
                 )}
               </>
             ) : null,
+            // (2026-11-30, zero shifts) the ▾'s place is the chart widget's whether this symbol has actions or not
+            symbolActionsSlot: !!widgetChrome,
             identityDragClass: widgetChrome?.dragHandleClass ?? null,
             /* Chart tab strip — renders only once ≥1 extra tab exists, so a
                single-chart widget is visually unchanged. Each tab is an

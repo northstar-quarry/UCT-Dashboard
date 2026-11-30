@@ -93,7 +93,7 @@ def test_THE_FILE_every_asked_setup_is_in_the_firms_taxonomy():
     firm = starter_library.setups()
     for t in trader_terms.terms():
         src = t["source"]
-        assert src["kind"] in ("house", "checked_library", "setup", "unpublished"), t["id"]
+        assert src["kind"] in ("house", "checked_library", "chart_twin", "setup", "unpublished"), t["id"]
         if src["kind"] == "setup":
             assert src["name"] in firm, f"{t['id']}: {src['name']!r} is not in setupGroups.js"
         if src["kind"] in ("setup", "unpublished") and "{n}" not in (t.get("definition") or ""):

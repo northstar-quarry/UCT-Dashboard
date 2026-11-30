@@ -15,7 +15,7 @@ import { render, cleanup, act } from '@testing-library/react'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
-const S = vi.hoisted(() => ({ paneHeights: [300], volPane: null, axisH: 28, axisW: 76, sizeSubs: [] }))
+const S = vi.hoisted(() => ({ paneHeights: [300], volPane: null, axisH: 28, axisW: 76, axisVisible: true, sizeSubs: [] }))
 
 vi.mock('lightweight-charts', () => {
   const makeSeries = (isVolume) => ({
@@ -33,7 +33,7 @@ vi.mock('lightweight-charts', () => {
   const chart = {
     addSeries: (type) => makeSeries(type === Histogram), addCustomSeries: () => makeSeries(true), removeSeries: () => {},
     applyOptions: () => {},
-    priceScale: () => ({ applyOptions: () => {}, width: () => S.axisW }),
+    priceScale: () => ({ applyOptions: () => {}, width: () => S.axisW, options: () => ({ visible: S.axisVisible }) }),
     timeScale: () => ({
       applyOptions: () => {}, fitContent: () => {}, setVisibleLogicalRange: () => {}, getVisibleLogicalRange: () => null,
       setVisibleRange: () => {}, scrollToPosition: () => {}, subscribeVisibleLogicalRangeChange: () => {},
@@ -91,7 +91,7 @@ afterEach(() => { Object.defineProperty(Element.prototype, 'clientHeight', realC
 beforeEach(() => {
   cleanup()
   Object.defineProperty(Element.prototype, 'clientHeight', { configurable: true, get: () => 400 })
-  Object.assign(S, { paneHeights: [300], volPane: null, axisH: 28, axisW: 76, sizeSubs: [] })
+  Object.assign(S, { paneHeights: [300], volPane: null, axisH: 28, axisW: 76, axisVisible: true, sizeSubs: [] })
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) })))
 })
 
@@ -175,6 +175,38 @@ describe('the lookback bar appears only at the anchor it keeps', () => {
   it('the stylesheet hides exactly the unplaced bar (the wire between the attribute and the paint)', () => {
     const css = readFileSync(join(process.cwd(), 'src/components/StockChart.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     expect(css).toMatch(/(^|\n)\.rangeBar:not\(\[data-placed\]\)\s*\{\s*visibility:\s*hidden;\s*\}/)
+  })
+})
+
+// (2026-11-29, zero shifts: rig 46308953737, the volume readout painted at its 76% fallback and jumped 92 px up) the
+// volume pane's readout follows the lookback bar's rule: hidden until it sits at the volume pane's top.
+const { volumeLegendPlaced } = await import('./chart/chromeGeometry')
+const volLegend = () => document.querySelector('[class*="volLegend"]')
+describe('the volume readout appears only at the top of the volume pane', () => {
+  it('volumeLegendPlaced: a volume pane with a height, or the first pane; never before the series has a pane', () => {
+    expect(volumeLegendPlaced([300], null)).toBe(false)
+    expect(volumeLegendPlaced([300, 0], 1)).toBe(false)
+    expect(volumeLegendPlaced([240, 60], 1)).toBe(true)
+    expect(volumeLegendPlaced([300], 0)).toBe(true)
+  })
+
+  it('rendered but not placed while the volume pane has no height; placed in the frames after it has one', async () => {
+    // the labeled blank volume pane (breadth): its readout renders without a crosshair row, which this stub has none of
+    render(<StockChart sym="ENPH" tf="D" barsOverride={bars} showRangeSelector blankVolume />)
+    await vi.waitFor(() => expect(volLegend()).not.toBeNull(), { timeout: 5000 })
+    await frames()
+    expect(volLegend().hasAttribute('data-placed')).toBe(false)
+    S.paneHeights = [300, 0]; S.volPane = 1
+    await frames()
+    expect(volLegend().hasAttribute('data-placed')).toBe(false)
+    S.paneHeights = [240, 60]
+    await frames()
+    expect(volLegend().hasAttribute('data-placed')).toBe(true)
+  })
+
+  it('the stylesheet hides exactly the unplaced readout', () => {
+    const css = readFileSync(join(process.cwd(), 'src/components/StockChart.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).toMatch(/(^|\n)\.volLegend:not\(\[data-placed\]\)\s*\{\s*visibility:\s*hidden;\s*\}/)
   })
 })
 
@@ -290,6 +322,38 @@ describe('the price-scale width is published for the hub range bar cap', () => {
     act(() => { S.sizeSubs.forEach((fn) => fn()) })
     expect(rangeBar().style.getPropertyValue('--price-axis-w')).toBe('93px')
     expect(toggle().style.getPropertyValue('--price-axis-w')).toBe('93px')
+  })
+
+  // (2026-11-30, zero shifts) the scale toggle is never drawn at its CSS fallback position: hidden (no data-axis-w) until it
+  // carries the published width, then drawn where that width puts it
+  it('the scale toggle is hidden until it carries the chart width, then shown at it', async () => {
+    const css = readFileSync(join(process.cwd(), 'src/components/StockChart.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).toMatch(/\.scaleToggle:not\(\[data-axis-w\]\)\s*\{\s*visibility:\s*hidden;?\s*\}/)
+    S.axisW = 76
+    const { container } = mount()
+    const toggle = () => container.querySelector('[aria-label="Price scale"]')
+    await vi.waitFor(() => expect(toggle()?.style.getPropertyValue('--price-axis-w')).toBe('76px'), { timeout: 5000 })
+    expect(toggle().hasAttribute('data-axis-w'), 'shown once it carries the width').toBe(true)
+  })
+
+  // (review of #3428, N1) a first 0-width report (the axis not laid out) never marks it: it would show at right:0 and jump
+  it('a 0-width first report does not mark the toggle; the real width does; a hidden right scale still marks it', async () => {
+    S.axisW = 0
+    const { container, unmount } = mount()
+    const toggle = () => container.querySelector('[aria-label="Price scale"]')
+    await vi.waitFor(() => expect(S.sizeSubs.length).toBeGreaterThan(0), { timeout: 5000 })
+    await vi.waitFor(() => expect(toggle()).not.toBeNull(), { timeout: 5000 })
+    expect(toggle().hasAttribute('data-axis-w'), 'marked at width 0').toBe(false)
+    S.axisW = 76
+    act(() => { S.sizeSubs.forEach((fn) => fn()) })
+    expect(toggle().style.getPropertyValue('--price-axis-w')).toBe('76px')
+    expect(toggle().hasAttribute('data-axis-w')).toBe(true)
+    unmount()
+    S.sizeSubs.length = 0
+    S.axisW = 0
+    S.axisVisible = false
+    const off = mount()
+    await vi.waitFor(() => expect(off.container.querySelector('[aria-label="Price scale"]')?.hasAttribute('data-axis-w'), 'never shown with the right scale off').toBe(true), { timeout: 5000 })
   })
 
   it('(red first) the wrapper does not carry it: a new width restyles two small subtrees, not the whole chart', async () => {

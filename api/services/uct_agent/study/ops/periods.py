@@ -122,6 +122,11 @@ def _read_periods(inputs: dict, a: dict, ctx: dict) -> Result:
     served = {}
     for sym, rec in recs.items():
         served[sym] = rec["served"]
+    # LINEAGE: the period columns (period end, fiscal period, filed, restated) come from the same served records as the
+    # figures, so they carry the same source (a single served source, else the dataset's own)
+    per_src = next(iter(set(served.values()))) if len(set(served.values())) == 1 else tuple(spec.source)
+    for c in cols[1:]:
+        c["source"] = per_src
     for f in fields:
         fd = by_key[f]
         srcs = {served[s] for s in recs}
