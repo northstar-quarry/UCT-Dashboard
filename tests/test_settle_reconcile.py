@@ -54,6 +54,7 @@ def test_the_first_read_only_records_PENDING_and_seals_nothing_over_it(day):
 def test_the_second_read_confirms_deletes_rederives_and_seals(day, monkeypatch):
     """The next pass's read still lacks it and the row is unchanged: deleted (undo-logged), 15m re-derived, sealed."""
     sq, vendor, k, prev_end = day
+    monkeypatch.setattr(bls, "PENDING_MIN_AGE_S", -1)   # any earlier pass counts
     bls.settle_pass(_AFTER)
     bls._reset_for_tests()
     monkeypatch.setattr(bls, "SETTLE_RECONCILE", True)
@@ -71,6 +72,7 @@ def test_a_late_publish_or_a_late_fold_is_never_deleted(day, monkeypatch):
     """Between the two reads the vendor published the bar (or the live fold rewrote the row): dropped from pending,
     never deleted."""
     sq, vendor, k, prev_end = day
+    monkeypatch.setattr(bls, "PENDING_MIN_AGE_S", -1)   # any earlier pass counts
     bls.settle_pass(_AFTER)
     o, h, l, c, v = _tier(sq, "5")[k]
     sq.put_bars("SPY", "5", [{"t": k, "o": o, "h": h + 0.5, "l": l, "c": c, "v": v + 5}])   # a late fold
@@ -177,3 +179,80 @@ def test_a_seal_the_reconcile_does_not_advance_still_takes_the_pass_check_instan
     for tf in ("5", "15", "30", "60"):
         after = sq.series_meta("SPY", tf)
         assert after["sealed_through"] == prev_end and after["sealed_checked_at"] > before[tf], tf
+
+
+
+# ── re-review of #3354: P1 expiry + cap, P2 per-session confirmation, P3 the undo in the delete's transaction, P4 age ──
+
+def test_P4_a_second_pass_within_six_hours_confirms_nothing(day):
+    sq, vendor, k, prev_end = day
+    bls.settle_pass(_AFTER)
+    counts = bls.settle_pass(_AFTER)                     # a crash-restart minutes later
+    assert k in _tier(sq, "5") and counts["rows_deleted"] == 0
+
+
+def test_P1_a_key_older_than_five_sessions_is_forgotten_never_deleted(day):
+    sq, vendor, k, prev_end = day
+    old = _ts(11, 0, day=(2026, 11, 2))                    # seven sessions before 11-11
+    sq.put_bars("SPY", "5", [{"t": old, "o": 3.0, "h": 3.0, "l": 3.0, "c": 3.0, "v": 3}])
+    bls._pending_put("SPY", "5", {old: (old, 3.0, 3.0, 3.0, 3.0, 3)})
+    counts = bls.settle_pass(_AFTER)
+    assert counts["pending_expired"] == 1 and old in _tier(sq, "5")
+    assert old not in {r[0] for r in sq._conn().execute("SELECT ts FROM settle_pending_deletes")}
+
+
+def test_P1_past_the_cap_nothing_is_recorded_and_no_seal_advances(day, monkeypatch):
+    sq, vendor, k, prev_end = day
+    monkeypatch.setattr(bls, "PENDING_MAX", 0)
+    bls.settle_pass(_AFTER)
+    assert sq._conn().execute("SELECT COUNT(*) FROM settle_pending_deletes").fetchone()[0] == 0
+    assert k in _tier(sq, "5") and sq.series_meta("SPY", "5")["sealed_through"] == prev_end
+
+
+def test_P2_the_confirmation_reads_each_session_and_only_a_session_the_vendor_answered_deletes(env, monkeypatch):
+    """Keys pending on two days; the second read holds the FIRST day's session only: only that day's key is deleted."""
+    sq, vendor = env
+    monkeypatch.setattr(bls, "PENDING_MIN_AGE_S", -1)   # any earlier pass counts
+    d1, d2 = (2026, 11, 10), (2026, 11, 11)
+    rows = []
+    for d in (d1, d2):
+        base = _ts(4, 0, day=d) - _ts(4, 0)
+        rows += [dict(b, t=b["t"] + base) for b in _rows(5)]
+    sq.put_bars("SPY", "5", rows)
+    k1, k2 = _ts(11, 0, day=d1), _ts(11, 0, day=d2)
+    r = {int(x[0]): tuple(x) for x in sq.get_bars("SPY", "5", 10 ** 6)}
+    bls._pending_put("SPY", "5", {k1: r[k1], k2: r[k2]})
+    vendor["rows"][("SPY", "5")] = [b for b in rows if _ts(4, 0, day=d1) <= b["t"] < _ts(20, 0, day=d1) and b["t"] != k1]
+    import time as _t
+    out = bls._settle_confirm_pending("SPY", "5", _t.time() + 1, {})
+    left = _tier(sq, "5")
+    assert out["deleted"] == 1 and k1 not in left and k2 in left
+    assert {x[0] for x in sq._conn().execute("SELECT ts FROM settle_pending_deletes")} == {k2}   # still pending
+
+
+def test_P3_the_undo_holds_exactly_the_keys_deleted(env):
+    """delete_rows_if_unchanged spares a changed row: its undo row is never written (it lands in the delete's own
+    transaction, for exactly the keys deleted)."""
+    from api.services import reseal_backfill as rb
+    sq, vendor = env
+    a, b = _ts(11, 0), _ts(11, 5)
+    sq.put_bars("SPY", "5", [{"t": a, "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1},
+                             {"t": b, "o": 2.0, "h": 2.0, "l": 2.0, "c": 2.0, "v": 2}])
+    snap = {a: (a, 1.0, 1.0, 1.0, 1.0, 1), b: (b, 9.0, 9.0, 9.0, 9.0, 9)}
+    gone = sq.delete_rows_if_unchanged("SPY", "5", snap,
+                                       before_commit=lambda c, g: rb._log_in_txn(c, "SPY", "5", snap, g, "settle-delete"))
+    assert gone == [a]
+    assert [r[0] for r in sq._conn().execute("SELECT ts FROM reseal_changes")] == [a]
+
+
+def test_P3_a_full_log_rolls_the_delete_back(env, monkeypatch):
+    from api.services import reseal_backfill as rb
+    sq, vendor = env
+    a = _ts(11, 0)
+    sq.put_bars("SPY", "5", [{"t": a, "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1}])
+    monkeypatch.setattr(rb, "CHANGES_MAX", 0)
+    snap = {a: (a, 1.0, 1.0, 1.0, 1.0, 1)}
+    with pytest.raises(rb.UndoLogFull):
+        sq.delete_rows_if_unchanged("SPY", "5", snap,
+                                    before_commit=lambda c, g: rb._log_in_txn(c, "SPY", "5", snap, g, "settle-delete"))
+    assert a in {int(r[0]) for r in sq.get_bars("SPY", "5", 10)}

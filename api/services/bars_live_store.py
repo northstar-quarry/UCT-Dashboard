@@ -1620,16 +1620,57 @@ _PENDING_DDL = ("CREATE TABLE IF NOT EXISTS settle_pending_deletes (sym TEXT NOT
                 "WITHOUT ROWID")
 
 
-def _pending_put(sym: str, tf: str, rows: dict) -> None:
+#: (review of #3354, P1) a pending key is EXPIRED (forgotten, never deleted) after this many sessions, and the table is
+#: capped: past the cap no new key is recorded (the row stays; the day advances no seal over it).
+PENDING_EXPIRE_SESSIONS = 5
+PENDING_MAX = int(os.environ.get("BARS_LIVE_SETTLE_PENDING_MAX", "200000"))
+#: (P4) the second read must come at least this long after the first (a crash-restart re-run minutes later is not one)
+PENDING_MIN_AGE_S = 6 * 3600
+
+
+def _pending_put(sym: str, tf: str, rows: dict) -> int:
+    """Record `rows` ({ts: (ts, o, h, l, c, v)}) pending; returns how many were recorded (0 past PENDING_MAX)."""
     from api.services import bars_sqlite
     if not rows:
-        return
+        return 0
     with bars_sqlite._WRITE_LOCK:
         c = bars_sqlite._conn()
         c.execute(_PENDING_DDL)
+        n = c.execute("SELECT COUNT(*) FROM settle_pending_deletes").fetchone()[0]
+        if n + len(rows) > PENDING_MAX:
+            return 0
         c.executemany("INSERT OR IGNORE INTO settle_pending_deletes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                       [(sym.upper(), str(tf), int(t), *r[1:6], time.time()) for t, r in sorted(rows.items())])
         c.commit()
+    return len(rows)
+
+
+def _pending_expire(before_ts: float) -> int:
+    """Forget pending keys whose ROW lies before `before_ts` (PENDING_EXPIRE_SESSIONS sessions back). Never a delete of
+    a bar. Returns how many were forgotten."""
+    from api.services import bars_sqlite
+    with bars_sqlite._WRITE_LOCK:
+        c = bars_sqlite._conn()
+        try:
+            n = c.execute("DELETE FROM settle_pending_deletes WHERE ts < ?", (float(before_ts),)).rowcount
+        except Exception:  # noqa: BLE001 - no table yet
+            return 0
+        c.commit()
+    return int(n or 0)
+
+
+def _expire_before(d: datetime) -> Optional[float]:
+    """The start of the session PENDING_EXPIRE_SESSIONS trading days before `d`'s."""
+    from api.services import bars_fetch
+    day = d.astimezone(_ET)
+    seen = 0
+    for _ in range(30):
+        day = day - timedelta(days=1)
+        if bars_fetch._is_trading_day_ymd(day):
+            seen += 1
+            if seen >= PENDING_EXPIRE_SESSIONS:
+                return float(bars_fetch._session_window(day, "eth")[0])
+    return None
 
 
 def _pending_get(sym: str, tf: str, before: float) -> dict:
@@ -1657,36 +1698,46 @@ def _pending_drop(sym: str, tf: str, keys) -> None:
 
 
 def _settle_confirm_pending(sym: str, tf: str, pass_started: float, seals_before: dict) -> dict:
-    """The SECOND read: the vendor's bars over the sessions holding `sym`'s pending keys (recorded by an earlier pass);
-    a key still lacking whose stored row still equals its snapshot is deleted (logged first); a key the vendor now
-    holds, or whose row changed, is dropped from pending. The derived tiers over that window are reconciled; the
-    window start is returned so the seal can be re-laid over it. {deleted, derived_deleted, lo}."""
+    """The SECOND read, ONE SESSION AT A TIME (review of #3354, P2): for each session holding pending keys recorded at
+    least PENDING_MIN_AGE_S before this pass (P4), the vendor's bars of that session's own extended window; a session
+    the vendor answered nothing for, or whose answer fails the first read's guards (a run of lacking bars, too much
+    lacking volume), confirms nothing and keeps its keys pending. A key still lacking whose row still equals its
+    snapshot is deleted, its undo row written IN the delete's transaction for exactly the keys deleted (P3); a key the
+    vendor now holds, or whose row changed, is dropped from pending. {deleted, derived, derived_deleted, lo}."""
     from api.services import bars_fetch, bars_sqlite
     from api.services import reseal_backfill as rb
     out = {"deleted": 0, "derived_deleted": 0, "derived": 0, "lo": None}
-    pend = _pending_get(sym, tf, pass_started)
+    pend = _pending_get(sym, tf, float(pass_started) - PENDING_MIN_AGE_S)
     if not pend:
         return out
-    first = datetime.fromtimestamp(min(pend), _ET)
-    last = datetime.fromtimestamp(max(pend), _ET)
-    lo = int(bars_fetch._session_window(first, "eth")[0])
-    hi = int(bars_fetch._session_window(last, "eth")[1])
-    _settle_take()
-    got = [b for b in _fetch(sym, int(tf), lo * 1000, hi * 1000 - 1) if lo <= int(b["t"]) < hi]
-    have = {int(b["t"]) for b in got}
-    stored = _stored_rows(sym, tf, lo, hi)
-    still = {t: r for t, r in pend.items() if t not in have and stored.get(t) is not None
-             and tuple(stored[t][1:6]) == tuple(r[1:6])}
-    if not got:
-        return out                                  # no answer: nothing confirmed, the keys stay pending
-    if still:
-        rb._log_changes(sym, tf, stored, sorted(still), "settle-delete")
-        gone = bars_sqlite.delete_rows_if_unchanged(sym, tf, still)
-        out["deleted"] = len(gone)
-        if tf == "5" and gone:
-            out["derived"], out["derived_deleted"], _k, _c = rb._apply_derived(sym, lo, hi, gone, time.time())
-        out["lo"] = lo
-    _pending_drop(sym, tf, pend.keys())
+    by_day = {}
+    for t, r in pend.items():
+        by_day.setdefault(datetime.fromtimestamp(int(t), _ET).date(), {})[t] = r
+    for day, keys in sorted(by_day.items()):
+        slo, shi = (int(x) for x in bars_fetch._session_window(datetime(day.year, day.month, day.day, 12,
+                                                                              tzinfo=_ET), "eth"))
+        _settle_take()
+        got = [b for b in _fetch(sym, int(tf), slo * 1000, shi * 1000 - 1) if slo <= int(b["t"]) < shi]
+        if not got:
+            continue                                # the vendor answered nothing for that session: keep them pending
+        a = rb._assess(sym, tf, slo, shi, got, defer_last=False)
+        if a["refuse"]:
+            continue                                # the first read's guards, on this session: keep them pending
+        lacking = set(a["delete"])
+        stored = a["stored"]
+        still = {t: r for t, r in keys.items() if t in lacking and stored.get(t) is not None
+                 and tuple(stored[t][1:6]) == tuple(r[1:6])}
+        gone = []
+        if still:
+            gone = bars_sqlite.delete_rows_if_unchanged(
+                sym, tf, still, before_commit=lambda c, g: rb._log_in_txn(c, sym, tf, stored, g, "settle-delete"))
+            out["deleted"] += len(gone)
+            if tf == "5" and gone:
+                d, dd, _k, _c = rb._apply_derived(sym, slo, shi, gone, time.time())
+                out["derived"] += d
+                out["derived_deleted"] += dd
+            out["lo"] = slo if out["lo"] is None else min(out["lo"], slo)
+        _pending_drop(sym, tf, keys.keys())
     return out
 
 
@@ -1718,13 +1769,13 @@ def _settle_reconcile(sym: str, tf: str, lo: int, hi: int, got: list, checked_at
             out["derived"], _held, _clean = _settle_rederive(sym, lo, hi, checked_at)
         return out
     # the earlier passes' pending keys FIRST: the second read confirms them (or drops them)
-    earlier = set(_pending_get(sym, tf, float(checked_at)))
+    earlier = set(_pending_get(sym, tf, float("inf")))
     conf = _settle_confirm_pending(sym, tf, float(checked_at), seals_before)
     # the day's NEW lacking rows: PENDING (the first read), never deleted tonight
     new = [t for t in a["delete"] if t not in earlier]
     if new:
         _pending_put(sym, tf, {t: a["stored"][t] for t in new})
-        out["pending"] = len(new)
+        out["pending"] = len(new)            # recorded or not (past the cap), the day advances no seal over them
     out["deleted"], out["derived_deleted"] = conf["deleted"], conf["derived_deleted"]
     out["derived"] += conf["derived"]
     clean = []
@@ -1878,14 +1929,20 @@ def settle_pass(now: Optional[datetime] = None) -> dict:
     ymd = int(d.strftime("%Y%m%d"))
     lo, hi = bars_fetch._session_window(d, "eth")      # the one session clock: 04:00 to 20:00 (17:00 on a half day)
     _wait_for_reseal()
+    expired = 0
     if SETTLE_RECONCILE:
         from api.services import reseal_backfill as _rb
         _rb._BLIND.clear()                            # the half-day calendar read fresh by every pass
+        cut = _expire_before(d)
+        if cut is not None:
+            expired = _pending_expire(cut)            # (P1) forgotten, never deleted
     with _lock:
         work = [(s_, "5") for s_ in sorted(_covered5)] + [(s_, "1") for s_ in sorted(_covered1)]
     counts = {"tickers": len(work), "changed_tickers": 0, "rows_replaced": 0, "rows_vendor_lacks": 0,
               "rows_immaterial": 0, "derived_rows": 0, "failed": 0, "seals_touched": 0, "seals_advanced": 0}
     prev_end = _prev_session_end(d)
+    if SETTLE_RECONCILE:
+        counts["pending_expired"] = expired
     _settle.update(running=True, started_at=time.time(), finished_at=None)
     pos = [0]
     guard = threading.Lock()

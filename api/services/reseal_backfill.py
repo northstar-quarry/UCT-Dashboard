@@ -338,6 +338,25 @@ def _log_changes(sym: str, tf: str, before: dict, keys, reason: str) -> int:
     return len(rows)
 
 
+def _log_in_txn(c, sym: str, tf: str, before: dict, keys, reason: str) -> int:
+    """`_log_changes` on the CALLER's open transaction (no lock taken, no commit): the undo rows land atomically with
+    the change they describe (review of #3354, P3). The cap holds as the backstop: raising rolls the caller back."""
+    now = time.time()
+    rows = [(sym.upper(), str(tf), int(k), *before[int(k)][1:6], reason, now) if int(k) in before
+            else (sym.upper(), str(tf), int(k), None, None, None, None, None, "insert", now) for k in keys]
+    if not rows:
+        return 0
+    c.execute(_CHANGES_DDL)
+    c.execute(_CHANGES_IDX)
+    g = globals()                                    # the reservations (#3360) where present
+    others = max(0, int(g.get("_reserved", 0)) - int(getattr(g.get("_mine"), "n", 0) or 0))
+    if _changes_held(c) + len(rows) > CHANGES_MAX - others:
+        raise UndoLogFull(f"the reseal undo log holds {CHANGES_MAX}: trim it (trim_changes) before more changes")
+    c.executemany("INSERT INTO reseal_changes(sym, tf, ts, o, h, l, c, v, reason, at) "
+                  "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+    return len(rows)
+
+
 def trim_changes(before_at: float) -> int:
     """The operator's trim: drop the log rows recorded before `before_at` (unix s). Rows deleted."""
     from api.services import bars_sqlite
