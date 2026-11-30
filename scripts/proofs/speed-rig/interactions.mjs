@@ -312,9 +312,21 @@ function openProbe() {
         const areas = [...new Set((e.sources || []).map(areaOf))].sort((a, b) => RANK[b] - RANK[a])
         const area = areas[0] || 'page'
         // --shift-cause=1: the DOM changes just before it (masked text: letters a, digits 9; never the words themselves)
-        const cause = O.muts ? O.muts.filter((m) => m.t <= e.startTime + 1 && m.t >= e.startTime - 120).slice(-6).map((m) => ({ el: m.el, k: m.k, x: m.x })) : undefined
+        const cause = O.muts ? O.muts.filter((m) => m.t <= e.startTime + 1 && m.t >= e.startTime - 120).slice(-6).map((m) => ({ el: m.el, k: m.k, x: m.x, ...(m.p ? { p: m.p } : {}) })) : undefined
+        // (2026-11-30) a CLASS-LESS element is named by its place: the nearest classed ancestor and the child indexes down to
+        // it, plus its inline style keys (`path`); a classed one keeps its class only, as before
+        const clsOf = (x) => String(x.className && x.className.baseVal !== undefined ? x.className.baseVal : x.className || '').split(' ')[0]
+        const pathOf = (el) => {
+          if (!el || clsOf(el)) return undefined
+          const idx = []
+          let x = el
+          while (x && x.parentElement && !clsOf(x) && idx.length < 8) { idx.unshift(`${x.tagName.toLowerCase()}:${[...x.parentElement.children].indexOf(x)}`); x = x.parentElement }
+          const anc = x ? `${x.tagName.toLowerCase()}.${clsOf(x).slice(0, 40)}` : '?'
+          const keys = el.style ? [...el.style].slice(0, 8).join(',') : ''
+          return `${anc} > ${idx.join(' > ')}${keys ? ` {${keys}}` : ''}`
+        }
         // which elements moved (class or tag, and the rect change): what to fix at the source
-        const who = (e.sources || []).slice(0, 4).map((src) => { const n = src.node; const el = n && (n.nodeType === 1 ? n : n.parentElement); const p = src.previousRect; const q = src.currentRect; return { el: el ? `${el.tagName.toLowerCase()}.${String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className || '').split(' ')[0].slice(0, 40)}` : null, d: p && q ? [Math.round(q.x - p.x), Math.round(q.y - p.y), Math.round(q.width - p.width), Math.round(q.height - p.height)] : null } })
+        const who = (e.sources || []).slice(0, 4).map((src) => { const n = src.node; const el = n && (n.nodeType === 1 ? n : n.parentElement); const p = src.previousRect; const q = src.currentRect; return { path: pathOf(el), el: el ? `${el.tagName.toLowerCase()}.${String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className || '').split(' ')[0].slice(0, 40)}` : null, d: p && q ? [Math.round(q.x - p.x), Math.round(q.y - p.y), Math.round(q.width - p.width), Math.round(q.height - p.height)] : null } })
         // (2026-11-29) a TEXT LEAF moved by its OWN text changing (a value replacing a blank in a right-aligned cell), and
         // nothing else in the entry: `ownText` (needs --shift-cause's ring of text changes, `O.lastText`). Graded apart.
         const ownOf = (src) => { const n = src.node; const el = n && (n.nodeType === 1 ? n : n.parentElement); if (!el || el.children.length || !O.lastText) return false; const at = O.lastText.get(el); return at != null && at >= e.startTime - 120 && at <= e.startTime + 1 }
@@ -338,7 +350,9 @@ function openProbe() {
             const el = m.target.nodeType === 1 ? m.target : m.target.parentElement
             if (!el || el.tagName === 'CANVAS' || el.closest('canvas')) continue
             if (m.type === 'characterData' || (m.type === 'childList' && [...m.addedNodes, ...m.removedNodes].some((x) => x.nodeType === 3))) O.lastText.set(el, t)
-            O.muts.push({ t, el: nm(el), k: m.type === 'characterData' ? 'text' : m.type === 'attributes' ? `@${m.attributeName}` : `+${m.addedNodes.length}-${m.removedNodes.length}`, x: m.type === 'characterData' ? mask(m.target.data) : undefined })
+            const np = (el && !String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className || '') && el.parentElement)
+              ? `${nm(el.closest('[class]:not(svg *)') || el.parentElement)} > ${el.tagName.toLowerCase()}` : undefined
+            O.muts.push({ t, el: nm(el), ...(np ? { p: np } : {}), k: m.type === 'characterData' ? 'text' : m.type === 'attributes' ? `@${m.attributeName}` : `+${m.addedNodes.length}-${m.removedNodes.length}`, x: m.type === 'characterData' ? mask(m.target.data) : undefined })
           }
           if (O.muts.length > 4000) O.muts.splice(0, O.muts.length - 2000)
         }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style', 'class'] })
