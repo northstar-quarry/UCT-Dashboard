@@ -1385,6 +1385,12 @@ function _applyLocal(state, action, ctx, source) {
     verifiedThrough: _maxOrKeep(state.verifiedThrough, numOrNull(p.verified_through ?? p.verifiedThrough)),
     seriesRev: rev != null ? Math.max(rev, state.seriesRev ?? -Infinity) : state.seriesRev,
     historyRev: hist ?? state.historyRev,
+    // ⭐ (review of #3438, E2) the epoch the copy's history_rev was in, persisted with it (an optional meta field: a copy
+    // written before it reads null, as an older server's answer does), so a restored copy keeps its riseClaim
+    // (a copy naming no epoch keeps the held one only for the very rev it was held at: an epoch never outlives its rev)
+    historyEpoch: hist == null ? state.historyEpoch
+      : (p.history_epoch != null || p.historyEpoch != null) ? numOrNull(p.history_epoch ?? p.historyEpoch)
+        : (hist === state.historyRev ? state.historyEpoch : null),
     cacheKey: ck ?? state.cacheKey,
     adjBasis: ab ?? state.adjBasis,
     sealedSpans: spans,
@@ -1604,9 +1610,9 @@ function _joinDeeper(state, deeper, ctx) {
   return applyScrollBack(state, { payload: deeper.json ? deeper.json : { bars } }, ctx)
 }
 
-/** ⛔ (review of #3438, B1) The polls a STAGED rise waits before its next full read: after the 1st, 2nd and 3rd staged
- *  read. A rise still uncovered on the read after the last wait ENDS (`_riseNeverShrinks`): at most
- *  RISE_RETRY_POLLS.length + 1 full reads per staged rev. */
+/** ⛔ (review of #3438, B1 / E1) The polls a STAGED rise waits before its next full read, by staged read (the last one
+ *  repeats). Only a read whose window ANSWERED and joined counts toward the END (`_riseNeverShrinks`): an UNCLAIMED rise
+ *  still uncovered after RISE_RETRY_POLLS.length + 1 such reads ends; a failed window only backs off. */
 export const RISE_RETRY_POLLS = Object.freeze([1, 4, 16])
 
 /**
@@ -1618,15 +1624,18 @@ export const RISE_RETRY_POLLS = Object.freeze([1, 4, 16])
  * (history_changed_from when the claim speaks for this copy, else -Infinity):
  *   • COVERED (no held row from the floor on lies outside `out`), or a CLAIMED rise whose staged window came back
  *     SHORTER than asked (the server holds nothing older: the held rows from the floor on it did not return are rows it no
- *     longer holds; review N1: never for an unclaimed rise, a delete at the head must not survive), or ENDED (below):
- *     the server-proven span lands — `out` plus the held rows strictly older than the floor (unchanged by definition) —
- *     and the new history_rev is adopted;
+ *     longer holds; review N1: never for an unclaimed rise, a delete at the head must not survive): the server-proven span
+ *     lands — `out` plus the held rows strictly older than the floor (unchanged by definition) — under the new rev;
  *   • otherwise the rise is STAGED: the held frame stays (the held rows below the answer, the answer on top) under the
- *     OLD history_rev / epoch, so nothing is persisted or trusted as the new history with rows it never re-read, and
- *     `stagedRise` ({ rev, tries, skip }) makes the next full read wait RISE_RETRY_POLLS[tries - 1] polls (deltas meanwhile
- *     merge on top: applyRest). The read after the last wait, or one the network knows cannot cover (`action.riseEnd`:
- *     the held span is deeper than one window), ENDS the rise: the server-proven span lands (review of #3438, B1 —
- *     the one accepted shrink, of rows the server did not vouch for);
+ *     OLD history_rev / epoch, so nothing is trusted as the new history with rows it never re-read; held seals over rows
+ *     the new history did not re-read are dropped (a staged entry never marks such a row sealed), and `stagedRise`
+ *     ({ rev, reads, tries, skip }) makes the next full read wait RISE_RETRY_POLLS polls (deltas merge on top meanwhile);
+ *   • an UNCLAIMED rise ENDS (review E1) only on a read whose window ANSWERED and joined, after RISE_RETRY_POLLS.length
+ *     such reads stayed uncovered, or at once when the network knows one window can never cover it (`action.riseEnd`:
+ *     the held span is deeper than STAGE_DEEP_MAX_BARS rows). The answer and its window land under the new rev; the held
+ *     rows older than the window stay on PROOF at the seam (review E2), else (a short window: rows the server does not
+ *     hold) they go — the one accepted shrink. Never the answer alone. A CLAIMED rise never ends uncovered: it stays
+ *     staged (bounded by the backoff) until a window reaches its floor;
  *   • a staged frame joins rows that MAY have changed only on PROOF at the seam (the held row at the oldest new bar,
  *     closes within BASIS_EPS: #3170, a 0.99 re-basing is never glued). Without it the held frame stays whole and only
  *     the answer's rows NEWER than the held newest row land on it (review B2: the tail never freezes).
@@ -1642,46 +1651,67 @@ function _riseNeverShrinks(state, action, out, joinedDeeper, ctx) {
   const older = state.bars.filter((b) => b.t < first)
   if (!older.length) return out
   const floor = riseKeepFloor(state, p)
+  const claimed = finite(floor)
   const gap = older.some((b) => b.t >= floor)
   const win = joinedDeeper ? action.deeper?.json : null
   const exhausted = !!win && finite(action.deeper.asked) && Array.isArray(win.bars) && win.bars.length < action.deeper.asked
     && win.filling !== true
-  const inHist = numOrNull(p.history_rev)
-  const sr = state.stagedRise
-  const tries = sr && sr.rev === inHist ? sr.tries + 1 : 1
-  const ended = action.riseEnd === true || tries > RISE_RETRY_POLLS.length
   const clip = (spans, lim) => (spans || []).filter((sp) => sp[0] < lim).map((sp) => Object.freeze([sp[0], Math.min(sp[1], lim)]))
   const restFrom = state.restFrom == null ? out.restFrom : Math.min(state.restFrom, out.restFrom ?? Infinity)
   const depthFloor = Math.max(out.depthFloor || 0, state.depthFloor || 0)
-  if (!gap || (exhausted && finite(floor)) || ended) {
+  const seamProven = () => {
+    if (!out.bars.length) return true
+    const seam = state.bars.find((b) => b.t === out.bars[0].t)
+    return !!seam && Math.abs(out.bars[0].c / seam.c - 1) <= BASIS_EPS
+  }
+  if (!gap || (exhausted && claimed)) {
     const kept = older.filter((b) => b.t < floor)
     if (!kept.length) return out
     const bars = out.bars.length ? prependOlder(out.bars, kept) : kept
     return finalize(out, { bars: Object.freeze(bars), restFrom, depthFloor,
       sealedSpans: Object.freeze([...clip(state.sealedSpans, Math.min(floor, first)), ...(out.sealedSpans || [])]) }, ctx)
   }
-  const stagedRise = Object.freeze({ rev: inHist, tries, skip: RISE_RETRY_POLLS[tries - 1] })
-  const seam = out.bars.length ? state.bars.find((b) => b.t === out.bars[0].t) : null
-  if (out.bars.length && (!seam || !(Math.abs(out.bars[0].c / seam.c - 1) <= BASIS_EPS))) return _stagedTail(state, out, stagedRise, ctx)
+  const inHist = numOrNull(p.history_rev)
+  const sr = state.stagedRise && state.stagedRise.rev === inHist ? state.stagedRise : null
+  const reads = (sr ? sr.reads : 0) + 1
+  const tries = (sr ? sr.tries : 0) + (joinedDeeper ? 1 : 0)
+  const full = !exhausted && win?.filling !== true   // the window answered every row asked: the rows older are unread, not gone
+  const ending = !claimed && joinedDeeper && (action.riseEnd === true || tries > RISE_RETRY_POLLS.length)
+  // a FULL window whose seam cannot be proven never ends the rise by dropping the held rows below it (E2): staged instead
+  if (ending && !(full && !seamProven())) {
+    // ENDED: the answer and the window it answered land under the new rev; the held rows older than a FULL window stay
+    // on proof at the seam (E2: the rows a >60k span's window did not reach), never below a short window (N1)
+    const glued = full ? prependOlder(out.bars, state.bars) : out.bars
+    if (glued === out.bars) return out
+    return finalize(out, { bars: Object.freeze(glued), restFrom, depthFloor }, ctx)
+  }
+  const stagedRise = Object.freeze({ rev: inHist, reads, tries,
+    skip: RISE_RETRY_POLLS[Math.min(reads, RISE_RETRY_POLLS.length) - 1] })
+  if (!seamProven()) return _stagedTail(state, out, stagedRise, floor, ctx)
   const glued = out.bars.length ? prependOlder(out.bars, state.bars) : older
-  if (glued === out.bars) return _stagedTail(state, out, stagedRise, ctx)
+  if (glued === out.bars) return _stagedTail(state, out, stagedRise, floor, ctx)
   return finalize(out, {
     bars: Object.freeze(glued), restFrom, depthFloor,
-    sealedSpans: Object.freeze([...clip(state.sealedSpans, first), ...(out.sealedSpans || [])]),
+    // the held seals stay only below the floor (rows the claim says did not change); the rest were not re-read
+    sealedSpans: Object.freeze([...clip(state.sealedSpans, Math.min(floor, first)), ...(out.sealedSpans || [])]),
     historyRev: state.historyRev, historyEpoch: state.historyEpoch, invalidatedFor: null, stagedRise,
   }, ctx)
 }
 
 /** (review of #3438, B2) A staged rise whose seam cannot be proven: the held frame stays whole, and only the answer's rows
- *  NEWER than the held newest row (and its forming bar, when newer still) land on it, so the tail never freezes. */
-function _stagedTail(state, out, stagedRise, ctx) {
+ *  NEWER than the held newest row (and its forming bar, when newer still) land on it, so the tail never freezes. The held
+ *  seals stay only below the floor (no un-re-read row is marked sealed), the same as the glued staged frame. */
+function _stagedTail(state, out, stagedRise, floor, ctx) {
   const last = state.bars.length ? state.bars[state.bars.length - 1].t : -Infinity
   const newer = out.bars.filter((b) => b.t > last)
   const bars = newer.length ? Object.freeze([...state.bars, ...newer]) : state.bars
   const top = bars.length ? bars[bars.length - 1].t : -Infinity
   const developing = out.developing && out.developing.t > top ? out.developing
     : (state.developing && state.developing.t > top ? state.developing : null)
-  return finalize(state, { bars, developing, stagedRise, needsFull: false, pendingHistoryRev: null, error: null }, ctx)
+  const sealedSpans = Object.freeze((state.sealedSpans || []).filter((sp) => sp[0] < floor)
+    .map((sp) => Object.freeze([sp[0], Math.min(sp[1], floor)])))
+  return finalize(state, { bars, developing, stagedRise, sealedSpans, needsFull: false, pendingHistoryRev: null, error: null,
+    invalidatedFor: null }, ctx)
 }
 
 /** Drop everything held for the key (the one exception to S2's monotonicity). */

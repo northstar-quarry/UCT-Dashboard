@@ -16,7 +16,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
 import { createNetwork, STAGE_DEEP_MAX_BARS } from './network'
-import { reduce, initialState, RISE_RETRY_POLLS } from './reducer'
+import { reduce, initialState, RISE_RETRY_POLLS, riseClaim, isSealedRow } from './reducer'
+import { encodeMeta, decodeEntry } from './persist'
 import { keyOf, ACTION } from './types'
 import { etUnix } from './__fixtures__/seededSeries'
 
@@ -244,38 +245,52 @@ describe('D: #3170 still holds — a 0.99 re-basing at the seam is never glued',
   })
 })
 
-describe('B1: a rise that can never be covered backs off and ENDS', () => {
-  it('B1 (reducer): staged reads wait 1, 4, 16 polls (deltas merge meanwhile), the 4th read ENDS on the server-proven span', () => {
-    const ctx = { nowMs: NOW }
-    let s = reduce(registryFree(), { type: ACTION.REST_FULL, key: K, payload: ans(ALL) }, ctx)
+describe('B1 / E1: a rise that can never be covered backs off, and ENDS only on windows that answered', () => {
+  const ctx = { nowMs: NOW }
+  const held0 = () => reduce(registryFree(), { type: ACTION.REST_FULL, key: K, payload: ans(ALL) }, ctx)
+  const full = () => ans(ALL.slice(-N_ANS), { history_rev: 6 })
+  const delta = () => ({ ...ans(ALL.slice(-5), { history_rev: 6 }), since: ALL[ALL.length - 6].t })
+  // a window that ANSWERED and joins (it holds the answer's oldest bar), but is still filling: it covers 1,000 rows only
+  const filling = () => ({ json: ans(ALL.slice(-N_ANS - 1000), { history_rev: 6, complete_through: null, filling: true }), asked: 12_000 })
+  const read = (s, deeper) => reduce(s, { type: ACTION.REST_FULL, key: K, payload: full(), neverShrink: true, ...(deeper ? { deeper } : {}) }, ctx)
+
+  it('E1: a joined-but-uncovered window, read after the 1, 4, 16 poll waits (deltas merge meanwhile): the 4th such read ENDS', () => {
+    let s = held0()
     const depth = s.bars.length
-    const full = () => ans(ALL.slice(-N_ANS), { history_rev: 6 })
-    const delta = () => ({ ...ans(ALL.slice(-5), { history_rev: 6 }), since: ALL[ALL.length - 6].t })
     let fulls = 0
     let deltas = 0
     for (let poll = 0; poll < 60 && s.historyRev !== 6; poll++) {
-      if (poll === 0 || s.needsFull) { fulls++; s = reduce(s, { type: ACTION.REST_FULL, key: K, payload: full(), neverShrink: true }, ctx) }
+      if (poll === 0 || s.needsFull) { fulls++; s = read(s, filling()) }
       else { deltas++; s = reduce(s, { type: ACTION.REST_DELTA, key: K, payload: delta() }, ctx) }
       if (s.historyRev === 5) expect(s.bars.length, 'never below the held depth while staged').toBe(depth)
     }
-    expect(fulls, 'at most RISE_RETRY_POLLS.length + 1 full reads').toBe(RISE_RETRY_POLLS.length + 1)
-    // the waits (1 + 4 + 16 merged deltas) plus the delta after each wait that asks the read
+    expect(fulls, 'RISE_RETRY_POLLS.length + 1 answered reads').toBe(RISE_RETRY_POLLS.length + 1)
     expect(deltas).toBe(1 + 4 + 16 + RISE_RETRY_POLLS.length)
     expect(s.historyRev, 'ended: defined, the new history').toBe(6)
     expect(s.stagedRise).toBe(null)
-    expect(s.bars.length, 'the server-proven span (no claim: the answer)').toBe(N_ANS)
+    expect(s.bars.length, 'the answer AND its window (never the answer alone); below a filling window nothing is kept').toBe(N_ANS + 1000)
   })
 
-  it('B1 (reducer): the backoff polls are 1, 4, 16', () => {
-    const ctx = { nowMs: NOW }
-    let s = reduce(registryFree(), { type: ACTION.REST_FULL, key: K, payload: ans(ALL) }, ctx)
+  it('E1: windows that FAILED never end the rise: after 8 reads the held frame is whole and still staged', () => {
+    let s = held0()
+    const depth = s.bars.length
     const skips = []
-    for (let i = 0; i < 3; i++) {
-      s = reduce(s, { type: ACTION.REST_FULL, key: K, payload: ans(ALL.slice(-N_ANS), { history_rev: 6 }), neverShrink: true }, ctx)
-      skips.push(s.stagedRise.skip)
+    for (let i = 0; i < 8; i++) { s = read(s, null); skips.push(s.stagedRise.skip) }
+    expect(s.historyRev).toBe(5)
+    expect(s.bars.length).toBe(depth)
+    expect(s.stagedRise.tries, 'no failed window counts toward the end').toBe(0)
+    expect(skips, 'the backoff still bounds the asks').toEqual([1, 4, 16, 16, 16, 16, 16, 16])
+  })
+
+  it('E1: a CLAIMED rise never ends uncovered: answered windows short of the floor leave it staged', () => {
+    let s = held0()
+    const claim = { history_changed_from: ALL[2000].t, history_changed_since: 5, history_epoch: 1 }
+    for (let i = 0; i < 8; i++) {
+      s = reduce(s, { type: ACTION.REST_FULL, key: K, payload: ans(ALL.slice(-N_ANS), { history_rev: 6, ...claim }), neverShrink: true,
+        deeper: filling() }, ctx)
     }
-    expect(skips).toEqual([1, 4, 16])
-    expect([...RISE_RETRY_POLLS]).toEqual([1, 4, 16])
+    expect(s.historyRev).toBe(5)
+    expect(s.bars.length).toBe(held0().bars.length)
   })
 
   it('B1 (network): polls against a window that is always filling ask at most 4 full reads, then the rise ends', async () => {
@@ -295,15 +310,82 @@ describe('B1: a rise that can never be covered backs off and ENDS', () => {
     expect(Math.min(...staged.map((x) => x.n)), 'no shrink while staged').toBeGreaterThanOrEqual(held.bars.length)
   })
 
+  it('E1 (network): windows that always FAIL keep the held frame whole and staged, the asks bounded by the backoff', async () => {
+    const calls = []
+    const base = server({ rows: ALL, calls })
+    const request = vi.fn((url) => (/[?&]to=/.test(url) ? (calls.push(url), Promise.resolve(null)) : base(url)))
+    const { registry, net, held, seen } = rig(request)
+    net.fetchOnce(K, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    for (let i = 0; i < 30; i++) { net.fetchOnce(K); await vi.advanceTimersByTimeAsync(50) }
+    const s = registry.getSnapshot(K)
+    expect(s.historyRev, 'still staged').toBe(5)
+    expect(s.bars[0].t, 'the held frame, whole').toBe(held.bars[0].t)
+    expect(Math.min(...seen.map((x) => x.n))).toBeGreaterThanOrEqual(held.bars.length)
+    // 31 polls: reads at 0, then after waits of 1, 4, 16 (+1 each for the asking delta): at most 4
+    expect(calls.filter((u) => !/[?&](since|to)=/.test(u)).length).toBeLessThanOrEqual(4)
+  })
+
   // (network.js `riseEnd`: a held span deeper than STAGE_DEEP_MAX_BARS rows; the registry's bar budget keeps a test entry
   // below that, so the reducer's half is railed here)
-  it('B1 (reducer): an answer the network knows cannot be covered (riseEnd) ENDS on its first read', () => {
-    const ctx = { nowMs: NOW }
-    const s0 = reduce(registryFree(), { type: ACTION.REST_FULL, key: K, payload: ans(ALL) }, ctx)
-    const s1 = reduce(s0, { type: ACTION.REST_FULL, key: K, payload: ans(ALL.slice(-N_ANS), { history_rev: 6 }), neverShrink: true, riseEnd: true }, ctx)
+  it('E2: an UNCLAIMED span deeper than one window (riseEnd) ENDS on its first answered read, keeping the held rows at a proven seam', () => {
+    const s0 = held0()
+    const win = { json: ans(ALL.slice(-N_ANS - 3000), { history_rev: 6, complete_through: null }), asked: N_ANS + 3000 }
+    const s1 = reduce(s0, { type: ACTION.REST_FULL, key: K, payload: full(), neverShrink: true, riseEnd: true, deeper: win }, ctx)
     expect(s1.historyRev).toBe(6)
     expect(s1.stagedRise).toBe(null)
+    expect(s1.bars.map((b) => b.t), 'the deep held rows below the window stay').toEqual(s0.bars.map((b) => b.t))
+    // the window's seam disagrees (0.99): never dropped wholesale, staged instead
+    const off = { json: ans(ALL.slice(-N_ANS - 3000).map((b, i) => (i < 3000 ? bar(b.t, 0.99) : b)), { history_rev: 6, complete_through: null }), asked: N_ANS + 3000 }
+    const s2 = reduce(s0, { type: ACTION.REST_FULL, key: K, payload: full(), neverShrink: true, riseEnd: true, deeper: off }, ctx)
+    expect(s2.historyRev).toBe(5)
+    expect(s2.bars.length).toBe(s0.bars.length)
+    // riseEnd with a window that FAILED: no end
+    const s3 = reduce(s0, { type: ACTION.REST_FULL, key: K, payload: full(), neverShrink: true, riseEnd: true }, ctx)
+    expect(s3.historyRev).toBe(5)
     expect(STAGE_DEEP_MAX_BARS).toBeGreaterThan(0)
+  })
+})
+
+describe('E2: a restored copy keeps its claim', () => {
+  it('the epoch persists with the device meta and comes back on the restored copy (an older copy reads null)', () => {
+    const ctx = { nowMs: NOW }
+    const s0 = reduce(registryFree(), { type: ACTION.REST_FULL, key: K, payload: ans(ALL) }, ctx)
+    expect(s0.historyEpoch).toBe(1)
+    const meta = encodeMeta(s0)
+    const r = reduce(registryFree(), { type: ACTION.IDB_HIT, key: K, payload: decodeEntry(K, { bars: s0.bars.map((b) => ({ ...b })), meta }) }, ctx)
+    expect(r.historyRev).toBe(5)
+    expect(r.historyEpoch, 'the restored copy keeps its epoch').toBe(1)
+    const a1 = ans(ALL.slice(-N_ANS), { history_rev: 6, history_changed_from: ALL[2000].t, history_changed_since: 5, history_epoch: 1 })
+    expect(riseClaim(r, a1), 'so its claim').not.toBe(null)
+    // a copy written before the field: null, no claim
+    const { historyEpoch: _e, ...oldMeta } = meta
+    const r0 = reduce(registryFree(), { type: ACTION.IDB_HIT, key: K, payload: decodeEntry(K, { bars: s0.bars.map((b) => ({ ...b })), meta: oldMeta }) }, ctx)
+    expect(r0.historyEpoch).toBe(null)
+    expect(riseClaim(r0, a1)).toBe(null)
+  })
+})
+
+describe('a staged entry never marks un-re-read rows sealed; staged frames agree on invalidatedFor (N2)', () => {
+  it('only rows the new history carried are sealed while staged, through a backoff delta too', () => {
+    const ctx = { nowMs: NOW }
+    const s0 = reduce(registryFree(), { type: ACTION.REST_FULL, key: K, payload: ans(ALL) }, ctx)
+    expect(s0.bars.filter((b) => isSealedRow(s0, b)).length).toBeGreaterThan(N_ANS)   // non-vacuous: the deep rows were sealed
+    const oldest = ALL[ALL.length - N_ANS].t
+    let s = reduce(s0, { type: ACTION.REST_FULL, key: K, payload: ans(ALL.slice(-N_ANS), { history_rev: 6 }), neverShrink: true }, ctx)
+    expect(s.historyRev).toBe(5)
+    expect(s.bars.filter((b) => isSealedRow(s, b)).every((b) => b.t >= oldest), 'glued staged frame').toBe(true)
+    expect(s.invalidatedFor).toBe(null)
+    s = reduce(s, { type: ACTION.REST_DELTA, key: K, payload: { ...ans(ALL.slice(-5), { history_rev: 6 }), since: ALL[ALL.length - 6].t } }, ctx)
+    expect(s.historyRev).toBe(5)
+    expect(s.bars.filter((b) => isSealedRow(s, b)).every((b) => b.t >= oldest), 'after a backoff delta').toBe(true)
+    // the tail-only staged frame (an unproven seam)
+    // (held with an earlier invalidation mark: both staged frames clear it alike, N2)
+    const s0m = Object.freeze({ ...s0, invalidatedFor: 'basis' })
+    const t = reduce(s0m, { type: ACTION.REST_FULL, key: K, payload: ans(ALL.slice(-N_ANS).map((b) => bar(b.t, 0.99)), { history_rev: 6 }), neverShrink: true }, ctx)
+    expect(t.historyRev).toBe(5)
+    expect(t.bars.some((b) => isSealedRow(t, b)), 'no held row of the old history stays sealed').toBe(false)
+    expect(t.invalidatedFor).toBe(null)
   })
 })
 

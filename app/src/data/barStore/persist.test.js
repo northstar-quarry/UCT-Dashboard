@@ -332,7 +332,7 @@ describe('persist.js — the real write path (barsMemCache + barsIDB on a fake I
     const t0 = Date.UTC(2026, 10, 10, 14, 30) / 1000
     const rows = Array.from({ length: 5 }, (_, i) => ({ t: t0 + i * 300, o: 1, h: 1, l: 1, c: 1, v: 1 }))
     const stamp = histStamp({ key: 'HSEG_5', cacheKey: 'b1:HSEG:5:eth-clock', historyRev: 7, adjBasis: 's0', sealedSpans: [[1, 2]] })
-    expect(Object.keys(stamp).sort()).toEqual(['adjBasis', 'cacheKey', 'historyRev', 'key', 'v'])
+    expect(Object.keys(stamp).sort()).toEqual(['adjBasis', 'cacheKey', 'historyEpoch', 'historyRev', 'key', 'v'])   // (review of #3438, E2) the epoch of historyRev is identity too
     await idbPutMonotonic('HSEG', '5', rows, { segment: 'history', meta: stamp })
     expect(fakeDb._rows().get('HSEG_5@hist').meta).toEqual(stamp)
     await idbPutMonotonic('HSEG', '5', rows, { meta: { v: 1, key: 'HSEG_5' } })
