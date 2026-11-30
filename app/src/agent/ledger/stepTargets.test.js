@@ -119,13 +119,28 @@ describe('T1 — every write on its own step’s chart', () => {
 
 describe('T2 / T3', () => {
   const m = 'make the NVDA chart weekly and switch the AMD chart to monthly'
-  it('T2: a claimed ref its quote grounds elsewhere is asked; a quote that grounds nothing is a card', () => {
+  it('T2: a claimed ref its quote grounds elsewhere is asked; a quote that grounds nothing is NOT judged (S8 ii)', () => {
     const steps = two(m, 'make the NVDA chart weekly', 'switch the AMD chart to monthly'); steps[0].ops = [tf('c0', 'W')]; steps[1].ops = [tf('c1', 'M')]
     steps[0].claimed = [{ quote: span(m, 'the NVDA chart'), ref: 'c1' }]
     expect(run(steps, { message: m }).hits.T2).toBe('ask')
     steps[0].claimed = [{ quote: span(m, 'weekly'), ref: 'c0' }]
-    expect(run(steps, { message: m }).hits.T2).toBe('card')
+    expect(run(steps, { message: m }).hits.T2).toBe(null)         // (NL corpus 11-29, finding 1: it used to card)
   })
+  // (NL corpus 11-29, finding 1) a claim on a pronoun is grounded in its step's context: the antecedent, as the step's words were
+  for (const [m2, first, second, pro] of [
+    ['make the AMD chart weekly and add RSI to it', 'make the AMD chart weekly', 'add RSI to it', 'it'],
+    ['switch AMD to monthly, then put MACD on that one', 'switch AMD to monthly', 'put MACD on that one', 'that one'],
+    ['AMD to 1h; give it the RSI too', 'AMD to 1h', 'give it the RSI too', 'it'],
+  ]) {
+    it(`T2 on a pronoun claim: honest → no hit, wrong → ask — "${m2}"`, () => {
+      const ind = (t) => ({ action: 'indicator.add', target: t, args: { defId: 'rsi', inputs: null } })
+      const steps = two(m2, first, second); steps[0].ops = [tf('c1', 'W')]; steps[1].ops = [ind('c1')]
+      steps[1].claimed = [{ quote: span(m2, pro), ref: 'c1' }]
+      expect(run(steps, { message: m2 }).hits).toEqual({ T1: null, T2: null, T3: null })
+      steps[1].claimed = [{ quote: span(m2, pro), ref: 'c0' }]
+      expect(run(steps, { message: m2 }).hits.T2).toBe('ask')
+    })
+  }
   it('T3: a whole-message step writing two charts in a two-clause message is a card; one chart is never T3', () => {
     const whole = [{ id: 's1', span: { start: 0, end: m.length }, spanSource: 'whole', ops: [tf('c0', 'W'), tf('c1', 'M')] }]
     expect(run(whole, { message: m }).hits.T3).toBe('card')

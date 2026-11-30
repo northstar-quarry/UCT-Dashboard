@@ -1,0 +1,67 @@
+{
+  "$comment": "M1 PR2b — the parity vectors of the model's step items: api/services/uct_agent/ledger_items.py (pytest) and app/src/agent/ledger/items.js (vitest) must give each the same answer. normalize: [input, output]. check: { message, n_ops, valid_refs, items } → { ok, codes } (codes sorted).",
+  "normalize": [
+    ["Switch NVDA to Weekly", "switch nvda to weekly"],
+    ["  make   the\tleft one\nweekly ", "make the left one weekly"],
+    ["the “left” one’s chart", "the \"left\" one's chart"],
+    ["a b", "a b"],
+    ["ＮＶＤＡ weekly", "nvda weekly"]
+  ],
+  "check": [
+    {
+      "about": "ideal: two items, each quote verbatim, ops partitioned, refs known",
+      "message": "switch NVDA to weekly and AMD to monthly",
+      "n_ops": 2, "valid_refs": ["c1", "c2"],
+      "items": [
+        { "id": "s1", "quote": "switch NVDA to weekly", "kind": "new", "ops": [0], "targets": [{ "quote": "NVDA", "ref": "c1" }], "depends_on": [] },
+        { "id": "s2", "quote": "AMD to monthly", "kind": "new", "ops": [1], "targets": [{ "quote": "AMD", "ref": "c2" }], "depends_on": ["s1"] }
+      ],
+      "ok": true, "codes": []
+    },
+    {
+      "about": "a quote the member never typed",
+      "message": "switch NVDA to weekly and AMD to monthly",
+      "n_ops": 1, "valid_refs": ["c1"],
+      "items": [{ "id": "s1", "quote": "switch TSLA to weekly", "kind": "new", "ops": [0], "targets": [], "depends_on": [] }],
+      "ok": false, "codes": ["quote-not-found"]
+    },
+    {
+      "about": "an op in two items, and an op in none",
+      "message": "switch NVDA to weekly and AMD to monthly",
+      "n_ops": 3, "valid_refs": ["c1", "c2"],
+      "items": [
+        { "id": "s1", "quote": "switch NVDA to weekly", "kind": "new", "ops": [0, 1], "targets": [], "depends_on": [] },
+        { "id": "s2", "quote": "AMD to monthly", "kind": "new", "ops": [1], "targets": [], "depends_on": [] }
+      ],
+      "ok": false, "codes": ["op-missing", "op-twice"]
+    },
+    {
+      "about": "depends_on a LATER item, an unknown ref, an op out of range",
+      "message": "switch NVDA to weekly and AMD to monthly",
+      "n_ops": 1, "valid_refs": ["c1"],
+      "items": [
+        { "id": "s1", "quote": "switch NVDA to weekly", "kind": "new", "ops": [0, 4], "targets": [{ "quote": "NVDA", "ref": "c9" }], "depends_on": ["s2"] },
+        { "id": "s2", "quote": "AMD to monthly", "kind": "new", "ops": [], "targets": [], "depends_on": [] }
+      ],
+      "ok": false, "codes": ["dep-not-earlier", "op-out-of-range", "ref-unknown"]
+    },
+    {
+      "about": "case, curly quotes and spacing are normalised on both sides",
+      "message": "Make the “NVDA” chart   WEEKLY",
+      "n_ops": 1, "valid_refs": ["c1"],
+      "items": [{ "id": "s1", "quote": "make the \"nvda\" chart weekly", "kind": "new", "ops": [0], "targets": [{ "quote": "\"NVDA\" chart", "ref": "c1" }], "depends_on": [] }],
+      "ok": true, "codes": []
+    },
+    {
+      "about": "a target quote outside the message; a duplicate id; a bad kind",
+      "message": "switch NVDA to weekly",
+      "n_ops": 1, "valid_refs": ["c1"],
+      "items": [
+        { "id": "s1", "quote": "switch NVDA to weekly", "kind": "new", "ops": [0], "targets": [{ "quote": "the TSLA chart", "ref": "c1" }], "depends_on": [] },
+        { "id": "s1", "quote": "switch NVDA", "kind": "maybe", "ops": [], "targets": [], "depends_on": [] }
+      ],
+      "ok": false, "codes": ["bad-shape", "id-dup", "target-quote-not-found"]
+    },
+    { "about": "no items", "message": "x", "n_ops": 0, "valid_refs": [], "items": [], "ok": false, "codes": ["no-items"] }
+  ]
+}
