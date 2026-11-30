@@ -579,6 +579,12 @@ def board_of(name: str) -> str:
     return name.replace('COV-', '')
 
 
+def with_walls(raw: list, rec: dict) -> list:
+    """The jump records with each press's wall clock (keyWall) joined from the pass record's flip of the same index."""
+    walls = {f.get('i'): f.get('keyWall') for f in (rec.get('flips') or []) if isinstance(f, dict)}
+    return [({**p, 'keyWall': walls[p.get('i')]} if p.get('keyWall') is None and walls.get(p.get('i')) is not None else p) for p in raw]
+
+
 def grade_dir(d: str, opts: dict, root: str = '.', exp: dict | None = None, cold_runs: set | None = None) -> dict:
     """Grade one directory of pass files. `exp` (the STALE expectation) is derived from this directory's bars unless
     given (an A/B grades both sides against one, derived from both). `cold_runs` (an A/B): the run files whose
@@ -607,7 +613,9 @@ def grade_dir(d: str, opts: dict, root: str = '.', exp: dict | None = None, cold
         young = {str(x).upper() for x in ((rec.get('dateCover') or {}).get('young') or [])}
         first = set()
         prev_sym = None
-        for p in sorted(raw, key=lambda q: q.get('key') or 0):
+        # ⛔ (2026-11-30, the random-flip run: the in-session STALE cap never applied) the jump record carries no press wall
+        # clock; the pass record's flip of the same index does: it is joined here, or stale() judges at the sweep's end
+        for p in sorted(with_walls(raw, rec), key=lambda q: q.get('key') or 0):
             r = grade_switch(p, rec, tfs, exp)
             if p.get('dir') in ARROW_DIRS:
                 cur = str(p.get('sym') or '').upper() or None
@@ -1201,6 +1209,9 @@ def self_check() -> None:
     assert not stale(et(10, 14), '1', live, 'AAA', wall), 'a press showing its own current minute read as stale'
     assert stale(et(10, 5), '1', live, 'AAA', wall), 'a press ten minutes behind its own minute read as current'
     assert stale(et(10, 14), '1', live, 'AAA'), 'without the press time the sweep frontier still applies'
+    # ...and the press time REACHES stale() through the real path: a jump record without keyWall gets it from its flip
+    jr = with_walls([{'i': 3, 'dir': 'ArrowDown', 'sym': 'AAA', 'key': 5, 'frames': []}], {'flips': [{'i': 3, 'keyWall': wall}]})
+    assert jr[0].get('keyWall') == wall, ('the press wall clock was not joined into the jump record', jr)
     assert press_chart_time(_cal.timegm((2026, 7, 1, 14, 0, 0)) * 1000) == _cal.timegm((2026, 7, 1, 10, 0, 0)), 'EDT offset'
     assert press_chart_time(_cal.timegm((2026, 11, 30, 15, 0, 0)) * 1000) == _cal.timegm((2026, 11, 30, 10, 0, 0)), 'EST offset'
     assert tf_paints('240', 14400) and not tf_paints('240', 3600) and tf_paints('M', 30 * 86400) and tf_paints('5', None) is None
