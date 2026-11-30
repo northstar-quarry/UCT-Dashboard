@@ -21573,6 +21573,41 @@
     "WYNN",
     "XXI"
    ]
+  },
+  {
+   "id": "cloud/46342427206-1/ACT-reopen-shift-m1",
+   "at": "2026-11-30T02:48:26+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CSTM",
+    "TEX",
+    "ESAB",
+    "SDHC",
+    "UPWK",
+    "ALLT",
+    "DTIL",
+    "FCX",
+    "FLR",
+    "UTI",
+    "MPC",
+    "BSRR",
+    "VERA"
+   ],
+   "reused": [
+    "CSTM",
+    "TEX",
+    "ESAB",
+    "SDHC",
+    "UPWK",
+    "ALLT",
+    "DTIL",
+    "FCX",
+    "FLR",
+    "UTI",
+    "MPC",
+    "BSRR",
+    "VERA"
+   ]
   }
  ]
 }
