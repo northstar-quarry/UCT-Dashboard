@@ -26226,6 +26226,76 @@
     "SGU",
     "INBX"
    ]
+  },
+  {
+   "id": "cloud/46493341648-1/ACT-pageswitch",
+   "at": "2026-11-30T19:21:28+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BMRN",
+    "DDD",
+    "AEHR",
+    "CART",
+    "LILA",
+    "PUBM",
+    "RXO",
+    "ASB",
+    "CRMD",
+    "UL",
+    "GSHD",
+    "CCC",
+    "IRM"
+   ],
+   "reused": [
+    "BMRN",
+    "DDD",
+    "AEHR",
+    "CART",
+    "LILA",
+    "PUBM",
+    "RXO",
+    "ASB",
+    "CRMD",
+    "UL",
+    "GSHD",
+    "CCC",
+    "IRM"
+   ]
+  },
+  {
+   "id": "cloud/46493341648-1/ACT-pageswitch-shot",
+   "at": "2026-11-30T19:21:28+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GLRE",
+    "ACVA",
+    "CVI",
+    "HAS",
+    "WWW",
+    "AKBA",
+    "ARTNA",
+    "ZBH",
+    "NEXN",
+    "IDT",
+    "EXPO",
+    "KFII",
+    "IVZ"
+   ],
+   "reused": [
+    "GLRE",
+    "ACVA",
+    "CVI",
+    "HAS",
+    "WWW",
+    "AKBA",
+    "ARTNA",
+    "ZBH",
+    "NEXN",
+    "IDT",
+    "EXPO",
+    "KFII",
+    "IVZ"
+   ]
   }
  ]
 }
