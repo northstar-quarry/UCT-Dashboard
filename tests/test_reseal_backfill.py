@@ -893,10 +893,22 @@ def test_review3360_a_series_gives_back_what_it_did_not_log(recon, monkeypatch):
     sq2 = sq
 
     def boom(*a, **kw):
-        raise RuntimeError("write failed")
-    monkeypatch.setattr(sq2, "delete_rows", boom)
+        raise RuntimeError("the log write failed")
+    monkeypatch.setattr(rb, "_log_changes", boom)              # after the reservation, before anything is logged
     rows = _two_days(sq, vendor, "BBB")
     vendor["rows"][("BBB", "5")] = [b for b in rows if b["t"] != _ts(11, 0, day=D1)]
     _seal(sq, "BBB", "5", STALE)
     out = rb.run(NOW)
     assert out["failed"] == 1 and rb._reserved == 0
+
+
+
+def test_review3360_logged_rows_leave_the_reservation(recon, monkeypatch):
+    """What a series logs is no longer reserved: held + reserved never counts a row twice."""
+    sq, vendor, k = recon
+    monkeypatch.setattr(rb, "CHANGES_MAX", 10)
+    rb._reserve_changes(6)
+    rb._log_changes("SPY", "5", {}, [k["diff"] + 300 * i for i in range(6)], "replace")   # six inserts logged
+    rb._reserve_changes(4)                                       # 6 held + 0 reserved + 4 = 10: fits
+    rb._release_reserve()
+    assert rb._reserved == 0
