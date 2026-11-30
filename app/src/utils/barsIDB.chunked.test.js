@@ -251,3 +251,31 @@ describe('the chunk meta memo', () => {
     expect(fake._puts() - puts, 'only the manifest').toBe(1)
   })
 })
+
+describe('a staged write', () => {
+  it('CH11 a multi-chunk write stages each chunk in a transaction of its own, under its own key, before the manifest', async () => {
+    const isChunk = (k) => /#\d+(\.[0-9a-z]+)?$/.test(String(k))
+    const check = async (rows) => {
+      const from = fake._txLog().length
+      await IDB.idbPutMonotonic('STG', '5', rows, { returnRows: false })
+      const txs = fake._txLog().slice(from).filter((t) => t.puts.length)
+      const chunkTxs = txs.filter((t) => t.puts.some(isChunk))
+      const last = txs[txs.length - 1]
+      const m = fake._rows().get('STG_5')
+      expect(m.chunks.length, 'NON-VACUITY: several chunks').toBeGreaterThan(2)
+      expect(chunkTxs.length, 'the chunks were put in one transaction').toBe(m.chunks.length)
+      expect(chunkTxs.every((t) => t.puts.length === 1), 'a transaction put more than one chunk').toBe(true)
+      expect(last.puts, 'the manifest is put last, alone').toEqual(['STG_5'])
+      // every chunk record of the key is listed by the manifest: nothing staged or superseded is left over
+      expect(recKeys().filter((k) => k.startsWith('STG_5#')).sort()).toEqual(m.chunks.map((c) => `STG_5#${String(c.id).padStart(9, '0')}${c.g ? `.${c.g}` : ''}`).sort())
+      return m
+    }
+    const first = await check(series(T0, 3000))
+    // a rewrite of every chunk: staged under NEW keys (the reader keeps reading the listed ones until the commit)
+    const second = await check(series(T0, 3000, 300, 101))
+    const keysOf = (m) => new Set(m.chunks.map((c) => `${c.id}.${c.g}`))
+    const k1 = keysOf(first)
+    expect([...keysOf(second)].filter((k) => k1.has(k)), 'a staged chunk overwrote a listed one').toEqual([])
+    expect(Math.floor((await IDB.idbGet('STG', '5')).bars[0].c)).toBe(101)
+  })
+})

@@ -237,7 +237,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.resetModules() })
 const seg = (rows, key) => {
   const r = rows.get(key)
   if (!r || r.layout !== 2 || Array.isArray(r.bars)) return r
-  return { ...r, bars: [].concat(...r.chunks.map((c) => rows.get(`${key}#${String(c.id).padStart(9, '0')}`)?.bars || [])) }
+  return { ...r, bars: [].concat(...r.chunks.map((c) => rows.get(`${key}#${String(c.id).padStart(9, '0')}${c.g ? `.${c.g}` : ''}`)?.bars || [])) }
 }
 describe('H4 IDB deep-history segment', () => {
   it('persist then hydrate = the series; the tail entry stays capped; depth never shrinks', async () => {

@@ -22,6 +22,7 @@ export function createFakeIndexedDB() {
   let rowsRead = 0
   const readLog = []
   const putLog = []
+  const txLog = []   // every readwrite transaction: the keys it put, in order
 
   function makeDb(rec) {
     const db = {
@@ -40,6 +41,8 @@ export function createFakeIndexedDB() {
         // transaction's requests wait until the one created before it has completed
         let gate = null
         let release = () => {}
+        const txRec = mode === 'readwrite' ? { puts: [] } : null
+        if (txRec) txLog.push(txRec)
         if (mode === 'readwrite') {
           gate = rec.rwTail || null
           rec.rwTail = new Promise((r) => { release = r })
@@ -67,7 +70,7 @@ export function createFakeIndexedDB() {
             readLog.push({ key: k, rows: n })
             return v
           }),
-          put: (v) => request(() => { puts++; putLog.push(v[st.keyPath]); st.rows.set(v[st.keyPath], clone(v)); return v[st.keyPath] }),
+          put: (v) => request(() => { puts++; putLog.push(v[st.keyPath]); if (txRec) txRec.puts.push(v[st.keyPath]); st.rows.set(v[st.keyPath], clone(v)); return v[st.keyPath] }),
           delete: (k) => request(() => {
             if (isRange(k)) { for (const key of [...st.rows.keys()]) if (k.includes(key)) st.rows.delete(key) } else st.rows.delete(k)
           }),
@@ -108,17 +111,19 @@ export function createFakeIndexedDB() {
       const rows = dbs.get(name)?.stores.get(store)?.rows ?? new Map()
       const out = new Map()
       for (const [k, v] of rows) {
-        if (/#\d+$/.test(String(k))) continue
+        if (/#\d+(\.[0-9a-z]+)?$/.test(String(k))) continue
         if (v && v.layout === 2 && Array.isArray(v.chunks) && !Array.isArray(v.bars)) {
-          const bars = [].concat(...v.chunks.map((c) => rows.get(`${k}#${String(c.id).padStart(9, '0')}`)?.bars || []))
+          const bars = [].concat(...v.chunks.map((c) => rows.get(`${k}#${String(c.id).padStart(9, '0')}${c.g ? `.${c.g}` : ''}`)?.bars || []))
           out.set(k, { ...v, bars })
         } else out.set(k, v)
       }
       return out
     },
     _puts() { return puts },
+    /** Every readwrite transaction so far, with the keys each put (in order). */
+    _txLog() { return txLog },
     /** Records put so far, not counting layout 2 chunk records (`<key>#<id>`): one per write of a series. */
-    _recordPuts() { return putLog.filter((k) => !/#\d+$/.test(String(k))).length },
+    _recordPuts() { return putLog.filter((k) => !/#\d+(\.[0-9a-z]+)?$/.test(String(k))).length },
     _gets() { return gets },
     /** Bar rows deserialized by every `get` so far (a record's `bars` length), and the per-get log. */
     _rowsRead() { return rowsRead },

@@ -160,7 +160,7 @@ function _readChunks(store, key, m, done) {
   let left = want.length, failed = false
   want.forEach((c, i) => {
     let req
-    try { req = store.get(chunkKey(key, c.id)) } catch { failed = true; if (--left === 0) done(null); return }
+    try { req = store.get(chunkKey(key, c.id, c.g)) } catch { failed = true; if (--left === 0) done(null); return }
     req.onsuccess = () => {
       const r = req.result
       if (!r || !Array.isArray(r.bars) || r.bars.length !== c.n) failed = true
@@ -176,7 +176,7 @@ function _readChunksById(store, key, m, ids, done) {
   if (!want.length) { done(out); return }
   let left = want.length, failed = false
   for (const c of want) {
-    const req = store.get(chunkKey(key, c.id))
+    const req = store.get(chunkKey(key, c.id, c.g))
     req.onsuccess = () => {
       const r = req.result
       if (!r || !Array.isArray(r.bars) || r.bars.length !== c.n) failed = true
@@ -458,7 +458,7 @@ export async function idbDeleteIntraday() {
     const req = store.getAllKeys()
     req.onsuccess = () => {
       for (const k of req.result || []) {
-        if (/_(1|5|15|30|60|60e)(@hist)?(#\d+)?$/.test(String(k))) { try { store.delete(k) } catch { /* ignore */ } }
+        if (/_(1|5|15|30|60|60e)(@hist)?(#\d+(\.[0-9a-z]+)?)?$/.test(String(k))) { try { store.delete(k) } catch { /* ignore */ } }
       }
     }
     tx.oncomplete = () => resolve()
@@ -637,8 +637,20 @@ async function _putChunked(db, sym, tf, bars, { delta, startedAt, meta, returnRo
     await _yieldToPage()
     const step = _planChunkedWrite(read.e, read.chunks, bars, tf, { delta, startedAt, meta, tailGapped, history })
     if (!step.write) return step.out
-    // 3) the commit: the manifest must still be the one read (another writer committed in between: read again)
+    // 3) a write of more than one chunk STAGES them, one transaction and one task each, under this write's generation:
+    //    no structured clone of a whole series in one task (a new symbol's first write, a deep segment). Nothing lists
+    //    them until the commit, so no reader can see them early
+    if (step.puts.length > 1) {
+      for (const p of step.puts) {
+        const ok = await _stageChunk(db, key, p)
+        if (!ok) { await _dropStaged(db, key, step.puts); return null }
+        await _yieldToPage()
+      }
+      step.staged = true
+    }
+    // 4) the commit: the manifest must still be the one read (another writer committed in between: read again)
     const res = await _commitChunked(db, key, read.e, step)
+    if (res !== true && step.staged) await _dropStaged(db, key, step.puts)
     if (res === 'conflict') continue
     if (!res) return null
     if (returnRows) return step.rows
@@ -646,6 +658,31 @@ async function _putChunked(db, sym, tf, bars, { delta, startedAt, meta, returnRo
     return [{ t: step.manifest.firstT }, { t: step.manifest.lastT }]
   }
   return null
+}
+let _genSeq = 0
+const _nextGen = () => `${Date.now().toString(36)}${(++_genSeq).toString(36)}`
+/** Put one staged chunk in a transaction of its own. */
+function _stageChunk(db, key, p) {
+  return new Promise((resolve) => {
+    let tx
+    try { tx = db.transaction(STORE, 'readwrite') } catch { resolve(false); return }
+    tx.objectStore(STORE).put({ key: chunkKey(key, p.id, p.g), bars: p.rows })
+    tx.oncomplete = () => resolve(true)
+    tx.onerror = () => resolve(false)
+    tx.onabort = () => resolve(false)
+  })
+}
+/** A write that did not commit removes what it staged (best-effort: an orphan is never listed, so never read). */
+function _dropStaged(db, key, puts) {
+  return new Promise((resolve) => {
+    let tx
+    try { tx = db.transaction(STORE, 'readwrite') } catch { resolve(); return }
+    const store = tx.objectStore(STORE)
+    for (const p of puts) { try { store.delete(chunkKey(key, p.id, p.g)) } catch { /* gone */ } }
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => resolve()
+    tx.onabort = () => resolve()
+  })
 }
 // a macrotask turn (the platform's scheduler.yield, else a MessageChannel message: a timer would be clamped, and a hidden
 // tab throttles timers)
@@ -667,7 +704,7 @@ const _manifestOk = (m, tailGapped, history) => manifestReadable(m, {
 })
 
 /** The merge and the chunk diff of one chunked write (no IndexedDB). `loaded`: id -> rows of the chunks read. */
-export function _planChunkedWrite(e, loaded, bars, tf, { delta = false, startedAt = null, meta = null, tailGapped = _tailGappedFor(tf), history = false } = {}) {
+export function _planChunkedWrite(e, loaded, bars, tf, { delta = false, startedAt = null, meta = null, tailGapped = _tailGappedFor(tf), history = false, gen = _nextGen() } = {}) {
   const layout2 = _isManifest(e)
   let m = layout2 && _manifestOk(e, tailGapped, history) ? e : null
   // a layout 1 record (the migration) is judged by the reader's own rules, on its whole rows
@@ -727,8 +764,13 @@ export function _planChunkedWrite(e, loaded, bars, tf, { delta = false, startedA
   while (chunks.length > 1 && n - chunks[0].n >= capN) { n -= chunks[0].n; chunks = chunks.slice(1) }
   const keep = new Set(chunks.map((c) => c.id))
   const same = (c) => old.has(c.id) && old.get(c.id).h === c.h && old.get(c.id).n === c.n
-  const puts = chunks.filter((c) => rowsOf.has(c.id) && (!m || !same(c))).map((c) => ({ id: c.id, rows: rowsOf.get(c.id) }))
-  const dels = (m ? m.chunks : []).filter((c) => !keep.has(c.id)).map((c) => c.id)
+  // a chunk written now is put under this write's generation; one unchanged keeps the key it has (the cached meta objects
+  // are shared: copied, never written into)
+  chunks = chunks.map((c) => (rowsOf.has(c.id) && (!m || !same(c)) ? { ...c, g: gen } : (old.has(c.id) ? { ...c, g: old.get(c.id).g } : c)))
+  const puts = chunks.filter((c) => c.g === gen).map((c) => ({ id: c.id, g: gen, rows: rowsOf.get(c.id) }))
+  // every stored chunk key the new manifest does not list goes at the commit (a rewritten id's old generation, a dropped id)
+  const listed = new Set(chunks.map((c) => chunkKey('', c.id, c.g)))
+  const dels = (m ? m.chunks : []).filter((c) => !listed.has(chunkKey('', c.id, c.g))).map((c) => ({ id: c.id, g: c.g }))
   const firstKept = chunks[0].id
   const region = chunkIdOf(regionRows[0].t, tf) >= firstKept ? regionRows : regionRows.filter((b) => chunkIdOf(b.t, tf) >= firstKept)
   const keptPrefix = prefix.filter((c) => keep.has(c.id))
@@ -738,7 +780,7 @@ export function _planChunkedWrite(e, loaded, bars, tf, { delta = false, startedA
     layout: RECORD_LAYOUT_CHUNKED, v: CACHE_LOGIC_VERSION, chunks, n,
     firstT: chunks[0].t0, lastT: chunks[chunks.length - 1].t1, ...(history ? { createdAt } : {}), ...(meta ? { meta } : {}),
   }
-  // `replaceAll`: no manifest was merged into, so every chunk of the key goes before these are put
+  // `replaceAll`: no manifest was merged into, so every chunk of the key not listed goes at the commit
   return { write: true, replaceAll: !m, manifest, puts, dels, rows, region }
 }
 
@@ -755,9 +797,18 @@ function _commitChunked(db, key, eRead, step) {
       const e = req.result
       const was = (x) => (!x ? 'none' : _isManifest(x) ? `m${x.wseq ?? 0}` : `w${x.savedAt ?? ''}`)
       if (was(e) !== was(eRead)) { out = 'conflict'; return }
-      if (step.replaceAll) _deleteChunks(store, key)
-      else for (const id of step.dels) store.delete(chunkKey(key, id))
-      for (const p of step.puts) store.put({ key: chunkKey(key, p.id), bars: p.rows })
+      for (const d of step.dels) store.delete(chunkKey(key, d.id, d.g))
+      // a key with no manifest merged into (a layout 1 record, none, or one that could not be merged): every chunk
+      // record of it that the new manifest does not list goes (orphans of an old layout, a crashed write's staging)
+      if (step.replaceAll) {
+        const range = _chunkRange(key)
+        const listed = new Set(step.manifest.chunks.map((c) => chunkKey(key, c.id, c.g)))
+        if (range) {
+          const kr = store.getAllKeys(range)
+          kr.onsuccess = () => { for (const k of kr.result || []) if (!listed.has(String(k))) store.delete(k) }
+        }
+      }
+      if (!step.staged) for (const p of step.puts) store.put({ key: chunkKey(key, p.id, p.g), bars: p.rows })
       store.put({ key, ...step.manifest, savedAt: Date.now(), wseq: (_isManifest(e) ? (e.wseq || 0) : 0) + 1 })
       out = true
     }
@@ -1024,7 +1075,7 @@ function _importBatch(db, batch, replaceIfNewer = false) {
           }
           if (!left) { write(); return }
           tail.forEach((c, i) => {
-            const r = store.get(chunkKey(key, c.id))
+            const r = store.get(chunkKey(key, c.id, c.g))
             r.onsuccess = () => { parts[i] = r.result?.bars || []; if (--left === 0) decide() }
             r.onerror = () => { parts[i] = []; if (--left === 0) decide() }
           })

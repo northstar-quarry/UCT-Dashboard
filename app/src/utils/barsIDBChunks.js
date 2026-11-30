@@ -49,9 +49,10 @@ export function chunkIdOf(t, tf) {
   return Math.floor(t / chunkSpanSec(tf))
 }
 
-/** The chunk record's key. Zero-padded, so the store's key order is the chunks' time order. */
-export function chunkKey(key, id) {
-  return `${key}#${String(id).padStart(9, '0')}`
+/** The chunk record's key. Zero-padded, so the store's key order is the chunks' time order. `g`: the write that put it
+ *  (a chunk is staged under its own key before the manifest that lists it commits, so a reader never sees it early). */
+export function chunkKey(key, id, g) {
+  return `${key}#${String(id).padStart(9, '0')}${g ? `.${g}` : ''}`
 }
 /** Every chunk key of `key` sorts inside [chunkRangeLo, chunkRangeHi]. */
 export const chunkRangeLo = (key) => `${key}#`
