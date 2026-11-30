@@ -52,7 +52,7 @@ import { pendingLines as pendingWording } from './proposalWording'
 import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs } from './compose'
 import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutput, turnOutputMs, turnMarkMs, turnEnd, currentTurnId } from './trace'
 // ⭐ M1 REQUEST LEDGER (PR1, shadow; ledger/ledger.js): every hook below is ONE bare call on the ledger of the open request —
-// `L()`. Off (the default) it is the frozen NOOP: nothing is read, written, tagged or sent (ledger/offIdentity.test.jsx).
+// `L()`. Off (the default) it is the frozen NOOP: nothing is read, written, tagged or sent (ledger/on2Switch.test.js).
 // The hook list is frozen by PR1 (C:/w/M1-HOOKS.md; the hook census reads it from this file's AST).
 import { ledgerFor, ledgerEntry as ledgerEntryOf } from './ledger/ledger'
 import { STEP_TAG } from './ledger/types'
@@ -2545,7 +2545,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         }
       },
       // ⭐ M1 PR2a: the PER-STEP target check (ledger/stepTargets.js), run AFTER every rail above (T0 first). Shadow: it fills
-      // step.targets and counts T1 / T2 / T3 — and returns null (the verdict is returned only under `on`, unreachable: S9)
+      // step.targets and counts T1 / T2 / T3 — and returns null (the verdict only under `on`: the listed admin with env on, ON-2)
       steps: (ops, extra = {}) => {
         const verdict = L().checkTargets(ops, { host, typed: text, pickedRefs, subjectAt: subject(), ...extra })
         return verdict

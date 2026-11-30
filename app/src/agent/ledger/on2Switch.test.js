@@ -101,6 +101,17 @@ describe('ON-2: the turn body carries ledger:on only under an effective on', () 
     expect('ledger' in await turnBody()).toBe(false)
   })
 
+  it('planner v2 (agentTurnV2 / agentResumeV2) NEVER carries ledger, even with the effective mode on', async () => {
+    await arm('on', 'on')
+    expect(ledgerMode()).toBe('on')
+    sent.length = 0
+    await client.agentTurnV2(BODY())
+    await client.agentResumeV2({ turnId: 't', id: 's1', status: 'done', receipt: null, refusal: null })
+    expect(sent.map(s => s.url)).toEqual(['/api/agent/turn/stream', '/api/agent/turn/resume'])
+    for (const s of sent) expect('ledger' in s.body).toBe(false)
+    expect(JSON.stringify(sent[0].body)).toBe(JSON.stringify(client.modelSafeBody(BODY())))     // v2's body is master's
+  })
+
   it('a config that failed is off, and so is a failing mode read', async () => {
     client._resetAgentConfig()
     globalThis.fetch = vi.fn(async (url, init) => {
