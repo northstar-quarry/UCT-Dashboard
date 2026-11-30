@@ -5130,6 +5130,14 @@ async def lifespan(app: FastAPI):
     # as before; set, it records `name` and that warm / seed / heal / loop is not started.
     # See api/services/local_light_mode.py and docs/local-dev.md.
     from api.services.local_light_mode import skip as _light_skip
+    # ⭐ web in SEVERAL PROCESSES (WEB_WORKERS > 1, web capacity 2026-11-29): one LEADER runs this whole lifespan,
+    # exactly as the single process did; every other process is a FOLLOWER that applies the three per-process
+    # settings below and then runs ONLY `api/services/web_follower.py` (no job, no loop, no warmer, no socket, no
+    # shutdown write). `api/services/web_roles.py` says why. Unset / 1 = "solo": nothing changes, no lock is taken.
+    from api.services import web_roles as _web_roles
+    _web_role = _web_roles.elect()
+    if _web_role != "solo":
+        print(f"[startup] web role: {_web_role} pid={os.getpid()} (WEB_WORKERS={_web_roles.workers()})")
     try:
         from api import logging_redaction
         logging_redaction.install()
@@ -6935,7 +6943,8 @@ async def lifespan(app: FastAPI):
             try:
                 _rss = _process_rss_mb()
                 if _rss is not None:
-                    print(f"[mem] rss_mb={_rss} threads={threading.active_count()}")
+                    # role-aware with several processes (web_roles.mem_line); byte-identical in the single process
+                    print(_web_roles.mem_line(_rss, threading.active_count()))
                     # TERM-014: retain the sample (dark: RSS_SERIES_ENABLED unset => no I/O).
                     from api.services import rss_series as _rss_series
                     _rss_series.record(_rss, threading.active_count())
@@ -12382,6 +12391,15 @@ def health():
     from api.services.cache import cache
     wire = cache.get("wire_data")
     wire_date = wire.get("date") if wire else None
+    body = _health_body(wire_date)
+    # web in several processes: which process answered and how many there are (the single process: no key at all).
+    from api.services import web_roles as _wr
+    if _wr.role() != "solo":
+        body["web"] = {"role": _wr.role(), "pid": os.getpid(), "workers": _wr.workers()}
+    return body
+
+
+def _health_body(wire_date):
     return {
         "status": "ok",
         "wire_date": wire_date,
