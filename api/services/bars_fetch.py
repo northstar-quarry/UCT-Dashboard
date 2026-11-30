@@ -3233,7 +3233,11 @@ def _fetch_intraday_yfinance(ticker: str, tf: str, max_bars: int) -> list[dict]:
         except Exception:  # noqa: BLE001 - no volume column: a zero-volume instrument
             _vol_any = False
         _tu = ticker.upper()
-        _drop_pads = (_vol_any and not _tu.startswith("^") and _tu not in _YF_TICKERS
+        # ...and never for a symbol whose session is not the equity session (crypto '-USD', futures '=F', FX '=X',
+        # any other non-equity yfinance form): their "outside hours" is not ours (review of #3342, H1)
+        # ('-' alone is an equity share class in Yahoo's form, BRK-B: kept in scope)
+        _foreign = "=" in yf_sym or yf_sym.upper().endswith(("-USD", "-USDT", "-EUR", "-GBP", "-BTC"))
+        _drop_pads = (_vol_any and not _tu.startswith("^") and _tu not in _YF_TICKERS and not _foreign
                       and not yf_sym.startswith("^") and not _is_yf_only_symbol(_tu))
         _prev_c = None
         for ts, row in df.iterrows():
@@ -3256,7 +3260,10 @@ def _fetch_intraday_yfinance(ticker: str, tf: str, max_bars: int) -> list[dict]:
             if (_drop_pads and prev_c is not None and o == h == l == c == prev_c
                     and _safe_volume(row.get("Volume")) == 0):
                 _m = ts.astimezone(_ET_YF)
-                if not (570 <= _m.hour * 60 + _m.minute < 960):
+                # the REGULAR session by the calendar (H1): 13:00 on an early close, where 13:00-15:59 is the half-day
+                # gap halfday_gap fills from trades add-only, so a pad there would block the real bar
+                _close = _session_close_minutes(int(_m.strftime("%Y%m%d")))
+                if not (570 <= _m.hour * 60 + _m.minute < _close):
                     continue
             bars.append({
                 "t": int(ts.timestamp()),  # unix seconds (UTC), tz-correct

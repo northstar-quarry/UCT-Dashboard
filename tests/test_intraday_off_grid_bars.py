@@ -192,6 +192,33 @@ def test_F1_a_payload_with_no_volume_anywhere_keeps_its_flat_bars(monkeypatch):
     assert _et(2026, 11, 6, 16, 5) in {b["t"] for b in out}
 
 
+def test_H1_on_an_early_close_the_half_day_gap_pad_is_dropped_and_a_regular_hours_pad_kept(monkeypatch):
+    """2026-11-27 closes at 13:00: 13:05 is outside the regular session (the half-day gap halfday_gap fills from
+    trades, add-only, so a pad there would block the real bar), 12:55 is inside it."""
+    from api.services.nyse_calendar import NYSE_EARLY_CLOSES_YYYYMMDD
+    assert 20261127 in NYSE_EARLY_CLOSES_YYYYMMDD
+    df = _yf_df(["2026-11-27 12:50", "2026-11-27 12:55", "2026-11-27 13:00", "2026-11-27 13:05"],
+                [(1.0, 2.0, 0.5, 1.5, 10), (1.5, 1.5, 1.5, 1.5, 0), (1.0, 2.0, 0.5, 1.5, 10), (1.5, 1.5, 1.5, 1.5, 0)])
+    monkeypatch.setattr("api.services.yfinance_pool.fetch_history", lambda sym, **kw: df)
+    got = {b["t"] for b in bars_fetch._fetch_intraday_yfinance("ABC", "5", 100)}
+    assert _et(2026, 11, 27, 12, 55) in got and _et(2026, 11, 27, 13, 5) not in got
+
+
+@pytest.mark.parametrize("sym", ["ETH-USD", "ES=F", "EURUSD=X"])
+def test_H1_a_symbol_on_another_session_keeps_its_flat_bars(monkeypatch, sym):
+    df = _yf_df(["2026-11-06 16:00", "2026-11-06 16:05"], [(1.0, 2.0, 0.5, 1.5, 10), (1.5, 1.5, 1.5, 1.5, 0)])
+    monkeypatch.setattr("api.services.yfinance_pool.fetch_history", lambda s, **kw: df)
+    got = {b["t"] for b in bars_fetch._fetch_intraday_yfinance(sym, "5", 100)}
+    assert _et(2026, 11, 6, 16, 5) in got
+
+
+def test_H1_an_equity_share_class_is_still_in_scope(monkeypatch):
+    df = _yf_df(["2026-11-06 16:00", "2026-11-06 16:05"], [(1.0, 2.0, 0.5, 1.5, 10), (1.5, 1.5, 1.5, 1.5, 0)])
+    monkeypatch.setattr("api.services.yfinance_pool.fetch_history", lambda s, **kw: df)
+    got = {b["t"] for b in bars_fetch._fetch_intraday_yfinance("BRK-B", "5", 100)}
+    assert _et(2026, 11, 6, 16, 5) not in got
+
+
 # ── 2. the write door ────────────────────────────────────────────────────────
 
 def test_put_bars_never_stores_an_off_grid_row(store):
