@@ -33,6 +33,11 @@ import { afterPaint as _afterPaint } from '../../utils/afterPaint'
 export const PREPARE_TRIES = 4
 // (review of #3339, F3) one hidden placement pass per loop at most this often: a live tape wakes hidden charts constantly
 export const PREPARE_MIN_GAP_MS = 500
+// (diagnostics) how often a loop shown by its gate took the prepared path (no measurement in the first frame) and how
+// often it measured in the next frame; the speed rig reads them off window.__uctFrameLoop per pass
+const _flStats = { preparedShows: 0, plainShows: 0 }
+export function frameLoopStats() { return _flStats }
+try { if (typeof window !== 'undefined') window.__uctFrameLoop = _flStats } catch { /* no window */ }
 
 // ⭐ (2026-11-29, the wheel's late arrival, traced) A HOVER MUST NOT LEAVE A FRAME LOOP RUNNING. While a page keeps
 // frames coming, Chromium aligns its input to them: the browser forwards a wheel at the next BeginFrame and the main
@@ -123,11 +128,13 @@ export function createAdaptiveFrameLoop({
     prepGen++; preparing = false
     if (prepared && !docHidden()) {
       // placed while hidden: the first painted frame already shows it; measure again only after that frame
+      _flStats.preparedShows += 1
       prepared = false
       const g = prepGen
       afterPaint(() => { if (!stopped && !parked && g === prepGen && frameId === null && timerId === null) run() })
       return
     }
+    _flStats.plainShows += 1
     prepared = false
     frameId = raf(run)
   }
