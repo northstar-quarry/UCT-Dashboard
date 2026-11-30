@@ -810,6 +810,10 @@ const chartsWrittenOn = (host, ops) => {
 const upSym = (s) => String(s || '').trim().toUpperCase()
 const readChart = (host, ref) => { try { return host?.charts?.read?.(ref) || null } catch { return null } }
 const otherCharts = (host, written) => { try { return (host?.charts?.list?.() || []).map(c => String(c.ref)).filter(r => !written.has(r)).sort().join('|') } catch { return null } }
+// (fail closed, by target KIND) the reading's ops aimed at a chart: each must be bound to a chart it resolves to (other kinds —
+// a watchlist, a widget — need none, and still meet the rails on Apply)
+const chartKindOps = (ops) => (ops || []).filter(o => { const cap = getCapability(o?.action); return !!cap && !cap.query && cap.target === 'chart' })
+const unboundChartOp = (host, ops) => chartKindOps(ops).some(o => chartsWrittenOn(host, [o]).size === 0)
 export function stepChoiceSnapshot(host, ops) {
   const written = chartsWrittenOn(host, ops)
   return { layout: epochOf(host), rest: otherCharts(host, written), charts: [...written].map(chartRef => ({ chartRef, fp: upSym(readChart(host, chartRef)?.symbol) })) }
@@ -817,8 +821,12 @@ export function stepChoiceSnapshot(host, ops) {
 export function stepChoiceStale(sc, host) {
   const charts = sc?.charts || []
   if ((sc?.ops?.length || 0) > 0 && !charts.length) return true                                // fail closed: a reading bound to no chart
+  if (chartKindOps(sc?.ops).some(o => !charts.some(c => String(c.chartRef) === String(o.target)))) return true   // … or a chart op to none
   if (sc?.layout !== epochOf(host)) return true                                                // another layout open
-  if (sc?.rest !== otherCharts(host, new Set(charts.map(c => c.chartRef)))) return true        // a chart added (or another removed)
+  // the rest of the board: a list that could not be read — when asked (rest null) or now — is never "unchanged" (fail closed)
+  const restNow = otherCharts(host, new Set(charts.map(c => c.chartRef)))
+  if (sc?.rest == null || restNow == null) return true                                         // unreadable then or now
+  if (sc.rest !== restNow) return true                                                         // a chart added (or another removed)
   if (charts.some(c => !readChart(host, c.chartRef))) return true                              // a chart the reading writes is gone
   return charts.some(c => { const now = readChart(host, c.chartRef); return !!now && upSym(now.symbol) !== c.fp })   // … or shows another ticker
 }
@@ -3967,8 +3975,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // CROSSED plan with exactly one reading that fits every step is ASKED: "Apply as I read it" (each step's words → its chart)
       // runs exactly the re-aimed ops; Cancel writes nothing. A card button, never words (no reader). Propose: the card, as before.
       const stepApply0 = disposition === 'apply' ? stepVerdict?.ask?.choices?.find(c => c.ref === 'steps:apply' && c.ops?.length) : null
-      // (fail closed) a reading whose charts cannot be resolved cannot be bound to what they show: never offered — its card instead
-      const stepApply = stepApply0 && chartsWrittenOn(host, stepApply0.ops).size > 0 ? stepApply0 : null
+      // (fail closed) a reading whose charts cannot be resolved — none at all, or any op aimed at a chart — cannot be bound to what
+      // they show: never offered — its card instead
+      const stepApply = stepApply0 && chartsWrittenOn(host, stepApply0.ops).size > 0 && !unboundChartOp(host, stepApply0.ops) ? stepApply0 : null
       if (stepApply) {
         pendingRef.current = { kind: 'target', ops: [], path: 'model', member: text, voice, epoch: epochOf(host), stepChoice: { ref: stepApply.ref, ops: stepApply.ops, ...stepChoiceSnapshot(host, stepApply.ops) } }
         const lines = (stepVerdict.ask.lines || []).map(l => l.label).filter(Boolean)

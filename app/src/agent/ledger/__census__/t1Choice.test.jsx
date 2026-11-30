@@ -65,7 +65,7 @@ async function runWith({ mode = 'on', text = TEXT, disposition = 'apply', plan, 
   const asked = !!screen.queryByRole('button', { name: 'Apply as I read it' })
   const cardsAtAsk = p.proposals().length
   const instancesBefore = p.instancesOn(m.board, 'cl').length
-  if (between) between(m.board)
+  if (between) between(m.board, m.h)
   let after = ''
   if (pick && asked) { after = await m.click(pick); await p.idle() }
   const out = { asked, cardsAtAsk, board: [tfOf('cl'), tfOf('cr')], after, turns: p.turns(),
@@ -149,6 +149,21 @@ describe('T1 choice pins (11-30): a stale pick, a propose plan, the rails on App
     const add = (b) => { b.state.widgets = [...b.state.widgets, { id: 'cx', type: 'chart', x: 0, y: 20, w: 24, h: 10, color: 'A', opts: {} }] }
     expectStale(await runWith({ plan: crossed, items: honest, between: add, pick: 'Apply as I read it' }))
   }, 60000)
+  it('stale pick — the board cannot be listed at the pick (charts.list throws): refused, nothing written', async () => {
+    const o = await runWith({ plan: crossed, items: honest, pick: 'Apply as I read it',
+      between: (_b, h) => { h.charts.list = () => { throw new Error('the board could not be read') } } })
+    expectStale(o)
+  }, 60000)
+  it('stale pick — unreadable BOTH when asked and at the pick: an unreadable board never equals an unreadable board', () => {
+    const host = { charts: { list: () => { throw new Error('the board could not be read') }, read: (r) => (r === 'c1' ? { ref: 'c1', symbol: 'NVDA' } : null) } }
+    const ops = [{ action: 'chart.setTimeframe', target: 'c1', args: { timeframe: 'W' } }]
+    const rest = stepChoiceSnapshot(host, ops).rest                       // the snapshot's record of the unreadable board
+    expect(rest).toBeNull()
+    // (the reading itself bound to its chart, the layout unchanged: only the unreadable board can make it stale)
+    expect(stepChoiceStale({ layout: null, rest, charts: [{ chartRef: 'c1', fp: 'NVDA' }], ops }, host)).toBe(true)
+    const readable = { charts: { ...host.charts, list: () => [{ ref: 'c1', symbol: 'NVDA' }] } }
+    expect(stepChoiceStale({ layout: null, rest: '', charts: [{ chartRef: 'c1', fp: 'NVDA' }], ops }, readable)).toBe(false)   // control
+  })
   it('a crossed plan the model PROPOSES keeps its approval card and is never asked', async () => {
     // (end to end, both layers: checkSteps cards a propose verdict (stepTargets.test.js "propose: …"), and the panel offers the
     //  choice only for disposition 'apply' (the stubbed-verdict row below) — each guard has its own row)
@@ -188,6 +203,11 @@ describe('T1 choice pins (11-30): a stale pick, a propose plan, the rails on App
       expect(o.transcript).not.toMatch(/I read each part of your request as being about these charts:/)
       expect(o.cardsAtAsk).toBe(1)
       expect(o.board).toEqual(['D', 'D'])
+      // a reading of NO chart-kind op that resolves to no chart at all (a watchlist op alone): not offered either
+      registerTargets(askingStub(() => [{ action: 'watchlist.add', target: 'wl1', args: { symbols: ['AAPL'] } }]))
+      const w = await runWith({ plan: crossed, items: honest })
+      expect(w.asked).toBe(false)
+      expect(w.cardsAtAsk).toBe(1)
       // (control: the same stub, its reading re-aimed onto REAL charts, is asked and applied)
       registerTargets(askingStub((ops) => ops.map((o, i) => ({ ...o, target: ops[1 - i]?.target ?? o.target }))))
       const real = await runWith({ plan: crossed, items: honest, pick: 'Apply as I read it' })
@@ -201,7 +221,30 @@ describe('T1 choice pins (11-30): a stale pick, a propose plan, the rails on App
     const snap = stepChoiceSnapshot(host, ops)
     expect(snap.charts).toEqual([])
     expect(stepChoiceStale({ ops, ...snap }, host)).toBe(true)
+    const wl = [{ action: 'watchlist.add', target: 'wl1', args: { symbols: ['AAPL'] } }]      // (no chart-kind op: the empty set alone)
+    expect(stepChoiceStale({ ops: wl, ...stepChoiceSnapshot(host, wl) }, host)).toBe(true)
     expect(stepChoiceStale({ ops: [], ...stepChoiceSnapshot(host, []) }, host)).toBe(false)   // (control: nothing else differs)
+  })
+  it('fail closed by target kind: a PARTIAL reading (one chart op bound, another chart op bound to no chart) → the card, no question', async () => {
+    // the first op re-aimed onto a real chart, the second aimed at a chart that resolves to none: the reading is not offered
+    registerTargets(askingStub((ops) => [{ ...ops[0], target: ops[1].target }, { ...ops[1], target: 'no-such-chart' }]))
+    try {
+      const o = await runWith({ plan: crossed, items: honest })
+      expect(o.asked).toBe(false)
+      expect(o.cardsAtAsk).toBe(1)
+      expect(o.board).toEqual(['D', 'D'])
+      // a chart op plus an op of ANOTHER kind (a watchlist: it needs no chart, the rails meet it on Apply) is still offered
+      registerTargets(askingStub((ops) => [{ ...ops[0], target: ops[1].target }, { action: 'watchlist.add', target: 'wl1', args: { symbols: ['AAPL'] } }]))
+      expect((await runWith({ plan: crossed, items: honest })).asked).toBe(true)
+    } finally { registerTargets({ check: checkRowTargets }) }
+  }, 60000)
+  it('fail closed by target kind at the pick: a chart op whose chart is not in the snapshot is stale', () => {
+    const host = { charts: { list: () => [{ ref: 'c1', symbol: 'NVDA' }], read: (r) => (r === 'c1' ? { ref: 'c1', symbol: 'NVDA' } : null) } }
+    const on = (t) => ({ action: 'chart.setTimeframe', target: t, args: { timeframe: 'W' } })
+    const bound = { layout: null, rest: '', charts: [{ chartRef: 'c1', fp: 'NVDA' }] }
+    expect(stepChoiceStale({ ...bound, ops: [on('c1')] }, host)).toBe(false)                  // control: every chart op bound
+    expect(stepChoiceStale({ ...bound, ops: [on('c1'), on('c9')] }, host)).toBe(true)         // c9 is in no snapshot
+    expect(stepChoiceStale({ ...bound, ops: [on('c1'), { action: 'watchlist.add', target: 'wl1', args: { symbols: ['AAPL'] } }] }, host)).toBe(false)
   })
   it('"Apply as I read it" still goes through the rails: a re-aimed op the state rail refuses is refused, nothing written', async () => {
     // "add my Dark template to NVDA": the model crossed it onto AMD (no indicators to lose). The reading puts the template on NVDA,
