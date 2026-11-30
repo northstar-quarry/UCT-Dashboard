@@ -22,6 +22,7 @@
 //   The last unsubscribe closes the stream and forgets the entry.
 
 import { TAS_CAP, fromSnapshot, mergePrints } from '../pages/terminal/panels/timeSalesModel'
+import { isPageUnloading } from './pageUnloading'
 
 export const tasStreamUrl = (sym) => `/api/stream/time-and-sales/${encodeURIComponent(sym)}`
 
@@ -101,6 +102,8 @@ function open(entry) {
     publish(entry, (s) => ({ ...s, status: 'unavailable', reason: d?.reason || null }))
   })
   es.onerror = () => {
+    // (2026-11-29) the document is being replaced (lib/pageUnloading.js): the detach's abort, not a network error
+    if (isPageUnloading()) return
     if (!live()) return
     if (es.readyState === 2) {
       conn.closed = true   // the browser will not retry; Retry or a tab return reopens

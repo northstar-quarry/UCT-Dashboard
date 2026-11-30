@@ -31,6 +31,7 @@ import { registerRecoveryStream } from './recoveryRegistry'
 import { serverNow } from './serverClock'
 import { rebuildLeft } from './streamRebuildDelay'
 import { STREAM_RECONNECT_CAP_MS, LIVE_CANDLE_CADENCE_MS, liveCandleCadenceMs } from '../utils/streamStatus'
+import { isPageUnloading } from './pageUnloading'
 
 export const MAX_BARS_PAIRS = 50   // mirror of api/routers/stream.py MAX_BARS_PAIRS
 // ⭐ THE ROWS AHEAD (2026-11-25). A watchlist puts the next 1-2 rows the member is moving towards on this stream
@@ -577,6 +578,8 @@ function _connectBucket(bucket) {
   })
 
   es.onerror = () => {
+    // (2026-11-29) the document is being replaced (lib/pageUnloading.js): the detach's abort, not a network error
+    if (isPageUnloading()) return
     if (bucket.es !== es) return  // a rebuild/watchdog already replaced this connection
     try { es.close() } catch { /* ignore */ }
     bucket.es = null

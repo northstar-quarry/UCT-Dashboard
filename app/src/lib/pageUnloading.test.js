@@ -1,0 +1,109 @@
+// (2026-11-29, the same-tab repeat visit's CommitNavigation: run 46342861210) the streams' error handlers do nothing while
+// the document is being replaced (lib/pageUnloading.js):
+//   U1 after a pagehide that is NOT persisted, the live-prices stream's error (the frame detach's abort) changes nothing:
+//      no listener is told, the snapshot keeps `connected`, and no reconnect is scheduled
+//   U2 a PERSISTED pagehide (the back/forward cache) and its pageshow restore: an error after it backs off and
+//      reconnects exactly as today
+//   U3 a genuine network error while the page is shown: told, disconnected, reconnected after the backoff, as today
+//   U4 a route change inside the app (pushState, popstate) never sets the flag
+//   U5 every stream that opens an EventSource with an error handler checks the flag first in it (the source audit)
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+
+vi.mock('./realtimeCandle', () => ({ applyTick: vi.fn(), applyBarClose: vi.fn(), applyCorrection: vi.fn() }))
+
+import * as mgr from './priceStreamManager'
+import { isPageUnloading, __resetPageUnloadingForTests } from './pageUnloading'
+
+class FakeEventSource {
+  static instances = []
+  constructor(url) { this.url = url; this.listeners = {}; this.closed = false; FakeEventSource.instances.push(this) }
+  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn) }
+  close() { this.closed = true }
+  emitOpen() { this.onopen?.() }
+  emitError() { this.onerror?.() }
+}
+const open = () => FakeEventSource.instances.filter((es) => !es.closed)
+const hide = (persisted) => { const e = new Event('pagehide'); Object.defineProperty(e, 'persisted', { value: persisted }); window.dispatchEvent(e) }
+const show = (persisted) => { const e = new Event('pageshow'); Object.defineProperty(e, 'persisted', { value: persisted }); window.dispatchEvent(e) }
+
+function connected(listener) {
+  mgr.subscribe(['AAPL'], listener)
+  vi.advanceTimersByTime(mgr.REBUILD_DEBOUNCE_MS + 10)
+  const es = open()[0]
+  es.emitOpen()
+  vi.advanceTimersByTime(5000)   // past the publish throttle
+  return es
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  FakeEventSource.instances = []
+  globalThis.EventSource = FakeEventSource
+  mgr._resetForTests()
+  __resetPageUnloadingForTests()
+})
+afterEach(() => { mgr._resetForTests(); __resetPageUnloadingForTests(); vi.useRealTimers() })
+
+describe('the streams are quiet while the document is replaced', () => {
+  it('U1 a non-persisted pagehide: the detach abort tells nobody and schedules nothing', () => {
+    const listener = vi.fn()
+    const es = connected(listener)
+    expect(mgr.getSnapshot().connected, 'NON-VACUITY').toBe(true)
+    listener.mockClear()
+    hide(false)
+    expect(isPageUnloading()).toBe(true)
+    es.emitError()
+    expect(listener).not.toHaveBeenCalled()
+    expect(mgr.getSnapshot().connected).toBe(true)
+    const n = FakeEventSource.instances.length
+    vi.advanceTimersByTime(20_000)   // past the error's 5 s backoff (the 30 s silence watchdog is not this handler's)
+    expect(FakeEventSource.instances.length, 'a reconnect was scheduled').toBe(n)
+  })
+
+  it('U2 a persisted pagehide and its restore: an error after it reconnects as today', () => {
+    const listener = vi.fn()
+    const es = connected(listener)
+    hide(true)
+    show(true)
+    expect(isPageUnloading()).toBe(false)
+    listener.mockClear()
+    es.emitError()
+    expect(listener).toHaveBeenCalled()
+    expect(mgr.getSnapshot().connected).toBe(false)
+    vi.advanceTimersByTime(5000)
+    expect(open(), 'reconnected after the backoff').toHaveLength(1)
+  })
+
+  it('U3 a genuine network error while shown: told, disconnected, reconnected', () => {
+    const listener = vi.fn()
+    const es = connected(listener)
+    listener.mockClear()
+    es.emitError()
+    expect(listener).toHaveBeenCalled()
+    expect(mgr.getSnapshot().connected).toBe(false)
+    expect(open()).toHaveLength(0)
+    vi.advanceTimersByTime(5000)
+    expect(open()).toHaveLength(1)
+  })
+
+  it('U4 a route change inside the app is not an unload', () => {
+    window.history.pushState({}, '', '/charts?x=1')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    window.history.pushState({}, '', '/')
+    expect(isPageUnloading()).toBe(false)
+  })
+
+  it('U5 every EventSource error handler checks the flag first', () => {
+    const root = path.resolve(globalThis.process.cwd(), 'src')
+    const files = ['lib/priceStreamManager.js', 'lib/barsStreamManager.js', 'lib/quotePush.js', 'lib/timeSalesStreamManager.js',
+      'lib/tradeExchangeNewsStreamManager.js', 'lib/chatStreamManager.js', 'hooks/useRealtimePrices.js']
+    for (const f of files) {
+      const src = fs.readFileSync(path.join(root, f), 'utf8')
+      const handlers = src.match(/es\.onerror\s*=\s*(async\s*)?\(\)\s*=>\s*\{[^\n]*\n(\s*\/\/[^\n]*\n)*\s*[^\n]+/g) || []
+      expect(handlers.length, `${f}: NON-VACUITY, an es.onerror`).toBeGreaterThan(0)
+      for (const h of handlers) expect(h, `${f}: the first statement is the unloading check`).toMatch(/if \(isPageUnloading\(\)\) return$/)
+    }
+  })
+})

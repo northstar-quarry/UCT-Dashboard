@@ -34,6 +34,7 @@ import { getQuotePush, whenQuotePush } from './quotePushGate'
 import {
   STREAM_WATCHDOG_MS, STREAM_WATCHDOG_TICK_MS, STREAM_RECONNECT_CAP_MS, LIVE_UI_CADENCE_MS,
 } from '../utils/streamStatus'
+import { isPageUnloading } from './pageUnloading'
 
 export const MAX_SSE_TICKERS = 50   // mirror of api/routers/stream.py MAX_SSE_TICKERS
 export const REBUILD_DEBOUNCE_MS = 400
@@ -298,6 +299,8 @@ function _connectBucket(bucket) {
   })
 
   es.onerror = () => {
+    // (2026-11-29) the document is being replaced (lib/pageUnloading.js): the detach's abort, not a network error
+    if (isPageUnloading()) return
     if (bucket.es !== es) return  // a rebuild/watchdog already replaced this connection
     try { es.close() } catch { /* ignore */ }
     bucket.es = null

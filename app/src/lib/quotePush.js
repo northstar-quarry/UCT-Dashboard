@@ -32,6 +32,7 @@ import { quotePushFlagOn, __resetQuotePushFlagForTest } from './quotePushGate'
 // The transport is constructed by a pool entry point (lib/panelContract.rail.test.js): this module is loaded
 // lazily (lib/quotePushGate.js), so it opens its connection through the prices pool.
 import { openQuotesEventSource } from './priceStreamManager'
+import { isPageUnloading } from './pageUnloading'
 
 export const QUOTE_PUSH_PATH = '/api/stream/quotes'
 export const MAX_QUOTE_SYMBOLS = 250            // mirror of api/routers/quote_stream.py MAX_QUOTE_SYMBOLS
@@ -190,6 +191,8 @@ function _connect(b) {
   })
   es.addEventListener('heartbeat', () => { if (b.es === es) touch() })
   es.onerror = () => {
+    // (2026-11-29) the document is being replaced (lib/pageUnloading.js): the detach's abort, not a network error
+    if (isPageUnloading()) return
     if (b.es !== es) return
     try { es.close() } catch { /* closed */ }
     b.es = null

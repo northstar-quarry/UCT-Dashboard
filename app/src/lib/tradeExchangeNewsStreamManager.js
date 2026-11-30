@@ -33,6 +33,7 @@
 //   (release_links.py) — patched onto the item with that seq, nothing else moves.
 
 import { applyLinkEvent } from './tradeExchangeNewsReleaseLink'
+import { isPageUnloading } from './pageUnloading'
 
 export const RECENT_URL = '/api/trade-exchange-news/recent'
 export const STREAM_URL = '/api/trade-exchange-news/stream'
@@ -304,6 +305,8 @@ function openStream() {
     publish((st) => ({ ...st, status: 'live', lastEventAt: Date.now() }))
   })
   es.onerror = () => {
+    // (2026-11-29) the document is being replaced (lib/pageUnloading.js): the detach's abort, not a network error
+    if (isPageUnloading()) return
     if (!live()) return
     if (es.readyState === 2) {
       // The server refused (401/403/404/503) or the browser gave up: decide
