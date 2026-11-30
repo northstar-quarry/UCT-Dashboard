@@ -190,7 +190,8 @@ ACT_PASSES = [
     # and runs 15 min in 5-min chunks. Four browsers at once (2 accounts): the passes run in waves of four, in this order
     # each WAVE its own window (dispatched apart: a lane job holds one pass, so its artifact lands minutes after its window):
     # the open (9:30-9:45 ET), ~10:30 and ~12:00 ET; --live-end-at makes the pass's later sequential runs (ABBA) 10 s each
-    *[(f"live-{s}", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=900000", f"--live-sym={s}", "--one-run=1", "--run-timeout-s=1500"], 13, 0, True)
+    *[(f"live-{s}", ["--tf=1", "--tf2=5", "--pattern=live", "--live-ms=900000", f"--live-sym={s}", "--one-run=1", "--run-timeout-s=1500",
+                     *(["--live-trace-ms=60000"] if s == "QQQ" else [])], 13, 0, True)
       for wave, (st, en) in (((("SPY", "NVDA", "TSLA", "AEHR")), ("14:29:30", "14:45:00")),
                              ((("QQQ", "AAPL", "AMD", "CRSR")), ("15:29:30", "15:45:00")),
                              ((("META", "PLTR", "SMCI", "BAND")), ("16:59:30", "17:15:00")))

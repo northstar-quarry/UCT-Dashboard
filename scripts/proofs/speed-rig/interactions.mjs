@@ -1061,12 +1061,23 @@ export async function runActs(ctx) {
       part += 1
       if (!last) { cFrom = await run('window.__act.mark()'); cStart = Date.now() }
     }
+    // --live-trace-ms=N (2026-11-30, the lead: what sits between the SSE message and the paint) a Chromium trace of N ms of live
+    // ticks, from --live-trace-at-ms (60 s) into the window: tasks, V8 samples, user timing, frames, input/latency, scheduler.
+    // Beside the record as <out>.actlive.trace.json, with the page clock of its start (`liveTraceAlign`)
+    const TRACE_MS = Number(arg('live-trace-ms', '0'))
+    const TRACE_AT = Number(arg('live-trace-at-ms', '60000'))
+    let traceOn = false, traceDone = TRACE_MS <= 0
+    const LIVE_TRACE_CATS = ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'disabled-by-default-devtools.timeline.frame',
+      'toplevel', 'v8.execute', 'blink.user_timing', 'disabled-by-default-v8.cpu_profiler', 'latencyInfo', 'scheduler', 'renderer.scheduler', 'cc', 'viz', 'blink', 'loading']
     while (Date.now() - t0 < msEff) {
       await sleep(5000)
+      if (!traceDone && !traceOn && Date.now() - t0 >= TRACE_AT) { out.acts.liveTraceAlign = await traceStart(LIVE_TRACE_CATS); out.acts.liveTraceWall = Date.now(); traceOn = true }
+      if (traceOn && Date.now() - out.acts.liveTraceWall >= TRACE_MS) { await traceStop('live'); traceOn = false; traceDone = true }
       if (Date.now() - cStart >= CHUNK && Date.now() - t0 < msEff - 5000) await flushChunk(false)
       // the chart's developing close against the 1m API's forming bar, every 5 s
       checks.push(await run(`(async()=>{const o={t:Math.round(performance.now()),wall:Math.round(Date.now()/1000)};for(const id of ${JSON.stringify(ids)}){const r0=window.__act.read(id);if(!r0)continue;try{const r=await fetch('/api/bars/'+encodeURIComponent(r0.hs)+'?tf=1&bars=2&session=rth',{credentials:'include',cache:'no-store'});const j=await r.json();const a=Array.isArray(j)?j:(j&&(j.bars||j.data||j.candles))||[];const x=(j&&!Array.isArray(j)&&j.developing)||a[a.length-1];o[id]={sym:r0.hs,chart:r0.nb,api:x?[window.__act.tnum(x.t!=null?x.t:x.time),x.c!=null?x.c:x.close]:null,dev:!!(j&&!Array.isArray(j)&&j.developing)}}catch(e){o[id]={error:String(e).slice(0,60)}}}return o})()`))
     }
+    if (traceOn) { await traceStop('live'); traceOn = false }
     await flushChunk(true)
     // (2026-11-30) OUR SETTLED BARS for the window, after the last minute has settled (--live-settle-ms, 65 s): the stored 1m and
     // 5m rows /api/bars serves for each charted symbol, beside what the charts showed (a 'live-settled' record; g_live skips it)
