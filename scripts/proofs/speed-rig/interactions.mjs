@@ -434,6 +434,15 @@ export const PAINT_ALL_JS = 'window.__paintProbeAllWidgets = true'
 const call = (fn, ...args) => `(${fn.toString()})(${args.map((a) => JSON.stringify(a)).join(',')})`
 
 // ── node side ─────────────────────────────────────────────────────────────────────────────────────────────────────
+/**
+ * (2026-11-30) Does a trusted `ty` event START a score row (its t0, the input time every row is graded from)? A discrete
+ * row (a click, a key) starts at what the member did: the pointerdown or the keydown. The synthetic `mouseMoved` the rig
+ * sends before a click (clickAt) fires pointermove/pointerout first, 4-23 ms early (run 46533767044: every 'tf:' row
+ * counted that gap). A continuous row (hover, drag, wheel, scroll) starts at its first event of any kind, as before.
+ * Injected into the page as source (SC_JS); railed by paint_read_check.mjs --self-check.
+ */
+export function scoreInputStarts(ty, cont) { return !!cont || (ty !== 'pointermove' && ty !== 'wheel') }
+
 export async function runActs(ctx) {
   const { kind, c, run, sleep, arg, out, save, OUT, writeFileSync, tf } = ctx
   const N = Number(arg('act-n', '0')) || null
@@ -1173,7 +1182,7 @@ export async function runActs(ctx) {
       try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(S.ev.length<40000)S.ev.push({n:e.name,s:Math.round(e.startTime*10)/10,d:Math.round(e.duration),id:e.interactionId||0,ps:Math.round(e.processingStart*10)/10,pe:Math.round(e.processingEnd*10)/10})}}).observe({type:'event',durationThreshold:16,buffered:true})}catch(e){}
       try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(S.loaf.length<20000)S.loaf.push({s:Math.round(e.startTime),d:Math.round(e.duration),blk:Math.round(e.blockingDuration||0),scripts:(e.scripts||[]).slice(0,10).map((x)=>({inv:String(x.invoker||'').slice(0,100),src:String(x.sourceURL||'').replace(location.origin,'').slice(0,140),fn:String(x.sourceFunctionName||'').slice(0,80),pos:x.sourceCharPosition,s:Math.round(x.startTime),d:Math.round(x.duration),fs:Math.round(x.forcedStyleAndLayoutDuration||0)}))})}}).observe({type:'long-animation-frame',buffered:true})}catch(e){}
       try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(S.long.length<20000)S.long.push({s:Math.round(e.startTime),d:Math.round(e.duration)})}}).observe({type:'longtask',buffered:true})}catch(e){}
-      for(const ty of ['keydown','pointerdown','pointermove','wheel']){window.addEventListener(ty,(e)=>{if(!e.isTrusted)return;const C=S.cur;if(C&&C.t0==null)C.t0=Math.round(e.timeStamp*10)/10;if(S.inp.length<40000&&C&&C.cont)S.inp.push([C.k,ty,Math.round(e.timeStamp*10)/10])},{capture:true,passive:true})}
+      const __st=${scoreInputStarts.toString()};for(const ty of ['keydown','pointerdown','pointermove','wheel']){window.addEventListener(ty,(e)=>{if(!e.isTrusted)return;const C=S.cur;if(C&&C.t0==null&&__st(ty,C.cont))C.t0=Math.round(e.timeStamp*10)/10;if(S.inp.length<40000&&C&&C.cont)S.inp.push([C.k,ty,Math.round(e.timeStamp*10)/10])},{capture:true,passive:true})}
       const vis=(e)=>{if(!e)return false;const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight&&!(window.__inHidden&&__inHidden(e))};
       const H=()=>window.__uctChartDebug||{};
       S.chartIds=()=>Object.keys(H()).filter((id)=>/^flip-chart/.test(id)&&document.querySelector('[data-widget-id="'+id+'"]'));

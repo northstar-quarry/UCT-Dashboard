@@ -11,7 +11,7 @@
 //   node scripts/proofs/speed-rig/paint_read_check.mjs [--self-check]
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
-import { OPEN_PROBE_JS, ACT_LIB_SRC } from './interactions.mjs'
+import { OPEN_PROBE_JS, ACT_LIB_SRC, scoreInputStarts } from './interactions.mjs'
 import { HIDDEN_LAYER_JS } from './hidden_layer.mjs'
 
 const PAINT_PROBE = readFileSync(new URL('./paint-probe.js', import.meta.url), 'utf8')
@@ -183,7 +183,21 @@ export function selfCheck() {
       else check(b.lr[0] === 10, 'control: the pre-fix read did not keep the old snapshot (the case cannot fail)')
     }
   }
-  console.log(failed ? `paint_read_check: ${failed} FAILED` : 'paint_read_check self-check: ok (pending-state read, overlay canvas, inert layer, post-draw read, live control)')
+  // (2026-11-30) THE SCORE ROW'S INPUT TIME: a click row starts at its pointerdown, never at the rig's mouseMoved before it
+  {
+    const rows = (rule) => {
+      // clickAt's trusted events in order: the move's pointermove, then pointerdown, then (pointerup, click: not listened)
+      const t0 = (cont) => { for (const [ty, t] of [['pointermove', 100], ['pointerdown', 118], ['keydown', 130]]) if (rule(ty, cont)) return t; return null }
+      return { click: t0(false), hover: t0(true), wheel: rule('wheel', false), key: rule('keydown', false) }
+    }
+    const ok = (r) => r.click === 118 && r.hover === 100 && r.wheel === false && r.key === true
+    check(ok(rows(scoreInputStarts)), `score rows: a click row must start at its pointerdown, a continuous row at its first event: ${JSON.stringify(rows(scoreInputStarts))}`)
+    check(!ok(rows(() => true)), 'control: the old rule (any listened event starts a row) passed the check (the case cannot fail)')
+    // and the page's listener is the rule's (SC_JS injects it): the source still gates t0 on it
+    const src = readFileSync(new URL('./interactions.mjs', import.meta.url), 'utf8')
+    check(src.includes('const __st=${scoreInputStarts.toString()};') && src.includes('if(C&&C.t0==null&&__st(ty,C.cont))C.t0='), "score rows: SC_JS no longer gates a row's t0 on scoreInputStarts")
+  }
+  console.log(failed ? `paint_read_check: ${failed} FAILED` : 'paint_read_check self-check: ok (pending-state read, overlay canvas, inert layer, post-draw read, live control, score row input time)')
   return failed ? 1 : 0
 }
 
