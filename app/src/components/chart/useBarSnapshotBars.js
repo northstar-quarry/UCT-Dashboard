@@ -532,7 +532,12 @@ export function useBarSnapshotBars({
   const _paintedKeyRef = useRef(null)
   const _firstDated = !!key && isDateTf(resolvedTf) && !_isCustomTf && !_hasOverride && !replayCutoff
     && Array.isArray(chosen) && chosen === all && chosen.length > 0 && _paintedKeyRef.current !== key
-  const _deepWatch = _dateSwitch || _shortArmed || _firstDated
+  // ⛔ (StockChart.switchStateRenders: 4 renders per daily switch, the bound is 3) WATCHED ONLY WHILE SHORT OF THE VIEW: a
+  // first paint that covers it subscribed the depth's settle anyway, and the join landing after the paint flipped the state
+  // ('due' -> 'done') and re-rendered the whole chart for nothing on screen
+  const _viewNeedRows = (_dateSwitch || _firstDated) ? viewNeedOfSpan(_shownWidthOf(_chartRef)) : 0
+  const _rowsNow = Array.isArray(chosen) ? chosen.length : 0
+  const _deepWatch = ((_dateSwitch || _firstDated) && _rowsNow < _viewNeedRows) || (_shortArmed && _rowsNow < _shortPressRef.current.need)
   // the deep history's state: 'due' (more is coming), 'unavailable' (its read failed, was shed, or answered partial for now:
   // network.deepUnavailable, follow-up of #3381 F1) or 'done' (joined, or nothing older exists)
   const _deepState = useSyncExternalStore(
@@ -541,7 +546,6 @@ export function useBarSnapshotBars({
     () => 'done',
   )
   const _deepDue = _deepState === 'due'
-  const _viewNeedRows = (_dateSwitch || _firstDated) ? viewNeedOfSpan(_shownWidthOf(_chartRef)) : 0
   const _viewShort = _dateSwitch && _deepDue && chosen.length < _viewNeedRows
   const _emptyHold = _fromOtherTf && _emptySwitchRef.current.key === key && !_emptySwitchRef.current.done
     && (!(Array.isArray(chosen) && chosen.length > 0) || _behindForming || _viewShort) && !_settledEmpty
