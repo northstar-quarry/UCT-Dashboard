@@ -8,7 +8,7 @@ import { describe, test, expect, beforeEach } from 'vitest'
 import {
   BOARD_SNAPSHOT_KEY, BOARD_SNAPSHOT_FLAG_KEY, BOARD_SNAPSHOT_MAX_AGE_MS,
   armBoardSnapshot, provisionalBoardPrefs, readBoardSnapshot, writeBoardSnapshot, reconcileBoardSnapshot,
-  boardSnapshotRev, SESSION_COOKIE_MAX_AGE_MS, __resetBoardSnapshotForTests,
+  boardSnapshotRev, SESSION_COOKIE_MAX_AGE_MS, refusesWhileProvisional, BOARD_SNAPSHOT_PREF_KEYS, __resetBoardSnapshotForTests,
 } from './boardSnapshot'
 import { publishPrefsUser, __resetPrefsSessionForTests } from './prefsSession'
 import { setSignedInHint, SIGNED_IN_HINT } from './bootFetch'
@@ -157,6 +157,18 @@ describe('S6 review of #3357', () => {
     armBoardSnapshot()
     window.dispatchEvent(new StorageEvent('storage', { key: SIGNED_IN_HINT, newValue: null }))
     expect(localStorage.getItem(BOARD_SNAPSHOT_KEY)).toBeNull()
+  })
+})
+
+describe('S7 the workspace writers\' refusal (refusesWhileProvisional)', () => {
+  test('provisional: every key the record holds is refused, any other key is not', () => {
+    for (const k of BOARD_SNAPSHOT_PREF_KEYS) expect(refusesWhileProvisional(true, k)).toBe(true)
+    for (const k of ['watchlist_columns', 'watchlist_settings', 'charts_vol_pane_pct', 'indicator_templates', 'default_chart_tf']) {
+      expect(refusesWhileProvisional(true, k)).toBe(false)
+    }
+  })
+  test('not provisional: nothing is refused', () => {
+    for (const k of [...BOARD_SNAPSHOT_PREF_KEYS, 'watchlist_columns']) expect(refusesWhileProvisional(false, k)).toBe(false)
   })
 })
 
