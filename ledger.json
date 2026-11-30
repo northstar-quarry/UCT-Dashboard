@@ -23729,6 +23729,41 @@
     "DECK",
     "CYTK"
    ]
+  },
+  {
+   "id": "cloud/46425481930-1/ACT-reopen-shift-m1",
+   "at": "2026-11-30T13:14:33+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CMCL",
+    "SHAK",
+    "TNGX",
+    "BRAI",
+    "SAN",
+    "SRRK",
+    "EVO",
+    "RXRX",
+    "EWTX",
+    "PLAY",
+    "MCBS",
+    "SHG",
+    "VKTX"
+   ],
+   "reused": [
+    "CMCL",
+    "SHAK",
+    "TNGX",
+    "BRAI",
+    "SAN",
+    "SRRK",
+    "EVO",
+    "RXRX",
+    "EWTX",
+    "PLAY",
+    "MCBS",
+    "SHG",
+    "VKTX"
+   ]
   }
  ]
 }
