@@ -37,6 +37,13 @@ is a GAP (never the older value carried), and a field's history begins at its fi
                            information tables: "who holds this stock" needs a CUSIP join across every filer
                            (`edgar_ownership` module notes: blocked on CUSIP's terms), so the aggregate is read through
                            UCT's licensed 13F aggregator (`fmp_client.get_institutional_ownership_summary`).
+  * ``earnings_timing``    the EARNINGS REPORT SESSION (1 before the open, 2 after the close, 3 during the session) from
+                           the earnings calendar's ``hour`` (`finnhub_client.fh_get`, ``/calendar/earnings``: the only
+                           calendar UCT pulls that carries it), read on the financial refresh's pool. A past report's
+                           session is known from the session AFTER its date (the reported quarters' own placement) and
+                           carried until the next report; a report the calendar gives no session for is a gap. The NEXT
+                           report's session is a CURRENT value only (`held_hours`, the read held in memory), as the next
+                           report's date is.
 
 LICENCE: every field names its vendor and data class (`pineDataCatalog.json`, ``licence``) and is served only when the
 licensing table clears it for member display (`pine_financial_uct.field_licence_refusal`, before this module is asked).
@@ -53,7 +60,7 @@ from typing import Optional
 
 log = logging.getLogger("pine_financial")
 
-MORE_STORES = ("options_oi_log", "analyst_actions", "analyst_timeline", "institutional_13f")
+MORE_STORES = ("options_oi_log", "analyst_actions", "analyst_timeline", "institutional_13f", "earnings_timing")
 
 #: Calendar days a daily options-log value stays in force with no newer one (the ATM IV's own).
 OI_STALE_DAYS = 5
@@ -69,6 +76,14 @@ THIRTEENF_STALE_DAYS = 140
 THIRTEENF_DEADLINE_DAYS = 45
 
 CONSENSUS_SCORE = {"strong buy": 5.0, "buy": 4.0, "hold": 3.0, "sell": 2.0, "strong sell": 1.0}
+#: The earnings calendar's report session (`hour`) as a number: 1 before the open, 2 after the close, 3 during it.
+SESSION_CODE = {"bmo": 1.0, "amc": 2.0, "dmh": 3.0}
+#: How far back and ahead one calendar read asks (its symbol history is patchy: what it does not answer is not drawn).
+TIMING_BACK_DAYS = 3 * 365
+TIMING_AHEAD_DAYS = 120
+#: The calendar reads held in memory for the CURRENT next-report session (`held_hours`): ``{SYM: doc}``.
+_HOURS: dict = {}
+_HOURS_MAX = 512
 
 
 def _uct():
@@ -325,6 +340,64 @@ def read_13f(sym: str, now: Optional[float] = None, fetch=None) -> Optional[list
             "ORDER BY fetched_at", (s,))]
 
 
+# ── the earnings report session ──────────────────────────────────────────────────────────────────────────────────
+def session_points(doc: Optional[dict]) -> list[dict]:
+    """``{"fetchedAt": t, "hours": {report date: hour}}`` (`read_timing`): one point per report dated BEFORE the read's
+    own day, known from the session AFTER its date (exactly the reported quarters' placement: the report is a past
+    event once that session opens), carried until the next report (no ``staleFrom``). A report whose session the
+    calendar does not give is a gap."""
+    u, pf = _uct(), _uct()._pf()
+    if not isinstance(doc, dict) or u._num(doc.get("fetchedAt")) is None:
+        return []
+    today = _et_day(doc["fetchedAt"])
+    out = []
+    for day, hour in sorted((doc.get("hours") or {}).items()):
+        d = u._day(day)
+        if d is None or d >= today:
+            continue
+        t = u._after_day(d)
+        kf = pf.known_from(t)
+        if kf is None:
+            continue
+        v = SESSION_CODE.get(str(hour or "").strip().lower())
+        out.append({"publicAt": int(t), "knownFrom": kf, "v": v, "periodEnd": d.isoformat(),
+                    "method": "gap" if v is None else "direct", "staleFrom": None})
+    return out
+
+
+def read_timing(sym: str, now: Optional[float] = None, fetch=None) -> Optional[dict]:
+    """One earnings calendar read for ``sym`` (the financial refresh's background pool only, at most once per
+    ``pine_financial.TTL_S``): ``{"fetchedAt", "hours": {date: hour}}``, also held in memory for the current
+    next-report session. None when the calendar did not answer (its key unset, a failure)."""
+    now = time.time() if now is None else float(now)
+    s = str(sym or "").upper()
+    if not s:
+        return None
+    if fetch is None:
+        from api.services import finnhub_client
+        fetch = finnhub_client.fh_get
+    today = _et_day(now)
+    data = fetch("/calendar/earnings", {"symbol": s, "from": (today - timedelta(days=TIMING_BACK_DAYS)).isoformat(),
+                                        "to": (today + timedelta(days=TIMING_AHEAD_DAYS)).isoformat()}, timeout=8)
+    rows = data.get("earningsCalendar") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        return None
+    hours = {}
+    for r in rows:
+        if isinstance(r, dict) and str(r.get("symbol") or "").upper() == s and _uct()._day(r.get("date")):
+            hours[str(r["date"])[:10]] = str(r.get("hour") or "").strip().lower()
+    doc = {"fetchedAt": now, "hours": hours}
+    _HOURS[s] = doc
+    while len(_HOURS) > _HOURS_MAX:
+        _HOURS.pop(next(iter(_HOURS)))
+    return doc
+
+
+def held_hours(sym: str) -> Optional[dict]:
+    """The newest calendar read held in memory for ``sym`` (never a vendor call: the request path reads this)."""
+    return _HOURS.get(str(sym or "").upper())
+
+
 # ── the door ─────────────────────────────────────────────────────────────────────────────────────────────────────
 def why(store: str) -> str:
     return {
@@ -332,6 +405,7 @@ def why(store: str) -> str:
         "analyst_actions": "UCT's nightly analyst pass has not read this symbol's analyst actions since it began "
                            "recording them",
         "analyst_timeline": "UCT's nightly analyst pass has not observed this symbol's consensus yet",
+        "earnings_timing": "UCT's earnings calendar gives no past report session for this symbol",
         "institutional_13f": "UCT has taken no 13F snapshot of this symbol yet (one is taken the first time a chart "
                              "asks, at most once a day, and nothing earlier is filled in)",
     }.get(store, "UCT holds no value for this figure yet")
@@ -349,16 +423,18 @@ def field(block: dict, spec: dict, more: Optional[dict]) -> dict:
         pts = timeline_points(s, more.get("analyst"))
     elif kind == "institutional_13f":
         pts = thirteenf_points(s, more.get("13f"))
+    elif kind == "earnings_timing":
+        pts = session_points(more.get("timing"))
     else:
         pts = []
     return _uct().finish(block, pts, why(kind))
 
 
 def read_all(sym: str) -> dict:
-    """``{"oi", "analyst", "13f"}``, each read on its own: one that fails is None (its fields say so by name)."""
+    """``{"oi", "analyst", "13f", "timing"}``, each read on its own: one that fails is None (its fields say so by name)."""
     out: dict = {}
     for key, fn in (("oi", lambda: read_oi(sym)), ("analyst", lambda: read_analyst(sym)),
-                    ("13f", lambda: read_13f(sym))):
+                    ("13f", lambda: read_13f(sym)), ("timing", lambda: read_timing(sym))):
         try:
             out[key] = fn()
         except Exception:  # noqa: BLE001 -- the field says so by name

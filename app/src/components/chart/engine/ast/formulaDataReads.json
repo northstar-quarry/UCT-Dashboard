@@ -505,6 +505,19 @@
       ]
     },
     {
+      "ticker": "EV-FLS-D0",
+      "family": "financial",
+      "field": "UCT_LAST_EARNINGS_SESSION",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily earnings report session (1 before the open, 2 after the close) (the session of each earnings report as UCT's earnings calendar gives it, 1 before the open, 2 after the close, 3 during the session, each report's known from the session after its report date (never on the date's own session) and carried until the next report; a report the calendar gives no session for is a gap; history begins with the oldest report the calendar gives for the symbol (about three years at most))",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FMC-D0",
       "family": "financial",
       "field": "UCT_MARKET_TIDE_CALLS",

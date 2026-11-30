@@ -52,6 +52,7 @@ const FIN_WORDS = {
   UCT_13F_HOLDERS: 'institutional holders (13F)', UCT_13F_SHARES: 'shares held by institutions (13F)',
   UCT_13F_SHARES_CHANGE: 'quarter-over-quarter change in institutional shares (percent, 13F)',
   UCT_NEWS_SENTIMENT: 'news sentiment (bullish less bearish news items that session)',
+  UCT_LAST_EARNINGS_SESSION: 'earnings report session (1 before the open, 2 after the close)',
 }
 const PERIOD_WORDS = { FQ: 'quarterly', TTM: 'trailing twelve months', D: 'daily' }
 const EVENT_WORDS = {

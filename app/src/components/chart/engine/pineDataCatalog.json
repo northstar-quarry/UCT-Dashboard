@@ -698,6 +698,20 @@
             "dataClass": "news"
           },
           "disclosure": "the company news UCT holds as directly about the symbol that became public that session (after the previous close and by its own), each headline counted +1 when UCT's own rules read it as bullish and -1 as bearish (most are neither and count 0), from licensed sources only; a session UCT's news store holds nothing for is a gap, never 0"
+        },
+        "UCT_LAST_EARNINGS_SESSION": {
+          "code": "LS",
+          "unit": "session",
+          "periods": {
+            "D": "report_session"
+          },
+          "store": "earnings_timing",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "finnhub",
+            "dataClass": "earnings"
+          },
+          "disclosure": "the session of each earnings report as UCT's earnings calendar gives it, 1 before the open, 2 after the close, 3 during the session, each report's known from the session after its report date (never on the date's own session) and carried until the next report; a report the calendar gives no session for is a gap; history begins with the oldest report the calendar gives for the symbol (about three years at most)"
         }
       },
       "fieldsRefused": {

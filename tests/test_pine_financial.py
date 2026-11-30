@@ -222,7 +222,8 @@ def test_the_map_is_the_catalogs_seven_pairs_each_a_stored_series():
         "UCT_ANALYST_UPGRADES:D": "analyst_upgrades", "UCT_ANALYST_DOWNGRADES:D": "analyst_downgrades",
         "UCT_ANALYST_RATING:D": "analyst_rating", "UCT_PRICE_TARGET:D": "price_target",
         "UCT_13F_HOLDERS:D": "holders_13f", "UCT_13F_SHARES:D": "shares_13f",
-        "UCT_13F_SHARES_CHANGE:D": "shares_13f_change", "UCT_NEWS_SENTIMENT:D": "news_sentiment"}
+        "UCT_13F_SHARES_CHANGE:D": "shares_13f_change", "UCT_NEWS_SENTIMENT:D": "news_sentiment",
+        "UCT_LAST_EARNINGS_SESSION:D": "report_session"}
     got = {k: v for k, v in every.items() if not v.get("store")}
     assert {k: v["series"] for k, v in got.items()} == {
         "TOTAL_REVENUE:FQ": "revenue_q", "TOTAL_REVENUE:TTM": "revenue_ttm",

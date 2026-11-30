@@ -127,6 +127,42 @@
    "to": "     \"asked\": (\"headlines\", \"news sentiment\", \"tweets\", \"twitter\", \"social media\", \"reddit\", \"stocktwits\")},",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ask_for_missing_data.py -k no_gap_family",
    "expectRed": "assert"
+  },
+  {
+   "id": "E108-15",
+   "mutant": "a past report's session is placed on its own date's session (look-ahead: an after-the-close report)",
+   "file": "api/services/pine_financial_more.py",
+   "from": "        t = u._after_day(d)",
+   "to": "        t = u._close_instant(d)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_more.py -k past_report_session",
+   "expectRed": "assert"
+  },
+  {
+   "id": "E108-16",
+   "mutant": "a report dated the read's own day counts as a past report",
+   "file": "api/services/pine_financial_more.py",
+   "from": "        if d is None or d >= today:",
+   "to": "        if d is None or d > today:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_more.py -k past_report_session",
+   "expectRed": "assert"
+  },
+  {
+   "id": "E108-17",
+   "mutant": "another symbol's calendar rows are read as this symbol's",
+   "file": "api/services/pine_financial_more.py",
+   "from": "        if isinstance(r, dict) and str(r.get(\"symbol\") or \"\").upper() == s and _uct()._day(r.get(\"date\")):",
+   "to": "        if isinstance(r, dict) and _uct()._day(r.get(\"date\")):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_more.py -k symbols_own_rows",
+   "expectRed": "assert"
+  },
+  {
+   "id": "E108-18",
+   "mutant": "the earnings calendar's report session is no longer cleared for member display",
+   "file": "api/services/provider_licensing_class.py",
+   "from": "        \"LA\", \"The earnings calendar's report session (`hour`: before the open / after the close) of a symbol's next and \"",
+   "to": "        \"U\", \"The earnings calendar's report session (`hour`: before the open / after the close) of a symbol's next and \"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_more.py -k cleared_by_a_licensing_row",
+   "expectRed": "assert"
   }
  ]
 }

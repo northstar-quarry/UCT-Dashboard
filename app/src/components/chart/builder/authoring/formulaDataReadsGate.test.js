@@ -161,7 +161,7 @@ describe('Part I2 (2026-11-30) — the macro series UCT already pulls, each on t
 describe('E108 (2026-11-30) — open interest, analyst ratings, 13F ownership and news sentiment, each point in time', () => {
   const N = (value) => ({ type: 'num', value })
   const MORE = ['EV-FOC-D0', 'EV-FOP-D0', 'EV-FOR-D0', 'EV-FUG-D0', 'EV-FDW-D0', 'EV-FAR-D0', 'EV-FPT-D0',
-    'EV-FHO-D0', 'EV-FHS-D0', 'EV-FHC-D0', 'EV-FNT-D0']
+    'EV-FHO-D0', 'EV-FHS-D0', 'EV-FHC-D0', 'EV-FNT-D0', 'EV-FLS-D0']
   it('⭐ each is in the vocabulary as a dated read (never a current-only level), admitted on a daily chart', () => {
     for (const t of MORE) {
       expect(FORMULA_DATA_READS[t], t).toBeTruthy()

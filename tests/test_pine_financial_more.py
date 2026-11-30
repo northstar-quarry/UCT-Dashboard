@@ -43,6 +43,7 @@ FIELDS = {
     "UCT_13F_SHARES:D": ("shares_13f", "institutional_13f", ("fmp", "ownership")),
     "UCT_13F_SHARES_CHANGE:D": ("shares_13f_change", "institutional_13f", ("fmp", "ownership")),
     "UCT_NEWS_SENTIMENT:D": ("news_sentiment", "company_news", ("fmp", "news")),
+    "UCT_LAST_EARNINGS_SESSION:D": ("report_session", "earnings_timing", ("finnhub", "earnings")),
 }
 
 
@@ -262,7 +263,8 @@ def test_one_failing_read_takes_no_other_down(monkeypatch):
     monkeypatch.setattr(pm, "read_oi", lambda sym: 1 / 0)
     monkeypatch.setattr(pm, "read_analyst", lambda sym: {"actions": []})
     monkeypatch.setattr(pm, "read_13f", lambda sym: [])
-    assert pm.read_all("SPY") == {"oi": None, "analyst": {"actions": []}, "13f": []}
+    monkeypatch.setattr(pm, "read_timing", lambda sym: None)
+    assert pm.read_all("SPY") == {"oi": None, "analyst": {"actions": []}, "13f": [], "timing": None}
 
 
 def test_build_fields_serves_the_families_from_one_store_read():
@@ -279,3 +281,36 @@ def test_the_vocabulary_carries_every_new_read_with_its_history_named():
         r = by_field[key.split(":")[0]]
         assert r["ticker"].startswith("EV-F") and "current" not in r, key
         assert "history begins" in r["words"] or "gap" in r["words"], key
+
+
+# ── the earnings report session ──────────────────────────────────────────────────────────────────────────────────
+TIMING = {"fetchedAt": et(2026, 1, 9, 12),
+          "hours": {"2025-10-28": "amc", "2026-01-06": "bmo", "2026-01-07": "", "2026-01-09": "bmo",
+                    "2026-02-03": "amc"}}
+
+
+def test_a_past_report_session_is_known_from_the_session_after_its_date_and_a_missing_one_is_a_gap():
+    r = field("UCT_LAST_EARNINGS_SESSION:D", {"timing": TIMING})
+    # the report dated today (01-09) and the scheduled one (02-03) are not past reports yet
+    assert kv(r) == [("2025-10-29", 2.0), ("2026-01-07", 1.0), ("2026-01-08", None)]
+    assert all(p["staleFrom"] is None for p in r["points"])          # carried until the next report
+
+
+def test_the_calendar_read_keeps_the_symbols_own_rows_and_is_held_for_the_next_session(monkeypatch):
+    monkeypatch.setattr(pm, "_HOURS", {})
+    seen = []
+
+    def fetch(path, params, timeout=None):
+        seen.append((path, params["symbol"], params["from"], params["to"]))
+        return {"earningsCalendar": [{"symbol": "NVDA", "date": "2026-02-25", "hour": "AMC"},
+                                     {"symbol": "NVDAX", "date": "2026-02-26", "hour": "bmo"}]}
+
+    doc = pm.read_timing("nvda", now=et(2026, 1, 9, 12), fetch=fetch)
+    assert doc["hours"] == {"2026-02-25": "amc"} and pm.held_hours("NVDA") is doc
+    assert seen == [("/calendar/earnings", "NVDA", "2023-01-10", "2026-05-09")]
+    assert pm.read_timing("NVDA", now=et(2026, 1, 9, 12), fetch=lambda *a, **k: None) is None
+
+
+def test_no_calendar_read_is_none_by_name():
+    r = field("UCT_LAST_EARNINGS_SESSION:D", {"timing": None})
+    assert r["state"] == "none" and "earnings calendar" in r["why"]
