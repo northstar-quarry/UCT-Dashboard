@@ -21864,6 +21864,40 @@
     "PUK",
     "BKTI"
    ]
+  },
+  {
+   "id": "cloud/46351399574-1/COV-tf-zo",
+   "at": "2026-11-30T04:27:05+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SPNT",
+    "DKL",
+    "ALGT",
+    "VEL"
+   ],
+   "reused": [
+    "SPNT",
+    "DKL",
+    "ALGT",
+    "VEL"
+   ]
+  },
+  {
+   "id": "cloud/46351399574-1/COV-tf-zo-inject",
+   "at": "2026-11-30T04:27:05+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FISV",
+    "FANG",
+    "ALL",
+    "IRWD"
+   ],
+   "reused": [
+    "FISV",
+    "FANG",
+    "ALL",
+    "IRWD"
+   ]
   }
  ]
 }
