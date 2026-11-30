@@ -63,17 +63,60 @@ def test_F1_the_corrected_completed_week_is_written_history_rev_moves_and_the_un
     assert {x[0]: x for x in bars_sqlite.get_bars("AAA", "W", 400)}[20261113] == partial
 
 
-def test_F1_an_unchanged_completed_period_is_not_written(store, monkeypatch, clock):
+@pytest.fixture
+def sync_jobs(monkeypatch):
+    """The overlay's background write runs inline (deterministic rails)."""
+    monkeypatch.setattr(bars_fetch, "_bounded_job", lambda key, fn, *a, **k: fn() or True)
+
+
+def test_F1_an_unchanged_completed_period_is_not_written(store, monkeypatch, clock, sync_jobs):
     clock(2026, 11, 28, 12, 0)
-    daily, derived, stored = _seed_through("W", FRI, monkeypatch)
+    _seed_through("W", FRI, monkeypatch)
     writes = []
     real = bars_fetch._wm_write
     monkeypatch.setattr(bars_fetch, "_wm_write",
                         lambda t, tf, todo, pre: writes.append((todo, pre)) or real(t, tf, todo, pre))
     _overlay("W")
-    import time
-    time.sleep(0.3)
-    assert all(not pre for _todo, pre in writes)              # no completed period behind the tail rewritten
+    assert writes and all(not pre for _todo, pre in writes)   # the tail written, no completed period behind it
+
+
+def test_B1_an_undone_period_is_never_rewritten(store, monkeypatch, clock, sync_jobs):
+    clock(2026, 11, 28, 12, 0)
+    _seed_through("W", FRI, monkeypatch)
+    _partialize("AAA", "W", 20261113)
+    partial = {x[0]: x for x in bars_sqlite.get_bars("AAA", "W", 400)}[20261113]
+    _overlay("W")
+    assert {x[0]: x for x in bars_sqlite.get_bars("AAA", "W", 400)}[20261113] != partial
+    assert bars_fetch.wm_undo("AAA", "W")["restored"] == 1
+    rows, _last = _overlay("W")
+    assert {x[0]: x for x in bars_sqlite.get_bars("AAA", "W", 400)}[20261113] == partial
+    assert {x[0]: x for x in rows}[20261113] == partial                    # nor served over
+
+
+def test_B1_the_off_switch_keeps_serving_but_writes_nothing_behind_the_tail(store, monkeypatch, clock, sync_jobs):
+    clock(2026, 11, 28, 12, 0)
+    daily, derived, stored = _seed_through("W", FRI, monkeypatch)
+    want = {int(p["t"].replace("-", "")): p for p in derived}
+    _partialize("AAA", "W", 20261113)
+    partial = {x[0]: x for x in bars_sqlite.get_bars("AAA", "W", 400)}[20261113]
+    monkeypatch.setenv("BARS_WM_BACK_WRITE", "0")
+    rows, _last = _overlay("W")
+    assert {x[0]: x for x in rows}[20261113][4] == pytest.approx(want[20261113]["c"])
+    assert {x[0]: x for x in bars_sqlite.get_bars("AAA", "W", 400)}[20261113] == partial
+
+
+def test_N1_a_row_changed_between_the_overlay_and_the_job_is_left_and_N2_nothing_is_logged(store, monkeypatch, clock):
+    clock(2026, 11, 28, 12, 0)
+    daily, derived, stored = _seed_through("W", FRI, monkeypatch)
+    want = {int(p["t"].replace("-", "")): p for p in derived}
+    _partialize("AAA", "W", 20261113)
+    held = {x[0]: x for x in bars_sqlite.get_bars("AAA", "W", 400)}[20261113]
+    bars_sqlite.put_bars("AAA", "W", [{"t": "2026-11-13", "o": held[1], "h": held[2], "l": held[3],
+                                       "c": held[4] * 1.001, "v": held[5]}], date_tf=True)   # a writer in between
+    changed = {x[0]: x for x in bars_sqlite.get_bars("AAA", "W", 400)}[20261113]
+    bars_fetch._wm_write("AAA", "W", [dict(want[20261113])], [held])
+    assert {x[0]: x for x in bars_sqlite.get_bars("AAA", "W", 400)}[20261113] == changed
+    assert bars_sqlite._conn().execute("SELECT COUNT(*) FROM wm_rewrite_undo").fetchone()[0] == 0
 
 
 def test_a_week_the_daily_does_not_fully_cover_keeps_the_stored_row(store, monkeypatch, clock):
