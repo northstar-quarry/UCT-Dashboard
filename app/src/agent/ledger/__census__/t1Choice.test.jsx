@@ -9,6 +9,8 @@ import { cleanup, screen } from '@testing-library/react'
 import { setupPanel, TWO } from '../../testing/panelHarness'
 import { _setLedgerTestMode } from '../flag'
 import { ledgerCensus, _resetLedger } from '../ledger'
+import { settingsWithRsi } from '../../__fixtures__/stateBoard'
+import { mergeChartSettings } from '../../../components/chart/chartDefaults'
 
 vi.mock('../flag', async (orig) => {
   const m = await orig()
@@ -43,6 +45,33 @@ async function run(mode, pick = null) {
   return out
 }
 
+// (pins, 11-30) the same panel run with each piece configurable: the message, the model's ops and items, the disposition, the
+// mount options, and what happens to the board BETWEEN the question and the pick
+async function runWith({ mode = 'on', text = TEXT, disposition = 'apply', plan, items, board = TWO(), mountOpts = {}, hostPatch = null, between = null, pick = null }) {
+  _resetLedger(); _setLedgerTestMode(mode === 'off' ? null : mode)
+  const p = setupPanel()
+  const m = p.mount(...board, mountOpts)
+  if (hostPatch) Object.assign(m.h, hostPatch)
+  p.st.envelopes.push((b) => {
+    const ref = (label) => b.context.charts.find(c => c.label === label).ref
+    return { ...p.env(disposition, plan(ref)), items: items(ref) }
+  })
+  await m.say(text)
+  await p.idle()
+  const w = (id) => m.board.state.widgets.find(x => x.id === id)
+  const tfOf = (id) => w(id)?.opts?.settings?.tf || w(id)?.opts?.tf || 'D'
+  const asked = !!screen.queryByRole('button', { name: 'Apply as I read it' })
+  const cardsAtAsk = p.proposals().length
+  const instancesBefore = p.instancesOn(m.board, 'cl').length
+  if (between) between(m.board)
+  let after = ''
+  if (pick && asked) { after = await m.click(pick); await p.idle() }
+  const out = { asked, cardsAtAsk, board: [tfOf('cl'), tfOf('cr')], after, turns: p.turns(),
+    transcript: p.transcript(), cards: p.proposals().length, instances: p.instancesOn(m.board, 'cl').length, instancesBefore, tc: ledgerCensus().targetChecks }
+  cleanup(); _setLedgerTestMode(null)
+  return out
+}
+
 describe.skipIf(!!process.env.UCT_TEST_LEDGER)('M1 T1 · the "Apply as I read it" choice under `on` (skipped under the shadow census: these tests set the ledger mode themselves, which the census forces to shadow by design)', () => {
 describe('T1 under `on`: "Apply as I read it" / Cancel — a card button, each applying exactly its reading', () => {
   it('the question: each step\'s words and the chart they name; the two choices; nothing written yet', async () => {
@@ -72,6 +101,103 @@ describe('T1 under `on`: "Apply as I read it" / Cancel — a card button, each a
       expect(o.board).toEqual(['M', 'W'])
       expect(o.cards).toBe(0)
     }
+  }, 60000)
+})
+describe('T1 choice pins (11-30): a stale pick, a propose plan, the rails on Apply', () => {
+  const tf = (r, t) => ({ action: 'chart.setTimeframe', target: r, args: { timeframe: t } })
+  const crossed = (ref) => [tf(ref('Chart (AMD)'), 'W'), tf(ref('Chart (NVDA)'), 'M')]
+  const honest = (ref) => [
+    { id: 's1', quote: 'switch NVDA to weekly', kind: 'new', ops: [0], targets: [{ quote: 'NVDA', ref: ref('Chart (NVDA)') }], depends_on: [] },
+    { id: 's2', quote: 'AMD to monthly', kind: 'new', ops: [1], targets: [{ quote: 'AMD', ref: ref('Chart (AMD)') }], depends_on: [] }]
+  // two saved layouts holding the same two charts (the same widget ids): between the question and the pick only the open
+  // layout — the board epoch chooseTarget checks — moves, so the re-aimed ops would still find both charts
+  const LAYOUTS = { layouts: { entries: [{ id: 1, name: 'Mine' }, { id: 2, name: 'Other' }], active: 1 } }
+  it('the board epoch moved between the question and "Apply as I read it" (another layout open): refused, nothing written', async () => {
+    const control = await runWith({ plan: crossed, items: honest, mountOpts: LAYOUTS, pick: 'Apply as I read it' })
+    expect(control.board).toEqual(['W', 'M'])                    // the same layout still open: the reading is applied
+    const o = await runWith({ plan: crossed, items: honest, mountOpts: LAYOUTS, between: (b) => { b.state.layouts.activeId = 2 }, pick: 'Apply as I read it' })
+    expect(o.asked).toBe(true)
+    expect(o.board).toEqual(['D', 'D'])
+    expect(o.after).toMatch(/A different layout is open now, so I didn't change anything\. Ask again\./)
+    expect(o.cards).toBe(0)
+    expect(o.turns).toBe(1)
+  }, 60000)
+  it('a crossed plan the model PROPOSES keeps its approval card and is never asked', async () => {
+    // (two layers keep a propose plan off the question: checkSteps cards a propose verdict, and the panel offers the choice only
+    //  for disposition 'apply' — this row fails only when BOTH are removed; each alone is covered by the other)
+    const o = await runWith({ plan: crossed, items: honest, disposition: 'propose' })
+    expect(o.tc.T1).toEqual({ ask: 1 })                          // T1 judged it (a single reading) …
+    expect(o.asked).toBe(false)                                  // … but a propose plan is never the "Apply as I read it" question
+    expect(o.transcript).not.toMatch(/I read each part of your request as being about these charts:/)
+    expect(o.cardsAtAsk).toBe(1)
+    expect(o.board).toEqual(['D', 'D'])
+  }, 60000)
+  it('"Apply as I read it" still goes through the rails: a re-aimed op the state rail refuses is refused, nothing written', async () => {
+    // "add my Dark template to NVDA": the model crossed it onto AMD (no indicators to lose). The reading puts the template on NVDA,
+    // whose RSI it would REPLACE under additive words — the state rail refuses the whole plan (as it refuses the ideal plan).
+    const text = 'add my Dark template to NVDA and make AMD weekly'
+    const prefs = { chart_templates: JSON.stringify([{ id: 't1', name: 'Dark', settings: mergeChartSettings(null) }]) }
+    const board = [[{ id: 'cl', type: 'chart', x: 0, y: 0, w: 12, h: 20, color: 'N', opts: { settings: settingsWithRsi() } },
+      { id: 'cr', type: 'chart', x: 12, y: 0, w: 12, h: 20, color: 'N', opts: {} }], { 'N:cl': 'NVDA', 'N:cr': 'AMD' }]
+    const tpl = (r) => ({ action: 'chart.applyTemplate', target: r, args: { template: 'Dark' } })
+    const o = await runWith({ text, board, hostPatch: { prefs: { read: () => prefs, merge: async () => true, write: async () => true } },
+      plan: (ref) => [tpl(ref('Chart (AMD)')), tf(ref('Chart (NVDA)'), 'W')],
+      items: (ref) => [
+        { id: 's1', quote: 'add my Dark template to NVDA', kind: 'new', ops: [0], targets: [{ quote: 'NVDA', ref: ref('Chart (NVDA)') }], depends_on: [] },
+        { id: 's2', quote: 'make AMD weekly', kind: 'new', ops: [1], targets: [{ quote: 'AMD', ref: ref('Chart (AMD)') }], depends_on: [] }],
+      pick: 'Apply as I read it' })
+    expect(o.asked).toBe(true)
+    expect(o.cards).toBe(0)                                      // not even a card (applyTemplate is confirm-risk: past the rail, a card)
+    expect(o.board).toEqual(['D', 'D'])
+    expect(o.instances).toBe(o.instancesBefore)               // NVDA's indicators untouched
+    expect(o.after).toMatch(/I didn’t change anything: you asked to add, but this would replace RSI/)
+  }, 60000)
+  it('a CONFIRM-risk op in the reading: "Apply as I read it" puts it on its approval card — nothing written', async () => {
+    // (the same crossing, words that pick the template: no rail objects) chart.applyTemplate is risk 'confirm': its card, always
+    const text = 'apply my Dark template to NVDA and make AMD weekly'
+    const prefs = { chart_templates: JSON.stringify([{ id: 't1', name: 'Dark', settings: mergeChartSettings(null) }]) }
+    const board = [[{ id: 'cl', type: 'chart', x: 0, y: 0, w: 12, h: 20, color: 'N', opts: { settings: settingsWithRsi() } },
+      { id: 'cr', type: 'chart', x: 12, y: 0, w: 12, h: 20, color: 'N', opts: {} }], { 'N:cl': 'NVDA', 'N:cr': 'AMD' }]
+    const tpl = (r) => ({ action: 'chart.applyTemplate', target: r, args: { template: 'Dark' } })
+    const o = await runWith({ text, board, hostPatch: { prefs: { read: () => prefs, merge: async () => true, write: async () => true } },
+      plan: (ref) => [tpl(ref('Chart (AMD)')), tf(ref('Chart (NVDA)'), 'W')],
+      items: (ref) => [
+        { id: 's1', quote: 'apply my Dark template to NVDA', kind: 'new', ops: [0], targets: [{ quote: 'NVDA', ref: ref('Chart (NVDA)') }], depends_on: [] },
+        { id: 's2', quote: 'make AMD weekly', kind: 'new', ops: [1], targets: [{ quote: 'AMD', ref: ref('Chart (AMD)') }], depends_on: [] }],
+      pick: 'Apply as I read it' })
+    expect(o.asked).toBe(true)
+    expect(o.board).toEqual(['D', 'D'])
+    expect(o.instances).toBe(o.instancesBefore)
+    expect(o.cards).toBe(1)
+    expect(o.after).toMatch(/Chart \(NVDA\): Apply your chart template “Dark”/)    // the reading: the template on NVDA …
+    expect(o.after).toMatch(/Chart \(AMD\): Switch timeframe to Weekly/)           // … AMD weekly — on the card, not yet run
+  }, 60000)
+  it('a click carrying a ref that is not the pending "Apply as I read it" (an earlier question\'s choice) runs nothing', async () => {
+    _resetLedger(); _setLedgerTestMode('on')
+    const p = setupPanel()
+    const m = p.mount(...TWO())
+    const sym = (r, s) => ({ action: 'chart.setSymbol', target: r, args: { symbol: s } })
+    const refIn = (b) => (label) => b.context.charts.find(c => c.label === label).ref
+    // first an earlier question with chart choices of its own (their refs are chart refs) …
+    p.st.envelopes.push((b) => ({ ...p.env('apply', [sym(refIn(b)('Chart (AMD)'), 'AAPL'), sym(refIn(b)('Chart (NVDA)'), 'MSFT')]),
+      items: [{ id: 's1', quote: 'switch the NVDA chart to AAPL', kind: 'new', ops: [0], targets: [{ quote: 'NVDA', ref: refIn(b)('Chart (NVDA)') }], depends_on: [] },
+        { id: 's2', quote: 'the AMD chart to MSFT', kind: 'new', ops: [1], targets: [{ quote: 'AMD', ref: refIn(b)('Chart (AMD)') }], depends_on: [] }] }))
+    await m.say('switch the NVDA chart to AAPL and the AMD chart to MSFT')
+    await p.idle()
+    // … then the T1 question, pending
+    p.st.envelopes.push((b) => ({ ...p.env('apply', crossed(refIn(b))), items: honest(refIn(b)) }))
+    await m.say(TEXT)
+    await p.idle()
+    expect(screen.queryByRole('button', { name: 'Apply as I read it' })).toBeTruthy()
+    await m.click('Chart (NVDA)')                                // the EARLIER question's button: chooseTarget with a chart ref
+    await p.idle()
+    const w = (id) => m.board.state.widgets.find(x => x.id === id)
+    const tfOf = (id) => w(id)?.opts?.settings?.tf || w(id)?.opts?.tf || 'D'
+    expect([tfOf('cl'), tfOf('cr')]).toEqual(['D', 'D'])          // the pending reading did not run on a foreign ref
+    expect([m.board.state.groupSyms['N:cl'], m.board.state.groupSyms['N:cr']]).toEqual(['NVDA', 'AMD'])
+    expect(p.proposals().length).toBe(0)
+    expect(p.turns()).toBe(2)
+    cleanup(); _setLedgerTestMode(null)
   }, 60000)
 })
 })
