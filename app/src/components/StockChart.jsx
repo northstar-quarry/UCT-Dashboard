@@ -266,11 +266,9 @@ import { plotRepaintNotice, repaintNotices } from './chart/engine/repaintVerdict
 // renderer (`chart/proof/ProofBadges.jsx`) over ONE computation (`engine/proofBadges.js`).
 import ProofBadges from './chart/proof/ProofBadges'
 // ⭐⭐ G7 (pillar 4) — a signal indicator's history against its base rate, beside the proofs (lazy: `signalBacktestDoor`).
-import { LazySignalBacktest } from './chart/proof/signalBacktestDoor'
+import { LazySignalBacktest, LazyFindMore } from './chart/proof/signalBacktestDoor'
 // ⭐⭐ G8 — other values of one setting side by side, each beside its proofs and backtest (lazy: `variantsDoor`).
 import { LazyVariants } from './chart/proof/variantsDoor'
-// ⭐ G15 — "find more like this": a saved indicator's signal run across the market each night (lazy: `findMoreDoor`).
-import { LazyFindMore } from './chart/proof/findMoreDoor'
 import { servedHistoryOf } from './chart/engine/proofBadges'
 import ContextPopover from './mobile/ContextPopover'
 import popStyles from './mobile/ContextPopover.module.css'
@@ -21332,7 +21330,7 @@ function StockChartBody({
             width={280}
             sheetClassName={canvasTheme === 'sunrise' ? 'uctSunSheet' : ''}
           >
-            <div data-legend-about-body="" style={{ padding: '4px 10px 10px', fontSize: 12, lineHeight: 1.55, color: 'var(--text-secondary, #b8b3a5)', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box', overflowWrap: 'anywhere' }}>
+            <div className={styles.legAboutBody} style={{ padding: '4px 10px 10px', fontSize: 12, lineHeight: 1.55, color: 'var(--text-secondary, #b8b3a5)' }}>
               {meta.description || 'This indicator declares no description.'}
               {meta.category && (
                 <div style={{ marginTop: 8, fontSize: 11, opacity: 0.75 }}>{meta.category}</div>

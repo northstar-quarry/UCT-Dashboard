@@ -13,6 +13,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useIndicatorColumnCatalog } from '../../../hooks/useIndicatorColumns'
 import { isIndicatorColumnKey } from '../../watchlist/indicatorColumns'
+import Checkbox from '../../../components/ui/Checkbox'
 
 export const STORAGE_KEY = 'uct.screener.indicatorColumns'
 /** The server computes at most this many indicator columns per table (`indicator_columns.MAX_COLUMNS`). */
@@ -57,10 +58,8 @@ export default function IndicatorColumnsPicker({ value, onChange, className }) {
   useEffect(() => {
     if (!open) return undefined
     const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false) }
-    const onKey = (e) => { if (e.key === 'Escape') setOpen(false) }
     document.addEventListener('mousedown', onDown)
-    document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
+    return () => { document.removeEventListener('mousedown', onDown) }
   }, [open])
   const chosen = Array.isArray(value) ? value : []
   const toggle = (key) => {
@@ -89,7 +88,7 @@ export default function IndicatorColumnsPicker({ value, onChange, className }) {
                 const full = !on && chosen.length >= MAX_INDICATOR_COLUMNS
                 return (
                   <label key={c.key} style={S.item} data-indicator-option={c.key}>
-                    <input type="checkbox" checked={on} disabled={full} onChange={() => toggle(c.key)} />
+                    <Checkbox checked={on} disabled={full} onChange={() => toggle(c.key)} />
                     <span>{c.label}</span>
                   </label>
                 )

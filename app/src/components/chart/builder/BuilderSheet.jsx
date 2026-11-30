@@ -155,9 +155,8 @@ import EvidenceTab from './EvidenceTab'
 // ⭐⭐ G10 (pillar 5) — the draft's three proofs (verdict, point in time, repaint), the one renderer.
 import ProofBadges from '../proof/ProofBadges'
 import MemberDataPanel from './MemberDataPanel'
-import { LazySignalBacktest } from '../proof/signalBacktestDoor'
-// G15 — "find more like this" for the open saved indicator (lazy: `findMoreDoor`).
-import { LazyFindMore } from '../proof/findMoreDoor'
+// G15 — LazyFindMore: "find more like this" for the open saved indicator (lazy, in the same door).
+import { LazySignalBacktest, LazyFindMore } from '../proof/signalBacktestDoor'
 import SharePanel from './SharePanel'
 import RunsOnLine from './RunsOnLine'
 import {
