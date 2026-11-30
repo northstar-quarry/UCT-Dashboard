@@ -25894,6 +25894,41 @@
     "WAB",
     "NOC"
    ]
+  },
+  {
+   "id": "cloud/46479127952-1/ACT-smooth-m1",
+   "at": "2026-11-30T18:02:41+00:00",
+   "source": "cloud",
+   "tickers": [
+    "LILA",
+    "FBP",
+    "FSBC",
+    "NTSK",
+    "TTEK",
+    "MDA",
+    "PNR",
+    "CSW",
+    "WBTN",
+    "SMC",
+    "SXT",
+    "TYRA",
+    "TEM"
+   ],
+   "reused": [
+    "LILA",
+    "FBP",
+    "FSBC",
+    "NTSK",
+    "TTEK",
+    "MDA",
+    "PNR",
+    "CSW",
+    "WBTN",
+    "SMC",
+    "SXT",
+    "TYRA",
+    "TEM"
+   ]
   }
  ]
 }
