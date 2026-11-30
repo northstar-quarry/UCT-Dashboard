@@ -86,7 +86,7 @@ def painted_only(a: dict) -> dict:
             return f
         c = {k: o for k, o in f['c'].items() if _painted(o)}
         return f if len(c) == len(f['c']) else {**f, 'c': c}
-    if not any(not _painted(o) for f in [a.get('base'), *(a.get('frames') or [])] if f and isinstance(f.get('c'), dict) for o in f['c'].values()):
+    if not any(not _painted(o) for f in [a.get('base'), *(a.get('frames') or [])] if isinstance(f, dict) and isinstance(f.get('c'), dict) for o in f['c'].values()):
         return a
     return {**a, 'base': strip(a.get('base')), 'frames': [strip(f) for f in a.get('frames') or []]}
 
