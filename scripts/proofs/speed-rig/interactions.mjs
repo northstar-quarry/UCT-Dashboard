@@ -24,7 +24,7 @@
 // paint-probe.js's paint stamps. The sampler copies no series per frame (the indicator pass reads its new series until
 // it is found: that read is in its timings, and says so).
 
-export const ACT_KINDS = new Set(['scangrid', 'pan', 'wheel', 'hover', 'ind', 'ext', 'range', 'search', 'wlswitch', 'layout', 'resize', 'bg', 'open', 'reopen', 'popup', 'live'])
+export const ACT_KINDS = new Set(['pageswitch', 'scangrid', 'pan', 'wheel', 'hover', 'ind', 'ext', 'range', 'search', 'wlswitch', 'layout', 'resize', 'bg', 'open', 'reopen', 'popup', 'live'])
 
 // ── page side (serialised with Function.prototype.toString: each is self-contained) ───────────────────────────────────
 function actLib(armed = false, armHover = false) {
@@ -994,6 +994,59 @@ export async function runActs(ctx) {
       acts.push({ i: ai++, kind, sub: label === 'Weekly' ? 'D->W' : 'W->D', from: 0, key: got.key, frames: got.frames, ...(net ? { net } : {}) })
       flush()
       await sleep(800)
+    }
+  } else if (kind === 'pageswitch') {
+    // (2026-11-30, the owner: "very slow and buggy during market hours") THE PAGE SWITCH a member makes: the sidebar's own links,
+    // Charts -> Dashboard -> Options Flow -> Breadth -> Charts, --act-n rounds (2), each switch watched --act-dwell ms (6000).
+    // Every frame (rAF then a MessageChannel turn): the route, <main>'s text length and element count, its visible busy
+    // indicators (aria-busy, skeleton / spinner / loading classes) and canvases, and the layout shifts so far; every
+    // console error and page exception and every long task during the switch. grade_acts g_pageswitch reads painted /
+    // settled / blank / shift / errors per switch.
+    const ROUTES = String(arg('pages', '/charts,/dashboard,/options-flow,/breadth')).split(',').filter(Boolean)
+    const rounds = N || 2
+    const PS_JS = `(()=>{if(window.__psOn)return true;window.__psOn=true;const P=window.__ps={frames:[],on:false,cls:0,long:[]};
+      try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(!e.hadRecentInput)P.cls+=e.value}}).observe({type:'layout-shift',buffered:false})}catch(e){}
+      try{new PerformanceObserver((l)=>{for(const e of l.getEntries()){if(P.on&&P.long.length<2000)P.long.push({s:Math.round(e.startTime),d:Math.round(e.duration)})}}).observe({type:'longtask'})}catch(e){}
+      const vis=(e)=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight};
+      const snap=()=>{const m=document.querySelector('main')||document.body;const txt=(m.innerText||'').length;const els=m.getElementsByTagName('*').length;
+        const busy=[...m.querySelectorAll('[aria-busy="true"],[class*="skeleton" i],[class*="spinner" i],[class*="loading" i],[class*="Skeleton"],[class*="Spinner"]')].filter(vis).length;
+        const cv=[...m.querySelectorAll('canvas')].filter(vis).length;return {p:location.pathname,txt,els,busy,cv,cls:Math.round(P.cls*1000)/1000}};
+      const ch=new MessageChannel();ch.port1.onmessage=()=>{if(!P.on)return;const s=snap();const last=P.frames[P.frames.length-1];const j=JSON.stringify(s);if(!last||last.j!==j){if(P.frames.length<3000)P.frames.push({t:performance.now(),j,...s})}};
+      const loop=()=>{if(P.on)ch.port2.postMessage(0);requestAnimationFrame(loop)};requestAnimationFrame(loop);return true})()`
+    // console errors and exceptions, CDP side, stamped on the page clock by the next take
+    const psErr = []
+    let psOn = false
+    await c.send('Runtime.enable').catch(() => {})
+    c.on((m) => {
+      if (!psOn) return
+      if (m.method === 'Runtime.exceptionThrown') psErr.push({ kind: 'exception', text: String(((m.params.exceptionDetails || {}).exception || {}).description || (m.params.exceptionDetails || {}).text || '').slice(0, 200), wall: Date.now() })
+      else if (m.method === 'Runtime.consoleAPICalled' && (m.params.type === 'error' || m.params.type === 'assert')) psErr.push({ kind: 'console', text: (m.params.args || []).map((x) => String(x.value ?? x.description ?? '')).join(' ').slice(0, 200), wall: Date.now() })
+    })
+    await run(PS_JS)
+    // start on the first route, settled
+    await c.send('Page.navigate', { url: ctx.base + ROUTES[0] })
+    await sleep(9000)
+    await run(PS_JS)
+    for (let r = 0; r < rounds; r++) {
+      for (let k = 0; k < ROUTES.length; k++) {
+        const to = ROUTES[(k + 1) % ROUTES.length]
+        const from = await run('location.pathname')
+        const link = await run(`(()=>{const a=[...document.querySelectorAll('a[href="${to}"]')].find(e=>{const b=e.getBoundingClientRect();return b.width>0&&b.height>0});if(!a)return null;const b=a.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()`)
+        if (!link) throw new Error(`pageswitch: no visible sidebar link to ${to}`)
+        await run(`(()=>{const P=window.__ps;P.frames.length=0;P.long.length=0;P.cls=0;P.on=true;return true})()`)
+        psErr.length = 0; psOn = true
+        await sleep(150)   // the frame before the click: the page as it was
+        const keyWall = Date.now()
+        const key = await run('performance.now()')
+        await clickAt(link.x, link.y)
+        await sleep(DW || 6000)
+        psOn = false
+        const got = await run(`(()=>{const P=window.__ps;P.on=false;return {frames:P.frames.map(({j,...f})=>f),long:P.long.slice(),cls:P.cls,origin:performance.timeOrigin}})()`)
+        acts.push({ i: ai++, kind, sub: `${from} -> ${to}`, from: 0, key, keyWall, to, frames: got.frames, long: got.long, cls: got.cls,
+          errors: psErr.map((e) => ({ ...e, t: Math.round(e.wall - keyWall) })) })
+        flush()
+        await sleep(500)
+      }
     }
   } else if (kind === 'live') {
     const ms = Number(arg('live-ms', '120000'))

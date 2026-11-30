@@ -56,7 +56,7 @@ FILL_TOL_S = 4 * 86400   # the view's first bar within 4 days of the deep earlie
 RANGE_DAYS = {'3M': 91, '6M': 182, '1Y': 365, '5Y': 1826}
 FLAGS = ['INVALID', 'PROFILED', 'NO_MOVE', 'WRONG_CHART', 'WRONG_DIRECTION', 'BLANK', 'GAP', 'PILL', 'JUMP', 'VISIBLE_CHANGE',
          'LEGEND_WRONG', 'NO_PAINT', 'IND_MISSING', 'IND_PARTIAL', 'WRONG_SESSION', 'RANGE_WRONG', 'SUGGEST_MISSING',
-         'SUGGEST_STALE', 'CANVAS_MISFIT', 'ROWS_EMPTY', 'ROWS_WRONG', 'STALE_ON_RETURN', 'CLOSE_MISMATCH', 'HISTORY_LOSS', 'MISSED', 'OVER_1S', 'OVER_300MS', 'ALLOC_OVER', 'OVER_40MS']
+         'SUGGEST_STALE', 'CANVAS_MISFIT', 'ROWS_EMPTY', 'ROWS_WRONG', 'STALE_ON_RETURN', 'CLOSE_MISMATCH', 'HISTORY_LOSS', 'PAGE_ERROR', 'MISSED', 'OVER_1S', 'OVER_300MS', 'ALLOC_OVER', 'OVER_40MS']
 
 
 # ── helpers ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -889,6 +889,41 @@ def g_scangrid(a: dict) -> dict:
     return _result(a, 'scangrid', 0.0, complete, complete, flags, cards=cards, counts=counts)
 
 
+def g_pageswitch(a: dict) -> dict:
+    """(2026-11-30) ONE sidebar page switch (interactions.mjs kind 'pageswitch'). complete = ms from the click to the first frame
+    PAINTED: on the new route, no visible busy indicator, and <main>'s text at least half of what it settles at. settled = the
+    last change seen. BLANK: <main> nearly empty (< 20 characters) after the route changed. JUMP: layout shift > 0.1.
+    PAGE_ERROR: a console error or page exception during the switch. NO_PAINT: never painted inside the window."""
+    key = a.get('key')
+    fr = [f for f in (a.get('frames') or []) if isinstance(f.get('t'), (int, float)) and f['t'] >= (key or 0)]
+    flags = set()
+    on = [f for f in fr if f.get('p') == a.get('to')]
+    if key is None or not on:
+        return _result(a, 'pageswitch', key, None, None, {'NO_MOVE'}, to=a.get('to'))
+    final = fr[-1]
+    first = round(on[0]['t'] - key, 1)
+    painted = next((f for f in on if not f.get('busy') and f.get('txt', 0) >= 0.5 * max(1, final.get('txt', 0))), None)
+    complete = round(painted['t'] - key, 1) if painted else None
+    settled = round(final['t'] - key, 1)
+    blank = [f for f in on if f.get('txt', 0) < 20]
+    if blank:
+        flags.add('BLANK')
+    if (a.get('cls') or 0) > 0.1:
+        flags.add('JUMP')
+    if a.get('errors'):
+        flags.add('PAGE_ERROR')
+    if painted is None:
+        flags.add('NO_PAINT')
+    if complete is not None and complete > 1000:
+        flags.add('OVER_1S')
+    elif complete is not None and complete > 300:
+        flags.add('OVER_300MS')
+    lt = a.get('long') or []
+    return _result(a, 'pageswitch', 0.0, complete, settled, flags, untimed=False, to=a.get('to'), first=first,
+                   blankMs=round(blank[-1]['t'] - blank[0]['t'], 1) if blank else 0, cls=a.get('cls'), errors=(a.get('errors') or [])[:5],
+                   longN=len(lt), longMs=sum(x['d'] for x in lt), longMax=max((x['d'] for x in lt), default=0))
+
+
 def grade_pass(name: str, acts: list) -> list:
     out, bars, rth = [], None, None
     last_live = None
@@ -925,6 +960,8 @@ def grade_pass(name: str, acts: list) -> list:
             r = [g_popup(a)]
         elif k == 'scangrid':
             r = [g_scangrid(a)]
+        elif k == 'pageswitch':
+            r = [g_pageswitch(a)]
         elif k == 'live':
             # a chunk with no base of its own starts from the previous chunk's last frame (what the chart showed then)
             if not a.get('base') and last_live is not None:
@@ -1303,6 +1340,15 @@ def self_check() -> None:
     lv = [r for r in grade_pass('x', [c1, c2]) if r.get('kind') == 'live' and r.get('complete') is not None]
     assert not any(r['i'] == 0 for r in lv), ('a tick with no frame before it was timed', lv)
     assert [r['key'] for r in lv if r['i'] == 1] == [900], ('an unchanged price at a chunk start was timed, or a change was not', lv)
+    # (2026-11-30) pageswitch: painted = on the route, not busy, text >= half the settled; a skeleton frame is not painted;
+    # an error is PAGE_ERROR; a near-empty main is BLANK
+    ps = {'i': 0, 'kind': 'pageswitch', 'sub': '/charts -> /dashboard', 'key': 1000.0, 'to': '/dashboard', 'cls': 0.0, 'errors': [], 'frames': [
+        {'t': 1010, 'p': '/charts', 'txt': 900, 'busy': 0}, {'t': 1080, 'p': '/dashboard', 'txt': 5, 'busy': 1},
+        {'t': 1200, 'p': '/dashboard', 'txt': 300, 'busy': 2}, {'t': 1450, 'p': '/dashboard', 'txt': 700, 'busy': 0}, {'t': 2100, 'p': '/dashboard', 'txt': 1000, 'busy': 0}]}
+    g = g_pageswitch(ps)
+    assert g['complete'] == 450.0 and g['settled'] == 1100.0 and g['first'] == 80.0 and 'BLANK' in g['flags'] and 'OVER_300MS' in g['flags'], g
+    g2 = g_pageswitch({**ps, 'errors': [{'kind': 'exception', 'text': 'x', 't': 40}], 'cls': 0.3})
+    assert 'PAGE_ERROR' in g2['flags'] and 'JUMP' in g2['flags'], g2
     print('grade_acts self-check: ok (pan gap/jump, wheel direction/limit, range, legend, indicators, session, search, list switch, layout, resize, background return, first open, popup, live ticks)')
 
 
