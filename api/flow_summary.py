@@ -337,6 +337,11 @@ def _latest_date(conn, source: str = "stocks"):
     return dated[0][0]
 
 
+#: The flow columns `compute_top_conviction` reads: the board's projection (and nothing else reads these rows).
+_BOARD_COLUMNS = ("Symbol", "Type", "CallPut", "Side", "Strike", "Spot", "Premium", "Volume", "Color",
+                  "ExpirationDate", "Dte", "MktCap", "Sector", "ER")
+
+
 def _fetch_latest_rows(source: str = "stocks") -> tuple[str | None, list[dict]]:
     if not os.path.exists(DB_PATH):
         return None, []
@@ -351,8 +356,11 @@ def _fetch_latest_rows(source: str = "stocks") -> tuple[str | None, list[dict]]:
         # compute_top_conviction keeps — a row it would keep (is_swp/is_blk and
         # not is_ml) always matches this LIKE, so output is unchanged (verified
         # identical live 2026-07-23); Python remains the final authority.
+        # ⭐ (2026-11-30) ONLY the columns `compute_top_conviction` reads (`_BOARD_COLUMNS`, held to its `r.get(...)`
+        # keys by tests/test_flow_board_columns.py): measured on web's leader, building a dict of all 28 columns per
+        # row ran every sample, holding the GIL that member requests wait on. Same rows, same board.
         cur = conn.execute(
-            "SELECT * FROM flow WHERE source = ? AND CreatedDate = ? "
+            f"SELECT {', '.join(_BOARD_COLUMNS)} FROM flow WHERE source = ? AND CreatedDate = ? "
             "AND (UPPER(Type) LIKE '%SW%' OR UPPER(Type) LIKE '%BL%') "
             "AND UPPER(Type) NOT LIKE 'ML/%'",
             (source, latest),

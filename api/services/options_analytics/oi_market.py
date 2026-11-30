@@ -62,6 +62,11 @@ def _key(pair: dict) -> tuple:
     return (pair["session"], pair["prior_session"])
 
 
+#: The scan yields the GIL every this many contracts, for this long (member requests share the process).
+YIELD_EVERY = 5000
+YIELD_S = 0.005
+
+
 def build(pair: dict) -> dict:
     """BLOCKING: one scan of both files. Pure over the pair's two paths; runs on the background thread
     (and directly in tests)."""
@@ -80,6 +85,10 @@ def build(pair: dict) -> dict:
         compared = 0
         for contract, und, exp, cp, strike_m, oi, prior_oi, vol in rows:
             compared += 1
+            if compared % YIELD_EVERY == 0:
+                # ⭐ (2026-11-30) a pure-Python pass over every contract held web's GIL in every sample taken on the
+                # leader (it rebuilds after each restart), so member requests waited behind it: give the GIL away.
+                time.sleep(YIELD_S)
             s = stocks.get(und)
             if s is None:
                 s = stocks[und] = {"contracts": 0, "oi": 0, "prior_oi": 0,
