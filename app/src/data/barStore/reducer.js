@@ -1665,8 +1665,14 @@ function _riseNeverShrinks(state, action, out, joinedDeeper, ctx) {
     const seam = state.bars.find((b) => b.t === out.bars[0].t)
     return !!seam && Math.abs(out.bars[0].c / seam.c - 1) <= BASIS_EPS
   }
+  // ⛔ (review of #3448, R1) WHAT A COMPLETE WINDOW MAY DROP. `window_complete === true` (the server: nothing older exists
+  // before its cutoff) proves gone only the held rows the SERVER once served: those at or after the entry's `restFrom`
+  // (the oldest row any answer or server window carried) and older than the window. Rows below `restFrom` came from the
+  // lake or a device copy and stay. Without the signal nothing older is dropped (the END below keeps it all).
+  const complete = !!win && win.window_complete === true
+  const served = finite(state.restFrom) ? state.restFrom : Infinity
   if (!gap || (exhausted && claimed)) {
-    const kept = older.filter((b) => b.t < floor)
+    const kept = older.filter((b) => b.t < floor || (exhausted && b.t < served))
     if (!kept.length) return out
     const bars = out.bars.length ? prependOlder(out.bars, kept) : kept
     return finalize(out, { bars: Object.freeze(bars), restFrom, depthFloor,
@@ -1683,8 +1689,11 @@ function _riseNeverShrinks(state, action, out, joinedDeeper, ctx) {
   // held row at the window's oldest bar, closes within BASIS_EPS), keeping every held row older than the window under the
   // new rev; an unproven seam (another basis there) stays staged. (Was: kept below a FULL window only, dropped below a
   // short one, review N1 of #3438; superseded by this owner rule.)
-  if (ending && seamProven()) {
-    const glued = out.bars.length ? prependOlder(out.bars, state.bars) : older
+  // R1: under a COMPLETE window the server-served rows older than it are gone; the rest (below restFrom) stay. Without the
+  // signal every held row older than the window stays, at a proven seam.
+  if (ending && (complete || seamProven())) {
+    const keep = complete ? older.filter((b) => b.t < served) : older
+    const glued = !keep.length ? out.bars : out.bars.length ? prependOlder(out.bars, keep) : keep
     if (glued === out.bars) return out
     return finalize(out, { bars: Object.freeze(glued), restFrom, depthFloor }, ctx)
   }

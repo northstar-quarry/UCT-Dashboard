@@ -74,6 +74,53 @@ describe('H1: a short re-read window never deletes the held rows older than it',
   })
 })
 
+describe('R1 (review of #3448): what a COMPLETE window may drop', () => {
+  // held: the lake's rows below restFrom (ALL[0..999], LOCAL), then rows the server served (ALL[1000..]). The server now
+  // starts at ALL[2000]: it deleted ALL[1000..1999], which it once served.
+  async function play(signal) {
+    const request = vi.fn((url) => {
+      const to = /[?&]to=([^&]+)/.exec(url)
+      const srv = ALL.slice(2000)
+      if (!to) return Promise.resolve(ans(srv.slice(-N_ANS), { history_rev: 6 }))
+      const d = decodeURIComponent(to[1])
+      const n = Number(/[?&]bars=(\d+)/.exec(url)[1])
+      const upTo = srv.filter((b) => etDate(b.t) <= d)
+      return Promise.resolve(ans(upTo.slice(-n), { history_rev: 6, complete_through: null,
+        ...(signal ? { window_complete: upTo.length < n } : {}) }))
+    })
+    const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
+    registry.acquire(K)
+    registry.dispatch(K, { type: ACTION.REST_FULL, key: K, payload: ans(ALL.slice(1000)) })
+    registry.dispatch(K, { type: ACTION.LAKE_HIT, key: K, payload: { sym: 'SIM', bars: ALL.slice(0, 1001) } })
+    const held = registry.getSnapshot(K)
+    const seen = []
+    registry.subscribe(K, () => { const x = registry.getSnapshot(K); seen.push({ n: x.bars.length, h: x.historyRev }) })
+    const net = createNetwork({ registry, isHidden: () => false, onVisible: () => () => {}, request })
+    for (let i = 0; i < 6 && registry.getSnapshot(K).historyRev !== 6; i++) {
+      net.fetchOnce(K, { full: true })
+      await vi.advanceTimersByTimeAsync(50)
+    }
+    return { held, s: registry.getSnapshot(K), seen }
+  }
+
+  it('R1a window_complete: the rows the server once served and deleted go; the lake rows below restFrom stay', async () => {
+    const { held, s, seen } = await play(true)
+    expect(held.bars[0].t, 'non-vacuous: the lake rows joined below restFrom').toBe(ALL[0].t)
+    expect(held.restFrom).toBe(ALL[1000].t)
+    expect(s.historyRev).toBe(6)
+    expect(s.bars.filter((b) => b.t < ALL[1000].t).length, 'the lake rows').toBe(1000)
+    expect(s.bars.some((b) => b.t >= ALL[1000].t && b.t < ALL[2000].t), 'the server-served rows it deleted').toBe(false)
+    const before = seen.filter((x) => x.h === 5)
+    expect(Math.min(...before.map((x) => x.n)), 'never below the held depth while staged').toBeGreaterThanOrEqual(held.bars.length)
+  })
+
+  it('R1b without the signal (an older server): nothing older is dropped', async () => {
+    const { held, s } = await play(false)
+    expect(s.historyRev).toBe(6)
+    expect(s.bars.map((b) => b.t)).toEqual(held.bars.map((b) => b.t))
+  })
+})
+
 // ── W1: D/W/M ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const T0 = Date.UTC(2026, 10, 10, 15, 0)   // Tue 2026-11-10 10:00 ET
@@ -154,4 +201,46 @@ describe('W1: a shallower answer of another history never replaces a deeper held
     const answered = seen.filter((x) => x.rest)
     expect(Math.min(...answered.map((x) => x.n)), 'never the shallow answer alone').toBeGreaterThanOrEqual(3000)
   })
+
+  it('W3 (review of #3448, 3): a WEEKLY key: the date-labelled deep rows meet the answer at its oldest week (the seam rule)', async () => {
+    const fridays = (n, last) => {
+      const out = []
+      const d = new Date(`${last}T00:00:00Z`)
+      while (out.length < n) { out.push(d.toISOString().slice(0, 10)); d.setUTCDate(d.getUTCDate() - 7) }
+      return out.reverse()
+    }
+    let rev = 5
+    let k = 1
+    const request = vi.fn(async (url) => {
+      if (url.startsWith('/api/bars-history/')) {
+        return { ticker: 'SIM', tf: 'W', sealed: true, last_sealed: '2026-11-06', bars: fridays(1200, '2026-11-06').map((t) => dbar(t, 100 * k)) }
+      }
+      const n = Number(/[?&]bars=(\d+)/.exec(url)[1])
+      return { ticker: 'SIM', tf: 'W', bars: fridays(Math.min(n, 1201), '2026-11-13').map((t) => dbar(t, 100)), contract: 1,
+        grid: 'plain', cache_key: 'b1:SIM:W:plain', history_rev: rev, history_epoch: 400000000, adj_basis: null }
+    })
+    const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
+    const key = keyOf({ sym: 'SIM', tf: 'W' })
+    registry.acquire(key)
+    const net = createNetwork({ registry, request, isHidden: () => false, onVisible: () => () => {} })
+    net.fetchOnce(key, { depth: fullBarsFor('W') })
+    await vi.advanceTimersByTimeAsync(50)
+    const held = registry.getSnapshot(key)
+    expect(held.bars.length, 'non-vacuous: the weekly deep history joined').toBeGreaterThanOrEqual(1200)
+    const seen = []
+    registry.subscribe(key, () => { const x = registry.getSnapshot(key); seen.push({ n: x.bars.length, h: x.historyRev }) })
+    rev = 6
+    net.fetchOnce(key, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(registry.getSnapshot(key).historyRev).toBe(6)
+    expect(registry.getSnapshot(key).bars.length).toBe(held.bars.length)
+    expect(Math.min(...seen.filter((x) => x.h === 6).map((x) => x.n))).toBeGreaterThanOrEqual(held.bars.length)
+    // CONTROL (the seam rule, as intraday): deep rows on another basis (x2) are refused at the join, never glued
+    rev = 7
+    k = 2
+    net.fetchOnce(key, { full: true })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(registry.getSnapshot(key).bars.every((b) => b.c === 100), 'never a x2 row glued').toBe(true)
+  })
 })
+
