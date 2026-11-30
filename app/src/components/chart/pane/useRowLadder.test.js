@@ -234,13 +234,14 @@ describe('startOnKeyChange at the non-monotone levels', () => {
 
 describe('startOnKeyChange re-checks a low remembered level', () => {
   it('already at a remembered 2 that could be 1: the switch tightens to 1', () => {
-    const fitsAt = { 0: false, 1: true, 2: true }
+    let key = 'A'
+    // A needs the ticker (2); B's row fits at 1, but at 2 it fits too: only a re-check finds the 1
+    const fits = { A: { 0: false, 1: false, 2: true }, B: { 0: false, 1: true, 2: true } }
     function useLow(props) {
       const [level, setLevel] = useState(2)
-      useRowLadder({ on: true, max: 9, level, setLevel, isClipped: () => !(fitsAt[level] ?? true), ...props })
+      useRowLadder({ on: true, max: 9, level, setLevel, isClipped: () => !(fits[key][level] ?? true), ...props })
       return level
     }
-    let key = 'A'
     const { result, rerender } = renderHook((p) => useLow({ ...p, startOnKeyChange: true, deferKey: key, startLevelFor: () => 2 }), { initialProps: { width: 800, content: 'A' } })
     key = 'B'
     rerender({ width: 800, content: 'B' })
