@@ -50,11 +50,12 @@ const dispatch = (action) => act(() => {
 })
 
 describe('useBarSnapshotBars — status → frame (intraday)', () => {
+  // (follow-up of #3381) 27: `_historyUnavailable` (that press's deep history failed, was shed or answered partial: the rows shown).
   // (follow-up of #3380) 26: `_historyPartial` (a press painted short of its view past the hold, deep history still due).
   // (2026-11-29, #3227) 25 bindings: `_historyStaging` (a corrected history held for its deeper rows: StockChart's currentness
   // reads it as UPDATING). The legacy source returns it too (always false), so the two hooks keep ONE binding list.
   const BINDINGS = [
-    '_customBaseIntraday', '_hasOverride', '_histMutateRef', '_histPrependOn', '_historyPartial', '_historyStaging', '_idbBasisMismatch',
+    '_customBaseIntraday', '_hasOverride', '_histMutateRef', '_histPrependOn', '_historyPartial', '_historyStaging', '_historyUnavailable', '_idbBasisMismatch',
     '_intradayLike', '_isCustomTf', '_lastTailStatusRef', '_loadOlder', '_resolveDailyTodaySeed',
     '_staleContext', '_symU', '_tailCatchupRef', '_tfSwitchHold', 'bars', 'compareData', 'dailyRepairTodayRef',
     'data', 'error', 'idbBarsRef', 'idbReadyForRef', 'isValidating', 'mutate', 'paintSymRef',

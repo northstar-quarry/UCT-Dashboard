@@ -1657,5 +1657,6 @@ export function useLegacyChartBars({
     _historyStaging: false,
     // (the BarStore source's press painted short of its view past the hold, follow-up of #3380; the legacy source never)
     _historyPartial: false,
+    _historyUnavailable: 0,
   }
 }

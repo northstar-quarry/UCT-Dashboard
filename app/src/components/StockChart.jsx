@@ -9651,7 +9651,7 @@ function StockChartBody({
     bars, data, error, mutate, isValidating, compareData, idbReadyForRef, idbBarsRef,
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
-    _histPrependOn, _loadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold, _historyStaging, _historyPartial,
+    _histPrependOn, _loadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold, _historyStaging, _historyPartial, _historyUnavailable,
   } = useChartBars({
     sym, resolvedTf, _barsTf, _econId, showExtended, isIntraday, dedupMs, breadthSeries, replayCutoff,
     // (owner, 2026-11-27) the date box's anchor: an intraday chart reads the window ending at the date (the key the
@@ -21472,6 +21472,17 @@ function StockChartBody({
         </div>
       )}
       {showSkeleton && <ChartSkeleton label={_study ? 'Loading chart…' : `Loading ${sym}…`} />}
+      {/* ⛔ (follow-up of #3381) A PRESS PAINTED SHORT OF ITS VIEW IS NEVER A SILENT SHORT CHART. Its deep history failed, was
+          shed or answered partial for now: an honest, non-busy note with the rows shown, on every host. Still coming: a host
+          with the pressed timeframe's pending marker (onTfHold, ChartPane) shows that; any other host gets this note. */}
+      {!showSkeleton && _historyUnavailable > 0 && (
+        <div className={styles.historyNote} role="status" data-testid="chart-history-unavailable">
+          Full history unavailable, {_historyUnavailable.toLocaleString('en-US')} bars shown.
+        </div>
+      )}
+      {!showSkeleton && !_historyUnavailable && _historyPartial && !onTfHold && (
+        <div className={styles.historyNote} role="status" data-testid="chart-history-loading">Loading full history…</div>
+      )}
       {showFatalError && (
         <div className={styles.error} {...RENDER_UNAVAILABLE}>
           <span>{error?.historyShort ? `Couldn't load the full price history for ${sym}.` : _study ? 'Failed to load the chart' : `Failed to load chart for ${sym}`}</span>

@@ -11,6 +11,11 @@
 // complete history: the pressed timeframe's existing pending marker (onTfHold -> ChartTfBar data-pending) stays on
 //   R3 (red first) the deep history lands only after the bound: pending through the hold AND past it while the short page
 //      is painted; cleared once the deep rows land
+// (follow-up of #3381, F1)
+//   R4 the edge AND the origin's full read fail · R5 the history answers partial (its retry due): not pending, and the
+//      honest note "Full history unavailable, N bars shown." (chart-history-unavailable)
+//   R6 a host with no onTfHold: past the bound the same minimal note says the history is still loading
+//      (chart-history-loading), gone once it lands
 // The lightweight-charts mock is the timeframe-press rail's (StockChart.tfSwitchFromDaily). All prices are synthetic.
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { render, cleanup, act } from '@testing-library/react'
@@ -176,15 +181,23 @@ const dayBar = (t) => {
 }
 const DEEP = 4000
 const wait = (ms) => act(() => new Promise((r) => setTimeout(r, ms)))
-function serve({ historyLatency = 300 } = {}) {
+// `history`: 'ok' (the sealed deep history), 'fail' (the edge errors, and the origin's full read it queues fails too) or
+// 'partial' (the web's shallow fallback: sealed AND partial, 300 older rows)
+function serve({ historyLatency = 300, history = 'ok' } = {}) {
+  let dTails = 0
   vi.stubGlobal('fetch', vi.fn((url) => {
     const u = String(url)
     const ok = (body) => { const r = { ok: true, status: 200, headers: { get: () => null }, json: async () => body }; r.clone = () => r; return r }
+    const down = () => { const r = { ok: false, status: 502, headers: { get: () => null }, json: async () => ({ error: 'down' }) }; r.clone = () => r; return r }
     if (/\/api\/bars-history\//.test(u)) {
       T.historyAsks = (T.historyAsks || 0) + 1
-      const body = { ticker: 'SYN', tf: 'D', sealed: true, last_sealed: '2026-11-10', bars: weekdays(DEEP, '2026-11-10').map(dayBar) }
+      if (history === 'fail') return new Promise((res) => setTimeout(() => res(down()), historyLatency))
+      const body = history === 'partial'
+        ? { ticker: 'SYN', tf: 'D', sealed: true, partial: true, last_sealed: '2026-11-10', bars: weekdays(900, '2026-11-10').map(dayBar) }
+        : { ticker: 'SYN', tf: 'D', sealed: true, last_sealed: '2026-11-10', bars: weekdays(DEEP, '2026-11-10').map(dayBar) }
       return new Promise((res) => setTimeout(() => res(ok(body)), historyLatency))
     }
+    if (history === 'fail' && /\/api\/bars\/[^?]+\?tf=D(&|$)/.test(u) && dTails++ > 0) return Promise.resolve(down())
     const m = u.match(/\/api\/bars\/([^?]+)\?tf=([^&]+)/)
     if (!m) return Promise.resolve(ok({}))
     if (m[2] === '1') return Promise.resolve(ok({ ticker: 'SYN', tf: '1', bars: minutes() }))
@@ -295,9 +308,47 @@ describe('a cold 1m -> D press under a zoomed-out view paints once, covering it 
     expect(isDaily(realCandles().at(-1)), 'past the bound the held page painted').toBe(true)
     expect(frame().from, 'the painted page is short of the view (the case under test)').toBeLessThan(0)
     expect(calls.at(-1)?.v, 'a short page past the bound read as the complete history (not pending)').toBe(true)
+    expect(document.querySelector('[data-testid="chart-history-loading"]'), 'the note beside the pending marker').toBeNull()
     while (Date.now() - t0 < late + 1200 && calls.at(-1)?.v !== false) await wait(100)
     expect(T.historyAsks).toBeGreaterThan(0)
     expect(calls.at(-1)?.v, 'still pending after the deep rows landed').toBe(false)
     expect(frame().from, 'the deep rows cover the view').toBeGreaterThanOrEqual(0)
+  }, 60_000)
+  // ⛔⛔ (follow-up of #3381, F1) A FAILED DEEP HISTORY IS NOT A SETTLED ONE: the press ends its busy marker and the chart says
+  // so in a small note (`chart-history-unavailable`, the rows shown), never a silent short chart, never busy forever
+  for (const [label, history] of [['R4 the edge and the full read both fail', 'fail'], ['R5 the history answers partial (its retry due)', 'partial']]) {
+    it(`${label}: not pending, and the unavailable note with the rows shown`, async () => {
+      serve({ historyLatency: 100, history })
+      const calls = []
+      const view = render(<StockChart sym="SYN" tf="1" backgroundWarm={false} forceExtendedHours={false} onTfHold={(v) => calls.push(v)} />)
+      await wait(500)
+      zoomOut(1500)
+      view.rerender(<StockChart sym="SYN" tf="D" backgroundWarm={false} forceExtendedHours={false} onTfHold={(v) => calls.push(v)} />)
+      let note = null
+      for (let i = 0; i < 60 && !note; i++) { await wait(50); note = document.querySelector('[data-testid="chart-history-unavailable"]') }
+      expect(isDaily(realCandles().at(-1)), 'the held rows painted').toBe(true)
+      expect(note, 'a short chart whose deep history failed read as complete').not.toBeNull()
+      expect(note.textContent).toMatch(/^Full history unavailable, [\d,]+ bars shown\.$/)
+      expect(calls.at(-1), 'busy after the deep history failed').toBe(false)
+      expect(document.querySelector('[data-testid="chart-history-loading"]')).toBeNull()
+    }, 30_000)
+  }
+
+  // ⛔ (follow-up of #3381) A HOST WITH NO PENDING MARKER (no onTfHold: the grid cell, the admin flow chart, D/W/M-only hosts)
+  // gets the same minimal note while the deep history is still coming past the bound; a host with the marker does not
+  it('R6 no onTfHold: past the bound, still short with the deep history due, the loading note; gone once it lands', async () => {
+    const late = TF_SWITCH_EMPTY_HOLD_MS + 1500
+    serve({ historyLatency: late })
+    const view = render(<StockChart sym="SYN" tf="1" backgroundWarm={false} forceExtendedHours={false} />)
+    await wait(500)
+    zoomOut(1500)
+    const t0 = Date.now()
+    view.rerender(<StockChart sym="SYN" tf="D" backgroundWarm={false} forceExtendedHours={false} />)
+    while (Date.now() - t0 < TF_SWITCH_EMPTY_HOLD_MS + 600) await wait(100)
+    expect(isDaily(realCandles().at(-1))).toBe(true)
+    expect(document.querySelector('[data-testid="chart-history-loading"]'), 'a short page past the bound read as complete').not.toBeNull()
+    while (Date.now() - t0 < late + 1200 && document.querySelector('[data-testid="chart-history-loading"]')) await wait(100)
+    expect(document.querySelector('[data-testid="chart-history-loading"]'), 'the loading note after the deep rows landed').toBeNull()
+    expect(document.querySelector('[data-testid="chart-history-unavailable"]')).toBeNull()
   }, 60_000)
 })

@@ -528,11 +528,14 @@ export function useBarSnapshotBars({
   const _shortPressRef = useRef(null)
   const _shortArmed = !!key && _shortPressRef.current?.key === key
   const _deepWatch = _dateSwitch || _shortArmed
-  const _deepDue = useSyncExternalStore(
+  // the deep history's state: 'due' (more is coming), 'unavailable' (its read failed, was shed, or answered partial for now:
+  // network.deepUnavailable, follow-up of #3381 F1) or 'done' (joined, or nothing older exists)
+  const _deepState = useSyncExternalStore(
     useCallback((cb) => (key && _deepWatch && store.network?.subscribeSettled ? store.network.subscribeSettled(key, cb) : () => {}), [store, key, _deepWatch]),
-    () => (key && _deepWatch ? !!store.deepPending?.(key) : false),
-    () => false,
+    () => (!key || !_deepWatch ? 'done' : store.deepPending?.(key) ? 'due' : store.deepUnavailable?.(key) ? 'unavailable' : 'done'),
+    () => 'done',
   )
+  const _deepDue = _deepState === 'due'
   const _viewNeedRows = _dateSwitch ? viewNeedOfSpan(_shownWidthOf(_chartRef)) : 0
   const _viewShort = _dateSwitch && _deepDue && chosen.length < _viewNeedRows
   const _emptyHold = _fromOtherTf && _emptySwitchRef.current.key === key && !_emptySwitchRef.current.done
@@ -564,9 +567,15 @@ export function useBarSnapshotBars({
   // pressed timeframe's existing pending marker, ChartTfBar `data-pending` / aria-busy) until the deep rows land or the
   // join settles. A join that settles with nothing more coming makes the short chart the truth: no marker. Remembered
   // per key, as the press's need, because once the new timeframe paints it is no longer a switch (`_fromOtherTf`).
-  if (_viewShort) _shortPressRef.current = { key, need: _viewNeedRows }
-  else if (_shortPressRef.current && (_shortPressRef.current.key !== key || !_deepDue || !((all?.length ?? 0) < _shortPressRef.current.need))) _shortPressRef.current = null
-  const _historyPartial = !!bars?.length && !!key && _shortPressRef.current?.key === key
+  // ⛔⛔ (follow-up of #3381, F1) ...AND A DEEP HISTORY THAT FAILED IS NOT ONE THAT SETTLED. The full read failing or shed, or a
+  // partial answer the last word (its retry due), read deepPending false: the marker cleared and a still-short chart read
+  // as complete. Those end the busy state but leave an honest note (`_historyUnavailable`: the rows shown, StockChart's
+  // "history unavailable" note); only the join's "nothing more exists" (`done`) makes the short chart the truth.
+  if (_dateSwitch && _deepState !== 'done' && chosen.length < _viewNeedRows) _shortPressRef.current = { key, need: _viewNeedRows }
+  else if (_shortPressRef.current && (_shortPressRef.current.key !== key || _deepState === 'done' || !((all?.length ?? 0) < _shortPressRef.current.need))) _shortPressRef.current = null
+  const _shortShown = !!bars?.length && !!key && _shortPressRef.current?.key === key
+  const _historyPartial = _shortShown && _deepDue
+  const _historyUnavailable = _shortShown && _deepState === 'unavailable' ? bars.length : 0
   // (what this chart has SHOWN of a device copy, per key and view: see `_deviceRefused`). ⛔ Written after the commit, never
   // during the render (review of #2558, P4-L1): a render React throws away (a transition something else suspends, an
   // interrupted render) would otherwise mark a view as shown that never was, and the next render, possibly after the bucket
@@ -876,6 +885,6 @@ export function useBarSnapshotBars({
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
     _histPrependOn, _loadOlder, _symU, _idbBasisMismatch: false, _staleContext, _tfSwitchHold, _historyStaging,
-    _historyPartial,
+    _historyPartial, _historyUnavailable,
   }
 }
