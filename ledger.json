@@ -22328,6 +22328,56 @@
     "REX",
     "NMRK"
    ]
+  },
+  {
+   "id": "cloud/46369909337-1/COV-def-dd-arrows",
+   "at": "2026-11-30T06:56:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "KLAC",
+    "SXT",
+    "GPK",
+    "HASI",
+    "HWM",
+    "ALNT",
+    "SRRK",
+    "ASND",
+    "ROP",
+    "WHR",
+    "PNR",
+    "GPRE",
+    "ADUS"
+   ],
+   "reused": [
+    "KLAC",
+    "SXT",
+    "GPK",
+    "HASI",
+    "HWM",
+    "ALNT",
+    "SRRK",
+    "ASND",
+    "ROP",
+    "WHR",
+    "PNR",
+    "GPRE",
+    "ADUS"
+   ]
+  },
+  {
+   "id": "cloud/46369909337-1/COV-def-tabs",
+   "at": "2026-11-30T06:56:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PLAY",
+    "MEDP",
+    "BFLY"
+   ],
+   "reused": [
+    "PLAY",
+    "MEDP",
+    "BFLY"
+   ]
   }
  ]
 }
