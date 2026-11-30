@@ -989,9 +989,9 @@ function TbItem({ icon, label, hint = null, on = false, sub = false }) {
   )
 }
 
-export default function ChartsWorkspace({ hidden = false, routeHidden = false, disposeRef = null }) {
+export default function ChartsWorkspace({ hidden = false, routeHidden = false, routeLayer = false, disposeRef = null }) {
   const generation = useSyncExternalStore(onPrefsUserChange, prefsGeneration, prefsGeneration)
-  return <ChartsWorkspaceBoard key={generation} boardHidden={hidden === true} routeHidden={routeHidden === true} disposeRef={disposeRef} />
+  return <ChartsWorkspaceBoard key={generation} boardHidden={hidden === true} routeHidden={routeHidden === true} routeLayer={routeLayer === true} disposeRef={disposeRef} />
 }
 
 // ⛔ Kept out of the hook call's default so the empty list is one stable identity.
@@ -1009,7 +1009,12 @@ const SAVE_STATE_TIPS = {
   failed: 'Couldn’t save the latest changes. Click retry.',
 }
 
-function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, disposeRef = null }) {
+function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeLayer = false, disposeRef = null }) {
+  // ⚡ (2026-11-30) THE LAYER ROUTE KEEP (ChartsDeskHost): hidden behind another page, this workspace stays mounted and
+  // connected; `awayLive` is true while it is so hidden, and everything of its own that would run (a measure, the pre-mount,
+  // the snapshot, the agent, a key handler, the desk's owner lock) stands down on it. Its board's handle is set 'hidden'
+  // (the layout effect by `setRouteHidden`), which pauses every feed, poll, loop and shortcut of the board itself.
+  const awayLive = routeLayer && routeHidden
   const isPhonePortrait = useMediaQuery('(max-width: 640px)')
   // A rotated phone (coarse pointer, short landscape viewport) also gets the
   // chart-first shell — TradingView's rotate-to-fullscreen. Without this the
@@ -1149,19 +1154,22 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, dispos
       setRowHeight(computeRowHeight(el.clientHeight))
       setGridWidth(el.clientWidth - bodyPad * 2)
     }
+    if (awayLive) return
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()
     // boardHidden: the body is not rendered while hidden, so returning has to measure it again.
-  }, [computeRowHeight, merged, boardHidden])
+    // (2026-11-30) kept behind another page (the layer route keep): not observed; the return measures again
+  }, [computeRowHeight, merged, boardHidden, awayLive])
 
   // While hidden, keys typed on the page in the main window are not the desk's (deskKeyGate.js).
+  // (2026-11-30) so are keys typed on another page while the layer route keep holds this workspace behind it
   useEffect(() => {
-    if (!boardHidden) return undefined
+    if (!boardHidden && !awayLive) return undefined
     markDeskHidden(true)
     return () => markDeskHidden(false)
-  }, [boardHidden])
+  }, [boardHidden, awayLive])
 
   // Layout state — seed from prefs or default.
   const [layout, setLayout] = useState(() => parseLayout(prefs?.charts_workspace_layout) || DEFAULT_LAYOUT)
@@ -1227,6 +1235,9 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, dispos
   const [, setDeferTick] = useState(0)
   const setRouteHidden = (h) => {
     routeHiddenRef.current = !!h
+    // the LAYER route keep: nothing is torn down, so nothing must be written before the commit; the handle is SET (its
+    // listeners told: feeds muted, loops parked) in the commit that hides or shows the workspace (the layout effect below)
+    if (routeLayer) return
     if (h && layerMode) {
       const front = currentBoardRef.current?.slot
       deferredSlotsRef.current = new Set(keptBoardsRef.current.map((k) => k.slot).filter((sl) => sl !== front))
@@ -2441,7 +2452,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, dispos
   // ⛔ Declared AFTER applyTfToCharts on purpose (it reads it).
   const deepLinkAppliedRef = useRef(false)
   useEffect(() => {
-    if (boardHidden) { deepLinkAppliedRef.current = false; return }
+    if (boardHidden || awayLive) { deepLinkAppliedRef.current = false; return }
     if (deepLinkAppliedRef.current || prefsLoading) return
     const link = readChartsLink(typeof window !== 'undefined' ? window.location.search : '')
     deepLinkAppliedRef.current = true
@@ -2454,7 +2465,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, dispos
       window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest}`)
     } catch { /* history unavailable — lingering params are harmless */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefsLoading, boardHidden])
+  }, [prefsLoading, boardHidden, awayLive])
 
   // Replace a whole widget object in place — used by the widget-level tab system,
   // which routes every tab add/close/select and per-active-tab color/opts edit
@@ -2648,14 +2659,14 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, dispos
   useEffect(() => {
     // A workspace kept alive behind another page comes back through this door too, so a URL that
     // arrives on the return is read the same way a fresh mount reads it.
-    if (boardHidden) { ensureWidgetAppliedRef.current = false; return }
+    if (boardHidden || awayLive) { ensureWidgetAppliedRef.current = false; return }
     if (ensureWidgetAppliedRef.current || prefsLoading) return
     ensureWidgetAppliedRef.current = true
     const want = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '').get('ensure')
     if (!want) return
     if (layoutRef.current?.widgets?.some(w => w.type === want)) return
     handleAddWidget(want, undefined, { instant: true })
-  }, [prefsLoading, handleAddWidget, boardHidden])
+  }, [prefsLoading, handleAddWidget, boardHidden, awayLive])
 
 
   // Commit a pending smart-placement add (Place / Enter / click the ghost). Mirrors
@@ -2733,7 +2744,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, dispos
   isMobileRef.current = isMobile
   useEffect(() => {
     const onOpen = (e) => {
-      if (isMobileRef.current) return
+      if (isMobileRef.current || routeHiddenRef.current) return
       setCompareIntent(e?.detail || null)
       openCompareRef.current()
     }
@@ -3556,8 +3567,9 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, dispos
   }
   // The owner lock lives as long as this workspace does. Its release is what makes a record
   // recoverable, so a route change frees it at once; a page that dies frees it with the page.
+  // (2026-11-30) kept behind another page by the layer route keep, it lets the lock go as a route change did before
   useEffect(() => {
-    if (!deskUid) return undefined
+    if (!deskUid || awayLive) return undefined
     let gone = false
     let release = null
     const lock = holdOwnerLock(deskUid, deskOwnerRef.current)
@@ -3571,7 +3583,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, dispos
       gone = true
       release?.()
     }
-  }, [deskUid])
+  }, [deskUid, awayLive])
 
   // Deliberately NOT done inside a setLayout updater: React invokes updaters
   // twice under StrictMode, which would queue a second popped board and open a
@@ -3768,6 +3780,21 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, dispos
       for (const k of keptBoardsRef.current) k.vis.dispose()
     }
   }, [keepAliveOn, dropKeptBoards])
+  // ⚡ (2026-11-30) THE LAYER ROUTE KEEP'S HIDE AND SHOW, in the commit that applies it (before its paint). The hide pauses
+  // the board in front through its handle (every feed muted, loop parked, shortcut and poll stood down) and closes the
+  // workspace's menus; the show sets it 'visible': the feeds' catch-ups run in THIS task, so the first frame on the return
+  // shows the current bars, never the ones from when the member left (#3457's rule). No effect re-runs.
+  useLayoutEffect(() => {
+    if (!routeLayer || !keepAliveOn) return
+    const v = currentBoardRef.current?.vis
+    if (!v || v.ownState === 'disposed') return
+    if (routeHidden) {
+      try { closeToolbarMenus() } catch { /* a menu already gone */ }
+      onLayerHideRef.current?.()
+      v.set('hidden')
+    } else v.set('visible')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeHidden, routeLayer])
   // (2026-11-30) a shown workspace's board in front is never left 'hidden' by a route hide whose render was abandoned (a
   // navigation that did not commit): effects run only while shown, so this corrects it in the first commit it can
   useLayoutEffect(() => {
@@ -3818,7 +3845,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, dispos
   const premountRef = useRef(null)
   const warmsRef = useRef(new Map())   // (F2) dock id -> { state: 'warming' | 'ready' | 'failed' }
   useEffect(() => {
-    if (!premountOn || gridMode || boardHidden) return undefined
+    if (!premountOn || gridMode || boardHidden || awayLive) return undefined
     const keyOf = (tpl) => String(tpl.id)
     const step = () => {
       const src = premountSrcRef.current
@@ -3927,7 +3954,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, dispos
       window.removeEventListener('pointerdown', onInput, opts)
       window.removeEventListener('wheel', onInput, opts)
     }
-  }, [premountOn, gridMode, boardHidden])
+  }, [premountOn, gridMode, boardHidden, awayLive])
   // a switch, a closed tab or a new pin may leave room or a new nearest board: look again after the next quiet spell
   // (the active tab moves with `keptBoards`: every member switch rewrites the kept list)
   useEffect(() => { premountRef.current?.poke() }, [keptBoards, prefs?.[DOCK_PREF], myLayouts])
@@ -3945,7 +3972,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, dispos
   useEffect(() => {
     const onKey = (e) => {
       if (!(e.ctrlKey && e.altKey && (e.key === 'j' || e.key === 'J'))) return
-      if (jwHotkeyCtx.current.boardHidden) return
+      if (jwHotkeyCtx.current.boardHidden || routeHiddenRef.current) return
       if (jwHotkeyCtx.current.gridMode) return
       if (activeChartRef.current != null) return
       e.preventDefault()
@@ -4085,7 +4112,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, dispos
   // never from the board on screen and never while the board is still provisional. Off unless armed (the flag).
   const snapshotOn = useMemo(() => { try { return boardSnapshotEnabled() } catch { return false } }, [])
   useEffect(() => {
-    if (!snapshotOn || boardHidden) return undefined
+    if (!snapshotOn || boardHidden || awayLive) return undefined
     if (prefsLoading || prefsProvisional || prefsReadFailed || !loadedFromPrefsRef.current) return undefined
     const op = beginPrefsOp()
     let gone = false
@@ -4099,7 +4126,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, dispos
       }, () => {})
     }, BOARD_SNAPSHOT_WRITE_MS)
     return () => { gone = true; clearTimeout(t) }
-  }, [snapshotOn, boardHidden, prefsLoading, prefsProvisional, prefsReadFailed, loadedBoardSeq,   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [snapshotOn, boardHidden, awayLive, prefsLoading, prefsProvisional, prefsReadFailed, loadedBoardSeq,   // eslint-disable-line react-hooks/exhaustive-deps
     prefs?.charts_workspace_layout, prefs?.charts_workspace_groups, prefs?.charts_active_template, prefs?.chart_settings,
     prefs?.charts_merged, prefs?.charts_theme, prefs?.charts_default_chart_widget, prefs?.theme])
 
@@ -4440,7 +4467,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, dispos
   // adapter) and the visible board below — it never writes prefs itself.
   const agentAccessOn = useAgentAccess(auth)
   // A hidden board is not the page showing: it offers no Agent and registers no page host for it.
-  const agentAllowed = agentAccessOn && !boardHidden
+  const agentAllowed = agentAccessOn && !boardHidden && !awayLive
   // The panel's code is fetched in the background before the first open, so that open slides
   // in on the first click instead of waiting on the download.
   useEffect(() => {
@@ -4732,7 +4759,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, dispos
     gridControl: gridAgentControl,
   }), [])   // eslint-disable-line react-hooks/exhaustive-deps
   // ⭐ W2-C1: the app-level Agent host knows this page's host; /charts keeps its own dock + panel below (`owned`).
-  useAgentPageHost(boardHidden ? null : 'charts', agentHost, { owned: true })
+  useAgentPageHost(boardHidden || awayLive ? null : 'charts', agentHost, { owned: true })
   // ⭐ INDICATORS ⇄ AGENT (2026-10-12) — while the Agent is available here, a chart's Create Indicator /
   // Modify door opens the Agent on THAT chart (it asks what to build) instead of the chart-side dock.
   // The toolbar names its chart `chartId` or `chartId:tabId`; the host names it `chartId~tabId`. A

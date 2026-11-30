@@ -7,17 +7,22 @@
 //   RK4 kept past KEPT_BOARD_MAX_HIDDEN_MS: its teardown (disposeRef) runs once and it unmounts
 //   RK5 with the keep off (the default here: jsdom reports no device memory) a route change unmounts it, as before
 //   RK6 a pop-out open: the desk hold applies (hidden prop, live), not the route keep
+//   RL-H1 (2026-11-30) the LAYER route keep: one instance kept CONNECTED (its effects never torn down), its wrapper out of
+//         the page (inert, aria-hidden, fixed, marked) while away and back on return; its SWR reads poll only while shown
+//   RL-H2 the layer route keep with a pop-out open: the desk hold, and the wrapper takes no space
 //   RK7 the host tells the workspace it is hidden BEFORE the hide tears its effects down (its board handle must say hidden
 //       when its charts' cleanups run), and shown on the return
 import { render, act, cleanup, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, Outlet, useNavigate } from 'react-router-dom'
 import { vi, test, expect, beforeEach, afterEach } from 'vitest'
 
-const S = vi.hoisted(() => ({ created: 0, live: 0, props: null, disposed: 0, order: [] }))
+const S = vi.hoisted(() => ({ created: 0, live: 0, props: null, disposed: 0, order: [], swr: null }))
 vi.mock('./ChartsWorkspace', async () => {
   const { useEffect, useState, useLayoutEffect } = await import('react')
+  const { useSWRConfig } = await import('swr')
   return {
     default: function StubWorkspace(props) {
+      S.swr = useSWRConfig()
       useState(() => { S.created += 1; return 0 })
       S.props = props
       // a stream subscription and a poll, as the real board's widgets make in their effects
@@ -40,7 +45,8 @@ import { registerPopout } from '../../lib/popoutRegistry'
 let navigate
 function Nav() { navigate = useNavigate(); return null }
 let keep = true
-function Shell() { return (<><Nav /><ChartsDeskHost routeKeep={keep} /><Outlet /></>) }
+let layer = false
+function Shell() { return (<><Nav /><ChartsDeskHost routeKeep={keep} routeLayer={layer} /><Outlet /></>) }
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)) })
 async function at(route) {
   render(
@@ -60,7 +66,7 @@ const go = async (to) => { await act(async () => { navigate(to) }); await settle
 const ws = () => document.querySelector('[data-testid="workspace"]')
 const shown = (el) => { for (let n = el; n; n = n.parentElement) if (n.style && n.style.display === 'none') return false; return true }
 
-beforeEach(() => { Object.assign(S, { created: 0, live: 0, props: null, disposed: 0, order: [] }); keep = true })
+beforeEach(() => { Object.assign(S, { created: 0, live: 0, props: null, disposed: 0, order: [], swr: null }); keep = true; layer = false })
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
 test('RK1-RK3 one instance kept hidden across a route change, nothing of it live while away, shown on return', async () => {
@@ -118,3 +124,41 @@ test('RK7 the hide is written before the effects are torn down; the show on the 
   expect(S.order).toContain('show')
 })
 
+
+const wrapper = () => ws()?.parentElement
+
+test('RL-H1 the layer route keep: one instance, connected while away, its wrapper out of the page; SWR only while shown', async () => {
+  layer = true
+  await at('/charts')
+  expect(S.live, 'NON-VACUITY: live on /charts').toBe(1)
+  expect(S.swr.isVisible(), 'NON-VACUITY: shown, its reads poll').toBe(true)
+  expect(wrapper().hasAttribute('inert')).toBe(false)
+  await go('/journal')
+  expect(S.created).toBe(1)
+  expect(S.live, 'the layer route keep tore the workspace effects down (the reconnect a return then pays)').toBe(1)
+  expect(S.props.routeHidden).toBe(true)
+  expect(S.props.routeLayer).toBe(true)
+  expect(wrapper().hasAttribute('inert'), 'the hidden workspace can take focus or keys').toBe(true)
+  expect(wrapper().getAttribute('aria-hidden')).toBe('true')
+  expect(wrapper().hasAttribute('data-charts-route-hidden')).toBe(true)
+  expect(S.swr.isVisible(), 'the hidden workspace reads still poll').toBe(false)
+  await go('/charts')
+  expect(S.created, 'the return mounted a new workspace').toBe(1)
+  expect(S.live).toBe(1)
+  expect(S.props.routeHidden).toBe(false)
+  expect(wrapper().hasAttribute('inert')).toBe(false)
+  expect(wrapper().hasAttribute('data-charts-route-hidden')).toBe(false)
+  expect(S.swr.isVisible()).toBe(true)
+})
+
+test('RL-H2 the layer route keep with a pop-out open: the desk hold, and the wrapper takes no space', async () => {
+  layer = true
+  await at('/charts')
+  const off = registerPopout({ id: 'rlh2', kind: 'widget' })
+  try {
+    await go('/journal')
+    expect(S.props.hidden).toBe(true)
+    expect(S.props.routeHidden).toBe(false)
+    expect(wrapper().style.display, 'the wrapper of a desk-held workspace takes space on the page').toBe('contents')
+  } finally { if (typeof off === 'function') act(() => off()) }
+})

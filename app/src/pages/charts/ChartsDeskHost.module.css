@@ -1,0 +1,16 @@
+/* (2026-11-30) the layer route keep (ChartsDeskHost.jsx): the wrapper of a workspace kept behind another page.
+   Shown, it is a plain box the workspace fills, as <main>'s first child was before. Hidden, it leaves the page's flow at
+   the rect it had (set inline), is never painted or hit (content-visibility skips its contents whatever they set,
+   visibility and pointer-events for the box itself) and nothing in it touches the layout of the page in front. */
+.routeLayer {
+  height: 100%;
+  min-height: 0;
+}
+.routeLayerHidden {
+  position: fixed;
+  visibility: hidden;
+  pointer-events: none;
+  contain: strict;
+  content-visibility: hidden;
+  z-index: -1;
+}

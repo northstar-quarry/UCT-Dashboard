@@ -17,7 +17,9 @@ import { useLocation } from 'react-router-dom'
 import lazy from '../../utils/lazyWithRetry'
 import { subscribePopouts, hasOpenPopouts, isDeskLaunchPending } from '../../lib/popoutRegistry'
 import { importChartsWorkspace, loadedChartsWorkspace } from './chartsWorkspaceImporter'
-import { chartsRouteKeepOn, KEPT_BOARD_HIDDEN_DISPOSE_MS, KEPT_BOARD_MAX_HIDDEN_MS } from './boardKeepAlive'
+import { SWRConfig } from 'swr'
+import { boardKeepAliveMode, chartsRouteKeepOn, KEPT_BOARD_HIDDEN_DISPOSE_MS, KEPT_BOARD_MAX_HIDDEN_MS } from './boardKeepAlive'
+import styles from './ChartsDeskHost.module.css'
 
 // ⭐ (2026-11-30, page switches: rig 46461779439) THE WORKSPACE OUTLIVES A ROUTE CHANGE. Leaving /charts unmounted it, and
 // every return rebuilt the whole board: text at ~300 ms, five charts' canvases only at 3.4-4.1 s, long tasks to 347 ms.
@@ -29,6 +31,24 @@ import { chartsRouteKeepOn, KEPT_BOARD_HIDDEN_DISPOSE_MS, KEPT_BOARD_MAX_HIDDEN_
 // turns it off (boardKeepAlive.js chartsRouteKeepOn). With a pop-out open the desk hold below applies instead (the
 // workspace stays live for its windows).
 
+// ⚡ (2026-11-30, the 40 ms scoreboard 46516651324: /uct-20 -> /charts 1,265 ms, first frame at +895 ms; /options-flow
+// -> /charts 826 ms) A RETURN IS A FLIP, NOT A RECONNECT, IN THE LAYER MODE. Behind an <Activity>, showing the board IS
+// reconnecting every effect under it: one 848 ms frame (the reveal's render 92 ms, its layout effects 85 ms, a setState
+// in one of them flushing every passive effect in the same task: the bar store's re-subscribe re-hydrating 87 ms, the
+// charts' updateChart 43 ms; forced style 96 ms; GC 217 ms). Where the board keep-alive is in its LAYER mode (the
+// default: boardKeepAlive.js), the route keep now hides the workspace the way a kept layer board is hidden: it stays
+// mounted and every effect stays connected, its wrapper is taken out of the page (fixed at the rect it had, size-
+// contained, content-visibility hidden, inert, aria-hidden), and its board's visibility handle says 'hidden', so every
+// feed, poll, frame loop and shortcut of the board is PAUSED through the handle's contract (boardVisibility.js) and the
+// workspace's own effects stand down on `routeHidden` (ChartsWorkspace: no measure, no pre-mount, no snapshot, no agent,
+// no key handler, its URL door re-read on the return; its SWR reads poll only while shown, below). The return shows the
+// wrapper again and sets the handle 'visible' in the commit that shows it: the feeds' catch-ups run in that task, so the
+// first frame shows the CURRENT bars (#3457's rule), and nothing re-mounts. The <Activity> mode ('1') keeps the
+// <Activity> route keep. `routeLayer` (tests) overrides the mode's choice.
+// a kept workspace's own SWR reads (outside its board slots, which have their own) poll only while it is shown
+const DESK_HOLD_STYLE = { display: 'contents' }
+const swrWhileShown = (shownRef) => (parent) => ({ ...parent, isVisible: () => shownRef.current && (parent?.isVisible ? parent.isVisible() : true) })
+
 // ⭐ `loaded`: once App.jsx's boot prefetch has landed, the workspace renders in the shell's first commit
 // rather than behind a fallback and React's 300 ms reveal throttle (ChartsDeskHost.firstCommit.test.jsx)
 const ChartsWorkspace = lazy(importChartsWorkspace, { loaded: loadedChartsWorkspace })
@@ -39,7 +59,7 @@ const isChartsPath = (pathname) => /^\/charts\/?$/i.test(pathname)
 /** The /charts route element: routing still resolves, and the host owns what shows. */
 export function ChartsRouteSlot() { return null }
 
-export default function ChartsDeskHost({ fallback = null, routeKeep = null }) {
+export default function ChartsDeskHost({ fallback = null, routeKeep = null, routeLayer = null }) {
   const { pathname } = useLocation()
   const windowOpen = useSyncExternalStore(subscribePopouts, hasOpenPopouts)
   // Desktop app only: the desk has records to bring back. Hidden here until the windows exist.
@@ -49,6 +69,8 @@ export default function ChartsDeskHost({ fallback = null, routeKeep = null }) {
   // (2026-11-30) the route keep: read once; `kept` = the workspace was opened and is kept for a return
   const [keepOn] = useState(() => (routeKeep == null ? chartsRouteKeepOn() : !!routeKeep))
   const [kept, setKept] = useState(false)
+  // (2026-11-30) the layer mode's route keep: the workspace stays connected, paused through its board's handle
+  const [layerKeep] = useState(() => keepOn && (routeLayer == null ? boardKeepAliveMode() === 'layer' : !!routeLayer))
   if (keepOn && onCharts && !kept) setKept(true)
   const desk = held && windowOpen
   // hidden behind another page, no pop-out window needing it live: the route keep
@@ -85,11 +107,43 @@ export default function ChartsDeskHost({ fallback = null, routeKeep = null }) {
     lastRouteHiddenRef.current = routeHidden
     try { disposeRef.current?.setRouteHidden?.(routeHidden) } catch { /* the workspace's own render writes it too */ }
   }
+  // the layer route keep's wrapper: the rect it had on /charts, read as it goes (the page it leaves is still laid out),
+  // so the hidden workspace keeps its size (its charts keep their canvases, nothing is laid out again on the return)
+  const wrapRef = useRef(null)
+  const hiddenRectRef = useRef(null)
+  const shownRef = useRef(!routeHidden)
+  shownRef.current = !routeHidden
+  const [swrValue] = useState(() => swrWhileShown(shownRef))
+  if (layerKeep && routeHidden && hiddenRectRef.current == null) {
+    const r = wrapRef.current?.getBoundingClientRect?.()
+    hiddenRectRef.current = r && r.width > 0 && r.height > 0 ? { top: r.top, left: r.left, width: r.width, height: r.height } : { top: 0, left: 0, width: 0, height: 0 }
+  } else if (!routeHidden) hiddenRectRef.current = null
   if (!mounted) return null
+  const workspace = <ChartsWorkspace hidden={!onCharts && !routeHidden} routeHidden={routeHidden} routeLayer={layerKeep} disposeRef={disposeRef} />
+  if (layerKeep) {
+    const rect = hiddenRectRef.current
+    return (
+      <Suspense fallback={onCharts ? fallback : null}>
+        <SWRConfig value={swrValue}>
+          <div
+            ref={wrapRef}
+            className={routeHidden ? styles.routeLayerHidden : onCharts ? styles.routeLayer : undefined}
+            // the desk hold (a pop-out open, the workspace hidden by its own `hidden` prop): the wrapper takes no space
+            style={routeHidden && rect ? { top: rect.top, left: rect.left, width: rect.width, height: rect.height } : onCharts ? undefined : DESK_HOLD_STYLE}
+            inert={routeHidden}
+            aria-hidden={routeHidden ? true : undefined}
+            data-charts-route-hidden={routeHidden ? '' : undefined}
+          >
+            {workspace}
+          </div>
+        </SWRConfig>
+      </Suspense>
+    )
+  }
   return (
     <Suspense fallback={onCharts ? fallback : null}>
       <Activity mode={routeHidden ? 'hidden' : 'visible'}>
-        <ChartsWorkspace hidden={!onCharts && !routeHidden} routeHidden={routeHidden} disposeRef={disposeRef} />
+        {workspace}
       </Activity>
     </Suspense>
   )
