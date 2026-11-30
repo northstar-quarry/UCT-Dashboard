@@ -37,7 +37,7 @@ const WL = {
 const mutateMine = vi.fn()
 vi.mock('swr', () => ({
   default: (key) => {
-    if (key === '/api/watchlists') return { data: [WL], mutate: mutateMine }
+    if (key === '/api/watchlists?include_prebuilt=0') return { data: [WL], mutate: mutateMine }
     if (key === '/api/watchlists/public') return { data: [], mutate: () => {} }
     if (key === '/api/watchlists/prebuilt') return { data: [], mutate: () => {} }
     return { data: [], mutate: () => {} }

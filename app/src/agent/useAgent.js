@@ -19,7 +19,7 @@ import { protectionRefusal, undoProtectionRefusal, protectedOpenLayout, isProtec
 import { compareSubjectElsewhere } from './capabilities/comparePhrases'
 import { chartRailRefusal, RAIL_MARK, chartEffects, chartPickStale, keepTickers, createdTickers } from './chartRail'
 import { screenChartReuse, REUSE_NOTE } from './chartReuse'
-import { stateRailDecision, noteApplied, noteBeforeRows, STATE_RAIL_MARK, notDoneAdds, notDoneLine, subjectIdsOf, nextTurnSubjects } from './stateRail'
+import { stateRailDecision, noteApplied, noteBeforeRows, STATE_RAIL_MARK, notDoneAdds, notDoneLine, subjectIdsOf, nextTurnSubjects, objectIdsOf, createdSince } from './stateRail'
 import { lastTouchedDrawing } from './capabilities/drawings'
 import { lastCreatedList } from './capabilities/watchlist'
 import { replyRelation, QUESTION_TTL_MS, CONTINUE_CHOICES, continueQuestion } from './pendingTask'
@@ -934,6 +934,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   // indicator(s) the latest changes touched, the drawing last drawn or changed. Only these may be restyled by "make it …"
   // (what the subject was when the member SPOKE joins it: a step of this turn that already ran never narrows "them all")
   const turnSubjectsRef = useRef({ ids: new Set(), previous: null })
+  // (AUDIT finding ii) the exact objects on the board when this request opened: what the state rail may let the request change
+  // as its OWN (created since) — an object the request made, never one the member had
+  const requestObjectsRef = useRef(null)
   const subjectIds = (withTurnStart = true) => {
     const out = subjectIdsOf(memoryRef.current, epochOf(host), lastTouchedDrawing())
     if (withTurnStart) for (const id of turnSubjectsRef.current.ids) out.add(id)
@@ -1012,7 +1015,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       let listSnaps = null
       try { listSnaps = getTargetKind('watchlist')?.list?.(host) || null } catch { listSnaps = null }
       const scope = { watchlists: listSnaps ? listSnaps.length : null, lists: listSnaps ? listSnaps.map(l => ({ ref: l.ref, name: l.name, symbols: (l.symbols || []).map(x => String(x).toUpperCase()) })) : null }
-      const d = stateRailDecision(plan, { words: railWordsRef.current, mode: stateMode, subjects: subjectIds(), picked: railPickedRef.current, ...railMemoryOf(), scope })
+      const d = stateRailDecision(plan, { words: railWordsRef.current, mode: stateMode, subjects: subjectIds(), picked: railPickedRef.current, ...railMemoryOf(), scope, createdNow: createdSince(host, requestObjectsRef.current) })
       // (D19) an irreversible save-over: its approval CARD is the confirmation (the plan runs as a proposal)
       if (d?.card) railCardRef.current = true
       else if (d?.text) { r = d.text; railAskRef.current = d.ask ? { ...d.ask, plan } : null }
@@ -2842,6 +2845,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     setBusy(true)
     // ⭐ PHASE 2: everything this message commits is one turn of session memory ("do the same on the others")
     turnSubjectsRef.current = nextTurnSubjects(turnSubjectsRef.current, memoryRef.current, epochOf(host), lastTouchedDrawing(), host)
+    requestObjectsRef.current = objectIdsOf(host)
     memoryRef.current.beginTurn()
     try {
       // a layout opened since the last turn drops the board's refs — on BOTH paths: NL-1 sends memory to the model
