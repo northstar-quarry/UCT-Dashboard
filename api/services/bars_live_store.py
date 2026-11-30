@@ -578,7 +578,11 @@ def _ingest_once(payload: dict, epoch, ffb, seq: int, rows: list) -> dict:
             else:
                 if r is not None:
                     _gaps_from_restored_locked(r)
-                if seq > 1:
+                # A missed start: pushes of this epoch were ACKNOWLEDGED by a process before this one (`acked`; an
+                # older forwarder has none, and its seq was the acknowledged count + 1). A seq gap alone is harmless:
+                # a seq names one payload, and an unacknowledged one never reached a store.
+                missed = int(payload.get("acked") or 0) > 0 if "acked" in payload else seq > 1
+                if missed:
                     _state["resyncs_requested"] += 1
                     return {"accepted": 0, "resync": True, "epoch_ms": _state["epoch_ms"]}
                 _begin_epoch_locked(epoch, ffb)

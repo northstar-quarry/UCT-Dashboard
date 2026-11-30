@@ -73,6 +73,13 @@ PUSH_MAX_ROWS = int(os.environ.get("BARS_LIVE_PUSH_MAX_ROWS", "12000") or 12000)
 #: The push not yet acknowledged, re-sent BYTE FOR BYTE with its own (epoch, seq) until the tier answers it, so the
 #: tier can answer a push it already applied as a duplicate instead of applying it again.
 _pending: Optional[dict] = None
+#: ⛔ A push's `seq` is its OWN: one per payload built, never reused for different rows (review of #3490, F1). It was
+#: the acknowledged count + 1, so after an applied push whose answer was lost and whose resend was refused (4xx), the
+#: next push carried other rows under the applied seq and the tier answered it as a duplicate: nothing written, the
+#: rows acknowledged anyway. `acked` (the epoch's acknowledged pushes) tells the tier about a missed start instead.
+_send_seq = 0
+#: A capped push keeps this share of its rows for the OLDEST dirty buckets, so a long backlog cannot starve them.
+PUSH_OLDEST_SHARE = 0.1
 #: Successful flushes in the current epoch (the tier uses it to spot a missed start).
 _epoch_flushes: int = 0
 _watermark_ms: int = 0
@@ -110,7 +117,8 @@ def resync(now_ms: Optional[int] = None) -> None:
 
 
 def _new_epoch(now_ms: Optional[int], carry: bool) -> None:
-    global _epoch_ms, _first_full_bucket_s, _b0_bucket_s, _epoch_flushes
+    global _epoch_ms, _first_full_bucket_s, _b0_bucket_s, _epoch_flushes, _send_seq
+    _send_seq = 0
     now_ms = int(now_ms if now_ms is not None else time.time() * 1000)
     b0 = (now_ms // 1000) // BUCKET_S * BUCKET_S
     carried: dict[str, dict[int, tuple]] = {}
@@ -220,10 +228,16 @@ def bucket_row(sym: str, bucket: int) -> Optional[list]:
 def take_payload(max_rows: Optional[int] = None) -> dict:
     """The next push: every dirty bucket, at most `max_rows` (PUSH_MAX_ROWS) of them, the newest first. A push that
     left any behind is not `complete` and carries no watermark."""
+    global _send_seq
     cap = PUSH_MAX_ROWS if max_rows is None else max_rows
     ordered = sorted(_dirty, key=lambda k: (-k[1], k[0]))
-    dirty = ordered[:cap] if cap and cap > 0 else ordered
+    if cap and cap > 0 and len(ordered) > cap:
+        oldest = int(cap * PUSH_OLDEST_SHARE)
+        dirty = ordered[:cap - oldest] + (ordered[-oldest:] if oldest else [])
+    else:
+        dirty = ordered
     complete = len(dirty) == len(ordered)
+    _send_seq += 1
     rows = []
     for sym, bucket in dirty:
         r = bucket_row(sym, bucket)
@@ -242,7 +256,8 @@ def take_payload(max_rows: Optional[int] = None) -> dict:
     _b0_dirty.clear()
     payload = {
         "epoch_ms": _epoch_ms,
-        "seq": _epoch_flushes + 1,
+        "seq": _send_seq,
+        "acked": _epoch_flushes,
         "first_full_bucket_ms": None if _first_full_bucket_s is None else _first_full_bucket_s * 1000,
         # ⛔ The proof's watermark only with a push that carried every dirty row (a capped one left buckets behind).
         "watermark_ms": (_watermark_ms or None) if complete else None,
@@ -454,8 +469,9 @@ def status() -> dict:
 
 
 def _reset_for_tests() -> None:
-    global _epoch_ms, _first_full_bucket_s, _watermark_ms, _b0_bucket_s, _epoch_flushes, _pending
+    global _epoch_ms, _first_full_bucket_s, _watermark_ms, _b0_bucket_s, _epoch_flushes, _pending, _send_seq
     _pending = None
+    _send_seq = 0
     _epoch_ms = _first_full_bucket_s = _b0_bucket_s = None
     _watermark_ms = 0
     _epoch_flushes = 0

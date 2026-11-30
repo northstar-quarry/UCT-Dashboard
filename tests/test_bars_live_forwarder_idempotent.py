@@ -167,3 +167,60 @@ def test_a_resend_of_a_push_still_being_applied_is_answered_in_progress(tier, mo
     release.set()
     t.join(10)
     assert first[0]["accepted"] == 1 and _push(1)["duplicate"] is True
+
+
+# ── review of #3490: F1 (a seq is never reused for different rows), N1 (the oldest are not starved) ─────────────────
+def test_f1_an_applied_push_whose_resend_is_refused_never_hides_the_next_push_s_rows(fwd, tier):
+    store, writes = tier
+    _am("AAA", T0)
+    p = ing.next_payload()
+    assert store.ingest(p)["accepted"] == 1             # applied on the tier...
+    ing.push_failed(p)                                   # ...but the answer was lost
+    again = ing.next_payload()
+    assert again is p
+    ing.push_failed(again, status=422)                   # the resend is refused: its rows go back to dirty
+    _am("BBB", T0)
+    q = ing.next_payload()
+    assert q["seq"] != p["seq"]                          # a NEW payload, a new seq
+    out = store.ingest(q)
+    assert out.get("duplicate") is not True and out["accepted"] == 2      # AAA again and BBB: written
+    assert writes == [1, 2]
+    ing.push_answered(q, out)
+    assert store._state["watermark_ms"] == q["watermark_ms"]              # the proof moved with WRITTEN rows
+
+
+def test_f1_every_payload_built_gets_its_own_seq_and_an_epoch_starts_at_one(fwd):
+    a = ing.take_payload()
+    b = ing.take_payload()                               # e.g. after a refused push
+    assert b["seq"] == a["seq"] + 1 and b["acked"] == 0
+    ing.mark_connected(now_ms=(T0 + 400) * 1000)
+    c = ing.take_payload()
+    assert c["seq"] == 1 and c["acked"] == 0 and ing.status()["epoch_flushes"] == 0
+
+
+def test_f1_a_seq_gap_in_a_known_epoch_is_harmless(tier):
+    store, writes = tier
+    assert _push(1)["accepted"] == 1
+    assert _push(4)["accepted"] == 1                     # 2 and 3 were never acknowledged anywhere
+    assert writes == [1, 1]
+
+
+def test_f1_a_new_epoch_resyncs_only_when_pushes_were_acknowledged_elsewhere(tier):
+    store, writes = tier
+    p = {"epoch_ms": 5, "seq": 3, "acked": 0, "first_full_bucket_ms": FFB, "watermark_ms": FFB,
+         "rows": [["AAA", FFB // 1000, 1, 2, 1, 2, 20]], "resend_as_is": True}
+    assert store.ingest(p)["accepted"] == 1              # unacknowledged sends before it: no missed start
+    q = dict(p, epoch_ms=6, seq=4, acked=2)
+    assert store.ingest(q).get("resync") is True         # acknowledged by a process before this one
+    old = {k: v for k, v in q.items() if k not in ("acked", "resend_as_is")}
+    old.update(epoch_ms=7, seq=2)
+    assert store.ingest(old).get("resync") is True       # an older forwarder: seq was acked + 1, as before
+
+
+def test_n1_a_capped_push_keeps_a_share_for_the_oldest_buckets(fwd, monkeypatch):
+    monkeypatch.setattr(ing, "PUSH_OLDEST_SHARE", 0.25)
+    for k in range(8):
+        _am("AAA", T0 + 300 * k)
+    p = ing.take_payload(max_rows=4)
+    got = sorted(r[1] for r in p["rows"])
+    assert T0 in got and T0 + 300 * 7 in got and len(got) == 4 and p["watermark_ms"] is None
