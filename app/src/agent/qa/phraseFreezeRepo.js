@@ -122,7 +122,7 @@ export function freezeSuite({ it, expect, label, owns, measure }) {
     }
   })
 
-  it(`${label}: every exception is well-formed (approvedBy "AUDIT" or "owner", a reason, an exact delta, the PR)`, () => {
+  it(`${label}: every exception is well-formed and unexpired (approvedBy "AUDIT" or "owner" — the owner for deixis.js, a reason, an exact delta, the PR, an expires date; no new deixis.js exception)`, () => {
     const { errors } = validateExceptions(baseline.exceptions, known)
     if (errors.length) throw new Error(`[phrase freeze] malformed exception(s); none of them applies:\n  ${errors.join('\n  ')}\n\n${FREEZE_RULE}`)
   })
@@ -141,7 +141,7 @@ export function freezeSuite({ it, expect, label, owns, measure }) {
     if (cmp.increases.length) {
       const over = (r) => r.measured - r.baseline - r.allowed
       const rows = cmp.increases.map(r => `${r.file} ${r.metric}: ceiling ${r.baseline}${r.allowed ? ` (+${r.allowed} approved)` : ''} → now ${r.measured} (+${over(r)})`)
-      const example = cmp.increases.map(r => JSON.stringify({ file: r.file, metric: r.metric, delta: over(r), reason: '<the safety defect this fixes, and why the model path cannot>', approvedBy: 'AUDIT', pr: 0 }))
+      const example = cmp.increases.map(r => JSON.stringify({ file: r.file, metric: r.metric, delta: over(r), reason: '<the safety defect this fixes, and why the model path cannot>', approvedBy: r.file === 'app/src/agent/deixis.js' ? 'owner' : 'AUDIT', pr: 0, expires: '<YYYY-MM-DD: when it must be retired>' }))
       throw new Error(`[phrase freeze] ${cmp.increases.length} metric(s) GREW:\n  ${rows.join('\n  ')}\n\n${FREEZE_RULE}\n\n` +
         `If this is a narrowly justified safety fix, add to "exceptions" in app/src/agent/qa/phraseFreeze.baseline.json (AUDIT verifies it):\n  ${example.join(',\n  ')}`)
     }

@@ -3,7 +3,8 @@
 //
 // RULE (grow-never, ratchet-down): every metric in phraseFreeze.baseline.json is a CEILING.
 //   - a metric above its ceiling → FAIL, unless the baseline's `exceptions` hold an approved entry covering exactly that
-//     increase ({ file, metric, delta, reason, approvedBy: "AUDIT" | "owner", pr }; a malformed entry FAILS, never applies).
+//     increase ({ file, metric, delta, reason, approvedBy: "AUDIT" | "owner", pr, expires }; a malformed or EXPIRED entry
+//     FAILS, never applies; deixis.js: the owner only, and no new exception — anti-creep R1–R3, see validateExceptions).
 //   - a metric below its ceiling → PASS, with a reminder to ratchet the ceiling down.
 // RATCHET (down only; refuses under CI and refuses while anything is over its ceiling):
 //   (app/) node src/agent/qa/phraseFreezeRatchet.mjs
@@ -12,7 +13,7 @@
 // registered catalog arms on the groups. What is measured and why: docs/agent/PHRASE_FREEZE.md.
 import { describe, it, expect } from 'vitest'
 import {
-  scanSource, claimMetrics, globToRegExp, isIgnoredPath, resolveBuckets, validateExceptions,
+  scanSource, claimMetrics, globToRegExp, isIgnoredPath, resolveBuckets, validateExceptions, DEIXIS_FILE, DEIXIS_GRANDFATHERED,
   compareMetrics, ratchetDown, filterMetrics, mergeMetrics, READER_METRICS, CLAIM_METRICS, REGISTERED_METRICS,
 } from './phraseFreeze'
 import { freezeSuite, measureSources, groupWords, ROUTING_FILE, VOCAB_FILE } from './phraseFreezeRepo'
@@ -66,9 +67,14 @@ describe('phrase freeze: the measurement', () => {
 })
 
 describe('phrase freeze: the rule', () => {
-  const base = { 'app/src/agent/deixis.js': { lines: 100, literals: 40, alternatives: 90 }, 'app/src/agent/capabilities/chart.js': { fast: 3, fastWhole: 2 } }
-  const known = { 'app/src/agent/deixis.js': READER_METRICS, 'app/src/agent/capabilities/chart.js': CLAIM_METRICS }
-  const good = { file: 'app/src/agent/deixis.js', metric: 'alternatives', delta: 2, reason: 'safety: a negation the rail must read', approvedBy: 'AUDIT', pr: 3120 }
+  // (anti-creep R2/R3: deixis.js takes no new exception, so the generic rule is shown on another reader file)
+  const P = 'app/src/agent/capabilities/chartPhrases.js'
+  const base = { 'app/src/agent/deixis.js': { lines: 100, literals: 40, alternatives: 90 }, [P]: { lines: 100, literals: 40, alternatives: 90 },
+    'app/src/agent/capabilities/chart.js': { fast: 3, fastWhole: 2 } }
+  const known = { 'app/src/agent/deixis.js': READER_METRICS, [P]: READER_METRICS, 'app/src/agent/capabilities/chart.js': CLAIM_METRICS }
+  const TODAY = '2026-11-29'
+  const good = { file: P, metric: 'alternatives', delta: 2, reason: 'safety: a negation the rail must read', approvedBy: 'AUDIT', pr: 3120, expires: '2026-12-21' }
+  const v = (list) => validateExceptions(list, known, { today: TODAY })
 
   it('an increase FAILS', () => {
     const r = compareMetrics({ ...base, 'app/src/agent/deixis.js': { lines: 100, literals: 40, alternatives: 91 } }, base)
@@ -95,15 +101,15 @@ describe('phrase freeze: the rule', () => {
   })
 
   it('an approved exception covers exactly its delta — no more', () => {
-    const { ok, errors } = validateExceptions([good], known)
+    const { ok, errors } = v([good])
     expect(errors).toEqual([])
-    const within = compareMetrics({ ...base, 'app/src/agent/deixis.js': { lines: 100, literals: 40, alternatives: 92 } }, base, ok)
+    const within = compareMetrics({ ...base, [P]: { lines: 100, literals: 40, alternatives: 92 } }, base, ok)
     expect(within.increases).toEqual([])
     expect(within.covered).toHaveLength(1)
-    const over = compareMetrics({ ...base, 'app/src/agent/deixis.js': { lines: 100, literals: 40, alternatives: 93 } }, base, ok)
+    const over = compareMetrics({ ...base, [P]: { lines: 100, literals: 40, alternatives: 93 } }, base, ok)
     expect(over.increases).toHaveLength(1)
     // an exception for one metric never covers another
-    const other = compareMetrics({ ...base, 'app/src/agent/deixis.js': { lines: 100, literals: 41, alternatives: 90 } }, base, ok)
+    const other = compareMetrics({ ...base, [P]: { lines: 100, literals: 41, alternatives: 90 } }, base, ok)
     expect(other.increases.map(x => x.metric)).toEqual(['literals'])
   })
 
@@ -120,26 +126,62 @@ describe('phrase freeze: the rule', () => {
       [{ ...good, metric: 'fast' }, /metric "fast"/],
       [{ ...good, approvedBy: 'AUDIT', extra: 1 }, /unknown key "extra"/],
       ['not an object', /not an object/],
+      [Object.fromEntries(Object.entries(good).filter(([k]) => k !== 'expires')), /missing "expires"/],
     ]
     for (const [e, why] of cases) {
-      const { ok, errors } = validateExceptions([e], known)
+      const { ok, errors } = v([e])
       expect(ok).toEqual([])
       expect(errors.join('\n')).toMatch(why)
     }
     expect(validateExceptions({}, known).errors).toEqual(['`exceptions` must be an array'])
-    expect(validateExceptions([{ ...good, pr: '#3120', approvedBy: 'owner', date: '2026-11-28' }], known).errors).toEqual([])
+    expect(v([{ ...good, pr: '#3120', approvedBy: 'owner', date: '2026-11-28' }]).errors).toEqual([])
   })
 
   it('the ratchet only ever lowers, keeps what an exception still covers, and refuses while anything is over', () => {
-    const now = { 'app/src/agent/deixis.js': { lines: 90, literals: 40, alternatives: 92 }, 'app/src/agent/capabilities/chart.js': { fast: 3, fastWhole: 1 } }
-    const { ok } = validateExceptions([good], known)
+    const now = { 'app/src/agent/deixis.js': { lines: 100, literals: 40, alternatives: 90 }, [P]: { lines: 90, literals: 40, alternatives: 92 },
+      'app/src/agent/capabilities/chart.js': { fast: 3, fastWhole: 1 } }
+    const { ok } = v([good])
     expect(ratchetDown(now, base, ok)).toEqual({
-      'app/src/agent/deixis.js': { lines: 90, literals: 40, alternatives: 90 },
+      'app/src/agent/deixis.js': { lines: 100, literals: 40, alternatives: 90 },
+      [P]: { lines: 90, literals: 40, alternatives: 90 },
       'app/src/agent/capabilities/chart.js': { fast: 3, fastWhole: 1 },
     })
-    expect(() => ratchetDown({ ...now, 'app/src/agent/deixis.js': { lines: 101, literals: 41, alternatives: 90 } }, base, ok)).toThrow(/only lowers/)
+    expect(() => ratchetDown({ ...now, [P]: { lines: 101, literals: 41, alternatives: 90 } }, base, ok)).toThrow(/only lowers/)
     // a tracked file that is gone drops out
     expect(Object.keys(ratchetDown({ 'app/src/agent/capabilities/chart.js': { fast: 1, fastWhole: 0 } }, base))).toEqual(['app/src/agent/capabilities/chart.js'])
+  })
+  // ── ANTI-CREEP (P0.2 freeze-debt record, AUDIT 11-29): R1 expires, R2 deixis.js needs the owner, R3 no new deixis.js exception
+  it('R1: an exception past its `expires` date is REJECTED, so the grown metric turns the freeze RED', () => {
+    const grown = { ...base, [P]: { lines: 100, literals: 40, alternatives: 92 } }
+    expect(compareMetrics(grown, base, v([good]).ok).increases).toEqual([])                       // before it expires: covered
+    const late = validateExceptions([good], known, { today: '2026-12-22' })
+    expect(late.ok).toEqual([])
+    expect(late.errors.join('\n')).toMatch(/expired on 2026-12-21/)
+    expect(compareMetrics(grown, base, late.ok).increases.map(x => x.metric)).toEqual(['alternatives'])   // RED
+    expect(validateExceptions([good], known, { today: '2026-12-21' }).errors).toEqual([])               // the last valid day
+    for (const bad of ['2026-13-01', '2026-02-30', '21-12-2026', '', 20261221]) {
+      expect(v([{ ...good, expires: bad }]).errors.join('\n')).toMatch(/expires must be a real date/)
+    }
+    // the default `today` is the real date: an entry that expired in the past never applies
+    expect(validateExceptions([{ ...good, expires: '2000-01-01' }], known).ok).toEqual([])
+  })
+  it('R2: a deixis.js exception requires the OWNER — AUDIT alone is rejected', () => {
+    const d = { ...good, file: DEIXIS_FILE, pr: 3303, expires: '2026-12-21' }
+    expect(v([{ ...d, approvedBy: 'AUDIT' }]).errors.join('\n')).toMatch(/requires the owner/)
+    expect(v([{ ...d, approvedBy: 'owner' }]).errors).toEqual([])
+    expect(v([{ ...good, approvedBy: 'AUDIT' }]).errors).toEqual([])                               // other files: AUDIT is enough
+  })
+  it('R3: no NEW deixis.js exception — only a grandfathered PR, expiring no later than its listed date', () => {
+    expect(Object.isFrozen(DEIXIS_GRANDFATHERED)).toBe(true)
+    expect(DEIXIS_GRANDFATHERED).toEqual({ 3303: '2026-12-21' })
+    const d = { ...good, file: DEIXIS_FILE, approvedBy: 'owner', expires: '2026-12-21' }
+    expect(v([{ ...d, pr: 3303 }]).errors).toEqual([])
+    expect(v([{ ...d, pr: '#3303' }]).errors).toEqual([])
+    expect(v([{ ...d, pr: 3400 }]).errors.join('\n')).toMatch(/no new deixis\.js exceptions: PR 3400/)
+    expect(v([{ ...d, pr: 3303, expires: '2026-12-22' }]).errors.join('\n')).toMatch(/may not expire after 2026-12-21/)
+    // a rejected entry never covers its delta
+    const grown = { ...base, [DEIXIS_FILE]: { lines: 100, literals: 40, alternatives: 92 } }
+    expect(compareMetrics(grown, base, v([{ ...d, pr: 3400 }]).ok).increases.map(x => x.metric)).toEqual(['alternatives'])
   })
 })
 

@@ -88,9 +88,9 @@ the fix. If such a fix must add reader code, the same PR adds one entry per grow
 array:
 
 ```json
-{ "file": "app/src/agent/deixis.js", "metric": "alternatives", "delta": 2,
+{ "file": "app/src/agent/spatialCheck.js", "metric": "alternatives", "delta": 2,
   "reason": "safety: 'not the one I clicked' must exclude the click (wrong-chart write #3101); the model plan cannot see the click",
-  "approvedBy": "AUDIT", "pr": 3120 }
+  "approvedBy": "AUDIT", "pr": 3120, "expires": "2026-12-31" }
 ```
 
 Each field has a rule:
@@ -102,7 +102,16 @@ Each field has a rule:
 - **`approvedBy`:** exactly `"AUDIT"` or `"owner"`. AUDIT verifies it in review. An entry that names AUDIT without
   AUDIT's GO is a review NO-GO.
 - **`pr`:** the PR number.
+- **`expires`:** required, a real date (`YYYY-MM-DD`). An exception is temporary debt. After that day the entry is
+  rejected: its delta stops applying, so the grown metric turns the rail red until the code is retired and the ceiling
+  ratcheted down, or the exception is re-approved with a new date.
 - **`date` and `note`:** optional.
+
+**deixis.js is closed** (anti-creep, AUDIT 11-29; the record is the P0.2 freeze-debt and retirement plan):
+
+- an exception on `app/src/agent/deixis.js` needs `"approvedBy": "owner"`; AUDIT alone is rejected;
+- no NEW exception on deixis.js: only a PR on `phraseFreeze.js` `DEIXIS_GRANDFATHERED` may hold one (today #3303,
+  expiring no later than 2026-12-21). Adding a PR to that list is a rail change that AUDIT and the owner review.
 
 A malformed entry fails the rail, so it never applies silently.
 

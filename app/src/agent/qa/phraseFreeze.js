@@ -189,10 +189,30 @@ export const CLAIM_METRICS = ['fast', 'fastWhole']
 export const ROUTING_METRICS = ['groups', 'words', 'wordAlternatives']
 export const VOCAB_METRICS = ['terms']
 const OPTIONAL_EXCEPTION_KEYS = new Set(['date', 'note'])
-const EXCEPTION_KEYS = ['file', 'metric', 'delta', 'reason', 'approvedBy', 'pr']
+const EXCEPTION_KEYS = ['file', 'metric', 'delta', 'reason', 'approvedBy', 'pr', 'expires']
 
-/** Validate the exceptions array; returns { ok: [...], errors: [...] }. A malformed entry is never applied. */
-export function validateExceptions(exceptions, knownMetrics) {
+// ⛔ ANTI-CREEP (P0.2 freeze-debt record, AUDIT 11-29). An exception is TEMPORARY debt, never a raised ceiling:
+//   R1  every entry carries `expires` (YYYY-MM-DD); past it the entry is REJECTED, so its delta stops applying and the grown
+//       metric turns the freeze red until it is ratcheted down or re-approved with a new date;
+//   R2  an exception on deixis.js needs the OWNER's approval (approvedBy "owner"), not AUDIT's alone;
+//   R3  no NEW exception on deixis.js: only a PR on this frozen list may hold one, expiring no later than its listed date.
+//       Adding to the list is a rail edit, reviewed by AUDIT and the owner.
+export const DEIXIS_FILE = 'app/src/agent/deixis.js'
+export const DEIXIS_GRANDFATHERED = Object.freeze({ 3303: '2026-12-21' })
+const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/
+const isIsoDay = (v) => {
+  const m = typeof v === 'string' ? ISO_DAY.exec(v) : null
+  if (!m) return false
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]))
+  return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3]
+}
+/** Today as YYYY-MM-DD (UTC): the day an `expires` date is compared with. */
+export const todayIso = () => new Date().toISOString().slice(0, 10)
+const prNumber = (pr) => (Number.isInteger(pr) ? pr : Number(String(pr).replace(/^#/, '')))
+
+/** Validate the exceptions array; returns { ok: [...], errors: [...] }. A malformed or expired entry is never applied.
+ *  `today` (YYYY-MM-DD) defaults to the real date; tests pass a fixed one. */
+export function validateExceptions(exceptions, knownMetrics, { today = todayIso() } = {}) {
   const errors = []
   const ok = []
   if (exceptions == null) return { ok, errors }
@@ -210,6 +230,17 @@ export function validateExceptions(exceptions, knownMetrics) {
     if (typeof e.reason !== 'string' || e.reason.trim().length < 20) bad.push('reason must say why this is a narrowly justified safety fix (20+ characters)')
     if (e.approvedBy !== 'AUDIT' && e.approvedBy !== 'owner') bad.push('approvedBy must be "AUDIT" or "owner"')
     if (!(Number.isInteger(e.pr) && e.pr > 0) && !(typeof e.pr === 'string' && /^#?[1-9][0-9]*$/.test(e.pr))) bad.push('pr must be the PR number (e.g. 3120 or "#3120")')
+    // R1: an exception is temporary
+    if (!isIsoDay(e.expires)) bad.push('expires must be a real date, YYYY-MM-DD (an exception is temporary debt)')
+    else if (e.expires < today) bad.push(`expired on ${e.expires}: ratchet the metric down, or re-approve the exception with a new date`)
+    if (e.file === DEIXIS_FILE) {
+      // R2: deixis.js is the owner's
+      if (e.approvedBy !== 'owner') bad.push('a deixis.js exception requires the owner (approvedBy "owner"), not AUDIT alone')
+      // R3: no new deixis.js exception
+      const cap = DEIXIS_GRANDFATHERED[prNumber(e.pr)]
+      if (!cap) bad.push(`no new deixis.js exceptions: PR ${e.pr} is not on the grandfathered list (${Object.keys(DEIXIS_GRANDFATHERED).join(', ')})`)
+      else if (isIsoDay(e.expires) && e.expires > cap) bad.push(`no new deixis.js exceptions: PR ${e.pr}'s exception may not expire after ${cap}`)
+    }
     if (bad.length) errors.push(`${where}: ${bad.join('; ')}`)
     else ok.push(e)
   })
