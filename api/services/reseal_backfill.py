@@ -312,30 +312,83 @@ class UndoLogFull(RuntimeError):
 
 def _changes_held(c) -> int:
     """Rows held, from the rowid's two ends (O(log n), never a scan under the write lock: review U1). Trims remove the
-    OLDEST rows (by `at`, so the lowest ids), so the span is the count."""
+    OLDEST rows (by `at`, so the lowest ids), so the span is the count; any hole in the ids (a trim by `at` that is not
+    a perfect id prefix, a rolled-back insert) only makes the span OVERCOUNT, which errs toward refusing: safe."""
     r = c.execute("SELECT MIN(id), MAX(id) FROM reseal_changes").fetchone()
     return 0 if r is None or r[0] is None else int(r[1]) - int(r[0]) + 1
 
 
 def _log_changes(sym: str, tf: str, before: dict, keys, reason: str) -> int:
     """Log the stored rows of `keys` (from `before`, {ts: (ts, o, h, l, c, v)}) BEFORE the reconcile changes them. A key
-    the store did not hold (a missing bucket the vendor fills) has nothing to restore and is not logged. Raises
-    UndoLogFull (and logs nothing) when the rows would take the log past CHANGES_MAX."""
+    the store did NOT hold (a bucket the vendor or the derivation fills) is logged as an `insert` with NULL values, so
+    a restore DELETES it and the prior state comes back exactly (fix-forward of #3338, 2). Raises UndoLogFull (and logs
+    nothing) when the rows would take the log past CHANGES_MAX."""
     from api.services import bars_sqlite
-    rows = [(sym.upper(), str(tf), int(k), *(before[int(k)][1:6]), reason, time.time())
-            for k in keys if int(k) in before]
+    now = time.time()
+    rows = [(sym.upper(), str(tf), int(k), *before[int(k)][1:6], reason, now) if int(k) in before
+            else (sym.upper(), str(tf), int(k), None, None, None, None, None, "insert", now) for k in keys]
     if not rows:
         return 0
     with bars_sqlite._WRITE_LOCK:
         c = bars_sqlite._conn()
         c.execute(_CHANGES_DDL)
         c.execute(_CHANGES_IDX)
-        if _changes_held(c) + len(rows) > CHANGES_MAX:
+        # the backstop (R2): this call may use its own reservation, and room beyond it only up to what NO OTHER
+        # series has reserved (MAX - held - others' reservations)
+        mine = getattr(_mine, "n", 0)
+        others = max(0, _reserved - mine)
+        if _changes_held(c) + len(rows) > CHANGES_MAX - others:
             raise UndoLogFull(f"the reseal undo log holds {CHANGES_MAX}: trim it (trim_changes) before more changes")
         c.executemany("INSERT INTO reseal_changes(sym, tf, ts, o, h, l, c, v, reason, at) "
                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
         c.commit()
+    _consume_reserve(len(rows))
     return len(rows)
+
+
+#: rows RESERVED by series in flight and not yet logged (review of #3360): a reservation is real, so two workers near
+#: the cap cannot both pass and the second fail mid-derived. Under its own lock; each worker's share is thread-local.
+_reserved = 0
+_reserved_lock = threading.Lock()
+_mine = threading.local()
+
+
+def _reserve_changes(n: int) -> None:
+    """Refuse (UndoLogFull) BEFORE a series' first write unless the log can hold ALL `n` rows its changes will log
+    beside every other series' reservation (fix-forward of #3338, 1), then hold them: a full log never leaves a series'
+    5m reconciled and its derived tiers half done. Released by `_release_reserve` (the rest), consumed by `_log_changes`."""
+    global _reserved
+    from api.services import bars_sqlite
+    if n <= 0:
+        return
+    # ONE lock order (review of #3360, R1): _reserved_lock, then _WRITE_LOCK inside it. `held` is read while the
+    # reservation lock is held, so no log + consume can land between the read and the check.
+    with _reserved_lock:
+        with bars_sqlite._WRITE_LOCK:
+            c = bars_sqlite._conn()
+            c.execute(_CHANGES_DDL)
+            c.execute(_CHANGES_IDX)
+            held = _changes_held(c)
+        if held + _reserved + int(n) > CHANGES_MAX:
+            raise UndoLogFull(f"the reseal undo log holds {CHANGES_MAX}: trim it (trim_changes) before more changes")
+        _reserved += int(n)
+        _mine.n = getattr(_mine, "n", 0) + int(n)
+
+
+def _consume_reserve(n: int) -> None:
+    global _reserved
+    with _reserved_lock:
+        take = min(int(n), getattr(_mine, "n", 0))
+        _mine.n = getattr(_mine, "n", 0) - take
+        _reserved = max(0, _reserved - take)
+
+
+def _release_reserve() -> None:
+    """Give back what this thread reserved and did not log (a refused or failed series)."""
+    global _reserved
+    with _reserved_lock:
+        _reserved = max(0, _reserved - getattr(_mine, "n", 0))
+        _mine.n = 0
 
 
 def _log_in_txn(c, sym: str, tf: str, before: dict, keys, reason: str) -> int:
@@ -402,7 +455,12 @@ def restore_changes(sym: str, since: float = 0.0) -> dict:
         by_tf.setdefault(key[0], []).append({"t": key[1], "o": r[2], "h": r[3], "l": r[4], "c": r[5], "v": r[6]})
     for tf, bars in sorted(by_tf.items()):
         bars_sqlite.revert_seal(sym, tf, float(min(int(b["t"]) for b in bars)))
-        bars_sqlite.put_bars(sym, tf, bars, checked_at=time.time())
+        puts = [b for b in bars if b["o"] is not None]
+        gone = [int(b["t"]) for b in bars if b["o"] is None]          # an `insert`: the store did not hold it
+        if puts:
+            bars_sqlite.put_bars(sym, tf, puts, checked_at=time.time())
+        if gone:
+            bars_sqlite.delete_rows(sym, tf, gone)
         out["restored"][tf] = len(bars)
     return out
 
@@ -528,7 +586,15 @@ def plan(now: Optional[datetime] = None) -> dict:
 
 
 def _one(sym: str, tf: str, cur: float, end: float) -> dict:
-    """Reseal one series (module doc). Returns its outcome."""
+    """Reseal one series (module doc). Returns its outcome. Whatever it reserved in the undo log and did not log is
+    given back, however it ends."""
+    try:
+        return _one_series(sym, tf, cur, end)
+    finally:
+        _release_reserve()
+
+
+def _one_series(sym: str, tf: str, cur: float, end: float) -> dict:
     from api.services import bars_sqlite
     from api.services.bar_contract import SEAL_LAG_S
     bls = _bls()
@@ -554,9 +620,19 @@ def _one(sym: str, tf: str, cur: float, end: float) -> dict:
         out["note"] = f"{a['refuse']}: nothing written"
         return out
     if RECONCILE:
+        # (fix-forward 1) the WHOLE series' undo budget, reserved before its first write: the 5m rows and the derived
+        # tiers' writes and deletes, from the same plan the run applies
+        n = len(diff) + len(a["delete"])
+        if tf == "5":
+            gone = set(a["delete"])
+            base = {int(b["t"]): b for b in _stored_base5(sym, lo, hi) if int(b["t"]) not in gone}
+            for b in diff:
+                base[int(b["t"])] = b
+            n += sum(len(x["write"]) + len(x["delete"])
+                     for x in _derive_plan(sym, lo, hi, list(base.values()), a["delete"]).values())
+        _reserve_changes(n)
         _log_changes(sym, tf, a["stored"], [int(b["t"]) for b in diff], "replace")
-        if not a["refuse"]:
-            _log_changes(sym, tf, a["stored"], a["delete"], "delete")
+        _log_changes(sym, tf, a["stored"], a["delete"], "delete")
     if diff:
         bars_sqlite.put_bars(sym, tf, diff, checked_at=checked_at)
     out["replaced"] = len(diff)
@@ -851,4 +927,8 @@ def _reset_for_tests() -> None:
                    rows_deleted=0, derived_deleted=0, derived_extra_kept=0, vendor_gap=0, log_full=None)
     _recon_plan.update(plan=None, running=False, started_at=None, finished_at=None)
     _BLIND.clear()
+    global _reserved
+    with _reserved_lock:
+        _reserved = 0
+    _mine.n = 0
     _bucket.update(tokens=None, at=None)

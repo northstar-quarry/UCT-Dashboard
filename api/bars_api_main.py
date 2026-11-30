@@ -638,6 +638,37 @@ def _build_app() -> FastAPI:
 
     # The one-off reseal CLEANUP (api/services/reseal_cleanup.py): GET = the last plan + status; POST plan (read-only,
     # background), start, stop. Service bearer; always in the LEADER (a follower forwards).
+    # The intraday SPLIT HEAL DRIVER (api/services/split_heal_driver.py): GET = the last plan + run; POST plan
+    # (read-only, background; ?symbols=A,B the canary, ?limit=), start (?symbols= &digests= from the plan: only those
+    # series are written, by the heal's own apply_split_basis). Service bearer; always in the LEADER.
+    @app.get("/internal/split-heal")
+    def split_heal_status(request: Request, _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "GET", "/internal/split-heal")
+        if fwd is not None:
+            return fwd
+        from api.services import split_heal_driver
+        return split_heal_driver.status()
+
+    @app.post("/internal/split-heal/plan")
+    def split_heal_plan(request: Request, symbols: str = Query(default=""), limit: int = Query(default=0, ge=0),
+                        _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", f"/internal/split-heal/plan?{request.url.query}")
+        if fwd is not None:
+            return fwd
+        from api.services import split_heal_driver
+        syms = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+        return split_heal_driver.start_plan(symbols=syms or None, limit=limit or None)
+
+    @app.post("/internal/split-heal/start")
+    def split_heal_start(request: Request, symbols: str = Query(default=""), digests: str = Query(default=""),
+                         _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", f"/internal/split-heal/start?{request.url.query}")
+        if fwd is not None:
+            return fwd
+        from api.services import split_heal_driver
+        return split_heal_driver.start([s.strip().upper() for s in symbols.split(",") if s.strip()],
+                                       [d.strip() for d in digests.split(",") if d.strip()])
+
     @app.get("/internal/reseal-cleanup")
     def reseal_cleanup_status(request: Request, _svc: dict = Depends(require_bars_service)):
         fwd = _reseal(request, "GET", "/internal/reseal-cleanup")
