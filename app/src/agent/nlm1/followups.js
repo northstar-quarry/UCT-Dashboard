@@ -31,7 +31,7 @@ const OTHER = { left: 'right', right: 'left', top: 'bottom', bottom: 'top', firs
 const TWO = { 'bottom two': ['bottom left', 'bottom right'], 'top two': ['top left', 'top right'], 'left two': ['top left', 'bottom left'], 'right two': ['top right', 'bottom right'] }
 const CREATES = /\b(?:add|open|create|make|give me|pull up|bring up|start)\b(?: me)? (?:a |an |one |another |a new |new |\w+ new )?(?:\w+ )?charts? (?:for|of|with)\b|\bnew charts? for\b/i
 const COLOUR = /\b(red|green|blue|white|black|orange|yellow|purple|pink|teal|gr[ae]y|cyan|magenta|thick|thicker|thin|thinner|dashed|dotted|solid)\b/i
-const INDICATOR = /^(?:an? |the )?(?:\d{1,3}(?: and (?:the )?\d{1,3})?(?:[- ]?day)? ?(?:ema|sma|ma|wma|hma|moving averages?)s?|rsi|macd|bollinger(?: bands)?|vwap|atr|adx|obv|stochastic|stoch rsi|keltner(?: channels?)?|ichimoku|supertrend|volume profile)(?: \(\d+\))?$/i
+export const INDICATOR = /^(?:an? |the )?(?:\d{1,3}(?: and (?:the )?\d{1,3})?(?:[- ]?day)? ?(?:ema|sma|ma|wma|hma|moving averages?)s?|rsi|macd|bollinger(?: bands)?|vwap|atr|adx|obv|stochastic|stoch rsi|keltner(?: channels?)?|ichimoku|supertrend|volume profile)(?: \(\d+\))?$/i
 
 /** Ticker-shaped words of the raw text (upper-case, 1–5 letters, not an indicator acronym). */
 export function tickersOf(raw) {
@@ -150,7 +150,7 @@ export function rewriteSameRequest(text, depth = 0) {
 
 // ── D3.3 clause structure ──────────────────────────────────────────────────────────────────────────────────────────
 const VERBS = 'add|open|create|make|put|switch|change|show|load|pull up|bring up|give|throw|slap|set|draw|turn|swap|flip|exchange|color|colour|paint|remove|take|apply|copy|move|stick'
-const STARTS_REQUEST = new RegExp(`^(?:${VERBS})\\b`, 'i')
+export const STARTS_REQUEST = new RegExp(`^(?:${VERBS})\\b`, 'i')
 const TF_PHRASE = /^(?:a |an |the )?(daily|weekly|monthly|hourly)(?: (?:timeframe|time frame|chart|view|interval))?$/i
 const TARGET_PHRASE = /^(?:it|them|both(?: of them| charts)?|all(?: of them| charts)?|that(?: one| chart)?|this(?: one| chart)?|the (?:\w+ ){0,2}(?:chart|charts|one)|(?:the )?\$?[A-Z]{1,5}(?: chart)?)$/
 

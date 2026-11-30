@@ -15,10 +15,14 @@
 // unreachable, S9; the verdicts are recorded for the shadow report). Never throws: a surprise is { card } under `on`, and is
 // only recorded under shadow (design §1.3 "a check that throws").
 
-import { chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet, chartRefOf } from '../deixis'
+import { chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet, chartRefOf, tfOfWord } from '../deixis'
 import { getCapability, getTargetKind } from '../capabilities'
 import { excludedCharts } from '../spatialCheck'
 import { CLAUSE_SEP } from '../compound'
+import { STARTS_REQUEST, INDICATOR } from '../nlm1/followups'
+import { tickersIn } from '../multiChart'
+import { parseTimeframe } from '../capabilities/timeframeWords'
+import { CHART_TIMEFRAMES } from '../capabilities/chart'
 
 const ANAPHOR = /\b(?:it|its|that\s+(?:chart|one|ticker|stock|symbol|name)|them|those)\b/i
 const CHART_WORD = /\b(?:chart|charts|one|ones|cell|pane|left|right|top|bottom|upper|lower|middle|first|second|third|fourth|last)\b/i
@@ -68,18 +72,53 @@ export function groundSpan(span, ctx = {}) {
   }
 }
 
-/** The clause spans of a message (compound.js's own separator): offsets only. */
-export function segmentSpans(message) {
+// ── where a CLAUSE starts (AUDIT-2, 11-29: "open NVDA and AMD charts" is ONE clause — a coordinated list never is two) ──
+// compound.js's separator cuts at every "and" / comma; a cut is a clause boundary ONLY when:
+//   the separator itself says so — "then", ";", a sentence end;
+//   the next conjunct STARTS a request — a verb head (nlm1/followups' STARTS_REQUEST: the existing clause reader's verbs); or
+//   both conjuncts are COMPLETE predicates with the verb gapped — each names a chart (a ticker, or a place on this board) AND
+//   carries its own value (a timeframe, an indicator): "NVDA weekly please, and AMD monthly", "weekly for NVDA, monthly for AMD".
+// A list item has no value of its own ("open NVDA | AMD charts", "show AAPL | MSFT on the weekly", "add the 20 | 50 ema"): it
+// joins the clause before it. No word list here: every reader is an existing one.
+const HARD_SEP = /then|;|[.!?]/i
+const wordsOf = (t) => String(t || '').toLowerCase().split(/[^a-z0-9.$]+/).filter(Boolean)
+// (either existing timeframe reader: the capability args' parseTimeframe, or deixis' tfOfWord — "1M" is UCT's 1 minute)
+const isTf = (x) => !!(parseTimeframe(x, CHART_TIMEFRAMES) || tfOfWord(x))
+const hasTimeframe = (t) => { const w = wordsOf(t); return w.some((x, i) => isTf(x) || (w[i + 1] && isTf(`${x} ${w[i + 1]}`))) }
+const hasIndicator = (t) => { const w = wordsOf(t); for (let i = 0; i < w.length; i++) for (let n = 1; n <= 4 && i + n <= w.length; n++) if (INDICATOR.test(w.slice(i, i + n).join(' '))) return true; return false }
+const namesAChart = (t, b) => tickersIn(t).length > 0 || (Array.isArray(b.live) && b.live.length > 0 && chartsNamedBy(t, b.live).size > 0) || (!!b.sel && pointsAtClick(t) && !wordsNameASet(t))
+const complete = (t, b) => namesAChart(t, b) && (hasTimeframe(t) || hasIndicator(t))
+// a verb head first, or after ONE leading word ("also switch …", "please add …")
+const verbHead = (t) => { const s = String(t).trim(); return STARTS_REQUEST.test(s) || STARTS_REQUEST.test(s.replace(/^\S+\s+/, '')) }
+const startsClause = (sep, prev, next, b) => HARD_SEP.test(sep) || verbHead(next) || (complete(prev, b) && complete(next, b))
+
+/** compound.js's own cuts, every one (offsets only) — what segmentSpans joins back where no clause starts. */
+export function rawSpans(message) {
   const s = String(message || '')
   const parts = s.split(CLAUSE_SEP)
-  const out = []
+  const raw = []
   for (let i = 0, pos = 0; i < parts.length; i++) {
     const p = parts[i]
     if (i % 2 === 0 && p.trim()) {
       const lead = p.length - p.trimStart().length
-      out.push({ start: pos + lead, end: pos + p.trimEnd().length })
+      raw.push({ start: pos + lead, end: pos + p.trimEnd().length, sep: i > 0 ? parts[i - 1] : '' })
     }
     pos += p.length
+  }
+  return raw
+}
+
+/** The clause spans of a message: compound.js's own separator, kept only where a CLAUSE starts (above). Offsets only.
+ *  `live` (the board's charts) and `sel` (the click), optional: a place word ("the left one") or "this one" names a chart too. */
+export function segmentSpans(message, { live = null, sel = null } = {}) {
+  const s = String(message || '')
+  const raw = rawSpans(s)
+  const b = { live, sel }
+  const out = []
+  for (let k = 0; k < raw.length; k++) {
+    const r = raw[k]
+    if (!out.length || startsClause(r.sep, s.slice(raw[k - 1].start, raw[k - 1].end), s.slice(r.start, r.end), b)) out.push({ start: r.start, end: r.end })
+    else out[out.length - 1].end = r.end
   }
   return out
 }
@@ -93,9 +132,17 @@ export function segmentSpans(message) {
 const someUnread = (steps, but) => steps.some(st => st !== but && !st.reads.length)
 const argsAgree = (st, op) => { const j = JSON.stringify(op?.args ?? null); return st.reads.some(r => r?.action === op?.action && JSON.stringify(r.args ?? null) === j) }
 
-export function deriveSteps(message, ops, read) {
-  const spans = segmentSpans(message)
-  const steps = spans.map(span => ({ span, ops: [], reads: (() => { try { return read ? read(slice(message, span)) || [] : [] } catch { return [] } })() }))
+export function deriveSteps(message, ops, read, { live = null, sel = null } = {}) {
+  const readOf = (span) => { try { return read ? read(slice(message, span)) || [] : [] } catch { return [] } }
+  // (AUDIT-2) a JOINED span the panel's own step reader cannot read whole ("add rsi, and tell me what you think …") is read
+  // part by part as compound.js cut it: a join keeps a coordinated list one clause, and never hides a clause the reader takes
+  const raw = rawSpans(message)
+  const steps = segmentSpans(message, { live, sel }).flatMap((span) => {
+    const whole = readOf(span)
+    const inside = raw.filter(r => r.start >= span.start && r.end <= span.end)
+    if (whole.length || inside.length < 2) return [{ span, ops: [], reads: whole }]
+    return inside.map(r => ({ span: { start: r.start, end: r.end }, ops: [], reads: readOf(r) }))
+  })
   const unmapped = []
   for (const op of ops || []) {
     const by = (pred) => steps.filter(st => st.reads.some(r => r?.action === op?.action && pred(r)))
@@ -152,7 +199,7 @@ export function checkSteps(steps, ctx, { writtenOf, recheck = null, messageSegme
     // ── T3: a plan writing ≥ 2 charts with an op the steps cannot place (shadow-only until PR2b, S5) ──
     const allOps = (steps || []).flatMap(s => s.ops || [])
     const written = writtenOf ? writtenOf(allOps) : new Set()
-    const segments = messageSegments ?? segmentSpans(ctx.message).length
+    const segments = messageSegments ?? segmentSpans(ctx.message, { live: ctx.live, sel: ctx.sel }).length
     const untagged = (steps || []).some(s => s.ops?.length && (WHOLE_SPAN.has(s.spanSource) || s.unmapped)) && segments >= 2
     if (written.size >= 2 && untagged) hits.T3 = 'card'
     // ── T1: every write on its own step's grounded charts; S8 (iii): every step unresolved → master's behaviour ──
@@ -210,7 +257,7 @@ export function checkSteps(steps, ctx, { writtenOf, recheck = null, messageSegme
     if (instant && oneReading && !hits.T1 && segments >= 2 && written.size) {
       const msg = String(ctx.message || '')
       const live = Array.isArray(ctx.live) ? ctx.live : []
-      const uncovered = segmentSpans(msg).some((seg) => {
+      const uncovered = segmentSpans(msg, { live, sel: ctx.sel }).some((seg) => {
         const text = slice(msg, seg)
         const named = chartsNamedBy(changeWordsOf(text), live, ctx.sel || null)
         const pointed = named.size ? [...named] : (ctx.sel && pointsAtClick(text) && !wordsNameASet(text) ? [ctx.sel] : [])
