@@ -10,6 +10,7 @@ import { setupPanel, TWO } from '../../testing/panelHarness'
 import { _setLedgerTestMode } from '../flag'
 import { ledgerCensus, _resetLedger, registerTargets } from '../ledger'
 import { checkRowTargets } from '../targetCheck'
+import { stepChoiceSnapshot, stepChoiceStale } from '../../useAgent'
 import { settingsWithRsi } from '../../__fixtures__/stateBoard'
 import { mergeChartSettings } from '../../../components/chart/chartDefaults'
 
@@ -174,6 +175,34 @@ describe('T1 choice pins (11-30): a stale pick, a propose plan, the rails on App
       expect(app.asked).toBe(true)
     } finally { registerTargets({ check: checkRowTargets }) }
   }, 60000)
+  // (fail closed) a reading bound to NO chart (chartsWrittenOn resolves none of its ops) has nothing to check a stale pick against
+  const askingStub = (opsOf) => ({ check: (_row, ops, ctx) => (ctx.path !== 'model' ? null : {
+    verdict: { rule: 'T1', ask: { text: 'I read each part of your request as being about these charts:', lines: [],
+      choices: [{ ref: 'steps:apply', label: 'Apply as I read it', ops: opsOf(ops) }, { ref: 'steps:cancel', label: 'Cancel', ops: [] }] } },
+    hits: { T1: 'ask' }, targets: [], judged: true }) })
+  it('fail closed at the question: a reading whose ops resolve to no chart is never offered — the card, nothing written', async () => {
+    registerTargets(askingStub((ops) => ops.map(o => ({ ...o, target: 'no-such-chart' }))))
+    try {
+      const o = await runWith({ plan: crossed, items: honest })
+      expect(o.asked).toBe(false)
+      expect(o.transcript).not.toMatch(/I read each part of your request as being about these charts:/)
+      expect(o.cardsAtAsk).toBe(1)
+      expect(o.board).toEqual(['D', 'D'])
+      // (control: the same stub, its reading re-aimed onto REAL charts, is asked and applied)
+      registerTargets(askingStub((ops) => ops.map((o, i) => ({ ...o, target: ops[1 - i]?.target ?? o.target }))))
+      const real = await runWith({ plan: crossed, items: honest, pick: 'Apply as I read it' })
+      expect(real.asked).toBe(true)
+      expect(real.board).toEqual(['W', 'M'])
+    } finally { registerTargets({ check: checkRowTargets }) }
+  }, 60000)
+  it('fail closed at the pick: a snapshot that binds a non-empty reading to no chart is stale', () => {
+    const host = { charts: { list: () => [], read: () => null } }
+    const ops = [{ action: 'chart.setTimeframe', target: 'no-such-chart', args: { timeframe: 'W' } }]
+    const snap = stepChoiceSnapshot(host, ops)
+    expect(snap.charts).toEqual([])
+    expect(stepChoiceStale({ ops, ...snap }, host)).toBe(true)
+    expect(stepChoiceStale({ ops: [], ...stepChoiceSnapshot(host, []) }, host)).toBe(false)   // (control: nothing else differs)
+  })
   it('"Apply as I read it" still goes through the rails: a re-aimed op the state rail refuses is refused, nothing written', async () => {
     // "add my Dark template to NVDA": the model crossed it onto AMD (no indicators to lose). The reading puts the template on NVDA,
     // whose RSI it would REPLACE under additive words — the state rail refuses the whole plan (as it refuses the ideal plan).

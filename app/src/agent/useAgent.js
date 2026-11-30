@@ -810,12 +810,13 @@ const chartsWrittenOn = (host, ops) => {
 const upSym = (s) => String(s || '').trim().toUpperCase()
 const readChart = (host, ref) => { try { return host?.charts?.read?.(ref) || null } catch { return null } }
 const otherCharts = (host, written) => { try { return (host?.charts?.list?.() || []).map(c => String(c.ref)).filter(r => !written.has(r)).sort().join('|') } catch { return null } }
-function stepChoiceSnapshot(host, ops) {
+export function stepChoiceSnapshot(host, ops) {
   const written = chartsWrittenOn(host, ops)
   return { layout: epochOf(host), rest: otherCharts(host, written), charts: [...written].map(chartRef => ({ chartRef, fp: upSym(readChart(host, chartRef)?.symbol) })) }
 }
-function stepChoiceStale(sc, host) {
+export function stepChoiceStale(sc, host) {
   const charts = sc?.charts || []
+  if ((sc?.ops?.length || 0) > 0 && !charts.length) return true                                // fail closed: a reading bound to no chart
   if (sc?.layout !== epochOf(host)) return true                                                // another layout open
   if (sc?.rest !== otherCharts(host, new Set(charts.map(c => c.chartRef)))) return true        // a chart added (or another removed)
   if (charts.some(c => !readChart(host, c.chartRef))) return true                              // a chart the reading writes is gone
@@ -3965,7 +3966,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // (M1 T1, design §1.3) under `on` (the only mode the ledger returns a verdict in — off / shadow: null, nothing changes) a
       // CROSSED plan with exactly one reading that fits every step is ASKED: "Apply as I read it" (each step's words → its chart)
       // runs exactly the re-aimed ops; Cancel writes nothing. A card button, never words (no reader). Propose: the card, as before.
-      const stepApply = disposition === 'apply' ? stepVerdict?.ask?.choices?.find(c => c.ref === 'steps:apply' && c.ops?.length) : null
+      const stepApply0 = disposition === 'apply' ? stepVerdict?.ask?.choices?.find(c => c.ref === 'steps:apply' && c.ops?.length) : null
+      // (fail closed) a reading whose charts cannot be resolved cannot be bound to what they show: never offered — its card instead
+      const stepApply = stepApply0 && chartsWrittenOn(host, stepApply0.ops).size > 0 ? stepApply0 : null
       if (stepApply) {
         pendingRef.current = { kind: 'target', ops: [], path: 'model', member: text, voice, epoch: epochOf(host), stepChoice: { ref: stepApply.ref, ops: stepApply.ops, ...stepChoiceSnapshot(host, stepApply.ops) } }
         const lines = (stepVerdict.ask.lines || []).map(l => l.label).filter(Boolean)
