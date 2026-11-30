@@ -27094,6 +27094,41 @@
     "TRV",
     "VMD"
    ]
+  },
+  {
+   "id": "cloud/46525257139-1/ACT-smooth-m1",
+   "at": "2026-11-30T22:20:33+00:00",
+   "source": "cloud",
+   "tickers": [
+    "OKE",
+    "CTRI",
+    "NAGE",
+    "EIG",
+    "MQ",
+    "FSK",
+    "RBBN",
+    "PBYI",
+    "DUOL",
+    "LEN",
+    "SITM",
+    "DIN",
+    "ADSK"
+   ],
+   "reused": [
+    "OKE",
+    "CTRI",
+    "NAGE",
+    "EIG",
+    "MQ",
+    "FSK",
+    "RBBN",
+    "PBYI",
+    "DUOL",
+    "LEN",
+    "SITM",
+    "DIN",
+    "ADSK"
+   ]
   }
  ]
 }
