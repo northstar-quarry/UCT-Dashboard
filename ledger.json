@@ -27339,6 +27339,41 @@
     "FIS",
     "GDOT"
    ]
+  },
+  {
+   "id": "cloud/46531843204-1/ACT-score-m1",
+   "at": "2026-11-30T22:58:51+00:00",
+   "source": "cloud",
+   "tickers": [
+    "KTF",
+    "ABCB",
+    "BANC",
+    "ROG",
+    "HZO",
+    "AON",
+    "HRI",
+    "XPEV",
+    "MSA",
+    "PTRN",
+    "NRG",
+    "HLNE",
+    "TBLA"
+   ],
+   "reused": [
+    "KTF",
+    "ABCB",
+    "BANC",
+    "ROG",
+    "HZO",
+    "AON",
+    "HRI",
+    "XPEV",
+    "MSA",
+    "PTRN",
+    "NRG",
+    "HLNE",
+    "TBLA"
+   ]
   }
  ]
 }
