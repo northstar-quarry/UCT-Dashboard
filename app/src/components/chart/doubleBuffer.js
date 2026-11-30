@@ -128,12 +128,71 @@ export function __setThirdLayerForTests(v) { _third = v === null || v === undefi
 
 /** (PR 2.1) The view check of a TIMEFRAME press: a timeframe switch keeps the outgoing zoom WIDTH in bars and pins the
  *  newest bar at the right margin (StockChart pendingTfReframeRef / settlingFrameOf), exactly the pin the hidden chart is
- *  held at; a view lock or a replay view lock frames a timeframe switch by rules not proved here: refused. */
+ *  held at. A replay view lock (cleared by a timeframe switch) and a date anchor are refused as before.
+ *  ⭐ (T1, 2026-11-29; speed-rig 46325068155, zo-m1: 92 of 120 timeframe presses refused 'view-lock') A VIEW LOCK ON THE
+ *  FRONT IS TAKEN. What the normal switch does with it (StockChart updateChart, the `tfChanged` arm): the lock frames NO
+ *  timeframe switch (the pin branch runs before the lock's, whatever the lock's `tf` tag: its own, another, none) and it
+ *  is KEPT, untouched, on the chart (nothing but a member's gesture or Reset view writes it). So the frame after the
+ *  switch is the pin of the outgoing width (the same BAR COUNT, not the same time span), on the new timeframe's axis, and
+ *  the chart still holds the very lock it held. A hidden chart is alike when it holds the SAME lock (sameLocks) and sits
+ *  at that pin (tfPinFrameFor), its rows covering it (lockedTfParity). */
 export function tfViewParity(front, shadow, ctx = {}) {
-  // ONE check: a lock only the front holds is refused by viewParity's own sameLocks; one both hold (the mirror gave the
-  // hidden chart the front's) would be framed there by the front's timeframe's lock, so it is refused here
+  if (lockedTfPress(front, shadow)) return lockedTfParity(front, shadow)
+  // ONE check: a lock only the front holds is refused by viewParity's own sameLocks; one only the hidden chart holds (a
+  // stale lock its mount read from the shared key) is not what the front would hold after the switch: refused here
   if (shadow && shadow.frame && (lockOf(shadow) || shadow.replayLock)) return 'view-lock'
   return viewParity(front, shadow, ctx)
+}
+/** (T1) A timeframe press on a front that holds a view lock, and nothing else that frames it (no replay lock, no date). */
+function lockedTfPress(front, shadow) {
+  return !!(front && front.frame && lockOf(front) && !front.replayLock && !front.anchor && !(shadow && (shadow.replayLock || shadow.anchor)))
+}
+/**
+ * (T1) THE FRAME A TIMEFRAME SWITCH GIVES THE HIDDEN CHART'S timeframe ({fromRight, toRight}), the front holding a view
+ * lock: StockChart's `tfChanged` arm, `pinNewestRange(lastIdx, w, plotWidthPx, reserve)` with `w` the front's visible
+ * width (the outgoing range: setData keeps it numerically), on the hidden chart's own axis (its plot width sets the
+ * margin, its `pinReserve` the developing slots: the same symbol, timeframe and bars the switch would draw), clamped as
+ * the library clamps a range wider than the axis holds (lockFrameOnAxis: the right edge kept). null when the pin cannot be
+ * known (no plot width, no reserve, no width).
+ */
+export function tfPinFrameFor(front, shadow) {
+  if (!front || !front.frame || !shadow || !shadow.frame) return null
+  const w = spanOf(front.frame)
+  if (!(w > 0)) return null
+  const g = gapFracOf(shadow.plotWidthPx)
+  const own = Number.isFinite(shadow.pinReserve) ? Math.max(0, shadow.pinReserve) : null
+  if (g == null || own == null) return null
+  const toRight = -(own + w * g)
+  return lockFrameOnAxis({ fromRight: toRight + w, toRight }, shadow.plotWidthPx)
+}
+/** (T1) How far the hidden chart may sit from the switch's pin, in bars: float noise only. (The symbol path's half bar let
+ *  an untagged lock's own frame, 0.27 bars off the pin, pass as prepared: StockChart.tfFlipLockedParity.test.jsx.) */
+export const TF_FRAME_EPS = 0.01
+const atFrame = (m, want) => Math.abs(m.frame.fromRight - want.fromRight) <= TF_FRAME_EPS && Math.abs(m.frame.toRight - want.toRight) <= TF_FRAME_EPS
+function lockedTfParity(front, shadow) {
+  const b = viewBlocked(front) || viewBlocked(shadow)
+  if (b) return b
+  // the lock the front keeps through the switch is the lock the shown chart must hold after the flip
+  if (!sameLocks(front, shadow)) return 'view-lock'
+  const want = tfPinFrameFor(front, shadow)
+  if (!want) return 'view-unknown'
+  if (!atFrame(shadow, want)) return 'view-frame'
+  if (shortOf(shadow)) return 'view-short'
+  return 'ok'
+}
+/**
+ * (T1) The frame that prepares a hidden chart at ANOTHER timeframe of the front's symbol while the front holds a view
+ * lock: the front's lock (copied: the chart keeps it through a timeframe switch) at the pin the switch would give it
+ * (tfPinFrameFor). null when it is already there, or nothing may be mirrored (no lock, a replay lock, a date, a hand-set
+ * price scale, a running replay, the pin unknown).
+ */
+export function tfMirrorFrameFor(front, shadow) {
+  if (viewBlocked(front) || viewBlocked(shadow)) return null
+  if (!lockedTfPress(front, shadow)) return null
+  const want = tfPinFrameFor(front, shadow)
+  if (!want) return null
+  if (sameLocks(front, shadow) && atFrame(shadow, want)) return null
+  return { fromRight: want.fromRight, toRight: want.toRight, activeRange: null, locked: true, lock: { ...lockOf(front) }, replayLock: null }
 }
 
 // ─── the flip rule ──────────────────────────────────────────────────────────────────────────────────────────────
