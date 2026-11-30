@@ -1,0 +1,346 @@
+"""web in SEVERAL PROCESSES in one container: one LEADER, the rest FOLLOWERS (web capacity, 2026-11-29).
+
+⭐ WHY. A cold /charts open fires ~40 authed requests inside 200 ms. web ran ONE uvicorn process, so every one of
+them queued behind the same GIL as the two big JSON builders and ~110 background loops: tiny answers (5-30 ms of
+server time) waited 1-2 s. `WEB_WORKERS=N` runs N processes on the one listening socket (the kernel spreads the
+connections), so a burst is answered by several interpreters at once.
+
+⛔ WHAT MUST STAY SINGLE: ALMOST EVERYTHING. The web lifespan (`api/main.py` `lifespan`) starts APScheduler (~270
+jobs), the vendor sockets (Massive allows ONE options connection per account), the R2 pull / hot-set push / WAL
+checkpoint loops that REPLACE files on the volume, ~30 warmers, the seeds and catch-ups, and the cache snapshot
+save at shutdown. Run N times, each would double vendor calls, race file replaces, or overwrite the snapshot with a
+cold copy. The request side holds per-process correctness state too (CLAUDE.md "SINGLE-PROCESS assumptions": the
+Limiter, the Notebook gates and slot pools, the broker sync locks, ...). So:
+
+  * ELECTION: the first process to take an exclusive lock on `<DATA_DIR>/.web-leader.lock` is the LEADER. It runs
+    today's whole lifespan, unchanged, and also serves the same app on a loopback-only port (`LEADER_PORT`).
+  * FOLLOWERS run a MINIMAL lifespan (`api/services/web_follower.py`): no scheduler, no loop, no warmer, no vendor
+    socket, no shutdown write. They answer ONLY the explicit GET allowlist in `api/services/web_follower_proxy.py`
+    (each entry with its reason); every other request is streamed verbatim to the leader's loopback port. FAIL
+    CLOSED: a route nobody proved safe is answered by the leader, exactly as the single process answers it.
+  * NO PROMOTION. If the leader dies, its lock is released by the kernel and uvicorn's supervisor starts a
+    replacement process, which takes the free lock and runs the leader's lifespan (a restart of the background
+    work, as a deploy is). Followers never retry the lock, so there is never a second leader.
+
+`WEB_WORKERS` unset, blank, junk or 1 = role "solo": exactly the single process of before. Nothing here runs, no lock
+is taken, no header is added. The ONE authority on "several processes" is `multiprocess()` (from `workers()`,
+memory-clamped).
+"""
+from __future__ import annotations
+
+import logging
+import os
+import socket
+import threading
+import time
+from typing import Optional
+
+_log = logging.getLogger("uvicorn.error")
+
+#: A hard ceiling whatever the env says.
+MAX_WORKERS = 8
+#: ⛔ MEMORY, NOT vCPU, BOUNDS THE PROCESS COUNT. The leader is the whole of today's web process: ~2.5 GB on
+#: 2026-11-29, but web's hourly peaks reached 26-44 GB against the 32 GB limit as late as 2026-11-25
+#: (docs/runbooks/capacity-500.md 3.3). So the leader is RESERVED that much, and only what is left is spent on
+#: followers, each charged `FOLLOWER_BUDGET_MB` (a follower's own RSS, measured, plus margin). 26 GB covers the 26.4 GB
+#: p95; a follower measured 340 MB working set / 1.08 GB committed after import + its lifespan (Windows, 2026-11-29),
+#: so 2 GB is ~2-6x margin. In a 32 GB container: 1 + (32768 - 26624) // 2048 = 4 processes at most.
+LEADER_RESERVE_MB = int(os.environ.get("WEB_LEADER_RESERVE_MB", "26624") or 26624)
+FOLLOWER_BUDGET_MB = int(os.environ.get("WEB_FOLLOWER_BUDGET_MB", "2048") or 2048)
+#: The leader's loopback-only port: the follower hand-off (the same app, lifespan off).
+LEADER_PORT = int(os.environ.get("WEB_LEADER_PORT", "18998") or 18998)
+
+_role = "solo"
+_lock_fh = None
+_lock_guard = threading.Lock()
+_mem_limit_cache: list = []
+
+
+def _container_memory_bytes() -> Optional[int]:
+    if _mem_limit_cache:
+        return _mem_limit_cache[0]
+    _mem_limit_cache.append(_read_container_memory_bytes())
+    return _mem_limit_cache[0]
+
+
+def _read_container_memory_bytes() -> Optional[int]:
+    for p in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            with open(p) as f:
+                raw = f.read().strip()
+        except OSError:
+            continue
+        if raw.isdigit() and int(raw) < (1 << 50):          # "max" / a huge v1 number = no limit
+            return int(raw)
+    return None
+
+
+def memory_ceiling() -> int:
+    """How many processes the container's memory carries: 1 leader + what is left after its reserve, per follower.
+    MAX_WORKERS when no limit is visible (a dev box)."""
+    lim = _container_memory_bytes()
+    if lim is None:
+        return MAX_WORKERS
+    if FOLLOWER_BUDGET_MB <= 0:
+        return 1
+    spare_mb = (lim >> 20) - LEADER_RESERVE_MB
+    return max(1, min(MAX_WORKERS, 1 + spare_mb // FOLLOWER_BUDGET_MB))
+
+
+#: ⛔⛔ THE HARD GATE (review of #3344, blocker). Several processes are safe only when ALL of it is in the tree: the
+#: follower's minimal lifespan (else N full lifespans: N schedulers, N Massive sockets, N snapshot writers, an
+#: outage), the follower allowlist + hand-off, and the shared route-policy limiter (else N times every member's
+#: budget). Until the change that lands the last of them sets this True, `WEB_WORKERS` is IGNORED, loudly.
+MULTIPROCESS_READY = False
+MULTIPROCESS_NOT_READY_REASON = ("the follower lifespan, the follower allowlist/hand-off and the shared "
+                                 "rate-limit storage are not all in this build")
+_warned: list = []
+
+
+def requested_workers() -> int:
+    """`WEB_WORKERS` as set (unset, blank or junk = 1), before the gate and the memory clamp."""
+    try:
+        return int(str(os.environ.get("WEB_WORKERS", "1")).strip() or 1)
+    except ValueError:
+        return 1
+
+
+def workers() -> int:
+    """THE authority: `WEB_WORKERS`, 1 unless `MULTIPROCESS_READY`, then clamped to 1..memory_ceiling()."""
+    n = requested_workers()
+    if n > 1 and not MULTIPROCESS_READY:
+        if not _warned:
+            _warned.append(n)
+            _log.warning("[web-roles] WEB_WORKERS=%d ignored: %s; running the single process", n,
+                         MULTIPROCESS_NOT_READY_REASON)
+        return 1
+    return max(1, min(memory_ceiling(), n))
+
+
+def multiprocess() -> bool:
+    return workers() > 1
+
+
+def role() -> str:
+    return _role
+
+
+def is_follower() -> bool:
+    return _role == "follower"
+
+
+def served_by() -> str:
+    """The `X-Web-Served-By` value: which process answered (the rig reads the spread from it)."""
+    return "%s-%d" % (_role, os.getpid())
+
+
+def data_dir() -> str:
+    return os.environ.get("DATA_DIR", "/data")
+
+
+def _lock_path() -> str:
+    return os.path.join(data_dir(), ".web-leader.lock")
+
+
+def _try_lock() -> bool:
+    """Take the leader lock without waiting; keep its handle open for the life of the process."""
+    global _lock_fh
+    with _lock_guard:
+        if _lock_fh is not None:
+            return True
+        os.makedirs(data_dir(), exist_ok=True)
+        fh = open(_lock_path(), "a+b")
+        try:
+            if os.name == "nt":                      # dev boxes / CI on Windows
+                import msvcrt
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            fh.close()
+            return False
+        try:
+            fh.seek(0)
+            fh.truncate()
+            fh.write(str(os.getpid()).encode())
+            fh.flush()
+        except OSError:
+            pass
+        _lock_fh = fh
+        return True
+
+
+def elect() -> str:
+    """This process's role: "solo" (one process, as before), "leader" or "follower". Called once, first thing in
+    the lifespan."""
+    global _role
+    if not multiprocess():
+        _role = "solo"
+    else:
+        _role = "leader" if _try_lock() else "follower"
+        if _role == "leader":
+            _clear_maintenance_marker()
+    return _role
+
+
+def _release_for_tests() -> None:
+    global _lock_fh, _role
+    with _lock_guard:
+        if _lock_fh is not None:
+            try:
+                _lock_fh.close()
+            except OSError:
+                pass
+        _lock_fh = None
+    _role = "solo"
+    _maint_cache.update(at=-1e9, on=False)
+
+
+# ── maintenance mode across processes ───────────────────────────────────────────────────────────────────────
+#
+# ⛔ `api.main._MAINTENANCE_MODE` is a module global set by the admin toggle (a POST, so always on the leader), and
+# `MaintenanceMiddleware` reads it per process. A follower answering its allowlisted reads itself would serve them
+# straight through a maintenance window. So the toggle PUBLISHES the state to a marker file first
+# (`publish_maintenance`, refusing the toggle if it cannot), and a follower that sees the marker hands EVERY request to
+# the leader, whose own middleware answers the 503 (`web_follower_proxy`). A new leader clears a marker left by the
+# one before it: the single process's flag resets to off on a restart, and so does this.
+
+MAINT_CHECK_S = 1.0
+_maint_cache: dict = {"at": -1e9, "on": False}
+
+
+def _maintenance_path() -> str:
+    return os.path.join(data_dir(), ".web-maintenance")
+
+
+def publish_maintenance(enabled: bool) -> None:
+    """Tell the other processes (raises OSError if it cannot). A no-op in the single process."""
+    if _role == "solo":
+        return
+    p = _maintenance_path()
+    if enabled:
+        tmp = "%s.%d.tmp" % (p, os.getpid())
+        with open(tmp, "w") as f:
+            f.write("1")
+        os.replace(tmp, p)
+    elif os.path.exists(p):
+        os.remove(p)
+
+
+def _clear_maintenance_marker() -> None:
+    try:
+        if os.path.exists(_maintenance_path()):
+            os.remove(_maintenance_path())
+            _log.warning("[web-roles] cleared a maintenance marker left by the previous leader")
+    except OSError as e:
+        _log.warning("[web-roles] stale maintenance marker NOT cleared (followers hand everything off): %s", e)
+
+
+def maintenance_on(now: Optional[float] = None) -> bool:
+    """The published maintenance state, re-read at most every MAINT_CHECK_S (one stat)."""
+    now = time.monotonic() if now is None else now
+    if now - _maint_cache["at"] >= MAINT_CHECK_S:
+        _maint_cache["on"] = os.path.exists(_maintenance_path())
+        _maint_cache["at"] = now
+    return _maint_cache["on"]
+
+
+# ── the leader's loopback port ──────────────────────────────────────────────────────────────────────────────
+
+_loopback: dict = {}
+
+
+def bind_loopback_socket(port: Optional[int] = None) -> Optional[socket.socket]:
+    """The leader's hand-off socket, bound to 127.0.0.1 only; None (logged) when it cannot be had. Bound HERE, not
+    by uvicorn: uvicorn's own bind failure is `sys.exit(1)`, which inside a task would end the leader."""
+    port = LEADER_PORT if port is None else port
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("127.0.0.1", port))
+    except OSError as e:
+        sock.close()
+        _log.warning("[web-roles] leader port 127.0.0.1:%d not bound (followers answer 503 for hand-offs): %s",
+                     port, e)
+        return None
+    return sock
+
+
+async def start_leader_loopback(app, port: Optional[int] = None) -> bool:
+    """Serve `app` on the loopback port too (leader only), as a task on THIS event loop.
+
+    ⛔ lifespan="off": the app's lifespan already ran (it is what called this). ⛔ log_config=None: a uvicorn
+    Config with its default logging config re-configures the loggers and would drop the access-log redaction
+    filter the lifespan installed. ⛔ `_serve`, not `serve`: `serve` captures SIGINT/SIGTERM, which belong to the
+    public server. Proxy headers as on the public socket, so the leader sees the follower's forwarded request
+    exactly as the follower did (the follower forwards the raw headers)."""
+    if _role != "leader" or _loopback:
+        return False
+    import asyncio
+    import uvicorn
+    sock = bind_loopback_socket(port)
+    if sock is None:
+        return False
+    config = uvicorn.Config(app, lifespan="off", log_config=None, proxy_headers=True, forwarded_allow_ips="*",
+                            timeout_graceful_shutdown=5, access_log=False)
+    server = uvicorn.Server(config)
+    task = asyncio.get_running_loop().create_task(server._serve(sockets=[sock]), name="web-leader-loopback")
+    _loopback.update(server=server, task=task, sock=sock)
+    _log.info("[web-roles] LEADER pid=%d (of %d processes): lifespan + hand-off port 127.0.0.1:%d",
+              os.getpid(), workers(), sock.getsockname()[1])
+    return True
+
+
+async def stop_leader_loopback(timeout: float = 5.0) -> None:
+    if not _loopback:
+        return
+    import asyncio
+    server, task, sock = _loopback["server"], _loopback["task"], _loopback["sock"]
+    server.should_exit = True
+    try:
+        await asyncio.wait_for(task, timeout)
+    except BaseException:                                  # noqa: BLE001 - shutdown must go on
+        task.cancel()
+    try:
+        sock.close()
+    except OSError:
+        pass
+    _loopback.clear()
+
+
+# ── the [mem] line, role-aware ──────────────────────────────────────────────────────────────────────────────
+
+def mem_line(rss_mb, threads: int) -> str:
+    """The web `[mem]` line. ⛔ BYTE-IDENTICAL in the single process (memobs parses it); with several processes it
+    names the role and pid, so a follower's RSS is never read as the pod's and the per-process sum can be made."""
+    base = "[mem] rss_mb=%s threads=%d" % (rss_mb, threads)
+    if _role == "solo":
+        return base
+    return "%s role=%s pid=%d" % (base, _role, os.getpid())
+
+
+def process_rss_mb():
+    """VmRSS of this process in MB, or None (non-Linux)."""
+    try:
+        with open("/proc/self/status") as f:
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    return round(int(line.split()[1]) / 1024, 1)
+    except Exception:                                      # noqa: BLE001
+        pass
+    return None
+
+
+def start_follower_memwatch(every_s: float = 60.0) -> None:
+    def _loop():
+        while True:
+            try:
+                rss = process_rss_mb()
+                if rss is not None:
+                    print(mem_line(rss, threading.active_count()), flush=True)
+            except Exception:                              # noqa: BLE001
+                pass
+            time.sleep(every_s)
+    threading.Thread(target=_loop, daemon=True, name="web-follower-memwatch").start()
