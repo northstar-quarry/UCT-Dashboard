@@ -686,6 +686,9 @@ class _LeaderHandler(BaseHTTPRequestHandler):
             from api.services import reseal_backfill
             return self._reply(200, {"plan": reseal_backfill.plan(), "status": reseal_backfill.status(),
                                      "reconcile_plan": reseal_backfill.last_reconcile_plan()})
+        if path == "/internal/intraday-split-repair":
+            from api.services import intraday_split_repair
+            return self._reply(200, intraday_split_repair.status())
         if path == "/internal/reseal-cleanup":
             # bars_api_main's route in a FOLLOWER forwards here: the plan and the run are the leader's
             from api.services import reseal_cleanup
@@ -744,6 +747,15 @@ class _LeaderHandler(BaseHTTPRequestHandler):
             if path.endswith("/plan-reconcile"):   # READ-ONLY, background: what the reconcile would do
                 return self._reply(200, reseal_backfill.start_reconcile_plan(limit=limit if limit > 0 else None))
             return self._reply(200, reseal_backfill.start(limit=limit if limit > 0 else None))
+        if path in ("/internal/intraday-split-repair/plan", "/internal/intraday-split-repair/start"):
+            from urllib.parse import parse_qs, urlsplit
+            from api.services import intraday_split_repair
+            try:
+                limit = int((parse_qs(urlsplit(self.path).query).get("limit") or ["0"])[0])
+            except ValueError:
+                return self._reply(400, {"detail": "bad limit"})
+            fn = intraday_split_repair.start_plan if path.endswith("/plan") else intraday_split_repair.start
+            return self._reply(200, fn(limit=limit if limit > 0 else None))
         if path in ("/internal/reseal-cleanup/plan", "/internal/reseal-cleanup/start", "/internal/reseal-cleanup/stop"):
             from urllib.parse import parse_qs, urlsplit
             from api.services import reseal_cleanup

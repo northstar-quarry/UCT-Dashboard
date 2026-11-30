@@ -638,6 +638,34 @@ def _build_app() -> FastAPI:
 
     # The one-off reseal CLEANUP (api/services/reseal_cleanup.py): GET = the last plan + status; POST plan (read-only,
     # background), start, stop. Service bearer; always in the LEADER (a follower forwards).
+    # The INTRADAY SPLIT REPAIR (api/services/intraday_split_repair.py): GET = the last plan + status; POST plan
+    # (read-only, background), start (?limit= the canary). Service bearer; always in the LEADER (a follower forwards).
+    @app.get("/internal/intraday-split-repair")
+    def intraday_split_repair_status(request: Request, _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "GET", "/internal/intraday-split-repair")
+        if fwd is not None:
+            return fwd
+        from api.services import intraday_split_repair
+        return intraday_split_repair.status()
+
+    @app.post("/internal/intraday-split-repair/plan")
+    def intraday_split_repair_plan(request: Request, limit: int = Query(default=0, ge=0),
+                                   _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", f"/internal/intraday-split-repair/plan?limit={int(limit)}")
+        if fwd is not None:
+            return fwd
+        from api.services import intraday_split_repair
+        return intraday_split_repair.start_plan(limit=limit or None)
+
+    @app.post("/internal/intraday-split-repair/start")
+    def intraday_split_repair_start(request: Request, limit: int = Query(default=0, ge=0),
+                                    _svc: dict = Depends(require_bars_service)):
+        fwd = _reseal(request, "POST", f"/internal/intraday-split-repair/start?limit={int(limit)}")
+        if fwd is not None:
+            return fwd
+        from api.services import intraday_split_repair
+        return intraday_split_repair.start(limit=limit or None)
+
     @app.get("/internal/reseal-cleanup")
     def reseal_cleanup_status(request: Request, _svc: dict = Depends(require_bars_service)):
         fwd = _reseal(request, "GET", "/internal/reseal-cleanup")

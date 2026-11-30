@@ -1478,6 +1478,9 @@ SETTLE_BUCKET_SHARE = min(0.5, max(0.05, float(os.environ.get("BARS_LIVE_SETTLE_
 HALFDAY_GAP_ENABLED = os.environ.get("BARS_LIVE_HALFDAY_GAP_ENABLED", "1") == "1"
 #: The targeted stored-bar spike repair (`spike_repair`): today inside the settle, and a backfill of recent days.
 SPIKE_REPAIR_ENABLED = os.environ.get("BARS_LIVE_SPIKE_REPAIR_ENABLED", "1") == "1"
+#: The intraday split repair (`intraday_split_repair`): inside the settle, every split executed in the last week rebases
+#: every held intraday tier (1m..60m) onto the vendor's adjusted basis. Default OFF until armed (read at import).
+INTRADAY_SPLIT_REPAIR_ENABLED = os.environ.get("BARS_LIVE_INTRADAY_SPLIT_REPAIR", "0") == "1"
 _settle: dict = {"done_ymd": None, "running": False, "tickers": 0, "changed_tickers": 0, "rows_replaced": 0,
                  "rows_vendor_lacks": 0, "rows_immaterial": 0, "derived_rows": 0, "failed": 0, "seals_touched": 0,
                  "seals_advanced": 0, "started_at": None, "finished_at": None}
@@ -1793,6 +1796,12 @@ def settle_pass(now: Optional[datetime] = None) -> dict:
                                                    rederive=_settle_rederive)
         except Exception as e:  # noqa: BLE001 - never let it stop the settle's own bookkeeping
             _log.warning("[bars-live] spike repair %s failed: %s", ymd, e)
+    if INTRADAY_SPLIT_REPAIR_ENABLED:
+        try:
+            from api.services import intraday_split_repair
+            counts["split_repair"] = intraday_split_repair.run_recent(d.date())
+        except Exception as e:  # noqa: BLE001 - never let it stop the settle's own bookkeeping
+            _log.warning("[bars-live] intraday split repair %s failed: %s", ymd, e)
     _settle.update(counts, running=False, done_ymd=ymd, finished_at=time.time())
     _save_settle_marker(ymd)
     _log.info("[bars-live] settle %s: %s", ymd, counts)
