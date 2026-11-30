@@ -52,7 +52,10 @@ export const REFIT_REST_MS = 1500
  * @param {number}  o.max       the last level
  * @param {() => boolean} o.isClipped  is anything in the row clipped right now (read in a layout effect)
  * @param {(width: number) => number} [o.startLevelFor]  the level this pane last fitted at `width` (0: none)
- * @param {(level: number) => void} [o.onSettled]  the row fits at `level` (no step pending)
+ * @param {(level: number, proved: boolean) => void} [o.onSettled]  the row fits at `level` (no step pending); `proved`:
+ *                  the level below it was read clipped on the way here (a climb, a bisection or a descent), not a level
+ *                  kept from other content that merely still fits
+ * @param {(width: number) => boolean} [o.startProvedFor]  the remembered `startLevelFor(width)` was a PROVED fit (above)
  * @param {boolean} [o.deferMeasure]  a SWITCH reads its fit in the next frame, before paint (above)
  * @param {string}  [o.deferKey]  what makes a content change a switch (the symbol and its label); default `content`
  * @param {(level: number) => void} [o.onDescentFailed]  a rested re-fit's step down clipped: the row is back at `level`
@@ -60,7 +63,7 @@ export const REFIT_REST_MS = 1500
  * @param {boolean} [o.startOnKeyChange]  a switch (deferKey) starts from `startLevelFor(width)` when it remembers one (> 0)
  *                  and it differs from the level the row has: the level that key last fitted at, checked as a start is
  */
-export default function useRowLadder({ on, width, content, level, setLevel, max, isClipped, startLevelFor = null, onSettled = null, deferMeasure = false, deferKey = content, startOnKeyChange = false, onDescentFailed = null, skipRefit = null }) {
+export default function useRowLadder({ on, width, content, level, setLevel, max, isClipped, startLevelFor = null, onSettled = null, deferMeasure = false, deferKey = content, startOnKeyChange = false, onDescentFailed = null, skipRefit = null, startProvedFor = null }) {
   const widthRef = useRef(null)
   const levelRef = useRef(level)
   levelRef.current = level
@@ -77,12 +80,17 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   const rafRef = useRef(null)
   const inFrameRef = useRef(false)
   const live = useRef({})
+  // (review of #3350, M1) whether the level the row is on was reached by reading the level below it clipped: false when a
+  // content change kept the level the previous content fitted at (it may fit lower)
+  const provedRef = useRef(false)
+  const settle = (l) => { try { live.current.onSettled?.(l, provedRef.current || l === 0) } catch { /* a memory only */ } }
   live.current = { on, max, isClipped, onSettled, setLevel, onDescentFailed, skipRefit }
   useEffect(() => () => { if (rafRef.current != null) cancelAnimationFrame(rafRef.current); rafRef.current = null }, [])
   const read = () => { measuredRef.current = deferKeyRef.current; return live.current.isClipped() }
   // one decision of the fit, given whether the row clips at the level it has (`apply` wraps the level change)
   const act = (clipped, apply) => {
-    const { max: mx, onSettled: settled, setLevel: set } = live.current
+    const { max: mx, setLevel: set } = live.current
+    const settled = settle
     const l = levelRef.current
     if (descentRef.current !== null) {
       if (clipped) { descentRef.current = null; try { live.current.onDescentFailed?.(Math.min(mx, l + 1)) } catch { /* a memory only */ } apply(() => set((x) => Math.min(mx, x + 1))); return }
@@ -102,10 +110,22 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     try { act(read(), (fn) => flushSync(fn)) } finally { inFrameRef.current = false }
   }
   const startFrom = () => {
+    provedRef.current = true
     const l = startLevelFor ? Math.min(max, Math.max(0, Math.floor(startLevelFor(width) || 0))) : 0
     if (l > 0) { descentRef.current = contentRef.current; pendingStartRef.current = l; setLevel(() => l) }
-    else { descentRef.current = null; pendingStartRef.current = null; setLevel(() => 0) }
+    // (2026-11-29, found by ChartPane.nameReserve N1) a start from the full row is a pending start too: a step queued by
+    // this commit's read of the OLD level would land after the reset (0 then +1 = 1, the same level: no re-render, no read
+    // again) and leave the row clipped at 1. The check waits for the render that shows level 0
+    else { descentRef.current = null; pendingStartRef.current = 0; setLevel(() => 0) }
   }
+  // a content change keeps the level it has: not proved for the new content until a step reads below it (declared first:
+  // a start in the effects below, in the same commit, proves it again)
+  const provedContentRef = useRef(content)
+  useLayoutEffect(() => {
+    if (provedContentRef.current === content) return
+    provedContentRef.current = content
+    provedRef.current = false
+  }, [content])
   // a wider pane (or the first measure) re-fits at once, from the level it last fitted at this width (else the full
   // row); narrowing keeps the steps taken
   useLayoutEffect(() => {
@@ -128,8 +148,17 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     // (review of #3350) levels <= 2 swap the full label for the ticker and are not monotone: there the row climbs from the
     // full row one step at a time and settles at the lowest level that fits (as a cold start does), never a descent
     if (l > 2 && l !== levelRef.current) startFrom()
-    // (review of #3350) also when the row is already at that level: a 2 that could be 1 tightens on the switch
-    else if (l > 0 && l <= 2) { descentRef.current = null; pendingStartRef.current = null; setLevel(() => 0) }
+    // (review of #3350) also when the row is already at that level: a 2 that could be 1 tightens on the switch...
+    // (review of #3350, M1) ...unless that level was PROVED for this key at this width (its climb read the level below it
+    // clipped): then the switch checks that level once, as a start does (clipped climbs on), instead of 2-3 reads from 0
+    else if (l > 0 && l <= 2) {
+      descentRef.current = null
+      provedRef.current = true
+      let proved = false
+      try { proved = !!startProvedFor?.(width) } catch { /* re-check from the full row */ }
+      if (proved) { pendingStartRef.current = l; setLevel(() => l) }
+      else { pendingStartRef.current = 0; setLevel(() => 0) }
+    }
   }, [on, deferKey])   // eslint-disable-line react-hooks/exhaustive-deps
   // new content: re-fit only once it has rested (a scan never pays it), walking down from the level it has
   useEffect(() => {
@@ -139,6 +168,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
       // (2026-11-29, the per-press reads) a step down this very row at this width already failed: no forced layout again
       try { if (live.current.skipRefit?.()) return } catch { /* re-fit as before */ }
       descentRef.current = content
+      provedRef.current = true
       setLevel((l) => Math.max(0, l - 1))
     }, REFIT_REST_MS)
     return () => clearTimeout(t)
@@ -153,7 +183,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
       pendingStartRef.current = null
     }
     if (descentRef.current !== null && descentRef.current !== content) descentRef.current = null
-    if (descentRef.current === null && level >= max) { onSettled?.(level); return }
+    if (descentRef.current === null && level >= max) { settle(level); return }
     // a new content's read waits for the frame (one pending at a time; the frame reads the content it then has)
     if (deferMeasure && !inFrameRef.current && measuredRef.current !== null && measuredRef.current !== deferKey &&
         typeof requestAnimationFrame === 'function') {

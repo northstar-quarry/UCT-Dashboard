@@ -116,12 +116,17 @@ const _ladderFits = new Map()
 export const LADDER_WIDTH_BUCKET_PX = 2
 export function ladderWidthBucket(w) { return Number.isFinite(w) ? Math.round(w / LADDER_WIDTH_BUCKET_PX) * LADDER_WIDTH_BUCKET_PX : w }
 const _ladderFitKey = (chartId, sym, mode) => `${chartId}|${sym ?? ''}|${mode ?? ''}`
-function rememberLadderFit(chartId, width, level, sym = null, mode = null) {
+// (review of #3350, M1) `proved`: the climb read the level below it clipped (useRowLadder onSettled). A symbol switch to a
+// key whose low level (1, 2) is proved at this width checks that level once instead of re-climbing from the full row. A
+// later unproved settle at the same level and width keeps the proof (it is the same fit, kept).
+function rememberLadderFit(chartId, width, level, sym = null, mode = null, proved = false) {
   if (!chartId || !Number.isFinite(width)) return
   const w = ladderWidthBucket(width)
   for (const k of [chartId, ...(sym ? [_ladderFitKey(chartId, sym, mode)] : [])]) {
+    const was = _ladderFits.get(k)
+    const keep = !!was && was.width === w && was.level === level && was.proved
     _ladderFits.delete(k)
-    _ladderFits.set(k, { width: w, level })
+    _ladderFits.set(k, { width: w, level, proved: !!proved || keep })
   }
   while (_ladderFits.size > LADDER_FITS_MAX) _ladderFits.delete(_ladderFits.keys().next().value)
 }
@@ -132,6 +137,11 @@ function ladderFitAt(chartId, width, sym = null, mode = null) {
   if (own && own.width === w) return own.level
   const f = _ladderFits.get(chartId)
   return f && f.width === w ? f.level : 0
+}
+function ladderFitProvedAt(chartId, width, sym, mode) {
+  if (!chartId || !sym) return false
+  const own = _ladderFits.get(_ladderFitKey(chartId, sym, mode))
+  return !!own && own.width === ladderWidthBucket(width) && !!own.proved
 }
 const _futileRefits = new Map()   // `${chartId}|${content}|${bucket}` -> the level a step down from it clipped back to
 function rememberFutileRefit(chartId, content, width, level) {
@@ -157,7 +167,7 @@ export function reserveNameFor(reserved, rowTicker, titleCollapsed, titleMode) {
   return titleMode === 'both' ? 'both' : 'whole'
 }
 /** Tests only. */
-export function __ladderFitsForTests() { return { remember: rememberLadderFit, at: ladderFitAt, futile: rememberFutileRefit, futileAt: futileRefitAt, clear: () => { _ladderFits.clear(); _ladderClips.clear(); _futileRefits.clear() } } }
+export function __ladderFitsForTests() { return { remember: rememberLadderFit, at: ladderFitAt, provedAt: ladderFitProvedAt, futile: rememberFutileRefit, futileAt: futileRefitAt, clear: () => { _ladderFits.clear(); _ladderClips.clear(); _futileRefits.clear() } } }
 /** ⚡ (2026-11-27, chart 2's paced mount) The one-row ladder's clip ANSWER per chart and row signature. `isClipped`
  *  reads layout only when the signature moved since its last read, but that memory was the pane instance's: every
  *  remount (a board return, a paced chart) forced a layout on a row identical in every part of the signature, about
@@ -684,8 +694,11 @@ function ChartPane({
   // a breadth series, an economic series or a theme index view.
   // (review of #3350, A2) both ('TICKER (Name)') and the default company mode (the name IS the whole label)
   const nameShownMode = hdr.titleMode !== 'ticker'
-  const nameReserveRef = useRef({ sym: null, on: false })
-  if (nameReserveRef.current.sym !== sym) nameReserveRef.current = { sym, on: nameShownMode && !meta?.name && !isPair && !isDelisted }
+  // (review of #3350, M3) decided per symbol AND title mode: a mode turned to both/company while the name is still missing
+  // reserves its room then (not only at the next symbol)
+  const nameReserveRef = useRef({ key: null, on: false })
+  const nameReserveKey = `${sym}|${hdr.titleMode}`
+  if (nameReserveRef.current.key !== nameReserveKey) nameReserveRef.current = { key: nameReserveKey, on: nameShownMode && !meta?.name && !isPair && !isDelisted }
   const nameReserved = nameReserveRef.current.on && nameShownMode && !isBreadthLike && !isEcon && !themeIdx.isIndex && !_themeViewLabel
   const headerLabel = _themeViewLabel
     ? _themeViewLabel
@@ -869,8 +882,23 @@ function ChartPane({
   // ⭐ (2026-11-21, the switch-task trace) still every render, but the layout read only when the row's TEXT, the
   // pane width or the shed steps moved since the last read (`rowFitSig`, no layout to compute); the same row at the
   // same width gives the same answer. Every ChartPane commit inside a switch forced a layout here.
+  // ⛔ (2026-11-29, found by ChartPane.nameReserve N3) THE RESET RUNS FIRST, IN THIS SAME EFFECT. It was a separate effect
+  // declared after this one, so on a mount (and on every width / label / symbol change) this read queued the first shed
+  // step and the reset, in the same commit, queued "off" after it: the net state was unchanged, React rendered nothing,
+  // and the read's signature was already taken, so a clipped row stayed clipped (until an unrelated change). Now a reset
+  // that turns a step off returns, and the read runs on the render that shows the row unshed.
   const identityFitRef = useRef(null)
+  const identityResetRef = useRef(null)
   useLayoutEffect(() => {
+    const resetKey = `${paneWidth}|${headerLabel}|${sym}`
+    if (identityResetRef.current !== resetKey) {
+      identityResetRef.current = resetKey
+      if (sessionForceAbbrev || titleForceCollapse) {
+        setSessionForceAbbrev(false)
+        setTitleForceCollapse(false)
+        return
+      }
+    }
     if (mini || oneRowMode) return
     const el = identityRef.current
     if (!el) return
@@ -881,10 +909,6 @@ function ChartPane({
     if (!sessionForceAbbrev) setSessionForceAbbrev(true)
     else if (!titleForceCollapse) setTitleForceCollapse(true)
   })
-  useLayoutEffect(() => {
-    setSessionForceAbbrev(false)
-    setTitleForceCollapse(false)
-  }, [paneWidth, headerLabel, sym])
   const ladderFitRef = useRef(null)
   // One-row ladder: when anything in the row is clipped (the row itself, or the timeframe
   // strip squeezed inside it), take one more step — synchronously, before paint, until it
@@ -906,7 +930,8 @@ function ChartPane({
     setLevel: setRowLevel,
     max: ROW_LEVEL_MAX,
     startLevelFor: (w) => ladderFitAt(chartId, w, sym, hdr.titleMode),
-    onSettled: (l) => rememberLadderFit(chartId, paneWidth, l, sym, hdr.titleMode),
+    onSettled: (l, proved) => rememberLadderFit(chartId, paneWidth, l, sym, hdr.titleMode, proved),
+    startProvedFor: (w) => ladderFitProvedAt(chartId, w, sym, hdr.titleMode),
     // ⚡ (2026-11-29) a new symbol's fit is read in the next frame, before paint, not inside the commit (useRowLadder)
     deferMeasure: true,
     // ...a SWITCH only (review of #3175): a live field's change reads at once, whatever task it commits in

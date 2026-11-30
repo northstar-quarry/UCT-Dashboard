@@ -248,3 +248,54 @@ describe('startOnKeyChange re-checks a low remembered level', () => {
     expect(result.current).toBe(1)
   })
 })
+
+// (review of #3350, M1) the re-check costs 2-3 reads from the full row; a level PROVED for that key at this width (its climb
+// read the level below clipped) is checked once instead
+describe('startOnKeyChange: a proved low level is checked once', () => {
+  function useKeyed(fits, keyOf, props) {
+    const [level, setLevel] = useState(3)
+    useRowLadder({ on: true, max: 9, level, setLevel, isClipped: () => { reads++; return !(fits[keyOf()][level] ?? true) }, ...props })
+    return level
+  }
+  for (const l of [1, 2]) {
+    it(`a proved ${l}: one read on the switch, and the row stays at ${l}`, () => {
+      let key = 'A'
+      const fits = { A: { 0: false, 1: false, 2: false }, B: { 0: false, 1: l <= 1, 2: true } }
+      const { result, rerender } = renderHook((p) => useKeyed(fits, () => key, { ...p, startOnKeyChange: true, deferKey: key,
+        startLevelFor: () => (key === 'B' ? l : 0), startProvedFor: () => key === 'B' }), { initialProps: { width: 800, content: 'A' } })
+      expect(result.current).toBe(3)
+      key = 'B'
+      reads = 0
+      rerender({ width: 800, content: 'B' })
+      expect(result.current).toBe(l)
+      expect(reads, 'reads on the switch to a proved level').toBe(1)
+    })
+  }
+  it('an UNPROVED remembered 2 still re-checks from the full row (and finds the 1)', () => {
+    let key = 'A'
+    const fits = { A: { 0: false, 1: false, 2: false }, B: { 0: false, 1: true, 2: true } }
+    const { result, rerender } = renderHook((p) => useKeyed(fits, () => key, { ...p, startOnKeyChange: true, deferKey: key,
+      startLevelFor: () => (key === 'B' ? 2 : 0), startProvedFor: () => false }), { initialProps: { width: 800, content: 'A' } })
+    key = 'B'
+    rerender({ width: 800, content: 'B' })
+    expect(result.current).toBe(1)
+  })
+  it('a proved level that now clips climbs on from it', () => {
+    let key = 'A'
+    const fits = { A: { 0: false, 1: false, 2: false }, B: { 0: false, 1: false, 2: false, 3: true } }
+    const { result, rerender } = renderHook((p) => useKeyed(fits, () => key, { ...p, startOnKeyChange: true, deferKey: key,
+      startLevelFor: () => (key === 'B' ? 2 : 0), startProvedFor: () => true }), { initialProps: { width: 800, content: 'A' } })
+    key = 'B'
+    rerender({ width: 800, content: 'B' })
+    expect(result.current).toBe(3)
+  })
+  it('onSettled says proved for a climb from the full row, not for a level kept from other content', () => {
+    need = 2
+    const out = []
+    const { rerender } = renderHook((p) => useHarness(p), { initialProps: { width: 800, content: 'A', onSettled: (lv, pr) => out.push([lv, pr]) } })
+    expect(out.at(-1)).toEqual([2, true])
+    out.length = 0
+    rerender({ width: 800, content: 'B', onSettled: (lv, pr) => out.push([lv, pr]) })
+    expect(out.at(-1)).toEqual([2, false])
+  })
+})
