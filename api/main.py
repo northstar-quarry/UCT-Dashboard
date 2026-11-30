@@ -1098,7 +1098,9 @@ def _start_priority_audit_background(delay_seconds: int = 30) -> None:
     def _delayed():
         import time
         time.sleep(delay_seconds)
-        _run_priority_audit_now()
+        from api.services import boot_pace
+        with boot_pace.pace("priority-audit"):        # one boot warmer at a time (2026-11-30)
+            _run_priority_audit_now()
     threading.Thread(target=_delayed, daemon=True, name="startup-priority-audit").start()
 
 
@@ -1377,7 +1379,9 @@ def _start_hot_tier_warm_background(delay_seconds: int = 45) -> None:
         time.sleep(delay_seconds)
         # readiness gate: charts are cold until this finishes (see readiness.py)
         with readiness.gate("hot_tier"):
-            _warm_hot_tier_now()
+            from api.services import boot_pace
+            with boot_pace.pace("hot-tier"):          # one boot warmer at a time (2026-11-30)
+                _warm_hot_tier_now()
     threading.Thread(target=_delayed, daemon=True, name="hot-tier-warmer").start()
 
 
@@ -1867,7 +1871,9 @@ def _start_rs_rankings_warm_background(delay_seconds: int = 120) -> None:
             ok = False
             try:
                 from api.services import rs_ranking
-                rankings = rs_ranking.compute_rs_scores(force=not first)
+                from api.services import boot_pace
+                with boot_pace.pace("rs-rankings"):   # one boot warmer at a time (2026-11-30)
+                    rankings = rs_ranking.compute_rs_scores(force=not first)
                 logging.getLogger(__name__).info(
                     "[rs-rankings] warmed: %d entries", len(rankings)
                 )
@@ -1912,7 +1918,9 @@ def _start_industry_map_background(delay_seconds: int = 75) -> None:
         time.sleep(delay_seconds)
         try:
             from api.services import industry_map
-            industry_map.prewarm()
+            from api.services import boot_pace
+            with boot_pace.pace("industry-map"):      # one boot warmer at a time (2026-11-30)
+                industry_map.prewarm()
         except Exception:
             logging.getLogger(__name__).exception("[startup] industry-map prewarm failed")
     threading.Thread(target=_delayed, daemon=True, name="industry-map-warmer").start()
@@ -1934,7 +1942,9 @@ def _start_darkpool_prewarm_background(delay_seconds: int = 60) -> None:
         time.sleep(delay_seconds)
         try:
             from api.darkpool_aggregator import prewarm_if_cold
-            prewarm_if_cold()
+            from api.services import boot_pace
+            with boot_pace.pace("darkpool"):          # one boot warmer at a time (2026-11-30)
+                prewarm_if_cold()
         except Exception:
             logging.getLogger(__name__).exception("[startup] darkpool prewarm failed")
     threading.Thread(target=_delayed, daemon=True, name="darkpool-prewarm-warmer").start()
@@ -1993,7 +2003,9 @@ def _start_scanner_warm_background(delay_seconds: int = 30) -> None:
             building = 0
             for name, fn in scans:
                 try:
-                    out = fn()
+                    from api.services import boot_pace
+                    with boot_pace.pace(f"scanner {name}"):   # one boot warmer at a time (2026-11-30)
+                        out = fn()
                     if isinstance(out, dict) and out.get("status") == "computing":
                         building += 1
                 except Exception:
