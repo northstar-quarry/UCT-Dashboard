@@ -154,12 +154,12 @@ export default function WalkForwardPanel({ state, settings, readBars, compute = 
               <p style={verdictStyle} data-wf-sentence="">{result.verdict.sentence}</p>
               {out.trust !== 'trusted' ? <p style={S.warn}>{out.why}</p> : null}
               {result.verdict.lines.map((l) => <p key={l} style={S.note} data-wf-step="">{l}</p>)}
-              <table style={S.table}>
+              <table style={S.table} aria-label="Walk-forward results: each setting across the test folds">
                 <thead>
                   <tr>
-                    <th style={S.th}>Setting</th>
-                    {result.folds.map((f) => <th key={f.index} style={S.th}>{f.label}</th>)}
-                    {onKeep ? <th style={S.th} aria-label="Keep" /> : null}
+                    <th scope="col" style={S.th}>Setting</th>
+                    {result.folds.map((f) => <th key={f.index} scope="col" style={S.th}>{f.label}</th>)}
+                    {onKeep ? <th scope="col" style={S.th} aria-label="Keep" /> : null}
                   </tr>
                 </thead>
                 <tbody>
