@@ -24940,6 +24940,56 @@
     "SMCI",
     "BAND"
    ]
+  },
+  {
+   "id": "cloud/46455653326-1/COV-def-dd-arrows",
+   "at": "2026-11-30T15:54:24+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MSA",
+    "KVUE",
+    "CMS",
+    "BLX",
+    "COF",
+    "INGM",
+    "VNT",
+    "COFS",
+    "SKT",
+    "CMPS",
+    "CAT",
+    "KLIC",
+    "LEGN"
+   ],
+   "reused": [
+    "MSA",
+    "KVUE",
+    "CMS",
+    "BLX",
+    "COF",
+    "INGM",
+    "VNT",
+    "COFS",
+    "SKT",
+    "CMPS",
+    "CAT",
+    "KLIC",
+    "LEGN"
+   ]
+  },
+  {
+   "id": "cloud/46455653326-1/COV-def-tabs",
+   "at": "2026-11-30T15:54:24+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BPOP",
+    "VGZ",
+    "KWR"
+   ],
+   "reused": [
+    "BPOP",
+    "VGZ",
+    "KWR"
+   ]
   }
  ]
 }
