@@ -132,7 +132,8 @@
           "unit": "usd",
           "periods": {
             "FQ": "revenue_q",
-            "TTM": "revenue_ttm"
+            "TTM": "revenue_ttm",
+            "FY": "revenue_ttm"
           }
         },
         "EARNINGS_PER_SHARE_DILUTED": {
@@ -140,7 +141,65 @@
           "unit": "usd_per_share",
           "periods": {
             "FQ": "eps_diluted_q",
-            "TTM": "eps_diluted_ttm"
+            "TTM": "eps_diluted_ttm",
+            "FY": "eps_diluted_ttm"
+          }
+        },
+        "NET_INCOME": {
+          "code": "NI",
+          "unit": "usd",
+          "periods": {
+            "FQ": "net_income_q",
+            "TTM": "net_income_ttm",
+            "FY": "net_income_ttm"
+          }
+        },
+        "TOTAL_ASSETS": {
+          "code": "TA",
+          "unit": "usd",
+          "periods": {
+            "FQ": "assets"
+          }
+        },
+        "TOTAL_LIABILITIES": {
+          "code": "TL",
+          "unit": "usd",
+          "periods": {
+            "FQ": "liabilities"
+          }
+        },
+        "GROSS_MARGIN": {
+          "code": "GM",
+          "unit": "percent",
+          "periods": {
+            "TTM": "gross_margin_ttm"
+          },
+          "periodsWhy": {
+            "FQ": "UCT's filings store derives gross margin over trailing twelve months only (gross profit and revenue over the same four quarters); a one-quarter margin needs a stored quarterly gross profit series, which the store does not keep"
+          }
+        },
+        "OPERATING_MARGIN": {
+          "code": "OM",
+          "unit": "percent",
+          "periods": {
+            "TTM": "operating_margin_ttm"
+          },
+          "periodsWhy": {
+            "FQ": "UCT's filings store derives operating margin over trailing twelve months only (operating income and revenue over the same four quarters); a one-quarter margin needs a stored quarterly operating income series, which the store does not keep"
+          }
+        },
+        "NET_MARGIN": {
+          "code": "NM",
+          "unit": "percent",
+          "periods": {
+            "TTM": "net_margin_ttm"
+          }
+        },
+        "RETURN_ON_EQUITY": {
+          "code": "RE",
+          "unit": "percent",
+          "periods": {
+            "TTM": "roe_ttm"
           }
         },
         "TOTAL_EQUITY": {
@@ -161,7 +220,8 @@
           "code": "FC",
           "unit": "usd",
           "periods": {
-            "TTM": "fcf_ttm"
+            "TTM": "fcf_ttm",
+            "FY": "fcf_ttm"
           }
         },
         "UCT_ATM_IV": {
@@ -581,13 +641,20 @@
           "code": "EB",
           "why": "UCT serves earnings per share as diluted GAAP EPS only (`EARNINGS_PER_SHARE_DILUTED`)"
         },
-        "GROSS_MARGIN": {
-          "code": "GM",
-          "why": "UCT holds gross margin over trailing twelve months only, which is not TradingView's per-period figure"
-        },
         "TOTAL_DEBT": {
           "code": "TD",
           "why": "UCT does not hold total debt: filers tag debt too inconsistently for one definition"
+        },
+        "DEBT_TO_EQUITY": {
+          "code": "DE",
+          "why": "UCT does not hold total debt (filers tag debt too inconsistently for one definition), so it serves no debt to equity; `TOTAL_LIABILITIES` / `TOTAL_EQUITY` is liabilities to equity, a different ratio",
+          "unblock": "one definition of total debt that holds across filers' tags, derived in UCT's filings store",
+          "asked": [
+            "debt to equity",
+            "debt/equity",
+            "debt equity ratio",
+            "d/e"
+          ]
         },
         "BOOK_VALUE_PER_SHARE": {
           "code": "BV",
@@ -596,18 +663,6 @@
         "FLOAT_SHARES_OUTSTANDING": {
           "code": "FL",
           "why": "UCT does not hold float shares (it holds shares outstanding, `TOTAL_SHARES_OUTSTANDING`)"
-        },
-        "NET_INCOME": {
-          "code": "NI",
-          "why": "UCT holds net income from company filings, but its definition has not been matched to this id yet"
-        },
-        "TOTAL_ASSETS": {
-          "code": "TA",
-          "why": "UCT holds total assets from company filings, but its definition has not been matched to this id yet"
-        },
-        "TOTAL_LIABILITIES": {
-          "code": "TL",
-          "why": "UCT holds total liabilities from company filings, but its definition has not been matched to this id yet"
         },
         "ACCOUNTS_PAYABLE": {
           "code": "AP",
@@ -698,7 +753,9 @@
         },
         "FY": {
           "letter": "Y",
-          "why": "UCT's filings store holds no fiscal-year series yet"
+          "select": "fiscal_year",
+          "definition": "The fiscal year's figure AS REPORTED for the whole year in the company's 10-K (the store's trailing figure at a fiscal year end, read from the annual fact itself, method `fiscal_year`), known from the session the 10-K became public. When a newer fiscal year has closed and the newest filing did not yield its reported annual figure, the fiscal-year read is UNKNOWN from that filing on (never the older year carried).",
+          "why": "UCT serves a fiscal-year figure only for a figure a 10-K reports for the whole year (revenue, diluted EPS, net income, free cash flow)"
         },
         "FH": {
           "letter": "H",

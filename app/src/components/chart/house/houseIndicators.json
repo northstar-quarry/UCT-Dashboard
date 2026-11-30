@@ -8877,7 +8877,7 @@
    },
    {
     "id": "L20",
-    "why": "Not published. Quarterly earnings and sales figures can be read point in time (UCT's filing reads, 2026-11-29), but only the latest quarter, the one before it and the same quarter a year earlier; the three earlier quarters' growth would have to be rebuilt from report dates, and no real filings fixture exists to check those numbers against, so it is not published unverified."
+    "why": "Not published. Every quarter it needs can now be read point in time (EPS and revenue up to eight quarters back, held against real SEC filings, 2026-11-30), but a starter is published only once the server's own evaluator agrees with an independent calculation on real bars, and the server lanes do not read company filings yet, so the table is not published unverified. A formula can read the same quarters today (EV-FED-QB1..QB8, EV-FRV-QB1..QB8)."
    }
   ]
  }

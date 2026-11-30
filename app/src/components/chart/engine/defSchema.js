@@ -865,6 +865,15 @@ function validateScriptCompute(compute, errors) {
       errors.push(`compute.data: a list of UCT data read ids (the formula vocabulary), got ${fmt(compute.data)}`)
     }
   }
+  // ⭐⭐ (2026-11-30, gap #1) the other symbols and higher timeframes it declares: SHAPE only here (a list of names); which
+  // ones can be read (the fetch budget, the store's spellings, the timeframes) is refused by name where it is computed
+  // (`jsLane/scriptReads.js::scriptReadRefusal`), so a saved document over the budget is drawn as a named refusal
+  for (const k of ['symbols', 'timeframes']) {
+    if (compute[k] === undefined) continue
+    if (!Array.isArray(compute[k]) || compute[k].length > 64 || !compute[k].every((d) => isNonEmptyString(d) && d.length <= 16)) {
+      errors.push(`compute.${k}: a list of names (at most 64, each at most 16 characters), got ${fmt(compute[k])}`)
+    }
+  }
 }
 
 /**

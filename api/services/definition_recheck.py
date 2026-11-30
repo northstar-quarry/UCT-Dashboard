@@ -178,6 +178,15 @@ def compute_columns(row: Mapping[str, Any], bars: List[Mapping[str, Any]], sym: 
     plot_keys = [str((p or {}).get("key")) for p in (definition.get("plots") or [])
                  if isinstance(p, Mapping) and p.get("key") and p.get("style") != "hlines"]
     if kind == "script":
+        # ⭐⭐ (2026-11-30, gap #1) a script that reads another symbol or a higher timeframe is named, as a formula plot
+        # reading another symbol is: its other bars cannot be pinned to last night's window
+        from api.services import script_server_lane as _ssl
+        syms, tfs = _ssl.script_reads(definition)
+        if syms or tfs:
+            for k in plot_keys:
+                skipped[k] = ("it reads " + ", ".join(syms + [f"the {t} timeframe" for t in tfs]) + ", whose bars this "
+                              "check cannot pin to last night's window")
+            plot_keys = []
         fns = [(k, aus._make_script_value_fn(def_id, k, definition)) for k in plot_keys]
     elif kind == "runtime":
         fns = [(k, aus._make_runtime_value_fn(row, def_id, k, definition))
