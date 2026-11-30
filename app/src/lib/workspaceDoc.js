@@ -20,6 +20,9 @@
 export const WORKSPACE_DOC_HEADER = 'X-Workspace-Doc'
 
 let stamp = null
+// (2026-11-29, the board snapshot: lib/boardSnapshot.js) the newest document version this tab has seen: a read's `v=`, then
+// each confirmed write's `version` (usePreferences). null = dark, or not read yet.
+let docVersion = null
 
 /** Record what a preferences response said. Never throws: a response without headers (a
  *  test double, a network error) reads as dark. */
@@ -29,9 +32,21 @@ export function noteWorkspaceDocResponse(res) {
       ? res.headers.get(WORKSPACE_DOC_HEADER)
       : null
     stamp = v == null || v === '' ? null : String(v)
+    const m = stamp ? /\bv=(\d+)/.exec(stamp) : null
+    if (res && res.ok !== false) docVersion = m ? Number(m[1]) : null
   } catch {
     stamp = null
   }
+}
+
+/** usePreferences, on a confirmed write that answered its document version. */
+export function noteWorkspaceDocVersion(v) {
+  if (Number.isInteger(v) && (docVersion == null || v > docVersion)) docVersion = v
+}
+
+/** The newest workspace document version this tab has seen (null = dark or unknown). */
+export function workspaceDocVersion() {
+  return docVersion
 }
 
 /** True only when the last preferences read came from an armed server. */
@@ -47,4 +62,6 @@ export function workspaceDocStamp() {
 /** Tests only: set the state a preferences response would have left. */
 export function __setWorkspaceDocStampForTests(value) {
   stamp = value == null ? null : String(value)
+  const m = stamp ? /\bv=(\d+)/.exec(stamp) : null
+  docVersion = m ? Number(m[1]) : null
 }
