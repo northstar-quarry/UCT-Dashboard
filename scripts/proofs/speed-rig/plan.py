@@ -204,6 +204,7 @@ ACT_PASSES = [
     # .deviceMemory 4, CPU throttled 4x; CDP has no memory throttle)
     ("pageswitch-heap", ["--tf=D", "--pattern=pageswitch", "--act-n=2", "--act-dwell=6000", "--ps-heap=1"], 13, 0, True),
     ("pageswitch-heap-nokeep", ["--tf=D", "--pattern=pageswitch", "--act-n=2", "--act-dwell=6000", "--ps-heap=1", "--ps-keep=0"], 13, 0, True),
+    ("pageswitch-shot", ["--tf=D", "--pattern=pageswitch", "--act-n=2", "--act-dwell=6000", "--ps-shot=1"], 13, 0, True),
     ("pageswitch-heap-4gb", ["--tf=D", "--pattern=pageswitch", "--act-n=2", "--act-dwell=6000", "--ps-heap=1", "--ps-dm=4", "--ps-cpu=4"], 13, 0, True),
     # (2026-11-30, the owner: "laggy and clunky") the SMOOTHNESS sweep: a member's five minutes on the live 1m + 15m board (idle,
     # hover, pan, zoom, list scroll, search, a menu, timeframes, flips, pages), with INP, long tasks, LoAF scripts, frame deltas,

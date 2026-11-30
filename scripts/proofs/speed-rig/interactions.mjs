@@ -1028,6 +1028,7 @@ export async function runActs(ctx) {
     // --ps-keep=0: the Charts route keep opted out (uct.chartsRouteKeep); --ps-dm=N: navigator.deviceMemory reported as N;
     // --ps-cpu=N: the CPU throttled N x (the 4 GB-class proxy)
     const PS_HEAP = arg('ps-heap', '') === '1'
+    const PS_SHOT = arg('ps-shot', '') === '1'
     const PS_KEEP = arg('ps-keep', '')
     const PS_DM = Number(arg('ps-dm', '0')) || null
     const PS_CPU = Number(arg('ps-cpu', '0')) || null
@@ -1062,12 +1063,22 @@ export async function runActs(ctx) {
         const key = await run('performance.now()')
         if (link) await clickAt(link.x, link.y)
         else await run(`(()=>{history.pushState({}, '', ${JSON.stringify(to)});window.dispatchEvent(new PopStateEvent('popstate',{state:{}}));return true})()`)
-        await sleep(DW || 6000)
+        // (2026-11-30) --ps-shot=1: a return to /charts is photographed 700 ms after the key, and its canvases counted as a member
+        // sees them (no `visibility: hidden` / `display: none` / zero-opacity ancestor) and per board slot (`data-board-slot`):
+        // a duplicate or overlapping board shows as a second slot with visible canvases
+        let shot = null
+        if (PS_SHOT && to === '/charts') {
+          await sleep(700)
+          try { const { data } = await c.send('Page.captureScreenshot', { format: 'png' }); writeFileSync(OUT.replace(/\.json$/, '') + `.ps${ai}.png`, Buffer.from(data, 'base64')) } catch { /* none */ }
+          shot = await run(`(()=>{const seen=(e)=>{for(let n=e;n&&n.nodeType===1;n=n.parentElement){const s=getComputedStyle(n);if(s.display==='none'||s.visibility==='hidden'||Number(s.opacity)===0)return false}const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight};const bySlot={};let n=0;for(const cv of document.querySelectorAll('canvas')){if(!seen(cv))continue;n++;const sl=cv.closest('[data-board-slot]');const k=sl?sl.getAttribute('data-board-slot')+(sl.hasAttribute('data-board-current')?'*':''):'-';bySlot[k]=(bySlot[k]||0)+1}return {seen:n,bySlot}})()`)
+          await sleep(Math.max(0, (DW || 6000) - 700))
+        } else await sleep(DW || 6000)
         psOn = false
         const got = await run(`(()=>{const P=window.__ps;P.on=false;return {frames:P.frames.map(({j,...f})=>f),long:P.long.slice(),cls:P.cls,origin:performance.timeOrigin}})()`)
         const heap = await heapNow()
         acts.push({ i: ai++, kind, sub: `${from} -> ${to}`, via, from: 0, key, keyWall, to, frames: got.frames, long: got.long, cls: got.cls,
           errors: psErr.map((e) => ({ ...e, t: Math.round(e.wall - keyWall) })),
+          ...(shot ? { shot } : {}),
           ...(PS_HEAP ? { heap, heapStart, keep: PS_KEEP === '0' ? 'off' : 'default', dm: PS_DM, cpu: PS_CPU } : {}) })
         flush()
         await sleep(500)
