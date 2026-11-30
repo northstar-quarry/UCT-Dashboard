@@ -664,7 +664,9 @@ def fetch_loop() -> None:  # pragma: no cover - the boot thread; `run_due` is wh
 
 
 def start_fetch_thread() -> None:  # pragma: no cover
-    threading.Thread(target=fetch_loop, daemon=True, name="member_series_fetch").start()
+    # bars.py imports this module, so its spawn leaves the serving CPU like every bars-api thread
+    from api.services import bars_cpu_pin as _cpu_pin
+    threading.Thread(target=_cpu_pin.bg(fetch_loop), daemon=True, name="member_series_fetch").start()
 
 
 # ── reading a series ─────────────────────────────────────────────────────────
