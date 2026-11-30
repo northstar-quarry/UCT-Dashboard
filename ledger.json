@@ -26954,6 +26954,41 @@
     "STC",
     "G"
    ]
+  },
+  {
+   "id": "cloud/46521638400-1/ACT-smooth-m1",
+   "at": "2026-11-30T21:59:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "VLRS",
+    "SMBK",
+    "VIV",
+    "LOCO",
+    "AEAQ",
+    "DMII",
+    "PAY",
+    "GASS",
+    "CEPU",
+    "SARO",
+    "OSBC",
+    "SAN",
+    "SCI"
+   ],
+   "reused": [
+    "VLRS",
+    "SMBK",
+    "VIV",
+    "LOCO",
+    "AEAQ",
+    "DMII",
+    "PAY",
+    "GASS",
+    "CEPU",
+    "SARO",
+    "OSBC",
+    "SAN",
+    "SCI"
+   ]
   }
  ]
 }
