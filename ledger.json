@@ -21538,6 +21538,41 @@
     "VINP",
     "FVR"
    ]
+  },
+  {
+   "id": "cloud/46337865225-1/ACT-reopen-shift-m1",
+   "at": "2026-11-30T02:02:27+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PAYO",
+    "FSSL",
+    "KSS",
+    "TRMK",
+    "CECO",
+    "TEVA",
+    "CTMX",
+    "ACAA",
+    "CSL",
+    "WERN",
+    "DMII",
+    "WYNN",
+    "XXI"
+   ],
+   "reused": [
+    "PAYO",
+    "FSSL",
+    "KSS",
+    "TRMK",
+    "CECO",
+    "TEVA",
+    "CTMX",
+    "ACAA",
+    "CSL",
+    "WERN",
+    "DMII",
+    "WYNN",
+    "XXI"
+   ]
   }
  ]
 }
