@@ -4,6 +4,7 @@
 // choice is a card BUTTON, never words. End to end on the panel; `on` through the flag's test seam (cap lifted, this file only).
 // The plan: "switch NVDA to weekly and AMD to monthly", the model's ops crossed (AMD weekly, NVDA monthly), honest items.
 import { describe, it, expect, afterEach, vi } from 'vitest'
+import process from 'node:process'
 import { cleanup, screen } from '@testing-library/react'
 import { setupPanel, TWO } from '../../testing/panelHarness'
 import { _setLedgerTestMode } from '../flag'
@@ -42,6 +43,7 @@ async function run(mode, pick = null) {
   return out
 }
 
+describe.skipIf(!!process.env.UCT_TEST_LEDGER)('M1 T1 · the "Apply as I read it" choice under `on` (skipped under the shadow census: these tests set the ledger mode themselves, which the census forces to shadow by design)', () => {
 describe('T1 under `on`: "Apply as I read it" / Cancel — a card button, each applying exactly its reading', () => {
   it('the question: each step\'s words and the chart they name; the two choices; nothing written yet', async () => {
     const o = await run('on')
@@ -71,4 +73,5 @@ describe('T1 under `on`: "Apply as I read it" / Cancel — a card button, each a
       expect(o.cards).toBe(0)
     }
   }, 60000)
+})
 })
