@@ -73,6 +73,7 @@
         "_packed_self_test",
         "_packed_sql",
         "_rebuild_periods_from_daily",
+        "delete_rows_if_unchanged",
         "get_bars_before",
         "get_bars_first"
       ],
