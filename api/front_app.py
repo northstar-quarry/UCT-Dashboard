@@ -181,6 +181,7 @@ PROXY_PATHS = (
     "/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc",
     "/Darkpool-data.csv", "/Indexes-data.csv",
     "/pip-embed",
+    "/internal/leader-latency",          # PUSH_SECRET-gated diagnostic (api/debug_dump_router.py); never the shell
 )
 
 PUBLIC_NOTE_PATH_PREFIXES = ("/share/n", "/p")
