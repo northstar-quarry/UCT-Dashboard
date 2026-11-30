@@ -214,13 +214,14 @@ function serve() {
     if (!u.includes('/api/bars/')) return new Promise((res) => setTimeout(() => res(ok({})), latency))   // (R1) metadata lands late too
     const m = u.match(/\/api\/bars\/([^?]+)\?tf=([^&]+)/)
     const since = (u.match(/[?&]since=(\d+)/) || [])[1]
-    const all = rowsOf(m[2])
-    const body = since && typeof all[0]?.t === 'number' ? { ticker: 'SYN', tf: m[2], delta: true, bars: all.filter(b => b.t > Number(since)) } : { ticker: 'SYN', tf: m[2], bars: all }
+    // (R6) BBB: a shorter history (18 fewer rows), so a switch to it does not settle on its first pass
+    const all = m[1] === 'BBB' ? rowsOf(m[2]).slice(18) : rowsOf(m[2])
+    const body = since && typeof all[0]?.t === 'number' ? { ticker: 'SYN', tf: m[2], delta: true, bars: all.filter(b => (m[1] === 'BBB' ? b.t >= Number(since) - 300 : b.t > Number(since))) } : { ticker: 'SYN', tf: m[2], bars: all }
     return new Promise((res) => setTimeout(() => res(ok(body)), latency))
   }))
 }
 
-const { tfMirrorFrameFor, tfViewParity } = await import('./chart/doubleBuffer')
+const { tfMirrorFrameFor, tfViewParity, mirrorFrameFor } = await import('./chart/doubleBuffer')
 
 const KEY = 'uct.charts.viewLock.t1-rail'
 const r3 = (v) => (Number.isFinite(v) ? Math.round(v * 1000) / 1000 : v)
@@ -482,4 +483,76 @@ describe('R4 a press straight back (A -> B by the flip, then B -> A at once)', (
       cleanup()
     }, 30000)
   }
+})
+
+// ─── (re-review of #3348, F-NEW) A MIRROR WRITE ENDS THE HIDDEN CHART'S OWN SETTLING GUARD ─────────────────────────
+// The hidden chart reaches its row by a switch of its own (re-targeted A -> B, or to the next symbol), which arms its
+// settling guard with ITS outgoing width. The mirror then states the front's frame (restoreView). Were the guard still
+// armed, the hidden chart's next commit would re-pin its own width, and a press landing in between would flip onto a
+// chart that jumps. Here the commit is forced (a forming-minute cache of B paints first, the answer lands 250 ms later):
+// the mirrored frame must not move.
+describe('R6 a mirror write ends the hidden chart\'s own settling guard (no jump after the flip)', () => {
+  const r = (v) => Math.round(v * 1000) / 1000
+  async function mountAs(sym, tf, { keep = false } = {}) {
+    serve()
+    let api = null
+    const el = (sy, t) => <StockChart sym={sy} tf={t} backgroundWarm={false} forceExtendedHours={false} viewLockKey={KEY} keepPresentOnSymbolChange={keep} onDateNavApi={(a) => { if (a) api = a }} />
+    const view = render(el(sym, tf))
+    await wait(500)
+    return { view, el, api: () => api }
+  }
+  const frameOf = (api) => { const m = api.getDateMeta(); return { fromRight: r(m.frame.fromRight), toRight: r(m.frame.toRight), rows: m.rows } }
+
+  it('the timeframe mirror: a hidden chart re-targeted 15 -> 5 (its guard armed), mirrored from a locked 1m front', async () => {
+    const L = { anchorFrac: 0.9, width: 60, tf: '1', top: null, bottom: null }
+    const front = await mount('1', L)
+    const frontAt1 = front.api().getDateMeta()
+    cleanup()
+    T.series.length = 0; T.ts.points = []; T.ts.base = null
+    localStorage.removeItem(KEY)
+    const hidden = await mountAs('SYN', '15')
+    const ownWidth = hidden.api().getDateMeta().frame
+    latency = 250
+    memPut('SYN', '5', agg(truth1m(NOW - 10), '5'), { savedAt: (NOW - 10) * 1000 })
+    hidden.view.rerender(hidden.el('SYN', '5'))   // its own re-target: the guard armed with its 15m width
+    await wait(80)
+    const f = tfMirrorFrameFor(frontAt1, hidden.api().getDateMeta(), { tf: '5', fromTf: '1' })
+    expect(f, 'the mirror prepares it').toBeTruthy()
+    expect(hidden.api().getDateMeta().settling, 'its own re-target is still settling (the guard armed)').toBe(true)
+    expect(Math.abs((f.fromRight - f.toRight) - (ownWidth.fromRight - ownWidth.toRight)), 'the front width is another than its own').toBeGreaterThan(1)
+    act(() => { hidden.api().restoreView(f) })
+    expect(hidden.api().getDateMeta().settling, 'the mirror write ended the guard').toBe(false)
+    const mirrored = frameOf(hidden.api())
+    expect(tfViewParity(frontAt1, hidden.api().getDateMeta(), { tf: '5', fromTf: '1' })).toBe('ok')
+    await wait(1200)   // the answer (250 ms) commits
+    expect(frameOf(hidden.api()), 'the mirrored frame moved on the next commit').toEqual(mirrored)
+    cleanup()
+  }, 20000)
+
+  it('the symbol mirror: a hidden chart switched AAA -> BBB (its guard armed), mirrored to the front\'s width', async () => {
+    localStorage.removeItem(KEY)
+    const hidden = await mountAs('AAA', '5', { keep: true })
+    latency = 250
+    // a forming-minute cache of BBB (its shorter history): its first pass holds another row count than AAA's, so its
+    // switch does not settle there; the answer commits 250 ms later
+    memPut('BBB', '5', agg(truth1m(NOW - 10), '5').slice(18), { savedAt: (NOW - 10) * 1000 })
+    hidden.view.rerender(hidden.el('BBB', '5'))   // the next row: the guard armed with its own width
+    await wait(80)
+    const sm = hidden.api().getDateMeta()
+    const own = sm.frame.fromRight - sm.frame.toRight
+    // the front: the same pane geometry at another zoom width (the pin of 40 bars), unlocked
+    const w = own > 60 ? 40 : own + 30
+    const g = Math.min(0.16, Math.max(0.05, 34 / sm.plotWidthPx))
+    const fm = { ...sm, frame: { fromRight: w - w * g, toRight: -(w * g), locked: false, lock: null } }
+    const f = mirrorFrameFor(fm, sm, { tf: '5' })
+    expect(f, 'the mirror prepares it').toBeTruthy()
+    // (this stand-in could not hold a SYMBOL switch's guard armed past its first commits; the write ends any guard all the
+    // same: restoreView is the one writer of both mirrors, and the timeframe case above proves the end of an armed one)
+    act(() => { hidden.api().restoreView(f) })
+    expect(hidden.api().getDateMeta().settling, 'the mirror write ended the guard').toBe(false)
+    const mirrored = frameOf(hidden.api())
+    await wait(1200)
+    expect(frameOf(hidden.api()), 'the mirrored frame moved on the next commit').toEqual(mirrored)
+    cleanup()
+  }, 20000)
 })
