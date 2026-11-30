@@ -3,7 +3,7 @@
 // The server is stubbed (`fetch`); the card, the house dropdown and every word a member reads are real.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react'
-import IndicatorMemoryCard, { ASK, ASK_LABEL, MEMORY_URL, cameFrom, optionsFor, shortDay } from './IndicatorMemoryCard'
+import IndicatorMemoryCard, { ASK, ASK_LABEL, HOUSE, MEMORY_URL, cameFrom, optionsFor, shortDay, termOptions } from './IndicatorMemoryCard'
 
 const KIND = {
   id: 'average_kind', title: 'Kind of moving average', question: 'Which kind of moving average?',
@@ -167,5 +167,46 @@ describe('What Create Indicator remembers', () => {
     expect(optionsFor({ ...LENGTH, remembered: L21 }).map((o) => o.label)).toEqual([ASK_LABEL, '10', '20', '50', '200', '21'])
     expect(optionsFor({ ...LENGTH, remembered: null })[0]).toEqual({ value: ASK, label: ASK_LABEL })
     expect(optionsFor({ ...KIND, remembered: EMA }).map((o) => o.value)).toEqual([ASK, 'sma', 'ema'])
+  })
+})
+
+// ⭐⭐ G6 — the house definitions a member can make their own: UCT's meaning beside theirs, a number only.
+const ADR = { id: 'term_adr_percent', term: 'adr_percent', title: 'ADR %', range: [2, 260], house_number: 21,
+  house: 'the average of (high - low) / close over the last 21 bars, as a percent', mine: null }
+const UR = { id: 'term_undercut_and_rally', term: 'undercut_and_rally', title: 'Undercut and rally', range: [2, 260],
+  house_number: null, house: 'UCT has no published number: it asks each time', mine: null }
+const withTerms = (adrMine = null) => ({ ...view(), terms: [{ ...ADR, mine: adrMine }, UR], remembers: adrMine ? 1 : 0 })
+const MINE20 = { value: 20, said: 'the average of (high - low) / close over the last 20 bars, as a percent', last: '2026-11-30', from: 'settings' }
+const termRow = (term) => screen.getByTestId('indicator-memory-terms').querySelector(`[data-term="${term}"]`)
+
+describe('G6 — house definitions a member can make their own', () => {
+  it('shows UCT\'s meaning, and theirs where they set one', async () => {
+    server([withTerms(MINE20)])
+    render(<IndicatorMemoryCard />)
+    await flush()
+    expect(screen.getByTestId('term-house-adr_percent').textContent).toContain('over the last 21 bars')
+    expect(screen.getByTestId('term-mine-adr_percent').textContent).toContain('Yours: the average of (high - low) / close over the last 20 bars')
+    expect(screen.queryByTestId('term-mine-undercut_and_rally')).toBeNull()
+  })
+
+  it('setting a number PUTs it as a number; UCT\'s definition forgets it', async () => {
+    const fetch = server([withTerms(), withTerms(MINE20), withTerms()])
+    render(<IndicatorMemoryCard />)
+    await flush()
+    fireEvent.click(within(termRow('adr_percent')).getByRole('button'))
+    fireEvent.click(screen.getByRole('option', { name: 'Mine: 20 bars' }))
+    await flush()
+    expect(fetch.calls[1]).toMatchObject({ url: MEMORY_URL, method: 'PUT', body: { question: 'term_adr_percent', value: 20 } })
+    fireEvent.click(within(termRow('adr_percent')).getByRole('button'))
+    fireEvent.click(screen.getByRole('option', { name: "UCT's definition (21)" }))
+    await flush()
+    expect(fetch.calls[2]).toMatchObject({ url: `${MEMORY_URL}?question=term_adr_percent`, method: 'DELETE' })
+  })
+
+  it('the options: UCT\'s first (or ask, with no published number), the usual numbers in range, and the member\'s own', () => {
+    expect(termOptions(ADR)[0]).toEqual({ value: HOUSE, label: "UCT's definition (21)" })
+    expect(termOptions(ADR).map((o) => o.value)).not.toContain('21')
+    expect(termOptions(UR)[0].label).toBe('Ask me each time')
+    expect(termOptions({ ...ADR, range: [2, 30], mine: { value: 33 } }).map((o) => o.value)).toEqual([HOUSE, '5', '10', '14', '20', '30', '33'])
   })
 })

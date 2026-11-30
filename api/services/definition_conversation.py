@@ -69,6 +69,7 @@ from api.services import presentation_schema
 from api.services import code_paste
 from api.services import named_indicators
 from api.services import trader_terms
+from api.services import house_terms
 from api.services.ast_budget import BudgetExceeded, check_budget
 from api.services.ast_interpret import TableRefusal
 from api.services.catalyst import cost_guard
@@ -472,6 +473,9 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:intraday-read-placement": (
         "the assistant read a higher intraday timeframe that this chart cannot read inside a formula, so nothing was "
         "offered to apply"),
+    # ⭐⭐ G6 (2026-11-30) -- `check_house_overrides`: a term built for the member's own house number uses it
+    "envelope:house-number-unused": (
+        "the assistant did not use your own number for a term you set in Settings, so nothing was offered to apply"),
     "envelope:daily-read-and-daily-bars": (
         "the assistant both read the last finished day and moved the whole indicator onto daily bars, two ways of "
         "doing one thing, so nothing was offered to apply"),
@@ -3052,12 +3056,18 @@ def memory_view(memory: Any, definitions: Any = None) -> Dict[str, Any]:
                 "label": mine["label"], "value": mine["value"], "last": mine["last"], "times": mine["times"],
                 "from": mine["from"]},
         })
-    return {"questions": rows, "remembers": sum(1 for r in rows if r["remembered"])}
+    # ⭐⭐ G6 -- the house definitions a member can make their own (their number, kept in this same row)
+    terms = house_terms.settings_rows(memory)
+    return {"questions": rows, "terms": terms,
+            "remembers": sum(1 for r in rows if r["remembered"]) + sum(1 for t in terms if t["mine"])}
 
 
 def set_memory(memory: Any, question_id: Any, value: Any) -> bool:
     """The member sets a remembered choice themselves. True when it was stored; False when the
-    value is not one this question can hold (nothing is written)."""
+    value is not one this question can hold (nothing is written). ⭐⭐ G6: a ``term_<id>`` is the member's own
+    number for a house term (`house_terms.set_override`, a whole number in that term's range)."""
+    if house_terms.term_of_memory_id(question_id) is not None:
+        return house_terms.set_override(memory, question_id, value)
     question = clarify_registry().get(question_id) if isinstance(question_id, str) else None
     if question is None or isinstance(value, bool):
         return False
@@ -3215,6 +3225,15 @@ def _own_words_of(name_id: Any) -> frozenset:
             if len(word) >= 4 and not (stems and all(s in vocabulary for s in stems)):
                 own.add(word)
     return frozenset(own)
+
+
+def check_house_overrides(envelope: Mapping[str, Any], applied: Any) -> None:
+    """⭐⭐ G6 -- A TERM BUILT FOR THE MEMBER'S OWN HOUSE NUMBER USES IT. The door wrote the member's number for a house
+    term into the request (`house_terms.apply_overrides`) and the read-back will say the term was read as theirs; a
+    change that does not use that number is refused for its repair, never offered under a sentence that is false."""
+    problem = house_terms.override_problem(envelope, list(applied or []))
+    if problem is not None:
+        raise _Refused("envelope:house-number-unused", problem)
 
 
 def check_withheld(envelope: Mapping[str, Any], withheld: Any, member_names: Any = ()) -> None:
@@ -6597,8 +6616,11 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
              conversation_id: Any = None, examples: Any = False,
              browser_refusal: Any = None, memory: Any = None, accepts: Any = None,
              saved: Any = None, addable: Any = None, script_refusal: Any = None,
-             image: Any = None) -> Dict[str, Any]:
+             image: Any = None, readings: Any = None) -> Dict[str, Any]:
     """One conversational turn. NEVER raises.
+
+    ⭐⭐ G5/G6: ``readings`` (``{term id: "house"}``, untrusted) asks for UCT's own definition of a term the member has
+    made their own (a flip the member pressed); anything else in it is ignored (``house_terms.clean_readings``).
 
     ⭐⭐ G1: ``image`` is a picture of a chart sent with this turn (``{media_type, data}``, base64), or None. It is
     read by the same model call as the words, under the picture reader's switch and file rules (``picture_of``), and a
@@ -6648,7 +6670,8 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                       snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls,
                                       trace=trace, admin=admin, examples=examples is True,
                                       refused_by_browser=browser_refusal, memory=memory, cancelled=cancelled,
-                                      saved=saved, can_add=can_add_built_ins(accepts, addable), image=image)
+                                      saved=saved, can_add=can_add_built_ins(accepts, addable), image=image,
+                                      readings=readings)
 
             result = _bounded_turn(
                 (formula_turn if image is not None else
@@ -7238,7 +7261,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                    admin: bool = False, examples: bool = False,
                    refused_by_browser: Any = None, memory: Any = None,
                    cancelled: Optional[threading.Event] = None, saved: Any = None,
-                   can_add: frozenset = frozenset(), image: Any = None) -> Dict[str, Any]:
+                   can_add: frozenset = frozenset(), image: Any = None, readings: Any = None) -> Dict[str, Any]:
     trace = trace if trace is not None else {}
     try:
         message, view, state, turns = _bounded_inputs(message, view, authoring, snippets)
@@ -7262,6 +7285,12 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         chose = answer_value(answered["question"], answered, chart) if memory is not None else None
         if chose is not None:
             memory.remember(answered["question"], chose[0], chose[1])
+    # ⭐⭐ G5/G6 -- the member's request as they made it (the flips re-issue it), then with their own house numbers
+    readings = house_terms.clean_readings(readings)
+    asked_as = message
+    message, overridden = house_terms.apply_overrides(message, memory, readings, MAX_MESSAGE_CHARS)
+    if overridden:
+        trace["house_overrides"] = [a["id"] for a in overridden]
     understood_turn = understand_turn(message, chart)
     try:                                           # the record's own reading: it never costs a turn
         refused_as_names = refused_names((understood_turn["refusal"] or understood_turn).get("not_understood"))
@@ -7514,6 +7543,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_output_renames(envelope, message, view, turns)
             check_named(envelope, view, named)                 # a named indicator is its checked formula, or nothing
             check_withheld(envelope, withheld, understood_turn.get("member_names"))   # an unchecked name is never written
+            check_house_overrides(envelope, overridden)        # the member's own house number is used (G6)
             envelope = with_pine_twins(envelope)              # TradingView's calculation where the engine has it
             envelope = with_running_value_notes(envelope)      # the door says where a running value starts
             envelope = _with_door_notes(envelope, named_notes(envelope, view, named))
@@ -7521,7 +7551,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             envelope = _with_door_notes(envelope, withheld_notes(envelope, withheld))
             if envelope.get("disposition") == "change":
                 envelope = _with_door_notes(envelope, as_before_notes(as_before) + standard_notes(standard_used)
-                                            + trader_terms.door_notes(term_hits, message))   # G4: what each word was read as
+                                            + house_terms.override_notes(overridden)           # G6: the member's own
+                                            + trader_terms.door_notes(house_terms.without_applied(term_hits, overridden),
+                                                                      message))   # G4: what each word was read as
             if replayed and envelope.get("ops") == replayed[0].get("ops"):
                 raise _Refused("envelope:replayed",
                                f"this is the patch the app already refused ({replayed[1]}); change it")
@@ -7594,7 +7626,12 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         reply = envelope.get("reply")
         trace["named_built"] = named_built(envelope, view, named)   # what the patch holds; nothing on a turn with no formula
         trace["acronym_built"] = [i for i in trace["named_built"] if i in acronyms.values()]
+        # ⭐⭐ G5 -- each assumption the door made for this change, as the request that changes it (the browser's buttons)
+        flips = house_terms.flips(asked_as, applied=overridden, used=list(standard_used) + list(as_before),
+                                  registry=clarify_registry(), readings=readings,
+                                  max_chars=MAX_MESSAGE_CHARS) if envelope.get("disposition") == "change" else []
         return {
+            **({"flips": flips} if flips else {}),
             **({"remembered": [qid for qid, _label in as_before]} if as_before else {}),
             **({"standard": [u[0] for u in standard_used]} if standard_used else {}),
             "ok": True,
