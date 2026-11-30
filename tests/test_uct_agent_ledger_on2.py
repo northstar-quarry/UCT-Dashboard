@@ -34,11 +34,12 @@ OWNER = {"id": "5d1f0a9e-7b2c-4e11-9a3d-0c7e2f4b1a01", "plan": "pro", "role": "a
 ADMIN2 = {"id": "5d1f0a9e-7b2c-4e11-9a3d-0c7e2f4b1a09", "plan": "pro", "role": "admin"}
 MEMBER = {"id": "5d1f0a9e-7b2c-4e11-9a3d-0c7e2f4b1a02", "plan": "pro", "role": "user"}
 BOTH = f"{OWNER['id']},{MEMBER['id']}"
+PLANNER_ENV = importlib.import_module("api.services.uct_agent.turn_v2").PLANNER_ENV
 
 
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
-    for k in (ls.LEDGER_ENV, ls.LEDGER_USERS_ENV, rx.MEMBERS_ENV):
+    for k in (ls.LEDGER_ENV, ls.LEDGER_USERS_ENV, rx.MEMBERS_ENV, PLANNER_ENV):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(rx, "is_paid_user", lambda u: u.get("plan") != "free")
     monkeypatch.setattr(turn, "_record_cost", lambda resp: 0.001)
@@ -205,3 +206,36 @@ def test_an_on_stat_row_is_accepted_for_the_armed_admin_only(monkeypatch):
     monkeypatch.setenv(ls.LEDGER_USERS_ENV, OWNER["id"])
     assert _app(OWNER).post("/api/agent/ledger", json=pr1._stats(mode="on")).status_code == 200
     assert _app(ADMIN2).post("/api/agent/ledger", json=pr1._stats(mode="on")).status_code == 404   # not listed: the route is off
+
+
+# ── AUDIT-2 F2: planner v2 caps the server's mode at shadow (no items, no enforcement path under v2) ───────────────────
+@pytest.mark.parametrize("planner", ["v2", "V2", " v2 "])
+def test_F2_planner_v2_caps_the_armed_admin_at_shadow(monkeypatch, planner):
+    monkeypatch.setenv(ls.LEDGER_ENV, "on")
+    monkeypatch.setenv(ls.LEDGER_USERS_ENV, OWNER["id"])
+    monkeypatch.setenv(PLANNER_ENV, planner)
+    assert ls.ledger_mode(OWNER) == "shadow"
+    body = _app(OWNER).get("/api/agent/config").json()
+    assert body["ledger"] == "shadow" and body["planner"] == "v2"
+    assert rx._ledger_items(OWNER, "on") is False
+    status, seen = _turn_kwargs(monkeypatch, OWNER, "on")
+    assert status == 200 and seen and "items" not in seen
+    monkeypatch.setenv(PLANNER_ENV, "v1")                      # per request: back on v1, the same admin is `on` again
+    assert ls.ledger_mode(OWNER) == "on" and rx._ledger_items(OWNER, "on") is True
+
+
+def test_F2_planner_v2_leaves_shadow_and_off_as_they_are(monkeypatch):
+    monkeypatch.setenv(PLANNER_ENV, "v2")
+    monkeypatch.setenv(ls.LEDGER_USERS_ENV, OWNER["id"])
+    monkeypatch.setenv(ls.LEDGER_ENV, "shadow")
+    assert ls.ledger_mode(OWNER) == "shadow" and ls.ledger_mode(ADMIN2) == "off" and ls.ledger_mode(MEMBER) == "off"
+    monkeypatch.setenv(ls.LEDGER_ENV, "on")
+    assert ls.ledger_mode(ADMIN2) == "off" and ls.ledger_mode(MEMBER) == "off"   # the cap never RAISES anyone
+
+
+def test_F2_an_unreadable_planner_fails_closed_to_shadow(monkeypatch):
+    monkeypatch.setenv(ls.LEDGER_ENV, "on")
+    monkeypatch.setenv(ls.LEDGER_USERS_ENV, OWNER["id"])
+    tv2 = importlib.import_module("api.services.uct_agent.turn_v2")
+    monkeypatch.setattr(tv2, "planner", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+    assert ls.ledger_mode(OWNER) == "shadow"

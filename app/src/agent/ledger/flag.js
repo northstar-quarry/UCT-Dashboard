@@ -10,7 +10,7 @@
 // member, and every admin not on the list, stays exactly as before. A config that never answered means off. Under `on` the
 // turn body carries `ledger: 'on'` (agentClient.withTurnLedger) so the server asks the model for step items.
 
-import { serverLedger } from '../agentClient'
+import { serverLedger, serverPlanner } from '../agentClient'
 import { MODE_RANK } from './types'
 
 export const LEDGER_KEY = 'uct.agent.ledger'
@@ -23,8 +23,13 @@ export function browserLedgerMode() {
   try { return accepted(String(globalThis.localStorage?.getItem(LEDGER_KEY) || '').trim().toLowerCase()) } catch { return 'off' }
 }
 
+// AUDIT-2 F2: planner v2 never asks the model for items and has no step-target enforcement path, so under a v2 server the
+// server side is capped at shadow (the server's ledger_mode caps itself too): T1 / T3 never enforce on a v2 turn.
 export function serverLedgerMode() {
-  try { return accepted(serverLedger()) } catch { return 'off' }
+  try {
+    const s = accepted(serverLedger())
+    return s === 'on' && serverPlanner() === 'v2' ? 'shadow' : s
+  } catch { return 'off' }
 }
 
 // TEST SEAM (like trace._resetTurns): the census run (UCT_TEST_LEDGER=shadow, ledger/__census__/shadowSetup.js) sets the

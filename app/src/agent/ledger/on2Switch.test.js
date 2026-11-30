@@ -167,3 +167,21 @@ describe('AUDIT-2 F1: no turn sender lets a caller-set ledger reach the wire', (
     }
   })
 })
+
+// ── AUDIT-2 F2: a planner-v2 server caps the effective mode at shadow (a CODE cap in flag.js, not an arming rule) ───────
+describe('AUDIT-2 F2: planner v2 → at most shadow', () => {
+  it('server ledger:on + planner v2 + key on is shadow: nothing enforces, no ledger on any turn body', async () => {
+    await arm('on', 'on', 'v2')
+    expect(client.serverPlanner()).toBe('v2')
+    expect(ledgerMode()).toBe('shadow')
+    expect('ledger' in await turnBody()).toBe(false)
+    const by = await sweep()
+    for (const [name, bodies] of Object.entries(by)) for (const b of bodies) expect([name, 'ledger' in b]).toEqual([name, false])
+  })
+  it('the cap only ever lowers: v2 with shadow stays shadow, v2 with nothing stays off; v1 is on again at the next read', async () => {
+    await arm('shadow', 'on', 'v2'); expect(ledgerMode()).toBe('shadow')
+    await arm(null, 'on', 'v2'); expect(ledgerMode()).toBe('off')
+    await arm('on', 'shadow', 'v2'); expect(ledgerMode()).toBe('shadow')
+    await arm('on', 'on', 'v1'); expect(ledgerMode()).toBe('on')
+  })
+})

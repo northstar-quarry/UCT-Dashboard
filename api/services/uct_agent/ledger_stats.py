@@ -74,7 +74,18 @@ def ledger_mode(user: dict | None) -> str:
         return "off"                         # members never, whatever UCT_AGENT_MEMBERS_ENABLED says (S10)
     if str(user.get("id")) not in _allowlist():
         return "off"
+    if v == "on" and not _planner_v1():
+        return "shadow"                      # AUDIT-2 F2: planner v2 has no items / enforcement path -- at most shadow
     return v
+
+
+def _planner_v1() -> bool:
+    """True only when the server runs planner v1 (UCT_AGENT_PLANNER != v2, read per call). Fails closed (False)."""
+    try:
+        from api.services.uct_agent import turn_v2
+        return turn_v2.planner() == "v1"
+    except Exception:  # noqa: BLE001 -- unknown planner: treat as v2 (the lower mode)
+        return False
 
 
 class StatsError(ValueError):
