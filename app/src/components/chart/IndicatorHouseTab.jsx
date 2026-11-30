@@ -40,11 +40,15 @@
 // whose script is this entry's BYTE FOR BYTE is reused. A copy whose script the member changed is theirs; a
 // fetch that fails reuses nothing (a second copy is harmless, a wrong one is not).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { saveUserDefinition } from '../../hooks/useUserDefinitions'
 import ownStyles from './IndicatorMembersTab.module.css'
 // ⭐⭐ G10 (pillar 5) — each card's three proofs, the one renderer (`proof/ProofBadges.jsx`).
 import ProofBadges from './proof/ProofBadges'
+// ⭐ H14 — each card's credit (`house/traderTemplates`) and its lesson, read from its own tree (lazy: the readback)
+import { houseCredit } from './house/traderTemplates'
+
+const TeachMe = lazy(() => import('./proof/TeachMePanel'))
 
 /** How long a saved copy may take to reach the chart before the row offers the button instead. */
 export const ADD_WAIT_MS = 8000
@@ -316,6 +320,9 @@ export default function IndicatorHouseTab({
                   </span>
                   <span className={styles.resSub} style={{ whiteSpace: 'normal' }}>{it.summary}</span>
                   <ProofBadges compact def={houseProofDef(it, own)} />
+                  {/* ⭐ H14 — a credited trader template: who it is from, read off the set's own data */}
+                  <span className={styles.resMeta} data-testid="house-credit">{houseCredit(it)}</span>
+                  {it.definition ? <Suspense fallback={null}><TeachMe def={it.definition} /></Suspense> : null}
                   {it.attribution ? (
                     <span className={styles.resMeta} data-testid="house-attribution">{it.attribution}</span>
                   ) : null}

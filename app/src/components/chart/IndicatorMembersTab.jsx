@@ -12,18 +12,26 @@
 // the member's OWN copy; it then appears under "Your indicators" like anything
 // else they saved. The page stays, for links.
 //
-// ⛔ NO AUTHOR, as on the page: the server does not send one.
+// ⭐ G12 (2026-11-29) — CREDIT, OPT-IN. The server sends the credit line the OWNER typed when they
+// published (`credit`, never a member id or a display name) and where the entry was remixed from
+// (`remixed_from`, naming a source only while it is itself listed). Each entry opens its proof,
+// its G7 backtest and its lesson (`proof/LibraryEntryProof`); "verified" there is only what G10
+// measured (`libraryCredit.verifiedLine`), never a blanket stamp.
 //
 // ⛔ THE EMPTY STATE NEVER SAYS "PUBLISH YOURS". A member who came to find an
 // indicator is not helped by being asked to supply one.
 
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { fetchDefinitionLibrary, installSharedDefinition, moderateListing } from '../../hooks/useUserDefinitions'
 import { AuthContext } from '../../context/AuthContext'
 import { WHAT_TO_DO } from '../../pages/formulas/shareRefusal'
 import { sharedVerdict } from '../../pages/formulas/sharedVerdict'
 import { loadLine } from '../../pages/formulas/loadWords'
+import { creditLine, remixLine } from '../../pages/formulas/libraryCredit'
 import ownStyles from './IndicatorMembersTab.module.css'
+
+// ⭐ G12 — the entry's proof / backtest / lesson panel, loaded when a list is shown (it brings the readback)
+const LibraryEntryProof = lazy(() => import('./proof/LibraryEntryProof'))
 
 /** The engine's three repaint verdicts in a chooser's words (the page's own map). */
 export const REPAINT_WORDS = Object.freeze({
@@ -164,7 +172,8 @@ export default function IndicatorMembersTab({
     <section className={styles.insAddGroup} data-testid="members-tab">
       <p className={styles.resRefusedLede}>
         Indicators other members chose to publish. Installing one makes your own copy: you can
-        change it freely, and your changes never reach theirs.
+        change it freely, and your changes never reach theirs. Your copy remembers where it came
+        from: publish your version and its entry says what it was remixed from.
       </p>
       {shown.length === 0 ? (
         <div className={styles.indEmpty} data-testid="members-no-match">
@@ -185,6 +194,10 @@ export default function IndicatorMembersTab({
                     {e.shortName ? <span className={styles.resShort}>{e.shortName}</span> : null}
                   </span>
                   {e.description ? <span className={styles.resSub}>{e.description}</span> : null}
+                  <span className={styles.resMeta} data-testid="members-entry-credit">{creditLine(e)}</span>
+                  {remixLine(e) ? (
+                    <span className={styles.resMeta} data-testid="members-entry-remix">{remixLine(e)}</span>
+                  ) : null}
                   {facts ? <span className={styles.resMeta} data-testid="members-entry-facts">{facts}</span> : null}
                   {/* ⭐ R4: the author's verdict for the listed version, when the listing carries it */}
                   {sharedVerdict(e) ? (
@@ -199,6 +212,7 @@ export default function IndicatorMembersTab({
                       Licence, from its original script: {e.licence}
                     </span>
                   ) : null}
+                  <Suspense fallback={null}><LibraryEntryProof token={e.token} /></Suspense>
                   {isAdmin ? (
                     <TakedownControl token={e.token} styles={styles} moderate={moderate}
                       onDone={(t) => setEntries((prev) => prev.filter((x) => x.token !== t))} />
