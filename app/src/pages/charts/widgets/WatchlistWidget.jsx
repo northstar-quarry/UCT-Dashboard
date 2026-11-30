@@ -79,7 +79,7 @@ export function watchKeyToListRef(watchKey, watchName) {
 }
 
 export default function WatchlistWidget({ color, opts, onOptsChange }) {
-  const { groupSyms, groupSymsStore, setGroupSym, groupTfs, groupTfSets, activeWatchlistRef } = useWorkspace()
+  const { groupSyms, setGroupSym, groupTfs, groupTfSets, activeWatchlistRef } = useWorkspace()
   const listSubscribeEnabled = useListSubscribeEnabled()
   // UCT frame (/charts board): the open list's name gets a ▾ list switcher (owner 11-13, option A).
   const uctFrame = useUctControlsSlot() != null
@@ -129,10 +129,7 @@ export default function WatchlistWidget({ color, opts, onOptsChange }) {
     tf: groupTfs?.[color],
     tfs: groupTfSets?.[color],
     group: color,   // (PR 1.3) the colour, for the date its charts are at (groupViewDate)
-    // ⚡ (2026-11-30) the group's symbol is a STORE here (the /charts board: groupSymsStore.js), which React renders
-    // blocking: the list sets its own selection in the same blocking render (Watchlists' arrow handler)
-    syncSym: !!groupSymsStore,
-  }), [groupSyms, groupTfs, groupTfSets, color, setSym, groupSymsStore])
+  }), [groupSyms, groupTfs, groupTfSets, color, setSym])
 
   const watchKey = opts?.watchKey || null
 

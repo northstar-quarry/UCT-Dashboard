@@ -1,14 +1,9 @@
 /**
- * ⚡ (2026-11-30, the 40 ms flip program) AN ARROW FLIP ON /charts IS ONE COMMIT OF THE LIST. The board keeps the colour
- * group's symbol in a STORE (groupSymsStore.js), which React renders blocking even inside the press's transition, while
- * the list's own selection rode the transition (and an effect re-asserted it from the hub): the React profile build
- * (lib/reactProfHook.js) measured 2.1 Watchlists renders per flip, the first with the old row highlighted. The row now
- * is set in the same blocking render as the symbol where the hub is a store (`syncSym`), and a hub symbol set from
- * outside selects its row in the render that shows it.
- *   F1 a press over a store-backed hub: ONE commit of the list, and in it the new row is the selected one
- *   F2 a hub symbol set from outside (a chart's search) selects its row, in one commit
- * Mutation proof: the selection set inside the press's transition on a store hub -> F1 red; the hub's later symbols
- * selected in an effect again -> F2 red (2 commits, the first with the old row).
+ * ⚡ (2026-11-30, the 40 ms flip program) A HUB SYMBOL SET FROM OUTSIDE THE LIST (a chart's typed search, another list on
+ * the colour) SELECTS ITS ROW IN ONE COMMIT. The list re-asserted it in an effect: a second render and commit of the whole
+ * page, the first with the old row selected. Now adjusted during render.
+ *   F2 a hub symbol set from outside selects its row, in one commit
+ * Mutation proof: the hub's later symbols selected in an effect again -> F2 red (2 commits, the first with the old row).
  */
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -93,7 +88,7 @@ function makeStore(v) {
 }
 function Host({ store, onCommit }) {
   const sym = useSyncExternalStore(store.sub, store.get)
-  const ctx = React.useMemo(() => ({ sym, setSym: store.set, syncSym: true }), [sym, store])
+  const ctx = React.useMemo(() => ({ sym, setSym: store.set }), [sym, store])
   return (
     <ChartsSymContext.Provider value={ctx}>
       <Profiler id="wl" onRender={onCommit}>
@@ -109,21 +104,6 @@ const selectedRow = (container) => {
 
 describe('a flip on a store-backed colour group', () => {
   beforeEach(() => { hoisted.prebuilt = [{ id: 'small', name: 'Small', items: mkItems(SMALL, 'D') }] })
-
-  it('F1 a press is ONE commit of the list, with the new row selected in it', async () => {
-    const store = makeStore(null)
-    const commits = []
-    const view = render(<Host store={store} onCommit={(id, phase) => { if (phase !== 'mount') commits.push(selectedRow(document.body)) }} />)
-    await waitFor(() => expect(view.container.querySelectorAll('[data-watch-sym]').length).toBe(SMALL))
-    await act(async () => { await sleep(30) })
-    await press()                                       // onto D0
-    await press()                                       // D0 -> D1, settled
-    expect(store.get()).toBe('D1')
-    commits.length = 0
-    await press()                                       // D1 -> D2
-    expect(store.get()).toBe('D2')
-    expect(commits, 'commits of the list for one press, each with the row it showed selected').toEqual(['D2'])
-  })
 
   it('F2 a hub symbol set from outside selects its row in one commit', async () => {
     const store = makeStore(null)
