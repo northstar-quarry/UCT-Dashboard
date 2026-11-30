@@ -144,11 +144,58 @@ def _is_priority(key: str) -> bool:
     return key.startswith(PRIORITY_PREFIXES) or key.startswith("@")
 
 
+#: ⭐ (review of #3476, F1) one encode per CHANGED entry. The save runs on web's leader every 3 minutes; a full
+#: dumps -> loads -> dumps over up to 24 MB (plus a pure-Python walk) held the interpreter lock for a second or more.
+#: An entry's blob is re-encoded only when its value object or its deadline changed since the last save; the file is
+#: assembled by joining the per-entry blobs, never parsed back and dumped again.
+_BLOBS: dict = {}           # key -> (value object, expires_at, blob str)
+
+#: (review of #3476, hardening) a cached value under one of these prefixes is only as current as the store it was
+#: built from. The snapshot is stamped with each store's file state at save; a restore whose store has moved since
+#: (a write between the last save and the crash) drops every key under that prefix instead of serving pre-write data.
+STORE_STAMPS = {"breadth_": ("api.services.breadth_monitor:_db_path", "api.services.breadth_daily_ohlc:_db_path")}
+#: Never restored: rebuilt by the first read after the boot (a restored generation could vouch for a pre-write body).
+NEVER_RESTORE = frozenset({"breadth_history_generation"})
+
+
+def _store_stamp(prefix: str):
+    """The file state of the stores behind `prefix`: (path, size, mtime_ns) of each db and its -wal. None = unknown."""
+    import importlib
+    out = []
+    try:
+        for ref in STORE_STAMPS.get(prefix, ()):
+            mod, fn = ref.split(":", 1)
+            path = getattr(importlib.import_module(mod), fn)()
+            for f in (path, path + "-wal"):
+                try:
+                    st = os.stat(f)
+                    out.append([f, st.st_size, st.st_mtime_ns])
+                except FileNotFoundError:
+                    out.append([f, None, None])
+    except Exception:  # noqa: BLE001 - an unknown stamp never matches: the restore drops the prefix
+        return None
+    return out
+
+
+def _blob_for(key, value, expires_at):
+    """The entry's JSON text (cached across saves while the value object and deadline are unchanged), and whether it
+    was encoded now. Plain JSON first; the tagged encoding only for a value plain JSON cannot carry (bytes)."""
+    hit = _BLOBS.get(key)
+    if hit is not None and hit[0] is value and hit[1] == expires_at:
+        return hit[2], False
+    try:
+        blob = json.dumps(value, separators=(",", ":"))
+    except (TypeError, ValueError):
+        blob = json.dumps(_enc(value), separators=(",", ":"))
+    _BLOBS[key] = (value, expires_at, blob)
+    return blob, True
+
+
 def save(cache, path: str | None = None) -> dict:
-    """Write live, serializable, small cache entries to the volume. Never raises."""
+    """Write live, serializable cache entries to the volume. Never raises."""
     path = path or snapshot_path()
     stats = {"considered": 0, "written": 0, "skipped_big": 0,
-             "skipped_unserializable": 0, "skipped_expiring": 0, "bytes": 0}
+             "skipped_unserializable": 0, "skipped_expiring": 0, "bytes": 0, "encoded": 0}
     try:
         entries = list(cache.items_with_expiry())
     except Exception:
@@ -163,22 +210,21 @@ def save(cache, path: str | None = None) -> dict:
     entries.sort(key=lambda kve: 0 if _is_priority(kve[0]) else 1)
 
     now = time.time()
-    out: dict[str, list] = {}
+    parts: list[str] = []
     total = 0
+    seen = set()
     for key, value, expires_at in entries:
         stats["considered"] += 1
         if expires_at - now < MIN_REMAINING_SECONDS:
             stats["skipped_expiring"] += 1
             continue
         try:
-            blob = json.dumps(_enc(value), separators=(",", ":"), default=None)
+            blob, encoded = _blob_for(key, value, expires_at)
         except (TypeError, ValueError, RecursionError):
             stats["skipped_unserializable"] += 1
             continue
-        # `default=None` turns an unserializable LEAF into null rather than
-        # raising, so a value that is mostly-JSON does not silently lose its
-        # whole entry. A value that becomes all-null is worthless though —
-        # round-trip and drop it if nothing survived.
+        seen.add(key)
+        stats["encoded"] += int(encoded)
         if blob in ("null", "{}", "[]"):
             stats["skipped_unserializable"] += 1
             continue
@@ -190,20 +236,18 @@ def save(cache, path: str | None = None) -> dict:
             stats.setdefault("skipped_budget", 0)
             stats["skipped_budget"] += 1
             continue
-        out[key] = [json.loads(blob), expires_at]
+        parts.append(f"{json.dumps(key)}:[{blob},{float(expires_at)!r}]")
         total += size
         stats["written"] += 1
+    for gone in [k for k in _BLOBS if k not in seen]:
+        _BLOBS.pop(gone, None)      # never hold a dropped entry's value alive
 
-    payload = {
-        "version": 1,
-        "saved_at": now,
-        "entries": out,
-    }
+    stamps = {prefix: _store_stamp(prefix) for prefix in STORE_STAMPS}
     try:
-        # ⛔ encode → tmp → os.replace. `open(path, "w")` truncates BEFORE the
-        # write can fail, so a crash mid-dump would leave a zero-byte snapshot
-        # and the next boot would come up cold with no way to tell why.
-        data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        # ⛔ encode -> tmp -> os.replace. `open(path, "w")` truncates BEFORE the write can fail, so a crash mid-dump
+        # would leave a zero-byte snapshot and the next boot would come up cold with no way to tell why.
+        head = json.dumps({"version": 1, "saved_at": now, "stamps": stamps}, separators=(",", ":"))
+        data = (head[:-1] + ',"entries":{' + ",".join(parts) + "}}").encode("utf-8")
         d = os.path.dirname(path)
         if d:
             os.makedirs(d, exist_ok=True)
@@ -213,7 +257,6 @@ def save(cache, path: str | None = None) -> dict:
                 f.write(data)
             os.replace(tmp, path)
         except BaseException:
-            # Leave no half-written temp file behind on the volume.
             try:
                 os.unlink(tmp)
             except OSError:
@@ -224,13 +267,16 @@ def save(cache, path: str | None = None) -> dict:
         log.exception("[cache-snapshot] save failed")
         return stats
 
-    log.info("[cache-snapshot] saved %d/%d entries (%.1f KB)",
-             stats["written"], stats["considered"], stats["bytes"] / 1024)
+    log.info("[cache-snapshot] saved %d/%d entries (%.1f KB, %d re-encoded)",
+             stats["written"], stats["considered"], stats["bytes"] / 1024, stats["encoded"])
     return stats
 
 
-def restore(cache, path: str | None = None) -> dict:
+def restore(cache, path: str | None = None, priority: bool = True) -> dict:
     """Load a snapshot into the cache, preserving each entry's absolute expiry.
+
+    `priority=False` (a web FOLLOWER, review of #3476 F2): skip the member-facing bodies and the extra caches. A
+    follower never serves them, and decoding up to 24 MB of them cost ~100 MB transient per process at boot.
 
     Never raises: a missing, truncated, or unreadable snapshot must degrade to
     exactly today's behaviour (a cold pod), never to a failed boot.
@@ -259,8 +305,22 @@ def restore(cache, path: str | None = None) -> dict:
     if isinstance(saved_at, (int, float)):
         stats["age_seconds"] = int(now - saved_at)
 
+    saved_stamps = payload.get("stamps") or {}
+    stale_prefixes = tuple(p for p in STORE_STAMPS
+                           if saved_stamps.get(p) is None or saved_stamps.get(p) != _store_stamp(p))
     for key, pair in entries.items():
         stats["found"] += 1
+        if key in NEVER_RESTORE:
+            continue
+        if not priority and _is_priority(key):
+            stats.setdefault("skipped_priority", 0)
+            stats["skipped_priority"] += 1
+            continue
+        if stale_prefixes and key.startswith(stale_prefixes):
+            # The store moved since this was saved: a pre-write value must not come back as current.
+            stats.setdefault("dropped_stale_store", 0)
+            stats["dropped_stale_store"] += 1
+            continue
         try:
             value, expires_at = pair
             remaining = float(expires_at) - now

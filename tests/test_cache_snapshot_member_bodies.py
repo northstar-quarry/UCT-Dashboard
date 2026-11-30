@@ -85,3 +85,89 @@ def test_a_write_after_the_save_still_refuses_restored_bodies():
 def test_plain_values_and_old_snapshots_are_unchanged():
     assert cs._dec(cs._enc({"a": [1, "x", None]})) == {"a": [1, "x", None]}
     assert cs._dec({"a": 1}) == {"a": 1}                      # an old snapshot's plain dict
+
+
+# ── review of #3476 ─────────────────────────────────────────────────────────────────────────────────────────────
+def test_f1_an_unchanged_entry_is_never_encoded_twice(tmp_path, monkeypatch):
+    monkeypatch.setattr(cs, "_BLOBS", {})
+    src = TTLCache(max_size=100)
+    for i in range(20):
+        src.set(f"breadth_history_body_{i}", (b"x" * 1000, i), ttl=600)
+        src.set(f"plain_{i}", {"v": i}, ttl=600)
+    first = cs.save(src, str(tmp_path / "a.json"))
+    second = cs.save(src, str(tmp_path / "b.json"))
+    assert first["encoded"] == 40 and second["encoded"] == 0
+    assert (tmp_path / "a.json").read_bytes() .split(b',"entries":')[1] == \
+        (tmp_path / "b.json").read_bytes().split(b',"entries":')[1]
+    src.set("plain_3", {"v": "changed"}, ttl=600)            # a new value object: re-encoded, alone
+    assert cs.save(src, str(tmp_path / "c.json"))["encoded"] == 1
+
+
+def test_f1_the_file_is_valid_json_and_restores_everything(tmp_path, monkeypatch):
+    monkeypatch.setattr(cs, "_BLOBS", {})
+    src, dst = TTLCache(max_size=100), TTLCache(max_size=100)
+    src.set("breadth_history_body_90_latest_le", (b'{"rows":[1,2]}', 2), ttl=600)
+    src.set("movers", {"up": ["A", "B"], "n": 2}, ttl=600)
+    p = str(tmp_path / "s.json")
+    cs.save(src, p)
+    import json
+    json.loads(open(p, encoding="utf-8").read())               # one well-formed document
+    cs.restore(dst, p)
+    assert dst.get("movers") == {"up": ["A", "B"], "n": 2}
+    assert dst.get("breadth_history_body_90_latest_le") == (b'{"rows":[1,2]}', 2)
+
+
+def test_f2_a_follower_restores_no_member_bodies(tmp_path, monkeypatch):
+    monkeypatch.setattr(cs, "_BLOBS", {})
+    src, dst = TTLCache(max_size=100), TTLCache(max_size=100)
+    src.set("breadth_history_body_90_latest_le", (b"{}", 1), ttl=600)
+    src.set("movers", {"n": 1}, ttl=600)
+    p = str(tmp_path / "s.json")
+    cs.save(src, p)
+    stats = cs.restore(dst, p, priority=False)
+    assert dst.get("movers") == {"n": 1} and dst.get("breadth_history_body_90_latest_le") is None
+    assert stats["skipped_priority"] == 1
+
+
+def test_f2_the_follower_lifespan_restores_without_priority():
+    import inspect
+    from api.services import web_follower
+    assert "restore(_shared_cache, priority=False)" in inspect.getsource(web_follower.startup)
+
+
+def test_hardening_a_store_write_after_the_save_drops_the_breadth_bodies(tmp_path, monkeypatch):
+    monkeypatch.setattr(cs, "_BLOBS", {})
+    db = tmp_path / "breadth.db"
+    db.write_bytes(b"v1")
+    monkeypatch.setattr(cs, "STORE_STAMPS", {"breadth_": ("tests.test_cache_snapshot_member_bodies:_fake_db",)})
+    globals()["_FAKE_DB"] = str(db)
+    src = TTLCache(max_size=100)
+    src.set("breadth_history_body_90_latest_le", (b"{}", 1), ttl=600)
+    src.set("movers", {"n": 1}, ttl=600)
+    p = str(tmp_path / "s.json")
+    cs.save(src, p)
+    same = TTLCache(max_size=100)
+    cs.restore(same, p)
+    assert same.get("breadth_history_body_90_latest_le") == (b"{}", 1)      # the store did not move
+    db.write_bytes(b"v2 - a write")                                          # a write after the save
+    import os
+    os.utime(db, ns=(time.time_ns() + 10**9, time.time_ns() + 10**9))
+    moved = TTLCache(max_size=100)
+    stats = cs.restore(moved, p)
+    assert moved.get("breadth_history_body_90_latest_le") is None and moved.get("movers") == {"n": 1}
+    assert stats["dropped_stale_store"] == 1
+
+
+def _fake_db():
+    return globals()["_FAKE_DB"]
+
+
+def test_hardening_the_generation_key_is_never_restored(tmp_path, monkeypatch):
+    monkeypatch.setattr(cs, "_BLOBS", {})
+    monkeypatch.setattr(cs, "STORE_STAMPS", {})
+    src, dst = TTLCache(max_size=10), TTLCache(max_size=10)
+    src.set("breadth_history_generation", "g1", ttl=600)
+    p = str(tmp_path / "s.json")
+    cs.save(src, p)
+    cs.restore(dst, p)
+    assert dst.get("breadth_history_generation") is None
