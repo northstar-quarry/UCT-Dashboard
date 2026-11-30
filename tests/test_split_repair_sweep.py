@@ -519,3 +519,35 @@ def test_W_rebuild_skips_a_week_the_daily_does_not_fully_cover():
     rows = srs._rebuild_wm("HOL", "W", stored_d, rewritten, None, series={"W": held})
     hole_week = bars_fetch._wm_key_of("W", _ymd(truth[7]["t"]))
     assert rows and hole_week not in {r["t"] for r in rows}
+
+
+def test_N1_the_forming_week_is_neither_rebuilt_nor_proven(store, leader):
+    """The stored daily ends mid-week; the vendor's CURRENT week is 3% off (intraday movement): the completed weeks are
+    still rebuilt and written, the forming week is left as stored, and the run reports per-tf status."""
+    from api.services import bars_fetch
+    days = _days(120)
+    while days[-1].weekday() != 2:                                # end on a Wednesday: a forming week
+        days = days[:-1]
+    truth = _truth(days)
+    split = days[90].isoformat()
+    raw = _raw(truth, split, 4.0)
+    _store("FRM", raw)
+    stored_w = [dict(p) for p in bars_fetch._resample_weekly_iso(raw, "FRM")]
+    stored_w[-1] = dict(stored_w[-1], c=stored_w[-1]["o"], v=int(stored_w[-1]["v"]) // 3)   # the forming week: partial
+    bs.put_bars("FRM", "W", stored_w, date_tf=True)
+    want = {_ymd(p["t"]): p for p in bars_fetch._resample_weekly_iso(truth, "FRM")}
+    forming = max(want)
+    vweeks = {}
+    from datetime import date as _d
+    for k, p in want.items():
+        f = _d(k // 10000, k // 100 % 100, k % 100)
+        vweeks[_ymd((f - timedelta(days=f.weekday())).isoformat())] = p["c"] * (1.03 if k == forming else 1.0)
+    one = lambda s: srs.plan_symbol(s, splits=[(split, 4.0)], vendor=_vendor(truth),
+                                    vendor_agg=lambda sym, span, a, b: vweeks if span == "week" else {})
+    p = one("FRM")
+    assert p["tfs"]["W"].get("status") != "unproven" and p["tfs"]["W"]["rows"] > 0
+    assert forming not in {r["t"] for r in p["plans"]["W"]["rows"]}
+    before_forming = {r[0]: r for r in bs.get_bars("FRM", "W", 10 ** 6)}[forming]
+    out = srs.run(["FRM"], plan_one=one)
+    assert out["by_symbol"]["FRM"]["D"] == "ok" and out["by_symbol"]["FRM"]["W"] == "ok"
+    assert {r[0]: r for r in bs.get_bars("FRM", "W", 10 ** 6)}[forming] == before_forming
