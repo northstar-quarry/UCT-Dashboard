@@ -139,6 +139,19 @@ def _factors(splits) -> list:
     return sorted(x for x in out if x > 0)
 
 
+def _factor_between(q: float, splits) -> bool:
+    """(review J1 of #3424) A listed factor, or its inverse, lies between `q` and 1 inclusive, or `q` is within
+    PROOF_TOL of one: a junction ratio a split could have made (either direction; q = adjusted / raw ~ 1/f)."""
+    lo, hi = min(q, 1.0), max(q, 1.0)
+    for f in _factors(splits):
+        if abs(f - 1.0) <= 1e-9:
+            continue
+        for x in (f, 1.0 / f):
+            if lo <= x <= hi or abs(q / x - 1.0) <= PROOF_TOL:
+                return True
+    return False
+
+
 def _valid(splits) -> list:
     """A listed split with a ratio that is not a positive finite number (a vendor row of 0) moves no basis: skipped."""
     out = []
@@ -203,8 +216,7 @@ def plan_symbol(sym: str, *, splits=None, vendor=None, series=None, vendor_agg=N
             q = None
             if before and after:
                 q = planned.get(int(after[0]["t"]), float(after[0]["c"])) / float(before[-1]["c"])
-            facs_j = [f for f in _factors(splits) if abs(f - 1.0) > 1e-9]
-            if q is None or abs(q - 1.0) > JUNCTION_TOL or any(abs(q / f - 1.0) <= PROOF_TOL for f in facs_j):
+            if q is None or abs(q - 1.0) > JUNCTION_TOL or _factor_between(q, splits):
                 out.update(status="unproven-pre-vendor", pre_vendor_rows=len(pre),
                            pre_vendor_junction=None if q is None else round(q, 4))
                 plans.update({tf: {**plans[tf], "rows": []} for tf in plans})

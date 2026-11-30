@@ -458,3 +458,21 @@ def test_a_compounded_factor_far_below_1e_8_never_becomes_zero():
               ("2025-08-04", 0.2), ("2025-05-05", 0.1), ("2025-02-11", 0.05)]
     facs = srs._factors(splits)
     assert min(facs) > 0 and min(facs) < 1e-8
+
+
+@pytest.mark.parametrize("r", [1.25, 0.85])                  # 5:4 and a reverse: the junction sits INSIDE the 25% band
+def test_J1_a_small_factor_raw_pre_vendor_junction_is_refused(store, leader, r):
+    days = _days(300)
+    truth = _truth(days)
+    split = days[280].isoformat()
+    _store("SMF", _raw(truth, split, r))
+    first = _ymd(days[260].isoformat())
+    vend = lambda sym, frm, to: {_ymd(b["t"]): b["c"] for b in truth if _ymd(b["t"]) >= first}
+    p = srs.plan_symbol("SMF", splits=[(split, r)], vendor=vend)
+    assert p["status"] == "unproven-pre-vendor" and abs(p["pre_vendor_junction"] - 1.0) <= 0.25
+
+
+def test_J1_factor_between_rule():
+    assert srs._factor_between(0.8, [("2026-01-01", 1.25)])           # 1/1.25 = 0.8: at q
+    assert srs._factor_between(0.85, [("2026-01-01", 1.1)])           # 1/1.1 = 0.909 lies between 0.85 and 1
+    assert not srs._factor_between(1.003, [("2026-01-01", 4.0)])      # continuous, no factor between
