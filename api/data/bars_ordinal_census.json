@@ -9,7 +9,7 @@
   ],
   "summary": {
     "named_access_count": 2,
-    "positional_count": 59,
+    "positional_count": 60,
     "named_access": [
       "api/services/canonical/resolver.py",
       "api/services/ticker_returns.py"
@@ -73,7 +73,8 @@
       "api/services/wisdom/core/stt.py",
       "api/services/wisdom/evals/bars_asof.py",
       "api/services/wisdom/publish/level_alerts.py",
-      "api/services/wisdom/publish/lookalike.py"
+      "api/services/wisdom/publish/lookalike.py",
+      "api/services/wm_finalize.py"
     ]
   },
   "modules": {
@@ -243,6 +244,9 @@
           "function": "get_bars_since"
         },
         {
+          "function": "get_bars_since"
+        },
+        {
           "function": "get_bars"
         },
         {
@@ -268,9 +272,6 @@
         },
         {
           "function": "get_bars"
-        },
-        {
-          "function": "get_bars_before"
         },
         {
           "function": "get_bars_before"
@@ -940,6 +941,18 @@
       "evidence": {
         "pattern": "int-subscript",
         "index": 4
+      }
+    },
+    "api/services/wm_finalize.py": {
+      "classification": "positional",
+      "calls": [
+        {
+          "function": "get_bars"
+        }
+      ],
+      "evidence": {
+        "pattern": "int-subscript",
+        "index": 0
       }
     }
   }

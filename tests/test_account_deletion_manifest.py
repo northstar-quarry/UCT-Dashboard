@@ -156,7 +156,7 @@ def test_the_manifest_names_exactly_the_tables_the_purge_deletes():
                  "inbound_alert_tokens", "alert_predicates", "alert_fire_channel_reads",
                  "spec_alerts_fired", "keyword_subs", "chart_iq_feedback", "agent_conversation_state",
                  "study_game_runs", "j2_note_tweet_captures", "agent_turns", "agent_conversations",
-                 "study_profile", "study_feedback"):
+                 "study_profile", "study_feedback", "member_series", "member_series_points"):
         assert name in runtime, f"the purge's own report does not name {name}: {sorted(runtime)}"
         assert name in doc, f"the doc's table does not name {name}"
     problem = _diff("the purge (runtime)", runtime, "docs/account-deletion-manifest.md", doc)

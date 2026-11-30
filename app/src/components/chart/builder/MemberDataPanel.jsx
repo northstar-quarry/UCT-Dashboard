@@ -5,6 +5,12 @@
 // JSON URL UCT then fetches once a day), or push points with a Personal API token. Each series states where its
 // history begins, by name, and a failed fetch is named here and on the chart.
 //
+// ⭐ I4 (2026-11-30) — "Your keys": a member's own API key for a data vendor they subscribe to. Saved here, it is
+// encrypted on the server and NEVER sent back (each is shown by its last four characters at most); a link names it and
+// the server adds it to that link's requests. The key field is cleared the moment it is sent.
+// ⭐ G14 (2026-11-30) — "Your journal": the series every member's own journal, positions and alerts answer, listed
+// with their formula (names only, never a value).
+//
 // Closed by default, and it asks the server for nothing until it is opened.
 import { useCallback, useState } from 'react'
 import { refreshMemberSeriesCatalog, setMemberSeriesCatalog, MEMBER_SERIES_PATH } from '../engine/memberSeries'
@@ -37,14 +43,21 @@ export default function MemberDataPanel({ fetchImpl = (typeof fetch === 'functio
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const [mode, setMode] = useState('upload')
-  const [form, setForm] = useState({ name: '', csv: '', url: '', format: 'csv', dateField: 'date', valueField: '', jsonPath: '' })
+  const [form, setForm] = useState({ name: '', csv: '', url: '', format: 'csv', dateField: 'date', valueField: '', jsonPath: '', keyName: '' })
+  const [ownData, setOwnData] = useState([])
+  const [keys, setKeys] = useState(null)
+  const [keyForm, setKeyForm] = useState({ name: '', key: '', host: '', placement: 'query', param: 'apikey' })
+  const setKey = (k) => (e) => setKeyForm((f) => ({ ...f, [k]: e.target.value }))
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
 
   const load = useCallback(async () => {
     try {
       const out = await call(fetchImpl, MEMBER_SERIES_PATH)
       setSeries(out.series || [])
+      setOwnData(Array.isArray(out.ownData) ? out.ownData : [])
       setMemberSeriesCatalog(out.series || [])
+      const k = await call(fetchImpl, `${MEMBER_SERIES_PATH}/keys`)
+      setKeys(Array.isArray(k && k.keys) ? k.keys : [])
     } catch (e) {
       setStatus(e.message)
     }
@@ -86,8 +99,19 @@ export default function MemberDataPanel({ fetchImpl = (typeof fetch === 'functio
     } else {
       run(async () => placedSentence(await call(fetchImpl, `${MEMBER_SERIES_PATH}/link`, 'POST', {
         name: form.name, url: form.url, format: form.format, dateField: form.dateField || null,
-        valueField: form.valueField || null, jsonPath: form.jsonPath || null })))
+        valueField: form.valueField || null, jsonPath: form.jsonPath || null, keyName: form.keyName || null })))
     }
+  }
+
+  const saveKey = (e) => {
+    e.preventDefault()
+    const body = { ...keyForm }
+    // the key leaves this form once: cleared before the answer arrives, never kept in state after it is sent
+    setKeyForm((f) => ({ ...f, key: '' }))
+    run(async () => {
+      const out = await call(fetchImpl, `${MEMBER_SERIES_PATH}/keys`, 'POST', body)
+      return `Key ${out.key.name} saved for ${out.key.host} (${out.key.masked}).`
+    })
   }
 
   return (
@@ -121,6 +145,7 @@ export default function MemberDataPanel({ fetchImpl = (typeof fetch === 'functio
                   </button>
                 </div>
                 <span className={styles.sub}>{s.history}</span>
+                {s.keyName && <span className={styles.sub}>Fetched with your saved key {s.keyName}.</span>}
                 {s.freshness && s.freshness.nextDue && (
                   <span className={styles.sub}>Newest value {s.lastValueOn}; the next is due by {s.freshness.nextDue}.</span>
                 )}
@@ -158,6 +183,12 @@ export default function MemberDataPanel({ fetchImpl = (typeof fetch === 'functio
                     <option value="json">JSON</option>
                   </select>
                 </label>
+                <label className={styles.field}>Your key (optional)
+                  <select value={form.keyName} onChange={set('keyName')}>
+                    <option value="">None: a public link</option>
+                    {(keys || []).map((k) => <option key={k.name} value={k.name}>{k.name} ({k.host})</option>)}
+                  </select>
+                </label>
                 {form.format === 'json' && (
                   <label className={styles.field}>Path to the data (optional)
                     <input value={form.jsonPath} onChange={set('jsonPath')} placeholder="data.rows" />
@@ -178,6 +209,65 @@ export default function MemberDataPanel({ fetchImpl = (typeof fetch === 'functio
             {' '}<code>{'{"points": [{"date": "2026-11-27", "value": 1.5}]}'}</code> to
             {' '}<code>/api/j2/personal/series/NAME/points</code>.
           </p>
+          <h4 className={styles.subhead}>Your keys</h4>
+          <p className={styles.note}>
+            A key for a data vendor you subscribe to feeds only your own links. It is stored encrypted, used by the
+            server for your requests only, and never shown again: at most its last four characters.
+          </p>
+          <ul className={styles.list} data-testid="member-keys">
+            {(keys || []).map((k) => (
+              <li key={k.name} className={styles.row} data-key={k.name}>
+                <div className={styles.rowTop}>
+                  <strong>{k.name}</strong>
+                  <span className={styles.sub}>{k.host} · {k.placement === 'header' ? `header ${k.param}` : `?${k.param}=`} {k.masked}</span>
+                  <button type="button" className={styles.textBtn} disabled={busy} aria-label={`Delete key ${k.name}`}
+                    onClick={() => run(async () => { await call(fetchImpl, `${MEMBER_SERIES_PATH}/keys/${encodeURIComponent(k.name)}`, 'DELETE'); return `Key ${k.name} deleted.` })}>
+                    Delete
+                  </button>
+                </div>
+                {!k.readable && <span className={styles.warn} role="status">This key can no longer be read; save it again.</span>}
+                {k.usedBy && k.usedBy.length > 0 && <span className={styles.sub}>Used by {k.usedBy.join(', ')}.</span>}
+              </li>
+            ))}
+          </ul>
+          <form className={styles.form} onSubmit={saveKey} autoComplete="off">
+            <label className={styles.field}>Key name
+              <input value={keyForm.name} onChange={setKey('name')} placeholder="FMP" maxLength={24} required />
+            </label>
+            <label className={styles.field}>Vendor address
+              <input value={keyForm.host} onChange={setKey('host')} placeholder="financialmodelingprep.com" required />
+            </label>
+            <label className={styles.field}>Sent as
+              <select value={keyForm.placement} onChange={setKey('placement')}>
+                <option value="query">a link parameter</option>
+                <option value="header">a request header</option>
+              </select>
+            </label>
+            <label className={styles.field}>{keyForm.placement === 'header' ? 'Header name' : 'Parameter name'}
+              <input value={keyForm.param} onChange={setKey('param')} placeholder="apikey" required />
+            </label>
+            <label className={styles.field}>Key
+              <input type="password" value={keyForm.key} onChange={setKey('key')} autoComplete="new-password" required />
+            </label>
+            <button type="submit" className={styles.primary} disabled={busy}>Save key</button>
+          </form>
+          {ownData.length > 0 && (
+            <>
+              <h4 className={styles.subhead}>Your journal</h4>
+              <p className={styles.note}>
+                Your trades, positions and alerts, read by your own indicators only. Each entry is placed on the day
+                you recorded it, never earlier, and an indicator that reads them is never shared or listed.
+              </p>
+              <ul className={styles.list} data-testid="member-own-data">
+                {ownData.map((o) => (
+                  <li key={o.ticker} className={styles.row}>
+                    <div className={styles.rowTop}><code className={styles.formula}>{o.formula}</code></div>
+                    <span className={styles.sub}>{o.words}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           {status && <p className={styles.status} role="status">{status}</p>}
         </div>
       )}

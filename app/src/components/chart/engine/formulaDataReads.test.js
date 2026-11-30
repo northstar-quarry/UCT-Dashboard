@@ -38,6 +38,11 @@ const FIN_WORDS = {
   UCT_GEX_CALL_WALL: 'GEX call wall', UCT_GEX_PUT_WALL: 'GEX put wall', UCT_GEX_ZERO_GAMMA: 'GEX zero gamma level',
   UCT_DARK_POOL_LEVEL: 'dark-pool zone price', UCT_DARK_POOL_ZONE_LOW: 'dark-pool zone low',
   UCT_DARK_POOL_ZONE_HIGH: 'dark-pool zone high', UCT_MAX_PAIN: 'max pain strike',
+  // ⭐⭐ E106 Part I2 (2026-11-30): the macro series UCT already pulls (`pine_financial_econ`)
+  UCT_US10Y_YIELD: '10-year US Treasury yield (percent)', UCT_US2Y_YIELD: '2-year US Treasury yield (percent)',
+  UCT_US10Y2Y_SPREAD: '10-year less 2-year Treasury yield spread (percentage points)',
+  UCT_FED_FUNDS_RATE: 'effective federal funds rate (percent)', UCT_CPI_YOY: 'CPI year over year (percent)',
+  UCT_UNEMPLOYMENT_RATE: 'unemployment rate (percent)', UCT_INITIAL_CLAIMS: 'initial jobless claims',
 }
 const PERIOD_WORDS = { FQ: 'quarterly', TTM: 'trailing twelve months', D: 'daily' }
 const EVENT_WORDS = {

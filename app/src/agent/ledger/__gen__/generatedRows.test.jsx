@@ -2,7 +2,7 @@
 //   F   the transcript and every Agent request body are byte-identical off vs shadow (the timings excepted)
 //   B   shadow: one closed row per message, no orphan, every step terminal or waiting, schema-valid, every record counted
 // A summary line (steps by source, outcomes, unaccounted, ledger µs) is printed for the shadow report.
-import { describe, it, expect, afterEach, afterAll } from 'vitest'
+import { describe, it, expect, afterEach, afterAll, beforeAll, vi } from 'vitest'
 import { cleanup } from '@testing-library/react'
 import { setupPanel, TWO, FOUR } from '../../testing/panelHarness'
 import { _setLedgerTestMode } from '../flag'
@@ -16,8 +16,18 @@ const MOUNT = { two: () => TWO(), four: () => FOUR() }
 const ROWS = generateRows()
 const tally = { rows: 0, steps: 0, bySource: {}, byOutcome: {}, unaccounted: 0, modelRows: 0, us: [], byVariant: {} }
 
+// ⛔ (CI run 46325447398, shard 11/12 at 00:09Z) ONE "NOW" FOR BOTH RENDERS. The off and shadow renders of a row each stamp
+// their lines (agent/chatTime stampText: "10:14 PM" today, "Yesterday at 10:14 PM" before it): a run that straddled midnight
+// rendered one as "Yesterday at" and the byte-identical transcript check failed on the clock, not the ledger. Only `Date` is
+// faked, pinned to a local midday and still advancing with real time (the panel's timers, its idle waits and
+// performance.now stay real), so a whole shard's rows stay inside one day whatever the wall clock says.
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })
+  vi.setSystemTime(new Date(2026, 10, 25, 12, 0, 0))
+})
 afterEach(() => { cleanup(); _setLedgerTestMode(null); _resetLedger() })
 afterAll(() => {
+  vi.useRealTimers()
   const us = tally.us.sort((a, b) => a - b)
   const q = (f) => us[Math.min(us.length - 1, Math.floor(f * us.length))] ?? 0
   console.log(`M1-GEN rows=${tally.rows} steps=${tally.steps} model-asked=${tally.modelRows} unaccounted=${tally.unaccounted} bySource=${JSON.stringify(tally.bySource)} byOutcome=${JSON.stringify(tally.byOutcome)} byVariant=${JSON.stringify(tally.byVariant)} ledger_us p50=${q(0.5)} p95=${q(0.95)} max=${us[us.length - 1] ?? 0}`)

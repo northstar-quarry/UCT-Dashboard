@@ -24,7 +24,7 @@ import json as _json
 import os as _os
 import threading as _threading
 import time as _time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from operator import itemgetter as _itemgetter, sub as _op_sub
 from zoneinfo import ZoneInfo as _ZI
 from fastapi import HTTPException, Request
@@ -1572,15 +1572,175 @@ def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D
         for p in periods:
             k = int(p["t"].replace("-", ""))
             by[k] = (k, p["o"], p["h"], p["l"], p["c"], int(p["v"] or 0))
+        # ⭐ (2026-11-30, stale completed weeks) the COMPLETED periods behind the tail are served from the daily too, and
+        # (review F1 of #3425) WRITTEN on the same deduped background job as the tail (history_rev moves, so held
+        # clients re-read), each overwritten row's pre-image logged first (`wm_rewrite_undo`): a period's first-arriving
+        # partial row stuck on bars-api (the R2 merge never corrects an existing W/M row; this overlay used to start
+        # at the tail).
+        back_pre = []
+        for k, (row, p) in _wm_back_periods(ticker_up, tf, int(d_last), wm_last, by).items():
+            if _wm_differs(by.get(k), p):
+                back_pre.append(by[k])
+                todo.append(p)
+            by[k] = row
     except Exception:                      # noqa: BLE001 — the read serves the store as it is
         return None
     if todo and not _roles.defer_to_leader("wm-write", f"{ticker_up}_{tf}"):
         _bounded_job(f"wmderive_{ticker_up}_{tf}",
-                     lambda: _sqlite.put_bars(ticker_up, tf, todo, date_tf=True), 0.0, sem=_WM_WRITE_SEM)
+                     lambda: _wm_write(ticker_up, tf, todo, back_pre), 0.0, sem=_WM_WRITE_SEM)
     rows = [by[k] for k in sorted(by)]
     if bars and len(rows) > max(int(bars), len(stored_rows)):
         rows = rows[-max(int(bars), len(stored_rows)):]
     return rows, rows[-1][0]
+
+
+#: how far behind the tail the overlay re-derives completed periods from the daily
+_WM_BACK_PERIODS = {"W": 8, "M": 3}
+
+
+def _wm_back_start(tf: str, d_last: int) -> int:
+    """The key of the oldest of the last `_WM_BACK_PERIODS[tf]` periods before `d_last`'s period."""
+    key = _wm_key_of(tf, int(d_last))
+    s = str(key)
+    if tf == "W":
+        return int((datetime(int(s[:4]), int(s[4:6]), int(s[6:])) - timedelta(weeks=_WM_BACK_PERIODS["W"]))
+                   .strftime("%Y%m%d"))
+    y, m = int(s[:4]), int(s[4:6]) - _WM_BACK_PERIODS["M"]
+    while m < 1:
+        y, m = y - 1, m + 12
+    return int(f"{y:04d}{m:02d}01")
+
+
+def _wm_back_periods(ticker_up: str, tf: str, d_last: int, wm_last: int, held: dict) -> dict:
+    """{key: row} the HELD completed periods from `_wm_back_start` up to (not including) the tail's period, each as the
+    stored daily resamples it, only where the daily holds EVERY session of the period (`_wm_period_rows_complete`), the
+    held row is not ahead of the daily (`_wm_ahead_of_daily`) and both are on one price basis. READ-ONLY."""
+    tail_start = _wm_period_start(tf, int(wm_last))
+    start_key = _wm_back_start(tf, d_last)
+    lo = _wm_period_start(tf, start_key)
+    if lo >= tail_start:
+        return {}
+    rows = [r for r in (_sqlite.get_bars_since(ticker_up, "D", lo - 1) or []) if int(r[0]) < tail_start]
+    by_period: dict = {}
+    for r in rows:
+        by_period.setdefault(_wm_key_of(tf, int(r[0])), []).append(r)
+    out = {}
+    reverted = _wm_reverted_keys(ticker_up, tf)
+    for k, prows in by_period.items():
+        h = held.get(k)
+        if k in reverted or h is None or not _wm_period_rows_complete(tf, k, prows, d_last):
+            continue
+        daily = _fmt_sqlite_bars(prows, "D", ticker_up)
+        periods = _resample_weekly_iso(daily, ticker_up) if tf == "W" else _resample_monthly_iso(daily, ticker_up)
+        p = next((x for x in periods if int(x["t"].replace("-", "")) == k), None)
+        if p is None or _wm_ahead_of_daily(h, p):
+            continue
+        if not _wm_same_basis(p["o"], h[1], ticker_up, _wm_period_start(tf, k)):
+            continue
+        out[k] = ((k, p["o"], p["h"], p["l"], p["c"], int(p["v"] or 0)), p)
+    return out
+
+
+_WM_UNDO_DDL = ("CREATE TABLE IF NOT EXISTS wm_rewrite_undo (ticker TEXT NOT NULL, tf TEXT NOT NULL, at_ms INTEGER NOT NULL,"
+                " ts INTEGER NOT NULL, o REAL, h REAL, l REAL, c REAL, v INTEGER, o2 REAL, h2 REAL, l2 REAL, c2 REAL,"
+                " v2 INTEGER, reverted INTEGER, PRIMARY KEY (ticker, tf, at_ms, ts)) WITHOUT ROWID")
+
+
+def _wm_back_write_enabled() -> bool:
+    """(review B1 of #3425) The OFF switch for WRITING completed periods behind the tail (read per call; serving the
+    daily resample continues): BARS_WM_BACK_WRITE=0."""
+    return _os.environ.get("BARS_WM_BACK_WRITE", "1") != "0"
+
+
+def _wm_reverted_keys(ticker_up: str, tf: str) -> set:
+    """(review B1) The keys an undo restored: never rewritten (nor served over) again. Empty without the table."""
+    try:
+        return {int(r[0]) for r in _sqlite._conn().execute(
+            "SELECT DISTINCT ts FROM wm_rewrite_undo WHERE ticker=? AND tf=? AND reverted=1", (ticker_up, tf))}
+    except Exception:                      # noqa: BLE001 - no table: nothing was ever undone
+        return set()
+
+
+def _wm_write(ticker_up: str, tf: str, todo: list, back_pre: list) -> int:
+    """The overlay's background W/M write. The tail's periods go through put_bars as before. The COMPLETED periods
+    behind the tail (`back_pre`: their held rows as the overlay read them) are written in ONE transaction, each only
+    while the stored row still equals that pre-image (compare-and-set, review N1), with the pre/post-image logged in
+    `wm_rewrite_undo` in the SAME transaction and only for rows actually written (N2); off with BARS_WM_BACK_WRITE=0.
+    A key an undo restored never reaches here: `_wm_back_periods` (the one source of back periods) skips it (B1). `wm_undo` restores them by compare-and-set."""
+    pre = {int(r[0]): tuple(r) for r in back_pre}
+    tail = [p for p in todo if int(p["t"].replace("-", "")) not in pre]
+    back = [p for p in todo if int(p["t"].replace("-", "")) in pre]
+    n = _sqlite.put_bars(ticker_up, tf, tail, date_tf=True) if tail else 0
+    if not back or not _wm_back_write_enabled():
+        return n
+    at_ms = int(_time.time() * 1000)
+    with _sqlite._WRITE_LOCK:
+        c = _sqlite._conn()
+        if c.in_transaction:
+            c.commit()
+            _sqlite._committed(c)
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            c.execute(_WM_UNDO_DDL)
+            done = []
+            for p in back:
+                k = int(p["t"].replace("-", ""))
+                r = pre[k]
+                post = (float(p["o"]), float(p["h"]), float(p["l"]), float(p["c"]), int(p["v"] or 0))
+                cur = c.execute("UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? WHERE ticker=? AND tf=? AND ts=? AND o IS ? "
+                                "AND h IS ? AND l IS ? AND c IS ? AND v IS ?", (*post, ticker_up, tf, k, *r[1:6]))
+                if cur.rowcount:
+                    c.execute("INSERT OR REPLACE INTO wm_rewrite_undo VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)",
+                              (ticker_up, tf, at_ms, k, *r[1:6], *post))
+                    done.append(k)
+            if done:
+                _sqlite.bump_series_revs(c, [(ticker_up, tf)], history=True, changed_from=min(done))
+                _sqlite._stamp_txn(c, [(ticker_up, tf)])
+            c.commit()
+            _sqlite._committed(c)
+        except BaseException:
+            c.rollback()
+            _sqlite._rolled_back(c)
+            raise
+    return n + len(done)
+
+
+def wm_undo(ticker: str, tf: str, at_ms=None) -> dict:
+    """Restore one background rewrite of completed W/M periods (default: the newest not reverted) where each row still
+    holds what the rewrite wrote. `python -c "from api.services import bars_fetch as b; print(b.wm_undo('T', 'W'))"`."""
+    t = ticker.upper()
+    with _sqlite._WRITE_LOCK:
+        c = _sqlite._conn()
+        if c.in_transaction:
+            c.commit()
+            _sqlite._committed(c)
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            c.execute(_WM_UNDO_DDL)
+            if at_ms is None:
+                at_ms = c.execute("SELECT MAX(at_ms) FROM wm_rewrite_undo WHERE ticker=? AND tf=? AND reverted IS NULL",
+                                  (t, tf)).fetchone()[0]
+            if at_ms is None:
+                c.rollback()
+                _sqlite._rolled_back(c)
+                return {"status": "nothing", "restored": 0}
+            rows = c.execute("SELECT ts, o, h, l, c, v, o2, h2, l2, c2, v2 FROM wm_rewrite_undo WHERE ticker=? AND tf=? "
+                             "AND at_ms=?", (t, tf, int(at_ms))).fetchall()
+            n = 0
+            for r in rows:
+                n += c.execute("UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? WHERE ticker=? AND tf=? AND ts=? AND o IS ? "
+                               "AND h IS ? AND l IS ? AND c IS ? AND v IS ?", (*r[1:6], t, tf, r[0], *r[6:11])).rowcount or 0
+            c.execute("UPDATE wm_rewrite_undo SET reverted=1 WHERE ticker=? AND tf=? AND at_ms=?", (t, tf, int(at_ms)))
+            if n:
+                _sqlite.bump_series_revs(c, [(t, tf)], history=True, changed_from=min(int(r[0]) for r in rows))
+                _sqlite._stamp_txn(c, [(t, tf)])
+            c.commit()
+            _sqlite._committed(c)
+        except BaseException:
+            c.rollback()
+            _sqlite._rolled_back(c)
+            raise
+    return {"status": "reverted", "at_ms": int(at_ms), "restored": n, "skipped": len(rows) - n}
 
 
 #: one repair of a (ticker, hole) per this many seconds: the provider's answer for a past session does not change
@@ -2943,35 +3103,61 @@ def _fetch_intraday_massive(ticker: str, tf: str, max_bars: int) -> list[dict]:
     # 30m/60m ~8.7yr (60m resamples from the 30m fetch, so 30's ceiling feeds it).
     # Raised 30/60 to 3200d so the frontend's deeper hourly target (fullBarsFor 60
     # → ~8yr) isn't clipped — the provider has the history; these are only ceilings.
-    bars_per_day = (16 * 60) // multiplier
     # 15m is the SOURCE of the 30m and 60m resamples (src = 2x / 4x bars), so its
     # ceiling must reach their depth; a plain 15m chart (fullBarsFor 15 ≈ 700 days)
     # never asks for that much, so the raise only changes the resample paths.
     max_lookback = {1: 60, 5: 365, 15: 3200, 30: 3200, 60: 3200}.get(multiplier, 2200)
-    lookback_days = min(max_lookback, max(10, int(max_bars / max(bars_per_day, 1) * 1.5) + 5))
-    to_date = datetime.utcnow().strftime("%Y-%m-%d")
-    from_date = (datetime.utcnow() - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
+    # ⛔ (2026-11-30, STLD 15m eth) ADAPTIVE. The first read keeps the dense assumption (every extended-hours slot
+    # prints: `16*60/tf` a day), so a liquid name costs exactly what it did. Only when that answer holds FEWER rows than
+    # asked is the window extended, ONCE, at the density the answer itself shows over FULL sessions (today, and days
+    # under half the median day, are dropped), and never past 3x the first window or the per-TF ceiling. STLD prints
+    # ~34.5 of 64 15m slots: bars=30000 covered 708 days (~19k rows), and the client dropped the older lake rows as
+    # unproven.
+    dense_per_day = (16 * 60) // multiplier
+    lookback_days = min(max_lookback, max(10, int(max_bars / max(dense_per_day, 1) * 1.5) + 5))
+    now = datetime.utcnow()
+    to_date = now.strftime("%Y-%m-%d")
+    from_date = (now - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
 
     try:
         client = _get_client()
-        url = (
-            f"{_REST_BASE}/v2/aggs/ticker/{to_polygon_symbol(ticker)}/range/{multiplier}/minute"
-            f"/{from_date}/{to_date}"
-            f"?adjusted=true&sort=asc&limit=50000&apiKey={client._api_key}"
-        )
-        all_results: list[dict] = []
-        # Safety cap: 20 pages × 50000 bars = 1M bars — way more than we'd ever
-        # use, but bounds the worst case if Polygon changes pagination behavior.
-        for _page in range(20):
-            data = client._get(url)
-            page_results = data.get("results") or []
-            all_results.extend(page_results)
-            next_url = data.get("next_url")
-            if not next_url:
-                break
-            # next_url comes back without the apiKey — append it.
-            sep = "&" if "?" in next_url else "?"
-            url = f"{next_url}{sep}apiKey={client._api_key}"
+
+        def _pages(frm: str, to: str) -> list:
+            url = (
+                f"{_REST_BASE}/v2/aggs/ticker/{to_polygon_symbol(ticker)}/range/{multiplier}/minute"
+                f"/{frm}/{to}"
+                f"?adjusted=true&sort=asc&limit=50000&apiKey={client._api_key}"
+            )
+            got: list[dict] = []
+            # Safety cap: 20 pages × 50000 bars = 1M bars — way more than we'd ever
+            # use, but bounds the worst case if Polygon changes pagination behavior.
+            for _page in range(20):
+                data = client._get(url)
+                got.extend(data.get("results") or [])
+                next_url = data.get("next_url")
+                if not next_url:
+                    break
+                # next_url comes back without the apiKey — append it.
+                sep = "&" if "?" in next_url else "?"
+                url = f"{next_url}{sep}apiKey={client._api_key}"
+            return got
+
+        all_results: list[dict] = _pages(from_date, to_date)
+        # A young listing (its whole history starts INSIDE the first window: the oldest bar lands more than ~a week
+        # after `from_date`) has nothing older to read: no second, empty read on every cold fetch.
+        starts_inside = bool(all_results) and (
+            min(int(b["t"]) for b in all_results) / 1000
+            > (now - timedelta(days=lookback_days - 7)).replace(tzinfo=timezone.utc).timestamp())
+        if 0 < len(all_results) < int(max_bars) and lookback_days < max_lookback and not starts_inside:
+            density = _full_session_density(all_results)
+            if density:
+                wider = min(max_lookback, 3 * lookback_days, max(10, int(max_bars / density * 1.5) + 5))
+                if wider > lookback_days:
+                    older_to = (now - timedelta(days=lookback_days + 1)).strftime("%Y-%m-%d")
+                    older_from = (now - timedelta(days=wider)).strftime("%Y-%m-%d")
+                    first_t = min(int(b["t"]) for b in all_results)
+                    older = [b for b in _pages(older_from, older_to) if int(b["t"]) < first_t]
+                    all_results = older + all_results
 
         if not all_results:
             return []
@@ -2998,6 +3184,27 @@ def _fetch_intraday_massive(ticker: str, tf: str, max_bars: int) -> list[dict]:
             f"[bars] _fetch_intraday_massive {ticker} tf={tf} failed: {type(_e).__name__}: {_redact_log(str(_e))}"
         )
         return []
+
+
+def _full_session_density(results) -> float | None:
+    """Rows per FULL ET session of a vendor answer (`t` in ms): today's session and any day holding fewer than half
+    the median day's rows are dropped (a partial day must not make a dense name read as thin). None under two days."""
+    tz = _ZI("America/New_York")
+    today = datetime.now(tz).date()
+    per: dict = {}
+    for b in results:
+        try:
+            d = datetime.fromtimestamp(int(b["t"]) / 1000, tz).date()
+        except Exception:  # noqa: BLE001
+            continue
+        if d != today:
+            per[d] = per.get(d, 0) + 1
+    if len(per) < 2:
+        return None
+    counts = sorted(per.values())
+    med = counts[len(counts) // 2]
+    full = [n for n in counts if n * 2 >= med]
+    return (sum(full) / len(full)) if len(full) >= 2 else None
 
 
 def _grid_from(frm: str, multiplier: int) -> str:
@@ -4924,6 +5131,93 @@ def _to_window_proven(marker, bars) -> bool:
                                          or int(marker.get("n") or 0) >= min(int(bars), _REPLAY_INTRADAY_COLD_BARS))
 
 
+# ⛔⛔ (2026-11-30, speed rig 46333236633: 23 x 503 on ONE route) A WINDOW THE VENDOR HAS NO INTRADAY FOR SETTLES.
+# MAGN is Glatfelter renamed (2024-11-05): its DAILY runs back to 1980 (the predecessor's graft), its intraday starts at
+# the rename. A dated read ending before that walked back to two empty rounds, the daily said the series traded, so the
+# fill ended "gap" (proves nothing), the 20 s fail key expired, the next ask fetched again: a warming 503 every ~3 s to
+# the client and a vendor refetch every ~20 s, forever. Now: two "gap" ends at least _TO_WINDOW_FAIL_TTL apart AND a
+# one-bar vendor read (sort desc, limit 1, ending at the cutoff) that holds NO intraday bar at or before the cutoff
+# settle the window as "no intraday history before here" (final for _TO_WINDOW_TTL; a 200 no_data answer, reason
+# `no_intraday_history`). A gap where the vendor DOES hold earlier bars stays warming (a temporary vendor gap).
+# BACKSTOP (review of #3378, B1): a window that has been warming for _TO_WINDOW_WARM_SLOW_S since its FIRST warming
+# answer (time, never hits: several charts reach any hit count in seconds) answers a SLOWER warming 503 (Retry-After
+# _TO_WINDOW_WARM_SLOW_RETRY, no-store): never terminal, never cached, so a real slow fill still lands. A fill that
+# proves the window resets it.
+_TO_WINDOW_WARM_SLOW_S = float(_os.environ.get("BARS_TO_WINDOW_WARM_SLOW_S", "60"))
+_TO_WINDOW_WARM_SLOW_RETRY = int(_os.environ.get("BARS_TO_WINDOW_WARM_SLOW_RETRY", "30"))
+
+
+def _vendor_has_intraday_before(ticker_up: str, tf: str, to_key: int) -> bool:
+    """Is there ANY `tf` bar at or before `to_key` (unix s)? "No" only on the vendor's AFFIRMATIVE empty (review of
+    #3378, B2): status OK / DELAYED with the results present and empty (or resultsCount 0), on TWO reads. Anything
+    else (an error status, a missing results key, a provider fault) RAISES: never read as "none"."""
+    from api.services.massive import _REST_BASE, _get_client, to_polygon_symbol
+    client = _get_client()
+    url = (f"{_REST_BASE}/v2/aggs/ticker/{to_polygon_symbol(ticker_up)}/range/{int(tf)}/minute/"
+           f"{_INTRADAY_FLOOR_YMD}/{int(to_key) * 1000}?adjusted=true&sort=desc&limit=1&apiKey={client._api_key}")
+    for _read in range(2):
+        data = client._get(url)
+        if not isinstance(data, dict) or str(data.get("status") or "").upper() not in ("OK", "DELAYED"):
+            raise RuntimeError(f"vendor probe status {data.get('status') if isinstance(data, dict) else type(data)}")
+        res = data.get("results")
+        if res:
+            return True
+        if not (isinstance(res, list) and res == []) and data.get("resultsCount") != 0:
+            raise RuntimeError("vendor probe: no affirmative empty (no results key, no resultsCount 0)")
+    return False
+
+
+def _note_gap_end(win_key: str, ticker_up: str, tf: str, to_key: int, n: int) -> bool:
+    """A fill of `win_key` ended "gap". True when this settles the window (marked final, `none`): an earlier gap end at
+    least _TO_WINDOW_FAIL_TTL ago, and the vendor holds no intraday bar at or before the cutoff."""
+    gap_key = "towingap_" + win_key[len("towin_"):]
+    first = cache.get(gap_key)
+    now = _time.time()
+    if first is None:
+        cache.set(gap_key, now, ttl=_TO_WINDOW_TTL)
+        return False
+    if now - float(first) < _TO_WINDOW_FAIL_TTL:
+        return False
+    if _vendor_has_intraday_before(ticker_up, tf, to_key):
+        return False                         # the vendor HAS earlier bars: a temporary gap, keep warming
+    cache.set(win_key, {"n": int(n), "final": True, "none": True}, ttl=_TO_WINDOW_TTL)
+    return True
+
+
+def _no_intraday_response(resp_ticker: str, tf: str, ticker_up: str, bars: int, reason: str) -> JSONResponse:
+    """The settled 200: nothing intraday exists before the cutoff (or the warming backstop gave up)."""
+    _mark_serve("to-no-data")
+    content = {"ticker": resp_ticker, "tf": tf, "bars": [], "no_data": True, "reason": reason}
+    content.update(_window_signal(ticker_up, tf, True))   # settled: the vendor holds nothing at or before the cutoff
+    _early = _earliest_held(ticker_up, tf, bars)
+    if _early is not None:
+        content["earliest"] = _early
+    return JSONResponse(content=content, headers={"Cache-Control": "public, max-age=300"})
+
+
+def _window_warming(resp_ticker: str, tf: str, ticker_up: str, bars: int, win_key: str) -> JSONResponse:
+    """The warming 503 for an intraday `to=` window. Warming for _TO_WINDOW_WARM_SLOW_S since its first warming answer:
+    the same 503, slower (Retry-After _TO_WINDOW_WARM_SLOW_RETRY, no-store, `slow: true`). Never terminal."""
+    k = "towinwarm_" + win_key[len("towin_"):]
+    first = cache.get(k)
+    now = _time.time()
+    if first is None:
+        cache.set(k, now, ttl=_TO_WINDOW_TTL)
+        first = now
+    r = _replay_warming_response(resp_ticker, tf)
+    if now - float(first) >= _TO_WINDOW_WARM_SLOW_S:
+        r = JSONResponse(status_code=503, content={"ticker": resp_ticker, "tf": tf, "bars": [], "error": "warming",
+                                                   "slow": True})
+        r.headers["Retry-After"] = str(_TO_WINDOW_WARM_SLOW_RETRY)
+        r.headers["X-Bars-Shed"] = "warming"
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+def _window_warming_reset(win_key: str) -> None:
+    cache.invalidate("towinwarm_" + win_key[len("towin_"):])
+
+
 def _replay_warming_response(resp_ticker: str, tf: str) -> JSONResponse:
     """The deliberate warming 503 for a replay window still landing (edge passes it)."""
     _mark_serve("replay-warming")
@@ -4980,15 +5274,48 @@ def _bounded_job(key: str, fn, deadline: float, sem=None, slot_wait: float = 0.0
     return ev.wait(timeout=_bounded_wait(deadline))
 
 
-def _to_window_filling_response(resp_ticker: str, tf: str, bars_out: list) -> JSONResponse:
+def _to_window_filling_response(resp_ticker: str, tf: str, bars_out: list, ticker_up: str | None = None) -> JSONResponse:
     """A `to=` window answer holding FEWER bars than asked that nothing has proven final: the stored part, flagged
     `filling` (the client re-asks it: `useBarSnapshotBars`) and `short` (not final), with Retry-After, and `no-store`:
-    a cached copy would answer the 3 s re-ask from the browser's HTTP cache (review of #3011, F3)."""
+    a cached copy would answer the 3 s re-ask from the browser's HTTP cache (review of #3011, F3). Never complete."""
     _mark_serve("to-filling")
-    r = JSONResponse(content={"ticker": resp_ticker, "tf": tf, "bars": bars_out, "filling": True, "short": True},
-                     headers={"Cache-Control": "no-store"})
+    content = {"ticker": resp_ticker, "tf": tf, "bars": bars_out, "filling": True, "short": True}
+    content.update(_window_signal(ticker_up or resp_ticker, tf, False))
+    r = JSONResponse(content=content, headers={"Cache-Control": "no-store"})
     r.headers["Retry-After"] = "3"
     return r
+
+
+def _window_read(ticker_up: str, tf: str, bars: int, to_key: int):
+    """An intraday `to=` window's stored rows (`_contiguous_tail` of the read) and whether that cut older stored rows at
+    an unproven gap (`trimmed`: the answer is then never `window_complete`)."""
+    raw = _sqlite.get_bars_before(ticker_up, tf, bars, to_key) or []
+    rows = _contiguous_tail(ticker_up, tf, raw)
+    return rows, len(rows) < len(raw)
+
+
+def _to_window_final(marker) -> bool:
+    """The `towin_*` marker says the fill ended FINAL: the provider's floor or a listing's start (`_note_gap_end`'s
+    settled "none" too). A marker proven only by its row count (`n`) is not final: older rows may exist."""
+    return isinstance(marker, dict) and bool(marker.get("final"))
+
+
+def _series_first_t(ticker_up: str, tf: str):
+    """The first stored key of the series (unix s), or None (nothing stored, or the store unreadable)."""
+    try:
+        rows = _sqlite.get_bars_first(ticker_up, tf, 1)
+        return int(rows[0][0]) if rows else None
+    except Exception:                      # noqa: BLE001
+        return None
+
+
+def _window_signal(ticker_up: str, tf: str, complete: bool) -> dict:
+    """⭐ (2026-11-30, client half of the history-replace rule) THE INTRADAY `to=` WINDOW'S EXHAUSTION SIGNAL
+    (docs/architecture/bar-contract.md, "to= window"). `window_complete`: the store is PROVEN to hold every row there is
+    before the cutoff and this answer carries all of them (a short answer is then the series' start, never a gap or a fill
+    still landing). `series_first_t`: the series' first stored key, informational. A client reads a window as exhausted
+    ONLY on `window_complete === true`: a short length alone, or the field absent (an older server), proves nothing."""
+    return {"window_complete": bool(complete), "series_first_t": _series_first_t(ticker_up, tf)}
 
 
 def _earliest_held(ticker_up: str, tf: str, bars: int):
@@ -5038,9 +5365,10 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
     # era symbol); the response is still labeled with what the client requested (resp_ticker).
     resp_ticker = ticker_up
     ticker_up = _replay_effective_symbol(ticker_up, to_str)
+    _trimmed = False        # `_contiguous_tail` cut older stored rows at an unproven gap: the answer is not all there is
     try:
         # ⛔ Never an older island spliced in and counted as coverage (see `_contiguous_tail`).
-        rows = _contiguous_tail(ticker_up, tf, _sqlite.get_bars_before(ticker_up, tf, bars, to_key))
+        rows, _trimmed = _window_read(ticker_up, tf, bars, to_key)
     except Exception:
         rows = []
     _date_done = False      # D/W/M: the deep fetch ANSWERED with rows and they were stored (all there is)
@@ -5177,6 +5505,9 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                             if _why in ("floor", "listing") or _n >= int(eff_bars):
                                 cache.set(_win_key, {"n": int(_n), "final": _why in ("floor", "listing")},
                                           ttl=_TO_WINDOW_TTL)
+                                _window_warming_reset(_win_key)
+                            elif _why == "gap" and _note_gap_end(_win_key, ticker_up, tf, to_key, _n):
+                                _window_warming_reset(_win_key)   # settled: no vendor intraday before the cutoff
                             else:
                                 cache.set(_win_fail_key, 1, ttl=_TO_WINDOW_FAIL_TTL)
                         except Exception:     # noqa: BLE001 — background
@@ -5202,7 +5533,7 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
             else:
                 # another request is fetching this exact window — wait (bounded), then read
                 ev.wait(timeout=_bounded_wait(_win_wait + 0.5))
-            rows = _contiguous_tail(ticker_up, tf, _sqlite.get_bars_before(ticker_up, tf, bars, to_key))
+            rows, _trimmed = _window_read(ticker_up, tf, bars, to_key)
             # ⛔ RE-CHECK COVERAGE, not just emptiness (review F1): a store holding an
             # OLDER era (2012 rows for a 2015 cutoff) is non-empty but still does not
             # cover the window — serving it as a 1 h-cacheable answer paints the wrong
@@ -5216,12 +5547,12 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
             if _intraday_window_missing and not warm:
                 if _replay_running:
                     # Shed, clearly marked: the window is still landing — re-poll the tier.
-                    return _replay_warming_response(resp_ticker, tf)
+                    return _window_warming(resp_ticker, tf, ticker_up, bars, _win_key)
             elif _intraday_window_short and _replay_running and rows:
                 # ⛔ NEVER EMPTY-HANDED WHEN OLDER DATA EXISTS. The stored part of the
                 # window is real and in order: serve it now, flagged `filling`, and tell
                 # the client when the rest should be there.
-                return _to_window_filling_response(resp_ticker, tf, _fmt_sqlite_bars(rows, tf, ticker_up))
+                return _to_window_filling_response(resp_ticker, tf, _fmt_sqlite_bars(rows, tf, ticker_up), ticker_up)
         except Exception:
             rows = rows or []
     # ⛔⛔ (2026-11-28) A WINDOW ANSWER IS COMPLETE ONLY WHEN IT HOLDS WHAT WAS ASKED OR THE STORE IS PROVEN TO HOLD ALL
@@ -5232,10 +5563,15 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
     # the client's cutoff turns into an EMPTY window.
     _proven = _date_done if date_tf else _to_window_proven(cache.get(_win_key), bars)
     if not rows:
+        if _proven and not date_tf and (cache.get(_win_key) or {}).get("none"):
+            # settled by the repeated gap + the vendor's own "nothing at or before" (the block above _vendor_has_...)
+            return _no_intraday_response(resp_ticker, tf, ticker_up, bars, "no_intraday_history")
         if _proven:
             # the fetch answered and nothing exists before the cutoff: an honest, settled empty answer
             _mark_serve("to-no-data")
             content = {"ticker": resp_ticker, "tf": tf, "bars": [], "no_data": True, "reason": "no_provider_data"}
+            if not date_tf:
+                content.update(_window_signal(ticker_up, tf, _to_window_final(cache.get(_win_key))))
             # ⭐ (owner rule 2026-11-29, cloud dated A/B 46209241352: a 15m chart at 1/3/2006 showed "No 15m bars at this
             # date" while its series holds years of them) AN INTRADAY WINDOW BEFORE THE SERIES' FIRST BAR CARRIES ITS
             # EARLIEST BARS beside the empty answer. ⛔ The empty answer stays: scroll-back asks `to=` its oldest bar's
@@ -5246,14 +5582,22 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                 if _early is not None:
                     content["earliest"] = _early
             return JSONResponse(content=content, headers={"Cache-Control": "public, max-age=300"})
+        if not date_tf:
+            return _window_warming(resp_ticker, tf, ticker_up, bars, _win_key)   # counted: the backstop
         return _replay_warming_response(resp_ticker, tf)       # never the recent bars: re-poll the window
     if not date_tf and not _proven and (_intraday_window_missing or len(rows) < int(bars)):
         if _intraday_window_missing:
             # only another era is stored and nothing has proven the window empty: warming, never the wrong era
-            return _replay_warming_response(resp_ticker, tf)
-        return _to_window_filling_response(resp_ticker, tf, _fmt_sqlite_bars(rows, tf, ticker_up))
+            return _window_warming(resp_ticker, tf, ticker_up, bars, _win_key)
+        return _to_window_filling_response(resp_ticker, tf, _fmt_sqlite_bars(rows, tf, ticker_up), ticker_up)
     _mark_serve("sqlite")
     payload = {"ticker": resp_ticker, "tf": tf, "bars": _fmt_sqlite_bars(rows, tf, ticker_up)}
+    if not date_tf:
+        # (2026-11-30) COMPLETE only on proof: the fill ended FINAL (the provider's floor, a listing's start), nothing older
+        # was cut at a gap, the window is this era's, and it holds fewer rows than asked (all there is before the cutoff)
+        payload.update(_window_signal(ticker_up, tf,
+                                      _to_window_final(cache.get(_win_key)) and not _trimmed
+                                      and not _intraday_window_missing and len(rows) < int(bars)))
     # A window that is STILL not covered (the fetch finished without reaching it) is
     # an honest best effort, not static history: never pin it for an hour.
     _replay_ttl = 30 if (not date_tf and _intraday_window_missing) else 3600

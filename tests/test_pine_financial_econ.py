@@ -1,0 +1,275 @@
+"""⭐⭐ E106 Part I2 (2026-11-30) -- UCT-side connectors: the macro series UCT already pulls, readable by a formula through
+the financial door's dated points, POINT IN TIME, on hand-built fixtures (no store, agency, R2 or network is reached):
+
+  * the US Treasury's daily par yields (10-year, 2-year and the 10-year less 2-year spread): a business day's curve is
+    posted that evening, so it is known from the NEXT session, never its own date;
+  * the agencies' releases through UCT's economic data service (fed funds, CPI year over year, the unemployment rate,
+    initial claims): each value on the session its RELEASE became known (the vintage's ``available_at``), never its
+    observation period; only vintages captured as published or declared unrevised (``V`` / ``U``) are read, a value
+    backfilled from the latest revised history (``L``) never, and a later revision of an older period never stands in
+    for the newer period already out;
+  * FRED itself and the high-yield credit spread are refused by name, with what would unblock each.
+
+Each family has a point-in-time rail: a value never appears on a session before the one it became public.
+"""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from api.services import data_freshness as df
+from api.services import pine_financial as pf
+from api.services import pine_financial_econ as pe
+from api.services import pine_financial_uct as pu
+from api.services import provider_licensing_class as plc
+
+ET = ZoneInfo("America/New_York")
+REPO = Path(__file__).resolve().parents[1]
+CATALOG = REPO / "app" / "src" / "components" / "chart" / "engine" / "pineDataCatalog.json"
+
+FIELDS = {
+    "UCT_US10Y_YIELD:D": ("us10y", "treasury_par_yields", ("us_treasury", "par_yields")),
+    "UCT_US2Y_YIELD:D": ("us2y", "treasury_par_yields", ("us_treasury", "par_yields")),
+    "UCT_US10Y2Y_SPREAD:D": ("us10y2y", "treasury_par_yields", ("us_treasury", "par_yields")),
+    "UCT_FED_FUNDS_RATE:D": ("fed_funds", "econ_release", ("nyfed", "reference_rates")),
+    "UCT_CPI_YOY:D": ("cpi_yoy", "econ_release", ("bls", "economic")),
+    "UCT_UNEMPLOYMENT_RATE:D": ("unemployment_rate", "econ_release", ("bls", "economic")),
+    "UCT_INITIAL_CLAIMS:D": ("initial_claims", "econ_release", ("dol", "economic")),
+}
+
+
+def et(y, m, d, hh, mm=0) -> int:
+    return int(datetime(y, m, d, hh, mm, tzinfo=ET).timestamp())
+
+
+def spec_of(key):
+    return pf.field_map()[key]
+
+
+def blk(key):
+    s = spec_of(key)
+    return {"id": s["id"], "period": s["period"], "series": s["series"], "unit": s["unit"]}
+
+
+def field(key, econ):
+    return pu.field(blk(key), spec_of(key), {"uct": {"econ": econ}}, "SPY")
+
+
+def kv(r):
+    return [(p["knownFrom"], p["v"]) for p in r["points"]]
+
+
+# ── the map ─────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_the_catalog_maps_each_family_to_its_store_and_its_own_licence_row():
+    every = pf.field_map()
+    got = {k: (v["series"], v["store"], (v["licence"]["vendor"], v["licence"]["dataClass"]))
+           for k, v in every.items() if v.get("store") in pe.ECON_STORES}
+    assert got == FIELDS
+    assert set(pe.ECON_STORES) <= set(pu.UCT_STORES)
+    raw = json.loads(CATALOG.read_text(encoding="utf-8"))["families"]["financial"]["fields"]
+    for key in FIELDS:
+        spec = raw[key.split(":")[0]]
+        assert spec["formulaOnly"] is True and "history begins" in spec["disclosure"], key
+        assert "—" not in spec["disclosure"], key            # no em dash in a member's words
+
+
+@pytest.mark.parametrize("pair", sorted({v[2] for v in FIELDS.values()}))
+def test_every_family_is_cleared_by_a_licensing_row_for_member_display(pair):
+    from api.services import pine_data_catalog as cat
+    e = plc.entry_for(*pair)
+    assert e.licensing_class in cat.servable_classes(), pair
+    assert e.register_row in ("T-95", "T-106"), pair
+    assert "member display" in e.note, pair
+
+
+def test_a_family_whose_licensing_row_does_not_clear_it_is_refused_by_name(monkeypatch):
+    monkeypatch.setitem(plc._TABLE, ("bls", "economic"), plc.LicensingClassEntry("U", "test", "T-TEST"))
+    rows = [["2026-10-01", "2026-10-31", et(2026, 11, 12, 8, 30), 3.1, "V", 7]]
+    r = field("UCT_CPI_YOY:D", {"cpi_yoy": rows})
+    assert r["state"] == "refused" and r["points"] == []
+    assert "licensing class U" in r["why"]
+
+
+# ── the Treasury's par yields: known from the session after their date ───────────────────────────────────────────
+TSY = {
+    "2026-11-12": {"10y": 4.10, "2y": 3.60},
+    "2026-11-13": {"10y": 4.15, "2y": 3.62},        # a Friday: known the Monday
+    "2026-11-16": {"10y": 4.20, "2y": None},        # the 2-year absent that day: the spread is a GAP, never 4.20
+}
+
+
+def test_treasury_yields_are_known_from_the_next_session_never_their_own_date():
+    r = field("UCT_US10Y_YIELD:D", {"treasury": TSY})
+    assert r["state"] == "ok"
+    assert kv(r) == [("2026-11-13", 4.10), ("2026-11-16", 4.15), ("2026-11-17", 4.20)]
+    for p in r["points"]:
+        assert p["knownFrom"] > p["periodEnd"], p           # ⛔ the PIT rail: never on the curve's own date
+    assert r["historyBegins"] == "2026-11-13"
+
+
+def test_the_spread_is_the_10_year_less_the_2_year_of_the_same_day_and_a_missing_leg_is_a_gap():
+    r = field("UCT_US10Y2Y_SPREAD:D", {"treasury": TSY})
+    assert kv(r) == [("2026-11-13", 0.5), ("2026-11-16", 0.53), ("2026-11-17", None)]
+    assert r["points"][-1]["method"] == "gap" and r["points"][-1]["staleFrom"] is None
+    two = field("UCT_US2Y_YIELD:D", {"treasury": TSY})
+    assert kv(two) == [("2026-11-13", 3.60), ("2026-11-16", 3.62), ("2026-11-17", None)]
+
+
+def test_a_treasury_value_goes_stale_by_the_daily_rule():
+    r = field("UCT_US10Y_YIELD:D", {"treasury": TSY})
+    for p in r["points"]:
+        assert p["staleFrom"] == df.due_of(df.RULE_DAILY, p["knownFrom"])["lateFrom"]
+
+
+def test_no_treasury_curve_held_is_none_by_name():
+    r = field("UCT_US10Y_YIELD:D", {"treasury": None})
+    assert r["state"] == "none" and "Treasury" in r["why"]
+
+
+# ── the agencies' releases: placed on the RELEASE, never the observation period ──────────────────────────────────
+CPI = [
+    # [period_start, period_end, available_at, value, pit, release_id]
+    ["2026-08-01", "2026-08-31", et(2026, 9, 11, 8, 30), 2.9, "L", 1],    # ⛔ backfilled latest value: never read
+    ["2026-09-01", "2026-09-30", et(2026, 10, 15, 8, 30), 3.0, "V", 2],   # captured live
+    ["2026-10-01", "2026-10-31", et(2026, 11, 13, 8, 30), 3.2, "V", 3],   # captured live (a Friday)
+    ["2026-09-01", "2026-09-30", et(2026, 11, 16, 10, 0), 3.05, "V", 4],  # a later revision of September: not the series' value then
+]
+
+
+def test_a_release_is_known_on_the_session_it_was_published_never_its_period():
+    r = field("UCT_CPI_YOY:D", {"cpi_yoy": CPI})
+    assert kv(r) == [("2026-10-15", 3.0), ("2026-11-13", 3.2)]
+    for p in r["points"]:
+        assert p["knownFrom"] > p["periodEnd"], p           # ⛔ the PIT rail: never on (or before) its period
+        assert pf.known_from(p["publicAt"]) == p["knownFrom"]
+    assert r["historyBegins"] == "2026-10-15"
+
+
+def test_a_value_published_after_the_close_is_known_the_next_session():
+    rows = [["2026-11-05", "2026-11-05", et(2026, 11, 6, 16, 30), 3.88, "V", 1]]
+    r = field("UCT_FED_FUNDS_RATE:D", {"fed_funds": rows})
+    assert kv(r) == [("2026-11-09", 3.88)]
+
+
+def test_a_backfilled_latest_value_is_never_read_and_the_history_says_so_by_name():
+    rows = [["2026-09-01", "2026-09-30", et(2026, 10, 2, 8, 30), 4.1, "L", 1],
+            ["2026-10-01", "2026-10-31", et(2026, 11, 6, 8, 30), 4.2, "X", 2]]
+    r = field("UCT_UNEMPLOYMENT_RATE:D", {"unemployment_rate": rows})
+    assert r["state"] == "none" and r["points"] == []
+    assert "captured" in r["why"] and "never read" in r["why"]
+
+
+def test_an_unrevised_history_is_read_on_its_release_rule():
+    rows = [["2026-09-01", "2026-09-30", et(2026, 10, 25, 8, 30), 3.0, "U", 1]]   # a Sunday: known the Monday
+    r = field("UCT_CPI_YOY:D", {"cpi_yoy": rows})
+    assert kv(r) == [("2026-10-26", 3.0)]
+
+
+def test_a_release_that_revises_the_prior_week_and_adds_a_new_one_reads_the_new_week():
+    t = et(2026, 11, 12, 8, 30)
+    rows = [["2026-10-25", "2026-10-31", et(2026, 11, 5, 8, 30), 228000.0, "V", 1],
+            ["2026-11-01", "2026-11-07", t, 224000.0, "V", 2],
+            ["2026-10-25", "2026-10-31", t, 229000.0, "V", 2]]       # same instant: the revised prior week
+    r = field("UCT_INITIAL_CLAIMS:D", {"initial_claims": rows})
+    assert r["points"][-1]["v"] == 224000.0 and r["points"][-1]["knownFrom"] == "2026-11-12"
+    assert [p["v"] for p in r["points"] if p["knownFrom"] == "2026-11-12"][-1] == 224000.0
+
+
+def test_a_release_with_no_value_is_a_gap_never_the_older_value():
+    rows = [["2026-09-01", "2026-09-30", et(2026, 10, 15, 8, 30), 3.0, "V", 1],
+            ["2026-10-01", "2026-10-31", et(2026, 11, 13, 8, 30), None, "V", 2]]
+    r = field("UCT_CPI_YOY:D", {"cpi_yoy": rows})
+    assert kv(r) == [("2026-10-15", 3.0), ("2026-11-13", None)]
+
+
+@pytest.mark.parametrize("key,series,rule", [
+    ("UCT_FED_FUNDS_RATE:D", "fed_funds", df.RULE_DAILY),
+    ("UCT_CPI_YOY:D", "cpi_yoy", df.RULE_RELEASE_MONTHLY),
+    ("UCT_UNEMPLOYMENT_RATE:D", "unemployment_rate", df.RULE_RELEASE_MONTHLY),
+    ("UCT_INITIAL_CLAIMS:D", "initial_claims", df.RULE_RELEASE_WEEKLY),
+])
+def test_each_release_goes_stale_by_its_cadence(key, series, rule):
+    rows = [["2026-10-01", "2026-10-31", et(2026, 11, 12, 8, 30), 1.0, "V", 1]]
+    r = field(key, {series: rows})
+    assert r["points"][0]["staleFrom"] == df.due_of(rule, "2026-11-12")["lateFrom"]
+
+
+def test_the_release_cadence_rules():
+    assert df.due_of(df.RULE_RELEASE_WEEKLY, "2026-11-12") == {"nextDue": "2026-11-19", "lateFrom": "2026-11-21"}
+    assert df.due_of(df.RULE_RELEASE_MONTHLY, "2026-11-13") == {"nextDue": "2026-12-18", "lateFrom": "2026-12-23"}
+
+
+def test_nothing_held_is_none_by_name():
+    r = field("UCT_FED_FUNDS_RATE:D", {"fed_funds": None})
+    assert r["state"] == "none" and r["why"]
+
+
+# ── the readers: what the server already holds, never an agency call ─────────────────────────────────────────────
+def test_read_all_reads_the_held_curve_and_each_series_vintages(monkeypatch):
+    from api.services import treasury_yields as ty
+    from api.services.econ import serving
+    seen = []
+    monkeypatch.setattr(ty, "held_rows", lambda days=None: dict(TSY))
+    monkeypatch.setattr(serving, "vintage_rows", lambda sym: seen.append(sym) or [])
+    got = pe.read_all()
+    assert got["treasury"] == TSY
+    assert sorted(seen) == ["USCPIYOY", "USEFFR", "USICSA", "USUNRATE"]
+    assert set(got) == {"treasury", *pe.ECON}
+
+
+def test_one_failing_read_takes_no_other_down(monkeypatch):
+    from api.services import treasury_yields as ty
+    from api.services.econ import serving
+
+    def boom(*a, **k):
+        raise RuntimeError("down")
+    monkeypatch.setattr(ty, "held_rows", boom)
+    monkeypatch.setattr(serving, "vintage_rows", lambda sym: [["2026-10-01", "2026-10-31", 1, 1.0, "V", 1]])
+    got = pe.read_all()
+    assert got["treasury"] is None and got["cpi_yoy"] == [["2026-10-01", "2026-10-31", 1, 1.0, "V", 1]]
+
+
+def test_the_econ_door_serves_no_vintages_for_a_series_a_member_may_not_read(monkeypatch):
+    from api.services.econ import serving
+    monkeypatch.setenv("ECON_SERVING_SOURCE", "r2")
+    row = ["2026-10-01", "2026-10-31", 1, 1.0, "V", 1]
+    # every published object answers (as if R2 held one for any symbol): only the door's own check refuses
+    monkeypatch.setattr(serving, "_artifact", lambda key: {"symbol": key.rsplit("/", 1)[-1].split(".")[0], "rows": [row]})
+    assert serving.vintage_rows("USCPIYOY") == [row]
+    assert serving.vintage_rows("USHYOAS") is None          # excluded, RED
+    assert serving.vintage_rows("NOT_A_SERIES") is None
+
+
+def test_read_all_rides_the_uct_stores(monkeypatch):
+    monkeypatch.setattr(pe, "read_all", lambda: {"treasury": TSY})
+    for name in ("read_rs_rating", "read_estimates", "read_insider", "read_news"):
+        monkeypatch.setattr(pu, name, lambda sym: None)
+    for name in ("read_uct20", "read_exposure"):
+        monkeypatch.setattr(pu, name, lambda: None)
+    assert pu.read_all("SPY")["econ"] == {"treasury": TSY}
+
+
+def test_build_fields_serves_the_families_from_one_store_read():
+    store = {"symbol": "SPY", "uct": {"econ": {"treasury": TSY, "cpi_yoy": CPI}}}
+    out = pf.build_fields(store)
+    assert kv(out["UCT_US10Y_YIELD:D"])[0] == ("2026-11-13", 4.10)
+    assert kv(out["UCT_CPI_YOY:D"]) == [("2026-10-15", 3.0), ("2026-11-13", 3.2)]
+    assert out["UCT_INITIAL_CLAIMS:D"]["state"] == "none"
+
+
+# ── refused by name, with what would unblock it ──────────────────────────────────────────────────────────────────
+def test_fred_and_the_high_yield_spread_are_refused_by_name():
+    refused = json.loads(CATALOG.read_text(encoding="utf-8"))["families"]["financial"]["fieldsRefused"]
+    for name, needle in (("UCT_FRED_SERIES", "storing"), ("UCT_HY_CREDIT_SPREAD", "licen")):
+        spec = refused[name]
+        assert spec["formulaOnly"] is True and needle in spec["why"] and spec["unblock"] and spec["asked"], name
+    from api.services import definition_conversation as dc
+    got = {n["what"] for n in dc.data_refused_notes("plot the high yield spread against SPY")}
+    assert got == {"UCT_HY_CREDIT_SPREAD"}
+    got = {n["what"] for n in dc.data_refused_notes("use the FRED series for the 10 year")}
+    assert got == {"UCT_FRED_SERIES"}
+    assert dc.data_refused_notes("show the 10 year yield") == []

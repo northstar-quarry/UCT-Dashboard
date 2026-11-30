@@ -189,6 +189,9 @@ class TurnIn(BaseModel):
     pending: Optional[dict] = None
     recentOutcome: Optional[str] = None
     voice: bool = False
+    # M1 PR2b: the browser's ledger mode for this turn. Honoured ONLY when the server's own ledger_mode for this user is
+    # `on` too (admin + UCT_AGENT_LEDGER_USERS; `on` is unreachable: ledger_stats.ACCEPTED) — otherwise ignored entirely.
+    ledger: Optional[str] = None
 
 
 class RecordIn(BaseModel):
@@ -248,6 +251,13 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             # M1 request ledger (UCT_AGENT_LEDGER, admin on UCT_AGENT_LEDGER_USERS only): the key is ABSENT while off, so
             # this body is byte for byte master's
             **_ledger_config(user)}
+
+
+def _ledger_items(user: dict, requested: Optional[str]) -> bool:
+    """M1 PR2b: does this turn ask the model for step items? Only when BOTH the server (ledger_mode, admin + allowlist) and
+    the browser say `on` — unreachable while ledger_stats.ACCEPTED is ('shadow',)."""
+    from api.services.uct_agent import ledger_stats
+    return requested == "on" and ledger_stats.ledger_mode(user) == "on"
 
 
 def _ledger_config(user: dict) -> dict:
@@ -444,8 +454,14 @@ def _resume(body: ResumeIn, background: BackgroundTasks, user: dict, on_event, o
     if not planner_v2():
         raise HTTPException(status_code=404, detail="No step is waiting for that turn.")
     with _V2_LOCK:
-        p = _V2_PAUSED.pop(body.turnId, None)
-    if not p or p["uid"] != str(uid) or p["expires"] < time.time():
+        # look up, then pop ONLY the caller's own paused turn: another user's token (guessed or leaked) must never
+        # discard someone else's pending proposal
+        p = _V2_PAUSED.get(body.turnId)
+        if p and p["uid"] == str(uid):
+            _V2_PAUSED.pop(body.turnId, None)
+        else:
+            p = None
+    if not p or p["expires"] < time.time():
         raise HTTPException(status_code=410, detail="That proposal's turn has expired (a proposal is good for 10 minutes). Ask again.")
     try:
         slot = limits.admit(uid, new_request=False)
@@ -681,7 +697,8 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
                                                 turn_request_id=request_id, heartbeat=lambda: limits.renew(uid), clock=clock),
                              reroute=body.reroute,
                              interpreter=body.interpreter, repair=body.repair, reference=body.reference,
-                             headline=headline, answer_only=answer_only, v2=v2)
+                             headline=headline, answer_only=answer_only, v2=v2,
+                             **({"items": True} if _ledger_items(user, body.ledger) else {}))
     except budget.BudgetRefused as e:
         # refused BEFORE a paid call: nothing was sent, nothing changed; the day's count is given back
         _give_back(uid)

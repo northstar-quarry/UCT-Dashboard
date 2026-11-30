@@ -42,8 +42,8 @@
    "id": "U57-5",
    "mutant": "the rebuilt model's Exposure Rating is read as if the wire had published it",
    "file": "api/services/pine_financial_uct.py",
-   "from": "        if not isinstance(r, dict) or r.get(uxm.MARK) or r.get(\"_reconstructed\"):",
-   "to": "        if not isinstance(r, dict) or r.get(\"_reconstructed\"):",
+   "from": "        if not uxm.is_published_rating(r):",
+   "to": "        if not isinstance(r, dict):",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_units57.py -k published_one_only",
    "expectRed": "assert"
   },

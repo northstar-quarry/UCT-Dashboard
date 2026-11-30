@@ -97,7 +97,7 @@
  * ── census funnels (PR1): every member-visible line and every outcome passes these
  * @property {(item: { role: string, id?: string }) => void} onPush        from push()
  * @property {(body: { outcomeData?: { kind?: string } }) => void} onRecord from record()
- * @property {(env: { disposition: string, ops?: unknown[], items?: unknown[] }, path: PathTag) => void} onEnvelope
+ * @property {(env: { disposition: string, ops?: unknown[], items?: unknown[] }, path: PathTag, refMap?: object) => void} onEnvelope   (PR2b: refMap places the items' claimed refs)
  * @property {(path: PathTag, ops?: object[]) => void} onPath              an execution's path (and the ops it runs)
  * @property {(kind: string) => void} note     an outcome said with no record() (a push-only line): a key of OUTCOME_MAP
  * ── steps (PR1 seeds; PR2b adds the model source)

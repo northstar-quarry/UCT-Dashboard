@@ -3,6 +3,7 @@
 // ⭐⭐ G8 — "Try other values side by side" (the legend's About page and the Create Indicator dock), and H12's
 // "keep this one" in the dock. Closed until the member opens it (or says "try 10, 20 and 50" in the dock); nothing is
 // made or computed until they press Compare. The rules are `variants.js`; this file only shows them.
+// ⭐⭐ G9's walk-forward search sits inside it (`WalkForwardPanel`), closed and uncomputed until its own Search.
 //
 // ⛔ Every version is drawn in its own colour and labelled by its value; a version that cannot be made or computed
 // says why by name and draws nothing; every rate is printed beside its base rate (`rateText`).
@@ -15,6 +16,7 @@ import { conversationEditability } from '../builder/authoring/memberWords'
 import ProofBadges from './ProofBadges'
 import { rateText, MIN_SIGNALS, TRUST, STATUS } from './backtestBaseRate'
 import { parseTryValues, branchVariants, measureVariants, variantChart, VARIANT } from './variants'
+import WalkForwardPanel from './WalkForwardPanel'
 
 const S = {
   box: { marginTop: 8, padding: '6px 8px', borderRadius: 6, background: 'rgba(255,255,255,0.03)', fontSize: 11.5, lineHeight: 1.5 },
@@ -207,6 +209,9 @@ export default function VariantsPanel({ def = null, state = null, bars = null, g
               <p style={S.note}>Each version is this indicator with only that number changed, computed the way the chart computes it. Rates read only the bars after each signal, beside the same measure on every bar.</p>
             </div>
           ) : null}
+          {/* ⭐⭐ G9 — a search over one or two settings, tested walk-forward (closed until opened, computed on Search) */}
+          <WalkForwardPanel state={authoring} settings={settings} readBars={() => (getBars ? getBars() : bars)}
+            compute={compute} tf={tf} sym={sym} onKeep={onKeep} busy={busy} />
         </>
       )}
     </details>

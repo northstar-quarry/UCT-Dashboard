@@ -805,6 +805,13 @@ const LEDGER = [
   { file: 'app/src/components/chart/engine/ast/legacyTaNames.js',
     region: 'LEGACY_TA_NAMES — the bare names Pine v1-v4 gave its ta.* calls',
     anchor: 'export const LEGACY_TA_NAMES = Object.freeze(new Set([', fate: 'keep' },
+  // ⭐ G13 PINE EXPORT (2026-11-30) — `pineExport/pineExport.js::CALL_TABLE`: each formula function the export
+  // writes, with its Pine v6 spelling (`sma` -> `ta.sma`). ⛔ NOTHING CAN DERIVE IT: which Pine built-in matches a
+  // UCT function exactly is a fact about TradingView's language, and every row is checked by a round-trip fixture
+  // (`pineExportRoundTrip.test.js` asserts each row has one). A function with no row is refused by name. `keep`.
+  { file: 'app/src/components/chart/pineExport/pineExport.js',
+    region: 'CALL_TABLE — each formula function the Pine export writes, with its Pine form',
+    anchor: 'export const CALL_TABLE = Object.freeze({', fate: 'keep' },
 ]
 
 /** What Task 12 RETIRED OUTRIGHT — kept in the file because a retired site that
@@ -1349,7 +1356,9 @@ const RETIRED_BY_B4_ALERTS = [
 // ⭐ 26 -> 27 AT THE COMPARE FAMILY (#2613, 2026-11-23): `agent/capabilities/comparePhrases.js::NOT_TICKERS`, the
 // indicator abbreviations a compare phrase must not read as tickers; ledgered `keep` (an over-match of a stop-word
 // list, said in its row), see its row.
-const SITE_COUNT = 28  // 27 -> 28 (2026-11-29): the script lane's TA helpers (jsLane/prelude.js)
+// ⭐ 28 -> 29 AT G13 PINE EXPORT (2026-11-30): `pineExport/pineExport.js::CALL_TABLE`, each formula function's Pine
+// v6 form; ledgered `keep`, see its row.
+const SITE_COUNT = 29  // 27 -> 28 (2026-11-29): the script lane's TA helpers (jsLane/prelude.js)
 
 describe('the enumeration ledger — the count is a test, not a comment', () => {
   it(`holds ${SITE_COUNT} live sites, and every one of them is still where it says it is`, () => {
@@ -1534,7 +1543,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
     // server-side rows above, every one `keep`.
     // ⭐ `{keep: 20}` -> `{keep: 21}` AT FIX LANE F1 (2026-11-10): the public RS
     // glossary's `RS_INDICATORS` table joins as a `keep`. See its LEDGER row.
-    expect(counts).toEqual({ keep: 28 })  // 23 -> 24: COND-TA's Pine v1-v4 bare-name roster (legacyTaNames.js); 24 -> 25: header custom stats' QUICK_PICKS (CustomStatBuilder.jsx); 25 -> 26: the function words' CALL_WORDS (derivedName.js); 26 -> 27: the compare family's NOT_TICKERS (comparePhrases.js)
+    expect(counts).toEqual({ keep: 29 })  // 28 -> 29: G13's Pine export CALL_TABLE (pineExport.js); 23 -> 24: COND-TA's Pine v1-v4 bare-name roster (legacyTaNames.js); 24 -> 25: header custom stats' QUICK_PICKS (CustomStatBuilder.jsx); 25 -> 26: the function words' CALL_WORDS (derivedName.js); 26 -> 27: the compare family's NOT_TICKERS (comparePhrases.js)
     // …and by NAME, because a histogram cannot tell an absent bucket from a
     // bucket somebody renamed.
     expect(LEDGER.filter(s2 => s2.fate === 'phase'),
@@ -1648,6 +1657,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       ["app/src/components/chart/engine/nativeRegistry.js::RAW_DEFS — THE ONE THAT SHOULD SURVIVE","keep"],
       ["app/src/components/chart/engine/registrySizes.js::SHIPPED_DEF_IDS — the hand-written manifest the registry must equal","keep"],
       ["app/src/components/chart/keyboardShortcuts.js::INDICATOR_CHORDS — the four chord bindings, declared once","keep"],
+      ["app/src/components/chart/pineExport/pineExport.js::CALL_TABLE — each formula function the Pine export writes, with its Pine form","keep"],
       ["app/src/pages/RsGlossary.jsx::RS_INDICATORS — the four RS indicators the public glossary teaches, in reading order","keep"],
       ["app/src/pages/charts/mobile/MobileIndicatorSheet.jsx::QUICK_STUDY_IDS — the curated two-tap study roster on the phone ƒx sheet","keep"],
       ["tools/chart_parity_cases.json::the parity case list","keep"],
@@ -2388,6 +2398,8 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       'app/src/components/chart/engine/nativeRegistry.js',
       'app/src/components/chart/engine/registrySizes.js',
       'app/src/components/chart/keyboardShortcuts.js',
+      // ⭐ G13 PINE EXPORT (2026-11-30) — CALL_TABLE, each formula function's Pine form. Ledgered; see its row.
+      'app/src/components/chart/pineExport/pineExport.js',
       // ⭐ UCT RS SPLIT, FIX LANE F1 (2026-11-10) — RS_INDICATORS, the public
       // glossary's four-indicator teaching table. Ledgered; see its LEDGER row.
       'app/src/pages/RsGlossary.jsx',
@@ -2500,6 +2512,8 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
         'app/src/components/chart/engine/nativeRegistry.js',
         'app/src/components/chart/engine/registrySizes.js',
         'app/src/components/chart/keyboardShortcuts.js',
+        // ⭐ G13 PINE EXPORT (2026-11-30) — CALL_TABLE; a `.js` under app/src, walkable.
+        'app/src/components/chart/pineExport/pineExport.js',
         // ⭐ UCT RS SPLIT F1 (2026-11-10) — RS_INDICATORS; a `.jsx` under app/src, walkable.
         'app/src/pages/RsGlossary.jsx',
         // ⭐ MOBILE WAVE 4 — QUICK_STUDY_IDS; a `.jsx` under app/src, walkable.

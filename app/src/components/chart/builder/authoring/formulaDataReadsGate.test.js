@@ -136,3 +136,24 @@ describe('Units 5-7 (2026-11-29) — more UCT data; a CURRENT level\'s past valu
     for (const t of ['EV-FMB-D0', 'EV-FCT-D0', 'EV-FLH-D0', 'EV-FES-D0']) expect(FORMULA_DATA_READS[t], t).toBeUndefined()
   })
 })
+
+describe('Part I2 (2026-11-30) — the macro series UCT already pulls, each on the session it became public', () => {
+  const N = (value) => ({ type: 'num', value })
+  const MACRO = ['EV-FTY-D0', 'EV-FTW-D0', 'EV-FTS-D0', 'EV-FFR-D0', 'EV-FCY-D0', 'EV-FUR-D0', 'EV-FIC-D0']
+  it('⭐ yields, the 2s10s spread, fed funds, CPI, unemployment and claims are in the vocabulary, each its history named', () => {
+    for (const t of MACRO) {
+      expect(FORMULA_DATA_READS[t], t).toBeTruthy()
+      expect(FORMULA_DATA_READS[t].current, t).toBeUndefined()
+      expect(FORMULA_DATA_READS[t].words, t).toMatch(/history begins/)
+      expect(codeOf(() => gateTree(O('>', DATA(t), N(0)), {}, 'value', { tf: 'D' })), t).toBe(null)
+    }
+    expect(FORMULA_DATA_READS['EV-FTY-D0'].words).toMatch(/known from the session after it/)
+    expect(FORMULA_DATA_READS['EV-FUR-D0'].words).toMatch(/backfilled from the latest revised history never are/)
+    // a dated series may be looked back over: each past value is what was published by then
+    const sma = { type: 'call', name: 'sma', args: [DATA('EV-FTS-D0'), N(20)] }
+    expect(codeOf(() => gateTree(sma, {}, 'value', { tf: 'D' }))).toBe(null)
+  })
+  it('⛔ FRED and the high-yield spread are no read at all (refused by name to the assistant)', () => {
+    for (const t of ['EV-FFD-D0', 'EV-FHY-D0']) expect(FORMULA_DATA_READS[t], t).toBeUndefined()
+  })
+})

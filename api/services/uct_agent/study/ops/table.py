@@ -16,7 +16,7 @@ import math
 from typing import Optional
 
 from api.services.uct_agent.study import where as W
-from api.services.uct_agent.study.ops import OpRefused, OpSpec, Result, Table, register_op
+from api.services.uct_agent.study.ops import IDENTITY_KEYS, UNKNOWN_LINEAGE, OpRefused, OpSpec, Result, Table, register_op
 
 MAX_ROWS = 2000
 MAX_TOP = 1000
@@ -30,12 +30,17 @@ def _null(v) -> bool:
 
 def _derived(t: Table, rows: list, *, columns: Optional[list] = None, ordered: Optional[bool] = None,
              used: tuple = (), type_: Optional[str] = None) -> Table:
-    """A new table from `t`; `used` columns add their sources (a sort or filter by a field taints the result: D3)."""
+    """A new table from `t`; `used` columns add their sources (a sort or filter by a field taints the result: D3).
+    LINEAGE: a used column with no stated source adds UNKNOWN_LINEAGE (a `none` source), unless it is an identity key."""
     srcs = set(t.sources)
     for k in used:
         c = t.column(k)
         if c and c.get("source"):
             srcs.add(tuple(c["source"]))
+        elif k not in IDENTITY_KEYS:
+            # FAIL CLOSED (AUDIT-1, lineage review): a used key with no stated source, OR naming no column at this step
+            # (dropped upstream), is unknown lineage
+            srcs.add(UNKNOWN_LINEAGE)
     return Table(type=type_ or t.type, columns=list(columns if columns is not None else t.columns), rows=rows,
                  ordered=t.ordered if ordered is None else ordered, sources=frozenset(srcs), meta=dict(t.meta))
 
@@ -83,7 +88,10 @@ def _rank(inputs: dict, a: dict, ctx: dict) -> Result:
     ranked = [dict(r, rank=n) for n, (_i, r) in enumerate(known, start=1)]
     tail = [dict(r, rank=None) for r in unknown]
     rows = (tail + ranked) if nulls == "first" else ranked if nulls == "drop" else ranked + tail
-    cols = [c for c in t.columns if c["key"] != "rank"] + [{"key": "rank", "type": "count"}]
+    # LINEAGE: the rank is computed from `by` alone, so it carries `by`'s source (unknown lineage when `by` has none)
+    by_src = t.column(by).get("source")
+    cols = [c for c in t.columns if c["key"] != "rank"] + [{"key": "rank", "type": "count",
+                                                            "source": tuple(by_src) if by_src else UNKNOWN_LINEAGE}]
     placement = {"last": "listed last", "first": "listed first", "drop": "left out"}[nulls]
     return Result(_derived(t, rows, columns=cols, ordered=True, used=(by,)),
                   counts={"ranked": len(ranked), "null": len(unknown), "null_placement": placement,
@@ -179,7 +187,9 @@ def _top(inputs: dict, a: dict, ctx: dict) -> Result:
     picked = eligible[: a["n"]]
     rows = [{"symbol": r["symbol"]} for r in picked]
     unranked = sum(1 for r in t.rows if ranked_col and r.get("rank") is None)
-    return Result(_derived(t, rows, columns=[{"key": "symbol", "type": "text"}], type_="tickerList"),
+    # LINEAGE: the order a first-N takes was READ: the rank column when there is one, else the table's own order key
+    order = ("rank",) if ranked_col else ((t.meta["order_key"],) if isinstance(t.meta.get("order_key"), str) else ())
+    return Result(_derived(t, rows, columns=[{"key": "symbol", "type": "text"}], type_="tickerList", used=order),
                   counts={"requested": a["n"], "returned": len(rows), "unranked_skipped": unranked},
                   notes=(["fewer rows than requested"] if len(rows) < a["n"] else []))
 

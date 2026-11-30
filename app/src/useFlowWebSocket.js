@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
+import { installPageUnloading, isPageUnloading, notifySoon } from "./lib/pageUnloading";
 
 /**
  * useFlowWebSocket — connects to backend /ws/live-flow
@@ -34,6 +35,7 @@ export function useFlowWebSocket() {
       const url = `${proto}//${host}/ws/live-flow`;
 
       setWsStatus("connecting");
+      installPageUnloading();   // (review of #3400) the unloading listeners, before this stream can be aborted
       const ws = new WebSocket(url);
       wsRef.current = ws;
 
@@ -70,9 +72,12 @@ export function useFlowWebSocket() {
       };
 
       ws.onclose = () => {
+        // (2026-11-29) the document is being replaced (lib/pageUnloading.js): the detach's close, not a dropped socket
+        if (isPageUnloading()) return
         if (unmounted) return;
         cleanup();
-        setWsStatus("disconnected");
+        // (2026-11-30) told in a task of its own (lib/pageUnloading.js notifySoon: a detach's close comes before pagehide)
+        notifySoon(ws, () => { if (!unmounted) setWsStatus("disconnected"); });
         scheduleReconnect();
       };
 
