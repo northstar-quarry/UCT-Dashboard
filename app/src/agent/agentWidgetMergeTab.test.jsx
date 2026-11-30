@@ -211,6 +211,45 @@ describe('the rails: a move into tabs is a move ONLY for the plan’s own widget
       expect([...movedIntoTabs(before, after, ok)]).toEqual([src])
     }
   })
+  // a hand-built plan for the rails: `src` leaves the board and an exact copy of its base widget lands as a new tab of `into`
+  const railCase = (src, into, items, before) => {
+    const w = before.find(x => x.id === src)
+    const tab = { id: 'wta9', type: w.type, color: w.color, opts: { ...w.opts } }
+    const after = before.filter(x => x.id !== src).map(x => (x.id === into ? { ...x, wtabs: [...(x.wtabs || []), tab], activeWtab: (x.wtabs || []).length + 1 } : x))
+    const t = after.find(x => x.id === into)
+    return { before, after, items, plan: { ok: true, plans: [{ ref: 'board', kind: 'board', snap: { charts: new Map() }, before: { board: before }, after: { board: after }, items,
+      patch: { remove: [src], set: { [into]: { wtabs: t.wtabs, activeWtab: t.activeWtab } } } }] } }
+  }
+  const NO_CHARTS = { charts: { list: () => [] } }
+  const BASE = () => [
+    { id: 'c1', type: 'chart', x: 0, y: 0, w: 8, h: 20, color: 'A', opts: {} },
+    { id: 'wl-1', type: 'watchlist', x: 8, y: 0, w: 8, h: 20, color: 'A', opts: { watchKey: 'abc' } },
+    { id: 'Y', type: 'news', x: 16, y: 0, w: 8, h: 20, color: 'A', opts: {} },
+  ]
+  it('G2: a source that HAD tabs of its own, merged, is reported as a removal by both rails (its other tabs would be lost)', () => {
+    for (const src of ['wl-1', 'c1']) {
+      const before = BASE().map(x => (x.id === src ? { ...x, wtabs: [{ id: 'own1', type: 'fundamentals', color: 'A', opts: {} }], activeWtab: 0 } : x))
+      const items = [{ op: { action: 'widget.mergeAsTab', target: 'board', args: { widget: src, into: 'Y' } }, index: 0 }]
+      const c = railCase(src, 'Y', items, before)
+      expect(movedIntoTabs(c.before, c.after, items).size).toBe(0)
+      if (src === 'wl-1') expect(stateEffects(c.plan).map(e => e.type)).toEqual(['remove'])
+      else expect(chartEffects(c.plan, NO_CHARTS).map(e => e.type)).toEqual(['remove'])
+      // control: the same change from a source WITHOUT tabs is a move
+      const plain = railCase(src, 'Y', items, BASE())
+      expect([...movedIntoTabs(plain.before, plain.after, items)]).toEqual([src])
+    }
+  })
+  it('G3: a NON-merge op carrying { widget, into } is not a merge: both rails report the removal', () => {
+    for (const src of ['wl-1', 'c1']) {
+      for (const action of ['board.swap', 'widget.addTab', 'widget.remove']) {
+        const items = [{ op: { action, target: 'board', args: { widget: src, into: 'Y' } }, index: 0 }]
+        const c = railCase(src, 'Y', items, BASE())
+        expect(movedIntoTabs(c.before, c.after, items).size, action).toBe(0)
+        if (src === 'wl-1') expect(stateEffects(c.plan).map(e => e.type), action).toEqual(['remove'])
+        else expect(chartEffects(c.plan, NO_CHARTS).map(e => e.type), action).toEqual(['remove'])
+      }
+    }
+  })
   it('movedIntoTabs: exact match only; one tab per widget; no op, no move', () => {
     const before = WIDGETS()
     const after = mergeWidgetIntoTab(before, 'wl-1', 'news-1')
