@@ -41,6 +41,8 @@ import { flushSync } from 'react-dom'
 
 /** How long the header content must stay the same before the row re-fits from its full width. */
 export const REFIT_REST_MS = 1500
+/** The cold fit climbs levels below this one per read and bisects only above it (ChartPane level 2 swaps the label). */
+export const BISECT_FROM = 2
 
 /**
  * @param {object} o
@@ -69,6 +71,8 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   levelRef.current = level
   // a rested re-fit walking down: the content it started on (a new switch, a wider pane or the mode ends it)
   const descentRef = useRef(null)
+  const searchRef = useRef(null)   // the cold ascent's bisection: { key, lo (clipped), hi (fits or the last level) }
+  const coldRef = useRef(null)     // the content|width a fit-from-nothing (startFrom at level 0) is for
   // a start at a remembered level, set this commit: the fit is checked from the render that shows it
   const pendingStartRef = useRef(null)
   const contentRef = useRef(content)
@@ -99,10 +103,39 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
       settled?.(l)
       return
     }
-    if (l >= mx) { settled?.(l); return }
-    // (review of #3350) a step taken because the row read clipped: the level it lands on has the level below read clipped
-    if (clipped) { provedRef.current = true; apply(() => set((x) => Math.min(mx, x + 1))) }
-    else settled?.(l)
+    // ⚡ (2026-11-29, the cold first open; carried from #3287) A FIT FROM NOTHING BISECTS ABOVE BISECT_FROM. A cold pane (no
+    // remembered fit) climbed ONE level per read: up to ROW_LEVEL_MAX + 1 renders, each followed by a 13-20 ms forced layout
+    // (diag 46332266956). From level 2 up every ChartPane level is cumulative (`rowLevel >= n`, each hides or shortens more),
+    // so "clipped at l" turns false only once: the first level that fits is found by halving [lo known clipped, hi known to
+    // fit or the last level], the SAME level the climb stopped at (rail: useRowLadder.bisect.test.js). Levels 0-2 swap the
+    // label for the ticker and are NOT monotone (review of #3287): they are climbed one per read, exactly as before. Every
+    // probe is a level rendered and read in this same layout-effect chain, before paint: the first painted level is final.
+    const key = `${contentRef.current}|${widthRef.current}`
+    const S = searchRef.current && searchRef.current.key === key ? searchRef.current : null
+    if (l >= mx) { searchRef.current = null; coldRef.current = null; settled?.(l); return }
+    if (!S && (coldRef.current !== key || l < BISECT_FROM)) {
+      // (review of #3350) a step taken because the row read clipped: the level it lands on has the level below read clipped
+      if (clipped) { provedRef.current = true; apply(() => set((x) => Math.min(mx, x + 1))) }
+      else { coldRef.current = null; settled?.(l) }
+      return
+    }
+    coldRef.current = null
+    let lo
+    let hi
+    if (clipped) { lo = l; hi = S && S.hi > l ? S.hi : mx } else {
+      if (!S || S.lo >= l) { searchRef.current = null; settled?.(l); return }
+      lo = S.lo
+      hi = l
+    }
+    if (hi - lo <= 1) {
+      searchRef.current = null
+      if (hi === l) settled?.(l)
+      else apply(() => set(() => hi))   // known to fit (or the last level): the next read settles it
+      return
+    }
+    const mid = Math.floor((lo + hi) / 2)
+    searchRef.current = { key, lo, hi }
+    apply(() => set(() => mid))
   }
   const inFrame = () => {
     rafRef.current = null
@@ -112,12 +145,13 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   }
   const startFrom = () => {
     provedRef.current = true
+    searchRef.current = null
     const l = startLevelFor ? Math.min(max, Math.max(0, Math.floor(startLevelFor(width) || 0))) : 0
     if (l > 0) { descentRef.current = contentRef.current; pendingStartRef.current = l; setLevel(() => l) }
     // (2026-11-29, found by ChartPane.nameReserve N1) a start from the full row is a pending start too: a step queued by
     // this commit's read of the OLD level would land after the reset (0 then +1 = 1, the same level: no re-render, no read
     // again) and leave the row clipped at 1. The check waits for the render that shows level 0
-    else { descentRef.current = null; pendingStartRef.current = 0; setLevel(() => 0) }
+    else { descentRef.current = null; pendingStartRef.current = 0; coldRef.current = `${contentRef.current}|${width}`; setLevel(() => 0) }
   }
   // a content change keeps the level it has: not proved for the new content until a step reads below it (declared first:
   // a start in the effects below, in the same commit, proves it again)
@@ -154,6 +188,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     // clipped): then the switch checks that level once, as a start does (clipped climbs on), instead of 2-3 reads from 0
     else if (l > 0 && l <= 2) {
       descentRef.current = null
+      searchRef.current = null
       provedRef.current = true
       let proved = false
       try { proved = !!startProvedFor?.(width) } catch { /* re-check from the full row */ }
