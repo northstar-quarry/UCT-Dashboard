@@ -223,7 +223,7 @@ def test_the_dataset_records_period_type_depth_freshness_and_units():
 
 # ── licensing per source; ai_use none ────────────────────────────────────────────────────────────────────────
 
-def test_licensing_class_per_source_and_ai_use_none():
+def test_licensing_class_per_source_and_ai_use_values():
     from api.services import provider_licensing_class as plc
     assert plc.licensing_class_for("fmp", "fundamentals") == "LA" and plc.entry_for("fmp", "fundamentals").register_row == "T-33"
     assert plc.licensing_class_for("sec_edgar", "fundamentals") == "A" and plc.entry_for("sec_edgar", "fundamentals").register_row == "T-83"
@@ -234,8 +234,9 @@ def test_licensing_class_per_source_and_ai_use_none():
         by_src.setdefault(tuple(f["_source"]), set()).add(catalog.licensing_class(f["_source"]))
     assert by_src == {F.STATEMENTS_SOURCE: {"LA"}, F.SEC_SOURCE: {"A"}}
     assert all(f["display"] is True for d in out["datasets"] for f in d["fields"])
-    assert all(f["model"] == "none" for d in out["datasets"] for f in d["fields"])
-    assert policy.level_of(F.STATEMENTS_SOURCE) == policy.level_of(F.SEC_SOURCE) == "none"
+    # the first per-source AI_USE PR (ADR-005 amendment 2026-11-29): both fundamentals sources are `values`
+    assert all(f["model"] == "values" for d in out["datasets"] for f in d["fields"])
+    assert policy.level_of(F.STATEMENTS_SOURCE) == policy.level_of(F.SEC_SOURCE) == "values"
     assert policy.level_of(("yahoo", "fundamentals")) == "none"            # default-deny: no entry
 
 
@@ -514,19 +515,23 @@ def test_d2_user_b_cannot_read_user_a_handle(world):
     assert STORE.get(8, ref) is None and STORE.describe(8, ref) is None
 
 
-def test_d3_every_handle_is_none_and_a_ranking_by_a_result_field_taints(world, monkeypatch):
+def test_d3_an_unsourced_column_keeps_a_handle_at_none_and_a_ranking_by_a_result_field_taints(world, monkeypatch):
     plan = eight_quarters(["revenue"], symbols=(SYM,), last=4, basis="qoq")
     plan["nodes"] += [{"id": "n3", "op": "rank", "in": {"t": "$n2"}, "args": {"by": "revenue.qoq", "dir": "desc"}},
                       {"id": "n4", "op": "top", "in": {"t": "$n3"}, "args": {"n": 2}}]
     _n, res = _run(plan, "t-taint")
     assert [n["status"] for n in res["nodes"]] == ["ok"] * 4, res["nodes"]
-    assert all(n["handle"]["level"] == "none" for n in res["nodes"])
-    assert F.STATEMENTS_SOURCE in res["tables"]["n4"].sources
-    # even if one source were cleared for the model, the period columns (unsourced) keep the result at none:
-    # default-deny over every column that shaped it
-    monkeypatch.setitem(policy.AI_USE, F.STATEMENTS_SOURCE, "values")
-    assert X.model_level(res["tables"]["n2"]) == "none"
+    # the fundamentals source is cleared for the model (values), but the period columns and the rank (unsourced) keep
+    # every table that HOLDS them at none: default-deny over every column it carries
+    assert policy.level_of(F.STATEMENTS_SOURCE) == "values"
+    assert [n["handle"]["level"] for n in res["nodes"]] == ["none", "none", "none", "values"]
+    # n4 (top 2 by revenue growth) is a ticker list: only `symbol`, chosen by an authorized field alone (revenue.qoq is
+    # the fundamentals source's own), so its level is the source's: values. ⚠ AUDIT finding for the forwarding step:
+    # a table that DROPS the unsourced columns that shaped it is no longer tainted by them (Table.sources carries
+    # vendor sources only).
+    assert res["tables"]["n4"].keys() == ["symbol"] and F.STATEMENTS_SOURCE in res["tables"]["n4"].sources
     monkeypatch.setitem(policy.AI_USE, F.STATEMENTS_SOURCE, "none")
+    assert X.model_level(res["tables"]["n4"]) == "none"             # with the source switched off, nothing is above none
     _n, res = _run(eight_quarters(["sec.revenue_q"]), "t-taint2")
     assert X.model_level(res["tables"]["n2"]) == "none"
     for n in res["nodes"]:

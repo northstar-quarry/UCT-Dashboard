@@ -192,6 +192,30 @@ def display_rank(source: Optional[tuple]) -> int:
     return DISPLAY_RANK.get(licensing_class(source), 0)
 
 
+#: what an AI-processing row and the source's own row must both read for a source to be AUTHORIZED for a model
+AI_AUTHORITY_CLASSES = frozenset({"A", "LA"})
+
+
+def ai_authority(source: Optional[tuple]) -> bool:
+    """Is this study source AUTHORIZED to go above `none` in `policy.AI_USE`? (ADR-005, amendment 2026-11-29.)
+
+    Both must hold: (1) the vendor's own AI-processing row, `(vendor, "ai_processing")` in provider_licensing_class,
+    reads A or LA (the owner's licensing Option 2 rows: Massive T-14, FMP T-44, Finnhub T-54; SEC EDGAR T-83, public
+    domain); (2) the source's own row reads A or LA, so a data class the register holds back (FMP `transcripts`, T-43
+    / ESC-11, R; AlphaVantage `commodities`, T-59 / ESC-15, R) is never authorized by its vendor's AI row. UCT's own
+    and econ sources have no AI row yet, so they are not authorized. A RAIL-TIME check: tests/test_uct_agent_study_
+    catalog.py fails when an AI_USE entry above `none` is not authorized. The door (policy.py) never calls it: the
+    model-facing level is decided by `policy.AI_USE` alone."""
+    from api.services import provider_licensing_class as plc
+    if not source or len(source) != 2:
+        return False
+    vendor = str(source[0])
+    if vendor in ("econ", "uct"):
+        return False
+    return (plc.licensing_class_for(vendor, "ai_processing") in AI_AUTHORITY_CLASSES
+            and licensing_class(source) in AI_AUTHORITY_CLASSES)
+
+
 def gate_open(token: str) -> bool:
     """One inherited gate. Reads the live env only (never PROD_KINDS). An unknown token is CLOSED."""
     from api.services.uct_agent.marketdata import gateway as gw

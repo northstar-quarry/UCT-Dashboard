@@ -3,9 +3,17 @@
 Since v1.21 (gap audit N-A2, 2026-11-28) a thin adapter over the DATED store `UPDG` reads
 (`api/services/analyst_history.py`, through `analyst_history_held.held_view`, the read behind
 `GET /api/analyst-actions?date=...&full=1`): one day's FULL list, the Morning Wire's own and the nightly analyst pass's FMP
-grades for that day, each item naming its `source`. With no `date` the day is the latest pushed wire's (the default answer's
-day), uncapped; with a `date`, exactly that day, or `unavailable` when the store holds nothing for it (never a neighbouring
-day). No provider call, no write, and nothing is created: the store is read only when it is already there.
+grades for that day, each item naming its `source`. With a `date`, exactly that day, or `unavailable` when the store holds
+nothing for it (never a neighbouring day). No provider call, no write, and nothing is created: the store is read only when it
+is already there.
+
+WITH NO `date` (AUDIT #3108 (d), 2026-11-28: the OWNER's choice, ONE switch: `NO_DATE_DEFAULT` below):
+  * "wire" (the DEFAULT in this module, the answer before v1.21): the latest morning wire's own list exactly as
+    `GET /api/analyst-actions` serves it (`engine.get_analyst_actions()`: at most 12 upgrades, 12 downgrades and 15 price-target
+    changes), no FMP grades. Its stub seam is `engine.get_analyst_actions` again (the wave 1 rails pin the kind there).
+  * "full_day" (the alternative, as #3108 merged it): the latest wire's WHOLE day from the dated store, the wire's list plus
+    the nightly pass's FMP grades, up to `rows` (default 200) per list, with each item's source and the cut said.
+  The dated read (`date` given) is the dated store's under either value.
 
 COMPATIBLE: the answer keeps its v1.7 shape (`upgrades`, `downgrades`, `pt_changes`, `summary`, `side`, `wire_date`,
 `wire_status`; each item the wire's own six fields), and the request with no `date` and no `rows` is the request it always
@@ -42,6 +50,13 @@ SIDES = ("all",) + BUCKETS
 ITEM_FIELDS = ("ticker", "action", "firm", "from_rating", "to_rating", "price_target", "source")
 ITEM_SOURCES = ("wire", "fmp")
 DEFAULT_ROWS = 200          # per list, when `rows` is not given: a whole day's list (the cut is said)
+
+#: ⭐ OWNER DECISION POINT (AUDIT #3108 (d)): what a request with NO `date` answers. THE ONE SWITCH; nothing else reads it.
+#:   "wire"      the latest morning wire's own list (engine.get_analyst_actions: <=12 upgrades / 12 downgrades / 15 PT
+#:               changes), no FMP grades: the answer before v1.21. Default here, pending the owner's confirmation.
+#:   "full_day"  the latest wire's whole day from the dated store (wire + FMP grades, up to `rows` per list), as #3108 merged.
+NO_DATE_DEFAULT = "wire"
+NO_DATE_DEFAULTS = ("wire", "full_day")
 MAX_ROWS = 500              # per list; under analyst_history.MAX_PER_LIST (a rail pins the two)
 MAX_DATES = 30              # the days held, newest first
 _ET = ZoneInfo("America/New_York")
@@ -68,6 +83,8 @@ NOTE_CUT = "{lists}: more than {limit} are held, and the first {limit} of each a
 NOTE_STORE_DOWN = ("the dated store could not be read, so only the morning wire's own list is given (no FMP grades); that "
                    "is not the full day")
 NOTE_BAD_DATE = "the date asked for is not a real calendar date"
+NOTE_WIRE_LIST = ("the latest morning wire's list as UCT serves it (at most 12 upgrades, 12 downgrades and 15 price-target "
+                  "changes), not the whole day: name a date for that day's full record")
 
 
 def validate(params: dict) -> Optional[str]:
@@ -89,6 +106,13 @@ def validate(params: dict) -> Optional[str]:
     if not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= MAX_ROWS:
         return f"`rows` must be a whole number from 1 to {MAX_ROWS}"
     return None
+
+
+def wire_answer() -> dict:
+    """The latest morning wire's own list, the read behind `GET /api/analyst-actions` (`engine.get_analyst_actions`): no
+    provider call, no write. The no-date answer while `NO_DATE_DEFAULT` is "wire" (the stub seam the wave 1 rails pin)."""
+    from api.services import engine
+    return engine.get_analyst_actions()
 
 
 def held_answer(ymd: Optional[str], rows: int) -> dict:
@@ -124,8 +148,9 @@ def read_analyst_actions(params: dict, ctx: dict) -> dict:  # noqa: ARG001 — n
     side = params.get("side", "all")
     asked = params.get("date")
     rows = params.get("rows", DEFAULT_ROWS)
+    from_wire = asked is None and NO_DATE_DEFAULT != "full_day"
     try:
-        payload = held_answer(asked, rows)
+        payload = wire_answer() if from_wire else held_answer(asked, rows)
     except ValueError:
         return env.unavailable(KIND, params, SOURCE, NOTE_BAD_DATE)
     except Exception:  # noqa: BLE001 — a failing service is an honest unavailable, never a guess
@@ -135,6 +160,9 @@ def read_analyst_actions(params: dict, ctx: dict) -> dict:  # noqa: ARG001 — n
 
     lists = {b: [x for x in (_item(a) for a in (payload.get(b) or [])) if x][:rows] if side in ("all", b) else []
              for b in BUCKETS}
+    if from_wire:
+        for x in (y for v in lists.values() for y in v):
+            x["source"] = "wire"
     total = sum(len(v) for v in lists.values())
     wire_day = _day(payload.get("wire_date"))
     the_day = _day(payload.get("date")) or wire_day
@@ -158,6 +186,8 @@ def read_analyst_actions(params: dict, ctx: dict) -> dict:  # noqa: ARG001 — n
         if asked is None:
             stale = status_word != "fresh"
             notes += [NOTE_FROM_WIRE.format(date=day), NOTE_DATE_ONLY]
+            if from_wire:
+                notes.append(NOTE_WIRE_LIST)
             if stale:
                 notes.append(NOTE_BEHIND.format(date=day))
         else:
@@ -188,7 +218,8 @@ def read_analyst_actions(params: dict, ctx: dict) -> dict:  # noqa: ARG001 — n
             "sources": ({"wire": {"held": wire_src.get("held") is True, "count": int(wire_src.get("count") or 0)},
                          "fmp": {"count": int(fmp_src.get("count") or 0), "may_grow": fmp_src.get("may_grow") is True}}
                         if sources else None),
-            "store_ok": payload.get("store_ok") is not False, "dates": dates}
+            # `store_ok` null: the no-date wire answer does not read the dated store (NO_DATE_DEFAULT "wire")
+            "store_ok": None if from_wire else payload.get("store_ok") is not False, "dates": dates}
     return env.make_envelope(KIND, params, status="ok", freshness="periodic", as_of=as_of, source=SOURCE, data=data,
                              stale=stale, notes=notes, provider_calls=0,
                              coverage={"evaluated": total, "answered": total, "dropped": 0, "not_computable": 0})

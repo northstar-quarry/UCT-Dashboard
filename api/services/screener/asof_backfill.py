@@ -28,13 +28,15 @@ import os
 import time
 from concurrent.futures import ProcessPoolExecutor
 
-from . import asof_archive, asof_scan
+from . import asof_archive, asof_columns, asof_scan
 
 log = logging.getLogger(__name__)
 
 #: SEC-store series the fundamentals pass reads (besides fund_trends' own).
 FUND_SERIES = ("eps_growth_yoy_q", "revenue_growth_yoy_q", "gross_margin_ttm", "operating_margin_ttm",
-               "net_margin_ttm", "roe_ttm", "roa_ttm", "shares_outstanding", "eps_diluted_ttm", "revenue_ttm")
+               "net_margin_ttm", "roe_ttm", "roa_ttm", "shares_outstanding", "eps_diluted_ttm", "revenue_ttm",
+               "equity", "cash", "assets", "fcf_ttm", "operating_cash_flow_ttm", "net_income_ttm",
+               "dividends_per_share_ttm")
 #: in_force series → screener column
 FUND_COLUMNS = {"eps_growth_yoy_q": "eps_growth", "revenue_growth_yoy_q": "rev_growth",
                 "gross_margin_ttm": "gross_margin", "operating_margin_ttm": "op_margin",
@@ -48,9 +50,18 @@ RS_CHG = (("rs_rating_chg_5", 5), ("rs_rating_chg_20", 20))
 #: A past session shows them AS TRADED that day: a level times the later splits' factor, a share count
 #: divided by it. Ratios, percents and dollar volume (price × shares) need nothing.
 PRICE_LEVEL_COLUMNS = ("price", "base_pivot_px", "prev_day_open", "prev_day_high", "prev_day_low", "prev_day_close",
-                       "live_base_close_1w", "live_base_close_1m", "live_base_close_1y")
+                       "live_base_close_1w", "live_base_close_1m", "live_base_close_1y",
+                       # per-share fundamentals: the SEC store's share counts are on today's basis too
+                       "eps_ttm", "book_value_ps", "cash_ps", "revenue_ps", "fcf_ps")
 SHARE_COUNT_COLUMNS = ("avg_volume_10d", "avg_volume_30d", "avg_volume_50d", "min_volume_3d_prior",
                        "live_base_min_volume_3d", "shares_outstanding")
+
+
+def current_entry(entry) -> bool:
+    """Is a backfill index entry built at this ROW_VERSION (or the nightly rows, which are never rebuilt)?"""
+    if not isinstance(entry, dict):
+        return False
+    return entry.get("src") == "nightly" or int(entry.get("v") or 1) >= asof_columns.ROW_VERSION
 
 
 def split_factor(splits, session: int):
@@ -147,6 +158,73 @@ def fund_columns(metrics: dict, price, session: int) -> dict:
     eps = vals.get("eps_diluted_ttm")
     if px and eps and eps > 0:
         out["pe_ttm"] = round(px / eps, 4)
+    out.update(fund_ratio_columns(metrics, vals, px, ref_ts, day))
+    return out
+
+
+def _nz(v):
+    return isinstance(v, (int, float)) and v == v and v != 0
+
+
+def _cagr(now, then, years: float):
+    if not (isinstance(now, (int, float)) and isinstance(then, (int, float))) or now <= 0 or then <= 0:
+        return None
+    return round(((now / then) ** (1.0 / years) - 1.0) * 100.0, 2)
+
+
+def fund_ratio_columns(metrics: dict, vals: dict, px, ref_ts: float, day) -> dict:
+    """The fundamentals-bulk columns a past day can be given from the SEC store, each the vendor field's own
+    definition (fundamentals_bulk RATIO_SPECS / KEY_METRIC_SPECS; units as the live columns: yields and the
+    payout ratio in percent). A zero dividend is no dividend (the live spec refuses it). Per-share values are
+    on today's share basis here and converted with the price levels (as_traded)."""
+    from api.services import group_stats_calc
+    out = {}
+    sh = vals.get("shares_outstanding")
+    eps, rev = vals.get("eps_diluted_ttm"), vals.get("revenue_ttm")
+    eq, cash, fcf = vals.get("equity"), vals.get("cash"), vals.get("fcf_ttm")
+    ocf, ni, dps = vals.get("operating_cash_flow_ttm"), vals.get("net_income_ttm"), vals.get("dividends_per_share_ttm")
+    mcap = px * sh if (px and _nz(sh) and sh > 0) else None
+    if isinstance(eps, (int, float)):
+        out["eps_ttm"] = round(eps, 4)
+        if px:
+            out["earnings_yield"] = round(eps / px * 100.0, 4)
+    if _nz(sh) and sh > 0:
+        for col, v in (("book_value_ps", eq), ("cash_ps", cash), ("revenue_ps", rev), ("fcf_ps", fcf)):
+            if isinstance(v, (int, float)):
+                out[col] = round(v / sh, 4)
+    if mcap:
+        if _nz(eq):
+            out["pb"] = round(mcap / eq, 4)
+        if _nz(fcf):
+            out["p_fcf"] = round(mcap / fcf, 4)
+            out["fcf_yield"] = round(fcf / mcap * 100.0, 4)
+        if _nz(ocf):
+            out["p_ocf"] = round(mcap / ocf, 4)
+    if _nz(ocf) and _nz(ni):
+        out["income_quality"] = round(ocf / ni, 4)
+    if _nz(dps) and dps > 0:
+        if px:
+            out["dividend_yield"] = round(dps / px * 100.0, 4)
+        if _nz(eps):
+            out["payout_ratio"] = round(dps / eps * 100.0, 4)
+    year_ago = ref_ts - 365 * 86400
+    try:
+        a_then = group_stats_calc.in_force(metrics.get("assets"), year_ago, day - datetime.timedelta(days=365))
+    except Exception:                                                  # noqa: BLE001
+        a_then = None
+    a_now = vals.get("assets")
+    if _nz(rev) and isinstance(a_now, (int, float)) and isinstance(a_then, (int, float)) and a_now + a_then > 0:
+        out["asset_turnover"] = round(rev / ((a_now + a_then) / 2.0), 4)
+    five = ref_ts - 5 * 365.25 * 86400
+    five_day = day - datetime.timedelta(days=round(5 * 365.25))
+    for col, series, now in (("eps_past_5y_growth", "eps_diluted_ttm", eps), ("sales_past_5y_growth", "revenue_ttm", rev)):
+        try:
+            then = group_stats_calc.in_force(metrics.get(series), five, five_day)
+        except Exception:                                              # noqa: BLE001
+            then = None
+        g = _cagr(now, then, 5.0)
+        if g is not None:
+            out[col] = g
     return out
 
 
@@ -255,8 +333,12 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
     if not force:
         # STRICT: an R2 error stops the run here (StoreUnavailable). Read as empty, every session would look
         # missing, and the per-block nightly check below would let a rebuild replace the nightly rows.
-        for src in ("backfill", "nightly"):
-            done.update(int(k) for k in asof_archive.read_index(src, strict=upload))
+        # a NIGHTLY session is done whatever it holds (the rows members saw); a backfilled one only when it was
+        # built at this ROW_VERSION (an older one is rebuilt with the columns added since)
+        done.update(int(k) for k in asof_archive.read_index("nightly", strict=upload))
+        for k, e in asof_archive.read_index("backfill", strict=upload).items():
+            if current_entry(e):
+                done.add(int(k))
         if upload:
             # an index entry counts only when R2 holds its file (an entry left by a failed upload is built again)
             done &= asof_archive.stored_sessions()
@@ -317,10 +399,17 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
                     head = asof_archive._r2_get_head(asof_archive.session_key(s))
                     if head and head.get("source") == "nightly":
                         log.info("[asof-backfill] %s already holds the nightly rows; left alone", s)
+                        # indexed as current, so a later pass does not pick it up again
+                        idx[str(s)] = {"cols": len(head.get("cols") or ()), "n": len(head.get("tickers") or ()),
+                                       "at": time.time(), "v": asof_columns.ROW_VERSION, "src": "nightly"}
                         continue
                 rows = by_session[s]
                 for t, r in rows.items():
                     r.update(rs_columns_for(t, s, ratings, calendar, rank_from_ibd))
+                try:
+                    asof_columns.session_pass(s, rows, ratings.get(s) or {})
+                except Exception:                                      # noqa: BLE001
+                    log.warning("[asof-backfill] session pass failed for %s", s, exc_info=True)
                 receipt["rows"] += len(rows)
                 if dry_run or not rows:
                     continue
@@ -328,7 +417,7 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
                 if upload and not out["uploaded"]:
                     receipt["upload_failed"] = receipt.get("upload_failed", 0) + 1
                     continue                                   # not indexed: the next pass builds it again
-                idx[str(s)] = {"cols": out["cols"], "n": out["n"], "at": time.time()}
+                idx[str(s)] = {"cols": out["cols"], "n": out["n"], "at": time.time(), "v": asof_columns.ROW_VERSION}
                 receipt["written"] += 1
             if not dry_run and idx:
                 try:

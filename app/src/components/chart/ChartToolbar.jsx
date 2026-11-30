@@ -1079,16 +1079,18 @@ const INTRADAY_SECONDS = { '1': 60, '5': 300, '15': 900, '30': 1800, '60': 3600 
  * renders after the frame with no prop changed). Now the tick renders this span alone, and a hidden countdown has no
  * timer. The text, its first value and its one-second cadence from mount are as before.
  */
+/** mm:ss until the bar of `periodSec` closes, at `nowMs`. */
+function barCloseText(periodSec, nowMs = Date.now()) {
+  const nowSec = Math.floor(nowMs / 1000)
+  const rem = periodSec - (nowSec % periodSec)
+  return `${String(Math.floor(rem / 60)).padStart(2, '0')}:${String(rem % 60).padStart(2, '0')}`
+}
 function BarCloseCountdown({ periodSec }) {
-  const [countdown, setCountdown] = useState(null)
+  // (2026-11-29, zero shifts) the first value is in the FIRST render: it used to appear after the paint (a passive
+  // effect's first tick), the span growing from nothing and moving the buttons after it
+  const [countdown, setCountdown] = useState(() => barCloseText(periodSec))
   useEffect(() => {
-    const tick = () => {
-      const nowSec = Math.floor(Date.now() / 1000)
-      const rem = periodSec - (nowSec % periodSec)
-      const mm = String(Math.floor(rem / 60)).padStart(2, '0')
-      const ss = String(rem % 60).padStart(2, '0')
-      setCountdown(`${mm}:${ss}`)
-    }
+    const tick = () => setCountdown(barCloseText(periodSec))
     tick()
     const id = setInterval(tick, 1000)
     return () => clearInterval(id)

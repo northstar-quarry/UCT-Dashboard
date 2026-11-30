@@ -19,6 +19,7 @@
 import { startBootChartBars } from './bootChartBars'
 import { startBootChartLayouts } from './bootChartLayouts'
 import { startBootWatchQuotes } from './bootWatchQuotes'
+import { clearBoardSnapshot } from './boardSnapshot'
 
 export const BOOT_MAX_AGE_MS = 10_000
 export const ME_URL = '/api/auth/me'
@@ -123,6 +124,8 @@ export function setSignedInHint(signedIn, storage = safeStorage()) {
     if (signedIn) storage?.setItem(SIGNED_IN_HINT, '1')
     else storage?.removeItem(SIGNED_IN_HINT)
   } catch { /* storage blocked */ }
+  // ⛔ (2026-11-29, lib/boardSnapshot.js) signed out: the device's copy of the member's board goes with the mark
+  if (!signedIn) clearBoardSnapshot(storage)
 }
 
 /** usePreferences' fetcher: the boot preferences Response, only for the member the boot /me named. */

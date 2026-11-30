@@ -115,6 +115,8 @@ async def startup() -> None:
 
 
 async def shutdown() -> None:
-    """A follower writes nothing at shutdown; it only stops its own orphan watch."""
+    """A follower writes nothing at shutdown: it stops its own orphan watch and closes its hand-off client."""
     while _tasks:
         _tasks.pop().cancel()
+    from api.services import web_follower_proxy
+    await web_follower_proxy.aclose()
