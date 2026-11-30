@@ -3253,7 +3253,8 @@ def _fetch_intraday_yfinance(ticker: str, tf: str, max_bars: int) -> list[dict]:
             # member's chart. Dropped at every tf, OUTSIDE 09:30-16:00 ET only (F1), and only when flat at the previous
             # raw row's close (F2). A flat bar with volume, or at another price, stays.
             prev_c, _prev_c = _prev_c, c
-            if _drop_pads and prev_c is not None and o == h == l == c == prev_c                     and _safe_volume(row.get("Volume")) == 0:
+            if (_drop_pads and prev_c is not None and o == h == l == c == prev_c
+                    and _safe_volume(row.get("Volume")) == 0):
                 _m = ts.astimezone(_ET_YF)
                 if not (570 <= _m.hour * 60 + _m.minute < 960):
                     continue

@@ -177,8 +177,9 @@ def test_F1_a_pad_inside_regular_hours_is_kept(monkeypatch):
 
 @pytest.mark.parametrize("sym", ["^VIX", "VIX", "^GSPC", "BTC"])
 def test_F1_an_index_or_crypto_flat_v0_bar_is_kept(monkeypatch, sym):
-    """Yahoo is the primary source there and reports Volume 0 on every row: a quiet real bar is flat at v=0."""
-    df = _yf_df(["2026-11-06 16:00", "2026-11-06 16:01"], [(20.0, 20.5, 19.9, 20.1, 0), (20.1, 20.1, 20.1, 20.1, 0)])
+    """Yahoo is the primary source there (an index reports Volume 0 on every row; crypto carries volume on its active
+    rows): a quiet real bar flat at v=0 is kept even when the payload carries volume elsewhere."""
+    df = _yf_df(["2026-11-06 16:00", "2026-11-06 16:01"], [(20.0, 20.5, 19.9, 20.1, 5), (20.1, 20.1, 20.1, 20.1, 0)])
     monkeypatch.setattr("api.services.yfinance_pool.fetch_history", lambda s, **kw: df)
     out = bars_fetch._fetch_intraday_yfinance(sym, "1", 100)
     assert _et(2026, 11, 6, 16, 1) in {b["t"] for b in out}
