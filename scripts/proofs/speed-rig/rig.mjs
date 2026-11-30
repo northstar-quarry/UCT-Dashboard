@@ -541,6 +541,41 @@ try {
       c.send('Fetch.continueRequest', { requestId: m.params.requestId, url: u.toString() }).catch(() => {})
     })
   }
+  // --stamp-basis=SYM:TF,... (2026-11-30, the A2 test: a series (re)stamped by the split heal while the page holds unstamped
+  // lake / local rows) every FULL bars answer for that symbol and timeframe reaches the page carrying adj_basis
+  // "rig-stamp-1" (the body only; a delta is left alone, as is every other series). Recorded in out.stampBasis.
+  const STAMP_BASIS = String(arg('stamp-basis', '')).split(',').filter(Boolean).map((x) => { const [sym, tf] = x.split(':'); return { sym: String(sym || '').toUpperCase(), tf: String(tf || '') } })
+  const stampOwns = (url) => {
+    if (!STAMP_BASIS.length) return false
+    try {
+      const u = new URL(url)
+      if (!u.pathname.startsWith('/api/bars/')) return false
+      const sym = decodeURIComponent(u.pathname.slice('/api/bars/'.length)).toUpperCase()
+      return STAMP_BASIS.some((f) => f.sym === sym && f.tf === u.searchParams.get('tf'))
+    } catch { return false }
+  }
+  const barsAtResponse = (params) => STAMP_BASIS.length > 0 && params.responseStatusCode !== undefined && (() => { try { return new URL(params.request.url).pathname.startsWith('/api/bars/') } catch { return false } })()
+  if (STAMP_BASIS.length) {
+    out.stampBasis = []
+    c.on(async (m) => {
+      if (m.method !== 'Fetch.requestPaused' || !barsAtResponse(m.params)) return
+      const { requestId, request, responseStatusCode, responseHeaders } = m.params
+      if (!stampOwns(request.url) || responseStatusCode !== 200) { c.send('Fetch.continueResponse', { requestId }).catch(() => {}); return }
+      try {
+        const b = await c.send('Fetch.getResponseBody', { requestId })
+        const j = JSON.parse(b.base64Encoded ? Buffer.from(b.body, 'base64').toString('utf8') : b.body)
+        if (j && !j.delta && Array.isArray(j.bars) && j.bars.length) {
+          const was = j.adj_basis ?? null
+          j.adj_basis = 'rig-stamp-1'
+          if (out.stampBasis.length < 200) out.stampBasis.push({ path: new URL(request.url).pathname, tf: new URL(request.url).searchParams.get('tf'), rows: j.bars.length, was, at: Date.now() })
+          const headers = (responseHeaders || []).filter((h) => !/^(content-length|content-encoding)$/i.test(h.name))
+          await c.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: headers, body: Buffer.from(JSON.stringify(j), 'utf8').toString('base64') })
+          return
+        }
+      } catch { /* an unreadable answer goes on as it is */ }
+      c.send('Fetch.continueResponse', { requestId }).catch(() => {})
+    })
+  }
   // --log-basis=1 (2026-11-30, the lead: the reducer's verdict on real flows) every JS chunk served from --dist that holds the
   // bar store's local-copy judgement (`{unproven, verdict, proven} = judge(localRows, rows, adj)`: its property names survive
   // minification) is patched to log each verdict to globalThis.__uctBasisLog (time, verdict, proven, the local rows' and the
@@ -608,7 +643,7 @@ try {
     distOwns = ({ request, resourceType }) => {
       try { const u = new URL(request.url); return u.origin === origin && (u.pathname.startsWith('/assets/') || (resourceType === 'Document' && !u.pathname.startsWith('/api/'))) } catch { return false }
     }
-    await c.send('Fetch.enable', { patterns: [...distPatterns, ...(DELAY_BARS > 0 || FORCE_FULL.length ? [{ urlPattern: '*/api/bars/*' }] : []), ...(replay ? replay.patterns : [])] })
+    await c.send('Fetch.enable', { patterns: [...distPatterns, ...(DELAY_BARS > 0 || FORCE_FULL.length ? [{ urlPattern: '*/api/bars/*' }] : []), ...(STAMP_BASIS.length ? [{ urlPattern: '*/api/bars/*', requestStage: 'Response' }] : []), ...(replay ? replay.patterns : [])] })
     const answer = (requestId, type, b64, cacheControl) => c.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: type }, { name: 'Cache-Control', value: cacheControl }, { name: 'Access-Control-Allow-Origin', value: '*' }], body: b64 }).catch(() => {})
     c.on((m) => {
       if (m.method !== 'Fetch.requestPaused') return
@@ -617,6 +652,7 @@ try {
       const u = new URL(request.url)
       if (DELAY_BARS > 0 && u.pathname.startsWith('/api/bars/')) return    // the --delay-bars handler owns these
       if (forceOwns(request.url)) return    // the --force-full handler owns these
+      if (barsAtResponse(m.params)) return    // the --stamp-basis handler owns bars answers
       if (isoOwns(u.pathname) && !distOwns(m.params)) return    // the --isolate=browser handler owns these
       if (u.pathname.startsWith('/assets/')) {
         const a = ASSETS.get(decodeURIComponent(u.pathname))
@@ -856,6 +892,7 @@ try {
       { urlPattern: `${origin}/api/auth/preferences*`, requestStage: 'Response' },
       { urlPattern: `${origin}/api/workspace/doc*`, requestStage: 'Request' },
       ...(FORCE_FULL.length ? [{ urlPattern: `${origin}/api/bars/*`, requestStage: 'Request' }] : []),   // (--force-full) the forced bars requests
+      ...(STAMP_BASIS.length ? [{ urlPattern: `${origin}/api/bars/*`, requestStage: 'Response' }] : []),   // (--stamp-basis) the bars answers
     ] })
     c.on(async (m) => {
       if (m.method !== 'Fetch.requestPaused') return
@@ -863,6 +900,7 @@ try {
       const atResponse = responseStatusCode !== undefined
       if (distOwns(m.params)) return   // the --dist handler answers the candidate's documents and assets
       if (!atResponse && forceOwns(request.url)) return   // the --force-full handler sends these on, without since=
+      if (barsAtResponse(m.params)) return   // the --stamp-basis handler answers or passes every bars answer
       try {
         const u = new URL(request.url)
         const path = u.pathname
