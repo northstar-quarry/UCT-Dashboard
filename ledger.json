@@ -26331,6 +26331,41 @@
     "ENLT",
     "EOG"
    ]
+  },
+  {
+   "id": "cloud/46501550936-1/ACT-score-m1",
+   "at": "2026-11-30T20:04:49+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CCAP",
+    "RBRK",
+    "RDDT",
+    "HLIT",
+    "DGICA",
+    "CX",
+    "SHEN",
+    "KEN",
+    "APAM",
+    "PRE",
+    "DMII",
+    "IMOS",
+    "TFX"
+   ],
+   "reused": [
+    "CCAP",
+    "RBRK",
+    "RDDT",
+    "HLIT",
+    "DGICA",
+    "CX",
+    "SHEN",
+    "KEN",
+    "APAM",
+    "PRE",
+    "DMII",
+    "IMOS",
+    "TFX"
+   ]
   }
  ]
 }
