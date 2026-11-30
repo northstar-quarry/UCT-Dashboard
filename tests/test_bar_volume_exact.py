@@ -86,3 +86,9 @@ def test_the_one_step_read_is_proven_with_fractional_volumes():
     assert bars_sqlite._packed_self_test() is True
     src = __import__("inspect").getsource(bars_sqlite._packed_self_test)
     assert "1000.123457" in src                              # the proof set carries fractional volumes
+
+
+def test_the_discord_card_prints_volume_in_whole_shares():
+    from api.services import discord_chart_render as dcr
+    assert dcr.fmt_shares(512.436787) == "512" and dcr.fmt_shares(0.5) in ("0", "1")
+    assert dcr.fmt_shares(519587.436787) == dcr.fmt_num(519587) and dcr.fmt_shares(None) == "—"

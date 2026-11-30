@@ -133,6 +133,14 @@ def build_frame(bars: list[dict], tf: str):
 
 # ── stats strip (always from DAILY bars) ─────────────────────────────────────
 
+def fmt_shares(v) -> str:
+    """Volume in WHOLE shares (2026-11-30, fix 3: bar volume can be fractional; the app never shows its decimals)."""
+    try:
+        return fmt_num(round(float(v)))
+    except (TypeError, ValueError):
+        return "—"
+
+
 def fmt_num(v) -> str:
     """182400000 → 182.4M · 950000 → 950K · 12.5 → 12.5 · None → —"""
     if v is None:
@@ -288,9 +296,9 @@ def _stats_rows(st: dict):
         ("  52w Low", L, B), (fmt_num(st["lo_52w"]), V, B),
     ]
     row2 = [
-        ("Vol", L, B), (fmt_num(st["volume"]), V, "bold"),
+        ("Vol", L, B), (fmt_shares(st["volume"]), V, "bold"),
         (f"  Avg({st.get('avg_bars') or 50}{'w' if st.get('period') == 'W' else ''})", L, B),
-        (fmt_num(st.get("avg_vol", st.get("avg_vol_50"))), V, B),
+        (fmt_shares(st.get("avg_vol", st.get("avg_vol_50"))), V, B),
         ("  RVOL", L, B), (f"{st['rvol']:.2f}x" if st["rvol"] is not None else "—",
                           GOLD if (st["rvol"] or 0) >= 1.5 else V, "bold"),
         ("  $Vol", L, B), (fmt_num(st["dollar_vol"]), V, B),
@@ -374,7 +382,7 @@ def render_chart_png(ticker: str, tf: str, bars: list[dict], daily_bars: list[di
                     legend += [(f"SMA{n}", c, "bold"), (f"{float(val):,.2f}", CREAM, "normal"), ("  ", CREAM, "normal")]
             va = view["VolAvg"].iloc[-1]
             if show_volume and va == va:
-                legend += [("Avg Vol(50)", _VOL_AVG_COLOR, "bold"), (fmt_num(va), CREAM, "normal")]
+                legend += [("Avg Vol(50)", _VOL_AVG_COLOR, "bold"), (fmt_shares(va), CREAM, "normal")]
             _row(fig, 0.035, 0.925, legend, size=13, gap_px=8)
             if row1:
                 _row(fig, 0.035, 0.885, row1, size=13, gap_px=8)
