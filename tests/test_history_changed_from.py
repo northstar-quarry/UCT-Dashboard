@@ -359,7 +359,7 @@ def test_K_contract_units_add_the_epoch_and_unknown_stays_unknown():
     meta = {"history_changed_from": k, "history_changed_since": 1795231900000}
     out = bar_contract.changed_from_fields("5", bar_contract.grid_for("5"), meta, 2_000_000)
     assert out == {"history_changed_from": k, "history_changed_since": 1795231900000 + 2_000_000,
-                   "history_epoch": 2_000_000}
+                   "history_epoch": 2_000_000, "history_change_kind": None}
     for missing in ({}, {"history_changed_from": k}, {"history_changed_since": 1}):
         o = bar_contract.changed_from_fields("5", bar_contract.grid_for("5"), missing, 5)
         assert o["history_changed_from"] is None and o["history_changed_since"] is None

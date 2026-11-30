@@ -67,6 +67,8 @@
 .brandLogo {
   width: 46px;
   height: auto;
+  /* (2026-11-30, zero shifts) square before the image loads (the width/height attributes say so too) */
+  aspect-ratio: 1 / 1;
   flex-shrink: 0;
   object-fit: contain;
 }

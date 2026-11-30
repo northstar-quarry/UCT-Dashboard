@@ -1,11 +1,12 @@
-// M1 PR3 — RAIL: three PR3 test files set the ledger mode themselves (on / off / shadow, through the flag's test seam), which
+// M1 PR3 — RAIL: three PR3 test files (and, M1 PR2b, its two `on` files under __census__/) set the ledger mode themselves
+// (on / off / shadow, through the flag's test seam), which
 // PR1's shadow census (census.config.mjs + shadowSetup.js) forces to shadow by design — so under the census, and ONLY there,
 // they skip (AUDIT 11-29, option B). This rail keeps that skip from ever reaching the normal run:
-//   * each of the three files has exactly ONE describe.skipIf, its condition exactly `!!process.env.UCT_TEST_LEDGER`, and
+//   * each of the listed files has exactly ONE describe.skipIf, its condition exactly `!!process.env.UCT_TEST_LEDGER`, and
 //     every case of the file inside that describe;
 //   * no other skip / only / todo / runIf / skipIf anywhere in them;
 //   * no other test file under app/src/agent uses the census skip;
-//   * with UCT_TEST_LEDGER unset (the normal run), the exact condition is false — the three files run.
+//   * with UCT_TEST_LEDGER unset (the normal run), the exact condition is false — the listed files run.
 // AST, never a grep (acorn + acorn-jsx, the readDataTurnId.test.js pattern); a self-test proves each check catches its case.
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -17,7 +18,9 @@ import jsx from 'acorn-jsx'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const AGENT = path.resolve(HERE, '..')
-export const CENSUS_SKIPPED = ['accountingPanel.test.jsx', 'accountingTakenBack.test.jsx', 'accountingTwoPanels.test.jsx']
+// paths relative to this folder, '/'-separated (M1 PR2b adds its two `on` files: the same class, AUDIT 11-29 option B)
+export const CENSUS_SKIPPED = ['accountingPanel.test.jsx', 'accountingTakenBack.test.jsx', 'accountingTwoPanels.test.jsx',
+  '__census__/enforceT3On.test.jsx', '__census__/instantDeclineOn.test.jsx']
 const SKIP_KEY = '!!process.env.UCT_TEST_LEDGER'
 const parse = (src) => Parser.extend(jsx()).parse(src, { ecmaVersion: 'latest', sourceType: 'module', locations: true })
 
@@ -90,7 +93,8 @@ describe('the shadow-census skip of three PR3 test files (AUDIT 11-29, option B)
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
         const p = path.join(dir, e.name)
         if (e.isDirectory()) { if (e.name !== 'node_modules') visit(p); continue }
-        if (!/\.test\.[jt]sx?$/.test(e.name) || CENSUS_SKIPPED.includes(e.name) || e.name === 'accountingCensusSkip.test.js') continue
+        const rel = path.relative(HERE, p).split(path.sep).join('/')
+        if (!/\.test\.[jt]sx?$/.test(e.name) || CENSUS_SKIPPED.includes(rel) || rel === 'accountingCensusSkip.test.js') continue
         const s = fs.readFileSync(p, 'utf8')
         if (/skipIf\s*\(\s*!!\s*process\.env\.UCT_TEST_LEDGER/.test(s)) others.push(path.relative(AGENT, p))
       }

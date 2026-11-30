@@ -668,6 +668,8 @@ const AWAITING_A_DECISION = {
     'NOT AN ORPHAN — run by hand (`node src/agent/ledger/__census__/shadowReport.mjs <dir>`): the S9 shadow report.',
   'app/src/agent/ledger/__census__/revertAlone.mjs':
     'NOT AN ORPHAN — run by hand (`node src/agent/ledger/__census__/revertAlone.mjs`): the PR1 revert-alone table.',
+  'app/src/agent/ledger/__census__/revertAlonePR2a.mjs':
+    'NOT AN ORPHAN — run by hand (`node src/agent/ledger/__census__/revertAlonePR2a.mjs`): the PR2a revert-alone table.',
   'app/src/agent/ledger/__gen__/shapes.js':
     'NOT AN ORPHAN — the generated row shapes the ledger generatedRows test runs (design §5). Tooling.',
   // M1 PR3 (task accounting): its test- and census-only modules (accounting.js / accountingView.js / accountingRun.js /

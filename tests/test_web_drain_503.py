@@ -41,9 +41,11 @@ def _free_port() -> int:
 @pytest.fixture(autouse=True)
 def _clean_roles(monkeypatch):
     web_roles._signalled.clear()
+    web_roles._shutdown.clear()
     wfp._template_cached.cache_clear()
     yield
     web_roles._signalled.clear()
+    web_roles._shutdown.clear()
     web_roles._restore_shutdown_signals()
     wfp._template_cached.cache_clear()
 
@@ -245,6 +247,8 @@ async def test_the_hold_is_measured_from_the_shutdown_signal(monkeypatch, tmp_pa
         assert await web_roles.start_leader_loopback(_slow_app(False), port=_free_port())
         signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
         assert calls == [signal.SIGTERM]                # uvicorn's handler still ran
+        await asyncio.sleep(0)
+        assert web_roles.shutdown_event().is_set()       # and every open SSE stream is told to end
         assert len(web_roles._signalled) == 1
         web_roles._signalled[0] -= 100                  # the signal was long ago: the cap is already past
         t0 = time.monotonic()
@@ -287,3 +291,245 @@ async def test_an_in_flight_hand_off_finishes_before_the_port_stops(monkeypatch,
         web_roles._loopback.clear()
         web_roles._token_cache.clear()
     assert r.status_code == 200 and r.json() == {"ok": True}
+
+
+# ── 5. the shed says what is true, in the words the SPA shows ───────────────────────────────────────────────────
+
+def test_the_shed_detail_is_the_spas_restarting_message():
+    import os
+    import re
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, "app", "src", "lib", "retryAfter503.js"), encoding="utf-8") as f:
+        js = re.search(r"RESTARTING_MESSAGE = '([^']*)'", f.read()).group(1)
+    assert wfp.SHED_DETAIL == js == "Server restarting, try again in a moment"
+
+
+async def test_the_shed_body_carries_the_honest_detail():
+    import json
+    sent: list = []
+
+    async def send(m):
+        sent.append(m)
+
+    await wfp._shed(send, "draining")
+    assert json.loads(sent[1]["body"])["detail"] == "Server restarting, try again in a moment"
+
+
+# ── 6. the whole shutdown fits Railway's drain window, with room to spare ───────────────────────────────────────
+
+def test_the_worst_case_shutdown_fits_web_s_drain_window():
+    """SIGTERM -> SIGKILL is drainingSeconds (railway.web.json; Railway's own default is 0). The leader's worst case:
+    the graceful drain, the follower hold, the loopback tail (+1 s wait slack), the rest of the lifespan shutdown
+    (measured 2.2-4.9 s on 2026-11-30, allowed 5) and serve_dual's thread join, with 3 s left before the SIGKILL."""
+    import json
+    import os
+    from api import serve_dual
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, "railway.web.json"), encoding="utf-8") as f:
+        draining = json.load(f)["deploy"]["drainingSeconds"]
+    lifespan_rest = 5
+    worst = (web_roles.GRACEFUL_SHUTDOWN_S + web_roles.DRAIN_MARGIN_S + web_roles.LOOPBACK_TAIL_S + 1
+             + lifespan_rest + serve_dual.THREAD_JOIN_SECONDS)
+    assert serve_dual.THREAD_JOIN_SECONDS == 3
+    assert worst <= draining - 3, (worst, draining)
+
+
+# ── 7. SSE streams end at the shutdown signal, so the drain is bounded by real request work ─────────────────────
+
+SSE_CLOSED: list = []
+
+
+def _sse_app(with_middleware: bool) -> FastAPI:
+    from starlette.middleware.base import BaseHTTPMiddleware
+
+    app = FastAPI()
+
+    @app.get("/api/stream/prices")
+    async def prices():
+        async def gen():
+            try:
+                i = 0
+                while True:
+                    yield f"data: {i}\n\n".encode()
+                    i += 1
+                    await asyncio.sleep(0.05)
+            finally:
+                SSE_CLOSED.append("closed")
+        return StreamingResponse(gen(), media_type="text/event-stream")
+
+    @app.post("/api/agent/turn/stream")
+    async def agent_turn():                         # a FINITE answer stream: keeps the grace to finish
+        async def gen():
+            for i in range(4):
+                yield f"data: part {i}\n\n".encode()
+                await asyncio.sleep(0.25)
+            yield b"data: [DONE]\n\n"
+        return StreamingResponse(gen(), media_type="text/event-stream")
+
+    @app.get("/api/export")
+    async def export():
+        async def gen():
+            for i in range(4):
+                yield f"row {i}\n".encode()
+                await asyncio.sleep(0.25)
+        return StreamingResponse(gen(), media_type="text/plain")
+
+    class _Passthrough(BaseHTTPMiddleware):           # the real app has two of these (Maintenance, CompassPaywall)
+        async def dispatch(self, request, call_next):
+            return await call_next(request)
+
+    app.add_middleware(_Passthrough)
+    if with_middleware:
+        app.add_middleware(wfp.WebRoleMiddleware)
+    return app
+
+
+async def _read_two_then(base: str, path: str, on_open):
+    """Open the stream, read two events, call `on_open`, then read to the END (a cut-off chunked body raises)."""
+    seen = []
+    async with httpx.AsyncClient(timeout=15) as c:
+        async with c.stream("GET", base + path) as r:
+            assert r.status_code == 200
+            async for line in r.aiter_lines():
+                if line.startswith("data:"):
+                    seen.append(line)
+                    if len(seen) == 2:
+                        await on_open()
+    return seen
+
+
+@pytest.mark.parametrize("role", ["solo", "leader"])
+async def test_an_open_sse_stream_ends_promptly_at_shutdown_and_the_drain_finishes_early(monkeypatch, role):
+    monkeypatch.setattr(web_roles, "_role", role)
+    SSE_CLOSED.clear()
+    web_roles.watch_shutdown_signals()
+    port = _free_port()
+    srv = await _serve(_sse_app(True), port, grace=10)
+    t_signal: list = []
+
+    async def shut():
+        t_signal.append(time.monotonic())
+        web_roles.begin_shutdown()                  # what the SIGTERM handler does ...
+        srv[0].should_exit = True                   # ... and uvicorn's own handler
+
+    try:
+        seen = await asyncio.wait_for(_read_two_then(f"http://127.0.0.1:{port}", "/api/stream/prices", shut), 8)
+        await asyncio.wait_for(srv[1], 8)
+        drained = time.monotonic() - t_signal[0]
+    finally:
+        await _stop(srv)
+    assert seen[:2] == ["data: 0", "data: 1"]
+    assert drained < 3.0, drained                   # not the 10 s grace
+    assert SSE_CLOSED == ["closed"]                 # the generator's own cleanup ran
+
+
+async def test_a_relayed_sse_stream_ends_at_the_followers_shutdown(monkeypatch):
+    lport, fport = _free_port(), _free_port()
+    monkeypatch.setattr(web_roles, "LEADER_PORT", lport)
+    monkeypatch.setattr(web_roles, "_role", "follower")
+    monkeypatch.setattr(wfp, "FOLLOWER_ROUTES", {})
+    SSE_CLOSED.clear()
+    web_roles.watch_shutdown_signals()
+    leader = await _serve(_sse_app(False), lport)          # a leader that would stream forever
+    follower = await _serve(_sse_app(True), fport, grace=10)
+    t_signal: list = []
+
+    async def shut():
+        t_signal.append(time.monotonic())
+        web_roles.begin_shutdown()
+        follower[0].should_exit = True
+
+    try:
+        await asyncio.wait_for(_read_two_then(f"http://127.0.0.1:{fport}", "/api/stream/prices", shut), 8)
+        await asyncio.wait_for(follower[1], 8)
+        drained = time.monotonic() - t_signal[0]
+        for _ in range(100):                                 # the leader's stream is closed with it
+            if SSE_CLOSED:
+                break
+            await asyncio.sleep(0.05)
+    finally:
+        await _stop(follower, leader)
+        await wfp.aclose()
+    assert drained < 3.0, drained
+    assert SSE_CLOSED == ["closed"]
+
+
+@pytest.mark.parametrize("role", ["solo", "follower"])
+async def test_a_streamed_answer_that_is_not_sse_runs_to_its_end(monkeypatch, role):
+    """Only event streams end at the signal: an export / a download keeps going to its last byte."""
+    monkeypatch.setattr(web_roles, "_role", role)
+    lport, port = _free_port(), _free_port()
+    monkeypatch.setattr(web_roles, "LEADER_PORT", lport)
+    monkeypatch.setattr(wfp, "FOLLOWER_ROUTES", {})
+    web_roles.watch_shutdown_signals()
+    leader = await _serve(_sse_app(False), lport)
+    srv = await _serve(_sse_app(True), port, grace=10)
+    body = b""
+    try:
+        async with httpx.AsyncClient(timeout=15) as c:
+            async with c.stream("GET", f"http://127.0.0.1:{port}/api/export") as r:
+                async for chunk in r.aiter_raw():
+                    body += chunk
+                    if b"row 0" in body and not web_roles._signalled:
+                        web_roles.begin_shutdown()
+    finally:
+        await _stop(srv, leader)
+        await wfp.aclose()
+    assert web_roles._signalled
+    assert body == b"row 0\nrow 1\nrow 2\nrow 3\n"
+
+
+@pytest.mark.parametrize("role", ["solo", "leader", "follower"])
+async def test_a_finite_answer_stream_at_the_signal_is_not_cancelled(monkeypatch, role):
+    """An agent turn (event-stream, but an ANSWER that ends) keeps the grace: every part and its [DONE] arrive."""
+    monkeypatch.setattr(web_roles, "_role", role)
+    lport, port = _free_port(), _free_port()
+    monkeypatch.setattr(web_roles, "LEADER_PORT", lport)
+    monkeypatch.setattr(wfp, "FOLLOWER_ROUTES", {})
+    web_roles.watch_shutdown_signals()
+    leader = await _serve(_sse_app(False), lport)
+    srv = await _serve(_sse_app(True), port, grace=10)
+    lines = []
+    try:
+        async with httpx.AsyncClient(timeout=15) as c:
+            async with c.stream("POST", f"http://127.0.0.1:{port}/api/agent/turn/stream") as r:
+                assert r.headers["content-type"].startswith("text/event-stream")
+                async for line in r.aiter_lines():
+                    if line.startswith("data:"):
+                        lines.append(line)
+                        if len(lines) == 1:
+                            web_roles.begin_shutdown()
+                            srv[0].should_exit = True
+        await asyncio.wait_for(srv[1], 8)
+    finally:
+        await _stop(srv, leader)
+        await wfp.aclose()
+    assert lines == ["data: part 0", "data: part 1", "data: part 2", "data: part 3", "data: [DONE]"]
+
+
+def test_every_feed_is_a_get_route_of_the_real_app_with_a_reason():
+    """The census: FEED_ROUTES names real GET routes (a typo or a renamed route is refused), and no finite answer
+    stream of the real app is on it. The control proves the matcher reads the REAL route table."""
+    from api.main import app
+    from api import flow_proxy
+    from api.live_chain_stream import router as chain_router
+    from starlette.routing import Route
+    gets = {r.path for r in app.routes if isinstance(r, Route) and "GET" in (r.methods or ())}
+    # The flow-worker serves the chain stream; web reaches it through the flow read proxy's prefix.
+    proxied = {r.path for r in chain_router.routes if isinstance(r, Route) and "GET" in (r.methods or ())}
+    for template, reason in wfp.FEED_ROUTES.items():
+        via_proxy = template in proxied and any(template.startswith(p + "/") for p in flow_proxy.PROXY_PREFIXES)
+        assert template in gets or via_proxy, f"{template} is not a GET route of api.main:app (or of the flow proxy)"
+        assert len(reason.strip()) >= 15, template
+    for finite in ("/api/agent/turn/stream", "/api/ai-search/stream", "/api/j2/ask/stream",
+                   "/api/j2/notes/{note_id}/writing-help/stream", "/api/j2/accounts/{account_id}/coach/chat/stream"):
+        assert finite not in wfp.FEED_ROUTES
+    assert wfp.is_feed("GET", "/api/stream/time-and-sales/NVDA")
+    assert wfp.is_feed("GET", "/api/stream/prices")
+    assert wfp.is_feed("GET", "/api/live/massive/stream")          # also when the proxy's catch-all serves it
+    assert not wfp.is_feed("GET", "/api/live/massive/recent")
+    assert not wfp.is_feed("POST", "/api/agent/turn/stream")
+    assert not wfp.is_feed("POST", "/api/stream/prices")           # a feed's path, but a write is never a feed
+    assert not wfp.is_feed("POST", "/api/ai-search/stream")
+    assert not wfp.is_feed("GET", "/api/stream/prices/extra")
+    assert not wfp.is_feed("GET", "/api/no-such-route-anywhere")

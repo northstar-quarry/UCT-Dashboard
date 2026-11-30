@@ -178,6 +178,10 @@ def firm_tree(t: Mapping[str, Any]) -> Optional[Any]:
         entry = next((i for i in data.get("indicators") or [] if i.get("id") == src.get("id")), None)
         outs = (entry or {}).get("outputs") or []
         return outs[0].get("tree") if len(outs) == 1 else None
+    if src.get("kind") == "chart_twin":
+        # ⭐ G6: a Screener column's per-bar twin (`chart_twins.TWINS`, held equal to the column by its parity test)
+        from api.services import chart_twins
+        return chart_twins.TWINS.get(src.get("column"))
     return None
 
 

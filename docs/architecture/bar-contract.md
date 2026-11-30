@@ -32,6 +32,7 @@ adj_basis         "s0" | "s1:<12 hex>" | null          (P4, additive — see bel
 history_changed_from   int (bucket key) | null           (additive, 2026-11-29 — see below)
 history_changed_since  int | null                        (same units as history_rev)
 history_epoch          int | null                        (the epoch part of history_rev)
+history_change_kind    "additive" | null                 (2026-11-30 — see below)
 ```
 
 **Version rule.** `contract` changes only when an EXISTING field changes meaning. A new
@@ -139,6 +140,30 @@ rewrites it: both sides use ONE boundary, `bars_sqlite.is_held_history` (the rep
 - Legacy StockChart tail poll (not BarStore): it asks `since = held tail - 1` and never
   reads `history_rev`, so it misses ANY interior change (inside the window too) until a
   full reload — `history_rev` cannot help it; BarStore is the fix.
+
+### history_change_kind (2026-11-30)
+
+What KIND of change the newest history-changing write was. Members lost held history on XPO:60, ALX:1 and STLD:15
+when a fill of a hole deep inside those series moved `history_changed_from` years back and every holder reset.
+
+- **A pure prepend** (new keys older than the series' oldest stored row) is no history change at all: `rev` moves,
+  `history_rev` does not (`_history_keys` already excluded it; railed now).
+- **`"additive"`**: every held-history change in the write was a NEW key in a hole inside the stored span; no held
+  row was rewritten. `history_changed_from` = the first new key. **Client rule:** a copy that satisfies the
+  `history_changed_*` rule above may MERGE the rows from `history_changed_from` on into what it holds (insert the new
+  keys, keep every held row) instead of re-reading and replacing them.
+- **`null`**: a rewrite of a held row (also when mixed with hole fills), a delete, or a writer that does not say. The
+  rule above applies unchanged: keep rows before `history_changed_from`, re-read (replace) the rest.
+- Only the NEWEST change is described, like the pair: a copy that missed an earlier change fails
+  `history_changed_since <= H` and replaces, so an "additive" can never hide an older rewrite.
+- A later rewrite clears it (`bump_series_revs` writes the kind of EVERY history bump; a non-additive one writes NULL).
+- ⛔ Never served for a derived tf (a new base row inside a held derived bucket REWRITES that bucket) or for D/W/M (the
+  pair itself is never served there).
+
+**Edge and cache keys.** An additive change still RAISES `history_rev`, so every cache keyed on it (`/api/bars`
+payload caches, the edge's history_rev-keyed entries, device copies that compare `history_rev`) misses exactly as
+before; only the client's handling of the rise changes. The `/api/bars-history` immutable URLs key on the sealed date
+`d` (D/W/M only) and are unaffected. Railed by `tests/test_history_change_kind.py`.
 
 ### history_changed_from, history_changed_since, history_epoch (2026-11-29)
 
@@ -368,6 +393,23 @@ and an index answer can carry neither (yfinance intraday lags; today's daily ind
 built from the 5m series, `index_bars.with_todays_session`). The index store is per volume,
 and both the web pod and the bars-api tier run its warm loop (`index_bars.start_index_warm`).
 Railed: `tests/test_bars_index_daily_warm.py`.
+
+### window_complete, series_first_t (intraday `to=` windows only)
+2026-11-30. An INTRADAY `to=` answer (`bars_fetch._get_bars_to_response`, the window scroll-back and the
+history-replace re-read ask) says whether it is EXHAUSTED:
+```
+window_complete  bool          the store is PROVEN to hold every row before the cutoff, and this answer carries them all
+series_first_t   int | null    the series' first stored key (unix s), informational
+```
+- `window_complete: true` only when the fill ended FINAL (the provider's floor, a listing's start, or the vendor's
+  settled "nothing at or before"), `_contiguous_tail` cut nothing older at an unproven gap, the stored window is this
+  era's, and the answer holds FEWER rows than asked. The settled empty answer (`no_data`) is complete.
+- `false` on every other answer: `filling` / `short`, a window proven only by its row count (`towin` marker `n`), a cut
+  read, a full window (it says nothing about what is older).
+- ⛔ A client reads a window as exhausted ONLY on `window_complete === true`. A short length alone proves nothing, and
+  an answer without the field (an older server) is "not exhausted" (the version rule).
+- Absent on D/W/M (dated windows, unchanged) and on every non-`to=` answer.
+Railed: `tests/test_bars_to_window_complete.py`.
 
 ## 3. Examples
 
