@@ -102,7 +102,8 @@ def plan_symbol(sym: str, *, events=None, rows_planner=None, today: Optional[dat
         out["tfs"][tf] = {"planner": "rows", "step_refused": [x["why"] for x in p["refused"]], "stamped": p["stamped"],
                           **{k: r.get(k) for k in ("status", "rev", "rescale", "rows", "judged", "rows_scaled",
                                                    "by_factor", "by_judge", "unjudged", "ambiguous", "ambiguous_sample",
-                                                   "small_factor", "adj_events", "adj_basis", "digest", "error")}}
+                                                   "small_factor", "adj_events", "adj_basis", "digest", "error",
+                                                   "by_context", "band_downgraded", "band_lone_loose")}}
         out["tfs"][tf]["spans"] = len(r.get("rescale") or ())
     return out
 
