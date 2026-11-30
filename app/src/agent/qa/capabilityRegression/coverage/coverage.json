@@ -1,53 +1,53 @@
 {
  "generatedBy": "app/src/agent/qa/capabilityRegression/inventory.test.js (UPDATE_CAPREG=1)",
  "catalog": {
-  "all": 299,
-  "withProductionKinds": 265,
+  "all": 300,
+  "withProductionKinds": 266,
   "darkGated": 34
  },
  "totals": {
-  "capabilities": 299,
-  "withAnyRegressionCase": 248,
+  "capabilities": 300,
+  "withAnyRegressionCase": 249,
   "perProtection": {
    "nl": {
-    "covered": 245,
-    "applicable": 299
+    "covered": 246,
+    "applicable": 300
    },
    "routing": {
-    "covered": 242,
-    "applicable": 299
+    "covered": 243,
+    "applicable": 300
    },
    "args": {
-    "covered": 248,
-    "applicable": 299
+    "covered": 249,
+    "applicable": 300
    },
    "execution": {
-    "covered": 245,
-    "applicable": 299
+    "covered": 246,
+    "applicable": 300
    },
    "receipt": {
-    "covered": 214,
-    "applicable": 299
+    "covered": 215,
+    "applicable": 300
    },
    "refusal": {
     "covered": 35,
-    "applicable": 299
+    "applicable": 300
    },
    "permission": {
-    "covered": 291,
-    "applicable": 299
+    "covered": 292,
+    "applicable": 300
    },
    "undo": {
-    "covered": 86,
-    "applicable": 146
+    "covered": 87,
+    "applicable": 147
    },
    "multiStep": {
-    "covered": 43,
-    "applicable": 299
+    "covered": 44,
+    "applicable": 300
    },
    "phrasings": {
-    "covered": 238,
-    "applicable": 299
+    "covered": 239,
+    "applicable": 300
    }
   }
  },
@@ -4542,6 +4542,62 @@
     "permission": [],
     "undo": [],
     "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "drawing.pasteTo": {
+   "domain": "drawing",
+   "group": "drawings",
+   "target": "drawing",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "charts"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": true,
+    "multiStep": true,
+    "phrasings": true
+   },
+   "phrasings": 3,
+   "evidence": {
+    "nl": [
+     "drawing.pasteTo: \"copy this trendline to the AMD chart\"",
+     "drawing.pasteTo: \"copy the trendline onto the AMD chart too\"",
+     "drawing.pasteTo: \"put a copy of this trendline on the AMD chart\""
+    ],
+    "routing": [
+     "drawing.pasteTo: \"copy this trendline to the AMD chart\"",
+     "drawing.pasteTo: \"copy the trendline onto the AMD chart too\"",
+     "drawing.pasteTo: \"put a copy of this trendline on the AMD chart\""
+    ],
+    "args": [
+     "corpus drawing.pasteTo"
+    ],
+    "execution": [
+     "drawing.pasteTo (c)"
+    ],
+    "receipt": [
+     "drawing.pasteTo (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [
+     "drawing.pasteTo: undo restores"
+    ],
+    "multiStep": [
+     "drawing.pasteTo: after an earlier turn"
+    ],
     "phrasings": []
    }
   },

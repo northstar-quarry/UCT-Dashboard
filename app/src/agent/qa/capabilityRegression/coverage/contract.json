@@ -1042,6 +1042,19 @@
    ],
    "fast": false
   },
+  "drawing.pasteTo": {
+   "domain": "drawing",
+   "group": "drawings",
+   "target": "drawing",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "charts"
+   ],
+   "fast": false
+  },
   "drawing.positionCalculator": {
    "domain": "drawing",
    "group": "drawingExtras",
