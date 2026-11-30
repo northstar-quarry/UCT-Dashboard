@@ -21608,6 +21608,110 @@
     "BSRR",
     "VERA"
    ]
+  },
+  {
+   "id": "cloud/46342483609-1/COV-def-m1-arrows",
+   "at": "2026-11-30T02:52:06+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ERJ",
+    "RWT",
+    "ONON",
+    "AVTX",
+    "MVBF",
+    "FMNB",
+    "TTEK",
+    "PII",
+    "TTAN",
+    "MCD",
+    "AGM",
+    "FVAV",
+    "BATRK"
+   ],
+   "reused": [
+    "ERJ",
+    "RWT",
+    "ONON",
+    "AVTX",
+    "MVBF",
+    "FMNB",
+    "TTEK",
+    "PII",
+    "TTAN",
+    "MCD",
+    "AGM",
+    "FVAV",
+    "BATRK"
+   ]
+  },
+  {
+   "id": "cloud/46342483609-1/COV-zo-m1-arrows",
+   "at": "2026-11-30T02:52:06+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CTS",
+    "PUK",
+    "CCEP",
+    "XPEV",
+    "LSAK",
+    "BHVN",
+    "PPC",
+    "NATR",
+    "GOOD",
+    "APD",
+    "BEP",
+    "BKTI",
+    "EGY"
+   ],
+   "reused": [
+    "CTS",
+    "PUK",
+    "CCEP",
+    "XPEV",
+    "LSAK",
+    "BHVN",
+    "PPC",
+    "NATR",
+    "GOOD",
+    "APD",
+    "BEP",
+    "BKTI",
+    "EGY"
+   ]
+  },
+  {
+   "id": "cloud/46342483609-1/COV-tf-def",
+   "at": "2026-11-30T02:52:06+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MPWR",
+    "BANC",
+    "EWTX",
+    "ROCK"
+   ],
+   "reused": [
+    "MPWR",
+    "BANC",
+    "EWTX",
+    "ROCK"
+   ]
+  },
+  {
+   "id": "cloud/46342483609-1/COV-tf-zo",
+   "at": "2026-11-30T02:52:06+00:00",
+   "source": "cloud",
+   "tickers": [
+    "STLD",
+    "CLB",
+    "MAR",
+    "FUL"
+   ],
+   "reused": [
+    "STLD",
+    "CLB",
+    "MAR",
+    "FUL"
+   ]
   }
  ]
 }
