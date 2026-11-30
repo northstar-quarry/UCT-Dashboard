@@ -324,6 +324,18 @@ describe('the price-scale width is published for the hub range bar cap', () => {
     expect(toggle().style.getPropertyValue('--price-axis-w')).toBe('93px')
   })
 
+  // (2026-11-30, zero shifts) the scale toggle is never drawn at its CSS fallback position: hidden (no data-axis-w) until it
+  // carries the published width, then drawn where that width puts it
+  it('the scale toggle is hidden until it carries the chart width, then shown at it', async () => {
+    const css = readFileSync(join(process.cwd(), 'src/components/StockChart.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).toMatch(/\.scaleToggle:not\(\[data-axis-w\]\)\s*\{\s*visibility:\s*hidden;?\s*\}/)
+    S.axisW = 76
+    const { container } = mount()
+    const toggle = () => container.querySelector('[aria-label="Price scale"]')
+    await vi.waitFor(() => expect(toggle()?.style.getPropertyValue('--price-axis-w')).toBe('76px'), { timeout: 5000 })
+    expect(toggle().hasAttribute('data-axis-w'), 'shown once it carries the width').toBe(true)
+  })
+
   it('(red first) the wrapper does not carry it: a new width restyles two small subtrees, not the whole chart', async () => {
     const { container } = mount()
     await vi.waitFor(() => expect(rangeBar()?.style.getPropertyValue('--price-axis-w')).toBe('76px'), { timeout: 5000 })

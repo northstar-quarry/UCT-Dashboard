@@ -5919,6 +5919,10 @@ function StockChartBody({
   const applyPriceAxisW = useCallback((el) => {
     const want = priceAxisWRef.current
     if (el && want && el.style.getPropertyValue('--price-axis-w') !== want) el.style.setProperty('--price-axis-w', want)
+    // (2026-11-30, zero shifts: the repeat document's scale toggle moved 4 px left, diag 46385090099) the element is
+    // drawn only once it carries the chart's own width: before it, its CSS fallback (56 px) placed it ~4 px off and the
+    // first published width moved it. `data-axis-w` says it has one (StockChart.module.css hides it until then)
+    if (el && want && !el.hasAttribute('data-axis-w')) el.setAttribute('data-axis-w', '')
   }, [])
   const scaleToggleRefCb = useCallback((el) => { scaleToggleRef.current = el; applyPriceAxisW(el) }, [applyPriceAxisW])
 
