@@ -6,7 +6,8 @@
 //   G1 (red first) point 1 on A, flip to B, one click on B: no drawing (non-vacuity: two clicks on A make one)
 //   G2 a drag in progress at the flip is cancelled: the next move writes nothing (non-vacuity: without the flip it writes)
 //   G3 inert (the gap): clicks add no point and no drawing, and the canvas takes no pointer
-//   G4 the selection is cleared at the flip
+//   G4 the selection is cleared at a SYMBOL flip
+//   G5 a TIMEFRAME press (same symbol) keeps the selection, but drops a placement in progress
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, cleanup, fireEvent } from '@testing-library/react'
 import { createRef } from 'react'
@@ -71,10 +72,10 @@ describe('the mounted overlay resets its gestures at a flip', () => {
       const sel = vi.fn()
       const drawings = [{ id: 'h1', type: 'horizontal', points: [{ time: bars[1].t, price: 20 }], color: '#fff', lineWidth: 1 }]
       const p = { ...props(), activeTool: 'cursor', drawings, updateDrawing: upd, setSelectedId: sel, selectedId: 'h1' }
-      const view = render(<div><ChartDrawingOverlay {...p} gestureKey="A|D" /></div>)
+      const view = render(<div><ChartDrawingOverlay {...p} gestureKey="A|D" selectionKey="A" /></div>)
       const c = view.container.querySelector('canvas')
       down(c, 100, 200)
-      if (flip) view.rerender(<div><ChartDrawingOverlay {...p} gestureKey="B|D" /></div>)
+      if (flip) view.rerender(<div><ChartDrawingOverlay {...p} gestureKey="B|D" selectionKey="B" /></div>)
       move(c, 100, 150)
       cleanup()
       return { upd, sel }
@@ -97,5 +98,23 @@ describe('the mounted overlay resets its gestures at a flip', () => {
     view.rerender(<div><ChartDrawingOverlay {...p} gestureKey="B|D" /></div>)
     down(c, 100, 150)
     expect(add, "a gap click left a pending point that B's first click completed").not.toHaveBeenCalled()
+  })
+  it('G5 a timeframe press keeps the selection and drops a placement in progress', () => {
+    const add = vi.fn(() => 'd1')
+    const sel = vi.fn()
+    const p = { ...props(), activeTool: 'trendline', repeatMode: true, addDrawing: add, setSelectedId: sel, selectedId: 'h1' }
+    const view = render(<div><ChartDrawingOverlay {...p} gestureKey="A|D" selectionKey="A" /></div>)
+    const c = view.container.querySelector('canvas')
+    down(c, 100, 200)
+    sel.mockClear()
+    // the timeframe press: the gap (inert), then the new timeframe's bars
+    view.rerender(<div><ChartDrawingOverlay {...p} gestureKey="A|5" selectionKey="A" inert /></div>)
+    view.rerender(<div><ChartDrawingOverlay {...p} gestureKey="A|5" selectionKey="A" /></div>)
+    expect(sel, 'a timeframe press cleared the selection of the same drawing').not.toHaveBeenCalled()
+    down(c, 100, 150)
+    expect(add, "the new timeframe's first click completed a placement begun on the old one").not.toHaveBeenCalled()
+    // NON-VACUITY: the symbol moving does clear it
+    view.rerender(<div><ChartDrawingOverlay {...p} gestureKey="B|5" selectionKey="B" /></div>)
+    expect(sel).toHaveBeenLastCalledWith(null)
   })
 })

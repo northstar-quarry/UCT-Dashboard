@@ -23386,8 +23386,9 @@ function StockChartBody({
             volumeSeriesRef={volumeSeriesRef}
             bars={overlayBars}
             /* ⛔ (review of #3517, F1) mounted across a flip: the drawings' owner (symbol + timeframe) resets every gesture
-               in progress when it moves, and the gap (the last symbol's bars held) takes no input */
+               in progress when it moves (the selection only when the symbol does), and the gap (the last symbol's bars held) takes no input */
             gestureKey={`${sym}|${resolvedTf}`}
+            selectionKey={sym}
             inert={drawingGap}
             activeTool={activeTool}
             setActiveTool={setActiveTool}

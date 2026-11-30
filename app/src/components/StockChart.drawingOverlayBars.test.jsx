@@ -196,6 +196,7 @@ describe('the drawing overlay stays mounted across a flip', () => {
     const keyA = lastOverlay().gestureKey
     expect(keyA, 'the overlay is told what its drawings belong to').toMatch(/^SYN\|/)
     expect(lastOverlay().inert, 'with bars the overlay takes input').toBe(false)
+    expect(lastOverlay().selectionKey, 'the selection is owned by the symbol (a timeframe press keeps it)').toBe('SYN')
     view.rerender(<StockChart sym="NXT" tf="5" barsOverride={null} forceExtendedHours showDrawingTools />)
     await act(async () => { await Promise.resolve() })
     expect(H.unmounts, 'a flip unmounted the drawing overlay').toBe(0)

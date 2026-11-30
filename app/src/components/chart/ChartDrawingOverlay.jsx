@@ -417,6 +417,9 @@ export default function ChartDrawingOverlay({
   // takes no pointer and no key, and resets as it enters.
   gestureKey = null,
   inert = false,
+  // ...but the SELECTION is reset only when `selectionKey` (the symbol) moves: a timeframe press shows the same drawings,
+  // so the drawing selected is the same object (null: follow gestureKey)
+  selectionKey = null,
 }) {
   // the board this overlay's chart sits on (board keep-alive, boardVisibility.js): a hidden layer board answers no key
   const boardVisibility = useContext(BoardVisibilityContext)
@@ -2871,8 +2874,12 @@ export default function ChartDrawingOverlay({
   const gestureSeenRef = useRef(null)
   useLayoutEffect(() => {
     const was = gestureSeenRef.current
-    gestureSeenRef.current = { key: gestureKey, inert }
-    if (!was || (was.key === gestureKey && (was.inert || !inert))) return
+    const selKey = selectionKey ?? gestureKey
+    gestureSeenRef.current = { key: gestureKey, inert, selKey }
+    if (!was) return
+    // the selection: only when the drawings' owner (the symbol) moved
+    if (was.selKey !== selKey) setSelectedId?.(null)
+    if (was.key === gestureKey && (was.inert || !inert)) return
     setPendingPoints([])
     setMouseCoords(null)
     setTextInput(null)
@@ -2885,8 +2892,7 @@ export default function ChartDrawingOverlay({
     setHoverActive(false)
     if (longPressRef.current) { clearTimeout(longPressRef.current); longPressRef.current = null }
     activePointersRef.current.clear()
-    setSelectedId?.(null)
-  }, [gestureKey, inert])   // eslint-disable-line react-hooks/exhaustive-deps -- setters are stable; setSelectedId is read at the flip
+  }, [gestureKey, inert, selectionKey])   // eslint-disable-line react-hooks/exhaustive-deps -- setters are stable; setSelectedId is read at the flip
 
   // Reset pending on tool change
   useEffect(() => {
